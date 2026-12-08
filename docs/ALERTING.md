@@ -140,6 +140,12 @@ OBI（OpenTelemetry eBPF Instrumentation，原 Grafana Beyla）在每个节点�
 大概是 Go 专用的 uprobe 钩子挂得多。**CPU 类故障会被放大**（FL04 里 frontend 被限流的时间翻倍），
 所以装着 OBI 跑实验，题目难度和基线都会变。监控栈总内存从约 1074 MiB 涨到 1664 MiB。
 
+为什么大：钩子在业务线程里同步执行，CPU 算在业务容器头上（也占它的 CPU 上限）；每次网络调用都要付一次。
+按健康时 14:45–15:05 的调用量算，每次调用多花的 CPU：Go 服务约 0.2 ms（frontend 0.19、productcatalogservice 0.21），
+Node / .NET / Python / Redis 约 0.06–0.13 ms，Java（adservice）0.69 ms（原因没查）。Go 贵一倍左右，应该是多了用户态钩子（uprobe）。
+而 boutique 每次调用自己只干约 0.4 ms 的活（productcatalogservice 6.8 m ÷ 16.3 次/秒），所以 0.2 ms 就是 +50%；
+每次请求要算几毫秒以上的真实服务，同样的钩子占比会小得多。没逐项拆开量；这个量级比 OBI 说的"极小开销"大，可能和 WSL2 虚拟机有关，未验证。
+
 ## 6. 对实验的影响
 
 - 装了监控以后实验环境变了（多了 monitoring 命名空间、控制面绑定地址、OBI 的内核钩子），v4 之前的成绩不能直接和之后比；
