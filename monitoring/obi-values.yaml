@@ -1,0 +1,51 @@
+# OpenTelemetry eBPF Instrumentation (OBI) for Online Boutique: per-service request rate, latency and status
+# (HTTP, gRPC, Redis) measured from the kernel, without touching the boutique namespace (docs/ALERTING.md).
+# Chart open-telemetry/opentelemetry-ebpf-instrumentation; release "obi" in namespace monitoring.
+#
+# Observe only: context propagation (writing trace headers into the traffic) and network flow capture are off,
+# so the pod needs no host network, no NET_ADMIN and no tracefs mount. Not privileged: only the capabilities the
+# chart lists for application metrics (BPF, PERFMON, SYS_PTRACE, NET_RAW, CHECKPOINT_RESTORE, DAC_READ_SEARCH),
+# plus hostPID to see the processes on the node.
+fullnameOverride: obi
+privileged: false
+contextPropagation:
+  enabled: false
+preset: application
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 768Mi }
+
+service:
+  enabled: true
+serviceMonitor:
+  enabled: true
+
+config:
+  data:
+    # config file format v1 (the chart treats a config without extensions.obi.version as v1)
+    attributes:
+      kubernetes:
+        enable: true
+    discovery:
+      instrument:
+        - k8s_namespace: boutique
+      exclude_instrument:
+        - exe_path: "{*ebpf-instrument*,*otelcol*}"
+    routes:
+      patterns:
+        - /product/{id}
+        - /product-meta/{ids}
+      ignored_patterns:
+        - /_healthz
+        - /static/*
+      ignore_mode: all
+      unmatched: heuristic
+    prometheus_export:
+      port: 9090
+      path: /metrics
+      features:
+        - application
+    # no OTLP collector in these clusters: drop the chart's default exporters
+    otel_traces_export: null
+    otel_metrics_export: null

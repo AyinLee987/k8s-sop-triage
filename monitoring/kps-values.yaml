@@ -1,0 +1,61 @@
+# kube-prometheus-stack 93.10.0 for the single-node kind experiment clusters (docs/ALERTING.md).
+# Installed by scripts/Install-Monitoring.ps1 into namespace "monitoring", release "kps".
+#
+# Control plane: kubeadm (and so kind) makes kube-controller-manager, kube-scheduler, etcd and kube-proxy serve their
+# metrics on 127.0.0.1 only. The install script first makes them listen on the node address, so the chart's default
+# scrape settings for them work unchanged (with -SkipControlPlane they stay on 127.0.0.1 and show up as down).
+fullnameOverride: kps
+
+prometheus:
+  prometheusSpec:
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    retention: 2d
+    retentionSize: 2GB
+    # also pick up ServiceMonitors, PodMonitors, Probes and rules that are not part of this release
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: {cpu: 100m, memory: 400Mi}
+      limits: {memory: 1536Mi}
+
+alertmanager:
+  alertmanagerSpec:
+    retention: 48h
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 128Mi}
+  # Routing stays the chart default for now: every alert goes to the 'null' receiver (Watchdog included), so alerts
+  # are visible in Alertmanager but trigger nothing. The triage receiver comes in a later step.
+
+grafana:
+  admin:
+    existingSecret: grafana-admin   # created by the install script; the password file stays in .local
+  persistence:
+    enabled: false
+  resources:
+    requests: {cpu: 20m, memory: 128Mi}
+    limits: {memory: 384Mi}
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      url: http://loki.monitoring.svc:3100
+      access: proxy
+
+prometheusOperator:
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+kube-state-metrics:
+  resources:
+    requests: {cpu: 10m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+prometheus-node-exporter:
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}

@@ -75,11 +75,11 @@ HolmesGPT 的 general_instructions、style_guide 两块用 `ENABLED_PROMPTS` 关
 - 补充实验：拿阶段 2 带偏向条目的 `xinc-D-opus` 过一次准入检查，看这道门能不能发现已知的坏条目（约 60 次）。
 - 判分：抽 20% 由第二个判分人盲判，算一致率。判分由 Fable 5.2 做（2026-11-25 起 Fable 用不了，改为 Opus 5.5 判、Gemini 4 Neon 交叉判，见 `results/grading/`）。
 
-### 待办：CI 跑通之后（2026-11-24 用户指定）
+### 进行中：告警触发排障（2026-12-08 起，见 `docs/ALERTING.md`）
 
-- CI（`.github/workflows/ci.yml`、`e2e.yml`，说明见 `docs/CI.md`）在 GitHub 上跑通后再做：
-  在 sg-prod-01 上装 kube-prometheus-stack，给 Online Boutique 做 Grafana 看板（请求量、错误率、延迟），
-  写告警规则（错误率、Pod 频繁重启），Alertmanager 用 webhook 触发排查 Agent 并回传结论。
+- 取代原来"在 sg-prod-01 上装 kube-prometheus-stack"的待办（sg-prod-01 不是本项目的集群）：
+  监控栈（kube-prometheus-stack、Loki、Alloy、OBI eBPF 请求指标）已装在 sop-lab-3，FL04 验证过告警能按时响、能自动消失。
+  下一步是 Holmes HTTP 服务 + 接收告警的小程序，再装到另外两个集群。
 
 ### 目标
 

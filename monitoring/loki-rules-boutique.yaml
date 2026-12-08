@@ -1,0 +1,66 @@
+# LogQL alert rules for what Online Boutique users see (docs/ALERTING.md). Online Boutique exports no request
+# metrics, but its frontend logs every request ("request complete" with http.resp.took_ms and http.resp.status);
+# the experiment harness computes its user-side numbers from the same lines (triage/remediate.py observe()).
+# Loki's json parser turns "http.resp.took_ms" into the label http_resp_took_ms.
+# Left out, as in observe(): the two synthetic sessions of the fourth bank's monitor and crawler (boutique/ambient-v4.yaml),
+# and orders the payment service refuses by card type (the frontend answers 500 for about 2% of orders on a healthy system).
+# Thresholds: a healthy cluster has no request over 180 ms (boutique/hard_validation.json).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-rules-boutique
+  namespace: monitoring
+  labels:
+    loki_rule: ""
+data:
+  boutique-user-side.yaml: |
+    groups:
+      - name: boutique-user-side
+        interval: 30s
+        rules:
+          - alert: BoutiqueSlowRequests
+            expr: |
+              sum(count_over_time({namespace="boutique", app="frontend", container="server"} |= "request complete" | json | message="request complete" | session !~ "00000000-0000-4000-8000-00000000a00[12]" | http_resp_took_ms >= 180 [2m]))
+              /
+              sum(count_over_time({namespace="boutique", app="frontend", container="server"} |= "request complete" | json | message="request complete" | session !~ "00000000-0000-4000-8000-00000000a00[12]" [2m]))
+              > 0.05
+            for: 1m
+            labels:
+              severity: warning
+              namespace: boutique
+              service: frontend
+            annotations:
+              summary: Online Boutique 的页面变慢了
+              description: 最近 2 分钟前端处理的用户请求里，{{ $value | humanizePercentage }} 超过 180 毫秒（这个系统正常时没有请求超过 180 毫秒）。
+          - alert: BoutiqueServerErrors
+            expr: |
+              (
+                sum(count_over_time({namespace="boutique", app="frontend", container="server"} |= "request complete" | json | message="request complete" | session !~ "00000000-0000-4000-8000-00000000a00[12]" | http_resp_status >= 500 [5m]))
+                or vector(0)
+              )
+              -
+              (
+                sum(count_over_time({namespace="boutique", app="frontend", container="server"} |= "cannot process" |= "credit cards" [5m]))
+                or vector(0)
+              )
+              > 2
+            for: 1m
+            labels:
+              severity: warning
+              namespace: boutique
+              service: frontend
+            annotations:
+              summary: Online Boutique 返回了服务器错误
+              description: 最近 5 分钟前端返回了 {{ $value }} 个 500（不算支付服务拒收卡种的订单）。
+          - alert: BoutiqueCheckoutSlow
+            expr: |
+              quantile_over_time(0.5, {namespace="boutique", app="frontend", container="server"} |= "request complete" | json | message="request complete" | http_req_path="/cart/checkout" | session !~ "00000000-0000-4000-8000-00000000a00[12]" | unwrap http_resp_took_ms [5m]) by (namespace)
+              > 200
+            for: 2m
+            labels:
+              severity: warning
+              namespace: boutique
+              service: frontend
+            annotations:
+              summary: Online Boutique 下单变慢了
+              description: 最近 5 分钟下单请求耗时的中位数是 {{ $value | humanize }} 毫秒。

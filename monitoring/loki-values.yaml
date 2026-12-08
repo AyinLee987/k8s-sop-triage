@@ -1,0 +1,71 @@
+# Loki (chart 7.7.0, Loki 3.6) for the single-node kind experiment clusters (docs/ALERTING.md): one pod
+# (single-binary mode), chunks and index on a local volume, logs kept 48 hours. Release "loki", namespace "monitoring".
+# Its ruler evaluates the LogQL alert rules (monitoring/loki-rules-boutique.yaml) and sends alerts to the same
+# Alertmanager as Prometheus.
+deploymentMode: SingleBinary
+
+loki:
+  auth_enabled: false          # a single tenant, which Loki calls "fake"
+  commonConfig:
+    replication_factor: 1
+  storage:
+    type: filesystem
+  schemaConfig:
+    configs:
+      - from: "2024-01-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h
+  limits_config:
+    retention_period: 48h
+  compactor:
+    retention_enabled: true
+    delete_request_store: filesystem
+  rulerConfig:
+    alertmanager_url: http://kps-alertmanager.monitoring.svc:9093
+    enable_api: true
+    rule_path: /var/loki/rules-tmp
+    storage:
+      type: local
+      local:
+        directory: /rules       # rules are read from <directory>/<tenant>/, see sidecar.rules.folder
+    ring:
+      kvstore:
+        store: inmemory
+
+singleBinary:
+  replicas: 1
+  persistence:
+    enabled: true
+    size: 5Gi
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+# The sidecar copies ConfigMaps labelled loki_rule into the ruler's directory for tenant "fake".
+sidecar:
+  rules:
+    folder: /rules/fake
+
+# single-binary mode: none of the scalable components, no gateway, no caches, no canary, no bundled object store
+read:
+  replicas: 0
+write:
+  replicas: 0
+backend:
+  replicas: 0
+gateway:
+  enabled: false
+chunksCache:
+  enabled: false
+resultsCache:
+  enabled: false
+lokiCanary:
+  enabled: false
+test:
+  enabled: false
+minio:
+  enabled: false
