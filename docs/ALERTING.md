@@ -142,9 +142,36 @@ OBI（OpenTelemetry eBPF Instrumentation，原 Grafana Beyla）在每个节点�
 
 为什么大：钩子在业务线程里同步执行，CPU 算在业务容器头上（也占它的 CPU 上限）；每次网络调用都要付一次。
 按健康时 14:45–15:05 的调用量算，每次调用多花的 CPU：Go 服务约 0.2 ms（frontend 0.19、productcatalogservice 0.21），
-Node / .NET / Python / Redis 约 0.06–0.13 ms，Java（adservice）0.69 ms（原因没查）。Go 贵一倍左右，应该是多了用户态钩子（uprobe）。
-而 boutique 每次调用自己只干约 0.4 ms 的活（productcatalogservice 6.8 m ÷ 16.3 次/秒），所以 0.2 ms 就是 +50%；
-每次请求要算几毫秒以上的真实服务，同样的钩子占比会小得多。没逐项拆开量；这个量级比 OBI 说的"极小开销"大，可能和 WSL2 虚拟机有关，未验证。
+Node / .NET / Python / Redis 约 0.06–0.13 ms。而 boutique 每次调用自己只干约 0.4 ms 的活
+（productcatalogservice 6.8 m ÷ 16.3 次/秒），所以 0.2 ms 就是 +50%；每次请求要算几毫秒以上的真实服务，同样的钩子占比会小得多。
+这个量级比 OBI 说的"极小开销"大，可能和 WSL2 虚拟机有关，未验证。adservice（Java）的 CPU 在不装 OBI 时也在 2.0～3.1 m 之间跳，算不出可靠的开销。
+
+### 关掉 Go 专用钩子的对照（2026-12-08，健康状态，五个 20～30 分钟时段，流量都是每分钟约 161 个请求）
+
+`OTEL_EBPF_SKIP_GO_SPECIFIC_TRACERS=true`：Go 服务不再挂 Go 库函数上的用户态钩子，改用和其他语言一样的内核层采集。
+开钩子的时段之后、关钩子的时段之前都重启了 boutique 的 pod（连接都是 OBI 启动后建的）。最后卸掉 OBI 再测一次，核对基线。
+
+| 项目 | 不装 OBI（13:45–14:15） | 开 Go 钩子（14:45–15:05） | 开 Go 钩子（15:15–15:35） | 关 Go 钩子（15:47–16:07） | 不装 OBI（16:13–16:33） |
+| --- | --- | --- | --- | --- | --- |
+| frontend CPU | 14.4 m | 20.4 m | 20.3 m | 17.4 m | 14.9 m |
+| productcatalogservice CPU | 6.8 m | 10.2 m | 10.3 m | 8.7 m | 7.0 m |
+| cart / currency / recommendation CPU | 5.2 / 6.2 / 5.3 m | 6.0 / 6.9 / 5.9 m | 5.9 / 6.9 / 5.9 m | 5.8 / 6.9 / 5.6 m | 5.4 / 6.2 / 5.3 m |
+| 前端耗时 p50 / p90 / p99 | 7 / 11 / 29 ms | 9 / 14 / 65 ms | 9 / 14 / 68 ms | 9 / 13 / 54 ms | 7 / 11 / 31 ms |
+| 下单 p50 | 12 ms | 29 ms | 29 ms | 14 ms | 12 ms |
+| frontend 被限流的时间 | 0.5% | 3.0% | 2.9% | 1.4% | 0.5% |
+| OBI 自己的 CPU | — | 16.4 m | 16.5 m | 12.4 m | — |
+| gRPC 方法名认不出（`_OTHER`）的比例，frontend / checkoutservice 发出的调用 | — | 0% / 0% | — | 29% / 37% | — |
+
+结论：
+
+- 两次不装、两次开钩子的数字都几乎一样，时段之间的波动很小。
+- 关掉 Go 钩子，Go 服务多出来的 CPU 少了约一半（frontend +6.0 → +3.0 m，productcatalogservice +3.4 → +1.9 m），
+  每次调用约 0.1 ms，和其他语言一样。Go 贵一倍，确实是 Go 专用钩子造成的。
+- 下单 p50 回到 14 ms，限流时间减半；p99 还是高（54 ms 对 30 ms）。
+- 代价：Go 服务的 gRPC 方法名也要从网络数据里解析，三成左右认不出；调用方和服务端的耗时对比不受影响。
+- 剩下的开销（Go +21～28%，其他 +6～11%）就是"每次调用都要付钱、boutique 每次调用几乎不干活"。
+
+试完装回原配置（开 Go 钩子，`monitoring/obi-values.yaml`）。
 
 ## 6. 对实验的影响
 
@@ -160,8 +187,8 @@ Node / .NET / Python / Redis 约 0.06–0.13 ms，Java（adservice）0.69 ms（�
 1. 部署 Holmes HTTP 服务（0.46.0，只读账号，带 SOP）和接收程序：Alertmanager webhook → `/api/chat`（v4 提示词），
    只把 Boutique* 告警发去排障，每个集群同时只排一个，结果写本地文件。
 2. promo-feed-sync 的 CPUThrottlingHigh：静默或排除。
-3. OBI 开销：试关掉 Go 专用钩子（Go 服务改用和其他语言一样的内核层采集），看能降多少；
-   或者跑实验时不装 OBI、只在演示告警链路时装。
+3. OBI 开销：关 Go 钩子能把 Go 服务的开销减半（第 5 节），但方法名会丢三成。要定：开钩子、关钩子，
+   还是跑实验时不装 OBI、只在演示告警链路时装。
 4. 用 OBI 指标补告警：每个服务的错误率、p95 耗时、调用方和服务端耗时差（网络）。
 5. 装到 sop-lab-2 和 tiktok-k8s-lab。
 6. 装好监控后重测实验基线。
