@@ -11,7 +11,8 @@
 - 装 Loki（更贴近生产）；允许 Prometheus 读全集群、读控制面组件的指标。
 
 目前做完的：监控栈装在 sop-lab-3 上，用 FL04 验证过告警能按时响、能自动消失；
-给 boutique 加了 eBPF 请求指标（OBI）。还没做：Holmes HTTP 服务和接收程序、另外两个集群。
+给 boutique 加了 eBPF 请求指标（OBI，关 Go 专用钩子）；Holmes HTTP 服务和接收告警的程序已经接通，
+FL04 端到端跑通过一次（第 8 节）。还没做：另外两个集群。
 
 ## 1. 装了什么
 
@@ -97,6 +98,8 @@ OBI（OpenTelemetry eBPF Instrumentation，原 Grafana Beyla）在每个节点�
 - 不用特权模式，只给应用指标需要的能力（BPF、PERFMON、SYS_PTRACE、NET_RAW、CHECKPOINT_RESTORE、DAC_READ_SEARCH）+ hostPID。
   账号只能读 pods、services、nodes、replicasets（给指标打 k8s 标签）。
 - 前端路由归并成 `/product/{id}` 等，忽略 `/_healthz` 和 `/static/*`。
+- 关掉 Go 专用钩子（`OTEL_EBPF_SKIP_GO_SPECIFIC_TRACERS=true`，2026-12-09 用户定）：Go 服务多出的 CPU 减半，
+  代价是发给两个 Node.js 服务的调用认不出方法名（见下面的对照）。
 - 指标从 pod 的 9090 端口给 Prometheus 抓（ServiceMonitor），不往外发 OTLP。
 
 能拿到的指标（都带 deployment、pod、方法名、状态码）：
@@ -182,7 +185,7 @@ Node / .NET / Python / Redis 约 0.06–0.13 ms。而 boutique 每次调用自�
   直到 pod 重启。开钩子时 Go 服务不受这个影响。
 - 剩下的开销（Go +21～28%，其他 +6～11%）就是"每次调用都要付钱、boutique 每次调用几乎不干活"。
 
-试完装回原配置（开 Go 钩子，`monitoring/obi-values.yaml`）。
+试完先装回开 Go 钩子的配置；2026-12-09 用户定关钩子，`monitoring/obi-values.yaml` 已改，sop-lab-3 上是 release 第 2 版。
 
 ## 6. 对实验的影响
 
@@ -195,12 +198,109 @@ Node / .NET / Python / Redis 约 0.06–0.13 ms。而 boutique 每次调用自�
 
 ## 7. 待办
 
-1. 部署 Holmes HTTP 服务（0.46.0，只读账号，带 SOP）和接收程序：Alertmanager webhook → `/api/chat`（v4 提示词），
-   只把 Boutique* 告警发去排障，每个集群同时只排一个，结果写本地文件。
+1. ~~部署 Holmes HTTP 服务和接收程序~~：2026-12-09 做完，见第 8 节。
 2. promo-feed-sync 的 CPUThrottlingHigh：静默或排除。
-3. OBI 开销：关 Go 钩子能把 Go 服务的开销减半（第 5 节），代价是发给两个 Node.js 服务的调用认不出方法名。要定：开钩子、关钩子，
-   还是跑实验时不装 OBI、只在演示告警链路时装。
+3. ~~OBI 开销~~：2026-12-09 用户定关 Go 钩子（第 5 节）。
 4. 用 OBI 指标补告警：每个服务的错误率、p95 耗时、调用方和服务端耗时差（网络）。
-5. 装到 sop-lab-2 和 tiktok-k8s-lab。
+5. 装到 sop-lab-2 和 tiktok-k8s-lab（监控栈 + 告警排障）。
 6. 装好监控后重测实验基线。
 7. 决定 Prometheus / Loki / OBI 要不要给 Agent 查（见第 6 节）。
+8. 查清 OBI 为什么认不出两个 Node.js 服务（currencyservice、paymentservice）的 gRPC 方法名：
+   第 5 节列的四种漏看是哪一种（开 OBI 调试日志，或者在 pod 网卡上抓包看一次收发里有多少个 HTTP/2 帧、头部多大）。
+   只影响方法名，不影响调用次数、耗时和"慢在哪一跳"，不急。
+9. 告警触发的排障比实验早开始（告警约 2～3 分钟就响，实验等 10 分钟），滚动更新留下的短暂报错还在，
+   容易被当成原因（第 8 节 FL04 那次就把 cartservice 的滚动更新报成了次要原因）。要不要让接收程序等几分钟再开查，待定。
+10. 排障报告目前只写本地文件；以后可以再发到聊天群。
+
+## 8. 告警触发排障（2026-12-09 起）
+
+```
+Loki 规则（三条 Boutique 告警）→ Alertmanager → Service monitoring/alert-triage（ExternalName）
+  → 接收程序 alert-triage-<集群>（Docker，kind 网络）→ Holmes HTTP 服务 alert-triage-holmes-<集群> 的 /api/chat
+  → 只读账号查集群 → 报告写到 results/alert_triage/<集群>/
+```
+
+启停：`.\scripts\Start-AlertTriage.ps1 -Cluster sop-lab-3`、`.\scripts\Stop-AlertTriage.ps1 -Cluster sop-lab-3`。
+启动脚本会签一个 72 小时的只读凭据（`-Hours` 可改），过期前或 Docker 重启后要再跑一次。
+
+### 组成
+
+| 部分 | 文件 | 说明 |
+| --- | --- | --- |
+| Alertmanager 路由 | `monitoring/kps-values.yaml` | `Boutique.+` 且 namespace=boutique 的告警发给 `http://alert-triage.monitoring.svc:8080/alertmanager`（带恢复通知），其他照旧发到 null |
+| 服务名 | 启动脚本建的 `monitoring/alert-triage` | ExternalName，指向这个集群的接收程序容器名；集群里的 pod 能按名字访问 kind 网络上的容器（12-09 测过） |
+| Holmes HTTP 服务 | `docker/holmes-server.Dockerfile`、`scripts/holmes_server.py` | 在实验镜像 k8s-sop-runner 上加 HolmesGPT 同一 commit（27c623e）的 `server.py` |
+| 接收程序 | `scripts/alert_receiver.py`（测试 `tests/test_alert_receiver.py`） | 收告警、去重、量用户侧数字、拼提示词、调 Holmes、写报告 |
+| 启停脚本 | `scripts/Start-AlertTriage.ps1`、`scripts/Stop-AlertTriage.ps1` | 签凭据、构建镜像、起两个容器、建服务名、从 Alertmanager 里试连一次 |
+
+### Agent 和实验一致
+
+和 v4 学习集基线（tag `v4-learn-S0`）用同一套：HolmesGPT 0.46.0（27c623e）、`holmes/config.yaml` 的 5 组工具
+（kubernetes/core、kubernetes/logs、core_investigation、skills、boutique/metrics）、基础 SOP `holmes/skills/svc-sop-v0-metrics`
+（12 个技能）、25 步、`.env` 里的模型（deepseek-flash）、v3 系统提示（关掉 HolmesGPT 自带的 general_instructions 和 style_guide，
+换成 `holmes/prompts/system-v3.md`）、v4 的提问格式（生产环境说明 + 两步排查 + FORMAT_V4 的 JSON）。12-09 启动后逐项核对过。
+
+和实验不一样的地方：
+
+- 提问里"用户反馈：……"换成"告警系统报告：……"（告警名、开始时间、告警说明）。用户侧数字照旧，取开始排查前 150 秒的前端日志。
+- 开始得早：告警响了就查，实验是故障开始 10 分钟后才问。
+- HTTP 服务不给 Agent "问用户"的说明（命令行加了 `--no-interactive` 也会给），也不提醒它用 TodoWrite（v3 提示本来就关了）。差别很小。
+
+### 去重规则
+
+一次事故只查一次。每条告警按"指纹 + 开始时间"认：
+
+- 正在查的时候来的新告警、查完 10 分钟内来的新告警，都算同一次事故，不再查。
+- 一直没消的告警不再查；消了又响（开始时间变了）算新事故。
+- 每天最多查 30 次（防止告警来回跳）。接收程序重启后从 `events.jsonl` 恢复这些状态。
+
+### 和实验互斥
+
+两个容器带 `k8s-sop.cluster=<集群>` 标签，镜像是 k8s-sop-runner 派生的，所以：
+
+- 告警排障开着时，`Run-Laptop.ps1` 会拒绝在这个集群上跑实验（注入的故障会再触发一次排障）。要跑实验先 Stop。
+- 启动脚本发现这个集群上有实验在跑，也会拒绝启动。
+- 中止实验的那两条 `docker stop` 命令也会把它们停掉。
+- 例外：用 `-Rebuild` 重建了 k8s-sop-runner 之后，要重跑一次启动脚本，否则互斥检查认不出旧容器。
+
+### 安全
+
+- Holmes 只拿到只读账号（能读 boutique 的 pod、日志、事件、Deployment 等，不能读 secret、不能写）和只能读节点指标的 token。
+- 仓库只读挂进容器，`.local` 被一个空目录盖住，容器里看不到管理员 kubeconfig。接收程序只往 `results/alert_triage/<集群>` 写。
+- 模型 key 在容器里从 `.env` 读，只通过环境变量交给 HolmesGPT，不出现在命令行和日志里。
+
+### 记录
+
+`results/alert_triage/<集群>/`：
+
+- `<时间>-<告警名>/report.md`：告警、用户侧数字、用时、token、结论表、Agent 的完整回答。
+- `<时间>-<告警名>/incident.json`：全部内容，包括提示词和每次工具调用。
+- `events.jsonl`：每次收到、开始、跳过、结束、恢复各一行。
+
+花费按 v4 实际单价折算（约 0.21 元 / 百万 token），以 DeepSeek 控制台为准。
+
+### 端到端验证：FL04 @ sop-lab-3（2026-12-09）
+
+用 `validate FL04 --observe 1500` 注入（不跑实验 Agent），故障保持 25 分钟后自动还原。
+
+| 时间（UTC） | 事件 |
+| --- | --- |
+| 01:47:31 | 开始注入（发布 + 故障） |
+| 01:52:18 | BoutiqueSlowRequests 开始响（最近 2 分钟 44.6% 的请求超过 180 ms） |
+| 01:52:48 | 接收程序收到（Alertmanager 等了 30 秒凑组），开始排障 |
+| 01:56:48 | 短暂响过的 BoutiqueServerErrors 恢复（滚动更新期间的 500） |
+| 01:57:48 | BoutiqueCheckoutSlow 到达，算进正在查的那次，没有重复排查 |
+| 02:00:59 | 排障结束：476 秒，工具调用 36 次，189 万 token，约 0.40 元 |
+| 02:17:29 | 故障还原 |
+| 02:19:18 / 02:19:48 | 两条告警消失；02:22:46 接收程序收到恢复通知（Alertmanager 按 5 分钟一组发送） |
+
+结论（没有正式判分，按 FL04 的标准答案粗看）：
+
+| Agent 的结论 | 对不对 |
+| --- | --- |
+| 主因：recommendationservice 应用本身慢（app） | 错。真正的主因是 productcatalogservice 的网络延迟；recommendationservice 是被它拖慢的。Agent 在"未解释"里写了"可能是它到 productcatalogservice 的连接在等"，但没有接着查 |
+| 次要：frontend 的 CPU 上限被改成 25m | 对 |
+| 次要：cartservice 加 sidecar 的滚动更新造成约 20 秒连不上 | 多报（无害改动的副作用） |
+
+管道本身全部按设计工作。诊断质量和实验里差不多：v4 学习集基线里 FL04 是 0/3，同样出现过把被拖慢的
+recommendationservice 和 sidecar 所在的 cartservice 报成原因（`docs/V4.md` 第 8 节）。

@@ -27,8 +27,30 @@ alertmanager:
     resources:
       requests: {cpu: 10m, memory: 32Mi}
       limits: {memory: 128Mi}
-  # Routing stays the chart default for now: every alert goes to the 'null' receiver (Watchdog included), so alerts
-  # are visible in Alertmanager but trigger nothing. The triage receiver comes in a later step.
+  # Routing (docs/ALERTING.md section 8): the Online Boutique user-side alerts (monitoring/loki-rules-boutique.yaml) go
+  # to the triage receiver; everything else to 'null' as in the chart default (visible in Alertmanager, triggers
+  # nothing). The receiver runs in Docker on the kind network (scripts/Start-AlertTriage.ps1); the Service alert-triage
+  # in this namespace is an ExternalName that points at the receiver container of this cluster. While the receiver is
+  # stopped the webhook fails and Alertmanager retries; nothing else changes. These maps merge with the chart's default
+  # config (global, inhibit_rules and templates stay); the two lists (routes, receivers) replace the default ones.
+  config:
+    route:
+      group_by: ['namespace']
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 12h
+      receiver: 'null'
+      routes:
+        - receiver: 'null'
+          matchers: ['alertname = "Watchdog"']
+        - receiver: holmes-triage
+          matchers: ['alertname =~ "Boutique.+"', 'namespace = "boutique"']
+    receivers:
+      - name: 'null'
+      - name: holmes-triage
+        webhook_configs:
+          - url: http://alert-triage.monitoring.svc:8080/alertmanager
+            send_resolved: true
 
 grafana:
   admin:

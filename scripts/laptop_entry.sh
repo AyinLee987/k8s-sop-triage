@@ -4,6 +4,7 @@
 #   pilot  <id> [args...]      one scenario through HolmesGPT
 #   batch  [args...]           scripts/holmes_batch.py (default: dev split, 3 repeats)
 #   validate <id>              scripts/validate_injection.py (no agent; safe for holdout)
+#   mint                       read-only kubeconfig + metrics token only (alert-triggered triage)
 set -euo pipefail
 cd /work
 
@@ -23,12 +24,13 @@ export PYTHONUNBUFFERED=1
 
 export METRICS_TOKEN_FILE=$CLUSTER_DIR/metrics.token
 
-mint_diag() { python scripts/make_diag_kubeconfig.py --out "$DIAG_KUBECONFIG" --hours 24 >/dev/null; }
+# DIAG_HOURS: how long the read-only token lives (scripts/Start-AlertTriage.ps1 asks for longer; runs use 24).
+mint_diag() { python scripts/make_diag_kubeconfig.py --out "$DIAG_KUBECONFIG" --hours "${DIAG_HOURS:-24}" >/dev/null; }
 # The account that may read the kubelet's metrics endpoints and nothing else (k8s/rbac-metrics.yaml). Only created when
 # a run asks for metrics; the token goes to a file under .local/ (not in git) and is never printed.
 mint_metrics() {
   kubectl --kubeconfig "$ADMIN_KUBECONFIG" --context "$ADMIN_CONTEXT" apply -f k8s/rbac-metrics.yaml >/dev/null
-  ( umask 077; kubectl --kubeconfig "$ADMIN_KUBECONFIG" --context "$ADMIN_CONTEXT" -n diag-system create token metrics-reader --duration=24h > "$METRICS_TOKEN_FILE" )
+  ( umask 077; kubectl --kubeconfig "$ADMIN_KUBECONFIG" --context "$ADMIN_CONTEXT" -n diag-system create token metrics-reader --duration="${DIAG_HOURS:-24}h" > "$METRICS_TOKEN_FILE" )
 }
 wants_metrics() { case " $* " in *" --metrics "*) return 0;; *) return 1;; esac; }
 
@@ -52,6 +54,7 @@ case "$cmd" in
   pilot)    mint_diag; if wants_metrics "$@"; then mint_metrics; fi; python scripts/holmes_pilot.py "$@" ;;
   batch)    mint_diag; if wants_metrics "$@"; then mint_metrics; fi; python scripts/holmes_batch.py "$@" ;;
   metrics)  mint_diag; mint_metrics; KUBECONFIG="$DIAG_KUBECONFIG" python scripts/pod_metrics.py "$@" ;;
+  mint)     mint_diag; mint_metrics; echo "read-only kubeconfig and metrics token written to $CLUSTER_DIR" ;;   # for scripts/Start-AlertTriage.ps1
   loop)     mint_diag; if wants_metrics "$@"; then mint_metrics; fi; python scripts/holmes_loop.py "$@" ;;
   fix)      python scripts/fix_records.py "$@" ;;
   anchoring) mint_diag; if wants_metrics "$@"; then mint_metrics; fi; python scripts/anchoring_pilot.py "$@" ;;
@@ -60,5 +63,5 @@ case "$cmd" in
   noise)    python scripts/validate_noise.py "$@" ;;
   sweep)    python scripts/sweep_cpu_limit.py "$@" ;;
   shell)    exec bash ;;
-  *) echo "unknown command: $cmd (check | pilot | batch | loop | fix | admission | anchoring | metrics | validate | noise | sweep | shell)" >&2; exit 2 ;;
+  *) echo "unknown command: $cmd (check | pilot | batch | loop | fix | admission | anchoring | metrics | mint | validate | noise | sweep | shell)" >&2; exit 2 ;;
 esac

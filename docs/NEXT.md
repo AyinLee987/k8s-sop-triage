@@ -78,8 +78,11 @@ HolmesGPT 的 general_instructions、style_guide 两块用 `ENABLED_PROMPTS` 关
 ### 进行中：告警触发排障（2026-12-08 起，见 `docs/ALERTING.md`）
 
 - 取代原来"在 sg-prod-01 上装 kube-prometheus-stack"的待办（sg-prod-01 不是本项目的集群）：
-  监控栈（kube-prometheus-stack、Loki、Alloy、OBI eBPF 请求指标）已装在 sop-lab-3，FL04 验证过告警能按时响、能自动消失。
-  下一步是 Holmes HTTP 服务 + 接收告警的小程序，再装到另外两个集群。
+  监控栈（kube-prometheus-stack、Loki、Alloy、OBI eBPF 请求指标，关 Go 专用钩子）已装在 sop-lab-3，FL04 验证过告警能按时响、能自动消失。
+  2026-12-09：Holmes HTTP 服务 + 接收告警的程序接通（`scripts/Start-AlertTriage.ps1`，ALERTING.md 第 8 节），
+  FL04 端到端跑通一次（告警 → 自动排障 → 报告，约 0.40 元；诊断找到 frontend CPU，主因错判成 recommendationservice）。
+  **告警排障开着时，这个集群上不能跑实验**（Run-Laptop.ps1 会拒绝），先 `Stop-AlertTriage.ps1`。
+  其余待办见 ALERTING.md 第 7 节（装到另外两个集群、查 Node.js 方法名、要不要晚几分钟再开查等）。
 
 ### 目标
 

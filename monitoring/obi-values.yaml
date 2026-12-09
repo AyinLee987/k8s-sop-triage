@@ -16,6 +16,11 @@ resources:
   requests: { cpu: 50m, memory: 128Mi }
   limits: { memory: 768Mi }
 
+# Go-specific uprobes off (2026-12-09): halves the extra CPU on the Go services (docs/ALERTING.md section 5).
+# Cost: gRPC method names on calls to the two Node.js services (currencyservice, paymentservice) show as _OTHER.
+env:
+  OTEL_EBPF_SKIP_GO_SPECIFIC_TRACERS: "true"
+
 service:
   enabled: true
 serviceMonitor:
