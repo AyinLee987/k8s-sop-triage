@@ -160,7 +160,7 @@ Node / .NET / Python / Redis 约 0.06–0.13 ms。而 boutique 每次调用自�
 | 下单 p50 | 12 ms | 29 ms | 29 ms | 14 ms | 12 ms |
 | frontend 被限流的时间 | 0.5% | 3.0% | 2.9% | 1.4% | 0.5% |
 | OBI 自己的 CPU | — | 16.4 m | 16.5 m | 12.4 m | — |
-| gRPC 方法名认不出（`_OTHER`）的比例，frontend / checkoutservice 发出的调用 | — | 0% / 0% | — | 29% / 37% | — |
+| gRPC 方法名认不出（`_OTHER`）的比例，frontend / checkoutservice 发出的调用（见下面"代价"） | — | 0% / 0% | — | 29% / 37% | — |
 
 结论：
 
@@ -168,7 +168,13 @@ Node / .NET / Python / Redis 约 0.06–0.13 ms。而 boutique 每次调用自�
 - 关掉 Go 钩子，Go 服务多出来的 CPU 少了约一半（frontend +6.0 → +3.0 m，productcatalogservice +3.4 → +1.9 m），
   每次调用约 0.1 ms，和其他语言一样。Go 贵一倍，确实是 Go 专用钩子造成的。
 - 下单 p50 回到 14 ms，限流时间减半；p99 还是高（54 ms 对 30 ms）。
-- 代价：Go 服务的 gRPC 方法名也要从网络数据里解析，三成左右认不出；调用方和服务端的耗时对比不受影响。
+- 代价：Go 服务的 gRPC 方法名也要从网络数据里解析。认不出的调用全部是发给两个 Node.js 服务的
+  （currencyservice、paymentservice，100% `_OTHER`），发给其他服务的 0%。29% / 37% 只是这两个服务占
+  frontend / checkoutservice 调用量的比例。这两个服务的服务端本来就认不出（开钩子时 currencyservice 98%、
+  paymentservice 33% `_OTHER`），开钩子时只能靠 Go 调用方这一侧补上。它们一共只有 3 个方法
+  （Convert、GetSupportedCurrencies、Charge），丢了影响很小。调用方和服务端的耗时对比不受影响。
+- 推测（没测）：关钩子后 OBI 一重启，Go 服务也会和其他语言一样，在 OBI 启动前建好的长连接上显示 `_OTHER`，
+  直到 pod 重启。开钩子时 Go 服务不受这个影响。
 - 剩下的开销（Go +21～28%，其他 +6～11%）就是"每次调用都要付钱、boutique 每次调用几乎不干活"。
 
 试完装回原配置（开 Go 钩子，`monitoring/obi-values.yaml`）。
@@ -187,7 +193,7 @@ Node / .NET / Python / Redis 约 0.06–0.13 ms。而 boutique 每次调用自�
 1. 部署 Holmes HTTP 服务（0.46.0，只读账号，带 SOP）和接收程序：Alertmanager webhook → `/api/chat`（v4 提示词），
    只把 Boutique* 告警发去排障，每个集群同时只排一个，结果写本地文件。
 2. promo-feed-sync 的 CPUThrottlingHigh：静默或排除。
-3. OBI 开销：关 Go 钩子能把 Go 服务的开销减半（第 5 节），但方法名会丢三成。要定：开钩子、关钩子，
+3. OBI 开销：关 Go 钩子能把 Go 服务的开销减半（第 5 节），代价是发给两个 Node.js 服务的调用认不出方法名。要定：开钩子、关钩子，
    还是跑实验时不装 OBI、只在演示告警链路时装。
 4. 用 OBI 指标补告警：每个服务的错误率、p95 耗时、调用方和服务端耗时差（网络）。
 5. 装到 sop-lab-2 和 tiktok-k8s-lab。
