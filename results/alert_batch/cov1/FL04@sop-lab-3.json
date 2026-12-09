@@ -1,0 +1,739 @@
+{
+ "scenario": "FL04",
+ "cluster": "sop-lab-3",
+ "tag": "cov1",
+ "hold_s": 900,
+ "times": {
+  "begin": "2026-12-09T13:30:39Z",
+  "clean_slate": "2026-12-09T13:30:39Z",
+  "fault": "2026-12-09T13:33:31Z",
+  "confirm": "2026-12-09T13:34:38Z",
+  "hold_end": "2026-12-09T13:49:38Z",
+  "reset": "2026-12-09T13:49:39Z",
+  "recovered": "2026-12-09T13:50:09Z",
+  "end": "2026-12-09T13:57:30Z"
+ },
+ "mechanism": "cpu+net_delay",
+ "answer_object": {
+  "kind": "Deployment",
+  "name": "frontend"
+ },
+ "key_evidence": [
+  "25m"
+ ],
+ "confirmed": true,
+ "quiet_wait_s": 0,
+ "throttling": {
+  "adservice": {
+   "cpu_m": 5.2,
+   "throttled": "13/2936",
+   "throttled_share": 0.004
+  },
+  "cartservice": {
+   "cpu_m": 9.8,
+   "throttled": "1453/5595",
+   "throttled_share": 0.26
+  },
+  "catalog-crawler": {
+   "cpu_m": 0.3,
+   "throttled": "0/364",
+   "throttled_share": 0.0
+  },
+  "checkoutservice": {
+   "cpu_m": 1.0,
+   "throttled": "0/700",
+   "throttled_share": 0.0
+  },
+  "currencyservice": {
+   "cpu_m": 6.6,
+   "throttled": "2/4663",
+   "throttled_share": 0.0
+  },
+  "emailservice": {
+   "cpu_m": 1.5,
+   "throttled": "0/1848",
+   "throttled_share": 0.0
+  },
+  "frontend": {
+   "cpu_m": 13.2,
+   "throttled": "1324/7848",
+   "throttled_share": 0.169
+  },
+  "loadgenerator": {
+   "cpu_m": 2.5,
+   "throttled": "0/2935",
+   "throttled_share": 0.0
+  },
+  "paymentservice": {
+   "cpu_m": 0.6,
+   "throttled": "0/518",
+   "throttled_share": 0.0
+  },
+  "productcatalogservice": {
+   "cpu_m": 5.7,
+   "throttled": "0/6030",
+   "throttled_share": 0.0
+  },
+  "promo-feed-sync": {
+   "cpu_m": 1.6,
+   "throttled": "684/770",
+   "throttled_share": 0.888
+  },
+  "recommendationservice": {
+   "cpu_m": 5.5,
+   "throttled": "0/4729",
+   "throttled_share": 0.0
+  },
+  "redis-cart": {
+   "cpu_m": 1.6,
+   "throttled": "0/2507",
+   "throttled_share": 0.0
+  },
+  "shippingservice": {
+   "cpu_m": 1.0,
+   "throttled": "0/999",
+   "throttled_share": 0.0
+  },
+  "uptime-checker": {
+   "cpu_m": 0.1,
+   "throttled": "0/178",
+   "throttled_share": 0.0
+  }
+ },
+ "throttling_by_container": {
+  "adservice/server": {
+   "cpu_m": 5.2,
+   "throttled": "13/2936",
+   "throttled_share": 0.004
+  },
+  "cartservice/log-shipper": {
+   "cpu_m": 3.5,
+   "throttled": "1445/1719",
+   "throttled_share": 0.841
+  },
+  "cartservice/server": {
+   "cpu_m": 6.3,
+   "throttled": "8/3876",
+   "throttled_share": 0.002
+  },
+  "catalog-crawler/crawler": {
+   "cpu_m": 0.3,
+   "throttled": "0/364",
+   "throttled_share": 0.0
+  },
+  "checkoutservice/server": {
+   "cpu_m": 1.0,
+   "throttled": "0/700",
+   "throttled_share": 0.0
+  },
+  "currencyservice/server": {
+   "cpu_m": 6.6,
+   "throttled": "2/4663",
+   "throttled_share": 0.0
+  },
+  "emailservice/server": {
+   "cpu_m": 1.5,
+   "throttled": "0/1848",
+   "throttled_share": 0.0
+  },
+  "frontend/server": {
+   "cpu_m": 13.2,
+   "throttled": "1324/7848",
+   "throttled_share": 0.169
+  },
+  "loadgenerator/main": {
+   "cpu_m": 2.5,
+   "throttled": "0/2935",
+   "throttled_share": 0.0
+  },
+  "paymentservice/server": {
+   "cpu_m": 0.6,
+   "throttled": "0/518",
+   "throttled_share": 0.0
+  },
+  "productcatalogservice/server": {
+   "cpu_m": 5.7,
+   "throttled": "0/6030",
+   "throttled_share": 0.0
+  },
+  "promo-feed-sync/sync": {
+   "cpu_m": 1.6,
+   "throttled": "684/770",
+   "throttled_share": 0.888
+  },
+  "recommendationservice/server": {
+   "cpu_m": 5.5,
+   "throttled": "0/4729",
+   "throttled_share": 0.0
+  },
+  "redis-cart/redis": {
+   "cpu_m": 1.6,
+   "throttled": "0/2507",
+   "throttled_share": 0.0
+  },
+  "shippingservice/server": {
+   "cpu_m": 1.0,
+   "throttled": "0/999",
+   "throttled_share": 0.0
+  },
+  "uptime-checker/checker": {
+   "cpu_m": 0.1,
+   "throttled": "0/178",
+   "throttled_share": 0.0
+  }
+ },
+ "user_side": {
+  "since": "2026-12-09T13:34:38Z",
+  "seconds": 901,
+  "requests": 2082,
+  "slow_180ms": 1742,
+  "share_slow": 0.837,
+  "p50_ms": 1473,
+  "p90_ms": 1801,
+  "p99_ms": 2360,
+  "http_500": 0,
+  "checkout_attempts": 60,
+  "checkout_failed": 0,
+  "checkout_p50_ms": 1751,
+  "card_rejected": 0,
+  "resolved": false
+ },
+ "snapshot": {
+  "pods": "NAME                                     READY   STATUS    RESTARTS   AGE   IP             NODE                      NOMINATED NODE   READINESS GATES\nadservice-6bfc5fc46c-wbfgs               1/1     Running   0          18m   10.244.0.96    sop-lab-3-control-plane   <none>           <none>\ncartservice-7b9984dc9b-sxf8p             2/2     Running   0          15m   10.244.0.114   sop-lab-3-control-plane   <none>           <none>\ncatalog-crawler-7fbd7d4875-8dwnq         1/1     Running   0          18m   10.244.0.98    sop-lab-3-control-plane   <none>           <none>\ncheckoutservice-84d98d65dd-9s2ms         1/1     Running   0          15m   10.244.0.113   sop-lab-3-control-plane   <none>           <none>\ncurrencyservice-6df4cccbb9-jn7jv         1/1     Running   0          18m   10.244.0.100   sop-lab-3-control-plane   <none>           <none>\nemailservice-558899d44c-k4pxl            1/1     Running   0          18m   10.244.0.101   sop-lab-3-control-plane   <none>           <none>\nfrontend-579f55984f-htkll                1/1     Running   0          16m   10.244.0.111   sop-lab-3-control-plane   <none>           <none>\nloadgenerator-6cc58494f4-rxfpl           1/1     Running   0          18m   10.244.0.103   sop-lab-3-control-plane   <none>           <none>\npaymentservice-78f6cfdf7f-bvjkn          1/1     Running   0          18m   10.244.0.104   sop-lab-3-control-plane   <none>           <none>\nproductcatalogservice-7457c7c77f-qnj8v   1/1     Running   0          18m   10.244.0.105   sop-lab-3-control-plane   <none>           <none>\npromo-feed-sync-7f5b94958f-l9bbr         1/1     Running   0          18m   10.244.0.106   sop-lab-3-control-plane   <none>           <none>\nrecommendationservice-8bcfb78fd-rhhrt    1/1     Running   0          15m   10.244.0.112   sop-lab-3-control-plane   <none>           <none>\nredis-cart-788fbddc7-bdgh2               1/1     Running   0          18m   10.244.0.108   sop-lab-3-control-plane   <none>           <none>\nshippingservice-78969f44cf-vtqbs         1/1     Running   0          18m   10.244.0.109   sop-lab-3-control-plane   <none>           <none>\nuptime-checker-845f5c8bfb-fxbmn          1/1     Running   0          18m   10.244.0.110   sop-lab-3-control-plane   <none>           <none>\n",
+  "events": "LAST SEEN   TYPE      REASON              OBJECT                                        MESSAGE\n16m         Normal    Scheduled           pod/frontend-579f55984f-htkll                 Successfully assigned boutique/frontend-579f55984f-htkll to sop-lab-3-control-plane\n16m         Normal    SuccessfulCreate    replicaset/frontend-579f55984f                Created pod: frontend-579f55984f-htkll\n16m         Normal    ScalingReplicaSet   deployment/frontend                           Scaled up replica set frontend-579f55984f from 0 to 1\n16m         Normal    Pulled              pod/frontend-579f55984f-htkll                 Container image \"us-central1-docker.pkg.dev/google-samples/microservices-demo/frontend:v0.10.3\" already present on machine and can be accessed by the pod\n16m         Normal    Created             pod/frontend-579f55984f-htkll                 Container created\n16m         Normal    Started             pod/frontend-579f55984f-htkll                 Container started\n15m         Normal    ScalingReplicaSet   deployment/frontend                           Scaled down replica set frontend-fd686dbb from 1 to 0\n15m         Normal    Scheduled           pod/recommendationservice-8bcfb78fd-rhhrt     Successfully assigned boutique/recommendationservice-8bcfb78fd-rhhrt to sop-lab-3-control-plane\n15m         Normal    SuccessfulDelete    replicaset/frontend-fd686dbb                  Deleted pod: frontend-fd686dbb-j5qt6\n15m         Normal    Killing             pod/frontend-fd686dbb-j5qt6                   Stopping container server\n15m         Normal    SuccessfulCreate    replicaset/recommendationservice-8bcfb78fd    Created pod: recommendationservice-8bcfb78fd-rhhrt\n15m         Normal    ScalingReplicaSet   deployment/recommendationservice              Scaled up replica set recommendationservice-8bcfb78fd from 0 to 1\n15m         Normal    Pulled              pod/recommendationservice-8bcfb78fd-rhhrt     Container image \"us-central1-docker.pkg.dev/google-samples/microservices-demo/recommendationservice:v0.10.3\" already present on machine and can be accessed by the pod\n15m         Normal    Created             pod/recommendationservice-8bcfb78fd-rhhrt     Container created\n15m         Normal    Started             pod/recommendationservice-8bcfb78fd-rhhrt     Container started\n15m         Warning   Unhealthy           pod/recommendationservice-8bcfb78fd-rhhrt     Readiness probe failed: timeout: failed to connect service \"10.244.0.112:8080\" within 1s: context deadline exceeded\n15m         Normal    ScalingReplicaSet   deployment/checkoutservice                    Scaled up replica set checkoutservice-84d98d65dd from 0 to 1\n15m         Normal    Scheduled           pod/checkoutservice-84d98d65dd-9s2ms          Successfully assigned boutique/checkoutservice-84d98d65dd-9s2ms to sop-lab-3-control-plane\n15m         Normal    SuccessfulDelete    replicaset/recommendationservice-6c88b5fb59   Deleted pod: recommendationservice-6c88b5fb59-wqst2\n15m         Normal    ScalingReplicaSet   deployment/recommendationservice              Scaled down replica set recommendationservice-6c88b5fb59 from 1 to 0\n15m         Normal    Killing             pod/recommendationservice-6c88b5fb59-wqst2    Stopping container server\n15m         Normal    SuccessfulCreate    replicaset/checkoutservice-84d98d65dd         Created pod: checkoutservice-84d98d65dd-9s2ms\n15m         Normal    Pulled              pod/cartservice-7b9984dc9b-sxf8p              Container image \"us-central1-docker.pkg.dev/google-samples/microservices-demo/cartservice:v0.10.3\" already present on machine and can be accessed by the pod\n15m         Normal    Started             pod/checkoutservice-84d98d65dd-9s2ms          Container started\n15m         Normal    Created             pod/checkoutservice-84d98d65dd-9s2ms          Container created\n15m         Normal    Pulled              pod/checkoutservice-84d98d65dd-9s2ms          Container image \"us-central1-docker.pkg.dev/google-samples/microservices-demo/checkoutservice:v0.10.3\" already present on machine and can be accessed by the pod\n15m         Normal    Pulled              pod/cartservice-7b9984dc9b-sxf8p              Container image \"us-central1-docker.pkg.dev/google-samples/microservices-demo/loadgenerator:v0.10.3\" already present on machine and can be accessed by the pod\n15m         Normal    Created             pod/cartservice-7b9984dc9b-sxf8p              Container created\n15m         Normal    Started             pod/cartservice-7b9984dc9b-sxf8p              Container started\n15m         Normal    Created             pod/cartservice-7b9984dc9b-sxf8p              Container created\n15m         Normal    Started             pod/cartservice-7b9984dc9b-sxf8p              Container started\n15m         Normal    SuccessfulCreate    replicaset/cartservice-7b9984dc9b             Created pod: cartservice-7b9984dc9b-sxf8p\n15m         Normal    Scheduled           pod/cartservice-7b9984dc9b-sxf8p              Successfully assigned boutique/cartservice-7b9984dc9b-sxf8p to sop-lab-3-control-plane\n15m         Normal    ScalingReplicaSet   deployment/cartservice                        Scaled up replica set cartservice-7b9984dc9b from 0 to 1\n15m         Warning   Unhealthy           pod/checkoutservice-84d98d65dd-9s2ms          Readiness probe failed: timeout: failed to connect service \"10.244.0.113:5050\" within 1s: context deadline exceeded\n15m         Normal    ScalingReplicaSet   deployment/checkoutservice                    Scaled down replica set checkoutservice-c7f764df5 from 1 to 0\n15m         Normal    SuccessfulDelete    replicaset/checkoutservice-c7f764df5          Deleted pod: checkoutservice-c7f764df5-5knpg\n15m         Normal    Killing             pod/checkoutservice-c7f764df5-5knpg           Stopping container server\n15m         Normal    Killing             pod/cartservice-896c89968-jkwkb               Stopping container server\n15m         Normal    SuccessfulDelete    replicaset/cartservice-896c89968              Deleted pod: cartservice-896c89968-jkwkb\n15m         Normal    ScalingReplicaSet   deployment/cartservice                        Scaled down replica set cartservice-896c89968 from 1 to 0\n",
+  "workloads": "NAME                                    READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS           IMAGES                                                                                                                                                                SELECTOR\ndeployment.apps/adservice               1/1     1            1           14d   server               us-central1-docker.pkg.dev/google-samples/microservices-demo/adservice:v0.10.3                                                                                        app=adservice\ndeployment.apps/cartservice             1/1     1            1           14d   server,log-shipper   us-central1-docker.pkg.dev/google-samples/microservices-demo/cartservice:v0.10.3,us-central1-docker.pkg.dev/google-samples/microservices-demo/loadgenerator:v0.10.3   app=cartservice\ndeployment.apps/catalog-crawler         1/1     1            1           14d   crawler              us-central1-docker.pkg.dev/google-samples/microservices-demo/loadgenerator:v0.10.3                                                                                    app=catalog-crawler\ndeployment.apps/checkoutservice         1/1     1            1           14d   server               us-central1-docker.pkg.dev/google-samples/microservices-demo/checkoutservice:v0.10.3                                                                                  app=checkoutservice\ndeployment.apps/currencyservice         1/1     1            1           14d   server               us-central1-docker.pkg.dev/google-samples/microservices-demo/currencyservice:v0.10.3                                                                                  app=currencyservice\ndeployment.apps/emailservice            1/1     1            1           14d   server               us-central1-docker.pkg.dev/google-samples/microservices-demo/emailservice:v0.10.3                                                                                     app=emailservice\ndeployment.apps/frontend                1/1     1            1           14d   server               us-central1-docker.pkg.dev/google-samples/microservices-demo/frontend:v0.10.3                                                                                         app=frontend\ndeployment.apps/loadgenerator           1/1     1            1           14d   main                 us-central1-docker.pkg.dev/google-samples/microservices-demo/loadgenerator:v0.10.3                                                                                    app=loadgenerator\ndeployment.apps/paymentservice          1/1     1            1           14d   server               us-central1-docker.pkg.dev/google-samples/microservices-demo/paymentservice:v0.10.3                                                                                   app=paymentservice\ndeployment.apps/productcatalogservice   1/1     1            1           14d   server               us-central1-docker.pkg.dev/google-samples/microservices-demo/productcatalogservice:v0.10.3                                                                            app=productcatalogservice\ndeployment.apps/promo-feed-sync         1/1     1            1           14d   sync                 us-central1-docker.pkg.dev/google-samples/microservices-demo/loadgenerator:v0.10.3                                                                                    app=promo-feed-sync\ndeployment.apps/recommendationservice   1/1     1            1           14d   server               us-central1-docker.pkg.dev/google-samples/microservices-demo/recommendationservice:v0.10.3                                                                            app=recommendationservice\ndeployment.apps/redis-cart              1/1     1            1           14d   redis                redis:alpine                                                                                                                                                          app=redis-cart\ndeployment.apps/shippingservice         1/1     1            1           14d   server               us-central1-docker.pkg.dev/google-samples/microservices-demo/shippingservice:v0.10.3                                                                                  app=shippingservice\ndeployment.apps/uptime-checker          1/1     1            1           14d   checker              us-central1-docker.pkg.dev/google-samples/microservices-demo/loadgenerator:v0.10.3                                                                                    app=uptime-checker\n",
+  "endpoints": "NAME                          ADDRESSTYPE   PORTS   ENDPOINTS      AGE\nadservice-4r7qr               IPv4          9555    10.244.0.96    14d\ncartservice-jfsfj             IPv4          7070    10.244.0.114   14d\ncheckoutservice-l5rxb         IPv4          5050    10.244.0.113   14d\ncurrencyservice-wbjpg         IPv4          7000    10.244.0.100   14d\nemailservice-86d85            IPv4          8080    10.244.0.101   14d\nfrontend-external-rb5rs       IPv4          8080    10.244.0.111   14d\nfrontend-m5psc                IPv4          8080    10.244.0.111   14d\npaymentservice-wxsqt          IPv4          50051   10.244.0.104   14d\nproductcatalogservice-nj2p6   IPv4          3550    10.244.0.105   14d\nrecommendationservice-m6xpz   IPv4          8080    10.244.0.112   14d\nredis-cart-q2rq7              IPv4          6379    10.244.0.108   14d\nshippingservice-s2q4q         IPv4          50051   10.244.0.109   14d\n",
+  "services": "NAME                    TYPE           CLUSTER-IP      EXTERNAL-IP   PORT(S)        AGE   SELECTOR\nadservice               ClusterIP      10.96.188.29    <none>        9555/TCP       14d   app=adservice\ncartservice             ClusterIP      10.96.137.209   <none>        7070/TCP       14d   app=cartservice\ncheckoutservice         ClusterIP      10.96.41.83     <none>        5050/TCP       14d   app=checkoutservice\ncurrencyservice         ClusterIP      10.96.228.162   <none>        7000/TCP       14d   app=currencyservice\nemailservice            ClusterIP      10.96.123.164   <none>        5000/TCP       14d   app=emailservice\nfrontend                ClusterIP      10.96.4.82      <none>        80/TCP         14d   app=frontend\nfrontend-external       LoadBalancer   10.96.82.175    <pending>     80:31416/TCP   14d   app=frontend\npaymentservice          ClusterIP      10.96.253.224   <none>        50051/TCP      14d   app=paymentservice\nproductcatalogservice   ClusterIP      10.96.155.207   <none>        3550/TCP       14d   app=productcatalogservice\nrecommendationservice   ClusterIP      10.96.215.55    <none>        8080/TCP       14d   app=recommendationservice\nredis-cart              ClusterIP      10.96.216.138   <none>        6379/TCP       14d   app=redis-cart\nshippingservice         ClusterIP      10.96.92.118    <none>        50051/TCP      14d   app=shippingservice\n",
+  "logs app=frontend": "[pod/frontend-579f55984f-htkll/server] {\"currency\":\"USD\",\"http.req.id\":\"4f924f1a-7bad-4822-a0a3-7bc367c9982e\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/OLJCESPC7Z\",\"id\":\"OLJCESPC7Z\",\"message\":\"serving product page\",\"session\":\"00000000-0000-4000-8000-00000000a002\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:33.495478278Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"ce89c56d-cf62-432d-89b1-7cf48a2dc048\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/L9ECAV7KIM\",\"message\":\"request started\",\"session\":\"9fb8418d-28d7-4880-b2cb-bf86a6c9f2e4\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:33.818311987Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"currency\":\"CAD\",\"http.req.id\":\"ce89c56d-cf62-432d-89b1-7cf48a2dc048\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/L9ECAV7KIM\",\"id\":\"L9ECAV7KIM\",\"message\":\"serving product page\",\"session\":\"9fb8418d-28d7-4880-b2cb-bf86a6c9f2e4\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:33.81837257Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"5518f15c-ee37-4156-a8b5-44ca9766c244\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/1YMWWN1N4O\",\"message\":\"request started\",\"session\":\"86cc4e75-37f4-41ba-b7bc-b4f16548112b\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:33.883016063Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"currency\":\"EUR\",\"http.req.id\":\"5518f15c-ee37-4156-a8b5-44ca9766c244\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/1YMWWN1N4O\",\"id\":\"1YMWWN1N4O\",\"message\":\"serving product page\",\"session\":\"86cc4e75-37f4-41ba-b7bc-b4f16548112b\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:33.883065909Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"10da769b-5af1-442d-a13f-c568c0e82243\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/9SIQT8TOJO\",\"http.resp.bytes\":7961,\"http.resp.status\":200,\"http.resp.took_ms\":1658,\"message\":\"request complete\",\"session\":\"28e16fc5-bffd-4bc3-895f-3b0c2b06aff1\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:33.999654017Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"51d629e5-19fb-4ffb-b806-1af7f02db820\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/9SIQT8TOJO\",\"message\":\"request started\",\"session\":\"fbb7cb53-8401-4aab-936d-eed39a2316bc\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:34.010541078Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"currency\":\"GBP\",\"http.req.id\":\"51d629e5-19fb-4ffb-b806-1af7f02db820\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/9SIQT8TOJO\",\"id\":\"9SIQT8TOJO\",\"message\":\"serving product page\",\"session\":\"fbb7cb53-8401-4aab-936d-eed39a2316bc\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:34.010592497Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"e0bd339e-f646-40de-9e22-1b86850f7b72\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/L9ECAV7KIM\",\"http.resp.bytes\":8072,\"http.resp.status\":200,\"http.resp.took_ms\":1386,\"message\":\"request complete\",\"session\":\"e6efc11e-c6ed-43c3-8740-5922f101a273\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:34.325012844Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"4f924f1a-7bad-4822-a0a3-7bc367c9982e\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/OLJCESPC7Z\",\"http.resp.bytes\":7965,\"http.resp.status\":200,\"http.resp.took_ms\":1507,\"message\":\"request complete\",\"session\":\"00000000-0000-4000-8000-00000000a002\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:35.002621828Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"ce89c56d-cf62-432d-89b1-7cf48a2dc048\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/L9ECAV7KIM\",\"http.resp.bytes\":7931,\"http.resp.status\":200,\"http.resp.took_ms\":1648,\"message\":\"request complete\",\"session\":\"9fb8418d-28d7-4880-b2cb-bf86a6c9f2e4\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:35.466939455Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"5518f15c-ee37-4156-a8b5-44ca9766c244\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/1YMWWN1N4O\",\"http.resp.bytes\":8093,\"http.resp.status\":200,\"http.resp.took_ms\":1583,\"message\":\"request complete\",\"session\":\"86cc4e75-37f4-41ba-b7bc-b4f16548112b\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:35.466942079Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"51d629e5-19fb-4ffb-b806-1af7f02db820\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/9SIQT8TOJO\",\"http.resp.bytes\":7994,\"http.resp.status\":200,\"http.resp.took_ms\":1456,\"message\":\"request complete\",\"session\":\"fbb7cb53-8401-4aab-936d-eed39a2316bc\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:35.4671114Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"65a1fd7b-500d-4ac5-9a4f-1e6e51fa8198\",\"http.req.method\":\"POST\",\"http.req.path\":\"/cart\",\"message\":\"request started\",\"session\":\"9fb8418d-28d7-4880-b2cb-bf86a6c9f2e4\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:35.467713013Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"65a1fd7b-500d-4ac5-9a4f-1e6e51fa8198\",\"http.req.method\":\"POST\",\"http.req.path\":\"/cart\",\"message\":\"adding to cart\",\"product\":\"L9ECAV7KIM\",\"quantity\":5,\"session\":\"9fb8418d-28d7-4880-b2cb-bf86a6c9f2e4\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:35.467787276Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"65a1fd7b-500d-4ac5-9a4f-1e6e51fa8198\",\"http.req.method\":\"POST\",\"http.req.path\":\"/cart\",\"http.resp.bytes\":0,\"http.resp.status\":302,\"http.resp.took_ms\":238,\"message\":\"request complete\",\"session\":\"9fb8418d-28d7-4880-b2cb-bf86a6c9f2e4\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:35.706410275Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"1b649a35-95e0-456a-bc88-b13b14e47fdb\",\"http.req.method\":\"GET\",\"http.req.path\":\"/cart\",\"message\":\"request started\",\"session\":\"9fb8418d-28d7-4880-b2cb-bf86a6c9f2e4\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:35.707102951Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"1b649a35-95e0-456a-bc88-b13b14e47fdb\",\"http.req.method\":\"GET\",\"http.req.path\":\"/cart\",\"message\":\"view user cart\",\"session\":\"9fb8418d-28d7-4880-b2cb-bf86a6c9f2e4\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:35.707150257Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"acdd84e7-00e2-4406-ac0e-52cfdc9c2716\",\"http.req.method\":\"GET\",\"http.req.path\":\"/_healthz\",\"message\":\"request started\",\"session\":\"00000000-0000-4000-8000-00000000a001\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:36.132769216Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"acdd84e7-00e2-4406-ac0e-52cfdc9c2716\",\"http.req.method\":\"GET\",\"http.req.path\":\"/_healthz\",\"http.resp.bytes\":2,\"http.resp.status\":200,\"http.resp.took_ms\":0,\"message\":\"request complete\",\"session\":\"00000000-0000-4000-8000-00000000a001\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:36.132846529Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"931682f5-e5fe-4006-8535-8b1c197fa585\",\"http.req.method\":\"GET\",\"http.req.path\":\"/_healthz\",\"message\":\"request started\",\"session\":\"x-liveness-probe\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:36.691088695Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"931682f5-e5fe-4006-8535-8b1c197fa585\",\"http.req.method\":\"GET\",\"http.req.path\":\"/_healthz\",\"http.resp.bytes\":2,\"http.resp.status\":200,\"http.resp.took_ms\":0,\"message\":\"request complete\",\"session\":\"x-liveness-probe\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:36.691167538Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"1b649a35-95e0-456a-bc88-b13b14e47fdb\",\"http.req.method\":\"GET\",\"http.req.path\":\"/cart\",\"http.resp.bytes\":16484,\"http.resp.status\":200,\"http.resp.took_ms\":1593,\"message\":\"request complete\",\"session\":\"9fb8418d-28d7-4880-b2cb-bf86a6c9f2e4\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:37.300834573Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"http.req.id\":\"9acbf726-eb64-4fa7-b868-ddea660d5fb3\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/1YMWWN1N4O\",\"message\":\"request started\",\"session\":\"fbb7cb53-8401-4aab-936d-eed39a2316bc\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:38.086634877Z\"}\n[pod/frontend-579f55984f-htkll/server] {\"currency\":\"GBP\",\"http.req.id\":\"9acbf726-eb64-4fa7-b868-ddea660d5fb3\",\"http.req.method\":\"GET\",\"http.req.path\":\"/product/1YMWWN1N4O\",\"id\":\"1YMWWN1N4O\",\"message\":\"serving product page\",\"session\":\"fbb7cb53-8401-4aab-936d-eed39a2316bc\",\"severity\":\"debug\",\"timestamp\":\"2026-12-09T13:49:38.086713741Z\"}\n",
+  "previous logs app=frontend": "[error] Error from server (BadRequest): previous terminated container \"server\" in pod \"frontend-579f55984f-htkll\" not found",
+  "logs app=checkoutservice": "[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"order confirmation email sent to \\\"calebmoreno@example.org\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:48:03.620178387Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"[PlaceOrder] user_id=\\\"28e16fc5-bffd-4bc3-895f-3b0c2b06aff1\\\" user_currency=\\\"TRY\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:48:07.394920247Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"payment went through (transaction_id: 7c82bec9-a4a1-45de-b93f-0ca7a3c6afce)\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:48:07.795033372Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"order confirmation email sent to \\\"robert52@example.org\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:48:07.798084171Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"[PlaceOrder] user_id=\\\"e6efc11e-c6ed-43c3-8740-5922f101a273\\\" user_currency=\\\"EUR\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:48:09.683023021Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"payment went through (transaction_id: 3f3e1219-9a16-4bf3-9f93-1b8204100a8f)\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:48:10.100921906Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"order confirmation email sent to \\\"wagnermichele@example.com\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:48:10.104604449Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"[PlaceOrder] user_id=\\\"fbb7cb53-8401-4aab-936d-eed39a2316bc\\\" user_currency=\\\"GBP\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:48:45.784590964Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"payment went through (transaction_id: 7b539cdc-5600-4c0d-ae66-c3a76e754782)\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:48:46.928539918Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"order confirmation email sent to \\\"carla87@example.org\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:48:46.932169316Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"[PlaceOrder] user_id=\\\"28e16fc5-bffd-4bc3-895f-3b0c2b06aff1\\\" user_currency=\\\"TRY\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:48:54.401588794Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"payment went through (transaction_id: 517e6319-f2a3-4e8b-bc8e-91a5130b32bc)\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:48:54.672977557Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"order confirmation email sent to \\\"georgemiller@example.net\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:48:54.676181672Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"[PlaceOrder] user_id=\\\"87486e58-3944-44b8-a87a-60af289f9bc0\\\" user_currency=\\\"CAD\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:49:15.864747955Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"payment went through (transaction_id: f4cc70b3-da4d-45ff-8fbe-469a611a6408)\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:49:16.800748098Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"order confirmation email sent to \\\"psmith@example.com\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:49:16.803938191Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"[PlaceOrder] user_id=\\\"e6efc11e-c6ed-43c3-8740-5922f101a273\\\" user_currency=\\\"TRY\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:49:19.306742559Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"payment went through (transaction_id: d6667507-e429-472b-bc20-8e230ec4c4d7)\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:49:20.021158407Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"order confirmation email sent to \\\"thomasdavis@example.com\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:49:20.02381821Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"[PlaceOrder] user_id=\\\"fbb7cb53-8401-4aab-936d-eed39a2316bc\\\" user_currency=\\\"GBP\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:49:22.311499683Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"payment went through (transaction_id: 83324f69-1b8c-4ffb-bbe2-19c9cf0aafa5)\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:49:22.55324334Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"order confirmation email sent to \\\"patricianovak@example.net\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:49:22.556127666Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"[PlaceOrder] user_id=\\\"bcfff73c-bfcc-41b4-bb14-88bc131d0006\\\" user_currency=\\\"GBP\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:49:29.054932367Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"payment went through (transaction_id: e99ab35a-c4ec-445a-a94f-28d1179c0587)\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:49:30.130612604Z\"}\n[pod/checkoutservice-84d98d65dd-9s2ms/server] {\"message\":\"order confirmation email sent to \\\"ksalinas@example.org\\\"\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:49:30.134007258Z\"}\n",
+  "previous logs app=checkoutservice": "[error] Error from server (BadRequest): previous terminated container \"server\" in pod \"checkoutservice-84d98d65dd-9s2ms\" not found",
+  "logs app=cartservice": "[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=86cc4e75-37f4-41ba-b7bc-b4f16548112b\n[pod/cartservice-7b9984dc9b-sxf8p/server] AddItemAsync called with userId=bcfff73c-bfcc-41b4-bb14-88bc131d0006, productId=2ZYFJ3GM2N, quantity=9\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=bcfff73c-bfcc-41b4-bb14-88bc131d0006\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=d746f401-9f30-4deb-8d24-c85891a8256b\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=fbb7cb53-8401-4aab-936d-eed39a2316bc\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=00000000-0000-4000-8000-00000000a002\n[pod/cartservice-7b9984dc9b-sxf8p/server] Checking CartService Health\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=7bba25f3-57eb-4248-892c-6c2cd9b4e62a\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=bcfff73c-bfcc-41b4-bb14-88bc131d0006\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=9fb8418d-28d7-4880-b2cb-bf86a6c9f2e4\n[pod/cartservice-7b9984dc9b-sxf8p/server] EmptyCartAsync called with userId=bcfff73c-bfcc-41b4-bb14-88bc131d0006\n[pod/cartservice-7b9984dc9b-sxf8p/server] Checking CartService Health\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=87486e58-3944-44b8-a87a-60af289f9bc0\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=d746f401-9f30-4deb-8d24-c85891a8256b\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=cae2889f-1da0-47d5-adb8-d26a4206d8ec\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=28e16fc5-bffd-4bc3-895f-3b0c2b06aff1\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=e6efc11e-c6ed-43c3-8740-5922f101a273\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=00000000-0000-4000-8000-00000000a002\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=9fb8418d-28d7-4880-b2cb-bf86a6c9f2e4\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=86cc4e75-37f4-41ba-b7bc-b4f16548112b\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=fbb7cb53-8401-4aab-936d-eed39a2316bc\n[pod/cartservice-7b9984dc9b-sxf8p/server] AddItemAsync called with userId=9fb8418d-28d7-4880-b2cb-bf86a6c9f2e4, productId=L9ECAV7KIM, quantity=5\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=9fb8418d-28d7-4880-b2cb-bf86a6c9f2e4\n[pod/cartservice-7b9984dc9b-sxf8p/server] GetCartAsync called with userId=fbb7cb53-8401-4aab-936d-eed39a2316bc\n[pod/cartservice-7b9984dc9b-sxf8p/server] Checking CartService Health\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:46:58Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 119, \"records\": 283, \"bytes\": 53487, \"took_ms\": 1170}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:47:04Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 120, \"records\": 282, \"bytes\": 53298, \"took_ms\": 1053}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:47:13Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 121, \"records\": 198, \"bytes\": 47520, \"took_ms\": 1086}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:47:20Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 122, \"records\": 283, \"bytes\": 63675, \"took_ms\": 1190}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:47:27Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 123, \"records\": 160, \"bytes\": 40480, \"took_ms\": 1098}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:47:32Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 124, \"records\": 382, \"bytes\": 95500, \"took_ms\": 1001}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:47:38Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 125, \"records\": 339, \"bytes\": 63054, \"took_ms\": 924}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:47:44Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 126, \"records\": 277, \"bytes\": 58170, \"took_ms\": 1003}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:47:48Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 127, \"records\": 228, \"bytes\": 42180, \"took_ms\": 1074}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:47:54Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 128, \"records\": 388, \"bytes\": 79928, \"took_ms\": 1146}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:48:03Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 129, \"records\": 316, \"bytes\": 70784, \"took_ms\": 873}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:48:09Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 130, \"records\": 225, \"bytes\": 46125, \"took_ms\": 1123}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:48:15Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 131, \"records\": 365, \"bytes\": 73730, \"took_ms\": 904}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:48:20Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 132, \"records\": 305, \"bytes\": 65575, \"took_ms\": 1144}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:48:27Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 133, \"records\": 250, \"bytes\": 62750, \"took_ms\": 1087}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:48:35Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 134, \"records\": 169, \"bytes\": 39208, \"took_ms\": 958}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:48:42Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 135, \"records\": 266, \"bytes\": 57722, \"took_ms\": 808}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:48:48Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 136, \"records\": 174, \"bytes\": 44718, \"took_ms\": 968}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:48:54Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 137, \"records\": 229, \"bytes\": 59311, \"took_ms\": 1093}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:49:01Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 138, \"records\": 206, \"bytes\": 48822, \"took_ms\": 1223}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:49:09Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 139, \"records\": 340, \"bytes\": 65280, \"took_ms\": 964}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:49:15Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 140, \"records\": 260, \"bytes\": 64740, \"took_ms\": 763}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:49:20Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 141, \"records\": 399, \"bytes\": 82992, \"took_ms\": 991}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:49:27Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 142, \"records\": 283, \"bytes\": 63958, \"took_ms\": 1296}\n[pod/cartservice-7b9984dc9b-sxf8p/log-shipper] {\"timestamp\": \"2026-12-09T13:49:32Z\", \"severity\": \"info\", \"logger\": \"log-shipper\", \"message\": \"batch flushed\", \"batch\": 143, \"records\": 409, \"bytes\": 85072, \"took_ms\": 846}\n",
+  "previous logs app=cartservice": "[error] Defaulted container \"server\" out of: server, log-shipper\nError from server (BadRequest): previous terminated container \"server\" in pod \"cartservice-7b9984dc9b-sxf8p\" not found",
+  "logs app=productcatalogservice": "[pod/productcatalogservice-7457c7c77f-qnj8v/server] {\"message\":\"Tracing disabled.\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:30:41.370102132Z\"}\n[pod/productcatalogservice-7457c7c77f-qnj8v/server] {\"message\":\"Profiling disabled.\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:30:41.370171601Z\"}\n[pod/productcatalogservice-7457c7c77f-qnj8v/server] {\"message\":\"starting grpc server at :3550\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:30:41.370633203Z\"}\n[pod/productcatalogservice-7457c7c77f-qnj8v/server] {\"message\":\"loading catalog from local products.json file...\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:30:41.372184481Z\"}\n[pod/productcatalogservice-7457c7c77f-qnj8v/server] {\"message\":\"successfully parsed product catalog json\",\"severity\":\"info\",\"timestamp\":\"2026-12-09T13:30:41.37277335Z\"}\n",
+  "previous logs app=productcatalogservice": "[error] Error from server (BadRequest): previous terminated container \"server\" in pod \"productcatalogservice-7457c7c77f-qnj8v\" not found",
+  "logs app=redis-cart": "[pod/redis-cart-788fbddc7-bdgh2/redis] 1:M 09 Dec 2026 13:30:41.703 * <ReJSON> Enabled diskless replication\n[pod/redis-cart-788fbddc7-bdgh2/redis] 1:M 09 Dec 2026 13:30:41.703 * <ReJSON> Initialized shared string cache, thread safe: true.\n[pod/redis-cart-788fbddc7-bdgh2/redis] 1:M 09 Dec 2026 13:30:41.703 * Module 'ReJSON' loaded from /usr/local/lib/redis/modules//rejson.so\n[pod/redis-cart-788fbddc7-bdgh2/redis] 1:M 09 Dec 2026 13:30:41.703 * <search> Acquired RedisJSON_V8 API\n[pod/redis-cart-788fbddc7-bdgh2/redis] 1:M 09 Dec 2026 13:30:41.716 * Server initialized\n[pod/redis-cart-788fbddc7-bdgh2/redis] 1:M 09 Dec 2026 13:30:41.716 * Ready to accept connections tcp\n[pod/redis-cart-788fbddc7-bdgh2/redis] 1:M 09 Dec 2026 13:30:41.716 # WARNING: Redis does not require authentication and is not protected by network restrictions. Redis will accept connections from any IP address on any network interface.\n[pod/redis-cart-788fbddc7-bdgh2/redis] 1:M 09 Dec 2026 13:35:42.058 * 100 changes in 300 seconds. Saving...\n[pod/redis-cart-788fbddc7-bdgh2/redis] 1:M 09 Dec 2026 13:35:42.058 * Background saving started by pid 22\n[pod/redis-cart-788fbddc7-bdgh2/redis] 22:C 09 Dec 2026 13:35:42.060 * BGSAVE done, 10 keys saved, 0 keys skipped, 1055 bytes written.\n[pod/redis-cart-788fbddc7-bdgh2/redis] 22:C 09 Dec 2026 13:35:42.072 * DB saved on disk\n[pod/redis-cart-788fbddc7-bdgh2/redis] 22:C 09 Dec 2026 13:35:42.073 * Fork CoW for RDB: current 0 MB, peak 0 MB, average 0 MB\n[pod/redis-cart-788fbddc7-bdgh2/redis] 1:M 09 Dec 2026 13:35:42.159 * Background saving terminated with success\n[pod/redis-cart-788fbddc7-bdgh2/redis] 1:M 09 Dec 2026 13:40:43.032 * 100 changes in 300 seconds. Saving...\n[pod/redis-cart-788fbddc7-bdgh2/redis] 1:M 09 Dec 2026 13:40:43.033 * Background saving started by pid 23\n[pod/redis-cart-788fbddc7-bdgh2/redis] 23:C 09 Dec 2026 13:40:43.034 * BGSAVE done, 10 keys saved, 0 keys skipped, 1069 bytes written.\n[pod/redis-cart-788fbddc7-bdgh2/redis] 23:C 09 Dec 2026 13:40:43.042 * DB saved on disk\n[pod/redis-cart-788fbddc7-bdgh2/redis] 23:C 09 Dec 2026 13:40:43.043 * Fork CoW for RDB: current 0 MB, peak 0 MB, average 0 MB\n[pod/redis-cart-788fbddc7-bdgh2/redis] 1:M 09 Dec 2026 13:40:43.133 * Background saving terminated with success\n[pod/redis-cart-788fbddc7-bdgh2/redis] 1:M 09 Dec 2026 13:45:44.044 * 100 changes in 300 seconds. Saving...\n[pod/redis-cart-788fbddc7-bdgh2/redis] 1:M 09 Dec 2026 13:45:44.045 * Background saving started by pid 24\n[pod/redis-cart-788fbddc7-bdgh2/redis] 24:C 09 Dec 2026 13:45:44.046 * BGSAVE done, 10 keys saved, 0 keys skipped, 1084 bytes written.\n[pod/redis-cart-788fbddc7-bdgh2/redis] 24:C 09 Dec 2026 13:45:44.050 * DB saved on disk\n[pod/redis-cart-788fbddc7-bdgh2/redis] 24:C 09 Dec 2026 13:45:44.051 * Fork CoW for RDB: current 0 MB, peak 0 MB, average 0 MB\n[pod/redis-cart-788fbddc7-bdgh2/redis] 1:M 09 Dec 2026 13:45:44.145 * Background saving terminated with success\n",
+  "previous logs app=redis-cart": "[error] Error from server (BadRequest): previous terminated container \"redis\" in pod \"redis-cart-788fbddc7-bdgh2\" not found",
+  "logs app=paymentservice": "[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824006921,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-charge\",\"message\":\"Transaction processed: visa ending 6941     Amount: JPY4804.429898291\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824010483,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-server\",\"message\":\"PaymentService#Charge invoked with request {\\\"amount\\\":{\\\"currency_code\\\":\\\"CAD\\\",\\\"units\\\":\\\"670\\\",\\\"nanos\\\":676896946},\\\"credit_card\\\":{\\\"credit_card_number\\\":\\\"4750378346340882\\\",\\\"credit_card_cvv\\\":997,\\\"credit_card_expiration_year\\\":2051,\\\"credit_card_expiration_month\\\":6}}\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824010484,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-charge\",\"message\":\"Transaction processed: visa ending 0882     Amount: CAD670.676896946\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824038541,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-server\",\"message\":\"PaymentService#Charge invoked with request {\\\"amount\\\":{\\\"currency_code\\\":\\\"CAD\\\",\\\"units\\\":\\\"444\\\",\\\"nanos\\\":57984963},\\\"credit_card\\\":{\\\"credit_card_number\\\":\\\"4650757888979374\\\",\\\"credit_card_cvv\\\":718,\\\"credit_card_expiration_year\\\":2044,\\\"credit_card_expiration_month\\\":3}}\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824038541,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-charge\",\"message\":\"Transaction processed: visa ending 9374     Amount: CAD444.57984963\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824050491,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-server\",\"message\":\"PaymentService#Charge invoked with request {\\\"amount\\\":{\\\"currency_code\\\":\\\"JPY\\\",\\\"units\\\":\\\"41905\\\",\\\"nanos\\\":988501566},\\\"credit_card\\\":{\\\"credit_card_number\\\":\\\"4346226576029298\\\",\\\"credit_card_cvv\\\":184,\\\"credit_card_expiration_year\\\":2076,\\\"credit_card_expiration_month\\\":10}}\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824050491,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-charge\",\"message\":\"Transaction processed: visa ending 9298     Amount: JPY41905.988501566\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824083616,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-server\",\"message\":\"PaymentService#Charge invoked with request {\\\"amount\\\":{\\\"currency_code\\\":\\\"CAD\\\",\\\"units\\\":\\\"2114\\\",\\\"nanos\\\":868974775},\\\"credit_card\\\":{\\\"credit_card_number\\\":\\\"4683264026626364\\\",\\\"credit_card_cvv\\\":773,\\\"credit_card_expiration_year\\\":2069,\\\"credit_card_expiration_month\\\":4}}\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824083616,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-charge\",\"message\":\"Transaction processed: visa ending 6364     Amount: CAD2114.868974775\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824087794,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-server\",\"message\":\"PaymentService#Charge invoked with request {\\\"amount\\\":{\\\"currency_code\\\":\\\"TRY\\\",\\\"units\\\":\\\"2513\\\",\\\"nanos\\\":266988077},\\\"credit_card\\\":{\\\"credit_card_number\\\":\\\"4895502498287692\\\",\\\"credit_card_cvv\\\":330,\\\"credit_card_expiration_year\\\":2068,\\\"credit_card_expiration_month\\\":1}}\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824087794,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-charge\",\"message\":\"Transaction processed: visa ending 7692     Amount: TRY2513.266988077\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824090100,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-server\",\"message\":\"PaymentService#Charge invoked with request {\\\"amount\\\":{\\\"currency_code\\\":\\\"EUR\\\",\\\"units\\\":\\\"96\\\",\\\"nanos\\\":329057940},\\\"credit_card\\\":{\\\"credit_card_number\\\":\\\"4038090803282903\\\",\\\"credit_card_cvv\\\":357,\\\"credit_card_expiration_year\\\":2039,\\\"credit_card_expiration_month\\\":4}}\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824090100,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-charge\",\"message\":\"Transaction processed: visa ending 2903     Amount: EUR96.329057940\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824126927,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-server\",\"message\":\"PaymentService#Charge invoked with request {\\\"amount\\\":{\\\"currency_code\\\":\\\"GBP\\\",\\\"units\\\":\\\"401\\\",\\\"nanos\\\":355564791},\\\"credit_card\\\":{\\\"credit_card_number\\\":\\\"4548210165980927\\\",\\\"credit_card_cvv\\\":727,\\\"credit_card_expiration_year\\\":2063,\\\"credit_card_expiration_month\\\":11}}\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824126927,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-charge\",\"message\":\"Transaction processed: visa ending 0927     Amount: GBP401.355564791\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824134672,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-server\",\"message\":\"PaymentService#Charge invoked with request {\\\"amount\\\":{\\\"currency_code\\\":\\\"TRY\\\",\\\"units\\\":\\\"357\\\",\\\"nanos\\\":350917299},\\\"credit_card\\\":{\\\"credit_card_number\\\":\\\"4165600310891403\\\",\\\"credit_card_cvv\\\":120,\\\"credit_card_expiration_year\\\":2054,\\\"credit_card_expiration_month\\\":5}}\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824134672,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-charge\",\"message\":\"Transaction processed: visa ending 1403     Amount: TRY357.350917299\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824156800,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-server\",\"message\":\"PaymentService#Charge invoked with request {\\\"amount\\\":{\\\"currency_code\\\":\\\"CAD\\\",\\\"units\\\":\\\"2537\\\",\\\"nanos\\\":984615651},\\\"credit_card\\\":{\\\"credit_card_number\\\":\\\"4021969522121329\\\",\\\"credit_card_cvv\\\":625,\\\"credit_card_expiration_year\\\":2070,\\\"credit_card_expiration_month\\\":9}}\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824156800,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-charge\",\"message\":\"Transaction processed: visa ending 1329     Amount: CAD2537.984615651\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824160020,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-server\",\"message\":\"PaymentService#Charge invoked with request {\\\"amount\\\":{\\\"currency_code\\\":\\\"TRY\\\",\\\"units\\\":\\\"2184\\\",\\\"nanos\\\":954896095},\\\"credit_card\\\":{\\\"credit_card_number\\\":\\\"4639776955470972\\\",\\\"credit_card_cvv\\\":184,\\\"credit_card_expiration_year\\\":2045,\\\"credit_card_expiration_month\\\":2}}\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824160020,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-charge\",\"message\":\"Transaction processed: visa ending 0972     Amount: TRY2184.954896095\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824162552,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-server\",\"message\":\"PaymentService#Charge invoked with request {\\\"amount\\\":{\\\"currency_code\\\":\\\"GBP\\\",\\\"units\\\":\\\"93\\\",\\\"nanos\\\":483344537},\\\"credit_card\\\":{\\\"credit_card_number\\\":\\\"4460309826492258\\\",\\\"credit_card_cvv\\\":541,\\\"credit_card_expiration_year\\\":2060,\\\"credit_card_expiration_month\\\":9}}\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824162552,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-charge\",\"message\":\"Transaction processed: visa ending 2258     Amount: GBP93.483344537\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824170129,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-server\",\"message\":\"PaymentService#Charge invoked with request {\\\"amount\\\":{\\\"currency_code\\\":\\\"GBP\\\",\\\"units\\\":\\\"954\\\",\\\"nanos\\\":80687291},\\\"credit_card\\\":{\\\"credit_card_number\\\":\\\"4537827408099224\\\",\\\"credit_card_cvv\\\":269,\\\"credit_card_expiration_year\\\":2029,\\\"credit_card_expiration_month\\\":5}}\"}\n[pod/paymentservice-78f6cfdf7f-bvjkn/server] {\"severity\":\"info\",\"time\":1796824170129,\"pid\":1,\"hostname\":\"paymentservice-78f6cfdf7f-bvjkn\",\"name\":\"paymentservice-charge\",\"message\":\"Transaction processed: visa ending 9224     Amount: GBP954.80687291\"}\n",
+  "previous logs app=paymentservice": "[error] Error from server (BadRequest): previous terminated container \"server\" in pod \"paymentservice-78f6cfdf7f-bvjkn\" not found",
+  "logs app=emailservice": "[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796823733.470179, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to qstewart@example.com has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796823742.9549952, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to joshua68@example.org has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796823747.835193, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to wrightjames@example.org has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796823810.3670952, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to kelsey11@example.net has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796823839.4793608, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to housetony@example.net has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796823851.7037253, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to rmiranda@example.net has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796823851.4347982, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to cartercory@example.net has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796823872.0061717, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to cynthia39@example.org has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796823908.7009592, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to wsingh@example.org has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796823959.158033, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to sarah05@example.net has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796823959.907146, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to vernon21@example.net has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796824000.4721448, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to rosstamara@example.net has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796824006.9261842, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to brian85@example.net has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796824010.4873667, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to wgolden@example.net has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796824038.5449677, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to angelamelton@example.net has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796824050.495067, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to qmoore@example.org has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796824083.619739, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to calebmoreno@example.org has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796824087.7976763, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to robert52@example.org has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796824090.1041236, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to wagnermichele@example.com has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796824126.9317722, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to carla87@example.org has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796824134.6757648, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to georgemiller@example.net has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796824156.8035052, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to psmith@example.com has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796824160.023471, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to thomasdavis@example.com has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796824162.555735, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to patricianovak@example.net has been received.\", \"taskName\": null}\n[pod/emailservice-558899d44c-k4pxl/server] {\"timestamp\": 1796824170.1336315, \"severity\": \"INFO\", \"name\": \"emailservice-server\", \"message\": \"A request to send order confirmation email to ksalinas@example.org has been received.\", \"taskName\": null}\n",
+  "previous logs app=emailservice": "[error] Error from server (BadRequest): previous terminated container \"server\" in pod \"emailservice-558899d44c-k4pxl\" not found",
+  "logs app=currencyservice": "[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824171803,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"conversion request successful\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824171804,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"conversion request successful\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824171805,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"conversion request successful\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824171806,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"conversion request successful\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824171807,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"conversion request successful\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824171895,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"conversion request successful\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824172107,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"Getting supported currencies...\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824172110,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"conversion request successful\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824172591,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"Getting supported currencies...\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824172593,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"conversion request successful\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824173113,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"Getting supported currencies...\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824173115,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"conversion request successful\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824173733,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"Getting supported currencies...\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824173735,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"conversion request successful\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824174024,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"Getting supported currencies...\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824174027,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"conversion request successful\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824174131,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"Getting supported currencies...\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824174133,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"conversion request successful\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824174193,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"Getting supported currencies...\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824174195,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"conversion request successful\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824175707,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"Getting supported currencies...\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824177059,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"conversion request successful\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824177299,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"conversion request successful\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824178284,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"Getting supported currencies...\"}\n[pod/currencyservice-6df4cccbb9-jn7jv/server] {\"severity\":\"info\",\"time\":1796824178286,\"pid\":1,\"hostname\":\"currencyservice-6df4cccbb9-jn7jv\",\"name\":\"currencyservice-server\",\"message\":\"conversion request successful\"}\n",
+  "previous logs app=currencyservice": "[error] Error from server (BadRequest): previous terminated container \"server\" in pod \"currencyservice-6df4cccbb9-jn7jv\" not found",
+  "logs app=recommendationservice": "[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824161.4208853, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['9SIQT8TOJO', '1YMWWN1N4O', '66VCHSJNUP', 'LS4PSXUNUM', '2ZYFJ3GM2N']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824162.7304277, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['L9ECAV7KIM', '66VCHSJNUP', '6E92ZMYYFZ', '9SIQT8TOJO', '2ZYFJ3GM2N']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824163.1404135, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['LS4PSXUNUM', 'OLJCESPC7Z', '9SIQT8TOJO', '2ZYFJ3GM2N', '66VCHSJNUP']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824163.8961716, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['1YMWWN1N4O', '6E92ZMYYFZ', '0PUK6V6EV0', '2ZYFJ3GM2N', '66VCHSJNUP']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824164.8214703, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['6E92ZMYYFZ', 'LS4PSXUNUM', 'OLJCESPC7Z', '0PUK6V6EV0', 'L9ECAV7KIM']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824165.3218765, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['LS4PSXUNUM', '1YMWWN1N4O', 'L9ECAV7KIM', '6E92ZMYYFZ', '9SIQT8TOJO']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824166.2736955, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['2ZYFJ3GM2N', 'LS4PSXUNUM', 'L9ECAV7KIM', '0PUK6V6EV0', 'OLJCESPC7Z']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824166.384348, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['6E92ZMYYFZ', 'L9ECAV7KIM', 'LS4PSXUNUM', '2ZYFJ3GM2N', 'OLJCESPC7Z']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824166.91312, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['L9ECAV7KIM', '9SIQT8TOJO', '6E92ZMYYFZ', 'LS4PSXUNUM']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824167.1697812, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['9SIQT8TOJO', '1YMWWN1N4O', '2ZYFJ3GM2N', 'LS4PSXUNUM', '0PUK6V6EV0']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824167.3617747, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['LS4PSXUNUM', '0PUK6V6EV0', 'L9ECAV7KIM', '9SIQT8TOJO', '6E92ZMYYFZ']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824167.974288, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['6E92ZMYYFZ', '2ZYFJ3GM2N', '0PUK6V6EV0', '9SIQT8TOJO', '66VCHSJNUP']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824169.113721, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['6E92ZMYYFZ', '2ZYFJ3GM2N', 'LS4PSXUNUM', '0PUK6V6EV0', '1YMWWN1N4O']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824170.0148444, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['2ZYFJ3GM2N', 'LS4PSXUNUM', 'OLJCESPC7Z', 'L9ECAV7KIM', '66VCHSJNUP']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824170.337561, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['0PUK6V6EV0', '6E92ZMYYFZ', 'OLJCESPC7Z', '66VCHSJNUP', '9SIQT8TOJO']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824171.531306, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['L9ECAV7KIM', '9SIQT8TOJO', '1YMWWN1N4O', '66VCHSJNUP', '6E92ZMYYFZ']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824172.2679207, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['2ZYFJ3GM2N', 'OLJCESPC7Z', '66VCHSJNUP', 'LS4PSXUNUM', '6E92ZMYYFZ']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824172.8421938, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['2ZYFJ3GM2N', '1YMWWN1N4O', '6E92ZMYYFZ', 'L9ECAV7KIM', 'OLJCESPC7Z']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824173.2958064, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['LS4PSXUNUM', '2ZYFJ3GM2N', 'OLJCESPC7Z', '9SIQT8TOJO', '6E92ZMYYFZ']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824173.9721732, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['L9ECAV7KIM', '6E92ZMYYFZ', '9SIQT8TOJO', '2ZYFJ3GM2N', '0PUK6V6EV0']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824174.192266, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['0PUK6V6EV0', '2ZYFJ3GM2N', '6E92ZMYYFZ', 'OLJCESPC7Z', 'LS4PSXUNUM']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824174.3797798, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['LS4PSXUNUM', '1YMWWN1N4O', '66VCHSJNUP', 'OLJCESPC7Z', 'L9ECAV7KIM']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824174.3803117, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['L9ECAV7KIM', '2ZYFJ3GM2N', '9SIQT8TOJO', 'LS4PSXUNUM', '0PUK6V6EV0']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824175.900257, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['9SIQT8TOJO', 'LS4PSXUNUM', '2ZYFJ3GM2N', '0PUK6V6EV0', '66VCHSJNUP']\", \"taskName\": null}\n[pod/recommendationservice-8bcfb78fd-rhhrt/server] {\"timestamp\": 1796824178.4413972, \"severity\": \"INFO\", \"name\": \"recommendationservice-server\", \"message\": \"[Recv ListRecommendations] product_ids=['LS4PSXUNUM', '6E92ZMYYFZ', '2ZYFJ3GM2N', '9SIQT8TOJO', 'L9ECAV7KIM']\", \"taskName\": null}\n",
+  "previous logs app=recommendationservice": "[error] Error from server (BadRequest): previous terminated container \"server\" in pod \"recommendationservice-8bcfb78fd-rhhrt\" not found"
+ },
+ "key_evidence_seen": {
+  "25m": false
+ },
+ "resolve_wait_s": 441,
+ "alertmanager": [
+  {
+   "labels": {
+    "alertname": "CPUThrottlingHigh",
+    "namespace": "boutique",
+    "severity": "info",
+    "service": "kps-kubelet",
+    "pod": "promo-feed-sync-7f5b94958f-jq9gt",
+    "container": "sync"
+   },
+   "startsAt": "2026-12-09T13:18:48.161Z",
+   "first_seen": "2026-12-09T13:30:39Z",
+   "receivers": [
+    "null"
+   ],
+   "last_seen": "2026-12-09T13:35:38Z",
+   "state": "suppressed"
+  },
+  {
+   "labels": {
+    "alertname": "InfoInhibitor",
+    "namespace": "boutique",
+    "severity": "none"
+   },
+   "startsAt": "2026-12-09T03:31:18.031Z",
+   "first_seen": "2026-12-09T13:30:39Z",
+   "receivers": [
+    "null"
+   ],
+   "last_seen": "2026-12-09T13:57:30Z",
+   "state": "suppressed"
+  },
+  {
+   "labels": {
+    "alertname": "AlertmanagerClusterCrashlooping",
+    "namespace": "monitoring",
+    "severity": "critical",
+    "service": "kps-alertmanager"
+   },
+   "startsAt": "2026-12-09T03:31:23.004Z",
+   "first_seen": "2026-12-09T13:30:39Z",
+   "receivers": [
+    "null"
+   ],
+   "last_seen": "2026-12-09T13:57:30Z",
+   "state": "active"
+  },
+  {
+   "labels": {
+    "alertname": "Watchdog",
+    "severity": "none"
+   },
+   "startsAt": "2026-12-09T03:31:18.031Z",
+   "first_seen": "2026-12-09T13:30:39Z",
+   "receivers": [
+    "null"
+   ],
+   "last_seen": "2026-12-09T13:57:30Z",
+   "state": "active"
+  },
+  {
+   "labels": {
+    "alertname": "BoutiqueSlowRequests",
+    "namespace": "boutique",
+    "severity": "warning",
+    "service": "frontend"
+   },
+   "startsAt": "2026-12-09T13:35:18.298Z",
+   "first_seen": "2026-12-09T13:35:38Z",
+   "receivers": [
+    "holmes-triage"
+   ],
+   "last_seen": "2026-12-09T13:51:48Z",
+   "state": "active"
+  },
+  {
+   "labels": {
+    "alertname": "BoutiqueServerErrors",
+    "namespace": "boutique",
+    "severity": "warning",
+    "service": "frontend"
+   },
+   "startsAt": "2026-12-09T13:35:48.298Z",
+   "first_seen": "2026-12-09T13:36:06Z",
+   "receivers": [
+    "holmes-triage"
+   ],
+   "last_seen": "2026-12-09T13:40:08Z",
+   "state": "active"
+  },
+  {
+   "labels": {
+    "alertname": "BoutiqueCheckoutSlow",
+    "namespace": "boutique",
+    "severity": "warning",
+    "service": "frontend"
+   },
+   "startsAt": "2026-12-09T13:39:18.298Z",
+   "first_seen": "2026-12-09T13:39:55Z",
+   "receivers": [
+    "holmes-triage"
+   ],
+   "last_seen": "2026-12-09T13:51:48Z",
+   "state": "active"
+  },
+  {
+   "labels": {
+    "alertname": "CPUThrottlingHigh",
+    "namespace": "boutique",
+    "severity": "info",
+    "service": "kps-kubelet",
+    "pod": "promo-feed-sync-7f5b94958f-l9bbr",
+    "container": "sync"
+   },
+   "startsAt": "2026-12-09T13:46:03.161Z",
+   "first_seen": "2026-12-09T13:46:19Z",
+   "receivers": [
+    "null"
+   ],
+   "last_seen": "2026-12-09T13:57:30Z",
+   "state": "suppressed"
+  },
+  {
+   "labels": {
+    "alertname": "CPUThrottlingHigh",
+    "namespace": "boutique",
+    "severity": "info",
+    "service": "kps-kubelet",
+    "pod": "cartservice-7b9984dc9b-sxf8p",
+    "container": "log-shipper"
+   },
+   "startsAt": "2026-12-09T13:49:18.161Z",
+   "first_seen": "2026-12-09T13:49:40Z",
+   "receivers": [
+    "null"
+   ],
+   "last_seen": "2026-12-09T13:54:40Z",
+   "state": "suppressed"
+  }
+ ],
+ "ruler": [
+  {
+   "alertname": "BoutiqueSlowRequests",
+   "activeAt": "2026-12-09T13:34:18.298055401Z",
+   "first_seen": "2026-12-09T13:34:41Z",
+   "pending_first": "2026-12-09T13:34:41Z",
+   "last_seen": "2026-12-09T13:51:48Z",
+   "last_state": "firing",
+   "last_value": "1.9220055710306408e-01",
+   "firing_first": "2026-12-09T13:35:38Z"
+  },
+  {
+   "alertname": "BoutiqueServerErrors",
+   "activeAt": "2026-12-09T13:34:48.298055401Z",
+   "first_seen": "2026-12-09T13:35:09Z",
+   "pending_first": "2026-12-09T13:35:09Z",
+   "last_seen": "2026-12-09T13:40:08Z",
+   "last_state": "firing",
+   "last_value": "1.1e+01",
+   "firing_first": "2026-12-09T13:36:06Z"
+  },
+  {
+   "alertname": "BoutiqueCheckoutSlow",
+   "activeAt": "2026-12-09T13:37:18.298055401Z",
+   "first_seen": "2026-12-09T13:37:31Z",
+   "pending_first": "2026-12-09T13:37:31Z",
+   "last_seen": "2026-12-09T13:51:48Z",
+   "last_state": "firing",
+   "last_value": "1.609e+03",
+   "firing_first": "2026-12-09T13:39:55Z"
+  }
+ ],
+ "receiver_status": [
+  {
+   "time": "2026-12-09T13:30:39Z",
+   "running": null,
+   "last_incident": "20261209-130900-BoutiqueSlowRequests",
+   "today": 4,
+   "alerts_seen": 8
+  },
+  {
+   "time": "2026-12-09T13:36:06Z",
+   "running": "20261209-133557-BoutiqueSlowRequests",
+   "last_incident": "20261209-130900-BoutiqueSlowRequests",
+   "today": 5,
+   "alerts_seen": 9
+  },
+  {
+   "time": "2026-12-09T13:36:21Z",
+   "running": null,
+   "last_incident": "20261209-133557-BoutiqueSlowRequests",
+   "today": 5,
+   "alerts_seen": 9
+  },
+  {
+   "time": "2026-12-09T13:40:52Z",
+   "running": null,
+   "last_incident": "20261209-133557-BoutiqueSlowRequests",
+   "today": 5,
+   "alerts_seen": 10
+  }
+ ],
+ "poll_errors": [],
+ "polls": 146,
+ "receiver_events": [
+  {
+   "time": "2026-12-09T13:35:57Z",
+   "event": "resolved",
+   "alerts": [
+    "BoutiqueCheckoutSlow"
+   ],
+   "keys": [],
+   "ended": [
+    "2026-12-09T13:24:48.298Z"
+   ]
+  },
+  {
+   "time": "2026-12-09T13:35:57Z",
+   "event": "start",
+   "incident": "20261209-133557-BoutiqueSlowRequests",
+   "alerts": [
+    "BoutiqueSlowRequests"
+   ],
+   "keys": [
+    "233391f1cdbeda18@2026-12-09T13:35:18.298Z"
+   ]
+  },
+  {
+   "time": "2026-12-09T13:36:12Z",
+   "event": "finish",
+   "incident": "20261209-133557-BoutiqueSlowRequests",
+   "keys": [],
+   "seconds": null,
+   "error": null,
+   "root_causes": [],
+   "usage": null,
+   "record_only": true
+  },
+  {
+   "time": "2026-12-09T13:40:41Z",
+   "event": "resolved",
+   "alerts": [
+    "BoutiqueServerErrors"
+   ],
+   "keys": [],
+   "ended": [
+    "2026-12-09T13:39:48.298Z"
+   ]
+  },
+  {
+   "time": "2026-12-09T13:40:41Z",
+   "event": "skip",
+   "reason": "cooldown after 20261209-133557-BoutiqueSlowRequests (269s of 600s)",
+   "alerts": [
+    "BoutiqueCheckoutSlow",
+    "BoutiqueSlowRequests"
+   ],
+   "keys": [
+    "1e487f9ef6e6a9d2@2026-12-09T13:39:18.298Z"
+   ],
+   "incident": "20261209-133557-BoutiqueSlowRequests"
+  },
+  {
+   "time": "2026-12-09T13:54:51Z",
+   "event": "resolved",
+   "alerts": [
+    "BoutiqueCheckoutSlow",
+    "BoutiqueServerErrors",
+    "BoutiqueSlowRequests"
+   ],
+   "keys": [],
+   "ended": [
+    "2026-12-09T13:51:48.298Z",
+    "2026-12-09T13:39:48.298Z",
+    "2026-12-09T13:51:48.298Z"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "phase": "verify_healthy",
+   "ok": true,
+   "detail": "healthy",
+   "seconds": 0.25
+  },
+  {
+   "phase": "home_latency",
+   "ok": true,
+   "detail": "GET / ok=True median=0.05s of [0.05] (need >= 0s)",
+   "seconds": 0.0
+  },
+  {
+   "phase": "clean_slate",
+   "ok": true,
+   "detail": "background workloads applied; last-applied removed from deployments; last-applied removed from services",
+   "seconds": 33.09
+  },
+  {
+   "phase": "verify_fresh",
+   "ok": true,
+   "detail": "healthy",
+   "seconds": 0.2
+  },
+  {
+   "phase": "home_latency",
+   "ok": true,
+   "detail": "GET / ok=True median=0.05s of [0.05] (need >= 0s)",
+   "seconds": 0.0
+  },
+  {
+   "phase": "settle",
+   "ok": true,
+   "detail": "120s of healthy traffic before the fault",
+   "seconds": 120.0
+  },
+  {
+   "phase": "clear_events",
+   "ok": true,
+   "detail": "",
+   "seconds": 0.0
+  },
+  {
+   "phase": "prune_history",
+   "ok": true,
+   "detail": "3 old replicasets",
+   "seconds": 0.0
+  },
+  {
+   "phase": "inject",
+   "ok": true,
+   "detail": "-n boutique patch deployment frontend --type=strategic",
+   "seconds": 0.05
+  },
+  {
+   "phase": "inject",
+   "ok": true,
+   "detail": "-n boutique rollout status deployment/frontend --timeout=140s",
+   "seconds": 13.39
+  },
+  {
+   "phase": "inject",
+   "ok": true,
+   "detail": "-n boutique patch deployment recommendationservice --type=strategic",
+   "seconds": 0.05
+  },
+  {
+   "phase": "inject",
+   "ok": true,
+   "detail": "-n boutique rollout status deployment/recommendationservice --timeout=140s",
+   "seconds": 6.65
+  },
+  {
+   "phase": "inject",
+   "ok": true,
+   "detail": "-n boutique patch deployment checkoutservice --type=strategic",
+   "seconds": 0.05
+  },
+  {
+   "phase": "inject",
+   "ok": true,
+   "detail": "-n boutique rollout status deployment/checkoutservice --timeout=140s",
+   "seconds": 1.94
+  },
+  {
+   "phase": "inject",
+   "ok": true,
+   "detail": "-n boutique patch deployment cartservice --type=strategic",
+   "seconds": 0.05
+  },
+  {
+   "phase": "inject",
+   "ok": true,
+   "detail": "-n boutique rollout status deployment/cartservice --timeout=140s",
+   "seconds": 22.35
+  },
+  {
+   "phase": "inject",
+   "ok": true,
+   "detail": "-n infra-tools delete pod net-injector --ignore-not-found",
+   "seconds": 0.05
+  },
+  {
+   "phase": "inject",
+   "ok": true,
+   "detail": "apply -f /work/scenarios/netem/injector-boutique-v4-FL04.yaml",
+   "seconds": 0.16
+  },
+  {
+   "phase": "inject",
+   "ok": true,
+   "detail": "-n infra-tools wait --for=condition=Ready pod/net-injector --timeout=180s",
+   "seconds": 0.92
+  },
+  {
+   "phase": "confirm",
+   "ok": true,
+   "detail": "18/23 requests >= 110 ms since 2026-12-09T13:34:38Z; logs(app=net-injector) contain 'netem applied: 1': True",
+   "seconds": 9.43
+  },
+  {
+   "phase": "reset",
+   "ok": true,
+   "detail": "-n boutique patch deployment cartservice --type=strategic",
+   "seconds": 0.04
+  },
+  {
+   "phase": "reset",
+   "ok": true,
+   "detail": "-n infra-tools delete pod net-injector --ignore-not-found",
+   "seconds": 2.62
+  },
+  {
+   "phase": "reset",
+   "ok": true,
+   "detail": "-n boutique set env deployment/frontend RELEASE_TAG-",
+   "seconds": 0.06
+  },
+  {
+   "phase": "reset",
+   "ok": true,
+   "detail": "-n boutique set resources deployment/frontend --limits=cpu=200m",
+   "seconds": 0.05
+  },
+  {
+   "phase": "reset",
+   "ok": true,
+   "detail": "-n boutique set env deployment/recommendationservice RELEASE_TAG-",
+   "seconds": 0.06
+  },
+  {
+   "phase": "reset",
+   "ok": true,
+   "detail": "-n boutique set env deployment/checkoutservice RELEASE_TAG-",
+   "seconds": 0.05
+  },
+  {
+   "phase": "reset",
+   "ok": true,
+   "detail": "-n boutique set resources deployment/checkoutservice --limits=cpu=200m",
+   "seconds": 0.06
+  },
+  {
+   "phase": "reset",
+   "ok": true,
+   "detail": "-n boutique set env deployment/cartservice RELEASE_TAG-",
+   "seconds": 0.04
+  },
+  {
+   "phase": "reset",
+   "ok": true,
+   "detail": "reset steps applied",
+   "seconds": 25.34
+  },
+  {
+   "phase": "verify_recovered",
+   "ok": true,
+   "detail": "healthy",
+   "seconds": 6.56
+  },
+  {
+   "phase": "home_latency",
+   "ok": true,
+   "detail": "GET / ok=True median=0.05s of [0.05] (need >= 0s)",
+   "seconds": 0.0
+  }
+ ],
+ "summary": {
+  "verdict": "triggered",
+  "first_trigger_s": 146,
+  "boutique_alerts": {
+   "BoutiqueSlowRequests": {
+    "episodes": 1,
+    "pending_s": 47,
+    "firing_s": 107
+   },
+   "BoutiqueServerErrors": {
+    "episodes": 1,
+    "pending_s": 77,
+    "firing_s": 137
+   },
+   "BoutiqueCheckoutSlow": {
+    "episodes": 1,
+    "pending_s": 227,
+    "firing_s": 347
+   }
+  },
+  "receiver_starts": [
+   {
+    "incident": "20261209-133557-BoutiqueSlowRequests",
+    "alerts": [
+     "BoutiqueSlowRequests"
+    ],
+    "at_s": 146
+   }
+  ],
+  "receiver_skips": [
+   {
+    "reason": "cooldown after 20261209-133557-BoutiqueSlowRequests (269s of 600s)",
+    "alerts": [
+     "BoutiqueCheckoutSlow",
+     "BoutiqueSlowRequests"
+    ],
+    "at_s": 430
+   }
+  ],
+  "other_alerts_started": [
+   "CPUThrottlingHigh"
+  ]
+ }
+}
