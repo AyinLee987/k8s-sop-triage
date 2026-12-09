@@ -173,6 +173,11 @@ Node / .NET / Python / Redis 约 0.06–0.13 ms。而 boutique 每次调用自�
   frontend / checkoutservice 调用量的比例。这两个服务的服务端本来就认不出（开钩子时 currencyservice 98%、
   paymentservice 33% `_OTHER`），开钩子时只能靠 Go 调用方这一侧补上。它们一共只有 3 个方法
   （Convert、GetSupportedCurrencies、Charge），丢了影响很小。调用方和服务端的耗时对比不受影响。
+- 为什么认不出（看 OBI v1.0.0 源码 `bpf/generictracer/protocol_http2.h`、`pkg/internal/ebpf/bhpack/hpack.go`）：
+  gRPC 请求头用 HPACK 压缩，接口名常常只发动态表里的编号。OBI 只要漏看这条连接上的任何一段请求头
+  （每个头部帧只复制前 256 字节；一次收发里帧太多、内核程序扫不完；事件缓冲满；连接在 OBI 启动前就建好），
+  就把这条连接的表标成"不可靠"，之后所有查动态表的字段都记 `_OTHER`，免得查错位记成别的值。
+  标了之后，要等连接断开重连才会恢复，所以是整条连接 100% 丢。Node.js 这两个服务具体是哪种漏看没确认。
 - 推测（没测）：关钩子后 OBI 一重启，Go 服务也会和其他语言一样，在 OBI 启动前建好的长连接上显示 `_OTHER`，
   直到 pod 重启。开钩子时 Go 服务不受这个影响。
 - 剩下的开销（Go +21～28%，其他 +6～11%）就是"每次调用都要付钱、boutique 每次调用几乎不干活"。
