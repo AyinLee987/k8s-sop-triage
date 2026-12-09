@@ -14,9 +14,16 @@
 #
 #   .\scripts\Start-AlertTriage.ps1 -Cluster sop-lab-3
 #   .\scripts\Stop-AlertTriage.ps1 -Cluster sop-lab-3
+#
+# -RecordOnly -Tag <tag> (alert coverage, docs/ALERTING.md section 9): only the receiver, with --record-only: it handles
+# every alert as above but calls no agent. Records go to results\alert_batch\<tag>\receiver-<cluster>\. Then
+#   .\scripts\Run-Laptop.ps1 -Action alertbatch -Cluster sop-lab-3 -Tag <tag> -Scenarios ...
+# is the only run that may start next to it.
 param(
     [Parameter(Mandatory = $true)][string]$Cluster,
     [int]$Hours = 72,        # lifetime of the read-only token and the metrics token; run this script again before it ends
+    [switch]$RecordOnly,
+    [string]$Tag = '',
     [string]$KindExe = ''
 )
 # Not 'Stop': in Windows PowerShell 5.1 a native command's stderr line becomes a terminating error under 'Stop'.
@@ -32,6 +39,7 @@ $HolmesName = "alert-triage-holmes-$Cluster"
 $ReceiverName = "alert-triage-$Cluster"
 
 Need ($Cluster -ne 'sg-prod-01') 'sg-prod-01 is not one of this project''s experiment clusters'
+Need (-not $RecordOnly -or $Tag -match '^[\w.-]+$') '-RecordOnly needs -Tag (letters, digits, . _ -)'
 $cc = Resolve-ClusterConfig $Repo $Cluster $KindExe ''
 $kc = $cc.Kubeconfig
 Need ($cc.Kind -and (Test-Path -LiteralPath $cc.Kind)) 'kind.exe not found (install kind, put it on PATH, or pass -KindExe)'
@@ -72,24 +80,29 @@ Need ($LASTEXITCODE -eq 0) "docker build of $Image failed"
 
 Step 'containers'
 foreach ($n in $HolmesName, $ReceiverName) { & docker rm -f $n 2>&1 | Out-Null }
-$results = Join-Path $Repo "results\alert_triage\$Cluster"
+$results = if ($RecordOnly) { Join-Path $Repo "results\alert_batch\$Tag\receiver-$Cluster" } else { Join-Path $Repo "results\alert_triage\$Cluster" }
 New-Item -ItemType Directory -Force -Path $results | Out-Null
 # The repo is mounted read-only with .local hidden (the admin kubeconfig lives there); the containers get only the
 # read-only kubeconfig and the metrics token. The receiver writes its records to results\alert_triage\<cluster>.
 $common = @('--network', 'kind', '--label', "k8s-sop.cluster=$Cluster", '--label', 'k8s-sop.role=alert-triage',
             '-v', "${Repo}:/work:ro", '--tmpfs', '/work/.local', '-v', "${diag}:/creds/diag.kubeconfig:ro")
-& docker run -d --name $HolmesName @common -v "${token}:/creds/metrics.token:ro" $Image /work/scripts/holmes_server.py | Out-Null
-Need ($LASTEXITCODE -eq 0) "could not start $HolmesName"
-$ok = $false
-for ($i = 0; $i -lt 60; $i++) {
-    & docker exec $HolmesName curl -fsS -o /dev/null http://127.0.0.1:5050/readyz 2>&1 | Out-Null
-    if ($LASTEXITCODE -eq 0) { $ok = $true; break }
-    if ((& docker inspect -f '{{.State.Running}}' $HolmesName 2>$null) -ne 'true') { break }
-    Start-Sleep -Seconds 3
+if ($RecordOnly) {
+    $mode = @('--record-only')
+} else {
+    & docker run -d --name $HolmesName @common -v "${token}:/creds/metrics.token:ro" $Image /work/scripts/holmes_server.py | Out-Null
+    Need ($LASTEXITCODE -eq 0) "could not start $HolmesName"
+    $ok = $false
+    for ($i = 0; $i -lt 60; $i++) {
+        & docker exec $HolmesName curl -fsS -o /dev/null http://127.0.0.1:5050/readyz 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+        if ((& docker inspect -f '{{.State.Running}}' $HolmesName 2>$null) -ne 'true') { break }
+        Start-Sleep -Seconds 3
+    }
+    if (-not $ok) { & docker logs --tail 40 $HolmesName; throw "$HolmesName did not become ready" }
+    $mode = @('--holmes-url', "http://${HolmesName}:5050")
 }
-if (-not $ok) { & docker logs --tail 40 $HolmesName; throw "$HolmesName did not become ready" }
 & docker run -d --name $ReceiverName @common -v "${results}:/out" $Image /work/scripts/alert_receiver.py `
-    --cluster $Cluster --holmes-url "http://${HolmesName}:5050" --out /out | Out-Null
+    --cluster $Cluster @mode --out /out | Out-Null
 Need ($LASTEXITCODE -eq 0) "could not start $ReceiverName"
 $ok = $false
 for ($i = 0; $i -lt 20; $i++) {
@@ -120,8 +133,13 @@ $probe = (& kubectl --kubeconfig $kc -n monitoring exec alertmanager-kps-alertma
 Need ($probe -eq '"ok"') "Alertmanager cannot reach the receiver through alert-triage.monitoring.svc (got: $probe)"
 
 Write-Host ''
-Write-Host "Alert-triggered triage is on for $Cluster." -ForegroundColor Green
+if ($RecordOnly) {
+    Write-Host "Record-only receiver is on for $Cluster (no agent is called)." -ForegroundColor Green
+    Write-Host "  next:     .\scripts\Run-Laptop.ps1 -Action alertbatch -Cluster $Cluster -Tag $Tag -Scenarios <ids>"
+} else {
+    Write-Host "Alert-triggered triage is on for $Cluster." -ForegroundColor Green
+}
 Write-Host "  records:  $results"
 Write-Host "  status:   docker exec $ReceiverName curl -s http://127.0.0.1:8080/status"
-Write-Host "  logs:     docker logs -f $ReceiverName   /   docker logs -f $HolmesName"
+Write-Host "  logs:     docker logs -f $ReceiverName$(if (-not $RecordOnly) { "   /   docker logs -f $HolmesName" })"
 Write-Host "  tokens valid for $Hours h; stop with .\scripts\Stop-AlertTriage.ps1 -Cluster $Cluster"

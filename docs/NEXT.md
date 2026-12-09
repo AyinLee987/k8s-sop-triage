@@ -82,7 +82,10 @@ HolmesGPT 的 general_instructions、style_guide 两块用 `ENABLED_PROMPTS` 关
   2026-12-09：Holmes HTTP 服务 + 接收告警的程序接通（`scripts/Start-AlertTriage.ps1`，ALERTING.md 第 8 节），
   FL04 端到端跑通一次（告警 → 自动排障 → 报告，约 0.40 元；诊断找到 frontend CPU，主因错判成 recommendationservice）。
   **告警排障开着时，这个集群上不能跑实验**（Run-Laptop.ps1 会拒绝），先 `Stop-AlertTriage.ps1`。
-  其余待办见 ALERTING.md 第 7 节（装到另外两个集群、查 Node.js 方法名、要不要晚几分钟再开查等）。
+  其余待办见 ALERTING.md 第 7 节（装到另外两个集群、查 Node.js 方法名等）。
+- 2026-12-09 用户定：在 v4 的 18 道学习/验证题上评估告警触发排障，A（告警链路好不好用）和 B（和原问法比谁准）都做；
+  告警响了立刻查；一切以贴近生产为主。第 0 步告警覆盖（不调模型，`Run-Laptop.ps1 -Action alertbatch`）开始跑，
+  计划和做法见 ALERTING.md 第 9 节。
 
 ### 目标
 

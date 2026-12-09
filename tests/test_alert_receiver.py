@@ -155,3 +155,36 @@ def test_http_endpoints(tmp_path):
         assert status["cluster"] == "c" and status["today"] == 1
     finally:
         srv.shutdown()
+
+
+def test_record_only_calls_no_agent_and_keeps_the_prompt(tmp_path):
+    clock = Clock()
+    rec = ar.Receiver("c", tmp_path, ar.Gate(600, 30, clock), lambda since: OBS, None, "S", clock)
+    decision, inc = rec.handle({"alerts": [alert()]}, inline=True)
+    assert decision == "start"
+    data = json.loads((tmp_path / inc / "incident.json").read_text(encoding="utf-8"))
+    assert data["record_only"] is True and data["prompt"].startswith(holmes_pilot.PROD_FRAME_V3)
+    assert "analysis" not in data and "error" not in data and rec.gate.running is None
+    assert "只记录模式" in (tmp_path / inc / "report.md").read_text(encoding="utf-8")
+    events = [json.loads(x) for x in (tmp_path / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert events[-1]["event"] == "finish" and events[-1]["record_only"] is True
+    clock.t += 60   # the gate works as in a real run: a new alert within the cooldown joins the incident
+    assert "cooldown" in rec.handle({"alerts": [alert("BoutiqueCheckoutSlow", "fp2")]}, inline=True)[1]
+
+
+def test_events_endpoint_and_record_only_status(tmp_path):
+    clock = Clock()
+    rec = ar.Receiver("c", tmp_path, ar.Gate(600, 30, clock), lambda since: OBS, None, "S", clock)
+    rec.handle({"alerts": [alert()]}, inline=True)
+    clock.t += 3600
+    rec.handle({"alerts": [alert(fp="later", start="2026-12-09T04:00:00Z")]}, inline=True)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), ar.make_handler(rec))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        assert json.loads(urllib.request.urlopen(base + "/status").read())["record_only"] is True
+        everything = json.loads(urllib.request.urlopen(base + "/events").read())
+        later = json.loads(urllib.request.urlopen(base + "/events?since=" + ar.utc(clock.t)).read())
+        assert len(everything) == 4 and [e["event"] for e in later] == ["start", "finish"]
+    finally:
+        srv.shutdown()

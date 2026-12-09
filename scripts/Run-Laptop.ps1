@@ -13,6 +13,8 @@
 #   .\scripts\Run-Laptop.ps1 -Action fix -Scenarios BH01,BH02 -Tag fix-v1    # no model: apply the correct fix step by step and record what users see
 #   .\scripts\Run-Laptop.ps1 -Action noise                       # check the ambient noise applies and removes cleanly
 #   .\scripts\Run-Laptop.ps1 -Action batch -Noise random -Tag noise1   # same scenarios with ambient noise
+#   .\scripts\Run-Laptop.ps1 -Action alertbatch -Scenarios FL01,FL02 -Tag cov1 -Cluster sop-lab-3   # no model: which alerts fire
+#       (needs .\scripts\Start-AlertTriage.ps1 -Cluster sop-lab-3 -RecordOnly -Tag cov1 first; docs/ALERTING.md section 9)
 #
 # Two clusters at once (docs/PARALLEL.md): the same batch in two windows, one per cluster, same tag, -Shard 1/2 and 2/2:
 #   .\scripts\Run-Laptop.ps1 -Action batch -Scenarios FV01,FL01 -Repeats 4 -Tag x -Shard 1/2
@@ -25,7 +27,7 @@
 # no WSL shutdown; no PVC, namespace or cluster deletion.
 [CmdletBinding()]
 param(
-    [ValidateSet('check', 'pilot', 'batch', 'loop', 'fix', 'metrics', 'validate', 'noise', 'shell', 'sweep', 'admission', 'anchoring')][string]$Action = 'check',
+    [ValidateSet('check', 'pilot', 'batch', 'loop', 'fix', 'metrics', 'validate', 'alertbatch', 'noise', 'shell', 'sweep', 'admission', 'anchoring')][string]$Action = 'check',
     [string]$Scenario = 'R06',
     [string]$Scenarios = '',
     [int]$Repeats = 3,
@@ -37,6 +39,7 @@ param(
     [string]$Frame = '',        # loop/batch: empty = the default framing (a real production incident, judge from evidence only); 'none' = the bare prompt
     [int]$Rounds = 3,           # loop: how many diagnose-fix-verify rounds the agent gets
     [int]$Observe = 0,          # validate: keep each fault this many more seconds and record the frontend's latency meanwhile
+    [int]$Hold = 0,             # alertbatch: seconds each fault stays on after it is confirmed; 0 = the script's default (900)
     [int]$Settle = 0,           # anchoring: seconds of healthy traffic between the fresh pods and the fault
     [string]$Arms = '',         # anchoring: comma-separated arms (base,m2,m6,m5,re); empty = all
     [string]$Prompt = '',       # batch/pilot: auto (default) | v2 | v3; auto = v3 for the third bank (docs/V3.md)
@@ -214,6 +217,7 @@ switch ($Action) {
     'check'    { $runArgs = @('check') }
     'pilot'    { $runArgs = @('pilot', $Scenario); if ($Noise) { $runArgs += @('--noise', $Noise) }; if ($Prompt) { $runArgs += @('--prompt', $Prompt) }; if ($Skills) { $runArgs += @('--skills', $Skills) }; if ($MaxSteps -gt 0) { $runArgs += @('--max-steps', "$MaxSteps") }; if ($Metrics) { $runArgs += '--metrics' } }
     'noise'    { $runArgs = @('noise') }
+    'alertbatch' { Need ([bool]$Tag) '-Action alertbatch needs -Tag (the same tag as Start-AlertTriage.ps1 -RecordOnly)'; $runArgs = @('alertbatch', '--tag', $Tag); if ($Scenarios) { $runArgs += ($Scenarios -split ',') } else { $runArgs += $Scenario }; if ($Hold -gt 0) { $runArgs += @('--hold', "$Hold") } }
     'validate' { $runArgs = @('validate'); if ($Scenarios) { $runArgs += ($Scenarios -split ',') } else { $runArgs += $Scenario }; if ($Observe -gt 0) { $runArgs += @('--observe', "$Observe") } }
     'loop'     { $runArgs = @('loop'); if ($Scenarios) { $runArgs += ($Scenarios -split ',') } else { $runArgs += $Scenario }; $runArgs += @('--rounds', "$Rounds"); if ($Frame) { $runArgs += @('--frame', $Frame) }; if ($Tag) { $runArgs += @('--tag', $Tag) }; if ($Skills) { $runArgs += @('--skills', $Skills) }; if ($MaxSteps -gt 0) { $runArgs += @('--max-steps', "$MaxSteps") }; if ($Metrics) { $runArgs += '--metrics' } }
     'fix'      { $runArgs = @('fix'); if ($Scenarios) { $runArgs += ($Scenarios -split ',') } else { $runArgs += $Scenario }; if ($Tag) { $runArgs += @('--tag', $Tag) } }
@@ -245,11 +249,21 @@ $tty = if ($Action -eq 'shell') { @('-it') } else { @() }
 # in the background, and a second run on the same cluster mixes two scenarios' faults (2026-11-17). Runner containers
 # carry the cluster's name as a label; one without the label was started before the label existed and is counted for
 # every cluster.
+# The alert-triggered triage containers (scripts/Start-AlertTriage.ps1, label k8s-sop.role=alert-triage) count as a run
+# too: an injected fault would start an investigation. Only alertbatch runs next to them, and only next to a receiver in
+# record-only mode (alert_batch.py checks the receiver's mode itself).
 if ($Action -ne 'shell') {
-    $active = @(& docker ps -q --filter "ancestor=$Image" --filter "label=k8s-sop.cluster=$Cluster")
-    $active += @(& docker ps --filter "ancestor=$Image" --format '{{.ID}} {{.Label "k8s-sop.cluster"}}' | Where-Object { $_ -match '^\S+\s*$' } | ForEach-Object { $_.Trim() })
+    $active = @(& docker ps --filter "ancestor=$Image" --format '{{.ID}}|{{.Names}}|{{.Label "k8s-sop.cluster"}}|{{.Label "k8s-sop.role"}}' |
+        Where-Object { $_ } | ForEach-Object {
+            $id, $name, $c, $r = $_ -split '\|'
+            if (($c -eq $Cluster -or -not $c) -and -not ($Action -eq 'alertbatch' -and $r -eq 'alert-triage')) { $id }
+        })
     if ($active.Count -gt 0) {
         throw "another run is still active on cluster '$Cluster' (container $($active -join ', ')). Stop it first with: docker stop $($active -join ' ')"
+    }
+    if ($Action -eq 'alertbatch') {
+        Need ((& docker inspect -f '{{.State.Running}}' "alert-triage-$Cluster" 2>$null) -eq 'true') "alert-triage-$Cluster is not running: start it with .\scripts\Start-AlertTriage.ps1 -Cluster $Cluster -RecordOnly -Tag $Tag"
+        Need ((& docker ps -q --filter "name=^alert-triage-holmes-$Cluster$") -eq $null) "alert-triage-holmes-$Cluster is running: the alert batch needs the receiver in record-only mode (Start-AlertTriage.ps1 -RecordOnly)"
     }
 }
 $mounts = @('-v', "${Repo}:/work")

@@ -86,5 +86,8 @@ def test_credentials_and_the_one_run_rule_are_per_cluster():
     for var in ("ADMIN_KUBECONFIG", "DIAG_KUBECONFIG", "METRICS_TOKEN_FILE"):
         assert f"export {var}=$CLUSTER_DIR/" in entry, var
     assert '"clusters\\$Cluster"' in laptop and "'admin-internal.kubeconfig'" in laptop
-    assert '--label "k8s-sop.cluster=$Cluster"' in laptop and '--filter "label=k8s-sop.cluster=$Cluster"' in laptop
+    # one run per cluster: runner containers are labelled with their cluster, and the check counts those of this cluster
+    # (and unlabelled ones); only alertbatch may run next to the alert-triage containers (docs/ALERTING.md section 9)
+    assert '--label "k8s-sop.cluster=$Cluster"' in laptop and '{{.Label "k8s-sop.cluster"}}' in laptop
+    assert "($c -eq $Cluster -or -not $c) -and -not ($Action -eq 'alertbatch' -and $r -eq 'alert-triage')" in laptop
     assert "-n $Cluster" not in laptop   # the lab app's namespace is tiktok-k8s-lab whatever the cluster is called

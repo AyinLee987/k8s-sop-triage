@@ -19,7 +19,11 @@ the route "holmes-triage" (monitoring/kps-values.yaml: the Online Boutique user-
      people); one line per event in <out>/events.jsonl. The state (alerts seen, last end, today's count) is rebuilt
      from events.jsonl on start, so a restart does not investigate the same alert twice.
 
-GET /healthz answers ok; GET /status shows the running investigation and the counters.
+GET /healthz answers ok; GET /status shows the running investigation and the counters; GET /events?since=<UTC time>
+returns the events from then on (scripts/alert_batch.py reads them).
+
+--record-only (alert coverage, docs/ALERTING.md section 9): everything above except calling the agent. The incident
+record holds the alerts, what users saw and the prompt the agent would have been given; no model is called.
 """
 from __future__ import annotations
 
@@ -35,6 +39,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
+from urllib.parse import parse_qs, urlparse
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
@@ -195,8 +200,11 @@ def render_report(rec: dict) -> str:
         lines.append(f"- 排查前 {OBSERVE_SECONDS} 秒的用户侧情况：{remediate.describe(rec['observed'], checkout=True)}")
     u = rec.get("usage") or {}
     spent = (f"，token {u['total_tokens']:,}（约 {u['cny_estimate']} 元）" if u.get("total_tokens") else "")
-    lines.append(f"- 排查：{rec.get('started_at')} 开始，用时 {rec.get('seconds', '?')} 秒，"
-                 f"工具调用 {len(rec.get('tool_calls') or [])} 次{spent}")
+    if rec.get("record_only"):
+        lines.append(f"- 只记录模式：{rec.get('started_at')} 本该开始排查，没有调用 Agent（下面没有结论）")
+    else:
+        lines.append(f"- 排查：{rec.get('started_at')} 开始，用时 {rec.get('seconds', '?')} 秒，"
+                     f"工具调用 {len(rec.get('tool_calls') or [])} 次{spent}")
     if rec.get("error"):
         lines += ["", "## 出错", "", f"```\n{rec['error']}\n```"]
     ans = rec.get("answer")
@@ -217,8 +225,10 @@ def render_report(rec: dict) -> str:
 
 
 class Receiver:
+    """chat=None: record-only mode (no agent is called)."""
+
     def __init__(self, cluster: str, out: Path, gate: Gate, observe: Callable[[str], dict],
-                 chat: Callable[[str, str], dict], system_prompt: str, clock: Callable[[], float] = time.time):
+                 chat: Callable[[str, str], dict] | None, system_prompt: str, clock: Callable[[], float] = time.time):
         self.cluster, self.out, self.gate = cluster, out, gate
         self.observe, self.chat, self.system_prompt, self.clock = observe, chat, system_prompt, clock
         self.out.mkdir(parents=True, exist_ok=True)
@@ -227,6 +237,13 @@ class Receiver:
         if self.events.exists():
             past = [json.loads(x) for x in self.events.read_text(encoding="utf-8").splitlines() if x.strip()]
             self.gate.restore(past)
+
+    def events_since(self, since: str = "") -> list[dict]:
+        if not self.events.exists():
+            return []
+        with self.write_lock:
+            lines = self.events.read_text(encoding="utf-8").splitlines()
+        return [e for e in (json.loads(x) for x in lines if x.strip()) if e.get("time", "") >= since]
 
     def log(self, event: str, **fields) -> None:
         rec = {"time": utc(self.clock()), "event": event, **fields}
@@ -259,6 +276,9 @@ class Receiver:
             rec["observed"] = self.observe(utc(started - OBSERVE_SECONDS))
             rec["prompt"] = build_prompt(alerts, rec["observed"])
             rec["started_at"] = utc(self.clock())
+            if self.chat is None:
+                rec["record_only"] = True
+                return rec
             t0 = self.clock()
             resp = self.chat(rec["prompt"], self.system_prompt)
             rec["seconds"] = round(self.clock() - t0)
@@ -279,7 +299,7 @@ class Receiver:
             self.gate.finish(incident)
             causes = [f"{c.get('object')}:{c.get('mechanism')}" for c in (rec.get("answer") or {}).get("root_causes") or []]
             self.log("finish", incident=incident, keys=[], seconds=rec.get("seconds"), error=rec.get("error"),
-                     root_causes=causes, usage=rec.get("usage"))
+                     root_causes=causes, usage=rec.get("usage"), record_only=bool(rec.get("record_only")))
         return rec
 
 
@@ -318,10 +338,13 @@ def make_handler(receiver: Receiver):
             self.wfile.write(data)
 
         def do_GET(self):  # noqa: N802
-            if self.path == "/healthz":
+            url = urlparse(self.path)
+            if url.path == "/healthz":
                 self._send(200, "ok")
-            elif self.path == "/status":
-                self._send(200, {"cluster": receiver.cluster, **receiver.gate.status()})
+            elif url.path == "/status":
+                self._send(200, {"cluster": receiver.cluster, "record_only": receiver.chat is None, **receiver.gate.status()})
+            elif url.path == "/events":
+                self._send(200, receiver.events_since((parse_qs(url.query).get("since") or [""])[0]))
             else:
                 self._send(404, {"error": "not found"})
 
@@ -346,7 +369,8 @@ def make_handler(receiver: Receiver):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cluster", required=True)
-    ap.add_argument("--holmes-url", required=True)
+    ap.add_argument("--holmes-url", help="HolmesGPT's HTTP server (not with --record-only)")
+    ap.add_argument("--record-only", action="store_true", help="do everything except calling the agent (alert coverage)")
     ap.add_argument("--out", default="/out")
     ap.add_argument("--kubeconfig", default="/creds/diag.kubeconfig", help="the read-only account, for the frontend's logs")
     ap.add_argument("--port", type=int, default=8080)
@@ -354,12 +378,16 @@ def main() -> int:
     ap.add_argument("--daily-cap", type=int, default=30, help="most investigations per UTC day (guards against a flapping alert)")
     ap.add_argument("--timeout", type=float, default=1800, help="seconds to wait for HolmesGPT's answer")
     args = ap.parse_args()
+    if bool(args.holmes_url) == args.record_only:
+        sys.exit("give exactly one of --holmes-url and --record-only")
     if not Path(args.kubeconfig).is_file():
         sys.exit(f"missing {args.kubeconfig} (scripts/Start-AlertTriage.ps1 mints it)")
     system_prompt = (REPO / "holmes" / "prompts" / "system-v3.md").read_text(encoding="utf-8")
+    chat = None if args.record_only else holmes_chat(args.holmes_url, args.timeout)
     receiver = Receiver(args.cluster, Path(args.out), Gate(args.cooldown, args.daily_cap),
-                        kubectl_observe(args.kubeconfig), holmes_chat(args.holmes_url, args.timeout), system_prompt)
-    receiver.log("receiver_start", keys=[], holmes=args.holmes_url, cooldown_s=args.cooldown, daily_cap=args.daily_cap)
+                        kubectl_observe(args.kubeconfig), chat, system_prompt)
+    receiver.log("receiver_start", keys=[], holmes=args.holmes_url, record_only=args.record_only,
+                 cooldown_s=args.cooldown, daily_cap=args.daily_cap)
     ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(receiver)).serve_forever()
     return 0
 

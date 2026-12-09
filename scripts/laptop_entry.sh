@@ -5,6 +5,7 @@
 #   batch  [args...]           scripts/holmes_batch.py (default: dev split, 3 repeats)
 #   validate <id>              scripts/validate_injection.py (no agent; safe for holdout)
 #   mint                       read-only kubeconfig + metrics token only (alert-triggered triage)
+#   alertbatch <ids> --tag t   scripts/alert_batch.py: which alerts fire per scenario (no agent; receiver in record-only mode)
 set -euo pipefail
 cd /work
 
@@ -60,8 +61,9 @@ case "$cmd" in
   anchoring) mint_diag; if wants_metrics "$@"; then mint_metrics; fi; python scripts/anchoring_pilot.py "$@" ;;
   admission) mint_diag; if wants_metrics "$@"; then mint_metrics; fi; python scripts/admission.py run "$@" ;;
   validate) python scripts/validate_injection.py "$@" ;;
+  alertbatch) python scripts/alert_batch.py "$@" ;;
   noise)    python scripts/validate_noise.py "$@" ;;
   sweep)    python scripts/sweep_cpu_limit.py "$@" ;;
   shell)    exec bash ;;
-  *) echo "unknown command: $cmd (check | pilot | batch | loop | fix | admission | anchoring | metrics | mint | validate | noise | sweep | shell)" >&2; exit 2 ;;
+  *) echo "unknown command: $cmd (check | pilot | batch | loop | fix | admission | anchoring | metrics | mint | validate | alertbatch | noise | sweep | shell)" >&2; exit 2 ;;
 esac
