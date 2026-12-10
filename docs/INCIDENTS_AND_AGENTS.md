@@ -54,6 +54,11 @@
 2. **读写分离、只有一个执行者**：排查的 Agent 只读、只提方案，真正动集群的只有一个执行者，按顺序执行。
    - **STRATUS**（NeurIPS 2025，IBM 和 UIUC）就是这样。它有检测、诊断、缓解、撤销四个 Agent，只有缓解和撤销能写。规则是"同一时间最多一个写的 Agent"，写操作严格串行，每套系统（每个 namespace）只跑一份。论文明说多个写 Agent 同时工作不在它的范围内，只提了一个没实现的扩展：协调器只在"这次要改的资源和已被锁住的资源不重叠"时才放行。
    - **Facebook 的自动修复系统 FBAR**：先查黑名单，再看速率限制和容量预检查，不通过就停下交给人。
+   - **Google 的 Actus**（Google SRE 白皮书《AI in SRE》，没标日期，配套博客 2026-05-29）：所有自动变更都必须经过这一个"统一闸口"，
+     Agent 不能直接执行脚本。动手前强制检查：先 dry-run；核对这个动作是不是在处理一个开着的事故；检查有没有同时进行的其他动作。
+     风险分高的自动操作降级为要人批准。SRE 有"红色按钮"，可以一键暂停所有正在进行的 Agent 动作、禁止新动作。
+     每个 Agent 有自己的身份、限速和熔断。白皮书没写锁和"同一时间只有一个写者"的细节。
+     另一个和 STRATUS 不同的地方：Google 认为事故中直接回滚版本风险很大（中间可能夹着别人的改动），更倾向用功能开关或往前修。
 3. **按对象加锁（租约）**：动手前给要改的对象（比如 `boutique/Deployment/frontend`）拿一把锁，锁上写着事故编号和过期时间，拿不到就等或者交给人。
    - Kubernetes 自带的 Lease 对象就能做这件事。
    - StackStorm 的 `concurrency.attr` 策略是同一个思路：同一个参数值（比如同一台主机）同一时间只跑一个动作，多出来的排队或取消。
@@ -78,6 +83,29 @@
 | 2 | 只有一个执行者；按工作负载加锁；每次修改打标记、记进变更记录；改完验证，变差就撤销；同一集群同一时间只执行一个修改 |
 | 3 | 第 1 节的归并做好、锁和变更记录到位以后，才考虑多个 Agent 并行 |
 
+## 资料的类型（哪些是最近的大厂技术报告）
+
+| 资料 | 谁 | 时间 | 类型 | 用在哪 |
+| --- | --- | --- | --- | --- |
+| 《AI in SRE》白皮书（AI Operator、Actus、IRM Analyzer） | Google SRE | 没标日期；配套博客 2026-05-29 | **大厂讲自己生产系统**：AI Operator 在数千次事故上跑过 | 第 2 节（统一闸口、并发动作检查、降级人工、红色按钮） |
+| Google Cloud 博客"Google SRE 怎么用 Agent" | Google | 2026-05-29 | 大厂博客，没有数据 | 第 1 节（告警 Agent 会归组，没讲怎么归） |
+| STRATUS | IBM Research + UIUC | NeurIPS 2025 | 大厂研究论文，在基准测试上评估，**不是生产报告** | 第 2 节（单写者、撤销） |
+| Triangle | 微软 | ASE 2025；Azure 自 2024 年中在用 | 大厂生产论文；讲的是把事故派给哪个团队，不是归并 | 只作背景 |
+| DiLink | 微软 | 2024 | 大厂生产论文（610 个服务，F1 0.96，在部署） | 第 1 节（按依赖图关联） |
+| COLA | 华为云 + 香港中文大学 | ICSE SEIP 2024 | 大厂生产论文（部署在华为云） | 第 1 节（规则粗分 + 大模型细判） |
+| iPACK | 微软 | 2023 | 大厂论文，较早 | 第 1 节 |
+| GRLIA | 华为云 + 香港中文大学 | 2021 | 大厂论文，较早 | 第 1 节 |
+| FBAR | Facebook | 2011、2016 博客；2021 演讲 | 大厂工程博客，较早 | 第 2 节（限速、预检查） |
+| SRE 书"自动化"一章 | Google | 2016 | 书，较早 | 第 2 节 |
+| PagerDuty、incident.io、Datadog Bits AI SRE | 厂商 | 现行文档；Bits AI SRE 2025 | **产品文档和宣传**，讲功能，不讲内部做法和效果数据 | 第 1 节 |
+| 多 Agent 并发控制立场论文 | 学术 | ICML 2026 | 学术论文 | 第 2 节 |
+| MAST | UC Berkeley | NeurIPS 2025 | 学术论文 | 背景 |
+| Kubernetes、StackStorm 官方文档 | 开源项目 | 现行 | 官方文档 | 第 2 节 |
+| oneuptime、dzone 文章 | 业内作者 | 2026 | 博客，个人观点 | 第 2 节 |
+
+真正"最近（2025–2026）、大厂、讲自己生产系统"的只有 Google 那篇白皮书和配套博客。
+告警归并这块没找到 2025–2026 年的大厂报告，最新的是 2024 年微软的 DiLink 和华为云的 COLA。
+
 ## 资料
 
 - PagerDuty：[Intelligent Alert Grouping](https://support.pagerduty.com/docs/intelligent-alert-grouping)、[Time-Based Alert Grouping](https://support.pagerduty.com/docs/time-based-alert-grouping)、[Content-Based Alert Grouping](https://support.pagerduty.com/docs/content-based-alert-grouping)
@@ -92,5 +120,8 @@
 - FBAR：[Making Facebook self-healing](https://engineering.fb.com/2016/07/11/production-engineering/making-facebook-self-healing-automating-proactive-rack-maintenance/)
 - StackStorm：[Policies（concurrency.attr）](https://docs.stackstorm.com/reference/policies.html)
 - Argo CD self-heal 和手工修改的冲突：[How to Handle kubectl edit vs GitOps Conflicts](https://oneuptime.com/blog/post/2026-02-26-how-to-handle-kubectl-edit-vs-gitops-conflicts/view)
+- Google《AI in SRE》白皮书：[AI in SRE: How Google is Engineering the Future of Reliable Operations](https://sre.google/resources/practices-and-processes/ai-engineering-reliable-operations/)；
+  配套博客：[How Google SRE is using agentic AI to improve operations](https://cloud.google.com/blog/products/devops-sre/how-google-sre-is-using-agentic-ai-to-improve-operations)（2026-05-29）
+- 微软 Triangle：[Microsoft Research](https://www.microsoft.com/en-us/research/?p=1128276)、[Azure 博客](https://azure.microsoft.com/en-us/blog/optimizing-incident-management-with-aiops-using-the-triangle-system/)
 - Google SRE：[The Evolution of Automation at Google](https://sre.google/sre-book/automation-at-google/)、[AI in SRE](https://sre.google/resources/practices-and-processes/ai-engineering-reliable-operations/)
 - 分级授权：[Agentic incident response tiers](https://dzone.com/articles/agentic-incident-response-tiers)（业内文章，不是厂商文档）
