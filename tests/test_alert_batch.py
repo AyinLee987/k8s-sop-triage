@@ -136,3 +136,17 @@ def test_summary_verdicts():
     late = {"times": times, "receiver_events": [{"time": "2025-12-09T03:20:00Z", "event": "start", "incident": "x"}]}
     assert ab.summarize(late)["verdict"] == "no_alert"               # after the hold ended (during reset)
     assert ab.summarize({"times": times, "error": "verify_healthy: x"})["verdict"] == "error"
+
+
+def test_quiet_waits_for_the_receivers_incident_to_close():
+    clock = Clock()
+    status = {"v": {"running": None, "incident": "inc1", "closes_at": "2025-12-09T03:20:00Z", "quiet_s": 900}}
+    w = make_watch(clock, {"v": []}, {"v": []}, status)
+    w.poll_once()
+    clock.t += 400
+    w.poll_once()
+    ok, why = w.quiet_for(330)
+    assert not ok and "inc1 still open, closes at 2025-12-09T03:20:00Z" in why
+    status["v"] = {"running": None, "incident": None, "last_end": ab.utc(clock.t - 10), "quiet_s": 900}
+    w.poll_once()
+    assert w.quiet_for(330) == (True, "")      # no cooldown after an investigation any more

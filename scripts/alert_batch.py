@@ -9,7 +9,8 @@ except calling the agent, so its log shows which notifications would have starte
 Per scenario:
   1. quiet: no Boutique alert active in Alertmanager or pending/firing in Loki's ruler for --quiet seconds
      (Alertmanager's group_interval + 30 s: the previous incident's notification group is gone, so the next alert is
-     sent after group_wait and not at the old group's next tick), and the receiver idle and past its cooldown.
+     sent after group_wait and not at the old group's next tick), and the receiver idle with no open incident
+     (an incident closes --quiet seconds after its last alert resolved, 15 minutes by default; scripts/alert_receiver.py).
   2. the experiments' lifecycle (triage/lifecycle.py): verify healthy, precheck, clean slate + settle, inject, confirm.
   3. keep the fault --hold seconds from the confirm step on (default 900; an alert that needs longer counts as missing).
   4. what users saw over the hold (triage.remediate.observe, the alert rules' filter), CPU throttling and the snapshot
@@ -136,7 +137,7 @@ class Watch:
                 self.errors.append(f"{utc(now)} {msg[:200]}")
 
     def quiet_for(self, quiet_s: float) -> tuple[bool, str]:
-        """(True, "") once no Boutique alert was seen for quiet_s and the receiver is idle and past its cooldown."""
+        """(True, "") once no Boutique alert was seen for quiet_s and the receiver is idle with no open incident."""
         now = self.clock()
         with self.lock:
             last, st = (self.last_noisy if self.last_noisy is not None else self.first_poll), dict(self.status)
@@ -148,8 +149,11 @@ class Watch:
             return False, "receiver status unknown"
         if st.get("running"):
             return False, f"receiver is investigating {st['running']}"
-        end = parse_ts(st.get("last_end"))
-        if end is not None and now - end < float(st.get("cooldown_s") or 0):
+        if st.get("incident"):
+            closes = f", closes at {st['closes_at']}" if st.get("closes_at") else ""
+            return False, f"receiver incident {st['incident']} still open{closes}"
+        end = parse_ts(st.get("last_end"))   # receivers from before the incident model (cooldown after an investigation)
+        if end is not None and "cooldown_s" in st and now - end < float(st.get("cooldown_s") or 0):
             return False, f"receiver cooldown ({now - end:.0f}s of {st.get('cooldown_s')}s)"
         return True, ""
 

@@ -6,18 +6,21 @@ Runs in the alert-triage-<cluster> container (scripts/Start-AlertTriage.ps1). Al
 the route "holmes-triage" (monitoring/kps-values.yaml: the Online Boutique user-side alerts) to POST /alertmanager.
 
   1. Only firing Boutique* alerts of namespace boutique count.
-  2. One incident, one investigation. An alert is known by its fingerprint and start time. A notification starts an
-     investigation only if it carries an alert not seen before, no investigation is running, the last one ended at
-     least --cooldown seconds ago, and fewer than --daily-cap ran today (UTC). Alerts that arrive while an
-     investigation runs or during the cooldown are counted as part of that incident. An alert that stays firing is
-     not investigated again; one that resolves and fires again (new start time) is a new incident.
+  2. One incident, one investigation (docs/INCIDENTS_AND_AGENTS.md section 1). An alert is known by its fingerprint
+     and start time. The first alert not seen before opens an incident and starts its investigation (if fewer than
+     --daily-cap ran today, UTC). The incident stays open while any of its alerts is firing, and until --quiet seconds
+     after the last of them resolved (Alertmanager's endsAt). A new alert while it is open - including the same alert
+     firing again after a short gap - is attached to it and starts nothing; so is any alert while an investigation
+     runs. Each notification carries the whole state of its Alertmanager group, so an alert of the incident that is
+     no longer in it as firing counts as resolved.
   3. The investigation: what users saw in the last 150 s, from the frontend's logs with the read-only account
      (triage.remediate.observe, as the fourth bank measures it before its question); the fourth bank's prompt with
      the alerts in place of the user's complaint; POST to HolmesGPT's /api/chat with holmes/prompts/system-v3.md as
      additional_system_prompt.
   4. Records: <out>/<time>-<alerts>/incident.json (everything, including the agent's tool calls) and report.md (for
-     people); one line per event in <out>/events.jsonl. The state (alerts seen, last end, today's count) is rebuilt
-     from events.jsonl on start, so a restart does not investigate the same alert twice.
+     people); one line per event in <out>/events.jsonl. The state (alerts seen, the open incident and which of its
+     alerts fire, today's count) is rebuilt from events.jsonl on start, so a restart does not investigate the same
+     alert twice.
 
 GET /healthz answers ok; GET /status shows the running investigation and the counters; GET /events?since=<UTC time>
 returns the events from then on (scripts/alert_batch.py reads them).
@@ -59,14 +62,18 @@ def utc(ts: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
 
 
-def firing_boutique_alerts(payload: dict) -> list[dict]:
+def boutique_alerts(payload: dict) -> list[dict]:
+    """The notification's Boutique* alerts of namespace boutique, firing or resolved."""
     out = []
     for a in payload.get("alerts") or []:
         labels = a.get("labels") or {}
-        if (a.get("status") == "firing" and str(labels.get("alertname", "")).startswith("Boutique")
-                and labels.get("namespace") == NS):
+        if str(labels.get("alertname", "")).startswith("Boutique") and labels.get("namespace") == NS:
             out.append(a)
     return out
+
+
+def firing_boutique_alerts(payload: dict) -> list[dict]:
+    return [a for a in boutique_alerts(payload) if a.get("status") == "firing"]
 
 
 def alert_key(a: dict) -> str:
@@ -78,15 +85,28 @@ def alert_names(alerts: list[dict]) -> list[str]:
     return sorted({(a.get("labels") or {}).get("alertname", "?") for a in alerts})
 
 
+def parse_ts(value: str | None) -> float | None:
+    """Alertmanager / event times (2026-12-09T01:52:18.298Z) -> epoch seconds; None for empty or the zero time."""
+    if not value or value.startswith("0001-"):
+        return None
+    try:
+        return float(calendar.timegm(time.strptime(value[:19], "%Y-%m-%dT%H:%M:%S")))
+    except ValueError:
+        return None
+
+
 class Gate:
     """Decides which notifications start an investigation (rule 2 above). Thread-safe."""
 
-    def __init__(self, cooldown_s: float, daily_cap: int, clock: Callable[[], float] = time.time):
-        self.cooldown_s = cooldown_s
+    def __init__(self, quiet_s: float, daily_cap: int, clock: Callable[[], float] = time.time):
+        self.quiet_s = quiet_s
         self.daily_cap = daily_cap
         self.clock = clock
         self.lock = threading.Lock()
         self.seen: dict[str, str] = {}      # alert key -> incident it belongs to
+        self.incident: str | None = None    # the latest incident (open or closed, see _open)
+        self.firing: set[str] = set()       # keys of the incident's alerts that are firing
+        self.last_resolved: float | None = None
         self.running: str | None = None
         self.last_incident: str | None = None
         self.last_end: float | None = None
@@ -98,29 +118,53 @@ class Gate:
         if day != self.day:
             self.day, self.today = day, 0
 
-    def offer(self, alerts: list[dict]) -> tuple[str, str, list[str]]:
-        """("start", incident id, new keys) or ("skip", reason, new keys)."""
+    def _open(self, now: float) -> bool:
+        if self.incident is None:
+            return False
+        if self.running or self.firing:
+            return True
+        return self.last_resolved is not None and now - self.last_resolved < self.quiet_s
+
+    def _track(self, firing: list[dict], resolved: list[dict], now: float) -> None:
+        """Which of the incident's alerts fire, from a notification that carries the group's whole state."""
+        if self.incident is None:
+            return
+        now_firing = {alert_key(a) for a in firing if self.seen.get(alert_key(a)) == self.incident}
+        gone = self.firing - now_firing
+        if gone:
+            ends = {alert_key(a): parse_ts(a.get("endsAt")) for a in resolved}
+            # an alert missing from the notification without an end time has resolved by now at the latest
+            times = [ends.get(k) or now for k in gone] + ([self.last_resolved] if self.last_resolved is not None else [])
+            self.last_resolved = max(times)
+        self.firing = now_firing
+
+    def offer(self, alerts: list[dict], resolved: list[dict] | None = None) -> tuple[str, str, list[str]]:
+        """alerts: the notification's firing Boutique alerts; resolved: its resolved ones.
+        Returns ("start", incident id, keys) or ("skip", reason, new keys attached to the open incident)."""
         with self.lock:
             now = self.clock()
             self._count_day(now)
+            was_open = self._open(now)
+            new = [alert_key(a) for a in alerts if alert_key(a) not in self.seen]
+            if new and not was_open:
+                if self.today >= self.daily_cap:
+                    return "skip", f"daily cap reached ({self.today} investigations today)", []
+                incident = time.strftime("%Y%m%d-%H%M%S", time.gmtime(now)) + "-" + "+".join(alert_names(alerts))
+                self.seen.update({alert_key(a): incident for a in alerts if alert_key(a) not in self.seen})
+                self.incident, self.firing, self.last_resolved = incident, set(), None
+                self.running = incident
+                self.today += 1
+                self._track(alerts, resolved or [], now)
+                return "start", incident, new
+            if new:
+                self.seen.update({k: self.incident for k in new})
+            self._track(alerts, resolved or [], now)
             if not alerts:
                 return "skip", "no firing Boutique alert", []
-            new = [alert_key(a) for a in alerts if alert_key(a) not in self.seen]
-            if not new:
-                return "skip", f"already handled ({self.seen[alert_key(alerts[0])]})", []
-            if self.running:
-                self.seen.update({k: self.running for k in new})
-                return "skip", f"joined the running investigation {self.running}", new
-            if self.last_end is not None and now - self.last_end < self.cooldown_s:
-                self.seen.update({k: self.last_incident or "?" for k in new})
-                return "skip", f"cooldown after {self.last_incident} ({now - self.last_end:.0f}s of {self.cooldown_s:.0f}s)", new
-            if self.today >= self.daily_cap:
-                return "skip", f"daily cap reached ({self.today} investigations today)", []
-            incident = time.strftime("%Y%m%d-%H%M%S", time.gmtime(now)) + "-" + "+".join(alert_names(alerts))
-            self.seen.update({alert_key(a): incident for a in alerts})
-            self.running = incident
-            self.today += 1
-            return "start", incident, [alert_key(a) for a in alerts]
+            if new:
+                state = "investigation running" if self.running else "open"
+                return "skip", f"attached to the open incident {self.incident} ({state})", new
+            return "skip", f"already handled ({self.seen[alert_key(alerts[0])]})", []
 
     def finish(self, incident: str) -> None:
         with self.lock:
@@ -133,23 +177,34 @@ class Gate:
         stopped counts as ended then (its alerts are not investigated again)."""
         with self.lock:
             for ev in events:
-                kind, inc = ev.get("event"), ev.get("incident")
-                for k in ev.get("keys") or []:
-                    self.seen[k] = inc or "?"
-                if kind == "start" and ev.get("time"):
-                    t = calendar.timegm(time.strptime(ev["time"], "%Y-%m-%dT%H:%M:%SZ"))
+                kind, inc, t = ev.get("event"), ev.get("incident"), parse_ts(ev.get("time"))
+                if kind in ("start", "skip"):
+                    for k in ev.get("keys") or []:
+                        self.seen[k] = inc or self.incident or "?"
+                if kind == "start" and t is not None:
                     self._count_day(t)
                     self.today += 1
+                    self.incident, self.last_resolved = inc, None
                     self.last_incident, self.last_end = inc, t
-                if kind == "finish" and ev.get("time"):
-                    self.last_incident = inc
-                    self.last_end = calendar.timegm(time.strptime(ev["time"], "%Y-%m-%dT%H:%M:%SZ"))
+                if kind == "finish" and t is not None:
+                    self.last_incident, self.last_end = inc, t
+                if "firing" in ev and self.incident is not None:
+                    before = self.firing
+                    self.firing = {k for k in ev["firing"] if self.seen.get(k) == self.incident}
+                    if before - self.firing:
+                        ends = [parse_ts(e) for e in ev.get("ended") or []]
+                        self.last_resolved = max([e for e in ends if e is not None] or [t or 0.0])
 
     def status(self) -> dict:
         with self.lock:
-            return {"running": self.running, "last_incident": self.last_incident,
-                    "last_end": utc(self.last_end) if self.last_end else None, "today": self.today,
-                    "daily_cap": self.daily_cap, "cooldown_s": self.cooldown_s, "alerts_seen": len(self.seen)}
+            now = self.clock()
+            is_open = self._open(now)
+            closes = (utc(self.last_resolved + self.quiet_s)
+                      if is_open and not self.running and not self.firing and self.last_resolved else None)
+            return {"running": self.running, "incident": self.incident if is_open else None,
+                    "incident_firing": len(self.firing) if is_open else 0, "closes_at": closes,
+                    "last_incident": self.last_incident, "last_end": utc(self.last_end) if self.last_end else None,
+                    "today": self.today, "daily_cap": self.daily_cap, "quiet_s": self.quiet_s, "alerts_seen": len(self.seen)}
 
 
 def describe_alerts(alerts: list[dict]) -> str:
@@ -252,20 +307,22 @@ class Receiver:
         print(json.dumps(rec, ensure_ascii=False), flush=True)
 
     def handle(self, payload: dict, inline: bool = False) -> tuple[str, str]:
-        resolved = [a for a in payload.get("alerts") or [] if a.get("status") == "resolved"]
-        if resolved:
-            self.log("resolved", alerts=alert_names(resolved), keys=[], ended=[a.get("endsAt") for a in resolved])
+        resolved = [a for a in boutique_alerts(payload) if a.get("status") == "resolved"]
         alerts = firing_boutique_alerts(payload)
-        decision, info, keys = self.gate.offer(alerts)
+        decision, info, keys = self.gate.offer(alerts, resolved)
+        firing = sorted(self.gate.firing)
+        if resolved:
+            self.log("resolved", alerts=alert_names(resolved), keys=[alert_key(a) for a in resolved],
+                     ended=[a.get("endsAt") for a in resolved], firing=firing)
         if decision == "start":
-            self.log("start", incident=info, alerts=alert_names(alerts), keys=keys)
+            self.log("start", incident=info, alerts=alert_names(alerts), keys=keys, firing=firing)
             if inline:
                 self.investigate(info, alerts)
             else:
                 threading.Thread(target=self.investigate, args=(info, alerts), daemon=True, name=info).start()
         elif alerts:
             self.log("skip", reason=info, alerts=alert_names(alerts), keys=keys,
-                     incident=self.gate.seen.get(alert_key(alerts[0])))
+                     incident=self.gate.seen.get(alert_key(alerts[0])), firing=firing)
         return decision, info
 
     def investigate(self, incident: str, alerts: list[dict]) -> dict:
@@ -374,7 +431,8 @@ def main() -> int:
     ap.add_argument("--out", default="/out")
     ap.add_argument("--kubeconfig", default="/creds/diag.kubeconfig", help="the read-only account, for the frontend's logs")
     ap.add_argument("--port", type=int, default=8080)
-    ap.add_argument("--cooldown", type=float, default=600, help="seconds after an investigation during which new alerts join it")
+    ap.add_argument("--quiet", type=float, default=900,
+                    help="an incident closes this many seconds after its last alert resolved; until then new alerts join it")
     ap.add_argument("--daily-cap", type=int, default=30, help="most investigations per UTC day (guards against a flapping alert)")
     ap.add_argument("--timeout", type=float, default=1800, help="seconds to wait for HolmesGPT's answer")
     args = ap.parse_args()
@@ -384,10 +442,10 @@ def main() -> int:
         sys.exit(f"missing {args.kubeconfig} (scripts/Start-AlertTriage.ps1 mints it)")
     system_prompt = (REPO / "holmes" / "prompts" / "system-v3.md").read_text(encoding="utf-8")
     chat = None if args.record_only else holmes_chat(args.holmes_url, args.timeout)
-    receiver = Receiver(args.cluster, Path(args.out), Gate(args.cooldown, args.daily_cap),
+    receiver = Receiver(args.cluster, Path(args.out), Gate(args.quiet, args.daily_cap),
                         kubectl_observe(args.kubeconfig), chat, system_prompt)
     receiver.log("receiver_start", keys=[], holmes=args.holmes_url, record_only=args.record_only,
-                 cooldown_s=args.cooldown, daily_cap=args.daily_cap)
+                 quiet_s=args.quiet, daily_cap=args.daily_cap)
     ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(receiver)).serve_forever()
     return 0
 
