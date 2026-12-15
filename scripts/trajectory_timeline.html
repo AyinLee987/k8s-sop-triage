@@ -83,6 +83,27 @@ footer{border-top:1px solid var(--edge);padding-top:13px;color:var(--muted);font
 #tolerance select{width:100px;padding:3px 9px;font-size:14px}
 #sweep{font-size:14px;flex:1 1 230px}
 #focus{font-size:13px;padding:5px 12px;margin-top:9px}
+#process{margin:18px 0 12px;display:grid;gap:12px}
+#process:empty,#related:empty{display:none}
+.phases{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.phase{padding:11px 14px;background:var(--tint);border-radius:7px}
+.phase span,.phase b,.phase small{display:block}
+.phase b{font-size:clamp(19px,2.5vw,26px);font-weight:600;line-height:1.4;color:var(--teal)}
+.phase span{font-size:14px;font-weight:600}
+.phase.empty{background:var(--warn)}
+.phase.empty b,.phase.empty small{color:var(--rust)}
+.phase.skip{background:var(--paper);color:var(--muted)}
+.phase.skip b{color:inherit}
+.factors{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;border-top:1px solid var(--edge);padding-top:12px}
+.factors select{font-size:14px;max-width:100%}
+.factors label{gap:2px}
+#estimate{flex:1 1 260px}
+#estimate strong{color:var(--teal)}
+#estimate small{display:block}
+#related{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px}
+.peek{color:var(--teal);font-size:14px;padding:5px 10px}
+.entry .peek{margin-top:8px}
+@media(max-width:650px){.phases{grid-template-columns:repeat(2,minmax(0,1fr))}.phase{padding:9px 10px}.factors label{width:100%}}
 @media(max-width:560px){.flow{grid-template-columns:1fr auto;gap:5px}.flow .strip{grid-row:2;grid-column:1/-1}.flow b{font-size:13px}.flow button{width:max-content;min-width:112px}#compare .jump{min-height:44px}}
 @media(max-width:700px){.details,#compare{grid-template-columns:1fr}.toolbar label{flex:1 1 100%}#analysis{padding:15px}.step{gap:7px}.step button{padding:5px 8px}main{padding-top:22px}}
 @media(pointer:coarse){button,select,#turns button{min-height:44px;font-size:16px}#turns{grid-template-columns:repeat(auto-fit,minmax(44px,1fr))}}
@@ -96,7 +117,7 @@ footer{border-top:1px solid var(--edge);padding-top:13px;color:var(--muted);font
 </header>
 <div class="toolbar">
   <label>调查记录<select id="run"></select></label>
-  <label class="grow" id="issueLabel">核查点<select id="issue"></select></label>
+  <label class="grow" id="issueLabel">核查与对照<select id="issue"></select></label>
   <div role="group" aria-label="展示范围" class="modes"><button id="after" aria-pressed="true">事后对照</button><button id="during" aria-pressed="false">逐轮回放</button></div>
 </div>
 <section id="analysis" class="panel" aria-live="polite">
@@ -110,7 +131,9 @@ footer{border-top:1px solid var(--edge);padding-top:13px;color:var(--muted);font
       <p id="sweep"></p>
     </div>
   </div>
+  <div id="process"></div>
   <div id="next"></div>
+  <div id="related"></div>
   <button id="focus" hidden></button>
 </section>
 <div class="row spread">
@@ -137,9 +160,10 @@ const {runs,guide,audit} = JSON.parse($("data").textContent);
 if(audit) $("sourceHint").textContent="含后台时段复盘 · 未加载人工评分";
 const tool = {fetch_pod_logs:"容器日志",fetch_skill:"操作手册",kubernetes_tabular_query:"资源列表",
   kubernetes_jq_query:"资源字段",kubernetes_count:"资源计数",boutique_pod_metrics:"Pod 指标",TodoWrite:"调查计划",unknown:"未知工具"};
+const stageText = {source:"输入为空",include:"包含条件",exclude:"排除条件",time:"时间窗"};
 const statusText = {success:"有返回",error:"调用失败",no_data:"无数据",unknown:"状态未知"};
 const stateText = {review:"有核查项",no_flags:"未触发规则",abstain:"放弃自动复核",record_only:"仅记录"};
-const short = {log_parameter_retry:"单参数重试",literal_log_parameter:"疑似误用字符串 null",
+const short = {log_subset:"日志覆盖",status_field:"500 命中位置",log_parameter_retry:"单参数重试",literal_log_parameter:"疑似误用字符串 null",
   malformed_report:"最终报告解析失败",invalid_log_arguments:"参数无法解析",empty_logs_exclusion:"空日志与排除判断",
   latency_boundary:"应用与网络延迟",pod_container_scope:"边车限流归因",refusal_baseline:"拒卡基线",
   transient_scope:"发布与持续异常",confidence_conflict:"置信度与备选解释"};
@@ -164,19 +188,26 @@ const hits = r => r.events.filter(e=>e.retry_call).length;
 function label(r){
   if (hits(r)) return "有单参数对照";
   if (r.findings.some(f=>f.code==="wider_window_control")) return "有时间窗对照";
+  if (r.findings.some(f=>f.draft_field)) return "可核对文字草稿";
   if (r.findings.some(f=>f.suggestion)) return "有修订建议";
   if (r.findings.some(f=>f.code==="count_scope")) return "统计范围差异";
-  if (r.state==="no_flags" && r.findings.length) return "有窗口提示";
+  if (r.state==="no_flags" && r.findings.length) return "有本地提示";
+  if (r.state==="no_flags" && r.empty.length) return "有空页记录";
   return stateText[r.state];
 }
-let run, issues, issue, turn, replay = false, slack = 5;
+let run, issues, issue, turn, replay = false, slack = 5, omitted = "";
 function describe(e, returned){
   const row = node("div", null, "entry" + (returned && e.status !== "success" ? " bad" : ""));
   const title = "#"+e.call+" · "+tool[e.tool]+(e.service ? " · "+e.service : "");
   const fields = [];
+  const page = returned && run.empty.find(p=>p.call===e.call);
   if (returned) {
     fields.push(statusText[e.status]);
-    if (e.before_zero_match) fields.push("过滤前 "+e.before_zero_match+" 条，匹配 0 条");
+    if (page) {
+      fields.push("筛选前 "+page.total+" 行");
+      if(page.include) fields.push("包含命中 "+page.matched+" 行");
+      if(page.exclude) fields.push("排除 "+page.excluded+" 行");
+    } else if (e.before_zero_match) fields.push("过滤前 "+e.before_zero_match+" 条，匹配 0 条");
     if (e.window_s) fields.push("展示窗口约 "+e.window_s+" 秒");
   }
   if (e.requested_window_s) fields.push("请求 "+e.requested_window_s+" 秒");
@@ -189,6 +220,7 @@ function describe(e, returned){
   const time = returned ? "第 "+e.turn+" 轮请求，第 "+e.visible_from+" 轮可见"
                         : replay ? "等待返回" : "第 "+e.visible_from+" 轮起可见";
   row.append(node("small",time));
+  if (page && !replay && page!==issue?.page) row.append(seePage(page));
   return row;
 }
 function observation(e, title, text){
@@ -249,9 +281,67 @@ function windowDetails(){
   $("slack").value=String(slack);
   showSensitivity();
 }
+function seePage(page){
+  const button=node("button","追查 #"+page.call+" 为何为空","peek");
+  button.onclick=()=>{
+    $("issue").value=String(issues.findIndex(f=>f.page===page));
+    jump();
+    $("issue").focus({preventScroll:true});
+    $("issueLabel").scrollIntoView({block:"nearest"});
+  };
+  return button;
+}
+function emptyDetails(page){
+  const {total,matched,excluded,outside,stage} = page;
+  const format = n => n.toLocaleString("zh-CN");
+  const track = node("div",null,"phases");
+  const steps = [
+    ["source","工具输入",total,true,page.multiple_containers?"多容器合计":"筛选前"],
+    ["include","通过包含条件",matched,page.include,"去掉 "+format(total-matched)+" 行"],
+    ["exclude","排除后保留",matched-excluded,page.exclude,"去掉 "+format(excluded)+" 行"],
+    ["time","通过时间筛选",0,page.window,"去掉 "+format(outside)+" 行"]
+  ];
+  for(const [key,title,count,used,detail] of steps){
+    const part=node("div",null,"phase"+(stage===key?" empty":used?"":" skip"));
+    const label=stage===key?(key==="source"?"源数据为空":detail+" · 归零"):used?detail:"未启用";
+    part.append(node("span",title),node("b",format(count)),node("small",label));
+    track.append(part);
+  }
+  $("process").append(track);
+  const alternatives = [["include","取消包含条件"],["exclude","取消排除条件"],["window","取消时间限制"]]
+    .filter(([key])=>page[key]);
+  if(!alternatives.length) return;
+  const controls=node("div",null,"factors");
+  const label=node("label","同一批输入，只改一项");
+  const select=node("select");
+  select.id="factor";
+  for(const [key,text] of alternatives) select.add(new Option(text,key));
+  label.append(select);
+  const estimate=node("div");
+  estimate.id="estimate";
+  estimate.setAttribute("aria-live","polite");
+  const show=()=>{
+    const [lo,hi]=page.bounds["without_"+select.value];
+    const result=(lo===hi?format(lo):format(lo)+" 至 "+format(hi))+" 行";
+    const detail=lo!==hi?"提前被筛掉的行能否通过其余条件，现有计数无法确定。":
+      hi===0?"只改这一项，仍然没有符合条件的行。":
+      select.value==="window"?"这些行不在原查询的有效时间范围内。":"保留其他条件时的计算结果。";
+    estimate.replaceChildren(node("span","显示上限前可保留 "),node("strong",result),
+      node("small",detail+"实际重查的数据可能变化。"));
+  };
+  const active=page.identical?"exclude":stage==="time"?"window":stage;
+  if (page[omitted]) select.value=omitted;
+  else if (page[active]) select.value=active;
+  select.onchange=()=>{omitted=select.value;show()};
+  show();
+  controls.append(label,estimate);
+  $("process").append(controls);
+}
 function explain(){
   $("issueLabel").hidden = replay;
   $("compare").replaceChildren();
+  $("process").replaceChildren();
+  $("related").replaceChildren();
   $("next").replaceChildren();
   $("win").hidden = $("focus").hidden = true;
   $("focus").textContent="";
@@ -270,7 +360,15 @@ function explain(){
   const [title, next] = guide[issue.code];
   const es = issue.calls.map(i=>run.events[i-1]), e = es[0];
   let detail = issue.detail || "";
-  if (issue.windows) windowDetails();
+  if (issue.page) {
+    const p=issue.page;
+    detail="第 "+p.visible_from+" 轮可见。"+(p.hint==="pod"?"原提示称未找到该 Pod 的日志。":"原提示称无日志匹配筛选条件。");
+    if(p.literal_include || p.literal_exclude){
+      detail += (p.identical?"包含和排除":p.literal_include?"包含":"排除")+"条件使用了字符串 null。";
+    }
+    emptyDetails(p);
+  }
+  else if (issue.windows) windowDetails();
   else if (issue.cards) issue.cards.forEach(card);
   else if (issue.code === "log_parameter_retry") {
     const follow = es.find(x=>x.call===e.retry_call);
@@ -307,12 +405,18 @@ function explain(){
   const location = [issue.service, issue.windows ? "" : refs(issue), issue.claim].filter(Boolean).join(" · ");
   $("finding").textContent = title;
   $("context").textContent = [location,detail].filter(Boolean).join("　");
-  const message = issue.suggestion || next;
-  const caption = issue.windows ? "估算说明" : issue.suggestion && issue.claim ? "建议表述" : "建议核查";
+  const message = issue.page?.advice || issue.suggestion || next;
+  const caption = issue.draft_field ? "局部文字草稿 · "+issue.draft_field :
+    issue.windows ? "估算说明" : issue.suggestion && issue.claim ? "建议表述" : "建议核查";
+  if(!issue.page) {
+    for (const p of run.empty.filter(p=>issue.calls.includes(p.call))) $("related").append(seePage(p));
+  }
   $("next").append(node("strong",caption+"　"),document.createTextNode(message.endsWith("。") ? message : message+"。"));
-  if(issue.focus_turn && !issue.windows && issue.focus_turn!==turn){
+  if(issue.draft_field) $("next").append(node("p","仅替换该字段中的局部文字。尚未改写诊断及评分。","hint"));
+  const anchor=issue.focus_turn || (e ? e.turn : run.turns);
+  if(!issue.windows && anchor!==turn){
     $("focus").hidden=false;
-    $("focus").textContent="回到核查点 · 第 "+issue.focus_turn+" 轮";
+    $("focus").textContent="回到核查点 · 第 "+anchor+" 轮";
   }
 }
 function draw(){
@@ -343,15 +447,31 @@ function draw(){
   explain();
 }
 function jump(){
-  issue = issues[Number($("issue").value)];
+  const selected = issues[Number($("issue").value)];
+  if(issue!==selected) omitted="";
+  issue = selected;
   turn = issue?.focus_turn || (issue?.calls.length ? run.events[issue.calls[0]-1].turn : issue ? run.turns : 1);
   draw();
 }
 function choose(){
   run = runs[Number($("run").value)];
+  omitted="";
   issues = sorted(run);
-  $("issue").replaceChildren(...issues.map((f,i)=>new Option(
-    [short[f.code]||guide[f.code][0],f.service,!f.windows && f.calls.length?"#"+f.calls[0]:""].filter(Boolean).join(" · "),i)));
+  $("issue").replaceChildren();
+  function group(title,items,offset){
+    if(!items.length) return;
+    const options=node("optgroup");
+    options.label=title;
+    items.forEach((label,i)=>options.append(new Option(label,i+offset)));
+    $("issue").append(options);
+  }
+  group("核查点",issues.map(f=>
+    [short[f.code]||guide[f.code][0],f.service,!f.windows && f.calls.length?"#"+f.calls[0]:""].filter(Boolean).join(" · ")),0);
+  group("空页推演 · 按返回轮次",run.empty.map(p=>
+    ["#"+p.call,p.service,p.identical?"条件互相抵消":stageText[p.stage]].join(" · ")),issues.length);
+  for (const page of run.empty) {
+    issues.push({code:"empty_page",calls:[page.call],focus_turn:page.visible_from,service:page.service,page});
+  }
   $("issue").disabled = !issues.length;
   if (!issues.length) $("issue").add(new Option("未触发规则",""));
   $("archive").open = false;
@@ -361,7 +481,7 @@ function choose(){
     b.onclick=()=>{turn=t;draw()};
     $("turns").append(b);
   }
-  if (replay) { turn=1;draw(); } else jump();
+  if (replay) { issue=issues[0];turn=1;draw(); } else jump();
 }
 function mode(value){
   if (value===replay) return;
@@ -372,7 +492,7 @@ function mode(value){
     const r=runs[i];
     opt.textContent = replay ? r.name : r.name+" · "+label(r);
   });
-  if (replay) draw(); else jump();
+  draw();
 }
 $("focus").onclick=jump;
 $("slack").onchange=()=>{slack=Number($("slack").value);showSensitivity()};

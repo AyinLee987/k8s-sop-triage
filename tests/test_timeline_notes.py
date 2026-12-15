@@ -79,3 +79,59 @@ def test_same_terminal_series_in_viewer_and_local_index_never_enters_packet(tmp_
     assert "160 毫秒" in series["suggestion"]
     payload = json.dumps(timeline.collect(src))
     assert VALUES not in payload and PRIVATE not in payload
+
+
+def test_subset_and_500_cards_report_only_counts_and_eligible_replacements():
+    from test_log_coverage import POD, page
+    from test_log_coverage import record as limited
+    from test_log_status import STAMP, Q
+    from test_log_status import record as logs
+
+    raw = limited([page(omitted=7)])
+    subset = item(raw, "log_subset")
+    assert subset["calls"] == [1] and subset["focus_turn"] == 2
+    assert subset["draft_field"] == subset["claim"] == "not_causes.0.why"
+    assert "展示不全" in subset["suggestion"] and "省略 7 行" in subset["cards"][0]["text"]
+    assert POD not in json.dumps(subset)
+    raw = limited([page(omitted=7)], why="日志无错误、无 500")
+    skipped = item(raw, "log_subset")
+    assert "draft_field" not in skipped and skipped["suggestion"] is None
+
+    status = item(
+        logs([{"timestamp": STAMP}, {"message": "request complete", "http.resp.status": 500}]), "status_field"
+    )
+    assert status["focus_turn"] == 2 and status["calls"] == [1]
+    assert "1 行" in status["cards"][0]["text"]
+    assert "时间戳 1 行" in status["cards"][1]["text"]
+    assert all(s not in json.dumps(status) for s in (Q, STAMP, "http.resp.status", SECRET))
+
+
+def test_approximate_arithmetic_never_labeled_as_an_edit():
+    check = item(record(root(explains="用户侧下单中位 241ms")), "payment_series")
+    assert not check["suggestion"] and "draft_field" not in check
+    exact = item(record(root()), "payment_series")
+    assert exact["draft_field"] == "root_causes.0.explains"
+    assert exact["claim"] == "root_causes.0.evidence.1"
+
+
+def test_stage_information_is_anchored_to_visible_response_only(tmp_path):
+    from test_log_stages import POD, STAMP, TERM, page
+    from test_log_stages import record as empty
+
+    raw = empty(page(), page(17, 3, 3, filter="null"))
+    screen = review(raw)
+    src = tmp_path / "FL02-r1.json"
+    src.write_text(json.dumps(raw), encoding="utf8")
+    data = timeline.collect(src)
+    [run] = data["runs"]
+    assert run["events"] == screen["events"]
+    assert [p["stage"] for p in run["empty"]] == ["time", "exclude"]
+    assert run["empty"][1]["identical"]
+    assert run["empty"][0]["bounds"]["without_window"] == [43, 43]
+    for p in run["empty"]:
+        event = run["events"][p["call"] - 1]
+        assert p["visible_from"] == event["visible_from"] > event["turn"]
+    assert not any(f["code"] == "empty_page" for f in run["findings"])
+    payload = json.dumps(data, ensure_ascii=False)
+    for s in (TERM, STAMP, POD, "original", "record_digest", "before_digest"):
+        assert s not in payload

@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
-from triage import monitor_alignment, population, review_notes
+from triage import log_stages, monitor_alignment, population, review_notes, wording
 
 GUIDE = {
+    "empty_page": ("日志在哪一步归零", "请核对查询范围。"),
+    "log_subset": ("排除依据只覆盖部分日志", "核对查询范围及其余证据。不同页可能重叠，不要合计行数。"),
+    "status_field": (
+        "数字 500 出现在哪个字段",
+        "若要查 HTTP 500，保留其他检索词，单独核对完成行顶层的状态字段。不能据此估算错误率。",
+    ),
     "count_scope": ("日志和摘要的范围不一致", "分开统计原时段与对照时段，再核对两边的过滤条件和样本。"),
     "completion_time": ("失败请求本身耗时多久", "用每笔耗时核对延迟，不能从结束时刻推断因果。"),
     "payment_series": (
@@ -96,7 +102,7 @@ def _timing(view):
     )
 
 
-def _series(view, item):
+def _series(view, item, edits):
     claims = item["claims"]
     text = "、".join(
         f"{c['field']} 写为{'约 ' if c['approximate'] else ' '}{c['reported_ms']} 毫秒" for c in claims
@@ -114,7 +120,56 @@ def _series(view, item):
             ),
         ],
         claim=f"{item['claim']}.{item['source']}",
-        suggestion=f"按列出的样本，支付开始前这段间隔的中位数为 {item['median_ms']} 毫秒。",
+        suggestion=edits.get(f"{item['claim']}.explains"),
+    )
+
+
+def _subset(view, row, edits):
+    field = f"{row['claim']}.why"
+    cards = []
+    for page in row["pages"]:
+        title = f"显示 {page['shown']} / {page['available']} 行"
+        parts = [f"省略 {page['omitted']} 行。"] if page["omitted"] else []
+        if page["kind"] != "omitted":
+            parts.append(f"文本筛选前有 {page['before_filtering']} 行。")
+        if page.get("repeat_of"):
+            parts.append(f"与 #{page['repeat_of']} 相同。")
+        cards.append(_card(page["call"], title, "".join(parts)))
+    item = _item(
+        "log_subset",
+        view["report_turn"],
+        f"第 {view['report_turn']} 轮将日志作为排除依据。这些页不能说明未展示的内容是否有错。",
+        cards,
+        claim=field,
+        suggestion=edits.get(field),
+    )
+    item["service"] = row["service"]
+    if field in edits:
+        item["draft_field"] = field
+    return item
+
+
+def _status(row):
+    labels = (
+        ("timestamp", "时间戳"),
+        ("request_id", "请求标识"),
+        ("both", "两处都有"),
+        ("duration", "耗时"),
+        ("unclassified", "未归类"),
+    )
+    details = "、".join(f"{title} {row[k]} 行" for k, title in labels if row[k])
+    return _item(
+        "status_field",
+        row["visible_from"],
+        "当前检索词可在任意位置匹配 500。这里只比较已展示的行，没有重新查询。",
+        [
+            _card(
+                row["call"],
+                f"原结果共 {row['shown']} 行",
+                f"其中可解析为 HTTP 500 的前端完成记录有 {row['http_500']} 行。",
+            ),
+            _card(None, f"限定状态字段后会去掉 {row['would_remove']} 行", details + "。"),
+        ],
     )
 
 
@@ -223,7 +278,21 @@ def extend(raw, trace, findings, *, include_audit=False):
     for name, build in (("population", _coverage), ("timing", _timing), ("cart", _cart), ("catalog", _catalog)):
         if notes[name] and (item := build(notes[name])):
             findings.append(item)
+    plan = wording.plan(raw, trace, notes["series"], notes["coverage"], None)
+    edits = {e["field"]: e["replacement"] for e in plan["edits"]} if plan else {}
     if data := notes["series"]:
-        findings.extend(_series(data, item) for item in data["items"])
+        for row in data["items"]:
+            item = _series(data, row, edits)
+            if item["suggestion"]:
+                item["draft_field"] = f"{row['claim']}.explains"
+            findings.append(item)
+    if data := notes["coverage"]:
+        findings.extend(_subset(data, row, edits) for row in data["items"])
+    if data := notes["status"]:
+        findings.extend(_status(row) for row in data["pages"])
     if include_audit and (item := _audit(raw)):
         findings.append(item)
+
+    # These observations can be consulted after each result arrives. They
+    # do not change the set of actionable findings in the blind protocol.
+    return [{**row, "advice": log_stages.advice(row)} for row in (notes["stages"] or {}).get("rows", [])]

@@ -39,7 +39,7 @@ def collect(src, *, include_audit=False):
         row = {"name": file.stem, **{k: trace[k] for k in ("turns", "events", "state", "findings")}}
         # Local annotations only. Do not silently extend the protocol or grant editing rights.
         row["findings"] = [dict(f) for f in (*row["findings"], *windows["findings"])]
-        timeline_notes.extend(raw, trace, row["findings"], include_audit=include_audit)
+        row["empty"] = timeline_notes.extend(raw, trace, row["findings"], include_audit=include_audit)
         row["window_state"] = windows["state"]
         rows.append(row)
     return {"runs": rows, "guide": {**GUIDE, **WINDOW_GUIDE, **timeline_notes.GUIDE}, "audit": include_audit}
