@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -65,3 +66,37 @@ def write_atomic(path: Path, text: str) -> None:
         os.replace(staging, path)
     finally:
         staging.unlink(missing_ok=True)
+
+
+def diagnosis_block(answer: str) -> tuple[dict | None, str]:
+    """Parse the last complete decision, never a nested object or an earlier draft.
+
+    This reader is for diagnosis and review only. The loop checks executable plans
+    independently. A well-formed block with prose following it is not a final decision.
+    """
+    if not isinstance(answer, str) or not answer.strip():
+        return None, "missing"
+    text = answer.strip()
+    fence = chr(96) * 3
+    markers = list(re.finditer(r"(?im)^[ \t]*" + fence + r"json\b[ \t]*", text))
+    tail = ""
+    if markers:
+        raw, end, tail = text[markers[-1].end() :].partition(fence)
+        if not end:
+            return None, "malformed"
+    elif text.startswith("{"):
+        raw = text
+    else:
+        return None, "unstructured"
+    try:
+        block = parse_object(raw.strip())
+        # Exclude numeric overflow and escaped lone surrogates before publishing.
+        json.dumps(block, ensure_ascii=False, allow_nan=False).encode("utf8")
+    except (ValueError, RecursionError):
+        return None, "malformed"
+    if tail.strip():
+        return None, "nonfinal"
+    error = block.get("error")
+    if error is not None and error is not False and error != "":
+        return None, "reported_error"
+    return block, "complete"

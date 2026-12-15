@@ -13,6 +13,7 @@ import re
 from collections import Counter, defaultdict
 
 from triage.frontend_failures import evidence as frontend_evidence
+from triage.holmes_io import diagnosis_block
 from triage.log_preview import log_signals, split_output
 
 SERVICES = frozenset(
@@ -82,21 +83,8 @@ def _unique_fields(pairs):
 
 def parse_report(record):
     """Read just the final report, never silently fall back to an earlier draft."""
-    text = record.get("result", record.get("analysis"))
-    if ("result" in record or "analysis" in record) and (not isinstance(text, str) or not text.strip()):
-        return None
-    if isinstance(text, str) and text.strip():
-        parts = re.split(r"(?im)^[ \t]*\x60{3}json\b[ \t]*", text)
-        if len(parts) > 1:
-            block, end, _ = parts[-1].partition(chr(96) * 3)
-            if not end:
-                return None
-        else:
-            block = text
-        try:
-            obj = json.loads(block.strip(), object_pairs_hook=_unique_fields)
-        except (ValueError, RecursionError):
-            return None
+    if "result" in record or "analysis" in record:
+        obj, _ = diagnosis_block(record.get("result", record.get("analysis")))
     else:
         obj = record.get("answer")
     if not isinstance(obj, dict) or not isinstance(obj.get("root_causes"), list):
@@ -498,8 +486,14 @@ def review(record):
     if not linked:
         flag("incomplete_trace", action="abstain")
     if report is None:
-        flag("malformed_report", action="abstain")
-    if record.get("error"):
+        _, issue = diagnosis_block(record.get("result", record.get("analysis")))
+        if issue == "nonfinal":
+            flag("nonfinal_report", action="abstain")
+        elif issue == "reported_error":
+            flag("run_error", action="abstain")
+        else:
+            flag("malformed_report", action="abstain")
+    if record.get("error") and not any(f["code"]=="run_error" for f in findings):
         flag("run_error", action="abstain")
     # A later successful query of the same pod is only a follow-up. Different
     # filters or windows may not recover the missing information.

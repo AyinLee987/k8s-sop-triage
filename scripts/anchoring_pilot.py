@@ -126,9 +126,7 @@ def incident(sc: dict, first_obs: dict) -> str:
 
 def last_json(text: str) -> dict | None:
     """Accept a final JSON object only. Never fall back to an earlier example or duplicate field."""
-    if not isinstance(text, str):
-        return None
-    decision, _ = holmes_loop.final_json(text)
+    decision, _ = holmes_io.diagnosis_block(text)
     return decision
 
 

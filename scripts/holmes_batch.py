@@ -32,7 +32,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage import experiment_identity, holmes_io, log_precision, remediate
+from triage import experiment_identity, holmes_io, log_precision
 from triage.batch_journal import Journal
 from triage.holmes_io import write_atomic
 from triage.lifecycle import load_noises, load_scenarios
@@ -157,8 +157,16 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
     rec["frame"], rec["before"], rec["metrics"] = data.get("frame"), data.get("before"), data.get("metrics")
     rec["prompt_version"] = data.get("prompt_version")
     rec["metrics_calls"] = sum(1 for t in data.get("tool_calls") or [] if t.get("tool_name") == "boutique_pod_metrics")
-    plan, _ = remediate.parse_plan(rec["answer"])   # the JSON block the Online Boutique prompt asks for
-    rec["root_causes"] = (plan or {}).get("root_causes")
+    # A paid, completed investigation stays completed even when its report is not usable.
+    report, structure = holmes_io.diagnosis_block(rec["answer"])
+    claims = (report or {}).get("root_causes")
+    if report is not None and (not isinstance(claims, list) or any(
+        not isinstance(c, dict) or any(not isinstance(c.get(key), str) or not c[key].strip()
+                                       for key in ("object", "cause")) for c in claims
+    )):
+        structure = "invalid_claims"
+    rec["report_status"] = structure
+    rec["root_causes"] = claims if structure == "complete" else None
     return rec
 
 

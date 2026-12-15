@@ -172,3 +172,65 @@ def test_batch_rejects_wrong_log_arm(stub_pilot, monkeypatch, tmp_path, selected
         assert row["log_window_mode"] == stored
     else:
         assert row["error"] == "unexpected_log_window_mode"
+
+
+def block(text, lang="json"):
+    fence = chr(96) * 3
+    return f"{fence}{lang}\n{text}\n{fence}"
+
+
+DRAFT = block('{"root_causes":[{"object":"cartservice","cause":"draft"}]}') + "\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "status"),
+    [
+        (DRAFT + "请忽略以上诊断", "nonfinal"),
+        (DRAFT + block('{"root_causes":['), "malformed"),
+        (DRAFT + block('{"root_causes":[]}')[:-2], "malformed"),
+        (DRAFT + block('{"root_causes":[],"root_causes":[]}'), "malformed"),
+        (DRAFT + block('{"root_causes":[],"part":{"k":1,"k":2}}'), "malformed"),
+        (DRAFT + block('{"root_causes":[],"score":1e999}'), "malformed"),
+        (DRAFT + block('{"root_causes":[],"score":NaN}'), "malformed"),
+        (DRAFT + block(r'{"root_causes":[],"note":"\ud83d"}'), "malformed"),
+        (DRAFT + block('{"root_causes":[],"error":"incomplete"}'), "reported_error"),
+        (DRAFT + block('{"root_causes":[],"error":[]}'), "reported_error"),
+        ('{"root_causes":[],"error":0}', "reported_error"),
+        ('{"maybe":{"root_causes":[]}', "malformed"),
+        ('示例 {"root_causes":[]} 不适用', "unstructured"),
+    ],
+)
+def test_one_final_report_is_required(stub_pilot, monkeypatch, tmp_path, text, status):
+    from scripts import anchoring_pilot
+    from triage.trajectory import parse_report
+
+    assert holmes_io.diagnosis_block(text) == (None, status)
+    assert anchoring_pilot.last_json(text) is None
+    assert parse_report({"result": text, "answer": {"root_causes": []}}) is None
+    calls = []
+    simulate(monkeypatch, json.dumps({"result": text, "total_tokens": 22}), 0, calls)
+    row = batch.run_one("S01", tmp_path / "test.json", 2, [])
+    assert len(calls) == 1 and row["total_tokens"] == 22 and row["answer"] == text
+    assert not row.get("error") and row["root_causes"] is None and row["report_status"] == status
+
+
+def test_final_claims_must_have_objects_and_reasons(stub_pilot, monkeypatch, tmp_path):
+    for i, claims in enumerate(([None], [{"object": "shop"}], [{"object": "", "cause": "timeout"}])):
+        text = block(json.dumps({"root_causes": claims}))
+        simulate(monkeypatch, json.dumps({"result": text}), 0, [])
+        row = batch.run_one("S01", tmp_path / f"{i}.json", 2, [])
+        assert row["report_status"] == "invalid_claims" and row["root_causes"] is None
+
+
+@pytest.mark.parametrize("lang", ["json", "JSON", "JsOn"])
+def test_final_diagnosis_is_separate_from_action_authorization(stub_pilot, monkeypatch, tmp_path, lang):
+    from scripts import anchoring_pilot, holmes_loop
+    from triage.trajectory import parse_report
+
+    fresh = {"root_causes": [{"object": "shop", "cause": "observed"}]}
+    text = DRAFT + block(json.dumps(fresh), lang) + "\n"
+    assert anchoring_pilot._diagnosis(text, "base") == parse_report({"result": text}) == fresh
+    assert holmes_loop._actionable_plan(text)[0] is None
+    simulate(monkeypatch, json.dumps({"result": text}), 0, [])
+    row = batch.run_one("S01", tmp_path / "test.json", 2, [])
+    assert row["report_status"] == "complete" and row["root_causes"] == fresh["root_causes"]

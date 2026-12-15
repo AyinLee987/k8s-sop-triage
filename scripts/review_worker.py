@@ -63,7 +63,7 @@ SERVICES = set(
 )
 CODES = set(
     (
-        "incomplete_trace malformed_report run_error pod_container_scope empty_logs_exclusion refusal_baseline "
+        "incomplete_trace malformed_report nonfinal_report run_error pod_container_scope empty_logs_exclusion refusal_baseline "
         "transient_scope latency_boundary confidence_conflict invalid_log_arguments literal_log_parameter "
         "log_parameter_retry"
     ).split()

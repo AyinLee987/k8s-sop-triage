@@ -252,6 +252,7 @@ def test_learn_ingestion():
     assert sum(len(v["events"]) for v in views) == 898
     flags = Counter(f["code"] for v in views for f in v["findings"])
     assert not flags["incomplete_trace"] and flags["malformed_report"] == 2
+    assert flags["nonfinal_report"] == 2
     measurements = [e for v in views for e in v["events"] if e["tool"] == "boutique_pod_metrics"]
     assert len(measurements) == 36 and all(e["pod_cpu"] and e["window_s"] for e in measurements)
     assert all(f["action"] == "check" for v in views for f in v["findings"] if f["code"] == "pod_container_scope")
@@ -260,7 +261,11 @@ def test_learn_ingestion():
 def test_alert_ingestion():
     incident = ROOT / "results/alert_triage/sop-lab-3/20261209-015248-BoutiqueSlowRequests/incident.json"
     alert = review(json.loads(incident.read_bytes()))
-    assert len(alert["events"]) == 36 and alert["state"] == "review"
+    # The recorded incident contains recommendations after the JSON. Keep
+    # every tool call but do not present the preceding object as definitive.
+    assert len(alert["events"]) == 36 and alert["state"] == "abstain"
+    assert not alert["claims"]
+    assert {f["code"] for f in alert["findings"]} >= {"nonfinal_report", "literal_log_parameter"}
 
 
 def test_cli_blinding_and_local_reconciliation(tmp_path):
