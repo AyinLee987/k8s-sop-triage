@@ -58,3 +58,20 @@ python -m pytest tests/test_claim_trial.py tests/test_log_assertions.py tests/te
 python -m experiments.log_sample.contrast
 python -m pytest tests/test_claim_contrast.py
 ~~~
+
+## 长日志的证据评分
+
+从 FL02-r1、FL04-r3、FL05-r3 和 FL06-r2 共 10 页前端工具返回中取出 966 个展示行位置。保留可核对的 397 行业务请求完成和 60 行同页配对错误，保留原页内行号。请求和会话分别重新编号，每份调查重新开始。只公开路由类别、记录类型、响应码和整数毫秒数，不发送原始请求、错误文本、时钟或报告。
+
+围绕这些行写了 40 条新判断。每题要求给出反例所需的最少行号，没有直接证据时返回空数组。要求配对的每个请求都必须引用同页同一请求的两种记录，重复出现的同一请求只计一笔。
+
+两次独立 Codex 盲评分别直接读表和使用本地脚本核算。每组都检出全部 20 条矛盾，引用的证据都足够且最少，20 条对照均未误报。只有一轮结果，不能推断两种方式一样可靠。整理成表格已经去掉了解析原始页面的难点，判断句也没有覆盖自由形式的因果推理。
+
+一个能区分评分方法的实例是 `dc6fc4`。它声称同一会话最多看到一次下单返回 200。FL02-r1 第 38 次调用的第 25、72 行分别用时 855、920 毫秒，属于局部会话 3 的不同请求。第 10、115 行分别用时 913、812 毫秒，属于会话 7 的不同请求。任一组都能反驳原句。取第 10、25 行却跨了会话，不能证明该判断错误。这里只计返回 200 的 HTTP 请求，无法推断创建了几笔订单或扣了几次款。
+
+[评分程序](../experiments/log_sample/history_citations.py)对整页执行一次判断，再只对提交的行执行同一个判断，同时检查最小行数。多引、少引、未知行、误报与漏报分别记账。无需指定唯一标准行号。[两次提交](../tests/fixtures/history_citations.json)只含题号、行号以及脱敏题面的摘要。历史页面变化会让复核停止。
+
+~~~powershell
+python -m experiments.log_sample.history_citations
+python -m pytest tests/test_history_citations.py
+~~~
