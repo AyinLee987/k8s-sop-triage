@@ -2,7 +2,7 @@
 
 ## 2026-12-16 当前交接
 
-仍在本地分支 iterate/trajectory-business。先看[离线成果索引](ITERATION.md)。FL07-r2 的[并发判断](CURRENCY_PAUSE.md)和 FL04 两次[推荐等待](RECOMMENDATION_DELAY.md)已有逐项依据与独立对照。修订仅供核对，未修改 V4 判分。下一步检查时间引用能否跨措辞复用，以及补哪条观测可以区分原因。
+仍在本地分支 iterate/trajectory-business。先看[离线成果索引](ITERATION.md)。FL07-r2 的[并发判断](CURRENCY_PAUSE.md)和 FL04 两次[推荐等待](RECOMMENDATION_DELAY.md)已有逐项依据与独立对照。修订仅供核对，未修改 V4 判分。[时间引用核查](CLOCK_EVIDENCE.md)、[三次查询的轨迹纠错](BASKET_REVIEW.md)及[压测端与前端对照](LOCUST_CART.md)已能离线复验。下一步验证按操作关联跳转，并确认丢失或冲突时会停止归因。
 
 恢复判定新增首页和购物车的[拒绝响应与覆盖检查](OBSERVATION.md)。对照样例有效，阈值尚未通过真实线上流量校准。未部署到集群。
 

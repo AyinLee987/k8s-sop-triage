@@ -120,7 +120,7 @@ def _consistent(group):
     return times[0] > last.time - (last.elapsed + 1) * _MS
 
 
-def _requests(record, events, params):
+def _requests(record, events, params, *, cart_pages=None):
     invalid, context, groups = set(), {}, defaultdict(dict)
     possible = []
     copies = Counter()
@@ -131,6 +131,11 @@ def _requests(record, events, params):
                 identity[2] == _CART and marker == "complete" and row.status >= 400
             ):
                 possible.append((key, identity, marker, row))
+                if cart_pages is not None and identity[2] == _CART:
+                    # Retain each page's first copy for callers requiring one
+                    # common source. Validate identities globally below.
+                    which = (row.ref["visible_from"], row.ref["call"])
+                    cart_pages.setdefault(which, {}).setdefault(key, row)
             if context.setdefault(key, identity) != identity:
                 invalid.add(key)
                 continue
