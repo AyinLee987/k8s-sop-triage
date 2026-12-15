@@ -14,6 +14,7 @@ Get-Content "$batch/local/summary.json"
 
 可以传单个 FL 学习题、告警接收器的 `incident.json` 或自行准备的 `trace.json`。目录模式没有递归搜索，只选当前层的 FL 和 incident 文件。不要重命名封存题做开发。以 `local/summary.json` 成功写入标记整批完成，失败时换新目录重试。
 
+- `local/series.md` 核对报告自己列出的耗时与该组中位数。只对完整且数量相符的奇数样本复算，另列近似表述。FL10-r2 第 22 轮列出 23 个支付开始前的间隔，排序后第 12 个为 226 毫秒。主因写约 221 毫秒，解释字段写实测中位 221 毫秒。用户侧下单中位数 233 毫秒属于另一项指标。这里只能验证列表算术，不能证明配对正确或说明全部等待发生在网络上。
 - `local/arguments.md` 区分[请求格式错误与真实缺参](LOG_ARGUMENTS.md)，并列出同一 Pod 后续查询改了哪些参数。
 - `local/cart.md` 说明[只有加购入口却给出耗时](CART_DELAY.md)的证据缺口，同时列出能核对的前端计时和建议补查的范围。
 - `local/catalog.md` 仅在发现[推荐调用方与版本参考不符](CATALOG_SCOPE.md)时生成。保留来源轮次与建议，不自动改变根因。

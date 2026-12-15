@@ -15,8 +15,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.review_worker import validate_trace
-from triage import cart_scope, catalog_scope, log_arguments, symptom_scope
-from triage.frontend_failures import evidence
 from triage.holmes_io import outcome_problem, read_response
 from triage.reviewer import candidate, digest, markdown, packet, propose
 from triage.trajectory import review
@@ -57,13 +55,14 @@ _NOTE_HEADERS = {
     "catalog": ("商品推荐调用关系核对", "以下为本地源码对照。未改写原报告或历史评分。"),
     "cart": ("加购耗时的证据范围", "仅核对可见日志能否支持加购耗时的说法，不改写原报告或历史评分。"),
     "arguments": ("日志工具为什么报缺少命名空间", "仅对照请求格式和同一 Pod 的后续查询。未重发请求或改写诊断。"),
+    "series": ("下单耗时中位数复核", "只复算报告自身列出的数字，不判断原始请求是否配对正确。"),
     "syntax": ("可核对的标点修正", "下列报告未通过原始格式验证，仅在内存中验证修正建议。"),
 }
 
 
 def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=None):
     """Keep diagnostics outside the anonymous packet and the baseline decision."""
-    from triage import diagnosis_draft, failure_timing, population
+    from triage import review_notes
 
     sections = [markdown(trace)]
 
@@ -76,20 +75,14 @@ def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=No
         if summarize:
             groups[kind][source] = (folder.name, text)
 
-    view = symptom_scope.inspect(raw, trace, evidence(raw, trace["events"]))
-    if view["measurement"]:
-        add("scope", view, symptom_scope.markdown, summarize=bool(view["separate"]))
-    add("timing", failure_timing.inspect(raw, trace, view), failure_timing.markdown)
-    add("population", population.inspect(raw, trace), population.markdown)
+    for name, note in review_notes.collect(raw, trace).items():
+        if note:
+            add(name, note, review_notes.RENDER[name], summarize=name != "scope" or bool(note["separate"]))
     if sample is not None or sample_dir is not None:
         from triage import sample_match
 
         result = sample_match.restore(sample_dir, raw) if sample_dir else sample_match.diagnose(raw, sample)
         add("sample", result, sample_match.markdown)
-    add("catalog", catalog_scope.inspect(raw, trace), catalog_scope.markdown)
-    add("cart", cart_scope.inspect(raw, trace), cart_scope.markdown)
-    add("arguments", log_arguments.inspect(raw, trace), log_arguments.markdown)
-    add("syntax", diagnosis_draft.diagnostic(raw, trace), diagnosis_draft.markdown)
     write(folder / "review.md", "\n".join(sections))
 
 

@@ -1,0 +1,38 @@
+"""Private diagnostics shared by the local review folder and the retrospective viewer."""
+
+from triage import (
+    cart_scope,
+    catalog_scope,
+    diagnosis_draft,
+    failure_timing,
+    log_arguments,
+    population,
+    reported_series,
+    symptom_scope,
+)
+from triage.frontend_failures import evidence
+
+RENDER = {
+    "scope": symptom_scope.markdown,
+    "timing": failure_timing.markdown,
+    "population": population.markdown,
+    "catalog": catalog_scope.markdown,
+    "cart": cart_scope.markdown,
+    "arguments": log_arguments.markdown,
+    "syntax": diagnosis_draft.markdown,
+    "series": reported_series.markdown,
+}
+
+
+def collect(raw, trace):
+    scope = symptom_scope.inspect(raw, trace, evidence(raw, trace["events"]))
+    return {
+        "scope": scope if scope["measurement"] else None,
+        "timing": failure_timing.inspect(raw, trace, scope),
+        "population": population.inspect(raw, trace),
+        "catalog": catalog_scope.inspect(raw, trace),
+        "cart": cart_scope.inspect(raw, trace),
+        "arguments": log_arguments.inspect(raw, trace),
+        "syntax": diagnosis_draft.diagnostic(raw, trace),
+        "series": reported_series.inspect(raw, trace),
+    }
