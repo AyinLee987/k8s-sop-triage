@@ -13,6 +13,14 @@ using Microsoft.Extensions.Caching.Distributed;
 
 namespace cartservice.cartstore
 {
+    // An optional per-commit intervention cannot see the requested schedule.
+    internal interface ITrial
+    {
+        void Read(string order, string key, string op, byte[] value);
+        Task<byte[]> Write(string order, string key, string op, string sku, int delta,
+                           IDistributedCache cache, byte[] proposed, CancellationToken token);
+    }
+
     internal sealed class RaceStore : ICartStore
     {
         private readonly IDistributedCache cache;
@@ -21,24 +29,30 @@ namespace cartservice.cartstore
         private readonly SemaphoreSlim access = new(1, 1);
         private readonly Dictionary<string, int> versions = new();
         private Schedule current;
+        private readonly ITrial trial;
 
-        public RaceStore(IDistributedCache cache)
+        public RaceStore(IDistributedCache cache, ITrial trial = null)
         {
             this.cache = cache;
+            this.trial = trial;
             original = new RedisCartStore(cache);
         }
 
-        private RedisCartStore For(string user, string op, int delta = 0)
+        private RedisCartStore For(string user, string op, int delta = 0, string sku = "", string order = "")
         {
             if (string.IsNullOrEmpty(path) || !user.StartsWith("b05e0001-", StringComparison.Ordinal))
                 return original;
-            return new RedisCartStore(new Access(this, user, op, delta));
+            return new RedisCartStore(new Access(this, user, op, delta, sku, order));
         }
 
         public Task AddItemAsync(string userId, string productId, int quantity) =>
-            For(userId, "add", quantity).AddItemAsync(userId, productId, quantity);
+            For(userId, "add", quantity, productId).AddItemAsync(userId, productId, quantity);
         public Task EmptyCartAsync(string userId) => For(userId, "empty").EmptyCartAsync(userId);
         public Task<Hipstershop.Cart> GetCartAsync(string userId) => For(userId, "get").GetCartAsync(userId);
+        public Task<Hipstershop.Cart> GetForOrder(string user, string order) =>
+            For(user, "get", order: order).GetCartAsync(user);
+        public Task EmptyForOrder(string user, string order) =>
+            For(user, "empty", order: order).EmptyCartAsync(user);
         public bool Ping() => original.Ping();
 
         // One launch file and one synthetic key at a time. All state transitions are
@@ -85,14 +99,16 @@ namespace cartservice.cartstore
         private sealed class Access : IDistributedCache
         {
             private readonly RaceStore store;
-            private readonly string op, correlation, control;
+            private readonly string op, correlation, control, sku, order;
             private readonly int delta;
 
-            public Access(RaceStore store, string user, string op, int delta)
+            public Access(RaceStore store, string user, string op, int delta, string sku, string order)
             {
                 this.store = store;
                 this.op = op;
                 this.delta = delta;
+                this.sku = sku;
+                this.order = order;
                 correlation = Digest(user);
                 control = op == "add" ? Probe.ActiveCase(user) : "";
             }
@@ -175,6 +191,7 @@ namespace cartservice.cartstore
                         else if (plan == null || plan.Order[plan.Next] == step)
                         {
                             var value = await visit();
+                            if (action == "read") store.trial?.Read(order, key, op, value);
                             Record(action, value);
                             plan?.Complete(step);
                             if (step != 'B') return value;
@@ -198,6 +215,8 @@ namespace cartservice.cartstore
                                  CancellationToken token = default) =>
                 Visit(key, "write", async () =>
                 {
+                    if (store.trial != null)
+                        value = await store.trial.Write(order, key, op, sku, delta, store.cache, value, token);
                     await store.cache.SetAsync(key, value, options, token);
                     return value;
                 }, token);

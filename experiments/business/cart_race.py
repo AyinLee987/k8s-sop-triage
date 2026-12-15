@@ -260,8 +260,10 @@ def _rpc(records, used, paid, middle, after):
     return [{k: v for k, v in r.items() if k != "session"} for r in rpc]
 
 
-def _model(case, initial, delta):
+def _model(case, initial, delta, mode="baseline"):
     """A sequential specification of each *cache operation*, never a source of observed counts."""
+    if mode not in ("baseline", "add", "subtract", "both"):
+        raise ValueError("unknown commit treatment")
     code = GATES[case]
     steps = code[1:] if code else "CDEAB"
     expected = [
@@ -271,15 +273,18 @@ def _model(case, initial, delta):
         ("get", "read", 1, initial, 0),
     ]
     v, n = 1, initial
+    paid = None
     for entry in steps:
         if entry == "A":
             snapshot = n
             expected.append(("add", "read", v, n, delta))
         elif entry == "B":
-            v, n = v + 1, snapshot + delta
+            v, n = v + 1, (n if mode in ("add", "both") else snapshot) + delta
             expected.append(("add", "write", v, n, delta))
         elif entry == "D":
-            v, n = v + 1, 0
+            if paid is None:
+                raise ValueError("checkout must read the order before cleanup")
+            v, n = v + 1, n - paid if mode in ("subtract", "both") else 0
             expected.append(("empty", "write", v, n, 0))
         else:
             if entry == "C":
@@ -291,7 +296,7 @@ def _model(case, initial, delta):
     return expected, paid, middle, n
 
 
-def _storage(rows, session, case, initial, delta):
+def _storage(rows, session, case, initial, delta, mode="baseline"):
     """Verify the observed schedule. Discard private join keys before exporting evidence."""
     key = sha256(session.encode()).hexdigest().upper()
     observed = []
@@ -305,21 +310,23 @@ def _storage(rows, session, case, initial, delta):
             raise ValueError("unexpected cache event")
         observed.append((r["op"], r["action"], r["version"], r["quantity"], r["delta"]))
 
-    expected, _, _, _ = _model(case, initial, delta)
+    expected, _, _, _ = _model(case, initial, delta, mode)
     if expected != observed:
         raise ValueError("cache operation or version mismatch")
     return [{k: v for k, v in r.items() if k != "correlation"} for r in rows]
 
 
-def exercise(url, control, events):
+def exercise(url, control, events, *, mode="baseline", used=None):
     host, port = _target(url, True)
     if host != "127.0.0.1":
         raise ValueError("loopback only")
     front, store = events.parent / "front.log", Path(str(control) + ".race")
-    if store.exists() or store.is_symlink():
+    if (not used and store.exists()) or store.is_symlink():
         raise ValueError("expected an unused cache monitor")
     samples = []
-    used = set()
+    if used is None:
+        used = set()
+    previous = len(used)
     for initial, requested in PAIRS:
         cases = list(GATES)
         secrets.SystemRandom().shuffle(cases)
@@ -329,7 +336,7 @@ def exercise(url, control, events):
             offsets = [p.stat().st_size if p.exists() else 0 for p in (front, events, store)]
             gate = GATES[case]
             pages = _run(port, control, session, gate, initial, delta)
-            _, paid, middle, after = _model(case, initial, delta)
+            _, paid, middle, after = _model(case, initial, delta, mode)
             if pages != [initial, middle, after]:
                 raise RuntimeError("unexpected cart result")
             deadline = time.monotonic() + 2
@@ -344,7 +351,7 @@ def exercise(url, control, events):
             rows = post_order._rows(events, offsets[1])
             rpc = _rpc(rows, used, paid, middle, after)
             observed_units = next(r["quantity"] for r in rows if r.get("kind") == "order_quantity")
-            cache = _storage(post_order._rows(store, offsets[2]), session, case, initial, delta)
+            cache = _storage(post_order._rows(store, offsets[2]), session, case, initial, delta, mode)
             samples.append(
                 {
                     "case": case,
@@ -357,7 +364,7 @@ def exercise(url, control, events):
             )
     return {
         "revision": upstream.REVISION,
-        "orders": len(used),
+        "orders": len(used) - previous,
         "samples": sorted(samples, key=lambda s: (s["pages"][0], s["case"])),
     }
 

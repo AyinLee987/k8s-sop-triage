@@ -53,9 +53,9 @@ def _validated(payload: bytes) -> dict:
     return data
 
 
-def _run(root: Path) -> dict:
+def run_checks(root: Path) -> bytes:
+    """Build and run a purpose-built local Program.cs from the temporary tree."""
     cart = root / upstream.CART
-    shutil.copyfile(upstream.HERE / "overlay" / "CartOrdering.cs", cart / "Program.cs")
     config = root / "NuGet.Config"
     config.write_text(
         "<configuration><packageSources><clear /></packageSources></configuration>", encoding="ascii"
@@ -105,7 +105,12 @@ def _run(root: Path) -> dict:
         )
         if proc.returncode:
             raise RuntimeError("offline build or cache ordering check failed")
-    return _validated(proc.stdout)
+    return proc.stdout
+
+
+def _run(root: Path) -> dict:
+    shutil.copyfile(upstream.HERE / "overlay" / "CartOrdering.cs", root / upstream.CART / "Program.cs")
+    return _validated(run_checks(root))
 
 
 def verify(source: Path) -> dict:
