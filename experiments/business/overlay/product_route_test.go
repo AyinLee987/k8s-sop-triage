@@ -9,7 +9,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -90,7 +92,26 @@ func (f *productRouteFixture) GetProduct(_ context.Context, r *pb.GetProductRequ
 	if f.miss != "" && r.Id == f.miss {
 		return nil, status.Error(codes.NotFound, "synthetic catalog miss")
 	}
-	return &pb.Product{Id: r.Id, Name: "Item " + r.Id, PriceUsd: &pb.Money{CurrencyCode: "USD", Units: 11}}, nil
+	id := r.Id
+	if f.row.Case == "duplicate" && id == f.ids[1] {
+		// Five distinct recommendations, but the catalog resolves the second
+		// lookup to the first item. Leave the frontend and its template intact.
+		id = f.ids[0]
+	}
+	p := &pb.Product{Id: id, Name: "Item " + id, PriceUsd: &pb.Money{CurrencyCode: "USD", Units: 11}}
+	if product, ok := productCaptureCatalog[id]; ok {
+		p.Name, p.Picture = product.name, "/static/img/products/"+product.image
+	}
+	return p, nil
+}
+
+var productCaptureCatalog = map[string]struct{ name, image string }{
+	"OLJCESPC7Z": {"Sunglasses", "sunglasses.jpg"},
+	"66VCHSJNUP": {"Tank Top", "tank-top.jpg"},
+	"1YMWWN1N4O": {"T-Shirt", "t-shirt.jpg"},
+	"L9ECAV7KIM": {"Loafers", "loafers.jpg"},
+	"2ZYFJ3GM2N": {"Hair Dryer", "hair-dryer.jpg"},
+	"0PUK6V6EV0": {"Candle Holder", "candle-holder.jpg"},
 }
 
 func (f *productRouteFixture) ListRecommendations(_ context.Context, r *pb.ListRecommendationsRequest) (*pb.ListRecommendationsResponse, error) {
@@ -125,7 +146,7 @@ func (*productRouteFixture) GetAds(context.Context, *pb.AdRequest) (*pb.AdRespon
 	return &pb.AdResponse{Ads: []*pb.Ad{{RedirectUrl: "/cart", Text: "Synthetic ad"}}}, nil
 }
 
-func productRouteTrial(t *testing.T, name string, count, failAt int) productRouteObservation {
+func productRouteTrial(t *testing.T, name string, count, failAt int, captureDir string) productRouteObservation {
 	t.Helper()
 	f := &productRouteFixture{
 		// Keep the URL and cookie identical within each success/failure comparison.
@@ -134,6 +155,11 @@ func productRouteTrial(t *testing.T, name string, count, failAt int) productRout
 		ids:       []string{"K7", "B2", "U4", "A9", "X8"}[:count],
 		row:       productRouteObservation{Case: name},
 		listError: name == "recommendation_error",
+	}
+	if captureDir != "" {
+		f.sku = "OLJCESPC7Z"
+		f.user = "b05e0001-1234-4000-a222-000000000000"
+		f.ids = []string{"66VCHSJNUP", "1YMWWN1N4O", "L9ECAV7KIM", "2ZYFJ3GM2N", "0PUK6V6EV0"}[:count]
 	}
 	primaryError := name == "primary_error"
 	if primaryError {
@@ -164,6 +190,19 @@ func productRouteTrial(t *testing.T, name string, count, failAt int) productRout
 	var logs bytes.Buffer
 	log := logrus.New()
 	log.SetOutput(&logs)
+	if captureDir != "" {
+		// Match the pinned frontend's main.go, including debug-level start,
+		// handler entry and completion events from the same request.
+		log.SetLevel(logrus.DebugLevel)
+		log.SetFormatter(&logrus.JSONFormatter{
+			FieldMap: logrus.FieldMap{
+				logrus.FieldKeyTime:  "timestamp",
+				logrus.FieldKeyLevel: "severity",
+				logrus.FieldKeyMsg:   "message",
+			},
+			TimestampFormat: time.RFC3339Nano,
+		})
+	}
 	handler := ensureSessionID(&logHandler{log: log, next: router})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -204,14 +243,23 @@ func productRouteTrial(t *testing.T, name string, count, failAt int) productRout
 		t.Fatalf("unexpected product route %+v", f.row)
 	}
 	for i, link := range links {
-		if link[1] != f.ids[i] {
+		want := f.ids[i]
+		if name == "duplicate" && i == 1 {
+			want = f.ids[0]
+		}
+		if link[1] != want {
 			t.Fatal("rendered recommendation order changed")
 		}
+	}
+	if captureDir != "" {
+		writeProductCapture(t, captureDir, name+".html", w.Body.Bytes())
+		writeProductCapture(t, captureDir, name+".jsonl", logs.Bytes())
 	}
 	return f.row
 }
 
-func TestProductRoute(t *testing.T) {
+func productRouteTrials(t *testing.T, captureDir string) []productRouteObservation {
+	t.Helper()
 	if isPackagingServiceConfigured() {
 		t.Fatal("optional HTTP dependency must be disabled")
 	}
@@ -224,11 +272,49 @@ func TestProductRoute(t *testing.T) {
 		{"recommendation_error", 0, 0}, {"detail_3_error", 5, 3},
 		{"detail_5_error", 5, 5}, {"primary_error", 0, 0},
 	} {
-		rows = append(rows, productRouteTrial(t, tc.name, tc.count, tc.failAt))
+		rows = append(rows, productRouteTrial(t, tc.name, tc.count, tc.failAt, captureDir))
 	}
+	return rows
+}
+
+func TestProductRoute(t *testing.T) {
+	rows := productRouteTrials(t, "")
 	data, err := json.Marshal(rows)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fmt.Println("PRODUCT_ROUTE", string(data))
+}
+
+func writeProductCapture(t *testing.T, dir, name string, data []byte) {
+	t.Helper()
+	file, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = file.Write(data)
+	closeErr := file.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
+}
+
+// Only run in a disposable frontend copy. Raw HTML and logs are local inputs,
+// not part of the deterministic TestProductRoute audit output.
+func TestProductCapture(t *testing.T) {
+	const dir = "product-capture"
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	rows := productRouteTrials(t, dir)
+	rows = append(rows, productRouteTrial(t, "duplicate", 5, 0, dir))
+	data, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeProductCapture(t, dir, "index.json", data)
+	fmt.Println("PRODUCT_CAPTURE", len(rows))
 }

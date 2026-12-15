@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -24,7 +25,8 @@ def _read_result(proc, name, prefix):
     return json.loads(rows[0])
 
 
-def run(source: Path, *, product_route: bool = False) -> dict:
+@contextmanager
+def _run_fixture(source: Path, name: str):
     """Copy only locked frontend files. No upstream download or module resolution over the network."""
     source = source.resolve()
     if source.name == "src":
@@ -32,9 +34,9 @@ def run(source: Path, *, product_route: bool = False) -> dict:
     with TemporaryDirectory(prefix="boutique-catalog-") as tmp:
         root = Path(tmp).resolve()
         frontend = root / upstream.FRONTEND
-        for name in upstream.LOCK:
-            if name.startswith("src/frontend/"):
-                upstream._copy(name, root, source)
+        for entry in upstream.LOCK:
+            if entry.startswith("src/frontend/"):
+                upstream._copy(entry, root, source)
         # The production init starts a cloud metadata lookup even under go test.
         # Disable only that startup task in the temporary copy. Leave rpc.go untouched.
         upstream._replace(
@@ -42,8 +44,7 @@ def run(source: Path, *, product_route: bool = False) -> dict:
             "go loadDeploymentDetails()",
             "deploymentDetailsMap = map[string]string{}",
         )
-        name = "TestProductRoute" if product_route else "TestCatalogPath"
-        filename = "product_route_test.go" if product_route else "catalog_path_test.go"
+        filename = "catalog_path_test.go" if name == "TestCatalogPath" else "product_route_test.go"
         test = Path(__file__).resolve().with_name("overlay") / filename
         overlay = root / "overlay.json"
         overlay.write_text(json.dumps({"Replace": {str(frontend / test.name): str(test)}}), encoding="utf-8")
@@ -86,8 +87,27 @@ def run(source: Path, *, product_route: bool = False) -> dict:
             stdout=subprocess.PIPE,
             timeout=300,
         )
+        yield frontend, proc
+
+
+@contextmanager
+def product_capture(source: Path):
+    """Keep raw responses only during local validation of synthetic observations."""
+    name = "TestProductCapture"
+    with _run_fixture(source, name) as (frontend, proc):
+        count = _read_result(proc, name, "PRODUCT_CAPTURE ")
+        directory = frontend / "product-capture"
+        rows = json.loads((directory / "index.json").read_bytes())
+        if count != len(rows):
+            raise ValueError("incomplete product fixture")
+        yield directory, rows
+
+
+def run(source: Path, *, product_route: bool = False) -> dict:
+    name = "TestProductRoute" if product_route else "TestCatalogPath"
     prefix = "PRODUCT_ROUTE " if product_route else "CATALOG_PATH "
-    return {"revision": upstream.REVISION, "cases": _read_result(proc, name, prefix)}
+    with _run_fixture(source, name) as (_, proc):
+        return {"revision": upstream.REVISION, "cases": _read_result(proc, name, prefix)}
 
 
 def main():
