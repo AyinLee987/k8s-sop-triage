@@ -139,7 +139,7 @@ def cmd_run(args) -> int:
             "max_steps": args.max_steps, "metrics": args.metrics, "entries": keys,
         }
         if any(known[sid].get("app") == "boutique" for sid in ids):
-            settings["traffic_scope"] = traffic_scope.CURRENT
+            settings.update(traffic_scope=traffic_scope.CURRENT, summary_revision=traffic_scope.SUMMARY_REVISION)
         plan = [(sid, rep) for rep in range(1, args.repeats + 1) for sid in ids]
         jobs = set(plan)
         runs_file = out_dir / "runs.jsonl"

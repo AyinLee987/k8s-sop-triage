@@ -414,11 +414,15 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         if any(all_sc[sid].get("app") == "boutique" for sid in ids):
             if args.accept_legacy and any(
                 all_sc[row["scenario"]].get("app") == "boutique"
-                and not row.get("error") and traffic_scope.recorded_scope(row) != traffic_scope.CURRENT
+                and not row.get("error") and (
+                    not isinstance(row.get("before"), dict)
+                    or row["before"].get("traffic_scope") != traffic_scope.CURRENT
+                    or row["before"].get("summary_revision") != traffic_scope.SUMMARY_REVISION
+                )
                 for row in existing
             ):
                 sys.exit("different or unverified Boutique traffic scope; use a new tag")
-            settings["traffic_scope"] = traffic_scope.CURRENT
+            settings.update(traffic_scope=traffic_scope.CURRENT, summary_revision=traffic_scope.SUMMARY_REVISION)
         # Omit the key entirely for ordinary and window-only plans created before this experiment.
         if feedback_mode:
             if existing and not journal.manifest.exists():

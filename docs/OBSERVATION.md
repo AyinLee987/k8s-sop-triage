@@ -2,6 +2,14 @@
 
 本页说明 triage/remediate.py 中 observe 和 improved 对**新采集窗口**的处理。既有 V4 记录、判分结果和历史提示词不做重写。新旧口径请分开报告，尤其是拒卡、4xx 和仅下单变慢的案例。
 
+## 模型看到的数字
+
+新采集带 `summary_revision=http-v2`。例如，6 笔请求中恰有 1 笔 180 ms 的浏览返回 503，4 笔下单里 1 笔返回 422、1 笔因卡种拒收返回 500，其余请求均快速成功。摘要应写 1 笔耗时 ≥180 ms，前端 HTTP 5xx 共 2 次，下单失败 2 次，其中 1 次前端 HTTP 500 与卡种拒收相符。
+
+这一条测量不证明浏览返回 500，也不能把支付端的错误码写成用户收到的 HTTP 400。若只能按缺少请求编号的日志估算拒收数，摘要会说明估算方式。工具没有展示下单时延时，不能用内部统计结果补成当时已有的证据。
+
+无版本标记的历史摘要按原模板重放。逐笔核对必须和当时实际呈现的文字一致。只读复核器识别两套完整模板，拒绝旧版分母拼接新版状态的混合文本。新模板使用正常的中位数，历史上取两个中间值中较大值的解释只用于旧模板。新批次记录摘要版本，防止在一次比较中混用两种说法。
+
 ## 先核对同一次请求
 
 Online Boutique v0.10.3 的 [frontend 中间件](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/middleware.go#L53-L82) 为每个请求生成 http.req.id。请求结束时写入 request complete，[错误处理器](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/handlers.go#L534-L550) 用同一日志上下文写入 request error。一次会话可产生多次订单，不能按会话抵扣失败。
@@ -45,7 +53,7 @@ improved 决定某项操作是否有证据值得保留，可以承认部分改�
 CPU 上限的两种写法执行同一个 4 核边界。允许 10m 到 4000m 或 1 到 4 个整核。环境变量名称、值和 Service 标签完整匹配，拒绝尾换行。set_env 必须显式提供字符串值，空串与缺少字段不同。
 
 ~~~powershell
-python -m pytest tests/test_recovery_precision.py tests/test_health_traffic.py tests/test_observation_integrity.py tests/test_remediate.py tests/test_loop_e2e.py tests/test_holmes_loop_verification.py tests/test_fix_records.py
+python -m pytest tests/test_observation_text.py tests/test_recovery_precision.py tests/test_health_traffic.py tests/test_observation_integrity.py tests/test_remediate.py tests/test_loop_e2e.py tests/test_holmes_loop_verification.py tests/test_fix_records.py
 ~~~
 
 这些测试使用生成的日志和内存集群，不需要模型、集群访问或真实用户数据。

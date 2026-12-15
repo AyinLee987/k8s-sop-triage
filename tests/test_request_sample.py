@@ -92,8 +92,16 @@ def test_strict_parser_does_not_hide_a_conflicting_monitor_duplicate(extra):
     assert list(completions(body)) == [("r1", completion(ROW)), ("r1", None)]
     logs = SimpleNamespace(_run=lambda *_: SimpleNamespace(ok=True, stdout=body))
     stats, sample = sample_match.observe(logs, "start", min_seconds=0, max_seconds=0)
-    assert stats["duplicate_requests"] == stats["requests"] == 1
-    assert sample.classify("r1", completion(ROW), stats["requests"]) == "unknown"
+    assert stats["invalid_requests"] == stats["requests"] == 1
+    assert stats["observation_error"] == "invalid_request_complete" and sample is None
+    assert stats["duplicate_requests"] == 0 and not stats["resolved"]
+
+    # Replay a historical poll where the collector kept the first completion.
+    # The independent identity check must still withdraw its conflicting duplicate.
+    previous = {k: v for k, v in stats.items() if k not in ("observation_error", "summary_revision", "traffic_scope")}
+    previous.update(duplicate_requests=1, invalid_requests=0)
+    historical = sample_match.Sample(previous, remediate._window(LINE)[0], body)
+    assert historical.classify("r1", completion(ROW), previous["requests"]) == "unknown"
 
 
 def test_prefixed_page_matches_then_retracts_when_a_second_page_has_ambiguous_ids():

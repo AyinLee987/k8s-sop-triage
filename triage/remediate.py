@@ -268,6 +268,7 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
     out["card_rejected"] = card
     out["legacy_card_rejected"] = fallback
     out["traffic_scope"] = traffic_scope.CURRENT
+    out["summary_revision"] = traffic_scope.SUMMARY_REVISION
     out["excluded_health_lines"] = health
     if not res.ok:
         out["observation_error"] = "frontend_logs_unavailable"
@@ -308,6 +309,25 @@ def describe(obs: dict, checkout: bool = False) -> str:
         return "前端请求记录不完整或相互矛盾，无法判断用户侧情况。"
     if obs.get("observation_error"):
         return "未能读取前端请求日志，无法判断用户侧情况。"
+    if "summary_revision" in obs:
+        if obs["summary_revision"] != traffic_scope.SUMMARY_REVISION:
+            raise ValueError("unsupported observation summary revision")
+        if not obs["requests"]:
+            return f"最近 {obs['seconds']:.0f} 秒没有可计入用户侧的前端请求。"
+        message = (
+            f"最近 {obs['seconds']:.0f} 秒计入用户侧的前端请求共 {obs['requests']} 个，"
+            f"其中 {obs['slow_180ms']} 个耗时 ≥180 毫秒（约占 {obs['share_slow']:.1%}）。"
+            f"请求耗时中位数 {obs['p50_ms']} 毫秒，90 分位 {obs['p90_ms']} 毫秒，99 分位 {obs['p99_ms']} 毫秒。"
+            f"前端返回 HTTP 5xx 共 {obs['http_500']} 次。"
+        )
+        if checkout and obs.get("checkout_p50_ms") is not None:
+            message += f"下单请求耗时中位数 {obs['checkout_p50_ms']} 毫秒。"
+        message += f"下单 {obs['checkout_attempts']} 次，失败 {obs['checkout_failed']} 次（非 2xx）。"
+        if obs.get("card_rejected"):
+            message += f"其中 {obs['card_rejected']} 次前端 HTTP 500 对应卡种拒收"
+            message += "（缺少请求编号，按条数估算）。" if obs.get("legacy_card_rejected") else "（按请求编号核对）。"
+        return message
+    # Existing unversioned reports must reproduce their original prompts verbatim.
     if not obs["requests"]:
         return f"最近 {obs['seconds']:.0f} 秒前端没有处理任何请求。"
     order = (f"下单请求耗时中位数 {obs['checkout_p50_ms']} 毫秒（正常时约 10 到 20 毫秒）；"

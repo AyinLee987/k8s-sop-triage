@@ -118,7 +118,10 @@ def _replay(stats, ranks, witness, original, *, historical=True):
         raise ValueError("route counts differ")
     if any(measured[k] != v for k, v in old.items() if k != "checkout_p50_ms"):
         raise ValueError("unexpected collector difference")
-    same = remediate.describe(measured, checkout=show_median) == original
+    # Compare both estimators in the wording of the original historical prompt.
+    # A different presentation must not be counted as a change to the measured median.
+    historical_display = {k: v for k, v in measured.items() if k != "summary_revision"}
+    same = remediate.describe(historical_display, checkout=show_median) == original
     if not historical and not same:
         raise ValueError("could not reproduce current summary")
     return {

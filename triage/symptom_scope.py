@@ -20,6 +20,14 @@ SUMMARY = re.compile(
     r"下单 ([0-9]{1,9}) 次，失败 ([0-9]{1,9}) 次"
     r"(?:（其中 ([0-9]{1,9}) 次是支付服务拒收卡种，返回 400：只接受 VISA 或 MasterCard）)?。"
 )
+HTTP_SUMMARY = re.compile(
+    r"最近 ([0-9]{1,6}) 秒计入用户侧的前端请求共 ([0-9]{1,9}) 个，其中 ([0-9]{1,9}) 个耗时 ≥180 毫秒"
+    r"（约占 ([0-9]{1,3}\.[0-9])%）。请求耗时中位数 [0-9]+ 毫秒，90 分位 [0-9]+ 毫秒，99 分位 [0-9]+ 毫秒。"
+    r"前端返回 HTTP 5xx 共 ([0-9]{1,9}) 次。"
+    r"(?:下单请求耗时中位数 ([0-9]{1,9}(?:\.[0-9]{1,3})?) 毫秒。)?"
+    r"下单 ([0-9]{1,9}) 次，失败 ([0-9]{1,9}) 次（非 2xx）。"
+    r"(?:其中 ([1-9][0-9]{0,8}) 次前端 HTTP 500 对应卡种拒收（(?:按请求编号核对|缺少请求编号，按条数估算)）。)?"
+)
 ZERO = re.compile(
     r"(?:^|[；。])\s*对(?:下单(?:\s*[0-9]+(?:\.[0-9]+)?\s*ms)?\s*)?"
     r"延迟(?:的)?贡献(?:为)?\s*0(?:\.0+)?(?:%|％|ms|毫秒)?[。.\s]*$"
@@ -68,6 +76,11 @@ def _slow_complaint(record):
     )
 
 
+def match_summary(line):
+    """Recognize a complete public template. Never combine fields across versions."""
+    return HTTP_SUMMARY.fullmatch(line) or SUMMARY.fullmatch(line)
+
+
 def monitor(record):
     """Derive bounds from the rendered message, never from hidden harness metadata."""
     result = monitor_bounds(record)
@@ -77,7 +90,7 @@ def monitor(record):
 def monitor_bounds(record):
     """Keep the feasible checkout range available for the local log comparison."""
     candidates = [line[len(MARKER) :] for line in _user_lines(record) if line.startswith(MARKER)]
-    if len(candidates) != 1 or not (m := SUMMARY.fullmatch(candidates[0])):
+    if len(candidates) != 1 or not (m := match_summary(candidates[0])):
         return None
     seconds, requests, slow, share, http5, median, orders, failures, cards = m.groups()
     n, s, h, k, f, c = map(int, (requests, slow, http5, orders, failures, cards or 0))

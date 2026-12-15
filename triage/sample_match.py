@@ -82,7 +82,9 @@ def observe(lc, since, **kwargs):
 
 def _measurement(record):
     stats = record.get("observed", record.get("before"))
-    if not isinstance(stats, dict):
+    if not isinstance(stats, dict) or (
+        "summary_revision" in stats and stats["summary_revision"] != traffic_scope.SUMMARY_REVISION
+    ):
         return None
     marker = symptom_scope.MARKER
     lines = [s[len(marker) :] for s in symptom_scope._user_lines(record) if s.startswith(marker)]

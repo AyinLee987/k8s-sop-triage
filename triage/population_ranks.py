@@ -9,7 +9,7 @@ from math import inf, isfinite, nextafter
 from triage import symptom_scope as scope
 
 _PERCENTILES = re.compile(
-    r"中位数 ([0-9]{1,16}) 毫秒，90 分位 ([0-9]{1,16}) 毫秒，99 分位 ([0-9]{1,16}) 毫秒；"
+    r"中位数 ([0-9]{1,16}) 毫秒，90 分位 ([0-9]{1,16}) 毫秒，99 分位 ([0-9]{1,16}) 毫秒[；。]"
 )
 _KEYS = ("p50_ms", "p90_ms", "p99_ms")
 
@@ -124,12 +124,13 @@ def read(record):
     match = _PERCENTILES.search(line)
     if not match:
         return None
-    median = scope.SUMMARY.fullmatch(line).group(6)
+    template = scope.match_summary(line)
+    median = template.group(6)
     ranks = {name: stats[name] for name in ("requests", "orders", "slow")}
     ranks.update(zip(_KEYS, map(int, match.groups())))
     ranks["checkout_p50_ms"] = float(median) if median else None
     # The old observer counted only checkout 5xx as failed.
-    ranks["legacy_possible"] = stats["failed"] <= stats["http_5xx"]
+    ranks["legacy_possible"] = template.re is scope.SUMMARY and stats["failed"] <= stats["http_5xx"]
     return ranks if _plans(ranks) else None
 
 

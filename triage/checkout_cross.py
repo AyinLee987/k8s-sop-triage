@@ -216,7 +216,7 @@ def markdown(view):
         (
             f"本次监控共 {view['requests']} 笔请求，含 {view['orders']} 笔下单尝试。"
             f"统计按 ≥180 毫秒计入 {view['slow_180ms']} 笔，"
-            f"其中 {view['exactly_180ms']} 笔恰好 180 毫秒。提示词中的“超过”按字面不含等号。"
+            f"其中 {view['exactly_180ms']} 笔恰好 180 毫秒。按“超过 180 毫秒”筛选会排除边界值。"
         ),
         "",
     ]

@@ -1,6 +1,7 @@
 """User traffic for new Boutique observations and replay of versioned measurements."""
 
 CURRENT = "user-v2"
+SUMMARY_REVISION = "http-v2"
 HEALTH_PATH = "/_healthz"
 HEALTH_SESSIONS = ("x-readiness-probe", "x-liveness-probe")
 

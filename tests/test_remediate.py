@@ -214,7 +214,7 @@ def test_orders_refused_for_their_card_type_are_reported_but_not_held_against_a_
         return remediate.observe(lc, "t", min_seconds=0, sleep=lambda s: None)
     healthy = obs(ok + [order(200)] * 6 + [order(500), refused])
     assert healthy["checkout_failed"] == 1 and healthy["card_rejected"] == 1 and healthy["resolved"] is True
-    assert "失败 1 次（其中 1 次是支付服务拒收卡种" in remediate.describe(healthy)
+    assert "失败 1 次（非 2xx）。其中 1 次前端 HTTP 500 对应卡种拒收（缺少请求编号，按条数估算）" in remediate.describe(healthy)
     faulty = obs(ok + [order(200)] * 5 + [order(500), refused, order(500), broken])
     assert faulty["card_rejected"] == 1 and faulty["checkout_failed"] == 2 and faulty["resolved"] is False
     assert remediate.improved(faulty, healthy) is True and remediate.improved(healthy, healthy) is True
