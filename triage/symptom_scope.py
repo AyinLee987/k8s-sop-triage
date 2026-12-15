@@ -66,6 +66,12 @@ def _slow_complaint(record):
 
 def monitor(record):
     """Derive bounds from the rendered message, never from hidden harness metadata."""
+    result = monitor_bounds(record)
+    return result[0] if result else None
+
+
+def monitor_bounds(record):
+    """Keep the feasible checkout range available for the local log comparison."""
     candidates = [line[len(MARKER) :] for line in _user_lines(record) if line.startswith(MARKER)]
     if len(candidates) != 1 or not (m := SUMMARY.fullmatch(candidates[0])):
         return None
@@ -103,7 +109,7 @@ def monitor(record):
     # non-5xx count is max(0,x-y) + max(0,s-h-(x-y)), matching by route.
     # Minimize over the admissible interval for x-y.
     min_5xx, max_5xx = max(c, h - (n - k)), min(h, f)
-    return {
+    counts = {
         "seconds": int(seconds),
         "requests": n,
         "slow": s,
@@ -115,6 +121,8 @@ def monitor(record):
         "slow_without_http_5xx_min": max(0, s - h, low - max_5xx, s - high - (h - min_5xx)),
         "slow_checkout_not_failed_min": max(0, low - f),
     }
+
+    return counts, (low, high)
 
 
 def _classify(item, stats, observations):
