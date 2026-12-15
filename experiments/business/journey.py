@@ -30,7 +30,54 @@ ARMS = {
 }
 
 
-def install(root, variant, *, grade_spans=False):
+def _install_frontend(frontend, overlay, grade_spans, operation_log):
+    if operation_log not in (None, "single", "paired") or (grade_spans and operation_log == "single"):
+        raise ValueError("invalid journey observation mode")
+    if grade_spans or operation_log == "paired":
+        new_id = "requestID, _ := uuid.NewRandom()"
+        upstream._replace(
+            frontend / "middleware.go",
+            new_id,
+            new_id + '\n\tw.Header().Set("X-Boutique-Lab-Request", requestID.String())',
+        )
+    if grade_spans:
+        # The two observations are independent inputs to two linkers.
+        # Only the evaluator can use session membership and the server span key.
+        shutil.copyfile(overlay / "journey_span.go", frontend / "journey_span.go")
+        marker = '"http.req.id":     requestID.String(),'
+        upstream._replace(frontend / "middleware.go", marker, marker + '\n\t\t"lab.span": journeySpan(ctx),')
+    if operation_log:
+        for name in ("journey_operation.go", "journey_operation_test.go"):
+            shutil.copyfile(overlay / name, frontend / name)
+        # Add a field only to the completion, after taking the existing
+        # elapsed measurement. Avoid repeating the key in action messages.
+        middleware = frontend / "middleware.go"
+        upstream._replace(middleware, "\n\t\tlog.WithFields(logrus.Fields{", "\n\t\tfields := logrus.Fields{")
+        upstream._replace(
+            middleware,
+            '}).Debugf("request complete")',
+            '}\n\t\tif op := journeyOperation(r); op != "" { fields["lab.operation"] = op }'
+            '\n\t\tlog.WithFields(fields).Debugf("request complete")',
+        )
+        subprocess.run(
+            [
+                "go",
+                "test",
+                "-mod=readonly",
+                "-buildvcs=false",
+                "-count=1",
+                "-timeout=40s",
+                "-run",
+                "^TestJourneyOperation",
+                ".",
+            ],
+            cwd=frontend,
+            check=True,
+            timeout=240,
+        )
+
+
+def install(root, variant, *, grade_spans=False, operation_log=None):
     """Add the test double and, optionally, a check in the disposable checkout service."""
     if variant not in ("as_is", "reject_empty"):
         raise ValueError("unknown loopback variant")
@@ -43,19 +90,7 @@ def install(root, variant, *, grade_spans=False):
         or target.read_bytes() != (overlay / "fixture.go").read_bytes()
     ):
         raise ValueError("expected a fresh local lab")
-    if grade_spans:
-        # The two observations are independent inputs to two linkers.
-        # Only the evaluator can use session membership and the server span key.
-        frontend = root / upstream.FRONTEND
-        shutil.copyfile(overlay / "journey_span.go", frontend / "journey_span.go")
-        new_id = "requestID, _ := uuid.NewRandom()"
-        upstream._replace(
-            frontend / "middleware.go",
-            new_id,
-            new_id + '\n\tw.Header().Set("X-Boutique-Lab-Request", requestID.String())',
-        )
-        marker = '"http.req.id":     requestID.String(),'
-        upstream._replace(frontend / "middleware.go", marker, marker + '\n\t\t"lab.span": journeySpan(ctx),')
+    _install_frontend(root / upstream.FRONTEND, overlay, grade_spans, operation_log)
     if variant == "reject_empty":
         anchor = "orderItems, err := cs.prepOrderItems(ctx, cartItems, userCurrency)"
         upstream._replace(
@@ -96,7 +131,7 @@ def _prepare(source, root):
         (root / name).write_bytes(content)
 
 
-def _client(root, python, origin, session, task, stop, *, trace=False):
+def _client(root, python, origin, session, task, stop, *, trace=False, capture_headers=True):
     host, port = _target(origin, True)
     if host != "127.0.0.1" or port < 1024:
         raise ValueError("expected a temporary loopback frontend")
@@ -109,7 +144,14 @@ def _client(root, python, origin, session, task, stop, *, trace=False):
         env=env,
         timeout=30,
         input=json.dumps(
-            {"port": port, "session": session, "task": task, "stop_after_error": stop, "trace": trace}
+            {
+                "port": port,
+                "session": session,
+                "task": task,
+                "stop_after_error": stop,
+                "trace": trace,
+                "capture_headers": capture_headers,
+            }
         ).encode("ascii"),
         capture_output=True,
         check=False,
@@ -125,7 +167,7 @@ def _lines(path, offset):
         return [parse_object(line) for line in stream if line.startswith(b"{")]
 
 
-def _request(root, python, origin, task, arm, *, stop=False, initial=None, trace=False):
+def _request(root, python, origin, task, arm, *, stop=False, initial=None, trace=False, capture_headers=True):
     control, events, front = root / "probe.control", root / "events.jsonl", root / "front.log"
     session = "b05e0001" + str(uuid.uuid4())[8:]
     host, port = _target(origin, True)
@@ -141,7 +183,9 @@ def _request(root, python, origin, task, arm, *, stop=False, initial=None, trace
     if arm:
         control.write_text(f"{arm} {int(time.time())}", encoding="ascii")
     try:
-        observed = _client(root, python, origin, session, task, stop, trace=trace)
+        observed = _client(
+            root, python, origin, session, task, stop, trace=trace, capture_headers=capture_headers
+        )
     finally:
         control.unlink(missing_ok=True)
     logs = _lines(front, position)

@@ -212,7 +212,7 @@ def _control(root, python, url, capture, arm):
     }
 
 
-def _burst(root, python, url, capture, *, partial=False):
+def collect_burst(root, python, url, *, capture_headers=True):
     # The session prefix chooses the fixture arm. The linker never receives it.
     sessions = ["b05e0001-" + ("d" if task == "viewCart" else "a") + str(uuid.uuid4())[10:] for task in _TASKS]
     control, front, events = root / "probe.control", root / "front.log", root / "events.jsonl"
@@ -222,11 +222,20 @@ def _burst(root, python, url, capture, *, partial=False):
     try:
         with ThreadPoolExecutor(max_workers=len(sessions)) as pool:
             jobs = [
-                pool.submit(j._client, root, python, url, session, task, False, trace=True)
+                pool.submit(
+                    j._client,
+                    root,
+                    python,
+                    url,
+                    session,
+                    task,
+                    False,
+                    trace=True,
+                    capture_headers=capture_headers,
+                )
                 for task, session in zip(_TASKS, sessions, strict=True)
             ]
             raw = [job.result() for job in jobs]
-            tasks = [c["requests"] for c in raw]
     finally:
         control.unlink(missing_ok=True)
     history = j._lines(events, mark)
@@ -239,6 +248,17 @@ def _burst(root, python, url, capture, *, partial=False):
         raise ValueError("incomplete synchronized failure")
     rows = j._lines(front, offset)
     logs = [[r for r in rows if r.get("session") == session] for session in sessions]
+    if len(set(sessions))!=len(sessions) or any(
+        r.get("session") not in sessions for r in rows
+        if r.get("message") in ("request started","request complete")
+    ):
+        raise ValueError("unexpected frontend activity in loopback burst")
+    return raw, logs
+
+
+def _burst(root, python, url, capture, *, partial=False):
+    raw, logs = collect_burst(root, python, url)
+    tasks = [c["requests"] for c in raw]
     joined, spans, truth, responses = _check(capture, raw, logs)
     ends = []
     for task, group in zip(_TASKS, joined, strict=True):

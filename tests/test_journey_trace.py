@@ -203,7 +203,8 @@ def test_no_next_burst_is_left_armed_after_worker_failure(monkeypatch, tmp_path)
         (tmp_path / filename).touch()
     control = tmp_path / "probe.control"
 
-    def fail(*_, trace):
+    def fail(*_, trace, capture_headers):
+        assert capture_headers
         assert trace and control.read_text().startswith("Jburst ")
         raise RuntimeError("simulated")
 

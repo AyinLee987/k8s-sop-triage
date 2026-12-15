@@ -51,13 +51,12 @@ def guarded(source):
     )
 
 
-def _instrument(client, events):
+def _instrument(client, events, *, capture_headers=True):
     """One trace per synthetic task and one parent per top-level request."""
     import secrets
 
     send = client.request
-    fetch = client.client._urlopen
-    receipts = []
+    receipts = [] if capture_headers else None
 
     def observe(req):
         # geventhttpclient 2.3.3 follows 302 internally. The top-level
@@ -86,7 +85,8 @@ def _instrument(client, events):
             raise ValueError("invalid parent or unexpected request headers")
         used.add(parent)
         before = len(events)
-        receipts.append([])
+        if capture_headers:
+            receipts.append([])
         header = f"00-{trace.hex()}-{parent.hex()}-01"
         result = send(method, url, headers={"traceparent": header}, **kwargs)
         route = "/product" if url == "/product/0PUK6V6EV0" else url
@@ -100,7 +100,9 @@ def _instrument(client, events):
         )
         return result
 
-    client.client._urlopen = observe
+    if capture_headers:
+        fetch = client.client._urlopen
+        client.client._urlopen = observe
     client.request = request
     return receipts
 
@@ -162,7 +164,11 @@ def run(options):
     user_type = module["WebsiteUser"]
     user_type.host = f"http://127.0.0.1:{port}"
     user = user_type(env)
-    receipts = _instrument(user.client, events) if options.get("trace") else None
+    receipts = (
+        _instrument(user.client, events, capture_headers=options.get("capture_headers", True))
+        if options.get("trace")
+        else None
+    )
     user.client.cookiejar.set_cookie(
         Cookie(
             0,

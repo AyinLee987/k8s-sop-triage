@@ -215,7 +215,8 @@ def test_failed_task_disarms_control(monkeypatch, tmp_path, enabled):
         (tmp_path / name).touch()
     control = tmp_path / "probe.control"
 
-    def fail(*_, trace):
+    def fail(*_, trace, capture_headers):
+        assert capture_headers
         assert trace is enabled
         assert control.read_text().startswith("Jview ")
         raise RuntimeError("failed")

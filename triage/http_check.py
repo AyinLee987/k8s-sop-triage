@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from triage import http_links, http_receipts
+from triage import http_links, http_receipts, operation_log
 from triage.http_links import Hop
 
 
@@ -10,12 +10,13 @@ class Disagreement(ValueError):
     """Both projections were valid individually but did not designate the same hops."""
 
 
-def verify(tasks, spans, receipts, frontend):
+def verify(tasks, spans, receipts, frontend, *, operations=None):
     """Require one matching directed path per operation, including intermediate 302s.
 
     Frontend entries are (projected span ID, projected request ID, HTTP hop).
     No order, timestamp or user identity is required in that export. The result
-    points to the supplied OTLP list. No claim of durable write follows.
+    points to the supplied OTLP list. Optional incoming operation tags
+    must also match the same client receipts. No write verdict follows.
     """
     traced = http_links.link(tasks, spans)
     if type(frontend) is not list or len(frontend) != len(spans):
@@ -36,4 +37,6 @@ def verify(tasks, spans, receipts, frontend):
             observed = tuple(keys[i] for i in claim.indices)
             if expected != observed or step.server != claim.server:
                 raise Disagreement("server paths disagree")
+    if operations is not None:
+        operation_log.corroborate(tasks, operations, receipts)
     return traced
