@@ -8,7 +8,7 @@ from itertools import groupby
 from triage import population_ranks
 from triage.frontend_failures import visible_log_pages
 from triage.population_bound import GROUPS, bound
-from triage.request_sample import category, completions
+from triage.request_sample import category, page_completions
 from triage.symptom_scope import monitor_bounds
 
 _LABELS = {
@@ -34,7 +34,7 @@ def _pages(record, events):
         visible_log_pages(record, events, ("frontend",)), key=lambda p: (p[0]["visible_from"], p[0]["call"])
     ):
         delta = Counter()
-        for req, item in completions(body):
+        for req, item in page_completions(record, event, body):
             identity = event["target"], item
             if req not in seen:
                 if group := category(item):
