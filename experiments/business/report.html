@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>排障轨迹复核 · 购物车</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f8f6;--ink:#192b30;--panel:white;--line:#d8dfdd;--sub:#536669;--accent:#006559;--tint:#e3f4ef;--warn:#94420b;--warm:#fff0e0}
+@media(prefers-color-scheme:dark){:root{--bg:#13191b;--ink:#ebf4f0;--panel:#1c2528;--line:#384a4d;--sub:#b3c9c8;--accent:#89e4d0;--tint:#163832;--warn:#ffc385;--warm:#472f1b}}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--bg);font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1010px;margin:auto;padding:32px 30px}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,3vw,31px);font-weight:650;letter-spacing:.025em}h2{font-size:17px}
+.kicker{font-weight:600;letter-spacing:.08em;color:var(--accent);font-size:13px}
+.muted,label,footer{color:var(--sub);font-size:14px}
+.toolbar,.nav,.headline,.result{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.toolbar,.headline{justify-content:space-between}
+.toolbar{margin:22px 0 18px;align-items:flex-end}
+.nav{gap:6px}label{display:grid;gap:4px;max-width:100%}
+select,button{color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:6px 12px;font:inherit;font-size:15px;max-width:100%;min-width:0;min-height:40px}
+select{width:100%}button{cursor:pointer}button:hover{border-color:var(--accent)}
+button[aria-pressed=true]{color:var(--accent);background:var(--tint);border-color:var(--accent);font-weight:650}
+#score{font-size:16px;font-weight:600;white-space:nowrap}
+#chooser{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 18px}
+#chooser button{width:44px;padding:2px 0;line-height:1.4;font-size:14px}
+#chooser small{display:block;letter-spacing:0;font-size:11px}
+#chooser .problem{color:var(--warn)}#chooser .fixed{color:var(--accent)}
+#chooser [aria-pressed=true]{outline:2px solid var(--accent);outline-offset:1px}
+#review{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.heading{padding:17px 20px 15px}.summary{margin-top:6px}
+.result{gap:7px;font-size:14px}.ok{color:var(--accent)}.bad{color:var(--warn)}
+.list{border-top:1px solid var(--line)}
+.pair{display:grid;grid-template-columns: 46px 1fr 1fr;align-items:stretch}
+.pair+.pair{border-top:1px solid var(--line)}
+.step,.head,.bits{padding:10px 15px;overflow-wrap:anywhere;min-width:0}
+.step{text-align:center;color:var(--sub);padding-inline:4px}
+.head{background:var(--bg);font-size:13px;font-weight:600;color:var(--sub)}
+.bits+.bits,.head+.head{border-left:1px solid var(--line)}
+.bits strong{font-weight:600}.bits p{font-size:14px;color:var(--sub);white-space:pre-wrap}
+.focus .step,.focus .bits:first-of-type{color:var(--warn);background:var(--warm);font-weight:600}
+.focus .bits:first-of-type p{font-weight:400}
+.focus.changes .bits:last-child{background:var(--tint)}
+.bits.same{grid-column:2/4}.tag{margin-left:10px;font-size:12px;color:var(--sub)}
+footer{margin-top:16px;max-width:72ch}
+@media(max-width:650px){
+ main{padding:17px 12px}.toolbar{margin-top:14px}.nav{width:100%}.nav button{flex:1;padding:6px 3px}
+ select,button{font-size:16px;min-height:44px}.heading{padding:12px}.pair{grid-template-columns:30px minmax(0,1fr) minmax(0,1fr)}
+ .bits,.head{padding:9px 8px}.tag{display:block;margin:0}.step{font-size:14px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<p class="kicker">ONLINE BOUTIQUE　/　购物车</p>
+<h1>排障轨迹复核</h1>
+<p class="muted">用户下单后购物车仍有商品。每次调查最多查 4 次，再提交结论。</p>
+</header>
+<div class="toolbar">
+<label>调查策略<select id="policy"></select></label>
+<div class="nav" role="group" aria-label="复核方式">
+<button id="closed" type="button">只看原证据</button>
+<button id="fork" type="button">允许替换查询</button>
+</div>
+</div>
+<div class="headline">
+<h2>选择工单</h2>
+<span id="score"></span>
+</div>
+<div id="chooser" role="group" aria-label="工单及复核结果"></div>
+<section id="review" aria-live="polite" aria-atomic="false">
+<div class="heading">
+<div class="headline"><h2 id="why"></h2><span class="result" id="outcome"></span></div>
+<p class="summary" id="reason"></p>
+<p class="muted" id="note"></p>
+</div>
+<div class="list">
+<div class="pair"><div class="head">步</div><div class="head">原调查</div><div class="head" id="after"></div></div>
+<div id="steps"></div>
+</div>
+</section>
+<footer>同一组衍生工单用于三种规则对照。故意写错订单或查错信息，用来验证纠错流程。通过要求订单、责任服务、机制和证据同时正确。结果不能用来估计真实模型的准确率。</footer>
+</main>
+<script type="application/json" id="data"><!--EVIDENCE--></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const groups = JSON.parse($("data").textContent);
+const el = (tag,value,cls="") => {
+  const node = document.createElement(tag);
+  node.className = cls;
+  if (value !== undefined) node.textContent = value;
+  return node;
+};
+let mode = "fork";
+let active = Math.max(0,groups[0].records.findIndex(r => !r.original.pass && r.fork.pass));
+groups.forEach((g,i) => $("policy").add(new Option(g.title,i)));
+const group = () => groups[Number($("policy").value)];
+function detail(item,shared=false) {
+  const cell = el("article",undefined,shared?"bits same":"bits");
+  if (!item) {cell.textContent="无此步";return cell;}
+  cell.append(el("strong",item.label));
+  if (shared) cell.append(el("span","两边相同","tag"));
+  for (const text of item.lines) cell.append(el("p",text));
+  return cell;
+}
+function display() {
+  const g=group(), r=g.records[active], a=r.original, b=r[mode];
+  for (const m of ["closed","fork"]) $(m).setAttribute("aria-pressed",String(mode===m));
+  $("score").textContent="联合通过　"+g.passes.original+"/"+g.total+" → "+g.passes[mode]+"/"+g.total;
+  g.records.forEach((item,i) => {
+    const btn=$("chooser").children[i], before=item.original.pass, after=item[mode].pass;
+    const state=after?(before?"通过":"改对"):(before?"改错":"未过");
+    btn.setAttribute("aria-pressed",String(i===active));
+    btn.setAttribute("aria-label","工单 "+item.index+"，"+state);
+    btn.replaceChildren(el("span",String(item.index).padStart(2,"0")),el("small",state,!after?"problem":!before?"fixed":""));
+  });
+  $("why").textContent=(b.step?"第 "+b.step+" 步 · ":"")+b.action;
+  const status = x => el("strong",x.pass?"通过":"未通过",x.pass?"ok":"bad");
+  $("outcome").replaceChildren(status(a),el("span","→"),status(b));
+  $("reason").textContent=b.reason;
+  $("note").textContent="工单 "+r.index+"　投诉时点 "+r.cutoff+"　查询 "+(a.steps.length-1)+" → "+(b.steps.length-1)+" 次　其中重查 "+b.cost+" 次";
+  $("after").textContent=mode==="fork"?"允许替换查询":"只看原证据";
+  $("steps").replaceChildren();
+  for (let i=0;i<Math.max(a.steps.length,b.steps.length);i++) {
+    const x=a.steps[i], y=b.steps[i], focus=i+1===b.step;
+    const shared=JSON.stringify(x)===JSON.stringify(y);
+    const row=el("div",undefined,focus?(shared?"pair focus":"pair focus changes"):"pair");
+    row.append(el("div",i+1,"step"));
+    if (shared) row.append(detail(x,true));
+    else row.append(detail(x),detail(y));
+    $("steps").append(row);
+  }
+}
+groups[0].records.forEach((_,i) => {
+  const btn=el("button");btn.type="button";
+  btn.onclick=()=>{active=i;display();};
+  $("chooser").append(btn);
+});
+$("policy").onchange=display;
+for (const m of ["closed","fork"]) $(m).onclick=()=>{mode=m;display();};
+display();
+</script>
+</body>
+</html>
