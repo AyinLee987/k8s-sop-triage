@@ -10,13 +10,14 @@ import re
 from collections import defaultdict
 
 from triage import symptom_scope
+from triage.frontend_events import ambiguous_ids, app_source
 from triage.frontend_failures import (
     _AMBIENT,
     _CHECKOUT,
     _MS,
     _failure_groups,
     _ns,
-    visible_log_pages,
+    _pages,
 )
 from triage.holmes_io import parse_object
 from triage.traffic_scope import is_health
@@ -61,8 +62,7 @@ def _collect(record, events, selection):
     conflicts, errors = set(), set()
     sources = defaultdict(set)
     pages = {}
-    source = visible_log_pages(record, events, ("frontend",))
-    for event, body, _ in sorted(source, key=lambda p: (p[0]["visible_from"], p[0]["call"])):
+    for event, lines in sorted(_pages(record, events), key=lambda p: (p[0]["visible_from"], p[0]["call"])):
         local = event["target"] == selection.target
         reference = event["visible_from"], event["call"]
         if local:
@@ -74,10 +74,13 @@ def _collect(record, events, selection):
                 "unidentified": False,
             }
             pages[event["call"]] = page
-        for line in body.splitlines():
+        for line in lines:
             try:
                 row = parse_object(line)
             except (ValueError, RecursionError):
+                for req in ambiguous_ids(line):
+                    conflicts.add(req)
+                    sources[req].add(reference)
                 continue
             if row.get("message") not in ("request complete", "request error"):
                 continue
@@ -89,7 +92,7 @@ def _collect(record, events, selection):
             if _identifier(req):
                 sources[req].add(reference)
             if (
-                any(row.get(k, "server") != "server" for k in ("container", "container_name"))
+                not app_source(row)
                 or is_health(route[1], session)
                 or isinstance(session, str)
                 and (session.lower() in _AMBIENT or session.lower().startswith("b05e0001-"))

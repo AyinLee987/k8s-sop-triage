@@ -141,6 +141,24 @@ def _frontend_scope(body, params):
     return True
 
 
+def _matches(tool, params, reply, body, footer):
+    return (
+        not reported_error(tool.get("error"))
+        and not reported_error(tool["result"].get("error"))
+        and _source(footer, params)
+        and _envelope(reply, body + footer, params, tool["tool_call_id"])
+    )
+
+
+def failure_source(tool, params, reply, body, footer):
+    """Older bare frontend pages can supply individual facts, never coverage counts."""
+    return (
+        (not footer or _counts(params, body, footer) is not None)
+        and _matches(tool, params, reply, body, footer)
+        and _frontend_scope(body, params)
+    )
+
+
 def validated_pages(record, events, arguments, services):
     """Return the same trusted pages for partial-coverage and positive-evidence checks."""
     messages = record.get("messages") or record.get("conversation_history") or []
@@ -152,11 +170,8 @@ def validated_pages(record, events, arguments, services):
         tool = record["tool_calls"][call - 1]
         cid, params = tool["tool_call_id"], arguments[call]
         if (
-            reported_error(tool.get("error"))
-            or reported_error(tool["result"].get("error"))
-            or not (counts := _counts(params, body, footer))
-            or not _source(footer, params)
-            or not _envelope(replies[cid], body + footer, params, cid)
+            not (counts := _counts(params, body, footer))
+            or not _matches(tool, params, replies[cid], body, footer)
             or (event["service"] == "frontend" and not _frontend_scope(body, params))
         ):
             continue

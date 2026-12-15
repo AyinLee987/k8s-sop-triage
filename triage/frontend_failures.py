@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass
 
 from triage.card_refusal import reason_matches, within_request
 from triage.frontend_events import ambiguous_ids, app_source, error_level
+from triage.holmes_io import parse_object
 from triage.log_preview import FOOTER, split_output
 from triage.log_time import timestamp_ns as _ns
 from triage.traffic_scope import is_health
@@ -21,12 +21,23 @@ _MS = 1_000_000
 
 
 def _pages(record, events):
-    for event, body, _ in visible_log_pages(record, events, ("frontend",)):
-        yield event, body
+    """Use the same source checks and exact pod prefix for the failure and its controls."""
+    from triage.log_pages import failure_source
+
+    for event, body, footer, params, reply in _sources(record, events, ("frontend",)):
+        tool = record["tool_calls"][event["call"] - 1]
+        if failure_source(tool, params, reply, body, footer):
+            prefix = f"{params['pod_name']}/server: "
+            yield event, [line.removeprefix(prefix) for line in body.splitlines()]
 
 
 def visible_log_pages(record, events, services):
     """Only current application containers in the requested Boutique service set."""
+    for event, body, footer, _, _ in _sources(record, events, services):
+        yield event, body, footer
+
+
+def _sources(record, events, services):
     # normalize has already matched each response to one request by ID. A response
     # is visible only if at least one assistant turn followed it.
     from triage.trajectory import _arguments, _dict, _id, _list, _log_body
@@ -68,7 +79,7 @@ def visible_log_pages(record, events, services):
             ):
                 continue
         if not FOOTER.search(body):  # ambiguous/truncated metadata must not become evidence
-            yield event, body, footer
+            yield event, body, footer, args, responses[cid]
 
 
 def _card_error(row, done, completed):
@@ -114,19 +125,19 @@ def mentions_failure(kind, text, observation):
 
 def _observations(record, events):
     """Conflicting identities or completions disqualify that ID. Never join facts across pages."""
-    from triage.trajectory import _id, _unique_fields
+    from triage.trajectory import _id
 
     identities, signatures, conflicts = {}, {}, set()
     pages = []
-    for event, body in _pages(record, events):
+    for event, lines in _pages(record, events):
         page = defaultdict(dict)
-        for line in body.splitlines():
+        for line in lines:
             try:
-                row = json.loads(line, object_pairs_hook=_unique_fields)
+                row = parse_object(line)
             except (ValueError, RecursionError):
                 conflicts.update(ambiguous_ids(line))
                 continue
-            if not isinstance(row, dict) or row.get("message") not in ("request complete", "request error"):
+            if row.get("message") not in ("request complete", "request error"):
                 continue
             req = _id(row.get("http.req.id"))
             if not req or req.strip() != req:
