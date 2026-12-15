@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>加购 500 之后 · 三次查询复盘</title>
+<style>
+:root{color-scheme:light dark;--bg:#f5f4ee;--paper:#fff;--ink:#172e36;--sub:#506570;--rule:#d3dedb;--focus:#006957;--soft:#e2f3ed;--err:#9d3d14;--warm:#fff1df;--accent:#294d69}
+@media(prefers-color-scheme:dark){:root{--bg:#0f191e;--paper:#19272e;--ink:#edf4f4;--sub:#b2c7d2;--rule:#3d535c;--focus:#72e3c6;--soft:#183c38;--err:#ffc18b;--warm:#422e20;--accent:#acd1fa}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.64 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1096px;margin:0 auto;padding:32px 30px 40px}h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,36px);line-height:1.28;letter-spacing:-.03em;margin:9px 0}
+h2{font-size:17px;font-weight:650}small,.muted,footer{color:var(--sub);font-size:13px}
+header,.ends,.tools,.mode,.index{display:flex;flex-wrap:wrap;gap:12px;align-items:center}header,.ends,.tools{justify-content:space-between}
+header{padding-bottom:20px}.kicker{font-size:12px;letter-spacing:.14em;font-weight:750;color:var(--focus)}
+button,select{font:inherit;color:inherit;border:1px solid var(--rule);border-radius:8px;background:var(--paper);min-height:44px;padding:7px 14px;cursor:pointer}
+button:hover,select:hover{border-color:var(--focus)}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+select{display:block;margin-top:5px;max-width:100%;min-width:242px}label{color:var(--sub);font-size:13px;max-width:100%}select{font-size:15px;color:var(--ink)}
+.request>span{display:inline-flex;gap:8px;align-items:center}.request{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-top:12px}
+code{font:600 13px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.bad,.good{font-size:14px;padding:4px 9px;border-radius:5px;font-weight:600}
+.bad{color:var(--err);background:var(--warm)}.good{color:var(--focus);background:var(--soft)}
+.tools{padding:15px 0 18px;border-top:1px solid var(--rule)}
+.mode{gap:5px}button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink);font-weight:650}
+#description{max-width:630px;font-size:14px}
+.board{border:1px solid var(--rule);border-radius:14px;background:var(--paper);overflow:hidden}
+#actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--rule)}
+#actions button{border:0;border-radius:0;border-right:1px solid var(--rule);padding:17px 20px;min-height:120px;text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+#actions button:last-child{border:0}#actions button:focus-visible{outline-offset:-4px}
+#actions button:hover{background:var(--bg)}
+#actions button[aria-current=step]{box-shadow:inset 0 -4px var(--focus);background:var(--soft)}
+#actions button[aria-current=step] small{color:var(--focus);font-weight:650}
+#actions strong{font-size:17px}#actions span{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+.hyp,.assessment{padding:22px 23px}.assessment{border-left:1px solid var(--rule)}
+table{width:100%;border-collapse:collapse;margin:15px 0 14px;font-size:14px}th,td{font-weight:400;text-align:left;padding:9px 6px;border-bottom:1px solid var(--rule)}
+th{font-size:13px;color:var(--sub);background:var(--bg)}td:last-child,th:last-child{text-align:right}
+dl{display:grid;grid-template-columns:1fr auto;gap:10px 12px;font-size:14px;margin:14px 0}
+dt{color:var(--sub)}dd{margin:0;font-weight:600;text-align:right}
+#note{padding:13px 15px;font-size:14px;border-radius:8px}#note.warn{background:var(--warm);color:var(--err)}#note.ok{background:var(--soft);color:var(--focus)}
+#note.neutral{background:var(--bg);color:var(--ink)}#suggest{margin-top:13px;font-size:14px}
+#foot{padding:14px 22px;border-top:1px solid var(--rule);font-size:14px;color:var(--sub)}
+details{margin-top:17px}summary{cursor:pointer;font-weight:600;color:var(--accent)}details p{margin-top:8px;font-size:14px}
+footer{margin-top:18px}.caps{font-family:ui-monospace,monospace;letter-spacing:.06em}
+@media(max-width:820px){.grid{grid-template-columns:1fr}.assessment{border-left:none;border-top:1px solid var(--rule)}.hyp,.assessment{padding:17px}main{padding:20px}}
+@media(max-width:595px){
+main{padding:18px 12px}select,label{width:100%;min-width:0}#actions{grid-template-columns:1fr}
+#actions button{border:0;border-bottom:1px solid var(--rule);padding:12px;min-height:64px;display:grid;grid-template-columns:99px 1fr;gap:1px 9px}
+#actions button[aria-current=step]{box-shadow:inset 4px 0 var(--focus)}
+#actions button small{grid-row:1/3;align-self:center}#actions button strong,#actions button span{grid-column:2}
+table,td,th{font-size:12px}th,td{padding:8px 3px}.hyp,.assessment,#foot{padding:15px 12px}.mode{width:100%}.mode button{flex:1;padding:6px}
+#actions strong{font-size:15px}.tools{gap:10px}header{gap:15px}code{font-size:12px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div>
+<p class="kicker">ONLINE BOUTIQUE　/　排障复盘</p>
+<h1>订单里有 A，能证明刚才加购成功吗？</h1>
+<p>本次想再加两件 A。客户端始终看到这两个结果。</p>
+<div class="request"><span><code>POST /cart</code><span class="bad">500</span></span><span aria-hidden="true">→</span><span><code>POST /cart/checkout</code><span class="good">200</span></span></div>
+</div>
+<label>对照案例<select id="case"></select></label>
+</header>
+<div class="tools">
+<div class="mode" role="group" aria-label="调查路径">
+<button type="button" id="original" aria-pressed="true">原调查</button>
+<button type="button" id="review" aria-pressed="false">纠错后</button>
+</div>
+<p id="description"></p>
+</div>
+<section class="board" aria-label="离线证据复盘">
+<div id="actions" role="group" aria-label="选择一次查询，查看当时已有的证据"></div>
+<div class="grid" aria-live="polite">
+<section class="hyp">
+<div class="ends"><h2 id="stage"></h2><span class="muted" id="count"></span></div>
+<table>
+<thead><tr><th>原购物车</th><th>本次写入</th><th>实际订单</th><th>模拟扣款</th></tr></thead>
+<tbody id="worlds"></tbody>
+</table>
+<p class="muted">表中每行都是与当前证据相符的一种可能。A 与 B 单价均为 5.17 美元，运费固定 2 美元。</p>
+</section>
+<section class="assessment">
+<div class="ends"><h2>现在能确认什么</h2><span id="progress" class="muted"></span></div>
+<dl><dt>报错请求</dt><dd id="hop"></dd><dt>加购是否生效</dt><dd id="added"></dd><dt>购买的商品</dt><dd id="order"></dd></dl>
+<p id="note"></p>
+<p id="suggest"></p>
+</section>
+</div>
+<p id="foot"></p>
+</section>
+<details><summary>证据范围与实验条件</summary>
+<p id="menu"></p>
+<p>从上游压测任务开始，由本机运行的前端、购物车和结账服务处理请求。每次只操作一个会话，初始为空或已有两件 A 或两件 B。本次只能写入两件 A 或完全不写，购物车在此期间没有其他变化，下单时结算全部商品。支付由本地程序模拟。</p>
+<p>这是给复核者看的演示。页面依据本地重放结果自动生成，选择各步骤可查看此前已经取得的证据。每条路径最多查询三次，不会再次提交业务请求。人工构造的失误用于检验复核规则，无法代表实际排障正确率。</p>
+</details>
+<footer>9 种业务结果 × 16 种证据范围　·　此处选取 6 个对照　·　仅适用于上述实验条件</footer>
+</main>
+<script type="application/json" id="scenes"><!--BASKETS--></script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const scenes=JSON.parse(el("scenes").textContent);
+const names={http:"前端请求",before:"原购物车",write:"写入确认",order:"订单明细",charge:"模拟扣款"};
+const amount=cents=>"$"+(cents/100).toFixed(2);
+const yes=value=>value===null?"未知":value?"已生效":"未生效";
+function goods(items){
+  if(!items)return "未知";
+  return items.map((q,i)=>q?("AB"[i]+" × "+q):"").filter(Boolean).join("、")||"空";
+}
+function observed(step){
+  const v=step.seen;
+  if(step.op==="http")return v.slice(1,-1).map(r=>r[0]+" "+r[2]).join(" → ");
+  if(step.op==="charge")return amount(v);
+  if(step.op==="write")return yes(v);
+  return goods(v);
+}
+function node(tag,text){
+  const n=document.createElement(tag); n.textContent=text;return n;
+}
+function set(id,text){el(id).textContent=text}
+let mode="original",current=0;
+function draw(){
+  const scene=scenes[current],path=scene[mode],steps=path.steps;
+  const changed=mode==="review";
+  el("original").setAttribute("aria-pressed",!changed);
+  el("review").setAttribute("aria-pressed",changed);
+  const buttons=steps.map((step,i)=>{
+    const b=node("button","");b.type="button";
+    const changedHere=changed&&i>=scene.kept;
+    b.append(node("small","0"+(i+1)+(changedHere?" · 替换查询":" · 查询")),node("strong",names[step.op]),node("span",observed(step)));
+    b.addEventListener("click",()=>show(i));return b;
+  });
+  el("actions").style.gridTemplateColumns=steps.length===2?"repeat(auto-fit,minmax(min(280px,100%),1fr))":"";
+  el("actions").replaceChildren(...buttons);
+  const text=changed?(scene.additional?
+    "保留前 "+scene.kept+" 次查询，替换后续 "+scene.additional+" 次。每一步只使用已保留和重新取得的证据。":
+    path.accepted&&scene.original.accepted?"原调查已有充分证据，保留原判。":"原有证据已经足够，只修订结论，无需补查。"):
+    "每次最多查三项资料。点选查询，查看当时尚不能排除的情况。";
+  set("description",text);
+  set("menu","本题可查 "+scene.menu.map(x=>names[x]).join("、")+"。前端请求用于确认本次操作的采集窗口。");
+  show(steps.length-1);
+}
+function show(i){
+  const scene=scenes[current],path=scene[mode],step=path.steps[i];
+  [...el("actions").children].forEach((b,j)=>b.setAttribute("aria-current",j===i?"step":"false"));
+  const body=el("worlds");body.replaceChildren();
+  for(const [,before,added,order,cents] of step.candidates){
+    const tr=document.createElement("tr");
+    for(const txt of [goods(before),yes(added),goods(order),amount(cents)])tr.append(node("td",txt));
+    body.append(tr);
+  }
+  const [method,added,order]=step.known;
+  set("stage","第 "+(i+1)+" 次查询后");
+  set("count","仍有 "+step.candidates.length+" 种可能");
+  set("progress","已查 "+(i+1)+" / 3");
+  set("hop",method+" /cart");set("added",yes(added));set("order",goods(order));
+  const finished=i===path.steps.length-1,canStop=step.need===0;
+  const note=el("note");
+  note.className="neutral";
+  let msg,hint;
+  if(!finished){
+    msg=canStop?"证据已经足够。":step.need>2-i?"还剩 "+(2-i)+" 次查询。部分情况下要再查 "+step.need+" 次才能分辨。":"还剩 "+(2-i)+" 次查询。选对资料后，最多再查 "+step.need+" 次就能给出有依据的答复。";
+    hint=step.suggested?"建议下一步查"+names[step.suggested]+"。":"可以提交结论。";
+  }else if(!canStop){
+    note.className="warn";
+    msg="查询已用完。两种情况都买到了 A，只有其中一次刚刚写入。还需要独立证据。";
+    hint="切换到“纠错后”，看哪次查询可以换掉。";
+  }else if(!path.accepted){
+    note.className="warn";
+    if(path.answer[0]!==method){
+      msg="原回答把 500 归给了加购 POST。前端记录显示它返回 302，真正报错的是跳转后的 GET。";
+      hint="核对第一步已能修订结论。";
+    }else{
+      msg="原回答认定本次写入成功。现有资料无法区分新加的 A 和先前就在购物车里的 A。";
+      hint="本题没有原购物车和写入记录，应保留未知。";
+    }
+  }else{
+    note.className="ok";
+    msg=added===null?"证据只支持部分结论。已确认订单，无法确认本次写入。":
+      method==="GET"?"写入已成功。报错来自跳转后的购物车页。":
+      added?"原购物车为空，这两件 A 来自本次加购。":
+      "结算的是购物车里已有的商品。本次加购没有生效。";
+    hint=mode==="review"&&current<2?"在上方切换调查一和调查二。两笔原订单相同，核对原购物车后结论相反。":
+      "本次结论与可见证据一致。";
+  }
+  set("note",msg);set("suggest",hint);
+  const footer=scene.risk?"原调查从第 "+scene.risk+" 次查询起，有可能查不清。":"原查询顺序足以给出有依据的答复。";
+  set("foot",footer+(scene.first?.reason==="reply_left_gap"?
+    "直到第 "+scene.first.step+" 次查询返回，才确定剩余次数不足。":"")+"　所有金额均为模拟值。");
+}
+scenes.forEach((s,i)=>{const option=node("option",s.label);option.value=i;el("case").append(option)});
+el("case").addEventListener("change",e=>{current=Number(e.target.value);draw()});
+for(const id of ["original","review"])el(id).addEventListener("click",()=>{mode=id;draw()});
+draw();
+</script>
+</body>
+</html>
