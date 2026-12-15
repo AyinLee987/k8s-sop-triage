@@ -298,3 +298,194 @@ def test_abort_before_key_on_incomplete_or_rejected_answers(
     with pytest.raises(ValueError, match="review rejected"):
         trial.score(arena.parent, READER, dict.fromkeys(panel(2)[0]), out)
     assert not out.exists()
+
+
+def test_missing_last_step_blocks_queries_and_scoring_even_with_an_intact_prefix(
+    arena, tmp_path
+):
+    for _ in range(3):
+        trial.ask(arena, READER, ["T01=http"])
+    room = arena / READER
+    (room / "step-003.json").unlink()
+    with pytest.raises(ValueError):
+        trial.ask(arena, READER, ["T01=order"])
+    with pytest.raises(ValueError):
+        trial.score(arena.parent, READER, {}, tmp_path / "forbidden")
+    assert not (room / "step-003.json").exists()
+    assert not (tmp_path / "forbidden").exists()
+    assert len(list((arena / trial.EXECUTOR / READER).glob("head-*.json"))) == 4
+
+
+def test_rewriting_tail_and_recomputing_public_hash_is_not_a_valid_history(arena):
+    trial.ask(arena, READER, ["T01=http"])
+    path = arena / READER / "step-001.json"
+    entry = trial._read(path)
+    del entry["digest"]
+    entry["results"] = {"T02": {"op": "write", "reply": panel(2)[1]["T02"]["write"]}}
+    entry["digest"] = trial._digest(entry)
+    path.write_bytes(trial._bytes(entry))
+    with pytest.raises(ValueError, match="executor"):
+        trial.ask(arena, READER, ["http"])
+
+
+@pytest.mark.parametrize(
+    "damage", ["step", "receipt", "missing", "bad-number", "extra"]
+)
+def test_incomplete_or_invalid_last_receipt_cannot_be_repaired_by_replay(arena, damage):
+    trial.ask(arena, READER, ["T01=http"])
+    head = arena / trial.EXECUTOR / READER / "head-001.json"
+    step = arena / READER / "step-001.json"
+    if damage in ("receipt", "step"):
+        path = head if damage == "receipt" else step
+        path.write_bytes(path.read_bytes()[:-1])
+    elif damage == "missing":
+        head.unlink()
+    elif damage == "extra":
+        trial._write(head.with_name("head-003.json"), {})
+    else:
+        head.write_bytes(trial._bytes({**trial._read(head), "step": True}))
+    with pytest.raises(ValueError):
+        trial.ask(arena, READER, ["T02=write"])
+    assert not (step.parent / "step-002.json").exists()
+
+
+def test_moving_all_public_records_cannot_reset_the_reader(arena, tmp_path):
+    trial.ask(arena, READER, ["http"])
+    (arena / READER).rename(tmp_path / "public-prefix")
+    with pytest.raises(FileExistsError):
+        trial.begin(arena, READER)
+    assert not (arena / READER).exists()
+    with pytest.raises(ValueError):
+        trial.ask(arena, READER, ["http"])
+
+
+def test_legacy_or_unanchored_trial_is_not_silently_upgraded(arena, tmp_path):
+    trial.ask(arena, READER, ["http"])
+    (arena / trial.EXECUTOR).rename(tmp_path / "detached")
+    with pytest.raises(ValueError):
+        trial.ask(arena, READER, ["http"])
+    with pytest.raises(ValueError):
+        trial.begin(arena, "reader-7")
+    assert not (arena / trial.EXECUTOR).exists()
+    assert not (arena / "reader-7").exists()
+
+
+def test_missing_executor_session_is_not_rebuilt_from_intact_public_records(
+    arena, tmp_path
+):
+    trial.ask(arena, READER, ["http"])
+    ledger = arena / trial.EXECUTOR / READER
+    ledger.rename(tmp_path / "detached")
+    with pytest.raises(ValueError):
+        trial.ask(arena, READER, ["http"])
+    with pytest.raises(FileExistsError):
+        trial.begin(arena, READER)
+    assert not ledger.exists()
+
+
+@pytest.mark.parametrize("interrupted", ["partial-head", "before-step", "partial-step"])
+def test_writer_crash_cannot_reuse_a_reserved_step(arena, monkeypatch, interrupted):
+    append = trial._append
+
+    def interrupt(path, value):
+        if (path.name == "head-001.json") == (interrupted == "partial-head"):
+            if interrupted != "before-step":
+                with path.open("xb") as stream:
+                    stream.write(trial._bytes(value)[:15])
+            raise OSError("interrupted")
+        append(path, value)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(trial, "_append", interrupt)
+        with pytest.raises(OSError, match="interrupted"):
+            trial.ask(arena, READER, ["http"])
+    prior = {p: p.read_bytes() for p in arena.rglob("*.json")}
+    with pytest.raises(ValueError):
+        trial.ask(arena, READER, ["T02=charge"])
+    assert prior == {p: p.read_bytes() for p in arena.rglob("*.json")}
+
+
+def test_interruption_after_commit_still_charges_exactly_one_step(arena, monkeypatch):
+    append = trial._append
+
+    def interrupt(path, value):
+        append(path, value)
+        if path.name == "step-001.json":
+            raise OSError("reply not delivered")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(trial, "_append", interrupt)
+        with pytest.raises(OSError, match="reply not delivered"):
+            trial.ask(arena, READER, ["T01=http"])
+    for _ in range(2):
+        *_, history, count = trial._resume(arena, READER)
+        assert count == len(history["T01"]) == 1
+        assert history["T01"][0]["op"] == "http"
+    trial.ask(arena, READER, ["T01=before"])
+    trial.ask(arena, READER, ["T01=order"])
+    with pytest.raises(ValueError, match="budget"):
+        trial.ask(arena, READER, ["http"])
+
+
+def test_simultaneous_queries_at_the_same_prefix_have_one_winner(arena, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    barrier = Barrier(2)
+    append = trial._append
+
+    def race(path, value):
+        if path.name == "head-001.json":
+            barrier.wait(timeout=5)
+        append(path, value)
+
+    def attempt(op):
+        try:
+            return trial.ask(arena, READER, [f"T01={op}"])
+        except FileExistsError:
+            return None
+
+    monkeypatch.setattr(trial, "_append", race)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(attempt, ["http", "order"]))
+    assert outcomes.count(None) == 1
+    *_, history, count = trial._resume(arena, READER)
+    assert count == len(history["T01"]) == 1
+    assert {"T01": history["T01"][0]["reply"]} in outcomes
+    trial.ask(arena, READER, ["T01=http"])
+    trial.ask(arena, READER, ["T01=http"])
+    with pytest.raises(ValueError, match="budget"):
+        trial.ask(arena, READER, ["T01=http"])
+
+
+@pytest.mark.parametrize("change", ["key", "seed", "suite", "digest", "recompute"])
+def test_key_or_seed_changes_rejected_after_review_before_grading(
+    arena, change, tmp_path, monkeypatch
+):
+    path = arena.parent / "local" / "key.json"
+    value = trial._read(path)
+    if change == "key":
+        value["key"]["T01"] = "different"
+    elif change in ("seed", "recompute"):
+        value["seed"] += 1
+    else:
+        value[change] = "bad"
+    if change == "recompute":
+        del value["digest"]
+        value["digest"] = trial._digest(value)
+    path.write_bytes(trial._bytes(value))
+    order = []
+    monkeypatch.setitem(
+        sys.modules,
+        "triage.basket_review",
+        SimpleNamespace(compare=lambda *_: order.append("review")),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "experiments.business.basket_score",
+        SimpleNamespace(summarize=lambda *_: pytest.fail("must not grade")),
+    )
+    out = tmp_path / "invalid"
+    with pytest.raises(ValueError):
+        trial.score(arena.parent, READER, dict.fromkeys(panel(2)[0]), out)
+    assert order == ["review"] and not out.exists()

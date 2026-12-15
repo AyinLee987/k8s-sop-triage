@@ -1,9 +1,14 @@
-"""Offline basket investigation. Only prepare and score use the private directory."""
+"""Offline basket investigation. Only prepare and score use the private key.
+
+The operator must reserve arena/.executor for the trusted runner. Local files
+and hashes do not isolate a participant who can edit both sides of the log.
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import secrets
 import sys
 from pathlib import Path
@@ -15,6 +20,64 @@ from scripts.receipt_trial import _bytes, _digest, _read, _room, _write
 
 LIMIT = 3
 OPS = ("http", "before", "write", "order", "charge")
+VERSION = 2
+EXECUTOR = ".executor"
+
+
+def _append(path, value):
+    """Claim a new name exclusively. Leave an interrupted write visible to replay."""
+    data = _bytes(value)
+    with path.open("xb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+    if os.name == "posix":
+        directory = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
+
+def _journal(path):
+    saved = _read(path)
+    # An interrupted final byte can still leave a parseable JSON document.
+    if path.stat().st_size != len(_bytes(saved)):
+        raise ValueError("incomplete journal record")
+    return saved
+
+
+def _directory(path):
+    if (
+        path.is_symlink()
+        or getattr(path, "is_junction", lambda: False)()
+        or not path.is_dir()
+    ):
+        raise ValueError("missing or linked trial directory")
+    return path
+
+
+def _manifest(arena, digest):
+    saved = _journal(_directory(arena / EXECUTOR) / "trial.json")
+    if (
+        set(saved) != {"version", "suite", "key_digest"}
+        or type(saved["version"]) is not int
+        or saved["version"] != VERSION
+        or saved.get("suite") != digest
+        or not isinstance(saved.get("key_digest"), str)
+    ):
+        raise ValueError("missing or mismatched executor state")
+    return saved
+
+
+def _head(reader, suite, index, digest):
+    return {
+        "version": VERSION,
+        "reader": reader,
+        "suite": suite,
+        "step": index,
+        "digest": digest,
+    }
 
 
 def _validate(tasks, pages):
@@ -55,10 +118,17 @@ def prepare(capture, out, seed=None):
     arena, local = out / "arena", out / "local"
     arena.mkdir()
     local.mkdir(mode=0o700)
+    executor = arena / EXECUTOR
+    executor.mkdir(mode=0o700)
     _write(arena / "brief.json", brief)
     _write(arena / "pages.json", pages)
-    _write(
-        local / "key.json", {"key": key, "seed": seed, "suite": _digest([brief, pages])}
+    digest = _digest([brief, pages])
+    private = {"key": key, "seed": seed, "suite": digest}
+    seal = _digest(private)
+    _append(local / "key.json", {**private, "digest": seal})
+    _append(
+        executor / "trial.json",
+        {"version": VERSION, "suite": digest, "key_digest": seal},
     )
 
 
@@ -79,8 +149,15 @@ def _dataset(arena):
 def begin(arena, reader):
     room = _room(arena, reader)
     brief, _, digest = _dataset(arena)
+    _manifest(arena, digest)
+    if room.exists():
+        raise FileExistsError("reader already started")
+    ledger = arena / EXECUTOR / reader
+    ledger.mkdir(mode=0o700, exist_ok=False)
+    start = {"version": VERSION, "suite": digest, "reader": reader}
+    _append(ledger / "head-000.json", _head(reader, digest, 0, _digest(start)))
     room.mkdir(exist_ok=False)
-    _write(room / "begin.json", {"suite": digest, "reader": reader})
+    _append(room / "begin.json", start)
     return brief
 
 
@@ -112,22 +189,36 @@ def _entry(reader, digest, index, previous, results):
 
 def _resume(arena, reader):
     """Replay each step from its operation names, including per-ticket budgets."""
-    room = _room(arena, reader)
+    room = _directory(_room(arena, reader))
     brief, pages, digest = _dataset(arena)
-    start = _read(room / "begin.json")
-    if start != {"suite": digest, "reader": reader}:
+    _manifest(arena, digest)
+    ledger = _directory(arena / EXECUTOR / reader)
+    start = _journal(room / "begin.json")
+    if _bytes(start) != _bytes({"version": VERSION, "suite": digest, "reader": reader}):
         raise ValueError("session mismatch")
     tasks = brief["tasks"]
     history = {ticket: [] for ticket in tasks}
     previous = _digest(start)
+    # Read the executor's immutable high-water marks first. A missing tail,
+    # missing receipt or partial write must never become a cheaper history.
+    heads = {p.name for p in ledger.iterdir()}
+    n = len(heads) - 1
+    if not 0 <= n <= len(tasks) * LIMIT or heads != {
+        f"head-{i:03d}.json" for i in range(n + 1)
+    }:
+        raise ValueError("invalid executor history")
+    if _bytes(_journal(ledger / "head-000.json")) != _bytes(
+        _head(reader, digest, 0, previous)
+    ):
+        raise ValueError("invalid initial high-water mark")
     names = {file.name for file in room.iterdir()} - {"begin.json"}
-    if len(names) > len(tasks) * LIMIT:
-        raise ValueError("too many steps")
-    for index in range(1, len(names) + 1):
+    if len(names) != n:
+        raise ValueError("incomplete or truncated transcript")
+    for index in range(1, n + 1):
         name = f"step-{index:03d}.json"
         if name not in names:
             raise ValueError("unexpected step file")
-        saved = _read(room / name)
+        saved = _journal(room / name)
         rows = saved.get("results")
         if not isinstance(rows, dict) or any(
             not isinstance(row, dict) for row in rows.values()
@@ -139,7 +230,10 @@ def _resume(arena, reader):
         if _bytes(saved) != _bytes(entry):
             raise ValueError("transcript mismatch")
         previous = entry["digest"]
-    return room, tasks, pages, digest, previous, history, len(names)
+        head = _journal(ledger / f"head-{index:03d}.json")
+        if _bytes(head) != _bytes(_head(reader, digest, index, previous)):
+            raise ValueError("executor transcript mismatch")
+    return room, tasks, pages, digest, previous, history, n
 
 
 def ask(arena, reader, arguments):
@@ -156,11 +250,29 @@ def ask(arena, reader, arguments):
                 )
             requests[ticket] = op
     results = _step(tasks, pages, history, requests)
-    _write(
-        room / f"step-{n + 1:03d}.json",
-        _entry(reader, digest, n + 1, previous, results),
+    entry = _entry(reader, digest, n + 1, previous, results)
+    # Competing writers for the same replayed prefix must claim the same
+    # filename. Only the winner may log a reply, and no reply precedes both writes.
+    ledger = arena / EXECUTOR / reader
+    _append(
+        ledger / f"head-{n + 1:03d}.json", _head(reader, digest, n + 1, entry["digest"])
     )
+    _append(room / f"step-{n + 1:03d}.json", entry)
     return {ticket: result["reply"] for ticket, result in results.items()}
+
+
+def _private(root, digest):
+    secret = _journal(_directory(root / "local") / "key.json")
+    seal = secret.pop("digest", None)
+    if (
+        set(secret) != {"suite", "seed", "key"}
+        or secret["suite"] != digest
+        or type(secret["seed"]) is not int
+        or _digest(secret) != seal
+        or _manifest(root / "arena", digest)["key_digest"] != seal
+    ):
+        raise ValueError("unexpected trial key")
+    return secret
 
 
 def score(root, reader, answers, out):
@@ -171,9 +283,7 @@ def score(root, reader, answers, out):
         raise ValueError("one answer per ticket required")
     records = compare(tasks, pages, history, answers)
     # No key, seed, or grading routine is needed to construct the review.
-    secret = _read(root / "local" / "key.json")
-    if secret.get("suite") != digest or "key" not in secret:
-        raise ValueError("unexpected trial key")
+    secret = _private(root, digest)
     from experiments.business.basket_score import summarize
 
     summary, details = summarize(records, secret["key"])
