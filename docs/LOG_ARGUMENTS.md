@@ -25,3 +25,24 @@
 ~~~sh
 python -m pytest -q tests/test_log_arguments.py
 ~~~
+
+## 在本地复现上游的处理
+
+[复现脚本](../scripts/log_arguments_repro.py)在编译前逐个核对七份源码的 SHA-256。使用固定提交的源文件，根目录应包含 `holmes/core` 和 `holmes/plugins`，按 Git 原始 LF 字节存放。依赖为 Python 3.11 以上及 Pydantic 2。若同一解释器已安装项目锁定的 Holmes 包，也可将 `--source` 和路径替换为 `--installed`。
+
+~~~powershell
+python scripts/log_arguments_repro.py --source C:\temp\holmes-source
+python scripts/log_arguments_repro.py --source C:\temp\holmes-source --learn results/holmes_batch/v4-learn-S0
+~~~
+
+第一条只跑七组合成请求。第二条另核对本地 FL 学习记录，也可指定其中单个文件。只在内存中回放关联完整且符合上述条件的原始参数，不读取评分或发送请求。采用真实的分派、重复保护、参数转换、工具校验与消息格式化函数。后端替换为计数器，审批、跟踪、注册、截断和结果转换由测试替身处理。未加载上游完整 CLI。
+
+在 546 次日志调用里找到 5 条参数异常，均复现一次解析警告、空参数和零次后端调用。对每条记录单独建立只有这一次失败的历史，再从同一历史分别测试两种动作。
+
+| 动作 | 样本 | 模拟后端调用 | 结果 |
+| --- | ---: | ---: | --- |
+| 原样重发 | 5 | 0 | 固定版的[重复调用检查](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/safeguards.py#L8-L50)均拒绝 |
+| 仅补一对引号 | 4 | 4 | 每次接收到七项预期参数，无解析警告 |
+| 缺少值 | 1 | 0 | 不构造修正请求 |
+
+这些分支不含历史调查的其他调用。它们只检验请求能否到达后端，无法推断真实日志内容、模型后续动作或费用。
