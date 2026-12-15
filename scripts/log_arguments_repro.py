@@ -59,12 +59,15 @@ def load(source):
     files = _verified(source)
     from pydantic import BaseModel, Field, field_validator
 
-    counts = SimpleNamespace(warnings=0, backend_calls=0)
+    counts = SimpleNamespace(warnings=0, backend_calls=0, errors=0)
 
     def warning(*args, **kwargs):
         counts.warnings += 1
 
-    sink = SimpleNamespace(warning=warning, error=_ignore, info=_ignore, debug=_ignore)
+    def error(*args, **kwargs):
+        counts.errors += 1
+
+    sink = SimpleNamespace(warning=warning, error=error, info=_ignore, debug=_ignore)
     env = {
         "__name__": "pinned_holmes_arguments",
         **{k: getattr(typing, k) for k in ("Any", "Dict", "List", "Tuple", "Optional")},
@@ -160,7 +163,12 @@ def load(source):
         _directly_invoke_tool_call = env["_directly_invoke_tool_call"]
         invoke = env["_invoke_llm_tool_call"]
 
-    return SimpleNamespace(invoke=Dispatcher().invoke, counts=counts, lock=Lock())
+    return SimpleNamespace(
+        invoke=Dispatcher().invoke,
+        guard=env["prevent_overly_repeated_tool_call"],
+        counts=counts,
+        lock=Lock(),
+    )
 
 
 def _step(api, raw, stage, previous, expected=None):
