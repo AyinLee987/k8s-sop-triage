@@ -239,3 +239,11 @@ def test_links_do_not_pick_an_arbitrary_failure_or_denied_cause():
     assert _links([pair()], "拒收 visa_electron 卡种", "1 个 HTTP 500") == [1]
     assert not _links([pair()], "并非拒收 visa_electron 卡种", "1 个 HTTP 500")
     assert not _links([pair(), pair(2)], "拒收 visa_electron 卡种", "1 个 HTTP 500")
+
+
+@pytest.mark.parametrize("zone", ["-00:00", "+15:00", "+00:60"])
+def test_ambiguous_or_impossible_offsets_cannot_timestamp_a_rejection(zone):
+    rows = pair()
+    for row in rows:
+        row["timestamp"] = row["timestamp"][:-1] + zone
+    assert not facts(trace(rows))

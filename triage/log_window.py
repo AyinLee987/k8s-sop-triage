@@ -6,9 +6,10 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime
 
 from triage.log_preview import split_output
+from triage.log_time import NS
+from triage.log_time import timestamp_ns as _ns
 from triage.trajectory import _arguments, _log_body, _unique_fields, observation_events
 
 GUIDE = {
@@ -19,27 +20,6 @@ GUIDE = {
         "对照同 Pod、同过滤条件的两次返回，检查此前的空窗推断。",
     ),
 }
-
-NS = 10**9
-STAMP = r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\d:\d\d)"
-EPOCH = datetime(1970, 1, 1)
-
-
-def _ns(value):
-    """Parse an explicit offset without rounding application nanoseconds into a neighbouring second."""
-    if not isinstance(value, str) or not (m := re.fullmatch(STAMP, value, re.ASCII)):
-        return None
-    try:
-        when = datetime.fromisoformat(m[1]) - EPOCH
-    except ValueError:
-        return None
-    seconds = when.days * 86400 + when.seconds
-    if m[3] != "Z":
-        hours, minutes = int(m[3][1:3]), int(m[3][4:6])
-        if m[3] == "-00:00" or minutes >= 60 or hours * 60 + minutes > 14 * 60:
-            return None
-        seconds -= (hours * 3600 + minutes * 60) * (1 if m[3][0] == "+" else -1)
-    return seconds * NS + int((m[2] or "").ljust(9, "0"))
 
 
 def _utc_echo(stamp):

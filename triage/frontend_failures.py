@@ -6,35 +6,16 @@ import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from triage.log_preview import FOOTER, split_output
+from triage.log_time import timestamp_ns as _ns
 from triage.traffic_scope import is_health
 
 # Keep this offline reader independent of remediate's lifecycle and cluster dependencies.
 _AMBIENT = {"00000000-0000-4000-8000-00000000a001", "00000000-0000-4000-8000-00000000a002"}
 _CHECKOUT = ("POST", "/cart/checkout")
 _ROUTES = {("GET", "/"), ("GET", "/cart"), ("POST", "/cart"), _CHECKOUT}
-_CLOCK = re.compile(
-    r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-5][0-9]:[0-5][0-9])"
-    r"(?:\.([0-9]{1,9}))?(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
-)
-_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _MS = 1_000_000
-
-
-def _ns(value):
-    """Preserve RFC3339Nano precision across second boundaries and offsets."""
-    match = _CLOCK.fullmatch(value) if isinstance(value, str) else None
-    if not match:
-        return None
-    try:
-        stamp = datetime.fromisoformat(match[1] + match[3].replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    delta = stamp - _EPOCH
-    seconds = delta.days * 86400 + delta.seconds
-    return seconds * 10**9 + int((match[2] or "").ljust(9, "0"))
 
 
 def _pages(record, events):
