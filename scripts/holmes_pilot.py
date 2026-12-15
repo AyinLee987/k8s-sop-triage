@@ -95,11 +95,19 @@ def prompt_version(sc: dict, requested: str = "auto") -> str:
     return "v4" if bank >= 4 else "v3" if bank == 3 else "v2"
 
 
-def require_log_assertions(sc: dict, requested: str) -> None:
+def _require_learning_prompt(sc: dict, requested: str, flag: str) -> None:
     """Shared pilot/batch preflight. A prompt override cannot opt other banks into the experiment."""
     if (sc.get("app") != "boutique" or str(sc.get("bank")) != "4" or sc.get("pool") != "learn"
             or sc.get("split") == "holdout" or prompt_version(sc, requested) != "v4"):
-        sys.exit("--log-assertions requires a V4 Boutique learning scenario and the v4 prompt")
+        sys.exit(f"{flag} requires a V4 Boutique learning scenario and the v4 prompt")
+
+
+def require_log_assertions(sc: dict, requested: str) -> None:
+    _require_learning_prompt(sc, requested, "--log-assertions")
+
+
+def require_route_counts(sc: dict, requested: str) -> None:
+    _require_learning_prompt(sc, requested, "--route-counts")
 
 
 def holmes_overrides(version: str) -> tuple[dict, list[str]]:
@@ -128,6 +136,7 @@ def main() -> int:
     ap.add_argument("--model", default=None)
     ap.add_argument("--log-window-ms", action="store_true", help="opt in to the pinned absolute-time log experiment")
     ap.add_argument("--log-feedback", action="store_true", help="opt in to hints for invalid log arguments")
+    ap.add_argument("--route-counts", action="store_true", help="include final monitor poll HTTP counts for V4 learning only")
     ap.add_argument("--log-assertions", action="store_true", help="request visible-log assertions for V4 learning only")
     ap.add_argument("--max-steps", type=int, default=25)
     ap.add_argument("--noise", default="", help="comma-separated ids from scenarios/noise.yaml to apply before the fault")
@@ -146,6 +155,9 @@ def main() -> int:
     ns = cfg("NAMESPACE", "tiktok-k8s-lab")
     model = args.model or cfg("LLM_MODEL", "deepseek-flash")
     sc = {s["id"]: s for s in load_scenarios(split="all", source="all")}[args.scenario]
+    if args.route_counts:
+        require_route_counts(sc, args.prompt)
+        from triage import route_prompt
     if args.log_assertions:
         require_log_assertions(sc, args.prompt)
         from triage import log_assertions
@@ -219,7 +231,7 @@ def main() -> int:
         lc.reset(sc, log, noises)  # never leave noise or a half-applied fault behind
         raise
     started = time.monotonic()
-    sample = None
+    sample = counts = None
     try:
         lc.confirm(sc, log)
         delay = float(sc.get("investigate_after_s") or 0)
@@ -234,18 +246,24 @@ def main() -> int:
             else:
                 since = lc.confirm_since
                 window = {"min_seconds": 45, "max_seconds": 120}
-            if args.sample_dir is None:
-                first_obs = remediate.observe(lc, since, **window)
-            else:
+            if args.sample_dir is not None:
                 from triage import sample_match
-
+            if args.route_counts:
+                first_obs, sample, counts = route_prompt.observe(
+                    lc, since, keep_sample=args.sample_dir is not None, **window
+                )
+            elif args.sample_dir is not None:
                 first_obs, sample = sample_match.observe(lc, since, **window)
+            else:
+                first_obs = remediate.observe(lc, since, **window)
         version = prompt_version(sc, args.prompt)
         if version in ("v3", "v4") and first_obs is None:
             sys.exit(f"the {version} prompt is for Online Boutique scenarios")
         prompt = build_prompt(sc, ns, args.frame, first_obs, version)
         if args.log_assertions:
             prompt += "\n\n" + log_assertions.INSTRUCTION
+        if args.route_counts:
+            prompt += "\n\n" + route_prompt.section(first_obs, counts)
         extra_env, extra_args = holmes_overrides(version)
         env.update(extra_env)
         cmd = [*launcher, "ask", prompt, "--model", f"openai/{model}", "--config", str(REPO / "holmes" / "config.yaml"),
@@ -258,6 +276,9 @@ def main() -> int:
             data["log_feedback_mode"] = log_feedback.MODE
         if args.log_assertions:
             data["log_assertion_mode"] = log_assertions.MODE
+        if args.route_counts:
+            data["route_count_mode"] = route_prompt.MODE
+            data["route_counts"] = counts
         failure = data.get("error")
         if failure:
             if failure != "existing_output":

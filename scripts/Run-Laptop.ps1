@@ -35,6 +35,8 @@ param(
     [switch]$AcceptLegacy, # batch: first adoption of reviewed pre-journal records only
     [switch]$LogWindowMs, # pilot/batch: opt in to the pinned fixed-time log experiment
     [switch]$LogFeedback, # pilot/batch: opt in to log query feedback
+    [switch]$LogAssertions, # pilot/batch: V4 Boutique learning scenarios only
+    [switch]$RouteCounts, # pilot/batch: include counts from the same frontend observation
     [switch]$SampleSummary, # pilot/batch: local Boutique summaries for new starts only, never backfill or replay
     [switch]$RetryFailed, # batch/admission: only after checking billing and reset
     [string]$Tag = '',
@@ -48,7 +50,7 @@ param(
     [int]$Hold = 0,             # alertbatch: seconds each fault stays on after it is confirmed; 0 = the script's default (900)
     [int]$Settle = 0,           # anchoring: seconds of healthy traffic between the fresh pods and the fault
     [string]$Arms = '',         # anchoring: comma-separated arms (base,m2,m6,m5,re); empty = all
-    [string]$Prompt = '',       # batch/pilot: auto (default) | v2 | v3; auto = v3 for the third bank (docs/V3.md)
+    [string]$Prompt = '',       # batch/pilot: auto (default) | v2 | v3 | v4
     [switch]$Finalize,          # batch: allow holdout scenarios and the third bank's test scenarios (only once the method is fixed)
     [switch]$Metrics,           # batch/pilot/loop: also give the agent the boutique_pod_metrics tool (CPU throttling, memory, pod network counters)
     [string]$Shard = '',        # batch: k/n, this cluster's share of the plan when n clusters run the same batch (docs/PARALLEL.md)
@@ -68,6 +70,15 @@ if ($LogWindowMs -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy)) {
 }
 if ($LogFeedback -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy)) {
     throw "LogFeedback requires pilot or batch without AcceptLegacy"
+}
+if ($LogAssertions -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy)) {
+    throw "LogAssertions requires pilot or batch without AcceptLegacy"
+}
+if ($RouteCounts -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy)) {
+    throw "RouteCounts requires pilot or batch without AcceptLegacy"
+}
+if (($RouteCounts -or $LogAssertions) -and $Prompt -cnotin @('', 'auto', 'v4')) {
+    throw "RouteCounts and LogAssertions require the auto or v4 prompt"
 }
 if (($MaxStarts -or $RetryFailed) -and $Action -notin @('batch', 'admission')) {
     throw "MaxStarts and RetryFailed are supported only for batch and admission"
@@ -281,6 +292,8 @@ if ($LogWindowMs) { $runArgs += '--log-window-ms' }
 # The runner mounts this repo read-write at /work. Summaries stay under .local\holmes-samples\<record digest>\.
 if ($SampleSummary) { $runArgs += @('--sample-dir', '/work/.local/holmes-samples') }
 if ($LogFeedback) { $runArgs += '--log-feedback' }
+if ($LogAssertions) { $runArgs += '--log-assertions' }
+if ($RouteCounts) { $runArgs += '--route-counts' }
 $tty = if ($Action -eq 'shell') { @('-it') } else { @() }
 
 # One run at a time on each cluster. Ctrl+C in this window stops the docker client, not the container: the run goes on

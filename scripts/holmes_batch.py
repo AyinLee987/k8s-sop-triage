@@ -133,9 +133,43 @@ def _assertion_mode(enabled: bool) -> str | None:
     return log_assertions.MODE
 
 
+def _route_count_mode(enabled: bool) -> str | None:
+    if not enabled:
+        return None
+    from triage import route_prompt
+
+    return route_prompt.MODE
+
+
+def _route_problem(data, mode):
+    from triage import route_prompt
+
+    if mode is None:
+        return "unexpected_route_count_mode" if route_prompt.marked(data) else None
+    if data.get("route_count_mode") != mode:
+        return "unexpected_route_count_mode"
+    if data.get("prompt_version") != "v4":
+        return "unexpected_prompt_version"
+    return None if route_prompt.valid_record(data) else "invalid_route_counts"
+
+
+def _check_route_index(row, mode):
+    """Reject mixed or incomplete metadata before publishing a staged or legacy result."""
+    if mode is None:
+        mismatch = _route_problem(row, None)
+    else:
+        mismatch = not row.get("error") and (
+            row.get("route_count_mode") != mode or type(row.get("route_counts_available")) is not bool
+            or "route_counts" in row
+        )
+    if mismatch:
+        sys.exit("batch parameters changed or route count metadata is inconsistent; choose a new tag")
+
+
 def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills: str = "", frame: str = "prod", metrics: bool = False,
             prompt: str = "auto", allow_test: bool = False, *, model: str | None = None, log_window_ms: bool = False,
-            sample_dir: Path | None = None, log_feedback: bool = False, log_assertions: bool = False) -> dict:
+            sample_dir: Path | None = None, log_feedback: bool = False, log_assertions: bool = False,
+            route_counts: bool = False) -> dict:
     started = time.monotonic()
     rec = {"scenario": sc_id, "noise": noise_ids, "exit": None, "wall_s": 0,
            "answer_file": str(out.relative_to(REPO))}
@@ -155,6 +189,9 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
     assertion_mode = _assertion_mode(log_assertions)
     if log_assertions:
         cmd.append("--log-assertions")
+    route_mode = _route_count_mode(route_counts)
+    if route_counts:
+        cmd.append("--route-counts")
     if sample_dir is not None:
         cmd += ["--sample-dir", str(sample_dir)]
     try:
@@ -204,6 +241,10 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
         if data.get("prompt_version") != "v4":
             return {**rec, "error": "unexpected_prompt_version"}
         rec["log_assertion_mode"] = assertion_mode
+    if issue := _route_problem(data, route_mode):
+        return {**rec, "error": issue}
+    if route_counts:
+        rec.update(route_count_mode=route_mode, route_counts_available=data["route_counts"] is not None)
     rec["finish_reason"] = data.get("finish_reason")
     rec["tool_calls"] = len(data.get("tool_calls") or [])
     # which skills (SOP documents) the agent chose to read
@@ -317,6 +358,10 @@ def summarise(runs: list[dict], scenarios: dict, *, journal=None) -> str:
     lines += ["", f"Runs: {len(ok_all)} finished, {len(runs) - len(ok_all)} failed. Auto-grade (keyword match, needs a human read): {total}/{len(ok_all)} correct.",
               _coverage(runs, journal),
               "A scenario is stable when all its runs agree (all correct or all wrong)."]
+    counted = [r for r in ok_all if "route_count_mode" in r]
+    if counted:
+        available = sum(r.get("route_counts_available") is True for r in counted)
+        lines.append(f"Route counts were available for {available}/{len(counted)} completed investigations.")
     return "\n".join(lines + _usage_lines(runs, journal)) + "\n"
 
 
@@ -338,6 +383,7 @@ def main() -> int:
     ap.add_argument("--log-window-ms", action="store_true", help="opt in to the absolute-time log experiment")
     ap.add_argument("--log-feedback", action="store_true", help="opt in to hints for invalid log arguments")
     ap.add_argument("--log-assertions", action="store_true", help="request visible-log assertions for V4 learning only")
+    ap.add_argument("--route-counts", action="store_true", help="include frontend route counts for V4 learning only")
     ap.add_argument("--sample-dir", type=Path, help="save separate local Boutique sample summaries after reset")
     ap.add_argument("--max-starts", type=int, help="shared cap on pilot starts including failed attempts")
     ap.add_argument("--retry-failed", action="store_true", help="allow a new attempt after checking usage and cluster reset")
@@ -349,6 +395,8 @@ def main() -> int:
         ap.error("the log feedback experiment requires a new tag")
     if args.log_assertions and args.accept_legacy:
         ap.error("the log assertion experiment requires a new tag")
+    if args.route_counts and args.accept_legacy:
+        ap.error("the route count experiment requires a new tag")
     if args.tag is None:
         if args.retry_failed or args.accept_legacy:
             ap.error("retry or legacy adoption requires an explicit --tag")
@@ -371,6 +419,11 @@ def main() -> int:
 
         for sid in ids:
             require_log_assertions(all_sc[sid], args.prompt)
+    if args.route_counts:
+        from scripts.holmes_pilot import require_route_counts
+
+        for sid in ids:
+            require_route_counts(all_sc[sid], args.prompt)
     holdout = [i for i in ids if all_sc[i].get("split") == "holdout"]
     if holdout and not args.finalize:
         sys.exit(f"refusing holdout scenarios {holdout} without --finalize (keeps the held-out set clean)")
@@ -405,6 +458,9 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
     assertion_mode = _assertion_mode(getattr(args, "log_assertions", False))
     if assertion_mode:
         pilot_options["log_assertions"] = True
+    route_mode = _route_count_mode(getattr(args, "route_counts", False))
+    if route_mode:
+        pilot_options["route_counts"] = True
     if getattr(args, "sample_dir", None) is not None:
         pilot_options["sample_dir"] = args.sample_dir
     fingerprints = experiment_identity.identity(REPO, args.skills, model)
@@ -435,6 +491,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             if (not isinstance(row, dict) or not isinstance(row.get("scenario"), str)
                     or type(row.get("repeat")) is not int or (row["scenario"], row["repeat"]) not in mine):
                 sys.exit("restore the original repeat count to include the pending result")
+            _check_route_index(row, route_mode)
         # The CLI settings and scenario order determine which worker owns each run.
         settings = {k: getattr(args, k) for k in ("frame","metrics","skills","prompt","max_steps","noise")}
         settings.update(ids=ids, shards=shards, **fingerprints,
@@ -465,6 +522,17 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             if existing and not journal.manifest.exists():
                 sys.exit("the log assertion experiment requires a new tag, not historical results")
             settings["log_assertion_mode"] = assertion_mode
+        if route_mode:
+            if existing and not journal.manifest.exists():
+                sys.exit("the route count experiment requires a new tag, not historical results")
+            settings["route_count_mode"] = route_mode
+        for row in existing:
+            _check_route_index(row, route_mode)
+            if args.accept_legacy and not row.get("error") and not journal.manifest.exists():
+                # A pre-journal index may not have copied the mode from its answer.
+                answer = journal._target(row)
+                if not answer.is_symlink() and answer.is_file() and _route_problem(holmes_io.read_response(answer), None):
+                    sys.exit("cannot adopt historical route count results into an ordinary batch")
         if not journal.configure(settings, existing, args.max_starts, accept_legacy=args.accept_legacy,
                                  planned_repeats=args.repeats,
                                  retry_jobs=mine if args.retry_failed else None):
