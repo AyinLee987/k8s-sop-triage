@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from itertools import groupby
 
+from triage import population_ranks
 from triage.frontend_failures import visible_log_pages
 from triage.population_bound import GROUPS, bound
 from triage.request_sample import category, completions
@@ -79,15 +80,19 @@ def _excess(counts, stats, checkout):
     ]
 
 
-def _summary(tally, stats, checkout):
+def _summary(tally, stats, checkout, ranks):
     counts = {k: [0, 0] for k in GROUPS}
     for (group, ms), number in tally.items():
         counts[group][int(ms < 180)] += number
     counts = {k: tuple(pair) for k, pair in counts.items()}
     outside = bound(stats, counts, checkout_slow=checkout)
+    rank_view = population_ranks.bound(ranks, ((g.startswith("order_"), ms) for g, ms in tally.elements()))
+    # These checks can describe the very same requests. Use only the stronger guarantee.
     return {
         "count": sum(tally.values()),
-        "unmatched_min": outside,
+        "count_min": outside,
+        "ranks": rank_view,
+        "unmatched_min": max(outside, rank_view["unmatched_min"] if rank_view else 0),
         "excess": _excess(counts, stats, checkout),
     }
 
@@ -102,6 +107,7 @@ def inspect(record, trace):
     if not bounds:
         return None
     stats, checkout = bounds
+    ranks = population_ranks.read(record)
     tally = Counter()
     history = []
     for turn, pages in groupby(_pages(record, trace["events"]), key=lambda part: part[0]):
@@ -109,7 +115,7 @@ def inspect(record, trace):
         for _, call, delta in pages:
             calls.append(call)
             tally.update(delta)
-        history.append({"visible_from": turn, "calls": calls, **_summary(tally, stats, checkout)})
+        history.append({"visible_from": turn, "calls": calls, **_summary(tally, stats, checkout, ranks)})
     if not history or not history[-1]["unmatched_min"]:
         return None
     first = next(x for x in history if x["unmatched_min"])
@@ -124,7 +130,9 @@ def inspect(record, trace):
 
 def _evidence(item):
     parts = [f"{_LABELS[r['kind']]}共 {r['count']} 笔，摘要最多容纳 {r['capacity']} 笔" for r in item["excess"]]
-    if sum(x["excess"] for x in item["excess"]) < item["unmatched_min"]:
+    if item["unmatched_min"] > item["count_min"]:
+        parts.append(population_ranks.markdown(item["ranks"]).rstrip("。"))
+    elif sum(x["excess"] for x in item["excess"]) < item["unmatched_min"]:
         parts.append("还需同时满足下单数、失败数和耗时分布的限制")
     return "。".join(parts)
 

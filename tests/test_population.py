@@ -143,3 +143,21 @@ def test_unknown_or_ambiguous_measurement_and_unusable_history():
     assert not inspect(dict(record, messages=record["messages"][:-1]))
     record["messages"][2]["tool_call_id"] = "missing"
     assert not inspect(record)
+
+
+def test_percentile_evidence_can_arrive_earlier_and_is_not_added_to_overlapping_failures():
+    from test_population_ranks import record as summary
+
+    # Among 250 requests the p99 can have at most two strictly larger rounded values.
+    # The last four errors are also in the slow tail. The two bounds cannot be added.
+    rows = [failed(i, **{ELAPSED: 499, "http.resp.status": 200}) for i in range(3)]
+    bad = [failed(10 + i, **{ELAPSED: 499}) for i in range(4)]
+    raw = trace(rows[:2], rows, bad)
+    raw["messages"][:0] = summary(250, 11, 0, (8, 12, 400))["messages"]
+    view = inspect(raw)
+    assert view["first_visible"] == 3
+    assert [p["count_min"] for p in view["history"]] == [0, 0, 4]
+    assert [p["unmatched_min"] for p in view["history"]] == [0, 1, 5]
+    assert view["history"][-1]["ranks"]["witness"]["capacity"] == 2
+    text = population.markdown(view)
+    assert "99 分位" in text and "第 248 项" in text and "至少 5 条" in text
