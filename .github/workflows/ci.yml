@@ -93,6 +93,7 @@ jobs:
             -v "$PWD/scripts:/work/scripts:ro" -v "$PWD/triage:/work/triage:ro"
             "$IMAGE:$GITHUB_SHA" -I -B)
           "${offline[@]}" scripts/log_window_repro.py --installed --compare
+          "${offline[@]}" scripts/log_anchor_repro.py --installed
           "${offline[@]}" scripts/holmes_log_ms.py ask --help
 
       # Two passes over the same image. HIGH is reported but does not block: fixing it means changing
