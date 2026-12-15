@@ -283,6 +283,15 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
     return out
 
 
+def reliable_observation(obs: dict) -> bool:
+    """Minimum structural contract of an observation usable by the repair harness."""
+    return (
+        isinstance(obs, dict) and not obs.get("observation_error")
+        and type(obs.get("requests")) is int and obs["requests"] > 0
+        and type(obs.get("resolved")) is bool
+    )
+
+
 def _errors(obs: dict) -> int:
     """HTTP 500s that are not the payment service refusing a card type."""
     return obs["http_500"] - obs.get("card_rejected", 0)

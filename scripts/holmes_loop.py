@@ -8,6 +8,7 @@ The harness runs the accepted actions with the admin credentials (triage/remedia
 and measures what users see (latency, HTTP 500s, checkout failures). The numbers go into the next round's prompt.
 By default, a round tests the whole batch. --verify-each measures and rolls back individual actions in order.
 The loop ends when users are fine, when the agent requests nothing more, or after --rounds.
+If users are already healthy at the first observation, no model call or fix is attempted.
 Afterwards everything the agent changed is put back and the scenario is reset.
 """
 from __future__ import annotations
@@ -178,7 +179,7 @@ def _snapshot(lc) -> dict:
 
 
 def _require_observation(obs: dict) -> None:
-    if obs.get("observation_error") or not obs.get("requests"):
+    if not remediate.reliable_observation(obs):
         raise VerificationError("no reliable frontend observation")
 
 
@@ -368,7 +369,9 @@ def run(sc: dict, args) -> int:
         _require_observation(first_obs)
         print(f"before: {remediate.describe(first_obs)}", flush=True)
         history: list[dict] = []
-        for n in range(1, args.rounds + 1):
+        current = first_obs
+        while not current["resolved"] and len(history) < args.rounds:
+            n = len(history) + 1
             prompt = build_prompt(lc.ns, sc["symptom"], args.rounds, history, first_obs, args.frame, verify_each)
             json_out = out_dir / f"{sc['id']}-round{n}.json"
             cmd = [HOLMES, "ask", prompt, "--model", f"openai/{model}", "--config", str(REPO / "holmes" / "config.yaml"),
@@ -396,15 +399,20 @@ def run(sc: dict, args) -> int:
             if not requested:
                 record["outcome"] = "no_plan" if plan is None else "agent_stopped"   # nothing (more) it wants changed
                 break
-            previous = history[-1]["effective_observation"] if history else first_obs
-            verify_actions(lc, requested, previous, rnd, verify_each)
+            verify_actions(lc, requested, current, rnd, verify_each)
             history.append(rnd)
-            if rnd["effective_observation"]["resolved"]:
-                credited = rnd["trials"] and rnd["trials"][-1].get("kept")
-                record["outcome"] = "resolved" if credited else "resolved_without_verified_fix"
-                break
+            current = rnd["effective_observation"]
         else:
-            record["outcome"] = "rounds_exhausted"
+            # Keep the normal cleanup and publication path, even with zero rounds.
+            if not current["resolved"]:
+                record["outcome"] = "rounds_exhausted"
+            elif not history:
+                record.update(outcome="resolved_without_verified_fix", recovery_stage="initial_observation")
+                print("初始观测已达恢复标准，跳过模型和修复操作。本次未验证任何修复。", flush=True)
+            elif history[-1]["trials"] and history[-1]["trials"][-1].get("kept"):
+                record["outcome"] = "resolved"
+            else:
+                record.update(outcome="resolved_without_verified_fix", recovery_stage="after_rollback")
     except VerificationError as exc:
         record.update(outcome="verification_error", error=str(exc))
         status = 3
@@ -423,7 +431,7 @@ def run(sc: dict, args) -> int:
         try:
             lc.reset(sc, log)
         except Exception as exc:   # still write what happened; the next run's health check will refuse a dirty namespace
-            record["reset_error"] = str(exc)
+            record["reset_error"] = str(exc) or type(exc).__name__
             status = 2
         record["steps"] = log.entries
         record["total_tokens"] = sum(r.get("total_tokens") or 0 for r in record["rounds"])
