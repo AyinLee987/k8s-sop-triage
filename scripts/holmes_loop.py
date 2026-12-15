@@ -15,15 +15,18 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 from pathlib import Path
+from tempfile import TemporaryDirectory, mkdtemp
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage import remediate  # noqa: E402
+from triage import holmes_io, remediate  # noqa: E402
+from triage.batch_journal import lock  # noqa: E402
 from triage.kube import KubectlRunner  # noqa: E402
 from triage.lifecycle import StepLog, load_scenarios, make_lifecycle  # noqa: E402
 from triage.runner import cfg, load_dotenv, path_cfg  # noqa: E402
@@ -122,8 +125,8 @@ def _unique_keys(pairs: list[tuple]) -> dict:
     return obj
 
 
-def _actionable_plan(answer: str) -> tuple[dict | None, str]:
-    """Never fall back to an example or nested object when the final plan is incomplete."""
+def final_json(answer: str) -> tuple[dict | None, str]:
+    """Never fall back to an example or nested object when the final decision is incomplete."""
     body = answer.strip()
     if body.endswith("```"):
         _, marker, body = body[:-3].rpartition("```json")
@@ -131,9 +134,19 @@ def _actionable_plan(answer: str) -> tuple[dict | None, str]:
             return None, "missing final JSON fence"
     try:
         plan = json.loads(body, object_pairs_hook=_unique_keys)
+        json.dumps(plan, allow_nan=False)
     except (ValueError, RecursionError):
         return None, "invalid final JSON plan"
-    if not isinstance(plan, dict) or not isinstance(plan.get("actions"), list):
+    if not isinstance(plan, dict):
+        return None, "final JSON must be an object"
+    return plan, ""
+
+
+def _actionable_plan(answer: str) -> tuple[dict | None, str]:
+    plan, error = final_json(answer)
+    if error:
+        return None, error
+    if not isinstance(plan.get("actions"), list):
         return None, "final JSON plan must include an actions list"
     return plan, ""
 
@@ -232,6 +245,63 @@ def verify_actions(lc, requested: list, before: dict, rnd: dict, verify_each: bo
                    observation=current, effective_observation=current)
 
 
+def invoke_holmes(cmd: list[str], env: dict, out: Path, *, save_prompt: bool = False) -> dict:
+    """Read only this invocation's output. A failed CLI may leave a plausible action plan."""
+    if out.exists() or out.is_symlink():
+        return {"error": "existing_output", "exit": None, "wall_s": 0}
+    started = time.monotonic()
+    data, code = {}, None
+    with TemporaryDirectory(prefix=".holmes-", dir=out.parent) as tmp:
+        response = Path(tmp) / out.name
+        try:
+            proc = subprocess.run([*cmd, "--json-output-file", str(response)], env=env, capture_output=True,
+                                  timeout=1500, stdin=subprocess.DEVNULL)
+            code = proc.returncode
+            failure = "holmes_exit" if code else None
+        except subprocess.TimeoutExpired:
+            failure = "holmes_timeout"
+        except OSError:
+            failure = "holmes_start"
+        try:
+            data = holmes_io.read_response(response)
+        except (OSError, ValueError, RecursionError):
+            failure = failure or "invalid_output"
+        failure = failure or holmes_io.problem(data)
+        if data.get("finish_reason") in ("length", "content_filter", "error", "cancelled", "timeout"):
+            failure = failure or "incomplete_answer"
+    if not failure:
+        data.update(exit=code, wall_s=round(time.monotonic() - started))
+        if save_prompt:
+            data["prompt"] = cmd[2]
+        try:
+            encoded = json.dumps(data, ensure_ascii=False, indent=1, allow_nan=False)
+            encoded.encode("utf-8")
+        except (ValueError, RecursionError):
+            failure = "invalid_output"
+    if failure:
+        # Do not publish failed answers, commands, provider messages or stderr.
+        data = {k: data[k] for k in ("total_tokens", "num_llm_calls", "prompt_tokens", "completion_tokens", "cached_tokens")
+                if type(data.get(k)) is int and data[k] >= 0}
+        data.update(error=failure, usage_incomplete=True, exit=code, wall_s=round(time.monotonic() - started))
+        encoded = json.dumps(data)
+    holmes_io.write_atomic(out, encoded)
+    return data
+
+
+def _archive_previous(folder: Path, sid: str) -> None:
+    """Keep previous files together when the operator deliberately reuses a loop tag."""
+    paths = [folder / f"{sid}.json", *(p for p in folder.glob(f"{sid}-round*.json")
+                                     if p.stem.removeprefix(f"{sid}-round").isdigit())]
+    paths = [p for p in paths if p.exists() or p.is_symlink()]
+    if not paths:
+        return
+    if any(p.is_symlink() or not p.is_file() for p in paths):
+        raise SystemExit("unexpected loop output path, inspect it before starting a new attempt")
+    archive = Path(mkdtemp(prefix=f"previous-{sid}-", dir=folder))
+    for p in paths:
+        p.rename(archive / p.name)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("scenarios", nargs="+")
@@ -247,13 +317,21 @@ def main() -> int:
                     help="prod (default since 2026-11-17) = tell the agent this is a real production incident and to judge from evidence only; "
                          "none = the bare prompt of the first loop-pilot runs")
     args = ap.parse_args()
+    ids = [i for a in args.scenarios for i in a.split(",") if i]
+    if not ids or len(ids) != len(set(ids)) or args.rounds < 1 or args.max_steps < 1:
+        ap.error("expected distinct scenarios and positive rounds and steps")
+    if not re.fullmatch(r"[\w-][\w.+-]*", args.tag):
+        ap.error("tag must be a single directory name")
     load_dotenv()
     known = {s["id"]: s for s in load_scenarios(split="all", source="all")}
-    for sid in [i for a in args.scenarios for i in a.split(",") if i]:
-        status = run(known[sid], args)
-        if status:
-            print("stopping: reset or verification failed, check the scenario record")
-            return status
+    if any(sid not in known for sid in ids):
+        ap.error("unknown scenario")
+    with lock(REPO / "results" / "holmes_loop" / args.tag, "loop"):
+        for sid in ids:
+            status = run(known[sid], args)
+            if status:
+                print("stopping: model, reset or verification failed, check the scenario record")
+                return status
     return 0
 
 
@@ -268,9 +346,6 @@ def run(sc: dict, args) -> int:
     lc = make_lifecycle(sc, admin, cfg("NAMESPACE", "tiktok-k8s-lab"), cfg("LAB_K8S_DIR"))
     out_dir = REPO / "results" / "holmes_loop" / args.tag
     out_dir.mkdir(parents=True, exist_ok=True)
-    # a rerun into the same tag must not pick up an earlier attempt's files (a round that writes nothing would read the old one)
-    for old in [out_dir / f"{sc['id']}.json", *out_dir.glob(f"{sc['id']}-round*.json")]:
-        old.unlink(missing_ok=True)
     env = holmes_env(args.skills)
     if getattr(args, "metrics", False):
         token_file = os.environ.get("METRICS_TOKEN_FILE") or str(REPO / ".local" / "metrics.token")
@@ -279,6 +354,7 @@ def run(sc: dict, args) -> int:
         env["METRICS_TOKEN_FILE"] = token_file
     else:
         env.pop("METRICS_TOKEN_FILE", None)   # without the flag the agent's tools cannot reach the kubelet
+    _archive_previous(out_dir, sc["id"])
     log = StepLog()
     record = {"scenario": sc["id"], "model": model, "max_rounds": args.rounds, "frame": args.frame, "metrics": bool(getattr(args, "metrics", False)),
               "skills": args.skills, "rounds": [], "outcome": "error", "verification": "per_action" if verify_each else "batch"}
@@ -299,32 +375,24 @@ def run(sc: dict, args) -> int:
         for n in range(1, args.rounds + 1):
             prompt = build_prompt(lc.ns, sc["symptom"], args.rounds, history, first_obs, args.frame, verify_each)
             json_out = out_dir / f"{sc['id']}-round{n}.json"
-            started = time.monotonic()
             cmd = [HOLMES, "ask", prompt, "--model", f"openai/{model}", "--config", str(REPO / "holmes" / "config.yaml"),
-                   "--max-steps", str(args.max_steps), "--no-interactive", "--no-echo", "--log-costs", "--json-output-file", str(json_out)]
+                   "--max-steps", str(args.max_steps), "--no-interactive", "--no-echo", "--log-costs"]
             if getattr(args, "metrics", False):
                 cmd += ["--custom-toolsets", str(REPO / "holmes" / "toolsets-metrics.yaml")]
-            try:
-                res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=1500, stdin=subprocess.DEVNULL)
-                data = json.loads(json_out.read_text(encoding="utf-8")) if json_out.exists() else {}
-                if not isinstance(data, dict) or not isinstance(data.get("result"), str):
-                    raise ValueError("missing model output")
-            except (subprocess.TimeoutExpired, ValueError) as exc:
-                # one stuck or broken round ends this scenario, not the whole batch
-                record["rounds"].append({"round": n, "wall_s": round(time.monotonic() - started), "error": type(exc).__name__,
-                                         "total_tokens": None, "plan": None, "actions": [], "observation": None})
-                record["outcome"] = "agent_error"
+            data = invoke_holmes(cmd, env, json_out)
+            if data.get("error"):
+                record["rounds"].append({"round": n, "wall_s": data["wall_s"], "exit": data["exit"],
+                                         "error": data["error"], "total_tokens": data.get("total_tokens"),
+                                         "plan": None, "actions": [], "observation": None})
+                record.update(outcome="agent_error", usage_incomplete=True)
+                status = 1
                 break
-            answer = data.get("result") or ""
+            answer = data["result"]
             plan, plan_error = _actionable_plan(answer)
-            rnd = {"round": n, "wall_s": round(time.monotonic() - started), "exit": res.returncode,
+            rnd = {"round": n, "wall_s": data["wall_s"], "exit": data["exit"],
                    "total_tokens": data.get("total_tokens"), "tool_calls": len(data.get("tool_calls") or []),
                    "answer": answer, "plan": plan, "plan_error": plan_error, "actions": [], "observation": None}
             record["rounds"].append(rnd)
-            if res.returncode:
-                rnd["error"] = f"Holmes exited with code {res.returncode}"
-                record["outcome"] = "agent_error"
-                break
             requested = (plan or {}).get("actions") or []
             print(f"round {n}: causes={json.dumps((plan or {}).get('root_causes'), ensure_ascii=False)} actions={len(requested)} {plan_error}", flush=True)
             if not requested:
@@ -362,7 +430,7 @@ def run(sc: dict, args) -> int:
         record["steps"] = log.entries
         record["total_tokens"] = sum(r.get("total_tokens") or 0 for r in record["rounds"])
         path = out_dir / f"{sc['id']}.json"
-        path.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+        holmes_io.write_atomic(path, json.dumps(record, ensure_ascii=False, indent=1, allow_nan=False))
         print(f"{sc['id']}: outcome={record['outcome']} rounds={len(record['rounds'])} tokens={record['total_tokens']} "
               f"reset_ok={status != 2} -> {path}", flush=True)
     return status

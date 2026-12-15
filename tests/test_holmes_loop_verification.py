@@ -122,7 +122,7 @@ def test_unchanged_configuration_does_not_earn_credit(lab):
 
 def test_failed_agent_with_valid_json_cannot_authorize_writes(lab):
     run, sim = lab
-    result, _ = run([[CPU]], [80], code=7)
+    result, _ = run([[CPU]], [80], code=7, status=1)
     assert result["outcome"] == "agent_error"
     assert not any("set resources deployment/frontend" in cmd for cmd in sim.calls)
 

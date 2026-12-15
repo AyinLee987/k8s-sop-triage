@@ -98,7 +98,8 @@ def test_loop_end_to_end_on_a_simulated_cluster(tmp_path, monkeypatch):
         plan = PLANS[calls["n"]]
         calls["n"] += 1
         with open(cmd[cmd.index("--json-output-file") + 1], "w", encoding="utf-8") as fh:
-            json.dump({"result": "分析……\n```json\n" + json.dumps(plan, ensure_ascii=False) + "\n```", "total_tokens": 1000, "tool_calls": [1, 2]}, fh)
+            json.dump({"result": "分析……\n```json\n" + json.dumps(plan, ensure_ascii=False) + "\n```", "total_tokens": 1000,
+                       "tool_calls": [{"tool_name": "example"}, {"tool_name": "example"}]}, fh)
         return types.SimpleNamespace(returncode=0, stdout="", stderr="")
 
     observe = remediate.observe

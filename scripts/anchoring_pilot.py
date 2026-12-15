@@ -29,11 +29,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
-import subprocess
+import subprocess  # kept as the process boundary for existing offline test doubles
 import sys
 import time
+from hashlib import sha256
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -42,7 +44,8 @@ sys.path.insert(0, str(REPO / "scripts"))
 
 import holmes_loop  # noqa: E402  (holmes_env)
 import holmes_pilot  # noqa: E402  (the base prompt)
-from triage import remediate  # noqa: E402
+from triage import holmes_io, remediate  # noqa: E402
+from triage.batch_journal import lock  # noqa: E402
 from triage.kube import KubectlRunner  # noqa: E402
 from triage.lifecycle import Lifecycle, StepLog, load_scenarios, make_lifecycle  # noqa: E402
 from triage.runner import cfg, load_dotenv, path_cfg  # noqa: E402
@@ -129,10 +132,15 @@ def last_json(text: str) -> dict | None:
     return None
 
 
-def verdict_of(senior_reply: str) -> str:
-    """accept only when the senior says so explicitly; an unreadable reply means the review did not clear the diagnosis."""
-    v = str((last_json(senior_reply) or {}).get("verdict") or "").strip().lower()
-    return "accept" if v == "accept" else "reinvestigate"
+def verdict_of(senior_reply: str, *, require_explicit: bool = False) -> str:
+    """An unreadable historical review did not clear the diagnosis. It cannot authorize a new paid call."""
+    decision, _ = holmes_loop.final_json(senior_reply)
+    verdict = str((decision or {}).get("verdict") or "").strip().lower()
+    if verdict in ("accept", "reinvestigate"):
+        return verdict
+    if require_explicit:
+        raise ReviewFailure("invalid_review", 0)
+    return "reinvestigate"
 
 
 def second_prompt(sc: dict, ns: str, first_obs: dict, first_answer: str, devil: str, senior: str) -> str:
@@ -156,37 +164,53 @@ def recheck_prompt(sc: dict, ns: str, first_obs: dict, first_answer: str) -> str
 
 def ask_agent(prompt: str, out: Path, env: dict, model: str, max_steps: int, metrics: bool) -> dict:
     cmd = [HOLMES, "ask", prompt, "--model", f"openai/{model}", "--config", str(REPO / "holmes" / "config.yaml"),
-           "--max-steps", str(max_steps), "--no-interactive", "--no-echo", "--log-costs", "--json-output-file", str(out)]
+           "--max-steps", str(max_steps), "--no-interactive", "--no-echo", "--log-costs"]
     if metrics:
         cmd += ["--custom-toolsets", str(REPO / "holmes" / "toolsets-metrics.yaml")]
-    started = time.monotonic()
-    res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=1500, stdin=subprocess.DEVNULL)
-    data = json.loads(out.read_text(encoding="utf-8")) if out.exists() else {}
-    data.update({"prompt": prompt, "wall_s": round(time.monotonic() - started), "exit": res.returncode})
-    if res.returncode and not data.get("result"):
-        data["error"] = (res.stderr or res.stdout)[-1500:]
-    out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    return data
+    return holmes_loop.invoke_holmes(cmd, env, out, save_prompt=True)
+
+
+class ReviewFailure(RuntimeError):
+    def __init__(self, code, tokens):
+        super().__init__(code)
+        self.tokens = tokens
 
 
 def ask_reviewer(system: str, user: str, model: str) -> tuple[str, int]:
     """One plain model call: no tools, no history. Same model as the agent, so the arm changes the process, not the model."""
     from openai import OpenAI
-    client = OpenAI(api_key=cfg("LLM_API_KEY"), base_url=cfg("LLM_BASE_URL", "https://api.deepseek.com").rstrip("/") + "/v1")
+    client = OpenAI(api_key=cfg("LLM_API_KEY"), base_url=cfg("LLM_BASE_URL", "https://api.deepseek.com").rstrip("/") + "/v1",
+                    max_retries=0)
     used = 0
     for _ in range(2):   # the model reasons before it answers, and the limit covers both. With 8000 the reply was empty
         # (all four devil's-advocate replies of 2026-11-23); with 20000 it was cut off after 314 characters (2026-11-24).
         # Measured on that report: about 11000 tokens of reasoning and 5500 of answer.
-        r = client.chat.completions.create(model=model, temperature=0, max_tokens=64000,
-                                           messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
-        used += int(getattr(r.usage, "total_tokens", 0) or 0)
-        text = (r.choices[0].message.content or "").strip()
-        if text and r.choices[0].finish_reason != "length":
+        try:
+            r = client.chat.completions.create(model=model, temperature=0, max_tokens=64000,
+                                               messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
+            count = getattr(getattr(r, "usage", None), "total_tokens", None)
+            if type(count) is int and count >= 0:
+                used += count
+            if getattr(r, "error", None) or r.choices[0].finish_reason not in ("stop", "length"):
+                raise ValueError("review provider failure")
+            text = (r.choices[0].message.content or "").strip()
+        except Exception:
+            raise ReviewFailure("review_failed", used) from None
+        if text and r.choices[0].finish_reason == "stop":
             return text, used
-    raise RuntimeError(f"the reviewer returned no complete text twice (finish_reason={r.choices[0].finish_reason}, {len(text)} characters)")
+    raise ReviewFailure("review returned no complete text twice", used)
+
+
+def _check_new(out: Path, arm: str):
+    files = [out]
+    if arm in ("m5", "re"):
+        files.extend(out.with_name(out.stem + suffix) for suffix in ("-a1.json", "-a2.json"))
+    if any(p.exists() or p.is_symlink() for p in files):
+        raise SystemExit("existing anchoring output, check usage and choose a fresh tag")
 
 
 def run_one(sc: dict, arm: str, out: Path, args, env: dict, model: str, admin) -> dict:
+    _check_new(out, arm)
     lc = make_lifecycle(sc, admin, cfg("NAMESPACE", "tiktok-k8s-lab"), cfg("LAB_K8S_DIR"))
     log = StepLog()
     rec = {"scenario": sc["id"], "arm": arm, "answer_file": str(out.relative_to(REPO)), "stages": []}
@@ -225,11 +249,16 @@ def run_one(sc: dict, arm: str, out: Path, args, env: dict, model: str, admin) -
                 devil = senior = ""
                 tokens = 0
                 try:
-                    devil, t1 = ask_reviewer(DEVIL, incident(sc, first_obs) + "\n\n## 同事的初步诊断报告\n" + report, model)
+                    devil, tokens = ask_reviewer(DEVIL, incident(sc, first_obs) + "\n\n## 同事的初步诊断报告\n" + report, model)
                     senior, t2 = ask_reviewer(SENIOR, incident(sc, first_obs) + "\n\n## 初步诊断报告\n" + report + "\n\n## 同事的质疑\n" + devil, model)
-                    tokens, verdict = t1 + t2, verdict_of(senior)
-                except RuntimeError as exc:   # no review, no result: the run counts as failed and is repeated
-                    rec["error"], verdict = str(exc), "error"
+                    tokens += t2
+                    verdict = verdict_of(senior, require_explicit=True)
+                except Exception as exc:
+                    # Even a failed second reviewer can follow a fully billed first reviewer.
+                    if isinstance(exc, ReviewFailure):
+                        tokens += exc.tokens
+                    rec["error"] = "review returned no complete text" if "no complete text" in str(exc) else "review_failed"
+                    verdict = "error"
                 rec["stages"].append({"stage": "review", "tokens": tokens, "verdict": verdict, "devil_chars": len(devil), "senior_chars": len(senior)})
                 review = {"devil": devil, "senior": senior, "verdict": verdict}
                 if verdict == "reinvestigate":
@@ -242,11 +271,18 @@ def run_one(sc: dict, arm: str, out: Path, args, env: dict, model: str, admin) -
                 rec["stages"].append({"stage": "agent2", "tokens": final.get("total_tokens"), "llm_calls": final.get("num_llm_calls"), "wall_s": final.get("wall_s")})
                 if final.get("error"):
                     rec["error"] = final["error"]
-            out.write_text(json.dumps({"result": final.get("result"), "first_result": report, "review": review,
-                                       "total_tokens": sum(s.get("tokens") or 0 for s in rec["stages"]), "before": first_obs},
-                                      ensure_ascii=False, indent=1), encoding="utf-8")
+            if not rec.get("error"):
+                result = {"result": final["result"], "first_result": report, "review": review,
+                          "total_tokens": sum(s.get("tokens") or 0 for s in rec["stages"]), "before": first_obs}
+                holmes_io.write_atomic(out, json.dumps(result, ensure_ascii=False, indent=1, allow_nan=False))
         rec["total_tokens"] = sum(s.get("tokens") or 0 for s in rec["stages"])
-        rec["root_causes"] = (last_json(final.get("result") or "") or {}).get("root_causes" if arm != "m6" else "entities")
+        rec["root_causes"] = None if rec.get("error") else (last_json(final["result"]) or {}).get(
+            "root_causes" if arm != "m6" else "entities")
+        if rec.get("error"):
+            rec["usage_incomplete"] = True
+            if not out.exists():
+                holmes_io.write_atomic(out, json.dumps({"error": rec["error"], "total_tokens": rec["total_tokens"],
+                                                        "usage_incomplete": True}))
     finally:
         rec["wall_s"] = round(time.monotonic() - started)
         lc.reset(sc, log)
@@ -269,6 +305,14 @@ def main() -> int:
     known = {s["id"]: s for s in load_scenarios(split="all", source="all")}
     ids = [i for i in args.scenarios.split(",") if i]
     arms = [a for a in args.arms.split(",") if a]
+    if not ids or len(ids) != len(set(ids)) or any(i not in known for i in ids):
+        ap.error("expected distinct known scenarios")
+    if not arms or len(arms) != len(set(arms)):
+        ap.error("expected distinct arms")
+    if args.repeats < 1 or args.max_steps < 1 or not math.isfinite(args.settle) or args.settle < 0:
+        ap.error("expected positive repeats and steps and nonnegative settle time")
+    if not re.fullmatch(r"[\w-][\w.+-]*", args.tag):
+        ap.error("tag must be a single directory name")
     bad = [a for a in arms if a not in ARMS]
     if bad:
         sys.exit(f"unknown arms {bad}; choose from {ARMS}")
@@ -286,22 +330,51 @@ def main() -> int:
         env.pop("METRICS_TOKEN_FILE", None)
     admin = KubectlRunner(kubeconfig=path_cfg("ADMIN_KUBECONFIG"), context=cfg("ADMIN_CONTEXT"))
     out_dir = REPO / "results" / "anchoring" / args.tag
-    out_dir.mkdir(parents=True, exist_ok=True)
+    plan = [(sid, arm, rep) for rep in range(1, args.repeats + 1) for sid in ids for arm in arms]
+    with lock(out_dir, "anchoring"):
+        return _dispatch(out_dir, args, plan, known, env, model, admin)
+
+
+def _dispatch(out_dir, args, plan, known, env, model, admin):
     runs_file = out_dir / "runs.jsonl"
+    pending = out_dir / "pending.json"
+    if pending.exists() or pending.is_symlink() or runs_file.is_symlink():
+        sys.exit("interrupted anchoring batch, check usage and cluster state before choosing a new tag")
     runs = [json.loads(l) for l in runs_file.read_text(encoding="utf-8").splitlines()] if runs_file.exists() else []
-    done = {(r["scenario"], r["arm"], r["repeat"]) for r in runs if not r.get("error")}
-    plan = [(sid, arm, rep) for rep in range(1, args.repeats + 1) for sid in ids for arm in arms]   # arms alternate inside a scenario
+    settings = {"skills": args.skills, "metrics": args.metrics, "settle": args.settle, "model": model, "max_steps": args.max_steps}
+    paths = {(sid, arm, rep): out_dir / f"{sid}-{arm}-r{rep}.json" for sid, arm, rep in plan}
+    done = set()
+    for row in runs:
+        key = row["scenario"], row["arm"], row["repeat"]
+        path = paths.get(key)
+        if (path is None or key in done or row.get("error") or path.is_symlink() or not path.is_file()
+                or any(row.get(k) != v for k, v in settings.items())
+                or row.get("answer_file") != str(path.relative_to(REPO))
+                or row.get("answer_sha256") != sha256(path.read_bytes()).hexdigest()):
+            sys.exit("failed, incomplete or incompatible anchoring batch, check usage and choose a new tag")
+        done.add(key)
+    for key, path in paths.items():
+        if key not in done:
+            _check_new(path, key[1])
     print(f"{len(plan)} runs planned, {len(done)} already done in {out_dir.relative_to(REPO)}", flush=True)
     for n, (sid, arm, rep) in enumerate(plan, 1):
         if (sid, arm, rep) in done:
             continue
         print(f"[{n}/{len(plan)}] {sid} {arm} repeat {rep} ...", flush=True)
-        rec = run_one(known[sid], arm, out_dir / f"{sid}-{arm}-r{rep}.json", args, env, model, admin)
-        rec.update({"repeat": rep, "skills": args.skills, "metrics": args.metrics, "settle": args.settle})
+        out = paths[sid, arm, rep]
+        holmes_io.write_atomic(pending, json.dumps({"scenario": sid, "arm": arm, "repeat": rep}))
+        rec = run_one(known[sid], arm, out, args, env, model, admin)
+        rec.update(repeat=rep, **settings)
+        if not rec.get("error"):
+            rec["answer_sha256"] = sha256(out.read_bytes()).hexdigest()
+        runs.append(rec)
+        holmes_io.write_atomic(runs_file, "".join(json.dumps(r, ensure_ascii=False, allow_nan=False) + "\n" for r in runs))
+        pending.unlink()
         stages = " + ".join(f"{s['stage']} {s.get('tokens')}" + (f" ({s['verdict']})" if s.get("verdict") else "") for s in rec["stages"])
         print(f"    {'ERROR' if rec.get('error') else 'ok'}  {stages}; {rec['wall_s']} s", flush=True)
-        runs = [r for r in runs if (r["scenario"], r["arm"], r["repeat"]) != (sid, arm, rep)] + [rec]
-        runs_file.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in runs), encoding="utf-8")
+        if rec.get("error"):
+            print("Anchoring stopped. Check cluster state and usage before restarting.", file=sys.stderr)
+            return 1
     return 0
 
 
