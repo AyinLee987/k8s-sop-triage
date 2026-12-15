@@ -264,3 +264,168 @@ def test_cannot_modify_an_unseen_or_replaced_entry_in_one_reply():
     result = rf.apply(lib, [remove, ADD, modify], "second")
     assert [item["applied"] for item in result] == [True, True, False]
     assert lib[ADD["sop"]] == [("E1", "second", ADD["text"])]
+
+
+def accept(lab, out="out"):
+    lab.run(out=out)
+    lab.reply.write_text(REPLY, encoding="utf-8")
+    lab.run(out=out)
+
+
+def test_replay_keeps_prior_tree_and_log_check_is_read_only(lab, capsys):
+    accept(lab)
+    before = tree(lab.root)
+    lab.run("--check")
+    assert "verified 1 incidents" in capsys.readouterr().out
+    assert tree(lab.root) == before
+    lab.output.write_text("unrelated manual edit", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        lab.run("--check")
+    with pytest.raises(SystemExit):
+        lab.run(ids="demo,second")
+    assert not (lab.prompt.parent / "second.prompt.md").exists()
+    lab.run("--replay")
+    (archive,) = lab.root.glob("previous-out-*")
+    assert (archive / SOP).read_text(encoding="utf-8") == "unrelated manual edit"
+    assert lab.output.read_bytes() == before[str(lab.output.relative_to(lab.root))]
+    assert lab.log.read_bytes() == before["out.log.json"]
+    lab.run("--check")
+
+
+def test_missing_output_never_triggers_an_extra_call_or_a_blank_library(lab, monkeypatch):
+    calls = fake_model(monkeypatch)
+    lab.run(external=False)
+    lab.output.parents[1].rename(lab.root / "preserve")
+    with pytest.raises(SystemExit, match="replay"):
+        lab.run(ids="demo,second", external=False)
+    assert len(calls) == 1 and not lab.output.exists()
+    lab.run("--replay")
+    assert lab.output.read_bytes() == (lab.root / "preserve" / SOP).read_bytes()
+
+
+def test_interruption_between_journal_and_sop_is_recoverable_without_another_charge(lab, monkeypatch):
+    calls = fake_model(monkeypatch)
+    lab.run(external=False)
+    before = lab.output.read_bytes()
+    original = rf.holmes_io.write_atomic
+
+    def fail(path, text):
+        if path.name == "SKILL.md":
+            raise OSError("simulated write failure")
+        original(path, text)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(rf.holmes_io, "write_atomic", fail)
+        with pytest.raises(SystemExit):
+            lab.run(ids="demo,second", external=False)
+    assert len(calls) == 2 and lab.output.read_bytes() == before
+    assert len(json.loads(lab.log.read_bytes())) == 2
+    with pytest.raises(SystemExit, match="replay"):
+        lab.run(ids="demo,second", external=False)
+    lab.run("--replay")
+    lab.run(ids="demo,second", external=False)
+    assert len(calls) == 2 and len(rf.items_of(lab.output.read_text(encoding="utf-8"))) == 2
+
+
+def test_dotted_library_names_never_share_journals(lab):
+    accept(lab, "lib.B")
+    accept(lab, "lib.C")
+    assert (lab.root / "lib.B.log.json").exists() and (lab.root / "lib.C.log.json").exists()
+    assert not (lab.root / "lib.log.json").exists()
+    (lab.root / "lib.B.log.json").rename(lab.root / "lib.log.json")
+    with pytest.raises(SystemExit, match="ambiguous legacy"):
+        lab.run("--replay", out="lib.B")
+    assert (lab.root / "lib.B" / SOP).exists()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "bad",
+        "null",
+        "{}",
+        '[{"scenario":"a","scenario":"a","changes":[]}]',
+        '[{"scenario":"a","changes":[]},{"scenario":"a","changes":[]}]',
+        '[{"scenario":"a","changes":[{}]}]',
+        '[{"scenario":"a","changes":[],"score":1e999}]',
+    ],
+)
+def test_malformed_history_cannot_move_output(lab, value):
+    accept(lab)
+    lab.log.write_text(value, encoding="utf-8")
+    prior = tree(lab.root)
+    with pytest.raises(SystemExit):
+        lab.run("--replay")
+    assert tree(lab.root) == prior
+
+
+@pytest.mark.parametrize(
+    "field", ["prior_sha256", "sop_sha256", "prompt_sha256", "applied", "text", "id", "count", "base"]
+)
+def test_inconsistent_replay_never_replaces_the_output(lab, field):
+    accept(lab)
+    data = json.loads(lab.log.read_bytes())
+    row = data[0]
+    if field == "base":
+        (lab.root / "base" / SOP).write_text(DOC + "changed", encoding="utf-8")
+    elif field == "applied":
+        row["changes"][0]["applied"] = False
+    elif field == "text":
+        row["changes"][0]["change"]["text"] = "different"
+    elif field == "id":
+        row["changes"][0]["id"] = "E2"
+    elif field == "count":
+        row["entries_total"] = True
+    else:
+        row[field] = "incorrect"
+    lab.log.write_text(json.dumps(data), encoding="utf-8")
+    prior = tree(lab.root)
+    with pytest.raises(SystemExit):
+        lab.run("--replay")
+    assert tree(lab.root) == prior
+
+
+@pytest.mark.parametrize(
+    "options", [{"mode": "C"}, {"external": False}, {"flag": "--scope"}, {"flag": "--method"}]
+)
+def test_cannot_mix_modes_and_rules_on_resume(lab, options):
+    accept(lab)
+    flags = [options["flag"]] if "flag" in options else []
+    with pytest.raises(SystemExit, match="differ from the log"):
+        lab.run(
+            *flags, ids="demo,second", mode=options.get("mode", "B"), external=options.get("external", True)
+        )
+
+
+def test_both_writers_respect_lock_preview_remains_available(lab):
+    accept(lab)
+    before = tree(lab.root)
+    with rf.reflection_store.exclusive(lab.root / "base", lab.root / "out"):
+        for flags in ([], ["--replay"]):
+            with pytest.raises(SystemExit, match="lock"):
+                lab.run(*flags, ids="demo,second")
+        lab.run("--dry", ids="demo,second")
+    assert before == tree(lab.root)
+
+
+def test_replay_empty_library_and_legacy_before_text(lab):
+    lab.log.write_text('[{"scenario":"demo","changes":[]}]', encoding="utf-8")
+    lab.run("--replay")
+    assert lab.output.read_text(encoding="utf-8") == DOC
+    log = [
+        {"scenario": "BH01", "changes": [{"change": ADD, "applied": True, "id": "E1"}]},
+        {
+            "scenario": "CL10",
+            "changes": [
+                {
+                    "change": {**ADD, "op": "modify", "id": "E1", "text": "改写"},
+                    "applied": True,
+                    "before": "旧截断格式",
+                }
+            ],
+        },
+    ]
+    lab.log.write_text(json.dumps(log), encoding="utf-8")
+    lab.run("--replay")
+    assert rf.items_of(lab.output.read_text(encoding="utf-8")) == [("E1", "BH01、CL10", "改写")]
+    lab.run("--check")

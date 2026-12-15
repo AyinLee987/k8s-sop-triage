@@ -22,8 +22,8 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import shutil
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
 import yaml
@@ -32,16 +32,28 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "experiments" / "cloudopsbench"))
 
-from triage import holmes_io, reflection_input, remediate, repair_evidence  # noqa: E402
+from triage import (
+    holmes_io,
+    reflection_input,
+    reflection_store,
+    remediate,
+    repair_evidence,
+    sop_library,
+)
+from triage.sop_library import (
+    ASK_TEXT,
+    END,
+    MAX_CHANGES,
+    MAX_TEXT,
+    SECTION,
+    apply,
+    items_of,
+    split,
+    with_items,
+)
 
-SECTION = "## 经验条目"
-END = "<!-- 经验条目结束 -->"   # explicit end: whatever follows the section belongs to the original SOP
-ITEM = re.compile(r"^- \[E(\d+)\]（(.*?)）(.*)$")
-# The model is asked for 500 characters and often writes more (up to 754 in the first runs). Entries used to be cut at
-# 500, mid-sentence, in more than half of the cases, usually losing the "what to do next" part. They are now kept whole
-# up to MAX_TEXT. --replay rebuilds a library from its log with the current limits, without calling the model.
-MAX_CHANGES, ASK_TEXT, MAX_TEXT = 3, 500, 800
-LABEL = re.compile(r"^(\[E\d+\]\s*)?([（(]\s*(BH\d+|本次|[、，,~～\-–—\s])+[）)]\s*)?")   # an id or source the model repeated in front of its text
+# Entry helpers are also shared with scripts/admission.py and older callers.
+__all__ = ["END", "MAX_TEXT", "SECTION", "apply", "items_of", "main", "material", "replay", "split", "with_items"]
 
 COMMON = ("你维护一套按服务组织的排查 SOP，值班的排障 agent 排查时会读它。下面是一次故障的排查记录。"
           "从中提炼以后排查同类问题能直接用上的经验，写成条目加入 SOP。\n规则：\n"
@@ -74,79 +86,6 @@ SCOPE = ("7. 每条经验都要写清适用范围，用下面的固定结构：�
          "8. 把故障当作生产环境里自然发生的事来写：不要用“注入”“被注入”这类说法，也不要假设故障是谁故意加上去的。\n")
 OUTPUT = ('只输出 JSON：{"lesson": "<这次最值得记住的一两句话>", "changes": [{"op": "add", "sop": "<skill 名>", "text": "<条目>"}, '
           '{"op": "modify", "sop": "<skill 名>", "id": "E<编号>", "text": "<新的条目>"}, {"op": "remove", "sop": "<skill 名>", "id": "E<编号>"}]}')
-
-
-def split(text: str) -> tuple[str, str]:
-    _, head, body = text.split("---\n", 2)
-    return head, body.strip()
-
-
-def items_of(body: str) -> list[tuple[str, str, str]]:
-    """(id, source, text) of the entries in a SOP body."""
-    out = []
-    if SECTION in body:
-        for line in body.split(SECTION, 1)[1].split(END, 1)[0].splitlines():
-            m = ITEM.match(line.strip())
-            if m:
-                out.append((f"E{m.group(1)}", m.group(2), m.group(3).strip()))
-    return out
-
-
-def with_items(body: str, items: list[tuple[str, str, str]]) -> str:
-    """The body with its entries section replaced. The section sits right under the title, where it is read first."""
-    if SECTION in body:
-        before, rest = body.split(SECTION, 1)
-        if END not in rest:
-            raise ValueError("entries section without its end marker")
-        body = re.sub(r"\n{3,}", "\n\n", before.rstrip() + "\n\n" + rest.split(END, 1)[1].lstrip())
-    if not items:
-        return body.strip()
-    lines = body.strip().split("\n")
-    block = [SECTION, "", "以下条目来自过去的排查记录，括号里是来源。", ""] + [f"- [{i}]（{src}）{text}" for i, src, text in items] + ["", END, ""]
-    at = 1 if lines and lines[0].startswith("# ") else 0
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines[:at] + [""] + block + lines[at:])).strip()
-
-
-def apply(lib: dict[str, list], changes: list, source: str) -> list[dict]:
-    """Apply the model's changes to {sop: [(id, source, text)]}; anything malformed is skipped and reported."""
-    done = []
-    # A reply may address only entries that existed in the prompt, once per SOP and ID.
-    editable = {(name, i) for name, items in lib.items() for i, _, _ in items}
-    for ch in (changes or [])[:MAX_CHANGES]:
-        ch = ch if isinstance(ch, dict) else {}
-        op, sop = ch.get("op"), ch.get("sop")
-        raw = ch.get("text")
-        text = LABEL.sub("", " ".join(raw.split()), count=1)[:MAX_TEXT] if isinstance(raw, str) else ""
-        rec = {"change": ch, "applied": False}
-        if not isinstance(sop, str) or sop not in lib:
-            rec["why"] = f"unknown sop {sop!r}"
-        elif op in ("add", "modify") and (SECTION in text or END in text or "\0" in text):
-            rec["why"] = "reserved section marker or NUL"
-        elif op == "add" and text:
-            n = 1 + max([int(i[1:]) for i, _, _ in lib[sop]], default=0)
-            lib[sop].append((f"E{n}", source, text))
-            rec.update(applied=True, id=f"E{n}")
-        elif op in ("modify", "remove"):
-            key = (sop, ch.get("id"))
-            idx = next((k for k, (i, _, _) in enumerate(lib[sop]) if i == ch.get("id")), None)
-            if idx is None or key not in editable:
-                rec["why"] = f"no entry {ch.get('id')!r} in {sop}"
-            elif op == "remove":
-                rec.update(applied=True, removed=lib[sop].pop(idx)[2])
-            elif text:
-                old = lib[sop][idx]
-                lib[sop][idx] = (old[0], f"{old[1]}、{source}" if source not in old[1].split("、") else old[1], text)
-                rec.update(applied=True, before=old[2])
-            else:
-                rec["why"] = "empty text"
-        else:
-            rec["why"] = f"unknown op {op!r} or empty text"
-        if rec["applied"] and op in ("modify", "remove"):
-            editable.remove(key)
-        done.append(rec)
-    for ch in (changes or [])[MAX_CHANGES:]:
-        done.append({"change": ch, "applied": False, "why": f"more than {MAX_CHANGES} changes"})
-    return done
 
 
 def material(record: dict, symptom: str, mode: str, cap: int = 3500, fix: dict | None = None) -> str:
@@ -214,21 +153,16 @@ def library_view(heads: dict, lib: dict) -> str:
 
 
 def replay(out: Path, base: Path) -> None:
-    """Apply the logged changes again, in order, to a fresh copy of the base SOPs. Same entries and ids as the run that
-    wrote the log; only the limits of apply() differ. The log's own record of what was applied is left as it is."""
-    log = json.loads(out.with_suffix(".log.json").read_text(encoding="utf-8"))
-    shutil.rmtree(out)
-    shutil.copytree(base, out)
-    docs = {p.parent.name: split(p.read_text(encoding="utf-8")) for p in sorted(out.glob("*/SKILL.md"))}
-    lib = {n: items_of(b) for n, (_, b) in docs.items()}
-    for entry in log:
-        apply(lib, [c["change"] for c in entry["changes"]], entry["scenario"])
-    for name, (head, body) in docs.items():
-        new = with_items(body, lib[name])
-        if new != body:
-            (out / name / "SKILL.md").write_text(f"---\n{head}---\n\n{new}\n", encoding="utf-8")
+    """Rebuild under the output lock without changing the original log."""
+    with reflection_store.exclusive(base, out):
+        log = sop_library.read_log(out, required=True)
+        original = sop_library.documents(base)
+        docs, lib = sop_library.rebuild(original, log)
+        archive = reflection_store.publish_tree(base, out, lambda stage: sop_library.write(stage, original, docs))
     texts = [t for v in lib.values() for _, _, t in v]
-    print(f"{out.name}: {len(texts)} entries, longest {max(map(len, texts))} characters, {sum(len(t) >= MAX_TEXT for t in texts)} cut at {MAX_TEXT}")
+    print(f"{out.name}: {len(texts)} entries, longest {max(map(len, texts), default=0)} characters")
+    if archive:
+        print(f"Previous library retained at {archive}")
 
 
 def main() -> None:
@@ -240,6 +174,7 @@ def main() -> None:
     ap.add_argument("--base", default="holmes/skills/svc-sop-v0")
     ap.add_argument("--ids", default=",".join(f"BH{i:02d}" for i in range(1, 16)))
     ap.add_argument("--dry", action="store_true", help="print the first incident's prompt and stop (no model call)")
+    ap.add_argument("--check", action="store_true", help="verify the existing library against its log without writing or calling a model")
     ap.add_argument("--replay", action="store_true", help="rebuild --out from --base and the existing log (no model call)")
     ap.add_argument("--method", action="store_true", help="add the rule that entries describe a transferable way of judging, not this incident's finding")
     ap.add_argument("--scope", action="store_true", help="add the rules that every entry states when it applies and when it does not, and does not call the fault injected")
@@ -247,19 +182,39 @@ def main() -> None:
                     "<dir>/<id>.prompt.md and the program stops; put the reply in <dir>/<id>.response.json and run again")
     ap.add_argument("--writer", default="", help="--external: name of the model that writes the replies (for the log)")
     args = ap.parse_args()
-    if args.replay and args.dry:
-        ap.error("--replay cannot be combined with --dry")
-    if args.replay:
-        return replay(REPO / args.out, REPO / args.base)
-    runs, out, base = REPO / args.runs, REPO / args.out, REPO / args.base
-    scenarios = {s["id"]: s for f in ("boutique_hard.yaml", "boutique_v2.yaml") if (REPO / "scenarios" / f).exists()
-                 for s in yaml.safe_load((REPO / "scenarios" / f).read_text(encoding="utf-8"))["scenarios"]}
-    log_path = out.with_suffix(".log.json")
-    log = json.loads(log_path.read_text(encoding="utf-8")) if log_path.exists() else []
-    root = out if out.exists() else base
-    docs = {p.parent.name: split(p.read_text(encoding="utf-8")) for p in sorted(root.glob("*/SKILL.md"))}
-    heads = {n: h for n, (h, _) in docs.items()}
-    lib = {n: items_of(b) for n, (_, b) in docs.items()}
+    if sum((args.check, args.replay, args.dry)) > 1:
+        ap.error("choose only one of --check, --replay and --dry")
+    try:
+        out, base = REPO / args.out, REPO / args.base
+        if args.check:
+            reflection_store.validate_trees(base, out)
+            log = sop_library.read_log(out, required=True)
+            _, docs, lib = sop_library.resume(base, out, log)
+            if not out.exists():
+                raise ValueError("missing SOP directory")
+            print(f"{out.name}: verified {len(log)} incidents, {sum(len(row['changes']) for row in log)} changes, "
+                  f"{len(docs)} SOPs, {sum(map(len, lib.values()))} entries")
+            return
+        if args.replay:
+            return replay(out, base)
+        with nullcontext() if args.dry else reflection_store.exclusive(base, out):
+            learn(args, out, base)
+    except (OSError, ValueError, RecursionError, yaml.YAMLError) as exc:
+        if type(exc) is ValueError:
+            raise SystemExit(f"reflection stopped: {exc}") from None
+        raise SystemExit("reflection data unavailable or malformed, check the output and log before retrying") from None
+
+
+def learn(args, out: Path, base: Path) -> None:
+    runs = REPO / args.runs
+    scenarios = {}
+    for filename in ("boutique_hard.yaml", "boutique_v2.yaml"):
+        path = REPO / "scenarios" / filename
+        if path.exists():
+            for scenario in yaml.safe_load(path.read_text(encoding="utf-8"))["scenarios"]:
+                if scenario["id"] in scenarios:
+                    raise ValueError("duplicate scenario in input banks")
+                scenarios[scenario["id"]] = scenario
     if args.mode is None:
         raise SystemExit("expected --mode")
     system = COMMON + {"B": "", "C": VERIFIED, "D": ENGINEER}[args.mode] + (METHOD if args.method else "") + (SCOPE if args.scope else "") + OUTPUT
@@ -270,18 +225,36 @@ def main() -> None:
         raise SystemExit("expected --mode, --runs and distinct learning IDs")
     if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", i) or scenarios.get(i, {}).get("pool") != "learn" for i in ids):
         raise SystemExit("expected learning scenarios only")
-    client = None
-    for sid in ids:
-        if any(e["scenario"] == sid for e in log):
-            continue
-        fix = None
-        if args.mode == "D":
+    if args.external and any((REPO / args.external).resolve().is_relative_to(tree.resolve()) for tree in (base, out)):
+        raise ValueError("keep the exchange outside the SOP trees")
+    log = sop_library.read_log(out)
+    writer = (args.writer or "external") if args.external else None
+    if any(
+        row.get("mode") != args.mode
+        or row.get("method_rule", False) is not args.method
+        or row.get("scope_rule", False) is not args.scope
+        or (not args.dry and row.get("writer") != writer)
+        for row in log
+    ):
+        raise ValueError("reflection mode, rules or writer differ from the log")
+    pending = [i for i in ids if not any(e["scenario"] == i for e in log)]
+    fixes = {}
+    if args.mode == "D":
+        for sid in pending:
             try:
                 fix = holmes_io.read_response(REPO / args.fixes / f"{sid}.json")
             except (OSError, ValueError, RecursionError):
                 raise SystemExit(f"{sid}: unreadable fix record") from None
             if not repair_evidence.complete_fix(fix, sid):
                 raise SystemExit(f"{sid}: the fix record is incomplete or inconsistent")
+            fixes[sid] = fix
+    if args.dry:
+        reflection_store.validate_trees(base, out)
+    original, docs, lib = sop_library.resume(base, out, log)
+    heads = {n: h for n, (h, _) in docs.items()}
+    client = None
+    for sid in pending:
+        fix = fixes.get(sid)
         try:
             record = holmes_io.read_response(runs / f"{sid}.json")
             rounds = record.get("rounds")
@@ -330,20 +303,17 @@ def main() -> None:
         except ValueError:
             raise SystemExit(f"{sid}: invalid reflection response") from None
         applied = apply(lib, data["changes"], sid)
-        if not out.exists():
-            shutil.copytree(base, out)
-        for name, (head, body) in docs.items():
-            new = with_items(body, lib[name])
-            if new != body:
-                docs[name] = (head, new)
-                (out / name / "SKILL.md").write_text(f"---\n{head}---\n\n{new}\n", encoding="utf-8")
+        updated = sop_library.render(original, lib)
         # the real cause is logged for the later comparison; it is never part of a prompt
         entry = {"scenario": sid, "mode": args.mode, "lesson": data.get("lesson"), "changes": applied,
                  "prompt_chars": len(user), "tokens": getattr(getattr(r, "usage", None), "total_tokens", None),
-                 **({"writer": args.writer or "external", "method_rule": args.method, "scope_rule": args.scope} if args.external else {}), "entries_total": sum(len(v) for v in lib.values()),
-                 "truth": scenarios[sid]["answer"].get("explanation")}
-        log.append(entry)
-        log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+                 "writer": writer, "method_rule": args.method, "scope_rule": args.scope,
+                 "prior_sha256": sop_library.digest(docs), "sop_sha256": sop_library.digest(updated),
+                 "prompt_sha256": sop_library.digest([system, user]),
+                 "entries_total": sum(len(v) for v in lib.values()),
+                 "truth": (scenarios[sid].get("answer") or {}).get("explanation")}
+        sop_library.publish(base, out, log, entry, docs, updated)
+        docs = updated
         print(json.dumps({k: entry[k] for k in ("scenario", "lesson", "entries_total")}, ensure_ascii=False), flush=True)
         for a in applied:
             print("   ", "ok " if a["applied"] else "SKIP", json.dumps(a["change"], ensure_ascii=False)[:260], a.get("why", ""), flush=True)

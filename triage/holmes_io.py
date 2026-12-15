@@ -29,8 +29,13 @@ def read_response(path: Path) -> dict:
     return parse_object(path.read_bytes())
 
 
+def parse_json(payload: str | bytes):
+    """Reject duplicate keys and nonstandard number literals at every nesting level."""
+    return json.loads(payload, object_pairs_hook=_unique, parse_constant=_invalid_number)
+
+
 def parse_object(payload: str | bytes) -> dict:
-    data = json.loads(payload, object_pairs_hook=_unique, parse_constant=_invalid_number)
+    data = parse_json(payload)
     if not isinstance(data, dict):
         raise ValueError("expected a result object")  # noqa: TRY004 - invalid JSON document shape
     return data

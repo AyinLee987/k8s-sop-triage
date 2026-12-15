@@ -12,3 +12,8 @@ results/holmes_batch/*/.batch/
 # Generated checkout exercises include answer keys
 /cart-demo-*/
 /cart-review*.html
+
+# SOP reflection runtime locks, private staging and preserved previous versions
+.reflect-*.lock
+.reflection-build-*/
+holmes/skills/previous-*/
