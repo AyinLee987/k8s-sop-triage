@@ -21,6 +21,8 @@ the receiver or not), the ruler's alerts (pending and firing) and the receiver's
 events of the scenario are copied into the record.
 
 Records: results/alert_batch/<tag>/<id>@<cluster>.json and one line per scenario in summary.jsonl.
+An unavailable user sample has a null share_slow and a separate observation_error in the line.
+It does not change whether an alert reached the receiver.
 Test-pool scenarios are refused without --finalize: alert rules must not be tuned on the test set.
 """
 from __future__ import annotations
@@ -239,6 +241,20 @@ def summarize(rec: dict) -> dict:
             "boutique_alerts": boutique, "receiver_starts": starts, "receiver_skips": skips, "other_alerts_started": others}
 
 
+def _observation_fields(obs: dict | None) -> dict:
+    """Keep partial readings in the detail file only. A measured zero is still a valid share."""
+    if not isinstance(obs, dict):
+        obs = {}
+    error = obs.get("observation_error")
+    if error:
+        known = ("invalid_request_complete", "frontend_logs_unavailable", "inconsistent_frontend_window")
+        return {"share_slow": None, "observation_error": error if error in known else "observation_unavailable"}
+    n, share = obs.get("requests"), obs.get("share_slow")
+    if type(n) is not int or n <= 0 or type(share) not in (int, float) or not 0 <= share <= 1:
+        return {"share_slow": None, "observation_error": "no_valid_sample"}
+    return {"share_slow": share}
+
+
 def kube_json(k, path: str):
     res = k.run(["get", "--raw", path], timeout=20)
     if not res.ok:
@@ -372,7 +388,7 @@ def main() -> int:
             s = rec["summary"]
             line = {"scenario": sid, "cluster": cluster, "verdict": s["verdict"], "first_trigger_s": s["first_trigger_s"],
                     "alerts": {n: b.get("firing_s") for n, b in s["boutique_alerts"].items()},
-                    "share_slow": (rec.get("user_side") or {}).get("share_slow"), "confirmed": rec["confirmed"],
+                    **_observation_fields(rec.get("user_side")), "confirmed": rec["confirmed"],
                     "error": rec.get("error") or rec.get("reset_error") or rec.get("resolve_error")}
             with (out / "summary.jsonl").open("a", encoding="utf-8") as f:
                 f.write(json.dumps(line, ensure_ascii=False) + "\n")
