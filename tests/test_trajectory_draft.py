@@ -3,6 +3,8 @@
 import copy
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 from test_log_coverage import POD, PRIVATE, page, record
@@ -10,6 +12,7 @@ from test_reported_series import EXPLAINS, ROW, root
 from test_reported_series import record as arithmetic
 from test_sample_match import twin
 
+from scripts import trajectory_review
 from scripts.trajectory_draft import main, materialize
 from scripts.trajectory_review import prepare
 from triage import sample_match, wording
@@ -38,7 +41,11 @@ def limited(**kwargs):
     return record([page(omitted=77, total=104, exclude_filter="null")], **kwargs)
 
 
-def test_two_reports_local_preview_and_independent_blind_packets(tmp_path, capsys):
+@pytest.mark.parametrize("colliding_ticket", [False, True])
+def test_two_reports_local_preview_and_independent_blind_packets(tmp_path, capsys, monkeypatch, colliding_ticket):
+    if colliding_ticket:
+        tickets = iter(UUID(f"24100000-0000-4000-8000-{i:012x}") for i in range(3))
+        monkeypatch.setattr(trajectory_review, "uuid", SimpleNamespace(uuid4=lambda: next(tickets)))
     src = tmp_path / "learn"
     src.mkdir()
     prefix, suffix = "CPU 0%、Pod 无重启、\t", " ；响应时间 42ms。"
@@ -51,6 +58,15 @@ def test_two_reports_local_preview_and_independent_blind_packets(tmp_path, capsy
     batch, out = tmp_path / "batch", tmp_path / "out"
     assert prepare(src, batch)["wording_notes"] == 2
     listing = (batch / "local/wording.md").read_text(encoding="utf8")
+    # An unrelated random ticket can contain a private number by chance.
+    # Only omit the verified target of each expected link, once. Keep all
+    # visible text, extra links, and unregistered targets under the check.
+    for ticket, entry in load(batch / "local/index.json").items():
+        name = entry["source"]
+        if name in ("FL99-r1.json", "FL99-r2.json"):
+            link = f"## [{name}]({ticket}/review.md)"
+            assert listing.count(link) == 1
+            listing = listing.replace(link, f"## [{name}]", 1)
     for private in (ROW, EXPLAINS, "241", PRIVATE, POD, "日志无错误", "42ms"):
         assert private not in listing
     assert main([str(src), "--batch", str(batch), "--out", str(out)]) == 0
