@@ -273,3 +273,17 @@ def test_batch_discards_raw_sample_failure_and_never_requests_another_investigat
     assert len(commands) == 1 and row["total_tokens"] == 23 and "error" not in row
     warnings = capsys.readouterr().err
     assert "summary unavailable" in warnings and PRIVATE not in warnings
+
+
+def test_batch_reports_missing_log_overlap_separately_from_missing_counts(tmp_path, monkeypatch, capsys):
+    def completed(cmd, **kwargs):
+        Path(cmd[cmd.index("--out") + 1]).write_text(json.dumps(ANSWER), encoding="utf8")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(batch, "REPO", tmp_path)
+    monkeypatch.setattr(batch.subprocess, "run", completed)
+    monkeypatch.setattr(sample_match, "restore", lambda *_: {"matrix": {}, "reason": "frontend"})
+    row = batch.run_one("X", tmp_path / "answer.json", 4, [], sample_dir=tmp_path / "local")
+    assert row["total_tokens"] == 23 and "error" not in row
+    warnings = capsys.readouterr().err
+    assert "overlap unknown" in warnings and "summary unavailable" not in warnings

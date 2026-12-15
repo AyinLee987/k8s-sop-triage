@@ -161,6 +161,13 @@ def test_only_the_rendered_sample_and_complete_investigation_are_eligible(proble
     elif problem == "missing":
         sample = None
     assert sample_match.inspect(record, sample) is None
+    if problem == "wrong_tool":
+        # No usable log page, but the final monitor poll still supplies the private matrix.
+        sample_match.publish(tmp_path, record, sample)
+        restored = sample_match.restore(tmp_path, record)
+        assert restored["reason"] == "frontend" and restored["matrix"]["checkout"] == [0, 1, 0]
+        assert "matched" not in restored
+        return
     with pytest.raises(ValueError, match="unavailable"):
         sample_match.publish(tmp_path, record, sample)
     assert not list(tmp_path.iterdir())
@@ -279,7 +286,7 @@ def test_saved_summary_replay_rechecks_the_answer_without_reading_saved_prose(tm
         {"matched": -1},
         {"unconfirmed": 0},
         {"record_digest": SECRET},
-        {"version": 2},
+        {"version": 999},
         {"raw": SECRET},
         {"pages": [{"call": 1}]},
         {"pages": False},
@@ -307,3 +314,92 @@ def test_edited_local_summary_cannot_inject_fields_or_claim_unseen_orders(tmp_pa
     path.write_text(json.dumps(value), encoding="utf8")
     view = sample_match.restore(tmp_path, raw)
     assert view["reason"] == "invalid" and SECRET not in sample_match.markdown(view)
+
+
+def twin(slow_order, *, with_logs=True):
+    a, b = (200, 100) if slow_order else (100, 200)
+    rows = [ok(1, ms=a), ok(2, ms=250), ok(3, ms=300)]
+    rows.extend(done(i, **{ELAPSED: ms, "http.resp.status": 200}) for i, ms in enumerate((50, 70, b), 4))
+    stats, sample = observe(rows)
+    raw = data(stats, [rows[1], rows[3]] if with_logs else ["unreadable"])
+    raw["result"] = raw["messages"][-1]["content"] = json.dumps(
+        {"root_causes": [{"object": "frontend", "cause": SECRET, "explains": "3/6 个超 180ms 请求全部是下单"}]}
+    )
+    return raw, sample
+
+
+@pytest.mark.parametrize("with_logs", [True, False])
+def test_offline_claim_check_can_use_full_monitor_counts_even_without_any_visible_page(tmp_path, with_logs):
+    original, same = twin(True, with_logs=with_logs)
+    counterexample, other = twin(False, with_logs=with_logs)
+    assert original == counterexample
+    src = tmp_path / "trace.json"
+    src.write_text(json.dumps(original), encoding="utf8")
+    for i, sample in enumerate((same, other)):
+        root = tmp_path / str(i)
+        saved = sample_match.publish(root, original, sample)
+        restored = sample_match.restore(root, original)
+        assert restored["matrix"]["checkout"] == ([0, 0, 3] if i == 0 else [1, 0, 2])
+        assert ("matched" in restored) == with_logs
+        assert SECRET not in (saved / "sample.json").read_text(encoding="utf8")
+        for kind, params in (("live", {"sample": sample}), ("saved", {"sample_dir": root})):
+            folder = root / kind
+            result = prepare(src, folder, **params)
+            assert result["cross_notes"] == i and result["baseline_edits"] == 0
+            (ticket,) = json.loads((folder / "local/index.json").read_bytes())
+            assert json.loads((folder / "packets" / (ticket + ".json")).read_bytes()) == packet(
+                review(original), ticket
+            )
+            if i:
+                lines = (folder / "local/cross.md").read_text(encoding="utf8")
+                assert "1 笔来自下单以外" in lines and SECRET not in lines
+    assert prepare(src, tmp_path / "no-sample")["cross_notes"] == 0
+
+
+def test_identical_answer_with_different_hidden_sample_cannot_reuse_first_run(tmp_path):
+    original, a = twin(True)
+    same, b = twin(False)
+    assert original == same
+    dest = sample_match.publish(tmp_path, original, a)
+    first = (dest / "sample.json").read_bytes()
+    with pytest.raises(FileExistsError):
+        sample_match.publish(tmp_path, same, b)
+    assert first == (dest / "sample.json").read_bytes()
+    assert sample_match.restore(tmp_path, same)["reason"] == "ambiguous"
+
+
+def test_v1_without_an_identity_matrix_stays_readable_and_does_not_suggest_a_claim_change(tmp_path):
+    raw, sample = twin(False)
+    source = sample_match.publish(tmp_path, raw, sample) / "sample.json"
+    view = json.loads(source.read_bytes())
+    assert view.pop("matched_matrix") == {"checkout": [0, 0, 1], "other": [1, 0, 0]}
+    view.pop("matrix")
+    view["version"] = 1
+    source.write_text(json.dumps(view), encoding="utf8")
+    assert sample_match.restore(tmp_path, raw) == {**view, "saved": True}
+
+
+@pytest.mark.parametrize(
+    "matrix",
+    [
+        {"checkout": [True, 0, 2], "other": [2, 0, 1]},
+        {"checkout": [0, 0, 3], "other": [0, 0, 3]},
+        {"checkout": [1, 0, 2], "other": [3, 0, 0]},
+    ],
+)
+def test_edited_matrix_fails_conservation(tmp_path, matrix):
+    raw, sample = twin(False)
+    source = sample_match.publish(tmp_path, raw, sample) / "sample.json"
+    view = json.loads(source.read_bytes())
+    view["matrix"] = matrix
+    source.write_text(json.dumps(view), encoding="utf8")
+    assert sample_match.restore(tmp_path, raw)["reason"] == "invalid"
+
+
+def test_overlay_cannot_omit_a_known_matched_order_to_claim_only_other_routes(tmp_path):
+    raw, sample = twin(False)
+    source = sample_match.publish(tmp_path, raw, sample) / "sample.json"
+    view = json.loads(source.read_bytes())
+    view["matched_matrix"] = {"checkout": [0, 0, 0], "other": [1, 0, 1]}
+    source.write_text(json.dumps(view), encoding="utf8")
+    assert sample_match.restore(tmp_path, raw)["reason"] == "invalid"

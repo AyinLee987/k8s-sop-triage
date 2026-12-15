@@ -158,11 +158,14 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
         try:
             from triage.sample_match import restore
 
-            unavailable = "reason" in restore(sample_dir, data)
+            comparison = restore(sample_dir, data)
         except Exception:  # noqa: BLE001 - optional reporting must not invalidate an already paid run
-            unavailable = True
-        if unavailable:
-            print(f"{sc_id} sample summary unavailable. Investigation result preserved.", file=sys.stderr)
+            comparison = {"reason": "unavailable"}
+        if "reason" in comparison:
+            warning = "sample summary unavailable"
+            if "matrix" in comparison:
+                warning = "sample counts saved, visible log overlap unknown"
+            print(f"{sc_id} {warning}. Investigation result preserved.", file=sys.stderr)
     if rec["total_tokens"] is None or data.get("usage_incomplete"):
         rec["usage_incomplete"] = True
     if data.get("log_window_mode") != (log_precision.MODE if log_window_ms else None):

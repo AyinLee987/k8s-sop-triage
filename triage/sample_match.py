@@ -9,7 +9,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from triage import remediate, symptom_scope
+from triage import checkout_cross, remediate, symptom_scope
 from triage.frontend_failures import visible_log_pages
 from triage.holmes_io import read_response
 from triage.request_sample import completions, page_completions
@@ -20,10 +20,11 @@ from triage.trajectory import observation_events
 class Sample:
     """Opaque single-investigation index. No persistent or cross-run request identifiers."""
 
-    __slots__ = ("_key", "_rows", "_stats")
+    __slots__ = ("_key", "_matrix", "_rows", "_stats")
 
     def __init__(self, stats, rows, body):
         self._stats = digest(stats)
+        self._matrix = checkout_cross.count(rows)
         self._key = secrets.token_bytes(32)
         self._rows = {}
         # The monitor deduplicates by path, session, status and elapsed time.
@@ -121,6 +122,7 @@ _REASONS = {
     "frontend": "没有可见且来源明确的前端日志页。",
     "completions": "日志页内没有标识和计时信息齐全的前端完成记录。",
     "missing": "本次排查缺少与原始答复对应的采集核对报告。",
+    "ambiguous": "同一份答复出现不同的采集汇总，不能选择其中一份作为本次证据。",
     "invalid": "已保存的核对报告与本次答复或可见调用无法对应。",
 }
 
@@ -145,22 +147,32 @@ def diagnose(record, sample):
         return _missing(record, "measurement")
     if (events := observation_events(record)) is None:
         return _missing(record, "trace")
+    matrix = sample._matrix
+    if not checkout_cross.valid(matrix, stats):
+        return _missing(record, "measurement")
     seen, pages = _collect(record, events)
-    if not pages:
-        return _missing(record, "frontend")
-    if not any(first is not None for _, _, first in seen.values()):
-        return _missing(record, "completions")
-    matched = Counter()
+    if not pages or not any(first is not None for _, _, first in seen.values()):
+        reason = "completions" if pages else "frontend"
+        return _with_matrix(_missing(record, reason), matrix)
+    matched, subset = Counter(), []
     for req, (_, item, first) in seen.items():
         if first is None:
             continue
         status = sample.classify(req, item, stats["requests"]) if item else "unknown"
         pages[first][status] += 1
         if status == "matched":
+            subset.append(item)
             matched["orders"] += item.path == remediate.CHECKOUT
             matched["slow"] += item.ms >= 180
             matched["http_5xx"] += item.status >= 500
-    return _summary(record, stats, matched, pages)
+    return _with_matrix(_summary(record, stats, matched, pages), matrix, checkout_cross.count(subset))
+
+
+def _with_matrix(view, matrix, subset=None):
+    view = {**view, "version": 2, "matrix": {k: list(v) for k, v in matrix.items()}}
+    if subset is not None:
+        view["matched_matrix"] = subset
+    return view
 
 
 def _summary(record, stats, matched, pages):
@@ -176,7 +188,7 @@ def _summary(record, stats, matched, pages):
     }
 
 
-def markdown(view):
+def _coverage_text(view):
     if "reason" in view:
         return "## 未能核对监控样本\n\n" + _REASONS[view["reason"]] + "不能据此判定匹配数为零。\n"
     lines = [
@@ -221,9 +233,53 @@ def markdown(view):
     return "\n".join(lines) + "\n"
 
 
+def markdown(view):
+    text = _coverage_text(view)
+    if not (matrix := view.get("matrix")):
+        return text
+    lines = [
+        "",
+        "### 监控样本按路由分组",
+        "",
+        "| 请求范围 | 不足 180 毫秒 | 恰好 180 毫秒 | 超过 180 毫秒 |",
+        "|---|---:|---:|---:|",
+    ]
+    for key, label in (("checkout", "下单"), ("other", "其他接口")):
+        a, b, c = matrix[key]
+        lines.append(f"| {label} | {a} | {b} | {c} |")
+    lines.extend(["", "以上计数来自生成摘要的完整一轮采集，含失败请求。慢请求统计包含恰好 180 毫秒的请求。"])
+    return text + "\n".join(lines) + "\n"
+
+
+def _different(dest, view):
+    try:
+        source = dest / "sample.json"
+        return source.stat().st_size > 1_000_000 or digest(read_response(source)) != digest(view)
+    except (OSError, ValueError, RecursionError):
+        return True
+
+
+def _valid_subset(subset, matrix, seen, matched, total):
+    visible = checkout_cross.count(item for _, item, _ in seen.values() if item is not None)
+    if not isinstance(subset, dict) or subset.keys() != matrix.keys():
+        return False
+    for key, cells in subset.items():
+        if type(cells) is not list or len(cells) != 3:
+            return False
+        for n, monitored, shown in zip(cells, matrix[key], visible[key]):
+            if type(n) is not int or not 0 <= n <= min(monitored, shown):
+                return False
+    a, b, c = subset["checkout"]
+    d, e, f = subset["other"]
+    return (
+        a + b + c == matched["orders"] and b + c + e + f == matched["slow"] and a + b + c + d + e + f == total
+    )
+
+
 def publish(directory, record, sample):
     """Write a local pair of aggregate files, named by the complete original response."""
-    if not (view := inspect(record, sample)):
+    view = diagnose(record, sample)
+    if "matrix" not in view:
         raise ValueError("sample comparison unavailable")
     root = Path(directory)
     root.mkdir(parents=True, exist_ok=True)
@@ -233,9 +289,20 @@ def publish(directory, record, sample):
         stage.mkdir()
         (stage / "sample.json").write_text(json.dumps(view, indent=2) + "\n", encoding="utf8", newline="\n")
         (stage / "sample.md").write_text(markdown(view), encoding="utf8", newline="\n")
-        if dest.exists() or dest.is_symlink():
-            raise FileExistsError("sample report already exists")
-        stage.rename(dest)
+        try:
+            if dest.exists() or dest.is_symlink():
+                raise FileExistsError("sample report already exists")
+            stage.rename(dest)
+        except OSError:
+            if dest.is_dir() and not dest.is_symlink() and _different(dest, view):
+                # Equal transcripts can arise from different unobserved routes. Never
+                # silently attach the first run's hidden cross-table to both.
+                collision = root / (dest.name + ".ambiguous")
+                try:
+                    collision.mkdir()
+                except FileExistsError:
+                    pass
+            raise
     return dest
 
 
@@ -248,6 +315,14 @@ def _check_saved(record, raw):
     seen, pages = _collect(record, events)
     counts = Counter(first for _, _, first in seen.values() if first is not None)
     ambiguous = Counter(first for _, item, first in seen.values() if first is not None and not item)
+    matrix = raw.get("matrix")
+    if raw.get("version") == 2:
+        if not checkout_cross.valid(matrix, stats):
+            return None
+        if not counts:
+            reason = "completions" if pages else "frontend"
+            expected = _with_matrix(_missing(record, reason), matrix)
+            return expected if digest(expected) == digest(raw) else None
     if not counts or len(raw["pages"]) != len(pages):
         return None
     for page, supplied in zip(pages.values(), raw["pages"]):
@@ -279,6 +354,11 @@ def _check_saved(record, raw):
         if type(n) is not int or not max(low, total + possible - stats["requests"]) <= n <= min(possible, high):
             return None
     expected = _summary(record, stats, matched, pages)
+    if raw.get("version") == 2:
+        subset = raw["matched_matrix"]
+        if not _valid_subset(subset, matrix, seen, matched, total):
+            return None
+        expected = _with_matrix(expected, matrix, subset)
     # Exact shape and scalar types. Never import prose or extra fields from a companion file.
     return expected if digest(expected) == digest(raw) else None
 
@@ -288,6 +368,9 @@ def restore(directory, record):
     folder = Path(directory) / digest(record)
     source = folder / "sample.json"
     try:
+        collision = folder.with_name(folder.name + ".ambiguous")
+        if collision.exists() or collision.is_symlink():
+            return _missing(record, "ambiguous")
         if folder.is_symlink() or source.is_symlink():
             return _missing(record, "invalid")
         if not source.is_file():

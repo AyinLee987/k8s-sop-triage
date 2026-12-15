@@ -18,6 +18,10 @@ class Completion(NamedTuple):
     ms: float
     end: int
 
+    @property
+    def took_ms(self):
+        return self.ms
+
 
 def _duration(value):
     # Match the monitor's conversion, including decimals rendered as strings.

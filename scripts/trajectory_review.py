@@ -51,10 +51,14 @@ _NOTE_HEADERS = {
     "scope": ("伴随现象与主诉", "只建议分开展示，不更改原始根因、复核权限或判分。"),
     "timing": ("失败请求是否影响下单延迟", "按请求核对耗时，建议措辞只供审阅，原始报告和评分保持不变。"),
     "population": ("日志与监控是否覆盖同一批请求", "累计去重并保守估算，扩大查询范围本身不算诊断错误。"),
+    "cross": ("慢请求与下单的交叉核对", "按本次采集的私有统计核对全称判断，未改写诊断。"),
     "sample": ("监控样本与可见日志逐笔核对", "仅使用本次排查最终采集的数据，不增加查询，不保存请求标识。"),
     "catalog": ("商品推荐调用关系核对", "以下为本地源码对照。未改写原报告或历史评分。"),
     "cart": ("加购耗时的证据范围", "仅核对可见日志能否支持加购耗时的说法，不改写原报告或历史评分。"),
-    "arguments": ("日志工具为什么报缺少命名空间", "仅对照请求格式和同一 Pod 的后续查询。未重发请求或改写诊断。"),
+    "arguments": (
+        "日志工具为什么报缺少命名空间",
+        "仅对照请求格式和同一 Pod 的后续查询。未重发请求或改写诊断。",
+    ),
     "series": ("下单耗时中位数复核", "只复算报告自身列出的数字，不判断原始请求是否配对正确。"),
     "syntax": ("可核对的标点修正", "下列报告未通过原始格式验证，仅在内存中验证修正建议。"),
 }
@@ -79,10 +83,12 @@ def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=No
         if note:
             add(name, note, review_notes.RENDER[name], summarize=name != "scope" or bool(note["separate"]))
     if sample is not None or sample_dir is not None:
-        from triage import sample_match
+        from triage import checkout_cross, sample_match
 
         result = sample_match.restore(sample_dir, raw) if sample_dir else sample_match.diagnose(raw, sample)
         add("sample", result, sample_match.markdown)
+        if "matrix" in result:
+            add("cross", checkout_cross.inspect(raw, trace, result["matrix"]), checkout_cross.markdown)
     write(folder / "review.md", "\n".join(sections))
 
 
