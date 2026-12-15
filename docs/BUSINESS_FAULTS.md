@@ -40,3 +40,22 @@ python -m experiments.business.lab verify --fetch --out "$env:TEMP\cart-lab-01"
 - 只把单个 `tasks/<随机编号>/task.json` 提供给诊断者。文件含相同工单描述、页面检查结果和按时间排序的受限 RPC 记录。会话别名每题重新编号。原始 ID、卡号、配置、时间戳与题号均不导出。
 - `private/answers.json` 仅供独立评分端使用。不要挂载输出根目录、项目源码、训练记录或本说明文档给诊断者。保留完整 RPC 清单是一项实验前提，生产环境采样丢失时不能直接照搬排除法。
 - `python -m experiments.business.lab prepare --fetch --out "$env:TEMP\cart-sources"` 只生成故障变体源码，不运行程序。输出下的 `src/checkoutservice` 和 `src/cartservice/src` 保留上游 Dockerfile 和正常监听方式。只有显式设置 `BOUTIQUE_PROBE_CONTROL` 指向测试控制文件才会激活相应故障。不要将实验镜像部署到真实业务环境。
+
+## 首组独立判分
+
+只把单个匿名 task.json 交给答题者。让其按下表提交 JSON。评估端把每题的回复保存成 `<匿名编号>.json`，所有答卷放在单独的 replies 目录，勿放进任务目录。
+
+| 字段 | 约定 |
+| --- | --- |
+| object | checkoutservice、cartservice，健康时填 null |
+| mechanism | healthy、missing_call、wrong_key、failed_write、ack_without_effect、unknown |
+| events | 支持判断的事件编号整数数组，至少引用回读和有区分度的清空操作。对于缺少调用的完整回放，引用扣款成功和最终回读 |
+| limitations | 非空文本，说明当前观测还不能区分哪些情况 |
+
+~~~powershell
+python -m experiments.business.score $batch $replies --out cart-scores.json
+~~~
+
+`$batch` 为 verify 的完整输出目录，留在判分端。评分先用已知用例核对 RPC 序列和页面检查，防止任务文件串题。位置、机制、引用分开记录，三项同时满足才算 joint。缺交和格式无效都留在分母。引用全部事件不算选出有效证据。limitations 仅检查非空，语义仍需独立复查。failed_write 的可观测含义是清空明确失败，不能据此推断底层存储原因。
+
+首轮在看到五份完整回放、提供机制词表的情况下，独立诊断者五份均满足上述条件。这只说明本组适合检查管道能否区分几种情况。事件位置固定且证据完整，不能用来证明通用推理能力。评分实现与首次试答在同一开发阶段完成，不作为封闭评测。
