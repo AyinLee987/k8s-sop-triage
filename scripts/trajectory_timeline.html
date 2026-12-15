@@ -176,6 +176,8 @@ const node = (tag, text, cls) => {
 const priority = (r,f) => {
   if (f.code === "log_parameter_retry") return r.events[f.calls[0]-1].fixed_range ? 0 : 1;
   if (f.code === "wider_window_control") return 1;
+  if (f.code === "duration_scope") return 1.25;
+  if (f.code === "route_counts") return 1.75;
   if (f.code === "invalid_log_arguments") return 2;
   if (f.code === "completion_time" || f.code === "payment_series" || f.code === "cart_redirect") return 1.5;
   if (f.action === "abstain") return 3;

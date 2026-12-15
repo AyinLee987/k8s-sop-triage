@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from triage import (
+    count_review,
     log_stages,
     monitor_alignment,
     population,
@@ -24,6 +25,14 @@ GUIDE = {
     "payment_series": (
         "报告中的中位数需要复算",
         "确认是否在描述所列的同一组样本，区分局部等待和用户侧下单中位数。",
+    ),
+    "duration_scope": (
+        "日志能证明每次耗时都一样吗",
+        "在同一份日志上区分请求方法和路径，按请求号去重后核对耗时分布。",
+    ),
+    "route_counts": (
+        "路由次数取自哪一步",
+        "每行都是日志计数。未确认来自同一快照，不能相减或据此计算慢请求比例。",
     ),
     "cart_redirect": (
         "加购后先访问了哪一页",
@@ -264,8 +273,8 @@ def _redirect(view, edits):
         _card(
             r["call"],
             f"第 {r['visible_from']} 轮可见 · 会话 {index}",
-            f"开始和完成行号依次为商品页 {pair(r, 'product')}、加购 302 {pair(r, 'post')}、"
-            f"查看购物车 {r['status']} {pair(r, 'cart')}。后两次请求相隔 {r['cart_gap_ns']/1_000_000:.3f} 毫秒。",
+            f"商品页第 {pair(r, 'product')} 行，加购第 {pair(r, 'post')} 行（302），"
+            f"查看购物车第 {pair(r, 'cart')} 行（{r['status']}）。加购完成后 {r['cart_gap_ns']/1_000_000:.3f} 毫秒发起查看。",
         )
         for index, r in enumerate(view["rows"], 1)
     ]
@@ -289,6 +298,60 @@ def _redirect(view, edits):
     if field in edits:
         issue["draft_field"] = field
     return issue
+
+
+def _counts(view):
+    tables = {}
+    for row in view["items"]:
+        a, b = row["base"], row["three"]
+        for c in row["references"]:
+            if "ms" not in c:
+                tables.setdefault(c["field"], []).append((row, c))
+                continue
+            detail = (
+                f"第 {view['report_turn']} 轮的排除依据提到 {row['route']} 共 {c['n']} 次，"
+                f"全部为 {c['ms']} 毫秒，且没有超过 100 毫秒的请求。"
+                f"第 {row['visible_from']} 轮已能看到以下结果，请核实样本是否相同。"
+            )
+            yield _item(
+                "duration_scope",
+                view["report_turn"],
+                detail,
+                [
+                    _card(
+                        a["call"], "从文本匹配到实际展示",
+                        f"匹配 {a['matched']} 行，时间筛选后剩 {a['available']} 行，"
+                        f"其中 {a['omitted']} 行没有展示。",
+                    ),
+                    _card(
+                        b["call"], "只检索三位数耗时",
+                        f"匹配 {b['matched']} 行。按这种字段格式，100 和 999 毫秒能命中，1000 毫秒会漏掉。",
+                    ),
+                ],
+                claim=c["field"],
+                suggestion=count_review.suggestion(row),
+            )
+    for field, rows in tables.items():
+        cards = []
+        for row, c in rows:
+            for key, title in (("base", "普通查询"), ("three", "三位数条件")):
+                page = row[key]
+                reported = c["n"] if key == "base" else c["slow"]
+                cards.append(
+                    _card(
+                        page["call"], f"{c['route']} · {title}",
+                        f"报告写为 {reported} 次。查询输入 {page['total']} 行，文本匹配 {page['matched']} 行，"
+                        f"时间筛选后剩 {page['available']} 行，展示 {page['shown']} 行。",
+                    )
+                )
+        yield _item(
+            "route_counts",
+            view["report_turn"],
+            "对照报告的次数和各次查询。数字吻合只能提供线索。路径条件可能同时匹配不同请求方法，"
+            "三位数条件也会漏掉更长的耗时。",
+            cards,
+            claim=field,
+        )
 
 
 def _audit(raw):
@@ -366,6 +429,8 @@ def extend(raw, trace, findings, *, include_audit=False):
             findings.append(item)
     plan = wording.plan(raw, trace, notes["series"], notes["coverage"], None)
     edits = {e["field"]: e["replacement"] for e in plan["edits"]} if plan else {}
+    if data := notes["counts"]:
+        findings.extend(_counts(data))
     if data := notes["redirect"]:
         findings.append(_redirect(data, edits))
     if data := notes["series"]:

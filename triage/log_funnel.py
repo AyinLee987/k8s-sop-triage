@@ -1,0 +1,142 @@
+"""Verified line counts from nonempty frontend pages of the pinned Holmes log tool.
+
+These describe one query's text filters, time window and display cap. They
+do not count unique requests or certify that the filter expressed its intent.
+"""
+
+from __future__ import annotations
+
+import re
+
+from triage.log_pages import (
+    _time_bounds,
+    archived_output,
+    reviewed_events,
+    validated_pages,
+)
+from triage.log_stages import _COUNT, _FIELDS, _count
+from triage.log_time import timestamp_ns
+
+_BAR = "=" * 80
+_HINTS = [
+    "⚠️  Hit display limit! Suggestions:",
+    "  - Add exclude_filter to remove noise: exclude_filter='<pattern1>|<pattern2>|<pattern3>'",
+    "  - Narrow time range to see fewer logs",
+    "  - Use more specific filter: filter='<term1>.*<term2>|<exact-phrase>'",
+]
+
+
+def _header(params, lines):
+    """Require the source, clock and time selection in their original positions."""
+    if (
+        params.keys() != _FIELDS
+        or len(lines) < 13
+        or lines[:4] != [_BAR, "LOG QUERY METADATA", _BAR, "Time Context:"]
+        or not (stamp := re.fullmatch(r"- Query executed at: ([0-9T:Z-]{20}) \(UTC\)", lines[4]))
+        or timestamp_ns(stamp[1]) is None
+        or lines[5:9]
+        != [
+            "Query Parameters:",
+            f"- Pod: {params['pod_name']}",
+            "- Namespace: boutique",
+            "- Log source: Current and previous container logs",
+        ]
+        or (params["limit"] is not None and type(params["limit"]) is not int)
+    ):
+        return None
+    for key in ("start_time", "end_time", "filter", "exclude_filter"):
+        value = params[key]
+        if value is not None and (
+            type(value) is not str or len(value) > 1024 or value.splitlines() not in ([], [value])
+        ):
+            return None
+    start, end = params["start_time"], params["end_time"]
+    if not (start or end):
+        if lines[9] != "- Log time range: None (fetching logs available via `kubectl logs`)":
+            return None
+        return lines[10:]
+    span = f"- Log time range: {start or 'beginning'} (UTC) to {end or 'now'} (UTC)"
+    if not re.fullmatch(re.escape(span) + r"(?: \([a-z0-9 ,]+\))?", lines[9]):
+        return None
+    if not _time_bounds(params, "\n".join(lines), require_closed=False):
+        return None
+    if re.fullmatch(r"  Started: [a-z0-9 ]+(?: \| Ended: [a-z0-9 ]+)?", lines[10]):
+        return lines[11:]
+    return lines[10:]
+
+
+def _matched(params, footer, counts):
+    total, shown, available, omitted = counts
+    if len(footer) > 65536 or not (lines := _header(params, [s for s in footer.splitlines() if s])):
+        return None
+    cursor = iter(lines)
+    take = cursor.__next__
+    include, exclude = params["filter"], params["exclude_filter"]
+    if take() != f"Total logs found before filtering: {total:,}":
+        return None
+    if (include or exclude) and take() != "Filtering Applied:":
+        return None
+    matched, excluded = total, 0
+    if include:
+        if take() != f"  1. Include filter: '{include}'" or include == exclude:
+            return None
+        line = take()
+        matched = _count(rf"     → Matched: ({_COUNT}) logs \([0-9]{{1,3}}\.[0-9]% of total\)", line)
+        if not line.endswith(f"({matched / total * 100:.1f}% of total)"):
+            return None
+    if exclude:
+        if take() != f"  2. Exclude filter: '{exclude}'":
+            return None
+        excluded = _count(rf"     → Excluded: ({_COUNT}) logs", take())
+        # The pinned tool prints the count AFTER the time window here.
+        if take() != f"     → Remaining: {available:,} logs":
+            return None
+    if not available <= matched - excluded <= matched <= total:
+        return None
+    if not (params["start_time"] or params["end_time"]) and matched - excluded != available:
+        return None
+    if shown != min(available, params["limit"] or available):
+        return None
+    if omitted:
+        display = f"latest {shown:,} of {available:,} filtered logs ({omitted:,} omitted)"
+    else:
+        display = f"all {shown:,} " + ("filtered " if available != total else "") + "logs"
+    if take() != f"Display: Showing {display}":
+        return None
+    if list(cursor) != (_HINTS + [_BAR] if omitted else [_BAR]):
+        return None
+    return matched
+
+
+def pages(raw, trace) -> list[dict]:
+    """Report counts in call order, using only pages visible in this reviewed trace."""
+    if not isinstance(raw, dict) or not isinstance(trace, dict):
+        return []
+    params = {}
+    if not (events := reviewed_events(raw, trace, params)):
+        return []
+    result = []
+    for event, body, footer, counts in validated_pages(raw, events, params, {"frontend"}):
+        call = event["call"]
+        args = params[call]
+        if not archived_output(raw["tool_calls"][call - 1], body, footer, args):
+            continue
+        try:
+            matched = _matched(args, footer, counts)
+        except (ValueError, StopIteration):
+            continue
+        if matched is not None:
+            total, shown, available, omitted = counts
+            result.append(
+                {
+                    "call": call,
+                    "visible_from": event["visible_from"],
+                    "total": total,
+                    "matched": matched,
+                    "available": available,
+                    "shown": shown,
+                    "omitted": omitted,
+                    "has_exclude": bool(args["exclude_filter"]),
+                }
+            )
+    return sorted(result, key=lambda item: item["call"])
