@@ -52,3 +52,35 @@ python -m pytest tests/test_catalog_scope.py tests/test_log_query_guard.py
 ## 后续对照
 
 新增的[可选 Holmes 说明](../holmes/skills/rpc-scope-v1/boutique-rpc-scope-v1/SKILL.md)提示按调用方、方法和阶段核实证据。基础组沿用 `--skills holmes/skills/svc-sop-v0-metrics`，处理组单独采用 `--skills holmes/skills/svc-sop-v0-metrics,holmes/skills/rpc-scope-v1`。原来的日志查询实验保持独立。尚未验证真实模型是否读取或采用了这份说明。
+
+## 单个商品作为输入，为什么日志里有五个编号
+
+固定版本的[商品页](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/handlers.go#L144-L186)查询推荐时只传入当前商品编号。[推荐服务的日志](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/recommendationservice/recommendation_server.py#L61-L77)里虽然写着 Recv，打印的却是挑选出的返回列表。打印发生在构造响应之前，不能保证前端收到了这些编号。
+
+下列两个本地实验可以单独复验。第一个要有上面离线缓存的 Go 依赖。第二个只需 Python 标准库和固定版本的 `src/recommendationservice/recommendation_server.py` 原始文件。后者单独核对 SHA-256，只运行 ListRecommendations 方法，其他模块和服务均用内存替身。原有业务实验所需的源文件清单保持不变。
+
+~~~powershell
+python -m experiments.business.catalog_path --source C:/path/to/microservices-demo --product-route
+python -m experiments.business.recommendation_log --source C:/path/to/microservices-demo
+python -m pytest tests/test_product_route.py
+~~~
+
+**一个输入，多个结果。** 使用原前端处理函数、中间件、模板和内存 RPC。用客户端上下文核对每次 RPC 的请求标识与会话，再核对响应正文、链接数量及顺序。购物车中另有一种商品，未混入推荐参数。下表的商品查询次数包括当前商品和触发失败的那一次。
+
+| 干预 | HTTP 状态 | 推荐请求 | 商品查询 | 实际展示推荐数 |
+| --- | ---: | ---: | ---: | ---: |
+| 返回空列表 | 200 | 1 | 1 | 0 |
+| 返回 1 个编号 | 200 | 1 | 2 | 1 |
+| 返回 5 个编号 | 200 | 1 | 6 | 4 |
+| 推荐 RPC 失败 | 200 | 1 | 1 | 0 |
+| 第 3 个推荐详情失败 | 200 | 1 | 4 | 0 |
+| 第 5 个推荐详情失败 | 200 | 1 | 6 | 0 |
+| 当前商品查询失败 | 500 | 0 | 1 | 0 |
+
+第 5 项本来不会展示，但取它失败会让前 4 项也消失。这个故障和 5 项全部成功时，入口状态、推荐请求数、商品查询数三项读数完全一样。前端会写警告。诊断时可进一步检查推荐区的实际内容和对应请求的警告。实验只替换下游响应，未连接真实后端。三遍实验的汇总相同。
+
+**同一行日志，多个输入。** 用 9 种商品，在 10 个请求里分别传入 0 到 9 个不同的在售编号。为了观察是否存在相同的返回结果，在每个可选集合内按编号顺序取前 5 个，数量不足时取全部。对照改变了抽样选择，原方法的排除逻辑、记录位置与返回值保持不变。
+
+- 排除 0 至 4 个靠后的编号时，返回的 5 个编号完全相同，整条日志消息也相同。
+- 排除 5 至 9 个时，依次返回 4、3、2、1、0 个编号。只有一个返回编号时，实际传入了 8 个。
+- 这个构造证明存在无法仅凭返回列表区分的请求。不能用它估算生产流量比例，也不能从单条消息还原具体来源页面。

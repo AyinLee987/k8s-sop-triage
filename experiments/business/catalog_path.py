@@ -10,7 +10,21 @@ from tempfile import TemporaryDirectory
 from . import upstream
 
 
-def run(source: Path) -> dict:
+def _read_result(proc, name, prefix):
+    events = [json.loads(line) for line in proc.stdout.splitlines()]
+    # go test -json can break a single stdout line into multiple output events.
+    output = "".join(
+        ev.get("Output", "") for ev in events if ev.get("Test") == name and ev["Action"] == "output"
+    )
+    rows = [line[len(prefix) :] for line in output.splitlines() if line.startswith(prefix)]
+    passed = any(ev.get("Test") == name and ev["Action"] == "pass" for ev in events)
+    if proc.returncode or not passed or len(rows) != 1:
+        tail = "".join(ev.get("Output", "") for ev in events)[-2000:]
+        raise RuntimeError(f"{name} failed or absent\n{tail}")
+    return json.loads(rows[0])
+
+
+def run(source: Path, *, product_route: bool = False) -> dict:
     """Copy only locked frontend files. No upstream download or module resolution over the network."""
     source = source.resolve()
     if source.name == "src":
@@ -28,7 +42,9 @@ def run(source: Path) -> dict:
             "go loadDeploymentDetails()",
             "deploymentDetailsMap = map[string]string{}",
         )
-        test = Path(__file__).resolve().with_name("overlay") / "catalog_path_test.go"
+        name = "TestProductRoute" if product_route else "TestCatalogPath"
+        filename = "product_route_test.go" if product_route else "catalog_path_test.go"
+        test = Path(__file__).resolve().with_name("overlay") / filename
         overlay = root / "overlay.json"
         overlay.write_text(json.dumps({"Replace": {str(frontend / test.name): str(test)}}), encoding="utf-8")
         allowed = {
@@ -61,7 +77,7 @@ def run(source: Path) -> dict:
                 f"-overlay={overlay}",
                 "-count=1",
                 "-timeout=45s",
-                "-run=^TestCatalogPath$",
+                f"-run=^{name}$",
                 ".",
             ],
             check=False,
@@ -70,14 +86,8 @@ def run(source: Path) -> dict:
             stdout=subprocess.PIPE,
             timeout=300,
         )
-    events = [json.loads(line) for line in proc.stdout.splitlines()]
-    outputs = [ev.get("Output", "") for ev in events]
-    prefix = "CATALOG_PATH "
-    payloads = [line[len(prefix) :] for line in outputs if line.startswith(prefix)]
-    passed = any(ev.get("Test") == "TestCatalogPath" and ev["Action"] == "pass" for ev in events)
-    if proc.returncode or not passed or len(payloads) != 1:
-        raise RuntimeError("catalog path check failed or absent\n" + "".join(outputs)[-2000:])
-    return {"revision": upstream.REVISION, "cases": json.loads(payloads[0])}
+    prefix = "PRODUCT_ROUTE " if product_route else "CATALOG_PATH "
+    return {"revision": upstream.REVISION, "cases": _read_result(proc, name, prefix)}
 
 
 def main():
@@ -85,8 +95,9 @@ def main():
     parser.add_argument(
         "--source", required=True, type=Path, help="pinned repository root or its src directory"
     )
+    parser.add_argument("--product-route", action="store_true", help="exercise product page and templates")
     args = parser.parse_args()
-    print(json.dumps(run(args.source), separators=(",", ":")))
+    print(json.dumps(run(args.source, product_route=args.product_route), separators=(",", ":")))
 
 
 if __name__ == "__main__":

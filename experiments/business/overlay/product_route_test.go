@@ -1,0 +1,234 @@
+// Run the pinned GET /product/{id} handler, middleware and templates against in-memory RPCs.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	pb "github.com/GoogleCloudPlatform/microservices-demo/src/frontend/genproto"
+	"github.com/gorilla/mux"
+	"github.com/sirupsen/logrus"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
+)
+
+type productRouteObservation struct {
+	Case        string   `json:"case"`
+	Recommended int      `json:"recommended"`
+	List        int      `json:"list_recommendations"`
+	Calls       int      `json:"get_product"`
+	Displayed   int      `json:"displayed"`
+	HTTP        int      `json:"http_status"`
+	SeedMatches bool     `json:"seed_matches,omitempty"`
+	Warning     bool     `json:"recommendation_warning"`
+	Order       []string `json:"rpc_order"`
+}
+
+type productRouteFixture struct {
+	pb.UnimplementedRecommendationServiceServer
+	pb.UnimplementedProductCatalogServiceServer
+	pb.UnimplementedCartServiceServer
+	pb.UnimplementedCurrencyServiceServer
+	pb.UnimplementedAdServiceServer
+	sku, user, miss string
+	ids             []string
+	listError       bool
+	mu              sync.Mutex
+	row             productRouteObservation
+	request         string
+	active, invalid bool
+}
+
+// Observe the local client context on every RPC. This makes no claim that
+// the remote service receives the HTTP request ID as gRPC metadata.
+func (f *productRouteFixture) trace(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoke grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+	f.mu.Lock()
+	id, _ := ctx.Value(ctxKeyRequestID{}).(string)
+	if f.request == "" {
+		f.request = id
+	}
+	if id == "" || id != f.request || ctx.Value(ctxKeySessionID{}) != f.user || f.active {
+		f.invalid = true
+	}
+	f.active = true
+	label := path.Base(method)
+	if get, ok := req.(*pb.GetProductRequest); ok {
+		if get.Id == f.sku {
+			label += ":primary"
+		} else {
+			label += fmt.Sprintf(":detail_%d", slices.Index(f.ids, get.Id)+1)
+		}
+	}
+	f.row.Order = append(f.row.Order, label)
+	f.mu.Unlock()
+	err := invoke(ctx, method, req, reply, cc, opts...)
+	f.mu.Lock()
+	f.active = false
+	f.mu.Unlock()
+	return err
+}
+
+func (f *productRouteFixture) GetProduct(_ context.Context, r *pb.GetProductRequest) (*pb.Product, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.row.Calls++
+	if f.miss != "" && r.Id == f.miss {
+		return nil, status.Error(codes.NotFound, "synthetic catalog miss")
+	}
+	return &pb.Product{Id: r.Id, Name: "Item " + r.Id, PriceUsd: &pb.Money{CurrencyCode: "USD", Units: 11}}, nil
+}
+
+func (f *productRouteFixture) ListRecommendations(_ context.Context, r *pb.ListRecommendationsRequest) (*pb.ListRecommendationsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.row.List++
+	f.row.SeedMatches = r.UserId == f.user && slices.Equal(r.ProductIds, []string{f.sku})
+	if f.listError {
+		return nil, status.Error(codes.Unavailable, "synthetic recommendation failure")
+	}
+	f.row.Recommended = len(f.ids)
+	return &pb.ListRecommendationsResponse{ProductIds: f.ids}, nil
+}
+
+func (f *productRouteFixture) GetCart(_ context.Context, r *pb.GetCartRequest) (*pb.Cart, error) {
+	if r.UserId != f.user {
+		return nil, status.Error(codes.InvalidArgument, "wrong session")
+	}
+	// A cart-derived seed would differ from the product route's seed.
+	return &pb.Cart{UserId: r.UserId, Items: []*pb.CartItem{{ProductId: "CARTONLY", Quantity: 2}}}, nil
+}
+
+func (*productRouteFixture) GetSupportedCurrencies(context.Context, *pb.Empty) (*pb.GetSupportedCurrenciesResponse, error) {
+	return &pb.GetSupportedCurrenciesResponse{CurrencyCodes: []string{"USD"}}, nil
+}
+
+func (*productRouteFixture) Convert(_ context.Context, r *pb.CurrencyConversionRequest) (*pb.Money, error) {
+	return r.From, nil
+}
+
+func (*productRouteFixture) GetAds(context.Context, *pb.AdRequest) (*pb.AdResponse, error) {
+	return &pb.AdResponse{Ads: []*pb.Ad{{RedirectUrl: "/cart", Text: "Synthetic ad"}}}, nil
+}
+
+func productRouteTrial(t *testing.T, name string, count, failAt int) productRouteObservation {
+	t.Helper()
+	f := &productRouteFixture{
+		// Keep the URL and cookie identical within each success/failure comparison.
+		sku:       "SKU",
+		user:      "viewer",
+		ids:       []string{"K7", "B2", "U4", "A9", "X8"}[:count],
+		row:       productRouteObservation{Case: name},
+		listError: name == "recommendation_error",
+	}
+	primaryError := name == "primary_error"
+	if primaryError {
+		f.miss = f.sku
+	} else if failAt > 0 {
+		f.miss = f.ids[failAt-1]
+	}
+
+	listener := bufconn.Listen(1 << 16)
+	server := grpc.NewServer()
+	pb.RegisterProductCatalogServiceServer(server, f)
+	pb.RegisterCurrencyServiceServer(server, f)
+	pb.RegisterCartServiceServer(server, f)
+	pb.RegisterRecommendationServiceServer(server, f)
+	pb.RegisterAdServiceServer(server, f)
+	go server.Serve(listener)
+	defer server.Stop()
+	conn, err := grpc.NewClient("passthrough:///route", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithUnaryInterceptor(f.trace),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fe := frontendServer{productCatalogSvcConn: conn, cartSvcConn: conn, currencySvcConn: conn, recommendationSvcConn: conn, adSvcConn: conn}
+	router := mux.NewRouter()
+	router.HandleFunc("/product/{id}", fe.productHandler).Methods(http.MethodGet)
+	var logs bytes.Buffer
+	log := logrus.New()
+	log.SetOutput(&logs)
+	handler := ensureSessionID(&logHandler{log: log, next: router})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req := httptest.NewRequest(http.MethodGet, "/product/"+f.sku, nil).WithContext(ctx)
+	req.AddCookie(&http.Cookie{Name: cookieSessionID, Value: f.user})
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	body := w.Body.String()
+	links := regexp.MustCompile(`href="/product/([^"]+)"`).FindAllStringSubmatch(body, -1)
+	f.row.HTTP, f.row.Displayed = w.Code, len(links)
+	f.row.Warning = strings.Contains(logs.String(), "failed to get product recommendations")
+	if f.invalid || f.active || f.request == "" || !strings.Contains(body, "request-id: "+f.request) ||
+		!strings.Contains(body, "session-id: "+f.user) || !strings.Contains(body, "</html>") {
+		t.Fatalf("unlinked RPC or incomplete template in %s", name)
+	}
+	expected := []string{"GetProduct:primary"}
+	httpCode, list, details, displayed := http.StatusOK, 1, count, min(count, 4)
+	if primaryError {
+		httpCode, list, details, displayed = http.StatusInternalServerError, 0, 0, 0
+	} else {
+		expected = append(expected, "GetSupportedCurrencies", "GetCart", "Convert", "ListRecommendations")
+		if failAt > 0 {
+			details, displayed = failAt, 0
+		}
+		for i := 1; i <= details; i++ {
+			expected = append(expected, fmt.Sprintf("GetProduct:detail_%d", i))
+		}
+		expected = append(expected, "GetAds")
+	}
+	if f.row.HTTP != httpCode || f.row.Calls != 1+details || f.row.List != list || f.row.SeedMatches != (list == 1) ||
+		f.row.Recommended != count || !slices.Equal(expected, f.row.Order) || len(links) != displayed ||
+		strings.Contains(body, `name="product_id" value="`+f.sku+`"`) != !primaryError ||
+		strings.Contains(body, `<section class="recommendations">`) != (displayed > 0) ||
+		f.row.Warning != (f.listError || failAt > 0) {
+		t.Fatalf("unexpected product route %+v", f.row)
+	}
+	for i, link := range links {
+		if link[1] != f.ids[i] {
+			t.Fatal("rendered recommendation order changed")
+		}
+	}
+	return f.row
+}
+
+func TestProductRoute(t *testing.T) {
+	if isPackagingServiceConfigured() {
+		t.Fatal("optional HTTP dependency must be disabled")
+	}
+	var rows []productRouteObservation
+	for _, tc := range []struct {
+		name          string
+		count, failAt int
+	}{
+		{"zero", 0, 0}, {"one", 1, 0}, {"five", 5, 0},
+		{"recommendation_error", 0, 0}, {"detail_3_error", 5, 3},
+		{"detail_5_error", 5, 5}, {"primary_error", 0, 0},
+	} {
+		rows = append(rows, productRouteTrial(t, tc.name, tc.count, tc.failAt))
+	}
+	data, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("PRODUCT_ROUTE", string(data))
+}
