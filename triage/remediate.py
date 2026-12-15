@@ -212,7 +212,8 @@ def _window(logs: str) -> tuple[list[_Request], int, int, int, int]:
     return rows, matches + fallback, fallback, duplicates, invalid
 
 
-def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, sleep=time.sleep, span_from_since: bool = False) -> dict:
+def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, sleep=time.sleep, span_from_since: bool = False,
+            *, on_sample=None) -> dict:
     """What users see from `since` on: latency of the frontend's requests, HTTP 500s, checkout attempts and failures.
     Waits at least min_seconds, and up to max_seconds for two checkout attempts (the load generator orders rarely).
     span_from_since: report the window as starting at `since` (a window that began before the call), not at the call."""
@@ -253,6 +254,9 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
     out["resolved"] = bool(not out.get("observation_error") and len(rows) >= 30 and slow * 50 <= len(rows)
                            and succeeded and _errors(out) == 0 and _failed_orders(out) == 0
                            and order_p50 <= CHECKOUT_P50_LIMIT_MS)
+    if on_sample is not None and not out.get("observation_error") and rows:
+        # Preserve the final poll exactly. No extra Kubernetes request or merge with older polls.
+        on_sample(dict(out), tuple(rows), res.stdout)
     return out
 
 

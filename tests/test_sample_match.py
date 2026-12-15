@@ -1,0 +1,228 @@
+"""Match simulated monitor traffic to the exact responses the investigator could read."""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+from test_alert_receiver import Clock, alert, ar
+from test_failure_timing import ELAPSED, ok
+from test_frontend_failures import SECRET, done, text, trace
+
+from scripts.trajectory_review import prepare
+from triage import remediate, sample_match
+from triage.kube import KubeResult
+from triage.reviewer import digest, packet
+from triage.symptom_scope import MARKER
+from triage.trajectory import review
+
+
+def observe(*polls, sample=True):
+    calls = []
+
+    def fake(args, timeout):
+        calls.append(args)
+        rows = polls[len(calls) - 1]
+        return KubeResult(rows is not None, text(rows or []))
+
+    seconds = (len(polls) - 1) * 15
+    func = sample_match.observe if sample else remediate.observe
+    result = func(
+        SimpleNamespace(_run=fake),
+        "2026-01-02T00:00:00Z",
+        min_seconds=seconds,
+        max_seconds=seconds,
+        sleep=lambda _: None,
+    )
+    assert len(calls) == len(polls)
+    return result
+
+
+def data(stats, *pages, **options):
+    record = trace(*pages, **options)
+    prompt = MARKER + remediate.describe(stats, checkout=True)
+    record["before"] = stats
+    record["messages"].insert(0, {"role": "user", "content": prompt})
+    return record
+
+
+def test_only_final_successful_poll_contributes_and_tool_metadata_is_not_evidence():
+    first = [ok(0), ok(1)]
+    last = [ok(1), ok(1), ok(2, ms=10), done(3, **{ELAPSED: 230})]
+    stats, sample = observe(first, last)
+    assert stats == observe(first, last, sample=False)
+    assert stats["duplicate_requests"] == 1
+    record = data(stats, [*first, ok(1)], [ok(1), last[-1]])
+    record["tool_calls"][0]["result"]["data"] = text(last)
+    record["tool_calls"].reverse()
+    view = sample_match.inspect(record, sample)
+    assert view["record_digest"] == digest(record)
+    assert view["requests"] == 3 and view["unconfirmed"] == 1
+    assert view["matched"] == 2 and view["absent"] == 1
+    assert view["changed"] == view["unknown"] == 0
+    assert view["coverage"] == {
+        "orders": {"matched": 1, "total": 2},
+        "slow": {"matched": 2, "total": 2},
+        "http_5xx": {"matched": 1, "total": 1},
+    }
+    assert [(p["call"], p["visible_from"], p["matched"]) for p in view["pages"]] == [(2, 2, 1), (1, 3, 1)]
+    rendered = sample_match.markdown(view)
+    assert "| #2 | 2 | 1 | 1 |" in rendered and "未匹配无法证明" in rendered
+    with pytest.raises(TypeError):
+        json.dumps(sample)
+    for marker in (SECRET, "frontend-abc", "2026-", "/cart", "http.req", "token"):
+        assert marker not in json.dumps(view) + rendered + repr(sample)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"session": "changed"},
+        {"http.req.path": "/different"},
+        {"http.req.method": "GET"},
+        {"http.resp.status": 400},
+        {ELAPSED: 181},
+        {"timestamp": "2026-01-01T00:00:00.000000001Z"},
+    ],
+)
+def test_same_request_id_with_other_facts_is_not_a_match(fields):
+    stats, sample = observe([ok(1)])
+    other = ok(1, **fields)
+    view = sample_match.inspect(data(stats, [other]), sample)
+    assert view["changed"] == view["unconfirmed"] == 1 and view["matched"] == 0
+    for pages in (([other], [ok(1)]), ([ok(1)], [other])):
+        view = sample_match.inspect(data(stats, *pages), sample)
+        assert view["unknown"] == 1 and not view["matched"] and not view["changed"]
+
+
+def test_time_zone_duration_representation_and_repeated_pages_do_not_break_identity():
+    stats, sample = observe([ok(1)])
+    other = ok(1, timestamp="2026-01-01T08:00:00+08:00", ms="180.0")
+    view = sample_match.inspect(data(stats, [ok(1)], [other]), sample)
+    assert view["matched"] == 1 and not view["unconfirmed"]
+    assert not view["pages"][-1]["matched"]
+
+
+def test_equal_aggregates_do_not_prove_the_two_underlying_samples_agree():
+    stats, sample_a = observe([ok(1), ok(2)])
+    same, sample_b = observe([ok(3), ok(4)])
+    assert same == stats
+    record = data(stats, [ok(1), ok(2)])
+    assert sample_match.inspect(record, sample_a)["matched"] == 2
+    assert sample_match.inspect(record, sample_b)["absent"] == 2
+
+
+def test_incomplete_monitor_id_does_not_establish_absence():
+    partial = ok(11)
+    partial.pop("http.req.id")
+    stats, sample = observe([ok(1), partial])
+    view = sample_match.inspect(data(stats, [ok(1), ok(2)]), sample)
+    assert view["unknown"] == 1 and not view["absent"] and view["matched"] == 1
+
+
+def test_monitor_de_duplicates_can_still_disagree_about_end_time():
+    stats, sample = observe([ok(1), ok(1, end=1)])
+    assert stats["requests"] == 1 and stats["duplicate_requests"] == 1
+    view = sample_match.inspect(data(stats, [ok(1)]), sample)
+    assert view["unknown"] == 1 and not view["matched"]
+
+
+@pytest.mark.parametrize("last", [None, [], [ok(1, ms=-1)], [ok(2), ok(2, ms=400)]])
+def test_no_capture_from_a_prior_partial_empty_or_corrupt_poll(last):
+    first = [ok(1)]
+    stats, sample = observe(first, last)
+    assert sample is None and stats == observe(first, last, sample=False)
+
+
+def test_sample_check_failure_does_not_retry_live_observation(monkeypatch):
+    def fail(*_):
+        raise RuntimeError(SECRET)
+
+    monkeypatch.setattr(sample_match, "Sample", fail)
+    stats, sample = observe([ok(1)])
+    assert stats["requests"] == 1 and sample is None
+
+
+@pytest.mark.parametrize(
+    "problem", ["before", "user", "duplicate", "unlinked", "wrong_tool", "run_error", "missing"]
+)
+def test_only_the_rendered_sample_and_complete_investigation_are_eligible(problem, tmp_path):
+    stats, sample = observe([ok(1)])
+    record = data(stats, [ok(1)], previous=problem == "wrong_tool")
+    if problem == "before":
+        stats["seconds"] += 15
+    elif problem == "user":
+        record["messages"][0]["content"] += "?"
+    elif problem == "duplicate":
+        record["messages"].insert(0, record["messages"][0])
+    elif problem == "unlinked":
+        record["messages"][2]["tool_call_id"] = "other"
+    elif problem == "run_error":
+        record["error"] = "timeout"
+    elif problem == "missing":
+        sample = None
+    assert sample_match.inspect(record, sample) is None
+    with pytest.raises(ValueError, match="unavailable"):
+        sample_match.publish(tmp_path, record, sample)
+    assert not list(tmp_path.iterdir())
+
+
+def test_companion_report_is_keyed_to_the_original_result_and_cannot_overwrite_it(tmp_path):
+    stats, sample = observe([ok(1)])
+    record = data(stats, [ok(1)])
+    key = digest(record)
+    folder = sample_match.publish(tmp_path, record, sample)
+    assert folder == tmp_path / key and digest(record) == key
+    view = json.loads((folder / "sample.json").read_bytes())
+    assert view == sample_match.inspect(record, sample)
+    assert (folder / "sample.md").read_text(encoding="utf8") == sample_match.markdown(view)
+    with pytest.raises(FileExistsError):
+        sample_match.publish(tmp_path, record, sample)
+    assert list(tmp_path.iterdir()) == [folder]
+    with pytest.raises(ValueError, match="one investigation"):
+        src = tmp_path / "inputs"
+        src.mkdir()
+        (src / "incident.json").write_text(json.dumps(record), encoding="utf8")
+        prepare(src, tmp_path / "review", sample=sample)
+
+
+def test_alert_to_atomic_local_report_keeps_original_investigation_and_packet_intact(tmp_path):
+    clock = Clock()
+    stats, sample = observe([ok(1), ok(2)])
+    prompts = []
+
+    def chat(prompt, system):
+        prompts.append(prompt)
+        record = trace([ok(1), ok(3)])
+        answer = json.dumps({"root_causes": []})
+        record["messages"][-1]["content"] = answer
+        return {
+            "conversation_history": [{"role": "user", "content": prompt}, *record["messages"]],
+            "analysis": answer,
+            "tool_calls": record["tool_calls"],
+        }
+
+    receiver = ar.Receiver(
+        "local",
+        tmp_path,
+        ar.Gate(90, 3, clock),
+        lambda _: (stats, sample),
+        chat,
+        "system",
+        clock,
+        offline_review=True,
+    )
+    _, incident = receiver.handle({"alerts": [alert()]}, inline=True)
+    folder = tmp_path / incident
+    record = json.loads((folder / "incident.json").read_bytes())
+    assert prompts == [record["prompt"]] and SECRET not in prompts[0]
+    assert record["observed"] == stats and "sample" not in record
+    assert SECRET not in (tmp_path / "events.jsonl").read_text(encoding="utf8")
+    local = folder / "review/local"
+    (ticket,) = json.loads((local / "index.json").read_bytes())
+    view = json.loads((local / ticket / "sample.json").read_bytes())
+    assert view["matched"] == view["unconfirmed"] == view["absent"] == 1
+    assert view["record_digest"] == digest(record)
+    assert SECRET not in (local / "sample.md").read_text(encoding="utf8")
+    assert json.loads((folder / "review/packets" / (ticket + ".json")).read_bytes()) == packet(
+        review(record), ticket
+    )

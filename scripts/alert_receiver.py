@@ -60,6 +60,8 @@ MAX_WEBHOOK_BYTES = 1 << 20
 # 37.41M ~ 7.9 yuan. An estimate for the report; the console is the reference.
 CNY_PER_M_TOKENS = 0.21
 TOKEN_FIELDS = ("prompt_tokens", "completion_tokens", "cached_tokens", "total_tokens")
+# The optional request sample is opaque to the receiver and lives only in this investigation.
+Observation = dict | tuple[dict, object | None]
 
 
 def utc(ts: float) -> str:
@@ -464,7 +466,7 @@ def _validate_payload(payload: dict) -> None:
 class Receiver:
     """chat=None: record-only mode (no agent is called)."""
 
-    def __init__(self, cluster: str, out: Path, gate: Gate, observe: Callable[[str], dict],
+    def __init__(self, cluster: str, out: Path, gate: Gate, observe: Callable[[str], Observation],
                  chat: Callable[[str, str], dict] | None, system_prompt: str, clock: Callable[[], float] = time.time,
                  *, offline_review: bool = False):
         self.offline_review = offline_review
@@ -575,8 +577,14 @@ class Receiver:
         if self.chat is None:
             rec["record_only"] = True
         started = self.clock()
+        sample = None
         try:
-            rec["observed"] = self.observe(utc(started - OBSERVE_SECONDS))
+            measurement = self.observe(utc(started - OBSERVE_SECONDS))
+            if isinstance(measurement, tuple):
+                measurement, sample = measurement
+            if not isinstance(measurement, dict):
+                raise TypeError("invalid observation")
+            rec["observed"] = measurement
             rec["prompt"] = build_prompt(alerts, rec["observed"])
             rec["started_at"] = utc(self.clock())
             if self.chat is None:
@@ -607,14 +615,16 @@ class Receiver:
             try:
                 from scripts.trajectory_review import publish_incident
 
-                rec["review_status"] = publish_incident(self.out / incident)
+                rec["review_status"] = (
+                    publish_incident(folder, sample=sample) if sample is not None else publish_incident(folder)
+                )
             except Exception as exc:
                 rec["review_status"] = "failed"
                 print(f"offline evidence export failed ({type(exc).__name__})", file=sys.stderr)
         return rec
 
 
-def kubectl_observe(kubeconfig: str) -> Callable[[str], dict]:
+def kubectl_observe(kubeconfig: str, *, match_sample: bool = False) -> Callable[[str], Observation]:
     """triage.remediate.observe over the read-only account: it only reads the frontend's logs."""
 
     class _Logs:
@@ -623,7 +633,13 @@ def kubectl_observe(kubeconfig: str) -> Callable[[str], dict]:
         def _run(self, args, timeout):
             return self.k.run(args, timeout=timeout)
 
-    return lambda since: remediate.observe(_Logs(), since, min_seconds=15, max_seconds=90, span_from_since=True)
+    if match_sample:
+        from triage import sample_match
+
+        observe = sample_match.observe
+    else:
+        observe = remediate.observe
+    return lambda since: observe(_Logs(), since, min_seconds=15, max_seconds=90, span_from_since=True)
 
 
 def holmes_chat(url: str, timeout: float) -> Callable[[str, str], dict]:
@@ -720,8 +736,9 @@ def main() -> int:
         sys.exit(f"missing {args.kubeconfig} (scripts/Start-AlertTriage.ps1 mints it)")
     system_prompt = (REPO / "holmes" / "prompts" / "system-v3.md").read_text(encoding="utf-8")
     chat = None if args.record_only else holmes_chat(args.holmes_url, args.timeout)
+    observe = kubectl_observe(args.kubeconfig, match_sample=args.offline_review and not args.record_only)
     receiver = Receiver(args.cluster, Path(args.out), Gate(args.quiet, args.daily_cap),
-                        kubectl_observe(args.kubeconfig), chat, system_prompt, offline_review=args.offline_review)
+                        observe, chat, system_prompt, offline_review=args.offline_review)
     receiver.log("receiver_start", keys=[], holmes=args.holmes_url, record_only=args.record_only,
                  quiet_s=args.quiet, daily_cap=args.daily_cap)
     ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(receiver)).serve_forever()
