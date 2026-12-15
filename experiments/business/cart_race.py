@@ -64,11 +64,11 @@ def install(root: Path):
         shutil.copyfile(upstream.HERE / "overlay" / item, folder / "cartstore" / item)
 
 
-def _post(port, session, *, quantity=None):
+def _post(port, session, *, quantity=None, product=DEFAULT_PRODUCT):
     """Place one local request. Never follow the add redirect or retry a transaction."""
     adding = quantity is not None
     path = ADD[1] if adding else ORDER[1]
-    form = {"product_id": DEFAULT_PRODUCT, "quantity": quantity} if adding else _checkout_form()
+    form = {"product_id": product, "quantity": quantity} if adding else _checkout_form()
     headers = {
         "Cookie": f"shop_session-id={session}; shop_currency=USD",
         "Content-Type": "application/x-www-form-urlencoded",

@@ -222,3 +222,45 @@ def test_failed_task_disarms_control(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError):
         j._request(tmp_path, None, "http://127.0.0.1:12000", "checkout", "Jview")
     assert not control.exists()
+
+
+@pytest.mark.parametrize("arm", j.FAILURES)
+@pytest.mark.parametrize("start", j.STARTS)
+def test_prior_items_and_failure_stage_are_independent(monkeypatch, arm, start):
+    raw, front, rpc, remaining = capture(arm)
+    rpc[0]["lines"] = int(any(start))
+    cart = [start[0] + (0 if arm == "before_write" else 2), start[1]]
+    until = next(i for i, e in enumerate(rpc) if e.get("kind") == "charge")
+    assert rpc[until - 1]["method"] == "cartservice.GetCart"
+    rpc[until - 1]["lines"] = sum(q > 0 for q in cart)
+    rpc[until] = money("charge", 200 + sum(cart) * 517)
+    lines = []
+    for sku, n in reversed(list(zip(("0PUK6V6EV0", "OLJCESPC7Z"), cart))):
+        if n:
+            lines.extend([money("order_unit", 517), {"kind": "order_quantity", "product": sku, "quantity": n}])
+    rpc[until + 3 : -2] = lines
+    row = trial(monkeypatch, arm, raw=(raw, front, rpc, remaining), basket=start)
+    assert row["before"] == list(start) and row["order"]["items"] == cart
+    assert "previous" not in row and row["order"]["charge_cents"] == 200 + 517 * sum(cart)
+    if lines:
+        rpc[-3]["product"] = "not-captured"
+        with pytest.raises(ValueError):
+            trial(monkeypatch, arm, raw=(raw, front, rpc, remaining), basket=start)
+
+
+def test_matrix_never_substitutes_order_line_count_for_quantity():
+    item = {"kind": "order_quantity", "product": "0PUK6V6EV0", "quantity": 2}
+    rpc = [
+        money("charge", 2268),
+        money("order_unit", 517),
+        item,
+        money("order_unit", 517),
+        dict(item),
+        money("order_shipping", 200),
+    ]
+    with pytest.raises(ValueError, match="duplicate"):
+        j._receipt(rpc)
+    assert len(j._cases("as_is", True)) == 9
+    assert len(j._cases("as_is", False)) + len(j._cases("reject_empty", False)) == 19
+    with pytest.raises(ValueError):
+        j._trial(None, None, None, "reject_empty", "before_write", basket=(0, 0))

@@ -108,16 +108,18 @@ def _lines(path, offset):
         return [parse_object(line) for line in stream if line.startswith(b"{")]
 
 
-def _request(root, python, origin, task, arm, *, stop=False, previous=False):
+def _request(root, python, origin, task, arm, *, stop=False, initial=None):
     control, events, front = root / "probe.control", root / "events.jsonl", root / "front.log"
     session = "b05e0001" + str(uuid.uuid4())[8:]
     host, port = _target(origin, True)
     if host != "127.0.0.1" or port < 1024:
         raise ValueError("expected a temporary loopback frontend")
-    if previous:
-        cart_race._post(port, session, quantity=1)
-        if post_order._read_cart(port, session) != [("OLJCESPC7Z", 1)]:
-            raise ValueError("earlier basket did not persist")
+    if initial is not None:
+        expected = [(sku, qty) for sku, qty in zip((_CURRENT, _EARLIER), initial) if qty]
+        for sku, qty in expected:
+            cart_race._post(port, session, quantity=qty, product=sku)
+        if post_order._read_cart(port, session) != expected:
+            raise ValueError("initial basket mismatch")
     mark, position = events.stat().st_size, front.stat().st_size
     if arm:
         control.write_text(f"{arm} {int(time.time())}", encoding="ascii")
@@ -256,36 +258,34 @@ def _rpc(events):
 
 
 def _receipt(events):
-    """Read the checkout result independently of the HTTP response and fault selection."""
-    values = {}
-    for event in events:
-        kind = event.get("kind")
-        if kind is None or kind in ("catalog", "shipping"):
-            continue
-        if kind in values:
-            raise ValueError("multiple items, orders or charges")
-        if kind == "order_quantity":
-            qty = event["quantity"]
-            if type(qty) is not int or qty <= 0:
-                raise ValueError("invalid receipt quantity")
-            values[kind] = qty
-            values["item"] = {_CURRENT: "requested", _EARLIER: "earlier"}[event["product"]]
-        else:
-            values[kind] = cents(event)
-    if not values:
+    """Read labeled lines, prices and actual charge without looking at the fault selected."""
+    items = [0, 0]
+    details = [
+        r for r in events if r.get("kind") in ("charge", "order_unit", "order_quantity", "order_shipping")
+    ]
+    if not details:
         return None
-    keys = {"charge", "order_shipping"}
-    if values.keys() not in (keys, keys | {"order_unit", "order_quantity", "item"}):
-        raise ValueError("incomplete receipt")
-    qty = values.get("order_quantity", 0)
-    if values["charge"] != values["order_shipping"] + qty * values.get("order_unit", 0):
+    if (
+        len(details) < 2
+        or len(details) % 2
+        or details[0]["kind"] != "charge"
+        or details[-1]["kind"] != "order_shipping"
+    ):
+        raise ValueError("unmatched receipt or charge")
+    charge, shipping = cents(details[0]), cents(details[-1])
+    total = shipping
+    for unit, line in zip(details[1:-1:2], details[2:-1:2]):
+        if unit["kind"] != "order_unit" or line["kind"] != "order_quantity":
+            raise ValueError("missing item detail")
+        qty = line.get("quantity")
+        sku = (_CURRENT, _EARLIER).index(line.get("product"))
+        if type(qty) is not int or qty <= 0 or items[sku] or cents(unit) != 517:
+            raise ValueError("invalid or duplicate receipt item")
+        items[sku] = qty
+        total += qty * cents(unit)
+    if total != charge:
         raise ValueError("total does not match the receipt")
-    return {
-        "item": values.get("item"),
-        "units": qty,
-        "shipping_cents": values["order_shipping"],
-        "charge_cents": values["charge"],
-    }
+    return {"items": items, "shipping_cents": shipping, "charge_cents": charge}
 
 
 def _verify_actions(front, client, server, task, arm, stop, reject, previous):
@@ -315,22 +315,24 @@ def _verify_actions(front, client, server, task, arm, stop, reject, previous):
     return submitted, submitted and not refused
 
 
-def _verify_outcome(events, remaining, arm, submitted, accepted, previous):
+def _verify_outcome(events, remaining, arm, submitted, accepted, initial):
     """Fail a trial on an unmatched fault, missing order proof or unexplained side effect."""
     rpc = _rpc(events)
     receipt = _receipt(events)
     committed = arm != "before_write"
-    units = 2 if committed else int(previous)
+    items = [initial[0] + (2 if committed else 0), initial[1]]
+    lines = sum(bool(n) for n in items)
+    units = sum(items)
     get = "cartservice.GetCart"
-    expected = [(get, "OK", int(previous))]
+    expected = [(get, "OK", sum(bool(n) for n in initial))]
     if committed:
         expected.append(("cartservice.AddItem", "OK", None))
     if arm in _MARKER:
         expected.append((_MARKER[arm], "OK" if arm == "view_wait" else "Unavailable", None))
     if arm in ("view_wait", "normal"):
-        expected.append((get, "OK", 1))
+        expected.append((get, "OK", lines))
     if submitted:
-        expected.append((get, "OK", int(units > 0)))
+        expected.append((get, "OK", lines))
     if accepted:
         expected.extend(
             [
@@ -341,11 +343,8 @@ def _verify_outcome(events, remaining, arm, submitted, accepted, previous):
         )
     if rpc != expected:
         raise ValueError("inconsistent fixture sequence")
-    item = "requested" if committed else "earlier" if previous else None
     if receipt != (
-        {"item": item, "units": units, "shipping_cents": 200, "charge_cents": 200 + 517 * units}
-        if accepted
-        else None
+        {"items": items, "shipping_cents": 200, "charge_cents": 200 + 517 * units} if accepted else None
     ):
         raise ValueError("unexpected charge or order contents")
     if remaining != (0 if accepted else units):
@@ -358,12 +357,15 @@ def _verify_outcome(events, remaining, arm, submitted, accepted, previous):
     return receipt, cart
 
 
-def _trial(root, python, origin, variant, arm, *, stop=False, previous=False, task="checkout"):
+def _trial(root, python, origin, variant, arm, *, stop=False, previous=False, task="checkout", basket=None):
+    if basket is not None and (
+        previous or stop or variant != "as_is" or task != "checkout" or basket not in STARTS
+    ):
+        raise ValueError("invalid matched-basket trial")
+    initial = basket if basket is not None else (0, 1) if previous else None
     if previous and arm != "before_write":
         raise ValueError("the older item is a negative control for failed writes")
-    raw, front, events, remaining = _request(
-        root, python, origin, task, ARMS[arm], stop=stop, previous=previous
-    )
+    raw, front, events, remaining = _request(root, python, origin, task, ARMS[arm], stop=stop, initial=initial)
     client, server = _generator(raw), _http(front)
     total = _duration(raw["total_ms"])
     if max(r["ms"] for r in client) > total + 1:
@@ -371,11 +373,14 @@ def _trial(root, python, origin, variant, arm, *, stop=False, previous=False, ta
     submitted, accepted = _verify_actions(
         front, client, server, task, arm, stop, variant == "reject_empty", previous
     )
-    receipt, cart = _verify_outcome(events, remaining, arm, submitted, accepted, previous)
+    receipt, cart = _verify_outcome(events, remaining, arm, submitted, accepted, initial or (0, 0))
+    if receipt is not None and basket is None:
+        a, b = receipt.pop("items")
+        receipt.update(item="requested" if a else ("earlier" if b else None), units=a + b)
     return {
         "case": arm,
         "policy": "stop_after_error" if stop else variant,
-        "previous": previous,
+        **({"previous": previous} if basket is None else {"before": list(basket)}),
         "task": task,
         "client": client,
         "frontend": server,
@@ -387,25 +392,33 @@ def _trial(root, python, origin, variant, arm, *, stop=False, previous=False, ta
     }
 
 
-def run(source, python, repeats):
+STARTS = ((0, 0), (2, 0), (0, 2))
+FAILURES = ("before_write", "after_write", "view_failure")
+
+
+def _cases(variant, matrix):
+    if matrix:
+        return [(arm, {"basket": start}) for start in STARTS for arm in FAILURES]
+    stops = [False, True] if variant == "as_is" else [False]
+    cases = [(arm, {"stop": stop}) for stop in stops for arm in ARMS]
+    cases.append(("before_write", {"previous": True}))
+    if variant == "as_is":
+        cases.append(("before_write", {"previous": True, "stop": True}))
+        cases.append(("view_failure", {"task": "addToCart"}))
+    return cases
+
+
+def run(source, python, repeats, *, matrix=False):
     if not 1 <= repeats <= 10 or not python.is_file():
         raise ValueError("supply a local Locust interpreter and 1 to 10 repeats")
     runs = []
-    for variant in ("as_is", "reject_empty"):
+    for variant in ("as_is",) if matrix else ("as_is", "reject_empty"):
         with TemporaryDirectory(prefix="journey-") as tmp:
             root = Path(tmp) / "lab"
             upstream.copy_sources(root, source)
             _prepare(source, root)
             runtime.offline_build(root, journey=variant)
-            cases = [
-                (arm, {"stop": stop})
-                for stop in ([False, True] if variant == "as_is" else [False])
-                for arm in ARMS
-            ]
-            cases.append(("before_write", {"previous": True}))
-            if variant == "as_is":
-                cases.append(("before_write", {"previous": True, "stop": True}))
-                cases.append(("view_failure", {"task": "addToCart"}))
+            cases = _cases(variant, matrix)
             with runtime.services(root, root / "probe.control", root / "events.jsonl", amounts=True) as url:
                 _trial(root, python, url, variant, "normal")
                 for i in range(1, repeats + 1):
@@ -414,7 +427,7 @@ def run(source, python, repeats):
                     cases.reverse()
                 _trial(root, python, url, variant, "normal")
     return {
-        "schema": "checkout-journey-v2",
+        "schema": "checkout-baskets-v1" if matrix else "checkout-journey-v2",
         "upstream": upstream.REVISION,
         "locustfile_sha256": journey_client.SCRIPT,
         "requirements_sha256": journey_client.LOCK,
@@ -429,10 +442,13 @@ def main():
     parser.add_argument("--client-python", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--matrix", action="store_true", help="vary the prior items and failure stage independently"
+    )
     args = parser.parse_args()
     if args.out.exists() or not args.out.parent.is_dir():
         parser.error("choose a new file in an existing directory")
-    data = run(args.source.absolute(), args.client_python.absolute(), args.repeats)
+    data = run(args.source.absolute(), args.client_python.absolute(), args.repeats, matrix=args.matrix)
     _write(args.out, data)
     print(f"verified {len(data['trials'])} synthetic visits")
 
