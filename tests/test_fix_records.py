@@ -34,6 +34,10 @@ def test_every_learning_scenario_has_a_describable_fix_and_the_node_comes_last()
 
 
 def test_fix_record_end_to_end_on_a_simulated_cluster(tmp_path, monkeypatch):
+    # This test disables dotenv and must run even as the first test in an empty environment.
+    monkeypatch.setenv("ADMIN_CONTEXT", "offline")
+    monkeypatch.setenv("ADMIN_KUBECONFIG", str(tmp_path / "unused"))
+    monkeypatch.setenv("LAB_K8S_DIR", str(tmp_path))
     sim = Sim()
     observe = remediate.observe
     monkeypatch.setattr(remediate, "observe", lambda lc, since, **kw: observe(lc, since, **{**kw, "sleep": lambda s: None, "min_seconds": 0}))

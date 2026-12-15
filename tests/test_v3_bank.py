@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -223,11 +225,21 @@ def test_v3_user_prompt_asks_to_commit_and_check_every_symptom():
 
 
 def test_system_v3_differs_from_holmes_only_in_the_hedging_lines():
-    try:
-        import holmes.plugins.prompts as prompts
-    except ImportError:
-        pytest.skip("HolmesGPT is not installed here (it is in the runner image)")
-    template = (Path(prompts.__file__).parent / "generic_ask.jinja2").read_text(encoding="utf-8")
+    # CI can use the genuine 15 KB prompt without installing HolmesGPT or importing model clients.
+    if supplied := os.environ.get("HOLMES_ASK_TEMPLATE"):
+        data = Path(supplied).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == "f8eec5ff3482e7cf06d9563c42abff2f18b217de936601145bf6688938c23be8", (
+            "template differs from HolmesGPT 27c623e; review the runner pin and prompt together"
+        )
+        template = data.decode("utf-8")
+    else:
+        try:
+            import holmes.plugins.prompts as prompts
+        except ModuleNotFoundError as exc:
+            if exc.name not in ("holmes", "holmes.plugins", "holmes.plugins.prompts"):
+                raise
+            pytest.skip("supply HOLMES_ASK_TEMPLATE from the pinned runner revision or use the HolmesGPT image")
+        template = (Path(prompts.__file__).parent / "generic_ask.jinja2").read_text(encoding="utf-8")
     blocks = re.findall(r"\{% if (general_instructions_enabled|style_guide_enabled) %\}\n(.*?)\{% endif %\}", template, flags=re.S)
     original = [ln for _, b in blocks for ln in b.splitlines() if ln.strip()]
     ours = [ln for ln in (REPO / "holmes" / "prompts" / "system-v3.md").read_text(encoding="utf-8").splitlines() if ln.strip()]

@@ -33,15 +33,31 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        config: [bare, example]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
           cache: pip
-      - run: pip install -r requirements.txt
-      - run: cp .env.example .env
-      - run: python -m pytest
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Prepare the runner's pinned prompt for offline comparison
+        run: |
+          ref=$(sed -n 's/^ARG HOLMES_REF=//p' docker/runner.Dockerfile)
+          [[ "$ref" =~ ^[0-9a-f]{7,40}$ ]]
+          curl -fsSL --retry 3 --max-time 30 \
+            "https://raw.githubusercontent.com/HolmesGPT/holmesgpt/$ref/holmes/plugins/prompts/generic_ask.jinja2" \
+            -o "$RUNNER_TEMP/generic_ask.jinja2"
+      - if: matrix.config == 'example'
+        run: cp .env.example .env
+      - run: python -m pytest -rs
+        env:
+          HOLMES_ASK_TEMPLATE: ${{ runner.temp }}/generic_ask.jinja2
 
   image:
     needs: [lint, test]

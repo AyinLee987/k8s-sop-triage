@@ -3,6 +3,7 @@ against the kinds of arguments a real model might send."""
 import importlib.util
 import itertools
 import json
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -16,19 +17,24 @@ from triage.tools import ReadOnlyTools, Trace
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def load_script():
+def load_script(tmp_path):
     spec = importlib.util.spec_from_file_location("dry_run_llm", ROOT / "scripts" / "dry_run_llm.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    # runner.load_dotenv captures the original repo path at import time. Setting mod.REPO alone
+    # would still load the developer's credentials and leak variables into unrelated tests.
+    mod.REPO = tmp_path
+    mod.load_dotenv = partial(mod.load_dotenv, tmp_path / ".env")
     return mod
 
 
 def test_dry_run_script_end_to_end_with_faked_model(monkeypatch, tmp_path, capsys):
-    mod = load_script()
+    mod = load_script(tmp_path)
     monkeypatch.setenv("LLM_API_KEY", "dummy")
+    monkeypatch.delenv("PRICE_INPUT_PER_M", raising=False)
+    monkeypatch.delenv("PRICE_OUTPUT_PER_M", raising=False)
     preflight = [ChatResult("ok"), ChatResult("", [{"id": "1", "name": "ping", "arguments": {"x": "hello"}}])]
     monkeypatch.setattr(mod, "LLMClient", lambda: FakeLLM(list(preflight)))
-    monkeypatch.setattr(mod, "REPO", tmp_path)
     monkeypatch.setattr("sys.argv", ["dry_run_llm.py", "--arms", "rule", "--scenario", "R06,R05,G-api_probe-02"])
     assert mod.main() == 0
     out = capsys.readouterr().out
@@ -38,8 +44,8 @@ def test_dry_run_script_end_to_end_with_faked_model(monkeypatch, tmp_path, capsy
     assert len(recs) == 3 and all(r["dry_run"] and r["grade"]["correct"] for r in recs)
 
 
-def test_dry_run_script_stops_when_model_cannot_call_tools(monkeypatch, capsys):
-    mod = load_script()
+def test_dry_run_script_stops_when_model_cannot_call_tools(monkeypatch, tmp_path, capsys):
+    mod = load_script(tmp_path)
     monkeypatch.setenv("LLM_API_KEY", "dummy")
     monkeypatch.setattr(mod, "LLMClient", lambda: FakeLLM([ChatResult("ok"), ChatResult("我不会调用工具")]))
     monkeypatch.setattr("sys.argv", ["dry_run_llm.py"])

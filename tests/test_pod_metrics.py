@@ -1,6 +1,7 @@
 """The metrics table the agent can ask for: read from canned kubelet output, no cluster and no token involved."""
 import sys
 
+import pytest
 import yaml
 
 from triage.lifecycle import REPO
@@ -101,18 +102,21 @@ def test_end_to_end_with_a_fake_kubelet_never_prints_the_token(monkeypatch, caps
     assert pm.main() == 1 and "SECRET" not in capsys.readouterr().out
 
 
-def test_the_only_argument_reaches_the_shell_as_digits_and_the_account_can_only_read_node_metrics():
+def test_the_only_argument_reaches_the_shell_as_digits():
     ts = yaml.safe_load((REPO / "holmes" / "toolsets-metrics.yaml").read_text(encoding="utf-8"))["toolsets"]["boutique/metrics"]
     (tool,) = ts["tools"]
     cmd = tool["command"]
     assert cmd.count("{{") == 1 and "{{ window_seconds | default(15) | int }}" in cmd and "$" not in cmd
     assert list(tool["parameters"]) == ["window_seconds"] and tool["parameters"]["window_seconds"]["required"] is False
-    jinja2 = __import__("pytest").importorskip("jinja2")
+    jinja2 = pytest.importorskip("jinja2", reason="rendering the real tool template needs requirements-dev.txt")
     render = lambda **kw: jinja2.Template(cmd).render(**kw)  # noqa: E731
     assert render() == "python /work/scripts/pod_metrics.py --window 15" and render(window_seconds=30).endswith("--window 30")
     for hostile in ("15; rm -rf /", "$(cat /work/.env)", "`id`", "20 && curl x", "'; kubectl delete ns boutique #", "--namespace kube-system"):
         tail = render(window_seconds=hostile).split("--window ")[1]
         assert tail.lstrip("-").isdigit(), (hostile, tail)
+
+
+def test_the_account_can_only_read_node_metrics_and_metrics_remain_opt_in():
     docs = list(yaml.safe_load_all((REPO / "k8s" / "rbac-metrics.yaml").read_text(encoding="utf-8")))
     role = next(d for d in docs if d["kind"] == "ClusterRole")
     assert role["rules"] == [{"apiGroups": [""], "resources": ["nodes/metrics"], "verbs": ["get"]}]
