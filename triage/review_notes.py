@@ -1,6 +1,8 @@
 """Private diagnostics shared by the local review folder and the retrospective viewer."""
 
 from triage import (
+    cart_followup,
+    cart_followup_note,
     cart_scope,
     catalog_scope,
     clock_evidence,
@@ -29,6 +31,7 @@ RENDER = {
     "clocks": clock_evidence.markdown,
     "recommendation": recommendation_review.markdown,
     "cart": cart_scope.markdown,
+    "followup": cart_followup_note.markdown,
     "currency": currency_timing.markdown,
     "arguments": log_arguments.markdown,
     "assertions": log_assertions.markdown,
@@ -51,6 +54,7 @@ def collect(raw, trace):
         "clocks": clock_evidence.inspect(raw, trace),
         "recommendation": recommendation_review.inspect(raw, trace),
         "cart": cart_scope.inspect(raw, trace),
+        "followup": cart_followup.inspect(raw, trace),
         "currency": currency_timing.inspect(raw, trace),
         "arguments": log_arguments.inspect(raw, trace),
         "assertions": log_assertions.inspect(raw, trace),
