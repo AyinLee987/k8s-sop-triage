@@ -7,6 +7,7 @@ from triage import (
     log_stages,
     monitor_alignment,
     population,
+    query_review,
     reply_review,
     review_notes,
     visible_claims,
@@ -385,9 +386,31 @@ def _audit(raw):
     return result
 
 
-def extend(raw, trace, findings, *, include_audit=False):
+def _query_issue(group):
+    issues, later = group["issues"], group["later"]
+    cards = []
+    for row in issues:
+        text = query_review.TITLES[row["category"]] + "。"
+        if not row["args_valid"]:
+            text += "请求参数无法解析为唯一有效的 JSON 对象。"
+        cards.append({**_card(row["call"], "查询待核对", text), "query_issue": True})
+    if later:
+        field = "jq 表达式" if later["field"] == "jq_expr" else "表格列定义"
+        cards.append(_card(later["call"], "后续对照", f"只改动 {field}，返回 {later['count']} 项。"))
+        detail = f"仅 {field}参数改变，实际匹配的对象可能不同。第 {later['visible_from']} 轮才看到后续结果。"
+        focus = later["visible_from"]
+    else:
+        detail = "外层标记为成功，查询正文另有提示。"
+        focus = issues[0]["visible_from"]
+    info = _item("query_compare" if later else "query_" + issues[0]["category"], focus, detail, cards)
+    return {**info, "query_count": len(issues)}
+
+
+def extend(raw, trace, findings, *, include_audit=False, include_queries=False):
     """Only pass locally generated labels, numbers and fixed suggestions to the offline page."""
     notes = review_notes.collect(raw, trace)
+    if include_queries and notes["queries"]:
+        findings.extend(_query_issue(group) for group in notes["queries"]["groups"])
     if data := notes["replies"]:
         for row in data["rows"]:
             findings.append(

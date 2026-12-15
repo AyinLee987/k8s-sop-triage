@@ -6,6 +6,8 @@
 
 单份记录也会[核对回包与请求](TOOL_REPLIES.md)。有冲突时在 `local/replies.md` 核对每次发出和可见的轮次。
 
+[Kubernetes 查询复核](QUERY_REVIEW.md)区分空列表与查询报错，在本地 local/queries.md 列出可核对的后续调用。外层工具状态和原评分保持不变。
+
 ## 离线运行
 
 从仓库根目录使用 Python 3.10 以上版本。输出必须是新目录，建议放在仓库外。

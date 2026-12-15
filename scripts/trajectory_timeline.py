@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.review_worker import validate_trace
 from scripts.trajectory_cost import DEFAULT, sources
-from triage import reply_review, timeline_notes
+from triage import query_review, reply_review, timeline_notes
 from triage.holmes_io import read_response
 from triage.log_window import GUIDE as WINDOW_GUIDE
 from triage.log_window import audit
@@ -22,7 +22,7 @@ TEMPLATE = Path(__file__).with_suffix(".html")
 MARKER = "<!--TRACE_DATA-->"
 
 
-def collect(src, *, include_audit=False):
+def collect(src, *, include_audit=False, include_queries=False):
     rows = []
     for file in sources(src):
         raw = read_response(file)
@@ -39,13 +39,32 @@ def collect(src, *, include_audit=False):
         row = {"name": file.stem, **{k: trace[k] for k in ("turns", "events", "state", "findings")}}
         # Local annotations only. Do not silently extend the protocol or grant editing rights.
         row["findings"] = [dict(f) for f in (*row["findings"], *windows["findings"])]
-        row["empty"] = timeline_notes.extend(raw, trace, row["findings"], include_audit=include_audit)
+        row["empty"] = timeline_notes.extend(
+            raw, trace, row["findings"], include_audit=include_audit, include_queries=include_queries
+        )
+        if include_queries:
+            # A returned list and stderr were visible from the original reply. Do not
+            # expose later comparisons, derived error categories, or the query itself.
+            row["query_facts"] = {
+                str(q["call"]): {"count": q["count"], "stderr": q["category"] in query_review.TITLES}
+                for q in query_review.assess(raw, trace)
+                if "count" in q
+            }
         row["window_state"] = windows["state"]
         rows.append(row)
     guide = {**GUIDE, **WINDOW_GUIDE, **timeline_notes.GUIDE}
     if any(item["code"] == "tool_reply" for row in rows for item in row["findings"]):
         guide["tool_reply"] = (reply_review.TITLE, reply_review.ADVICE)
-    return {"runs": rows, "guide": guide, "audit": include_audit}
+    result = {"runs": rows, "guide": guide, "audit": include_audit}
+    if include_queries:
+        result["queries"] = True
+        guide["query_compare"] = (
+            "查询报错后的单参数对照",
+            "后续返回了内容。表达式含义和当时的资源状态仍可能不同，不能证明原问题已经查清。",
+        )
+        for key, title in query_review.TITLES.items():
+            guide["query_" + key] = (title, query_review.ADVICE[key])
+    return result
 
 
 def render(data):
@@ -56,10 +75,10 @@ def render(data):
     return page.replace(MARKER, payload.replace("<", r"\u003c"))
 
 
-def build(src, out, *, include_audit=False):
+def build(src, out, *, include_audit=False, include_queries=False):
     if out.suffix.lower() != ".html":
         raise ValueError("expected an HTML destination")
-    data = collect(src, include_audit=include_audit)
+    data = collect(src, include_audit=include_audit, include_queries=include_queries)
     html = render(data)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("x", encoding="utf-8", newline="\n") as f:
@@ -78,9 +97,13 @@ def main():
     parser.add_argument(
         "--monitor-audit", action="store_true", help="include private retrospective window comparisons"
     )
+    parser.add_argument(
+        "--query-review", action="store_true", help="include a focused view of query errors and later controls"
+    )
     args = parser.parse_args()
     try:
-        print(json.dumps(build(args.source, args.out, include_audit=args.monitor_audit)))
+        summary = build(args.source, args.out, include_audit=args.monitor_audit, include_queries=args.query_review)
+        print(json.dumps(summary))
     except (TypeError, ValueError, OSError, RecursionError) as exc:
         parser.exit(2, f"Could not build timeline ({type(exc).__name__}). Check inputs and use a fresh path.\n")
 

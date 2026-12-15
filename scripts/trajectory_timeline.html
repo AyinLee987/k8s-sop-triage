@@ -118,7 +118,7 @@ footer{border-top:1px solid var(--edge);padding-top:13px;color:var(--muted);font
 <div class="toolbar">
   <label>调查记录<select id="run"></select></label>
   <label class="grow" id="issueLabel">核查与对照<select id="issue"></select></label>
-  <div role="group" aria-label="展示范围" class="modes"><button id="after" aria-pressed="true">事后对照</button><button id="during" aria-pressed="false">逐轮回放</button></div>
+  <div role="group" aria-label="展示范围" class="modes"><button id="after" aria-pressed="true">事后对照</button><button id="queries" hidden aria-pressed="false">查询核对</button><button id="during" aria-pressed="false">逐轮回放</button></div>
 </div>
 <section id="analysis" class="panel" aria-live="polite">
   <h2 id="finding"></h2><p id="context"></p>
@@ -156,7 +156,12 @@ footer{border-top:1px solid var(--edge);padding-top:13px;color:var(--muted);font
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const {runs,guide,audit} = JSON.parse($("data").textContent);
+const {runs,guide,audit,queries} = JSON.parse($("data").textContent);
+const queryItems = r => r.findings.filter(f=>f.query_count);
+const queryRows = runs.filter(r=>queryItems(r).length);
+const queryMode = Boolean(queries && queryRows.length);
+let focused = false;
+$("queries").hidden = !queryMode;
 if(audit) $("sourceHint").textContent="含后台时段复盘 · 未加载人工评分";
 const tool = {fetch_pod_logs:"容器日志",fetch_skill:"操作手册",kubernetes_tabular_query:"资源列表",
   kubernetes_jq_query:"资源字段",kubernetes_count:"资源计数",boutique_pod_metrics:"Pod 指标",TodoWrite:"调查计划",unknown:"未知工具"};
@@ -188,6 +193,11 @@ const sorted = r => [...r.findings].sort((a,b)=>priority(r,a)-priority(r,b));
 const refs = f => f.calls.map(n=>"#"+n).join("、");
 const hits = r => r.events.filter(e=>e.retry_call).length;
 function label(r){
+  if (focused) {
+    const items = queryItems(r);
+    const comparisons = items.filter(f=>f.code==="query_compare").length;
+    return items.reduce((n,f)=>n+f.query_count,0)+" 次待核对"+(comparisons ? " · "+comparisons+" 组对照" : "");
+  }
   if (hits(r)) return "有单参数对照";
   if (r.findings.some(f=>f.code==="wider_window_control")) return "有时间窗对照";
   if (r.findings.some(f=>f.draft_field)) return "可核对文字草稿";
@@ -205,6 +215,11 @@ function describe(e, returned){
   const page = returned && run.empty.find(p=>p.call===e.call);
   if (returned) {
     fields.push(statusText[e.status]);
+    const observed=run.query_facts?.[e.call];
+    if(observed){
+      fields.push("列表 "+observed.count+" 项",observed.stderr?"stderr 有内容":"stderr 为空");
+      if(observed.stderr) row.classList.add("bad");
+    }
     if (page) {
       fields.push("筛选前 "+page.total+" 行");
       if(page.include) fields.push("包含命中 "+page.matched+" 行");
@@ -241,7 +256,7 @@ function goTo(result){
 }
 function card(info){
   const e = info.call ? run.events[info.call-1] : null;
-  const el = node("div",null,"observation"+(e && e.status!=="success"?" bad":""));
+  const el = node("div",null,"observation"+(info.query_issue || (e && e.status!=="success")?" bad":""));
   el.append(node("b",(e?"#"+e.call+" · ":"")+info.title),node("p",info.text));
   if(e){
     const jump = node("button","第 "+e.visible_from+" 轮可见 ↘","jump");
@@ -498,7 +513,9 @@ function choose(){
   matchingShift="0";
   run = runs[Number($("run").value)];
   omitted="";
-  issues = sorted(run);
+  issues = focused ? queryItems(run).sort((a,b)=>
+    Number(b.code==="query_compare")-Number(a.code==="query_compare") || b.query_count-a.query_count
+  ) : sorted(run);
   $("issue").replaceChildren();
   function group(title,items,offset){
     if(!items.length) return;
@@ -509,9 +526,10 @@ function choose(){
   }
   group("核查点",issues.map(f=>
     [short[f.code]||guide[f.code][0],f.service,!f.windows && f.calls.length?"#"+f.calls[0]:""].filter(Boolean).join(" · ")),0);
-  group("空页推演 · 按返回轮次",run.empty.map(p=>
+  const pages = focused ? [] : run.empty;
+  group("空页推演 · 按返回轮次",pages.map(p=>
     ["#"+p.call,p.service,p.identical?"条件互相抵消":stageText[p.stage]].join(" · ")),issues.length);
-  for (const page of run.empty) {
+  for (const page of pages) {
     issues.push({code:"empty_page",calls:[page.call],focus_turn:page.visible_from,service:page.service,page});
   }
   $("issue").disabled = !issues.length;
@@ -525,15 +543,35 @@ function choose(){
   }
   if (replay) { issue=issues[0];turn=1;draw(); } else jump();
 }
-function mode(value){
-  if (value===replay) return;
-  replay = value;
-  $("after").setAttribute("aria-pressed",String(!replay));
+const total = fn => runs.reduce((s,r)=>s+fn(r),0);
+function menu(preferred){
+  const active = focused ? queryRows : runs;
+  $("run").replaceChildren();
+  for (const r of active) $("run").add(new Option(replay ? r.name : r.name+" · "+label(r),runs.indexOf(r)));
+  if(active.includes(preferred)) $("run").value=String(runs.indexOf(preferred));
+  else if(focused){
+    const weight=r=>Math.max(...queryItems(r).map(f=>f.code==="query_compare"?f.query_count:0));
+    const best=active.reduce((a,b)=>weight(b)>weight(a)?b:a);
+    $("run").value=String(runs.indexOf(best));
+  } else $("run").selectedIndex=Math.max(0,runs.findIndex(r=>r.events.some(e=>e.retry_call && e.fixed_range)));
+  $("after").setAttribute("aria-pressed",String(!replay && !focused));
   $("during").setAttribute("aria-pressed",String(replay));
-  $("run").querySelectorAll("option").forEach((opt,i)=>{
-    const r=runs[i];
-    opt.textContent = replay ? r.name : r.name+" · "+label(r);
-  });
+  $("queries").setAttribute("aria-pressed",String(focused));
+  $("counts").textContent=focused ?
+    active.length+" 条轨迹　"+total(r=>queryItems(r).reduce((n,f)=>n+f.query_count,0))+" 次待核对　"+
+      total(r=>queryItems(r).filter(f=>f.code==="query_compare").length)+" 组对照" :
+    runs.length+" 条轨迹　"+total(r=>r.turns)+" 轮　"+total(r=>r.events.length)+" 次工具调用";
+}
+function mode(value,onlyQueries=false){
+  if(value===replay && onlyQueries===focused) return;
+  const wasFocused=focused, previous=turn;
+  replay=value;
+  focused=onlyQueries;
+  menu(run);
+  if(wasFocused!==focused) {
+    choose();
+    if(replay) turn=previous;
+  }
   draw();
 }
 $("focus").onclick=jump;
@@ -542,12 +580,11 @@ $("prev").onclick=()=>{turn--;draw()};
 $("forward").onclick=()=>{turn++;draw()};
 $("during").onclick=()=>mode(true);
 $("after").onclick=()=>mode(false);
+$("queries").onclick=()=>mode(false,true);
 $("issue").onchange=jump;
 $("run").onchange=choose;
-const total = fn => runs.reduce((s,r)=>s+fn(r),0);
-$("counts").textContent = runs.length+" 条轨迹　"+total(r=>r.turns)+" 轮　"+total(r=>r.events.length)+" 次工具调用";
-runs.forEach((r,i)=>$("run").add(new Option(r.name+" · "+label(r),i)));
-$("run").selectedIndex = Math.max(0,runs.findIndex(r=>r.events.some(e=>e.retry_call && e.fixed_range)));
+focused=queryMode;
+menu(null);
 choose();
 </script>
 </body>

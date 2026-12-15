@@ -48,6 +48,7 @@ def sources(src):
 
 
 _NOTE_HEADERS = {
+    "queries": ("Kubernetes 查询的空结果和报错", "按工具实际返回的内容核对。相同范围的后续查询只作对照，不改原始诊断。"),
     "replies": ("工具回包来源待核对", "只显示调查内编号和可见轮次。实际调用方与数据来源仍需核对。"),
     "sensitivity": ("从统计样本中去掉一笔失败请求", "按原摘要和可见日志做条件计算。不能由此认定故障的因果贡献。"),
     "routes": ("第一轮已知的下单计数", "只核对初始消息中可见的路由表或慢下单统计。保留原诊断和评分。"),
@@ -204,7 +205,7 @@ def prepare(src, out, *, sample=None, sample_dir=None):
         **{
             f"{kind}_notes": len(entries)
             for kind, entries in groups.items()
-            if kind not in ("routes", "sensitivity", "replies") or entries
+            if kind not in ("routes", "sensitivity", "replies", "queries") or entries
         },
     }
     write(private / "summary.json", summary)

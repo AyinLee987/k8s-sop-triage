@@ -18,6 +18,7 @@ from triage import (
     log_status,
     payment_review,
     population,
+    query_review,
     recommendation_review,
     redirect_review,
     reply_review,
@@ -28,6 +29,7 @@ from triage.frontend_failures import evidence
 
 RENDER = {
     "replies": reply_review.markdown,
+    "queries": query_review.markdown,
     "scope": symptom_scope.markdown,
     "timing": failure_timing.markdown,
     "population": population.markdown,
@@ -55,6 +57,7 @@ def collect(raw, trace):
     scope = symptom_scope.inspect(raw, trace, evidence(raw, trace["events"]))
     return {
         "replies": reply_review.inspect(raw, trace),
+        "queries": query_review.inspect(raw, trace),
         "scope": scope if scope["measurement"] else None,
         "timing": failure_timing.inspect(raw, trace, scope),
         "population": population.inspect(raw, trace),
