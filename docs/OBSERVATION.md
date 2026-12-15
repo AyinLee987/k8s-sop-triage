@@ -6,8 +6,8 @@
 
 Online Boutique v0.10.3 的 [frontend 中间件](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/middleware.go#L53-L82) 为每个请求生成 http.req.id。请求结束时写入 request complete，[错误处理器](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/handlers.go#L534-L550) 用同一日志上下文写入 request error。一次会话可产生多次订单，不能按会话抵扣失败。
 
-1. 每次轮询从 kubectl 的 --since-time 窗口重新读取，不把上一次轮询的错误累计到本次。排除 V4 两个固定模拟会话和业务探针的 b05e0001- 前缀。
-2. 同一请求 ID 的重复完成记录只计一次，重复数记入 duplicate_requests。若路径、状态、耗时或会话相互矛盾，整窗不能用于确认恢复。
+1. 每次轮询从 kubectl 的 --since-time 窗口重新读取，不把上一次轮询的错误累计到本次。排除 V4 两个固定模拟会话、业务探针的 b05e0001- 前缀和 [Kubernetes 健康检查](HEALTH_SCOPE.md)。
+2. 同一请求 ID 的重复完成记录只计一次，重复数记入 duplicate_requests。若路径、状态、耗时或会话相互矛盾，整窗不能用于确认恢复。完成行内出现重复 JSON 键同样阻止恢复。错误行内的重复键不能用来抵扣下单失败。
 3. 只核销下单路径中状态恰好为 500、并且能与同 ID 的拒卡错误对应的请求。多条拒卡日志最多核销一次。错误行先后顺序不影响结果。其他路径、不同 ID、非 500、4xx 和 502 等不会因此被核销。
 4. 旧日志中的下单和拒卡均不带 ID 时，兼容原来的按条数估算，上限为本窗无 ID 的下单 500 数。这部分单独记入 legacy_card_rejected。没有 ID 就不能消除重复或跨窗归属的歧义。出现带 ID 的下单或拒卡时，不再用这种估算抵扣未配对的 500。
 
@@ -28,12 +28,24 @@ Online Boutique v0.10.3 的 [frontend 中间件](https://github.com/GoogleCloudP
 
 improved 决定某项操作是否有证据值得保留，可以承认部分改善。修复下单 500 后能成功下单但仍慢，可以保留该动作，resolved 仍为假。若支付正常时一次改动把下单从正常拖到超过 200 ms，即使首页明显变快也不接受。无成功订单、资料损坏和把下单 500 换成 422 均不能用来证明错误消失。保留不含下单次数字段的旧摘要比较逻辑，不能据此推断当时一定有成功订单。
 
+### 怎样判断慢请求占比至少减半
+
+慢请求占比原来至少为 4%，且操作后至多为原来的一半，才满足部分改善中的延迟条件。还需满足流量、成功下单和错误数要求。用两轮的原始计数直接比较。显示给人的三位小数比例只用于展示。
+
+| 改动前后 | 显示比例 | 精确判定 |
+| --- | --- | --- |
+| 4/30 到 2/30 | 0.133 到 0.067 | 正好减半，应通过 |
+| 15/31 到 8/33 | 0.484 到 0.242 | 496 大于 495，尚未减半 |
+| 4/101 到 1/51 | 0.040 到 0.020 | 初始比例未达到 4% |
+
+每组都保留同一个非下单 503，防止“已恢复”或“错误消失”提前通过。新采集缺少原始计数、计数非法或前后口径不同，均不能证明改善。没有版本标记且只保留比例的历史摘要继续按已有比例比较。
+
 ## 操作校验和离线复验
 
 CPU 上限的两种写法执行同一个 4 核边界。允许 10m 到 4000m 或 1 到 4 个整核。环境变量名称、值和 Service 标签完整匹配，拒绝尾换行。set_env 必须显式提供字符串值，空串与缺少字段不同。
 
 ~~~powershell
-python -m pytest tests/test_observation_integrity.py tests/test_remediate.py tests/test_loop_e2e.py tests/test_holmes_loop_verification.py tests/test_fix_records.py
+python -m pytest tests/test_recovery_precision.py tests/test_health_traffic.py tests/test_observation_integrity.py tests/test_remediate.py tests/test_loop_e2e.py tests/test_holmes_loop_verification.py tests/test_fix_records.py
 ~~~
 
 这些测试使用生成的日志和内存集群，不需要模型、集群访问或真实用户数据。

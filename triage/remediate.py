@@ -12,10 +12,12 @@ import math
 import re
 import time
 from dataclasses import dataclass
+from fractions import Fraction
 from statistics import median
 
 from triage import traffic_scope
 from triage.boutique import BOUTIQUE_DEPLOYMENTS
+from triage.holmes_io import parse_object
 
 NS = "boutique"
 TARGETS = [d for d in BOUTIQUE_DEPLOYMENTS if d != "loadgenerator"]   # the load generator is the "users"; leave it alone
@@ -37,7 +39,7 @@ ACTIONS_HELP = """可以申请的修复操作（只有这些；每轮最多 6 �
 
 def parse_plan(text: str) -> tuple[dict | None, str]:
     """The last ```json block of the answer (or the last {...} that has an "actions" key)."""
-    blocks = re.findall(r"```json\s*(\{.*?\})\s*```", text or "", flags=re.S)
+    blocks = re.findall(r"```json\s*(\{.*?\})\s*```", text or "", flags=re.DOTALL)
     candidates = blocks[::-1]
     if not candidates:   # no fence: the last parseable object in the text
         decoder = json.JSONDecoder()
@@ -162,6 +164,19 @@ def _completed(rec: dict, req_id: str, session: str) -> _Request:
     return _Request(path, int(status), ms, req_id, session)
 
 
+def _mentions_completion(line: str) -> bool:
+    """A duplicate/escaped message key must not hide a failed request."""
+    if "request complete" in line:
+        return True
+    if "\\u" not in line:
+        return False
+    try:
+        pairs = json.loads(line, object_pairs_hook=tuple)
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(pairs, tuple) and ("message", "request complete") in pairs
+
+
 def _window(logs: str) -> tuple[list[_Request], int, int, int, int, int]:
     """Rebuild each poll independently. A payment error never credits an unrelated 500."""
     rows: list[_Request] = []
@@ -170,11 +185,11 @@ def _window(logs: str) -> tuple[list[_Request], int, int, int, int, int]:
     legacy = duplicates = invalid = health = 0
     for line in logs.splitlines():
         try:
-            rec = json.loads(line)
+            rec = parse_object(line)
         except (ValueError, RecursionError):
-            invalid += "request complete" in line
-            continue
-        if not isinstance(rec, dict):
+            # An invalid error cannot credit a refusal. A damaged completion
+            # also blocks recovery for the whole window.
+            invalid += _mentions_completion(line)
             continue
         session = str(rec.get("session") or "")
         if session in AMBIENT_SESSIONS or session.startswith(PROBE_SESSION_PREFIX):
@@ -233,7 +248,9 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
         sleep(15)
         waited += 15
     times = sorted(r.took_ms for r in rows)
-    pick = lambda q: round(times[min(len(times) - 1, int(len(times) * q))]) if times else None  # noqa: E731
+    def pick(q):
+        return round(times[min(len(times) - 1, int(len(times) * q))]) if times else None
+
     slow = sum(t >= 180 for t in times)
     if span_from_since:
         import calendar
@@ -298,12 +315,42 @@ def snapshot(lc) -> dict:
     return {(i["kind"], i["metadata"]["name"]): lc._shape(i) for i in items if (i["kind"], i["metadata"]["name"]) in lc._baseline()}
 
 
+def _slow_fraction(obs: dict) -> Fraction | None:
+    """Use exact counts. Only older summaries may lack the numerator."""
+    n = obs.get("requests")
+    if "requests" in obs and (type(n) is not int or n < 0):
+        raise ValueError("invalid request count")
+    if "slow_180ms" in obs:
+        slow = obs["slow_180ms"]
+        if type(slow) is not int or n is None or not 0 <= slow <= n:
+            raise ValueError("invalid slow request count")
+        return Fraction(slow, n) if n else None
+    if "traffic_scope" in obs:
+        raise ValueError("missing slow request count")
+    share = obs.get("share_slow")
+    if share is None:
+        return None
+    if type(share) not in (int, float) or not 0 <= share <= 1:
+        raise ValueError("invalid legacy share")
+    return Fraction(str(share))
+
+
 def improved(before: dict, after: dict) -> bool:
     """Did users get better off between two observations? Errors gone, or the share of slow requests at least halved
     (a smaller change is within what the share does on its own from one window to the next)."""
     # A quiet or truncated window can look very fast. Keep accepting old summary-only records
     # without request counts, while requiring a real sample from current observations.
-    if before.get("observation_error") or after.get("observation_error") or after.get("requests", 30) < 30:
+    if before.get("observation_error") or after.get("observation_error"):
+        return False
+    if any("traffic_scope" in row for row in (before, after)) and not (
+        before.get("traffic_scope") == after.get("traffic_scope") == traffic_scope.CURRENT
+    ):
+        return False
+    try:
+        b, a = _slow_fraction(before), _slow_fraction(after)
+    except ValueError:
+        return False
+    if after.get("requests", 30) < 30:
         return False
     # Legacy summaries omit attempts. When counts exist, require a successful order even if
     # every observed failure was a normal card rejection.
@@ -314,11 +361,11 @@ def improved(before: dict, after: dict) -> bool:
     for value in (old_ms, order_ms):
         if value is not None and (type(value) not in (int, float) or not 0 <= value < 2**63):
             return False
-    if order_ms is not None and order_ms > CHECKOUT_P50_LIMIT_MS:
-        # A newly slow checkout can hide behind a vastly faster homepage. Failed orders
-        # becoming successful (but slow) are still a partial improvement.
-        if old_ms is not None and old_ms <= CHECKOUT_P50_LIMIT_MS and _failed_orders(before) == 0:
-            return False
+    # A newly slow checkout can hide behind a vastly faster homepage. Failed orders
+    # becoming successful (but slow) are still a partial improvement.
+    if (order_ms is not None and order_ms > CHECKOUT_P50_LIMIT_MS and old_ms is not None
+            and old_ms <= CHECKOUT_P50_LIMIT_MS and _failed_orders(before) == 0):
+        return False
     if after.get("resolved"):
         return (_errors(after) == 0 and _failed_orders(after) == 0
                 and (order_ms is None or order_ms <= CHECKOUT_P50_LIMIT_MS))
@@ -326,10 +373,9 @@ def improved(before: dict, after: dict) -> bool:
     errors_gone = ((_errors(before) > 0 and _errors(after) == 0 and _failed_orders(after) == 0 and after.get("requests", 1) >= 30 and
                     (_failed_orders(before) == 0 or after.get("checkout_attempts", 1) >= 1))
                    or (_failed_orders(before) > 0 and _failed_orders(after) == 0 and after.get("checkout_attempts", 1) >= 1 and _errors(after) <= _errors(before)))
-    b, a = before.get("share_slow") or 0, after.get("share_slow")
-    # Fast 500s are not a latency fix.
-    faster = (b >= 0.04 and a is not None and a <= b / 2 and _errors(after) <= _errors(before)
-              and _failed_orders(after) <= _failed_orders(before))
+    # Rounded shares are for display. Even 4/30 -> 2/30 renders as 0.133 -> 0.067.
+    faster = (b is not None and a is not None and 25 * b >= 1 and 2 * a <= b
+              and _errors(after) <= _errors(before) and _failed_orders(after) <= _failed_orders(before))
     return bool(errors_gone or faster)
 
 
