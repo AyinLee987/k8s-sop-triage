@@ -269,7 +269,43 @@ def test_no_completing_or_enlarging_a_failure_group_from_another_page():
     plain = {k: v for k, v in final.items() if k != ELAPSED}
     assert not inspect([error, plain], [final])
     assert not inspect(cart(), [{**cart()[0], ELAPSED: 9999}])
-    assert not inspect([*cart(), done(11, 10 * MS, **{ELAPSED: 20})])
+
+
+def test_independent_failure_on_same_page_does_not_change_burst_membership():
+    extra = done(11, 10 * MS, **{ELAPSED: 20})
+    view = inspect([*cart(), extra])
+    assert view["failed"]["count"] == 4
+    assert view["failed"]["min_ms"] == 3000
+    assert view["failed"]["max_ms"] == 12000
+    assert not inspect([*cart(), extra], [{**extra, ELAPSED: 21}])
+
+
+def test_repeated_subset_of_earlier_burst_cannot_supply_the_next_bursts_method_or_duration():
+    early = [done(i, **{ELAPSED: 5}) for i in range(4)]
+    later = [done(i, 700 * MS, **{"http.req.method": "POST", ELAPSED: 615}) for i in range(4, 7)]
+    extra = done(7, 900 * MS, **{"http.req.method": "POST", ELAPSED: 410})
+    raw = trace(early, [*early[:3], *later, extra, ok(8, 700 * MS, 300)])
+    _, reviewed, scope = inputs(raw)
+    facts = evidence(raw, reviewed["events"])
+    assert [(f["call"], f["count"]) for f in facts] == [(1, 4), (2, 3)]
+    assert all(set(f) == {"kind", "call", "visible_from", "path", "count", "span_ms"} for f in facts)
+    scope["separate"] = scope["separate"][1:]
+    view = failure_timing.inspect(raw, reviewed, scope)
+    assert view["method"] == "POST"
+    assert view["failed"]["min_ms"] == view["failed"]["max_ms"] == 615
+    assert view["checkout"]["slow_overlap"] == 1
+    assert view["checkout"]["separate"] == 0
+    assert SECRET not in json.dumps([facts, view]) + failure_timing.markdown(view)
+
+
+def test_equal_size_bursts_with_no_unique_link_still_abstain():
+    early = [done(i, **{ELAPSED: 5}) for i in range(3)]
+    later = [done(i, 700 * MS, **{"http.req.method": "POST", ELAPSED: 615}) for i in range(4, 7)]
+    raw, reviewed, scope = inputs(trace([*early, *later]))
+    assert len(scope["separate"]) == 2
+    assert scope["separate"][0] == scope["separate"][1]
+    scope["separate"] = scope["separate"][:1]
+    assert failure_timing.inspect(raw, reviewed, scope) is None
 
 
 @pytest.mark.parametrize(

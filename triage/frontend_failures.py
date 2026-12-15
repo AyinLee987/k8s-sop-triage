@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from triage.log_preview import FOOTER, split_output
@@ -188,23 +189,32 @@ def _observations(record, events):
         yield event, failed
 
 
-def evidence(record, events) -> list[dict]:
-    """Earliest supporting page per rejection or disjoint cluster. Spans use completions only.
+@dataclass(frozen=True, repr=False)
+class _FailureGroup:
+    """Only fact is public. Keep original IDs and completion times local to timing checks."""
 
-    A single refusal therefore has span_ms=0 regardless of how long the request took.
-    """
-    result = []
+    fact: dict
+    target: int
+    method: str
+    members: dict[str, int]
+    page_ids: frozenset[str]
+
+
+def _failure_groups(record, events):
+    """Select each disjoint cluster once, before projecting away its membership."""
     rejected, clustered = set(), set()
     for event, failed in _observations(record, events):
         ref = {"call": event["call"], "visible_from": event["visible_from"]}
+        page_ids = frozenset(failed)
         groups = defaultdict(list)
         for req, (route, stamp, card) in failed.items():
             if card and req not in rejected:
-                result.append({**ref, "kind": "card_rejection", "path": _CHECKOUT[1], "count": 1, "span_ms": 0})
+                fact = {**ref, "kind": "card_rejection", "path": _CHECKOUT[1], "count": 1, "span_ms": 0}
                 rejected.add(req)
+                yield _FailureGroup(fact, event["target"], route[0], {req: stamp}, page_ids)
             if req not in clustered:
                 groups[route].append((stamp, req))
-        for (_, path), times in groups.items():
+        for (method, path), times in groups.items():
             times.sort()
             start = end = 0
             while start < len(times):
@@ -214,8 +224,22 @@ def evidence(record, events) -> list[dict]:
                     start += 1
                     continue
                 span = times[end - 1][0] - times[start][0]
-                result.append({**ref, "kind": "http_500_burst", "path": path,
-                               "count": end - start, "span_ms": (span + _MS - 1) // _MS})
-                clustered.update(req for _, req in times[start:end])
+                fact = {
+                    **ref,
+                    "kind": "http_500_burst",
+                    "path": path,
+                    "count": end - start,
+                    "span_ms": (span + _MS - 1) // _MS,
+                }
+                members = {req: stamp for stamp, req in times[start:end]}
+                clustered.update(members)
+                yield _FailureGroup(fact, event["target"], method, members, page_ids)
                 start = end
-    return result
+
+
+def evidence(record, events) -> list[dict]:
+    """Earliest supporting page per rejection or disjoint cluster. Spans use completions only.
+
+    A single refusal therefore has span_ms=0 regardless of how long the request took.
+    """
+    return [group.fact for group in _failure_groups(record, events)]

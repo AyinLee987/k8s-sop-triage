@@ -14,9 +14,8 @@ from triage.frontend_failures import (
     _AMBIENT,
     _CHECKOUT,
     _MS,
+    _failure_groups,
     _ns,
-    _observations,
-    evidence,
     visible_log_pages,
 )
 from triage.holmes_io import parse_object
@@ -29,32 +28,17 @@ def _selection(record, events, item):
         return None
     path = _CHECKOUT[1] if card else "/cart"
     matches = [
-        fact
-        for fact in evidence(record, events)
-        if fact["kind"] == item["kind"] and fact["path"] == path and fact["count"] == item.get("count")
+        group
+        for group in _failure_groups(record, events)
+        if group.fact["kind"] == item["kind"]
+        and group.fact["path"] == path
+        and group.fact["count"] == item.get("count")
     ]
     if len(matches) != 1 or any(
-        type(item.get(k)) is not type(v) or item[k] != v for k, v in matches[0].items()
+        type(item.get(k)) is not type(v) or item[k] != v for k, v in matches[0].fact.items()
     ):
         return None
-    fact = matches[0]
-    for event, failed in _observations(record, events):
-        if event["call"] != fact["call"]:
-            continue
-        # A summary omits the method and IDs. Only recover membership if a
-        # single complete group on this page accounts for the entire event.
-        groups = defaultdict(dict)
-        for req, ((method, route), stamp, refused) in failed.items():
-            if route == path and (not card or refused):
-                groups[method][req] = stamp
-        candidates = []
-        for method, members in groups.items():
-            times = members.values()
-            if len(members) == fact["count"] and (max(times) - min(times) + _MS - 1) // _MS == fact["span_ms"]:
-                candidates.append((method, members))
-        if len(candidates) == 1:
-            return event["target"], fact, *candidates[0]
-    return None
+    return matches[0]
 
 
 def _identifier(value):
@@ -71,14 +55,14 @@ def _duration(row):
 
 def _collect(record, events, selection):
     """Keep full rows on their original pages. Only identical completions may repeat."""
-    target, fact, method, members = selection
+    fact, members = selection.fact, selection.members
     identities, completions, failures, checkouts = {}, {}, {}, {}
     conflicts, errors = set(), set()
     sources = defaultdict(set)
     pages = {}
     source = visible_log_pages(record, events, ("frontend",))
     for event, body, _ in sorted(source, key=lambda p: (p[0]["visible_from"], p[0]["call"])):
-        local = event["target"] == target
+        local = event["target"] == selection.target
         reference = event["visible_from"], event["call"]
         if local:
             page = {
@@ -112,13 +96,13 @@ def _collect(record, events, selection):
                     conflicts.add(req)
                 continue
             on_page = event["call"] == fact["call"] and done and status == "500"
-            # The initial detector omits conflicted IDs. Do not silently
-            # reinterpret the remainder as a fully timed cluster.
+            # Valid outliers and previously clustered IDs may share the page.
+            # A missing or conflicted ID cannot safely be treated as an outlier.
             if (
                 on_page
                 and fact["path"] == "/cart"
-                and route == (method, "/cart")
-                and (not _identifier(req) or req not in members)
+                and route == (selection.method, "/cart")
+                and (not _identifier(req) or req not in selection.page_ids)
             ):
                 return None
             if not _identifier(req) or not _identifier(session):
@@ -214,7 +198,7 @@ def inspect(record, trace, scope_view) -> dict | None:
             events.append(event)
     if not (selection := _selection(record, events, item)):
         return None
-    _, fact, method, _ = selection
+    fact = selection.fact
     if not (data := _collect(record, events, selection)):
         return None
     failures, samples, pages, exclusions = data
@@ -223,7 +207,7 @@ def inspect(record, trace, scope_view) -> dict | None:
     view = {
         "version": 1,
         "claim": claim,
-        "method": method,
+        "method": selection.method,
         "kind": fact["kind"],
         "path": fact["path"],
         "visible_from": max(p["visible_from"] for p in [fact, *pages, *exclusions]),
