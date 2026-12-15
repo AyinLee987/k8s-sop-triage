@@ -251,20 +251,28 @@ class ProbeMetrics:
                 self._failures[check] += 1
 
     def render(self) -> bytes:
-        lines = ["# TYPE boutique_probe_runs_total counter"]
+        lines = [
+            "# HELP boutique_probe_runs_total Completed probe runs by outcome.",
+            "# TYPE boutique_probe_runs_total counter",
+        ]
         for status in STATUSES:
             lines.append(f'boutique_probe_runs_total{{status="{status}"}} {self._counts[status]}')
+        lines.append("# HELP boutique_probe_violations_total Confirmed probe violations by check.")
         lines.append("# TYPE boutique_probe_violations_total counter")
         for check in CHECKS:
             lines.append(f'boutique_probe_violations_total{{check="{check}"}} {self._failures[check]}')
+        lines.append("# HELP boutique_probe_last_finished_seconds Unix completion time, or zero before the first run.")
         lines.extend(["# TYPE boutique_probe_last_finished_seconds gauge",
                       f"boutique_probe_last_finished_seconds {self._timestamp}"])
         if self._last:
+            lines.append("# HELP boutique_probe_last_duration_seconds Duration of the last completed probe run.")
             lines.extend(["# TYPE boutique_probe_last_duration_seconds gauge",
                           f"boutique_probe_last_duration_seconds {self._last.duration_seconds}",
+                          "# HELP boutique_probe_last_status One for the last run outcome, zero for the others.",
                           "# TYPE boutique_probe_last_status gauge"])
             for status in STATUSES:
                 lines.append(f'boutique_probe_last_status{{status="{status}"}} {int(self._last.status == status)}')
+            lines.append("# HELP boutique_probe_last_check One for the observed state of each check on the last run.")
             lines.append("# TYPE boutique_probe_last_check gauge")
             for check in CHECKS:
                 for state in ("pass", "fail", "unknown"):

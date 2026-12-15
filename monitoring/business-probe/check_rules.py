@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 import yaml
@@ -114,6 +115,40 @@ def make_tests(groups):
     return {"rule_files": ["rules.yaml"], "evaluation_interval": "15s", "tests": tests}
 
 
+def metric_samples():
+    """Use real renderers and synthetic observations, never HTTP or cluster traffic."""
+    sys.path.insert(0, str(ROOT.parents[1]))
+    try:
+        from triage.amount_monitor import Reconciler, render
+        from triage.business_probe import CHECKS, ProbeMetrics, ProbeResult
+    finally:
+        sys.path.pop(0)
+    probe = ProbeMetrics()
+    yield probe.render()
+    checks = dict.fromkeys(CHECKS, "pass")
+    checks["cart_cleared"] = "fail"
+    probe.record(ProbeResult("violation", "done", checks, "", 200, 0.15))
+    yield probe.render()
+
+    monitor = Reconciler()
+    yield render(monitor.summary()).encode("ascii")
+    monitor.observe(
+        "demo",
+        {
+            "order": 1,
+            "quantity": 2,
+            "unit": 517,
+            "shipping": 200,
+            "order_unit": 517,
+            "order_shipping": 200,
+            "cart": 1234,
+            "receipt": 1234,
+            "charge": 717,
+        },
+    )
+    yield render(monitor.summary()).encode("ascii")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--promtool", default="promtool", help="path to a local promtool binary")
@@ -131,6 +166,10 @@ def main():
             )
         subprocess.run([executable, "check", "rules", "rules.yaml"], cwd=temp, check=True, timeout=30)
         subprocess.run([executable, "test", "rules", "cases.yaml"], cwd=temp, check=True, timeout=30)
+        samples = list(metric_samples())
+        for sample in samples:
+            subprocess.run([executable, "check", "metrics"], cwd=temp, input=sample, check=True, timeout=30)
+    print(f"{len(samples)} renderer snapshots passed promtool check metrics.")
     total = sum(len(t["alert_rule_test"]) for t in data["tests"])
     print(f"{len(data['tests'])} scenarios, {total} alert assertions, chart contract passed.")
 

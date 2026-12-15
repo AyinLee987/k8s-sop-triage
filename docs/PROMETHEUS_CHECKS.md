@@ -1,6 +1,6 @@
 # 业务探针和金额对账规则的离线验证
 
-在仓库根目录执行。脚本只读取仓库中的 YAML，构造本地输入并调用已有的 promtool。无需 Kubernetes、Docker、浏览器、付费模型或联网。Python 需要项目中的 PyYAML。
+在仓库根目录执行。脚本读取仓库中的 YAML，构造本地输入，使用实际指标生成器并调用已有的 promtool。无需 Kubernetes、Docker、浏览器、付费模型或联网。Python 需要项目中的 PyYAML。
 
 ```powershell
 python monitoring/business-probe/check_rules.py --promtool C:\tools\prometheus\promtool.exe
@@ -17,7 +17,9 @@ python -m pytest tests/test_business_probe.py tests/test_amount_monitor.py
 
 脚本从 [monitor.yaml](../monitoring/business-probe/monitor.yaml) 和 [amount-rules.yaml](../monitoring/business-probe/amount-rules.yaml) 直接读取 `PrometheusRule.spec.groups`，在临时目录中调用 [promtool check rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/) 和 [promtool test rules](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/)。测试使用 15 秒求值间隔。[输入夹具](../monitoring/business-probe/fixtures/alerts.yaml) 每个时点只列期望触发的告警和标签，脚本自动为其余规则补齐空结果，确保额外告警也会使测试失败。
 
-本次真实执行验证了 10 条规则、15 个情景和 250 个逐时点断言。单独运行 pytest 可检查样例配置、规则清单和测试构造，实际 PromQL 求值仍需运行上面的第一条命令。
+本次真实执行验证了 10 条规则、15 个情景和 250 个逐时点断言。脚本还会给两个真实指标生成器分别提供空输入和含异常的模拟输入。四份快照经标准输入传给默认严格检查的 `promtool check metrics`。空探针只输出三个指标族，首笔完成后输出六个。金额快照固定十个指标族和 38 条时间序列。每个指标族都要有唯一的 HELP 说明和 TYPE 声明。
+
+单独运行 pytest 可检查样例配置、规则清单、测试构造及指标族声明。实际 PromQL 求值和原生指标检查仍需运行上面的第一条命令。
 
 | 条件 | 期望 |
 |---|---|

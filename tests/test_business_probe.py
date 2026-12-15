@@ -262,6 +262,7 @@ def test_opt_in_manifests_and_configmap_only_run(tmp_path, store):
     )
     assert json.loads(proc.stdout)["status"] == "ok"
 
+
 def test_alert_chart_and_compiled_fixture_cover_every_rule_without_promtool():
     helpers = runpy.run_path(str(ROOT / "monitoring/business-probe/check_rules.py"))
     groups = helpers["rules_and_contract"]()
@@ -272,3 +273,17 @@ def test_alert_chart_and_compiled_fixture_cover_every_rule_without_promtool():
         assert {check["alertname"] for check in scenarios[name]} == rule_names
         assert not any(check["exp_alerts"] for check in scenarios[name])
     assert all(len(scenario) % len(rule_names) == 0 for scenario in scenarios.values())
+
+
+def test_exporter_snapshots_have_exactly_one_help_and_type_per_family():
+    helpers = runpy.run_path(str(ROOT / "monitoring/business-probe/check_rules.py"))
+    samples = list(helpers["metric_samples"]())
+    assert len(samples) == 4
+    for blob, count in zip(samples, (3, 6, 10, 10)):
+        lines = blob.decode("ascii").splitlines()
+        names = [line.split()[2] for line in lines if line.startswith("# TYPE ")]
+        help_lines = [line for line in lines if line.startswith("# HELP ")]
+        assert len(names) == len(set(names)) == len(help_lines) == count
+        assert [line.split()[2] for line in help_lines] == names
+        assert all(len(line.split()) >= 4 for line in help_lines)
+        assert {line.split()[0].split("{")[0] for line in lines if not line.startswith("#")} == set(names)

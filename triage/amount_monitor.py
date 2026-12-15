@@ -149,23 +149,27 @@ def render(summary: dict) -> str:
     """Prometheus text format for a single replay snapshot. Enumerate only constant metric names/labels."""
     prefix = "boutique_amount_lab_"
     lines = []
-    for name in (
-        "orders",
-        "duplicates",
-        "conflicts",
-        "rejected",
-        "source_errors",
-        "incomplete",
-        "violations",
-        "complete",
-    ):
+    descriptions = {
+        "orders": "Distinct orders in the replay batch.",
+        "duplicates": "Repeated copies of an identical order observation.",
+        "conflicts": "Orders quarantined because observations disagree.",
+        "rejected": "Rows without a usable order key.",
+        "source_errors": "Replay batch and input validation errors.",
+        "incomplete": "Orders with at least one unknown check.",
+        "violations": "Orders with at least one confirmed mismatch.",
+        "complete": "One if all expected observations are available, zero otherwise.",
+    }
+    for name, help_text in descriptions.items():
+        lines.append(f"# HELP {prefix}{name} {help_text}")
         lines.append(f"# TYPE {prefix}{name} gauge")
         lines.append(f"{prefix}{name} {int(summary[name])}")
+    lines.append(f"# HELP {prefix}checks Orders by reconciliation check and outcome.")
     lines.append(f"# TYPE {prefix}checks gauge")
     for check in CHECKS:
         for state in STATES:
             count = int(summary["checks"][check][state])
             lines.append(f'{prefix}checks{{check="{check}",state="{state}"}} {count}')
+    lines.append(f"# HELP {prefix}pages_by_charge Orders by page agreement and simulated charge agreement with quote.")
     lines.append(f"# TYPE {prefix}pages_by_charge gauge")
     for pages in STATES:
         for charge in STATES:
