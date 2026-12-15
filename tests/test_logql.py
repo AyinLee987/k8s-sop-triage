@@ -21,11 +21,23 @@ def test_local_loki_is_loopback_only_and_uses_native_series_limit():
     assert "limits_config" not in cfg
 
 
-def test_candidate_keeps_sessions_and_filters_after_each_conversion():
+def test_current_rules_are_queried_directly_with_separate_historical_controls():
     rules = check.expressions()
-    old = rules.copy()
-    filtered = check.candidate_expressions(rules)
-    assert rules == old
+    compared = check.queries(rules)
+    for current, baseline, name in (
+        ("segmented", "errors", check.SERVER),
+        ("slow_guard", "slow", check.SLOW),
+        ("checkout_guard", "checkout", check.CHECKOUT),
+    ):
+        assert compared[current] == rules[name]
+        assert compared[baseline] != rules[name]
+    assert "http_resp_status >= 500" in compared["errors"]
+    assert "| unwrap http_resp_took_ms [5m]" in compared["checkout"]
+    assert "__error__" not in compared["slow"]
+
+
+def test_current_rules_filter_after_conversion_without_request_id_grouping():
+    filtered = {k: " ".join(expr.split()) for k, expr in check.expressions().items()}
     assert "http_req_id" not in "".join(filtered.values())
     for expr in filtered.values():
         assert expr.count("b05e0001-.*") == expr.count("| json")
@@ -37,9 +49,6 @@ def test_candidate_keeps_sessions_and_filters_after_each_conversion():
     assert 'http_resp_status="500" | http_req_path="/cart/checkout"' in filtered[check.SERVER]
     assert 'message="request error"' in filtered[check.SERVER]
     assert filtered[check.SERVER].count('| __error__="" [5m]') == 3
-    rules[check.SLOW] = rules[check.SLOW].replace("[2m]", "[3m]", 1)
-    with pytest.raises(ValueError, match="changed source"):
-        check.candidate_expressions(rules)
 
 
 def test_scenarios_include_failure_boundaries_and_known_limits():
@@ -97,11 +106,12 @@ def test_measure_distinguishes_silence_from_zero_limits_and_unexpected_failures(
             check.measure(local, "q", 1)
 
 
-def test_print_candidate_does_not_start_loki(monkeypatch, capsys):
+@pytest.mark.parametrize("flag", ["--print-current", "--print-candidates"])
+def test_print_current_does_not_start_loki(monkeypatch, capsys, flag):
     def unexpected_start(*args):
         raise AssertionError("must not launch anything when printing candidates")
 
     monkeypatch.setattr(check, "local_loki", unexpected_start)
-    monkeypatch.setattr("sys.argv", ["check", "--print-candidates"])
+    monkeypatch.setattr("sys.argv", ["check", flag])
     check.main()
-    assert json.loads(capsys.readouterr().out) == check.candidate_expressions(check.expressions())
+    assert json.loads(capsys.readouterr().out) == check.expressions()

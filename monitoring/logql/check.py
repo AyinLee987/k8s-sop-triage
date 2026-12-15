@@ -1,4 +1,4 @@
-"""Evaluate the checked-in alert expressions and an isolated candidate on synthetic data only."""
+"""Evaluate the checked-in alert expressions and historical controls on synthetic data only."""
 
 from __future__ import annotations
 
@@ -123,34 +123,17 @@ def expressions():
     return {key: rules[key] for key in (SLOW, SERVER, CHECKOUT)}
 
 
-def candidate_expressions(rules):
-    """Reuse the actual alert thresholds, selectors and exclusions. Fail if the source drifts."""
-    valid = (
-        '| http_req_path =~ "/.*" | http_resp_status =~ "[2-5][0-9]{2}" '
-        '| http_resp_took_ms =~ "[0-9]{1,19}([.][0-9]+)?" '
-        "| http_resp_took_ms < 9223372036854775808 "
-    )
-    out = {SERVER: (HERE / "segmented.logql").read_text(encoding="utf8")}
-    for key, window, n in ((SLOW, "2m", 2), (CHECKOUT, "5m", 1)):
-        expr = rules[key]
-        anchor, end = "| session !~", f" [{window}]"
-        if expr.count(anchor) != n or expr.count(end) != n or "__error__" in expr:
-            raise ValueError(f"review candidate generation for changed source {key}")
-        # A conversion failure can set __error__ even after a successful JSON parse.
-        out[key] = expr.replace(anchor, valid + anchor).replace(end, ' | __error__=""' + end)
-    return out
-
-
 def queries(rules):
-    new = candidate_expressions(rules)
+    # Keep report keys stable. The segmented and guarded series now come straight from the ConfigMap.
+    old = yaml.safe_load((HERE / "baseline.yaml").read_text(encoding="utf8"))
     return {
-        "errors": rules[SERVER],
-        "segmented": new[SERVER],
+        "errors": old[SERVER],
+        "segmented": rules[SERVER],
         "keyed": (HERE / "keyed.logql").read_text(encoding="utf8"),
-        "slow": rules[SLOW],
-        "slow_guard": new[SLOW],
-        "checkout": rules[CHECKOUT],
-        "checkout_guard": new[CHECKOUT],
+        "slow": old[SLOW],
+        "slow_guard": rules[SLOW],
+        "checkout": old[CHECKOUT],
+        "checkout_guard": rules[CHECKOUT],
         "malformed": (HERE / "quality.logql").read_text(encoding="utf8"),
     }
 
@@ -295,15 +278,18 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--loki", type=Path, help="Path to the verified official Loki binary")
     mode.add_argument(
-        "--print-candidates", action="store_true", help="Only print candidate expressions as JSON"
+        "--print-current",
+        "--print-candidates",
+        action="store_true",
+        help="Only print the three current expressions as JSON",
     )
     parser.add_argument("--report", type=Path, help="Write aggregate results to a new file")
     args = parser.parse_args()
     rules = expressions()
-    if args.print_candidates:
+    if args.print_current:
         if args.report:
             parser.error("--report requires --loki")
-        print(json.dumps(candidate_expressions(rules), indent=2))
+        print(json.dumps(rules, indent=2))
         return
     with local_loki(args.loki) as server:
         result = verify(server, rules)

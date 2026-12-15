@@ -51,19 +51,19 @@ kubelet、kube-state-metrics、node-exporter、Prometheus、Alertmanager、Grafa
 
 ## 3. boutique 的三条告警
 
-Online Boutique 本身不出指标，但前端每个请求都打一行日志（`request complete`，带耗时和状态码），
-实验脚本算用户侧数字用的也是这些行（`triage/remediate.py` 的 `observe()`）。所以先用 LogQL 在 Loki 里写规则，
-已排除 v4 的两个固定会话和带 b05e0001- 前缀的探针会话。服务端错误扣减逻辑与[恢复验收](OBSERVATION.md)不同。
+[仓库里的三条规则](../monitoring/loki-rules-boutique.yaml) 读取前端的 `request complete` 日志，排除 v4 的两个固定会话和带 `b05e0001-` 前缀的探针会话。采集时丢失会话字段就无法排除这部分流量。规则每 30 秒计算一次。
 
 | 告警 | 条件 | 持续 |
 | --- | --- | --- |
-| BoutiqueSlowRequests | 最近 2 分钟耗时 ≥180ms 的请求占比 > 5%（健康时没有请求超过 180ms） | 1 分钟 |
-| BoutiqueServerErrors | 最近 5 分钟状态码 ≥500 的完成行数减去匹配拒卡文字的行数 > 2 | 1 分钟 |
-| BoutiqueCheckoutSlow | 最近 5 分钟下单请求耗时中位数 > 200ms | 2 分钟 |
+| BoutiqueSlowRequests | 最近 2 分钟有效请求中，耗时 ≥180 ms 的比例 >5% | 1 分钟 |
+| BoutiqueServerErrors | 最近 5 分钟估计的 5xx 错误记录数 >2 | 1 分钟 |
+| BoutiqueCheckoutSlow | 最近 5 分钟下单请求的有效耗时中位数 >200 ms | 2 分钟 |
 
-触发排障只用这三条用户侧告警。默认规则里的 CPUThrottlingHigh、KubePodNotReady 等只当背景。
+**拒卡只从下单 500 中扣减。** 只有路径为 `/cart/checkout`、消息为 `request error`、错误字段指明拒收卡种的日志才参与扣减。下单 500 条数减去拒卡条数，最低记为零，再加上其余 5xx。这样拒卡不会掩盖其他路径的 500 或下单 502。规则按行估算，重复或跨请求的拒卡仍可能漏算下单 500，重复完成行也可能放大错误数。按请求 ID 分组在本机 Loki 实测遇到 501 个不同错误 ID 就超出默认查询上限，详见[合成对照](LOGQL_CHECKS.md)。
 
-告警依据日志行数粗算，重复拒卡行可能抵扣别的请求，重复完成行可能放大错误数。排障时前端观测只回看 150 秒，比两条五分钟规则的窗口短。收到告警时短窗口正常，也无法据此判断此前五分钟内没有异常。接收端的调用上限、重启和恢复见[接收器可靠性](RECEIVER_RELIABILITY.md)。
+延迟计算只使用路径、状态和耗时有效的完成行，慢请求比例的分子与分母使用相同过滤条件。损坏的日志不会直接使整窗查询失败。状态有效的 5xx 即使耗时损坏也仍计入错误数。缺数据、下单只返回 422 等情况都可能没有告警，[恢复验收](OBSERVATION.md) 还要核对请求 ID、样本量、成功下单和其他失败等证据。
+
+触发排障只用这三条用户侧告警。默认规则里的 CPUThrottlingHigh、KubePodNotReady 等只当背景。排障时前端观测只回看 150 秒，比两条五分钟规则的窗口短。收到告警时短窗口正常，也无法据此判断此前五分钟内没有异常。接收端的调用上限、重启和恢复见[接收器可靠性](RECEIVER_RELIABILITY.md)。
 
 ## 4. FL04 验证（不调模型）
 

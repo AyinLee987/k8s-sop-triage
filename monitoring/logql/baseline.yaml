@@ -1,0 +1,20 @@
+# Historical LogQL only. Used by monitoring.logql.check, never loaded into the ruler.
+BoutiqueSlowRequests: |
+  sum(count_over_time({namespace="boutique", app="frontend", container="server"} |= "request complete" | json | message="request complete" | session !~ "00000000-0000-4000-8000-00000000a00[12]|b05e0001-.*" | http_resp_took_ms >= 180 [2m]))
+  /
+  sum(count_over_time({namespace="boutique", app="frontend", container="server"} |= "request complete" | json | message="request complete" | session !~ "00000000-0000-4000-8000-00000000a00[12]|b05e0001-.*" [2m]))
+  > 0.05
+BoutiqueServerErrors: |
+  (
+    sum(count_over_time({namespace="boutique", app="frontend", container="server"} |= "request complete" | json | message="request complete" | session !~ "00000000-0000-4000-8000-00000000a00[12]|b05e0001-.*" | http_resp_status >= 500 [5m]))
+    or vector(0)
+  )
+  -
+  (
+    sum(count_over_time({namespace="boutique", app="frontend", container="server"} |= "cannot process" |= "credit cards" | json | session !~ "00000000-0000-4000-8000-00000000a00[12]|b05e0001-.*" | __error__="" [5m]))
+    or vector(0)
+  )
+  > 2
+BoutiqueCheckoutSlow: |
+  quantile_over_time(0.5, {namespace="boutique", app="frontend", container="server"} |= "request complete" | json | message="request complete" | http_req_path="/cart/checkout" | session !~ "00000000-0000-4000-8000-00000000a00[12]|b05e0001-.*" | unwrap http_resp_took_ms [5m]) by (namespace)
+  > 200
