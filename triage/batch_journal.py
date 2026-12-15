@@ -4,14 +4,23 @@ from __future__ import annotations
 
 import json
 import os
-import time
 import re
-from hashlib import sha256
+import time
 from contextlib import contextmanager
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
-from .holmes_io import read_response, write_atomic
+from .holmes_io import problem, read_response, write_atomic
+
+
+def _row_hash(row):
+    raw = json.dumps(row, sort_keys=True, allow_nan=False, separators=(",", ":"))
+    return sha256(raw.encode()).hexdigest()
+
+
+def _filename(row):
+    return f"{row['scenario']}-r{row['repeat']}.json"
 
 
 @contextmanager
@@ -59,35 +68,142 @@ class Journal:
     def publishing(self):
         return lock(self.directory, "publish", wait=15.0)
 
-    def configure(self, plan: dict, existing: list[dict], limit: int | None):
+    def _records(self, config):
+        """A lost receipt must not refund a start, even if there is no results row yet."""
+        records = {p.stem: read_response(p) for p in self.starts.glob("*.json")}
+        attempts = self.directory / "attempts"
+        if (
+            records.keys() != config["tickets"].keys()
+            or attempts.is_symlink()
+            or (
+                attempts.exists() and any(p.name not in records or p.is_symlink() for p in attempts.iterdir())
+            )
+        ):
+            raise SystemExit("missing or unexpected dispatch receipts; reconcile before continuing")
+        for ticket, record in records.items():
+            identity = [record["scenario"], record["repeat"], record["cluster"]]
+            if identity != config["tickets"][ticket] or record["state"] not in {
+                "reserved",
+                "failed",
+                "success",
+            }:
+                raise SystemExit("invalid dispatch receipt")
+        return records
+
+    def _target(self, row):
+        target = self.directory.parent / _filename(row)
+        expected = f"results/holmes_batch/{target.parent.name}/{target.name}"
+        if row.get("answer_file", "").replace("\\", "/") != expected:
+            raise SystemExit("unexpected successful answer path")
+        return target
+
+    def _answer_hash(self, row, *, accepting=False):
+        target = self._target(row)
+        if not target.is_file() or target.is_symlink():
+            raise SystemExit("missing successful answer; check saved artifacts before continuing")
+        if accepting and (row.get("exit") != 0 or problem(read_response(target))):
+            raise SystemExit("invalid legacy answer; review before continuing")
+        return sha256(target.read_bytes()).hexdigest()
+
+    def _verify_index(self, config, rows):
+        records = self._records(config)
+        successes = {ticket for ticket, rec in records.items() if rec["state"] == "success"}
+        legacy = set(config["legacy"])
+        for row in rows:
+            name = _filename(row)
+            ticket = row.get("dispatch")
+            legacy.discard(name)
+            if not ticket:
+                old = config["legacy"].get(name)
+                if not old or old["row_sha256"] != _row_hash(row):
+                    raise SystemExit("unknown or changed legacy result")
+                digest = old["sha256"]
+            else:
+                rec = records.get(ticket)
+                if not rec or any(rec[k] != row[k] for k in ("scenario", "repeat", "cluster")):
+                    raise SystemExit("result does not match its dispatch receipt")
+                if row.get("error"):
+                    # A crash while recording a failure can leave the receipt reserved.
+                    if rec["state"] == "success":
+                        raise SystemExit("successful receipt conflicts with failed row")
+                    continue
+                if rec["state"] == "reserved":
+                    # The index was saved before finish(). Only the matching ready record can vouch for it.
+                    owner = int(row.get("shard", "1/1").split("/")[0])
+                    pending = read_response(self.directory / f"ready-{owner}.json")
+                    if pending["row"] != row or pending.get("row_sha256") != _row_hash(row):
+                        raise SystemExit("pending result does not match index")
+                    digest = pending["sha256"]
+                elif rec["state"] == "success" and rec.get("row_sha256") == _row_hash(row):
+                    successes.remove(ticket)
+                    digest = rec["sha256"]
+                else:
+                    raise SystemExit("successful row conflicts with dispatch receipt")
+            if not row.get("error") and self._answer_hash(row) != digest:
+                raise SystemExit("successful answer has changed")
+        if successes or legacy:
+            raise SystemExit("missing result from batch index; reconcile before continuing")
+
+    def configure(
+        self,
+        plan: dict,
+        existing: list[dict],
+        limit: int | None,
+        *,
+        accept_legacy=False,
+    ):
+        """False permits only a summary of records from before journaling was introduced."""
         if self.starts.is_symlink() or self.manifest.is_symlink():
             raise SystemExit("invalid journal directory")
         self.starts.mkdir(exist_ok=True)
-        known = {item["dispatch"] for item in existing if item.get("dispatch")}
-        if not known.issubset({p.stem for p in self.starts.glob("*.json")}):
-            raise SystemExit("missing dispatch receipts; reconcile before continuing")
         if self.manifest.exists():
             previous = read_response(self.manifest)
+            if previous.get("version") != 2 or accept_legacy:
+                raise SystemExit("expected journal v2 without --accept-legacy; review the existing batch")
             if previous["plan"] != plan:
                 raise SystemExit("batch parameters changed; continue the same plan or choose a new tag")
+            self._verify_index(previous, existing)
             old = previous["max_starts"]
             if limit is None or limit == old:
-                return
+                return True
             if old is not None and limit < old:
                 raise SystemExit("conflicting batch limit; use the saved limit or an explicit increase")
             previous["max_starts"] = limit
             config = previous
         else:
-            if any(self.starts.iterdir()):
+            if (
+                any(self.starts.iterdir())
+                or (self.directory / "attempts").exists()
+                or any(self.directory.glob("ready-*.json"))
+                or any("dispatch" in row for row in existing)
+            ):
                 raise SystemExit("dispatch history exists but plan is missing")
+            if existing and not accept_legacy:
+                return False
+            if accept_legacy and not existing:
+                raise SystemExit("--accept-legacy requires an unregistered historical batch")
             # Earlier versions retained only the last attempt. Do not guess about older retries.
-            config = {"version": 1, "plan": plan, "legacy_rows": len(existing), "max_starts": limit}
+            legacy = {
+                _filename(row): {
+                    "row_sha256": _row_hash(row),
+                    "sha256": None if row.get("error") else self._answer_hash(row, accepting=True),
+                }
+                for row in existing
+            }
+            config = {
+                "version": 2,
+                "plan": plan,
+                "legacy": legacy,
+                "tickets": {},
+                "max_starts": limit,
+            }
         write_atomic(self.manifest, json.dumps(config, indent=2) + "\n")
+        return True
 
     def reserve(self, key, cluster, retry, previously_failed=False):
         """Reserve before spawning, including for an attempt that may time out or be interrupted."""
         plan = read_response(self.manifest)
-        records = [read_response(p) for p in self.starts.glob("*.json")]
+        records = self._records(plan).values()
         related = [r for r in records if (r["scenario"], r["repeat"]) == key]
         if any(r["state"] == "success" for r in related):
             raise SystemExit("a successful dispatch is missing from the results; reconcile before continuing")
@@ -95,10 +211,18 @@ class Journal:
             raise SystemExit(
                 "previous attempt failed or was interrupted; check usage and reset before --retry-failed"
             )
-        if plan["max_starts"] is not None and len(records) + plan["legacy_rows"] >= plan["max_starts"]:
+        if plan["max_starts"] is not None and len(records) + len(plan["legacy"]) >= plan["max_starts"]:
             raise SystemExit("batch start limit reached; no further pilot started")
-        record = {"scenario": key[0], "repeat": key[1], "cluster": cluster, "state": "reserved"}
+        record = {
+            "scenario": key[0],
+            "repeat": key[1],
+            "cluster": cluster,
+            "state": "reserved",
+        }
         ticket = uuid4().hex
+        # Record the identity independently. If the second write fails, refuse to spend until reconciled.
+        plan["tickets"][ticket] = [*key, cluster]
+        write_atomic(self.manifest, json.dumps(plan, indent=2) + "\n")
         write_atomic(self.starts / (ticket + ".json"), json.dumps(record) + "\n")
         return ticket
 
@@ -107,7 +231,7 @@ class Journal:
         path = self.directory / f"ready-{shard}.json"
         if path.exists() or path.is_symlink():
             raise ValueError("unfinished publication")
-        item = {"row": row, "sha256": sha256(answer.read_bytes()).hexdigest()}
+        item = {"row": row, "row_sha256": _row_hash(row), "sha256": sha256(answer.read_bytes()).hexdigest()}
         write_atomic(path, json.dumps(item, ensure_ascii=False, allow_nan=False))
 
     def publish(self, shard, mine, rows, destination):
@@ -118,15 +242,23 @@ class Journal:
         row = item["row"]
         key = (row["scenario"], row["repeat"])
         ticket = row["dispatch"]
-        if key not in mine or row.get("error") or not re.fullmatch("[0-9a-f]{32}", ticket):
+        if (
+            key not in mine
+            or row.get("error")
+            or item.get("row_sha256") != _row_hash(row)
+            or not re.fullmatch("[0-9a-f]{32}", ticket)
+        ):
             raise ValueError("unexpected pending run")
         receipt = read_response(self.starts / f"{ticket}.json")
-        if (receipt["scenario"], receipt["repeat"]) != key or receipt["state"] not in {"reserved", "success"}:
+        if any(receipt[k] != row[k] for k in ("scenario", "repeat", "cluster")) or receipt["state"] not in {
+            "reserved",
+            "success",
+        }:
             raise ValueError("pending run differs from its reservation")
         previous = [r for r in rows if (r["scenario"], r["repeat"]) == key]
         if any(not r.get("error") and r != row for r in previous):
             raise ValueError("conflicting successful record")
-        final = self.directory.parent / f"{key[0]}-r{key[1]}.json"
+        final = self._target(row)
         attempt = self.directory / "attempts" / ticket / final.name
         if final.is_symlink() or attempt.is_symlink() or final.exists() == attempt.exists():
             raise ValueError("expected one answer artifact")
@@ -136,13 +268,16 @@ class Journal:
         if current == attempt:
             attempt.rename(final)
         records = [r for r in rows if (r["scenario"], r["repeat"]) != key] + [row]
-        write_atomic(destination, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records))
+        write_atomic(
+            destination,
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records),
+        )
         if receipt["state"] != "success":
-            self.finish(ticket, row)
+            self.finish(ticket, row, item["sha256"])
         path.unlink()
         return records
 
-    def finish(self, ticket, row):
+    def finish(self, ticket, row, answer_hash=None):
         path = self.starts / f"{ticket}.json"
         record = read_response(path)
         if record["state"] != "reserved" or (record["scenario"], record["repeat"]) != (
@@ -155,4 +290,8 @@ class Journal:
             exit=row.get("exit"),
             total_tokens=row.get("total_tokens"),
         )
+        if not row.get("error"):
+            if not answer_hash:
+                raise ValueError("missing successful answer digest")
+            record.update(sha256=answer_hash, row_sha256=_row_hash(row))
         write_atomic(path, json.dumps(record) + "\n")

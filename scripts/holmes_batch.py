@@ -32,10 +32,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage.batch_journal import Journal  # noqa: E402
 from triage import holmes_io, remediate
-from triage.holmes_io import write_atomic  # noqa: E402  # noqa: E402
-from triage.lifecycle import load_noises, load_scenarios  # noqa: E402
+from triage.batch_journal import Journal
+from triage.holmes_io import write_atomic
+from triage.lifecycle import load_noises, load_scenarios
 
 
 def pick_noise(mode: str, sc_id: str, rep: int) -> list[str]:
@@ -123,7 +123,7 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
            "--skills", skills, "--frame", frame, "--prompt", prompt, *(["--metrics"] if metrics else []),
            *(["--allow-test"] if allow_test else [])]
     try:
-        proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2400)
+        proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2400, check=False)
     except (subprocess.TimeoutExpired, OSError) as exc:
         return {**rec, "error": "pilot_timeout" if isinstance(exc, subprocess.TimeoutExpired) else "pilot_start",
                 "wall_s": round(time.monotonic() - started)}
@@ -153,6 +153,9 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
 
 
 def summarise(runs: list[dict], scenarios: dict) -> str:
+    def fmt(xs):
+        return f"{statistics.mean(xs):.0f} / {min(xs)}-{max(xs)}" if xs else "-"
+
     lines = ["# HolmesGPT batch summary", "",
              "Grading is provisional (keyword match on the free-text answer); read the answers before trusting it.", "",
              "| scenario | runs | auto_correct | names noise | tokens (mean / min-max) | model calls | tool calls | wall s |",
@@ -168,7 +171,6 @@ def summarise(runs: list[dict], scenarios: dict) -> str:
         calls = [r["num_llm_calls"] or 0 for r in ok]
         tools = [r["tool_calls"] for r in ok]
         walls = [r["wall_s"] for r in ok]
-        fmt = lambda xs: f"{statistics.mean(xs):.0f} / {min(xs)}-{max(xs)}" if xs else "-"  # noqa: E731
         lines.append(f"| {sc_id} | {len(rs)} ({len(rs) - len(ok)} failed) | {correct}/{len(ok)} | {named}/{len(ok)} | {fmt(toks)} | "
                      f"{fmt(calls)} | {fmt(tools)} | {fmt(walls)} |")
     ok_all = [r for r in runs if not r.get("error")]
@@ -195,6 +197,7 @@ def main() -> int:
     ap.add_argument("--shard", default="1/1", help="k/n: run only this cluster's share of the plan (see the module docstring)")
     ap.add_argument("--max-starts", type=int, help="shared cap on pilot starts including failed attempts")
     ap.add_argument("--retry-failed", action="store_true", help="allow a new attempt after checking usage and cluster reset")
+    ap.add_argument("--accept-legacy", action="store_true", help="register previously unjournaled results after manual review")
     args = ap.parse_args()
     if args.repeats < 1 or args.max_steps < 1 or (args.max_starts is not None and args.max_starts < 1):
         ap.error("repeats, steps and optional start cap must be positive")
@@ -253,12 +256,12 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         # The CLI settings and scenario order determine which worker owns each run.
         settings = {k: getattr(args, k) for k in ("frame","metrics","skills","prompt","max_steps","noise")}
         settings.update(ids=ids,shards=shards)
-        journal.configure(settings, existing, args.max_starts)
-        for item in existing:
-            if item.get("dispatch") and not item.get("error"):
-                original = out_dir / f"{item['scenario']}-r{item['repeat']}.json"
-                if not original.is_file() or original.is_symlink():
-                    sys.exit("missing successful answer; check saved artifacts before continuing")
+        if not journal.configure(settings, existing, args.max_starts, accept_legacy=args.accept_legacy):
+            print("Historical summary only. Legacy results have not been verified.")
+            print(summarise(existing, ids))
+            if mine - {(row["scenario"], row["repeat"]) for row in existing if not row.get("error")}:
+                sys.exit("review historical results before resuming with --accept-legacy")
+            return 0
         runs = journal.publish(shard, mine, read_runs(runs_file), runs_file)
         done = {(r["scenario"], r["repeat"]) for r in existing + runs if not r.get("error")}
         if sharded and (files or runs):

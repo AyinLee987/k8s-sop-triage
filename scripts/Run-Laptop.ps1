@@ -32,6 +32,7 @@ param(
     [string]$Scenarios = '',
     [int]$Repeats = 3,
     [ValidateRange(1, 2147483647)][int]$MaxStarts, # batch: persisted start cap across all shards
+    [switch]$AcceptLegacy, # batch: first adoption of reviewed pre-journal records only
     [switch]$RetryFailed, # batch: only after checking billing and reset
     [string]$Tag = '',
     [string]$Noise = '',        # batch/pilot: none | random | comma-separated ids from scenarios/noise.yaml
@@ -245,6 +246,7 @@ switch ($Action) {
         if ($Shard) { $runArgs += @('--shard', $Shard) }
         if ($MaxStarts) { $runArgs += @('--max-starts', "$MaxStarts") }
         if ($RetryFailed) { $runArgs += '--retry-failed' }
+        if ($AcceptLegacy) { $runArgs += '--accept-legacy' }
     }
 }
 $tty = if ($Action -eq 'shell') { @('-it') } else { @() }

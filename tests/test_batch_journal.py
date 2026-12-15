@@ -30,7 +30,11 @@ raise SystemExit(hb.main())
 @pytest.fixture
 def launch(tmp_path, monkeypatch):
     monkeypatch.setattr(batch, "REPO", tmp_path)
-    monkeypatch.setattr(batch, "load_scenarios", lambda **_: [{"id": i, "answer": {}} for i in ("S01", "S02")])
+    monkeypatch.setattr(
+        batch,
+        "load_scenarios",
+        lambda **_: [{"id": i, "answer": {}} for i in ("S01", "S02")],
+    )
     monkeypatch.setattr(batch, "grade", lambda *a: {"auto_correct": False})
     calls = []
 
@@ -40,10 +44,10 @@ def launch(tmp_path, monkeypatch):
             if failure == "crash":
                 raise RuntimeError("abrupt crash")
             if failure != "missing":
-                out.write_text('{"result":"synthetic"}', encoding="utf8")
+                out.write_text(json.dumps({"result": f"synthetic-{key}"}), encoding="utf8")
             rec = {
                 "scenario": key,
-                "answer": "synthetic",
+                "answer": f"synthetic-{key}",
                 "exit": 0,
                 "total_tokens": 11,
                 "num_llm_calls": 1,
@@ -57,7 +61,18 @@ def launch(tmp_path, monkeypatch):
 
         monkeypatch.setattr(batch, "run_one", run)
         monkeypatch.setattr(
-            sys, "argv", ["batch", "--scenarios", "S01,S02", "--tag", "unit", "--repeats", "1", *extra]
+            sys,
+            "argv",
+            [
+                "batch",
+                "--scenarios",
+                "S01,S02",
+                "--tag",
+                "unit",
+                "--repeats",
+                "1",
+                *extra,
+            ],
         )
         return batch.main()
 
@@ -98,13 +113,23 @@ def test_interruptions_never_get_free_automatic_retries(launch, failure):
     assert invoke("--max-starts", "3", "--retry-failed") == 0
     assert len(calls) == 3 and len(set(calls)) == 3
     states = sorted(json.loads(p.read_bytes())["state"] for p in (out / ".batch/starts").glob("*.json"))
-    assert states == ["reserved" if failure == "crash" else "failed", "success", "success"]
+    assert states == [
+        "reserved" if failure == "crash" else "failed",
+        "success",
+        "success",
+    ]
     if failure == "exit":
         assert calls[0].exists()
 
 
 @pytest.mark.parametrize(
-    "extra", [["--max-steps", "1"], ["--metrics"], ["--scenarios", "S02,S01"], ["--prompt", "v4"]]
+    "extra",
+    [
+        ["--max-steps", "1"],
+        ["--metrics"],
+        ["--scenarios", "S02,S01"],
+        ["--prompt", "v4"],
+    ],
 )
 def test_cannot_mix_conditions_under_the_same_tag(launch, extra):
     invoke, calls, _ = launch
@@ -132,9 +157,8 @@ def test_missing_receipt_or_success_artifact_is_not_a_new_run(launch):
 
 def test_same_shard_cannot_pay_twice(launch):
     invoke, calls, out = launch
-    with Journal(out).exclusive(1):
-        with pytest.raises(SystemExit, match="lock"):
-            invoke()
+    with Journal(out).exclusive(1), pytest.raises(SystemExit, match="lock"):
+        invoke()
     assert not calls
 
 
@@ -159,7 +183,10 @@ def test_real_concurrent_processes_share_one_cap_and_union(tmp_path, cap):
     ]
     procs = [
         subprocess.Popen(
-            cmd, cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+            cmd,
+            cwd=Path(__file__).resolve().parents[1],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
         )
         for cmd in commands
     ]
@@ -213,7 +240,9 @@ def test_can_resume_a_confirmed_answer_without_repeating_it(monkeypatch, launch,
     assert invoke() == 0
     assert len(calls) == 2 and not (out / ".batch/ready-1.json").exists()
     assert len((out / "runs.jsonl").read_bytes().splitlines()) == 2
-    assert all(json.loads(p.read_bytes())["state"] == "success" for p in (out / ".batch/starts").glob("*.json"))
+    assert all(
+        json.loads(p.read_bytes())["state"] == "success" for p in (out / ".batch/starts").glob("*.json")
+    )
 
 
 def test_changed_pending_answer_cannot_be_adopted(launch, monkeypatch):
@@ -230,3 +259,144 @@ def test_changed_pending_answer_cannot_be_adopted(launch, monkeypatch):
     with pytest.raises(ValueError, match="changed"):
         invoke("--retry-failed")
     assert len(calls) == 1 and not (out / "runs.jsonl").exists()
+
+
+@pytest.mark.parametrize("change", ["answer", "path", "grade", "tickets", "failed", "no_ticket", "no_index"])
+def test_changed_success_stops_before_a_new_repeat(launch, change):
+    invoke, calls, out = launch
+    assert invoke() == 0
+    path = out / "runs.jsonl"
+    rows = batch.read_runs(path)
+    first, second = rows
+    receipt = out / ".batch/starts" / (first["dispatch"] + ".json")
+    record = json.loads(receipt.read_bytes())
+    assert len(record["sha256"]) == len(record["row_sha256"]) == 64
+    if change == "answer":
+        (out / "S01-r1.json").write_bytes((out / "S02-r1.json").read_bytes())
+    elif change == "path":
+        first["answer_file"] = second["answer_file"]
+    elif change == "grade":
+        first["grade"]["auto_correct"] = True
+    elif change == "tickets":
+        first["dispatch"], second["dispatch"] = second["dispatch"], first["dispatch"]
+    elif change == "failed":
+        receipt.write_text(json.dumps({**record, "state": "failed"}))
+    elif change == "no_ticket":
+        first.pop("dispatch")
+    elif change == "no_index":
+        rows.pop(0)
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    with pytest.raises(SystemExit):
+        invoke("--repeats", "2", "--retry-failed")
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("also_lost_attempt", [True, False])
+def test_missing_unindexed_reservation_does_not_refund_or_retry(launch, also_lost_attempt):
+    invoke, calls, out = launch
+    with pytest.raises(RuntimeError):
+        invoke("--max-starts", "1", failure="crash")
+    assert not (out / "runs.jsonl").exists()
+    receipt = next((out / ".batch/starts").glob("*.json"))
+    receipt.rename(receipt.with_suffix(".missing"))
+    if also_lost_attempt:
+        calls[0].parent.rmdir()
+    with pytest.raises(SystemExit, match="receipts"):
+        invoke()
+    with pytest.raises(SystemExit, match="receipts"):
+        invoke("--max-starts", "2", "--retry-failed")
+    assert len(calls) == 1
+
+
+def test_stop_on_interrupted_registration_before_first_pilot(launch, monkeypatch):
+    from triage import batch_journal as state
+
+    invoke, calls, out = launch
+    save = state.write_atomic
+
+    def interrupted(path, text):
+        if path.parent.name == "starts":
+            raise OSError("interrupted receipt")
+        save(path, text)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(state, "write_atomic", interrupted)
+        with pytest.raises(OSError):
+            invoke("--max-starts", "1")
+    assert len(json.loads((out / ".batch/plan.json").read_bytes())["tickets"]) == 1
+    with pytest.raises(SystemExit, match="receipts"):
+        invoke()
+    assert not calls
+
+
+def test_ready_record_validates_across_shards_before_receipt_commit(launch, monkeypatch):
+    invoke, calls, out = launch
+
+    def crash(*_):
+        raise OSError("interrupted receipt")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Journal, "finish", crash)
+        with pytest.raises(OSError):
+            invoke("--shard", "1/2", "--max-starts", "2")
+    assert (out / ".batch/ready-1.json").is_file()
+    assert invoke("--shard", "2/2") == 0
+    assert invoke("--shard", "1/2") == 0
+    assert not (out / ".batch/ready-1.json").exists()
+    assert len(calls) == 2 and len(batch.read_runs(out / "runs.jsonl")) == 2
+
+
+def _legacy(out):
+    out.mkdir(parents=True, exist_ok=True)
+    answer = out / "S01-r1.json"
+    answer.write_text('{"result":"historical"}')
+    row = {
+        "scenario": "S01",
+        "repeat": 1,
+        "exit": 0,
+        "wall_s": 1,
+        "tool_calls": 1,
+        "answer_file": "results/holmes_batch/unit/S01-r1.json",
+        "grade": {"auto_correct": False},
+        "total_tokens": 11,
+        "num_llm_calls": 1,
+    }
+    (out / "runs.jsonl").write_text(json.dumps(row) + "\n")
+    return answer
+
+
+def test_unregistered_legacy_is_summary_only_until_explicitly_accepted(launch, capsys):
+    invoke, calls, out = launch
+    answer = _legacy(out)
+    assert invoke("--scenarios", "S01") == 0
+    assert "Historical summary only" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="--accept-legacy"):
+        invoke()
+    assert not (out / ".batch/plan.json").exists() and not calls
+    with pytest.raises(SystemExit, match="limit reached"):
+        invoke("--accept-legacy", "--max-starts", "1")
+    assert not calls
+    assert invoke("--max-starts", "2") == 0
+    assert [p.name for p in calls] == ["S02-r1.json"]
+    answer.write_text('{"result":"later replacement"}')
+    with pytest.raises(SystemExit, match="changed"):
+        invoke("--max-starts", "3")
+    with pytest.raises(SystemExit, match="--accept-legacy"):
+        invoke("--accept-legacy")
+    assert len(calls) == 1
+
+
+def test_legacy_flag_cannot_reset_a_journal_or_trust_invalid_artifacts(launch):
+    invoke, calls, out = launch
+    with pytest.raises(SystemExit, match="unregistered"):
+        invoke("--accept-legacy")
+    answer = _legacy(out)
+    answer.write_text('{"result":""}')
+    with pytest.raises(SystemExit, match="invalid legacy"):
+        invoke("--accept-legacy")
+    manifest = out / ".batch/plan.json"
+    manifest.write_text('{"version":1}')
+    for options in ([], ["--accept-legacy"]):
+        with pytest.raises(SystemExit, match="v2"):
+            invoke(*options)
+    assert not calls
