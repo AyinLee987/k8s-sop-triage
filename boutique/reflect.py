@@ -49,14 +49,15 @@ COMMON = ("你维护一套按服务组织的排查 SOP，值班的排障 agent �
           "2. 对整个系统都适用的经验写进 boutique-triage-overview；只和某个服务有关的写进那个服务的 SOP。\n"
           "3. 已有条目能覆盖的，就修改那一条，不要新增重复的；发现已有条目和这次的记录矛盾，可以修改或删除它。\n"
           f"4. 最多 {MAX_CHANGES} 处改动，每条不超过 {ASK_TEXT} 字；没有值得写的就让 changes 为空。\n")
-VERIFIED = ("5. 记录里有每一轮的预期、执行的操作、执行后的实际数字。只有被这些结果支持的内容才能写成经验："
-            "修复后症状消失的，写成【已证实】；修复后数字没有变化的，写成【已排除】并说明排除了什么；"
-            "到最后也没有被结果检验过的猜测，不能写成结论，最多写成【未解决】并说明还缺什么证据。每条以这三个标记之一开头。\n")
-ENGINEER = ("5. 记录分两部分：agent 当时的一次性诊断（只读排查，没有人验证过），以及值班工程师之后实际做的每一步操作和每一步之后的用户侧数字。"
-            "工程师没有写原因，做的也不一定是 agent 建议的。你要自己对照：哪一步之后哪个数字变了、哪一步之后没有变，这说明了什么；"
-            "agent 的诊断哪些和这些结果相符、哪些不符。只有被这些结果支持的内容才能写成经验："
-            "某一步之后对应的症状消失的，写成【已证实】；某一步之后数字没有变化的，写成【已排除】并说明排除了什么；"
-            "这些数字无法检验的猜测，不能写成结论，最多写成【未解决】并说明还缺什么证据。每条以这三个标记之一开头。\n")
+RULE = (
+    "只把观测直接支持的变化写成【已证实】，并标明相对于哪一步。"
+    "有直接反例时用【已排除】并写明被反驳的具体说法。其余用【未解决】并说明缺少什么证据。"
+    "数字未变不能单独排除某个原因。执行失败、未执行、配置未变、观察缺失或撤销后恢复都不能证明原动作有效。"
+    "一组操作共同验证时不能给其中某一项单独记功。不要从先后顺序推断服务内部根因。每条以这三个标记之一开头。\n"
+)
+VERIFIED = "5. 逐步对照预期、操作前后、重测与撤销后的用户侧情况。优先使用逐项验证记录。旧版只有整轮汇总时只讨论整轮。" + RULE
+ENGINEER = ("5. 区分 agent 的一次性只读诊断与值班工程师独立执行的步骤。工程师没有写原因，实际操作也可能与建议不同。"
+            "按工程师的操作与观察顺序复核原诊断。" + RULE)
 # --method (2026-11-22): ask for the way of judging instead of this incident's finding. Entries written without it name
 # the fault's own numbers and objects ("约 200ms", "到节点查 veth 的 tc 规则") and only fit the same fault again.
 METHOD = ("6. 条目要写成换一个服务、换一种故障也能照做的判断方法：看哪几样证据、拿什么和什么比较、什么结果支持哪种解释、怎样排除另一种解释。"
@@ -143,16 +144,36 @@ def apply(lib: dict[str, list], changes: list, source: str) -> list[dict]:
 def material(record: dict, symptom: str, mode: str, cap: int = 3500, fix: dict | None = None) -> str:
     """The incident as the reflecting model sees it. B stops where a one-shot diagnosis stops; D adds the engineer's fix."""
     before = fix["before"] if mode == "D" else record["before"]
-    head = f"## 这次故障\n用户反馈：{symptom}\n监控看到的用户侧情况：{remediate.describe(before)}\n"
+    verified = mode == "C" and (
+        "verification" in record or any("trials" in r for r in record["rounds"])
+    )
+    if verified and record.get("verification") not in ("batch", "per_action"):
+        raise ValueError("unknown verification mode")
+    current = before
+    head = f"## 这次故障\n用户反馈：{symptom}\n监控看到的用户侧情况：{remediate.describe(before, checkout=verified or mode == 'D')}\n"
     rounds = record["rounds"][:1] if mode in ("B", "D") else record["rounds"]
     parts = []
-    for r in rounds:
+    for index, r in enumerate(rounds, 1):
+        if verified and (
+            type(r.get("round")) is not int or r["round"] != index or r.get("error")
+            or current.get("resolved")
+        ):
+            raise ValueError("invalid verification sequence")
         plan = r.get("plan") or {}
-        acts = [json.dumps(a["action"], ensure_ascii=False) for a in r.get("actions") or []] or [json.dumps(a, ensure_ascii=False) for a in plan.get("actions") or []]
         block = [{"B": "### 排查", "C": f"### 第 {r['round']} 轮", "D": "### agent 的一次性诊断（只读，没有验证）"}[mode], f"agent 的分析（节选）：\n{(r.get('answer') or '')[:cap]}",
                  f"结论：{json.dumps(plan.get('root_causes'), ensure_ascii=False)}", f"说明：{plan.get('explanation')}"]
         if mode in ("B", "D"):
+            # Only the plan was available at diagnosis time. Executed commands
+            # and their status belong exclusively to the verified branch.
+            acts = [json.dumps(a, ensure_ascii=False) for a in plan.get("actions") or []]
             block.append("建议的修复：" + ("；".join(acts) or "（无）"))
+        elif verified:
+            block.append(f"预期　{plan.get('expect') or '（没有写）'}")
+            if "trials" in r or plan.get("actions") or r.get("actions"):
+                evidence, current = repair_evidence.verified_round(r, current, record["verification"])
+                block.extend(evidence)
+            else:
+                block.append("本轮没有申请操作。")
         else:
             ran = "\n".join(f"  {json.dumps(a['action'], ensure_ascii=False)} -> {a['result'][:160]}" for a in r.get("actions") or []) or "  （没有申请任何操作）"
             block += [f"预期：{plan.get('expect') or '（没有写）'}", f"执行的操作及结果：\n{ran}"]
@@ -162,10 +183,14 @@ def material(record: dict, symptom: str, mode: str, cap: int = 3500, fix: dict |
         parts.append("\n".join(block))
     tail = ""
     if mode == "C":
-        tail = "\n\n### 结局\n" + {"resolved": "用户侧已恢复正常。", "agent_stopped": "agent 认为现有操作修不了，不再申请操作；用户侧没有恢复。",
+        if verified:
+            repair_evidence.check_outcome(record, current)
+        tail = "\n\n### 结局\n" + {"resolved": "用户侧已恢复正常。",
+                                 "resolved_without_verified_fix": "用户侧已达到恢复标准，本次没有验证有效的修复。",
+                                 "agent_stopped": "agent 认为现有操作修不了，不再申请操作；用户侧没有恢复。",
                                  "rounds_exhausted": "轮数用完，用户侧没有恢复。"}.get(record.get("outcome"), f"结束状态：{record.get('outcome')}")
     if mode == "D":
-        ops = [f"{st['n']}. {st['operation']}\n   之后的用户侧情况：{remediate.describe(st['observation'])}" for st in fix["steps"]]
+        ops = repair_evidence.engineer_steps(fix)
         tail = ("\n\n### 值班工程师实际做的操作（按时间顺序，每一步之后都重新看了用户侧）\n" + "\n".join(ops) +
                 "\n\n### 结局\n" + ("用户侧已恢复正常。" if fix.get("resolved") else "全部操作做完后，用户侧没有完全恢复。"))
     return head + "\n\n" + "\n\n".join(parts) + tail
