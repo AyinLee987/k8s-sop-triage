@@ -11,12 +11,11 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
+from triage import visible_claims
 from triage.boutique import SERVICES
-from triage.frontend_failures import visible_log_pages
+from triage.log_pages import validated_pages
 from triage.log_window import _ns
 from triage.trajectory import (
-    _current_app,
-    _integer,
     _log_source,
     _normalize,
     object_services,
@@ -41,12 +40,6 @@ _QUALIFIED = re.compile(
     r"筛选|过滤|尾部|最新|最近|仅|限于|本次查|查询结果|(?:[0-9一二三四五六七八九十百]{1,12}|若干|几)\s*(?:条|行|页)|"
     r"sampled|visible|returned|filtered|truncated|excerpt",
     re.IGNORECASE,
-)
-_COUNT = r"(?:[0-9]{1,12}|[1-9][0-9]{0,2}(?:,[0-9]{3}){1,3})"
-_TOTAL = re.compile(rf"Total logs found before filtering: ({_COUNT})")
-_DISPLAY = re.compile(
-    rf"Display: Showing (?:all ({_COUNT}) (?:filtered )?logs|"
-    rf"latest ({_COUNT}) of ({_COUNT}) (?:filtered )?logs \(({_COUNT}) omitted\))"
 )
 
 
@@ -83,10 +76,6 @@ def _claim(item):
     return (service, next(iter(named), None)) if len(named) <= 1 else None
 
 
-def _number(value):
-    return int(value.replace(",", ""))
-
-
 @dataclass(repr=False)
 class _Page:
     event: dict
@@ -97,32 +86,10 @@ class _Page:
     available: int
 
 
-def _page(event, args, body, footer):
+def _page(event, args, body, footer, counts):
     lines = body.splitlines()
     meta = footer.splitlines()
-    totals = [s for s in meta if s.startswith("Total logs found before filtering:")]
-    displays = [s for s in meta if s.startswith("Display:")]
-    containers = [s for s in meta if re.match(r"- Containers?(?: Name)?:", s, re.IGNORECASE)]
-    if containers and containers not in (["- Container: server"], ["- Container Name: server"]):
-        return None
-    if len(totals) != 1 or len(displays) != 1 or not lines:
-        return None
-    total = _TOTAL.fullmatch(totals[0])
-    display = _DISPLAY.fullmatch(displays[0])
-    if not total or not display:
-        return None
-    before = _number(total[1])
-    shown = _number(display[1] or display[2])
-    available = _number(display[3]) if display[3] else shown
-    omitted = _number(display[4]) if display[4] else 0
-    if (
-        shown != len(lines)
-        or shown + omitted != available
-        or available > before
-        or (args.get("limit") is not None and shown > (_integer(args["limit"], 1) or 0))
-        or any(args.get(k) is not None and not isinstance(args[k], str) for k in ("filter", "exclude_filter"))
-    ):
-        return None
+    before, shown, available, omitted = counts
     # The word "filtered" may describe the time selection alone. Only flag
     # textual selection with an explicit argument and a reduced result set.
     filtered = event["filtered"] and before > available
@@ -199,7 +166,8 @@ def inspect(record, trace):
     claims = [
         (i, scope) for i, item in enumerate((report or {}).get("not_causes", [])) if (scope := _claim(item))
     ]
-    if not claims:
+    has_fact = any(f.get("code") == "visible_log_conflict" for f in trace.get("findings", []))
+    if not claims and not has_fact:
         return None
     args = {}
     turns, events, linked = _normalize(record, None, args, {})
@@ -211,18 +179,24 @@ def inspect(record, trace):
         or len(reported) != len(events)
     ):
         return None
+    facts = visible_claims.conflicts(record, trace, report, args) if report and has_fact else {}
     services = {s for _, (s, _) in claims}
     pages = []
-    for event, body, footer in visible_log_pages(record, events, services):
+    for event, body, footer, counts in validated_pages(record, events, args, services):
         if event != reported[event["call"] - 1]:
             return None
         params = args[event["call"]]
-        if not _current_app(params) or event.get("literal_null") not in (None, ["exclude_filter"]):
+        if event.get("literal_null") not in (None, ["exclude_filter"]):
             continue
-        if page := _page(event, params, body, footer):
+        if page := _page(event, params, body, footer, counts):
             pages.append(page)
-    items = []
+    items = [
+        {"claim": f"not_causes.{i}", "field": "why", "service": "frontend", "pages": [], "counterexample": fact}
+        for i, fact in facts.items()
+    ]
     for index, (service, pod) in claims:
+        if index in facts:
+            continue
         scoped = [
             p for p in pages if p.event["service"] == service and (not pod or p.args["pod_name"] == pod)
         ]
@@ -241,6 +215,12 @@ def markdown(view):
     ]
     for item in view["items"]:
         lines.extend(["", f"### {item['service']} · {item['claim']}.{item['field']}", ""])
+        if fact := item.get("counterexample"):
+            lines.append(
+                f"- 调用 #{fact['call']} 从第 {fact['visible_from']} 轮可见。"
+                f"{visible_claims.statement(fact)}。只计这页内能核实的请求，不将不同页相加。"
+            )
+            continue
         for page in item["pages"]:
             prefix = f"- 调用 #{page['call']} 从第 {page['visible_from']} 轮可见。"
             if "repeat_of" in page:
@@ -254,6 +234,9 @@ def markdown(view):
             if page["omitted"]:
                 text += f"，省略 {page['omitted']} 行"
             lines.append(prefix + text + "。")
+    if all(i.get("counterexample") for i in view["items"]):
+        lines.extend(["", "请复核原文和查询时段。这些记录能反驳笼统的无错描述，不能确定服务根因或整体错误率。"])
+        return "\n".join(lines) + "\n"
     lines.extend(
         [
             "",

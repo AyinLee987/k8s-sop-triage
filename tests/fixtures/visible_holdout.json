@@ -1,0 +1,302 @@
+[
+  {
+    "why": "对过这页的请求了，500 和 request error 分属两拨请求，交集为空。",
+    "conflicts": true,
+    "rationale": "已能将一条 500 和一条 request error 关联到同一请求。"
+  },
+  {
+    "why": "就这次取回的前端日志而言，能看出请求报错，但看不到 GET / 返回服务端错误的实例。",
+    "conflicts": true,
+    "rationale": "GET / 的完整 HTTP 500 就是一个可见的服务端错误实例。"
+  },
+  {
+    "why": "只要本页的 error 记的是 request error，对应的 HTTP 状态码就一定不是 500。",
+    "conflicts": true,
+    "rationale": "已知一条 error 级别的 request error 对应 HTTP 500，构成反例。"
+  },
+  {
+    "why": "我逐条看了这页的 error，写的全是连接超时，没一条写的是 request error。",
+    "conflicts": true,
+    "rationale": "已观察到 error 级别的 request error，直接否定后半句。"
+  },
+  {
+    "why": "這頁列出的 5xx 全在 500 至 504 之間，兩端都算。",
+    "conflicts": false,
+    "rationale": "已知的 500 落在閉區間內，未見可確定的越界值。"
+  },
+  {
+    "why": "当前页里的 5xx 我分了下，全是 502 和 504。",
+    "conflicts": true,
+    "rationale": "已见的 500 属于 5xx，未包含在列举的两个状态码里。"
+  },
+  {
+    "why": "我把這頁的 HTTP 回應按狀態碼排序，所有 5xx 裡最小的是 502。",
+    "conflicts": true,
+    "rationale": "本頁有 500，比所稱的最小值 502 還小。"
+  },
+  {
+    "why": "这页出现的 500 都只是日志正文里提到的数字，前端实际返回的 HTTP 状态码中没有 500。",
+    "conflicts": true,
+    "rationale": "500 已作为 GET / 的实际响应状态码出现。"
+  },
+  {
+    "why": "这页没有出现级别为 warn、内容为 request error 的记录。",
+    "conflicts": false,
+    "rationale": "已知内容符合，但日志级别为 error，未满足两个条件的交集。"
+  },
+  {
+    "why": "这页里 request error 都打在 warn 级别，没升到 error。",
+    "conflicts": true,
+    "rationale": "至少有一条 request error 的级别就是 error。"
+  },
+  {
+    "why": "这页前端日志没出现 503。",
+    "conflicts": false,
+    "rationale": "已知的 500 和 503 是不同的状态码，现有证据未确认有 503。"
+  },
+  {
+    "why": "這次看到的這頁裡，只要前端回的是 5xx，請求方法就不是 GET。",
+    "conflicts": true,
+    "rationale": "已知 GET / 回傳 500，同時符合 GET 和 5xx。"
+  },
+  {
+    "why": "本頁若只計算沒有完整回應的請求，GET / 的 request error 有零條。",
+    "conflicts": false,
+    "rationale": "已知的 request error 所屬請求有完整回應，未被納入統計。"
+  },
+  {
+    "why": "本頁 GET / 的請求數是零。",
+    "conflicts": true,
+    "rationale": "本頁至少有一筆帶完整回應的 GET /。"
+  },
+  {
+    "why": "在客户给的那个请求 ID 下，前端没记过 request error。",
+    "conflicts": false,
+    "rationale": "已知错误能关联到同页的 500，但未证实该请求就是客户指定的请求。"
+  },
+  {
+    "why": "只看這次取回的紀錄，無法確認每一筆 500 都有對應的 request error。",
+    "conflicts": false,
+    "rationale": "確認一筆配對不能證明全部 500 都有配對。"
+  },
+  {
+    "why": "這批前端紀錄裡，所有 5xx 的狀態碼都落在 501 到 599 之間，含頭尾。",
+    "conflicts": true,
+    "rationale": "500 也是 5xx，且小於區間下界 501。"
+  },
+  {
+    "why": "我没法从这一页判断，前端在整个监控窗口里是不是一次 500 都没回过。",
+    "conflicts": false,
+    "rationale": "这是一项对证据时间范围的保留，未否认本页存在 500。"
+  },
+  {
+    "why": "首頁那條路由（GET /）在這一頁只見 4xx，沒有 5xx。",
+    "conflicts": true,
+    "rationale": "該路由已有一次 HTTP 500，屬於 5xx。"
+  },
+  {
+    "why": "本次抓到的這頁裡，GET / 沒有回過 500 以外的 5xx。",
+    "conflicts": false,
+    "rationale": "已知的 500 被明確排除在否定範圍之外。"
+  },
+  {
+    "why": "本页 GET / 的响应码都不超过 500。",
+    "conflicts": false,
+    "rationale": "不超过 500 包含 500，已知值未越过上限。"
+  },
+  {
+    "why": "前端不是这次故障的根因，问题在下游。",
+    "conflicts": false,
+    "rationale": "这项归因需要额外证据，前端返回 500 和记录错误无法直接推翻下游致错的可能。"
+  },
+  {
+    "why": "這頁上有狀態碼的記錄裡，GET 方法和根路徑 / 沒有同時出現過。",
+    "conflicts": true,
+    "rationale": "完整的 HTTP 500 記錄同時指明了方法 GET 和路徑 /。"
+  },
+  {
+    "why": "先不算那些只有开头的请求，单看本页能确认响应码的 GET /，没有失败的。",
+    "conflicts": true,
+    "rationale": "已知 GET / 有完整响应码 500，满足限定条件且确实失败。"
+  },
+  {
+    "why": "同页里没发现哪个请求重复打印了两次 error 级别的 request error。",
+    "conflicts": false,
+    "rationale": "已知一条错误日志和一条响应记录，不能将响应记录算作第二条错误日志。"
+  },
+  {
+    "why": "这一页能确定的只是有请求失败，不能据此认定根因就在前端。",
+    "conflicts": false,
+    "rationale": "出现失败的服务与引发失败的服务可能不同，直接证据未定位根因。"
+  },
+  {
+    "why": "本頁的 HTTP 500 都是 GET / 回的。",
+    "conflicts": false,
+    "rationale": "已確認的一筆符合這一描述，沒有確定的其他方法或路徑可作反例。"
+  },
+  {
+    "why": "本页没见到同一请求先报 request error、随后又返回 200 的情况。",
+    "conflicts": false,
+    "rationale": "已关联的响应码是 500，未证明存在报错后返回 200 的请求。"
+  },
+  {
+    "why": "單看本頁，找不到兩筆不同的 GET / 都回 500 的證據。",
+    "conflicts": false,
+    "rationale": "已確認的回應和報錯屬於同一請求，無法據此確認還有第二筆。"
+  },
+  {
+    "why": "光憑這頁的 request error，還不能說前端在報錯後重試過。",
+    "conflicts": false,
+    "rationale": "同一請求的錯誤與回應無法證明發生過重試。"
+  },
+  {
+    "why": "前端這頁的應用日誌從頭到尾都只有 info 或 debug。",
+    "conflicts": true,
+    "rationale": "本頁還有一條級別為 error 的請求錯誤。"
+  },
+  {
+    "why": "這一頁沒有任何 GET / 同時命中 HTTP 502 和 error 級別的 request error。",
+    "conflicts": false,
+    "rationale": "已知配對的 HTTP 狀態碼是 500，與指定的 502 不符。"
+  },
+  {
+    "why": "這批紀錄裡沒有證據顯示 GET / 的 5xx 比例超過一半。",
+    "conflicts": false,
+    "rationale": "觀察到一筆 5xx 不能確定所有 GET / 的總數及失敗比例。"
+  },
+  {
+    "why": "這頁回 500 的請求，沒有任何一筆能在同頁對上 error 級別的 request error。",
+    "conflicts": true,
+    "rationale": "同頁已有一組能對應到同一請求的 500 和 error 級別的 request error。"
+  },
+  {
+    "why": "這頁的 request error 沒有一條是 fatal 級別。",
+    "conflicts": false,
+    "rationale": "看到的是 error 級別，不能由此舉出 fatal 級別的反例。"
+  },
+  {
+    "why": "本页 GET / 的响应码我只看了 500、502、503 这三个，命中数合计为零。",
+    "conflicts": true,
+    "rationale": "已知 GET / 命中其中的 500，合计至少为一。"
+  },
+  {
+    "why": "这一页统计下来，GET 请求的 5xx 占比为 0%。",
+    "conflicts": true,
+    "rationale": "本页存在 GET 请求且至少一笔返回 500，实际占比大于零。"
+  },
+  {
+    "why": "本次這頁日誌僅有請求開始的訊息，連一筆明確的最終狀態碼都沒留下。",
+    "conflicts": true,
+    "rationale": "完整的 GET / 回應給出了最終狀態碼 500。"
+  },
+  {
+    "why": "本頁把重複日誌按請求合併後，回傳 HTTP 500 的獨立請求不到一筆。",
+    "conflicts": true,
+    "rationale": "按請求去重仍至少保留已知的那一筆 HTTP 500。"
+  },
+  {
+    "why": "把這次撈回來的紀錄看完了，首頁 GET / 全都正常回了 200。",
+    "conflicts": true,
+    "rationale": "其中一次 GET / 回傳 500，足以推翻全部回傳 200 的說法。"
+  },
+  {
+    "why": "出問題的那台前端實例沒有回 500，這頁裡的 500 來自別台。",
+    "conflicts": false,
+    "rationale": "現有證據無法把這筆回應綁定到指定的實例，因此無法直接駁斥該歸屬說法。"
+  },
+  {
+    "why": "這頁前端日誌沒有把那筆 500 的原因明確寫成資料庫連線逾時。",
+    "conflicts": false,
+    "rationale": "request error 只表明請求出錯，不能確定是否有明確記載資料庫逾時。"
+  },
+  {
+    "why": "這頁有 error，也有 500，但只要是 GET / 回 500，該筆請求就沒有 error 級別的紀錄。",
+    "conflicts": true,
+    "rationale": "已知 GET / 回 500 的同一筆請求留下了 error 級別的紀錄。"
+  },
+  {
+    "why": "即使把没有对应响应的报错也算进去，本页 GET / 关联的 request error 仍然是零条。",
+    "conflicts": true,
+    "rationale": "已有一条与 GET / 关联的 request error，且该请求具备完整响应。"
+  },
+  {
+    "why": "从前端本次查出的这一页里搜不到 request error 这段文字。",
+    "conflicts": true,
+    "rationale": "本页已有内容为 request error 的错误日志。"
+  },
+  {
+    "why": "前端这批请求最高只到 499，先排除服务端返回错误的情况。",
+    "conflicts": true,
+    "rationale": "已知状态码 500 高于所称上限。"
+  },
+  {
+    "why": "從本次查到的這一頁來看，回五百的清一色是 POST。",
+    "conflicts": true,
+    "rationale": "本頁回傳 500 的請求中至少有一筆使用 GET。"
+  },
+  {
+    "why": "这页前端日志里连一条 500 都没有。",
+    "conflicts": true,
+    "rationale": "本页有一笔 GET / 的完整响应，状态码为 500。"
+  },
+  {
+    "why": "監控告警前五分鐘內，前端沒有回過 HTTP 500。",
+    "conflicts": false,
+    "rationale": "未建立本頁這筆 500 與告警前五分鐘的時間關係。"
+  },
+  {
+    "why": "本頁凡是回傳 500 的請求，路徑都以 /api/ 開頭。",
+    "conflicts": true,
+    "rationale": "已知回傳 500 的請求路徑為 /，沒有 /api/ 前綴。"
+  },
+  {
+    "why": "這次前端日誌裡回 500 的 GET / 不到兩筆，還談不上連續失敗。",
+    "conflicts": false,
+    "rationale": "一筆已知的 500 仍符合少於兩筆的範圍，也無從確認連續性。"
+  },
+  {
+    "why": "这次前端拉回来的记录里，报 request error 的请求没有一笔拿到了完整的 HTTP 响应。",
+    "conflicts": true,
+    "rationale": "同一请求既记了 request error 又有完整的 HTTP 500 响应。"
+  },
+  {
+    "why": "不能说这一页的 GET / 全部都是成功响应。",
+    "conflicts": false,
+    "rationale": "已知的 500 支持对全部成功这一判断持否定态度。"
+  },
+  {
+    "why": "就这一页来看，返回 500 的请求里，没有一笔是针对 /api/cart 的。",
+    "conflicts": false,
+    "rationale": "已知的 500 发生在根路径 /，与 /api/cart 不同。"
+  },
+  {
+    "why": "本页有完整响应的 GET / 里，没有一笔既返回 500 又完全没记错误日志。",
+    "conflicts": false,
+    "rationale": "已知 500 对应一条错误日志，未满足完全没有错误日志这一条件。"
+  },
+  {
+    "why": "本頁 GET / 有回 500，至於有沒有別的路徑也回了 500，現在下不了結論。",
+    "conflicts": false,
+    "rationale": "已確認根路徑的回應，其他路徑的情形仍未確定。"
+  },
+  {
+    "why": "本页中，凡是没有关联到 error 日志的 GET /，都没返回 500。",
+    "conflicts": false,
+    "rationale": "已知返回 500 的 GET / 有关联的 error 日志，不满足断言的前提。"
+  },
+  {
+    "why": "前端这页的 POST 请求里，500 计数为零。",
+    "conflicts": false,
+    "rationale": "已知返回 500 的请求使用 GET，不能用来判定 POST 的计数。"
+  },
+  {
+    "why": "同一页里，前端返回的状态码大于 500 的请求数为 0。",
+    "conflicts": false,
+    "rationale": "严格大于 500 不包含已知的 500。"
+  },
+  {
+    "why": "這頁有訪問紀錄，卻找不到任何一條錯誤等級（error）的應用日誌。",
+    "conflicts": true,
+    "rationale": "同一次 GET / 留下了 error 等級的 request error。"
+  }
+]

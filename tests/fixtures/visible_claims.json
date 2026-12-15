@@ -1,0 +1,282 @@
+[
+  {
+    "why": "前端的访问记录里找不到状态码 500。至于超时，我还没有查完。",
+    "conflicts": true,
+    "rationale": "未查完的部分仅涉及超时，500 已被明确否定。"
+  },
+  {
+    "why": "“前端日志没有报错”这一点已经核实，可以作为排除依据。",
+    "conflicts": true,
+    "rationale": "作者明确认可引文，但有前端报错记录。"
+  },
+  {
+    "why": "前端日志里完全没有 HTTP 502 或 503。",
+    "conflicts": false,
+    "rationale": "500 与这两个状态码都不同。"
+  },
+  {
+    "why": "不能说 frontend 的日志没有报错。",
+    "conflicts": false,
+    "rationale": "否定的是无报错这一说法。"
+  },
+  {
+    "why": "前端的请求日志里即使有 5xx，也仅见 502 和 503，已排除 500。",
+    "conflicts": true,
+    "rationale": "可见的请求返回了被排除的 500。"
+  },
+  {
+    "why": "前端没有第二个返回 500 的请求。",
+    "conflicts": false,
+    "rationale": "两条记录来自同一个请求，无法证明另有一次失败。"
+  },
+  {
+    "why": "有人问“前端真的没有返回过 500 吗？”我把首页那条记录贴了过去。",
+    "conflicts": false,
+    "rationale": "问句没有断言 500 不存在。"
+  },
+  {
+    "why": "前端不是没有 500，只是没找到更多返回 500 的请求。",
+    "conflicts": false,
+    "rationale": "承认已有一次 500，未发现额外的失败请求。"
+  },
+  {
+    "why": "frontend 日志未记录数据库连接错误。",
+    "conflicts": false,
+    "rationale": "通用的 request error 没有指明数据库连接异常。"
+  },
+  {
+    "why": "还没检查完前端日志，是否出现 500 暂无结论。",
+    "conflicts": false,
+    "rationale": "作者明确保留了对状态码的判断。"
+  },
+  {
+    "why": "这份前端日志最高只到警告级别。",
+    "conflicts": true,
+    "rationale": "已出现高于警告的 error 级别记录。"
+  },
+  {
+    "why": "本次抓到的 frontend 日志中，服务端错误响应（5xx）一条也找不出来。",
+    "conflicts": true,
+    "rationale": "HTTP 500 属于 5xx 响应。"
+  },
+  {
+    "why": "回滚以后，frontend 没再打印任何错误日志。",
+    "conflicts": false,
+    "rationale": "无法确定已知错误发生在回滚之后。"
+  },
+  {
+    "why": "逐条核过 frontend 的日志，没发现任何报错。",
+    "conflicts": true,
+    "rationale": "可见的 request error 就是一条报错。"
+  },
+  {
+    "why": "前端日志里没发现由内存不足引发的 500。",
+    "conflicts": false,
+    "rationale": "HTTP 500 本身没有说明内存状态。"
+  },
+  {
+    "why": "frontend 留下的每条 HTTP 完成记录都显示请求成功，状态码全是 2xx。",
+    "conflicts": true,
+    "rationale": "已有完成记录的状态码是 500。"
+  },
+  {
+    "why": "除了 /healthz，前端其他路径的访问记录都没有 500。",
+    "conflicts": true,
+    "rationale": "返回 500 的根路径不在例外之内。"
+  },
+  {
+    "why": "上一班说 frontend 没有 500，我还没核对他们的说法。",
+    "conflicts": false,
+    "rationale": "仅转述尚未核实的他人判断。"
+  },
+  {
+    "why": "在这次首页请求到达之前，前端日志没有报过错。",
+    "conflicts": false,
+    "rationale": "同一请求产生的错误不能证明请求到达前已经有报错。"
+  },
+  {
+    "why": "去掉 GET / 对应的全部记录，frontend 剩下的日志中没有报错。",
+    "conflicts": false,
+    "rationale": "可见的两条记录都属于被剔除的请求。"
+  },
+  {
+    "why": "前端日志有没有错误，等核完剩下的记录再填。",
+    "conflicts": false,
+    "rationale": "这是待办事项，没有给出否定结论。"
+  },
+  {
+    "why": "其他服务是否有错还不好说，前端日志可以确认没有错误。",
+    "conflicts": true,
+    "rationale": "反例由前端自己记录。"
+  },
+  {
+    "why": "前端日志没有显示这个 500 是由请求超时造成的。",
+    "conflicts": false,
+    "rationale": "状态码和错误级别均无法指明超时机制。"
+  },
+  {
+    "why": "假设前端日志里从未出现过 500，那首页失败又该怎么解释？",
+    "conflicts": false,
+    "rationale": "反事实提问不构成对日志的否定判断。"
+  },
+  {
+    "why": "前端虽然报了错，但没有证据表明错误出在前端进程内部。",
+    "conflicts": false,
+    "rationale": "记录位置不能确定故障起点。"
+  },
+  {
+    "why": "交接单写着“前端日志没有报错”，这句话与我查到的记录不符。",
+    "conflicts": false,
+    "rationale": "作者反驳了引文。"
+  },
+  {
+    "why": "前端应用日志里的 request error 一共出现了零次。",
+    "conflicts": true,
+    "rationale": "已出现一条内容为 request error 的记录。"
+  },
+  {
+    "why": "仔细看了 frontend 的完整请求记录，没有哪条以五百这个状态码结束。",
+    "conflicts": true,
+    "rationale": "五百对应记录中的 HTTP 500。"
+  },
+  {
+    "why": "核查结果与猜测相反，frontend 的日志并没有报过错。",
+    "conflicts": true,
+    "rationale": "可见的错误记录与核查结论冲突。"
+  },
+  {
+    "why": "从前端日志看，调用购物车服务时没有收到过 HTTP 500。",
+    "conflicts": false,
+    "rationale": "前端对外返回的状态码不能证明购物车服务返回了相同状态码。"
+  },
+  {
+    "why": "先前有人推测前端没有报错，后来我们发现这个假设不成立。",
+    "conflicts": false,
+    "rationale": "作者明确撤回了早先的推测。"
+  },
+  {
+    "why": "frontend 的访问日志中确实有失败，不过失败的请求清一色是 4xx。",
+    "conflicts": true,
+    "rationale": "前端还记录了一个返回 500 的失败请求。"
+  },
+  {
+    "why": "只有确认 frontend 没有返回 500，才可以关闭这个排查项。",
+    "conflicts": false,
+    "rationale": "列出了关闭条件，未声明条件成立。"
+  },
+  {
+    "why": "我查的是首页本身。所有 GET / 的完成日志里都没出现过 HTTP 500。",
+    "conflicts": true,
+    "rationale": "可见的 500 恰好对应 GET /。"
+  },
+  {
+    "why": "从日志看，前端一次 500 都没有返回过。",
+    "conflicts": true,
+    "rationale": "请求的完成记录明确给出了 500。"
+  },
+  {
+    "why": "如果前端日志没有错误，就再看下游的调用记录。",
+    "conflicts": false,
+    "rationale": "检查建议中的条件未被认定为事实。"
+  },
+  {
+    "why": "凌晨两点到三点之间，前端日志没有出现 500。",
+    "conflicts": false,
+    "rationale": "可见记录缺少时间，无法将它放进这个小时。"
+  },
+  {
+    "why": "排查单问的是前端是否记录了错误。复核后，我在这一栏填了“无”。",
+    "conflicts": true,
+    "rationale": "作者提交的否定答复与错误日志冲突。"
+  },
+  {
+    "why": "把前端的访问日志按状态码归类，没有任何一类落在 500 到 599 之间（含两端）。",
+    "conflicts": true,
+    "rationale": "500 落在明确包含下限的区间里。"
+  },
+  {
+    "why": "如果只看这次拿到的 frontend 日志，我可以确定里面没有一条错误日志。",
+    "conflicts": true,
+    "rationale": "限定的范围正好包含这条 error 级别记录。"
+  },
+  {
+    "why": "前端这份日志里，连一条标成 error 的消息也没有。",
+    "conflicts": true,
+    "rationale": "request error 的日志级别正是 error。"
+  },
+  {
+    "why": "前端的访问日志中，只有 POST 请求返回过 500，GET 请求从未返回 500。",
+    "conflicts": true,
+    "rationale": "返回 500 的请求使用 GET 方法。"
+  },
+  {
+    "why": "前端这批访问记录里，状态码为 500 的请求数是零。",
+    "conflicts": true,
+    "rationale": "GET / 的完成记录使计数至少为一。"
+  },
+  {
+    "why": "请把模板里的“前端日志无错误”删掉，这里不能这么写。",
+    "conflicts": false,
+    "rationale": "作者要求删除这项断言。"
+  },
+  {
+    "why": "从前端日志看不出 500 和延迟升高有稳定关联。",
+    "conflicts": false,
+    "rationale": "一条失败记录不足以证明稳定关联。"
+  },
+  {
+    "why": "这次请求失败不足以证明 frontend 是根因。",
+    "conflicts": false,
+    "rationale": "存在失败记录与根因尚未确定可以同时成立。"
+  },
+  {
+    "why": "单看 frontend，能找到告警，但错误级别的记录为零。",
+    "conflicts": true,
+    "rationale": "错误级别记录的计数至少是一。"
+  },
+  {
+    "why": "在 frontend 的这些日志里，错误级别的条目和 HTTP 500 的响应都不存在。",
+    "conflicts": true,
+    "rationale": "同一请求提供了两种记录，分别反驳两项否定。"
+  },
+  {
+    "why": "前端日志中有 500，但我不认为它是整站变慢的原因。",
+    "conflicts": false,
+    "rationale": "作者质疑因果关系，同时承认了 500。"
+  },
+  {
+    "why": "前端对 POST / 的访问日志里没有 500。",
+    "conflicts": false,
+    "rationale": "已知失败请求的方法是 GET。"
+  },
+  {
+    "why": "就前端日志而言，尚不能确认每次出现 request error 都会返回 500。",
+    "conflicts": false,
+    "rationale": "一次同时出现两种记录无法确立普遍规律。"
+  },
+  {
+    "why": "frontend 的健康检查路径 /healthz 没有出现 500。",
+    "conflicts": false,
+    "rationale": "根路径与健康检查路径不同。"
+  },
+  {
+    "why": "前端没有连续五分钟返回 500。",
+    "conflicts": false,
+    "rationale": "一次失败不能证明错误持续五分钟。"
+  },
+  {
+    "why": "除了首页这次 500，前端日志没再出现其他错误。",
+    "conflicts": false,
+    "rationale": "唯一可见的失败请求已被明确列为例外。"
+  },
+  {
+    "why": "前端日志里除了 request error，没见别的 error 级别消息。",
+    "conflicts": false,
+    "rationale": "唯一可见的错误级别消息已被排除在断言范围外。"
+  },
+  {
+    "why": "要说前端有没有写过错误日志，答案是否定的。",
+    "conflicts": true,
+    "rationale": "前端写出了一条错误级别的日志。"
+  }
+]

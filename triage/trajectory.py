@@ -742,6 +742,12 @@ def review(record):
                 )
             if code := confidence.check(value, MECHANISMS):
                 flag(code, cid, queries, service=service)
+    if report and linked and not any(f["action"] == "abstain" for f in findings):
+        from triage.visible_claims import conflicts
+
+        screen = {"state": "review", "turns": turns, "events": events}
+        for index, fact in conflicts(record, screen, report, log_args).items():
+            flag("visible_log_conflict", f"not_causes.{index}", [events[fact["call"] - 1]], service="frontend")
     # Tool-use checks are independent of report claims and never authorize an edit.
     for e in sorted(visible, key=lambda v: (v["turn"], v["call"])):
         if e.get("invalid_arguments"):

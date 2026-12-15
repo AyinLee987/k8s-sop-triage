@@ -66,7 +66,7 @@ CODES = set(
         "incomplete_trace malformed_report nonfinal_report run_error pod_container_scope empty_logs_exclusion refusal_baseline "
         "confidence_scope mechanism_overlap mechanism_detail "
         "transient_scope latency_boundary confidence_conflict invalid_log_arguments literal_log_parameter "
-        "log_parameter_retry"
+        "log_parameter_retry visible_log_conflict"
     ).split()
 )
 TAGS = set(

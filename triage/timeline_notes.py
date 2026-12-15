@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from triage import log_stages, monitor_alignment, population, review_notes, wording
+from triage import (
+    log_stages,
+    monitor_alignment,
+    population,
+    review_notes,
+    visible_claims,
+    wording,
+)
 
 GUIDE = {
     "empty_page": ("日志在哪一步归零", "请核对查询范围。"),
@@ -325,7 +332,23 @@ def extend(raw, trace, findings, *, include_audit=False):
                 item["draft_field"] = f"{row['claim']}.explains"
             findings.append(item)
     if data := notes["coverage"]:
-        findings.extend(_subset(data, row, edits) for row in data["items"])
+        for row in data["items"]:
+            if not (fact := row.get("counterexample")):
+                findings.append(_subset(data, row, edits))
+                continue
+            field = f"{row['claim']}.why"
+            for issue in findings:
+                if issue["code"] != "visible_log_conflict" or issue["claim"] != row["claim"]:
+                    continue
+                issue.update(
+                    focus_turn=data["report_turn"],
+                    claim=field,
+                    detail=f"第 {fact['visible_from']} 轮已有可核对的请求，第 {data['report_turn']} 轮给出排除理由。",
+                    cards=[_card(fact["call"], "本页内去重", visible_claims.statement(fact) + "。")],
+                    suggestion=edits.get(field),
+                )
+                if field in edits:
+                    issue["draft_field"] = field
     if data := notes["status"]:
         findings.extend(_status(row) for row in data["pages"])
     if include_audit and (item := _audit(raw)):

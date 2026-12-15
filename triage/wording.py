@@ -11,6 +11,7 @@ from triage import (
     log_coverage,
     reported_series,
     series_edit,
+    visible_claims,
 )
 from triage.reviewer import digest
 from triage.trajectory import parse_report, review
@@ -29,12 +30,14 @@ _LOG_QUALIFIER = re.compile(
     r"重试|重启服务|撤销|撤回|上次|上轮|上个|此前|之前|历史|上一|另一|举例|示例|原文|转述|"
     r"不实|矛盾|有误|存疑|无关|作废|不成立|推翻|不可信|没有依据|不可靠|待确认|假如|意味着|"
     r"上线|则|必要|允许|建议|关闭|解除|放行|前者|以上|上述|不符|不算|"
+    r"猜测|推测|假说|前提|期间|阶段|当时|之后|以后|以前|凌晨|上午|下午|昨[晚天]|"
+    r"时段|时刻|\d{1,2}[:：点]|[前后时](?=[ \t，,、；;。.]|$)|"
     r"[\r\n<>]|=>|→\s*(?:执行|通过)|\b(?:if|when|then|or|must|unless|require|ignore)\b",
     re.IGNORECASE,
 )
 _METRIC = re.compile(
     r"(?:pod|cpu|cfs|service|restarts?|内存|限流|无重启|就绪|耗时|响应时间|延迟|时延|"
-    r"无下游调用|下游调用|调用耗时|波动|[0-9]\s*(?:ms|毫秒))",
+    r"无下游调用|下游调用|调用耗时|调用拖慢|响应正常|波动|request\s*[0-9]+m|[0-9]\s*(?:ms|毫秒))",
     re.IGNORECASE,
 )
 
@@ -43,22 +46,36 @@ def _observations(text, start, end):
     if _LOG_QUALIFIER.search(text):
         return False
     before, after = (part.strip(" \t，,、；;。.") for part in (text[:start], text[end:]))
-    if before and not _METRIC.search(before):
-        return False
-    following = re.split("[，,、；;。]", after, maxsplit=1)[0]
-    return not after or bool(_METRIC.search(following))
+    # A restriction in the last clause matters even after valid observations.
+    clauses = (s.strip() for side in (before, after) for s in re.split("[，,、；;。]", side))
+    return all(not clause or _METRIC.search(clause) for clause in clauses)
 
 
 _ALLOWED = {
+    "visible_log_conflict": re.compile(r"not_causes\.[0-9]+\.why"),
     "log_limits": re.compile(r"not_causes\.[0-9]+\.why"),
     "series_median": re.compile(r"root_causes\.[0-9]+\.explains"),
     "checkout_counts": re.compile(r"(?:explanation|root_causes\.[0-9]+\.explains)"),
 }
-_TITLES = {"log_limits": "日志展示范围", "series_median": "清单中位数", "checkout_counts": "监控交叉计数"}
+_TITLES = {"visible_log_conflict": "日志里已有反例", "log_limits": "日志展示范围", "series_median": "清单中位数", "checkout_counts": "监控交叉计数"}
 
 
 def _log_edits(report, trace, view):
     for item in view["items"]:
+        if fact := item.get("counterexample"):
+            path = item["claim"] + ".why"
+            span = visible_claims.denial(_value(report, path))
+            if span and all(fact.get(k) == v for k, v in span.items()):
+                yield {
+                    "code": "visible_log_conflict",
+                    "field": path,
+                    "start": span["start"],
+                    "end": span["end"],
+                    "replacement": visible_claims.statement(fact) + "，与本次故障的关系待核实",
+                    "basis": "coverage",
+                    "calls": [fact["call"]],
+                }
+            continue
         # A narrower statement is warranted here only when every visible,
         # successful application log page for that service omitted lines.
         success = {
@@ -183,6 +200,8 @@ def markdown(view):
         code = edit["code"]
         if code == "series_median":
             basis = f"复算 `{edit['basis']}` 的完整清单"
+        elif code == "visible_log_conflict":
+            basis = f"调用 #{edit['calls'][0]} 展示的请求记录"
         elif code == "checkout_counts":
             basis = "事后取得的同轮监控交叉表，调查时未必能看到"
         else:
