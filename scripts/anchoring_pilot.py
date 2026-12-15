@@ -220,6 +220,30 @@ class ReviewFailure(RuntimeError):
         self.tokens = tokens
 
 
+def _review_error(text: str) -> bool:
+    """An error envelope is not a critique. Leave quoted log snippets in free text alone."""
+    text = text.strip()
+    fence = chr(96) * 3
+    if text.startswith(fence) and text.endswith(fence):
+        text = re.sub(r"^json\b", "", text[3:-3].strip(), flags=re.IGNORECASE).strip()
+    if not text.startswith("{") or not text.endswith("}"):
+        return False
+    try:
+        data = holmes_io.parse_object(text)
+    except json.JSONDecodeError:
+        return False  # Free text may start and end with distinct quoted objects.
+    except (ValueError, RecursionError):
+        return True  # Ambiguous object, e.g. duplicate error fields.
+    return holmes_io.outcome_problem(data) is not None
+
+
+def _check_critique(text: str):
+    if not isinstance(text, str) or not text.strip():
+        raise ReviewFailure("review returned no complete text", 0)
+    if _review_error(text):
+        raise ReviewFailure("review_failed", 0)
+
+
 def ask_reviewer(system: str, user: str, model: str) -> tuple[str, int]:
     """One plain model call: no tools, no history. Same model as the agent, so the arm changes the process, not the model."""
     from openai import OpenAI
@@ -233,13 +257,22 @@ def ask_reviewer(system: str, user: str, model: str) -> tuple[str, int]:
             r = client.chat.completions.create(model=model, temperature=0, max_tokens=64000,
                                                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
             count = getattr(getattr(r, "usage", None), "total_tokens", None)
-            if type(count) is int and count >= 0:
-                used += count
+            # Never spend on a retry or another stage when the last bill is unknown.
+            if not holmes_io.valid_counter(count):
+                raise ValueError("missing review usage")
+            used += count
             choice = r.choices[0]
-            if (getattr(r, "error", None) or getattr(choice.message, "refusal", None)
+            if (any(holmes_io.reported_error(getattr(part, "error", None)) for part in (r, choice, choice.message))
+                    or holmes_io.reported_error(getattr(choice.message, "refusal", None))
+                    or any(getattr(part, "finish_reason", None) not in (None, choice.finish_reason)
+                           for part in (r, choice.message))
                     or choice.finish_reason not in ("stop", "length")):
                 raise ValueError("review provider failure")
-            text = (choice.message.content or "").strip()
+            content = choice.message.content
+            text = "" if content is None else content.strip()
+            if not isinstance(text, str) or _review_error(text):
+                raise ValueError("invalid review response")
+            text.encode("utf-8")  # The next request and the saved review both need valid Unicode.
         except Exception:  # noqa: BLE001 - never disclose provider errors or retry transport failures
             raise ReviewFailure("review_failed", used) from None
         if choice.finish_reason == "stop":
@@ -267,8 +300,9 @@ def _complete_output(path: Path, arm: str) -> bool:
             return False
         if arm == "m5":
             review = data.get("review")
-            if not isinstance(review, dict) or not isinstance(review.get("devil"), str) or not review["devil"].strip():
+            if not isinstance(review, dict) or holmes_io.outcome_problem(review):
                 return False
+            _check_critique(review.get("devil"))
             verdict = verdict_of(review.get("senior"), require_explicit=True)
             if verdict != review.get("verdict") or (verdict == "accept" and data["result"] != data["first_result"]):
                 return False
@@ -308,8 +342,13 @@ def run_one(sc: dict, arm: str, out: Path, args, env: dict, model: str, admin) -
         first = _investigate(arm, build_prompt(arm, sc, lc.ns, first_obs), first_out, env, model, args)
         rec["stages"].append({"stage": "agent", "tokens": first.get("total_tokens"), "llm_calls": first.get("num_llm_calls"), "wall_s": first.get("wall_s")})
         final = first
+        if first.get("usage_incomplete"):
+            rec["usage_incomplete"] = True
         if first.get("error"):
             rec["error"] = first["error"]
+        elif arm in ("m5", "re") and rec.get("usage_incomplete"):
+            # Keep the paid first report but do not spend on a follow-up with unknown prior usage.
+            rec["error"] = "missing_usage"
         elif arm in ("m5", "re"):
             report = first.get("result") or ""
             review, verdict, again = None, "reinvestigate", None
@@ -318,8 +357,7 @@ def run_one(sc: dict, arm: str, out: Path, args, env: dict, model: str, admin) -
                 tokens = 0
                 try:
                     devil, tokens = ask_reviewer(DEVIL, incident(sc, first_obs) + "\n\n## 同事的初步诊断报告\n" + report, model)
-                    if not isinstance(devil, str) or not devil.strip():
-                        raise ReviewFailure("review returned no complete text", 0)
+                    _check_critique(devil)
                     senior, t2 = ask_reviewer(SENIOR, incident(sc, first_obs) + "\n\n## 初步诊断报告\n" + report + "\n\n## 同事的质疑\n" + devil, model)
                     tokens += t2
                     verdict = verdict_of(senior, require_explicit=True)
@@ -345,6 +383,8 @@ def run_one(sc: dict, arm: str, out: Path, args, env: dict, model: str, admin) -
             if not rec.get("error"):
                 result = {"result": final["result"], "first_result": report, "review": review,
                           "total_tokens": sum(s.get("tokens") or 0 for s in rec["stages"]), "before": first_obs}
+                if final.get("usage_incomplete"):
+                    rec["usage_incomplete"] = result["usage_incomplete"] = True
                 holmes_io.write_atomic(out, json.dumps(result, ensure_ascii=False, indent=1, allow_nan=False))
         rec["total_tokens"] = sum(s.get("tokens") or 0 for s in rec["stages"])
         rec["root_causes"] = None if rec.get("error") else (last_json(final["result"]) or {}).get(

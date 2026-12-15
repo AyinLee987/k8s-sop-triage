@@ -130,20 +130,25 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
         cmd.append("--log-window-ms")
     try:
         proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2400, check=False)
-    except (subprocess.TimeoutExpired, OSError) as exc:
-        return {**rec, "error": "pilot_timeout" if isinstance(exc, subprocess.TimeoutExpired) else "pilot_start",
-                "wall_s": round(time.monotonic() - started)}
-    rec.update(exit=proc.returncode, wall_s=round(time.monotonic() - started))
+        rec["exit"] = proc.returncode
+        failure = "pilot_exit" if proc.returncode else None
+    except subprocess.TimeoutExpired:
+        # A pilot can write a result and then time out during reset. Account for it, never grade it.
+        failure = "pilot_timeout"
+    except OSError:
+        return {**rec, "error": "pilot_start", "wall_s": round(time.monotonic() - started)}
+    rec["wall_s"] = round(time.monotonic() - started)
     try:
         data = holmes_io.read_response(out)
     except (ValueError, OSError, RecursionError):
-        return {**rec, "error": "pilot_exit" if proc.returncode else "invalid_output"}
-    for key in ("total_tokens", "prompt_tokens", "completion_tokens", "cached_tokens", "num_llm_calls"):
-        value = data.get(key)
-        rec[key] = value if type(value) is int and value >= 0 else None
-    failure = "pilot_exit" if proc.returncode else holmes_io.problem(data)
+        return {**rec, "error": failure or "invalid_output", "usage_incomplete": True}
+    usage = holmes_io.usage(data)
+    rec.update({key: usage.get(key) for key in holmes_io.USAGE_FIELDS})
+    failure = failure or holmes_io.problem(data)
     if failure:
-        return {**rec, "error": failure}
+        return {**rec, "error": failure, "usage_incomplete": True}
+    if rec["total_tokens"] is None or data.get("usage_incomplete"):
+        rec["usage_incomplete"] = True
     if data.get("log_window_mode") != (log_precision.MODE if log_window_ms else None):
         return {**rec, "error": "unexpected_log_window_mode"}
     if log_window_ms:

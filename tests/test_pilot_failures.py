@@ -75,6 +75,9 @@ def lab(tmp_path, monkeypatch):
 @pytest.mark.parametrize(("body", "code", "reason"), [
     ({"result": ACTION, "total_tokens": 17}, 7, "holmes_exit"),
     ({"result": ACTION, "error": "private-provider-detail"}, 0, "holmes_error"),
+    ({"result": ACTION, "error": 0}, 0, "holmes_error"),
+    ({"result": ACTION, "error": {}}, 0, "holmes_error"),
+    ({"result": ACTION, "error": []}, 0, "holmes_error"),
     ({"result": ACTION, "finish_reason": "length"}, 0, "incomplete_answer"),
     ({"result": ACTION, "tool_calls": [1]}, 0, "invalid_calls"),
     ({"result": ACTION, "total_tokens": -1}, 0, "invalid_usage"),

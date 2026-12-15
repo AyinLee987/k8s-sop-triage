@@ -16,11 +16,10 @@ import argparse
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path
-from tempfile import TemporaryDirectory, mkdtemp
+from tempfile import mkdtemp
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
@@ -158,9 +157,8 @@ def _actionable_plan(answer: str) -> tuple[dict | None, str]:
     for item in (plan, *plan["actions"]):
         if not isinstance(item, dict):
             continue  # ordinary malformed commands are rejected by to_kubectl
-        marker = item.get("error")
-        if marker is not None and marker is not False and marker != "":
-            return None, "final JSON plan reports an error"
+        if holmes_io.outcome_problem(item):
+            return None, "final JSON plan reports an error or incomplete response"
         if item.get("namespace", remediate.NS) != remediate.NS:
             return None, "final JSON plan requests a different namespace"
         if item is not plan and "deployment" in item and "service" in item:
@@ -264,42 +262,12 @@ def verify_actions(lc, requested: list, before: dict, rnd: dict, verify_each: bo
 
 def invoke_holmes(cmd: list[str], env: dict, out: Path, *, save_prompt: bool = False) -> dict:
     """Read only this invocation's output. A failed CLI may leave a plausible action plan."""
-    if out.exists() or out.is_symlink():
-        return {"error": "existing_output", "exit": None, "wall_s": 0}
-    started = time.monotonic()
-    data, code = {}, None
-    with TemporaryDirectory(prefix=".holmes-", dir=out.parent) as tmp:
-        response = Path(tmp) / out.name
-        try:
-            proc = subprocess.run([*cmd, "--json-output-file", str(response)], env=env, capture_output=True,
-                                  timeout=1500, stdin=subprocess.DEVNULL)
-            code = proc.returncode
-            failure = "holmes_exit" if code else None
-        except subprocess.TimeoutExpired:
-            failure = "holmes_timeout"
-        except OSError:
-            failure = "holmes_start"
-        try:
-            data = holmes_io.read_response(response)
-        except (OSError, ValueError, RecursionError):
-            failure = failure or "invalid_output"
-        failure = failure or holmes_io.problem(data)
-    if not failure:
-        data.update(exit=code, wall_s=round(time.monotonic() - started))
-        if save_prompt:
-            data["prompt"] = cmd[2]
-        try:
-            encoded = json.dumps(data, ensure_ascii=False, indent=1, allow_nan=False)
-            encoded.encode("utf-8")
-        except (ValueError, RecursionError):
-            failure = "invalid_output"
-    if failure:
-        # Do not publish failed answers, commands, provider messages or stderr.
-        data = {k: data[k] for k in ("total_tokens", "num_llm_calls", "prompt_tokens", "completion_tokens", "cached_tokens")
-                if type(data.get(k)) is int and data[k] >= 0}
-        data.update(error=failure, usage_incomplete=True, exit=code, wall_s=round(time.monotonic() - started))
-        encoded = json.dumps(data)
-    holmes_io.write_atomic(out, encoded)
+    data = holmes_io.run_cli(cmd, env, out)
+    if data.get("error") == "existing_output":
+        return data
+    if save_prompt and not holmes_io.reported_error(data.get("error")):
+        data["prompt"] = cmd[2]
+    holmes_io.write_atomic(out, json.dumps(data, ensure_ascii=False, indent=1, allow_nan=False))
     return data
 
 
@@ -404,6 +372,8 @@ def run(sc: dict, args) -> int:
             if getattr(args, "metrics", False):
                 cmd += ["--custom-toolsets", str(REPO / "holmes" / "toolsets-metrics.yaml")]
             data = invoke_holmes(cmd, env, json_out)
+            if data.get("usage_incomplete"):
+                record["usage_incomplete"] = True
             if data.get("error"):
                 record["rounds"].append({"round": n, "wall_s": data["wall_s"], "exit": data["exit"],
                                          "error": data["error"], "total_tokens": data.get("total_tokens"),

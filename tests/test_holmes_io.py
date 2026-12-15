@@ -57,6 +57,7 @@ def simulate(monkeypatch, content, code, calls):
         ('{"result":"ok","error":true}', 0),
         ('{"result":"ok","tool_calls":[null]}', 0),
         ('{"result":"ok","prompt_tokens":true}', 0),
+        ('{"result":"ok","prompt_tokens":9223372036854775808}', 0),
     ],
 )
 def test_failed_pilot_always_resets_and_cannot_claim_success(
@@ -147,7 +148,9 @@ def test_log_ms_preflight_and_child_command(stub_pilot, monkeypatch, tmp_path):
     def stub(cmd, **kw):
         assert cmd[:2] == [sys.executable, "-I"]
         assert Path(cmd[2]).name == "holmes_log_ms.py" and cmd[3] == "ask"
-        out.write_text('{"result":"ok"}', encoding="utf8")
+        raw = Path(cmd[cmd.index("--json-output-file") + 1])
+        assert raw != out
+        raw.write_text('{"result":"ok"}', encoding="utf8")
         return subprocess.CompletedProcess(cmd, 0, b"", b"")
 
     monkeypatch.setattr(subprocess, "run", stub)
@@ -196,6 +199,8 @@ DRAFT = block('{"root_causes":[{"object":"cartservice","cause":"draft"}]}') + "\
         (DRAFT + block('{"root_causes":[],"error":"incomplete"}'), "reported_error"),
         (DRAFT + block('{"root_causes":[],"error":[]}'), "reported_error"),
         ('{"root_causes":[],"error":0}', "reported_error"),
+        (DRAFT + block('{"root_causes":[],"finish_reason":"length"}'), "incomplete_answer"),
+        ('{"root_causes":[],"finish_reason":false}', "incomplete_answer"),
         ('{"maybe":{"root_causes":[]}', "malformed"),
         ('示例 {"root_causes":[]} 不适用', "unstructured"),
     ],
@@ -234,3 +239,53 @@ def test_final_diagnosis_is_separate_from_action_authorization(stub_pilot, monke
     simulate(monkeypatch, json.dumps({"result": text}), 0, [])
     row = batch.run_one("S01", tmp_path / "test.json", 2, [])
     assert row["report_status"] == "complete" and row["root_causes"] == fresh["root_causes"]
+
+
+@pytest.mark.parametrize(
+    ("payload", "exit_code", "reason"),
+    [
+        ('"error":0', 0, "holmes_error"),
+        ('"error":[]', 0, "holmes_error"),
+        ('"extra":1e999', 0, "invalid_output"),
+        (r'"note":"\ud800"', 0, "invalid_output"),
+        ('"error":{}', 7, "holmes_exit"),
+        ('"finish_reason":"length"', 0, "incomplete_answer"),
+        ('"error":null', 124, "holmes_timeout"),
+    ],
+)
+def test_pilot_only_publishes_valid_counters_on_failure(
+    stub_pilot, monkeypatch, tmp_path, payload, exit_code, reason
+):
+    out = tmp_path / "answer.json"
+    calls = []
+
+    def run(cmd, **kwargs):
+        staged = Path(cmd[cmd.index("--json-output-file") + 1])
+        calls.append(staged)
+        staged.write_text('{"result":"PRIVATE","total_tokens":17,' + payload + "}", encoding="utf8")
+        assert staged != out and not out.exists()
+        if exit_code == 124:
+            raise subprocess.TimeoutExpired(cmd, 1)
+        return subprocess.CompletedProcess(cmd, exit_code)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(sys, "argv", ["pilot", "S01", "--out", str(out)])
+    assert pilot.main() == (124 if exit_code == 124 else 1)
+    assert stub_pilot[-1] == "reset" and len(calls) == 1 and not calls[0].exists()
+    data = json.loads(out.read_bytes())
+    assert data["error"] == reason and data["total_tokens"] == 17 and data["usage_incomplete"]
+    assert "result" not in data and "prompt" not in data and "PRIVATE" not in str(data)
+
+
+def test_batch_timeout_after_response_retains_cost_without_accepting_answer(stub_pilot, monkeypatch, tmp_path):
+    out = tmp_path / "answer.json"
+
+    def timeout(cmd, **_):
+        out.write_text('{"result":"PRIVATE","total_tokens":37,"num_llm_calls":false}', encoding="utf8")
+        raise subprocess.TimeoutExpired(cmd, 1)
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    row = batch.run_one("S01", out, 2, [])
+    assert row["error"] == "pilot_timeout" and row["usage_incomplete"]
+    assert row["total_tokens"] == 37 and row["num_llm_calls"] is None
+    assert "answer" not in row and "PRIVATE" not in str(row)

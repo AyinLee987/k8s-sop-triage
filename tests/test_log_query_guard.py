@@ -58,7 +58,12 @@ def _ask(tmp, skills):
             pilot.main()
             pytest.fail("pilot returned before holmes ask")
         assert cmd[:2] == ["offline-holmes", "ask"]
-        raise ReachedAsk(cmd, kwargs["env"])
+        # Only the per-process staging directory varies between identical runs.
+        i = cmd.index("--json-output-file") + 1
+        staged = Path(cmd[i])
+        assert staged.parent.parent == tmp and staged.parent.name.startswith(".holmes-")
+        assert staged.name == "result.json" and not staged.exists()
+        raise ReachedAsk([*cmd[:i], staged.name, *cmd[i + 1:]], kwargs["env"])
 
     with pytest.MonkeyPatch.context() as patch:
         marker = tmp / "empty"

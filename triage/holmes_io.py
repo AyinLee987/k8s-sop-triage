@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
+import time
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 
 def _unique(pairs):
@@ -29,25 +31,95 @@ def read_response(path: Path) -> dict:
 def parse_object(payload: str | bytes) -> dict:
     data = json.loads(payload, object_pairs_hook=_unique, parse_constant=_invalid_number)
     if not isinstance(data, dict):
-        raise ValueError("expected a result object")
+        raise ValueError("expected a result object")  # noqa: TRY004 - invalid JSON document shape
     return data
 
 
-def problem(data: dict) -> str | None:
-    if data.get("error"):
+def reported_error(value) -> bool:
+    """Only absence, JSON null, false or an empty string indicate no error. Even 0 is ambiguous."""
+    return value is not None and value is not False and value != ""
+
+
+def outcome_problem(data: dict) -> str | None:
+    """Check only status at this level. Failed tools can be part of a successful investigation."""
+    if reported_error(data.get("error")):
         return "holmes_error"
-    if not isinstance(data.get("result"), str) or not data["result"].strip():
-        return "missing_answer"
     if data.get("finish_reason") not in (None, "stop"):
         return "incomplete_answer"
+    return None
+
+
+USAGE_FIELDS = ("num_llm_calls", "total_tokens", "prompt_tokens", "completion_tokens", "cached_tokens")
+
+
+def valid_counter(value) -> bool:
+    return type(value) is int and 0 <= value < 2**63
+
+
+def usage(data: dict) -> dict:
+    return {k: data[k] for k in USAGE_FIELDS if valid_counter(data.get(k))}
+
+
+def problem(data: dict) -> str | None:
+    if issue := outcome_problem(data):
+        return issue
+    if not isinstance(data.get("result"), str) or not data["result"].strip():
+        return "missing_answer"
     calls = data.get("tool_calls", [])
     if not isinstance(calls, list) or not all(isinstance(item, dict) for item in calls):
         return "invalid_calls"
-    for key in ("num_llm_calls", "total_tokens", "prompt_tokens", "completion_tokens", "cached_tokens"):
+    for key in USAGE_FIELDS:
         n = data.get(key)
-        if n is not None and (type(n) is not int or n < 0):
+        if n is not None and not valid_counter(n):
             return "invalid_usage"
+    try:
+        # json.loads accepts exponent overflow and escaped lone surrogates. Test
+        # the publication format here so callers can still record valid counters.
+        json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (ValueError, RecursionError, TypeError):
+        return "invalid_output"
     return None
+
+
+def run_cli(cmd: list[str], env: dict, out: Path) -> dict:
+    """Run one Holmes command. A partial file is never visible at the public result path.
+
+    Keep validated counters even when the child fails after writing its response.
+    The caller adds its local metadata and publishes the returned object once.
+    """
+    if out.exists() or out.is_symlink():
+        return {"error": "existing_output", "exit": None, "wall_s": 0}
+    started = time.monotonic()
+    data, code = {}, None
+    with TemporaryDirectory(prefix=".holmes-", dir=out.parent) as tmp:
+        response = Path(tmp) / out.name
+        try:
+            proc = subprocess.run(
+                [*cmd, "--json-output-file", str(response)],
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                timeout=1500,
+                stdin=subprocess.DEVNULL,
+            )
+            code = proc.returncode
+            failure = "holmes_exit" if code else None
+        except subprocess.TimeoutExpired:
+            failure = "holmes_timeout"
+        except OSError:
+            failure = "holmes_start"
+        try:
+            data = read_response(response)
+        except (OSError, ValueError, RecursionError):
+            failure = failure or "invalid_output"
+        failure = failure or problem(data)
+    if failure:
+        data = {**usage(data), "error": failure, "usage_incomplete": True}
+    if data.get("total_tokens") is None:
+        data["usage_incomplete"] = True
+    data.update(exit=code, wall_s=round(time.monotonic() - started))
+    return data
 
 
 def write_atomic(path: Path, text: str) -> None:
@@ -96,7 +168,6 @@ def diagnosis_block(answer: str) -> tuple[dict | None, str]:
         return None, "malformed"
     if tail.strip():
         return None, "nonfinal"
-    error = block.get("error")
-    if error is not None and error is not False and error != "":
-        return None, "reported_error"
+    if issue := outcome_problem(block):
+        return None, "reported_error" if issue == "holmes_error" else issue
     return block, "complete"

@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -217,33 +216,22 @@ def main() -> int:
         env.update(extra_env)
         cmd = [*launcher, "ask", prompt, "--model", f"openai/{model}", "--config", str(REPO / "holmes" / "config.yaml"),
                "--max-steps", str(args.max_steps), "--no-interactive", "--no-echo", "--log-costs",
-               "--json-output-file", str(json_out), *extra_args]
+               *extra_args]
         if args.metrics:
             cmd += ["--custom-toolsets", str(toolsets)]
-        # stdin must be closed: with an open stdin HolmesGPT can wait for input forever
-        try:
-            res = subprocess.run(cmd, env=env, capture_output=True, timeout=1500, stdin=subprocess.DEVNULL)
-        except subprocess.TimeoutExpired:
-            print("Holmes timed out. Check usage before retrying.", file=sys.stderr)
-            return 124
-        try:
-            data = holmes_io.read_response(json_out)
-        except (ValueError, OSError, RecursionError):
-            print(f"No valid Holmes result (exit {res.returncode}).", file=sys.stderr)
-            return 1
-        failure = "holmes_exit" if res.returncode else holmes_io.problem(data)
+        data = holmes_io.run_cli(cmd, env, json_out)
+        failure = data.get("error")
         if failure:
-            # Keep usage information for inspection, but never grade a failed process.
-            data["error"] = failure
-            data["holmes_exit"] = res.returncode
+            if failure != "existing_output":
+                data["holmes_exit"] = data["exit"]
+                holmes_io.write_atomic(json_out, json.dumps(data, allow_nan=False))
+            print(f"Holmes failed ({failure}). Check usage before retrying.", file=sys.stderr)
+            return 124 if failure == "holmes_timeout" else 1
         data.update({"prompt": prompt, "frame": args.frame, "before": first_obs, "metrics": args.metrics,
                      "prompt_version": version})
         if args.log_window_ms:
             data["log_window_mode"] = log_precision.MODE
         holmes_io.write_atomic(json_out, json.dumps(data, ensure_ascii=False, indent=1, allow_nan=False))
-        if failure:
-            print(f"Holmes failed ({failure}, exit {res.returncode}).", file=sys.stderr)
-            return 1
         print(data["result"][-6000:])
     finally:
         elapsed = time.monotonic() - started

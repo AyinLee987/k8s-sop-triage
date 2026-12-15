@@ -14,7 +14,7 @@ from collections import Counter, defaultdict
 
 from triage import confidence
 from triage.frontend_failures import evidence as frontend_evidence
-from triage.holmes_io import diagnosis_block
+from triage.holmes_io import diagnosis_block, outcome_problem
 from triage.log_preview import log_signals, split_output
 
 SERVICES = frozenset(
@@ -82,23 +82,33 @@ def _unique_fields(pairs):
     return obj
 
 
-def parse_report(record):
-    """Read just the final report, never silently fall back to an earlier draft."""
+def _final_report(record):
+    if issue := outcome_problem(record):
+        return None, issue
     if "result" in record or "analysis" in record:
-        obj, _ = diagnosis_block(record.get("result", record.get("analysis")))
+        obj, status = diagnosis_block(record.get("result", record.get("analysis")))
+        if obj is None:
+            return None, status
     else:
         obj = record.get("answer")
+        if isinstance(obj, dict) and (issue := outcome_problem(obj)):
+            return None, issue
     if not isinstance(obj, dict) or not isinstance(obj.get("root_causes"), list):
-        return None
+        return None, "malformed"
     for field in ("root_causes", "not_causes"):
         values = obj.get(field, [])
         if not isinstance(values, list) or any(
             not isinstance(v, dict) or not isinstance(v.get("object"), str) for v in values
         ):
-            return None
+            return None, "malformed"
     if not isinstance(obj.get("unexplained", []), list):
-        return None
-    return obj
+        return None, "malformed"
+    return obj, "complete"
+
+
+def parse_report(record):
+    """Read just the final report, never silently fall back to an earlier draft."""
+    return _final_report(record)[0]
 
 
 def _metrics(content, pod_ids):
@@ -571,7 +581,7 @@ def review(record):
     coverage = {}
     turns, events, linked = _normalize(record, pod_ids, log_args, coverage)
     sources = {call: _log_source(args) for call, args in log_args.items()}
-    report = parse_report(record)
+    report, issue = _final_report(record)
     findings, claims = [], []
     gaps = _gaps(report)
 
@@ -582,15 +592,12 @@ def review(record):
     if not linked:
         flag("incomplete_trace", action="abstain")
     if report is None:
-        _, issue = diagnosis_block(record.get("result", record.get("analysis")))
         if issue == "nonfinal":
             flag("nonfinal_report", action="abstain")
-        elif issue == "reported_error":
+        elif issue in ("reported_error", "holmes_error", "incomplete_answer"):
             flag("run_error", action="abstain")
         else:
             flag("malformed_report", action="abstain")
-    if record.get("error") and not any(f["code"]=="run_error" for f in findings):
-        flag("run_error", action="abstain")
     # A later successful query of the same pod is only a follow-up. Different
     # filters or windows may not recover the missing information.
     visible = [e for e in events if e["visible_from"] and e["visible_from"] <= turns]

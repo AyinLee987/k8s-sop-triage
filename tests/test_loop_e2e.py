@@ -2,6 +2,7 @@
 Covers what went wrong on the laptop on 2026-11-17: leftovers of a killed run, a round rolled back, stale result files."""
 import copy
 import json
+import subprocess
 import sys
 import types
 
@@ -106,7 +107,7 @@ def test_loop_end_to_end_on_a_simulated_cluster(tmp_path, monkeypatch):
     monkeypatch.setattr(remediate, "observe", lambda lc, since, **kw: observe(lc, since, **{**kw, "sleep": lambda s: None, "min_seconds": 0}))
     monkeypatch.setattr(hl.time, "sleep", lambda s: None)
     monkeypatch.setattr(hl, "KubectlRunner", lambda **kw: sim)
-    monkeypatch.setattr(hl.subprocess, "run", fake_holmes)
+    monkeypatch.setattr(subprocess, "run", fake_holmes)
     monkeypatch.setattr(hl, "REPO", tmp_path)
     monkeypatch.setattr(hl, "holmes_env", lambda skills: {})
     monkeypatch.setattr(hl, "load_dotenv", lambda: None)
@@ -144,7 +145,7 @@ def test_loop_metrics_flag_adds_the_toolset_and_token(tmp_path, monkeypatch):
     monkeypatch.setattr(remediate, "observe", lambda lc, since, **kw: observe(lc, since, **{**kw, "sleep": lambda s: None, "min_seconds": 0}))
     monkeypatch.setattr(hl.time, "sleep", lambda s: None)
     monkeypatch.setattr(hl, "KubectlRunner", lambda **kw: Sim())
-    monkeypatch.setattr(hl.subprocess, "run", fake_holmes)
+    monkeypatch.setattr(subprocess, "run", fake_holmes)
     monkeypatch.setattr(hl, "REPO", tmp_path)
     monkeypatch.setattr(hl, "holmes_env", lambda skills: {"METRICS_TOKEN_FILE": "inherited"})
     monkeypatch.setattr(hl, "load_dotenv", lambda: None)

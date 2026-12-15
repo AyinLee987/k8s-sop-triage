@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.review_worker import validate_trace
 from triage import cart_scope, catalog_scope, symptom_scope
 from triage.frontend_failures import evidence
-from triage.holmes_io import read_response
+from triage.holmes_io import outcome_problem, read_response
 from triage.reviewer import candidate, digest, markdown, packet, propose
 from triage.trajectory import review
 
@@ -188,7 +188,7 @@ def publish_incident(folder):
     if incident.is_symlink() or not incident.is_file():
         raise ValueError("missing incident")
     record = read_response(incident)
-    if record.get("record_only") or record.get("error") or not record.get("finished_at"):
+    if record.get("record_only") or outcome_problem(record) or not record.get("finished_at"):
         return "skipped"
     with tempfile.TemporaryDirectory(dir=folder, prefix=".review-") as tmp:
         staged = Path(tmp) / "batch"

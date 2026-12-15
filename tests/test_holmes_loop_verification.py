@@ -1,5 +1,6 @@
 """Local simulations. No kubectl, credential files, Holmes process or holdout bank."""
 import json
+import subprocess
 import types
 from pathlib import Path
 
@@ -48,7 +49,7 @@ def lab(tmp_path, monkeypatch):
             output.write_text(json.dumps({"result": answer, "total_tokens": 20}), encoding="utf-8")
             return types.SimpleNamespace(returncode=code)
 
-        monkeypatch.setattr(hl.subprocess, "run", agent)
+        monkeypatch.setattr(subprocess, "run", agent)
         monkeypatch.setattr(remediate, "observe", lambda lc, since, **kw: window(next(samples)))
         args = types.SimpleNamespace(model="stub", rounds=len(plans), skills="", max_steps=50,
                                      tag="offline", frame="prod", verify_each=verify_each)
@@ -131,6 +132,8 @@ def test_failed_agent_with_valid_json_cannot_authorize_writes(lab):
     {"error": "failed", "actions": [CPU]},
     {"actions": [CPU, dict(SECOND, error={"reason": "incomplete"})]},
     {"actions": [CPU, dict(SECOND, service="frontend")]},
+    {"finish_reason": "length", "actions": [CPU]},
+    {"actions": [CPU, dict(SECOND, finish_reason="tool_calls")]},
     {"namespace": "other", "actions": [CPU]},
     {"actions": [CPU, dict(SECOND, namespace="other")]},
     {"explanation": "\ud83d", "actions": [CPU]},
