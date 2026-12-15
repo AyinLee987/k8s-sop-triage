@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from triage.log_preview import split_output
-from triage.trajectory import _arguments, _log_body, _unique_fields, normalize
+from triage.trajectory import _arguments, _log_body, _unique_fields, observation_events
 
 GUIDE = {
     "same_second_empty": ("亚秒查询返回空页", "将查询扩至完整秒，保留原过滤参数，再按应用时间核对原窗。"),
@@ -255,12 +255,10 @@ def _checks(pages, counts):
 def audit(record):
     """Use original 1-based call coordinates. The counts describe the entire trace, never a prefix."""
     invalid = {"state": "abstain", "counts": {}, "findings": []}
-    if not isinstance(record, dict) or record.get("record_only") or record.get("error"):
-        return invalid
     counts = Counter()
     try:
-        _, events, linked = normalize(record)
-        if not linked:
+        events = observation_events(record)
+        if not events:
             return invalid
         pages = sorted(_pages(record, events, counts), key=lambda p: (p.visible, p.turn, p.call))
     except (KeyError, TypeError, AttributeError, ValueError, RecursionError, OverflowError):

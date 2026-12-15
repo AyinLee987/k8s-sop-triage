@@ -39,3 +39,7 @@
 ## 离线验证
 
 `python -m pytest tests/test_pilot_failures.py tests/test_holmes_io.py tests/test_anchoring_reviewer.py tests/test_skill_environment.py` 使用临时目录、合成场景和进程替身，覆盖失败停批、同名重跑、成本记录、复核决策、中断恢复、技能选择和题目范围。无需模型、集群或题库。
+
+## 离线观测的有效性
+
+复核、日志时间窗和结账分段分析共同检查调用外层、最后一条助手消息和可解析的末段诊断。任一层有明确错误、异常退出或截断即弃权。已提供的 `exit` 与 `holmes_exit` 必须是整数零。历史记录可以缺这两个字段。只要能完整关联工具调用，正常完成调查但最终答案排版有误时仍可检查日志，报告的编辑权限另行判断。单个工具调用失败也不等于整次调查失败。

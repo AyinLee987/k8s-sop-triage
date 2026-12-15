@@ -44,6 +44,9 @@ def outcome_problem(data: dict) -> str | None:
     """Check only status at this level. Failed tools can be part of a successful investigation."""
     if reported_error(data.get("error")):
         return "holmes_error"
+    for key in ("exit", "holmes_exit"):
+        if key in data and (type(data[key]) is not int or data[key] != 0):
+            return "holmes_error"
     if data.get("finish_reason") not in (None, "stop"):
         return "incomplete_answer"
     return None
@@ -166,8 +169,8 @@ def diagnosis_block(answer: str) -> tuple[dict | None, str]:
         json.dumps(block, ensure_ascii=False, allow_nan=False).encode("utf8")
     except (ValueError, RecursionError):
         return None, "malformed"
-    if tail.strip():
-        return None, "nonfinal"
     if issue := outcome_problem(block):
         return None, "reported_error" if issue == "holmes_error" else issue
+    if tail.strip():
+        return None, "nonfinal"
     return block, "complete"

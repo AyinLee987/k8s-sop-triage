@@ -10,7 +10,7 @@ from statistics import median
 from typing import NamedTuple
 
 from triage.log_preview import split_output
-from triage.trajectory import _arguments, _log_body, _unique_fields, normalize
+from triage.trajectory import _arguments, _log_body, _unique_fields, observation_events
 
 _MS = 1_000_000
 _FRONT = ("placing order", "order placed", "request complete")
@@ -197,11 +197,9 @@ def _controls(groups, filtered):
 def analyze(record, *, unfiltered_only=False):
     """Use tool_call_id coordinates. Expose relative measurements and fixed labels only."""
     result = {"version": 1, "state": "abstain", "samples": [], "controls": [], "rpc_linked": False}
-    if not isinstance(record, dict) or record.get("error") or record.get("record_only"):
-        return result
     try:
-        _, events, linked = normalize(record)
-        if not linked:
+        events = observation_events(record)
+        if not events:
             return result
         pages, filtered, discarded = _observations(record, events)
     except (KeyError, AttributeError, ValueError, TypeError, RecursionError):

@@ -63,9 +63,16 @@ def _unique_fields(pairs):
     return obj
 
 
+_RUN_FAILURES = ("reported_error", "holmes_error", "incomplete_answer")
+
+
 def _final_report(record):
     if issue := outcome_problem(record):
         return None, issue
+    messages = _list(record.get("messages") or record.get("conversation_history"))
+    if messages and _dict(messages[-1]).get("role") == "assistant":
+        if issue := outcome_problem(messages[-1]):
+            return None, issue
     if "result" in record or "analysis" in record:
         obj, status = diagnosis_block(record.get("result", record.get("analysis")))
         if obj is None:
@@ -254,6 +261,14 @@ def _features(event, params, content, pod_ids):
 def normalize(record, pod_ids=None):
     """Join assistant requests, actually visible responses and tool metadata by original ID."""
     return _normalize(record, pod_ids, {}, {})
+
+
+def observation_events(record):
+    """Keep linked observations even with a malformed diagnosis, never with a failed run."""
+    if not isinstance(record, dict) or record.get("record_only") or _final_report(record)[1] in _RUN_FAILURES:
+        return None
+    _, events, linked = normalize(record)
+    return events if linked else None
 
 
 def _normalize(record, pod_ids, log_args, coverage):
@@ -575,7 +590,7 @@ def review(record):
     if report is None:
         if issue == "nonfinal":
             flag("nonfinal_report", action="abstain")
-        elif issue in ("reported_error", "holmes_error", "incomplete_answer"):
+        elif issue in _RUN_FAILURES:
             flag("run_error", action="abstain")
         else:
             flag("malformed_report", action="abstain")
