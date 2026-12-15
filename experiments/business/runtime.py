@@ -12,10 +12,15 @@ from .upstream import CART, CHECKOUT, FRONTEND, local_only
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def build(root: Path, *, timed: bool = False):
+def build(root: Path, *, timed: bool = False, post_order: bool = False):
+    if timed and post_order:
+        raise ValueError("use one checkout overlay per sandbox")
     local_only(root)
     if timed:
         from .timing_overlay import install
+        install(root)
+    if post_order:
+        from .post_order import install
         install(root)
     for name, src, pkg in (("front", FRONTEND, "."), ("check", CHECKOUT, "."), ("fixture", CHECKOUT, "./fixture")):
         subprocess.run(
