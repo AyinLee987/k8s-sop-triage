@@ -225,3 +225,17 @@ def test_scoring_detects_swapped_half_assignment(batch, monkeypatch):
     with pytest.raises(SystemExit, match="receipt"):
         ad.main()
     assert not (folder / "effects.json").exists()
+
+
+def test_changed_boutique_scope_blocks_second_half_before_reserving(batch, monkeypatch):
+    cli, folder, _, attempts = batch
+    monkeypatch.setattr(lifecycle, "load_scenarios", lambda **_: [{"id": "X", "pool": "val", "app": "boutique"}])
+    with pytest.raises(SystemExit, match="limit reached"):
+        cli("--max-starts", "1")
+    journal = Journal(folder, family="admission")
+    old = json.loads(journal.manifest.read_bytes())
+    assert old["plan"].pop("traffic_scope") == "user-v2"
+    journal.manifest.write_text(json.dumps(old), encoding="utf8")
+    with pytest.raises(SystemExit, match="parameters changed"):
+        cli("--max-starts", "2")
+    assert json.loads(journal.manifest.read_bytes()) == old and len(attempts) == 1

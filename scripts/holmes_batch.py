@@ -32,7 +32,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage import experiment_identity, holmes_io, log_precision
+from triage import experiment_identity, holmes_io, log_precision, traffic_scope
 from triage.batch_journal import Journal
 from triage.holmes_io import write_atomic
 from triage.lifecycle import load_noises, load_scenarios
@@ -411,6 +411,14 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         settings = {k: getattr(args, k) for k in ("frame","metrics","skills","prompt","max_steps","noise")}
         settings.update(ids=ids, shards=shards, **fingerprints,
                         log_window_mode=log_precision.MODE if args.log_window_ms else "upstream")
+        if any(all_sc[sid].get("app") == "boutique" for sid in ids):
+            if args.accept_legacy and any(
+                all_sc[row["scenario"]].get("app") == "boutique"
+                and not row.get("error") and traffic_scope.recorded_scope(row) != traffic_scope.CURRENT
+                for row in existing
+            ):
+                sys.exit("different or unverified Boutique traffic scope; use a new tag")
+            settings["traffic_scope"] = traffic_scope.CURRENT
         # Omit the key entirely for ordinary and window-only plans created before this experiment.
         if feedback_mode:
             if existing and not journal.manifest.exists():

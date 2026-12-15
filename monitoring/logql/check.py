@@ -14,6 +14,9 @@ from .local_loki import VERSION, QueryError, local_loki
 HERE = Path(__file__).resolve().parent
 PROBE = "b05e0001-1234-4000-8000-000000000001"
 BUY = "/cart/checkout"
+HEALTH = "/_healthz"
+READY = "x-readiness-probe"
+LIVE = "x-liveness-probe"
 
 
 def completed(rid, code=200, ms=12, path=BUY, session="user"):
@@ -50,6 +53,7 @@ def rejected(n):
 
 
 def examples():
+    over_limit = errors(18, 200) + [completed("slow", 200, 180)]
     return {
         "healthy": [completed("shop")],
         "probe": [completed(f"p{i}", 500, 999, session=PROBE) for i in range(3)],
@@ -78,7 +82,25 @@ def examples():
         "scale_2000": errors(2000),
         "scale_rejection": rejected(1000) + errors(3),
         "bad_missing": [{"message": "request complete"}],
-        "just_over_5pct": errors(18, 200) + [completed("slow", 200, 180)],
+        "just_over_5pct": over_limit,
+        # The same 19 user requests. One fast readiness check makes the old
+        # fraction exactly 5%, suppressing the strict > 5% expression.
+        "health_threshold": over_limit + [completed("ready", path=HEALTH, session=READY)],
+        "health_path": [completed(i, 503, 999, path=HEALTH) for i in ("a", "b", None)],
+        "health_session": [
+            completed("a", 500, 999, session=READY),
+            completed("b", 500, 999, session=LIVE),
+            completed(None, 500, 999, session=LIVE),
+        ],
+        "health_rejection": errors(3, 500, BUY) + [
+            decline("e-0", session=READY), decline("e-1", session=LIVE),
+        ],
+        "health_malformed": [completed("a", ms=-1, path=HEALTH), completed("b", ms=-1, session=READY)],
+        "health_lookalikes": [
+            completed("a", 503, 999, "/_healthz/", READY + "-other"),
+            completed("b", 503, 999, "/other/_healthz", "user-" + LIVE),
+            completed("c", 503, 999, "/_healthz2", LIVE + "2"),
+        ],
         "negative": [completed("bad", 200, -2)],
         "bad_mixed": [completed("slow", 200, 501), completed("bad", 200, "bad")],
         "samepath": errors(3, 500, BUY) + rejected(1) + [decline("d-0")],
@@ -187,6 +209,12 @@ def expected():
 
     matrix["exact_180"] = {}
     matrix["just_over_5pct"] = {"slow": 1 / 19, "slow_guard": 1 / 19}
+    matrix["health_threshold"] = {"slow_guard": 1 / 19}
+    matrix["health_path"] = {"errors": 3, "slow": 1}
+    matrix["health_session"] = {"errors": 3, "slow": 1, "checkout": 999}
+    matrix["health_rejection"] = {"segmented": 3, "keyed": 3}
+    matrix["health_malformed"] = {}
+    matrix["health_lookalikes"] = {"errors": 3, "segmented": 3, "keyed": 3, "slow": 1, "slow_guard": 1}
     for name, median in (("median", 200.5), ("fraction", 200.505), ("probe_session_lost", 999)):
         matrix.setdefault(name, {}).update(slow=1, slow_guard=1, checkout=median, checkout_guard=median)
 

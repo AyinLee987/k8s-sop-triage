@@ -6,6 +6,7 @@ import json
 import re
 from typing import NamedTuple
 
+from triage import traffic_scope
 from triage.frontend_failures import _AMBIENT, _CHECKOUT, _ns
 from triage.holmes_io import _invalid_number, parse_object
 
@@ -36,7 +37,7 @@ def _duration(value):
     return ms if 0 <= ms < 2**63 else None
 
 
-def completion(row):
+def completion(row, *, scope=traffic_scope.CURRENT):
     session = row.get("session")
     if (
         not isinstance(session, str)
@@ -48,6 +49,8 @@ def completion(row):
     ):
         return None
     method, path = row.get("http.req.method"), row.get("http.req.path")
+    if scope is not None and (scope != traffic_scope.CURRENT or traffic_scope.is_health(path, session)):
+        return None
     code = str(row.get("http.resp.status"))
     ms, end = _duration(row.get("http.resp.took_ms")), _ns(row.get("timestamp"))
     if (
@@ -79,7 +82,7 @@ def _ambiguous_ids(line):
     return dict.fromkeys(value for key, value in fields if key == "http.req.id" and _identifier(value))
 
 
-def completions(body, *, pod=None):
+def completions(body, *, pod=None, scope=traffic_scope.CURRENT):
     """Retain unreadable completions with known IDs as possible contradictions."""
     prefix = (
         f"{pod}/server: " if isinstance(pod, str) and re.fullmatch(r"frontend(?:-[a-z0-9]+)*", pod) else ""
@@ -100,7 +103,7 @@ def completions(body, *, pod=None):
             continue
         req = row.get("http.req.id")
         if _identifier(req):
-            yield req, completion(row)
+            yield req, completion(row, scope=scope)
 
 
 def page_completions(record, event, body):
@@ -129,7 +132,7 @@ def page_completions(record, event, body):
     ]
     if not cid or len(requests) != 1 or not (params := _arguments(requests[0])):
         return
-    yield from completions(body, pod=params.get("pod_name"))
+    yield from completions(body, pod=params.get("pod_name"), scope=traffic_scope.recorded_scope(record))
 
 
 def category(item):

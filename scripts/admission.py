@@ -38,7 +38,7 @@ sys.path.insert(0, str(REPO / "boutique"))
 import reflect  # noqa: E402  (boutique/reflect.py: the entry section's format)
 
 
-from triage import experiment_identity
+from triage import experiment_identity, traffic_scope
 from triage.batch_journal import Journal
 from triage.holmes_io import parse_object, read_response, write_atomic
 
@@ -138,6 +138,8 @@ def cmd_run(args) -> int:
             "library_sha256": signature, "lib": args.lib, "ids": ids, "seed": args.seed,
             "max_steps": args.max_steps, "metrics": args.metrics, "entries": keys,
         }
+        if any(known[sid].get("app") == "boutique" for sid in ids):
+            settings["traffic_scope"] = traffic_scope.CURRENT
         plan = [(sid, rep) for rep in range(1, args.repeats + 1) for sid in ids]
         jobs = set(plan)
         runs_file = out_dir / "runs.jsonl"

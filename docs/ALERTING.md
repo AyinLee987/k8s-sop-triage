@@ -51,7 +51,7 @@ kubelet、kube-state-metrics、node-exporter、Prometheus、Alertmanager、Grafa
 
 ## 3. boutique 的三条告警
 
-[仓库里的三条规则](../monitoring/loki-rules-boutique.yaml) 读取前端的 `request complete` 日志，排除 v4 的两个固定会话和带 `b05e0001-` 前缀的探针会话。采集时丢失会话字段就无法排除这部分流量。规则每 30 秒计算一次。
+[仓库里的三条规则](../monitoring/loki-rules-boutique.yaml) 读取前端的 `request complete` 日志，排除 v4 的两个固定会话和带 `b05e0001-` 前缀的探针会话。采集时丢失会话字段就无法排除这部分流量。规则还按精确路径或固定会话排除 [Kubernetes 健康检查](HEALTH_SCOPE.md)，每 30 秒计算一次。
 
 | 告警 | 条件 | 持续 |
 | --- | --- | --- |
@@ -354,7 +354,7 @@ recommendationservice 和 sidecar 所在的 cartservice 报成原因（`docs/V4.
      不会赶上旧分组的下一个 5 分钟节拍），而且接收程序空闲、过了冷却。
   2. 和实验一样的流程：确认健康 → 预检查 → 重建所有 Pod + 正常流量 120 秒 → 注入 → 确认生效。
   3. 故障保持 900 秒（从确认生效开始算）。15 分钟内没响的算"没响"。
-  4. 记录这段时间的用户侧情况（和告警规则同样排除两个合成会话）、CPU 限流、快照和关键证据（同 `validate_injection.py`），
+  4. 记录这段时间的用户侧情况（和告警规则同样排除固定合成会话、业务探针及健康检查）、CPU 限流、快照和关键证据（同 `validate_injection.py`），
      然后还原、确认恢复。FV04–06 还没有验证记录，这一步顺便补上（确认生效、关键证据、还原）。
   5. 再等安静（记录告警多久消掉）。
 - 从第 2 步到第 5 步，每 15 秒读一次 Alertmanager 的全部告警（包括不发给接收程序的 kube-prometheus 告警，

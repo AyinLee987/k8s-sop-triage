@@ -1,6 +1,7 @@
 """No native binary, network, user data or cluster is needed for these runner checks."""
 
 import json
+import re
 from unittest.mock import Mock
 
 import pytest
@@ -49,6 +50,61 @@ def test_current_rules_filter_after_conversion_without_request_id_grouping():
     assert 'http_resp_status="500" | http_req_path="/cart/checkout"' in filtered[check.SERVER]
     assert 'message="request error"' in filtered[check.SERVER]
     assert filtered[check.SERVER].count('| __error__="" [5m]') == 3
+
+
+def _cohorts(expr):
+    """Read only the path and session exclusions. Native Loki evaluates the full queries."""
+    for stream in expr.split("| json")[1:]:
+        filters = re.split(r"\[[25]m\]", stream, maxsplit=1)[0]
+        [sessions] = re.findall(r'\| session !~ "([^"]+)"', filters)
+        paths = re.findall(r'\| http_req_path!="([^"]+)"', filters)
+        yield paths, sessions
+
+
+def _kept(rows, cohort):
+    paths, sessions = cohort
+    return [
+        r for r in rows
+        if r.get("http.req.path") not in paths and not re.fullmatch(sessions, r.get("session", ""))
+    ]
+
+
+def test_health_path_or_either_exact_cookie_excludes_each_user_pipeline():
+    queries = check.queries(check.expressions())
+    cases = check.examples()
+    keep = cases["health_lookalikes"] + [{"http.req.path": "/"}]
+    drop = [
+        {"http.req.path": "/_healthz"},
+        {"http.req.path": "/", "session": "x-readiness-probe"},
+        {"http.req.path": "/", "session": "x-liveness-probe"},
+        *cases["health_path"], *cases["health_session"], *cases["probe"], *cases["ambient"],
+    ]
+    for name, n in (("slow_guard", 2), ("checkout_guard", 1), ("segmented", 3), ("keyed", 3), ("malformed", 1)):
+        cohorts = list(_cohorts(queries[name]))
+        assert len(cohorts) == n
+        for cohort in cohorts:
+            assert cohort[0] == ["/_healthz"]
+            assert _kept(drop + keep, cohort) == keep
+
+
+def test_one_readiness_check_no_longer_dilutes_the_slow_fraction():
+    cases = check.examples()
+    queries = check.queries(check.expressions())
+    rows = cases["health_threshold"]
+    assert rows[:-1] == cases["just_over_5pct"]
+    assert rows[-1]["http.req.path"] == "/_healthz"
+    assert rows[-1]["session"] == "x-readiness-probe"
+    observed = {}
+    for name, total in (("slow", 20), ("slow_guard", 19)):
+        numerator, denominator = _cohorts(queries[name])
+        slow = [r for r in _kept(rows, numerator) if r["http.resp.took_ms"] >= 180]
+        users = _kept(rows, denominator)
+        assert len(slow) == 1 and len(users) == total
+        assert queries[name].strip().endswith("> 0.05")
+        fraction = len(slow) / len(users)
+        if fraction > 0.05:
+            observed[name] = fraction
+    assert observed == check.expected()["health_threshold"] == {"slow_guard": 1 / 19}
 
 
 def test_scenarios_include_failure_boundaries_and_known_limits():

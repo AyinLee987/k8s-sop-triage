@@ -6,6 +6,7 @@ from pathlib import Path
 import yaml
 
 from triage.remediate import AMBIENT_SESSIONS, PROBE_SESSION_PREFIX
+from triage.traffic_scope import HEALTH_PATH, HEALTH_SESSIONS
 
 
 def load_group():
@@ -52,7 +53,8 @@ def test_every_user_series_excludes_probe_and_crawler():
     for stream in streams:
         [regex] = re.findall(r'\| session !~ "([^"]+)"', stream)
         assert stream.index("| json") < stream.index("| session") < stream.index('| __error__=""')
-        for session in [*AMBIENT_SESSIONS, PROBE_SESSION_PREFIX + "2345-4678-89ab-000000000001"]:
+        assert stream.count(f'| http_req_path!="{HEALTH_PATH}"') == 1
+        for session in [*AMBIENT_SESSIONS, *HEALTH_SESSIONS, PROBE_SESSION_PREFIX + "2345-4678-89ab-000000000001"]:
             assert re.fullmatch(regex, session)
-        for session in ["", "00000000-0000-4000-8000-00000000a003", "abc" + PROBE_SESSION_PREFIX]:
+        for session in ["", "00000000-0000-4000-8000-00000000a003", "abc" + PROBE_SESSION_PREFIX, "x-liveness-probe-1"]:
             assert not re.fullmatch(regex, session)

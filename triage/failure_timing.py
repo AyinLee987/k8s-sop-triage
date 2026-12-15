@@ -19,6 +19,7 @@ from triage.frontend_failures import (
     visible_log_pages,
 )
 from triage.holmes_io import parse_object
+from triage.traffic_scope import is_health
 
 
 def _selection(record, events, item):
@@ -89,6 +90,7 @@ def _collect(record, events, selection):
                 sources[req].add(reference)
             if (
                 any(row.get(k, "server") != "server" for k in ("container", "container_name"))
+                or is_health(route[1], session)
                 or isinstance(session, str)
                 and (session.lower() in _AMBIENT or session.lower().startswith("b05e0001-"))
             ):

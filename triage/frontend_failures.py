@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from triage.log_preview import FOOTER, split_output
+from triage.traffic_scope import is_health
 
 # Keep this offline reader independent of remediate's lifecycle and cluster dependencies.
 _AMBIENT = {"00000000-0000-4000-8000-00000000a001", "00000000-0000-4000-8000-00000000a002"}
@@ -159,7 +160,7 @@ def _observations(record, events):
             route = (_id(row.get("http.req.method")), _id(row.get("http.req.path")))
             if (
                 not session or session.strip() != session or session.lower() in _AMBIENT
-                or session.lower().startswith("b05e0001-") or route not in _ROUTES
+                or session.lower().startswith("b05e0001-") or is_health(route[1], session) or route not in _ROUTES
                 or any(row.get(k, "server") != "server" for k in ("container", "container_name"))
             ):
                 conflicts.add(req)

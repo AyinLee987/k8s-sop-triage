@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass
 from statistics import median
 
+from triage import traffic_scope
 from triage.boutique import BOUTIQUE_DEPLOYMENTS
 
 NS = "boutique"
@@ -161,12 +162,12 @@ def _completed(rec: dict, req_id: str, session: str) -> _Request:
     return _Request(path, int(status), ms, req_id, session)
 
 
-def _window(logs: str) -> tuple[list[_Request], int, int, int, int]:
+def _window(logs: str) -> tuple[list[_Request], int, int, int, int, int]:
     """Rebuild each poll independently. A payment error never credits an unrelated 500."""
     rows: list[_Request] = []
     seen: dict[str, _Request] = {}
     rejected: set[str] = set()
-    legacy = duplicates = invalid = 0
+    legacy = duplicates = invalid = health = 0
     for line in logs.splitlines():
         try:
             rec = json.loads(line)
@@ -177,6 +178,9 @@ def _window(logs: str) -> tuple[list[_Request], int, int, int, int]:
             continue
         session = str(rec.get("session") or "")
         if session in AMBIENT_SESSIONS or session.startswith(PROBE_SESSION_PREFIX):
+            continue
+        if traffic_scope.is_health(rec.get("http.req.path"), session):
+            health += rec.get("message") == "request complete"
             continue
         req_id = rec.get("http.req.id", "")
         if not isinstance(req_id, str) or (req_id and not req_id.strip()):
@@ -209,7 +213,7 @@ def _window(logs: str) -> tuple[list[_Request], int, int, int, int]:
     matches = sum(r.status == 500 and r.request_id in rejected for r in orders)
     # Historical fixtures did not have IDs. Do not mix that weaker approximation into ID-based windows.
     fallback = 0 if rejected or any(r.request_id for r in orders) else min(legacy, sum(r.status == 500 for r in orders))
-    return rows, matches + fallback, fallback, duplicates, invalid
+    return rows, matches + fallback, fallback, duplicates, invalid, health
 
 
 def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, sleep=time.sleep, span_from_since: bool = False,
@@ -222,7 +226,7 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
     while True:
         res = lc._run(["-n", NS, "logs", "-l", "app=frontend", f"--since-time={since}", "--tail=-1", "--max-log-requests=10"], 30)
         # kubectl may return partial logs on a failed request. Never score the surviving subset.
-        rows, card, fallback, duplicates, invalid = _window(res.stdout if res.ok else "")
+        rows, card, fallback, duplicates, invalid, health = _window(res.stdout if res.ok else "")
         checkouts = [r for r in rows if r.path == CHECKOUT]
         if waited >= min_seconds and (len(checkouts) >= 2 or waited >= max_seconds):
             break
@@ -246,6 +250,8 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
     # after everything was fixed). The frontend answers 500 for them. They are counted, reported, and not held against a fix.
     out["card_rejected"] = card
     out["legacy_card_rejected"] = fallback
+    out["traffic_scope"] = traffic_scope.CURRENT
+    out["excluded_health_lines"] = health
     if not res.ok:
         out["observation_error"] = "frontend_logs_unavailable"
     elif invalid:

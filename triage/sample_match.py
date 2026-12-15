@@ -9,7 +9,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from triage import checkout_cross, remediate, sample_proof, symptom_scope
+from triage import checkout_cross, remediate, sample_proof, symptom_scope, traffic_scope
 from triage.frontend_failures import visible_log_pages
 from triage.holmes_io import read_response
 from triage.request_sample import completions, page_completions
@@ -30,7 +30,8 @@ class Sample:
         # The monitor deduplicates by path, session, status and elapsed time.
         # Repeated rows can still disagree on the method or exact end time.
         parsed = {}
-        for req, item in completions(body):
+        scope = traffic_scope.recorded_scope({"observed": stats})
+        for req, item in completions(body, scope=scope):
             if parsed.setdefault(req, item) != item:
                 parsed[req] = None
         for row in rows:

@@ -138,3 +138,27 @@ def test_bad_target_cannot_be_written_or_upgraded_silently(lab, value):
     with pytest.raises(SystemExit):
         run("--max-starts", "2", "--repeats", "2")
     assert journal.manifest.read_bytes() == corrupt and len(calls) == 1
+
+
+def test_boutique_scope_pinned_without_changing_other_plans(lab, monkeypatch):
+    run, journal, calls, _ = lab
+    monkeypatch.setattr(batch, "load_scenarios", lambda **_: [{"id": "X", "app": "boutique", "answer": {}}])
+    assert run() == 0
+    saved = config(journal)
+    assert saved["plan"].pop("traffic_scope") == "user-v2"
+    journal.manifest.write_text(json.dumps(saved), encoding="utf8")
+    with pytest.raises(SystemExit, match="parameters changed"):
+        run("--repeats", "2")
+    assert calls == ["X-r1.json"]
+    assert config(journal) == saved
+
+
+def test_unversioned_boutique_runs_cannot_be_adopted_under_current_scope(lab, monkeypatch):
+    run, journal, calls, _ = lab
+    monkeypatch.setattr(batch, "load_scenarios", lambda **_: [{"id": "X", "app": "boutique", "answer": {}}])
+    folder = journal.directory.parent
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "runs.jsonl").write_text('{"scenario":"X","repeat":1,"before":{"requests":35}}\n', encoding="utf8")
+    with pytest.raises(SystemExit, match="traffic scope"):
+        run("--repeats", "2", "--accept-legacy")
+    assert not journal.manifest.exists() and not calls
