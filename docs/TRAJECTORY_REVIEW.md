@@ -17,6 +17,8 @@ Get-Content "$batch/local/summary.json"
 - `local/arguments.md` 区分[请求格式错误与真实缺参](LOG_ARGUMENTS.md)，并列出同一 Pod 后续查询改了哪些参数。
 - `local/cart.md` 说明[只有加购入口却给出耗时](CART_DELAY.md)的证据缺口，同时列出能核对的前端计时和建议补查的范围。
 - `local/catalog.md` 仅在发现[推荐调用方与版本参考不符](CATALOG_SCOPE.md)时生成。保留来源轮次与建议，不自动改变根因。
+- `local/population.md` 标出[工具日志与监控范围不一致](MONITOR_SAMPLE.md)最早可见的轮次。新采集可选用 `--sample-dir` 从逐笔核对汇总生成 `local/sample.md`。
+- `local/timing.md` 区分[集中结束与单笔耗时](SYMPTOM_SCOPE.md)，对有依据的条目给出替换句。
 - `local/scope.md` 仅在有[伴随现象单列建议](SYMPTOM_SCOPE.md)时生成。监控数字的下界和前端配对证据仅供本地解释。
 - `local/index.json` 记录原文件、匿名编号和完整记录摘要。只有本地评估者可以访问这一层。
 - `local/<编号>/review.md` 列出服务、证据缺口、原始调用序号和决策轮次。调用序号从 1 开始，结论数组下标从 0 开始。
