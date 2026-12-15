@@ -32,7 +32,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "experiments" / "cloudopsbench"))
 
-from triage import remediate  # noqa: E402
+from triage import holmes_io, remediate, repair_evidence  # noqa: E402
 
 SECTION = "## 经验条目"
 END = "<!-- 经验条目结束 -->"   # explicit end: whatever follows the section belongs to the original SOP
@@ -241,9 +241,12 @@ def main() -> None:
             raise SystemExit(f"{sid} is not a learning scenario")
         fix = None
         if args.mode == "D":
-            fix = json.loads((REPO / args.fixes / f"{sid}.json").read_text(encoding="utf-8"))
-            if not fix.get("steps") or fix.get("reset_error"):
-                raise SystemExit(f"{sid}: the fix record is incomplete ({fix.get('outcome')}); rerun scripts/fix_records.py {sid}")
+            try:
+                fix = holmes_io.read_response(REPO / args.fixes / f"{sid}.json")
+            except (OSError, ValueError, RecursionError):
+                raise SystemExit(f"{sid}: unreadable fix record") from None
+            if not repair_evidence.complete_fix(fix, sid):
+                raise SystemExit(f"{sid}: the fix record is incomplete or inconsistent")
         user = library_view(heads, lib) + "\n\n" + material(record, scenarios[sid]["symptom"], args.mode, fix=fix)
         if args.dry:
             print(system, "\n\n", user)
