@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.review_worker import validate_trace
-from triage import catalog_scope, symptom_scope
+from triage import cart_scope, catalog_scope, symptom_scope
 from triage.frontend_failures import evidence
 from triage.holmes_io import read_response
 from triage.reviewer import candidate, digest, markdown, packet, propose
@@ -49,6 +49,49 @@ def sources(src):
     return files
 
 
+_NOTE_HEADERS = {
+    "scope": ("伴随现象与主诉", "只建议分开展示，不更改原始根因、复核权限或判分。"),
+    "catalog": ("商品推荐调用关系核对", "以下为本地源码对照。未改写原报告或历史评分。"),
+    "cart": ("加购耗时的证据范围", "仅核对可见日志能否支持加购耗时的说法，不改写原报告或历史评分。"),
+    "syntax": ("可核对的标点修正", "下列报告未通过原始格式验证，仅在内存中验证修正建议。"),
+}
+
+
+def _local_review(raw, trace, folder, source, groups):
+    """Keep diagnostics outside the anonymous packet and the baseline decision."""
+    from triage import diagnosis_draft
+
+    sections = [markdown(trace)]
+
+    def add(kind, data, render, *, summarize=True):
+        if not data:
+            return
+        write(folder / f"{kind}.json", data)
+        text = render(data)
+        sections.append(text)
+        if summarize:
+            groups[kind][source] = (folder.name, text)
+
+    view = symptom_scope.inspect(raw, trace, evidence(raw, trace["events"]))
+    if view["measurement"]:
+        add("scope", view, symptom_scope.markdown, summarize=bool(view["separate"]))
+    add("catalog", catalog_scope.inspect(raw, trace), catalog_scope.markdown)
+    add("cart", cart_scope.inspect(raw, trace), cart_scope.markdown)
+    add("syntax", diagnosis_draft.diagnostic(raw, trace), diagnosis_draft.markdown)
+    write(folder / "review.md", "\n".join(sections))
+
+
+def _note_indexes(private, groups):
+    for kind, entries in groups.items():
+        if not entries:
+            continue
+        title, intro = _NOTE_HEADERS[kind]
+        notes = [f"# {title}", "", intro, ""]
+        for name, (ticket, text) in sorted(entries.items()):
+            notes.extend([f"## [{name}]({ticket}/review.md)", "", re.sub("^## ", "### ", text)])
+        write(private / f"{kind}.md", "\n".join(notes))
+
+
 def prepare(src, out):
     files = sources(src)
     out.mkdir(parents=True, exist_ok=False)
@@ -56,9 +99,7 @@ def prepare(src, out):
     share.mkdir()
     private.mkdir()
     index, totals, flags = {}, Counter(), Counter()
-    from triage import diagnosis_draft
-
-    scope_notes, catalog_notes, syntax_notes = {}, {}, {}
+    groups = {kind: {} for kind in _NOTE_HEADERS}
     for f in files:
         ticket = uuid.uuid4().hex
         raw = read_response(f)
@@ -68,25 +109,7 @@ def prepare(src, out):
         folder = private / ticket
         folder.mkdir()
         write(share / f"{ticket}.json", task)
-        view = symptom_scope.inspect(raw, trace, evidence(raw, trace["events"]))
-        note = symptom_scope.markdown(view)
-        if view["measurement"]:
-            write(folder / "scope.json", view)
-        if view["separate"]:
-            scope_notes[f.name] = (ticket, note)
-        catalog = catalog_scope.inspect(raw, trace)
-        if catalog:
-            write(folder / "catalog.json", catalog)
-            path_note = catalog_scope.markdown(catalog)
-            catalog_notes[f.name] = (ticket, path_note)
-            note += "\n" + path_note
-        syntax = diagnosis_draft.diagnostic(raw, trace)
-        if syntax:
-            write(folder / "syntax.json", syntax)
-            syntax_text = diagnosis_draft.markdown(syntax)
-            syntax_notes[f.name] = (ticket, syntax_text)
-            note += "\n" + syntax_text
-        write(folder / "review.md", markdown(trace) + ("\n" + note if note else ""))
+        _local_review(raw, trace, folder, f.name, groups)
         reply = propose(task)
         write(folder / "baseline.json", reply)
         write(folder / "candidate.json", candidate(raw, task, reply))
@@ -99,30 +122,14 @@ def prepare(src, out):
             "state": trace["state"],
             "baseline_edits": len(reply["edits"]),
         }
-    if scope_notes:
-        notes = ["# 伴随现象与主诉", "", "只建议分开展示，不更改原始根因、复核权限或判分。", ""]
-        for name, (ticket, note) in sorted(scope_notes.items()):
-            notes.extend([f"## [{name}]({ticket}/review.md)", "", note.replace("## 监控数字", "### 监控数字")])
-        write(private / "scope.md", "\n".join(notes))
-    if catalog_notes:
-        notes = ["# 商品推荐调用关系核对", "", "以下为本地源码对照。未改写原报告或历史评分。", ""]
-        for name, (ticket, entry) in sorted(catalog_notes.items()):
-            notes.extend([f"## [{name}]({ticket}/review.md)", "", entry.replace("## 推荐详情", "### 推荐详情")])
-        write(private / "catalog.md", "\n".join(notes))
-    if syntax_notes:
-        notes = ["# 可核对的标点修正", "", "下列报告未通过原始格式验证，仅在内存中验证修正建议。", ""]
-        for name, (ticket, entry) in sorted(syntax_notes.items()):
-            notes.extend([f"## [{name}]({ticket}/review.md)", "", entry.replace("## 报告格式", "### 报告格式")])
-        write(private / "syntax.md", "\n".join(notes))
+    _note_indexes(private, groups)
     write(private / "index.json", index)
     summary = {
         "runs": len(index),
         "states": dict(totals),
         "findings": dict(flags),
         "baseline_edits": sum(entry["baseline_edits"] for entry in index.values()),
-        "scope_notes": len(scope_notes),
-        "catalog_notes": len(catalog_notes),
-        "syntax_notes": len(syntax_notes),
+        **{f"{kind}_notes": len(entries) for kind, entries in groups.items()},
     }
     write(private / "summary.json", summary)
     return summary

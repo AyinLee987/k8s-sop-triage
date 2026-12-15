@@ -36,6 +36,12 @@ def _ns(value):
 
 
 def _pages(record, events):
+    for event, body, _ in visible_log_pages(record, events, ("frontend",)):
+        yield event, body
+
+
+def visible_log_pages(record, events, services):
+    """Only current application containers in the requested Boutique service set."""
     # normalize has already matched each response to one request by ID. A response
     # is visible only if at least one assistant turn followed it.
     from triage.trajectory import _arguments, _dict, _id, _list, _log_body
@@ -55,14 +61,14 @@ def _pages(record, events):
     for event in events:
         if (
             event.get("tool") != "fetch_pod_logs" or event.get("status") != "success"
-            or event.get("service") != "frontend" or not event.get("boutique")
+            or event.get("service") not in services or not event.get("boutique")
             or not event.get("target") or not event.get("visible_from") or event["visible_from"] > turns
         ):
             continue
         cid = calls[event["call"] - 1]["tool_call_id"]
         args = _arguments(requests[cid])
         if (
-            not args or not re.fullmatch(r"frontend(?:-[a-z0-9]+)*", args["pod_name"])
+            not args or not re.fullmatch(re.escape(event["service"]) + r"(?:-[a-z0-9]+)*", args["pod_name"])
             or any(args.get(k) not in (None, "", "server") for k in ("container_name", "container"))
             or any(args.get(k) for k in ("previous", "previous_logs", "all_containers"))
         ):
@@ -77,7 +83,7 @@ def _pages(record, events):
             ):
                 continue
         if not FOOTER.search(body):  # ambiguous/truncated metadata must not become evidence
-            yield event, body
+            yield event, body, footer
 
 
 # Bind all three facts in the payment error itself. "400 ms" and a quoted policy
