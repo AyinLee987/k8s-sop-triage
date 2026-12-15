@@ -1,6 +1,9 @@
 """Fix-and-verify loop: only the listed actions can run, the plan is read from the answer, users' view is measured,
 and the namespace is put back to the release manifest."""
 import json
+from pathlib import Path
+
+import yaml
 
 from triage import remediate
 from triage.kube import FakeRunner, KubeResult
@@ -47,6 +50,26 @@ def test_rejected_actions_are_reported_and_not_run():
     out = remediate.apply_actions(lc, actions)
     assert [r["accepted"] for r in out] == [False, True, True, True, True, True, False, False]
     assert all("nope" not in " ".join(c) for c in lc.k.calls) and out[1]["ok"]
+
+
+def test_resources_and_env_are_scoped_to_the_manifest_container_even_with_a_sidecar():
+    manifest = Path(__file__).resolve().parents[1] / "boutique" / "kubernetes-manifests-v0.10.3.yaml"
+    names = {d["metadata"]["name"]: d["spec"]["template"]["spec"]["containers"][0]["name"]
+             for d in yaml.safe_load_all(manifest.read_text(encoding="utf-8")) if d and d["kind"] == "Deployment"}
+    for deployment in remediate.TARGETS:
+        for op in ("set_env", "unset_env", "set_cpu_limit"):
+            cmds, err = remediate.to_kubectl({"op": op, "deployment": deployment, "name": "TEST", "value": "1", "cpu": "500m"})
+            assert not err and "--containers=" + names[deployment] in cmds[0]
+
+    app = {"name": "server", "env": [{"name": "TEST", "value": "1"}], "resources": {"limits": {"cpu": "1"}}}
+    live = {"kind": "Deployment", "metadata": {"name": "cartservice"},
+            "spec": {"template": {"spec": {"containers": [app, {"name": "log-shipper"}]}}}}
+    lc = lifecycle(lambda args: KubeResult(True, json.dumps({"items": [live]})))
+    want = {**lc._shape(live), "env": {}, "cpu_limit": "200m"}
+    done = remediate.restore_to(lc, {("Deployment", "cartservice"): want})
+    assert len(done) == 2
+    assert [cmd[-1] for cmd in lc.k.calls if "set" in cmd] == ["--containers=server"] * 2
+    assert not any("patch" in cmd for cmd in lc.k.calls)
 
 
 def frontend_log(rows):
@@ -109,6 +132,32 @@ def test_a_round_counts_as_helpful_only_beyond_the_noise():
     assert remediate.improved({**base, "http_500": 9, "checkout_failed": 9}, base)   # errors gone, still slow: keep the fix
     assert remediate.improved(base, {**base, "share_slow": 0.0, "resolved": True})
     assert not remediate.improved(base, {**base, "http_500": 12})
+
+
+def test_a_latency_improvement_requires_traffic_and_cannot_hide_new_errors():
+    base = {"requests": 100, "checkout_attempts": 2, "share_slow": .5, "checkout_failed": 0, "http_500": 0}
+    fast = {**base, "share_slow": .1}
+    assert remediate.improved(base, fast)
+    for change in ({"requests": 0, "share_slow": None}, {"requests": 29}, {"share_slow": None},
+                   {"http_500": 1}, {"checkout_attempts": 0}, {"observation_error": "unavailable"}):
+        assert not remediate.improved(base, {**fast, **change}), change
+
+
+def test_business_probe_does_not_mask_real_payment_errors_and_partial_logs_are_not_healthy():
+    marker = "b05e0001-1234-4000-8000-000000000001"
+    fake_order = {"session": marker, "message": "request complete", "http.req.path": "/cart/checkout",
+                  "http.resp.status": 500, "http.resp.took_ms": 999}
+    rejected = {"session": marker, "message": "request error", "error": "cannot process visa_electron credit cards"}
+    users = frontend_log([("/", 200, 12)] * 50 + [("/cart/checkout", 500, 80), ("/cart/checkout", 200, 90)])
+    lines = "\n".join([users, json.dumps(fake_order), json.dumps(rejected)])
+    obs = remediate.observe(lifecycle(lambda a: KubeResult(True, lines)), "t", min_seconds=0, sleep=lambda _: None)
+    assert obs["requests"] == 52 and obs["checkout_attempts"] == 2 and obs["slow_180ms"] == 0
+    assert obs["checkout_failed"] == 1 and obs["card_rejected"] == 0 and not obs["resolved"]
+    partial = frontend_log([("/cart/checkout", 200, 20)] * 50)
+    obs = remediate.observe(lifecycle(lambda a: KubeResult(False, partial, "timeout", 1)), "t", min_seconds=0,
+                            max_seconds=0, sleep=lambda _: None)
+    assert obs["observation_error"] and obs["requests"] == 0 and not obs["resolved"]
+    assert "未能读取" in remediate.describe(obs)
 
 
 def test_a_failed_round_is_rolled_back_to_the_state_before_it():

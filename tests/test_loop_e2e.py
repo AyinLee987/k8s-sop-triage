@@ -5,12 +5,25 @@ import json
 import sys
 import types
 
+import pytest
+import yaml
+
 from triage import lifecycle, remediate
 from triage.kube import KubeResult
 from triage.lifecycle import REPO
 
 sys.path.insert(0, str(REPO / "scripts"))
 import holmes_loop as hl  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def offline_config(monkeypatch):
+    # Exercise just the learning bank, even on machines with no .env or cluster.
+    monkeypatch.setenv("ADMIN_CONTEXT", "offline")
+    monkeypatch.setenv("LAB_K8S_DIR", "/lab/k8s")
+    monkeypatch.setenv("ADMIN_KUBECONFIG", "unused")
+    learn = (REPO / "scenarios" / "boutique_hard.yaml").read_text(encoding="utf-8")
+    monkeypatch.setattr(hl, "load_scenarios", lambda **kw: yaml.safe_load(learn)["scenarios"])
 
 
 class Sim:
@@ -46,6 +59,7 @@ class Sim:
         if "set" in a and "env" in a:
             d = a[a.index("env") + 1].split("/")[1]
             for kv in a[a.index("env") + 2:]:
+                if kv.startswith("--containers="): continue
                 if kv.endswith("-"): self.state[("Deployment", d)]["env"].pop(kv[:-1], None)
                 else: k, v = kv.split("=", 1); self.state[("Deployment", d)]["env"][k] = v
             return ok()

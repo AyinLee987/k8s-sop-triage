@@ -55,6 +55,11 @@ def parse_plan(text: str) -> tuple[dict | None, str]:
     return None, "no JSON block with root_causes/actions at the end of the answer"
 
 
+def _container_flag(deployment: str) -> str:
+    """The main container in the pinned manifest. Never let kubectl set default to '*' (includes sidecars)."""
+    return "--containers=" + {"redis-cart": "redis", "loadgenerator": "main"}.get(deployment, "server")
+
+
 def to_kubectl(action: dict) -> tuple[list[list[str]], str]:
     """One requested action -> kubectl argument lists, or an error. Nothing outside this function decides what may run."""
     if not isinstance(action, dict):
@@ -73,7 +78,8 @@ def to_kubectl(action: dict) -> tuple[list[list[str]], str]:
         value = str(action.get("value", ""))
         if not ENV_NAME.match(name) or (op == "set_env" and not ENV_VALUE.match(value)):
             return [], "environment variable name or value not accepted"
-        return [["-n", NS, "set", "env", f"deployment/{dep}", f"{name}={value}" if op == "set_env" else f"{name}-"], wait], ""
+        return [["-n", NS, "set", "env", f"deployment/{dep}", f"{name}={value}" if op == "set_env" else f"{name}-",
+                 _container_flag(dep)], wait], ""
     if op == "scale":
         n = action.get("replicas")
         if not isinstance(n, int) or isinstance(n, bool) or not 0 <= n <= 3:
@@ -83,7 +89,7 @@ def to_kubectl(action: dict) -> tuple[list[list[str]], str]:
         cpu = str(action.get("cpu", ""))
         if not CPU.match(cpu):
             return [], "cpu must look like 500m or 1 (at most 4)"
-        return [["-n", NS, "set", "resources", f"deployment/{dep}", f"--limits=cpu={cpu}"], wait], ""
+        return [["-n", NS, "set", "resources", f"deployment/{dep}", f"--limits=cpu={cpu}", _container_flag(dep)], wait], ""
     if op == "set_service_selector":
         app = str(action.get("app", ""))
         if not APP_LABEL.match(app):
@@ -124,6 +130,7 @@ def apply_actions(lc, actions: list) -> list[dict]:
 # The fourth bank's synthetic monitor and crawler (boutique/ambient-v4.yaml) browse with these fixed sessions. They are not
 # users: their requests stay out of the user-side numbers (they still count for the confirm checks).
 AMBIENT_SESSIONS = {"00000000-0000-4000-8000-00000000a001", "00000000-0000-4000-8000-00000000a002"}
+PROBE_SESSION_PREFIX = "b05e0001-"
 
 
 def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, sleep=time.sleep, span_from_since: bool = False) -> dict:
@@ -135,13 +142,19 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
     while True:
         res = lc._run(["-n", NS, "logs", "-l", "app=frontend", f"--since-time={since}", "--tail=-1", "--max-log-requests=10"], 30)
         rows, card = [], 0
-        for line in res.stdout.splitlines():
-            card += "cannot process" in line and "credit cards" in line
+        # kubectl may return partial logs on a failed request. Never score the surviving subset.
+        for line in (res.stdout if res.ok else "").splitlines():
             try:
                 rec = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if isinstance(rec, dict) and rec.get("message") == "request complete" and rec.get("session") not in AMBIENT_SESSIONS:
+            if not isinstance(rec, dict):
+                continue
+            session = str(rec.get("session") or "")
+            if session in AMBIENT_SESSIONS or session.startswith(PROBE_SESSION_PREFIX):
+                continue
+            card += "cannot process" in line and "credit cards" in line
+            if rec.get("message") == "request complete":
                 rows.append(rec)
         checkouts = [r for r in rows if r.get("http.req.path") == "/cart/checkout"]
         if waited >= min_seconds and (len(checkouts) >= 2 or waited >= max_seconds):
@@ -164,6 +177,8 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
     # ("cannot process visa_electron credit cards"): about 2% of orders fail on a healthy system (fix-v1: 2 of 97 orders
     # after everything was fixed). The frontend answers 500 for them. They are counted, reported, and not held against a fix.
     out["card_rejected"] = min(card, out["checkout_failed"])
+    if not res.ok:
+        out["observation_error"] = "frontend_logs_unavailable"
     # healthy on this cluster: no request over 180 ms and no 500 (boutique/hard_validation.json); 2% leaves room for a blip
     out["resolved"] = bool(len(rows) >= 30 and out["share_slow"] <= 0.02 and _errors(out) == 0 and out["checkout_attempts"] >= 1)
     return out
@@ -181,6 +196,8 @@ def _failed_orders(obs: dict) -> int:
 def describe(obs: dict, checkout: bool = False) -> str:
     """The observation as a user/on-call would report it: numbers only, no hint about causes.
     checkout=True (the third bank's prompt) also gives the median time of an order."""
+    if obs.get("observation_error"):
+        return "未能读取前端请求日志，无法判断用户侧情况。"
     if not obs["requests"]:
         return f"最近 {obs['seconds']:.0f} 秒前端没有处理任何请求。"
     order = (f"下单请求耗时中位数 {obs['checkout_p50_ms']} 毫秒（正常时约 10 到 20 毫秒）；"
@@ -200,14 +217,23 @@ def snapshot(lc) -> dict:
 def improved(before: dict, after: dict) -> bool:
     """Did users get better off between two observations? Errors gone, or the share of slow requests at least halved
     (a smaller change is within what the share does on its own from one window to the next)."""
+    # A quiet or truncated window can look very fast. Keep accepting old summary-only records
+    # without request counts, while requiring a real sample from current observations.
+    if after.get("observation_error") or after.get("requests", 30) < 30:
+        return False
+    if before.get("checkout_attempts") and after.get("checkout_attempts") == 0:
+        return False
     if after.get("resolved"):
         return True
     # "no failed order" only counts when somebody ordered, and "no 500" only when the frontend served requests
     errors_gone = ((_errors(before) > 0 and _errors(after) == 0 and after.get("requests", 1) >= 30 and
                     (_failed_orders(before) == 0 or after.get("checkout_attempts", 1) >= 1))
                    or (_failed_orders(before) > 0 and _failed_orders(after) == 0 and after.get("checkout_attempts", 1) >= 1 and _errors(after) <= _errors(before)))
-    b, a = before.get("share_slow") or 0, after.get("share_slow") or 0
-    return bool(errors_gone or (b >= 0.04 and a <= b / 2))
+    b, a = before.get("share_slow") or 0, after.get("share_slow")
+    # Fast 500s are not a latency fix.
+    faster = (b >= 0.04 and a is not None and a <= b / 2 and _errors(after) <= _errors(before)
+              and _failed_orders(after) <= _failed_orders(before))
+    return bool(errors_gone or faster)
 
 
 def restore_baseline(lc) -> list[str]:
@@ -226,8 +252,7 @@ def restore_to(lc, target: dict) -> list[str]:
         got = lc._shape(live[(kind, name)])
         cmds = []
         if kind == "Deployment":
-            # an extra container (the fourth bank's log-shipper sidecar) goes first, with its volume of the same name:
-            # `set env` / `set resources` without -c would change it too
+            # Remove only containers added since the snapshot, not a sidecar already present at the start of this round.
             extra = [n for n in got.get("extra_containers", []) if n and n not in want.get("extra_containers", [])]
             if extra:
                 cmds.append(["-n", NS, "patch", "deployment", name, "--type=strategic", "-p", json.dumps(
@@ -235,10 +260,10 @@ def restore_to(lc, target: dict) -> list[str]:
                                                     "volumes": [{"name": n, "$patch": "delete"} for n in extra]}}}})])
             env = [f"{k}-" for k in got["env"] if k not in want["env"]] + [f"{k}={v}" for k, v in want["env"].items() if got["env"].get(k) != v]
             if env:
-                cmds.append(["-n", NS, "set", "env", f"deployment/{name}", *env])
+                cmds.append(["-n", NS, "set", "env", f"deployment/{name}", *env, _container_flag(name)])
             if want["cpu_limit"] and (got["cpu_limit"] != want["cpu_limit"] or got.get("cpu_request") != want.get("cpu_request")):
                 cmds.append(["-n", NS, "set", "resources", f"deployment/{name}", f"--limits=cpu={want['cpu_limit']}",
-                             *([f"--requests=cpu={want['cpu_request']}"] if want.get("cpu_request") else [])])
+                             *([f"--requests=cpu={want['cpu_request']}"] if want.get("cpu_request") else []), _container_flag(name)])
             if got["replicas"] != want["replicas"]:
                 cmds.append(["-n", NS, "scale", f"deployment/{name}", f"--replicas={want['replicas']}"])
         else:

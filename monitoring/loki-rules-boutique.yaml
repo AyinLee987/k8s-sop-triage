@@ -3,7 +3,7 @@
 # the experiment harness computes its user-side numbers from the same lines (triage/remediate.py observe()).
 # Loki's json parser turns "http.resp.took_ms" into the label http_resp_took_ms.
 # Left out, as in observe(): the two synthetic sessions of the fourth bank's monitor and crawler (boutique/ambient-v4.yaml),
-# and orders the payment service refuses by card type (the frontend answers 500 for about 2% of orders on a healthy system).
+# the business probe (b05e0001-*), and orders the payment service refuses by card type (the frontend answers 500 for about 2% of orders on a healthy system).
 # Thresholds: a healthy cluster has no request over 180 ms (boutique/hard_validation.json).
 apiVersion: v1
 kind: ConfigMap
@@ -20,9 +20,9 @@ data:
         rules:
           - alert: BoutiqueSlowRequests
             expr: |
-              sum(count_over_time({namespace="boutique", app="frontend", container="server"} |= "request complete" | json | message="request complete" | session !~ "00000000-0000-4000-8000-00000000a00[12]" | http_resp_took_ms >= 180 [2m]))
+              sum(count_over_time({namespace="boutique", app="frontend", container="server"} |= "request complete" | json | message="request complete" | session !~ "00000000-0000-4000-8000-00000000a00[12]|b05e0001-.*" | http_resp_took_ms >= 180 [2m]))
               /
-              sum(count_over_time({namespace="boutique", app="frontend", container="server"} |= "request complete" | json | message="request complete" | session !~ "00000000-0000-4000-8000-00000000a00[12]" [2m]))
+              sum(count_over_time({namespace="boutique", app="frontend", container="server"} |= "request complete" | json | message="request complete" | session !~ "00000000-0000-4000-8000-00000000a00[12]|b05e0001-.*" [2m]))
               > 0.05
             for: 1m
             labels:
@@ -35,12 +35,12 @@ data:
           - alert: BoutiqueServerErrors
             expr: |
               (
-                sum(count_over_time({namespace="boutique", app="frontend", container="server"} |= "request complete" | json | message="request complete" | session !~ "00000000-0000-4000-8000-00000000a00[12]" | http_resp_status >= 500 [5m]))
+                sum(count_over_time({namespace="boutique", app="frontend", container="server"} |= "request complete" | json | message="request complete" | session !~ "00000000-0000-4000-8000-00000000a00[12]|b05e0001-.*" | http_resp_status >= 500 [5m]))
                 or vector(0)
               )
               -
               (
-                sum(count_over_time({namespace="boutique", app="frontend", container="server"} |= "cannot process" |= "credit cards" [5m]))
+                sum(count_over_time({namespace="boutique", app="frontend", container="server"} |= "cannot process" |= "credit cards" | json | session !~ "00000000-0000-4000-8000-00000000a00[12]|b05e0001-.*" | __error__="" [5m]))
                 or vector(0)
               )
               > 2
@@ -54,7 +54,7 @@ data:
               description: 最近 5 分钟前端返回了 {{ $value }} 个 500（不算支付服务拒收卡种的订单）。
           - alert: BoutiqueCheckoutSlow
             expr: |
-              quantile_over_time(0.5, {namespace="boutique", app="frontend", container="server"} |= "request complete" | json | message="request complete" | http_req_path="/cart/checkout" | session !~ "00000000-0000-4000-8000-00000000a00[12]" | unwrap http_resp_took_ms [5m]) by (namespace)
+              quantile_over_time(0.5, {namespace="boutique", app="frontend", container="server"} |= "request complete" | json | message="request complete" | http_req_path="/cart/checkout" | session !~ "00000000-0000-4000-8000-00000000a00[12]|b05e0001-.*" | unwrap http_resp_took_ms [5m]) by (namespace)
               > 200
             for: 2m
             labels:
