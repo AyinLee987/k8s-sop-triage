@@ -131,6 +131,7 @@ def main() -> int:
     ap.add_argument("--prompt", default="auto", choices=["auto", "v2", "v3", "v4"],
                     help="auto (default) = v4 for the fourth bank, v3 for the third, v2 otherwise; see docs/V3.md, docs/V4.md")
     ap.add_argument("--out", default=None, help="where to write HolmesGPT's JSON answer (default: results/holmes_pilot/<id>-<time>.json)")
+    ap.add_argument("--sample-dir", type=Path, help="save a separate local Boutique sample summary after reset")
     args = ap.parse_args()
     load_dotenv()
     ns = cfg("NAMESPACE", "tiktok-k8s-lab")
@@ -196,18 +197,27 @@ def main() -> int:
         lc.reset(sc, log, noises)  # never leave noise or a half-applied fault behind
         raise
     started = time.monotonic()
+    sample = None
     try:
         lc.confirm(sc, log)
         delay = float(sc.get("investigate_after_s") or 0)
-        if delay and sc.get("app") == "boutique":
-            # Fourth bank: the incident is investigated a while after it began, as an on-call engineer would get it; the
-            # user-side numbers are those of the last few minutes before the question.
-            print(f"waiting {delay:.0f}s before the investigation starts", flush=True)
-            time.sleep(delay)
-            recent = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 150))
-            first_obs = remediate.observe(lc, recent, min_seconds=15, max_seconds=90, span_from_since=True)
-        else:
-            first_obs = remediate.observe(lc, lc.confirm_since, min_seconds=45, max_seconds=120) if sc.get("app") == "boutique" else None
+        first_obs = None
+        if sc.get("app") == "boutique":
+            if delay:
+                # Delayed investigations use the last few minutes before the question.
+                print(f"waiting {delay:.0f}s before the investigation starts", flush=True)
+                time.sleep(delay)
+                since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 150))
+                window = {"min_seconds": 15, "max_seconds": 90, "span_from_since": True}
+            else:
+                since = lc.confirm_since
+                window = {"min_seconds": 45, "max_seconds": 120}
+            if args.sample_dir is None:
+                first_obs = remediate.observe(lc, since, **window)
+            else:
+                from triage import sample_match
+
+                first_obs, sample = sample_match.observe(lc, since, **window)
         version = prompt_version(sc, args.prompt)
         if version in ("v3", "v4") and first_obs is None:
             sys.exit(f"the {version} prompt is for Online Boutique scenarios")
@@ -237,6 +247,17 @@ def main() -> int:
         elapsed = time.monotonic() - started
         lc.reset(sc, log, noises)
         print(f"diagnosis wall time {elapsed:.0f}s")
+    if args.sample_dir is not None:
+        # A failed reset step can be logged even when the final health check passes.
+        # The optional summary must never turn a saved answer into a retry.
+        available = sample is not None and all(e["ok"] for e in log.entries if e["phase"] == "reset")
+        if available:
+            try:
+                sample_match.publish(args.sample_dir, data, sample)
+            except Exception:  # noqa: BLE001 - discard potentially sensitive details of this optional step
+                available = False
+        if not available:
+            print("Sample summary unavailable.", file=sys.stderr)
     print("answer saved to", json_out)
     print("expected:", json.dumps(sc["answer"]["object"], ensure_ascii=False), sc["answer"]["cause_category"])
     return 0

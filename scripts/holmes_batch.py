@@ -118,7 +118,8 @@ def merge_shards(out_dir: Path, ids: list[str], plan: list[tuple[str, int]], *, 
 
 
 def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills: str = "", frame: str = "prod", metrics: bool = False,
-            prompt: str = "auto", allow_test: bool = False, *, model: str | None = None, log_window_ms: bool = False) -> dict:
+            prompt: str = "auto", allow_test: bool = False, *, model: str | None = None, log_window_ms: bool = False,
+            sample_dir: Path | None = None) -> dict:
     started = time.monotonic()
     rec = {"scenario": sc_id, "noise": noise_ids, "exit": None, "wall_s": 0,
            "answer_file": str(out.relative_to(REPO))}
@@ -132,6 +133,8 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
         cmd += ["--model", model]
     if log_window_ms:
         cmd.append("--log-window-ms")
+    if sample_dir is not None:
+        cmd += ["--sample-dir", str(sample_dir)]
     try:
         proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2400, check=False)
         rec["exit"] = proc.returncode
@@ -289,6 +292,7 @@ def main() -> int:
     ap.add_argument("--finalize", action="store_true", help="required to run holdout scenarios and the third bank's test scenarios")
     ap.add_argument("--shard", default="1/1", help="k/n: run only this cluster's share of the plan (see the module docstring)")
     ap.add_argument("--log-window-ms", action="store_true", help="opt in to the absolute-time log experiment")
+    ap.add_argument("--sample-dir", type=Path, help="save separate local Boutique sample summaries after reset")
     ap.add_argument("--max-starts", type=int, help="shared cap on pilot starts including failed attempts")
     ap.add_argument("--retry-failed", action="store_true", help="allow a new attempt after checking usage and cluster reset")
     ap.add_argument("--accept-legacy", action="store_true", help="register previously unjournaled results after manual review")
@@ -339,6 +343,9 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
     model = experiment_identity.model_name(REPO)
     if not model.strip():
         sys.exit("empty pilot model identifier")
+    pilot_options = {"model": model, "log_window_ms": args.log_window_ms}
+    if getattr(args, "sample_dir", None) is not None:
+        pilot_options["sample_dir"] = args.sample_dir
     fingerprints = experiment_identity.identity(REPO, args.skills, model)
     with journal.publishing():
         files = shard_files(out_dir)
@@ -410,7 +417,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         attempt = journal.directory / "attempts" / ticket / target.name
         attempt.parent.mkdir(parents=True)
         rec = run_one(sc_id, attempt, args.max_steps, noise_ids, args.skills, args.frame, args.metrics,
-                      args.prompt, allow_test=args.finalize, model=model, log_window_ms=args.log_window_ms)
+                      args.prompt, allow_test=args.finalize, **pilot_options)
         if not rec.get("error") and (attempt.is_symlink() or not attempt.is_file()):
             rec["error"] = "missing_artifact"
         rec.update(repeat=rep, cluster=cluster, dispatch=ticket)
