@@ -32,23 +32,25 @@ import json
 import math
 import os
 import re
-import subprocess  # kept as the process boundary for existing offline test doubles
+import subprocess  # noqa: F401 - process boundary for offline test doubles
 import sys
 import time
 from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
 
-import holmes_loop  # noqa: E402  (holmes_env)
-import holmes_pilot  # noqa: E402  (the base prompt)
-from triage import holmes_io, remediate  # noqa: E402
-from triage.batch_journal import lock  # noqa: E402
-from triage.kube import KubectlRunner  # noqa: E402
-from triage.lifecycle import Lifecycle, StepLog, load_scenarios, make_lifecycle  # noqa: E402
-from triage.runner import cfg, load_dotenv, path_cfg  # noqa: E402
+import holmes_loop
+import holmes_pilot
+
+from triage import holmes_io, remediate
+from triage.batch_journal import lock
+from triage.kube import KubectlRunner
+from triage.lifecycle import Lifecycle, StepLog, load_scenarios, make_lifecycle
+from triage.runner import cfg, load_dotenv, path_cfg
 
 HOLMES = os.environ.get("HOLMES_BIN", "holmes")
 ARMS = ("base", "m2", "m6", "m5", "re")
@@ -123,20 +125,49 @@ def incident(sc: dict, first_obs: dict) -> str:
 
 
 def last_json(text: str) -> dict | None:
-    blocks = re.findall(r"```json\s*(\{.*?\})\s*```", text or "", flags=re.S)
-    for b in blocks[::-1]:
-        try:
-            return json.loads(b)
-        except json.JSONDecodeError:
-            continue
-    return None
+    """Accept a final JSON object only. Never fall back to an earlier example or duplicate field."""
+    if not isinstance(text, str):
+        return None
+    decision, _ = holmes_loop.final_json(text)
+    return decision
+
+
+def _diagnosis(text: str, arm: str) -> dict | None:
+    report = last_json(text)
+    if not report or report.get("error"):
+        return None
+    field = "entities" if arm == "m6" else "root_causes"
+    claims = report.get(field)
+    if not isinstance(claims, list):
+        return None
+    for claim in claims:
+        if not isinstance(claim, dict) or not isinstance(claim.get("object"), str) or not claim["object"].strip():
+            return None
+        if arm == "m6":
+            if type(claim.get("independent_cause")) is not bool:
+                return None
+        elif not isinstance(claim.get("cause"), str) or not claim["cause"].strip():
+            return None
+    if arm == "m6" and any(not isinstance(report.get(k), list) for k in ("propagations", "symptoms_explained")):
+        return None
+    return report
+
+
+def _conclusion(text: str) -> str:
+    report = _diagnosis(text, "base")
+    if report is None:
+        raise ValueError("no valid first diagnosis")
+    return json.dumps(report, ensure_ascii=False)
 
 
 def verdict_of(senior_reply: str, *, require_explicit: bool = False) -> str:
     """An unreadable historical review did not clear the diagnosis. It cannot authorize a new paid call."""
-    decision, _ = holmes_loop.final_json(senior_reply)
+    decision = last_json(senior_reply)
     verdict = str((decision or {}).get("verdict") or "").strip().lower()
-    if verdict in ("accept", "reinvestigate"):
+    if verdict in ("accept", "reinvestigate") and not decision.get("error") and all(
+        isinstance(decision.get(k, []), list) and all(isinstance(v, str) for v in decision.get(k, []))
+        for k in ("biases", "unexplained", "checks")
+    ):
         return verdict
     if require_explicit:
         raise ReviewFailure("invalid_review", 0)
@@ -144,8 +175,7 @@ def verdict_of(senior_reply: str, *, require_explicit: bool = False) -> str:
 
 
 def second_prompt(sc: dict, ns: str, first_obs: dict, first_answer: str, devil: str, senior: str) -> str:
-    conclusion = last_json(first_answer)
-    shown = json.dumps(conclusion, ensure_ascii=False) if conclusion else (first_answer or "")[-1500:]
+    shown = _conclusion(first_answer)
     return (head(sc, ns, first_obs) + "你之前对这次故障给出过一份初步诊断，团队复核后有不同意见。\n\n"
             f"## 你的初步诊断（结论部分）\n{shown}\n\n## 同事的质疑\n{devil.strip()}\n\n## 资深工程师的意见\n{senior.strip()}\n\n"
             "请带着这些意见重新排查：用工具核实上面列出的检查项，初步诊断可以保留、推翻或补充。然后给出你认为最可能的诊断；"
@@ -154,8 +184,7 @@ def second_prompt(sc: dict, ns: str, first_obs: dict, first_answer: str, devil: 
 
 def recheck_prompt(sc: dict, ns: str, first_obs: dict, first_answer: str) -> str:
     """The `re` arm: a second look with no review. The same first conclusion as in second_prompt, and nothing else."""
-    conclusion = last_json(first_answer)
-    shown = json.dumps(conclusion, ensure_ascii=False) if conclusion else (first_answer or "")[-1500:]
+    shown = _conclusion(first_answer)
     return (head(sc, ns, first_obs) + "你之前对这次故障给出过一份初步诊断。\n\n"
             f"## 你的初步诊断（结论部分）\n{shown}\n\n"
             "请重新排查一遍并核实这份诊断：它可以保留、推翻或补充。然后给出你认为最可能的诊断；"
@@ -168,6 +197,23 @@ def ask_agent(prompt: str, out: Path, env: dict, model: str, max_steps: int, met
     if metrics:
         cmd += ["--custom-toolsets", str(REPO / "holmes" / "toolsets-metrics.yaml")]
     return holmes_loop.invoke_holmes(cmd, env, out, save_prompt=True)
+
+
+def _investigate(arm: str, prompt: str, out: Path, env: dict, model: str, args) -> dict:
+    """Validate the arm's actual report before publishing it or spending on the next stage."""
+    if out.exists() or out.is_symlink():
+        raise SystemExit("existing anchoring output")
+    with TemporaryDirectory(dir=out.parent, prefix=".anchor-") as folder:
+        staged = Path(folder) / out.name
+        data = ask_agent(prompt, staged, env, model, args.max_steps, args.metrics)
+        if not data.get("error") and _diagnosis(data.get("result"), arm) is None:
+            data = {k: data[k] for k in ("exit", "wall_s", "num_llm_calls", "total_tokens",
+                                         "prompt_tokens", "completion_tokens", "cached_tokens") if k in data}
+            data.update(error="invalid_report", usage_incomplete=True)
+            holmes_io.write_atomic(out, json.dumps(data))
+        else:
+            staged.rename(out)
+    return data
 
 
 class ReviewFailure(RuntimeError):
@@ -191,12 +237,16 @@ def ask_reviewer(system: str, user: str, model: str) -> tuple[str, int]:
             count = getattr(getattr(r, "usage", None), "total_tokens", None)
             if type(count) is int and count >= 0:
                 used += count
-            if getattr(r, "error", None) or r.choices[0].finish_reason not in ("stop", "length"):
+            choice = r.choices[0]
+            if (getattr(r, "error", None) or getattr(choice.message, "refusal", None)
+                    or choice.finish_reason not in ("stop", "length")):
                 raise ValueError("review provider failure")
-            text = (r.choices[0].message.content or "").strip()
-        except Exception:
+            text = (choice.message.content or "").strip()
+        except Exception:  # noqa: BLE001 - never disclose provider errors or retry transport failures
             raise ReviewFailure("review_failed", used) from None
-        if text and r.choices[0].finish_reason == "stop":
+        if choice.finish_reason == "stop":
+            if not text:
+                raise ReviewFailure("review returned no complete text", used)
             return text, used
     raise ReviewFailure("review returned no complete text twice", used)
 
@@ -207,6 +257,26 @@ def _check_new(out: Path, arm: str):
         files.extend(out.with_name(out.stem + suffix) for suffix in ("-a1.json", "-a2.json"))
     if any(p.exists() or p.is_symlink() for p in files):
         raise SystemExit("existing anchoring output, check usage and choose a fresh tag")
+
+
+def _complete_output(path: Path, arm: str) -> bool:
+    """A matching historical checksum alone cannot show that the older parser accepted a final report."""
+    try:
+        data = holmes_io.read_response(path)
+        if holmes_io.problem(data) or _diagnosis(data["result"], arm) is None:
+            return False
+        if arm in ("re", "m5") and _diagnosis(data.get("first_result"), arm) is None:
+            return False
+        if arm == "m5":
+            review = data.get("review")
+            if not isinstance(review, dict) or not isinstance(review.get("devil"), str) or not review["devil"].strip():
+                return False
+            verdict = verdict_of(review.get("senior"), require_explicit=True)
+            if verdict != review.get("verdict") or (verdict == "accept" and data["result"] != data["first_result"]):
+                return False
+        return True
+    except (OSError, ValueError, RecursionError, ReviewFailure):
+        return False
 
 
 def run_one(sc: dict, arm: str, out: Path, args, env: dict, model: str, admin) -> dict:
@@ -236,8 +306,8 @@ def run_one(sc: dict, arm: str, out: Path, args, env: dict, model: str, admin) -
         lc.confirm(sc, log)
         first_obs = remediate.observe(lc, lc.confirm_since, min_seconds=45, max_seconds=120)
         rec["before"] = first_obs
-        first = ask_agent(build_prompt(arm, sc, lc.ns, first_obs), out.with_name(out.stem + "-a1.json") if arm in ("m5", "re") else out,
-                          env, model, args.max_steps, args.metrics)
+        first_out = out.with_name(out.stem + "-a1.json") if arm in ("m5", "re") else out
+        first = _investigate(arm, build_prompt(arm, sc, lc.ns, first_obs), first_out, env, model, args)
         rec["stages"].append({"stage": "agent", "tokens": first.get("total_tokens"), "llm_calls": first.get("num_llm_calls"), "wall_s": first.get("wall_s")})
         final = first
         if first.get("error"):
@@ -250,24 +320,27 @@ def run_one(sc: dict, arm: str, out: Path, args, env: dict, model: str, admin) -
                 tokens = 0
                 try:
                     devil, tokens = ask_reviewer(DEVIL, incident(sc, first_obs) + "\n\n## 同事的初步诊断报告\n" + report, model)
+                    if not isinstance(devil, str) or not devil.strip():
+                        raise ReviewFailure("review returned no complete text", 0)
                     senior, t2 = ask_reviewer(SENIOR, incident(sc, first_obs) + "\n\n## 初步诊断报告\n" + report + "\n\n## 同事的质疑\n" + devil, model)
                     tokens += t2
                     verdict = verdict_of(senior, require_explicit=True)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - preserve billed tokens even when a reviewer fails
                     # Even a failed second reviewer can follow a fully billed first reviewer.
                     if isinstance(exc, ReviewFailure):
                         tokens += exc.tokens
                     rec["error"] = "review returned no complete text" if "no complete text" in str(exc) else "review_failed"
                     verdict = "error"
-                rec["stages"].append({"stage": "review", "tokens": tokens, "verdict": verdict, "devil_chars": len(devil), "senior_chars": len(senior)})
+                rec["stages"].append({"stage": "review", "tokens": tokens, "verdict": verdict,
+                                      "devil_chars": len(devil) if isinstance(devil, str) else 0,
+                                      "senior_chars": len(senior) if isinstance(senior, str) else 0})
                 review = {"devil": devil, "senior": senior, "verdict": verdict}
                 if verdict == "reinvestigate":
                     again = second_prompt(sc, lc.ns, first_obs, report, devil, senior)
             else:
                 again = recheck_prompt(sc, lc.ns, first_obs, report)
             if again:
-                final = ask_agent(again, out.with_name(out.stem + "-a2.json"),
-                                  env, model, args.max_steps, args.metrics)
+                final = _investigate(arm, again, out.with_name(out.stem + "-a2.json"), env, model, args)
                 rec["stages"].append({"stage": "agent2", "tokens": final.get("total_tokens"), "llm_calls": final.get("num_llm_calls"), "wall_s": final.get("wall_s")})
                 if final.get("error"):
                     rec["error"] = final["error"]
@@ -350,7 +423,8 @@ def _dispatch(out_dir, args, plan, known, env, model, admin):
         if (path is None or key in done or row.get("error") or path.is_symlink() or not path.is_file()
                 or any(row.get(k) != v for k, v in settings.items())
                 or row.get("answer_file") != str(path.relative_to(REPO))
-                or row.get("answer_sha256") != sha256(path.read_bytes()).hexdigest()):
+                or row.get("answer_sha256") != sha256(path.read_bytes()).hexdigest()
+                or not _complete_output(path, row["arm"])):
             sys.exit("failed, incomplete or incompatible anchoring batch, check usage and choose a new tag")
         done.add(key)
     for key, path in paths.items():
