@@ -21,6 +21,7 @@ GUIDE = {
         "加购有入口，耗时仍缺证据",
         "补查同一时段 POST /cart 的 302 完成行，区分后续页面与下单。",
     ),
+    "recommendation_route": ("商品页是否调用了推荐服务", "按请求核实推荐调用和随后查询的时间。"),
     "catalog_calls": ("推荐列表长度与服务调用次数", "用同一请求核对推荐和逐项查商品的调用方。"),
     "monitor_window": (
         "下单日志落在哪个时段",
@@ -174,6 +175,41 @@ def _status(row):
 
 
 def _catalog(view):
+    if view.get("kind") == "product_route":
+        table = view["image_table"]
+        item = _item(
+            "recommendation_route",
+            view["claim_turn"],
+            f"第 {view['claim_turn']} 轮第 {view['line']} 行根据单编号日志推断商品页很少调用推荐。"
+            f"#{table['call']} 提供版本线索，第 {view['context_from']} 轮已有两页日志。源码核对发生在事后。",
+            [
+                _card(
+                    view["frontend"]["call"],
+                    f"{view['complete_http']} 笔商品页请求返回 200",
+                    "同页核对请求开始、进入商品页和结束。下方仅计起止都在推荐页首末时间内的请求。",
+                ),
+                _card(
+                    view["recommendation"]["call"],
+                    f"{view['lists_seen']} 条推荐日志",
+                    f"仅含一个编号的有 {view['singletons']} 条。两页缺少可核对的共同请求标识。",
+                ),
+            ],
+            claim=view["review_related"],
+            suggestion=view["correction"],
+            calls=[table["call"]],
+        )
+        # Complete counts can exceed JavaScript's exact integer range.
+        item["matching"] = []
+        for i, counts in enumerate(view["views"]):
+            row = dict(counts)
+            n = row.pop("complete_assignments")
+            row["product_ways"] = str(n) if n is not None else None
+            if view["joint"]:
+                extra = view["joint"][i]
+                n = extra["complete_assignments"]
+                row.update(cart=extra["cart"], order=extra["order"], joint_ways=str(n) if n is not None else None)
+            item["matching"].append(row)
+        return item
     table, rows = view["image_table"], view["lists"]
     return _item(
         "catalog_calls",
@@ -275,6 +311,8 @@ def extend(raw, trace, findings, *, include_audit=False):
                 f["detail"] = (
                     f"仅在内存中调整 {len(data['changes'])} 个标点位置，可恢复结构。仍需核对原意，原判保持不变。"
                 )
+                if data.get("alternative_splits"):
+                    f["detail"] += "其中有引号也可能分隔两条记录，合并前须核对原意。"
     for name, build in (("population", _coverage), ("timing", _timing), ("cart", _cart), ("catalog", _catalog)):
         if notes[name] and (item := build(notes[name])):
             findings.append(item)

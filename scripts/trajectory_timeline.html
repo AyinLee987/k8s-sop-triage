@@ -337,6 +337,42 @@ function emptyDetails(page){
   controls.append(label,estimate);
   $("process").append(controls);
 }
+let matchingShift = "0";
+function matchDetails(rows){
+  const display=node("div",null,"phases");
+  const controls=node("div",null,"factors");
+  const label=node("label","把推荐时间整体平移");
+  const select=node("select");
+  select.id="matchingShift";
+  for(const r of rows) select.add(new Option((r.shift_ms>0?"+":"")+r.shift_ms+" 毫秒",r.shift_ms));
+  select.value=matchingShift;
+  label.append(select);
+  const description=node("div");
+  description.id="estimate";
+  description.setAttribute("aria-live","polite");
+  const show=()=>{
+    const r=rows.find(x=>String(x.shift_ms)===select.value);
+    const n=v=>v===null?"未穷举":v;
+    display.replaceChildren();
+    for(const [name,count,hint] of [
+      ["可比较商品页",r.interior,"起止均在区间内"],
+      ["按输入编号",r.as_input_max,"单项与商品相同"],
+      ["按返回列表",r.as_output_max,"列表排除该商品"],
+      ["完整配法",n(r.product_ways),"按返回列表计算"]
+    ]){
+      const part=node("div",null,"phase");
+      part.append(node("span",name),node("b",String(count)),node("small",hint));
+      display.append(part);
+    }
+    const info="每条推荐最多配一次。按输入和按返回分别显示最多能配到的商品页数。";
+    const joint=r.cart||r.order?"再给 "+r.cart+" 笔购物车浏览、"+r.order+" 笔下单各分一条记录，联合配法为 "+n(r.joint_ways)+"。":"";
+    description.replaceChildren(node("span",info+joint),node("small","仅比较计时与编号是否相容，无法确认实际调用关系。"));
+  };
+  select.onchange=()=>{matchingShift=select.value;show()};
+  show();
+  controls.append(label,description);
+  $("process").append(display,controls);
+}
 function explain(){
   $("issueLabel").hidden = replay;
   $("compare").replaceChildren();
@@ -369,7 +405,10 @@ function explain(){
     emptyDetails(p);
   }
   else if (issue.windows) windowDetails();
-  else if (issue.cards) issue.cards.forEach(card);
+  else if (issue.cards) {
+    if (issue.matching) matchDetails(issue.matching);
+    issue.cards.forEach(card);
+  }
   else if (issue.code === "log_parameter_retry") {
     const follow = es.find(x=>x.call===e.retry_call);
     const key = e.literal_null[0];
@@ -454,6 +493,7 @@ function jump(){
   draw();
 }
 function choose(){
+  matchingShift="0";
   run = runs[Number($("run").value)];
   omitted="";
   issues = sorted(run);

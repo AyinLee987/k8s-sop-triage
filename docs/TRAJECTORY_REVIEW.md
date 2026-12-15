@@ -21,7 +21,7 @@ Get-Content "$batch/local/summary.json"
 - `local/coverage.md` 核对把“日志无错误”写进排除理由时，所查服务的哪些成功页有明确的筛选或省略。按单次调用列出显示数与省略数，不能跨页相加。已明确限定片段、引用他人、混合多个服务或缺少可靠页脚时跳过。对存在补查的页面，仅在同源、更宽或相同时段、无筛选完整页也包含此前可见行且行数足够时消除提示。相对窗的实际时刻仍可能变化。该项独立于匿名包的 `state`。24 条 FL 中 3 条有提示，其中 2 条的匿名复核状态为 `no_flags`。FL02-r2 的前端查询 #8 显示 80 行，省略 4,999 行。FL04-r2 的下单服务查询 #11 显示 60 行，省略 84 行，并将字符串 null 作为排除条件。FL09-r1 的前端两次查询各显示 120/3978 行和 25/49 行。只能据此提醒限定范围，无法断言被省略的内容中有错误。
 - `local/arguments.md` 区分[请求格式错误与真实缺参](LOG_ARGUMENTS.md)，并列出同一 Pod 后续查询改了哪些参数。
 - `local/cart.md` 说明[只有加购入口却给出耗时](CART_DELAY.md)的证据缺口，同时列出能核对的前端计时和建议补查的范围。
-- `local/catalog.md` 仅在发现[推荐调用方与版本参考不符](CATALOG_SCOPE.md)时生成。保留来源轮次与建议，不自动改变根因。
+- `local/catalog.md` 在发现[推荐调用方或列表含义与版本参考不符](CATALOG_SCOPE.md)时生成。保留来源轮次与建议，不自动改变根因。
 - `local/population.md` 标出[工具日志与监控范围不一致](MONITOR_SAMPLE.md)最早可见的轮次。新采集可选用 `--sample-dir` 从逐笔核对汇总生成 `local/sample.md`。
 - `local/timing.md` 区分[集中结束与单笔耗时](SYMPTOM_SCOPE.md)，对有依据的条目给出替换句。
 - `local/scope.md` 仅在有[伴随现象单列建议](SYMPTOM_SCOPE.md)时生成。监控数字的下界和前端配对证据仅供本地解释。

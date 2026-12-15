@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import re
 
+from triage import recommendation_match
+from triage.frontend_failures import visible_log_pages
 from triage.holmes_io import parse_object
-from triage.log_preview import split_output
 from triage.trajectory import _arguments, _log_body, parse_report
 
 _REC = "recommendationservice"
@@ -24,7 +25,7 @@ _DIRECT = re.compile(
     r"^recommendationservice\s*(?:内部|自身)?\s*(?:向\s*productcatalog(?:service)?\s*)?"
     r"(?:依次|逐个|串行)?(?:调用|发起|执行)了?\s*([1-9][0-9]?)\s*次\s*GetProduct(?:[。.]|[，,]\s*耗时[^。]*[。]?)?$"
 )
-_IDS = re.compile(r"\[Recv ListRecommendations\] product_ids=\[('[A-Z0-9]{10}'(?:, '[A-Z0-9]{10}'){0,4})\]")
+
 
 
 def _version(args, body):
@@ -36,7 +37,12 @@ def _version(args, body):
     ):
         return None
     columns = args["columns"].split(",")
-    if not columns or columns[0] != "NAME:.metadata.name" or columns[-1] != "IMG:.spec.containers[0].image":
+    pictures = [
+        i for i, col in enumerate(columns)
+        if col in ("IMG:.spec.containers[0].image", "IMAGE:.spec.containers[0].image")
+    ]
+    names = [col.split(":")[0] for col in columns]
+    if columns[0] != "NAME:.metadata.name" or len(pictures) != 1 or len(set(names)) != len(names):
         return None
     table = parse_object(body)
     scope = table.get("scope")
@@ -46,7 +52,7 @@ def _version(args, body):
         or scope.get("namespace") != "boutique"
         or not isinstance(rows, list)
         or not isinstance(table.get("header"), str)
-        or table["header"].split() != [x.split(":")[0] for x in columns]
+        or table["header"].split() != names
         or table.get("stderr")
     ):
         return None
@@ -57,34 +63,10 @@ def _version(args, body):
         for name in ("frontend", _REC):
             if not re.fullmatch(name + r"-[a-z0-9]+-[a-z0-9]+", parts[0]):
                 continue
-            if name in seen or parts[-1] != _REGISTRY + name + ":" + _VERSION:
+            if name in seen or parts[pictures[0]] != _REGISTRY + name + ":" + _VERSION:
                 return False
             seen[name] = parts[0]
-    return seen.get(_REC) if len(seen) == 2 else None
-
-
-def _returned(body, pod):
-    lines, footer = split_output(body)
-    if not footer:
-        return None
-    for key, wanted in (("Pod", pod), ("Namespace", "boutique")):
-        if [line for line in footer.splitlines() if line.startswith(f"- {key}:")] != [f"- {key}: {wanted}"]:
-            return None
-    counts = []
-    for line in lines.splitlines():
-        if not line.strip():
-            continue
-        row = parse_object(line)
-        if row.get("name") != _REC + "-server" or not isinstance(row.get("message"), str):
-            return None
-        match = _IDS.fullmatch(row["message"])
-        if not match:
-            return None
-        ids = match[1].split(", ")
-        if len(set(ids)) != len(ids):
-            return None
-        counts.append(len(ids))
-    return counts
+    return seen if len(seen) == 2 else None
 
 
 def inspect(record, trace):
@@ -103,9 +85,9 @@ def inspect(record, trace):
             m := _ATTRIBUTION.match(sentence.strip()) or _DIRECT.fullmatch(sentence.strip())
         ):
             claims.append((key, int(m[1])))
-    if len(claims) != 1:
+    line = recommendation_match.claim_line(record.get("result", record.get("analysis")))
+    if len(claims) + int(line is not None) != 1:
         return None
-    field, n = claims[0]
     mentions = [c for c in trace["claims"] if c["services"] == [_REC]]
     if len(mentions) != 1:
         return None
@@ -124,7 +106,6 @@ def inspect(record, trace):
         m["tool_call_id"]: m["content"] for m in messages if isinstance(m, dict) and m.get("role") == "tool"
     }
     image = None
-    pages = []
     for event in trace["events"]:
         if event["status"] != "success" or not event["visible_from"] or event["visible_from"] > trace["turns"]:
             continue
@@ -139,25 +120,41 @@ def inspect(record, trace):
                     return None
                 if target and (not image or ref["visible_from"] < image[1]["visible_from"]):
                     image = (target, ref)
-            elif event["tool"] == "fetch_pod_logs" and event.get("service") == _REC and event.get("boutique"):
-                pod = args.get("pod_name")
-                if not isinstance(pod, str) or any(
-                    args.get(k) for k in ("container", "container_name", "previous", "all_containers")
-                ):
-                    continue
-                counts = _returned(body, pod)
-                if counts and set(counts) == {n}:
-                    pages.append((pod, {**ref, "rows": len(counts)}))
         except (ValueError, RecursionError):
             continue
-    if not image or not re.search(
-        r"(?<![a-z0-9-])" + re.escape(image[0]) + r"(?![a-z0-9-])", object_claim["object"]
+    if not image:
+        return None
+    pods, version = image
+    pages = [
+        (event, body)
+        for event, body, footer in visible_log_pages(record, trace["events"], pods)
+        if footer and f"- Pod: {pods[event['service']]}" in footer.splitlines()
+    ]
+    if line is not None:
+        if section != "not_causes":
+            return None
+        return recommendation_match.note(pages, line, related, trace["turns"], version, _VERSION)
+    field, n = claims[0]
+    if not re.search(
+        r"(?<![a-z0-9-])" + re.escape(pods[_REC]) + r"(?![a-z0-9-])", object_claim["object"]
     ):
         return None
-    matches = [ref for pod, ref in pages if pod == image[0]]
+    matches = []
+    for event, body in pages:
+        if event["service"] != _REC:
+            continue
+        try:
+            identifiers = [
+                recommendation_match.identifiers(parse_object(row)) for row in body.splitlines() if row.strip()
+            ]
+        except (ValueError, RecursionError):
+            continue
+        if identifiers and all(ids and len(ids) == n for ids in identifiers):
+            matches.append(
+                {"call": event["call"], "visible_from": event["visible_from"], "rows": len(identifiers)}
+            )
     if not matches:
         return None
-    version = image[1]
     return {
         "version_hint": _VERSION,
         "image_table": version,
@@ -177,6 +174,8 @@ def inspect(record, trace):
 
 
 def markdown(note):
+    if note.get("kind") == "product_route":
+        return recommendation_match.markdown(note)
     table = note["image_table"]
     rows = "、".join(f"#{p['call']}（第 {p['visible_from']} 轮可见，{p['rows']} 行）" for p in note["lists"])
     return "\n".join(

@@ -237,8 +237,10 @@ def markdown(note):
     if note.get("alternative_splits"):
         pairs = "、".join(str(pair) for pair in note["alternative_splits"])
         lines += [
-            f"**需人工区分**　按下列引号从前到后配对，第 {pairs} 对也可以分出两条独立记录。"
-            "以下仅展示统一转义的假设，另一种分项方式也符合格式。请核对原意后再判断条数。",
+            (
+                f"**需人工区分**　按下列引号从前到后配对，第 {pairs} 对也可以分出两条独立记录。"
+                "以下仅展示统一转义的假设，另一种分项方式也符合格式。请核对原意后再判断条数。"
+            ),
             "",
         ]
     for change in note["changes"]:
