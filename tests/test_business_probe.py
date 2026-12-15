@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import runpy
 import subprocess
 import sys
 import uuid
@@ -242,6 +243,15 @@ def test_opt_in_manifests_and_configmap_only_run(tmp_path, store):
     rules = alerts["spec"]["groups"][0]["rules"]
     assert all(not rule["alert"].startswith("Boutique") for rule in rules)
     assert all(any(f'check="{check}"' in rule["expr"] for rule in rules) for check in CHECKS)
+    for rule in rules:
+        expr = rule["expr"]
+        assert 'kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"}' in expr
+        assert 'boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"} > 0' in expr
+        assert ">= 0" in expr and "< 180" in expr
+        if rule["alert"] == "SyntheticCheckoutMissing":
+            assert "unless on(namespace)" in expr
+        else:
+            assert "and on(namespace, service, instance)" in expr
     for item in pod["volumes"][0]["configMap"]["items"]:
         target = tmp_path / item["path"]
         target.parent.mkdir()
@@ -251,3 +261,14 @@ def test_opt_in_manifests_and_configmap_only_run(tmp_path, store):
         cwd=tmp_path, capture_output=True, timeout=10, check=True,
     )
     assert json.loads(proc.stdout)["status"] == "ok"
+
+def test_alert_chart_and_compiled_fixture_cover_every_rule_without_promtool():
+    helpers = runpy.run_path(str(ROOT / "monitoring/business-probe/check_rules.py"))
+    groups = helpers["rules_and_contract"]()
+    checks = helpers["make_tests"](groups)["tests"]
+    rule_names = {r["alert"] for g in groups for r in g["rules"]}
+    scenarios = {t["name"]: t["alert_rule_test"] for t in checks}
+    for name in ("not-installed", "disabled-and-residual-signals", "healthy-and-unrelated-targets"):
+        assert {check["alertname"] for check in scenarios[name]} == rule_names
+        assert not any(check["exp_alerts"] for check in scenarios[name])
+    assert all(len(scenario) % len(rule_names) == 0 for scenario in scenarios.values())

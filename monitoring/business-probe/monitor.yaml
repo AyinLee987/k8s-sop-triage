@@ -1,5 +1,7 @@
 # Opt-in observability for the synthetic sandbox deployment. "Synthetic" alerts
 # intentionally do not reach the paid Boutique.* webhook in kps-values.yaml.
+# kube-state-metrics supplies the desired count, so a disabled lab is silent.
+# Age is measured from completion, not scrape time. Exclude zero and clock skew.
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
@@ -27,7 +29,9 @@ spec:
         - alert: SyntheticCartNotCleared
           expr: |
             (boutique_probe_last_check{namespace="monitoring",service="boutique-business-probe",check="cart_cleared",state="fail"} == 1)
-            and on(instance) (time() - boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"} < 180)
+            and on(namespace, service, instance)
+              ((time() - (boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"} > 0) >= 0) < 180)
+            and on(namespace) (kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"} > 0)
           labels:
             severity: warning
           annotations:
@@ -35,7 +39,9 @@ spec:
         - alert: SyntheticTotalMismatch
           expr: |
             (boutique_probe_last_check{namespace="monitoring",service="boutique-business-probe",check="display_total",state="fail"} == 1)
-            and on(instance) (time() - boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"} < 180)
+            and on(namespace, service, instance)
+              ((time() - (boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"} > 0) >= 0) < 180)
+            and on(namespace) (kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"} > 0)
           labels:
             severity: warning
           annotations:
@@ -43,7 +49,9 @@ spec:
         - alert: SyntheticCartMismatch
           expr: |
             (boutique_probe_last_check{namespace="monitoring",service="boutique-business-probe",check="cart_contents",state="fail"} == 1)
-            and on(instance) (time() - boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"} < 180)
+            and on(namespace, service, instance)
+              ((time() - (boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"} > 0) >= 0) < 180)
+            and on(namespace) (kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"} > 0)
           labels:
             severity: warning
           annotations:
@@ -51,6 +59,9 @@ spec:
         - alert: SyntheticCheckoutInconclusive
           expr: |
             boutique_probe_last_status{namespace="monitoring",service="boutique-business-probe",status=~"failed|unknown"} == 1
+            and on(namespace, service, instance)
+              ((time() - (boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"} > 0) >= 0) < 180)
+            and on(namespace) (kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"} > 0)
           for: 1m
           labels:
             severity: warning
@@ -58,8 +69,9 @@ spec:
             summary: 测试下单流程未能完成观测
         - alert: SyntheticCheckoutMissing
           expr: |
-            (time() - max(boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"}) > 180)
-            or absent(boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"})
+            (max by (namespace) (kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"}) > 0)
+            unless on(namespace)
+              ((time() - (boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"} > 0) >= 0) < 180)
           for: 1m
           labels:
             severity: warning

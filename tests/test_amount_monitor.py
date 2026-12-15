@@ -250,4 +250,9 @@ def test_alert_rules_reference_exported_series_and_separate_unknown():
         assert all(m in metrics for m in re.findall("boutique_amount_lab_[a-z_]+", expr))
         for check in re.findall('check=~?"([^"]+)"', expr):
             assert set(check.split("|")) <= set(CHECKS)
-    assert any("absent(" in r["expr"] and "_complete" in r["expr"] for r in rules)
+        if rule["alert"] == "SyntheticAmountReplayInconclusive":
+            assert "unless on(job, instance)" in expr and "_complete" in expr
+            assert 'up{job="boutique-amount-lab"} == 0' in expr
+        else:
+            assert 'and on(job, instance) (up{job="boutique-amount-lab"} == 1)' in expr
+    assert any(r["alert"] == "SyntheticAmountReplayInconclusive" for r in rules)

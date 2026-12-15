@@ -1,0 +1,179 @@
+# 15 s between inputs and evaluations. Each checkpoint enumerates the entire
+# expected firing set. The runner expands omitted rule names to exp_alerts: [].
+- name: not-installed
+  series: {}
+  expect:
+    5m: {}
+
+- name: disabled-and-residual-signals
+  series:
+    'kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"}': '0x20'
+    'boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe",instance="p"}': '0+15x20'
+    'boutique_probe_last_check{namespace="monitoring",service="boutique-business-probe",instance="p",check="cart_contents",state="fail"}': '1x20'
+    'boutique_probe_last_status{namespace="monitoring",service="boutique-business-probe",instance="p",status="unknown"}': '1x20'
+    'boutique_amount_lab_checks{job="boutique-amount-lab",instance="a",check="charge_quote",state="mismatch"}': '7x20'
+    'boutique_amount_lab_complete{job="boutique-amount-lab",instance="a"}': '0x20'
+    'up{job="other-job",instance="a"}': '1x20'
+  expect:
+    5m: {}
+
+- name: healthy-and-unrelated-targets
+  series:
+    'kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"}': '1x20'
+    'boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe",instance="p"}': '0+15x20'
+    'boutique_probe_last_check{namespace="monitoring",service="boutique-business-probe",instance="p",check="cart_cleared",state="fail"}': '0x20'
+    'boutique_probe_last_check{namespace="monitoring",service="boutique-business-probe",instance="old",check="cart_cleared",state="fail"}': '1x20'
+    'boutique_probe_last_status{namespace="monitoring",service="boutique-business-probe",instance="p",status="ok"}': '1x20'
+    'up{job="boutique-amount-lab",instance="a"}': '1x20'
+    'boutique_amount_lab_complete{job="boutique-amount-lab",instance="a"}': '1x20'
+    'boutique_amount_lab_checks{job="boutique-amount-lab",instance="a",check="charge_quote",state="mismatch"}': '0x20'
+    'boutique_amount_lab_checks{job="other-job",instance="a",check="charge_quote",state="mismatch"}': '1x20'
+  expect:
+    5m: {}
+
+- name: enabled-but-no-scrape
+  series:
+    'kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"}': '1x8'
+  expect:
+    45s: {}
+    1m:
+      SyntheticCheckoutMissing:
+        - {namespace: monitoring}
+
+- name: enabled-but-no-probe-finished
+  series:
+    'kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"}': '1x8'
+    'boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe",instance="p"}': '0x8'
+  expect:
+    1m:
+      SyntheticCheckoutMissing:
+        - {namespace: monitoring}
+
+- name: future-clock-is-not-fresh
+  series:
+    'kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"}': '1x8'
+    'boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe",instance="p"}': '999x8'
+    'boutique_probe_last_check{namespace="monitoring",service="boutique-business-probe",instance="p",check="display_total",state="fail"}': '1x8'
+  expect:
+    1m:
+      SyntheticCheckoutMissing:
+        - {namespace: monitoring}
+
+- name: fresh-probe-mismatches-and-recovery
+  series:
+    'kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"}': '1x8'
+    'boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe",instance="p"}': '0+15x8'
+    'boutique_probe_last_check{namespace="monitoring",service="boutique-business-probe",instance="p",check="cart_cleared",state="fail"}': '1x4 0x3'
+    'boutique_probe_last_check{namespace="monitoring",service="boutique-business-probe",instance="p",check="cart_contents",state="fail"}': '1x4 0x3'
+    'boutique_probe_last_check{namespace="monitoring",service="boutique-business-probe",instance="p",check="display_total",state="fail"}': '1x4 0x3'
+  expect:
+    1m:
+      SyntheticCartNotCleared:
+        - {namespace: monitoring, service: boutique-business-probe, instance: p, check: cart_cleared, state: fail}
+      SyntheticCartMismatch:
+        - {namespace: monitoring, service: boutique-business-probe, instance: p, check: cart_contents, state: fail}
+      SyntheticTotalMismatch:
+        - {namespace: monitoring, service: boutique-business-probe, instance: p, check: display_total, state: fail}
+    75s: {}
+
+- name: exact-three-minute-expiry
+  series:
+    'kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"}': '1x20'
+    'boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe",instance="p"}': '0 15x19'
+    'boutique_probe_last_check{namespace="monitoring",service="boutique-business-probe",instance="p",check="cart_cleared",state="fail"}': '1x20'
+  expect:
+    180s:
+      SyntheticCartNotCleared:
+        - {namespace: monitoring, service: boutique-business-probe, instance: p, check: cart_cleared, state: fail}
+    195s: {}
+    240s: {}
+    255s:
+      SyntheticCheckoutMissing:
+        - {namespace: monitoring}
+
+- name: inconclusive-only-while-enabled
+  series:
+    'kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"}': '1x5 0x14'
+    'boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe",instance="p"}': '0+15x20'
+    'boutique_probe_last_status{namespace="monitoring",service="boutique-business-probe",instance="p",status="unknown"}': '1x20'
+  expect:
+    60s: {}
+    75s:
+      SyntheticCheckoutInconclusive:
+        - {namespace: monitoring, service: boutique-business-probe, instance: p, status: unknown}
+    90s: {}
+    5m: {}
+
+- name: failed-then-stale
+  series:
+    'kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"}': '1x20'
+    'boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe",instance="p"}': '0 15x19'
+    'boutique_probe_last_status{namespace="monitoring",service="boutique-business-probe",instance="p",status="failed"}': '1x20'
+  expect:
+    75s:
+      SyntheticCheckoutInconclusive:
+        - {namespace: monitoring, service: boutique-business-probe, instance: p, status: failed}
+    255s:
+      SyntheticCheckoutMissing:
+        - {namespace: monitoring}
+
+- name: amount-missing-among-healthy-targets
+  series:
+    'up{job="boutique-amount-lab",instance="a"}': '1x8'
+    'up{job="boutique-amount-lab",instance="b"}': '1x8'
+    'boutique_amount_lab_complete{job="boutique-amount-lab",instance="a"}': '1x8'
+  expect:
+    1m:
+      SyntheticAmountReplayInconclusive:
+        - {job: boutique-amount-lab, instance: b}
+
+- name: amount-target-down-with-residual-samples
+  series:
+    'up{job="boutique-amount-lab",instance="a"}': '0x8'
+    'boutique_amount_lab_complete{job="boutique-amount-lab",instance="a"}': '1x8'
+    'boutique_amount_lab_checks{job="boutique-amount-lab",instance="a",check="charge_quote",state="mismatch"}': '7x8'
+  expect:
+    1m:
+      SyntheticAmountReplayInconclusive:
+        - {job: boutique-amount-lab, instance: a}
+
+- name: charge-error-even-when-snapshot-incomplete
+  series:
+    'up{job="boutique-amount-lab",instance="a"}': '1x8'
+    'boutique_amount_lab_complete{job="boutique-amount-lab",instance="a"}': '0x4 1x3'
+    'boutique_amount_lab_checks{job="boutique-amount-lab",instance="a",check="charge_quote",state="mismatch"}': '18x4 0x3'
+    'boutique_amount_lab_checks{job="boutique-amount-lab",instance="a",check="page_pair",state="mismatch"}': '0x8'
+  expect:
+    1m:
+      SyntheticAmountReplayInconclusive:
+        - {job: boutique-amount-lab, instance: a}
+      SyntheticChargeQuoteMismatch:
+        - {job: boutique-amount-lab, instance: a, check: charge_quote, state: mismatch}
+    75s: {}
+
+- name: amount-displays-not-charge
+  series:
+    'up{job="boutique-amount-lab",instance="a"}': '1x8'
+    'boutique_amount_lab_complete{job="boutique-amount-lab",instance="a"}': '1x8'
+    'boutique_amount_lab_checks{job="boutique-amount-lab",instance="a",check="charge_quote",state="mismatch"}': '0x8'
+    'boutique_amount_lab_checks{job="boutique-amount-lab",instance="a",check="page_pair",state="mismatch"}': '12x8'
+    'boutique_amount_lab_checks{job="boutique-amount-lab",instance="a",check="cart_quote",state="mismatch"}': '6x8'
+    'boutique_amount_lab_checks{job="boutique-amount-lab",instance="a",check="receipt_quote",state="mismatch"}': '6x8'
+  expect:
+    1m:
+      SyntheticDisplayDisagreement:
+        - {job: boutique-amount-lab, instance: a, check: page_pair, state: mismatch}
+      SyntheticDisplayQuoteMismatch:
+        - {job: boutique-amount-lab, instance: a, check: cart_quote, state: mismatch}
+        - {job: boutique-amount-lab, instance: a, check: receipt_quote, state: mismatch}
+
+- name: amount-line-items-without-total-disagreement
+  series:
+    'up{job="boutique-amount-lab",instance="a"}': '1x8'
+    'boutique_amount_lab_complete{job="boutique-amount-lab",instance="a"}': '1x8'
+    'boutique_amount_lab_checks{job="boutique-amount-lab",instance="a",check="order_terms",state="mismatch"}': '1x8'
+    'boutique_amount_lab_checks{job="boutique-amount-lab",instance="a",check="page_pair",state="mismatch"}': '0x8'
+  expect:
+    1m:
+      SyntheticOrderTermsMismatch:
+        - {job: boutique-amount-lab, instance: a, check: order_terms, state: mismatch}
