@@ -14,6 +14,7 @@ Get-Content "$batch/local/summary.json"
 
 可以传单个 FL 学习题、告警接收器的 `incident.json` 或自行准备的 `trace.json`。目录模式没有递归搜索，只选当前层的 FL 和 incident 文件。不要重命名封存题做开发。以 `local/summary.json` 成功写入标记整批完成，失败时换新目录重试。
 
+- `local/arguments.md` 区分[请求格式错误与真实缺参](LOG_ARGUMENTS.md)，并列出同一 Pod 后续查询改了哪些参数。
 - `local/cart.md` 说明[只有加购入口却给出耗时](CART_DELAY.md)的证据缺口，同时列出能核对的前端计时和建议补查的范围。
 - `local/catalog.md` 仅在发现[推荐调用方与版本参考不符](CATALOG_SCOPE.md)时生成。保留来源轮次与建议，不自动改变根因。
 - `local/scope.md` 仅在有[伴随现象单列建议](SYMPTOM_SCOPE.md)时生成。监控数字的下界和前端配对证据仅供本地解释。

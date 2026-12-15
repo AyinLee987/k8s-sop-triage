@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.review_worker import validate_trace
-from triage import cart_scope, catalog_scope, symptom_scope
+from triage import cart_scope, catalog_scope, log_arguments, symptom_scope
 from triage.frontend_failures import evidence
 from triage.holmes_io import outcome_problem, read_response
 from triage.reviewer import candidate, digest, markdown, packet, propose
@@ -53,6 +53,7 @@ _NOTE_HEADERS = {
     "scope": ("伴随现象与主诉", "只建议分开展示，不更改原始根因、复核权限或判分。"),
     "catalog": ("商品推荐调用关系核对", "以下为本地源码对照。未改写原报告或历史评分。"),
     "cart": ("加购耗时的证据范围", "仅核对可见日志能否支持加购耗时的说法，不改写原报告或历史评分。"),
+    "arguments": ("日志工具为什么报缺少命名空间", "仅对照请求格式和同一 Pod 的后续查询。未重发请求或改写诊断。"),
     "syntax": ("可核对的标点修正", "下列报告未通过原始格式验证，仅在内存中验证修正建议。"),
 }
 
@@ -77,6 +78,7 @@ def _local_review(raw, trace, folder, source, groups):
         add("scope", view, symptom_scope.markdown, summarize=bool(view["separate"]))
     add("catalog", catalog_scope.inspect(raw, trace), catalog_scope.markdown)
     add("cart", cart_scope.inspect(raw, trace), cart_scope.markdown)
+    add("arguments", log_arguments.inspect(raw, trace), log_arguments.markdown)
     add("syntax", diagnosis_draft.diagnostic(raw, trace), diagnosis_draft.markdown)
     write(folder / "review.md", "\n".join(sections))
 
