@@ -122,7 +122,7 @@ def test_health_error_cannot_excuse_customer_checkout_failure(session):
 
 
 def test_final_poll_alone_counts_lines_and_supplies_filtered_rows_with_original_body():
-    first = [complete("old", "/cart/checkout"), complete("fake", "/cart/checkout", session="x-readiness-probe")]
+    first = [users(30)[0], complete("fake", "/cart/checkout", session="x-readiness-probe")]
     last = users(30) + [complete("same", "/_healthz")] * 2
     captured = []
     stats = observe(first, last, on_sample=lambda *args: captured.append(args))

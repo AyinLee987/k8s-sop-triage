@@ -46,12 +46,12 @@ def data(stats, *pages, **options):
 
 
 def test_only_final_successful_poll_contributes_and_tool_metadata_is_not_evidence():
-    first = [ok(0), ok(1)]
+    first = [ok(1)]
     last = [ok(1), ok(1), ok(2, ms=10), done(3, **{ELAPSED: 230})]
     stats, sample = observe(first, last)
     assert stats == observe(first, last, sample=False)
     assert stats["duplicate_requests"] == 1
-    record = data(stats, [*first, ok(1)], [ok(1), last[-1]])
+    record = data(stats, [ok(0), *first, ok(1)], [ok(1), last[-1]])
     record["tool_calls"][0]["result"]["data"] = text(last)
     record["tool_calls"].reverse()
     view = sample_match.inspect(record, sample)
