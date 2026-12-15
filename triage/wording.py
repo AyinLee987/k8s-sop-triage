@@ -9,6 +9,7 @@ from triage import (
     checkout_cross,
     cross_edit,
     log_coverage,
+    redirect_review,
     reported_series,
     series_edit,
     visible_claims,
@@ -55,10 +56,11 @@ def _observations(text, start, end):
 _ALLOWED = {
     "visible_log_conflict": re.compile(r"not_causes\.[0-9]+\.why"),
     "log_limits": re.compile(r"not_causes\.[0-9]+\.why"),
+    "cart_redirect": re.compile(r"root_causes\.[0-9]+\.explains"),
     "series_median": re.compile(r"root_causes\.[0-9]+\.explains"),
     "checkout_counts": re.compile(r"(?:explanation|root_causes\.[0-9]+\.explains)"),
 }
-_TITLES = {"visible_log_conflict": "日志里已有反例", "log_limits": "日志展示范围", "series_median": "清单中位数", "checkout_counts": "监控交叉计数"}
+_TITLES = {"visible_log_conflict": "日志里已有反例", "log_limits": "日志展示范围", "series_median": "清单中位数", "checkout_counts": "监控交叉计数", "cart_redirect": "加购后的页面顺序"}
 
 
 def _log_edits(report, trace, view):
@@ -120,9 +122,12 @@ def plan(raw, trace, series, coverage, cross, *, matrix=None):
     """Build a private draft from the same local checks as the review folder."""
     if trace.get("state") not in ("review", "no_flags") or raw.get("record_only"):
         return None
-    if not (series or coverage or cross) or not (report := parse_report(raw)):
+    redirect = redirect_review.inspect(raw, trace)
+    if not (series or coverage or cross or redirect) or not (report := parse_report(raw)):
         return None
     changes = []
+    if redirect:
+        changes.append(redirect_review.propose(redirect))
     if series:
         changes.extend(series_edit.propose(report, series))
     if coverage:
@@ -204,6 +209,8 @@ def markdown(view):
             basis = f"复算 `{edit['basis']}` 的完整清单"
         elif code == "visible_log_conflict":
             basis = f"调用 #{edit['calls'][0]} 的{edit['citation']}"
+        elif code == "cart_redirect":
+            basis = "调用 " + "、".join(f"#{i}" for i in edit["calls"]) + " 的前端请求顺序和压测表"
         elif code == "checkout_counts":
             basis = "事后取得的同轮监控交叉表，调查时未必能看到"
         else:

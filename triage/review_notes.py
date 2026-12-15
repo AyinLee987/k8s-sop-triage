@@ -18,6 +18,7 @@ from triage import (
     payment_review,
     population,
     recommendation_review,
+    redirect_review,
     reported_series,
     symptom_scope,
 )
@@ -33,6 +34,7 @@ RENDER = {
     "recommendation": recommendation_review.markdown,
     "cart": cart_scope.markdown,
     "followup": cart_followup_note.markdown,
+    "redirect": redirect_review.markdown,
     "locust": locust_review.markdown,
     "currency": currency_timing.markdown,
     "arguments": log_arguments.markdown,
@@ -57,6 +59,7 @@ def collect(raw, trace):
         "recommendation": recommendation_review.inspect(raw, trace),
         "cart": cart_scope.inspect(raw, trace),
         "followup": cart_followup.inspect(raw, trace),
+        "redirect": redirect_review.inspect(raw, trace),
         "locust": locust_review.inspect(raw, trace),
         "currency": currency_timing.inspect(raw, trace),
         "arguments": log_arguments.inspect(raw, trace),

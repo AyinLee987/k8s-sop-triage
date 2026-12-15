@@ -25,6 +25,10 @@ GUIDE = {
         "报告中的中位数需要复算",
         "确认是否在描述所列的同一组样本，区分局部等待和用户侧下单中位数。",
     ),
+    "cart_redirect": (
+        "加购后先访问了哪一页",
+        "对照同会话的请求顺序，再核对客户端的逐笔跳转记录和分段耗时。",
+    ),
     "cart_duration": (
         "加购有入口，耗时仍缺证据",
         "补查同一时段 POST /cart 的 302 完成行，区分后续页面与下单。",
@@ -251,6 +255,42 @@ def _cart(view):
     )
 
 
+def _redirect(view, edits):
+    def pair(row, name):
+        return " / ".join(map(str, row[name]))
+
+    field = view["field"]
+    cards = [
+        _card(
+            r["call"],
+            f"第 {r['visible_from']} 轮可见 · 会话 {index}",
+            f"开始和完成行号依次为商品页 {pair(r, 'product')}、加购 302 {pair(r, 'post')}、"
+            f"查看购物车 {r['status']} {pair(r, 'cart')}。后两次请求相隔 {r['cart_gap_ns']/1_000_000:.3f} 毫秒。",
+        )
+        for index, r in enumerate(view["rows"], 1)
+    ]
+    cards.extend(
+        _card(
+            t["call"],
+            f"第 {t['visible_from']} 轮可见 · 第 {t['line']} 行",
+            f"累计 {t['n']} 笔 POST /cart，中位数 {view['median']} 毫秒。各表不能相加。",
+        )
+        for t in view["tables"]
+    )
+    issue = _item(
+        "cart_redirect",
+        view["report_turn"],
+        f"最终报告将商品页耗时计入加购后的跳转。第 {view['visible_from']} 轮已有两组以上相反顺序和压测表。"
+        "可见顺序不能证明实际跳转目标。",
+        cards,
+        claim=field,
+        suggestion=edits.get(field),
+    )
+    if field in edits:
+        issue["draft_field"] = field
+    return issue
+
+
 def _audit(raw):
     data = monitor_alignment.analyze(raw)
     if data["state"] != "checked":
@@ -326,6 +366,8 @@ def extend(raw, trace, findings, *, include_audit=False):
             findings.append(item)
     plan = wording.plan(raw, trace, notes["series"], notes["coverage"], None)
     edits = {e["field"]: e["replacement"] for e in plan["edits"]} if plan else {}
+    if data := notes["redirect"]:
+        findings.append(_redirect(data, edits))
     if data := notes["series"]:
         for row in data["items"]:
             item = _series(data, row, edits)

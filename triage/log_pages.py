@@ -259,6 +259,16 @@ def linked_output(tool, params, reply, payload, tool_name):
     )
 
 
+def archived_output(result, body, footer, params):
+    """For edits based on cross-page evidence require the saved payload as well as the visible message."""
+    try:
+        return result.get("data") == body + footer and json.dumps(
+            result.get("params", params), sort_keys=True, allow_nan=False
+        ) == json.dumps(params, sort_keys=True, allow_nan=False)
+    except (ValueError, TypeError, RecursionError):
+        return False
+
+
 def _matches(tool, params, reply, body, footer):
     return _source(footer, params) and linked_output(tool, params, reply, body + footer, "fetch_pod_logs")
 
