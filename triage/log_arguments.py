@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from triage.boutique import SERVICES
 from triage.frontend_failures import _ns, visible_log_pages
-from triage.holmes_io import parse_object, reported_error
+from triage.holmes_io import history, parse_object, reported_error
 from triage.trajectory import _arguments, _dict, _list
 
 HINT_MODE = "argument-hint-v1"
@@ -148,7 +148,10 @@ def inspect(record, trace):
     if trace["state"] not in ("review", "no_flags") or not problems:
         return None
     requests, replies = {}, {}
-    for message in _list(record.get("messages") or record.get("conversation_history")):
+    messages = history(record)
+    if not messages:
+        return None
+    for message in messages:
         msg = _dict(message)
         if msg.get("role") == "assistant":
             for req in _list(msg.get("tool_calls")):

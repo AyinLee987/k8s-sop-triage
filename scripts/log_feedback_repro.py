@@ -16,7 +16,7 @@ if not __package__:
 from scripts import log_arguments_repro as upstream
 from scripts.trajectory_cost import sources
 from triage import log_arguments, log_feedback
-from triage.holmes_io import read_response
+from triage.holmes_io import history, read_response
 from triage.trajectory import review
 
 
@@ -69,9 +69,11 @@ def checks(api):
 
 def audit(record, result_type):
     """Verify the recorded response before comparing serializers. No historical tool re-execution."""
+    messages = history(record)
     trace = review(record)
     if (
-        type(record.get("num_compactions")) is not int
+        messages is None
+        or type(record.get("num_compactions")) is not int
         or record["num_compactions"] != 0
         or "log_feedback_mode" in record
         or trace["state"] == "record_only"
@@ -80,7 +82,6 @@ def audit(record, result_type):
         raise ValueError("expected a complete uncompressed baseline")
     known = log_arguments.inspect(record, trace)
     confirmed = {r["call"]: r for r in known["rows"]} if known else {}
-    messages = record.get("messages") or record["conversation_history"]
     queries = {
         q["id"]: q["function"] for m in messages if m["role"] == "assistant" for q in m.get("tool_calls") or []
     }
@@ -127,7 +128,10 @@ def audit(record, result_type):
                 "later_turns": trace["turns"] - available + 1,
             }
         )
-    projected = {**record, "messages": updated, "log_feedback_mode": log_feedback.MODE}
+    projected = {**record, "log_feedback_mode": log_feedback.MODE}
+    for key in ("messages", "conversation_history"):
+        if record.get(key):
+            projected[key] = updated
     if review(projected) != trace:
         raise ValueError("changed blind screening")
     if known:

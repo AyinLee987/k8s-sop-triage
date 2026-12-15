@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 
+from triage.holmes_io import history
 from triage.trajectory import object_services, parse_report
 
 _NUMBER = r"[1-9][0-9]{0,8}"
@@ -147,7 +148,7 @@ def inspect(record, trace):
     """Use only the final structured decision already linked by the trajectory reader."""
     if not isinstance(record, dict) or record.get("record_only") or not isinstance(trace, dict):
         return None
-    messages = record.get("messages") or record.get("conversation_history")
+    messages = history(record)
     turn = trace.get("turns")
     result = record.get("result", record.get("analysis"))
     if (

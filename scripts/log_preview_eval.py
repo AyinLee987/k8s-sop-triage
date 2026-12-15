@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import trajectory_cost as cost
 from triage import log_preview
+from triage.holmes_io import history, read_response
 
 
 def _counts(lines):
@@ -59,9 +60,9 @@ def compare(message_body, cap, policy):
 def evaluate(src, caps):
     totals, losses = {}, []
     for path in cost.sources(src):
-        data = json.loads(path.read_bytes())
+        data = read_response(path)
         _, rows = cost.audit(data)
-        msgs = {m["tool_call_id"]: m["content"] for m in data["messages"] if m["role"] == "tool"}
+        msgs = {m["tool_call_id"]: m["content"] for m in history(data) if m["role"] == "tool"}
         for row in rows:
             if row["tool"] != "fetch_pod_logs":
                 continue

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -93,11 +94,70 @@ def envelope_problem(data: dict) -> str | None:
     return None
 
 
+def _same_json(a, b):
+    """Compare decoded JSON without rebuilding long logs at every evidence check."""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        if a.keys() != b.keys():
+            return False
+        for key, value in a.items():
+            if not isinstance(key, str) or not _same_json(value, b[key]):
+                return False
+            key.encode("utf-8")
+        return True
+    if isinstance(a, list):
+        return len(a) == len(b) and all(_same_json(x, y) for x, y in zip(a, b))
+    if isinstance(a, str):
+        if a != b:
+            return False
+        a.encode("utf-8")  # Reject unpaired surrogates in a transcript.
+        return True
+    if isinstance(a, float):
+        return math.isfinite(a) and a.hex() == b.hex()
+    return (a is None or isinstance(a, (bool, int))) and a == b
+
+
+def history_conflict(data: dict) -> bool:
+    """Two populated aliases must encode the same transcript, including tool results.
+
+    JSON object key order is irrelevant. Python equality would conflate e.g.
+    true, 1 and 1.0 in arguments or counters. Keep strings and list order exact.
+    """
+    first, second = data.get("messages"), data.get("conversation_history")
+    if not (isinstance(first, list) and first and isinstance(second, list) and second):
+        return False
+
+    try:
+        return not _same_json(first, second)
+    except (UnicodeEncodeError, RecursionError):
+        return True
+
+
+def history(data: dict, *, chat: bool | None = None) -> list | None:
+    """Read one unambiguous transcript, also for legacy context audits without a final result."""
+    if chat is None:
+        chat = "result" not in data
+    selected = None
+    for key in ("messages", "conversation_history"):
+        if key not in data:
+            continue
+        value = data[key]
+        if chat and (value is None or value == []):
+            continue
+        if not isinstance(value, list) or not value:
+            return None
+        if selected is not None:
+            return None if history_conflict(data) else selected
+        selected = value
+    return selected
+
+
 def terminal_problem(data: dict, text: object, *, chat: bool = False) -> str | None:
     """Validate the completion, not individual tool queries or a diagnosis inside it.
 
     Old CLI files can lack a transcript. If supplied, each history must confirm the
-    same final decision. The chat endpoint also uses null/[] to omit a transcript.
+    same final decision and agree in full. A chat may omit a history with null/[].
     """
     if issue := envelope_problem(data):
         return issue
@@ -106,12 +166,12 @@ def terminal_problem(data: dict, text: object, *, chat: bool = False) -> str | N
     for key in ("messages", "conversation_history"):
         if key not in data:
             continue
-        history = data[key]
-        if chat and (history is None or history == []):
+        transcript = data[key]
+        if chat and (transcript is None or transcript == []):
             continue
-        if not isinstance(history, list) or not history or not isinstance(history[-1], dict):
+        if not isinstance(transcript, list) or not transcript or not isinstance(transcript[-1], dict):
             return "invalid_history"
-        last = history[-1]
+        last = transcript[-1]
         if issue := _completion_status(last):
             return issue
         if last.get("role") != "assistant" or last.get("tool_calls") not in (None, []):
@@ -119,6 +179,8 @@ def terminal_problem(data: dict, text: object, *, chat: bool = False) -> str | N
         content = last.get("content")
         if not isinstance(content, str) or content.strip() != text.strip():
             return "answer_mismatch"
+    if history_conflict(data):
+        return "invalid_history"
     return None
 
 

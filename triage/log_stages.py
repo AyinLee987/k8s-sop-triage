@@ -6,7 +6,7 @@ import json
 import re
 
 from triage.boutique import SERVICES
-from triage.holmes_io import parse_object, reported_error
+from triage.holmes_io import history, parse_object, reported_error
 from triage.log_preview import split_output
 from triage.log_window import _ns
 from triage.trajectory import observation_events
@@ -222,7 +222,7 @@ def inspect(record, trace):
         )
     ):
         return None
-    msgs = record.get("messages") or record["conversation_history"]
+    msgs = history(record)
     if not isinstance(msgs, list) or not all(isinstance(m, dict) for m in msgs):
         return None
     replies = {m["tool_call_id"]: m for m in msgs if m.get("role") == "tool"}

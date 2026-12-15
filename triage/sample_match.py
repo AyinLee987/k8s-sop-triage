@@ -18,7 +18,7 @@ from triage import (
     traffic_scope,
 )
 from triage.frontend_failures import visible_log_pages
-from triage.holmes_io import read_response
+from triage.holmes_io import history_conflict, read_response
 from triage.request_sample import completions, page_completions
 from triage.reviewer import digest
 from triage.trajectory import observation_events
@@ -156,6 +156,8 @@ _COVERAGE = {"orders": "checkout_attempts", "slow": "slow_180ms", "http_5xx": "h
 
 def diagnose(record, sample):
     """Retrospective per-call overlap. Distinguish unavailable telemetry from zero overlap."""
+    if history_conflict(record):
+        return _missing(record, "trace")
     stats = _measurement(record)
     if not stats or not isinstance(sample, Sample) or not sample.matches(stats):
         return _missing(record, "measurement")

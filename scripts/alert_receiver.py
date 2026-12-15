@@ -441,7 +441,7 @@ def _diagnosis(resp: dict, counters: dict) -> dict:
         if not isinstance(answer.get("unexplained", []), list):
             raise _BadResponse("malformed unexplained")
     fields = {"analysis": text, "answer": answer, "tool_calls": calls or [], "metadata": meta,
-              "conversation_history": resp.get("conversation_history")}
+              "conversation_history": holmes_io.history(resp, chat=True)}
     # Escaped lone surrogates and overflowing numbers must not produce invalid incident files.
     json.dumps(fields, ensure_ascii=False, allow_nan=False).encode("utf-8")
     return fields

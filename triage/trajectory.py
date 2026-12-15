@@ -18,6 +18,7 @@ from triage.frontend_failures import evidence as frontend_evidence
 from triage.holmes_io import (
     diagnosis_block,
     envelope_problem,
+    history,
     outcome_problem,
     terminal_problem,
 )
@@ -281,7 +282,9 @@ def observation_events(record, *, log_args=None):
 
 def _normalize(record, pod_ids, log_args, coverage):
     """Keep query parameters local to the caller, never in the exported event list."""
-    messages = _list(record.get("messages") or record.get("conversation_history"))
+    messages = history(record) or []
+    if not messages and "messages" in record and "conversation_history" in record:
+        return 0, [], False
     calls = [_dict(c) for c in _list(record.get("tool_calls"))]
     requests, responses = defaultdict(list), defaultdict(list)
     turn = 0

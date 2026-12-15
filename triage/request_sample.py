@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from triage import traffic_scope
 from triage.frontend_failures import _AMBIENT, _CHECKOUT, _ns
-from triage.holmes_io import _invalid_number, parse_object
+from triage.holmes_io import _invalid_number, history, parse_object
 
 
 class Completion(NamedTuple):
@@ -122,7 +122,7 @@ def page_completions(record, event, body):
     ):
         return
     cid = _id(_dict(calls[number - 1]).get("tool_call_id"))
-    messages = _list(record.get("messages") or record.get("conversation_history"))
+    messages = _list(history(record))
     requests = [
         req
         for msg in messages

@@ -6,9 +6,15 @@ import argparse
 import csv
 import json
 import re
+import sys
 from collections import Counter, defaultdict
 from hashlib import sha256
 from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from triage.holmes_io import history, read_response
 
 DEFAULT = (
     Path(__file__).resolve().parents[1] / "results" / "holmes_batch" / "v4-learn-S0"
@@ -136,6 +142,9 @@ def audit(data, horizon=3, *, shared_skills=None):
     """Expose only fixed labels, one-based positions and counters. No model result, argument or id export."""
     usage = _usage(data)
     _count(horizon)
+    messages = history(data)
+    if messages is None:
+        raise ValueError("missing or ambiguous message history")
     decisions = usage["llm_calls"]
     calls = {}
     for i, call in enumerate(data["tool_calls"], 1):
@@ -145,10 +154,10 @@ def audit(data, horizon=3, *, shared_skills=None):
         calls[token] = (i, call)
     rows, roles = [], Counter()
     previous_requests, previous_returns, previous_pairs = {}, {}, {}
-    history = defaultdict(Counter)
+    log_history = defaultdict(Counter)
     pending, consumed = set(), set()
     turn = 0
-    for msg in data["messages"]:
+    for msg in messages:
         role = msg["role"]
         if role not in ROLES:
             raise ValueError("unexpected role")
@@ -234,7 +243,7 @@ def audit(data, horizon=3, *, shared_skills=None):
         row["prior_pair"] = previous_pairs.get(pair, 0)
         previous_pairs.setdefault(pair, idx)
         if name == "fetch_pod_logs":
-            _logs(row, params, body, history)
+            _logs(row, params, body, log_history)
         elif name == "fetch_skill" and shared_skills is not None:
             shared_skills[body_key] += 1
     if pending or len(consumed) != len(calls) or turn != decisions:
@@ -289,9 +298,7 @@ def analyze(src, horizon=3):
     runs, rows = {}, []
     usage, skills = Counter(), Counter()
     for path in sources(src):
-        run_usage, events = audit(
-            json.loads(path.read_bytes()), horizon, shared_skills=skills
-        )
+        run_usage, events = audit(read_response(path), horizon, shared_skills=skills)
         usage.update(run_usage)
         rows.extend({"run": path.stem, **row} for row in events)
         runs[path.stem] = {"usage": run_usage, "tools": _totals(events)}

@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from triage import traffic_scope
 from triage.frontend_failures import burst_phrase, mentions_failure
+from triage.holmes_io import history
 from triage.trajectory import object_services, parse_report
 
 # Only the fixed, rendered user-side measurement. Avoid hidden harness times, answer metadata,
@@ -41,9 +42,7 @@ ZERO = re.compile(
 
 
 def _user_lines(record):
-    messages = record.get("messages") or record.get("conversation_history") or []
-    if not isinstance(messages, list):
-        return []
+    messages = history(record) or []
     lines = []
     for msg in messages:
         if not isinstance(msg, dict):
@@ -61,13 +60,9 @@ def _user_lines(record):
 
 
 def initial_inputs(record):
-    """Check every nonempty transcript. An empty alias alone is no proof of the input."""
-    keys = [k for k in ("messages", "conversation_history") if k in record]
-    supplied = [record[k] for k in keys if record[k] is not None and record[k] != []]
-    if keys and not supplied:
-        yield []
-    for history in supplied:
-        yield _user_lines({"messages": history})
+    """Treat conflicting copies as missing evidence. Preserve old records with neither key."""
+    if "messages" in record or "conversation_history" in record:
+        yield _user_lines(record)
 
 
 def _slow_complaint(record):

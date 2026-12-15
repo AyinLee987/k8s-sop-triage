@@ -230,7 +230,7 @@ def _cases():
 def learning(api, source):
     """Replay only the matched argument text. Do not load labels, send requests or output free text."""
     from scripts.trajectory_cost import sources
-    from triage.holmes_io import read_response
+    from triage.holmes_io import history, read_response
     from triage.log_arguments import inspect
     from triage.trajectory import review
 
@@ -247,7 +247,7 @@ def learning(api, source):
         view = inspect(record, trace)
         if not view:
             continue
-        messages = record.get("messages") or record["conversation_history"]
+        messages = history(record)
         by_id = {
             req["id"]: req["function"].get("arguments")
             for msg in messages

@@ -13,7 +13,7 @@ if not __package__:
 
 from scripts import log_arguments_repro as upstream
 from scripts.trajectory_cost import sources
-from triage.holmes_io import read_response
+from triage.holmes_io import history as transcript, read_response
 from triage.log_arguments import diagnose, inspect
 from triage.trajectory import review
 
@@ -165,7 +165,7 @@ def analyze(api, record):
     history = _history(record, trace)
     by_id = {
         q["id"]: q["function"].get("arguments")
-        for m in record.get("messages") or record["conversation_history"]
+        for m in transcript(record)
         if m.get("role") == "assistant"
         for q in m.get("tool_calls") or []
     }

@@ -14,7 +14,7 @@ if not __package__:
 
 from scripts import trajectory_cost
 from triage import log_preview, log_table
-from triage.holmes_io import read_response
+from triage.holmes_io import history, read_response
 
 TOKENIZER_SHA = "8f9f37ca37fdc4f5fd36d5cf4d3b0e8392edb4e894fd10cc0d70b4957c8633cf"
 MODES = ("all", "protected")
@@ -107,7 +107,7 @@ def evaluate(src, count=None):
     for path in trajectory_cost.sources(src):
         data = read_response(path)
         _, calls = trajectory_cost.audit(data)
-        messages = {m["tool_call_id"]: m["content"] for m in data["messages"] if m["role"] == "tool"}
+        messages = {m["tool_call_id"]: m["content"] for m in history(data) if m["role"] == "tool"}
         run = {mode: Counter() for mode in MODES}
         for row in calls:
             if row["tool"] != "fetch_pod_logs":

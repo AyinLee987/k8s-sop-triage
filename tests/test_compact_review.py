@@ -12,7 +12,7 @@ from test_route_sample_proof import case as full_sample
 
 from scripts import trajectory_draft, trajectory_review
 from triage import route_prompt as rp
-from triage import route_review, route_snapshot, sample_match, wording
+from triage import route_review, route_snapshot, sample_match, trajectory, wording
 
 
 def test_display_and_archive_one_count_only():
@@ -88,7 +88,11 @@ def test_mismatched_or_ambiguous_first_turn_cannot_give_permission(op):
     assert rp.marked(raw)
     assert rp.exposed_compact(raw, raw["before"]) is None
     assert not rp.compatible(raw, raw["before"], matrix)
-    assert not view(raw, matrix)[2]
+    if op == "history":
+        assert trajectory.review(raw)["state"] == "abstain"
+        assert not wording.preview(raw, None, matrix=matrix)
+    else:
+        assert not view(raw, matrix)[2]
 
 
 def test_full_information_can_resolve_strict_claim_but_short_version_cannot():

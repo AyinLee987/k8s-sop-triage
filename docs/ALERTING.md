@@ -229,6 +229,8 @@ Loki 规则（三条 Boutique 告警）→ Alertmanager → Service monitoring/a
 启停：`.\scripts\Start-AlertTriage.ps1 -Cluster sop-lab-3`、`.\scripts\Stop-AlertTriage.ps1 -Cluster sop-lab-3`。
 启动脚本会签一个 72 小时的只读凭据（`-Hours` 可改），过期前或 Docker 重启后要再跑一次。
 
+聊天接口只返回 `messages` 时，接收器会将它保存为 `conversation_history`。若两份历史都存在且内容冲突，事件会标记 `invalid_history`，保留已知用量，暂停发布诊断。详见[会话记录核对](HISTORY_CONSISTENCY.md)。
+
 ### 组成
 
 | 部分 | 文件 | 说明 |

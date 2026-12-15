@@ -27,13 +27,7 @@ _WITHDRAWAL = re.compile(
 
 
 def _initial(raw):
-    from triage.reviewer import digest
-
-    if (
-        raw.get("messages")
-        and raw.get("conversation_history")
-        and digest(raw["messages"]) != digest(raw["conversation_history"])
-    ):
+    if holmes_io.history_conflict(raw):
         return False
     if raw.get("record_only") or route_prompt.marked(raw):
         return False

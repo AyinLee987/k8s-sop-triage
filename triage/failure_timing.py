@@ -19,7 +19,7 @@ from triage.frontend_failures import (
     _ns,
     _pages,
 )
-from triage.holmes_io import parse_object
+from triage.holmes_io import history, parse_object
 from triage.traffic_scope import is_health
 
 
@@ -229,7 +229,7 @@ def inspect(record, trace, scope_view) -> dict | None:
 
 def _draft(record, trace, view, fact):
     """A local alternative sentence, tied to the actual terminal answer. Never an edit instruction."""
-    messages = record.get("messages") or record.get("conversation_history") or []
+    messages = history(record) or []
     result = record.get("result", record.get("analysis"))
     good, bad = view["checkout"], view["failed"]
     if (

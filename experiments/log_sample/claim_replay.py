@@ -7,11 +7,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.trajectory_cost import DEFAULT, sources
 from triage import log_coverage, visible_failures, wording
-from triage.holmes_io import read_response
+from triage.holmes_io import history, read_response
 from triage.trajectory import review
 
 CASES = {
@@ -28,12 +32,20 @@ def substitute(raw: dict, why: str) -> dict:
     """Produce a new terminal report. Do not expose the original diagnosis, grade or reasoning."""
     report = {"root_causes": [], "not_causes": [{"object": "frontend", "why": why}], "unexplained": []}
     text = json.dumps(report, ensure_ascii=False)
-    history = "messages" if raw.get("messages") else "conversation_history"
     key = "result" if "result" in raw else "analysis"
-    messages = raw[history]
-    if messages[-1].get("role") != "assistant" or key not in raw:
+    messages = history(raw)
+    if (
+        not messages
+        or not isinstance(messages[-1], dict)
+        or messages[-1].get("role") != "assistant"
+        or key not in raw
+    ):
         raise ValueError("incomplete source record")
-    return {**raw, key: text, history: [*messages[:-1], {**messages[-1], "content": text}]}
+    projected = {**raw, key: text}
+    for field in ("messages", "conversation_history"):
+        if items := raw.get(field):
+            projected[field] = [*items[:-1], {**items[-1], "content": text}]
+    return projected
 
 
 def _check(raw, original):

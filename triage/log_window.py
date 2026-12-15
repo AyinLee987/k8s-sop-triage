@@ -7,6 +7,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
+from triage.holmes_io import history
 from triage.log_preview import split_output
 from triage.log_time import NS
 from triage.log_time import timestamp_ns as _ns
@@ -151,7 +152,7 @@ def _page(event, args, content, counts):
 
 
 def _pages(record, events, counts):
-    messages = record.get("messages") or record["conversation_history"]
+    messages = history(record)
     requests = {
         q["id"]: q for m in messages if m.get("role") == "assistant" for q in (m.get("tool_calls") or [])
     }
