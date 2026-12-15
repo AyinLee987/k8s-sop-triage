@@ -52,10 +52,14 @@ def denial(text: str) -> dict | None:
     return result
 
 
+def frontend_target(name):
+    return _OBJECT.fullmatch(name.strip()) if isinstance(name, str) else None
+
+
 def conflicts(raw, trace, report, args):
     candidates = []
     for i, entry in enumerate(report.get("not_causes", [])):
-        target = _OBJECT.fullmatch(entry["object"].strip())
+        target = frontend_target(entry["object"])
         if not target:
             continue
         if span := denial(entry.get("why")):

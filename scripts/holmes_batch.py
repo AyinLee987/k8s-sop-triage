@@ -125,9 +125,17 @@ def _feedback_mode(enabled: bool) -> str | None:
     return log_feedback.MODE
 
 
+def _assertion_mode(enabled: bool) -> str | None:
+    if not enabled:
+        return None
+    from triage import log_assertions
+
+    return log_assertions.MODE
+
+
 def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills: str = "", frame: str = "prod", metrics: bool = False,
             prompt: str = "auto", allow_test: bool = False, *, model: str | None = None, log_window_ms: bool = False,
-            sample_dir: Path | None = None, log_feedback: bool = False) -> dict:
+            sample_dir: Path | None = None, log_feedback: bool = False, log_assertions: bool = False) -> dict:
     started = time.monotonic()
     rec = {"scenario": sc_id, "noise": noise_ids, "exit": None, "wall_s": 0,
            "answer_file": str(out.relative_to(REPO))}
@@ -144,6 +152,9 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
     feedback_mode = _feedback_mode(log_feedback)
     if log_feedback:
         cmd.append("--log-feedback")
+    assertion_mode = _assertion_mode(log_assertions)
+    if log_assertions:
+        cmd.append("--log-assertions")
     if sample_dir is not None:
         cmd += ["--sample-dir", str(sample_dir)]
     try:
@@ -187,6 +198,12 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
         return {**rec, "error": "unexpected_log_feedback_mode"}
     if log_feedback:
         rec["log_feedback_mode"] = feedback_mode
+    if data.get("log_assertion_mode") != assertion_mode:
+        return {**rec, "error": "unexpected_log_assertion_mode"}
+    if log_assertions:
+        if data.get("prompt_version") != "v4":
+            return {**rec, "error": "unexpected_prompt_version"}
+        rec["log_assertion_mode"] = assertion_mode
     rec["finish_reason"] = data.get("finish_reason")
     rec["tool_calls"] = len(data.get("tool_calls") or [])
     # which skills (SOP documents) the agent chose to read
@@ -320,6 +337,7 @@ def main() -> int:
     ap.add_argument("--shard", default="1/1", help="k/n: run only this cluster's share of the plan (see the module docstring)")
     ap.add_argument("--log-window-ms", action="store_true", help="opt in to the absolute-time log experiment")
     ap.add_argument("--log-feedback", action="store_true", help="opt in to hints for invalid log arguments")
+    ap.add_argument("--log-assertions", action="store_true", help="request visible-log assertions for V4 learning only")
     ap.add_argument("--sample-dir", type=Path, help="save separate local Boutique sample summaries after reset")
     ap.add_argument("--max-starts", type=int, help="shared cap on pilot starts including failed attempts")
     ap.add_argument("--retry-failed", action="store_true", help="allow a new attempt after checking usage and cluster reset")
@@ -329,6 +347,8 @@ def main() -> int:
         ap.error("the log window experiment requires a new tag")
     if args.log_feedback and args.accept_legacy:
         ap.error("the log feedback experiment requires a new tag")
+    if args.log_assertions and args.accept_legacy:
+        ap.error("the log assertion experiment requires a new tag")
     if args.tag is None:
         if args.retry_failed or args.accept_legacy:
             ap.error("retry or legacy adoption requires an explicit --tag")
@@ -346,6 +366,11 @@ def main() -> int:
                                                           and (args.split == "all" or s.get("split") == args.split)]
     if not ids or len(ids) != len(set(ids)) or any(i not in all_sc for i in ids):
         ap.error("expected distinct known scenarios")
+    if args.log_assertions:
+        from scripts.holmes_pilot import require_log_assertions
+
+        for sid in ids:
+            require_log_assertions(all_sc[sid], args.prompt)
     holdout = [i for i in ids if all_sc[i].get("split") == "holdout"]
     if holdout and not args.finalize:
         sys.exit(f"refusing holdout scenarios {holdout} without --finalize (keeps the held-out set clean)")
@@ -377,6 +402,9 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
     feedback_mode = _feedback_mode(getattr(args, "log_feedback", False))
     if feedback_mode:
         pilot_options["log_feedback"] = True
+    assertion_mode = _assertion_mode(getattr(args, "log_assertions", False))
+    if assertion_mode:
+        pilot_options["log_assertions"] = True
     if getattr(args, "sample_dir", None) is not None:
         pilot_options["sample_dir"] = args.sample_dir
     fingerprints = experiment_identity.identity(REPO, args.skills, model)
@@ -428,6 +456,10 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             if existing and not journal.manifest.exists():
                 sys.exit("the log feedback experiment requires a new tag, not historical results")
             settings["log_feedback_mode"] = feedback_mode
+        if assertion_mode:
+            if existing and not journal.manifest.exists():
+                sys.exit("the log assertion experiment requires a new tag, not historical results")
+            settings["log_assertion_mode"] = assertion_mode
         if not journal.configure(settings, existing, args.max_starts, accept_legacy=args.accept_legacy,
                                  planned_repeats=args.repeats,
                                  retry_jobs=mine if args.retry_failed else None):

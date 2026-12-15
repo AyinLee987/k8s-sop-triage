@@ -11,7 +11,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from triage import visible_claims
+from triage import log_assertions, visible_claims
 from triage.boutique import SERVICES
 from triage.log_pages import validated_pages
 from triage.log_window import _ns
@@ -45,7 +45,7 @@ _QUALIFIED = re.compile(
 
 def _claim(item):
     why = item.get("why")
-    if not isinstance(why, str):
+    if not isinstance(why, str) or log_assertions.looks_marked(why):
         return None
     # A separate closing denial of CPU causation does not negate a preceding
     # log statement. Keep all other qualifications across the entire reason.

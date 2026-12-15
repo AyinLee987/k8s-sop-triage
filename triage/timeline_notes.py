@@ -331,6 +331,19 @@ def extend(raw, trace, findings, *, include_audit=False):
             if item["suggestion"]:
                 item["draft_field"] = f"{row['claim']}.explains"
             findings.append(item)
+    if data := notes["assertions"]:
+        for row in data["items"]:
+            if row["state"] != "refuted":
+                continue
+            for issue in findings:
+                if issue["code"] != "visible_log_conflict" or issue["claim"] != row["claim"]:
+                    continue
+                issue.update(
+                    focus_turn=trace["turns"],
+                    claim=row["claim"] + ".why",
+                    detail=f"第 {row['visible_from']} 轮起可见的请求与最终日志断言冲突。请核实标记和原文是否一致。",
+                    cards=[_card(row["call"], "直接反例", visible_claims.statement(row) + "。")],
+                )
     if data := notes["coverage"]:
         for row in data["items"]:
             if not (fact := row.get("counterexample")):

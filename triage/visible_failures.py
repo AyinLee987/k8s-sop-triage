@@ -79,8 +79,8 @@ def _paired(error, done):
     )
 
 
-def inspect(record, trace) -> list[dict]:
-    """Return only positive per-call counts. Never combine an error and completion across pages."""
+def page_facts(record, trace) -> list[dict]:
+    """Count usable business completions, keeping pages with zero observed failures."""
     if not isinstance(trace, dict) or trace.get("state") not in ("review", "no_flags"):
         return []
     args, reported = {}, trace.get("events")
@@ -98,14 +98,13 @@ def inspect(record, trace) -> list[dict]:
 
     output = []
     for visible, call, (shown, omitted), page in sorted(pages):
-        exact = other = paired = 0
+        exact = other = paired = usable = 0
         for req, kinds in page.items():
             if req in conflicts or _DONE not in kinds:
                 continue
             done = completion(facts[req, _DONE])
             if (
                 not done
-                or done.status < 500
                 or not _ID.fullmatch(done.session)
                 or _ns(facts[req, _DONE].get("timestamp")) is None
             ):
@@ -114,12 +113,16 @@ def inspect(record, trace) -> list[dict]:
                 done.method == "GET" and re.fullmatch(r"/product/[A-Z0-9]{10}", done.path)
             ):
                 continue
+            usable += 1
+            if done.status < 500:
+                continue
             exact += done.status == 500
             other += done.status != 500
             paired += _ERROR in kinds and _paired(facts[req, _ERROR], done)
-        if exact or other:
+        if usable:
             output.append(
                 {
+                    "usable": usable,
                     "call": call,
                     "visible_from": visible,
                     "shown": shown,
@@ -130,3 +133,12 @@ def inspect(record, trace) -> list[dict]:
                 }
             )
     return output
+
+
+def inspect(record, trace) -> list[dict]:
+    """Return only positive per-call counts. Never combine an error and completion across pages."""
+    return [
+        {k: v for k, v in row.items() if k != "usable"}
+        for row in page_facts(record, trace)
+        if row["http_500"] or row["other_5xx"]
+    ]

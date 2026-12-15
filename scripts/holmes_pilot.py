@@ -95,6 +95,13 @@ def prompt_version(sc: dict, requested: str = "auto") -> str:
     return "v4" if bank >= 4 else "v3" if bank == 3 else "v2"
 
 
+def require_log_assertions(sc: dict, requested: str) -> None:
+    """Shared pilot/batch preflight. A prompt override cannot opt other banks into the experiment."""
+    if (sc.get("app") != "boutique" or str(sc.get("bank")) != "4" or sc.get("pool") != "learn"
+            or sc.get("split") == "holdout" or prompt_version(sc, requested) != "v4"):
+        sys.exit("--log-assertions requires a V4 Boutique learning scenario and the v4 prompt")
+
+
 def holmes_overrides(version: str) -> tuple[dict, list[str]]:
     """Environment and `holmes ask` arguments for a prompt version. v2: none (HolmesGPT's own system prompt)."""
     if version not in ("v3", "v4"):
@@ -121,6 +128,7 @@ def main() -> int:
     ap.add_argument("--model", default=None)
     ap.add_argument("--log-window-ms", action="store_true", help="opt in to the pinned absolute-time log experiment")
     ap.add_argument("--log-feedback", action="store_true", help="opt in to hints for invalid log arguments")
+    ap.add_argument("--log-assertions", action="store_true", help="request visible-log assertions for V4 learning only")
     ap.add_argument("--max-steps", type=int, default=25)
     ap.add_argument("--noise", default="", help="comma-separated ids from scenarios/noise.yaml to apply before the fault")
     ap.add_argument("--skills", help="comma-separated skill directories relative to the repo; an explicit empty "
@@ -138,6 +146,10 @@ def main() -> int:
     ns = cfg("NAMESPACE", "tiktok-k8s-lab")
     model = args.model or cfg("LLM_MODEL", "deepseek-flash")
     sc = {s["id"]: s for s in load_scenarios(split="all", source="all")}[args.scenario]
+    if args.log_assertions:
+        require_log_assertions(sc, args.prompt)
+        from triage import log_assertions
+
     if sc.get("split") == "holdout" and not args.allow_test:
         sys.exit(f"refusing holdout scenario {args.scenario} without --allow-test")
     if int(sc.get("bank") or 0) >= 3 and sc.get("pool") == "test" and not args.allow_test:
@@ -232,6 +244,8 @@ def main() -> int:
         if version in ("v3", "v4") and first_obs is None:
             sys.exit(f"the {version} prompt is for Online Boutique scenarios")
         prompt = build_prompt(sc, ns, args.frame, first_obs, version)
+        if args.log_assertions:
+            prompt += "\n\n" + log_assertions.INSTRUCTION
         extra_env, extra_args = holmes_overrides(version)
         env.update(extra_env)
         cmd = [*launcher, "ask", prompt, "--model", f"openai/{model}", "--config", str(REPO / "holmes" / "config.yaml"),
@@ -242,6 +256,8 @@ def main() -> int:
         data = holmes_io.run_cli(cmd, env, json_out)
         if args.log_feedback:
             data["log_feedback_mode"] = log_feedback.MODE
+        if args.log_assertions:
+            data["log_assertion_mode"] = log_assertions.MODE
         failure = data.get("error")
         if failure:
             if failure != "existing_output":
