@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>支付时间复核 · HolmesGPT</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --page:light-dark(#f5f5ef,#11191b);--paper:light-dark(#fffffd,#192325);
+  --ink:light-dark(#162f32,#e4efee);--sub:light-dark(#4c6467,#afc3c6);
+  --edge:light-dark(#cdd8d6,#3a4c4d);--quiet:color-mix(in srgb,var(--ink) 7%,transparent);
+  --viz-series-1:light-dark(#007269,#66dacc);--viz-series-2:light-dark(#af411a,#ffab84);
+  --viz-series-3:light-dark(#587892,#9fbfdb);
+  --agree:var(--viz-series-1);--over:var(--viz-series-2);--open:var(--viz-series-3);
+  --tint:color-mix(in srgb,var(--agree) 8%,var(--paper))
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1112px;margin:auto;padding:24px 32px 44px}
+header,.row,.key,.tool,.steer{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header,.row{justify-content:space-between}
+header{padding-bottom:18px;border-bottom:1px solid var(--edge)}
+.brand{font-weight:700;display:flex;gap:10px;align-items:center}
+.brand svg{color:var(--agree)}
+.dim,small,.key{color:var(--sub);font-size:13px}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(24px,3.8vw,36px);line-height:1.32;letter-spacing:-.025em;margin:22px 0 5px}
+h2{font-size:18px}
+select,button,input{font:inherit;color:inherit;max-width:100%}
+select,button{font-size:14px;background:var(--paper);border:1px solid var(--edge);border-radius:8px;padding:6px 10px;min-height:38px}
+button:enabled:hover,select:hover{background:var(--tint);border-color:var(--agree)}
+button:disabled{opacity:.42}
+.tool{gap:8px;min-width:0}
+.tool select{flex:1;min-width:0}
+.box{background:var(--paper);border:1px solid var(--edge);border-radius:16px;margin-top:20px;overflow:hidden}
+.control{display:grid;grid-template-columns:1.07fr 1fr;border-bottom:1px solid var(--edge)}
+.slider,.verdict{padding:20px 24px;min-width:0}
+.slider{border-right:1px solid var(--edge)}
+.slider label{font-weight:600}
+output{color:var(--agree);font-size:19px;font-weight:700}
+.rail{position:relative;margin:4px 0 0}
+.track{height:8px;position:absolute;top:17px;left:9px;right:9px;border-radius:6px;background:var(--quiet);overflow:hidden}
+#zone{position:absolute;height:100%;background:var(--agree)}
+input[type=range]{display:block;appearance:none;position:relative;width:100%;height:42px;background:transparent;margin:0}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:18px;height:24px;border-radius:6px;background:var(--ink);box-shadow:0 0 0 3px var(--paper)}
+input[type=range]::-moz-range-thumb{width:18px;height:24px;border-radius:6px;background:var(--ink);box-shadow:0 0 0 3px var(--paper)}
+.ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--sub);margin-top:-4px}
+#zone-label{display:block;color:var(--agree);font-size:13px;margin-top:9px}
+.verdict{display:flex;flex-direction:column;justify-content:center;background:var(--tint)}
+#decision{font-size:20px;line-height:1.45;margin-bottom:7px}
+#decision[data-mode=over]{color:var(--over)}
+#decision[data-mode=possible],#decision[data-mode=certain]{color:var(--agree)}
+#decision-note{font-size:14px;min-height:45px}
+figure{padding:18px 24px 0}
+.key{gap:6px 17px;margin:8px 0}
+.key span{display:flex;align-items:center;gap:6px}
+.key i{background:var(--open);display:block;width:9px;height:9px;border-radius:2px}
+.key .low{background:var(--agree);border-radius:50%}
+.key .high{background:var(--over);transform:rotate(45deg);border-radius:0}
+.key .absent{font:bold 16px/1 system-ui}
+#chart{width:100%;height:262px;display:block;touch-action:pan-y}
+#chart text{font-family:inherit;font-size:12px;fill:var(--sub);user-select:none}
+#chart .threshold{font-weight:600;fill:var(--ink)}
+figcaption{font-size:13px;color:var(--sub);line-height:1.6;padding:0 0 14px}
+.readout{padding:14px 24px 18px;background:color-mix(in srgb,var(--quiet) 38%,var(--paper));border-top:1px solid var(--edge)}
+.readout strong{font-size:16px}
+#citation{margin-top:6px}
+.steer{gap:7px}
+.steer button{min-width:40px;padding:4px 8px;font-weight:600;font-size:16px}
+details{border-bottom:1px solid var(--edge);padding:16px 2px}
+summary{font-weight:600}
+details p{color:var(--sub);font-size:14px;margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px;text-align:right}
+th,td{padding:7px 8px;border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
+th:first-child,td:first-child{text-align:left}
+tr[aria-current=true]{background:var(--tint);font-weight:600}
+.foot{margin-top:18px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.foot b{color:var(--agree)}
+@media(max-width:760px){
+  main{padding:16px}
+  .control{display:block}.slider{border-right:0;border-bottom:1px solid var(--edge)}
+  .slider,.verdict,figure,.readout{padding:16px}
+  figure{padding-bottom:0}
+  #decision-note{min-height:0}
+  h2{font-size:16px}
+  .tool{width:100%}
+  #chart{height:238px}
+}
+@media(max-width:430px){
+  main{padding:12px}
+  .slider,.verdict,figure,.readout{padding-left:12px;padding-right:12px}
+  body{font-size:14px}
+  .key{gap:6px 10px;font-size:12px}
+  #decision{font-size:17px}
+  .row{gap:5px}
+  td,th{padding:6px 3px}
+}
+@media(pointer:coarse){button,select{min-height:44px}.steer button{min-width:44px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand">
+    <svg aria-hidden="true" width="25" height="25" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M3 10v9M10 5v10M17 11v10M24 4v8"/></svg>
+    HolmesGPT <span class="dim">/　支付时间复核</span>
+  </div>
+  <div class="tool"><label for="group" class="dim">学习记录</label><select id="group"></select></div>
+</header>
+<h1>支付入口到确认都在 1.5 毫秒内吗？</h1>
+<p id="subtitle" class="dim"></p>
+<section class="box" aria-label="时钟偏差与候选配对">
+  <div class="control">
+    <div class="slider">
+      <div class="row">
+        <label for="offset">下单时钟减支付时钟</label>
+        <output id="value" for="offset"></output>
+      </div>
+      <div class="rail">
+        <div class="track" aria-hidden="true"><div id="zone"></div></div>
+        <input id="offset" type="range" min="-1000" max="1000" step="1" value="0" aria-describedby="zone-label">
+      </div>
+      <div class="ticks" aria-hidden="true"><span>−1 毫秒</span><span>同步</span><span>+1 毫秒</span></div>
+      <span id="zone-label"></span>
+    </div>
+    <div class="verdict" aria-live="polite" aria-atomic="true">
+      <h2 id="decision"></h2>
+      <p id="decision-note"></p>
+    </div>
+  </div>
+  <figure>
+    <div class="row">
+      <h2>从支付入口到下单服务确认支付成功</h2>
+      <span class="dim" id="count"></span>
+    </div>
+    <div class="key" aria-label="图例">
+      <span><i class="high"></i>一定超过</span>
+      <span><i></i>取决于取整</span>
+      <span><i class="low"></i>一定不超过</span>
+      <span><b class="absent">×</b>时序冲突</span>
+    </div>
+    <svg id="chart" role="img" aria-label="各组间隔的可行范围"></svg>
+    <figcaption>每条竖线对应一组候选，按下单先后排列。两端为最短和最长间隔，中间的符号只表示分类。点选可查日志行号。</figcaption>
+  </figure>
+  <div class="readout">
+    <div class="row">
+      <div class="steer">
+        <button id="previous" type="button" aria-label="上一组">←</button>
+        <strong id="pair"></strong>
+        <button id="next" type="button" aria-label="下一组">→</button>
+      </div>
+      <strong id="interval"></strong>
+    </div>
+    <p id="citation" class="dim"></p>
+  </div>
+</section>
+<div class="foot"><b>复核边界</b><p>两侧没有共同交易号可供核实。即使间隔很短，支付入口前的等待也可能发生在其他服务或排队环节。</p></div>
+<details>
+  <summary>配对方法与假设</summary>
+  <p id="origin"></p>
+  <p id="method"></p>
+  <p>固定当前候选，假设下单时刻准确，支付服务只记整毫秒，未显示的部分可从 0 到 999999 纳秒。支付入口与处理完成均须在下单开始和下单服务记下成功之间，且完成不能早于入口。滑块只考察正负 1 毫秒，实际偏差未知。结果表示可行范围，不代表概率。</p>
+  <p>对照值来自学习报告。在所有固定偏差中寻找最多配对。多种配法并列、事件交叉或无法在零偏差下达到最多配对时，不计算间隔。不同查询页可能重叠。原始判分保持不变。</p>
+</details>
+<details id="details">
+  <summary>逐组核对原始行号和相对间隔</summary>
+  <table>
+    <thead><tr><th>序号</th><th>支付入口行</th><th>下单成功行</th><th>打印差值<br>毫秒</th><th>可行范围<br>毫秒</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</details>
+</main>
+<script type="application/json" id="data"><!--WINDOWS--></script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const {groups,skipped}=JSON.parse(el("data").textContent);
+const ms=1000000, tail=ms-1;
+const asMs=(value,places=6)=> (value/ms).toFixed(places).replace(/\.?0+$/,"") || "0";
+const sign=value=>(value>0?"+":"")+asMs(value);
+const pretty=value=>(value/ms).toFixed(3);
+const gap=(low,high)=>pretty(low)+" – "+pretty(high);
+const label={high:"一定超过",open:"取决于取整",low:"一定不超过",absent:"时序冲突"};
+const colors={high:"var(--over)",open:"var(--open)",low:"var(--agree)",absent:"var(--sub)"};
+let index=0, selected=0, items=[], centers=[], ceiling=0;
+
+function limits(row,shift,cap){
+  const last=row.from_processed_ns;
+  const first=row.from_invoked_ns;
+  const low=Math.max(0,first-shift-tail);
+  const high=Math.min(row.order_to_success_ns,first-shift);
+  const state=shift>last || high<low ? "absent" : low>cap ? "high" : high<=cap ? "low" : "open";
+  return {low,high,state};
+}
+function node(tag,attrs,text){
+  const n=document.createElementNS("http://www.w3.org/2000/svg",tag);
+  for(const [key,value] of Object.entries(attrs)) n.setAttribute(key,String(value));
+  if(text!==undefined) n.textContent=text;
+  el("chart").append(n);
+  return n;
+}
+function graph(){
+  const host=el("chart"), width=host.clientWidth, height=host.clientHeight;
+  if(!width || !items.length)return;
+  host.replaceChildren();
+  const count=items.length;
+  const y0=height-32, top=27, right=width-8, left=40;
+  const pitch=(right-left)/count;
+  const y=v=>y0-(y0-top)*v/ceiling;
+  const dot=Math.min(4,Math.max(1.7,pitch*.28));
+  centers=items.map((_,i)=>left+pitch*(i+.5));
+  node("rect",{x:centers[selected]-Math.min(28,pitch*.48),y:top-7,
+    width:Math.min(56,pitch*.96),height:y0-top+13,rx:5,fill:"var(--quiet)"});
+  const step=Math.max(ms,Math.ceil(ceiling/ms/4)*ms);
+  node("text",{x:0,y:13},"毫秒");
+  for(let v=0;v<=ceiling;v+=step){
+    node("text",{x:left-10,y:y(v)+4,"text-anchor":"end"},asMs(v));
+    node("line",{x1:left,y1:y(v),x2:right,y2:y(v),stroke:"var(--edge)"});
+  }
+  const cap=groups[index].cap_ns, threshold=y(cap);
+  node("line",{x1:left,y1:threshold,x2:right,y2:threshold,stroke:"var(--ink)","stroke-dasharray":"4 4"});
+  node("text",{x:left-10,y:threshold+4,"text-anchor":"end",class:"threshold"},asMs(cap));
+  const every=Math.ceil(52/pitch);
+  items.forEach(({low,high,state},i)=>{
+    const x=centers[i], color=colors[state], size=dot+(selected===i?1:0);
+    if(state==="absent"){
+      node("path",{d:"M"+(x-size)+" "+(y0-size)+"l"+(2*size)+" "+(2*size)+"m0 "+(-2*size)+"l"+(-2*size)+" "+(2*size),
+        stroke:color,"stroke-width":1.8,fill:"none"});
+    }else{
+      const a=y(high), b=y(low), middle=(a+b)/2;
+      node("line",{x1:x,x2:x,y1:a,y2:b,stroke:color,"stroke-width":selected===i?3.4:1.9});
+      for(const end of [a,b])node("line",{x1:x-size,x2:x+size,y1:end,y2:end,stroke:color,"stroke-width":1.8});
+      if(state==="low")node("circle",{cx:x,cy:middle,r:size,fill:color});
+      else node("rect",{x:x-size,y:middle-size,width:2*size,height:2*size,fill:color,
+        transform:state==="high"?"rotate(45 "+x+" "+middle+")":""});
+    }
+    if(i===selected || ((i===count-1 || (i%every===0 && (count-1-i)*pitch>31)) && Math.abs(i-selected)*pitch>31)){
+      node("text",{x,y:y0+22,"text-anchor":"middle",class:i===selected?"threshold":""},i+1);
+    }
+  });
+}
+function inspectPair(){
+  const group=groups[index], row=group.pairs[selected], item=items[selected];
+  el("pair").textContent="第 "+(selected+1)+" 组";
+  el("previous").disabled=selected===0;
+  el("next").disabled=selected===items.length-1;
+  el("interval").textContent=item.state==="absent"?"无法保持事件顺序":
+    label[item.state]+"　"+asMs(item.low)+" – "+asMs(item.high)+" 毫秒";
+  el("interval").style.color=item.state==="open"?"var(--ink)":colors[item.state];
+  el("citation").textContent="支付 #"+group.payment.call+" 第 "+row.charge+"、"+(row.charge+1)+
+    " 行　·　下单 #"+group.checkout.call+" 第 "+row.order_start+"、"+(row.order_start+1)+
+    " 行　·　入口至成功的打印差值 "+asMs(row.from_invoked_ns)+" 毫秒";
+  el("chart").setAttribute("aria-label","第 "+(selected+1)+" 组，"+el("interval").textContent+"。可用上一组和下一组查看其他候选。");
+  graph();
+  if(el("details").open)listPairs();
+}
+function listPairs(){
+  el("rows").replaceChildren();
+  groups[index].pairs.forEach((pair,i)=>{
+    const row=document.createElement("tr");
+    const item=items[i];
+    if(i===selected)row.setAttribute("aria-current","true");
+    for(const v of [i+1,pair.charge,pair.order_start+1,asMs(pair.from_invoked_ns),
+        item.state==="absent"?"冲突":asMs(item.low)+" – "+asMs(item.high)]){
+      const cell=document.createElement("td");
+      cell.textContent=v;
+      row.append(cell);
+    }
+    el("rows").append(row);
+  });
+}
+function update(){
+  const group=groups[index], cap=group.cap_ns;
+  const d=el("offset").valueAsNumber*1000;
+  el("value").value=(d>0?"+":"")+pretty(d)+" 毫秒";
+  el("offset").setAttribute("aria-valuetext",el("value").value);
+  items=group.pairs.map(r=>limits(r,d,cap));
+  const valid=items.filter(x=>x.state!=="absent");
+  const invalid=items.length-valid.length;
+  const over=items.filter(x=>x.state==="high").length;
+  const uncertain=items.filter(x=>x.state==="open").length;
+  el("count").textContent=valid.length+" / "+items.length+" 组时序可行";
+  const output=el("decision"), note=el("decision-note");
+  if(invalid){
+    output.dataset.mode="invalid";
+    output.textContent=invalid+" 组无法保持时序";
+    note.textContent="这项偏差与原配对冲突。先检查时钟与请求对应关系，不能只删除冲突项再判断上限。";
+  }else{
+    const low=Math.max(...valid.map(x=>x.low)), high=Math.max(...valid.map(x=>x.high));
+    output.dataset.mode=over?"over":uncertain?"possible":"certain";
+    output.textContent=over ? over+" 组一定超过 1.5 毫秒" :
+      uncertain ? "可能全部在 1.5 毫秒内" : "全部在 1.5 毫秒内";
+    note.textContent="组内最长间隔约 "+gap(low,high)+" 毫秒。"+
+      (uncertain?uncertain+" 组是否超出取决于毫秒取整。":"取整不影响判断。");
+  }
+  inspectPair();
+}
+function changeGroup(){
+  index=el("group").selectedIndex;
+  const {name,checkout:co,payment:pay,pairs,with_other_pair:other,cap_ns:cap}=groups[index];
+  const low=Math.max(...pairs.map(r=>r.from_invoked_ns-tail-Math.min(r.order_to_success_ns,cap)));
+  const high=Math.min(...pairs.map(r=>r.from_processed_ns));
+  const left=Math.max(-ms,low), right=Math.min(ms,high);
+  el("zone").style.left=50+50*left/ms+"%";
+  el("zone").style.width=Math.max(0,(right-left)/ms*50)+"%";
+  el("zone-label").textContent=low<=high ?
+    "全组可能满足上限的偏差　"+sign(low)+" 至 "+sign(high)+" 毫秒":
+    "没有能让全部候选满足上限的固定偏差";
+  el("subtitle").textContent=name+"　·　第 "+Math.max(co.visible_from,pay.visible_from)+" 轮材料齐备　·　"+
+    co.blocks+" 笔下单与 "+pay.blocks+" 组支付，最多同时对上 "+pairs.length+" 组";
+  el("origin").textContent="下单页 #"+co.call+" 显示 "+co.shown+" / "+co.available+
+    " 行，支付页 #"+pay.call+" 显示 "+pay.shown+" / "+pay.available+" 行。分母是筛选后的可显示行数。";
+  el("method").textContent="对这两页的全部组合检查共同的时钟偏差，得到唯一一套数量最多的配对。如果至少放入一对不同配对，最多只能同时解释 "+
+    other+" 组。当前共有 "+groups.length+" 组页面可比较，另有 "+skipped+" 组未估算。";
+  const largest=Math.max(...pairs.map(x=>x.from_invoked_ns));
+  selected=pairs.findIndex(x=>x.from_invoked_ns===largest);
+  ceiling=Math.max(4,Math.ceil(largest/ms)+1)*ms;
+  update();
+}
+for(const group of groups){
+  const option=document.createElement("option");
+  option.textContent=group.name+"　下单 #"+group.checkout.call+" / 支付 #"+group.payment.call;
+  el("group").append(option);
+}
+el("group").addEventListener("change",changeGroup);
+el("offset").addEventListener("input",update);
+el("details").addEventListener("toggle",listPairs);
+el("previous").addEventListener("click",()=>{if(selected>0){selected--;inspectPair()}});
+el("next").addEventListener("click",()=>{if(selected+1<items.length){selected++;inspectPair()}});
+el("chart").addEventListener("click",e=>{
+  const x=e.clientX-el("chart").getBoundingClientRect().left;
+  if(!centers.length)return;
+  selected=centers.reduce((best,x0,i)=>Math.abs(x0-x)<Math.abs(centers[best]-x)?i:best,0);
+  inspectPair();
+});
+changeGroup();
+new ResizeObserver(graph).observe(el("chart"));
+</script>
+</body>
+</html>

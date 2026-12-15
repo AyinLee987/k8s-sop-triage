@@ -28,6 +28,18 @@
 
 下单时钟减支付时钟在 0.236859 至 0.603643 毫秒之间时，存在满足所有间隔均不超过 1.5 毫秒的一组余数。**这里只验证存在性，没有测出真实偏差。** 即使有独立测量证明偏差不超过 1 毫秒，也只能将这批候选从支付入口到下单侧记录成功的间隔限制在 3.737 毫秒以内。入口前还有订单准备、其他服务调用、传输和排队等时间。不可将这些时间全部归给请求方向网络。
 
+## 在本地拖动两侧时钟
+
+在仓库根目录运行，完成后用浏览器打开生成的页面。选择框包含全部可以比较的查询页组合，按候选数降序排列。仅写入学习题号、页码、行号、相对间隔及计数，没有日志内容或绝对时间。页面不需要联网，不能随匿名复核包送出。
+
+~~~powershell
+$out = Join-Path $env:TEMP ("payment-clock-" + [guid]::NewGuid() + ".html")
+python -I -S scripts/payment_explorer.py --out $out
+Start-Process -FilePath $out
+~~~
+
+默认选择 FL10-r3 的第 15 组。偏差为零时，这一组必然超过 1.5 毫秒。改到 +0.400 毫秒时，全部 39 组有可能同时满足上限，仍无法断定实际都满足。改到 +0.800 毫秒时，有些交易处理日志会晚于下单侧记录支付成功的时刻。页面保留这些冲突，避免只挑符合预期的行。每次移动保留原候选配对，未重新配对。
+
 ## 日志写在什么位置
 
 以下仅按 Online Boutique v0.10.3 源码解释，未验证运行镜像字节。支付端的[入口日志](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/paymentservice/server.js#L38-L43)先于扣款函数，[交易处理日志](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/paymentservice/charge.js#L76-L79)在生成交易号之前。下单侧[支付成功日志](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go#L214-L239)则在收到调用结果之后。支付处理日志本身不提供下单日志里的交易号。应取得同一 RPC 的两端计时、调用前的准备阶段、返回前的处理与客户端收到回复的时点。参见[本地分段对照](CHARGE_TIMING.md)。
