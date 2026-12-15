@@ -261,6 +261,11 @@ def _features(event, params, content, pod_ids):
 
 def normalize(record, pod_ids=None):
     """Join assistant requests, actually visible responses and tool metadata by original ID."""
+    return _normalize(record, pod_ids, {}, {})
+
+
+def _normalize(record, pod_ids, log_args, coverage):
+    """Keep query parameters local to the caller, never in the exported event list."""
     messages = _list(record.get("messages") or record.get("conversation_history"))
     calls = [_dict(c) for c in _list(record.get("tool_calls"))]
     requests, responses = defaultdict(list), defaultdict(list)
@@ -293,7 +298,6 @@ def normalize(record, pod_ids=None):
     counts = Counter(_id(c.get("tool_call_id")) for c in calls)
     invalid |= not calls or set(counts) != set(requests) or set(counts) != set(responses)
     events = []
-    log_args = {}
     for index, call in enumerate(calls, 1):
         cid = _id(call.get("tool_call_id"))
         result = _dict(call.get("result"))
@@ -334,6 +338,8 @@ def normalize(record, pod_ids=None):
                 event["invalid_arguments"] = True
                 continue
             log_args[index] = params
+            if event["status"] == "success":
+                coverage[index] = _display_coverage(msg["content"], result.get("data"), params)
             pod = _id(params.get("pod_name"))
             if pod:
                 key = (_id(params.get("namespace")), pod)
@@ -353,22 +359,36 @@ def object_services(text):
 # v0.10.3 PlaceOrder preparation, before payment. Only an explicit unresolved
 # pre-payment interval activates this path. The edges are candidates, not runtime proof.
 PRE_PAYMENT = ("cartservice", "productcatalogservice", "currencyservice", "shippingservice")
+_PAYMENT_EDGE = r"(?:PlaceOrder|\[PlaceOrder\])\s*(?:→|->|至|到)\s*(?:payment\b|\[payment\])"
 
 
 def _gaps(report):
-    residuals = (report or {}).get("unexplained", [])
-    paths = []
-    for item in residuals:
-        text = str(item)
-        if (
-            "checkoutservice" in services(text)
-            and re.search(r"PlaceOrder\]?\s*(?:→|->|至|到)\s*\[?payment\b", text, re.IGNORECASE)
-            and not re.search(r"payment.{0,12}(?:后|after)|支付后|扣款后", text, re.IGNORECASE)
-            and re.search(r"耗时|等待|延迟|[0-9]\s*ms", text)
-        ):
-            paths.append({"stage": "checkout_before_payment", "possible_dependencies": list(PRE_PAYMENT)})
-            break
-    return paths
+    """Surface a timed interval for investigation, including ranges and annotated endpoints."""
+    for item in (report or {}).get("unexplained", []):
+        if not isinstance(item, str) or "checkoutservice" not in services(item):
+            continue
+        edge = re.search(_PAYMENT_EDGE, item, re.IGNORECASE | re.ASCII)
+        if not edge:
+            continue
+        clause = re.split(r"[，,;；。！？?\n]", item[edge.end():].lstrip(" ，,"), 1)[0]
+        if re.search(r"后|\bafter\b", clause, re.IGNORECASE):
+            continue
+        durations = re.findall(r"([0-9]+(?:\.[0-9]+)?)\s*(?:m?s\b|毫?秒)", clause, re.IGNORECASE | re.ASCII)
+        if any(re.search("[1-9]", value) for value in durations):
+            return [{"stage": "checkout_before_payment", "possible_dependencies": list(PRE_PAYMENT)}]
+    return []
+
+
+def _direct_wait(item):
+    """Only an explicit, standalone unresolved wait may support an edit."""
+    if not isinstance(item, str):
+        return False
+    match = re.fullmatch(
+        rf"checkoutservice\s*[:：]?\s*{_PAYMENT_EDGE}\s*[,，:]?\s*(?:耗时|等待|延迟)\s*(?:约\s*)?"
+        r"([0-9]{1,9}(?:\.[0-9]{1,6})?)\s*(?:ms|毫秒)[。.]?",
+        item.strip(), re.IGNORECASE | re.ASCII,
+    )
+    return bool(match and float(match[1]) > 0)
 
 
 def _scoped(logs, pod_ids, obj, svc):
@@ -381,11 +401,49 @@ def _scoped(logs, pod_ids, obj, svc):
     ]
 
 
-def _covered(event, scope):
-    """Only suppress a duplicate investigation prompt, never infer identical wall-clock intervals."""
+def _log_source(params):
+    """Compare containers, previous/current and extension options without exporting them."""
+    selection = {"start_time", "end_time", "filter", "exclude_filter", "limit"}
+    return json.dumps({k: v for k, v in params.items() if k not in selection}, sort_keys=True)
+
+
+def _display_coverage(content, payload, params):
+    """True only for an exact, unfiltered tool result. None means no display metadata."""
+    if "LOG QUERY METADATA" not in content and not (
+        isinstance(payload, str) and "LOG QUERY METADATA" in payload
+    ):
+        return None
+    if not isinstance(payload, str) or not payload or not content.endswith(payload):
+        return False
+    body, footer = split_output(payload)
+    if not footer or not body.strip() or "Filtering Applied:" in footer:
+        return False
+    count = len(body.split("\n"))
+    limit = params.get("limit")
+    if limit is not None and (_integer(limit, 1) or 0) < count:
+        return False
+    total = [v for v in footer.splitlines() if v.startswith("Total logs found before filtering:")]
+    display = [v for v in footer.splitlines() if v.startswith("Display:")]
+    return (
+        total == [f"Total logs found before filtering: {count:,}"]
+        and display == [f"Display: Showing all {count:,} logs"]
+    )
+
+
+def _covered(event, scope, sources, log_args, coverage):
+    """Suppress a duplicate prompt only. Even a full page cannot prove clock alignment."""
     return any(
         other["status"] == "success"
-        and other.get("target") == event.get("target")
+        and event.get("target")
+        and other["turn"] >= event["visible_from"]
+        and sources[other["call"]] == sources[event["call"]]
+        and (
+            coverage[other["call"]] is True
+            or (
+                coverage[other["call"]] is None
+                and log_args[other["call"]].get("limit") == log_args[event["call"]].get("limit")
+            )
+        )
         and not other["filtered"]
         and other["open_end"]
         and event["open_end"]
@@ -413,13 +471,47 @@ def _has_sidecar_attribution(reason):
 def _container_uncertainty(alternatives):
     """Require the unresolved distinction to be *which container*, not an unrelated missing baseline."""
     items = [alternatives] if isinstance(alternatives, str) else _list(alternatives)
-    return any(
-        isinstance(text, str) and re.fullmatch(
-            r"Pod\s*(?:级(?:聚合|汇总)?|聚合|汇总)(?:指标|数据|读数|值)?\s*[,，]?\s*"
-            r"(?:无法区分|无法确定|分不清)(?:(?:具体|哪个|哪一|哪一个)容器|主容器和边车)(?:被限流)?[。.]?",
-            text.strip(), re.IGNORECASE,
-        )
-        for text in items
+    if len(items) != 1 or not isinstance(items[0], str):
+        return False
+    return bool(re.fullmatch(
+        r"Pod\s*(?:级(?:聚合|汇总)?|聚合|汇总)(?:指标|数据|读数|值)?\s*[,，]?\s*"
+        r"(?:无法区分|无法确定|分不清)(?:(?:具体|哪个|哪一|哪一个)容器|主容器和边车)(?:被限流)?[。.]?",
+        items[0].strip(), re.IGNORECASE,
+    ))
+
+
+def _standalone(value, fields):
+    """The candidate replaces a whole item. Preserve any extra evidence or qualifications."""
+    return all(k in fields or v in (None, "", [], {}) for k, v in value.items())
+
+
+def _log_only_exclusion(value, claimed_services):
+    """An editable exclusion must rest solely on clean logs and optionally Pod readiness."""
+    if not _standalone(value, {"object", "why"}) or not isinstance(value.get("why"), str):
+        return False
+    # Rebuilding a grouped exclusion from service names would lose Pod or other qualifiers.
+    names = re.split(r"\s*[,，、]\s*", value["object"].strip().lower())
+    if names != claimed_services:
+        return False
+    logs = r"日志(?:中)?\s*(?:无|没有)(?:错误|异常|报错)"
+    ready = r"Pod\s*(?:正常|Ready|Running)"
+    return bool(re.fullmatch(
+        rf"(?:{logs}(?:\s*[,，]\s*{ready})?|{ready}\s*[,，]\s*{logs})[。.]?",
+        value["why"].strip(), re.IGNORECASE,
+    ))
+
+
+def _current_app(params):
+    """Only the main container or default selection is eligible for a service-level edit."""
+    known = {
+        "namespace", "pod_name", "start_time", "end_time", "filter", "exclude_filter", "limit",
+        "container", "container_name", "previous", "previous_logs", "all_containers",
+    }
+    return (
+        params.keys() <= known
+        and all(params.get(k) in (None, "", "server") for k in ("container", "container_name"))
+        and not any(params.get(k) for k in ("previous", "previous_logs", "all_containers"))
+        and (params.get("limit") is None or _integer(params["limit"], 1) is not None)
     )
 
 
@@ -474,7 +566,10 @@ def review(record):
     if record.get("record_only"):
         return {"version": 1, "state": "record_only", "events": [], "claims": [], "findings": []}
     pod_ids = {}
-    turns, events, linked = normalize(record, pod_ids)
+    log_args = {}
+    coverage = {}
+    turns, events, linked = _normalize(record, pod_ids, log_args, coverage)
+    sources = {call: _log_source(args) for call, args in log_args.items()}
     report = parse_report(record)
     findings, claims = [], []
     gaps = _gaps(report)
@@ -522,7 +617,7 @@ def review(record):
                     (
                         q["call"]
                         for q in sorted(queries, key=lambda q: q["turn"])
-                        if q.get("target") == e.get("target")
+                        if e.get("target") and sources[q["call"]] == sources[e["call"]]
                         and q["turn"] >= e["visible_from"]
                         and q["status"] == "success"
                     ),
@@ -556,29 +651,31 @@ def review(record):
             if section == "not_causes":
                 for svc in claim["services"]:
                     scoped = _scoped(logs, pod_ids, value["object"], svc)
-                    q = [e for e in scoped if e["status"] in ("no_data", "error") and not _covered(e, scoped)]
+                    q = [
+                        e for e in scoped
+                        if e["status"] in ("no_data", "error") and not _covered(e, scoped, sources, log_args, coverage)
+                    ]
                     if (
                         report.get("unexplained")
                         and q
                         and re.search(r"日志|logs?", reason, re.IGNORECASE)
                         and re.search(
-                            r"无错误|无异常|无报错|没有错误|正常|Ready|Running", reason, re.IGNORECASE
+                            r"(?:无|没有)(?:错误|异常|报错)|正常|Ready|Running", reason, re.IGNORECASE
                         )
                     ):
-                        # Empty logs alone do not justify changing a diagnosis.
-                        measurements = re.search(r"\d\s*(ms|毫秒)|span|链路追踪|调用级", reason, re.IGNORECASE)
                         attempts = [
                             e for e in q
                             if e["status"] == "no_data" and not e["filtered"] and e["open_end"] and e["start_s"]
+                            and e.get("target") and _current_app(log_args[e["call"]])
                         ]
                         relevant = any(svc in g["possible_dependencies"] for g in gaps)
-                        scope_ok = len({e.get("target") for e in scoped}) == 1 and len(q) == len(scoped)
                         unsupported = (
                             relevant
-                            and not measurements
-                            and scope_ok
+                            and any(_direct_wait(item) for item in report["unexplained"])
+                            and _log_only_exclusion(value, claim["services"])
+                            and len(attempts) == len(scoped)
+                            and len({sources[e["call"]] for e in attempts}) == 1
                             and len({e["turn"] for e in attempts}) >= 2
-                            and re.search(r"日志.{0,20}(?:无|没有|0 条)", reason)
                         )
                         action = "reopen" if unsupported else "check"
                         flag("empty_logs_exclusion", cid, attempts if unsupported else q, action, svc)
@@ -599,6 +696,7 @@ def review(record):
                     and claim["confidence"] in ("medium", "high")
                     and aligned
                     and _container_uncertainty(value.get("alternatives"))
+                    and _standalone(value, {"object", "role", "cause", "mechanism", "confidence", "alternatives"})
                 )
                 scoped = [e for e in cpu if any(m["service"] == service for m in e["pod_cpu"])]
                 flag("pod_container_scope", cid, scoped + aligned, "qualify" if safe else "check", service)
