@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	pb "github.com/GoogleCloudPlatform/microservices-demo/src/checkoutservice/genproto"
 	"google.golang.org/grpc"
@@ -18,10 +19,12 @@ import (
 // Capture the real handler's response trailer without opening a socket.
 type timingTransport struct {
 	grpc.ServerTransportStream
-	trailer metadata.MD
+	trailer   metadata.MD
+	trailerAt time.Time
 }
 
 func (s *timingTransport) SetTrailer(md metadata.MD) error {
+	s.trailerAt = time.Now()
 	s.trailer = metadata.Join(s.trailer, md)
 	return nil
 }
@@ -45,6 +48,8 @@ func TestChargeTimingServer(t *testing.T) {
 		{"control", valid, local, dir, true},
 		{"before", before, local, dir, true},
 		{"handler", handler, local, dir, true},
+		{"after", metadata.Pairs(key, id, phase, "T05"), local, dir, true},
+		{"residual", metadata.Pairs(key, id, phase, "T06"), local, dir, true},
 		{"disabled", handler, local, "", false},
 		{"remote", handler, "192.0.2.1", dir, false},
 		{"amounts", handler, local, dir, false},
@@ -53,6 +58,9 @@ func TestChargeTimingServer(t *testing.T) {
 		{"two-ids", metadata.Join(valid, valid), local, dir, false},
 		{"two-phases", metadata.Pairs(key, id, phase, "T02", phase, "T03"), local, dir, false},
 		{"client-only", metadata.Pairs(key, id, phase, "T04"), local, dir, false},
+		{"empty-phase", metadata.Pairs(key, id, phase, ""), local, dir, false},
+		{"unknown-phase", metadata.Pairs(key, id, phase, "T07"), local, dir, false},
+		{"phase-list", metadata.Pairs(key, id, phase, "T05,T06"), local, dir, false},
 		{"duration", metadata.Pairs(key, id, phase, "200"), local, dir, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -63,6 +71,7 @@ func TestChargeTimingServer(t *testing.T) {
 			ctx = peer.NewContext(ctx, &peer.Peer{Addr: &net.TCPAddr{IP: net.ParseIP(tc.ip)}})
 			var events bytes.Buffer
 			f := fixtures{events: json.NewEncoder(&events), amounts: tc.name == "amounts"}
+			start := time.Now()
 			resp, err := f.Charge(ctx, &pb.ChargeRequest{})
 			if !tc.allow {
 				if err == nil || events.Len() != 0 || len(stream.trailer) != 0 {
@@ -95,11 +104,16 @@ func TestChargeTimingServer(t *testing.T) {
 				if err != nil || n < prev {
 					t.Fatal("expected nondecreasing offsets")
 				}
-				injected := (tc.name == "before" && i == 0) || (tc.name == "handler" && i == 1)
+				injected := (tc.name == "before" && i == 0) || (tc.name == "handler" && i == 1) || (tc.name == "after" && i == 2)
 				if injected && n-prev < 190000 {
 					t.Fatal("fixed wait missing from its intended segment")
 				}
 				prev = n
+			}
+			// Compare only clocks from this process. The extra wait must have
+			// happened before SetTrailer but outside the entire reported span.
+			if tc.name == "residual" && stream.trailerAt.Sub(start).Microseconds()-prev < 190000 {
+				t.Fatal("missing unmeasured wait before response trailer")
 			}
 		})
 	}

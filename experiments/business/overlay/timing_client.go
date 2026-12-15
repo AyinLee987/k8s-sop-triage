@@ -40,7 +40,8 @@ func (cs *checkoutService) measuredCharge(ctx context.Context, user string, req 
 	id := hex.EncodeToString(raw[:])
 	mode := probeCase(user)
 	ctx = metadata.AppendToOutgoingContext(ctx, "x-lab-charge-id", id)
-	if mode == "T02" || mode == "T03" {
+	switch mode {
+	case "T02", "T03", "T05", "T06":
 		ctx = metadata.AppendToOutgoingContext(ctx, "x-lab-charge-phase", mode)
 	}
 	var trailer metadata.MD

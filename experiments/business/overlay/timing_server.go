@@ -36,20 +36,36 @@ func (f *fixtures) Charge(ctx context.Context, req *pb.ChargeRequest) (*pb.Charg
 		return nil, status.Error(codes.FailedPrecondition, "charge timing disabled")
 	}
 	addr, ok := p.Addr.(*net.TCPAddr)
-	if !ok || !addr.IP.IsLoopback() || len(ids) != 1 || !chargeID.MatchString(ids[0]) ||
-		len(phases) > 1 || (len(phases) == 1 && phases[0] != "T02" && phases[0] != "T03") {
+	if !ok || !addr.IP.IsLoopback() || len(ids) != 1 || !chargeID.MatchString(ids[0]) || len(phases) > 1 {
 		return nil, status.Error(codes.InvalidArgument, "invalid timing metadata")
 	}
-	if len(phases) == 1 && phases[0] == "T02" {
+	var phase string
+	if len(phases) == 1 {
+		switch phases[0] {
+		case "T02", "T03", "T05", "T06":
+			phase = phases[0]
+		default:
+			return nil, status.Error(codes.InvalidArgument, "invalid timing phase")
+		}
+	}
+	if phase == "T02" {
 		delayCharge()
 	}
 	entered := time.Now()
-	resp, err := f.chargeCore(ctx, req, len(phases) == 1 && phases[0] == "T03")
+	resp, err := f.chargeCore(ctx, req, phase == "T03")
 	returned := time.Now()
 	if err != nil {
 		return resp, err
 	}
+	if phase == "T05" {
+		delayCharge()
+	}
 	end := time.Now()
+	if phase == "T06" {
+		// The client is still inside Charge, but server timing has ended.
+		// This is deliberately local work in the unmeasured RPC interval.
+		delayCharge()
+	}
 	// Return cumulative local offsets. The original fixture event stays in
 	// chargeCore, while both extra files are written after the client timer.
 	value := fmt.Sprintf("%s:%d:%d:%d", ids[0], entered.Sub(start).Microseconds(),

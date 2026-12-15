@@ -83,15 +83,22 @@ func TestChargeTimingClient(t *testing.T) {
 	probe := "b05e0001-timing-test"
 	ids := map[string]bool{}
 	validID := regexp.MustCompile("^[0-9a-f]{32}$")
-	for _, tc := range []struct{ user, dir, mode, forward string }{
-		{"ordinary", dir, "T01", ""}, {probe, "", "T02", ""},
-		{probe, dir, "", ""}, {probe, dir, "T01", ""}, {probe, dir, "T04", ""},
-		{probe, dir, "T02", "T02"}, {probe, dir, "T03", "T03"},
+	for _, tc := range []struct {
+		user, dir, mode, forward string
+		offsetSeconds            int64
+	}{
+		{"ordinary", dir, "T01", "", 0}, {probe, "", "T02", "", 0},
+		{probe, dir, "", "", 0}, {probe, dir, "T01", "", 0}, {probe, dir, "T04", "", 0},
+		{probe, dir, "T02", "T02", 0}, {probe, dir, "T03", "T03", 0},
+		{probe, dir, "T05", "T05", 0}, {probe, dir, "T06", "T06", 0},
+		{probe, dir, "T05", "", -60}, {probe, dir, "T06", "", -61},
+		{probe, dir, "T06", "", 120}, {probe, dir, "T07", "", 0},
+		{probe, dir, "T05,T06", "", 0}, {probe, dir, "200", "", 0},
 	} {
 		t.Setenv("BOUTIQUE_TIMING_DIR", tc.dir)
 		var data []byte
 		if tc.mode != "" {
-			data = []byte(fmt.Sprintf("%s %d", tc.mode, time.Now().Unix()))
+			data = []byte(fmt.Sprintf("%s %d", tc.mode, time.Now().Unix()+tc.offsetSeconds))
 		}
 		if err := os.WriteFile(control, data, 0600); err != nil {
 			t.Fatal(err)

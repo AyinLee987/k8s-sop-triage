@@ -6,6 +6,7 @@ Only the verified, local checkout lab is supported. No external services or mode
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import secrets
@@ -31,6 +32,7 @@ ARMS = {
     "T03": "handler",
     "T04": "client_after",
 }
+EXTENDED = {**ARMS, "T05": "server_after", "T06": "rpc_residual"}
 # Integer microseconds. Health and added-delay regions are separated by a deliberately wide dead zone.
 FAST, SLOW = 80_000, 180_000
 
@@ -109,7 +111,8 @@ def bands(sample):
     }
 
 
-def exercise(url, root, repeats):
+def exercise(url, root, repeats, *, extended=False, on_measurement=None):
+    arms = EXTENDED if extended else ARMS
     if type(repeats) is not int or repeats < 1:
         raise ValueError("positive repeat count required")
     if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}", url):
@@ -138,31 +141,34 @@ def exercise(url, root, repeats):
             left.seek(positions[1])
             right.seek(positions[2])
             sample = join(left, right, seen)
-        target = ARMS["T00" if expired else arm]
+        target = arms["T00" if expired else arm]
         if classify(sample) != target or probe.duration_seconds * 1e6 < sample["client"]["total_us"]:
             raise RuntimeError(
                 f"timing mismatch for {target} probe={probe.duration_seconds} client={sample['client']} server={sample['server']}"
             )
+        if on_measurement is not None:
+            on_measurement(sample)
         return sample
 
     observe("T00")
     rows = {}
     for _ in range(repeats):
-        order = list(ARMS)
+        order = list(arms)
         secrets.SystemRandom().shuffle(order)
         for arm in order:
             sample = observe(arm)
             recovery = observe("T00")
-            rows[secrets.token_hex(16)] = {"target": ARMS[arm], "sample": sample, "recovery": recovery}
-    for arm in ("T01", "T02", "T03", "T04"):
+            rows[secrets.token_hex(16)] = {"target": arms[arm], "sample": sample, "recovery": recovery}
+    for arm in list(arms)[1:]:
         observe(arm, expired=True)
-    if len(seen) != 2 * len(rows) + 5:
+    if len(seen) != 2 * len(rows) + len(arms):
         raise ValueError("a measurement was lost")
     return rows
 
 
-def validate(rows):
+def validate(rows, *, extended=False):
     """Recheck the private manifest before export or scoring. Never sent to the investigator."""
+    arms = EXTENDED if extended else ARMS
     counts = Counter()
     for ticket, item in rows.items():
         if (
@@ -171,7 +177,7 @@ def validate(rows):
             or set(item) != {"target", "sample", "recovery"}
         ):
             raise ValueError("invalid private measurement")
-        if item["target"] not in ARMS.values():
+        if item["target"] not in arms.values():
             raise ValueError("unknown delay condition")
         for field, expected in (("sample", item["target"]), ("recovery", "normal")):
             sample = item[field]
@@ -182,13 +188,32 @@ def validate(rows):
             if sample["server"]["total_us"] > sample["client"]["rpc_us"] or classify(sample) != expected:
                 raise ValueError("measurements do not support expected condition or recovery")
         counts[item["target"]] += 1
-    if set(counts) != set(ARMS.values()) or len(set(counts.values())) != 1:
+    if set(counts) != set(arms.values()) or len(set(counts.values())) != 1:
         raise ValueError("incomplete or unbalanced measurements")
 
 
-def export(rows, out):
+def _digest(data):
+    return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def run_summary(rows, extended, trace=None):
+    """Bind the private controls and repeat count to this run, including the protocol version."""
+    arms = EXTENDED if extended else ARMS
+    return {
+        "revision": REVISION,
+        "tasks": len(rows),
+        "transactions": len(rows) * 2 + len(arms),
+        "expired": len(arms) - 1,
+        "recovered": len(rows),
+        "conditions": len(arms),
+        "controls_sha256": _digest(rows),
+        **({"otel_sha256": _digest(trace)} if trace is not None else {}),
+    }
+
+
+def export(rows, out, *, extended=False, trace=None):
     """Private microsecond readings stay separate from the anonymized, quantized observations."""
-    validate(rows)
+    validate(rows, extended=extended)
     out.mkdir(parents=True, exist_ok=False)
     private = out / "local"
     private.mkdir(mode=0o700)
@@ -199,13 +224,9 @@ def export(rows, out):
             json.dumps(bands(row["sample"]), indent=2) + "\n", encoding="utf8"
         )
     (private / "measurements.json").write_text(json.dumps(rows, indent=2) + "\n", encoding="utf8")
-    summary = {
-        "revision": REVISION,
-        "tasks": len(rows),
-        "transactions": len(rows) * 2 + 5,
-        "expired": 4,
-        "recovered": len(rows),
-    }
+    summary = run_summary(rows, extended, trace)
+    if trace is not None:
+        (private / "otel.json").write_text(json.dumps(trace, indent=2) + "\n", encoding="utf8")
     (private / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf8")
     return summary
 
@@ -220,7 +241,13 @@ def main():
     parser.add_argument(
         "--test-overlay", action="store_true", help="also run the Go checks in the temporary copy"
     )
+    parser.add_argument("--extended", action="store_true", help="also inject both late server delays")
+    parser.add_argument(
+        "--trace", action="store_true", help="also require complete upstream OpenTelemetry parent chains"
+    )
     args = parser.parse_args()
+    if args.trace and (args.repeats * 2 + 1) * len(EXTENDED if args.extended else ARMS) * 3 > 4096:
+        parser.error("repeat count exceeds the capacity of the temporary OTLP sink")
     if args.repeats < 1 or args.out.exists() or args.out.is_symlink():
         parser.error("use a positive repeat count and fresh output directory")
     with TemporaryDirectory(prefix="boutique-timing-") as tmp:
@@ -231,9 +258,28 @@ def main():
             from .timing_overlay import run_tests
 
             run_tests(root)
-        with services(root, root / "probe.control", root / "events.jsonl", timed=True) as url:
-            rows = exercise(url, root, args.repeats)
-    print(json.dumps(export(rows, args.out)))
+        capture = trace = None
+        if args.trace:
+            from . import rpc_capture
+
+            rpc_capture.build_sink(root, args.test_overlay)
+            capture = rpc_capture.Capture(root)
+        with services(
+            root, root / "probe.control", root / "events.jsonl", timed=True, traced=args.trace
+        ) as url:
+            rows = exercise(
+                url,
+                root,
+                args.repeats,
+                extended=args.extended,
+                on_measurement=capture.observe if capture else None,
+            )
+        if capture:
+            trace = capture.finish(rows, run_summary(rows, args.extended)["transactions"])
+    summary = export(rows, args.out, extended=args.extended, trace=trace)
+    if capture:
+        summary["paired_orders"] = trace["paired_orders"]
+    print(json.dumps(summary))
 
 
 if __name__ == "__main__":

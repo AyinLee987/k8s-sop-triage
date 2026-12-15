@@ -10,6 +10,7 @@ import json
 import re
 from collections import Counter
 from pathlib import Path
+from statistics import median
 
 from triage.holmes_io import read_response
 
@@ -68,6 +69,85 @@ def investigate(initial, query, plan):
     return {"decision": paths[0] if reason == "identified" else None, "stop": reason, "steps": steps}
 
 
+NATIVE_METRICS = ("place_client", "place_server", "charge_client")
+TITLES = {
+    "normal": "未增加等待",
+    "client_before": "发起支付调用前",
+    "client_after": "支付调用返回后",
+    "server_before": "进入处理函数前",
+    "handler": "处理函数内",
+    "server_after": "处理函数返回后",
+    "rpc_residual": "服务端停止计时后",
+}
+
+
+def _native(trace, private, summary):
+    """Summarize separability at fixed thresholds, never use spans during the lookup comparison."""
+    count = summary["transactions"]
+    if (
+        not isinstance(trace, dict)
+        or set(trace) != {"paired_orders", "spans", "unit", "tickets"}
+        or (trace["paired_orders"], trace["spans"], trace["unit"]) != (count, count * 3, "nanoseconds")
+        or (not isinstance(trace["tickets"], dict) or set(trace["tickets"]) != set(private))
+    ):
+        raise ValueError("incomplete OTel coverage")
+    groups = {}
+    durations = {}
+    for key, pair in trace["tickets"].items():
+        if not isinstance(pair, dict) or set(pair) != {"sample", "recovery"}:
+            raise ValueError("incomplete OTel ticket")
+        for row in pair.values():
+            if (
+                type(row) is not dict
+                or set(row) != set(NATIVE_METRICS)
+                or any(type(v) is not int or not 0 <= v <= 3600_000_000_000 for v in row.values())
+            ):
+                raise ValueError("unexpected span fields or times")
+        values = [pair["sample"][name] for name in NATIVE_METRICS]
+        pattern = " / ".join(
+            "短" if v <= timing.FAST * 1000 else "长" if v >= timing.SLOW * 1000 else "不确定" for v in values
+        )
+        target = private[key]["target"]
+        groups.setdefault(pattern, Counter())[target] += 1
+        durations.setdefault(target, []).append(values)
+    return {
+        "orders": count,
+        "spans": count * 3,
+        "patterns": groups,
+        "medians_ms": {
+            target: [median(v) / 1e6 for v in zip(*group, strict=True)] for target, group in durations.items()
+        },
+    }
+
+
+def native_report(data):
+    lines = [
+        "",
+        "## 只看商城内置追踪",
+        "",
+        f"共核对 {data['orders']} 笔订单、{data['spans']} 段调用，包含预热、恢复和过期控制。下表仅统计出题订单。",
+        "三段依次是前端发起下单、结账服务处理下单、结账服务调用支付。同一条链须满足两个直接父子关系。",
+        "内置追踪没有提供本实验支付端的内部耗时。上面的查询对照另用了分段计时，初始证据也包含处理函数耗时。",
+        "",
+        "| 三段耗时分档 | 在该档出现的实验条件及题数 |",
+        "|---|---|",
+    ]
+    for pattern, conditions in sorted(data["patterns"].items()):
+        names = "、".join(f"{TITLES[k]} × {n}" for k, n in sorted(conditions.items()))
+        lines.append(f"| {pattern} | {names} |")
+    lines += [
+        "",
+        "短为至多 80 毫秒，长为至少 180 毫秒。相同分档不能区分的条件，在其他数据源里仍可能有不同信号。",
+        "",
+        "| 实验条件 | 下单调用端中位数（ms） | 下单服务端中位数（ms） | 支付调用端中位数（ms） |",
+        "|---|---:|---:|---:|",
+    ]
+    for target, values in sorted(data["medians_ms"].items()):
+        lines.append(f"| {TITLES[target]} | " + " | ".join(f"{v:.3f}" for v in values) + " |")
+    lines += ["", "显示为零可能来自计时分辨率。这三段有嵌套，不能相加。"]
+    return lines
+
+
 def replay(root):
     tasks = root / "tasks"
     if tasks.is_symlink() or not tasks.is_dir():
@@ -84,7 +164,13 @@ def replay(root):
 
     # Only after the last decision may we open the private controls.
     private = read_response(root / "local" / "measurements.json")
-    timing.validate(private)
+    summary = read_response(root / "local" / "summary.json")
+    extended = summary.get("conditions") == len(timing.EXTENDED)
+    timing.validate(private, extended=extended)
+    trace_path = root / "local" / "otel.json"
+    trace = read_response(trace_path) if "otel_sha256" in summary or trace_path.exists() else None
+    if summary != timing.run_summary(private, extended, trace):
+        raise ValueError("private measurements do not match this run")
     if set(private) != set(observed) or any(
         timing.bands(row["sample"]) != observed[key] for key, row in private.items()
     ):
@@ -105,7 +191,10 @@ def replay(root):
             stats[outcome] += 1
             stats["queries"] += len(answer["steps"]) - 1
         counts[plan] = dict(stats)
-    return {"n": len(observed), "plans": counts, "traces": predictions}
+    result = {"n": len(observed), "conditions": summary["conditions"], "plans": counts, "traces": predictions}
+    if trace is not None:
+        result["native"] = _native(trace, private, summary)
+    return result
 
 
 def render(result):
@@ -133,7 +222,11 @@ def render(result):
         "",
         "## 同一观测下仍有多少种解释",
         "",
-        "下表按初始信号分组。兼容解释还包括服务端处理后等待和 RPC 未覆盖时间，两者在本轮均未注入。",
+        (
+            "本轮同时注入了服务端处理后等待和服务端计时结束后、发回响应前的等待。每题最多干预一个位置。"
+            if result["conditions"] == len(timing.EXTENDED)
+            else "下表按初始信号分组。兼容解释还包括服务端处理后等待和 RPC 未覆盖时间，两者在本轮均未注入。"
+        ),
         "即使计时差全部落在未覆盖区间，传输、排队、序列化和调度也都可能参与。",
         "",
         "| 初始观测中达到 180 毫秒的区间 | 题数 | 仍相容的位置 |",
@@ -151,6 +244,8 @@ def render(result):
         "没有调用模型、修改既有评分或证明真实事故由某一机制造成。",
         "",
     ]
+    if "native" in result:
+        lines += native_report(result["native"]) + [""]
     return "\n".join(lines)
 
 

@@ -54,7 +54,7 @@ def _start(stack, log, cwd, args, env, marker):
 
 
 @contextmanager
-def services(root: Path, control: Path, events: Path, *, amounts: bool = False, timed: bool = False):
+def services(root: Path, control: Path, events: Path, *, amounts: bool = False, timed: bool = False, traced: bool = False):
     if amounts and timed:
         raise ValueError("use one measurement mode per sandbox")
     # Never inherit cloud credentials, Redis / SQL configuration, HTTP proxies or cluster addresses.
@@ -71,8 +71,15 @@ def services(root: Path, control: Path, events: Path, *, amounts: bool = False, 
                       {**base, **amount_config, **timing}, "ready ")
         deps = "CART CURRENCY PRODUCT_CATALOG SHIPPING EMAIL PAYMENT AD RECOMMENDATION SHOPPING_ASSISTANT"
         links = {f"{name}_SERVICE_ADDR": fake for name in deps.split()}
+        front_trace, checkout_trace = {}, {}
+        if traced:
+            address = _start(stack, root / "rpcsink.log", root,
+                             [root / ("rpcsink" + EXE), root / "spans.jsonl"], base, "ready ")
+            trace = {"ENABLE_TRACING": "1", "COLLECTOR_SERVICE_ADDR": address, "OTEL_BSP_SCHEDULE_DELAY": "80"}
+            front_trace = {**trace, "OTEL_SERVICE_NAME": "frontend"}
+            checkout_trace = {**trace, "OTEL_SERVICE_NAME": "checkoutservice"}
         checkout = _start(stack, root / "checkout.log", root, [root / ("check" + EXE)],
-                          {**sandbox, **links, **timing}, "starting to listen on tcp: .*?")
+                          {**sandbox, **links, **timing, **checkout_trace}, "starting to listen on tcp: .*?")
         front = _start(stack, root / "front.log", root / FRONTEND, [root / ("front" + EXE)],
-                       {**(sandbox if amounts else base), **links, "CHECKOUT_SERVICE_ADDR": checkout}, "ready ")
+                       {**(sandbox if amounts else base), **links, **front_trace, "CHECKOUT_SERVICE_ADDR": checkout}, "ready ")
         yield "http://" + front

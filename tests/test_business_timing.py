@@ -270,7 +270,7 @@ def test_replay_no_private_read_until_decisions(tmp_path, monkeypatch):
     monkeypatch.setattr(review, "read_response", track)
     monkeypatch.setattr(review, "investigate", run)
     result = review.replay(out)
-    assert actions[-1] == "measurements.json" and actions.count("review") == 25
+    assert actions[-2:] == ["measurements.json", "summary.json"] and actions.count("review") == 25
     assert result["plans"]["initial"] == {"correct": 2, "wrong": 0, "abstained": 3, "queries": 0}
     assert result["plans"]["client_first"]["queries"] == 4
     assert result["plans"]["server_first"]["queries"] == 5
@@ -281,3 +281,51 @@ def test_replay_no_private_read_until_decisions(tmp_path, monkeypatch):
     p.write_text(json.dumps(t.bands(duration("client_after"))))
     with pytest.raises(ValueError, match="disagree"):
         review.replay(out)
+
+
+def test_extended_balanced_and_duplicate_import(tmp_path):
+    rows = manifest()
+    for i, target in enumerate(("rpc_residual", "server_after"), 5):
+        rows[f"{i:032x}"] = {"sample": duration(target), "recovery": duration(), "target": target}
+    out = tmp_path / "lab"
+    with pytest.raises(ValueError):
+        t.validate(rows)
+    assert t.export(rows, out, extended=True)["transactions"] == 21
+    result = review.replay(out)
+    assert result["conditions"] == 7 and "服务端计时结束后" in review.render(result)
+    a, b = (result["plans"][name] for name in ("client_first", "server_first"))
+    assert a == b == {"correct": 7, "wrong": 0, "abstained": 0, "queries": 8}
+    for i, (ticket, row) in enumerate(list(rows.items()), 20):
+        key = f"{i:032x}"
+        rows[key] = row
+        (out / "tasks" / (key + ".json")).write_bytes((out / "tasks" / (ticket + ".json")).read_bytes())
+    (out / "local" / "measurements.json").write_text(json.dumps(rows))
+    with pytest.raises(ValueError, match="this run"):
+        review.replay(out)
+
+
+def test_native_trace_comparison_after_lookup(tmp_path):
+    rows = manifest()
+    clean = {m: 100_000 for m in review.NATIVE_METRICS}
+    pairs = {}
+    for key, item in rows.items():
+        c = item["sample"]["client"]
+        observed = {
+            "place_client": c["total_us"] * 1000,
+            "place_server": c["total_us"] * 1000,
+            "charge_client": c["rpc_us"] * 1000,
+        }
+        pairs[key] = {"sample": observed, "recovery": clean}
+    trace = {"paired_orders": 15, "spans": 45, "unit": "nanoseconds", "tickets": pairs}
+    out = tmp_path / "run"
+    t.export(rows, out, trace=trace)
+    result = review.replay(out)
+    assert result["native"]["patterns"]["长 / 长 / 短"] == {"client_before": 1, "client_after": 1}
+    assert result["native"]["medians_ms"]["client_before"] == [201, 201, 1]
+    assert "45 段调用" in review.render(result)
+    pairs[next(iter(rows))]["recovery"]["unknown"] = 1
+    (out / "local" / "otel.json").write_text(json.dumps(trace))
+    with pytest.raises(ValueError, match="this run"):
+        review.replay(out)
+    with pytest.raises(ValueError, match="span fields"):
+        review._native(trace, rows, t.run_summary(rows, False, trace))
