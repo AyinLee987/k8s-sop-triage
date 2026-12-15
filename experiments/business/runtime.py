@@ -12,16 +12,18 @@ from .upstream import CART, CHECKOUT, FRONTEND, local_only
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def build(root: Path, *, timed: bool = False, post_order: bool = False):
+def build(root: Path, *, timed: bool = False, post_order: bool = False, receipts: bool = False):
     if timed and post_order:
         raise ValueError("use one checkout overlay per sandbox")
+    if receipts and not post_order:
+        raise ValueError("receipt capture requires the post-order overlay")
     local_only(root)
     if timed:
         from .timing_overlay import install
         install(root)
     if post_order:
         from .post_order import install
-        install(root)
+        install(root, receipts=receipts)
     for name, src, pkg in (("front", FRONTEND, "."), ("check", CHECKOUT, "."), ("fixture", CHECKOUT, "./fixture")):
         subprocess.run(
             ["go", "build", "-mod=readonly", "-buildvcs=false", "-o", root / (name + EXE), pkg],

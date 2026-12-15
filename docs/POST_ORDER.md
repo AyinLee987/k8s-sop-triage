@@ -34,3 +34,23 @@ python -m pytest tests/test_business_post_order.py tests/test_business_probe.py
 每次运行共十笔，包含基线、三个错误、三次恢复和三次过期验证。每笔只提交一次订单。验证同请求日志、按顺序记录的 RPC、模拟扣款、确认邮件和购物车。出错后只在相同会话追加一次 GET /cart。输出不含原始日志、会话编号、地址或支付字段。对照结果仅用于解释可观察边界，不与 V4 混合。
 
 [探针的字段和触发条件](BUSINESS_PROBE.md) · [Prometheus 规则验证](PROMETHEUS_CHECKS.md)
+
+
+## 支付调用返回错误，模拟入账仍可能完成
+
+加上收据开关，再增加两种发生在同一个支付调用内的故障。整个实验从十笔扩展到十六笔，包含五次恢复和五次过期开关验证。不开启开关时保留原支付处理与输出，不创建收据文件。
+
+~~~powershell
+python -m experiments.business.post_order --source C:/path/to/microservices-demo --receipts
+~~~
+
+| 故障时点 | Charge 对外结果 | HTTP | 购物车行数 | 模拟收据事件 |
+| --- | --- | ---: | ---: | --- |
+| R01 收到调用，执行入账前返回错误 | Unavailable | 500 | 1 | received |
+| R02 确认入账后，返回相同错误 | Unavailable | 500 | 1 | received、posted |
+
+[本地夹具](../experiments/business/overlay/post_order_fixture.go)将 posted 事件追加到独立文件并同步到磁盘，作为**模拟交易生效的定义**。随后 R02 把成功响应换成与 R01 一致的错误。两次都只有一次支付调用。前端同一请求的事件类型、HTTP 状态、购物车和采集到的 RPC 序列完全相同。隐藏收据后，凭这些字段无法判断是否入账。无需也不允许通过重发订单确认。
+
+[校验程序](../experiments/business/post_order.py)用每次请求前的文件位置和请求完成后的新记录核对收据。每笔都使用全新的合成会话，通过先前购物车记录分配的临时编号核实收据归属。支付和邮件 RPC 记录本身没有会话号，归属依据是串行、一次只有一笔请求的隔离采集窗口。重复、错配、缺失和错误顺序都会使本地实验失败。输出不含卡号、金额、会话、原始报错或用户信息。
+
+这个实验用同一个模拟支付服务记账。只有完整覆盖该笔交易的收据窗口，才可以用未发现 posted 来排除入账。截断、乱序、多请求共用会话或者缺失交易标识时应保留未知。线上确认还需要交易系统实际提供的凭据。

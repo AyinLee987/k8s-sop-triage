@@ -20,9 +20,12 @@ from triage.holmes_io import parse_object
 from . import runtime, upstream
 
 ERRORS = {"P01": "shipping quote failure", "P02": "shipping error", "P03": "could not retrieve currencies"}
+RECEIPTS = {"R01": "failed to charge card", "R02": "failed to charge card"}
+FAILURES = {**ERRORS, **RECEIPTS}
+ITEMS_REMAIN = {"P01", "P02", *RECEIPTS}
 
 
-def install(root: Path):
+def install(root: Path, *, receipts=False):
     """Only touch the disposable copy, after upstream.local_only and before compilation."""
     checkout = root / upstream.CHECKOUT
     front = root / upstream.FRONTEND
@@ -48,12 +51,16 @@ def install(root: Path):
     )
     shutil.copyfile(overlay / "post_order_fixture.go", fixture / "post_order_fixture.go")
     shutil.copyfile(overlay / "guard.go", fixture / "guard.go")
+    # Only the interceptor can see the final result after suppressing a successful response.
+    if receipts:
+        upstream._replace(fixture / "main.go", 'f.record("paymentservice.Charge", "", -1, nil)', "")
     # The fixture's working directory is the disposable root, never the project directory.
     upstream._replace(
         fixture / "main.go",
         "srv := grpc.NewServer()",
         'if err := os.Setenv("BOUTIQUE_PROBE_CONTROL", "probe.control"); err != nil {log.Fatal(err)}\n'
-        "\tsrv := grpc.NewServer(grpc.UnaryInterceptor(f.postOrder))",
+        + ("\topenReceipts()\n" if receipts else "")
+        + "\tsrv := grpc.NewServer(grpc.UnaryInterceptor(f.postOrder))",
     )
 
 
@@ -70,7 +77,7 @@ def _rows(path, offset, *, pending=False):
     return [parse_object(line) for line in data.splitlines()]
 
 
-def _frontend(path, offset, case):
+def _frontend_events(path, offset, case):
     deadline = time.monotonic() + 2
     while True:
         rows = [r for r in _rows(path, offset, pending=True) if r.get("http.req.path") == "/cart/checkout"]
@@ -82,7 +89,7 @@ def _frontend(path, offset, case):
     expected = ["request started", "placing order"]
     if case in ("P00", "P03"):
         expected.append("order placed")
-    if case in ERRORS:
+    if case in FAILURES:
         expected.append("request error")
     expected.append("request complete")
     request, session = rows[0].get("http.req.id"), rows[0].get("session")
@@ -97,11 +104,16 @@ def _frontend(path, offset, case):
         )
         or [r.get("message") for r in rows] != expected
         or type(rows[-1].get("http.resp.status")) is not int
-        or rows[-1].get("http.resp.status") != (500 if case in ERRORS else 200)
-        or (case in ERRORS and ERRORS[case] not in rows[-2].get("error", ""))
+        or rows[-1].get("http.resp.status") != (500 if case in FAILURES else 200)
+        or (case in FAILURES and FAILURES[case] not in rows[-2].get("error", ""))
     ):
         raise RuntimeError("checkout log sequence or request identity mismatch")
-    return session, any(r["message"] == "order placed" for r in rows)
+    return session, [r["message"] for r in rows]
+
+
+def _frontend(path, offset, case):
+    session, messages = _frontend_events(path, offset, case)
+    return session, "order placed" in messages
 
 
 def _read_cart(port, session):
@@ -123,7 +135,7 @@ def _read_cart(port, session):
 
 def _verify_rpc(case, records, used):
     """Exact single-session cart reads, original business events and three extra tagged RPCs."""
-    if case not in ("P00", *ERRORS):
+    if case not in ("P00", *FAILURES):
         raise ValueError("unknown control")
     session = records[0].get("session") if records else None
     if type(session) is not int or session <= 0 or session in used:
@@ -148,12 +160,9 @@ def _verify_rpc(case, records, used):
         event("shippingservice.GetQuote", fail=case == "P01"),
     ]
     if case != "P01":
-        expected.extend(
-            [
-                event("paymentservice.Charge", tagged=False),
-                event("shippingservice.ShipOrder", fail=case == "P02"),
-            ]
-        )
+        expected.append(event("paymentservice.Charge", fail=case in RECEIPTS, tagged=False))
+    if case != "P01" and case not in RECEIPTS:
+        expected.append(event("shippingservice.ShipOrder", fail=case == "P02"))
     if case in ("P00", "P03"):
         expected.extend(
             [
@@ -162,14 +171,28 @@ def _verify_rpc(case, records, used):
                 event("currencyservice.GetSupportedCurrencies", fail=case == "P03"),
             ]
         )
-    expected.append(cart(int(case in ("P01", "P02"))))
+    expected.append(cart(int(case in ITEMS_REMAIN)))
     if records != expected or any(type(r.get(k, 0)) is not int for r in records for k in ("session", "lines")):
         raise RuntimeError("unexpected fixture RPC sequence")
     used.add(session)
     return [{k: v for k, v in row.items() if k != "session"} for row in records]
 
 
-def exercise(url: str, control: Path, events: Path) -> dict:
+def _receipts(path, offset, session, case):
+    """Read only the closed interval after this request. Never infer posting from RPC status."""
+    end = path.stat().st_size
+    if type(offset) is not int or not 0 <= offset <= end or case not in ("P00", *FAILURES):
+        raise RuntimeError("invalid capture")
+    rows = [] if end == offset else _rows(path, offset)
+    expected = [] if case == "P01" else ["received"] if case == "R01" else ["received", "posted"]
+    if rows != [{"session": session, "event": val} for val in expected] or any(
+        type(r["session"]) is not int for r in rows
+    ):
+        raise RuntimeError("unexpected receipt sequence or identity")
+    return [r["event"] for r in rows]
+
+
+def exercise(url: str, control: Path, events: Path, *, receipts=False) -> dict:
     host, port = _target(url, sandbox=True)
     front = events.parent / "front.log"
     if (
@@ -181,11 +204,15 @@ def exercise(url: str, control: Path, events: Path) -> dict:
     ):
         raise ValueError("expected a fresh local sandbox")
     used = set()
+    ledger = events.parent / "receipts.jsonl"
+    if receipts and (not ledger.is_file() or ledger.is_symlink() or ledger.stat().st_size):
+        raise ValueError("expected a new receipt capture")
 
     def observe(case):
         fs, rs = front.stat().st_size, events.stat().st_size
+        offset = ledger.stat().st_size if receipts else None
         probe = run_once(url, sandbox=True)
-        failure = case in ERRORS
+        failure = case in FAILURES
         expected = ("failed", "checkout", "unexpected_http", 500) if failure else ("ok", "done", "", 200)
         remaining = "unknown" if failure else "pass"
         if (
@@ -194,10 +221,22 @@ def exercise(url: str, control: Path, events: Path) -> dict:
             or probe.checks != {"cart_contents": "pass", "display_total": remaining, "cart_cleared": remaining}
         ):
             raise RuntimeError("unexpected synthetic checkout observation")
-        session, placed = _frontend(front, fs, case)
-        if failure and _read_cart(port, session) != ([(DEFAULT_PRODUCT, 2)] if case in ("P01", "P02") else []):
+        if receipts:
+            session, messages = _frontend_events(front, fs, case)
+        else:
+            session, placed = _frontend(front, fs, case)
+        if failure and _read_cart(port, session) != ([(DEFAULT_PRODUCT, 2)] if case in ITEMS_REMAIN else []):
             raise RuntimeError("cart contents do not match transaction stage")
-        rpc = _verify_rpc(case, _rows(events, rs), used)
+        records = _rows(events, rs)
+        rpc = _verify_rpc(case, records, used)
+        if receipts:
+            return {
+                "http_status": probe.http_status,
+                "frontend": messages,
+                "cart_lines_after": rpc[-1]["lines"],
+                "rpc": rpc,
+                "receipts": _receipts(ledger, offset, records[0]["session"], case),
+            }
         return {
             "checkout_unconfirmed": probe.checkout_unconfirmed,
             "http_status": probe.http_status,
@@ -217,14 +256,15 @@ def exercise(url: str, control: Path, events: Path) -> dict:
             control.unlink(missing_ok=True)
 
     cases = {"P00": observe("P00")}
-    for key in ERRORS:
+    controls = FAILURES if receipts else ERRORS
+    for key in controls:
         cases[key] = armed(key)
         observe("P00")
         armed(key, expired=True)
-    return {"cases": cases, "orders": len(used), "recoveries": len(ERRORS), "expired_controls": len(ERRORS)}
+    return {"cases": cases, "orders": len(used), "recoveries": len(controls), "expired_controls": len(controls)}
 
 
-def _build(root: Path):
+def _build(root: Path, *, receipts=False):
     """Isolate the toolchain environment and keep build logs out of the JSON report."""
     config = root / "NuGet.Config"
     config.write_text(
@@ -267,10 +307,10 @@ def _build(root: Path):
     )
     code = (
         "from experiments.business.runtime import build; from pathlib import Path; import sys; "
-        "build(Path(sys.argv[1]), post_order=True)"
+        "build(Path(sys.argv[1]), post_order=True, receipts=sys.argv[2] == '1')"
     )
     proc = subprocess.run(
-        [sys.executable, "-B", "-c", code, str(root)],
+        [sys.executable, "-B", "-c", code, str(root), "1" if receipts else "0"],
         cwd=upstream.HERE.parents[1],
         env=env,
         check=False,
@@ -283,19 +323,23 @@ def _build(root: Path):
         raise RuntimeError("offline build failed, check the pinned sources, SDKs and dependency caches")
 
 
-def verify(source: Path) -> dict:
+def verify(source: Path, *, receipts=False) -> dict:
     """Build only from pinned sources and local dependency caches, with no external RPCs."""
     source = Path(source).resolve(strict=True)
     with TemporaryDirectory(prefix="boutique-post-order-") as d:
         root = Path(d).resolve() / "lab"
         upstream.copy_sources(root, source)
-        _build(root)
+        _build(root, receipts=receipts)
         control, events = root / "probe.control", root / "events.jsonl"
         with runtime.services(root, control, events) as url:
-            return exercise(url, control, events)
+            return exercise(url, control, events, receipts=receipts)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, type=Path)
-    print(json.dumps(verify(parser.parse_args().source), indent=2))
+    parser.add_argument(
+        "--receipts", action="store_true", help="compare errors before and after a simulated posting"
+    )
+    args = parser.parse_args()
+    print(json.dumps(verify(args.source, receipts=args.receipts), indent=2))
