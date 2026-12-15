@@ -1,0 +1,129 @@
+"""No live scenario, subprocess, credentials or cluster required."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from scripts import holmes_batch as batch
+from scripts import holmes_pilot as pilot
+from triage import holmes_io
+
+
+@pytest.fixture
+def stub_pilot(tmp_path, monkeypatch):
+    events = []
+    world = SimpleNamespace(ns="test", confirm_since="test")
+    for stage in ("verify_healthy", "inject", "confirm", "reset"):
+        setattr(world, stage, lambda *a, stage=stage: events.append(stage))
+    scenario = {"id": "S01", "symptom": "slow", "answer": {"object": {}, "cause_category": "test"}}
+    monkeypatch.setattr(pilot, "OUT", tmp_path)
+    monkeypatch.setattr(pilot, "load_dotenv", lambda: None)
+    monkeypatch.setattr(pilot, "load_scenarios", lambda **_: [scenario])
+    monkeypatch.setattr(pilot, "make_lifecycle", lambda *_: world)
+    monkeypatch.setattr(pilot, "KubectlRunner", lambda **_: None)
+    monkeypatch.setattr(pilot, "cfg", lambda *_: "unused")
+    monkeypatch.setattr(pilot, "path_cfg", lambda *_: "unused")
+    monkeypatch.setattr(batch, "REPO", tmp_path)
+    return events
+
+
+def simulate(monkeypatch, content, code, calls):
+    def run(cmd, **kwargs):
+        calls.append(1)
+        if code == 124:
+            raise subprocess.TimeoutExpired(cmd, 1)
+        param = "--json-output-file" if "--json-output-file" in cmd else "--out"
+        if content is not None:
+            Path(cmd[cmd.index(param) + 1]).write_text(content, encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, code, b"", b"not for publication")
+
+    monkeypatch.setattr(subprocess, "run", run)
+
+
+@pytest.mark.parametrize(
+    ("content", "status"),
+    [
+        ('{"result":"ok","total_tokens":22}', 0),
+        ('{"result":"old","total_tokens":22}', 7),
+        ("", 0),
+        (None, 0),
+        (None, 124),
+        ('{"result":" "}', 0),
+        ('{"result":"a","result":"b"}', 0),
+        ('{"result":"ok","error":true}', 0),
+        ('{"result":"ok","tool_calls":[null]}', 0),
+        ('{"result":"ok","prompt_tokens":true}', 0),
+    ],
+)
+def test_failed_pilot_always_resets_and_cannot_claim_success(
+    stub_pilot, monkeypatch, tmp_path, content, status, capsys
+):
+    out = tmp_path / "example.json"
+    calls = []
+    simulate(monkeypatch, content, status, calls)
+    monkeypatch.setattr(sys, "argv", ["pilot", "S01", "--out", str(out)])
+    ok = status == 0 and content.startswith('{"result":"ok","total_tokens"') if content else False
+    assert (pilot.main() == 0) == ok
+    assert stub_pilot == ["verify_healthy", "inject", "confirm", "reset"]
+    assert calls == [1]
+    assert "not for publication" not in str(capsys.readouterr())
+    if ok:
+        assert json.loads(out.read_bytes())["frame"] == "prod"
+    if status == 7:
+        record = json.loads(out.read_bytes())
+        assert record["error"] == "holmes_exit" and record["total_tokens"] == 22
+
+
+@pytest.mark.parametrize(
+    ("content", "status", "expected"),
+    [
+        (None, 1, "pilot_exit"),
+        (None, 0, "invalid_output"),
+        (None, 124, "pilot_timeout"),
+        ("{", 0, "invalid_output"),
+        ('{"result":"\\t"}', 0, "missing_answer"),
+        ('{"result":"partial","total_tokens":26}', 1, "pilot_exit"),
+        ('{"result":"ok","total_tokens":25,"tool_calls":[]}', 0, None),
+    ],
+)
+def test_batch_never_grades_failed_process(stub_pilot, monkeypatch, tmp_path, content, status, expected):
+    calls = []
+    simulate(monkeypatch, content, status, calls)
+    row = batch.run_one("S01", tmp_path / "test.json", 2, [])
+    assert row.get("error") == expected
+    assert ("answer" in row) == (expected is None)
+    if status == 1 and content:
+        assert row["total_tokens"] == 26
+    assert "not for publication" not in str(row)
+    assert calls == [1]
+
+
+def test_stale_file_blocks_call_before_cluster_steps(stub_pilot, monkeypatch, tmp_path):
+    out = tmp_path / "old.json"
+    out.write_bytes(b'{"result":"ok"}')
+    calls = []
+    simulate(monkeypatch, None, 0, calls)
+    monkeypatch.setattr(sys, "argv", ["pilot", "S01", "--out", str(out)])
+    with pytest.raises(SystemExit, match="already exists"):
+        pilot.main()
+    assert batch.run_one("S01", out, 2, [])["error"] == "existing_output"
+    assert not calls and not stub_pilot
+    assert out.read_bytes() == b'{"result":"ok"}'
+
+
+def test_failed_replace_leaves_prior_summary_intact(tmp_path, monkeypatch):
+    out = tmp_path / "runs.jsonl"
+    out.write_bytes(b"prior")
+
+    def fail(*_):
+        raise OSError("disk")
+
+    monkeypatch.setattr(holmes_io.os, "replace", fail)
+    with pytest.raises(OSError):
+        holmes_io.write_atomic(out, "next")
+    assert out.read_bytes() == b"prior"
+    assert list(tmp_path.iterdir()) == [out]

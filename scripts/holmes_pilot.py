@@ -18,7 +18,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage import remediate  # noqa: E402
+from triage import holmes_io, remediate  # noqa: E402
 from triage.kube import KubectlRunner  # noqa: E402
 from triage.lifecycle import StepLog, load_noises, load_scenarios, make_lifecycle  # noqa: E402
 from triage.runner import cfg, load_dotenv, path_cfg  # noqa: E402
@@ -146,6 +146,8 @@ def main() -> int:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     json_out = Path(args.out) if args.out else OUT / f"{args.scenario}-{stamp}.json"
     json_out.parent.mkdir(parents=True, exist_ok=True)
+    if json_out.exists() or json_out.is_symlink():
+        sys.exit("output already exists; choose a new --out")
     env = {k: v for k, v in os.environ.items() if k.lower() not in ("http_proxy", "https_proxy", "all_proxy")}
     env.update({
         "KUBECONFIG": path_cfg("DIAG_KUBECONFIG", ".local/diag.kubeconfig"),
@@ -204,17 +206,32 @@ def main() -> int:
         if args.metrics:
             cmd += ["--custom-toolsets", str(toolsets)]
         # stdin must be closed: with an open stdin HolmesGPT can wait for input forever
-        res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=1500, stdin=subprocess.DEVNULL)
-        print(res.stdout[-6000:])
-        if res.returncode:
-            print("stderr:", res.stderr[-3000:])
-        if json_out.exists():   # keep what the agent was told next to what it answered
-            data = json.loads(json_out.read_text(encoding="utf-8"))
-            data.update({"prompt": prompt, "frame": args.frame, "before": first_obs, "metrics": args.metrics, "prompt_version": version})
-            json_out.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        try:
+            res = subprocess.run(cmd, env=env, capture_output=True, timeout=1500, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            print("Holmes timed out. Check usage before retrying.", file=sys.stderr)
+            return 124
+        try:
+            data = holmes_io.read_response(json_out)
+        except (ValueError, OSError, RecursionError):
+            print(f"No valid Holmes result (exit {res.returncode}).", file=sys.stderr)
+            return 1
+        failure = "holmes_exit" if res.returncode else holmes_io.problem(data)
+        if failure:
+            # Keep usage information for inspection, but never grade a failed process.
+            data["error"] = failure
+            data["holmes_exit"] = res.returncode
+        data.update({"prompt": prompt, "frame": args.frame, "before": first_obs, "metrics": args.metrics,
+                     "prompt_version": version})
+        holmes_io.write_atomic(json_out, json.dumps(data, ensure_ascii=False, indent=1, allow_nan=False))
+        if failure:
+            print(f"Holmes failed ({failure}, exit {res.returncode}).", file=sys.stderr)
+            return 1
+        print(data["result"][-6000:])
     finally:
-        print(f"diagnosis wall time {time.monotonic() - started:.0f}s")
+        elapsed = time.monotonic() - started
         lc.reset(sc, log, noises)
+        print(f"diagnosis wall time {elapsed:.0f}s")
     print("answer saved to", json_out)
     print("expected:", json.dumps(sc["answer"]["object"], ensure_ascii=False), sc["answer"]["cause_category"])
     return 0

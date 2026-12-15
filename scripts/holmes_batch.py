@@ -31,7 +31,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage import remediate  # noqa: E402
+from triage import holmes_io, remediate
+from triage.holmes_io import write_atomic  # noqa: E402  # noqa: E402
 from triage.lifecycle import load_noises, load_scenarios  # noqa: E402
 
 
@@ -98,13 +99,6 @@ def read_runs(path: Path) -> list[dict]:
     return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()] if path.exists() else []
 
 
-def write_atomic(path: Path, text: str) -> None:
-    """Two shards may rewrite the merged files at about the same time; a reader never sees half a file."""
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
-
-
 def merge_shards(out_dir: Path, ids: list[str], plan: list[tuple[str, int]]) -> list[dict]:
     """runs.jsonl and summary.md = the union of the shard files, in plan order."""
     by_key = {(r["scenario"], r["repeat"]): r for f in shard_files(out_dir) for r in read_runs(f)}
@@ -118,19 +112,31 @@ def merge_shards(out_dir: Path, ids: list[str], plan: list[tuple[str, int]]) -> 
 def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills: str = "", frame: str = "prod", metrics: bool = False,
             prompt: str = "auto", allow_test: bool = False) -> dict:
     started = time.monotonic()
-    proc = subprocess.run([sys.executable, str(REPO / "scripts" / "holmes_pilot.py"), sc_id,
-                           "--max-steps", str(max_steps), "--out", str(out), "--noise", ",".join(noise_ids),
-                           "--skills", skills, "--frame", frame, "--prompt", prompt, *(["--metrics"] if metrics else []),
-                           *(["--allow-test"] if allow_test else [])],
-                          capture_output=True, text=True, timeout=2400)
-    rec = {"scenario": sc_id, "noise": noise_ids, "exit": proc.returncode, "wall_s": round(time.monotonic() - started),
+    rec = {"scenario": sc_id, "noise": noise_ids, "exit": None, "wall_s": 0,
            "answer_file": str(out.relative_to(REPO))}
-    if proc.returncode or not out.exists():
-        rec["error"] = (proc.stderr or proc.stdout)[-1500:]
-        return rec
-    data = json.loads(out.read_text(encoding="utf-8"))
-    rec.update({k: data.get(k) for k in ("total_tokens", "prompt_tokens", "completion_tokens", "cached_tokens",
-                                         "num_llm_calls", "finish_reason")})
+    if out.exists() or out.is_symlink():
+        return {**rec, "error": "existing_output"}
+    cmd = [sys.executable, str(REPO / "scripts" / "holmes_pilot.py"), sc_id,
+           "--max-steps", str(max_steps), "--out", str(out), "--noise", ",".join(noise_ids),
+           "--skills", skills, "--frame", frame, "--prompt", prompt, *(["--metrics"] if metrics else []),
+           *(["--allow-test"] if allow_test else [])]
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2400)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return {**rec, "error": "pilot_timeout" if isinstance(exc, subprocess.TimeoutExpired) else "pilot_start",
+                "wall_s": round(time.monotonic() - started)}
+    rec.update(exit=proc.returncode, wall_s=round(time.monotonic() - started))
+    try:
+        data = holmes_io.read_response(out)
+    except (ValueError, OSError, RecursionError):
+        return {**rec, "error": "pilot_exit" if proc.returncode else "invalid_output"}
+    for key in ("total_tokens", "prompt_tokens", "completion_tokens", "cached_tokens", "num_llm_calls"):
+        value = data.get(key)
+        rec[key] = value if type(value) is int and value >= 0 else None
+    failure = "pilot_exit" if proc.returncode else holmes_io.problem(data)
+    if failure:
+        return {**rec, "error": failure}
+    rec["finish_reason"] = data.get("finish_reason")
     rec["tool_calls"] = len(data.get("tool_calls") or [])
     # which skills (SOP documents) the agent chose to read
     rec["skills_fetched"] = [str(t.get("description") or "") for t in data.get("tool_calls") or []
@@ -241,11 +247,14 @@ def main() -> int:
               f"{rec['wall_s']} s", flush=True)
         rec.pop("answer", None)  # the full answer stays in the per-run JSON
         runs = [r for r in runs if (r["scenario"], r["repeat"]) != (sc_id, rep)] + [rec]
-        runs_file.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in runs), encoding="utf-8")
+        write_atomic(runs_file, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in runs))
         if shards == 1:
-            (out_dir / "summary.md").write_text(summarise(runs, ids), encoding="utf-8")
+            write_atomic(out_dir / "summary.md", summarise(runs, ids))
         else:
             merge_shards(out_dir, ids, plan)
+        if rec.get("error"):
+            print("Batch stopped. Check cluster state, saved response and usage before resuming.", file=sys.stderr)
+            return 1
     if shards > 1:   # the shard that finishes last leaves the complete union behind
         merge_shards(out_dir, ids, plan)
     summary = out_dir / "summary.md"
