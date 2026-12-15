@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.review_worker import validate_trace
-from triage import symptom_scope
+from triage import catalog_scope, symptom_scope
 from triage.frontend_failures import evidence
 from triage.holmes_io import read_response
 from triage.reviewer import candidate, digest, markdown, packet, propose
@@ -56,7 +56,7 @@ def prepare(src, out):
     share.mkdir()
     private.mkdir()
     index, totals, flags = {}, Counter(), Counter()
-    scope_notes = {}
+    scope_notes, catalog_notes = {}, {}
     for f in files:
         ticket = uuid.uuid4().hex
         raw = read_response(f)
@@ -72,6 +72,12 @@ def prepare(src, out):
             write(folder / "scope.json", view)
         if view["separate"]:
             scope_notes[f.name] = (ticket, note)
+        catalog = catalog_scope.inspect(raw, trace)
+        if catalog:
+            write(folder / "catalog.json", catalog)
+            path_note = catalog_scope.markdown(catalog)
+            catalog_notes[f.name] = (ticket, path_note)
+            note += "\n" + path_note
         write(folder / "review.md", markdown(trace) + ("\n" + note if note else ""))
         reply = propose(task)
         write(folder / "baseline.json", reply)
@@ -90,6 +96,11 @@ def prepare(src, out):
         for name, (ticket, note) in sorted(scope_notes.items()):
             notes.extend([f"## [{name}]({ticket}/review.md)", "", note.replace("## 监控数字", "### 监控数字")])
         write(private / "scope.md", "\n".join(notes))
+    if catalog_notes:
+        notes = ["# 商品推荐调用关系核对", "", "以下为本地源码对照。未改写原报告或历史评分。", ""]
+        for name, (ticket, entry) in sorted(catalog_notes.items()):
+            notes.extend([f"## [{name}]({ticket}/review.md)", "", entry.replace("## 推荐详情", "### 推荐详情")])
+        write(private / "catalog.md", "\n".join(notes))
     write(private / "index.json", index)
     summary = {
         "runs": len(index),
@@ -97,6 +108,7 @@ def prepare(src, out):
         "findings": dict(flags),
         "baseline_edits": sum(entry["baseline_edits"] for entry in index.values()),
         "scope_notes": len(scope_notes),
+        "catalog_notes": len(catalog_notes),
     }
     write(private / "summary.json", summary)
     return summary
