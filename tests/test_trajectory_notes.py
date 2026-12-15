@@ -74,3 +74,33 @@ def test_no_cart_index_without_notes(tmp_path):
     out = tmp_path / "batch"
     assert prepare(src, out)["cart_notes"] == 0
     assert not (out / "local" / "cart.md").exists()
+
+
+def test_failure_timing_and_population_notes_are_local_only(tmp_path):
+    from test_failure_timing import cart, ok, sample_report
+    from test_frontend_failures import SECRET as log_secret
+
+    record = sample_report(cart(), [ok(11, ms=510)])
+    src, out = tmp_path / "trace.json", tmp_path / "out"
+    src.write_text(json.dumps(record), encoding="utf8")
+    summary = prepare(src, out)
+    assert summary["scope_notes"] == summary["timing_notes"] == summary["population_notes"] == 1
+    local = out / "local"
+    (ticket,) = json.loads((local / "index.json").read_bytes())
+    folder = local / ticket
+    draft = json.loads((folder / "timing.json").read_bytes())["draft"]
+    coverage = json.loads((folder / "population.json").read_bytes())
+    assert coverage["unmatched_min"] >= 4
+    review_text = (folder / "review.md").read_text(encoding="utf8")
+    assert draft["proposed_explains"] in review_text
+    for name in ("timing", "population"):
+        listing = (local / (name + ".md")).read_text(encoding="utf8")
+        assert f"## [trace.json]({ticket}/review.md)" in listing
+        assert log_secret not in listing
+    assert json.loads(src.read_bytes()) == record
+    original = packet(review(record), ticket)
+    assert original == json.loads((out / "packets" / (ticket + ".json")).read_bytes())
+    assert candidate(record, original, propose(original)) == json.loads(
+        (folder / "candidate.json").read_bytes()
+    )
+    assert "proposed_explains" not in json.dumps(original) and "unmatched_min" not in json.dumps(original)
