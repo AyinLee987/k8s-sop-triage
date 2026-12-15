@@ -2,25 +2,23 @@
 
 import re
 
-SERVICES = frozenset(
-    [
-        "frontend",
-        "checkoutservice",
-        "recommendationservice",
-        "cartservice",
-        "redis-cart",
-        "productcatalogservice",
-        "currencyservice",
-        "adservice",
-        "shippingservice",
-        "paymentservice",
-        "emailservice",
-        "loadgenerator",
-        "promo-feed-sync",
-        "catalog-crawler",
-        "uptime-checker",
-    ]
+# Keep the reset order stable. Ambient workloads are never remediation targets.
+BOUTIQUE_DEPLOYMENTS = (
+    "adservice",
+    "cartservice",
+    "checkoutservice",
+    "currencyservice",
+    "emailservice",
+    "frontend",
+    "loadgenerator",
+    "paymentservice",
+    "productcatalogservice",
+    "recommendationservice",
+    "redis-cart",
+    "shippingservice",
 )
+AMBIENT_DEPLOYMENTS = ("promo-feed-sync", "uptime-checker", "catalog-crawler")
+SERVICES = frozenset(BOUTIQUE_DEPLOYMENTS + AMBIENT_DEPLOYMENTS)
 MECHANISMS = {"app", "cpu", "network", "config", "unknown"}
 
 

@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 from statistics import median
 
-from triage.lifecycle import BOUTIQUE_DEPLOYMENTS
+from triage.boutique import BOUTIQUE_DEPLOYMENTS
 
 NS = "boutique"
 TARGETS = [d for d in BOUTIQUE_DEPLOYMENTS if d != "loadgenerator"]   # the load generator is the "users"; leave it alone

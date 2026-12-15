@@ -14,6 +14,8 @@ from pathlib import Path
 
 import yaml
 
+from triage.boutique import AMBIENT_DEPLOYMENTS, BOUTIQUE_DEPLOYMENTS
+
 REPO = Path(__file__).resolve().parent.parent
 SCENARIO_FILE = REPO / "scenarios" / "scenarios.yaml"
 BOUTIQUE_FILE = REPO / "scenarios" / "boutique.yaml"  # Online Boutique scenarios (app: boutique); never part of "handwritten"
@@ -373,15 +375,9 @@ class Lifecycle:
         return count
 
 
-BOUTIQUE_DEPLOYMENTS = ("adservice", "cartservice", "checkoutservice", "currencyservice", "emailservice", "frontend",
-                        "loadgenerator", "paymentservice", "productcatalogservice", "recommendationservice",
-                        "redis-cart", "shippingservice")
-
-
 # Fourth bank: background workloads that run in the namespace during every bank-4 run (docs/V4.md). Removed before runs
 # of the older banks, which were measured without them.
 AMBIENT_MANIFEST = REPO / "boutique" / "ambient-v4.yaml"
-AMBIENT_DEPLOYMENTS = ("promo-feed-sync", "uptime-checker", "catalog-crawler")
 
 
 class BoutiqueLifecycle(Lifecycle):
