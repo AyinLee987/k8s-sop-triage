@@ -13,7 +13,7 @@ the route "holmes-triage" (monitoring/kps-values.yaml: the Online Boutique user-
      firing again after a short gap - is attached to it and starts nothing; so is any alert while an investigation
      runs. Ignore replays of explicitly resolved keys. Each remaining notification carries the whole state of its
      Alertmanager group, so an alert of the incident that is no longer in it as firing counts as resolved.
-  3. The investigation: what users saw in the last 150 s, from the frontend's logs with the read-only account
+  3. The investigation: sample frontend logs starting 150 s before collection, including the wait for orders
      (triage.remediate.observe, as the fourth bank measures it before its question); the fourth bank's prompt with
      the alerts in place of the user's complaint; POST to HolmesGPT's /api/chat with holmes/prompts/system-v3.md as
      additional_system_prompt.
@@ -297,12 +297,29 @@ def usage(resp: dict) -> dict:
     return out
 
 
+def _observation_text(rec: dict) -> str:
+    """The initial lookback and investigation runtime are not the measurement duration."""
+    # Pilot records call the pre-investigation observation "before". Never mix two samples.
+    obs = rec.get("observed", rec.get("before"))
+    if not isinstance(obs, dict) or not obs:
+        return "未取得用户侧观测。"
+    if not obs.get("observation_error"):
+        seconds = obs.get("seconds")
+        if type(seconds) not in (int, float) or not 1 <= seconds < 2**63:
+            return "监控窗口时长缺失或无效，无法核对用户侧情况。"
+        if type(obs.get("requests")) is not int or obs["requests"] < 0:
+            return "监控观测不完整，无法核对用户侧情况。"
+    try:
+        return remediate.describe(obs, checkout=True)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return "监控观测不完整，无法核对用户侧情况。"
+
+
 def render_report(rec: dict) -> str:
     lines = [f"# 告警排障 {rec['incident']}", "",
              f"- 集群：{rec['cluster']}，命名空间 {rec['namespace']}",
              "- 告警：", *("  " + line for line in describe_alerts(rec["alerts"]).splitlines())]
-    if rec.get("observed"):
-        lines.append(f"- 排查前 {OBSERVE_SECONDS} 秒的用户侧情况：{remediate.describe(rec['observed'], checkout=True)}")
+    lines.append(f"- **排查前的用户侧情况**　{_observation_text(rec)}")
     u = rec.get("usage") or {}
     spent = (f"，token {u['total_tokens']:,}（约 {u['cny_estimate']} 元）" if u.get("total_tokens") else "")
     if rec.get("record_only"):
