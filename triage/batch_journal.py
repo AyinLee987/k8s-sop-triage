@@ -23,6 +23,31 @@ def _filename(row):
     return f"{row['scenario']}-r{row['repeat']}.json"
 
 
+def _record_repeats(config, requested, rows, *, resumed):
+    """Retain the largest requested repeat count independently of the pilot start cap."""
+    if requested is None:
+        return False
+    previous = config.get("planned_repeats", 0)
+    observed = [row["repeat"] for row in rows] + [rep for _, rep, _ in config["tickets"].values()]
+    if "planned_repeats" in config:
+        observed.append(previous)
+    if any(type(n) is not int or n < 1 for n in [requested, *observed]):
+        raise SystemExit("invalid batch repeat target")
+    if type(config.get("prior_plan_unknown", False)) is not bool:
+        raise SystemExit("invalid batch plan history")
+    high = max(observed, default=0)
+    if previous and high > previous:
+        raise SystemExit("registered run exceeds saved repeat target")
+    if previous >= requested:
+        return False
+    if (resumed and not previous) or config["legacy"]:
+        # Earlier versions did not save intent. A prior ticket without an
+        # index row still proves at least that many repeats were requested.
+        config["prior_plan_unknown"] = True
+    config["planned_repeats"] = max(requested, high)
+    return True
+
+
 @contextmanager
 def lock(folder: Path, name: str, *, wait: float = 0):
     """Hold an OS lock, released even after process death. The lock file is never replaced."""
@@ -247,6 +272,7 @@ class Journal:
         *,
         accept_legacy=False,
         retry_jobs=None,
+        planned_repeats: int | None = None,
     ):
         """False permits only a summary of records from before journaling was introduced."""
         if self.starts.is_symlink() or self.manifest.is_symlink():
@@ -262,14 +288,16 @@ class Journal:
             if retry_jobs is not None:
                 self.require_retry(retry_jobs, existing)
             old = previous["max_starts"]
-            if limit is None or limit == old:
-                return True
-            if old is not None and limit < old:
+            if old is not None and limit is not None and limit < old:
                 raise SystemExit("conflicting batch limit; use the saved limit or an explicit increase")
+            expanded = _record_repeats(previous, planned_repeats, existing, resumed=True)
+            if not expanded and (limit is None or limit == old):
+                return True
             if retry_jobs is None:
-                # The cap is shared. Check pending publications on every shard before changing it.
+                # Verify pending publications on all shards before changing the target or the cap.
                 self._ready_keys(previous, existing)
-            previous["max_starts"] = limit
+            if limit is not None:
+                previous["max_starts"] = limit
             config = previous
         else:
             if retry_jobs is not None:
@@ -301,6 +329,7 @@ class Journal:
                 "tickets": {},
                 "max_starts": limit,
             }
+            _record_repeats(config, planned_repeats, existing, resumed=False)
         write_atomic(self.manifest, json.dumps(config, indent=2) + "\n")
         return True
 

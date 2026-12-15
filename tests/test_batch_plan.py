@@ -1,0 +1,140 @@
+"""Logical batch coverage is independent of the number of pilot starts."""
+
+import json
+import sys
+
+import pytest
+
+from scripts import holmes_batch as batch
+from triage.batch_journal import Journal
+
+
+@pytest.fixture
+def lab(tmp_path, monkeypatch):
+    monkeypatch.setattr(batch, "REPO", tmp_path)
+    monkeypatch.setenv("ADMIN_CONTEXT", "test")
+    monkeypatch.setenv("LLM_MODEL", "test")
+    monkeypatch.setattr(batch, "load_scenarios", lambda **_: [{"id": s, "answer": {}} for s in ("X", "Y")])
+    monkeypatch.setattr(batch, "grade", lambda *_: {"auto_correct": False})
+    calls = []
+
+    def launch(*args, fail=False):
+        def run(sid, out, *_, **kwargs):
+            calls.append(out.name)
+            if fail:
+                return dict(scenario=sid, exit=1, error="pilot_exit", wall_s=1)
+            out.write_text('{"result":"synthetic"}', encoding="utf8")
+            return dict(scenario=sid, exit=0, wall_s=1, tool_calls=0)
+
+        monkeypatch.setattr(batch, "run_one", run)
+        monkeypatch.setattr(sys, "argv", ["batch", "--tag", "unit", "--scenarios", "X", "--repeats", "1", *args])
+        return batch.main()
+
+    folder = tmp_path / "results/holmes_batch/unit"
+    return launch, Journal(folder), calls, lambda: (folder / "summary.md").read_text(encoding="utf8")
+
+
+def config(journal):
+    return json.loads(journal.manifest.read_bytes())
+
+
+@pytest.mark.parametrize("cap", [(), ("--max-starts", "1")])
+def test_larger_target_without_a_budget_increase_and_shorter_resume(lab, cap):
+    run, journal, calls, summary = lab
+    assert run("--max-starts", "1") == 0
+    with pytest.raises(SystemExit, match="limit reached"):
+        run("--repeats", "3", *cap)
+    plan = config(journal)
+    assert plan["planned_repeats"] == 3 and plan["max_starts"] == 1
+    assert "planned_repeats" not in plan["plan"] and "prior_plan_unknown" not in plan
+    assert "1/3 planned runs" in summary()
+    assert run("--max-starts", "3") == 0
+    assert config(journal)["planned_repeats"] == 3 and calls == ["X-r1.json"]
+    assert run("--repeats", "3") == 0
+    assert calls == ["X-r1.json", "X-r2.json", "X-r3.json"] and "3/3 planned runs" in summary()
+
+
+def test_shard_completion_does_not_imply_batch_completion(lab):
+    run, _, calls, summary = lab
+    assert run("--scenarios", "X,Y", "--shard", "2/2") == 0
+    assert calls == ["X-r1.json"] and "1/2 planned runs" in summary()
+    assert run("--scenarios", "X,Y", "--shard", "1/2") == 0
+    assert calls == ["X-r1.json", "Y-r1.json"] and "2/2 planned runs" in summary()
+
+
+def test_retry_replaces_a_failure_without_counting_an_extra_job(lab):
+    run, journal, calls, summary = lab
+    assert run("--max-starts", "1", fail=True) == 1
+    assert "0/1 planned runs" in summary()
+    assert run("--max-starts", "2", "--retry-failed") == 0
+    assert len(config(journal)["tickets"]) == len(calls) == 2
+    assert "1/1 planned runs" in summary()
+
+
+def test_bad_retry_or_limit_or_plan_cannot_extend_the_goal(lab):
+    run, journal, calls, _ = lab
+    assert run("--max-starts", "2") == 0
+    snapshot = journal.manifest.read_bytes()
+    for args in [("--max-starts", "1"), ("--retry-failed", "--max-starts", "3"), ("--max-steps", "1")]:
+        with pytest.raises(SystemExit):
+            run("--repeats", "3", *args)
+        assert journal.manifest.read_bytes() == snapshot
+    assert len(calls) == 1
+
+
+def test_pending_later_repeat_cannot_be_dropped_while_raising_the_cap(lab, monkeypatch):
+    run, journal, calls, _ = lab
+    stage = Journal.stage
+
+    def stop_after_second(self, shard, row, answer):
+        stage(self, shard, row, answer)
+        if row["repeat"] == 2:
+            raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Journal, "stage", stop_after_second)
+        with pytest.raises(KeyboardInterrupt):
+            run("--repeats", "2", "--max-starts", "2")
+    before = journal.manifest.read_bytes()
+    with pytest.raises((SystemExit, ValueError), match="pending"):
+        run("--max-starts", "3")
+    assert journal.manifest.read_bytes() == before
+    assert run("--repeats", "2") == 0 and len(calls) == 2
+
+
+def test_prior_target_is_unknown_even_after_a_successful_resume(lab):
+    run, journal, _, summary = lab
+    assert run("--max-starts", "2") == 0
+    old = config(journal)
+    old.pop("planned_repeats")
+    journal.manifest.write_text(json.dumps(old), encoding="utf8")
+    journal.reserve(("X", 2), "test", False)  # No row yet, but a second repeat was previously attempted.
+    assert run() == 0
+    saved = config(journal)
+    assert saved["planned_repeats"] == 2 and saved["prior_plan_unknown"] is True
+    assert "1/2 planned runs" in summary() and "original repeat target is unknown" in summary()
+    assert run("--repeats", "2", "--retry-failed", "--max-starts", "3") == 0
+    assert "2/2 planned runs" in summary() and config(journal)["prior_plan_unknown"] is True
+
+
+def test_adopting_old_results_only_establishes_a_lower_bound(lab):
+    _, journal, _, _ = lab
+    old = [{"scenario": "X", "repeat": 1, "error": "pilot_exit"}]
+    with journal.exclusive(1):
+        journal.configure({"ids": ["X"]}, old, 3, planned_repeats=2, accept_legacy=True)
+    assert config(journal)["prior_plan_unknown"] is True
+    assert config(journal)["planned_repeats"] == 2
+
+
+@pytest.mark.parametrize("value", [0, -1, False, "1", 1.0])
+def test_bad_target_cannot_be_written_or_upgraded_silently(lab, value):
+    run, journal, calls, _ = lab
+    with journal.exclusive(1), pytest.raises(SystemExit):
+        journal.configure({"ids": ["X"]}, [], 2, planned_repeats=value)
+    assert not journal.manifest.exists()
+    assert run("--max-starts", "1") == 0
+    corrupt = json.dumps({**config(journal), "planned_repeats": value}).encode()
+    journal.manifest.write_bytes(corrupt)
+    with pytest.raises(SystemExit):
+        run("--max-starts", "2", "--repeats", "2")
+    assert journal.manifest.read_bytes() == corrupt and len(calls) == 1

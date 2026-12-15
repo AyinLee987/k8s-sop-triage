@@ -219,6 +219,27 @@ def _usage_lines(runs, journal):
                          "Check provider records for actual charges.")]
 
 
+def _coverage(runs, journal):
+    """Count distinct indexed successes against the shared plan."""
+    if journal is None:
+        return "Plan coverage unknown without a registered repeat target."
+    try:
+        config = holmes_io.read_response(journal.manifest)
+        repeats = config.get("planned_repeats")
+        ids = set(config["plan"]["ids"])
+        if type(repeats) is not int or repeats < 1 or not ids:
+            return "Plan coverage unknown without a registered repeat target."
+        jobs = {(r["scenario"], r["repeat"]) for r in runs if not r.get("error")}
+        if any(sid not in ids or type(rep) is not int or not 1 <= rep <= repeats for sid, rep in jobs):
+            return "Plan coverage unavailable. Check indexed jobs against the saved plan."
+    except (KeyError, TypeError, ValueError, OSError, RecursionError):
+        return "Plan coverage unavailable. Check the batch journal."
+    text = f"The index contains successes for {len(jobs)}/{len(ids) * repeats} planned runs across all shards."
+    if config.get("prior_plan_unknown") or config.get("legacy"):
+        text += " The original repeat target is unknown. The plan shown is a lower bound."
+    return text
+
+
 def summarise(runs: list[dict], scenarios: dict, *, journal=None) -> str:
     def fmt(xs):
         return f"{statistics.mean(xs):.0f} / {min(xs)}-{max(xs)}" if xs else "-"
@@ -247,6 +268,7 @@ def summarise(runs: list[dict], scenarios: dict, *, journal=None) -> str:
     ok_all = [r for r in runs if not r.get("error")]
     total = sum(1 for r in ok_all if r["grade"]["auto_correct"])
     lines += ["", f"Runs: {len(ok_all)} finished, {len(runs) - len(ok_all)} failed. Auto-grade (keyword match, needs a human read): {total}/{len(ok_all)} correct.",
+              _coverage(runs, journal),
               "A scenario is stable when all its runs agree (all correct or all wrong)."]
     return "\n".join(lines + _usage_lines(runs, journal)) + "\n"
 
@@ -337,11 +359,20 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
                     sys.exit("result belongs to another shard")
                 existing.append(row)
                 seen.add(key)
+        # A staged answer may be absent from the index. Reject a shorter
+        # invocation that cannot publish it before changing any shared limits.
+        pending = journal.directory / f"ready-{shard}.json"
+        if pending.is_file():
+            row = holmes_io.read_response(pending).get("row")
+            if (not isinstance(row, dict) or not isinstance(row.get("scenario"), str)
+                    or type(row.get("repeat")) is not int or (row["scenario"], row["repeat"]) not in mine):
+                sys.exit("restore the original repeat count to include the pending result")
         # The CLI settings and scenario order determine which worker owns each run.
         settings = {k: getattr(args, k) for k in ("frame","metrics","skills","prompt","max_steps","noise")}
         settings.update(ids=ids, shards=shards, **fingerprints,
                         log_window_mode=log_precision.MODE if args.log_window_ms else "upstream")
         if not journal.configure(settings, existing, args.max_starts, accept_legacy=args.accept_legacy,
+                                 planned_repeats=args.repeats,
                                  retry_jobs=mine if args.retry_failed else None):
             print("Historical summary only. Legacy results have not been verified.")
             print(summarise(existing, ids))
