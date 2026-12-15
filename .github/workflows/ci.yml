@@ -40,12 +40,7 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: pip install -r requirements.txt
-      # The tests read config from the environment and .env; the example file has placeholder values only
-      # (no real key). Exported as well, because a few tests reload config after .env has been consumed.
-      - name: Test config from .env.example
-        run: |
-          cp .env.example .env
-          grep -vE '^\s*(#|$)' .env.example >> "$GITHUB_ENV"
+      - run: cp .env.example .env
       - run: python -m pytest
 
   image:

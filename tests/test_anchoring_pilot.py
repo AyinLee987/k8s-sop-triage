@@ -51,6 +51,12 @@ def test_test_scenarios_are_refused(monkeypatch):
     assert "CT08" in str(e.value) and "CV05" not in str(e.value)
 
 
+@pytest.fixture(autouse=True)
+def simulated_lab(tmp_path, monkeypatch):
+    # Calls to run_one bypass main() and its dotenv loader. Never depend on a developer's lab.
+    monkeypatch.setenv("LAB_K8S_DIR", str(tmp_path))
+
+
 @pytest.mark.parametrize("verdict,calls", [("accept", 1), ("reinvestigate", 2)])
 def test_review_flow_on_a_simulated_cluster(tmp_path, monkeypatch, verdict, calls):
     asked, reviews = [], []
