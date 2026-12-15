@@ -140,6 +140,29 @@ def _patch(original):
     return None
 
 
+def _alternative_splits(fixed, changes):
+    """Can a phrase connect two distinct entries in an equally valid v4 list?
+
+    Use the parser and schema, independent of the language or connector. Each
+    pair is tested separately after the other punctuation edits are held fixed.
+    Offsets in changes refer to the original body before the added backslashes.
+    """
+    if changes[0]["old"] != '"':
+        return []
+    ambiguous = []
+    for i in range(0, len(changes), 2):
+        start = changes[i]["offset"] + i
+        stop = changes[i + 1]["offset"] + i + 1
+        split = fixed[:start] + '","' + fixed[stop + 2 :]
+        try:
+            alternative = parse_object(split)
+        except ValueError:
+            continue
+        if _v4(alternative):
+            ambiguous.append(i // 2 + 1)
+    return ambiguous
+
+
 def suggest(text):
     """Only a reversible punctuation diff and counts leave this function, never free text."""
     if not isinstance(text, str) or len(text) > 131072:
@@ -160,6 +183,9 @@ def suggest(text):
         if not result:
             return None
         fixed, changes = result
+        splits = _alternative_splits(fixed, changes)
+        if splits and 2 * len(splits) == len(changes):
+            return None  # no independent punctuation error supports the escape hypothesis
         block, status = diagnosis_block(fixed)
         if status != "complete":
             return None
@@ -178,6 +204,7 @@ def suggest(text):
             return None
         return {
             "kind": "embedded_quotes" if changes[0]["old"] == '"' else "early_close",
+            "alternative_splits": splits,
             "answer_sha256": sha256(text.encode()).hexdigest(),
             "body_sha256": sha256(fixed.encode()).hexdigest(),
             "body_start": span.body_start,
@@ -207,6 +234,13 @@ def markdown(note):
         "建议仅涉及标点。以下位置均从原始回答的第 1 行、第 1 列起算，按 Unicode 字符计。",
         "",
     ]
+    if note.get("alternative_splits"):
+        pairs = "、".join(str(pair) for pair in note["alternative_splits"])
+        lines += [
+            f"**需人工区分**　按下列引号从前到后配对，第 {pairs} 对也可以分出两条独立记录。"
+            "以下仅展示统一转义的假设，另一种分项方式也符合格式。请核对原意后再判断条数。",
+            "",
+        ]
     for change in note["changes"]:
         action = {
             '"': "在正文双引号前添加转义符",

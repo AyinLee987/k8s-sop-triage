@@ -109,7 +109,7 @@ def test_one_ambiguous_pair_invalidates_all_edits_including_earlier_ones(positio
     ],
 )
 def test_ordinary_terms_round_trip_even_if_they_contain_connector_substrings(term):
-    data = report(f'标出"{term}"文字')
+    data = dict(report(), explanation=f'标出"{term}"文字')
     text = broken(data)
     note = suggest(text)
     assert note["kind"] == "embedded_quotes"
@@ -121,7 +121,22 @@ def test_ordinary_terms_round_trip_even_if_they_contain_connector_substrings(ter
 
 
 def test_already_escaped_conjunctions_do_not_block_an_independent_repair():
-    text = fenced(report('这里的"和"已转义', '标出"详细术语"文字'))
+    text = fenced(dict(report('这里的"和"已转义'), explanation='标出"详细术语"文字'))
     assert suggest(text) is None
     mixed = text.replace(r"\"详细术语\"", '"详细术语"')
     assert len(suggest(mixed)["changes"]) == 2
+
+
+@pytest.mark.parametrize("phrase", ["未收入词表的连接词", "Part 5", "remark", "名称 2 / 字段 3"])
+def test_list_only_edit_has_an_equally_valid_split_for_any_language(phrase):
+    assert suggest(broken(report(f'甲项"{phrase}"乙项'))) is None
+
+
+def test_independent_scalar_edit_preserves_alternate_list_boundaries():
+    from triage.diagnosis_draft import markdown
+
+    data = dict(report('甲项"特殊分隔词"乙项', '前项"extra"后项'), explanation='标出"字段"名称')
+    note = suggest(broken(data))
+    assert note["alternative_splits"] == [1, 2]
+    assert "第 1、2 对" in markdown(note)
+    assert "特殊分隔词" not in markdown(note)
