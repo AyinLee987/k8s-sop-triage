@@ -61,6 +61,7 @@ _NOTE_HEADERS = {
     ),
     "status": ("检索 500 时命中了哪些字段", "复核已显示的行。字段限定只是一项可选建议，不自动重查。"),
     "coverage": ("排除服务时的日志覆盖范围", "只核对具体查询的显示范围，不推断其他日志是否有错。"),
+    "wording": ("局部文字修订草稿", "仅列替换位置和依据，原文对照由本地预览命令单独生成。"),
     "series": ("下单耗时中位数复核", "只复算报告自身列出的数字，不判断原始请求是否配对正确。"),
     "syntax": ("可核对的标点修正", "下列报告未通过原始格式验证，仅在内存中验证修正建议。"),
 }
@@ -68,7 +69,7 @@ _NOTE_HEADERS = {
 
 def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=None):
     """Keep diagnostics outside the anonymous packet and the baseline decision."""
-    from triage import review_notes
+    from triage import review_notes, wording
 
     sections = [markdown(trace)]
 
@@ -81,7 +82,9 @@ def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=No
         if summarize:
             groups[kind][source] = (folder.name, text)
 
-    for name, note in review_notes.collect(raw, trace).items():
+    notes = review_notes.collect(raw, trace)
+    matrix = cross = None
+    for name, note in notes.items():
         if note:
             add(name, note, review_notes.RENDER[name], summarize=name != "scope" or bool(note["separate"]))
     if sample is not None or sample_dir is not None:
@@ -90,7 +93,11 @@ def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=No
         result = sample_match.restore(sample_dir, raw) if sample_dir else sample_match.diagnose(raw, sample)
         add("sample", result, sample_match.markdown)
         if "matrix" in result:
-            add("cross", checkout_cross.inspect(raw, trace, result["matrix"]), checkout_cross.markdown)
+            matrix = result["matrix"]
+            cross = checkout_cross.inspect(raw, trace, matrix)
+            add("cross", cross, checkout_cross.markdown)
+    draft = wording.plan(raw, trace, notes["series"], notes["coverage"], cross, matrix=matrix)
+    add("wording", draft, wording.markdown)
     write(folder / "review.md", "\n".join(sections))
 
 
