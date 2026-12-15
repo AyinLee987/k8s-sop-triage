@@ -1,5 +1,6 @@
 """Disposable process group for the three upstream services and simulated dependencies."""
 from contextlib import ExitStack, contextmanager
+import json
 import os
 from pathlib import Path
 import re
@@ -13,12 +14,15 @@ from .upstream import CART, CHECKOUT, FRONTEND, local_only
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def build(root: Path, *, timed=False, post_order=False, receipts=False, cart_trial=False):
-    if sum((bool(timed), bool(post_order), bool(cart_trial))) > 1:
+def build(root: Path, *, timed=False, post_order=False, receipts=False, cart_trial=False, refusal_gate=False):
+    if sum((bool(timed), bool(post_order), bool(cart_trial), bool(refusal_gate))) > 1:
         raise ValueError("use one checkout overlay per sandbox")
     if receipts and not post_order:
         raise ValueError("receipt capture requires the post-order overlay")
     local_only(root)
+    if refusal_gate:
+        from .refusal import install
+        install(root)
     if cart_trial:
         from .cart_commit import install
         install(root)
@@ -40,7 +44,7 @@ def build(root: Path, *, timed=False, post_order=False, receipts=False, cart_tri
     )
 
 
-def offline_build(root: Path, *, post_order=False, receipts=False, cart_trial=False):
+def offline_build(root: Path, *, post_order=False, receipts=False, cart_trial=False, refusal_gate=False):
     """Isolate the toolchain environment and keep build logs out of the JSON report."""
     config = root / "NuGet.Config"
     config.write_text(
@@ -82,11 +86,12 @@ def offline_build(root: Path, *, post_order=False, receipts=False, cart_trial=Fa
         DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="true",
     )
     code = (
-        "from experiments.business.runtime import build; from pathlib import Path; import sys; "
-        "build(Path(sys.argv[1]), post_order=sys.argv[2] == '1', receipts=sys.argv[3] == '1', cart_trial=sys.argv[4] == '1')"
+        "from experiments.business.runtime import build; from pathlib import Path; import json, sys; "
+        "build(Path(sys.argv[1]), **json.loads(sys.argv[2]))"
     )
+    options = dict(post_order=post_order, receipts=receipts, cart_trial=cart_trial, refusal_gate=refusal_gate)
     proc = subprocess.run(
-        [sys.executable, "-B", "-c", code, str(root), str(int(post_order)), str(int(receipts)), str(int(cart_trial))],
+        [sys.executable, "-B", "-c", code, str(root), json.dumps(options)],
         cwd=Path(__file__).resolve().parents[2],
         env=env,
         check=False,

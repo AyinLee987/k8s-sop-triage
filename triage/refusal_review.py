@@ -1,0 +1,115 @@
+"""Evidence boundary for concurrent checkout waves.
+
+Each comparison still has one rejected order and three successful ones.
+A threshold crossing can be observed without identifying the mechanism.
+Remaining slow does not mean that no time was saved.
+"""
+
+from __future__ import annotations
+
+
+def _band(values, scale=1):
+    if any(type(v) is not int or v < 0 for v in values):
+        raise ValueError("expected nonnegative integer durations")
+    if min(values) >= 180 * scale:
+        return "long"
+    if max(values) <= 80 * scale:
+        return "short"
+    return "indeterminate"
+
+
+def _wave(data, *, slot=False):
+    fields = {"rejected_ms", "ok_ms"}
+    if slot:
+        fields.add("slot_us")
+    if type(data) is not dict or data.keys() != fields:
+        raise ValueError("expected only anonymous wave measurements")
+    for key in fields - {"rejected_ms"}:
+        if type(data[key]) is not list or len(data[key]) != 3:
+            raise ValueError("expected three aligned measurements")
+    rejected = _band([data["rejected_ms"]])
+    successful = _band(data["ok_ms"])
+    waiting = "unobserved"
+    if slot:
+        waiting = _band(data["slot_us"], 1000)
+        # The enclosing measurement is only available to whole milliseconds.
+        if any(us // 1000 > ms for us, ms in zip(data["slot_us"], data["ok_ms"], strict=True)):
+            raise ValueError("slot duration exceeds its enclosing request")
+    return rejected, successful, waiting
+
+
+def assess(base, *, short_refusal=None, short_other=None, short_both=None, slot=False) -> dict:
+    """Return one conservative finding and at most one next measurement.
+
+    'effect' describes only the comparison against short_refusal. The interventions
+    must change only their specified delays, on otherwise comparable traffic.
+    'other_only' means that shortening the independent wait alone sufficed and
+    no long slot wait was seen. It cannot establish zero contribution in ms.
+    'masked_by_parallel_wait' concerns recovery across the slow/fast thresholds.
+    'next' requests a comparison or the aligned slot measurements for this baseline.
+    """
+    if type(slot) is not bool:
+        raise ValueError("slot must be a boolean")
+    rejected, successful, waiting = _wave(base, slot=slot)
+    comparisons = {
+        "short_refusal": short_refusal,
+        "short_other": short_other,
+        "short_both": short_both,
+    }
+    # Validate every supplied observation, even when an earlier result would suffice.
+    seen = {key: _wave(wave)[:2] for key, wave in comparisons.items() if wave is not None}
+    effect = "unobserved" if short_refusal is None else "indeterminate"
+
+    def result(reason, *, verdict="inconclusive", need=None):
+        return {
+            "verdict": verdict,
+            "effect": effect,
+            "slot": waiting,
+            "next": [need] if need else [],
+            "reason": reason,
+        }
+
+    if "indeterminate" in (rejected, successful):
+        return result("baseline_unclear")
+    if successful == "short":
+        return result("baseline_fast")
+    if rejected == "short":
+        return result("refusal_already_fast")
+
+    # Keep the measured effect separate from a mechanism contradicted by other evidence.
+    if seen.get("short_refusal") == ("short", "short"):
+        effect = "recovered"
+    elif seen.get("short_refusal") == ("short", "long"):
+        effect = "still_slow"
+
+    if waiting == "indeterminate":
+        return result("slot_unclear")
+    for key, (r, ok) in seen.items():
+        if "indeterminate" in (r, ok):
+            return result("control_unclear")
+        if r != ("long" if key == "short_other" else "short"):
+            return result("control_mismatch")
+    if seen.get("short_both") == ("short", "long"):
+        return result("residual_slow")
+
+    other = seen.get("short_other")
+    if effect == "recovered" and other == ("long", "short"):
+        return result("both_singles_sufficient")
+    if (effect == "recovered" and waiting == "short") or (
+        other and waiting != "unobserved" and other[1] != waiting
+    ):
+        return result("slot_conflict")
+
+    if short_refusal is None:
+        return result("need_short_refusal", need="short_refusal")
+    if effect == "recovered":
+        return result("refusal_sufficient", verdict="direct_recovery")
+    if other is None:
+        return result("need_short_other", need="short_other")
+    if other[1] == "long" and short_both is None:
+        return result("need_short_both", need="short_both")
+    if waiting == "unobserved":
+        return result("need_slot", need="slot")
+    if other[1] == "short":
+        return result("other_sufficient_short_slot", verdict="other_only")
+    return result("joint_recovery_long_slot", verdict="masked_by_parallel_wait")
