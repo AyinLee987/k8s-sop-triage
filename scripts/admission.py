@@ -38,6 +38,7 @@ sys.path.insert(0, str(REPO / "boutique"))
 import reflect  # noqa: E402  (boutique/reflect.py: the entry section's format)
 
 
+from triage import experiment_identity
 from triage.batch_journal import Journal
 from triage.holmes_io import parse_object, read_response, write_atomic
 
@@ -115,6 +116,9 @@ def cmd_run(args) -> int:
     out_dir = REPO / "results" / "admission" / args.tag
     if not lib.is_dir() or out_dir.resolve().is_relative_to(lib) or out_dir.is_symlink():
         sys.exit("invalid library or output directory")
+    model = experiment_identity.model_name(REPO)
+    if not model.strip():
+        sys.exit("empty pilot model identifier")
     journal = Journal(out_dir, family="admission")
     if args.retry_failed and not journal.manifest.is_file():
         sys.exit("--retry-failed requires an existing journaled tag")
@@ -130,6 +134,7 @@ def cmd_run(args) -> int:
         if not keys or len(set(keys)) != len(keys):
             sys.exit("expected distinct experience entries")
         settings = {
+            "model_sha256": sha256(model.encode()).hexdigest(),
             "library_sha256": signature, "lib": args.lib, "ids": ids, "seed": args.seed,
             "max_steps": args.max_steps, "metrics": args.metrics, "entries": keys,
         }
@@ -167,7 +172,7 @@ def cmd_run(args) -> int:
                 attempt = journal.directory / "attempts" / ticket / target.name
                 attempt.parent.mkdir(parents=True)
                 rec = holmes_batch.run_one(
-                    sid, attempt, args.max_steps, [], str(subset.relative_to(REPO)), "prod", args.metrics
+                    sid, attempt, args.max_steps, [], str(subset.relative_to(REPO)), "prod", args.metrics, model=model
                 )
             rec.update(repeat=rep, lib=args.lib, entries_present=present, entries_all=keys,
                        seed=args.seed, cluster=cluster, dispatch=ticket)

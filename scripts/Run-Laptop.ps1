@@ -33,6 +33,7 @@ param(
     [int]$Repeats = 3,
     [ValidateRange(1, 2147483647)][int]$MaxStarts, # batch/admission: persisted start cap per tag
     [switch]$AcceptLegacy, # batch: first adoption of reviewed pre-journal records only
+    [switch]$LogWindowMs, # pilot/batch: opt in to the pinned fixed-time log experiment
     [switch]$RetryFailed, # batch/admission: only after checking billing and reset
     [string]$Tag = '',
     [string]$Noise = '',        # batch/pilot: none | random | comma-separated ids from scenarios/noise.yaml
@@ -57,6 +58,9 @@ param(
 # Not 'Stop': in Windows PowerShell 5.1 any stderr line from a native command (docker progress, a failed
 # probe) becomes a terminating error under 'Stop'. Every native call below checks $LASTEXITCODE instead.
 $ErrorActionPreference = 'Continue'
+if ($LogWindowMs -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy)) {
+    throw "LogWindowMs requires pilot or batch without AcceptLegacy"
+}
 if (($MaxStarts -or $RetryFailed) -and $Action -notin @('batch', 'admission')) {
     throw "MaxStarts and RetryFailed are supported only for batch and admission"
 }
@@ -265,6 +269,7 @@ switch ($Action) {
         if ($AcceptLegacy) { $runArgs += '--accept-legacy' }
     }
 }
+if ($LogWindowMs) { $runArgs += '--log-window-ms' }
 $tty = if ($Action -eq 'shell') { @('-it') } else { @() }
 
 # One run at a time on each cluster. Ctrl+C in this window stops the docker client, not the container: the run goes on

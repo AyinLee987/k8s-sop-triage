@@ -127,3 +127,48 @@ def test_failed_replace_leaves_prior_summary_intact(tmp_path, monkeypatch):
         holmes_io.write_atomic(out, "next")
     assert out.read_bytes() == b"prior"
     assert list(tmp_path.iterdir()) == [out]
+
+
+def test_log_ms_preflight_and_child_command(stub_pilot, monkeypatch, tmp_path):
+    monkeypatch.setattr(pilot, "HOLMES", "holmes")
+    out = tmp_path / "experiment.json"
+    monkeypatch.setattr(sys, "argv", ["pilot", "S01", "--out", str(out), "--log-window-ms"])
+    monkeypatch.delenv("USE_LEGACY_KUBERNETES_LOGS", raising=False)
+
+    def fail():
+        raise ValueError("wrong package")
+
+    monkeypatch.setattr(pilot.log_precision, "installed_root", fail)
+    with pytest.raises(SystemExit, match="pinned"):
+        pilot.main()
+    assert not stub_pilot
+    monkeypatch.setattr(pilot.log_precision, "installed_root", lambda: tmp_path)
+
+    def stub(cmd, **kw):
+        assert cmd[:2] == [sys.executable, "-I"]
+        assert Path(cmd[2]).name == "holmes_log_ms.py" and cmd[3] == "ask"
+        out.write_text('{"result":"ok"}', encoding="utf8")
+        return subprocess.CompletedProcess(cmd, 0, b"", b"")
+
+    monkeypatch.setattr(subprocess, "run", stub)
+    assert pilot.main() == 0
+    assert json.loads(out.read_bytes())["log_window_mode"] == "fixed-ms-v1"
+    assert stub_pilot == ["verify_healthy", "inject", "confirm", "reset"]
+
+
+@pytest.mark.parametrize("selected,stored", [(True, None), (False, "fixed-ms-v1"), (True, "fixed-ms-v1")])
+def test_batch_rejects_wrong_log_arm(stub_pilot, monkeypatch, tmp_path, selected, stored):
+    out = tmp_path / "trial.json"
+
+    def stub(cmd, **kw):
+        assert ("--log-window-ms" in cmd) == selected
+        assert cmd[cmd.index("--model") + 1] == "simulated"
+        out.write_text(json.dumps({"result": "ok", "log_window_mode": stored}), encoding="utf8")
+        return subprocess.CompletedProcess(cmd, 0, b"", b"")
+
+    monkeypatch.setattr(subprocess, "run", stub)
+    row = batch.run_one("S01", out, 2, [], model="simulated", log_window_ms=selected)
+    if selected and stored:
+        assert row["log_window_mode"] == stored
+    else:
+        assert row["error"] == "unexpected_log_window_mode"

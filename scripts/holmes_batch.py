@@ -32,7 +32,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage import holmes_io, remediate
+from triage import experiment_identity, holmes_io, log_precision, remediate
 from triage.batch_journal import Journal
 from triage.holmes_io import write_atomic
 from triage.lifecycle import load_noises, load_scenarios
@@ -114,7 +114,7 @@ def merge_shards(out_dir: Path, ids: list[str], plan: list[tuple[str, int]]) -> 
 
 
 def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills: str = "", frame: str = "prod", metrics: bool = False,
-            prompt: str = "auto", allow_test: bool = False) -> dict:
+            prompt: str = "auto", allow_test: bool = False, *, model: str | None = None, log_window_ms: bool = False) -> dict:
     started = time.monotonic()
     rec = {"scenario": sc_id, "noise": noise_ids, "exit": None, "wall_s": 0,
            "answer_file": str(out.relative_to(REPO))}
@@ -124,6 +124,10 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
            "--max-steps", str(max_steps), "--out", str(out), "--noise", ",".join(noise_ids),
            "--skills", skills, "--frame", frame, "--prompt", prompt, *(["--metrics"] if metrics else []),
            *(["--allow-test"] if allow_test else [])]
+    if model is not None:
+        cmd += ["--model", model]
+    if log_window_ms:
+        cmd.append("--log-window-ms")
     try:
         proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2400, check=False)
     except (subprocess.TimeoutExpired, OSError) as exc:
@@ -140,6 +144,10 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
     failure = "pilot_exit" if proc.returncode else holmes_io.problem(data)
     if failure:
         return {**rec, "error": failure}
+    if data.get("log_window_mode") != (log_precision.MODE if log_window_ms else None):
+        return {**rec, "error": "unexpected_log_window_mode"}
+    if log_window_ms:
+        rec["log_window_mode"] = log_precision.MODE
     rec["finish_reason"] = data.get("finish_reason")
     rec["tool_calls"] = len(data.get("tool_calls") or [])
     # which skills (SOP documents) the agent chose to read
@@ -197,10 +205,13 @@ def main() -> int:
     ap.add_argument("--prompt", default="auto", choices=["auto", "v2", "v3", "v4"], help="see holmes_pilot.py --prompt")
     ap.add_argument("--finalize", action="store_true", help="required to run holdout scenarios and the third bank's test scenarios")
     ap.add_argument("--shard", default="1/1", help="k/n: run only this cluster's share of the plan (see the module docstring)")
+    ap.add_argument("--log-window-ms", action="store_true", help="opt in to the absolute-time log experiment")
     ap.add_argument("--max-starts", type=int, help="shared cap on pilot starts including failed attempts")
     ap.add_argument("--retry-failed", action="store_true", help="allow a new attempt after checking usage and cluster reset")
     ap.add_argument("--accept-legacy", action="store_true", help="register previously unjournaled results after manual review")
     args = ap.parse_args()
+    if args.log_window_ms and args.accept_legacy:
+        ap.error("the log window experiment requires a new tag")
     if args.tag is None:
         if args.retry_failed or args.accept_legacy:
             ap.error("retry or legacy adoption requires an explicit --tag")
@@ -242,6 +253,10 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
     merged = out_dir / "runs.jsonl"
     runs_file = out_dir / f"runs-shard{shard}of{shards}.jsonl" if sharded else merged
     mine = {(s, r) for s, r in plan if shard_of(ids, s, r, shards) == shard}
+    model = experiment_identity.model_name(REPO)
+    if not model.strip():
+        sys.exit("empty pilot model identifier")
+    fingerprints = experiment_identity.identity(REPO, args.skills, model)
     with journal.publishing():
         files = shard_files(out_dir)
         if not sharded and files:
@@ -263,7 +278,8 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
                 seen.add(key)
         # The CLI settings and scenario order determine which worker owns each run.
         settings = {k: getattr(args, k) for k in ("frame","metrics","skills","prompt","max_steps","noise")}
-        settings.update(ids=ids,shards=shards)
+        settings.update(ids=ids, shards=shards, **fingerprints,
+                        log_window_mode=log_precision.MODE if args.log_window_ms else "upstream")
         if not journal.configure(settings, existing, args.max_starts, accept_legacy=args.accept_legacy,
                                  retry_jobs=mine if args.retry_failed else None):
             print("Historical summary only. Legacy results have not been verified.")
@@ -291,13 +307,15 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         target = out_dir / f"{sc_id}-r{rep}.json"
         if target.exists() or target.is_symlink():
             sys.exit("unaccounted answer file; inspect it before another paid run")
+        if experiment_identity.identity(REPO, args.skills, model) != fingerprints:
+            sys.exit("custom skills changed during the batch; review before continuing")
         with journal.publishing():
             ticket = journal.reserve(key, cluster, args.retry_failed, previously_failed=prior is not None)
         # Failed and interrupted artifacts stay outside the public set of successful answers.
         attempt = journal.directory / "attempts" / ticket / target.name
         attempt.parent.mkdir(parents=True)
         rec = run_one(sc_id, attempt, args.max_steps, noise_ids, args.skills, args.frame, args.metrics,
-                      args.prompt, allow_test=args.finalize)
+                      args.prompt, allow_test=args.finalize, model=model, log_window_ms=args.log_window_ms)
         if not rec.get("error") and (attempt.is_symlink() or not attempt.is_file()):
             rec["error"] = "missing_artifact"
         rec.update(repeat=rep, cluster=cluster, dispatch=ticket)

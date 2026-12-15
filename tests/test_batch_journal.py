@@ -129,6 +129,7 @@ def test_interruptions_never_get_free_automatic_retries(launch, failure):
         ["--metrics"],
         ["--scenarios", "S02,S01"],
         ["--prompt", "v4"],
+        ["--log-window-ms"],
     ],
 )
 def test_cannot_mix_conditions_under_the_same_tag(launch, extra):
@@ -412,4 +413,22 @@ def test_retry_requires_a_matching_failed_job_and_cannot_change_other_limits(lau
         invoke("--retry-failed", "--max-starts", "4", "--repeats", "2")
     with pytest.raises(SystemExit, match="limit reached"):
         invoke("--repeats", "2")
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("change", ["skill", "model"])
+def test_pilot_source_drift_cannot_mix_conditions(launch, tmp_path, monkeypatch, change):
+    invoke, calls, out = launch
+    skill = tmp_path / "sop" / "SKILL.md"
+    skill.parent.mkdir()
+    skill.write_text("version one", encoding="utf8")
+    monkeypatch.setenv("LLM_MODEL", "local-control")
+    assert invoke("--skills", "sop") == 0
+    assert "local-control" not in (out / ".batch/plan.json").read_text(encoding="utf8")
+    if change == "skill":
+        skill.write_text("version two", encoding="utf8")
+    else:
+        monkeypatch.setenv("LLM_MODEL", "other-model")
+    with pytest.raises(SystemExit, match="parameters changed"):
+        invoke("--skills", "sop", "--repeats", "2")
     assert len(calls) == 2

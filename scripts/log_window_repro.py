@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import argparse
 import ast
-import hashlib
 import json
 import logging
 import re
+import sys
 import typing
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -15,26 +15,15 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-SHA = "27c623ee3ab074734cf0d72964bafd11245b5f80"
-HASHES = {
-    "utils.py": "e66dda068295b56e70a64d996585b302e1622fa44f17875ec80a17de65a58bf1",
-    "logging_utils/logging_api.py": "219e9e1d759fc6c1693a0cbb1c16b4e17e370cfd7193dc3a304d8e3ac5c2b057",
-    "kubernetes_logs.py": "3140f03b611249a1df7b498676f9b958635b61833265eef24894bfe8a9785e12",
-}
-
-
-def _verified(source):
-    root = source.resolve()
-    files = {}
-    for name, expected in HASHES.items():
-        path = root / "holmes/plugins/toolsets" / name
-        if path.resolve() != path or not path.is_file() or path.stat().st_size > 100_000:
-            raise ValueError("missing or unsafe pinned source")
-        raw = path.read_bytes()
-        if hashlib.sha256(raw).hexdigest() != expected:
-            raise ValueError("source digest mismatch")
-        files[name] = raw
-    return files
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from triage.log_precision import (
+    HASHES as HASHES,
+    SHA,
+    check_loaded,
+    install,
+    installed_root,
+    verified as _verified,
+)
 
 
 def _load(source):
@@ -146,7 +135,7 @@ def _input(case):
     return "\n".join(lines)
 
 
-def run_case(api, case):
+def run_case(api, case, *, corrected=False):
     params = api.FetchPodLogsParams(
         namespace="boutique",
         pod_name="frontend-synthetic",
@@ -171,14 +160,18 @@ def run_case(api, case):
         raise ValueError("upstream metadata missing")
     matched = int(matched_row[1])
     shown = int(shown_row[1])
-    status = "success" if case.returned else "no_data"
-    if (ids, matched, shown, result.status) != (case.returned, len(case.clocks), len(case.returned), status):
+    expected = case.returned
+    if corrected:
+        expected = tuple(i for i, (t, _) in enumerate(case.clocks) if t is None or case.start <= t <= case.end)
+    status = "success" if expected else "no_data"
+    if (ids, matched, shown, result.status) != (expected, len(case.clocks), len(expected), status):
         raise ValueError(f"unexpected pinned behavior in {case.name}")
-    start, end = api.process_timestamps_to_int(
+    start, end = api.filter_logs.__globals__["process_timestamps_to_int"](
         params.start_time, params.end_time, api.DEFAULT_TIME_SPAN_SECONDS
     )
-    bounds = [(v - int(BASE.timestamp())) * 1000 for v in (start, end)]
-    if bounds != [case.start // 1000 * 1000, case.end // 1000 * 1000]:
+    bounds = [int((v - int(BASE.timestamp())) * 1000) for v in (start, end)]
+    requested = [case.start, case.end]
+    if bounds != (requested if corrected else [v // 1000 * 1000 for v in requested]):
         raise ValueError("unexpected upstream time precision")
     return {
         "status": result.status,
@@ -190,19 +183,25 @@ def run_case(api, case):
     }
 
 
-def reproduce(source):
+def reproduce(source, *, compare=False):
     api = _load(source)
-    return {"sha": SHA, "cases": {case.name: run_case(api, case) for case in CASES}}
+    result = {"sha": SHA, "cases": {case.name: run_case(api, case) for case in CASES}}
+    if compare:
+        install(api.filter_logs.__globals__)
+        check_loaded(api)
+        result["corrected"] = {case.name: run_case(api, case, corrected=True) for case in CASES}
+    return result
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--source", type=Path, required=True, help="Local root containing the three verified upstream files"
-    )
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--source", type=Path, help="Local root containing the three verified upstream files")
+    inputs.add_argument("--installed", action="store_true", help="Use the pinned local installation")
+    parser.add_argument("--compare", action="store_true", help="also check the opt-in millisecond adapter")
     args = parser.parse_args(argv)
     try:
-        result = reproduce(args.source)
+        result = reproduce(installed_root() if args.installed else args.source, compare=args.compare)
     except (ValueError, OSError, ImportError) as exc:
         parser.exit(
             2, f"Reproduction incomplete ({type(exc).__name__}). Check source hashes and dependencies.\n"

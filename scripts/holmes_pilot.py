@@ -18,7 +18,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage import holmes_io, remediate  # noqa: E402
+from triage import holmes_io, log_precision, remediate  # noqa: E402
 from triage.kube import KubectlRunner  # noqa: E402
 from triage.lifecycle import StepLog, load_noises, load_scenarios, make_lifecycle  # noqa: E402
 from triage.runner import cfg, load_dotenv, path_cfg  # noqa: E402
@@ -120,6 +120,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("scenario")
     ap.add_argument("--model", default=None)
+    ap.add_argument("--log-window-ms", action="store_true", help="opt in to the pinned absolute-time log experiment")
     ap.add_argument("--max-steps", type=int, default=25)
     ap.add_argument("--noise", default="", help="comma-separated ids from scenarios/noise.yaml to apply before the fault")
     ap.add_argument("--skills", help="comma-separated skill directories relative to the repo; an explicit empty "
@@ -171,6 +172,15 @@ def main() -> int:
             env["CUSTOM_SKILL_PATHS"] = ",".join(dirs)
         else:
             env.pop("CUSTOM_SKILL_PATHS", None)
+    launcher = [HOLMES]
+    if args.log_window_ms:
+        if HOLMES != "holmes" or env.get("USE_LEGACY_KUBERNETES_LOGS", "false").strip().lower() not in ("false", "0"):
+            sys.exit("--log-window-ms requires the standard CLI and Python Kubernetes log tool")
+        try:
+            log_precision.installed_root()
+        except (ImportError, ValueError, OSError):
+            sys.exit("--log-window-ms requires the pinned Holmes package in the pilot interpreter")
+        launcher = [sys.executable, "-I", str(REPO / "scripts" / "holmes_log_ms.py")]
     toolsets = REPO / "holmes" / "toolsets-metrics.yaml"
     if args.metrics:
         token_file = os.environ.get("METRICS_TOKEN_FILE") or str(REPO / ".local" / "metrics.token")
@@ -205,7 +215,7 @@ def main() -> int:
         prompt = build_prompt(sc, ns, args.frame, first_obs, version)
         extra_env, extra_args = holmes_overrides(version)
         env.update(extra_env)
-        cmd = [HOLMES, "ask", prompt, "--model", f"openai/{model}", "--config", str(REPO / "holmes" / "config.yaml"),
+        cmd = [*launcher, "ask", prompt, "--model", f"openai/{model}", "--config", str(REPO / "holmes" / "config.yaml"),
                "--max-steps", str(args.max_steps), "--no-interactive", "--no-echo", "--log-costs",
                "--json-output-file", str(json_out), *extra_args]
         if args.metrics:
@@ -228,6 +238,8 @@ def main() -> int:
             data["holmes_exit"] = res.returncode
         data.update({"prompt": prompt, "frame": args.frame, "before": first_obs, "metrics": args.metrics,
                      "prompt_version": version})
+        if args.log_window_ms:
+            data["log_window_mode"] = log_precision.MODE
         holmes_io.write_atomic(json_out, json.dumps(data, ensure_ascii=False, indent=1, allow_nan=False))
         if failure:
             print(f"Holmes failed ({failure}, exit {res.returncode}).", file=sys.stderr)
