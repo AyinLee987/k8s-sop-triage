@@ -48,6 +48,7 @@ def sources(src):
 
 
 _NOTE_HEADERS = {
+    "sensitivity": ("从统计样本中去掉一笔失败请求", "按原摘要和可见日志做条件计算。不能由此认定故障的因果贡献。"),
     "routes": ("第一轮已知的下单计数", "只核对初始消息中可见的路由表或慢下单统计。保留原诊断和评分。"),
     "scope": ("伴随现象与主诉", "只建议分开展示，不更改原始根因、复核权限或判分。"),
     "timing": ("失败请求是否影响下单延迟", "按请求核对耗时，建议措辞只供审阅，原始报告和评分保持不变。"),
@@ -91,7 +92,7 @@ def _route_conflict(raw, result):
 
 def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=None):
     """Keep diagnostics outside the anonymous packet and the baseline decision."""
-    from triage import review_notes, route_review, wording
+    from triage import latency_sensitivity, review_notes, route_review, wording
 
     sections = [markdown(trace)]
 
@@ -121,6 +122,8 @@ def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=No
     for name, note in notes.items():
         if note:
             add(name, note, review_notes.RENDER[name], summarize=name != "scope" or bool(note["separate"]))
+    if not conflict:
+        add("sensitivity", latency_sensitivity.inspect(raw, notes["timing"]), latency_sensitivity.markdown)
     if result is not None:
         from triage import checkout_cross
 
@@ -197,7 +200,11 @@ def prepare(src, out, *, sample=None, sample_dir=None):
         "states": dict(totals),
         "findings": dict(flags),
         "baseline_edits": sum(entry["baseline_edits"] for entry in index.values()),
-        **{f"{kind}_notes": len(entries) for kind, entries in groups.items() if kind != "routes" or entries},
+        **{
+            f"{kind}_notes": len(entries)
+            for kind, entries in groups.items()
+            if kind not in ("routes", "sensitivity") or entries
+        },
     }
     write(private / "summary.json", summary)
     return summary
