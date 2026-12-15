@@ -19,7 +19,26 @@ _CLOSERS = ("</｜｜DSML｜｜ parameter>", "</｜｜DSML｜｜ invoke>", "</�
 _PHRASE = re.compile(
     r'(?<=[\u4e00-\u9fff])"[a-zA-Z0-9\u4e00-\u9fff][ A-Za-z0-9\u4e00-\u9fff./_-]{0,127}"(?=[\u4e00-\u9fff])'
 )
+_JOINER = re.compile(
+    r"和|与|跟|同|及|并|且|和或|以及|及其|并且|而且|同时|还有|再?加上|"
+    r"[又抑亦]?或者?是?|还是|否则|二选一|而是|而非|用?斜[线杠]|"
+    r"and|or|nor|xor|andor|orand|orelse|andalso|plus|versus|vs|aswellas|either|both"
+)
 _TOP = {"root_causes", "not_causes", "unexplained", "explanation"}
+
+
+def _ambiguous(phrase):
+    # Two independent strings joined by a connective would also parse after
+    # escaping both quotes. Do not collapse their boundary into a literal.
+    parts = phrase.lower().split("/")
+    if len(parts) > 1 and sum(len(p.split()) <= 1 for p in parts) > 1:
+        return True  # at least two bare alternatives
+    for part in parts:
+        words = re.split(r"[ ._-]+", part.strip())
+        compact = "".join(words)
+        if len(compact) < 2 or _JOINER.fullmatch(compact) or any(_JOINER.fullmatch(w) for w in words):
+            return True
+    return False
 
 
 def _text(value):
@@ -84,7 +103,7 @@ def _patch(original):
             if exc.msg == "Expecting ',' delimiter" and len(edits) < 8:
                 start = exc.pos - 1
                 pair = _PHRASE.match(current, start)
-                if not pair or start < 1:
+                if not pair or start < 1 or _ambiguous(pair[0][1:-1]):
                     return None
                 stop = pair.end() - 1
                 left = start - len(edits)
