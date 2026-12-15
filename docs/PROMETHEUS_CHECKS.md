@@ -17,7 +17,7 @@ python -m pytest tests/test_business_probe.py tests/test_amount_monitor.py
 
 脚本从 [monitor.yaml](../monitoring/business-probe/monitor.yaml) 和 [amount-rules.yaml](../monitoring/business-probe/amount-rules.yaml) 直接读取 `PrometheusRule.spec.groups`，在临时目录中调用 [promtool check rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/) 和 [promtool test rules](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/)。测试使用 15 秒求值间隔。[输入夹具](../monitoring/business-probe/fixtures/alerts.yaml) 每个时点只列期望触发的告警和标签，脚本自动为其余规则补齐空结果，确保额外告警也会使测试失败。
 
-本次真实执行验证了 10 条规则、15 个情景和 250 个逐时点断言。脚本还会给两个真实指标生成器分别提供空输入和含异常的模拟输入。四份快照经标准输入传给默认严格检查的 `promtool check metrics`。空探针只输出三个指标族，首笔完成后输出六个。金额快照固定十个指标族和 38 条时间序列。每个指标族都要有唯一的 HELP 说明和 TYPE 声明。
+本次真实执行验证了 11 条规则、18 个情景和 363 个逐时点断言。脚本还会给两个真实指标生成器分别提供空输入和含异常的模拟输入。五份快照经标准输入传给默认严格检查的 `promtool check metrics`。空探针只输出五个指标族，首笔完成后输出九个。金额快照固定十个指标族和 38 条时间序列。每个指标族都要有唯一的 HELP 说明和 TYPE 声明。
 
 单独运行 pytest 可检查样例配置、规则清单、测试构造及指标族声明。实际 PromQL 求值和原生指标检查仍需运行上面的第一条命令。
 
@@ -27,7 +27,8 @@ python -m pytest tests/test_business_probe.py tests/test_amount_monitor.py
 | 已启用、结果正常 | 不告警，同名旧实例的异常不能借用新实例的时间戳 |
 | 已启用但无探测结果、首次探测未完成或机器时钟在未来 | 连续 1 分钟缺失后触发 SyntheticCheckoutMissing |
 | 购物车残留、商品数量错误、页面金额不一致 | 在新鲜观测上分别触发，恢复后清除 |
-| 最近一次探测为 failed 或 unknown | 连续 1 分钟后触发 SyntheticCheckoutInconclusive，缩容为零立即解除 |
+| 结账未确认且发生时间有效 | SyntheticCheckoutUnconfirmed 立即触发，同一笔不重复触发通用失败提示。下一笔正常不提前清除 |
+| 其他 failed 或 unknown，或旧版探针没有新指标 | 持续 1 分钟后触发 SyntheticCheckoutInconclusive，缩容为零立即解除 |
 | 上次完成时间距今恰好 180 秒 | 过期即停止报告旧异常，持续缺失 1 分钟后触发停报告警 |
 | 专用金额采集目标不可达、同一 job 中一个实例缺失快照、快照不完整 | 分实例报告 SyntheticAmountReplayInconclusive，不可达时抑制遗留的金额异常 |
 | 页面无误但模拟扣款不对、页面偏差但扣款正常、明细错但总额相等 | 按各自指标触发，保留部分不完整数据中已确认的异常 |

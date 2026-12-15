@@ -33,6 +33,8 @@ python scripts/business_probe.py --sandbox --base-url http://127.0.0.1:8080
 
 stage 记录停止时的阶段，http_status 记录最近一次请求的状态码。若订单请求中断，无法判断订单是否完成，切勿自动重发。探针不会清理残留，以免抹去调查证据。持续运行会产生模拟订单和缓存键，演练结束后停止。
 
+若在下单阶段连接中断、超时、确认页不可识别或收到意外 HTTP 响应，输出额外的 `checkout_unconfirmed=true` 和 `advice`。v0.10.3 的 422 来自请求 PlaceOrder 前的表单校验，因此不加此提示。仍保留原 status 和退出码。后续购物车读取失败与下单未确认分开处理。见[三种结账 500 的本地复现](POST_ORDER.md)。
+
 ## 检查边界
 
 核对了 v0.10.3 的 [HTTP 路由](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/main.go#L150-L156)、[会话处理](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/middleware.go#L85-L109)、[购物车](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/templates/cart.html)、[订单页](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/templates/order.html)和[页脚](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/templates/footer.html)。适配默认根路径、英文模板、美元。模板变化需要重新验证。
@@ -65,6 +67,11 @@ python scripts/business_probe.py --sandbox --base-url http://127.0.0.1:8080 --se
 | boutique_probe_last_status | 最近一次整体结果的 0/1 状态 |
 | boutique_probe_last_finished_seconds | 最近一次结束的 Unix 秒，首次运行前为 0 |
 | boutique_probe_last_duration_seconds | 一轮总耗时 |
+| boutique_probe_checkout_unconfirmed_total | 本进程未确认的结账尝试累计数 |
+| boutique_probe_last_checkout_unconfirmed_seconds | 本进程最近一次下单未确认的结束时间，尚未发生时为 0 |
+| boutique_probe_last_checkout_unconfirmed | 最新一笔是否下单未确认，首次完成前不输出 |
+
+SyntheticCheckoutUnconfirmed 在下一次有效求值时触发，要求最近一次未确认尝试和当前探针结果均在 180 秒以内，且目标已启用。新会话成功不会确认上一笔订单。进程重启会清空记录。该告警只提供短期提醒，需要另行核对交易记录。
 
 [监控样例](../monitoring/business-probe/monitor.yaml)按 60 秒探测、15 秒抓取设计。业务告警需要 180 秒以内的新结果，失败和无法观测单独处理，探针停报也会报警。默认 Synthetic 开头，避开现有自动调用模型的 Boutique 路由。样例不修改原告警规则。探针的流量仍会进入上游日志，可能影响原延迟和 500 告警。会话前缀 b05e0001-，User-Agent 为 boutique-business-probe/1。请在独立实验窗口运行，停用付费诊断或使用仅记录模式，避免与旧 V4 基线混跑。
 
