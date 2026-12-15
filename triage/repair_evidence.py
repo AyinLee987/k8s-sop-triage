@@ -7,6 +7,41 @@ import json
 from triage import remediate
 
 
+def _windows_match(baseline, row):
+    """Check even discarded measurements. A failed read can still be an honest observation."""
+    for field in ("before", "observation_first", "observation", "after_rollback", "effective_observation"):
+        if field not in row:
+            continue
+        sample = row[field]
+        if "observation_revision" not in baseline:
+            # Do not reinterpret historical attempts or accept a new window as legacy.
+            if isinstance(sample, dict) and "observation_revision" in sample:
+                return False
+            continue
+        if sample is None and field == "observation":  # rejected, unchanged or failed command
+            continue
+        if not remediate.consistent_observation(sample) or any(
+            sample.get(key) != baseline.get(key)
+            for key in ("observation_revision", "traffic_scope", "summary_revision")
+        ):
+            return False
+    return True
+
+
+def _decision_matches(before, step, improved, *, engineer=False):
+    """Replay the stopping rule and compare the retained measurement to the pre-action baseline."""
+    if "observation_revision" not in before:
+        return True
+    after = step["observation"]
+    first = step.get("observation_first", after)
+    retry = not remediate.improved(before, first)
+    # Unlike the agent loop, fix_records continues its prescribed steps after
+    # recovery and accepts the first reliable poll in that case.
+    if engineer and before["resolved"] and remediate.reliable_observation(first):
+        retry = False
+    return retry == ("observation_first" in step) and remediate.improved(before, after) is improved
+
+
 def complete_fix(record: dict, sid: str) -> bool:
     """Accept either outcome of a complete independent engineer run, never a partial one."""
     if (
@@ -22,6 +57,7 @@ def complete_fix(record: dict, sid: str) -> bool:
     ):
         return False
     initial = record["before"]
+    previous = initial
     for number, step in enumerate(record["steps"], 1):
         if (
             not isinstance(step, dict)
@@ -32,13 +68,16 @@ def complete_fix(record: dict, sid: str) -> bool:
             or type(step.get("improved")) is not bool
             or not remediate.reliable_observation(step.get("observation"))
             or step.get("rollout_failed")
+            or not _windows_match(previous, step)
+            or not _decision_matches(previous, step, step["improved"], engineer=True)
         ):
             return False
         if any(
             initial.get(key) != step["observation"].get(key) for key in ("traffic_scope", "summary_revision")
         ):
             return False
-    return record["steps"][-1]["observation"]["resolved"] is record["resolved"]
+        previous = step["observation"]
+    return previous["resolved"] is record["resolved"]
 
 
 def _require(condition):
@@ -79,6 +118,7 @@ def _trial(trial, commands, current, lines):
     _require(
         trial.get("before") == current
         and not current["resolved"]
+        and _windows_match(current, trial)
         and all(command.get("ok") is True for command in commands[:-1])
     )
     _require(commands[-1].get("ok") is (decision != "execution_failed"))
@@ -88,7 +128,7 @@ def _trial(trial, commands, current, lines):
     if decision in ("unchanged", "execution_failed"):
         _require(after is None and "observation_first" not in trial)
     else:
-        _require(isinstance(after, dict))
+        _require(isinstance(after, dict) and _decision_matches(current, trial, decision == "kept"))
         lines.extend(_observations(trial))
     if decision == "unchanged":
         _require(kept is None and rollback is None)
@@ -126,6 +166,7 @@ def verified_round(rnd, baseline, mode):
         and (mode == "per_action" or len(trials) <= 1)
         and remediate.reliable_observation(baseline)
         and rnd.get("before") == baseline
+        and _windows_match(baseline, rnd)
     )
     lines = []
     attempted = []
@@ -156,6 +197,13 @@ def verified_round(rnd, baseline, mode):
         lines.append("验证操作 " + "、".join(f"#{n}" for n in ids))
         current = _trial(trial, [actions[n - 1] for n in ids], current, lines)
     _require(order == attempted and current == rnd.get("effective_observation"))
+    if "observation_revision" in baseline:
+        # Only a single-trial round mirrors its first poll and rollback at the top level.
+        for key in ("observation_first", "after_rollback"):
+            _require((key in rnd) == (len(trials) == 1 and key in trials[0]))
+        _require("kept" in rnd and all("kept" in trial for trial in trials))
+        if len(trials) == 1:  # Ordinary mapping equality equates 1 with True.
+            _require(rnd["kept"] is trials[0]["kept"])
     if not trials:
         _require(
             rnd.get("decision") == "all_rejected"
@@ -181,6 +229,7 @@ def check_outcome(record, current):
     _require(
         not any(key in record for key in ("error", "restore_error", "reset_error"))
         and remediate.reliable_observation(current)
+        and _windows_match(current, record)
         and isinstance(record.get("rounds"), list)
     )
     outcome = record.get("outcome")
