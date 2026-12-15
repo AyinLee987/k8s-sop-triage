@@ -32,7 +32,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "experiments" / "cloudopsbench"))
 
-from triage import holmes_io, remediate, repair_evidence  # noqa: E402
+from triage import holmes_io, reflection_input, remediate, repair_evidence  # noqa: E402
 
 SECTION = "## 经验条目"
 END = "<!-- 经验条目结束 -->"   # explicit end: whatever follows the section belongs to the original SOP
@@ -110,31 +110,39 @@ def with_items(body: str, items: list[tuple[str, str, str]]) -> str:
 def apply(lib: dict[str, list], changes: list, source: str) -> list[dict]:
     """Apply the model's changes to {sop: [(id, source, text)]}; anything malformed is skipped and reported."""
     done = []
+    # A reply may address only entries that existed in the prompt, once per SOP and ID.
+    editable = {(name, i) for name, items in lib.items() for i, _, _ in items}
     for ch in (changes or [])[:MAX_CHANGES]:
         ch = ch if isinstance(ch, dict) else {}
         op, sop = ch.get("op"), ch.get("sop")
-        text = LABEL.sub("", " ".join(str(ch.get("text", "")).split()), count=1)[:MAX_TEXT]
+        raw = ch.get("text")
+        text = LABEL.sub("", " ".join(raw.split()), count=1)[:MAX_TEXT] if isinstance(raw, str) else ""
         rec = {"change": ch, "applied": False}
-        if sop not in lib:
+        if not isinstance(sop, str) or sop not in lib:
             rec["why"] = f"unknown sop {sop!r}"
+        elif op in ("add", "modify") and (SECTION in text or END in text or "\0" in text):
+            rec["why"] = "reserved section marker or NUL"
         elif op == "add" and text:
             n = 1 + max([int(i[1:]) for i, _, _ in lib[sop]], default=0)
             lib[sop].append((f"E{n}", source, text))
             rec.update(applied=True, id=f"E{n}")
         elif op in ("modify", "remove"):
+            key = (sop, ch.get("id"))
             idx = next((k for k, (i, _, _) in enumerate(lib[sop]) if i == ch.get("id")), None)
-            if idx is None:
+            if idx is None or key not in editable:
                 rec["why"] = f"no entry {ch.get('id')!r} in {sop}"
             elif op == "remove":
                 rec.update(applied=True, removed=lib[sop].pop(idx)[2])
             elif text:
                 old = lib[sop][idx]
-                lib[sop][idx] = (old[0], f"{old[1]}、{source}" if source not in old[1] else old[1], text)
+                lib[sop][idx] = (old[0], f"{old[1]}、{source}" if source not in old[1].split("、") else old[1], text)
                 rec.update(applied=True, before=old[2])
             else:
                 rec["why"] = "empty text"
         else:
             rec["why"] = f"unknown op {op!r} or empty text"
+        if rec["applied"] and op in ("modify", "remove"):
+            editable.remove(key)
         done.append(rec)
     for ch in (changes or [])[MAX_CHANGES:]:
         done.append({"change": ch, "applied": False, "why": f"more than {MAX_CHANGES} changes"})
@@ -198,10 +206,10 @@ def material(record: dict, symptom: str, mode: str, cap: int = 3500, fix: dict |
 
 def library_view(heads: dict, lib: dict) -> str:
     out = ["## 现有 SOP 及其经验条目"]
-    for name in lib:
+    for name, items in lib.items():
         desc = (yaml.safe_load(heads[name]) or {}).get("description", "")
         out.append(f"【{name}】{desc[:120]}")
-        out += [f"  - [{i}]（{src}）{text}" for i, src, text in lib[name]] or ["  （还没有经验条目）"]
+        out += [f"  - [{i}]（{src}）{text}" for i, src, text in items] or ["  （还没有经验条目）"]
     return "\n".join(out)
 
 
@@ -239,31 +247,33 @@ def main() -> None:
                     "<dir>/<id>.prompt.md and the program stops; put the reply in <dir>/<id>.response.json and run again")
     ap.add_argument("--writer", default="", help="--external: name of the model that writes the replies (for the log)")
     args = ap.parse_args()
+    if args.replay and args.dry:
+        ap.error("--replay cannot be combined with --dry")
     if args.replay:
         return replay(REPO / args.out, REPO / args.base)
-    if not args.external:
-        from openai import OpenAI
-        import make_experience as me
     runs, out, base = REPO / args.runs, REPO / args.out, REPO / args.base
     scenarios = {s["id"]: s for f in ("boutique_hard.yaml", "boutique_v2.yaml") if (REPO / "scenarios" / f).exists()
                  for s in yaml.safe_load((REPO / "scenarios" / f).read_text(encoding="utf-8"))["scenarios"]}
     log_path = out.with_suffix(".log.json")
     log = json.loads(log_path.read_text(encoding="utf-8")) if log_path.exists() else []
-    if not out.exists():
-        shutil.copytree(base, out)
-    docs = {p.parent.name: split(p.read_text(encoding="utf-8")) for p in sorted(out.glob("*/SKILL.md"))}
+    root = out if out.exists() else base
+    docs = {p.parent.name: split(p.read_text(encoding="utf-8")) for p in sorted(root.glob("*/SKILL.md"))}
     heads = {n: h for n, (h, _) in docs.items()}
     lib = {n: items_of(b) for n, (_, b) in docs.items()}
+    if args.mode is None:
+        raise SystemExit("expected --mode")
     system = COMMON + {"B": "", "C": VERIFIED, "D": ENGINEER}[args.mode] + (METHOD if args.method else "") + (SCOPE if args.scope else "") + OUTPUT
     if args.mode == "D" and not args.fixes:
         raise SystemExit("--mode D needs --fixes")
+    ids = args.ids.split(",")
+    if not args.runs or len(ids) != len(set(ids)):
+        raise SystemExit("expected --mode, --runs and distinct learning IDs")
+    if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", i) or scenarios.get(i, {}).get("pool") != "learn" for i in ids):
+        raise SystemExit("expected learning scenarios only")
     client = None
-    for sid in [i for i in args.ids.split(",") if i]:
+    for sid in ids:
         if any(e["scenario"] == sid for e in log):
             continue
-        record = json.loads((runs / f"{sid}.json").read_text(encoding="utf-8"))
-        if scenarios[sid].get("pool") != "learn":
-            raise SystemExit(f"{sid} is not a learning scenario")
         fix = None
         if args.mode == "D":
             try:
@@ -272,29 +282,56 @@ def main() -> None:
                 raise SystemExit(f"{sid}: unreadable fix record") from None
             if not repair_evidence.complete_fix(fix, sid):
                 raise SystemExit(f"{sid}: the fix record is incomplete or inconsistent")
-        user = library_view(heads, lib) + "\n\n" + material(record, scenarios[sid]["symptom"], args.mode, fix=fix)
+        try:
+            record = holmes_io.read_response(runs / f"{sid}.json")
+            rounds = record.get("rounds")
+            if record.get("scenario", sid) != sid or not isinstance(rounds, list):
+                raise ValueError("mismatched diagnosis")
+            if not rounds and record.get("outcome") == "resolved_without_verified_fix":
+                repair_evidence.check_outcome(record, record["before"])
+                print(f"SKIP {sid}: already recovered before diagnosis")
+                continue
+            if not rounds or not docs or holmes_io.outcome_problem(record) or not all(
+                isinstance(r, dict) and not holmes_io.outcome_problem(r) and not r.get("plan_error")
+                and isinstance(r.get("plan"), dict) and isinstance(r["plan"].get("actions"), list)
+                for r in (rounds if args.mode == "C" else rounds[:1])
+            ):
+                raise ValueError("incomplete diagnosis")
+            user = library_view(heads, lib) + "\n\n" + material(record, scenarios[sid]["symptom"], args.mode, fix=fix)
+            user.encode("utf-8")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            raise SystemExit(f"{sid}: missing SOPs or incomplete diagnosis") from None
         if args.dry:
             print(system, "\n\n", user)
             return
         if args.external:
-            ext = REPO / args.external
-            ext.mkdir(parents=True, exist_ok=True)
-            reply = ext / f"{sid}.response.json"
-            if not reply.exists():
-                # the same two messages the API call would send, in one file; nothing else goes to the writing model
-                (ext / f"{sid}.prompt.md").write_text(system + "\n\n" + user + "\n", encoding="utf-8")
+            try:
+                t = reflection_input.external_reply(REPO / args.external, sid, system, user)
+            except (OSError, ValueError) as exc:
+                raise SystemExit(f"{sid}: {exc}") from None
+            r = None
+            if t is None:
                 print(f"WAITING {sid}: prompt written to {args.external}/{sid}.prompt.md; reply expected in {args.external}/{sid}.response.json", flush=True)
                 return
-            t, r = reply.read_text(encoding="utf-8").strip(), None
         else:
             if client is None:
+                import make_experience as me
+                from openai import OpenAI
                 env = me.dotenv()
-                client = OpenAI(api_key=env["LLM_API_KEY"], base_url=env.get("LLM_BASE_URL", "https://api.deepseek.com").rstrip("/") + "/v1")
+                client = OpenAI(max_retries=0, api_key=env["LLM_API_KEY"], base_url=env.get("LLM_BASE_URL", "https://api.deepseek.com").rstrip("/") + "/v1")
             r = client.chat.completions.create(model=env.get("LLM_MODEL", "deepseek-flash"), temperature=0, max_tokens=20000,
                                                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
-            t = (r.choices[0].message.content or "").strip()
-        data = json.loads(t[t.index("{"): t.rindex("}") + 1])
-        applied = apply(lib, data.get("changes"), sid)
+            try:
+                t = reflection_input.completed_reply(r)
+            except ValueError:
+                raise SystemExit(f"{sid}: incomplete model reply") from None
+        try:
+            data = reflection_input.parse_changes(t)
+        except ValueError:
+            raise SystemExit(f"{sid}: invalid reflection response") from None
+        applied = apply(lib, data["changes"], sid)
+        if not out.exists():
+            shutil.copytree(base, out)
         for name, (head, body) in docs.items():
             new = with_items(body, lib[name])
             if new != body:
