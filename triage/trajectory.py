@@ -263,11 +263,11 @@ def normalize(record, pod_ids=None):
     return _normalize(record, pod_ids, {}, {})
 
 
-def observation_events(record):
+def observation_events(record, *, log_args=None):
     """Keep linked observations even with a malformed diagnosis, never with a failed run."""
     if not isinstance(record, dict) or record.get("record_only") or _final_report(record)[1] in _RUN_FAILURES:
         return None
-    _, events, linked = normalize(record)
+    _, events, linked = _normalize(record, None, log_args if log_args is not None else {}, {})
     return events if linked else None
 
 

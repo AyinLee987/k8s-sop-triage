@@ -95,6 +95,7 @@ jobs:
             "$IMAGE:$GITHUB_SHA" -I -B)
           "${offline[@]}" scripts/log_window_repro.py --installed --compare
           "${offline[@]}" scripts/log_anchor_repro.py --installed
+          "${offline[@]}" scripts/log_status_repro.py --installed
           "${offline[@]}" scripts/log_sample_replay.py --installed --out /tmp/sample-check
           "${offline[@]}" scripts/holmes_log_ms.py ask --help
 
