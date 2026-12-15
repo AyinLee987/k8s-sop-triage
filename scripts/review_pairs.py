@@ -1,0 +1,317 @@
+"""Compare independent judgments on a local trajectory_review batch. Never infer a grade or call a model."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import re
+import sys
+import uuid
+from collections import Counter
+from pathlib import Path
+from statistics import mean
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.review_worker import prompt
+from scripts.trajectory_review import write
+from triage.holmes_io import read_response
+from triage.reviewer import digest, packet
+from triage.trajectory import parse_report, review
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("mismatched evaluation input")
+
+
+def _id():
+    return uuid.uuid4().hex
+
+
+def _view(answer):
+    """Same projection for every arm. Do not export model messages, evidence_calls or internal metadata."""
+    require(isinstance(answer, dict) and parse_report({"answer": answer}) is not None)
+    out = {}
+    for section, fields in (("root_causes", "object role mechanism confidence cause"), ("not_causes", "object why")):
+        out[section] = [
+            {k: claim[k] for k in fields.split() if isinstance(claim.get(k), str)}
+            for claim in answer.get(section, [])
+        ]
+    out["unexplained"] = [v for v in answer.get("unexplained", []) if isinstance(v, str)]
+    return out
+
+
+def _suspects(trace):
+    """Keep all ties at the earliest suspect turn. Never count a later control as the error."""
+    options = []
+    for f in trace["findings"]:
+        if f["code"] not in {"invalid_log_arguments", "literal_log_parameter", "log_parameter_retry"}:
+            continue
+        for call in f["calls"]:
+            e = trace["events"][call - 1]
+            retry = f["code"] == "log_parameter_retry"
+            if retry and e.get("retry_call") not in f["calls"]:
+                continue
+            visible = e.get("retry_visible_from") if retry else e["visible_from"]
+            if e["turn"] and visible:
+                options.append({"turn": e["turn"], "call": call, "visible_from": visible, "code": f["code"]})
+    earliest = min((o["turn"] for o in options), default=None)
+    return [o for o in options if o["turn"] == earliest]
+
+
+def _read_dir(folder, index, *, receipts=False):
+    require(folder.is_dir() and not folder.is_symlink())
+    rows = {}
+    for path in folder.iterdir():
+        if not receipts and path.name == "summary.json":
+            continue
+        require(path.name == f"{path.stem}.json" and path.stem in index)
+        item = read_response(path)
+        if receipts:
+            require(item["digest"] == index[path.stem]["digest"] and type(item["model_requested"]) is bool)
+        rows[path.stem] = item
+    if not receipts and (rows or (folder / "summary.json").exists()):
+        summary = read_response(folder / "summary.json")
+        require(summary["runs"] == len(index) and summary["received"] == len(rows))
+        require(summary["missing"] == len(index) - len(rows))
+        require(summary["proposed"] == sum(r["state"] == "proposed" for r in rows.values()))
+    return rows
+
+
+def _changed(item, entry):
+    require(item["packet_digest"] == entry["digest"] and item["original_unchanged"] is True)
+    require(item["state"] in ("proposed", "unchanged") and isinstance(item["changes"], list))
+    changed = item["state"] == "proposed"
+    require(changed == bool(item["changes"]) == (item["suggested_answer"] is not None))
+    require(not changed or entry["state"] == "review")
+    return changed
+
+
+def _codes(rows):
+    return {code for r in rows.values() for code in [r["original"], *(a["code"] for a in r["arms"].values())] if code}
+
+
+def prepare(batch, out, *, reconciled=None, receipts=None, source=None):
+    index = read_response(batch / "local/index.json")
+    require(index and all(re.fullmatch("[a-f0-9]{32}", t) for t in index))
+    reconciled, receipts = reconciled or {}, receipts or {}
+    require("baseline" not in reconciled and receipts.keys() <= reconciled.keys())
+    require(all(re.fullmatch("[a-z][a-z0-9_-]{0,31}", name) for name in reconciled))
+    arms = {name: _read_dir(folder, index) for name, folder in reconciled.items()}
+    requests = {name: _read_dir(folder, index, receipts=True) for name, folder in receipts.items()}
+    answers, rows, questions, seen = {}, {}, {}, set()
+    for ticket, entry in index.items():
+        match = re.fullmatch(r"(FL[0-9]+)-r([1-9][0-9]*)\.json|(incident|trace)\.json", entry["source"])
+        require(match and entry["source"] not in seen)
+        seen.add(entry["source"])
+        question = match[1] or match[3]
+        alias = questions.setdefault(question, _id())
+        task, _ = prompt(batch / "packets" / f"{ticket}.json")
+        trace = task["trace"]
+        require(task["digest"] == entry["digest"] and trace["state"] == entry["state"])
+        blocked = trace["state"] in ("abstain", "record_only")
+        row = {
+            "source": entry["source"], "question": question, "state": trace["state"],
+            "digest": entry["digest"], "record_digest": entry["record_digest"], "turns": trace.get("turns"),
+            "tool_turns": sorted({e["turn"] for e in trace["events"] if e["turn"]}),
+            "suspects": [] if blocked else _suspects(trace), "original": None, "arms": {},
+        }
+        rows[ticket] = row
+        codes = {}
+        if source is not None:
+            path = source / entry["source"] if source.is_dir() else source
+            require(not source.is_symlink() and path.name == entry["source"])
+            raw = read_response(path)
+            require(digest(raw) == entry["record_digest"] and packet(review(raw), ticket) == task)
+        if not blocked:
+            original = row["original"] = _id()
+            if source is not None:
+                view = _view(parse_report(raw))
+                codes[digest(view)] = original
+                answers[original] = {"question": alias, "report": view}
+        local = read_response(batch / "local" / ticket / "candidate.json")
+        require(len(local["changes"]) == entry["baseline_edits"])
+        for name in ("baseline", *arms):
+            item = local if name == "baseline" else arms[name].get(ticket)
+            requested = False if name == "baseline" else requests.get(name, {}).get(ticket, {}).get("model_requested")
+            arm = {"code": None, "received": item is not None, "request_reserved": requested}
+            row["arms"][name] = arm
+            changed = item is not None and _changed(item, entry)
+            arm["proposed"] = changed
+            if blocked:
+                arm["state"] = trace["state"]
+            elif item is None:
+                arm["state"] = "missing"
+            elif not changed:
+                arm.update(state="unchanged", code=original)
+            else:
+                view = _view(item["suggested_answer"])
+                code = codes.setdefault(digest(view), _id())
+                arm.update(state="changed" if code != original else "unchanged", code=code, report_digest=digest(view))
+                if source is not None:
+                    answers[code] = {"question": alias, "report": view}
+    key = {"version": 1, "questions": questions, "runs": rows}
+    batch_id = digest(key)
+    ids = list(_codes(rows))
+    random.SystemRandom().shuffle(ids)
+    out.mkdir(parents=True, exist_ok=False)
+    write(out / "private.json", key)
+    write(out / "grades.json", {"batch": batch_id, "grades": dict.fromkeys(ids)})
+    write(out / "first-errors.json", {"batch": batch_id, "first_errors": dict.fromkeys(rows)})
+    if source is not None:
+        write(out / "reports.json", {"batch": batch_id, "answers": {k: answers[k] for k in ids}})
+    return {"runs": len(rows), "questions": len(questions), "blind_ids": len(ids)}
+
+
+def _labels(path, batch_id, field, allowed):
+    if path is None:
+        return {}
+    data = read_response(path)
+    require(set(data) == {"batch", field} and data["batch"] == batch_id)
+    labels = data[field]
+    require(isinstance(labels, dict) and labels.keys() <= allowed)
+    return labels
+
+
+def _location(rows, labels):
+    kinds, distances, details = Counter(), [], {}
+    false_flags = blocked_tools = 0
+    for ticket, row in rows.items():
+        label = labels.get(ticket)
+        kind = "unjudged" if label is None else label["kind"]
+        kinds[kind] += 1
+        options = row["suspects"]
+        detail = details[ticket] = {"label": label, "suspects": options, "distance": None}
+        if label is None:
+            continue
+        require(kind in ("tool", "decision", "report", "none"))
+        if kind == "none":
+            require(set(label) == {"kind"})
+            false_flags += bool(options)
+            continue
+        require(set(label) == {"kind", "turns"} and isinstance(label["turns"], list))
+        lo, hi = label["turns"]
+        require(type(lo) is type(hi) is int and 1 <= lo <= hi <= row["turns"])
+        if kind == "tool":
+            require(any(lo <= t <= hi for t in row["tool_turns"]))
+            if row["state"] in ("abstain", "record_only"):
+                blocked_tools += 1
+            elif options:
+                turn = options[0]["turn"]
+                distance = max(0, lo - turn, turn - hi)
+                distances.append(distance)
+                detail["distance"] = distance
+    return {"labels": dict(kinds), "comparable": len(distances), "in_interval": distances.count(0),
+            "blocked_tool": blocked_tools, "missed_tool": kinds["tool"] - len(distances) - blocked_tools,
+            "mean_distance": mean(distances) if distances else None,
+            "flags_on_none": false_flags, "runs": details}
+
+
+def _outcome(row, arm, grades):
+    if arm["state"] not in ("changed", "unchanged"):
+        return arm["state"]
+    before, after = grades.get(row["original"]), grades.get(arm["code"])
+    if before is None or after is None:
+        return "unjudged"
+    return {(False, True): "fixed", (True, False): "regressed",
+            (True, True): "kept_pass", (False, False): "kept_fail"}[before, after]
+
+
+def _count(rows, name):
+    keys = ("proposed changed unchanged abstain record_only missing no_reply unjudged paired before_pass after_pass "
+            "fixed regressed kept_pass kept_fail requests_reserved requests_unknown")
+    counts = Counter(dict.fromkeys(keys.split(), 0))
+    for row in rows:
+        arm = row["arms"][name]
+        counts[arm["state"]] += 1
+        counts["proposed"] += arm["proposed"]
+        counts["no_reply"] += not arm["received"]
+        counts["requests_reserved"] += arm["request_reserved"] is True
+        counts["requests_unknown"] += arm["request_reserved"] is None
+        if arm["state"] not in ("changed", "unchanged"):
+            continue
+        outcome = arm["outcome"]
+        counts[outcome] += 1
+        if outcome == "unjudged":
+            continue
+        counts["paired"] += 1
+        counts["before_pass"] += outcome in ("regressed", "kept_pass")
+        counts["after_pass"] += outcome in ("fixed", "kept_pass")
+    return {"runs": len(rows), **counts}
+
+
+def score(folder, grades, out, *, first_errors=None):
+    key = read_response(folder / "private.json")
+    require(key["version"] == 1)
+    rows, batch_id = key["runs"], digest(key)
+    marks = _labels(grades, batch_id, "grades", _codes(rows))
+    require(all(v is None or type(v) is bool for v in marks.values()))
+    labels = _labels(first_errors, batch_id, "first_errors", set(rows))
+    location = _location(rows, labels)
+    for row in rows.values():
+        for arm in row["arms"].values():
+            arm["outcome"] = _outcome(row, arm, marks)
+    names = list(next(iter(rows.values()))["arms"])
+    by_question = {}
+    for question in sorted(key["questions"]):
+        group = [r for r in rows.values() if r["question"] == question]
+        by_question[question] = {n: _count(group, n) for n in names}
+    complete = [q for q, group in by_question.items() if all(c["paired"] == c["runs"] for c in group.values())]
+    totals = {}
+    for name in names:
+        stats = totals[name] = _count(rows.values(), name)
+        full = [by_question[q][name] for q in complete]
+        for side in ("before", "after"):
+            rates = [s[side + "_pass"] / s["paired"] for s in full]
+            stats[side + "_question_mean"] = mean(rates) if rates else None
+            stats[side + "_all_correct"] = rates.count(1) if rates else None
+    summary = {"batch": batch_id, "runs": len(rows), "questions": len(by_question), "complete_questions": complete,
+               "arms": totals, "by_question": by_question}
+    out.mkdir(parents=True, exist_ok=False)
+    write(out / "summary.json", summary)
+    write(out / "pairs.json", {k: {"source": r["source"], "arms": r["arms"]} for k, r in rows.items()})
+    write(out / "localization.json", location)
+    return summary
+
+
+def _named(items):
+    result = {}
+    for item in items:
+        name, sep, path = item.partition("=")
+        require(sep and path and name not in result)
+        result[name] = Path(path)
+    return result
+
+
+def main(argv=None):
+    cli = argparse.ArgumentParser(description=__doc__)
+    subs = cli.add_subparsers(dest="command", required=True)
+    prep = subs.add_parser("prepare")
+    prep.add_argument("batch", type=Path)
+    prep.add_argument("--source", type=Path)
+    prep.add_argument("--reconciled", action="append", default=[], metavar="ARM=DIR")
+    prep.add_argument("--receipts", action="append", default=[], metavar="ARM=DIR")
+    grade = subs.add_parser("score")
+    grade.add_argument("folder", type=Path)
+    grade.add_argument("--grades", type=Path, required=True)
+    grade.add_argument("--first-errors", type=Path)
+    for parser in (prep, grade):
+        parser.add_argument("--out", type=Path, required=True)
+    args = cli.parse_args(argv)
+    try:
+        if args.command == "prepare":
+            result = prepare(args.batch, args.out, reconciled=_named(args.reconciled),
+                             receipts=_named(args.receipts), source=args.source)
+        else:
+            result = score(args.folder, args.grades, args.out, first_errors=args.first_errors)
+            result.pop("by_question")
+    except (ValueError, TypeError, OSError, KeyError, IndexError, RecursionError, AttributeError) as exc:
+        cli.exit(2, f"Paired evaluation failed ({type(exc).__name__}). Check batch, labels and output path.\n")
+    print(json.dumps(result))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
