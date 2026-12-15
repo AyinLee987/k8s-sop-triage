@@ -1,0 +1,107 @@
+"""No native binary, network, user data or cluster is needed for these runner checks."""
+
+import json
+from unittest.mock import Mock
+
+import pytest
+
+from monitoring.logql import check
+from monitoring.logql.local_loki import QueryError, configure
+
+
+def test_local_loki_is_loopback_only_and_uses_native_series_limit():
+    cfg = configure("/tmp/synthetic", 11432, 11433)
+    assert cfg["analytics"] == {"reporting_enabled": False}
+    assert "ruler" not in cfg
+    assert cfg["server"]["http_listen_address"] == cfg["server"]["grpc_listen_address"] == "127.0.0.1"
+    assert cfg["memberlist"]["bind_addr"] == ["127.0.0.1"]
+    assert cfg["common"]["instance_addr"] == "127.0.0.1"
+    assert cfg["common"]["ring"]["kvstore"]["store"] == "inmemory"
+    assert set(cfg["common"]["storage"]) == {"filesystem"}
+    assert "limits_config" not in cfg
+
+
+def test_candidate_keeps_sessions_and_filters_after_each_conversion():
+    rules = check.expressions()
+    old = rules.copy()
+    filtered = check.candidate_expressions(rules)
+    assert rules == old
+    assert "http_req_id" not in "".join(filtered.values())
+    for expr in filtered.values():
+        assert expr.count("b05e0001-.*") == expr.count("| json")
+        assert expr.count("00000000-0000-4000-8000-00000000a00[12]") == expr.count("| json")
+    assert filtered[check.SLOW].count('| __error__="" [2m]') == 2
+    assert filtered[check.SLOW].count('http_resp_status =~ "[2-5][0-9]{2}"') == 2
+    assert '| unwrap http_resp_took_ms | __error__="" [5m]' in filtered[check.CHECKOUT]
+    assert '(http_req_path!="/cart/checkout" or http_resp_status!="500")' in filtered[check.SERVER]
+    assert 'http_resp_status="500" | http_req_path="/cart/checkout"' in filtered[check.SERVER]
+    assert 'message="request error"' in filtered[check.SERVER]
+    assert filtered[check.SERVER].count('| __error__="" [5m]') == 3
+    rules[check.SLOW] = rules[check.SLOW].replace("[2m]", "[3m]", 1)
+    with pytest.raises(ValueError, match="changed source"):
+        check.candidate_expressions(rules)
+
+
+def test_scenarios_include_failure_boundaries_and_known_limits():
+    cases, expected = check.examples(), check.expected()
+    assert set(cases) == set(expected)
+    assert len(cases["scale_500"]) == 500
+    assert len({r["http.req.id"] for r in cases["scale_501"]}) == 501
+    assert len(cases["scale_rejection"]) == 2003
+    assert expected["scale_501"] == {"errors": 501, "segmented": 501, "keyed": "series_limit"}
+    assert expected["duplicate_rejection"] == {"segmented": 3, "keyed": 3}
+    assert expected["samepath"] == {"keyed": 3}
+    assert expected["bad_json_full"]["segmented"] == 3
+    assert expected["bad_json_full"]["malformed"] == 1
+    assert expected["bad_mixed"]["checkout_guard"] == 501
+    keys = check.queries(check.expressions()).keys()
+    for name, row in expected.items():
+        assert row.keys() <= keys, name
+        for key in ("segmented", "slow_guard", "checkout_guard", "malformed"):
+            assert not isinstance(row.get(key), str), name
+
+
+def test_load_encodes_distinct_windows_and_checks_every_sample_count():
+    local = Mock()
+    local.query.side_effect = [[2], [], [1]]
+    cases = {"a": [check.completed("a")] * 2, "empty": [], "broken": ['{"message":']}
+    stamps = check.load(local, cases)
+    assert local.push.call_count == 2
+    rows = local.push.call_args_list[0].args[0]
+    assert int(rows[0][0]) < int(rows[1][0]) < stamps["a"]
+    assert json.loads(rows[0][1]) == cases["a"][0]
+    assert local.push.call_args_list[1].args[0][0][1] == cases["broken"][0]
+    assert stamps["a"] + 300 * 10**9 < stamps["empty"] < stamps["broken"] - 300 * 10**9
+    local.query.side_effect = [[]]
+    with pytest.raises(RuntimeError, match="expected 2 lines"):
+        check.load(local, cases)
+
+
+def test_measure_distinguishes_silence_from_zero_limits_and_unexpected_failures():
+    local = Mock()
+    local.query.side_effect = [
+        [],
+        [0],
+        [1, 2],
+        QueryError("400 maximum number of series (500) reached"),
+        QueryError("400 parse error"),
+        QueryError("500 pipeline error: 'JSONParserErr'"),
+    ]
+    assert check.measure(local, "q", 1) is None
+    assert check.measure(local, "q", 1) == 0
+    with pytest.raises(ValueError, match="extra series"):
+        check.measure(local, "q", 1)
+    assert check.measure(local, "q", 1) == "series_limit"
+    for _ in range(2):
+        with pytest.raises(QueryError):
+            check.measure(local, "q", 1)
+
+
+def test_print_candidate_does_not_start_loki(monkeypatch, capsys):
+    def unexpected_start(*args):
+        raise AssertionError("must not launch anything when printing candidates")
+
+    monkeypatch.setattr(check, "local_loki", unexpected_start)
+    monkeypatch.setattr("sys.argv", ["check", "--print-candidates"])
+    check.main()
+    assert json.loads(capsys.readouterr().out) == check.candidate_expressions(check.expressions())

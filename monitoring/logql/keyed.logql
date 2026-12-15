@@ -1,0 +1,41 @@
+(
+  (
+    count(
+      sum by (http_req_id, http_req_path, http_resp_status) (
+        count_over_time(
+          {namespace="boutique", app="frontend", container="server"}
+          |= "request complete" | json | message="request complete"
+          | session !~ "00000000-0000-4000-8000-00000000a00[12]|b05e0001-.*"
+          | http_req_id =~ ".*\\S.*" | http_resp_status =~ "5[0-9]{2}"
+          | __error__="" [5m]
+        )
+      )
+      unless on (http_req_id, http_req_path, http_resp_status)
+      sum by (http_req_id, http_req_path, http_resp_status) (
+        count_over_time(
+          {namespace="boutique", app="frontend", container="server"}
+          |= "cannot process" |= "credit cards" | json | message="request error"
+          | session !~ "00000000-0000-4000-8000-00000000a00[12]|b05e0001-.*"
+          | http_req_id =~ ".*\\S.*" | http_req_path="/cart/checkout"
+          | error =~ ".*\\bcannot process [a-zA-Z0-9_-]+ credit cards\\b.*"
+          | label_format http_resp_status="500" | __error__="" [5m]
+        )
+      )
+    )
+    or vector(0)
+  )
+  +
+  (
+    sum(
+      count_over_time(
+        {namespace="boutique", app="frontend", container="server"}
+        |= "request complete" | json | message="request complete"
+        | session !~ "00000000-0000-4000-8000-00000000a00[12]|b05e0001-.*"
+        | http_req_id !~ ".*\\S.*" | http_resp_status =~ "5[0-9]{2}"
+        | __error__="" [5m]
+      )
+    )
+    or vector(0)
+  )
+)
+> 2
