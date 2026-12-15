@@ -14,6 +14,7 @@ Get-Content "$batch/local/summary.json"
 
 可以传单个 FL 学习题、告警接收器的 `incident.json` 或自行准备的 `trace.json`。目录模式没有递归搜索，只选当前层的 FL 和 incident 文件。不要重命名封存题做开发。以 `local/summary.json` 成功写入标记整批完成，失败时换新目录重试。
 
+- `local/catalog.md` 仅在发现[推荐调用方与版本参考不符](CATALOG_SCOPE.md)时生成。保留来源轮次与建议，不自动改变根因。
 - `local/scope.md` 仅在有[伴随现象单列建议](SYMPTOM_SCOPE.md)时生成。监控数字的下界和前端配对证据仅供本地解释。
 - `local/index.json` 记录原文件、匿名编号和完整记录摘要。只有本地评估者可以访问这一层。
 - `local/<编号>/review.md` 列出服务、证据缺口、原始调用序号和决策轮次。调用序号从 1 开始，结论数组下标从 0 开始。

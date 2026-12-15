@@ -15,12 +15,14 @@ REPO = Path(__file__).resolve().parents[1]
 BASE = "holmes/skills/svc-sop-v0-metrics"
 GUARD = "holmes/skills/log-query-guard-v1"
 NAME = "fetch-pod-logs-guard-v1"
+RPC = "holmes/skills/rpc-scope-v1"
+RPC_NAME = "boutique-rpc-scope-v1"
 
 
-def _guard():
-    path, = (REPO / GUARD).glob("*/SKILL.md")
+def _guard(folder=GUARD, name=NAME):
+    path, = (REPO / folder).glob("*/SKILL.md")
     start, header, body = path.read_text(encoding="utf-8").split("---", 2)
-    assert start == "" and path.parent.name == NAME
+    assert start == "" and path.parent.name == name
     return yaml.safe_load(header), body.strip()
 
 
@@ -98,6 +100,20 @@ def test_opt_in_changes_only_custom_skill_paths(tmp_path):
         assert config["toolsets"][name]["enabled"] is True
 
 
+def test_rpc_scope_is_an_independent_opt_in(tmp_path):
+    header, body = _guard(RPC, RPC_NAME)
+    assert header["name"] == RPC_NAME
+    assert "未知" in header["description"] and "GetProduct" not in header["description"]
+    for key in ("ListProducts", "GetProduct", "最多保留四件", "遇错停止", "GetQuote", "Convert",
+                "不要重发订单", "尚未覆盖的区间", "同一请求"):
+        assert key in body
+    assert not re.search(r"\b(?:FL|FT|FV|BH)\d+", body + header["description"])
+    baseline, old = _ask(tmp_path, BASE)
+    actual, enabled = _ask(tmp_path, f"{BASE},{RPC}")
+    assert actual == baseline
+    assert enabled == {**old, "CUSTOM_SKILL_PATHS": f"{REPO / BASE},{REPO / RPC}"}
+
+
 def verify_holmes_catalog():
     """Optional integration check with the runner's actual loader and user-prompt template."""
     from holmes.plugins.skills import skill_loader
@@ -105,9 +121,11 @@ def verify_holmes_catalog():
     from jinja2 import Template
 
     template = Path(skill_loader.__file__).resolve().parents[1] / "prompts" / "base_user_prompt.jinja2"
-    header, body = _guard()
     with TemporaryDirectory() as tmp:
-        for skills, enabled in ((BASE, False), (f"{BASE},{GUARD}", True)):
+        for extra, name in (("", NAME), (GUARD, NAME), (RPC, RPC_NAME)):
+            enabled = bool(extra)
+            header, body = _guard(extra or GUARD, name)
+            skills = f"{BASE},{extra}" if enabled else BASE
             cmd, env = _ask(Path(tmp), skills)
             paths = env["CUSTOM_SKILL_PATHS"].split(",")
             catalog = skill_loader.load_skill_catalog(custom_skill_paths=paths)
@@ -115,13 +133,13 @@ def verify_holmes_catalog():
             prompt = Template(template.read_text(encoding="utf-8")).render(
                 user_prompt=cmd[2], skills_enabled="time_skills" in env["ENABLED_PROMPTS"].split(","), **args,
             )
-            assert (NAME in prompt) is enabled
+            assert (name in prompt) is enabled
             assert (header["description"] in prompt) is enabled
             assert body not in prompt
             disk = skill_loader.load_filesystem_skills(paths)
             assert not disk.problems
-            assert [s.content for s in disk.skills if s.name == NAME] == ([body] if enabled else [])
-            print(f"{len(disk.skills)} skills, guard enabled={enabled}")
+            assert [s.content for s in disk.skills if s.name == name] == ([body] if enabled else [])
+            print(f"{len(disk.skills)} skills, {name} enabled={enabled}")
 
 
 if __name__ == "__main__":
