@@ -87,6 +87,7 @@ def test_legacy_text_is_unchanged_and_only_original_version_binds():
     current = remediate.describe(stats, checkout=True)
     old = dict(stats)
     old.pop("summary_revision")
+    old.pop("seconds_basis")
     assert not sample_match._measurement({**record(remediate.describe(old, checkout=True)), "before": old})
     old.pop("observation_revision")
     historical = remediate.describe(old, checkout=True)

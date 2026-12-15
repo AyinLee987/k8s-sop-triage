@@ -142,7 +142,8 @@ def test_no_regrading_unversioned_decisions_but_no_mixing_with_new_attempts(monk
     replace(rnd, "observation", window(60))
     replace(rnd, "effective_observation", window(60))
     for field in ("before", "observation", "effective_observation"):
-        rnd[field].pop("observation_revision")
+        for marker in ("observation_revision", "summary_revision", "seconds_basis"):
+            rnd[field].pop(marker)
     assert replay(rnd)[1]["slow_180ms"] == 60
     replace(rnd, "observation_first", unavailable())
     with pytest.raises(ValueError):
@@ -150,7 +151,8 @@ def test_no_regrading_unversioned_decisions_but_no_mixing_with_new_attempts(monk
 
     fix = engineer({"observation": window(30), "improved": False})
     for obs in (fix["before"], fix["steps"][0]["observation"]):
-        obs.pop("observation_revision")
+        for marker in ("observation_revision", "summary_revision", "seconds_basis"):
+            obs.pop(marker)
     assert evidence.complete_fix(fix, "demo")
     fix["steps"][0]["observation_first"] = unavailable()
     assert not evidence.complete_fix(fix, "demo")

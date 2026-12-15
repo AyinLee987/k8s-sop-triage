@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from test_observation_regression import complete, observe
 
 from scripts import anchoring_pilot as anchor
 
@@ -18,9 +19,9 @@ ANSWER = {"result": "analysis\n```json\n{\"root_causes\": []}\n```", "total_toke
 def lab(tmp_path, monkeypatch):
     scenarios = [{"id": x, "app": "boutique", "pool": "learn", "symptom": "example"} for x in ("one", "two")]
     calls, injected, resets, reviewers, replies = [], [], [], [], []
-    obs = {"requests": 40, "seconds": 45, "slow_180ms": 8, "share_slow": 0.2,
-           "http_500": 0, "p50_ms": 2, "p90_ms": 300, "p99_ms": 300, "checkout_attempts": 2, "checkout_failed": 0,
-           "checkout_p50_ms": 2, "resolved": False}
+    rows = [complete(f"page-{i}", ms=300 if i < 8 else 2, path="/") for i in range(38)]
+    rows.extend([complete("a", ms=2), complete("b", ms=2)])
+    obs = observe(rows, rows, rows, rows)
 
     def noop(*args, **kwargs):
         pass

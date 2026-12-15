@@ -143,5 +143,7 @@ def test_record_only_receiver_uses_whole_span_including_poll_time(tmp_path, monk
     report = (tmp_path / folder / "report.md").read_text(encoding="utf-8")
     assert record["observed"]["seconds"] == 150 + 90 + len(polls)
     assert record["prompt"] == receiver.build_prompt([alert], record["observed"])
-    assert "最近 247 秒" in record["prompt"] and "最近 247 秒" in report
+    assert record["observed"]["seconds_basis"] == "since"
+    assert "从查询起点至读取结束约 247 秒" in record["prompt"] and "从查询起点至读取结束约 247 秒" in report
+    assert "最近 247 秒" not in record["prompt"] + report
     assert "150 秒" not in report and "只记录模式" in report

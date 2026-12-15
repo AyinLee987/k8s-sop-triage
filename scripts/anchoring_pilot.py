@@ -46,7 +46,7 @@ sys.path.insert(0, str(REPO / "scripts"))
 import holmes_loop
 import holmes_pilot
 
-from triage import holmes_io, remediate
+from triage import holmes_io, observation_stats, remediate, traffic_scope
 from triage.batch_journal import lock
 from triage.kube import KubectlRunner
 from triage.lifecycle import Lifecycle, StepLog, load_scenarios, make_lifecycle
@@ -197,6 +197,18 @@ def ask_agent(prompt: str, out: Path, env: dict, model: str, max_steps: int, met
     return holmes_loop.invoke_holmes(cmd, env, out, save_prompt=True)
 
 
+def _prompt(data: dict) -> str:
+    text = data.get("prompt")
+    return text.replace("\r\n", "\n") if isinstance(text, str) else ""
+
+
+def _same_question(prompt: str, data: dict, staged: Path) -> bool:
+    try:
+        return _prompt(data) == prompt.replace("\r\n", "\n") == _prompt(holmes_io.read_response(staged))
+    except (OSError, ValueError, RecursionError):
+        return False
+
+
 def _investigate(arm: str, prompt: str, out: Path, env: dict, model: str, args) -> dict:
     """Validate the arm's actual report before publishing it or spending on the next stage."""
     if out.exists() or out.is_symlink():
@@ -204,10 +216,11 @@ def _investigate(arm: str, prompt: str, out: Path, env: dict, model: str, args) 
     with TemporaryDirectory(dir=out.parent, prefix=".anchor-") as folder:
         staged = Path(folder) / out.name
         data = ask_agent(prompt, staged, env, model, args.max_steps, args.metrics)
-        if not data.get("error") and _diagnosis(data.get("result"), arm) is None:
+        wrong_question = not data.get("error") and not _same_question(prompt, data, staged)
+        if wrong_question or (not data.get("error") and _diagnosis(data.get("result"), arm) is None):
             data = {k: data[k] for k in ("exit", "wall_s", "num_llm_calls", "total_tokens",
                                          "prompt_tokens", "completion_tokens", "cached_tokens") if k in data}
-            data.update(error="invalid_report", usage_incomplete=True)
+            data.update(error="incompatible_anchoring_output" if wrong_question else "invalid_report", usage_incomplete=True)
             holmes_io.write_atomic(out, json.dumps(data))
         else:
             staged.rename(out)
@@ -290,12 +303,25 @@ def _check_new(out: Path, arm: str):
         raise SystemExit("existing anchoring output, check usage and choose a fresh tag")
 
 
-def _complete_output(path: Path, arm: str) -> bool:
+def _prompt_digest(stage: dict) -> str:
+    return sha256(_prompt(stage).encode("utf-8")).hexdigest()
+
+
+def _complete_output(path: Path, arm: str, *, before: dict | None = None) -> bool:
     """A matching historical checksum alone cannot show that the older parser accepted a final report."""
     try:
         data = holmes_io.read_response(path)
         if holmes_io.problem(data) or _diagnosis(data["result"], arm) is None:
             return False
+        if before is not None:
+            # Multi-stage answers save the observation. Single-stage answers retain the actual question.
+            if (arm in ("re", "m5") or "before" in data) and data.get("before") != before:
+                return False
+            if arm not in ("re", "m5") or "prompt" in data:
+                prompt = _prompt(data)
+                marker = "\n监控看到的用户侧情况："
+                if prompt.count(marker) != 1 or marker + remediate.describe(before) + "\n\n" not in prompt:
+                    return False
         if arm in ("re", "m5") and _diagnosis(data.get("first_result"), arm) is None:
             return False
         if arm == "m5":
@@ -305,6 +331,20 @@ def _complete_output(path: Path, arm: str) -> bool:
             _check_critique(review.get("devil"))
             verdict = verdict_of(review.get("senior"), require_explicit=True)
             if verdict != review.get("verdict") or (verdict == "accept" and data["result"] != data["first_result"]):
+                return False
+        if before is not None and arm in ("re", "m5"):
+            # The merged answer's before field is written by the driver, not by either agent call.
+            reports = [data["first_result"]]
+            if arm == "re" or data["review"]["verdict"] == "reinvestigate":
+                reports.append(data["result"])
+            digests = []
+            for number, report in enumerate(reports, 1):
+                stage = holmes_io.read_response(path.with_name(f"{path.stem}-a{number}.json"))
+                if (holmes_io.problem(stage) or stage["result"] != report
+                        or "\n监控看到的用户侧情况：" + remediate.describe(before) + "\n\n" not in _prompt(stage)):
+                    return False
+                digests.append(_prompt_digest(stage))
+            if data.get("stage_prompt_sha256") != digests:
                 return False
         return True
     except (OSError, ValueError, RecursionError, ReviewFailure):
@@ -337,6 +377,8 @@ def run_one(sc: dict, arm: str, out: Path, args, env: dict, model: str, admin) -
     try:
         lc.confirm(sc, log)
         first_obs = remediate.observe(lc, lc.confirm_since, min_seconds=45, max_seconds=120)
+        if not observation_stats.current(first_obs, traffic_scope.POLL_WAIT):
+            sys.exit("incompatible anchoring observation, check the collector before starting a new tag")
         rec["before"] = first_obs
         first_out = out.with_name(out.stem + "-a1.json") if arm in ("m5", "re") else out
         first = _investigate(arm, build_prompt(arm, sc, lc.ns, first_obs), first_out, env, model, args)
@@ -382,6 +424,7 @@ def run_one(sc: dict, arm: str, out: Path, args, env: dict, model: str, admin) -
                     rec["error"] = final["error"]
             if not rec.get("error"):
                 result = {"result": final["result"], "first_result": report, "review": review,
+                          "stage_prompt_sha256": [_prompt_digest(stage) for stage in ([first, final] if again else [first])],
                           "total_tokens": sum(s.get("tokens") or 0 for s in rec["stages"]), "before": first_obs}
                 if final.get("usage_incomplete"):
                     rec["usage_incomplete"] = result["usage_incomplete"] = True
@@ -451,20 +494,43 @@ def _dispatch(out_dir, args, plan, known, env, model, admin):
     pending = out_dir / "pending.json"
     if pending.exists() or pending.is_symlink() or runs_file.is_symlink():
         sys.exit("interrupted anchoring batch, check usage and cluster state before choosing a new tag")
-    runs = [json.loads(l) for l in runs_file.read_text(encoding="utf-8").splitlines()] if runs_file.exists() else []
+    try:
+        runs = [holmes_io.parse_object(line) for line in runs_file.read_bytes().splitlines()] if runs_file.exists() else []
+    except (OSError, ValueError, RecursionError):
+        sys.exit("incompatible anchoring index, check usage and choose a new tag")
+    if runs_file.exists() and not runs:
+        sys.exit("incompatible empty anchoring index, check usage and choose a new tag")
     settings = {"skills": args.skills, "metrics": args.metrics, "settle": args.settle, "model": model, "max_steps": args.max_steps}
+    versions = traffic_scope.revisions()
     paths = {(sid, arm, rep): out_dir / f"{sid}-{arm}-r{rep}.json" for sid, arm, rep in plan}
     done = set()
+    # Pre-version runs can be inspected with a fully completed plan. Never append to an old tag.
+    historical = bool(runs) and all(versions.keys().isdisjoint(row) for row in runs)
+    if historical and len(runs) != len(paths):
+        sys.exit("incompatible anchoring batch, old runs are read-only, choose a new tag")
+    if not historical:
+        settings.update(versions)
     for row in runs:
+        if (not isinstance(row.get("scenario"), str) or not isinstance(row.get("arm"), str)
+                or type(row.get("repeat")) is not int):
+            sys.exit("incompatible anchoring index, check usage and choose a new tag")
         key = row["scenario"], row["arm"], row["repeat"]
         path = paths.get(key)
         if (path is None or key in done or row.get("error") or path.is_symlink() or not path.is_file()
                 or any(row.get(k) != v for k, v in settings.items())
+                or (not historical and not observation_stats.current(row.get("before"), traffic_scope.POLL_WAIT))
                 or row.get("answer_file") != str(path.relative_to(REPO))
                 or row.get("answer_sha256") != sha256(path.read_bytes()).hexdigest()
-                or not _complete_output(path, row["arm"])):
+                or not _complete_output(path, row["arm"], before=None if historical else row["before"])):
             sys.exit("failed, incomplete or incompatible anchoring batch, check usage and choose a new tag")
         done.add(key)
+    if len(done) < len(paths):
+        # A lost index must not reopen an older tag under a disjoint set of jobs.
+        registered = {paths[key].stem for key in done}
+        for path in out_dir.glob("*-r*.json"):
+            stem = re.sub(r"-a[12]$", "", path.stem)
+            if re.fullmatch(r".+-(" + "|".join(ARMS) + r")-r[0-9]+", stem) and stem not in registered:
+                sys.exit("existing anchoring output without index entry, check usage and choose a fresh tag")
     for key, path in paths.items():
         if key not in done:
             _check_new(path, key[1])
@@ -479,6 +545,9 @@ def _dispatch(out_dir, args, plan, known, env, model, admin):
         rec.update(repeat=rep, **settings)
         if not rec.get("error"):
             rec["answer_sha256"] = sha256(out.read_bytes()).hexdigest()
+            if (not observation_stats.current(rec.get("before"), traffic_scope.POLL_WAIT)
+                    or not _complete_output(out, arm, before=rec["before"])):
+                rec["error"] = "incompatible_anchoring_output"
         runs.append(rec)
         holmes_io.write_atomic(runs_file, "".join(json.dumps(r, ensure_ascii=False, allow_nan=False) + "\n" for r in runs))
         pending.unlink()

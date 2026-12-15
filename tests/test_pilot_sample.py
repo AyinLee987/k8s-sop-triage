@@ -287,3 +287,11 @@ def test_batch_reports_missing_log_overlap_separately_from_missing_counts(tmp_pa
     assert row["total_tokens"] == 23 and "error" not in row
     warnings = capsys.readouterr().err
     assert "overlap unknown" in warnings and "summary unavailable" not in warnings
+
+
+@pytest.mark.parametrize("delay", [-1, True, "NaN", "Infinity", "bad", []])
+def test_reject_invalid_delay_before_workload_or_model_actions(run, delay):
+    run.case["investigate_after_s"] = delay
+    with pytest.raises(SystemExit) as failure:
+        run.invoke("invalid.json")
+    assert failure.value.code == 2 and not run.events and not run.out.exists()

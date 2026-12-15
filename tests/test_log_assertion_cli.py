@@ -10,7 +10,7 @@ import test_log_feedback_cli as stubs
 
 from scripts import holmes_batch as batch
 from scripts import holmes_pilot as pilot
-from triage import log_assertions, log_feedback, traffic_scope
+from triage import log_assertions, log_feedback
 
 stub_pilot, experiment = stubs.stub_pilot, stubs.experiment
 FLAG = "--log-assertions"
@@ -24,8 +24,12 @@ def trial(experiment, monkeypatch):
     experiment.scenarios = [scenario]
     for module in (batch, pilot):
         monkeypatch.setattr(module, "load_scenarios", lambda **kw: experiment.scenarios)
-    obs = {"requests": 0, "seconds": 45, "traffic_scope": traffic_scope.CURRENT,
-           "summary_revision": traffic_scope.SUMMARY_REVISION}
+    from types import SimpleNamespace
+
+    from triage.kube import KubeResult
+
+    fake = SimpleNamespace(_run=lambda *_: KubeResult(True, ""))
+    obs = pilot.remediate.observe(fake, "start", min_seconds=45, max_seconds=45, sleep=lambda _: None)
     monkeypatch.setattr(pilot.remediate, "observe", lambda *_args, **kw: obs)
     monkeypatch.setattr(pilot, "holmes_overrides", lambda version: ({}, ["--system-prompt-additions", "test"]))
     experiment.original = pilot.build_prompt(scenario, "test", "prod", obs, "v4")

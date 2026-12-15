@@ -195,9 +195,14 @@ def test_boutique_legacy_summary_is_readable_but_adoption_requires_matching_poll
     monkeypatch.setattr(batch, "load_scenarios", lambda **_: [{"id": "X", "app": "boutique", "answer": {}}])
     folder = journal.directory.parent
     folder.mkdir(parents=True)
-    stats = {"traffic_scope": traffic_scope.CURRENT, "summary_revision": traffic_scope.SUMMARY_REVISION}
+    from test_observation_clock import pilot_data
+
+    data = pilot_data()
+    stats = data["before"]
     if version is not None:
         stats["observation_revision"] = version
+    else:
+        stats.pop("observation_revision")
     row = {
         "scenario": "X",
         "repeat": 1,
@@ -209,7 +214,7 @@ def test_boutique_legacy_summary_is_readable_but_adoption_requires_matching_poll
         "before": stats,
     }
     answer, index = folder / "X-r1.json", folder / "runs.jsonl"
-    answer.write_text(json.dumps({"result": "synthetic", "before": stats}), encoding="utf8")
+    answer.write_text(json.dumps({"result": "synthetic", **data}), encoding="utf8")
     index.write_text(json.dumps(row) + "\n", encoding="utf8")
     original = (answer.read_bytes(), index.read_bytes())
     assert run() == 0 and "Historical summary only" in capsys.readouterr().out
@@ -233,3 +238,55 @@ def test_unversioned_boutique_runs_cannot_be_adopted_under_current_scope(lab, mo
     with pytest.raises(SystemExit, match="traffic scope"):
         run("--repeats", "2", "--accept-legacy")
     assert not journal.manifest.exists() and not calls
+
+
+@pytest.mark.parametrize("bad", ["basis", "answer", "text", "counter"])
+def test_cannot_adopt_a_legacy_answer_using_an_unrelated_current_index(lab, monkeypatch, bad):
+    from test_observation_clock import pilot_data
+
+    run, journal, calls, _ = lab
+    monkeypatch.setattr(batch, "load_scenarios", lambda **_: [{"id": "X", "app": "boutique", "answer": {}}])
+    folder = journal.directory.parent
+    folder.mkdir(parents=True)
+    answer, index = folder / "X-r1.json", folder / "runs.jsonl"
+    row = {"scenario": "X", "repeat": 1, "exit": 0, "wall_s": 1, "tool_calls": 0,
+           "grade": {"auto_correct": False}, "before": pilot_data()["before"],
+           "answer_file": "results/holmes_batch/unit/X-r1.json"}
+    data = pilot_data(delayed=bad == "answer")
+    if bad == "basis":
+        data["before"].pop("seconds_basis")
+    if bad == "text":
+        data["prompt"] = data["prompt"].replace("轮询累计等待", "最近")
+    if bad == "counter":
+        row["before"]["seconds"] = 60
+    index.write_text(json.dumps(row) + "\n", encoding="utf8")
+    answer.write_text(json.dumps({"result": "synthetic", **data}), encoding="utf8")
+    original = (answer.read_bytes(), index.read_bytes())
+    with pytest.raises(SystemExit, match="observation revision"):
+        run("--repeats", "2", "--accept-legacy")
+    assert not journal.manifest.exists() and not calls
+    assert (answer.read_bytes(), index.read_bytes()) == original
+
+
+@pytest.mark.parametrize("first,second", [(0, 600), (600, 0), (600, 300)])
+def test_same_id_cannot_silently_change_delay_when_resuming(lab, monkeypatch, first, second):
+    run, journal, calls, _ = lab
+    sc = {"id": "X", "app": "boutique", "answer": {}, "investigate_after_s": first}
+    monkeypatch.setattr(batch, "load_scenarios", lambda **_: [sc])
+    assert run() == 0
+    saved = config(journal)
+    assert saved["plan"]["investigate_after_s"] == {"X": first}
+    sc["investigate_after_s"] = second
+    with pytest.raises(SystemExit, match="parameters changed"):
+        run("--repeats", "2")
+    assert calls == ["X-r1.json"] and config(journal) == saved
+
+
+@pytest.mark.parametrize("value", [-1, True, [], "bad", "Infinity", "NaN", 10**512])
+def test_invalid_wait_on_a_later_scenario_cannot_start_an_earlier_job(lab, monkeypatch, value):
+    run, journal, calls, _ = lab
+    cases = [{"id": "X", "answer": {}}, {"id": "Y", "app": "boutique", "answer": {}, "investigate_after_s": value}]
+    monkeypatch.setattr(batch, "load_scenarios", lambda **_: cases)
+    with pytest.raises(SystemExit, match="investigate_after_s"):
+        run("--scenarios", "X,Y")
+    assert not calls and not journal.manifest.exists()

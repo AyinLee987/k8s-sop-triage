@@ -50,7 +50,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
 
-from triage import boutique, holmes_io, remediate  # noqa: E402
+from triage import boutique, holmes_io, remediate, traffic_scope  # noqa: E402
 from triage.kube import KubectlRunner  # noqa: E402
 
 NS = "boutique"
@@ -307,8 +307,11 @@ def _observation_text(rec: dict) -> str:
         return "未取得用户侧观测。"
     if not obs.get("observation_error"):
         seconds = obs.get("seconds")
-        if type(seconds) not in (int, float) or not 1 <= seconds < 2**63:
-            return "监控窗口时长缺失或无效，无法核对用户侧情况。"
+        minimum = 0 if obs.get("summary_revision") == traffic_scope.SUMMARY_REVISION else 1
+        if type(seconds) not in (int, float) or not minimum <= seconds < 2**63:
+            return "监控计时时长缺失或无效，无法核对用户侧情况。"
+        if minimum == 0 and not remediate.consistent_observation(obs):
+            return "监控观测不完整，无法核对用户侧情况。"
         if type(obs.get("requests")) is not int or obs["requests"] < 0:
             return "监控观测不完整，无法核对用户侧情况。"
     try:

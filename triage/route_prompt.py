@@ -8,7 +8,7 @@ MODE = "frontend-poll-v1"
 HEADER = "【同批前端请求计数】"
 _UNAVAILABLE = "本次无法核对各路由计数，缺失值不能当成零。"
 _NOTE = (
-    "仅统计监控最后一次读取的前端 HTTP 完成记录，按请求号去重。摘要秒数可能只含轮询等待时间。"
+    "仅统计监控最后一次读取的前端 HTTP 完成记录，按请求号去重。{timing}"
     "加购与查看分开，未配对跳转。"
     "最短与最长为毫秒。阈值列是可重叠的请求数，只有末列同时限定耗时与状态。"
 )
@@ -21,7 +21,9 @@ def section(stats, snapshot):
         return HEADER + "\n" + _UNAVAILABLE
     if not route_snapshot.validate(stats, snapshot):
         raise ValueError("invalid route count summary")
-    rows = [HEADER, _NOTE, _COLUMNS]
+    # Preserve the exact previous prompt on archived http-v3 inputs.
+    timing = "摘要秒数可能只含轮询等待时间。" if stats["summary_revision"] == traffic_scope.PAGE_SUMMARY else ""
+    rows = [HEADER, _NOTE.format(timing=timing), _COLUMNS]
     for route in route_snapshot.ROUTES:
         row = snapshot["routes"][route]
         values = " ".join(str(row[key]) for key in route_snapshot.FIELDS) if row["n"] else "0 笔"
@@ -57,10 +59,8 @@ def marked(data):
 def _echoes(data, prompt):
     """Wrappers are allowed, but every supplied transcript must preserve the full user input."""
     expected = "\n".join(prompt.splitlines())
-    for key in ("messages", "conversation_history"):
-        if key not in data:
-            continue
-        text = "\n".join(symptom_scope._user_lines({"messages": data[key]}))
+    for lines in symptom_scope.initial_inputs(data):
+        text = "\n".join(lines)
         if text.count(HEADER) != 1 or text.count(symptom_scope.MARKER) != 1:
             return False
         # A prefix match would allow extra digits in the last count.
@@ -85,9 +85,9 @@ def valid_record(data):
     ):
         return False
     try:
-        if stats.get(
-            "observation_revision"
-        ) != traffic_scope.OBSERVATION_REVISION or not remediate.consistent_observation(stats):
+        if stats.get("observation_revision") != traffic_scope.OBSERVATION_REVISION:
+            return False
+        if not remediate.consistent_observation(stats):
             return False
         summary = remediate.describe(stats, checkout=True)
         return ("监控看到的用户侧情况：" + summary + "\n\n") in prompt and prompt.endswith(

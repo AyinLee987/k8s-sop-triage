@@ -66,6 +66,9 @@ def test_complete_and_failed_samples_are_distinct_from_internally_inconsistent_r
         result = rem.observe(client, "x", min_seconds=0, max_seconds=0)
         assert rem.consistent_observation(result) and not rem.reliable_observation(result)
     archive = {k: v for k, v in ok.items() if k != "observation_revision"}
+    assert not rem.reliable_observation(archive)
+    archive.pop("seconds_basis")
+    archive.pop("summary_revision")
     assert rem.reliable_observation(archive)
     assert not rem.improved(archive, ok) and not rem.improved(ok, archive)
 

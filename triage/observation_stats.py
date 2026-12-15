@@ -142,6 +142,41 @@ def _duration(ms):
     return type(ms) in (float, int) and 0 <= ms < 2**63
 
 
+def valid_clock(obs):
+    """Keep clock labels and numeric measurements paired, including a zero-wait poll."""
+    if obs.get("summary_revision") != traffic_scope.SUMMARY_REVISION:
+        return "seconds_basis" not in obs
+    basis, seconds = obs.get("seconds_basis"), obs.get("seconds")
+    if not _duration(seconds) or int(seconds) != seconds:
+        return False
+    if basis == traffic_scope.POLL_WAIT:
+        return True
+    if type(seconds) is not int:
+        return False
+    since = obs.get("since")
+    if basis == traffic_scope.ELAPSED:
+        return since in (None, "")
+    if basis != traffic_scope.SINCE or not isinstance(since, str) or len(since) != 20 or not since.isascii():
+        return False
+    try:
+        from datetime import datetime
+
+        datetime.strptime(since, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return False
+    return True
+
+
+def current(obs, basis) -> bool:
+    """Only the current collector and the requested clock may supply a new batch."""
+    return (
+        isinstance(obs, dict)
+        and obs.get("seconds_basis") == basis
+        and all(obs.get(k) == value for k, value in traffic_scope.revisions().items())
+        and consistent_observation(obs)
+    )
+
+
 def consistent_observation(obs: dict) -> bool:
     """Check the new aggregate format, including explicit failed reads.
 
@@ -151,11 +186,14 @@ def consistent_observation(obs: dict) -> bool:
     if not isinstance(obs, dict):
         return False
     if "observation_revision" not in obs:
-        return True
+        # A timed summary has never been written without a versioned aggregate.
+        return "seconds_basis" not in obs and obs.get("summary_revision") != traffic_scope.SUMMARY_REVISION
     if (
-        (obs["observation_revision"], obs.get("summary_revision"))
+        not valid_clock(obs)
+        or (obs["observation_revision"], obs.get("summary_revision"))
         not in (
             (traffic_scope.OBSERVATION_REVISION, traffic_scope.SUMMARY_REVISION),
+            (traffic_scope.OBSERVATION_REVISION, traffic_scope.PAGE_SUMMARY),
             (traffic_scope.PREVIOUS_OBSERVATION, traffic_scope.PREVIOUS_SUMMARY),
         )
         or obs.get("traffic_scope") != traffic_scope.CURRENT

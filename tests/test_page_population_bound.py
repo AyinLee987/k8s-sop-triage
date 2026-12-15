@@ -17,6 +17,7 @@ def summary(n, slow, orders, failed, errors, cards, pages, center, *, home=0):
     fields = {
         "summary_revision": traffic_scope.SUMMARY_REVISION,
         "seconds": 75,
+        "seconds_basis": traffic_scope.POLL_WAIT,
         "requests": n,
         "slow_180ms": slow,
         "share_slow": round(slow / n, 3),

@@ -48,6 +48,10 @@ def _read_window(record):
         or not isinstance(before, dict)
         or before.get("observation_error")
         or traffic_scope.recorded_scope(record) not in (None, traffic_scope.CURRENT)
+        or (
+            before.get("summary_revision") == traffic_scope.SUMMARY_REVISION
+            and before.get("seconds_basis") != traffic_scope.SINCE
+        )
         or type(before.get("seconds")) is not int
         or before["seconds"] < 165
         or not isinstance(before.get("since"), str)

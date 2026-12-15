@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 
+from triage import traffic_scope
 from triage.frontend_failures import burst_phrase, mentions_failure
 from triage.trajectory import object_services, parse_report
 
@@ -20,14 +21,18 @@ SUMMARY = re.compile(
     r"下单 ([0-9]{1,9}) 次，失败 ([0-9]{1,9}) 次"
     r"(?:（其中 ([0-9]{1,9}) 次是支付服务拒收卡种，返回 400：只接受 VISA 或 MasterCard）)?。"
 )
-HTTP_SUMMARY = re.compile(
-    r"最近 ([0-9]{1,6}) 秒计入用户侧的前端请求共 ([0-9]{1,9}) 个，其中 ([0-9]{1,9}) 个耗时 ≥180 毫秒"
+_HTTP_COUNTS = (
+    r"计入用户侧的前端请求共 ([0-9]{1,9}) 个，其中 ([0-9]{1,9}) 个耗时 ≥180 毫秒"
     r"（约占 ([0-9]{1,3}\.[0-9])%）。请求耗时中位数 [0-9]+ 毫秒，90 分位 [0-9]+ 毫秒，99 分位 [0-9]+ 毫秒。"
     r"前端返回 HTTP 5xx 共 ([0-9]{1,9}) 次。"
     r"(?:下单请求耗时中位数 ([0-9]{1,9}(?:\.[0-9]{1,3})?) 毫秒。)?"
     r"下单 ([0-9]{1,9}) 次，失败 ([0-9]{1,9}) 次（非 2xx）。"
     r"(?:其中 ([1-9][0-9]{0,8}) 次前端 HTTP 500 对应卡种拒收（(?:按请求编号核对|缺少请求编号，按条数估算)）。)?"
     r"(?:浏览页面时，GET / 返回 4xx 共 (0|[1-9][0-9]{0,8}) 次，GET /cart 返回 4xx 共 (0|[1-9][0-9]{0,8}) 次。)?"
+)
+HTTP_SUMMARY = re.compile(r"最近 ([0-9]{1,6}) 秒" + _HTTP_COUNTS)
+CLOCK_SUMMARY = re.compile(
+    r"(?:" + "|".join(map(re.escape, traffic_scope.CLOCK_LABELS.values())) + r") ([0-9]{1,6}) 秒，" + _HTTP_COUNTS
 )
 ZERO = re.compile(
     r"(?:^|[；。])\s*对(?:下单(?:\s*[0-9]+(?:\.[0-9]+)?\s*ms)?\s*)?"
@@ -55,6 +60,16 @@ def _user_lines(record):
     return lines
 
 
+def initial_inputs(record):
+    """Check every nonempty transcript. An empty alias alone is no proof of the input."""
+    keys = [k for k in ("messages", "conversation_history") if k in record]
+    supplied = [record[k] for k in keys if record[k] is not None and record[k] != []]
+    if keys and not supplied:
+        yield []
+    for history in supplied:
+        yield _user_lines({"messages": history})
+
+
 def _slow_complaint(record):
     lines = [line.strip() for line in _user_lines(record) if line.strip()]
     if sum(line.count("用户反馈：") for line in lines) != 1:
@@ -79,7 +94,7 @@ def _slow_complaint(record):
 
 def match_summary(line):
     """Recognize a complete public template. Never combine fields across versions."""
-    return HTTP_SUMMARY.fullmatch(line) or SUMMARY.fullmatch(line)
+    return CLOCK_SUMMARY.fullmatch(line) or HTTP_SUMMARY.fullmatch(line) or SUMMARY.fullmatch(line)
 
 
 def monitor(record):
@@ -101,7 +116,7 @@ def monitor_bounds(record):
     n, s, h, k, f, c = map(int, (requests, slow, http5, orders, failures, cards or 0))
     # Every 5xx is either a non-checkout request or a failed checkout in both schemas.
     if not (
-        int(seconds) > 0
+        (int(seconds) > 0 or m.re is CLOCK_SUMMARY)
         and n > 0
         and s <= n
         and refused <= n - k
@@ -250,7 +265,7 @@ def markdown(result):
     lines = [
         "## 监控数字能解释到哪里",
         "",
-        (f"用户侧摘要覆盖约 {m['seconds']} 秒，共 {m['requests']} 个请求，慢请求 {m['slow']} 个，"
+        (f"用户侧摘要标注 {m['seconds']} 秒，共 {m['requests']} 个请求，慢请求 {m['slow']} 个，"
         f"5xx 有 {m['http_5xx']} 个。下单 {m['orders']} 次，其中 {m['failed']} 次计为失败。"),
         "",
     ]

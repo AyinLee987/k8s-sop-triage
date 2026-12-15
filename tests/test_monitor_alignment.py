@@ -30,7 +30,7 @@ def example(*pages, observed=None):
     body = text([order(1), order(2), order(3)] if observed is None else observed)
     lc = SimpleNamespace(_run=lambda *_: KubeResult(True, body))
     before = remediate.observe(lc, START, min_seconds=0, max_seconds=0)
-    before["seconds"] = 165
+    before.update(seconds=165, seconds_basis="since")
     record = trace(*pages)
     record.update(before=before, frame="prod", prompt_version="v4")
     record["messages"].insert(
@@ -51,6 +51,7 @@ def test_median_matches_the_recorded_summary_version(times, current, historical)
         if legacy:
             before = raw["before"]
             del before["summary_revision"], before["traffic_scope"], before["observation_revision"]
+            del before["seconds_basis"]
             before["checkout_p50_ms"] = historical
             raw["messages"][0]["content"] = MARKER + remediate.describe(before, checkout=True)
         result = monitor_alignment.analyze(raw)

@@ -124,7 +124,9 @@ def test_conflicting_completion_time_invalidates_current_and_withdraws_historica
     stats, sample = observe([ok(1), ok(1, end=1)])
     assert stats["requests"] == 1 and stats["invalid_requests"] == 1 and sample is None
     assert stats["observation_error"] == "invalid_request_complete"
-    old = {k: v for k, v in stats.items() if k not in ("observation_revision", "observation_error")}
+    old = {k: v for k, v in stats.items() if k not in (
+        "observation_revision", "observation_error", "summary_revision", "seconds_basis"
+    )}
     old.update(invalid_requests=0, duplicate_requests=1)
     historical = sample_match.Sample(old, remediate._window(log)[0], log)
     view = sample_match.inspect(data(old, [ok(1)]), historical)

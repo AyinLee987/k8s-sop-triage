@@ -33,7 +33,7 @@ def user(summary):
 
 def previous(stats, *, resolved):
     return dict(
-        {k: v for k, v in stats.items() if "_get_" not in k},
+        {k: v for k, v in stats.items() if "_get_" not in k and k != "seconds_basis"},
         observation_revision="frontend-v4",
         summary_revision="http-v2",
         resolved=resolved,

@@ -246,7 +246,9 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
             *, on_sample=None) -> dict:
     """What users see from `since` on: latency of the frontend's requests, HTTP 500s, checkout attempts and failures.
     Waits at least min_seconds, and up to max_seconds for two checkout attempts (the load generator orders rarely).
-    span_from_since: report the window as starting at `since` (a window that began before the call), not at the call."""
+    By default seconds counts requested polling sleeps. With span_from_since it
+    approximates elapsed time from the requested start through the final read.
+    Neither measure establishes continuous log coverage across replicas."""
     started = time.time()
     waited = 0.0
     # Repeated --since-time reads describe one growing window. Keep the maximum
@@ -273,8 +275,10 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
         return round(times[min(len(times) - 1, int(len(times) * q))]) if times else None
 
     slow = sum(t >= 180 for t in times)
+    basis = traffic_scope.POLL_WAIT
     if span_from_since:
         import calendar
+        basis = traffic_scope.SINCE if since else traffic_scope.ELAPSED
         waited = round(time.time() - calendar.timegm(time.strptime(since, "%Y-%m-%dT%H:%M:%SZ"))) if since else round(time.time() - started)
     order_p50 = median(r.took_ms for r in checkouts) if checkouts else None
     succeeded = sum(200 <= r.status < 300 for r in checkouts)
@@ -294,9 +298,7 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
     )
     out["card_rejected"] = card
     out["legacy_card_rejected"] = fallback
-    out["traffic_scope"] = traffic_scope.CURRENT
-    out["summary_revision"] = traffic_scope.SUMMARY_REVISION
-    out["observation_revision"] = traffic_scope.OBSERVATION_REVISION
+    out.update(traffic_scope.revisions(), seconds_basis=basis)
     out["excluded_health_lines"] = health
     if not res.ok:
         out["observation_error"] = "frontend_logs_unavailable"
@@ -330,6 +332,15 @@ def _failed_orders(obs: dict) -> int:
     return obs["checkout_failed"] - obs.get("card_rejected", 0)
 
 
+def _timing(obs: dict) -> str:
+    if not observation_stats.valid_clock(obs):
+        raise ValueError("invalid observation time basis")
+    if obs["summary_revision"] != traffic_scope.SUMMARY_REVISION:
+        return f"最近 {obs['seconds']:.0f} 秒"
+    basis = obs["seconds_basis"]
+    return f"{traffic_scope.CLOCK_LABELS[basis]} {obs['seconds']:.0f} 秒，"
+
+
 def describe(obs: dict, checkout: bool = False) -> str:
     """The observation as a user/on-call would report it: numbers only, no hint about causes.
     checkout=True (the third bank's prompt) also gives the median time of an order."""
@@ -340,12 +351,13 @@ def describe(obs: dict, checkout: bool = False) -> str:
     if obs.get("observation_error"):
         return "未能读取前端请求日志，无法判断用户侧情况。"
     if "summary_revision" in obs:
-        if obs["summary_revision"] not in (traffic_scope.SUMMARY_REVISION, traffic_scope.PREVIOUS_SUMMARY):
+        if obs["summary_revision"] not in traffic_scope.HTTP_SUMMARIES:
             raise ValueError("unsupported observation summary revision")
+        prefix = _timing(obs)
         if not obs["requests"]:
-            return f"最近 {obs['seconds']:.0f} 秒没有可计入用户侧的前端请求。"
+            return prefix + "没有可计入用户侧的前端请求。"
         message = (
-            f"最近 {obs['seconds']:.0f} 秒计入用户侧的前端请求共 {obs['requests']} 个，"
+            f"{prefix}计入用户侧的前端请求共 {obs['requests']} 个，"
             f"其中 {obs['slow_180ms']} 个耗时 ≥180 毫秒（约占 {obs['share_slow']:.1%}）。"
             f"请求耗时中位数 {obs['p50_ms']} 毫秒，90 分位 {obs['p90_ms']} 毫秒，99 分位 {obs['p99_ms']} 毫秒。"
             f"前端返回 HTTP 5xx 共 {obs['http_500']} 次。"
@@ -356,7 +368,7 @@ def describe(obs: dict, checkout: bool = False) -> str:
         if obs.get("card_rejected"):
             message += f"其中 {obs['card_rejected']} 次前端 HTTP 500 对应卡种拒收"
             message += "（缺少请求编号，按条数估算）。" if obs.get("legacy_card_rejected") else "（按请求编号核对）。"
-        if obs["summary_revision"] == traffic_scope.SUMMARY_REVISION:
+        if obs["summary_revision"] in (traffic_scope.PAGE_SUMMARY, traffic_scope.SUMMARY_REVISION):
             home, cart = obs.get("home_get_4xx"), obs.get("cart_get_4xx")
             if home or cart:
                 message += f"浏览页面时，GET / 返回 4xx 共 {home} 次，GET /cart 返回 4xx 共 {cart} 次。"

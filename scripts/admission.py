@@ -38,7 +38,7 @@ sys.path.insert(0, str(REPO / "boutique"))
 import reflect  # noqa: E402  (boutique/reflect.py: the entry section's format)
 
 
-from triage import experiment_identity, traffic_scope
+from triage import experiment_identity
 from triage.batch_journal import Journal
 from triage.holmes_io import parse_object, read_response, write_atomic
 
@@ -138,12 +138,7 @@ def cmd_run(args) -> int:
             "library_sha256": signature, "lib": args.lib, "ids": ids, "seed": args.seed,
             "max_steps": args.max_steps, "metrics": args.metrics, "entries": keys,
         }
-        if any(known[sid].get("app") == "boutique" for sid in ids):
-            settings.update(
-                traffic_scope=traffic_scope.CURRENT,
-                summary_revision=traffic_scope.SUMMARY_REVISION,
-                observation_revision=traffic_scope.OBSERVATION_REVISION,
-            )
+        settings.update(holmes_batch.monitor_plan(ids, known))
         plan = [(sid, rep) for rep in range(1, args.repeats + 1) for sid in ids]
         jobs = set(plan)
         runs_file = out_dir / "runs.jsonl"
@@ -178,7 +173,8 @@ def cmd_run(args) -> int:
                 attempt = journal.directory / "attempts" / ticket / target.name
                 attempt.parent.mkdir(parents=True)
                 rec = holmes_batch.run_one(
-                    sid, attempt, args.max_steps, [], str(subset.relative_to(REPO)), "prod", args.metrics, model=model
+                    sid, attempt, args.max_steps, [], str(subset.relative_to(REPO)), "prod", args.metrics, model=model,
+                    clock_basis=holmes_batch.expected_clock(known[sid]),
                 )
             rec.update(repeat=rep, lib=args.lib, entries_present=present, entries_all=keys,
                        seed=args.seed, cluster=cluster, dispatch=ticket)

@@ -17,7 +17,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage import holmes_io, log_precision, remediate  # noqa: E402
+from triage import holmes_io, log_precision, remediate, traffic_scope  # noqa: E402
 from triage.kube import KubectlRunner  # noqa: E402
 from triage.lifecycle import StepLog, load_noises, load_scenarios, make_lifecycle  # noqa: E402
 from triage.runner import cfg, load_dotenv, path_cfg  # noqa: E402
@@ -155,6 +155,10 @@ def main() -> int:
     ns = cfg("NAMESPACE", "tiktok-k8s-lab")
     model = args.model or cfg("LLM_MODEL", "deepseek-flash")
     sc = {s["id"]: s for s in load_scenarios(split="all", source="all")}[args.scenario]
+    try:
+        delay = traffic_scope.investigation_delay(sc)
+    except ValueError as error:
+        ap.error(str(error))
     if args.route_counts:
         require_route_counts(sc, args.prompt)
         from triage import route_prompt
@@ -234,7 +238,6 @@ def main() -> int:
     sample = counts = None
     try:
         lc.confirm(sc, log)
-        delay = float(sc.get("investigate_after_s") or 0)
         first_obs = None
         if sc.get("app") == "boutique":
             if delay:

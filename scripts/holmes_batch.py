@@ -133,6 +133,61 @@ def _assertion_mode(enabled: bool) -> str | None:
     return log_assertions.MODE
 
 
+def monitor_plan(ids, scenarios) -> dict:
+    # The same scenario ID can be retained while its delay changes between dispatches.
+    try:
+        delays = {sid: traffic_scope.investigation_delay(scenarios[sid]) for sid in ids
+                  if scenarios[sid].get("app") == "boutique"}
+    except ValueError as error:
+        sys.exit(str(error))
+    return {**traffic_scope.revisions(), "investigate_after_s": delays} if delays else {}
+
+
+def expected_clock(sc: dict) -> str | None:
+    if sc.get("app") != "boutique":
+        return None
+    return traffic_scope.SINCE if traffic_scope.investigation_delay(sc) else traffic_scope.POLL_WAIT
+
+
+def _matches_monitor(data: dict, basis: str) -> bool:
+    """Bind a new or newly adopted result to the actual pilot input, before grading it."""
+    from triage import observation_stats, remediate, symptom_scope
+
+    stats = data.get("before")
+    version = data.get("prompt_version")
+    prompt = data.get("prompt")
+    if (not observation_stats.current(stats, basis) or version not in ("v2", "v3", "v4")
+            or not isinstance(prompt, str) or prompt.count(symptom_scope.MARKER) != 1):
+        return False
+    line = symptom_scope.MARKER + remediate.describe(stats, checkout=version != "v2")
+    if line not in prompt.splitlines():
+        return False
+    for lines in symptom_scope.initial_inputs(data):
+        if [s for s in lines if symptom_scope.MARKER in s] != [line]:
+            return False
+    return True
+
+
+def _check_adoption(journal, row, scenario):
+    from triage import observation_stats
+
+    basis = expected_clock(scenario)
+    if basis and not observation_stats.current(row.get("before"), basis):
+        sys.exit("different or unverified Boutique traffic scope, summary or observation revision; use a new tag")
+    answer = journal._target(row)
+    if answer.is_symlink() or not answer.is_file():
+        return  # The journal rejects a missing or linked artifact before adopting any results.
+    data = holmes_io.read_response(answer)
+    if _route_problem(data, None):
+        sys.exit("cannot adopt historical route count results into an ordinary batch")
+    if basis is None:
+        return
+    from triage.reviewer import digest
+
+    if not _matches_monitor(data, basis) or digest(data["before"]) != digest(row.get("before")):
+        sys.exit("different or unverified Boutique observation revision or clock; use a new tag")
+
+
 def _route_count_mode(enabled: bool) -> str | None:
     if not enabled:
         return None
@@ -169,7 +224,7 @@ def _check_route_index(row, mode):
 def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills: str = "", frame: str = "prod", metrics: bool = False,
             prompt: str = "auto", allow_test: bool = False, *, model: str | None = None, log_window_ms: bool = False,
             sample_dir: Path | None = None, log_feedback: bool = False, log_assertions: bool = False,
-            route_counts: bool = False) -> dict:
+            route_counts: bool = False, clock_basis: str | None = None) -> dict:
     started = time.monotonic()
     rec = {"scenario": sc_id, "noise": noise_ids, "exit": None, "wall_s": 0,
            "answer_file": str(out.relative_to(REPO))}
@@ -243,6 +298,8 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
         rec["log_assertion_mode"] = assertion_mode
     if issue := _route_problem(data, route_mode):
         return {**rec, "error": issue}
+    if clock_basis and not _matches_monitor(data, clock_basis):
+        return {**rec, "error": "unexpected_observation"}
     if route_counts:
         rec.update(route_count_mode=route_mode, route_counts_available=data["route_counts"] is not None)
     rec["finish_reason"] = data.get("finish_reason")
@@ -496,23 +553,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         settings = {k: getattr(args, k) for k in ("frame","metrics","skills","prompt","max_steps","noise")}
         settings.update(ids=ids, shards=shards, **fingerprints,
                         log_window_mode=log_precision.MODE if args.log_window_ms else "upstream")
-        if any(all_sc[sid].get("app") == "boutique" for sid in ids):
-            if args.accept_legacy and any(
-                all_sc[row["scenario"]].get("app") == "boutique"
-                and not row.get("error") and (
-                    not isinstance(row.get("before"), dict)
-                    or row["before"].get("traffic_scope") != traffic_scope.CURRENT
-                    or row["before"].get("summary_revision") != traffic_scope.SUMMARY_REVISION
-                    or row["before"].get("observation_revision") != traffic_scope.OBSERVATION_REVISION
-                )
-                for row in existing
-            ):
-                sys.exit("different or unverified Boutique traffic scope, summary or observation revision; use a new tag")
-            settings.update(
-                traffic_scope=traffic_scope.CURRENT,
-                summary_revision=traffic_scope.SUMMARY_REVISION,
-                observation_revision=traffic_scope.OBSERVATION_REVISION,
-            )
+        settings.update(monitor_plan(ids, all_sc))
         # Omit the key entirely for ordinary and window-only plans created before this experiment.
         if feedback_mode:
             if existing and not journal.manifest.exists():
@@ -529,10 +570,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         for row in existing:
             _check_route_index(row, route_mode)
             if args.accept_legacy and not row.get("error") and not journal.manifest.exists():
-                # A pre-journal index may not have copied the mode from its answer.
-                answer = journal._target(row)
-                if not answer.is_symlink() and answer.is_file() and _route_problem(holmes_io.read_response(answer), None):
-                    sys.exit("cannot adopt historical route count results into an ordinary batch")
+                _check_adoption(journal, row, all_sc[row["scenario"]])
         if not journal.configure(settings, existing, args.max_starts, accept_legacy=args.accept_legacy,
                                  planned_repeats=args.repeats,
                                  retry_jobs=mine if args.retry_failed else None):
@@ -572,7 +610,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         attempt = journal.directory / "attempts" / ticket / target.name
         attempt.parent.mkdir(parents=True)
         rec = run_one(sc_id, attempt, args.max_steps, noise_ids, args.skills, args.frame, args.metrics,
-                      args.prompt, allow_test=args.finalize, **pilot_options)
+                      args.prompt, allow_test=args.finalize, clock_basis=expected_clock(all_sc[sc_id]), **pilot_options)
         if not rec.get("error") and (attempt.is_symlink() or not attempt.is_file()):
             rec["error"] = "missing_artifact"
         rec.update(repeat=rep, cluster=cluster, dispatch=ticket)

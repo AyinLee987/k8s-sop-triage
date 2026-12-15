@@ -56,6 +56,10 @@ def batch(tmp_path, monkeypatch):
                 "total_tokens": 17,
                 "finish_reason": "length" if failure == "length" else "stop",
             }
+            if lifecycle.load_scenarios()[0].get("app") == "boutique":
+                from test_observation_clock import pilot_data
+
+                reply.update(pilot_data(delayed=failure == "wrong_clock"))
             path.write_text(json.dumps(reply), encoding="utf8")
         return SimpleNamespace(returncode=1 if failure == "bad_exit" else 0)
 
@@ -257,3 +261,28 @@ def test_changed_boutique_scope_blocks_second_half_before_reserving(batch, monke
     # registering a new plan, reserving starts or re-running the pilot.
     journal.inspect(ad._index(folder / "runs.jsonl"))
     assert json.loads(journal.manifest.read_bytes()) == old and len(attempts) == 1
+
+
+def test_wrong_pilot_clock_charges_one_attempt_without_grading_or_advancing(batch, monkeypatch):
+    cli, folder, _, attempts = batch
+    monkeypatch.setattr(lifecycle, "load_scenarios", lambda **_: [{"id": "X", "pool": "val", "app": "boutique"}])
+    assert cli(fault="wrong_clock") == 1
+    row, = ad._index(folder / "runs.jsonl")
+    assert row["error"] == "unexpected_observation" and row["total_tokens"] == 17
+    assert len(attempts) == 1 and attempts[0][0].is_file()
+    assert not (folder / "X-r1.json").exists()
+
+
+def test_admission_rejects_changed_delay_before_second_half(batch, monkeypatch):
+    cli, folder, _, attempts = batch
+    case = {"id": "X", "pool": "val", "app": "boutique"}
+    monkeypatch.setattr(lifecycle, "load_scenarios", lambda **_: [case])
+    with pytest.raises(SystemExit, match="limit reached"):
+        cli("--max-starts", "1")
+    journal = Journal(folder, family="admission")
+    saved = journal.manifest.read_bytes()
+    assert json.loads(saved)["plan"]["investigate_after_s"] == {"X": 0}
+    case["investigate_after_s"] = 600
+    with pytest.raises(SystemExit, match="parameters changed"):
+        cli("--max-starts", "2")
+    assert len(attempts) == 1 and journal.manifest.read_bytes() == saved

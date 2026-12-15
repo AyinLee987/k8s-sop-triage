@@ -28,11 +28,14 @@ def test_current_and_legacy_matching_are_disjoint_and_do_not_rewrite_historical_
     assert view["matched"] == 2 and view["absent"] == view["unknown"] == view["changed"] == 0
     sample_match.publish(tmp_path, record, sample)
     assert sample_match.restore(tmp_path, record) == {**view, "saved": True}
-    old = {k: v for k, v in stats.items() if k not in ("traffic_scope", "excluded_health_lines", "observation_revision")}
+    # Compare two same-wording, pre-clock records. New clocks require a versioned aggregate.
+    prior = {k: v for k, v in stats.items() if k != "seconds_basis"}
+    prior["summary_revision"] = traffic_scope.PAGE_SUMMARY
+    old = {k: v for k, v in prior.items() if k not in ("traffic_scope", "excluded_health_lines", "observation_revision")}
     historical = data(old, page)
-    assert record["messages"] == historical["messages"]
+    assert data(prior, page)["messages"] == historical["messages"]
     # The identical same-text log page now has two more candidates for the old population.
-    for schema, expected in ((record, 2), (historical, 4)):
+    for schema, expected in ((record, 2), (data(prior, page), 2), (historical, 4)):
         seen, _ = sample_match._collect(schema, observation_events(schema))
         assert sum(item is not None for _, item, _ in seen.values()) == expected
     assert sample_match.restore(tmp_path, historical)["reason"] == "missing"
@@ -46,6 +49,9 @@ def test_an_unversioned_saved_sample_still_validates_under_its_original_scope(tm
     del stats["traffic_scope"], stats["excluded_health_lines"]
     assert not remediate.consistent_observation(stats)
     del stats["observation_revision"]
+    assert not remediate.consistent_observation(stats)
+    del stats["seconds_basis"]
+    stats["summary_revision"] = traffic_scope.PAGE_SUMMARY
     rows = [remediate._completed(r, r["http.req.id"], r["session"]) for r in page]
     sample = sample_match.Sample(stats, rows, text(page))
     record = data(stats, page)
