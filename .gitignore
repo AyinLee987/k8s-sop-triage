@@ -9,3 +9,6 @@ results/cloudopsbench/_workers/
 results/cloudopsbench/*/*/*/*/*/[0-9]*.json
 # Local dispatch locks and incomplete or failed Holmes outputs
 results/holmes_batch/*/.batch/
+# Generated checkout exercises include answer keys
+/cart-demo-*/
+/cart-review*.html

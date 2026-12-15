@@ -13,7 +13,7 @@ from pathlib import Path
 from . import challenge as v1
 
 VERSION = "cart-timeline-v2"
-PROMPT_REVISION = 2  # the original export omitted this field and included future traffic
+PROMPT_REVISION = 3  # retries now attest the argument of the first, failed call
 LIMIT = 4
 UNKNOWN = "insufficient_evidence"
 NORMAL = {"healthy", "readded", "retry_cleared", "retry_then_readded"}
@@ -23,19 +23,24 @@ METHODS = {
     "trace": "request → 下单读取和首次清空 RPC，可能缺失清空记录，不包含异步重试",
     "capture": "request → 本次首次清空 RPC 的采集覆盖范围",
     "key": "首次 EmptyCart 的 id → checkoutservice 发出的请求入参 req.UserId 的匿名别名 session，不能证明存储实际写入",
-    "retries": "首次 EmptyCart 的 id → 截至 as_of（含）的全部异步重试，复用原入参，不再扣款",
+    "retries": "首次失败的 EmptyCart 的 id → 首次请求入参 req.UserId 的匿名别名 session，"
+               "及截至 as_of（含）的全部异步重试 attempts。重试复用此入参，不再扣款",
 }
 PROMPT = (
     "用户反馈下单后购物车里仍有商品。只评价截至 as_of（含）最近一次成功扣款的订单，"
     "另指出当时最近一次扣款尝试。所有 tick 共用一条模拟时间轴，工具只提供截至当时的记录。"
     "object 指证据支持的服务责任边界。checkoutservice 在扣款成功后应以本次 GetCart 相同的用户参数调用 EmptyCart。"
     "cartservice 负责响应清空请求，并在同会话回读时反映变更。不要推断具体存储层实现。"
-    "只有清空失败才可能异步重试，空重试报告只说明截至当时未重试。"
+    "无论首次清空成功还是失败，都先核对首次请求的 session，"
+    "与下单读取的参数不一致就答 wrong_key，即使清空失败或后来重试也如此。"
+    "只有清空失败才可能异步重试，attempts 为空只说明截至当时未重试。"
     "先区分新加购与旧商品残留，再判断清空调用是否生效。采样缺口或保留期不足时，"
     "如果无法区分多种原因就答 insufficient_evidence。同键返回成功却仍有旧商品只说明 ack_without_effect。"
-    "failed_write 指截至当时清空调用失败且未成功重试。重试返回成功也需核对之后的回读，"
+    "failed_write 指同键清空调用失败且截至当时未成功重试。重试返回成功也需核对之后的回读，"
     "若仍可见旧商品则为 ack_without_effect。重试确认清空答 retry_cleared，随后又加购答 retry_then_readded。"
-    "首次清空成功后重新加购答 readded。正常、已恢复和证据不足时 object 均为 null。"
+    "首次清空成功后重新加购答 readded。确认重新加购需清空成功后先读到空车，"
+    "再成功加购并读到商品。看到加购却缺少中间空车回读时答 insufficient_evidence。"
+    "正常、已恢复和证据不足时 object 均为 null。"
     "证据严格引用最近一次尝试和最近一次成功扣款（重合则去重）、该订单下单时的 GetCart、"
     "首次 EmptyCart（若可见）、一条对应的覆盖率或键或重试报告、activity 报告和截至当时最后一次回读。"
     "若判重新加购，还需引用加购前的空车回读及 AddItem。报告引用顶层 id 即可。"
@@ -135,12 +140,14 @@ def _scene(rng, flows, case):
             # The fixture logs the request argument (overlay/fixture.go: EmptyCart), not a write receipt.
             mapping = {"id": key_id, "session": other if original["session"] != 1 else session}
             store["key"][clear["id"]] = [mapping]
-            retries = {"id": retry_id, "attempts": []}
-            if plan.retry not in ("none", "late"):
-                retry = {"error": original, "ack": flows["B04"][5]}.get(plan.retry, healthy[5])
-                retries["attempts"].append(event(8, retry))
-            store["retries"][clear["id"]] = [retries]
-            control = retries if original["status"] != "OK" else mapping
+            control = mapping
+            if original["status"] != "OK":
+                # A successful retry alone says nothing about which cart was targeted.
+                control = {"id": retry_id, "session": mapping["session"], "attempts": []}
+                if plan.retry not in ("none", "late"):
+                    retry = {"error": original, "ack": flows["B04"][5]}.get(plan.retry, healthy[5])
+                    control["attempts"].append(event(8, retry))
+                store["retries"][clear["id"]] = [control]
         read = {"ok": healthy[-1], "ack": flows["B04"][-1]}.get(plan.retry, flow[-1])
         activity.append(event(9, read))
         if plan.readd:

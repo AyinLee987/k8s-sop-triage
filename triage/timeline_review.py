@@ -6,7 +6,12 @@ The earliest provably wasted query can be located without access to future repli
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+
+
+class InsufficientEvidence(ValueError):
+    """The witness is incomplete or unsupported. Preserve the recorded decision."""
 
 
 @dataclass(frozen=True)
@@ -64,6 +69,9 @@ def locate(task, rows):
     A query made before its prerequisite is visible is ambiguous. Refuse to blame
     an earlier valid action just because the usual ordering would be different.
     """
+    if task.get("prompt_revision") != 3:
+        # Historical retries did not attest the original request argument.
+        return {"step": None, "issue": "legacy_evidence"}
     seen = set()
     for index, row in enumerate(rows):
         f = frontier(task, rows[:index])
@@ -104,8 +112,37 @@ def next_query(task, history):
     return None
 
 
+def _retry_success(clear, control, cutoff):
+    attempts = control.get("attempts")
+    if clear.get("status") != "FailedPrecondition" or not isinstance(attempts, list):
+        raise InsufficientEvidence("unknown failure or missing retry report")
+    successes = []
+    for row in attempts:
+        if not isinstance(row, dict) or type(row.get("tick")) is not int:
+            raise InsufficientEvidence("invalid retry timestamp")
+        if row["tick"] > cutoff:
+            continue
+        if (
+            row["tick"] <= clear["tick"]
+            or row.get("method") != "cartservice.EmptyCart"
+            or row.get("status") not in ("OK", "FailedPrecondition")
+            or row.get("session", control["session"]) != control["session"]
+        ):
+            raise InsufficientEvidence("uncertain retry scope or result")
+        if row["status"] == "OK":
+            successes.append(row["tick"])
+    return max(successes, default=None)
+
+
+def _check_read(row):
+    if row.get("status") != "OK" or type(row.get("lines")) is not int or row["lines"] < 0:
+        raise InsufficientEvidence("cart read is not an observation")
+
+
 def conclude(task, history):
     """Infer a bounded report from a completed witness set, with the complaint-time cutoff."""
+    if task.get("prompt_revision") != 3:
+        raise InsufficientEvidence("unsupported evidence revision")
     f = frontier(task, history)
     if not f.read or len(f.required) != 4:
         raise ValueError("incomplete causal path")
@@ -113,12 +150,18 @@ def conclude(task, history):
     control = _single(_requested(history, channel, f.required[channel]) or [])
     activity = _single(_requested(history, "activity", task["session"]) or [])
     cutoff = task["as_of"]
+    if type(activity.get("since")) is not int or not isinstance(activity.get("events"), list):
+        raise InsufficientEvidence("missing activity coverage")
     interval = sorted(
-        (e for e in activity["events"] if f.paid["tick"] < e["tick"] <= cutoff), key=lambda e: e["tick"]
+        (e for e in activity["events"] if activity["since"] <= e["tick"] <= cutoff and e["tick"] > f.paid["tick"]),
+        key=lambda e: e["tick"],
     )
     reads = [e for e in interval if e["method"] == "cartservice.GetCart"]
     if not reads:
-        raise ValueError("no read-back at complaint time")
+        raise InsufficientEvidence("no read-back at complaint time")
+    _check_read(f.read)
+    for row in reads:
+        _check_read(row)
     refs = {e["id"] for e in (f.latest, f.paid, f.read, activity, reads[-1], control)}
     if f.clear:
         refs.add(f.clear["id"])
@@ -127,43 +170,37 @@ def conclude(task, history):
     if channel == "capture":
         if control["capture"] == "complete":
             mechanism, service = "missing_call", "checkoutservice"
-    elif channel == "key":
-        if control["session"] != task["session"]:
-            mechanism, service = "wrong_key", "checkoutservice"
-        else:
-            success_at = f.clear["tick"]
     else:
-        success_at = max(
-            (
-                row["tick"]
-                for row in control["attempts"]
-                if f.clear["tick"] < row["tick"] <= cutoff and row["status"] == "OK"
-            ),
-            default=None,
-        )
-        if success_at is None:
-            mechanism, service = "failed_write", "cartservice"
+        session = control.get("session")
+        if not isinstance(session, str) or not re.fullmatch("[0-9a-f]{24}", session):
+            raise InsufficientEvidence("the first clear has no verified session")
+        if session != f.read["session"]:
+            mechanism, service = "wrong_key", "checkoutservice"
+        elif channel == "key":
+            success_at = f.clear["tick"]
+        else:
+            success_at = _retry_success(f.clear, control, cutoff)
+            if success_at is None:
+                mechanism, service = "failed_write", "cartservice"
     if success_at is not None:
-        if reads[-1]["tick"] <= success_at:
-            raise ValueError("no observation after the clear")
-        empty = next((r for r in reads if r["tick"] > success_at and r["lines"] == 0), None)
-        add = next(
-            (
-                e
-                for e in interval
-                if e["method"] == "cartservice.AddItem"
-                and e["status"] == "OK"
-                and empty
-                and empty["tick"] < e["tick"] < reads[-1]["tick"]
-            ),
-            None,
-        )
-        if not reads[-1]["lines"]:
+        after = [r for r in reads if r["tick"] > success_at]
+        if not after:
+            raise InsufficientEvidence("no observation after the clear")
+        adds = [e for e in interval if e["method"] == "cartservice.AddItem" and e["tick"] >= success_at]
+        if adds:
+            # Seeing an addition proves neither that the old cart was empty nor
+            # that its previous contents survived. Require both bracketing reads.
+            prior = [r for r in after if r["tick"] < adds[0]["tick"]]
+            if (
+                prior and prior[-1]["lines"] == 0
+                and all(e.get("status") == "OK" for e in adds)
+                and adds[-1]["tick"] < after[-1]["tick"] and after[-1]["lines"] > 0
+            ):
+                refs.update((prior[-1]["id"], adds[0]["id"]))
+                mechanism = "retry_then_readded" if channel == "retries" else "readded"
+        elif not after[-1]["lines"]:
             mechanism = "retry_cleared" if channel == "retries" else "healthy"
-        elif add:
-            refs.update((empty["id"], add["id"]))
-            mechanism = "retry_then_readded" if channel == "retries" else "readded"
-        elif activity["since"] <= success_at:
+        elif activity["since"] <= success_at and all(r["lines"] == f.read["lines"] for r in after):
             mechanism, service = "ack_without_effect", "cartservice"
     return {
         "op": "submit",

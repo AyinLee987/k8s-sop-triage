@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 哪一步第一次有证据说明选错了 | [购物车演示与本地报告](BUSINESS_DEMO.md) · [干预规则](TIMELINE_INTERVENTION.md) | 合成对照，单条最多四次查询 |
 | 如何利用历史 Holmes 记录 | [轨迹复核](TRAJECTORY_REVIEW.md) · [日志参数干预](LOG_QUERY_GUARD.md) | FL 学习集，默认无模型调用，候选不能执行修复 |
-| 钱主要花在哪些请求 | [用量拆解](TRAJECTORY_COST.md) · [控制启动次数](BATCH_RECOVERY.md) | 记录中的输入、缓存输入与输出分开计量 |
+| 钱主要花在哪些请求 | [用量拆解](TRAJECTORY_COST.md) · [日志截取](LOG_PREVIEW.md) · [控制启动次数](BATCH_RECOVERY.md) | 记录中的输入、缓存输入与输出分开计量 |
 | 为什么页面返回 200 仍然出错 | [购物车](BUSINESS_FAULTS.md) · [金额](BUSINESS_AMOUNT.md) · [对账](AMOUNT_MONITOR.md) | 固定版本程序、本地模拟支付和内存存储 |
 | 怎样排除猜题和证据缺失 | [多会话调查](BUSINESS_CHALLENGE.md) · [终步复核](CART_REVIEW.md) · [多订单时间线](BUSINESS_TIMELINE.md) | 题目、工具数据和评估答案分开 |
 | 探针自己挂了怎么发现 | [业务探针](BUSINESS_PROBE.md) · [Prometheus 检查](PROMETHEUS_CHECKS.md) | 默认零副本，仅在隔离实验环境启用 |
@@ -43,7 +43,7 @@ Get-Content "$here/usage/report.md" -Encoding UTF8
 
 **业务实验**　本地启动固定版本的 frontend、checkoutservice 和 cartservice。商品、配送、付款与邮件由本地程序模拟。四种故障都能让用户看到下单成功却仍有购物车残留。对账实验的 63 笔公开合成交易中，22 笔模拟扣款金额错误，其中 18 笔的两个页面金额一致。只比对页面会漏掉这些错误。数字来自主动注入的场景，不能估计线上发生率。
 
-**重放对照**　修订 2、默认种子下，人为混淆成功订单和最后尝试时，7 条只靠原证据即可修正。人为固定查清空入参时，9 条都需要替换最后一次查询。完整规则对照的 15 条保持原答。旧版结果见[历史对照](TIMELINE_INTERVENTION.md)，请区分修订号。多次组合相同来源不增加独立样本。
+**重放对照**　修订 3、默认种子下，人为混淆成功订单和最后尝试时，7 条只靠原证据即可修正。人为固定查清空入参时，9 条都需要替换最后一次查询。完整规则对照的 15 条保持原答。旧版结果见[历史对照](TIMELINE_INTERVENTION.md)，请区分修订号。多次组合相同来源不增加独立样本。
 
 ## 下一轮的验收标准
 

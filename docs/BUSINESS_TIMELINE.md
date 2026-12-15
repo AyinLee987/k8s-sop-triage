@@ -17,9 +17,11 @@
 
 ### 版本与时点
 
-生成器保留 `version=cart-timeline-v2`。新工单、私有清单和汇总结果另标 `prompt_revision=2`。新批次在导出前将观测库封在投诉时点，所有对外工具只能查询 `tick <= as_of` 的记录。投诉后才发生的重试保存在私有答案的 `after_cutoff`，为空的重试报告只能说明投诉时还没有重试。
+生成器保留 `version=cart-timeline-v2`。新工单、私有清单和汇总结果另标 `prompt_revision=3`。第二版起，所有对外工具只能查询 `tick <= as_of` 的记录。投诉后才发生的重试保存在私有答案的 `after_cutoff`，空的 `attempts` 只能说明投诉时还没有重试。
 
-缺少 `prompt_revision` 的原始批次属于第一版提示。它的账本和用户操作含投诉后的记录，还可能包含更晚的成功重试。`play` 和 `score` 仍使用原工单和原证据，保留历史答题者实际看到的内容。复核旧轨迹时务必自行过滤时间。比较提示版本时应分别报告成绩，不能把相同种子视为同一轨迹。
+缺少 `prompt_revision` 的原始批次属于第一版提示。它的账本和用户操作含投诉后的记录，还可能包含更晚的成功重试。第一、二版的重试报告都没有记录首次清空的用户参数。即使重试成功，读到商品也可能是因为一直在清空另一个用户的购物车。旧版的四次查询无法排除这一点。
+
+第三版把首次清空的请求参数加入重试报告，不加查询次数。原有 15 种设计与标签不变。`play` 和 `score` 仍使用各批次的原工单、原证据和原判分。自动复核遇到旧批次会保留原提交并记录 `legacy_evidence`，不补证据或重写旧结论。比较不同版本时应分别报告成绩。
 
 ## 调查与对照
 
@@ -32,13 +34,15 @@
 | `activity` | 工单 session | 客户端操作和回读，`since` 及之后完整 |
 | `capture` | 扣款的 request | 该下单链路首次清空的采集覆盖率 |
 | `key` | 首次清空的事件 id | checkoutservice 发出的 EmptyCart 请求参数 `req.UserId` 的匿名别名 |
-| `retries` | 首次清空的事件 id | 此次清空截至投诉时的所有重试状态与时点 |
+| `retries` | 首次失败的清空事件 id | 顶层 `session` 记录首次清空的请求参数，`attempts` 列出截至投诉时复用该参数的每次重试及其状态与时点 |
 
 [实验转发器](../experiments/business/overlay/fixture.go#L54-L69) 记录 GetCart 和 EmptyCart 的请求入参及 RPC 状态。转发器未检查存储层最终写到哪个键。原始题中[清空调用的发起者](../experiments/business/overlay/checkout.go)是 checkoutservice。`object` 按首次可证的服务责任边界划分。
 
-- `checkoutservice` 应在成功扣款后用本次 GetCart 的用户参数调用 EmptyCart。完整采集下没有发起调用为 `missing_call`，传出参数不一致为 `wrong_key`。证据不足以确定错误参数的原始值。
-- `cartservice` 负责处理清空请求及之后的回读。清空失败且截至当时未成功重试为 `failed_write`。同一用户参数返回成功后仍读到旧商品且已排除重新加购为 `ack_without_effect`，包括重试返回成功但未见效果。该标签不区分丢写、陈旧读取或其他内部原因。
+- `checkoutservice` 应在成功扣款后用本次 GetCart 的用户参数调用 EmptyCart。完整采集下没有发起调用为 `missing_call`。首次成功查 `key`，首次失败查 `retries`。两者都以报告中的 `session` 对照 GetCart 的用户参数。传出参数不一致优先判 `wrong_key`，即使调用失败或后来重试。匿名证据不能还原用户身份。
+- `cartservice` 负责处理清空请求及之后的回读。同键清空返回 `FailedPrecondition` 且截至当时未成功重试为 `failed_write`。同一用户参数返回成功后仍读到旧商品且已排除重新加购为 `ack_without_effect`，包括重试返回成功但未见效果。该标签不区分丢写、陈旧读取或其他内部原因。
 - 正常、已恢复或信息不足时 `object` 为 `null`。正常空车为 `healthy`，空车后重新加购为 `readded`。若首次清空失败，重试成功且回读确认空车为 `retry_cleared`，确认后重新加购为 `retry_then_readded`。
+
+例如，清空返回成功后，用户直接加购并读到一行商品。即使客户端历史覆盖完整，如果加购前没有读过空车，两种解释仍然成立。原商品可能一直存在，也可能曾被清空。此时答 `insufficient_evidence`。要确认重新加购，须依次看到清空成功、空车回读、加购成功和非空回读。若第三版重试报告缺用户参数，或用来证明恢复的回读本身失败，复核程序无法可靠生成新提交，会以 `abstain` 保留输入。这些退化输入只用于回归测试，不计入 15 题。
 
 下列配对试验固定同一随机布局。单测逐字节比较工单和可见数据，检查是否只有指定的观测来源发生变化。
 
@@ -56,7 +60,7 @@
 
 对每一种设计单独使用种子 0 到 63，各生成一份工单。下面是 64 个布局、15 种设计合计 960 次检查。数字用于复核生成器，独立数据源仍只有开头五笔回放。
 
-| 可见的模式 | 初版提示 | 第二版提示 |
+| 可见的模式 | 初版提示 | 第二版和第三版提示（分别统计） |
 | --- | ---: | ---: |
 | 能见到投诉后的交易或操作 | 960 | 0 |
 | 待查交易前一笔尝试是拒付 | 960 | 480 |
@@ -71,8 +75,8 @@
 
 ```powershell
 $lab = Join-Path $env:TEMP 'cart-lab-01'
-$batch = Join-Path $env:TEMP 'timeline-r2-01'
-$attempts = Join-Path $env:TEMP 'timeline-r2-attempts-01'
+$batch = Join-Path $env:TEMP 'timeline-r3-01'
+$attempts = Join-Path $env:TEMP 'timeline-r3-attempts-01'
 python -m experiments.business.timeline build $lab --seed 20261215 --out $batch
 $id = (Get-ChildItem -LiteralPath "$batch/tasks" -Directory | Sort-Object Name | Select-Object -First 1).Name
 python -m experiments.business.timeline play $id --batch $batch --attempts $attempts
@@ -103,10 +107,10 @@ python -m experiments.business.timeline score --batch $batch --attempts $attempt
 测试中的 `solve(ticket)` 只接收工单和自己发起的查询回复。以下命令使用与 CLI 相同的 JSONL 交互协议，评分器最后才读取答案。
 
 ```powershell
-python -m pytest tests/test_business_timeline.py
-$smoke = Join-Path $env:TEMP 'timeline-r2-smoke-01'
+python -m pytest tests/test_business_timeline.py tests/test_timeline_intervention.py
+$smoke = Join-Path $env:TEMP 'timeline-r3-smoke-01'
 python -c "import sys, pathlib; sys.path.insert(0, 'tests'); from test_business_timeline import drive; b,a=map(pathlib.Path, sys.argv[1:]); [drive(b,p.name,a) for p in (b/'tasks').iterdir()]" $batch $smoke
 python -m experiments.business.timeline score --batch $batch --attempts $smoke --out "$batch/private/smoke.json"
 ```
 
-验收规则根据所见情况分别查请求参数 6 次、重试 6 次、覆盖率 3 次。15 题共 60 次查询。演示种子下，规则解满 15 题。保持其他字段不变，只把目标订单替换为最后一次尝试，第二版提示联合命中降至 8 题（初版 6 题）。第四问固定查请求参数且其他情况弃答，两版都只能完成 6 题。这些数字用于核验观测和评分协议，不能用来推断模型能力。
+验收规则根据所见情况分别查请求参数 6 次、重试 6 次、覆盖率 3 次。15 题共 60 次查询。演示种子下，规则解满 15 题。保持其他字段不变，只把目标订单替换为最后一次尝试，第二、三版提示联合命中均降至 8 题（初版 6 题）。第四问固定查请求参数且其他情况弃答，三个版本都只能完成 6 题。这些数字用于核验观测和评分协议，不能用来推断模型能力。

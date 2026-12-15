@@ -33,7 +33,7 @@ def cli_run(tmp_path_factory):
 
 def test_cli_controls_and_all_six_official_comparisons(cli_run):
     summary = read(cli_run / "summary.json")
-    assert summary["prompt_revision"] == 2 and summary["total"] == 15 and summary["query_limit"] == 4
+    assert summary["prompt_revision"] == 3 and summary["total"] == 15 and summary["query_limit"] == 4
     assert summary["source"]["kind"] == "synthetic_contract"
     # SHA256 of the normalized five RPC arrays from the pinned v0.10.3 cart lab verification.
     assert summary["source"]["sha256"] == "9dbd9ab436e91e6948880d1adc35cf92f62368f0578673a18fcf19331b987532"

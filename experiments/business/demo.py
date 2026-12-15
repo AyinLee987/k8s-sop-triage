@@ -77,6 +77,10 @@ def investigate(ticket, policy):
             decision.update(object="checkoutservice", mechanism="wrong_key")
         else:
             success = clear
+    elif not isinstance(control.get("session"), str) or not challenge.ID.fullmatch(control["session"]):
+        pass  # Cannot assign responsibility for a retry without the original request parameter.
+    elif control["session"] != before["session"]:
+        decision.update(object="checkoutservice", mechanism="wrong_key")
     else:
         success = next((r for r in reversed(control["attempts"])
                         if clear["tick"] < r["tick"] <= end and r["status"] == "OK"), None)
@@ -91,7 +95,9 @@ def investigate(ticket, policy):
         elif add:
             decision.update(mechanism="retry_then_readded" if channel == "retries" else "readded")
             evidence.update((empty["id"], add["id"]))
-        elif activity["since"] <= success["tick"]:
+        elif (activity["since"] <= success["tick"]
+              and not any(e["method"] == challenge.ADD and e["status"] == "OK"
+                          and success["tick"] < e["tick"] < last["tick"] for e in changes)):
             decision.update(object="cartservice", mechanism="ack_without_effect")
     decision["events"] = sorted(evidence)
     yield decision

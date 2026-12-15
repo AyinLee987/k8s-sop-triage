@@ -7,7 +7,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from triage.timeline_review import conclude, locate, next_query
+from triage.timeline_review import InsufficientEvidence, conclude, locate, next_query
 
 from . import challenge, timeline
 from .repair import _write, fingerprint
@@ -35,9 +35,14 @@ def replay(task, rows, query, allow_branch=False):
         ):
             raise ValueError("missing decision or stale response")
     finding = locate(task, rows)
-    cut = finding["step"] - 1
+    cut = finding["step"] - 1 if finding["step"] is not None else len(rows) - 1
     result = {**finding, "retained_queries": cut, "branch_queries": 0, "changed": False}
-    if finding["issue"] in ("unresolved_prerequisite", "unavailable_result"):
+    if finding["issue"] in (
+        "unresolved_prerequisite",
+        "unavailable_result",
+        "legacy_evidence",
+        "insufficient_evidence",
+    ):
         return rows, {**result, "state": "abstain"}
     if cut < len(rows) - 1 and not allow_branch:
         return rows, {**result, "state": "needs_replay"}
@@ -54,7 +59,10 @@ def replay(task, rows, query, allow_branch=False):
         prefix.append({"request": request, "reply": query(request)})
     if next_query(task, prefix) is not None:
         return rows, {**result, "state": "abstain"}
-    corrected = conclude(task, prefix)
+    try:
+        corrected = conclude(task, prefix)
+    except InsufficientEvidence:
+        return rows, {**result, "issue": "insufficient_evidence", "state": "abstain"}
     original = rows[-1]["request"]
     equal = (
         set(corrected) == set(original)

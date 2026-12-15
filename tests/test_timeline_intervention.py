@@ -1,12 +1,13 @@
 """The review policy only sees the ticket and responses available at each branch."""
 
 import json
+import random
 
 import pytest
 from test_business_challenge import source
-from test_business_timeline import drive
+from test_business_timeline import drive, solve
 
-from experiments.business import challenge, intervention, repair, timeline
+from experiments.business import challenge, demo, intervention, repair, timeline
 from triage.timeline_review import locate
 
 
@@ -108,3 +109,89 @@ def test_never_calls_first_valid_investigation_order_an_error(batch):
     rows[1], rows[2] = rows[2], rows[1]  # Activity, ledger, trace is fully grounded.
     output, verdict = intervention.replay(task, rows, lambda q: timeline.query(store, q), True)
     assert output == rows and verdict["state"] == "keep"
+
+
+def _synthetic(case):
+    """Keep public replies linked to the synthetic store so edits also pass integrity checks."""
+    flows = {k: task["rpc"] for k, task in demo.fixtures().items()}
+    task, store, _ = timeline._scene(random.Random(0), flows, case)
+    agent = solve(task)
+    request = next(agent)
+    rows = []
+    while request["op"] != "submit":
+        reply = timeline.query(store, request)
+        rows.append({"request": request, "reply": reply})
+        request = agent.send(reply)
+    rows.append({"request": request, "reply": {"received": True}})
+    return task, store, rows
+
+
+@pytest.mark.parametrize("retry", ["none", "error", "ack", "ok"])
+def test_retry_must_attest_the_original_argument_even_if_rpc_failed(retry):
+    task, store, rows = _synthetic(timeline.Case("B03", retry=retry))
+    assert rows[3]["request"]["op"] == "retries"
+    clear = rows[3]["request"]["value"]
+    other = "a" * 24
+    assert other != task["session"]
+    store["key"][clear][0]["session"] = other
+    # A private store change alone must not affect a public decision.
+    query = lambda q: timeline.query(store, q)
+    assert intervention.replay(task, rows, query)[1]["state"] == "keep"
+    store["retries"][clear][0]["session"] = other
+    output, result = intervention.replay(task, rows, query)
+    assert result["state"] == "resubmit" and result["branch_queries"] == 0
+    assert output[-1]["request"]["mechanism"] == "wrong_key"
+    assert output[-1]["request"]["object"] == "checkoutservice"
+
+
+@pytest.mark.parametrize("revision", [None, 2])
+def test_old_prompt_without_attested_session_cannot_upgrade_or_downgrade_a_record(revision):
+    task, store, rows = _synthetic(timeline.Case("B03", retry="ack"))
+    if revision is None:
+        task.pop("prompt_revision")
+    else:
+        task["prompt_revision"] = revision
+    rows[3]["reply"]["matches"][0].pop("session")
+    for decision in [("cartservice", "ack_without_effect"), (None, "insufficient_evidence")]:
+        rows[-1]["request"].update(object=decision[0], mechanism=decision[1])
+        output, result = intervention.replay(task, rows, lambda q: timeline.query(store, q), True)
+        assert output == rows and not result["changed"]
+        assert result["state"] == "abstain" and result["issue"] == "legacy_evidence"
+        assert result["step"] is None and result["retained_queries"] == len(rows) - 1
+        assert result["branch_queries"] == 0
+
+
+@pytest.mark.parametrize("branch", [False, True])
+def test_missing_retry_argument_prevents_attribution_even_on_a_replayed_branch(branch):
+    task, store, rows = _synthetic(timeline.Case("B03", retry="ack"))
+    rows[3]["reply"]["matches"][0].pop("session")
+    if branch:
+        rows[3]["request"]["op"] = "key"
+        rows[3]["reply"] = timeline.query(store, rows[3]["request"])
+    rows[-1]["request"].update(object=None, mechanism="insufficient_evidence")
+    output, result = intervention.replay(task, rows, lambda q: timeline.query(store, q), branch)
+    assert output == rows and not result["changed"]
+    assert result["state"] == "abstain" and result["issue"] == "insufficient_evidence"
+    assert result["branch_queries"] == int(branch)
+
+
+@pytest.mark.parametrize("case", [timeline.Case("B00", readd=True), timeline.Case("B03", retry="ok", readd=True)])
+def test_add_without_a_prior_empty_read_cannot_prove_residue_or_recovery(case):
+    task, store, rows = _synthetic(case)
+    events = store["activity"][task["session"]][0]["events"]
+    paid = next(e["tick"] for e in store["ledger"][task["session"]] if e["request"] == rows[-1]["request"]["paid"])
+    events[:] = [e for e in events if not (e["tick"] > paid and e.get("lines") == 0)]
+    assert [e["method"] for e in events if e["tick"] > paid] == [challenge.ADD, challenge.READ]
+    output, result = intervention.replay(task, rows, lambda q: timeline.query(store, q))
+    assert result["state"] == "resubmit"
+    assert output[-1]["request"]["object"] is None
+    assert output[-1]["request"]["mechanism"] == "insufficient_evidence"
+    assert intervention.replay(task, output, lambda q: timeline.query(store, q))[1]["state"] == "keep"
+
+
+def test_failed_read_does_not_confirm_recovery_even_with_zero_lines():
+    task, store, rows = _synthetic(timeline.Case("B03", retry="ok"))
+    store["activity"][task["session"]][0]["events"][-1]["status"] = "Unavailable"
+    rows[-1]["request"].update(object=None, mechanism="insufficient_evidence")
+    output, result = intervention.replay(task, rows, lambda q: timeline.query(store, q))
+    assert output == rows and result["state"] == "abstain"

@@ -34,6 +34,8 @@ CASES = {
     "insufficient_evidence": "证据不足",
 }
 ISSUES = {
+    "legacy_evidence": "旧版数据缺少必要证据，保留原答。",
+    "insufficient_evidence": "可见记录不足以确认责任服务。",
     "wrong_paid_reference": "把最后一次尝试写成了成功订单。拒付不能作为成功扣款。",
     "wrong_latest_reference": "最后一次尝试与账本不符。",
     "wrong_evidence_channel": "所查内容无法补齐关键证据。",
@@ -107,6 +109,13 @@ def _steps(task, rows, names):
             lines = list(map(_event, data))
         elif op == "retries":
             lines = list(map(_event, data[0]["attempts"])) or ["投诉时未见重试"]
+            if data[0].get("session"):
+                lines.insert(
+                    0,
+                    "首次清空入参指向本会话"
+                    if data[0]["session"] == task["session"]
+                    else "首次清空入参指向其他会话",
+                )
         elif op == "key":
             lines.append("入参指向本会话" if data[0]["session"] == task["session"] else "入参指向其他会话")
         elif op == "capture":
@@ -136,8 +145,10 @@ def _group(root, group):
         _check(challenge._read(path / "receipt.json")["allow_branch"], mode == "fork")
         scores[mode] = timeline.score(batch, path / "attempts")
     total = scores["original"]["total"]
-    if any(v["valid"] != total or v.get("prompt_revision") != 2 for v in scores.values()):
-        raise ValueError("expected completed revision 2 runs")
+    if any(
+        v["valid"] != total or v.get("prompt_revision") != timeline.PROMPT_REVISION for v in scores.values()
+    ):
+        raise ValueError("expected completed runs at the current revision")
     records = []
     for number, name in enumerate(sorted(scores["original"]["results"]), start=1):
         task, store = challenge._load_scene(batch, name)

@@ -33,29 +33,28 @@ def solve(ticket):
     else:
         references.add(clear["id"])
         failed = clear["status"] != "OK"
+        op = "retries" if failed else "key"
+        report, = (yield {"op": op, "value": clear["id"]})["matches"]
         ok_at = None
-        if failed:
-            report, = (yield {"op": "retries", "value": clear["id"]})["matches"]
+        if (not failed or ticket.get("prompt_revision") == 3) and report["session"] != before["session"]:
+            obj, mechanism = "checkoutservice", "wrong_key"
+        elif failed:
             recovered = [r for r in report["attempts"] if r["tick"] <= cutoff and r["status"] == "OK"]
             if recovered:
                 ok_at = recovered[-1]["tick"]
             else:
                 obj, mechanism = "cartservice", "failed_write"
         else:
-            report, = (yield {"op": "key", "value": clear["id"]})["matches"]
-            if report["session"] != session:
-                obj, mechanism = "checkoutservice", "wrong_key"
-            else:
-                ok_at = clear["tick"]
+            ok_at = clear["tick"]
         if ok_at is not None:
             empty = next((e for e in events if e["tick"] > ok_at and e.get("lines") == 0), None)
-            added = next((e for e in events if e["method"] == "cartservice.AddItem"), None)
-            if last["lines"] == 0:
+            added = next((e for e in events if e["tick"] >= ok_at and e["method"] == "cartservice.AddItem"), None)
+            if last["lines"] == 0 and not added:
                 mechanism = "retry_cleared" if failed else "healthy"
-            elif empty and added and empty["tick"] < added["tick"] < last["tick"]:
+            elif last["lines"] and empty and added and added["status"] == "OK" and empty["tick"] < added["tick"] < last["tick"]:
                 mechanism = "retry_then_readded" if failed else "readded"
                 references.update([empty["id"], added["id"]])
-            elif history["since"] <= ok_at:
+            elif not added and not empty and history["since"] <= ok_at:
                 obj, mechanism = "cartservice", "ack_without_effect"
     references.add(report["id"])
     yield {"op": "submit", "object": obj, "mechanism": mechanism, "paid": order,
@@ -115,8 +114,9 @@ def test_anonymous_tickets_are_seeded_and_preserve_the_time_bound(batch, tmp_pat
         ledger = store["ledger"][task["session"]]
         visible = [r for r in ledger if r["tick"] <= task["as_of"]]
         assert sum(r["status"] == "OK" for r in visible) >= 2
-        assert len(visible) == len(ledger) and task["prompt_revision"] == 2
+        assert len(visible) == len(ledger) and task["prompt_revision"] == 3
         assert "req.UserId" in task["tools"]["key"] and "实际写入的购物车键" not in task["tools"]["key"]
+        assert "req.UserId" in task["tools"]["retries"] and "session" in task["tools"]["retries"]
         assert "checkoutservice" in task["prompt"] and "cartservice" in task["prompt"]
         positions.add(max(i for i, r in enumerate(visible) if r["status"] == "OK"))
         declined.add(visible[-1]["status"])
@@ -213,6 +213,14 @@ def test_new_generation_censors_all_future_evidence_and_breaks_history_shortcuts
             exposed = ledger + history["events"]
             for trace in store["trace"].values():
                 exposed.extend(trace)
+                for e in trace:
+                    if e["method"] != t.v1.EMPTY:
+                        continue
+                    if e["status"] == "OK":
+                        assert e["id"] not in store["retries"]
+                    else:
+                        report, = store["retries"][e["id"]]
+                        assert report["session"] == store["key"][e["id"]][0]["session"]
             for reports in store["retries"].values():
                 exposed.extend(reports[0]["attempts"])
             assert all(e["tick"] <= deadline for e in exposed)
@@ -231,24 +239,34 @@ def test_new_generation_censors_all_future_evidence_and_breaks_history_shortcuts
     assert short_activity == {True, False}
 
 
-def test_legacy_batches_keep_their_original_visibility_and_score(batch, tmp_path):
-    # Existing v2 files have no prompt_revision. Their exact digests cover a timeline
-    # that includes later activity. A new reader must not silently censor that replay.
+@pytest.mark.parametrize("revision", [None, 2])
+def test_legacy_batches_keep_their_original_visibility_and_score(batch, tmp_path, revision):
+    # Both older schemas stored retry attempts without the first request argument.
+    # The oldest export also included events after the cutoff.
+    def downgrade(record):
+        if revision is None:
+            record.pop("prompt_revision")
+        else:
+            record["prompt_revision"] = revision
+
     private = batch / "private" / "answers.json"
     meta = t.v1._read(private)
-    meta.pop("prompt_revision")
+    downgrade(meta)
     attempts = tmp_path / "legacy"
     for name, key in meta["answers"].items():
         task, store = t.v1._load_scene(batch, name)
-        task.pop("prompt_revision")
+        downgrade(task)
+        for reports in store["retries"].values():
+            reports[0].pop("session")
         ledger = store["ledger"][task["session"]]
-        ledger.append({**ledger[0], "tick": task["as_of"] + 1, "request": "f" * 24})
+        if revision is None:
+            ledger.append({**ledger[0], "tick": task["as_of"] + 1, "request": "f" * 24})
         key["digest"] = t._digest([task, store])
         (batch / "tasks" / name / "task.json").write_bytes(t.v1._encode(task))
         (batch / "store" / f"{name}.json").write_bytes(t.v1._encode(store))
         drive(batch, name, attempts)
         query = json.loads((attempts / f"{name}.jsonl").read_bytes().splitlines()[0])
-        assert query["reply"]["matches"][-1]["tick"] == task["as_of"] + 1
+        assert query["reply"]["matches"] == ledger
     private.write_bytes(t.v1._encode(meta))
     score = t.score(batch, attempts)
-    assert "prompt_revision" not in score and score["joint"] == len(t.CASES)
+    assert score.get("prompt_revision") == revision and score["joint"] == len(t.CASES)
