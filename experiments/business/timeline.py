@@ -13,24 +13,28 @@ from pathlib import Path
 from . import challenge as v1
 
 VERSION = "cart-timeline-v2"
+PROMPT_REVISION = 2  # the original export omitted this field and included future traffic
 LIMIT = 4
 UNKNOWN = "insufficient_evidence"
 NORMAL = {"healthy", "readded", "retry_cleared", "retry_then_readded"}
 METHODS = {
-    "ledger": "session → 同一会话全部扣款尝试，Declined 没有完成下单，也不应清空",
+    "ledger": "session → 截至 as_of 同一会话全部扣款尝试，Declined 没有完成下单，也不应清空",
     "activity": "session → 客户端加购和回读，含保留窗口 since，窗口内完整",
     "trace": "request → 下单读取和首次清空 RPC，可能缺失清空记录，不包含异步重试",
     "capture": "request → 本次首次清空 RPC 的采集覆盖范围",
-    "key": "首次 EmptyCart 的 id → 该调用实际写入的购物车键 session",
-    "retries": "首次 EmptyCart 的 id → 该操作的完整异步重试记录，保持同一会话键",
+    "key": "首次 EmptyCart 的 id → checkoutservice 发出的请求入参 req.UserId 的匿名别名 session，不能证明存储实际写入",
+    "retries": "首次 EmptyCart 的 id → 截至 as_of（含）的全部异步重试，复用原入参，不再扣款",
 }
 PROMPT = (
     "用户反馈下单后购物车里仍有商品。只评价截至 as_of（含）最近一次成功扣款的订单，"
-    "另指出当时最近一次扣款尝试。更晚的读取、订单、恢复都不能作为当时已恢复的依据。"
-    "所有 tick 共用一条模拟时间轴。只有清空失败会触发异步重试。"
+    "另指出当时最近一次扣款尝试。所有 tick 共用一条模拟时间轴，工具只提供截至当时的记录。"
+    "object 指证据支持的服务责任边界。checkoutservice 在扣款成功后应以本次 GetCart 相同的用户参数调用 EmptyCart。"
+    "cartservice 负责响应清空请求，并在同会话回读时反映变更。不要推断具体存储层实现。"
+    "只有清空失败才可能异步重试，空重试报告只说明截至当时未重试。"
     "先区分新加购与旧商品残留，再判断清空调用是否生效。采样缺口或保留期不足时，"
     "如果无法区分多种原因就答 insufficient_evidence。同键返回成功却仍有旧商品只说明 ack_without_effect。"
-    "failed_write 指清空失败且未恢复。重试成功清空答 retry_cleared，随后又加购答 retry_then_readded。"
+    "failed_write 指截至当时清空调用失败且未成功重试。重试返回成功也需核对之后的回读，"
+    "若仍可见旧商品则为 ack_without_effect。重试确认清空答 retry_cleared，随后又加购答 retry_then_readded。"
     "首次清空成功后重新加购答 readded。正常、已恢复和证据不足时 object 均为 null。"
     "证据严格引用最近一次尝试和最近一次成功扣款（重合则去重）、该订单下单时的 GetCart、"
     "首次 EmptyCart（若可见）、一条对应的覆盖率或键或重试报告、activity 报告和截至当时最后一次回读。"
@@ -83,10 +87,10 @@ def _scene(rng, flows, case):
     healthy = flows["B00"]
     provenance = {id(e): [case_id, e["event"]] for case_id, flow in flows.items() for e in flow}
     target = rng.randint(1, 3)
-    # Each earlier order cleared its cart, possibly on retry. Later orders test the cutoff.
+    # Each earlier order cleared its cart, possibly on retry. No later orders enter the query store.
     plans = [rng.choice((Case("B00"), Case("B03", retry="ok"))) for _ in range(target)]
-    plans += [case] + [Case("B00")] * rng.randint(1, 3)
-    empty = True
+    plans.append(case)
+    after_cutoff = []
     for index, plan in enumerate(plans):
         flow = flows[plan.source]
         order = v1._token(rng)
@@ -95,9 +99,11 @@ def _scene(rng, flows, case):
         # Reserve independent ids/ticks for every possible slot. Removing a sampled
         # event cannot shift labels or leak the hidden variant through later ids.
         slots = []
-        for _ in range(21):
-            now += rng.randint(2, 11)
+        for _ in range(20):
+            now += rng.randint(1, 2)
             slots.append({"id": v1._token(rng), "tick": now})
+        decline_ids = {n: v1._token(rng) for n in (3, 12, 14)}
+        key_id, retry_id = v1._token(rng), v1._token(rng)
 
         def event(slot, source, slots=slots, **fields):
             row = {**slots[slot], "method": source["method"], "status": source["status"], **fields}
@@ -106,16 +112,15 @@ def _scene(rng, flows, case):
             sources[row["id"]] = provenance[id(source)]
             return row
 
-        def decline(slot, slots=slots, event=event):
-            request = v1._token(rng)
+        def decline(slot, slots=slots, event=event, decline_ids=decline_ids):
+            request = decline_ids[slot]
             ledger.append({**slots[slot + 1], "method": v1.CHARGE, "status": "Declined", "request": request})
             sources[slots[slot + 1]["id"]] = ["synthetic_decline"]
             store["trace"][request] = [event(slot, healthy[3], session=session)]
 
-        if empty:
-            activity.extend([event(0, healthy[0]), event(1, healthy[1]), event(2, healthy[2])])
+        activity.extend([event(0, healthy[0]), event(1, healthy[1]), event(2, healthy[2])])
         # A rejected payment can precede a successful retry with the same cart.
-        if index == target or rng.choice((False, True)):
+        if rng.choice((False, True)):
             decline(3)
         before = event(5, flow[3], session=session)
         payment = event(6, flow[4], request=order)
@@ -127,12 +132,13 @@ def _scene(rng, flows, case):
         if original and not plan.trace_gap:
             clear = event(7, original)
             trace.append(clear)
-            mapping = {"id": v1._token(rng), "session": other if original["session"] != 1 else session}
+            # The fixture logs the request argument (overlay/fixture.go: EmptyCart), not a write receipt.
+            mapping = {"id": key_id, "session": other if original["session"] != 1 else session}
             store["key"][clear["id"]] = [mapping]
-            retries = {"id": v1._token(rng), "attempts": []}
-            if plan.retry != "none":
+            retries = {"id": retry_id, "attempts": []}
+            if plan.retry not in ("none", "late"):
                 retry = {"error": original, "ack": flows["B04"][5]}.get(plan.retry, healthy[5])
-                retries["attempts"].append(event(19 if plan.retry == "late" else 8, retry))
+                retries["attempts"].append(event(8, retry))
             store["retries"][clear["id"]] = [retries]
             control = retries if original["status"] != "OK" else mapping
         read = {"ok": healthy[-1], "ack": flows["B04"][-1]}.get(plan.retry, flow[-1])
@@ -140,27 +146,42 @@ def _scene(rng, flows, case):
         if plan.readd:
             activity.append(event(10, healthy[1]))
             read = healthy[2]
-        if plan.window_gap:
-            start = slots[11]["tick"]
         if read["lines"]:
             for n in range(declines):
                 decline(12 + n * 2)
+        if index != target:
+            activity.append(event(16, read))
+            continue
+        # Draw the report delay from the *last attempt*, independent of its status. Slots
+        # 7..15 consume at most 18 ticks after payment; use the remaining time for refreshes.
+        last = ledger[-1]["tick"]
+        as_of = last + rng.randint(20, 65)
+        slots[16]["tick"] = rng.randint(last + 19, as_of - 1)
+        slots[17]["tick"] = rng.randint(slots[16]["tick"] + 1, as_of)
         activity.append(event(16, read))
-        empty = not read["lines"] or plan.retry == "late"
-        if index == target:
-            as_of = slots[17]["tick"]
-            obj, mechanism = diagnosis(plan)
-            refs = {payment["id"], ledger[-1]["id"], activity[-1]["id"], control["id"]}
-            refs.update(e["id"] for e in trace)
-            if plan.readd and not plan.window_gap:
-                refs.update(slots[n]["id"] for n in (9, 10))
-            truth = {"design": asdict(plan), "paid": order, "latest": ledger[-1]["request"],
-                     "mechanism": mechanism, "object": obj, "sources": sources}
+        if rng.choice((False, True)):
+            activity.append(event(17, read))
+        # A short client history can still show an empty cart, or an independently
+        # verifiable missing RPC. Retention alone must not signal abstention.
+        early = rng.randint(1, payment["tick"])
+        recent = rng.randint(slots[10]["tick"] + 1, slots[16]["tick"])
+        short_control = rng.choice((False, True)) and (not read["lines"] or len(trace) == 1)
+        start = recent if plan.window_gap or short_control else early
+        slots[19]["tick"] = as_of + rng.randint(1, 20)
+        if plan.retry == "late":
+            after_cutoff.append(event(19, healthy[5]))
+        obj, mechanism = diagnosis(plan)
+        refs = {payment["id"], ledger[-1]["id"], activity[-1]["id"], control["id"]}
+        refs.update(e["id"] for e in trace)
+        if plan.readd and not plan.window_gap:
+            refs.update(slots[n]["id"] for n in (9, 10))
+        truth = {"design": asdict(plan), "paid": order, "latest": ledger[-1]["request"],
+                 "mechanism": mechanism, "object": obj, "sources": sources, "after_cutoff": after_cutoff}
     history = {"id": v1._token(rng), "since": start,
                "events": [e for e in activity if e["tick"] >= start]}
     store["activity"][session] = [history]
     truth["events"] = sorted(refs | {history["id"]})
-    ticket = {"version": VERSION, "session": session, "as_of": as_of, "prompt": PROMPT,
+    ticket = {"version": VERSION, "prompt_revision": PROMPT_REVISION, "session": session, "as_of": as_of, "prompt": PROMPT,
               "query_limit": LIMIT, "tools": METHODS, "query": {"op": "<tool>", "value": "<exact id>"},
               "submit": {"op": "submit", "paid": "<request>", "latest": "<request>",
                          "object": v1.OBJECTS, "mechanism": sorted({diagnosis(c)[1] for c in CASES}), "events": ["<id>"]}}
@@ -183,7 +204,8 @@ def build(source: Path, out: Path, seed: int):
         (out / "tasks" / name).mkdir()
         (out / "tasks" / name / "task.json").write_bytes(v1._encode(ticket))
         (out / "store" / f"{name}.json").write_bytes(v1._encode(store))
-    data = {"version": VERSION, "revision": v1.REVISION, "seed": seed, "source_hash": _digest(flows), "answers": answers}
+    data = {"version": VERSION, "prompt_revision": PROMPT_REVISION, "revision": v1.REVISION,
+            "seed": seed, "source_hash": _digest(flows), "answers": answers}
     (out / "private" / "answers.json").write_bytes(v1._encode(data))
     return len(answers)
 
@@ -279,7 +301,7 @@ def score(batch: Path, attempts: Path):
     results = {}
     for name, key in keys.items():
         ticket, store = v1._load_scene(batch, name)
-        if key["digest"] != _digest([ticket, store]):
+        if ticket.get("prompt_revision", 1) != private.get("prompt_revision", 1) or key["digest"] != _digest([ticket, store]):
             raise ValueError("question or store has changed")
         path = attempts / f"{name}.jsonl"
         rows = []
@@ -291,6 +313,8 @@ def score(batch: Path, attempts: Path):
                 rows = []
         results[name] = {**_grade(rows, store, key), "missing": not path.exists()}
     totals = {k: sum(r[k] for r in results.values()) for k in next(iter(results.values()))}
+    if "prompt_revision" in private:
+        totals["prompt_revision"] = private["prompt_revision"]
     return {"version": VERSION, "total": len(keys), **totals, "results": results}
 
 

@@ -115,7 +115,9 @@ def test_anonymous_tickets_are_seeded_and_preserve_the_time_bound(batch, tmp_pat
         ledger = store["ledger"][task["session"]]
         visible = [r for r in ledger if r["tick"] <= task["as_of"]]
         assert sum(r["status"] == "OK" for r in visible) >= 2
-        assert any(r["status"] == "OK" and r["tick"] > task["as_of"] for r in ledger)
+        assert len(visible) == len(ledger) and task["prompt_revision"] == 2
+        assert "req.UserId" in task["tools"]["key"] and "实际写入的购物车键" not in task["tools"]["key"]
+        assert "checkoutservice" in task["prompt"] and "cartservice" in task["prompt"]
         positions.add(max(i for i, r in enumerate(visible) if r["status"] == "OK"))
         declined.add(visible[-1]["status"])
     assert len(positions) >= 2 and declined == {"Declined", "OK"}
@@ -128,6 +130,7 @@ def test_anonymous_tickets_are_seeded_and_preserve_the_time_bound(batch, tmp_pat
     (t.Case("B00", readd=True, window_gap=True), t.Case("B04", window_gap=True), None),
     (t.Case("B02"), t.Case("B04"), "key"),
     (t.Case("B03"), t.Case("B03", retry="ack"), "retries"),
+    (t.Case("B03"), t.Case("B03", retry="late"), None),
     (t.Case("B01"), t.Case("B01", trace_gap=True), "capture"),
     (t.Case("B00", readd=True), t.Case("B04"), "activity"),
 ])
@@ -141,8 +144,9 @@ def test_observational_pairs_use_only_the_necessary_channel(tmp_path, left, righ
             assert key_a["mechanism"] != key_b["mechanism"]
             assert first.pop(difference) != second.pop(difference)
         else:
-            assert key_a["mechanism"] == key_b["mechanism"] == "insufficient_evidence"
-            assert key_a["object"] == key_b["object"] is None
+            expected = "failed_write" if right.retry == "late" else "insufficient_evidence"
+            assert key_a["mechanism"] == key_b["mechanism"] == expected
+            assert key_a["object"] == key_b["object"] == ("cartservice" if right.retry == "late" else None)
         assert t.v1._encode(first) == t.v1._encode(second)
 
 
@@ -177,7 +181,7 @@ def test_score_catches_wrong_order_false_alarms_overclaim_and_forged_observation
         elif answer["mechanism"] in t.NORMAL:
             answer.update(mechanism="failed_write", object="cartservice")
         else:
-            answer["paid"] = rows[0]["reply"]["matches"][-1]["request"]
+            answer["paid"] = rows[0]["reply"]["matches"][0]["request"]
         path.write_bytes(b"".join(t.v1._encode(row) for row in rows))
     results = t.score(batch, attempts)
     assert results["overclaim"] == 4 and results["false_alarm"] == 4
@@ -195,3 +199,56 @@ def test_invalid_queries_consume_the_budget_and_store_is_bound_to_the_ticket(bat
     (batch / "store" / f"{name}.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="changed"):
         t.score(batch, attempts)
+
+
+def test_new_generation_censors_all_future_evidence_and_breaks_history_shortcuts(tmp_path):
+    flows = t.v1._sources(source(tmp_path / "input"))
+    before_payment, short_activity, near_deadline = set(), set(), set()
+    for seed in range(64):
+        for case in t.CASES:
+            task, store, key = t._scene(random.Random(seed), flows, case)
+            deadline, session = task["as_of"], task["session"]
+            ledger = store["ledger"][session]
+            history, = store["activity"][session]
+            exposed = ledger + history["events"]
+            for trace in store["trace"].values():
+                exposed.extend(trace)
+            for reports in store["retries"].values():
+                exposed.extend(reports[0]["attempts"])
+            assert all(e["tick"] <= deadline for e in exposed)
+            assert all(e["tick"] >= history["since"] for e in history["events"])
+            assert set(store["trace"]) == {e["request"] for e in ledger}
+            if case.retry == "late":
+                hidden, = key["after_cutoff"]
+                assert hidden["tick"] > deadline and hidden["id"] not in json.dumps(store)
+            paid = next(i for i, r in enumerate(ledger) if r["request"] == key["paid"])
+            before_payment.add(ledger[paid - 1]["status"])
+            if len(history["events"]) == 1:
+                short_activity.add(key["mechanism"] == t.UNKNOWN)
+            if deadline - ledger[-1]["tick"] <= 22:
+                near_deadline.add(ledger[-1]["status"])
+    assert before_payment == near_deadline == {"OK", "Declined"}
+    assert short_activity == {True, False}
+
+
+def test_legacy_batches_keep_their_original_visibility_and_score(batch, tmp_path):
+    # Existing v2 files have no prompt_revision. Their exact digests cover a timeline
+    # that includes later activity. A new reader must not silently censor that replay.
+    private = batch / "private" / "answers.json"
+    meta = t.v1._read(private)
+    meta.pop("prompt_revision")
+    attempts = tmp_path / "legacy"
+    for name, key in meta["answers"].items():
+        task, store = t.v1._load_scene(batch, name)
+        task.pop("prompt_revision")
+        ledger = store["ledger"][task["session"]]
+        ledger.append({**ledger[0], "tick": task["as_of"] + 1, "request": "f" * 24})
+        key["digest"] = t._digest([task, store])
+        (batch / "tasks" / name / "task.json").write_bytes(t.v1._encode(task))
+        (batch / "store" / f"{name}.json").write_bytes(t.v1._encode(store))
+        drive(batch, name, attempts)
+        query = json.loads((attempts / f"{name}.jsonl").read_bytes().splitlines()[0])
+        assert query["reply"]["matches"][-1]["tick"] == task["as_of"] + 1
+    private.write_bytes(t.v1._encode(meta))
+    score = t.score(batch, attempts)
+    assert "prompt_revision" not in score and score["joint"] == len(t.CASES)

@@ -13,7 +13,13 @@
 | 拒付 | 人工模拟的 `Declined` 状态，保留购物车，不产生清空调用 |
 | 同会话多笔交易、重试调度、截止时点、关联号、键映射、采样与保留窗口 | 人工构造，`tick` 只表示相对顺序，没有真实时长含义 |
 
-每题有 1 到 3 笔更早的成功扣款、待查交易和 1 到 3 笔之后的成功扣款。待查交易前会有一次拒付，模拟用户改卡后重试。购物车仍有商品时还可能继续尝试支付。只有首次清空失败的流程可能异步重试清空，同一个订单不会为这种重试再次扣款。重试及拒付是离线情景设计，没有在真实 checkoutservice 上另跑这些交易。
+每题有 1 到 3 笔更早的成功扣款，以及待查交易。待查交易前可能有一次拒付，模拟用户改卡后重试。购物车仍有商品时还可能继续尝试支付。只有首次清空失败的流程可能异步重试清空，同一个订单不会为这种重试再次扣款。重试及拒付是离线情景设计，没有在真实 checkoutservice 上另跑这些交易。
+
+### 版本与时点
+
+生成器保留 `version=cart-timeline-v2`。新工单、私有清单和汇总结果另标 `prompt_revision=2`。新批次在导出前将观测库封在投诉时点，所有对外工具只能查询 `tick <= as_of` 的记录。投诉后才发生的重试保存在私有答案的 `after_cutoff`，为空的重试报告只能说明投诉时还没有重试。
+
+缺少 `prompt_revision` 的原始批次属于第一版提示。它的账本和用户操作含投诉后的记录，还可能包含更晚的成功重试。`play` 和 `score` 仍使用原工单和原证据，保留历史答题者实际看到的内容。复核旧轨迹时务必自行过滤时间。比较提示版本时应分别报告成绩，不能把相同种子视为同一轨迹。
 
 ## 调查与对照
 
@@ -21,25 +27,43 @@
 
 | 工具 | 查询键 | 能查到的记录 |
 | --- | --- | --- |
-| `ledger` | 工单 session | 完整扣款尝试，包括拒付和投诉后的尝试 |
+| `ledger` | 工单 session | 截至投诉时的完整扣款尝试，包括拒付 |
 | `trace` | 扣款的 request | 下单读和可见的首次清空，初次清空记录可能缺失 |
 | `activity` | 工单 session | 客户端操作和回读，`since` 及之后完整 |
 | `capture` | 扣款的 request | 该下单链路首次清空的采集覆盖率 |
-| `key` | 首次清空的事件 id | 实际访问的会话键 |
-| `retries` | 首次清空的事件 id | 此次清空的完整重试状态与时点 |
+| `key` | 首次清空的事件 id | checkoutservice 发出的 EmptyCart 请求参数 `req.UserId` 的匿名别名 |
+| `retries` | 首次清空的事件 id | 此次清空截至投诉时的所有重试状态与时点 |
+
+[实验转发器](../experiments/business/overlay/fixture.go#L54-L69) 记录 GetCart 和 EmptyCart 的请求入参及 RPC 状态。转发器未检查存储层最终写到哪个键。原始题中[清空调用的发起者](../experiments/business/overlay/checkout.go)是 checkoutservice。`object` 按首次可证的服务责任边界划分。
+
+- `checkoutservice` 应在成功扣款后用本次 GetCart 的用户参数调用 EmptyCart。完整采集下没有发起调用为 `missing_call`，传出参数不一致为 `wrong_key`。证据不足以确定错误参数的原始值。
+- `cartservice` 负责处理清空请求及之后的回读。清空失败且截至当时未成功重试为 `failed_write`。同一用户参数返回成功后仍读到旧商品且已排除重新加购为 `ack_without_effect`，包括重试返回成功但未见效果。该标签不区分丢写、陈旧读取或其他内部原因。
+- 正常、已恢复或信息不足时 `object` 为 `null`。正常空车为 `healthy`，空车后重新加购为 `readded`。若首次清空失败，重试成功且回读确认空车为 `retry_cleared`，确认后重新加购为 `retry_then_readded`。
 
 下列配对试验固定同一随机布局。单测逐字节比较工单和可见数据，检查是否只有指定的观测来源发生变化。
 
 | 两个可能的过程 | 可区分的观测 |
 | --- | --- |
 | 完整采集中漏调，与采样记录中看不到调用 | `capture` |
-| 清错会话，与同键返回成功但仍见原商品 | `key` |
+| 传错用户参数，与同一参数返回成功但仍见原商品 | `key` |
 | 首次清空失败后未重试，与重试返回成功但仍见原商品 | `retries` |
 | 商品一直在，与清空后正常重新加购 | `activity` |
-| 采样时实际漏调，与清错键的调用恰好没有被采集 | 所有可见记录相同，须保留未定 |
+| 采样时实际漏调，与传错用户参数的调用恰好没有被采集 | 所有可见记录相同，须保留未定 |
 | 一直未清空，与清空后加购的早期记录已经过期 | 所有可见记录相同，须保留未定 |
+| 完全未重试，与投诉后才成功重试 | 公开证据相同，在投诉时均判清空失败 |
 
-同键返回成功但仍有商品，只支持 `ack_without_effect`。没有存储级观测时不能进一步确定丢写或陈旧读取。若清空重试成功、空车回读成立且随后重新加购，归为 `retry_then_readded`。若成功重试发生在 `as_of` 之后，在投诉时仍按 `failed_write` 判断。正常、已恢复和未定结论统一填 `object: null`。
+### 检查模板捷径
+
+对每一种设计单独使用种子 0 到 63，各生成一份工单。下面是 64 个布局、15 种设计合计 960 次检查。数字用于复核生成器，独立数据源仍只有开头五笔回放。
+
+| 可见的模式 | 初版提示 | 第二版提示 |
+| --- | ---: | ---: |
+| 能见到投诉后的交易或操作 | 960 | 0 |
+| 待查交易前一笔尝试是拒付 | 960 | 480 |
+| 距投诉不超过 22 tick 的最后一次尝试中，有多少拒付 | 325 / 325 | 39 / 75 |
+| 截止时点仅有一条客户操作可见时，有多少未定 | 128 / 128 | 102 / 159 |
+
+初版所有工单中，投诉后的第一次购物车读取都显示空车，但投诉时只有 128 次为空。使用后续恢复作为早先的证据会产生误判。第二版统一按最后尝试到投诉的间隔抽样，变化历史保留起点和刷新次数，也覆盖只有一次活动仍可确定结果的对照。上述测试只排查已知捷径。
 
 ## 运行
 
@@ -47,8 +71,8 @@
 
 ```powershell
 $lab = Join-Path $env:TEMP 'cart-lab-01'
-$batch = Join-Path $env:TEMP 'timeline-01'
-$attempts = Join-Path $env:TEMP 'timeline-attempts-01'
+$batch = Join-Path $env:TEMP 'timeline-r2-01'
+$attempts = Join-Path $env:TEMP 'timeline-r2-attempts-01'
 python -m experiments.business.timeline build $lab --seed 20261215 --out $batch
 $id = (Get-ChildItem -LiteralPath "$batch/tasks" -Directory | Sort-Object Name | Select-Object -First 1).Name
 python -m experiments.business.timeline play $id --batch $batch --attempts $attempts
@@ -80,9 +104,9 @@ python -m experiments.business.timeline score --batch $batch --attempts $attempt
 
 ```powershell
 python -m pytest tests/test_business_timeline.py
-$smoke = Join-Path $env:TEMP 'timeline-smoke-01'
+$smoke = Join-Path $env:TEMP 'timeline-r2-smoke-01'
 python -c "import sys, pathlib; sys.path.insert(0, 'tests'); from test_business_timeline import drive; b,a=map(pathlib.Path, sys.argv[1:]); [drive(b,p.name,a) for p in (b/'tasks').iterdir()]" $batch $smoke
 python -m experiments.business.timeline score --batch $batch --attempts $smoke --out "$batch/private/smoke.json"
 ```
 
-验收规则根据所见情况分别查键映射 6 次、重试 6 次、覆盖率 3 次。15 题共 60 次查询。演示种子下，规则解满 15 题。保持其他字段不变，只把目标订单替换为最后一次尝试，联合命中降至 6 题。第四问固定查键映射且其他情况弃答，也只能完成 6 题。这些数字用于核验观测和评分协议，不能用来推断模型能力。
+验收规则根据所见情况分别查请求参数 6 次、重试 6 次、覆盖率 3 次。15 题共 60 次查询。演示种子下，规则解满 15 题。保持其他字段不变，只把目标订单替换为最后一次尝试，第二版提示联合命中降至 8 题（初版 6 题）。第四问固定查请求参数且其他情况弃答，两版都只能完成 6 题。这些数字用于核验观测和评分协议，不能用来推断模型能力。
