@@ -374,6 +374,7 @@ def test_v1_without_an_identity_matrix_stays_readable_and_does_not_suggest_a_cla
     view = json.loads(source.read_bytes())
     assert view.pop("matched_matrix") == {"checkout": [0, 0, 1], "other": [1, 0, 0]}
     view.pop("matrix")
+    view.pop("proof")
     view["version"] = 1
     source.write_text(json.dumps(view), encoding="utf8")
     assert sample_match.restore(tmp_path, raw) == {**view, "saved": True}

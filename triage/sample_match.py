@@ -9,7 +9,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from triage import checkout_cross, remediate, symptom_scope
+from triage import checkout_cross, remediate, sample_proof, symptom_scope
 from triage.frontend_failures import visible_log_pages
 from triage.holmes_io import read_response
 from triage.request_sample import completions, page_completions
@@ -90,7 +90,7 @@ def _measurement(record):
     return stats
 
 
-def _collect(record, events):
+def _collect(record, events, *, ledger=None):
     # Consider only the body actually delivered to the model. Resolve conflicts
     # across all pages before crediting an earlier page with a match.
     seen, pages = {}, {}
@@ -106,7 +106,11 @@ def _collect(record, events):
             "changed": 0,
             "unknown": 0,
         }
-        for req, item in page_completions(record, event, body):
+        entries = page_completions(record, event, body)
+        if ledger is not None:
+            entries = list(entries)
+            ledger.append((event["visible_from"], call, event["target"], entries))
+        for req, item in entries:
             if req not in seen:
                 seen[req] = (event["target"], item, call if item else None)
                 continue
@@ -150,7 +154,8 @@ def diagnose(record, sample):
     matrix = sample._matrix
     if not checkout_cross.valid(matrix, stats):
         return _missing(record, "measurement")
-    seen, pages = _collect(record, events)
+    ledger = []
+    seen, pages = _collect(record, events, ledger=ledger)
     if not pages or not any(first is not None for _, _, first in seen.values()):
         reason = "completions" if pages else "frontend"
         return _with_matrix(_missing(record, reason), matrix)
@@ -165,7 +170,8 @@ def diagnose(record, sample):
             matched["orders"] += item.path == remediate.CHECKOUT
             matched["slow"] += item.ms >= 180
             matched["http_5xx"] += item.status >= 500
-    return _with_matrix(_summary(record, stats, matched, pages), matrix, checkout_cross.count(subset))
+    view = _with_matrix(_summary(record, stats, matched, pages), matrix, checkout_cross.count(subset))
+    return sample_proof.attach(record, stats, sample, ledger, view)
 
 
 def _with_matrix(view, matrix, subset=None):
@@ -248,7 +254,7 @@ def markdown(view):
         a, b, c = matrix[key]
         lines.append(f"| {label} | {a} | {b} | {c} |")
     lines.extend(["", "以上计数来自生成摘要的完整一轮采集，含失败请求。慢请求统计包含恰好 180 毫秒的请求。"])
-    return text + "\n".join(lines) + "\n"
+    return text + "\n".join(lines) + "\n" + sample_proof.markdown(view.get("proof"))
 
 
 def _different(dest, view):
@@ -312,11 +318,12 @@ def _check_saved(record, raw):
     events = observation_events(record)
     if not stats or events is None:
         return None
-    seen, pages = _collect(record, events)
+    ledger = []
+    seen, pages = _collect(record, events, ledger=ledger)
     counts = Counter(first for _, _, first in seen.values() if first is not None)
     ambiguous = Counter(first for _, item, first in seen.values() if first is not None and not item)
     matrix = raw.get("matrix")
-    if raw.get("version") == 2:
+    if raw.get("version") in (2, 3):
         if not checkout_cross.valid(matrix, stats):
             return None
         if not counts:
@@ -354,11 +361,13 @@ def _check_saved(record, raw):
         if type(n) is not int or not max(low, total + possible - stats["requests"]) <= n <= min(possible, high):
             return None
     expected = _summary(record, stats, matched, pages)
-    if raw.get("version") == 2:
+    if raw.get("version") in (2, 3):
         subset = raw["matched_matrix"]
         if not _valid_subset(subset, matrix, seen, matched, total):
             return None
         expected = _with_matrix(expected, matrix, subset)
+        if raw["version"] == 3:
+            expected = sample_proof.validate(record, stats, ledger, expected, raw["proof"])
     # Exact shape and scalar types. Never import prose or extra fields from a companion file.
     return expected if digest(expected) == digest(raw) else None
 
