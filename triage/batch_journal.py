@@ -11,7 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
-from .holmes_io import problem, read_response, reported_error, write_atomic
+from .holmes_io import problem, read_response, reported_error, usage, write_atomic
 
 
 def _row_hash(row):
@@ -158,6 +158,64 @@ class Journal:
             raise SystemExit("pending or unsupported journal; reconcile before analysis")
         self._verify_index(plan, rows)
 
+    def usage_snapshot(self, rows):
+        """Under the publish lock, join the all-shard index to one record per dispatch.
+
+        Do not open in-flight attempt files. Only a verified ready artifact can
+        report a successful result before its receipt has been committed.
+        """
+        config = read_response(self.manifest)
+        limit = config["max_starts"]
+        if config.get("version") != 2 or (limit is not None and (type(limit) is not int or limit < 1)):
+            raise ValueError("invalid usage plan")
+        records = self._records(config)
+        legacy = dict(config["legacy"])
+        adopted = []
+        indexed = set()
+        awaiting = set()
+        for row in rows:
+            ticket = row.get("dispatch")
+            if not ticket:
+                if legacy.pop(_filename(row))["row_sha256"] != _row_hash(row):
+                    raise ValueError("changed historical usage row")
+                adopted.append(row)
+                continue
+            receipt = records[ticket]
+            if ticket in indexed or any(receipt[k] != row[k] for k in ("scenario", "repeat", "cluster")):
+                raise ValueError("ambiguous usage row")
+            indexed.add(ticket)
+            if receipt["state"] == "reserved":
+                # The index write precedes finish() for both failed and successful attempts.
+                if row.get("error"):
+                    receipt["total_tokens"] = row.get("total_tokens")
+                else:
+                    awaiting.add(ticket)
+            elif (
+                usage(receipt).get("total_tokens") != usage(row).get("total_tokens")
+                or (receipt["state"] == "failed") != bool(row.get("error"))
+                or (receipt["state"] == "success" and receipt.get("row_sha256") != _row_hash(row))
+            ):
+                raise ValueError("inconsistent usage receipt")
+            receipt["usage_incomplete"] = row.get("usage_incomplete")
+        for path in self.directory.glob("ready-*.json"):
+            item, _, _, _ = self._publication(path, rows, config)
+            row = item["row"]
+            receipt = records[row["dispatch"]]
+            if receipt["state"] == "reserved":
+                awaiting.discard(row["dispatch"])
+                receipt.update(
+                    state="ready", total_tokens=row.get("total_tokens"), usage_incomplete=row.get("usage_incomplete")
+                )
+        if awaiting or any(r["state"] == "success" and t not in indexed for t, r in records.items()):
+            raise ValueError("missing successful usage row")
+        # A newly published retry can hide an adopted failure in the current index.
+        # Its old manifest entry may predate the optional counter.
+        for old in legacy.values():
+            if old["sha256"] is not None:
+                raise ValueError("missing historical success")
+            adopted.append({"error": True, "total_tokens": old.get("total_tokens")})
+        return limit, list(records.values()), adopted
+
     def _ready_keys(self, config, rows):
         """A ready answer is a success awaiting publication, even before the index write."""
         keys = set()
@@ -232,6 +290,7 @@ class Journal:
                 _filename(row): {
                     "row_sha256": _row_hash(row),
                     "sha256": None if row.get("error") else self._answer_hash(row, accepting=True),
+                    **({"total_tokens": usage(row).get("total_tokens")} if row.get("error") else {}),
                 }
                 for row in existing
             }

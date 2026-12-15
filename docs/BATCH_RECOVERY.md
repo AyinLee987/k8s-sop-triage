@@ -18,6 +18,16 @@
 
 **启动上限覆盖整个 tag，失败只停止当前分片。** 其他分片已启动的调查会继续，之后仍可在共享上限内启动新调查。例如 1/2 分片首轮失败后，2/2 分片依然能领取剩余次数。需要暂停全批时逐一检查各分片的实际进程和用量，不能只看一个窗口的退出码。
 
+## 如何读批次用量
+
+Holmes batch 在初次汇总、预登记和发布时持有共享发布锁，更新 `summary.md`。`Token usage` 汇总所有分片，同一票号只计一次。`Starts` 包括已接管的历史行。`Reserved` 显示回执仍为预登记的数量，其中核验通过的 `ready` 已计入 `Successful`，其余归入 `Unresolved`。进程中断后文件可能停留在上一份快照。
+
+`Known token subtotal` 仅加总已记录的非负整数 `total_tokens`。`Missing` 是没有有效计数的尝试数，全部缺失时显示 `unknown`。`Partial` 是有计数但用量可能不完整的尝试数，包括失败、未决和明确标有 `usage_incomplete` 的成功记录。它们的已知部分计入小计。实际扣费还取决于输入、输出、缓存命中和服务商计费方式，请以账单为准。
+
+例如同一题同一次先失败两次，分别留下 7 和 8 个 token，最后成功用了 12 个。按题表只保留最后一次成功，用量表计 3 次启动、成功小计 12、已知合计 27。按题表的 token 均值跳过缺失或不完整的计数，模型调用均值跳过无效计数，分母变化时显示覆盖数。确实记录为 0 的计数会参与均值。
+
+未登记时只能按当前索引汇总。接管旧批次时会保留可用的历史失败计数，较早的登记文件可能只剩摘要。已经被覆盖且没有回执的用量无法推算。无记录、无法核验或出现 `Usage unavailable` 时，请核对派单、各分片索引与服务商记录，不要靠重跑来补账。
+
 ## 中断后如何判断
 
 运行目录为 results/holmes_batch 下的对应 tag。保留这个目录及其隐藏的 .batch 子目录，后者只保存在本地。切勿只复制一个分片或只依据总表续跑。
@@ -51,7 +61,7 @@
 ## 离线验证
 
 ~~~powershell
-python -m pytest tests/test_batch_journal.py tests/test_parallel.py tests/test_holmes_io.py
+python -m pytest tests/test_batch_usage.py tests/test_batch_ready.py tests/test_batch_journal.py tests/test_parallel.py tests/test_holmes_io.py
 ~~~
 
 登记测试在本地启动两个 Python 进程，用合成回答核对三次和六次上限、重试权限和分片合并。在登记回执、答案重命名、索引保存、登记完成以及清理发布记录时分别注入中断。另测空输出、损坏 JSON、重复字段、非零退出、超时、交换答案或票据、遗失未入表票号和旧目录首次接管。未连接模型或真实集群。Docker Desktop 跨容器共享挂载的锁语义仍需在部署环境验证。

@@ -103,13 +103,17 @@ def read_runs(path: Path) -> list[dict]:
     return [holmes_io.parse_object(l) for l in path.read_bytes().splitlines() if l.strip()] if path.exists() else []
 
 
-def merge_shards(out_dir: Path, ids: list[str], plan: list[tuple[str, int]]) -> list[dict]:
-    """runs.jsonl and summary.md = the union of the shard files, in plan order."""
+def _shard_rows(out_dir: Path, plan: list[tuple[str, int]]) -> list[dict]:
     by_key = {(r["scenario"], r["repeat"]): r for f in shard_files(out_dir) for r in read_runs(f)}
     order = {key: i for i, key in enumerate(plan)}
-    runs = sorted(by_key.values(), key=lambda r: order.get((r["scenario"], r["repeat"]), len(order)))
+    return sorted(by_key.values(), key=lambda r: order.get((r["scenario"], r["repeat"]), len(order)))
+
+
+def merge_shards(out_dir: Path, ids: list[str], plan: list[tuple[str, int]], *, journal=None) -> list[dict]:
+    """runs.jsonl and summary.md = the union of the shard files, in plan order."""
+    runs = _shard_rows(out_dir, plan)
     write_atomic(out_dir / "runs.jsonl", "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in runs))
-    write_atomic(out_dir / "summary.md", summarise(runs, ids))
+    write_atomic(out_dir / "summary.md", summarise(runs, ids, journal=journal))
     return runs
 
 
@@ -175,9 +179,55 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
     return rec
 
 
-def summarise(runs: list[dict], scenarios: dict) -> str:
+def _usage_lines(runs, journal):
+    lines = ["", "## Token usage", ""]
+    if journal is None:
+        receipts, legacy = [], runs
+        lines.append("Index only. Start history and the shared cap are unknown.")
+    else:
+        try:
+            limit, receipts, legacy = journal.usage_snapshot(runs)
+        except (KeyError, OSError, RecursionError, TypeError, ValueError, SystemExit):
+            return lines + ["Usage unavailable. Check the journal, shard indexes and provider statement."]
+        ready = sum(r["state"] == "ready" for r in receipts)
+        reserved = ready + sum(r["state"] == "reserved" for r in receipts)
+        cap = limit if limit is not None else "none"
+        lines += ["| Starts across all shards | Shared cap | Reserved | Verified ready within reserved |",
+                  "| ---: | ---: | ---: | ---: |", f"| {len(receipts) + len(legacy)} | {cap} | {reserved} | {ready} |", ""]
+    if legacy:
+        lines.append(f"Historical rows included — {len(legacy)}. Earlier attempts may be missing.")
+    if not receipts and not legacy:
+        return lines + ["No recorded usage. Check the provider statement for charges."]
+
+    groups = {"Successful": [], "Failed": [], "Unresolved": []}
+    labels = {"success": "Successful", "ready": "Successful", "failed": "Failed", "reserved": "Unresolved"}
+    for receipt in receipts:
+        groups[labels[receipt["state"]]].append(receipt)
+    for row in legacy:
+        groups["Failed" if row.get("error") else "Successful"].append(row)
+    lines += ["", "| Attempts | Count | Known token subtotal | Missing | Partial |",
+              "| --- | ---: | ---: | ---: | ---: |"]
+    groups["All"] = receipts + legacy
+    for label, rows in groups.items():
+        known = [r for r in rows if "total_tokens" in holmes_io.usage(r)]
+        partial = sum(1 for r in known if r.get("usage_incomplete") or r.get("error")
+                      or r.get("state") in ("failed", "reserved"))
+        subtotal = sum(r["total_tokens"] for r in known) if known else ("unknown" if rows else "-")
+        lines.append(f"| {label} | {len(rows)} | {subtotal} | {len(rows) - len(known)} | {partial} |")
+    return lines + ["", ("Verified ready results count as successful. Subtotals include recorded failures "
+                         "before retries and partial counters. Missing counters are excluded. "
+                         "Check provider records for actual charges.")]
+
+
+def summarise(runs: list[dict], scenarios: dict, *, journal=None) -> str:
     def fmt(xs):
         return f"{statistics.mean(xs):.0f} / {min(xs)}-{max(xs)}" if xs else "-"
+
+    def counters(rows, key):
+        xs = [r[key] for r in rows if key in holmes_io.usage(r)
+              and not (key == "total_tokens" and r.get("usage_incomplete"))]
+        coverage = f" ({len(xs)}/{len(rows)} used)" if len(xs) < len(rows) else ""
+        return fmt(xs) + coverage
 
     lines = ["# HolmesGPT batch summary", "",
              "Grading is provisional (keyword match on the free-text answer); read the answers before trusting it.", "",
@@ -190,17 +240,15 @@ def summarise(runs: list[dict], scenarios: dict) -> str:
             continue
         correct = sum(1 for r in ok if r["grade"]["auto_correct"])
         named = sum(1 for r in ok if r["grade"].get("noise_named"))
-        toks = [r["total_tokens"] or 0 for r in ok]
-        calls = [r["num_llm_calls"] or 0 for r in ok]
         tools = [r["tool_calls"] for r in ok]
         walls = [r["wall_s"] for r in ok]
-        lines.append(f"| {sc_id} | {len(rs)} ({len(rs) - len(ok)} failed) | {correct}/{len(ok)} | {named}/{len(ok)} | {fmt(toks)} | "
-                     f"{fmt(calls)} | {fmt(tools)} | {fmt(walls)} |")
+        lines.append(f"| {sc_id} | {len(rs)} ({len(rs) - len(ok)} failed) | {correct}/{len(ok)} | {named}/{len(ok)} | "
+                     f"{counters(ok, 'total_tokens')} | {counters(ok, 'num_llm_calls')} | {fmt(tools)} | {fmt(walls)} |")
     ok_all = [r for r in runs if not r.get("error")]
     total = sum(1 for r in ok_all if r["grade"]["auto_correct"])
     lines += ["", f"Runs: {len(ok_all)} finished, {len(runs) - len(ok_all)} failed. Auto-grade (keyword match, needs a human read): {total}/{len(ok_all)} correct.",
               "A scenario is stable when all its runs agree (all correct or all wrong)."]
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines + _usage_lines(runs, journal)) + "\n"
 
 
 def main() -> int:
@@ -303,9 +351,9 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         runs = journal.publish(shard, mine, read_runs(runs_file), runs_file)
         done = {(r["scenario"], r["repeat"]) for r in existing + runs if not r.get("error")}
         if sharded and (files or runs):
-            merge_shards(out_dir, ids, plan)
-        elif runs:
-            write_atomic(out_dir / "summary.md", summarise(runs, ids))
+            merge_shards(out_dir, ids, plan, journal=journal)
+        else:
+            write_atomic(out_dir / "summary.md", summarise(runs, ids, journal=journal))
     print(f"{len(plan)} runs planned"
           + (f", {len(mine)} of them on this shard ({shard}/{shards}, cluster {cluster or '?'})" if shards > 1 else "")
           + f", {len(done)} already done in {out_dir.relative_to(REPO)}", flush=True)
@@ -324,6 +372,9 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             sys.exit("custom skills changed during the batch; review before continuing")
         with journal.publishing():
             ticket = journal.reserve(key, cluster, args.retry_failed, previously_failed=prior is not None)
+            # Preserve the reservation even if this pilot never writes a result.
+            current = _shard_rows(out_dir, plan) if sharded else runs
+            write_atomic(out_dir / "summary.md", summarise(current, ids, journal=journal))
         # Failed and interrupted artifacts stay outside the public set of successful answers.
         attempt = journal.directory / "attempts" / ticket / target.name
         attempt.parent.mkdir(parents=True)
@@ -346,9 +397,9 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
                 write_atomic(runs_file, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in runs))
                 journal.finish(ticket, rec)
             if sharded:
-                merge_shards(out_dir, ids, plan)
+                merge_shards(out_dir, ids, plan, journal=journal)
             else:
-                write_atomic(out_dir / "summary.md", summarise(runs, ids))
+                write_atomic(out_dir / "summary.md", summarise(runs, ids, journal=journal))
         status = "ERROR" if rec.get("error") else ("ok" if rec["grade"]["auto_correct"] else "WRONG?")
         print(f"    skills read: {rec.get('skills_fetched')}", flush=True)
         print(f"    {status}  {rec.get('total_tokens')} tokens, {rec.get('num_llm_calls')} model calls, "
