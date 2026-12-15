@@ -222,7 +222,7 @@ def verify(source, repeats):
         root = Path(folder).resolve() / "lab"
         upstream.copy_sources(root, Path(source).resolve(strict=True))
         install(root)
-        post_order._build(root)
+        runtime.offline_build(root, post_order=True)
         control, events = root / "probe.control", root / "events.jsonl"
         with runtime.services(root, control, events) as url:
             return exercise(url, control, events, repeats)

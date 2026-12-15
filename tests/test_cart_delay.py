@@ -332,7 +332,7 @@ def test_verify_uses_only_a_disposable_copy(tmp_path, monkeypatch, repeats):
     calls = []
     monkeypatch.setattr(delay.upstream, "copy_sources", lambda root, src: calls.append((root, src)))
     monkeypatch.setattr(delay, "install", calls.append)
-    monkeypatch.setattr(delay.post_order, "_build", calls.append)
+    monkeypatch.setattr(delay.runtime, "offline_build", lambda root, *, post_order: calls.append(root))
     monkeypatch.setattr(delay.runtime, "services", lambda *args: nullcontext("offline"))
     monkeypatch.setattr(delay, "exercise", lambda *args: args)
     url, control, events, n = delay.verify(tmp_path, repeats)

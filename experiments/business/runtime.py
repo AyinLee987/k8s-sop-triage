@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import time
 
 from .upstream import CART, CHECKOUT, FRONTEND, local_only
@@ -34,6 +35,65 @@ def build(root: Path, *, timed: bool = False, post_order: bool = False, receipts
         cwd=root / CART, check=True, timeout=300,
         env={**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_GENERATE_ASPNET_CERTIFICATE": "false"},
     )
+
+
+def offline_build(root: Path, *, post_order=False, receipts=False):
+    """Isolate the toolchain environment and keep build logs out of the JSON report."""
+    config = root / "NuGet.Config"
+    config.write_text(
+        "<configuration><packageSources><clear /></packageSources></configuration>", encoding="ascii"
+    )
+    allowed = {
+        "PATH",
+        "SYSTEMROOT",
+        "WINDIR",
+        "HOME",
+        "USERPROFILE",
+        "LOCALAPPDATA",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "APPDATA",
+        "ProgramData",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+        "GOPATH",
+        "GOMODCACHE",
+        "GOCACHE",
+        "GOROOT",
+        "CGO_ENABLED",
+        "DOTNET_ROOT",
+        "NUGET_PACKAGES",
+    }
+    env = {k: os.environ[k] for k in allowed if k in os.environ}
+    env.update(
+        GOPROXY="off",
+        GOSUMDB="off",
+        GOWORK="off",
+        GOENV="off",
+        GOTOOLCHAIN="local",
+        GOTELEMETRY="off",
+        NuGetAudit="false",
+        RestoreConfigFile=str(config),
+        DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="true",
+    )
+    code = (
+        "from experiments.business.runtime import build; from pathlib import Path; import sys; "
+        "build(Path(sys.argv[1]), post_order=sys.argv[2] == '1', receipts=sys.argv[3] == '1')"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-B", "-c", code, str(root), str(int(post_order)), str(int(receipts))],
+        cwd=Path(__file__).resolve().parents[2],
+        env=env,
+        check=False,
+        timeout=1300,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    if proc.returncode:
+        raise RuntimeError("offline build failed, check the pinned sources, SDKs and dependency caches")
 
 
 def _stop(process):

@@ -5,11 +5,8 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
-import os
 import re
 import shutil
-import subprocess
-import sys
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -264,72 +261,13 @@ def exercise(url: str, control: Path, events: Path, *, receipts=False) -> dict:
     return {"cases": cases, "orders": len(used), "recoveries": len(controls), "expired_controls": len(controls)}
 
 
-def _build(root: Path, *, receipts=False):
-    """Isolate the toolchain environment and keep build logs out of the JSON report."""
-    config = root / "NuGet.Config"
-    config.write_text(
-        "<configuration><packageSources><clear /></packageSources></configuration>", encoding="ascii"
-    )
-    allowed = {
-        "PATH",
-        "SYSTEMROOT",
-        "WINDIR",
-        "HOME",
-        "USERPROFILE",
-        "LOCALAPPDATA",
-        "TEMP",
-        "TMP",
-        "TMPDIR",
-        "APPDATA",
-        "ProgramData",
-        "ProgramFiles",
-        "ProgramFiles(x86)",
-        "ProgramW6432",
-        "GOPATH",
-        "GOMODCACHE",
-        "GOCACHE",
-        "GOROOT",
-        "CGO_ENABLED",
-        "DOTNET_ROOT",
-        "NUGET_PACKAGES",
-    }
-    env = {k: os.environ[k] for k in allowed if k in os.environ}
-    env.update(
-        GOPROXY="off",
-        GOSUMDB="off",
-        GOWORK="off",
-        GOENV="off",
-        GOTOOLCHAIN="local",
-        GOTELEMETRY="off",
-        NuGetAudit="false",
-        RestoreConfigFile=str(config),
-        DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="true",
-    )
-    code = (
-        "from experiments.business.runtime import build; from pathlib import Path; import sys; "
-        "build(Path(sys.argv[1]), post_order=True, receipts=sys.argv[2] == '1')"
-    )
-    proc = subprocess.run(
-        [sys.executable, "-B", "-c", code, str(root), "1" if receipts else "0"],
-        cwd=upstream.HERE.parents[1],
-        env=env,
-        check=False,
-        timeout=1300,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    if proc.returncode:
-        raise RuntimeError("offline build failed, check the pinned sources, SDKs and dependency caches")
-
-
 def verify(source: Path, *, receipts=False) -> dict:
     """Build only from pinned sources and local dependency caches, with no external RPCs."""
     source = Path(source).resolve(strict=True)
     with TemporaryDirectory(prefix="boutique-post-order-") as d:
         root = Path(d).resolve() / "lab"
         upstream.copy_sources(root, source)
-        _build(root, receipts=receipts)
+        runtime.offline_build(root, post_order=True, receipts=receipts)
         control, events = root / "probe.control", root / "events.jsonl"
         with runtime.services(root, control, events) as url:
             return exercise(url, control, events, receipts=receipts)
