@@ -8,8 +8,11 @@ way an engineer approves and executes a proposed fix. Then the harness reports w
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
+from dataclasses import dataclass
+from statistics import median
 
 from triage.lifecycle import BOUTIQUE_DEPLOYMENTS
 
@@ -74,9 +77,9 @@ def to_kubectl(action: dict) -> tuple[list[list[str]], str]:
     if op == "restart":
         return [["-n", NS, "delete", "pod", "-l", f"app={dep}", "--wait=true", "--timeout=90s"], wait], ""
     if op in ("set_env", "unset_env"):
-        name = str(action.get("name", ""))
-        value = str(action.get("value", ""))
-        if not ENV_NAME.match(name) or (op == "set_env" and not ENV_VALUE.match(value)):
+        name, value = action.get("name"), action.get("value")
+        if (not isinstance(name, str) or not ENV_NAME.fullmatch(name)
+                or (op == "set_env" and (not isinstance(value, str) or not ENV_VALUE.fullmatch(value)))):
             return [], "environment variable name or value not accepted"
         return [["-n", NS, "set", "env", f"deployment/{dep}", f"{name}={value}" if op == "set_env" else f"{name}-",
                  _container_flag(dep)], wait], ""
@@ -87,12 +90,12 @@ def to_kubectl(action: dict) -> tuple[list[list[str]], str]:
         return [["-n", NS, "scale", f"deployment/{dep}", f"--replicas={n}"], *([wait] if n else [])], ""
     if op == "set_cpu_limit":
         cpu = str(action.get("cpu", ""))
-        if not CPU.match(cpu):
+        if not CPU.fullmatch(cpu) or (cpu.endswith("m") and int(cpu[:-1]) > 4000):
             return [], "cpu must look like 500m or 1 (at most 4)"
         return [["-n", NS, "set", "resources", f"deployment/{dep}", f"--limits=cpu={cpu}", _container_flag(dep)], wait], ""
     if op == "set_service_selector":
-        app = str(action.get("app", ""))
-        if not APP_LABEL.match(app):
+        app = action.get("app")
+        if not isinstance(app, str) or not APP_LABEL.fullmatch(app):
             return [], "selector value not accepted"
         return [["-n", NS, "patch", "service", svc, "--type=merge", "-p", json.dumps({"spec": {"selector": {"app": app}}})]], ""
     if op == "set_service_target_port":
@@ -131,6 +134,82 @@ def apply_actions(lc, actions: list) -> list[dict]:
 # users: their requests stay out of the user-side numbers (they still count for the confirm checks).
 AMBIENT_SESSIONS = {"00000000-0000-4000-8000-00000000a001", "00000000-0000-4000-8000-00000000a002"}
 PROBE_SESSION_PREFIX = "b05e0001-"
+CHECKOUT = "/cart/checkout"
+CHECKOUT_P50_LIMIT_MS = 200  # BoutiqueCheckoutSlow (monitoring/loki-rules-boutique.yaml)
+
+
+@dataclass(frozen=True)
+class _Request:
+    path: str
+    status: int
+    took_ms: float
+    request_id: str
+    session: str
+
+
+def _completed(rec: dict, req_id: str, session: str) -> _Request:
+    path, status, duration = rec.get("http.req.path"), rec.get("http.resp.status"), rec.get("http.resp.took_ms")
+    if not isinstance(path, str) or not path.startswith("/") or not re.fullmatch(r"[2-5][0-9]{2}", str(status)):
+        raise ValueError("invalid completion")
+    if type(duration) not in (int, float) and (
+        not isinstance(duration, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", duration)
+    ):
+        raise ValueError("missing duration")
+    ms = float(duration)
+    if not math.isfinite(ms) or ms < 0 or ms >= 2**63:  # frontend logs int64 milliseconds
+        raise ValueError("invalid duration")
+    return _Request(path, int(status), ms, req_id, session)
+
+
+def _window(logs: str) -> tuple[list[_Request], int, int, int, int]:
+    """Rebuild each poll independently. A payment error never credits an unrelated 500."""
+    rows: list[_Request] = []
+    seen: dict[str, _Request] = {}
+    rejected: set[str] = set()
+    legacy = duplicates = invalid = 0
+    for line in logs.splitlines():
+        try:
+            rec = json.loads(line)
+        except (ValueError, RecursionError):
+            invalid += "request complete" in line
+            continue
+        if not isinstance(rec, dict):
+            continue
+        session = str(rec.get("session") or "")
+        if session in AMBIENT_SESSIONS or session.startswith(PROBE_SESSION_PREFIX):
+            continue
+        req_id = rec.get("http.req.id", "")
+        if not isinstance(req_id, str) or (req_id and not req_id.strip()):
+            invalid += rec.get("message") == "request complete"
+            continue
+        if rec.get("message") == "request error" and rec.get("http.req.path", CHECKOUT) == CHECKOUT:
+            reason = rec.get("error")
+            if isinstance(reason, str) and re.search(r"\bcannot process [a-zA-Z0-9_-]+ credit cards\b", reason):
+                if req_id:
+                    rejected.add(req_id)
+                else:
+                    legacy += 1
+        if rec.get("message") != "request complete":
+            continue
+        try:
+            row = _completed(rec, req_id, session)
+        except (ValueError, TypeError, OverflowError):
+            invalid += 1
+            continue
+        if req_id:
+            if req_id in seen:
+                if seen[req_id] == row:
+                    duplicates += 1
+                else:
+                    invalid += 1
+                continue
+            seen[req_id] = row
+        rows.append(row)
+    orders = [r for r in rows if r.path == CHECKOUT]
+    matches = sum(r.status == 500 and r.request_id in rejected for r in orders)
+    # Historical fixtures did not have IDs. Do not mix that weaker approximation into ID-based windows.
+    fallback = 0 if rejected or any(r.request_id for r in orders) else min(legacy, sum(r.status == 500 for r in orders))
+    return rows, matches + fallback, fallback, duplicates, invalid
 
 
 def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, sleep=time.sleep, span_from_since: bool = False) -> dict:
@@ -141,46 +220,39 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
     waited = 0.0
     while True:
         res = lc._run(["-n", NS, "logs", "-l", "app=frontend", f"--since-time={since}", "--tail=-1", "--max-log-requests=10"], 30)
-        rows, card = [], 0
         # kubectl may return partial logs on a failed request. Never score the surviving subset.
-        for line in (res.stdout if res.ok else "").splitlines():
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(rec, dict):
-                continue
-            session = str(rec.get("session") or "")
-            if session in AMBIENT_SESSIONS or session.startswith(PROBE_SESSION_PREFIX):
-                continue
-            card += "cannot process" in line and "credit cards" in line
-            if rec.get("message") == "request complete":
-                rows.append(rec)
-        checkouts = [r for r in rows if r.get("http.req.path") == "/cart/checkout"]
+        rows, card, fallback, duplicates, invalid = _window(res.stdout if res.ok else "")
+        checkouts = [r for r in rows if r.path == CHECKOUT]
         if waited >= min_seconds and (len(checkouts) >= 2 or waited >= max_seconds):
             break
         sleep(15)
         waited += 15
-    times = sorted(float(r.get("http.resp.took_ms") or 0) for r in rows)
+    times = sorted(r.took_ms for r in rows)
     pick = lambda q: round(times[min(len(times) - 1, int(len(times) * q))]) if times else None  # noqa: E731
     slow = sum(t >= 180 for t in times)
     if span_from_since:
         import calendar
         waited = round(time.time() - calendar.timegm(time.strptime(since, "%Y-%m-%dT%H:%M:%SZ"))) if since else round(time.time() - started)
+    order_p50 = median(r.took_ms for r in checkouts) if checkouts else None
+    succeeded = sum(200 <= r.status < 300 for r in checkouts)
     out = {"since": since, "seconds": waited, "requests": len(rows), "slow_180ms": slow,
            "share_slow": round(slow / len(rows), 3) if rows else None, "p50_ms": pick(0.5), "p90_ms": pick(0.9), "p99_ms": pick(0.99),
-           "http_500": sum(int(r.get("http.resp.status") or 0) >= 500 for r in rows),
-           "checkout_attempts": len(checkouts), "checkout_failed": sum(int(r.get("http.resp.status") or 0) >= 500 for r in checkouts),
-           # how long an order takes (third bank: some faults only slow the checkout page, about 5% of the traffic)
-           "checkout_p50_ms": round(sorted(float(r.get("http.resp.took_ms") or 0) for r in checkouts)[len(checkouts) // 2]) if checkouts else None}
+           "http_500": sum(r.status >= 500 for r in rows), "duplicate_requests": duplicates, "invalid_requests": invalid,
+           "checkout_attempts": len(checkouts), "checkout_succeeded": succeeded, "checkout_failed": len(checkouts) - succeeded,
+           "checkout_p50_ms": int(order_p50) if order_p50 is not None and order_p50.is_integer() else order_p50}
     # The load generator pays with random card numbers, and the payment service refuses a few of them by card type
     # ("cannot process visa_electron credit cards"): about 2% of orders fail on a healthy system (fix-v1: 2 of 97 orders
     # after everything was fixed). The frontend answers 500 for them. They are counted, reported, and not held against a fix.
-    out["card_rejected"] = min(card, out["checkout_failed"])
+    out["card_rejected"] = card
+    out["legacy_card_rejected"] = fallback
     if not res.ok:
         out["observation_error"] = "frontend_logs_unavailable"
+    elif invalid:
+        out["observation_error"] = "invalid_request_complete"
     # healthy on this cluster: no request over 180 ms and no 500 (boutique/hard_validation.json); 2% leaves room for a blip
-    out["resolved"] = bool(len(rows) >= 30 and out["share_slow"] <= 0.02 and _errors(out) == 0 and out["checkout_attempts"] >= 1)
+    out["resolved"] = bool(not out.get("observation_error") and len(rows) >= 30 and slow * 50 <= len(rows)
+                           and succeeded and _errors(out) == 0 and _failed_orders(out) == 0
+                           and order_p50 <= CHECKOUT_P50_LIMIT_MS)
     return out
 
 
@@ -196,6 +268,8 @@ def _failed_orders(obs: dict) -> int:
 def describe(obs: dict, checkout: bool = False) -> str:
     """The observation as a user/on-call would report it: numbers only, no hint about causes.
     checkout=True (the third bank's prompt) also gives the median time of an order."""
+    if obs.get("observation_error") == "invalid_request_complete":
+        return "前端请求记录不完整或相互矛盾，无法判断用户侧情况。"
     if obs.get("observation_error"):
         return "未能读取前端请求日志，无法判断用户侧情况。"
     if not obs["requests"]:
@@ -219,14 +293,27 @@ def improved(before: dict, after: dict) -> bool:
     (a smaller change is within what the share does on its own from one window to the next)."""
     # A quiet or truncated window can look very fast. Keep accepting old summary-only records
     # without request counts, while requiring a real sample from current observations.
-    if after.get("observation_error") or after.get("requests", 30) < 30:
+    if before.get("observation_error") or after.get("observation_error") or after.get("requests", 30) < 30:
         return False
-    if before.get("checkout_attempts") and after.get("checkout_attempts") == 0:
+    # Legacy summaries omit attempts. When counts exist, require a successful order even if
+    # every observed failure was a normal card rejection.
+    if "checkout_attempts" in after and after["checkout_attempts"] <= after["checkout_failed"]:
         return False
+    order_ms = after.get("checkout_p50_ms")
+    old_ms = before.get("checkout_p50_ms")
+    for value in (old_ms, order_ms):
+        if value is not None and (type(value) not in (int, float) or not 0 <= value < 2**63):
+            return False
+    if order_ms is not None and order_ms > CHECKOUT_P50_LIMIT_MS:
+        # A newly slow checkout can hide behind a vastly faster homepage. Failed orders
+        # becoming successful (but slow) are still a partial improvement.
+        if old_ms is not None and old_ms <= CHECKOUT_P50_LIMIT_MS and _failed_orders(before) == 0:
+            return False
     if after.get("resolved"):
-        return True
+        return (_errors(after) == 0 and _failed_orders(after) == 0
+                and (order_ms is None or order_ms <= CHECKOUT_P50_LIMIT_MS))
     # "no failed order" only counts when somebody ordered, and "no 500" only when the frontend served requests
-    errors_gone = ((_errors(before) > 0 and _errors(after) == 0 and after.get("requests", 1) >= 30 and
+    errors_gone = ((_errors(before) > 0 and _errors(after) == 0 and _failed_orders(after) == 0 and after.get("requests", 1) >= 30 and
                     (_failed_orders(before) == 0 or after.get("checkout_attempts", 1) >= 1))
                    or (_failed_orders(before) > 0 and _failed_orders(after) == 0 and after.get("checkout_attempts", 1) >= 1 and _errors(after) <= _errors(before)))
     b, a = before.get("share_slow") or 0, after.get("share_slow")
