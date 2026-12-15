@@ -380,7 +380,9 @@ class Receiver:
     """chat=None: record-only mode (no agent is called)."""
 
     def __init__(self, cluster: str, out: Path, gate: Gate, observe: Callable[[str], dict],
-                 chat: Callable[[str, str], dict] | None, system_prompt: str, clock: Callable[[], float] = time.time):
+                 chat: Callable[[str, str], dict] | None, system_prompt: str, clock: Callable[[], float] = time.time,
+                 *, offline_review: bool = False):
+        self.offline_review = offline_review
         self.cluster, self.out, self.gate = cluster, out, gate
         self.observe, self.chat, self.system_prompt, self.clock = observe, chat, system_prompt, clock
         self.out.mkdir(parents=True, exist_ok=True)
@@ -517,6 +519,16 @@ class Receiver:
                 rec["error"] = f"{rec.get('error', '')} artifact: {_failure(exc)}".strip()
             finally:
                 self._finish(incident, rec)
+        # Offline evidence screening is outside the gate and billing lifecycle.
+        # Never invoke the reviewer model from this container or retry the incident.
+        if self.offline_review and not rec.get("error") and not rec.get("record_only"):
+            try:
+                from scripts.trajectory_review import publish_incident
+
+                rec["review_status"] = publish_incident(self.out / incident)
+            except Exception as exc:
+                rec["review_status"] = "failed"
+                print(f"offline evidence export failed ({type(exc).__name__})", file=sys.stderr)
         return rec
 
 
@@ -610,6 +622,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cluster", required=True)
     ap.add_argument("--holmes-url", help="HolmesGPT's HTTP server (not with --record-only)")
+    ap.add_argument("--offline-review", action="store_true", help="write local evidence packets without a model call")
     ap.add_argument("--record-only", action="store_true", help="do everything except calling the agent (alert coverage)")
     ap.add_argument("--out", default="/out")
     ap.add_argument("--kubeconfig", default="/creds/diag.kubeconfig", help="the read-only account, for the frontend's logs")
@@ -626,7 +639,7 @@ def main() -> int:
     system_prompt = (REPO / "holmes" / "prompts" / "system-v3.md").read_text(encoding="utf-8")
     chat = None if args.record_only else holmes_chat(args.holmes_url, args.timeout)
     receiver = Receiver(args.cluster, Path(args.out), Gate(args.quiet, args.daily_cap),
-                        kubectl_observe(args.kubeconfig), chat, system_prompt)
+                        kubectl_observe(args.kubeconfig), chat, system_prompt, offline_review=args.offline_review)
     receiver.log("receiver_start", keys=[], holmes=args.holmes_url, record_only=args.record_only,
                  quiet_s=args.quiet, daily_cap=args.daily_cap)
     ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(receiver)).serve_forever()

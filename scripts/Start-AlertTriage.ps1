@@ -24,7 +24,8 @@ param(
     [int]$Hours = 72,        # lifetime of the read-only token and the metrics token; run this script again before it ends
     [switch]$RecordOnly,
     [string]$Tag = '',
-    [string]$KindExe = ''
+    [string]$KindExe = '',
+    [switch]$OfflineReview
 )
 # Not 'Stop': in Windows PowerShell 5.1 a native command's stderr line becomes a terminating error under 'Stop'.
 $ErrorActionPreference = 'Continue'
@@ -100,6 +101,7 @@ if ($RecordOnly) {
     }
     if (-not $ok) { & docker logs --tail 40 $HolmesName; throw "$HolmesName did not become ready" }
     $mode = @('--holmes-url', "http://${HolmesName}:5050")
+    if ($OfflineReview) { $mode += '--offline-review' }
 }
 & docker run -d --name $ReceiverName @common -v "${results}:/out" $Image /work/scripts/alert_receiver.py `
     --cluster $Cluster @mode --out /out | Out-Null

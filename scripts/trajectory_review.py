@@ -7,6 +7,7 @@ import json
 import random
 import re
 import sys
+import tempfile
 import uuid
 from collections import Counter
 from pathlib import Path
@@ -121,6 +122,33 @@ def reconcile(src, batch, replies, out):
     }
     write(out / "summary.json", summary)
     return summary
+
+
+def publish_incident(folder):
+    """Publish one complete, local bundle at most once. No remote calls or cluster access."""
+    dest = folder / "review"
+    if dest.is_symlink():
+        raise ValueError("unexpected review link")
+    if dest.exists():
+        if not (dest / "local" / "summary.json").is_file():
+            raise ValueError("incomplete destination")
+        return "exists"
+    incident = folder / "incident.json"
+    if incident.is_symlink() or not incident.is_file():
+        raise ValueError("missing incident")
+    record = json.loads(incident.read_bytes())
+    if record.get("record_only") or record.get("error") or not record.get("finished_at"):
+        return "skipped"
+    with tempfile.TemporaryDirectory(dir=folder, prefix=".review-") as tmp:
+        staged = Path(tmp) / "batch"
+        prepare(incident, staged)
+        try:
+            staged.rename(dest)
+        except OSError:
+            if not dest.is_symlink() and (dest / "local" / "summary.json").is_file():
+                return "exists"
+            raise
+    return "published"
 
 
 def main(argv=None):
