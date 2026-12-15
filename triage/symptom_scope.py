@@ -80,11 +80,29 @@ def monitor(record):
         or (not k and median)
     ):
         return None
-    # Both the historical upper median and today's ordinary median imply at least ceil(n/2)
-    # observations at or above the unrounded median. Skip the ambiguous rounding boundary.
-    minimum = (k + 1) // 2 if median and Decimal(median) > 180 else 0
-    if minimum > s:
+    # x = number of slow checkouts. Other paths have only n-k slots.
+    low, high = max(0, s - (n - k)), min(k, s)
+    if median:
+        p50 = Decimal(median)
+        # Historical upper median or ordinary median. A displayed 180 could
+        # have rounded up from a fast observation, so use counts alone there.
+        if p50 > 180:
+            low = max(low, (k + 1) // 2)
+        elif p50 < 180:
+            # For an even sample the two center values may straddle 180,
+            # but if their mean is below 90 neither can reach 180.
+            limit = k // 2
+            if k % 2 == 0 and p50 * 2 < 180:
+                limit -= 1
+            high = min(high, limit)
+    if low > high:
         return None
+
+    # y = number of checkout 5xx. Refused cards count here, whereas some
+    # other failed checkouts can be 4xx. At fixed x,y the minimum slow
+    # non-5xx count is max(0,x-y) + max(0,s-h-(x-y)), matching by route.
+    # Minimize over the admissible interval for x-y.
+    min_5xx, max_5xx = max(c, h - (n - k)), min(h, f)
     return {
         "seconds": int(seconds),
         "requests": n,
@@ -93,9 +111,9 @@ def monitor(record):
         "orders": k,
         "failed": f,
         "card_refusals": c,
-        "slow_outside_checkout_min": max(0, s - k),
-        "slow_without_http_5xx_min": max(0, s - h),
-        "slow_checkout_not_failed_min": max(0, minimum - f),
+        "slow_outside_checkout_min": s - high,
+        "slow_without_http_5xx_min": max(0, s - h, low - max_5xx, s - high - (h - min_5xx)),
+        "slow_checkout_not_failed_min": max(0, low - f),
     }
 
 
@@ -198,11 +216,11 @@ def markdown(result):
         "",
     ]
     if m["slow_outside_checkout_min"]:
-        lines.append(f"- 即使每次下单都慢，仍至少有 {m['slow_outside_checkout_min']} 个慢请求来自其他接口。")
+        lines.append(f"- 至少有 {m['slow_outside_checkout_min']} 个慢请求来自下单以外的接口。")
     if m["slow_without_http_5xx_min"]:
-        lines.append(f"- 即使每个 5xx 都慢，仍至少有 {m['slow_without_http_5xx_min']} 个慢请求没有返回 5xx。")
+        lines.append(f"- 至少有 {m['slow_without_http_5xx_min']} 个慢请求没有返回 5xx。")
     if m["slow_checkout_not_failed_min"]:
-        lines.append(f"- 根据下单中位耗时，至少有 {m['slow_checkout_not_failed_min']} 次下单慢且未计为失败。")
+        lines.append(f"- 至少有 {m['slow_checkout_not_failed_min']} 次下单慢且未计为失败。")
     lines.extend(["", "这些下界可能重叠，不能相加。请求计数无法判断不同症状是否有共同原因。"])
     for ev in result["separate"]:
         signal = (
