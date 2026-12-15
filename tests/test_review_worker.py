@@ -50,6 +50,8 @@ def test_noninteractive_review_uses_stdin_and_no_api_keys(tmp_path, monkeypatch)
     assert worker.run(path, replies)["would_call"] and not replies.exists() and not calls
     assert worker.run(path, replies, True, 30) == {"model_requested": True, "edits_received": 1}
     assert reconcile(src, batch, replies, tmp_path / "checked")["proposed"] == 1
+    assert json.loads((tmp_path / "checked" / path.name).read_bytes())["packet_digest"] == task["digest"]
+    assert json.loads((batch / "local" / path.stem / "candidate.json").read_bytes())["packet_digest"] == task["digest"]
     with pytest.raises(FileExistsError):
         worker.run(path, replies, True)
     assert len(calls) == 1

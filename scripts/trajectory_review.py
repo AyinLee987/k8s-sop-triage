@@ -14,6 +14,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from scripts.review_worker import validate_trace
+from triage.holmes_io import read_response
 from triage.reviewer import candidate, digest, markdown, packet, propose
 from triage.trajectory import review
 
@@ -54,8 +56,9 @@ def prepare(src, out):
     index, totals, flags = {}, Counter(), Counter()
     for f in files:
         ticket = uuid.uuid4().hex
-        raw = json.loads(f.read_bytes())
+        raw = read_response(f)
         trace = review(raw)
+        validate_trace(trace)
         task = packet(trace, ticket)
         folder = private / ticket
         folder.mkdir()
@@ -86,7 +89,7 @@ def prepare(src, out):
 
 def reconcile(src, batch, replies, out):
     """Only accept answers to this batch. The reviewer never receives local/index.json."""
-    index = json.loads((batch / "local" / "index.json").read_bytes())
+    index = read_response(batch / "local" / "index.json")
     files = {p.name: p for p in sources(src)}
     paths = list(replies.iterdir())
     if not paths:
@@ -107,11 +110,11 @@ def reconcile(src, batch, replies, out):
         source = files.get(entry["source"])
         if not source:
             raise ValueError("source missing")
-        raw = json.loads(source.read_bytes())
+        raw = read_response(source)
         task = packet(review(raw), ticket)
         if digest(raw) != entry["record_digest"] or task["digest"] != entry["digest"]:
             raise ValueError("stale source or changed screening rules")
-        results[ticket] = candidate(raw, task, json.loads(path.read_bytes()))
+        results[ticket] = candidate(raw, task, read_response(path))
     for ticket, result in results.items():
         write(out / f"{ticket}.json", result)
     summary = {
@@ -136,7 +139,7 @@ def publish_incident(folder):
     incident = folder / "incident.json"
     if incident.is_symlink() or not incident.is_file():
         raise ValueError("missing incident")
-    record = json.loads(incident.read_bytes())
+    record = read_response(incident)
     if record.get("record_only") or record.get("error") or not record.get("finished_at"):
         return "skipped"
     with tempfile.TemporaryDirectory(dir=folder, prefix=".review-") as tmp:

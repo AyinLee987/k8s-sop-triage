@@ -157,6 +157,7 @@ def candidate(record, task, reply):
         answer["explanation"] = "部分判断需要补证，见 changes。其他条目沿用原报告。"
         answer.setdefault("unexplained", []).extend(f"{c['service']} 待核实。{c['reason']}" for c in changes)
     return {
+        "packet_digest": task["digest"],
         "original_unchanged": True,
         "state": "proposed" if changes else "unchanged",
         "changes": changes,
