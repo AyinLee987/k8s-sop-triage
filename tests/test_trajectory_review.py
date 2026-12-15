@@ -1,0 +1,203 @@
+"""Regression suite for tool chronology, semantic scope and blinded replay."""
+
+import copy
+import json
+from collections import Counter
+from pathlib import Path
+
+import pytest
+
+from scripts.trajectory_review import prepare, reconcile, sources
+from triage.reviewer import candidate, packet, propose, validate
+from triage.trajectory import parse_report, review
+
+ROOT = Path(__file__).resolve().parents[1]
+LEARN = ROOT / "results/holmes_batch/v4-learn-S0"
+SECRET = "private-value-should-not-survive"
+
+
+def record(name="FL04-r2"):
+    return json.loads((LEARN / f"{name}.json").read_bytes())
+
+
+def trace():
+    calls, messages = [], []
+    for turn, statuses in enumerate([["no_data", "success"], ["error"], ["success"]]):
+        req, resp = [], []
+        for status in statuses:
+            sid = str(len(calls))
+            name = "fetch_pod_logs"
+            p = {"pod_name": "cartservice-abcd", "namespace": "boutique", "filter": SECRET}
+            req.append({"id": sid, "function": {"arguments": json.dumps(p), "name": name}})
+            resp.append({"role": "tool", "name": name, "tool_call_id": sid, "content": SECRET})
+            calls.append(
+                {
+                    "tool_name": name,
+                    "tool_call_id": sid,
+                    "result": {"status": status, "data": "collector busy " + SECRET},
+                }
+            )
+        messages.append({"role": "assistant", "tool_calls": req})
+        messages.extend(reversed(resp))
+    messages.append({"role": "assistant", "content": SECRET})
+    return {"messages": messages, "tool_calls": calls, "result": '{"root_causes":[]}'}
+
+
+def test_parallel_calls_returning_out_of_order_and_later_followup():
+    data = trace()
+    v = review(data)
+    assert v["state"] == "no_flags"
+    assert [e["turn"] for e in v["events"]] == [1, 1, 2, 3]
+    assert [e["visible_from"] for e in v["events"]] == [2, 2, 3, 4]
+    assert v["events"][0]["follow_up"] == 4
+    assert v["events"][2]["follow_up"] == 4
+    assert v["events"][1]["signals"] == []  # Never mine the raw, unobserved result
+    req = data["messages"][-3]["tool_calls"][0]["function"]
+    req["arguments"] = req["arguments"].replace("abcd", "new-pod")
+    assert review(data)["events"][0]["follow_up"] is None
+
+
+@pytest.mark.parametrize(
+    "bad", ["missing", "duplicate", "mismatch", "before", "final", "partial", "invalid_id"]
+)
+def test_incomplete_evidence_suppresses_any_edits(bad):
+    data = trace()
+    m = data["messages"]
+    if bad == "missing":
+        m.pop(1)
+    if bad == "duplicate":
+        data["tool_calls"][1]["tool_call_id"] = "0"
+    if bad == "mismatch":
+        m[1]["name"] = "fetch_skill"
+    if bad == "before":
+        m[0], m[1] = m[1], m[0]
+    if bad == "final":
+        m.pop()
+    if bad == "partial":
+        data["tool_calls"][0]["result"].pop("status")
+    if bad == "invalid_id":
+        m[1]["tool_call_id"] = {}
+    task = packet(review(data), "ticket")
+    assert task["trace"]["state"] == "abstain"
+    assert propose(task)["edits"] == []
+
+
+def test_blind_export_never_copies_untrusted_strings():
+    data = trace()
+    data.update(prompt=SECRET, before=SECRET, metadata={"truth": SECRET}, incident=SECRET, error=SECRET)
+    data["result"] = json.dumps(
+        {
+            "root_causes": [
+                {
+                    "object": "cartservice " + SECRET,
+                    "cause": SECRET,
+                    "mechanism": SECRET,
+                    "confidence": SECRET,
+                    "role": SECRET,
+                }
+            ]
+        }
+    )
+    for m in data["messages"]:
+        m.update(reasoning_content=SECRET, provider_specific_fields=SECRET)
+    v = review(data)
+    assert SECRET not in json.dumps(v)
+    assert v["state"] == "abstain"
+
+
+def test_invalid_last_json_is_never_replaced_by_an_earlier_draft():
+    fence = chr(96) * 3
+    data = trace()
+    data["result"] = f"{fence}json\n{data['result']}\n{fence}\n{fence}json\nBROKEN\n{fence}"
+    data["answer"] = {"root_causes": []}
+    assert parse_report(data) is None
+    assert review(data)["state"] == "abstain"
+    assert review({"record_only": True})["state"] == "record_only"
+
+
+def test_learning_traces_use_actual_calls_only_and_leave_original_intact():
+    raw = record()
+    saved = copy.deepcopy(raw)
+    task = packet(review(raw), "ticket")
+    changes = propose(task)
+    assert len(changes["edits"]) == 1
+    edit = changes["edits"][0]
+    assert edit["decision"] == "qualify" and edit["calls"] == [6, 7, 14, 33]
+    report = candidate(raw, task, changes)
+    assert raw == saved
+    assert report["state"] == "proposed"
+    before = parse_report(raw)["root_causes"]
+    after = report["suggested_answer"]["root_causes"]
+    assert len(before) == len(after) == 3
+    assert before[0] == after[0] and before[2] == after[2]
+    assert after[1]["mechanism"] == "unknown" and after[1]["confidence"] == "low"
+    assert task["trace"]["events"][32]["window_s"] == 45
+
+
+@pytest.mark.parametrize("change", ["stale", "unrelated", "duplicate", "unknown", "unbound", "empty", "bool"])
+def test_reviewer_cannot_invent_causes_or_evidence(change):
+    task = packet(review(record()), "ticket")
+    reply = propose(task)
+    edit = reply["edits"][0]
+    if change == "stale":
+        reply["digest"] = "another"
+    if change == "unrelated":
+        edit["calls"] = [11]
+    if change == "duplicate":
+        reply["edits"].append(edit)
+    if change == "unknown":
+        edit["decision"] = "confirmed"
+    if change == "unbound":
+        edit["cause"] = "replace me"
+    if change == "empty":
+        edit["calls"] = []
+    if change == "bool":
+        edit["finding"] = True
+    with pytest.raises(ValueError):
+        validate(task, reply)
+
+
+def test_reopening_one_exclusion_does_not_erase_neighbors():
+    raw = record("FL04-r3")
+    task = packet(review(raw), "ticket")
+    findings = task["trace"]["findings"]
+    idx = next(i for i, f in enumerate(findings) if f["calls"] == [11, 13])
+    reply = {"digest": task["digest"], "edits": [{"finding": idx, "calls": [11, 13], "decision": "reopen"}]}
+    report = candidate(raw, task, reply)["suggested_answer"]
+    assert "currencyservice" in report["not_causes"][5]["object"]
+    assert "productcatalogservice" not in report["not_causes"][5]["object"]
+    assert report["root_causes"] == parse_report(raw)["root_causes"]
+
+
+def test_learn_and_alert_ingestion():
+    views = [review(json.loads(p.read_bytes())) for p in LEARN.glob("FL??-r?.json")]
+    assert len(views) == 24 and sum(v["turns"] for v in views) == 475
+    assert sum(len(v["events"]) for v in views) == 898
+    flags = Counter(f["code"] for v in views for f in v["findings"])
+    assert not flags["incomplete_trace"] and flags["malformed_report"] == 2
+    incident = ROOT / "results/alert_triage/sop-lab-3/20261209-015248-BoutiqueSlowRequests/incident.json"
+    alert = review(json.loads(incident.read_bytes()))
+    assert len(alert["events"]) == 36 and alert["state"] == "review"
+
+
+def test_cli_blinding_and_local_reconciliation(tmp_path):
+    src, out, replies = tmp_path / "FL04-r2.json", tmp_path / "out", tmp_path / "replies"
+    src.write_bytes((LEARN / src.name).read_bytes())
+    replies.mkdir()
+    assert prepare(src, out)["runs"] == 1
+    with pytest.raises(FileExistsError):
+        prepare(src, out)
+    (exported,) = (out / "packets").iterdir()
+    text = exported.read_text(encoding="utf8")
+    assert "FL04" not in text and "reasoning_content" not in text and "prompt" not in text
+    task = json.loads(text)
+    (replies / exported.name).write_text(json.dumps(propose(task)), encoding="utf8")
+    assert reconcile(src, out, replies, tmp_path / "results")["proposed"] == 1
+    changed = json.loads(src.read_bytes())
+    changed["ignored"] = True
+    src.write_text(json.dumps(changed), encoding="utf8")
+    with pytest.raises(ValueError, match="stale"):
+        reconcile(src, out, replies, tmp_path / "changed")
+    for name in ["FT01-r1.json", "FV01-r1.json", "grades.json"]:
+        with pytest.raises(ValueError):
+            sources(src.with_name(name))

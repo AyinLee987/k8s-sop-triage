@@ -1,0 +1,149 @@
+"""Blind review batches and local, reference-checked reconciliation. No model invocation."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import re
+import sys
+import uuid
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from triage.reviewer import candidate, digest, markdown, packet, propose
+from triage.trajectory import review
+
+
+def write(path, obj):
+    with path.open("x", encoding="utf8", newline="\n") as file:
+        if isinstance(obj, str):
+            file.write(obj)
+        else:
+            json.dump(obj, file, ensure_ascii=False, indent=2, allow_nan=False)
+            file.write("\n")
+
+
+def sources(src):
+    if src.is_symlink():
+        raise ValueError("use regular files, not symlinks")
+    if src.is_dir():
+        files = [p for p in src.iterdir() if re.fullmatch(r"FL\d+-r\d+\.json|incident\.json", p.name)]
+    else:
+        files = [src]
+    if not files or any(
+        not p.is_file()
+        or p.is_symlink()
+        or not re.fullmatch(r"FL\d+-r\d+\.json|incident\.json|trace\.json", p.name)
+        for p in files
+    ):
+        raise ValueError("expected a learning directory, FLxx-rN.json, trace.json or incident.json")
+    random.SystemRandom().shuffle(files)
+    return files
+
+
+def prepare(src, out):
+    files = sources(src)
+    out.mkdir(parents=True, exist_ok=False)
+    share, private = out / "packets", out / "local"
+    share.mkdir()
+    private.mkdir()
+    index, totals, flags = {}, Counter(), Counter()
+    for f in files:
+        ticket = uuid.uuid4().hex
+        raw = json.loads(f.read_bytes())
+        trace = review(raw)
+        task = packet(trace, ticket)
+        folder = private / ticket
+        folder.mkdir()
+        write(share / f"{ticket}.json", task)
+        write(folder / "review.md", markdown(trace))
+        reply = propose(task)
+        write(folder / "baseline.json", reply)
+        write(folder / "candidate.json", candidate(raw, task, reply))
+        totals[trace["state"]] += 1
+        flags.update(x["code"] for x in trace["findings"])
+        index[ticket] = {
+            "source": f.name,
+            "record_digest": digest(raw),
+            "digest": task["digest"],
+            "state": trace["state"],
+            "baseline_edits": len(reply["edits"]),
+        }
+    write(private / "index.json", index)
+    summary = {
+        "runs": len(index),
+        "states": dict(totals),
+        "findings": dict(flags),
+        "baseline_edits": sum(entry["baseline_edits"] for entry in index.values()),
+    }
+    write(private / "summary.json", summary)
+    return summary
+
+
+def reconcile(src, batch, replies, out):
+    """Only accept answers to this batch. The reviewer never receives local/index.json."""
+    index = json.loads((batch / "local" / "index.json").read_bytes())
+    files = {p.name: p for p in sources(src)}
+    paths = list(replies.iterdir())
+    if not paths:
+        raise ValueError("empty reply directory")
+    out.mkdir(parents=True, exist_ok=False)
+    results = {}
+    for path in paths:
+        ticket = path.stem
+        if (
+            path.is_symlink()
+            or not path.is_file()
+            or not re.fullmatch(r"[a-f0-9]{32}\.json", path.name)
+            or ticket not in index
+            or path.stat().st_size > 128000
+        ):
+            raise ValueError("invalid reply file")
+        entry = index[ticket]
+        source = files.get(entry["source"])
+        if not source:
+            raise ValueError("source missing")
+        raw = json.loads(source.read_bytes())
+        task = packet(review(raw), ticket)
+        if digest(raw) != entry["record_digest"] or task["digest"] != entry["digest"]:
+            raise ValueError("stale source or changed screening rules")
+        results[ticket] = candidate(raw, task, json.loads(path.read_bytes()))
+    for ticket, result in results.items():
+        write(out / f"{ticket}.json", result)
+    summary = {
+        "runs": len(index),
+        "received": len(results),
+        "missing": len(index) - len(results),
+        "proposed": sum(v["state"] == "proposed" for v in results.values()),
+    }
+    write(out / "summary.json", summary)
+    return summary
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("--out", type=Path, required=True, help="new directory")
+    parser.add_argument("--batch", type=Path, help="original batch when processing reviewer replies")
+    parser.add_argument("--replies", type=Path, help="directory with one <ticket>.json per received answer")
+    args = parser.parse_args(argv)
+    if bool(args.batch) != bool(args.replies):
+        parser.error("--batch and --replies must be supplied together")
+    try:
+        if args.batch:
+            summary = reconcile(args.source, args.batch, args.replies, args.out)
+        else:
+            summary = prepare(args.source, args.out)
+    except (ValueError, TypeError, OSError, RecursionError) as error:
+        parser.exit(
+            2, f"Review not completed ({type(error).__name__}). Check inputs and use a fresh output path.\n"
+        )
+    print(json.dumps(summary, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

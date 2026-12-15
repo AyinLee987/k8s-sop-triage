@@ -1,0 +1,172 @@
+"""A constrained, offline second opinion. Only a proposal, never a repair command."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+
+from triage.trajectory import parse_report, review, services
+
+GUIDE = {
+    "incomplete_trace": ("工具请求、返回或轮次缺失", "补齐轨迹并按调用 ID 核对"),
+    "malformed_report": ("最终报告结构不完整", "核实最后一份 JSON，保留原文"),
+    "run_error": ("原诊断执行失败", "先排查执行错误"),
+    "pod_container_scope": (
+        "Pod 汇总值无法定位到边车，也不能证明拖慢业务",
+        "核对同窗口各容器的限流计数和阻塞业务请求的证据",
+    ),
+    "empty_logs_exclusion": (
+        "日志查询缺失有效返回，无法凭此排除服务",
+        "核对日志覆盖、请求路径以及同一 RPC 的客户端和服务端耗时",
+    ),
+    "refusal_baseline": ("拒卡可能是既有校验行为", "对照健康期拒卡率、卡种和受影响的请求"),
+    "transient_scope": ("存在发布期间的短暂异常", "用时间线区分发布瞬态和持续影响"),
+    "latency_boundary": ("应用与网络延迟可能混淆", "对齐同一 RPC 的两端计时、连接等待和重传"),
+    "confidence_conflict": ("高置信结论仍包含未区分的替代解释", "确认未定项涉及对象、机制还是具体端点"),
+}
+
+
+def digest(obj):
+    token = json.dumps(obj, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode()
+    return hashlib.sha256(token).hexdigest()
+
+
+def packet(screen, ticket):
+    """Use an independent opaque ticket per run. No paths or raw model/tool strings."""
+    body = {"ticket": ticket, "trace": screen}
+    return {**body, "digest": digest(body)}
+
+
+def propose(task):
+    """Deterministic baseline. Require positive sign of overclaiming before proposing a change."""
+    trace = task["trace"]
+    edits = []
+    if trace["state"] == "review":
+        claims = {c["id"]: c for c in trace["claims"]}
+        for i, finding in enumerate(trace["findings"]):
+            tags = claims[finding["claim"]].get("tags", [])
+            code = finding["code"]
+            if (
+                code == "pod_container_scope"
+                and "aggregate_acknowledged" in tags
+                and "not_distinguishable" in tags
+                and finding["calls"]
+            ):
+                edits.append({"finding": i, "decision": "qualify", "calls": finding["calls"]})
+    return {"digest": task["digest"], "edits": edits}
+
+
+def validate(task, reply):
+    """Do not allow the reviewer to author new claims or to cite unrelated tool calls."""
+    if not isinstance(reply, dict) or set(reply) != {"digest", "edits"} or reply["digest"] != task["digest"]:
+        raise ValueError("response is not bound to this review packet")
+    trace = task["trace"]
+    edits = reply["edits"]
+    if not isinstance(edits, list) or (edits and trace["state"] != "review"):
+        raise ValueError("trace does not support edits")
+    seen = set()
+    for edit in edits:
+        if not isinstance(edit, dict) or set(edit) != {"finding", "decision", "calls"}:
+            raise ValueError("invalid edit fields")
+        idx = edit["finding"]
+        if type(idx) is not int or not 0 <= idx < len(trace["findings"]) or idx in seen:
+            raise ValueError("unknown or duplicate finding")
+        seen.add(idx)
+        finding = trace["findings"][idx]
+        if edit["decision"] not in ("qualify", "reopen") or edit["decision"] != finding["action"]:
+            raise ValueError("decision outside allowed scope")
+        if (
+            not isinstance(edit["calls"], list)
+            or not edit["calls"]
+            or any(type(i) is not int for i in edit["calls"])
+            or edit["calls"] != finding["calls"]
+        ):
+            raise ValueError("expected exact evidence references")
+
+
+def candidate(record, task, reply):
+    """Reconstruct locally. The original stays untouched. Keep unaffected members of a grouped exclusion."""
+    if task != packet(review(record), task["ticket"]):
+        raise ValueError("trace has changed")
+    validate(task, reply)
+    answer = copy.deepcopy(parse_report(record))
+    changes = []
+    reopened = {}
+    for edit in reply["edits"]:
+        f = task["trace"]["findings"][edit["finding"]]
+        section, index = f["claim"].split(".")
+        item = answer[section][int(index)]
+        reason, check = GUIDE[f["code"]]
+        changes.append(
+            {
+                "claim": f["claim"],
+                "service": f["service"],
+                "calls": f["calls"],
+                "decision": edit["decision"],
+                "reason": reason,
+                "next_check": check,
+            }
+        )
+        if edit["decision"] == "qualify":
+            # Preserve the location as a hypothesis, never silently carry over numerical causal claims.
+            answer[section][int(index)] = {
+                "object": f["service"],
+                "role": item.get("role"),
+                "mechanism": "unknown",
+                "confidence": "low",
+                "cause": f"待核实。{reason}",
+                "evidence_calls": f["calls"],
+                "next_check": check,
+            }
+        else:
+            reopened.setdefault(int(index), set()).add(f["service"])
+    if changes:
+        exclusions = []
+        for idx, item in enumerate(answer.get("not_causes", [])):
+            if idx in reopened:
+                remaining = [name for name in services(item["object"]) if name not in reopened[idx]]
+                if not remaining:
+                    continue
+                # Do not repeat the original grouped justification about a reopened service.
+                item = {
+                    "object": ", ".join(remaining),
+                    "why": f"沿用原报告 not_causes.{idx} 对其余服务的判断。",
+                }
+            exclusions.append(item)
+        answer["not_causes"] = exclusions
+        answer["explanation"] = "部分判断需要补证，见 changes。其他条目沿用原报告。"
+        answer.setdefault("unexplained", []).extend(f"{c['service']} 待核实。{c['reason']}" for c in changes)
+    return {
+        "original_unchanged": True,
+        "state": "proposed" if changes else "unchanged",
+        "changes": changes,
+        "suggested_answer": answer if changes else None,
+    }
+
+
+def markdown(trace):
+    lines = [
+        "# 排障证据复核",
+        "",
+        "以下为核查建议。调用编号从 1 开始，同轮请求不能使用同轮结果。",
+        "",
+        f"状态 {trace['state']}，共 {len(trace['events'])} 次工具调用。",
+        "",
+    ]
+    for f in trace["findings"]:
+        title, check = GUIDE[f["code"]]
+        refs = "、".join(f"#{i}（第 {trace['events'][i - 1]['turn']} 轮）" for i in f["calls"])
+        lines.extend(
+            [
+                f"## {f['service'] or '本次运行'} · {title}",
+                "",
+                f"关联判断 {f['claim'] or '整条记录'}，可核对的调用 {refs or '缺失'}。",
+                "",
+                check + "。",
+                "",
+            ]
+        )
+    if not trace["findings"]:
+        lines.append("没有触发规则，诊断正确性仍需独立验证。")
+    return "\n".join(lines) + "\n"
