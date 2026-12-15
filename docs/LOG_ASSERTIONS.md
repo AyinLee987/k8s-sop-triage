@@ -45,3 +45,16 @@
 python -m experiments.log_sample.claim_trial
 python -m pytest tests/test_claim_trial.py tests/test_log_assertions.py tests/test_log_assertion_cli.py
 ~~~
+
+## 只换证据，不换原句
+
+另有 [24 对合成题](../experiments/log_sample/contrast.py)，每对只有一行的一个字段不同。比如“报 500 的只有 POST”，对照页把一行的 POST 换成 GET，响应码和其他行都不变。另一类要将错误和完成记录按请求编号配对。最复杂的一题需要引用两笔请求的四行日志。
+
+两次独立复核分别收到各对的一侧，按不透明编号重新排序，每位读者有 12 道能直接反驳和 12 道无法直接反驳的题目。只返回支持反例的最少行号，找不到时返回空数组。[已保存的引用](../tests/fixtures/visible_citations.json)在 24 对上均正确切换判断并给出最小引用。[独立检验](../tests/test_claim_contrast.py)穷举每页的行子集，确认每道有反例的题目都只有一组最小证据，同时检验两个常量策略在同一指标下均为零。
+
+这是短页对照，题目与评审仍来自同一模型家族。两侧由不同上下文复核，不能从该实验估计同一会话的因果效应。答对几行日志的题目也没有检验长上下文中遗漏、重复或错误引用的频率。
+
+~~~powershell
+python -m experiments.log_sample.contrast
+python -m pytest tests/test_claim_contrast.py
+~~~
