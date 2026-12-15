@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.review_worker import validate_trace
 from scripts.trajectory_cost import DEFAULT, sources
+from triage import timeline_notes
 from triage.holmes_io import read_response
 from triage.log_window import GUIDE as WINDOW_GUIDE
 from triage.log_window import audit
@@ -21,7 +22,7 @@ TEMPLATE = Path(__file__).with_suffix(".html")
 MARKER = "<!--TRACE_DATA-->"
 
 
-def collect(src):
+def collect(src, *, include_audit=False):
     rows = []
     for file in sources(src):
         raw = read_response(file)
@@ -37,10 +38,11 @@ def collect(src):
         windows = audit(raw)
         row = {"name": file.stem, **{k: trace[k] for k in ("turns", "events", "state", "findings")}}
         # Local annotations only. Do not silently extend the protocol or grant editing rights.
-        row["findings"] = [*row["findings"], *windows["findings"]]
+        row["findings"] = [dict(f) for f in (*row["findings"], *windows["findings"])]
+        timeline_notes.extend(raw, trace, row["findings"], include_audit=include_audit)
         row["window_state"] = windows["state"]
         rows.append(row)
-    return {"runs": rows, "guide": {**GUIDE, **WINDOW_GUIDE}}
+    return {"runs": rows, "guide": {**GUIDE, **WINDOW_GUIDE, **timeline_notes.GUIDE}, "audit": include_audit}
 
 
 def render(data):
@@ -51,10 +53,10 @@ def render(data):
     return page.replace(MARKER, payload.replace("<", r"\u003c"))
 
 
-def build(src, out):
+def build(src, out, *, include_audit=False):
     if out.suffix.lower() != ".html":
         raise ValueError("expected an HTML destination")
-    data = collect(src)
+    data = collect(src, include_audit=include_audit)
     html = render(data)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("x", encoding="utf-8", newline="\n") as f:
@@ -70,9 +72,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, nargs="?", default=DEFAULT)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument(
+        "--monitor-audit", action="store_true", help="include private retrospective window comparisons"
+    )
     args = parser.parse_args()
     try:
-        print(json.dumps(build(args.source, args.out)))
+        print(json.dumps(build(args.source, args.out, include_audit=args.monitor_audit)))
     except (TypeError, ValueError, OSError, RecursionError) as exc:
         parser.exit(2, f"Could not build timeline ({type(exc).__name__}). Check inputs and use a fresh path.\n")
 

@@ -63,6 +63,27 @@ details{margin:12px 0}
 summary{cursor:pointer;color:var(--teal);padding:7px 0}
 #past{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:10px;overflow-wrap:anywhere}
 footer{border-top:1px solid var(--edge);padding-top:13px;color:var(--muted);font-size:13px;margin-top:18px}
+#compare>.observation:only-child{grid-column:1/-1}
+#compare .jump{display:block;margin-top:10px;min-height:34px;padding:3px 10px;font-size:13px}
+#compare .jump[aria-current="step"]{font-weight:600;border-color:var(--teal)}
+#compare p{font-size:14px}
+#win{margin-top:14px}
+#win .audit-key{display:flex;flex-wrap:wrap;align-items:center;gap:7px 15px;color:var(--muted);font-size:13px}
+.audit-key span{display:flex;gap:6px;align-items:center}
+.audit-key i{width:10px;height:10px;border-radius:2px}
+#win .early{background:color-mix(in srgb,var(--muted) 80%,var(--panel))}
+#win .in{background:var(--teal)}
+#win .late{background:var(--rust)}
+.flow{display:grid;grid-template-columns:135px minmax(80px,1fr) 140px;align-items:center;gap:12px;margin-top:9px}
+.flow button{font-size:14px;padding:4px 6px}
+.flow b{font-size:14px;text-align:right;font-weight:500;white-space:pre}
+.flow .strip{display:flex;height:17px;border-radius:4px;background:var(--paper);overflow:hidden}
+#tolerance{display:flex;align-items:center;gap:10px 20px;flex-wrap:wrap;padding-top:13px;border-top:1px solid var(--edge);margin-top:16px}
+#tolerance label{display:flex;align-items:center;gap:10px}
+#tolerance select{width:100px;padding:3px 9px;font-size:14px}
+#sweep{font-size:14px;flex:1 1 230px}
+#focus{font-size:13px;padding:5px 12px;margin-top:9px}
+@media(max-width:560px){.flow{grid-template-columns:1fr auto;gap:5px}.flow .strip{grid-row:2;grid-column:1/-1}.flow b{font-size:13px}.flow button{width:max-content;min-width:112px}#compare .jump{min-height:44px}}
 @media(max-width:700px){.details,#compare{grid-template-columns:1fr}.toolbar label{flex:1 1 100%}#analysis{padding:15px}.step{gap:7px}.step button{padding:5px 8px}main{padding-top:22px}}
 @media(pointer:coarse){button,select,#turns button{min-height:44px;font-size:16px}#turns{grid-template-columns:repeat(auto-fit,minmax(44px,1fr))}}
 </style>
@@ -71,7 +92,7 @@ footer{border-top:1px solid var(--edge);padding-top:13px;color:var(--muted);font
 <main>
 <header>
   <div><div class="eyebrow">HOLMESGPT &nbsp;/&nbsp; FL 学习集</div><h1>排障轨迹复盘</h1></div>
-  <div><p id="counts"></p><p class="hint">本地回看 · 未加载人工评分</p></div>
+  <div><p id="counts"></p><p class="hint" id="sourceHint">本地回看 · 未加载人工评分</p></div>
 </header>
 <div class="toolbar">
   <label>调查记录<select id="run"></select></label>
@@ -80,7 +101,17 @@ footer{border-top:1px solid var(--edge);padding-top:13px;color:var(--muted);font
 </div>
 <section id="analysis" class="panel" aria-live="polite">
   <h2 id="finding"></h2><p id="context"></p>
-  <div id="compare"></div><div id="next"></div>
+  <div id="compare"></div>
+  <div id="win" hidden>
+    <div class="audit-key"><span><i class="early"></i>早于时段</span><span><i class="in"></i>时段内</span><span><i class="late"></i>晚于时段</span><span>按下单笔数计</span></div>
+    <div id="flows"></div>
+    <div id="tolerance">
+      <label>两端允许偏差<select id="slack"></select></label>
+      <p id="sweep"></p>
+    </div>
+  </div>
+  <div id="next"></div>
+  <button id="focus" hidden></button>
 </section>
 <div class="row spread">
   <h2 id="timeline">决策轮次</h2><span id="legend" class="hint"></span>
@@ -102,7 +133,8 @@ footer{border-top:1px solid var(--edge);padding-top:13px;color:var(--muted);font
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const {runs,guide} = JSON.parse($("data").textContent);
+const {runs,guide,audit} = JSON.parse($("data").textContent);
+if(audit) $("sourceHint").textContent="含后台时段复盘 · 未加载人工评分";
 const tool = {fetch_pod_logs:"容器日志",fetch_skill:"操作手册",kubernetes_tabular_query:"资源列表",
   kubernetes_jq_query:"资源字段",kubernetes_count:"资源计数",boutique_pod_metrics:"Pod 指标",TodoWrite:"调查计划",unknown:"未知工具"};
 const statusText = {success:"有返回",error:"调用失败",no_data:"无数据",unknown:"状态未知"};
@@ -121,7 +153,9 @@ const priority = (r,f) => {
   if (f.code === "log_parameter_retry") return r.events[f.calls[0]-1].fixed_range ? 0 : 1;
   if (f.code === "wider_window_control") return 1;
   if (f.code === "invalid_log_arguments") return 2;
+  if (f.code === "completion_time" || f.code === "payment_series") return 1.5;
   if (f.action === "abstain") return 3;
+  if (f.focus_turn) return f.code==="monitor_window" ? 3.7 : 3.5;
   return f.code === "literal_log_parameter" ? 5 : 4;
 };
 const sorted = r => [...r.findings].sort((a,b)=>priority(r,a)-priority(r,b));
@@ -130,10 +164,12 @@ const hits = r => r.events.filter(e=>e.retry_call).length;
 function label(r){
   if (hits(r)) return "有单参数对照";
   if (r.findings.some(f=>f.code==="wider_window_control")) return "有时间窗对照";
+  if (r.findings.some(f=>f.suggestion)) return "有修订建议";
+  if (r.findings.some(f=>f.code==="count_scope")) return "统计范围差异";
   if (r.state==="no_flags" && r.findings.length) return "有窗口提示";
   return stateText[r.state];
 }
-let run, issues, issue, turn, replay = false;
+let run, issues, issue, turn, replay = false, slack = 5;
 function describe(e, returned){
   const row = node("div", null, "entry" + (returned && e.status !== "success" ? " bad" : ""));
   const title = "#"+e.call+" · "+tool[e.tool]+(e.service ? " · "+e.service : "");
@@ -161,10 +197,66 @@ function observation(e, title, text){
             node("small","第 "+e.turn+" 轮发出 → 第 "+e.visible_from+" 轮可见"));
   $("compare").append(el);
 }
+function goTo(result){
+  return ()=>{
+    turn=result.visible_from;
+    draw();
+    $("turns").children[turn-1].focus({preventScroll:true});
+    $("timeline").scrollIntoView({block:"nearest"});
+  };
+}
+function card(info){
+  const e = info.call ? run.events[info.call-1] : null;
+  const el = node("div",null,"observation"+(e && e.status!=="success"?" bad":""));
+  el.append(node("b",(e?"#"+e.call+" · ":"")+info.title),node("p",info.text));
+  if(e){
+    const jump = node("button","第 "+e.visible_from+" 轮可见 ↘","jump");
+    jump.setAttribute("aria-label","查看调用 #"+e.call+" 在第 "+e.visible_from+" 轮返回的证据");
+    if(turn===e.visible_from) jump.setAttribute("aria-current","step");
+    jump.onclick=goTo(e);
+    el.append(jump);
+  }
+  $("compare").append(el);
+}
+function showSensitivity(){
+  if(replay || !issue?.sweep) return;
+  const [,interior,edge]=issue.sweep.find(w=>w[0]===slack);
+  $("sweep").textContent="有 "+interior+" 笔始终在窗内，另有 "+edge+" 笔取决于边界。终点另留 0.5 秒取整误差。";
+}
+function windowDetails(){
+  $("win").hidden=false;
+  const max = Math.max(...issue.windows.map(([,a,b,c])=>a+b+c));
+  for(const [call,early,inside,late] of issue.windows){
+    const e=run.events[call-1];
+    const flow = node("div",null,"flow");
+    const jump=node("button","#"+call+" · 第 "+e.visible_from+" 轮");
+    jump.setAttribute("aria-pressed",String(turn===e.visible_from));
+    jump.setAttribute("aria-label","查看调用 #"+call+" 返回的第 "+e.visible_from+" 轮");
+    jump.onclick=goTo(e);
+    const strip=node("div",null,"strip");
+    strip.setAttribute("aria-hidden","true");
+    [early,inside,late].forEach((n,i)=>{
+      const bar=node("span",null,["early","in","late"][i]);
+      bar.style.width=100*n/max+"%";
+      strip.append(bar);
+    });
+    const totals=node("b",[early,inside,late].join("  /  ")+" 笔");
+    totals.setAttribute("aria-label","早于时段 "+early+" 笔，时段内 "+inside+" 笔，晚于时段 "+late+" 笔");
+    flow.append(jump,strip,totals);
+    $("flows").append(flow);
+  }
+  $("slack").replaceChildren(...issue.sweep.map(([s])=>new Option(s+" 秒",s)));
+  $("slack").value=String(slack);
+  showSensitivity();
+}
 function explain(){
   $("issueLabel").hidden = replay;
   $("compare").replaceChildren();
   $("next").replaceChildren();
+  $("win").hidden = $("focus").hidden = true;
+  $("focus").textContent="";
+  $("flows").replaceChildren();
+  $("sweep").textContent="";
   if (replay) {
     $("finding").textContent = "只看第 "+turn+" 轮可用的证据";
     $("context").textContent = "本轮新返回的结果与本轮选择的动作分开列出。更早的证据可在下方展开。这里隐藏后续结果和核查标签，但整份记录已保存在本地，不能用于盲测。";
@@ -177,8 +269,10 @@ function explain(){
   }
   const [title, next] = guide[issue.code];
   const es = issue.calls.map(i=>run.events[i-1]), e = es[0];
-  let detail = "";
-  if (issue.code === "log_parameter_retry") {
+  let detail = issue.detail || "";
+  if (issue.windows) windowDetails();
+  else if (issue.cards) issue.cards.forEach(card);
+  else if (issue.code === "log_parameter_retry") {
     const follow = es.find(x=>x.call===e.retry_call);
     const key = e.literal_null[0];
     detail = (e.fixed_range ? "固定起止时间相同" : "相对时间参数相同，实际窗口可能移动")+"。除 "+key+" 外，工具参数一致。";
@@ -210,10 +304,16 @@ function explain(){
              e.literal_null.join("、")+" 使用了字符串 null。没有仅改这一项就成功的可比查询。";
     if (e.before_zero_match) detail += "过滤前有 "+e.before_zero_match+" 条，匹配 0 条。";
   }
-  const location = [issue.service, refs(issue), issue.claim].filter(Boolean).join(" · ");
+  const location = [issue.service, issue.windows ? "" : refs(issue), issue.claim].filter(Boolean).join(" · ");
   $("finding").textContent = title;
   $("context").textContent = [location,detail].filter(Boolean).join("　");
-  $("next").append(node("strong","建议核查　"),document.createTextNode(next.endsWith("。") ? next : next+"。"));
+  const message = issue.suggestion || next;
+  const caption = issue.windows ? "估算说明" : issue.suggestion && issue.claim ? "建议表述" : "建议核查";
+  $("next").append(node("strong",caption+"　"),document.createTextNode(message.endsWith("。") ? message : message+"。"));
+  if(issue.focus_turn && !issue.windows && issue.focus_turn!==turn){
+    $("focus").hidden=false;
+    $("focus").textContent="回到核查点 · 第 "+issue.focus_turn+" 轮";
+  }
 }
 function draw(){
   const arrived = run.events.filter(e=>e.visible_from===turn);
@@ -221,7 +321,8 @@ function draw(){
   const sent = run.events.filter(e=>e.turn===turn);
   const refsHere = replay || !issue ? [] : issue.calls.map(n=>run.events[n-1]);
   const marked = new Set(refsHere.flatMap(e=>[e.turn,e.visible_from]));
-  $("legend").textContent = marked.size ? "下划线标出关联请求和结果首次可见的轮次" : "每个数字表示一次模型决策";
+  if(!replay && issue?.focus_turn) marked.add(issue.focus_turn);
+  $("legend").textContent = marked.size ? "下划线标出关联请求、结果和核查点" : "每个数字表示一次模型决策";
   $("turn").textContent = "第 "+turn+" / "+run.turns+" 轮";
   $("turns").querySelectorAll("button").forEach((b,i)=>{
     b.classList.toggle("flag",marked.has(i+1));
@@ -243,14 +344,14 @@ function draw(){
 }
 function jump(){
   issue = issues[Number($("issue").value)];
-  turn = issue?.calls.length ? run.events[issue.calls[0]-1].turn : issue ? run.turns : 1;
+  turn = issue?.focus_turn || (issue?.calls.length ? run.events[issue.calls[0]-1].turn : issue ? run.turns : 1);
   draw();
 }
 function choose(){
   run = runs[Number($("run").value)];
   issues = sorted(run);
   $("issue").replaceChildren(...issues.map((f,i)=>new Option(
-    [short[f.code]||guide[f.code][0],f.service,f.calls.length?"#"+f.calls[0]:""].filter(Boolean).join(" · "),i)));
+    [short[f.code]||guide[f.code][0],f.service,!f.windows && f.calls.length?"#"+f.calls[0]:""].filter(Boolean).join(" · "),i)));
   $("issue").disabled = !issues.length;
   if (!issues.length) $("issue").add(new Option("未触发规则",""));
   $("archive").open = false;
@@ -273,6 +374,8 @@ function mode(value){
   });
   if (replay) draw(); else jump();
 }
+$("focus").onclick=jump;
+$("slack").onchange=()=>{slack=Number($("slack").value);showSensitivity()};
 $("prev").onclick=()=>{turn--;draw()};
 $("forward").onclick=()=>{turn++;draw()};
 $("during").onclick=()=>mode(true);

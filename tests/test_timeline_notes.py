@@ -1,0 +1,81 @@
+"""The offline timeline may point to private diagnostics. The blind protocol cannot."""
+
+import copy
+import json
+
+import pytest
+from test_failure_timing import cart, ok, sample_report
+from test_frontend_failures import SECRET
+from test_monitor_alignment import EARLY, LATE, START, example, order
+from test_reported_series import PRIVATE, VALUES, record, root
+
+from scripts import trajectory_timeline as timeline
+from scripts.trajectory_review import prepare
+from triage import timeline_notes
+from triage.reviewer import packet
+from triage.trajectory import review
+
+
+def item(raw, code, *, audit=False):
+    screen = review(raw)
+    saved = copy.deepcopy((raw, screen))
+    findings = copy.deepcopy(screen["findings"])
+    timeline_notes.extend(raw, screen, findings, include_audit=audit)
+    assert (raw, screen) == saved
+    assert all(c["code"] != code for c in screen["findings"])
+    (issue,) = [c for c in findings if c["code"] == code]
+    assert code in timeline_notes.GUIDE and issue["action"] == "check"
+    return issue
+
+
+def test_timing_points_to_the_claim_and_to_evidence_visible_before_that_claim():
+    raw = sample_report(cart(), [ok(11, ms=420)], ["different page"])
+    timing = item(raw, "completion_time")
+    assert timing["focus_turn"] == 4 and timing["calls"] == [1, 2]
+    assert timing["claim"] == "root_causes.1.explains" and "无法量化" in timing["suggestion"]
+    assert SECRET not in json.dumps(timing)
+    coverage = item(raw, "count_scope")
+    assert coverage["focus_turn"] == 2 and coverage["calls"][0] == 1
+
+
+def test_only_opt_in_private_audit_can_use_the_hidden_poll_time(tmp_path):
+    src = tmp_path / "FL10-r1.json"
+    raw = example([ok(10, timestamp=EARLY)], [order(11), order(12), order(13), ok(14, timestamp=LATE)])
+    src.write_text(json.dumps(raw), encoding="utf8")
+    standard = timeline.collect(src)
+    audit = timeline.collect(src, include_audit=True)
+    assert audit["audit"] and not standard["audit"]
+    finding = audit["runs"][0]["findings"].pop()
+    assert finding == item(raw, "monitor_window", audit=True)
+    assert finding["focus_turn"] == 3 and finding["windows"] == [[1, 1, 0, 0], [2, 0, 3, 1]]
+    assert finding["sweep"][0] == [0, 3, 0] and finding["sweep"][1] == [1, 3, 2]
+    assert all(k not in json.dumps(finding) for k in (SECRET, START, EARLY, LATE, "since"))
+    assert audit["runs"] == standard["runs"]
+    raw["before"]["since"] = "2026-01-01T00:14:00Z"
+    src.write_text(json.dumps(raw), encoding="utf8")
+    assert timeline.collect(src) == standard
+    assert item(raw, "monitor_window", audit=True)["windows"] == [[1, 1, 0, 0], [2, 4, 0, 0]]
+    raw.pop("before")
+    src.write_text(json.dumps(raw), encoding="utf8")
+    with pytest.raises(ValueError, match="historical"):
+        timeline.collect(src, include_audit=True)
+
+
+def test_same_terminal_series_in_viewer_and_local_index_never_enters_packet(tmp_path):
+    src = tmp_path / "FL10-r1.json"
+    raw = record(root())
+    src.write_text(json.dumps(raw), encoding="utf8")
+    folder = tmp_path / "batch"
+    assert prepare(src, folder)["series_notes"] == 1
+    local = folder / "local"
+    (ticket,) = json.loads((local / "index.json").read_bytes())
+    note = (local / "series.md").read_text(encoding="utf8")
+    assert "160 毫秒" in note and "约 149" in note and VALUES not in note and PRIVATE not in note
+    task = json.loads((folder / "packets" / (ticket + ".json")).read_bytes())
+    assert task == packet(review(raw), ticket)
+    assert "payment_series" not in json.dumps(task)
+    series = item(raw, "payment_series")
+    assert series["calls"] == [] and series["focus_turn"] == 2
+    assert "160 毫秒" in series["suggestion"]
+    payload = json.dumps(timeline.collect(src))
+    assert VALUES not in payload and PRIVATE not in payload
