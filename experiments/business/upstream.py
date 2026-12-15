@@ -35,11 +35,15 @@ def _replace(path: Path, old: str, new: str):
     path.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
 
 
-def prepare(out: Path, source: Path | None):
+def copy_sources(out: Path, source: Path | None):
     """Either fetch from the immutable revision or copy only hash-checked, allowlisted files."""
     out.mkdir(parents=True, exist_ok=False)
     with ThreadPoolExecutor(6) as pool:
         list(pool.map(lambda name: _copy(name, out, source), LOCK))
+
+
+def prepare(out: Path, source: Path | None):
+    copy_sources(out, source)
     _replace(
         out / CHECKOUT / "main.go",
         "_ = cs.emptyUserCart(ctx, req.UserId)",
@@ -55,6 +59,7 @@ def prepare(out: Path, source: Path | None):
                 }
                 var cart = new Hipstershop.Cart();""",
     )
+    shutil.copyfile(HERE / "overlay/guard.go", out / CHECKOUT / "guard.go")
     shutil.copyfile(HERE / "overlay/checkout.go", out / CHECKOUT / "probe.go")
     shutil.copyfile(HERE / "overlay/Probe.cs", out / CART / "cartstore/Probe.cs")
 

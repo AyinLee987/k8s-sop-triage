@@ -51,7 +51,7 @@ def _start(stack, log, cwd, args, env, marker):
 
 
 @contextmanager
-def services(root: Path, control: Path, events: Path):
+def services(root: Path, control: Path, events: Path, *, amounts: bool = False):
     # Never inherit cloud credentials, Redis / SQL configuration, HTTP proxies or cluster addresses.
     allowed = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "DOTNET_ROOT"}
     base = {k: os.environ[k] for k in allowed if k in os.environ}
@@ -60,12 +60,13 @@ def services(root: Path, control: Path, events: Path):
         cart = _start(stack, root / "cart.log", root / "cart",
                       [shutil.which("dotnet") or "dotnet", "cartservice.dll", "--urls", "http://127.0.0.1:0"],
                       sandbox, r"http://")
+        amount_config = {"BOUTIQUE_AMOUNT_LAB": "1"} if amounts else {}
         fake = _start(stack, root / "fixture.log", root, [root / ("fixture" + EXE), events, cart.split(":")[1]],
-                      base, "ready ")
+                      {**base, **amount_config}, "ready ")
         deps = "CART CURRENCY PRODUCT_CATALOG SHIPPING EMAIL PAYMENT AD RECOMMENDATION SHOPPING_ASSISTANT"
         links = {f"{name}_SERVICE_ADDR": fake for name in deps.split()}
         checkout = _start(stack, root / "checkout.log", root, [root / ("check" + EXE)],
                           {**sandbox, **links}, "starting to listen on tcp: .*?")
         front = _start(stack, root / "front.log", root / FRONTEND, [root / ("front" + EXE)],
-                       {**base, **links, "CHECKOUT_SERVICE_ADDR": checkout}, "ready ")
+                       {**(sandbox if amounts else base), **links, "CHECKOUT_SERVICE_ADDR": checkout}, "ready ")
         yield "http://" + front

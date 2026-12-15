@@ -30,9 +30,12 @@ class ProbeResult:
     reason: str
     http_status: int | None
     duration_seconds: float
+    cart_cents: int | None = None
+    receipt_cents: int | None = None
 
     def as_dict(self) -> dict:
-        return asdict(self)
+        # Keep the original public probe schema and metrics free of purchase amounts.
+        return {k: v for k, v in asdict(self).items() if k not in ("cart_cents", "receipt_cents")}
 
 
 def _target(base_url: str, sandbox: bool) -> tuple[str, int]:
@@ -151,12 +154,18 @@ def run_once(
     checks = dict.fromkeys(CHECKS, "unknown")
     stage = "initial_cart"
     code = None
+    cart_cents = receipt_cents = None
+
+    def cents(label: str | None) -> int | None:
+        # total() already enforced a dollar sign, decimal point and exactly two digits.
+        return int(label[1:].replace(".", "")) if label else None
 
     def result(status: str, reason: str = "") -> ProbeResult:
         # A later missing observation must not erase a proven violation.
         if "fail" in checks.values():
             status = "violation"
-        return ProbeResult(status, stage, checks.copy(), reason, code, round(time.monotonic() - started, 6))
+        return ProbeResult(status, stage, checks.copy(), reason, code, round(time.monotonic() - started, 6),
+                           cart_cents, receipt_cents)
 
     def request(path: str, form: dict | None = None) -> str:
         nonlocal code
@@ -204,8 +213,10 @@ def run_once(
             return result("violation", "cart_mismatch")
         checks["cart_contents"] = "pass"
         expected = cart.total()
+        cart_cents = cents(expected)
         stage = "checkout"
         paid = _Page(request("/cart/checkout", _checkout_form())).total(order=True)
+        receipt_cents = cents(paid)
         if expected is not None and paid is not None:
             checks["display_total"] = "pass" if expected == paid else "fail"
         stage = "verify_empty"

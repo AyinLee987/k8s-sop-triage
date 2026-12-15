@@ -1,5 +1,5 @@
-// Local-only gRPC dependencies and cart RPC recorder. Payment data never
-// leaves this process, is never logged, and cannot reach an external service.
+// Local-only dependencies. The amount suite observes synthetic prices and
+// totals only. Card details are never logged or sent to an external service.
 package main
 
 import (
@@ -29,6 +29,7 @@ type fixtures struct {
 	cart     pb.CartServiceClient
 	mu       sync.Mutex
 	events   *json.Encoder
+	amounts  bool
 	sessions map[string]int
 }
 
@@ -69,7 +70,17 @@ func (f *fixtures) EmptyCart(ctx context.Context, req *pb.EmptyCartRequest) (*pb
 }
 
 func (f *fixtures) GetProduct(ctx context.Context, req *pb.GetProductRequest) (*pb.Product, error) {
-	return &pb.Product{Id: req.Id, Name: "Lab item", PriceUsd: &pb.Money{CurrencyCode: "USD", Units: 5, Nanos: 170000000}}, nil
+	price := &pb.Money{CurrencyCode: "USD", Units: 5, Nanos: 170000000}
+	if f.amounts {
+		switch req.Id {
+		case "66VCHS5JN2":
+			price.Units, price.Nanos = 2, 0
+		case "1YMWWN1N4O":
+			price.Units, price.Nanos = 7, 290000000
+		}
+		f.observeAmount("catalog", price)
+	}
+	return &pb.Product{Id: req.Id, Name: "Lab item", PriceUsd: price}, nil
 }
 func (f *fixtures) GetSupportedCurrencies(context.Context, *pb.Empty) (*pb.GetSupportedCurrenciesResponse, error) {
 	return &pb.GetSupportedCurrenciesResponse{CurrencyCodes: []string{"USD"}}, nil
@@ -77,17 +88,47 @@ func (f *fixtures) GetSupportedCurrencies(context.Context, *pb.Empty) (*pb.GetSu
 func (f *fixtures) Convert(ctx context.Context, req *pb.CurrencyConversionRequest) (*pb.Money, error) {
 	return req.From, nil
 }
-func (f *fixtures) GetQuote(context.Context, *pb.GetQuoteRequest) (*pb.GetQuoteResponse, error) {
-	return &pb.GetQuoteResponse{CostUsd: &pb.Money{CurrencyCode: "USD", Units: 2}}, nil
+func (f *fixtures) GetQuote(ctx context.Context, req *pb.GetQuoteRequest) (*pb.GetQuoteResponse, error) {
+	price := &pb.Money{CurrencyCode: "USD", Units: 2}
+	if f.amounts && len(req.Items) == 1 {
+		if req.Items[0].ProductId == "1YMWWN1N4O" {
+			price.Units, price.Nanos = 3, 500000000
+		}
+		f.observeAmount("shipping", price)
+	}
+	return &pb.GetQuoteResponse{CostUsd: price}, nil
 }
 func (f *fixtures) ShipOrder(context.Context, *pb.ShipOrderRequest) (*pb.ShipOrderResponse, error) {
 	return &pb.ShipOrderResponse{TrackingId: "demo-shipment"}, nil
 }
-func (f *fixtures) Charge(context.Context, *pb.ChargeRequest) (*pb.ChargeResponse, error) {
+func (f *fixtures) observeAmount(kind string, price *pb.Money) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	item := map[string]any{"kind": kind, "currency": price.GetCurrencyCode(), "units": price.GetUnits(), "nanos": price.GetNanos()}
+	if err := f.events.Encode(item); err != nil {
+		log.Fatal(err)
+	}
+}
+func (f *fixtures) Charge(ctx context.Context, req *pb.ChargeRequest) (*pb.ChargeResponse, error) {
+	if f.amounts {
+		f.observeAmount("charge", req.Amount)
+	}
 	f.record("paymentservice.Charge", "", -1, nil)
 	return &pb.ChargeResponse{TransactionId: "demo-charge"}, nil
 }
-func (f *fixtures) SendOrderConfirmation(context.Context, *pb.SendOrderConfirmationRequest) (*pb.Empty, error) {
+func (f *fixtures) SendOrderConfirmation(ctx context.Context, req *pb.SendOrderConfirmationRequest) (*pb.Empty, error) {
+	if f.amounts {
+		// Only allowlisted monetary fields, no addresses or order identifiers.
+		for _, line := range req.GetOrder().GetItems() {
+			f.observeAmount("order_unit", line.GetCost())
+			f.mu.Lock()
+			if err := f.events.Encode(map[string]any{"kind": "order_quantity", "quantity": line.GetItem().GetQuantity()}); err != nil {
+				log.Fatal(err)
+			}
+			f.mu.Unlock()
+		}
+		f.observeAmount("order_shipping", req.GetOrder().GetShippingCost())
+	}
 	f.record("emailservice.SendOrderConfirmation", "", -1, nil)
 	return &pb.Empty{}, nil
 }
@@ -110,7 +151,7 @@ func main() {
 		log.Fatal(err)
 	}
 	defer conn.Close()
-	f := &fixtures{cart: pb.NewCartServiceClient(conn), sessions: map[string]int{}, events: json.NewEncoder(events)}
+	f := &fixtures{amounts: os.Getenv("BOUTIQUE_AMOUNT_LAB") == "1", cart: pb.NewCartServiceClient(conn), sessions: map[string]int{}, events: json.NewEncoder(events)}
 	srv := grpc.NewServer()
 	pb.RegisterCartServiceServer(srv, f)
 	pb.RegisterCurrencyServiceServer(srv, f)
