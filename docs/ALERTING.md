@@ -53,15 +53,17 @@ kubelet、kube-state-metrics、node-exporter、Prometheus、Alertmanager、Grafa
 
 Online Boutique 本身不出指标，但前端每个请求都打一行日志（`request complete`，带耗时和状态码），
 实验脚本算用户侧数字用的也是这些行（`triage/remediate.py` 的 `observe()`）。所以先用 LogQL 在 Loki 里写规则，
-排除方式和 `observe()` 一样：不算 v4 背景负载的两个固定会话，不算支付服务按卡种拒收的 500。
+已排除 v4 的两个固定会话和带 b05e0001- 前缀的探针会话。服务端错误扣减逻辑与[恢复验收](OBSERVATION.md)不同。
 
 | 告警 | 条件 | 持续 |
 | --- | --- | --- |
-| BoutiqueSlowRequests | 最近 2 分钟超过 180ms 的请求占比 > 5%（健康时没有请求超过 180ms） | 1 分钟 |
-| BoutiqueServerErrors | 最近 5 分钟的 500 个数（去掉拒收卡种）> 2 | 1 分钟 |
+| BoutiqueSlowRequests | 最近 2 分钟耗时 ≥180ms 的请求占比 > 5%（健康时没有请求超过 180ms） | 1 分钟 |
+| BoutiqueServerErrors | 最近 5 分钟状态码 ≥500 的完成行数减去匹配拒卡文字的行数 > 2 | 1 分钟 |
 | BoutiqueCheckoutSlow | 最近 5 分钟下单请求耗时中位数 > 200ms | 2 分钟 |
 
 触发排障只用这三条用户侧告警。默认规则里的 CPUThrottlingHigh、KubePodNotReady 等只当背景。
+
+告警依据日志行数粗算，重复拒卡行可能抵扣别的请求，重复完成行可能放大错误数。排障时前端观测只回看 150 秒，比两条五分钟规则的窗口短。收到告警时短窗口正常，也无法据此判断此前五分钟内没有异常。接收端的调用上限、重启和恢复见[接收器可靠性](RECEIVER_RELIABILITY.md)。
 
 ## 4. FL04 验证（不调模型）
 

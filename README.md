@@ -1,5 +1,22 @@
 # k8s-sop-triage
 
+## 当前开发方向 · 排障轨迹自动纠错
+
+[开发进展与复现指南](docs/ITERATION.md) 汇总了 HolmesGPT 离线复核、业务故障实验和监控验证。想先看一次完整的纠错过程，可以在仓库根目录运行以下两条命令。只用 Python 3.11+ 标准库，输出路径需尚不存在。
+
+~~~powershell
+python -m experiments.business.demo cart-demo-01
+python -m experiments.business.report cart-demo-01 cart-review.html
+~~~
+
+打开 cart-review.html。选同一张工单，比较只用原证据和重查一次的结果。演示使用合成订单和刻意设置的错误。真实 HolmesGPT 历史实验仍沿用原有评分。
+
+- [真实学习轨迹复核](docs/TRAJECTORY_REVIEW.md) 解释如何核对工具参数和证据，以及哪些结论不应自动修改。
+- [运行用量](docs/TRAJECTORY_COST.md) 和[批次恢复](docs/BATCH_RECOVERY.md) 解释缓存、共享次数上限与失败重试。
+- [购物车](docs/BUSINESS_FAULTS.md) 和[订单对账](docs/BUSINESS_AMOUNT.md) 解释怎样复现 HTTP 200 下的业务错误。
+
+## 早期研究问题
+
 **核心问题（来自 11/5 面试官的真实痛点）**：把 bad case 复盘出来的"经验"直接写进 SOP / skill，会不会让原来能查对的场景反而查错（过拟合）？加得越多越严重吗？
 
 **配套问题**：确定的排查步骤写成代码，和让模型读着 SOP 自己执行相比，哪个更准、更快、更省？现象出在 A、根因在 B 的跨组件故障里，谁更容易"停在症状层"？

@@ -1,6 +1,6 @@
 # CI/CD 流水线
 
-两条 GitHub Actions 流水线，都**不调用模型、不需要 API key**。需要模型的评测仍然手动跑，原因见最后一节。
+三条 GitHub Actions 流水线，都**不调用模型、不需要 API key**。需要模型的评测仍然手动跑，原因见最后一节。
 
 ## ci.yml：每次 push 和 PR
 
@@ -15,6 +15,12 @@
   所以高危漏洞在两批实验之间统一升级，并记下从哪次实验起换了环境。2026-11-24 首次扫描：35 个 HIGH（kubectl 29、Python 包 5、zlib 1），0 个 CRITICAL。
 - 镜像只在 main 分支 push 时推送，tag 用 commit SHA（可追溯、不可变），同时把 `main` 指向它。PR 只构建和扫描，不推送。
 - 先 `load` 到本地再扫描、再推送，保证扫描的就是推送的那一个镜像。
+
+测试矩阵分别在没有 .env 和只提供 .env.example 副本的环境运行。模拟集群测试自己设置临时路径。CI 根据 runner 镜像指定的 Holmes 版本下载对应提示模板，通过 HOLMES_ASK_TEMPLATE 传给兼容性测试。安装依赖和获取模板需要网络，测试本身不请求模型。
+
+## 业务监控检查
+
+[monitoring.yml](../.github/workflows/monitoring.yml) 仅针对涉及合成探针、对账和监控规则的变更，也可手动触发。流程核对 Prometheus 压缩包摘要，使用其中的 promtool 检查指标文本、规则和告警序列，不部署资源。详见[本地复现](PROMETHEUS_CHECKS.md)。
 
 ## e2e.yml：真实集群上的冒烟测试
 
