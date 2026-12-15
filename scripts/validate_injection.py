@@ -13,49 +13,210 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
+import math
 import sys
 import time
+from collections import defaultdict
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
 
+from pod_metrics import PERIODS, THROTTLED, USAGE, parse  # noqa: E402
 from triage.kube import KubectlRunner  # noqa: E402
 from triage.lifecycle import EnvironmentError_, StepLog, load_scenarios, make_lifecycle  # noqa: E402
 from triage.runner import cfg, load_dotenv, path_cfg  # noqa: E402
 
 OUT = REPO / "results" / "validation"
+THROTTLING_REVISION = 2
 
 
-def cadvisor(k: KubectlRunner, ns: str, by_container: bool = False) -> dict:
+class _Scrape(dict):
+    """Keep node provenance in memory only. Existing callers still receive a metric mapping."""
+
+    def __init__(self):
+        super().__init__()
+        self.nodes = set()
+        self.sources = {}
+        self.issues = set()
+
+
+def cadvisor(k: KubectlRunner, ns: str, by_container: bool = False) -> _Scrape:
     """{pod: {metric: (value, ts)}} for every pod of `ns`, read through the API server's node proxy with the admin
     account (the same numbers the agent's metrics tool shows; read-only). by_container: keyed "pod/container"."""
-    from pod_metrics import parse
     nodes = k.run(["get", "nodes", "-o", "jsonpath={.items[*].metadata.name}"], timeout=20)
-    out: dict = {}
-    for node in nodes.stdout.split() if nodes.ok else []:
+    out = _Scrape()
+    if not nodes.ok or not nodes.stdout.strip():
+        out.issues.add("node_list_unavailable")
+        return out
+    out.nodes.update(nodes.stdout.split())
+    for node in sorted(out.nodes):
         res = k.run(["get", "--raw", f"/api/v1/nodes/{node}/proxy/metrics/cadvisor"], timeout=40)
-        if res.ok:
-            out.update(parse(res.stdout, ns, by_container=by_container))
+        # A proxy can return an error page with a successful process exit. Check for
+        # CPU samples on the whole node, even if our namespace has no pods there.
+        if not res.ok or not any(name + "{" in res.stdout for name in (USAGE, PERIODS, THROTTLED)):
+            out.issues.add("incomplete_node_scrape")
+            continue
+        for key, metrics in parse(res.stdout, ns, by_container=by_container).items():
+            if key in out:
+                out.sources[key] = None  # two nodes claim this key; neither is authoritative
+            else:
+                out[key], out.sources[key] = metrics, node
     return out
 
 
+class _Unmeasured(ValueError):
+    """A bounded reason code suitable for validation records."""
+
+
+def _members(row, metric):
+    if metric in getattr(row, "invalid", ()):
+        raise _Unmeasured("invalid_counter")
+    if metric not in row:
+        raise _Unmeasured("missing_metric")
+    # Plain dictionaries from older parsers retain only the aggregated series.
+    return getattr(row, "members", {}).get(metric, {None: row[metric]})
+
+
+def _pairs(a, b, metric):
+    left, right = _members(a, metric), _members(b, metric)
+    if not left or left.keys() != right.keys():
+        raise _Unmeasured("series_changed")
+    pairs = {}
+    for key, start in left.items():
+        end = right[key]
+        for point in (start, end):
+            if not isinstance(point, (tuple, list)) or len(point) != 2:
+                raise _Unmeasured("invalid_counter")
+            value, ts = point
+            if (type(value) not in (int, float) or not 0 <= value <= sys.float_info.max
+                    or (metric != USAGE and int(value) != value)):
+                raise _Unmeasured("invalid_counter")
+            if type(ts) is not int or not 0 < ts < 2**63:
+                raise _Unmeasured("missing_timestamp")
+        if end[1] <= start[1]:
+            raise _Unmeasured("not_refreshed")
+        if end[0] < start[0]:
+            raise _Unmeasured("counter_reset")
+        pairs[key] = (start[0], end[0], start[1], end[1])
+    return pairs
+
+
+def _cpu_rate(a, b):
+    return sum((v1 - v0) / (t1 - t0) * 1_000_000 for v0, v1, t0, t1 in _pairs(a, b, USAGE).values())
+
+
+def _period_counts(a, b):
+    periods, hits = _pairs(a, b, PERIODS), _pairs(a, b, THROTTLED)
+    if periods.keys() != hits.keys():
+        raise _Unmeasured("unpaired_series")
+    total = throttled = 0
+    for key, (p0, p1, t0, t1) in periods.items():
+        h0, h1, s0, s1 = hits[key]
+        if (t0, t1) != (s0, s1):
+            raise _Unmeasured("window_mismatch")
+        if h0 > p0 or h1 > p1 or h1 - h0 > p1 - p0:
+            raise _Unmeasured("invalid_counts")
+        total += int(p1 - p0)
+        throttled += int(h1 - h0)
+    return throttled, total
+
+
 def throttling(first: dict, second: dict, wall: float) -> dict:
-    """Per deployment (or "deployment/container" for by_container readings), between two readings: CPU used (millicores)
-    and the share of CFS periods that were throttled."""
-    rows = {}
-    for pod, m in second.items():
-        a = first.get(pod, {})
-        d = lambda name: m.get(name, (0, 0))[0] - a.get(name, (0, 0))[0]  # noqa: E731
-        secs = (m.get("container_cpu_usage_seconds_total", (0, 0))[1] - a.get("container_cpu_usage_seconds_total", (0, 0))[1]) / 1000 or wall
-        periods, thr = d("container_cpu_cfs_periods_total"), d("container_cpu_cfs_throttled_periods_total")
+    """Sum per-series CPU rates and CFS counts across all replicas, never a partial sample.
+
+    Keep wall for old callers. Elapsed wall time cannot prove a kubelet counter was refreshed.
+    """
+    issues = getattr(first, "issues", set()) | getattr(second, "issues", set())
+    if getattr(first, "nodes", None) != getattr(second, "nodes", None):
+        issues.add("node_set_changed")
+    groups = defaultdict(list)
+    for pod in sorted(first.keys() | second.keys()):
         pod_name, _, container = pod.partition("/")
-        dep = pod_name.rsplit("-", 2)[0] + (f"/{container}" if container else "")
-        rows[dep] = {"cpu_m": round(d("container_cpu_usage_seconds_total") / secs * 1000, 1) if secs > 0 else None,
-                     "throttled": f"{int(thr)}/{int(periods)}", "throttled_share": round(thr / periods, 3) if periods else 0.0}
-    return dict(sorted(rows.items()))
+        parts = pod_name.rsplit("-", 2)
+        deployment = parts[0] if len(parts) == 3 else pod_name
+        groups[deployment + (f"/{container}" if container else "")].append(pod)
+    rows = {}
+    for deployment, pods in sorted(groups.items()):
+        problems = set(issues)
+        rates, counts = [], []
+        for pod in pods:
+            if pod not in first or pod not in second:
+                problems.add("missing_baseline" if pod not in first else "missing_followup")
+                continue
+            origins = [getattr(s, "sources", {}).get(pod, "") for s in (first, second)]
+            if None in origins or origins[0] != origins[1]:
+                problems.add("ambiguous_node" if None in origins else "node_changed")
+                continue
+            a, b = first[pod], second[pod]
+            try:
+                rates.append(_cpu_rate(a, b))
+            except _Unmeasured as exc:
+                problems.add(f"cpu_{exc}")
+            try:
+                counts.append(_period_counts(a, b))
+            except _Unmeasured as exc:
+                problems.add(f"cfs_{exc}")
+        cpu = sum(rates) if not issues and len(rates) == len(pods) else None
+        if cpu is not None and not math.isfinite(cpu):
+            problems.add("cpu_invalid_rate")
+            cpu = None
+        ratio = share = None
+        if not issues and len(counts) == len(pods):
+            hits, total = map(sum, zip(*counts))
+            ratio = f"{hits}/{total}"
+            if total:
+                share = hits / total
+            else:
+                problems.add("no_periods")
+        rows[deployment] = {
+            "revision": THROTTLING_REVISION, "cpu_m": round(cpu, 1) if cpu is not None else None,
+            "throttled": ratio, "throttled_share": share,
+            "coverage": {"replicas": len(pods), "cpu": len(rates), "cfs": len(counts)},
+            "issues": sorted(problems),
+        }
+    return rows
+
+
+def _coverage(sample):
+    issues = sorted(getattr(sample, "issues", ()))
+    if not sample and not issues:
+        issues.append("no_samples")
+    return {"nodes": len(sample.nodes) if hasattr(sample, "nodes") else None, "keys": len(sample), "issues": issues}
+
+
+def record_throttling(record, first, second, wall, *, by_container=False):
+    """Retain collection failures even if neither scrape yielded a single deployment row."""
+    name = "throttling_by_container" if by_container else "throttling"
+    record["throttling_revision"] = THROTTLING_REVISION
+    record[name] = throttling(first, second, wall)
+    record.setdefault("cadvisor", {})[name] = {"first": _coverage(first), "second": _coverage(second)}
+
+
+def observe_throttling(k, ns, seconds, *, by_container):
+    modes = (False, True) if by_container else (False,)
+    first = {mode: cadvisor(k, ns, mode) for mode in modes}
+    time.sleep(seconds)
+    record = {}
+    for mode in modes:
+        record_throttling(record, first[mode], cadvisor(k, ns, mode), seconds, by_container=mode)
+    return record
+
+
+def format_throttling(rows):
+    """Display missing values explicitly, including 0/0 in historical summaries."""
+    if not rows:
+        return "unavailable (no samples)"
+    parts = []
+    for name, row in rows.items():
+        reasons = ", ".join(row.get("issues", []))
+        if row.get("throttled_share") is None or row.get("throttled") in (None, "0/0"):
+            parts.append(f"{name} unavailable ({reasons or 'no comparable periods'})")
+        elif row["throttled_share"] > 0 or reasons:
+            cpu = f"{row['cpu_m']}m" if row.get("cpu_m") is not None else "CPU unavailable"
+            parts.append(f"{name} {row['throttled']} ({cpu})" + (f" [{reasons}]" if reasons else ""))
+    return ", ".join(parts) or "none"
 
 
 def snapshot(k: KubectlRunner, ns: str, secret_value: str | None,
@@ -120,13 +281,11 @@ def main() -> int:
                 record["confirm_error"] = str(exc)
             time.sleep(args.settle)
             if boutique and args.observe:
-                first = cadvisor(admin, lc.ns) if sc.get("bank") else {}
-                first_c = cadvisor(admin, lc.ns, by_container=True) if int(sc.get("bank") or 0) >= 4 else {}
-                time.sleep(args.observe)
-                if first:   # which containers were CPU-throttled while the fault was on (the third bank's harmless CPU changes must not be)
-                    record["throttling"] = throttling(first, cadvisor(admin, lc.ns), args.observe)
-                if first_c:   # fourth bank: the sidecar must be the throttled container of its pod, not the service's own
-                    record["throttling_by_container"] = throttling(first_c, cadvisor(admin, lc.ns, by_container=True), args.observe)
+                if sc.get("bank"):
+                    # Fourth bank: distinguish the sidecar from the service container.
+                    record.update(observe_throttling(admin, lc.ns, args.observe, by_container=int(sc["bank"]) >= 4))
+                else:
+                    time.sleep(args.observe)
                 t = sorted(lc.request_times({"selector": "app=frontend", "field": "http.resp.took_ms", "match": {"message": "request complete"}},
                                             since=getattr(lc, "confirm_since", None)))
                 pick = lambda q: round(t[min(len(t) - 1, int(len(t) * q))]) if t else None  # noqa: E731
@@ -160,10 +319,10 @@ def main() -> int:
             seen = record.get("key_evidence_seen", {})
             print(f"{sid}: confirmed={record['confirmed']} evidence={seen} reset_ok={'reset_error' not in record}"
                   + (f" latency={record['latency_since_confirm']}" if "latency_since_confirm" in record else "") + f" -> {path}")
-            if record.get("throttling"):
-                print("    throttled: " + (", ".join(f"{d} {r['throttled']} ({r['cpu_m']}m)" for d, r in record["throttling"].items() if r["throttled_share"] > 0) or "none"))
-            if record.get("throttling_by_container"):
-                print("    by container: " + (", ".join(f"{d} {r['throttled']} ({r['cpu_m']}m)" for d, r in record["throttling_by_container"].items() if r["throttled_share"] > 0) or "none"))
+            if "throttling" in record:
+                print("    throttled: " + format_throttling(record["throttling"]))
+            if "throttling_by_container" in record:
+                print("    by container: " + format_throttling(record["throttling_by_container"]))
         if status == 2:
             print("reset failed; stopping so the next scenario does not start from a broken environment")
             break

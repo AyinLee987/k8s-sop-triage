@@ -256,7 +256,7 @@ def main() -> int:
     from triage.kube import KubectlRunner
     from triage.lifecycle import EnvironmentError_, StepLog, load_scenarios, make_lifecycle
     from triage.runner import cfg, load_dotenv, path_cfg
-    from validate_injection import cadvisor, snapshot, throttling
+    from validate_injection import cadvisor, record_throttling, snapshot
 
     ap = argparse.ArgumentParser()
     ap.add_argument("ids", nargs="+")
@@ -333,8 +333,9 @@ def main() -> int:
             while time.time() < hold_until:
                 time.sleep(min(15.0, max(0.0, hold_until - time.time())))
             mark("hold_end")
-            rec["throttling"] = throttling(first, cadvisor(admin, lc.ns), time.time() - t_first)
-            rec["throttling_by_container"] = throttling(first_c, cadvisor(admin, lc.ns, by_container=True), time.time() - t_first)
+            record_throttling(rec, first, cadvisor(admin, lc.ns), time.time() - t_first)
+            record_throttling(rec, first_c, cadvisor(admin, lc.ns, by_container=True), time.time() - t_first,
+                              by_container=True)
             rec["user_side"] = remediate.observe(lc, lc.confirm_since, min_seconds=0, max_seconds=0, span_from_since=True)
             rec["snapshot"] = snapshot(admin, lc.ns, None, ("app=frontend", "app=checkoutservice", "app=cartservice",
                                                            "app=productcatalogservice", "app=redis-cart", "app=paymentservice",
