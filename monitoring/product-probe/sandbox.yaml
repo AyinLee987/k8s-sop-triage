@@ -1,0 +1,87 @@
+# Optional GET-only lab. Leave disabled during benchmark runs.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: boutique-product-probe
+  namespace: monitoring
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: boutique-product-probe
+  template:
+    metadata:
+      labels:
+        app: boutique-product-probe
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: probe
+          image: python:3.13-slim
+          command: ["python", "-IB", "/probe/scripts/product_probe.py"]
+          args:
+            - --sandbox
+            - --base-url
+            - http://frontend.boutique.svc.cluster.local
+            - --expected-cards
+            - "4"
+            - --serve
+            - --listen
+            - 0.0.0.0
+            - --port
+            - "9191"
+            - --interval
+            - "60"
+          ports:
+            - name: metrics
+              containerPort: 9191
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 5m, memory: 24Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          volumeMounts:
+            - name: code
+              mountPath: /probe
+              readOnly: true
+      volumes:
+        - name: code
+          configMap:
+            name: boutique-product-probe
+            items:
+              - key: cli.py
+                path: scripts/product_probe.py
+              - key: probe.py
+                path: triage/product_probe.py
+              - key: business_probe.py
+                path: triage/business_probe.py
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: boutique-product-probe
+  namespace: monitoring
+  labels:
+    app: boutique-product-probe
+spec:
+  selector:
+    app: boutique-product-probe
+  ports:
+    - name: metrics
+      port: 9191
+      targetPort: metrics

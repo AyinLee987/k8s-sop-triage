@@ -1,0 +1,93 @@
+# Optional sandbox only. Synthetic* in monitoring stays outside the paid alert route.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: boutique-product-probe
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: boutique-product-probe
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 5s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: boutique-product-probe
+  namespace: monitoring
+spec:
+  groups:
+    - name: synthetic-product-page
+      interval: 15s
+      rules:
+        # Same scrape target throughout. Silence the whole group at zero desired replicas.
+        - record: synthetic_product_probe:fresh
+          expr: |
+            ((time() - (boutique_product_probe_last_finished_seconds{namespace="monitoring",service="boutique-product-probe"} > 0) >= 0) < 180)
+            and (up{namespace="monitoring",service="boutique-product-probe"} == 1)
+            and on(namespace) (kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-product-probe"} > 0)
+        # Exactly one active state and three inactive states from this target.
+        - record: synthetic_product_probe:state
+          expr: |
+            (boutique_product_probe_last_status{namespace="monitoring",service="boutique-product-probe",status=~"ok|violation|failed|unknown"} == 1)
+            and ignoring(status) (
+              count without(status) (boutique_product_probe_last_status{namespace="monitoring",service="boutique-product-probe",status=~"ok|violation|failed|unknown"} == 0) == 3
+            )
+            and ignoring(status) synthetic_product_probe:fresh
+        # Equal counts do not rule out duplicates or recommending the current product.
+        # A failed GET needs no count. For a recognized page both counts must be
+        # nonnegative integers (% 1 == 0), and the CLI accepts expectations in 0..4.
+        - record: synthetic_product_probe:confirmed
+          expr: |
+            synthetic_product_probe:state{status="failed"}
+            or (
+              (
+                synthetic_product_probe:state{status="violation"}
+                or (
+                  synthetic_product_probe:state{status="ok"}
+                  and ignoring(status) (
+                    boutique_product_probe_last_visible_cards{namespace="monitoring",service="boutique-product-probe"}
+                    == boutique_product_probe_expected_cards{namespace="monitoring",service="boutique-product-probe"}
+                  )
+                )
+              )
+              and ignoring(status) (
+                (boutique_product_probe_last_visible_cards{namespace="monitoring",service="boutique-product-probe"} >= 0) % 1 == 0
+              )
+              and ignoring(status) (
+                ((boutique_product_probe_expected_cards{namespace="monitoring",service="boutique-product-probe"} >= 0) <= 4) % 1 == 0
+              )
+            )
+        - alert: SyntheticProductRecommendationViolation
+          expr: synthetic_product_probe:confirmed{status="violation"} == 1
+          labels:
+            severity: warning
+          annotations:
+            summary: 商品页推荐数量或推荐对象不符合预期
+        - alert: SyntheticProductProbeFailed
+          expr: synthetic_product_probe:confirmed{status="failed"} == 1
+          for: 30s
+          labels:
+            severity: warning
+          annotations:
+            summary: 商品页请求失败，请检查连接和 HTTP 响应
+        - alert: SyntheticProductProbeUnknown
+          expr: synthetic_product_probe:fresh unless ignoring(status) synthetic_product_probe:confirmed
+          for: 30s
+          labels:
+            severity: warning
+          annotations:
+            summary: 商品页推荐结果无法判定，请核对页面结构和探针指标
+        - alert: SyntheticProductProbeMissing
+          expr: |
+            (max by(namespace) (kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-product-probe"}) > 0)
+            unless on(namespace) synthetic_product_probe:fresh
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: 商品页探针已启用但没有新结果，请检查探针和监控抓取

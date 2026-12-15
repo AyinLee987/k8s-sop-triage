@@ -27,6 +27,15 @@ def test_monitoring_events_are_narrow_and_manual():
         "monitoring/business-probe/check_rules.py",
         "monitoring/business-probe/monitor.yaml",
         "monitoring/business-probe/amount-rules.yaml",
+        "monitoring/product-probe/monitor.yaml",
+        "monitoring/product-probe/sandbox.yaml",
+        "monitoring/product-probe/cases.yaml",
+        "monitoring/product-probe/check_rules.py",
+        "scripts/product_probe.py",
+        "triage/product_probe.py",
+        "tests/test_product_monitor.py",
+        "tests/test_product_page.py",
+        "tests/test_product_probe.py",
         "scripts/business_probe.py",
         "triage/business_probe.py",
         "triage/amount_monitor.py",
@@ -69,3 +78,7 @@ def test_promtool_job_read_only_and_release_is_checked_before_extraction():
         script.index("sha256sum") < script.index("tar --extract") < script.index("check_rules.py --promtool")
     )
     assert '"$bundle/promtool"' in script
+    for directory in ("business-probe", "product-probe"):
+        cmd = f'python monitoring/{directory}/check_rules.py --promtool "$work/promtool"'
+        assert script.splitlines().count(cmd) == 1
+        assert script.index(cmd) > script.index("tar --extract")

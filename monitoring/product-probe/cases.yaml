@@ -1,0 +1,178 @@
+# Use monitor.yaml's PrometheusRule.spec as rules.yaml in the test directory.
+rule_files: [rules.yaml]
+evaluation_interval: 15s
+tests:
+  - name: Healthy page, no cards, four invalid cards, unknown page, failed GET, recovery
+    interval: 15s
+    input_series:
+      - series: &replicas 'kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-product-probe"}'
+        values: 1x24
+      - series: &up 'up{namespace="monitoring",service="boutique-product-probe",instance="p"}'
+        values: 1x24
+      - series: &finished 'boutique_product_probe_last_finished_seconds{namespace="monitoring",service="boutique-product-probe",instance="p"}'
+        values: &rounds '0 15x3 75x3 135x3 195x3 255x3 315x3'
+      - series: &expected 'boutique_product_probe_expected_cards{namespace="monitoring",service="boutique-product-probe",instance="p"}'
+        values: 4x24
+      - series: &visible 'boutique_product_probe_last_visible_cards{namespace="monitoring",service="boutique-product-probe",instance="p"}'
+        values: '_ 4x3 0x3 4x3 stale _ _ _ _ _ _ _ 4x3'
+      - series: &ok 'boutique_product_probe_last_status{namespace="monitoring",service="boutique-product-probe",instance="p",status="ok"}'
+        values: '_ 1x3 0x15 1x3'
+      - series: &violation 'boutique_product_probe_last_status{namespace="monitoring",service="boutique-product-probe",instance="p",status="violation"}'
+        values: '_ 0x3 1x7 0x11'
+      - series: &unknown 'boutique_product_probe_last_status{namespace="monitoring",service="boutique-product-probe",instance="p",status="unknown"}'
+        values: '_ 0x11 1x3 0x7'
+      - series: &failed 'boutique_product_probe_last_status{namespace="monitoring",service="boutique-product-probe",instance="p",status="failed"}'
+        values: '_ 0x15 1x3 0x3'
+    alert_rule_test:
+      - alertname: &bad SyntheticProductRecommendationViolation
+        eval_time: 75s
+        exp_alerts: &violation_alert
+          - exp_labels: {namespace: monitoring, service: boutique-product-probe, instance: p, severity: warning, status: violation}
+            exp_annotations: {summary: 商品页推荐数量或推荐对象不符合预期}
+      - {alertname: *bad, eval_time: 150s, exp_alerts: *violation_alert}
+      - {alertname: *bad, eval_time: 195s, exp_alerts: []}
+      - {alertname: &unsure SyntheticProductProbeUnknown, eval_time: 210s, exp_alerts: []}
+      - alertname: *unsure
+        eval_time: 225s
+        exp_alerts: &unknown_alert
+          - exp_labels: {namespace: monitoring, service: boutique-product-probe, instance: p, severity: warning}
+            exp_annotations: {summary: 商品页推荐结果无法判定，请核对页面结构和探针指标}
+      - {alertname: *unsure, eval_time: 285s, exp_alerts: []}
+      - {alertname: &error SyntheticProductProbeFailed, eval_time: 270s, exp_alerts: []}
+      - alertname: *error
+        eval_time: 285s
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, service: boutique-product-probe, instance: p, severity: warning, status: failed}
+            exp_annotations: {summary: 商品页请求失败，请检查连接和 HTTP 响应}
+      - {alertname: &missing SyntheticProductProbeMissing, eval_time: 285s, exp_alerts: []}
+    promql_expr_test:
+      - {expr: &alerts 'ALERTS{alertstate="firing"}', eval_time: 60s, exp_samples: []}
+      - {expr: *alerts, eval_time: 330s, exp_samples: []}
+
+  - name: Zero desired replicas or missing deployment data suppress even fresh violations
+    interval: 15s
+    input_series:
+      - {series: *replicas, values: '0x8 stale'}
+      - {series: *up, values: 1x24}
+      - {series: *finished, values: *rounds}
+      - {series: *expected, values: 4x24}
+      - {series: *visible, values: 2x24}
+      - {series: *ok, values: 0x24}
+      - {series: *violation, values: 1x24}
+      - {series: *failed, values: 0x24}
+      - {series: *unknown, values: 0x24}
+    promql_expr_test:
+      - {expr: *alerts, eval_time: 120s, exp_samples: []}
+      - {expr: *alerts, eval_time: 300s, exp_samples: []}
+
+  - name: Enabled with no target gets startup grace and clears on scale down
+    interval: 15s
+    input_series:
+      - {series: *replicas, values: '1x8 0x3'}
+    alert_rule_test:
+      - {alertname: *missing, eval_time: 105s, exp_alerts: []}
+      - alertname: *missing
+        eval_time: 120s
+        exp_alerts: &missing_alert
+          - exp_labels: {namespace: monitoring, severity: warning}
+            exp_annotations: {summary: 商品页探针已启用但没有新结果，请检查探针和监控抓取}
+    promql_expr_test:
+      - {expr: *alerts, eval_time: 135s, exp_samples: []}
+
+  - name: Incomplete or inconsistent telemetry stays unknown even with another target's card count
+    interval: 15s
+    # Missing statuses, two active, expected absent, visible absent, false ok, then consistent ok.
+    input_series:
+      - {series: *replicas, values: 1x24}
+      - {series: *up, values: 1x24}
+      - {series: *finished, values: *rounds}
+      - {series: *ok, values: '_ _ _ _ _ 0x11 1x7'}
+      - {series: *violation, values: '_ _ _ _ _ 1x11 0x7'}
+      - {series: *failed, values: '_ _ _ _ _ 1x3 0x15'}
+      - {series: *unknown, values: '_ _ _ _ _ 0x19'}
+      - {series: *expected, values: '4x8 stale _ _ _ 4x11'}
+      - {series: *visible, values: '2x12 stale _ _ _ 2x3 4x3'}
+      - series: 'boutique_product_probe_last_visible_cards{namespace="monitoring",service="boutique-product-probe",instance="other"}'
+        values: 3x24
+    alert_rule_test:
+      - {alertname: *unsure, eval_time: 45s, exp_alerts: *unknown_alert}
+      - {alertname: *unsure, eval_time: 105s, exp_alerts: *unknown_alert}
+      - {alertname: *error, eval_time: 105s, exp_alerts: []}
+      - {alertname: *bad, eval_time: 105s, exp_alerts: []}
+      - {alertname: *unsure, eval_time: 165s, exp_alerts: *unknown_alert}
+      - {alertname: *bad, eval_time: 165s, exp_alerts: []}
+      - {alertname: *unsure, eval_time: 225s, exp_alerts: *unknown_alert}
+      - {alertname: *bad, eval_time: 225s, exp_alerts: []}
+      - {alertname: *unsure, eval_time: 285s, exp_alerts: *unknown_alert}
+      - {alertname: *missing, eval_time: 285s, exp_alerts: []}
+    promql_expr_test:
+      - {expr: *alerts, eval_time: 330s, exp_samples: []}
+
+  - name: Zero, future and stalled completion clocks cannot support a violation
+    interval: 15s
+    input_series:
+      - {series: *replicas, values: 1x42}
+      - {series: *up, values: 1x42}
+      - {series: *finished, values: '0x8 900x8 270x20 585 0x2'}
+      - {series: *expected, values: 4x42}
+      - {series: *visible, values: 2x42}
+      - {series: *ok, values: 0x42}
+      - {series: *violation, values: 1x42}
+      - {series: *failed, values: 0x42}
+      - {series: *unknown, values: 0x42}
+    alert_rule_test:
+      - {alertname: *bad, eval_time: 120s, exp_alerts: []}
+      - {alertname: *missing, eval_time: 120s, exp_alerts: *missing_alert}
+      - {alertname: *bad, eval_time: 255s, exp_alerts: []}
+      - {alertname: *missing, eval_time: 255s, exp_alerts: *missing_alert}
+      - {alertname: *missing, eval_time: 270s, exp_alerts: []}
+      - {alertname: *bad, eval_time: 435s, exp_alerts: *violation_alert}
+      - {alertname: *bad, eval_time: 450s, exp_alerts: []}
+      - {alertname: *missing, eval_time: 555s, exp_alerts: []}
+      - {alertname: *missing, eval_time: 570s, exp_alerts: *missing_alert}
+      - {alertname: *missing, eval_time: 585s, exp_alerts: []}
+      - {alertname: *bad, eval_time: 585s, exp_alerts: *violation_alert}
+    promql_expr_test:
+      - {expr: *alerts, eval_time: 600s, exp_samples: []}
+
+  - name: Scrape failure invalidates a retained sample even while its timestamp is recent
+    interval: 15s
+    input_series:
+      - {series: *replicas, values: 1x13}
+      - {series: *up, values: '1x1 0x8 1x2'}
+      - {series: *finished, values: '0 15x9 165x2'}
+      - {series: *expected, values: 4x13}
+      - {series: *visible, values: 1x13}
+      - {series: *ok, values: 0x13}
+      - {series: *violation, values: 1x13}
+      - {series: *failed, values: 0x13}
+      - {series: *unknown, values: 0x13}
+    alert_rule_test:
+      - {alertname: *bad, eval_time: 15s, exp_alerts: *violation_alert}
+      - {alertname: *bad, eval_time: 30s, exp_alerts: []}
+      - {alertname: *missing, eval_time: 150s, exp_alerts: *missing_alert}
+      - {alertname: *bad, eval_time: 165s, exp_alerts: *violation_alert}
+      - {alertname: *missing, eval_time: 165s, exp_alerts: []}
+
+  - name: Zero expected cards is a supported control, unlike invalid counts
+    interval: 15s
+    input_series:
+      - {series: *replicas, values: 1x28}
+      - {series: *up, values: 1x28}
+      - {series: *finished, values: '0 15x3 75x3 135x3 195x3 255x3 315x3 375x3'}
+      - {series: *expected, values: '0x8 5x3 -1x3 2.5x3 0x7'}
+      - {series: *visible, values: '0x4 1x15 1.5x3 0x3'}
+      - {series: *ok, values: '1x4 0x19 1x3'}
+      - {series: *violation, values: '0x4 1x19 0x3'}
+      - {series: *failed, values: 0x28}
+      - {series: *unknown, values: 0x28}
+    alert_rule_test:
+      - {alertname: *bad, eval_time: 75s, exp_alerts: *violation_alert}
+      - {alertname: *bad, eval_time: 165s, exp_alerts: []}
+      - {alertname: *unsure, eval_time: 165s, exp_alerts: *unknown_alert}
+      - {alertname: *unsure, eval_time: 225s, exp_alerts: *unknown_alert}
+      - {alertname: *unsure, eval_time: 285s, exp_alerts: *unknown_alert}
+      - {alertname: *unsure, eval_time: 345s, exp_alerts: *unknown_alert}
+    promql_expr_test:
+      - {expr: *alerts, eval_time: 60s, exp_samples: []}
+      - {expr: *alerts, eval_time: 405s, exp_samples: []}

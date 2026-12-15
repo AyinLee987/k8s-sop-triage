@@ -8,12 +8,14 @@ from __future__ import annotations
 import http.client
 import math
 import re
+import threading
 import time
 import uuid
 from collections import Counter
 from dataclasses import asdict, dataclass
 from datetime import date
 from html.parser import HTMLParser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlencode
 
 DEFAULT_PRODUCT = "OLJCESPC7Z"
@@ -56,7 +58,7 @@ class ProbeResult:
 def _target(base_url: str, sandbox: bool) -> tuple[str, int]:
     # No arbitrary origins, userinfo, paths, public hosts or proxy configuration.
     if sandbox is not True:
-        raise ValueError("explicit --sandbox opt-in is required for simulated checkout")
+        raise ValueError("explicit --sandbox opt-in is required for a sandbox probe")
     if base_url in ("http://frontend.boutique.svc.cluster.local", "http://frontend.boutique.svc.cluster.local:80"):
         return "frontend.boutique.svc.cluster.local", 80
     match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})", base_url)
@@ -315,3 +317,41 @@ class ProbeMetrics:
                     value = int(self._last.checks[check] == state)
                     lines.append(f'boutique_probe_last_check{{check="{check}",state="{state}"}} {value}')
         return ("\n".join(lines) + "\n").encode("ascii")
+
+
+def metrics_server(address: tuple[str, int], metrics) -> ThreadingHTTPServer:
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 5
+
+        def log_message(self, *_):
+            pass  # Never log paths, request bodies or headers.
+
+        def do_GET(self):
+            if self.path != "/metrics":
+                self.send_error(404)
+                return
+            body = self.server.snapshot
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(address, Handler)
+    server.snapshot = metrics.render()
+    return server
+
+
+def serve_metrics(address: tuple[str, int], interval: int, metrics, attempt) -> int:
+    with metrics_server(address, metrics) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            while True:
+                start = time.monotonic()
+                metrics.record(attempt())
+                server.snapshot = metrics.render()  # A scrape reads a single immutable snapshot.
+                time.sleep(max(0, interval - (time.monotonic() - start)))
+        except KeyboardInterrupt:
+            return 0
+        finally:
+            server.shutdown()
