@@ -12,8 +12,11 @@ from .upstream import CART, CHECKOUT, FRONTEND, local_only
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def build(root: Path):
+def build(root: Path, *, timed: bool = False):
     local_only(root)
+    if timed:
+        from .timing_overlay import install
+        install(root)
     for name, src, pkg in (("front", FRONTEND, "."), ("check", CHECKOUT, "."), ("fixture", CHECKOUT, "./fixture")):
         subprocess.run(
             ["go", "build", "-mod=readonly", "-buildvcs=false", "-o", root / (name + EXE), pkg],
@@ -51,7 +54,9 @@ def _start(stack, log, cwd, args, env, marker):
 
 
 @contextmanager
-def services(root: Path, control: Path, events: Path, *, amounts: bool = False):
+def services(root: Path, control: Path, events: Path, *, amounts: bool = False, timed: bool = False):
+    if amounts and timed:
+        raise ValueError("use one measurement mode per sandbox")
     # Never inherit cloud credentials, Redis / SQL configuration, HTTP proxies or cluster addresses.
     allowed = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "DOTNET_ROOT"}
     base = {k: os.environ[k] for k in allowed if k in os.environ}
@@ -61,12 +66,13 @@ def services(root: Path, control: Path, events: Path, *, amounts: bool = False):
                       [shutil.which("dotnet") or "dotnet", "cartservice.dll", "--urls", "http://127.0.0.1:0"],
                       sandbox, r"http://")
         amount_config = {"BOUTIQUE_AMOUNT_LAB": "1"} if amounts else {}
+        timing = {"BOUTIQUE_TIMING_DIR": str(root)} if timed else {}
         fake = _start(stack, root / "fixture.log", root, [root / ("fixture" + EXE), events, cart.split(":")[1]],
-                      {**base, **amount_config}, "ready ")
+                      {**base, **amount_config, **timing}, "ready ")
         deps = "CART CURRENCY PRODUCT_CATALOG SHIPPING EMAIL PAYMENT AD RECOMMENDATION SHOPPING_ASSISTANT"
         links = {f"{name}_SERVICE_ADDR": fake for name in deps.split()}
         checkout = _start(stack, root / "checkout.log", root, [root / ("check" + EXE)],
-                          {**sandbox, **links}, "starting to listen on tcp: .*?")
+                          {**sandbox, **links, **timing}, "starting to listen on tcp: .*?")
         front = _start(stack, root / "front.log", root / FRONTEND, [root / ("front" + EXE)],
                        {**(sandbox if amounts else base), **links, "CHECKOUT_SERVICE_ADDR": checkout}, "ready ")
         yield "http://" + front

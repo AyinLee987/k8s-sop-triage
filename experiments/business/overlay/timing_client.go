@@ -1,0 +1,110 @@
+// Only installed in the loopback checkoutservice by timing_overlay.install.
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	pb "github.com/GoogleCloudPlatform/microservices-demo/src/checkoutservice/genproto"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
+)
+
+var timingMu sync.Mutex
+
+func (cs *checkoutService) measuredCharge(ctx context.Context, user string, req *pb.ChargeRequest) (*pb.ChargeResponse, error) {
+	payment := pb.NewPaymentServiceClient(cs.paymentSvcConn)
+	dir := os.Getenv("BOUTIQUE_TIMING_DIR")
+	if dir == "" || !strings.HasPrefix(user, "b05e0001-") {
+		return payment.Charge(ctx, req)
+	}
+	// The local runtime sends all dependencies to the same disposable fixture.
+	addr, err := netip.ParseAddrPort(cs.paymentSvcAddr)
+	if err != nil || !addr.Addr().IsLoopback() || addr.Port() == 0 || cs.paymentSvcAddr != cs.cartSvcAddr || !filepath.IsAbs(dir) {
+		return nil, errors.New("timing requires the isolated local fixture")
+	}
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return nil, errors.New("could not generate measurement id")
+	}
+	id := hex.EncodeToString(raw[:])
+	mode := probeCase(user)
+	ctx = metadata.AppendToOutgoingContext(ctx, "x-lab-charge-id", id)
+	if mode == "T02" || mode == "T03" {
+		ctx = metadata.AppendToOutgoingContext(ctx, "x-lab-charge-phase", mode)
+	}
+	var trailer metadata.MD
+	start := time.Now()
+	if mode == "T01" {
+		time.Sleep(200 * time.Millisecond)
+	}
+	sent := time.Now()
+	resp, err := payment.Charge(ctx, req, grpc.Trailer(&trailer))
+	received := time.Now()
+	if mode == "T04" {
+		time.Sleep(200 * time.Millisecond)
+	}
+	end := time.Now()
+	if err != nil {
+		return resp, err
+	}
+
+	// Round cumulative offsets, then difference. Segment sums equal the total.
+	client := [3]int64{sent.Sub(start).Microseconds(), received.Sub(start).Microseconds(), end.Sub(start).Microseconds()}
+	server, ok := serverOffsets(id, trailer.Get("x-lab-charge-offsets"))
+	if !ok {
+		return nil, errors.New("missing or invalid charge timing trailer")
+	}
+	timingMu.Lock()
+	defer timingMu.Unlock()
+	if writeTiming(filepath.Join(dir, "server.jsonl"), id, "handler_us", server) != nil ||
+		writeTiming(filepath.Join(dir, "client.jsonl"), id, "rpc_us", client) != nil {
+		return nil, errors.New("failed to persist charge measurements")
+	}
+	return resp, nil
+}
+
+func serverOffsets(id string, values []string) ([3]int64, bool) {
+	var us [3]int64
+	if len(values) != 1 {
+		return us, false
+	}
+	fields := strings.Split(values[0], ":")
+	if len(fields) != 4 || fields[0] != id {
+		return us, false
+	}
+	var previous int64
+	for i := range us {
+		n, err := strconv.ParseInt(fields[i+1], 10, 64)
+		if err != nil || n < previous {
+			return us, false
+		}
+		us[i], previous = n, n
+	}
+	return us, true
+}
+
+func writeTiming(path, id, middle string, us [3]int64) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	err = json.NewEncoder(f).Encode(map[string]any{
+		"id": id, "before_us": us[0], middle: us[1] - us[0], "after_us": us[2] - us[1], "total_us": us[2],
+	})
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	return closeErr
+}
