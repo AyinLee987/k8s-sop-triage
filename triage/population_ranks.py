@@ -130,6 +130,8 @@ def read(record):
     ranks.update(zip(_KEYS, map(int, match.groups())))
     ranks["checkout_p50_ms"] = float(median) if median else None
     # The old observer counted only checkout 5xx as failed.
+    if template.re is scope.HTTP_SUMMARY:
+        ranks["current_template"] = True
     ranks["legacy_possible"] = template.re is scope.SUMMARY and stats["failed"] <= stats["http_5xx"]
     return ranks if _plans(ranks) else None
 

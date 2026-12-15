@@ -55,7 +55,14 @@ def solve(stats, ranks):
     # The remaining failures may be 3xx/4xx. Status is independent of latency.
     if not (n and slow <= n and refused <= f <= k <= n and refused <= h <= n - k + f):
         return None
-    if ranks.get("legacy_possible") is not (f <= h) or "checkout_p50_ms" not in ranks:
+    # Modern wording explicitly describes non-2xx failures. Its arithmetic
+    # median is still meaningful when every failure happens to be a 5xx.
+    current = ranks.get("current_template", False)
+    if (
+        type(current) is not bool
+        or ranks.get("legacy_possible") is not (not current and f <= h)
+        or "checkout_p50_ms" not in ranks
+    ):
         return None
     m = ranks["checkout_p50_ms"]
     if m is not None and (not k or type(m) not in (int, float) or not 0 <= m < 2**52):

@@ -47,7 +47,11 @@ def solve(stats, ranks):
     # Exactly h-f non-checkouts must be 5xx. Status does not constrain duration.
     if not (n and s <= n and c <= f <= k <= n and f <= h <= n - k + f):
         return None
-    if ranks.get("legacy_possible") is not True or "checkout_p50_ms" not in ranks:
+    if (
+        ranks.get("legacy_possible") is not True
+        or ranks.get("current_template", False) is not False
+        or "checkout_p50_ms" not in ranks
+    ):
         return None
 
     fast = n - s
