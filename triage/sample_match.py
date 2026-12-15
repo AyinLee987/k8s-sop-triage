@@ -82,7 +82,7 @@ def observe(lc, since, **kwargs):
 
 def _measurement(record):
     stats = record.get("observed", record.get("before"))
-    if not isinstance(stats, dict) or (
+    if not remediate.consistent_observation(stats) or (
         "summary_revision" in stats and stats["summary_revision"] != traffic_scope.SUMMARY_REVISION
     ):
         return None

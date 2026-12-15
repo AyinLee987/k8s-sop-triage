@@ -50,7 +50,7 @@ def test_median_matches_the_recorded_summary_version(times, current, historical)
     for legacy, expected in ((False, current), (True, historical)):
         if legacy:
             before = raw["before"]
-            del before["summary_revision"], before["traffic_scope"]
+            del before["summary_revision"], before["traffic_scope"], before["observation_revision"]
             before["checkout_p50_ms"] = historical
             raw["messages"][0]["content"] = MARKER + remediate.describe(before, checkout=True)
         result = monitor_alignment.analyze(raw)
@@ -145,6 +145,7 @@ def test_nominal_membership_not_enough_for_matching_aggregate_or_claiming_all_or
         {"card_rejected": True},
         {"observation_error": "failed"},
         {"summary_revision": "future"},
+        {"observation_revision": "future"},
         {"traffic_scope": "future"},
     ],
 )

@@ -19,6 +19,7 @@ from statistics import median
 from triage import traffic_scope
 from triage.boutique import BOUTIQUE_DEPLOYMENTS
 from triage.holmes_io import parse_object
+from triage.observation_stats import CHECKOUT_P50_LIMIT_MS, consistent_observation, recovered
 
 NS = "boutique"
 TARGETS = [d for d in BOUTIQUE_DEPLOYMENTS if d != "loadgenerator"]   # the load generator is the "users"; leave it alone
@@ -139,7 +140,6 @@ def apply_actions(lc, actions: list) -> list[dict]:
 AMBIENT_SESSIONS = {"00000000-0000-4000-8000-00000000a001", "00000000-0000-4000-8000-00000000a002"}
 PROBE_SESSION_PREFIX = "b05e0001-"
 CHECKOUT = "/cart/checkout"
-CHECKOUT_P50_LIMIT_MS = 200  # BoutiqueCheckoutSlow (monitoring/loki-rules-boutique.yaml)
 
 
 @dataclass(frozen=True)
@@ -279,6 +279,7 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
     out["legacy_card_rejected"] = fallback
     out["traffic_scope"] = traffic_scope.CURRENT
     out["summary_revision"] = traffic_scope.SUMMARY_REVISION
+    out["observation_revision"] = traffic_scope.OBSERVATION_REVISION
     out["excluded_health_lines"] = health
     if not res.ok:
         out["observation_error"] = "frontend_logs_unavailable"
@@ -287,9 +288,7 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
     elif prior_invalid or (prior and not prior <= Counter(rows)):
         out["observation_error"] = "inconsistent_frontend_window"
     # healthy on this cluster: no request over 180 ms and no 500 (boutique/hard_validation.json); 2% leaves room for a blip
-    out["resolved"] = bool(not out.get("observation_error") and len(rows) >= 30 and slow * 50 <= len(rows)
-                           and succeeded and _errors(out) == 0 and _failed_orders(out) == 0
-                           and order_p50 <= CHECKOUT_P50_LIMIT_MS)
+    out["resolved"] = recovered(out)
     if on_sample is not None and not out.get("observation_error") and rows:
         # Preserve the final poll exactly. No extra Kubernetes request or merge with older polls.
         on_sample(dict(out), tuple(rows), res.stdout)
@@ -299,7 +298,7 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
 def reliable_observation(obs: dict) -> bool:
     """Minimum structural contract of an observation usable by the repair harness."""
     return (
-        isinstance(obs, dict) and not obs.get("observation_error")
+        consistent_observation(obs) and not obs.get("observation_error")
         and type(obs.get("requests")) is int and obs["requests"] > 0
         and type(obs.get("resolved")) is bool
     )
@@ -383,6 +382,10 @@ def improved(before: dict, after: dict) -> bool:
     (a smaller change is within what the share does on its own from one window to the next)."""
     # A quiet or truncated window can look very fast. Keep accepting old summary-only records
     # without request counts, while requiring a real sample from current observations.
+    if not consistent_observation(before) or not consistent_observation(after):
+        return False
+    if before.get("observation_revision") != after.get("observation_revision"):
+        return False
     if before.get("observation_error") or after.get("observation_error"):
         return False
     if any("traffic_scope" in row for row in (before, after)) and not (
@@ -405,9 +408,10 @@ def improved(before: dict, after: dict) -> bool:
         if value is not None and (type(value) not in (int, float) or not 0 <= value < 2**63):
             return False
     # A newly slow checkout can hide behind a vastly faster homepage. Failed orders
-    # becoming successful (but slow) are still a partial improvement.
+    # becoming successful (but slow) are still a partial improvement, only
+    # when the previously observed failures have actually disappeared.
     if (order_ms is not None and order_ms > CHECKOUT_P50_LIMIT_MS and old_ms is not None
-            and old_ms <= CHECKOUT_P50_LIMIT_MS and _failed_orders(before) == 0):
+            and old_ms <= CHECKOUT_P50_LIMIT_MS and not (_failed_orders(before) > 0 and _failed_orders(after) == 0)):
         return False
     if after.get("resolved"):
         return (_errors(after) == 0 and _failed_orders(after) == 0

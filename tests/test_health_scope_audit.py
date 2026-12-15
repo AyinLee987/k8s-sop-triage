@@ -28,7 +28,7 @@ def test_current_and_legacy_matching_are_disjoint_and_do_not_rewrite_historical_
     assert view["matched"] == 2 and view["absent"] == view["unknown"] == view["changed"] == 0
     sample_match.publish(tmp_path, record, sample)
     assert sample_match.restore(tmp_path, record) == {**view, "saved": True}
-    old = {k: v for k, v in stats.items() if k not in ("traffic_scope", "excluded_health_lines")}
+    old = {k: v for k, v in stats.items() if k not in ("traffic_scope", "excluded_health_lines", "observation_revision")}
     historical = data(old, page)
     assert record["messages"] == historical["messages"]
     # The identical same-text log page now has two more candidates for the old population.
@@ -44,6 +44,8 @@ def test_an_unversioned_saved_sample_still_validates_under_its_original_scope(tm
     # The prior measurement included the fast health check and retained its identity.
     stats, _ = observe([read(1), read(2)])
     del stats["traffic_scope"], stats["excluded_health_lines"]
+    assert not remediate.consistent_observation(stats)
+    del stats["observation_revision"]
     rows = [remediate._completed(r, r["http.req.id"], r["session"]) for r in page]
     sample = sample_match.Sample(stats, rows, text(page))
     record = data(stats, page)

@@ -87,6 +87,8 @@ def test_legacy_text_is_unchanged_and_only_original_version_binds():
     current = remediate.describe(stats, checkout=True)
     old = dict(stats)
     old.pop("summary_revision")
+    assert not sample_match._measurement({**record(remediate.describe(old, checkout=True)), "before": old})
+    old.pop("observation_revision")
     historical = remediate.describe(old, checkout=True)
     assert "1 个超过 180 毫秒" in historical and "返回 500 的请求 2 个" in historical
     assert "返回 400" in historical

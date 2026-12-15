@@ -93,7 +93,8 @@ def material(record: dict, symptom: str, mode: str, cap: int = 3500, fix: dict |
     """The incident as the reflecting model sees it. B stops where a one-shot diagnosis stops; D adds the engineer's fix."""
     before = fix["before"] if mode == "D" else record["before"]
     verified = mode == "C" and (
-        "verification" in record or any("trials" in r for r in record["rounds"])
+        "observation_revision" in before or "verification" in record or any("trials" in r for r in record["rounds"])
+        or any("observation_revision" in (r.get("observation") or {}) for r in record["rounds"])
     )
     if verified and record.get("verification") not in ("batch", "per_action"):
         raise ValueError("unknown verification mode")
