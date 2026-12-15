@@ -11,7 +11,8 @@ from pathlib import Path
 
 from triage import remediate, symptom_scope
 from triage.frontend_failures import visible_log_pages
-from triage.request_sample import completions
+from triage.holmes_io import read_response
+from triage.request_sample import completions, page_completions
 from triage.reviewer import digest
 from triage.trajectory import observation_events
 
@@ -77,9 +78,9 @@ def observe(lc, since, **kwargs):
     return obs, sample
 
 
-def _measurement(record, sample):
+def _measurement(record):
     stats = record.get("observed", record.get("before"))
-    if not isinstance(sample, Sample) or not isinstance(stats, dict) or not sample.matches(stats):
+    if not isinstance(stats, dict):
         return None
     marker = symptom_scope.MARKER
     lines = [s[len(marker) :] for s in symptom_scope._user_lines(record) if s.startswith(marker)]
@@ -104,7 +105,7 @@ def _collect(record, events):
             "changed": 0,
             "unknown": 0,
         }
-        for req, item in completions(body):
+        for req, item in page_completions(record, event, body):
             if req not in seen:
                 seen[req] = (event["target"], item, call if item else None)
                 continue
@@ -114,14 +115,41 @@ def _collect(record, events):
     return seen, pages
 
 
+_REASONS = {
+    "measurement": "初始用户消息中的监控摘要无法与本次采集核对。",
+    "trace": "未取得完整且能关联工具调用和返回的调查记录。",
+    "frontend": "没有可见且来源明确的前端日志页。",
+    "completions": "日志页内没有标识和计时信息齐全的前端完成记录。",
+    "missing": "本次排查缺少与原始答复对应的采集核对报告。",
+    "invalid": "已保存的核对报告与本次答复或可见调用无法对应。",
+}
+
+
+def _missing(record, reason):
+    return {"version": 1, "record_digest": digest(record), "reason": reason}
+
+
 def inspect(record, sample):
-    """Retrospective per-call overlap. Never identify individual logged users."""
-    stats = _measurement(record, sample)
-    if not stats or (events := observation_events(record)) is None:
-        return None
+    view = diagnose(record, sample)
+    return None if "reason" in view else view
+
+
+_FIELDS = ("matched", "absent", "changed", "unknown")
+_COVERAGE = {"orders": "checkout_attempts", "slow": "slow_180ms", "http_5xx": "http_500"}
+
+
+def diagnose(record, sample):
+    """Retrospective per-call overlap. Distinguish unavailable telemetry from zero overlap."""
+    stats = _measurement(record)
+    if not stats or not isinstance(sample, Sample) or not sample.matches(stats):
+        return _missing(record, "measurement")
+    if (events := observation_events(record)) is None:
+        return _missing(record, "trace")
     seen, pages = _collect(record, events)
     if not pages:
-        return None
+        return _missing(record, "frontend")
+    if not any(first is not None for _, _, first in seen.values()):
+        return _missing(record, "completions")
     matched = Counter()
     for req, (_, item, first) in seen.items():
         if first is None:
@@ -132,26 +160,25 @@ def inspect(record, sample):
             matched["orders"] += item.path == remediate.CHECKOUT
             matched["slow"] += item.ms >= 180
             matched["http_5xx"] += item.status >= 500
-    totals = {k: sum(p[k] for p in pages.values()) for k in ("matched", "absent", "changed", "unknown")}
+    return _summary(record, stats, matched, pages)
+
+
+def _summary(record, stats, matched, pages):
+    totals = {k: sum(p[k] for p in pages.values()) for k in _FIELDS}
     return {
         "version": 1,
         "record_digest": digest(record),
         "requests": stats["requests"],
         "unconfirmed": stats["requests"] - totals["matched"],
         **totals,
-        "coverage": {
-            key: {"matched": matched[key], "total": stats[field]}
-            for key, field in (
-                ("orders", "checkout_attempts"),
-                ("slow", "slow_180ms"),
-                ("http_5xx", "http_500"),
-            )
-        },
+        "coverage": {key: {"matched": matched[key], "total": stats[field]} for key, field in _COVERAGE.items()},
         "pages": list(pages.values()),
     }
 
 
 def markdown(view):
+    if "reason" in view:
+        return "## 未能核对监控样本\n\n" + _REASONS[view["reason"]] + "不能据此判定匹配数为零。\n"
     lines = [
         "## 监控样本与可见日志逐笔核对",
         "",
@@ -161,6 +188,8 @@ def markdown(view):
         ),
         "",
     ]
+    if view.get("saved"):
+        lines.extend(["取自采集时保存的本地汇总。原始监控样本未保留，本次只核对答复、可见调用和计数。", ""])
     for k, label in (("orders", "下单"), ("slow", "慢请求"), ("http_5xx", "返回 5xx 的请求")):
         pair = view["coverage"][k]
         lines.append(f"- 摘要中的{label}共 {pair['total']} 笔，确认 {pair['matched']} 笔。")
@@ -208,3 +237,65 @@ def publish(directory, record, sample):
             raise FileExistsError("sample report already exists")
         stage.rename(dest)
     return dest
+
+
+def _check_saved(record, raw):
+    """Check structure and conservation against visible rows. Original matches cannot be re-created."""
+    stats = _measurement(record)
+    events = observation_events(record)
+    if not stats or events is None:
+        return None
+    seen, pages = _collect(record, events)
+    counts = Counter(first for _, _, first in seen.values() if first is not None)
+    ambiguous = Counter(first for _, item, first in seen.values() if first is not None and not item)
+    if not counts or len(raw["pages"]) != len(pages):
+        return None
+    for page, supplied in zip(pages.values(), raw["pages"]):
+        values = {key: supplied[key] for key in _FIELDS}
+        if any(type(n) is not int or n < 0 for n in values.values()):
+            return None
+        call = page["call"]
+        if sum(values.values()) != counts[call] or values["unknown"] < ambiguous[call]:
+            return None
+        page.update(values)
+    total = sum(p["matched"] for p in pages.values())
+    if total > stats["requests"]:
+        return None
+    # Check the claimed route, latency and error overlap against the original pages.
+    visible = {k: Counter() for k in _COVERAGE}
+    for _, item, first in seen.values():
+        if item and first is not None:
+            visible["orders"][first] += item.path == remediate.CHECKOUT
+            visible["slow"][first] += item.ms >= 180
+            visible["http_5xx"][first] += item.status >= 500
+    matched = {key: raw["coverage"][key]["matched"] for key in _COVERAGE}
+    for key, n in matched.items():
+        possible = stats[_COVERAGE[key]]
+        low = sum(
+            max(0, p["matched"] + visible[key][call] - (counts[call] - ambiguous[call]))
+            for call, p in pages.items()
+        )
+        high = sum(min(p["matched"], visible[key][call]) for call, p in pages.items())
+        if type(n) is not int or not max(low, total + possible - stats["requests"]) <= n <= min(possible, high):
+            return None
+    expected = _summary(record, stats, matched, pages)
+    # Exact shape and scalar types. Never import prose or extra fields from a companion file.
+    return expected if digest(expected) == digest(raw) else None
+
+
+def restore(directory, record):
+    """Read only the local summary for this response. No path from the record is used."""
+    folder = Path(directory) / digest(record)
+    source = folder / "sample.json"
+    try:
+        if folder.is_symlink() or source.is_symlink():
+            return _missing(record, "invalid")
+        if not source.is_file():
+            return _missing(record, "missing")
+        if source.stat().st_size <= 1_000_000:
+            view = _check_saved(record, read_response(source))
+            if view:
+                return {**view, "saved": True}
+    except (OSError, KeyError, ValueError, TypeError, RecursionError, OverflowError, IndexError):
+        pass
+    return _missing(record, "invalid")

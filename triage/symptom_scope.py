@@ -37,7 +37,11 @@ def _user_lines(record):
         if msg.get("role") in ("assistant", "tool"):
             break
         text = msg.get("content")
-        if msg.get("role") == "user" and isinstance(text, str):
+        if msg.get("role") == "user":
+            if isinstance(text, list) and len(text) == 1 and isinstance(text[0], dict) and text[0].get("type") == "text":
+                text = text[0].get("text")
+            if not isinstance(text, str):
+                return []  # Ambiguous blocks can contain competing measurements.
             lines.extend(text.splitlines())
     return lines
 

@@ -130,9 +130,7 @@ def test_sampling_preserves_observation_prompt_and_saved_answer(run, delay, caps
     assert not capsys.readouterr().err
 
 
-@pytest.mark.parametrize(
-    "mode", ["missing", "other_app", "reset_logged", "partial", "collision", "unexpected"]
-)
+@pytest.mark.parametrize("mode", ["missing", "other_app", "reset_logged", "partial", "collision", "unexpected"])
 def test_sample_unavailable_is_nonfatal_and_redacted(run, capsys, mode):
     if mode == "missing":
         run.sample = None
@@ -253,3 +251,25 @@ def test_batch_only_forwards_explicit_directory_and_resumes_without_another_star
     assert json.loads((folder / "X-r1.json").read_bytes()) == ANSWER
     for path in [folder / ".batch/plan.json", folder / "runs.jsonl"]:
         assert samples.name not in path.read_text(encoding="utf8")
+
+
+def test_batch_discards_raw_sample_failure_and_never_requests_another_investigation(
+    tmp_path, monkeypatch, capsys
+):
+    commands = []
+
+    def completed(cmd, **kwargs):
+        commands.append(cmd)
+        Path(cmd[cmd.index("--out") + 1]).write_text(json.dumps(ANSWER), encoding="utf8")
+        return SimpleNamespace(returncode=0)
+
+    def unavailable(*_):
+        raise RuntimeError(PRIVATE)
+
+    monkeypatch.setattr(batch, "REPO", tmp_path)
+    monkeypatch.setattr(batch.subprocess, "run", completed)
+    monkeypatch.setattr(sample_match, "restore", unavailable)
+    row = batch.run_one("X", tmp_path / "answer.json", 4, [], sample_dir=tmp_path / "local")
+    assert len(commands) == 1 and row["total_tokens"] == 23 and "error" not in row
+    warnings = capsys.readouterr().err
+    assert "summary unavailable" in warnings and PRIVATE not in warnings

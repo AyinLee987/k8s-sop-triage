@@ -61,7 +61,7 @@ _NOTE_HEADERS = {
 }
 
 
-def _local_review(raw, trace, folder, source, groups, sample=None):
+def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=None):
     """Keep diagnostics outside the anonymous packet and the baseline decision."""
     from triage import diagnosis_draft, failure_timing, population
 
@@ -81,10 +81,11 @@ def _local_review(raw, trace, folder, source, groups, sample=None):
         add("scope", view, symptom_scope.markdown, summarize=bool(view["separate"]))
     add("timing", failure_timing.inspect(raw, trace, view), failure_timing.markdown)
     add("population", population.inspect(raw, trace), population.markdown)
-    if sample is not None:
+    if sample is not None or sample_dir is not None:
         from triage import sample_match
 
-        add("sample", sample_match.inspect(raw, sample), sample_match.markdown)
+        result = sample_match.restore(sample_dir, raw) if sample_dir else sample_match.diagnose(raw, sample)
+        add("sample", result, sample_match.markdown)
     add("catalog", catalog_scope.inspect(raw, trace), catalog_scope.markdown)
     add("cart", cart_scope.inspect(raw, trace), cart_scope.markdown)
     add("arguments", log_arguments.inspect(raw, trace), log_arguments.markdown)
@@ -103,9 +104,9 @@ def _note_indexes(private, groups):
         write(private / f"{kind}.md", "\n".join(notes))
 
 
-def prepare(src, out, *, sample=None):
+def prepare(src, out, *, sample=None, sample_dir=None):
     files = sources(src)
-    if sample is not None and src.is_dir():
+    if sample is not None and (src.is_dir() or sample_dir is not None):
         raise ValueError("an in-memory monitor sample belongs to one investigation")
     out.mkdir(parents=True, exist_ok=False)
     share, private = out / "packets", out / "local"
@@ -122,7 +123,7 @@ def prepare(src, out, *, sample=None):
         folder = private / ticket
         folder.mkdir()
         write(share / f"{ticket}.json", task)
-        _local_review(raw, trace, folder, f.name, groups, sample)
+        _local_review(raw, trace, folder, f.name, groups, sample, sample_dir)
         reply = propose(task)
         write(folder / "baseline.json", reply)
         write(folder / "candidate.json", candidate(raw, task, reply))
@@ -219,16 +220,19 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("--out", type=Path, required=True, help="new directory")
+    parser.add_argument("--sample-dir", type=Path, help="include previously saved local poll summaries")
     parser.add_argument("--batch", type=Path, help="original batch when processing reviewer replies")
     parser.add_argument("--replies", type=Path, help="directory with one <ticket>.json per received answer")
     args = parser.parse_args(argv)
+    if args.sample_dir is not None and args.batch:
+        parser.error("--sample-dir is only used when preparing local notes")
     if bool(args.batch) != bool(args.replies):
         parser.error("--batch and --replies must be supplied together")
     try:
         if args.batch:
             summary = reconcile(args.source, args.batch, args.replies, args.out)
         else:
-            summary = prepare(args.source, args.out)
+            summary = prepare(args.source, args.out, sample_dir=args.sample_dir)
     except (ValueError, TypeError, OSError, RecursionError) as error:
         parser.exit(
             2, f"Review not completed ({type(error).__name__}). Check inputs and use a fresh output path.\n"

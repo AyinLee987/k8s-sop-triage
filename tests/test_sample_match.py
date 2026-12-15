@@ -226,3 +226,84 @@ def test_alert_to_atomic_local_report_keeps_original_investigation_and_packet_in
     assert json.loads((folder / "review/packets" / (ticket + ".json")).read_bytes()) == packet(
         review(record), ticket
     )
+
+
+def test_single_visible_text_block_permits_a_sample_but_never_trust_local_prompt_alone():
+    stats, sample = observe([ok(1)])
+    raw = data(stats, [ok(1)])
+    user = raw["messages"][0]
+    raw["prompt"] = user["content"]
+    block = {"type": "text", "text": raw["prompt"]}
+    user["content"] = [block]
+    assert sample_match.inspect(raw, sample)["matched"] == 1
+    for bad in ([block, block], [{"type": "tool", "text": raw["prompt"]}], "", []):
+        user["content"] = bad
+        assert sample_match.diagnose(raw, sample)["reason"] == "measurement"
+    raw["messages"].pop(0)
+    assert sample_match.diagnose(raw, sample)["reason"] == "measurement"
+
+
+def test_unreadable_payload_does_not_imply_zero_matches():
+    stats, sample = observe([ok(1)])
+    raw = data(stats, ["cannot parse"])
+    view = sample_match.diagnose(raw, sample)
+    assert view["reason"] == "completions" and "matched" not in view
+    assert "不能据此判定" in sample_match.markdown(view)
+    assert sample_match.diagnose(data(stats, [ok(1)], container="other"), sample)["reason"] == "frontend"
+    assert sample_match.diagnose(dict(raw, error="failed"), sample)["reason"] == "trace"
+
+
+def test_saved_summary_replay_rechecks_the_answer_without_reading_saved_prose(tmp_path):
+    stats, sample = observe([ok(1), ok(2)])
+    raw = data(stats, [ok(1), ok(3)])
+    source, saved = tmp_path / "trace.json", tmp_path / "saved"
+    source.write_text(json.dumps(raw), encoding="utf8")
+    folder = sample_match.publish(saved, raw, sample)
+    (folder / "sample.md").write_text(SECRET, encoding="utf8")
+    out = tmp_path / "replayed"
+    assert prepare(source, out, sample_dir=saved)["sample_notes"] == 1
+    local = out / "local"
+    note = (local / "sample.md").read_text(encoding="utf8")
+    assert SECRET not in note and "本次只核对" in note
+    (ticket,) = json.loads((local / "index.json").read_bytes())
+    view = json.loads((local / ticket / "sample.json").read_bytes())
+    assert view == {**sample_match.inspect(raw, sample), "saved": True}
+    assert json.loads((out / "packets" / (ticket + ".json")).read_bytes()) == packet(review(raw), ticket)
+    assert sample_match.restore(saved, dict(raw, extra=1))["reason"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"matched": True},
+        {"matched": -1},
+        {"unconfirmed": 0},
+        {"record_digest": SECRET},
+        {"version": 2},
+        {"raw": SECRET},
+        {"pages": [{"call": 1}]},
+        {"pages": False},
+        {"coverage": None},
+        {"page_field": {"visible_from": 1}},
+        {"page_field": {"matched": True}},
+        {"page_field": {"absent": 50}},
+        {"page_field": {"call": 2}},
+        {"page_field": {"unknown": -1}},
+        {"route": "wrong"},
+    ],
+)
+def test_edited_local_summary_cannot_inject_fields_or_claim_unseen_orders(tmp_path, bad):
+    stats, sample = observe([ok(1), done(2, **{ELAPSED: 9})])
+    raw = data(stats, [ok(1), ok(3)])
+    folder = sample_match.publish(tmp_path, raw, sample)
+    path = folder / "sample.json"
+    value = json.loads(path.read_bytes())
+    if "page_field" in bad:
+        value["pages"][0].update(bad["page_field"])
+    elif "route" in bad:
+        value["coverage"]["orders"]["matched"] = 0
+    else:
+        value.update(bad)
+    path.write_text(json.dumps(value), encoding="utf8")
+    view = sample_match.restore(tmp_path, raw)
+    assert view["reason"] == "invalid" and SECRET not in sample_match.markdown(view)
