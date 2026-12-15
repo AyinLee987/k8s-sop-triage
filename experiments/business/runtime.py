@@ -14,12 +14,16 @@ from .upstream import CART, CHECKOUT, FRONTEND, local_only
 EXE = ".exe" if os.name == "nt" else ""
 
 
-def build(root: Path, *, timed=False, post_order=False, receipts=False, cart_trial=False, refusal_gate=False):
-    if sum((bool(timed), bool(post_order), bool(cart_trial), bool(refusal_gate))) > 1:
+def build(root: Path, *, timed=False, post_order=False, receipts=False, cart_trial=False,
+          refusal_gate=False, journey=False):
+    if sum((bool(timed), bool(post_order), bool(cart_trial), bool(refusal_gate), bool(journey))) > 1:
         raise ValueError("use one checkout overlay per sandbox")
     if receipts and not post_order:
         raise ValueError("receipt capture requires the post-order overlay")
     local_only(root)
+    if journey:
+        from .journey import install
+        install(root, journey)
     if refusal_gate:
         from .refusal import install
         install(root)
@@ -44,7 +48,7 @@ def build(root: Path, *, timed=False, post_order=False, receipts=False, cart_tri
     )
 
 
-def offline_build(root: Path, *, post_order=False, receipts=False, cart_trial=False, refusal_gate=False):
+def offline_build(root: Path, *, post_order=False, receipts=False, cart_trial=False, refusal_gate=False, journey=False):
     """Isolate the toolchain environment and keep build logs out of the JSON report."""
     config = root / "NuGet.Config"
     config.write_text(
@@ -89,7 +93,8 @@ def offline_build(root: Path, *, post_order=False, receipts=False, cart_trial=Fa
         "from experiments.business.runtime import build; from pathlib import Path; import json, sys; "
         "build(Path(sys.argv[1]), **json.loads(sys.argv[2]))"
     )
-    options = dict(post_order=post_order, receipts=receipts, cart_trial=cart_trial, refusal_gate=refusal_gate)
+    options = dict(post_order=post_order, receipts=receipts, cart_trial=cart_trial, refusal_gate=refusal_gate,
+                   journey=journey)
     proc = subprocess.run(
         [sys.executable, "-B", "-c", code, str(root), json.dumps(options)],
         cwd=Path(__file__).resolve().parents[2],
