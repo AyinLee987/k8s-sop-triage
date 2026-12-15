@@ -3,6 +3,7 @@
 from triage import (
     cart_scope,
     catalog_scope,
+    currency_timing,
     diagnosis_draft,
     failure_timing,
     log_arguments,
@@ -24,6 +25,7 @@ RENDER = {
     "catalog": catalog_scope.markdown,
     "recommendation": recommendation_review.markdown,
     "cart": cart_scope.markdown,
+    "currency": currency_timing.markdown,
     "arguments": log_arguments.markdown,
     "assertions": log_assertions.markdown,
     "syntax": diagnosis_draft.markdown,
@@ -43,6 +45,7 @@ def collect(raw, trace):
         "catalog": catalog_scope.inspect(raw, trace),
         "recommendation": recommendation_review.inspect(raw, trace),
         "cart": cart_scope.inspect(raw, trace),
+        "currency": currency_timing.inspect(raw, trace),
         "arguments": log_arguments.inspect(raw, trace),
         "assertions": log_assertions.inspect(raw, trace),
         "coverage": log_coverage.inspect(raw, trace),

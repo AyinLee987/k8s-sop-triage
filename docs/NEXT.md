@@ -1,6 +1,12 @@
 # 交接：下一步要做的事
 
-## 2026-12-15 当前交接
+## 2026-12-16 当前交接
+
+仍在本地分支 iterate/trajectory-business。先看[离线成果索引](ITERATION.md)。FL07-r2 的[并发判断](CURRENCY_PAUSE.md)和 FL04 两次[推荐等待](RECOMMENDATION_DELAY.md)已有逐项依据与独立对照。修订仅供核对，未修改 V4 判分。下一步检查时间引用能否跨措辞复用，以及补哪条观测可以区分原因。
+
+恢复判定新增首页和购物车的[拒绝响应与覆盖检查](OBSERVATION.md)。对照样例有效，阈值尚未通过真实线上流量校准。未部署到集群。
+
+## 2026-12-15 交接
 
 优先看[排障轨迹复核与业务实验](ITERATION.md)。本轮工作在 iterate/trajectory-business，本地基线标签 baseline/20261215-dce7304。未推送、未部署。下方各日期计划留作历史记录。
 

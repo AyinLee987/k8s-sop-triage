@@ -7,8 +7,8 @@ import re
 
 from triage.frontend_failures import visible_log_pages
 from triage.holmes_io import parse_object, reported_error
-from triage.log_window import _ns
-from triage.trajectory import _current_app, _integer
+from triage.log_time import NS, timestamp_ns
+from triage.trajectory import _current_app, _integer, observation_events
 
 _COUNT = r"([1-9][0-9]{0,11}|[1-9][0-9]{0,2}(?:,[0-9]{3}){1,3})"
 _TOTAL = re.compile(rf"Total logs found before filtering: {_COUNT}")
@@ -107,6 +107,84 @@ def _source(footer, params):
     return True
 
 
+def reviewed_events(record, trace, params):
+    """Recompute page identities and their visibility before citing a completed trace."""
+    if trace.get("state") not in ("review", "no_flags"):
+        return None
+    events = observation_events(record, log_args=params)
+    reported = trace.get("events")
+    if not events or not isinstance(reported, list) or len(events) != len(reported):
+        return None
+    # The finished review can add follow-up annotations to earlier calls.
+    fields = ("call", "turn", "visible_from", "tool", "status", "service", "target")
+    for event, saved in zip(events, reported, strict=True):
+        if not isinstance(saved, dict) or any(
+            type(event.get(k)) is not type(saved.get(k)) or event.get(k) != saved.get(k) for k in fields
+        ):
+            return None
+    messages = record.get("messages") or record.get("conversation_history") or []
+    turns = sum(m.get("role") == "assistant" for m in messages if isinstance(m, dict))
+    if type(trace.get("turns")) is not int or trace["turns"] != turns:
+        return None
+    return events
+
+
+def times_fit(params, footer, first, last, *, require_closed=True):
+    """Decline on a clock conflict, without interpreting the application clock as a container clock."""
+    when = []
+    windows = []
+    for line in footer.splitlines():
+        if re.match(r"^\s*[-*]?\s*Query executed at\b", line, re.IGNORECASE):
+            match = re.fullmatch(r"- Query executed at: (\S+) \(UTC\)", line)
+            if not match or (stamp := timestamp_ns(match[1])) is None or not match[1].endswith(("Z", "+00:00")):
+                return False
+            when.append(stamp)
+        if re.match(r"^\s*[-*]?\s*Log time range\b", line, re.IGNORECASE):
+            match = re.fullmatch(r"- Log time range: (\S+) \(UTC\) to (\S+) \(UTC\)(?: \(.*\))?", line)
+            if not match:
+                return False
+            windows.append(match.groups())
+    if len(when) > 1 or len(windows) > 1:
+        return False
+    relative_start = _integer(params.get("start_time"), -86400, 0)
+    relative_end = _integer(params.get("end_time"), -86400, 0)
+    if (
+        relative_start is not None
+        and relative_end is not None
+        and (relative_end <= relative_start or last - first > (relative_end - relative_start) * NS)
+    ):
+        return False
+    bounds = []
+    for i, key in enumerate(("start_time", "end_time")):
+        raw = params.get(key)
+        echo = windows[0][i] if windows else None
+        if raw in (None, ""):
+            if echo is not None and not (i and echo == "now"):
+                return False
+            bounds.append(when[0] if i and when else None)
+        elif (seconds := _integer(raw, -86400, 0)) is not None:
+            if echo is not None and str(raw) != echo:
+                return False
+            bounds.append(when[0] + seconds * NS if when else None)
+        else:
+            stamp = timestamp_ns(raw)
+            if stamp is None or (
+                echo is not None and (not echo.endswith(("Z", "+00:00")) or timestamp_ns(echo) != stamp)
+            ):
+                return False
+            bounds.append(stamp)
+    start, end = bounds
+    if start is not None and end is not None and start >= end:
+        return False
+    if when and end is not None and end > when[0]:
+        if require_closed:
+            return False
+        # A query extending into the future can still provide individual
+        # earlier events. Do not assume coverage of the requested interval.
+        end = when[0]
+    return (start is None or first >= start) and (end is None or last <= end)
+
+
 def _frontend_scope(body, params):
     # A container timestamp and an application timestamp need not coincide.
     # Decline to rewrite an exclusion on a conflict. We cannot anchor a relative
@@ -116,7 +194,7 @@ def _frontend_scope(body, params):
         value = params.get(name)
         if value in (None, "") or _integer(value, -86400, 0) is not None:
             bounds.append(None)
-        elif (bound := _ns(value)) is not None:
+        elif (bound := timestamp_ns(value)) is not None:
             bounds.append(bound)
         else:
             return False
@@ -145,7 +223,7 @@ def _frontend_scope(body, params):
                 return False
         if start is None and end is None:
             continue
-        when = _ns(row.get("timestamp"))
+        when = timestamp_ns(row.get("timestamp"))
         if when is None or (start is not None and when < start) or (end is not None and when > end):
             return False
     return True

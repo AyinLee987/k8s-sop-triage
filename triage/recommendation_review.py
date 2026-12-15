@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-import re
 from itertools import product
 
 from triage import catalog_scope, recommendation_match
 from triage.frontend_events import app_source
 from triage.holmes_io import parse_object
-from triage.log_pages import validated_pages
-from triage.log_time import NS, timestamp_ns
+from triage.log_pages import reviewed_events, times_fit, validated_pages
 from triage.recommendation_delay import WorkLimit, bound, interior
-from triage.trajectory import _integer, observation_events
 
 _MS = 10**6
 _SKEW = 100 * _MS
@@ -46,53 +43,6 @@ def _read(body, pod, service):
     return recommendation_match._recommend(body)
 
 
-def _timed_page(params, footer, service, rows):
-    """Decline on a clock conflict, without interpreting the application clock as a container clock."""
-    when = []
-    windows = []
-    for line in footer.splitlines():
-        if re.match(r"^\s*[-*]?\s*Query executed at\b", line, re.IGNORECASE):
-            match = re.fullmatch(r"- Query executed at: (\S+) \(UTC\)", line)
-            if not match or (stamp := timestamp_ns(match[1])) is None or not match[1].endswith(("Z", "+00:00")):
-                return False
-            when.append(stamp)
-        if re.match(r"^\s*[-*]?\s*Log time range\b", line, re.IGNORECASE):
-            match = re.fullmatch(r"- Log time range: (\S+) \(UTC\) to (\S+) \(UTC\)(?: \(.*\))?", line)
-            if not match:
-                return False
-            windows.append(match.groups())
-    if len(when) > 1 or len(windows) > 1:
-        return False
-    bounds = []
-    for i, key in enumerate(("start_time", "end_time")):
-        raw = params.get(key)
-        echo = windows[0][i] if windows else None
-        if raw in (None, ""):
-            if echo is not None and not (i and echo == "now"):
-                return False
-            bounds.append(when[0] if i and when else None)
-        elif (seconds := _integer(raw, -86400, 0)) is not None:
-            if echo is not None and str(raw) != echo:
-                return False
-            bounds.append(when[0] + seconds * NS if when else None)
-        else:
-            stamp = timestamp_ns(raw)
-            if stamp is None or (
-                echo is not None and (not echo.endswith(("Z", "+00:00")) or timestamp_ns(echo) != stamp)
-            ):
-                return False
-            bounds.append(stamp)
-    start, end = bounds
-    if start is not None and end is not None and start >= end:
-        return False
-    if when and end is not None and end > when[0]:
-        return False
-    # For frontend, the entry is checked to lie between start and completion.
-    first = min(row[0] for row in rows)
-    last = max(row[2 if service == "frontend" else 0] for row in rows)
-    return (start is None or first >= start) and (end is None or last <= end)
-
-
 def _compare(group, lists):
     # Both clock settings use the same cohort, including the zero-offset control.
     products = [row for row in group if row[-1] not in _OTHER]
@@ -113,20 +63,8 @@ def _compare(group, lists):
 
 def inspect(record, trace):
     """Attach only complete comparisons, irrespective of whether any lower bound is positive."""
-    if trace.get("state") not in ("review", "no_flags"):
-        return None
     params = {}
-    events = observation_events(record, log_args=params)
-    reported = trace.get("events")
-    if not events or not isinstance(reported, list) or len(events) != len(reported):
-        return None
-    # The finished review can add follow-up annotations to earlier calls.
-    # Only the linked event itself is evidence for a page.
-    fields = ("call", "turn", "visible_from", "tool", "status", "service", "target")
-    if any(event.get(k) != saved.get(k) for event, saved in zip(events, reported, strict=True) for k in fields):
-        return None
-    messages = record.get("messages") or record.get("conversation_history") or []
-    if trace.get("turns") != sum(m.get("role") == "assistant" for m in messages if isinstance(m, dict)):
+    if not (events := reviewed_events(record, trace, params)):
         return None
     image = catalog_scope.observed_images(record, events, trace["turns"])
     if not image:
@@ -141,7 +79,12 @@ def inspect(record, trace):
             rows = _read(body, pods[service], service)
         except (ArithmeticError, ValueError, RecursionError):
             continue
-        if rows and _timed_page(params[call], footer, service, rows):
+        if not rows:
+            continue
+        # Frontend entry is already checked to lie between start and completion.
+        first = min(row[0] for row in rows)
+        last = max(row[2 if service == "frontend" else 0] for row in rows)
+        if times_fit(params[call], footer, first, last):
             ref = {
                 "call": call,
                 "visible_from": event["visible_from"],
