@@ -446,11 +446,16 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
                     not isinstance(row.get("before"), dict)
                     or row["before"].get("traffic_scope") != traffic_scope.CURRENT
                     or row["before"].get("summary_revision") != traffic_scope.SUMMARY_REVISION
+                    or row["before"].get("observation_revision") != traffic_scope.OBSERVATION_REVISION
                 )
                 for row in existing
             ):
-                sys.exit("different or unverified Boutique traffic scope; use a new tag")
-            settings.update(traffic_scope=traffic_scope.CURRENT, summary_revision=traffic_scope.SUMMARY_REVISION)
+                sys.exit("different or unverified Boutique traffic scope, summary or observation revision; use a new tag")
+            settings.update(
+                traffic_scope=traffic_scope.CURRENT,
+                summary_revision=traffic_scope.SUMMARY_REVISION,
+                observation_revision=traffic_scope.OBSERVATION_REVISION,
+            )
         # Omit the key entirely for ordinary and window-only plans created before this experiment.
         if feedback_mode:
             if existing and not journal.manifest.exists():

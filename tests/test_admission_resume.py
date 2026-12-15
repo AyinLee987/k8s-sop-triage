@@ -1,7 +1,6 @@
 """The complete admission CLI in a temporary repo with a synthetic pilot process."""
 
 import json
-import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts import admission as ad
-from triage import lifecycle
+from triage import lifecycle, traffic_scope
 from triage.batch_journal import Journal
 
 
@@ -19,7 +18,13 @@ def batch(tmp_path, monkeypatch):
 
     folder = tmp_path / "results/admission/test"
     lib = tmp_path / "library"
-    shutil.copytree(ad.REPO / "holmes/skills/xinc-D-cand", lib)
+    # Keep the CLI exercise independent of any learned SOPs.
+    for name in ("service-a", "service-b"):
+        (lib / name).mkdir(parents=True)
+        body = ad.reflect.with_items("# Test", [("E1", "demo", "First"), ("E2", "demo", "Second")])
+        (lib / name / "SKILL.md").write_text(f"---\nname: {name}\n---\n\n{body}\n", encoding="utf8")
+    monkeypatch.setenv("LLM_MODEL", "synthetic")
+    monkeypatch.setenv("ADMIN_CONTEXT", "test")
     monkeypatch.setattr(ad, "REPO", tmp_path)
     monkeypatch.setattr(holmes_batch, "REPO", tmp_path)
     monkeypatch.setattr(
@@ -90,6 +95,7 @@ def test_resumed_halves_preserve_cost_and_answers(batch):
     assert len(attempts) == 1
     assert cli("--max-starts", "2") == cli() == 0
     assert len(attempts) == 2
+    assert "observation_revision" not in json.loads((folder / ".batch/plan.json").read_bytes())["plan"]
     assert not set(attempts[0][2]) & set(attempts[1][2])
     assert sorted(attempts[0][2] + attempts[1][2]) == sorted(ad.entries(lib))
     assert all(not s.exists() for _, s, _ in attempts)
@@ -227,15 +233,27 @@ def test_scoring_detects_swapped_half_assignment(batch, monkeypatch):
     assert not (folder / "effects.json").exists()
 
 
-def test_changed_boutique_scope_blocks_second_half_before_reserving(batch, monkeypatch):
+@pytest.mark.parametrize(
+    ("field", "version"),
+    [
+        ("traffic_scope", traffic_scope.CURRENT),
+        ("summary_revision", traffic_scope.SUMMARY_REVISION),
+        ("observation_revision", traffic_scope.OBSERVATION_REVISION),
+    ],
+)
+def test_changed_boutique_scope_blocks_second_half_before_reserving(batch, monkeypatch, field, version):
     cli, folder, _, attempts = batch
     monkeypatch.setattr(lifecycle, "load_scenarios", lambda **_: [{"id": "X", "pool": "val", "app": "boutique"}])
     with pytest.raises(SystemExit, match="limit reached"):
         cli("--max-starts", "1")
     journal = Journal(folder, family="admission")
     old = json.loads(journal.manifest.read_bytes())
-    assert old["plan"].pop("traffic_scope") == "user-v2"
+    assert old["plan"].pop(field) == version
     journal.manifest.write_text(json.dumps(old), encoding="utf8")
     with pytest.raises(SystemExit, match="parameters changed"):
         cli("--max-starts", "2")
+    assert json.loads(journal.manifest.read_bytes()) == old and len(attempts) == 1
+    # Independent analysis can still inspect historical artifacts without
+    # registering a new plan, reserving starts or re-running the pilot.
+    journal.inspect(ad._index(folder / "runs.jsonl"))
     assert json.loads(journal.manifest.read_bytes()) == old and len(attempts) == 1

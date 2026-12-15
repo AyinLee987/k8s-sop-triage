@@ -6,6 +6,7 @@ import sys
 import pytest
 
 from scripts import holmes_batch as batch
+from triage import traffic_scope
 from triage.batch_journal import Journal
 
 
@@ -47,6 +48,7 @@ def test_larger_target_without_a_budget_increase_and_shorter_resume(lab, cap):
     plan = config(journal)
     assert plan["planned_repeats"] == 3 and plan["max_starts"] == 1
     assert "planned_repeats" not in plan["plan"] and "prior_plan_unknown" not in plan
+    assert "observation_revision" not in plan["plan"]  # No Boutique monitor.
     assert "1/3 planned runs" in summary()
     assert run("--max-starts", "3") == 0
     assert config(journal)["planned_repeats"] == 3 and calls == ["X-r1.json"]
@@ -140,17 +142,86 @@ def test_bad_target_cannot_be_written_or_upgraded_silently(lab, value):
     assert journal.manifest.read_bytes() == corrupt and len(calls) == 1
 
 
-def test_boutique_scope_pinned_without_changing_other_plans(lab, monkeypatch):
+@pytest.mark.parametrize(
+    ("field", "version"),
+    [
+        ("traffic_scope", traffic_scope.CURRENT),
+        ("summary_revision", traffic_scope.SUMMARY_REVISION),
+        ("observation_revision", traffic_scope.OBSERVATION_REVISION),
+    ],
+)
+def test_boutique_scope_pinned_without_changing_other_plans(lab, monkeypatch, field, version):
     run, journal, calls, _ = lab
     monkeypatch.setattr(batch, "load_scenarios", lambda **_: [{"id": "X", "app": "boutique", "answer": {}}])
     assert run() == 0
     saved = config(journal)
-    assert saved["plan"].pop("traffic_scope") == "user-v2"
+    assert saved["plan"].pop(field) == version
     journal.manifest.write_text(json.dumps(saved), encoding="utf8")
     with pytest.raises(SystemExit, match="parameters changed"):
         run("--repeats", "2")
     assert calls == ["X-r1.json"]
     assert config(journal) == saved
+
+
+def test_changed_observation_cannot_retry_or_replace_a_staged_answer(lab, monkeypatch):
+    run, journal, calls, _ = lab
+    monkeypatch.setattr(batch, "load_scenarios", lambda **_: [{"id": "X", "app": "boutique", "answer": {}}])
+    stage = Journal.stage
+
+    def interrupt(*args):
+        stage(*args)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Journal, "stage", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            run("--max-starts", "1")
+    pending = journal.directory / "ready-1.json"
+    original = (journal.manifest.read_bytes(), pending.read_bytes())
+    with monkeypatch.context() as patch:
+        patch.setattr(traffic_scope, "OBSERVATION_REVISION", "other")
+        with pytest.raises(SystemExit, match="parameters changed"):
+            run("--retry-failed", "--max-starts", "2")
+    assert (journal.manifest.read_bytes(), pending.read_bytes()) == original
+    assert run() == 0 and not pending.exists()
+    assert calls == ["X-r1.json"]
+
+
+@pytest.mark.parametrize("version", [None, "other", traffic_scope.OBSERVATION_REVISION])
+def test_boutique_legacy_summary_is_readable_but_adoption_requires_matching_poll_policy(
+    lab, monkeypatch, capsys, version
+):
+    run, journal, calls, _ = lab
+    monkeypatch.setattr(batch, "load_scenarios", lambda **_: [{"id": "X", "app": "boutique", "answer": {}}])
+    folder = journal.directory.parent
+    folder.mkdir(parents=True)
+    stats = {"traffic_scope": traffic_scope.CURRENT, "summary_revision": traffic_scope.SUMMARY_REVISION}
+    if version is not None:
+        stats["observation_revision"] = version
+    row = {
+        "scenario": "X",
+        "repeat": 1,
+        "exit": 0,
+        "wall_s": 1,
+        "tool_calls": 0,
+        "grade": {"auto_correct": False},
+        "answer_file": "results/holmes_batch/unit/X-r1.json",
+        "before": stats,
+    }
+    answer, index = folder / "X-r1.json", folder / "runs.jsonl"
+    answer.write_text(json.dumps({"result": "synthetic", "before": stats}), encoding="utf8")
+    index.write_text(json.dumps(row) + "\n", encoding="utf8")
+    original = (answer.read_bytes(), index.read_bytes())
+    assert run() == 0 and "Historical summary only" in capsys.readouterr().out
+    assert not journal.manifest.exists() and not calls
+    if version == traffic_scope.OBSERVATION_REVISION:
+        assert run("--accept-legacy") == 0
+        assert config(journal)["plan"]["observation_revision"] == version
+    else:
+        with pytest.raises(SystemExit, match="observation revision"):
+            run("--repeats", "2", "--accept-legacy")
+        assert not journal.manifest.exists()
+    assert (answer.read_bytes(), index.read_bytes()) == original and not calls
 
 
 def test_unversioned_boutique_runs_cannot_be_adopted_under_current_scope(lab, monkeypatch):
