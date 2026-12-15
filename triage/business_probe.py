@@ -149,7 +149,8 @@ def run_once(
     if not math.isfinite(timeout) or not 0 < timeout <= 30:
         raise ValueError("timeout must be positive and at most 30 seconds")
 
-    started = time.monotonic()
+    # GetTickCount64 on Windows Python 3.12 can report 0 for a complete checkout.
+    started = time.perf_counter()
     session = "b05e0001" + str(uuid.uuid4())[8:]
     checks = dict.fromkeys(CHECKS, "unknown")
     stage = "initial_cart"
@@ -164,7 +165,7 @@ def run_once(
         # A later missing observation must not erase a proven violation.
         if "fail" in checks.values():
             status = "violation"
-        return ProbeResult(status, stage, checks.copy(), reason, code, round(time.monotonic() - started, 6),
+        return ProbeResult(status, stage, checks.copy(), reason, code, round(time.perf_counter() - started, 6),
                            cart_cents, receipt_cents)
 
     def request(path: str, form: dict | None = None) -> str:

@@ -11,6 +11,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
+from types import SimpleNamespace
 from urllib.parse import parse_qs
 
 import pytest
@@ -85,6 +86,14 @@ def store():
         finally:
             server.shutdown()
             worker.join()
+
+
+def test_duration_preserves_short_successful_run(store, monkeypatch):
+    ticks = iter([4.0, 4.006127])
+    clock = SimpleNamespace(monotonic=lambda: 4.0, perf_counter=lambda: next(ticks))
+    monkeypatch.setattr("triage.business_probe.time", clock)
+    result = run_once(store.url, sandbox=True)
+    assert result.status == "ok" and result.duration_seconds == 0.006127
 
 
 def test_happy_path_isolated_sessions_do_not_use_proxies_or_follow_redirects(store, monkeypatch):
