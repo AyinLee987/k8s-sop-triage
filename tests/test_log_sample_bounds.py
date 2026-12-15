@@ -6,7 +6,7 @@ from statistics import median
 
 import pytest
 
-from experiments.log_sample.bounds import infer
+from triage.matched_bounds import infer
 
 
 def stats(n, s, k, m=None, **extra):

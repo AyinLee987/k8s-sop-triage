@@ -8,12 +8,13 @@ from dataclasses import asdict
 from itertools import combinations
 from types import SimpleNamespace
 
+from triage import matched_bounds as bounds
 from triage import remediate, sample_match
 from triage.kube import KubeResult
 from triage.symptom_scope import MARKER
 from triage.trajectory import observation_events
 
-from . import backend, bounds, policy
+from . import backend, policy
 
 
 def observe(poll, seconds):

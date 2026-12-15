@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 
+from triage import matched_bounds as bounds
 from triage.remediate import CHECKOUT, describe
 from triage.request_sample import completions
 
-from . import bounds, evaluate
+from . import evaluate
 
 
 def _all_matches(world):
