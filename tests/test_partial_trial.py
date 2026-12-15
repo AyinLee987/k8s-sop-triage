@@ -145,3 +145,18 @@ def test_all_mutations_compared_to_untouched_independent_sessions():
     assert swaps["mixed_same"]["same_swaps_batches"] == 2
     assert swaps["mixed_same"]["intact_archive_batches"] == 0
     assert all(x not in repr(report) for x in (spans[0]["span_id"], rs.receipts[0][0][0]))
+
+
+def test_zero_counts_survive_export_when_all_same_origin_swaps_pass():
+    raw, spans, logs = fixture(ORDER, VIEW, VIEW)
+    rs = jt.Responses(raw, logs)
+    report = partial_trial.evaluate(
+        [c["requests"] for c in raw], spans, rs.receipts, rs.references, jt._truth(logs)
+    )
+    swaps = report["swaps"]
+    assert swaps["mixed_same"]["new_batches_after_replay"] == 0
+    assert swaps["both_same"]["wrong_when_strict_stopped"] == 0
+    assert swaps["mixed_different"].keys() == swaps["mixed_same"].keys()
+    assert swaps["both_same"].keys() == swaps["spans_different"].keys()
+    assert report["loss"]["spans+receipts"]["refetches"] == 0
+    assert report["loss"]["spans"].keys() == report["loss"]["spans+frontend"].keys()

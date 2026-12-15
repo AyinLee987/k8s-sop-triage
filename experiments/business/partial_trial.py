@@ -13,6 +13,28 @@ from itertools import combinations
 from triage import http_check, http_partial, http_recovery
 
 _SOURCES = ("spans", "frontend", "receipts")
+_TASK_COUNTS = "correct wrong unscoped gap conflict unresolved"
+_LOSS = _TASK_COUNTS + (
+    " cases strict_batches held_batches premature_reports refetches rows_reread"
+    " recovered_batches also_pass_with_same_incomplete_copy"
+)
+_SWAPS = (
+    _TASK_COUNTS
+    + " cases strict_batches held_batches wrong_when_strict_stopped wrong_after_gate new_wrong_after_gate"
+)
+_MIXED = (
+    "cases strict_batches early_reports read wrong_if_reported_early new_wrong_if_reported_early"
+    " intact_archive_batches same_swaps_batches new_batches_after_replay"
+)
+
+
+def _export(counts, fields):
+    # A zero denominator or an event that never occurred must not make a
+    # field disappear. Keep accidental new counters visible in tests.
+    expected = fields.split()
+    if set(counts).difference(expected):
+        raise ValueError("unexpected trial counter")
+    return {key: counts[key] for key in expected}
 
 
 def _score(tasks, pages, truth):
@@ -91,7 +113,7 @@ def _loss(tasks, pages, truth):
                     totals["recovered_batches"] += 1
                 stale = http_recovery.investigate(tasks, **observed, reread=observed.__getitem__)
                 totals["also_pass_with_same_incomplete_copy"] += int(stale.state == "aligned")
-            result["+".join(missing)] = dict(sorted(totals.items()))
+            result["+".join(missing)] = _export(totals, _LOSS)
     return result
 
 
@@ -157,7 +179,7 @@ def _swaps(tasks, pages, truth):
                     mixed["same_swaps_batches"] += int(replay.state == "aligned")
                     if not full:
                         mixed["new_batches_after_replay"] += int(replay.state == "aligned")
-    return {k: dict(sorted(v.items())) for k, v in sorted(report.items())}
+    return {k: _export(v, _MIXED if k.startswith("mixed_") else _SWAPS) for k, v in sorted(report.items())}
 
 
 def evaluate(tasks, spans, receipts, frontend, truth):
