@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.trajectory_cost import DEFAULT, FILES, sources
+from triage.grading import validate_causes
 from triage.holmes_io import read_response
 from triage.log_window import GUIDE as WINDOW_GUIDE
 from triage.log_window import audit
@@ -21,6 +22,7 @@ GRADES = DEFAULT.parents[1] / "grading" / "v4-learn"
 
 def match(grades, key, files=FILES):
     """Check both historical identifiers. No fuzzy joins or partial coverage."""
+    validate_causes(grades, key)
     matched = {}
     if len(grades) != len(files) or len(key) != len(files):
         raise ValueError("incomplete FL grades")
@@ -43,12 +45,11 @@ def match(grades, key, files=FILES):
             or not isinstance(row["extra"], list)
             or type(row["extra_count"]) is not int
             or len(row["extra"]) != row["extra_count"]
-            or not isinstance(row["causes"], list)
-            or not row["causes"]
         ):
             raise ValueError("invalid FL annotation")
-        fates = [c["fate"] for c in row["causes"]]
-        if not set(fates) <= {"找到", "漏掉", "位置没定", "机制没定"}:
+        ordered = sorted(row["causes"], key=lambda item: int(item["cause"].rsplit("#", 1)[1]))
+        fates = [c.get("fate") for c in ordered]
+        if any(f not in ("找到", "漏掉", "位置没定", "机制没定") for f in fates):
             raise ValueError("unsupported fate")
         matched[name] = {
             "passed": row["pass"],

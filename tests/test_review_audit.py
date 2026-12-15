@@ -25,7 +25,7 @@ def sample():
                 "json_ok": True,
                 "extra": [{"basis": "sensitive text"}] if rep == 2 else [],
                 "extra_count": rep - 1,
-                "causes": [{"fate": "找到"}],
+                "causes": [{"cause": "FL02#1", "fate": "找到"}],
             }
         )
     return grades[::-1], key, names
@@ -75,3 +75,25 @@ def test_bad_mapping_or_unknown_annotation_stops_the_audit(change):
         grades[0]["causes"][0]["fate"] = "unseen"
     with pytest.raises(ValueError):
         audit.match(grades, key, names)
+
+
+@pytest.mark.parametrize("ids", [["FL03#1"], ["FL02#1", "FL02#1"], ["FL02#2"], ["FL02#1", "FL02#2"], []])
+def test_mismatched_cause_coverage_does_not_reach_fate_counts(ids):
+    grades, key, names = sample()
+    grades[0]["causes"] = [{"cause": cid, "fate": "找到"} for cid in ids]
+    with pytest.raises(ValueError):
+        audit.match(grades, key, names)
+
+
+def test_manifest_detects_a_missing_cause_across_every_repeat_and_order_is_by_id():
+    grades, key, names = sample()
+    for link in key.values():
+        link["cause_ids"] = ["FL02#1", "FL02#2"]
+    with pytest.raises(ValueError):
+        audit.match(grades, key, names)
+    for row in grades:
+        row["causes"].insert(0, {"cause": "FL02#2", "fate": "漏掉"})
+        row["pass"] = False
+    result = audit.match(grades, key, names)
+    assert [result[name]["fates"] for name in names] == [["找到", "漏掉"]] * 2
+    assert grades[0]["causes"][0]["cause"] == "FL02#2"
