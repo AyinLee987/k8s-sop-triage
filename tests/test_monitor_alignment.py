@@ -26,8 +26,8 @@ def order(i, second=55, **changes):
     return ok(i, ms=201, timestamp=f"2026-01-01T00:00:{second:02d}Z", **changes)
 
 
-def example(*pages):
-    body = text([order(1), order(2), order(3)])
+def example(*pages, observed=None):
+    body = text([order(1), order(2), order(3)] if observed is None else observed)
     lc = SimpleNamespace(_run=lambda *_: KubeResult(True, body))
     before = remediate.observe(lc, START, min_seconds=0, max_seconds=0)
     before["seconds"] = 165
@@ -37,6 +37,35 @@ def example(*pages):
         0, {"role": "user", "content": MARKER + remediate.describe(before, checkout=True)}
     )
     return record
+
+
+@pytest.mark.parametrize(
+    ("times", "current", "historical"),
+    [([10, 300], 155, 300), ([199, 202], 200.5, 202), ([12, 99.5, 204], 99.5, 100)],
+)
+def test_median_matches_the_recorded_summary_version(times, current, historical):
+    orders = [ok(i, ms=ms) for i, ms in enumerate(reversed(times))]
+    raw = example(orders, observed=orders)
+    assert raw["before"]["checkout_p50_ms"] == current
+    for legacy, expected in ((False, current), (True, historical)):
+        if legacy:
+            before = raw["before"]
+            del before["summary_revision"], before["traffic_scope"]
+            before["checkout_p50_ms"] = historical
+            raw["messages"][0]["content"] = MARKER + remediate.describe(before, checkout=True)
+        result = monitor_alignment.analyze(raw)
+        assert result["monitor"]["order_upper_median_ms"] == expected
+        for group in ("nominal", "visible"):
+            summary = result[group]
+            assert summary["order_upper_median_ms"] == expected
+            assert summary["order_median_agrees"] and summary["order_counts_agree"]
+
+
+def test_matching_only_the_upper_value_does_not_verify_a_modern_pair():
+    raw = example([ok(1, ms=10), ok(2, ms=155)], observed=[ok(1, ms=10), ok(2, ms=300)])
+    nominal = monitor_alignment.analyze(raw)["nominal"]
+    assert nominal["order_upper_median_ms"] == 82.5
+    assert not nominal["order_median_agrees"] and not nominal["order_counts_agree"]
 
 
 def test_aligned_median_and_acknowledged_residuals_keep_time_out_of_reviewer():
@@ -115,6 +144,8 @@ def test_nominal_membership_not_enough_for_matching_aggregate_or_claiming_all_or
         {"checkout_failed": 1},
         {"card_rejected": True},
         {"observation_error": "failed"},
+        {"summary_revision": "future"},
+        {"traffic_scope": "future"},
     ],
 )
 def test_reject_ambiguous_or_non_delayed_branch_and_changed_measurement(delta):
@@ -132,7 +163,9 @@ def test_abstains_outside_trusted_legacy_pilot(change):
     assert monitor_alignment.analyze({**raw, **change}) == {"state": "abstain"}
 
 
-def test_cli_single_run_has_no_private_strings_and_refuses_overwrite_or_incomplete_batch(tmp_path, monkeypatch):
+def test_cli_single_run_has_no_private_strings_and_refuses_overwrite_or_incomplete_batch(
+    tmp_path, monkeypatch
+):
     monkeypatch.setattr(cli, "DEFAULT", tmp_path)
     path = tmp_path / "FL10-r2.json"
     raw = example([order(1), order(2)], ["no logs"])

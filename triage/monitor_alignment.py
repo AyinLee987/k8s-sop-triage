@@ -5,8 +5,15 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import dataclass
+from statistics import median, median_high
 
-from triage import population, population_ranks, sample_match, symptom_scope
+from triage import (
+    population,
+    population_ranks,
+    sample_match,
+    symptom_scope,
+    traffic_scope,
+)
 from triage.frontend_failures import _ns
 from triage.request_sample import category
 from triage.trajectory import observation_events
@@ -40,6 +47,7 @@ def _read_window(record):
         or "observed" in record
         or not isinstance(before, dict)
         or before.get("observation_error")
+        or traffic_scope.recorded_scope(record) not in (None, traffic_scope.CURRENT)
         or type(before.get("seconds")) is not int
         or before["seconds"] < 165
         or not isinstance(before.get("since"), str)
@@ -74,21 +82,23 @@ def _read_window(record):
     return start, stats, checkout, ranks
 
 
-def _slice(rows, stats, checkout, ranks):
+def _slice(rows, stats, checkout, ranks, *, legacy):
     """Coverage and lower bound for this hypothetical set of visible requests."""
     tally = Counter((r.group, r.ms) for r in rows)
     compared = population._summary(tally, stats, checkout, ranks)
     orders = [r for r in rows if r.order]
-    x = sorted(r.ms for r in orders)
+    x = [r.ms for r in orders]
     k = len(x)
-    median_ok = None
-    if k and k == stats["orders"]:
-        # These FL captures used a rounded upper median. Do not substitute the
-        # current two-center estimator for a historical run.
-        median_ok = round(x[k // 2]) == ranks["checkout_p50_ms"]
+    # Match the estimator actually shown to the model, even for fractional ms.
+    measured = None
+    if k:
+        measured = round(median_high(x)) if legacy else median(x)
+        if isinstance(measured, float) and measured.is_integer():
+            measured = int(measured)
     failed = sum(r.group == "order_5xx" for r in orders)
     slow = sum(r.ms >= 180 for r in orders)
     counted = k == stats["orders"] and k > 0
+    median_ok = measured == ranks["checkout_p50_ms"] if counted else None
     return {
         "seen": len(rows),
         "orders": k,
@@ -96,7 +106,8 @@ def _slice(rows, stats, checkout, ranks):
         "slow_orders": slow,
         "http_5xx": sum(r.group.endswith("5xx") for r in rows),
         "unmatched_min": compared["unmatched_min"],
-        "order_upper_median_ms": round(x[k // 2]) if k else None,
+        # Keep the historical key read by the CLI for both templates.
+        "order_upper_median_ms": measured,
         "order_median_agrees": median_ok,
         "order_counts_agree": bool(
             counted and median_ok and failed == stats["failed"] and not compared["unmatched_min"]
@@ -105,14 +116,14 @@ def _slice(rows, stats, checkout, ranks):
     }
 
 
-def _sensitivity(rows, stats, checkout, ranks, width, slack):
+def _sensitivity(rows, stats, checkout, ranks, width, slack, *, legacy):
     pairs = [(r.target, r.offset) for r in rows]
     groups = [partition(r.offset, width, slack) for r in rows]
     possible = [r for r, g in zip(rows, groups) if g in ("interior", "boundary")]
     core = [r for r, g in zip(rows, groups) if g == "interior"]
     assignment = assess(pairs, width, slack)
-    outer = _slice(possible, stats, checkout, ranks)
-    inner = _slice(core, stats, checkout, ranks)
+    outer = _slice(possible, stats, checkout, ranks, legacy=legacy)
+    inner = _slice(core, stats, checkout, ranks, legacy=legacy)
     outside = assignment["early"] + assignment["late"]
     # No double-counting: first remove requests incompatible with the widest
     # allowed time interval, then apply the count/rank checks to the remainder.
@@ -132,6 +143,8 @@ def analyze(record):
     if window is None or (events := observation_events(record)) is None:
         return {"state": "abstain"}
     start, stats, checkout, ranks = window
+    # _read_window checks the exact rendered template via sample_match._measurement.
+    legacy = "summary_revision" not in record["before"]
     seen, pages = sample_match._collect(record, events)
     rows = [
         _Observed(target, item.end - start, group, item.ms, call, pages[call]["visible_from"])
@@ -165,8 +178,8 @@ def analyze(record):
             **{k: stats[k] for k in ("seconds", "requests", "orders", "slow", "failed", "http_5xx")},
             "order_upper_median_ms": ranks["checkout_p50_ms"],
         },
-        "visible": _slice(rows, stats, checkout, ranks),
-        "nominal": _slice(inside, stats, checkout, ranks),
-        "sensitivity": [_sensitivity(rows, stats, checkout, ranks, width, s) for s in SLACKS],
+        "visible": _slice(rows, stats, checkout, ranks, legacy=legacy),
+        "nominal": _slice(inside, stats, checkout, ranks, legacy=legacy),
+        "sensitivity": [_sensitivity(rows, stats, checkout, ranks, width, s, legacy=legacy) for s in SLACKS],
         "calls": calls,
     }
