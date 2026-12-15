@@ -6,6 +6,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 
+from triage import tool_evidence
 from triage.card_refusal import reason_matches, within_request
 from triage.frontend_events import ambiguous_ids, app_source, error_level
 from triage.holmes_io import history, parse_object
@@ -69,7 +70,11 @@ def _sources(record, events, services):
             or any(args.get(k) for k in ("previous", "previous_logs", "all_containers"))
         ):
             continue
-        body, footer = split_output(_log_body(responses[cid]))
+        text = responses[cid]
+        visible = _log_body(text)
+        if tool_evidence.problem(calls[event["call"] - 1], args, text, visible):
+            continue
+        body, footer = split_output(visible)
         if footer:
             # An explicitly different or ambiguous tool target overrides the request echo.
             lines = footer.splitlines()

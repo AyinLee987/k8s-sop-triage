@@ -12,7 +12,7 @@ import json
 import re
 from collections import Counter, defaultdict
 
-from triage import confidence
+from triage import confidence, tool_evidence
 from triage.boutique import MECHANISMS, SERVICES
 from triage.frontend_failures import evidence as frontend_evidence
 from triage.holmes_io import (
@@ -22,7 +22,7 @@ from triage.holmes_io import (
     outcome_problem,
     terminal_problem,
 )
-from triage.log_preview import log_signals, split_output
+from triage.log_preview import FOOTER, log_signals, split_output
 
 SERVICE = re.compile(r"(?<![\w-])(" + "|".join(sorted(SERVICES)) + r")(?![a-z0-9_])", re.IGNORECASE | re.ASCII)
 TOOLS = {
@@ -163,10 +163,15 @@ def _arguments(call):
     return raw if isinstance(raw, dict) else None
 
 
+def _query_order(event):
+    """Prefer the first dispatched follow-up, then the earliest visible reply within its batch."""
+    return event["turn"], event["visible_from"], event["call"]
+
+
 def _retry_controls(events, log_args):
     """Compare raw parameters locally. Never export the parameter values, signatures or clock times."""
     successes = defaultdict(list)
-    for call in sorted(log_args, key=lambda c: (events[c - 1]["turn"], c)):
+    for call in sorted(log_args, key=lambda c: _query_order(events[c - 1])):
         ev = events[call - 1]
         if ev["status"] == "success" and ev.get("target") and ev["boutique"]:
             signature = json.dumps(log_args[call], sort_keys=True)
@@ -204,13 +209,32 @@ def _log_body(content):
     return body
 
 
-def _busy_sidecar(params, lines):
+def _busy_sidecar(params, lines, footer):
     """A substring in a mixed Pod log, query footer or a negative status is insufficient."""
     selectors = [params[k] for k in ("container_name", "container") if params.get(k) not in ("", None)]
     if not selectors or any(name != "log-shipper" for name in selectors):
         return False
     if any(params.get(k) for k in ("previous", "previous_logs", "all_containers")):
         return False
+    if FOOTER.search(lines) or "LOG QUERY METADATA" in lines:
+        return False
+    if footer:
+        labels = {
+            "Pod": params.get("pod_name"),
+            "Namespace": params.get("namespace"),
+            "Container": "log-shipper",
+            "Container Name": "log-shipper",
+        }
+        for key in ("Pod", "Namespace"):
+            if footer.splitlines().count(f"- {key}: {labels[key]}") != 1:
+                return False
+        allowed = {f"- {key}: {value}" for key, value in labels.items()}
+        if any(
+            line not in allowed and re.match(r"^\s*[-*]?\s*(?:pods?|namespaces?|containers?|log\s*source)\b", line, re.I)
+            for line in footer.splitlines()
+        ):
+            return False
+    seen = False
     for line in lines.splitlines():
         if "collector busy" not in line.lower():
             continue
@@ -222,10 +246,16 @@ def _busy_sidecar(params, lines):
                 return False
             if any(item.get(k, "log-shipper") != "log-shipper" for k in ("container_name", "container")):
                 return False
+            for key in ("namespace", "pod", "pod_name"):
+                if key in item and item[key] != params.get("namespace" if key == "namespace" else "pod_name"):
+                    return False
+            if "message" in item and "msg" in item and item["message"] != item["msg"]:
+                return False
             msg = item.get("message", item.get("msg"))
         if not isinstance(msg, str) or msg.strip().lower() != "collector busy":
             return False
-    return True
+        seen = True
+    return seen
 
 
 def _features(event, params, content, pod_ids):
@@ -259,12 +289,12 @@ def _features(event, params, content, pod_ids):
             if match and (count := _integer(match[1].replace(",", ""), 1)):
                 event["before_zero_match"] = count
         if event["status"] == "success":
-            lines, _ = split_output(body)
+            lines, footer = split_output(body)
             if not lines.strip():
                 event["missing_log_body"] = True
             event["signals"] = log_signals(lines)
             if "collector_busy" in event["signals"]:
-                event["sidecar_log"] = _busy_sidecar(params, lines)
+                event["sidecar_log"] = _busy_sidecar(params, lines, footer)
 
 
 def normalize(record, pod_ids=None):
@@ -272,15 +302,15 @@ def normalize(record, pod_ids=None):
     return _normalize(record, pod_ids, {}, {})
 
 
-def observation_events(record, *, log_args=None):
+def observation_events(record, *, log_args=None, conflicts=None):
     """Keep linked observations even with a malformed diagnosis, never with a failed run."""
     if not isinstance(record, dict) or record.get("record_only") or _final_report(record)[1] in _RUN_FAILURES:
         return None
-    _, events, linked = _normalize(record, None, log_args if log_args is not None else {}, {})
+    _, events, linked = _normalize(record, None, log_args if log_args is not None else {}, {}, conflicts=conflicts)
     return events if linked else None
 
 
-def _normalize(record, pod_ids, log_args, coverage):
+def _normalize(record, pod_ids, log_args, coverage, *, conflicts=None):
     """Keep query parameters local to the caller, never in the exported event list."""
     messages = history(record) or []
     if not messages and "messages" in record and "conversation_history" in record:
@@ -344,6 +374,16 @@ def _normalize(record, pod_ids, log_args, coverage):
         event.update(turn=sent, visible_from=returned + 1)
         params = _arguments(request)
         _features(event, params or {}, msg["content"], pod_ids)
+        if (
+            conflicts is not None
+            and tool in ("fetch_pod_logs", "boutique_pod_metrics")
+            and event["status"] in ("success", "no_data")
+        ):
+            problem = tool_evidence.problem(
+                call, params, msg["content"], _log_body(msg["content"]), compare_archive=True
+            )
+            if problem or params is None:
+                conflicts[index] = problem or "arguments"
         if (
             event["status"] == "unknown"
             or returned >= turn
@@ -586,7 +626,8 @@ def review(record):
     pod_ids = {}
     log_args = {}
     coverage = {}
-    turns, events, linked = _normalize(record, pod_ids, log_args, coverage)
+    conflicts = {}
+    turns, events, linked = _normalize(record, pod_ids, log_args, coverage, conflicts=conflicts)
     sources = {call: _log_source(args) for call, args in log_args.items()}
     report, issue = _final_report(record)
     findings, claims = [], []
@@ -594,6 +635,8 @@ def review(record):
 
     def flag(code, claim=None, refs=(), action="check", service=None):
         refs = sorted({e["call"] for e in refs})
+        if action in ("qualify", "reopen") and any(call in conflicts for call in refs):
+            action = "check"
         findings.append({"code": code, "claim": claim, "calls": refs, "action": action, "service": service})
 
     if not linked:
@@ -626,12 +669,13 @@ def review(record):
         if e.get("service"):
             logs[e["service"]].append(e)
     for queries in logs.values():
+        ordered = sorted(queries, key=_query_order)
         for e in queries:
             if e["status"] in ("error", "no_data"):
                 e["follow_up"] = next(
                     (
                         q["call"]
-                        for q in sorted(queries, key=lambda q: q["turn"])
+                        for q in ordered
                         if e.get("target") and sources[q["call"]] == sources[e["call"]]
                         and q["turn"] >= e["visible_from"]
                         and q["status"] == "success"
@@ -690,7 +734,9 @@ def review(record):
                             and _log_only_exclusion(value, claim["services"])
                             and len(attempts) == len(scoped)
                             and len({sources[e["call"]] for e in attempts}) == 1
-                            and len({e["turn"] for e in attempts}) >= 2
+                            # Two dispatch turns may still precede both returns. Require a
+                            # later decision that could already see an empty response.
+                            and min(e["visible_from"] for e in attempts) <= max(e["turn"] for e in attempts)
                         )
                         action = "reopen" if unsupported else "check"
                         flag("empty_logs_exclusion", cid, attempts if unsupported else q, action, svc)

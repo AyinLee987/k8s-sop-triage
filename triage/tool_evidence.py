@@ -1,0 +1,103 @@
+"""Link a Holmes reply to the actual query before citing it. Never expose raw labels."""
+
+from __future__ import annotations
+
+import json
+
+from triage.holmes_io import _same_json, parse_object, reported_error
+
+_ECHO = "Params used for the tool call: "
+_END = ". The tool call output follows on the next line.\n"
+_META = "tool_call_metadata="
+# Optional nulls dropped in the rendered arguments of the recorded Kubernetes tools.
+_DROPPED_NULLS = {
+    "kubernetes_tabular_query": ("field_selector", "filter_pattern", "label_selector"),
+    "kubernetes_jq_query": ("field_selector", "label_selector", "namespace"),
+    "kubernetes_count": ("field_selector", "label_selector"),
+}
+
+
+def parameters_match(name, sent, saved):
+    if not isinstance(sent, dict) or not isinstance(saved, dict):
+        return False
+    # The recorded fetch_pod_logs serializer can fill an omitted exclude_filter with null.
+    if name == "fetch_pod_logs" and "exclude_filter" not in sent and saved.get("exclude_filter") is None:
+        saved = {k: v for k, v in saved.items() if k != "exclude_filter"}
+    if omitted := _DROPPED_NULLS.get(name):
+        sent = {k: v for k, v in sent.items() if k not in omitted or k in saved or v is not None}
+    try:
+        return _same_json(sent, saved)
+    except (UnicodeEncodeError, RecursionError):
+        return False
+
+
+def result_problem(tool, params):
+    """Only used with success/no_data candidates. A legitimate failed query stays in the trace."""
+    result = tool.get("result")
+    if not isinstance(result, dict):
+        return "status"
+    for entry in (tool, result):
+        code = entry.get("return_code")
+        if reported_error(entry.get("error")) or (code is not None and (type(code) is not int or code != 0)):
+            return "status"
+    if "params" in result and not parameters_match(tool.get("tool_name"), params, result["params"]):
+        return "saved_parameters"
+    return None
+
+
+def unpack(text, params, cid, name, *, require_echo=False):
+    """Read only an initial header. Return (issue, visible body), never a replacement from archive."""
+    if not isinstance(text, str):
+        return "header", None
+    text = text.replace("\r\n", "\n")
+    try:
+        if text.startswith(_ECHO):
+            _, stop = json.JSONDecoder().raw_decode(text, len(_ECHO))
+            echoed = parse_object(text[len(_ECHO) : stop])
+            if not text.startswith(_END + _META, stop):
+                return "header", None
+            if not parameters_match(name, params, echoed):
+                return "echo_parameters", None
+            text = text[stop + len(_END) :]
+        elif require_echo:
+            return "header", None
+        elif not text.startswith(_META):
+            # A bare legacy body is allowed. A malformed wrapper is not a legacy body.
+            if text.lstrip().startswith(("Params used for the tool call", "tool_call_metadata")):
+                return "header", None
+            return None, text
+        _, stop = json.JSONDecoder().raw_decode(text, len(_META))
+        meta = parse_object(text[len(_META) : stop])
+        if meta.get("tool_call_id") != cid:
+            return "return_id", None
+        if meta.get("tool_name") != name:
+            return "return_tool", None
+        if meta.keys() != {"tool_name", "tool_call_id"}:
+            return "header", None
+        body = text[stop:]
+        if body.lstrip().startswith((_META, _ECHO)):
+            return "header", None
+        return None, body
+    except (RecursionError, ValueError):
+        return "header", None
+
+
+def envelope(text, payload, params, cid, tool_name):
+    issue, body = unpack(text, params, cid, tool_name)
+    return not issue and body.strip() == payload.replace("\r\n", "\n")
+
+
+def problem(tool, params, reply, payload, *, compare_archive=False):
+    """Explain a source conflict in a structurally linked call, keeping chronology independent."""
+    if issue := result_problem(tool, params):
+        return issue
+    issue, body = unpack(reply, params, tool["tool_call_id"], tool["tool_name"])
+    if issue:
+        return issue
+    if body.strip() != payload.replace("\r\n", "\n"):
+        return "visible_body"
+    if compare_archive and "data" in tool["result"]:
+        saved = tool["result"]["data"]
+        if not isinstance(saved, str) or saved.replace("\r\n", "\n").strip() != body.strip():
+            return "saved_body"
+    return None

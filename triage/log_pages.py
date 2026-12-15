@@ -6,8 +6,10 @@ import json
 import re
 
 from triage.frontend_failures import visible_log_pages
-from triage.holmes_io import history, parse_object, reported_error
+from triage.holmes_io import history, parse_object
 from triage.log_time import NS, timestamp_ns
+from triage.tool_evidence import envelope as _envelope
+from triage.tool_evidence import result_problem
 from triage.trajectory import _current_app, _integer, observation_events
 
 _COUNT = r"([1-9][0-9]{0,11}|[1-9][0-9]{0,2}(?:,[0-9]{3}){1,3})"
@@ -16,43 +18,6 @@ _DISPLAY = re.compile(
     rf"Display: Showing (?:all {_COUNT} (?:filtered )?logs|"
     rf"latest {_COUNT} of {_COUNT} (?:filtered )?logs \({_COUNT} omitted\))"
 )
-
-
-def _envelope(text, payload, params, cid, tool_name):
-    """Do not extract facts from parameter echoes or arbitrary prose before a JSON line."""
-    if text.strip() == payload:
-        return True
-    echo = "Params used for the tool call: "
-    end = ". The tool call output follows on the next line.\n"
-    meta = "tool_call_metadata="
-    text = text.replace("\r\n", "\n")
-    try:
-        if text.startswith(echo):
-            _, stop = json.JSONDecoder().raw_decode(text, len(echo))
-            supplied = parse_object(text[len(echo) : stop])
-            if tool_name == "kubernetes_tabular_query":
-                # Holmes drops null optional selectors from the rendered parameter echo.
-                params = {
-                    key: value
-                    for key, value in params.items()
-                    if key in supplied
-                    or value is not None
-                    or key not in ("field_selector", "filter_pattern", "label_selector")
-                }
-            if json.dumps(supplied, sort_keys=True, allow_nan=False) != json.dumps(
-                params, sort_keys=True, allow_nan=False
-            ) or not text.startswith(end, stop):
-                return False
-            text = text[stop + len(end) :]
-        if not text.startswith(meta):
-            return False
-        _, stop = json.JSONDecoder().raw_decode(text, len(meta))
-        return parse_object(text[len(meta) : stop]) == {
-            "tool_name": tool_name,
-            "tool_call_id": cid,
-        } and text[stop:].strip() == payload.replace("\r\n", "\n")
-    except (ValueError, RecursionError):
-        return False
 
 
 def _counts(args, body, footer):
@@ -107,11 +72,11 @@ def _source(footer, params):
     return True
 
 
-def reviewed_events(record, trace, params):
-    """Recompute page identities and their visibility before citing a completed trace."""
-    if trace.get("state") not in ("review", "no_flags"):
+def reviewed_events(record, trace, params, *, conflicts=None, allow_abstain=False):
+    """Recompute page identities and visibility. Only source diagnostics may outlive a malformed report."""
+    if trace.get("state") not in ("review", "no_flags") and not (allow_abstain and trace.get("state") == "abstain"):
         return None
-    events = observation_events(record, log_args=params)
+    events = observation_events(record, log_args=params, conflicts=conflicts)
     reported = trace.get("events")
     if not events or not isinstance(reported, list) or len(events) != len(reported):
         return None
@@ -253,8 +218,7 @@ def _frontend_scope(body, params):
 
 def linked_output(tool, params, reply, payload, tool_name):
     return (
-        not reported_error(tool.get("error"))
-        and not reported_error(tool["result"].get("error"))
+        not result_problem(tool, params)
         and _envelope(reply, payload, params, tool["tool_call_id"], tool_name)
     )
 
@@ -262,10 +226,8 @@ def linked_output(tool, params, reply, payload, tool_name):
 def archived_output(tool, body, footer, params):
     """For edits based on cross-page evidence require the saved payload as well as the visible message."""
     result = tool["result"]
-    for entry in (tool, result):
-        code = entry.get("return_code")
-        if reported_error(entry.get("error")) or (code is not None and (type(code) is not int or code != 0)):
-            return False
+    if result_problem(tool, params):
+        return False
     try:
         return result.get("data") == body + footer and json.dumps(
             result.get("params", params), sort_keys=True, allow_nan=False

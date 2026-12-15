@@ -7,6 +7,7 @@ from triage import (
     log_stages,
     monitor_alignment,
     population,
+    reply_review,
     review_notes,
     visible_claims,
     visible_failures,
@@ -387,6 +388,22 @@ def _audit(raw):
 def extend(raw, trace, findings, *, include_audit=False):
     """Only pass locally generated labels, numbers and fixed suggestions to the offline page."""
     notes = review_notes.collect(raw, trace)
+    if data := notes["replies"]:
+        for row in data["rows"]:
+            findings.append(
+                _item(
+                    "tool_reply",
+                    row["visible_from"],
+                    reply_review.REASONS[row["reason"]],
+                    [
+                        _card(
+                            row["call"],
+                            "待核对的回包",
+                            f"第 {row['turn']} 轮发出，第 {row['visible_from']} 轮可见。",
+                        )
+                    ],
+                )
+            )
     if data := notes["arguments"]:
         for row in data["rows"]:
             issue = next(

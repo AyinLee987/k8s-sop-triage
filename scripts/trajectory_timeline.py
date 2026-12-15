@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.review_worker import validate_trace
 from scripts.trajectory_cost import DEFAULT, sources
-from triage import timeline_notes
+from triage import reply_review, timeline_notes
 from triage.holmes_io import read_response
 from triage.log_window import GUIDE as WINDOW_GUIDE
 from triage.log_window import audit
@@ -42,7 +42,10 @@ def collect(src, *, include_audit=False):
         row["empty"] = timeline_notes.extend(raw, trace, row["findings"], include_audit=include_audit)
         row["window_state"] = windows["state"]
         rows.append(row)
-    return {"runs": rows, "guide": {**GUIDE, **WINDOW_GUIDE, **timeline_notes.GUIDE}, "audit": include_audit}
+    guide = {**GUIDE, **WINDOW_GUIDE, **timeline_notes.GUIDE}
+    if any(item["code"] == "tool_reply" for row in rows for item in row["findings"]):
+        guide["tool_reply"] = (reply_review.TITLE, reply_review.ADVICE)
+    return {"runs": rows, "guide": guide, "audit": include_audit}
 
 
 def render(data):

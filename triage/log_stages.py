@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import re
 
 from triage.boutique import SERVICES
-from triage.holmes_io import history, parse_object, reported_error
+from triage.holmes_io import history
 from triage.log_preview import split_output
 from triage.log_window import _ns
+from triage.tool_evidence import result_problem, unpack
 from triage.trajectory import observation_events
 
 _BAR = "=" * 80
@@ -16,9 +16,6 @@ _FIELDS = {"namespace", "pod_name", "filter", "exclude_filter", "start_time", "e
 _COUNT = r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3}){0,3})"
 _STAGE = {"source": "输入", "include": "包含", "exclude": "排除", "time": "时间窗"}
 _TOOL = "fetch_pod_logs"
-_ECHO = "Params used for the tool call: "
-_END = ". The tool call output follows on the next line.\n"
-_META = "tool_call_metadata="
 
 
 def bounds(total, matched, excluded, *, include, exclude, window, identical):
@@ -191,20 +188,10 @@ def parse_page(params, text):
 
 def _visible(content, params, cid):
     """Keep the echoes distinct from the actual query metadata."""
-    if not isinstance(content, str) or not content.startswith(_ECHO) or len(content) > 65536:
+    if not isinstance(content, str) or len(content) > 65536:
         return None
-    try:
-        _, stop = json.JSONDecoder().raw_decode(content, len(_ECHO))
-        echo = parse_object(content[len(_ECHO) : stop])
-        if echo != params or not _scope(echo) or not content.startswith(_END + _META, stop):
-            return None
-        start = stop + len(_END + _META)
-        _, stop = json.JSONDecoder().raw_decode(content, start)
-        if parse_object(content[start:stop]) != {"tool_name": _TOOL, "tool_call_id": cid}:
-            return None
-        return parse_page(params, content[stop:])
-    except (ValueError, RecursionError):
-        return None
+    issue, body = unpack(content, params, cid, _TOOL, require_echo=True)
+    return None if issue else parse_page(params, body)
 
 
 def inspect(record, trace):
@@ -241,7 +228,7 @@ def inspect(record, trace):
             or not event.get("boutique")
             or params != result.get("params")
             or not _scope(result["params"])
-            or reported_error(result.get("error"))
+            or result_problem(call, params)
             or replies[cid].get("name") != _TOOL
         ):
             continue

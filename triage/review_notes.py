@@ -20,12 +20,14 @@ from triage import (
     population,
     recommendation_review,
     redirect_review,
+    reply_review,
     reported_series,
     symptom_scope,
 )
 from triage.frontend_failures import evidence
 
 RENDER = {
+    "replies": reply_review.markdown,
     "scope": symptom_scope.markdown,
     "timing": failure_timing.markdown,
     "population": population.markdown,
@@ -52,6 +54,7 @@ RENDER = {
 def collect(raw, trace):
     scope = symptom_scope.inspect(raw, trace, evidence(raw, trace["events"]))
     return {
+        "replies": reply_review.inspect(raw, trace),
         "scope": scope if scope["measurement"] else None,
         "timing": failure_timing.inspect(raw, trace, scope),
         "population": population.inspect(raw, trace),
