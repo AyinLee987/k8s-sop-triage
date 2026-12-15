@@ -1,13 +1,13 @@
 """Disposable process group for the three upstream services and simulated dependencies."""
-from contextlib import ExitStack, contextmanager
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import time
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
 
 from .upstream import CART, CHECKOUT, FRONTEND, local_only
 
@@ -15,15 +15,20 @@ EXE = ".exe" if os.name == "nt" else ""
 
 
 def build(root: Path, *, timed=False, post_order=False, receipts=False, cart_trial=False,
-          refusal_gate=False, journey=False):
+          refusal_gate=False, journey=False, trace_journey=False):
     if sum((bool(timed), bool(post_order), bool(cart_trial), bool(refusal_gate), bool(journey))) > 1:
         raise ValueError("use one checkout overlay per sandbox")
     if receipts and not post_order:
         raise ValueError("receipt capture requires the post-order overlay")
     local_only(root)
+    if trace_journey:
+        if journey != "as_is":
+            raise ValueError("HTTP tracing requires the unmodified checkout variant")
+        from .rpc_capture import build_sink
+        build_sink(root, test=True)
     if journey:
         from .journey import install
-        install(root, journey)
+        install(root, journey, grade_spans=trace_journey)
     if refusal_gate:
         from .refusal import install
         install(root)
@@ -48,7 +53,7 @@ def build(root: Path, *, timed=False, post_order=False, receipts=False, cart_tri
     )
 
 
-def offline_build(root: Path, *, post_order=False, receipts=False, cart_trial=False, refusal_gate=False, journey=False):
+def offline_build(root: Path, *, post_order=False, receipts=False, cart_trial=False, refusal_gate=False, journey=False, trace_journey=False):
     """Isolate the toolchain environment and keep build logs out of the JSON report."""
     config = root / "NuGet.Config"
     config.write_text(
@@ -93,8 +98,10 @@ def offline_build(root: Path, *, post_order=False, receipts=False, cart_trial=Fa
         "from experiments.business.runtime import build; from pathlib import Path; import json, sys; "
         "build(Path(sys.argv[1]), **json.loads(sys.argv[2]))"
     )
-    options = dict(post_order=post_order, receipts=receipts, cart_trial=cart_trial, refusal_gate=refusal_gate,
-                   journey=journey)
+    options = {
+        "post_order": post_order, "receipts": receipts, "cart_trial": cart_trial,
+        "refusal_gate": refusal_gate, "journey": journey, "trace_journey": trace_journey,
+    }
     proc = subprocess.run(
         [sys.executable, "-B", "-c", code, str(root), json.dumps(options)],
         cwd=Path(__file__).resolve().parents[2],
@@ -134,7 +141,10 @@ def _start(stack, log, cwd, args, env, marker):
 
 
 @contextmanager
-def services(root: Path, control: Path, events: Path, *, amounts: bool = False, timed: bool = False, traced: bool = False):
+def services(root: Path, control: Path, events: Path, *, amounts: bool = False, timed: bool = False,
+             traced: bool = False, trace_journey: bool = False):
+    if traced and trace_journey:
+        raise ValueError("choose one span projection per sandbox")
     if amounts and timed:
         raise ValueError("use one measurement mode per sandbox")
     # Never inherit cloud credentials, Redis / SQL configuration, HTTP proxies or cluster addresses.
@@ -152,9 +162,10 @@ def services(root: Path, control: Path, events: Path, *, amounts: bool = False, 
         deps = "CART CURRENCY PRODUCT_CATALOG SHIPPING EMAIL PAYMENT AD RECOMMENDATION SHOPPING_ASSISTANT"
         links = {f"{name}_SERVICE_ADDR": fake for name in deps.split()}
         front_trace, checkout_trace = {}, {}
-        if traced:
+        if traced or trace_journey:
+            mode = ["--http"] if trace_journey else []
             address = _start(stack, root / "rpcsink.log", root,
-                             [root / ("rpcsink" + EXE), root / "spans.jsonl"], base, "ready ")
+                             [root / ("rpcsink" + EXE), root / "spans.jsonl", *mode], base, "ready ")
             trace = {"ENABLE_TRACING": "1", "COLLECTOR_SERVICE_ADDR": address, "OTEL_BSP_SCHEDULE_DELAY": "80"}
             front_trace = {**trace, "OTEL_SERVICE_NAME": "frontend"}
             checkout_trace = {**trace, "OTEL_SERVICE_NAME": "checkoutservice"}

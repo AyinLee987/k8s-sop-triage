@@ -30,7 +30,7 @@ ARMS = {
 }
 
 
-def install(root, variant):
+def install(root, variant, *, grade_spans=False):
     """Add the test double and, optionally, a check in the disposable checkout service."""
     if variant not in ("as_is", "reject_empty"):
         raise ValueError("unknown loopback variant")
@@ -43,6 +43,19 @@ def install(root, variant):
         or target.read_bytes() != (overlay / "fixture.go").read_bytes()
     ):
         raise ValueError("expected a fresh local lab")
+    if grade_spans:
+        # The two observations are independent inputs to two linkers.
+        # Only the evaluator can use session membership and the server span key.
+        frontend = root / upstream.FRONTEND
+        shutil.copyfile(overlay / "journey_span.go", frontend / "journey_span.go")
+        new_id = "requestID, _ := uuid.NewRandom()"
+        upstream._replace(
+            frontend / "middleware.go",
+            new_id,
+            new_id + '\n\tw.Header().Set("X-Boutique-Lab-Request", requestID.String())',
+        )
+        marker = '"http.req.id":     requestID.String(),'
+        upstream._replace(frontend / "middleware.go", marker, marker + '\n\t\t"lab.span": journeySpan(ctx),')
     if variant == "reject_empty":
         anchor = "orderItems, err := cs.prepOrderItems(ctx, cartItems, userCurrency)"
         upstream._replace(
@@ -52,7 +65,11 @@ def install(root, variant):
         )
     for name in ("guard.go", "journey_gate.go", "journey_gate_test.go"):
         shutil.copyfile(overlay / name, fixture / name)
-    upstream._replace(target, "sessions map[string]int", "sessions map[string]int\n\tjourney map[string]string")
+    upstream._replace(
+        target,
+        "sessions map[string]int",
+        "sessions map[string]int\n\tjourney map[string]string\n\tburst *journeyBurst",
+    )
     upstream._replace(
         target,
         "srv := grpc.NewServer()",
@@ -79,7 +96,7 @@ def _prepare(source, root):
         (root / name).write_bytes(content)
 
 
-def _client(root, python, origin, session, task, stop):
+def _client(root, python, origin, session, task, stop, *, trace=False):
     host, port = _target(origin, True)
     if host != "127.0.0.1" or port < 1024:
         raise ValueError("expected a temporary loopback frontend")
@@ -91,9 +108,9 @@ def _client(root, python, origin, session, task, stop):
         cwd=root,
         env=env,
         timeout=30,
-        input=json.dumps({"port": port, "session": session, "task": task, "stop_after_error": stop}).encode(
-            "ascii"
-        ),
+        input=json.dumps(
+            {"port": port, "session": session, "task": task, "stop_after_error": stop, "trace": trace}
+        ).encode("ascii"),
         capture_output=True,
         check=False,
     )
@@ -108,7 +125,7 @@ def _lines(path, offset):
         return [parse_object(line) for line in stream if line.startswith(b"{")]
 
 
-def _request(root, python, origin, task, arm, *, stop=False, initial=None):
+def _request(root, python, origin, task, arm, *, stop=False, initial=None, trace=False):
     control, events, front = root / "probe.control", root / "events.jsonl", root / "front.log"
     session = "b05e0001" + str(uuid.uuid4())[8:]
     host, port = _target(origin, True)
@@ -124,7 +141,7 @@ def _request(root, python, origin, task, arm, *, stop=False, initial=None):
     if arm:
         control.write_text(f"{arm} {int(time.time())}", encoding="ascii")
     try:
-        observed = _client(root, python, origin, session, task, stop)
+        observed = _client(root, python, origin, session, task, stop, trace=trace)
     finally:
         control.unlink(missing_ok=True)
     logs = _lines(front, position)

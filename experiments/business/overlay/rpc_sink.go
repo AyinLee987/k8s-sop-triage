@@ -1,5 +1,5 @@
 // Loopback-only OTLP receiver for the disposable checkout sandbox.
-// Copy to checkoutservice/rpcsink/main.go, outside the upstream main package.
+// Copy alongside http_sink.go in checkoutservice/rpcsink, outside the upstream main package.
 package main
 
 import (
@@ -40,6 +40,9 @@ type row struct {
 	Parent   string `json:"parent_span_id"`
 	Duration uint64 `json:"duration_ns"`
 	Status   string `json:"status"`
+	Route    string `json:"route,omitempty"`
+	Code     int    `json:"code,omitempty"`
+	StartNS  uint64 `json:"start_ns,omitempty"`
 	start    uint64 // in-memory duplicate check only
 }
 
@@ -51,6 +54,7 @@ type sink struct {
 	image    []byte
 	seen     map[string]row
 	conflict bool
+	httpMode bool
 }
 
 func newSink(path string) (*sink, error) {
@@ -65,8 +69,11 @@ func newSink(path string) (*sink, error) {
 	return s, f.Close()
 }
 
-// A span key is local to a trace as well as to one process. Never persist the key.
+// RPC keys are local to one process. A synthetic journey supplies its own random IDs.
 func (s *sink) id(traceID, spanID []byte) string {
+	if s.httpMode {
+		return journeyID(traceID, spanID)
+	}
 	mac := hmac.New(sha256.New, s.key[:])
 	mac.Write(traceID)
 	mac.Write(spanID)
@@ -94,6 +101,12 @@ func (s *sink) project(name string, span *trace.Span) (row, error) {
 	method := strings.TrimPrefix(span.GetName(), "/")
 	r := row{Service: name}
 	switch {
+	case s.httpMode:
+		var err error
+		r, err = httpRow(name, span)
+		if err != nil || r.Kind == "" {
+			return r, err
+		}
 	case name == "frontend" && method == place && span.Kind == trace.Span_SPAN_KIND_CLIENT:
 		r.Kind, r.Method = "client", "PlaceOrder"
 	case name == "checkoutservice" && method == place && span.Kind == trace.Span_SPAN_KIND_SERVER:
@@ -167,8 +180,21 @@ func (s *sink) Export(_ context.Context, req *otlp.ExportTraceServiceRequest) (*
 	defer s.mu.Unlock()
 	conflict := status.Error(codes.AlreadyExists, "conflicting span")
 	ioError := status.Error(codes.Unavailable, "cannot persist batch")
+	marker := []byte("{\"conflict\":true}\n")
+	invalidate := func(cause error) error {
+		if !bytes.HasSuffix(s.image, marker) && s.publish(marker) != nil {
+			// If the HTTP snapshot is temporarily locked, refuse further
+			// batches and retry the marker on the next Export.
+			if s.httpMode {
+				s.conflict = true
+			}
+			return ioError
+		}
+		s.conflict = true
+		return cause
+	}
 	if s.conflict {
-		return nil, conflict
+		return nil, invalidate(conflict)
 	}
 	pending := make(map[string]row)
 	var batch bytes.Buffer
@@ -179,6 +205,9 @@ func (s *sink) Export(_ context.Context, req *otlp.ExportTraceServiceRequest) (*
 			for _, sp := range scope.GetSpans() {
 				r, err := s.project(name, sp)
 				if err != nil {
+					if s.httpMode {
+						return nil, invalidate(err)
+					}
 					return nil, err
 				}
 				if r.Span == "" {
@@ -192,14 +221,14 @@ func (s *sink) Export(_ context.Context, req *otlp.ExportTraceServiceRequest) (*
 					if prev == r {
 						continue
 					}
-					if s.publish([]byte("{\"conflict\":true}\n")) != nil {
-						return nil, ioError
-					}
-					s.conflict = true
-					return nil, conflict
+					return nil, invalidate(conflict)
 				}
 				if len(pending)+len(s.seen) >= maxRows {
-					return nil, status.Error(codes.ResourceExhausted, "sandbox full")
+					err := status.Error(codes.ResourceExhausted, "sandbox full")
+					if s.httpMode {
+						return nil, invalidate(err)
+					}
+					return nil, err
 				}
 				pending[r.Span] = r
 				if err := encoder.Encode(r); err != nil {
@@ -218,7 +247,8 @@ func (s *sink) Export(_ context.Context, req *otlp.ExportTraceServiceRequest) (*
 }
 
 func main() {
-	if len(os.Args) != 2 {
+	httpMode := len(os.Args) == 3 && os.Args[2] == "--http"
+	if len(os.Args) != 2 && !httpMode {
 		os.Exit(2)
 	}
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -229,6 +259,7 @@ func main() {
 	if err != nil {
 		os.Exit(1)
 	}
+	s.httpMode = httpMode
 	server := grpc.NewServer(grpc.MaxRecvMsgSize(4 << 20))
 	otlp.RegisterTraceServiceServer(server, s)
 	fmt.Println("ready", listener.Addr())

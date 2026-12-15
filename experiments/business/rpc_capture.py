@@ -31,9 +31,11 @@ def build_sink(root, test=False):
     folder.mkdir()
     overlay = Path(__file__).with_name("overlay")
     shutil.copyfile(overlay / "rpc_sink.go", folder / "main.go")
+    shutil.copyfile(overlay / "http_sink.go", folder / "http.go")
     opts = ["-mod=readonly", "-buildvcs=false"]
     if test:
         shutil.copyfile(overlay / "rpc_sink_test.go", folder / "main_test.go")
+        shutil.copyfile(overlay / "http_sink_test.go", folder / "http_test.go")
         subprocess.run(
             ["go", "test", *opts, "-count=1", "-timeout=40s", "./rpcsink"], cwd=module, timeout=300, check=True
         )

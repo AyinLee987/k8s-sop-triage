@@ -209,18 +209,20 @@ def test_task_integrity_and_address_restrictions(tmp_path):
         journey_client._versions(b"wrong")
 
 
-def test_failed_task_disarms_control(monkeypatch, tmp_path):
+@pytest.mark.parametrize("enabled", [False, True])
+def test_failed_task_disarms_control(monkeypatch, tmp_path, enabled):
     for name in ("front.log", "events.jsonl"):
         (tmp_path / name).touch()
     control = tmp_path / "probe.control"
 
-    def fail(*_):
+    def fail(*_, trace):
+        assert trace is enabled
         assert control.read_text().startswith("Jview ")
         raise RuntimeError("failed")
 
     monkeypatch.setattr(j, "_client", fail)
     with pytest.raises(RuntimeError):
-        j._request(tmp_path, None, "http://127.0.0.1:12000", "checkout", "Jview")
+        j._request(tmp_path, None, "http://127.0.0.1:12000", "checkout", "Jview", trace=enabled)
     assert not control.exists()
 
 

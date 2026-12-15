@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,7 +27,8 @@ const (
 
 type journeyCart struct {
 	pb.CartServiceClient
-	added string
+	mu    sync.Mutex
+	added map[string]bool
 	fail  error
 }
 
@@ -34,13 +36,20 @@ func (c *journeyCart) AddItem(_ context.Context, r *pb.AddItemRequest, _ ...grpc
 	if c.fail != nil {
 		return nil, c.fail
 	}
-	c.added = r.UserId
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.added == nil {
+		c.added = make(map[string]bool)
+	}
+	c.added[r.UserId] = true
 	return &pb.Empty{}, nil
 }
 
 func (c *journeyCart) GetCart(_ context.Context, r *pb.GetCartRequest, _ ...grpc.CallOption) (*pb.Cart, error) {
 	cart := &pb.Cart{UserId: r.UserId}
-	if c.added == r.UserId {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.added[r.UserId] {
 		cart.Items = []*pb.CartItem{{ProductId: "fixture-only", Quantity: 1}}
 	}
 	return cart, nil
@@ -291,5 +300,191 @@ func TestJourneyGateConcurrentReads(t *testing.T) {
 	}
 	if failed != 1 || bytes.Count(events.Bytes(), []byte("journey.view")) != 1 {
 		t.Fatal("concurrent fault count")
+	}
+}
+
+func burstUser(role byte, n int) string {
+	return fmt.Sprintf("b05e0001-%c012-4567-89ab-%012x", role, n)
+}
+
+func burstArrivals(t *testing.T, f *fixtures, n int) {
+	t.Helper()
+	until := time.Now().Add(2 * time.Second)
+	for time.Now().Before(until) {
+		f.mu.Lock()
+		ready := f.burst != nil && len(f.burst.waiting) == n
+		f.mu.Unlock()
+		if ready {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("missing burst participants")
+}
+
+func TestJourneyBurst(t *testing.T) {
+	journeyControl(t, "Jburst", 0)
+	f, events := journeyFixture()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for batch := range 3 {
+		var users []string
+		for i, role := range "dadadadad" {
+			users = append(users, burstUser(byte(role), batch*10+i))
+		}
+		// Hold back an add in the first cohort and a view in the next.
+		last := 7 + batch%2
+		results := make(chan error, 9)
+		launch := func(user string) {
+			go func() {
+				if user[9] == 'a' {
+					if n, err := journeyRead(ctx, f, user); err != nil || n != 0 {
+						results <- fmt.Errorf("product read was intercepted")
+						return
+					}
+					if err := journeyAdd(f, user); err != nil {
+						results <- fmt.Errorf("add was intercepted")
+						return
+					}
+				}
+				_, err := journeyRead(ctx, f, user)
+				results <- err
+			}()
+		}
+		for i, user := range users {
+			if i != last {
+				launch(user)
+			}
+		}
+		burstArrivals(t, f, 8)
+		extra := burstUser(users[batch][9], 100+batch)
+		if batch == 1 && journeyAdd(f, extra) != nil {
+			t.Fatal("unexpected write error")
+		}
+		for _, user := range []string{users[0], users[1], extra, journeyUser, burstUser('a', 99)} {
+			if _, err := journeyRead(ctx, f, user); err != nil {
+				t.Fatal("unrelated or repeated read took a seat")
+			}
+		}
+		if len(results) != 0 {
+			t.Fatal("released an incomplete cohort")
+		}
+		// The final read in a third cohort has already been canceled. It
+		// must invalidate all eight waiters before any failure is recorded.
+		if batch == 2 {
+			if err := journeyAdd(f, users[last]); err != nil {
+				t.Fatal(err)
+			}
+			stopped, stop := context.WithCancel(ctx)
+			stop()
+			if _, err := journeyRead(stopped, f, users[last]); status.Code(err) != codes.Canceled {
+				t.Fatal("ignored cancellation at last arrival")
+			}
+			for range 8 {
+				if status.Code(<-results) != codes.Aborted {
+					t.Fatal("canceled last arrival released a sample")
+				}
+			}
+			break
+		}
+		launch(users[last])
+		for range 9 {
+			if err := <-results; status.Code(err) != codes.Unavailable {
+				t.Fatalf("expected a grouped failure, got %v", err)
+			}
+		}
+		for i, user := range users {
+			if n, err := journeyRead(ctx, f, user); err != nil || n != i%2 {
+				t.Fatal("subsequent read or checkout was affected")
+			}
+		}
+	}
+	seen := make(map[any]bool)
+	for _, line := range bytes.Split(bytes.TrimSpace(events.Bytes()), []byte("\n")) {
+		var event map[string]any
+		if json.Unmarshal(line, &event) != nil || bytes.Contains(line, []byte("b05e0001-")) {
+			t.Fatal("invalid event")
+		}
+		if event["method"] == "journey.burst" {
+			id := event["session"]
+			if id == nil || seen[id] || len(event) != 3 || event["status"] != "Unavailable" {
+				t.Fatal("invalid burst event")
+			}
+			seen[id] = true
+		}
+	}
+	if len(seen) != 18 {
+		t.Fatal("expected two independent cohorts")
+	}
+}
+
+func TestJourneyBurstInterrupted(t *testing.T) {
+	for _, reason := range []string{"cancel", "revoke", "timeout"} {
+		t.Run(reason, func(t *testing.T) {
+			journeyControl(t, "Jburst", 0)
+			f, events := journeyFixture()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			results := make(chan codes.Code, 2)
+			for i, c := range []context.Context{ctx, context.Background()} {
+				go func() {
+					_, err := journeyRead(c, f, burstUser('d', i))
+					results <- status.Code(err)
+				}()
+			}
+			burstArrivals(t, f, 2)
+			want := []codes.Code{codes.Aborted, codes.Aborted}
+			switch reason {
+			case "cancel":
+				cancel()
+				want[0] = codes.Canceled
+			case "revoke":
+				if err := os.Remove(os.Getenv("BOUTIQUE_PROBE_CONTROL")); err != nil {
+					t.Fatal(err)
+				}
+			case "timeout":
+				f.mu.Lock()
+				f.burst.deadline = time.Now().Add(-time.Second)
+				f.mu.Unlock()
+				want[0], want[1] = codes.DeadlineExceeded, codes.DeadlineExceeded
+			}
+			got := []codes.Code{<-results, <-results}
+			slices.Sort(got)
+			if !slices.Equal(got, want) || events.Len() != 0 {
+				t.Fatal("interrupted burst must not create a sample")
+			}
+			journeyControl(t, "Jburst", 0)
+			if _, err := journeyRead(context.Background(), f, burstUser('d', 0)); err != nil {
+				t.Fatal("replayed an interrupted burst")
+			}
+		})
+	}
+}
+
+func TestJourneyBurstBypass(t *testing.T) {
+	f, events := journeyFixture()
+	for i, control := range []struct {
+		mode string
+		age  int64
+	}{{"JburstX", 0}, {"Jburst", 60}, {"Jburst", -60}} {
+		journeyControl(t, control.mode, control.age)
+		if _, err := journeyRead(context.Background(), f, burstUser('d', i)); err != nil {
+			t.Fatal("invalid control")
+		}
+	}
+	journeyControl(t, "Jburst", 0)
+	user := burstUser('a', 1)
+	fail := status.Error(codes.Internal, "failed add")
+	f.cart.(*journeyCart).fail = fail
+	if journeyAdd(f, user) != fail {
+		t.Fatal("masked an add failure")
+	}
+	for _, id := range []string{user, "b05e0001-d012-invalid", "other", journeyUser} {
+		if _, err := journeyRead(context.Background(), f, id); err != nil {
+			t.Fatal("unarmed read blocked")
+		}
+	}
+	if bytes.Contains(events.Bytes(), []byte("journey.")) {
+		t.Fatal("unexpected burst event")
 	}
 }

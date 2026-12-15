@@ -51,13 +51,67 @@ def guarded(source):
     )
 
 
+def _instrument(client, events):
+    """One trace per synthetic task and one parent per top-level request."""
+    import secrets
+
+    send = client.request
+    fetch = client.client._urlopen
+    receipts = []
+
+    def observe(req):
+        # geventhttpclient 2.3.3 follows 302 internally. The top-level
+        # Locust event alone has access only to the terminal response.
+        response = fetch(req)
+        values = response.headers.getlist("x-boutique-lab-request")
+        if (
+            len(values) != 1
+            or type(values[0]) is not str
+            or not re.fullmatch(
+                r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", values[0]
+            )
+        ):
+            raise ValueError("missing or ambiguous lab response key")
+        receipts[-1].append(hashlib.sha256(b"journey-response-v1" + values[0].encode("ascii")).hexdigest())
+        return response
+
+    trace = secrets.token_bytes(16)
+    used = set()
+    if not any(trace):
+        raise ValueError("zero task identifier")
+
+    def request(method, url, **kwargs):
+        parent = secrets.token_bytes(8)
+        if not any(parent) or parent in used or "headers" in kwargs:
+            raise ValueError("invalid parent or unexpected request headers")
+        used.add(parent)
+        before = len(events)
+        receipts.append([])
+        header = f"00-{trace.hex()}-{parent.hex()}-01"
+        result = send(method, url, headers={"traceparent": header}, **kwargs)
+        route = "/product" if url == "/product/0PUK6V6EV0" else url
+        if len(events) != before + 1 or (events[-1]["method"], events[-1]["route"]) != (method, route):
+            raise ValueError("missing or mismatched Locust event")
+        # The other side performs the same projection inside the disposable OTLP sink.
+        key = b"journey-v1" + trace
+        events[-1].update(
+            trace_id=hashlib.sha256(key).hexdigest(),
+            parent_span_id=hashlib.sha256(key + parent).hexdigest(),
+        )
+        return result
+
+    client.client._urlopen = observe
+    client.request = request
+    return receipts
+
+
 def run(options):
     port = options["port"]
     if type(port) is not int or not 1024 <= port <= 65535:
         raise ValueError("expected a temporary loopback port")
     task = options["task"]
     session = options["session"]
-    if task not in ("checkout", "addToCart") or not re.fullmatch(
+    if task not in ("checkout", "addToCart", "viewCart") or not re.fullmatch(
         r"b05e0001-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", session
     ):
         raise ValueError("expected a synthetic visit")
@@ -86,7 +140,12 @@ def run(options):
 
     def report(request_type, name, response, exception, response_time, **_):
         route = "/product" if name == "/product/0PUK6V6EV0" else name
-        if (request_type, route) not in (("GET", "/product"), ("POST", "/cart"), ("POST", "/cart/checkout")):
+        if (request_type, route) not in (
+            ("GET", "/product"),
+            ("POST", "/cart"),
+            ("POST", "/cart/checkout"),
+            ("GET", "/cart"),
+        ):
             unexpected.append(True)
             return
         events.append(
@@ -103,6 +162,7 @@ def run(options):
     user_type = module["WebsiteUser"]
     user_type.host = f"http://127.0.0.1:{port}"
     user = user_type(env)
+    receipts = _instrument(user.client, events) if options.get("trace") else None
     user.client.cookiejar.set_cookie(
         Cookie(
             0,
@@ -131,7 +191,10 @@ def run(options):
     elapsed = time.perf_counter_ns() - start
     if unexpected:
         raise ValueError("unexpected client request")
-    return {"requests": events, "total_ms": round(elapsed / 10**6, 3)}
+    result = {"requests": events, "total_ms": round(elapsed / 10**6, 3)}
+    if receipts is not None:
+        result["receipts"] = receipts
+    return result
 
 
 if __name__ == "__main__":
