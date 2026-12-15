@@ -32,6 +32,10 @@
 .\scripts\Setup-Boutique.ps1 -Cluster sop-lab-2               # 再跑一次：补上实验应用命名空间里的两条只读权限
 ```
 
+## 新版批次的启动与续跑
+
+相同 tag 的所有分片共享一个启动总数。首次并行运行可在两边都加 `-MaxStarts 3`，使本次实验合计最多启动三次排障。中断后保留隐藏的 `.batch`。只有核实账单和集群复位后才使用 `-RetryFailed`。详见[批次恢复](BATCH_RECOVERY.md)。
+
 ## 怎么并行跑
 
 两个窗口，同样的参数和 tag，一个 `-Shard 1/2`，一个 `-Shard 2/2 -Cluster sop-lab-2`：

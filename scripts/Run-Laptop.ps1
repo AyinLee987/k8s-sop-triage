@@ -31,6 +31,8 @@ param(
     [string]$Scenario = 'R06',
     [string]$Scenarios = '',
     [int]$Repeats = 3,
+    [ValidateRange(1, 2147483647)][int]$MaxStarts, # batch: persisted start cap across all shards
+    [switch]$RetryFailed, # batch: only after checking billing and reset
     [string]$Tag = '',
     [string]$Noise = '',        # batch/pilot: none | random | comma-separated ids from scenarios/noise.yaml
     [string]$Skills = '',       # batch/pilot: skill dirs relative to the repo, comma-separated; empty = no SOP
@@ -241,6 +243,8 @@ switch ($Action) {
         if ($Finalize) { $runArgs += '--finalize' }
         if ($Metrics) { $runArgs += '--metrics' }
         if ($Shard) { $runArgs += @('--shard', $Shard) }
+        if ($MaxStarts) { $runArgs += @('--max-starts', "$MaxStarts") }
+        if ($RetryFailed) { $runArgs += '--retry-failed' }
     }
 }
 $tty = if ($Action -eq 'shell') { @('-it') } else { @() }

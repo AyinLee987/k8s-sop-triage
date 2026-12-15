@@ -36,6 +36,7 @@ def test_each_scenarios_repeats_alternate_between_the_clusters():
 def fake_run_one(calls):
     def run(sc_id, out, *args, **kwargs):
         calls.append(sc_id)
+        out.write_text('{"result":"synthetic"}', encoding="utf-8")
         return {"scenario": sc_id, "noise": [], "exit": 0, "wall_s": 1, "answer_file": str(out), "answer": "",
                 "total_tokens": 10, "num_llm_calls": 1, "tool_calls": 0, "skills_fetched": []}
     return run

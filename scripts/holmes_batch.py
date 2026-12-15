@@ -22,6 +22,7 @@ import argparse
 import json
 import os
 import random
+import re
 import statistics
 import subprocess
 import sys
@@ -31,6 +32,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
+from triage.batch_journal import Journal  # noqa: E402
 from triage import holmes_io, remediate
 from triage.holmes_io import write_atomic  # noqa: E402  # noqa: E402
 from triage.lifecycle import load_noises, load_scenarios  # noqa: E402
@@ -191,7 +193,13 @@ def main() -> int:
     ap.add_argument("--prompt", default="auto", choices=["auto", "v2", "v3", "v4"], help="see holmes_pilot.py --prompt")
     ap.add_argument("--finalize", action="store_true", help="required to run holdout scenarios and the third bank's test scenarios")
     ap.add_argument("--shard", default="1/1", help="k/n: run only this cluster's share of the plan (see the module docstring)")
+    ap.add_argument("--max-starts", type=int, help="shared cap on pilot starts including failed attempts")
+    ap.add_argument("--retry-failed", action="store_true", help="allow a new attempt after checking usage and cluster reset")
     args = ap.parse_args()
+    if args.repeats < 1 or args.max_steps < 1 or (args.max_starts is not None and args.max_starts < 1):
+        ap.error("repeats, steps and optional start cap must be positive")
+    if not re.fullmatch(r"[\w-][\w.+-]*", args.tag):
+        ap.error("tag must be a single directory name")
     shard, shards = parse_shard(args.shard)
     cluster = os.environ.get("ADMIN_CONTEXT", "").removeprefix("kind-")
 
@@ -199,6 +207,8 @@ def main() -> int:
     in_source = {s["id"] for s in load_scenarios(split="all", source=args.source)}
     ids = [i for i in args.scenarios.split(",") if i] or [i for i, s in all_sc.items() if i in in_source
                                                           and (args.split == "all" or s.get("split") == args.split)]
+    if not ids or len(ids) != len(set(ids)) or any(i not in all_sc for i in ids):
+        ap.error("expected distinct known scenarios")
     holdout = [i for i in ids if all_sc[i].get("split") == "holdout"]
     if holdout and not args.finalize:
         sys.exit(f"refusing holdout scenarios {holdout} without --finalize (keeps the held-out set clean)")
@@ -209,22 +219,52 @@ def main() -> int:
     out_dir = REPO / "results" / "holmes_batch" / args.tag
     out_dir.mkdir(parents=True, exist_ok=True)
     plan = [(sc_id, rep) for rep in range(1, args.repeats + 1) for sc_id in ids]  # round-robin: repeat 1 of all, then 2...
-    if shards == 1:
-        if shard_files(out_dir):
-            sys.exit(f"{out_dir.relative_to(REPO)} was run in shards: continue it with the same --shard values")
-        runs_file = out_dir / "runs.jsonl"
-        runs = read_runs(runs_file)
-        done = {(r["scenario"], r["repeat"]) for r in runs if not r.get("error")}
-    else:
-        if (out_dir / "runs.jsonl").exists() and not shard_files(out_dir):
-            sys.exit(f"{out_dir.relative_to(REPO)} already holds an unsharded batch: use a new tag for a sharded one")
-        others = [f.name for f in shard_files(out_dir) if not f.name.endswith(f"of{shards}.jsonl")]
-        if others:
-            sys.exit(f"{out_dir.relative_to(REPO)} has shard files for another number of shards: {others}")
-        runs_file = out_dir / f"runs-shard{shard}of{shards}.jsonl"
-        runs = read_runs(runs_file)
-        done = {(r["scenario"], r["repeat"]) for f in shard_files(out_dir) for r in read_runs(f) if not r.get("error")}
-    mine = {(sc_id, rep) for sc_id, rep in plan if shard_of(ids, sc_id, rep, shards) == shard}
+    if out_dir.is_symlink():
+        ap.error("expected a regular batch directory")
+    journal = Journal(out_dir)
+    with journal.exclusive(shard):
+        return dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal)
+
+
+def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
+    sharded = shards > 1
+    merged = out_dir / "runs.jsonl"
+    runs_file = out_dir / f"runs-shard{shard}of{shards}.jsonl" if sharded else merged
+    mine = {(s, r) for s, r in plan if shard_of(ids, s, r, shards) == shard}
+    with journal.publishing():
+        files = shard_files(out_dir)
+        if not sharded and files:
+            sys.exit("continue the sharded batch with the same shard count")
+        if sharded and merged.exists() and not files:
+            sys.exit("cannot shard an unsharded batch")
+        existing = []
+        seen = set()
+        for path in files if sharded else [merged]:
+            if sharded and not path.name.endswith(f"of{shards}.jsonl"):
+                sys.exit("conflicting shard counts")
+            for row in read_runs(path):
+                key = (row["scenario"], row["repeat"])
+                if key in seen or key not in plan:
+                    sys.exit("duplicate or unplanned result in batch")
+                if sharded and path.name != f"runs-shard{shard_of(ids, *key, shards)}of{shards}.jsonl":
+                    sys.exit("result belongs to another shard")
+                existing.append(row)
+                seen.add(key)
+        # The CLI settings and scenario order determine which worker owns each run.
+        settings = {k: getattr(args, k) for k in ("frame","metrics","skills","prompt","max_steps","noise")}
+        settings.update(ids=ids,shards=shards)
+        journal.configure(settings, existing, args.max_starts)
+        for item in existing:
+            if item.get("dispatch") and not item.get("error"):
+                original = out_dir / f"{item['scenario']}-r{item['repeat']}.json"
+                if not original.is_file() or original.is_symlink():
+                    sys.exit("missing successful answer; check saved artifacts before continuing")
+        runs = journal.publish(shard, mine, read_runs(runs_file), runs_file)
+        done = {(r["scenario"], r["repeat"]) for r in existing + runs if not r.get("error")}
+        if sharded and (files or runs):
+            merge_shards(out_dir, ids, plan)
+        elif runs:
+            write_atomic(out_dir / "summary.md", summarise(runs, ids))
     print(f"{len(plan)} runs planned"
           + (f", {len(mine)} of them on this shard ({shard}/{shards}, cluster {cluster or '?'})" if shards > 1 else "")
           + f", {len(done)} already done in {out_dir.relative_to(REPO)}", flush=True)
@@ -234,29 +274,45 @@ def main() -> int:
         print(f"[{n}/{len(plan)}] {sc_id} repeat {rep} ...", flush=True)
         noise_ids = pick_noise(args.noise, sc_id, rep)
         print(f"    noise: {noise_ids or 'none'}", flush=True)
-        rec = run_one(sc_id, out_dir / f"{sc_id}-r{rep}.json", args.max_steps, noise_ids, args.skills, args.frame, args.metrics,
+        key = sc_id, rep
+        prior = next((r for r in runs if (r["scenario"], r["repeat"]) == key), None)
+        target = out_dir / f"{sc_id}-r{rep}.json"
+        if target.exists() or target.is_symlink():
+            sys.exit("unaccounted answer file; inspect it before another paid run")
+        with journal.publishing():
+            ticket = journal.reserve(key, cluster, args.retry_failed, previously_failed=prior is not None)
+        # Failed and interrupted artifacts stay outside the public set of successful answers.
+        attempt = journal.directory / "attempts" / ticket / target.name
+        attempt.parent.mkdir(parents=True)
+        rec = run_one(sc_id, attempt, args.max_steps, noise_ids, args.skills, args.frame, args.metrics,
                       args.prompt, allow_test=args.finalize)
-        rec["repeat"] = rep
-        rec["cluster"] = cluster
-        if shards > 1:
+        if not rec.get("error") and (attempt.is_symlink() or not attempt.is_file()):
+            rec["error"] = "missing_artifact"
+        rec.update(repeat=rep, cluster=cluster, dispatch=ticket)
+        if sharded:
             rec["shard"] = f"{shard}/{shards}"
         rec["grade"] = grade(rec.get("answer", ""), all_sc[sc_id]["answer"], noise_ids) if not rec.get("error") else None
+        rec.pop("answer", None)
+        with journal.publishing():
+            if not rec.get("error"):
+                rec["answer_file"] = str(target.relative_to(REPO))
+                journal.stage(shard, rec, attempt)
+                runs = journal.publish(shard, mine, runs, runs_file)
+            else:
+                runs = [r for r in runs if (r["scenario"], r["repeat"]) != key] + [rec]
+                write_atomic(runs_file, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in runs))
+                journal.finish(ticket, rec)
+            if sharded:
+                merge_shards(out_dir, ids, plan)
+            else:
+                write_atomic(out_dir / "summary.md", summarise(runs, ids))
         status = "ERROR" if rec.get("error") else ("ok" if rec["grade"]["auto_correct"] else "WRONG?")
         print(f"    skills read: {rec.get('skills_fetched')}", flush=True)
         print(f"    {status}  {rec.get('total_tokens')} tokens, {rec.get('num_llm_calls')} model calls, "
               f"{rec['wall_s']} s", flush=True)
-        rec.pop("answer", None)  # the full answer stays in the per-run JSON
-        runs = [r for r in runs if (r["scenario"], r["repeat"]) != (sc_id, rep)] + [rec]
-        write_atomic(runs_file, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in runs))
-        if shards == 1:
-            write_atomic(out_dir / "summary.md", summarise(runs, ids))
-        else:
-            merge_shards(out_dir, ids, plan)
         if rec.get("error"):
             print("Batch stopped. Check cluster state, saved response and usage before resuming.", file=sys.stderr)
             return 1
-    if shards > 1:   # the shard that finishes last leaves the complete union behind
-        merge_shards(out_dir, ids, plan)
     summary = out_dir / "summary.md"
     print(summary.read_text(encoding="utf-8") if summary.exists() else "no runs recorded yet")
     return 0
