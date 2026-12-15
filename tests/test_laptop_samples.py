@@ -1,0 +1,78 @@
+"""Inspect the mount and exercise only the pure parameter/argument blocks of Run-Laptop.ps1."""
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+LAPTOP = (SCRIPTS / "Run-Laptop.ps1").read_text(encoding="utf8")
+ENTRY = (SCRIPTS / "laptop_entry.sh").read_text(encoding="utf8")
+DEST = "/work/.local/holmes-samples"
+
+
+def test_sample_destination_is_on_the_existing_writable_host_mount():
+    mounts = LAPTOP[LAPTOP.index("$mounts =") :]
+    assert """$mounts = @('-v', "${Repo}:/work")""" in mounts
+    assert mounts.count(":/work") == 1 and "--tmpfs" not in mounts
+    assert "--network kind @mounts" in mounts and "$Image @runArgs" in mounts
+    assert "[switch]$SampleSummary" in LAPTOP
+    assert LAPTOP.index('throw "SampleSummary') < LAPTOP.index("Resolve-ClusterConfig")
+    assert LAPTOP.count("--sample-dir") == 1
+    assert f"if ($SampleSummary) {{ $runArgs += @('--sample-dir', '{DEST}') }}" in LAPTOP
+    for mode in ("pilot", "batch"):
+        assert re.search(rf'(?m)^  {mode}\).*python scripts/holmes_{mode}\.py "\$@" ;;$', ENTRY)
+
+
+def test_only_synthetic_dispatch_with_no_cluster_setup_or_native_commands():
+    shell = shutil.which("pwsh") or shutil.which("powershell")
+    if not shell:
+        pytest.skip("no local PowerShell interpreter")
+    # No dot-sourcing. Stop before locating the repo or reading settings and
+    # resume only for argument construction, before the first container check.
+    head = LAPTOP[LAPTOP.index("[CmdletBinding()]") : LAPTOP.index("$Repo =")]
+    args = LAPTOP[LAPTOP.index("$runArgs = @()") : LAPTOP.index("$tty =")]
+    probe = "\n".join(line for line in (head + args).splitlines() if not line.lstrip().startswith("#"))
+    assert not re.search(
+        r"(?i)\b(?:docker|kubectl|python|Resolve-ClusterConfig)\b|[&\x60]|\$env:", probe
+    )
+    # Refuse to execute even these fragments if a future edit adds commands.
+    # The existing Need call is confined to alertbatch, rejected by the early guard.
+    script = r"""
+$ErrorActionPreference = 'Stop'
+$source = [Console]::In.ReadToEnd()
+$tokens = $errors = $null
+$tree = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
+if ($errors.Count) { throw 'bad parameter or forwarding syntax' }
+$commands = $tree.FindAll({param($node) $node -is [System.Management.Automation.Language.CommandAst]}, $true)
+foreach ($command in $commands) {
+    if ($command.GetCommandName() -ne 'Need') { throw 'unexpected command' }
+}
+$plan = [scriptblock]::Create($source + [Environment]::NewLine + '$runArgs')
+foreach ($mode in 'pilot', 'batch') {
+    $base = @(& $plan -Action $mode -Scenario X -Scenarios 'X,Y' -Tag unit -Metrics -LogWindowMs)
+    $extra = @(& $plan -Action $mode -Scenario X -Scenarios 'X,Y' -Tag unit -Metrics -LogWindowMs -SampleSummary)
+    if ($base[0] -ne $mode -or $base -contains '--sample-dir') { throw 'unexpected default' }
+    if ($base -notcontains '--metrics' -or $base -notcontains '--log-window-ms') { throw 'lost prior option' }
+    if (($extra -join '|') -ne (($base -join '|') + '|--sample-dir|/work/.local/holmes-samples')) {
+        throw 'wrong sample forwarding'
+    }
+}
+foreach ($mode in 'check','loop','fix','metrics','validate','alertbatch','noise','shell','sweep','admission','anchoring') {
+    try { & $plan -Action $mode -SampleSummary; throw 'accepted unsupported mode' }
+    catch { if ($_.Exception.Message -ne 'SampleSummary requires pilot or batch') { throw } }
+}
+Write-Output 'ok'
+"""
+    outcome = subprocess.run(
+        [shell, "-NoProfile", "-NonInteractive", "-Command", script],
+        input=probe,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        check=False,
+        timeout=15,
+    )
+    assert outcome.returncode == 0 and outcome.stdout.strip() == "ok", outcome.stderr

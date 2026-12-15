@@ -34,6 +34,7 @@ param(
     [ValidateRange(1, 2147483647)][int]$MaxStarts, # batch/admission: persisted start cap per tag
     [switch]$AcceptLegacy, # batch: first adoption of reviewed pre-journal records only
     [switch]$LogWindowMs, # pilot/batch: opt in to the pinned fixed-time log experiment
+    [switch]$SampleSummary, # pilot/batch: local Boutique summaries for new starts only, never backfill or replay
     [switch]$RetryFailed, # batch/admission: only after checking billing and reset
     [string]$Tag = '',
     [string]$Noise = '',        # batch/pilot: none | random | comma-separated ids from scenarios/noise.yaml
@@ -58,6 +59,9 @@ param(
 # Not 'Stop': in Windows PowerShell 5.1 any stderr line from a native command (docker progress, a failed
 # probe) becomes a terminating error under 'Stop'. Every native call below checks $LASTEXITCODE instead.
 $ErrorActionPreference = 'Continue'
+if ($SampleSummary -and $Action -notin @('pilot', 'batch')) {
+    throw "SampleSummary requires pilot or batch"
+}
 if ($LogWindowMs -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy)) {
     throw "LogWindowMs requires pilot or batch without AcceptLegacy"
 }
@@ -270,6 +274,8 @@ switch ($Action) {
     }
 }
 if ($LogWindowMs) { $runArgs += '--log-window-ms' }
+# The runner mounts this repo read-write at /work. Summaries stay under .local\holmes-samples\<record digest>\.
+if ($SampleSummary) { $runArgs += @('--sample-dir', '/work/.local/holmes-samples') }
 $tty = if ($Action -eq 'shell') { @('-it') } else { @() }
 
 # One run at a time on each cluster. Ctrl+C in this window stops the docker client, not the container: the run goes on
