@@ -1,0 +1,58 @@
+name: Synthetic monitoring
+
+"on":
+  push:
+    branches: [main]
+    paths: &monitoring_paths
+      - ".github/workflows/monitoring.yml"
+      - "monitoring/business-probe/**"
+      - "monitoring/kps-values.yaml"
+      - "scripts/business_probe.py"
+      - "triage/business_probe.py"
+      - "triage/amount_monitor.py"
+      - "experiments/business/amount.py"
+      - "experiments/business/amount_monitor.py"
+      - "tests/test_business_probe.py"
+      - "tests/test_amount_monitor.py"
+      - "tests/test_monitoring_ci.py"
+  pull_request:
+    paths: *monitoring_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitoring-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  promtool:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install YAML reader
+        run: 'python -m pip install --only-binary=:all: PyYAML==6.0.3'
+      - name: Verify pinned Prometheus archive and run synthetic checks
+        shell: bash
+        env:
+          # Update both values together from https://prometheus.io/download/
+          PROM_VERSION: "3.17.0"
+          PROM_SHA256: "9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427"
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/promtool.XXXXXX")"
+          bundle="prometheus-${PROM_VERSION}.linux-amd64"
+          archive="$work/$bundle.tar.gz"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 2 --connect-timeout 15 --max-time 100 --output "$archive" \
+            "https://github.com/prometheus/prometheus/releases/download/v${PROM_VERSION}/$bundle.tar.gz"
+          printf '%s  %s\n' "$PROM_SHA256" "$archive" | sha256sum --check --strict -
+          tar --extract --gzip --file="$archive" --directory="$work" --strip-components=1 "$bundle/promtool"
+          python monitoring/business-probe/check_rules.py --promtool "$work/promtool"

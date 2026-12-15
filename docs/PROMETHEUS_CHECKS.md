@@ -41,3 +41,11 @@ python -m pytest tests/test_business_probe.py tests/test_amount_monitor.py
 脚本还检查 [kps-values.yaml](../monitoring/kps-values.yaml) 的选择器、求值间隔、空接收器和非空告警路由，以及 [sandbox.yaml](../monitoring/business-probe/sandbox.yaml) 的零副本默认值、服务标签和端口。当前送入 Holmes 的路由同时要求告警名匹配 Boutique 前缀且 namespace 是 boutique。专用规则均以 Synthetic 命名，默认回退接收器为 null。此检查仅针对仓库中的配置，没有验证线上配置、Prometheus Operator 的实际标签或 Alertmanager 的运行时投递。
 
 启用探针会发出合成业务流量，可能间接触发原有延迟和 HTTP 500 告警。请按[探针说明](BUSINESS_PROBE.md)在独立的模拟环境使用，实验阶段保持原接收器仅记录或停用模型调用。
+
+## GitHub Actions
+
+[独立工作流](../.github/workflows/monitoring.yml)对推送到 `main` 的提交和拉取请求采用同一份[路径过滤](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore)清单。规则样例、探针、指标导出、检查脚本、相关测试或工作流本身发生变化时才触发。也可手动运行。只改说明文档或实验结果不会触发这项检查。由于有路径过滤，合并时不宜将该工作流设为每个拉取请求都必需的检查。
+
+工作流使用 Ubuntu 24.04、Python 3.13 和 PyYAML 6.0.3。checkout 与 setup-python 按提交哈希固定。仓库权限只读，不持久化检出凭据，不需要实验密钥、模型、容器或 Kubernetes。下载步骤只从 GitHub 的 [Prometheus 3.17.0 官方发行版](https://github.com/prometheus/prometheus/releases/tag/v3.17.0) 获取 Linux amd64 包，在临时目录先核验 SHA-256，再解出 promtool。三种原生检查共用本页开头的脚本。
+
+升级工具时，请同时更新工作流里的 `PROM_VERSION` 和 `PROM_SHA256`。从[官方下载页](https://prometheus.io/download/)或相应发行版的 `sha256sums.txt` 核对 Linux amd64 归档的校验和。Windows ZIP 的校验和不能用于 Linux 包。可运行 `python -m pytest tests/test_monitoring_ci.py` 离线检查路径、权限、哈希固定及执行顺序。
