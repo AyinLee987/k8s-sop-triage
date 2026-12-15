@@ -212,7 +212,7 @@ def _control(root, python, url, capture, arm):
     }
 
 
-def _burst(root, python, url, capture):
+def _burst(root, python, url, capture, *, partial=False):
     # The session prefix chooses the fixture arm. The linker never receives it.
     sessions = ["b05e0001-" + ("d" if task == "viewCart" else "a") + str(uuid.uuid4())[10:] for task in _TASKS]
     control, front, events = root / "probe.control", root / "front.log", root / "events.jsonl"
@@ -260,7 +260,7 @@ def _burst(root, python, url, capture):
             )
         )
     ends.sort(key=lambda a: a[0])
-    return {
+    result = {
         "tasks": len(tasks),
         "client_requests": sum(map(len, tasks)),
         "verified_spans": len(spans),
@@ -271,9 +271,14 @@ def _burst(root, python, url, capture):
         ],
         **_fault_checks(tasks, spans, truth, responses),
     }
+    if partial:
+        from .partial_trial import evaluate
+
+        result["partial"] = evaluate(tasks, spans, responses.receipts, responses.references, truth)
+    return result
 
 
-def run(source, python, repeats):
+def run(source, python, repeats, *, partial=False):
     if type(repeats) is not int or not 1 <= repeats <= 10 or not python.is_file():
         raise ValueError("supply the local pinned interpreter and 1 to 10 repeats")
     with TemporaryDirectory(prefix="journey-links-") as tmp:
@@ -288,11 +293,11 @@ def run(source, python, repeats):
             # Warm-up and recovery requests have no synthetic parent.
             j._trial(root, python, url, "as_is", "normal")
             controls = [_control(root, python, url, capture, arm) for arm in _CONTROLS]
-            bursts = [_burst(root, python, url, capture) for _ in range(repeats)]
+            bursts = [_burst(root, python, url, capture, partial=partial) for _ in range(repeats)]
             j._trial(root, python, url, "as_is", "normal")
         capture.finish()
     return {
-        "schema": "journey-links-v3",
+        "schema": "journey-partial-v3" if partial else "journey-links-v3",
         "upstream": upstream.REVISION,
         "locustfile_sha256": j.journey_client.SCRIPT,
         "requirements_sha256": j.journey_client.LOCK,
@@ -307,10 +312,11 @@ def main():
     cli.add_argument("--client-python", type=Path, required=True)
     cli.add_argument("--repeats", type=int, default=4)
     cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument("--partial", action="store_true", help="replay missing evidence and swapped assignments")
     args = cli.parse_args()
     if args.out.exists() or not args.out.parent.is_dir():
         cli.error("choose a new file in an existing directory")
-    data = run(args.source.absolute(), args.client_python.absolute(), args.repeats)
+    data = run(args.source.absolute(), args.client_python.absolute(), args.repeats, partial=args.partial)
     _write(args.out, data)
     print(f"verified {len(data['bursts'])} bursts and {len(data['controls'])} individual controls")
 

@@ -121,13 +121,8 @@ def _chain(client, indices, spans, after):
     return Request(expected, hops, tuple(indices)), after
 
 
-def link(tasks, spans):
-    """Return a tuple of requests for each task, preserving only client order.
-
-    A single synthetic frontend provides the clock. Times can veto a
-    contradictory serial path but cannot add a missing edge.
-    """
-    if type(tasks) is not list or not 1 <= len(tasks) <= 512 or type(spans) is not list or len(spans) > 4096:
+def _manifest(tasks):
+    if type(tasks) is not list or not 1 <= len(tasks) <= 512:
         raise ValueError("invalid lab batch")
     keys = [_client(rows) for rows in tasks]
     traces = {k[0][0] for k in keys}
@@ -137,6 +132,18 @@ def link(tasks, spans):
     used = traces | {parent for _, parent in matched}
     if len(used) != len(traces) + len(matched):
         raise ValueError("reused parent or conflicting digest")
+    return keys, matched, used
+
+
+def link(tasks, spans):
+    """Return a tuple of requests for each task, preserving only client order.
+
+    A single synthetic frontend provides the clock. Times can veto a
+    contradictory serial path but cannot add a missing edge.
+    """
+    if type(spans) is not list or len(spans) > 4096:
+        raise ValueError("invalid lab batch")
+    keys, matched, used = _manifest(tasks)
     for i, row in enumerate(spans):
         key = _server(row)
         if key not in matched or row["span_id"] in used:
