@@ -509,20 +509,13 @@ def review(record):
     def related(kind, text):
         # A generic connection-refused line elsewhere in a log page cannot establish
         # a rollout or account for a reported burst. Cite only the observed symptom.
+        from triage.frontend_failures import mentions_failure
+
         nonlocal failures
-        if kind == "card_rejection" and "visa_electron" not in text.lower():
-            return []
-        if kind == "http_500_burst" and not re.search(r"(?<![0-9])500(?![0-9])", text):
-            return []
         if failures is None:
             failures = frontend_evidence(record, visible) if linked else []
-        return [
-            events[x["call"] - 1] for x in failures
-            if x["kind"] == kind and (
-                kind == "card_rejection" or
-                re.search(rf"(?<![0-9]){x['count']}\s*个\s*{re.escape(x['path'])}(?![/a-z0-9])", text)
-            )
-        ]
+        matches = [e for e in failures if mentions_failure(kind, text, e)]
+        return [events[matches[0]["call"] - 1]] if len(matches) == 1 else []
 
     logs = defaultdict(list)
     for e in visible:

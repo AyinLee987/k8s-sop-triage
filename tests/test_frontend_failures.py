@@ -155,3 +155,87 @@ def test_single_rejection_requires_matching_identity_route_status_time_and_reaso
     rows[i][field] = value
     rows[i]["unrelated"] = REFUSAL
     assert not facts(trace(rows))
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "upstream timeout in 400 ms. Cached response: cannot process visa_electron credit cards. Only VISA or MasterCard is accepted.",
+        "rpc Code(400) cannot process visa_electron due to a timeout. Only VISA or MasterCard is accepted.",
+        "rpc Code(400) database unavailable. Cached response: cannot process visa_electron credit cards. Only VISA or MasterCard is accepted.",
+        "rpc Code(400) cannot process visa_electron credit cards. Only VISA or MasterCard is accepted. Not the cause.",
+    ],
+)
+def test_card_code_and_policy_form_one_error(reason):
+    error, final = pair()
+    assert not facts(trace([{**error, "error": reason}, final]))
+
+
+def test_rejection_is_tied_to_request_duration_when_available():
+    error, final = pair()
+    error["error"] = (
+        "failed to charge: rpc error: code = Code(400) desc = Sorry, we " + REFUSAL.split(") ")[1]
+    )
+    final["http.resp.took_ms"] = 0
+    assert facts(trace([error, final])) == [CARD]  # sub-millisecond request, rounded down
+    for duration in (-1, False, None, "2"):
+        assert not facts(trace([error, {**final, "http.resp.took_ms": duration}]))
+    for old in ("2025-12-31T23:59:59.999500000Z", "2020-01-01T00:00:00Z"):
+        assert not facts(trace([{**error, "timestamp": old}, final]))
+
+
+@pytest.mark.parametrize("field", ["Pod", "Namespace"])
+def test_footer_when_present_must_match_the_requested_frontend(field):
+    bar = "=" * 80
+    page = [
+        *pair(),
+        bar,
+        "LOG QUERY METADATA",
+        bar,
+        "- Pod: frontend-abc",
+        "- Namespace: boutique",
+        "Total logs found before filtering: 2",
+        "Display: Showing all 2 logs",
+        bar,
+    ]
+    assert facts(trace(page)) == [CARD]
+    page.insert(-1, f"- {field}: unrelated")
+    assert not facts(trace(page))
+    page.remove("- Pod: frontend-abc" if field == "Pod" else "- Namespace: boutique")
+    assert not facts(trace(page))
+
+
+def _links(pages, cause, explains):
+    from triage.trajectory import review
+
+    data = trace(*pages)
+    item = {"object": "checkoutservice", "role": "secondary", "cause": cause, "explains": explains}
+    data["result"] = data["messages"][-1]["content"] = json.dumps({"root_causes": [item]})
+    [flag] = review(data)["findings"]
+    return flag["calls"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "3 个 /cart-session HTTP 500",
+        "3 个 /cart/checkout HTTP 500",
+        "3 个 /cart 500 ms",
+        "3 个 /cart 500 毫秒",
+        "3 个 /cart 请求耗时 500 ms",
+        "3 个 /cart 500（ms）",
+        "3 个 /cart 500.01",
+        "未确认 3 个 /cart HTTP 500",
+        "13 个 /cart 500",
+    ],
+)
+def test_burst_links_require_a_complete_status_phrase(text):
+    assert not _links([burst()], "滚动更新期间短暂异常", text)
+
+
+def test_links_do_not_pick_an_arbitrary_failure_or_denied_cause():
+    assert _links([burst()], "滚动更新期间短暂异常", "3 个 /cart HTTP 500") == [1]
+    assert not _links([burst(), [done(i) for i in (4, 5, 6)]], "滚动更新期间短暂异常", "3 个 /cart HTTP 500")
+    assert _links([pair()], "拒收 visa_electron 卡种", "1 个 HTTP 500") == [1]
+    assert not _links([pair()], "并非拒收 visa_electron 卡种", "1 个 HTTP 500")
+    assert not _links([pair(), pair(2)], "拒收 visa_electron 卡种", "1 个 HTTP 500")

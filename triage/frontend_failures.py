@@ -67,22 +67,67 @@ def _pages(record, events):
             or any(args.get(k) for k in ("previous", "previous_logs", "all_containers"))
         ):
             continue
-        body, _ = split_output(_log_body(responses[cid]))
+        body, footer = split_output(_log_body(responses[cid]))
+        if footer:
+            # An explicitly different or ambiguous tool target overrides the request echo.
+            lines = footer.splitlines()
+            if any(
+                [line for line in lines if line.startswith(f"- {key}:")] != [f"- {key}: {args[field]}"]
+                for key, field in (("Pod", "pod_name"), ("Namespace", "namespace"))
+            ):
+                continue
         if not FOOTER.search(body):  # ambiguous/truncated metadata must not become evidence
             yield event, body
 
 
-def _card_error(row, completed):
+# Bind all three facts in the payment error itself. "400 ms" and a quoted policy
+# elsewhere on the line do not establish the reason for the failed request.
+_CARD = re.compile(
+    r"(?:^|:\s+)rpc\s+(?:error:\s*code\s*=\s*)?Code\(400\)\s+(?:desc\s*=\s*)?(?:Sorry,\s*we\s+)?"
+    r"cannot process visa_electron credit cards\.\s*Only VISA (?:or|and) MasterCard is accepted\.?\s*$",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def _card_error(row, done, completed):
     reason = row.get("error")
     failed = _ns(row.get("timestamp"))
-    return failed is not None and failed <= completed and isinstance(reason, str) and all(
-        re.search(pattern, reason, re.I | re.ASCII)
-        for pattern in (
-            r"(?<![\w.-])400(?![\w.-])",
-            r"\bcannot process visa_electron\b",
-            r"(?<!not )\bonly\s+VISA\s+(?:or|and)\s+MasterCard\b",
-        )
-    )
+    if failed is None or failed > completed or not isinstance(reason, str) or not _CARD.search(reason):
+        return False
+    # The logged duration is rounded down to milliseconds. A matching ID does not
+    # rescue an error that predates the request itself.
+    if "http.resp.took_ms" in done:
+        elapsed = done["http.resp.took_ms"]
+        if (
+            type(elapsed) not in (int, float)
+            or not 0 <= elapsed < 2**63
+            or completed - failed >= (elapsed + 1) * _MS
+        ):
+            return False
+    return True
+
+
+_UNCERTAIN = re.compile(
+    r"可能|不确定|假设|如果|并非|不是|未必|据称|疑似|备选|待核|无法|没有|否认|不排除|不一定|解释不了|"
+    r"(?:不|未)(?:能|会|足以|应)?(?:解释|说明|导致|拒收|确认|发生|存在)|[？?“”\"‘’]"
+)
+
+
+def burst_phrase(observation):
+    count, path = observation["count"], re.escape(observation["path"])
+    return rf"(?<![0-9.]){count}\s*个\s*{path}\s+(?:HTTP\s*)?500"
+
+
+def mentions_failure(kind, text, observation):
+    """Require an affirmative symptom phrase, never a latency unit or a path prefix."""
+    if not isinstance(text, str) or _UNCERTAIN.search(text) or observation["kind"] != kind:
+        return False
+    if kind == "card_rejection":
+        return bool(re.search(r"拒收\s*visa_electron\b", text, re.IGNORECASE | re.ASCII))
+    if kind != "http_500_burst":
+        return False
+    boundary = r"(?!\s*[(（]?\s*(?:[mM][sS]|毫秒|秒))(?=\s*(?:$|[，,；;。（(）)]))"
+    return bool(re.search(burst_phrase(observation) + boundary, text))
 
 
 def _observations(record, events):
@@ -132,7 +177,7 @@ def _observations(record, events):
             if stamp is None:
                 continue
             route = identities[req][2]
-            card = route == _CHECKOUT and _card_error(rows.get("request error", {}), stamp)
+            card = route == _CHECKOUT and _card_error(rows.get("request error", {}), done, stamp)
             failed[req] = (route, stamp, card)
         yield event, failed
 

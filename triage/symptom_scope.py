@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 
-from triage.trajectory import parse_report
+from triage.frontend_failures import burst_phrase, mentions_failure
+from triage.trajectory import object_services, parse_report
 
 # Only the fixed, rendered user-side measurement. Avoid hidden harness times, answer metadata,
 # or guessed denominators based on a filtered tool page.
@@ -42,14 +43,24 @@ def _user_lines(record):
 
 
 def _slow_complaint(record):
-    complaints = [line.split("用户反馈：", 1)[1] for line in _user_lines(record) if "用户反馈：" in line]
-    if len(complaints) != 1:
+    lines = [line.strip() for line in _user_lines(record) if line.strip()]
+    if sum(line.count("用户反馈：") for line in lines) != 1:
         return False
-    text = complaints[0]
+    index = next(i for i, line in enumerate(lines) if "用户反馈：" in line)
+    # Only recognize the one-line complaint immediately preceding the measurement.
+    # A continuation can introduce an additional failure even after "没有报错".
+    if index + 1 >= len(lines) or not lines[index + 1].startswith(MARKER):
+        return False
+    text = lines[index].split("用户反馈：", 1)[1]
     return (
-        "没有报错" in text
+        text.count("没有报错") == 1
+        and re.search(r"(?:^|但|也|[，,。；; ])没有报错", text) is not None
         and any(k in text for k in ("变慢", "很慢", "等很久"))
-        and not re.search(r"失败|无法|超时|报错|错误|拒付|拒收|5[0-9][0-9]", text.replace("没有报错", ""))
+        and not re.search(
+            r"失败|无法|超时|报错|错误|拒付|拒收|被拒|不成功|付不了|下不了|5[0-9][0-9]|"
+            r"(?:不|未|没有|没|并非)(?:会|再|明显)?(?:变慢|很慢|等很久)",
+            text.replace("没有报错", ""),
+        )
     )
 
 
@@ -60,7 +71,8 @@ def monitor(record):
         return None
     seconds, requests, slow, share, http5, median, orders, failures, cards = m.groups()
     n, s, h, k, f, c = map(int, (requests, slow, http5, orders, failures, cards or 0))
-    if not (int(seconds) > 0 and n > 0 and s <= n and h <= n and c <= h and c <= f <= k <= n):
+    # Every 5xx is either a non-checkout request or a failed checkout in both schemas.
+    if not (int(seconds) > 0 and n > 0 and s <= n and h <= n - k + f and c <= h and c <= f <= k <= n):
         return None
     if (
         Decimal(share) > 100
@@ -90,33 +102,52 @@ def monitor(record):
 def _classify(item, stats, observations):
     # Attribute a *statement* to its author. This never certifies its truth or independence.
     text = item.get("explains")
-    if not isinstance(text, str) or not ZERO.search(text) or item.get("role") != "secondary":
+    if not isinstance(text, str) or not (zero := ZERO.search(text)) or item.get("role") != "secondary":
         return None
     if not stats["slow_without_http_5xx_min"] or not stats["slow_checkout_not_failed_min"]:
         return None
-    if any(
-        mark in text
-        for mark in ("可能", "不确定", "假设", "如果", "并非", "不是", "？", "?", "未必", "据称", "“", '"')
+    cause = item.get("cause")
+    if (
+        not isinstance(cause, str)
+        or not cause.strip()
+        or item.get("confidence") not in (None, "high", "medium")
     ):
         return None
-    if not re.search(r"\b500\b", text):
+    statement = text[: zero.start()].strip()
+    if not re.match(r"^(?:仅|只)?(?:解释|说明)", statement):
         return None
+    # A different mechanism for an acknowledged symptom is fine. An alternative
+    # explicitly tying that symptom to the target latency is not.
+    if re.search(
+        r"(?:导致|加剧|影响|贡献).{0,8}(?:用户|主诉|下单|页面)(?:延迟|耗时|变慢)",
+        str(item.get("alternatives")),
+    ):
+        return None
+    attribution = cause + " " + text
     if (
         stats["http_5xx"] == stats["failed"] == stats["card_refusals"] == 1
-        and "拒收" in str(item.get("cause", ""))
-        and "visa_electron" in str(item.get("cause", "")).lower()
-        and re.search(r"(?<![0-9])1\s*个\s*HTTP\s*500", text)
+        and object_services(item["object"]) in (["paymentservice"], ["checkoutservice"], ["frontend"])
+        and re.search(r"(?<![0-9.])1\s*个\s*HTTP\s*500(?=\s*(?:$|[，,；;。（(）)]))", text)
     ):
-        kind = "card_rejection"
-        matches = [e for e in observations if e["kind"] == kind and e["count"] == 1]
-    elif stats["http_5xx"] == 0 and re.search(r"监控窗口(?:之)?外", text):
-        kind = "http_500_burst"
         matches = [
             e
             for e in observations
-            if e["kind"] == kind
-            and re.search(rf"(?<![0-9]){e['count']}\s*个\s*{re.escape(e['path'])}\s+(?:HTTP\s*)?500", text)
+            if e["count"] == 1
+            and e["path"] == "/cart/checkout"
+            and mentions_failure("card_rejection", attribution, e)
         ]
+    elif stats["http_5xx"] == 0:
+        matches = []
+        for e in observations:
+            if not mentions_failure("http_500_burst", attribution, e):
+                continue
+            # Bind "outside" to this event, not a different deployment or failure.
+            event = burst_phrase(e)
+            if re.search(
+                rf"(?:监控窗口(?:之)?外的\s*{event}|{event}\s*（[^（）；。]*监控窗口(?:之)?外）)$",
+                statement,
+            ):
+                matches.append(e)
     else:
         return None
     return matches[0] if len(matches) == 1 else None
@@ -139,13 +170,19 @@ def inspect(record, trace, observations):
         and e["visible_from"]
         and e["visible_from"] <= trace["turns"]
     }
-    observations = [e for e in observations if e["call"] in allowed and allowed[e["call"]] == e["visible_from"]]
+    observations = [
+        e for e in observations if e["call"] in allowed and allowed[e["call"]] == e["visible_from"]
+    ]
     answer = parse_report(record)
-    if not answer or not any(c.get("role") == "primary" for c in answer["root_causes"]):
+    if not answer or not any(
+        c.get("role") == "primary" and c["object"].strip() for c in answer["root_causes"]
+    ):
         return result
     for i, item in enumerate(answer["root_causes"]):
         if ev := _classify(item, stats, observations):
             result["separate"].append({"claim": f"root_causes.{i}", **ev})
+    if len(result["separate"]) > 1:
+        result["separate"] = []  # More than one claim for a single eligible event.
     return result
 
 

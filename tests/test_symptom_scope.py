@@ -224,3 +224,97 @@ def test_unrelated_connection_refused_never_proves_a_burst(tmp_path):
     assert not any(x in public for x in ("private-session", "test-id-", "http_500_burst", "measurement"))
     candidate = json.loads((out / "local" / packet.stem / "candidate.json").read_bytes())
     assert candidate["state"] == "unchanged" and candidate["suggested_answer"] is None
+
+
+@pytest.mark.parametrize(
+    "complaint",
+    [
+        "页面变慢，没有报错。\n另有用户下单失败。",
+        "页面变慢，没有报错，但有用户反映付款不成功。",
+        "页面变慢，并非没有报错。",
+        "页面并没有变慢，但没有报错。",
+        "页面变慢，没有报错。用户反馈：支付被拒。",
+    ],
+)
+def test_ambiguous_complaint_does_not_separate_an_error(complaint):
+    record, t, observations = fixture()
+    record["messages"][0]["content"] = record["messages"][0]["content"].replace(
+        "页面变慢，没有报错。", complaint
+    )
+    assert not inspect(record, t, observations)["separate"]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"explains": "不能解释 1 个 HTTP 500；对延迟贡献为 0%"},
+        {"explains": "解释不了 1 个 HTTP 500；对延迟贡献为 0%"},
+        {"explains": "解释 1.1 个 HTTP 500；对延迟贡献为 0%"},
+        {"cause": "拒收 visa_electron 只是备选，无法确定本次是否拒收"},
+        {"cause": "并没有拒收 visa_electron 卡种"},
+        {"alternatives": ["仍可能导致用户延迟"]},
+        {"confidence": "low"},
+        {"object": "cartservice"},
+    ],
+)
+def test_ambiguous_card_attribution_is_not_an_affirmative_claim(changes):
+    record, t, observations = fixture()
+    answer = json.loads(record["result"])
+    answer["root_causes"][1].update(changes)
+    record["result"] = json.dumps(answer)
+    assert not inspect(record, t, observations)["separate"]
+
+
+@pytest.mark.parametrize(
+    "explanation",
+    [
+        "说明监控窗口外的 4 个 /cart 500 毫秒",
+        "说明监控窗口外的 4 个 /cart 500 ms",
+        "说明监控窗口外的 4 个 /cart-session HTTP 500",
+        "说明监控窗口外发生部署，窗口内的 4 个 /cart 500",
+        "否认监控窗口外的 4 个 /cart 500",
+    ],
+)
+def test_outside_window_must_modify_the_same_status_phrase(explanation):
+    record, t, observations = fixture(False)
+    answer = json.loads(record["result"])
+    answer["root_causes"][1]["explains"] = explanation + "；对下单延迟贡献 0"
+    record["result"] = json.dumps(answer)
+    assert not inspect(record, t, observations)["separate"]
+
+
+def test_parenthetical_outside_statement_is_accepted_even_with_an_alternative_mechanism():
+    record, t, observations = fixture(False)
+    answer = json.loads(record["result"])
+    answer["root_causes"][1].update(
+        explains="仅解释那 4 个 /cart 500（占全部请求 0.2%，且在用户监控窗口之外）；对下单 220ms 延迟贡献 0",
+        alternatives=[{"why_not_ruled_out": "也可能是路由切换期间的传播延迟"}],
+    )
+    record["result"] = json.dumps(answer)
+    assert len(inspect(record, t, observations)["separate"]) == 1
+
+
+def test_duplicate_claims_and_blank_primary_are_not_eligible():
+    record, t, observations = fixture()
+    answer = json.loads(record["result"])
+    claims = answer["root_causes"]
+    claims.append(claims[1])
+    record["result"] = json.dumps(answer)
+    assert not inspect(record, t, observations)["separate"]
+    claims.pop()
+    claims[0]["object"] = " "
+    record["result"] = json.dumps(answer)
+    assert not inspect(record, t, observations)["separate"]
+
+
+def test_summary_cannot_hide_checkout_5xx_as_non_failures():
+    record, *_ = fixture(False)
+    first = record["messages"][0]
+    first["content"] = (
+        first["content"]
+        .replace("下单 8 次", "下单 28 次")
+        .replace("返回 500 的请求 0 个", "返回 500 的请求 2 个")
+    )
+    assert monitor(record)["http_5xx"] == 2
+    first["content"] = first["content"].replace("返回 500 的请求 2 个", "返回 500 的请求 3 个")
+    assert monitor(record) is None
