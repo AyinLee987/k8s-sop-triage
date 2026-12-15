@@ -9,6 +9,15 @@ import json
 from triage.trajectory import object_services, parse_report, review
 
 GUIDE = {
+    "invalid_log_arguments": ("日志调用参数无法解析为唯一的 JSON 对象", "检查该轮请求格式，不能把参数错误当作日志为空"),
+    "literal_log_parameter": (
+        "日志查询使用字符串 null，缺少仅改这一项的成功对照",
+        "核对该值是否本就要匹配文本，勿据此排除服务",
+    ),
+    "log_parameter_retry": (
+        "仅将字符串 null 改为 JSON 空值后，后续查询返回数据",
+        "核对查询意图与实际时间区间，单次对照不能证明诊断因果",
+    ),
     "incomplete_trace": ("工具请求、返回或轮次缺失", "补齐轨迹并按调用 ID 核对"),
     "malformed_report": ("最终报告结构不完整", "核实最后一份 JSON，保留原文"),
     "run_error": ("原诊断执行失败", "先排查执行错误"),
@@ -45,11 +54,12 @@ def propose(task):
     if trace["state"] == "review":
         claims = {c["id"]: c for c in trace["claims"]}
         for i, finding in enumerate(trace["findings"]):
+            if finding["action"] != "qualify":
+                continue
             tags = claims[finding["claim"]].get("tags", [])
             code = finding["code"]
             if (
-                finding["action"] == "qualify"
-                and code == "pod_container_scope"
+                code == "pod_container_scope"
                 and "explicit_sidecar_cause" in tags
                 and "aggregate_acknowledged" in tags
                 and "not_distinguishable" in tags
@@ -166,6 +176,20 @@ def markdown(trace):
     for f in trace["findings"]:
         title, check = GUIDE[f["code"]]
         refs = "、".join(f"#{i}（第 {trace['events'][i - 1]['turn']} 轮）" for i in f["calls"])
+        if f["code"] in {"invalid_log_arguments", "literal_log_parameter", "log_parameter_retry"}:
+            events = [trace["events"][i - 1] for i in f["calls"]]
+            e = next((x for x in events if x.get("retry_call")), events[0])
+            fields = "、".join(e.get("literal_null", [])) or "arguments"
+            extra = f"第 {e['turn']} 轮调用 #{e['call']} 的 {fields}，最早第 {e['visible_from']} 轮能看到返回。"
+            if e.get("before_zero_match"):
+                extra += f" 过滤前有 {e['before_zero_match']} 条，包含条件匹配到 0 条。"
+            if e.get("retry_call"):
+                control = trace["events"][e["retry_call"] - 1]
+                extra += (f" 第 {control['turn']} 轮调用 #{control['call']} 作对照，"
+                          f"第 {e['retry_visible_from']} 轮起可见。")
+                extra += " 起止时间固定。" if e["fixed_range"] else " 时间范围可能随调用移动。"
+            lines.extend([f"## {f['service'] or '日志查询'} · {title}", "", extra, "", check + "。", ""])
+            continue
         lines.extend(
             [
                 f"## {f['service'] or '本次运行'} · {title}",

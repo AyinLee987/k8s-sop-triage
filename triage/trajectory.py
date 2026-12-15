@@ -137,10 +137,51 @@ def _arguments(call):
     raw = _dict(call.get("function")).get("arguments")
     if isinstance(raw, str):
         try:
-            raw = json.loads(raw)
+            raw = json.loads(raw, object_pairs_hook=_unique_fields)
         except (ValueError, RecursionError):
-            return {}
-    return _dict(raw)
+            return None
+    return raw if isinstance(raw, dict) else None
+
+
+def _retry_controls(events, log_args):
+    """Compare raw parameters locally. Never export the parameter values, signatures or clock times."""
+    successes = defaultdict(list)
+    for call in sorted(log_args, key=lambda c: (events[c - 1]["turn"], c)):
+        ev = events[call - 1]
+        if ev["status"] == "success" and ev.get("target") and ev["boutique"]:
+            signature = json.dumps(log_args[call], sort_keys=True)
+            successes[signature].append(ev)
+    for call, args in log_args.items():
+        event = events[call - 1]
+        fields = event.get("literal_null", [])
+        if len(fields) != 1 or event["status"] not in ("no_data", "error"):
+            continue
+        # Require the *only* change to be a string literal replaced by JSON null.
+        # This includes namespace, pod, filters, start, end, limit and any extension fields.
+        signature = json.dumps({**args, fields[0]: None}, sort_keys=True)
+        for control in successes.get(signature, []):
+            if control["turn"] < event["visible_from"]:
+                continue
+            event["retry_call"] = control["call"]
+            event["retry_visible_from"] = control["visible_from"]
+            event["fixed_range"] = all(
+                re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z", str(args.get(key)))
+                for key in ("start_time", "end_time")
+            )
+            break
+
+
+def _log_body(content):
+    """A successful call containing only the tool's parameter echo is not a usable control."""
+    body = content.split("The tool call output follows on the next line.")[-1]
+    body = re.sub(r"(?m)^Params used for the tool call:.*$", "", body).strip()
+    if body.startswith("tool_call_metadata="):
+        try:
+            _, end = json.JSONDecoder().raw_decode(body, len("tool_call_metadata="))
+        except (ValueError, RecursionError):
+            return ""
+        body = body[end:].strip()
+    return body
 
 
 def _features(event, params, content, pod_ids):
@@ -149,18 +190,30 @@ def _features(event, params, content, pod_ids):
         if event["status"] == "success":
             event["pod_cpu"] = _metrics(content, pod_ids)
     if event["tool"] == "fetch_pod_logs":
+        body = _log_body(content)
         names = services(params.get("pod_name", ""))
         event["service"] = names[0] if len(names) == 1 else None
         event["boutique"] = params.get("namespace") == "boutique"
-        event["open_end"] = str(params.get("end_time")).lower() in {"none", "null", ""}
+        # Holmes can apply the string "null" as a literal include/exclude pattern,
+        # or reject it as a timestamp. It is never synonymous with JSON null.
+        event["open_end"] = params.get("end_time") in (None, "")
         event["start_s"] = _integer(params.get("start_time"), -86400, 0)
-        event["filtered"] = any(
-            str(params.get(k) or "").lower() not in {"", "null"} for k in ("filter", "exclude_filter")
-        )
+        event["filtered"] = any(params.get(k) not in (None, "") for k in ("filter", "exclude_filter"))
+        fields = [k for k in ("filter", "exclude_filter", "start_time", "end_time") if params.get(k) == "null"]
+        if fields:
+            event["literal_null"] = fields
+        if "filter" in fields and event["status"] == "no_data":
+            # Numeric evidence from the visible tool summary. The argument echo alone is not evidence.
+            match = re.search(
+                r"(?m)^Total logs found before filtering: ([0-9,]{1,13})\r?\n(?:\r?\n)?"
+                r"Filtering Applied:\r?\n +1\. Include filter: 'null'\r?\n +→ Matched: 0 logs\b",
+                body,
+            )
+            if match and (count := _integer(match[1].replace(",", ""), 1)):
+                event["before_zero_match"] = count
         if event["status"] == "success":
-            # Never count terms from the echoed query parameters as observations.
-            body = content.split("The tool call output follows on the next line.")[-1]
-            body = re.sub(r"(?m)^Params used for the tool call:.*$", "", body)
+            if not body:
+                event["missing_log_body"] = True
             event["signals"] = [
                 name
                 for name, pattern in (
@@ -209,6 +262,7 @@ def normalize(record, pod_ids=None):
     counts = Counter(_id(c.get("tool_call_id")) for c in calls)
     invalid |= not calls or set(counts) != set(requests) or set(counts) != set(responses)
     events = []
+    log_args = {}
     for index, call in enumerate(calls, 1):
         cid = _id(call.get("tool_call_id"))
         result = _dict(call.get("result"))
@@ -236,18 +290,25 @@ def normalize(record, pod_ids=None):
             continue
         event.update(turn=sent, visible_from=returned + 1)
         params = _arguments(request)
-        _features(event, params, msg["content"], pod_ids)
+        _features(event, params or {}, msg["content"], pod_ids)
         if (
             event["status"] == "unknown"
             or returned >= turn
+            or event.get("missing_log_body")
             or (event["status"] == "success" and not msg["content"].strip())
         ):
             invalid = True
         if event["tool"] == "fetch_pod_logs":
+            if params is None:
+                event["invalid_arguments"] = True
+                continue
+            log_args[index] = params
             pod = _id(params.get("pod_name"))
             if pod:
                 key = (_id(params.get("namespace")), pod)
                 event["target"] = pod_ids.setdefault(key, len(pod_ids) + 1)
+    if not invalid:
+        _retry_controls(events, log_args)
     return turn, events, not invalid
 
 
@@ -412,7 +473,10 @@ def review(record):
                     ):
                         # Empty logs alone do not justify changing a diagnosis.
                         measurements = re.search(r"\d\s*(ms|毫秒)|span|链路追踪|调用级", reason, re.IGNORECASE)
-                        attempts = [e for e in q if not e["filtered"] and e["open_end"] and e["start_s"]]
+                        attempts = [
+                            e for e in q
+                            if e["status"] == "no_data" and not e["filtered"] and e["open_end"] and e["start_s"]
+                        ]
                         relevant = any(svc in g["possible_dependencies"] for g in gaps)
                         scope_ok = len({e.get("target") for e in scoped}) == 1 and len(q) == len(scoped)
                         unsupported = (
@@ -423,7 +487,7 @@ def review(record):
                             and re.search(r"日志.{0,20}(?:无|没有|0 条)", reason)
                         )
                         action = "reopen" if unsupported else "check"
-                        flag("empty_logs_exclusion", cid, q, action, svc)
+                        flag("empty_logs_exclusion", cid, attempts if unsupported else q, action, svc)
                 continue
             cpu = [
                 e
@@ -492,6 +556,15 @@ def review(record):
                 r"哪一端|哪一侧|哪一头|分不清|无法区分|无法确定", alternatives
             ):
                 flag("confidence_conflict", cid, queries, service=service)
+    # Tool-use checks are independent of report claims and never authorize an edit.
+    for e in sorted(visible, key=lambda v: (v["turn"], v["call"])):
+        if e.get("invalid_arguments"):
+            flag("invalid_log_arguments", refs=[e])
+        elif e.get("literal_null") and e["status"] in ("no_data", "error"):
+            if e.get("retry_call"):
+                flag("log_parameter_retry", refs=[e, events[e["retry_call"] - 1]], service=e["service"])
+            else:
+                flag("literal_log_parameter", refs=[e], service=e["service"])
     state = (
         "abstain" if any(f["action"] == "abstain" for f in findings) else "review" if findings else "no_flags"
     )
