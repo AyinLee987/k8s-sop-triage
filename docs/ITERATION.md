@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | 哪一步第一次有证据说明选错了 | [购物车演示与本地报告](BUSINESS_DEMO.md) · [干预规则](TIMELINE_INTERVENTION.md) | 合成对照，单条最多四次查询 |
 | 哪一轮拿到了哪些证据 | [逐轮回放](TRAJECTORY_TIMELINE.md) · [日志时间窗](LOG_WINDOW.md) | 24 条 FL 学习记录，应用时间与采集时间可能不同 |
+| 一次 500 能说明整体变慢吗 | [主诉与伴随现象](SYMPTOM_SCOPE.md) | 从监控汇总推算下界，按同一请求核对失败原因 |
 | 如何利用历史 Holmes 记录 | [轨迹复核](TRAJECTORY_REVIEW.md) · [日志参数干预](LOG_QUERY_GUARD.md) | FL 学习集，默认无模型调用，候选不能执行修复 |
 | 查询窗口为何有时为空 | [上游机制与毫秒修正](LOG_WINDOW_REPRO.md) | 合成输入下运行锁定的原函数。正式实验默认关闭 |
 | 怎么区分改对、改错和弃权 | [本地配对盲评](REVIEW_PAIRS.md) | 统一计算同一道题的多次调查，缺失不补分 |

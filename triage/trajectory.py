@@ -12,6 +12,7 @@ import json
 import re
 from collections import Counter, defaultdict
 
+from triage.frontend_failures import evidence as frontend_evidence
 from triage.log_preview import log_signals, split_output
 
 SERVICES = frozenset(
@@ -503,6 +504,26 @@ def review(record):
     # A later successful query of the same pod is only a follow-up. Different
     # filters or windows may not recover the missing information.
     visible = [e for e in events if e["visible_from"] and e["visible_from"] <= turns]
+    failures = None
+
+    def related(kind, text):
+        # A generic connection-refused line elsewhere in a log page cannot establish
+        # a rollout or account for a reported burst. Cite only the observed symptom.
+        nonlocal failures
+        if kind == "card_rejection" and "visa_electron" not in text.lower():
+            return []
+        if kind == "http_500_burst" and not re.search(r"(?<![0-9])500(?![0-9])", text):
+            return []
+        if failures is None:
+            failures = frontend_evidence(record, visible) if linked else []
+        return [
+            events[x["call"] - 1] for x in failures
+            if x["kind"] == kind and (
+                kind == "card_rejection" or
+                re.search(rf"(?<![0-9]){x['count']}\s*个\s*{re.escape(x['path'])}(?![/a-z0-9])", text)
+            )
+        ]
+
     logs = defaultdict(list)
     for e in visible:
         if e.get("service"):
@@ -598,7 +619,7 @@ def review(record):
                 flag(
                     "refusal_baseline",
                     cid,
-                    [e for e in queries if "payment_refusal" in e.get("signals", [])],
+                    related("card_rejection", reason),
                     service=service,
                 )
             if re.search(r"滚动更新|重建|发布|重启", reason) and re.search(
@@ -607,7 +628,7 @@ def review(record):
                 flag(
                     "transient_scope",
                     cid,
-                    [e for e in visible if "connection_refused" in e.get("signals", [])],
+                    related("http_500_burst", reason + " " + str(value.get("explains", ""))),
                     service=service,
                 )
             if (

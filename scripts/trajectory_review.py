@@ -15,6 +15,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.review_worker import validate_trace
+from triage import symptom_scope
+from triage.frontend_failures import evidence
 from triage.holmes_io import read_response
 from triage.reviewer import candidate, digest, markdown, packet, propose
 from triage.trajectory import review
@@ -54,6 +56,7 @@ def prepare(src, out):
     share.mkdir()
     private.mkdir()
     index, totals, flags = {}, Counter(), Counter()
+    scope_notes = {}
     for f in files:
         ticket = uuid.uuid4().hex
         raw = read_response(f)
@@ -63,7 +66,13 @@ def prepare(src, out):
         folder = private / ticket
         folder.mkdir()
         write(share / f"{ticket}.json", task)
-        write(folder / "review.md", markdown(trace))
+        view = symptom_scope.inspect(raw, trace, evidence(raw, trace["events"]))
+        note = symptom_scope.markdown(view)
+        if view["measurement"]:
+            write(folder / "scope.json", view)
+        if view["separate"]:
+            scope_notes[f.name] = (ticket, note)
+        write(folder / "review.md", markdown(trace) + ("\n" + note if note else ""))
         reply = propose(task)
         write(folder / "baseline.json", reply)
         write(folder / "candidate.json", candidate(raw, task, reply))
@@ -76,12 +85,18 @@ def prepare(src, out):
             "state": trace["state"],
             "baseline_edits": len(reply["edits"]),
         }
+    if scope_notes:
+        notes = ["# 伴随现象与主诉", "", "只建议分开展示，不更改原始根因、复核权限或判分。", ""]
+        for name, (ticket, note) in sorted(scope_notes.items()):
+            notes.extend([f"## [{name}]({ticket}/review.md)", "", note.replace("## 监控数字", "### 监控数字")])
+        write(private / "scope.md", "\n".join(notes))
     write(private / "index.json", index)
     summary = {
         "runs": len(index),
         "states": dict(totals),
         "findings": dict(flags),
         "baseline_edits": sum(entry["baseline_edits"] for entry in index.values()),
+        "scope_notes": len(scope_notes),
     }
     write(private / "summary.json", summary)
     return summary
