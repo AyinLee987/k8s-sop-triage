@@ -1,7 +1,8 @@
 """Exercise directory replacement and restoration using only temporary fixtures."""
 
+import os
 import stat
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import SimpleNamespace
 
 import pytest
@@ -65,6 +66,91 @@ def test_disjoint_plain_directories_are_required_before_build(trees):
             store.publish_tree(src, dst, lambda _: pytest.fail("unexpected build"))
     assert read(base) == b"base" and read(out) == b"old"
     assert not (base / "new").exists()
+
+
+@pytest.mark.parametrize("side", ["base", "out"])
+def test_parent_alias_refused_before_lock_or_build(trees, side):
+    base, out = trees
+    target = base if side == "base" else out
+    alias = target / "topic" / ".."
+    assert alias.samefile(target)
+    paths = (alias, out) if side == "base" else (base, alias)
+    with pytest.raises(ValueError), store.exclusive(*paths):
+        pytest.fail("parent path bypassed preflight")
+    with pytest.raises(ValueError):
+        store.publish_tree(*paths, lambda stage: pytest.fail("attempted build"))
+    assert list(out.parent.iterdir()) == [out] and read(out) == b"old"
+
+
+@pytest.mark.parametrize("part", [
+    "out.", "out ", "out . ", "CON", "nul.md", "PRN .txt", "AUX", "COM1", "LPT².abc",
+    "CONIN$", "conout$", "x:extra", "x*name", "bad\x01name", "LIBRAR~1", "Name~123.B",
+])
+def test_windows_components_checked_even_in_missing_parents(part):
+    # Exercise Windows spelling rules on Unix CI too, without making filesystem calls.
+    for path in (PureWindowsPath("C:/tmp/" + part), PureWindowsPath("C:/tmp/" + part + "/lib.B")):
+        with pytest.raises(ValueError):
+            store._check_spelling(path)
+    store._check_spelling(PurePosixPath("tmp") / part)
+
+
+@pytest.mark.parametrize("name", [r"C:relative", r"\rooted", r"\\?\C:\out", r"\\.\C:\out"])
+def test_windows_device_and_partially_qualified_paths_are_not_library_names(name):
+    with pytest.raises(ValueError):
+        store._check_spelling(PureWindowsPath(name))
+
+
+def test_dotted_absolute_directory_is_unchanged_and_uses_the_full_lock_name(trees):
+    base, old = trees
+    out = old.with_name("lib.B")
+    log = out.with_name("lib.B.log.json")
+    log.write_bytes(b"prior")
+    with store.exclusive(base, out):
+        assert out.with_name(".reflect-lib.B.lock").is_file()
+        assert store.publish_tree(base, out, lambda stage: None) is None
+    assert read(out) == b"base" and log.read_bytes() == b"prior" and read(old) == b"old"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires Windows path normalization")
+@pytest.mark.parametrize("suffix", [".", " "])
+def test_windows_alias_resolves_to_existing_tree_but_would_pick_another_log(trees, suffix):
+    base, out = trees
+    log = out.with_name(out.name + ".log.json")
+    log.write_bytes(b"prior")
+    for target in (base, out):
+        alias = target.with_name(target.name + suffix)
+        assert target.samefile(alias)
+        paths = (alias, out) if target == base else (base, alias)
+        with pytest.raises(ValueError), store.exclusive(*paths):
+            pytest.fail("unexpected lock acquisition")
+    assert set(out.parent.iterdir()) == {out, log} and log.read_bytes() == b"prior"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires NTFS short-name support")
+def test_windows_existing_short_name_is_never_a_second_writer(trees):
+    import ctypes
+
+    base, out = trees
+    result = ctypes.create_unicode_buffer(32768)
+    size = ctypes.windll.kernel32.GetShortPathNameW(str(out), result, len(result))
+    if not size or size >= len(result) or Path(result.value).name == out.name:
+        pytest.skip("no DOS alias on this volume")
+    alias = out.with_name(Path(result.value).name)
+    assert alias.samefile(out)
+    with pytest.raises(ValueError), store.exclusive(base, alias):
+        pytest.fail("short alias accepted")
+    assert list(out.parent.iterdir()) == [out]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires WindowsPath comparison")
+def test_windows_nonstandard_short_alias_vs_ordinary_case_difference(trees, monkeypatch):
+    base, out = trees
+    resolve = Path.resolve
+    monkeypatch.setattr(Path, "resolve", lambda p: out.with_name("custom-long-name") if p == out else resolve(p))
+    with pytest.raises(ValueError, match="long Windows"):
+        store.validate_trees(base, out)
+    monkeypatch.setattr(Path, "resolve", lambda p: out.with_name(out.name.upper()) if p == out else resolve(p))
+    store.validate_trees(base, out)
 
 
 @pytest.mark.parametrize("root", ["base", "out"])

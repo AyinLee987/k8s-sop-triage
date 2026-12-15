@@ -429,3 +429,85 @@ def test_replay_empty_library_and_legacy_before_text(lab):
     lab.run("--replay")
     assert rf.items_of(lab.output.read_text(encoding="utf-8")) == [("E1", "BH01、CL10", "改写")]
     lab.run("--check")
+
+
+def test_truncation_at_space_survives_commit_and_replay(lab):
+    lab.run()
+    prefix = "字" * (rf.MAX_TEXT - 1)
+    lab.reply.write_text(json.dumps({"changes": [{**ADD, "text": prefix + " next"}]}), encoding="utf-8")
+    lab.run()
+    lab.run("--check")
+    lab.run("--replay")
+    assert rf.items_of(lab.output.read_text(encoding="utf-8")) == [("E1", "demo", prefix)]
+
+
+def test_entry_number_limit_cannot_poison_journal(lab):
+    base = lab.root / "base" / SOP
+    original = [("E99999999", "demo0", "previous")]
+    base.write_text(
+        DOC.replace("# 排查手册\n\n保留正文", rf.with_items("# 排查手册\n\n保留正文", original)),
+        encoding="utf-8",
+    )
+    accept(lab)
+    assert json.loads(lab.log.read_bytes())[0]["changes"][0]["applied"] is False
+    lab.run("--check")
+    assert rf.items_of(lab.output.read_text(encoding="utf-8")) == original
+
+
+def test_cannot_relabel_external_response_for_second_model(lab):
+    lab.run("--writer", "A")
+    lab.reply.write_text(REPLY, encoding="utf-8")
+    lab.run("--writer", "A")
+    with pytest.raises(SystemExit, match="writer"):
+        lab.run("--writer", "B", out="secondLibrary")
+    assert not (lab.root / "secondLibrary.log.json").exists()
+    assert json.loads(lab.log.read_bytes())[0]["writer"] == "A"
+    assert "writer" not in lab.prompt.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("key", ["LLM_BASE_URL", "LLM_MODEL"])
+def test_changed_direct_model_or_endpoint_stops_before_dispatch(lab, monkeypatch, key):
+    calls = fake_model(monkeypatch)
+    settings = {
+        "LLM_API_KEY": "dummy-private-secret",
+        "LLM_BASE_URL": "https://synthetic.invalid/custom",
+        "LLM_MODEL": "A",
+    }
+    monkeypatch.setattr(sys.modules["make_experience"], "dotenv", lambda: settings)
+    lab.run(external=False)
+    saved = lab.log.read_text(encoding="utf-8")
+    assert "dummy-private-secret" not in saved and "synthetic.invalid" not in saved
+    settings[key] += "B"
+    with pytest.raises(SystemExit, match="model or endpoint"):
+        lab.run(ids="demo,second", external=False)
+    assert len(calls) == 1 and lab.log.read_text(encoding="utf-8") == saved
+
+
+@pytest.mark.parametrize("how", ["changed", "moved", "edited_hash"])
+def test_resume_checks_prior_material_even_if_only_new_ids_are_requested(lab, monkeypatch, how):
+    calls = fake_model(monkeypatch)
+    lab.run(external=False)
+    extra = []
+    if how == "changed":
+        data = incident("demo")
+        data["rounds"][0]["answer"] = "changed material"
+        (lab.root / "runs/demo.json").write_text(json.dumps(data), encoding="utf-8")
+    if how == "moved":
+        (lab.root / "runs").rename(lab.root / "other")
+        extra = ["--runs", "other"]
+    if how == "edited_hash":
+        data = json.loads(lab.log.read_bytes())
+        data[0]["prompt_sha256"] = "0" * 64
+        lab.log.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(SystemExit, match="differs from the log"):
+        lab.run(*extra, ids="second", external=False)
+    assert len(calls) == 1
+
+
+def test_ignored_second_round_cannot_change_the_blind_arm(lab):
+    accept(lab)
+    data = incident("demo")
+    data["rounds"].append({"answer": "LATER_SECRET", "error": True})
+    (lab.root / "runs/demo.json").write_text(json.dumps(data), encoding="utf-8")
+    lab.run(ids="second")
+    assert "LATER_SECRET" not in (lab.prompt.parent / "second.prompt.md").read_text(encoding="utf-8")

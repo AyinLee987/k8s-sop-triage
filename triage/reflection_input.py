@@ -75,7 +75,7 @@ def _read(path: Path) -> str | None:
         return stream.read().decode("utf-8")
 
 
-def external_reply(folder: Path, sid: str, system: str, user: str) -> str | None:
+def external_reply(folder: Path, sid: str, system: str, user: str, *, writer: str | None = None) -> str | None:
     """Prepare a missing prompt exclusively, or consume a reply for an exact saved prompt."""
     if (
         not isinstance(sid, str)
@@ -94,9 +94,18 @@ def external_reply(folder: Path, sid: str, system: str, user: str) -> str | None
         if saved is not None and saved.replace("\r\n", "\n") != expected:
             raise ValueError("saved reflection prompt differs from current input")
         reply = _read(folder / f"{sid}.response.json")
+        if saved is None and reply is not None:
+            raise ValueError("reflection reply has no saved prompt")
+        if writer is not None:
+            identity = folder / f"{sid}.writer.json"
+            signature = json.dumps({"writer": writer}, ensure_ascii=False, sort_keys=True)
+            known = _read(identity)
+            if known is None and saved is None:
+                with identity.open("xb") as stream:
+                    stream.write(signature.encode("utf-8"))
+            elif known != signature:
+                raise ValueError("saved reflection writer missing or different")
         if saved is None:
-            if reply is not None:
-                raise ValueError("reflection reply has no saved prompt")
             payload = expected.encode("utf-8")
             with prompt.open("xb") as stream:
                 stream.write(payload)

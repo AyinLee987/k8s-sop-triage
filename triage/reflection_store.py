@@ -3,15 +3,44 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 from collections.abc import Callable
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import Path, PurePath, PureWindowsPath
 from tempfile import mkdtemp
 from uuid import uuid4
 
 from triage.batch_journal import lock
+
+
+def _check_spelling(path: PurePath) -> None:
+    """Appending .log.json must identify the same library as the directory and lock."""
+    if not path.name or ".." in path.parts:
+        raise ValueError("expected a named reflection directory without parent traversal")
+    if not isinstance(path, PureWindowsPath):
+        return
+    if bool(path.drive) != bool(path.root) or path.drive.startswith((r"\\?", r"\\.")):
+        raise ValueError("unexpected Windows reflection path prefix")
+    for part in path.parts[1 if path.anchor else 0:]:
+        stem, _, ext = part.partition(".")
+        if (
+            part.endswith((" ", "."))
+            or re.search(r'[\x00-\x1f<>:"|?*]', part)
+            or re.fullmatch(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[0-9¹²³]", stem.rstrip(" "), re.IGNORECASE)
+            or (len(stem) <= 8 and len(ext) <= 3 and re.fullmatch(r".+~[0-9]+", stem))
+        ):
+            raise ValueError("ambiguous Windows reflection directory name")
+
+
+def _resolved(path: Path) -> Path:
+    # Check after the link walk. Windows also supports custom DOS aliases
+    # without a tilde. WindowsPath comparison permits ordinary case differences.
+    resolved = path.resolve()
+    if isinstance(path, PureWindowsPath) and path.absolute() != resolved:
+        raise ValueError("expected the long Windows reflection directory name")
+    return resolved
 
 
 def _plain(info: os.stat_result) -> bool:
@@ -50,9 +79,11 @@ def _scan(root: Path, device: int) -> None:
 
 def validate_trees(base: Path, out: Path) -> None:
     """Validate without creating anything. The output and its parents may be absent."""
+    _check_spelling(base)
+    _check_spelling(out)
     src = _directory(base.absolute())
     old = _directory(out.absolute(), optional=True)
-    base, out = base.resolve(), out.resolve()
+    base, out = _resolved(base), _resolved(out)
     if (
         out == out.parent
         or base.is_relative_to(out)
@@ -138,7 +169,7 @@ def ordinary_file(path: Path) -> bool:
 def exclusive(base: Path, out: Path):
     """One writer per output across learning and replay, including model calls."""
     validate_trees(base, out)
-    target = out.resolve()
+    target = out.absolute()
     name = f".reflect-{target.name}"
     ordinary_file(target.with_name(name + ".lock"))
     with lock(target.parent, name):

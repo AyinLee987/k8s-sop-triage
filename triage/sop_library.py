@@ -67,7 +67,7 @@ def apply(lib: dict[str, list], changes: list, source: str) -> list[dict]:
         ch = ch if isinstance(ch, dict) else {}
         op, sop = ch.get("op"), ch.get("sop")
         raw = ch.get("text")
-        text = LABEL.sub("", " ".join(raw.split()), count=1)[:MAX_TEXT] if isinstance(raw, str) else ""
+        text = LABEL.sub("", " ".join(raw.split()), count=1)[:MAX_TEXT].rstrip() if isinstance(raw, str) else ""
         rec = {"change": ch, "applied": False}
         if not isinstance(sop, str) or sop not in lib:
             rec["why"] = f"unknown sop {sop!r}"
@@ -75,8 +75,11 @@ def apply(lib: dict[str, list], changes: list, source: str) -> list[dict]:
             rec["why"] = "reserved section marker or NUL"
         elif op == "add" and text:
             n = 1 + max([int(i[1:]) for i, _, _ in lib[sop]], default=0)
-            lib[sop].append((f"E{n}", source, text))
-            rec.update(applied=True, id=f"E{n}")
+            if n > 99_999_999:
+                rec["why"] = "entry numbering exhausted"
+            else:
+                lib[sop].append((f"E{n}", source, text))
+                rec.update(applied=True, id=f"E{n}")
         elif op in ("modify", "remove"):
             key = (sop, ch.get("id"))
             idx = next((k for k, (i, _, _) in enumerate(lib[sop]) if i == ch.get("id")), None)
@@ -137,7 +140,15 @@ def documents(root: Path) -> dict:
 
 
 def render(original, lib):
-    return {n: (head, with_items(body, lib[n])) for n, (head, body) in original.items()}
+    docs = {}
+    for name, (head, body) in original.items():
+        items = lib[name]
+        updated = with_items(body, items)
+        # Check the exact decoder used on restart before committing any accepted reply.
+        if items_of(updated) != items or with_items(updated, items) != updated:
+            raise ValueError("SOP entries do not survive serialization")
+        docs[name] = (head, updated)
+    return docs
 
 
 def log_path(out: Path) -> Path:
@@ -178,12 +189,22 @@ def read_log(out: Path, *, required=False) -> list:
     return log
 
 
-def rebuild(original: dict, log: list) -> tuple[dict, dict]:
+def rebuild(original: dict, log: list, *, check_prompt=None) -> tuple[dict, dict]:
     """Replay in memory. Older logs used different text caps, so ignore historical before-text."""
     lib = {name: items_of(body) for name, (_, body) in original.items()}
     docs = original
     versioned = False
+    binding = None
     for row in log:
+        if binding or "origin_sha256" in row or "provider_sha256" in row:
+            current = (row.get("origin_sha256"), row.get("provider_sha256"))
+            if (binding and binding != current) or not all(
+                isinstance(k, str) and re.fullmatch(r"[a-f0-9]{64}", k) for k in current
+            ):
+                raise ValueError("mixed reflection sources or providers")
+            binding = current
+        if check_prompt and "prompt_sha256" in row:
+            check_prompt(row, docs, lib)
         changes = row["changes"]
         actual = apply(lib, [c["change"] for c in changes], row["scenario"])
         if any(
@@ -223,9 +244,9 @@ def write(root: Path, before: dict, after: dict) -> None:
         raise ValueError("SOP verification failed")
 
 
-def resume(base: Path, out: Path, log: list):
+def resume(base: Path, out: Path, log: list, *, check_prompt=None):
     original = documents(base)
-    docs, lib = rebuild(original, log)
+    docs, lib = rebuild(original, log, check_prompt=check_prompt)
     if (not out.exists() and log) or (out.exists() and documents(out) != docs):
         raise ValueError("SOPs differ from the change log, inspect or restore with --replay")
     return original, docs, lib

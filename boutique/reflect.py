@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from contextlib import nullcontext
@@ -238,9 +239,18 @@ def learn(args, out: Path, base: Path) -> None:
     ):
         raise ValueError("reflection mode, rules or writer differ from the log")
     pending = [i for i in ids if not any(e["scenario"] == i for e in log)]
+    origin = sop_library.digest([
+        os.path.normcase(str(runs.resolve())),
+        os.path.normcase(str((REPO / args.fixes).resolve())) if args.mode == "D" else None,
+        system,
+    ])
+    if any(row.get("origin_sha256", origin) != origin for row in log):
+        raise ValueError("reflection source or system prompt differs from the log")
+    if any(scenarios.get(r["scenario"], {}).get("pool") != "learn" for r in log):
+        raise ValueError("log contains a non-learning scenario")
     fixes = {}
     if args.mode == "D":
-        for sid in pending:
+        for sid in dict.fromkeys([*(r["scenario"] for r in log if "prompt_sha256" in r), *pending]):
             try:
                 fix = holmes_io.read_response(REPO / args.fixes / f"{sid}.json")
             except (OSError, ValueError, RecursionError):
@@ -250,11 +260,8 @@ def learn(args, out: Path, base: Path) -> None:
             fixes[sid] = fix
     if args.dry:
         reflection_store.validate_trees(base, out)
-    original, docs, lib = sop_library.resume(base, out, log)
-    heads = {n: h for n, (h, _) in docs.items()}
-    client = None
-    for sid in pending:
-        fix = fixes.get(sid)
+
+    def prompt(sid, docs, items):
         try:
             record = holmes_io.read_response(runs / f"{sid}.json")
             rounds = record.get("rounds")
@@ -262,24 +269,42 @@ def learn(args, out: Path, base: Path) -> None:
                 raise ValueError("mismatched diagnosis")
             if not rounds and record.get("outcome") == "resolved_without_verified_fix":
                 repair_evidence.check_outcome(record, record["before"])
-                print(f"SKIP {sid}: already recovered before diagnosis")
-                continue
-            if not rounds or not docs or holmes_io.outcome_problem(record) or not all(
+                return None
+            if not rounds or holmes_io.outcome_problem(record) or not all(
                 isinstance(r, dict) and not holmes_io.outcome_problem(r) and not r.get("plan_error")
                 and isinstance(r.get("plan"), dict) and isinstance(r["plan"].get("actions"), list)
                 for r in (rounds if args.mode == "C" else rounds[:1])
             ):
                 raise ValueError("incomplete diagnosis")
-            user = library_view(heads, lib) + "\n\n" + material(record, scenarios[sid]["symptom"], args.mode, fix=fix)
+            heads = {n: h for n, (h, _) in docs.items()}
+            incident = material(record, scenarios[sid]["symptom"], args.mode, fix=fixes.get(sid))
+            user = library_view(heads, items) + "\n\n" + incident
             user.encode("utf-8")
+            return user
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
             raise SystemExit(f"{sid}: missing SOPs or incomplete diagnosis") from None
+
+    def check_prompt(row, docs, items):
+        previous = prompt(row["scenario"], docs, items)
+        if previous is None or row["prompt_sha256"] != sop_library.digest([system, previous]):
+            raise ValueError("historical prompt differs from the log")
+
+    original, docs, lib = sop_library.resume(base, out, log, check_prompt=check_prompt)
+    client = None
+    provider = sop_library.digest(["external", writer])
+    for sid in pending:
+        user = prompt(sid, docs, lib)
+        if user is None:
+            print(f"SKIP {sid}: already recovered before diagnosis")
+            continue
         if args.dry:
             print(system, "\n\n", user)
             return
         if args.external:
             try:
-                t = reflection_input.external_reply(REPO / args.external, sid, system, user)
+                if any(row.get("provider_sha256", provider) != provider for row in log):
+                    raise ValueError("external writer differs from the log")
+                t = reflection_input.external_reply(REPO / args.external, sid, system, user, writer=writer)
             except (OSError, ValueError) as exc:
                 raise SystemExit(f"{sid}: {exc}") from None
             r = None
@@ -291,8 +316,13 @@ def learn(args, out: Path, base: Path) -> None:
                 import make_experience as me
                 from openai import OpenAI
                 env = me.dotenv()
-                client = OpenAI(max_retries=0, api_key=env["LLM_API_KEY"], base_url=env.get("LLM_BASE_URL", "https://api.deepseek.com").rstrip("/") + "/v1")
-            r = client.chat.completions.create(model=env.get("LLM_MODEL", "deepseek-flash"), temperature=0, max_tokens=20000,
+                model = env.get("LLM_MODEL", "deepseek-flash")
+                url = env.get("LLM_BASE_URL", "https://api.deepseek.com").rstrip("/") + "/v1"
+                provider = sop_library.digest(["api", model, url])
+                if any(row.get("provider_sha256", provider) != provider for row in log):
+                    raise ValueError("model or endpoint differs from the log")
+                client = OpenAI(max_retries=0, api_key=env["LLM_API_KEY"], base_url=url)
+            r = client.chat.completions.create(model=model, temperature=0, max_tokens=20000,
                                                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
             try:
                 t = reflection_input.completed_reply(r)
@@ -307,6 +337,7 @@ def learn(args, out: Path, base: Path) -> None:
         # the real cause is logged for the later comparison; it is never part of a prompt
         entry = {"scenario": sid, "mode": args.mode, "lesson": data.get("lesson"), "changes": applied,
                  "prompt_chars": len(user), "tokens": getattr(getattr(r, "usage", None), "total_tokens", None),
+                 "origin_sha256": origin, "provider_sha256": provider,
                  "writer": writer, "method_rule": args.method, "scope_rule": args.scope,
                  "prior_sha256": sop_library.digest(docs), "sop_sha256": sop_library.digest(updated),
                  "prompt_sha256": sop_library.digest([system, user]),
