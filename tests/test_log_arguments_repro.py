@@ -9,13 +9,14 @@ from types import SimpleNamespace
 import pytest
 
 from scripts import log_arguments_repro as repro
+from triage import log_feedback
 
 PRIVATE = "opaqueprivatevalue"
 
 
 def test_source_pins_cover_dispatch_and_input_path():
     assert repro.SHA == "27c623ee3ab074734cf0d72964bafd11245b5f80"
-    assert set(repro.HASHES) == {
+    assert set(log_feedback.HASHES) == {
         "core/json_schema_coerce.py",
         "core/models.py",
         "core/safeguards.py",
@@ -24,7 +25,7 @@ def test_source_pins_cover_dispatch_and_input_path():
         "plugins/toolsets/logging_utils/logging_api.py",
         "plugins/toolsets/utils.py",
     }
-    assert all(re.fullmatch(r"[a-f0-9]{64}", value) for value in repro.HASHES.values())
+    assert all(re.fullmatch(r"[a-f0-9]{64}", value) for value in log_feedback.HASHES.values())
 
 
 def test_all_hashes_checked_before_any_execution_or_optional_import(tmp_path, monkeypatch, capsys):
@@ -32,13 +33,13 @@ def test_all_hashes_checked_before_any_execution_or_optional_import(tmp_path, mo
         repro.load(tmp_path)
     payload = b"raise AssertionError('source executed')\n"
     pins = {}
-    for name in repro.HASHES:
+    for name in log_feedback.HASHES:
         path = tmp_path / "holmes" / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(payload)
         pins[name] = hashlib.sha256(payload).hexdigest()
-    monkeypatch.setattr(repro, "HASHES", pins)
-    assert set(repro._verified(tmp_path)) == set(pins)
+    monkeypatch.setattr(log_feedback, "HASHES", pins)
+    assert set(log_feedback.verified(tmp_path)) == set(pins)
     path.write_bytes(PRIVATE.encode())
     with pytest.raises(ValueError, match="digest"):
         repro.load(tmp_path)

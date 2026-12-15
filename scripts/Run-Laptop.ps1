@@ -34,6 +34,7 @@ param(
     [ValidateRange(1, 2147483647)][int]$MaxStarts, # batch/admission: persisted start cap per tag
     [switch]$AcceptLegacy, # batch: first adoption of reviewed pre-journal records only
     [switch]$LogWindowMs, # pilot/batch: opt in to the pinned fixed-time log experiment
+    [switch]$LogFeedback, # pilot/batch: opt in to log query feedback
     [switch]$SampleSummary, # pilot/batch: local Boutique summaries for new starts only, never backfill or replay
     [switch]$RetryFailed, # batch/admission: only after checking billing and reset
     [string]$Tag = '',
@@ -64,6 +65,9 @@ if ($SampleSummary -and $Action -notin @('pilot', 'batch')) {
 }
 if ($LogWindowMs -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy)) {
     throw "LogWindowMs requires pilot or batch without AcceptLegacy"
+}
+if ($LogFeedback -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy)) {
+    throw "LogFeedback requires pilot or batch without AcceptLegacy"
 }
 if (($MaxStarts -or $RetryFailed) -and $Action -notin @('batch', 'admission')) {
     throw "MaxStarts and RetryFailed are supported only for batch and admission"
@@ -276,6 +280,7 @@ switch ($Action) {
 if ($LogWindowMs) { $runArgs += '--log-window-ms' }
 # The runner mounts this repo read-write at /work. Summaries stay under .local\holmes-samples\<record digest>\.
 if ($SampleSummary) { $runArgs += @('--sample-dir', '/work/.local/holmes-samples') }
+if ($LogFeedback) { $runArgs += '--log-feedback' }
 $tty = if ($Action -eq 'shell') { @('-it') } else { @() }
 
 # One run at a time on each cluster. Ctrl+C in this window stops the docker client, not the container: the run goes on

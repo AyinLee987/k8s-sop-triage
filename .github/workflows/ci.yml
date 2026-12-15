@@ -86,8 +86,8 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Compare pinned log windows and load the isolated CLI without network
-        timeout-minutes: 3
+      - name: Verify log filters, dispatch feedback and CLI combinations without network
+        timeout-minutes: 5
         run: |
           offline=(docker run --rm --network none --entrypoint python
             -v "$PWD/scripts:/work/scripts:ro" -v "$PWD/triage:/work/triage:ro"
@@ -97,7 +97,10 @@ jobs:
           "${offline[@]}" scripts/log_anchor_repro.py --installed
           "${offline[@]}" scripts/log_status_repro.py --installed
           "${offline[@]}" scripts/log_sample_replay.py --installed --out /tmp/sample-check
+          "${offline[@]}" scripts/log_feedback_repro.py --installed
           "${offline[@]}" scripts/holmes_log_ms.py ask --help
+          "${offline[@]}" scripts/holmes_log_feedback.py ask --help
+          "${offline[@]}" scripts/holmes_log_feedback.py --with-window-ms ask --help
 
       # Two passes over the same image. HIGH is reported but does not block: fixing it means changing
       # kubectl and HolmesGPT's Python dependencies, i.e. the environment the experiments run in, so

@@ -15,6 +15,7 @@ from triage.frontend_failures import _ns, visible_log_pages
 from triage.holmes_io import parse_object, reported_error
 from triage.trajectory import _arguments, _dict, _list
 
+HINT_MODE = "argument-hint-v1"
 _MISSING = 'Tool call failed: Missing param "namespace"'
 _FIELDS = {"namespace", "pod_name", "filter", "exclude_filter", "start_time", "end_time", "limit"}
 _WS = " \n\r\t"
@@ -93,6 +94,23 @@ def diagnose(raw: str) -> Problem | None:
     return None
 
 
+def hint(problem):
+    """Only a fixed explanation and a field name from the known schema may reach the model."""
+    if not isinstance(problem, Problem) or problem.key not in (
+        "filter",
+        "exclude_filter",
+        "start_time",
+        "end_time",
+    ):
+        raise ValueError("unknown log argument")
+    detail = (
+        f"{problem.key} 的字符串值缺少双引号。若仍需查询，只补这对引号并保留其他参数。"
+        if problem.quoted
+        else f"{problem.key} 缺少值。请先核对筛选意图，不要猜值或原样重发。"
+    )
+    return f"[日志参数复核] 请求已写 namespace，但 JSON 解析失败，未执行日志查询。{detail}"
+
+
 def _namespace_reply(content, cid):
     """Require the entire visible error, including the tool identity if metadata is present."""
     prefix = "tool_call_metadata="
@@ -144,14 +162,19 @@ def inspect(record, trace):
     for event in sorted(problems, key=lambda e: (e["turn"], e["call"])):
         call = record["tool_calls"][event["call"] - 1]
         cid, result = call["tool_call_id"], call["result"]
-        if (
-            result.get("params") != {}
-            or result.get("error") != _MISSING
-            or not _namespace_reply(replies[cid], cid)
-        ):
+        if result.get("params") != {} or result.get("error") != _MISSING:
             continue
         problem = diagnose(requests[cid]["function"].get("arguments"))
         if problem is None:
+            continue
+        content = replies[cid]
+        suffix = hint(problem)
+        hinted = record.get("log_feedback_mode") == HINT_MODE and content.endswith(suffix)
+        if hinted:
+            content = content[: -len(suffix)]
+            if not content.endswith(":\n\n") or not content.startswith("tool_call_metadata="):
+                continue
+        if not _namespace_reply(content, cid):
             continue
         matches = []
         for other, params in controls:
@@ -178,6 +201,7 @@ def inspect(record, trace):
                 "field": problem.key,
                 "defect": "unquoted" if problem.quoted else "missing_value",
                 "comparisons": matches,
+                **({"feedback": HINT_MODE} if hinted else {}),
             }
         )
     return {"version": 1, "rows": rows} if rows else None
@@ -196,6 +220,8 @@ def markdown(view):
             f"- 第 {row['turn']} 轮 #{row['call']} 查询 {row['service']}。{defect}。"
             f"原请求已写 namespace。第 {row['visible_from']} 轮可见缺少 namespace 的报错，工具记录的参数为空对象。"
         )
+        if row.get("feedback") == HINT_MODE:
+            lines.append("  - 工具回复中附有与原请求对应的参数提示。仅能核实已写入消息，不能推断模型采纳。")
         if not row["comparisons"]:
             lines.append("  - 没有找到符合对照条件的后续同 Pod 日志。")
         for item in row["comparisons"]:

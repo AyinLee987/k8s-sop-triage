@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import ast
-import hashlib
 import json
 import re
 import sys
@@ -21,42 +20,18 @@ from threading import Lock
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from triage import log_feedback
 from triage.log_arguments import diagnose
-from triage.log_precision import HASHES as LOG_HASHES
 from triage.log_precision import SHA, installed_root
-
-HASHES = {
-    "core/json_schema_coerce.py": "463304b4617dcce83867e890afb8af40b20e43453f2cbbd0198cf369fc94c2b2",
-    "core/tools.py": "83c2c232a53bd832197a732620957e51abdd91f0bb08eae3e3f3a30869b2d13e",
-    "core/models.py": "46a223f2982a2dd59072d505eaed6cf5a4000d4aa7afb18b2da8a3753e3ef20b",
-    "core/safeguards.py": "de018e6693a56ca94da9d094b1845fc790b1ef1dce5f58bab4092e576fe8873b",
-    "plugins/toolsets/utils.py": LOG_HASHES["utils.py"],
-    "plugins/toolsets/logging_utils/logging_api.py": LOG_HASHES["logging_utils/logging_api.py"],
-    "core/tool_calling_llm.py": "bdd4ac4b5cdb36cc443ad4d66160fadf9b8530df3c586d737dc37295acf18a79",
-}
-
-
-def _verified(source):
-    root = Path(source).resolve() / "holmes"
-    files = {}
-    for name, digest in HASHES.items():
-        path = root / name
-        if path.resolve() != path or not path.is_file() or path.stat().st_size > 100_000:
-            raise ValueError("missing or unsafe pinned source")
-        data = path.read_bytes()
-        if hashlib.sha256(data).hexdigest() != digest:
-            raise ValueError("source digest mismatch")
-        files[name] = data
-    return files
 
 
 def _ignore(*args, **kwargs):
     pass
 
 
-def load(source):
+def load(source, *, feedback=False):
     """Verify every byte before compiling any definitions. All logging sinks discard their inputs."""
-    files = _verified(source)
+    files = log_feedback.verified(source)
     from pydantic import BaseModel, Field, field_validator
 
     counts = SimpleNamespace(warnings=0, backend_calls=0, errors=0)
@@ -161,10 +136,14 @@ def load(source):
             get_toolset_name=_ignore,
         )
         _directly_invoke_tool_call = env["_directly_invoke_tool_call"]
-        invoke = env["_invoke_llm_tool_call"]
+        _invoke_llm_tool_call = env["_invoke_llm_tool_call"]
 
+    if feedback:
+        log_feedback.check_loaded(env["ToolCallResult"], env["StructuredToolResult"])
+        log_feedback.install(Dispatcher, env["ToolCallResult"])
     return SimpleNamespace(
-        invoke=Dispatcher().invoke,
+        invoke=Dispatcher()._invoke_llm_tool_call,
+        result_type=env["ToolCallResult"],
         guard=env["prevent_overly_repeated_tool_call"],
         counts=counts,
         lock=Lock(),

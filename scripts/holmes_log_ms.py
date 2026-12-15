@@ -10,13 +10,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from triage.log_precision import check_loaded, install, installed_root
 
 
-def main():
-    root = installed_root()
-    sys.argv[0] = "holmes"
-    # The upstream entry point performs certificate initialization before other imports.
-    from holmes.main import run
+def load_logs(root):
     from holmes.plugins import toolsets
-    from holmes.plugins.toolsets import kubernetes_logs as logs, utils
+    from holmes.plugins.toolsets import kubernetes_logs as logs
+    from holmes.plugins.toolsets import utils
     from holmes.plugins.toolsets.logging_utils import logging_api
 
     base = root / "holmes/plugins/toolsets"
@@ -33,6 +30,16 @@ def main():
         or logs.to_unix_ms is not utils.to_unix_ms
     ):
         raise SystemExit("expected the pinned Python Kubernetes log tool")
+    return logs
+
+
+def main():
+    root = installed_root()
+    sys.argv[0] = "holmes"
+    # The upstream entry point performs certificate initialization before other imports.
+    from holmes.main import run
+
+    logs = load_logs(root)
     # Only the module's local reference changes. No disk writes and no global utility replacement.
     install(vars(logs))
     check_loaded(logs)

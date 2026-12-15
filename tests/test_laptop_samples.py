@@ -26,6 +26,13 @@ def test_sample_destination_is_on_the_existing_writable_host_mount():
         assert re.search(rf'(?m)^  {mode}\).*python scripts/holmes_{mode}\.py "\$@" ;;$', ENTRY)
 
 
+def test_log_feedback_is_opt_in_and_guarded_before_cluster_setup():
+    assert "[switch]$LogFeedback," in LAPTOP
+    assert LAPTOP.index('throw "LogFeedback') < LAPTOP.index("Resolve-ClusterConfig")
+    assert LAPTOP.count("--log-feedback") == 1
+    assert "if ($LogFeedback) { $runArgs += '--log-feedback' }" in LAPTOP
+
+
 def test_only_synthetic_dispatch_with_no_cluster_setup_or_native_commands():
     shell = shutil.which("pwsh") or shutil.which("powershell")
     if not shell:
@@ -59,10 +66,27 @@ foreach ($mode in 'pilot', 'batch') {
     if (($extra -join '|') -ne (($base -join '|') + '|--sample-dir|/work/.local/holmes-samples')) {
         throw 'wrong sample forwarding'
     }
+    foreach ($window in $false, $true) {
+        foreach ($sample in $false, $true) {
+            $options = @{ Action=$mode; Scenario='X'; Scenarios='X,Y'; Tag='unit'; Metrics=$true;
+                          LogWindowMs=$window; SampleSummary=$sample }
+            $normal = @(& $plan @options)
+            $feedback = @(& $plan @options -LogFeedback)
+            if ($normal -contains '--log-feedback' -or ($normal -contains '--log-window-ms') -ne $window -or
+                ($normal -contains '--sample-dir') -ne $sample) { throw 'unexpected defaults' }
+            if (($feedback -join '|') -ne (($normal -join '|') + '|--log-feedback')) {
+                throw 'wrong feedback forwarding'
+            }
+        }
+    }
+    try { & $plan -Action $mode -Tag unit -AcceptLegacy -LogFeedback; throw 'accepted legacy feedback' }
+    catch { if ($_.Exception.Message -ne 'LogFeedback requires pilot or batch without AcceptLegacy') { throw } }
 }
 foreach ($mode in 'check','loop','fix','metrics','validate','alertbatch','noise','shell','sweep','admission','anchoring') {
     try { & $plan -Action $mode -SampleSummary; throw 'accepted unsupported mode' }
     catch { if ($_.Exception.Message -ne 'SampleSummary requires pilot or batch') { throw } }
+    try { & $plan -Action $mode -LogFeedback; throw 'accepted unsupported feedback mode' }
+    catch { if ($_.Exception.Message -ne 'LogFeedback requires pilot or batch without AcceptLegacy') { throw } }
 }
 Write-Output 'ok'
 """

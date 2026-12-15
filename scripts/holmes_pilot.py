@@ -120,6 +120,7 @@ def main() -> int:
     ap.add_argument("scenario")
     ap.add_argument("--model", default=None)
     ap.add_argument("--log-window-ms", action="store_true", help="opt in to the pinned absolute-time log experiment")
+    ap.add_argument("--log-feedback", action="store_true", help="opt in to hints for invalid log arguments")
     ap.add_argument("--max-steps", type=int, default=25)
     ap.add_argument("--noise", default="", help="comma-separated ids from scenarios/noise.yaml to apply before the fault")
     ap.add_argument("--skills", help="comma-separated skill directories relative to the repo; an explicit empty "
@@ -173,14 +174,23 @@ def main() -> int:
         else:
             env.pop("CUSTOM_SKILL_PATHS", None)
     launcher = [HOLMES]
-    if args.log_window_ms:
+    if args.log_window_ms or args.log_feedback:
+        option = "--log-feedback" if args.log_feedback else "--log-window-ms"
         if HOLMES != "holmes" or env.get("USE_LEGACY_KUBERNETES_LOGS", "false").strip().lower() not in ("false", "0"):
-            sys.exit("--log-window-ms requires the standard CLI and Python Kubernetes log tool")
+            sys.exit(f"{option} requires the standard CLI and Python Kubernetes log tool")
         try:
-            log_precision.installed_root()
+            if args.log_window_ms:
+                log_precision.installed_root()
+            if args.log_feedback:
+                from triage import log_feedback
+
+                log_feedback.installed_root()
         except (ImportError, ValueError, OSError):
-            sys.exit("--log-window-ms requires the pinned Holmes package in the pilot interpreter")
-        launcher = [sys.executable, "-I", str(REPO / "scripts" / "holmes_log_ms.py")]
+            sys.exit(f"{option} requires the pinned Holmes package in the pilot interpreter")
+        script = "holmes_log_feedback.py" if args.log_feedback else "holmes_log_ms.py"
+        launcher = [sys.executable, "-I", str(REPO / "scripts" / script)]
+        if args.log_feedback and args.log_window_ms:
+            launcher.append("--with-window-ms")
     toolsets = REPO / "holmes" / "toolsets-metrics.yaml"
     if args.metrics:
         token_file = os.environ.get("METRICS_TOKEN_FILE") or str(REPO / ".local" / "metrics.token")
@@ -230,6 +240,8 @@ def main() -> int:
         if args.metrics:
             cmd += ["--custom-toolsets", str(toolsets)]
         data = holmes_io.run_cli(cmd, env, json_out)
+        if args.log_feedback:
+            data["log_feedback_mode"] = log_feedback.MODE
         failure = data.get("error")
         if failure:
             if failure != "existing_output":

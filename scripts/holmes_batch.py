@@ -117,9 +117,17 @@ def merge_shards(out_dir: Path, ids: list[str], plan: list[tuple[str, int]], *, 
     return runs
 
 
+def _feedback_mode(enabled: bool) -> str | None:
+    if not enabled:
+        return None
+    from triage import log_feedback
+
+    return log_feedback.MODE
+
+
 def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills: str = "", frame: str = "prod", metrics: bool = False,
             prompt: str = "auto", allow_test: bool = False, *, model: str | None = None, log_window_ms: bool = False,
-            sample_dir: Path | None = None) -> dict:
+            sample_dir: Path | None = None, log_feedback: bool = False) -> dict:
     started = time.monotonic()
     rec = {"scenario": sc_id, "noise": noise_ids, "exit": None, "wall_s": 0,
            "answer_file": str(out.relative_to(REPO))}
@@ -133,6 +141,9 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
         cmd += ["--model", model]
     if log_window_ms:
         cmd.append("--log-window-ms")
+    feedback_mode = _feedback_mode(log_feedback)
+    if log_feedback:
+        cmd.append("--log-feedback")
     if sample_dir is not None:
         cmd += ["--sample-dir", str(sample_dir)]
     try:
@@ -172,6 +183,10 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
         return {**rec, "error": "unexpected_log_window_mode"}
     if log_window_ms:
         rec["log_window_mode"] = log_precision.MODE
+    if data.get("log_feedback_mode") != feedback_mode:
+        return {**rec, "error": "unexpected_log_feedback_mode"}
+    if log_feedback:
+        rec["log_feedback_mode"] = feedback_mode
     rec["finish_reason"] = data.get("finish_reason")
     rec["tool_calls"] = len(data.get("tool_calls") or [])
     # which skills (SOP documents) the agent chose to read
@@ -304,6 +319,7 @@ def main() -> int:
     ap.add_argument("--finalize", action="store_true", help="required to run holdout scenarios and the third bank's test scenarios")
     ap.add_argument("--shard", default="1/1", help="k/n: run only this cluster's share of the plan (see the module docstring)")
     ap.add_argument("--log-window-ms", action="store_true", help="opt in to the absolute-time log experiment")
+    ap.add_argument("--log-feedback", action="store_true", help="opt in to hints for invalid log arguments")
     ap.add_argument("--sample-dir", type=Path, help="save separate local Boutique sample summaries after reset")
     ap.add_argument("--max-starts", type=int, help="shared cap on pilot starts including failed attempts")
     ap.add_argument("--retry-failed", action="store_true", help="allow a new attempt after checking usage and cluster reset")
@@ -311,6 +327,8 @@ def main() -> int:
     args = ap.parse_args()
     if args.log_window_ms and args.accept_legacy:
         ap.error("the log window experiment requires a new tag")
+    if args.log_feedback and args.accept_legacy:
+        ap.error("the log feedback experiment requires a new tag")
     if args.tag is None:
         if args.retry_failed or args.accept_legacy:
             ap.error("retry or legacy adoption requires an explicit --tag")
@@ -356,6 +374,9 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
     if not model.strip():
         sys.exit("empty pilot model identifier")
     pilot_options = {"model": model, "log_window_ms": args.log_window_ms}
+    feedback_mode = _feedback_mode(getattr(args, "log_feedback", False))
+    if feedback_mode:
+        pilot_options["log_feedback"] = True
     if getattr(args, "sample_dir", None) is not None:
         pilot_options["sample_dir"] = args.sample_dir
     fingerprints = experiment_identity.identity(REPO, args.skills, model)
@@ -390,6 +411,11 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         settings = {k: getattr(args, k) for k in ("frame","metrics","skills","prompt","max_steps","noise")}
         settings.update(ids=ids, shards=shards, **fingerprints,
                         log_window_mode=log_precision.MODE if args.log_window_ms else "upstream")
+        # Omit the key entirely for ordinary and window-only plans created before this experiment.
+        if feedback_mode:
+            if existing and not journal.manifest.exists():
+                sys.exit("the log feedback experiment requires a new tag, not historical results")
+            settings["log_feedback_mode"] = feedback_mode
         if not journal.configure(settings, existing, args.max_starts, accept_legacy=args.accept_legacy,
                                  planned_repeats=args.repeats,
                                  retry_jobs=mine if args.retry_failed else None):
