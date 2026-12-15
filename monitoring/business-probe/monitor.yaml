@@ -56,12 +56,34 @@ spec:
             severity: warning
           annotations:
             summary: 加购后商品或数量与本次请求不一致
+        # A healthy run in a different session cannot confirm this checkout.
+        # Keep a single alert per target while the last such event is fresh.
+        - alert: SyntheticCheckoutUnconfirmed
+          expr: |
+            ((time() - (
+              (boutique_probe_last_checkout_unconfirmed_seconds{namespace="monitoring",service="boutique-business-probe"} > 0)
+              <= boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"}
+            ) >= 0) < 180)
+            and on(namespace, service, instance)
+              ((time() - (boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"} > 0) >= 0) < 180)
+            and on(namespace) (kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"} > 0)
+          labels:
+            severity: warning
+          annotations:
+            summary: 测试结账结果未确认，请先核对订单和支付记录，切勿重发
+        # The timestamp alone cannot tell apart two runs within one second.
+        # Older exporters without these metrics keep the generic warning.
         - alert: SyntheticCheckoutInconclusive
           expr: |
             boutique_probe_last_status{namespace="monitoring",service="boutique-business-probe",status=~"failed|unknown"} == 1
             and on(namespace, service, instance)
               ((time() - (boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"} > 0) >= 0) < 180)
             and on(namespace) (kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"} > 0)
+            unless on(namespace, service, instance) (
+              (boutique_probe_last_checkout_unconfirmed{namespace="monitoring",service="boutique-business-probe"} == 1)
+              and (boutique_probe_last_checkout_unconfirmed_seconds{namespace="monitoring",service="boutique-business-probe"}
+                == (boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"} > 0))
+            )
           for: 1m
           labels:
             severity: warning

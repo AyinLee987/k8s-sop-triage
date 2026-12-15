@@ -33,9 +33,24 @@ class ProbeResult:
     cart_cents: int | None = None
     receipt_cents: int | None = None
 
+    @property
+    def checkout_unconfirmed(self) -> bool:
+        """No reliable confirmation after attempting checkout. This does not imply a charge."""
+        if self.stage != "checkout" or self.status not in ("failed", "unknown"):
+            return False
+        # v0.10.3 placeOrderHandler rejects an invalid form with 422 before
+        # PlaceOrder. Other HTTP errors can occur after a payment, as can a
+        # lost connection or an incomplete confirmation page (including 200).
+        return self.reason in ("transport", "unrecognized_page") or (
+            self.reason == "unexpected_http" and self.http_status != 422
+        )
+
     def as_dict(self) -> dict:
-        # Keep the original public probe schema and metrics free of purchase amounts.
-        return {k: v for k, v in asdict(self).items() if k not in ("cart_cents", "receipt_cents")}
+        # Only surface the warning when needed. Never export the request or amounts.
+        public = {k: v for k, v in asdict(self).items() if k not in ("cart_cents", "receipt_cents")}
+        if self.checkout_unconfirmed:
+            public.update(checkout_unconfirmed=True, advice="结账结果未确认，请先核对订单和支付记录，切勿重发。")
+        return public
 
 
 def _target(base_url: str, sandbox: bool) -> tuple[str, int]:
@@ -242,11 +257,16 @@ class ProbeMetrics:
         self._failures = Counter()
         self._last: ProbeResult | None = None
         self._timestamp = 0
+        self._unconfirmed_count = 0
+        self._last_unconfirmed_at = 0
 
     def record(self, result: ProbeResult):
         self._last = result
         self._timestamp = int(time.time())
         self._counts[result.status] += 1
+        if result.checkout_unconfirmed:
+            self._unconfirmed_count += 1
+            self._last_unconfirmed_at = self._timestamp
         for check, state in result.checks.items():
             if state == "fail":
                 self._failures[check] += 1
@@ -265,7 +285,22 @@ class ProbeMetrics:
         lines.append("# HELP boutique_probe_last_finished_seconds Unix completion time, or zero before the first run.")
         lines.extend(["# TYPE boutique_probe_last_finished_seconds gauge",
                       f"boutique_probe_last_finished_seconds {self._timestamp}"])
+        # A later successful run uses a new session. It cannot resolve an
+        # earlier uncertain order. This history starts fresh on process restart.
+        lines.extend([
+            "# HELP boutique_probe_checkout_unconfirmed_total Checkout attempts without reliable confirmation.",
+            "# TYPE boutique_probe_checkout_unconfirmed_total counter",
+            f"boutique_probe_checkout_unconfirmed_total {self._unconfirmed_count}",
+            "# HELP boutique_probe_last_checkout_unconfirmed_seconds Last such attempt's completion time or zero.",
+            "# TYPE boutique_probe_last_checkout_unconfirmed_seconds gauge",
+            f"boutique_probe_last_checkout_unconfirmed_seconds {self._last_unconfirmed_at}",
+        ])
         if self._last:
+            lines.extend([
+                "# HELP boutique_probe_last_checkout_unconfirmed One if the last probe lacked checkout confirmation.",
+                "# TYPE boutique_probe_last_checkout_unconfirmed gauge",
+                f"boutique_probe_last_checkout_unconfirmed {int(self._last.checkout_unconfirmed)}",
+            ])
             lines.append("# HELP boutique_probe_last_duration_seconds Duration of the last completed probe run.")
             lines.extend(["# TYPE boutique_probe_last_duration_seconds gauge",
                           f"boutique_probe_last_duration_seconds {self._last.duration_seconds}",

@@ -76,7 +76,7 @@ def rules_and_contract():
     )
     groups = probe["spec"]["groups"] + amount["spec"]["groups"]
     rules = [rule for group in groups for rule in group["rules"]]
-    require(len({r["alert"] for r in rules}) == len(rules) == 10, "unexpected alert inventory")
+    require(len({r["alert"] for r in rules}) == len(rules) == 11, "unexpected alert inventory")
     for r in rules:
         require(
             r["alert"].startswith("Synthetic") and "Boutique" not in r["alert"], "potential webhook match"
@@ -128,6 +128,10 @@ def metric_samples():
     checks = dict.fromkeys(CHECKS, "pass")
     checks["cart_cleared"] = "fail"
     probe.record(ProbeResult("violation", "done", checks, "", 200, 0.15))
+    yield probe.render()
+    checks = dict.fromkeys(CHECKS, "unknown")
+    checks["cart_contents"] = "pass"
+    probe.record(ProbeResult("failed", "checkout", checks, "unexpected_http", 500, 0.18))
     yield probe.render()
 
     monitor = Reconciler()

@@ -6,7 +6,7 @@ import runpy
 import subprocess
 import sys
 import uuid
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPResponse, IncompleteRead
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -18,7 +18,7 @@ import pytest
 import yaml
 
 from scripts.business_probe import main, metrics_server
-from triage.business_probe import CHECKS, MAX_BYTES, ProbeMetrics, run_once
+from triage.business_probe import CHECKS, MAX_BYTES, ProbeMetrics, ProbeResult, run_once
 
 ROOT = Path(__file__).resolve().parents[1]
 EMPTY = '<section class="empty-cart-section"><h3>Your shopping cart is empty!</h3></section>'
@@ -141,6 +141,7 @@ def test_result_classification(store, step, reply, status, stage, check, state):
     assert result.status == status
     assert result.stage == stage
     assert result.checks[check] == state
+    assert result.checkout_unconfirmed == (stage == "checkout")
     assert len(store.calls) == (5 if stage == "done" else step + 1)
     assert "secret" not in str(result)
 
@@ -149,6 +150,49 @@ def test_changed_session_does_not_look_empty(store):
     store.switch_at = 4
     result = run_once(store.url, sandbox=True)
     assert result.status == "unknown" and result.checks["cart_cleared"] == "unknown"
+    assert not result.checkout_unconfirmed
+
+
+@pytest.mark.parametrize("code", [0, 204, 302, 408, 422, 499, 500, 503])
+def test_checkout_failure_cautions_once_except_pinned_form_rejection(store, capsys, code):
+    store.steps[3] = (code, "do-not-export")
+    assert main(["--sandbox", "--base-url", store.url]) == 2
+    raw = capsys.readouterr().out
+    report = json.loads(raw)
+    assert report["status"] == "failed" and report["stage"] == "checkout"
+    assert report["http_status"] == (code or None)
+    assert [c[0] for c in store.calls] == PATHS[:4]  # never retry or follow an order redirect
+    if code == 422:
+        assert "checkout_unconfirmed" not in report and "advice" not in report
+    else:
+        assert report["checkout_unconfirmed"] is True and "切勿重发" in report["advice"]
+    for secret in ("do-not-export", store.calls[0][1], "credit_card", "cart_cents", "receipt_cents"):
+        assert secret not in raw
+
+
+@pytest.mark.parametrize("exc", [TimeoutError(), IncompleteRead(b"partial")])
+def test_200_header_cannot_confirm_an_interrupted_order(store, monkeypatch, exc):
+    read = HTTPResponse.read
+
+    def lose_checkout_body(response, *args, **kwargs):
+        body = read(response, *args, **kwargs)
+        if store.calls[-1][0] == PATHS[3]:
+            raise exc
+        return body
+
+    monkeypatch.setattr(HTTPResponse, "read", lose_checkout_body)
+    outcome = run_once(store.url, sandbox=True)
+    assert outcome.checkout_unconfirmed and outcome.reason == "transport"
+    assert outcome.http_status == 200 and outcome.status == "failed"
+    assert [c[0] for c in store.calls] == PATHS[:4]
+
+
+def test_confirmation_for_a_different_session_is_uncertain(store, capsys):
+    store.switch_at = 3
+    assert main(["--sandbox", "--base-url", store.url]) == 3
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "unknown" and report["checkout_unconfirmed"] is True
+    assert [c[0] for c in store.calls] == PATHS[:4]
 
 
 def test_demo_footer_required_before_posting(store):
@@ -168,6 +212,7 @@ def test_unobservable_postcheckout_does_not_erase_total_violation(store):
     store.steps[4] = (502, "")
     result = run_once(store.url, sandbox=True)
     assert result.status == "violation"
+    assert not result.checkout_unconfirmed
     assert result.reason == "unexpected_http" and result.http_status == 502
     assert result.checks == {"cart_contents": "pass", "display_total": "fail", "cart_cleared": "unknown"}
 
@@ -201,10 +246,42 @@ def test_cli_exit_and_redaction(store, capsys):
         assert secret not in output
 
 
+def test_unconfirmed_checkout_metrics_are_distinct_from_this_attempt(monkeypatch):
+    metrics = ProbeMetrics()
+    ticks = iter([100, 100, 160, 220])
+    monkeypatch.setattr("triage.business_probe.time", SimpleNamespace(time=lambda: next(ticks)))
+    checks = dict.fromkeys(CHECKS, "unknown")
+    checks["cart_contents"] = "pass"
+    lost = ProbeResult("failed", "checkout", checks, "transport", None, 0.1)
+    rejected = ProbeResult("failed", "checkout", checks, "unexpected_http", 422, 0.1)
+    passed = ProbeResult("ok", "done", dict.fromkeys(CHECKS, "pass"), "", 200, 0.1)
+
+    def verify(count, last, current):
+        lines = metrics.render().decode("ascii").splitlines()
+        assert f"boutique_probe_checkout_unconfirmed_total {count}" in lines
+        assert f"boutique_probe_last_checkout_unconfirmed_seconds {last}" in lines
+        if current is None:
+            assert not any(s.startswith("boutique_probe_last_checkout_unconfirmed ") for s in lines)
+        else:
+            assert f"boutique_probe_last_checkout_unconfirmed {current}" in lines
+
+    verify(0, 0, None)
+    metrics.record(lost)
+    verify(1, 100, 1)
+    metrics.record(rejected)
+    verify(1, 100, 0)
+    metrics.record(passed)
+    verify(1, 100, 0)
+    metrics.record(lost)
+    verify(2, 220, 1)
+    metrics = ProbeMetrics()
+    verify(0, 0, None)
+
+
 def test_metrics_do_not_order_and_clear_obsolete_state(store):
     metrics = ProbeMetrics()
     first = metrics.render()
-    assert b"boutique_probe_last_check" not in first
+    assert b"boutique_probe_last_check{" not in first
     store.steps[4] = (200, CART)
     metrics.record(run_once(store.url, sandbox=True))
     with metrics_server(("127.0.0.1", 0), metrics) as server:
@@ -287,8 +364,8 @@ def test_alert_chart_and_compiled_fixture_cover_every_rule_without_promtool():
 def test_exporter_snapshots_have_exactly_one_help_and_type_per_family():
     helpers = runpy.run_path(str(ROOT / "monitoring/business-probe/check_rules.py"))
     samples = list(helpers["metric_samples"]())
-    assert len(samples) == 4
-    for blob, count in zip(samples, (3, 6, 10, 10)):
+    assert len(samples) == 5
+    for blob, count in zip(samples, (5, 9, 9, 10, 10)):
         lines = blob.decode("ascii").splitlines()
         names = [line.split()[2] for line in lines if line.startswith("# TYPE ")]
         help_lines = [line for line in lines if line.startswith("# HELP ")]

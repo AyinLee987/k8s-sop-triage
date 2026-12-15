@@ -58,7 +58,9 @@ def main(argv=None) -> int:
                              quantity=args.quantity, timeout=args.timeout)
         except ValueError as exc:
             parser.error(str(exc))
-        print(json.dumps(probe.as_dict(), sort_keys=True), flush=True)
+        # Keep advice legible on UTF-8 terminals and valid JSON on legacy pipes.
+        ascii_only = (sys.stdout.encoding or "").lower() not in ("utf-8", "utf8")
+        print(json.dumps(probe.as_dict(), sort_keys=True, ensure_ascii=ascii_only), flush=True)
         return probe
 
     if not args.serve:
