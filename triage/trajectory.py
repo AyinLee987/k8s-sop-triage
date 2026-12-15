@@ -70,9 +70,18 @@ def _enum(x, allowed):
     return x if isinstance(x, str) and x in allowed else "unknown"
 
 
+def _unique_fields(pairs):
+    obj = dict(pairs)
+    if len(pairs) != len(obj):
+        raise ValueError("ambiguous report")
+    return obj
+
+
 def parse_report(record):
     """Read just the final report, never silently fall back to an earlier draft."""
-    text = record.get("result") or record.get("analysis")
+    text = record.get("result", record.get("analysis"))
+    if ("result" in record or "analysis" in record) and (not isinstance(text, str) or not text.strip()):
+        return None
     if isinstance(text, str) and text.strip():
         parts = re.split(r"(?im)^[ \t]*\x60{3}json\b[ \t]*", text)
         if len(parts) > 1:
@@ -82,7 +91,7 @@ def parse_report(record):
         else:
             block = text
         try:
-            obj = json.loads(block.strip())
+            obj = json.loads(block.strip(), object_pairs_hook=_unique_fields)
         except (ValueError, RecursionError):
             return None
     else:
@@ -100,7 +109,7 @@ def parse_report(record):
     return obj
 
 
-def _metrics(content):
+def _metrics(content, pod_ids):
     """Read only the agent-visible, per-pod window numerator and denominator."""
     rows = []
     header = False
@@ -115,10 +124,12 @@ def _metrics(content):
             continue
         svc = services(cells[0])
         match = re.fullmatch(r"\d+(?:\.\d+)?%\s*[（(](\d{1,12})/(\d{1,12})[）)]", cells[4])
-        if header and svc and match:
+        if header and len(svc) == 1 and match and re.fullmatch(r"[a-z0-9.-]{1,253}", cells[0]):
             hit, total = map(int, match.groups())
             if 0 <= hit <= total and total:
-                rows.append({"service": svc[0], "throttled_periods": hit, "periods": total})
+                ns = "boutique" if "命名空间 boutique 各 Pod 的资源指标" in content else None
+                target = pod_ids.setdefault((ns, cells[0]), len(pod_ids) + 1)
+                rows.append({"service": svc[0], "target": target, "throttled_periods": hit, "periods": total})
     return rows
 
 
@@ -132,14 +143,16 @@ def _arguments(call):
     return _dict(raw)
 
 
-def _features(event, params, content):
+def _features(event, params, content, pod_ids):
     if event["tool"] == "boutique_pod_metrics":
         event["window_s"] = _integer(params.get("window_seconds"), 1, 86400)
         if event["status"] == "success":
-            event["pod_cpu"] = _metrics(content)
+            event["pod_cpu"] = _metrics(content, pod_ids)
     if event["tool"] == "fetch_pod_logs":
         names = services(params.get("pod_name", ""))
         event["service"] = names[0] if len(names) == 1 else None
+        event["boutique"] = params.get("namespace") == "boutique"
+        event["open_end"] = str(params.get("end_time")).lower() in {"none", "null", ""}
         event["start_s"] = _integer(params.get("start_time"), -86400, 0)
         event["filtered"] = any(
             str(params.get(k) or "").lower() not in {"", "null"} for k in ("filter", "exclude_filter")
@@ -162,14 +175,25 @@ def _features(event, params, content):
             ]
 
 
-def normalize(record):
+def normalize(record, pod_ids=None):
     """Join assistant requests, actually visible responses and tool metadata by original ID."""
     messages = _list(record.get("messages") or record.get("conversation_history"))
     calls = [_dict(c) for c in _list(record.get("tool_calls"))]
     requests, responses = defaultdict(list), defaultdict(list)
     turn = 0
     invalid = not messages or _dict(messages[-1]).get("role") != "assistant"
-    pod_ids = {}
+    if pod_ids is None:
+        pod_ids = {}
+    last = _dict(messages[-1]) if messages else {}
+    report = record.get("result", record.get("analysis"))
+    if (
+        not isinstance(report, str)
+        or not report.strip()
+        or str(last.get("content") or "").strip() != report.strip()
+    ):
+        invalid = True
+    if last.get("tool_calls"):
+        invalid = True
     for pos, message in enumerate(messages):
         msg = _dict(message)
         if msg.get("role") == "assistant":
@@ -212,7 +236,7 @@ def normalize(record):
             continue
         event.update(turn=sent, visible_from=returned + 1)
         params = _arguments(request)
-        _features(event, params, msg["content"])
+        _features(event, params, msg["content"], pod_ids)
         if (
             event["status"] == "unknown"
             or returned >= turn
@@ -246,12 +270,55 @@ def _gaps(report):
         text = str(item)
         if (
             "checkoutservice" in services(text)
-            and re.search(r"prepare|PlaceOrder.{0,50}payment", text, re.IGNORECASE)
+            and re.search(r"PlaceOrder\]?\s*(?:→|->|至|到)\s*\[?payment\b", text, re.IGNORECASE)
+            and not re.search(r"payment.{0,12}(?:后|after)|支付后|扣款后", text, re.IGNORECASE)
             and re.search(r"耗时|等待|延迟|[0-9]\s*ms", text)
         ):
             paths.append({"stage": "checkout_before_payment", "possible_dependencies": list(PRE_PAYMENT)})
             break
     return paths
+
+
+def _scoped(logs, pod_ids, obj, svc):
+    targets = [
+        pod_ids.get(("boutique", name))
+        for name in re.findall(rf"(?<![a-z0-9-]){re.escape(svc)}-[a-z0-9-]+", obj)
+    ]
+    return [
+        event for event in logs[svc] if event["boutique"] and (not targets or event.get("target") in targets)
+    ]
+
+
+def _covered(event, scope):
+    """Only suppress a duplicate investigation prompt, never infer identical wall-clock intervals."""
+    return any(
+        other["status"] == "success"
+        and other.get("target") == event.get("target")
+        and not other["filtered"]
+        and other["open_end"]
+        and event["open_end"]
+        and event["start_s"] is not None
+        and other["start_s"] is not None
+        and other["start_s"] <= event["start_s"]
+        for other in scope
+    )
+
+
+def _has_sidecar_attribution(reason):
+    # Treat uncertain and negated assertions as check-only. The affirmative
+    # vocabulary is intentionally small. A busy collector alone proves nothing.
+    if re.search(
+        r"未|无证|不|难以|可能|尚|待核|无法|没有|缺乏|非|否认|排除|假设|如果|若|存疑|疑似|推测|或许|假如|并无|并没|[?？]",
+        reason.replace("跟不上", "积压"),
+    ):
+        return False
+    return bool(
+        re.search(
+            r"(?:log-shipper|sidecar|边车).{0,90}(?:被限流|限流导致).{0,150}(?:拖慢|阻塞|导致)",
+            reason,
+            re.IGNORECASE,
+        )
+    )
 
 
 def _claim(section, index, value):
@@ -270,7 +337,8 @@ def review(record):
         raise TypeError("expected a Holmes JSON object")
     if record.get("record_only"):
         return {"version": 1, "state": "record_only", "events": [], "claims": [], "findings": []}
-    turns, events, linked = normalize(record)
+    pod_ids = {}
+    turns, events, linked = normalize(record, pod_ids)
     report = parse_report(record)
     findings, claims = [], []
     gaps = _gaps(report)
@@ -315,7 +383,7 @@ def review(record):
             if not claim["services"]:
                 continue
             service = claim["services"][0]
-            queries = logs[service]
+            queries = _scoped(logs, pod_ids, value["object"], service)
             claim["tags"] = [
                 name
                 for name, pattern in (
@@ -332,17 +400,29 @@ def review(record):
             ]
             if section == "not_causes":
                 for svc in claim["services"]:
-                    q = logs[svc]
+                    scoped = _scoped(logs, pod_ids, value["object"], svc)
+                    q = [e for e in scoped if e["status"] in ("no_data", "error") and not _covered(e, scoped)]
                     if (
                         report.get("unexplained")
                         and q
-                        and all(x["status"] in ("no_data", "error") for x in q)
+                        and re.search(r"日志|logs?", reason, re.IGNORECASE)
                         and re.search(
                             r"无错误|无异常|无报错|没有错误|正常|Ready|Running", reason, re.IGNORECASE
                         )
                     ):
                         # Empty logs alone do not justify changing a diagnosis.
-                        action = "reopen" if any(svc in g["possible_dependencies"] for g in gaps) else "check"
+                        measurements = re.search(r"\d\s*(ms|毫秒)|span|链路追踪|调用级", reason, re.IGNORECASE)
+                        attempts = [e for e in q if not e["filtered"] and e["open_end"] and e["start_s"]]
+                        relevant = any(svc in g["possible_dependencies"] for g in gaps)
+                        scope_ok = len({e.get("target") for e in scoped}) == 1 and len(q) == len(scoped)
+                        unsupported = (
+                            relevant
+                            and not measurements
+                            and scope_ok
+                            and len({e["turn"] for e in attempts}) >= 2
+                            and re.search(r"日志.{0,20}(?:无|没有|0 条)", reason)
+                        )
+                        action = "reopen" if unsupported else "check"
                         flag("empty_logs_exclusion", cid, q, action, svc)
                 continue
             cpu = [
@@ -356,7 +436,30 @@ def review(record):
                 and re.search(r"sidecar|边车|log-shipper", reason, re.IGNORECASE)
             ):
                 relevant = [e for e in queries if "collector_busy" in e.get("signals", [])]
-                flag("pod_container_scope", cid, cpu + relevant, "qualify", service)
+                # A mention, a negation or a reported alternative is not a positive attribution.
+                attribution = _has_sidecar_attribution(reason)
+                if attribution:
+                    claim["tags"].append("explicit_sidecar_cause")
+                targets = {m["target"] for e in cpu for m in e["pod_cpu"] if m["service"] == service}
+                spans = [e["window_s"] for e in cpu if e.get("window_s")]
+                aligned = [
+                    e
+                    for e in relevant
+                    if e.get("target") in targets
+                    and e["open_end"]
+                    and e["start_s"]
+                    and spans
+                    and -e["start_s"] >= max(spans)
+                ]
+                safe = (
+                    attribution
+                    and len(claim["services"]) == 1
+                    and len(targets) == 1
+                    and aligned
+                    and all(e["window_s"] for e in cpu)
+                    and {"aggregate_acknowledged", "not_distinguishable"} <= set(claim["tags"])
+                )
+                flag("pod_container_scope", cid, cpu + aligned, "qualify" if safe else "check", service)
             if re.search(r"visa_electron|拒收.{0,4}卡|卡种校验|unacceptedcreditcard", reason, re.IGNORECASE):
                 flag(
                     "refusal_baseline",
@@ -382,7 +485,7 @@ def review(record):
                     "latency_boundary",
                     cid,
                     [e for e in queries if e["status"] == "success"],
-                    "qualify",
+                    "check",
                     service,
                 )
             if claim["confidence"] == "high" and re.search(

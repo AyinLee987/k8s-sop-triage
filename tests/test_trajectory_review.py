@@ -39,7 +39,7 @@ def trace():
             )
         messages.append({"role": "assistant", "tool_calls": req})
         messages.extend(reversed(resp))
-    messages.append({"role": "assistant", "content": SECRET})
+    messages.append({"role": "assistant", "content": json.dumps({"root_causes": []}, separators=(",", ":"))})
     return {"messages": messages, "tool_calls": calls, "result": '{"root_causes":[]}'}
 
 
@@ -161,11 +161,11 @@ def test_reopening_one_exclusion_does_not_erase_neighbors():
     raw = record("FL04-r3")
     task = packet(review(raw), "ticket")
     findings = task["trace"]["findings"]
-    idx = next(i for i, f in enumerate(findings) if f["calls"] == [11, 13])
-    reply = {"digest": task["digest"], "edits": [{"finding": idx, "calls": [11, 13], "decision": "reopen"}]}
+    idx = next(i for i, f in enumerate(findings) if f["calls"] == [21, 23])
+    reply = {"digest": task["digest"], "edits": [{"finding": idx, "calls": [21, 23], "decision": "reopen"}]}
     report = candidate(raw, task, reply)["suggested_answer"]
     assert "currencyservice" in report["not_causes"][5]["object"]
-    assert "productcatalogservice" not in report["not_causes"][5]["object"]
+    assert "shippingservice" not in report["not_causes"][5]["object"]
     assert report["root_causes"] == parse_report(raw)["root_causes"]
 
 
@@ -206,9 +206,86 @@ def test_cli_blinding_and_local_reconciliation(tmp_path):
 def test_empty_logs_without_relevant_path_are_check_only():
     narrow = review(record("FL04-r3"))
     checks = {f["service"]: f["action"] for f in narrow["findings"]}
-    assert checks["productcatalogservice"] == "reopen"
+    assert checks["productcatalogservice"] == "check"  # One of its two queries excludes healthz.
+    assert checks["shippingservice"] == "reopen"
     assert "loadgenerator" not in checks  # Mentioned only as an image name.
     assert narrow["gaps"][0]["stage"] == "checkout_before_payment"
     other = review(record("FL05-r1"))
     assert not other["gaps"]
     assert other["findings"] and all(f["action"] == "check" for f in other["findings"])
+
+
+def revise_answer(raw, change):
+    answer = parse_report(raw)
+    change(answer)
+    raw["result"] = json.dumps(answer, ensure_ascii=False)
+    raw["messages"][-1]["content"] = raw["result"]
+
+
+@pytest.mark.parametrize(
+    "cause",
+    [
+        "不能证明 sidecar 被限流导致应用异常",
+        "无证据证明边车被限流拖慢业务",
+        "log-shipper 被限流可能导致阻塞",
+        "尚未排除边车被限流导致的等待",
+        "我们检查了边车和 Pod 级指标，无法确认是谁被限流",
+    ],
+)
+def test_denials_and_tentative_attributions_are_not_editable(cause):
+    raw = record()
+    revise_answer(raw, lambda a: a["root_causes"][1].update(cause=cause))
+    task = packet(review(raw), "ticket")
+    assert not propose(task)["edits"]
+    assert all(f["action"] == "check" for f in task["trace"]["findings"])
+
+
+@pytest.mark.parametrize("target", ["cartservice, paymentservice", "boutique/Pod/cartservice-not-this-pod"])
+def test_never_replace_multi_service_claim_or_join_different_pods(target):
+    raw = record()
+    revise_answer(raw, lambda a: a["root_causes"][1].update(object=target))
+    assert not propose(packet(review(raw), "ticket"))["edits"]
+
+
+@pytest.mark.parametrize("field", ["namespace", "pod_name", "start_time"])
+def test_relevant_activity_must_be_from_same_pod_and_adequate_window(field):
+    raw = record()
+    ids = {raw["tool_calls"][n - 1]["tool_call_id"] for n in (7, 14)}
+    for msg in raw["messages"]:
+        for req in msg.get("tool_calls") or []:
+            if req["id"] in ids:
+                args = json.loads(req["function"]["arguments"])
+                args[field] = {"namespace": "other", "pod_name": "cartservice-replica", "start_time": "-1"}[
+                    field
+                ]
+                req["function"]["arguments"] = json.dumps(args)
+    assert not propose(packet(review(raw), "ticket"))["edits"]
+
+
+def test_contradictory_or_blank_last_decision_cannot_reuse_old_diagnosis():
+    raw = record()
+    raw["messages"][-1]["content"] = '{"root_causes":[]}'
+    assert review(raw)["state"] == "abstain"
+    raw["messages"][-1]["content"] = ""
+    assert review(raw)["state"] == "abstain"
+    raw["answer"] = parse_report(raw)
+    raw["result"] = "   "
+    assert parse_report(raw) is None
+
+
+def test_no_reopen_on_post_payment_latency_or_independent_measurement():
+    raw = record("FL04-r3")
+    revise_answer(raw, lambda a: a.update(unexplained=["checkoutservice PlaceOrder 在 payment 之后耗时 400ms"]))
+    assert not review(raw)["gaps"]
+    raw = record("FL04-r3")
+    revise_answer(raw, lambda a: a["not_causes"][5].update(why="无错误日志，RPC 实际耗时 1ms，正常"))
+    assert all(f["action"] != "reopen" for f in review(raw)["findings"])
+    other = review(record("FL07-r2"))
+    assert all(f["action"] == "check" for f in other["findings"])
+
+
+def test_duplicate_conclusion_fields_abstain():
+    raw = trace()
+    raw["messages"][-1]["content"] = raw["result"] = '{"root_causes":[],"root_causes":[]}'
+    assert parse_report(raw) is None
+    assert review(raw)["state"] == "abstain"

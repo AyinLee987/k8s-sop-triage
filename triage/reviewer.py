@@ -48,7 +48,9 @@ def propose(task):
             tags = claims[finding["claim"]].get("tags", [])
             code = finding["code"]
             if (
-                code == "pod_container_scope"
+                finding["action"] == "qualify"
+                and code == "pod_container_scope"
+                and "explicit_sidecar_cause" in tags
                 and "aggregate_acknowledged" in tags
                 and "not_distinguishable" in tags
                 and finding["calls"]
@@ -111,12 +113,19 @@ def candidate(record, task, reply):
         if edit["decision"] == "qualify":
             # Preserve the location as a hypothesis, never silently carry over numerical causal claims.
             answer[section][int(index)] = {
-                "object": f["service"],
+                "object": item["object"],
                 "role": item.get("role"),
                 "mechanism": "unknown",
                 "confidence": "low",
                 "cause": f"待核实。{reason}",
                 "evidence_calls": f["calls"],
+                "observed_pod_limits": [
+                    m
+                    for e in task["trace"]["events"]
+                    if e["call"] in f["calls"]
+                    for m in e.get("pod_cpu", [])
+                    if m["service"] == f["service"]
+                ],
                 "next_check": check,
             }
         else:
