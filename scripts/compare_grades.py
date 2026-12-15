@@ -19,7 +19,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from triage import holmes_io
-from triage.grading import question, validate_causes
+from triage.grading import check_coverage, check_packet, digest, question, validate_causes
 
 
 def _read(path):
@@ -68,10 +68,10 @@ def _normalize_key(key):
         jobs.add(job)
         item = dict(link, answer_file=link["answer_file"].replace("\\", "/"))
         if "answer_sha256" in item:
-            digest = item["answer_sha256"]
-            if not isinstance(digest, str) or not re.fullmatch("[0-9a-fA-F]{64}", digest):
+            answer_hash = item["answer_sha256"]
+            if not isinstance(answer_hash, str) or not re.fullmatch("[0-9a-fA-F]{64}", answer_hash):
                 raise ValueError("invalid answer digest")
-            item["answer_sha256"] = digest.lower()
+            item["answer_sha256"] = answer_hash.lower()
         if "cause_ids" in item:
             item["cause_ids"] = sorted(item["cause_ids"])
         normalized[code] = item
@@ -139,6 +139,7 @@ def load(path):
     rows = data.get("runs") if isinstance(data, dict) else data
     key = holmes_io.read_response(path.parent / "blind_key.json")
     validate_causes(rows, key)
+    check_packet(data, key)
     key = _normalize_key(key)
     for row in rows:
         _labels(row, key[row["run"]])
@@ -157,6 +158,7 @@ def tokens(key):
         path = REPO / "results" / "holmes_batch" / tag / "runs.jsonl"
         if path.resolve(strict=True) != path or not path.is_file() or path.stat().st_nlink != 1:
             raise ValueError("linked batch index")
+        rows = []
         for line in path.read_bytes().splitlines():
             if not line.strip():
                 continue
@@ -165,6 +167,9 @@ def tokens(key):
             if not isinstance(sid, str) or type(rep) is not int or (sid, rep) not in expected:
                 raise ValueError("duplicate or ungraded batch run")
             code = expected.pop((sid, rep))
+            rows.append(row)
+            if "index_sha256" in key[code] and key[code]["index_sha256"] != digest(row):
+                raise ValueError("batch index changed after grading packet was created")
             if (
                 row.get("tag", tag) != tag
                 or row.get("cluster") != key[code]["cluster"]
@@ -188,6 +193,9 @@ def tokens(key):
             out[code] = None if row.get("usage_incomplete") else total
         if expected:
             raise ValueError("missing batch run")
+        known = check_coverage(path.parent, rows)
+        if not known and any(k.get("plan_known") is True and k["tag"] == tag for k in key.values()):
+            raise ValueError("registered repeat target unavailable")
     return out
 
 
@@ -289,8 +297,12 @@ def main(argv=None):
     except ValueError as exc:
         parser.error(str(exc))
 
+    if not all("packet_id" in k for k in key.values()):
+        print("Legacy grades without packet identifiers. Cannot detect a grade file copied between packets.")
     if not all("cause_ids" in k for k in key.values()):
         print("Legacy key without cause_ids. Consistently omitted trailing causes cannot be detected.")
+    if not all(k.get("plan_known") is True for k in key.values()):
+        print("Historical coverage only. Cannot verify every original repeat target.")
     hashed = sum("answer_sha256" in link for link in key.values())
     print(
         f"Answer hashes in {hashed}/{len(key)} keys. Compared between packets only. Answer files are not reopened."

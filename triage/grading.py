@@ -1,6 +1,10 @@
 """Structural checks shared by the blind graders and the offline review audit."""
 
+import json
 import re
+from hashlib import sha256
+
+from triage.holmes_io import parse_object, read_response
 
 
 def question(run):
@@ -44,3 +48,122 @@ def validate_causes(grades, key):
             raise ValueError("incomplete cause coverage against manifest")
         if by_question.setdefault(sid, ids) != ids:
             raise ValueError("inconsistent cause coverage across repeats")
+
+
+def _parts(folder, rows, ids, shards):
+    """Check the merged index against all available partitions, including their owner if registered."""
+    files = list(folder.glob("runs-shard*of*.jsonl"))
+    if shards is not None and (type(shards) is not int or shards < 1 or bool(files) != (shards > 1)):
+        raise ValueError("unexpected shard configuration")
+    if not files:
+        return
+    merged = {digest(row) for row in rows}
+    positions = {sid: i for i, sid in enumerate(ids)}
+    for path in files:
+        match = re.fullmatch(r"runs-shard([1-9][0-9]{0,8})of([1-9][0-9]{0,8})\.jsonl", path.name)
+        if not match or path.resolve(strict=True) != path or not path.is_file() or path.stat().st_nlink != 1:
+            raise ValueError("invalid shard index")
+        k, n = map(int, match.groups())
+        if shards is None:
+            shards = n
+        if n < 2 or k > n or n != shards:
+            raise ValueError("unexpected shard number")
+        for line in path.read_bytes().splitlines():
+            if not line.strip():
+                continue
+            row = parse_object(line)
+            row_id = digest(row)
+            if row_id not in merged:
+                raise ValueError("shard and merged index disagree")
+            merged.remove(row_id)
+            if positions and (positions[row["scenario"]] + row["repeat"]) % n + 1 != k:
+                raise ValueError("misattributed shard")
+    if merged:
+        raise ValueError("incomplete shards")
+
+
+def check_coverage(folder, rows):
+    """Called after per-row checks. Never assume that one observed repeat was the intended last one."""
+    jobs = {(r["scenario"], r["repeat"]) for r in rows}
+    if not jobs or len(jobs) != len(rows):
+        raise ValueError("missing or duplicate jobs")
+    directory = folder / ".batch"
+    manifest = directory / "plan.json"
+    for path in (directory, manifest, directory / "starts"):
+        if path.is_symlink() or path.resolve() != path:
+            raise ValueError("linked batch journal")
+    if any(directory.glob("ready-*.json")):
+        raise ValueError("pending publication")
+    ids, shards, known = [], None, False
+    repeats = max(rep for _, rep in jobs)
+    if manifest.exists():
+        config = read_response(manifest)
+        plan, tickets = config.get("plan"), config.get("tickets")
+        if config.get("version") != 2 or not isinstance(plan, dict) or not isinstance(tickets, dict):
+            raise ValueError("unsupported batch journal")
+        ids, shards = plan.get("ids"), plan.get("shards")
+        if not isinstance(ids, list) or not ids or not all(isinstance(s, str) for s in ids):
+            raise ValueError("missing planned scenarios")
+        if len(set(ids)) != len(ids):
+            raise ValueError("duplicate planned scenarios")
+        if type(config.get("prior_plan_unknown", False)) is not bool:
+            raise ValueError("invalid plan history")
+        if "planned_repeats" in config:
+            repeats = config["planned_repeats"]
+            if type(repeats) is not int or repeats < 1:
+                raise ValueError("invalid planned repeats")
+            known = config.get("prior_plan_unknown", False) is False and not config.get("legacy")
+        # A failed ticket may have been superseded by a successful repeat of the same job.
+        if any(
+            not isinstance(v, list)
+            or len(v) != 3
+            or not isinstance(v[0], str)
+            or type(v[1]) is not int
+            or (v[0], v[1]) not in jobs
+            for v in tickets.values()
+        ):
+            raise ValueError("unresolved dispatch")
+    elif any("dispatch" in row for row in rows) or any((directory / "starts").glob("*.json")):
+        raise ValueError("missing batch journal")
+    observed = {sid for sid, _ in jobs}
+    if (
+        (ids and set(ids) != observed)
+        or len(jobs) != len(observed) * repeats
+        or any(not 1 <= rep <= repeats for _, rep in jobs)
+    ):
+        raise ValueError("incomplete repeat coverage")
+    _parts(folder, rows, ids, shards)
+    return known
+
+
+def digest(data):
+    raw = json.dumps(data, allow_nan=False, sort_keys=True, separators=(",", ":"))
+    return sha256(raw.encode("utf8")).hexdigest()
+
+
+def packet_id(key):
+    """Short receipt for accidental cross-packet mixups, not an authenticity signature."""
+    return digest({code: {k: v for k, v in row.items() if k != "packet_id"} for code, row in key.items()})[:16]
+
+
+def check_packet(data, key):
+    """A sealed mapping needs a matching grader receipt, including when copied into another folder."""
+    if not any(
+        set(row) & {"packet_id", "index_sha256", "reference_sha256", "plan_known"} for row in key.values()
+    ):
+        if isinstance(data, dict) and "packet_id" in data:
+            raise ValueError("grade returned for a different packet format")
+        return
+    expected = packet_id(key)
+    if not isinstance(data, dict) or data.get("packet_id") != expected:
+        raise ValueError("missing or mismatched grading packet identifier")
+    for row in key.values():
+        if (
+            row.get("packet_id") != expected
+            or type(row.get("plan_known")) is not bool
+            or "cause_ids" not in row
+        ):
+            raise ValueError("incomplete grading packet")
+        for k in ("answer_sha256", "reference_sha256", "index_sha256"):
+            if not isinstance(row.get(k), str) or not re.fullmatch("[a-f0-9]{64}", row[k]):
+                raise ValueError("invalid grading packet digest")

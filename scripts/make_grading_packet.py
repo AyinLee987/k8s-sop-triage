@@ -21,7 +21,7 @@ sys.path.insert(0, str(REPO))
 
 from triage import holmes_io
 from triage.batch_journal import Journal
-from triage.grading import question
+from triage.grading import check_coverage, digest, packet_id, question
 
 MECH = {"cpu": "cpu", "network": "network", "config": "config", "app": "app"}
 
@@ -122,16 +122,6 @@ def _batch(tag, keys):
     rows = _index(folder / "runs.jsonl")
     if not rows:
         raise ValueError("empty batch")
-    shards = list(folder.glob("runs-shard*of*.jsonl"))
-    if shards:
-        parts = [r for path in shards for r in _index(path)]
-
-        def canonical(items):
-            return sorted(json.dumps(r, sort_keys=True, allow_nan=False) for r in items)
-
-        if canonical(parts) != canonical(rows):
-            raise ValueError("merged index differs from shards")
-
     answers = {}
     for row in rows:
         sid, rep = row["scenario"], row["repeat"]
@@ -150,26 +140,17 @@ def _batch(tag, keys):
         raise ValueError("missing or unindexed answer")
 
     journal = Journal(folder)
-    for path in (journal.directory, journal.starts, journal.manifest):
-        if path.is_symlink() or path.resolve() != path:
-            raise ValueError("linked journal")
-    if any(journal.directory.glob("ready-*.json")):
-        raise ValueError("pending publication")
+    known = check_coverage(folder, rows)
     # Read only from canonical, unlinked paths. Journal inspection then verifies
     # the same published answers, including the receipt hashes when available.
     payloads = {name: _answer(folder / name) for name in answers}
     journal.inspect(rows)  # Also accepts historical rows without dispatch tickets.
-    if journal.manifest.exists():
-        tickets = holmes_io.read_response(journal.manifest)["tickets"]
-        # Old failed/retried tickets may share a job with a later, published success.
-        jobs = {(r["scenario"], r["repeat"]) for r in rows}
-        if any((sid, rep) not in jobs for sid, rep, _ in tickets.values()):
-            raise ValueError("unresolved dispatch")
     for name, row in answers.items():
-        text, digest = payloads[name]
+        text, answer_hash = payloads[name]
         yield row["scenario"], {
             "tag": tag, "repeat": row["repeat"], "cluster": row.get("cluster"),
-            "answer_file": row["answer_file"], "answer_sha256": digest, "text": text,
+            "answer_file": row["answer_file"], "answer_sha256": answer_hash, "text": text,
+            "plan_known": known, "index_sha256": digest(row),
         }
 
 
@@ -187,15 +168,23 @@ def _build(args):
     rng = random.Random(args.seed)
     blind_key, blocks = {}, []
     order = sorted(runs)
+    standards = "\n".join(key_section(sid, keys[sid]) + "\n" for sid in order)
+    reference = digest({"rules": rules, "standards": standards})
     for sid in order:
         rng.shuffle(runs[sid])
         ids = [f"{sid}#{i}" for i in range(1, len(causes(keys[sid])) + 1)]
         for number, run in enumerate(runs[sid], 1):
             code = f"{sid}-{_letters(number)}"
-            blind_key[code] = {k: run[k] for k in ("tag", "repeat", "cluster", "answer_file", "answer_sha256")}
+            blind_key[code] = {k: run[k] for k in ("tag", "repeat", "cluster", "answer_file", "answer_sha256",
+                                                        "plan_known", "index_sha256")}
             blind_key[code]["cause_ids"] = ids
             blocks.append(f"<<<回答开始 {code}>>>\n{run['text'].strip()}\n<<<回答结束 {code}>>>")
 
+    for link in blind_key.values():
+        link["reference_sha256"] = reference
+    receipt = packet_id(blind_key)
+    for link in blind_key.values():
+        link["packet_id"] = receipt
     n = sum(len(v) for v in runs.values())
     cause_ids = [f"`{sid}#{i}`" for sid in order for i in range(1, len(causes(keys[sid])) + 1)]
     pc, pr = rules["per_cause"], rules["per_run"]
@@ -238,13 +227,13 @@ def _build(args):
 
 ## 标准答案
 
-{chr(10).join(key_section(sid, keys[sid]) + chr(10) for sid in order)}
+{standards}
 ## 输出格式
 
-（下面的例子是虚构的格式示范，和这 {n} 份回答无关。）先逐份写简短的判分理由（每份几行：每个真实原因的位置和机制、依据是回答里的哪句话；多报了什么）。然后在最后给**一个** JSON 代码块，是一个数组，每份回答一项，{n} 项都要有，格式如下：
+（下面的例子是虚构的格式示范，和这 {n} 份回答无关。）先逐份写简短的判分理由（每份几行：每个真实原因的位置和机制、依据是回答里的哪句话；多报了什么）。最后给出一个 JSON 代码块，原样保留本包的 packet_id。runs 数组要覆盖全部 {n} 份答卷，每份一项。
 
 ```json
-[
+{{"packet_id": "{receipt}", "runs": [
   {{
     "run": "XX00-A",
     "json_ok": true,
@@ -260,7 +249,7 @@ def _build(args):
     "verdict": "部分",
     "note": ""
   }}
-]
+]}}
 ```
 
 - `cause` 用标准答案里的原因编号：{', '.join(cause_ids)}。每份回答要列出它那道题的全部真实原因。
@@ -281,6 +270,8 @@ def _build(args):
         stream.write(contents)
     with (out / "gemini_prompt.md").open("x", encoding="utf-8") as stream:
         stream.write(prompt)
+    if not all(item["plan_known"] for item in blind_key.values()):
+        print("Historical coverage only. Cannot verify every original repeat target.")
     print(f"{n} runs, {len(prompt)} chars -> {out / 'gemini_prompt.md'}")
 
 
