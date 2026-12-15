@@ -1,8 +1,16 @@
 """Lower bound on distinct observed requests outside a rendered monitor population."""
 
 GROUPS = ("order_ok", "order_5xx", "other_ok", "other_5xx")
-FIELDS = ("requests", "slow", "orders", "failed", "http_5xx", "card_refusals",
-          "slow_outside_checkout_min", "slow_checkout_not_failed_min")
+FIELDS = (
+    "requests",
+    "slow",
+    "orders",
+    "failed",
+    "http_5xx",
+    "card_refusals",
+    "slow_outside_checkout_min",
+    "slow_checkout_not_failed_min",
+)
 
 
 def _pair(value):
@@ -65,7 +73,9 @@ def bound(stats, counts, *, checkout_slow=None) -> int:
         reported = stats["slow_without_http_5xx_min"]
         largest_low = low if checkout_slow is not None or ok_min else min(high, failed)
         floor = max(0, slow - errors, outside_min - (errors - start))
-        if type(reported) is not int or not max(floor, low - stop) <= reported <= max(floor, largest_low - stop):
+        if type(reported) is not int or not max(floor, low - stop) <= reported <= max(
+            floor, largest_low - stop
+        ):
             return 0
         if reported > floor:
             low = stop + reported  # Only the checkout term could have supplied this minimum.
