@@ -12,6 +12,7 @@ import json
 import re
 from collections import Counter, defaultdict
 
+from triage import confidence
 from triage.frontend_failures import evidence as frontend_evidence
 from triage.holmes_io import diagnosis_block
 from triage.log_preview import log_signals, split_output
@@ -728,10 +729,8 @@ def review(record):
                     "check",
                     service,
                 )
-            if claim["confidence"] == "high" and re.search(
-                r"哪一端|哪一侧|哪一头|分不清|无法区分|无法确定", alternatives
-            ):
-                flag("confidence_conflict", cid, queries, service=service)
+            if code := confidence.check(value, MECHANISMS):
+                flag(code, cid, queries, service=service)
     # Tool-use checks are independent of report claims and never authorize an edit.
     for e in sorted(visible, key=lambda v: (v["turn"], v["call"])):
         if e.get("invalid_arguments"):
