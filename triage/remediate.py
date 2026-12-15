@@ -243,6 +243,7 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
     # multiplicity seen, never add polls together. _window already deduplicates
     # identified completions, while identical legacy requests have no IDs.
     prior: Counter[_Request] = Counter()
+    prior_invalid = False
     while True:
         res = lc._run(["-n", NS, "logs", "-l", "app=frontend", f"--since-time={since}", "--tail=-1", "--max-log-requests=10"], 30)
         # kubectl may return partial logs on a failed request. Never score the surviving subset.
@@ -250,6 +251,9 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
         checkouts = [r for r in rows if r.path == CHECKOUT]
         if waited >= min_seconds and (len(checkouts) >= 2 or waited >= max_seconds):
             break
+        # With conflicting duplicates, retaining only the first row would make
+        # the decision depend on return order, even if the next poll is clean.
+        prior_invalid = prior_invalid or bool(invalid)
         prior |= Counter(rows)
         sleep(15)
         waited += 15
@@ -280,7 +284,7 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
         out["observation_error"] = "frontend_logs_unavailable"
     elif invalid:
         out["observation_error"] = "invalid_request_complete"
-    elif prior and not prior <= Counter(rows):
+    elif prior_invalid or (prior and not prior <= Counter(rows)):
         out["observation_error"] = "inconsistent_frontend_window"
     # healthy on this cluster: no request over 180 ms and no 500 (boutique/hard_validation.json); 2% leaves room for a blip
     out["resolved"] = bool(not out.get("observation_error") and len(rows) >= 30 and slow * 50 <= len(rows)
@@ -314,7 +318,7 @@ def describe(obs: dict, checkout: bool = False) -> str:
     """The observation as a user/on-call would report it: numbers only, no hint about causes.
     checkout=True (the third bank's prompt) also gives the median time of an order."""
     if obs.get("observation_error") == "inconsistent_frontend_window":
-        return "同一时间窗内已有的前端请求记录缺失或变化，无法判断用户侧情况。"
+        return "同一时间窗内的前端请求记录损坏、缺失或变化，无法判断用户侧情况。"
     if obs.get("observation_error") == "invalid_request_complete":
         return "前端请求记录不完整或相互矛盾，无法判断用户侧情况。"
     if obs.get("observation_error"):

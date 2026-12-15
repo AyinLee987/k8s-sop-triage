@@ -111,3 +111,18 @@ def test_unkeyed_completions_keep_multiplicity_and_failed_reads_contribute_nothi
         sleep=lambda _: None,
     )
     assert result["resolved"] and result["requests"] == 30
+
+
+@pytest.mark.parametrize(
+    "earlier",
+    [
+        [done("a"), done("a", 500)],
+        [done("a", 500), done("a")],
+        [{**done("lost", 500), "http.resp.took_ms": None}],
+    ],
+)
+def test_invalid_completion_in_successful_earlier_poll_cannot_be_silently_dropped(earlier):
+    obs, samples = observe(earlier, healthy())
+    assert obs.get("observation_error") == "inconsistent_frontend_window"
+    assert obs["invalid_requests"] == 0  # The final poll itself is well-formed.
+    assert not obs["resolved"] and not samples
