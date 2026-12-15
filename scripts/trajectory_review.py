@@ -56,7 +56,9 @@ def prepare(src, out):
     share.mkdir()
     private.mkdir()
     index, totals, flags = {}, Counter(), Counter()
-    scope_notes, catalog_notes = {}, {}
+    from triage import diagnosis_draft
+
+    scope_notes, catalog_notes, syntax_notes = {}, {}, {}
     for f in files:
         ticket = uuid.uuid4().hex
         raw = read_response(f)
@@ -78,6 +80,12 @@ def prepare(src, out):
             path_note = catalog_scope.markdown(catalog)
             catalog_notes[f.name] = (ticket, path_note)
             note += "\n" + path_note
+        syntax = diagnosis_draft.diagnostic(raw, trace)
+        if syntax:
+            write(folder / "syntax.json", syntax)
+            syntax_text = diagnosis_draft.markdown(syntax)
+            syntax_notes[f.name] = (ticket, syntax_text)
+            note += "\n" + syntax_text
         write(folder / "review.md", markdown(trace) + ("\n" + note if note else ""))
         reply = propose(task)
         write(folder / "baseline.json", reply)
@@ -101,6 +109,11 @@ def prepare(src, out):
         for name, (ticket, entry) in sorted(catalog_notes.items()):
             notes.extend([f"## [{name}]({ticket}/review.md)", "", entry.replace("## 推荐详情", "### 推荐详情")])
         write(private / "catalog.md", "\n".join(notes))
+    if syntax_notes:
+        notes = ["# 可核对的标点修正", "", "下列报告未通过原始格式验证，仅在内存中验证修正建议。", ""]
+        for name, (ticket, entry) in sorted(syntax_notes.items()):
+            notes.extend([f"## [{name}]({ticket}/review.md)", "", entry.replace("## 报告格式", "### 报告格式")])
+        write(private / "syntax.md", "\n".join(notes))
     write(private / "index.json", index)
     summary = {
         "runs": len(index),
@@ -109,6 +122,7 @@ def prepare(src, out):
         "baseline_edits": sum(entry["baseline_edits"] for entry in index.values()),
         "scope_notes": len(scope_notes),
         "catalog_notes": len(catalog_notes),
+        "syntax_notes": len(syntax_notes),
     }
     write(private / "summary.json", summary)
     return summary
