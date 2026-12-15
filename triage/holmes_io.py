@@ -22,7 +22,11 @@ def _invalid_number(_):
 def read_response(path: Path) -> dict:
     if path.is_symlink() or not path.is_file():
         raise ValueError("missing result")
-    data = json.loads(path.read_bytes(), object_pairs_hook=_unique, parse_constant=_invalid_number)
+    return parse_object(path.read_bytes())
+
+
+def parse_object(payload: str | bytes) -> dict:
+    data = json.loads(payload, object_pairs_hook=_unique, parse_constant=_invalid_number)
     if not isinstance(data, dict):
         raise ValueError("expected a result object")
     return data
@@ -33,6 +37,8 @@ def problem(data: dict) -> str | None:
         return "holmes_error"
     if not isinstance(data.get("result"), str) or not data["result"].strip():
         return "missing_answer"
+    if data.get("finish_reason") not in (None, "stop"):
+        return "incomplete_answer"
     calls = data.get("tool_calls", [])
     if not isinstance(calls, list) or not all(isinstance(item, dict) for item in calls):
         return "invalid_calls"

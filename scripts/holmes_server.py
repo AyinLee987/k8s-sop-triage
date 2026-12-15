@@ -61,6 +61,8 @@ def server_env(base: dict, kubeconfig: str, metrics_token: str | None, skills: l
     })
     if skills:
         env["CUSTOM_SKILL_PATHS"] = ",".join(skills)
+    else:
+        env.pop("CUSTOM_SKILL_PATHS", None)
     if metrics_token:
         env["METRICS_TOKEN_FILE"] = metrics_token
     else:

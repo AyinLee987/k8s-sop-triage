@@ -122,12 +122,12 @@ def main() -> int:
     ap.add_argument("--model", default=None)
     ap.add_argument("--max-steps", type=int, default=25)
     ap.add_argument("--noise", default="", help="comma-separated ids from scenarios/noise.yaml to apply before the fault")
-    ap.add_argument("--skills", default="", help="comma-separated skill directories (relative to the repo), e.g. "
-                    "holmes/skills/sop,holmes/skills/cases; empty = HolmesGPT without any SOP")
+    ap.add_argument("--skills", help="comma-separated skill directories relative to the repo; an explicit empty "
+                    "value clears inherited CUSTOM_SKILL_PATHS, omission preserves it")
     ap.add_argument("--frame", default="prod", choices=["prod", "none"], help="prod (default) = say this is a real production incident; none = the bare prompt")
     ap.add_argument("--metrics", action="store_true", help="also give the agent the boutique_pod_metrics tool (holmes/toolsets-metrics.yaml): "
                     "CPU usage, CPU throttling, memory and pod network counters from the kubelet")
-    ap.add_argument("--allow-test", action="store_true", help="run a test scenario of the third bank (only once the method is fixed)")
+    ap.add_argument("--allow-test", action="store_true", help="allow holdout or bank 3+ test scenarios after method selection")
     ap.add_argument("--prompt", default="auto", choices=["auto", "v2", "v3", "v4"],
                     help="auto (default) = v4 for the fourth bank, v3 for the third, v2 otherwise; see docs/V3.md, docs/V4.md")
     ap.add_argument("--out", default=None, help="where to write HolmesGPT's JSON answer (default: results/holmes_pilot/<id>-<time>.json)")
@@ -136,6 +136,8 @@ def main() -> int:
     ns = cfg("NAMESPACE", "tiktok-k8s-lab")
     model = args.model or cfg("LLM_MODEL", "deepseek-flash")
     sc = {s["id"]: s for s in load_scenarios(split="all", source="all")}[args.scenario]
+    if sc.get("split") == "holdout" and not args.allow_test:
+        sys.exit(f"refusing holdout scenario {args.scenario} without --allow-test")
     if int(sc.get("bank") or 0) >= 3 and sc.get("pool") == "test" and not args.allow_test:
         sys.exit(f"refusing {args.scenario}: the third bank's test scenarios are not run until the method is fixed (--allow-test)")
     admin = KubectlRunner(kubeconfig=path_cfg("ADMIN_KUBECONFIG"), context=cfg("ADMIN_CONTEXT"))
@@ -160,12 +162,15 @@ def main() -> int:
         # 1536 MB is the value HolmesGPT's own CI settled on (.github/workflows/eval-benchmarks.yaml).
         "TOOL_MEMORY_LIMIT_MB": "1536",
     })
-    if args.skills:
+    if args.skills is not None:
         dirs = [str(REPO / d) for d in args.skills.split(",") if d]
         missing = [d for d in dirs if not Path(d).is_dir()]
         if missing:
             sys.exit(f"skill directories not found: {missing}")
-        env["CUSTOM_SKILL_PATHS"] = ",".join(dirs)
+        if dirs:
+            env["CUSTOM_SKILL_PATHS"] = ",".join(dirs)
+        else:
+            env.pop("CUSTOM_SKILL_PATHS", None)
     toolsets = REPO / "holmes" / "toolsets-metrics.yaml"
     if args.metrics:
         token_file = os.environ.get("METRICS_TOKEN_FILE") or str(REPO / ".local" / "metrics.token")

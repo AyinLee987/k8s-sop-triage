@@ -91,7 +91,7 @@ def build_prompt(ns: str, symptom: str, rounds: int, history: list[dict], first_
             "\n\n问题还没有完全恢复。请继续排查：拿实际结果对照你当时的预期，之前的判断哪些被证实了、哪些被推翻了、还有哪些现象没有解释。")
 
 
-def holmes_env(skills: str) -> dict:
+def holmes_env(skills: str | None) -> dict:
     env = {k: v for k, v in os.environ.items() if k.lower() not in ("http_proxy", "https_proxy", "all_proxy")}
     env.update({
         "KUBECONFIG": path_cfg("DIAG_KUBECONFIG", ".local/diag.kubeconfig"),
@@ -101,12 +101,15 @@ def holmes_env(skills: str) -> dict:
         "NO_PROXY": os.environ.get("NO_PROXY", os.environ.get("no_proxy", "")) + ",127.0.0.1,localhost",
         "TOOL_MEMORY_LIMIT_MB": "1536",   # see holmes_pilot.py
     })
-    if skills:
+    if skills is not None:
         dirs = [str(REPO / d) for d in skills.split(",") if d]
         missing = [d for d in dirs if not Path(d).is_dir()]
         if missing:
             sys.exit(f"skill directories not found: {missing}")
-        env["CUSTOM_SKILL_PATHS"] = ",".join(dirs)
+        if dirs:
+            env["CUSTOM_SKILL_PATHS"] = ",".join(dirs)
+        else:
+            env.pop("CUSTOM_SKILL_PATHS", None)
     return env
 
 
@@ -267,8 +270,6 @@ def invoke_holmes(cmd: list[str], env: dict, out: Path, *, save_prompt: bool = F
         except (OSError, ValueError, RecursionError):
             failure = failure or "invalid_output"
         failure = failure or holmes_io.problem(data)
-        if data.get("finish_reason") in ("length", "content_filter", "error", "cancelled", "timeout"):
-            failure = failure or "incomplete_answer"
     if not failure:
         data.update(exit=code, wall_s=round(time.monotonic() - started))
         if save_prompt:
@@ -302,6 +303,15 @@ def _archive_previous(folder: Path, sid: str) -> None:
         p.rename(archive / p.name)
 
 
+def _check_scenario(sc: dict) -> None:
+    if sc.get("app") != "boutique":
+        sys.exit("the fix-and-verify loop only exists for Online Boutique scenarios")
+    if sc.get("split") == "holdout":
+        sys.exit("refusing a holdout scenario")
+    if int(sc.get("bank") or 0) >= 3 and sc.get("pool") == "test":
+        sys.exit("refusing a bank 3+ test scenario in the fix-and-verify loop")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("scenarios", nargs="+")
@@ -310,7 +320,8 @@ def main() -> int:
                     help="test each allowed change in order, with a separate rollback and observation window")
     ap.add_argument("--max-steps", type=int, default=100)
     ap.add_argument("--model", default=None)
-    ap.add_argument("--skills", default="")
+    ap.add_argument("--skills", help="comma-separated skill directories relative to the repo; an explicit empty "
+                    "value clears inherited CUSTOM_SKILL_PATHS, omission preserves it")
     ap.add_argument("--tag", default="loop")
     ap.add_argument("--metrics", action="store_true", help="also give the agent the boutique_pod_metrics tool, as holmes_pilot.py --metrics does")
     ap.add_argument("--frame", default="prod", choices=["prod", "none"],
@@ -326,6 +337,8 @@ def main() -> int:
     known = {s["id"]: s for s in load_scenarios(split="all", source="all")}
     if any(sid not in known for sid in ids):
         ap.error("unknown scenario")
+    for sid in ids:
+        _check_scenario(known[sid])
     with lock(REPO / "results" / "holmes_loop" / args.tag, "loop"):
         for sid in ids:
             status = run(known[sid], args)
@@ -336,11 +349,8 @@ def main() -> int:
 
 
 def run(sc: dict, args) -> int:
+    _check_scenario(sc)
     model = args.model or cfg("LLM_MODEL", "deepseek-flash")
-    if sc.get("app") != "boutique":
-        sys.exit("the fix-and-verify loop only exists for Online Boutique scenarios")
-    if sc.get("split") == "holdout":
-        sys.exit("refusing a holdout scenario")
     verify_each = getattr(args, "verify_each", False)
     admin = KubectlRunner(kubeconfig=path_cfg("ADMIN_KUBECONFIG"), context=cfg("ADMIN_CONTEXT"))
     lc = make_lifecycle(sc, admin, cfg("NAMESPACE", "tiktok-k8s-lab"), cfg("LAB_K8S_DIR"))
@@ -357,7 +367,7 @@ def run(sc: dict, args) -> int:
     _archive_previous(out_dir, sc["id"])
     log = StepLog()
     record = {"scenario": sc["id"], "model": model, "max_rounds": args.rounds, "frame": args.frame, "metrics": bool(getattr(args, "metrics", False)),
-              "skills": args.skills, "rounds": [], "outcome": "error", "verification": "per_action" if verify_each else "batch"}
+              "skills": args.skills or "", "rounds": [], "outcome": "error", "verification": "per_action" if verify_each else "batch"}
     leftovers = remediate.recover(lc)   # a previous run killed mid-scenario leaves its injector and changes behind
     if leftovers:
         print(f"cleaned up after an interrupted run: {leftovers}", flush=True)

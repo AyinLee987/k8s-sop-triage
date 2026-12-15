@@ -14,6 +14,12 @@
 
 锚定试验在启动前检查整批输出路径。成功记录核对场景、实验组、重复编号、模型、技能目录、步数、指标设置、等待时间和最终答案摘要后可以跳过。技能目录内容变化请换标签。发现遗留的初稿、复查输出、失败记录、旧版无摘要记录或 `pending.json` 时，不会自动再启动同一批。先检查上次用量及故障重置情况，再用新标签安排尚需运行的场次。
 
+## 技能与题目范围
+
+直接运行 `holmes_pilot.py` 或 `holmes_loop.py` 时，省略 `--skills` 会沿用环境中的 `CUSTOM_SKILL_PATHS`。传入 `--skills ""` 会从子进程环境移除该变量，保留 Holmes 内建技能。批处理默认把空值传给 pilot。HTTP 服务仍默认使用 `holmes/skills/svc-sop-v0-metrics`，显式空值才清除自定义路径。非空列表按传入顺序替换继承路径。
+
+单跑 pilot 遇到 `split=holdout` 或第三版及以后题库的 `pool=test` 时，须显式传入 `--allow-test`。正式批处理通过 `--finalize` 转交该授权。修复循环会在首场开始前检查整份列表，只接受 Online Boutique 场景，并拒绝上述受保护题目。
+
 ## 离线验证
 
-`python -m pytest tests/test_pilot_failures.py` 使用临时目录、合成场景和进程替身，覆盖失败停批、同名重跑、成本记录、复核决策与中断恢复。无需模型、集群或题库。
+`python -m pytest tests/test_pilot_failures.py tests/test_skill_environment.py` 使用临时目录、合成场景和进程替身，覆盖失败停批、同名重跑、成本记录、复核决策、中断恢复、技能选择和题目范围。无需模型、集群或题库。
