@@ -1,0 +1,74 @@
+# Lab only. Scale to 1 explicitly after checking that all payment/email endpoints
+# are simulated and no benchmark is running. See docs/BUSINESS_PROBE.md.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: boutique-business-probe
+  namespace: monitoring
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: boutique-business-probe
+  template:
+    metadata:
+      labels:
+        app: boutique-business-probe
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: probe
+          image: python:3.13-slim
+          command: ["python", "-IB", "/probe/scripts/business_probe.py"]
+          args: ["--sandbox", "--base-url", "http://frontend.boutique.svc.cluster.local", "--serve", "--listen", "0.0.0.0"]
+          ports:
+            - name: metrics
+              containerPort: 9190
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 5m, memory: 24Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          volumeMounts:
+            - name: code
+              mountPath: /probe
+              readOnly: true
+      volumes:
+        - name: code
+          configMap:
+            name: boutique-business-probe
+            items:
+              - key: cli.py
+                path: scripts/business_probe.py
+              - key: probe.py
+                path: triage/business_probe.py
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: boutique-business-probe
+  namespace: monitoring
+  labels:
+    app: boutique-business-probe
+spec:
+  selector:
+    app: boutique-business-probe
+  ports:
+    - name: metrics
+      port: 9190
+      targetPort: metrics

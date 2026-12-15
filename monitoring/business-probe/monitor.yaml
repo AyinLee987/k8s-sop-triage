@@ -1,0 +1,67 @@
+# Opt-in observability for the synthetic sandbox deployment. "Synthetic" alerts
+# intentionally do not reach the paid Boutique.* webhook in kps-values.yaml.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: boutique-business-probe
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: boutique-business-probe
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 5s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: boutique-business-probe
+  namespace: monitoring
+spec:
+  groups:
+    - name: synthetic-shopping
+      rules:
+        - alert: SyntheticCartNotCleared
+          expr: |
+            (boutique_probe_last_check{namespace="monitoring",service="boutique-business-probe",check="cart_cleared",state="fail"} == 1)
+            and on(instance) (time() - boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"} < 180)
+          labels:
+            severity: warning
+          annotations:
+            summary: 测试订单显示完成，同一会话的购物车仍有商品
+        - alert: SyntheticTotalMismatch
+          expr: |
+            (boutique_probe_last_check{namespace="monitoring",service="boutique-business-probe",check="display_total",state="fail"} == 1)
+            and on(instance) (time() - boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"} < 180)
+          labels:
+            severity: warning
+          annotations:
+            summary: 购物车和订单确认页的展示总价不同
+        - alert: SyntheticCartMismatch
+          expr: |
+            (boutique_probe_last_check{namespace="monitoring",service="boutique-business-probe",check="cart_contents",state="fail"} == 1)
+            and on(instance) (time() - boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"} < 180)
+          labels:
+            severity: warning
+          annotations:
+            summary: 加购后商品或数量与本次请求不一致
+        - alert: SyntheticCheckoutInconclusive
+          expr: |
+            boutique_probe_last_status{namespace="monitoring",service="boutique-business-probe",status=~"failed|unknown"} == 1
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: 测试下单流程未能完成观测
+        - alert: SyntheticCheckoutMissing
+          expr: |
+            (time() - max(boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"}) > 180)
+            or absent(boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe"})
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: 未收到结账探针的新结果
