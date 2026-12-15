@@ -51,6 +51,7 @@ def sources(src):
 
 _NOTE_HEADERS = {
     "scope": ("伴随现象与主诉", "只建议分开展示，不更改原始根因、复核权限或判分。"),
+    "timing": ("失败请求是否影响下单延迟", "按请求核对耗时，建议措辞只供审阅，原始报告和评分保持不变。"),
     "catalog": ("商品推荐调用关系核对", "以下为本地源码对照。未改写原报告或历史评分。"),
     "cart": ("加购耗时的证据范围", "仅核对可见日志能否支持加购耗时的说法，不改写原报告或历史评分。"),
     "arguments": ("日志工具为什么报缺少命名空间", "仅对照请求格式和同一 Pod 的后续查询。未重发请求或改写诊断。"),
@@ -60,7 +61,7 @@ _NOTE_HEADERS = {
 
 def _local_review(raw, trace, folder, source, groups):
     """Keep diagnostics outside the anonymous packet and the baseline decision."""
-    from triage import diagnosis_draft
+    from triage import diagnosis_draft, failure_timing
 
     sections = [markdown(trace)]
 
@@ -76,6 +77,7 @@ def _local_review(raw, trace, folder, source, groups):
     view = symptom_scope.inspect(raw, trace, evidence(raw, trace["events"]))
     if view["measurement"]:
         add("scope", view, symptom_scope.markdown, summarize=bool(view["separate"]))
+    add("timing", failure_timing.inspect(raw, trace, view), failure_timing.markdown)
     add("catalog", catalog_scope.inspect(raw, trace), catalog_scope.markdown)
     add("cart", cart_scope.inspect(raw, trace), cart_scope.markdown)
     add("arguments", log_arguments.inspect(raw, trace), log_arguments.markdown)
