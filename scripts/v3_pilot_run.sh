@@ -6,12 +6,13 @@
 #   1. .\scripts\Run-Laptop.ps1 -Action check        (PowerShell 7; starts Docker Desktop, waits for the cluster)
 #   2. bash scripts/v3_pilot_run.sh                   (Git Bash; about 15 minutes per run)
 #
-# Safe to run again after an interruption: finished runs are in results/holmes_batch/<tag>/runs.jsonl and are skipped.
+# After interruption inspect receipts before resuming. A failed runner stops all remaining groups.
 # To stop: touch .local/v3-pilot.stop (no new batch starts), then stop the runner container
 #   docker stop $(docker ps -q --filter "ancestor=k8s-sop-runner")
 # Progress goes to .local/v3-pilot.log (not in git).
 cd "$(dirname "$0")/.." || exit 1
-mkdir -p .local
+set -o pipefail
+mkdir -p .local || exit 1
 LOG=.local/v3-pilot.log
 P="${PWSH:-$LOCALAPPDATA/Microsoft/WindowsApps/pwsh.exe}"
 SC="EV01,EV04,EV03,EV05,EV02"
@@ -20,8 +21,11 @@ for r in 1 2; do
     set -- $g
     if [ -f .local/v3-pilot.stop ]; then echo "=== stopped by .local/v3-pilot.stop $(date '+%m-%d %H:%M')" >> "$LOG"; exit 0; fi
     echo "=== $(date '+%m-%d %H:%M') repeat $r prompt $2" >> "$LOG"
-    "$P" -NoProfile -File scripts/Run-Laptop.ps1 -Action batch -Scenarios "$SC" -Repeats "$r" -Skills holmes/skills/svc-sop-v0 -Metrics -MaxSteps 100 \
-      -Prompt "$2" -Tag "$1" 2>&1 | grep -E "planned|^\[|tokens,|another run|Error|refusing|ERROR" >> "$LOG"
+    if ! "$P" -NoProfile -File scripts/Run-Laptop.ps1 -Action batch -Scenarios "$SC" -Repeats "$r" -Skills holmes/skills/svc-sop-v0 -Metrics -MaxSteps 100 \
+      -Prompt "$2" -Tag "$1" 2>&1 | awk '/planned|^\[|tokens,|another run|Error|refusing|ERROR|limit reached|failed|interrupted/ {print; fflush()}' >> "$LOG"; then
+      echo "=== STOPPED repeat $r batch $1 failed; check receipts, usage and cluster state" >> "$LOG"
+      exit 1
+    fi
   done
 done
 echo "=== ALL DONE $(date '+%m-%d %H:%M')" >> "$LOG"
