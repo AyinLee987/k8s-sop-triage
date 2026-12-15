@@ -18,7 +18,7 @@ _DISPLAY = re.compile(
 )
 
 
-def _envelope(text, payload, params, cid):
+def _envelope(text, payload, params, cid, tool_name):
     """Do not extract facts from parameter echoes or arbitrary prose before a JSON line."""
     if text.strip() == payload:
         return True
@@ -29,7 +29,17 @@ def _envelope(text, payload, params, cid):
     try:
         if text.startswith(echo):
             _, stop = json.JSONDecoder().raw_decode(text, len(echo))
-            if json.dumps(parse_object(text[len(echo) : stop]), sort_keys=True, allow_nan=False) != json.dumps(
+            supplied = parse_object(text[len(echo) : stop])
+            if tool_name == "kubernetes_tabular_query":
+                # Holmes drops null optional selectors from the rendered parameter echo.
+                params = {
+                    key: value
+                    for key, value in params.items()
+                    if key in supplied
+                    or value is not None
+                    or key not in ("field_selector", "filter_pattern", "label_selector")
+                }
+            if json.dumps(supplied, sort_keys=True, allow_nan=False) != json.dumps(
                 params, sort_keys=True, allow_nan=False
             ) or not text.startswith(end, stop):
                 return False
@@ -38,7 +48,7 @@ def _envelope(text, payload, params, cid):
             return False
         _, stop = json.JSONDecoder().raw_decode(text, len(meta))
         return parse_object(text[len(meta) : stop]) == {
-            "tool_name": "fetch_pod_logs",
+            "tool_name": tool_name,
             "tool_call_id": cid,
         } and text[stop:].strip() == payload.replace("\r\n", "\n")
     except (ValueError, RecursionError):
@@ -141,13 +151,16 @@ def _frontend_scope(body, params):
     return True
 
 
-def _matches(tool, params, reply, body, footer):
+def linked_output(tool, params, reply, payload, tool_name):
     return (
         not reported_error(tool.get("error"))
         and not reported_error(tool["result"].get("error"))
-        and _source(footer, params)
-        and _envelope(reply, body + footer, params, tool["tool_call_id"])
+        and _envelope(reply, payload, params, tool["tool_call_id"], tool_name)
     )
+
+
+def _matches(tool, params, reply, body, footer):
+    return _source(footer, params) and linked_output(tool, params, reply, body + footer, "fetch_pod_logs")
 
 
 def failure_source(tool, params, reply, body, footer):

@@ -105,11 +105,13 @@ python -m pytest tests/test_product_route.py
 复现需要 Go 1.25 或更高版本，本机已有锁定源码和前端模块缓存。程序核对源码 SHA-256，在临时副本中关闭启动时的云元数据查询，禁用 Go 代理与工具链下载。测试只导出状态、数量和时长。
 
 ~~~powershell
-python -m experiments.business.recommendation_wait --source $biz
+python -m experiments.business.recommendation_wait --source C:/path/to/microservices-demo
 python -m pytest tests/test_recommendation_wait.py
 ~~~
 
 ## 从两页真实记录检验一种解释
+
+若要检查所有可配方案中，至少几笔商品请求在打印列表后还要等 900 毫秒，见[两份排查的等待下界](RECOMMENDATION_DELAY.md)。
 
 FL04-r3 的第 18 轮第 36 行以单个商品编号的记录少为由，判断商品详情页基本不查推荐。这个判断会低估一段可能有多次查询的路径，值得复核报告中排除推荐服务的 `not_causes.4`。不能由此直接推断前端限流的影响或把推荐服务改判为根因。
 

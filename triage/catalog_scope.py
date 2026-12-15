@@ -10,6 +10,7 @@ import re
 from triage import recommendation_match
 from triage.frontend_failures import visible_log_pages
 from triage.holmes_io import parse_object
+from triage.log_pages import linked_output
 from triage.trajectory import _arguments, _log_body, parse_report
 
 _REC = "recommendationservice"
@@ -25,7 +26,6 @@ _DIRECT = re.compile(
     r"^recommendationservice\s*(?:内部|自身)?\s*(?:向\s*productcatalog(?:service)?\s*)?"
     r"(?:依次|逐个|串行)?(?:调用|发起|执行)了?\s*([1-9][0-9]?)\s*次\s*GetProduct(?:[。.]|[，,]\s*耗时[^。]*[。]?)?$"
 )
-
 
 
 def _version(args, body):
@@ -69,6 +69,42 @@ def _version(args, body):
     return seen if len(seen) == 2 else None
 
 
+def observed_images(record, events, turns):
+    """Only directly linked Pod tables visible no later than the indicated turn."""
+    messages = record.get("messages") or record.get("conversation_history")
+    requests = {
+        q["id"]: q
+        for m in messages
+        if isinstance(m, dict) and m.get("role") == "assistant"
+        for q in (m["tool_calls"] if isinstance(m.get("tool_calls"), list) else [])
+        if isinstance(q, dict) and isinstance(q.get("id"), str)
+    }
+    responses = {
+        m["tool_call_id"]: m["content"] for m in messages if isinstance(m, dict) and m.get("role") == "tool"
+    }
+    image = None
+    for event in events:
+        if event["status"] != "success" or not event["visible_from"] or event["visible_from"] > turns:
+            continue
+        cid = record["tool_calls"][event["call"] - 1]["tool_call_id"]
+        args = _arguments(requests[cid]) or {}
+        body = _log_body(responses[cid])
+        ref = {"call": event["call"], "visible_from": event["visible_from"]}
+        try:
+            if event["tool"] == "kubernetes_tabular_query":
+                tool = record["tool_calls"][event["call"] - 1]
+                if not linked_output(tool, args, responses[cid], body, event["tool"]):
+                    continue
+                target = _version(args, body)
+                if target is False or (target and image and target != image[0]):
+                    return None
+                if target and (not image or ref["visible_from"] < image[1]["visible_from"]):
+                    image = (target, ref)
+        except (ValueError, RecursionError):
+            continue
+    return image
+
+
 def inspect(record, trace):
     """Require one explicit caller premise plus matching pod, image and list evidence."""
     if trace.get("state") not in ("review", "no_flags"):
@@ -94,34 +130,7 @@ def inspect(record, trace):
     related = mentions[0]["id"]
     section, index = related.split(".")
     object_claim = report[section][int(index)]
-    messages = record.get("messages") or record.get("conversation_history")
-    requests = {
-        q["id"]: q
-        for m in messages
-        if isinstance(m, dict) and m.get("role") == "assistant"
-        for q in (m["tool_calls"] if isinstance(m.get("tool_calls"), list) else [])
-        if isinstance(q, dict) and isinstance(q.get("id"), str)
-    }
-    responses = {
-        m["tool_call_id"]: m["content"] for m in messages if isinstance(m, dict) and m.get("role") == "tool"
-    }
-    image = None
-    for event in trace["events"]:
-        if event["status"] != "success" or not event["visible_from"] or event["visible_from"] > trace["turns"]:
-            continue
-        cid = record["tool_calls"][event["call"] - 1]["tool_call_id"]
-        args = _arguments(requests[cid]) or {}
-        body = _log_body(responses[cid])
-        ref = {"call": event["call"], "visible_from": event["visible_from"]}
-        try:
-            if event["tool"] == "kubernetes_tabular_query":
-                target = _version(args, body)
-                if target is False or (target and image and target != image[0]):
-                    return None
-                if target and (not image or ref["visible_from"] < image[1]["visible_from"]):
-                    image = (target, ref)
-        except (ValueError, RecursionError):
-            continue
+    image = observed_images(record, trace["events"], trace["turns"])
     if not image:
         return None
     pods, version = image
