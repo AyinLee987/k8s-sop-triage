@@ -12,6 +12,8 @@ import json
 import re
 from collections import Counter, defaultdict
 
+from triage.log_preview import log_signals, split_output
+
 SERVICES = frozenset(
     [
         "frontend",
@@ -212,20 +214,10 @@ def _features(event, params, content, pod_ids):
             if match and (count := _integer(match[1].replace(",", ""), 1)):
                 event["before_zero_match"] = count
         if event["status"] == "success":
-            if not body:
+            lines, _ = split_output(body)
+            if not lines.strip():
                 event["missing_log_body"] = True
-            event["signals"] = [
-                name
-                for name, pattern in (
-                    ("collector_busy", r"collector busy"),
-                    ("payment_refusal", r"cannot process visa_electron|unacceptedcreditcard"),
-                    ("connection_refused", r"connection refused"),
-                    ("deadline", r"deadline exceeded|i/o timeout"),
-                    ("empty_cart", r"EmptyCartAsync called"),
-                    ("checkout_paid", r"payment went through"),
-                )
-                if re.search(pattern, body, re.IGNORECASE)
-            ]
+            event["signals"] = log_signals(lines)
 
 
 def normalize(record, pod_ids=None):
