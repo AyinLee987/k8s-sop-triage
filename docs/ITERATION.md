@@ -7,6 +7,7 @@
 | 想确认的问题 | 入口 | 证据边界 |
 | --- | --- | --- |
 | 哪一步第一次有证据说明选错了 | [购物车演示与本地报告](BUSINESS_DEMO.md) · [干预规则](TIMELINE_INTERVENTION.md) | 合成对照，单条最多四次查询 |
+| 哪一轮拿到了哪些证据 | [逐轮回放](TRAJECTORY_TIMELINE.md) · [日志时间窗](LOG_WINDOW.md) | 24 条 FL 学习记录，应用时间与采集时间可能不同 |
 | 如何利用历史 Holmes 记录 | [轨迹复核](TRAJECTORY_REVIEW.md) · [日志参数干预](LOG_QUERY_GUARD.md) | FL 学习集，默认无模型调用，候选不能执行修复 |
 | 钱主要花在哪些请求 | [用量拆解](TRAJECTORY_COST.md) · [日志截取](LOG_PREVIEW.md) · [控制启动次数](BATCH_RECOVERY.md) | 记录中的输入、缓存输入与输出分开计量 |
 | 为什么页面返回 200 仍然出错 | [购物车](BUSINESS_FAULTS.md) · [金额](BUSINESS_AMOUNT.md) · [对账](AMOUNT_MONITOR.md) | 固定版本程序、本地模拟支付和内存存储 |
@@ -27,6 +28,8 @@ python -m experiments.business.report "$here/demo" "$here/compare.html"
 Start-Process "$here/compare.html"
 
 python scripts/trajectory_review.py results/holmes_batch/v4-learn-S0 --out "$here/holmes"
+python scripts/trajectory_timeline.py --out "$here/steps.html"
+Start-Process "$here/steps.html"
 python scripts/trajectory_cost.py --out "$here/usage"
 Get-Content "$here/holmes/local/summary.json"
 Get-Content "$here/usage/report.md" -Encoding UTF8

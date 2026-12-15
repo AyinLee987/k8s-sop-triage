@@ -1,0 +1,81 @@
+"""Build a self-contained local walkthrough from the FL learning set. No grades or raw logs."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.review_worker import validate_trace
+from scripts.trajectory_cost import DEFAULT, sources
+from triage.holmes_io import read_response
+from triage.log_window import GUIDE as WINDOW_GUIDE
+from triage.log_window import audit
+from triage.reviewer import GUIDE
+from triage.trajectory import review
+
+TEMPLATE = Path(__file__).with_suffix(".html")
+MARKER = "<!--TRACE_DATA-->"
+
+
+def collect(src):
+    rows = []
+    for file in sources(src):
+        raw = read_response(file)
+        trace = review(raw)
+        validate_trace(trace)
+        if not trace.get("turns") or any(
+            not e["turn"] or not e["visible_from"] or not e["turn"] < e["visible_from"] <= trace["turns"]
+            for e in trace["events"]
+        ):
+            raise ValueError("trace chronology unavailable")
+        # Keep only the fixed vocabulary. The export deliberately identifies the local
+        # learning run. Do not include the full report or the anonymous review ticket.
+        windows = audit(raw)
+        row = {"name": file.stem, **{k: trace[k] for k in ("turns", "events", "state", "findings")}}
+        # Local annotations only. Do not silently extend the protocol or grant editing rights.
+        row["findings"] = [*row["findings"], *windows["findings"]]
+        row["window_state"] = windows["state"]
+        rows.append(row)
+    return {"runs": rows, "guide": {**GUIDE, **WINDOW_GUIDE}}
+
+
+def render(data):
+    page = TEMPLATE.read_text(encoding="utf-8")
+    if page.count(MARKER) != 1:
+        raise ValueError("invalid timeline template")
+    payload = json.dumps(data, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+    return page.replace(MARKER, payload.replace("<", r"\u003c"))
+
+
+def build(src, out):
+    if out.suffix.lower() != ".html":
+        raise ValueError("expected an HTML destination")
+    data = collect(src)
+    html = render(data)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("x", encoding="utf-8", newline="\n") as f:
+        f.write(html)
+    return {
+        "runs": len(data["runs"]),
+        "turns": sum(t["turns"] for t in data["runs"]),
+        "calls": sum(len(t["events"]) for t in data["runs"]),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, nargs="?", default=DEFAULT)
+    parser.add_argument("--out", required=True, type=Path)
+    args = parser.parse_args()
+    try:
+        print(json.dumps(build(args.source, args.out)))
+    except (TypeError, ValueError, OSError, RecursionError) as exc:
+        parser.exit(2, f"Could not build timeline ({type(exc).__name__}). Check inputs and use a fresh path.\n")
+
+
+if __name__ == "__main__":
+    main()
