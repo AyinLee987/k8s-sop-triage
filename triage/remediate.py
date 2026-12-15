@@ -286,6 +286,7 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
     # The load generator pays with random card numbers, and the payment service refuses a few of them by card type
     # ("cannot process visa_electron credit cards"): about 2% of orders fail on a healthy system (fix-v1: 2 of 97 orders
     # after everything was fixed). The frontend answers 500 for them. They are counted, reported, and not held against a fix.
+    out.update(observation_stats.page_counts(rows))
     out["checkout_5xx"] = sum(r.status >= 500 for r in checkouts)
     out["other_4xx"] = sum(400 <= r.status < 500 and r.path != CHECKOUT for r in rows)
     out["slow_non_error"] = sum(
@@ -339,7 +340,7 @@ def describe(obs: dict, checkout: bool = False) -> str:
     if obs.get("observation_error"):
         return "未能读取前端请求日志，无法判断用户侧情况。"
     if "summary_revision" in obs:
-        if obs["summary_revision"] != traffic_scope.SUMMARY_REVISION:
+        if obs["summary_revision"] not in (traffic_scope.SUMMARY_REVISION, traffic_scope.PREVIOUS_SUMMARY):
             raise ValueError("unsupported observation summary revision")
         if not obs["requests"]:
             return f"最近 {obs['seconds']:.0f} 秒没有可计入用户侧的前端请求。"
@@ -355,6 +356,10 @@ def describe(obs: dict, checkout: bool = False) -> str:
         if obs.get("card_rejected"):
             message += f"其中 {obs['card_rejected']} 次前端 HTTP 500 对应卡种拒收"
             message += "（缺少请求编号，按条数估算）。" if obs.get("legacy_card_rejected") else "（按请求编号核对）。"
+        if obs["summary_revision"] == traffic_scope.SUMMARY_REVISION:
+            home, cart = obs.get("home_get_4xx"), obs.get("cart_get_4xx")
+            if home or cart:
+                message += f"浏览页面时，GET / 返回 4xx 共 {home} 次，GET /cart 返回 4xx 共 {cart} 次。"
         return message
     # Existing unversioned reports must reproduce their original prompts verbatim.
     if not obs["requests"]:
@@ -393,6 +398,16 @@ def _slow_fraction(obs: dict) -> Fraction | None:
     return Fraction(str(share))
 
 
+def page_warning(before, after):
+    """Explain a page veto without inferring success from missing requests."""
+    if (
+        reliable_observation(before) and reliable_observation(after)
+        and before.get("observation_revision") == after.get("observation_revision")
+    ):
+        return observation_stats.page_veto(before, after)
+    return None
+
+
 def improved(before: dict, after: dict) -> bool:
     """Did users get better off between two observations? Errors gone, or the share of slow requests at least halved
     (a smaller change is within what the share does on its own from one window to the next)."""
@@ -411,6 +426,8 @@ def improved(before: dict, after: dict) -> bool:
     try:
         b, a = _slow_fraction(before), _slow_fraction(after)
     except ValueError:
+        return False
+    if observation_stats.page_veto(before, after):
         return False
     if after.get("requests", 30) < 30:
         return False
@@ -436,7 +453,8 @@ def improved(before: dict, after: dict) -> bool:
     if current and observation_stats.regression(before, after):
         return False
     # "no failed order" only counts when somebody ordered, and "no 500" only when the frontend served requests
-    errors_gone = ((_errors(before) > 0 and _errors(after) == 0 and _failed_orders(after) == 0 and after.get("requests", 1) >= 30 and
+    previous_errors = _errors(before) + observation_stats.page_refusals(before)
+    errors_gone = ((previous_errors > 0 and _errors(after) == 0 and _failed_orders(after) == 0 and after.get("requests", 1) >= 30 and
                     (_failed_orders(before) == 0 or after.get("checkout_attempts", 1) >= 1))
                    or (_failed_orders(before) > 0 and _failed_orders(after) == 0 and after.get("checkout_attempts", 1) >= 1 and _errors(after) <= _errors(before)))
     # Rounded shares are for display. Even 4/30 -> 2/30 renders as 0.133 -> 0.067.

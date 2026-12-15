@@ -25,7 +25,7 @@ from tempfile import mkdtemp
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage import holmes_io, remediate  # noqa: E402
+from triage import holmes_io, observation_stats, remediate  # noqa: E402
 from triage.batch_journal import lock  # noqa: E402
 from triage.kube import KubectlRunner  # noqa: E402
 from triage.lifecycle import BOUTIQUE_DEPLOYMENTS, StepLog, load_scenarios, make_lifecycle  # noqa: E402
@@ -170,6 +170,10 @@ def _run(sc: dict, out_dir: Path) -> int:
                 if not reliable:
                     record.update(outcome="verification_error", error=f"no reliable observation after step {n}")
                     print(f"  {n}. {text}\n     连续观测不可用，停止后续操作。", flush=True)
+                    break
+                if observation_stats.page_unchecked(prev, obs):
+                    record.update(outcome="verification_error", error=f"missing page follow-up after step {n}")
+                    print(f"  {n}. {text}\n     操作前出错的页面缺少后续访问记录，无法继续核验。", flush=True)
                     break
                 print(f"  {n}. {text}\n     after: {remediate.describe(entry['observation'])}", flush=True)
                 prev = entry["observation"]

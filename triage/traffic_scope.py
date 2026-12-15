@@ -1,8 +1,10 @@
 """User traffic for new Boutique observations and replay of versioned measurements."""
 
 CURRENT = "user-v2"
-SUMMARY_REVISION = "http-v2"
-OBSERVATION_REVISION = "frontend-v4"
+PREVIOUS_SUMMARY = "http-v2"
+PREVIOUS_OBSERVATION = "frontend-v4"
+SUMMARY_REVISION = "http-v3"
+OBSERVATION_REVISION = "frontend-v5"
 HEALTH_PATH = "/_healthz"
 HEALTH_SESSIONS = ("x-readiness-probe", "x-liveness-probe")
 

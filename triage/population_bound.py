@@ -55,7 +55,11 @@ def bound(stats, counts, *, checkout_slow=None) -> int:
     other = n - orders
     # y is the number of checkout 5xx. Cards require such a slot. Other
     # failed checkouts can be unobserved 3xx or 4xx and cannot match a 2xx.
-    start, stop = max(cards, errors - other), min(errors, failed)
+    # Confirmed GET 4xx can only occupy non-checkout, non-5xx slots.
+    refused = stats.get("page_4xx", 0)
+    if type(refused) is not int or not 0 <= refused <= other:
+        return 0
+    start, stop = max(cards, errors - (other - refused)), min(errors, failed)
     low = max(0, slow - other, failed + ok_min if ok_min else 0)
     high = slow - outside_min
     if start > stop or low > high or high > orders or max(0, low - failed) != ok_min:

@@ -23,6 +23,76 @@ _COUNTS = (
 )
 
 
+# Only these exact routes have a fixed page contract in the root-mounted
+# Boutique workload. POST /cart, unknown paths and missing methods do not.
+_PAGES = (("home", "/"), ("cart", "/cart"))
+_PAGE_FIELDS = tuple(f"{name}_get_{kind}xx" for name, _ in _PAGES for kind in (2, 4, 5))
+
+
+def page_counts(rows):
+    result = dict.fromkeys(_PAGE_FIELDS, 0)
+    for row in rows:
+        if row.method != "GET" or row.status // 100 not in (2, 4, 5):
+            continue
+        for name, path in _PAGES:
+            if row.path == path:
+                result[f"{name}_get_{row.status // 100}xx"] += 1
+    return result
+
+
+def _page_total(obs, kind):
+    return sum(obs[f"{name}_get_{kind}xx"] for name, _ in _PAGES)
+
+
+def _valid_pages(obs):
+    if obs["observation_revision"] == traffic_scope.PREVIOUS_OBSERVATION:
+        return not any(k in obs for k in _PAGE_FIELDS)
+    other = obs["requests"] - obs["checkout_attempts"]
+    return (
+        all(type(obs.get(k)) is int and obs[k] >= 0 for k in _PAGE_FIELDS)
+        and _page_total(obs, 4) <= obs["other_4xx"]
+        and _page_total(obs, 5) <= _other_server_errors(obs)
+        and _page_total(obs, 2) <= other - obs["other_4xx"] - _other_server_errors(obs)
+    )
+
+
+def page_unchecked(before, after):
+    """Do not replace a known faulty baseline with a window lacking any usable follow-up."""
+    if before.get("observation_revision") != traffic_scope.OBSERVATION_REVISION:
+        return False
+    if after.get("observation_revision") != before["observation_revision"]:
+        return True
+    return any(
+        (before[prefix + "4xx"] or before[prefix + "5xx"])
+        and not any(after[prefix + kind] for kind in ("2xx", "4xx", "5xx"))
+        for prefix in (name + "_get_" for name, _ in _PAGES)
+    )
+
+
+def page_refusals(obs):
+    if obs.get("observation_revision") != traffic_scope.OBSERVATION_REVISION:
+        return 0
+    return _page_total(obs, 4)
+
+
+def page_veto(before, after):
+    """After validation only. Distinguish missing follow-up from an explicit failure."""
+    if after.get("observation_revision") != traffic_scope.OBSERVATION_REVISION:
+        return None
+    for key, path in _PAGES:
+        prefix = key + "_get_"
+        if after[prefix + "4xx"]:
+            return f"操作后观察到 GET {path} 返回 4xx。"
+        if after[prefix + "5xx"] > before[prefix + "5xx"]:
+            return f"操作后 GET {path} 返回 5xx 的次数增加。"
+        if (before[prefix + "4xx"] or before[prefix + "5xx"]) and not after[prefix + "2xx"]:
+            return f"此前 GET {path} 有失败，操作后没有观察到同一路径的 GET 2xx。"
+    previous = _other_server_errors(before) - _page_total(before, 5)
+    if _other_server_errors(after) - _page_total(after, 5) > previous:
+        return "操作后其他非下单请求返回 5xx 的次数增加。"
+    return None
+
+
 def _other_server_errors(obs):
     return obs["http_500"] - obs["checkout_5xx"]
 
@@ -59,6 +129,7 @@ def recovered(obs: dict) -> bool:
     """Apply the live gate to populated counters, ignoring the stored verdict."""
     return bool(
         not obs.get("observation_error")
+        and not page_refusals(obs)
         and obs["requests"] >= 30
         and obs["slow_180ms"] * 50 <= obs["requests"]
         and obs["checkout_succeeded"]
@@ -82,8 +153,11 @@ def consistent_observation(obs: dict) -> bool:
     if "observation_revision" not in obs:
         return True
     if (
-        obs["observation_revision"] != traffic_scope.OBSERVATION_REVISION
-        or obs.get("summary_revision") != traffic_scope.SUMMARY_REVISION
+        (obs["observation_revision"], obs.get("summary_revision"))
+        not in (
+            (traffic_scope.OBSERVATION_REVISION, traffic_scope.SUMMARY_REVISION),
+            (traffic_scope.PREVIOUS_OBSERVATION, traffic_scope.PREVIOUS_SUMMARY),
+        )
         or obs.get("traffic_scope") != traffic_scope.CURRENT
         or not _duration(obs.get("seconds"))
         or any(type(obs.get(k)) is not int or obs[k] < 0 for k in _COUNTS)
@@ -94,7 +168,8 @@ def consistent_observation(obs: dict) -> bool:
     orders, good, failed = obs["checkout_attempts"], obs["checkout_succeeded"], obs["checkout_failed"]
     card = obs["card_rejected"]
     if (
-        slow > n
+        not _valid_pages(obs)
+        or slow > n
         or good + failed != orders
         or orders > n
         or not card <= obs["checkout_5xx"] <= min(failed, obs["http_500"])

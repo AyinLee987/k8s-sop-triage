@@ -25,7 +25,7 @@ from tempfile import mkdtemp
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage import holmes_io, remediate  # noqa: E402
+from triage import holmes_io, observation_stats, remediate  # noqa: E402
 from triage.batch_journal import lock  # noqa: E402
 from triage.kube import KubectlRunner  # noqa: E402
 from triage.lifecycle import StepLog, load_scenarios, make_lifecycle  # noqa: E402
@@ -53,6 +53,8 @@ def _trial_report(trial: dict) -> str:
         lines.append("本组只测了整体效果，无法判断每项操作的单独贡献。")
     if trial.get("observation"):
         lines.append("执行后用户侧情况：" + remediate.describe(trial["observation"]))
+    if reason := remediate.page_warning(trial.get("before"), trial.get("observation")):
+        lines.append(reason)
     if trial.get("kept"):
         lines.append("用户侧有好转，改动已保留。")
     elif trial.get("kept") is False:
@@ -228,6 +230,8 @@ def _verify_trial(lc, actions: list[dict], trial: dict) -> None:
     time.sleep(20)
     trial["after_rollback"] = remediate.observe(lc, now_iso())
     _require_observation(trial["after_rollback"])
+    if observation_stats.page_unchecked(trial["before"], trial["after_rollback"]):
+        raise VerificationError("rollback observation did not cover the previously failing page")
     trial["effective_observation"] = trial["after_rollback"]
 
 

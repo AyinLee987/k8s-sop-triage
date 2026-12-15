@@ -276,3 +276,29 @@ def test_only_consistent_measured_steps_can_be_used_as_fix_evidence(synthetic_fi
         {"observation": {**step["observation"], "traffic_scope": "unknown"}}, {"rollout_failed": ["frontend"]},
     ):
         assert not valid({**good, "steps": [{**step, **partial}]}, "demo")
+
+
+def test_engineer_cannot_credit_or_continue_after_losing_an_affected_page(synthetic_fix):
+    from test_page_evidence import sample
+
+    from triage import repair_evidence
+
+    before, gap = sample(500), sample(200, path="/")
+    result = synthetic_fix(before, gap, gap, steps=2)
+    assert result["outcome"] == "verification_error" and not result["resolved"]
+    assert len(result["steps"]) == 1 and "missing page" in result["error"]
+    result.pop("error")
+    result.update(outcome="resolved", resolved=True)
+    assert not repair_evidence.complete_fix(result, "demo")
+
+
+def test_engineer_can_recover_a_missing_page_on_recheck(synthetic_fix):
+    from test_page_evidence import sample
+
+    from triage import repair_evidence
+
+    before, gap, covered = sample(500), sample(200, path="/"), sample(200)
+    result = synthetic_fix(before, gap, covered)
+    assert result["outcome"] == "resolved" and result["resolved"]
+    assert repair_evidence.complete_fix(result, "demo")
+    assert "没有观察到同一路径" in "\n".join(repair_evidence.engineer_steps(result))

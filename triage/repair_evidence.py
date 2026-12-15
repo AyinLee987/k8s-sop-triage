@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from triage import remediate
+from triage import observation_stats, remediate
 
 
 def _windows_match(baseline, row):
@@ -69,6 +69,7 @@ def complete_fix(record: dict, sid: str) -> bool:
             or not remediate.reliable_observation(step.get("observation"))
             or step.get("rollout_failed")
             or not _windows_match(previous, step)
+            or observation_stats.page_unchecked(previous, step["observation"])
             or not _decision_matches(previous, step, step["improved"], engineer=True)
         ):
             return False
@@ -91,22 +92,28 @@ def _measurement(stats):
     return remediate.describe(stats, checkout=True)
 
 
-def _observations(step):
+def _observations(step, before):
     lines = []
     repeated = "observation_first" in step
     if repeated:
         lines.append("首测　" + _measurement(step["observation_first"]))
+        if reason := remediate.page_warning(before, step["observation_first"]):
+            lines.append(reason)
     if step.get("observation") is not None:
         lines.append(("重测　" if repeated else "首测　") + _measurement(step["observation"]))
+        if reason := remediate.page_warning(before, step["observation"]):
+            lines.append(reason)
     return lines
 
 
 def engineer_steps(fix):
     """Keep each observation next to the engineer's operation, including failed first polls."""
     lines = []
+    previous = fix["before"]
     for step in fix["steps"]:
         lines.append(f"{step['n']}. {step['operation']}")
-        lines.extend("   " + text for text in _observations(step))
+        lines.extend("   " + text for text in _observations(step, previous))
+        previous = step["observation"]
     return lines
 
 
@@ -129,7 +136,7 @@ def _trial(trial, commands, current, lines):
         _require(after is None and "observation_first" not in trial)
     else:
         _require(isinstance(after, dict) and _decision_matches(current, trial, decision == "kept"))
-        lines.extend(_observations(trial))
+        lines.extend(_observations(trial, current))
     if decision == "unchanged":
         _require(kept is None and rollback is None)
         lines.append("配置未变，未得到可比较的干预结果。")
@@ -141,6 +148,7 @@ def _trial(trial, commands, current, lines):
     else:
         _require(decision in ("execution_failed", "no_verified_improvement"))
         _require(kept is False and remediate.reliable_observation(rollback))
+        _require(not observation_stats.page_unchecked(current, rollback))
         reason = "执行失败" if decision == "execution_failed" else "未能确认改善"
         lines.append(f"{reason}，改动已撤销。")
         lines.append("撤销后　" + _measurement(rollback))

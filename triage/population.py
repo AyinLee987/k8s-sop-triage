@@ -55,12 +55,13 @@ def _excess(counts, stats, checkout):
     n, k, s, f, h = (stats[k] for k in ("requests", "orders", "slow", "failed", "http_5xx"))
     low, high = checkout
     ok, bad, other, errors = (counts[k] for k in GROUPS)
+    other_room = n - k - stats.get("page_4xx", 0)
     # Each category covers a subset of GROUPS. Only combine separate subsets.
     tests = {
         "order_ok": (sum(ok), k - f, {0}),
         "order_5xx": (sum(bad), min(h, f), {1}),
         "orders": (sum(ok) + sum(bad), k, {0, 1}),
-        "other_5xx": (sum(errors), min(n - k, h - stats["card_refusals"]), {3}),
+        "other_5xx": (sum(errors), min(other_room, h - stats["card_refusals"]), {3}),
         "errors": (sum(bad) + sum(errors), h, {1, 3}),
         "slow": (sum(pair[0] for pair in counts.values()), s, set(range(4))),
         "fast": (sum(pair[1] for pair in counts.values()), n - s, set(range(4))),

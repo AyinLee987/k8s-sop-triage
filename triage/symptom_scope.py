@@ -27,6 +27,7 @@ HTTP_SUMMARY = re.compile(
     r"(?:下单请求耗时中位数 ([0-9]{1,9}(?:\.[0-9]{1,3})?) 毫秒。)?"
     r"下单 ([0-9]{1,9}) 次，失败 ([0-9]{1,9}) 次（非 2xx）。"
     r"(?:其中 ([1-9][0-9]{0,8}) 次前端 HTTP 500 对应卡种拒收（(?:按请求编号核对|缺少请求编号，按条数估算)）。)?"
+    r"(?:浏览页面时，GET / 返回 4xx 共 (0|[1-9][0-9]{0,8}) 次，GET /cart 返回 4xx 共 (0|[1-9][0-9]{0,8}) 次。)?"
 )
 ZERO = re.compile(
     r"(?:^|[；。])\s*对(?:下单(?:\s*[0-9]+(?:\.[0-9]+)?\s*ms)?\s*)?"
@@ -92,10 +93,21 @@ def monitor_bounds(record):
     candidates = [line[len(MARKER) :] for line in _user_lines(record) if line.startswith(MARKER)]
     if len(candidates) != 1 or not (m := match_summary(candidates[0])):
         return None
-    seconds, requests, slow, share, http5, median, orders, failures, cards = m.groups()
+    seconds, requests, slow, share, http5, median, orders, failures, cards = m.groups()[:9]
+    pages = m.groups()[9:]
+    refused = sum(int(v or 0) for v in pages)
+    if pages and pages[0] is not None and not refused:
+        return None
     n, s, h, k, f, c = map(int, (requests, slow, http5, orders, failures, cards or 0))
     # Every 5xx is either a non-checkout request or a failed checkout in both schemas.
-    if not (int(seconds) > 0 and n > 0 and s <= n and h <= n - k + f and c <= h and c <= f <= k <= n):
+    if not (
+        int(seconds) > 0
+        and n > 0
+        and s <= n
+        and refused <= n - k
+        and c <= h <= n - k - refused + f
+        and c <= f <= k <= n
+    ):
         return None
     if (
         Decimal(share) > 100
@@ -125,7 +137,7 @@ def monitor_bounds(record):
     # other failed checkouts can be 4xx. At fixed x,y the minimum slow
     # non-5xx count is max(0,x-y) + max(0,s-h-(x-y)), matching by route.
     # Minimize over the admissible interval for x-y.
-    min_5xx, max_5xx = max(c, h - (n - k)), min(h, f)
+    min_5xx, max_5xx = max(c, h - (n - k - refused)), min(h, f)
     counts = {
         "seconds": int(seconds),
         "requests": n,
@@ -139,6 +151,8 @@ def monitor_bounds(record):
         "slow_checkout_not_failed_min": max(0, low - f),
     }
 
+    if refused:
+        counts["page_4xx"] = refused
     return counts, (low, high)
 
 
@@ -236,10 +250,12 @@ def markdown(result):
     lines = [
         "## 监控数字能解释到哪里",
         "",
-        f"用户侧摘要覆盖约 {m['seconds']} 秒，共 {m['requests']} 个请求，慢请求 {m['slow']} 个，"
-        f"5xx 有 {m['http_5xx']} 个。下单 {m['orders']} 次，其中 {m['failed']} 次计为失败。",
+        (f"用户侧摘要覆盖约 {m['seconds']} 秒，共 {m['requests']} 个请求，慢请求 {m['slow']} 个，"
+        f"5xx 有 {m['http_5xx']} 个。下单 {m['orders']} 次，其中 {m['failed']} 次计为失败。"),
         "",
     ]
+    if m.get("page_4xx"):
+        lines.append(f"- 首页和购物车浏览共出现 {m['page_4xx']} 次 4xx。这部分请求也可能很慢。")
     if m["slow_outside_checkout_min"]:
         lines.append(f"- 至少有 {m['slow_outside_checkout_min']} 个慢请求来自下单以外的接口。")
     if m["slow_without_http_5xx_min"]:
@@ -258,10 +274,10 @@ def markdown(result):
                 "",
                 "### 建议把伴随现象单列",
                 "",
-                f"原报告 {ev['claim']} 将其列为次要根因，同时写明对目标延迟贡献为零。"
+                (f"原报告 {ev['claim']} 将其列为次要根因，同时写明对目标延迟贡献为零。"
                 f"调用 #{ev['call']} 可核对{signal}，第 {ev['visible_from']} 轮起可见。"
                 "保留对失败请求的说明，另核对事件是否落在事故窗口、是否有共同诱因。"
-                "日志无法单独证明延迟贡献为零或上述归因成立。原报告和判分保持不变。",
+                "日志无法单独证明延迟贡献为零或上述归因成立。原报告和判分保持不变。"),
             ]
         )
     return "\n".join(lines) + "\n"

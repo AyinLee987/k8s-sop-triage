@@ -53,13 +53,17 @@ def solve(stats, ranks):
     n, slow, k, h, f, refused = counts
     # Put min(h, f) of the 5xx on checkouts, including the refused cards.
     # The remaining failures may be 3xx/4xx. Status is independent of latency.
-    if not (n and slow <= n and refused <= f <= k <= n and refused <= h <= n - k + f):
+    pages = stats.get("page_4xx", 0)
+    if type(pages) is not int or not 0 <= pages <= n - k:
+        return None
+    if not (n and slow <= n and refused <= f <= k <= n and refused <= h <= n - k - pages + f):
         return None
     # Modern wording explicitly describes non-2xx failures. Its arithmetic
     # median is still meaningful when every failure happens to be a 5xx.
     current = ranks.get("current_template", False)
     if (
         type(current) is not bool
+        or (pages and not current)
         or ranks.get("legacy_possible") is not (not current and f <= h)
         or "checkout_p50_ms" not in ranks
     ):

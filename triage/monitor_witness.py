@@ -48,7 +48,8 @@ def solve(stats, ranks):
     if not (n and s <= n and c <= f <= k <= n and f <= h <= n - k + f):
         return None
     if (
-        ranks.get("legacy_possible") is not True
+        "page_4xx" in stats
+        or ranks.get("legacy_possible") is not True
         or ranks.get("current_template", False) is not False
         or "checkout_p50_ms" not in ranks
     ):
