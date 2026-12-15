@@ -128,12 +128,12 @@ def repair(batch, attempts, out, extra_queries=0):
     return total
 
 
-def compare(batch, attempts, branch_dir):
+def compare(batch, attempts, branch_dir, *, scorer=challenge.score):
     receipt = json.loads((branch_dir / "receipt.json").read_bytes())
     if receipt["before"] != fingerprint(attempts) or receipt["after"] != fingerprint(branch_dir / "attempts"):
         raise ValueError("stale comparison")
-    before = challenge.score(batch, attempts)
-    after = challenge.score(batch, branch_dir / "attempts")
+    before = scorer(batch, attempts)
+    after = scorer(batch, branch_dir / "attempts")
     outcomes = {"kept_correct": 0, "kept_incorrect": 0, "corrected": 0, "regressed": 0}
     for name, old in before["results"].items():
         new = after["results"][name]
