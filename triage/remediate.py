@@ -16,9 +16,11 @@ from dataclasses import dataclass
 from fractions import Fraction
 from statistics import median
 
-from triage import traffic_scope
+from triage import card_refusal, traffic_scope
 from triage.boutique import BOUTIQUE_DEPLOYMENTS
+from triage.frontend_events import ambiguous_ids, app_source
 from triage.holmes_io import parse_object
+from triage.log_time import timestamp_ns
 from triage.observation_stats import CHECKOUT_P50_LIMIT_MS, consistent_observation, recovered
 
 NS = "boutique"
@@ -142,13 +144,15 @@ PROBE_SESSION_PREFIX = "b05e0001-"
 CHECKOUT = "/cart/checkout"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class _Request:
     path: str
     status: int
     took_ms: float
     request_id: str
     session: str
+    method: str
+    end_ns: int | None
 
 
 def _completed(rec: dict, req_id: str, session: str) -> _Request:
@@ -162,7 +166,16 @@ def _completed(rec: dict, req_id: str, session: str) -> _Request:
     ms = float(duration)
     if not math.isfinite(ms) or ms < 0 or ms >= 2**63:  # frontend logs int64 milliseconds
         raise ValueError("invalid duration")
-    return _Request(path, int(status), ms, req_id, session)
+    method = rec.get("http.req.method", "")
+    end = timestamp_ns(rec.get("timestamp"))
+    if (not app_source(rec) or not isinstance(rec.get("session", ""), str) or session.strip() != session
+            or ("timestamp" in rec and end is None)
+            or ("http.req.method" in rec and (
+                not isinstance(method, str) or not re.fullmatch("[A-Z]+", method)
+                or (path == CHECKOUT and method != "POST")
+            ))):
+        raise ValueError("invalid request context")
+    return _Request(path, int(status), ms, req_id, session, method, end)
 
 
 def _mentions_completion(line: str) -> bool:
@@ -178,12 +191,13 @@ def _mentions_completion(line: str) -> bool:
     return isinstance(pairs, tuple) and ("message", "request complete") in pairs
 
 
-def _window(logs: str) -> tuple[list[_Request], int, int, int, int, int]:
+def _window(logs: str, *, history: card_refusal.Errors | None = None) -> tuple[list[_Request], int, int, int, int, int]:
     """Rebuild each poll independently. A payment error never credits an unrelated 500."""
     rows: list[_Request] = []
     seen: dict[str, _Request] = {}
-    rejected: set[str] = set()
-    legacy = duplicates = invalid = health = 0
+    history = history or card_refusal.Errors()
+    errors = []
+    duplicates = invalid = health = 0
     for line in logs.splitlines():
         try:
             rec = parse_object(line)
@@ -191,6 +205,8 @@ def _window(logs: str) -> tuple[list[_Request], int, int, int, int, int]:
             # An invalid error cannot credit a refusal. A damaged completion
             # also blocks recovery for the whole window.
             invalid += _mentions_completion(line)
+            if line.lstrip().startswith("{"):
+                history.disqualify(ambiguous_ids(line, ("request error",)))
             continue
         session = str(rec.get("session") or "")
         if session in AMBIENT_SESSIONS or session.startswith(PROBE_SESSION_PREFIX):
@@ -199,16 +215,11 @@ def _window(logs: str) -> tuple[list[_Request], int, int, int, int, int]:
             health += rec.get("message") == "request complete"
             continue
         req_id = rec.get("http.req.id", "")
-        if not isinstance(req_id, str) or (req_id and not req_id.strip()):
+        if not isinstance(req_id, str) or req_id != req_id.strip():
             invalid += rec.get("message") == "request complete"
             continue
-        if rec.get("message") == "request error" and rec.get("http.req.path", CHECKOUT) == CHECKOUT:
-            reason = rec.get("error")
-            if isinstance(reason, str) and re.search(r"\bcannot process [a-zA-Z0-9_-]+ credit cards\b", reason):
-                if req_id:
-                    rejected.add(req_id)
-                else:
-                    legacy += 1
+        if rec.get("message") == "request error":
+            errors.append((req_id, rec))
         if rec.get("message") != "request complete":
             continue
         try:
@@ -226,10 +237,8 @@ def _window(logs: str) -> tuple[list[_Request], int, int, int, int, int]:
             seen[req_id] = row
         rows.append(row)
     orders = [r for r in rows if r.path == CHECKOUT]
-    matches = sum(r.status == 500 and r.request_id in rejected for r in orders)
-    # Historical fixtures did not have IDs. Do not mix that weaker approximation into ID-based windows.
-    fallback = 0 if rejected or any(r.request_id for r in orders) else min(legacy, sum(r.status == 500 for r in orders))
-    return rows, matches + fallback, fallback, duplicates, invalid, health
+    matches, fallback = history.count(CHECKOUT, errors, orders)
+    return rows, matches, fallback, duplicates, invalid, health
 
 
 def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, sleep=time.sleep, span_from_since: bool = False,
@@ -244,10 +253,11 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
     # identified completions, while identical legacy requests have no IDs.
     prior: Counter[_Request] = Counter()
     prior_invalid = False
+    errors = card_refusal.Errors()
     while True:
         res = lc._run(["-n", NS, "logs", "-l", "app=frontend", f"--since-time={since}", "--tail=-1", "--max-log-requests=10"], 30)
         # kubectl may return partial logs on a failed request. Never score the surviving subset.
-        rows, card, fallback, duplicates, invalid, health = _window(res.stdout if res.ok else "")
+        rows, card, fallback, duplicates, invalid, health = _window(res.stdout if res.ok else "", history=errors)
         checkouts = [r for r in rows if r.path == CHECKOUT]
         if waited >= min_seconds and (len(checkouts) >= 2 or waited >= max_seconds):
             break

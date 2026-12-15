@@ -57,7 +57,7 @@ def _events(stats, ranks, witness):
                 "session": "offline",
             }
             if i < refused:
-                lines.append({**base, "message": "request error", "error": "cannot process test credit cards"})
+                lines.append({**base, "message": "request error", "error": "cannot process visa_electron credit cards"})
             lines.append(
                 {
                     **base,

@@ -119,11 +119,24 @@ def test_incomplete_monitor_id_does_not_establish_absence():
     assert view["unknown"] == 1 and not view["absent"] and view["matched"] == 1
 
 
-def test_monitor_de_duplicates_can_still_disagree_about_end_time():
+def test_conflicting_completion_time_invalidates_current_and_withdraws_historical_matches():
+    log = text([ok(1), ok(1, end=1)])
     stats, sample = observe([ok(1), ok(1, end=1)])
-    assert stats["requests"] == 1 and stats["duplicate_requests"] == 1
-    view = sample_match.inspect(data(stats, [ok(1)]), sample)
+    assert stats["requests"] == 1 and stats["invalid_requests"] == 1 and sample is None
+    assert stats["observation_error"] == "invalid_request_complete"
+    old = {k: v for k, v in stats.items() if k not in ("observation_revision", "observation_error")}
+    old.update(invalid_requests=0, duplicate_requests=1)
+    historical = sample_match.Sample(old, remediate._window(log)[0], log)
+    view = sample_match.inspect(data(old, [ok(1)]), historical)
     assert view["unknown"] == 1 and not view["matched"]
+
+
+def test_timestamp_identity_spans_polls_and_is_independent_of_offset():
+    stats, sample = observe([ok(1)], [ok(1, end=1)])
+    assert stats["observation_error"] == "inconsistent_frontend_window" and sample is None
+    same = ok(1, timestamp="2026-01-01T08:00:00+08:00")
+    stats, sample = observe([ok(1)], [same, ok(1)])
+    assert stats["duplicate_requests"] == 1 and sample is not None
 
 
 @pytest.mark.parametrize("last", [None, [], [ok(1, ms=-1)], [ok(2), ok(2, ms=400)]])

@@ -1,0 +1,29 @@
+"""Exclusions shared by the collector and the offline frontend evidence readers."""
+
+from __future__ import annotations
+
+import json
+
+
+def ambiguous_ids(line, kinds=("request complete", "request error")):
+    """A duplicate-key event can veto a match, never establish one.
+
+    Only recover top-level identifiers. Retain all duplicate keys and
+    distinguish JSON objects (tuples of pairs) from arrays (lists).
+    """
+    try:
+        fields = json.loads(line, object_pairs_hook=tuple)
+    except (ValueError, RecursionError):
+        return ()
+    if not isinstance(fields, tuple) or not any(k == "message" and v in kinds for k, v in fields):
+        return ()
+    return dict.fromkeys(v for k, v in fields if k == "http.req.id" and isinstance(v, str) and v)
+
+
+def app_source(row):
+    return all(row.get(key, "server") == "server" for key in ("container", "container_name"))
+
+
+def error_level(row, *, required=False):
+    values = [row[k] for k in ("severity", "level") if k in row]
+    return (not required or bool(values)) and all(isinstance(v, str) and v.lower() == "error" for v in values)

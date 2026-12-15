@@ -10,6 +10,7 @@ import json
 import re
 from collections import defaultdict
 
+from triage.frontend_events import ambiguous_ids, app_source, error_level
 from triage.frontend_failures import _ROUTES
 from triage.holmes_io import parse_object
 from triage.log_pages import validated_pages
@@ -21,17 +22,6 @@ _ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}")
 _DONE, _ERROR = "request complete", "request error"
 
 
-def _ambiguous(line):
-    """Duplicate keys must not silently remove a contradiction to another occurrence of the same ID."""
-    try:
-        pairs = json.loads(line, object_pairs_hook=tuple)
-    except (ValueError, RecursionError):
-        return ()
-    if not isinstance(pairs, tuple) or not any(k == "message" and v in (_DONE, _ERROR) for k, v in pairs):
-        return ()
-    return [v for k, v in pairs if k == "http.req.id" and isinstance(v, str)]
-
-
 def _collect(body, pod, target, identities, facts, conflicts):
     page = defaultdict(dict)
     for position, line in enumerate(body.splitlines(), 1):
@@ -41,7 +31,7 @@ def _collect(body, pod, target, identities, facts, conflicts):
         try:
             row = parse_object(line)
         except (ValueError, RecursionError):
-            conflicts.update(_ambiguous(line))
+            conflicts.update(ambiguous_ids(line))
             continue
         req, kind = row.get("http.req.id"), row.get("message")
         if kind not in (_DONE, _ERROR) or not isinstance(req, str) or not _ID.fullmatch(req):
@@ -55,7 +45,7 @@ def _collect(body, pod, target, identities, facts, conflicts):
         except (ValueError, RecursionError):
             same = False
         if (
-            any(row.get(k, "server") != "server" for k in ("container", "container_name"))
+            not app_source(row)
             or identities.setdefault(req, identity) != identity
             or not same
         ):
@@ -66,11 +56,9 @@ def _collect(body, pod, target, identities, facts, conflicts):
 
 
 def _paired(error, done):
-    levels = [error[k] for k in ("severity", "level") if k in error]
     stamp = _ns(error.get("timestamp"))
     return bool(
-        levels
-        and all(isinstance(v, str) and v.lower() == "error" for v in levels)
+        error_level(error, required=True)
         and isinstance(error.get("error"), str)
         and error["error"].strip()
         and str(error.get("http.resp.status", done.status)) == str(done.status)

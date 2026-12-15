@@ -247,3 +247,13 @@ def test_ambiguous_or_impossible_offsets_cannot_timestamp_a_rejection(zone):
     for row in rows:
         row["timestamp"] = row["timestamp"][:-1] + zone
     assert not facts(trace(rows))
+
+
+def test_ambiguous_same_id_or_wrong_level_withdraws_an_otherwise_valid_card_pair():
+    error, completed = pair()
+    assert facts(trace([error, completed])) == [CARD]
+    wire = json.dumps(error)
+    bad = '{"error":"unavailable",' + wire[1:]
+    for extra in (bad, {**error, "level": "warning"}, {**error, "severity": "info"}):
+        assert not facts(trace([error, completed, extra]))
+    assert not facts(trace([{**error, "error": "unavailable: cached response: " + REFUSAL}, completed]))

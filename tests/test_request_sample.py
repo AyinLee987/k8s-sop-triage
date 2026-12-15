@@ -98,7 +98,10 @@ def test_strict_parser_does_not_hide_a_conflicting_monitor_duplicate(extra):
 
     # Replay a historical poll where the collector kept the first completion.
     # The independent identity check must still withdraw its conflicting duplicate.
-    previous = {k: v for k, v in stats.items() if k not in ("observation_error", "summary_revision", "traffic_scope")}
+    previous = {
+        k: v for k, v in stats.items()
+        if k not in ("observation_error", "summary_revision", "traffic_scope", "observation_revision")
+    }
     previous.update(duplicate_requests=1, invalid_requests=0)
     historical = sample_match.Sample(previous, remediate._window(LINE)[0], body)
     assert historical.classify("r1", completion(ROW), previous["requests"]) == "unknown"

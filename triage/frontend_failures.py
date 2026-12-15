@@ -7,6 +7,8 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 
+from triage.card_refusal import reason_matches, within_request
+from triage.frontend_events import ambiguous_ids, app_source, error_level
 from triage.log_preview import FOOTER, split_output
 from triage.log_time import timestamp_ns as _ns
 from triage.traffic_scope import is_health
@@ -69,19 +71,10 @@ def visible_log_pages(record, events, services):
             yield event, body, footer
 
 
-# Bind all three facts in the payment error itself. "400 ms" and a quoted policy
-# elsewhere on the line do not establish the reason for the failed request.
-_CARD = re.compile(
-    r"(?:^|:\s+)rpc\s+(?:error:\s*code\s*=\s*)?Code\(400\)\s+(?:desc\s*=\s*)?(?:Sorry,\s*we\s+)?"
-    r"cannot process visa_electron credit cards\.\s*Only VISA (?:or|and) MasterCard is accepted\.?\s*$",
-    re.IGNORECASE | re.ASCII,
-)
-
-
 def _card_error(row, done, completed):
     reason = row.get("error")
     failed = _ns(row.get("timestamp"))
-    if failed is None or failed > completed or not isinstance(reason, str) or not _CARD.search(reason):
+    if failed is None or failed > completed or not reason_matches(reason) or str(row.get("http.resp.status", 500)) != "500":
         return False
     # The logged duration is rounded down to milliseconds. A matching ID does not
     # rescue an error that predates the request itself.
@@ -90,7 +83,7 @@ def _card_error(row, done, completed):
         if (
             type(elapsed) not in (int, float)
             or not 0 <= elapsed < 2**63
-            or completed - failed >= (elapsed + 1) * _MS
+            or not within_request(failed, completed, elapsed)
         ):
             return False
     return True
@@ -131,6 +124,7 @@ def _observations(record, events):
             try:
                 row = json.loads(line, object_pairs_hook=_unique_fields)
             except (ValueError, RecursionError):
+                conflicts.update(ambiguous_ids(line))
                 continue
             if not isinstance(row, dict) or row.get("message") not in ("request complete", "request error"):
                 continue
@@ -142,7 +136,7 @@ def _observations(record, events):
             if (
                 not session or session.strip() != session or session.lower() in _AMBIENT
                 or session.lower().startswith("b05e0001-") or is_health(route[1], session) or route not in _ROUTES
-                or any(row.get(k, "server") != "server" for k in ("container", "container_name"))
+                or not app_source(row) or (row["message"] == "request error" and not error_level(row))
             ):
                 conflicts.add(req)
                 continue

@@ -27,8 +27,8 @@ class Sample:
         self._matrix = checkout_cross.count(rows)
         self._key = secrets.token_bytes(32)
         self._rows = {}
-        # The monitor deduplicates by path, session, status and elapsed time.
-        # Repeated rows can still disagree on the method or exact end time.
+        # Historical monitors ignored method and exact end time in deduplication.
+        # Verify the complete identity independently on replay.
         parsed = {}
         scope = traffic_scope.recorded_scope({"observed": stats})
         for req, item in completions(body, scope=scope):
