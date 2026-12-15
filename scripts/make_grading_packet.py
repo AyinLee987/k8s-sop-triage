@@ -9,19 +9,30 @@ repeats, clusters or batches apart. The key that maps codes back to runs is writ
 import argparse
 import json
 import random
-import string
+import re
+import sys
+from hashlib import sha256
 from pathlib import Path
 
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+
+from triage import holmes_io
+from triage.batch_journal import Journal
+from triage.grading import question
+
 MECH = {"cpu": "cpu", "network": "network", "config": "config", "app": "app"}
 
 
 def scenario_keys():
     data = yaml.safe_load((REPO / "scenarios" / "boutique_v4.yaml").read_text(encoding="utf-8"))
     items = data if isinstance(data, list) else data.get("scenarios", data)
-    return {s["id"]: s for s in items}
+    keys = {s["id"]: s for s in items}
+    if len(keys) != len(items):
+        raise ValueError("duplicate scenario id")
+    return keys
 
 
 def causes(sc):
@@ -53,30 +64,136 @@ def key_section(sid, sc):
     return "\n".join(out)
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--tags", required=True)
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--seed", type=int, default=20261125)
-    args = ap.parse_args()
-    rules = json.loads((REPO / "boutique" / "eval_grades_v4.json").read_text(encoding="utf-8"))
+def _letters(n):
+    """Keep the old one-letter aliases and continue with AA, AB, ..."""
+    code = ""
+    while n:
+        n, digit = divmod(n - 1, 26)
+        code = chr(65 + digit) + code
+    return code
+
+
+def _regular(path):
+    if path.is_symlink() or not path.is_file() or path.resolve() != path or path.stat().st_nlink != 1:
+        raise ValueError("expected a regular, unlinked batch artifact")
+    return path.read_bytes()
+
+
+def _index(path):
+    return [holmes_io.parse_object(line) for line in _regular(path).splitlines() if line.strip()]
+
+
+def _status(data):
+    if (holmes_io.outcome_problem(data) or data.get("record_only")
+            or data.get("report_status") in ("missing", "incomplete_answer", "reported_error")):
+        raise ValueError("failed or unfinished pilot")
+
+
+def _answer(path):
+    payload = _regular(path)
+    data = holmes_io.parse_object(payload)
+    _status(data)
+    if holmes_io.problem(data):
+        raise ValueError("invalid pilot output")
+    text = data["result"].strip()
+    # V4 permits grading the prose when the JSON is absent, damaged or followed by a note.
+    # A failed call or an unfinished conversation, however, is not a completed investigation.
+    _, status = holmes_io.diagnosis_block(text)
+    if status in ("reported_error", "incomplete_answer"):
+        raise ValueError("explicit failure in report")
+    if "messages" in data or "conversation_history" in data:
+        messages = data.get("messages") or data.get("conversation_history")
+        last = messages[-1] if isinstance(messages, list) and messages else None
+        if (not isinstance(last, dict) or last.get("role") != "assistant" or last.get("tool_calls")
+                or not isinstance(last.get("content"), str) or last["content"].strip() != text):
+            raise ValueError("answer does not match the final assistant message")
+        _status(last)
+    if re.search(r"<<<回答(?:开始|结束)", text):
+        raise ValueError("ambiguous answer delimiter")
+    return text, sha256(payload).hexdigest()
+
+
+def _batch(tag, keys):
+    if not re.fullmatch(r"[\w-][\w.+-]*", tag) or tag.endswith("."):
+        raise ValueError("invalid batch tag")
+    folder = REPO / "results" / "holmes_batch" / tag
+    if folder.resolve(strict=True) != folder:
+        raise ValueError("linked batch directory")
+    rows = _index(folder / "runs.jsonl")
+    if not rows:
+        raise ValueError("empty batch")
+    shards = list(folder.glob("runs-shard*of*.jsonl"))
+    if shards:
+        parts = [r for path in shards for r in _index(path)]
+
+        def canonical(items):
+            return sorted(json.dumps(r, sort_keys=True, allow_nan=False) for r in items)
+
+        if canonical(parts) != canonical(rows):
+            raise ValueError("merged index differs from shards")
+
+    answers = {}
+    for row in rows:
+        sid, rep = row["scenario"], row["repeat"]
+        if (not isinstance(sid, str) or question(f"{sid}-A") != sid or sid not in keys
+                or type(rep) is not int or rep < 1 or "exit" not in row):
+            raise ValueError("unknown run or missing exit status")
+        if row.get("cluster") is not None and not isinstance(row["cluster"], str):
+            raise ValueError("invalid cluster identifier")
+        _status(row)
+        name = f"{sid}-r{rep}.json"
+        if name in answers or row["answer_file"].replace("\\", "/") != f"results/holmes_batch/{tag}/{name}":
+            raise ValueError("duplicate or misattributed answer")
+        answers[name] = row
+    published = {p.name for p in folder.iterdir() if re.fullmatch(r".+-r[0-9]+\.json", p.name)}
+    if published != answers.keys():
+        raise ValueError("missing or unindexed answer")
+
+    journal = Journal(folder)
+    for path in (journal.directory, journal.starts, journal.manifest):
+        if path.is_symlink() or path.resolve() != path:
+            raise ValueError("linked journal")
+    if any(journal.directory.glob("ready-*.json")):
+        raise ValueError("pending publication")
+    # Read only from canonical, unlinked paths. Journal inspection then verifies
+    # the same published answers, including the receipt hashes when available.
+    payloads = {name: _answer(folder / name) for name in answers}
+    journal.inspect(rows)  # Also accepts historical rows without dispatch tickets.
+    if journal.manifest.exists():
+        tickets = holmes_io.read_response(journal.manifest)["tickets"]
+        # Old failed/retried tickets may share a job with a later, published success.
+        jobs = {(r["scenario"], r["repeat"]) for r in rows}
+        if any((sid, rep) not in jobs for sid, rep, _ in tickets.values()):
+            raise ValueError("unresolved dispatch")
+    for name, row in answers.items():
+        text, digest = payloads[name]
+        yield row["scenario"], {
+            "tag": tag, "repeat": row["repeat"], "cluster": row.get("cluster"),
+            "answer_file": row["answer_file"], "answer_sha256": digest, "text": text,
+        }
+
+
+def _build(args):
+    tags = args.tags.split(",")
+    if len({tag.casefold() for tag in tags}) != len(tags):
+        raise ValueError("duplicate batch tag")
+    rules = holmes_io.read_response(REPO / "boutique" / "eval_grades_v4.json")
     keys = scenario_keys()
 
     runs = {}
-    for tag in args.tags.split(","):
-        for line in (REPO / "results" / "holmes_batch" / tag / "runs.jsonl").read_text(encoding="utf-8").splitlines():
-            r = json.loads(line)
-            text = json.loads((REPO / r["answer_file"]).read_text(encoding="utf-8"))["result"]
-            runs.setdefault(r["scenario"], []).append({"tag": tag, "repeat": r["repeat"], "cluster": r.get("cluster"),
-                                                       "answer_file": r["answer_file"], "text": text})
+    for tag in tags:
+        for sid, run in _batch(tag, keys):
+            runs.setdefault(sid, []).append(run)
     rng = random.Random(args.seed)
     blind_key, blocks = {}, []
     order = sorted(runs)
     for sid in order:
         rng.shuffle(runs[sid])
-        for letter, run in zip(string.ascii_uppercase, runs[sid]):
-            code = f"{sid}-{letter}"
-            blind_key[code] = {k: run[k] for k in ("tag", "repeat", "cluster", "answer_file")}
+        ids = [f"{sid}#{i}" for i in range(1, len(causes(keys[sid])) + 1)]
+        for number, run in enumerate(runs[sid], 1):
+            code = f"{sid}-{_letters(number)}"
+            blind_key[code] = {k: run[k] for k in ("tag", "repeat", "cluster", "answer_file", "answer_sha256")}
+            blind_key[code]["cause_ids"] = ids
             blocks.append(f"<<<回答开始 {code}>>>\n{run['text'].strip()}\n<<<回答结束 {code}>>>")
 
     n = sum(len(v) for v in runs.values())
@@ -158,10 +275,27 @@ def main():
 
 {chr(10).join(b + chr(10) for b in blocks)}"""
     out = REPO / args.out
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "gemini_prompt.md").write_text(prompt, encoding="utf-8")
-    (out / "blind_key.json").write_text(json.dumps(blind_key, ensure_ascii=False, indent=1), encoding="utf-8")
+    contents = json.dumps(blind_key, ensure_ascii=False, indent=1, allow_nan=False)
+    out.mkdir(parents=True, exist_ok=False)
+    with (out / "blind_key.json").open("x", encoding="utf-8") as stream:
+        stream.write(contents)
+    with (out / "gemini_prompt.md").open("x", encoding="utf-8") as stream:
+        stream.write(prompt)
     print(f"{n} runs, {len(prompt)} chars -> {out / 'gemini_prompt.md'}")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tags", required=True)
+    ap.add_argument("--out", required=True, help="new directory for the packet and its private key")
+    ap.add_argument("--seed", type=int, default=20261125)
+    args = ap.parse_args(argv)
+    try:
+        _build(args)
+    except FileExistsError:
+        ap.error("use a new output directory")
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError, OSError, SystemExit, yaml.YAMLError) as exc:
+        ap.error(f"grading packet rejected ({type(exc).__name__}). Check batch status, indexes and answers.")
 
 
 if __name__ == "__main__":
