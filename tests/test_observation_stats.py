@@ -15,6 +15,7 @@ from triage.kube import KubeResult
     "change",
     [
         {"observation_revision": "unknown"},
+        {"observation_revision": "frontend-v3"},
         {"summary_revision": None},
         {"traffic_scope": None},
         {"resolved": True},
@@ -22,6 +23,9 @@ from triage.kube import KubeResult
         {"resolved": None},
         {"checkout_failed": False},
         {"checkout_attempts": 3},
+        {"checkout_5xx": 2},
+        {"other_4xx": 42},
+        {"slow_non_error": 1},
         {"checkout_succeeded": -1},
         {"checkout_p50_ms": None},
         {"checkout_p50_ms": float("nan")},

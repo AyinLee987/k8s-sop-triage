@@ -13,11 +13,46 @@ _COUNTS = (
     "invalid_requests",
     "checkout_attempts",
     "checkout_succeeded",
+    "checkout_5xx",
+    "other_4xx",
+    "slow_non_error",
     "checkout_failed",
     "card_rejected",
     "legacy_card_rejected",
     "excluded_health_lines",
 )
+
+
+def _other_server_errors(obs):
+    return obs["http_500"] - obs["checkout_5xx"]
+
+
+def _non_errors(obs):
+    # Redirects are normal for adding a cart item and changing currency.
+    # Checkout, unlike these routes, requires an actual 2xx completion.
+    return obs["requests"] - obs["checkout_failed"] - _other_server_errors(obs) - obs["other_4xx"]
+
+
+def regression(before, after):
+    """Veto transferred failures or a rate more than twice the prior rate.
+
+    Use raw counts. A small change in traffic alone can change the last
+    digit of a fraction. This guard is a policy, not a significance test.
+    """
+    if _other_server_errors(after) > _other_server_errors(before):
+        return True
+    for count, total in (("http_500", "requests"), ("checkout_failed", "checkout_attempts")):
+        old = before[count] - before["card_rejected"]
+        new = after[count] - after["card_rejected"]
+        if new and (not old or new * before[total] > 2 * old * after[total]):
+            return True
+    return False
+
+
+def non_error_latency_improved(before, after):
+    """A smaller share of slow non-error responses must corroborate a faster site."""
+    old, new = _non_errors(before), _non_errors(after)
+    return old > 0 and new > 0 and after["slow_non_error"] * old < before["slow_non_error"] * new
 
 
 def recovered(obs: dict) -> bool:
@@ -62,8 +97,10 @@ def consistent_observation(obs: dict) -> bool:
         slow > n
         or good + failed != orders
         or orders > n
-        or not card <= obs["http_500"] <= n - good
-        or card > failed
+        or not card <= obs["checkout_5xx"] <= min(failed, obs["http_500"])
+        or _other_server_errors(obs) + obs["other_4xx"] > n - orders
+        or obs["slow_non_error"] > min(slow, _non_errors(obs))
+        or slow - obs["slow_non_error"] > n - _non_errors(obs)
         or obs["legacy_card_rejected"] not in (0, card)
     ):
         return False

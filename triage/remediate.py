@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from statistics import median
 
-from triage import card_refusal, traffic_scope
+from triage import card_refusal, observation_stats, traffic_scope
 from triage.boutique import BOUTIQUE_DEPLOYMENTS
 from triage.frontend_events import ambiguous_ids, app_source
 from triage.holmes_io import parse_object
@@ -238,6 +238,7 @@ def _window(logs: str, *, history: card_refusal.Errors | None = None) -> tuple[l
         rows.append(row)
     orders = [r for r in rows if r.path == CHECKOUT]
     matches, fallback = history.count(CHECKOUT, errors, orders)
+    invalid += sum(history.contradicts(r) for r in rows)
     return rows, matches, fallback, duplicates, invalid, health
 
 
@@ -285,6 +286,11 @@ def observe(lc, since: str, min_seconds: float = 75, max_seconds: float = 180, s
     # The load generator pays with random card numbers, and the payment service refuses a few of them by card type
     # ("cannot process visa_electron credit cards"): about 2% of orders fail on a healthy system (fix-v1: 2 of 97 orders
     # after everything was fixed). The frontend answers 500 for them. They are counted, reported, and not held against a fix.
+    out["checkout_5xx"] = sum(r.status >= 500 for r in checkouts)
+    out["other_4xx"] = sum(400 <= r.status < 500 and r.path != CHECKOUT for r in rows)
+    out["slow_non_error"] = sum(
+        r.took_ms >= 180 and r.status < (300 if r.path == CHECKOUT else 400) for r in rows
+    )
     out["card_rejected"] = card
     out["legacy_card_rejected"] = fallback
     out["traffic_scope"] = traffic_scope.CURRENT
@@ -426,13 +432,17 @@ def improved(before: dict, after: dict) -> bool:
     if after.get("resolved"):
         return (_errors(after) == 0 and _failed_orders(after) == 0
                 and (order_ms is None or order_ms <= CHECKOUT_P50_LIMIT_MS))
+    current = "observation_revision" in before
+    if current and observation_stats.regression(before, after):
+        return False
     # "no failed order" only counts when somebody ordered, and "no 500" only when the frontend served requests
     errors_gone = ((_errors(before) > 0 and _errors(after) == 0 and _failed_orders(after) == 0 and after.get("requests", 1) >= 30 and
                     (_failed_orders(before) == 0 or after.get("checkout_attempts", 1) >= 1))
                    or (_failed_orders(before) > 0 and _failed_orders(after) == 0 and after.get("checkout_attempts", 1) >= 1 and _errors(after) <= _errors(before)))
     # Rounded shares are for display. Even 4/30 -> 2/30 renders as 0.133 -> 0.067.
     faster = (b is not None and a is not None and 25 * b >= 1 and 2 * a <= b
-              and _errors(after) <= _errors(before) and _failed_orders(after) <= _failed_orders(before))
+              and _errors(after) <= _errors(before) and _failed_orders(after) <= _failed_orders(before)
+              and (not current or observation_stats.non_error_latency_improved(before, after)))
     return bool(errors_gone or faster)
 
 

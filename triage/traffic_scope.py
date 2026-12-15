@@ -2,7 +2,7 @@
 
 CURRENT = "user-v2"
 SUMMARY_REVISION = "http-v2"
-OBSERVATION_REVISION = "frontend-v3"
+OBSERVATION_REVISION = "frontend-v4"
 HEALTH_PATH = "/_healthz"
 HEALTH_SESSIONS = ("x-readiness-probe", "x-liveness-probe")
 

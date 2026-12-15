@@ -76,10 +76,19 @@ class Errors:
 
     def __init__(self):
         self._known: dict[str, _Refusal | None] = {}
+        self._failed: dict[str, set[str]] = {}
 
     def disqualify(self, ids):
         for key in ids:
             self._known[key] = None
+
+    def contradicts(self, row):
+        # The frontend emits "request error" when rendering an HTTP error
+        # page. A subsequent successful completion cannot validate that ID.
+        if row.request_id not in self._failed:
+            return False
+        expected = self._failed[row.request_id]
+        return row.status < 400 or bool(expected - {str(row.status)})
 
     def count(self, checkout, errors, orders):
         current = set()
@@ -88,6 +97,10 @@ class Errors:
             error = _candidate(row, checkout, bool(req_id))
             if req_id:
                 current.add(req_id)
+                if app_source(row) and error_level(row):
+                    expected = self._failed.setdefault(req_id, set())
+                    if "http.resp.status" in row:
+                        expected.add(str(row["http.resp.status"]))
                 if self._known.setdefault(req_id, error) != error:
                     self._known[req_id] = None
             elif error is not None:
