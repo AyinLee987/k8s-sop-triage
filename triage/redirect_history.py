@@ -262,8 +262,7 @@ def sequences(raw, trace):
     for event, body, footer, _ in validated_pages(raw, events, params, {"frontend"}):
         call = event["call"]
         args = params[call]
-        result = raw["tool_calls"][call - 1]["result"]
-        if not archived_output(result, body, footer, args):
+        if not archived_output(raw["tool_calls"][call - 1], body, footer, args):
             return []
         sessions = defaultdict(list)
         try:

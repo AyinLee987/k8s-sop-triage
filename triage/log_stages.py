@@ -223,6 +223,8 @@ def inspect(record, trace):
     ):
         return None
     msgs = record.get("messages") or record["conversation_history"]
+    if not isinstance(msgs, list) or not all(isinstance(m, dict) for m in msgs):
+        return None
     replies = {m["tool_call_id"]: m for m in msgs if m.get("role") == "tool"}
     rows = []
     for event in sorted(events, key=lambda ev: (ev["visible_from"], ev["call"])):

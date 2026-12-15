@@ -97,7 +97,7 @@ def _tables(raw, trace, median):
     events = reviewed_events(raw, trace, params)
     checked = set()
     for event, body, footer, tool, args, _ in _page_inputs(raw, events, params, {"loadgenerator"}):
-        if archived_output(tool["result"], body, footer, args):
+        if archived_output(tool, body, footer, args):
             checked.add(event["call"])
     if not all(t["call"] in checked for t in tables):
         return []

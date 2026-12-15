@@ -259,8 +259,13 @@ def linked_output(tool, params, reply, payload, tool_name):
     )
 
 
-def archived_output(result, body, footer, params):
+def archived_output(tool, body, footer, params):
     """For edits based on cross-page evidence require the saved payload as well as the visible message."""
+    result = tool["result"]
+    for entry in (tool, result):
+        code = entry.get("return_code")
+        if reported_error(entry.get("error")) or (code is not None and (type(code) is not int or code != 0)):
+            return False
     try:
         return result.get("data") == body + footer and json.dumps(
             result.get("params", params), sort_keys=True, allow_nan=False

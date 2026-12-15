@@ -182,3 +182,11 @@ def test_mismatched_parameter_type(index):
     params = raw["tool_calls"][index]["result"]["params"]
     params["limit"] = float(params["limit"])
     assert inspect(raw) is None
+
+
+@pytest.mark.parametrize("index", [0, 1])
+@pytest.mark.parametrize("bad_code", [True, False, 1, "0", -1, 0.0])
+def test_bad_return_code_cannot_support_an_edit(index, bad_code):
+    raw = example()
+    raw["tool_calls"][index]["result"]["return_code"] = bad_code
+    assert inspect(raw) is None

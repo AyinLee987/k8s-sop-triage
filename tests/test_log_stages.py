@@ -251,3 +251,9 @@ def test_reversed_coordinates_private_table_only_and_no_hidden_field_dependency(
     text = (out / "local/stages.md").read_text(encoding="utf8")
     assert "多容器" in text and "0–1957" in text and "换时间窗仍为空" in text
     assert all(v not in text + json.dumps(view) for v in (POD, TERM, STAMP, "never-read-this"))
+
+
+def test_broken_message_in_archive_declines_instead_of_raising():
+    raw=record(page())
+    raw["messages"].insert(0,None)
+    assert stages.inspect(raw,review(raw)) is None
