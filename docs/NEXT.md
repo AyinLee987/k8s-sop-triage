@@ -2,7 +2,7 @@
 
 ## 2026-12-16 当前交接
 
-仍在本地分支 iterate/trajectory-business。先看[离线成果索引](ITERATION.md)。FL07-r2 的[并发判断](CURRENCY_PAUSE.md)和 FL04 两次[推荐等待](RECOMMENDATION_DELAY.md)已有逐项依据与独立对照。修订仅供核对，未修改 V4 判分。[时间引用核查](CLOCK_EVIDENCE.md)、[三次查询的轨迹纠错](BASKET_REVIEW.md)及[压测端与前端对照](LOCUST_CART.md)已能离线复验。[九路并发核验](JOURNEY_TRACE.md)已确认单侧错配可检出，两侧一致错配仍需独立核验。有缺行时可[定位应补查的来源](HTTP_RECOVERY.md)。整批重新核对通过后才提供逐笔结果。新版[轻量核对](OPERATION_LOG.md)可不启动追踪采集器。FL02-r3 的[加购跳转解释](REDIRECT_REVIEW.md)已有局部修订，4 份学习记录可预览。FL07-r2 的[路由计数复核](ROUTE_COUNTS.md)已定位六组数字。新批次可[从同一次读取汇总路由耗时和错误](ROUTE_SNAPSHOT.md)，实验默认关闭。新摘要已区分[累计等待和查询跨度](OBSERVATION.md#摘要的秒数从哪里来)。[首轮路由表复核](ROUTE_REVIEW.md)已能区分两种方向相反的结论。下一步验证有证据但计数仍不精确时，哪些保守表述可以使用，以及模型是否能利用这些信息。
+仍在本地分支 iterate/trajectory-business。先看[离线成果索引](ITERATION.md)。FL07-r2 的[并发判断](CURRENCY_PAUSE.md)和 FL04 两次[推荐等待](RECOMMENDATION_DELAY.md)已有逐项依据与独立对照。修订仅供核对，未修改 V4 判分。[时间引用核查](CLOCK_EVIDENCE.md)、[三次查询的轨迹纠错](BASKET_REVIEW.md)及[压测端与前端对照](LOCUST_CART.md)已能离线复验。[九路并发核验](JOURNEY_TRACE.md)已确认单侧错配可检出，两侧一致错配仍需独立核验。有缺行时可[定位应补查的来源](HTTP_RECOVERY.md)。整批重新核对通过后才提供逐笔结果。新版[轻量核对](OPERATION_LOG.md)可不启动追踪采集器。FL02-r3 的[加购跳转解释](REDIRECT_REVIEW.md)已有局部修订，4 份学习记录可预览。FL07-r2 的[路由计数复核](ROUTE_COUNTS.md)已定位六组数字。新批次可[从同一次读取汇总路由耗时和错误](ROUTE_SNAPSHOT.md)，实验默认关闭。新摘要已区分[累计等待和查询跨度](OBSERVATION.md#摘要的秒数从哪里来)。[首轮路由表复核](ROUTE_REVIEW.md)已能区分两种方向相反的结论。[九组读者试验](ROUTE_READERS.md)已复核两种下单结论，可用一句话补充慢下单数。下一步在学习集入口加入可选精简统计，保持现有默认流程。
 
 恢复判定新增首页和购物车的[拒绝响应与覆盖检查](OBSERVATION.md)。对照样例有效，阈值尚未通过真实线上流量校准。未部署到集群。
 
