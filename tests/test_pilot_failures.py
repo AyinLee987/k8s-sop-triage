@@ -19,7 +19,8 @@ def lab(tmp_path, monkeypatch):
     scenarios = [{"id": x, "app": "boutique", "pool": "learn", "symptom": "example"} for x in ("one", "two")]
     calls, injected, resets, reviewers, replies = [], [], [], [], []
     obs = {"requests": 40, "seconds": 45, "slow_180ms": 8, "share_slow": 0.2,
-           "http_500": 0, "p50_ms": 2, "p90_ms": 3, "p99_ms": 4, "checkout_attempts": 2, "checkout_failed": 0}
+           "http_500": 0, "p50_ms": 2, "p90_ms": 300, "p99_ms": 300, "checkout_attempts": 2, "checkout_failed": 0,
+           "checkout_p50_ms": 2, "resolved": False}
 
     def noop(*args, **kwargs):
         pass
@@ -247,3 +248,13 @@ def test_successful_loop_reuse_preserves_the_older_run_together(lab):
     for folder, expected in ((archive, 3), (lab.loop, 12)):
         assert json.loads((folder / "one.json").read_bytes())["total_tokens"] == expected
         assert json.loads((folder / "one-round1.json").read_bytes())["total_tokens"] == expected
+
+
+@pytest.mark.parametrize("extra", [{}, {"resolved": None}, {"resolved": 0}, {"resolved": "false"}])
+def test_ambiguous_initial_recovery_state_stops_before_paid_call(lab, monkeypatch, extra):
+    monkeypatch.setattr(loop.remediate, "observe", lambda *args, **kw: {"requests": 40, **extra})
+    assert lab.invoke("loop") == 3
+    assert not lab.calls and not lab.reviewers
+    assert lab.injected == lab.resets == ["one"]
+    result = json.loads((lab.loop / "one.json").read_bytes())
+    assert result["outcome"] == "verification_error" and result["rounds"] == []
