@@ -89,7 +89,10 @@ def solve(stats, ranks):
         latest = [(hi - left, hi + 1), (n - right, n)]
 
     # Extend each anchor to the next one, splitting at the slow threshold.
-    levels.setdefault(fast, 180)
+    # Avoid equality at the threshold unless a measured anchor requires it.
+    # Then the two interpretations of "over 180" also agree on these examples.
+    first_slow = min((t for t in levels.values() if t >= 180), default=181)
+    levels.setdefault(fast, min(181, first_slow))
     levels.setdefault(0, min(179, min(levels.values())))
     return {
         "minimum": _witness(n, levels, earliest),
