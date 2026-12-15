@@ -36,17 +36,17 @@ def observe(poll, seconds):
     return snapshots[0]
 
 
-def collect(name, context, fetch):
+def collect(name, context, fetch, *, choose=policy.choose):
     """There is no access here to the poll, its index, or the retrospective evaluator."""
     pages, transcript = (), []
     for _ in range(policy.BUDGET):
-        action = policy.choose(name, context, pages)
+        action = choose(name, context, pages)
         if action is None:
             break
         reply = fetch(action)
         pages = (*pages, backend.visible(reply))
         transcript.append(reply)
-    if not pages or policy.choose(name, context, pages) is not None:
+    if not pages or choose(name, context, pages) is not None:
         raise ValueError("invalid query budget")
     return transcript
 
@@ -162,11 +162,11 @@ def _ablate(stats, index, replies, path, start):
     return proof, list(decisions.values())
 
 
-def evaluate(api, world):
+def evaluate(api, world, *, arms=policy.POLICIES, choose=policy.choose):
     stats, index, rows = observe(world["poll"], world["seconds"])
     context = policy.Context(stats["seconds"], world["delay"], stats["slow_180ms"])
     with backend.source(api, world["stream"], context.seconds + context.delay, world["limit"]) as fetch:
-        transcripts = {key: collect(key, context, fetch) for key in policy.POLICIES}
+        transcripts = {key: collect(key, context, fetch, choose=choose) for key in arms}
     baseline = transcripts["moving"][0]
     if any(replies[0] != baseline for replies in transcripts.values()):
         raise ValueError("unpaired first query")
@@ -209,9 +209,9 @@ def _pairs(worlds):
     return [keys for keys in groups.values() if len(keys) == 2]
 
 
-def summarize(rows, pairs):
+def summarize(rows, pairs, *, arms=policy.POLICIES):
     report = {}
-    for arm in policy.POLICIES:
+    for arm in arms:
         paths = [r["paths"][arm] for r in rows.values()]
         scores = Counter()
         for case, path in zip(rows.values(), paths):
@@ -238,8 +238,8 @@ def summarize(rows, pairs):
     return report
 
 
-def run(api, worlds):
-    results = {key: evaluate(api, world) for key, world in worlds.items()}
+def run(api, worlds, *, arms=policy.POLICIES, choose=policy.choose):
+    results = {key: evaluate(api, world, arms=arms, choose=choose) for key, world in worlds.items()}
     pairs = [p for p in _pairs(worlds) if {results[k]["truth"] for k in p} == {"yes", "no"}]
     return {
         "version": 1,
@@ -250,6 +250,6 @@ def run(api, worlds):
         "cases": len(results),
         "labels": dict(Counter(r["truth"] for r in results.values())),
         "initially_decisive": sum(r["initial"]["decision"] != "unknown" for r in results.values()),
-        "summary": summarize(results, pairs),
+        "summary": summarize(results, pairs, arms=arms),
         "records": results,
     }
