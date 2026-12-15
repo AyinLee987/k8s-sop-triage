@@ -11,7 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
-from .holmes_io import problem, read_response, write_atomic
+from .holmes_io import problem, read_response, reported_error, write_atomic
 
 
 def _row_hash(row):
@@ -134,9 +134,9 @@ class Journal:
                     # The index was saved before finish(). Only the matching ready record can vouch for it.
                     owner = int(row.get("shard", "1/1").split("/")[0])
                     pending = read_response(self.directory / f"ready-{owner}.json")
-                    if pending["row"] != row or pending.get("row_sha256") != _row_hash(row):
+                    if pending.get("row") != row or pending.get("row_sha256") != _row_hash(row):
                         raise SystemExit("pending result does not match index")
-                    digest = pending["sha256"]
+                    digest = pending.get("sha256")
                 elif rec["state"] == "success" and rec.get("row_sha256") == _row_hash(row):
                     successes.remove(ticket)
                     digest = rec["sha256"]
@@ -158,12 +158,25 @@ class Journal:
             raise SystemExit("pending or unsupported journal; reconcile before analysis")
         self._verify_index(plan, rows)
 
+    def _ready_keys(self, config, rows):
+        """A ready answer is a success awaiting publication, even before the index write."""
+        keys = set()
+        for path in self.directory.glob("ready-*.json"):
+            item, _, _, _ = self._publication(path, rows, config)
+            key = (item["row"]["scenario"], item["row"]["repeat"])
+            if key in keys:
+                raise ValueError("duplicate pending run")
+            keys.add(key)
+        return keys
+
     def require_retry(self, mine, rows):
         """A misspelled retry tag must never silently create a new paid plan."""
         plan = read_response(self.manifest)
         receipts = self._records(plan).values()
         failed = {(r["scenario"], r["repeat"]) for r in rows if r.get("error")}
         done = {(r["scenario"], r["repeat"]) for r in rows if not r.get("error")}
+        # Exclude the entire job, including older failed tickets for the same repeat.
+        done.update(self._ready_keys(plan, rows))
         pending = {(r["scenario"], r["repeat"]) for r in receipts if r["state"] != "success"}
         if not ((failed | pending) - done) & mine:
             raise SystemExit("no failed or interrupted run to retry in this plan")
@@ -195,6 +208,9 @@ class Journal:
                 return True
             if old is not None and limit < old:
                 raise SystemExit("conflicting batch limit; use the saved limit or an explicit increase")
+            if retry_jobs is None:
+                # The cap is shared. Check pending publications on every shard before changing it.
+                self._ready_keys(previous, existing)
             previous["max_starts"] = limit
             config = previous
         else:
@@ -263,19 +279,28 @@ class Journal:
         item = {"row": row, "row_sha256": _row_hash(row), "sha256": sha256(answer.read_bytes()).hexdigest()}
         write_atomic(path, json.dumps(item, ensure_ascii=False, allow_nan=False))
 
-    def publish(self, shard, mine, rows, destination):
-        path = self.directory / f"ready-{shard}.json"
-        if not path.exists() and not path.is_symlink():
-            return rows
+    def _publication(self, path, rows, config, mine=None):
+        """Validate without moving an answer, editing the index or completing a receipt."""
         item = read_response(path)
-        row = item["row"]
-        key = (row["scenario"], row["repeat"])
-        ticket = row["dispatch"]
+        row = item.get("row")
+        owner = re.fullmatch(r"ready-([1-9][0-9]*)\.json", path.name)
+        shards = config["plan"].get("shards", 1)
+        if not isinstance(row, dict) or not owner or not 1 <= int(owner[1]) <= shards:
+            raise ValueError("unexpected pending run")
+        key = (row.get("scenario"), row.get("repeat"))
+        ticket = row.get("dispatch")
         if (
-            key not in mine
-            or row.get("error")
+            not isinstance(key[0], str) or type(key[1]) is not int or key[1] < 1
+            or (mine is not None and key not in mine)
+            or row.get("shard", "1/1") != f"{owner[1]}/{shards}"
+            or reported_error(row.get("error"))
+            or type(row.get("exit", 0)) is not int or row.get("exit", 0) != 0
+            or not isinstance(row.get("answer_file"), str)
             or item.get("row_sha256") != _row_hash(row)
+            or not isinstance(ticket, str)
             or not re.fullmatch("[0-9a-f]{32}", ticket)
+            or "cluster" not in row
+            or config["tickets"].get(ticket) != [*key, row["cluster"]]
         ):
             raise ValueError("unexpected pending run")
         receipt = read_response(self.starts / f"{ticket}.json")
@@ -292,17 +317,26 @@ class Journal:
         if final.is_symlink() or attempt.is_symlink() or final.exists() == attempt.exists():
             raise ValueError("expected one answer artifact")
         current = final if final.exists() else attempt
-        if not current.is_file() or sha256(current.read_bytes()).hexdigest() != item["sha256"]:
+        if not current.is_file() or sha256(current.read_bytes()).hexdigest() != item.get("sha256"):
             raise ValueError("pending answer has changed")
-        if current == attempt:
-            attempt.rename(final)
+        return item, receipt, current, final
+
+    def publish(self, shard, mine, rows, destination):
+        path = self.directory / f"ready-{shard}.json"
+        if not path.exists() and not path.is_symlink():
+            return rows
+        item, receipt, current, final = self._publication(path, rows, read_response(self.manifest), mine)
+        row = item["row"]
+        key = (row["scenario"], row["repeat"])
+        if current != final:
+            current.rename(final)
         records = [r for r in rows if (r["scenario"], r["repeat"]) != key] + [row]
         write_atomic(
             destination,
             "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records),
         )
         if receipt["state"] != "success":
-            self.finish(ticket, row, item["sha256"])
+            self.finish(row["dispatch"], row, item["sha256"])
         path.unlink()
         return records
 
