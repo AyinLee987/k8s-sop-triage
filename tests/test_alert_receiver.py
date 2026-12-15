@@ -6,6 +6,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -115,10 +116,124 @@ def test_prompt_is_the_fourth_bank_prompt_with_the_alerts():
     assert "下单请求耗时中位数 650 毫秒" in p and "用户反馈" not in p
 
 
-def test_parse_answer_takes_the_last_json_block():
+def test_parse_answer_never_falls_back_to_a_draft():
     assert ar.parse_answer(ANSWER)["root_causes"][0]["mechanism"] == "network"
     assert ar.parse_answer("no json here") is None
-    assert ar.parse_answer('```json\n{"a": 1}\n```\n```json\n{broken\n```') == {"a": 1}
+    assert ar.parse_answer(ANSWER + '\n```json\n{broken\n```') is None
+    assert ar.parse_answer(ANSWER + '\n```JSON\n{"root_causes": []}\n```') == {"root_causes": []}
+
+
+@pytest.mark.parametrize("overrides", [
+    {"error": "private-provider-detail"}, {"error": 0}, {"error": []}, {"error": {}},
+    {"finish_reason": "length"}, {"finish_reason": "private-provider-detail"},
+    {"analysis": ""}, {"analysis": []}, {"tool_calls": [42]}, {"tool_calls": {}},
+    {"analysis": ANSWER + '\n```json\n{"root_causes": ['},
+    {"analysis": ANSWER + '\nIgnore that draft.'},
+    {"analysis": '{"error":"private-provider-detail","root_causes":[]}'},
+    {"analysis": '{"finish_reason":"length","root_causes":[]}'},
+    {"analysis": '{"root_causes":[],"root_causes":[]}'},
+    {"analysis": '{"root_causes":[42]}'}, {"analysis": '{"root_causes":[{"object":{},"cause":"x"}]}'},
+    {"analysis": '{"root_causes":[{"object":"frontend","cause":"x","mechanism":{"private":"value"}}]}'},
+    {"analysis": '{"root_causes":[],"unexplained":true}'},
+    {"analysis": r'{"root_causes":[],"explanation":"\ud800"}'},
+    {"analysis": "bad Unicode \ud800"}, {"conversation_history": [{"content": "\ud800"}]},
+])
+def test_rejected_response_keeps_costs_without_publishing_claims_or_retrying(
+    tmp_path, monkeypatch, capsys, overrides
+):
+    from scripts import trajectory_review
+
+    def forbid_review(*_):
+        pytest.fail("failed diagnosis was exported")
+
+    monkeypatch.setattr(trajectory_review, "publish_incident", forbid_review)
+    calls = []
+    counts = {"prompt_tokens": 30, "completion_tokens": 7, "cached_tokens": 4, "total_tokens": 37,
+              "total_cost": 0.01}
+
+    def chat(*_):
+        calls.append(True)
+        metadata = {"costs": {**counts, "private-provider-detail": 99}, "secret": "private-provider-detail"}
+        return {"analysis": ANSWER, "metadata": metadata, **overrides}
+
+    clock = Clock()
+    rec = receiver(tmp_path, clock, chat)
+    rec.offline_review = True
+    _, name = rec.handle({"alerts": [alert()]}, inline=True)
+    data = json.loads((tmp_path / name / "incident.json").read_bytes())
+    report = (tmp_path / name / "report.md").read_text(encoding="utf8")
+    start, finish = rec.events_since()
+    assert start["event"] == "start" and finish["event"] == "finish"
+    assert finish["usage"] == data["usage"] == {**counts, "cny_estimate": 0.0}
+    assert finish["error"] == data["error"] and not finish["root_causes"] and not data.get("answer")
+    assert "## 出错" in report and "## 结论" not in report
+    assert "private-provider-detail" not in str((data, report, finish, capsys.readouterr()))
+    assert rec.gate.running is None and rec.gate.today == 1
+    replay = receiver(tmp_path, clock, chat)
+    assert replay.handle({"alerts": [alert()]}, inline=True)[0] == "skip"
+    assert calls == [True] and replay.gate.today == 1
+
+
+@pytest.mark.parametrize("bad", [
+    {"costs": "private-provider-detail"}, {"error": "private-provider-detail"},
+    {"finish_reason": "length"}, {"costs": {"total_tokens": False}},
+    {"costs": {"total_tokens": -1}}, {"costs": {"total_tokens": 1.5}},
+    {"costs": {"total_tokens": 10**400}}, {"costs": {"total_cost": float("inf")}},
+])
+def test_bad_metadata_cannot_publish_an_otherwise_valid_answer(tmp_path, bad):
+    meta = {"costs": {"prompt_tokens": 23}, **bad}
+    if isinstance(meta["costs"], dict):
+        meta["costs"] = {"prompt_tokens": 23, **meta["costs"]}
+    rec = receiver(tmp_path, Clock(), lambda *_: {"analysis": ANSWER, "metadata": meta})
+    _, name = rec.handle({"alerts": [alert()]}, inline=True)
+    finish = rec.events_since()[-1]
+    assert finish["error"] and not finish["root_causes"] and "private-provider-detail" not in str(finish)
+    assert finish["usage"] == ({"prompt_tokens": 23} if isinstance(meta["costs"], dict) else {})
+    assert not json.loads((tmp_path / name / "incident.json").read_bytes()).get("answer")
+
+
+@pytest.mark.parametrize("marker", [None, False, ""])
+def test_a_failed_tool_inside_a_successful_investigation_is_not_a_failed_answer(tmp_path, marker):
+    response = {"error": marker, "finish_reason": "stop", "analysis": ANSWER,
+                "tool_calls": [{"result": {"error": "private-tool-detail"}}],
+                "metadata": {"costs": {"total_tokens": 0, "private-cost-field": 8}}}
+    rec = receiver(tmp_path, Clock(), lambda *_: response)
+    rec.handle({"alerts": [alert()]}, inline=True)
+    finish = rec.events_since()[-1]
+    assert finish["error"] is None and finish["root_causes"] and finish["usage"] == {"total_tokens": 0}
+    assert "private-" not in str(finish)
+
+
+def test_unstructured_legacy_analysis_is_preserved_without_a_machine_conclusion(tmp_path):
+    text = "The frontend was slow. More evidence is needed."
+    rec = receiver(tmp_path, Clock(), lambda *_: {"analysis": text, "tool_calls": None})
+    _, name = rec.handle({"alerts": [alert()]}, inline=True)
+    data = json.loads((tmp_path / name / "incident.json").read_bytes())
+    assert data["analysis"] == text and data["answer"] is None and "error" not in data
+    assert text in (tmp_path / name / "report.md").read_text(encoding="utf8")
+    assert not rec.events_since()[-1]["root_causes"]
+
+
+def test_public_events_only_include_object_identifiers_and_known_mechanisms(tmp_path):
+    claims = [{"object": obj, "mechanism": mechanism, "cause": "private-cause"} for obj, mechanism in (
+        ("boutique/Deployment/frontend", "cpu"),
+        ("line one\nprivate-comment", "app"),
+        ("frontend", "private-field"),
+        ("private-field", "app"),
+        ("private-field/Deployment/frontend", "app"),
+        ("boutique/Pod/frontend-private-12345", "app"),
+    )]
+    rec = receiver(tmp_path, Clock(), lambda *_: {"analysis": json.dumps({"root_causes": claims})})
+    rec.handle({"alerts": [alert()]}, inline=True)
+    finish = rec.events_since()[-1]
+    assert finish["root_causes"] == ["boutique/Deployment/frontend:cpu"] and "private-" not in str(finish)
+
+
+def test_ambiguous_http_json_is_rejected_without_contacting_a_server(monkeypatch):
+    body = b'{"analysis":"draft","error":"failed","error":false}'
+    monkeypatch.setattr(ar.urllib.request, "urlopen", lambda *a, **kw: BytesIO(body))
+    with pytest.raises(ValueError, match="ambiguous"):
+        ar.holmes_chat("http://127.0.0.1:1", 1)("input", "system")
 
 
 def test_receiver_records_an_investigation(tmp_path):
@@ -497,9 +612,11 @@ def test_failed_start_journal_sync_blocks_model_and_stops_appends(tmp_path, monk
 
 
 @pytest.mark.parametrize("broken", ["report.md", "incident.json"])
-def test_artifact_replace_failure_releases_gate_and_next_incident_works(tmp_path, monkeypatch, broken):
+@pytest.mark.parametrize("record_only", [True, False])
+def test_artifact_replace_failure_releases_gate_and_next_incident_works(tmp_path, monkeypatch, broken, record_only):
     clock = Clock()
-    rec = receiver(tmp_path, clock)
+    response = {"analysis": ANSWER, "metadata": {"costs": {"total_tokens": 37}}}
+    rec = receiver(tmp_path, clock, None if record_only else lambda *_: response)
     replace = ar.os.replace
 
     def fail_publish(old, new):
@@ -511,7 +628,11 @@ def test_artifact_replace_failure_releases_gate_and_next_incident_works(tmp_path
         patch.setattr(ar.os, "replace", fail_publish)
         _, inc = rec.handle({"alerts": [alert()]}, inline=True)
     assert rec.gate.running is None and not rec.journal_failed
-    error = rec.events_since()[-1]["error"]
+    finish = rec.events_since()[-1]
+    assert not finish["root_causes"]
+    if not record_only:
+        assert finish["usage"]["total_tokens"] == 37
+    error = finish["error"]
     assert "PermissionError" in error and "protected path" not in error
     assert {p.name for p in (tmp_path / inc).iterdir()} == ({"incident.json"} if broken == "report.md" else set())
     rec.handle({"alerts": [resolved(alert(), ar.utc(clock.t))]}, inline=True)

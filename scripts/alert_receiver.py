@@ -50,7 +50,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
 
-from triage import remediate  # noqa: E402
+from triage import boutique, holmes_io, remediate  # noqa: E402
 from triage.kube import KubectlRunner  # noqa: E402
 
 NS = "boutique"
@@ -59,6 +59,7 @@ MAX_WEBHOOK_BYTES = 1 << 20
 # Blended DeepSeek price of the fourth bank's runs (DeepSeek console, 2026-11-25): 23.37M tokens ~ 4.9 yuan,
 # 37.41M ~ 7.9 yuan. An estimate for the report; the console is the reference.
 CNY_PER_M_TOKENS = 0.21
+TOKEN_FIELDS = ("prompt_tokens", "completion_tokens", "cached_tokens", "total_tokens")
 
 
 def utc(ts: float) -> str:
@@ -272,21 +273,25 @@ def build_prompt(alerts: list[dict], obs: dict, ns: str = NS) -> str:
             f"请排查根因。你只有只读权限；这次只需要定位原因，不需要提出或执行修复。\n\n{CHECK_STEPS}\n\n{FORMAT_V4}")
 
 
-def parse_answer(text: str) -> dict | None:
-    """The last ```json block of the agent's answer."""
-    for block in reversed(re.findall(r"```json\s*(\{.*?\})\s*```", text or "", flags=re.S)):
-        try:
-            return json.loads(block)
-        except json.JSONDecodeError:
-            continue
-    return None
+def parse_answer(text: str, *, strict: bool = False) -> dict | None:
+    """Legacy prose has no structured conclusion. Never reuse an earlier draft."""
+    answer, status = holmes_io.diagnosis_block(text)
+    if strict and status not in ("complete", "unstructured"):
+        raise _BadResponse("invalid final diagnosis")
+    return answer
 
 
 def usage(resp: dict) -> dict:
-    meta = resp.get("metadata") or {}
-    costs = meta.get("costs") or {}
-    out = {k: costs.get(k) for k in ("prompt_tokens", "completion_tokens", "cached_tokens", "total_tokens", "total_cost")
-           if type(costs.get(k)) in (int, float) and 0 <= costs[k] < float("inf")}
+    """Read independent numeric fields even if the investigation failed. Never forward a provider mapping."""
+    meta = resp.get("metadata")
+    costs = meta.get("costs") if isinstance(meta, dict) else None
+    if not isinstance(costs, dict):
+        return {}
+    # Bound counters before converting to a cost estimate or logging them as integers.
+    out = {k: v for k, v in holmes_io.usage(costs).items() if k in TOKEN_FIELDS}
+    cost = costs.get("total_cost")
+    if type(cost) in (int, float) and 0 <= cost < 2**63:
+        out["total_cost"] = cost
     if out.get("total_tokens"):
         out["cny_estimate"] = round(out["total_tokens"] / 1e6 * CNY_PER_M_TOKENS, 3)
     return out
@@ -380,6 +385,47 @@ def _failure(exc: Exception) -> str:
 
 class _BadResponse(ValueError):
     """Only fixed local descriptions are safe to show in the events feed."""
+
+
+def _diagnosis(resp: dict, counters: dict) -> dict:
+    """Stage the entire result before publishing a conclusion or enabling local review."""
+    meta = resp.get("metadata")
+    if meta is not None and not isinstance(meta, dict):
+        raise _BadResponse("malformed token metadata")
+    costs = (meta or {}).get("costs")
+    if costs is not None and (
+        not isinstance(costs, dict)
+        or any(costs.get(k) is not None and k not in counters for k in (*TOKEN_FIELDS, "total_cost"))
+    ):
+        raise _BadResponse("malformed token metadata")
+    for envelope in (resp, meta or {}):
+        if issue := holmes_io.outcome_problem(envelope):
+            raise _BadResponse(issue)
+    text = resp.get("analysis")
+    if not isinstance(text, str) or not text.strip():
+        raise _BadResponse("missing analysis")
+    calls = resp.get("tool_calls")
+    if calls is not None and (not isinstance(calls, list) or any(not isinstance(c, dict) for c in calls)):
+        raise _BadResponse("malformed tool_calls")
+    answer = parse_answer(text, strict=True)
+    if answer is not None:
+        causes = answer.get("root_causes")
+        if not isinstance(causes, list):
+            raise _BadResponse("malformed root_causes")
+        for cause in causes:
+            if not isinstance(cause, dict) or any(
+                not isinstance(cause.get(k), str) or not cause[k].strip() for k in ("object", "cause")
+            ):
+                raise _BadResponse("malformed root_causes")
+            if any(not isinstance(cause.get(k, ""), str) for k in ("role", "mechanism", "confidence")):
+                raise _BadResponse("malformed root_causes")
+        if not isinstance(answer.get("unexplained", []), list):
+            raise _BadResponse("malformed unexplained")
+    fields = {"analysis": text, "answer": answer, "tool_calls": calls or [], "metadata": meta,
+              "conversation_history": resp.get("conversation_history")}
+    # Escaped lone surrogates and overflowing numbers must not produce invalid incident files.
+    json.dumps(fields, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return fields
 
 
 def _validate_payload(payload: dict) -> None:
@@ -493,7 +539,12 @@ class Receiver:
     def _finish(self, incident: str, rec: dict) -> None:
         with self.gate.lock:
             try:
-                causes = [f"{c.get('object')}:{c.get('mechanism')}" for c in (rec.get("answer") or {}).get("root_causes") or []]
+                # Keep unrestricted text and provider diagnostics out of the public events stream.
+                answer = {} if rec.get("error") else rec.get("answer") or {}
+                causes = [
+                    f"{c['object']}:{c['mechanism']}" for c in answer.get("root_causes", [])
+                    if boutique.event_object(c["object"]) and c.get("mechanism") in boutique.MECHANISMS
+                ]
                 self.log("finish", incident=incident, keys=[], seconds=rec.get("seconds"), error=rec.get("error"),
                          root_causes=causes, usage=rec.get("usage"), record_only=self.chat is None)
             except OSError:
@@ -516,26 +567,10 @@ class Receiver:
             t0 = self.clock()
             resp = self.chat(rec["prompt"], self.system_prompt)
             rec["seconds"] = round(self.clock() - t0)
-            if not isinstance(resp, dict) or not isinstance(resp.get("analysis"), str) or not resp["analysis"].strip():
+            if not isinstance(resp, dict):
                 raise _BadResponse("missing analysis")
-            rec["analysis"] = resp["analysis"]
-            if not isinstance(resp.get("tool_calls") or [], list):
-                raise _BadResponse("malformed tool_calls")
-            rec["tool_calls"] = resp.get("tool_calls") or []
-            rec["metadata"] = resp.get("metadata")
-            rec["conversation_history"] = resp.get("conversation_history")
-            answer = parse_answer(rec["analysis"])
-            if answer is not None:
-                causes = answer.get("root_causes", [])
-                if not isinstance(causes, list) or any(not isinstance(c, dict) for c in causes):
-                    raise _BadResponse("malformed root_causes")
-                if not isinstance(answer.get("unexplained", []), list):
-                    raise _BadResponse("malformed unexplained")
-            rec["answer"] = answer
-            meta = rec["metadata"] or {}
-            if not isinstance(meta, dict) or not isinstance(meta.get("costs") or {}, dict):
-                raise _BadResponse("malformed token metadata")
             rec["usage"] = usage(resp)
+            rec.update(_diagnosis(resp, rec["usage"]))
         except Exception as exc:   # record and go on: the next incident must still be handled
             rec["error"] = _failure(exc)
         finally:
@@ -580,7 +615,7 @@ def holmes_chat(url: str, timeout: float) -> Callable[[str, str], dict]:
         req = urllib.request.Request(url.rstrip("/") + "/api/chat", data=body, headers={"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return json.loads(resp.read().decode("utf-8"))
+                return holmes_io.parse_object(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             exc.close()
             raise RuntimeError(f"HolmesGPT answered HTTP {exc.code}") from None

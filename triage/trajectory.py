@@ -13,29 +13,11 @@ import re
 from collections import Counter, defaultdict
 
 from triage import confidence
+from triage.boutique import MECHANISMS, SERVICES
 from triage.frontend_failures import evidence as frontend_evidence
 from triage.holmes_io import diagnosis_block, outcome_problem
 from triage.log_preview import log_signals, split_output
 
-SERVICES = frozenset(
-    [
-        "frontend",
-        "checkoutservice",
-        "recommendationservice",
-        "cartservice",
-        "redis-cart",
-        "productcatalogservice",
-        "currencyservice",
-        "adservice",
-        "shippingservice",
-        "paymentservice",
-        "emailservice",
-        "loadgenerator",
-        "promo-feed-sync",
-        "catalog-crawler",
-        "uptime-checker",
-    ]
-)
 SERVICE = re.compile(r"(?<![\w-])(" + "|".join(sorted(SERVICES)) + r")(?![a-z0-9_])", re.IGNORECASE | re.ASCII)
 TOOLS = {
     "fetch_pod_logs",
@@ -46,7 +28,6 @@ TOOLS = {
     "boutique_pod_metrics",
     "TodoWrite",
 }
-MECHANISMS = {"app", "cpu", "network", "config", "unknown"}
 
 
 def services(text):
