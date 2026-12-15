@@ -3,6 +3,7 @@
 from triage import (
     cart_scope,
     catalog_scope,
+    clock_evidence,
     currency_timing,
     diagnosis_draft,
     failure_timing,
@@ -23,6 +24,7 @@ RENDER = {
     "timing": failure_timing.markdown,
     "population": population.markdown,
     "catalog": catalog_scope.markdown,
+    "clocks": clock_evidence.markdown,
     "recommendation": recommendation_review.markdown,
     "cart": cart_scope.markdown,
     "currency": currency_timing.markdown,
@@ -43,6 +45,7 @@ def collect(raw, trace):
         "timing": failure_timing.inspect(raw, trace, scope),
         "population": population.inspect(raw, trace),
         "catalog": catalog_scope.inspect(raw, trace),
+        "clocks": clock_evidence.inspect(raw, trace),
         "recommendation": recommendation_review.inspect(raw, trace),
         "cart": cart_scope.inspect(raw, trace),
         "currency": currency_timing.inspect(raw, trace),

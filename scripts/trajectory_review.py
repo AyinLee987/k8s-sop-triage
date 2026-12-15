@@ -55,6 +55,7 @@ _NOTE_HEADERS = {
     "sample": ("监控样本与可见日志逐笔核对", "仅使用本次排查最终采集的数据，不增加查询，不保存请求标识。"),
     "catalog": ("商品推荐调用关系核对", "以下为本地源码对照。未改写原报告或历史评分。"),
     "recommendation": ("推荐列表与页面完成之间的等待", "按页核对可能的等待区间。含缺失和时钟偏差假设，不自动修改归因或判分。"),
+    "clocks": ("最终报告的时间引用", "逐处对照可见日志。只列时间和事件类型候选，请按请求核实，不能仅据时刻认定同一次调用。"),
     "currency": ("首页与下单等待的时间核对", "按同页请求检查时间重叠。跨服务时点仅供比较，原始结论和评分保留。"),
     "cart": ("加购耗时的证据范围", "仅核对可见日志能否支持加购耗时的说法，不改写原报告或历史评分。"),
     "assertions": ("前端日志断言", "只核对可见业务请求。无反例与证据不足分开记录。"),
@@ -84,7 +85,7 @@ def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=No
         text = render(data)
         sections.append(text)
         if summarize:
-            groups[kind][source] = (folder.name, text)
+            groups[kind][source] = (folder.name, data if kind == "clocks" else text)
 
     notes = review_notes.collect(raw, trace)
     matrix = cross = None
@@ -111,6 +112,12 @@ def _note_indexes(private, groups):
             continue
         title, intro = _NOTE_HEADERS[kind]
         notes = [f"# {title}", "", intro, ""]
+        if kind == "clocks":
+            from triage.clock_evidence import batch
+
+            notes.append(batch(entries))
+            write(private / f"{kind}.md", "\n".join(notes))
+            continue
         for name, (ticket, text) in sorted(entries.items()):
             notes.extend([f"## [{name}]({ticket}/review.md)", "", re.sub("^## ", "### ", text)])
         write(private / f"{kind}.md", "\n".join(notes))

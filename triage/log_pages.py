@@ -129,7 +129,7 @@ def reviewed_events(record, trace, params):
     return events
 
 
-def times_fit(params, footer, first, last, *, require_closed=True):
+def _time_bounds(params, footer, require_closed):
     """Decline on a clock conflict, without interpreting the application clock as a container clock."""
     when = []
     windows = []
@@ -137,52 +137,74 @@ def times_fit(params, footer, first, last, *, require_closed=True):
         if re.match(r"^\s*[-*]?\s*Query executed at\b", line, re.IGNORECASE):
             match = re.fullmatch(r"- Query executed at: (\S+) \(UTC\)", line)
             if not match or (stamp := timestamp_ns(match[1])) is None or not match[1].endswith(("Z", "+00:00")):
-                return False
+                return None
             when.append(stamp)
         if re.match(r"^\s*[-*]?\s*Log time range\b", line, re.IGNORECASE):
             match = re.fullmatch(r"- Log time range: (\S+) \(UTC\) to (\S+) \(UTC\)(?: \(.*\))?", line)
             if not match:
-                return False
+                return None
             windows.append(match.groups())
     if len(when) > 1 or len(windows) > 1:
-        return False
+        return None
     relative_start = _integer(params.get("start_time"), -86400, 0)
     relative_end = _integer(params.get("end_time"), -86400, 0)
-    if (
-        relative_start is not None
-        and relative_end is not None
-        and (relative_end <= relative_start or last - first > (relative_end - relative_start) * NS)
-    ):
-        return False
+    span = None
+    if relative_start is not None and relative_end is not None:
+        span = (relative_end - relative_start) * NS
+        if span <= 0:
+            return None
     bounds = []
     for i, key in enumerate(("start_time", "end_time")):
         raw = params.get(key)
         echo = windows[0][i] if windows else None
         if raw in (None, ""):
             if echo is not None and not (i and echo == "now"):
-                return False
+                return None
             bounds.append(when[0] if i and when else None)
         elif (seconds := _integer(raw, -86400, 0)) is not None:
             if echo is not None and str(raw) != echo:
-                return False
+                return None
             bounds.append(when[0] + seconds * NS if when else None)
         else:
             stamp = timestamp_ns(raw)
             if stamp is None or (
                 echo is not None and (not echo.endswith(("Z", "+00:00")) or timestamp_ns(echo) != stamp)
             ):
-                return False
+                return None
             bounds.append(stamp)
     start, end = bounds
     if start is not None and end is not None and start >= end:
-        return False
+        return None
     if when and end is not None and end > when[0]:
         if require_closed:
-            return False
+            return None
         # A query extending into the future can still provide individual
         # earlier events. Do not assume coverage of the requested interval.
         end = when[0]
-    return (start is None or first >= start) and (end is None or last <= end)
+    return start, end, span
+
+
+def times_fit(params, footer, first, last, *, require_closed=True):
+    """Check both edges and, even without an absolute anchor, the relative window length."""
+    if not (window := _time_bounds(params, footer, require_closed)):
+        return False
+    start, end, span = window
+    return (
+        (start is None or first >= start)
+        and (end is None or last <= end)
+        and (span is None or last - first <= span)
+    )
+
+
+def visible_times(params, footer, stamps):
+    """Select positive clock candidates only. Never infer complete coverage of the page."""
+    if not (window := _time_bounds(params, footer, False)):
+        return set()
+    start, end, span = window
+    kept = {t for t in stamps if (start is None or t >= start) and (end is None or t <= end)}
+    if kept and span is not None and max(kept) - min(kept) > span:
+        return set()
+    return kept
 
 
 def _frontend_scope(body, params):
@@ -250,8 +272,7 @@ def failure_source(tool, params, reply, body, footer):
     )
 
 
-def validated_pages(record, events, arguments, services):
-    """Return the same trusted pages for partial-coverage and positive-evidence checks."""
+def _page_inputs(record, events, arguments, services):
     messages = record.get("messages") or record.get("conversation_history") or []
     replies = {
         m["tool_call_id"]: m["content"] for m in messages if isinstance(m, dict) and m.get("role") == "tool"
@@ -259,11 +280,39 @@ def validated_pages(record, events, arguments, services):
     for event, body, footer in visible_log_pages(record, events, services):
         call = event["call"]
         tool = record["tool_calls"][call - 1]
-        cid, params = tool["tool_call_id"], arguments[call]
+        yield event, body, footer, tool, arguments[call], replies[tool["tool_call_id"]]
+
+
+def validated_pages(record, events, arguments, services):
+    """Return the same trusted pages for partial-coverage and positive-evidence checks."""
+    for event, body, footer, tool, params, reply in _page_inputs(record, events, arguments, services):
         if (
             not (counts := _counts(params, body, footer))
-            or not _matches(tool, params, replies[cid], body, footer)
+            or not _matches(tool, params, reply, body, footer)
             or (event["service"] == "frontend" and not _frontend_scope(body, params))
         ):
             continue
         yield event, body, footer, counts
+
+
+def mixed_server_lines(record, events, arguments, services):
+    """Separate clock-index candidates only. Do not extend single-container evidence rules."""
+    declaration = "- Container(s): Multiple containers"
+    for event, body, footer, tool, params, reply in _page_inputs(record, events, arguments, services):
+        if any(params.get(k) for k in ("container", "container_name")):
+            continue
+        lines = footer.splitlines()
+        if [line for line in lines if line.lower().startswith("- container")] != [declaration]:
+            continue
+        # Keep the original multi-container declaration when verifying the actual reply.
+        remaining = "\n".join(line for line in lines if line != declaration)
+        if (
+            not (counts := _counts(params, body, remaining))
+            or not _source(remaining, params)
+            or not linked_output(tool, params, reply, body + footer, "fetch_pod_logs")
+        ):
+            continue
+        prefix = f"{params['pod_name']}/server: "
+        marked = [(i, s[len(prefix):]) for i, s in enumerate(body.splitlines(), 1) if s.startswith(prefix)]
+        if marked:
+            yield event, marked, footer, counts
