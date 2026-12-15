@@ -34,6 +34,7 @@ python scripts/trajectory_review.py results/holmes_batch/v4-learn-S0 --out "$her
 python scripts/trajectory_timeline.py --out "$here/steps.html"
 Start-Process "$here/steps.html"
 python scripts/trajectory_cost.py --out "$here/usage"
+python scripts/review_audit.py --out "$here/coverage.md"
 Get-Content "$here/holmes/local/summary.json"
 Get-Content "$here/usage/report.md" -Encoding UTF8
 ~~~
@@ -45,6 +46,8 @@ Get-Content "$here/usage/report.md" -Encoding UTF8
 **历史调查**　原 V4 学习样本共 8 题 24 次，原判通过 16 次，平均 66.7%，三遍全对 3 题，每通过一次约 233.8 万 token。上述数字沿用既有判分。没有重判历史题或把新增题混入 V4。
 
 在 898 次调用中，找到了 5 次无法解析的日志查询参数，以及两次只有一个参数变化、后来能查到内容的重试。其中一个例子中，首次请求把字符串 null 用作过滤词，过滤前有 1876 条，同一固定窗口改为空值后查询成功。可以定位到工具调用，无法由此断言最后的根因一定会改变。24 条轨迹目前有 19 条需核查、3 条未触发规则、2 条报告结构损坏。核对日志与采样的先后顺序后，原先唯一的边车降级建议也只保留提示。当前无需外部模型调用，尚无真实准确率提升的证据。
+
+**指标与盲区**　[本地对照程序](../scripts/review_audit.py)先完成无标签复核，再以编号映射和原始记录名核对既有 FL 判分。19 条被提示的记录中，13 条原本就通过了。两次将字符串 null 改为空值后重查成功的记录也都通过了。未通过的 8 条中有 5 条多报，只有 2 条同时满足报告可解析、已找到全部目标和仍有多报。两条都把伴随的异常列在次要根因里，明确写了对主要延迟没有贡献。应保留对这些异常的解释，另外判断是否属于本次事故。只有一道题含两个目标，三次均未通过，不能据此估计多根因总体正确率。此分析只在本地运行，不能并入复核端输入。
 
 **日志精度**　9 次起止位于同一个整秒内的亚秒查询全都没有可见正文。只有一次可严格比较的放宽窗口操作。锁定的 Holmes 日志过滤函数在合成实验中将 500 至 830 毫秒缩成了 0 至 0 毫秒，漏掉三条。可选修正让三条都能显示，未证明每条历史空窗的原因或最终判分会改变。
 
