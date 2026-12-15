@@ -2,9 +2,9 @@
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import upstream
@@ -87,6 +87,7 @@ def run_tests(root: Path):
                 ".",
                 "./fixture",
             ],
+            check=False,
             cwd=checkout,
             env=env,
             stdout=subprocess.PIPE,

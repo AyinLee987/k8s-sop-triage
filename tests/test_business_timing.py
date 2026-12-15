@@ -12,6 +12,7 @@ import pytest
 
 from experiments.business import runtime, timing_overlay
 from experiments.business import timing as t
+from experiments.business import timing_review as review
 
 KEY = "4912aa11" * 4
 
@@ -204,3 +205,79 @@ def test_cleanup_on_failed_probe(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="incomplete order"):
         t.exercise("http://127.0.0.1:5678", tmp_path, 1)
     assert not control.exists()
+
+
+@pytest.mark.parametrize("target", [*t.ARMS.values(), "server_after", "rpc_residual"])
+def test_reveal_one_page_at_a_time(target):
+    pages = t.bands(duration(target))
+    order = []
+
+    def query(page):
+        order.append(page)
+        return pages[page]
+
+    a = review.investigate(pages["initial"], query, "client_first")
+    assert a["decision"] == target
+    if target in ("normal", "handler"):
+        assert order == []
+    elif target in ("client_before", "client_after"):
+        assert order == ["client"]
+    else:
+        assert order == ["client", "server"]
+    assert [s["page"] for s in a["steps"]] == ["initial", *order]
+    assert "network" not in json.dumps(a)
+
+
+def test_identical_initial_evidence():
+    visible = t.bands(duration("client_after"))["initial"]
+
+    def forbidden(page):
+        pytest.fail(f"read ahead into {page}")
+
+    report = review.investigate(visible, forbidden, "initial")
+    assert report["decision"] is None and len(report["steps"][0]["remaining"]) == 5
+    for name in report["steps"][0]["remaining"]:
+        assert t.bands(duration(name))["initial"] == visible
+    for page in (None, {}, dict(visible, target="client_after"), dict(visible, handler="uncertain")):
+        assert review.investigate(page, forbidden, "server_first")["stop"] == "incomplete"
+    assert (
+        review.investigate(dict(visible, client_total="short", handler="long"), forbidden, "server_first")[
+            "stop"
+        ]
+        == "inconsistent"
+    )
+    assert review.investigate(visible, lambda _: None, "client_first")["stop"] == "incomplete"
+    bad = dict(t.bands(duration("client_after"))["client"], before_rpc="long")
+    assert review.investigate(visible, lambda _: bad, "client_first")["stop"] == "inconsistent"
+
+
+def test_replay_no_private_read_until_decisions(tmp_path, monkeypatch):
+    out = tmp_path / "data"
+    t.export(manifest(), out)
+    actions = []
+    original_read = review.read_response
+
+    def track(path):
+        actions.append(path.name)
+        return original_read(path)
+
+    real_investigator = review.investigate
+
+    def run(*args):
+        actions.append("review")
+        return real_investigator(*args)
+
+    monkeypatch.setattr(review, "read_response", track)
+    monkeypatch.setattr(review, "investigate", run)
+    result = review.replay(out)
+    assert actions[-1] == "measurements.json" and actions.count("review") == 25
+    assert result["plans"]["initial"] == {"correct": 2, "wrong": 0, "abstained": 3, "queries": 0}
+    assert result["plans"]["client_first"]["queries"] == 4
+    assert result["plans"]["server_first"]["queries"] == 5
+    assert result["plans"]["client_first"]["correct"] == result["plans"]["server_first"]["correct"] == 5
+    assert all(row["wrong"] == 0 for row in result["plans"].values())
+    assert "5 道本地题" in review.render(result)
+    p = out / "tasks" / ("0" * 32 + ".json")
+    p.write_text(json.dumps(t.bands(duration("client_after"))))
+    with pytest.raises(ValueError, match="disagree"):
+        review.replay(out)
