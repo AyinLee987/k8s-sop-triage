@@ -20,10 +20,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
+import re
 import shutil
 import sys
+import tempfile
 import time
+from hashlib import sha256
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -32,6 +36,10 @@ sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO / "boutique"))
 
 import reflect  # noqa: E402  (boutique/reflect.py: the entry section's format)
+
+
+from triage.batch_journal import Journal
+from triage.holmes_io import parse_object, read_response, write_atomic
 
 
 def entries(lib: Path) -> list[str]:
@@ -54,8 +62,8 @@ def halves(keys: list[str], seed: str, lib_name: str, sid: str, rep: int) -> lis
 
 def write_subset(lib: Path, keep: set[str], out: Path) -> None:
     """A copy of the library with only the entries in `keep`; everything else in the SOPs is unchanged."""
-    if out.exists():
-        shutil.rmtree(out)
+    if lib.resolve() in out.resolve().parents or out.is_symlink() or out.exists():
+        sys.exit("expected a fresh output directory outside the source library")
     shutil.copytree(lib, out)
     for p in sorted(out.glob("*/SKILL.md")):
         head, body = reflect.split(p.read_text(encoding="utf-8"))
@@ -65,39 +73,117 @@ def write_subset(lib: Path, keep: set[str], out: Path) -> None:
             p.write_text(f"---\n{head}---\n\n{reflect.with_items(body, kept)}\n", encoding="utf-8")
 
 
+def _tree_digest(folder: Path) -> str:
+    """Bind the plan to content as well as stable entry IDs and library name."""
+    hashes = {}
+    for path in sorted(folder.rglob("*")):
+        if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+            sys.exit("expected a self-contained skill library")
+        if path.is_file():
+            hashes[path.relative_to(folder).as_posix()] = sha256(path.read_bytes()).hexdigest()
+    return sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
+
+
+def _index(path: Path) -> list[dict]:
+    if path.is_symlink():
+        sys.exit("unexpected index link")
+    if not path.exists():
+        return []
+    rows = [parse_object(line) for line in path.read_bytes().splitlines() if line.strip()]
+    keys = set()
+    for row in rows:
+        key = row.get("scenario"), row.get("repeat")
+        if not isinstance(key[0], str) or type(key[1]) is not int or key[1] < 1 or key in keys:
+            sys.exit("unexpected or duplicate admission result")
+        keys.add(key)
+    return rows
+
+
 def cmd_run(args) -> int:
-    import holmes_batch  # noqa: E402  (needs the cluster libraries; not needed by the other subcommands)
+    import holmes_batch
     from triage.lifecycle import load_scenarios
-    lib = REPO / args.lib
-    keys = entries(lib)
-    if not keys:
-        sys.exit(f"{args.lib} has no experience entries")
+
+    if args.max_steps < 1 or args.repeats < 1 or (args.max_starts is not None and args.max_starts < 1):
+        sys.exit("repeats, steps and optional start cap must be positive")
     known = {s["id"]: s for s in load_scenarios(split="all", source="all")}
-    ids = [i for i in args.scenarios.split(",") if i]
-    wrong = [i for i in ids if known[i].get("pool") != "val"]
-    if wrong:
-        sys.exit(f"refusing {wrong}: the admission check only runs on validation scenarios (pool: val)")
+    ids = args.scenarios.split(",")
+    if not all(i and i in known and re.fullmatch(r"[\w-]+", i) for i in ids) or len(ids) != len(set(ids)):
+        sys.exit("expected distinct known scenarios")
+    if any(known[i].get("pool") != "val" or known[i].get("split") == "holdout" for i in ids):
+        sys.exit("the admission check only runs on validation scenarios (pool: val)")
+    lib = (REPO / args.lib).resolve()
     out_dir = REPO / "results" / "admission" / args.tag
-    out_dir.mkdir(parents=True, exist_ok=True)
-    runs_file = out_dir / "runs.jsonl"
-    runs = [json.loads(l) for l in runs_file.read_text(encoding="utf-8").splitlines()] if runs_file.exists() else []
-    done = {(r["scenario"], r["repeat"]) for r in runs if not r.get("error")}
-    plan = [(sid, rep) for rep in range(1, args.repeats + 1) for sid in ids]
-    print(f"{len(plan)} runs planned, {len(done)} already done in {out_dir.relative_to(REPO)}; {len(keys)} entries in {args.lib}", flush=True)
-    for n, (sid, rep) in enumerate(plan, 1):
-        if (sid, rep) in done:
-            continue
-        present = halves(keys, args.seed, lib.name, sid, rep)
-        subset = out_dir / "_skills"
-        write_subset(lib, set(present), subset)
-        print(f"[{n}/{len(plan)}] {sid} repeat {rep}: {len(present)}/{len(keys)} entries ...", flush=True)
-        rec = holmes_batch.run_one(sid, out_dir / f"{sid}-r{rep}.json", args.max_steps, [], str(subset.relative_to(REPO)), "prod", args.metrics)
-        shutil.rmtree(subset, ignore_errors=True)
-        rec.update({"repeat": rep, "lib": args.lib, "entries_present": present, "entries_all": keys, "seed": args.seed})
-        rec.pop("answer", None)   # the full answer stays in the per-run JSON
-        print(f"    {'ERROR' if rec.get('error') else 'ok'}  {rec.get('total_tokens')} tokens, {rec.get('num_llm_calls')} model calls, {rec['wall_s']} s", flush=True)
-        runs = [r for r in runs if (r["scenario"], r["repeat"]) != (sid, rep)] + [rec]
-        runs_file.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in runs), encoding="utf-8")
+    if not lib.is_dir() or out_dir.resolve().is_relative_to(lib) or out_dir.is_symlink():
+        sys.exit("invalid library or output directory")
+    journal = Journal(out_dir, family="admission")
+    if args.retry_failed and not journal.manifest.is_file():
+        sys.exit("--retry-failed requires an existing journaled tag")
+    # One writer per tag. Use an immutable private copy so edits to the source between
+    # paid calls cannot change the complementary half of an experiment.
+    with journal.exclusive(1), tempfile.TemporaryDirectory(dir=out_dir, prefix=".skills-") as tmp:
+        signature = _tree_digest(lib)
+        source = Path(tmp) / "source"
+        shutil.copytree(lib, source)
+        if _tree_digest(source) != signature:
+            sys.exit("skill library changed while preparing admission")
+        keys = entries(source)
+        if not keys or len(set(keys)) != len(keys):
+            sys.exit("expected distinct experience entries")
+        settings = {
+            "library_sha256": signature, "lib": args.lib, "ids": ids, "seed": args.seed,
+            "max_steps": args.max_steps, "metrics": args.metrics, "entries": keys,
+        }
+        plan = [(sid, rep) for rep in range(1, args.repeats + 1) for sid in ids]
+        jobs = set(plan)
+        runs_file = out_dir / "runs.jsonl"
+        runs = _index(runs_file)
+        if any((r["scenario"], r["repeat"]) not in jobs for r in runs):
+            sys.exit("existing results outside admission plan")
+        if not journal.configure(settings, runs, args.max_starts, retry_jobs=jobs if args.retry_failed else None):
+            sys.exit("legacy admission history cannot be verified; inspect it before starting a new batch")
+        runs = journal.publish(1, jobs, runs, runs_file)
+        done = {(r["scenario"], r["repeat"]) for r in runs if not r.get("error")}
+        expected = {f"{sid}-r{rep}.json" for sid, rep in done}
+        if any(path.name not in expected for path in out_dir.glob("*-r*.json")):
+            sys.exit("unaccounted admission answer; inspect it before another paid run")
+        cluster = os.environ.get("ADMIN_CONTEXT", "").removeprefix("kind-")
+        print(f"{len(plan)} runs planned, {len(done)} already done; {len(keys)} entries in {args.lib}", flush=True)
+        for n, (sid, rep) in enumerate(plan, 1):
+            key = (sid, rep)
+            if key in done:
+                continue
+            present = halves(keys, args.seed, lib.name, sid, rep)
+            target = out_dir / f"{sid}-r{rep}.json"
+            if target.is_symlink() or target.exists():
+                sys.exit("unexpected admission destination")
+            prior = any((r["scenario"], r["repeat"]) == key for r in runs)
+            print(f"[{n}/{len(plan)}] {sid} repeat {rep}: {len(present)}/{len(keys)} entries ...", flush=True)
+            with tempfile.TemporaryDirectory(dir=tmp) as job:
+                subset = Path(job) / "library"
+                write_subset(source, set(present), subset)
+                if sorted(entries(subset)) != present:
+                    sys.exit("unexpected admission subset")
+                ticket = journal.reserve(key, cluster, args.retry_failed, previously_failed=prior)
+                attempt = journal.directory / "attempts" / ticket / target.name
+                attempt.parent.mkdir(parents=True)
+                rec = holmes_batch.run_one(
+                    sid, attempt, args.max_steps, [], str(subset.relative_to(REPO)), "prod", args.metrics
+                )
+            rec.update(repeat=rep, lib=args.lib, entries_present=present, entries_all=keys,
+                       seed=args.seed, cluster=cluster, dispatch=ticket)
+            rec.pop("answer", None)
+            if not rec.get("error") and (not attempt.is_file() or attempt.is_symlink()):
+                rec["error"] = "missing_artifact"
+            if rec.get("error"):
+                runs = [r for r in runs if (r["scenario"], r["repeat"]) != key] + [rec]
+                write_atomic(runs_file, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in runs))
+                journal.finish(ticket, rec)
+                print("Admission stopped. Verify usage, reset and saved responses before resuming.", file=sys.stderr)
+                return 1
+            rec["answer_file"] = str(target.relative_to(REPO))
+            journal.stage(1, rec, attempt)
+            runs = journal.publish(1, jobs, runs, runs_file)
+            print(f"    ok  {rec.get('total_tokens')} tokens, {rec.get('num_llm_calls')} model calls, {rec['wall_s']} s", flush=True)
     return 0
 
 
@@ -125,14 +211,35 @@ def effects(runs: list[dict], passed: dict[tuple[str, int], bool]) -> list[dict]
 
 def cmd_effects(args) -> int:
     out_dir = REPO / "results" / "admission" / args.tag
-    runs = [json.loads(l) for l in (out_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
-    grades = json.loads(Path(args.grades).read_text(encoding="utf-8"))   # {"CV01": {"1": true, ...}, ...}
-    passed = {(sid, int(rep)): bool(v) for sid, d in grades.items() for rep, v in d.items()}
+    if not out_dir.is_dir() or out_dir.is_symlink():
+        sys.exit("expected an existing admission batch")
+    journal = Journal(out_dir, family="admission")
+    with journal.exclusive(1):
+        runs = _index(out_dir / "runs.jsonl")
+        journal.inspect(runs)
+        return _score(args, out_dir, runs)
+
+
+def _score(args, out_dir, runs):
+    grades = read_response(Path(args.grades))
+    valid = {(row["scenario"], row["repeat"]) for row in runs if not row.get("error")}
+    passed = {}
+    for sid, group in grades.items():
+        if not isinstance(group, dict):
+            sys.exit("expected a mapping of repeat to true or false")
+        for rep, value in group.items():
+            if not re.fullmatch(r"[1-9][0-9]*", rep) or (sid, int(rep)) not in valid or type(value) is not bool:
+                sys.exit("expected a JSON boolean for a successful admission run; omit ungraded runs")
+            passed[sid, int(rep)] = value
+    if not passed:
+        sys.exit("no graded admission runs")
     rows = effects(runs, passed)
     for row in sorted(rows, key=lambda r: (r["effect"] is None, r["effect"])):
         drop = row["effect"] is not None and row["effect"] <= args.threshold
         print(f"{row['entry']:45s} with {row['with']:>6s}  without {row['without']:>6s}  effect {row['effect']!s:>7s}  {'DROP' if drop else ''}")
-    (out_dir / "effects.json").write_text(json.dumps({"threshold": args.threshold, "rows": rows}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    write_atomic(out_dir / "effects.json", json.dumps(
+        {"threshold": args.threshold, "rows": rows}, ensure_ascii=False, indent=1, allow_nan=False
+    ) + "\n")
     return 0
 
 
@@ -155,10 +262,12 @@ def main() -> int:
     r.add_argument("--lib", required=True)
     r.add_argument("--scenarios", required=True)
     r.add_argument("--repeats", type=int, default=10)
-    r.add_argument("--tag", default=time.strftime("adm-%Y%m%d-%H%M%S"))
+    r.add_argument("--tag")
     r.add_argument("--seed", default="2026-11-22")
     r.add_argument("--max-steps", type=int, default=100)
     r.add_argument("--metrics", action="store_true")
+    r.add_argument("--max-starts", type=int, help="persisted limit on pilot starts, failures included")
+    r.add_argument("--retry-failed", action="store_true", help="retry after checking usage and reset")
     e = sub.add_parser("effects")
     e.add_argument("--tag", required=True)
     e.add_argument("--grades", required=True)
@@ -168,6 +277,12 @@ def main() -> int:
     b.add_argument("--drop", default="")
     b.add_argument("--out", required=True)
     args = ap.parse_args()
+    if args.cmd == "run" and args.tag is None:
+        if args.retry_failed:
+            ap.error("--retry-failed requires an explicit --tag")
+        args.tag = time.strftime("adm-%Y%m%d-%H%M%S")
+    if args.cmd in ("run", "effects") and not re.fullmatch(r"[\w-][\w.+-]*", args.tag):
+        ap.error("expected a single admission tag")
     return {"run": cmd_run, "effects": cmd_effects, "build": cmd_build}[args.cmd](args)
 
 

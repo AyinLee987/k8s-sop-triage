@@ -98,7 +98,9 @@ def shard_files(out_dir: Path) -> list[Path]:
 
 
 def read_runs(path: Path) -> list[dict]:
-    return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()] if path.exists() else []
+    if path.is_symlink():
+        sys.exit("unexpected batch index link")
+    return [holmes_io.parse_object(l) for l in path.read_bytes().splitlines() if l.strip()] if path.exists() else []
 
 
 def merge_shards(out_dir: Path, ids: list[str], plan: list[tuple[str, int]]) -> list[dict]:
@@ -191,7 +193,7 @@ def main() -> int:
     ap.add_argument("--source", default="handwritten", choices=["handwritten", "generated", "all"])
     ap.add_argument("--frame", default="prod", choices=["prod", "none"])
     ap.add_argument("--metrics", action="store_true", help="give the agent the boutique_pod_metrics tool")
-    ap.add_argument("--tag", default=time.strftime("%Y%m%d-%H%M%S"))
+    ap.add_argument("--tag")
     ap.add_argument("--prompt", default="auto", choices=["auto", "v2", "v3", "v4"], help="see holmes_pilot.py --prompt")
     ap.add_argument("--finalize", action="store_true", help="required to run holdout scenarios and the third bank's test scenarios")
     ap.add_argument("--shard", default="1/1", help="k/n: run only this cluster's share of the plan (see the module docstring)")
@@ -199,6 +201,10 @@ def main() -> int:
     ap.add_argument("--retry-failed", action="store_true", help="allow a new attempt after checking usage and cluster reset")
     ap.add_argument("--accept-legacy", action="store_true", help="register previously unjournaled results after manual review")
     args = ap.parse_args()
+    if args.tag is None:
+        if args.retry_failed or args.accept_legacy:
+            ap.error("retry or legacy adoption requires an explicit --tag")
+        args.tag = time.strftime("%Y%m%d-%H%M%S")
     if args.repeats < 1 or args.max_steps < 1 or (args.max_starts is not None and args.max_starts < 1):
         ap.error("repeats, steps and optional start cap must be positive")
     if not re.fullmatch(r"[\w-][\w.+-]*", args.tag):
@@ -220,6 +226,8 @@ def main() -> int:
         sys.exit(f"refusing the third bank's test scenarios {test_v3} without --finalize (not run until the method is fixed)")
 
     out_dir = REPO / "results" / "holmes_batch" / args.tag
+    if args.retry_failed and not Journal(out_dir).manifest.is_file():
+        ap.error("--retry-failed requires an existing journaled tag")
     out_dir.mkdir(parents=True, exist_ok=True)
     plan = [(sc_id, rep) for rep in range(1, args.repeats + 1) for sc_id in ids]  # round-robin: repeat 1 of all, then 2...
     if out_dir.is_symlink():
@@ -256,7 +264,8 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         # The CLI settings and scenario order determine which worker owns each run.
         settings = {k: getattr(args, k) for k in ("frame","metrics","skills","prompt","max_steps","noise")}
         settings.update(ids=ids,shards=shards)
-        if not journal.configure(settings, existing, args.max_starts, accept_legacy=args.accept_legacy):
+        if not journal.configure(settings, existing, args.max_starts, accept_legacy=args.accept_legacy,
+                                 retry_jobs=mine if args.retry_failed else None):
             print("Historical summary only. Legacy results have not been verified.")
             print(summarise(existing, ids))
             if mine - {(row["scenario"], row["repeat"]) for row in existing if not row.get("error")}:

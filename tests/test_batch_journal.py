@@ -400,3 +400,16 @@ def test_legacy_flag_cannot_reset_a_journal_or_trust_invalid_artifacts(launch):
         with pytest.raises(SystemExit, match="v2"):
             invoke(*options)
     assert not calls
+
+
+def test_retry_requires_a_matching_failed_job_and_cannot_change_other_limits(launch):
+    invoke, calls, _ = launch
+    with pytest.raises(SystemExit):
+        invoke("--retry-failed", "--tag", "typo")
+    assert not calls
+    assert invoke("--max-starts", "2") == 0
+    with pytest.raises(SystemExit, match="no failed"):
+        invoke("--retry-failed", "--max-starts", "4", "--repeats", "2")
+    with pytest.raises(SystemExit, match="limit reached"):
+        invoke("--repeats", "2")
+    assert len(calls) == 2

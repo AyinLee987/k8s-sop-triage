@@ -31,9 +31,9 @@ param(
     [string]$Scenario = 'R06',
     [string]$Scenarios = '',
     [int]$Repeats = 3,
-    [ValidateRange(1, 2147483647)][int]$MaxStarts, # batch: persisted start cap across all shards
+    [ValidateRange(1, 2147483647)][int]$MaxStarts, # batch/admission: persisted start cap per tag
     [switch]$AcceptLegacy, # batch: first adoption of reviewed pre-journal records only
-    [switch]$RetryFailed, # batch: only after checking billing and reset
+    [switch]$RetryFailed, # batch/admission: only after checking billing and reset
     [string]$Tag = '',
     [string]$Noise = '',        # batch/pilot: none | random | comma-separated ids from scenarios/noise.yaml
     [string]$Skills = '',       # batch/pilot: skill dirs relative to the repo, comma-separated; empty = no SOP
@@ -57,6 +57,15 @@ param(
 # Not 'Stop': in Windows PowerShell 5.1 any stderr line from a native command (docker progress, a failed
 # probe) becomes a terminating error under 'Stop'. Every native call below checks $LASTEXITCODE instead.
 $ErrorActionPreference = 'Continue'
+if (($MaxStarts -or $RetryFailed) -and $Action -notin @('batch', 'admission')) {
+    throw "MaxStarts and RetryFailed are supported only for batch and admission"
+}
+if (($RetryFailed -or $AcceptLegacy) -and -not $Tag) {
+    throw "RetryFailed and AcceptLegacy require an explicit Tag"
+}
+if ($AcceptLegacy -and $Action -ne 'batch') {
+    throw "AcceptLegacy is supported only for batch"
+}
 # 'a,b' typed unquoted reaches a [string] parameter as 'a b'; put the commas back.
 $Scenarios = $Scenarios -replace '\s+', ','; $Noise = $Noise -replace '\s+', ','; $Skills = $Skills -replace '\s+', ','; $Arms = $Arms -replace '\s+', ','
 $Repo = Split-Path -Parent $PSScriptRoot
@@ -230,7 +239,14 @@ switch ($Action) {
     # single-cause anchoring experiment (scripts/anchoring_pilot.py): learning and validation scenarios only
     'anchoring' { $runArgs = @('anchoring', '--scenarios', $Scenarios, '--repeats', "$Repeats"); if ($Arms) { $runArgs += @('--arms', $Arms) }; if ($Settle -gt 0) { $runArgs += @('--settle', "$Settle") }; if ($Tag) { $runArgs += @('--tag', $Tag) }; if ($Skills) { $runArgs += @('--skills', $Skills) }; if ($MaxSteps -gt 0) { $runArgs += @('--max-steps', "$MaxSteps") }; if ($Metrics) { $runArgs += '--metrics' } }
     # admission check: -Skills is the ONE library to test, each run gets a random half of its entries (scripts/admission.py)
-    'admission' { $runArgs = @('admission', '--lib', $Skills, '--scenarios', $Scenarios, '--repeats', "$Repeats"); if ($Tag) { $runArgs += @('--tag', $Tag) }; if ($MaxSteps -gt 0) { $runArgs += @('--max-steps', "$MaxSteps") }; if ($Metrics) { $runArgs += '--metrics' } }
+    'admission' {
+        $runArgs = @('admission', '--lib', $Skills, '--scenarios', $Scenarios, '--repeats', "$Repeats")
+        if ($Tag) { $runArgs += @('--tag', $Tag) }
+        if ($MaxSteps -gt 0) { $runArgs += @('--max-steps', "$MaxSteps") }
+        if ($Metrics) { $runArgs += '--metrics' }
+        if ($MaxStarts) { $runArgs += @('--max-starts', "$MaxStarts") }
+        if ($RetryFailed) { $runArgs += '--retry-failed' }
+    }
     'batch'    {
         $runArgs = @('batch', '--repeats', "$Repeats")
         if ($Scenarios) { $runArgs += @('--scenarios', $Scenarios) }

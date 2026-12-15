@@ -57,7 +57,10 @@ def lock(folder: Path, name: str, *, wait: float = 0):
 class Journal:
     """Caller holds a per-shard lock through execution and 'publish' during each update."""
 
-    def __init__(self, output: Path):
+    def __init__(self, output: Path, *, family: str = "holmes_batch"):
+        if family not in {"holmes_batch", "admission"}:
+            raise ValueError("unknown batch family")
+        self.family = family
         self.directory = output / ".batch"
         self.manifest = self.directory / "plan.json"
         self.starts = self.directory / "starts"
@@ -92,7 +95,7 @@ class Journal:
 
     def _target(self, row):
         target = self.directory.parent / _filename(row)
-        expected = f"results/holmes_batch/{target.parent.name}/{target.name}"
+        expected = f"results/{self.family}/{target.parent.name}/{target.name}"
         if row.get("answer_file", "").replace("\\", "/") != expected:
             raise SystemExit("unexpected successful answer path")
         return target
@@ -144,6 +147,27 @@ class Journal:
         if successes or legacy:
             raise SystemExit("missing result from batch index; reconcile before continuing")
 
+    def inspect(self, rows):
+        """Verify journaled artifacts without registering a plan or modifying results."""
+        if not self.manifest.exists():
+            if any("dispatch" in row for row in rows) or any(self.starts.glob("*.json")):
+                raise SystemExit("missing journal for dispatched results")
+            return  # historical, unjournaled index
+        plan = read_response(self.manifest)
+        if plan.get("version") != 2 or any(self.directory.glob("ready-*.json")):
+            raise SystemExit("pending or unsupported journal; reconcile before analysis")
+        self._verify_index(plan, rows)
+
+    def require_retry(self, mine, rows):
+        """A misspelled retry tag must never silently create a new paid plan."""
+        plan = read_response(self.manifest)
+        receipts = self._records(plan).values()
+        failed = {(r["scenario"], r["repeat"]) for r in rows if r.get("error")}
+        done = {(r["scenario"], r["repeat"]) for r in rows if not r.get("error")}
+        pending = {(r["scenario"], r["repeat"]) for r in receipts if r["state"] != "success"}
+        if not ((failed | pending) - done) & mine:
+            raise SystemExit("no failed or interrupted run to retry in this plan")
+
     def configure(
         self,
         plan: dict,
@@ -151,6 +175,7 @@ class Journal:
         limit: int | None,
         *,
         accept_legacy=False,
+        retry_jobs=None,
     ):
         """False permits only a summary of records from before journaling was introduced."""
         if self.starts.is_symlink() or self.manifest.is_symlink():
@@ -163,6 +188,8 @@ class Journal:
             if previous["plan"] != plan:
                 raise SystemExit("batch parameters changed; continue the same plan or choose a new tag")
             self._verify_index(previous, existing)
+            if retry_jobs is not None:
+                self.require_retry(retry_jobs, existing)
             old = previous["max_starts"]
             if limit is None or limit == old:
                 return True
@@ -171,6 +198,8 @@ class Journal:
             previous["max_starts"] = limit
             config = previous
         else:
+            if retry_jobs is not None:
+                raise SystemExit("--retry-failed requires an existing journaled tag")
             if (
                 any(self.starts.iterdir())
                 or (self.directory / "attempts").exists()
