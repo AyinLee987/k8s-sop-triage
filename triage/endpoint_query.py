@@ -1,0 +1,347 @@
+"""Static checks for a narrow set of Kubernetes discovery/v1 EndpointSlice projections.
+
+No jq interpreter, replay of saved expressions or return of source text. Unknown
+filters, rebindings and transformations cannot inherit a nearby field's scope.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+
+from triage.query_review import _comparison, _linked_queries
+
+_KEY = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
+_LITERAL = re.compile(r'"(?:[^"\\]|\\.)*"')
+_ENDPOINTS = re.compile(r"\[(?:\.endpoints\[\]\??|\(\.endpoints//\[\]\)\[\])\|(\{.*\})\]")
+_IP = re.compile(r"\[\.endpoints\[\]\??\.addresses\[\]\??\.ip\]")
+_ADDRESS = re.compile(r"\[\.endpoints\[\]\??\.addresses\[\]\??\]")
+_ITEM = re.compile(r"\[(?:\.ports\[\])(\??)\|(.+)\]")
+_METADATA = re.compile(r"\.metadata\.[A-Za-z_0-9]+|\.metadata\.labels\[@\]")
+_PORT_FIELDS = {".port", ".protocol", ".name", ".appProtocol"}
+_END_FIELDS = {
+    ".conditions",
+    ".conditions.ready",
+    ".conditions.serving",
+    ".conditions.terminating",
+    ".targetRef.name",
+    ".hostname",
+    ".nodeName",
+    ".zone",
+    ".addresses",
+    "[.addresses[]]",
+    "[.addresses[]?]",
+}
+
+
+@dataclass
+class _Shape:
+    wrapped: bool
+    fields: dict
+    endpoint_key: str | None = None
+    endpoint_fields: dict | None = None
+    address_index: str | None = None
+    port_key: str | None = None
+    port_access: str | None = None
+    slice_access: str | None = None
+    slice_key: str | None = None
+    slice_number: str | None = None
+    address_key: str | None = None
+    ready_addresses: bool = False
+
+
+def _require(test):
+    if not test:
+        raise ValueError("unsupported projection")
+
+
+def _compact(expr):
+    """Hide literals without interpreting predicates. Reject arbitrary jq interpolation."""
+
+    def hide(m):
+        value = m[0]
+        if value == r'"\(.port)"':
+            return "~"
+        json.loads(value)
+        return "@"
+
+    _require(isinstance(expr, str) and 0 < len(expr) <= 4096 and not re.search(r"[@~]", expr))
+    text = _LITERAL.sub(hide, expr)
+    _require(re.fullmatch(r"[a-zA-Z0-9_@~.,:{}()|\[\]?=/ \t\r\n]+", text))
+    _require(not re.search(r"[\w.]\s+\w|/\s+/|=\s+=", text))
+    return re.sub(r"\s+", "", text)
+
+
+def _fields(obj, *, shorthand=False):
+    """Read one object constructor, including aliases, with no duplicate output keys."""
+    _require(obj.startswith("{") and obj.endswith("}"))
+    close = {"{": "}", "[": "]", "(": ")"}
+    stack, result, start = [], {}, 1
+    for pos, c in enumerate(obj[1:-1] + ",", 1):
+        if c in close:
+            stack.append(close[c])
+            _require(len(stack) <= 10)
+        elif c in "]})":
+            _require(stack and stack.pop() == c)
+        elif c == "," and not stack:
+            key, sep, value = obj[start:pos].partition(":")
+            _require(_KEY.fullmatch(key) and key not in result and (sep or shorthand))
+            result[key] = value if sep else "." + key
+            start = pos + 1
+    _require(not stack and result)
+    return result
+
+
+def _port_query(value):
+    """Return accessor mode and any reliably projected per-port number key."""
+    if value == ".ports":
+        return "plain", "port"
+    item = _ITEM.fullmatch(value)
+    _require(item)
+    view = item[2]
+    # "." denotes a number projected directly, distinct from an object key or a formatted string.
+    number = "." if view == ".port" else None
+    if view not in {".port", "~"}:
+        fields = _fields(view, shorthand=True)
+        _require(set(fields.values()) <= _PORT_FIELDS)
+        number = next((key for key, field in fields.items() if field == ".port"), None)
+    return ("optional" if item[1] else "required"), number
+
+
+def _nested(shape, obj):
+    fields = shape.endpoint_fields = _fields(obj, shorthand=True)
+    for key, value in fields.items():
+        if value in _END_FIELDS:
+            continue
+        if value in ("[.addresses[].ip]", "[.addresses[]?.ip]"):
+            _require(not shape.address_index)
+            shape.address_index = "nested"
+        else:
+            _require(not shape.port_key)
+            shape.port_access, _ = _port_query(value)
+            shape.port_key = key
+
+
+def _projection(expr):
+    text = _compact(expr)
+    wrapped = text.startswith("[")
+    if wrapped:
+        _require(text.endswith("]"))
+        text = text[1:-1]
+    prefix = re.match(r"^\.items(?:\[\]|\|\.\[\])\|", text)
+    _require(prefix)
+    body = text[prefix.end() :]
+    if body.startswith("select("):
+        condition, end, body = body[7:].partition(")|{")
+        _require(end)
+        _require(
+            condition == ".metadata.labels[@]|test(@)"
+            or all(part in {".metadata.name==@", ".metadata.labels[@]==@"} for part in condition.split("or"))
+        )
+        body = "{" + body
+    shape = _Shape(wrapped, _fields(body, shorthand=True))
+    for key, value in shape.fields.items():
+        if value == ".spec" or _METADATA.fullmatch(value):
+            continue
+        if _IP.fullmatch(value):
+            _require(not shape.address_index)
+            shape.address_index = "direct"
+        elif _ADDRESS.fullmatch(value):
+            _require(not shape.address_key)
+            shape.address_key = key
+            shape.ready_addresses = key == "ready"
+        elif re.fullmatch(r"\[\.endpoints\[\]\??\.conditions\.ready\]", value):
+            continue
+        elif match := _ENDPOINTS.fullmatch(value):
+            _require(not shape.endpoint_key)
+            shape.endpoint_key = key
+            _nested(shape, match[1])
+        else:
+            _require(not shape.slice_key)
+            shape.slice_access, shape.slice_number = _port_query(value)
+            shape.slice_key = key
+    return shape
+
+
+def _rows(shape, data):
+    rows = data["results"]
+    if shape.wrapped:
+        _require(len(rows) == 1 and isinstance(rows[0], list))
+        rows = rows[0]
+    _require(rows and len(rows) <= data["total_items_processed"])
+    _require(all(isinstance(r, dict) and r.keys() == shape.fields.keys() for r in rows))
+    return rows
+
+
+def _addresses(rows, key):
+    addresses = [r[key] for r in rows]
+    _require(all(isinstance(items, list) for items in addresses))
+    _require(all(isinstance(a, str) and a.strip() for items in addresses for a in items))
+    count = sum(map(len, addresses))
+    _require(count)
+    return count
+
+
+def _has_numbers(shape, row):
+    if not shape.slice_number:
+        return False
+    ports = row[shape.slice_key]
+    if not isinstance(ports, list) or not ports:
+        return False
+    if shape.slice_number != ".":
+        if not all(isinstance(p, dict) for p in ports):
+            return False
+        ports = [p.get(shape.slice_number) for p in ports]
+    return all(type(n) is int and 1 <= n <= 65535 for n in ports)
+
+
+def _empty_ports(shape, rows):
+    """Count only objects with exactly the requested keys and expected missing-field behavior."""
+    _require(shape.port_access in ("plain", "optional"))
+    missing = linked = 0
+    for row in rows:
+        endpoints = row[shape.endpoint_key]
+        _require(isinstance(endpoints, list))
+        for endpoint in endpoints:
+            _require(isinstance(endpoint, dict) and endpoint.keys() == shape.endpoint_fields.keys())
+            value = endpoint[shape.port_key]
+            _require(value is None if shape.port_access == "plain" else value == [])
+        missing += len(endpoints)
+        if endpoints and _has_numbers(shape, row):
+            linked += 1
+    _require(missing)
+    return {"endpoint_rows": missing, "slices_with_ports": linked}
+
+
+def _check(shape, data, category):
+    if category == "jq_index" and shape.address_index:
+        _require(re.search(r'with string "ip"\s*\Z', data["stderr"]))
+        return {
+            "issue": "address_index",
+            "access": shape.address_index,
+            "also_reads_nested_ports": bool(shape.port_key),
+        }
+    if category == "jq_iterate" and shape.port_access == "required":
+        _require(
+            not shape.address_index
+            and shape.slice_access != "required"
+            and data["stderr"].rstrip().endswith("Cannot iterate over null (null)")
+        )
+        return {"issue": "port_iteration"}
+    if category == "empty" and shape.address_index:
+        return {"issue": "untested_address"}
+    if category != "nonempty" or shape.address_index:
+        return None
+    rows = _rows(shape, data)
+    _require(not (shape.address_key and shape.endpoint_key))
+    details = {}
+    if shape.ready_addresses:
+        details["addresses_named_ready"] = _addresses(rows, "ready")
+    if shape.port_key:
+        return {
+            "issue": "port_missing",
+            "access": shape.port_access,
+            **_empty_ports(shape, rows),
+            **details,
+        }
+    return {"issue": "ready_label", **details} if details else None
+
+
+def _paired_removal(item, payload, observations):
+    """Record an exact three-character deletion only after a verified later reply."""
+    params, data = payload
+    candidates = [(row, (q, body["scope"])) for row, (q, body) in observations]
+    match = _comparison(item, (params, data["scope"]), candidates)
+    original = params["jq_expr"]
+    if not match or original.count(".ip") != 1:
+        return None
+    later, body = next(pair for row, pair in observations if row["call"] == match["call"])
+    if original.replace(".ip", "") != later["jq_expr"]:
+        return None
+    try:
+        shape = _projection(later["jq_expr"])
+        if shape.address_key is not None and shape.endpoint_key is None:
+            # A second projection of the same endpoints would need an independent consistency check.
+            _check(shape, body, "nonempty")
+            count = _addresses(_rows(shape, body), shape.address_key)
+            return {"call": match["call"], "visible_from": match["visible_from"], "addresses": count}
+    except ValueError:
+        pass
+    return None
+
+
+def assess(raw, trace):
+    """Public rows identify verified discovery/v1 queries without exposing requests or replies."""
+    observations = [
+        (row, pair)
+        for row, pair in _linked_queries(raw, trace)
+        if pair
+        and row["kind"] == "jq"
+        and pair[0]["kind"].lower() == "endpointslices"
+        and pair[1]["scope"]["api_version"] == "discovery.k8s.io/v1"
+    ]
+    rows = []
+    for item, payload in observations:
+        params, data = payload
+        row = {k: item[k] for k in ("call", "turn", "visible_from", "category")}
+        try:
+            shape = _projection(params["jq_expr"])
+            issue = _check(shape, data, item["category"])
+        except ValueError:
+            row["review"] = "unsupported"
+        else:
+            if issue:
+                row.update(review="check", **issue)
+                if issue.get("access") == "direct" and (later := _paired_removal(item, payload, observations)):
+                    row["later"] = later
+            else:
+                row["review"] = "no_finding"
+        rows.append(row)
+    return rows
+
+
+def inspect(raw, trace):
+    findings = [r for r in assess(raw, trace) if r["review"] == "check"]
+    if findings:
+        return {"version": 1, "findings": sorted(findings, key=lambda r: (r["visible_from"], r["call"]))}
+    return None
+
+
+def explain(row):
+    issue = row["issue"]
+    text = []
+    if issue == "untested_address":
+        text.append("返回列表为空，未报告地址错误。表达式仍对地址字符串取 .ip，不能确认走到了这一步。")
+    if issue == "address_index":
+        text.append("回包提示对字符串取 ip。EndpointSlice 的地址元素已经是字符串，去掉地址后的 .ip。")
+        if row["also_reads_nested_ports"]:
+            text.append("同一表达式还在端点下读端口。只修地址仍可能拿不到端口。")
+    if issue == "port_iteration":
+        text.append("回包提示遍历空值。表达式在单个端点下遍历 .ports[]，应从所属切片读取。")
+    if issue == "port_missing":
+        value = "空数组" if row["access"] == "optional" else "null"
+        text.append(f"查询有返回，但在端点下取端口，{row['endpoint_rows']} 个端点记录的该字段都是{value}。")
+        if n := row["slices_with_ports"]:
+            text.append(f"同一回包至少有 {n} 个对应切片列出了端口号，可直接核对。")
+        else:
+            text.append("应从所属切片读取端口。当前空值不能证明服务没有端口。")
+    if count := row.get("addresses_named_ready"):
+        text.append(
+            f"名为 ready 的列表共收集 {count} 个地址，没有按就绪条件筛选。请单独核对每个端点的 .conditions.ready。"
+        )
+    return "".join(text)
+
+
+def markdown(view):
+    lines = ["## EndpointSlice 地址、端口与就绪条件", ""]
+    for row in view["findings"]:
+        lines.append(
+            f"- 调用 #{row['call']} 在第 {row['turn']} 轮发出，第 {row['visible_from']} 轮可见。{explain(row)}"
+        )
+        if later := row.get("later"):
+            lines.append(
+                f"  后续调用 #{later['call']} 的表达式仅删除了 .ip，第 {later['visible_from']} 轮看到 "
+                f"{later['addresses']} 个地址。两次查询时资源状态可能不同。"
+            )
+    return "\n".join(lines)

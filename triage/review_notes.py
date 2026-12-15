@@ -9,6 +9,7 @@ from triage import (
     count_review,
     currency_timing,
     diagnosis_draft,
+    endpoint_query,
     failure_timing,
     locust_review,
     log_arguments,
@@ -30,6 +31,7 @@ from triage.frontend_failures import evidence
 RENDER = {
     "replies": reply_review.markdown,
     "queries": query_review.markdown,
+    "endpoints": endpoint_query.markdown,
     "scope": symptom_scope.markdown,
     "timing": failure_timing.markdown,
     "population": population.markdown,
@@ -58,6 +60,7 @@ def collect(raw, trace):
     return {
         "replies": reply_review.inspect(raw, trace),
         "queries": query_review.inspect(raw, trace),
+        "endpoints": endpoint_query.inspect(raw, trace),
         "scope": scope if scope["measurement"] else None,
         "timing": failure_timing.inspect(raw, trace, scope),
         "population": population.inspect(raw, trace),

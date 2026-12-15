@@ -193,18 +193,17 @@ def _read(event, call, request, message):
     row["count"] = data["count"] if kind == "table" else data["matches_found"]
     if category in ("other_stderr", "kind"):
         return row, None
-    # Never return the arguments, raw stderr, target, expressions or result rows to the caller of assess().
-    return row, (params, data["scope"])
+    return row, (params, data)
 
 
-def assess(raw, trace):
-    """One fixed-vocabulary record per successful table/jq call, in original call coordinates."""
+def _linked_queries(raw, trace):
+    """Private stream for in-process checks only. Never serialize the second item."""
     events = reviewed_events(raw, trace, {}, allow_abstain=True)
     if not events:
-        return []
+        return
     for key, expected in (("num_compactions", 0), ("num_llm_calls", trace["turns"])):
         if key in raw and (not holmes_io.valid_counter(raw[key]) or raw[key] != expected):
-            return []
+            return
     requests, replies = {}, {}
     for message in holmes_io.history(raw):
         if not isinstance(message, dict):
@@ -215,13 +214,19 @@ def assess(raw, trace):
                 requests[req["id"]] = req
         elif message.get("role") == "tool":
             replies[message["tool_call_id"]] = message
-    observations = []
     for event in events:
         if event["tool"] not in TOOLS or event["status"] != "success":
             continue
         call = raw["tool_calls"][event["call"] - 1]
         cid = call["tool_call_id"]
-        observations.append(_read(event, call, requests[cid], replies[cid]))
+        yield _read(event, call, requests[cid], replies[cid])
+
+
+def assess(raw, trace):
+    """One fixed-vocabulary record per successful table/jq call, in original call coordinates."""
+    observations = [
+        (row, (pair[0], pair[1]["scope"]) if pair else None) for row, pair in _linked_queries(raw, trace)
+    ]
     for row, keys in observations:
         if (
             keys is not None
