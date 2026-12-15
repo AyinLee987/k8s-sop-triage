@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 import time
 
 from triage.business_probe import run_once
+from .amount_monitor import publish as publish_observations
 from .lab import _write
 from .runtime import build, services
 from .upstream import CHECKOUT, FRONTEND, HERE, REVISION, _replace, copy_sources
@@ -278,6 +279,7 @@ def export(rows, out):
         _write(folder / "task.json", task)
         obj, mechanism = CASES[case]
         answers[key] = {"case": case, "object": obj, "mechanism": mechanism, **truth}
+    publish_observations(out / "tasks", private)
     _write(private / "visibility.json", visibility(rows))
     _write(private / "answers.json", {"schema": SCHEMA, "upstream": REVISION, "answers": answers})
 

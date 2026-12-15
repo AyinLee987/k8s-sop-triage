@@ -1,0 +1,43 @@
+# Laboratory replay only. Assumes one atomic textfile snapshot per target
+# and a dedicated job. Do not route these alerts to the Boutique.* webhook.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: boutique-amount-replay
+  namespace: monitoring
+spec:
+  groups:
+    - name: synthetic-amounts
+      rules:
+        - alert: SyntheticChargeQuoteMismatch
+          expr: boutique_amount_lab_checks{job="boutique-amount-lab",check="charge_quote",state="mismatch"} > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: 模拟 Charge 请求与商品报价及单次运费计算结果不符
+        - alert: SyntheticDisplayDisagreement
+          expr: boutique_amount_lab_checks{job="boutique-amount-lab",check="page_pair",state="mismatch"} > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: 模拟购物车和回执显示金额不同，须独立核验扣款
+        - alert: SyntheticDisplayQuoteMismatch
+          expr: boutique_amount_lab_checks{job="boutique-amount-lab",check=~"cart_quote|receipt_quote",state="mismatch"} > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: 模拟购物车或回执展示偏离报价，两页一致也可能有误
+        - alert: SyntheticOrderTermsMismatch
+          expr: boutique_amount_lab_checks{job="boutique-amount-lab",check="order_terms",state="mismatch"} > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: 模拟订单明细与商品或运费报价不符
+        - alert: SyntheticAmountReplayInconclusive
+          expr: |
+            (boutique_amount_lab_complete{job="boutique-amount-lab"} == 0)
+            or absent(boutique_amount_lab_complete{job="boutique-amount-lab"})
+          labels:
+            severity: warning
+          annotations:
+            summary: 实验对账快照缺失或不完整，未能验证所有订单
