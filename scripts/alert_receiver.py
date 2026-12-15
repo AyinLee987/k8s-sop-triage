@@ -11,8 +11,8 @@ the route "holmes-triage" (monitoring/kps-values.yaml: the Online Boutique user-
      --daily-cap ran today, UTC). The incident stays open while any of its alerts is firing, and until --quiet seconds
      after the last of them resolved (Alertmanager's endsAt). A new alert while it is open - including the same alert
      firing again after a short gap - is attached to it and starts nothing; so is any alert while an investigation
-     runs. Each notification carries the whole state of its Alertmanager group, so an alert of the incident that is
-     no longer in it as firing counts as resolved.
+     runs. Ignore replays of explicitly resolved keys. Each remaining notification carries the whole state of its
+     Alertmanager group, so an alert of the incident that is no longer in it as firing counts as resolved.
   3. The investigation: what users saw in the last 150 s, from the frontend's logs with the read-only account
      (triage.remediate.observe, as the fourth bank measures it before its question); the fourth bank's prompt with
      the alerts in place of the user's complaint; POST to HolmesGPT's /api/chat with holmes/prompts/system-v3.md as
@@ -108,6 +108,7 @@ class Gate:
         self.clock = clock
         self.lock = threading.RLock()  # Receiver journals offer/finish while holding the same lock.
         self.seen: dict[str, str] = {}      # alert key -> incident it belongs to
+        self.resolved_keys: set[str] = set()  # explicit resolutions only, including those received before a firing
         self.incident: str | None = None    # the latest incident (open or closed, see _open)
         self.firing: set[str] = set()       # keys of the incident's alerts that are firing
         self.last_resolved: float | None = None
@@ -149,6 +150,16 @@ class Gate:
         with self.lock:
             now = self.clock()
             self._count_day(now)
+            # A replay is not a current group snapshot. Passing an empty group to _track would
+            # retire unrelated live alerts. A new startsAt, even on the same fingerprint, is fresh.
+            alerts = [a for a in alerts if alert_key(a) not in self.resolved_keys]
+            resolved = [a for a in resolved or [] if alert_key(a) not in self.resolved_keys]
+            if not alerts and not resolved:
+                return "skip", "no current Boutique alert", []
+            ended = {alert_key(a) for a in resolved}
+            if any(alert_key(a) in ended for a in alerts):
+                raise ValueError("conflicting states for one alert key")
+            self.resolved_keys.update(ended)
             was_open = self._open(now)
             new = [alert_key(a) for a in alerts if alert_key(a) not in self.seen]
             if new and not was_open:
@@ -168,11 +179,11 @@ class Gate:
                 self.running = incident
                 self.reserved_at = now
                 self.today += 1
-                self._track(alerts, resolved or [], now)
+                self._track(alerts, resolved, now)
                 return "start", incident, new
             if new:
                 self.seen.update({k: self.incident for k in new})
-            self._track(alerts, resolved or [], now)
+            self._track(alerts, resolved, now)
             if not alerts:
                 return "skip", "no firing Boutique alert", []
             if new:
@@ -197,7 +208,17 @@ class Gate:
                     raise ValueError("invalid alert keys in events.jsonl")
                 if kind == "start" and (not isinstance(inc, str) or not inc or not keys or t is None):
                     raise ValueError("invalid start in events.jsonl, cannot safely restore the daily cap")
+                if kind == "resolved":
+                    # Older receivers recorded a group snapshot even for a replay of a past
+                    # incident's resolution. Any accompanying firing already has a start/skip row.
+                    if keys and self.resolved_keys.issuperset(keys):
+                        continue
+                    self.resolved_keys.update(keys)
                 if kind in ("start", "skip"):
+                    ended = ev.get("resolved_keys", [])
+                    if not isinstance(ended, list) or any(not isinstance(k, str) for k in ended):
+                        raise ValueError("invalid resolved keys in events.jsonl")
+                    self.resolved_keys.update(ended)
                     for k in ev.get("keys") or []:
                         self.seen[k] = inc or self.incident or "?"
                 if kind == "start" and t is not None:
@@ -209,7 +230,8 @@ class Gate:
                     self.last_incident, self.last_end = inc, t
                 if "firing" in ev and self.incident is not None:
                     before = self.firing
-                    self.firing = {k for k in ev["firing"] if self.seen.get(k) == self.incident}
+                    self.firing = {k for k in ev["firing"]
+                                   if self.seen.get(k) == self.incident and k not in self.resolved_keys}
                     if "last_resolved" in ev:
                         self.last_resolved = ev["last_resolved"]
                     elif before - self.firing:
@@ -434,14 +456,22 @@ class Receiver:
                 raise OSError("receiver journal unavailable")
             decision, info, keys = self.gate.offer(alerts, resolved)
             state = {"firing": sorted(self.gate.firing), "last_resolved": self.gate.last_resolved}
+            # A crash can leave only the first row of a mixed notification. Persist the ended
+            # identities next to its firing snapshot before emitting the human-readable detail.
+            if alerts and resolved:
+                state["resolved_keys"] = [alert_key(a) for a in resolved]
             try:
                 if decision == "start":
+                    # Use the gate's admitted keys for both the journal and the worker prompt.
+                    admitted = set(keys)
+                    alerts = [a for a in alerts if alert_key(a) in admitted]
                     self.log("start", time=utc(self.gate.reserved_at), incident=info, alerts=alert_names(alerts),
                              keys=keys, **state)
                 elif alerts:
                     self.log("skip", reason=info, alerts=alert_names(alerts), keys=keys,
                              incident=self.gate.incident, **state)
                 if resolved:
+                    state.pop("resolved_keys", None)
                     self.log("resolved", alerts=alert_names(resolved), keys=[alert_key(a) for a in resolved],
                              ended=[a.get("endsAt") for a in resolved], **state)
             except OSError:

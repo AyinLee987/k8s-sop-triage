@@ -294,6 +294,139 @@ def test_replay_resolved_missing_from_group_and_unrelated_alerts(tmp_path):
     assert ar.parse_ts("2026-12-09T11:00:00.500+08:00") == ar.parse_ts("2026-12-09T03:00:00Z") + 0.5
 
 
+def test_old_firing_replay_does_not_reopen_a_resolved_incident(tmp_path):
+    clock = Clock()
+    rec = receiver(tmp_path, clock, quiet=900)
+    old = alert(start=ar.utc(clock.t))
+    assert rec.handle({"alerts": [old]}, inline=True)[0] == "start"
+    clock.t += 60
+    rec.handle({"alerts": [resolved(old, ar.utc(clock.t))]}, inline=True)
+    before = rec.gate.status()
+    clock.t += 30
+    rec = receiver(tmp_path, clock, quiet=900)
+    assert rec.handle({"alerts": [old]}, inline=True)[0] == "skip"
+    assert rec.gate.status() == before
+    clock.t += 1110
+    rec = receiver(tmp_path, clock, quiet=900)
+    assert rec.gate.status()["incident"] is None
+    # A later episode of the same fingerprint still qualifies for investigation.
+    fresh = alert(start=ar.utc(clock.t))
+    assert rec.handle({"alerts": [fresh]}, inline=True)[0] == "start"
+    assert rec.gate.today == 2 and rec.gate.firing == {ar.alert_key(fresh)}
+
+
+def test_old_resolution_cannot_close_an_unrelated_live_incident(tmp_path):
+    clock = Clock()
+    rec = receiver(tmp_path, clock, quiet=900)
+    old = alert(start=ar.utc(clock.t))
+    rec.handle({"alerts": [old]}, inline=True)
+    clock.t += 60
+    done = resolved(old, ar.utc(clock.t))
+    rec.handle({"alerts": [done]}, inline=True)
+    clock.t += 1140
+    live = alert(fp="live", start=ar.utc(clock.t))
+    decision, incident = rec.handle({"alerts": [live]}, inline=True)
+    assert decision == "start"
+    clock.t += 60
+    rec = receiver(tmp_path, clock, quiet=900)
+    assert rec.handle({"alerts": [done]}, inline=True)[0] == "skip"
+    assert rec.gate.firing == {ar.alert_key(live)} and rec.gate.last_resolved is None
+    clock.t += 1140
+    rec = receiver(tmp_path, clock, quiet=900)
+    another = alert(fp="new", start=ar.utc(clock.t))
+    assert rec.handle({"alerts": [live, another]}, inline=True)[0] == "skip"
+    assert rec.gate.seen[ar.alert_key(another)] == incident
+    assert rec.gate.today == 2 and len(rec.gate.firing) == 2
+
+
+def test_legacy_replay_snapshots_cannot_resurrect_or_clear_keys_on_restart():
+    clock = Clock()
+    # Simulated rows from an older receiver, which updated firing even on a pure replay.
+    def row(offset, kind, incident, keys, firing):
+        return dict(time=ar.utc(clock.t + offset), event=kind, incident=incident, keys=keys, firing=firing)
+
+    first = [row(0, "start", "one", ["a"], ["a"]),
+             row(60, "resolved", None, ["a"], []),
+             row(90, "skip", "one", [], ["a"])]
+    gate = ar.Gate(900, 2, clock)
+    gate.restore(first)
+    assert not gate.firing and gate.last_resolved == clock.t + 60
+    gate = ar.Gate(900, 2, clock)
+    gate.restore(first + [row(1200, "start", "two", ["b"], ["b"]),
+                          row(1260, "resolved", None, ["a"], [])])
+    assert gate.firing == {"b"} and gate.last_resolved is None
+    assert gate.today == 2 and gate.seen == {"a": "one", "b": "two"}
+
+
+def test_mixed_replay_forwards_only_current_signals(tmp_path):
+    prompts = []
+
+    def chat(prompt, _system):
+        prompts.append(prompt)
+        return {"analysis": ANSWER}
+
+    clock = Clock()
+    rec = receiver(tmp_path, clock, chat)
+    old = alert(start=ar.utc(clock.t))
+    old["annotations"]["summary"] = "retired-signal"
+    # The very first notification for this key can be a resolution.
+    rec.handle({"alerts": [resolved(old, ar.utc(clock.t))]}, inline=True)
+    clock.t += 1
+    rec = receiver(tmp_path, clock, chat)
+    fresh = alert("BoutiqueCheckoutSlow", "fresh", ar.utc(clock.t))
+    decision, incident = rec.handle({"alerts": [old, fresh]}, inline=True)
+    assert decision == "start" and incident.endswith("-BoutiqueCheckoutSlow")
+    assert len(prompts) == 1 and "retired-signal" not in prompts[0] and "BoutiqueCheckoutSlow" in prompts[0]
+    data = json.loads((tmp_path / incident / "incident.json").read_bytes())
+    assert [a["fingerprint"] for a in data["alerts"]] == ["fresh"]
+    assert "retired-signal" not in (tmp_path / incident / "report.md").read_text(encoding="utf8")
+    start, = [e for e in rec.events_since() if e["event"] == "start"]
+    assert start["alerts"] == ["BoutiqueCheckoutSlow"] and start["keys"] == [ar.alert_key(fresh)]
+    assert rec.gate.today == 1 and rec.gate.firing == {ar.alert_key(fresh)}
+    # Keep a real resolution even if the rest of the group is a stale firing.
+    clock.t += 60
+    rec.handle({"alerts": [old, resolved(fresh, ar.utc(clock.t))]}, inline=True)
+    assert not rec.gate.firing and rec.gate.last_resolved == clock.t
+
+
+def test_first_resolution_after_implicit_absence_is_a_real_group_snapshot(tmp_path):
+    clock = Clock()
+    rec = receiver(tmp_path, clock)
+    a, b = alert(start=ar.utc(clock.t)), alert(fp="b", start=ar.utc(clock.t))
+    rec.handle({"alerts": [a, b]}, inline=True)
+    rec.handle({"alerts": [a]}, inline=True)
+    assert rec.gate.firing == {ar.alert_key(a)}
+    rec = receiver(tmp_path, clock)
+    clock.t += 60
+    rec.handle({"alerts": [resolved(b, ar.utc(clock.t))]}, inline=True)
+    assert not rec.gate.firing and rec.gate.last_resolved == clock.t
+
+
+def test_daily_cap_skip_is_not_a_resolution_and_replay_does_not_spend_tomorrows_slot(tmp_path):
+    clock = Clock()
+    rec = receiver(tmp_path, clock, cap=1)
+    old = alert(start=ar.utc(clock.t))
+    rec.handle({"alerts": [old]}, inline=True)
+    rec.handle({"alerts": [resolved(old, ar.utc(clock.t))]}, inline=True)
+    waiting = alert(fp="waiting", start=ar.utc(clock.t))
+    assert "daily cap" in rec.handle({"alerts": [old, waiting]}, inline=True)[1]
+    clock.t += 86400
+    rec = receiver(tmp_path, clock, cap=1)
+    assert rec.handle({"alerts": [old]}, inline=True)[0] == "skip" and rec.gate.today == 0
+    assert rec.handle({"alerts": [waiting]}, inline=True)[0] == "start"
+    assert rec.gate.today == 1
+
+
+def test_one_key_cannot_be_both_firing_and_resolved_in_a_notification(tmp_path):
+    clock = Clock()
+    rec = receiver(tmp_path, clock)
+    a = alert(start=ar.utc(clock.t))
+    with pytest.raises(ValueError, match="conflicting states"):
+        rec.handle({"alerts": [a, resolved(a, ar.utc(clock.t))]}, inline=True)
+    assert rec.gate.today == 0 and not rec.events_since()
+    assert rec.handle({"alerts": [a]}, inline=True)[0] == "start"
+
+
 def test_same_second_different_incidents_cannot_overwrite_and_budget_survives_restart(tmp_path):
     clock = Clock()
     rec = receiver(tmp_path, clock, cap=2)
@@ -491,3 +624,29 @@ def test_start_timestamp_and_cap_use_same_utc_day(tmp_path, monkeypatch):
     rec.handle({"alerts": [alert()]}, inline=True)
     assert rec.events_since()[0]["time"] == "2026-12-09T23:59:59Z"
     assert rec.gate.status()["today"] == receiver(tmp_path, clock, cap=1).gate.status()["today"] == 0
+
+
+@pytest.mark.parametrize("started", [True, False])
+def test_mixed_notification_first_durable_row_preserves_resolved_identities(tmp_path, monkeypatch, started):
+    clock = Clock()
+    rec = receiver(tmp_path, clock)
+    old, active = alert(fp="old"), alert(fp="active")
+    if started:
+        rec.handle({"alerts": [old]}, inline=True)
+    write = rec.log
+
+    def stop_between_rows(kind, **fields):
+        if kind == "resolved":
+            raise OSError("crash before second row")
+        write(kind, **fields)
+
+    monkeypatch.setattr(rec, "log", stop_between_rows)
+    with pytest.raises(OSError, match="crash"):
+        rec.handle({"alerts": [active, resolved(old, ar.utc(clock.t))]}, inline=True)
+    last = rec.events_since()[-1]
+    assert last["event"] == ("skip" if started else "start")
+    assert last["resolved_keys"] == [ar.alert_key(old)]
+    restored = receiver(tmp_path, clock)
+    assert restored.handle({"alerts": [old]}, inline=True)[0] == "skip"
+    assert restored.gate.firing == {ar.alert_key(active)}
+    assert restored.gate.today == 1
