@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from scripts.pod_metrics import table
+from scripts.trajectory_cost import FILES
 from scripts.trajectory_review import prepare, reconcile, sources
 from triage.reviewer import candidate, markdown, packet, propose, validate
 from triage.trajectory import parse_report, review
@@ -14,10 +16,50 @@ from triage.trajectory import parse_report, review
 ROOT = Path(__file__).resolve().parents[1]
 LEARN = ROOT / "results/holmes_batch/v4-learn-S0"
 SECRET = "private-value-should-not-survive"
+POD = "cartservice-abcdef-12345"
 
 
 def record(name="FL04-r2"):
     return json.loads((LEARN / f"{name}.json").read_bytes())
+
+
+def metric(hit=9, *, window=15, requested=15, age=3600, namespace="boutique", pod=POD):
+    """Render made-up counters with the actual local table formatter, without scraping."""
+    def sample(periods, throttled, stamp):
+        return {pod: {
+            "container_cpu_cfs_periods_total": (periods, stamp),
+            "container_cpu_cfs_throttled_periods_total": (throttled, stamp),
+        }}
+
+    pods = [{"name": pod, "age_s": age, "cpu_limit_m": 500, "mem_limit_mi": 256}]
+    body = table(pods, sample(10, 2, 1000), sample(20, hit + 2, 1000 + window * 1000), window)
+    args = {} if requested is None else {"window_seconds": requested}
+    return "boutique_pod_metrics", args, f"命名空间 {namespace} 各 Pod 的资源指标\n\n{body}"
+
+
+def sidecar_log(body="collector busy", **changes):
+    params = {"namespace": "boutique", "pod_name": POD, "container_name": "log-shipper", "start_time": -60}
+    return "fetch_pod_logs", {**params, **changes}, body
+
+
+def sidecar_record(*steps, **changes):
+    """Independent positive control shared by the local and isolated review protocol tests."""
+    messages, calls = [], []
+    for idx, (tool, params, body) in enumerate(steps or (metric(), sidecar_log()), 1):
+        cid = f"synthetic-{idx}"
+        req = {"id": cid, "function": {"name": tool, "arguments": json.dumps(params)}}
+        messages.append({"role": "assistant", "tool_calls": [req]})
+        messages.append({"role": "tool", "name": tool, "tool_call_id": cid, "content": body})
+        calls.append({"tool_name": tool, "tool_call_id": cid, "result": {"status": "success"}})
+    root = {"object": "cartservice", "mechanism": "cpu", "role": "secondary", "confidence": "medium",
+            "cause": "边车被限流导致应用延迟", "alternatives": ["Pod 级聚合无法区分具体容器"]}
+    answer = json.dumps({"root_causes": [
+        {"object": "shippingservice", "mechanism": "app"},
+        {**root, **changes},
+        {"object": "currencyservice", "mechanism": "network"},
+    ]}, ensure_ascii=False)
+    messages.append({"role": "assistant", "content": answer})
+    return {"messages": messages, "tool_calls": calls, "result": answer}
 
 
 def trace():
@@ -115,14 +157,14 @@ def test_invalid_last_json_is_never_replaced_by_an_earlier_draft():
     assert review({"record_only": True})["state"] == "record_only"
 
 
-def test_learning_traces_use_actual_calls_only_and_leave_original_intact():
-    raw = record()
+def test_review_uses_actual_calls_only_and_leaves_original_intact():
+    raw = sidecar_record(metric(), metric(window=45, requested=45), sidecar_log())
     saved = copy.deepcopy(raw)
     task = packet(review(raw), "ticket")
     changes = propose(task)
     assert len(changes["edits"]) == 1
     edit = changes["edits"][0]
-    assert edit["decision"] == "qualify" and edit["calls"] == [6, 7, 14, 33]
+    assert edit["decision"] == "qualify" and edit["calls"] == [1, 2, 3]
     report = candidate(raw, task, changes)
     assert raw == saved
     assert report["state"] == "proposed"
@@ -131,12 +173,13 @@ def test_learning_traces_use_actual_calls_only_and_leave_original_intact():
     assert len(before) == len(after) == 3
     assert before[0] == after[0] and before[2] == after[2]
     assert after[1]["mechanism"] == "unknown" and after[1]["confidence"] == "low"
-    assert task["trace"]["events"][32]["window_s"] == 45
+    assert task["trace"]["events"][1]["window_s"] == 45
+    assert [m["throttled_periods"] for m in after[1]["observed_pod_limits"]] == [9, 9]
 
 
 @pytest.mark.parametrize("change", ["stale", "unrelated", "duplicate", "unknown", "unbound", "empty", "bool"])
 def test_reviewer_cannot_invent_causes_or_evidence(change):
-    task = packet(review(record()), "ticket")
+    task = packet(review(sidecar_record()), "ticket")
     reply = propose(task)
     edit = reply["edits"][0]
     if change == "stale":
@@ -203,12 +246,18 @@ def test_reopening_one_exclusion_does_not_erase_neighbors():
     assert report["root_causes"] == parse_report(raw)["root_causes"]
 
 
-def test_learn_and_alert_ingestion():
-    views = [review(json.loads(p.read_bytes())) for p in LEARN.glob("FL??-r?.json")]
+def test_learn_ingestion():
+    views = [review(json.loads((LEARN / name).read_bytes())) for name in FILES]
     assert len(views) == 24 and sum(v["turns"] for v in views) == 475
     assert sum(len(v["events"]) for v in views) == 898
     flags = Counter(f["code"] for v in views for f in v["findings"])
     assert not flags["incomplete_trace"] and flags["malformed_report"] == 2
+    measurements = [e for v in views for e in v["events"] if e["tool"] == "boutique_pod_metrics"]
+    assert len(measurements) == 36 and all(e["pod_cpu"] and e["window_s"] for e in measurements)
+    assert all(f["action"] == "check" for v in views for f in v["findings"] if f["code"] == "pod_container_scope")
+
+
+def test_alert_ingestion():
     incident = ROOT / "results/alert_triage/sop-lab-3/20261209-015248-BoutiqueSlowRequests/incident.json"
     alert = review(json.loads(incident.read_bytes()))
     assert len(alert["events"]) == 36 and alert["state"] == "review"
@@ -216,7 +265,7 @@ def test_learn_and_alert_ingestion():
 
 def test_cli_blinding_and_local_reconciliation(tmp_path):
     src, out, replies = tmp_path / "FL04-r2.json", tmp_path / "out", tmp_path / "replies"
-    src.write_bytes((LEARN / src.name).read_bytes())
+    src.write_text(json.dumps(sidecar_record()), encoding="utf8")
     replies.mkdir()
     assert prepare(src, out)["runs"] == 1
     with pytest.raises(FileExistsError):
@@ -359,40 +408,108 @@ def revise_answer(raw, change):
         "log-shipper 被限流可能导致阻塞",
         "尚未排除边车被限流导致的等待",
         "我们检查了边车和 Pod 级指标，无法确认是谁被限流",
+        "边车运行正常，主容器被限流导致请求变慢",
+        "“边车被限流拖慢业务”这一结论有误，限流的是主容器",
+        "也许边车被限流拖慢业务，仍需核实",
+        "边车被限流导致应用延迟的说法有误",
     ],
 )
 def test_denials_and_tentative_attributions_are_not_editable(cause):
-    raw = record()
-    revise_answer(raw, lambda a: a["root_causes"][1].update(cause=cause))
+    raw = sidecar_record(cause=cause)
     task = packet(review(raw), "ticket")
     assert not propose(task)["edits"]
     assert all(f["action"] == "check" for f in task["trace"]["findings"])
 
 
-@pytest.mark.parametrize("target", ["cartservice, paymentservice", "boutique/Pod/cartservice-not-this-pod"])
+@pytest.mark.parametrize("target", [
+    "cartservice, paymentservice", "boutique/Pod/cartservice-not-this-pod", f"staging/Pod/{POD}",
+])
 def test_never_replace_multi_service_claim_or_join_different_pods(target):
-    raw = record()
-    revise_answer(raw, lambda a: a["root_causes"][1].update(object=target))
+    raw = sidecar_record(object=target)
     assert not propose(packet(review(raw), "ticket"))["edits"]
 
 
 @pytest.mark.parametrize("field", ["namespace", "pod_name", "start_time"])
 def test_relevant_activity_must_be_from_same_pod_and_adequate_window(field):
-    raw = record()
-    ids = {raw["tool_calls"][n - 1]["tool_call_id"] for n in (7, 14)}
-    for msg in raw["messages"]:
-        for req in msg.get("tool_calls") or []:
-            if req["id"] in ids:
-                args = json.loads(req["function"]["arguments"])
-                args[field] = {"namespace": "other", "pod_name": "cartservice-replica", "start_time": "-1"}[
-                    field
-                ]
-                req["function"]["arguments"] = json.dumps(args)
+    changed = {"namespace": "other", "pod_name": "cartservice-replica", "start_time": "-1"}[field]
+    raw = sidecar_record(metric(), sidecar_log(**{field: changed}))
     assert not propose(packet(review(raw), "ticket"))["edits"]
 
 
+def assert_scope_check(raw):
+    task = packet(review(raw), "ticket")
+    findings = [f for f in task["trace"]["findings"] if f["code"] == "pod_container_scope"]
+    assert len(findings) == 1 and findings[0]["action"] == "check"
+    reply = propose(task)
+    assert reply["edits"] == []
+    assert candidate(raw, task, reply)["state"] == "unchanged"
+    return task["trace"]
+
+
+@pytest.mark.parametrize("cause", [
+    "边车被限流拖慢业务", "log-shipper 被 CPU 限流，进而拖慢业务请求。", "sidecar 被限流导致应用延迟",
+])
+def test_only_direct_attribution_with_actual_container_uncertainty(cause):
+    good = sidecar_record(cause=cause, object=f"boutique/Pod/{POD}")
+    assert propose(packet(review(good), "ticket"))["edits"]
+    assert_scope_check(sidecar_record(cause=cause, alternatives=["Pod 级指标缺少历史基线"]))
+    assert_scope_check(sidecar_record(cause=cause, alternatives=["Pod 聚合无法区分网络和应用"]))
+    assert_scope_check(sidecar_record(cause=cause, confidence="low"))
+
+
+@pytest.mark.parametrize("log", [
+    sidecar_log(container_name=None), sidecar_log(container_name="server"), sidecar_log(container="server"),
+    sidecar_log(all_containers=True), sidecar_log(previous=True), sidecar_log(filter="collector busy"),
+    sidecar_log("collector busy=false"), sidecar_log("not collector busy"),
+    sidecar_log('{"message":"collector busy","container":"app"}'),
+    sidecar_log("collector busy\ncollector busy: false"),
+])
+def test_mixed_or_negated_busy_signal_cannot_bind_a_sidecar(log):
+    assert_scope_check(sidecar_record(metric(), log))
+
+
+@pytest.mark.parametrize("requested,actual", [(15, 27), (1, 10), (None, 15)])
+def test_use_visible_sampling_window_and_followup_direction(requested, actual):
+    stats = metric(window=actual, requested=requested)
+    short = assert_scope_check(sidecar_record(stats, sidecar_log(start_time=1 - actual)))
+    assert short["events"][0]["window_s"] == actual
+    assert short["events"][0]["requested_window_s"] == requested
+    log = sidecar_log('{"message":"collector busy"}', start_time=-actual)
+    assert propose(packet(review(sidecar_record(stats, log)), "ticket"))["edits"]
+    assert_scope_check(sidecar_record(log, stats))
+    assert_scope_check(sidecar_record(stats, sidecar_log("unrelated"), log))
+
+
+@pytest.mark.parametrize("later", [
+    metric(age=300), metric(age=None), metric(hit=0), metric(pod="cartservice-other"),
+    metric(age=60, hit=0), metric(hit=19),
+])
+def test_all_visible_samples_include_counterevidence_and_possible_replacement(later):
+    result = assert_scope_check(sidecar_record(metric(), later, sidecar_log()))
+    assert result["findings"][0]["calls"] == [1, 2]
+
+
+def test_do_not_carry_a_header_or_namespace_to_another_table():
+    tool, args, good = metric()
+    row = next(line for line in good.splitlines() if line.startswith(f"| {POD} "))
+    other = row.replace(POD, "cartservice-other")
+    for body in (
+        good.replace("90%（9/10）", "0%（9/10）"),
+        good.replace("被限流周期占比(窗口)", "被限流周期占比(启动以来)"),
+        good.replace("窗口 = 最近约", "未知间隔"),
+        good.replace(row, row + "\n" + other.replace("90%（9/10）", "-")),
+        good.replace(row, row + "\n" + row),
+        good.replace(row, "-") + "\n| 任务 | 状态 | 延迟 | 上限 | 进度 |\n" + row,
+        good + "\n" + metric(namespace="elsewhere")[2],
+        metric(namespace="elsewhere")[2],
+    ):
+        assert_scope_check(sidecar_record((tool, args, body), sidecar_log()))
+    old = good.replace("窗口 = 最近约", "说明：窗口 = 最近约").replace(" 秒。", " 秒；")
+    assert propose(packet(review(sidecar_record((tool, args, old), sidecar_log())), "ticket"))["edits"]
+
+
 def test_contradictory_or_blank_last_decision_cannot_reuse_old_diagnosis():
-    raw = record()
+    raw = sidecar_record()
     raw["messages"][-1]["content"] = '{"root_causes":[]}'
     assert review(raw)["state"] == "abstain"
     raw["messages"][-1]["content"] = ""

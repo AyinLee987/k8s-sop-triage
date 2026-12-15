@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from test_trajectory_review import sidecar_record
 
 from scripts import review_worker as worker
 from scripts.trajectory_review import prepare, reconcile
@@ -14,7 +15,11 @@ SOURCE = Path(__file__).resolve().parents[1] / "results/holmes_batch/v4-learn-S0
 
 
 def setup_run(tmp_path, name):
-    src = SOURCE / f"{name}.json"
+    if name == "synthetic":
+        src = tmp_path / "FL04-r2.json"
+        src.write_text(json.dumps(sidecar_record()), encoding="utf8")
+    else:
+        src = SOURCE / f"{name}.json"
     batch, replies = tmp_path / "review", tmp_path / "responses"
     prepare(src, batch)
     (path,) = (batch / "packets").iterdir()
@@ -22,7 +27,7 @@ def setup_run(tmp_path, name):
 
 
 def test_noninteractive_review_uses_stdin_and_no_api_keys(tmp_path, monkeypatch):
-    src, batch, replies, path = setup_run(tmp_path, "FL04-r2")
+    src, batch, replies, path = setup_run(tmp_path, "synthetic")
     calls = []
 
     def fake(cmd, **kw):
@@ -60,7 +65,7 @@ def test_abstain_check_only_and_no_flags_are_free(name, tmp_path, monkeypatch):
 
 
 def test_timeout_reserves_once_and_corrupt_packet_does_not_call(tmp_path, monkeypatch):
-    _, _, replies, path = setup_run(tmp_path, "FL04-r2")
+    _, _, replies, path = setup_run(tmp_path, "synthetic")
     calls = []
 
     def timeout(*_):

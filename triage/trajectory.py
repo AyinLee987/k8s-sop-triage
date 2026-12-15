@@ -112,26 +112,47 @@ def parse_report(record):
 
 
 def _metrics(content, pod_ids):
-    """Read only the agent-visible, per-pod window numerator and denominator."""
+    """Read one contiguous Pod table. Never inherit its header or namespace across another table."""
+    text = _log_body(content)
+    if re.findall(r"(?m)^命名空间 (\S+) 各 Pod 的资源指标\s*$", text) != ["boutique"]:
+        return []
+    table = text.split("命名空间 boutique 各 Pod 的资源指标", 1)[1].strip().splitlines()
+    if len(table) < 3 or not table[0].startswith("|"):
+        return []
+    header = [v.strip() for v in table[0].strip("|").split("|")]
+    if (
+        len(header) != 10 or header[:2] != ["Pod", "已运行"]
+        or header[4:6] != ["被限流周期占比(窗口)", "被限流周期占比(启动以来)"]
+        or not re.fullmatch(r"(?:\|---){10}\|", table[1])
+    ):
+        return []
     rows = []
-    header = False
-    for line in content.splitlines():
+    for line in table[2:]:
         if not line.startswith("|"):
-            continue
+            break
         cells = [v.strip() for v in line.strip().strip("|").split("|")]
-        if len(cells) < 5:
-            continue
-        if cells[0] == "Pod":
-            header = cells[4] == "被限流周期占比(窗口)"
-            continue
+        if len(cells) != len(header) or not re.fullmatch(r"[a-z0-9.-]{1,253}", cells[0]):
+            return []
         svc = services(cells[0])
-        match = re.fullmatch(r"\d+(?:\.\d+)?%\s*[（(](\d{1,12})/(\d{1,12})[）)]", cells[4])
-        if header and len(svc) == 1 and match and re.fullmatch(r"[a-z0-9.-]{1,253}", cells[0]):
-            hit, total = map(int, match.groups())
-            if 0 <= hit <= total and total:
-                ns = "boutique" if "命名空间 boutique 各 Pod 的资源指标" in content else None
-                target = pod_ids.setdefault((ns, cells[0]), len(pod_ids) + 1)
-                rows.append({"service": svc[0], "target": target, "throttled_periods": hit, "periods": total})
+        if len(svc) != 1:
+            continue
+        match = re.fullmatch(r"(\d{1,3})%\s*[（(](\d{1,12})/(\d{1,12})[）)]", cells[4])
+        if not match:
+            if cells[4] != "-":
+                return []
+            # A missing replica reading is not evidence for a single Pod.
+            hit = total = None
+        else:
+            percent, hit, total = map(int, match.groups())
+            if not total or hit > total or percent != round(100 * hit / total):
+                return []
+        age = re.fullmatch(r"(\d{1,7}) 分钟|(\d{1,5}\.\d) 小时", cells[1])
+        age_s = None
+        if age:
+            age_s = int(age[1]) * 60 if age[1] else round(float(age[2]) * 3600)
+        target = pod_ids.setdefault(("boutique", cells[0]), len(pod_ids) + 1)
+        rows.append({"service": svc[0], "target": target, "age_s_approx": age_s,
+                     "throttled_periods": hit, "periods": total})
     return rows
 
 
@@ -186,10 +207,37 @@ def _log_body(content):
     return body
 
 
+def _busy_sidecar(params, lines):
+    """A substring in a mixed Pod log, query footer or a negative status is insufficient."""
+    selectors = [params[k] for k in ("container_name", "container") if params.get(k) not in ("", None)]
+    if not selectors or any(name != "log-shipper" for name in selectors):
+        return False
+    if any(params.get(k) for k in ("previous", "previous_logs", "all_containers")):
+        return False
+    for line in lines.splitlines():
+        if "collector busy" not in line.lower():
+            continue
+        msg = line.strip()
+        if msg.startswith("{"):
+            try:
+                item = _dict(json.loads(msg, object_pairs_hook=_unique_fields))
+            except (ValueError, RecursionError):
+                return False
+            if any(item.get(k, "log-shipper") != "log-shipper" for k in ("container_name", "container")):
+                return False
+            msg = item.get("message", item.get("msg"))
+        if not isinstance(msg, str) or msg.strip().lower() != "collector busy":
+            return False
+    return True
+
+
 def _features(event, params, content, pod_ids):
     if event["tool"] == "boutique_pod_metrics":
-        event["window_s"] = _integer(params.get("window_seconds"), 1, 86400)
+        event["requested_window_s"] = _integer(params.get("window_seconds"), 1, 86400)
         if event["status"] == "success":
+            # The command clamps the supplied value and can wait for two extra scrapes.
+            spans = re.findall(r"(?m)^(?:说明：)?窗口 = 最近约 (\d{1,5}) 秒[；。]", _log_body(content))
+            event["window_s"] = _integer(spans[0], 1, 86400) if len(spans) == 1 else None
             event["pod_cpu"] = _metrics(content, pod_ids)
     if event["tool"] == "fetch_pod_logs":
         body = _log_body(content)
@@ -218,6 +266,8 @@ def _features(event, params, content, pod_ids):
             if not lines.strip():
                 event["missing_log_body"] = True
             event["signals"] = log_signals(lines)
+            if "collector_busy" in event["signals"]:
+                event["sidecar_log"] = _busy_sidecar(params, lines)
 
 
 def normalize(record, pod_ids=None):
@@ -358,20 +408,64 @@ def _covered(event, scope):
 
 
 def _has_sidecar_attribution(reason):
-    # Treat uncertain and negated assertions as check-only. The affirmative
-    # vocabulary is intentionally small. A busy collector alone proves nothing.
-    if re.search(
-        r"未|无证|不|难以|可能|尚|待核|无法|没有|缺乏|非|否认|排除|假设|如果|若|存疑|疑似|推测|或许|假如|并无|并没|[?？]",
-        reason.replace("跟不上", "积压"),
-    ):
-        return False
+    # Bind the subject and predicate in a single affirmative assertion. Do not search across
+    # a quotation, qualifier, negation or second subject, even when it includes the same words.
     return bool(
-        re.search(
-            r"(?:log-shipper|sidecar|边车).{0,90}(?:被限流|限流导致).{0,150}(?:拖慢|阻塞|导致)",
-            reason,
+        re.fullmatch(
+            r"(?:log-shipper|sidecar|边车)(?:容器)?\s*被\s*(?:CPU\s*)?限流\s*[,，]?\s*(?:从而|进而)?"
+            r"(?:(?:拖慢|阻塞)(?:应用|业务|用户|服务|下单|请求){1,3}"
+            r"|导致(?:应用|业务|用户|服务|下单|请求){1,3}(?:延迟|变慢|阻塞|超时|响应变慢))[。.]?",
+            reason.strip(),
             re.IGNORECASE,
         )
     )
+
+
+def _container_uncertainty(alternatives):
+    """Require the unresolved distinction to be *which container*, not an unrelated missing baseline."""
+    items = [alternatives] if isinstance(alternatives, str) else _list(alternatives)
+    return any(
+        isinstance(text, str) and re.fullmatch(
+            r"Pod\s*(?:级(?:聚合|汇总)?|聚合|汇总)(?:指标|数据|读数|值)?\s*[,，]?\s*"
+            r"(?:无法区分|无法确定|分不清)(?:(?:具体|哪个|哪一|哪一个)容器|主容器和边车)(?:被限流)?[。.]?",
+            text.strip(), re.IGNORECASE,
+        )
+        for text in items
+    )
+
+
+def _sidecar_scope(metrics, queries, pod_ids, obj, service):
+    """Restrict edits to one stable Pod, with an immediate follow-up to the latest visible sample."""
+    named = re.fullmatch(
+        rf"(?:boutique/)?(?:(?:pod|deployment|service)/)?({re.escape(service)}(?:-[a-z0-9.-]+)?)",
+        obj.strip(), re.IGNORECASE,
+    )
+    if not named:
+        return []
+    target = None
+    last_age = last_return = 0
+    snapshots = sorted(metrics, key=lambda event: event["visible_from"])
+    for event in snapshots:
+        rows = [row for row in event.get("pod_cpu", []) if row["service"] == service]
+        if len(rows) != 1 or not rows[0]["throttled_periods"] or not event.get("window_s"):
+            return []
+        row = rows[0]
+        age = row["age_s_approx"]
+        if (
+            not age or age < last_age or age - 30 <= event["window_s"]
+            or target not in (None, row["target"]) or event["turn"] < last_return
+        ):
+            return []
+        target, last_age, last_return = row["target"], age, event["visible_from"]
+    if named[1].lower() != service and pod_ids.get(("boutique", named[1].lower())) != target:
+        return []
+    latest = snapshots[-1]
+    return [
+        event for event in queries
+        if event.get("sidecar_log") and event.get("target") == target and not event["filtered"]
+        and event["open_end"] and event["start_s"] and -event["start_s"] >= latest["window_s"]
+        and event["turn"] == latest["visible_from"]
+    ]
 
 
 def _claim(section, index, value):
@@ -440,7 +534,7 @@ def review(record):
             claim["tags"] = [
                 name
                 for name, pattern in (
-                    ("aggregate_acknowledged", r"聚合|Pod 级|Pod级"),
+                    ("aggregate_acknowledged", r"聚合|Pod\s*(?:级|汇总)"),
                     ("not_distinguishable", r"不确定|无法区分|无法确定|缺少|分不清"),
                     ("transport_alternative", r"network|网络"),
                     ("client_time", r"往返|客户端|调用方|RTT"),
@@ -481,41 +575,25 @@ def review(record):
                         action = "reopen" if unsupported else "check"
                         flag("empty_logs_exclusion", cid, attempts if unsupported else q, action, svc)
                 continue
-            cpu = [
-                e
-                for e in visible
-                if any(s["service"] == service and s["throttled_periods"] for s in e.get("pod_cpu", []))
-            ]
+            cpu = [e for e in visible if e["tool"] == "boutique_pod_metrics" and e["status"] == "success"]
             if (
                 claim["mechanism"] == "cpu"
                 and cpu
                 and re.search(r"sidecar|边车|log-shipper", reason, re.IGNORECASE)
             ):
-                relevant = [e for e in queries if "collector_busy" in e.get("signals", [])]
-                # A mention, a negation or a reported alternative is not a positive attribution.
                 attribution = _has_sidecar_attribution(reason)
                 if attribution:
                     claim["tags"].append("explicit_sidecar_cause")
-                targets = {m["target"] for e in cpu for m in e["pod_cpu"] if m["service"] == service}
-                spans = [e["window_s"] for e in cpu if e.get("window_s")]
-                aligned = [
-                    e
-                    for e in relevant
-                    if e.get("target") in targets
-                    and e["open_end"]
-                    and e["start_s"]
-                    and spans
-                    and -e["start_s"] >= max(spans)
-                ]
+                aligned = _sidecar_scope(cpu, queries, pod_ids, value["object"], service)
                 safe = (
                     attribution
                     and len(claim["services"]) == 1
-                    and len(targets) == 1
+                    and claim["confidence"] in ("medium", "high")
                     and aligned
-                    and all(e["window_s"] for e in cpu)
-                    and {"aggregate_acknowledged", "not_distinguishable"} <= set(claim["tags"])
+                    and _container_uncertainty(value.get("alternatives"))
                 )
-                flag("pod_container_scope", cid, cpu + aligned, "qualify" if safe else "check", service)
+                scoped = [e for e in cpu if any(m["service"] == service for m in e["pod_cpu"])]
+                flag("pod_container_scope", cid, scoped + aligned, "qualify" if safe else "check", service)
             if re.search(r"visa_electron|拒收.{0,4}卡|卡种校验|unacceptedcreditcard", reason, re.IGNORECASE):
                 flag(
                     "refusal_baseline",
