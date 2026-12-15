@@ -130,11 +130,15 @@ def _unique_keys(pairs: list[tuple]) -> dict:
 def final_json(answer: str) -> tuple[dict | None, str]:
     """Never fall back to an example or nested object when the final decision is incomplete."""
     body = answer.strip()
-    if body.endswith("```"):
-        _, marker, body = body[:-3].rpartition("```json")
-        if not marker:
-            return None, "missing final JSON fence"
     try:
+        if body.endswith("```"):
+            span = holmes_io.json_fence(body, lowercase_only=True)
+            if not span or span.end != len(body):
+                return None, "missing final JSON fence"
+            body = body[span.body_start:span.body_end]
+            # Keep the action grammar stricter than the diagnosis grammar.
+            if "```json" in body:
+                return None, "ambiguous plan marker"
         plan = json.loads(body, object_pairs_hook=_unique_keys)
         # An ASCII result can still contain an escaped lone surrogate. Catch it
         # before a write, not while publishing the UTF-8 record after a trial.
@@ -157,7 +161,7 @@ def _actionable_plan(answer: str) -> tuple[dict | None, str]:
     for item in (plan, *plan["actions"]):
         if not isinstance(item, dict):
             continue  # ordinary malformed commands are rejected by to_kubectl
-        if holmes_io.outcome_problem(item):
+        if holmes_io.envelope_problem(item) or item.get("tool_calls") not in (None, []):
             return None, "final JSON plan reports an error or incomplete response"
         if item.get("namespace", remediate.NS) != remediate.NS:
             return None, "final JSON plan requests a different namespace"

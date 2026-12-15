@@ -9,6 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from typing import NamedTuple
 
 
 def _unique(pairs):
@@ -63,11 +64,62 @@ def usage(data: dict) -> dict:
     return {k: data[k] for k in USAGE_FIELDS if valid_counter(data.get(k))}
 
 
-def problem(data: dict) -> str | None:
-    if issue := outcome_problem(data):
+def _completion_status(part: dict) -> str | None:
+    if issue := outcome_problem(part):
         return issue
-    if not isinstance(data.get("result"), str) or not data["result"].strip():
+    if reported_error(part.get("refusal")) or part.get("record_only"):
+        return "holmes_error"
+    if part.get("function_call") is not None:
+        return "incomplete_answer"
+    if part.get("report_status") in ("missing", "incomplete_answer", "reported_error"):
+        return "incomplete_answer"
+    return None
+
+
+def envelope_problem(data: dict) -> str | None:
+    """Only response and model status. A single failed tool may have been retried."""
+    if issue := _completion_status(data):
+        return issue
+    meta = data.get("metadata")
+    if meta is not None:
+        if not isinstance(meta, dict):
+            return "invalid_output"
+        return _completion_status(meta)
+    return None
+
+
+def terminal_problem(data: dict, text: object, *, chat: bool = False) -> str | None:
+    """Validate the completion, not individual tool queries or a diagnosis inside it.
+
+    Old CLI files can lack a transcript. If supplied, each history must confirm the
+    same final decision. The chat endpoint also uses null/[] to omit a transcript.
+    """
+    if issue := envelope_problem(data):
+        return issue
+    if not isinstance(text, str) or not text.strip():
         return "missing_answer"
+    for key in ("messages", "conversation_history"):
+        if key not in data:
+            continue
+        history = data[key]
+        if chat and (history is None or history == []):
+            continue
+        if not isinstance(history, list) or not history or not isinstance(history[-1], dict):
+            return "invalid_history"
+        last = history[-1]
+        if issue := _completion_status(last):
+            return issue
+        if last.get("role") != "assistant" or last.get("tool_calls") not in (None, []):
+            return "incomplete_answer"
+        content = last.get("content")
+        if not isinstance(content, str) or content.strip() != text.strip():
+            return "answer_mismatch"
+    return None
+
+
+def problem(data: dict) -> str | None:
+    if issue := terminal_problem(data, data.get("result")):
+        return issue
     calls = data.get("tool_calls", [])
     if not isinstance(calls, list) or not all(isinstance(item, dict) for item in calls):
         return "invalid_calls"
@@ -143,6 +195,79 @@ def write_atomic(path: Path, text: str) -> None:
         staging.unlink(missing_ok=True)
 
 
+class JsonFence(NamedTuple):
+    body_start: int
+    body_end: int
+    end: int
+    blocks: int
+    multiline: bool
+
+
+_TICKS = chr(96) * 3
+_MARKER = re.compile(r"[ \t]*(`{3,}|~{3,})")
+_JSON_TAG = re.compile(r"json\b[ \t]*", re.ASCII | re.IGNORECASE)
+_OUTER = re.compile(r'(?m)^[ \t]*(\{|\[\s*(?:["{\[0-9-]|true\b|false\b|null\b|$))')
+_COMPACT_END = re.compile(r"}[ \t]*(```)[ \t]*\r?$")
+
+
+def json_fence(text: str, *, lowercase_only: bool = False) -> JsonFence | None:
+    """Locate the last top-level three-backtick JSON block, without parsing its contents.
+
+    Return original string offsets. Callers must check the tail at span.end.
+    Other Markdown fences shield their contents. An unfinished fence is an
+    error, never a reason to reuse an earlier decision.
+    """
+    if _TICKS not in text and "~~~" not in text:
+        return None
+    active = None
+    body = last = None
+    blocks = 0
+    outside = 0
+    standalone = False
+    for line in re.finditer(r"(?m)^.+", text):
+        start, end = line.span()
+        mark = _MARKER.match(text, start, end)
+        if active is None:
+            if not mark:
+                continue
+            active = mark[1]
+            blocks += 1
+            tag = _JSON_TAG.match(text, mark.end(), end)
+            # Only scan the gap after the previous fence. Skip each complete
+            # bare value once, including nested lines in pretty-printed drafts.
+            while outer := _OUTER.search(text, outside, start):
+                try:
+                    _, outside = json.JSONDecoder().raw_decode(text, outer.start(1))
+                except (ValueError, RecursionError):
+                    raise ValueError("unfinished outer JSON") from None
+            if active != _TICKS or not tag or (lowercase_only and not tag[0].startswith("json")):
+                continue
+            standalone = tag.end() == end or (tag.end() == end - 1 and text[end - 1] == "\r")
+            body = end + 1 if standalone else tag.end()
+        elif mark:
+            if not mark[1].startswith(active) or text[mark.end() : end].strip(" \t\r"):
+                if body is not None:
+                    raise ValueError("unexpected fence inside JSON")
+                continue
+            if body is not None:
+                if mark[1] != _TICKS:
+                    raise ValueError("unexpected JSON closing fence")
+                stop = start - (2 if text.endswith("\r\n", 0, start) else 1)
+                last = JsonFence(body, max(body, stop), mark.end(), blocks, standalone)
+            outside = mark.end()
+            active = body = None
+            continue
+        # Compact answers can close immediately after the object's final }.
+        # A marker inside a JSON string must not terminate the block.
+        if body is not None and (close := _COMPACT_END.search(text, max(body, start), end)):
+            last = JsonFence(body, close.start(1), close.end(1), blocks, False)
+            outside = close.end(1)
+            active = body = None
+    if active is not None:
+        raise ValueError("unfinished fence")
+    return last
+
+
 def diagnosis_block(answer: str) -> tuple[dict | None, str]:
     """Parse the last complete decision, never a nested object or an earlier draft.
 
@@ -152,13 +277,13 @@ def diagnosis_block(answer: str) -> tuple[dict | None, str]:
     if not isinstance(answer, str) or not answer.strip():
         return None, "missing"
     text = answer.strip()
-    fence = chr(96) * 3
-    markers = list(re.finditer(r"(?im)^[ \t]*" + fence + r"json\b[ \t]*", text))
+    try:
+        span = json_fence(text)
+    except ValueError:
+        return None, "malformed"
     tail = ""
-    if markers:
-        raw, end, tail = text[markers[-1].end() :].partition(fence)
-        if not end:
-            return None, "malformed"
+    if span:
+        raw, tail = text[span.body_start : span.body_end], text[span.end :]
     elif text.startswith("{"):
         raw = text
     else:

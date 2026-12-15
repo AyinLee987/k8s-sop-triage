@@ -8,8 +8,8 @@ import pytest
 
 from scripts.trajectory_review import prepare
 from triage import remediate
-from triage.trajectory import review
 from triage.symptom_scope import MARKER, inspect, markdown, monitor
+from triage.trajectory import review
 
 
 def fixture(card=True):
@@ -63,9 +63,16 @@ def fixture(card=True):
     return record, trace, [evidence]
 
 
+def decision(card=True):
+    # Other suites use fixture() to splice just the initial user message.
+    record, trace, evidence = fixture(card)
+    record["messages"].append({"role": "assistant", "content": record["result"]})
+    return record, trace, evidence
+
+
 @pytest.mark.parametrize("card", [True, False])
 def test_local_grouping_preserves_every_claim_and_distinguishes_request_sets(card):
-    args = fixture(card)
+    args = decision(card)
     copy_args = copy.deepcopy(args)
     view = inspect(*args)
     assert args == copy_args
@@ -91,10 +98,10 @@ def test_local_grouping_preserves_every_claim_and_distinguishes_request_sets(car
     ],
 )
 def test_no_guessing_about_other_language_or_nonzero_effect(new):
-    record, t, obs = fixture()
+    record, t, obs = decision()
     answer = json.loads(record["result"])
     answer["root_causes"][1]["explains"] = new
-    record["result"] = json.dumps(answer)
+    record["result"] = record["messages"][-1]["content"] = json.dumps(answer)
     assert inspect(record, t, obs)["separate"] == []
 
 
@@ -115,7 +122,7 @@ def test_no_guessing_about_other_language_or_nonzero_effect(new):
     ],
 )
 def test_abstain_on_conflicting_targets_or_incomplete_links(case):
-    record, t, obs = fixture(False)
+    record, t, obs = decision(False)
     answer = json.loads(record["result"])
     message = record["messages"][0]
     if case == "no_primary":
@@ -140,7 +147,7 @@ def test_abstain_on_conflicting_targets_or_incomplete_links(case):
         obs.clear()
     else:
         obs *= 2
-    record["result"] = json.dumps(answer)
+    record["result"] = record["messages"][-1]["content"] = json.dumps(answer)
     assert not inspect(record, t, obs)["separate"]
 
 
@@ -237,7 +244,7 @@ def test_unrelated_connection_refused_never_proves_a_burst(tmp_path):
     ],
 )
 def test_ambiguous_complaint_does_not_separate_an_error(complaint):
-    record, t, observations = fixture()
+    record, t, observations = decision()
     record["messages"][0]["content"] = record["messages"][0]["content"].replace(
         "页面变慢，没有报错。", complaint
     )
@@ -258,10 +265,10 @@ def test_ambiguous_complaint_does_not_separate_an_error(complaint):
     ],
 )
 def test_ambiguous_card_attribution_is_not_an_affirmative_claim(changes):
-    record, t, observations = fixture()
+    record, t, observations = decision()
     answer = json.loads(record["result"])
     answer["root_causes"][1].update(changes)
-    record["result"] = json.dumps(answer)
+    record["result"] = record["messages"][-1]["content"] = json.dumps(answer)
     assert not inspect(record, t, observations)["separate"]
 
 
@@ -276,34 +283,34 @@ def test_ambiguous_card_attribution_is_not_an_affirmative_claim(changes):
     ],
 )
 def test_outside_window_must_modify_the_same_status_phrase(explanation):
-    record, t, observations = fixture(False)
+    record, t, observations = decision(False)
     answer = json.loads(record["result"])
     answer["root_causes"][1]["explains"] = explanation + "；对下单延迟贡献 0"
-    record["result"] = json.dumps(answer)
+    record["result"] = record["messages"][-1]["content"] = json.dumps(answer)
     assert not inspect(record, t, observations)["separate"]
 
 
 def test_parenthetical_outside_statement_is_accepted_even_with_an_alternative_mechanism():
-    record, t, observations = fixture(False)
+    record, t, observations = decision(False)
     answer = json.loads(record["result"])
     answer["root_causes"][1].update(
         explains="仅解释那 4 个 /cart 500（占全部请求 0.2%，且在用户监控窗口之外）；对下单 220ms 延迟贡献 0",
         alternatives=[{"why_not_ruled_out": "也可能是路由切换期间的传播延迟"}],
     )
-    record["result"] = json.dumps(answer)
+    record["result"] = record["messages"][-1]["content"] = json.dumps(answer)
     assert len(inspect(record, t, observations)["separate"]) == 1
 
 
 def test_duplicate_claims_and_blank_primary_are_not_eligible():
-    record, t, observations = fixture()
+    record, t, observations = decision()
     answer = json.loads(record["result"])
     claims = answer["root_causes"]
     claims.append(claims[1])
-    record["result"] = json.dumps(answer)
+    record["result"] = record["messages"][-1]["content"] = json.dumps(answer)
     assert not inspect(record, t, observations)["separate"]
     claims.pop()
     claims[0]["object"] = " "
-    record["result"] = json.dumps(answer)
+    record["result"] = record["messages"][-1]["content"] = json.dumps(answer)
     assert not inspect(record, t, observations)["separate"]
 
 

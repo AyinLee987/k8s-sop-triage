@@ -134,6 +134,7 @@ def _scope(rows):
         },
     ]
     record = {"messages": [{"role": "user", "content": message}], "result": json.dumps({"root_causes": claims})}
+    record["messages"].append({"role": "assistant", "content": record["result"]})
     ref = {"call": 1, "visible_from": 2}
     trace = {
         "state": "review",

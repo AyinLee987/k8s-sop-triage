@@ -10,11 +10,9 @@ import json
 import re
 from hashlib import sha256
 
-from triage.holmes_io import diagnosis_block, parse_object
+from triage.holmes_io import diagnosis_block, json_fence, parse_object
 from triage.trajectory import MECHANISMS
 
-_FENCE = chr(96) * 3
-_FINAL = re.compile(r"(?im)^[ \t]*" + _FENCE + r"json[ \t]*\r?\n(?P<body>[\s\S]+?)\r?\n[ \t]*" + _FENCE)
 _CLOSERS = ("</｜｜DSML｜｜ parameter>", "</｜｜DSML｜｜ invoke>", "</｜｜DSML｜｜ calls>")
 # A literal phrase surrounded by Chinese prose. Exclude JSON separators,
 # escapes, embedded keys, punctuation and all control characters.
@@ -125,18 +123,20 @@ def _patch(original):
 
 def suggest(text):
     """Only a reversible punctuation diff and counts leave this function, never free text."""
-    if not isinstance(text, str) or len(text) > 131072 or text.count(_FENCE) != 2:
+    if not isinstance(text, str) or len(text) > 131072:
         return None
     try:
-        if diagnosis_block(text)[1] != "malformed":
+        # The known protocol trailer sometimes touches the closing fence.
+        # Ignore it only for locating a draft, never for the decision reader.
+        at = text.rfind(_CLOSERS[0])
+        markers = at >= 0 and tuple(text[at:].strip().splitlines()) == _CLOSERS
+        answer = text[:at] if markers else text
+        span = json_fence(answer)
+        if not span or not span.multiline or span.blocks != 1 or answer[span.end :].strip():
             return None
-        match = _FINAL.search(text)
-        if not match:
+        if diagnosis_block(answer)[1] != "malformed":
             return None
-        tail = text[match.end() :].strip()
-        if tail and tuple(tail.splitlines()) != _CLOSERS:
-            return None
-        body = match["body"]
+        body = text[span.body_start : span.body_end]
         result = _patch(body)
         if not result:
             return None
@@ -151,7 +151,7 @@ def suggest(text):
             delta -= len(edit["new"]) - len(edit["old"])
             at = edit["offset"] + delta
             restored = restored[:at] + edit["old"] + restored[at + len(edit["new"]) :]
-            offset = edit["offset"] + match.start("body")
+            offset = edit["offset"] + span.body_start
             edit.update(
                 offset=offset, line=text.count("\n", 0, offset) + 1, column=offset - text.rfind("\n", 0, offset)
             )
@@ -161,9 +161,9 @@ def suggest(text):
             "kind": "embedded_quotes" if changes[0]["old"] == '"' else "early_close",
             "answer_sha256": sha256(text.encode()).hexdigest(),
             "body_sha256": sha256(fixed.encode()).hexdigest(),
-            "body_start": match.start("body"),
-            "body_end": match.end("body"),
-            "trailing_markers": bool(tail),
+            "body_start": span.body_start,
+            "body_end": span.body_end,
+            "trailing_markers": markers,
             "changes": changes,
             "counts": {k: len(block[k]) for k in ("root_causes", "not_causes", "unexplained")},
         }

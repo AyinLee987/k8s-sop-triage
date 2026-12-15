@@ -417,12 +417,9 @@ def _diagnosis(resp: dict, counters: dict) -> dict:
         or any(costs.get(k) is not None and k not in counters for k in (*TOKEN_FIELDS, "total_cost"))
     ):
         raise _BadResponse("malformed token metadata")
-    for envelope in (resp, meta or {}):
-        if issue := holmes_io.outcome_problem(envelope):
-            raise _BadResponse(issue)
     text = resp.get("analysis")
-    if not isinstance(text, str) or not text.strip():
-        raise _BadResponse("missing analysis")
+    if issue := holmes_io.terminal_problem(resp, text, chat=True):
+        raise _BadResponse(issue)
     calls = resp.get("tool_calls")
     if calls is not None and (not isinstance(calls, list) or any(not isinstance(c, dict) for c in calls)):
         raise _BadResponse("malformed tool_calls")

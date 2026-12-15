@@ -15,7 +15,12 @@ from collections import Counter, defaultdict
 from triage import confidence
 from triage.boutique import MECHANISMS, SERVICES
 from triage.frontend_failures import evidence as frontend_evidence
-from triage.holmes_io import diagnosis_block, outcome_problem
+from triage.holmes_io import (
+    diagnosis_block,
+    envelope_problem,
+    outcome_problem,
+    terminal_problem,
+)
 from triage.log_preview import log_signals, split_output
 
 SERVICE = re.compile(r"(?<![\w-])(" + "|".join(sorted(SERVICES)) + r")(?![a-z0-9_])", re.IGNORECASE | re.ASCII)
@@ -63,21 +68,24 @@ def _unique_fields(pairs):
     return obj
 
 
-_RUN_FAILURES = ("reported_error", "holmes_error", "incomplete_answer")
+_RUN_FAILURES = (
+    "reported_error", "holmes_error", "incomplete_answer", "invalid_history", "answer_mismatch", "invalid_output"
+)
 
 
 def _final_report(record):
-    if issue := outcome_problem(record):
-        return None, issue
-    messages = _list(record.get("messages") or record.get("conversation_history"))
-    if messages and _dict(messages[-1]).get("role") == "assistant":
-        if issue := outcome_problem(messages[-1]):
-            return None, issue
     if "result" in record or "analysis" in record:
-        obj, status = diagnosis_block(record.get("result", record.get("analysis")))
+        text = record.get("result", record.get("analysis"))
+        if issue := terminal_problem(record, text, chat="result" not in record):
+            return None, issue
+        obj, status = diagnosis_block(text)
         if obj is None:
             return None, status
     else:
+        if issue := envelope_problem(record):
+            return None, issue
+        if "messages" in record or "conversation_history" in record:
+            return None, "invalid_history"
         obj = record.get("answer")
         if isinstance(obj, dict) and (issue := outcome_problem(obj)):
             return None, issue

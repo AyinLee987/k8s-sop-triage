@@ -130,6 +130,11 @@ def test_failed_agent_with_valid_json_cannot_authorize_writes(lab):
 
 @pytest.mark.parametrize("plan", [
     {"error": "failed", "actions": [CPU]},
+    {"record_only": True, "actions": [CPU]},
+    {"refusal": "declined", "actions": [CPU]},
+    {"metadata": {"finish_reason": "length"}, "actions": [CPU]},
+    {"actions": [CPU, dict(SECOND, function_call={"name": "pending"})]},
+    {"actions": [CPU, dict(SECOND, tool_calls=[{}])]},
     {"actions": [CPU, dict(SECOND, error={"reason": "incomplete"})]},
     {"actions": [CPU, dict(SECOND, service="frontend")]},
     {"finish_reason": "length", "actions": [CPU]},
@@ -245,3 +250,24 @@ def test_log_collection_and_restore_exceptions_do_not_skip_scenario_cleanup(monk
     result, _ = run([[]], [80], status=2)
     assert result["injector_log_error"] == "TimeoutError" and result["restore_error"] == "OSError"
     assert "reset_error" not in result and sim.state == lifecycle.BoutiqueLifecycle(sim, "/lab/k8s")._baseline()
+
+
+@pytest.mark.parametrize("opener", ["```text", "```json", "````markdown", "~~~example", "~~~", "{"])
+@pytest.mark.parametrize("verify_each", [False, True])
+def test_example_inside_open_fence_cannot_authorize_action(lab, monkeypatch, opener, verify_each):
+    run, _ = lab
+    monkeypatch.setattr(hl, "verify_actions", lambda *args: pytest.fail("nested example reached execution"))
+    answer = opener + "\n```json\n" + json.dumps({"actions": [CPU]}) + "\n```"
+    result, prompts = run([answer, [SECOND]], [80], verify_each=verify_each)
+    assert len(prompts) == 1 and result["total_tokens"] == 20
+    assert result["outcome"] == "no_plan" and result["rounds"][0]["plan"] is None
+
+
+@pytest.mark.parametrize("header", ["```JSON", "```Json", "example ```json", "````json", "~~~json"])
+def test_only_standalone_lowercase_marker_allowed_for_fenced_actions(header):
+    assert hl._actionable_plan(header + '\n{"actions": []}\n```')[0] is None
+
+
+def test_explicit_final_action_after_complete_markdown_example():
+    text = "~~~example\n```json\n{}\n```\n~~~\n```json\n" + json.dumps({"actions": [CPU]}) + "\n```"
+    assert hl._actionable_plan(text) == ({"actions": [CPU]}, "")

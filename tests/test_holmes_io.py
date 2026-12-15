@@ -88,6 +88,8 @@ def test_failed_pilot_always_resets_and_cannot_claim_success(
         ("{", 0, "invalid_output"),
         ('{"result":"\\t"}', 0, "missing_answer"),
         ('{"result":"partial","total_tokens":26}', 1, "pilot_exit"),
+        ('{"result":"old","messages":[{"role":"assistant","content":"new"}]}', 0, "answer_mismatch"),
+        ('{"result":"ok","metadata":{"finish_reason":"length"}}', 0, "incomplete_answer"),
         ('{"result":"ok","total_tokens":25,"tool_calls":[]}', 0, None),
     ],
 )

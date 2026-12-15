@@ -101,13 +101,6 @@ def _answer(path):
     _, status = holmes_io.diagnosis_block(text)
     if status in ("reported_error", "incomplete_answer"):
         raise ValueError("explicit failure in report")
-    if "messages" in data or "conversation_history" in data:
-        messages = data.get("messages") or data.get("conversation_history")
-        last = messages[-1] if isinstance(messages, list) and messages else None
-        if (not isinstance(last, dict) or last.get("role") != "assistant" or last.get("tool_calls")
-                or not isinstance(last.get("content"), str) or last["content"].strip() != text):
-            raise ValueError("answer does not match the final assistant message")
-        _status(last)
     if re.search(r"<<<回答(?:开始|结束)", text):
         raise ValueError("ambiguous answer delimiter")
     return text, sha256(payload).hexdigest()
