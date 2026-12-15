@@ -1,0 +1,27 @@
+{
+  "B00": {
+    "object": null,
+    "mechanism": "healthy",
+    "diagnosis": "购物车成功清空，未发现本次下单异常。"
+  },
+  "B01": {
+    "object": "checkoutservice",
+    "mechanism": "missing_call",
+    "diagnosis": "模拟扣款后未调用 EmptyCart，下单返回成功。"
+  },
+  "B02": {
+    "object": "checkoutservice",
+    "mechanism": "wrong_key",
+    "diagnosis": "将订单号错作用户标识传入 EmptyCart，清空了错误的键。证据只要求识别键不一致。"
+  },
+  "B03": {
+    "object": "cartservice",
+    "mechanism": "failed_write",
+    "diagnosis": "购物车清空写入被拒，EmptyCart 返回 FailedPrecondition，checkoutservice 忽略清空失败。"
+  },
+  "B04": {
+    "object": "cartservice",
+    "mechanism": "ack_without_effect",
+    "diagnosis": "EmptyCart 对正确会话返回成功，随后仍能读到商品。仅依靠 RPC 无法区分跳过写入和陈旧读取。"
+  }
+}

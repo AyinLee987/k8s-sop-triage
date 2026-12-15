@@ -1,0 +1,71 @@
+"""Disposable process group for the three upstream services and simulated dependencies."""
+from contextlib import ExitStack, contextmanager
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import time
+
+from .upstream import CART, CHECKOUT, FRONTEND, local_only
+
+EXE = ".exe" if os.name == "nt" else ""
+
+
+def build(root: Path):
+    local_only(root)
+    for name, src, pkg in (("front", FRONTEND, "."), ("check", CHECKOUT, "."), ("fixture", CHECKOUT, "./fixture")):
+        subprocess.run(
+            ["go", "build", "-mod=readonly", "-buildvcs=false", "-o", root / (name + EXE), pkg],
+            cwd=root / src, check=True, timeout=300,
+        )
+    subprocess.run(
+        ["dotnet", "build", "--disable-build-servers", "-o", root / "cart"],
+        cwd=root / CART, check=True, timeout=300,
+        env={**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_GENERATE_ASPNET_CERTIFICATE": "false"},
+    )
+
+
+def _stop(process):
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
+
+
+def _start(stack, log, cwd, args, env, marker):
+    stream = stack.enter_context(log.open("xb"))
+    process = subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=stream,
+                               stderr=subprocess.STDOUT, env=env)
+    stack.callback(_stop, process)
+    until = time.monotonic() + 25
+    while process.poll() is None and time.monotonic() < until:
+        if match := re.search(marker + r"(127\.0\.0\.1:\d+)", log.read_text(encoding="utf-8", errors="replace")):
+            return match[1]
+        time.sleep(0.05)
+    raise RuntimeError(f"{log.stem} did not start (exit {process.poll()}); check SDK and runtime dependencies")
+
+
+@contextmanager
+def services(root: Path, control: Path, events: Path):
+    # Never inherit cloud credentials, Redis / SQL configuration, HTTP proxies or cluster addresses.
+    allowed = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "DOTNET_ROOT"}
+    base = {k: os.environ[k] for k in allowed if k in os.environ}
+    with ExitStack() as stack:
+        sandbox = {**base, "BOUTIQUE_PROBE_CONTROL": str(control), "PORT": "0"}
+        cart = _start(stack, root / "cart.log", root / "cart",
+                      [shutil.which("dotnet") or "dotnet", "cartservice.dll", "--urls", "http://127.0.0.1:0"],
+                      sandbox, r"http://")
+        fake = _start(stack, root / "fixture.log", root, [root / ("fixture" + EXE), events, cart.split(":")[1]],
+                      base, "ready ")
+        deps = "CART CURRENCY PRODUCT_CATALOG SHIPPING EMAIL PAYMENT AD RECOMMENDATION SHOPPING_ASSISTANT"
+        links = {f"{name}_SERVICE_ADDR": fake for name in deps.split()}
+        checkout = _start(stack, root / "checkout.log", root, [root / ("check" + EXE)],
+                          {**sandbox, **links}, "starting to listen on tcp: .*?")
+        front = _start(stack, root / "front.log", root / FRONTEND, [root / ("front" + EXE)],
+                       {**base, **links, "CHECKOUT_SERVICE_ADDR": checkout}, "ready ")
+        yield "http://" + front
