@@ -37,6 +37,7 @@ param(
     [switch]$LogFeedback, # pilot/batch: opt in to log query feedback
     [switch]$LogAssertions, # pilot/batch: V4 Boutique learning scenarios only
     [switch]$RouteCounts, # pilot/batch: include counts from the same frontend observation
+    [switch]$SlowCheckoutCount, # pilot/batch: include only the slow checkout count for the same poll
     [switch]$SampleSummary, # pilot/batch: local Boutique summaries for new starts only, never backfill or replay
     [switch]$RetryFailed, # batch/admission: only after checking billing and reset
     [string]$Tag = '',
@@ -76,6 +77,12 @@ if ($LogAssertions -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy)) 
 }
 if ($RouteCounts -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy)) {
     throw "RouteCounts requires pilot or batch without AcceptLegacy"
+}
+if ($SlowCheckoutCount -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy -or $RouteCounts)) {
+    throw "SlowCheckoutCount requires pilot or batch without AcceptLegacy or RouteCounts"
+}
+if ($SlowCheckoutCount -and $Prompt -cnotin @('', 'auto', 'v4')) {
+    throw "SlowCheckoutCount requires the auto or v4 prompt"
 }
 if (($RouteCounts -or $LogAssertions) -and $Prompt -cnotin @('', 'auto', 'v4')) {
     throw "RouteCounts and LogAssertions require the auto or v4 prompt"
@@ -294,6 +301,7 @@ if ($SampleSummary) { $runArgs += @('--sample-dir', '/work/.local/holmes-samples
 if ($LogFeedback) { $runArgs += '--log-feedback' }
 if ($LogAssertions) { $runArgs += '--log-assertions' }
 if ($RouteCounts) { $runArgs += '--route-counts' }
+if ($SlowCheckoutCount) { $runArgs += '--slow-checkout-count' }
 $tty = if ($Action -eq 'shell') { @('-it') } else { @() }
 
 # One run at a time on each cluster. Ctrl+C in this window stops the docker client, not the container: the run goes on

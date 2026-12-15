@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from triage import remediate
+from triage import observation_stats, remediate, traffic_scope
 from triage.trajectory import parse_report
 
 
@@ -44,6 +44,11 @@ def valid(matrix, stats) -> bool:
     a, b, c = matrix["checkout"]
     d, e, f = matrix["other"]
     if a + b + c != k or d + e + f != n - k or b + c + e + f != s:
+        return False
+    if (
+        stats.get("observation_revision") == traffic_scope.OBSERVATION_REVISION
+        and not observation_stats.consistent_slow_orders(stats, b + c)
+    ):
         return False
     share = stats.get("share_slow")
     if type(share) not in (int, float) or share != round(s / n, 3):

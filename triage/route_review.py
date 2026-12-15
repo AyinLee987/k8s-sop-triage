@@ -22,6 +22,19 @@ def _facts(stats, rows):
     }
 
 
+def _compact_facts(stats, count):
+    strict = route_snapshot.compact_bounds(stats, count)
+    return {
+        "source": route_prompt.COMPACT_MODE,
+        "requests": stats["requests"],
+        "orders": stats["checkout_attempts"],
+        "slow": stats["slow_180ms"],
+        "slow_orders": count,
+        "gt_orders": list(strict["checkout"]),
+        "gt_others": list(strict["other"]),
+    }
+
+
 def _strict_total(facts):
     low, high = (a + b for a, b in zip(facts["gt_orders"], facts["gt_others"], strict=True))
     return low if low == high else None
@@ -123,9 +136,14 @@ def inspect(record, trace):
     if trace.get("state") not in ("review", "no_flags"):
         return None
     stats = record.get("before")
-    if not (rows := route_prompt.exposed(record, stats)) or not (report := parse_report(record)):
+    if rows := route_prompt.exposed(record, stats):
+        facts = _facts(stats, rows)
+    elif (count := route_prompt.exposed_compact(record, stats)) is not None:
+        facts = _compact_facts(stats, count)
+    else:
         return None
-    facts = _facts(stats, rows)
+    if not (report := parse_report(record)):
+        return None
     checks = _checks(record, report, facts)
     return {"version": 1, "visible_from": 1, "report_turn": trace["turns"], "facts": facts, "checks": checks}
 
@@ -156,7 +174,8 @@ def propose(report, view):
             "counterexamples": row["exceptions"][0],
             "boundary_only": False,
         }
-        if edit := cross_edit._edit(field, texts[field], item, n, k, s, exact, public=True):
+        compact = facts.get("source") == route_prompt.COMPACT_MODE
+        if edit := cross_edit._edit(field, texts[field], item, n, k, s, exact, public=True, compact=compact):
             changes.append(edit)
     return changes
 
@@ -169,18 +188,26 @@ def markdown(view):
     if not view:
         return ""
     f = view["facts"]
+    compact = f.get("source") == route_prompt.COMPACT_MODE
+    overlap = (
+        "首轮只补充了慢下单数，未展示各路由的错误交叉计数。"
+        if compact
+        else f"全部慢请求中有 {f['slow_5xx']} 笔返回 5xx。"
+    )
+    basis = "慢下单数、下单中位数和总体分位数" if compact else "各接口耗时、阈值计数、下单中位数和总体分位数"
+    origin = "摘要和慢下单统计" if compact else "表里可见的数据"
     lines = [
         "## 首轮就能核对哪些下单结论",
         "",
         (
             f"初始消息列出 {f['requests']} 笔请求，其中 {f['orders']} 笔下单。耗时 ≥180 毫秒的 {f['slow']} 笔中，"
             f"{f['slow_orders']} 笔为下单，{f['slow'] - f['slow_orders']} 笔来自其他接口。"
-            f"全部慢请求中有 {f['slow_5xx']} 笔返回 5xx。"
+            f"{overlap}"
         ),
         "",
         (
             f"若改用严格大于 180 毫秒，下单有 {_range(f['gt_orders'])} 笔，其他接口有 {_range(f['gt_others'])} 笔。"
-            "取值范围受各接口耗时、阈值计数、下单中位数和总体分位数约束。不能把恰好 180 毫秒的请求计入严格大于。"
+            f"取值范围受{basis}约束。不能把恰好 180 毫秒的请求计入严格大于。"
         ),
         "",
     ]
@@ -198,7 +225,7 @@ def markdown(view):
     lines.extend(
         [
             "",
-            "仅核对首轮表里可见的数据。没有可比较请求时保留未知。此处不推断服务根因、订单内容或模型的思考过程。",
+            f"仅核对首轮{origin}。没有可比较请求时保留未知。此处不推断服务根因、订单内容或模型的思考过程。",
         ]
     )
     return "\n".join(lines) + "\n"

@@ -48,7 +48,7 @@ def sources(src):
 
 
 _NOTE_HEADERS = {
-    "routes": ("第一轮已知的下单计数", "只核对初始消息中可见的路由表。保留原诊断和评分。"),
+    "routes": ("第一轮已知的下单计数", "只核对初始消息中可见的路由表或慢下单统计。保留原诊断和评分。"),
     "scope": ("伴随现象与主诉", "只建议分开展示，不更改原始根因、复核权限或判分。"),
     "timing": ("失败请求是否影响下单延迟", "按请求核对耗时，建议措辞只供审阅，原始报告和评分保持不变。"),
     "population": ("日志与监控是否覆盖同一批请求", "累计去重并保守估算，扩大查询范围本身不算诊断错误。"),
@@ -126,7 +126,7 @@ def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=No
 
         add("sample", result, sample_match.markdown)
         if conflict:
-            sections.append("本次采集核对未通过，暂停依据初始路由表判断或修订下单结论。\n")
+            sections.append("本次采集核对未通过，暂停依据初始统计判断或修订下单结论。\n")
         elif "matrix" in result:
             matrix = result["matrix"]
             cross = checkout_cross.inspect(raw, trace, matrix)

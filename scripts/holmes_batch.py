@@ -188,12 +188,14 @@ def _check_adoption(journal, row, scenario):
         sys.exit("different or unverified Boutique observation revision or clock; use a new tag")
 
 
-def _route_count_mode(enabled: bool) -> str | None:
-    if not enabled:
+def _route_count_mode(enabled: bool, compact: bool = False) -> str | None:
+    if enabled and compact:
+        raise ValueError("choose either --route-counts or --slow-checkout-count")
+    if not (enabled or compact):
         return None
     from triage import route_prompt
 
-    return route_prompt.MODE
+    return route_prompt.COMPACT_MODE if compact else route_prompt.MODE
 
 
 def _route_problem(data, mode):
@@ -224,7 +226,7 @@ def _check_route_index(row, mode):
 def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills: str = "", frame: str = "prod", metrics: bool = False,
             prompt: str = "auto", allow_test: bool = False, *, model: str | None = None, log_window_ms: bool = False,
             sample_dir: Path | None = None, log_feedback: bool = False, log_assertions: bool = False,
-            route_counts: bool = False, clock_basis: str | None = None) -> dict:
+            route_counts: bool = False, slow_checkout_count: bool = False, clock_basis: str | None = None) -> dict:
     started = time.monotonic()
     rec = {"scenario": sc_id, "noise": noise_ids, "exit": None, "wall_s": 0,
            "answer_file": str(out.relative_to(REPO))}
@@ -244,9 +246,9 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
     assertion_mode = _assertion_mode(log_assertions)
     if log_assertions:
         cmd.append("--log-assertions")
-    route_mode = _route_count_mode(route_counts)
-    if route_counts:
-        cmd.append("--route-counts")
+    route_mode = _route_count_mode(route_counts, slow_checkout_count)
+    if route_mode:
+        cmd.append("--slow-checkout-count" if slow_checkout_count else "--route-counts")
     if sample_dir is not None:
         cmd += ["--sample-dir", str(sample_dir)]
     try:
@@ -300,7 +302,7 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
         return {**rec, "error": issue}
     if clock_basis and not _matches_monitor(data, clock_basis):
         return {**rec, "error": "unexpected_observation"}
-    if route_counts:
+    if route_mode:
         rec.update(route_count_mode=route_mode, route_counts_available=data["route_counts"] is not None)
     rec["finish_reason"] = data.get("finish_reason")
     rec["tool_calls"] = len(data.get("tool_calls") or [])
@@ -417,8 +419,12 @@ def summarise(runs: list[dict], scenarios: dict, *, journal=None) -> str:
               "A scenario is stable when all its runs agree (all correct or all wrong)."]
     counted = [r for r in ok_all if "route_count_mode" in r]
     if counted:
+        from triage import route_prompt
+
         available = sum(r.get("route_counts_available") is True for r in counted)
-        lines.append(f"Route counts were available for {available}/{len(counted)} completed investigations.")
+        compact = all(r["route_count_mode"] == route_prompt.COMPACT_MODE for r in counted)
+        label = "Slow checkout counts" if compact else "Route counts"
+        lines.append(f"{label} were available for {available}/{len(counted)} completed investigations.")
     return "\n".join(lines + _usage_lines(runs, journal)) + "\n"
 
 
@@ -440,7 +446,10 @@ def main() -> int:
     ap.add_argument("--log-window-ms", action="store_true", help="opt in to the absolute-time log experiment")
     ap.add_argument("--log-feedback", action="store_true", help="opt in to hints for invalid log arguments")
     ap.add_argument("--log-assertions", action="store_true", help="request visible-log assertions for V4 learning only")
-    ap.add_argument("--route-counts", action="store_true", help="include frontend route counts for V4 learning only")
+    counts_group = ap.add_mutually_exclusive_group()
+    counts_group.add_argument("--route-counts", action="store_true", help="include frontend route counts for V4 learning only")
+    counts_group.add_argument("--slow-checkout-count", action="store_true",
+                              help="include only the count of checkouts taking at least 180 ms for V4 learning")
     ap.add_argument("--sample-dir", type=Path, help="save separate local Boutique sample summaries after reset")
     ap.add_argument("--max-starts", type=int, help="shared cap on pilot starts including failed attempts")
     ap.add_argument("--retry-failed", action="store_true", help="allow a new attempt after checking usage and cluster reset")
@@ -452,7 +461,7 @@ def main() -> int:
         ap.error("the log feedback experiment requires a new tag")
     if args.log_assertions and args.accept_legacy:
         ap.error("the log assertion experiment requires a new tag")
-    if args.route_counts and args.accept_legacy:
+    if (args.route_counts or args.slow_checkout_count) and args.accept_legacy:
         ap.error("the route count experiment requires a new tag")
     if args.tag is None:
         if args.retry_failed or args.accept_legacy:
@@ -476,11 +485,11 @@ def main() -> int:
 
         for sid in ids:
             require_log_assertions(all_sc[sid], args.prompt)
-    if args.route_counts:
+    if args.route_counts or args.slow_checkout_count:
         from scripts.holmes_pilot import require_route_counts
 
         for sid in ids:
-            require_route_counts(all_sc[sid], args.prompt)
+            require_route_counts(all_sc[sid], args.prompt, compact=args.slow_checkout_count)
     holdout = [i for i in ids if all_sc[i].get("split") == "holdout"]
     if holdout and not args.finalize:
         sys.exit(f"refusing holdout scenarios {holdout} without --finalize (keeps the held-out set clean)")
@@ -515,9 +524,10 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
     assertion_mode = _assertion_mode(getattr(args, "log_assertions", False))
     if assertion_mode:
         pilot_options["log_assertions"] = True
-    route_mode = _route_count_mode(getattr(args, "route_counts", False))
+    compact = getattr(args, "slow_checkout_count", False)
+    route_mode = _route_count_mode(getattr(args, "route_counts", False), compact)
     if route_mode:
-        pilot_options["route_counts"] = True
+        pilot_options["slow_checkout_count" if compact else "route_counts"] = True
     if getattr(args, "sample_dir", None) is not None:
         pilot_options["sample_dir"] = args.sample_dir
     fingerprints = experiment_identity.identity(REPO, args.skills, model)

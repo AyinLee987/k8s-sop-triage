@@ -30,6 +30,9 @@ def _public(record, stats):
         return None
     if routes := route_prompt.exposed(record, stats):
         visible["route_ge180"] = routes["POST /cart/checkout"]["ge180"]
+    elif (count := route_prompt.exposed_compact(record, stats)) is not None:
+        visible["route_ge180"] = count
+        visible["route_count_mode"] = route_prompt.COMPACT_MODE
     return visible
 
 
@@ -126,6 +129,8 @@ def _timeline(view, public, initial, rounds, first, final):
     proof = {"initial": initial, "rounds": rounds, "first": first, "final": final}
     if "route_ge180" in public:
         proof["route_ge180"] = public["route_ge180"]
+        if public.get("route_count_mode") == route_prompt.COMPACT_MODE:
+            proof["route_count_mode"] = route_prompt.COMPACT_MODE
     return _seal(view, proof)
 
 
@@ -252,8 +257,10 @@ def markdown(proof):
         )
     lines.append("")
     if "route_ge180" in proof:
+        compact = proof.get("route_count_mode") == route_prompt.COMPACT_MODE
+        source = "精简统计" if compact else "初始路由表"
         lines.append(
-            f"第 1 轮的初始路由表已列出 {proof['route_ge180']} 笔慢下单。"
+            f"第 1 轮的{source}已列出 {proof['route_ge180']} 笔慢下单。"
             "结合摘要中的慢请求总数即可判断，无需任何工具页。"
         )
     elif first:

@@ -44,6 +44,33 @@ def _page_total(obs, kind):
     return sum(obs[f"{name}_get_{kind}xx"] for name, _ in _PAGES)
 
 
+def consistent_slow_orders(obs, slow_orders):
+    """Check the proposed intersection against recorded error totals without exposing them.
+
+    For each group, slow requests outside its failure capacity must be
+    non-errors. Conversely, these cannot exceed the group's success capacity.
+    The monitor accepts redirects only outside checkout.
+    """
+    keys = (
+        "requests", "checkout_attempts", "checkout_failed", "checkout_5xx", "other_4xx",
+        "http_500", "slow_180ms", "slow_non_error",
+    )
+    if type(slow_orders) is not int or any(type(obs.get(key)) is not int for key in keys):
+        return False
+    orders = obs["checkout_attempts"]
+    groups = (
+        (orders, slow_orders, obs["checkout_failed"]),
+        (obs["requests"] - orders, obs["slow_180ms"] - slow_orders, obs["other_4xx"] + _other_server_errors(obs)),
+    )
+    low = high = 0
+    for size, slow, errors in groups:
+        if not (0 <= slow <= size and 0 <= errors <= size):
+            return False
+        low += max(0, slow - errors)
+        high += min(slow, size - errors)
+    return low <= obs["slow_non_error"] <= high
+
+
 def _valid_pages(obs):
     if obs["observation_revision"] == traffic_scope.PREVIOUS_OBSERVATION:
         return not any(k in obs for k in _PAGE_FIELDS)

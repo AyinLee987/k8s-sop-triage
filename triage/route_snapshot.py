@@ -358,7 +358,29 @@ def capture(stats, rows, body) -> dict | None:
 def above_180(stats, routes):
     """Conservative >180 bounds for already validated route rows. Equality is not a displayed column."""
     orders, other = _groups({label: _ranges(row) for label, row in routes.items()})
+    return _strict_bounds(stats, orders, other)
+
+
+def _compact_groups(stats, count):
+    """Retain only the 2 x 2 cells visible in a summary with one intersection."""
+
+    def group(total, slow):
+        bands = ((0, nextafter(180, 0), total - slow), (180, nextafter(float(2**63), 0), slow))
+        return [band for band in bands if band[2]]
+
+    k = stats["checkout_attempts"]
+    return group(k, count), group(stats["requests"] - k, stats["slow_180ms"] - count)
+
+
+def compact_bounds(stats, count):
+    """Bound strict counts without access to any unrendered route rows."""
+    return _strict_bounds(stats, *_compact_groups(stats, count))
+
+
+def _strict_bounds(stats, orders, other):
     orders = _joint(stats, orders, other)
+    if orders is None:
+        return None
     bounds = {}
     for group, ranges, rest in (("checkout", orders, other), ("other", other, orders)):
         low = sum(count for start, _, count in ranges if start > 180)
@@ -401,6 +423,14 @@ def _strict_split(ranges, greater):
 def strict_compatible(stats, routes, matrix):
     """Check both groups together after validating the table and matrix individually."""
     orders, other = _groups({label: _ranges(row) for label, row in routes.items()})
+    return _compatible(stats, matrix, orders, other)
+
+
+def compact_compatible(stats, count, matrix):
+    return _compatible(stats, matrix, *_compact_groups(stats, count))
+
+
+def _compatible(stats, matrix, orders, other):
     for key, ranges in (("checkout", orders), ("other", other)):
         if sum(count for lo, _, count in ranges if lo < 180) != matrix[key][0]:
             return False

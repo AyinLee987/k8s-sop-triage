@@ -74,7 +74,7 @@ def _span(text, claim, n, orders, slow, qualifying):
     return matches[0] if len(matches) == 1 else None
 
 
-def _edit(field, text, item, n, orders, slow, exact, *, public=False, qualified=False):
+def _edit(field, text, item, n, orders, slow, exact, *, public=False, qualified=False, compact=False):
     kind, threshold = item.get("kind"), item.get("threshold")
     if threshold not in ("gt", "ge") or item.get("boundary_only") is not False:
         return None
@@ -101,14 +101,19 @@ def _edit(field, text, item, n, orders, slow, exact, *, public=False, qualified=
         detail = (
             f"{total} 笔下单尝试中，{both} 笔耗时 {op}180 毫秒，另有 {exceptions} 笔耗时 {complement}180 毫秒"
         )
+    if public:
+        source = "prompt.slow_orders" if compact else "prompt.routes"
+        intro = f"本次监控共计 {n} 笔请求，" if compact else f"本次路由表共计 {n} 笔请求，"
+    else:
+        source = "sample.matrix"
+        intro = f"事后核对本次监控采集的 {n} 笔请求，"
     return {
         "field": field,
         "start": span[0],
         "end": span[1],
-        "replacement": (f"本次路由表共计 {n} 笔请求，" if public else f"事后核对本次监控采集的 {n} 笔请求，")
-        + detail,
+        "replacement": intro + detail,
         "code": "checkout_counts",
-        "basis": "prompt.routes" if public else "sample.matrix",
+        "basis": source,
     }
 
 

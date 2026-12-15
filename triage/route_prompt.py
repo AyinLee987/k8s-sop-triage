@@ -5,10 +5,20 @@ from __future__ import annotations
 import hashlib
 import re
 
-from triage import remediate, route_snapshot, symptom_scope, traffic_scope
+from triage import (
+    matched_bounds,
+    observation_stats,
+    remediate,
+    route_snapshot,
+    symptom_scope,
+    traffic_scope,
+)
 
 MODE = "frontend-poll-v1"
+COMPACT_MODE = "checkout-ge180-v1"
 HEADER = "【同批前端请求计数】"
+COMPACT_HEADER = "同批前端 HTTP 完成记录中，下单尝试耗时 ≥180 毫秒的"
+_HEADERS = (HEADER, COMPACT_HEADER)
 _UNAVAILABLE = "本次无法核对各路由计数，缺失值不能当成零。"
 _NOTE = (
     "仅统计监控最后一次读取的前端 HTTP 完成记录，按请求号去重。{timing}"
@@ -18,8 +28,44 @@ _NOTE = (
 _COLUMNS = "方法与路径 | 总数 最短 最长 =100 >100 ≥180 ≥1000 2xx 3xx 4xx 5xx ≥180且5xx"
 
 
-def section(stats, snapshot):
+def _valid_compact(stats, data):
+    if (
+        type(data) is not dict
+        or data.keys() != {"version", "slow_orders"}
+        or type(data["version"]) is not int
+        or data["version"] != 1
+        or type(data["slow_orders"]) is not int
+        or not route_snapshot._current(stats)
+    ):
+        return False
+    bounds = matched_bounds.infer(stats, [])
+    count = data["slow_orders"]
+    return bool(
+        bounds
+        and bounds["low"] <= count <= bounds["high"]
+        and observation_stats.consistent_slow_orders(stats, count)
+        and route_snapshot.compact_bounds(stats, count)
+    )
+
+
+def compact(stats, snapshot):
+    """Project the verified same-poll table to one field before archiving."""
+    if snapshot is None or not route_snapshot.validate(stats, snapshot):
+        return None
+    data = {"version": 1, "slow_orders": snapshot["routes"]["POST /cart/checkout"]["ge180"]}
+    return data if _valid_compact(stats, data) else None
+
+
+def section(stats, snapshot, *, mode=MODE):
     """Render only known labels and validated numbers in a stable order."""
+    if mode == COMPACT_MODE:
+        if snapshot is None:
+            return COMPACT_HEADER + "笔数无法核对，缺失值不能当成零。"
+        if not _valid_compact(stats, snapshot):
+            raise ValueError("invalid checkout count")
+        return COMPACT_HEADER + f"共 {snapshot['slow_orders']} 笔。"
+    if mode != MODE:
+        raise ValueError("unknown route count mode")
     if snapshot is None:
         return HEADER + "\n" + _UNAVAILABLE
     if not route_snapshot.validate(stats, snapshot):
@@ -38,7 +84,7 @@ def marked(data):
     """Detect a supplied experiment even when an older index lacks its mode fields."""
     if any(k in data for k in ("route_count_mode", "route_counts", "route_counts_available")):
         return True
-    if isinstance(prompt := data.get("prompt"), str) and HEADER in prompt:
+    if isinstance(prompt := data.get("prompt"), str) and any(h in prompt for h in _HEADERS):
         return True
     for key in ("messages", "conversation_history"):
         history = data.get(key)
@@ -54,7 +100,7 @@ def marked(data):
                 parts = content if isinstance(content, list) else [content]
                 for part in parts:
                     text = part.get("text") if isinstance(part, dict) else part
-                    if isinstance(text, str) and HEADER in text:
+                    if isinstance(text, str) and any(h in text for h in _HEADERS):
                         return True
     return False
 
@@ -64,7 +110,7 @@ def _echoes(data, prompt):
     expected = "\n".join(prompt.splitlines())
     for lines in symptom_scope.initial_inputs(data):
         text = "\n".join(lines)
-        if text.count(HEADER) != 1 or text.count(symptom_scope.MARKER) != 1:
+        if sum(text.count(h) for h in _HEADERS) != 1 or text.count(symptom_scope.MARKER) != 1:
             return False
         # A prefix match would allow extra digits in the last count.
         if expected + "\n" not in text + "\n":
@@ -76,13 +122,13 @@ def valid_record(data):
     """Check the mode, stored counts, and prompt suffix. The archive is still the trust boundary."""
     if (
         not isinstance(data, dict)
-        or data.get("route_count_mode") != MODE
+        or data.get("route_count_mode") not in (MODE, COMPACT_MODE)
         or data.get("prompt_version") != "v4"
         or "route_counts" not in data
         or "route_counts_available" in data
         or not isinstance(stats := data.get("before"), dict)
         or not isinstance(prompt := data.get("prompt"), str)
-        or prompt.count(HEADER) != 1
+        or sum(prompt.count(h) for h in _HEADERS) != 1
         or prompt.count(symptom_scope.MARKER) != 1
         or not _echoes(data, prompt)
     ):
@@ -94,7 +140,7 @@ def valid_record(data):
             return False
         summary = remediate.describe(stats, checkout=True)
         return ("监控看到的用户侧情况：" + summary + "\n\n") in prompt and prompt.endswith(
-            "\n\n" + section(stats, data["route_counts"])
+            "\n\n" + section(stats, data["route_counts"], mode=data["route_count_mode"])
         )
     except (ValueError, TypeError, KeyError, ArithmeticError, RecursionError, AttributeError):
         return False
@@ -149,7 +195,15 @@ def _single_question(record):
             continue
         if not all(isinstance(item, dict) for item in history):
             return False
-        if sum(item.get("role") == "user" for item in history) != 1:
+        roles = [item.get("role") for item in history]
+        if roles.count("user") != 1:
+            return False
+        first = roles.index("user")
+        # Later instructions can withdraw a measurement even if the
+        # transcript still contains only one role spelled exactly "user".
+        if any(role not in ("system", "developer") for role in roles[:first]):
+            return False
+        if any(role not in ("assistant", "tool") for role in roles[first + 1 :]):
             return False
         text = "\n".join(symptom_scope._user_lines({"messages": history}))
         prefix, match, suffix = text.partition(expected)
@@ -160,10 +214,11 @@ def _single_question(record):
     return True
 
 
-def exposed(record, stats):
+def _exposed(record, stats, mode):
     """Credit counts only when confirmed in the actual initial user message of a pilot."""
     if (
         not isinstance(record, dict)
+        or record.get("route_count_mode") != mode
         or record.get("record_only")
         or "observed" in record
         or not record.get("route_counts")
@@ -177,7 +232,19 @@ def exposed(record, stats):
     line = symptom_scope.MARKER + remediate.describe(stats, checkout=True)
     if line not in symptom_scope._user_lines(record):
         return None
-    return record["route_counts"]["routes"]
+    return record["route_counts"]
+
+
+def exposed(record, stats):
+    """Return the displayed full table. A single intersection never implies other columns."""
+    data = _exposed(record, stats, MODE)
+    return data["routes"] if data else None
+
+
+def exposed_compact(record, stats):
+    """Return a confirmed nonnegative count. None means no visible count."""
+    data = _exposed(record, stats, COMPACT_MODE)
+    return data["slow_orders"] if data else None
 
 
 def compatible(record, stats, matrix):
@@ -195,7 +262,10 @@ def compatible(record, stats, matrix):
         )
     from triage import checkout_cross
 
-    routes = exposed(record, stats)
-    if routes is None or not checkout_cross.valid(matrix, stats):
+    if not checkout_cross.valid(matrix, stats):
         return False
-    return route_snapshot.strict_compatible(stats, routes, matrix)
+    if record.get("route_count_mode") == COMPACT_MODE:
+        count = exposed_compact(record, stats)
+        return count is not None and route_snapshot.compact_compatible(stats, count, matrix)
+    routes = exposed(record, stats)
+    return routes is not None and route_snapshot.strict_compatible(stats, routes, matrix)

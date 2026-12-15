@@ -225,8 +225,11 @@ def markdown(view):
         elif code == "cart_redirect":
             basis = "调用 " + "、".join(f"#{i}" for i in edit["calls"]) + " 的前端请求顺序和压测表"
         elif code == "checkout_counts":
-            basis = ("第一轮用户消息中已展示的路由表" if edit["basis"] == "prompt.routes"
-                     else "事后取得的同轮监控交叉表，调查时未必能看到")
+            basis = {
+                "prompt.routes": "第一轮用户消息中已展示的路由表",
+                "prompt.slow_orders": "第一轮用户消息中已展示的慢下单数和监控摘要",
+                "sample.matrix": "事后取得的同轮监控交叉表，调查时未必能看到",
+            }[edit["basis"]]
         else:
             basis = "有省略行的查询 " + "、".join(f"#{i}" for i in edit["calls"])
         lines.extend(

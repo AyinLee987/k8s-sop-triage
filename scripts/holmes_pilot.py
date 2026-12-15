@@ -106,8 +106,8 @@ def require_log_assertions(sc: dict, requested: str) -> None:
     _require_learning_prompt(sc, requested, "--log-assertions")
 
 
-def require_route_counts(sc: dict, requested: str) -> None:
-    _require_learning_prompt(sc, requested, "--route-counts")
+def require_route_counts(sc: dict, requested: str, *, compact: bool = False) -> None:
+    _require_learning_prompt(sc, requested, "--slow-checkout-count" if compact else "--route-counts")
 
 
 def holmes_overrides(version: str) -> tuple[dict, list[str]]:
@@ -136,7 +136,10 @@ def main() -> int:
     ap.add_argument("--model", default=None)
     ap.add_argument("--log-window-ms", action="store_true", help="opt in to the pinned absolute-time log experiment")
     ap.add_argument("--log-feedback", action="store_true", help="opt in to hints for invalid log arguments")
-    ap.add_argument("--route-counts", action="store_true", help="include final monitor poll HTTP counts for V4 learning only")
+    counts_group = ap.add_mutually_exclusive_group()
+    counts_group.add_argument("--route-counts", action="store_true", help="include frontend route counts for V4 learning only")
+    counts_group.add_argument("--slow-checkout-count", action="store_true",
+                              help="include only the count of checkouts taking at least 180 ms for V4 learning")
     ap.add_argument("--log-assertions", action="store_true", help="request visible-log assertions for V4 learning only")
     ap.add_argument("--max-steps", type=int, default=25)
     ap.add_argument("--noise", default="", help="comma-separated ids from scenarios/noise.yaml to apply before the fault")
@@ -159,9 +162,12 @@ def main() -> int:
         delay = traffic_scope.investigation_delay(sc)
     except ValueError as error:
         ap.error(str(error))
-    if args.route_counts:
-        require_route_counts(sc, args.prompt)
+    route_mode = None
+    if args.route_counts or args.slow_checkout_count:
+        require_route_counts(sc, args.prompt, compact=args.slow_checkout_count)
         from triage import route_prompt
+
+        route_mode = route_prompt.COMPACT_MODE if args.slow_checkout_count else route_prompt.MODE
     if args.log_assertions:
         require_log_assertions(sc, args.prompt)
         from triage import log_assertions
@@ -251,10 +257,15 @@ def main() -> int:
                 window = {"min_seconds": 45, "max_seconds": 120}
             if args.sample_dir is not None:
                 from triage import sample_match
-            if args.route_counts:
+            if route_mode:
                 first_obs, sample, counts = route_prompt.observe(
                     lc, since, keep_sample=args.sample_dir is not None, **window
                 )
+                if args.slow_checkout_count:
+                    try:
+                        counts = route_prompt.compact(first_obs, counts)
+                    except Exception:  # noqa: BLE001 - optional counts must not trigger another observation
+                        counts = None
             elif args.sample_dir is not None:
                 first_obs, sample = sample_match.observe(lc, since, **window)
             else:
@@ -265,8 +276,8 @@ def main() -> int:
         prompt = build_prompt(sc, ns, args.frame, first_obs, version)
         if args.log_assertions:
             prompt += "\n\n" + log_assertions.INSTRUCTION
-        if args.route_counts:
-            prompt += "\n\n" + route_prompt.section(first_obs, counts)
+        if route_mode:
+            prompt += "\n\n" + route_prompt.section(first_obs, counts, mode=route_mode)
         extra_env, extra_args = holmes_overrides(version)
         env.update(extra_env)
         cmd = [*launcher, "ask", prompt, "--model", f"openai/{model}", "--config", str(REPO / "holmes" / "config.yaml"),
@@ -279,8 +290,8 @@ def main() -> int:
             data["log_feedback_mode"] = log_feedback.MODE
         if args.log_assertions:
             data["log_assertion_mode"] = log_assertions.MODE
-        if args.route_counts:
-            data["route_count_mode"] = route_prompt.MODE
+        if route_mode:
+            data["route_count_mode"] = route_mode
             data["route_counts"] = counts
         failure = data.get("error")
         if failure:
