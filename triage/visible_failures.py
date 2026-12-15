@@ -33,8 +33,8 @@ def _ambiguous(line):
 
 
 def _collect(body, pod, target, identities, facts, conflicts):
-    page = defaultdict(set)
-    for line in body.splitlines():
+    page = defaultdict(dict)
+    for position, line in enumerate(body.splitlines(), 1):
         line = line.removeprefix(f"{pod}/server: ")
         if not line.lstrip().startswith("{"):
             continue
@@ -61,7 +61,7 @@ def _collect(body, pod, target, identities, facts, conflicts):
         ):
             conflicts.add(req)
             continue
-        page[req].add(kind)
+        page[req].setdefault(kind, position)
     return page
 
 
@@ -99,6 +99,7 @@ def page_facts(record, trace) -> list[dict]:
     output = []
     for visible, call, (shown, omitted), page in sorted(pages):
         exact = other = paired = usable = 0
+        witnesses = {}
         for req, kinds in page.items():
             if req in conflicts or _DONE not in kinds:
                 continue
@@ -118,11 +119,18 @@ def page_facts(record, trace) -> list[dict]:
                 continue
             exact += done.status == 500
             other += done.status != 500
-            paired += _ERROR in kinds and _paired(facts[req, _ERROR], done)
+            proof = {"completion_line": kinds[_DONE]}
+            witnesses.setdefault("http_5xx", proof)
+            if done.status == 500:
+                witnesses.setdefault("http_500", proof)
+            if _ERROR in kinds and _paired(facts[req, _ERROR], done):
+                paired += 1
+                witnesses.setdefault("paired_errors", {**proof, "error_line": kinds[_ERROR]})
         if usable:
             output.append(
                 {
                     "usable": usable,
+                    "witnesses": witnesses,
                     "call": call,
                     "visible_from": visible,
                     "shown": shown,
@@ -138,7 +146,27 @@ def page_facts(record, trace) -> list[dict]:
 def inspect(record, trace) -> list[dict]:
     """Return only positive per-call counts. Never combine an error and completion across pages."""
     return [
-        {k: v for k, v in row.items() if k != "usable"}
+        {k: v for k, v in row.items() if k not in ("usable", "witnesses")}
         for row in page_facts(record, trace)
         if row["http_500"] or row["other_5xx"]
     ]
+
+
+def counterexample(page, measure):
+    """A single witness to a zero claim. The count also includes other matching requests on that page."""
+    if measure not in page["witnesses"]:
+        return None
+    count = page["http_500"] + page["other_5xx"] if measure == "http_5xx" else page[measure]
+    return {
+        "call": page["call"],
+        "visible_from": page["visible_from"],
+        "count": count,
+        **page["witnesses"][measure],
+    }
+
+
+def location(fact):
+    done = f"第 {fact['completion_line']} 行完成记录"
+    if "error_line" in fact:
+        return f"第 {fact['error_line']} 行错误记录与" + done
+    return done

@@ -66,7 +66,7 @@ def conflicts(raw, trace, report, args):
             candidates.append((i, target["pod"], span))
     if not candidates:
         return {}
-    pages = visible_failures.inspect(raw, trace)
+    pages = visible_failures.page_facts(raw, trace)
     matches = {}
     for index, pod, span in candidates:
         for page in pages:
@@ -74,15 +74,8 @@ def conflicts(raw, trace, report, args):
                 continue
             if pod and args[page["call"]].get("pod_name") != pod:
                 continue
-            measure = span["measure"]
-            count = page["http_500"] + page["other_5xx"] if measure == "http_5xx" else page[measure]
-            if count:
-                matches[index] = {
-                    **span,
-                    "call": page["call"],
-                    "visible_from": page["visible_from"],
-                    "count": count,
-                }
+            if fact := visible_failures.counterexample(page, span["measure"]):
+                matches[index] = {**span, **fact}
                 break
     return matches
 

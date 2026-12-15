@@ -8,6 +8,7 @@ from triage import (
     population,
     review_notes,
     visible_claims,
+    visible_failures,
     wording,
 )
 
@@ -342,7 +343,7 @@ def extend(raw, trace, findings, *, include_audit=False):
                     focus_turn=trace["turns"],
                     claim=row["claim"] + ".why",
                     detail=f"第 {row['visible_from']} 轮起可见的请求与最终日志断言冲突。请核实标记和原文是否一致。",
-                    cards=[_card(row["call"], "直接反例", visible_claims.statement(row) + "。")],
+                    cards=[_card(row["call"], visible_failures.location(row), visible_claims.statement(row) + "。")],
                 )
     if data := notes["coverage"]:
         for row in data["items"]:
@@ -357,7 +358,7 @@ def extend(raw, trace, findings, *, include_audit=False):
                     focus_turn=data["report_turn"],
                     claim=field,
                     detail=f"第 {fact['visible_from']} 轮已有可核对的请求，第 {data['report_turn']} 轮给出排除理由。",
-                    cards=[_card(fact["call"], "本页内去重", visible_claims.statement(fact) + "。")],
+                    cards=[_card(fact["call"], visible_failures.location(fact), visible_claims.statement(fact) + "。")],
                     suggestion=edits.get(field),
                 )
                 if field in edits:

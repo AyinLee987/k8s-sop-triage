@@ -69,15 +69,8 @@ def _verify(measure, pages, calls):
     selected = [p for p in pages if p["call"] in calls]
     base = {"measure": measure, "checked_pages": len(selected), "requested_pages": len(calls)}
     for row in selected:
-        count = row["http_500"] + row["other_5xx"] if measure == "http_5xx" else row[measure]
-        if count:
-            return {
-                **base,
-                "state": "refuted",
-                "call": row["call"],
-                "visible_from": row["visible_from"],
-                "count": count,
-            }
+        if fact := visible_failures.counterexample(row, measure):
+            return {**base, "state": "refuted", **fact}
     if not selected or len(selected) < len(calls):
         return {**base, "state": "unverifiable", "reason": "missing_pages" if selected else "no_pages"}
     return {**base, "state": "no_counterexample"}
@@ -133,7 +126,7 @@ def markdown(view):
         if row["state"] == "refuted":
             detail = (
                 f"调用 #{row['call']} 从第 {row['visible_from']} 轮起可见。"
-                f"{visible_claims.statement(row)}，与该标记矛盾。"
+                f"{visible_claims.statement(row)}，与该标记矛盾。可核对{visible_failures.location(row)}。"
             )
         elif row["state"] == "no_counterexample":
             detail = f"在 {row['checked_pages']} 页可核实的请求中没找到反例。"

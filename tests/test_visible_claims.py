@@ -298,3 +298,22 @@ def test_offline_controls_hold_visible_pages_fixed_and_do_not_change_the_source(
     assert data["synthetic_flags"] == {k: int(k in ("paired", "status")) for k in claim_replay.CASES}
     assert json.loads(src.read_bytes()) == raw
     assert "private" not in json.dumps(data)
+
+
+def test_counterexample_cites_one_matching_pair_by_displayed_position_not_any_error():
+    e, d = pair()
+    another = pair("other", **{CODE: 503})[1]
+    raw = record([logs(another, "unrelated", d, e, d, e, omitted=123)], obj="frontend")
+    _, view, plan = run(raw)
+    fact = view["items"][0]["counterexample"]
+    assert fact["count"] == 1 and fact["completion_line"] == 3 and fact["error_line"] == 4
+    for text in (log_coverage.markdown(view), wording.markdown(plan)):
+        assert "第 4 行错误记录与第 3 行完成记录" in text
+    plan["edits"][0]["citation"] = "第 6 行错误记录"
+    with pytest.raises(ValueError, match="does not match"):
+        wording.preview(raw, plan)
+    for key, expected in [("500", 3), ("5xx", 1)]:
+        raw = record([logs(another, "unrelated", d, e, d, e)], obj="frontend", why="日志无 HTTP " + key)
+        _, view, plan = run(raw)
+        fact = view["items"][0]["counterexample"]
+        assert fact["completion_line"] == expected and "error_line" not in fact

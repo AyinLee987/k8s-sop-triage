@@ -11,7 +11,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from triage import log_assertions, visible_claims
+from triage import log_assertions, visible_claims, visible_failures
 from triage.boutique import SERVICES
 from triage.log_pages import validated_pages
 from triage.log_window import _ns
@@ -218,7 +218,8 @@ def markdown(view):
         if fact := item.get("counterexample"):
             lines.append(
                 f"- 调用 #{fact['call']} 从第 {fact['visible_from']} 轮可见。"
-                f"{visible_claims.statement(fact)}。只计这页内能核实的请求，不将不同页相加。"
+                f"{visible_claims.statement(fact)}。可核对{visible_failures.location(fact)}。"
+                "只计这页内能核实的请求，不将不同页相加。"
             )
             continue
         for page in item["pages"]:

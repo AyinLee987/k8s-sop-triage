@@ -15,7 +15,7 @@ from pathlib import Path
 
 from scripts.trajectory_cost import DEFAULT, sources
 from triage import visible_failures
-from triage.holmes_io import parse_object, read_response
+from triage.holmes_io import read_response
 from triage.log_pages import validated_pages
 from triage.request_sample import completion
 from triage.trajectory import observation_events, review
@@ -45,19 +45,6 @@ def _local(book, key):
     return book.setdefault(key, len(book) + 1)
 
 
-def _positions(body, pod):
-    positions = {}
-    for line_number, line in enumerate(body.splitlines(), 1):
-        try:
-            row = parse_object(line.removeprefix(f"{pod}/server: "))
-        except (ValueError, RecursionError):
-            continue
-        req, kind = row.get("http.req.id"), row.get("message")
-        if isinstance(req, str) and kind in ("request complete", "request error"):
-            positions.setdefault((req, kind), line_number)
-    return positions
-
-
 def project(raw, calls):
     """Retain the original line number and equality relationships, even across pages."""
     args = {}
@@ -74,13 +61,13 @@ def project(raw, calls):
         # A contradictory record elsewhere is still relevant to the same identifier.
         page = visible_failures._collect(body, pod, event["target"], identities, facts, conflicts)
         if call in calls:
-            pages[call] = (counts[1], page, _positions(body, pod))
+            pages[call] = (counts[1], page)
     if set(pages) != set(calls) or not set(pages) <= check.keys():
         raise ValueError("missing or inconsistent source page")
     requests, sessions = {}, {}
     output = []
     for page_no, call in enumerate(calls):
-        shown, page, positions = pages[call]
+        shown, page = pages[call]
         lines = []
         for req, kinds in page.items():
             if req in conflicts or "request complete" not in kinds:
@@ -91,14 +78,14 @@ def project(raw, calls):
             if not done.ms.is_integer():
                 raise ValueError("would lose duration precision")
             keys = [_local(requests, req), _local(sessions, done.session), route]
-            line = positions[req, "request complete"]
+            line = kinds["request complete"]
             lines.append([line, *keys, "C", done.status, int(done.ms)])
             if (
                 "request error" in kinds
                 and done.status >= 500
                 and visible_failures._paired(facts[req, "request error"], done)
             ):
-                lines.append([positions[req, "request error"], *keys, "E", None, None])
+                lines.append([kinds["request error"], *keys, "E", None, None])
         ref = check[call]
         if (
             sum(r[4] == "C" for r in lines) != ref["usable"]

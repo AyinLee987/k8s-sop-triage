@@ -51,7 +51,11 @@ def _check(raw, original):
     preview = wording.preview(raw, plan)
     fact = coverage["items"][0]["counterexample"]
     return {
-        **{k: fact[k] for k in ("call", "visible_from", "count", "measure")},
+        **{
+            k: fact[k]
+            for k in ("call", "visible_from", "count", "measure", "completion_line", "error_line")
+            if k in fact
+        },
         "report_turn": trace["turns"],
         "suggestion": preview["fields"][0]["inserted"],
     }

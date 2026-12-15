@@ -12,6 +12,7 @@ from triage import (
     reported_series,
     series_edit,
     visible_claims,
+    visible_failures,
 )
 from triage.reviewer import digest
 from triage.trajectory import parse_report, review
@@ -74,6 +75,7 @@ def _log_edits(report, trace, view):
                     "replacement": visible_claims.statement(fact) + "，与本次故障的关系待核实",
                     "basis": "coverage",
                     "calls": [fact["call"]],
+                    "citation": visible_failures.location(fact),
                 }
             continue
         # A narrower statement is warranted here only when every visible,
@@ -201,7 +203,7 @@ def markdown(view):
         if code == "series_median":
             basis = f"复算 `{edit['basis']}` 的完整清单"
         elif code == "visible_log_conflict":
-            basis = f"调用 #{edit['calls'][0]} 展示的请求记录"
+            basis = f"调用 #{edit['calls'][0]} 的{edit['citation']}"
         elif code == "checkout_counts":
             basis = "事后取得的同轮监控交叉表，调查时未必能看到"
         else:
