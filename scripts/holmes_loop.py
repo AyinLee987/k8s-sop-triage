@@ -137,7 +137,9 @@ def final_json(answer: str) -> tuple[dict | None, str]:
             return None, "missing final JSON fence"
     try:
         plan = json.loads(body, object_pairs_hook=_unique_keys)
-        json.dumps(plan, allow_nan=False)
+        # An ASCII result can still contain an escaped lone surrogate. Catch it
+        # before a write, not while publishing the UTF-8 record after a trial.
+        json.dumps(plan, ensure_ascii=False, allow_nan=False).encode("utf-8")
     except (ValueError, RecursionError):
         return None, "invalid final JSON plan"
     if not isinstance(plan, dict):
@@ -151,6 +153,18 @@ def _actionable_plan(answer: str) -> tuple[dict | None, str]:
         return None, error
     if not isinstance(plan.get("actions"), list):
         return None, "final JSON plan must include an actions list"
+    # Check the complete request before the first trial. A successful CLI exit
+    # doesn't clear an error in the answer, even on a later action.
+    for item in (plan, *plan["actions"]):
+        if not isinstance(item, dict):
+            continue  # ordinary malformed commands are rejected by to_kubectl
+        marker = item.get("error")
+        if marker is not None and marker is not False and marker != "":
+            return None, "final JSON plan reports an error"
+        if item.get("namespace", remediate.NS) != remediate.NS:
+            return None, "final JSON plan requests a different namespace"
+        if item is not plan and "deployment" in item and "service" in item:
+            return None, "ambiguous action target"
     return plan, ""
 
 

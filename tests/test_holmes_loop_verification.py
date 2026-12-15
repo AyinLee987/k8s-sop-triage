@@ -127,6 +127,39 @@ def test_failed_agent_with_valid_json_cannot_authorize_writes(lab):
     assert not any("set resources deployment/frontend" in cmd for cmd in sim.calls)
 
 
+@pytest.mark.parametrize("plan", [
+    {"error": "failed", "actions": [CPU]},
+    {"actions": [CPU, dict(SECOND, error={"reason": "incomplete"})]},
+    {"actions": [CPU, dict(SECOND, service="frontend")]},
+    {"namespace": "other", "actions": [CPU]},
+    {"actions": [CPU, dict(SECOND, namespace="other")]},
+    {"explanation": "\ud83d", "actions": [CPU]},
+])
+@pytest.mark.parametrize("verify_each", [False, True])
+def test_ambiguous_plan_stops_before_any_trial_or_new_call(lab, monkeypatch, plan, verify_each):
+    run, _ = lab
+    monkeypatch.setattr(hl, "verify_actions", lambda *args: pytest.fail("untrusted plan reached execution"))
+    answer = "```json\n" + json.dumps(plan) + "\n```"
+    result, prompts = run([answer, [SECOND]], [80], verify_each=verify_each)
+    assert len(prompts) == 1 and result["total_tokens"] == 20
+    assert result["outcome"] == "no_plan"
+    rnd, = result["rounds"]
+    assert rnd["plan"] is None and rnd["plan_error"] and not rnd["actions"]
+
+
+@pytest.mark.parametrize("marker", [True, 0, 0.0, 1, [], {}, " ", "false", "0"])
+def test_ambiguous_error_markers_are_not_silently_cleared(marker):
+    for plan in ({"actions": [CPU], "error": marker}, {"actions": [dict(CPU, error=marker)]}):
+        decision, error = hl._actionable_plan(json.dumps(plan))
+        assert decision is None and "error" in error
+
+
+@pytest.mark.parametrize("marker", [None, False, ""])
+def test_explicit_no_error_does_not_require_additional_fields(marker):
+    plan = {"error": marker, "actions": [dict(CPU, error=marker, namespace="boutique")]}
+    assert hl._actionable_plan(json.dumps(plan)) == (plan, "")
+
+
 @pytest.mark.parametrize("tail", [
     '```json\n{"actions": [}\n```',
     '```json\n{"actions": []',
