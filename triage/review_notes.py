@@ -7,6 +7,7 @@ from triage import (
     failure_timing,
     log_arguments,
     log_coverage,
+    log_stages,
     log_status,
     population,
     reported_series,
@@ -24,6 +25,7 @@ RENDER = {
     "syntax": diagnosis_draft.markdown,
     "coverage": log_coverage.markdown,
     "status": log_status.markdown,
+    "stages": log_stages.markdown,
     "series": reported_series.markdown,
 }
 
@@ -39,6 +41,7 @@ def collect(raw, trace):
         "arguments": log_arguments.inspect(raw, trace),
         "coverage": log_coverage.inspect(raw, trace),
         "status": log_status.inspect(raw, trace),
+        "stages": log_stages.inspect(raw, trace),
         "syntax": diagnosis_draft.diagnostic(raw, trace),
         "series": reported_series.inspect(raw, trace),
     }
