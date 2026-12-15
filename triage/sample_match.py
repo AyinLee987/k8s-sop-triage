@@ -9,7 +9,14 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from triage import checkout_cross, remediate, sample_proof, symptom_scope, traffic_scope
+from triage import (
+    checkout_cross,
+    remediate,
+    route_prompt,
+    sample_proof,
+    symptom_scope,
+    traffic_scope,
+)
 from triage.frontend_failures import visible_log_pages
 from triage.holmes_io import read_response
 from triage.request_sample import completions, page_completions
@@ -83,8 +90,7 @@ def observe(lc, since, **kwargs):
 def _measurement(record):
     stats = record.get("observed", record.get("before"))
     if not remediate.consistent_observation(stats) or (
-        "summary_revision" in stats
-        and stats["summary_revision"] not in traffic_scope.HTTP_SUMMARIES
+        "summary_revision" in stats and stats["summary_revision"] not in traffic_scope.HTTP_SUMMARIES
     ):
         return None
     marker = symptom_scope.MARKER
@@ -156,7 +162,7 @@ def diagnose(record, sample):
     if (events := observation_events(record)) is None:
         return _missing(record, "trace")
     matrix = sample._matrix
-    if not checkout_cross.valid(matrix, stats):
+    if not checkout_cross.valid(matrix, stats) or not route_prompt.compatible(record, stats, matrix):
         return _missing(record, "measurement")
     ledger = []
     seen, pages = _collect(record, events, ledger=ledger)
@@ -327,8 +333,8 @@ def _check_saved(record, raw):
     counts = Counter(first for _, _, first in seen.values() if first is not None)
     ambiguous = Counter(first for _, item, first in seen.values() if first is not None and not item)
     matrix = raw.get("matrix")
-    if raw.get("version") in (2, 3):
-        if not checkout_cross.valid(matrix, stats):
+    if raw.get("version") in (2, 3, 4):
+        if not checkout_cross.valid(matrix, stats) or not route_prompt.compatible(record, stats, matrix):
             return None
         if not counts:
             reason = "completions" if pages else "frontend"
@@ -365,12 +371,12 @@ def _check_saved(record, raw):
         if type(n) is not int or not max(low, total + possible - stats["requests"]) <= n <= min(possible, high):
             return None
     expected = _summary(record, stats, matched, pages)
-    if raw.get("version") in (2, 3):
+    if raw.get("version") in (2, 3, 4):
         subset = raw["matched_matrix"]
         if not _valid_subset(subset, matrix, seen, matched, total):
             return None
         expected = _with_matrix(expected, matrix, subset)
-        if raw["version"] == 3:
+        if raw["version"] in (3, 4):
             expected = sample_proof.validate(record, stats, ledger, expected, raw["proof"])
     # Exact shape and scalar types. Never import prose or extra fields from a companion file.
     return expected if digest(expected) == digest(raw) else None

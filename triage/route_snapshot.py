@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from io import StringIO
+from itertools import combinations, pairwise
 from math import inf, nextafter
 from statistics import median
 
@@ -31,6 +32,7 @@ MAX_REQUESTS = 50_000
 _FIXED = {tuple(name.split()): name for name in ROUTES[:-1] if "*" not in name}
 _ORDER = "POST /cart/checkout"
 _QUANTILES = (("p50_ms", 0.5), ("p90_ms", 0.9), ("p99_ms", 0.99))
+_OVER = nextafter(180, inf)
 
 
 def _current(stats):
@@ -121,6 +123,12 @@ def _with_median(ranges, n, value):
         # after subtraction. A rounded mean must not force exact equality.
         low = 2 * nextafter(value, -inf)
         high = 2 * nextafter(value, inf)
+        # Test crossing the strict threshold with the actual floating-point
+        # mean. Rounded subtraction above can admit a spurious extra ULP.
+        if (min(hi, 180) + hi2) / 2 < value:
+            lo = max(lo, _OVER)
+        if (lo + max(lo2, _OVER)) / 2 > value:
+            hi2 = min(hi2, 180)
         middle = [
             (max(lo, nextafter(low - hi2, -inf)), min(hi, value, nextafter(high - lo2, inf)), 1),
             (max(lo2, value, nextafter(low - hi, -inf)), min(hi2, nextafter(high - lo, inf)), 1),
@@ -137,6 +145,64 @@ def _with_median(ranges, n, value):
             constrained.append((max(lo, middle[-1][0]), hi, after))
         pos = stop
     return constrained if all(lo <= hi for lo, hi, _ in constrained) else None
+
+
+def _round_band(value):
+    """Smallest and largest non-negative binary64 values rounding to this integer."""
+    if value > 2**52:
+        return (value, value) if float(value) == value else None
+    lo, hi = max(0, value - 0.5), value + 0.5
+    return (nextafter(lo, inf), nextafter(hi, -inf)) if value % 2 else (lo, hi)
+
+
+def _groups(spans):
+    return spans[_ORDER], [r for label, ranges in spans.items() if label != _ORDER for r in ranges]
+
+
+def _joint(stats, orders, other):
+    """Intersect global rank requirements with the ordered checkout sample.
+
+    Each rank needs enough requests on *both* sides. Credit other routes
+    only up to their actual capacity, then constrain the checkout median.
+    """
+    n, k = stats["requests"], stats["checkout_attempts"]
+    bands = {}
+    for key, q in _QUANTILES:
+        index = int(n * q)
+        band = _round_band(stats[key])
+        if band is None or bands.setdefault(index, band) != band:
+            return None
+        low, high = band
+        # At most index requests below the band and at least index + 1
+        # through it. The remaining requirements apply to checkout ranks.
+        below = index - sum(count for _, hi, count in other if hi < low)
+        through = index + 1 - sum(count for lo, _, count in other if lo <= high)
+        if below < 0 or through > k:
+            return None
+        clipped = []
+        start = 0
+        for lo, hi, count in orders:
+            stop = start + count
+            cuts = sorted({start, stop, *(p for p in (below, through) if start < p < stop)})
+            for a, b in pairwise(cuts):
+                left = max(lo, low) if a >= below else lo
+                right = min(hi, high) if b <= through else hi
+                if left > right:
+                    return None
+                clipped.append((left, right, b - a))
+            start = stop
+        orders = clipped
+    if k:
+        orders = _with_median(orders, k, stats["checkout_p50_ms"])
+        if orders is None:
+            return None
+    # One flexible request cannot simultaneously satisfy two distinct
+    # ranks. Requests strictly between the bands need their own positions.
+    for (i, (_, upper)), (j, (lower, _)) in combinations(bands.items(), 2):
+        interior = sum(count for lo, hi, count in orders + other if lo > upper and hi < lower)
+        if interior > j - i - 1:
+            return None
+    return orders
 
 
 def validate(stats, snapshot) -> bool:
@@ -169,15 +235,8 @@ def validate(stats, snapshot) -> bool:
     for label, prefix in (("GET /", "home"), ("GET /cart", "cart")):
         if any(routes[label][f"s{k}"] != stats[f"{prefix}_get_{k}xx"] for k in (2, 4, 5)):
             return False
-    if n := order["n"]:
-        spans[_ORDER] = _with_median(spans[_ORDER], n, stats["checkout_p50_ms"])
-        if spans[_ORDER] is None:
-            return False
-    combined = [interval for group in spans.values() for interval in group]
-    for key, q in _QUANTILES:
-        lo, hi = _rank_range(combined, int(total["n"] * q))
-        if not round(lo) <= stats[key] <= round(hi):
-            return False
+    if _joint(stats, *_groups(spans)) is None:
+        return False
     # After removing known slow 5xx responses, 4xx and checkout redirects
     # are the only remaining failures that can account for a slow request.
     low = high = 0
@@ -294,3 +353,57 @@ def capture(stats, rows, body) -> dict | None:
         return None
     snapshot = {"version": 1, "routes": routes}
     return snapshot if validate(stats, snapshot) else None
+
+
+def above_180(stats, routes):
+    """Conservative >180 bounds for already validated route rows. Equality is not a displayed column."""
+    orders, other = _groups({label: _ranges(row) for label, row in routes.items()})
+    orders = _joint(stats, orders, other)
+    bounds = {}
+    for group, ranges, rest in (("checkout", orders, other), ("other", other, orders)):
+        low = sum(count for start, _, count in ranges if start > 180)
+        high = sum(count for _, end, count in ranges if end > 180)
+        for key, q in _QUANTILES:
+            value = stats[key]
+            if value <= 180:
+                continue
+            needed = stats["requests"] - int(stats["requests"] * q)
+            available = sum(count for _, hi, count in rest if round(hi) >= value)
+            # A guaranteed 200 ms request does not fill a 300 ms rank.
+            short = sum(count for lo, hi, count in ranges if lo > 180 and round(hi) < value)
+            low = max(low, needed - available + short)
+        bounds[group] = low, high
+    return bounds
+
+
+def _strict_split(ranges, greater):
+    """Fix a group's count >180 while preserving every possible upper rank."""
+    need = greater - sum(count for lo, _, count in ranges if lo > 180)
+    if need < 0:
+        return None
+    result = []
+    # Every flexible slot starts at 180. Assigning the strict observations
+    # to the largest maxima maximizes all upper ranks at once. Lower ranks
+    # are unchanged by this choice. Retain checkout order for the median.
+    for lo, hi, count in sorted(ranges, key=lambda r: r[1], reverse=True):
+        if lo <= 180 < hi:
+            take = min(need, count)
+            if take:
+                result.append((_OVER, hi, take))
+            if take < count:
+                result.append((180, 180, count - take))
+            need -= take
+        else:
+            result.append((lo, hi, count))
+    return None if need else sorted(result)
+
+
+def strict_compatible(stats, routes, matrix):
+    """Check both groups together after validating the table and matrix individually."""
+    orders, other = _groups({label: _ranges(row) for label, row in routes.items()})
+    for key, ranges in (("checkout", orders), ("other", other)):
+        if sum(count for lo, _, count in ranges if lo < 180) != matrix[key][0]:
+            return False
+    orders = _strict_split(orders, matrix["checkout"][2])
+    other = _strict_split(other, matrix["other"][2])
+    return orders is not None and other is not None and _joint(stats, orders, other) is not None

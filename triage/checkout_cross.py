@@ -154,6 +154,7 @@ def _statements(report):
 
 def inspect(record, trace, matrix):
     """Use the matched local poll only. Do not modify claims, permissions or scores."""
+    from triage import route_prompt
     from triage.sample_match import _measurement
 
     if trace.get("state") not in ("review", "no_flags") or record.get("record_only"):
@@ -165,14 +166,20 @@ def inspect(record, trace, matrix):
         stats = _measurement(record)
     except (KeyError, TypeError, ValueError, OverflowError):
         return None
-    if not valid(matrix, stats):
+    if not valid(matrix, stats) or not route_prompt.compatible(record, stats, matrix):
         return None
+    eligible = None
+    if route_prompt.marked(record):
+        from triage import route_review
+
+        eligible = route_review.private_claims(record, report, stats, matrix)
     n, k, slow = stats["requests"], stats["checkout_attempts"], stats["slow_180ms"]
     a, b, c = matrix["checkout"]
     _, e, f = matrix["other"]
     findings = []
     for field, text in _statements(report):
-        if not (claim := _assertion(text, n, k, slow)):
+        claim = eligible.get(field) if eligible is not None else _assertion(text, n, k, slow)
+        if not claim:
             continue
         kind, threshold = claim
         if kind == "only_checkout":

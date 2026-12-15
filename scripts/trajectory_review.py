@@ -48,6 +48,7 @@ def sources(src):
 
 
 _NOTE_HEADERS = {
+    "routes": ("第一轮已知的下单计数", "只核对初始消息中可见的路由表。保留原诊断和评分。"),
     "scope": ("伴随现象与主诉", "只建议分开展示，不更改原始根因、复核权限或判分。"),
     "timing": ("失败请求是否影响下单延迟", "按请求核对耗时，建议措辞只供审阅，原始报告和评分保持不变。"),
     "population": ("日志与监控是否覆盖同一批请求", "累计去重并保守估算，扩大查询范围本身不算诊断错误。"),
@@ -77,9 +78,20 @@ _NOTE_HEADERS = {
 }
 
 
+def _route_conflict(raw, result):
+    # Missing private data is neutral. A rejected comparison must not silently
+    # become a public-only decision when the private matrix is withheld.
+    return bool(raw.get("route_counts")) and result.get("reason") in (
+        "measurement",
+        "invalid",
+        "ambiguous",
+        "trace",
+    )
+
+
 def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=None):
     """Keep diagnostics outside the anonymous packet and the baseline decision."""
-    from triage import review_notes, wording
+    from triage import review_notes, route_review, wording
 
     sections = [markdown(trace)]
 
@@ -93,22 +105,38 @@ def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=No
             groups[kind][source] = (folder.name, data if kind == "clocks" else text)
 
     notes = review_notes.collect(raw, trace)
+    result = None
+    if sample is not None or sample_dir is not None:
+        from triage import sample_match
+
+        result = (
+            sample_match.restore(sample_dir, raw)
+            if sample_dir is not None
+            else sample_match.diagnose(raw, sample)
+        )
+    conflict = result is not None and _route_conflict(raw, result)
+    if not conflict:
+        add("routes", route_review.inspect(raw, trace), route_review.markdown)
     matrix = cross = None
     for name, note in notes.items():
         if note:
             add(name, note, review_notes.RENDER[name], summarize=name != "scope" or bool(note["separate"]))
-    if sample is not None or sample_dir is not None:
-        from triage import checkout_cross, sample_match
+    if result is not None:
+        from triage import checkout_cross
 
-        result = sample_match.restore(sample_dir, raw) if sample_dir else sample_match.diagnose(raw, sample)
         add("sample", result, sample_match.markdown)
-        if "matrix" in result:
+        if conflict:
+            sections.append("本次采集核对未通过，暂停依据初始路由表判断或修订下单结论。\n")
+        elif "matrix" in result:
             matrix = result["matrix"]
             cross = checkout_cross.inspect(raw, trace, matrix)
             add("cross", cross, checkout_cross.markdown)
-    draft = wording.plan(raw, trace, notes["series"], notes["coverage"], cross, matrix=matrix)
+    draft = wording.plan(
+        raw, trace, notes["series"], notes["coverage"], cross, matrix=matrix, route_conflict=conflict
+    )
     add("wording", draft, wording.markdown)
     write(folder / "review.md", "\n".join(sections))
+    return digest(result) if conflict else None
 
 
 def _note_indexes(private, groups):
@@ -147,7 +175,7 @@ def prepare(src, out, *, sample=None, sample_dir=None):
         folder = private / ticket
         folder.mkdir()
         write(share / f"{ticket}.json", task)
-        _local_review(raw, trace, folder, f.name, groups, sample, sample_dir)
+        conflict_digest = _local_review(raw, trace, folder, f.name, groups, sample, sample_dir)
         reply = propose(task)
         write(folder / "baseline.json", reply)
         write(folder / "candidate.json", candidate(raw, task, reply))
@@ -160,6 +188,8 @@ def prepare(src, out, *, sample=None, sample_dir=None):
             "state": trace["state"],
             "baseline_edits": len(reply["edits"]),
         }
+        if conflict_digest:
+            index[ticket]["route_conflict_digest"] = conflict_digest
     _note_indexes(private, groups)
     write(private / "index.json", index)
     summary = {
@@ -167,7 +197,7 @@ def prepare(src, out, *, sample=None, sample_dir=None):
         "states": dict(totals),
         "findings": dict(flags),
         "baseline_edits": sum(entry["baseline_edits"] for entry in index.values()),
-        **{f"{kind}_notes": len(entries) for kind, entries in groups.items()},
+        **{f"{kind}_notes": len(entries) for kind, entries in groups.items() if kind != "routes" or entries},
     }
     write(private / "summary.json", summary)
     return summary

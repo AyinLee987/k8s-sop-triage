@@ -9,7 +9,7 @@ from __future__ import annotations
 from itertools import combinations, groupby
 from operator import itemgetter
 
-from triage import matched_bounds, remediate, symptom_scope
+from triage import matched_bounds, remediate, route_prompt, symptom_scope
 from triage.reviewer import digest
 
 _FIELDS = ("requests", "slow_180ms", "checkout_attempts", "p50_ms", "p90_ms", "p99_ms")
@@ -28,7 +28,17 @@ def _public(record, stats):
         visible["checkout_p50_ms"] = stats["checkout_p50_ms"]
     elif lines != [symptom_scope.MARKER + remediate.describe(stats, checkout=False)]:
         return None
+    if routes := route_prompt.exposed(record, stats):
+        visible["route_ge180"] = routes["POST /cart/checkout"]["ge180"]
     return visible
+
+
+def _infer(public, matched):
+    # A first-turn count survives later log conflicts. Those affect only the private join.
+    if "route_ge180" in public:
+        n = public["route_ge180"]
+        return {"low": n, "high": n, "decision": "yes" if n == public["slow_180ms"] else "no"}
+    return matched_bounds.infer(public, list(matched.values()))
 
 
 def _prefixes(ledger):
@@ -81,7 +91,7 @@ def _support(public, turn, matched, pages, initial, answer):
 
 def attach(record, stats, sample, ledger, view):
     public = _public(record, stats)
-    if not public or not (initial := matched_bounds.infer(public, [])):
+    if not public or not (initial := _infer(public, {})):
         return view
     first = _support(public, 1, {}, {}, initial, initial["decision"])
     rounds, cache = [], {}
@@ -96,7 +106,7 @@ def attach(record, stats, sample, ledger, view):
                 cache[req] = sample.classify(req, item, public["requests"]) == "matched"
             if cache[req]:
                 matched[req] = (item.path == remediate.CHECKOUT, item.ms)
-        result = matched_bounds.infer(public, list(matched.values()))
+        result = _infer(public, matched)
         if not result:
             return view
         rounds.append({"turn": turn, "calls": calls, "matched": len(matched), **result})
@@ -109,14 +119,21 @@ def attach(record, stats, sample, ledger, view):
         if first and first["turn"] == turn
         else _support(public, turn, matched, by_call, initial, result["decision"])
     )
+    return _timeline(view, public, initial, rounds, first, final)
+
+
+def _timeline(view, public, initial, rounds, first, final):
     proof = {"initial": initial, "rounds": rounds, "first": first, "final": final}
+    if "route_ge180" in public:
+        proof["route_ge180"] = public["route_ge180"]
     return _seal(view, proof)
 
 
 def _seal(view, proof):
     # Detect accidental mixing or editing. This is not authentication.
     mark = digest({"basis": view, "evidence": proof})
-    return {**view, "version": 3, "proof": {**proof, "checksum": mark}}
+    version = 4 if "route_ge180" in proof else 3
+    return {**view, "version": version, "proof": {**proof, "checksum": mark}}
 
 
 def _support_ok(info, turn, initial, available):
@@ -144,7 +161,7 @@ def _support_ok(info, turn, initial, available):
 def validate(record, stats, ledger, view, supplied):
     """Verify a saved timeline's public structure and aggregate constraints, not its private join."""
     public = _public(record, stats)
-    if not public or not isinstance(supplied, dict) or not (initial := matched_bounds.infer(public, [])):
+    if not public or not isinstance(supplied, dict) or not (initial := _infer(public, {})):
         return None
     rounds, seen = [], {}
     first_turn = None if initial["decision"] == "unknown" else 1
@@ -181,7 +198,7 @@ def validate(record, stats, ledger, view, supplied):
         return None
     if not _support_ok(final, final_turn, initial, set(seen)):
         return None
-    return _seal(view, {"initial": initial, "rounds": rounds, "first": first, "final": final})
+    return _timeline(view, public, initial, rounds, first, final)
 
 
 def _numbers(ids):
@@ -234,14 +251,19 @@ def markdown(proof):
             f"{row['low']} 至 {row['high']} | {_LABELS[previous]} |"
         )
     lines.append("")
-    if first:
+    if "route_ge180" in proof:
+        lines.append(
+            f"第 1 轮的初始路由表已列出 {proof['route_ge180']} 笔慢下单。"
+            "结合摘要中的慢请求总数即可判断，无需任何工具页。"
+        )
+    elif first:
         lines.append(_explain(f"第 {first['turn']} 轮首次证据充分，", first))
     if withdrawals:
         turns = "、".join(map(str, withdrawals))
         lines.append(f"第 {turns} 轮出现冲突，先前的判断被撤回。")
     if not final:
         lines.append("截至最后一页，已配对的证据仍不足以作出判断。")
-    elif first != final:
+    elif first != final and "route_ge180" not in proof:
         lines.append(_explain("复核全部页面后，", final))
     lines.extend(
         [

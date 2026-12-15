@@ -11,6 +11,8 @@ from triage import (
     log_coverage,
     redirect_review,
     reported_series,
+    route_prompt,
+    route_review,
     series_edit,
     visible_claims,
     visible_failures,
@@ -118,12 +120,13 @@ def _value(report, field):
     return report[section][int(index)][key]
 
 
-def plan(raw, trace, series, coverage, cross, *, matrix=None):
+def plan(raw, trace, series, coverage, cross, *, matrix=None, route_conflict=False):
     """Build a private draft from the same local checks as the review folder."""
     if trace.get("state") not in ("review", "no_flags") or raw.get("record_only"):
         return None
     redirect = redirect_review.inspect(raw, trace)
-    if not (series or coverage or cross or redirect) or not (report := parse_report(raw)):
+    routes = route_review.inspect(raw, trace)
+    if not (series or coverage or cross or redirect or routes) or not (report := parse_report(raw)):
         return None
     changes = []
     if redirect:
@@ -132,9 +135,18 @@ def plan(raw, trace, series, coverage, cross, *, matrix=None):
         changes.extend(series_edit.propose(report, series))
     if coverage:
         changes.extend(_log_edits(report, trace, coverage))
-    if cross and matrix:
-        for edit in cross_edit.propose(report, cross):
-            changes.append({**edit, "matrix_digest": digest(matrix)})
+    # If the initial user message suffices, credit it once. A conflicting private
+    # matrix cannot be combined with that message or authorize another edit.
+    if not route_conflict and (matrix is None or route_prompt.compatible(raw, raw.get("before"), matrix)):
+        public = route_review.propose(report, routes) if routes else []
+        changes.extend(public)
+        if cross and matrix:
+            qualified = route_prompt.marked(raw)
+            if qualified:
+                cross = checkout_cross.inspect(raw, trace, matrix)
+            for edit in cross_edit.propose(report, cross, qualified=qualified):
+                if not any(item["field"] == edit["field"] for item in public):
+                    changes.append({**edit, "matrix_digest": digest(matrix)})
 
     # Never stack two independent rewrites on the same source field.
     counts = Counter(edit["field"] for edit in changes)
@@ -161,7 +173,7 @@ def plan(raw, trace, series, coverage, cross, *, matrix=None):
     }
 
 
-def preview(raw, supplied, *, matrix=None):
+def preview(raw, supplied, *, matrix=None, route_conflict=False):
     """Re-run all evidence checks. Use fresh, local constants only. No returned value is a diagnosis."""
     trace = review(raw)
     expected = plan(
@@ -171,6 +183,7 @@ def preview(raw, supplied, *, matrix=None):
         log_coverage.inspect(raw, trace),
         checkout_cross.inspect(raw, trace, matrix) if matrix else None,
         matrix=matrix,
+        route_conflict=route_conflict,
     )
     if expected is None and supplied is None:
         return None
@@ -212,7 +225,8 @@ def markdown(view):
         elif code == "cart_redirect":
             basis = "调用 " + "、".join(f"#{i}" for i in edit["calls"]) + " 的前端请求顺序和压测表"
         elif code == "checkout_counts":
-            basis = "事后取得的同轮监控交叉表，调查时未必能看到"
+            basis = ("第一轮用户消息中已展示的路由表" if edit["basis"] == "prompt.routes"
+                     else "事后取得的同轮监控交叉表，调查时未必能看到")
         else:
             basis = "有省略行的查询 " + "、".join(f"#{i}" for i in edit["calls"])
         lines.extend(

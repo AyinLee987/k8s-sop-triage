@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
+
 from triage import remediate, route_snapshot, symptom_scope, traffic_scope
 
 MODE = "frontend-poll-v1"
@@ -119,3 +122,80 @@ def observe(lc, since, *, keep_sample=False, **window):
 
     obs = remediate.observe(lc, since, on_sample=keep, **window)
     return obs, sample, snapshot
+
+
+# Digest of the repo's pinned CLI suffix after normalizing its UTC fields.
+# A wrapper change requires review. Unknown text can retract a measurement.
+_SUFFIX_SHA256 = "086a3b884cab49f8641143c46124a8ea1ee1c0748bbccfb79ae985714e8cc461"
+_UTC = re.compile(
+    r"(?<=The current UTC date and time are )[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]{6})?\+00:00\. The current UTC timestamp in seconds is [0-9]{10}\."
+)
+
+
+def _known_suffix(text):
+    if not text.strip():
+        return True
+    normalized, count = _UTC.subn("<utc>", text)
+    return count == 1 and hashlib.sha256(normalized.encode()).hexdigest() == _SUFFIX_SHA256
+
+
+def _single_question(record):
+    """A follow-up can replace the first poll. Never stitch a question across messages."""
+    expected = "\n".join(record["prompt"].splitlines())
+    for key in ("messages", "conversation_history"):
+        history = record.get(key)
+        if not history:
+            continue
+        if not all(isinstance(item, dict) for item in history):
+            return False
+        if sum(item.get("role") == "user" for item in history) != 1:
+            return False
+        text = "\n".join(symptom_scope._user_lines({"messages": history}))
+        prefix, match, suffix = text.partition(expected)
+        # The pinned CLI can append instructions after the question. Do not
+        # credit a second route row, correction or a competing table there.
+        if not match or prefix.strip() or not _known_suffix(suffix):
+            return False
+    return True
+
+
+def exposed(record, stats):
+    """Credit counts only when confirmed in the actual initial user message of a pilot."""
+    if (
+        not isinstance(record, dict)
+        or record.get("record_only")
+        or "observed" in record
+        or not record.get("route_counts")
+        or not valid_record(record)
+    ):
+        return None
+    from triage.reviewer import digest
+
+    if not _single_question(record) or digest(record["before"]) != digest(stats):
+        return None
+    line = symptom_scope.MARKER + remediate.describe(stats, checkout=True)
+    if line not in symptom_scope._user_lines(record):
+        return None
+    return record["route_counts"]["routes"]
+
+
+def compatible(record, stats, matrix):
+    """Reject contradictory private evidence. No route experiment leaves the original checks in effect."""
+    if not marked(record):
+        return True
+    if record.get("route_counts") is None:
+        from triage.reviewer import digest
+
+        return (
+            valid_record(record)
+            and "observed" not in record
+            and _single_question(record)
+            and digest(record["before"]) == digest(stats)
+        )
+    from triage import checkout_cross
+
+    routes = exposed(record, stats)
+    if routes is None or not checkout_cross.valid(matrix, stats):
+        return False
+    return route_snapshot.strict_compatible(stats, routes, matrix)

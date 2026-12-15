@@ -12,7 +12,7 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts.trajectory_review import sources, write
+from scripts.trajectory_review import _route_conflict, sources, write
 from triage import sample_match, wording
 from triage.holmes_io import read_response
 from triage.reviewer import digest
@@ -27,6 +27,32 @@ def _checked(directory):
         if part.is_symlink() or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
             raise ValueError("unexpected linked review path")
     return directory
+
+
+def _blocked(raw, entry, folder):
+    """The local warning can only veto edits. Never use it to supply a private matrix."""
+    registered = "route_conflict_digest" in entry
+    if not raw.get("route_counts"):
+        if registered:
+            raise ValueError("unexpected route sample warning")
+        return False
+    path = _checked(folder / "sample.json")
+    if not registered and not path.exists():
+        return False
+    if not path.is_file() or path.stat().st_size > 1_000_000:
+        raise ValueError("invalid local sample")
+    saved = read_response(path)
+    conflict = _route_conflict(raw, saved)
+    if not registered and not conflict:
+        return False
+    checksum = digest(saved)
+    if (
+        not conflict
+        or checksum != entry.get("route_conflict_digest")
+        or checksum != digest(sample_match._missing(raw, saved["reason"]))
+    ):
+        raise ValueError("inconsistent route sample warning")
+    return True
 
 
 def materialize(src, batch, out, *, sample_dir=None):
@@ -53,11 +79,16 @@ def materialize(src, batch, out, *, sample_dir=None):
         if not path.parent.is_dir():
             raise ValueError("missing review folder")
         proposal = read_response(path) if path.exists() else None
+        conflict = _blocked(raw, entry, path.parent)
         matrix = None
-        if sample_dir:
+        if sample_dir is not None:
             _checked(sample_dir / digest(raw) / "sample.json")
-            matrix = sample_match.restore(sample_dir, raw).get("matrix")
-        if preview := wording.preview(raw, proposal, matrix=matrix):
+            result = sample_match.restore(sample_dir, raw)
+            if not conflict and _route_conflict(raw, result):
+                raise ValueError("new route sample conflict")
+            if not conflict:
+                matrix = result.get("matrix")
+        if preview := wording.preview(raw, proposal, matrix=matrix, route_conflict=conflict):
             proposals[ticket] = preview
     if len(proposals) != summary.get("wording_notes"):
         raise ValueError("missing wording draft or incomplete batch")

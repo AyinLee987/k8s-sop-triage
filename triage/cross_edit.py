@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from triage import checkout_cross
+from triage import boutique, checkout_cross
 
 _SPACE = " \t　"
 
@@ -17,14 +17,25 @@ _OBSERVATION = re.compile(
 )
 
 
-def _independent(report, n, orders, slow):
+def _independent(report, n, orders, slow, *, qualified=False, strict=None):
     for obj in (report, *report["root_causes"], *report.get("not_causes", [])):
         for key, value in obj.items():
             if obj is report and key in ("root_causes", "not_causes"):
                 continue
             if value in (None, "", []):
                 continue
-            if (
+            if qualified:
+                if not isinstance(value, str) and key in ("object", "role", "mechanism", "confidence", "cause"):
+                    return False
+                if (
+                    (key == "object" and boutique.event_object(value))
+                    or (key == "role" and value in ("primary", "secondary"))
+                    or (key == "confidence" and value in ("high", "medium", "low"))
+                    or (key == "mechanism" and value in boutique.MECHANISMS)
+                    or (key == "cause" and value == "unknown")
+                ):
+                    continue
+            elif (
                 key in ("object", "role", "mechanism", "confidence", "cause")
                 and isinstance(value, str)
                 and _LABEL.fullmatch(value)
@@ -35,11 +46,15 @@ def _independent(report, n, orders, slow):
             for item in value if isinstance(value, list) else [value]:
                 if not isinstance(item, str):
                     return False
-                if not (
-                    _OBSERVATION.fullmatch(item.strip())
-                    or checkout_cross._assertion(item, n, orders, slow)
+                if _OBSERVATION.fullmatch(item.strip()) or checkout_cross._assertion(item, n, orders, slow):
+                    continue
+                if (
+                    strict is not None
+                    and (claim := checkout_cross._assertion(item, n, orders, strict))
+                    and claim[1] == "gt"
                 ):
-                    return False
+                    continue
+                return False
     return True
 
 
@@ -59,12 +74,14 @@ def _span(text, claim, n, orders, slow, qualifying):
     return matches[0] if len(matches) == 1 else None
 
 
-def _edit(field, text, item, n, orders, slow, exact):
+def _edit(field, text, item, n, orders, slow, exact, *, public=False, qualified=False):
     kind, threshold = item.get("kind"), item.get("threshold")
     if threshold not in ("gt", "ge") or item.get("boundary_only") is not False:
         return None
+    if threshold == "gt" and exact is None:
+        return None
     qualifying = slow - exact if threshold == "gt" else slow
-    span = _span(text, (kind, threshold), n, orders, slow, qualifying)
+    span = _span(text, (kind, threshold), n, orders, qualifying if public or qualified else slow, qualifying)
     if not span:
         return None
 
@@ -82,20 +99,20 @@ def _edit(field, text, item, n, orders, slow, exact):
         detail = f"耗时 {op}180 毫秒的 {total} 笔中，{both} 笔为下单尝试，{exceptions} 笔来自其他接口"
     else:
         detail = (
-            f"{total} 笔下单尝试中，{both} 笔耗时 {op}180 毫秒，"
-            f"另有 {exceptions} 笔耗时 {complement}180 毫秒"
+            f"{total} 笔下单尝试中，{both} 笔耗时 {op}180 毫秒，另有 {exceptions} 笔耗时 {complement}180 毫秒"
         )
     return {
         "field": field,
         "start": span[0],
         "end": span[1],
-        "replacement": f"事后核对本次监控采集的 {n} 笔请求，{detail}",
+        "replacement": (f"本次路由表共计 {n} 笔请求，" if public else f"事后核对本次监控采集的 {n} 笔请求，")
+        + detail,
         "code": "checkout_counts",
-        "basis": "sample.matrix",
+        "basis": "prompt.routes" if public else "sample.matrix",
     }
 
 
-def propose(report, view) -> list[dict]:
+def propose(report, view, *, qualified=False) -> list[dict]:
     """Use a freshly recomputed checkout_cross view. Offsets index the decoded field."""
     if not isinstance(report, dict) or not isinstance(report.get("root_causes"), list):
         return []
@@ -107,7 +124,7 @@ def propose(report, view) -> list[dict]:
     n, orders, slow, exact = counts
     if not (0 < n < 2**63 and 0 <= orders <= n and 0 <= exact <= slow <= n):
         return []
-    if not _independent(report, n, orders, slow):
+    if not _independent(report, n, orders, slow, qualified=qualified, strict=slow - exact if qualified else None):
         return []
 
     # Field names are built from the parsed report, never interpreted as paths
@@ -128,6 +145,6 @@ def propose(report, view) -> list[dict]:
     for field, text in checkout_cross._statements(report):
         if field not in by_field or (field != "explanation" and not field.endswith(".explains")):
             continue
-        if edit := _edit(field, text, by_field[field], *counts):
+        if edit := _edit(field, text, by_field[field], *counts, qualified=qualified):
             edits.append(edit)
     return edits
