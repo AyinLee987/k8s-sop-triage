@@ -31,14 +31,16 @@ record holds the alerts, what users saw and the prompt the agent would have been
 from __future__ import annotations
 
 import argparse
-import calendar
 import json
+import os
 import re
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
@@ -53,6 +55,7 @@ from triage.kube import KubectlRunner  # noqa: E402
 
 NS = "boutique"
 OBSERVE_SECONDS = 150
+MAX_WEBHOOK_BYTES = 1 << 20
 # Blended DeepSeek price of the fourth bank's runs (DeepSeek console, 2026-11-25): 23.37M tokens ~ 4.9 yuan,
 # 37.41M ~ 7.9 yuan. An estimate for the report; the console is the reference.
 CNY_PER_M_TOKENS = 0.21
@@ -87,11 +90,12 @@ def alert_names(alerts: list[dict]) -> list[str]:
 
 def parse_ts(value: str | None) -> float | None:
     """Alertmanager / event times (2026-12-09T01:52:18.298Z) -> epoch seconds; None for empty or the zero time."""
-    if not value or value.startswith("0001-"):
+    if not isinstance(value, str) or len(value) < 19 or value.startswith("0001-"):
         return None
     try:
-        return float(calendar.timegm(time.strptime(value[:19], "%Y-%m-%dT%H:%M:%S")))
-    except ValueError:
+        stamp = datetime.fromisoformat(value)
+        return stamp.replace(tzinfo=stamp.tzinfo or UTC).timestamp()
+    except (ValueError, OverflowError, OSError):
         return None
 
 
@@ -102,12 +106,13 @@ class Gate:
         self.quiet_s = quiet_s
         self.daily_cap = daily_cap
         self.clock = clock
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()  # Receiver journals offer/finish while holding the same lock.
         self.seen: dict[str, str] = {}      # alert key -> incident it belongs to
         self.incident: str | None = None    # the latest incident (open or closed, see _open)
         self.firing: set[str] = set()       # keys of the incident's alerts that are firing
         self.last_resolved: float | None = None
         self.running: str | None = None
+        self.reserved_at: float | None = None
         self.last_incident: str | None = None
         self.last_end: float | None = None
         self.day = ""
@@ -115,7 +120,7 @@ class Gate:
 
     def _count_day(self, now: float) -> None:
         day = time.strftime("%Y-%m-%d", time.gmtime(now))
-        if day != self.day:
+        if day > self.day:  # a clock rollback must not grant a second budget for a past day
             self.day, self.today = day, 0
 
     def _open(self, now: float) -> bool:
@@ -147,12 +152,21 @@ class Gate:
             was_open = self._open(now)
             new = [alert_key(a) for a in alerts if alert_key(a) not in self.seen]
             if new and not was_open:
+                if utc(now)[:10] < self.day:
+                    return "skip", "clock moved to an earlier UTC day", []
                 if self.today >= self.daily_cap:
                     return "skip", f"daily cap reached ({self.today} investigations today)", []
-                incident = time.strftime("%Y%m%d-%H%M%S", time.gmtime(now)) + "-" + "+".join(alert_names(alerts))
+                slug = re.sub(r"[^a-zA-Z0-9_+-]", "_", "+".join(alert_names(alerts)))[:96]
+                base = time.strftime("%Y%m%d-%H%M%S", time.gmtime(now)) + "-" + slug
+                incident = base
+                suffix = 1
+                while incident in self.seen.values():  # two incidents in a second with --quiet 0
+                    suffix += 1
+                    incident = f"{base}-{suffix}"
                 self.seen.update({alert_key(a): incident for a in alerts if alert_key(a) not in self.seen})
                 self.incident, self.firing, self.last_resolved = incident, set(), None
                 self.running = incident
+                self.reserved_at = now
                 self.today += 1
                 self._track(alerts, resolved or [], now)
                 return "start", incident, new
@@ -178,26 +192,35 @@ class Gate:
         with self.lock:
             for ev in events:
                 kind, inc, t = ev.get("event"), ev.get("incident"), parse_ts(ev.get("time"))
+                keys = ev.get("keys", [])
+                if not isinstance(keys, list) or any(not isinstance(k, str) for k in keys):
+                    raise ValueError("invalid alert keys in events.jsonl")
+                if kind == "start" and (not isinstance(inc, str) or not inc or not keys or t is None):
+                    raise ValueError("invalid start in events.jsonl, cannot safely restore the daily cap")
                 if kind in ("start", "skip"):
                     for k in ev.get("keys") or []:
                         self.seen[k] = inc or self.incident or "?"
                 if kind == "start" and t is not None:
                     self._count_day(t)
                     self.today += 1
-                    self.incident, self.last_resolved = inc, None
+                    self.incident, self.last_resolved, self.firing = inc, None, set()
                     self.last_incident, self.last_end = inc, t
                 if kind == "finish" and t is not None:
                     self.last_incident, self.last_end = inc, t
                 if "firing" in ev and self.incident is not None:
                     before = self.firing
                     self.firing = {k for k in ev["firing"] if self.seen.get(k) == self.incident}
-                    if before - self.firing:
+                    if "last_resolved" in ev:
+                        self.last_resolved = ev["last_resolved"]
+                    elif before - self.firing:
                         ends = [parse_ts(e) for e in ev.get("ended") or []]
-                        self.last_resolved = max([e for e in ends if e is not None] or [t or 0.0])
+                        self.last_resolved = max(self.last_resolved or 0.0,
+                                                 max([e for e in ends if e is not None] or [t or 0.0]))
 
     def status(self) -> dict:
         with self.lock:
             now = self.clock()
+            self._count_day(now)
             is_open = self._open(now)
             closes = (utc(self.last_resolved + self.quiet_s)
                       if is_open and not self.running and not self.firing and self.last_resolved else None)
@@ -241,7 +264,7 @@ def usage(resp: dict) -> dict:
     meta = resp.get("metadata") or {}
     costs = meta.get("costs") or {}
     out = {k: costs.get(k) for k in ("prompt_tokens", "completion_tokens", "cached_tokens", "total_tokens", "total_cost")
-           if costs.get(k) is not None}
+           if type(costs.get(k)) in (int, float) and 0 <= costs[k] < float("inf")}
     if out.get("total_tokens"):
         out["cny_estimate"] = round(out["total_tokens"] / 1e6 * CNY_PER_M_TOKENS, 3)
     return out
@@ -279,6 +302,80 @@ def render_report(rec: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _write_file(path: Path, content: str) -> None:
+    """Publish one complete file. A failed write never presents a truncated JSON as a valid trace."""
+    tmp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", errors="backslashreplace",
+                                       dir=path.parent, delete=False)
+    partial = Path(tmp.name)
+    try:
+        with tmp as out:
+            out.write(content)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def _restore_events(path: Path) -> list[dict]:
+    """Only a torn final append can be repaired. A corrupt complete row may hide a charged start."""
+    if not path.exists():
+        return []
+    rows = []
+    with path.open("rb+") as source:
+        while raw := source.readline():
+            if not raw.strip() and raw.endswith(b"\n"):
+                continue
+            try:
+                event = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                if raw.endswith(b"\n"):
+                    raise ValueError("invalid complete row in events.jsonl, refusing to reset the daily cap") from exc
+                # The worker never launches before start + newline is durable. Preserve the tail for inspection.
+                with tempfile.NamedTemporaryFile(dir=path.parent, prefix="events.torn-", delete=False) as backup:
+                    backup.write(raw)
+                source.truncate(source.tell() - len(raw))
+                source.flush()
+                os.fsync(source.fileno())
+                break
+            if not isinstance(event, dict) or not isinstance(event.get("event"), str):
+                raise ValueError("invalid event in events.jsonl")
+            rows.append(event)
+            if not raw.endswith(b"\n"):
+                source.write(b"\n")  # valid final JSON, missing just the line terminator
+                source.flush()
+                os.fsync(source.fileno())
+    return rows
+
+
+def _failure(exc: Exception) -> str:
+    # Preserve status without copying request data or arbitrary upstream response bodies into /events.
+    if isinstance(exc, _BadResponse):
+        return f"HolmesGPT: {exc}"
+    http = re.search(r"\bHTTP [1-5][0-9]{2}\b", str(exc))
+    return type(exc).__name__ + (f": {http[0]}" if http else "")
+
+
+class _BadResponse(ValueError):
+    """Only fixed local descriptions are safe to show in the events feed."""
+
+
+def _validate_payload(payload: dict) -> None:
+    if not isinstance(payload, dict) or not isinstance(payload.get("alerts"), list):
+        raise ValueError("missing alerts")
+    for alert in payload["alerts"]:
+        if not isinstance(alert, dict):
+            raise ValueError("invalid alert")
+        for field in ("labels", "annotations"):
+            mapping = alert.get(field, {})
+            if not isinstance(mapping, dict) or any(not isinstance(v, str) for v in mapping.values()):
+                raise ValueError("invalid alert labels or annotations")
+        if alert.get("status") not in ("firing", "resolved") or parse_ts(alert.get("startsAt")) is None:
+            raise ValueError("invalid alert status or start time")
+        if any(not isinstance(alert.get(name, ""), str) for name in ("endsAt", "fingerprint")):
+            raise ValueError("invalid alert metadata")
+
+
 class Receiver:
     """chat=None: record-only mode (no agent is called)."""
 
@@ -289,74 +386,137 @@ class Receiver:
         self.out.mkdir(parents=True, exist_ok=True)
         self.events = self.out / "events.jsonl"
         self.write_lock = threading.Lock()
-        if self.events.exists():
-            past = [json.loads(x) for x in self.events.read_text(encoding="utf-8").splitlines() if x.strip()]
-            self.gate.restore(past)
+        self.journal_failed = False
+        past = _restore_events(self.events)
+        self.gate.restore(past)
+        last = next((e for e in reversed(past) if e["event"] in {"start", "finish", "interrupted"}), None)
+        if last and last["event"] == "start":
+            self.log("interrupted", incident=last["incident"], keys=[], error="no durable finish before restart")
 
     def events_since(self, since: str = "") -> list[dict]:
         if not self.events.exists():
             return []
         with self.write_lock:
-            lines = self.events.read_text(encoding="utf-8").splitlines()
+            lines = self.events.read_text(encoding="utf-8").split("\n")
         return [e for e in (json.loads(x) for x in lines if x.strip()) if e.get("time", "") >= since]
 
     def log(self, event: str, **fields) -> None:
         rec = {"time": utc(self.clock()), "event": event, **fields}
-        with self.write_lock, self.events.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        print(json.dumps(rec, ensure_ascii=False), flush=True)
+        encoded = json.dumps(rec)
+        with self.write_lock:
+            if self.journal_failed:
+                raise OSError("receiver journal unavailable")
+            try:
+                with self.events.open("a", encoding="utf-8") as f:
+                    f.write(encoded + "\n")
+                    f.flush()
+                    os.fsync(f.fileno())
+            except OSError:
+                self.journal_failed = True  # an uncertain append must not be followed by another start
+                raise
+        try:
+            print(encoded, flush=True)
+        except (OSError, ValueError):
+            pass  # stdout is not part of the journal
 
     def handle(self, payload: dict, inline: bool = False) -> tuple[str, str]:
+        _validate_payload(payload)
         resolved = [a for a in boutique_alerts(payload) if a.get("status") == "resolved"]
         alerts = firing_boutique_alerts(payload)
-        decision, info, keys = self.gate.offer(alerts, resolved)
-        firing = sorted(self.gate.firing)
-        if resolved:
-            self.log("resolved", alerts=alert_names(resolved), keys=[alert_key(a) for a in resolved],
-                     ended=[a.get("endsAt") for a in resolved], firing=firing)
+        if not alerts and not resolved:
+            return "skip", "no firing Boutique alert"
+        # A competing webhook must never journal its snapshot before the decision it depends on.
+        # Do not hold this lock during observation or a model call.
+        with self.gate.lock:
+            if self.journal_failed:
+                raise OSError("receiver journal unavailable")
+            decision, info, keys = self.gate.offer(alerts, resolved)
+            state = {"firing": sorted(self.gate.firing), "last_resolved": self.gate.last_resolved}
+            try:
+                if decision == "start":
+                    self.log("start", time=utc(self.gate.reserved_at), incident=info, alerts=alert_names(alerts),
+                             keys=keys, **state)
+                elif alerts:
+                    self.log("skip", reason=info, alerts=alert_names(alerts), keys=keys,
+                             incident=self.gate.incident, **state)
+                if resolved:
+                    self.log("resolved", alerts=alert_names(resolved), keys=[alert_key(a) for a in resolved],
+                             ended=[a.get("endsAt") for a in resolved], **state)
+            except OSError:
+                self.journal_failed = True
+                if decision == "start":
+                    self.gate.finish(info)
+                raise
         if decision == "start":
-            self.log("start", incident=info, alerts=alert_names(alerts), keys=keys, firing=firing)
             if inline:
                 self.investigate(info, alerts)
             else:
-                threading.Thread(target=self.investigate, args=(info, alerts), daemon=True, name=info).start()
-        elif alerts:
-            self.log("skip", reason=info, alerts=alert_names(alerts), keys=keys,
-                     incident=self.gate.seen.get(alert_key(alerts[0])), firing=firing)
+                try:
+                    threading.Thread(target=self.investigate, args=(info, alerts), daemon=True, name=info).start()
+                except (RuntimeError, OSError) as exc:
+                    self._finish(info, {"error": f"worker: {_failure(exc)}"})
+                    raise OSError("worker unavailable") from exc
         return decision, info
+
+    def _finish(self, incident: str, rec: dict) -> None:
+        with self.gate.lock:
+            try:
+                causes = [f"{c.get('object')}:{c.get('mechanism')}" for c in (rec.get("answer") or {}).get("root_causes") or []]
+                self.log("finish", incident=incident, keys=[], seconds=rec.get("seconds"), error=rec.get("error"),
+                         root_causes=causes, usage=rec.get("usage"), record_only=self.chat is None)
+            except OSError:
+                self.journal_failed = True
+            finally:
+                self.gate.finish(incident)
 
     def investigate(self, incident: str, alerts: list[dict]) -> dict:
         rec: dict = {"incident": incident, "cluster": self.cluster, "namespace": NS,
                      "alerts": [{k: a.get(k) for k in ("labels", "annotations", "startsAt", "fingerprint")} for a in alerts]}
+        if self.chat is None:
+            rec["record_only"] = True
         started = self.clock()
         try:
             rec["observed"] = self.observe(utc(started - OBSERVE_SECONDS))
             rec["prompt"] = build_prompt(alerts, rec["observed"])
             rec["started_at"] = utc(self.clock())
             if self.chat is None:
-                rec["record_only"] = True
                 return rec
             t0 = self.clock()
             resp = self.chat(rec["prompt"], self.system_prompt)
             rec["seconds"] = round(self.clock() - t0)
-            rec["analysis"] = resp.get("analysis", "")
-            rec["answer"] = parse_answer(rec["analysis"])
-            rec["usage"] = usage(resp)
+            if not isinstance(resp, dict) or not isinstance(resp.get("analysis"), str) or not resp["analysis"].strip():
+                raise _BadResponse("missing analysis")
+            rec["analysis"] = resp["analysis"]
+            if not isinstance(resp.get("tool_calls") or [], list):
+                raise _BadResponse("malformed tool_calls")
             rec["tool_calls"] = resp.get("tool_calls") or []
             rec["metadata"] = resp.get("metadata")
             rec["conversation_history"] = resp.get("conversation_history")
+            answer = parse_answer(rec["analysis"])
+            if answer is not None:
+                causes = answer.get("root_causes", [])
+                if not isinstance(causes, list) or any(not isinstance(c, dict) for c in causes):
+                    raise _BadResponse("malformed root_causes")
+                if not isinstance(answer.get("unexplained", []), list):
+                    raise _BadResponse("malformed unexplained")
+            rec["answer"] = answer
+            meta = rec["metadata"] or {}
+            if not isinstance(meta, dict) or not isinstance(meta.get("costs") or {}, dict):
+                raise _BadResponse("malformed token metadata")
+            rec["usage"] = usage(resp)
         except Exception as exc:   # record and go on: the next incident must still be handled
-            rec["error"] = f"{type(exc).__name__}: {exc}"
+            rec["error"] = _failure(exc)
         finally:
-            rec["finished_at"] = utc(self.clock())
-            folder = self.out / incident
-            folder.mkdir(parents=True, exist_ok=True)
-            (folder / "incident.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
-            (folder / "report.md").write_text(render_report(rec), encoding="utf-8")
-            self.gate.finish(incident)
-            causes = [f"{c.get('object')}:{c.get('mechanism')}" for c in (rec.get("answer") or {}).get("root_causes") or []]
-            self.log("finish", incident=incident, keys=[], seconds=rec.get("seconds"), error=rec.get("error"),
-                     root_causes=causes, usage=rec.get("usage"), record_only=bool(rec.get("record_only")))
+            try:
+                rec["finished_at"] = utc(self.clock())
+                folder = self.out / incident
+                folder.mkdir(parents=True, exist_ok=True)
+                _write_file(folder / "incident.json", json.dumps(rec, ensure_ascii=False, indent=1))
+                _write_file(folder / "report.md", render_report(rec))
+            except Exception as exc:
+                rec["error"] = f"{rec.get('error', '')} artifact: {_failure(exc)}".strip()
+            finally:
+                self._finish(incident, rec)
         return rec
 
 
@@ -380,14 +540,17 @@ def holmes_chat(url: str, timeout: float) -> Callable[[str, str], dict]:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            raise RuntimeError(f"HolmesGPT answered HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')[:500]}") from None
+            exc.close()
+            raise RuntimeError(f"HolmesGPT answered HTTP {exc.code}") from None
     return chat
 
 
 def make_handler(receiver: Receiver):
     class Handler(BaseHTTPRequestHandler):
+        timeout = 15
+
         def _send(self, code: int, obj) -> None:
-            data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            data = json.dumps(obj).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
@@ -397,11 +560,20 @@ def make_handler(receiver: Receiver):
         def do_GET(self):  # noqa: N802
             url = urlparse(self.path)
             if url.path == "/healthz":
-                self._send(200, "ok")
+                if receiver.journal_failed:
+                    self._send(503, {"error": "journal unavailable"})
+                else:
+                    self._send(200, "ok")
             elif url.path == "/status":
-                self._send(200, {"cluster": receiver.cluster, "record_only": receiver.chat is None, **receiver.gate.status()})
+                self._send(200, {"cluster": receiver.cluster, "record_only": receiver.chat is None,
+                                 "journal_failed": receiver.journal_failed, **receiver.gate.status()})
             elif url.path == "/events":
-                self._send(200, receiver.events_since((parse_qs(url.query).get("since") or [""])[0]))
+                try:
+                    events = receiver.events_since((parse_qs(url.query).get("since") or [""])[0])
+                except (ValueError, OSError):
+                    self._send(503, {"error": "cannot read events"})
+                    return
+                self._send(200, events)
             else:
                 self._send(404, {"error": "not found"})
 
@@ -410,11 +582,22 @@ def make_handler(receiver: Receiver):
                 self._send(404, {"error": "not found"})
                 return
             try:
-                payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-            except json.JSONDecodeError:
-                self._send(400, {"error": "body is not JSON"})
+                size = int(self.headers.get("Content-Length", "0"))
+                if size > MAX_WEBHOOK_BYTES:
+                    self._send(413, {"error": "webhook too large"})
+                    return
+                if size <= 0:
+                    raise ValueError("missing body")
+                body = self.rfile.read(size)
+                if len(body) != size:
+                    raise ValueError("incomplete body")
+                decision, info = receiver.handle(json.loads(body.decode("utf-8")))
+            except (ValueError, RecursionError):
+                self._send(400, {"error": "invalid Alertmanager payload"})
                 return
-            decision, info = receiver.handle(payload)
+            except OSError:
+                self._send(503, {"error": "receiver unavailable"})
+                return
             self._send(200, {"decision": decision, "info": info})
 
         def log_message(self, fmt, *args):  # the events log is enough

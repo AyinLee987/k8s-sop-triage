@@ -3,8 +3,12 @@ import json
 import sys
 import threading
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
@@ -224,3 +228,266 @@ def test_events_endpoint_and_record_only_status(tmp_path):
         assert len(everything) == 5 and [e["event"] for e in later] == ["start", "finish"]
     finally:
         srv.shutdown()
+
+
+def receiver(path, clock, chat=None, cap=5, quiet=0):
+    return ar.Receiver("lab", path, ar.Gate(quiet, cap, clock), lambda since: OBS, chat, "SYSTEM", clock)
+
+
+def test_concurrent_offers_journal_in_decision_order_without_locking_chat(tmp_path, monkeypatch):
+    clock = Clock()
+    first, second = alert(), alert("BoutiqueCheckoutSlow", "fp2")
+    before_write, allow_write, other_started, other_done = (threading.Event() for _ in range(4))
+    calls = []
+
+    def chat(_p, _s):
+        calls.append(other_done.wait(3))  # A long-running investigation must not delay other notifications.
+        return {"analysis": ANSWER}
+
+    rec = receiver(tmp_path, clock, chat)
+    write = rec.log
+
+    def delay_first_write(event, **fields):
+        if event == "start":
+            before_write.set()
+            assert allow_write.wait(3)
+        return write(event, **fields)
+
+    def send_other():
+        other_started.set()
+        decision = rec.handle({"alerts": [first, second]}, inline=True)
+        other_done.set()
+        return decision
+
+    monkeypatch.setattr(rec, "log", delay_first_write)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a = pool.submit(rec.handle, {"alerts": [first]}, True)
+        assert before_write.wait(3)
+        b = pool.submit(send_other)
+        try:
+            assert other_started.wait(3)
+            assert not other_done.wait(0.1)
+        finally:
+            allow_write.set()
+        assert a.result(timeout=5)[0] == "start"
+        assert b.result(timeout=5)[0] == "skip"
+    assert calls == [True]
+    assert [e["event"] for e in rec.events_since()] == ["start", "skip", "finish"]
+    restored = receiver(tmp_path, clock, chat)
+    assert restored.gate.firing == rec.gate.firing == {ar.alert_key(first), ar.alert_key(second)}
+    assert restored.gate.seen == rec.gate.seen
+    assert restored.gate.today == 1
+
+
+def test_replay_resolved_missing_from_group_and_unrelated_alerts(tmp_path):
+    clock = Clock()
+    rec = receiver(tmp_path, clock, quiet=120)
+    a1, a2 = alert(), alert(fp="fp2")
+    rec.handle({"alerts": [a1, a2]}, inline=True)
+    rec.handle({"alerts": [alert("Watchdog", ns="monitoring")]}, inline=True)
+    assert rec.gate.status()["incident_firing"] == 2
+    clock.t += 60
+    # fp2 disappeared without an endsAt, so the quiet window must start now, even on replay.
+    rec.handle({"alerts": [resolved(a1, ar.utc(clock.t - 30))]}, inline=True)
+    replay = receiver(tmp_path, clock, quiet=120)
+    assert replay.gate.status()["closes_at"] == rec.gate.status()["closes_at"] == ar.utc(clock.t + 120)
+    assert ar.parse_ts("2026-12-09T11:00:00.500+08:00") == ar.parse_ts("2026-12-09T03:00:00Z") + 0.5
+
+
+def test_same_second_different_incidents_cannot_overwrite_and_budget_survives_restart(tmp_path):
+    clock = Clock()
+    rec = receiver(tmp_path, clock, cap=2)
+    a1, a2 = alert(), alert(fp="fp2")
+    _, inc1 = rec.handle({"alerts": [a1]}, inline=True)
+    rec.handle({"alerts": [resolved(a1, ar.utc(clock.t))]}, inline=True)
+    rec = receiver(tmp_path, clock, cap=2)
+    _, inc2 = rec.handle({"alerts": [a2]}, inline=True)
+    assert inc1 != inc2
+    for inc, original in [(inc1, a1), (inc2, a2)]:
+        data = json.loads((tmp_path / inc / "incident.json").read_text(encoding="utf-8"))
+        assert data["alerts"][0]["fingerprint"] == original["fingerprint"]
+    rec.handle({"alerts": [resolved(a2, ar.utc(clock.t))]}, inline=True)
+    rec = receiver(tmp_path, clock, cap=2)
+    assert "daily cap" in rec.handle({"alerts": [alert(fp="new")]}, inline=True)[1]
+    clock.t += 86400
+    assert rec.gate.status()["today"] == 0
+    clock.t -= 86400
+    assert rec.handle({"alerts": [alert(fp="new")]}, inline=True)[0] == "skip"
+    clock.t += 86400
+    assert rec.handle({"alerts": [alert(fp="new")]}, inline=True)[0] == "start"
+
+
+@pytest.mark.parametrize("tail", [b'{"event": "fin', b'{"message": "\xe7\x94', b""])
+def test_crash_before_finish_or_inside_partial_json_no_rebill(tmp_path, tail):
+    clock = Clock()
+    start = {"time": ar.utc(clock.t), "event": "start", "keys": [ar.alert_key(alert())],
+             "incident": "old", "firing": [ar.alert_key(alert())]}
+    line = json.dumps(start).encode()
+    (tmp_path / "events.jsonl").write_bytes(line + (b"\n" + tail if tail else b""))
+    for _ in range(2):
+        rec = receiver(tmp_path, clock, lambda *_: pytest.fail("replayed a charged call"), cap=1)
+        assert rec.handle({"alerts": [alert()]}, inline=True)[0] == "skip"
+        assert rec.gate.today == 1 and not rec.gate.running
+        assert [e["event"] for e in rec.events_since()].count("interrupted") == 1
+    tails = [p.read_bytes() for p in tmp_path.glob("events.torn-*")]
+    assert tails == ([tail] if tail else [])
+
+
+@pytest.mark.parametrize("corrupt", [b'{"ev', b'{"event":"start"}', b"[]", b'{"event":"start","time":"bad","keys":["k"],"incident":"x"}'])
+def test_complete_corrupt_journal_row_is_not_silently_discarded(tmp_path, corrupt):
+    path = tmp_path / "events.jsonl"
+    path.write_bytes(corrupt + b"\n")
+    with pytest.raises(ValueError, match="events.jsonl"):
+        receiver(tmp_path, Clock())
+    assert path.read_bytes() == corrupt + b"\n"
+
+
+def test_failed_start_journal_sync_blocks_model_and_stops_appends(tmp_path, monkeypatch):
+    clock = Clock()
+    calls = []
+    rec = receiver(tmp_path, clock, lambda *_: calls.append(True), cap=1)
+
+    def disk_full(_fd):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ar.os, "fsync", disk_full)
+        with pytest.raises(OSError, match="disk full"):
+            rec.handle({"alerts": [alert()]}, inline=True)
+    assert not calls and rec.gate.running is None and rec.journal_failed
+    with pytest.raises(OSError, match="journal"):
+        rec.handle({"alerts": [alert(fp="again")]}, inline=True)
+    # Despite fsync failure a complete row can survive. Count it conservatively.
+    restored = receiver(tmp_path, clock, lambda *_: calls.append(True), cap=1)
+    assert restored.handle({"alerts": [alert()]}, inline=True)[0] == "skip"
+    assert not calls and restored.gate.today == 1
+
+
+@pytest.mark.parametrize("broken", ["report.md", "incident.json"])
+def test_artifact_replace_failure_releases_gate_and_next_incident_works(tmp_path, monkeypatch, broken):
+    clock = Clock()
+    rec = receiver(tmp_path, clock)
+    replace = ar.os.replace
+
+    def fail_publish(old, new):
+        if new.name == broken:
+            raise PermissionError("protected path must not leak")
+        replace(old, new)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ar.os, "replace", fail_publish)
+        _, inc = rec.handle({"alerts": [alert()]}, inline=True)
+    assert rec.gate.running is None and not rec.journal_failed
+    error = rec.events_since()[-1]["error"]
+    assert "PermissionError" in error and "protected path" not in error
+    assert {p.name for p in (tmp_path / inc).iterdir()} == ({"incident.json"} if broken == "report.md" else set())
+    rec.handle({"alerts": [resolved(alert(), ar.utc(clock.t))]}, inline=True)
+    assert rec.handle({"alerts": [alert(fp="new")]}, inline=True)[0] == "start"
+    assert rec.events_since()[-1]["error"] is None
+
+
+def test_worker_start_failure_releases_gate_without_retry_or_charge(tmp_path, monkeypatch):
+    rec = receiver(tmp_path, Clock(), lambda *_: pytest.fail("model invoked"))
+
+    def fail_start(_thread):
+        raise RuntimeError("thread exhausted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", fail_start)
+        with pytest.raises(OSError, match="worker unavailable"):
+            rec.handle({"alerts": [alert()]})
+    assert rec.gate.running is None and rec.gate.today == 1
+    assert rec.events_since()[-1]["error"] == "worker: RuntimeError"
+    assert rec.handle({"alerts": [alert()]}, inline=True)[0] == "skip"
+
+
+@pytest.mark.parametrize("bad", [None, {}, {"analysis": []}, {"analysis": ANSWER, "metadata": "bad"},
+                                  {"analysis": ANSWER, "tool_calls": 1},
+                                  {"analysis": '```json\n{"root_causes": [42]}\n```'}])
+def test_invalid_model_response_does_not_poison_future_calls(tmp_path, bad):
+    rec = receiver(tmp_path, Clock(), lambda *_: bad)
+    _, inc = rec.handle({"alerts": [alert()]}, inline=True)
+    assert rec.gate.running is None and rec.events_since()[-1]["error"]
+    assert "## 出错" in (tmp_path / inc / "report.md").read_text(encoding="utf-8")
+
+
+def test_http_rejects_bad_webhook_and_exposes_journal_failure(tmp_path):
+    rec = receiver(tmp_path, Clock())
+    with ThreadingHTTPServer(("127.0.0.1", 0), ar.make_handler(rec)) as server:
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+
+        def send(path, data=None, size=None):
+            conn = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            headers = {"Content-Length": str(size)} if size else {}
+            conn.request("GET" if data is None else "POST", path, body=data, headers=headers)
+            response = conn.getresponse()
+            body = json.loads(response.read())
+            conn.close()
+            return response.status, body
+
+        try:
+            for data in [b"[]", b'{"alerts":[null]}', b'{"alerts":[{"status":"invalid"}]}', b"\xff"]:
+                assert send("/alertmanager", data)[0] == 400
+            assert send("/alertmanager", b"x", -1)[0] == 400
+            assert send("/alertmanager", b"x", ar.MAX_WEBHOOK_BYTES + 1)[0] == 413
+            assert rec.gate.today == 0 and not rec.events_since()
+            rec.journal_failed = True
+            assert send("/healthz")[0] == 503
+            assert send("/status")[1]["journal_failed"] is True
+            assert send("/alertmanager", json.dumps({"alerts": [alert()]}).encode())[0] == 503
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def test_stdout_pipe_failure_does_not_interrupt_durable_events(tmp_path, monkeypatch):
+    def closed_pipe(*_args, **_kwargs):
+        raise BrokenPipeError
+
+    rec = receiver(tmp_path, Clock())
+    monkeypatch.setattr(ar, "print", closed_pipe, raising=False)
+    assert rec.handle({"alerts": [alert()]}, inline=True)[0] == "start"
+    assert [event["event"] for event in rec.events_since()] == ["start", "finish"]
+    assert rec.gate.running is None and not rec.journal_failed
+
+
+def test_finish_write_failure_does_not_reissue_paid_call(tmp_path, monkeypatch):
+    clock = Clock()
+    calls = []
+
+    def chat(*_):
+        calls.append(True)
+        return {"analysis": ANSWER}
+
+    rec = receiver(tmp_path, clock, chat)
+    write = rec.log
+
+    def fail_finish(event, **fields):
+        if event == "finish":
+            raise OSError("disk full")
+        write(event, **fields)
+
+    monkeypatch.setattr(rec, "log", fail_finish)
+    rec.handle({"alerts": [alert()]}, inline=True)
+    assert rec.journal_failed and rec.gate.running is None
+    replay = receiver(tmp_path, clock, chat)
+    assert replay.events_since()[-1]["event"] == "interrupted"
+    assert replay.handle({"alerts": [alert()]}, inline=True)[0] == "skip"
+    assert calls == [True]
+
+
+def test_start_timestamp_and_cap_use_same_utc_day(tmp_path, monkeypatch):
+    clock = Clock(ar.parse_ts("2026-12-09T23:59:59Z"))
+    rec = receiver(tmp_path, clock, cap=1)
+    write = rec.log
+
+    def delay_until_next_day(event, **fields):
+        if event == "start":
+            clock.t += 2
+        write(event, **fields)
+
+    monkeypatch.setattr(rec, "log", delay_until_next_day)
+    rec.handle({"alerts": [alert()]}, inline=True)
+    assert rec.events_since()[0]["time"] == "2026-12-09T23:59:59Z"
+    assert rec.gate.status()["today"] == receiver(tmp_path, clock, cap=1).gate.status()["today"] == 0
