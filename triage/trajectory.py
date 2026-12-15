@@ -227,10 +227,37 @@ def normalize(record):
     return turn, events, not invalid
 
 
+def object_services(text):
+    """Ignore aliases inside parenthetical image/config notes on a named object."""
+    text = str(text)
+    primary = services(re.sub(r"[(（][^()（）]*[）)]", " ", text))
+    return primary or services(text)
+
+
+# v0.10.3 PlaceOrder preparation, before payment. Only an explicit unresolved
+# pre-payment interval activates this path. The edges are candidates, not runtime proof.
+PRE_PAYMENT = ("cartservice", "productcatalogservice", "currencyservice", "shippingservice")
+
+
+def _gaps(report):
+    residuals = (report or {}).get("unexplained", [])
+    paths = []
+    for item in residuals:
+        text = str(item)
+        if (
+            "checkoutservice" in services(text)
+            and re.search(r"prepare|PlaceOrder.{0,50}payment", text, re.IGNORECASE)
+            and re.search(r"耗时|等待|延迟|[0-9]\s*ms", text)
+        ):
+            paths.append({"stage": "checkout_before_payment", "possible_dependencies": list(PRE_PAYMENT)})
+            break
+    return paths
+
+
 def _claim(section, index, value):
     return {
         "id": f"{section}.{index}",
-        "services": services(value.get("object", "")),
+        "services": object_services(value.get("object", "")),
         "mechanism": _enum(value.get("mechanism"), MECHANISMS),
         "role": _enum(value.get("role"), {"primary", "secondary"}),
         "confidence": _enum(value.get("confidence"), {"high", "medium", "low"}),
@@ -246,6 +273,7 @@ def review(record):
     turns, events, linked = normalize(record)
     report = parse_report(record)
     findings, claims = [], []
+    gaps = _gaps(report)
 
     def flag(code, claim=None, refs=(), action="check", service=None):
         refs = sorted({e["call"] for e in refs})
@@ -313,7 +341,9 @@ def review(record):
                             r"无错误|无异常|无报错|没有错误|正常|Ready|Running", reason, re.IGNORECASE
                         )
                     ):
-                        flag("empty_logs_exclusion", cid, q, "reopen", svc)
+                        # Empty logs alone do not justify changing a diagnosis.
+                        action = "reopen" if any(svc in g["possible_dependencies"] for g in gaps) else "check"
+                        flag("empty_logs_exclusion", cid, q, action, svc)
                 continue
             cpu = [
                 e
@@ -368,6 +398,7 @@ def review(record):
         "turns": turns,
         "events": events,
         "claims": claims,
+        "gaps": gaps,
         "unexplained_count": len((report or {}).get("unexplained", [])),
         "findings": findings,
     }

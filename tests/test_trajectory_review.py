@@ -201,3 +201,14 @@ def test_cli_blinding_and_local_reconciliation(tmp_path):
     for name in ["FT01-r1.json", "FV01-r1.json", "grades.json"]:
         with pytest.raises(ValueError):
             sources(src.with_name(name))
+
+
+def test_empty_logs_without_relevant_path_are_check_only():
+    narrow = review(record("FL04-r3"))
+    checks = {f["service"]: f["action"] for f in narrow["findings"]}
+    assert checks["productcatalogservice"] == "reopen"
+    assert "loadgenerator" not in checks  # Mentioned only as an image name.
+    assert narrow["gaps"][0]["stage"] == "checkout_before_payment"
+    other = review(record("FL05-r1"))
+    assert not other["gaps"]
+    assert other["findings"] and all(f["action"] == "check" for f in other["findings"])

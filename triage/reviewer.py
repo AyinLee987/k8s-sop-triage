@@ -6,7 +6,7 @@ import copy
 import hashlib
 import json
 
-from triage.trajectory import parse_report, review, services
+from triage.trajectory import object_services, parse_report, review
 
 GUIDE = {
     "incomplete_trace": ("工具请求、返回或轮次缺失", "补齐轨迹并按调用 ID 核对"),
@@ -125,7 +125,7 @@ def candidate(record, task, reply):
         exclusions = []
         for idx, item in enumerate(answer.get("not_causes", [])):
             if idx in reopened:
-                remaining = [name for name in services(item["object"]) if name not in reopened[idx]]
+                remaining = [name for name in object_services(item["object"]) if name not in reopened[idx]]
                 if not remaining:
                     continue
                 # Do not repeat the original grouped justification about a reopened service.
