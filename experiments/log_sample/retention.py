@@ -11,7 +11,7 @@ from triage.request_sample import completions
 from . import evaluate
 
 
-def _all_matches(world):
+def _all_matches(world, *, original=False):
     """Optimistic pool of every retained exact match, even with another conflicting row."""
     stats, index, _ = evaluate.observe(world["poll"], world["seconds"])
     known = {}
@@ -29,11 +29,11 @@ def _all_matches(world):
         raise ValueError("invalid full retained evidence")
     return (
         {"matched": len(known), "matched_slow": sum(ms >= 180 for _, ms in known.values()), **result},
-        (describe(stats, checkout=True), world["delay"], world["limit"], tuple(answers)),
+        (describe(stats, checkout=True), world["delay"], world["limit"], tuple(answers), None if original else stats),
     )
 
 
-def assess(result, worlds):
+def assess(result, worlds, *, original=False):
     """All evidence here is post hoc. Nothing flows back to query selection."""
     rows, pairs = result["records"], result["opposite_pairs"]
     keys = [key for pair in pairs for key in pair]
@@ -41,13 +41,15 @@ def assess(result, worlds):
         raise ValueError("need a complete paired bank")
     retained, private = {}, {}
     for key, row in rows.items():
-        pool, private[key] = _all_matches(worlds[key])
+        pool, private[key] = _all_matches(worlds[key], original=original)
         if (
             pool["decision"] not in (row["truth"], "unknown")
             or not pool["low"] <= row["slow_orders"] <= pool["high"]
         ):
             raise ValueError("invalid retained proof")
         retained[key] = pool
+    if any(private[a][-1] != private[b][-1] for a, b in pairs):
+        raise ValueError("different internal monitor counters in paired samples")
     twins = [
         [a, b] for a, b in pairs if private[a] == private[b] and worlds[a]["stream"] == worlds[b]["stream"]
     ]
@@ -86,21 +88,22 @@ def compare(result, trial="complement", reference="adaptive"):
     }
 
 
-def experiment(api, bank):
+def experiment(api, bank, *, original=False):
     from . import complement, stress_worlds
 
     seed, n = {"development": complement.DEVELOPMENT, "replication": complement.REPLICATION}[bank]
-    worlds = stress_worlds.fixtures(seed, n)
+    worlds = stress_worlds.fixtures(seed, n, original=original)
     data = evaluate.run(api, worlds, arms=complement.ARMS, choose=complement.choose)
-    return annotate(data, worlds, bank, seed)
+    return annotate(data, worlds, bank, seed, original=original)
 
 
-def annotate(data, worlds, bank, seed):
-    check = assess(data, worlds)
+def annotate(data, worlds, bank, seed, *, original=False):
+    check = assess(data, worlds, original=original)
     return {
         **data,
         "stress": {
             "bank": bank,
+            **({} if original else {"generation": "status-aligned-v2"}),
             "seed": seed,
             "retention": check,
             "comparison": compare(data),
@@ -138,6 +141,8 @@ def markdown(result):
         "| 查法 | 调用 | 展示行 | 返回字节 | 支持 | 反驳 | 未知 | 两题都能判定的对数 | 留存日志本可核实但此查法未核实 |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
+    if details.get("generation") == "status-aligned-v2":
+        lines[4:4] = ["本版逐对核对了全部监控计数。交换耗时的两条请求具有相同的 HTTP 状态。", ""]
     names = {**ARM, "complement": "慢请求不足时补查全部下单"}
     for name, row in result["summary"].items():
         lines.append(

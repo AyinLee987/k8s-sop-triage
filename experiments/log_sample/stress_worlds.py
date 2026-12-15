@@ -147,9 +147,34 @@ def _capture(rng, load, rows, swap, sessions):
     return sorted(stream, key=lambda item: item[0])
 
 
-def _pair(rng, load):
+def _balance_status(rows, swap):
+    """Move one 500 off the exchange when just one member is an error.
+
+    Keep the failure on the same route in both worlds. Do not draw new
+    random numbers or move any arrival, ID or retained stream position.
+    """
+    order, browse = swap
+    status = "http.resp.status"
+    failed = [i for i in swap if rows[i][1][status] == 500]
+    if len(failed) != 1:
+        return
+    src = failed[0]
+    at, error = rows[src]
+    route = ("http.req.method", "http.req.path")
+    candidates = (
+        (abs(t - at), i)
+        for i, (t, event) in enumerate(rows)
+        if i not in (order, browse) and event[status] == 200 and all(event[k] == error[k] for k in route)
+    )
+    _, dest = min(candidates)
+    error[status], rows[dest][1][status] = 200, 500
+
+
+def _pair(rng, load, *, original):
     sessions = [_session(rng) for _ in range(rng.randint(45, 115))]
     rows, swap = _poll(rng, load, sessions)
+    if not original:
+        _balance_status(rows, swap)
     stream = _capture(rng, load, rows, swap, sessions)
     left, right = (rows[i][1] for i in swap)
     exchange = {left[_ID]: right[_MS], right[_ID]: left[_MS]}
@@ -171,7 +196,7 @@ def _pair(rng, load):
     return pair
 
 
-def fixtures(seed=271828, pairs=8) -> dict[str, dict]:
+def fixtures(seed=271828, pairs=8, *, original=False) -> dict[str, dict]:
     """Return adjacent, randomly oriented pairs under opaque labels.
 
     Generating more pairs preserves the existing prefix. Each block of eight
@@ -185,6 +210,6 @@ def fixtures(seed=271828, pairs=8) -> dict[str, dict]:
     for i in range(pairs):
         if i % len(loads) == 0:
             rng.shuffle(loads)
-        for world in _pair(Random(rng.getrandbits(128)), loads[i % len(loads)]):
+        for world in _pair(Random(rng.getrandbits(128)), loads[i % len(loads)], original=original):
             result[f"{rng.getrandbits(96):024x}"] = world
     return result

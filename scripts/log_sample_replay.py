@@ -20,14 +20,17 @@ def main(argv=None):
     load.add_argument("--source", type=Path, help="Local root containing the pinned upstream sources")
     load.add_argument("--installed", action="store_true", help="Check the installed Holmes package")
     parser.add_argument("--stress", choices=("development", "replication"), help="Paired high-volume replay")
+    parser.add_argument("--original-stress", action="store_true", help="Replay the original public-summary pairs")
     parser.add_argument("--out", required=True, type=Path, help="New report directory")
     args = parser.parse_args(argv)
+    if args.original_stress and not args.stress:
+        parser.error("--original-stress requires --stress")
     try:
         api = pinned._load(pinned.installed_root() if args.installed else args.source)
         if args.stress:
             from experiments.log_sample import retention
 
-            result = retention.experiment(api, args.stress)
+            result = retention.experiment(api, args.stress, original=args.original_stress)
             text = retention.markdown(result)
         else:
             result = evaluate.run(api, worlds.fixtures())

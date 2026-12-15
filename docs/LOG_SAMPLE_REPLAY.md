@@ -72,3 +72,11 @@ $here = Join-Path $env:TEMP ("retained-" + [guid]::NewGuid())
 python scripts/log_sample_replay.py --source C:\temp\holmes-source --stress development --out "$here/dev"
 python scripts/log_sample_replay.py --source C:\temp\holmes-source --stress replication --out "$here/check"
 ~~~
+
+### 为什么压力题要核对全部监控计数
+
+新版验收新增了[非错误响应中的慢请求数](OBSERVATION.md)。旧题设计固定了给模型的摘要，组内只交换两条请求的耗时。但被交换的两条恰好一条是 500、另一条是 200 时，新增的内部统计可以不同。开发 32 对中有 3 对如此，复验 64 对中有 2 对如此。
+
+默认 `status-aligned-v2` 在生成这五对时，将交换位置上的 500 与同方法、同路径、时间最接近的另一条 200 对调状态。两边同时调整。每条路由的状态计数、到达时刻、请求编号、筛选计划和留存位置不变。每对之间仍只交换两条请求的耗时。复核器逐对检查包含内部计数的完整观察结果是否相同，有差异时停止。策略只能看到原来的摘要与调用返回。
+
+用上面的两个随机种子重新运行，开发 64 题和复验 128 题的所有逐题判断、调用数量、返回字节、证据范围和配对结果均未改变。旧实验可在同一命令追加 `--original-stress` 并使用新的输出目录，按首次实验的公开信息进行配对。两套题共享种子和案例编号，不能把它们当成独立样本相加。

@@ -136,3 +136,28 @@ def test_pair_replay_is_prefix_stable_and_rows_are_independent():
 def test_invalid_pair_counts(pairs):
     with pytest.raises(ValueError, match="pairs"):
         fixtures(pairs=pairs)
+
+
+@pytest.mark.parametrize(("seed", "pairs", "affected"), [(271828, 32, 3), (314159, 64, 2)])
+def test_same_seeds_preserve_routes_counts_arrivals_and_relative_replay_order(seed, pairs, affected):
+    old, new = fixtures(seed, pairs, original=True), fixtures(seed, pairs)
+    assert list(old) == list(new)
+    status = "http.resp.status"
+
+    def counts(rows):
+        return Counter((r["http.req.path"], r["http.req.method"], r[status]) for r in rows)
+
+    changed = 0
+    for key, prior in old.items():
+        current = new[key]
+        assert counts(prior["poll"]) == counts(current["poll"])
+        replaced = {}
+        for a, b in zip(prior["poll"], current["poll"], strict=True):
+            assert {**a, status: b[status]} == b
+            if a != b:
+                replaced[a[_ID]] = b[status]
+        assert len(replaced) in (0, 2)
+        changed += bool(replaced)
+        for (t, a), (s, b) in zip(prior["stream"], current["stream"], strict=True):
+            assert t == s and {**a, status: replaced.get(a[_ID], a[status])} == b
+    assert changed == 2 * affected

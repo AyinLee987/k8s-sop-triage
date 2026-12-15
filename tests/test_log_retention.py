@@ -78,3 +78,17 @@ def test_frozen_development_case_uses_a_fast_order_when_no_retained_counterexamp
     assert original[-1]["decision"] == "unknown" and correction[-1]["decision"] == "no"
     assert correction[-1]["matched_slow"] == original[-1]["matched_slow"]
     assert correction[-1]["high"] == 10
+
+
+def test_status_alignment_blocks_internal_counter_leakage_but_keeps_original_replay(data):
+    worlds, result = data
+    legacy = stress_worlds.fixtures(original=True)
+    assert list(legacy) == list(worlds)
+    with pytest.raises(ValueError, match="internal monitor counters"):
+        retention.assess(result, legacy)
+    frozen = retention.annotate(result, legacy, "development", 271828, original=True)
+    assert "generation" not in frozen["stress"]
+    strict = retention.annotate(result, worlds, "development", 271828)
+    assert strict["stress"]["generation"] == "status-aligned-v2"
+    assert "全部监控计数" in retention.markdown(strict)
+    assert strict["stress"]["retention"] == frozen["stress"]["retention"]
