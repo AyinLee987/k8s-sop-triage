@@ -4,12 +4,36 @@ from __future__ import annotations
 
 from collections import Counter
 
-ARMS = ("original", "closed", "recovery")
+from .basket_cases import _proof, _sources
+
+ARMS = ("original", "closed", "recovery", "supplement")
+# Frozen public possibilities. Do not ask the planner what its own answers should be.
+_POOL = tuple(
+    (hop, (a, b), added, (a + 2 * added, b), 200 + 517 * (a + b + 2 * added))
+    for a, b in ((0, 0), (2, 0), (0, 2))
+    for hop, added in (("POST", False), ("POST", True), ("GET", True))
+)
+
+
+def _verify_key(sources, key):
+    if tuple(sources) not in set(_sources()):
+        raise ValueError("unknown evidence sources")
+    actual = key.get("actual")
+    if not isinstance(actual, list) or len(actual) != 4 or not isinstance(actual[0], str):
+        raise ValueError("invalid private key")
+    for target in _POOL:
+        if _matches(actual[1:], [target[0], target[2], list(target[3])]):
+            rebuilt = _proof(_POOL, target, sources, actual[0])
+            if _matches(key, rebuilt):
+                return
+    raise ValueError("invalid evidence or ground truth")
 
 
 def _matches(value, expected):
     if type(value) is not type(expected):
         return False
+    if isinstance(value, dict):
+        return value.keys() == expected.keys() and all(_matches(value[k], expected[k]) for k in value)
     if isinstance(value, list):
         return len(value) == len(expected) and all(_matches(x, y) for x, y in zip(value, expected))
     return value == expected
@@ -40,7 +64,11 @@ def _witnesses(key, rows):
 
 
 def grade(key, rows, answer):
-    if len(rows) > 3 or type(answer) is not list or len(answer) != 4:
+    return _grade(key, rows, answer, 3)
+
+
+def _grade(key, rows, answer, limit):
+    if len(rows) > limit or type(answer) is not list or len(answer) != 4:
         raise ValueError("expected a four-field response and up to three calls")
     proof = _witnesses(key, rows)
     expected = key["expected"]
@@ -72,6 +100,8 @@ def summarize(records, key):
     details = {}
     for ticket, record in records.items():
         history = record["original"]["rows"]
+        _verify_key(record["sources"], key[ticket])
+        seen = {r["op"] for r in history}
         enough = next((i for i in range(1, len(history) + 1) if _witnesses(key[ticket], history[:i])), None)
         if enough != record["diagnostic"]["enough_after"]:
             raise ValueError("proof boundary mismatch")
@@ -87,11 +117,26 @@ def summarize(records, key):
             if (
                 type(keep) is not int
                 or not 0 <= keep <= len(history)
-                or (arm != "recovery" and (added or keep != len(history)))
+                or len(added) > 3
+                or (arm in ("original", "closed") and (added or keep != len(history)))
+                or (arm == "supplement" and keep != len(history))
             ):
                 raise ValueError("inconsistent comparison prefix")
-            outcome = grade(key[ticket], history[:keep] + added, decision["answer"])
-            outcome.update(additional=len(added), discarded=len(history) - keep)
+            branch = history[:keep] + added
+            if any(row["op"] not in record["sources"] for row in branch):
+                raise ValueError("unavailable evidence source")
+            outcome = _grade(key[ticket], branch, decision["answer"], 6 if arm == "supplement" else 3)
+            new = len({r["op"] for r in added} - seen)
+            if arm == "supplement" and new != len(added):
+                raise ValueError("unnecessary read")
+            outcome.update(
+                additional=len(added),
+                discarded=len(history) - keep,
+                new_pages=new,
+                repeated=len(added) - new,
+                cumulative=len(history) + len(added),
+                over_three=len(history) + len(added) > 3,
+            )
             if arm != "original":
                 before = measured["original"]["accepted"]
                 changes[arm]["lost"] += int(before and not outcome["accepted"])

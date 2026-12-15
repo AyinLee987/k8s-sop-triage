@@ -219,3 +219,66 @@ def test_fixed_interventions_report_real_read_costs_and_do_not_confuse_risk_with
     for data in policies.values():
         assert data["totals"]["recovery"]["accepted"] == 144
         assert not data["changes"]["recovery"]["lost"]
+
+
+def test_post_run_policy_keeps_noncontiguous_evidence_and_counts_total_reads():
+    sources = ("http", "before", "write", "order")
+    _, pages, key = project(0, sources)
+    rows = observe(pages, "before", "before", "write")
+    calls = []
+
+    def query(op):
+        calls.append(op)
+        return pages[op]
+
+    extra = review.extend(sources, rows, [None] * 4, query)
+    assert calls == ["http"] and extra["answer"] == key["expected"]
+    assessment = review.review(sources, rows, [None] * 4, pages.__getitem__)
+    assert assessment["supplement"] == extra
+    summary, _ = basket_score.summarize({"test": assessment}, {"test": key})
+    branch, later = (summary["totals"][name] for name in ["recovery", "supplement"])
+    assert branch["queries"] == 3 and branch["cumulative"] == 5 and branch["additional"] == 2
+    assert later["cumulative"] == later["queries"] == 4 and later["additional"] == 1
+    assert later["over_three"] == branch["over_three"] == 1
+    assert later["new_pages"] == 1 and not later["repeated"]
+    with pytest.raises(ValueError):
+        review.state(sources, rows + extra["added"])
+    with pytest.raises(ValueError):
+        basket_score.grade(key, rows + extra["added"], extra["answer"])
+
+
+def test_separate_replay_will_not_correct_from_a_conflicting_discarded_page():
+    sources = ("http", "write", "order", "charge")
+    _, pages, key = project(1, sources)
+    _, alternate, _ = project(6, sources)
+    rows = observe(pages, "http", "charge", "order")
+    assert pages["http"] == alternate["http"] and pages["charge"] == alternate["charge"]
+    assert pages["order"] != alternate["order"]
+    with pytest.raises(ValueError, match="observations changed"):
+        review.review(sources, rows, key["expected"], alternate.__getitem__)
+
+
+@pytest.mark.parametrize("field", ["expected", "proofs", "actual"])
+def test_accidental_private_file_edits_cannot_upgrade_unsupported_guesses(field):
+    menu = ("http", "order", "charge")
+    _, pages, key = project(1, menu)
+    record = review.review(menu, observe(pages, "http", "order"), key["actual"], pages.__getitem__)
+    if field == "proofs":
+        key[field] = [["http"]]
+    elif field == "expected":
+        key[field][2] = True
+    else:
+        key[field][2] = 1
+    with pytest.raises(ValueError, match="ground truth"):
+        basket_score.summarize({"t": record}, {"t": key})
+
+
+def test_post_run_reads_only_new_sources_even_when_a_distinct_branch_repeats_two_pages():
+    menu = ("http", "write", "order", "charge")
+    _, pages, key = project(1, menu)
+    original = observe(pages, "charge", "http", "order")
+    compared = review.review(menu, original, [None] * 4, pages.__getitem__)
+    stats = basket_score.summarize({"t": compared}, {"t": key})[0]["totals"]
+    assert stats["recovery"]["repeated"] == 2 and stats["recovery"]["new_pages"] == 1
+    assert stats["recovery"]["cumulative"] == 6 and stats["supplement"]["cumulative"] == 4
+    assert stats["supplement"]["new_pages"] == 1 and not stats["supplement"]["repeated"]

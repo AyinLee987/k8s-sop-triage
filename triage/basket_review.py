@@ -125,12 +125,18 @@ def _hops(reply):
 
 
 def state(sources, rows):
+    if len(rows) > BUDGET:
+        raise ValueError("exhausted budget")
+    return _observed(sources, rows)
+
+
+def _observed(sources, rows):
     if (
         not isinstance(sources, (tuple, list))
         or "http" not in sources
         or any(op not in OPS for op in sources)
         or len(sources) != len(set(sources))
-        or len(rows) > BUDGET
+        or len(rows) > 2 * BUDGET
     ):
         raise ValueError("invalid operations or exhausted budget")
     sources = tuple(op for op in OPS if op in sources)
@@ -253,6 +259,31 @@ def _recover(sources, rows, closed, lookup):
     return {"answer": verified, "keep": keep, "added": added, "status": "replayed"}
 
 
+def extend(sources, rows, answer, lookup):
+    """Post-run review retaining *all* evidence. This has a separate, additive cost.
+
+    The original investigation is always limited to BUDGET. Extra reads here may
+    exceed that total. They are never reported as an in-budget counterfactual.
+    """
+    if not _valid_answer(answer):
+        raise ValueError("invalid answer")
+    closed = _closed(sources, rows, answer)
+    if closed["status"] != "missing":
+        return closed
+    added = []
+    seen = {row["op"] for row in rows}
+    for _ in range(BUDGET):
+        op = _observed(sources, rows + added).cost().next_op
+        if op is None:
+            break
+        if op in seen:
+            raise ValueError("redundant observation")
+        seen.add(op)
+        added.append({"op": op, "reply": lookup(op)})
+    verified = _observed(sources, rows + added).answer()
+    return {"answer": verified, "keep": len(rows), "added": added, "status": "supplemented"}
+
+
 def _alternatives(decision):
     """A pair of compatible explanations per unresolved field, never the hidden truth."""
     group = decision.groups[0]
@@ -271,7 +302,20 @@ def _alternatives(decision):
 def review(sources, rows, answer, lookup):
     diagnostic = locate(sources, rows, answer)
     closed = _closed(sources, rows, answer)
+    # This isolated branch replays exactly the retained prefix, without any
+    # decision based on replies in the discarded suffix.
     revised = _recover(sources, rows, closed, lookup)
+    _observed(sources, rows + revised["added"])
+    extras = {r["op"]: r["reply"] for r in revised["added"]}
+
+    # Compare a separate post-run policy. Cache common responses between the
+    # two offline comparisons, while measuring the cost of each independently.
+    def read_page(op):
+        return extras[op] if op in extras else lookup(op)
+
+    supplement = extend(sources, rows, answer, read_page)
+    if supplement["answer"] != revised["answer"]:
+        raise ValueError("inconsistent results from immutable evidence")
     current = state(sources, rows)
     decision = state(sources, rows[: revised["keep"]] + revised["added"])
     explanation = {
@@ -284,6 +328,8 @@ def review(sources, rows, answer, lookup):
         "original": {"rows": rows, "answer": answer},
         "closed": closed,
         "recovery": revised,
+        "supplement": supplement,
+        "sources": list(sources),
     }
 
 
