@@ -210,22 +210,31 @@ class Lifecycle:
             for step in noise.get("remove", []) or []:
                 try:
                     self._kubectl_step(step, log, f"noise_remove:{noise['id']}")
-                except EnvironmentError_ as exc:
-                    errors.append(str(exc))
-        for step in scenario.get("reset", []) or []:
+                except EnvironmentError_:
+                    errors.append("noise removal failed")
+        self._finish_reset(scenario, log, started, errors, ("deployment/api", "deployment/worker", "statefulset/redis"))
+
+    def _finish_reset(self, scenario, log, started, errors, targets, *, noise_failed=False):
+        """Attempt all repairs and verify application health even if a repair already failed."""
+        for index, step in enumerate(scenario.get("reset", []) or [], 1):
             try:
                 self._kubectl_step(step, log, "reset")
-            except EnvironmentError_ as exc:
-                errors.append(str(exc))
+            except EnvironmentError_:
+                errors.append(f"reset step {index} failed")
         if self.fresh_pods:
-            self._run(["-n", self.ns, "rollout", "restart", "deployment/api", "deployment/worker"], 60)
-        for target in ("deployment/api", "deployment/worker", "statefulset/redis"):
+            res = self._run(["-n", self.ns, "rollout", "restart", "deployment/api", "deployment/worker"], 60)
+            if not res.ok:
+                errors.append("lab workload restart failed")
+        for target in targets:
             res = self._run(["-n", self.ns, "rollout", "status", target, f"--timeout={self.rollout_timeout}s"],
                             self.rollout_timeout + 10)
             if not res.ok:
-                errors.append(f"rollout {target}: {res.stderr.strip()[:200]}")
+                errors.append(f"rollout {target} failed")
         log.add("reset", not errors, "; ".join(errors) or "reset steps applied", time.monotonic() - started)
         self.verify_healthy(log, phase="verify_recovered")
+        if errors:
+            label = "Boutique noise cleanup incomplete" if noise_failed else "reset incomplete"
+            raise EnvironmentError_(f"{label}: " + "; ".join(errors))
 
     def health_problems(self) -> list[str]:
         problems = []
@@ -463,21 +472,11 @@ class BoutiqueLifecycle(Lifecycle):
         cleanup = self._noise_scope.close(self._run, log) if self._noise_scope else []
         if not cleanup:
             self._noise_scope = None
-        errors = list(cleanup)
-        for step in scenario.get("reset", []) or []:
-            try:
-                self._kubectl_step(step, log, "reset")
-            except EnvironmentError_ as exc:
-                errors.append(str(exc))
-        for name in BOUTIQUE_DEPLOYMENTS:
-            res = self._run(["-n", self.ns, "rollout", "status", f"deployment/{name}", f"--timeout={self.rollout_timeout}s"],
-                            self.rollout_timeout + 10)
-            if not res.ok:
-                errors.append(f"rollout {name}: {res.stderr.strip()[:200]}")
-        log.add("reset", not errors, "; ".join(errors) or "reset steps applied", time.monotonic() - started)
-        self.verify_healthy(log, phase="verify_recovered")
-        if cleanup:
-            raise EnvironmentError_("Boutique noise cleanup incomplete: " + "; ".join(cleanup))
+        names = BOUTIQUE_DEPLOYMENTS
+        if int(scenario.get("bank") or 0) >= 4:
+            names += AMBIENT_DEPLOYMENTS
+        self._finish_reset(scenario, log, started, list(cleanup), [f"deployment/{name}" for name in names],
+                           noise_failed=bool(cleanup))
 
     def _apply_noises(self, noises, log):
         if self._noise_scope:
