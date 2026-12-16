@@ -14,6 +14,7 @@ from triage import (
     log_filter_choice,
     log_filter_counts,
     log_funnel,
+    log_level_capture,
     log_stages,
     log_window_delta,
 )
@@ -85,7 +86,9 @@ def _measure(logs, params, window, result, reads):
     return {**data, **observation} if observation is not None else None
 
 
-def _bind(original, tool, params):
+def _bind(original, tool, params, *, omitted_levels=False):
+    _require(type(omitted_levels) is bool)
+    measure = log_level_capture.measure if omitted_levels else _measure
     env = original.__globals__
     base = env["filter_logs"]
     window_type = env["TimeFilter"]
@@ -122,7 +125,7 @@ def _bind(original, tool, params):
         result = original_filter(logs, request)
         try:
             _require(request is params and len(windows) == int(bool(expected["start_time"])))
-            observations.append(_measure(logs, expected, windows[0] if windows else None, result, reads))
+            observations.append(measure(logs, expected, windows[0] if windows else None, result, reads))
         except Exception:  # noqa: BLE001 - diagnostics do not control filtering
             observations.append(None)
         return result
@@ -162,6 +165,9 @@ def _bind(original, tool, params):
             "multiple_containers": page["multiple_containers"],
             "total": data["total"],
         }
+        if omitted_levels:
+            _require(status == "success" and not page["multiple_containers"])
+            return {**result, **log_level_capture.finish(data, expected, response.data)}
         # Only describe the rows actually retrieved. The previous container
         # may not exist. Do not treat a failure to read it as proof of absence.
         if data.get("check") == "source":
@@ -175,10 +181,10 @@ def _bind(original, tool, params):
     return _local(original, filter_logs=measured), SimpleNamespace(_fetch_kubectl_logs=read), finish
 
 
-def profile(fetch, tool, params):
+def profile(fetch, tool, params, *, omitted_levels=False):
     """Obtain the very same response plus a private note. Never dispatch twice."""
     try:
-        bound, reader, finish = _bind(fetch, tool, params)
+        bound, reader, finish = _bind(fetch, tool, params, omitted_levels=omitted_levels)
     except Exception:  # noqa: BLE001 - unsupported setup must preserve the original call
         return fetch(tool, params), None
     response = bound(reader, params)
@@ -192,6 +198,12 @@ def profile(fetch, tool, params):
 def describe(info):
     if not info:
         return ""
+    if info.get("check") == "levels":
+        levels = info["levels"]
+        return (
+            f"本次筛选后有 {info['omitted']} 行未展示。其中 {levels['alert']} 行为警告或更高级别，"
+            f"{levels['unknown']} 行级别未知。仅描述已读取的日志，无法据此判断业务是否失败。"
+        )
     if info["current"] != "read":
         return "当前容器读取未能核实。请先检查日志来源。"
     parts = [f"仅比较本次取得的行。当前容器 {info['current_rows']} 行。"]

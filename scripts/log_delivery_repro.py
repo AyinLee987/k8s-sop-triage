@@ -32,7 +32,7 @@ def _require(ok):
         raise ValueError("unexpected tool message comparison")
 
 
-def _harness(source, enabled):
+def _harness(source, enabled, *, omitted_levels=False, synthetic_input=stages._input):
     # Use only extracted, verified in-memory definitions. The test-only clock
     # makes elapsed times identical across interleaved and sequential runs.
     dispatch = upstream.load(source, clock=SimpleNamespace(time=lambda: 1.0))
@@ -45,7 +45,11 @@ def _harness(source, enabled):
     env["datetime"] = stages._Clock
     env["StructuredToolResult"] = dispatch.structured_type
     env["StructuredToolResultStatus"] = runtime["StructuredToolResultStatus"]
-    backend = log_delivery.observe(api.fetch_pod_logs) if enabled else api.fetch_pod_logs
+    backend = (
+        log_delivery.observe(api.fetch_pod_logs, omitted_levels=omitted_levels)
+        if enabled
+        else api.fetch_pod_logs
+    )
     scenario = local()
     session.llm.get_max_token_count_for_single_tool = lambda: scenario.budget
 
@@ -58,7 +62,7 @@ def _harness(source, enabled):
                 gate.wait()
             if previous_only and not previous:
                 return api.LogResult(logs=[], error="unavailable", return_code=1, has_multiple_containers=False)
-            result = api._parse_kubectl_logs(None, stages._input(case) if previous == previous_only else "")
+            result = api._parse_kubectl_logs(None, synthetic_input(case) if previous == previous_only else "")
             result.return_code = 0
             return result
 
