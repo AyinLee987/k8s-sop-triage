@@ -669,6 +669,9 @@ def review(record):
     report, issue = _final_report(record)
     findings, claims = [], []
     gaps = _gaps(report)
+    # Keep review findings even if an independent explanation, proposed action
+    # or other material could depend on the original claim. Never rewrite it.
+    standalone = _standalone(report or {}, {"root_causes", "not_causes", "unexplained"})
 
     def flag(code, claim=None, refs=(), action="check", service=None):
         refs = sorted({e["call"] for e in refs})
@@ -720,8 +723,8 @@ def review(record):
                     ),
                     None,
                 )
-    # Reopening is service-wide but replaces just one exclusion. A second
-    # claim on the same service (even a specific Pod) needs joint review.
+    # Both edits replace a single claim. A second claim on the same
+    # service (even a specific Pod) needs joint review.
     service_claims = Counter(
         svc
         for section in ("root_causes", "not_causes")
@@ -775,9 +778,11 @@ def review(record):
                         ]
                         relevant = any(svc in g["possible_dependencies"] for g in gaps)
                         unsupported = (
-                            relevant
+                            standalone
+                            and relevant
                             and service_claims[svc] == 1
-                            and any(_direct_wait(item) for item in report["unexplained"])
+                            and len(report["unexplained"]) == 1
+                            and _direct_wait(report["unexplained"][0])
                             and _log_only_exclusion(value, claim["services"])
                             and len(attempts) == len(scoped)
                             and len({sources[e["call"]] for e in attempts}) == 1
@@ -804,7 +809,11 @@ def review(record):
                 aligned = _sidecar_scope(cpu, queries, pod_ids, value["object"], service)
                 safe = (
                     attribution
+                    and standalone
+                    and not report.get("unexplained")
                     and len(claim["services"]) == 1
+                    and service_claims[service] == 1
+                    and claim["role"] in ("primary", "secondary")
                     and claim["confidence"] in ("medium", "high")
                     and aligned
                     and _container_uncertainty(value.get("alternatives"))

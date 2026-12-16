@@ -148,21 +148,18 @@ def candidate(record, task, reply):
             }
         else:
             reopened.setdefault(int(index), set()).add(f["service"])
-    if changes:
+    if reopened:
         exclusions = []
         for idx, item in enumerate(answer.get("not_causes", [])):
             if idx in reopened:
                 remaining = [name for name in object_services(item["object"]) if name not in reopened[idx]]
                 if not remaining:
                     continue
-                # Do not repeat the original grouped justification about a reopened service.
-                item = {
-                    "object": ", ".join(remaining),
-                    "why": f"沿用原报告 not_causes.{idx} 对其余服务的判断。",
-                }
+                # Review permits only a uniform, service-independent log justification.
+                item = {**item, "object": ", ".join(remaining)}
             exclusions.append(item)
         answer["not_causes"] = exclusions
-        answer["explanation"] = "部分判断需要补证，见 changes。其他条目沿用原报告。"
+    if changes:
         answer.setdefault("unexplained", []).extend(f"{c['service']} 待核实。{c['reason']}" for c in changes)
     return {
         "packet_digest": task["digest"],
