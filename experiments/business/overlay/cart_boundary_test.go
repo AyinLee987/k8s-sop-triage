@@ -41,6 +41,12 @@ type cartObservation struct {
 	Units     int    `json:"units"`
 }
 
+type cartChallenge struct {
+	cartObservation
+	ResolverAck  string `json:"resolver_ack"`
+	MethodStatus string `json:"method_status"`
+}
+
 type cartFixture struct {
 	pb.UnimplementedProductCatalogServiceServer
 	pb.UnimplementedCartServiceServer
@@ -48,6 +54,7 @@ type cartFixture struct {
 	mu                                   sync.Mutex
 	lookups, admissions, handlers, units int
 	dialed                               bool
+	resolverAck, methodStatus            string
 	// The HTTP handler invokes its two unary clients synchronously.
 	catalog, cart string
 }
@@ -67,15 +74,24 @@ func (f *cartFixture) GetProduct(_ context.Context, req *pb.GetProductRequest) (
 }
 
 func (f *cartFixture) admit(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-	if info.FullMethod == pb.CartService_AddItem_FullMethodName {
-		f.mu.Lock()
-		f.admissions++
-		f.mu.Unlock()
-		if f.name == "intercepted" {
-			return nil, status.Error(codes.Unavailable, "synthetic interceptor failure")
-		}
+	if info.FullMethod != pb.CartService_AddItem_FullMethodName {
+		return handler(ctx, req)
 	}
-	return handler(ctx, req)
+	f.mu.Lock()
+	f.admissions++
+	f.mu.Unlock()
+	if f.name == "intercepted" {
+		return nil, status.Error(codes.Unavailable, "synthetic interceptor failure")
+	}
+	// Record the business method result before the interceptor can change it.
+	reply, err := handler(ctx, req)
+	f.mu.Lock()
+	f.methodStatus = status.Code(err).String()
+	f.mu.Unlock()
+	if err == nil && f.name == "post_handler" {
+		return nil, status.Error(codes.Unavailable, "synthetic response failure")
+	}
+	return reply, err
 }
 
 func (f *cartFixture) AddItem(_ context.Context, req *pb.AddItemRequest) (*pb.Empty, error) {
@@ -114,9 +130,9 @@ func (f *cartFixture) observe(ctx context.Context, method string, req, reply any
 	return status.Error(codes.InvalidArgument, "unexpected RPC or order")
 }
 
-func cartBoundaryTrial(t *testing.T, name string) cartObservation {
+func cartBoundaryTrial(t *testing.T, name string) cartChallenge {
 	t.Helper()
-	f := &cartFixture{name: name, catalog: "none", cart: "none"}
+	f := &cartFixture{name: name, catalog: "none", cart: "none", resolverAck: "none", methodStatus: "none"}
 	listener := bufconn.Listen(1 << 16)
 	server := grpc.NewServer(grpc.UnaryInterceptor(f.admit))
 	pb.RegisterProductCatalogServiceServer(server, f)
@@ -133,15 +149,32 @@ func cartBoundaryTrial(t *testing.T, name string) cartObservation {
 	defer catalog.Close()
 
 	// A lazy client never starts its resolver when the catalog lookup fails.
-	// Otherwise wait for gRPC's acknowledgement of the exact state supplied.
+	// Publish exactly one state at Build, recording gRPC's synchronous reply.
 	state := resolver.State{Addresses: []resolver.Address{{Addr: "cart"}}}
 	if name == "empty_resolver" {
 		state.Addresses = []resolver.Address{}
 	}
-	ack := make(chan error, 1)
 	r := manual.NewBuilderWithScheme("localcart")
-	r.InitialState(state)
-	r.UpdateStateCallback = func(err error) { ack <- err }
+	r.BuildCallback = func(_ resolver.Target, cc resolver.ClientConn, _ resolver.BuildOptions) {
+		sent := state
+		if name == "config_rejected" {
+			// Keep the address and let gRPC parse an invalid service config.
+			sent.ServiceConfig = cc.ParseServiceConfig("{")
+		}
+		err := cc.UpdateState(sent)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		switch {
+		case f.resolverAck != "none":
+			f.resolverAck = "duplicate"
+		case err == nil:
+			f.resolverAck = "accepted"
+		case errors.Is(err, balancer.ErrBadResolverState):
+			f.resolverAck = "rejected"
+		default:
+			f.resolverAck = "unexpected"
+		}
+	}
 	cart, err := grpc.NewClient("localcart:///cart", grpc.WithResolvers(r), grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithUnaryInterceptor(f.observe),
 		grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) {
@@ -156,7 +189,6 @@ func cartBoundaryTrial(t *testing.T, name string) cartObservation {
 	if err != nil {
 		t.Fatal("cannot configure cart client")
 	}
-	defer cart.Close()
 
 	fe := frontendServer{productCatalogSvcConn: catalog, cartSvcConn: cart}
 	router := mux.NewRouter()
@@ -172,20 +204,28 @@ func cartBoundaryTrial(t *testing.T, name string) cartObservation {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
-	if f.cart != "none" {
-		select {
-		case err := <-ack:
-			if len(state.Addresses) == 0 && !errors.Is(err, balancer.ErrBadResolverState) || len(state.Addresses) > 0 && err != nil {
-				t.Fatalf("unexpected resolver acknowledgement in %s", name)
-			}
-		case <-ctx.Done():
-			t.Fatalf("no resolver acknowledgement in %s", name)
-		}
+	// Quiesce the resolver and balancer before sampling dial observations.
+	// Never hold the fixture lock while closing the connection.
+	if err := cart.Close(); err != nil {
+		t.Fatalf("cannot close cart client in %s", name)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	row := cartObservation{Case: name, HTTP: w.Code, Catalog: f.catalog, Cart: f.cart, Addresses: len(state.Addresses),
 		Dialed: f.dialed, Admitted: f.admissions > 0, Handled: f.handlers > 0, Units: f.units}
+	wantAck := "accepted"
+	switch name {
+	case "catalog_error":
+		wantAck = "none"
+	case "empty_resolver", "config_rejected":
+		wantAck = "rejected"
+	}
+	if f.resolverAck != wantAck || (wantAck != "accepted" && row.Dialed) ||
+		row.Handled != (f.methodStatus != "none") ||
+		(name == "config_rejected" && (row.Cart != "Unavailable" || row.Admitted || row.Units != 0)) ||
+		(name == "post_handler" && (row.Cart != "Unavailable" || f.methodStatus != "OK" || row.Units != 2)) {
+		t.Fatalf("unexpected resolver or method outcome in %s", name)
+	}
 	if f.lookups != 1 || f.admissions > 1 || f.handlers > f.admissions ||
 		row.Catalog != "OK" && row.Catalog != "Unavailable" ||
 		row.Cart != "OK" && row.Cart != "Unavailable" && row.Cart != "none" ||
@@ -194,17 +234,33 @@ func cartBoundaryTrial(t *testing.T, name string) cartObservation {
 		(row.Cart != "OK" && w.Code != http.StatusInternalServerError) {
 		t.Fatalf("unexpected cart boundary in %s", name)
 	}
-	return row
+	return cartChallenge{cartObservation: row, ResolverAck: f.resolverAck, MethodStatus: f.methodStatus}
+}
+
+func cartBoundaryCases() []string {
+	return []string{"catalog_error", "empty_resolver", "dial_failed", "intercepted", "before_write", "after_write", "success"}
 }
 
 func TestCartBoundary(t *testing.T) {
 	var rows []cartObservation
-	for _, name := range []string{"catalog_error", "empty_resolver", "dial_failed", "intercepted", "before_write", "after_write", "success"} {
-		rows = append(rows, cartBoundaryTrial(t, name))
+	for _, name := range cartBoundaryCases() {
+		rows = append(rows, cartBoundaryTrial(t, name).cartObservation)
 	}
 	data, err := json.Marshal(rows)
 	if err != nil {
 		t.Fatal("cannot encode cart boundary observations")
 	}
 	fmt.Println("CART_BOUNDARY=" + string(data))
+}
+
+func TestCartChallenges(t *testing.T) {
+	var rows []cartChallenge
+	for _, name := range append(cartBoundaryCases(), "config_rejected", "post_handler") {
+		rows = append(rows, cartBoundaryTrial(t, name))
+	}
+	data, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal("cannot encode cart challenge observations")
+	}
+	fmt.Println("CART_CHALLENGES=" + string(data))
 }

@@ -8,11 +8,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from triage.holmes_io import parse_json
+
 from . import upstream
 
 
 def _read_result(proc, name, prefix):
-    events = [json.loads(line) for line in proc.stdout.splitlines()]
+    events = [parse_json(line) for line in proc.stdout.splitlines()]
     # go test -json can break a single stdout line into multiple output events.
     output = "".join(
         ev.get("Output", "") for ev in events if ev.get("Test") == name and ev["Action"] == "output"
@@ -22,7 +24,7 @@ def _read_result(proc, name, prefix):
     if proc.returncode or not passed or len(rows) != 1:
         tail = "".join(ev.get("Output", "") for ev in events)[-2000:]
         raise RuntimeError(f"{name} failed or absent\n{tail}")
-    return json.loads(rows[0])
+    return parse_json(rows[0])
 
 
 @contextmanager
@@ -49,6 +51,7 @@ def _run_fixture(source: Path, name: str):
             "TestProductRoute": "product_route_test.go",
             "TestProductCapture": "product_route_test.go",
             "TestCartBoundary": "cart_boundary_test.go",
+            "TestCartChallenges": "cart_boundary_test.go",
         }[name]
         test = Path(__file__).resolve().with_name("overlay") / filename
         overlay = root / "overlay.json"
