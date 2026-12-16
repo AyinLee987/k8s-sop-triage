@@ -110,6 +110,46 @@ class Journal:
         self.directory = output / ".batch"
         self.manifest = self.directory / "plan.json"
         self.starts = self.directory / "starts"
+        self._policy = None
+        self._tickets = {}
+        self._limit = None
+        self._repeats = None
+
+    @staticmethod
+    def _check_limit(value):
+        if value is not None and (type(value) is not int or value < 1):
+            raise SystemExit("invalid batch start limit")
+
+    def _remember(self, config):
+        # Successful configuration/reservation only. Other shards may append tickets,
+        # finish previously reserved work and explicitly raise either shared limit.
+        self._policy = _row_hash([config["plan"], config["legacy"]])
+        self._tickets = dict(config["tickets"])
+        self._limit = config["max_starts"]
+        self._repeats = config.get("planned_repeats")
+
+    def _check_history(self, config):
+        if (
+            type(config.get("version")) is not int or config["version"] != 2
+            or not isinstance(config.get("plan"), dict)
+            or not isinstance(config.get("tickets"), dict)
+            or not isinstance(config.get("legacy"), dict)
+            or "max_starts" not in config
+        ):
+            raise SystemExit("invalid batch journal")
+        cap = config["max_starts"]
+        self._check_limit(cap)
+        if "planned_repeats" in config:
+            repeats = config["planned_repeats"]
+            if type(repeats) is not int or repeats < 1:
+                raise SystemExit("invalid batch repeat target")
+        if self._policy is not None and (
+            _row_hash([config["plan"], config["legacy"]]) != self._policy
+            or (self._limit is not None and (cap is None or cap < self._limit))
+            or (self._repeats is not None and config.get("planned_repeats", 0) < self._repeats)
+            or any(config["tickets"].get(k) != v for k, v in self._tickets.items())
+        ):
+            raise SystemExit("batch journal changed or rolled back during dispatch")
 
     def exclusive(self, shard):
         return lock(self.directory, f"worker-{shard}")
@@ -119,6 +159,7 @@ class Journal:
 
     def _records(self, config):
         """A lost receipt must not refund a start, even if there is no results row yet."""
+        self._check_history(config)
         records = {p.stem: read_response(p) for p in self.starts.glob("*.json")}
         attempts = self.directory / "attempts"
         if (
@@ -132,11 +173,13 @@ class Journal:
         for ticket, record in records.items():
             pilot_status.validate(record, receipt=True)
             identity = [record["scenario"], record["repeat"], record["cluster"]]
-            if identity != config["tickets"][ticket] or record["state"] not in {
-                "reserved",
-                "failed",
-                "success",
-            }:
+            if (
+                type(record["repeat"]) is not int or record["repeat"] < 1
+                or not isinstance(record["scenario"], str) or not record["scenario"]
+                or not isinstance(record["cluster"], str)
+                or _row_hash(identity) != _row_hash(config["tickets"][ticket])
+                or record["state"] not in {"reserved", "failed", "success"}
+            ):
                 raise SystemExit("invalid dispatch receipt")
         return records
 
@@ -330,6 +373,7 @@ class Journal:
         planned_repeats: int | None = None,
     ):
         """False permits only a summary of records from before journaling was introduced."""
+        self._check_limit(limit)
         if self.starts.is_symlink() or self.manifest.is_symlink():
             raise SystemExit("invalid journal directory")
         self.starts.mkdir(exist_ok=True)
@@ -337,7 +381,7 @@ class Journal:
             previous = read_response(self.manifest)
             if previous.get("version") != 2 or accept_legacy:
                 raise SystemExit("expected journal v2 without --accept-legacy; review the existing batch")
-            if previous["plan"] != plan:
+            if _row_hash(previous["plan"]) != _row_hash(plan):
                 raise SystemExit("batch parameters changed; continue the same plan or choose a new tag")
             self._verify_index(previous, existing)
             if retry_jobs is not None:
@@ -347,6 +391,7 @@ class Journal:
                 raise SystemExit("conflicting batch limit; use the saved limit or an explicit increase")
             expanded = _record_repeats(previous, planned_repeats, existing, resumed=True)
             if not expanded and (limit is None or limit == old):
+                self._remember(previous)
                 return True
             if retry_jobs is None:
                 # Verify pending publications on all shards before changing the target or the cap.
@@ -355,6 +400,8 @@ class Journal:
                 previous["max_starts"] = limit
             config = previous
         else:
+            if self._policy is not None:
+                raise SystemExit("previously configured journal is missing")
             if retry_jobs is not None:
                 raise SystemExit("--retry-failed requires an existing journaled tag")
             if (
@@ -386,10 +433,18 @@ class Journal:
             }
             _record_repeats(config, planned_repeats, existing, resumed=False)
         write_atomic(self.manifest, json.dumps(config, indent=2) + "\n")
+        self._remember(config)
         return True
 
     def reserve(self, key, cluster, retry, previously_failed=False):
         """Reserve before spawning, including for an attempt that may time out or be interrupted."""
+        if (
+            not isinstance(key, tuple) or len(key) != 2
+            or not isinstance(key[0], str) or not key[0]
+            or type(key[1]) is not int or key[1] < 1
+            or not isinstance(cluster, str)
+        ):
+            raise SystemExit("invalid dispatch identity")
         plan = read_response(self.manifest)
         records = self._records(plan).values()
         related = [r for r in records if (r["scenario"], r["repeat"]) == key]
@@ -408,10 +463,13 @@ class Journal:
             "state": "reserved",
         }
         ticket = uuid4().hex
+        if ticket in plan["tickets"]:
+            raise SystemExit("duplicate dispatch ticket")
         # Record the identity independently. If the second write fails, refuse to spend until reconciled.
         plan["tickets"][ticket] = [*key, cluster]
         write_atomic(self.manifest, json.dumps(plan, indent=2) + "\n")
         write_atomic(self.starts / (ticket + ".json"), json.dumps(record) + "\n")
+        self._remember(plan)
         return ticket
 
     def stage(self, shard, row, answer):
