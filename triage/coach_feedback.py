@@ -141,7 +141,10 @@ def _restore(request, reply, mode):
 def visible(request, reply, *, mode=MODE):
     """For an enabled trial, reject omitted, substituted and unexpected hints."""
     try:
-        return _restore(request, reply, mode)
+        clean, tagged = _restore(request, reply, mode)
+        if mode == ARGUMENT_MODE and request["function"]["name"] in query_review.TOOLS:
+            _require(query_arguments._unambiguous(request, clean))
+        return clean, tagged
     except _INVALID:
         raise ValueError("unverified tool coach metadata") from None
 

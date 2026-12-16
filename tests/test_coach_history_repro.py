@@ -94,3 +94,44 @@ def test_report_has_only_fixed_labels_and_counts_and_does_not_overwrite(tmp_path
     with pytest.raises(SystemExit):
         replay.main(args)
     assert saved == out.read_bytes()
+
+
+def test_query_argument_trial_preserves_every_cutoff_and_checks_each_new_header(tmp_path, monkeypatch):
+    from test_query_arguments_history import _history
+    from test_table_columns import _service
+
+    class EmptyReceipt(Result):
+        def to_llm_message(self, extra_metadata=None, supports_vision=True):
+            msg = super().to_llm_message(extra_metadata, supports_vision)
+            if self.saved["result"]["params"] == {}:
+                msg["content"] = msg["content"].split(tool_evidence._END, 1)[1]
+            return msg
+
+    raw = _history(["table", _service(), "jq"])
+    raw["tool_calls"].reverse()
+    raw["conversation_history"] = deepcopy(raw["messages"])
+    path = tmp_path / "FL02-r1.json"
+    path.write_text(json.dumps(raw), encoding="utf8")
+    monkeypatch.setattr(replay.upstream, "load", lambda _: SimpleNamespace(result_type=EmptyReceipt))
+    monkeypatch.setattr(replay.trajectory_cost, "sources", lambda _: [path])
+    monkeypatch.setattr(replay.trajectory_cost, "FILES", (path.name,))
+    old = replay.reproduce(tmp_path)
+    out = tmp_path / "new.json"
+    assert replay.main(["--query-arguments", "--source", str(tmp_path), "--out", str(out)]) == 0
+    new = json.loads(out.read_bytes())
+    assert (old["mode"], new["mode"]) == (replay.feedback.MODE, replay.feedback.ARGUMENT_MODE)
+    assert old["summary"]["prefix_checks"] == new["summary"]["prefix_checks"] == 2
+    for result, expected in ((old, 1), (new, 3)):
+        assert result["summary"]["hints"] == expected
+        assert result["summary"]["rejected"] == dict.fromkeys(("omitted", "substituted", "duplicate"), expected)
+    assert json.loads(path.read_bytes()) == raw
+    with pytest.raises(ValueError):
+        replay.audit(raw, EmptyReceipt, mode="typo")
+
+
+def test_exposure_cannot_pool_versions_with_identical_count_keys():
+    group = {
+        mode: {replay.experiment.MODE: mode, replay.experiment.COUNT: 0} for mode in replay.feedback.MODES
+    }
+    with pytest.raises(ValueError):
+        replay.grading_feedback.exposure(group)

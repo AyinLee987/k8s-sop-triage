@@ -28,6 +28,7 @@ FEEDBACK = {
     "endpoint": endpoint_feedback.MODE,
     "log": log_arguments.HINT_MODE,
     "coach": coach_feedback.MODE,
+    "coach-v2": coach_feedback.ARGUMENT_MODE,
 }
 
 DEFAULT = (

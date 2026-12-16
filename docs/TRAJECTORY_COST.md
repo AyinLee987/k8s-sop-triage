@@ -26,7 +26,7 @@ python -m pytest tests/test_trajectory_cost.py tests/test_feedback_cost.py tests
 
 ## 单独统计工具提示实验
 
-默认命令只接受没有工具提示实验标记的记录。分析某一种提示的用量时，传入对应批次目录或其中一份文件，显式指定 `--feedback cart`、`--feedback endpoint`、`--feedback log` 或 [`--feedback coach`](TOOL_COACH.md#成本和盲评各用哪份记录)。例如下面的命令只读一个已保存的 V4 购物车实验答卷。
+默认命令只接受没有工具提示实验标记的记录。分析某一种提示的用量时，传入对应批次目录或其中一份文件，显式指定 `--feedback cart`、`--feedback endpoint`、`--feedback log`、[`--feedback coach`](TOOL_COACH.md#成本和盲评各用哪份记录) 或 `--feedback coach-v2`。后两组分别对应纠错提示第一版和第二版，不能混合计算。例如下面的命令只读一个已保存的 V4 购物车实验答卷。
 
 ~~~powershell
 python -I -S scripts/trajectory_cost.py "$CartBatch/FL10-r3.json" --feedback cart --out .local/cart-cost-one

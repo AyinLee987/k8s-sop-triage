@@ -61,9 +61,8 @@ def marked(data):
 
 def evidence(data, messages):
     """Restore each visible message at its own arrival, without looking at the archive or a later turn."""
-    enabled = (
-        data.get(MODE) == feedback.MODE and data.get("prompt_version") == "v4" and not _OTHER.intersection(data)
-    )
+    mode = data.get(MODE)
+    enabled = mode in feedback.MODES and data.get("prompt_version") == "v4" and not _OTHER.intersection(data)
     pending, seen = {}, set()
     output = list(messages)
     for i, msg in enumerate(messages):
@@ -80,7 +79,7 @@ def evidence(data, messages):
             request = pending.pop(cid, None) if isinstance(cid, str) else None
             try:
                 _require(enabled and request is not None)
-                output[i], _ = feedback.visible(request, msg)
+                output[i], _ = feedback.visible(request, msg, mode=mode)
             except ValueError:
                 # Preserve location even if the whole receipt will subsequently be rejected.
                 output[i] = {**msg, "content": tool_evidence._META}
@@ -104,11 +103,12 @@ def _verified_count(data):
     _require(trajectory.observation_events(data))
     requests = {r["id"]: r for m in history if m["role"] == "assistant" for r in m.get("tool_calls") or ()}
     replies = {m["tool_call_id"]: m for m in history if m["role"] == "tool"}
+    mode = data[MODE]
     count = 0
     for call in calls:
         cid, name, result = call["tool_call_id"], call["tool_name"], call["result"]
         request = requests[cid]
-        clean, tagged = feedback.visible(request, replies[cid])
+        clean, tagged = feedback.visible(request, replies[cid], mode=mode)
         if name in (*query_review.TOOLS, feedback._LOG):
             _require(
                 all(
@@ -116,12 +116,14 @@ def _verified_count(data):
                     for e in (request, request["function"])
                 )
             )
+        if name in query_review.TOOLS and mode == feedback.ARGUMENT_MODE:
+            _require(query_arguments._single_receipt(call))
         if name in query_review.TOOLS and result["status"] == "success":
             _require(clean.get("name") == name)
-            _require(
-                feedback.bound(request, clean, call)
-                or (not tagged and query_arguments.empty_receipt(request, clean, call))
-            )
+            if tagged:
+                _require(feedback.supports_hint(request, clean, call, mode=mode))
+            else:
+                _require(feedback.bound(request, clean, call) or query_arguments.empty_receipt(request, clean, call))
         elif (
             name == feedback._LOG
             and result.get("error") == log_arguments._MISSING
@@ -137,7 +139,7 @@ def _verified_count(data):
 def check(data, mode):
     if mode is None:
         return ("unexpected_coach_feedback_mode" if marked(data) else None), None
-    if mode != feedback.MODE or data.get(MODE) != mode or COUNT in data or _OTHER.intersection(data):
+    if mode not in feedback.MODES or data.get(MODE) != mode or COUNT in data or _OTHER.intersection(data):
         return "unexpected_coach_feedback_mode", None
     if data.get("prompt_version") != "v4":
         return "unexpected_prompt_version", None
@@ -150,7 +152,7 @@ def check(data, mode):
 def check_index(row, mode):
     if mode is None:
         valid = not marked(row)
-    elif row.get(MODE) != feedback.MODE or mode != feedback.MODE or _OTHER.intersection(row) or _leaked(row):
+    elif mode not in feedback.MODES or row.get(MODE) != mode or _OTHER.intersection(row) or _leaked(row):
         valid = False
     elif row.get("error"):
         valid = COUNT not in row

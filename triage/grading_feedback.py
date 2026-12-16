@@ -14,7 +14,12 @@ from triage import (
 POLICIES = (cart_experiment, endpoint_experiment, coach_experiment)
 LOG = "log_feedback_mode"
 NONE = "no-feedback"
-_MODES = {p.MODE: p.feedback.MODE for p in POLICIES} | {LOG: log_arguments.HINT_MODE}
+_MODES = {
+    cart_experiment.MODE: (cart_experiment.feedback.MODE,),
+    endpoint_experiment.MODE: (endpoint_experiment.feedback.MODE,),
+    coach_experiment.MODE: coach_experiment.feedback.MODES,
+    LOG: (log_arguments.HINT_MODE,),
+}
 _COUNTS = {p.MODE: p.COUNT for p in POLICIES}
 FIELDS = frozenset((*_MODES, *_COUNTS.values()))
 
@@ -25,7 +30,7 @@ def _mode(record):
         return None
     if len(modes) == 1:
         field = next(iter(modes))
-        if record[field] == _MODES[field]:
+        if record[field] in _MODES[field]:
             return field
     raise ValueError("invalid or mixed feedback modes")
 
@@ -50,7 +55,7 @@ def check_plan(plan, rows, known):
     if mode in _COUNTS and plan.get("prompt") not in ("auto", "v4"):
         raise ValueError("feedback requires a V4 plan")
     for row in rows:
-        if _mode(row) != mode:
+        if _mode(row) != mode or (mode and row[mode] != plan[mode]):
             raise ValueError("feedback differs from batch plan")
         assignment(row)
         if mode and not row.get("dispatch"):
@@ -100,7 +105,8 @@ def check_link(row, link):
 
 
 def version(record):
-    return _MODES.get(_mode(record), NONE)
+    mode = _mode(record)
+    return record[mode] if mode else NONE
 
 
 def groups(key):
@@ -114,6 +120,8 @@ def groups(key):
 
 def exposure(group):
     """Log-argument feedback has a mode but no verified per-run counter."""
+    if len({version(link) for link in group.values()}) != 1:
+        raise ValueError("expected one feedback group")
     count = _COUNTS.get(_mode(next(iter(group.values()))))
     if not count:
         return {}
