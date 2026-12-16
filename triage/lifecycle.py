@@ -14,6 +14,7 @@ from pathlib import Path
 
 import yaml
 
+from triage import boutique_noise
 from triage.boutique import AMBIENT_DEPLOYMENTS, BOUTIQUE_DEPLOYMENTS
 
 REPO = Path(__file__).resolve().parent.parent
@@ -148,12 +149,15 @@ class Lifecycle:
             log.add("prune_history", res.ok, f"{len(stale)} old replicasets" + ("" if res.ok else f": {res.stderr.strip()[:200]}"))
         since = utc_now_iso()
         # Ambient noise goes in after the clean-up (so its events survive) and before the fault.
-        for noise in noises or []:
-            for step in noise.get("apply", []) or []:
-                self._kubectl_step(step, log, f"noise:{noise['id']}")
+        self._apply_noises(noises, log)
         for step in scenario.get("inject", []) or []:
             self._kubectl_step(step, log, "inject")
         return since
+
+    def _apply_noises(self, noises, log):
+        for noise in noises or []:
+            for step in noise.get("apply", []) or []:
+                self._kubectl_step(step, log, f"noise:{noise['id']}")
 
     def confirm(self, scenario: dict, log: StepLog) -> None:
         spec = scenario.get("confirm") or {"timeout_s": 10, "checks": [{"type": "always"}]}
@@ -387,6 +391,8 @@ class BoutiqueLifecycle(Lifecycle):
 
     def __init__(self, admin_runner, lab_k8s_dir: str, poll_interval: float = 3.0, rollout_timeout: int = 240):
         super().__init__(admin_runner, "boutique", lab_k8s_dir, poll_interval, fresh_pods=False, rollout_timeout=rollout_timeout)
+        self._noise_scope = None
+        self._noise_rejected = False
 
     def verify_healthy(self, log: StepLog, phase: str = "verify_healthy", wait_s: float = 240.0) -> None:
         super().verify_healthy(log, phase, wait_s)
@@ -394,8 +400,15 @@ class BoutiqueLifecycle(Lifecycle):
         log.add("home_latency", True, self._check({"type": "http_probe", "path": "/"})[1])
 
     def reset(self, scenario: dict, log: StepLog, noises: list[dict] | None = None) -> None:
+        if self._noise_rejected:
+            # The pilot resets on injection exceptions, even a read-only preflight refusal.
+            log.add("reset", True, "noise preflight stopped before injection")
+            return
         started = time.monotonic()
-        errors = []
+        cleanup = self._noise_scope.close(self._run, log) if self._noise_scope else []
+        if not cleanup:
+            self._noise_scope = None
+        errors = list(cleanup)
         for step in scenario.get("reset", []) or []:
             try:
                 self._kubectl_step(step, log, "reset")
@@ -408,8 +421,27 @@ class BoutiqueLifecycle(Lifecycle):
                 errors.append(f"rollout {name}: {res.stderr.strip()[:200]}")
         log.add("reset", not errors, "; ".join(errors) or "reset steps applied", time.monotonic() - started)
         self.verify_healthy(log, phase="verify_recovered")
+        if cleanup:
+            raise EnvironmentError_("Boutique noise cleanup incomplete: " + "; ".join(cleanup))
+
+    def _apply_noises(self, noises, log):
+        if self._noise_scope:
+            try:
+                self._noise_scope.start(self._run, self._kubectl_step, log)
+            except boutique_noise.NoiseError as exc:
+                raise EnvironmentError_(str(exc)) from exc
 
     def inject(self, scenario: dict, log: StepLog, noises: list[dict] | None = None) -> str:
+        if self._noise_scope is not None:
+            raise EnvironmentError_("reset the previous Boutique noise before a new injection")
+        self._noise_rejected = bool(noises)
+        if noises:
+            try:
+                self._noise_scope = boutique_noise.Scope.prepare(REPO, noises, self._run)
+            except boutique_noise.NoiseError as exc:
+                log.add("noise_preflight", False, str(exc))
+                raise EnvironmentError_(str(exc)) from exc
+            self._noise_rejected = False
         self.clean_slate(log, scenario)
         # Third bank: normal traffic between the fresh pods and the fault, so the logs hold a healthy baseline and the
         # start-up noise of the fresh pods (cold caches, refused connections) is minutes old, not seconds.
