@@ -43,6 +43,18 @@ python -m pytest -q tests/test_tool_coach_query.py tests/test_tool_coach_log.py 
 
 [回放脚本](../scripts/tool_coach_replay.py)只读取既有 24 份学习记录。报告弃权但工具历史可核验的记录使用[工具附表](TOOL_LOCALIZATION.md#报告弃权后还可以核对哪些工具记录)。`same_request` 仅列提示可见后参数完整匹配的同工具请求。`also_localized` 供对照当时和事后的结果，存档与可见消息不一致时保留分歧。`reference_only` 另列事后才检出的调用。身份映射不唯一、历史压缩或不完整时停止导出。
 
+## 表格为空时先核对筛选意图
+
+表格工具会把字符串 `"null"` 当作要查找的四个字母。即使返回了完整表头和零行，也无法推断筛选前有没有资源。[固定工具的合成对照](TABLE_SELECTORS.md)显示，一张原本为空的表与一张有两行但都不含这段文字的表可以返回相同结果。
+
+`tool_coach.advise_table_filters(messages)` 只看当时最新一批可见回包。逐条核对表格请求、工具身份、参数回显、命名空间、选择器、表头和返回行数。只在已核实的空表、无报错或备注、文本条件恰为小写字符串 `null` 时提醒。字段选择器也为字面量时交给选择器复核。标签选择器若另含同名键条件，提示会单独指出。永远不给出重试参数，不删除筛选条件。
+
+`python -B -I -S scripts/tool_coach_replay.py --table-filters --out ./filter-review.json` 会同时输出已有两类提示，原字段保持不变。新增的 `table_filters` 记录该页何时可见、较早提示提前了几轮，以及事后是否能用归档核实。若完整报告无法复核，保留可见建议，并将核实结果标为未知。
+
+在 24 份学习记录的 475 轮里新增 4 条，分布于 3 份调查。两份原来分别在第 16、21 轮首次获得工具提示，加入空表提醒后提前到第 4、14 轮。另一份原本没有提示，第 2 轮首次获得提醒。事后核对发现，这 3 份原先都已通过。合并后提示覆盖从 11 份增至 12 份，未通过记录仍只覆盖 6 / 8。此项仅供离线复核，未接入已冻结的 v1 和 v2 实验。
+
+`python -m pytest -q tests/test_tool_coach_filters.py tests/test_tool_coach_filter_replay.py` 只用合成请求和回复。
+
 ## 漏引号的查询在当时能看出来吗
 
 在回放阶段单独打开[查询参数检查](QUERY_ARGUMENTS.md)。脚本在每次助手决策之前把当时可见的消息交给 `tool_coach.advise_query_arguments(messages)`，不传即将生成的回复、保存的工具结果和最终报告。先固定建议，再找出对应的存档位置。以下命令不执行任何查询。

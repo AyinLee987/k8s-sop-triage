@@ -15,6 +15,7 @@ from triage import (
     query_arguments,
     query_review,
     table_columns,
+    table_literals,
     tool_evidence,
     tool_localization,
     turn_replay,
@@ -210,9 +211,65 @@ def advise_query_arguments(messages) -> tuple[Advice, ...]:
     return tuple(suggestions)
 
 
+def _filter(position, req, reply):
+    fn = req["function"]
+    name = fn["name"]
+    if (
+        query_review.TOOLS.get(name) != "table"
+        or reply.get("name") != name
+        or not query_arguments._unambiguous(req, reply)
+        or any(
+            entry.get("images") not in (None, []) or entry.get("data") not in (None, "")
+            for entry in (req, fn, reply)
+        )
+    ):
+        return None
+    params = query_review._object(fn["arguments"])
+    if not query_review._valid_query("table", params):
+        return None
+    state, body = turn_replay.visible_body(params, reply, name)
+    if state != "verified":
+        return None
+    category = query_review._classify("table", params, query_review._object(body))
+    if not table_literals.empty_filter(params, category):
+        return None
+    return Advice(
+        {
+            **position,
+            "code": "literal_filter",
+            "literal_label": params["label_selector"] == "null",
+            "action": "verify",
+            "edits": [],
+        }
+    )
+
+
+def advise_table_filters(messages) -> tuple[Advice, ...]:
+    """A warning about an empty display. No retry, pattern evaluation or selector change."""
+    try:
+        arrivals = _arrivals(messages)
+    except _INVALID:
+        return ()
+    suggestions = []
+    for position, req, reply in arrivals:
+        try:
+            if item := _filter(position, req, reply):
+                suggestions.append(item)
+        except _INVALID:
+            continue
+    return tuple(suggestions)
+
+
 def describe(item):
     """Render a fixed instruction, without logging tool inputs or reply text."""
     row = item.summary
+    if row["code"] == "literal_filter":
+        label = "标签条件还要求对象含有名为 null 的键。" if row["literal_label"] else ""
+        return (
+            "空表只表示筛选后没有行。文本条件只保留含小写 null 的行，筛选前的行数未知。"
+            + label
+            + "请核实筛选意图。"
+        )
     if row["code"] == "query_unquoted":
         if row["already_issued"]:
             return f"补齐 {row['field']} 引号后的同参数请求已发出。先核实回包，不重复发送。"

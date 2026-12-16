@@ -16,6 +16,7 @@ from triage import (
     grading_feedback,
     holmes_io,
     query_review,
+    table_literals,
     tool_coach,
     tool_localization,
 )
@@ -29,10 +30,12 @@ def _require(ok):
         raise ValueError("cannot align learning investigation")
 
 
-def _freeze(messages, *, query_arguments=False):
+def _freeze(messages, *, query_arguments=False, table_filters=False):
     """The decision at i never receives message i, an archive mapping or a later outcome."""
     advice = []
     advise = tool_coach.advise_query_arguments if query_arguments else tool_coach.advise
+    if table_filters:
+        advise = tool_coach.advise_table_filters
     turns = 0
     for i, msg in enumerate(messages):
         if msg["role"] == "assistant":
@@ -106,10 +109,56 @@ def _arguments(raw, frozen, requests, turns, baseline):
     }
 
 
-def _review(raw, *, query_arguments=False):
+def _filters(raw, frozen, requests, result):
+    """Compare frozen warnings to the complete audit without backdating a later discovery."""
+    available = result["reference"] == "ready"
+    archive = table_literals.inspect(raw) if available else None
+    hits = {r["call"]: r for r in (archive or {}).get("rows", []) if r["category"] == "empty"}
+    rows = []
+    for item in sorted(frozen, key=lambda a: a.summary["issued"]):
+        info = item.summary
+        call, sent, name, _ = requests[info["issued"] - 1]
+        _require(sent == info["turn"] and sent < info["visible_from"] <= result["turns"])
+        _require(query_review.TOOLS[name] == "table")
+        agrees = None
+        if available:
+            hit = hits.get(call, {})
+            agrees = (
+                hit.get("turn") == sent
+                and hit.get("visible_from") == info["visible_from"]
+                and ("label_selector" in hit["literal"]) == info["literal_label"]
+            )
+            if agrees:
+                del hits[call]
+        rows.append(
+            {
+                **info,
+                "call": call,
+                "at_final": info["visible_from"] == result["turns"],
+                "also_localized": agrees,
+                "advice": tool_coach.describe(item),
+            }
+        )
+    baseline = result["rows"] + result["query_arguments"]["rows"]
+    earlier = min((r["visible_from"] for r in baseline), default=None)
+    first = min((r["visible_from"] for r in rows), default=None)
+    return {
+        "reference": result["reference"],
+        "reference_only": sorted(hits),
+        "rows": rows,
+        "first_vs_v2": _first_visible(rows, baseline),
+        "lead_turns": earlier - first if earlier and first and earlier > first else 0,
+        "new_decisions": len({r["visible_from"] for r in rows} - {r["visible_from"] for r in baseline}),
+    }
+
+
+def _review(raw, *, query_arguments=False, table_filters=False):
     messages = holmes_io.history(raw)
     _require(messages and not messages[-1].get("tool_calls"))
     turns, frozen = _freeze(messages)
+    if table_filters:
+        query_arguments = True
+        _, filters = _freeze(messages, table_filters=True)
     if query_arguments:
         _, arguments = _freeze(messages, query_arguments=True)
 
@@ -164,25 +213,27 @@ def _review(raw, *, query_arguments=False):
 
     if query_arguments:
         result["query_arguments"] = _arguments(raw, arguments, requests, turns, rows)
+    if table_filters:
+        result["table_filters"] = _filters(raw, filters, requests, result)
     return result
 
 
-def review(raw, *, query_arguments=False):
+def review(raw, *, query_arguments=False, table_filters=False):
     try:
-        return _review(raw, query_arguments=query_arguments)
+        return _review(raw, query_arguments=query_arguments, table_filters=table_filters)
     except (ValueError, TypeError, IndexError, AttributeError, KeyError, RecursionError, OverflowError):
         raise ValueError("invalid investigation") from None
 
 
-def _argument_totals(checks):
-    reports = [c["query_arguments"] for c in checks]
+def _advice_totals(checks, key, comparison):
+    reports = [c[key] for c in checks]
     rows = [row for report in reports for row in report["rows"]]
     return {
         "suggestions": len(rows),
         "with_advice": sum(bool(r["rows"]) for r in reports),
         "decisions": sum(len({row["visible_from"] for row in r["rows"]}) for r in reports),
         "actions": dict(sorted(Counter(row["action"] for row in rows).items())),
-        "first_vs_v1": dict(sorted(Counter(r["first_vs_v1"] for r in reports).items())),
+        comparison: dict(sorted(Counter(r[comparison] for r in reports).items())),
         "reference": dict(sorted(Counter(r["reference"] for r in reports).items())),
         "also_localized": sum(row["also_localized"] is True for row in rows),
         "unmatched": sum(row["also_localized"] is False for row in rows),
@@ -191,11 +242,16 @@ def _argument_totals(checks):
     }
 
 
-def audit(*, query_arguments=False):
+def audit(*, query_arguments=False, table_filters=False):
     files = trajectory_cost.sources(trajectory_cost.DEFAULT)
     _require(tuple(p.name for p in files) == trajectory_cost.FILES)
     checks = [
-        {"run": path.stem, **review(holmes_io.read_response(path), query_arguments=query_arguments)}
+        {
+            "run": path.stem,
+            **review(
+                holmes_io.read_response(path), query_arguments=query_arguments, table_filters=table_filters
+            ),
+        }
         for path in files
     ]
     rows = [r for c in checks for r in c["rows"]]
@@ -215,8 +271,13 @@ def audit(*, query_arguments=False):
         "reference_only": sum(len(c["reference_only"]) for c in checks),
         "actions": dict(sorted(Counter(r["action"] for r in rows).items())),
     }
-    if query_arguments:
-        summary["query_arguments"] = _argument_totals(checks)
+    if query_arguments or table_filters:
+        summary["query_arguments"] = _advice_totals(checks, "query_arguments", "first_vs_v1")
+    if table_filters:
+        summary["table_filters"] = {
+            **_advice_totals(checks, "table_filters", "first_vs_v2"),
+            "new_decisions": sum(c["table_filters"]["new_decisions"] for c in checks),
+        }
     return {"version": 1, "summary": summary, "checks": checks}
 
 
@@ -224,11 +285,19 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--query-arguments", action="store_true", help="also replay unquoted query arguments")
+    parser.add_argument(
+        "--table-filters",
+        action="store_true",
+        help="check empty literal filters alongside both earlier detectors",
+    )
     args = parser.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         parser.error("choose a new output file")
     try:
-        report = audit(query_arguments=True) if args.query_arguments else audit()
+        if args.table_filters:
+            report = audit(table_filters=True)
+        else:
+            report = audit(query_arguments=True) if args.query_arguments else audit()
         encoded = json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as file:
             file.write(encoded)

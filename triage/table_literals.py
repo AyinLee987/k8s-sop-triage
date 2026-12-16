@@ -44,6 +44,16 @@ def _comparisons(row, params, later):
     return sorted(matches, key=lambda r: (r["visible_from"], r["turn"], r["call"]))
 
 
+def empty_filter(params, category):
+    """A literal row filter may hide rows. A parser error requires a different check."""
+    return (
+        category == "empty"
+        and params["namespace"] == "boutique"
+        and params["filter_pattern"] == "null"
+        and params["field_selector"] != "null"
+    )
+
+
 def _check(raw):
     tables = table_evidence.tables(raw)
     rows = []
@@ -51,7 +61,7 @@ def _check(raw):
         literal = [key for key in _FIELDS if params[key] == "null"]
         if row["category"] == "selector" and "field_selector" in literal and data["header"] is None:
             category = "selector"
-        elif row["category"] == "empty" and "filter_pattern" in literal and "field_selector" not in literal:
+        elif empty_filter(params, row["category"]):
             category = "empty"
         else:
             continue
