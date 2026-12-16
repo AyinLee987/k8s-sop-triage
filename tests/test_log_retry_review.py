@@ -86,6 +86,107 @@ def test_refusal_text_alone_does_not_identify_status():
     assert not review.audit(raw)["counts"].get("repeat_refusal")
 
 
+@pytest.mark.parametrize("index", [0, 1])
+@pytest.mark.parametrize("level", ["message", "call"])
+def test_message_and_archive_must_agree_on_empty_status_without_rewriting_prefix(index, level):
+    raw = sample(page(**WINDOW), page(**WINDOW))
+    raw["tool_calls"].reverse()
+    expected = review.audit(raw)
+    source = raw["messages"][2 * index + 1] if level == "message" else raw["tool_calls"][1 - index]
+    source.update(status="no_data", error=False, return_code=0)
+    assert review.audit(raw) == expected
+    source["status"] = "success"
+    report = review.audit(raw)
+    assert report["counts"]["verified_empty"] == report["counts"]["unverified_empty"] == 1
+    (comparison,) = report["comparisons"]
+    for key in ("request", "previous", "reply"):
+        assert comparison[key] == expected["comparisons"][0][key]
+    field = "previous_empty_unverified" if index == 0 else "empty_unverified"
+    assert comparison["recorded"][field] is True
+
+
+@pytest.mark.parametrize("source", ["message", "call", "result"])
+@pytest.mark.parametrize("field,value", [("error", SECRET), ("return_code", 1), ("return_code", False)])
+def test_unverified_prior_page_cannot_corroborate_a_refusal(source, field, value):
+    raw = sample(page(**WINDOW), page(**WINDOW))
+    change(raw)
+    call = raw["tool_calls"][0]
+    entry = {"message": raw["messages"][1], "call": call, "result": call["result"]}[source]
+    entry[field] = value
+    report = review.audit(raw)
+    assert not report["counts"].get("verified_empty")
+    assert not report["counts"].get("repeat_refusal")
+    if source == "message":
+        assert not report["comparisons"]  # The failure was visible before dispatch.
+    else:
+        assert report["comparisons"][0]["recorded"]["previous_empty_unverified"]
+    assert SECRET not in json.dumps(report)
+
+
+def test_error_explicitly_confirmed_by_the_tool_message_can_be_verified_after_dispatch():
+    raw = sample(page(**WINDOW), page(**WINDOW))
+    change(raw)
+    raw["tool_calls"].reverse()
+    expected = review.audit(raw)["comparisons"][0]["request"]
+    raw["tool_calls"][0].update(status="error", error=log_retry.REPEAT_TEXT, return_code=None)
+    raw["tool_calls"][0]["result"].update(data="", return_code=0)
+    raw["messages"][3].update(status="error", error=log_retry.REPEAT_TEXT)
+    original = deepcopy(raw)
+    report = review.audit(raw)
+    assert raw == original
+    (comparison,) = report["comparisons"]
+    assert comparison["request"] == expected
+    assert comparison["reply"]["kind"] == "unchecked"
+    assert comparison["recorded"]["repeat_refusal"] and report["counts"]["repeat_refusal"] == 1
+    assert log_retry.REPEAT_TEXT.splitlines()[0] not in json.dumps(report)
+
+
+@pytest.mark.parametrize("level", ["call", "message"])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"status": "success"},
+        {"status": "no_data"},
+        {"status": None},
+        {"error": SECRET},
+        {"error": 0},
+        {"return_code": 1},
+        {"return_code": False},
+    ],
+)
+def test_conflicting_refusal_fields_cannot_prove_a_guard_decision(level, fields):
+    raw = sample(page(**WINDOW), page(**WINDOW))
+    change(raw)
+    expected = review.audit(raw)["comparisons"][0]["request"]
+    target = raw["messages"][3] if level == "message" else raw["tool_calls"][1]
+    target.update(fields)
+    report = review.audit(raw)
+    assert report["comparisons"][0]["request"] == expected
+    assert not report["comparisons"][0]["recorded"].get("repeat_refusal")
+    assert not report["counts"].get("repeat_refusal")
+    assert SECRET not in json.dumps(report)
+
+
+@pytest.mark.parametrize("defect", ["echo", "id", "bare", "data", "code"])
+def test_exact_error_still_requires_matching_header_parameters_and_result(defect):
+    raw = sample(page(**WINDOW), page(**WINDOW))
+    change(raw)
+    message = raw["messages"][3]
+    message["status"] = "error"
+    saved = raw["tool_calls"][1]["result"]
+    if defect == "echo":
+        message["content"] = message["content"].replace(POD, SECRET)
+    elif defect == "id":
+        message["content"] = message["content"].replace('"tool_call_id": "1"', '"tool_call_id": "0"')
+    elif defect == "bare":
+        message["content"] = log_retry.REPEAT_TEXT + ":\n\n"
+    elif defect == "data":
+        saved["data"] = SECRET
+    else:
+        saved["return_code"] = 1
+    assert not review.audit(raw)["counts"].get("repeat_refusal")
+
+
 @pytest.mark.parametrize(
     "kind", ["same_include", "same_exclude", "time_subset", "contradiction", "source", "other_zero"]
 )
@@ -125,13 +226,18 @@ def test_unknown_timing_and_moving_window_need_uncertainty():
     assert not review.audit(future)["comparisons"]
 
 
-@pytest.mark.parametrize("fault", ["saved_error", "wrong_params", "missing_reply", "compaction", "future"])
+@pytest.mark.parametrize(
+    "fault",
+    ["saved_error", "wrong_params", "wrong_params_and_status", "missing_reply", "compaction", "future"],
+)
 def test_inconsistent_ledger_or_prefix_aborts(fault, monkeypatch):
     raw = sample(page(), page())
     if fault == "saved_error":
         raw["tool_calls"][0]["result"]["status"] = "error"
-    elif fault == "wrong_params":
+    elif fault in ("wrong_params", "wrong_params_and_status"):
         raw["tool_calls"][0]["result"]["params"]["limit"] = 99
+        if fault == "wrong_params_and_status":
+            raw["messages"][1]["status"] = "success"
     elif fault == "missing_reply":
         raw["messages"].pop(3)
     elif fault == "compaction":

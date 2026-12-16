@@ -6,7 +6,7 @@ import hashlib
 from functools import wraps
 from pathlib import Path
 
-from triage import log_arguments, log_precision
+from triage import log_arguments, log_precision, tool_evidence
 from triage.log_precision import HASHES as LOG_HASHES
 
 MODE = log_arguments.HINT_MODE
@@ -44,11 +44,13 @@ def installed_root():
 
 def _eligible(call):
     result = call.result
+    code = getattr(result, "return_code", None)
     return (
         call.tool_name == "fetch_pod_logs"
         and result.status.value == "error"
         and result.error == log_arguments._MISSING
         and result.params == {}
+        and (code is None or (type(code) is int and code == 0))
     )
 
 
@@ -57,7 +59,8 @@ def _message(message, call, suffix):
         return message
     content = message.get("content")
     if (
-        message.get("tool_call_id") != call.tool_call_id
+        not tool_evidence.agrees_with_error(message, log_arguments._MISSING)
+        or message.get("tool_call_id") != call.tool_call_id
         or message.get("role") != "tool"
         or message.get("name") != call.tool_name
         or not isinstance(content, str)

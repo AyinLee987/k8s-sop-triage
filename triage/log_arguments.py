@@ -10,6 +10,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
+from triage import tool_evidence
 from triage.boutique import SERVICES
 from triage.frontend_failures import _ns, visible_log_pages
 from triage.holmes_io import history, parse_object, reported_error
@@ -157,7 +158,7 @@ def inspect(record, trace):
             for req in _list(msg.get("tool_calls")):
                 requests[req["id"]] = req
         if msg.get("role") == "tool":
-            replies[msg["tool_call_id"]] = msg["content"]
+            replies[msg["tool_call_id"]] = msg
     controls = sorted(
         _controls(record, trace["events"], requests), key=lambda pair: (pair[0]["turn"], pair[0]["call"])
     )
@@ -165,12 +166,18 @@ def inspect(record, trace):
     for event in sorted(problems, key=lambda e: (e["turn"], e["call"])):
         call = record["tool_calls"][event["call"] - 1]
         cid, result = call["tool_call_id"], call["result"]
-        if result.get("params") != {} or result.get("error") != _MISSING:
+        reply = replies[cid]
+        if (
+            result.get("params") != {}
+            or result.get("error") != _MISSING
+            or result.get("status") != "error"
+            or not all(tool_evidence.agrees_with_error(e, _MISSING) for e in (reply, call, result))
+        ):
             continue
         problem = diagnose(requests[cid]["function"].get("arguments"))
         if problem is None:
             continue
-        content = replies[cid]
+        content = reply["content"]
         suffix = hint(problem)
         hinted = record.get("log_feedback_mode") == HINT_MODE and content.endswith(suffix)
         if hinted:

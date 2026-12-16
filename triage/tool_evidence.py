@@ -42,6 +42,18 @@ def status_ok(entry, expected):
     )
 
 
+def agrees_with_error(entry, expected):
+    """Check optional failure metadata against a specific, independently verified tool error."""
+    code = entry.get("return_code")
+    error = entry.get("error")
+    return (
+        bool(expected)
+        and entry.get("status", "error") == "error"
+        and (not reported_error(error) or error == expected)
+        and (code is None or (type(code) is int and code == 0))
+    )
+
+
 def result_problem(tool, params, *, message=None):
     """Only used with success/no_data candidates. A legitimate failed query stays in the trace."""
     result = tool.get("result")

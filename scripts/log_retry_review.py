@@ -39,18 +39,28 @@ def _freeze(messages, indices):
     return rows, batches
 
 
-def _refused(raw, params, step, reply):
-    """Require the visible text AND an exact archived error and parameters."""
-    if reply["kind"] != "repeat_text" or step["changes"]:
+def _refused(raw, params, step, message):
+    """Verify a specific guard error after freezing the prefix, never as a successful page."""
+    if step["changes"]:
         return False
     call = step["call"]
     prior = step["prior"][0]
     tool = raw["tool_calls"][call - 1]
     saved = tool["result"]
     before = raw["tool_calls"][prior - 1]["result"]
+    # An explicit error makes the ordinary prefix reader abstain. Check the
+    # exact refusal independently, including the original echo and call ID.
+    if not all(tool_evidence.agrees_with_error(e, log_retry.REPEAT_TEXT) for e in (message, tool, saved)):
+        return False
+    issue, body = tool_evidence.unpack(
+        message.get("content"), params[call], tool["tool_call_id"], log_retry.TOOL, require_echo=True
+    )
     return (
-        saved["status"] == "error"
+        not issue
+        and body == log_retry.REPEAT_TEXT + ":\n\n"
+        and saved.get("status") == "error"
         and saved.get("error") == log_retry.REPEAT_TEXT
+        and saved.get("data") in (None, "")
         and holmes_io._same_json(saved.get("params"), params[call])
         and holmes_io._same_json(before.get("params"), params[call])
     )
@@ -69,7 +79,8 @@ def audit(raw):
     ledger = {r["call"]: r for r in rows if r["tool"] == log_retry.TOOL}
     obs = {r["call"]: r for r in full["observations"]}
     _require(
-        len(obs) == len(ledger) == len(frozen) and obs.keys() == ledger.keys() == {d["call"] for d in frozen}
+        len(obs) == len(ledger) == len(frozen)
+        and obs.keys() == ledger.keys() == {d["call"] for d in frozen}
     )
     params = {
         indices[req["id"]]: query_review._object(req["function"]["arguments"])
@@ -78,6 +89,8 @@ def audit(raw):
         for req in message.get("tool_calls") or []
         if req["function"]["name"] == log_retry.TOOL
     }
+    replies = {indices[m["tool_call_id"]]: m for m in messages if m["role"] == "tool"}
+    unverified = set()
     counts = Counter(log_requests=len(frozen), prefixes=batches)
     comparisons = []
     for step in frozen:
@@ -86,16 +99,29 @@ def audit(raw):
         _require(row["turn"] == step["turn"] < after["visible_from"])
         counts["state_" + step["state"]] += 1
         if after["kind"] == "empty":
-            _require(
-                row["status"] == "no_data"
-                and not tool_evidence.result_problem(raw["tool_calls"][call - 1], params[call])
-            )
-            counts["verified_empty"] += 1
+            tool = raw["tool_calls"][call - 1]
+            issue = tool_evidence.result_problem(tool, params[call], message=replies[call])
+            # A broken ledger or parameter link still invalidates the audit.
+            # A status conflict can mask a second, independent parameter mismatch.
+            _require(row["status"] == "no_data")
+            if issue:
+                if "params" in tool["result"]:
+                    _require(
+                        tool_evidence.parameters_match(
+                            log_retry.TOOL, params[call], tool["result"]["params"]
+                        )
+                    )
+                unverified.add(call)
+                counts["unverified_empty"] += 1
+            else:
+                counts["verified_empty"] += 1
         if step["state"] != "compare":
             continue
         (prior,) = step["prior"]
         before = obs[prior]
-        _require(before["kind"] == "empty" and before["visible_from"] == step["visible_from"] <= step["turn"])
+        _require(
+            before["kind"] == "empty" and before["visible_from"] == step["visible_from"] <= step["turn"]
+        )
         _require(row["status"] in ("success", "no_data", "error"))
         zero = step["bounds"][1] == 0
         category = "zero" if zero else "possible"
@@ -106,7 +132,11 @@ def audit(raw):
                 counts["flagged_" + key] += row[key]
             counts["reason_" + step["reason"]] += 1
         outcome = {k: row[k] for k in ("status", "tokens_once", "exposure")}
-        if _refused(raw, params, step, after):
+        if call in unverified:
+            outcome["empty_unverified"] = True
+        if prior in unverified:
+            outcome["previous_empty_unverified"] = True
+        elif _refused(raw, params, step, replies[call]):
             counts["repeat_refusal"] += 1
             outcome["repeat_refusal"] = True
         comparisons.append({"request": step, "previous": before, "reply": after, "recorded": outcome})
