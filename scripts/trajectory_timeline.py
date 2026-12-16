@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from scripts import tool_coach_replay
 from scripts.review_worker import validate_trace
 from scripts.trajectory_cost import DEFAULT, sources
 from triage import (
@@ -16,6 +17,7 @@ from triage import (
     cart_rpc_review,
     query_review,
     reply_review,
+    table_columns,
     timeline_notes,
     turn_replay,
 )
@@ -29,7 +31,32 @@ TEMPLATE = Path(__file__).with_suffix(".html")
 MARKER = "<!--TRACE_DATA-->"
 
 
-def collect(src, *, include_audit=False, include_queries=False):
+def _coach(raw, row):
+    # Only link in-memory candidates to replay coordinates after freezing their
+    # visible advice. Keep later parameter matches out of the decision view.
+    review_data = tool_coach_replay.review(raw)
+    if not row["replay"]["available"] or row["turns"] != review_data["turns"]:
+        raise ValueError("cannot align advice")
+    fields = ("issued", "call", "turn", "visible_from", "code", "action", "advice")
+    row["coach"], row["coach_matches"] = [], {}
+    for item in review_data["rows"]:
+        event = row["replay"]["events"][item["call"] - 1]
+        if any(event[k] != item[k] for k in ("call", "turn", "visible_from")):
+            raise ValueError("advice coordinates unavailable")
+        row["coach"].append({key: item[key] for key in fields})
+        if item["same_request"]:
+            row["coach_matches"][str(item["call"])] = item["same_request"]
+    if any(item["code"] == "columns" for item in row["coach"]):
+        for info in (table_columns.inspect(raw) or {}).get("rows", ()):
+            dropped = [
+                {"call": later["call"], "count": later["count"], "columns": info["columns"]}
+                for later in info["later"] if later["relation"] == "dropped"
+            ]
+            if dropped:
+                row.setdefault("coach_dropped", {})[str(info["call"])] = dropped
+
+
+def collect(src, *, include_audit=False, include_queries=False, include_coach=False):
     rows = []
     for file in sources(src):
         raw = read_response(file)
@@ -52,6 +79,8 @@ def collect(src, *, include_audit=False, include_queries=False):
         # Unlike retrospective checks, this projection never reads an
         # archived status or uses a later result to derive an earlier fact.
         row["replay"] = turn_replay.project(raw, trace)
+        if include_coach:
+            _coach(raw, row)
         if not include_queries:
             for event in row["replay"].get("events", ()):
                 for key in (
@@ -87,6 +116,8 @@ def collect(src, *, include_audit=False, include_queries=False):
     if any(item["code"] == "tool_reply" for row in rows for item in row["findings"]):
         guide["tool_reply"] = (reply_review.TITLE, reply_review.ADVICE)
     result = {"runs": rows, "guide": guide, "audit": include_audit}
+    if include_coach:
+        result["coach"] = True
     if include_queries:
         result["queries"] = True
         guide["query_compare"] = (
@@ -102,14 +133,23 @@ def render(data):
     page = TEMPLATE.read_text(encoding="utf-8")
     if page.count(MARKER) != 1:
         raise ValueError("invalid timeline template")
+    # Strip both insertion points entirely for existing byte-for-byte exports.
+    script, draw = "", ""
+    if data.get("coach"):
+        script = TEMPLATE.with_name("timeline_coach.js").read_text(encoding="utf-8")
+        draw = "  coach.draw();\n"
+    for slot, content in (("/*COACH_SCRIPT*/\n", script), ("  /*COACH_DRAW*/\n", draw)):
+        if page.count(slot) != 1:
+            raise ValueError("invalid timeline coach template")
+        page = page.replace(slot, content)
     payload = json.dumps(data, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
     return page.replace(MARKER, payload.replace("<", r"\u003c"))
 
 
-def build(src, out, *, include_audit=False, include_queries=False):
+def build(src, out, *, include_audit=False, include_queries=False, include_coach=False):
     if out.suffix.lower() != ".html":
         raise ValueError("expected an HTML destination")
-    data = collect(src, include_audit=include_audit, include_queries=include_queries)
+    data = collect(src, include_audit=include_audit, include_queries=include_queries, include_coach=include_coach)
     html = render(data)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("x", encoding="utf-8", newline="\n") as f:
@@ -131,9 +171,15 @@ def main():
     parser.add_argument(
         "--query-review", action="store_true", help="include a focused view of query errors and later controls"
     )
+    parser.add_argument(
+        "--tool-coach", action="store_true", help="show local tool advice at the first eligible decision"
+    )
     args = parser.parse_args()
     try:
-        summary = build(args.source, args.out, include_audit=args.monitor_audit, include_queries=args.query_review)
+        summary = build(
+            args.source, args.out, include_audit=args.monitor_audit,
+            include_queries=args.query_review, include_coach=args.tool_coach,
+        )
         print(json.dumps(summary))
     except (TypeError, ValueError, OSError, RecursionError) as exc:
         parser.exit(2, f"Could not build timeline ({type(exc).__name__}). Check inputs and use a fresh path.\n")

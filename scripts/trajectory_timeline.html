@@ -787,6 +787,7 @@ function explain(){
   $("focus").textContent="";
   $("flows").replaceChildren();
   $("sweep").textContent="";
+  /*COACH_DRAW*/
   if (replay) {
     if(!run.replay.available){
       $("finding").textContent="无法逐轮还原这份记录";
@@ -1087,6 +1088,7 @@ $("after").onclick=()=>mode(false);
 $("queries").onclick=()=>mode(false,true);
 $("issue").onchange=jump;
 $("run").onchange=choose;
+/*COACH_SCRIPT*/
 focused=queryMode;
 menu(null);
 choose();
