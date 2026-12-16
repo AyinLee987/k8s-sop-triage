@@ -8,6 +8,7 @@ import json
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 if not __package__:
@@ -19,6 +20,7 @@ from triage import (
     holmes_io,
     log_precision,
     table_columns,
+    table_dispatch,
     tool_checklist,
     tool_evidence,
 )
@@ -52,14 +54,15 @@ def _load(path):
     return holmes_io.parse_json(payload)
 
 
-def _params(item):
-    return {**_SCOPE, "columns": item["columns"], "kind": item["kind"], "filter_pattern": None}
+def _params(item, pattern=None):
+    return {**_SCOPE, "columns": item["columns"], "kind": item["kind"], "filter_pattern": pattern}
 
 
-def _reply(folder, template, item):
+def _reply(folder, template, item, *, pattern=None):
     # Only the twelve fixed cases from _load reach this boundary. The function
     # reads the two streams from files, without interpolating them in the script.
-    assignments = _params(item)
+    _require(pattern is None or any(pattern == rule[0] for rule in _filters(item)))
+    assignments = _params(item, pattern)
     assignments['namespace if namespace is string else ""'] = assignments.pop("namespace")
     script = table._substitute(template, assignments)
     with tempfile.TemporaryDirectory(dir=folder) as cwd:
@@ -81,18 +84,22 @@ def _reply(folder, template, item):
     return holmes_io.parse_object(run.stdout)
 
 
-def _history(*turns):
+def _assistant(token, args):
+    request = {"id": token, "type": "function", "function": {"name": _TOOL, "arguments": args}}
+    return {"role": "assistant", "content": "", "tool_calls": [request]}
+
+
+def _history(*turns, pattern=None):
     messages = [{"role": role, "content": "synthetic"} for role in ("system", "user")]
     calls = []
     for number, (item, reply) in enumerate(turns, 1):
-        params, data = _params(item), json.dumps(reply)
+        params, data = _params(item, pattern), json.dumps(reply)
         header = {"tool_name": _TOOL, "tool_call_id": f"table-{number}"}
         token = header["tool_call_id"]
         calls.append({**header, "result": {"params": params, "status": "success", "data": data}})
         args = json.dumps(params)
-        request = {"id": token, "type": "function", "function": {"name": _TOOL, "arguments": args}}
         echo = tool_evidence._ECHO + args + tool_evidence._END + tool_evidence._META + json.dumps(header)
-        messages.append({"role": "assistant", "content": "", "tool_calls": [request]})
+        messages.append(_assistant(token, args))
         messages.append({"role": "tool", "tool_call_id": token, "name": _TOOL, "content": echo + data})
     final = '{"root_causes":[]}'
     messages.append({"role": "assistant", "content": final})
@@ -106,11 +113,13 @@ def _history(*turns):
     }
 
 
-def _check_reply(item, reply):
+def _check_reply(item, reply, *, indices=None):
     error = item["stderr"].rstrip("\n") or None
     header, *rows = item["stdout"].splitlines()
     _require((error is not None) == (item["variant"] == "original"))
     _require(len(rows) == (0 if error else 2))
+    if indices is not None:
+        rows = [rows[i] for i in indices]
     expected = {
         "scope": _SCOPE,
         "notes": [],
@@ -154,7 +163,83 @@ def _evaluate(group):
     return results
 
 
-def _matrix(folder, template, items):
+def _filters(item):
+    """Fixture-only patterns, with the expected printer row indices in each arm."""
+    name, other, value = (
+        ("frontend", "internal", "store") if item["kind"] == "services" else ("edge-a", "edge-b", "frontend")
+    )
+    return (
+        (value, (), (0,) if item["case"].endswith("_complete") else ()),
+        (f"^{name}$", (0,), ()),
+        (f"^{other}$|^{name} +", (1,), (0,)),
+        (f"^{name}", (0,), (0,)),
+    )
+
+
+def _before(original, error, dropped, repaired, pattern):
+    # No completed follow-up, flattened calls, or final answer go into the planner.
+    prefix = _history((original, error), pattern=pattern)["messages"][:-1]
+
+    def decide(item):
+        return table_dispatch.plan([*prefix, _assistant("table-2", json.dumps(_params(item, pattern)))])
+
+    plans = decide(dropped)
+    _require(len(plans) == 1 and not decide(repaired))
+    plan = plans[0]
+    expected = {
+        "issued": 2,
+        "prior_issued": 1,
+        "visible_from": 2,
+        "turn": 2,
+        "columns": [2, 3] if original["kind"] == "services" else [2],
+        "issue": "service_columns" if original["kind"] == "services" else "service_label",
+        "action": "verify" if pattern else "preview",
+        "text_filter": bool(pattern),
+    }
+    _require(holmes_io._same_json(plan.summary, expected))
+    _require(holmes_io._same_json(plan.params, None if pattern else _params(repaired)))
+    return plan.summary["action"]
+
+
+def _filtered_pair(folder, template, items, rule):
+    original, dropped, repaired = items
+    pattern, before, after = rule
+    error = _reply(folder, template, original, pattern=pattern)
+    _check_reply(original, error)
+    action = _before(original, error, dropped, repaired, pattern)
+
+    def identities(item, indices):
+        reply = _reply(folder, template, item, pattern=pattern)
+        _check_reply(item, reply, indices=indices)
+        return [line.split()[0] for line in reply["rows"]]
+
+    left = identities(dropped, before)
+    right = identities(repaired, after)
+    if left == right:
+        effect = "unchanged"
+    elif len(left) == len(right):
+        effect = "switched"
+    else:
+        effect = "gained" if len(right) > len(left) else "lost"
+    return action, effect
+
+
+def _dispatch(folder, template, groups):
+    actions = Counter()
+    effects = Counter()
+    for group in groups.values():
+        original, dropped, repaired = items = tuple(item for item, _ in group)
+        actions[_before(original, group[0][1], dropped, repaired, None)] += 1
+        for rule in _filters(original):
+            action, effect = _filtered_pair(folder, template, items, rule)
+            actions[action] += 1
+            effects[effect] += 1
+    _require(actions == {"preview": 4, "verify": 16})
+    _require(effects == {"gained": 2, "lost": 4, "switched": 4, "unchanged": 6})
+    return {**actions, "already_fixed": sum(actions.values()), "filtered": dict(effects)}
+
+
+def _matrix(folder, template, items, *, check_dispatch=False):
     groups = {}
     for item in items:
         reply = _reply(folder, template, item)
@@ -184,14 +269,17 @@ def _matrix(folder, template, items):
             "repaired_complete": 2,
         }
     )
-    return {"summary": summary, "cases": cases}
+    report = {"summary": summary, "cases": cases}
+    if check_dispatch:
+        report["dispatch"] = _dispatch(folder, template, groups)
+    return report
 
 
-def reproduce(source, jq, printer):
+def reproduce(source, jq, printer, *, check_dispatch=False):
     items = _load(printer)
     template = table._template(source)
     with table._sandbox(jq) as folder:
-        report = _matrix(folder, template, items)
+        report = _matrix(folder, template, items, check_dispatch=check_dispatch)
     return {
         "version": 1,
         "synthetic": True,
@@ -207,17 +295,23 @@ def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for name in ("source", "jq", "printer", "out"):
         cli.add_argument("--" + name, type=Path, required=True)
+    cli.add_argument(
+        "--check-dispatch", action="store_true", help="also test the pending requests and 16 text filters"
+    )
     args = cli.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         cli.error("choose a new output file")
     try:
-        report = reproduce(args.source, args.jq, args.printer)
+        options = {"check_dispatch": True} if args.check_dispatch else {}
+        report = reproduce(args.source, args.jq, args.printer, **options)
         encoded = json.dumps(report, indent=2, allow_nan=False) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as stream:
             stream.write(encoded)
     except (ValueError, OSError, TypeError, KeyError, IndexError, subprocess.SubprocessError):
         cli.exit(2, "Cannot verify table controls or output file.\n")
     print(json.dumps(report["summary"]))
+    if args.check_dispatch:
+        print(json.dumps(report["dispatch"]))
     return 0
 
 
