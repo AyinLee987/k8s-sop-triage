@@ -20,6 +20,7 @@ Get-Content "$batch/local/summary.json"
 
 可以传单个 FL 学习题、告警接收器的 `incident.json` 或自行准备的 `trace.json`。目录模式没有递归搜索，只选当前层的 FL 和 incident 文件。不要重命名封存题做开发。以 `local/summary.json` 成功写入标记整批完成，失败时换新目录重试。
 
+- `local/tool_checks.md` 需要另加 `--tool-checks`。按调查列出最早发出和最早可见的工具报错、可预览的修改、需人工核实的目标，以及后续独立回包。见[如何跟进一条工具错误](TOOL_LOCALIZATION.md#在私有复核包中跟进工具错误)。
 - `local/sensitivity.md` 将[移除失败记录导致的统计变化](LATENCY_SENSITIVITY.md)与服务因果影响分开。只在符合条件时生成，保留同批假设和逐项上下界。
 - `local/routes.md` 区分[慢请求是否都来自下单，以及下单是否都慢](ROUTE_REVIEW.md)。记录第一轮可见的证据、报告所在轮次、字段和反例数。只在复核到已展示的路由表时生成。
 - `local/wording.md` 列出[可预览的文字修订](TRAJECTORY_DRAFT.md)。可用原记录在本机复验并查看字段的改前和改后全文。草稿不写入匿名包和候选判定。

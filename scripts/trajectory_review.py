@@ -48,6 +48,7 @@ def sources(src):
 
 
 _NOTE_HEADERS = {
+    "tool_checks": ("工具错误与补查清单", "每份回包按调查内编号列一次。仅建议核验下一步，不执行查询或改写结论。"),
     "endpoint_edits": ("EndpointSlice 的下一步查询建议", "仅在本地副本中预览。未执行历史请求或候选查询，未改动原始回包。"),
     "endpoints": ("EndpointSlice 的字段核对", "只核对当时返回的字段和查询写法，不推断服务可达性。"),
     "queries": ("Kubernetes 查询的空结果和报错", "按工具实际返回的内容核对。相同范围的后续查询只作对照，不改原始诊断。"),
@@ -98,7 +99,7 @@ def _route_conflict(raw, result):
     )
 
 
-def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=None):
+def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=None, *, tool_checks=False):
     """Keep diagnostics outside the anonymous packet and the baseline decision."""
     from triage import latency_sensitivity, review_notes, route_review, wording
 
@@ -112,6 +113,13 @@ def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=No
         sections.append(text)
         if summarize:
             groups[kind][source] = (folder.name, data if kind == "clocks" else text)
+
+    if tool_checks:
+        from triage import tool_checklist
+
+        checklist = tool_checklist.inspect(raw)
+        if checklist["rows"]:
+            add("tool_checks", checklist, tool_checklist.markdown)
 
     notes = review_notes.collect(raw, trace)
     result = None
@@ -181,7 +189,9 @@ def _note_indexes(private, groups):
         write(private / f"{kind}.md", "\n".join(notes))
 
 
-def prepare(src, out, *, sample=None, sample_dir=None):
+def prepare(src, out, *, sample=None, sample_dir=None, tool_checks=False):
+    if type(tool_checks) is not bool:
+        raise TypeError("expected tool_checks flag")
     files = sources(src)
     if sample is not None and (src.is_dir() or sample_dir is not None):
         raise ValueError("an in-memory monitor sample belongs to one investigation")
@@ -190,7 +200,7 @@ def prepare(src, out, *, sample=None, sample_dir=None):
     share.mkdir()
     private.mkdir()
     index, totals, flags = {}, Counter(), Counter()
-    groups = {kind: {} for kind in _NOTE_HEADERS}
+    groups = {kind: {} for kind in _NOTE_HEADERS if kind != "tool_checks" or tool_checks}
     for f in files:
         ticket = uuid.uuid4().hex
         raw = read_response(f)
@@ -200,7 +210,9 @@ def prepare(src, out, *, sample=None, sample_dir=None):
         folder = private / ticket
         folder.mkdir()
         write(share / f"{ticket}.json", task)
-        conflict_digest = _local_review(raw, trace, folder, f.name, groups, sample, sample_dir)
+        conflict_digest = _local_review(
+            raw, trace, folder, f.name, groups, sample, sample_dir, tool_checks=tool_checks
+        )
         reply = propose(task)
         write(folder / "baseline.json", reply)
         write(folder / "candidate.json", candidate(raw, task, reply))
@@ -305,9 +317,12 @@ def main(argv=None):
     parser.add_argument("source", type=Path)
     parser.add_argument("--out", type=Path, required=True, help="new directory")
     parser.add_argument("--sample-dir", type=Path, help="include previously saved local poll summaries")
+    parser.add_argument("--tool-checks", action="store_true", help="include a private tool error checklist")
     parser.add_argument("--batch", type=Path, help="original batch when processing reviewer replies")
     parser.add_argument("--replies", type=Path, help="directory with one <ticket>.json per received answer")
     args = parser.parse_args(argv)
+    if args.tool_checks and args.batch:
+        parser.error("--tool-checks is only used when preparing local notes")
     if args.sample_dir is not None and args.batch:
         parser.error("--sample-dir is only used when preparing local notes")
     if bool(args.batch) != bool(args.replies):
@@ -316,7 +331,7 @@ def main(argv=None):
         if args.batch:
             summary = reconcile(args.source, args.batch, args.replies, args.out)
         else:
-            summary = prepare(args.source, args.out, sample_dir=args.sample_dir)
+            summary = prepare(args.source, args.out, sample_dir=args.sample_dir, tool_checks=args.tool_checks)
     except (ValueError, TypeError, OSError, RecursionError) as error:
         parser.exit(
             2, f"Review not completed ({type(error).__name__}). Check inputs and use a fresh output path.\n"

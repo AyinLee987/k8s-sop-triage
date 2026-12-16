@@ -102,3 +102,29 @@ FL10-r3 的 #40 确有遍历空值报错，但端点、地址和嵌套端口三�
 python -m pytest -q tests/test_tool_followup_ports.py tests/test_endpoint_binding_controls.py
 python -B scripts/endpoint_binding_controls.py --source C:\temp\holmes-source --jq ./jq-windows-amd64.exe --out ./binding-controls.json
 ~~~
+
+## 在私有复核包中跟进工具错误
+
+FL10-r3 中，#37 查询地址时报错，#40 和 #41 遍历到了空值。第 23 轮发出的 #43 到第 24 轮可见。这个答复对三次调用都有用，但只看到了端口。按清单只需打开一次 #43，核对每处仍缺少的地址。#40 有多处可能触发报错的遍历，不能认定首先失败的必然是端口。
+
+在仓库根目录运行下面两条命令。第一条将[本地工具清单](../triage/tool_checklist.py)加入原有复核包。它只适用于准备新批次，不能在合并复核回复时补加。
+
+~~~powershell
+python -I -S scripts/trajectory_review.py results/holmes_batch/v4-learn-S0 --out ./private-review --tool-checks
+Get-Content -Encoding UTF8 ./private-review/local/tool_checks.md
+~~~
+
+清单按报错发出轮次排列，保留所有同轮并列项。调查自己的 review.md 含同一节，旁边的 tool_checks.json 提供结构化核对结果。未启用时保留旧输出。启用后摘要多出 `tool_checks_notes`，按有清单的调查数计。没有命中的调查和弃权调查不生成单份清单。只向本地协调人提供清单。匿名包、原判定和修订草稿的权限不变。
+
+| 下一步 | 调用数 | 核对方式 |
+| --- | ---: | --- |
+| 预览修正 preview | 11 | 有已验证的参数修改方法，未核实到覆盖目标的完整补查。在当前行查看修改步骤。涉及时间、筛选或显示上限变化时，先对照改变的字段 |
+| 核实目标 verify | 2 | 已有匹配字段或参数的补查。回看对应编号，确认是否为目标事件或对象。[内容变化对照](TOOL_INTERVENTION.md#同样的补查请求能否省去一次修正)说明了为什么还要检查 |
+| 人工核对 manual | 7 | 不能推定缺失的参数值，或错误类型还没有可验证的改写方法。按提示人工检查 |
+
+24 份 FL 记录中，4 份弃权，9 份没有定位到受支持的问题。其余 11 份有 20 次工具问题，其中 7 份有可预览的修正。FL02-r3、FL04-r3 最早定位到的都是列下标问题，可预览修改的调用分别晚至 #28、#36。只盯着最早一次报错会漏掉后续可处理的项目。
+
+- `first` 按出错请求发出轮次取最早一组，`first_visible` 按回包首次可见轮次取最早一组。二者可能不同。
+- `first_preview` 只在预览项中按发出轮次选最早一组。这个筛选需要知道整次调查的补查情况，不能拿来模拟当时已知的信息。
+- `reply_links` 按回包可见轮次、请求轮次和编号排列。每个调用号只出现一次，`for_calls` 列出它可供核对的报错。具体支持哪些字段仍逐项判断。10 条引用共指向 8 份回包。
+- 预览只展示修改方法。清单不包含原始查询语句或日志，不会执行请求、回填证据、修改报告或调整成绩。调查中仍可存在未覆盖的工具问题、推理错误或归因错误。

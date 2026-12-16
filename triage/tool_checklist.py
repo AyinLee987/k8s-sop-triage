@@ -1,0 +1,174 @@
+"""Private, retrospective checklist for supported tool failures. Never execute or publish a request."""
+
+from __future__ import annotations
+
+from triage import (
+    endpoint_repair,
+    log_arguments,
+    query_review,
+    tool_followup,
+    tool_localization,
+    trajectory,
+)
+
+
+def _blank(state):
+    return {
+        "version": 1,
+        "state": state,
+        "first": [],
+        "first_visible": [],
+        "first_preview": [],
+        "rows": [],
+        "reply_links": [],
+    }
+
+
+def _links(rows):
+    links = {}
+    for row in rows:
+        for item in row["followups"]:
+            number = item["call"]
+            entry = links.setdefault(
+                number,
+                {
+                    "call": number,
+                    "turn": item["turn"],
+                    "visible_from": item["visible_from"],
+                    "for_calls": [],
+                },
+            )
+            if entry["turn"] != item["turn"] or entry["visible_from"] != item["visible_from"]:
+                raise ValueError("conflicting evidence coordinates")
+            entry["for_calls"].append(row["call"])
+    for link in links.values():
+        link["for_calls"] = sorted(set(link["for_calls"]))
+    return sorted(links.values(), key=lambda r: (r["visible_from"], r["turn"], r["call"]))
+
+
+def _inspect(raw):
+    found = tool_localization.locate(raw)
+    if not found["hits"]:
+        return _blank(found["state"])
+    reviewed = tool_followup._audit(raw, found)
+    trace = trajectory.review(raw)
+    logs = {r["call"]: r for r in (log_arguments.inspect(raw, trace) or {}).get("rows", [])}
+    plans = {
+        p.summary["call"]: p.summary["edits"]
+        for p in endpoint_repair.proposals(raw, trace)
+        if p.params is not None and p.summary["action"] == "draft"
+    }
+    rows = reviewed["rows"]
+    for row in rows:
+        number = row["call"]
+        if row["code"].startswith("log_"):
+            row["field"] = logs[number]["field"]
+            edits = ["quote_value"] if row["code"] == "log_unquoted" else []
+        else:
+            edits = plans.get(number, [])
+        row["edits"] = edits
+        if row["status"] in ("exact", "fields"):
+            # Same parameters and a valid page do not establish that the
+            # particular event or object of interest was present.
+            row["action"] = "verify"
+        else:
+            row["action"] = "preview" if edits else "manual"
+    previews = [row for row in rows if row["action"] == "preview"]
+    return {
+        "version": 1,
+        "state": reviewed["state"],
+        "first": [r["call"] for r in found["first"]],
+        "first_visible": [r["call"] for r in found["first_visible"]],
+        "first_preview": [r["call"] for r in tool_localization._first(previews, "turn")],
+        "rows": rows,
+        "reply_links": _links(rows),
+    }
+
+
+def inspect(raw):
+    try:
+        return _inspect(raw)
+    except (ValueError, KeyError, IndexError, AttributeError, TypeError, RecursionError, OverflowError):
+        return _blank("abstain")
+
+
+_NAMES = {
+    "log_unquoted": "日志参数缺引号",
+    "log_missing_value": "日志参数缺值",
+    "jq_index": "把地址字符串当成对象",
+    "jq_iterate": "遍历到了空值",
+    "columns": "列的数组下标报错",
+    "selector": "选择器报错",
+    "jq_syntax": "查询语法报错",
+}
+_EDITS = {
+    "drop_ip": "直接读取地址字符串",
+    "slice_ports": "从每个端点所属切片取端口",
+    "preserve_missing": "端口缺值时保留空值",
+}
+_ACTIONS = {"verify": "核实目标", "preview": "预览修正", "manual": "人工核对"}
+_FIELDS = {"addresses": "地址", "ports": "端口"}
+
+
+def _ids(numbers):
+    return "、".join(f"#{n}" for n in numbers)
+
+
+def _advice(row):
+    if row["action"] == "manual":
+        if row["code"] == "log_missing_value":
+            return f"先确认 {row['field']} 的意图，不根据后续请求代填。"
+        return query_review.ADVICE[row["code"]]
+    if row["action"] == "verify":
+        if row["code"] == "log_unquoted":
+            return "补查参数匹配。核对目标请求、时间和日志正文，同样参数可能返回另一条记录。"
+        match = "修正稿匹配" if row["status"] == "exact" else "查询不同，所需字段已出现"
+        return match + "。核对切片、目标对象与就绪标记，字段存在不能证明流量实际到达。"
+    if row["code"] == "log_unquoted":
+        return f"仅给 {row['field']} 的值补双引号。保留其余条件，再核对查询范围。"
+    return "，".join(_EDITS[e] for e in row["edits"]) + "。"
+
+
+def _evidence(row, reply):
+    if "targets" not in row:
+        changed = "、".join(reply["changed"])
+        if row["status"] == "unknown_value":
+            return "缺失值无法核对" + (f"，另改 {changed}" if changed else "")
+        return "参数匹配，需核对目标行" if reply["exact"] else f"另改 {changed}"
+    message = "有" + "和".join(_FIELDS[field] for field in reply["fields"])
+    missing = [_FIELDS[f] for f in row["targets"] if f not in reply["fields"]]
+    if missing:
+        message += "，缺" + "和".join(missing)
+    if reply["ready_label"]:
+        message += "，ready 别名不能证明已筛选就绪端点"
+    return message
+
+
+def markdown(view):
+    lines = ["## 工具错误与补查清单", ""]
+    if view["state"] != "ready":
+        return "\n".join([*lines, "轨迹或报告无法核验，本次跳过。", ""])
+    if not view["rows"]:
+        return "\n".join([*lines, "没有定位到受支持的工具错误。", ""])
+    lines.append(f"最早发出 {_ids(view['first'])}，最早看到报错 {_ids(view['first_visible'])}。")
+    if view["first_preview"]:
+        lines.append(f"可预览修正的调用中，最早发出的是 {_ids(view['first_preview'])}。")
+    lines.extend(["按发出轮次列出，同轮并发不分先后。仅供复核，未执行任何查询。", ""])
+    rows = {r["call"]: r for r in view["rows"]}
+    for row in rows.values():
+        title = f"第 {row['turn']} 轮 #{row['call']} {_NAMES[row['code']]}，第 {row['visible_from']} 轮可见。"
+        lines.append(f"- **{_ACTIONS[row['action']]}**　{title}{_advice(row)}")
+        if row["status"] == "unseen":
+            lines.append("  - 没有核实到后续目标证据。")
+        if row.get("possible_sources"):
+            lines.append("  - 多处遍历都可能触发该报错，不能确定首先出错的字段。")
+    if view["reply_links"]:
+        lines.extend(["", "### 后续回包", "", "一份回包只列一次，各自核对。不同快照的字段不能拼接。", ""])
+    for link in view["reply_links"]:
+        number = link["call"]
+        lines.append(f"- #{number} 第 {link['turn']} 轮发出，第 {link['visible_from']} 轮可见。")
+        for earlier in link["for_calls"]:
+            row = rows[earlier]
+            reply = next(r for r in row["followups"] if r["call"] == number)
+            lines.append(f"  - 对照 #{earlier}，{_evidence(row, reply)}。")
+    return "\n".join(lines) + "\n"
