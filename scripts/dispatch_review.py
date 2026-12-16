@@ -1,0 +1,159 @@
+"""Review one unsent batch, a recorded decision or the FL learning set without executing any tools."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts import trajectory_cost
+from triage import dispatch_review, grading_feedback, holmes_io
+
+_LIMIT = 64 * 1024 * 1024
+_TOPICS = {
+    "log_filter": "日志筛选",
+    "log_retry": "空页重试",
+    "table_columns": "表格列",
+    "endpoint": "EndpointSlice",
+}
+
+
+def _require(ok):
+    if not ok:
+        raise ValueError("cannot verify pending requests")
+
+
+def _inputs(args):
+    if args.stdin:
+        data = sys.stdin.buffer.read(_LIMIT + 1)
+        _require(len(data) <= _LIMIT)
+        yield None, holmes_io.parse_json(data.decode("utf8"))
+        return
+    src = trajectory_cost.DEFAULT
+    if args.run is not None:
+        name = args.run + ".json"
+        _require(name in trajectory_cost.FILES)
+        src = src / name
+    paths = trajectory_cost.sources(src)
+    expected = (name,) if args.run is not None else trajectory_cost.FILES
+    _require(tuple(p.name for p in paths) == expected)
+    for path in paths:
+        record = holmes_io.read_response(path)
+        _require(not grading_feedback.FIELDS.intersection(record))
+        _require(type(record.get("num_compactions", 0)) is int and not record.get("num_compactions"))
+        yield path.stem, holmes_io.history(record)
+
+
+def _decisions(messages, turn):
+    _require(isinstance(messages, list))
+    number = 0
+    for i, msg in enumerate(messages):
+        _require(
+            isinstance(msg, dict) and msg.get("role") in ("assistant", "user", "system", "developer", "tool")
+        )
+        if msg.get("role") != "assistant":
+            continue
+        number += 1
+        if turn is None or number == turn:
+            batch = dispatch_review.plan(messages[: i + 1])
+            _require(batch.state != "invalid" and batch.turn == number)
+            yield batch.summary()
+            if turn is not None:
+                return
+    _require(turn is None and number > 0)
+
+
+def report(args):
+    """Buffer safe summaries until every selected prefix has been verified."""
+    _require(args.turn is None or (type(args.turn) is int and args.turn >= 1 and not args.learn))
+    counts = {
+        "runs": 0,
+        "with_notices": 0,
+        "decisions": 0,
+        "batches": 0,
+        "requests": 0,
+        "notices": 0,
+        "previews": 0,
+    }
+    categories, reviews = Counter(), []
+    for label, messages in _inputs(args):
+        counts["runs"] += 1
+        found = False
+        for row in _decisions(messages, args.turn):
+            items = row["items"]
+            counts["decisions"] += 1
+            counts["batches"] += int(bool(row["batch_size"]))
+            counts["requests"] += row["batch_size"]
+            counts["notices"] += len(items)
+            counts["previews"] += sum(item["action"] == "preview" for item in items)
+            categories.update(item["category"] for item in items)
+            found |= bool(items)
+            if items or args.turn is not None:
+                reviews.append({**row, "run": label} if label else row)
+        counts["with_notices"] += int(found)
+    _require(counts["runs"])
+    return {"version": 1, "counts": counts, "categories": dict(sorted(categories.items())), "reviews": reviews}
+
+
+def render(data):
+    counts = data["counts"]
+    lines = [
+        (
+            f"已检查 {counts['runs']} 份记录的 {counts['decisions']} 个决策点，"
+            f"共 {counts['batches']} 批、{counts['requests']} 个工具请求。"
+        ),
+        (
+            f"其中 {counts['notices']} 个请求有提醒，{counts['previews']} 个有本地修正稿。"
+            "只按发出顺序编号。未执行或更改查询，没有提醒也不能证明请求正确。"
+        ),
+    ]
+    for row in data["reviews"]:
+        prefix = row["run"] + " " if "run" in row else ""
+        lines.extend(["", f"{prefix}第 {row['turn']} 轮，待发 {row['batch_size']} 个请求"])
+        if not row["items"]:
+            lines.append("本轮没有工具请求。" if row["state"] == "empty" else "本批未触发提示。")
+        for item in row["items"]:
+            action = "可预览" if item["action"] == "preview" else "需核对"
+            prior = "、".join(str(n) for n in item["prior"])
+            basis = f"，参考第 {prior} 个请求" if prior else ""
+            lines.append(
+                f"- 本批第 {item['position']} 项，全程第 {item['issued']} 个请求{basis}。"
+                f"{_TOPICS[item['category']]} · {action}。{item['advice']}"
+            )
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    inputs = cli.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--stdin", action="store_true", help="read one UTF-8 JSON array of visible messages")
+    inputs.add_argument("--run", metavar="FL04-r3", help="one learning run ID")
+    inputs.add_argument("--learn", action="store_true", help="the complete FL learning cohort")
+    cli.add_argument("--turn", type=int, help="one assistant decision, starting at 1 (single input only)")
+    cli.add_argument("--json", action="store_true", help="emit only a public JSON summary")
+    args = cli.parse_args(argv)
+    try:
+        data = report(args)
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        IndexError,
+        AttributeError,
+        RecursionError,
+        OverflowError,
+    ):
+        cli.exit(2, "Cannot verify the selected messages or turn.\n")
+    print(json.dumps(data, allow_nan=False) if args.json else render(data))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    raise SystemExit(main())

@@ -2,6 +2,25 @@
 
 把已经可见的 Holmes 消息和最后一条待发助手消息交给 [dispatch_review.plan](../triage/dispatch_review.py)。使用原始消息字典，参数为 JSON 字符串。只需 Python 3.11+ 标准库。不需要 API 密钥、集群、工具回执归档或参考答案。当前只做本地检查，没有安装到在线调用流程，也不自动改写、拦截或重发请求。
 
+## 直接查看本地记录
+
+从仓库根目录选择一轮、整份调查或全部 24 份学习记录。单轮编号为助手轮次，不能填归档中的工具调用号。
+
+~~~powershell
+python -B -I -S scripts/dispatch_review.py --run FL04-r3 --turn 17
+python -B -I -S scripts/dispatch_review.py --run FL07-r2
+python -B -I -S scripts/dispatch_review.py --learn --json
+~~~
+
+第一条命令会指出本批第 2 项准备删除原来报错的两列，建议参考全程第 33 个请求。输出既不包含参数，也不包含修正稿的值。第二条命令会指出第 23 轮仍然对地址字符串取属性。最后一条输出机器可读的总数及逐项复核意见。
+
+- 使用 `--stdin` 可从标准输入读一份 UTF-8 JSON 消息数组，最大 64 MiB。直接传数组，不传整个调查文件。实时检查时，数组需止于待发助手消息，配合 `--turn` 只查看目标轮。脚本会读取完整输入以验证 JSON，每个决定只取截至该轮的前缀。
+- 选 `--run` 时只接受原始 FL 学习调查编号，选 `--learn` 时按固定名单读取，不遍历其他题库。压缩过或启用了实验提示的调查不在此入口的支持范围内。标准输入没有外层标记，调用方应提供未经压缩、未加实验提示的消息。
+- 未指定轮次时，`counts` 包含所有决策点，`reviews` 只列有提醒的批次。指定后只输出这一轮，即使没有提醒。输入无法解析、目标轮不存在或所选批次身份有冲突时，程序退出码为 2，不输出部分报告。
+- Windows 上中文输出采用 UTF-8。机器读取时加 `--json` 可使用纯 ASCII 的 JSON 表示。
+
+## 在调用方检查最后一批
+
 ~~~python
 from triage.dispatch_review import plan
 
@@ -36,5 +55,5 @@ if review.state == "ready":
 先在前缀上确定建议，再按调用 ID 映射到存档，与独立的各项检查核对。15 个请求中有 10 个的归档位置与发出顺序不同。替换所有非工具消息正文不改变这些输出。比较范围只包括原轨迹上的机会，无法推断采纳后的模型行为、根因命中率或净费用。
 
 ~~~bash
-python -m pytest -q tests/test_dispatch_review.py tests/test_dispatch_review_mixed.py
+python -m pytest -q tests/test_dispatch_review.py tests/test_dispatch_review_mixed.py tests/test_dispatch_review_cli.py tests/test_dispatch_review_runs.py
 ~~~
