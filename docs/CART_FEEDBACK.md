@@ -17,6 +17,16 @@
 
 后续在 #45 中发现，排除探活用的 `ping` 会匹配 `shipping`。[三组合成批次](CART_EXCLUSION.md)分别含报价错误、运费换汇错误或只有额外探活行，过滤后能产生完全相同的正文和计数。仅有增加显示上限的提示不足以覆盖这种风险。
 
+## 给缺少错误行的回包一条具体建议
+
+加 `--retry` 可以在原实验之外，再比较一次替换。只有本页的购物车 500 **全部未配对**，且满足[单项收窄条件](CART_EXCLUSION.md)，才把原先要求核对错误行的提醒替换为下面这条固定短句。页面上已有一部分定位结果时保留原有的混合提示。工具答复并不会收到第二个提示字段。
+
+> GET /cart returned 500. Excluding ping can hide shipping errors. If filtering probes, narrow only ping to a whole word in the same window. Pair errors by request ID.
+
+只有 FL10-r3 的 #45 发生变化。完整提示和字段头从 112 字节变为 186 字节，多 74 字节。从第 26 轮起可见，第 27 轮提交报告，两轮合计多 148 字节。全部 898 条消息仍有 8 条带提示，890 条不变。与完全不加提示相比，8 条首次合计增加 1,045 字节，每轮带完整历史时合计增加 7,744 字节。报告的 `hints` 保留原方案，`replacements` 只列变化的调用，`summary.delta` 按两种方案的差额计算。
+
+用[八组合成批次](../scripts/cart_exclusion_retry_repro.py)原条件下的回包分别运行两种提示策略。前端获取报价失败、运费换汇失败、只有探活、描述含独立 ping 或其他排除词这五种首屏完全相同，五次提示也相同。另一次提示读取购物车错误，两次保留混合警告。16 次合成工具调用之后再按原参数重复，16 次均被锁定版调度器拒绝。这个实验只确认提示放在何处及其开销，未让模型选择补查动作，没有对历史调查进行重试。
+
 ## 同一批日志只改变显示上限
 
 八组固定输入均使用锁定版 Holmes 解析、过滤和格式化。每组先只取末行，再显示最多四行。两页从同一组已解析对象生成。每一页用合成请求单独通过真实调度器和工具替身，再重复一次同参请求。16 次首次调用执行了替身，16 次重复被原有检查拒绝，拒绝消息没有新增提示。
@@ -42,5 +52,6 @@
 
 ~~~powershell
 python -B -m scripts.cart_feedback_repro --source $HolmesSource --out .\cart-hints.json
-python -m pytest -q tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_endpoint_feedback.py
+python -B -m scripts.cart_feedback_repro --source $HolmesSource --retry --out .\cart-hints-retry.json
+python -m pytest -q tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_cart_feedback_retry.py tests/test_endpoint_feedback.py
 ~~~

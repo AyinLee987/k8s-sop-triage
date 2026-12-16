@@ -1,4 +1,4 @@
-"""Measure two possible Holmes message annotations without dispatching a historical request."""
+"""Measure possible Holmes message annotations without dispatching a historical request."""
 
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ def _wire(case):
     )
 
 
-def _check_page(api, page, expected):
+def _check_page(api, page, expected, *, retry=False):
     params, status, body = page
     _require(status == "success")
     history, invocations = [], []
@@ -99,15 +99,15 @@ def _check_page(api, page, expected):
         request = SimpleNamespace(id=cid, function=SimpleNamespace(**fn))
         call = api.invoke(request, history, trace_span=span)
         before, client = call.to_llm_message(), call.to_client_dict()
-        trial = feedback.trial({"id": cid, "function": fn}, call)
+        trial = feedback.trial({"id": cid, "function": fn}, call, retry=retry)
         _require(client == call.to_client_dict() and before == call.to_llm_message())
         _require(feedback.KEY not in json.dumps(client))
         if cid == "original":
             _require(call.result.status.value == "success" and (trial[0] if trial else None) == expected)
             if trial:
-                wanted = feedback.suggest(params, before)
+                wanted = feedback.suggest(params, before, retry=retry)
                 _require(wanted and trial[1] == call.to_llm_message(extra_metadata={feedback.KEY: wanted[1]}))
-                _require(feedback.suggest(params, trial[1]) is None)
+                _require(feedback.suggest(params, trial[1], retry=retry) is None)
             history.append(client)
         else:
             _require(
@@ -138,7 +138,26 @@ def checks(api, logs):
     return {"pairs": records, "synthetic_invocations": len(records) * 2, "repeats_blocked": len(records) * 2}
 
 
-def audit(raw, result_type):
+def _retry_checks(api, logs):
+    """Send only synthetic, filtered pages through the pinned message boundary."""
+    from scripts import cart_exclusion_retry_repro as controls
+
+    records = []
+    for case, limit in controls._TRIALS.items():
+        args = {**controls.original._ARGS, "limit": limit}
+        batch = retained._parse(logs, controls._wire(case), controls.original._POD)
+        _, body, _ = controls.original._render(logs, batch, args)
+        # A mixture of known and missing pairs has a stronger warning, even
+        # when there would be room for a query edit on this fixed batch.
+        previous = {"read": "cart", "fits": "mixed", "displaces": "mixed"}.get(case, "unpaired")
+        proposed = "ping" if previous == "unpaired" else previous
+        for retry, expected in ((False, previous), (True, proposed)):
+            _check_page(api, (args, "success", body), expected, retry=retry)
+        records.append({"case": case, "before": previous, "after": proposed})
+    return {"pairs": records, "synthetic_invocations": len(records) * 2, "repeats_blocked": len(records) * 2}
+
+
+def audit(raw, result_type, *, retry=False):
     """Re-render immutable messages in isolation. Never send a stored request to a tool."""
     trajectory_cost.audit(raw)
     trace = trajectory.review(raw)
@@ -162,7 +181,7 @@ def audit(raw, result_type):
         call = result_type.model_validate(saved)
         before, client = call.to_llm_message(), call.to_client_dict()
         _require(all(holmes_io._same_json(original.get(k), v) for k, v in before.items()))
-        alternative = feedback.trial(request, call)
+        alternative = feedback.trial(request, call, retry=retry)
         _require(holmes_io._same_json(call.to_llm_message(), before))
         _require(holmes_io._same_json(call.to_client_dict(), client))
         _require(bool(alternative) == ("cart_reply" in event))
@@ -170,12 +189,16 @@ def audit(raw, result_type):
             continue
         params = query_review._object(request["function"]["arguments"])
         _require(not tool_evidence.result_problem(saved, params, message=original))
-        choice = feedback.suggest(params, original)
+        choice = feedback.suggest(params, original, retry=retry)
         kind, tagged = alternative
         _require(choice and choice[0] == kind and saved["result"]["status"] == "success")
         _require(saved["result"]["data"] == client["result"]["data"])
         _require(tagged == call.to_llm_message(extra_metadata={feedback.KEY: choice[1]}, supports_vision=False))
-        _require(feedback.suggest(params, tagged) is None)
+        _require(feedback.suggest(params, tagged, retry=retry) is None)
+        if retry:
+            preview = event.get("cart_retry", {}).get("action") == "preview"
+            unpaired = all(g["state"] == "unpaired" for g in event["cart_reply"]["groups"])
+            _require((kind == "ping") == (preview and unpaired))
         added = len(tagged["content"].encode("utf8")) - len(before["content"].encode("utf8"))
         _require(added > 0)
         rows.append(
@@ -201,20 +224,40 @@ def _summary(rows, messages):
     }
 
 
-def reproduce(source):
+def _compare(before, after):
+    """The replacement must not change the set of annotated messages or decision turns."""
+    _require(len(before) == len(after))
+    changes = []
+    for old, new in zip(before, after, strict=True):
+        if old == new:
+            continue
+        _require(old["kind"] == "unpaired" and new["kind"] == "ping")
+        _require(new == {**old, "kind": "ping", "added_bytes": new["added_bytes"]})
+        delta = new["added_bytes"] - old["added_bytes"]
+        changes.append({**new, "extra_bytes": delta, "extra_carried_bytes": delta * new["appearances"]})
+    return changes
+
+
+def reproduce(source, *, retry=False):
     api = upstream.load(source)
-    synthetic = checks(api, pinned._load(source))
+    logs = pinned._load(source)
+    synthetic = checks(api, logs)
     paths = trajectory_cost.sources(trajectory_cost.DEFAULT)
     _require(tuple(p.name for p in paths) == trajectory_cost.FILES)
-    rows = []
+    rows, revised = [], []
     messages = 0
     for path in paths:
-        detail = audit(holmes_io.read_response(path), api.result_type)
+        raw = holmes_io.read_response(path)
+        detail = audit(raw, api.result_type)
+        if retry:
+            alternative = audit(raw, api.result_type, retry=True)
+            _require(alternative["messages"] == detail["messages"])
+            revised.extend({"run": path.stem, **item} for item in alternative["rows"])
         messages += detail["messages"]
         rows.extend({"run": path.stem, **item} for item in detail["rows"])
     callers = [r for r in rows if r["kind"] in feedback.CALLERS]
-    return {
-        "version": 1,
+    report = {
+        "version": 2 if retry else 1,
         "sha": upstream.SHA,
         "synthetic": synthetic,
         "summary": {
@@ -225,17 +268,29 @@ def reproduce(source):
         },
         "hints": rows,
     }
+    if retry:
+        changes = _compare(rows, revised)
+        report["retry_checks"] = _retry_checks(api, logs)
+        report["replacements"] = changes
+        report["summary"]["with_retry"] = _summary(revised, messages)
+        report["summary"]["delta"] = {
+            "replaced": len(changes),
+            "extra_bytes": sum(r["extra_bytes"] for r in changes),
+            "extra_carried_bytes": sum(r["extra_carried_bytes"] for r in changes),
+        }
+    return report
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--retry", action="store_true", help="also compare one conditional hint replacement")
     args = parser.parse_args(argv)
     try:
         if args.out.exists() or args.out.is_symlink():
             parser.error("use a new file")
-        result = reproduce(args.source)
+        result = reproduce(args.source, retry=args.retry)
         with args.out.open("x", encoding="utf-8", newline="\n") as dest:
             dest.write(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
     except Exception:  # noqa: BLE001 - never print validation details containing archived messages

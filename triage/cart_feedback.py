@@ -22,13 +22,17 @@ _HINTS = {
     "quote": "If the frontend matches v0.10.3, GET /cart saw a GetQuote error. Check the actual target, version and handler entry.",
     "convert": "If the frontend matches v0.10.3, GET /cart saw a Convert error after the quote. Check the shipping currency and RPC target.",
     "unpaired": "GET /cart returned 500. Match the frontend error by request ID before naming a failed call.",
+    "ping": (
+        "GET /cart returned 500. Excluding ping can hide shipping errors. "
+        "If filtering probes, narrow only ping to a whole word in the same window. Pair errors by request ID."
+    ),
     "unknown": "The paired GET /cart error does not identify the failed call. Check the frontend version and RPC trace.",
     "mixed": "This page does not establish one failed call for all GET /cart errors. Check each request separately.",
 }
 CALLERS = frozenset(_CALLERS.values())
 
 
-def _suggest(params, message):
+def _suggest(params, message, *, retry=False):
     if (
         not isinstance(message, dict)
         or message.get("role") != "tool"
@@ -49,18 +53,24 @@ def _suggest(params, message):
         else:
             kinds.add("unknown" if group["state"] == "unrecognized" else "unpaired")
     kind = next(iter(kinds)) if len(kinds) == 1 else "mixed"
+    if retry is True and kind == "unpaired":
+        from triage import cart_exclusion_retry
+
+        plan = cart_exclusion_retry.plan(params, body)
+        if plan and plan["action"] == "preview" and plan["reason"] == "word_boundary":
+            kind = "ping"
     return kind, _HINTS[kind]
 
 
-def suggest(params, message):
+def suggest(params, message, *, retry=False):
     """Compute one fixed string from an issued query and a visible reply alone."""
     try:
-        return _suggest(params, message)
+        return _suggest(params, message, retry=retry)
     except (TypeError, ValueError, RecursionError):
         return None
 
 
-def trial(request, call):
+def trial(request, call, *, retry=False):
     """Return a checked alternative message for one already completed call, or None.
 
     No dispatch and no in-place history update. The original client result
@@ -87,7 +97,7 @@ def trial(request, call):
         if (
             original.get("tool_call_id") != cid
             or tool_evidence.result_problem(client, params, message=original)
-            or not (choice := suggest(params, original))
+            or not (choice := suggest(params, original, retry=retry))
         ):
             return None
         issue, body = tool_evidence.unpack(original["content"], params, cid, TOOL, require_echo=True)
