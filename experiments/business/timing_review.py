@@ -44,21 +44,25 @@ PLANS = {
 
 def investigate(initial, query, plan):
     """query(page) is the only route to supplemental measurements. Never read ahead."""
-    paths = list(SIGNALS)
+    return _narrow(initial, query, PLANS[plan], PAGES, SIGNALS)
+
+
+def _narrow(initial, query, order, pages, hypotheses):
+    paths = list(hypotheses)
     steps = []
     reason = "budget"
-    for name in ("initial", *PLANS[plan]):
+    for name in ("initial", *order):
         obs = initial if name == "initial" else query(name)
         if (
             type(obs) is not dict
-            or set(obs) != set(PAGES[name])
+            or set(obs) != set(pages[name])
             or any(v not in ("short", "long") for v in obs.values())
         ):
             reason = "incomplete"
             steps.append({"page": name, "remaining": None})
             break
         signals = {k for k, v in obs.items() if v == "long"}
-        paths = [key for key in paths if SIGNALS[key].intersection(obs) == signals]
+        paths = [key for key in paths if hypotheses[key].intersection(obs) == signals]
         steps.append({"page": name, "long": sorted(signals), "remaining": paths})
         if not paths:
             reason = "inconsistent"
