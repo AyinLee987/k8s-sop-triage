@@ -14,6 +14,7 @@ import json
 import re
 import sys
 from collections import defaultdict
+from hashlib import sha256
 from pathlib import Path
 from typing import NamedTuple
 
@@ -40,10 +41,24 @@ from triage.grading import (
 )
 
 
-def _read(path):
+def _payload(path, fingerprints):
+    """Optionally bind a single batch comparison to the exact bytes it parses."""
+    payload = holmes_io.read_payload(path)
+    if fingerprints is not None:
+        if path.name in fingerprints:
+            raise ValueError("ambiguous input name in fingerprint set")
+        fingerprints[path.name] = sha256(payload).hexdigest()
+    return payload
+
+
+def _read(path, *, fingerprints=None):
     # Reuse the CLI parser's duplicate-key and non-standard number checks for
     # both supported formats. Do not let a bare list introduce sibling fields.
-    raw = path.read_text(encoding="utf-8-sig")
+    raw = (
+        path.read_text(encoding="utf-8-sig")
+        if fingerprints is None
+        else _payload(path, fingerprints).decode("utf-8-sig")
+    )
     if raw.lstrip().startswith("["):
         data = holmes_io.parse_object('{"runs":' + raw + "}")
         if set(data) != {"runs"}:
@@ -205,11 +220,11 @@ def score_bounds(grades, key):
     }
 
 
-def load(path):
+def load(path, *, fingerprints=None):
     path = Path(path)
-    data = _read(path)
+    data = _read(path, fingerprints=fingerprints)
     rows = data.get("runs") if isinstance(data, dict) else data
-    key = holmes_io.read_response(path.parent / "blind_key.json")
+    key = holmes_io.parse_object(_payload(path.parent / "blind_key.json", fingerprints))
     validate_causes(rows, key)
     check_packet(data, key)
     key = _normalize_key(key)
@@ -231,7 +246,7 @@ def tokens(key):
     return {code: total for batch in checked_batches(key).values() for code, total in batch.tokens.items()}
 
 
-def checked_batches(key):
+def checked_batches(key, *, fingerprints=None):
     """Keep plans and index rows from the very reads checked against the private key."""
     by_tag = defaultdict(dict)
     for code, link in key.items():
@@ -247,7 +262,7 @@ def checked_batches(key):
         if path.resolve(strict=True) != path or not path.is_file() or path.stat().st_nlink != 1:
             raise ValueError("linked batch index")
         index, totals = {}, {}
-        for line in path.read_bytes().splitlines():
+        for line in _payload(path, fingerprints).splitlines():
             if not line.strip():
                 continue
             row = holmes_io.parse_object(line)

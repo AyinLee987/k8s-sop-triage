@@ -53,7 +53,11 @@ python -B -I -S scripts/trajectory_review.py results/holmes_batch/v4-learn-S0 --
 
 旧评分键没有原答摘要，`source_digests_checked` 为 0，`usage_checked` 为 24。用量相符不能证明原文一致。盲评仍采用原始分母、原报告和原分数。
 
-`python -m pytest -q tests/test_review_queue_archive.py tests/test_review_queue_audit.py` 验证选择顺序、盲键映射、费用核对和组合枚举。
+要核对历史输入，可运行 `python -B -I -S scripts/review_queue_audit.py --verify-snapshot`。程序从实际用于分析的同一份字节计算摘要，核实 24 份原答、批次索引、盲评键和最终成绩与 [2026 年 11 月 25 日的 Git 提交](https://github.com/AyinLee987/k8s-sop-triage/commit/b0e7c6f726bcccaa45773d94fea647fdd60d01d8)相同。只改换行或空白也会停止输出。成功时 `snapshot.files` 是 27。该项只证明与这次提交一致，不能追溯提交前的文件，也不会补写旧盲评键。
+
+摘要按每个文件的原始字节计算 SHA-256，以文件名为键、十六进制小写摘要为值，形成按键排序的紧凑 JSON 对象，再对其 UTF-8 字节计算一次 SHA-256。输入只含固定学习集和指定评分文件，不需要本机有 Git 历史或联网。
+
+`python -m pytest -q tests/test_review_queue_archive.py tests/test_review_queue_audit.py tests/test_review_queue_snapshot.py` 验证选择顺序、盲键映射、费用核对和组合枚举。
 
 ### 其他本地复核文件
 

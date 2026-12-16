@@ -18,6 +18,9 @@ if not __package__:
 from scripts import compare_grades, review_audit, review_queue, trajectory_cost
 from triage import grading, grading_feedback, holmes_io
 
+_SNAPSHOT = "b0e7c6f726bcccaa45773d94fea647fdd60d01d8"
+_MANIFEST = "11dbdd06591097894e52e571b8e32f672769d7742d5e92dcd68a0aa1e9b857be"
+
 
 def _require(ok):
     if not ok:
@@ -117,17 +120,28 @@ def _freeze(files):
     return screens, digests
 
 
-def collect():
+def _snapshot(fingerprints, names):
+    expected = set(names) | {"runs.jsonl", "blind_key.json", "grades_final.json"}
+    _require(fingerprints.keys() == expected)
+    payload = json.dumps(fingerprints, sort_keys=True, separators=(",", ":")).encode()
+    _require(sha256(payload).hexdigest() == _MANIFEST)
+    return {"commit": _SNAPSHOT, "files": len(fingerprints), "manifest_sha256": _MANIFEST}
+
+
+def collect(*, verify_snapshot=False):
     expected = trajectory_cost.FILES
     files = trajectory_cost.sources(trajectory_cost.DEFAULT)
     _require(expected and tuple(p.name for p in files) == expected and len(set(expected)) == len(files))
     screens, digests = _freeze(files)
 
     # Do not pass any grade, key, index or filename to the selector.
-    grades, key = compare_grades.load(review_audit.GRADES / "grades_final.json")
+    fingerprints = dict(digests)
+    binding = {"fingerprints": fingerprints} if verify_snapshot else {}
+    grades, key = compare_grades.load(review_audit.GRADES / "grades_final.json", **binding)
     labels = review_audit.match(list(grades.values()), key, expected)
     _require(grading_feedback.groups(key).keys() == {grading_feedback.NONE})
-    (batch,) = compare_grades.checked_batches(key).values()
+    (batch,) = compare_grades.checked_batches(key, **binding).values()
+    snapshot = {"snapshot": _snapshot(fingerprints, expected)} if verify_snapshot else {}
     _require(batch.tokens.keys() == batch.rows.keys() == key.keys())
     checked = 0
     for code, link in key.items():
@@ -141,15 +155,19 @@ def collect():
         "version": 1,
         "source_digests_checked": checked,
         "usage_checked": len(files),
+        **snapshot,
         **summarize(screens, labels),
     }
 
 
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    cli.parse_args(argv)
+    cli.add_argument(
+        "--verify-snapshot", action="store_true", help="require all 27 files from the original grading commit"
+    )
+    args = cli.parse_args(argv)
     try:
-        report = collect()
+        report = collect(verify_snapshot=True) if args.verify_snapshot else collect()
     except (
         ValueError,
         TypeError,
