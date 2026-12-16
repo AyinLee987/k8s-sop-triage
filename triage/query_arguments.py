@@ -176,6 +176,18 @@ def empty_receipt(request, reply, call):
         return False
 
 
+def confirmed(request, reply, call):
+    """Authorize only a visible missing-quote issue with a matching empty-parameter client copy."""
+    try:
+        return (
+            visible(request, reply) is not None
+            and _single_receipt(call)
+            and empty_receipt(request, reply, call)
+        )
+    except _INVALID:
+        return False
+
+
 def _position(row):
     return {k: row[k] for k in ("call", "turn", "visible_from")}
 

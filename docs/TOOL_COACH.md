@@ -63,6 +63,29 @@ python -m pytest -q tests/test_tool_coach_arguments.py tests/test_tool_coach_arg
 - `also_localized` 只比较参数错误的位置、种类和字段。事后证据无法核验时记为 null。24 份中 20 份可核验，4 份弃判。两次可见提示都有归档支持。事后才确认的调用会另列在 `reference_only`。
 - `first_vs_v1` 比较最早**可见轮次**。本组两份更早，其余 22 份没有新建议。原来的 20 条提示仍单列。此次回放没有把提示送给模型，不能用提前量推断节省的轮次、费用或诊断准确率。
 
+## 对照两个提示版本的序列化结果
+
+使用[固定版本的本地源码和依赖](LOG_ARGUMENTS.md)，分别生成两份新文件。第二条命令只在内存中的工具消息副本测试 `tool-errors-v2`。原始记录没有收到提示，所有工具动作和模型回答保持固定。
+
+~~~powershell
+python -B -m scripts.coach_feedback_repro --source C:\temp\holmes-source --out ./feedback-v1.json
+python -B -m scripts.coach_feedback_repro --query-arguments --source C:\temp\holmes-source --out ./feedback-v2.json
+python -m pytest tests/test_coach_query_serialization.py tests/test_coach_feedback_repro.py
+~~~
+
+| 同一批 898 份回包 | v1 | v2 |
+| --- | ---: | ---: |
+| 保持原样 | 878 | 876 |
+| 可以加提示并逐字还原 | 20 | 22 |
+| 涉及调查数 | 11 | 11 |
+| 新增字节 | 2,033 | 2,341 |
+| 按原历史保留时点累计出现的字节 | 14,717 | 17,643 |
+| 拒绝的错误对照数 | 80 | 90 |
+
+新增两处都缺少参数回显。可见请求存在一处可核实的引号错误，工具正文符合空资源名的诊断。附加提示前还要核对客户端收到的空参数对象、调用身份、状态和正文，拒绝互相冲突的参数或结果副本。空参数只可作为解析失败的证据，不按资源查询成功计数。回包本身无法证明原始参数的具体取值。
+
+两版对原有提示的处理相同。v1 允许这两处回包没有标记，并拒绝新增标记。v2 会拒绝新提示缺失、替换或错位。单条消息的序列化方法看不到并发请求，提示只提醒先核对是否已发出相同请求。它不会重发查询或宣称已经查过。以上数值是固定回复的格式和长度对照，无法估计节省的模型费用或真实采纳率。
+
 ## 原始回复和提示能否分开保存
 
 以缺引号的日志请求为例，Holmes 在参数解析失败后把空对象交给日志工具，回复里没有参数回显。Kubernetes 查询则可能有参数回显、外层状态成功、正文中带错误。两类提示都应当能单独拿掉，保留模型当时看到的原始证据。

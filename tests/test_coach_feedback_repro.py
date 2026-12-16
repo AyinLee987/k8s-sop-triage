@@ -66,12 +66,12 @@ def test_no_partial_run_survives_failed_serialization_checks(damage, monkeypatch
     if damage == "wrong_body":
         raw["tool_calls"][0]["result"]["data"] += " "
     if damage == "missing":
-        monkeypatch.setattr(replay.feedback, "trial", lambda *_: None)
+        monkeypatch.setattr(replay.feedback, "trial", lambda *_, **_kw: None)
     if damage == "unexpected":
-        monkeypatch.setattr(replay.feedback, "trial", lambda *_: {"content": SECRET})
+        monkeypatch.setattr(replay.feedback, "trial", lambda *_, **_kw: {"content": SECRET})
     if damage == "changed_client":
 
-        def changed(req, call):
+        def changed(req, call, **_kw):
             call.saved["result"]["error"] = PRIVATE
 
         monkeypatch.setattr(replay.feedback, "trial", changed)
@@ -107,7 +107,7 @@ def test_cli_writes_only_the_verified_aggregate_and_safe_rows(tmp_path, monkeypa
 
 
 def test_cli_never_echoes_result_validation_details(tmp_path, monkeypatch, capsys):
-    def stop(*args):
+    def stop(*args, **_kwargs):
         raise RuntimeError(PRIVATE)
 
     monkeypatch.setattr(replay, "reproduce", stop)
@@ -116,3 +116,41 @@ def test_cli_never_echoes_result_validation_details(tmp_path, monkeypatch, capsy
         replay.main(["--source", str(tmp_path), "--out", str(out)])
     capture = capsys.readouterr()
     assert PRIVATE not in capture.err and not capture.out and not out.exists()
+
+
+def test_opt_in_cli_keeps_old_coverage_and_checks_v2_on_parallel_no_echo_replies(tmp_path, monkeypatch):
+    from test_query_arguments_history import _history
+
+    class EmptyReceipt(Result):
+        def to_llm_message(self, extra_metadata=None, supports_vision=True):
+            msg = super().to_llm_message(extra_metadata, supports_vision)
+            if self.saved["result"]["params"] == {}:
+                msg["content"] = msg["content"].split(tool_evidence._END, 1)[1]
+            return msg
+
+    raw = _history(["table", _service(), "jq"])
+    raw["tool_calls"].reverse()
+    cohort = replay.trajectory_cost
+    name = cohort.FILES[0]
+    monkeypatch.setattr(cohort, "FILES", (name,))
+    monkeypatch.setattr(cohort, "DEFAULT", tmp_path)
+    monkeypatch.setattr(replay.upstream, "load", lambda _: SimpleNamespace(result_type=EmptyReceipt))
+    path = tmp_path / name
+    path.write_text(json.dumps(raw), encoding="utf8")
+
+    def run(output, *flags):
+        out = tmp_path / output
+        assert replay.main(["--source", str(tmp_path), "--out", str(out), *flags]) == 0
+        return json.loads(out.read_bytes())
+
+    v1 = run("before.json")
+    v2 = run("after.json", "--query-arguments")
+    assert v1["mode"] == replay.feedback.MODE and v2["mode"] == replay.feedback.ARGUMENT_MODE
+    assert [r["call"] for r in v2["hints"]] == [1, 2, 3]
+    assert v1["hints"] == v2["hints"][1:2]
+    assert v2["summary"]["rejected_controls"] == 14
+    assert v2["summary"]["by_code"] == {"columns": 1, "query_unquoted": 2}
+    assert v1["summary"]["unchanged"] == 2 and v2["summary"]["unchanged"] == 0
+    assert json.loads(path.read_bytes()) == raw
+    for private in (SECRET, PRIVATE, "tool_call_id", "params", ".metadata", "app=my-demo", "CrashLoopBackOff"):
+        assert private not in json.dumps(v2)

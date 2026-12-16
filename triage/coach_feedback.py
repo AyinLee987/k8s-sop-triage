@@ -10,6 +10,7 @@ from functools import wraps
 from triage import (
     holmes_io,
     log_arguments,
+    query_arguments,
     query_review,
     tool_coach,
     tool_evidence,
@@ -18,6 +19,8 @@ from triage import (
 
 KEY = "tool_coach_hint"
 MODE = "tool-errors-v1"
+ARGUMENT_MODE = "tool-errors-v2"
+MODES = (MODE, ARGUMENT_MODE)
 USES_POD_LOGS = True
 _LOG = "fetch_pod_logs"
 _INVALID = (KeyError, TypeError, AttributeError, ValueError, RecursionError, IndexError, OverflowError)
@@ -57,8 +60,9 @@ def _text(info):
     return _FIXED[info.get("issue", code)]
 
 
-def hint(request, reply):
+def hint(request, reply, *, mode=MODE):
     """Allow only a checked error and fixed vocabulary. No report, grade, or other call is an input."""
+    _require(mode in MODES)
     if (
         not isinstance(reply, dict)
         or reply.get("role") != "tool"
@@ -71,6 +75,12 @@ def hint(request, reply):
     pair = [{"role": "assistant", "tool_calls": [request]}, reply]
     if items := tool_coach.advise(pair):
         return _text(items[0].summary)
+    if mode == ARGUMENT_MODE and (problem := query_arguments.visible(request, reply)):
+        # A single-call serializer cannot see parallel requests or prior successes.
+        return (
+            "Invalid JSON. Check for an identical request before retrying. "
+            f"Double-quote only the {problem.field} value. Keep all other arguments."
+        )
     return None
 
 
@@ -99,13 +109,13 @@ def marked(reply):
         return json.dumps(KEY) in tail.partition("\n")[0]
 
 
-def _restore(request, reply):
+def _restore(request, reply, mode):
     """Parse only the initial metadata, never a look-alike string in the body."""
     cid, name = request["id"], request["function"]["name"]
     _require(reply["tool_call_id"] == cid and reply["role"] == "tool" and KEY not in reply)
     _require(reply.get("tool_name", name) == name and reply.get("name", name) == name)
     if not marked(reply):
-        _require(hint(request, reply) is None)
+        _require(hint(request, reply, mode=mode) is None)
         return reply, False
     text = reply["content"]
     decoder = json.JSONDecoder()
@@ -124,14 +134,14 @@ def _restore(request, reply):
     base = {"tool_name": name, "tool_call_id": cid}
     _require(text[start:end] == json.dumps({KEY: note, **base}))
     clean = {**reply, "content": text[:start] + json.dumps(base) + text[end:]}
-    _require(hint(request, clean) == note)
+    _require(hint(request, clean, mode=mode) == note)
     return clean, True
 
 
-def visible(request, reply):
+def visible(request, reply, *, mode=MODE):
     """For an enabled trial, reject omitted, substituted and unexpected hints."""
     try:
-        return _restore(request, reply)
+        return _restore(request, reply, mode)
     except _INVALID:
         raise ValueError("unverified tool coach metadata") from None
 
@@ -187,17 +197,25 @@ def bound(request, reply, client):
         return False
 
 
-def _prepare(request, call):
+def supports_hint(request, reply, client, *, mode=MODE):
+    """A malformed argument can support a hint but never a successful lookup."""
+    _require(mode in MODES)
+    return bound(request, reply, client) or (
+        mode == ARGUMENT_MODE and query_arguments.confirmed(request, reply, client)
+    )
+
+
+def _prepare(request, call, mode):
     """Ask the serializer to render a private copy. Only one metadata field may change."""
     try:
         shadow = deepcopy(call)
         client = deepcopy(shadow.to_client_dict())
         before = deepcopy(shadow.to_llm_message())
-        note = hint(request, before)
-        if not note or not bound(request, before, client):
+        note = hint(request, before, mode=mode)
+        if not note or not supports_hint(request, before, client, mode=mode):
             return None
         tagged = deepcopy(shadow.to_llm_message(extra_metadata={KEY: note}))
-        restored, changed = visible(request, tagged)
+        restored, changed = visible(request, tagged, mode=mode)
         _require(changed and holmes_io._same_json(before, restored))
         _require(holmes_io._same_json(client, shadow.to_client_dict()))
         _require(holmes_io._same_json(before, shadow.to_llm_message()))
@@ -206,13 +224,14 @@ def _prepare(request, call):
         return None
 
 
-def trial(request, call):
-    if prepared := _prepare(request, call):
+def trial(request, call, *, mode=MODE):
+    _require(mode in MODES)
+    if prepared := _prepare(request, call, mode):
         return prepared[2]
     return None
 
 
-def _request(worker):
+def _request(worker, *, mode=MODE):
     """Snapshot only immutable call identity and the actual wire arguments."""
     try:
         cid, fn = worker.id, worker.function
@@ -225,6 +244,15 @@ def _request(worker):
             or (name != _LOG and name not in query_review.TOOLS)
         ):
             return None
+        if mode == ARGUMENT_MODE:
+            for obj in (worker, fn):
+                if (
+                    getattr(obj, "tool_call_id", cid) != cid
+                    or getattr(obj, "tool_name", name) != name
+                    or getattr(obj, "name", name) != name
+                    or any(hasattr(obj, k) for k in ("params", "result", KEY, "endpoint_query_hint"))
+                ):
+                    return None
         return {"id": cid, "function": {"name": name, "arguments": args}}
     except Exception:  # noqa: BLE001 - an optional snapshot must not prevent dispatch
         return None
@@ -236,8 +264,10 @@ def _stamp(*parts):
     return hashlib.sha256(data.encode("utf8")).digest()
 
 
-def adapt(invoke, result_type):
+def adapt(invoke, result_type, *, mode=MODE):
     """One dispatcher invocation. Hold only the fixed hint and checksums on an isolated result."""
+
+    _require(mode in MODES)
 
     class WithCoach(result_type):
         _coach_note: str = ""
@@ -269,10 +299,10 @@ def adapt(invoke, result_type):
 
     @wraps(invoke)
     def run(self, tool_to_call, *args, **kwargs):
-        request = _request(tool_to_call)
+        request = _request(tool_to_call, mode=mode)
         # Dispatch exceptions are deliberately outside the annotation fallback.
         call = invoke(self, tool_to_call, *args, **kwargs)
-        if request is None or type(call) is not result_type or request != _request(tool_to_call):
+        if request is None or type(call) is not result_type or request != _request(tool_to_call, mode=mode):
             return call
         try:
             name = request["function"]["name"]
@@ -280,7 +310,7 @@ def adapt(invoke, result_type):
                 return call
             if name == _LOG and getattr(call.result, "error", None) != log_arguments._MISSING:
                 return call
-            prepared = _prepare(request, call)
+            prepared = _prepare(request, call, mode)
             if not prepared:
                 return call
             before, client, tagged, note = prepared
@@ -297,7 +327,7 @@ def adapt(invoke, result_type):
         except Exception:  # noqa: BLE001 - never retry a completed tool on annotation failure
             return call
 
-    run._coach_feedback_mode = MODE
+    run._coach_feedback_mode = mode
     return run
 
 
