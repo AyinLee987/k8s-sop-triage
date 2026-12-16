@@ -337,3 +337,20 @@ python -B -m scripts.coach_followup --simulate C:\temp\holmes-source --service-t
 三次都无法在同一份回包中同时核实有地址的就绪成员及其所属切片的数字端口。也没有一份满足[完整目标端口核对](ENDPOINT_EVIDENCE.md#按-service-核对目标端口)的前提。因此无法用这三次补查计算目标端口就绪率。其他调查中能确认目标端口的 FL06-r2 #10 未关联到端点纠错提示，不进入此表。
 
 报告的 `service_targets.runs` 按调查和调用号保留单次回包。`sources` 列出先前所有相关提示，`page_counts` 是不依赖配置的单页计数，`items` 按 Service 分组。先看 `pages_with_mapping` 是否有能完整核对配置的页，再看 `pages_with_target`。未取到某个字段不代表成员未就绪，也不说明原查询的目标一定是检查就绪状态。
+
+### 同类报错中哪些能定位到同一处访问
+
+`--endpoint-recurrence` 同时生成上面的复发报告。它先对每一批请求使用[发出前检查](ENDPOINT_DISPATCH.md)，冻结哪些可以建议修改，再独立读取对应回包。统计覆盖所有可识别的 EndpointSlice 查询，包括当次未报错、未收到提示的请求。候选不会被执行。无论结果如何，已有回包和评分都不变。
+
+~~~powershell
+python -B -m scripts.coach_followup --query-arguments --endpoint-recurrence --service-targets --simulate C:\temp\holmes-source --out ./coach-endpoint-recurrence.json
+python -m pytest -q tests/test_coach_endpoint_recurrence.py tests/test_coach_recurrence_cli.py tests/test_endpoint_dispatch_review.py
+~~~
+
+每次 `jq_index` 或 `jq_iterate` 复发单独核对三件事。
+
+- `relation` 只比较原报告选中的前驱和本次请求。两次必须在同一 API 范围、同一条可识别的 jq 筛选条件下，都有回包能定位到同一类字段访问，才记作 `confirmed`。跨筛选或跨范围单列。请求不在可识别范围内记作 `outside`。任一端无法解析或双方都有歧义时保留 `unresolved`。
+- `confirmed` 列出所有满足上述条件且早已可见的同码前驱编号。若先后筛选 A、B、A，最后一次可能只与第一次同位置。汇总 `confirmed_any` 每个当前请求只计一次。
+- `dispatch` 给出发出前的建议和当时依据的最近一批同筛选回复。即使有较早的同位置错误，后续成功、并发冲突或重复请求仍可能阻止改写。没有受支持的当前请求时此项为空。
+
+**24 份学习记录的离线复核**　197 次 jq 查询中有 31 次可识别的 EndpointSlice 查询。原先 2 条同码复发中，第 16 轮到第 23 轮能确认同一处地址索引，发出前仅这 1 次给出移除多余字段访问的候选。第 20 轮到第 21 轮的空值遍历中，前一次有三处可能来源，后一次才定位到端口，记录为 `ambiguous_prior`，仅建议复核。筛选条件相同也无法确认集群对象保持不变。没有实际执行修改，无法从这 1 次候选推断可挽回的题数。

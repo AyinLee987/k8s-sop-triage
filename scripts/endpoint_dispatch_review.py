@@ -26,40 +26,12 @@ def _require(condition):
         raise ValueError("incomplete dispatch audit")
 
 
-def _freeze(messages, indices, mode):
-    issued, choices, proposed = {}, [], {}
-    jq = 0
-    for pos, message in enumerate(messages):
-        if message["role"] != "assistant":
-            continue
-        batch = message.get("tool_calls") or []
-        for req in batch:
-            cid = req["id"]
-            _require(cid not in issued)
-            issued[cid] = indices[cid]
-        n = sum(r["function"]["name"] == endpoint_retry._TOOL for r in batch)
-        if not n:
-            continue
-        jq += n
-        current = {issued[req["id"]]: req for req in batch}
-        for proposal in endpoint_dispatch.plan(messages[: pos + 1], issued, replay_mode=mode):
-            choices.append(proposal.summary())
-            _require((proposal.status == "offer") == (proposal.expression is not None))
-            if proposal.expression is None:
-                continue
-            req = endpoint_retry._request(current[proposal.call], proposal.call, proposal.turn)
-            _require(req and proposal.expression != req.params["jq_expr"])
-            proposed[proposal.call] = dict(req.params, jq_expr=proposal.expression)
-    _require(issued == indices)
-    return jq, choices, proposed
-
-
 def audit(raw):
     messages = holmes_io.evidence_history(raw)
     indices = {c["tool_call_id"]: n for n, c in enumerate(raw["tool_calls"], 1)}
     mode = raw.get("endpoint_feedback_mode")
     _require(len(indices) == len(raw["tool_calls"]) and messages and messages[-1]["role"] == "assistant")
-    count, choices, proposals = _freeze(messages, indices, mode)
+    count, choices, proposals = endpoint_dispatch.freeze(messages, indices, replay_mode=mode)
     # Now inspect original, unmodified outcomes. These can disprove the
     # prediction. They can never tell us the result of an unexecuted edit.
     _require(not raw.get("record_only"))

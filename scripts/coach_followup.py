@@ -13,6 +13,7 @@ if not __package__:
 
 from scripts import trajectory_cost
 from triage import (
+    coach_endpoint_recurrence,
     coach_feedback,
     coach_followup,
     coach_recurrence,
@@ -127,7 +128,9 @@ def _after_recurrence(checks, views):
     }
 
 
-def report(*, archive=None, simulate=None, with_targets=False, mode=coach_feedback.MODE, recurrence=False):
+def report(*, archive=None, simulate=None, with_targets=False, mode=coach_feedback.MODE, recurrence=False,
+           endpoint_recurrence=False):
+    recurrence = recurrence or endpoint_recurrence
     if mode not in coach_feedback.MODES:
         raise ValueError("unknown coach policy")
     if (archive is None) == (simulate is None):
@@ -140,7 +143,7 @@ def report(*, archive=None, simulate=None, with_targets=False, mode=coach_feedba
     paths = trajectory_cost.sources(archive)
     if simulate is not None and tuple(path.name for path in paths) != trajectory_cost.FILES:
         raise ValueError("incomplete reference cohort")
-    checks, targets, recurrence_views = [], {}, []
+    checks, targets, recurrence_views, endpoint_views = [], {}, [], []
     for path in paths:
         raw = holmes_io.read_response(path)
         if simulate is not None:
@@ -149,6 +152,9 @@ def report(*, archive=None, simulate=None, with_targets=False, mode=coach_feedba
         checks.append(check)
         if recurrence:
             recurrence_views.append({"run": path.stem, **coach_recurrence._verified(raw, check)})
+        if endpoint_recurrence:
+            view = coach_endpoint_recurrence._verified(raw, recurrence_views[-1])
+            endpoint_views.append({"run": path.stem, **view})
         if with_targets:
             targets[path.stem] = _targets(raw, check)
     result = {
@@ -166,6 +172,11 @@ def report(*, archive=None, simulate=None, with_targets=False, mode=coach_feedba
             "later": _after_recurrence(checks, recurrence_views),
             "checks": recurrence_views,
         }
+    if endpoint_recurrence:
+        result["endpoint_recurrence"] = {
+            "summary": coach_endpoint_recurrence.summarize(endpoint_views),
+            "checks": endpoint_views,
+        }
     return result
 
 
@@ -182,13 +193,15 @@ def main(argv=None):
     cli.add_argument("--service-targets", action="store_true", help="check ready targets on linked replies")
     cli.add_argument("--query-arguments", action="store_true", help="select tool-errors-v2 including query values")
     cli.add_argument("--recurrence", action="store_true", help="link recurring mistakes across visible turns")
+    cli.add_argument("--endpoint-recurrence", action="store_true",
+                     help="check EndpointSlice error locations and pre-dispatch offers, implies --recurrence")
     args = cli.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         cli.error("choose an unused output file")
     try:
         mode = coach_feedback.ARGUMENT_MODE if args.query_arguments else coach_feedback.MODE
         result = report(archive=args.archive, simulate=args.simulate, with_targets=args.service_targets,
-                        mode=mode, recurrence=args.recurrence)
+                        mode=mode, recurrence=args.recurrence, endpoint_recurrence=args.endpoint_recurrence)
         payload = json.dumps(result, indent=2, allow_nan=False) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as dest:
             dest.write(payload)
@@ -199,7 +212,9 @@ def main(argv=None):
         console["mode"] = mode
     if args.service_targets:
         console["service_targets"] = result["service_targets"]["summary"]
-    if args.recurrence:
+    if args.endpoint_recurrence:
+        console["endpoint_recurrence"] = result["endpoint_recurrence"]["summary"]
+    if args.recurrence or args.endpoint_recurrence:
         console["recurrence"] = result["recurrence"]["summary"]
         console["after_recurrence"] = result["recurrence"]["later"]
     print(json.dumps(console))

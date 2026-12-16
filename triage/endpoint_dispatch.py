@@ -229,3 +229,32 @@ def plan(messages, issued, *, replay_mode=None) -> tuple[Proposal, ...]:
         else p
         for p in choices
     )
+
+
+def freeze(messages, indices, *, replay_mode=None):
+    """Freeze each issue-time choice. The third return value is private and never for export."""
+    issued, choices, proposed = {}, [], {}
+    jq = 0
+    for pos, message in enumerate(messages):
+        if message["role"] != "assistant":
+            continue
+        batch = message.get("tool_calls") or []
+        for req in batch:
+            cid = req["id"]
+            schema._require(cid not in issued)
+            issued[cid] = indices[cid]
+        n = sum(r["function"]["name"] == endpoint_retry._TOOL for r in batch)
+        if not n:
+            continue
+        jq += n
+        current = {issued[req["id"]]: req for req in batch}
+        for proposal in plan(messages[: pos + 1], issued, replay_mode=replay_mode):
+            choices.append(proposal.summary())
+            schema._require((proposal.status == "offer") == (proposal.expression is not None))
+            if proposal.expression is None:
+                continue
+            req = endpoint_retry._request(current[proposal.call], proposal.call, proposal.turn)
+            schema._require(req and proposal.expression != req.params["jq_expr"])
+            proposed[proposal.call] = dict(req.params, jq_expr=proposal.expression)
+    schema._require(issued == indices)
+    return jq, choices, proposed

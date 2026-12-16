@@ -113,3 +113,40 @@ def test_shared_later_replies_count_once_per_investigation():
         "with_linked_reply": 4,
         "distinct_replies": 2,
     }
+
+
+@pytest.mark.parametrize("variant", ["index", "iterate", "no_hints"])
+def test_optional_endpoint_cross_check_preserves_all_previous_reports(tmp_path, capsys, variant):
+    from test_coach_followup import _private, tag_history
+    from test_endpoint_dispatch import SECOND, _bad
+    from test_endpoint_retry import GUARDED, ITERATE, PARTIAL, query
+    from test_tool_localization_query import _raw
+
+    raw = {
+        "index": tag_history(_raw([_bad()], [_bad(SECOND)])),
+        "iterate": tag_history(_raw([query(PARTIAL, err=ITERATE)], [query(GUARDED, err=ITERATE)])),
+        "no_hints": _zero(),
+    }[variant]
+    path = _write(tmp_path, raw)
+    before = path.read_bytes()
+    base = cli.report(archive=path, with_targets=True, recurrence=True)
+    assert "endpoint_recurrence" not in base
+    out = tmp_path / "checked.json"
+    args = ["--archive", str(path), "--out", str(out), "--service-targets", "--endpoint-recurrence"]
+    assert cli.main(args) == 0
+    result = json.loads(out.read_bytes())
+    checked = result.pop("endpoint_recurrence")
+    console = capsys.readouterr().out
+    _private(out.read_text(encoding="utf8") + console)
+    assert result == base and path.read_bytes() == before
+    assert json.loads(console)["endpoint_recurrence"] == checked["summary"]
+    assert json.loads(console)["recurrence"] == base["recurrence"]["summary"]
+    assert checked["summary"]["offers"] == checked["summary"]["confirmed_source"] == int(variant == "index")
+    assert checked["summary"]["recurrent_hints"] == int(variant != "no_hints")
+    assert checked["summary"]["slice_requests"] == 2 * int(variant != "no_hints")
+    [trace] = checked["checks"]
+    assert trace["run"] == path.stem
+    if variant == "iterate":
+        assert trace["rows"][0]["relation"] == "ambiguous_prior"
+    with pytest.raises(SystemExit):
+        cli.main(args)
