@@ -92,3 +92,32 @@ python -m pytest tests/test_reflection_cli.py tests/test_reflection_input.py tes
 - 复盘核对显式成功标记和试验顺序。命令回显可能截断，不从文本中搜索成功关键字，也不把回显、撤销命令或参数外的日志写进新提示。重启即使配置相同也必须经过观测或记录执行失败。
 
 这些检查能发现执行入口不会产生的组合。所有副本都被改成另一套自洽记录时，仍需独立的执行凭证核实来源。未带观测版本的历史记录不会按今天的改善阈值重新打分。运行 `python -m pytest tests/test_repair_action_receipts.py tests/test_repair_consistency.py` 可复现实验。
+
+## 按操作复核保留和撤销结果
+
+需要复核一次现有学习实验时，可在项目根目录离线读取单份 `holmes_loop` 结果。输入需有 frontend-v5 观测和完整试验记录。下例中的路径要替换为自己的本地文件。输出路径需尚不存在。
+
+~~~powershell
+python -IBS scripts/repair_route_audit.py --record <本地修复记录.json> --out <新的复核报告.json>
+python -m pytest tests/test_repair_route_review.py tests/test_repair_route_audit.py
+~~~
+
+[读取程序](../triage/repair_routes.py)先验证提案、执行位置、各次观察、保留或撤销判定和最终结局。按实际顺序核对[可选的同轮路由证据](ROUTE_SNAPSHOT.md#修复循环的可选采集)。每个试验的 `baseline` 指向操作前读数，`effective` 指向下一步实际沿用的读数。批量验证只给一组动作一份结果。
+
+| 观测角色 | 比较对象 | 是否成为下次操作的基线 |
+| --- | --- | --- |
+| superseded 首测后又做了重测 | 该试验操作前 | 否 |
+| discarded 未证实改善的末次观测 | 该试验操作前 | 否 |
+| rollback 撤销后重新观察 | 该试验操作前 | 是 |
+| retained 改动被保留时的末次观测 | 该试验操作前 | 是 |
+
+因此 `comparison.http.improved` 只描述两个窗口的比较结果。即使撤销后达标，报告也只记为 `after_rollback`，不会给已撤销的动作记功。`after_kept_trial` 只表示在保留改动后达标，不能据此推断服务根因。初始达标单独记作 `initial_observation`。
+
+只有保留的试验进入 `flagged_retained` 计数。任一提示命中就计一次，提示条数不会增加试验数。
+
+- `passes_only_at_observed_mix` 表示当前流量下慢请求占比在 2% 以内，按原路由权重重算时下界也超过 2%。
+- `missing_route_changes_bounds` 表示前窗的部分路由在后窗消失，能算出的范围横跨 2% 门槛。
+- 首页和购物车的 `more_than_double`、`new_failure`、`no_followup` 分别提示 5xx 比例超过两倍、从无到有或缺少可比较的后窗请求。
+- `no_route_comparison` 表示缺少路由快照。没有启用采集的记录显示 `aggregate_only`，仍可检查页面失败比例。单个快照为 null 时保留该次观察的位置。已附证据但缺少某次记录、摘要不相符或有多余记录时拒绝整份复核，不会借用邻近表。
+
+报告只保存位置、计数、分类和比较结果。原始排查内容、输入文件和历史评分不修改。原文件完全丢失了可选证据区段时，无法区分最初未启用和事后整段删除。
