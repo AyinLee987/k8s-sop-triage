@@ -44,6 +44,35 @@ _LOG = {
     "end_time": "2025-01-01T00:01:00Z",
 }
 _LINE = "2025-01-01T00:00:47Z cart item added quantity=1"
+# Frozen synthetic output, checked against the pinned formatter by tool_recovery.
+_BAR = "=" * 80
+_PAGE = f"""{_LINE}
+
+{_BAR}
+LOG QUERY METADATA
+{_BAR}
+Time Context:
+- Query executed at: 2025-01-01T00:02:00Z (UTC)
+
+Query Parameters:
+- Pod: frontend-synthetic
+- Namespace: boutique
+- Log source: Current and previous container logs
+- Log time range: 2025-01-01T00:00:00Z (UTC) to 2025-01-01T00:01:00Z (UTC) (1 minute)
+  Started: 2 minutes ago | Ended: 1 minute ago
+
+Total logs found before filtering: 1
+
+Filtering Applied:
+  1. Include filter: 'added'
+     → Matched: 1 logs (100.0% of total)
+
+  2. Exclude filter: 'health'
+     → Excluded: 0 logs
+     → Remaining: 1 logs
+
+Display: Showing all 1 logs
+{_BAR}"""
 
 
 def _require(ok):
@@ -162,7 +191,7 @@ def _send_query(api, run, request, history, blocked):
         executor.get_tool_by_name = get_tool
 
 
-def _observe(request, message, client, action, repeated):
+def _observe(request, message, client, action, repeated, *, expected_log=_PAGE):
     """Require the actual visible target data. A successful wrapper cannot stand in for it."""
     fn, result = request["function"], client["result"]
     _require(request["id"] == message["tool_call_id"] == client["tool_call_id"])
@@ -183,8 +212,8 @@ def _observe(request, message, client, action, repeated):
     state, body = turn_replay.visible_body(params, message, fn["name"])
     _require(state == "verified" and body == result["data"])
     if action == "log_ok":
-        _require(body == _LINE)
-        return "log"
+        _require(body == expected_log)
+        return "log" if body == _PAGE else None
     data = holmes_io.parse_object(body)
     if action == "query_error":
         _require(data["stderr"] and not data["results"] and data["matches_found"] == 0)
@@ -201,7 +230,7 @@ def _observe(request, message, client, action, repeated):
     return "query"
 
 
-def _execute(api, run, turns):
+def _execute(api, run, turns, *, log_at=None):
     messages, archive, blocked = [], [], []
     evidence, issued = {}, set()
     for turn, actions in enumerate(turns, 1):
@@ -209,15 +238,17 @@ def _execute(api, run, turns):
         for action in actions:
             number = len(archive) + len(requests) + 1
             repeated = action in issued
+            expected_log = _PAGE
             if action in ("log_error", "log_ok"):
+                log_api, expected_log = log_at(number) if log_at else (api, _PAGE)
                 request = _log_request(number, action)
-                reply, client = _send_log(api, request, archive)
+                reply, client = _send_log(log_api, request, archive)
             else:
                 _require(action in ("query_error", "query_ok"))
                 expr = endpoint._REPEATED if action == "query_error" else endpoint._CORRECT
                 request = endpoint._request(number, expr)
                 reply, client = _send_query(api, run, request, archive, repeated)
-            if item := _observe(request, reply, client, action, repeated):
+            if item := _observe(request, reply, client, action, repeated, expected_log=expected_log):
                 evidence.setdefault(item, turn + 1)
             if repeated:
                 blocked.append(number)
@@ -240,15 +271,20 @@ def _execute(api, run, turns):
     }
 
 
-def reproduce(source, jq):
+def _backend(source, page):
     api = upstream.load(source)
 
     def fetch(params):
         # A single fixed synthetic backend page, only for the exact intended query.
         _require(holmes_io._same_json(params.model_dump(), _LOG))
-        return api.structured_type(status="success", params=params.model_dump(), data=_LINE)
+        return api.structured_type(status="success", params=params.model_dump(), data=page)
 
     api.invoke.__self__.tool_executor.get_tool_by_name()._toolset.fetch_pod_logs = fetch
+    return api
+
+
+def reproduce(source, jq):
+    api = _backend(source, _PAGE)
     with controls._verified_jq(jq) as run:
         result = study(lambda turns: _execute(api, run, turns))
     return {

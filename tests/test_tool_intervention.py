@@ -132,7 +132,7 @@ def _log_reply(api, request, history):
     error = 'Tool call failed: Missing param "namespace"' if not params else None
     if repeat:
         error = "Refusing to run this tool call (test)"
-    result = Result("error" if error else "success", params, "" if error else intervention._LINE)
+    result = Result("error" if error else "success", params, "" if error else intervention._PAGE)
     call = Call(request["id"], name, result)
     result.error = error
     if error:
