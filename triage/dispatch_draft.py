@@ -1,6 +1,6 @@
 """Build a private candidate for the pending assistant message, never dispatch it.
 
-A change is all-or-nothing across the batch. Existing verify-only warnings are
+Edits are all-or-nothing within the selected policy. Other notices are
 preserved. The candidate is not an assertion that the tool will succeed.
 """
 
@@ -109,17 +109,30 @@ def _build(messages, review, previews):
     after = dispatch_review.plan(candidate)
     _require(after.state == "ready" and (review.turn, review.batch_size) == (after.turn, after.batch_size))
     # Any newly exposed warning or suppressed sibling would require a fresh human decision.
-    expected = tuple(n for n in review.items if n.params is None)
-    _require(after.items == expected)
+    expected = tuple(n for n in review.items if n.summary["position"] not in positions)
+    for current, old in zip(after.items, expected, strict=True):
+        _require(holmes_io._same_json(current.summary, old.summary))
+        _require(holmes_io._same_json(current.params, old.params))
     return Draft("ready", tuple(positions), message)
 
 
-def prepare(messages) -> Draft:
-    """Recompute candidates locally, without accepting external patches or any prior approval object."""
+def prepare(messages, *, projections_only: bool = False) -> Draft:
+    """Recompute locally. Optionally limit edits to already parseable column or address queries.
+
+    The restricted policy leaves all quote suggestions available for a separate decision.
+    It does not promise the same backend cost or authorize dispatch.
+    """
+    if type(projections_only) is not bool:
+        return Draft("invalid")
     review = dispatch_review.plan(messages)
     if review.state == "invalid":
         return Draft("invalid")
-    previews = [n for n in review.items if n.params is not None]
+    previews = [
+        n
+        for n in review.items
+        if n.params is not None
+        and (not projections_only or n.summary["category"] in ("table_columns", "endpoint"))
+    ]
     if not previews:
         return Draft("unchanged")
     try:

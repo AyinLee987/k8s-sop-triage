@@ -84,7 +84,7 @@ print(draft.summary())
 | 状态 | 处理 |
 | --- | --- |
 | `ready` | `draft.positions` 列出本批修改的位置，从 1 起算。仅在本机检查 `draft.message`，其中可能含私有参数和原始对话 |
-| `unchanged` | 没有修订候选。原来的人工核对项仍可能存在 |
+| `unchanged` | 所选范围内没有修订候选。其他建议和人工核对项仍可能存在 |
 | `held` | 修后发生重复、出现新的提醒或影响同批其他提示，不输出部分修订 |
 | `invalid` | 无法确定待发批次或调用身份 |
 
@@ -131,6 +131,24 @@ python -B -I -S scripts/dispatch_review.py --learn --compare-replies --json
 ~~~powershell
 python -m pytest -q tests/test_dispatch_comparison.py tests/test_dispatch_comparison_report.py tests/test_review_queue_audit.py
 ~~~
+
+## 只改已经可以解析的字段提取方式
+
+如果要把补引号留给人决定，可按下面的方式生成副本。
+
+~~~python
+from triage.dispatch_draft import prepare
+from triage.dispatch_review import plan
+
+draft = prepare(messages, projections_only=True)
+if draft.state == "ready":
+    remaining = plan([*messages[:-1], draft.message])
+    print(draft.summary(), remaining.summary())
+~~~
+
+此时只接受原审核中已有的表格列和端点地址预览。不会先补引号再尝试发现新的字段改法。日志和两种查询中缺失的引号都原样保留，连同原来的建议一并核对。若修改会改变剩余建议的内容、次序或候选参数，整批返回 `held`。重复使用同一选项不会继续修改。开关必须为布尔值，省略时维持原行为。
+
+475 个学习前缀中有 2 个生成副本，分别修改表格和端点字段，两批各有 1 个同批请求原样保留。另有 6 个补引号候选未采纳。这个限制只约束修改种类。原始参数能解析也可能在工具审批、重复检查或执行中被拒，不能据此限制后端读取量或费用。
 
 ## 同批混合三种修改时的分派实验
 
