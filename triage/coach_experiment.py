@@ -116,8 +116,8 @@ def _verified_count(data):
                     for e in (request, request["function"])
                 )
             )
-        if name in query_review.TOOLS and mode == feedback.ARGUMENT_MODE:
-            _require(query_arguments._single_receipt(call))
+            if mode == feedback.ARGUMENT_MODE:
+                _require(query_arguments._single_receipt(call))
         if name in query_review.TOOLS and result["status"] == "success":
             _require(clean.get("name") == name)
             if tagged:
@@ -129,7 +129,7 @@ def _verified_count(data):
             and result.get("error") == log_arguments._MISSING
             and log_arguments.diagnose(request["function"].get("arguments"))
         ):
-            _require(tagged and feedback.bound(request, clean, call))
+            _require(tagged and feedback.supports_hint(request, clean, call, mode=mode))
         else:
             _require(not tagged)
         count += int(tagged)

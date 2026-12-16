@@ -60,6 +60,15 @@ def _text(info):
     return _FIXED[info.get("issue", code)]
 
 
+def _checked_pair(request, reply):
+    """Apply the same optional-identity rules to a live reply and a restored one."""
+    try:
+        name = request["function"]["name"]
+        return name not in (_LOG, *query_review.TOOLS) or query_arguments._unambiguous(request, reply)
+    except _INVALID:
+        return False
+
+
 def hint(request, reply, *, mode=MODE):
     """Allow only a checked error and fixed vocabulary. No report, grade, or other call is an input."""
     _require(mode in MODES)
@@ -70,6 +79,7 @@ def hint(request, reply, *, mode=MODE):
         or not isinstance(request, dict)
         or not isinstance(fn := request.get("function"), dict)
         or reply.get("tool_name", fn.get("name")) != fn.get("name")
+        or (mode == ARGUMENT_MODE and not _checked_pair(request, reply))
     ):
         return None
     pair = [{"role": "assistant", "tool_calls": [request]}, reply]
@@ -142,8 +152,8 @@ def visible(request, reply, *, mode=MODE):
     """For an enabled trial, reject omitted, substituted and unexpected hints."""
     try:
         clean, tagged = _restore(request, reply, mode)
-        if mode == ARGUMENT_MODE and request["function"]["name"] in query_review.TOOLS:
-            _require(query_arguments._unambiguous(request, clean))
+        if mode == ARGUMENT_MODE:
+            _require(_checked_pair(request, clean))
         return clean, tagged
     except _INVALID:
         raise ValueError("unverified tool coach metadata") from None
@@ -203,6 +213,12 @@ def bound(request, reply, client):
 def supports_hint(request, reply, client, *, mode=MODE):
     """A malformed argument can support a hint but never a successful lookup."""
     _require(mode in MODES)
+    if mode == ARGUMENT_MODE:
+        try:
+            if not _checked_pair(request, reply) or not query_arguments._single_receipt(client):
+                return False
+        except _INVALID:
+            return False
     return bound(request, reply, client) or (
         mode == ARGUMENT_MODE and query_arguments.confirmed(request, reply, client)
     )

@@ -191,6 +191,14 @@ python -B -m scripts.coach_dispatch --source C:\temp\holmes-source --out ./coach
 python -m pytest -q tests/test_coach_adapter.py tests/test_coach_dispatch.py
 ~~~
 
+### 第二版怎样核验日志提示
+
+对日志、表格和 jq 使用同一组身份检查。请求、函数和回包里额外出现的工具名和调用号必须与原调用一致。若可见消息另带一份参数、结果或提示字段，该条不生成建议。在回放时只遮蔽这一条不可信正文，保留同批其他回复。若冲突只在客户端归档里发现，则保留原本可见的消息，但拒绝把本次实验计入已验证提示。
+
+[合成测试](../tests/test_coach_log_receipts.py)让日志与两条查询并行，回复倒序到达。修改前，16 组可见消息冲突和 6 组仅归档冲突都被计为有效。修复后 22 组全部拒绝，省略可选字段和使用一致别名的两版正对照均通过。固定学习集 546 次日志调用中，仍有 5 条日志提示可以生成并通过归档核验。这是离线模拟，无法据此判断实际采纳率。
+
+`python -m pytest -q tests/test_coach_log_receipts.py` 只用合成回包。
+
 ### 第二版会多发工具请求吗
 
 ```powershell
