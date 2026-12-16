@@ -8,6 +8,7 @@ from collections import Counter
 from triage import (
     checkout_cross,
     cross_edit,
+    latency_edit,
     log_coverage,
     redirect_review,
     reported_series,
@@ -58,11 +59,12 @@ def _observations(text, start, end):
 _ALLOWED = {
     "visible_log_conflict": re.compile(r"not_causes\.[0-9]+\.why"),
     "log_limits": re.compile(r"not_causes\.[0-9]+\.why"),
+    "latency_contribution": re.compile(r"root_causes\.[0-9]+\.explains"),
     "cart_redirect": re.compile(r"root_causes\.[0-9]+\.explains"),
     "series_median": re.compile(r"root_causes\.[0-9]+\.explains"),
     "checkout_counts": re.compile(r"(?:explanation|root_causes\.[0-9]+\.explains)"),
 }
-_TITLES = {"visible_log_conflict": "日志里已有反例", "log_limits": "日志展示范围", "series_median": "清单中位数", "checkout_counts": "监控交叉计数", "cart_redirect": "加购后的页面顺序"}
+_TITLES = {"latency_contribution": "延迟贡献的证据范围", "visible_log_conflict": "日志里已有反例", "log_limits": "日志展示范围", "series_median": "清单中位数", "checkout_counts": "监控交叉计数", "cart_redirect": "加购后的页面顺序"}
 
 
 def _log_edits(report, trace, view):
@@ -126,9 +128,11 @@ def plan(raw, trace, series, coverage, cross, *, matrix=None, route_conflict=Fal
         return None
     redirect = redirect_review.inspect(raw, trace)
     routes = route_review.inspect(raw, trace)
-    if not (series or coverage or cross or redirect or routes) or not (report := parse_report(raw)):
+    if not (report := parse_report(raw)):
         return None
     changes = []
+    if not route_conflict and (latency := latency_edit.propose(raw, trace, report)):
+        changes.append(latency)
     if redirect:
         changes.append(redirect_review.propose(redirect))
     if series:
@@ -218,7 +222,15 @@ def markdown(view):
     ]
     for edit in view["edits"]:
         code = edit["code"]
-        if code == "series_median":
+        if code == "latency_contribution":
+            records = "、".join(f"#{i}" for i in edit["calls"])
+            basis = (
+                "初始监控摘要与调用 " + records
+                + f" 的前端完成记录，至第 {edit['visible_from']} 轮可见。"
+                + ("拒卡与摘要是否逐笔对应仍待核对" if edit["basis"] == "conditional_card"
+                   else "仅凭摘要中没有 5xx，无法确定这些请求发生的时段")
+            )
+        elif code == "series_median":
             basis = f"复算 `{edit['basis']}` 的完整清单"
         elif code == "visible_log_conflict":
             basis = f"调用 #{edit['calls'][0]} 的{edit['citation']}"
@@ -232,10 +244,17 @@ def markdown(view):
             }[edit["basis"]]
         else:
             basis = "有省略行的查询 " + "、".join(f"#{i}" for i in edit["calls"])
+        suggestion = edit["replacement"]
+        if code == "latency_contribution" and suggestion.startswith("。"):
+            lead = "保留前文，用句号断开，后接"
+            suggestion = suggestion[1:]
+        else:
+            lead = "建议写为"
+        stop = "" if suggestion.endswith("。") else "。"
         lines.extend(
             [
                 f"- **{_TITLES[code]}** · `{edit['field']}`。依据为{basis}。",
-                f"  建议写为“{edit['replacement']}”。",
+                f"  {lead}“{suggestion}”{stop}",
             ]
         )
     lines.extend(

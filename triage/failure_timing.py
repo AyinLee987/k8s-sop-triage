@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
-from triage import symptom_scope
+from triage import latency_claim, symptom_scope
 from triage.frontend_events import ambiguous_ids, app_source
 from triage.frontend_failures import (
     _AMBIENT,
@@ -245,7 +245,7 @@ def _draft(record, trace, view, fact):
     ):
         return None
     confirmed = symptom_scope.inspect(record, trace, [fact])["separate"]
-    if confirmed != [{"claim": view["claim"], **fact}]:
+    if confirmed != [{"claim": view["claim"], **fact}] or not latency_claim.identify(record, view):
         return None
     if view["kind"] == "card_rejection":
         observed = f"同一笔下单请求出现拒卡错误并返回 500，耗时 {_elapsed(bad)}。"
@@ -329,7 +329,7 @@ def markdown(view) -> str:
                 "",
                 "### 建议改写原报告中的一句话",
                 "",
-                f"第 {draft['report_turn']} 轮最终报告的 `{draft['field']}` 将影响写为零。可改为以下表述，原文已保留。",
+                f"第 {draft['report_turn']} 轮最终报告的 `{draft['field']}` 将影响写为零。以下是完成日志的对照说明，编辑范围需单独核实。",
                 "",
                 "> " + draft["proposed_explains"],
             ]
