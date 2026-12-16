@@ -1,0 +1,163 @@
+"""Report exactly how many selected rows survived each verified log page. Local only."""
+
+from __future__ import annotations
+
+from collections import Counter
+
+from triage import (
+    holmes_io,
+    log_claim_evidence,
+    log_control,
+    log_funnel,
+    log_pages,
+    log_stages,
+    tool_evidence,
+    trajectory,
+    turn_replay,
+)
+from triage.boutique import SERVICES
+
+_TOOL = "fetch_pod_logs"
+_INVALID = (ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError, OverflowError)
+
+
+def _counts(raw, event, sent, requests, replies):
+    call = raw["tool_calls"][event["call"] - 1]
+    result = call["result"]
+    cid = call["tool_call_id"]
+    reply = replies[cid]
+    service = event.get("service")
+    saved = result.get("params")
+    data = result.get("data")
+    if (
+        service not in SERVICES
+        or not event.get("boutique")
+        or not event.get("target")
+        or not isinstance(sent, dict)
+        or not log_control._identified(sent.get("namespace"), sent.get("pod_name"), service)
+        or not isinstance(saved, dict)
+        or saved.keys() != log_stages._FIELDS
+        or not tool_evidence.parameters_match(_TOOL, sent, saved)
+        or not log_claim_evidence._consistent(call, requests[cid], reply)
+        or reply.get("name") != _TOOL
+        or type(result.get("return_code")) is not int
+        or result["return_code"] != 0
+        or tool_evidence.result_problem(call, sent, message=reply)
+        or not isinstance(data, str)
+    ):
+        return None
+    state, body = turn_replay.visible_body(sent, reply, _TOOL)
+    if state != "verified" or body != data.replace("\r\n", "\n"):
+        return None
+    if event["status"] == "no_data":
+        page = log_stages.parse_page(saved, body)
+        if not page:
+            return None
+        shown = available = 0
+    else:
+        # Only interpret the display counters. The formatter supports mixed
+        # or open time bounds for which we cannot infer a reliable interval.
+        if not (page := log_funnel._formatted_totals(saved, body)):
+            return None
+        shown, available = page["shown"], page["available"]
+    return {
+        "service": service,
+        "target": event["target"],
+        "state": "omitted" if shown < available else "displayed" if shown else "empty",
+        "total": page["total"],
+        "available": available,
+        "shown": shown,
+        "omitted": available - shown,
+        "text_filter": bool(saved["filter"] or saved["exclude_filter"]),
+        "time_filter": bool(saved["start_time"] or saved["end_time"]),
+        "multiple_containers": page["multiple_containers"],
+    }
+
+
+def _inspect(raw, trace):
+    params, conflicts = {}, {}
+    events = log_pages.reviewed_events(raw, trace, params, conflicts=conflicts, allow_abstain=True)
+    if not events:
+        return None
+    requests, replies = holmes_io.completed_tools(holmes_io.evidence_history(raw))
+    rows = []
+    for event in events:
+        if event["tool"] != _TOOL:
+            continue
+        row = {k: event[k] for k in ("call", "turn", "visible_from")}
+        n = event["call"]
+        values = None
+        if (
+            n not in conflicts
+            and event["visible_from"] <= trace["turns"]
+            and event["status"] in ("success", "no_data")
+        ):
+            try:
+                values = _counts(raw, event, params.get(n), requests, replies)
+            except _INVALID:
+                pass
+        if values is None:
+            values = {"state": "error" if event["status"] == "error" else "unverified"}
+        rows.append({**row, **values})
+    if not rows:
+        return None
+    return {"version": 1, "rows": sorted(rows, key=lambda r: (r["visible_from"], r["turn"], r["call"]))}
+
+
+def inspect(raw, trace=None):
+    """No clause, score or subsequent page determines the coverage of an earlier page."""
+    try:
+        return _inspect(raw, trajectory.review(raw) if trace is None else trace)
+    except _INVALID:
+        return None
+
+
+def summary(report):
+    rows = report["rows"]
+    kinds = Counter(r["state"] for r in rows)
+    return {
+        "calls": len(rows),
+        **{key: kinds[key] for key in ("omitted", "displayed", "empty", "error", "unverified")},
+        "mixed": sum(bool(r.get("multiple_containers")) for r in rows),
+        "mixed_omitted": sum(r["state"] == "omitted" and r["multiple_containers"] for r in rows),
+        "selection_only": sum(r["state"] == "displayed" and r["available"] < r["total"] for r in rows),
+    }
+
+
+def markdown(report):
+    if not report:
+        return ""
+    total = summary(report)
+    lines = [
+        "## 日志交接",
+        "",
+        f"共 {total['calls']} 次。显示上限省略了行的有 {total['omitted']} 次，筛选后全部展示的有 {total['displayed']} 次，另有 {total['empty']} 次空页、{total['error']} 次工具错误、{total['unverified']} 次未核实。",
+        "",
+        "每行只说明一次工具返回。分母为应用时间和文本条件后、显示上限前的行数。多容器只列合计。各次查询可能重叠，不能累加。完整展示不代表覆盖整个服务或故障时段。",
+        "",
+        "| 调用 | 可见轮 | 服务与目标 | 筛选前 | 已展示 / 可展示 | 省略 | 条件 |",
+        "|---:|---:|---|---:|---:|---:|---|",
+    ]
+    for r in report["rows"]:
+        first = f"| #{r['call']} | {r['visible_from']} |"
+        if r["state"] in ("error", "unverified"):
+            label = "工具错误" if r["state"] == "error" else "未核实"
+            lines.append(f"{first} — | — | — | — | {label} |")
+            continue
+        tags = [
+            label
+            for key, label in (
+                ("time_filter", "时间"),
+                ("text_filter", "文本"),
+                ("multiple_containers", "多容器"),
+            )
+            if r[key]
+        ]
+        display = f"{r['shown']:,} / {r['available']:,}" if r["available"] else "空页"
+        omitted = f"**{r['omitted']:,}**" if r["omitted"] else "0"
+        lines.append(
+            f"{first} {r['service']} · {r['target']} | {r['total']:,} | {display} | {omitted} | {'、'.join(tags) or '—'} |"
+        )
+    return "\n".join(
+        [*lines, "", "如需补查，先确认是否保留了当时的输入。重新读取时，日志和时间窗都可能已变化。", ""]
+    )
