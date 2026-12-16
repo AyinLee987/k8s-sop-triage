@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.trajectory_cost import DEFAULT, FILES, sources
-from triage.grading import validate_causes
+from triage.grading import cause_fate, validate_causes
 from triage.holmes_io import read_response
 from triage.log_window import GUIDE as WINDOW_GUIDE
 from triage.log_window import audit
@@ -48,9 +48,7 @@ def match(grades, key, files=FILES):
         ):
             raise ValueError("invalid FL annotation")
         ordered = sorted(row["causes"], key=lambda item: int(item["cause"].rsplit("#", 1)[1]))
-        fates = [c.get("fate") for c in ordered]
-        if any(f not in ("找到", "漏掉", "位置没定", "机制没定") for f in fates):
-            raise ValueError("unsupported fate")
+        fates = [cause_fate(c, allow_fate_only=True) for c in ordered]
         matched[name] = {
             "passed": row["pass"],
             "extra": bool(row["extra"]),
@@ -95,11 +93,14 @@ def report(rows):
         "",
         f"沿用原判分。{questions(rows)} 题共 {len(rows)} 次调查，{len(rows) - len(failed)} 次通过。"
         f"按根因条目算，{sum(causes.values())} 项中找到 {causes['找到']} 项，位置未定 {causes['位置没定']} 项，"
-        f"机制未定 {causes['机制没定']} 项，漏掉 {causes['漏掉']} 项。",
+        f"机制未定 {causes['机制没定']} 项，漏掉 {causes['漏掉']} 项"
+        + (f"，判给别处 {causes['判给别处']} 项。" if causes["判给别处"] else "。"),
         "",
-        f"未通过的 {len(failed)} 次里，{len(extra)} 次多报。"
-        f"其中 {len(covered)} 次已找到全部目标，{len(valid)} 次还具备可解析的原报告。"
-        "这些是值得核对的记录。未改写报告，不能把它们计作改对。",
+        (
+            f"未通过的 {len(failed)} 次里，{len(extra)} 次多报。"
+            f"其中 {len(covered)} 次已找到全部目标，{len(valid)} 次还具备可解析的原报告。"
+            "这些是值得核对的记录。未改写报告，不能把它们计作改对。"
+        ),
         "",
         "| 未通过记录 | 逐项原判 | 有多报 | 原报告可解析 |",
         "| --- | --- | --- | --- |",
@@ -112,8 +113,10 @@ def report(rows):
             "",
             "## 规则命中的记录原来是否通过",
             "",
-            "每份记录在一行里最多计一次，可以同时触发多行。前四行只看报告复核，日志时间窗核查另列。"
-            "检查项记录的是可观察现象，不能据此认定结论错误。",
+            (
+                "每份记录在一行里最多计一次，可以同时触发多行。前四行只看报告复核，日志时间窗核查另列。"
+                "检查项记录的是可观察现象，不能据此认定结论错误。"
+            ),
             "",
             "| 复核状态或现象 | 原已通过 | 原未通过 | 涉及不同题数 |",
             "| --- | ---: | ---: | ---: |",
@@ -139,8 +142,10 @@ def report(rows):
     lines.extend(
         [
             "",
-            "此处使用已经参与规则开发的 FL 学习样本。同一道题重复调查不增加独立题数。"
-            "对照需要在新的独立样本上按题配对，分别记录改对、改错、保持、缺失和弃权。",
+            (
+                "此处使用已经参与规则开发的 FL 学习样本。同一道题重复调查不增加独立题数。"
+                "对照需要在新的独立样本上按题配对，分别记录改对、改错、保持、缺失和弃权。"
+            ),
         ]
     )
     return "\n".join(lines) + "\n"

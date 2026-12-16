@@ -6,6 +6,34 @@ from hashlib import sha256
 
 from triage.holmes_io import parse_object, read_response
 
+FATES = ("找到", "机制没定", "位置没定", "漏掉", "判给别处")
+
+
+def cause_fate(cause, *, allow_fate_only=False):
+    """Validate a V4 annotation without imputing a reference flag or scoring the fate."""
+    fate = cause.get("fate")
+    if fate not in FATES:
+        raise ValueError("unsupported fate")
+    # Older audit fixtures may have just the fate and cause ID. A partial
+    # pair of location/mechanism labels is never treated as a missing pair.
+    if allow_fate_only and "location" not in cause and "mechanism" not in cause:
+        return fate
+    loc, mech = cause.get("location"), cause.get("mechanism")
+    if (
+        loc not in ("对", "没定", "错")
+        or mech not in ("对", "如实未定", "没定", "错", "-")
+        or (loc == "错") != (mech == "-")
+    ):
+        raise ValueError("invalid cause label")
+    if (
+        (loc == "对" and fate not in ("找到", "机制没定"))
+        or (loc == mech == "对" and fate != "找到")
+        or (loc == "错" and fate not in ("漏掉", "判给别处"))
+        or (loc == "没定" and fate == "找到")
+    ):
+        raise ValueError("cause fate contradicts its labels")
+    return fate
+
 
 def question(run):
     """A blind suffix is an Excel-style column, independent of the repeat number."""

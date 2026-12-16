@@ -21,6 +21,7 @@ sys.path.insert(0, str(REPO))
 from triage import holmes_io
 from triage.grading import (
     cause_credit,
+    cause_fate,
     check_coverage,
     check_packet,
     digest,
@@ -122,15 +123,8 @@ def _labels(row, link):
             raise ValueError("invalid extra label")
     strict = not extra
     for c in row["causes"]:
-        loc, mech = c.get("location"), c.get("mechanism")
-        if (
-            loc not in ("对", "没定", "错")
-            or mech not in ("对", "如实未定", "没定", "错", "-")
-            or (loc == "错") != (mech == "-")
-            or c.get("fate") not in ("找到", "机制没定", "位置没定", "漏掉", "判给别处")
-        ):
-            raise ValueError("invalid cause label")
-        strict = strict and loc == mech == "对"
+        cause_fate(c)
+        strict = strict and c["location"] == c["mechanism"] == "对"
     minimum, maximum = pass_bounds(row, link)
     negative = "部分" if any(c["location"] == "对" for c in row["causes"]) else "错"
     if (
@@ -328,10 +322,17 @@ def summary(grades, tok, key):
     )
 
 
-def compare(a, b):
+def compare(a, b, *, key=None):
     """Build the report before printing either grader's result."""
     if a.keys() != b.keys():
         raise ValueError("different graded runs")
+    # A grader-specific assignment to a missing legacy reference flag could
+    # make each input valid on its own, but not both in the same blind packet.
+    shared = key if key is not None else {code: {} for code in a}
+    try:
+        _check_repeats([*a.values(), *b.values()], shared)
+    except ValueError as exc:
+        raise ValueError("inconsistent decidability across graders for the same blind key") from exc
     diffs = []
     cells = same = 0
     for code in sorted(a):
@@ -382,7 +383,7 @@ def main(argv=None):
             b, other = load(args.second)
             if key != other:
                 raise ValueError("different blind keys")
-            agreement = compare(a, b)
+            agreement = compare(a, b, key=key)
         tok = tokens(key)
     except (OSError, RecursionError, UnicodeError, json.JSONDecodeError):
         parser.error("missing, unreadable or malformed grade file, blind key or batch index")

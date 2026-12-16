@@ -58,6 +58,16 @@ python -B -I -S scripts/grading_rule_controls.py --out $out
 
 原有“根因格”按每项的位置和机制两格统计，另列去向差异。每次通过的 token 成本只含最终发布的调查，不含替换掉的失败尝试。以已冻结的 24 份 FL 学习记录核对，16 份通过，8 道题中 3 道三次全对。最终记录合计 37,411,963 token，平均每份通过约 234 万 token。这是历史用量，不能直接换算成账单。
 
+## 双评审能否共用同一套判定要求
+
+旧包如果没有逐因的机制可判性标记，同一份成绩可能在几种标记取值下都能成立。两份成绩要比较，必须至少有一组标记使两者能同时成立。比较器在输出任何分数之前，按真实原因编号联合检查所有重复和两名评审。
+
+例如同一个原因，两份都给“位置对、机制如实未定”，其余原因都明确正确，也没有多报。一份判通过，另一份判部分。分开看都可能有依据，但一份要求该原因允许机制未定，另一份要求必须明确。按同一个盲键无法同时满足。此时拒绝输出一致率，保留原文件，不用评审结论反推参考标记。若另一份还对其他原因有不同判断，存在共同解释时仍可正常报告分歧。
+
+[联合检查测试](../tests/test_grading_joint.py)枚举 2 个原因、每题 2 次、位置明确正确且机制仅在“对”和“如实未定”之间变化的情况。单人结果有 39 种能自洽，配成有序双人结果共 1,521 组。逐项尝试四种参考标记组合后，831 组有共同解释，690 组没有。比较器的处理与穷举一致。这是合成校验，不能当成真实评审分歧率。
+
+`review_audit.py` 和 `compare_grades.py` 共用五类去向。把现象算给其他对象的“判给别处”单独计数，不并入“漏掉”。位置与机制均明确判对时，去向应为“找到”。位置判错时只能是“漏掉”或“判给别处”。旧复核输入如果只提供去向，仍允许统计该项，不补造位置或机制。去向不参与机制计分。
+
 ## 旧批次的限制
 
 旧盲包继续接受原有数组或含 `runs` 的对象。没有 `packet_id` 时无法识别同一目录里来自其他包的同名盲号。缺少根因清单时只检查同题各次和两位判分人的编号连续且集合一致，无法发现每次都漏了同一个末尾根因。
@@ -65,5 +75,5 @@ python -B -I -S scripts/grading_rule_controls.py --out $out
 未登记计划时只核对实际可见的题和重复范围。缺少原始计划遍数时，无法判断是否还有从未启动的尾部轮次。接管旧记录后会注明可核实的下限。完全没有登记记录的旧批次也无法验证出包之前是否发生过同名替换。
 
 ~~~sh
-python -m pytest -q tests/test_batch_plan.py tests/test_make_grading_packet.py tests/test_compare_grades.py tests/test_grading_contract.py tests/test_grading_decidability.py tests/test_grading_rule_controls.py
+python -m pytest -q tests/test_batch_plan.py tests/test_make_grading_packet.py tests/test_compare_grades.py tests/test_grading_contract.py tests/test_grading_decidability.py tests/test_grading_rule_controls.py tests/test_grading_joint.py
 ~~~
