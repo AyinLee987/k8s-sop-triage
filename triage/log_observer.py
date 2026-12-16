@@ -9,7 +9,14 @@ from __future__ import annotations
 
 from types import FunctionType, SimpleNamespace
 
-from triage import holmes_io, log_filter_choice, log_filter_counts, log_stages
+from triage import (
+    holmes_io,
+    log_filter_choice,
+    log_filter_counts,
+    log_funnel,
+    log_stages,
+    log_window_delta,
+)
 
 
 def _require(ok):
@@ -39,6 +46,43 @@ def _source(result):
         status = "unknown"
     _require(status != "failed" or not result.logs)
     return status, len(result.logs), result.has_multiple_containers, code
+
+
+def _measure(logs, params, window, result, reads):
+    """Source failure takes precedence over precision, which takes precedence over text."""
+    current = dict(reads).get(False)
+    _require(len(reads) == 2 and current)
+    source_only = current[0] != "read" or not logs
+    delta = desired = None
+    if not source_only and params["end_time"]:
+        desired = log_window_delta.requested(params)
+        if not desired:
+            return None
+        if window != desired:
+            delta = log_window_delta.observe(logs, params, window, result)
+            if delta is None or (result[1] and delta["effect"] == "unchanged"):
+                return None
+    if result[1] and not source_only and not delta:
+        return None
+    shown, available, removed, excluded = log_filter_counts._inputs(logs, params, window, result)
+    data = {
+        "total": len(logs),
+        "matched": len(logs) - removed,
+        "excluded": excluded,
+        "available": available,
+        "shown": len(shown),
+    }
+    if source_only:
+        return {**data, "check": "source"}
+    if delta:
+        # Text-stage counters precede time filtering. If both windows are
+        # empty the same zero-length output is valid for either interval.
+        projected = None
+        if not available and delta["effect"] == "unchanged":
+            projected = log_filter_choice.diagnose(logs, params, desired, result)
+        return {**data, "check": "precision", "delta": delta, "if_aligned": projected}
+    observation = log_filter_counts.observe_empty(logs, params, window, result)
+    return {**data, **observation} if observation is not None else None
 
 
 def _bind(original, tool, params):
@@ -78,17 +122,14 @@ def _bind(original, tool, params):
         result = original_filter(logs, request)
         try:
             _require(request is params and len(windows) == int(bool(expected["start_time"])))
-            if result[1] == 0:
-                data = log_filter_counts.observe_empty(logs, expected, windows[0] if windows else None, result)
-            else:
-                data = None
-            observations.append(data)
+            observations.append(_measure(logs, expected, windows[0] if windows else None, result, reads))
         except Exception:  # noqa: BLE001 - diagnostics do not control filtering
             observations.append(None)
         return result
 
     def finish(response):
-        if getattr(response.status, "value", response.status) != "no_data":
+        status = getattr(response.status, "value", response.status)
+        if status not in ("success", "no_data"):
             return None
         _require(holmes_io._same_json(params.model_dump(), expected))
         _require(
@@ -103,9 +144,16 @@ def _bind(original, tool, params):
         # Pinned merge prefers the last nonempty source, current wins ties.
         selected = previous if previous[1] and not current[1] else current
         _require(holmes_io._same_json(response.return_code, selected[3]))
-        page = log_stages.parse_page(expected, response.data)
+        if status == "success":
+            _require(data["available"] > 0 and data["shown"] > 0)
+            page = log_funnel.visible_totals(expected, response.data)
+            fields = ("total", "available", "shown")
+        else:
+            _require(data["available"] == data["shown"] == 0)
+            page = log_stages.parse_page(expected, response.data)
+            fields = ("total", "matched", "excluded")
         _require(page and page["multiple_containers"] == (current[2] or previous[2]))
-        _require(all(page[k] == data[k] for k in ("total", "matched", "excluded")))
+        _require(all(page[k] == data[k] for k in fields))
         result = {
             "current": current[0],
             "previous": previous[0],
@@ -116,8 +164,12 @@ def _bind(original, tool, params):
         }
         # Only describe the rows actually retrieved. The previous container
         # may not exist. Do not treat a failure to read it as proof of absence.
-        if current[0] != "read":
-            return {**result, "check": "source"}
+        if data.get("check") == "source":
+            if current[0] != "read":
+                return {**result, "check": "source"}
+            return {**result, "check": "source", "inside": 0, "outside": 0, "bypassed": 0, "unbounded": 0}
+        if data.get("check") == "precision":
+            return {**result, "check": "precision", "delta": data["delta"], "if_aligned": data["if_aligned"]}
         return {**result, **log_filter_choice._explain(data)}
 
     return _local(original, filter_logs=measured), SimpleNamespace(_fetch_kubectl_logs=read), finish
@@ -149,6 +201,13 @@ def describe(info):
         parts.append("上一个容器的读取未能核实，不能确认有无历史日志。")
     if info["multiple_containers"]:
         parts.append("行数是多容器合计。")
+    if info["check"] == "precision":
+        parts.append("先核对时间精度。")
+        parts.append(log_window_delta.describe(info["delta"]))
+        if not info["if_aligned"]:
+            return "".join(parts)
+        parts.append("如果改用请求中的毫秒边界，结果仍为空。")
+        info = info["if_aligned"]
     if info.get("groups") and info["bypassed"]:
         parts.append("以下对文本条件的判断只覆盖有容器时刻且位于窗口内的行。")
     parts.append(log_filter_choice.describe(info))
