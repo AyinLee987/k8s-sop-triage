@@ -73,6 +73,12 @@
 
 对照实验核对了 21 次消息生成。15 次经过合成后端，14 次带提示，1 次因会话冲突放弃。另 6 次重复请求被拒绝，无提示。开关两侧的工具次数、配对和停止位置一致。这里只核对到工具消息生成位置，不能证明模型最终收到、理解或采纳。
 
+## 回包附带的提示能否核实
+
+[实验记录检查](../triage/cart_experiment.py)要求 V4、明确的 `cart_feedback_mode`、一致的会话副本、未压缩的调用顺序，以及能与归档一一对应的工具回包。客户端结果与可见消息分开核对。只有先从临时副本的消息头移除唯一的候选字段，再用原有规则从请求和可见正文计算出相同提示，才接受这一条。提示计数由核对程序给出。记录自报的次数、混入其他实验的标记或把提示挪到别的工具上均不接受。
+
+[离线复现](../scripts/cart_history_repro.py)把原来的工具结果交给序列化器。它不执行存档请求，也不回写会话或报告。24 份记录中的 898 条消息均完成核对，4 份调查里的 8 条加注副本可逐条还原，另 20 份调查没有提示。分别删除提示、替换为另一条有效提示、重复字段、增加其他字段，32 个损坏副本都未通过。两个会话字段保存相同内容时只计一次。检查只说明提示与这些记录相符，无法确认模型读取或实际采纳。
+
 ## 复跑
 
 使用 Python 3.11+、Pydantic 2、python-dateutil、[锁定的 Holmes 源码](LOG_ARGUMENTS.md)和完整 FL 学习记录。输出到一个新文件。单元测试只用合成输入。
@@ -82,5 +88,6 @@ python -B -m scripts.cart_feedback_repro --source $HolmesSource --out .\cart-hin
 python -B -m scripts.cart_feedback_repro --source $HolmesSource --retry --out .\cart-hints-retry.json
 python -B -m scripts.cart_retry_dispatch --source $HolmesSource --out .\cart-dispatch.json
 python -B -m scripts.cart_retry_dispatch --source $HolmesSource --adapter --out .\cart-adapter.json
-python -m pytest -q tests/test_cart_adapter_guards.py tests/test_cart_retry_dispatch.py tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_cart_feedback_retry.py tests/test_endpoint_feedback.py
+python -B -m scripts.cart_history_repro --source $HolmesSource --out .\cart-history.json
+python -m pytest -q tests/test_cart_experiment.py tests/test_cart_adapter_guards.py tests/test_cart_retry_dispatch.py tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_cart_feedback_retry.py tests/test_endpoint_feedback.py
 ~~~
