@@ -49,6 +49,8 @@ class _Shape:
     slice_number: str | None = None
     address_key: str | None = None
     ready_addresses: bool = False
+    length_key: str | None = None
+    length_unit: str | None = None
 
 
 def _require(test):
@@ -123,7 +125,7 @@ def _nested(shape, obj):
             shape.port_key = key
 
 
-def _projection(expr):
+def _projection(expr, *, include_lengths=False):
     text = _compact(expr)
     wrapped = text.startswith("[")
     if wrapped:
@@ -144,7 +146,11 @@ def _projection(expr):
     for key, value in shape.fields.items():
         if value == ".spec" or _METADATA.fullmatch(value):
             continue
-        if _IP.fullmatch(value):
+        if include_lengths and value in ("(.endpoints|tostring|length)", "(.endpoints|length)"):
+            _require(not shape.length_key)
+            shape.length_key = key
+            shape.length_unit = "characters" if "tostring" in value else "length"
+        elif _IP.fullmatch(value):
             _require(not shape.address_index)
             shape.address_index = "direct"
         elif _ADDRESS.fullmatch(value):

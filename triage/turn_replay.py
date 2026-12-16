@@ -75,24 +75,32 @@ def _numbers(event, params, body):
             event["query_facts"] = {"count": count, "stderr": bool(data["stderr"])}
 
 
-def _response(event, params, message, name):
+def visible_body(params, message, name):
+    """Check only the current reply and issued arguments. Never consult archived results."""
     text = message.get("content")
     code = message.get("return_code")
     if (
         message.get("name") not in (None, name)
         or holmes_io.reported_error(message.get("error"))
+        or (name in query_review.TOOLS and message.get("status", "success") != "success")
         or (code is not None and (type(code) is not int or code != 0))
     ):
-        return "conflict"
+        return "conflict", None
     if not isinstance(text, str) or not text.strip() or params is None:
-        return "unverified"
+        return "unverified", None
     issue, body = tool_evidence.unpack(text, params, message["tool_call_id"], name)
     if issue:
-        return "conflict"
+        return "conflict", None
     if not text.startswith(tool_evidence._ECHO) or not body.strip():
-        return "unverified"
-    _numbers(event, params, body)
-    return "verified"
+        return "unverified", None
+    return "verified", body
+
+
+def _response(event, params, message, name):
+    state, body = visible_body(params, message, name)
+    if body is not None:
+        _numbers(event, params, body)
+    return state
 
 
 def _events(raw, trace):
