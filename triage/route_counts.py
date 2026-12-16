@@ -11,7 +11,7 @@ import re
 from collections import defaultdict
 
 from triage import log_funnel, log_stages
-from triage.holmes_io import history, parse_object
+from triage.holmes_io import evidence_history, parse_object
 from triage.log_pages import (
     _envelope,
     _page_inputs,
@@ -102,7 +102,7 @@ def _zeroes(raw, trace, params):
         return
     replies = {
         m["tool_call_id"]: m["content"]
-        for m in history(raw)
+        for m in evidence_history(raw)
         if m.get("role") == "tool"
     }
     for z in stages["rows"]:
@@ -160,7 +160,7 @@ def pairs(raw, trace):
     """
     if not isinstance(raw, dict) or not isinstance(trace, dict) or raw.get("record_only"):
         return []
-    messages = history(raw)
+    messages = evidence_history(raw)
     if not isinstance(messages, list) or not all(isinstance(m, dict) for m in messages):
         return []
     params = {}

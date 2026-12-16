@@ -6,7 +6,7 @@ import re
 
 from triage import log_stages, tool_evidence
 from triage.boutique import SERVICES
-from triage.holmes_io import history
+from triage.holmes_io import evidence_history
 from triage.log_preview import FOOTER, split_output
 
 LOG_FIELDS = log_stages._FIELDS | {"container", "container_name", "previous", "previous_logs", "all_containers"}
@@ -42,7 +42,7 @@ def _identified(namespace, pod, service):
 def sources_known(record, events, log_args):
     """Veto service-wide edits if a linked log call cannot be placed inside or outside the service."""
     # Run only on a fully linked history. The archive can veto, never supply a missing source.
-    replies = {m["tool_call_id"]: m for m in history(record) if isinstance(m, dict) and m.get("role") == "tool"}
+    replies = {m["tool_call_id"]: m for m in evidence_history(record) if isinstance(m, dict) and m.get("role") == "tool"}
     for event in events:
         if event["tool"] != "fetch_pod_logs":
             continue

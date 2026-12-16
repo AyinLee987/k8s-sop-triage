@@ -18,7 +18,7 @@ from triage.frontend_failures import evidence as frontend_evidence
 from triage.holmes_io import (
     diagnosis_block,
     envelope_problem,
-    history,
+    evidence_history,
     outcome_problem,
     terminal_problem,
 )
@@ -315,7 +315,7 @@ def _normalize(record, pod_ids, log_args, coverage, *, conflicts=None, blocked=N
     """Keep query parameters local to the caller, never in the exported event list."""
     if blocked is None:
         blocked = set()
-    messages = history(record) or []
+    messages = evidence_history(record) or []
     if not messages and "messages" in record and "conversation_history" in record:
         return 0, [], False
     calls = [_dict(c) for c in _list(record.get("tool_calls"))]

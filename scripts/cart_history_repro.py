@@ -91,17 +91,43 @@ def audit(raw, result_type):
     }
 
 
-def reproduce(source):
+def compare(raw, annotated):
+    """Check that validating an opt-in hint does not change the evidence or historical usage."""
+    from scripts import turn_replay_repro
+    from triage import (
+        cart_exclusion_review,
+        log_window,
+        review_notes,
+        trajectory,
+        turn_replay,
+    )
+
+    _require(holmes_io._same_json(holmes_io.history(raw), holmes_io.evidence_history(annotated)))
+    _require(trajectory_cost.audit(annotated) == trajectory_cost.audit(raw))
+    before = trajectory.review(raw)
+    trace = trajectory.review(annotated)
+    _require(holmes_io._same_json(trace, before))
+    _require(holmes_io._same_json(turn_replay.project(raw, before), turn_replay.project(annotated, trace)))
+    _require(log_window.audit(raw) == log_window.audit(annotated))
+    _require(review_notes.collect(raw, before) == review_notes.collect(annotated, trace))
+    _require(cart_exclusion_review.inspect(raw, before) == cart_exclusion_review.inspect(annotated, trace))
+    return turn_replay_repro.check(annotated)
+
+
+def reproduce(source, *, replay=False):
     result_type = upstream.load(source).result_type
     paths = trajectory_cost.sources(trajectory_cost.DEFAULT)
     _require(tuple(p.name for p in paths) == trajectory_cost.FILES)
-    checks, failures = [], Counter()
+    checks, failures, prefixes = [], Counter(), Counter()
     for path in paths:
-        _, stats = audit(holmes_io.read_response(path), result_type)
+        raw = holmes_io.read_response(path)
+        annotated, stats = audit(raw, result_type)
+        if replay:
+            prefixes.update(compare(raw, annotated))
         failures.update(stats.pop("rejected"))
         checks.append({"run": path.stem, **stats})
-    return {
-        "version": 1,
+    report = {
+        "version": 2 if replay else 1,
         "sha": upstream.SHA,
         "mode": feedback.MODE,
         "summary": {
@@ -112,17 +138,21 @@ def reproduce(source):
         },
         "checks": checks,
     }
+    if replay:
+        report["summary"]["prefixes"] = dict(sorted(prefixes.items()))
+    return report
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--replay", action="store_true", help="compare every decision and local finding")
     args = parser.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         parser.error("choose an unused filename")
     try:
-        result = reproduce(args.source)
+        result = reproduce(args.source, replay=args.replay)
         with args.out.open("x", encoding="utf8", newline="\n") as stream:
             stream.write(json.dumps(result, indent=2, allow_nan=False) + "\n")
     except Exception:  # noqa: BLE001 - never print inputs or serializer failures

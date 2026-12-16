@@ -9,7 +9,7 @@ import re
 
 from triage import recommendation_match, tool_evidence
 from triage.frontend_failures import visible_log_pages
-from triage.holmes_io import history, parse_object
+from triage.holmes_io import evidence_history, parse_object
 from triage.trajectory import _arguments, _log_body, parse_report
 
 _REC = "recommendationservice"
@@ -70,7 +70,7 @@ def _version(args, body):
 
 def observed_images(record, events, turns):
     """Only directly linked Pod tables visible no later than the indicated turn."""
-    messages = history(record)
+    messages = evidence_history(record)
     if not messages:
         return None
     requests = {

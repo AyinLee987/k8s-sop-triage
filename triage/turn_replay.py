@@ -151,7 +151,7 @@ def _response(event, params, message, name, mode, services):
 
 def _events(raw, trace):
     _require(isinstance(raw, dict) and isinstance(trace, dict))
-    messages = holmes_io.history(raw)
+    messages = holmes_io.evidence_history(raw)
     _require(messages and isinstance(messages[-1], dict) and messages[-1].get("role") == "assistant")
     turns = trace["turns"]
     _require(holmes_io.valid_counter(turns) and turns > 0)

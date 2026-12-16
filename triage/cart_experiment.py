@@ -66,6 +66,36 @@ def visible(request, reply):
     return clean, tagged
 
 
+def evidence(data, messages):
+    """Normalize only a verified annotation at its own return. Never consult another reply or the archive."""
+    enabled = (
+        data.get(MODE) == feedback.MODE and data.get("prompt_version") == "v4" and not _OTHER.intersection(data)
+    )
+    pending = {}
+    output = list(messages)
+    for i, message in enumerate(messages):
+        if not isinstance(message, dict):
+            continue
+        if message.get("role") == "assistant":
+            calls = message.get("tool_calls")
+            for request in calls if isinstance(calls, list) else ():
+                if isinstance(request, dict) and isinstance(cid := request.get("id"), str):
+                    pending[cid] = request
+        elif message.get("role") == "tool" and isinstance(cid := message.get("tool_call_id"), str):
+            request = pending.pop(cid, None)
+            fn = request.get("function") if request else None
+            if not isinstance(fn, dict) or fn.get("name") != feedback.TOOL:
+                continue
+            try:
+                _require(enabled)
+                output[i], _ = visible(request, message)
+            except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
+                # A missing hint must not look like a legitimate plain reply.
+                # Retain the coordinates, but withhold the entire malformed page.
+                output[i] = {**message, "content": tool_evidence._META}
+    return output
+
+
 def _verified_count(data):
     calls = data.get("tool_calls", [])
     history = holmes_io.history(data)

@@ -153,6 +153,16 @@ def history(data: dict, *, chat: bool | None = None) -> list | None:
     return selected
 
 
+def evidence_history(data: dict) -> list | None:
+    """Use verified cart replies for evidence. Preserve original headers for cost and receipt checks."""
+    messages = history(data)
+    if not messages or "cart_feedback_mode" not in data:
+        return messages
+    from triage import cart_experiment
+
+    return cart_experiment.evidence(data, messages)
+
+
 def terminal_problem(data: dict, text: object, *, chat: bool = False) -> str | None:
     """Validate the completion, not individual tool queries or a diagnosis inside it.
 

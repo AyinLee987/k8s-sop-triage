@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from triage import tool_evidence
 from triage.card_refusal import reason_matches, within_request
 from triage.frontend_events import ambiguous_ids, app_source, error_level
-from triage.holmes_io import history, parse_object
+from triage.holmes_io import evidence_history, parse_object
 from triage.log_preview import FOOTER, split_output
 from triage.log_time import timestamp_ns as _ns
 from triage.traffic_scope import is_health
@@ -46,7 +46,7 @@ def _sources(record, events, services):
     calls = _list(record.get("tool_calls"))
     requests, responses = {}, {}
     turns = 0
-    for message in history(record) or []:
+    for message in evidence_history(record) or []:
         msg = _dict(message)
         if msg.get("role") == "assistant":
             turns += 1

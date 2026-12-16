@@ -6,7 +6,7 @@ import json
 import re
 
 from triage.frontend_failures import visible_log_pages
-from triage.holmes_io import history, parse_object
+from triage.holmes_io import evidence_history, parse_object
 from triage.log_time import NS, timestamp_ns
 from triage.tool_evidence import envelope as _envelope
 from triage.tool_evidence import result_problem
@@ -87,7 +87,7 @@ def reviewed_events(record, trace, params, *, conflicts=None, allow_abstain=Fals
             type(event.get(k)) is not type(saved.get(k)) or event.get(k) != saved.get(k) for k in fields
         ):
             return None
-    messages = history(record) or []
+    messages = evidence_history(record) or []
     turns = sum(m.get("role") == "assistant" for m in messages if isinstance(m, dict))
     if type(trace.get("turns")) is not int or trace["turns"] != turns:
         return None
@@ -250,7 +250,7 @@ def failure_source(tool, params, reply, body, footer):
 
 
 def _page_inputs(record, events, arguments, services):
-    messages = history(record) or []
+    messages = evidence_history(record) or []
     replies = {
         m["tool_call_id"]: m["content"] for m in messages if isinstance(m, dict) and m.get("role") == "tool"
     }

@@ -10,7 +10,7 @@ from statistics import median
 from typing import NamedTuple
 
 from triage import tool_evidence
-from triage.holmes_io import history
+from triage.holmes_io import evidence_history
 from triage.log_preview import split_output
 from triage.trajectory import _arguments, _log_body, _unique_fields, observation_events
 
@@ -73,7 +73,7 @@ def _event(row, service, target):
 
 
 def _observations(record, events):
-    messages = history(record)
+    messages = evidence_history(record)
     responses = {m["tool_call_id"]: m for m in messages if m["role"] == "tool"}
     params = {c["id"]: _arguments(c) for m in messages if m["role"] == "assistant"
               for c in m.get("tool_calls") or []}

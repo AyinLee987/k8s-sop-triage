@@ -79,6 +79,14 @@
 
 [离线复现](../scripts/cart_history_repro.py)把原来的工具结果交给序列化器。它不执行存档请求，也不回写会话或报告。24 份记录中的 898 条消息均完成核对，4 份调查里的 8 条加注副本可逐条还原，另 20 份调查没有提示。分别删除提示、替换为另一条有效提示、重复字段、增加其他字段，32 个损坏副本都未通过。两个会话字段保存相同内容时只计一次。检查只说明提示与这些记录相符，无法确认模型读取或实际采纳。
 
+## 同一条提示如何参与逐轮回放
+
+`--replay` 在内存中比较带提示和原始记录的证据。读取原始会话或核算用量时仍能看到提示字段。提取工具证据时只在已声明 V4 购物车实验且当前响应能复算出同一条提示的情况下，才从临时副本中去掉提示。发出请求时不预读提示。效果上与其他工具相同，回包要等到下一次决策才可用。
+
+- 一条已知提示被拿掉、换成另一条或出现重复时，这条回复不能供证。后续坏消息不会撤销较早的核对。在整份答案入库时，记录仍需通过独立的归档校验。
+- 对 24 份学习记录逐一检查，带提示的副本与原记录在 475 个决策点上的证据、局部复核、时间窗检查和匿名轨迹保持一致。已替换未来消息、最终报告及归档结果，逐轮检查只比较当时可见的证据。
+- 对照保留原记录中已经写下的用量值，未重新分词，也没有让模型重新决策。新增字节见前面的提示开销对照。
+
 ## 复跑
 
 使用 Python 3.11+、Pydantic 2、python-dateutil、[锁定的 Holmes 源码](LOG_ARGUMENTS.md)和完整 FL 学习记录。输出到一个新文件。单元测试只用合成输入。
@@ -89,5 +97,6 @@ python -B -m scripts.cart_feedback_repro --source $HolmesSource --retry --out .\
 python -B -m scripts.cart_retry_dispatch --source $HolmesSource --out .\cart-dispatch.json
 python -B -m scripts.cart_retry_dispatch --source $HolmesSource --adapter --out .\cart-adapter.json
 python -B -m scripts.cart_history_repro --source $HolmesSource --out .\cart-history.json
-python -m pytest -q tests/test_cart_experiment.py tests/test_cart_adapter_guards.py tests/test_cart_retry_dispatch.py tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_cart_feedback_retry.py tests/test_endpoint_feedback.py
+python -B -m scripts.cart_history_repro --source $HolmesSource --replay --out .\cart-replay.json
+python -m pytest -q tests/test_cart_replay_history.py tests/test_cart_experiment.py tests/test_cart_adapter_guards.py tests/test_cart_retry_dispatch.py tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_cart_feedback_retry.py tests/test_endpoint_feedback.py
 ~~~
