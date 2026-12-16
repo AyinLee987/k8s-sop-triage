@@ -17,6 +17,7 @@ from triage.holmes_io import history, parse_object, reported_error
 from triage.trajectory import _arguments, _dict, _list
 
 HINT_MODE = "argument-hint-v1"
+_HINT_PREFIX = "[日志参数复核] 请求已写 namespace，但 JSON 解析失败，未执行日志查询。"
 _MISSING = 'Tool call failed: Missing param "namespace"'
 _FIELDS = {"namespace", "pod_name", "filter", "exclude_filter", "start_time", "end_time", "limit"}
 _WS = " \n\r\t"
@@ -109,7 +110,7 @@ def hint(problem):
         if problem.quoted
         else f"{problem.key} 缺少值。请先核对筛选意图，不要猜值或原样重发。"
     )
-    return f"[日志参数复核] 请求已写 namespace，但 JSON 解析失败，未执行日志查询。{detail}"
+    return _HINT_PREFIX + detail
 
 
 def _namespace_reply(content, cid):
@@ -125,6 +126,20 @@ def _namespace_reply(content, cid):
             return False
         body = body[end:].strip()
     return body == _MISSING + ":"
+
+
+def marked(record):
+    """Identify a declaration or a residual hint on the specific tool error, never arbitrary prose."""
+    if "log_feedback_mode" in record:
+        return True
+    for name in ("messages", "conversation_history"):
+        for msg in _list(record.get(name)):
+            if _dict(msg).get("role") != "tool" or not isinstance(content := msg.get("content"), str):
+                continue
+            body, marker, _ = content.partition(_HINT_PREFIX)
+            if marker and body.startswith("tool_call_metadata=") and _namespace_reply(body, msg.get("tool_call_id")):
+                return True
+    return False
 
 
 def _controls(record, events, requests):

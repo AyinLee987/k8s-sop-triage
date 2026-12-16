@@ -18,7 +18,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from triage import holmes_io
+from triage import grading_feedback, holmes_io
 from triage.grading import (
     cause_credit,
     cause_fate,
@@ -157,12 +157,18 @@ def _check_repeats(rows, key):
         raise ValueError("inconsistent decidability across repeated grades")
 
 
+def _single_group(key):
+    if len(grading_feedback.groups(key)) > 1:
+        raise ValueError("separate feedback groups before summarizing")
+
+
 def score_bounds(grades, key):
     """Aggregate only frozen labels. Vary missing reference flags, never the assigned labels.
 
     All extreme counts are attainable together because requiring a definite
     mechanism is monotone. These are sensitivity bounds, not corrected grades.
     """
+    _single_group(key)
     rows = list(grades.values())
     limits = [pass_bounds(g, key[g["run"]]) for g in rows]
     causes = [(c, key[g["run"]]) for g in rows for c in g["causes"]]
@@ -241,6 +247,7 @@ def tokens(key):
                 or row.get("report_status") in ("missing", "reported_error", "incomplete_answer")
             ):
                 raise ValueError("failed or unfinished batch run")
+            grading_feedback.check_link(row, key[code])
             total = row.get("total_tokens")
             if (
                 total is not None
@@ -258,6 +265,7 @@ def tokens(key):
 
 
 def summary(grades, tok, key):
+    coverage = score_bounds(grades, key)
     passed = sum(g["pass"] for g in grades.values())
     by_sc = defaultdict(list)
     for c, g in grades.items():
@@ -280,7 +288,6 @@ def summary(grades, tok, key):
         print(f"  {sid}: {sum(by_sc[sid])}/{len(by_sc[sid])}")
     loc, mech, kinds = defaultdict(lambda: [0, 0]), defaultdict(lambda: [0, 0, 0]), defaultdict(int)
     by_requirement = defaultdict(lambda: defaultdict(int))
-    coverage = score_bounds(grades, key)
     for code, g in grades.items():
         link = key[code]
         for c in g["causes"]:
@@ -329,6 +336,7 @@ def compare(a, b, *, key=None):
     # A grader-specific assignment to a missing legacy reference flag could
     # make each input valid on its own, but not both in the same blind packet.
     shared = key if key is not None else {code: {} for code in a}
+    _single_group(shared)
     try:
         _check_repeats([*a.values(), *b.values()], shared)
     except ValueError as exc:
@@ -366,6 +374,21 @@ def compare(a, b, *, key=None):
     return [f"common runs {len(a)}", counts, *diffs]
 
 
+def _subset(items, group):
+    return {code: items[code] for code in group}
+
+
+def _bounds(grades, groups):
+    if groups.keys() == {grading_feedback.NONE}:
+        return score_bounds(grades, groups[grading_feedback.NONE])
+    return {
+        "feedback_groups": {
+            mode: {**grading_feedback.exposure(group), **score_bounds(_subset(grades, group), group)}
+            for mode, group in groups.items()
+        }
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Check and summarize one or two complete V4 grade files.")
     parser.add_argument("first", type=Path)
@@ -379,11 +402,18 @@ def main(argv=None):
         parser.error("bounds require one grade file at a time")
     try:
         a, key = load(args.first)
+        groups = grading_feedback.groups(key)
         if args.second:
             b, other = load(args.second)
             if key != other:
                 raise ValueError("different blind keys")
-            agreement = compare(a, b, key=key)
+            if len(groups) > 1:
+                # A split must not conceal incompatible grades for the same cause.
+                _check_repeats([*a.values(), *b.values()], key)
+            agreement = {
+                mode: compare(_subset(a, group), _subset(b, group), key=group)
+                for mode, group in groups.items()
+            }
         tok = tokens(key)
     except (OSError, RecursionError, UnicodeError, json.JSONDecodeError):
         parser.error("missing, unreadable or malformed grade file, blind key or batch index")
@@ -391,7 +421,7 @@ def main(argv=None):
         parser.error(str(exc))
 
     if args.bounds_only:
-        print(json.dumps(score_bounds(a, key), sort_keys=True))
+        print(json.dumps(_bounds(a, groups), sort_keys=True))
         return
 
     if not all("packet_id" in k for k in key.values()):
@@ -407,13 +437,19 @@ def main(argv=None):
         f"Answer hashes in {hashed}/{len(key)} keys. Compared between packets only. Answer files are not reopened."
     )
     print("Usage covers final runs.jsonl records only. Earlier attempts and retries are excluded.")
-    print(f"== {args.first.name}")
-    summary(a, tok, key)
-    if args.second:
-        print(f"== {args.second.name}")
-        summary(b, tok, key)
-        print("== agreement")
-        print("\n".join(agreement))
+    for mode, group in sorted(groups.items()):
+        if mode != grading_feedback.NONE or len(groups) > 1:
+            print(f"== feedback group {mode}")
+            if counts := grading_feedback.exposure(group):
+                print(f"Verified hints {counts['verified_hints']} across {counts['runs_with_hints']}/{len(group)} runs.")
+        usage = _subset(tok, group)
+        print(f"== {args.first.name}")
+        summary(_subset(a, group), usage, group)
+        if args.second:
+            print(f"== {args.second.name}")
+            summary(_subset(b, group), usage, group)
+            print("== agreement")
+            print("\n".join(agreement[mode]))
 
 
 if __name__ == "__main__":

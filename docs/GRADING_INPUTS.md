@@ -17,6 +17,15 @@ python scripts/compare_grades.py results/grading/my-learning-review/first.json r
 - `packet_id` 来自盲号映射、答卷、批次记录和判据摘要，便于发现拷错判分文件。它不能验证判分人身份。比对时读取两份本地映射，复查批次索引，避免按评分文件里的任意路径打开答卷。完整答卷字节只在出包时核对。
 - 比较两个复核方案的改对、改错、缺失与弃权时，使用[单独的配对分析](REVIEW_PAIRS.md)。两位判分人的一致性衡量的是判分差异。
 
+## 不同提示实验可以放在同一份盲包里吗
+
+可以。把不同批次的标签用逗号分隔传给 `--tags`。同题的回答仍会一起打乱。只有私有映射新增实验版本和可核实的提示计数，两者都参与 `packet_id`。题面不另加组别字段，回答里如果主动提到工具提示，仍会保留原文。
+
+- 出包时核对实验计划、登记的尝试、索引和答卷。购物车与 EndpointSlice 实验只接受学习题，会复算提示数并核对工具数。日志参数实验只登记模式，不能推断收到了几条提示。没有完整登记计划的实验批次不能补作普通组。旧映射未记实验身份时，如索引含实验标记，需从原批次重新出包。
+- 判分后按开启的模式分开统计成绩、判分一致性和每次通过的用量。开启实验但没有触发提示的调查仍在实验组。只有一组缺用量时，其他组照常统计。所有答卷仍须通过同一套完整性检查，有一条不能核实就不输出任何一组的成绩。
+- `--bounds-only` 对全部未开启提示的批次保留原 JSON 结构。只要包含提示实验，就按 `feedback_groups` 下的模式分别列原有统计。有核实计数的组还提供 `runs_with_hints` 和 `verified_hints`。输出不含盲号、批次、答卷路径或用量。
+- `no-feedback` 仅表示未启用三种工具提示。比较时还需核对题目、重复数、模型、工具和其他开关。组间通过率差本身不能说明提示让模型改对了多少次。
+
 ## 每个原因分别核对机制判定要求
 
 [第四版原规则](../boutique/eval_grades_v4.json)区分两种题目条件。若该原因的现有证据足以确定机制，必须明确答对。若证据不足以区分，满足规则条件的“如实未定”也可以得分。严格通过始终要求所有位置和机制明确答对，且没有多报。是否确实满足“如实未定”的文字要求仍由判分人判断。
@@ -75,5 +84,5 @@ python -B -I -S scripts/grading_rule_controls.py --out $out
 未登记计划时只核对实际可见的题和重复范围。缺少原始计划遍数时，无法判断是否还有从未启动的尾部轮次。接管旧记录后会注明可核实的下限。完全没有登记记录的旧批次也无法验证出包之前是否发生过同名替换。
 
 ~~~sh
-python -m pytest -q tests/test_batch_plan.py tests/test_make_grading_packet.py tests/test_compare_grades.py tests/test_grading_contract.py tests/test_grading_decidability.py tests/test_grading_rule_controls.py tests/test_grading_joint.py
+python -m pytest -q tests/test_feedback_grading_groups.py tests/test_feedback_grading_packet.py tests/test_batch_plan.py tests/test_make_grading_packet.py tests/test_compare_grades.py tests/test_grading_contract.py tests/test_grading_decidability.py tests/test_grading_rule_controls.py tests/test_grading_joint.py
 ~~~

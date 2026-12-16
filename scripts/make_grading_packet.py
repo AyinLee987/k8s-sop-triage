@@ -19,7 +19,7 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from triage import holmes_io
+from triage import grading_feedback, holmes_io
 from triage.batch_journal import Journal
 from triage.grading import check_coverage, digest, packet_id, question
 
@@ -91,7 +91,7 @@ def _status(data):
         raise ValueError("failed or unfinished pilot")
 
 
-def _answer(path):
+def _answer(path, row, scenario):
     payload = _regular(path)
     data = holmes_io.parse_object(payload)
     _status(data)
@@ -105,7 +105,7 @@ def _answer(path):
         raise ValueError("explicit failure in report")
     if re.search(r"<<<回答(?:开始|结束)", text):
         raise ValueError("ambiguous answer delimiter")
-    return text, sha256(payload).hexdigest()
+    return text, sha256(payload).hexdigest(), grading_feedback.check_answer(data, row, scenario)
 
 
 def _batch(tag, keys):
@@ -138,14 +138,14 @@ def _batch(tag, keys):
     known = check_coverage(folder, rows)
     # Read only from canonical, unlinked paths. Journal inspection then verifies
     # the same published answers, including the receipt hashes when available.
-    payloads = {name: _answer(folder / name) for name in answers}
+    payloads = {name: _answer(folder / name, row, keys[row["scenario"]]) for name, row in answers.items()}
     journal.inspect(rows)  # Also accepts historical rows without dispatch tickets.
     for name, row in answers.items():
-        text, answer_hash = payloads[name]
+        text, answer_hash, feedback = payloads[name]
         yield row["scenario"], {
             "tag": tag, "repeat": row["repeat"], "cluster": row.get("cluster"),
             "answer_file": row["answer_file"], "answer_sha256": answer_hash, "text": text,
-            "plan_known": known, "index_sha256": digest(row),
+            "plan_known": known, "index_sha256": digest(row), "feedback": feedback,
         }
 
 
@@ -173,6 +173,7 @@ def _build(args):
             code = f"{sid}-{_letters(number)}"
             blind_key[code] = {k: run[k] for k in ("tag", "repeat", "cluster", "answer_file", "answer_sha256",
                                                         "plan_known", "index_sha256")}
+            blind_key[code].update(run["feedback"])
             blind_key[code]["cause_ids"] = ids
             blind_key[code]["cause_decidable"] = flags
             blocks.append(f"<<<回答开始 {code}>>>\n{run['text'].strip()}\n<<<回答结束 {code}>>>")

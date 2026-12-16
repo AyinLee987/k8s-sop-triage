@@ -4,6 +4,7 @@ import json
 import re
 from hashlib import sha256
 
+from triage import grading_feedback
 from triage.holmes_io import parse_object, read_response
 
 FATES = ("找到", "机制没定", "位置没定", "漏掉", "判给别处")
@@ -157,6 +158,7 @@ def check_coverage(folder, rows):
             raise ValueError("linked batch journal")
     if any(directory.glob("ready-*.json")):
         raise ValueError("pending publication")
+    plan = {}
     ids, shards, known = [], None, False
     repeats = max(rep for _, rep in jobs)
     if manifest.exists():
@@ -195,6 +197,7 @@ def check_coverage(folder, rows):
         or any(not 1 <= rep <= repeats for _, rep in jobs)
     ):
         raise ValueError("incomplete repeat coverage")
+    grading_feedback.check_plan(plan, rows, known)
     _parts(folder, rows, ids, shards)
     return known
 
@@ -212,7 +215,8 @@ def packet_id(key):
 def check_packet(data, key):
     """A sealed mapping needs a matching grader receipt, including when copied into another folder."""
     if not any(
-        set(row) & {"packet_id", "index_sha256", "reference_sha256", "plan_known", "cause_decidable"} for row in key.values()
+        set(row) & {"packet_id", "index_sha256", "reference_sha256", "plan_known", "cause_decidable", *grading_feedback.FIELDS}
+        for row in key.values()
     ):
         if isinstance(data, dict) and "packet_id" in data:
             raise ValueError("grade returned for a different packet format")
