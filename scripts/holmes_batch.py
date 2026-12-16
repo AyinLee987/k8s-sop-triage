@@ -40,6 +40,7 @@ from triage import (
     experiment_identity,
     holmes_io,
     log_precision,
+    pilot_status,
     traffic_scope,
 )
 from triage.batch_journal import Journal
@@ -336,6 +337,8 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
         proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2400, check=False)
         rec["exit"] = proc.returncode
         failure = "pilot_exit" if proc.returncode else None
+        if stage := pilot_status.stage(proc.returncode):
+            rec[pilot_status.FIELD] = stage
     except subprocess.TimeoutExpired:
         # A pilot can write a result and then time out during reset. Account for it, never grade it.
         failure = "pilot_timeout"
@@ -454,6 +457,11 @@ def _usage_lines(runs, journal):
                       or r.get("state") in ("failed", "reserved"))
         subtotal = sum(r["total_tokens"] for r in known) if known else ("unknown" if rows else "-")
         lines.append(f"| {label} | {len(rows)} | {subtotal} | {len(rows) - len(known)} | {partial} |")
+    stages = [record[pilot_status.FIELD] for record in receipts if pilot_status.FIELD in record]
+    if stages:
+        lines += ["", "| Recorded environment failures | Attempts |", "| --- | ---: |"]
+        lines += [f"| {stage} | {stages.count(stage)} |" for stage in pilot_status.CODES if stage in stages]
+        lines += ["", "Counts include failed attempts before a retry. Older records without a stage are omitted."]
     return lines + ["", ("Verified ready results count as successful. Subtotals include recorded failures "
                          "before retries and partial counters. Missing counters are excluded. "
                          "Check provider records for actual charges.")]

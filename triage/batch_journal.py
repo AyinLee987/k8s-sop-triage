@@ -11,6 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
+from . import pilot_status
 from .holmes_io import (
     parse_object,
     problem,
@@ -129,6 +130,7 @@ class Journal:
         ):
             raise SystemExit("missing or unexpected dispatch receipts; reconcile before continuing")
         for ticket, record in records.items():
+            pilot_status.validate(record, receipt=True)
             identity = [record["scenario"], record["repeat"], record["cluster"]]
             if identity != config["tickets"][ticket] or record["state"] not in {
                 "reserved",
@@ -192,7 +194,9 @@ class Journal:
                 digest = old["sha256"]
             else:
                 rec = records.get(ticket)
-                if not rec or any(rec[k] != row[k] for k in ("scenario", "repeat", "cluster")):
+                if not rec or not pilot_status.matches(row, rec) or any(
+                    rec[k] != row[k] for k in ("scenario", "repeat", "cluster")
+                ):
                     raise SystemExit("result does not match its dispatch receipt")
                 if row.get("error"):
                     # A crash while recording a failure can leave the receipt reserved.
@@ -255,7 +259,9 @@ class Journal:
                 adopted.append(row)
                 continue
             receipt = records[ticket]
-            if ticket in indexed or any(receipt[k] != row[k] for k in ("scenario", "repeat", "cluster")):
+            if ticket in indexed or not pilot_status.matches(row, receipt) or any(
+                receipt[k] != row[k] for k in ("scenario", "repeat", "cluster")
+            ):
                 raise ValueError("ambiguous usage row")
             indexed.add(ticket)
             if receipt["state"] == "reserved":
@@ -430,6 +436,7 @@ class Journal:
             not isinstance(key[0], str) or type(key[1]) is not int or key[1] < 1
             or (mine is not None and key not in mine)
             or row.get("shard", "1/1") != f"{owner[1]}/{shards}"
+            or pilot_status.FIELD in row
             or reported_error(row.get("error"))
             or type(row.get("exit", 0)) is not int or row.get("exit", 0) != 0
             or not isinstance(row.get("answer_file"), str)
@@ -499,6 +506,8 @@ class Journal:
             exit=row.get("exit"),
             total_tokens=row.get("total_tokens"),
         )
+        if stage := pilot_status.validate(row):
+            record[pilot_status.FIELD] = stage
         if not row.get("error"):
             if not answer_hash:
                 raise ValueError("missing successful answer digest")

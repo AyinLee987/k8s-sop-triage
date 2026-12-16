@@ -22,11 +22,18 @@ from triage import (  # noqa: E402
     coach_experiment,
     holmes_io,
     log_precision,
+    pilot_status,
     remediate,
     traffic_scope,
 )
 from triage.kube import KubectlRunner  # noqa: E402
-from triage.lifecycle import StepLog, load_noises, load_scenarios, make_lifecycle  # noqa: E402
+from triage.lifecycle import (  # noqa: E402
+    EnvironmentError_,
+    StepLog,
+    load_noises,
+    load_scenarios,
+    make_lifecycle,
+)
 from triage.runner import cfg, load_dotenv, path_cfg  # noqa: E402
 
 HOLMES = os.environ.get("HOLMES_BIN", "holmes")
@@ -147,6 +154,19 @@ def build_prompt(sc: dict, ns: str, frame: str, first_obs: dict | None, version:
         return head + "请排查根因。"
     return (head + f"监控看到的用户侧情况：{remediate.describe(first_obs)}\n\n"
             f"请排查根因。你只有只读权限；这次只需要定位原因，不需要提出或执行修复。\n\n{FORMAT}")
+
+
+class _EnvironmentFailure(EnvironmentError_):
+    def __init__(self, stage, error):
+        super().__init__(str(error))
+        self.stage = stage
+
+
+def _phase(stage, operation, *args):
+    try:
+        return operation(*args)
+    except EnvironmentError_ as exc:
+        raise _EnvironmentFailure(stage, exc) from exc
 
 
 def main() -> int:
@@ -295,16 +315,16 @@ def main() -> int:
         env["METRICS_TOKEN_FILE"] = token_file
     else:
         env.pop("METRICS_TOKEN_FILE", None)   # without the flag the agent's tools cannot reach the kubelet
-    lc.verify_healthy(log)
+    _phase("health", lc.verify_healthy, log)
     try:
-        lc.inject(sc, log, noises)
+        _phase("injection", lc.inject, sc, log, noises)
     except Exception:
-        lc.reset(sc, log, noises)  # never leave noise or a half-applied fault behind
+        _phase("reset", lc.reset, sc, log, noises)  # never leave noise or a half-applied fault behind
         raise
     started = time.monotonic()
     sample = counts = None
     try:
-        lc.confirm(sc, log)
+        _phase("confirmation", lc.confirm, sc, log)
         first_obs = None
         if sc.get("app") == "boutique":
             if delay:
@@ -383,11 +403,11 @@ def main() -> int:
         if data.get("error"):
             print("Cannot verify coach feedback. Check the saved attempt before retrying.", file=sys.stderr)
             return 1
-        print(data["result"][-6000:])
     finally:
         elapsed = time.monotonic() - started
-        lc.reset(sc, log, noises)
+        _phase("reset", lc.reset, sc, log, noises)
         print(f"diagnosis wall time {elapsed:.0f}s")
+    print(data["result"][-6000:])
     if args.sample_dir is not None:
         # A failed reset step can be logged even when the final health check passes.
         # The optional summary must never turn a saved answer into a retry.
@@ -404,5 +424,13 @@ def main() -> int:
     return 0
 
 
+def cli() -> int:
+    try:
+        return main()
+    except _EnvironmentFailure as exc:
+        print(f"Environment check failed during {exc.stage}. Verify cluster state and usage.", file=sys.stderr)
+        return pilot_status.CODES[exc.stage]
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli())
