@@ -180,7 +180,7 @@ func (q *quoteTrace) connect(t *testing.T, target string, server *grpc.Server) *
 	return conn
 }
 
-func quoteTrial(t *testing.T, name, wantError string, wantRPCs []quoteRPC) quoteResult {
+func quoteTrial(t *testing.T, name, wantError string, wantRPCs []quoteRPC, hooks ...logrus.Hook) quoteResult {
 	t.Helper()
 	f := &quoteFixture{name: name}
 	server := grpc.NewServer(grpc.UnaryInterceptor(f.intercept))
@@ -192,7 +192,7 @@ func quoteTrial(t *testing.T, name, wantError string, wantRPCs []quoteRPC) quote
 	q := &quoteTrace{row: quoteResult{Case: name}}
 	conn := q.connect(t, "quote", server)
 	defer conn.Close()
-	q.request(t, conn, conn, wantError, wantRPCs)
+	q.request(t, conn, conn, wantError, wantRPCs, hooks...)
 
 	// Distinguish an unattempted quote from a request stopped before the business method.
 	admitted, handled := f.admitted.Load(), f.handled.Load()
@@ -204,7 +204,7 @@ func quoteTrial(t *testing.T, name, wantError string, wantRPCs []quoteRPC) quote
 	return q.row
 }
 
-func (q *quoteTrace) request(t *testing.T, conn, shipping *grpc.ClientConn, wantError string, wantRPCs []quoteRPC) {
+func (q *quoteTrace) request(t *testing.T, conn, shipping *grpc.ClientConn, wantError string, wantRPCs []quoteRPC, hooks ...logrus.Hook) {
 	t.Helper()
 	fe := frontendServer{currencySvcConn: conn, cartSvcConn: conn, recommendationSvcConn: conn, shippingSvcConn: shipping}
 	router := mux.NewRouter()
@@ -213,6 +213,9 @@ func (q *quoteTrace) request(t *testing.T, conn, shipping *grpc.ClientConn, want
 	log.SetLevel(logrus.DebugLevel)
 	log.SetOutput(io.Discard)
 	log.AddHook(q)
+	for _, hook := range hooks {
+		log.AddHook(hook)
+	}
 	handler := ensureSessionID(&logHandler{log: log, next: router})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -304,7 +307,7 @@ type quoteRouteResult struct {
 	RPCs        []quoteRPC `json:"rpcs"`
 }
 
-func quoteRouteTrial(t *testing.T, name string) quoteRouteResult {
+func quoteRouteTrial(t *testing.T, name string, hooks ...logrus.Hook) quoteRouteResult {
 	t.Helper()
 	f := &quoteFixture{name: "route_" + name}
 	q := &quoteTrace{row: quoteResult{Case: name}}
@@ -379,7 +382,7 @@ func quoteRouteTrial(t *testing.T, name string) quoteRouteResult {
 		}
 		want = append(want, quoteRPC{path.Base(method), code.String()})
 	}
-	q.request(t, conn, shipping, failure, want)
+	q.request(t, conn, shipping, failure, want, hooks...)
 	if !slices.Equal(q.methods, methods) || q.row.Warning {
 		t.Fatalf("unexpected client methods or warning in %s", name)
 	}
