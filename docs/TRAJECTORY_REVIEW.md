@@ -96,6 +96,7 @@ python -B -I -S scripts/trajectory_review.py results/holmes_batch/v4-learn-S0 --
 - `local/cart.md` 说明[只有加购入口却给出耗时](CART_DELAY.md)的证据缺口，同时列出能核对的前端计时和建议补查的范围。
 - `local/payment.md` 在下单和支付两侧日志上[遍历可能的固定时钟偏差](PAYMENT_WINDOW.md)。并列配法或只能移动时钟才能达到最多配对时，跳过延迟估算。
 - `local/clocks.md` 按[最终报告里的完整时刻](CLOCK_EVIDENCE.md)回查服务和日志行，优先列出未找到同精度候选、或所在行的事件与前文提示不同的引用。
+- 准备批次时加 `--log-handoff`，在 [日志交接表](LOG_HANDOFF.md) 中逐次查看筛选前、可展示、已展示和省略的行数。先看 `local/log_handoff.md`，按记录进入报告。单份计数另存于 `local/<ticket>/log_handoff.json`。压缩过的轨迹或声明轮数不一致时跳过。匿名题包、原有建议和队列保持不变。
 - 准备批次时加 `--frontend-clock`，可在 `local/frontend_clock.md` 按轨迹跳转到同一前端回包内的下单与首页请求。每对列出首次可见轮、回包编号、首尾行号、省略行数和两段请求的间隔或重叠长度。只看有完整首尾的两笔，不要求同一访问者。若能与货币服务引文举例的行号对应，另标“引文对照”。报告中的泛指不能自动绑定这对请求。每张表另存于 `local/<ticket>/frontend_clock.json`。使用[严格时间窗口](CURRENCY_PAUSE.md)，不支持扩展模式。压缩、回包夹带请求、明示的进程或容器身份不一致等情况会跳过相关比较。日志没有实例标识时，只能确认同页、同 Pod 名的时间记录，无法排除进程重启。没有结果时不生成该索引。匿名包、默认修订和队列均不变。
 - `local/currency.md` 对照[首页、下单与两类货币日志](CURRENCY_PAUSE.md)。区分同一前端的先后关系与跨服务的时刻候选。
 - `local/recommendation.md` 核对[打印列表后至少还需等待的商品请求数](RECOMMENDATION_DELAY.md)。需同时说明时钟偏移和允许缺失的列表数。

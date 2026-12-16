@@ -79,6 +79,9 @@ def _inspect(raw, trace):
     events = log_pages.reviewed_events(raw, trace, params, conflicts=conflicts, allow_abstain=True)
     if not events:
         return None
+    for key, expected in (("num_compactions", 0), ("num_llm_calls", trace["turns"])):
+        if key in raw and (not holmes_io.valid_counter(raw[key]) or raw[key] != expected):
+            return None
     requests, replies = holmes_io.completed_tools(holmes_io.evidence_history(raw))
     rows = []
     for event in events:
@@ -161,3 +164,29 @@ def markdown(report):
     return "\n".join(
         [*lines, "", "如需补查，先确认是否保留了当时的输入。重新读取时，日志和时间窗都可能已变化。", ""]
     )
+
+
+def batch(entries):
+    """Index investigations, not pooled logs. Each local review retains the per-call detail."""
+    lines = [
+        "| 记录 | 查询 | 省略行的页 | 仅筛选减少 | 多容器页 | 空页 | 工具错误 | 未核实 |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    totals = Counter()
+    keys = ("calls", "omitted", "selection_only", "mixed", "empty", "error", "unverified")
+
+    def show(title, data):
+        return "| " + title + " | " + " | ".join(str(data[k]) for k in keys) + " |"
+
+    for name, (ticket, note) in sorted(entries.items()):
+        counts = summary(note)
+        totals.update(counts)
+        lines.append(show(f"[{name}]({ticket}/review.md)", counts))
+    lines.extend(
+        [show("总计", totals), "", "多容器页可与其他列重叠。仅筛选减少指行数减少，但筛选后全部展示。", ""]
+    )
+    for name, (ticket, note) in sorted(entries.items()):
+        lines.extend(
+            [f"## [{name}]({ticket}/review.md)", "", markdown(note).replace("## 日志交接", "### 日志交接", 1)]
+        )
+    return "\n".join(lines)

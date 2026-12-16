@@ -1,5 +1,17 @@
 # 接手报告后，只有一次机会展开日志
 
+## 在本地生成
+
+从仓库根目录运行以下命令。输出使用新目录。只在新生成的本地材料中显示计数，默认模式不变。
+
+~~~powershell
+$review = Join-Path $env:TEMP ("log-handoff-" + [guid]::NewGuid())
+python -I -S scripts/trajectory_review.py results/holmes_batch/v4-learn-S0 --out $review --log-handoff
+Get-Content -Encoding UTF8 (Join-Path $review 'local/log_handoff.md')
+~~~
+
+批次首页按记录列出查询数、哪些页有省略、哪些只因筛选减少，以及多容器、空页和错误等数量。下方按首次可见轮排列，每张表里的目标号只在该调查中有意义。点击记录名可看本地报告。报告可能含私有内容，只分享专门生成的匿名题包。没有可列出的调查时不生成索引。通过 `--batch` 合并回复时不接受这个准备选项。
+
 ## 先冻结的问题
 
 接手人要在两个服务的原始批次中找出级别为 ERROR 的行。每个服务先展示末两行，最多展开一个服务在当时保留的所有较早行。每次展开按一次操作计价，读取字节数可能不同。不能重查现场。选择提交后，所有读者都能看到两边的总行数及可用的补查内容。保留期已过的批次无法展开。
