@@ -44,7 +44,12 @@ def _run_fixture(source: Path, name: str):
             "go loadDeploymentDetails()",
             "deploymentDetailsMap = map[string]string{}",
         )
-        filename = "catalog_path_test.go" if name == "TestCatalogPath" else "product_route_test.go"
+        filename = {
+            "TestCatalogPath": "catalog_path_test.go",
+            "TestProductRoute": "product_route_test.go",
+            "TestProductCapture": "product_route_test.go",
+            "TestCartBoundary": "cart_boundary_test.go",
+        }[name]
         test = Path(__file__).resolve().with_name("overlay") / filename
         overlay = root / "overlay.json"
         overlay.write_text(json.dumps({"Replace": {str(frontend / test.name): str(test)}}), encoding="utf-8")
