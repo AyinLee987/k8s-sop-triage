@@ -682,6 +682,14 @@ def review(record):
                     ),
                     None,
                 )
+    # Reopening is service-wide but replaces just one exclusion. A second
+    # claim on the same service (even a specific Pod) needs joint review.
+    service_claims = Counter(
+        svc
+        for section in ("root_causes", "not_causes")
+        for item in (report or {}).get(section, [])
+        for svc in object_services(item["object"])
+    )
     for section in ("root_causes", "not_causes"):
         for index, value in enumerate((report or {}).get(section, [])):
             claim = _claim(section, index, value)
@@ -730,6 +738,7 @@ def review(record):
                         relevant = any(svc in g["possible_dependencies"] for g in gaps)
                         unsupported = (
                             relevant
+                            and service_claims[svc] == 1
                             and any(_direct_wait(item) for item in report["unexplained"])
                             and _log_only_exclusion(value, claim["services"])
                             and len(attempts) == len(scoped)
