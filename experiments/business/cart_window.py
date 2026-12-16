@@ -74,7 +74,7 @@ def _clock(span_ns, elapsed_ms):
         raise ValueError("inconsistent frontend clocks")
 
 
-def _front(rows, sessions):
+def _front(rows, sessions, *, on_window=None):
     """Verify exactly two interleaved HTTP requests. Do not expose identifiers or exception text."""
     expected = (
         ["request started", "view user cart", "request error", "request complete"],
@@ -131,6 +131,8 @@ def _front(rows, sessions):
     if not times[0][0] <= times[1][0] <= timestamp_ns(groups[0][2]["timestamp"]) <= times[0][1]:
         raise ValueError("not overlapping")
     window = [r for r in rows if timestamp_ns(r["timestamp"]) >= fixed]
+    if on_window is not None:
+        on_window(fixed, tuple(window))
     offsets = [end - times[1][0] for _, end, _ in times]
     return {
         "get_ms": times[0][2],
@@ -188,7 +190,7 @@ def _paired(port, control, users, arm):
     return result
 
 
-def _sample(port, control, events, arm, used):
+def _sample(port, control, events, arm, used, *, on_window=None):
     users = tuple(prefix + str(uuid.uuid4())[8:] for prefix in ("b05e0031", "b05e0032"))
     front = events.parent / "front.log"
     start = events.stat().st_size if events.exists() else 0
@@ -204,7 +206,7 @@ def _sample(port, control, events, arm, used):
         if time.monotonic() > deadline:
             raise RuntimeError("missing completion")
         time.sleep(0.01)
-    http = _front(raw, users)
+    http = _front(raw, users, on_window=on_window)
     if [cart_race._cart(port, u) for u in users] != [0, 2]:
         raise ValueError("incorrect final cart contents")
     sessions = _rpc(post_order._rows(events, start))
@@ -214,7 +216,7 @@ def _sample(port, control, events, arm, used):
     return {"arm": arm, "http": http, "cache_us": timing}
 
 
-def capture(source, repeats):
+def capture(source, repeats, *, on_window=None):
     if type(repeats) is not int or not 1 <= repeats <= 20:
         raise ValueError("expected one through twenty pairs")
     with TemporaryDirectory(prefix="boutique-window-") as folder:
@@ -233,7 +235,7 @@ def capture(source, repeats):
             start = secrets.randbelow(2)
             for i in range(repeats + 1):
                 order = ARMS if (i + start) % 2 else ARMS[::-1]
-                pairs.append([_sample(port, control, events, arm, used) for arm in order])
+                pairs.append([_sample(port, control, events, arm, used, on_window=on_window) for arm in order])
     return {
         "version": 1,
         "revision": upstream.REVISION,
