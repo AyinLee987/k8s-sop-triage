@@ -31,7 +31,10 @@ class Element {
   append(...items){ this.children.push(...items); }
   add(item){ this.append(item); }
   replaceChildren(...items){ this.children=items; }
-  setAttribute(){}
+  setAttribute(key,v){this[key]=v}
+  querySelector(css){return this.children.find(e=>'[data-call="'+e["data-call"]+'"]'===css)}
+  focus(){document.activeElement=this}
+  scrollIntoView(){}
   querySelectorAll(){ return this.children; }
 }
 class Option { constructor(text,value){ this.text=text; this.value=value; } }
@@ -63,26 +66,31 @@ console.log(JSON.stringify({
 """
 
 
-@pytest.mark.parametrize("reverse", [False, True])
-def test_retry_navigation_follows_the_original_call(monkeypatch, reverse):
+def run_page(html, check, fragment=""):
     node = shutil.which("node")
     if not node:
         pytest.skip("requires Node for the timeline script")
-    raw = retry_record(reverse)
-    monkeypatch.setattr(timeline, "sources", lambda source: [Path("synthetic")])
-    monkeypatch.setattr(timeline, "read_response", lambda path: raw)
-    html = timeline.render(timeline.collect(None, include_queries=True))
     data = html.split('id="data">')[1].split("</script>")[0]
     script = html.split("<script>")[1].split("</script>")[0]
     setup = f'document.getElementById("data").textContent={json.dumps(data)};\n'
+    setup += f"location.hash={json.dumps(fragment)};\n"
     output = subprocess.run(
         [node, "-"],
-        input=(_DOM + setup + script + _CHECK).encode(),
+        input=(_DOM + setup + script + check).encode(),
         capture_output=True,
         timeout=10,
         check=True,
     )
-    screen = json.loads(output.stdout)
+    return json.loads(output.stdout)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_retry_navigation_follows_the_original_call(monkeypatch, reverse):
+    raw = retry_record(reverse)
+    monkeypatch.setattr(timeline, "sources", lambda source: [Path("synthetic")])
+    monkeypatch.setattr(timeline, "read_response", lambda path: raw)
+    html = timeline.render(timeline.collect(None, include_queries=True))
+    screen = run_page(html, _CHECK)
     original, retry = (2, 1) if reverse else (1, 2)
     assert screen["first"] == screen["turn"] == 1
     assert "第 1 轮" in screen["back"]
