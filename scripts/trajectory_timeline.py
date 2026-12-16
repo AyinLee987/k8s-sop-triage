@@ -56,7 +56,7 @@ def _coach(raw, row):
                 row.setdefault("coach_dropped", {})[str(info["call"])] = dropped
 
 
-def collect(src, *, include_audit=False, include_queries=False, include_coach=False):
+def collect(src, *, include_audit=False, include_queries=False, include_coach=False, include_dispatch=False):
     rows = []
     for file in sources(src):
         raw = read_response(file)
@@ -81,6 +81,10 @@ def collect(src, *, include_audit=False, include_queries=False, include_coach=Fa
         row["replay"] = turn_replay.project(raw, trace)
         if include_coach:
             _coach(raw, row)
+        if include_dispatch:
+            from scripts import timeline_dispatch
+
+            row["dispatch"] = timeline_dispatch.project(raw, row["replay"])
         if not include_queries:
             for event in row["replay"].get("events", ()):
                 for key in (
@@ -118,6 +122,8 @@ def collect(src, *, include_audit=False, include_queries=False, include_coach=Fa
     result = {"runs": rows, "guide": guide, "audit": include_audit}
     if include_coach:
         result["coach"] = True
+    if include_dispatch:
+        result["dispatch"] = True
     if include_queries:
         result["queries"] = True
         guide["query_compare"] = (
@@ -138,6 +144,9 @@ def render(data):
     if data.get("coach"):
         script = TEMPLATE.with_name("timeline_coach.js").read_text(encoding="utf-8")
         draw = "  coach.draw();\n"
+    if data.get("dispatch"):
+        script += TEMPLATE.with_name("timeline_dispatch.js").read_text(encoding="utf-8")
+        draw += "  dispatchChecks.draw();\n"
     conflicts = data.get("queries") and any(
         event.get(key, {}).get("selector_conflicts")
         for row in data.get("runs", ())
@@ -162,10 +171,13 @@ def render(data):
     return page.replace(MARKER, payload.replace("<", r"\u003c"))
 
 
-def build(src, out, *, include_audit=False, include_queries=False, include_coach=False):
+def build(src, out, *, include_audit=False, include_queries=False, include_coach=False, include_dispatch=False):
     if out.suffix.lower() != ".html":
         raise ValueError("expected an HTML destination")
-    data = collect(src, include_audit=include_audit, include_queries=include_queries, include_coach=include_coach)
+    data = collect(
+        src, include_audit=include_audit, include_queries=include_queries,
+        include_coach=include_coach, include_dispatch=include_dispatch,
+    )
     html = render(data)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("x", encoding="utf-8", newline="\n") as f:
@@ -190,14 +202,17 @@ def main():
     parser.add_argument(
         "--tool-coach", action="store_true", help="show local tool advice at the first eligible decision"
     )
+    parser.add_argument(
+        "--dispatch-review", action="store_true", help="compare pending requests with their original replies"
+    )
     args = parser.parse_args()
     try:
         summary = build(
             args.source, args.out, include_audit=args.monitor_audit,
-            include_queries=args.query_review, include_coach=args.tool_coach,
+            include_queries=args.query_review, include_coach=args.tool_coach, include_dispatch=args.dispatch_review,
         )
         print(json.dumps(summary))
-    except (TypeError, ValueError, OSError, RecursionError) as exc:
+    except (TypeError, ValueError, OSError, RecursionError, KeyError, IndexError, AttributeError, OverflowError) as exc:
         parser.exit(2, f"Could not build timeline ({type(exc).__name__}). Check inputs and use a fresh path.\n")
 
 
