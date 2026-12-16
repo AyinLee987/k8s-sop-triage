@@ -12,13 +12,14 @@ from collections import Counter
 from itertools import combinations
 from pathlib import Path
 from statistics import mean
+from unicodedata import normalize
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.review_worker import prompt
 from scripts.trajectory_draft import verified_previews
 from scripts.trajectory_review import write
-from triage import tool_localization
+from triage import claim_focus, tool_localization
 from triage.holmes_io import read_response
 from triage.reviewer import candidate, digest, packet, propose, recover_reply
 from triage.trajectory import parse_report, review
@@ -122,6 +123,46 @@ def _wording_view(raw, preview):
     return view
 
 
+def _scope_view(raw, preview):
+    """Try a different classification on a fresh display copy. Never grant an edit to a worker."""
+    if not preview:
+        return None
+    require(preview["record_digest"] == digest(raw))
+    focus = claim_focus.project(raw)
+    if focus["state"] != "separated":
+        return None
+    failure = focus["failure"]
+    view = _view(parse_report(raw), explanations=True)
+    roots = view["root_causes"]
+    if len(roots) != 2 or [r.get("role") for r in roots] != ["primary", "secondary"]:
+        return None
+    if failure["claim"] != "root_causes.1" or failure["field"] != "root_causes.1.explains":
+        return None
+    edits = [e for e in preview["fields"] if e["field"] == failure["field"]]
+    if len(edits) != 1 or edits[0]["before"] != roots[-1].get("explains"):
+        return None
+
+    roots.pop()
+    # A remaining reference to the original numbering would be misleading.
+    reference = (
+        r"(?:根因|原因)\s*#?\s*[二2]|第\s*[二2]\s*(?:项|(?:[个条种]\s*)?(?:根因|原因))|次要根因"
+        r"|root_causes\s*[.\[]|(?:root\s+)?cause\s*#?\s*2"
+    )
+    for text in (view.get("explanation", ""), *view["unexplained"], *roots[0].values(),
+                 *(value for item in view["not_causes"] for value in item.values())):
+        if re.search(reference, normalize("NFKC", text), re.IGNORECASE):
+            return None
+    note = (
+        f"前端日志中有 {failure['count']} 笔 {failure['method']} {failure['path']} 返回 500。"
+        f"报告提到的 {failure['reported_service']} 是否涉及这些失败、是否影响慢下单，仍待核实。"
+    )
+    if note in view["unexplained"]:
+        return None
+    view["unexplained"].append(note)
+    require(parse_report({"answer": view}) is not None)
+    return view
+
+
 def _register(arm, view, row, codes, answers, alias, include_reports):
     signature = digest(view)
     code = codes.setdefault(signature, _id())
@@ -131,12 +172,15 @@ def _register(arm, view, row, codes, answers, alias, include_reports):
 
 
 def prepare(
-    batch, out, *, reconciled=None, receipts=None, source=None, tool_evidence=False, wording=False, sample_dir=None
+    batch, out, *, reconciled=None, receipts=None, source=None, tool_evidence=False, wording=False,
+    scope_trial=False, sample_dir=None
 ):
     require(type(tool_evidence) is bool and (not tool_evidence or source is not None))
     require(type(wording) is bool and (not wording or source is not None))
-    require(wording or sample_dir is None)
-    if wording:
+    require(type(scope_trial) is bool and (not scope_trial or source is not None))
+    expanded = wording or scope_trial
+    require(expanded or sample_dir is None)
+    if expanded:
         index, previews = verified_previews(source, batch, sample_dir=sample_dir)
     else:
         index = read_response(batch / "local/index.json")
@@ -144,6 +188,7 @@ def prepare(
     reconciled, receipts = reconciled or {}, receipts or {}
     require("baseline" not in reconciled and receipts.keys() <= reconciled.keys())
     require(not wording or "wording" not in reconciled)
+    require(not scope_trial or "scope_trial" not in reconciled)
     require(all(re.fullmatch("[a-z][a-z0-9_-]{0,31}", name) for name in reconciled))
     arms = {name: _read_dir(folder, index) for name, folder in reconciled.items()}
     requests = {name: _read_dir(folder, index, receipts=True) for name, folder in receipts.items()}
@@ -178,7 +223,7 @@ def prepare(
         if not blocked:
             original = row["original"] = _id()
             if source is not None:
-                view = _view(parse_report(raw), explanations=wording)
+                view = _view(parse_report(raw), explanations=expanded)
                 codes[digest(view)] = original
                 answers[original] = {"question": alias, "report": view}
         folder = batch / "local" / ticket
@@ -206,25 +251,31 @@ def prepare(
             elif not changed:
                 arm.update(state="unchanged", code=original)
             else:
-                view = _view(item["suggested_answer"], explanations=wording)
+                view = _view(item["suggested_answer"], explanations=expanded)
                 _register(arm, view, row, codes, answers, alias, source is not None)
-        if wording:
-            # This is a separate text comparison. It cannot authorize structural edits by a worker.
+        # Both trials derive independently from the original. Neither can authorize a worker edit.
+        trials = (("wording", wording, _wording_view), ("scope_trial", scope_trial, _scope_view))
+        for name, enabled, project in trials:
+            if not enabled:
+                continue
             preview = previews.get(ticket)
-            arm = row["arms"]["wording"] = {
-                "code": None, "received": True, "request_reserved": False, "proposed": bool(preview),
+            require(not blocked or preview is None)
+            view = project(raw, preview) if preview else None
+            arm = row["arms"][name] = {
+                "code": None, "received": True, "request_reserved": False, "proposed": view is not None,
             }
             if blocked:
-                require(preview is None)
                 arm["state"] = trace["state"]
-            elif preview is None:
+            elif view is None:
                 arm.update(state="unchanged", code=original)
             else:
-                _register(arm, _wording_view(raw, preview), row, codes, answers, alias, True)
+                _register(arm, view, row, codes, answers, alias, True)
                 require(arm["state"] == "changed")
     key = {"version": 2 if tool_evidence else 1, "questions": questions, "runs": rows}
     if wording:
         key["wording"] = {"version": 1, "explanations": True}
+    if scope_trial:
+        key["scope_trial"] = {"version": 1, "explanations": True}
     if source is not None:
         key["answers_digest"] = digest(answers)
     batch_id = digest(key)
@@ -503,7 +554,9 @@ def main(argv=None):
                       help="also compare supported tool errors and optional call labels (requires --source)")
     prep.add_argument("--wording", action="store_true",
                       help="compare revalidated local wording and include explanations in all reports")
-    prep.add_argument("--sample-dir", type=Path, help="original monitor samples for --wording")
+    prep.add_argument("--scope-trial", action="store_true",
+                      help="compare an unresolved observation with a reported secondary cause (requires --source)")
+    prep.add_argument("--sample-dir", type=Path, help="original monitor samples for --wording or --scope-trial")
     prep.add_argument("--reconciled", action="append", default=[], metavar="ARM=DIR")
     prep.add_argument("--receipts", action="append", default=[], metavar="ARM=DIR")
     grade = subs.add_parser("score")
@@ -517,7 +570,7 @@ def main(argv=None):
         if args.command == "prepare":
             result = prepare(args.batch, args.out, reconciled=_named(args.reconciled),
                              receipts=_named(args.receipts), source=args.source, tool_evidence=args.tool_evidence,
-                             wording=args.wording, sample_dir=args.sample_dir)
+                             wording=args.wording, scope_trial=args.scope_trial, sample_dir=args.sample_dir)
         else:
             result = score(args.folder, args.grades, args.out, first_errors=args.first_errors)
             result.pop("by_question")
