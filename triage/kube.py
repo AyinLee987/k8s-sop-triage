@@ -3,8 +3,8 @@ restricted (RBAC read-only) one for the diagnoser. Tests use FakeRunner."""
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 
 @dataclass
@@ -35,7 +35,7 @@ class KubectlRunner:
             cmd += ["--context", self.context]
         cmd += [f"--request-timeout={max(1, int(timeout))}s", *args]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
         except subprocess.TimeoutExpired as exc:  # subprocess.run kills the child on timeout
             return KubeResult(False, _text(exc.stdout), _text(exc.stderr) or "timed out", -1, timed_out=True)
         except FileNotFoundError:
@@ -59,3 +59,15 @@ class FakeRunner:
     def run(self, args: list[str], timeout: float = 30.0) -> KubeResult:
         self.calls.append(list(args))
         return self.handler(list(args))
+
+
+def resource_present(run, kind: str, name: str, *, namespace: str | None = None) -> bool | None:
+    """For a single object, distinguish absence from failed or ambiguous reads."""
+    args = ["-n", namespace] if namespace else []
+    result = run([*args, "get", kind, name, "--ignore-not-found", "-o", "name"], 20)
+    if not result.ok or result.timed_out:
+        return None
+    found = result.stdout.strip()
+    if not found:
+        return False
+    return True if found == f"{kind}/{name}" else None

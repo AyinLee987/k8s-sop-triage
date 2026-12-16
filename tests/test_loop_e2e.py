@@ -41,7 +41,7 @@ class Sim:
     def run(self, args, timeout=30.0):
         a = [str(x) for x in args]; self.calls.append(" ".join(a)); j = " ".join(a)
         ok = lambda out="": KubeResult(True, out)
-        if "infra-tools" in a and "get" in a: return ok("x") if self.injector else KubeResult(False, "", "NotFound", 1)
+        if "infra-tools" in a and "get" in a: return ok("pod/net-injector" if self.injector else "")
         if "apply" in a: self.injector = True; return ok()
         if "infra-tools" in a and "delete" in a: self.injector = False; return ok()
         if "infra-tools" in a and "logs" in a: return ok("netem applied: 1\n")

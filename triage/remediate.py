@@ -20,6 +20,7 @@ from triage import card_refusal, holmes_io, observation_stats, traffic_scope
 from triage.boutique import BOUTIQUE_DEPLOYMENTS
 from triage.frontend_events import ambiguous_ids, app_source
 from triage.holmes_io import parse_object
+from triage.kube import resource_present
 from triage.log_time import timestamp_ns
 from triage.observation_stats import (
     CHECKOUT_P50_LIMIT_MS,
@@ -551,10 +552,17 @@ def restore_to(lc, target: dict) -> list[str]:
 def recover(lc) -> list[str]:
     """Clean up after a run that was killed before its own reset (Ctrl+C, a closed terminal): remove the fault injector,
     put every Service and Deployment back to the release manifest, wait for the rollouts. Safe to call on a clean namespace."""
+    from triage.lifecycle import EnvironmentError_
+
     done = []
-    if lc._run(["-n", "infra-tools", "get", "pod", "net-injector"], 20).ok:
+    present = resource_present(lc._run, "pod", "net-injector", namespace="infra-tools")
+    if present is None:
+        raise EnvironmentError_("cannot inspect net-injector before recovery")
+    if present:
         res = lc._run(["-n", "infra-tools", "delete", "pod", "net-injector", "--ignore-not-found", "--wait=true", "--timeout=90s"], 120)
-        done.append("net-injector removed" if res.ok else f"net-injector: {res.stderr.strip()[:120]}")
+        if not res.ok or resource_present(lc._run, "pod", "net-injector", namespace="infra-tools") is not False:
+            raise EnvironmentError_("cannot confirm net-injector removal")
+        done.append("net-injector removed")
     done += restore_baseline(lc)
     if done:
         for name in BOUTIQUE_DEPLOYMENTS:

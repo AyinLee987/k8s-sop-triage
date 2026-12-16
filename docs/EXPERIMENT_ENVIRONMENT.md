@@ -44,3 +44,11 @@
 [Kubernetes 的 EndpointSlice 定义](https://kubernetes.io/docs/reference/kubernetes-api/discovery/endpoint-slice-v1/)建议将缺省 ready 当作真。实验只按显式布尔值计数，缺省值既不足以确认故障，也不参与 lab 恢复健康的判定。[客户端错误映射](https://github.com/kubernetes/apimachinery/blob/v0.36.1/pkg/api/errors/errors.go#L447-L461)与 [kubectl 错误格式](https://github.com/kubernetes/kubectl/blob/v0.36.1/pkg/cmd/util/helpers.go#L225-L244)是服务代理的识别依据。即使识别到服务端错误，也只能说明这次代理访问失败，无法单独确定根因在业务服务、代理还是控制面。其他版本的错误格式可能需要重新验证。
 
 合成对照把权限拒绝、超时和客户端缺失分别带入四类检查。前两组模拟日志命令在退出前已写出匹配行，客户端缺失组无输出。旧流程分别有 4、3、2 种误判，新流程均为 0。合计从 9/12 降至 0/12。另有有效响应和首次读取失败后恢复的正例。未调用真实服务。
+
+## 恢复时如何确认没有遗留资源
+
+[单个对象的存在性检查](../triage/kube.py)使用 [kubectl get](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_get/) 的 `--ignore-not-found -o name`。命令成功且输出为空才表示资源不存在。命令返回预期全名表示仍然存在。权限、超时、客户端错误、返回其他对象或多条记录都属于状态未知。
+
+- lab 检查 rec-feature 命名空间。商城检查 infra-tools 中的 net-injector Pod。状态未知时均无法确认健康。
+- 商城修复循环启动时沿用原先的中断恢复策略。查清注入器仍在才会尝试清理，删除后必须重新确认已不存在，不会因不确定而再次按名删除。无法读取时立即停止。这不表明业务基线已经全面恢复，后续应用健康检查仍然必要。
+- 该流程仍假定独占的实验环境。它只核对固定资源名称，无法判断同名对象是否已被其他人替换。不能用它清理共享命名空间。详见[存在性与清理验证](../tests/test_recovery_presence.py)。

@@ -113,7 +113,8 @@ class AdminFake:
         if "rollout" in a or "apply" in a or "delete" in a:
             return KubeResult(True, "")
         if a[:3] == ["get", "namespace", "rec-feature"]:
-            return KubeResult(False, "", "NotFound", 1)
+            assert a[3:] == ["--ignore-not-found", "-o", "name"]
+            return KubeResult(True, "")
         if "configmap" in a and "app-config" in a:
             return KubeResult(True, json.dumps({"data": {"KEY_PREFIX": "tiktok-lab"}}))
         if "service" in a and "redis" in a:

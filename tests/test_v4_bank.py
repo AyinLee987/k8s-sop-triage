@@ -188,7 +188,7 @@ def test_a_left_over_sidecar_fails_the_health_check_and_recover_removes_it_first
 
     def handler(args):
         if args[:5] == ["-n", "infra-tools", "get", "pod", "net-injector"]:
-            return KubeResult(False, "", "NotFound")
+            return KubeResult(True, "")
         return KubeResult(True, json.dumps({"items": items}))
     lc = BoutiqueLifecycle(FakeRunner(handler), "/lab/k8s")
     problems = lc.health_problems()

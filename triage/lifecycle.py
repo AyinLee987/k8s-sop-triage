@@ -17,6 +17,7 @@ import yaml
 
 from triage import boutique_noise, holmes_io
 from triage.boutique import AMBIENT_DEPLOYMENTS, BOUTIQUE_DEPLOYMENTS
+from triage.kube import resource_present
 
 REPO = Path(__file__).resolve().parent.parent
 SCENARIO_FILE = REPO / "scenarios" / "scenarios.yaml"
@@ -290,7 +291,10 @@ class Lifecycle:
             problems.append("cannot confirm service api endpoints")
         elif endpoint_count < 2:
             problems.append("service api has fewer than 2 ready endpoints")
-        if self._run(["get", "namespace", "rec-feature"], 20).ok:
+        feature = resource_present(self._run, "namespace", "rec-feature")
+        if feature is None:
+            problems.append("cannot confirm absence of namespace rec-feature")
+        elif feature:
             problems.append("namespace rec-feature still exists")
         return problems
 
@@ -648,7 +652,10 @@ class BoutiqueLifecycle(Lifecycle):
             for key, value in want.items():
                 if got.get(key) != value:
                     problems.append(f"{kind}/{name} {key} differs from the manifest: {got.get(key)!r}")
-        if self._run(["-n", "infra-tools", "get", "pod", "net-injector"], 20).ok:
+        injector = resource_present(self._run, "pod", "net-injector", namespace="infra-tools")
+        if injector is None:
+            problems.append("cannot confirm absence of pod infra-tools/net-injector")
+        elif injector:
             problems.append("pod infra-tools/net-injector still exists (network delay may still be applied)")
         if not problems:
             ok, detail = self._check({"type": "http_probe", "path": "/", "contains": "Online Boutique"})
