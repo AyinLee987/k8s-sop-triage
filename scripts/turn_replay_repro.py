@@ -16,7 +16,7 @@ from triage import holmes_io, trajectory, turn_replay
 
 _COORDS = ("call", "turn", "visible_from", "tool")
 _RESPONSES = ("verified", "unverified", "conflict")
-_RESULT_FIELDS = {"response", "window_s", "before_zero_match", "empty", "query_facts", "endpoint_reply", "log_reply", "cart_reply", "service_reply"}
+_RESULT_FIELDS = {"response", "window_s", "before_zero_match", "empty", "query_facts", "endpoint_reply", "log_reply", "cart_reply", "service_reply", "overlap_reply"}
 
 
 def _require(ok):

@@ -56,7 +56,7 @@ def _request(event, params, targets):
         event["literal_null"] = fields
 
 
-def _numbers(event, params, body):
+def _numbers(event, params, body, services):
     tool = event["tool"]
     if tool == "fetch_pod_logs":
         page = log_stages.parse_page(params, body)
@@ -80,8 +80,16 @@ def _numbers(event, params, body):
         if query_review._valid_query(kind, params) and query_review._classify(kind, params, data) != "unknown":
             count = data["count"] if kind == "table" else data["matches_found"]
             event["query_facts"] = {"count": count, "stderr": bool(data["stderr"])}
-            if kind == "jq" and (view := service_projection.summarize(params, data)):
+            if kind != "jq":
+                return
+            if params["kind"].lower() == "services" and (view := service_projection.summarize(params, data)):
                 event["service_reply"] = service_projection.evidence(view)
+                services.append((event, {r["service"]: r for r in view["items"]}))
+            elif params["kind"].lower() == "endpointslices":
+                from triage import endpoint_overlap
+
+                if overlap := endpoint_overlap.summarize(params, data):
+                    event["overlap_reply"] = overlap
 
 
 def visible_body(params, message, name, *, replay_mode=None):
@@ -109,10 +117,10 @@ def visible_body(params, message, name, *, replay_mode=None):
     return "verified", body
 
 
-def _response(event, params, message, name, mode):
+def _response(event, params, message, name, mode, services):
     state, body = visible_body(params, message, name, replay_mode=mode)
     if body is not None:
-        _numbers(event, params, body)
+        _numbers(event, params, body, services)
         if (
             name == "fetch_pod_logs"
             and message.get("name") == name
@@ -157,6 +165,7 @@ def _events(raw, trace):
         log_plans = log_retry.plans(messages, {cid: index for cid, (index, _) in slots.items()})
     turn = 0
     targets, pending = {}, {}
+    services = []
     events = [None] * len(calls)
     for message in messages:
         _require(isinstance(message, dict))
@@ -188,18 +197,22 @@ def _events(raw, trace):
             _require(isinstance(saved, dict))
             for field in ("call", "turn", "visible_from", "tool"):
                 _require(holmes_io._same_json(saved.get(field), event[field]))
-            event["response"] = _response(event, params, message, name, raw.get("endpoint_feedback_mode"))
+            event["response"] = _response(
+                event, params, message, name, raw.get("endpoint_feedback_mode"), services
+            )
             events[index] = event
         else:
             _require(role in ("system", "user", "developer") and not message.get("tool_calls"))
     _require(turn == turns and not slots and not pending)
     if any(e["tool"] == "kubernetes_jq_query" for e in events):
         # The EndpointSlice checker reuses visible_body from this module.
-        from triage import endpoint_evidence
+        from triage import endpoint_evidence, endpoint_overlap
 
         for event in events:
             if page := event.get("service_reply"):
                 service_projection.link_callers(page, events, event["turn"])
+            if overlap := event.get("overlap_reply"):
+                endpoint_overlap.link_selectors(overlap, event, services)
         endpoint_evidence.annotate(
             messages,
             {call["tool_call_id"]: i for i, call in enumerate(calls, 1)},

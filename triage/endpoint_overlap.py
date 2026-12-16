@@ -151,3 +151,45 @@ def assess(params, data):
 
 def summarize(params, data):
     return assess(params, data)[1]
+
+
+def _selector_checks(pair, row, services):
+    """Do not infer the second Service's selector from a shared target or a filter."""
+    checks = []
+    for event, items in services:
+        observed = event["visible_from"]
+        if observed > row["visible_from"]:
+            continue
+        timing = "while_pending"
+        if observed <= row["turn"]:
+            timing = "prior"
+        elif observed == row["visible_from"]:
+            timing = "same_decision"
+        a, b = pair["services"]
+        for name, other in ((a, b), (b, a)):
+            if name not in items or not items[name]["changed"]:
+                continue
+            app = items[name]["selected_app"]
+            if app != service_projection.expected_app(other):
+                continue
+            peer = "not_observed"
+            if other in items:
+                peer = "same_app" if items[other]["selected_app"] == app else "other_app"
+            checks.append(
+                {
+                    "call": event["call"],
+                    "visible_from": observed,
+                    "timing": timing,
+                    "service": name,
+                    "selected_app": app,
+                    "peer_selector": peer,
+                }
+            )
+    return sorted(checks, key=lambda r: (r["visible_from"], r["call"], r["service"]))
+
+
+def link_selectors(page, row, services):
+    """Only pair observations available by this decision, with timing made explicit."""
+    for pair in page["pairs"]:
+        if not pair["expected_same_app"]:
+            pair["selector_checks"] = _selector_checks(pair, row, services)
