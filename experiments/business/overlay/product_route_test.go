@@ -146,19 +146,18 @@ func (*productRouteFixture) GetAds(context.Context, *pb.AdRequest) (*pb.AdRespon
 	return &pb.AdResponse{Ads: []*pb.Ad{{RedirectUrl: "/cart", Text: "Synthetic ad"}}}, nil
 }
 
-func productRouteTrial(t *testing.T, name string, count, failAt int, captureDir string) productRouteObservation {
+func productRouteTrial(t *testing.T, name string, count, failAt int, captureDir, user string) productRouteObservation {
 	t.Helper()
 	f := &productRouteFixture{
 		// Keep the URL and cookie identical within each success/failure comparison.
 		sku:       "SKU",
-		user:      "viewer",
+		user:      user,
 		ids:       []string{"K7", "B2", "U4", "A9", "X8"}[:count],
 		row:       productRouteObservation{Case: name},
 		listError: name == "recommendation_error",
 	}
 	if captureDir != "" {
 		f.sku = "OLJCESPC7Z"
-		f.user = "b05e0001-1234-4000-a222-000000000000"
 		f.ids = []string{"66VCHSJNUP", "1YMWWN1N4O", "L9ECAV7KIM", "2ZYFJ3GM2N", "0PUK6V6EV0"}[:count]
 	}
 	primaryError := name == "primary_error"
@@ -258,7 +257,7 @@ func productRouteTrial(t *testing.T, name string, count, failAt int, captureDir 
 	return f.row
 }
 
-func productRouteTrials(t *testing.T, captureDir string) []productRouteObservation {
+func productRouteTrials(t *testing.T, captureDir, user string) []productRouteObservation {
 	t.Helper()
 	if isPackagingServiceConfigured() {
 		t.Fatal("optional HTTP dependency must be disabled")
@@ -272,13 +271,13 @@ func productRouteTrials(t *testing.T, captureDir string) []productRouteObservati
 		{"recommendation_error", 0, 0}, {"detail_3_error", 5, 3},
 		{"detail_5_error", 5, 5}, {"primary_error", 0, 0},
 	} {
-		rows = append(rows, productRouteTrial(t, tc.name, tc.count, tc.failAt, captureDir))
+		rows = append(rows, productRouteTrial(t, tc.name, tc.count, tc.failAt, captureDir, user))
 	}
 	return rows
 }
 
 func TestProductRoute(t *testing.T) {
-	rows := productRouteTrials(t, "")
+	rows := productRouteTrials(t, "", "viewer")
 	data, err := json.Marshal(rows)
 	if err != nil {
 		t.Fatal(err)
@@ -302,19 +301,62 @@ func writeProductCapture(t *testing.T, dir, name string, data []byte) {
 	}
 }
 
+const productCaptureSession = "b05e0001-1234-4000-a222-000000000000"
+
 // Only run in a disposable frontend copy. Raw HTML and logs are local inputs,
 // not part of the deterministic TestProductRoute audit output.
-func TestProductCapture(t *testing.T) {
-	const dir = "product-capture"
+func captureProductBatch(t *testing.T, dir, user string) int {
+	t.Helper()
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	rows := productRouteTrials(t, dir)
-	rows = append(rows, productRouteTrial(t, "duplicate", 5, 0, dir))
+	rows := productRouteTrials(t, dir, user)
+	rows = append(rows, productRouteTrial(t, "duplicate", 5, 0, dir, user))
 	data, err := json.Marshal(rows)
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeProductCapture(t, dir, "index.json", data)
-	fmt.Println("PRODUCT_CAPTURE", len(rows))
+	return len(rows)
+}
+
+func TestProductCapture(t *testing.T) {
+	fmt.Println("PRODUCT_CAPTURE", captureProductBatch(t, "product-capture", productCaptureSession))
+}
+
+func TestProductRecovery(t *testing.T) {
+	const dir = "product-recovery"
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	windows := make(map[string]map[string]int64)
+	total := 0
+	for _, batch := range []struct{ phase, user string }{
+		{"before", productCaptureSession},
+		{"after", "b05e0001-1234-4000-a222-000000000001"},
+	} {
+		start := time.Now().UnixNano()
+		total += captureProductBatch(t, filepath.Join(dir, batch.phase), batch.user)
+		// An event can share the last clock tick with the batch return. Wait
+		// for a strictly later tick before closing this half-open interval.
+		last := time.Now().UnixNano()
+		stop := time.Now().UnixNano()
+		for stop == last {
+			time.Sleep(time.Millisecond)
+			stop = time.Now().UnixNano()
+		}
+		if stop < last || stop <= start {
+			t.Fatal("clock moved backwards during product capture")
+		}
+		windows[batch.phase] = map[string]int64{"start_ns": start, "stop_ns": stop}
+	}
+	if windows["before"]["stop_ns"] > windows["after"]["start_ns"] {
+		t.Fatal("overlapping product captures")
+	}
+	data, err := json.Marshal(windows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeProductCapture(t, dir, "windows.json", data)
+	fmt.Println("PRODUCT_RECOVERY", total)
 }

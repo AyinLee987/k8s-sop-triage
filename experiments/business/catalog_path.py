@@ -8,7 +8,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from triage.holmes_io import parse_json
+from triage.holmes_io import parse_json, parse_object, read_payload, read_response
+from triage.log_time import timestamp_ns
 
 from . import upstream
 
@@ -50,6 +51,7 @@ def _run_fixture(source: Path, name: str):
             "TestCatalogPath": "catalog_path_test.go",
             "TestProductRoute": "product_route_test.go",
             "TestProductCapture": "product_route_test.go",
+            "TestProductRecovery": "product_route_test.go",
             "TestCartBoundary": "cart_boundary_test.go",
             "TestCartQuote": "cart_quote_test.go",
             "TestCartQuoteRoute": "cart_quote_test.go",
@@ -111,6 +113,72 @@ def product_capture(source: Path):
         if count != len(rows):
             raise ValueError("incomplete product fixture")
         yield directory, rows
+
+
+_PRODUCT_CASES = (
+    "zero",
+    "one",
+    "five",
+    "recommendation_error",
+    "detail_3_error",
+    "detail_5_error",
+    "primary_error",
+    "duplicate",
+)
+
+
+def _check_recovery_capture(directory: Path, count: int):
+    phases = ("before", "after")
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("missing paired product fixture")
+    if type(count) is not int or count != 2 * len(_PRODUCT_CASES):
+        raise ValueError("incomplete paired product fixture")
+    windows = read_response(directory / "windows.json")
+    if set(windows) != set(phases):
+        raise ValueError("unexpected product capture phases")
+    previous = 0
+    for phase in phases:
+        window = windows[phase]
+        if (
+            not isinstance(window, dict)
+            or set(window) != {"start_ns", "stop_ns"}
+            or any(type(value) is not int for value in window.values())
+            or not previous <= window["start_ns"] < window["stop_ns"] < 2**63
+        ):
+            raise ValueError("invalid product capture window")
+        previous = window["stop_ns"]
+        folder = directory / phase
+        if folder.is_symlink() or not folder.is_dir():
+            raise ValueError("missing product capture phase")
+        rows = parse_json(read_payload(folder / "index.json"))
+        if not isinstance(rows, list) or len(rows) != len(_PRODUCT_CASES):
+            raise ValueError("incomplete product capture index")
+        for case, row in zip(_PRODUCT_CASES, rows):
+            if (
+                not isinstance(row, dict)
+                or row.get("case") != case
+                or type(row.get("http_status")) is not int
+                or row["http_status"] != (500 if case == "primary_error" else 200)
+            ):
+                raise ValueError("unexpected product capture case")
+            page = folder / (case + ".html")
+            logs = read_payload(folder / (case + ".jsonl"))
+            if not logs or page.is_symlink() or not page.is_file() or not page.stat().st_size:
+                raise ValueError("incomplete product capture")
+            for line in logs.splitlines():
+                stamp = timestamp_ns(parse_object(line).get("timestamp"))
+                if stamp is None or not window["start_ns"] <= stamp < window["stop_ns"]:
+                    raise ValueError("event outside product capture window")
+
+
+@contextmanager
+def product_recovery_capture(source: Path):
+    """Expose both serial batches only for the lifetime of a single local validation."""
+    name = "TestProductRecovery"
+    with _run_fixture(source, name) as (frontend, proc):
+        directory = frontend / "product-recovery"
+        _check_recovery_capture(directory, _read_result(proc, name, "PRODUCT_RECOVERY "))
+        yield directory
 
 
 def run(source: Path, *, product_route: bool = False) -> dict:
