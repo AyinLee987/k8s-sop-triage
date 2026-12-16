@@ -69,6 +69,7 @@ _NOTE_HEADERS = {
     "redirect": ("加购后的请求顺序", "仅对照调查中已展示的前端日志和压测表，跳转关系仍待核实。"),
     "locust": ("压测端与前端的请求统计", "仅核对调查时可见的累计表。查询范围、任务路径和时钟假设均需另行核实。"),
     "followup": ("购物车报错后的下单活动", "只用调查时可见的前端日志核对后续请求。按轨迹分别计算，同一会话不代表同一次购买。"),
+    "focus": ("主诉和伴随故障分开核对", "只单列一处解释。保留全部根因、原判分和复核权限。"),
     "cart_rpc": ("查看购物车时的调用错误", "只按同一页面内的请求配对。不同页面可能重复，不能加总。"),
     "cart": ("加购耗时的证据范围", "仅核对可见日志能否支持加购耗时的说法，不改写原报告或历史评分。"),
     "assertions": ("前端日志断言", "只核对可见业务请求。无反例与证据不足分开记录。"),
@@ -148,6 +149,12 @@ def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=No
         raw, trace, notes["series"], notes["coverage"], cross, matrix=matrix, route_conflict=conflict
     )
     add("wording", draft, wording.markdown)
+    if not conflict and draft and any(e["code"] == "latency_contribution" for e in draft["edits"]):
+        from triage import claim_focus
+
+        view = claim_focus.project(raw)
+        if view["state"] == "separated":
+            add("focus", view, claim_focus.markdown)
     write(folder / "review.md", "\n".join(sections))
     return digest(result) if conflict else None
 
@@ -213,7 +220,7 @@ def prepare(src, out, *, sample=None, sample_dir=None):
         **{
             f"{kind}_notes": len(entries)
             for kind, entries in groups.items()
-            if kind not in ("routes", "sensitivity", "replies", "queries", "window", "cart_rpc") or entries
+            if kind not in ("routes", "sensitivity", "replies", "queries", "window", "cart_rpc", "focus") or entries
         },
     }
     write(private / "summary.json", summary)

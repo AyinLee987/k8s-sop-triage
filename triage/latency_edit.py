@@ -35,7 +35,7 @@ def _replacement(statement, timing, view):
     )
 
 
-def propose(raw, trace, report):
+def assess(raw, trace, report):
     """Rebuild evidence from visible tool pages and the user's own initial summary."""
     if not any(
         isinstance(c.get("explains"), str) and symptom_scope.ZERO.search(c["explains"])
@@ -54,7 +54,7 @@ def propose(raw, trace, report):
     if not change:
         return None
     calls = {timing["failed"]["call"], *(p["call"] for p in timing["checkout"]["pages"])}
-    return {
+    edit = {
         "code": "latency_contribution",
         "field": view["claim"],
         "start": statement.start,
@@ -64,3 +64,9 @@ def propose(raw, trace, report):
         "basis": view["kind"],
         "visible_from": timing["visible_from"],
     }
+    return edit, scope["measurement"], timing
+
+
+def propose(raw, trace, report):
+    result = assess(raw, trace, report)
+    return result[0] if result else None
