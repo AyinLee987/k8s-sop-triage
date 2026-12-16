@@ -18,7 +18,7 @@ SOURCE = Path("src/currencyservice/server.js")
 DIGEST = "43a6830c99adcf890fa1343c11ba35f2cb129026ec834c626ceec7ea646e3875"
 
 
-def run(source: Path) -> dict:
+def run(source: Path, *, sweep: bool = False) -> dict:
     root = source.resolve()
     path = root / (SOURCE.relative_to("src") if root.name == "src" else SOURCE)
     data = path.read_bytes()
@@ -41,6 +41,7 @@ def run(source: Path) -> dict:
                 f"--allow-fs-read={copy}",
                 str(runner),
                 DIGEST,
+                *(["--sweep"] if sweep else []),
             ],
             cwd=copy.parent,
             env=env,

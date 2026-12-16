@@ -30,17 +30,16 @@ const pair = [
 ];
 const extra = {client: 'independent', method: 'getSupportedCurrencies', sent: delay / 2};
 
-function replay(delayedDelivery, addQuery) {
-  // One FIFO worker. Equal arrivals retain send order. Only the two original
-  // deliveries are affected in one world. In the other all work stalls until
-  // the same instant, even for an independent request that arrived mid-pause.
+function replay(deliveryMs, readyMs, addQuery, probeDelayMs = 0) {
+  // One FIFO worker. Equal arrivals retain send order. In the extended
+  // controls, the independent request can itself be delivered late.
   const jobs = addQuery ? [...pair, extra] : pair;
   const queue = jobs.map(job => ({
     ...job,
-    arrival: job.sent + (delayedDelivery && job !== extra ? delay : 0),
+    arrival: job.sent + (job === extra ? probeDelayMs : deliveryMs),
   })).sort((a, b) => a.arrival - b.arrival);
 
-  let now = delayedDelivery ? 0 : delay;
+  let now = readyMs;
   let events;
   let log;
   const service = handlers.runInNewContext({
@@ -83,8 +82,9 @@ function replay(delayedDelivery, addQuery) {
 }
 
 function trial(delayedDelivery) {
-  const rows = replay(delayedDelivery, false);
-  const augmented = replay(delayedDelivery, true);
+  const schedule = delayedDelivery ? [delay, 0] : [0, delay];
+  const rows = replay(...schedule, false);
+  const augmented = replay(...schedule, true);
   // Client labels come from the fixture. The application messages do not
   // identify their callers. Report the additional query in a separate replay.
   assert.deepEqual(augmented.filter(r => r.client !== extra.client), rows);
@@ -108,6 +108,35 @@ assert.deepEqual(delivery.handler_start_ms, pause.handler_start_ms);
 assert.notDeepEqual(delivery.queue_arrival_ms, pause.queue_arrival_ms);
 assert.ok(delivery.independent_replay.logged_ms < delay);
 assert.ok(pause.independent_replay.logged_ms >= delay);
-console.log(JSON.stringify({
-  clock: 'virtual_ms', delay_ms: delay, lookup_ms: lookup, cases: [delivery, pause],
-}));
+function sweep() {
+  // Enumerate both edges of max(delivery, ready) = delay once. Only the
+  // fixture knows the hidden delivery and worker clocks. Never infer the
+  // original calls were unaffected by inserting a third one.
+  const schedules = [];
+  for (let d = 0; d <= delay; d++) {
+    for (let w = 0; w <= delay; w++) {
+      if (Math.max(d, w) !== delay) continue;
+      const rows = replay(d, w, false);
+      assert.deepEqual(rows.map(r => r.elapsed), Object.values(delivery.client_elapsed_ms));
+      assert.deepEqual(rows.map(r => r.log), delivery.application_logs);
+      assert.deepEqual(rows.map(r => r.start), Object.values(delivery.handler_start_ms));
+      const probes = [0, delay / 2].map(lag => {
+        const augmented = replay(d, w, true, lag);
+        const probe = augmented.find(r => r.client === extra.client);
+        const clients = pair.map(j => augmented.find(r => r.client === j.client));
+        return {
+          elapsed_ms: probe.elapsed,
+          client_elapsed_ms: clients.map(r => r.elapsed),
+        };
+      });
+      schedules.push({
+        delivery_ms: d, worker_ready_ms: w, enqueue_ms: rows.map(r => r.arrival), probes,
+      });
+    }
+  }
+  return schedules;
+}
+
+const result = {clock: 'virtual_ms', delay_ms: delay, lookup_ms: lookup, cases: [delivery, pause]};
+if (process.argv[3] === '--sweep') result.schedules = sweep();
+console.log(JSON.stringify(result));
