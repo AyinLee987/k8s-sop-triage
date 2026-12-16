@@ -12,7 +12,13 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import query_exposure, trajectory_cost
-from triage import grading_feedback, holmes_io, service_milestones, trajectory
+from triage import (
+    grading_feedback,
+    holmes_io,
+    service_log_followup,
+    service_milestones,
+    trajectory,
+)
 
 _KEYS = ("selector", "shared", "aligned")
 
@@ -42,7 +48,7 @@ def _after(rows, turns, visible):
     }
 
 
-def audit(raw):
+def audit(raw, *, with_logs=False):
     if grading_feedback.FIELDS.intersection(raw):
         raise ValueError("not an original run")
     report = service_milestones.inspect(raw)
@@ -50,7 +56,8 @@ def audit(raw):
     turns = report["turns"]
     count = len(raw["tool_calls"])
     costs = query_exposure._index(rows, count)
-    events = query_exposure._index(trajectory.review(raw)["events"], count)
+    trace = trajectory.review(raw)
+    events = query_exposure._index(trace["events"], count)
     if (
         usage["tool_context_mismatches"]
         or usage["llm_calls"] != turns
@@ -69,6 +76,22 @@ def audit(raw):
             raise ValueError("unverified tool timing")
     for point in report["first"].values():
         point["followup"] = _after(rows, turns, point["visible_from"])
+    if with_logs:
+        point = report["first"].get("aligned")
+        report["logs"] = []
+        if point:
+            logs = service_log_followup.inspect(raw, trace, point["visible_from"])
+            expected = {
+                n
+                for n, row in costs.items()
+                if row["turn"] >= point["visible_from"] and row["tool"] == "fetch_pod_logs"
+            }
+            if set(query_exposure._index(logs, count)) != expected:
+                raise ValueError("inconsistent follow-up log count")
+            for row in logs:
+                costs_row = costs[row["call"]]
+                row.update(tokens_once=costs_row["tokens_once"], exposure=costs_row["exposure"])
+            report["logs"] = logs
     return report
 
 
@@ -91,22 +114,26 @@ def cohort(runs):
     return summary
 
 
-def reproduce():
+def reproduce(*, with_logs=False):
     paths = trajectory_cost.sources(trajectory_cost.DEFAULT)
     if tuple(p.name for p in paths) != trajectory_cost.FILES:
         raise ValueError("incomplete cohort")
-    runs = {p.stem: audit(holmes_io.read_response(p)) for p in paths}
-    return {"version": 1, "summary": cohort(runs), "runs": runs}
+    runs = {p.stem: audit(holmes_io.read_response(p), with_logs=with_logs) for p in paths}
+    summary = cohort(runs)
+    if with_logs:
+        summary["logs"] = service_log_followup.summary([row for run in runs.values() for row in run["logs"]])
+    return {"version": 2 if with_logs else 1, "summary": summary, "runs": runs}
 
 
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument("--logs", action="store_true", help="check log receipts after both observations")
     args = cli.parse_args(argv)
     try:
         if args.out.exists() or args.out.is_symlink():
             cli.error("use a new filename")
-        report = reproduce()
+        report = reproduce(with_logs=args.logs)
         text = json.dumps(report, allow_nan=False, indent=2) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as stream:
             stream.write(text)
