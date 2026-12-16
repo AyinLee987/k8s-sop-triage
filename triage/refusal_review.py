@@ -113,3 +113,37 @@ def assess(base, *, short_refusal=None, short_other=None, short_both=None, slot=
     if other[1] == "short":
         return result("other_sufficient_short_slot", verdict="other_only")
     return result("joint_recovery_long_slot", verdict="masked_by_parallel_wait")
+
+
+def review_scope(base, read, *, budget=3):
+    """Screen for a separate failure note in the controlled four-checkout experiment only.
+
+    Holding an entry for review is not a positive verdict about its cause.
+    The slot page is aligned to this baseline; each comparison must change
+    only its named delay. Counts include attempts that returned no evidence.
+    """
+    if type(budget) is not int or not 0 <= budget <= 3:
+        raise ValueError("invalid scope budget")
+    result = {"decision": "hold", "queries": []}
+    state = assess(base)
+    if not state["next"]:
+        return result
+
+    options = {}
+    for name in ("slot", "short_refusal", "short_other")[:budget]:
+        result["queries"].append(name)
+        page = read(name)
+        if page is None:
+            break
+        if name == "slot":
+            base = {**base, "slot_us": page}
+        else:
+            options[name] = page
+        state = assess(base, slot=True, **options)
+        if name == "slot" and state["slot"] != "short":
+            break
+        if name == "short_refusal" and state["next"] != ["short_other"]:
+            break
+        if state["verdict"] == "other_only":
+            result["decision"] = "separate"
+    return result
