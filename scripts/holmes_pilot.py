@@ -102,6 +102,10 @@ def _require_learning_prompt(sc: dict, requested: str, flag: str) -> None:
         sys.exit(f"{flag} requires a V4 Boutique learning scenario and the v4 prompt")
 
 
+def require_endpoint_feedback(sc: dict, requested: str) -> None:
+    _require_learning_prompt(sc, requested, "--endpoint-feedback")
+
+
 def require_log_assertions(sc: dict, requested: str) -> None:
     _require_learning_prompt(sc, requested, "--log-assertions")
 
@@ -135,7 +139,9 @@ def main() -> int:
     ap.add_argument("scenario")
     ap.add_argument("--model", default=None)
     ap.add_argument("--log-window-ms", action="store_true", help="opt in to the pinned absolute-time log experiment")
-    ap.add_argument("--log-feedback", action="store_true", help="opt in to hints for invalid log arguments")
+    feedback = ap.add_mutually_exclusive_group()
+    feedback.add_argument("--log-feedback", action="store_true", help="opt in to hints for invalid log arguments")
+    feedback.add_argument("--endpoint-feedback", action="store_true", help="opt in to EndpointSlice hints on V4 learning runs")
     counts_group = ap.add_mutually_exclusive_group()
     counts_group.add_argument("--route-counts", action="store_true", help="include frontend route counts for V4 learning only")
     counts_group.add_argument("--slow-checkout-count", action="store_true",
@@ -162,6 +168,10 @@ def main() -> int:
         delay = traffic_scope.investigation_delay(sc)
     except ValueError as error:
         ap.error(str(error))
+    if args.endpoint_feedback:
+        require_endpoint_feedback(sc, args.prompt)
+        from triage import endpoint_feedback
+
     route_mode = None
     if args.route_counts or args.slow_checkout_count:
         require_route_counts(sc, args.prompt, compact=args.slow_checkout_count)
@@ -208,23 +218,30 @@ def main() -> int:
         else:
             env.pop("CUSTOM_SKILL_PATHS", None)
     launcher = [HOLMES]
-    if args.log_window_ms or args.log_feedback:
+    with_feedback = args.log_feedback or args.endpoint_feedback
+    if args.log_window_ms or with_feedback:
         option = "--log-feedback" if args.log_feedback else "--log-window-ms"
-        if HOLMES != "holmes" or env.get("USE_LEGACY_KUBERNETES_LOGS", "false").strip().lower() not in ("false", "0"):
+        if args.endpoint_feedback and not args.log_window_ms:
+            option = "--endpoint-feedback"
+            if HOLMES != "holmes":
+                sys.exit(f"{option} requires the standard CLI")
+        elif HOLMES != "holmes" or env.get("USE_LEGACY_KUBERNETES_LOGS", "false").strip().lower() not in ("false", "0"):
             sys.exit(f"{option} requires the standard CLI and Python Kubernetes log tool")
         try:
             if args.log_window_ms:
                 log_precision.installed_root()
-            if args.log_feedback:
+            if with_feedback:
                 from triage import log_feedback
 
                 log_feedback.installed_root()
         except (ImportError, ValueError, OSError):
             sys.exit(f"{option} requires the pinned Holmes package in the pilot interpreter")
-        script = "holmes_log_feedback.py" if args.log_feedback else "holmes_log_ms.py"
+        script = "holmes_log_feedback.py" if with_feedback else "holmes_log_ms.py"
         launcher = [sys.executable, "-I", str(REPO / "scripts" / script)]
-        if args.log_feedback and args.log_window_ms:
+        if with_feedback and args.log_window_ms:
             launcher.append("--with-window-ms")
+        if args.endpoint_feedback:
+            launcher.append("--with-endpoint-feedback")
     toolsets = REPO / "holmes" / "toolsets-metrics.yaml"
     if args.metrics:
         token_file = os.environ.get("METRICS_TOKEN_FILE") or str(REPO / ".local" / "metrics.token")
@@ -286,6 +303,8 @@ def main() -> int:
         if args.metrics:
             cmd += ["--custom-toolsets", str(toolsets)]
         data = holmes_io.run_cli(cmd, env, json_out)
+        if args.endpoint_feedback:
+            data["endpoint_feedback_mode"] = endpoint_feedback.MODE
         if args.log_feedback:
             data["log_feedback_mode"] = log_feedback.MODE
         if args.log_assertions:

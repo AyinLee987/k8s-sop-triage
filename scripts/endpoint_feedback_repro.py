@@ -15,8 +15,14 @@ if not __package__:
 
 from scripts import log_arguments_repro as upstream
 from scripts import trajectory_cost
+from triage import (
+    endpoint_experiment,
+    endpoint_query,
+    holmes_io,
+    query_review,
+    trajectory,
+)
 from triage import endpoint_feedback as feedback
-from triage import endpoint_query, holmes_io, query_review, trajectory
 
 
 def _require(test):
@@ -148,6 +154,8 @@ def audit(raw, result_type):
     _require(len(rows) == len(expected))
     _require(trace == trajectory.review(projected))
     _require(queries == endpoint_query.assess(projected, trace))
+    _require(endpoint_experiment.check(raw, None) == (None, None))
+    _require(endpoint_experiment.check(projected, feedback.MODE) == (None, len(rows)))
     _require(observed == query_review.assess(projected, trace))
     # Counter fields are deliberately held fixed for this replay. Only byte deltas are new measurements.
     _require(trajectory_cost.audit(projected) == costs)

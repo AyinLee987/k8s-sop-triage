@@ -20,6 +20,7 @@ class Serializer(Call):
 
 def original(*turns):
     raw = history(*deepcopy(turns))
+    raw["prompt_version"] = "v4"
     replies = {m["tool_call_id"]: m for m in raw["messages"] if m["role"] == "tool"}
     for saved in raw["tool_calls"]:
         call = Serializer.model_validate(saved)

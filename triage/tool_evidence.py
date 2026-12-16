@@ -108,3 +108,23 @@ def problem(tool, params, reply, payload, *, compare_archive=False):
         if not isinstance(saved, str) or saved.replace("\r\n", "\n").strip() != body.strip():
             return "saved_body"
     return None
+
+
+def metadata_field(text, key):
+    """Detect an experimental marker in the header, never in parameters or response rows."""
+    if not isinstance(text, str):
+        return False
+    try:
+        text = text.replace("\r\n", "\n")
+        decoder = json.JSONDecoder()
+        if text.startswith(_ECHO):
+            _, end = decoder.raw_decode(text, len(_ECHO))
+            if not text.startswith(_END, end):
+                return False
+            text = text[end + len(_END) :]
+        if not text.startswith(_META):
+            return False
+        meta, _ = decoder.raw_decode(text, len(_META))
+        return isinstance(meta, dict) and key in meta
+    except (RecursionError, ValueError):
+        return False

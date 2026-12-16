@@ -108,7 +108,11 @@ def adapt(invoke, result_type):
 
 def install(dispatcher, result_type):
     original = dispatcher._invoke_llm_tool_call
-    if hasattr(original, "_log_feedback_mode") or original.__globals__.get("ToolCallResult") is not result_type:
+    if (
+        hasattr(original, "_log_feedback_mode")
+        or hasattr(original, "_endpoint_feedback_mode")
+        or original.__globals__.get("ToolCallResult") is not result_type
+    ):
         raise ValueError("unexpected dispatcher binding")
     dispatcher._invoke_llm_tool_call = adapt(original, result_type)
 
