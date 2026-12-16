@@ -43,6 +43,33 @@ class _Span:
         return [self.first.line, self.last.line]
 
 
+def _consistent_origin(rows):
+    # Current and previous logs can share a pod name. If the application
+    # exposes instance identity, require it to be uniform on the full page.
+    for aliases in (
+        ("pid", "process.pid"),
+        ("pod_uid", "k8s.pod.uid"),
+        ("container_id", "container.id"),
+        ("service.instance.id",),
+        ("restart_count", "k8s.container.restart_count"),
+    ):
+        seen = set()
+        for row in rows:
+            for key in aliases:
+                if key not in row.event:
+                    continue
+                value = row.event[key]
+                if aliases[0] in ("pid", "restart_count"):
+                    if type(value) is not int or value < int(aliases[0] == "pid"):
+                        return False
+                elif type(value) is not str or not value or value.strip() != value:
+                    return False
+                seen.add(value)
+        if len(seen) > 1 or (seen and any(not any(k in r.event for k in aliases) for r in rows)):
+            return False
+    return True
+
+
 def _rows(body, params, shown):
     pod = params["pod_name"]
     if not body or len(body) > 1_000_000 or len(body.splitlines()) != shown:
@@ -158,7 +185,7 @@ def measure(event, params, counts, body, footer, *, partial=False):
         return None
     try:
         rows = _rows(body, params, counts[1])
-        if not rows:
+        if not rows or not _consistent_origin(rows):
             return None
         groups, skipped = _window(rows, _group(rows), params, footer, partial)
         if groups is None:
@@ -197,7 +224,9 @@ def inspect(raw, *, partial=False):
     if not turn_replay.project(raw, trace)["available"]:
         raise ValueError("cannot verify frontend trace")
     history = holmes_io.evidence_history(raw)
-    requests = {q["id"]: q for m in history for q in m.get("tool_calls") or ()}
+    if any(m["role"] != "assistant" and m.get("tool_calls") not in (None, []) for m in history):
+        raise ValueError("tool request outside assistant turn")
+    requests = {q["id"]: q for m in history if m["role"] == "assistant" for q in m.get("tool_calls") or ()}
     replies = {m["tool_call_id"]: m for m in history if m["role"] == "tool"}
     verified = log_claim_evidence._pages(raw, trace, {_FRONT}, requests, replies)
     pages = []
@@ -207,3 +236,65 @@ def inspect(raw, *, partial=False):
         if footer and (page := measure(event, params, counts, body, footer, partial=partial)):
             pages.append(page)
     return {"state": "checked", "verified": len(verified), "pages": pages}
+
+
+def note(raw, currency):
+    """Private comparison table. Do not turn a pair of observations into an error finding."""
+    try:
+        result = inspect(raw)
+    except ValueError:
+        # A compacted history or ambiguous request cannot support a note.
+        return None
+    comparisons = []
+    for page in result["pages"]:
+        for pair in page["pairs"]:
+            selected = bool(
+                currency
+                and page["call"] == currency["frontend"]["call"]
+                and pair["order"] == [currency["order_lines"][i] for i in (0, -1)]
+                and pair["home"] == [currency["home_lines"][i] for i in (0, -1)]
+            )
+            comparisons.append(
+                {
+                    "call": page["call"],
+                    "visible_from": page["visible_from"],
+                    "omitted": page["omitted"],
+                    **pair,
+                    "currency_example": selected,
+                }
+            )
+    if not comparisons:
+        return None
+    return {"pairs": comparisons}
+
+
+def markdown(data):
+    labels = {
+        "order_first": "下单先结束",
+        "home_first": "首页先结束",
+        "touching": "边界相同",
+        "overlap": "重叠",
+    }
+    lines = [
+        "## 同一前端的下单与首页时间对照",
+        "",
+        "每行取自同一回包，行号按可见正文计。时间一栏为间隔或重叠长度。省略行不参与判断。",
+        "",
+        "| 回包 | 首次可见轮 | 省略行 | 下单行 | 首页行 | 关系 | 毫秒 |",
+        "|---|---:|---:|---|---|---|---:|",
+    ]
+    for row in data["pairs"]:
+        order = "–".join(map(str, row["order"]))
+        home = "–".join(map(str, row["home"]))
+        star = "（引文对照）" if row["currency_example"] else ""
+        digits = 6 if 0 < row["distance_ns"] < 1000 else 3
+        lines.append(
+            f"| #{row['call']} | {row['visible_from']} | {row['omitted']} | {order} | {home} | "
+            f"{labels[row['relation']]}{star} | {row['distance_ns'] / 1e6:.{digits}f} |"
+        )
+    if any(r["currency_example"] for r in data["pairs"]):
+        lines.extend(
+            ["", "引文对照选用报告所举首页和下单。共同等待的说法未指明首页，无法排除其他未展示的并发请求。"]
+        )
+    lines.extend(["", "时间重叠不能说明两笔请求都在等同一服务。每对记录只说明所列两笔的关系。", ""])
+    return "\n".join(lines)

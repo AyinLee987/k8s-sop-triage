@@ -48,6 +48,7 @@ def sources(src):
 
 
 _NOTE_HEADERS = {
+    "frontend_clock": ("同页请求区间", "仅列举有完整首尾的下单与首页，未改写报告、评分或复核队列。"),
     "table_literals": ("表格参数中的字符串 null", "分开核对字段、标签和文本条件。空表单列，不算作首错。"),
     "tool_checks": ("工具错误与补查清单", "每份回包按调查内编号列一次。仅建议核验下一步，不执行查询或改写结论。"),
     "endpoint_edits": ("EndpointSlice 的下一步查询建议", "仅在本地副本中预览。未执行历史请求或候选查询，未改动原始回包。"),
@@ -101,7 +102,8 @@ def _route_conflict(raw, result):
 
 
 def _local_review(
-    raw, trace, folder, source, groups, sample=None, sample_dir=None, *, tool_checks=False, query_arguments=False
+    raw, trace, folder, source, groups, sample=None, sample_dir=None, *, tool_checks=False, query_arguments=False,
+    frontend_clock=False,
 ):
     """Keep diagnostics outside the anonymous packet and the baseline decision."""
     from triage import latency_sensitivity, review_notes, route_review, wording
@@ -128,6 +130,10 @@ def _local_review(
         add("table_literals", table_literals.inspect(raw), table_literals.markdown)
 
     notes = review_notes.collect(raw, trace)
+    if frontend_clock:
+        from triage import frontend_clock as http_clock
+
+        add("frontend_clock", http_clock.note(raw, notes["currency"]), http_clock.markdown)
     result = None
     if sample is not None or sample_dir is not None:
         from triage import sample_match
@@ -200,8 +206,11 @@ def _note_indexes(private, groups, *, query_arguments=False):
 
 
 def prepare(
-    src, out, *, sample=None, sample_dir=None, tool_checks=False, query_arguments=False, review_queue=False
+    src, out, *, sample=None, sample_dir=None, tool_checks=False, query_arguments=False, review_queue=False,
+    frontend_clock=False,
 ):
+    if type(frontend_clock) is not bool:
+        raise TypeError("expected frontend_clock flag")
     if type(review_queue) is not bool:
         raise TypeError("expected review_queue flag")
     if review_queue:
@@ -223,7 +232,9 @@ def prepare(
     private.mkdir()
     index, totals, flags = {}, Counter(), Counter()
     groups = {
-        kind: {} for kind in _NOTE_HEADERS if kind not in ("tool_checks", "table_literals") or tool_checks
+        kind: {} for kind in _NOTE_HEADERS
+        if (kind not in ("tool_checks", "table_literals") or tool_checks)
+        and (kind != "frontend_clock" or frontend_clock)
     }
     for f in files:
         ticket = uuid.uuid4().hex
@@ -236,7 +247,7 @@ def prepare(
         write(share / f"{ticket}.json", task)
         conflict_digest = _local_review(
             raw, trace, folder, f.name, groups, sample, sample_dir,
-            tool_checks=tool_checks, query_arguments=query_arguments,
+            tool_checks=tool_checks, query_arguments=query_arguments, frontend_clock=frontend_clock,
         )
         if review_queue:
             entries.append({"source": f.name, "ticket": ticket, **queue.freeze(raw)})
@@ -352,12 +363,15 @@ def main(argv=None):
     parser.add_argument("--sample-dir", type=Path, help="include previously saved local poll summaries")
     parser.add_argument("--tool-checks", action="store_true", help="include a private tool error checklist")
     parser.add_argument("--query-arguments", action="store_true", help="also review missing JSON quotes locally")
+    parser.add_argument("--frontend-clock", action="store_true", help="compare same-page HTTP requests locally")
     parser.add_argument("--review-queue", action="store_true", help="prioritize syntax and tool checks locally")
     parser.add_argument("--batch", type=Path, help="original batch when processing reviewer replies")
     parser.add_argument("--replies", type=Path, help="directory with one <ticket>.json per received answer")
     args = parser.parse_args(argv)
     if args.query_arguments and not args.tool_checks:
         parser.error("--query-arguments requires --tool-checks")
+    if args.frontend_clock and args.batch:
+        parser.error("--frontend-clock is only used when preparing local notes")
     if args.review_queue and args.batch:
         parser.error("--review-queue is only used when preparing local notes")
     if args.tool_checks and args.batch:
@@ -373,7 +387,7 @@ def main(argv=None):
             summary = prepare(
                 args.source, args.out, sample_dir=args.sample_dir,
                 tool_checks=args.tool_checks, query_arguments=args.query_arguments,
-                review_queue=args.review_queue,
+                review_queue=args.review_queue, frontend_clock=args.frontend_clock,
             )
     except (ValueError, TypeError, OSError, RecursionError) as error:
         parser.exit(
