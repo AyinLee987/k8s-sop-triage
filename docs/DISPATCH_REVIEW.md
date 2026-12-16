@@ -266,3 +266,27 @@ python -m pytest -q tests/test_dispatch_outcomes.py tests/test_dispatch_comparis
 python3 -B scripts/dispatch_order_controls.py --source /tmp/holmes-source --out ./dispatch-order.json
 python3 -m pytest -q tests/test_dispatch_order_controls.py
 ~~~
+
+## 传入尚未写入历史的响应对象
+
+[实验用的响应副本](../triage/dispatch_response.py)只接受受信任的本地模型对象和之前的纯消息历史。尚未挂入 HolmesGPT。使用时机在完整响应合并后、写入第一条本轮助手消息之前。参数 `history` 不得包括本轮，`response_message` 是本轮助手对象，不能用归档中的字典或整段流事件代替。
+
+~~~python
+from triage import dispatch_response
+
+candidate = dispatch_response.prepare(history, response_message, projections_only=True)
+print(candidate.summary())
+~~~
+
+调用方必须显式选择是否只改字段提取方式。对象检查始终开启查询写法提醒。只在 `ready` 时返回 `candidate.message`。该对象含私有信息，只供本地核对。它没有通过真实工具的授权、执行或结果校验。
+
+- 核对和上游相同的精简序列化结果、未精简的结果和工作线程直接读取的对象属性。任何一处工具身份、顺序或参数字符串不同，均不提供可用副本。
+- 检查审批和前端暂停标记，包括在序列化时隐藏的字段。额外属性与已声明字段同名、同一函数实例被不同调用共用、缺失助手角色等情况也会停止。
+- 只生成深拷贝，在副本中单独替换获选的参数。重读原对象和副本，核对完整字段和精简历史，避免只改到其中一处。
+
+用 Python 3.11 以上、Pydantic 2，从仓库根目录运行以下实验。2 个正常样例和 7 个反例都使用手写对象，其中两个对象在序列化后完全相同，却只有一个共享函数实例。未加载真实模型客户端，没有核实特定模型供应商的额外元数据、签名、重试和回调行为。不要将任意外部反序列化对象交给此函数。
+
+~~~bash
+python3 -B -m experiments.dispatch.response_models
+python3 -m pytest -q tests/test_dispatch_response.py tests/test_dispatch_copy.py tests/test_dispatch_paused.py
+~~~
