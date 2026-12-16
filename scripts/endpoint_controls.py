@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 # https://github.com/jqlang/jq/releases/download/jq-1.8.1/sha256sum.txt
@@ -135,7 +136,7 @@ def _compare(rows, expected, *, plain):
     return {"outcome": "correct" if correct else "wrong_empty" if missing else "wrong_value", **counts}
 
 
-def _result(process, group, expected):
+def _diagnostic(process):
     if process.returncode:
         error = process.stderr.decode("utf8").strip()
         if process.returncode == 5 and not process.stdout:
@@ -144,8 +145,14 @@ def _result(process, group, expected):
                 ("jq_iterate", "Cannot iterate over null (null)"),
             ):
                 if re.fullmatch(r"jq: error \(at <stdin>:[0-9]+\): " + re.escape(message), error):
-                    return {"outcome": "runtime_error", "diagnostic": category}
+                    return category
         raise ValueError("unexpected jq failure")
+    return None
+
+
+def _result(process, group, expected):
+    if diagnostic := _diagnostic(process):
+        return {"outcome": "runtime_error", "diagnostic": diagnostic}
     rows = json.loads(process.stdout)
     if process.stderr or not isinstance(rows, list):
         raise ValueError("unexpected jq output")
@@ -167,10 +174,10 @@ def _verified_bytes(path):
     return name, binary
 
 
-def reproduce(path):
+@contextmanager
+def _verified_jq(path):
+    """Isolate the pinned executable for fixed synthetic controls only."""
     name, binary = _verified_bytes(path)
-    slices, expected, core = _fixtures()
-    groups = {}
     with tempfile.TemporaryDirectory(prefix="jq-synthetic-") as folder:
         # Execute only the verified bytes, even if the original path changes after hashing.
         exe = Path(folder) / name
@@ -196,11 +203,17 @@ def reproduce(path):
         version = run(["--version"])
         if version.returncode or version.stderr or version.stdout.decode("ascii").strip() != _VERSION:
             raise ValueError("unexpected jq version")
+        yield lambda expression, data: run(["-c", expression], data)
+
+
+def reproduce(path):
+    slices, expected, core = _fixtures()
+    groups = {}
+    with _verified_jq(path) as run:
         for group, arms in _QUERIES.items():
             data = json.dumps(core if group == "core_v1" else slices).encode("ascii") + b"\n"
             groups[group] = {
-                label: _result(run(["-c", expression], data), group, expected)
-                for label, expression in arms.items()
+                label: _result(run(expression, data), group, expected) for label, expression in arms.items()
             }
     return {
         "version": 1,

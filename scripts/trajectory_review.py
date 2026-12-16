@@ -48,6 +48,7 @@ def sources(src):
 
 
 _NOTE_HEADERS = {
+    "endpoint_edits": ("EndpointSlice 的下一步查询建议", "仅在本地副本中预览。未执行历史请求或候选查询，未改动原始回包。"),
     "endpoints": ("EndpointSlice 的字段核对", "只核对当时返回的字段和查询写法，不推断服务可达性。"),
     "queries": ("Kubernetes 查询的空结果和报错", "按工具实际返回的内容核对。相同范围的后续查询只作对照，不改原始诊断。"),
     "replies": ("工具回包来源待核对", "只显示调查内编号和可见轮次。实际调用方与数据来源仍需核对。"),
