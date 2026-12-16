@@ -115,6 +115,11 @@ def visible_totals(params, text) -> dict | None:
     """Count a linked, nonempty reply. These totals do not establish full time or container coverage."""
     if not _scope(params) or not isinstance(text, str):
         return None
+    return _formatted_totals(params, text)
+
+
+def _formatted_totals(params, text):
+    """Parse the seven formatter fields after the caller has selected its supported scope."""
     # The message envelope can leave a newline before the first actual log line.
     body, footer = split_output(text.replace("\r\n", "\n").lstrip("\n"))
     if not body.strip() or not footer or len(footer) > 65536:

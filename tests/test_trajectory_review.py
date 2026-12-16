@@ -87,6 +87,10 @@ def trace():
 
 def test_parallel_calls_returning_out_of_order_and_later_followup():
     data = trace()
+    # Keep #2 mismatched to check that its hidden signal is never used.
+    # The failed request #1 and its actual comparison #4 must be coherent.
+    for index in (0, 3):
+        data["tool_calls"][index]["result"]["data"] = SECRET
     v = review(data)
     assert v["state"] == "no_flags"
     assert [e["turn"] for e in v["events"]] == [1, 1, 2, 3]
@@ -385,7 +389,14 @@ def test_a_parameter_echo_without_visible_logs_does_not_establish_a_successful_c
     assert trace["state"] == "abstain" and "retry_call" not in trace["events"][0]
     assert trace["events"][1]["signals"] == []
     visible = review(log_trace([failed], [("success", ARGS, metadata + "a real line")]))
-    assert visible["events"][0]["retry_call"] == 2 and visible["events"][1]["signals"] == []
+    # This header lacks both a matching identifier and a real argument echo.
+    assert "retry_call" not in visible["events"][0] and visible["events"][1]["signals"] == []
+    echoed = (
+        f"Params used for the tool call: {json.dumps(ARGS)}. The tool call output follows on the next line.\n"
+        'tool_call_metadata={"tool_name":"fetch_pod_logs","tool_call_id":"1"}\na real line'
+    )
+    linked = review(log_trace([failed], [("success", ARGS, echoed)]))
+    assert linked["events"][0]["retry_call"] == 2 and linked["events"][1]["signals"] == []
 
 
 @pytest.mark.parametrize("bad", ["{", '{"filter": "null", "filter": null}', "[]"])

@@ -103,7 +103,8 @@ def test_conflicting_reply_and_compaction_do_not_fall_back_to_archived_counts(tm
     msg = raw["messages"][1]
     msg["content"] = msg["content"].replace('"tool_call_id": "0"', '"tool_call_id": "999"')
     run = _record_view(tmp_path, raw)
-    assert run["events"][0]["before_zero_match"] == 13
+    # The same mismatched identifier disqualifies the retrospective count, too.
+    assert "before_zero_match" not in run["events"][0]
     (event,) = run["replay"]["events"]
     assert event["response"] == "conflict"
     assert "before_zero_match" not in event and "empty" not in event

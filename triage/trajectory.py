@@ -12,7 +12,7 @@ import json
 import re
 from collections import Counter, defaultdict
 
-from triage import confidence, log_stages, tool_evidence
+from triage import confidence, log_control, log_stages, tool_evidence
 from triage.boutique import MECHANISMS, SERVICES
 from triage.frontend_failures import evidence as frontend_evidence
 from triage.holmes_io import (
@@ -168,18 +168,18 @@ def _query_order(event):
     return event["turn"], event["visible_from"], event["call"]
 
 
-def _retry_controls(events, log_args):
+def _retry_controls(events, log_args, blocked):
     """Compare raw parameters locally. Never export the parameter values, signatures or clock times."""
     successes = defaultdict(list)
     for call in sorted(log_args, key=lambda c: _query_order(events[c - 1])):
         ev = events[call - 1]
-        if ev["status"] == "success" and ev.get("target") and ev["boutique"]:
+        if call not in blocked and ev["status"] == "success" and ev.get("target") and ev["boutique"]:
             signature = json.dumps(log_args[call], sort_keys=True)
             successes[signature].append(ev)
     for call, args in log_args.items():
         event = events[call - 1]
         fields = event.get("literal_null", [])
-        if len(fields) != 1 or event["status"] not in ("no_data", "error"):
+        if call in blocked or len(fields) != 1 or event["status"] not in ("no_data", "error"):
             continue
         # Require the *only* change to be a string literal replaced by JSON null.
         # This includes namespace, pod, filters, start, end, limit and any extension fields.
@@ -311,8 +311,10 @@ def observation_events(record, *, log_args=None, conflicts=None):
     return events if linked else None
 
 
-def _normalize(record, pod_ids, log_args, coverage, *, conflicts=None):
+def _normalize(record, pod_ids, log_args, coverage, *, conflicts=None, blocked=None):
     """Keep query parameters local to the caller, never in the exported event list."""
+    if blocked is None:
+        blocked = set()
     messages = history(record) or []
     if not messages and "messages" in record and "conversation_history" in record:
         return 0, [], False
@@ -375,17 +377,30 @@ def _normalize(record, pod_ids, log_args, coverage, *, conflicts=None):
         event.update(turn=sent, visible_from=returned + 1)
         params = _arguments(request)
         _features(event, params or {}, msg["content"], pod_ids)
-        if (
-            conflicts is not None
-            and tool in ("fetch_pod_logs", "boutique_pod_metrics")
-            and event["status"] in ("success", "no_data")
+        if (tool == "fetch_pod_logs" or (conflicts is not None and tool == "boutique_pod_metrics")) and (
+            event["status"] in ("success", "no_data")
         ):
             body = _log_body(msg["content"])
             problem = tool_evidence.problem(call, params, msg, body, compare_archive=True)
             if not problem and params is not None and _reopen_request(event, params):
                 problem = log_stages.reopen_problem(params, body)
+            elif not problem and params is not None and tool == "fetch_pod_logs" and (
+                event["status"] == "no_data" and "LOG QUERY METADATA" in body
+            ):
+                selection = {k: params.get(k) for k in log_stages._FIELDS}
+                if not log_stages.parse_page(selection, body):
+                    problem = "empty_page"
             if problem or params is None:
-                conflicts[index] = problem or "arguments"
+                if conflicts is not None:
+                    conflicts[index] = problem or "arguments"
+                blocked.add(index)
+                event.pop("before_zero_match", None)
+            elif tool == "fetch_pod_logs" and event["status"] == "success" and not log_control.usable(params, body):
+                blocked.add(index)
+        elif tool == "fetch_pod_logs" and event["status"] == "error" and log_control.conflicting_error(
+            call, params, msg
+        ):
+            blocked.add(index)
         if (
             event["status"] == "unknown"
             or returned >= turn
@@ -405,7 +420,7 @@ def _normalize(record, pod_ids, log_args, coverage, *, conflicts=None):
                 key = (_id(params.get("namespace")), pod)
                 event["target"] = pod_ids.setdefault(key, len(pod_ids) + 1)
     if not invalid:
-        _retry_controls(events, log_args)
+        _retry_controls(events, log_args, blocked)
     return turn, events, not invalid
 
 
@@ -476,7 +491,10 @@ def _display_coverage(content, payload, params):
     if not isinstance(payload, str) or not payload or not content.endswith(payload):
         return False
     body, footer = split_output(payload)
-    if not footer or not body.strip() or "Filtering Applied:" in footer:
+    if (
+        not footer or not body.strip() or "Filtering Applied:" in footer
+        or "- Container(s): Multiple containers" in footer
+    ):
         return False
     count = len(body.split("\n"))
     limit = params.get("limit")
@@ -490,10 +508,11 @@ def _display_coverage(content, payload, params):
     )
 
 
-def _covered(event, scope, sources, log_args, coverage):
+def _covered(event, scope, sources, log_args, coverage, blocked):
     """Suppress a duplicate prompt only. Even a full page cannot prove clock alignment."""
-    return any(
+    return event["call"] not in blocked and any(
         other["status"] == "success"
+        and other["call"] not in blocked
         and event.get("target")
         and other["turn"] >= event["visible_from"]
         and sources[other["call"]] == sources[event["call"]]
@@ -645,7 +664,10 @@ def review(record):
     log_args = {}
     coverage = {}
     conflicts = {}
-    turns, events, linked = _normalize(record, pod_ids, log_args, coverage, conflicts=conflicts)
+    # Keep blocked calls in the timeline and the exclusion scope. Removing
+    # them can turn two empty pages plus a conflict into a permitted rewrite.
+    blocked = set()
+    turns, events, linked = _normalize(record, pod_ids, log_args, coverage, conflicts=conflicts, blocked=blocked)
     sources = {call: _log_source(args) for call, args in log_args.items()}
     report, issue = _final_report(record)
     findings, claims = [], []
@@ -694,7 +716,8 @@ def review(record):
                     (
                         q["call"]
                         for q in ordered
-                        if e.get("target") and sources[q["call"]] == sources[e["call"]]
+                        if e.get("target") and e["call"] not in blocked and q["call"] not in blocked
+                        and sources[q["call"]] == sources[e["call"]]
                         and q["turn"] >= e["visible_from"]
                         and q["status"] == "success"
                     ),
@@ -738,7 +761,8 @@ def review(record):
                     scoped = _scoped(logs, pod_ids, value["object"], svc)
                     q = [
                         e for e in scoped
-                        if e["status"] in ("no_data", "error") and not _covered(e, scoped, sources, log_args, coverage)
+                        if e["status"] in ("no_data", "error")
+                        and not _covered(e, scoped, sources, log_args, coverage, blocked)
                     ]
                     if (
                         report.get("unexplained")

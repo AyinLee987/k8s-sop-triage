@@ -199,8 +199,15 @@ const node = (tag, text, cls) => {
   if (cls) el.className = cls;
   return el;
 };
+function issueEvents(r,f){
+  const events=f.calls.map(n=>r.events[n-1]);
+  if(f.code!=="log_parameter_retry") return events;
+  // Review references are sorted by archive number. Only retry_call identifies the pair.
+  const original=events.find(e=>f.calls.includes(e.retry_call));
+  return original ? [original,r.events[original.retry_call-1]] : [];
+}
 const priority = (r,f) => {
-  if (f.code === "log_parameter_retry") return r.events[f.calls[0]-1].fixed_range ? 0 : 1;
+  if (f.code === "log_parameter_retry") return issueEvents(r,f)[0]?.fixed_range ? 0 : 1;
   if (f.code === "wider_window_control") return 1;
   if (f.code === "duration_scope") return 1.25;
   if (f.code === "route_counts") return 1.75;
@@ -211,7 +218,7 @@ const priority = (r,f) => {
   return f.code === "literal_log_parameter" ? 5 : 4;
 };
 const sorted = r => [...r.findings].sort((a,b)=>priority(r,a)-priority(r,b));
-const refs = f => f.calls.map(n=>"#"+n).join("、");
+const refs = es => es.map(e=>"#"+e.call).join("、");
 const hits = r => r.events.filter(e=>e.retry_call).length;
 function label(r){
   if (focused) {
@@ -632,7 +639,7 @@ function explain(){
     return;
   }
   const [title, next] = guide[issue.code];
-  const es = issue.calls.map(i=>run.events[i-1]), e = es[0];
+  const es = issueEvents(run,issue), e = es[0];
   let detail = issue.detail || "";
   if (issue.page) {
     const p=issue.page;
@@ -648,7 +655,12 @@ function explain(){
     issue.cards.forEach(card);
   }
   else if (issue.code === "log_parameter_retry") {
-    const follow = es.find(x=>x.call===e.retry_call);
+    const follow = es[1];
+    if(!e?.literal_null?.length || !follow){
+      $("finding").textContent="无法核对单参数重试";
+      $("context").textContent="未能关联原调用和重试调用。";
+      return;
+    }
     const key = e.literal_null[0];
     detail = (e.fixed_range ? "固定起止时间相同" : "相对时间参数相同，实际窗口可能移动")+"。除 "+key+" 外，工具参数一致。";
     observation(e,key+' = "null"', e.before_zero_match ? "过滤前有 "+e.before_zero_match+" 条，匹配 0 条。" : statusText[e.status]);
@@ -679,7 +691,7 @@ function explain(){
              e.literal_null.join("、")+" 使用了字符串 null。没有仅改这一项就成功的可比查询。";
     if (e.before_zero_match) detail += "过滤前有 "+e.before_zero_match+" 条，匹配 0 条。";
   }
-  const location = [issue.service, issue.windows ? "" : refs(issue), issue.claim].filter(Boolean).join(" · ");
+  const location = [issue.service, issue.windows ? "" : refs(es), issue.claim].filter(Boolean).join(" · ");
   $("finding").textContent = title;
   $("context").textContent = [location,detail].filter(Boolean).join("　");
   const message = issue.page?.advice || issue.suggestion || next;
@@ -741,7 +753,7 @@ function jump(){
   const selected = issues[Number($("issue").value)];
   if(issue!==selected) omitted="";
   issue = selected;
-  turn = issue?.focus_turn || (issue?.calls.length ? run.events[issue.calls[0]-1].turn : issue ? run.turns : 1);
+  turn = issue?.focus_turn || (issue ? issueEvents(run,issue)[0]?.turn || run.turns : 1);
   draw();
 }
 function choose(){
@@ -759,8 +771,10 @@ function choose(){
     items.forEach((label,i)=>options.append(new Option(label,i+offset)));
     $("issue").append(options);
   }
-  group("核查点",issues.map(f=>
-    [f.draft_field?"草稿":"",short[f.code]||guide[f.code][0],f.service,!f.windows && f.calls.length?"#"+f.calls[0]:""].filter(Boolean).join(" · ")),0);
+  group("核查点",issues.map(f=>{
+    const first=issueEvents(run,f)[0];
+    return [f.draft_field?"草稿":"",short[f.code]||guide[f.code][0],f.service,!f.windows && first?"#"+first.call:""].filter(Boolean).join(" · ");
+  }),0);
   const pages = focused ? [] : run.empty;
   group("空页推演 · 按返回轮次",pages.map(p=>
     ["#"+p.call,p.service,p.identical?"条件互相抵消":stageText[p.stage]].join(" · ")),issues.length);
