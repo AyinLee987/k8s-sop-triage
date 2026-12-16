@@ -14,6 +14,7 @@ from triage import (
     query_review,
     table_columns,
     table_dispatch,
+    tool_retry_context,
     trajectory,
 )
 
@@ -146,6 +147,35 @@ def freeze(raw):
         return _entry("invalid")
 
 
+def local_entry(raw):
+    """Attach optional decision-time context only to confirmed hints in the local queue."""
+    row = freeze(raw)
+    needed = {h["visible_from"] for h in row["hints"] if h["confirmed"]}
+    if not needed:
+        return row
+    contexts = {}
+    turn = 0
+    messages = holmes_io.history(raw)
+    for i, msg in enumerate(messages):
+        if msg["role"] != "assistant":
+            continue
+        turn += 1
+        if turn in needed:
+            try:
+                contexts.update(tool_retry_context.at_decision(messages[:i]))
+            except _INVALID:
+                continue
+    for hint in row["hints"]:
+        if not hint["confirmed"]:
+            continue
+        key = tuple(hint[k] for k in ("issued", "turn", "visible_from", "code"))
+        context = contexts.get(key, {"route": "unknown"})
+        if hint.get("filter_warning") and context["route"] == "review_preview":
+            context = {**context, "route": "check_log_filter"}
+        hint["next"] = context
+    return row
+
+
 def build(entries):
     """The local review writer supplies its own ticket IDs and constrained source names."""
     order = {k: i for i, k in enumerate(_GROUPS)}
@@ -166,6 +196,9 @@ def markdown(queue):
         f"共 {queue['runs']} 份。优先核对 {queue['priority']} 份，先看可逆格式草稿，再核对工具提示。",
         "清单只供本地定位。没有改写报告、重发请求或重新评分。未触发不代表报告正确。",
     ]
+    contexts = (h["next"] for r in queue["rows"] for h in r["hints"] if "next" in h)
+    if actions := tool_retry_context.overview(contexts):
+        lines.append(f"按提示首次可见时统计，{actions}。同一份记录可能有多项。")
     previous = None
     for row in queue["rows"]:
         group = row["group"]
@@ -200,4 +233,6 @@ def markdown(queue):
             lines.append(
                 f"- 第 {hint['visible_from']} 轮可见，归档 #{hint['call']}，发出顺序 {hint['issued']}。{message}"
             )
+            if context := hint.get("next"):
+                lines.append("  - 当时下一步　" + tool_retry_context.describe(context))
     return "\n".join(lines) + "\n"

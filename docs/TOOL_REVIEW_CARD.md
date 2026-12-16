@@ -121,3 +121,20 @@ python -B -m pytest -q tests/test_tool_context_trial.py
 ~~~
 
 可选 `current`、`context` 和 `history`。选择结果不会发送任何工具请求。
+
+## 本地复核清单
+
+通过 [--review-queue](TRAJECTORY_REVIEW.md) 生成复核包。打开 `local/queue.md`，可查看同参数查询在提示首次可见时的状态。程序可从 `local/queue.json` 的每个已核实提示读取 `next.route`。
+
+| 动作 | 复核时查看什么 |
+|---|---|
+| `wait` | 同参数请求仍在等待，先看执行状态 |
+| `inspect_reply` | 已有同参数请求，检查实际回复和所需字段 |
+| `compare_previews`、`compare_requests` | 检查同批草稿是否重复，或已发请求是否只是近似匹配 |
+| `check_filter`、`check_log_filter` | 修正列名或引号后，整行筛选或日志过滤仍可能改变结果 |
+| `review_preview` | 核对草稿与原意 |
+| `manual`、`unknown` | 没有可比的草稿，或无法核实当时状态，需人工复核 |
+
+存在可比草稿时，`next.links` 给出相关请求发出的轮次、全局序号和当时状态。并发请求也计入，尚未回包时只标记等待。近似匹配不会贡献数据。非空回包仍需检查内容。若有多个风险，主动作只列最先处理的一项，原提示和筛选警告保留。摘要不包含工具参数、原始标识或返回正文。
+
+24 份学习记录的 22 条提示中，有 16 条可核对修正稿、1 条要先核对整行筛选、5 条需人工检查。没有出现同参数已发的情形。延迟回包、并发重复和筛选冲突等分支用[合成回归测试](../tests/test_review_queue_context.py)覆盖。

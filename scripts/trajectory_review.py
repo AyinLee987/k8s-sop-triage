@@ -262,7 +262,7 @@ def prepare(
             log_handoff=log_handoff,
         )
         if review_queue:
-            entries.append({"source": f.name, "ticket": ticket, **queue.freeze(raw)})
+            entries.append({"source": f.name, "ticket": ticket, **queue.local_entry(raw)})
         reply = propose(task)
         write(folder / "baseline.json", reply)
         write(folder / "candidate.json", candidate(raw, task, reply))

@@ -50,9 +50,13 @@ python -B -I -S scripts/trajectory_review.py results/holmes_batch/v4-learn-S0 --
 1. 有[可逆的标点草稿](#结构化回答无法直接使用时)时，先核对原文中的引号、分项边界或提前闭合的位置。结论后有正文、结构损坏却没有合格草稿、工具历史不完整的记录分开列出。
 2. 报告可读时，再看有[工具提示](TOOL_COACH.md)且可核对的记录。逐轮冻结当时可见的建议，然后用独立工具复核与第二版提示的请求、回包和归档检查核对。若存在冲突、只有事后才出现的记录或核验不足，单列待查。提示条数不参与排序。
 
+已核实的提示下方有“当时下一步”。例如修正列名后，同样的查询可能已发送。先看当时是否已有回包、结果是否为空，或是否仍在等待。这里的发出序号在整份对话中从 1 开始，和工具归档的位置可能不同。只使用报错首次可见时的消息，不会将后来的成功当作当时已知的证据。
+
+`local/queue.json` 的 `hints[].next` 保存[对应动作和相关请求的位置](TOOL_REVIEW_CARD.md#本地复核清单)。未能核实的提示没有这个字段。新增内容不参与优先级、预算模拟或匿名复核。
+
 已参加提示实验的记录沿用各自实验核验。原报告弃权时，工具记录只能支持局部复查。格式草稿优先并不改变弃权状态。清单不依赖文件名、历史成绩或关键词命中来决定优先级，也不会更改历史回答、发出请求或判定某份回答已纠正。
 
-`python -m pytest -q tests/test_review_queue.py tests/test_review_queue_cli.py` 只使用合成输入。
+`python -m pytest -q tests/test_review_queue.py tests/test_review_queue_cli.py tests/test_review_queue_context.py` 只使用合成输入。
 
 ### 同样的复核量能覆盖几份未通过记录
 
