@@ -107,14 +107,17 @@ def render(api, case):
         "exclude_filter": case.exclude,
         "limit": case.limit,
     }
-    lines = _input(case)
+    return render_wire(api, params, _input(case), clock=_Clock)
 
+
+def render_wire(api, params, lines, *, clock):
+    """Render one independent fetch from synthetic kubectl output at a fixed clock."""
     def fetch(_params, previous):
         return api._parse_kubectl_logs(None, "" if previous else lines)
 
     # The real fetch path calls filter_logs and add_metadata. Freeze only
     # the clock in the isolated verified code so matching pages are identical.
-    with patch.dict(api.add_metadata.__globals__, datetime=_Clock):
+    with patch.dict(api.add_metadata.__globals__, datetime=clock):
         result = api.fetch_pod_logs(
             SimpleNamespace(_fetch_kubectl_logs=fetch), api.FetchPodLogsParams(**params)
         )
