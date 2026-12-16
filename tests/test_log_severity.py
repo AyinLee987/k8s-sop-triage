@@ -63,3 +63,21 @@ def test_empty_faulty_or_truncated_scan_cannot_report_a_partial_signal(monkeypat
     assert level.summarize([ALERT, ORDINARY, ""]) is None
     monkeypatch.setattr(level, "_MAX_CHARS", len(ALERT) + len(ORDINARY) - 1)
     assert level.summarize([ALERT, ORDINARY]) is None
+
+
+@pytest.mark.parametrize("outer,inner", [("[", "]"), ('{"x":', "}")])
+def test_depth_is_bounded_before_decoding_on_every_runtime(monkeypatch, outer, inner):
+    def row(width):
+        return '{"severity":"error","x":' + outer * width + "0" + inner * width + "}"
+
+    assert level.summarize([row(level._MAX_DEPTH - 1)])["hint"] is True
+    monkeypatch.setattr(level, "parse_object", lambda _: pytest.fail("oversize decoded"))
+    for width in (level._MAX_DEPTH, level._MAX_DEPTH + 1, 1000):
+        assert level.summarize([row(width)])["hint"] is None
+
+
+def test_wide_arrays_and_escaped_body_brackets_do_not_count_as_nesting():
+    row = json.dumps({"level": "warn", "payload": ['"\\[{{', '"}]\\"', "[", "\\"] * 80 + [{}] * 70})
+    assert level.summarize([row])["hint"] is True
+    prefix = row[:-1] + ',"nested":'
+    assert level.summarize([prefix + "[" * 40 + "0" + "]" * 40 + "}"])["hint"] is None

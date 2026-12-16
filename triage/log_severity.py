@@ -7,13 +7,41 @@ from triage.holmes_io import parse_object
 _MAX_ROWS = 50_000
 _MAX_CHARS = 8 * 1024 * 1024
 _MAX_LINE = 16_384
+_MAX_DEPTH = 32
 _ALERT = frozenset({"warn", "warning", "error", "fatal", "critical", "panic"})
 _OTHER = frozenset({"trace", "debug", "info", "notice"})
 _KEYS = ("level", "severity")
 
 
+def _too_deep(line):
+    """Bound nesting before decoding. Leave actual JSON validation to the decoder."""
+    if line.count("[") + line.count("{") <= _MAX_DEPTH:
+        return False
+    depth = 0
+    quoted = escaped = False
+    for char in line:
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            quoted = True
+        elif char in "[{":
+            depth += 1
+            if depth > _MAX_DEPTH:
+                return True
+        elif char in "]}":
+            depth -= 1
+            if depth < 0:
+                return True
+    return False
+
+
 def _group(line):
-    if len(line) > _MAX_LINE or line.splitlines() != [line]:
+    if len(line) > _MAX_LINE or line.splitlines() != [line] or _too_deep(line):
         return "unknown"
     try:
         data = parse_object(line)
