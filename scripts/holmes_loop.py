@@ -25,7 +25,14 @@ from tempfile import mkdtemp
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage import holmes_io, observation_stats, remediate, repair_plan, repair_routes  # noqa: E402
+from triage import (  # noqa: E402
+    holmes_io,
+    observation_stats,
+    remediate,
+    repair_plan,
+    repair_routes,
+    scenario_selection,
+)
 from triage.batch_journal import lock  # noqa: E402
 from triage.kube import KubectlRunner  # noqa: E402
 from triage.lifecycle import StepLog, load_scenarios, make_lifecycle  # noqa: E402
@@ -274,15 +281,16 @@ def main() -> int:
                     help="prod (default since 2026-11-17) = tell the agent this is a real production incident and to judge from evidence only; "
                          "none = the bare prompt of the first loop-pilot runs")
     args = ap.parse_args()
-    ids = [i for a in args.scenarios for i in a.split(",") if i]
+    ids = [i for a in args.scenarios for i in a.split(",")]
     if not ids or len(ids) != len(set(ids)) or args.rounds < 1 or args.max_steps < 1:
         ap.error("expected distinct scenarios and positive rounds and steps")
     if not re.fullmatch(r"[\w-][\w.+-]*", args.tag):
         ap.error("tag must be a single directory name")
     load_dotenv()
-    known = {s["id"]: s for s in load_scenarios(split="all", source="all")}
-    if any(sid not in known for sid in ids):
-        ap.error("unknown scenario")
+    try:
+        known = scenario_selection.select(load_scenarios(split="all", source="all"), ids)
+    except ValueError as error:
+        ap.error(str(error))
     for sid in ids:
         _check_scenario(known[sid])
     with lock(REPO / "results" / "holmes_loop" / args.tag, "loop"):

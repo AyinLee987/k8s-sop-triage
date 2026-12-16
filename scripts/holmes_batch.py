@@ -42,6 +42,7 @@ from triage import (
     log_precision,
     pilot_status,
     prompt_frame,
+    scenario_selection,
     traffic_scope,
 )
 from triage.batch_journal import Journal
@@ -567,7 +568,7 @@ def summarise(runs: list[dict], scenarios: dict, *, journal=None) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--split", default="dev", choices=["dev", "holdout", "all"])
-    ap.add_argument("--scenarios", default="", help="comma-separated ids; default = every scenario in --split")
+    ap.add_argument("--scenarios", help="comma-separated ids; omit for all scenarios in --split")
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--max-steps", type=int, default=25)
     ap.add_argument("--noise", default="none", help="none, random by application, or comma-separated compatible ids from scenarios/noise.yaml")
@@ -620,12 +621,18 @@ def main() -> int:
     shard, shards = parse_shard(args.shard)
     cluster = os.environ.get("ADMIN_CONTEXT", "").removeprefix("kind-")
 
-    all_sc = {s["id"]: s for s in load_scenarios(split="all", source="all")}
-    in_source = {s["id"] for s in load_scenarios(split="all", source=args.source)}
-    ids = [i for i in args.scenarios.split(",") if i] or [i for i, s in all_sc.items() if i in in_source
-                                                          and (args.split == "all" or s.get("split") == args.split)]
-    if not ids or len(ids) != len(set(ids)) or any(i not in all_sc for i in ids):
-        ap.error("expected distinct known scenarios")
+    catalog = load_scenarios(split="all", source="all")
+    if args.scenarios is None:
+        pool = catalog if args.source == "all" else load_scenarios(split="all", source=args.source)
+        in_source = {s["id"] for s in pool}
+        ids = [s["id"] for s in catalog if s["id"] in in_source
+               and (args.split == "all" or s.get("split") == args.split)]
+    else:
+        ids = args.scenarios.split(",")
+    try:
+        all_sc = scenario_selection.select(catalog, ids)
+    except ValueError as error:
+        ap.error(str(error))
     if args.coach_feedback:
         from scripts.holmes_pilot import require_coach_feedback
 

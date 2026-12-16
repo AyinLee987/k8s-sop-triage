@@ -25,6 +25,7 @@ from triage import (  # noqa: E402
     pilot_status,
     prompt_frame,
     remediate,
+    scenario_selection,
     traffic_scope,
 )
 from triage.kube import KubectlRunner  # noqa: E402
@@ -202,8 +203,9 @@ def main() -> int:
     load_dotenv()
     ns = cfg("NAMESPACE", "tiktok-k8s-lab")
     model = args.model or cfg("LLM_MODEL", "deepseek-flash")
-    sc = {s["id"]: s for s in load_scenarios(split="all", source="all")}[args.scenario]
     try:
+        catalog = load_scenarios(split="all", source="all")
+        sc = scenario_selection.select(catalog, [args.scenario])[args.scenario]
         delay = traffic_scope.investigation_delay(sc)
     except ValueError as error:
         ap.error(str(error))

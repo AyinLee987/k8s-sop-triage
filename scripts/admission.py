@@ -37,8 +37,7 @@ sys.path.insert(0, str(REPO / "boutique"))
 
 import reflect  # noqa: E402  (boutique/reflect.py: the entry section's format)
 
-
-from triage import experiment_identity
+from triage import experiment_identity, scenario_selection
 from triage.batch_journal import Journal
 from triage.holmes_io import parse_object, read_response, write_atomic
 
@@ -102,13 +101,17 @@ def _index(path: Path) -> list[dict]:
 
 def cmd_run(args) -> int:
     import holmes_batch
+
     from triage.lifecycle import load_scenarios
 
     if args.max_steps < 1 or args.repeats < 1 or (args.max_starts is not None and args.max_starts < 1):
         sys.exit("repeats, steps and optional start cap must be positive")
-    known = {s["id"]: s for s in load_scenarios(split="all", source="all")}
     ids = args.scenarios.split(",")
-    if not all(i and i in known and re.fullmatch(r"[\w-]+", i) for i in ids) or len(ids) != len(set(ids)):
+    try:
+        known = scenario_selection.select(load_scenarios(split="all", source="all"), ids)
+    except ValueError as error:
+        sys.exit(str(error))
+    if not all(re.fullmatch(r"[\w-]+", i) for i in ids):
         sys.exit("expected distinct known scenarios")
     if any(known[i].get("pool") != "val" or known[i].get("split") == "holdout" for i in ids):
         sys.exit("the admission check only runs on validation scenarios (pool: val)")

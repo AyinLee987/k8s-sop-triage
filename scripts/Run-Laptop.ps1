@@ -49,7 +49,7 @@ param(
     [string]$Skills = '',       # batch/pilot: skill dirs relative to the repo, comma-separated; empty = no SOP
     [string]$Source = '',       # batch: handwritten (default) | generated | all
     [int]$MaxSteps = 0,         # batch/pilot: HolmesGPT step limit; 0 = the scripts' default (25)
-    [string]$Frame = '',        # loop/batch: empty = the default framing (a real production incident, judge from evidence only); 'none' = the bare prompt
+    [string]$Frame = '',        # pilot/batch/loop: empty = the default framing (a real production incident, judge from evidence only); 'none' = the bare prompt
     [int]$Rounds = 3,           # loop: how many diagnose-fix-verify rounds the agent gets
     [int]$Observe = 0,          # validate: keep each fault this many more seconds and record the frontend's latency meanwhile
     [int]$Hold = 0,             # alertbatch: seconds each fault stays on after it is confirmed; 0 = the script's default (900)
@@ -123,8 +123,36 @@ if (($RetryFailed -or $AcceptLegacy) -and -not $Tag) {
 if ($AcceptLegacy -and $Action -ne 'batch') {
     throw "AcceptLegacy is supported only for batch"
 }
+# Only an omitted selection may fall back to the default experiment.
+$hasSingle = $PSBoundParameters.ContainsKey('Scenario')
+$hasList = $PSBoundParameters.ContainsKey('Scenarios')
+if ($Action -eq 'batch') {
+    if ($hasSingle -and -not $hasList) {
+        throw "Batch requires -Scenarios for an explicit selection, including a single ID"
+    }
+    if ($hasList) {
+        # Accept both quoted comma lists with spaces and the space-joined array form.
+        $Scenarios = $Scenarios.Trim() -replace '\s*,\s*', ',' -replace '\s+', ','
+        $seenIds = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($id in $Scenarios.Split(',')) {
+            if (-not $id -or -not $seenIds.Add($id)) {
+                throw "Scenarios must contain distinct, nonempty IDs"
+            }
+        }
+    }
+} elseif ($Action -eq 'pilot') {
+    if (($hasList -and -not $hasSingle) -or -not $Scenario -or $Scenario -match '[,\s]') {
+        throw "Pilot requires -Scenario with one nonempty ID for an explicit selection"
+    }
+}
+if ($Action -in @('pilot', 'batch', 'loop') -and $Frame -cnotin @('', 'prod', 'none')) {
+    throw "Frame must be prod or none"
+}
 # 'a,b' typed unquoted reaches a [string] parameter as 'a b'; put the commas back.
-$Scenarios = $Scenarios -replace '\s+', ','; $Noise = $Noise -replace '\s+', ','; $Skills = $Skills -replace '\s+', ','; $Arms = $Arms -replace '\s+', ','
+if ($Action -ne 'batch') { $Scenarios = $Scenarios -replace '\s+', ',' }
+$Noise = $Noise -replace '\s+', ','
+$Skills = $Skills -replace '\s+', ','
+$Arms = $Arms -replace '\s+', ','
 $Repo = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot '_cluster.ps1')
 $cc = Resolve-ClusterConfig $Repo $Cluster $KindExe $AdminKubeconfig
@@ -284,7 +312,15 @@ if ($HasLab -and ($Rebuild -or $nodeImages -notmatch 'tiktok-k8s-lab\s+v3\s' -or
 $runArgs = @()
 switch ($Action) {
     'check'    { $runArgs = @('check') }
-    'pilot'    { $runArgs = @('pilot', $Scenario); if ($Noise) { $runArgs += @('--noise', $Noise) }; if ($Prompt) { $runArgs += @('--prompt', $Prompt) }; if ($Skills) { $runArgs += @('--skills', $Skills) }; if ($MaxSteps -gt 0) { $runArgs += @('--max-steps', "$MaxSteps") }; if ($Metrics) { $runArgs += '--metrics' } }
+    'pilot'    {
+        $runArgs = @('pilot', $Scenario)
+        if ($Noise) { $runArgs += @('--noise', $Noise) }
+        if ($Frame) { $runArgs += @('--frame', $Frame) }
+        if ($Prompt) { $runArgs += @('--prompt', $Prompt) }
+        if ($Skills) { $runArgs += @('--skills', $Skills) }
+        if ($MaxSteps -gt 0) { $runArgs += @('--max-steps', "$MaxSteps") }
+        if ($Metrics) { $runArgs += '--metrics' }
+    }
     'noise'    { $runArgs = @('noise') }
     'alertbatch' { Need ([bool]$Tag) '-Action alertbatch needs -Tag (the same tag as Start-AlertTriage.ps1 -RecordOnly)'; $runArgs = @('alertbatch', '--tag', $Tag); if ($Scenarios) { $runArgs += ($Scenarios -split ',') } else { $runArgs += $Scenario }; if ($Hold -gt 0) { $runArgs += @('--hold', "$Hold") } }
     'validate' { $runArgs = @('validate'); if ($Scenarios) { $runArgs += ($Scenarios -split ',') } else { $runArgs += $Scenario }; if ($Observe -gt 0) { $runArgs += @('--observe', "$Observe") } }
