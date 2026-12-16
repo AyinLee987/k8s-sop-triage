@@ -240,3 +240,23 @@ def test_experiment_with_no_calls_cannot_be_reclassified_by_dropping_markers(lab
 
     published(lab, hints=False, mutate=strip)
     packets.rejected(lab, "cart")
+
+
+def test_single_file_preserves_the_original_answer_and_hash_contract(lab):
+    from hashlib import sha256
+
+    answer = packets.sample(lab) / "Q-r1.json"
+    assert packets.packet._answer(answer) == ("plain answer 1", sha256(answer.read_bytes()).hexdigest())
+    with pytest.raises(ValueError, match="incomplete batch"):
+        packets.packet._answer(answer, row={})
+    with pytest.raises(ValueError, match="incomplete batch"):
+        packets.packet._answer(answer, scenario={})
+
+
+@pytest.mark.parametrize("hints", [True, False])
+def test_single_file_cannot_bypass_feedback_checks(lab, hints):
+    folder = published(lab, hints=hints)
+    with pytest.raises(ValueError, match="feedback"):
+        packets.packet._answer(folder / "Q-r1.json")
+    key, _ = packets.build(lab, "cart")
+    assert key["Q-A"][COUNT] == int(hints)

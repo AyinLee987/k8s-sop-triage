@@ -91,7 +91,10 @@ def _status(data):
         raise ValueError("failed or unfinished pilot")
 
 
-def _answer(path, row, scenario):
+def _answer(path, *, row=None, scenario=None):
+    """Keep the single-file reader for ordinary answers. Only a batch can attest feedback."""
+    if (row is None) != (scenario is None):
+        raise ValueError("incomplete batch context")
     payload = _regular(path)
     data = holmes_io.parse_object(payload)
     _status(data)
@@ -105,7 +108,8 @@ def _answer(path, row, scenario):
         raise ValueError("explicit failure in report")
     if re.search(r"<<<回答(?:开始|结束)", text):
         raise ValueError("ambiguous answer delimiter")
-    return text, sha256(payload).hexdigest(), grading_feedback.check_answer(data, row, scenario)
+    grading_feedback.check_answer(data, row or {}, scenario or {})
+    return text, sha256(payload).hexdigest()
 
 
 def _batch(tag, keys):
@@ -138,14 +142,14 @@ def _batch(tag, keys):
     known = check_coverage(folder, rows)
     # Read only from canonical, unlinked paths. Journal inspection then verifies
     # the same published answers, including the receipt hashes when available.
-    payloads = {name: _answer(folder / name, row, keys[row["scenario"]]) for name, row in answers.items()}
+    payloads = {name: _answer(folder / name, row=row, scenario=keys[row["scenario"]]) for name, row in answers.items()}
     journal.inspect(rows)  # Also accepts historical rows without dispatch tickets.
     for name, row in answers.items():
-        text, answer_hash, feedback = payloads[name]
+        text, answer_hash = payloads[name]
         yield row["scenario"], {
             "tag": tag, "repeat": row["repeat"], "cluster": row.get("cluster"),
             "answer_file": row["answer_file"], "answer_sha256": answer_hash, "text": text,
-            "plan_known": known, "index_sha256": digest(row), "feedback": feedback,
+            "plan_known": known, "index_sha256": digest(row), "feedback": grading_feedback.assignment(row),
         }
 
 
