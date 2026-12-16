@@ -208,3 +208,35 @@ python -B -S -m experiments.business.cart_attempt --source <本地固定版本�
 ~~~
 
 [验证器](../experiments/business/cart_attempt.py)逐行核对 16 个条件，重复时要求结果完全相同。输出只含预设分类、计数和同一笔请求内部的序号。这里没有改历史集群的重试策略、采样配置、评分或提示。
+
+## 只看客户端证据，哪些重试结论成立
+
+[可选复核](../triage/quote_attempts.py)接受**一笔已独立关联的 GetQuote 调用**。调用方先按 span 自身标识去重，确认同一客户端、同一逻辑调用、顺序重试及记录次序。不能把一页日志、同一条 trace 上的多个报价或共用父标识的多个流直接交给它。只凭看到一条 span 也无法保证采集完整。
+
+~~~python
+from triage import quote_attempts
+
+note = quote_attempts.review({
+    "scope": "logical",
+    "complete": True,
+    "spans": ["OK"],
+})
+print(quote_attempts.describe(note))
+~~~
+
+这个例子只能确认最终成功，下一步应查逐次的客户端开始与结束事件。输入矛盾或夹带实验标签时不生成提示。
+
+| scope | 需事先核实的记录方式 | 此实验中给出确切次数 | 直接数 span 会错几笔 |
+|---|---|---:|---:|
+| logical | 一次调用只记一个最终状态 | 0/8 | 4/8 |
+| attempt | 每次尝试各记一条 | 8/8 | 0/8 |
+| either | 确认只会采用上述两种方式之一，具体方式未知 | 4/16 | 4/16 |
+| unknown | 未核实采集方式，可能存在混合或重复采集 | 0/16 | 4/16 |
+
+表中假设记录完整。后两行复用前两行的请求，只改变可知条件，不能相加。一条成功记录在本实验中可对应 1、2 或 3 次尝试。一条 Unavailable 记录可能对应 1 或 3 次。只有预先排除了混用、重复或其他记录方式时，多条记录才可区分前两种采集方式。未独立核实采集完整性时设置 complete 为 False，另查采样与导出。逐一删除逐次记录中的任意非空位置集合，共 28 种删除方式，均保留未知。
+
+[离线实验](../experiments/business/cart_attempt_review.py)仅将状态列表、可知的采集粒度和完整性传入复核。相同输入只生成一次判断。固定结果后核对客户端尝试事件，单独统计同样的输入在合成面板中能否对应不同的尝试次数。已发响应头与禁用重试在本实验中依旧无法凭这些状态区分。此实验没有评估模型的线上诊断准确率，也不据此补写历史轨迹。
+
+~~~powershell
+python -B -S -m experiments.business.cart_attempt_review --source <本地固定版本目录> --repeats 3 --out quote-attempt-review.json
+~~~
