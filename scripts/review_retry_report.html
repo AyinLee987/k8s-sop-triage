@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>追加调查预算 · V4 学习集</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f4;--paper:#fff;--fg:#112a32;--muted:#51666d;--line:#d7e0df;--light:#eaf1ef;--tint:#e4f4ee;--accent:#086959;--fill:#138574;--loss:#a24720;--focus:#245ecc;--mark:#263946;--grid:#cfdbd9}
+@media(prefers-color-scheme:dark){
+ :root{--bg:#101d21;--paper:#18292f;--fg:#ecf5f6;--muted:#acc2c8;--line:#374b52;--light:#2b4047;--tint:#1d423e;--accent:#8be2cb;--fill:#64c5b2;--loss:#ffaa7b;--focus:#86baff;--mark:#f8feff;--grid:#526b73}
+}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1120px;margin:auto;padding:30px clamp(14px,3vw,38px) 54px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,3.35vw,38px);letter-spacing:-.02em;line-height:1.28;margin:8px 0}
+h2{font-size:19px;line-height:1.4}h3{font-size:16px}
+.eyebrow{display:flex;align-items:center;gap:10px;color:var(--accent);font-size:13px;font-weight:650;letter-spacing:.05em}
+.eyebrow:before{content:"";height:14px;width:20px;background:linear-gradient(to right,var(--fill) 22%,transparent 22% 37%,var(--fill) 37% 60%,transparent 60% 75%,var(--fill) 75%);clip-path:polygon(0 100%,0 65%,37% 65%,37% 32%,75% 32%,75% 0,100% 0,100% 100%)}
+.sub,small,footer,.labels{color:var(--muted)}.sub{font-size:14px}
+.toolbar{display:flex;align-items:end;gap:14px 24px;flex-wrap:wrap;margin:22px 0}
+.field,legend{font-size:13px;font-weight:600;color:var(--muted)}legend{padding:0}fieldset{min-inline-size:0;margin:0;border:0;padding:0}
+button,select{font:inherit;color:inherit;cursor:pointer}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+select,.switch{display:flex;background:var(--paper);border:1px solid var(--line);border-radius:8px;height:41px;margin-top:6px;padding:3px;align-items:stretch;font-size:14px;font-weight:500;color:var(--fg)}
+select{padding:5px 28px 5px 10px;min-width:170px}
+.switch button{flex:1;border:0;background:none;border-radius:5px;white-space:nowrap;min-width:57px;padding:4px 12px}
+.switch button:hover{color:var(--accent);background:var(--tint)}
+.switch button[aria-pressed=true]{background:var(--fg);color:var(--paper);font-weight:650}
+.sheet{background:var(--paper);border:1px solid var(--line);border-radius:15px;overflow:hidden}
+.heading{display:flex;justify-content:space-between;gap:8px 18px;flex-wrap:wrap;align-items:baseline;padding:20px 22px 13px}
+.legend{display:flex;flex-wrap:wrap;color:var(--muted);font-size:12px;gap:9px 15px}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend i{display:inline-block;background:var(--fill);width:16px;height:9px;border-radius:2px}
+.legend .tick{background:var(--mark);height:14px;width:2px}
+.legend .circle,.ceiling{background:var(--paper);border-radius:50%;border:2px solid var(--accent);width:10px;height:10px}
+.row{width:100%;display:grid;grid-template-columns:130px minmax(135px,1fr) 65px 82px 100px;gap:14px;align-items:center;text-align:right;padding:12px 22px}
+.labels{font-size:12px;padding-block:7px}
+.row>span:first-child{text-align:left}
+button.row{position:relative;text-align:right;background:none;border:0;border-top:1px solid var(--line);font-size:15px;min-height:50px}
+button.row:focus-visible{outline-offset:-3px}
+button.row:hover{background:var(--light)}
+button.row[aria-pressed=true]{background:var(--tint);box-shadow:inset 4px 0 var(--accent)}
+.name{font-weight:600}.name em{font:inherit;font-size:12px;color:var(--accent)}
+.track{position:relative;height:14px;background:var(--light);border-radius:3px}
+.track:after{position:absolute;inset:0;content:"";background:linear-gradient(to right,transparent calc(100% - 1px),var(--paper) 0) 0/12.5% 100%;opacity:.55}
+.scale{display:flex;justify-content:space-between;line-height:1}
+.fill,.ref,.ceiling{position:absolute;display:block}
+.fill{background:var(--fill);height:100%;border-radius:3px}
+.ref{background:var(--mark);width:2px;height:24px;top:-5px;margin-left:-1px;z-index:2}
+.ceiling{top:2px;margin-left:-5px;z-index:3}
+.delta{color:var(--accent);font-weight:650}.down{color:var(--loss)}
+#detail{padding:18px 22px;border-top:1px solid var(--line)}
+#focus{color:var(--accent)}#explain{color:var(--muted);font-size:14px;margin-top:5px}
+dl{display:grid;grid-template-columns:repeat(5,1fr);margin:14px 0 3px;gap:13px 16px}
+dt{color:var(--muted);font-size:13px}dd{font-size:23px;margin:2px 0 0;font-weight:620}
+#prob{margin-top:12px;font-size:14px}#cost{margin-top:5px;font-size:13px;color:var(--muted)}
+#fixed{margin:26px 0 10px}table{width:100%;border-collapse:collapse;text-align:right;font-size:14px}
+th,td{padding:9px 12px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
+thead{font-size:12px;color:var(--muted)}summary{cursor:pointer;color:var(--fg);font-weight:600}footer{font-size:13px;margin-top:18px}
+footer p{margin-top:8px}
+@media(max-width:790px){
+ .row{grid-template-columns:114px 1fr 49px 64px 79px;gap:9px;padding-inline:14px}
+ .heading,#detail{padding-inline:14px}
+ .toolbar{gap:12px}.switch button{padding-inline:10px}
+ dl{grid-template-columns:repeat(3,1fr)}
+}
+@media(max-width:620px){
+ main{padding-top:19px}.toolbar{margin:16px 0;gap:13px 10px}
+ .field{flex:auto}select{min-width:120px;width:100%;padding-right:5px}
+ .switch button{min-width:38px;padding-inline:8px}
+ h2{font-size:17px}.sub{font-size:13px}
+ .row{grid-template-columns:1fr 45px 57px 64px;gap:8px 4px;padding:10px 12px}
+ button.row{font-size:13px}.name{white-space:nowrap}
+ .row .track,.row .scale{grid-row:2;grid-column:1/-1;margin:4px 2px}
+ .scale{font-size:11px}.labels{font-size:11px;padding-block:4px}
+ .track{height:10px}.ref{height:18px;top:-4px}.ceiling{top:0}
+ #detail{padding:16px 13px}#explain{font-size:13px}
+ dl{gap:12px 5px}dt{font-size:12px}dd{font-size:19px}
+ table{font-size:12px}td,th{padding:8px 3px}th{font-size:11px}
+}
+@media(max-width:374px){
+ .toolbar{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ .toolbar fieldset:last-child{grid-column:1/-1}.eyebrow{font-size:12px;letter-spacing:0}
+ .switch button{min-width:0;padding-inline:3px}select{min-width:0;padding-left:5px}
+ table{table-layout:fixed}td:first-child,th:first-child{width:21%}td:last-child,th:last-child{width:19%}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="eyebrow">HOLMESGPT · V4 学习集 · 8 题 × 3 遍</div>
+ <h1>多查几次，能多答对几题？</h1>
+ <p class="sub">回放 24 份已评分的调查。每次有多个并列选择时，按等概率计算平均结果。未重跑模型或修改答案。</p>
+</header>
+<div class="toolbar">
+ <label class="field">查看顺序
+ <select id="order">
+  <option value="123">原顺序 1 → 2 → 3</option>
+  <option value="mean">六种顺序平均</option>
+  <option value="132">1 → 3 → 2</option><option value="213">2 → 1 → 3</option>
+  <option value="231">2 → 3 → 1</option><option value="312">3 → 1 → 2</option><option value="321">3 → 2 → 1</option>
+ </select></label>
+ <fieldset><legend>8 题共享的追加次数</legend><div class="switch" id="budget">
+  <button data-k="1">+1</button><button data-k="2">+2</button><button data-k="4">+4</button>
+ </div></fieldset>
+ <fieldset><legend>没有满足停止条件的答案时</legend><div class="switch" id="fallback">
+  <button data-k="first">保留首答</button><button data-k="readable">优先首份可读报告</button>
+ </div></fieldset>
+</div>
+<section class="sheet" aria-labelledby="headline">
+ <div class="heading"><h2 id="headline"></h2>
+ <div class="legend"><span><i class="tick"></i>首答</span><span><i></i>选答后</span><span><i class="circle"></i>已看答卷上限</span></div></div>
+ <div class="row labels" aria-hidden="true">
+ <span>分配方式</span><span class="scale"><span>0</span><span>2</span><span>4</span><span>6</span><span>8 题</span></span>
+ <span>平均通过</span><span>比首答</span><span>万 token</span>
+ </div>
+ <div id="rows" role="group" aria-label="选择分配方式查看明细"></div>
+ <div id="detail" aria-live="polite">
+  <h3 id="focus"></h3>
+  <p id="explain"></p>
+  <dl>
+   <div><dt>错改对</dt><dd id="won"></dd></div><div><dt>对改错</dt><dd id="lost"></dd></div>
+   <div><dt>通过且可读</dt><dd id="read"></dd></div><div><dt>有多报</dt><dd id="extra"></dd></div>
+   <div><dt>用末份通过</dt><dd id="last"></dd></div>
+  </dl>
+  <p id="prob"></p>
+  <p id="cost"></p>
+ </div>
+</section>
+<section aria-labelledby="fixed">
+ <h2 id="fixed">若改成每题分别设上限</h2>
+ <p class="sub">仅随查看顺序变化。达到停止条件就保留该份，始终未达到时保留首答。</p>
+ <table><thead><tr><th>每题最多</th><th>份数</th><th>通过</th><th>通过且可读</th><th>用最后一份</th><th>万 token</th></tr></thead>
+ <tbody id="caps"></tbody></table>
+</section>
+<footer>
+ <details><summary>如何读这些数字</summary>
+ <p>数字按题计，分母为 8。并列时逐步均匀选择，结果为精确权重算出的期望。六种顺序平均时每种顺序权重相同。图表按未舍入数值计算差额，题数主要保留两位小数，部分差异可能因舍入而不可见。</p>
+ <p>停止条件为复核分组 none，即最终报告可读、工具记录通过核对且无优先格式草稿或回包后工具提示。另列的派发前检查不参与选择。报告可读指当前规则能确认最终结构。多报沿用原盲评。</p>
+ <p>分配时忽略提示的对照，仍在最终选答时采用同一规则。若连可读报告也没有，两种兜底都保留首答。上限假设事后知道评分，从各题已看的答卷中选出最好的一份。</p>
+ <p>用量包含所有已看答卷的历史 token，也包含缓存输入。原三遍分布在不同集群，学习集参与过规则开发。这里不能推断线上收益、账单或新题命中率。</p>
+ </details>
+ <p>已核对原始答卷、批次索引、盲评映射与评分共 27 份文件。只展示汇总。离线可用。</p>
+</footer></main>
+<noscript>请启用本地脚本查看离线对照结果。</noscript>
+<script type="application/json" id="data"><!--RETRY--></script>
+<script>
+"use strict";
+const by=id=>document.getElementById(id);
+const records=JSON.parse(by("data").textContent);
+const state={budget:"2",fallback:"first",policy:"depth"};
+const pairs={depth:"blind_depth",breadth:"blind",uniform:"blind_uniform"};
+const names={
+ depth:"集中追加",blind_depth:"集中 · 盲分配",
+ breadth:"分散追加",blind:"分散 · 盲分配",
+ uniform:"均匀抽取",blind_uniform:"均匀 · 盲分配",
+ format_first:"优先补格式",tool_first:"优先查工具"
+};
+const notes={
+ depth:"优先继续看已经多查过的题。",breadth:"优先把机会分给查看次数少的题。",
+ uniform:"每次从仍然可查的题中均匀抽取。",
+ format_first:"优先复核还没有可读报告的题，同组优先看次数少的题。",
+ tool_first:"优先复核已有可读报告、仍有工具提示的题，同组优先看次数少的题。"
+};
+const num=n=>n.toFixed(2);
+const cost=n=>(n/10000).toLocaleString("zh-CN",{minimumFractionDigits:1,maximumFractionDigits:1});
+const amount=n=>n.toLocaleString("zh-CN",{maximumFractionDigits:0});
+const signed=n=>(n>0?"+":"")+num(n);
+const cell=(tag,parent,value,cls="")=>{
+ const item=document.createElement(tag); item.className=cls; item.textContent=value;
+ parent.appendChild(item);return item;
+};
+const pos=x=>(x*12.5)+"%";
+const put=(id,value)=>{ by(id).textContent=value; };
+const buttons={};
+for(const [key,name] of Object.entries(names)){
+ const btn=cell("button",by("rows"),"","row");
+ btn.dataset.k=key; btn.setAttribute("aria-controls","detail");
+ btn.addEventListener("click",()=>{state.policy=key;draw()});
+ buttons[key]=btn;
+}
+for(const k of ["budget","fallback"]){
+ for(const btn of by(k).children)btn.addEventListener("click",()=>{state[k]=btn.dataset.k;draw()});
+}
+by("order").addEventListener("change",draw);
+function draw(){
+ const block=records[by("order").value];
+ const group=block.shared[state.budget];
+ const item=group[state.policy], prefix=state.fallback==="first"?"":"final_";
+ const score=p=>group[p][prefix+"passed"];
+ for(const k of ["budget","fallback"])for(const btn of by(k).children)btn.setAttribute("aria-pressed",String(btn.dataset.k===state[k]));
+ put("headline","首答通过 "+Number(num(item.first_passed))+" 题，追加 "+(item.runs-8)+" 份调查");
+ for(const [p,btn] of Object.entries(buttons)){
+  const row=group[p], pass=score(p), delta=pass-row.first_passed;
+  btn.replaceChildren();
+  btn.setAttribute("aria-pressed",String(p===state.policy));
+  btn.setAttribute("aria-label",names[p]+"，通过 "+num(pass)+" 题，比首答 "+signed(delta)+" 题，候选上限 "+num(row.oracle)+" 题，"+cost(row.tokens)+" 万 token");
+  cell("span",btn,names[p],"name");
+  const track=cell("span",btn,"","track");
+  const fill=cell("i",track,"","fill");fill.style.width=pos(pass);
+  if(delta<0)fill.style.background="var(--loss)";
+  cell("i",track,"","ref").style.left=pos(row.first_passed);
+  cell("i",track,"","ceiling").style.left=pos(row.oracle);
+  cell("span",btn,num(pass),"pass");cell("span",btn,signed(delta),delta<0?"delta down":"delta");
+  cell("span",btn,cost(row.tokens),"usage");
+ }
+ const active=state.policy;
+ const rule=Object.keys(pairs).find(p=>pairs[p]===active)||active;
+ const blind=pairs[rule];
+ const comparison=blind?"同样的分配原则下，参考提示比盲分配多通过 ":"";
+ const diff=blind?score(rule)-score(blind):0;
+ const extra=blind?(diff===0?"两种分配通过题数相同。":(diff>0?comparison:"同样的分配原则下，参考提示比盲分配少通过 ")+Math.abs(diff).toFixed(3)+" 题。"):"";
+ put("focus",names[active]+"　·　候选上限 "+num(item.oracle)+" 题");
+ put("explain",notes[rule]+(active===blind?"分配时忽略复核分组，选答时仍参考分组。":"达到停止条件的题不再追加。")+extra);
+ for(const [id,k] of Object.entries({won:"recovered",lost:"regressed",read:"passed_final",extra:"extra"}))put(id,num(item[prefix+k]));
+ by("lost").className=item[prefix+"regressed"]?"down":"";
+ put("last",num(item.latest_passed));
+ const pct=q=>(q*100).toFixed(1)+"%";
+ put("prob","与首答相比，通过题数增加的权重为 "+pct(item[prefix+"improved"])+"，减少的权重为 "+pct(item[prefix+"worse"])+"。");
+ put("cost","比首答多用约 "+amount(item.tokens-item.first_tokens)+" 个 token。总用量范围为 "+amount(item.low)+" 至 "+amount(item.high)+"。平均有 "+num(item.third)+" 题看到第三份答卷。");
+ by("caps").replaceChildren();
+ const initial={runs:8,tokens:item.first_tokens,passed:item.first_passed,passed_final:item.first_passed_final,latest:item.first_passed};
+ [initial,...block.capped].forEach((row,i)=>{
+  const tr=cell("tr",by("caps"),"");cell("th",tr,(i+1)+" 次").scope="row";
+  for(const x of [row.runs.toLocaleString("zh-CN",{maximumFractionDigits:2}),num(row.passed),num(row.passed_final),num(row.latest),cost(row.tokens)])cell("td",tr,x);
+ });
+}
+draw();
+</script>
+</body>
+</html>
