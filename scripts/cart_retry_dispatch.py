@@ -1,0 +1,191 @@
+"""Test one hint-driven cart log retry on fixed synthetic inputs. No model or cluster access."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from contextlib import nullcontext
+from copy import deepcopy
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from scripts import cart_exclusion_repro as pages
+from scripts import cart_exclusion_retry_repro as controls
+from scripts import log_arguments_repro as upstream
+from scripts import log_retained_repro as retained
+from scripts import log_window_repro as pinned
+from triage import (
+    cart_exclusion_retry,
+    cart_feedback,
+    cart_rpc_review,
+    holmes_io,
+    turn_replay,
+)
+
+# First pages are intentionally identical. Outcomes include more rows with
+# no usable pairing because the same request ID now has conflicting sessions.
+_TAIL = {
+    "quote": ("quote", 9),
+    "convert": ("convert", 9),
+    "probes": ("unpaired", 0),
+    "word_in_description": ("unpaired", 0),
+    "health_in_description": ("unpaired", 0),
+    "conflict": (None, 9),
+}
+_STOP = {"read": "cart", "fits": "mixed", "displaces": "mixed"}
+
+
+def _require(ok):
+    if not ok:
+        raise ValueError("cart dispatch control failed")
+
+
+def _source(case):
+    if case != "conflict":
+        return controls._wire(case)
+    rows = controls._wire("quote").splitlines()
+    for i in range(9):
+        position = pages._NOISE + 21 + 2 * i
+        row = rows[position]
+        _require('"message": "request error"' in row)
+        rows[position] = row.replace('"session": "example-', '"session": "other-')
+        _require(rows[position] != row)
+    return "\n".join(rows)
+
+
+def _step(api, history, cid, args):
+    before = deepcopy(history)
+    fn = {"name": cart_feedback.TOOL, "arguments": json.dumps(args)}
+    request = SimpleNamespace(id=cid, function=SimpleNamespace(**fn))
+    span = SimpleNamespace(start_span=lambda **kw: nullcontext(SimpleNamespace(log=lambda **k: None)))
+    call = api.invoke(request, history, trace_span=span)
+    client = deepcopy(call.to_client_dict())
+    original = deepcopy(call.to_llm_message())
+    trial = cart_feedback.trial({"id": cid, "function": fn}, call, retry=True)
+    _require(holmes_io._same_json(history, before))
+    _require(holmes_io._same_json(call.to_llm_message(), original))
+    _require(holmes_io._same_json(call.to_client_dict(), client))
+    _require(cart_feedback.KEY not in json.dumps(client))
+    if cid == "repeat":
+        _require(
+            not trial
+            and call.result.status.value == "error"
+            and call.result.error.startswith("Refusing to run this tool call")
+        )
+        return None
+    _require(call.result.status.value == "success" and original["tool_call_id"] == cid)
+    status, body = turn_replay.visible_body(args, original, cart_feedback.TOOL)
+    _require(status == "verified" and body == client["result"]["data"])
+    choice = cart_feedback.suggest(args, original, retry=True)
+    _require(bool(choice) == bool(trial))
+    if trial:
+        _require(choice[0] == trial[0] and not cart_feedback.suggest(args, trial[1], retry=True))
+    # Only pristine client results participate in the upstream duplicate check.
+    history.append(client)
+    return (trial[0] if trial else None), body
+
+
+def _run(api, logs, case):
+    original = {**pages._ARGS, "limit": controls._TRIALS.get(case, 60)}
+    narrow = {**original, "exclude_filter": controls._NARROW}
+    batch = retained._parse(logs, _source(case), pages._POD)
+    fields = retained._fields(batch)
+    calls, history = [], []
+    attempts = 0
+
+    def fetch(params):
+        nonlocal attempts
+        attempts += 1
+        # The backend receives the validated PodLoggingTool argument object.
+        args = params.model_dump()
+        _require(len(calls) < 2 and holmes_io._same_json(args, narrow if calls else original))
+        rows, body, _ = pages._render(logs, batch, args)
+        _require(retained._fields(batch) == fields)
+        calls.append((rows, body))
+        return api.structured_type(status="success", params=args, data=body, return_code=0)
+
+    tool = api.invoke.__self__.tool_executor.get_tool_by_name(cart_feedback.TOOL)
+    with patch.object(tool._toolset, "fetch_pod_logs", fetch):
+        first, body = _step(api, history, "first", original)
+        _require(attempts == len(calls) == 1 and body == calls[0][1])
+        if first != "ping":
+            _require(case in _STOP and first == _STOP[case])
+            return {"initial": first, "backend_calls": 1}, body
+        # This scripted choice only sees the hint and the verified current page.
+        # No case labels, outcomes or unseen records select the edit.
+        candidate = cart_exclusion_retry._candidate(original, body)
+        _require(holmes_io._same_json(candidate, narrow))
+        final, updated = _step(api, history, "narrow", candidate)
+        _require(len(calls) == 2 and updated == calls[1][1])
+        _require(final != "ping" and cart_exclusion_retry._candidate(candidate, updated) is None)
+        # A separate duplicate control must never reach the backend.
+        _step(api, history, "repeat", candidate)
+        _require(attempts == len(calls) == len(history) == 2)
+    old, new = ({id(r) for r in rows} for rows, _ in calls)
+    _require(old <= new and len(old) == len(calls[0][0]) == 30 and len(new) == len(calls[1][0]))
+    _require([id(r) for r in calls[1][0] if id(r) in old] == [id(r) for r in calls[0][0]])
+    expected, added = _TAIL[case]
+    _require(final == expected and len(new) - len(old) == added)
+    _require(new - old == {id(batch[pages._NOISE + 21 + 2 * i]) for i in range(added)})
+    page = cart_rpc_review.reply(candidate, updated)
+    if expected is None:
+        _require(page is None)
+    else:
+        _require(page and len(page["groups"]) == 1)
+        group = page["groups"][0]
+        _require(group["count"] == 9 and group.get("rpc") == pages._NAMES.get(final))
+        _require(group["state"] == ("unpaired" if final == "unpaired" else "caller"))
+    return {
+        "initial": first,
+        "backend_calls": 2,
+        "added_rows": added,
+        "after": final,
+        "paired": 9 if final in ("quote", "convert") else 0,
+    }, body
+
+
+def experiment(api, logs):
+    rows, initial = {}, set()
+    for case in (*_TAIL, *_STOP):
+        rows[case], body = _run(api, logs, case)
+        if case in _TAIL:
+            initial.add(body)
+    _require(len(initial) == 1)
+    retried = [r for r in rows.values() if r["backend_calls"] == 2]
+    return {
+        "version": 1,
+        "sha": pinned.SHA,
+        "synthetic": True,
+        "summary": {
+            "runs": len(rows),
+            "retried": len(retried),
+            "backend_calls": sum(r["backend_calls"] for r in rows.values()),
+            "repeats_blocked": len(retried),
+            "with_new_rows": sum(bool(r["added_rows"]) for r in retried),
+            "with_new_pairs": sum(bool(r["paired"]) for r in retried),
+            "new_pairs": sum(r["paired"] for r in retried),
+        },
+        "cases": rows,
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args(argv)
+    if args.out.exists() or args.out.is_symlink():
+        parser.error("choose an unused filename")
+    try:
+        result = experiment(upstream.load(args.source), pinned._load(args.source))
+        with args.out.open("x", encoding="utf8", newline="\n") as stream:
+            stream.write(json.dumps(result, indent=2, allow_nan=False) + "\n")
+    except Exception:  # noqa: BLE001 - do not emit a tool message or arguments
+        parser.exit(2, "Cannot verify the synthetic retry comparison or write the report.\n")
+    print(json.dumps(result["summary"]))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

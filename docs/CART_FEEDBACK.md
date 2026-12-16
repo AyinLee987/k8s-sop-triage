@@ -46,6 +46,23 @@
 
 [实验程序](../scripts/cart_feedback_repro.py)核对原始消息能否由锁定序列化器复现，再通过 `extra_metadata` 生成差异。新增项只能是消息头里的 `cart_rpc_hint`。原请求回显、日志和页脚逐字保留，客户端结果保持不变。普通复核入口仍拒绝未声明的附加字段。提示副本不写回历史记录，不交给评分器。实验结果只含固定分类、学习记录编号、调用号、轮次和计数。
 
+## 假设采纳提示，能否多得到一笔可定位的证据
+
+[单次补查实验](../scripts/cart_retry_dispatch.py)沿用锁定版 Holmes 的工具调度、参数校验、日志过滤和消息序列化。唯一的数据源是合成日志。每组用固定的解析对象替代获取日志的后端。脚本只在第一次回包的建议是收窄 `ping` 时模拟采纳，最多补查一次。参数必须与预先写死的合成对照相同，不允许传入历史记录或外部请求。
+
+| 首次查询时的输入差别 | 采纳后新增行 | 新增可定位的同请求配对 | 再看回包 |
+| --- | ---: | ---: | --- |
+| 取报价失败 | 9 | 9 | GetQuote |
+| 换算运费失败 | 9 | 9 | Convert |
+| 额外行都是探活 | 0 | 0 | 仍需核对错误行 |
+| 错误描述也有独立的 ping | 0 | 0 | 仍需核对错误行 |
+| 错误描述含 unhealthy | 0 | 0 | 仍需核对错误行 |
+| 新的错误行和原完成行的请求编号相同，会话却不同 | 9 | 0 | 撤回对这些请求的配对判断 |
+
+这六组第一次返回的正文和页脚都相同，第二次仍展示全部旧行。只有两组能提供新的调用位置。最后一组说明只统计行数变化会夸大纠错收益。另有三组首屏已经识别到读取购物车的错误，或已知和未知的证据并存，保留原先的提醒并停在首次请求。
+
+9 组共到达合成后端 15 次。另做的 6 次同参重复对照均被原调度器拒绝，未进入后端。这些重复对照用于验证调用记录没有被提示污染。实验没有启动集群、执行历史请求、调用模型或注入在线流程。实际补查时输入批次可能变化，需要重新验证来源、时间窗和请求身份。不能把脚本的采纳选择当成模型的采纳率。
+
 ## 复跑
 
 使用 Python 3.11+、Pydantic 2、python-dateutil、[锁定的 Holmes 源码](LOG_ARGUMENTS.md)和完整 FL 学习记录。输出到一个新文件。单元测试只用合成输入。
@@ -53,5 +70,6 @@
 ~~~powershell
 python -B -m scripts.cart_feedback_repro --source $HolmesSource --out .\cart-hints.json
 python -B -m scripts.cart_feedback_repro --source $HolmesSource --retry --out .\cart-hints-retry.json
-python -m pytest -q tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_cart_feedback_retry.py tests/test_endpoint_feedback.py
+python -B -m scripts.cart_retry_dispatch --source $HolmesSource --out .\cart-dispatch.json
+python -m pytest -q tests/test_cart_retry_dispatch.py tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_cart_feedback_retry.py tests/test_endpoint_feedback.py
 ~~~
