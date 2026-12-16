@@ -25,7 +25,7 @@ from tempfile import mkdtemp
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage import holmes_io, observation_stats, remediate  # noqa: E402
+from triage import holmes_io, observation_stats, remediate, repair_routes  # noqa: E402
 from triage.batch_journal import lock  # noqa: E402
 from triage.kube import KubectlRunner  # noqa: E402
 from triage.lifecycle import StepLog, load_scenarios, make_lifecycle  # noqa: E402
@@ -173,7 +173,7 @@ def _require_observation(obs: dict) -> None:
         raise VerificationError("no reliable frontend observation")
 
 
-def _verify_trial(lc, actions: list[dict], trial: dict) -> None:
+def _verify_trial(lc, actions: list[dict], trial: dict, *, recorder=None, key="") -> None:
     """Test one set of changes. 'observation' is experimental, 'effective_observation' is the next baseline."""
     snapshot = _snapshot(lc)
     ids = trial["action_numbers"]
@@ -193,12 +193,12 @@ def _verify_trial(lc, actions: list[dict], trial: dict) -> None:
             trial.update(decision="unchanged", kept=None, effective_observation=trial["before"])
             return
         time.sleep(20)
-        trial["observation"] = remediate.observe(lc, now_iso())
+        trial["observation"] = repair_routes.observe(lc, now_iso(), recorder, key + ".first")
         if not remediate.improved(trial["before"], trial["observation"]):
             # Callers can spend two minutes reconnecting. Allow a second, non-overlapping window.
             trial["observation_first"] = trial["observation"]
             time.sleep(1)
-            trial["observation"] = remediate.observe(lc, now_iso())
+            trial["observation"] = repair_routes.observe(lc, now_iso(), recorder, key + ".retest")
         if remediate.improved(trial["before"], trial["observation"]):
             trial.update(decision="kept", kept=True, effective_observation=trial["observation"])
             return
@@ -216,14 +216,14 @@ def _verify_trial(lc, actions: list[dict], trial: dict) -> None:
         if not res.ok:
             raise VerificationError(f"rollout not ready after rollback: {name}")
     time.sleep(20)
-    trial["after_rollback"] = remediate.observe(lc, now_iso())
+    trial["after_rollback"] = repair_routes.observe(lc, now_iso(), recorder, key + ".rollback")
     _require_observation(trial["after_rollback"])
     if observation_stats.page_unchecked(trial["before"], trial["after_rollback"]):
         raise VerificationError("rollback observation did not cover the previously failing page")
     trial["effective_observation"] = trial["after_rollback"]
 
 
-def verify_actions(lc, requested: list, before: dict, rnd: dict, verify_each: bool = False) -> None:
+def verify_actions(lc, requested: list, before: dict, rnd: dict, verify_each: bool = False, *, recorder=None) -> None:
     """Keep batch semantics by default. In sequential mode, each test starts where the previous one left users."""
     rnd.update(before=before, actions=[], trials=[])
     valid = []
@@ -239,7 +239,8 @@ def verify_actions(lc, requested: list, before: dict, rnd: dict, verify_each: bo
     for ids in ([[i] for i in valid] if verify_each else [valid]):
         trial = {"action_numbers": ids, "before": current, "observation": None}
         rnd["trials"].append(trial)
-        _verify_trial(lc, rnd["actions"], trial)
+        key = f"r{rnd['round']}.t{len(rnd['trials'])}" if recorder is not None else ""
+        _verify_trial(lc, rnd["actions"], trial, recorder=recorder, key=key)
         current = trial["effective_observation"]
         print(f"   {ids} {trial['decision']}: {remediate.describe(current)}", flush=True)
         if current["resolved"] or trial["decision"] == "execution_failed":
@@ -292,6 +293,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("scenarios", nargs="+")
     ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--repair-route-counts", action="store_true",
+                    help="save local per-route counts from each observation without changing the model prompt")
     ap.add_argument("--verify-each", action="store_true",
                     help="test each allowed change in order, with a separate rollback and observation window")
     ap.add_argument("--max-steps", type=int, default=100)
@@ -344,6 +347,10 @@ def run(sc: dict, args) -> int:
     log = StepLog()
     record = {"scenario": sc["id"], "model": model, "max_rounds": args.rounds, "frame": args.frame, "metrics": bool(getattr(args, "metrics", False)),
               "skills": args.skills or "", "rounds": [], "outcome": "error", "verification": "per_action" if verify_each else "batch"}
+    recorder = None
+    if getattr(args, "repair_route_counts", False):
+        recorder = repair_routes.Recorder(sc["id"], record["verification"])
+        record["repair_routes"] = recorder.bundle()
     leftovers = remediate.recover(lc)   # a previous run killed mid-scenario leaves its injector and changes behind
     if leftovers:
         print(f"cleaned up after an interrupted run: {leftovers}", flush=True)
@@ -353,7 +360,7 @@ def run(sc: dict, args) -> int:
     try:
         lc.inject(sc, log)
         lc.confirm(sc, log)
-        first_obs = remediate.observe(lc, lc.confirm_since, min_seconds=45, max_seconds=120)
+        first_obs = repair_routes.observe(lc, lc.confirm_since, recorder, "initial", min_seconds=45, max_seconds=120)
         record["before"] = first_obs
         _require_observation(first_obs)
         print(f"before: {remediate.describe(first_obs)}", flush=True)
@@ -388,7 +395,7 @@ def run(sc: dict, args) -> int:
             if not requested:
                 record["outcome"] = "no_plan" if plan is None else "agent_stopped"   # nothing (more) it wants changed
                 break
-            verify_actions(lc, requested, current, rnd, verify_each)
+            verify_actions(lc, requested, current, rnd, verify_each, recorder=recorder)
             history.append(rnd)
             current = rnd["effective_observation"]
         else:
