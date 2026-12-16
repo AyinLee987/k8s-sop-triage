@@ -35,7 +35,7 @@ def _require(ok):
         raise ValueError("invalid message prefix")
 
 
-def _arrivals(messages):
+def _arrivals(messages, *, latest_only=True):
     """Keep old pending calls for delayed replies. Never borrow another reply's data."""
     _require(isinstance(messages, (list, tuple)))
     pending, seen, arrivals = {}, set(), []
@@ -51,7 +51,8 @@ def _arrivals(messages):
             position = {"issued": issued, "turn": sent, "visible_from": turn + 1}
             arrivals.append((position, req, msg))
             continue
-        arrivals.clear()
+        if latest_only:
+            arrivals.clear()
         if role != "assistant":
             _require(role in ("system", "developer", "user") and batch is None)
             continue
