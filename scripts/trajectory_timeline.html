@@ -45,6 +45,9 @@ label select{font-size:15px;width:100%}
 #next{margin-top:12px;font-size:14px}
 #next:empty{display:none}
 #next strong{color:var(--teal)}
+#next .revision{font-size:15px;margin:6px 0;line-height:1.75}
+#compare .sources{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+#compare .sources .jump{margin:0}
 .step{margin:22px 0 12px}
 #turns{display:grid;grid-template-columns:repeat(auto-fit,minmax(37px,1fr));gap:5px;margin:10px 0}
 #turns button{min-height:42px;font-size:14px;padding:4px 0;line-height:1.25;position:relative}
@@ -198,9 +201,9 @@ function label(r){
     const comparisons = items.filter(f=>f.code==="query_compare").length;
     return items.reduce((n,f)=>n+f.query_count,0)+" 次待核对"+(comparisons ? " · "+comparisons+" 组对照" : "");
   }
+  if (r.findings.some(f=>f.draft_field)) return "可核对文字草稿";
   if (hits(r)) return "有单参数对照";
   if (r.findings.some(f=>f.code==="wider_window_control")) return "有时间窗对照";
-  if (r.findings.some(f=>f.draft_field)) return "可核对文字草稿";
   if (r.findings.some(f=>f.suggestion)) return "有修订建议";
   if (r.findings.some(f=>f.code==="count_scope")) return "统计范围差异";
   if (r.state==="no_flags" && r.findings.length) return "有本地提示";
@@ -254,16 +257,25 @@ function goTo(result){
     $("timeline").scrollIntoView({block:"nearest"});
   };
 }
+function evidenceLink(e,label){
+  const jump=node("button",label+" ↘","jump");
+  jump.setAttribute("aria-label","查看调用 #"+e.call+" 在第 "+e.visible_from+" 轮返回的证据");
+  if(turn===e.visible_from) jump.setAttribute("aria-current","step");
+  jump.onclick=goTo(e);
+  return jump;
+}
 function card(info){
   const e = info.call ? run.events[info.call-1] : null;
   const el = node("div",null,"observation"+(info.query_issue || (e && e.status!=="success")?" bad":""));
   el.append(node("b",(e?"#"+e.call+" · ":"")+info.title),node("p",info.text));
-  if(e){
-    const jump = node("button","第 "+e.visible_from+" 轮可见 ↘","jump");
-    jump.setAttribute("aria-label","查看调用 #"+e.call+" 在第 "+e.visible_from+" 轮返回的证据");
-    if(turn===e.visible_from) jump.setAttribute("aria-current","step");
-    jump.onclick=goTo(e);
-    el.append(jump);
+  if(e) el.append(evidenceLink(e,"第 "+e.visible_from+" 轮可见"));
+  if(info.sources){
+    const links=node("div",null,"sources");
+    for(const {call,count} of info.sources){
+      const src=run.events[call-1];
+      links.append(evidenceLink(src,"#"+call+" · "+count+" 笔 · 第 "+src.visible_from+" 轮"));
+    }
+    el.append(links);
   }
   $("compare").append(el);
 }
@@ -462,17 +474,26 @@ function explain(){
   $("finding").textContent = title;
   $("context").textContent = [location,detail].filter(Boolean).join("　");
   const message = issue.page?.advice || issue.suggestion || next;
-  const caption = issue.draft_field ? "局部文字草稿 · "+issue.draft_field :
-    issue.windows ? "估算说明" : issue.suggestion && issue.claim ? "建议表述" : "建议核查";
+  const caption = issue.windows ? "估算说明" : issue.suggestion && issue.claim ? "建议表述" : "建议核查";
   if(!issue.page) {
     for (const p of run.empty.filter(p=>issue.calls.includes(p.call))) $("related").append(seePage(p));
   }
-  $("next").append(node("strong",caption+"　"),document.createTextNode(message.endsWith("。") ? message : message+"。"));
-  if(issue.draft_field) $("next").append(node("p","仅替换该字段中的局部文字。尚未改写诊断及评分。","hint"));
+  if(issue.draft_field && turn!==run.turns){
+    $("next").append(node("p","当前为事后对照。回到第 "+run.turns+" 轮的最终报告可查看文字草稿。","hint"));
+  } else if(issue.draft_field){
+    const suffix=issue.draft_scope==="suffix";
+    const scope=suffix ? "保留前文，用句号断开，后接下文" :
+      issue.draft_scope==="field" ? "替换本字段的整段说明" : "仅替换对应片段";
+    $("next").append(node("strong","局部文字草稿 · "+issue.draft_field),
+      node("p",scope+"。原报告及评分保持不变。","hint"),
+      node("p",suffix ? message.replace(/^。/,"") : message,"revision"));
+  } else {
+    $("next").append(node("strong",caption+"　"),document.createTextNode(message.endsWith("。") ? message : message+"。"));
+  }
   const anchor=issue.focus_turn || (e ? e.turn : run.turns);
   if(!issue.windows && anchor!==turn){
     $("focus").hidden=false;
-    $("focus").textContent="回到核查点 · 第 "+anchor+" 轮";
+    $("focus").textContent=(issue.draft_field?"回到最终报告 · 第 ":"回到核查点 · 第 ")+anchor+" 轮";
   }
 }
 function draw(){
@@ -525,7 +546,7 @@ function choose(){
     $("issue").append(options);
   }
   group("核查点",issues.map(f=>
-    [short[f.code]||guide[f.code][0],f.service,!f.windows && f.calls.length?"#"+f.calls[0]:""].filter(Boolean).join(" · ")),0);
+    [f.draft_field?"草稿":"",short[f.code]||guide[f.code][0],f.service,!f.windows && f.calls.length?"#"+f.calls[0]:""].filter(Boolean).join(" · ")),0);
   const pages = focused ? [] : run.empty;
   group("空页推演 · 按返回轮次",pages.map(p=>
     ["#"+p.call,p.service,p.identical?"条件互相抵消":stageText[p.stage]].join(" · ")),issues.length);

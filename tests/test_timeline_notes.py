@@ -135,3 +135,57 @@ def test_stage_information_is_anchored_to_visible_response_only(tmp_path):
     payload = json.dumps(data, ensure_ascii=False)
     for s in (TERM, STAMP, POD, "original", "record_digest", "before_digest"):
         assert s not in payload
+
+
+@pytest.mark.parametrize("card", [False, True])
+def test_timing_preview_matches_only_the_fresh_plan_and_excludes_private_context(card):
+    from test_latency_counts import CARD, CART, source
+
+    raw = source(CARD if card else CART, card)
+    info = item(raw, "completion_time")
+    plan = timeline_notes.wording.plan(raw, review(raw), None, None, None)
+    (edit,) = plan["edits"]
+    assert info["claim"] == info["draft_field"] == edit["field"]
+    assert info["draft_scope"] == ("field" if card else "suffix")
+    assert info["suggestion"] == edit["replacement"]
+    assert info["focus_turn"] == plan["report_turn"]
+    assert info["evidence_turn"] == edit["visible_from"] == 3
+    assert info["calls"] == edit["calls"]
+    public = json.dumps(info, ensure_ascii=False)
+    for marker in (CARD, CART, SECRET, "12:30:04", "5.00%", "220 ms", "before_digest", "record_digest"):
+        assert marker not in public
+
+
+@pytest.mark.parametrize("alter", ["none", "field", "code", "calls", "visible_from"])
+def test_no_timing_draft_from_a_summary_or_another_edit_in_the_same_field(monkeypatch, alter):
+    from test_latency_counts import CARD, source
+
+    raw = source(CARD)
+    plan = timeline_notes.wording.plan(raw, review(raw), None, None, None)
+    (edit,) = plan["edits"]
+    if alter == "none":
+        plan = None
+    else:
+        edit[alter] = {
+            "field": "root_causes.0.explains",
+            "code": "series_median",
+            "calls": [2],
+            "visible_from": 1,
+        }[alter]
+    monkeypatch.setattr(timeline_notes.wording, "plan", lambda *_: plan)
+    info = item(raw, "completion_time")
+    assert info["suggestion"] is None and "draft_field" not in info and "draft_scope" not in info
+    assert info["cards"] and info["calls"] == [1, 2]
+
+
+def test_successful_checkout_totals_link_to_each_contributing_page_only_once():
+    page = ok(10, ms=300)
+    raw = sample_report([page], [page, ok(11, ms=390), ok(12)], cart())
+    info = item(raw, "completion_time")
+    assert info["calls"] == [3, 1, 2]
+    assert info["focus_turn"] == info["evidence_turn"] == 4
+    failed, successful = info["cards"]
+    assert failed["call"] == 3 and successful["call"] is None
+    assert successful["sources"] == [{"call": 1, "count": 1}, {"call": 2, "count": 2}]
+    assert "3 笔" in successful["title"]
+    assert "draft_field" in info

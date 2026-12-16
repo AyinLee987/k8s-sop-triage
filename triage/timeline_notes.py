@@ -92,11 +92,24 @@ def _coverage(view):
     )
 
 
-def _timing(view):
+def _attach(item, edits, code, field):
+    """A note about a field is not permission to suggest a different edit to it."""
+    edit = edits.get((code, field))
+    if not edit:
+        return item
+    if code == "latency_contribution":
+        if edit["calls"] != sorted(item["calls"]) or edit["visible_from"] != item["evidence_turn"]:
+            return item
+        item["draft_scope"] = "suffix" if edit["start"] else "field"
+    item.update(suggestion=edit["replacement"], draft_field=field)
+    return item
+
+
+def _timing(view, edits):
     bad, good, draft = view["failed"], view["checkout"], view["draft"]
     if not draft:
         return None
-    first = good["pages"][0]
+    pages = good["pages"]
 
     def elapsed(x):
         a, b = x["min_ms"], x["max_ms"]
@@ -110,20 +123,24 @@ def _timing(view):
             + f"单笔耗时 {elapsed(bad)}。",
         ),
         _card(
-            first["call"] if len(good["pages"]) == 1 else None,
+            pages[0]["call"] if len(pages) == 1 else None,
             f"{good['count']} 笔下单返回 200",
             f"单笔耗时 {elapsed(good)}。按应用计时，估计重叠 {good['overlap']} 笔，边界不确定 {good['boundary']} 笔。",
         ),
     ]
-    return _item(
+    if len(pages) > 1:
+        cards[1]["sources"] = [{"call": p["call"], "count": p["count"]} for p in pages]
+    item = _item(
         "completion_time",
         draft["report_turn"],
-        f"第 {draft['report_turn']} 轮的报告写明对延迟贡献为零。样本范围和资源争用仍需核实。",
+        f"第 {draft['report_turn']} 轮的报告写明对延迟贡献为零。第 {view['visible_from']} 轮已可见下列记录。"
+        + ("计时重叠不能证明资源争用。" if good["overlap"] else "未发现明确的时间重叠，仍不能排除间接影响。"),
         cards,
         claim=draft["field"],
-        suggestion=draft["proposed_explains"],
-        calls=[bad["call"], *(x["call"] for x in good["pages"])],
+        calls=[bad["call"], *(x["call"] for x in pages)],
     )
+    item["evidence_turn"] = view["visible_from"]
+    return _attach(item, edits, "latency_contribution", draft["field"])
 
 
 def _series(view, item, edits):
@@ -131,7 +148,7 @@ def _series(view, item, edits):
     text = "、".join(
         f"{c['field']} 写为{'约 ' if c['approximate'] else ' '}{c['reported_ms']} 毫秒" for c in claims
     )
-    return _item(
+    result = _item(
         "payment_series",
         view["report_turn"],
         f"第 {view['report_turn']} 轮最终报告里的中位数需与所列样本核对。",
@@ -144,8 +161,8 @@ def _series(view, item, edits):
             ),
         ],
         claim=f"{item['claim']}.{item['source']}",
-        suggestion=edits.get(f"{item['claim']}.explains"),
     )
+    return _attach(result, edits, "series_median", f"{item['claim']}.explains")
 
 
 def _subset(view, row, edits):
@@ -165,12 +182,9 @@ def _subset(view, row, edits):
         f"第 {view['report_turn']} 轮将日志作为排除依据。这些页不能说明未展示的内容是否有错。",
         cards,
         claim=field,
-        suggestion=edits.get(field),
     )
     item["service"] = row["service"]
-    if field in edits:
-        item["draft_field"] = field
-    return item
+    return _attach(item, edits, "log_limits", field)
 
 
 def _status(row):
@@ -230,7 +244,9 @@ def _catalog(view):
             if view["joint"]:
                 extra = view["joint"][i]
                 n = extra["complete_assignments"]
-                row.update(cart=extra["cart"], order=extra["order"], joint_ways=str(n) if n is not None else None)
+                row.update(
+                    cart=extra["cart"], order=extra["order"], joint_ways=str(n) if n is not None else None
+                )
             item["matching"].append(row)
         return item
     table, rows = view["image_table"], view["lists"]
@@ -276,7 +292,7 @@ def _redirect(view, edits):
             r["call"],
             f"第 {r['visible_from']} 轮可见 · 会话 {index}",
             f"商品页第 {pair(r, 'product')} 行，加购第 {pair(r, 'post')} 行（302），"
-            f"查看购物车第 {pair(r, 'cart')} 行（{r['status']}）。加购完成后 {r['cart_gap_ns']/1_000_000:.3f} 毫秒发起查看。",
+            f"查看购物车第 {pair(r, 'cart')} 行（{r['status']}）。加购完成后 {r['cart_gap_ns'] / 1_000_000:.3f} 毫秒发起查看。",
         )
         for index, r in enumerate(view["rows"], 1)
     ]
@@ -295,11 +311,8 @@ def _redirect(view, edits):
         "可见顺序不能证明实际跳转目标。",
         cards,
         claim=field,
-        suggestion=edits.get(field),
     )
-    if field in edits:
-        issue["draft_field"] = field
-    return issue
+    return _attach(issue, edits, "cart_redirect", field)
 
 
 def _counts(view):
@@ -321,12 +334,14 @@ def _counts(view):
                 detail,
                 [
                     _card(
-                        a["call"], "从文本匹配到实际展示",
+                        a["call"],
+                        "从文本匹配到实际展示",
                         f"匹配 {a['matched']} 行，时间筛选后剩 {a['available']} 行，"
                         f"其中 {a['omitted']} 行没有展示。",
                     ),
                     _card(
-                        b["call"], "只检索三位数耗时",
+                        b["call"],
+                        "只检索三位数耗时",
                         f"匹配 {b['matched']} 行。按这种字段格式，100 和 999 毫秒能命中，1000 毫秒会漏掉。",
                     ),
                 ],
@@ -341,7 +356,8 @@ def _counts(view):
                 reported = c["n"] if key == "base" else c["slow"]
                 cards.append(
                     _card(
-                        page["call"], f"{c['route']} · {title}",
+                        page["call"],
+                        f"{c['route']} · {title}",
                         f"报告写为 {reported} 次。查询输入 {page['total']} 行，文本匹配 {page['matched']} 行，"
                         f"时间筛选后剩 {page['available']} 行，展示 {page['shown']} 行。",
                     )
@@ -464,21 +480,22 @@ def extend(raw, trace, findings, *, include_audit=False, include_queries=False):
                 )
                 if data.get("alternative_splits"):
                     f["detail"] += "其中有引号也可能分隔两条记录，合并前须核对原意。"
-    for name, build in (("population", _coverage), ("timing", _timing), ("cart", _cart), ("catalog", _catalog)):
+    plan = wording.plan(raw, trace, notes["series"], notes["coverage"], None)
+    edits = {(e["code"], e["field"]): e for e in plan["edits"]} if plan else {}
+    if data := notes["population"]:
+        findings.append(_coverage(data))
+    if notes["timing"] and (item := _timing(notes["timing"], edits)):
+        findings.append(item)
+    for name, build in (("cart", _cart), ("catalog", _catalog)):
         if notes[name] and (item := build(notes[name])):
             findings.append(item)
-    plan = wording.plan(raw, trace, notes["series"], notes["coverage"], None)
-    edits = {e["field"]: e["replacement"] for e in plan["edits"]} if plan else {}
     if data := notes["counts"]:
         findings.extend(_counts(data))
     if data := notes["redirect"]:
         findings.append(_redirect(data, edits))
     if data := notes["series"]:
         for row in data["items"]:
-            item = _series(data, row, edits)
-            if item["suggestion"]:
-                item["draft_field"] = f"{row['claim']}.explains"
-            findings.append(item)
+            findings.append(_series(data, row, edits))
     if data := notes["assertions"]:
         for row in data["items"]:
             if row["state"] != "refuted":
@@ -490,7 +507,9 @@ def extend(raw, trace, findings, *, include_audit=False, include_queries=False):
                     focus_turn=trace["turns"],
                     claim=row["claim"] + ".why",
                     detail=f"第 {row['visible_from']} 轮起可见的请求与最终日志断言冲突。请核实标记和原文是否一致。",
-                    cards=[_card(row["call"], visible_failures.location(row), visible_claims.statement(row) + "。")],
+                    cards=[
+                        _card(row["call"], visible_failures.location(row), visible_claims.statement(row) + "。")
+                    ],
                 )
     if data := notes["coverage"]:
         for row in data["items"]:
@@ -505,11 +524,13 @@ def extend(raw, trace, findings, *, include_audit=False, include_queries=False):
                     focus_turn=data["report_turn"],
                     claim=field,
                     detail=f"第 {fact['visible_from']} 轮已有可核对的请求，第 {data['report_turn']} 轮给出排除理由。",
-                    cards=[_card(fact["call"], visible_failures.location(fact), visible_claims.statement(fact) + "。")],
-                    suggestion=edits.get(field),
+                    cards=[
+                        _card(
+                            fact["call"], visible_failures.location(fact), visible_claims.statement(fact) + "。"
+                        )
+                    ],
                 )
-                if field in edits:
-                    issue["draft_field"] = field
+                _attach(issue, edits, "visible_log_conflict", field)
     if data := notes["status"]:
         findings.extend(_status(row) for row in data["pages"])
     if include_audit and (item := _audit(raw)):
