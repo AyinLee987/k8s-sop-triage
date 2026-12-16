@@ -68,7 +68,7 @@ def _header(params, lines):
     return lines[10:]
 
 
-def _matched(params, footer, counts):
+def _text_counts(params, footer, counts):
     total, shown, available, omitted = counts
     if len(footer) > 65536 or not (lines := _header(params, [s for s in footer.splitlines() if s])):
         return None
@@ -108,7 +108,36 @@ def _matched(params, footer, counts):
         return None
     if list(cursor) != (_HINTS + [_BAR] if omitted else [_BAR]):
         return None
-    return matched
+    return matched, excluded
+
+
+def _matched(params, footer, counts):
+    result = _text_counts(params, footer, counts)
+    return result[0] if result else None
+
+
+def filtering(params, text):
+    """Expose validated filter counts for one nonempty, single-container frontend response."""
+    if _scope(params) != "frontend" or not isinstance(text, str):
+        return None
+    body, footer = split_output(text.replace("\r\n", "\n").lstrip("\n"))
+    if not body.strip() or not footer or len(footer) > 65536:
+        return None
+    try:
+        counts = _counts(params, body, footer)
+        if not counts or not (stages := _text_counts(params, footer, counts)):
+            return None
+    except (ValueError, StopIteration):
+        return None
+    total, shown, available, _ = counts
+    matched, excluded = stages
+    return {
+        "total": total,
+        "matched": matched,
+        "excluded": excluded,
+        "available": available,
+        "shown": shown,
+    }
 
 
 def visible_totals(params, text) -> dict | None:
