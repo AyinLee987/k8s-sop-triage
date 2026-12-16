@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import compare_grades
-from triage import grading_feedback, grading_usage
+from triage import feedback_observations, grading_feedback, grading_usage
 from triage.feedback_pair_inputs import matched
 from triage.feedback_pairs import transitions
 from triage.grading import cause_credit, question
@@ -60,7 +60,7 @@ def _paired_usage(grades, groups, batches, pairs):
     return usage
 
 
-def analyze(path):
+def analyze(path, *, observation_sensitivity=False):
     grades, key = compare_grades.load(path)
     batches = compare_grades.checked_batches(key)
     left, right, pairs = matched(key, batches)
@@ -86,17 +86,24 @@ def analyze(path):
     }
     if any(batch.attempts is not None for batch in batches.values()):
         report["usage"] = _paired_usage(grades, groups, batches, pairs)
+    if observation_sensitivity:
+        report["observations"] = feedback_observations.report(pairs, events, batches, key)
     return report
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("grades", type=Path, help="a complete joint V4 grade file next to blind_key.json")
+    parser.add_argument(
+        "--observation-sensitivity", action="store_true",
+        help="compare pass counts by initial monitor availability, requires a --bind-observation packet",
+    )
     args = parser.parse_args(argv)
     try:
-        report = analyze(args.grades)
+        report = analyze(args.grades, observation_sensitivity=args.observation_sensitivity)
     except (ValueError, TypeError, KeyError, AttributeError, OSError, RecursionError, OverflowError):
-        parser.error("cannot match both policies. Check the joint grades, original plans and complete indices.")
+        detail = " Check --bind-observation receipts." if args.observation_sensitivity else ""
+        parser.error("cannot match both policies. Check the joint grades, original plans and complete indices." + detail)
     print(json.dumps(report, sort_keys=True, allow_nan=False))
 
 

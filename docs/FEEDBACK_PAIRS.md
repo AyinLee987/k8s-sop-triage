@@ -44,3 +44,20 @@ python -B -I -S scripts/feedback_pairs.py results/grading/joint-study/first.json
 主结果始终保留重试。另看 `pass_without_retries`，只描述双方都只启动一次的题次，若没有这样的配对则为 null。每道题留下的重复数可能不同，删去的调查也可能更难，不应使用该子集替代主结果。
 
 [四对合成调查](../tests/test_feedback_pair_usage.py)中，双方只有一对都未重试。完整四对的通过数是左 2、右 3，子集中恰好是左 1、右 0。筛选后的方向可以翻转。实验的两侧各发布 880 个 token，按所有凭据小计为 895 和 891，双方均有用量缺口，因而不能比较完整成本。
+
+## 两组收到的监控信息是否同样可用
+
+普通比较保留监控失败或没有可计入请求的题次。要单列这类差异，在[生成盲包时核对初始监控](GRADING_INPUTS.md#核对模型收到的监控摘要)。收到同一份盲包的完整评分后，再运行第二条命令。下例批次名为占位符。
+
+~~~powershell
+python scripts/make_grading_packet.py --tags plain-study,coach-study --bind-observation --bind-usage --out results/grading/monitor-study
+python -B -I -S scripts/feedback_pairs.py results/grading/monitor-study/first.json --observation-sensitivity
+~~~
+
+附加的 `observations` 读取已核验的索引。缺少观察凭据的盲包仍可做原比较。对启用了路由计数的批次，窗口不可用却声称有同批路由计数时，即使普通比较也会停止。
+
+- `states` 按组统计实际显示的状态。有效数值、没有可计入请求、日志读取失败、请求记录非法和窗口变化分别计数。有些损坏的窗口仍有请求数，但模型只看到无法判断的提示。
+- `summary` 指是否显示有效请求统计。`checkout_p50` 进一步要求有下单中位数，包含失败的下单尝试。`route_counts` 只在实验启用时统计，未启用为 null。核实过的零笔计入可用。
+- 每项的 `available` 比较可用情况。`by_availability` 按双侧、仅左、仅右和均不可用分组，保留原题次。各组分别给出配对数、题数与通过情况。空组为 null。各组的通过数与净变化可以相加还原主结果，同一道题的不同重复可能进入不同组，题数不能相加。
+
+[六对合成调查](../tests/test_feedback_observations.py)中，两侧都有 3 份可用摘要，其中 2 对同时可用，只有 1 对都显示下单中位数。全量通过数左 2、右 4。双方都有可用摘要的两对中左 2、右 1。这个反例展示筛选可能改变方向。观察质量会随题目、故障和流量变化。分组无法隔离纠错提示的作用，主结果仍保留全部配对。
