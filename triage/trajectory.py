@@ -582,12 +582,8 @@ def _log_only_exclusion(value, claimed_services):
 
 def _current_app(params):
     """Only the main container or default selection is eligible for a service-level edit."""
-    known = {
-        "namespace", "pod_name", "start_time", "end_time", "filter", "exclude_filter", "limit",
-        "container", "container_name", "previous", "previous_logs", "all_containers",
-    }
     return (
-        params.keys() <= known
+        params.keys() <= log_control.LOG_FIELDS
         and all(params.get(k) in (None, "", "server") for k in ("container", "container_name"))
         and not any(params.get(k) for k in ("previous", "previous_logs", "all_containers"))
         and (params.get("limit") is None or _integer(params["limit"], 1) is not None)
@@ -669,6 +665,7 @@ def review(record):
     blocked = set()
     turns, events, linked = _normalize(record, pod_ids, log_args, coverage, conflicts=conflicts, blocked=blocked)
     sources = {call: _log_source(args) for call, args in log_args.items()}
+    sources_known = None
     report, issue = _final_report(record)
     findings, claims = [], []
     gaps = _gaps(report)
@@ -788,7 +785,11 @@ def review(record):
                             # later decision that could already see an empty response.
                             and min(e["visible_from"] for e in attempts) <= max(e["turn"] for e in attempts)
                         )
-                        action = "reopen" if unsupported else "check"
+                        # A call placed under a different service by the request alone
+                        # might actually be a conflicting response for this service.
+                        if unsupported and sources_known is None:
+                            sources_known = linked and log_control.sources_known(record, events, log_args)
+                        action = "reopen" if unsupported and sources_known else "check"
                         flag("empty_logs_exclusion", cid, attempts if unsupported else q, action, svc)
                 continue
             cpu = [e for e in visible if e["tool"] == "boutique_pod_metrics" and e["status"] == "success"]
