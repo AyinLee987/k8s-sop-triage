@@ -12,7 +12,13 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import trajectory_cost
-from triage import coach_feedback, coach_followup, holmes_io, service_targets
+from triage import (
+    coach_feedback,
+    coach_followup,
+    coach_recurrence,
+    holmes_io,
+    service_targets,
+)
 
 
 def _counts(values):
@@ -99,7 +105,29 @@ def _target_summary(checks, views):
     return result
 
 
-def report(*, archive=None, simulate=None, with_targets=False, mode=coach_feedback.MODE):
+def _after_recurrence(checks, views):
+    """Only count each later reply once per investigation, regardless of shared links."""
+    replies = set()
+    states = Counter()
+    with_later = 0
+    for n, (check, view) in enumerate(zip(checks, views, strict=True)):
+        by_call = {row["call"]: row for row in check["rows"]}
+        for result in view["rows"]:
+            if result["source"] is None:
+                continue
+            row = by_call[result["call"]]
+            states[row["evidence_state"]] += 1
+            linked = [link["call"] for link in row["later"] if link["evidence"] != "none"]
+            with_later += bool(linked)
+            replies.update((n, call) for call in linked)
+    return {
+        "evidence_state": dict(sorted(states.items())),
+        "with_linked_reply": with_later,
+        "distinct_replies": len(replies),
+    }
+
+
+def report(*, archive=None, simulate=None, with_targets=False, mode=coach_feedback.MODE, recurrence=False):
     if mode not in coach_feedback.MODES:
         raise ValueError("unknown coach policy")
     if (archive is None) == (simulate is None):
@@ -112,13 +140,15 @@ def report(*, archive=None, simulate=None, with_targets=False, mode=coach_feedba
     paths = trajectory_cost.sources(archive)
     if simulate is not None and tuple(path.name for path in paths) != trajectory_cost.FILES:
         raise ValueError("incomplete reference cohort")
-    checks, targets = [], {}
+    checks, targets, recurrence_views = [], {}, []
     for path in paths:
         raw = holmes_io.read_response(path)
         if simulate is not None:
             raw, _ = coach_history_repro.audit(raw, result_type, mode=mode)
         check = {"run": path.stem, **coach_followup.audit(raw, mode=mode)}
         checks.append(check)
+        if recurrence:
+            recurrence_views.append({"run": path.stem, **coach_recurrence._verified(raw, check)})
         if with_targets:
             targets[path.stem] = _targets(raw, check)
     result = {
@@ -130,6 +160,12 @@ def report(*, archive=None, simulate=None, with_targets=False, mode=coach_feedba
     }
     if with_targets:
         result["service_targets"] = _target_summary(checks, targets)
+    if recurrence:
+        result["recurrence"] = {
+            "summary": coach_recurrence.summarize(recurrence_views),
+            "later": _after_recurrence(checks, recurrence_views),
+            "checks": recurrence_views,
+        }
     return result
 
 
@@ -145,12 +181,14 @@ def main(argv=None):
     cli.add_argument("--out", type=Path, required=True)
     cli.add_argument("--service-targets", action="store_true", help="check ready targets on linked replies")
     cli.add_argument("--query-arguments", action="store_true", help="select tool-errors-v2 including query values")
+    cli.add_argument("--recurrence", action="store_true", help="link recurring mistakes across visible turns")
     args = cli.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         cli.error("choose an unused output file")
     try:
         mode = coach_feedback.ARGUMENT_MODE if args.query_arguments else coach_feedback.MODE
-        result = report(archive=args.archive, simulate=args.simulate, with_targets=args.service_targets, mode=mode)
+        result = report(archive=args.archive, simulate=args.simulate, with_targets=args.service_targets,
+                        mode=mode, recurrence=args.recurrence)
         payload = json.dumps(result, indent=2, allow_nan=False) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as dest:
             dest.write(payload)
@@ -161,6 +199,9 @@ def main(argv=None):
         console["mode"] = mode
     if args.service_targets:
         console["service_targets"] = result["service_targets"]["summary"]
+    if args.recurrence:
+        console["recurrence"] = result["recurrence"]["summary"]
+        console["after_recurrence"] = result["recurrence"]["later"]
     print(json.dumps(console))
     return 0
 
