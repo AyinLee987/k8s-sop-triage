@@ -60,6 +60,10 @@ def test_copies_agree_with_independent_handwritten_arms_even_with_reversed_recei
             original = deepcopy(prefix)
             draft = dispatch_draft.prepare(prefix)
             assert draft.positions == (2, 3, 4) and draft.message == expected
+            restricted = dispatch_draft.prepare(prefix, projections_only=True)
+            kept = deepcopy(expected)
+            kept["tool_calls"][2] = pending["tool_calls"][2]
+            assert restricted.positions == (2, 4) and restricted.message == kept
             assert prefix == original
 
 
@@ -81,16 +85,17 @@ def test_modified_values_never_reach_any_query_runner(monkeypatch, groups, corre
             study._data(None, None, unexpected, group, req["id"], params, correct=correct)
 
 
-def _mock_study(monkeypatch, groups, mutate):
-    def arm(*args, adopt):
+def _mock_study(monkeypatch, groups, mutate, *, compare_projections=False, disturb=None):
+    def arm(*args, adopt, projections_only=False):
+        fix_log = adopt and not projections_only
         group = args[-1]
         ok = adopt and group[0]["case"].endswith("_complete")
         counts = {
             "requests": 6,
-            "outer_success": 5 + int(adopt),
+            "outer_success": 5 + int(fix_log),
             "query_errors": 3 - int(adopt),
             "query_reads": 5,
-            "log_reads": int(adopt),
+            "log_reads": int(fix_log),
             "addresses": 4 * int(adopt),
             "table_rows": 2,
             "table_target": int(ok),
@@ -98,15 +103,30 @@ def _mock_study(monkeypatch, groups, mutate):
         shared = ({"name": "private-peer", "status": "ok"},)
         if adopt:
             mutate(counts, shared)
-        return counts, shared
+        outcome = study._Outcome(
+            counts,
+            shared,
+            ({"status": "success" if fix_log else "error", "data": "private-log"},),
+            ({"rows": int(adopt), "data": "private-rows"},),
+        )
+        if projections_only and disturb:
+            disturb(outcome)
+        return outcome
 
     monkeypatch.setattr(study, "_arm", arm)
-    return study._study(None, None, None, None, [row for group in groups for row in group])
+    return study._study(
+        None,
+        None,
+        None,
+        None,
+        [row for group in groups for row in group],
+        compare_projections=compare_projections,
+    )
 
 
 def test_separate_dispatches_from_backend_reads_without_exporting_peer_content(monkeypatch, groups):
     result = _mock_study(monkeypatch, groups, lambda *_: None)
-    assert "private-peer" not in json.dumps(result)
+    assert "projections_only" not in result and "private-" not in json.dumps(result)
     left, right = result["original"], result["adopted"]
     assert result["pairs"] == 4
     assert left["requests"] == right["requests"] == 24
@@ -140,3 +160,26 @@ def test_bad_printer_input_cannot_launch_the_experiment_or_publish_a_report(monk
         study.main(["--printer", str(path), "--jq", "unknown", "--source", "private-path", "--out", str(out)])
     captured = capsys.readouterr()
     assert error.value.code == 2 and not captured.out and "private" not in captured.err and not out.exists()
+
+
+def test_third_arm_shares_each_outcome_with_the_corresponding_reference(monkeypatch, groups):
+    result = _mock_study(monkeypatch, groups, lambda *_: None, compare_projections=True)
+    assert "private-" not in json.dumps(result)
+    restricted = result["projections_only"]
+    assert restricted == {**result["adopted"], "log_reads": 0, "outer_success": 20}
+    assert restricted["query_reads"] == result["original"]["query_reads"] == 20
+
+
+@pytest.mark.parametrize("field", ["shared", "log", "projections", "log_reads", "outer_success", "addresses"])
+def test_restricted_comparison_rejects_equal_totals_with_different_content_and_count_drift(
+    monkeypatch, groups, field
+):
+    def disturb(outcome):
+        if field in outcome.stats:
+            outcome.stats[field] += 1
+        else:
+            getattr(outcome, field)[0]["data"] = "changed"
+        assert "private-" not in repr(outcome)
+
+    with pytest.raises(ValueError):
+        _mock_study(monkeypatch, groups, lambda *_: None, compare_projections=True, disturb=disturb)

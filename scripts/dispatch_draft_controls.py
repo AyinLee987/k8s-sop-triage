@@ -8,6 +8,7 @@ import sys
 from collections import Counter
 from contextlib import nullcontext
 from copy import deepcopy
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -124,7 +125,17 @@ def _dispatch(api, request, earlier, backend):
         executor.get_tool_by_name = original
 
 
-def _arm(source, folder, template, run, group, *, adopt):
+@dataclass(frozen=True)
+class _Outcome:
+    stats: dict
+    shared: tuple = field(repr=False)
+    log: tuple = field(repr=False)
+    projections: tuple = field(repr=False)
+
+
+def _arm(source, folder, template, run, group, *, adopt, projections_only=False):
+    _require(not projections_only or adopt)
+    repair_log = adopt and not projections_only
     api = coach_dispatch._dispatcher(source, with_log_line=True)
     first, pending = _inputs(group, correct=False)
     baseline = deepcopy((first, pending))
@@ -147,27 +158,38 @@ def _arm(source, folder, template, run, group, *, adopt):
     _require(
         [item.summary["category"] for item in decisions.items] == ["endpoint", "arguments", "table_columns"]
     )
-    draft = dispatch_draft.prepare(prefix)
-    _require(draft.state == "ready" and draft.positions == (2, 3, 4))
-    _require(draft.message == _inputs(group, correct=True)[1])
+    draft = dispatch_draft.prepare(prefix, projections_only=projections_only)
+    expected = _inputs(group, correct=True)[1]
+    if projections_only:
+        expected["tool_calls"][2] = deepcopy(pending["tool_calls"][2])
+    _require(draft.state == "ready" and draft.positions == ((2, 4) if projections_only else (2, 3, 4)))
+    _require(holmes_io._same_json(draft.message, expected))
     effective = draft.message if adopt else pending
     last = send(effective)
     _require((first, pending) == baseline)
     _require(reads == ["columns", "address", "peer", "retry", "follow"])
-    _require(api.counts.backend_calls == int(adopt))
+    _require(api.counts.backend_calls == int(repair_log))
     _require(len(history) == 6 and len(last) == 4)
     calls = {r["tool_call_id"]: r for r in history}
     log = calls["log"]["result"]
     if adopt:
-        state, shown = turn_replay.visible_body(_SAMPLE, last[1], _LOG)
+        # Changing only the worker and leaving the old assistant message must not pass reconciliation.
+        _require(not coach_feedback.bound(pending["tool_calls"][1], last[2], calls["retry"]))
+        _require(not coach_feedback.bound(pending["tool_calls"][3], last[0], calls["follow"]))
+    issued = effective["tool_calls"]
+    old = query_review._object(pending["tool_calls"][2]["function"]["arguments"])
+    current = query_review._object(issued[2]["function"]["arguments"])
+    _require(old is None)
+    if repair_log:
+        _require(holmes_io._same_json(current, _SAMPLE))
+        state, shown = turn_replay.visible_body(current, last[1], _LOG)
+        _require(turn_replay.visible_body(old, last[1], _LOG)[0] != "verified")
         _require(state == "verified" and shown == log["data"])
         _require(
             log["status"] == "success" and log["params"] == _SAMPLE and "synthetic log line" in log["data"]
         )
-        # Changing only the worker and leaving the old assistant message must not pass reconciliation.
-        _require(not coach_feedback.bound(pending["tool_calls"][1], last[2], calls["retry"]))
-        _require(not coach_feedback.bound(pending["tool_calls"][3], last[0], calls["follow"]))
     else:
+        _require(current is None)
         _require(
             log["status"] == "error"
             and coach_feedback.supports_hint(
@@ -193,23 +215,38 @@ def _arm(source, folder, template, run, group, *, adopt):
         "table_rows": table["count"],
         "table_target": int(targets),
     }
-    return stats, (first, replies, pending, calls["peer"], last[-1])
+    return _Outcome(
+        stats,
+        (first, replies, pending, issued[0], calls["peer"], last[-1]),
+        (issued[2], calls["log"], last[1]),
+        (issued[1], calls["retry"], last[2], issued[3], calls["follow"], last[0]),
+    )
 
 
-def _study(source, folder, template, run, items):
+def _identical(left, right):
+    # Each isolated dispatcher owns its status enum type. Compare serialized client
+    # records and the actual message text, including field order.
+    _require(json.dumps(left, allow_nan=False) == json.dumps(right, allow_nan=False))
+
+
+def _study(source, folder, template, run, items, *, compare_projections=False):
     groups = {}
     for item in items:
         groups.setdefault(item["case"], []).append(item)
     _require(len(groups) == 4)
-    before, after = Counter(), Counter()
+    before, after, limited = Counter(), Counter(), Counter()
     for group in groups.values():
-        plain, original = _arm(source, folder, template, run, group, adopt=False)
-        revised, candidate = _arm(source, folder, template, run, group, adopt=True)
-        # Each isolated dispatcher owns its status enum type. Compare serialized
-        # client records and the actual message text, including field order.
-        _require(json.dumps(original, allow_nan=False) == json.dumps(candidate, allow_nan=False))
-        before.update(plain)
-        after.update(revised)
+        original = _arm(source, folder, template, run, group, adopt=False)
+        candidate = _arm(source, folder, template, run, group, adopt=True)
+        _identical(original.shared, candidate.shared)
+        before.update(original.stats)
+        after.update(candidate.stats)
+        if compare_projections:
+            selected = _arm(source, folder, template, run, group, adopt=True, projections_only=True)
+            _identical(selected.shared, original.shared)
+            _identical(selected.log, original.log)
+            _identical(selected.projections, candidate.projections)
+            limited.update(selected.stats)
     _require(
         before
         == {
@@ -236,16 +273,20 @@ def _study(source, folder, template, run, items):
             "table_target": 2,
         }
     )
-    return {"pairs": len(groups), "original": dict(before), "adopted": dict(after)}
+    report = {"pairs": len(groups), "original": dict(before), "adopted": dict(after)}
+    if compare_projections:
+        _require(limited == {**after, "outer_success": 20, "log_reads": 0})
+        report["projections_only"] = dict(limited)
+    return report
 
 
-def reproduce(source, jq, printer):
+def reproduce(source, jq, printer, *, compare_projections=False):
     items = tables._load(printer)
     template = tables.table._template(source)
     with endpoint_controls._verified_jq(jq) as run, tables.table._sandbox(jq) as folder:
-        result = _study(source, folder, template, run, items)
+        result = _study(source, folder, template, run, items, compare_projections=compare_projections)
     return {
-        "version": 1,
+        "version": 2 if compare_projections else 1,
         "synthetic": True,
         "model_calls": 0,
         "holmes_commit": log_precision.SHA,
@@ -259,11 +300,12 @@ def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for key in ("source", "jq", "printer", "out"):
         cli.add_argument("--" + key, type=Path, required=True)
+    cli.add_argument("--compare-projections", action="store_true", help="also retain malformed log arguments")
     args = cli.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         cli.error("choose a new output path")
     try:
-        result = reproduce(args.source, args.jq, args.printer)
+        result = reproduce(args.source, args.jq, args.printer, compare_projections=args.compare_projections)
         text = json.dumps(result, indent=2, allow_nan=False)
         with args.out.open("x", encoding="utf8", newline="\n") as dest:
             dest.write(text + "\n")
