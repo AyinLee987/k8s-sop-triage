@@ -144,3 +144,30 @@ def test_no_file_replacement_or_private_error_detail(tmp_path, monkeypatch, caps
     with pytest.raises(SystemExit):
         dispatch.main([*args[:-1], str(other)])
     assert not other.exists() and "sensitive" not in capsys.readouterr().err
+
+
+def test_visible_pages_recover_only_the_same_requests_seen_on_the_first_page():
+    boundary, runner = api()
+    report = dispatch.experiment(boundary, None, evidence=True)
+    assert report["version"] == 3 and report["summary"]["evidence"] == {
+        "prior_unpaired": 54,
+        "added_rows": 27,
+        "resolved": 18,
+        "unresolved": 27,
+        "conflicts": 9,
+    }
+    assert runner.ids == ["first", "narrow", "repeat"] * 6 + ["first"] * 3
+    for name in dispatch._STOP:
+        assert "evidence" not in report["cases"][name]
+    assert report["cases"]["quote"]["evidence"]["by_rpc"] == {"shippingservice.GetQuote": 9}
+    assert report["cases"]["convert"]["evidence"]["by_rpc"] == {"currencyservice.Convert": 9}
+    assert report["cases"]["conflict"]["evidence"]["conflicts"] == 9
+    serialized = json.dumps(report, ensure_ascii=False)
+    for private in (POD, "http.req.id", "example-", "exclude_filter", "ping failed"):
+        assert private not in serialized
+
+
+def test_case_expectations_cannot_replace_the_observed_pages(monkeypatch):
+    monkeypatch.setattr(dispatch.cart_retry_evidence, "compare", lambda *_: None)
+    with pytest.raises(ValueError, match="dispatch control"):
+        dispatch._run(api()[0], None, "quote", evidence=True)

@@ -18,6 +18,7 @@ from scripts import log_window_repro as pinned
 from triage import (
     cart_exclusion_retry,
     cart_feedback,
+    cart_retry_evidence,
     cart_rpc_review,
     holmes_io,
     turn_replay,
@@ -100,7 +101,7 @@ def _step(api, history, cid, args):
     return (trial[0] if trial else None), body
 
 
-def _run(api, logs, case):
+def _run(api, logs, case, *, evidence=False):
     original = {**pages._ARGS, "limit": controls._TRIALS.get(case, 60)}
     narrow = {**original, "exclude_filter": controls._NARROW}
     batch = retained._parse(logs, _source(case), pages._POD)
@@ -150,7 +151,25 @@ def _run(api, logs, case):
         group = page["groups"][0]
         _require(group["count"] == 9 and group.get("rpc") == pages._NAMES.get(final))
         _require(group["state"] == ("unpaired" if final == "unpaired" else "caller"))
+    detail = {}
+    if evidence:
+        measured = cart_retry_evidence.compare(original, body, candidate, updated)
+        paired = 9 if final in ("quote", "convert") else 0
+        conflicts = 9 if case == "conflict" else 0
+        _require(
+            measured
+            == {
+                "prior_unpaired": 9,
+                "added_rows": added,
+                "resolved": paired,
+                "unresolved": 9 - paired - conflicts,
+                "conflicts": conflicts,
+                "by_rpc": {pages._NAMES[final]: paired} if paired else {},
+            }
+        )
+        detail["evidence"] = measured
     return {
+        **detail,
         "initial": first,
         "backend_calls": 2,
         "added_rows": added,
@@ -159,19 +178,26 @@ def _run(api, logs, case):
     }, body
 
 
-def experiment(api, logs):
+def experiment(api, logs, *, evidence=False):
     rows, initial = {}, set()
     for case in (*_TAIL, *_STOP):
-        rows[case], body = _run(api, logs, case)
+        rows[case], body = _run(api, logs, case, evidence=evidence)
         if case in _TAIL:
             initial.add(body)
     _require(len(initial) == 1)
     retried = [r for r in rows.values() if r["backend_calls"] == 2]
+    detail = {}
+    if evidence:
+        detail["evidence"] = {
+            key: sum(r["evidence"][key] for r in retried)
+            for key in ("prior_unpaired", "added_rows", "resolved", "unresolved", "conflicts")
+        }
     return {
-        "version": 1,
+        "version": 3 if evidence else 1,
         "sha": pinned.SHA,
         "synthetic": True,
         "summary": {
+            **detail,
             "runs": len(rows),
             "retried": len(retried),
             "backend_calls": sum(r["backend_calls"] for r in rows.values()),
@@ -184,23 +210,28 @@ def experiment(api, logs):
     }
 
 
-def compare(source):
+def compare(source, *, evidence=False):
     """Install only inside a fresh, isolated dispatcher with synthetic log input."""
-    reference = experiment(upstream.load(source), pinned._load(source))
+    reference = experiment(upstream.load(source), pinned._load(source), evidence=evidence)
     api = upstream.load(source)
     cart_feedback.check_loaded(api.result_type, api.structured_type)
     dispatcher = api.invoke.__self__
     cart_feedback.install(type(dispatcher), api.result_type)
     api.invoke = dispatcher._invoke_llm_tool_call
     api.cart_renders = {"checked": 0, "tagged": 0, "refusals": 0}
-    observed = experiment(api, pinned._load(source))
+    observed = experiment(api, pinned._load(source), evidence=evidence)
     _require(holmes_io._same_json(reference, observed))
     counts = api.cart_renders
     summary = observed["summary"]
     _require(counts["checked"] == summary["backend_calls"] + summary["repeats_blocked"])
     _require(counts["refusals"] == summary["repeats_blocked"])
     _require(counts["tagged"] == summary["backend_calls"] - 1)  # one session conflict
-    return {**observed, "version": 2, "mode": cart_feedback.MODE, "summary": {**summary, "rendering": counts}}
+    return {
+        **observed,
+        "version": 4 if evidence else 2,
+        "mode": cart_feedback.MODE,
+        "summary": {**summary, "rendering": counts},
+    }
 
 
 def main(argv=None):
@@ -208,14 +239,17 @@ def main(argv=None):
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--adapter", action="store_true", help="compare an isolated opt-in message adapter")
+    parser.add_argument(
+        "--evidence", action="store_true", help="verify retry outcomes from the two visible pages"
+    )
     args = parser.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         parser.error("choose an unused filename")
     try:
         result = (
-            compare(args.source)
+            compare(args.source, evidence=args.evidence)
             if args.adapter
-            else experiment(upstream.load(args.source), pinned._load(args.source))
+            else experiment(upstream.load(args.source), pinned._load(args.source), evidence=args.evidence)
         )
         with args.out.open("x", encoding="utf8", newline="\n") as stream:
             stream.write(json.dumps(result, indent=2, allow_nan=False) + "\n")

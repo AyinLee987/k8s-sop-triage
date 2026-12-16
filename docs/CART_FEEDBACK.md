@@ -63,6 +63,16 @@
 
 9 组共到达合成后端 15 次。另做的 6 次同参重复对照均被原调度器拒绝，未进入后端。这些重复对照用于验证调用记录没有被提示污染。实验没有启动集群、执行历史请求、调用模型或注入在线流程。实际补查时输入批次可能变化，需要重新验证来源、时间窗和请求身份。不能把脚本的采纳选择当成模型的采纳率。
 
+## 如何核实补查是否找到了原来缺的错误行
+
+在上面的补查实验加 `--evidence`。[两页核对程序](../triage/cart_retry_evidence.py)只接收已经验证的两份查询参数和可见正文。先独立算结果，再与合成用例的预期逐项比对。
+
+1. 首屏应确实触发收窄 `ping` 的提示。第二次只改这一个排除项。服务、Pod、时间窗及显示上限等其他参数保持不变。
+2. 核对两页来源、页脚、时间、筛选计数和显示范围。要求旧行按原顺序和次数完整保留。新增行必须能够用这一次排除项的变化解释，不能多于排除数的减少量。无法比较的页面返回未知。
+3. 逐条匹配原先未定位的购物车 500 完成行。只用第二页内部能按请求、会话、来源、时间和顺序配成对的错误定位调用。新增的其他请求不算在内。原完成行有身份冲突时，单列出来。
+
+六组补查中，首次各有 9 笔未定位的请求。第二页共增加 27 行。按原完成行核对，18 笔能定位到前端失败的调用，27 笔仍未定位，另 9 笔有冲突。打开和关闭适配器时结果一致。这里重复使用了相同的合成首屏，54 笔计次不能当成 54 个独立线上样本。旧行和计数一致也不能证明两次读到的是同一份后端输入。
+
 ## 把提示接到工具消息的生成环节
 
 加 `--adapter` 会在一个独立的锁定版调度器中安装 `cart-rpc-retry-v1`，并另跑一份无适配器的对照。两者都按相同脚本做单次补查实验。[适配器](../triage/cart_feedback.py)自身不发请求。它只改变发给模型的消息头，对工具执行次数和补查决策没有控制权。这个开关只属于离线实验程序。
@@ -106,7 +116,8 @@ python -B -m scripts.cart_feedback_repro --source $HolmesSource --out .\cart-hin
 python -B -m scripts.cart_feedback_repro --source $HolmesSource --retry --out .\cart-hints-retry.json
 python -B -m scripts.cart_retry_dispatch --source $HolmesSource --out .\cart-dispatch.json
 python -B -m scripts.cart_retry_dispatch --source $HolmesSource --adapter --out .\cart-adapter.json
+python -B -m scripts.cart_retry_dispatch --source $HolmesSource --adapter --evidence --out .\cart-evidence.json
 python -B -m scripts.cart_history_repro --source $HolmesSource --out .\cart-history.json
 python -B -m scripts.cart_history_repro --source $HolmesSource --replay --out .\cart-replay.json
-python -m pytest -q tests/test_cart_launcher.py tests/test_cart_experiment_cli.py tests/test_laptop_samples.py tests/test_cart_replay_history.py tests/test_cart_experiment.py tests/test_cart_adapter_guards.py tests/test_cart_retry_dispatch.py tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_cart_feedback_retry.py tests/test_endpoint_feedback.py
+python -m pytest -q tests/test_cart_launcher.py tests/test_cart_experiment_cli.py tests/test_laptop_samples.py tests/test_cart_replay_history.py tests/test_cart_experiment.py tests/test_cart_adapter_guards.py tests/test_cart_retry_dispatch.py tests/test_cart_retry_evidence.py tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_cart_feedback_retry.py tests/test_endpoint_feedback.py
 ~~~
