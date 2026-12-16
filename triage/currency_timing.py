@@ -335,6 +335,11 @@ def _results(facts, home_claim, wait):
                 }
 
 
+def _currency_page(body):
+    """Potential currency evidence, including escaped JSON spellings."""
+    return "Getting supported" in body or _CONVERT in body or "\\u" in body
+
+
 def inspect(raw, trace):
     """Keep this narrow counterexample local. It never replaces a reported cause."""
     if trace.get("state") not in ("review", "no_flags") or not (claim := _claim(raw)):
@@ -350,7 +355,7 @@ def inspect(raw, trace):
     needed = set()
     pods = {}
     for event, body, _ in visible_log_pages(raw, events, facts):
-        if event["service"] != _FX or "Getting supported" in body or _CONVERT in body or "\\u" in body:
+        if event["service"] != _FX or _currency_page(body):
             call, service = event["call"], event["service"]
             pod = params[call]["pod_name"]
             if pods.setdefault(service, pod) != pod:

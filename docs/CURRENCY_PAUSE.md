@@ -47,3 +47,18 @@
 python -B -m experiments.business.currency_pause --source C:/path/to/microservices-demo
 python -m pytest tests/test_currency_pause.py tests/test_currency_timing.py
 ~~~
+
+## 把两条时间引文改成可核查的表述
+
+```console
+python -B -I -S scripts/currency_draft.py
+python -B -I -S scripts/currency_draft.py --json
+```
+
+[离线草稿](../triage/currency_draft.py)另行复核前端、下单与货币服务的成功日志回包。回显的查询参数、工具名和编号、可见正文、存档结果及单容器页尾计数都要相符。涉及货币查询或换汇记录的各页必须能按原规则读出，同时只出现一个进程号。遇到另一条同服务根因或排除项，保留整份报告不动。
+
+草稿一次只处理同一根因下的两条完整引文。预览前用原始记录重新生成草稿，外部替换文字、字段路径、序号或来源有变化就停止。程序在内存里制作报告副本，验证只有两个索引位置变化，并核对还原结果。命令行只输出新表述、字段坐标、调用号和计数。旧报告、历史评分以及已有的文字草稿流程均保持原样。
+
+24 份 FL 记录中，1 份产生两处修订，19 份无修订，4 份终局不可核对。FL07-r2 的 24 张相关成功回包通过核验。第 29 轮第一条根因的 `evidence[3]` 分开标注支持币种和换汇成功的打印时刻，`evidence[5]` 说明所举两笔请求没有重叠。另 6 条依据、服务对象、原因、机制、角色、置信度及其他字段原样保留。原有机制仍需独立复核，不能把这份文字修订计为答对了一题。
+
+[合成测试](../tests/test_currency_draft.py)覆盖引文和回包顺序互换、另一页支持原引文、另一笔首页覆盖下单时段、同页或跨页身份冲突、正文及存档差异和还原前的独立修改。只可复核但缺完整回显的旧样例不会生成可替换的草稿。
