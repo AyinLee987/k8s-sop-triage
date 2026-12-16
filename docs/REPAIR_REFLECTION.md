@@ -67,3 +67,17 @@ python boutique/reflect.py --check --out holmes/skills/xinc-B
 ~~~powershell
 python -m pytest tests/test_reflection_cli.py tests/test_reflection_input.py tests/test_reflection_store.py
 ~~~
+
+## 空操作列表能证明什么
+
+假设第一轮有一项改动被保留，慢请求从 80 个降至 10 个，仍未达到恢复标准。第二轮提出等待调整生效，提交了空操作列表。C 材料保留第一轮的部分改善和第二轮的原解释，结局只记录本轮没有申请操作和用户侧尚未达标。不能从空列表推出模型认定已有操作都无效。
+
+带验证信息的记录要区分以下情形。
+
+- 有效方案明确给出空列表，执行列表也为空，操作后观测为 null。该轮只能作为 `agent_stopped` 的最后一轮，不能附带试验、保留、撤销或新测量。用完最后一次机会时主动停止仍记为主动停止。
+- 提出了操作，所有操作都被拒绝。这一轮仍有提案和校验结果，按原有验证流程核对。
+- 达到上限时仍未恢复且本轮有提案，才可以记为 `rounds_exhausted`。记录提供 `max_rounds` 时校验实际轮数。无法解析方案的 `no_plan` 不作为有效诊断输入。
+
+新的 C 模式学习日志写入 `material_revision=outcome-v2`。已有日志继续学习时，仅为核对旧条目的提示哈希，还原旧版结尾。旧条目可以出现在新版条目前面，不能在新版条目后切回旧格式。已经记录的 SOP、解释和评分不批量改写。若同一次外部交换中还留有待提交的旧版提示，使用新的交换目录重新准备当前提示，旧回复不能用于变化后的提示。B、D 的材料和版本不变。
+
+运行 `python -m pytest tests/test_reflection_stop.py tests/test_reflect_trials.py tests/test_reflection_cli.py` 可用合成记录复现停止、部分改善、轮次上限和新旧提示的续跑检查。

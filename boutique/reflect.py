@@ -89,6 +89,11 @@ OUTPUT = ('只输出 JSON：{"lesson": "<这次最值得记住的一两句话>",
           '{"op": "modify", "sop": "<skill 名>", "id": "E<编号>", "text": "<新的条目>"}, {"op": "remove", "sop": "<skill 名>", "id": "E<编号>"}]}')
 
 
+_STOP = "agent 本轮没有申请操作。用户侧尚未达到恢复标准。"
+# Only for checking an already committed pre-revision prompt, never for a new request.
+_LEGACY_STOP = "agent 认为现有操作修不了，不再申请操作；用户侧没有恢复。"
+
+
 def material(record: dict, symptom: str, mode: str, cap: int = 3500, fix: dict | None = None) -> str:
     """The incident as the reflecting model sees it. B stops where a one-shot diagnosis stops; D adds the engineer's fix."""
     before = fix["before"] if mode == "D" else record["before"]
@@ -136,7 +141,7 @@ def material(record: dict, symptom: str, mode: str, cap: int = 3500, fix: dict |
             repair_evidence.check_outcome(record, current)
         tail = "\n\n### 结局\n" + {"resolved": "用户侧已恢复正常。",
                                  "resolved_without_verified_fix": "用户侧已达到恢复标准，本次没有验证有效的修复。",
-                                 "agent_stopped": "agent 认为现有操作修不了，不再申请操作；用户侧没有恢复。",
+                                 "agent_stopped": _STOP,
                                  "rounds_exhausted": "轮数用完，用户侧没有恢复。"}.get(record.get("outcome"), f"结束状态：{record.get('outcome')}")
     if mode == "D":
         ops = repair_evidence.engineer_steps(fix)
@@ -262,7 +267,7 @@ def learn(args, out: Path, base: Path) -> None:
     if args.dry:
         reflection_store.validate_trees(base, out)
 
-    def prompt(sid, docs, items):
+    def prompt(sid, docs, items, *, check_legacy=False):
         try:
             record = holmes_io.read_response(runs / f"{sid}.json")
             rounds = record.get("rounds")
@@ -279,6 +284,10 @@ def learn(args, out: Path, base: Path) -> None:
                 raise ValueError("incomplete diagnosis")
             heads = {n: h for n, (h, _) in docs.items()}
             incident = material(record, scenarios[sid]["symptom"], args.mode, fix=fixes.get(sid))
+            if check_legacy and args.mode == "C" and record.get("outcome") == "agent_stopped":
+                if not incident.endswith(_STOP):
+                    raise ValueError("unexpected terminal text")
+                incident = incident.removesuffix(_STOP) + _LEGACY_STOP
             user = library_view(heads, items) + "\n\n" + incident
             user.encode("utf-8")
             return user
@@ -286,7 +295,7 @@ def learn(args, out: Path, base: Path) -> None:
             raise SystemExit(f"{sid}: missing SOPs or incomplete diagnosis") from None
 
     def check_prompt(row, docs, items):
-        previous = prompt(row["scenario"], docs, items)
+        previous = prompt(row["scenario"], docs, items, check_legacy="material_revision" not in row)
         if previous is None or row["prompt_sha256"] != sop_library.digest([system, previous]):
             raise ValueError("historical prompt differs from the log")
 
@@ -344,6 +353,8 @@ def learn(args, out: Path, base: Path) -> None:
                  "prompt_sha256": sop_library.digest([system, user]),
                  "entries_total": sum(len(v) for v in lib.values()),
                  "truth": (scenarios[sid].get("answer") or {}).get("explanation")}
+        if args.mode == "C":
+            entry["material_revision"] = sop_library.OUTCOME_REVISION
         sop_library.publish(base, out, log, entry, docs, updated)
         docs = updated
         print(json.dumps({k: entry[k] for k in ("scenario", "lesson", "entries_total")}, ensure_ascii=False), flush=True)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from triage import observation_stats, remediate
+from triage import holmes_io, observation_stats, remediate
 
 
 def _windows_match(baseline, row):
@@ -232,6 +232,40 @@ def verified_round(rnd, baseline, mode):
     return lines, current
 
 
+def _check_stop(rounds, outcome):
+    """An empty action plan exits the loop before any verification or later round."""
+    for i, rnd in enumerate(rounds, 1):
+        _require(isinstance(rnd, dict))
+        plan = rnd.get("plan")
+        if outcome == "no_plan" and i == len(rounds):
+            _require(
+                "plan" in rnd and plan is None
+                and isinstance(rnd.get("plan_error"), str) and rnd["plan_error"].strip()
+            )
+        else:
+            _require(
+                isinstance(plan, dict)
+                and isinstance(plan.get("actions"), list)
+                and not rnd.get("plan_error")
+                and not holmes_io.envelope_problem(plan)
+                and plan.get("tool_calls") in (None, [])
+                and plan.get("namespace", remediate.NS) == remediate.NS
+            )
+            stopping = i == len(rounds) and outcome == "agent_stopped"
+            _require((plan["actions"] == []) == stopping)
+            if not stopping:
+                continue
+        _require(
+            rnd.get("actions") == []
+            and "observation" in rnd and rnd["observation"] is None
+            and not holmes_io.outcome_problem(rnd)
+            and not rnd.keys() & {
+                "before", "trials", "action_numbers", "decision", "kept", "observation_first",
+                "after_rollback", "effective_observation", "undone",
+            }
+        )
+
+
 def check_outcome(record, current):
     """An observed recovery is creditable only if it follows a retained intervention."""
     _require(
@@ -242,6 +276,13 @@ def check_outcome(record, current):
     )
     outcome = record.get("outcome")
     rounds = record["rounds"]
+    if "verification" in record or "observation_revision" in current:
+        if "max_rounds" in record:
+            cap = record["max_rounds"]
+            _require(type(cap) is int and cap > 0 and len(rounds) <= cap)
+            if outcome == "rounds_exhausted":
+                _require(len(rounds) == cap)
+        _check_stop(rounds, outcome)
     final = rounds[-1] if rounds else {}
     trials = final.get("trials") or []
     if current["resolved"]:

@@ -48,7 +48,7 @@ def test_one_shot_material_has_no_outcomes_and_neither_has_the_answer():
     assert "CPU 限流" in b and "建议的修复" in b
     for leak in ("网络路径延迟", "预期", "执行后", "撤销", "第 2 轮", "结局"):
         assert leak not in b, leak
-    for part in ("慢请求占比降到 0", "改动已撤销", "网络路径延迟", "不再申请操作"):
+    for part in ("慢请求占比降到 0", "改动已撤销", "网络路径延迟", "本轮没有申请操作"):
         assert part in c, part
     assert "已证实" in rf.VERIFIED and "已证实" not in rf.COMMON          # the verification rule is only given where outcomes exist
     import inspect

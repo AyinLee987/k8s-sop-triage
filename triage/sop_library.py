@@ -11,6 +11,7 @@ import yaml
 
 from triage import holmes_io, reflection_store
 
+OUTCOME_REVISION = "outcome-v2"
 SECTION = "## 经验条目"
 END = "<!-- 经验条目结束 -->"  # explicit end: whatever follows the section belongs to the original SOP
 ITEM = re.compile(r"^- \[E(\d+)\]（(.*?)）(.*)$")
@@ -195,7 +196,12 @@ def rebuild(original: dict, log: list, *, check_prompt=None) -> tuple[dict, dict
     docs = original
     versioned = False
     binding = None
+    revised = False
     for row in log:
+        if revised or "material_revision" in row:
+            if row.get("mode") != "C" or row.get("material_revision") != OUTCOME_REVISION or "prompt_sha256" not in row:
+                raise ValueError("unsupported or mixed reflection material revision")
+            revised = True
         if binding or "origin_sha256" in row or "provider_sha256" in row:
             current = (row.get("origin_sha256"), row.get("provider_sha256"))
             if (binding and binding != current) or not all(
