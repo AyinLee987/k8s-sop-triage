@@ -101,24 +101,30 @@ def compare(message, returned, uses, count, protect):
     return stats
 
 
+def measure(data, calls, count, *, modes=MODES):
+    """Use the exact same in-memory messages for layout and cost analysis."""
+    messages = {m["tool_call_id"]: m["content"] for m in history(data) if m["role"] == "tool"}
+    run = {mode: Counter() for mode in modes}
+    for row in calls:
+        if row["tool"] != "fetch_pod_logs":
+            continue
+        call = data["tool_calls"][row["call"] - 1]
+        msg = messages[call["tool_call_id"]]
+        returned = call["result"]["data"] if row["matched"] else None
+        for mode in modes:
+            run[mode].update(compare(msg, returned, row["uses"], count, mode == "protected"))
+    return run
+
+
 def evaluate(src, count=None):
     results = {}
     totals = {mode: Counter() for mode in MODES}
     for path in trajectory_cost.sources(src):
         data = read_response(path)
         _, calls = trajectory_cost.audit(data)
-        messages = {m["tool_call_id"]: m["content"] for m in history(data) if m["role"] == "tool"}
-        run = {mode: Counter() for mode in MODES}
-        for row in calls:
-            if row["tool"] != "fetch_pod_logs":
-                continue
-            call = data["tool_calls"][row["call"] - 1]
-            msg = messages[call["tool_call_id"]]
-            returned = call["result"]["data"] if row["matched"] else None
-            for mode in MODES:
-                stats = compare(msg, returned, row["uses"], count or _count, mode == "protected")
-                run[mode].update(stats)
-                totals[mode].update(stats)
+        run = measure(data, calls, count or _count)
+        for mode in MODES:
+            totals[mode].update(run[mode])
         results[path.stem] = run
     return {"unit": "reference_tokens" if count else "bytes", "totals": totals, "runs": results}
 
