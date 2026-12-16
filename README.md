@@ -13,6 +13,7 @@ python -m experiments.business.report cart-demo-01 cart-review.html
 
 要亲自选下一步，可以用 `python -m experiments.business.cart_segments_report --out cart-times.html` 生成[加购耗时回放](docs/CART_SEGMENTS.md#亲自选下一步)。打开后只剩一次查询机会。先查缓存写，再比较原路线，看看第二次查询对结论的影响。
 
+- [工具发出前的批次检查](docs/DISPATCH_REVIEW.md) 只读取当轮已知消息，能看出日志筛选冲突、空页重试、表格删列和 EndpointSlice 查询风险。
 - [排障时的工具纠错提示](docs/TOOL_COACH.md#在学习批次中启用纠错提示) 提供无需 API 的合成自检。仅 V4 学习题可显式开启，默认关闭。
 - [真实学习轨迹复核](docs/TRAJECTORY_REVIEW.md) 解释如何核对工具参数和证据，以及哪些结论不应自动修改。
 - [运行用量](docs/TRAJECTORY_COST.md) 和[批次恢复](docs/BATCH_RECOVERY.md) 解释缓存、共享次数上限与失败重试。

@@ -1,0 +1,176 @@
+"""Read one pending assistant batch. No archive, tool execution, model or mutation.
+
+All public coordinates use issue order, starting at 1. Keep Notice.params private.
+Only Review.summary() is suitable for a report. An empty list never certifies a request.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from triage import (
+    endpoint_dispatch,
+    log_filter_guard,
+    log_retry,
+    query_arguments,
+    query_review,
+    table_dispatch,
+    tool_coach,
+)
+
+_INVALID = (TypeError, ValueError, KeyError, IndexError, AttributeError, OverflowError, RecursionError)
+_JQ, _TABLE = "kubernetes_jq_query", "kubernetes_tabular_query"
+_ENDPOINT = {
+    "character_length": "这里取到的是序列化文本的字符数。请核对需要统计的对象和单位。",
+    "readiness_not_filtered": "输出名不能证明端点就绪。请核对每个地址所属端点的就绪条件。",
+    "field_omitted": "与先前可见的同范围查询相比丢失了字段。请核对地址和端口是否仍能对应。",
+    "unconfirmed_or_multiple": "请分别核对地址类型和端口层级，先前的回包不足以支持直接改写。",
+    "projection_needs_review": "地址字符串索引曾报错。当前字段组合需要人工核对。",
+    "drop_ip": "先前同范围的查询已在地址字符串上报错。可预览删除多余索引的修正稿。",
+}
+_RETRY = {
+    "unchanged": "参数与上次空页相同。",
+    "source": "上次读取没有原始日志行。",
+    "same_include": "上次包含条件没有命中，这次仍沿用它。",
+    "same_exclude": "上次命中的行全部被排除，这次沿用相同的筛选。",
+    "time_subset": "上次通过文本筛选的行都在时间窗外，这次没有扩大时间范围。",
+}
+
+
+@dataclass(frozen=True)
+class Notice:
+    summary: dict
+    params: dict | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class Review:
+    state: str
+    turn: int = 0
+    batch_size: int = 0
+    items: tuple[Notice, ...] = ()
+
+    def summary(self):
+        return {
+            "state": self.state,
+            "turn": self.turn,
+            "batch_size": self.batch_size,
+            "items": [n.summary for n in self.items],
+        }
+
+
+def _require(ok):
+    if not ok:
+        raise ValueError("ambiguous pending batch")
+
+
+def _inventory(messages):
+    # The coach accepts late replies. Here a pending batch must follow completed ones.
+    _require(isinstance(messages, (list, tuple)) and messages and messages[-1].get("role") == "assistant")
+    tool_coach._arrivals(messages)
+    issued, pending = {}, {}
+    turn = 0
+    for msg in messages:
+        if msg["role"] == "tool":
+            request = pending.pop(msg["tool_call_id"])
+            _require(msg.get("name") == request["function"]["name"])
+            _require("arguments" not in msg and "function" not in msg)
+            _require(query_arguments._unambiguous(request, msg))
+            _require(msg.get("data") in (None, "") and msg.get("images") in (None, []))
+            continue
+        _require(not pending)
+        if msg["role"] != "assistant":
+            continue
+        turn += 1
+        for req in msg.get("tool_calls") or ():
+            fn = req["function"]
+            _require("arguments" not in req and isinstance(fn.get("arguments"), str))
+            _require(query_arguments._unambiguous(req, {}))
+            for part in (req, fn):
+                _require(part.get("type", "function") == "function")
+                _require(part.get("data") in (None, "") and part.get("images") in (None, []))
+            issued[req["id"]] = len(issued) + 1
+            pending[req["id"]] = req
+    return turn, issued
+
+
+def _notice(number, offset, category, reason, prior, advice, params=None):
+    return Notice(
+        {
+            "issued": number,
+            "position": number - offset,
+            "category": category,
+            "action": "verify" if params is None else "preview",
+            "reason": reason,
+            "prior": list(prior),
+            "advice": advice,
+        },
+        params,
+    )
+
+
+def _logs(messages, issued, offset):
+    warnings = {w["position"]: w for w in log_filter_guard.before_dispatch(messages[-1])}
+    empty = {
+        row["call"] - offset: row
+        for row in log_retry.scan(messages, issued)["decisions"]
+        if row["call"] > offset and row["state"] == "compare" and row["bounds"][1] == 0
+    }
+    for pos in warnings.keys() | empty.keys():
+        step = empty.get(pos)
+        prior = step["prior"] if step else []
+        if warning := warnings.get(pos):
+            # A filter contradiction does not require a stable snapshot.
+            reason = "quote_conflict" if warning["source"] == "quoted" else "filter_conflict"
+            yield _notice(offset + pos, offset, "log_filter", reason, prior, log_filter_guard.describe(warning))
+        else:
+            reason = step["reason"]
+            note = _RETRY.get(reason, "") + "按上次快照重算仍为零行。请核对条件或确认是否已有新日志。"
+            yield _notice(offset + pos, offset, "log_retry", reason, prior, note)
+
+
+def _assess(messages, turn, issued, batch):
+    names = {req["function"]["name"] for req in batch}
+    offset = len(issued) - len(batch)
+    if log_retry.TOOL in names:
+        yield from _logs(messages, issued, offset)
+    if _TABLE in names:
+        for draft in table_dispatch.plan(messages):
+            row = draft.summary
+            yield _notice(
+                row["issued"],
+                offset,
+                "table_columns",
+                row["issue"],
+                [row["prior_issued"]],
+                table_dispatch.describe(row),
+                draft.params,
+            )
+    if _JQ in names:
+        for choice in endpoint_dispatch.plan(messages, issued):
+            if choice.status == "hold":
+                continue
+            _require(choice.turn == turn)
+            fn = batch[choice.call - offset - 1]["function"]
+            params = query_review._object(fn["arguments"])
+            if params["namespace"] != "boutique":
+                continue
+            draft = {**params, "jq_expr": choice.expression} if choice.expression else None
+            yield _notice(
+                choice.call, offset, "endpoint", choice.reason, choice.controls, _ENDPOINT[choice.reason], draft
+            )
+
+
+def plan(messages) -> Review:
+    """Pass only the visible prefix ending at the unsent assistant message."""
+    try:
+        turn, issued = _inventory(messages)
+        batch = messages[-1].get("tool_calls") or []
+        if not batch:
+            return Review("empty", turn)
+        items = sorted(_assess(list(messages), turn, issued, batch), key=lambda x: x.summary["position"])
+        positions = [n.summary["position"] for n in items]
+        _require(len(set(positions)) == len(items) and all(1 <= p <= len(batch) for p in positions))
+        return Review("ready", turn, len(batch), tuple(items))
+    except _INVALID:
+        return Review("invalid")
