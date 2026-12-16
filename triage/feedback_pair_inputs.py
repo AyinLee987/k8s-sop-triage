@@ -10,6 +10,7 @@ from triage import (
     log_assertions,
     log_precision,
     observation_stats,
+    prompt_frame,
     route_prompt,
     traffic_scope,
 )
@@ -53,6 +54,11 @@ def _settings(config):
         or delays.keys() != set(plan["ids"])
     ):
         raise ValueError("missing or unsupported V4 experiment settings")
+    if plan["frame"] == "none":
+        if plan.get(prompt_frame.PLAN) != dict.fromkeys(plan["ids"], "v4"):
+            raise ValueError("historical frame=none is not a verified bare V4 control")
+    elif prompt_frame.PLAN in plan:
+        raise ValueError("unexpected bare V4 assignment")
     # Canonical JSON keeps list order and distinguishes false from 0. Include
     # future fields by default, excluding only the assigned intervention.
     common = {k: v for k, v in plan.items() if k != coach_experiment.MODE}

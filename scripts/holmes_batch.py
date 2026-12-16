@@ -41,6 +41,7 @@ from triage import (
     holmes_io,
     log_precision,
     pilot_status,
+    prompt_frame,
     traffic_scope,
 )
 from triage.batch_journal import Journal
@@ -255,6 +256,8 @@ def _check_adoption(journal, row, scenario):
             sys.exit(f"cannot adopt historical {label} feedback into an ordinary batch")
     if _route_problem(data, None):
         sys.exit("cannot adopt historical route count results into an ordinary batch")
+    if prompt_frame.RECEIPT in data or prompt_frame.expected(data.get("frame"), data.get("prompt_version")):
+        sys.exit("cannot adopt unregistered bare V3/V4 results. Choose a new tag")
     if basis is None:
         return
     from triage.reviewer import digest
@@ -301,6 +304,7 @@ def _check_route_index(row, mode):
 def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills: str = "", frame: str = "prod", metrics: bool = False,
             prompt: str = "auto", allow_test: bool = False, *, model: str | None = None, log_window_ms: bool = False,
             sample_dir: Path | None = None, log_feedback: bool = False, log_assertions: bool = False,
+            bare_version: str | None = None,
             route_counts: bool = False, slow_checkout_count: bool = False, clock_basis: str | None = None,
             endpoint_feedback: bool = False, cart_feedback: bool = False, coach_feedback: bool | str | None = False) -> dict:
     modes = _modes({"endpoint_feedback": endpoint_feedback, "cart_feedback": cart_feedback,
@@ -357,6 +361,9 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
     failure = failure or holmes_io.problem(data)
     if failure:
         return {**rec, "error": failure, "usage_incomplete": True}
+    bare = bare_version or prompt_frame.expected(frame, data.get("prompt_version") if prompt == "auto" else prompt)
+    if not prompt_frame.matches(data, bare) or (frame == "none" and data.get("frame") != "none"):
+        return {**rec, "error": "unexpected_prompt_frame"}
     if sample_dir is not None:
         try:
             from triage.sample_match import restore
@@ -399,6 +406,8 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
     if route_mode:
         rec.update(route_count_mode=route_mode, route_counts_available=data["route_counts"] is not None)
     rec.update(exposures)
+    if bare:
+        rec[prompt_frame.RECEIPT] = bare
     rec["finish_reason"] = data.get("finish_reason")
     rec["tool_calls"] = len(data.get("tool_calls") or [])
     # which skills (SOP documents) the agent chose to read
@@ -518,6 +527,10 @@ def summarise(runs: list[dict], scenarios: dict, *, journal=None) -> str:
     lines += ["", f"Runs: {len(ok_all)} finished, {len(runs) - len(ok_all)} failed. Auto-grade (keyword match, needs a human read): {total}/{len(ok_all)} correct.",
               _coverage(runs, journal),
               "A scenario is stable when all its runs agree (all correct or all wrong)."]
+    if any(prompt_frame.expected(r.get("frame"), r.get("prompt_version")) and prompt_frame.RECEIPT not in r
+           for r in ok_all):
+        lines.append("Historical V3/V4 frame=none did not remove the production preface. "
+                     "Do not use these results as a bare-prompt control.")
     counted = [r for r in ok_all if "route_count_mode" in r]
     if counted:
         from triage import route_prompt
@@ -701,17 +714,26 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
                     or type(row.get("repeat")) is not int or (row["scenario"], row["repeat"]) not in mine):
                 sys.exit("restore the original repeat count to include the pending result")
             _check_route_index(row, route_mode)
-        staged_noise = []
+        bare_versions = prompt_frame.selected(args.frame, args.prompt, ids, all_sc)
+        old_plan = holmes_io.read_response(journal.manifest).get("plan") if journal.manifest.is_file() else None
+        old_bare = bool(bare_versions) and (
+            (isinstance(old_plan, dict) and prompt_frame.PLAN not in old_plan)
+            or (not journal.manifest.exists() and bool(existing))
+        )
+        versions = {} if old_bare else bare_versions
+        staged_rows = []
         for staged in journal.directory.glob("ready-*.json"):
             staged_row = holmes_io.read_response(staged).get("row")
             if isinstance(staged_row, dict):
-                staged_noise.append(staged_row)
+                staged_rows.append(staged_row)
                 for _, policy in _COUNTED.values():
                     policy.check_index(staged_row, modes.get(policy.MODE))
                 if journal.manifest.is_file():
                     config = holmes_io.read_response(journal.manifest)
                     _, _, answer, _ = journal._publication(staged, existing, config)
                     saved = holmes_io.read_response(answer)
+                    if not prompt_frame.matches(saved, versions.get(staged_row["scenario"])):
+                        sys.exit("inconsistent pending bare prompt. Restore the original batch")
                     for label, policy in _COUNTED.values():
                         error, count = policy.check(saved, modes.get(policy.MODE))
                         if error or count != staged_row.get(policy.COUNT):
@@ -721,7 +743,11 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         settings.update(ids=ids, shards=shards, **fingerprints,
                         log_window_mode=log_precision.MODE if args.log_window_ms else "upstream")
         settings.update(monitor_plan(ids, all_sc))
-        noise_revision, draws = _noise_draws(args.noise, plan, all_sc, journal, existing, staged_noise)
+        noise_revision, draws = _noise_draws(args.noise, plan, all_sc, journal, existing, staged_rows)
+        if versions:
+            settings[prompt_frame.PLAN] = versions
+        if any(not prompt_frame.check_row(row, versions) for row in existing + staged_rows):
+            sys.exit("inconsistent bare prompt version. Restore the original batch")
         settings.update(noise_revision)
         # Omit the key entirely for ordinary and window-only plans created before this experiment.
         if feedback_mode:
@@ -746,8 +772,11 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             _check_route_index(row, route_mode)
             if args.accept_legacy and not row.get("error") and not journal.manifest.exists():
                 _check_adoption(journal, row, all_sc[row["scenario"]])
-        blocked = None in draws.values()
-        reason = "original noise draw is incompatible with Boutique. Choose a new tag"
+        # Restore already-paid staged answers, but never mix new bare prompts into a historical
+        # plan which used a production preface for the same --frame none setting.
+        blocked = None in draws.values() or old_bare
+        reason = ("historical frame=none used a production preface. Choose a new tag" if old_bare
+                  else "original noise draw is incompatible with Boutique. Choose a new tag")
         if blocked and args.accept_legacy:
             sys.exit(reason)
         if not journal.configure(settings, existing, None if blocked else args.max_starts,
@@ -766,6 +795,9 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         else:
             write_atomic(out_dir / "summary.md", summarise(runs, ids, journal=journal))
     if blocked:
+        if old_bare and not (set(plan) - done):
+            print(reason, file=sys.stderr)
+            return 0
         sys.exit(reason)
     print(f"{len(plan)} runs planned"
           + (f", {len(mine)} of them on this shard ({shard}/{shards}, cluster {cluster or '?'})" if shards > 1 else "")
@@ -791,11 +823,14 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         # Failed and interrupted artifacts stay outside the public set of successful answers.
         attempt = journal.directory / "attempts" / ticket / target.name
         attempt.parent.mkdir(parents=True)
+        extra = {"bare_version": versions[sc_id]} if sc_id in versions else {}
         rec = run_one(sc_id, attempt, args.max_steps, noise_ids, args.skills, args.frame, args.metrics,
-                      args.prompt, allow_test=args.finalize, clock_basis=expected_clock(all_sc[sc_id]), **pilot_options)
+                      args.prompt, allow_test=args.finalize, clock_basis=expected_clock(all_sc[sc_id]),
+                      **extra, **pilot_options)
         if not rec.get("error") and (attempt.is_symlink() or not attempt.is_file()):
             rec["error"] = "missing_artifact"
             rec.pop("answer_sha256", None)
+            rec.pop(prompt_frame.RECEIPT, None)
             for _, policy in _COUNTED.values():
                 rec.pop(policy.COUNT, None)
         rec.update(repeat=rep, cluster=cluster, dispatch=ticket, **noise_revision)

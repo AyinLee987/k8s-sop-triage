@@ -8,6 +8,7 @@ from triage import (
     endpoint_experiment,
     holmes_io,
     log_arguments,
+    prompt_frame,
 )
 
 # Batch modes select the group even if no tool emitted a hint.
@@ -47,6 +48,7 @@ def assignment(record):
 
 
 def check_plan(plan, rows, known):
+    prompt_frame.check_plan(plan, rows, known)
     mode = _mode(plan)
     if FIELDS.intersection(plan) != ({mode} if mode else set()):
         raise ValueError("unexpected hint count in batch plan")
@@ -85,6 +87,10 @@ def verified_assignment(data):
 def check_answer(data, row, scenario):
     """Recompute counts at packet creation, before any private metadata is sealed."""
     fields = assignment(row)
+    if prompt_frame.RECEIPT in row or prompt_frame.RECEIPT in data:
+        wanted = row.get(prompt_frame.RECEIPT)
+        if wanted not in ("v3", "v4") or not prompt_frame.matches(data, wanted):
+            raise ValueError("bare prompt differs from answer")
     if verified_assignment(data) != fields:
         raise ValueError("feedback differs from answer")
     if _mode(row) in _COUNTS and (

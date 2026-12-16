@@ -23,6 +23,7 @@ from triage import (  # noqa: E402
     holmes_io,
     log_precision,
     pilot_status,
+    prompt_frame,
     remediate,
     traffic_scope,
 )
@@ -103,10 +104,7 @@ ENABLED_PROMPTS_V3 = ("files,time_skills,intro,ask_user,toolset_instructions,per
 
 def prompt_version(sc: dict, requested: str = "auto") -> str:
     """auto: the third bank gets the v3 prompt, the fourth the v4 prompt, everything else the prompt it was built with."""
-    if requested != "auto":
-        return requested
-    bank = int(sc.get("bank") or 0)
-    return "v4" if bank >= 4 else "v3" if bank == 3 else "v2"
+    return prompt_frame.version(sc, requested)
 
 
 def _require_learning_prompt(sc: dict, requested: str, flag: str) -> None:
@@ -145,7 +143,8 @@ def holmes_overrides(version: str) -> tuple[dict, list[str]]:
 
 def build_prompt(sc: dict, ns: str, frame: str, first_obs: dict | None, version: str = "v2") -> str:
     if version in ("v3", "v4"):
-        return (PROD_FRAME_V3 + f"命名空间 {ns} 里出了问题。用户反馈：{sc['symptom']}\n"
+        prefix = PROD_FRAME_V3 if frame == "prod" else ""
+        return (prefix + f"命名空间 {ns} 里出了问题。用户反馈：{sc['symptom']}\n"
                 f"监控看到的用户侧情况：{remediate.describe(first_obs, checkout=True)}\n\n"
                 f"请排查根因。你只有只读权限；这次只需要定位原因，不需要提出或执行修复。\n\n{CHECK_STEPS}\n\n"
                 + (FORMAT_V4 if version == "v4" else FORMAT_V3))
@@ -396,12 +395,20 @@ def main() -> int:
         error, _ = coach_experiment.check(data, args.coach_mode)
         if child_declared:
             error = "unexpected_coach_feedback_mode"
+        bare = prompt_frame.expected(args.frame, version)
+        if prompt_frame.RECEIPT in data:
+            error = "unexpected_prompt_frame"
+        elif bare:
+            data[prompt_frame.RECEIPT] = bare
+            if not prompt_frame.matches(data, bare):
+                error = "unexpected_prompt_frame"
         if error:
             # Keep the paid attempt and usage for inspection. Never print or grade it as a success.
             data["error"] = error
         holmes_io.write_atomic(json_out, json.dumps(data, ensure_ascii=False, indent=1, allow_nan=False))
         if data.get("error"):
-            print("Cannot verify coach feedback. Check the saved attempt before retrying.", file=sys.stderr)
+            label = "prompt frame" if error == "unexpected_prompt_frame" else "coach feedback"
+            print(f"Cannot verify {label}. Check the saved attempt before retrying.", file=sys.stderr)
             return 1
     finally:
         elapsed = time.monotonic() - started
