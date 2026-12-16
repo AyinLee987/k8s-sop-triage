@@ -83,32 +83,6 @@ def summarize(runs):
     }
 
 
-def _targets(reviews):
-    rows = [row for view in reviews.values() for row in view["rows"]]
-    groups = [item for row in rows for item in row["items"]]
-    checked = [g for g in groups if g["counts"] is not None]
-    matched = [g for g in checked if g["counts"]["target_ready"]]
-    return {
-        "summary": {
-            "investigations": dict(sorted(Counter(v["state"] for v in reviews.values()).items())),
-            "linked_nonempty": len(rows),
-            "pages": dict(sorted(Counter(row["state"] for row in rows).items())),
-            "service_groups": len(groups),
-            "mappings": dict(sorted(Counter(g["mapping"] for g in groups).items())),
-            "members": {
-                key: sum(g["counts"][key] for g in checked)
-                for key in ("ready_addressed", "target_ready", "target_other", "target_unresolved")
-            },
-            "pages_with_target": sum(
-                any(g["counts"] and g["counts"]["target_ready"] for g in row["items"]) for row in rows
-            ),
-            "groups_with_target": len(matched),
-            "groups_with_target_and_different_selector": sum(g["selector"] == "different" for g in matched),
-        },
-        "runs": reviews,
-    }
-
-
 def reproduce(*, with_targets=False):
     runs, reviews = {}, {}
     files = trajectory_cost.sources(trajectory_cost.DEFAULT)
@@ -122,7 +96,7 @@ def reproduce(*, with_targets=False):
             reviews[path.stem] = service_targets.inspect(raw)
     result = {"version": 1, "runs_checked": len(files), **summarize(runs), "runs": runs}
     if with_targets:
-        result["service_targets"] = _targets(reviews)
+        result["service_targets"] = service_targets.cohort(reviews)
     return result
 
 

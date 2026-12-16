@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from ipaddress import ip_address
 
 from triage import (
@@ -120,7 +120,7 @@ def assess(params, data, services, visible_from):
         return {"state": "ambiguous", "items": []}
 
 
-def _inspect(raw):
+def _inspect(raw, *, with_members):
     if raw.get("record_only") or holmes_io.problem(raw):
         raise ValueError("unverified history")
     grading_feedback.verified_assignment(raw)
@@ -149,13 +149,43 @@ def _inspect(raw):
     for row, pair in slices:
         position = {key: row[key] for key in ("call", "turn", "visible_from")}
         view = assess(*pair, services, row["visible_from"]) if pair else {"state": "unverified", "items": []}
+        if with_members:
+            # Keep generic page counts separate from the stricter per-Service groups.
+            view["page_counts"] = endpoint_evidence.summarize(*pair) if pair else None
         results.append({**position, **view})
     return sorted(results, key=lambda item: (item["visible_from"], item["call"]))
 
 
-def inspect(raw):
+def inspect(raw, *, with_members=False):
     """Check nonempty linked pages in one dialogue. Zero witnesses never establishes failure."""
     try:
-        return {"version": 1, "state": "ready", "rows": _inspect(raw)}
+        return {"version": 1, "state": "ready", "rows": _inspect(raw, with_members=with_members)}
     except _INVALID:
         return {"version": 1, "state": "abstain", "rows": []}
+
+
+def cohort(reviews):
+    """Count pages, Service names per page, and individual member witnesses separately."""
+    rows = [row for view in reviews.values() for row in view["rows"]]
+    groups = [item for row in rows for item in row["items"]]
+    checked = [g for g in groups if g["counts"] is not None]
+    matched = [g for g in checked if g["counts"]["target_ready"]]
+    return {
+        "summary": {
+            "investigations": dict(sorted(Counter(v["state"] for v in reviews.values()).items())),
+            "linked_nonempty": len(rows),
+            "pages": dict(sorted(Counter(row["state"] for row in rows).items())),
+            "service_groups": len(groups),
+            "mappings": dict(sorted(Counter(g["mapping"] for g in groups).items())),
+            "members": {
+                key: sum(g["counts"][key] for g in checked)
+                for key in ("ready_addressed", "target_ready", "target_other", "target_unresolved")
+            },
+            "pages_with_target": sum(
+                any(g["counts"] and g["counts"]["target_ready"] for g in row["items"]) for row in rows
+            ),
+            "groups_with_target": len(matched),
+            "groups_with_target_and_different_selector": sum(g["selector"] == "different" for g in matched),
+        },
+        "runs": reviews,
+    }

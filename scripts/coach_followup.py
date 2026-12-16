@@ -5,14 +5,14 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import trajectory_cost
-from triage import coach_feedback, coach_followup, holmes_io
+from triage import coach_feedback, coach_followup, holmes_io, service_targets
 
 
 def _counts(values):
@@ -50,7 +50,56 @@ def summarize(checks):
     }
 
 
-def report(*, archive=None, simulate=None):
+def _targets(raw, check):
+    """One entry per linked, nonempty reply, even when multiple hints precede it."""
+    view = service_targets.inspect(raw, with_members=True)
+    found = {row["call"]: row for row in view["rows"]}
+    sources = defaultdict(list)
+    for source in check["rows"]:
+        for link in source["later"]:
+            if link["evidence"] not in ("endpoint_fields", "endpoint_partial"):
+                continue
+            target = found.get(link["call"])
+            if (
+                not target
+                or source["visible_from"] > target["turn"]
+                or any(target[key] != link[key] for key in ("turn", "visible_from"))
+            ):
+                raise ValueError("unverified endpoint follow-up")
+            sources[link["call"]].append({"call": source["call"], "evidence": link["evidence"]})
+    rows = [
+        {**row, "sources": sorted(sources[row["call"]], key=lambda entry: entry["call"])}
+        for row in view["rows"]
+        if row["call"] in sources
+    ]
+    return {"state": view["state"], "rows": rows}
+
+
+def _target_summary(checks, views):
+    result = service_targets.cohort(views)
+    pages = [row for view in views.values() for row in view["rows"]]
+    hints = [row for check in checks for row in check["rows"] if row["code"] in ("jq_index", "jq_iterate")]
+    result["summary"].update(
+        endpoint_hints=len(hints),
+        with_eligible_followup=sum(
+            any(link["evidence"] in ("endpoint_fields", "endpoint_partial") for link in row["later"])
+            for row in hints
+        ),
+        links=sum(len(page["sources"]) for page in pages),
+        shared_replies=sum(len(page["sources"]) > 1 for page in pages),
+        assessed_pages=sum(page["page_counts"] is not None for page in pages),
+        pages_with_evidence={
+            key: sum(bool(page["page_counts"] and page["page_counts"][key]) for page in pages)
+            for key in ("address_entries", "slices_with_ports", "ready_addressed", "joint_ready")
+        },
+        pages_with_mapping=sum(
+            any(group["mapping"] == "verified" for group in page["items"]) for page in pages
+        ),
+    )
+    return result
+
+
+def report(*, archive=None, simulate=None, with_targets=False):
     if (archive is None) == (simulate is None):
         raise ValueError("choose one feedback source")
     if simulate is not None:
@@ -61,19 +110,25 @@ def report(*, archive=None, simulate=None):
     paths = trajectory_cost.sources(archive)
     if simulate is not None and tuple(path.name for path in paths) != trajectory_cost.FILES:
         raise ValueError("incomplete reference cohort")
-    checks = []
+    checks, targets = [], {}
     for path in paths:
         raw = holmes_io.read_response(path)
         if simulate is not None:
             raw, _ = coach_history_repro.audit(raw, result_type)
-        checks.append({"run": path.stem, **coach_followup.audit(raw)})
-    return {
+        check = {"run": path.stem, **coach_followup.audit(raw)}
+        checks.append(check)
+        if with_targets:
+            targets[path.stem] = _targets(raw, check)
+    result = {
         "version": 1,
         "mode": coach_feedback.MODE,
         "source": "simulated_headers_unchanged_actions" if simulate is not None else "archive",
         "summary": summarize(checks),
         "checks": checks,
     }
+    if with_targets:
+        result["service_targets"] = _target_summary(checks, targets)
+    return result
 
 
 def main(argv=None):
@@ -86,17 +141,21 @@ def main(argv=None):
         "--simulate", type=Path, help="local pinned Holmes source, unchanged historical actions"
     )
     cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument("--service-targets", action="store_true", help="check ready targets on linked replies")
     args = cli.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         cli.error("choose an unused output file")
     try:
-        result = report(archive=args.archive, simulate=args.simulate)
+        result = report(archive=args.archive, simulate=args.simulate, with_targets=args.service_targets)
         payload = json.dumps(result, indent=2, allow_nan=False) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as dest:
             dest.write(payload)
     except Exception:  # noqa: BLE001 - never show local paths, archived messages or query errors
         cli.exit(2, "Cannot verify this coach history or write the comparison.\n")
-    print(json.dumps({"source": result["source"], **result["summary"]}))
+    console = {"source": result["source"], **result["summary"]}
+    if args.service_targets:
+        console["service_targets"] = result["service_targets"]["summary"]
+    print(json.dumps(console))
     return 0
 
 
