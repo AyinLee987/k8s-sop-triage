@@ -232,3 +232,29 @@ python -B -I -S scripts/dispatch_review.py --learn --static-checks --compare-rep
 ~~~powershell
 python -m pytest -q tests/test_dispatch_outcomes.py tests/test_dispatch_comparison.py tests/test_dispatch_comparison_report.py
 ~~~
+
+## 同批请求是否总能看到相同的历史
+
+[前面的混批对照](#同批混合三种修改时的分派实验)固定了每个工具所见的前序历史，便于只比较改稿。[固定版 Holmes 的线程池](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1485-L1674)给各个工作线程传递同一个列表。主线程收取某条结果后，会把记录加入列表，另一个线程开始检查时可能看得见。不要根据助手消息中的位置推算谁先检查。
+
+[顺序实验](../scripts/dispatch_order_controls.py)校验固定的七份源文件后，抽取写入助手历史、线程池提交、收取回包和工具分派的代码。每批只有两条手写的表格请求或两条手写的 jq 请求。使用线程屏障等到两条都进入查询再允许返回，或用事件让一方等到另一方已写入历史才开始检查。两种工具的结果相同。
+
+| 每批进入模拟查询实现的次数 | 一起进入 | 左边结果先入历史 | 右边结果先入历史 |
+| --- | ---: | ---: | ---: |
+| 相同请求，都省略可选空值 | 2 | 1 | 1 |
+| 相同请求，都显式提供空值 | 2 | 2 | 2 |
+| 左边显式提供空值，右边省略 | 2 | 1 | 2 |
+| 不同取值字段，都可解析 | 2 | 2 | 2 |
+| 不同取值字段，都缺引号 | 2 | 1 | 1 |
+| 上一组分别采纳两个补引号预览 | 2 | 2 | 2 |
+
+[分派前的重复检查](QUERY_ARGUMENTS.md)使用解码后的原始参数。工具转换后保存的参数省略了可选空值。原先不同的畸形输入又都会解码失败并退回空对象。这解释了为什么完全相同的请求可能被执行两遍，而意图不同的请求也可能被拒。
+
+36 批 72 个请求，10 个被拒，62 个进入模拟查询，其中 8 个收到空对象。只测调用与参数，不代表查询可用或有多少个 API 请求。日志、表格和 jq 的 810 个 FL 原请求中，同一批同一工具组成 382 对。比较两边解码参数、存档参数及已知可省略空值，没有见到这组实验的重复情形。实验不能证明历史调查浪费了这部分费用，也无法估计各个顺序在线上出现的概率。
+
+按[本地复现说明](QUERY_ARGUMENTS.md#本地复现)准备固定版 Holmes 源码、Python 3.11 以上及 Pydantic 2。此实验无需 jq 或集群。模拟响应、工具后端和事件输出，不启动 CLI、模型或人工审批流程。
+
+~~~bash
+python3 -B scripts/dispatch_order_controls.py --source /tmp/holmes-source --out ./dispatch-order.json
+python3 -m pytest -q tests/test_dispatch_order_controls.py
+~~~
