@@ -7,6 +7,7 @@ and triage.grader.
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import yaml
 
-from triage import boutique_noise
+from triage import boutique_noise, holmes_io
 from triage.boutique import AMBIENT_DEPLOYMENTS, BOUTIQUE_DEPLOYMENTS
 
 REPO = Path(__file__).resolve().parent.parent
@@ -112,6 +113,7 @@ class Lifecycle:
         self.poll = poll_interval
         self.fresh_pods = fresh_pods
         self.rollout_timeout = rollout_timeout
+        self._preparing = False
 
     # ---- public phases ----
     def verify_healthy(self, log: StepLog, phase: str = "verify_healthy", wait_s: float = 90.0) -> None:
@@ -138,15 +140,30 @@ class Lifecycle:
 
         Old events are deleted first: Kubernetes keeps events for about an hour, and an agent that reads events
         without our time filter (HolmesGPT) would otherwise see earlier runs of the same fault (ISSUES E-016)."""
+        self._preparing = True
         res = self._run(["-n", self.ns, "delete", "events", "--all"], 60)
-        log.add("clear_events", res.ok, "" if res.ok else res.stderr.strip()[:200])
-        # Old ReplicaSets carry the same history (an agent reading rollout history sees earlier injections of
-        # this fault, and later repetitions would see more of it than the first). Keep only the live ones.
-        rs = self._json(["-n", self.ns, "get", "replicasets"]) or {}
-        stale = [i["metadata"]["name"] for i in rs.get("items", []) if not (i.get("spec") or {}).get("replicas")]
-        if stale:
-            res = self._run(["-n", self.ns, "delete", "replicaset", *stale], 60)
-            log.add("prune_history", res.ok, f"{len(stale)} old replicasets" + ("" if res.ok else f": {res.stderr.strip()[:200]}"))
+        log.add("clear_events", res.ok, "" if res.ok else "could not clear historical events")
+        if not res.ok:
+            raise EnvironmentError_("could not clear historical events")
+        # Only a verified, explicit desired replica count of zero permits pruning.
+        try:
+            replicasets = self._inventory("replicasets")
+            stale = []
+            for name, item in replicasets.items():
+                count = item["spec"].get("replicas")
+                if type(count) is not int or count < 0:
+                    raise EnvironmentError_("invalid ReplicaSet replica count")
+                if count == 0:
+                    stale.append(name)
+            if stale:
+                res = self._run(["-n", self.ns, "delete", "replicaset", *stale], 60)
+                if not res.ok:
+                    raise EnvironmentError_("could not clear ReplicaSet history")
+                log.add("prune_history", True, f"{len(stale)} old replicasets")
+        except EnvironmentError_ as exc:
+            log.add("prune_history", False, str(exc))
+            raise
+        self._preparing = False
         since = utc_now_iso()
         # Ambient noise goes in after the clean-up (so its events survive) and before the fault.
         self._apply_noises(noises, log)
@@ -183,6 +200,10 @@ class Lifecycle:
             time.sleep(self.poll)
 
     def reset(self, scenario: dict, log: StepLog, noises: list[dict] | None = None) -> None:
+        if self._preparing:
+            log.add("reset", True, "preparation stopped before noise or fault injection")
+            self.verify_healthy(log, phase="verify_recovered")
+            return
         started = time.monotonic()
         errors = []
         for noise in noises or []:
@@ -365,9 +386,25 @@ class Lifecycle:
         if not res.ok:
             return None
         try:
-            return json.loads(res.stdout)
-        except json.JSONDecodeError:
+            return holmes_io.parse_object(res.stdout)
+        except (ValueError, RecursionError):
             return None
+
+    def _inventory(self, resource):
+        data = self._json(["-n", self.ns, "get", resource])
+        if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+            raise EnvironmentError_(f"cannot read {resource} inventory")
+        kind = {"deployments": "Deployment", "replicasets": "ReplicaSet"}[resource]
+        result = {}
+        for item in data["items"]:
+            meta = item.get("metadata") if isinstance(item, dict) else None
+            name = meta.get("name") if isinstance(meta, dict) else None
+            if (not isinstance(name, str) or not re.fullmatch(r"[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?", name)
+                    or name in result or not isinstance(item.get("spec"), dict)
+                    or item.get("kind", kind) != kind or meta.get("namespace", self.ns) != self.ns):
+                raise EnvironmentError_(f"invalid {resource} inventory")
+            result[name] = item
+        return result
 
     def _endpoints_ready(self, service: str, ns: str | None = None) -> int:
         data = self._json(["-n", ns or self.ns, "get", "endpointslices", "-l", f"kubernetes.io/service-name={service}"])
@@ -384,6 +421,15 @@ class Lifecycle:
 AMBIENT_MANIFEST = REPO / "boutique" / "ambient-v4.yaml"
 
 
+def _has_restart_annotation(dep):
+    node = dep["spec"]
+    for key in ("template", "metadata", "annotations"):
+        node = node.get(key, {})
+        if not isinstance(node, dict):
+            raise EnvironmentError_("invalid deployment annotations")
+    return "kubectl.kubernetes.io/restartedAt" in node
+
+
 class BoutiqueLifecycle(Lifecycle):
     """Online Boutique v0.10.3 in the namespace `boutique` (scripts/Setup-Boutique.ps1). Same phases as the lab app;
     only the definition of "healthy" and the wait after reset differ. Nothing is restarted on reset beyond what the
@@ -397,7 +443,10 @@ class BoutiqueLifecycle(Lifecycle):
     def verify_healthy(self, log: StepLog, phase: str = "verify_healthy", wait_s: float = 240.0) -> None:
         super().verify_healthy(log, phase, wait_s)
         # how long the home page takes when nothing is wrong: the latency scenarios are judged against this
-        log.add("home_latency", True, self._check({"type": "http_probe", "path": "/"})[1])
+        ok, detail = self._check({"type": "http_probe", "path": "/"})
+        log.add("home_latency", ok, detail if ok else "home latency probe failed")
+        if not ok:
+            raise EnvironmentError_("home latency probe failed")
 
     def reset(self, scenario: dict, log: StepLog, noises: list[dict] | None = None) -> None:
         if self._noise_rejected:
@@ -405,6 +454,12 @@ class BoutiqueLifecycle(Lifecycle):
             log.add("reset", True, "noise preflight stopped before injection")
             return
         started = time.monotonic()
+        if self._preparing:
+            # The pilot also calls reset when preparation fails. At this point no noise or fault was attempted.
+            self._noise_scope = None
+            log.add("reset", True, "preparation stopped before noise or fault injection")
+            self.verify_healthy(log, phase="verify_recovered")
+            return
         cleanup = self._noise_scope.close(self._run, log) if self._noise_scope else []
         if not cleanup:
             self._noise_scope = None
@@ -442,6 +497,7 @@ class BoutiqueLifecycle(Lifecycle):
                 log.add("noise_preflight", False, str(exc))
                 raise EnvironmentError_(str(exc)) from exc
             self._noise_rejected = False
+        self._preparing = True
         self.clean_slate(log, scenario)
         # Third bank: normal traffic between the fresh pods and the fault, so the logs hold a healthy baseline and the
         # start-up noise of the fresh pods (cold caches, refused connections) is minutes old, not seconds.
@@ -456,38 +512,55 @@ class BoutiqueLifecycle(Lifecycle):
         Pods keep their logs until they are replaced, and HolmesGPT reads an hour of them: errors from the
         previous scenario were being reported as the cause of the next one. Also removed: the restartedAt
         annotation of earlier `rollout restart`s and the managedFields entries that timestamp earlier patches."""
+        self._preparing = True
         started = time.monotonic()
         notes = []
         bank = int((scenario or {}).get("bank") or 0)
-        if bank >= 4:
-            res = self._run(["apply", "-f", str(AMBIENT_MANIFEST)], 90)
-            notes.append("background workloads applied" if res.ok else f"background workloads: {res.stderr.strip()[:120]}")
-        elif self._run(["-n", self.ns, "get", "deployment", AMBIENT_DEPLOYMENTS[0]], 20).ok:
-            res = self._run(["delete", "-f", str(AMBIENT_MANIFEST), "--ignore-not-found", "--wait=true", "--timeout=90s"], 120)
-            notes.append("background workloads removed" if res.ok else f"background workloads: {res.stderr.strip()[:120]}")
-        deps = (self._json(["-n", self.ns, "get", "deployments"]) or {}).get("items", [])
-        for d in deps:
-            ann = ((d.get("spec") or {}).get("template", {}).get("metadata", {}) or {}).get("annotations") or {}
-            if "kubectl.kubernetes.io/restartedAt" in ann:
-                res = self._run(["-n", self.ns, "patch", "deployment", d["metadata"]["name"], "--type=json", "-p",
-                                 '[{"op":"remove","path":"/spec/template/metadata/annotations/kubectl.kubernetes.io~1restartedAt"}]'], 30)
-                notes.append(f"restartedAt removed from {d['metadata']['name']}" if res.ok else f"restartedAt {d['metadata']['name']}: {res.stderr.strip()[:80]}")
-        # Third bank (docs/V3.md): the kubectl last-applied annotation no longer tells which spec field was changed by
-        # hand. On the second bank it was the agent's shortcut (an annotation that disagrees with the live spec). Many
-        # real clusters do not have it either (Helm, server-side apply). Idempotent; rollout history is kept.
-        if int((scenario or {}).get("bank") or 0) >= 3:
-            for kind in ("deployments", "services"):
-                res = self._run(["-n", self.ns, "annotate", kind, "--all", "kubectl.kubernetes.io/last-applied-configuration-"], 60)
-                notes.append(f"last-applied removed from {kind}" if res.ok else f"last-applied {kind}: {res.stderr.strip()[:80]}")
-        # an empty entry is the documented way to reset managedFields
-        for target in [f"deployment/{n}" for n in BOUTIQUE_DEPLOYMENTS] + ["service/productcatalogservice", "service/redis-cart"]:
-            self._run(["-n", self.ns, "patch", target, "--type=merge", "-p", '{"metadata":{"managedFields":[{}]}}'], 30)
-        res = self._run(["-n", self.ns, "delete", "pods", "--all", "--wait=true", "--timeout=120s"], 150)
-        if not res.ok:
-            notes.append(f"delete pods: {res.stderr.strip()[:120]}")
-        for name in BOUTIQUE_DEPLOYMENTS + (AMBIENT_DEPLOYMENTS if bank >= 4 else ()):
-            self._run(["-n", self.ns, "rollout", "status", f"deployment/{name}", f"--timeout={self.rollout_timeout}s"],
-                      self.rollout_timeout + 10)
+
+        def require(args, timeout, action):
+            if not self._run(args, timeout).ok:
+                raise EnvironmentError_(f"clean_slate failed: {action}")
+
+        try:
+            if bank >= 4:
+                require(["apply", "-f", str(AMBIENT_MANIFEST)], 90, "apply background workloads")
+                notes.append("background workloads applied")
+            deps = self._inventory("deployments")
+            if not set(BOUTIQUE_DEPLOYMENTS).issubset(deps):
+                raise EnvironmentError_("clean_slate failed: missing core deployments")
+            ambient = set(AMBIENT_DEPLOYMENTS)
+            if bank >= 4 and not ambient.issubset(deps):
+                raise EnvironmentError_("clean_slate failed: missing background deployments")
+            if bank < 4 and ambient.intersection(deps):
+                require(["delete", "-f", str(AMBIENT_MANIFEST), "--ignore-not-found", "--wait=true",
+                         "--timeout=90s"], 120, "remove background workloads")
+                notes.append("background workloads removed")
+                for name in ambient:
+                    deps.pop(name, None)
+            for name, dep in deps.items():
+                if _has_restart_annotation(dep):
+                    require(["-n", self.ns, "patch", "deployment", name, "--type=json", "-p",
+                             '[{"op":"remove","path":"/spec/template/metadata/annotations/kubectl.kubernetes.io~1restartedAt"}]'],
+                            30, f"clear restart annotation on {name}")
+                    notes.append(f"restartedAt removed from {name}")
+            # Since bank 3 the last-applied annotation must not reveal which spec was edited by hand.
+            if bank >= 3:
+                for kind in ("deployments", "services"):
+                    require(["-n", self.ns, "annotate", kind, "--all",
+                             "kubectl.kubernetes.io/last-applied-configuration-"], 60, f"clear last-applied on {kind}")
+                    notes.append(f"last-applied removed from {kind}")
+            targets = [f"deployment/{n}" for n in BOUTIQUE_DEPLOYMENTS]
+            for target in [*targets, "service/productcatalogservice", "service/redis-cart"]:
+                require(["-n", self.ns, "patch", target, "--type=merge", "-p",
+                         '{"metadata":{"managedFields":[{}]}}'], 30, f"clear managed fields on {target}")
+            require(["-n", self.ns, "delete", "pods", "--all", "--wait=true", "--timeout=120s"], 150,
+                    "replace pods")
+            for name in BOUTIQUE_DEPLOYMENTS + (AMBIENT_DEPLOYMENTS if bank >= 4 else ()):
+                require(["-n", self.ns, "rollout", "status", f"deployment/{name}", f"--timeout={self.rollout_timeout}s"],
+                        self.rollout_timeout + 10, f"rollout {name}")
+        except EnvironmentError_ as exc:
+            log.add("clean_slate", False, str(exc), time.monotonic() - started)
+            raise
         log.add("clean_slate", True, "; ".join(notes) or "fresh pods", time.monotonic() - started)
         self.verify_healthy(log, phase="verify_fresh")
 

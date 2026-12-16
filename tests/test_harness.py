@@ -128,6 +128,8 @@ class AdminFake:
             return KubeResult(True, json.dumps({"data": {"redis.conf": "maxmemory 192mb\ninclude /etc/redis-auth/redis-auth.conf\n"}}))
         if "endpointslices" in a:
             return KubeResult(True, json.dumps({"items": [{"endpoints": [{"conditions": {"ready": True}}] * 2}]}))
+        if "replicasets" in a:
+            return KubeResult(True, '{"items":[]}')
         if "deployments,statefulsets,pods" in a:
             items = [{"kind": "Deployment", "metadata": {"name": "api"}, "status": {"readyReplicas": 2}},
                      {"kind": "Deployment", "metadata": {"name": "worker"}, "status": {"readyReplicas": 1}},

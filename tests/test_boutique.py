@@ -1,6 +1,7 @@
 """Online Boutique scenarios: spec completeness, isolation from the lab scenario set, lifecycle selection, http_probe."""
 import re
 
+from triage.boutique import BOUTIQUE_DEPLOYMENTS
 from triage.kube import FakeRunner, KubeResult
 from triage.lifecycle import (REPO, BoutiqueLifecycle, Lifecycle, StepLog, load_boutique, load_scenarios, make_lifecycle)
 
@@ -65,7 +66,11 @@ def test_inject_starts_from_fresh_pods_and_leaves_no_restart_annotation():
     dep = {"items": [{"metadata": {"name": "redis-cart"}, "status": {"readyReplicas": 1},
                       "spec": {"template": {"metadata": {"annotations": {"kubectl.kubernetes.io/restartedAt": "x"}}}}}]}
 
+    dep["items"].extend({"metadata": {"name": n}, "spec": {}} for n in BOUTIQUE_DEPLOYMENTS if n != "redis-cart")
+
     def handler(args):
+        if "replicasets" in args:
+            return KubeResult(True, '{"items":[]}')
         if args[-2:] == ["-o", "json"] and "deployments" in args:
             return KubeResult(True, json.dumps(dep))
         return KubeResult(True, "{}")

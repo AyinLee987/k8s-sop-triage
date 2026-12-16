@@ -174,7 +174,8 @@ def test_paired_scenarios_share_the_cpu_fault():
 
 # ---------------- lifecycle ----------------
 def _lc():
-    k = FakeRunner(lambda args: KubeResult(True, "{}"))
+    items = [{"metadata": {"name": name}, "spec": {}} for name in BOUTIQUE_DEPLOYMENTS]
+    k = FakeRunner(lambda args: KubeResult(True, json.dumps({"items": items if "deployments" in args else []})))
     lc = BoutiqueLifecycle(k, "/lab/k8s")
     lc.health_problems = lambda: []
     return k, lc

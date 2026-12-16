@@ -12,6 +12,7 @@ from pathlib import Path
 
 import yaml
 
+from triage.boutique import BOUTIQUE_DEPLOYMENTS
 from triage.kube import FakeRunner, KubeResult
 from triage.lifecycle import (AMBIENT_DEPLOYMENTS, AMBIENT_MANIFEST, BoutiqueLifecycle, StepLog, load_boutique_v3, load_boutique_v4,
                               load_scenarios)
@@ -274,8 +275,12 @@ def test_background_manifest_hides_its_code_and_looks_ordinary():
 
 def _lc(present=True):
     def handler(args):
-        if args[-3:] == ["get", "deployment", AMBIENT_DEPLOYMENTS[0]]:
-            return KubeResult(present, "", "" if present else "not found")
+        if args[2:4] == ["get", "deployments"]:
+            names = BOUTIQUE_DEPLOYMENTS + (AMBIENT_DEPLOYMENTS if present else ())
+            items = [{"metadata": {"name": name}, "spec": {}} for name in names]
+            return KubeResult(True, json.dumps({"items": items}))
+        if args[2:4] == ["get", "replicasets"]:
+            return KubeResult(True, '{"items":[]}')
         return KubeResult(True, "{}")
     k = FakeRunner(handler)
     lc = BoutiqueLifecycle(k, "/lab/k8s")
