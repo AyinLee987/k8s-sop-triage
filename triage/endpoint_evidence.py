@@ -137,3 +137,54 @@ def summarize(params, data, *, target=None):
         return _count(shape, rows, target)
     except (ValueError, RecursionError):
         return None
+
+
+def _reply_fields(request, reply, visible, mode):
+    note = endpoint_retry._observation(request, reply, visible, replay_mode=mode)
+    result = {}
+    if note.get("risk_only") == "port_iteration":
+        result["issue"] = "ambiguous_iteration"
+    elif note.get("issue"):
+        result["issue"] = note["issue"]
+    if note["category"] == "nonempty" and not note.get("inconsistent"):
+        data, _ = endpoint_retry._reply(request, reply, replay_mode=mode)
+        counts = summarize(request.params, data)
+        if counts is not None:
+            result["counts"] = counts
+    return result
+
+
+def annotate(messages, indices, events, *, replay_mode=None):
+    """Attach suggestions at issue time and facts at return time separately.
+
+    Called after validating the coordinate mapping. The only archive input is
+    the numeric index. Never serialize the private expression or parameter map.
+    """
+    from triage import endpoint_dispatch
+
+    issued, pending = {}, {}
+    turn = 0
+    for pos, msg in enumerate(messages):
+        if msg["role"] == "assistant":
+            turn += 1
+            relevant = False
+            for req in msg.get("tool_calls") or ():
+                cid = req["id"]
+                issued[cid] = index = indices[cid]
+                request = endpoint_retry._request(req, index, turn)
+                if request:
+                    pending[cid] = request
+                    relevant = True
+            if not relevant:
+                continue
+            for choice in endpoint_dispatch.plan(messages[: pos + 1], issued, replay_mode=replay_mode):
+                if choice.status in ("offer", "review"):
+                    events[choice.call - 1]["endpoint_plan"] = {
+                        "action": choice.status,
+                        "reason": choice.reason,
+                        "controls": list(choice.controls),
+                    }
+        elif msg["role"] == "tool":
+            request = pending.pop(msg["tool_call_id"], None)
+            if request and (facts := _reply_fields(request, msg, turn + 1, replay_mode)):
+                events[request.call - 1]["endpoint_reply"] = facts

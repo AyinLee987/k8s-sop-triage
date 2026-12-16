@@ -106,6 +106,17 @@ footer{border-top:1px solid var(--edge);padding-top:13px;color:var(--muted);font
 #related{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px}
 .peek{color:var(--teal);font-size:14px;padding:5px 10px}
 .entry .peek{margin-top:8px}
+#dispatchTools{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin:-4px 0 18px}
+#dispatchTools label{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#dispatchTools select{width:auto;min-width:0}
+.projection{margin-top:10px;padding:10px 13px;border-radius:7px;background:var(--tint)}
+.projection.warn{background:var(--warn)}
+.projection strong{color:var(--teal);font-weight:600;font-size:14px}
+.projection.warn strong{color:var(--rust)}
+.projection p+p{margin-top:5px}
+.projection .jump,#returnPlan{margin:8px 6px 0 0;color:var(--teal);font-size:14px;min-height:38px}
+.projection:focus{outline:2px solid var(--teal);outline-offset:2px}
+@media(pointer:coarse){.projection .jump,#returnPlan{min-height:44px}}
 @media(max-width:650px){.phases{grid-template-columns:repeat(2,minmax(0,1fr))}.phase{padding:9px 10px}.factors label{width:100%}}
 @media(max-width:560px){.flow{grid-template-columns:1fr auto;gap:5px}.flow .strip{grid-row:2;grid-column:1/-1}.flow b{font-size:13px}.flow button{width:max-content;min-width:112px}#compare .jump{min-height:44px}}
 @media(max-width:700px){.details,#compare{grid-template-columns:1fr}.toolbar label{flex:1 1 100%}#analysis{padding:15px}.step{gap:7px}.step button{padding:5px 8px}main{padding-top:22px}}
@@ -123,6 +134,10 @@ footer{border-top:1px solid var(--edge);padding-top:13px;color:var(--muted);font
   <label class="grow" id="issueLabel">核查与对照<select id="issue"></select></label>
   <div role="group" aria-label="展示范围" class="modes"><button id="after" aria-pressed="true">事后对照</button><button id="queries" hidden aria-pressed="false">查询核对</button><button id="during" aria-pressed="false">逐轮回放</button></div>
 </div>
+<div id="dispatchTools" hidden>
+  <label>发送前建议<select id="dispatchPick"></select></label>
+  <span class="hint">选取一次调用，按当时已知的证据回放</span>
+</div>
 <section id="analysis" class="panel" aria-live="polite">
   <h2 id="finding"></h2><p id="context"></p>
   <div id="compare"></div>
@@ -137,6 +152,7 @@ footer{border-top:1px solid var(--edge);padding-top:13px;color:var(--muted);font
   <div id="process"></div>
   <div id="next"></div>
   <div id="related"></div>
+  <button id="returnPlan" hidden>返回刚才查看的请求</button>
   <button id="focus" hidden></button>
 </section>
 <div class="row spread">
@@ -212,6 +228,96 @@ function label(r){
   return stateText[r.state];
 }
 let run, issues, issue, turn, replay = false, slack = 5, omitted = "";
+const planText = {
+  drop_ip:"上次对地址字符串取 .ip 已报错。这次可删除相同后缀，保留筛选和别名。改法未执行。",
+  character_length:"端点列表被转成文本再取长度，得到字符数。要数端点，先核实数组类型。",
+  readiness_not_filtered:"地址列表虽然叫 ready，但没有按就绪标记筛选。",
+  field_omitted:"这次少查了字段。请对照上一次的请求，确认还需要哪些地址或端口信息。",
+  unconfirmed_or_multiple:"还不能断定这次重复了同一个错误。要查端口，请核实是否从所属切片读取。",
+  projection_needs_review:"需要核实输出名、缺失字段或其他读取方式，暂不提供自动改法。"
+};
+const issueText = {
+  address_index:"地址是字符串，对它取 .ip 时出错。",
+  ambiguous_iteration:"遍历空值失败。有多处可能先触发，无法确定具体位置。",
+  port_iteration:"按这次的投影结构，可定位到在端点内遍历端口时失败。",
+  port_missing:"端点内的端口字段为空。需要在所属切片上另行核实。",
+  ready_label:"地址列表没有按就绪状态筛选，名称不能证明已就绪。",
+  untested_address:"未看到取地址时报错的证据，无法确认当前写法是否有效。"
+};
+let visit=null;
+function dispatchMenu(){
+  const menu=$("dispatchPick");
+  menu.replaceChildren();
+  $("dispatchTools").hidden=true;
+  if(!queries || replay) return;
+  const links=[];
+  runs.forEach((r,i)=>{
+    for(const e of r.replay.events||[]) if(e.endpoint_plan) links.push({i,e});
+  });
+  if(!links.length) return;
+  $("dispatchTools").hidden=false;
+  menu.add(new Option("选择调用 · 共 "+links.length+" 处",""));
+  links.sort((a,b)=>Number(b.e.endpoint_plan.action==="offer")-Number(a.e.endpoint_plan.action==="offer"));
+  for(const {i,e} of links){
+    const flag=e.endpoint_plan.action==="offer"?"可改":"复核";
+    menu.add(new Option(flag+" · "+runs[i].name+" · 第 "+e.turn+" 轮 #"+e.call,[i,e.turn,e.call].join("/")));
+  }
+}
+function showAt(t,call,place){
+  turn=t;
+  draw();
+  const target=$(place).querySelector('[data-call="'+call+'"] .projection') || $("turns").children[t-1];
+  target.focus({preventScroll:true});
+  target.scrollIntoView({block:"nearest"});
+}
+function projection(row,e,returned){
+  // Always read only the current request when rendering the sent column.
+  const plan=e.endpoint_plan;
+  const facts=returned ? e.endpoint_reply : null;
+  if(returned ? !facts && !plan : !plan) return;
+  const box=node("div",null,"projection");
+  box.tabIndex=-1;
+  if(!returned){
+    const offer=plan.action==="offer";
+    box.classList.toggle("warn",!offer);
+    box.append(node("strong",offer?"发送前 · 可改一处":"发送前 · 建议复核"),node("p",planText[plan.reason]));
+    for(const id of plan.controls){
+      const control=run.replay.events[id-1];
+      if(control.visible_from>turn) continue;
+      const link=node("button","依据 #"+id+" · 第 "+control.visible_from+" 轮","jump");
+      link.onclick=()=>{
+        const at=control.visible_from;
+        visit=at===turn?null:{run,at,from:turn,call:e.call};
+        showAt(at,id,"results");
+      };
+      box.append(link);
+    }
+  } else {
+    const issue=facts?.issue;
+    box.classList.toggle("warn",Boolean(issue));
+    box.append(node("strong",plan?.action==="offer"?"原请求的结果 · 改法未执行":"EndpointSlice · 返回核对"));
+    if(issue) box.append(node("p",issueText[issue]));
+    const n=facts?.counts;
+    if(n){
+      const parts=[n.slice_rows+" 条切片记录"];
+      if(n.address_entries) parts.push(n.address_entries+" 条地址");
+      if(n.member_rows) parts.push(n.member_rows+" 条端点记录");
+      box.append(node("p",parts.join(" · ")));
+      if(n.ready_addressed) box.append(node("p",n.ready_addressed+" 条端点记录同时有地址和明确为真的就绪标记。"));
+      if(n.ready_false) box.append(node("p",n.ready_false+" 条端点记录明确标为未就绪。"));
+      if(n.joint_ready) box.append(node("p",n.joint_ready+" 条有地址且明确就绪的端点记录可对应到所属切片的数字端口。仍需核对目标端口及业务请求。"));
+      else if(n.slices_with_ports) box.append(node("p",n.slices_with_ports+" 条切片记录有数字端口，未确认与明确就绪的地址对应。"));
+      else if(n.ready_addressed) box.append(node("p","这次未能同时核实所属切片的数字端口。"));
+    }
+    if(!n && !issue) box.append(node("p","现有信息不足以进一步核对切片字段。"));
+    if(plan) {
+      const button=node("button","查看发送时的建议","jump");
+      button.onclick=()=>showAt(e.turn,e.call,"sent");
+      box.append(button);
+    }
+  }
+  row.append(box);
+}
 function describe(e, returned){
   const flagged=returned && (replay ? e.response!=="verified" : e.status!=="success");
   const row = node("div", null, "entry" + (flagged ? " bad" : ""));
@@ -244,6 +350,10 @@ function describe(e, returned){
   const time = returned ? "第 "+e.turn+" 轮请求，第 "+e.visible_from+" 轮可见"
                         : replay ? "等待返回" : "第 "+e.visible_from+" 轮起可见";
   row.append(node("small",time));
+  if (replay && queries) {
+    row.dataset.call=e.call;
+    projection(row,e,returned);
+  }
   if (page && !replay && page!==issue?.page) row.append(seePage(page));
   return row;
 }
@@ -408,6 +518,8 @@ function matchDetails(rows){
 }
 function explain(){
   $("issueLabel").hidden = replay;
+  if(!replay || visit?.run!==run || visit.at!==turn) visit=null;
+  $("returnPlan").hidden=!visit;
   $("compare").replaceChildren();
   $("process").replaceChildren();
   $("related").replaceChildren();
@@ -423,7 +535,8 @@ function explain(){
       return;
     }
     $("finding").textContent = "只看第 "+turn+" 轮可用的证据";
-    $("context").textContent = "回包归属依据可见消息核对，执行结果仍需结合正文判断。日志目标按请求顺序编号。上方总数和轮次导航覆盖整份记录，文件不能用于盲测。";
+    $("context").textContent = (queries ? "发送前建议由本地规则回算，原调查没有收到这些建议。" : "日志目标按请求顺序编号。")+
+      "回包归属按可见消息核对，执行结果还要看正文。总数和导航覆盖整份记录，文件不能用于盲测。";
     return;
   }
   if (!issue) {
@@ -580,6 +693,7 @@ function choose(){
 }
 const total = fn => runs.reduce((s,r)=>s+fn(r),0);
 function menu(preferred){
+  dispatchMenu();
   const active = focused ? queryRows : runs;
   $("run").replaceChildren();
   for (const r of active) $("run").add(new Option(replay ? r.name : r.name+" · "+label(r),runs.indexOf(r)));
@@ -609,6 +723,17 @@ function mode(value,onlyQueries=false){
   }
   draw();
 }
+$("dispatchPick").onchange=()=>{
+  const choice=$("dispatchPick").value;
+  if(!choice) return;
+  const [i,t,id]=choice.split("/").map(Number);
+  replay=true;
+  focused=false;
+  menu(runs[i]);
+  choose();
+  showAt(t,id,"sent");
+};
+$("returnPlan").onclick=()=>{if(visit) showAt(visit.from,visit.call,"sent")};
 $("focus").onclick=jump;
 $("slack").onchange=()=>{slack=Number($("slack").value);showSensitivity()};
 $("prev").onclick=()=>{turn--;draw()};

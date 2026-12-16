@@ -158,6 +158,16 @@ def _events(raw, trace):
         else:
             _require(role in ("system", "user", "developer") and not message.get("tool_calls"))
     _require(turn == turns and not slots and not pending)
+    if any(e["tool"] == "kubernetes_jq_query" for e in events):
+        # The EndpointSlice checker reuses visible_body from this module.
+        from triage import endpoint_evidence
+
+        endpoint_evidence.annotate(
+            messages,
+            {call["tool_call_id"]: i for i, call in enumerate(calls, 1)},
+            events,
+            replay_mode=raw.get("endpoint_feedback_mode"),
+        )
     return events
 
 
