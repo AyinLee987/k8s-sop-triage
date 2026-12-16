@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import json
+from copy import deepcopy
 from functools import wraps
 
 from triage import endpoint_query, holmes_io, query_review, tool_evidence
@@ -66,10 +68,36 @@ def _fingerprint(message, cid):
         and message.get("tool_call_id") == cid
         and message.get("name") == TOOL
         and message.get("role") == "tool"
+        and tool_evidence.status_ok(message, "success")
         and isinstance(text := message.get("content"), str)
     ):
-        return hashlib.sha256(text.encode("utf8")).digest()
+        try:
+            return hashlib.sha256(text.encode("utf8")).digest()
+        except UnicodeEncodeError:
+            return None
     return None
+
+
+def _parts(text):
+    """Keep the exact echo and body, allowing only JSON formatting differences inside metadata."""
+    echo, _, rest = text.partition("\n" + tool_evidence._META)
+    _, end = json.JSONDecoder().raw_decode(rest)
+    return echo, holmes_io.parse_object(rest[:end]), rest[end:]
+
+
+def _only_hint(original, tagged, cid, hint):
+    if not _fingerprint(tagged, cid):
+        return False
+    if not holmes_io._same_json(original, {**tagged, "content": original["content"]}):
+        return False
+    echo, meta, body = _parts(original["content"])
+    tagged_echo, tagged_meta, tagged_body = _parts(tagged["content"])
+    return (
+        KEY not in meta
+        and tagged_echo == echo
+        and tagged_body == body
+        and holmes_io._same_json(tagged_meta, {**meta, KEY: hint})
+    )
 
 
 def _prepare(call, arguments):
@@ -80,8 +108,8 @@ def _prepare(call, arguments):
     hint = advice(params, saved)
     if not hint:
         return None
-    message = call.to_llm_message()
     cid = call.tool_call_id
+    message = call.to_llm_message()
     stamp = _fingerprint(message, cid)
     if not stamp:
         return None
@@ -99,15 +127,30 @@ def adapt(invoke, result_type):
         _stamp: bytes = b""
 
         def to_llm_message(self, extra_metadata=None, supports_vision=True):
+            cid, hint = self.tool_call_id, self._hint
             original = super().to_llm_message(extra_metadata=extra_metadata, supports_vision=supports_vision)
             if (
                 extra_metadata
-                or not self._hint
+                or not hint
                 or not _eligible(self)
-                or _fingerprint(original, self.tool_call_id) != self._stamp
+                or _fingerprint(original, cid) != self._stamp
             ):
                 return original
-            return super().to_llm_message(extra_metadata={KEY: self._hint}, supports_vision=supports_vision)
+            # A serializer may reuse its message dictionary. Keep a clean fallback before asking again.
+            try:
+                original = deepcopy(original)
+                tagged = super().to_llm_message(
+                    extra_metadata={KEY: hint}, supports_vision=supports_vision
+                )
+                if (
+                    self.tool_call_id == cid
+                    and _eligible(self)
+                    and _only_hint(original, tagged, cid, hint)
+                ):
+                    return tagged
+            except (ValueError, TypeError, RecursionError):
+                return original
+            return original
 
     @wraps(invoke)
     def run(self, tool_to_call, *args, **kwargs):
@@ -170,7 +213,6 @@ def sample():
 
 
 def check_loaded(result_type, structured_type):
-    import json
     from types import SimpleNamespace
 
     params, data = sample()

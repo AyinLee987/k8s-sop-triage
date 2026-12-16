@@ -231,7 +231,9 @@ def test_no_hint_from_an_unrelated_error_or_projection(item):
     assert feedback.adapt(dispatch, Call)(call, req) is call
 
 
-@pytest.mark.parametrize("change", ["id", "name", "role", "bare", "clipped", "echo", "approval"])
+@pytest.mark.parametrize(
+    "change", ["id", "name", "role", "bare", "clipped", "echo", "approval", "existing_hint"]
+)
 def test_verify_the_actual_serializer_before_cloning(change):
     req, call = pair(CASES[0][0])
     msg = call.to_llm_message()
@@ -243,10 +245,137 @@ def test_verify_the_actual_serializer_before_cloning(change):
         msg["content"] = msg["content"][:-1]
     elif change == "echo":
         msg["content"] = msg["content"].replace("boutique", "other", 1)
+    elif change == "existing_hint":
+        msg = call.to_llm_message({feedback.KEY: feedback.READY})
     else:
         msg = call.to_llm_message({"approval": PRIVATE})
     call.to_llm_message = lambda: msg
     assert feedback.adapt(dispatch, Call)(call, req) is call
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        {"status": "error"},
+        {"status": "no_data"},
+        {"status": None},
+        {"error": PRIVATE},
+        {"error": 0},
+        {"return_code": 1},
+        {"return_code": False},
+    ],
+)
+def test_visible_failure_blocks_hint_at_preparation_and_render(monkeypatch, failure):
+    req, call = pair(CASES[0][0])
+    tagged = feedback.adapt(dispatch, Call)(call, req)
+    native = Call.to_llm_message
+
+    def render(self, extra_metadata=None, supports_vision=True):
+        assert extra_metadata is None
+        return {**native(self, extra_metadata, supports_vision), **failure}
+
+    monkeypatch.setattr(Call, "to_llm_message", render)
+    assert feedback.adapt(dispatch, Call)(call, req) is call
+    assert tagged.to_llm_message() == call.to_llm_message()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "role",
+        "name",
+        "tool_call_id",
+        "status",
+        "error",
+        "return_code",
+        "drop",
+        "extra",
+        "nested",
+        "echo",
+        "newline",
+        "body",
+        "metadata_id",
+        "metadata_tool",
+        "metadata_extra",
+        "missing_hint",
+        "wrong_hint",
+        "duplicate_hint",
+        "malformed",
+        "bad_unicode",
+        "no_message",
+    ],
+)
+def test_hint_serializer_must_preserve_every_other_field(monkeypatch, change):
+    req, call = pair(CASES[0][0])
+    native = Call.to_llm_message
+    shared = {}
+
+    def render(self, extra_metadata=None, supports_vision=True):
+        # Reuse a message object, so a failed second render must still return the first reply.
+        shared.clear()
+        shared.update(native(self, extra_metadata, supports_vision))
+        shared.update(
+            status="success", error=False, return_code=0, context={"approved": [True]}
+        )
+        if not extra_metadata:
+            return shared
+        if change in ("role", "name", "tool_call_id", "status", "error", "return_code"):
+            shared[change] = {"status": "error", "return_code": False}.get(change, "changed")
+        elif change == "drop":
+            del shared["error"]
+        elif change == "extra":
+            shared["extra"] = PRIVATE
+        elif change == "nested":
+            shared["context"]["approved"][0] = 1
+        elif change == "echo":
+            shared["content"] = shared["content"].replace("{", "{ ", 1)
+        elif change == "newline":
+            shared["content"] = shared["content"].replace("\n", "\r\n", 1)
+        elif change == "body":
+            shared["content"] += " "
+        elif change == "bad_unicode":
+            shared["content"] += "\ud800"
+        elif change == "no_message":
+            return None
+        else:
+            meta, body = metadata(shared)
+            prefix = shared["content"].split("\n" + META, 1)[0] + "\n" + META
+            if change == "metadata_id":
+                meta["tool_call_id"] = "other"
+            elif change == "metadata_tool":
+                meta["tool_name"] = "other"
+            elif change == "metadata_extra":
+                meta["approval"] = PRIVATE
+            elif change == "missing_hint":
+                del meta[feedback.KEY]
+            elif change == "wrong_hint":
+                meta[feedback.KEY] = feedback.READY
+            header = json.dumps(meta, sort_keys=True)
+            if change == "duplicate_hint":
+                header = header[:-1] + f',"{feedback.KEY}":{json.dumps(feedback.ADDRESS)}}}'
+            elif change == "malformed":
+                header = "{"
+            shared["content"] = prefix + header + body
+        return shared
+
+    monkeypatch.setattr(Call, "to_llm_message", render)
+    original = deepcopy(call.to_llm_message())
+    tagged = feedback.adapt(dispatch, Call)(call, req)
+    assert tagged is not call
+    assert tagged.to_llm_message() == original
+
+
+def test_explicit_success_and_existing_message_fields_are_preserved(monkeypatch):
+    req, call = pair(CASES[0][0])
+    native = Call.to_llm_message
+
+    def render(self, extra_metadata=None, supports_vision=True):
+        msg = native(self, extra_metadata, supports_vision)
+        return dict(msg, status="success", return_code=0, error=False, context={"approved": [True]})
+
+    monkeypatch.setattr(Call, "to_llm_message", render)
+    tagged = feedback.adapt(dispatch, Call)(call, req)
+    assert tagged.to_llm_message() == call.to_llm_message({feedback.KEY: feedback.ADDRESS})
 
 
 @pytest.mark.parametrize("change", ["body", "error", "id", "images", "params"])
