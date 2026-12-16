@@ -96,6 +96,9 @@ def _answer(path, *, row=None, scenario=None):
     if (row is None) != (scenario is None):
         raise ValueError("incomplete batch context")
     payload = _regular(path)
+    answer_hash = sha256(payload).hexdigest()
+    if row is not None and "answer_sha256" in row and row["answer_sha256"] != answer_hash:
+        raise ValueError("answer differs from the batch index")
     data = holmes_io.parse_object(payload)
     _status(data)
     if holmes_io.problem(data):
@@ -109,7 +112,7 @@ def _answer(path, *, row=None, scenario=None):
     if re.search(r"<<<回答(?:开始|结束)", text):
         raise ValueError("ambiguous answer delimiter")
     grading_feedback.check_answer(data, row or {}, scenario or {})
-    return text, sha256(payload).hexdigest()
+    return text, answer_hash
 
 
 def _batch(tag, keys):
@@ -140,10 +143,12 @@ def _batch(tag, keys):
 
     journal = Journal(folder)
     known = check_coverage(folder, rows)
-    # Read only from canonical, unlinked paths. Journal inspection then verifies
-    # the same published answers, including the receipt hashes when available.
+    # Compare the bytes used for the packet with the receipts, even for a batch
+    # predating per-row hashes. An independent reread alone could verify a different file.
     payloads = {name: _answer(folder / name, row=row, scenario=keys[row["scenario"]]) for name, row in answers.items()}
-    journal.inspect(rows)  # Also accepts historical rows without dispatch tickets.
+    verified = journal.inspect(rows)
+    if verified is not None and verified != {name: item[1] for name, item in payloads.items()}:
+        raise ValueError("grading answers differ from registered results")
     for name, row in answers.items():
         text, answer_hash = payloads[name]
         yield row["scenario"], {

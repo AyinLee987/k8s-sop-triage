@@ -234,6 +234,12 @@ def tokens(key):
             rows.append(row)
             if "index_sha256" in key[code] and key[code]["index_sha256"] != digest(row):
                 raise ValueError("batch index changed after grading packet was created")
+            if "answer_sha256" in row and (
+                not isinstance(row["answer_sha256"], str)
+                or not re.fullmatch("[a-f0-9]{64}", row["answer_sha256"])
+                or row["answer_sha256"] != key[code].get("answer_sha256")
+            ):
+                raise ValueError("answer digest differs from grading key")
             if (
                 row.get("tag", tag) != tag
                 or row.get("cluster") != key[code]["cluster"]

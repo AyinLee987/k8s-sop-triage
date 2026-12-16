@@ -159,6 +159,7 @@ class Journal:
 
     def _verify_index(self, config, rows):
         records = self._records(config)
+        verified = {}
         successes = {ticket for ticket, rec in records.items() if rec["state"] == "success"}
         legacy = set(config["legacy"])
         for row in rows:
@@ -191,21 +192,24 @@ class Journal:
                     digest = rec["sha256"]
                 else:
                     raise SystemExit("successful row conflicts with dispatch receipt")
-            if not row.get("error") and self._answer_hash(row) != digest:
-                raise SystemExit("successful answer has changed")
+            if not row.get("error"):
+                if self._answer_hash(row) != digest:
+                    raise SystemExit("successful answer has changed")
+                verified[name] = digest
         if successes or legacy:
             raise SystemExit("missing result from batch index; reconcile before continuing")
+        return verified
 
-    def inspect(self, rows):
-        """Verify journaled artifacts without registering a plan or modifying results."""
+    def inspect(self, rows) -> dict[str, str] | None:
+        """Return verified filename-to-digest pairs or None for an unjournaled historical batch."""
         if not self.manifest.exists():
             if any("dispatch" in row for row in rows) or any(self.starts.glob("*.json")):
                 raise SystemExit("missing journal for dispatched results")
-            return  # historical, unjournaled index
+            return None
         plan = read_response(self.manifest)
         if plan.get("version") != 2 or any(self.directory.glob("ready-*.json")):
             raise SystemExit("pending or unsupported journal; reconcile before analysis")
-        self._verify_index(plan, rows)
+        return self._verify_index(plan, rows)
 
     def usage_snapshot(self, rows):
         """Under the publish lock, join the all-shard index to one record per dispatch.

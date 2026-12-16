@@ -15,6 +15,8 @@ python scripts/compare_grades.py results/grading/my-learning-review/first.json r
 - `blind_key.json` 只留在本地，按盲号记录原始答卷、批次、重复号、根因编号、摘要和计划信息。同题第 27 份开始用 AA、AB 等盲号。已有输出目录不会被覆盖。
 - 第一、第二位判分人的 JSON 各自与对应的 `blind_key.json` 放在同一目录。新格式在最外层对象保留 `packet_id`，每份评分放入 `runs` 数组。使用出包文件里的格式示例。判分标准与原版保持一致。
 - `packet_id` 来自盲号映射、答卷、批次记录和判据摘要，便于发现拷错判分文件。它不能验证判分人身份。比对时读取两份本地映射，复查批次索引，避免按评分文件里的任意路径打开答卷。完整答卷字节只在出包时核对。
+- 新批次索引的 `answer_sha256` 绑定调查结束时实际读取的答卷字节。出包时会对同一次读取的字节计算摘要、提取答案，并核对[批次登记凭据](BATCH_RECOVERY.md)。即使在核验前恢复原文件，已读到的替换内容也不能进入评分包。老批次只有凭据而没有索引摘要时仍核对凭据。两者都没有的历史记录无法证明出包前的文件身份。
+- 汇总用量时，索引若已有答卷摘要，必须与私有映射匹配。这个步骤不会重新打开答卷，也无法检测出包后只改了原始文件的情况。
 - 比较两个复核方案的改对、改错、缺失与弃权时，使用[单独的配对分析](REVIEW_PAIRS.md)。两位判分人的一致性衡量的是判分差异。
 
 ## 不同提示实验可以放在同一份盲包里吗
@@ -24,7 +26,7 @@ python scripts/compare_grades.py results/grading/my-learning-review/first.json r
 - 出包时核对实验计划、登记的尝试、索引和答卷。购物车、EndpointSlice 和[工具纠错](TOOL_COACH.md#成本和盲评各用哪份记录)实验只接受学习题，会复算提示数并核对工具数。日志参数实验只登记模式，不能推断收到了几条提示。没有完整登记计划的实验批次不能补作普通组。旧映射未记实验身份时，如索引含实验标记，需从原批次重新出包。
 - 判分后按开启的模式分开统计成绩、判分一致性和每次通过的用量。开启实验但没有触发提示的调查仍在实验组。只有一组缺用量时，其他组照常统计。所有答卷仍须通过同一套完整性检查，有一条不能核实就不输出任何一组的成绩。
 - `--bounds-only` 对全部未开启提示的批次保留原 JSON 结构。只要包含提示实验，就按 `feedback_groups` 下的模式分别列原有统计。有核实计数的组还提供 `runs_with_hints` 和 `verified_hints`。输出不含盲号、批次、答卷路径或用量。
-- `no-feedback` 仅表示未启用三种工具提示。比较时还需核对题目、重复数、模型、工具和其他开关。组间通过率差本身不能说明提示让模型改对了多少次。
+- `no-feedback` 仅表示未启用已登记的工具提示模式。比较时还需核对题目、重复数、模型、工具和其他开关。组间通过率差本身不能说明提示让模型改对了多少次。
 
 ## 每个原因分别核对机制判定要求
 
@@ -84,5 +86,6 @@ python -B -I -S scripts/grading_rule_controls.py --out $out
 未登记计划时只核对实际可见的题和重复范围。缺少原始计划遍数时，无法判断是否还有从未启动的尾部轮次。接管旧记录后会注明可核实的下限。完全没有登记记录的旧批次也无法验证出包之前是否发生过同名替换。
 
 ~~~sh
+python -m pytest -q tests/test_batch_answer_binding.py tests/test_grading_answer_binding.py
 python -m pytest -q tests/test_feedback_grading_groups.py tests/test_feedback_grading_packet.py tests/test_batch_plan.py tests/test_make_grading_packet.py tests/test_compare_grades.py tests/test_grading_contract.py tests/test_grading_decidability.py tests/test_grading_rule_controls.py tests/test_grading_joint.py
 ~~~
