@@ -16,7 +16,12 @@ from pathlib import Path
 import yaml
 
 from triage import boutique_noise, holmes_io
-from triage.boutique import AMBIENT_DEPLOYMENTS, BOUTIQUE_DEPLOYMENTS
+from triage.boutique import (
+    AMBIENT_DEPLOYMENTS,
+    AMBIENT_FILE,
+    BASELINE_FILE,
+    BOUTIQUE_DEPLOYMENTS,
+)
 from triage.kube import resource_present
 
 REPO = Path(__file__).resolve().parent.parent
@@ -479,7 +484,7 @@ class Lifecycle:
 
 # Fourth bank: background workloads that run in the namespace during every bank-4 run (docs/V4.md). Removed before runs
 # of the older banks, which were measured without them.
-AMBIENT_MANIFEST = REPO / "boutique" / "ambient-v4.yaml"
+AMBIENT_MANIFEST = REPO / AMBIENT_FILE
 
 
 def _has_restart_annotation(dep):
@@ -630,7 +635,7 @@ class BoutiqueLifecycle(Lifecycle):
 
     def _baseline(self) -> dict:
         if not hasattr(self, "_baseline_cache"):
-            docs = [d for d in yaml.safe_load_all((REPO / "boutique" / "kubernetes-manifests-v0.10.3.yaml").read_text(encoding="utf-8")) if d]
+            docs = [d for d in yaml.safe_load_all((REPO / BASELINE_FILE).read_text(encoding="utf-8")) if d]
             self._baseline_cache = {(d["kind"], d["metadata"]["name"]): self._shape(d) for d in docs
                                     if d["kind"] in ("Service", "Deployment") and d["metadata"]["name"] != "frontend-external"}
         return self._baseline_cache

@@ -2,6 +2,15 @@
 
 import re
 
+# Both the lifecycle and the batch fingerprint read these repository-relative files.
+BASELINE_FILE = "boutique/kubernetes-manifests-v0.10.3.yaml"
+AMBIENT_FILE = "boutique/ambient-v4.yaml"
+NOISE_CONFIG = "ops-scripts.yaml"
+NOISE_WORKLOADS = {
+    "failing_job": ("stats-report-job.yaml", "job/stats-report"),
+    "old_oomkill": ("log-shipper.yaml", "deployment/log-shipper"),
+}
+
 # Keep the reset order stable. Ambient workloads are never remediation targets.
 BOUTIQUE_DEPLOYMENTS = (
     "adservice",

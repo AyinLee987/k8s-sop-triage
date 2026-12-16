@@ -10,14 +10,13 @@ from dataclasses import dataclass, field
 
 import yaml
 
+from triage.boutique import NOISE_CONFIG, NOISE_WORKLOADS
+
 VERSION_FIELD = "boutique_noise_version"
 VERSION = "owned-v1"
 SHARED = "configmap/ops-scripts"
-_CONFIG = "ops-scripts.yaml"
-WORKLOADS = {
-    "failing_job": ("stats-report-job.yaml", "job/stats-report"),
-    "old_oomkill": ("log-shipper.yaml", "deployment/log-shipper"),
-}
+_CONFIG = NOISE_CONFIG
+WORKLOADS = NOISE_WORKLOADS
 _UID = ["-o", "jsonpath={.metadata.uid}", "--allow-missing-template-keys=false"]
 
 
