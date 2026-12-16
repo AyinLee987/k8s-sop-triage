@@ -7,7 +7,6 @@ from collections import Counter
 
 from triage import (
     endpoint_query,
-    grading_feedback,
     holmes_io,
     log_arguments,
     log_pages,
@@ -99,8 +98,10 @@ def _locate(raw):
 
 
 def _collect(raw, trace, events):
+    from triage import grading_feedback
+
     grading_feedback.verified_assignment(raw)
-    messages = holmes_io.history(raw)
+    messages = holmes_io.evidence_history(raw)
     replies = {m["tool_call_id"]: m for m in messages if m["role"] == "tool"}
 
     def linked(row):

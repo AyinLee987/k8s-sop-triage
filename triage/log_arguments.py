@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from triage import tool_evidence
 from triage.boutique import SERVICES
 from triage.frontend_failures import _ns, visible_log_pages
-from triage.holmes_io import history, parse_object, reported_error
+from triage.holmes_io import evidence_history, parse_object, reported_error
 from triage.trajectory import _arguments, _dict, _list
 
 HINT_MODE = "argument-hint-v1"
@@ -171,7 +171,7 @@ def _inspect_events(record, events):
     if not problems:
         return None
     requests, replies = {}, {}
-    messages = history(record)
+    messages = evidence_history(record)
     if not messages:
         return None
     for message in messages:

@@ -68,7 +68,7 @@ def _name(value):
 
 def _project(raw):
     _require(isinstance(raw, dict) and not raw.get("record_only"))
-    messages = holmes_io.history(raw)
+    messages = holmes_io.evidence_history(raw)
     text = raw.get("result", raw.get("analysis"))
     _require(messages and not holmes_io.terminal_problem(raw, text, chat="result" not in raw))
     calls = raw.get("tool_calls", [])

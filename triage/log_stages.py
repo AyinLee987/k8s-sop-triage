@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from triage.boutique import SERVICES
-from triage.holmes_io import history
+from triage.holmes_io import evidence_history
 from triage.log_preview import split_output
 from triage.log_time import timestamp_ns as _ns
 from triage.tool_evidence import result_problem, status_ok, unpack
@@ -262,7 +262,7 @@ def inspect(record, trace):
         )
     ):
         return None
-    msgs = history(record)
+    msgs = evidence_history(record)
     if not isinstance(msgs, list) or not all(isinstance(m, dict) for m in msgs):
         return None
     replies = {m["tool_call_id"]: m for m in msgs if m.get("role") == "tool"}

@@ -77,7 +77,7 @@ def _length_mentions(raw, messages, indices, numbers):
 def audit(raw):
     # Prediction never receives the answer, usage data, response status or
     # tool archive. Preserve the original call numbers as coordinates only.
-    messages = holmes_io.history(raw)
+    messages = holmes_io.evidence_history(raw)
     _require(messages and messages[-1].get("role") == "assistant")
     indices = {c["tool_call_id"]: i for i, c in enumerate(raw["tool_calls"], 1)}
     _require(len(indices) == len(raw["tool_calls"]))

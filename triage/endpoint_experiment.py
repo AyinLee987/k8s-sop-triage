@@ -9,6 +9,13 @@ from triage import holmes_io, query_review, tool_evidence, trajectory
 
 MODE = "endpoint_feedback_mode"
 COUNT = "endpoint_hint_count"
+_OTHER = {
+    "log_feedback_mode",
+    "cart_feedback_mode",
+    "cart_hint_count",
+    "coach_feedback_mode",
+    "coach_hint_count",
+}
 
 
 def _headers(data):
@@ -86,7 +93,7 @@ def check(data, mode):
     """Return a fixed diagnostic and a verified count. The archive cannot declare its own count."""
     if mode is None:
         return ("unexpected_endpoint_feedback_mode" if marked(data) else None), None
-    if mode != feedback.MODE or data.get(MODE) != mode or COUNT in data or "log_feedback_mode" in data:
+    if mode != feedback.MODE or data.get(MODE) != mode or COUNT in data or _OTHER.intersection(data):
         return "unexpected_endpoint_feedback_mode", None
     if data.get("prompt_version") != "v4":
         return "unexpected_prompt_version", None
@@ -102,8 +109,10 @@ def check(data, mode):
 def check_index(row, mode):
     if mode is None:
         valid = not marked(row)
+    elif mode != feedback.MODE or _OTHER.intersection(row):
+        valid = False
     elif row.get("error"):
-        valid = row.get(MODE) == mode and COUNT not in row and "log_feedback_mode" not in row
+        valid = row.get(MODE) == mode and COUNT not in row
     else:
         valid = (
             row.get(MODE) == mode
@@ -111,7 +120,6 @@ def check_index(row, mode):
             and holmes_io.valid_counter(row.get(COUNT))
             and holmes_io.valid_counter(row.get("tool_calls"))
             and row[COUNT] <= row["tool_calls"]
-            and "log_feedback_mode" not in row
         )
     if not valid:
         raise SystemExit("batch parameters changed or inconsistent EndpointSlice feedback; choose a new tag")

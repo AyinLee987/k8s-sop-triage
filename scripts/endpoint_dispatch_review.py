@@ -55,7 +55,7 @@ def _freeze(messages, indices, mode):
 
 
 def audit(raw):
-    messages = holmes_io.history(raw)
+    messages = holmes_io.evidence_history(raw)
     indices = {c["tool_call_id"]: n for n, c in enumerate(raw["tool_calls"], 1)}
     mode = raw.get("endpoint_feedback_mode")
     _require(len(indices) == len(raw["tool_calls"]) and messages and messages[-1]["role"] == "assistant")

@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
-from triage import cart_experiment, endpoint_experiment, holmes_io, log_arguments
+from triage import (
+    cart_experiment,
+    coach_experiment,
+    endpoint_experiment,
+    holmes_io,
+    log_arguments,
+)
 
 # Batch modes select the group even if no tool emitted a hint.
-POLICIES = (cart_experiment, endpoint_experiment)
+POLICIES = (cart_experiment, endpoint_experiment, coach_experiment)
 LOG = "log_feedback_mode"
 NONE = "no-feedback"
 _MODES = {p.MODE: p.feedback.MODE for p in POLICIES} | {LOG: log_arguments.HINT_MODE}

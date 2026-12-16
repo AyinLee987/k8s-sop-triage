@@ -84,3 +84,18 @@ python -m pytest -q tests/test_coach_feedback.py tests/test_coach_trial.py tests
 python -B -m scripts.coach_dispatch --source C:\temp\holmes-source --out ./coach-dispatch.json
 python -m pytest -q tests/test_coach_adapter.py tests/test_coach_dispatch.py
 ~~~
+
+## 成本和盲评各用哪份记录
+
+[实验校验](../triage/coach_experiment.py)按请求标识连接发起、可见回复和工具归档。只接收独立登记的 V4 学习实验。原始答卷保留 `coach_feedback_mode=tool-errors-v1`，不允许自行填写提示数。归档核对通过后，索引和私有评分键记录 `coach_hint_count`。实验里即使一次也没触发，仍计入该组的分母。错误记录没有可验证的计数。盲审题面不显示实验标记。既有分数不变。
+
+- 核算实际成本时，[成本脚本](../scripts/trajectory_cost.py)通过 `--feedback coach` 选择这一组。读取模型看到的原消息和记录的 token 数，不扣除提示。不能把事后插入提示的副本拿来估算实测用量。
+- 回看证据时，每条回复只和此前出现的请求配对，重算并删除这一个已核验的元数据字段。提示遗漏、改写或与原请求不符时保留位置，屏蔽该条正文。整次调查能否参与实验统计要另外核对完整历史和工具归档。
+- 两次历史查询的请求 JSON 有语法错误，工具收到空对象，回复只有资源类型错误。只有在无参数回显、归档为空参数、消息头和正文匹配、无已解析范围、无数据行且没有表头或已处理对象时，才可将它们保留为无提示的失败调用。不能据此判断目标资源为空。
+
+[历史对照](../scripts/coach_history_repro.py)仅在内存中改变 24 份学习记录的工具消息。898 条回复合计可复核 20 条提示，13 份调查未触发。逐条移除、重复写入、替换提示的 60 个对照均未通过校验。轨迹、盲审视图、工具定位、纠错清单、查询和端点分析与原版相同。替换未来请求、回复和终稿后，475 个决策时点仍保留各自此前可见的内容。该实验没有观察到模型对提示的反应。
+
+~~~powershell
+python -B -m scripts.coach_history_repro --source C:\temp\holmes-source --out ./coach-history.json
+python -m pytest -q tests/test_coach_experiment.py tests/test_coach_grading.py tests/test_coach_history_repro.py
+~~~

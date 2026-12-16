@@ -154,8 +154,12 @@ def history(data: dict, *, chat: bool | None = None) -> list | None:
 
 
 def evidence_history(data: dict) -> list | None:
-    """Use verified cart replies for evidence. Preserve original headers for cost and receipt checks."""
+    """Use verified replies for evidence. Preserve original headers for cost and receipt checks."""
     messages = history(data)
+    if messages and "coach_feedback_mode" in data:
+        from triage import coach_experiment
+
+        return coach_experiment.evidence(data, messages)
     if not messages or "cart_feedback_mode" not in data:
         return messages
     from triage import cart_experiment

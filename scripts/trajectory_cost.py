@@ -14,10 +14,21 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from triage import cart_feedback, endpoint_feedback, grading_feedback, log_arguments
+from triage import (
+    cart_feedback,
+    coach_feedback,
+    endpoint_feedback,
+    grading_feedback,
+    log_arguments,
+)
 from triage.holmes_io import history, problem, read_response
 
-FEEDBACK = {"cart": cart_feedback.MODE, "endpoint": endpoint_feedback.MODE, "log": log_arguments.HINT_MODE}
+FEEDBACK = {
+    "cart": cart_feedback.MODE,
+    "endpoint": endpoint_feedback.MODE,
+    "log": log_arguments.HINT_MODE,
+    "coach": coach_feedback.MODE,
+}
 
 DEFAULT = (
     Path(__file__).resolve().parents[1] / "results" / "holmes_batch" / "v4-learn-S0"

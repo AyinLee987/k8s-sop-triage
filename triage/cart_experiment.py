@@ -9,7 +9,13 @@ from triage import holmes_io, query_review, tool_evidence, trajectory
 
 MODE = "cart_feedback_mode"
 COUNT = "cart_hint_count"
-_OTHER = {"log_feedback_mode", "endpoint_feedback_mode", "endpoint_hint_count"}
+_OTHER = {
+    "log_feedback_mode",
+    "endpoint_feedback_mode",
+    "endpoint_hint_count",
+    "coach_feedback_mode",
+    "coach_hint_count",
+}
 
 
 def _has_hint(message):

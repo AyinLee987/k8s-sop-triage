@@ -23,7 +23,7 @@ def _require(ok):
 def audit(raw):
     _require(not raw.get("record_only"))
     _, ledger = trajectory_cost.audit(raw)
-    messages = holmes_io.history(raw)
+    messages = holmes_io.evidence_history(raw)
     mode = raw.get("endpoint_feedback_mode")
     indices = {c["tool_call_id"]: n for n, c in enumerate(raw["tool_calls"], 1)}
     replay = endpoint_retry.scan(messages, indices, replay_mode=mode)

@@ -212,7 +212,7 @@ def _linked_queries(raw, trace):
         if key in raw and (not holmes_io.valid_counter(raw[key]) or raw[key] != expected):
             return
     requests, replies = {}, {}
-    for message in holmes_io.history(raw):
+    for message in holmes_io.evidence_history(raw):
         if not isinstance(message, dict):
             continue
         if message.get("role") == "assistant":
