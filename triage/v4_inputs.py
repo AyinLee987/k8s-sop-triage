@@ -142,8 +142,8 @@ def capture(repo: Path, scenarios, ids, mode, catalog):
         raise ValueError("cannot fingerprint selected V4 experiment inputs") from None
 
 
-def _sha(value):
-    return isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value)
+def valid_digest(value):
+    return isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value) is not None
 
 
 def validate(binding):
@@ -156,11 +156,11 @@ def validate(binding):
         _require(
             isinstance(entry, dict)
             and entry.keys() == {"definition", "manifests"}
-            and all(_sha(h) for h in entry.values())
+            and all(valid_digest(h) for h in entry.values())
         )
     seen = set()
     for row in noise:
-        _require(isinstance(row, dict) and row.keys() == {"id", "sha256"} and _sha(row["sha256"]))
+        _require(isinstance(row, dict) and row.keys() == {"id", "sha256"} and valid_digest(row["sha256"]))
         name = row["id"]
         _require(isinstance(name, str) and name in NOISE_WORKLOADS and name not in seen)
         seen.add(name)
@@ -181,3 +181,10 @@ def job(binding, sid, noise_ids):
         and set(noise_ids) <= by_id.keys()
     )
     return grading.digest({PLAN: binding["cases"][sid], "noise": [by_id[name] for name in noise_ids]})
+
+
+def matches(record, expected):
+    """Unbound and failed runs must omit the receipt, including explicit nulls."""
+    if expected is None:
+        return RECEIPT not in record
+    return valid_digest(expected) and record.get(RECEIPT) == expected

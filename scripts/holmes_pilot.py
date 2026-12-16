@@ -21,12 +21,14 @@ from triage import (  # noqa: E402
     boutique_noise,
     coach_experiment,
     holmes_io,
+    lifecycle,
     log_precision,
     pilot_status,
     prompt_frame,
     remediate,
     scenario_selection,
     traffic_scope,
+    v4_inputs,
 )
 from triage.kube import KubectlRunner  # noqa: E402
 from triage.lifecycle import (  # noqa: E402
@@ -169,6 +171,21 @@ def _phase(stage, operation, *args):
         raise _EnvironmentFailure(stage, exc) from exc
 
 
+def _inputs_match(expected, sc, noises):
+    """Use the same in-memory definitions and on-disk files as the lifecycle, without a new draw."""
+    if expected is None:
+        return True
+    if not v4_inputs.valid_digest(expected) or lifecycle.AMBIENT_MANIFEST != lifecycle.REPO / lifecycle.AMBIENT_FILE:
+        return False
+    try:
+        sid = sc["id"]
+        draw = [n["id"] for n in noises]
+        binding = v4_inputs.capture(lifecycle.REPO, {sid: sc}, [sid], ",".join(draw) or "none", noises)
+        return v4_inputs.job(binding, sid, draw) == expected
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("scenario")
@@ -199,6 +216,7 @@ def main() -> int:
                     help="auto (default) = v4 for the fourth bank, v3 for the third, v2 otherwise; see docs/V3.md, docs/V4.md")
     ap.add_argument("--out", default=None, help="where to write HolmesGPT's JSON answer (default: results/holmes_pilot/<id>-<time>.json)")
     ap.add_argument("--sample-dir", type=Path, help="save a separate local Boutique sample summary after reset")
+    ap.add_argument("--v4-input-sha256", help=argparse.SUPPRESS)
     args = ap.parse_args()
     load_dotenv()
     ns = cfg("NAMESPACE", "tiktok-k8s-lab")
@@ -244,6 +262,8 @@ def main() -> int:
             ap.error(str(exc))
         by_id = {n["id"]: n for n in catalog}
         noises = [by_id[name] for name in choices]
+    if not _inputs_match(args.v4_input_sha256, sc, noises):
+        ap.error("cannot verify selected V4 inputs before setup")
     admin = KubectlRunner(kubeconfig=path_cfg("ADMIN_KUBECONFIG"), context=cfg("ADMIN_CONTEXT"))
     lc = make_lifecycle(sc, admin, ns, cfg("LAB_K8S_DIR"))
     ns = lc.ns  # boutique scenarios live in their own namespace
@@ -367,7 +387,11 @@ def main() -> int:
                *extra_args]
         if args.metrics:
             cmd += ["--custom-toolsets", str(toolsets)]
+        if not _inputs_match(args.v4_input_sha256, sc, noises):
+            sys.exit("V4 inputs changed before the investigation")
         data = holmes_io.run_cli(cmd, env, json_out)
+        child_inputs = v4_inputs.RECEIPT in data
+        data.pop(v4_inputs.RECEIPT, None)
         if args.endpoint_feedback:
             data["endpoint_feedback_mode"] = endpoint_feedback.MODE
         if args.cart_feedback:
@@ -404,12 +428,19 @@ def main() -> int:
             data[prompt_frame.RECEIPT] = bare
             if not prompt_frame.matches(data, bare):
                 error = "unexpected_prompt_frame"
+        if not error:
+            if child_inputs or not _inputs_match(args.v4_input_sha256, sc, noises):
+                error = "unexpected_v4_inputs"
+            elif args.v4_input_sha256 is not None:
+                data[v4_inputs.RECEIPT] = args.v4_input_sha256
         if error:
             # Keep the paid attempt and usage for inspection. Never print or grade it as a success.
             data["error"] = error
         holmes_io.write_atomic(json_out, json.dumps(data, ensure_ascii=False, indent=1, allow_nan=False))
         if data.get("error"):
-            label = "prompt frame" if error == "unexpected_prompt_frame" else "coach feedback"
+            label = {"unexpected_prompt_frame": "prompt frame", "unexpected_v4_inputs": "V4 inputs"}.get(
+                error, "coach feedback"
+            )
             print(f"Cannot verify {label}. Check the saved attempt before retrying.", file=sys.stderr)
             return 1
     finally:

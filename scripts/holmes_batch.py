@@ -44,6 +44,7 @@ from triage import (
     prompt_frame,
     scenario_selection,
     traffic_scope,
+    v4_inputs,
 )
 from triage.batch_journal import Journal
 from triage.holmes_io import write_atomic
@@ -317,7 +318,7 @@ def _check_route_index(row, mode):
 def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills: str = "", frame: str = "prod", metrics: bool = False,
             prompt: str = "auto", allow_test: bool = False, *, model: str | None = None, log_window_ms: bool = False,
             sample_dir: Path | None = None, log_feedback: bool = False, log_assertions: bool = False,
-            bare_version: str | None = None,
+            bare_version: str | None = None, v4_input_sha256: str | None = None,
             route_counts: bool = False, slow_checkout_count: bool = False, clock_basis: str | None = None,
             endpoint_feedback: bool = False, cart_feedback: bool = False, coach_feedback: bool | str | None = False) -> dict:
     modes = _modes({"endpoint_feedback": endpoint_feedback, "cart_feedback": cart_feedback,
@@ -332,6 +333,10 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
            "--max-steps", str(max_steps), "--out", str(out), "--noise", ",".join(noise_ids),
            "--skills", skills, "--frame", frame, "--prompt", prompt, *(["--metrics"] if metrics else []),
            *(["--allow-test"] if allow_test else [])]
+    if v4_input_sha256 is not None:
+        if not v4_inputs.valid_digest(v4_input_sha256):
+            return {**rec, "error": "unexpected_v4_inputs"}
+        cmd += ["--v4-input-sha256", v4_input_sha256]
     if model is not None:
         cmd += ["--model", model]
     if log_window_ms:
@@ -416,6 +421,10 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
         return {**rec, "error": issue}
     if clock_basis and not _matches_monitor(data, clock_basis):
         return {**rec, "error": "unexpected_observation"}
+    if not v4_inputs.matches(data, v4_input_sha256):
+        return {**rec, "error": "unexpected_v4_inputs"}
+    if v4_input_sha256 is not None:
+        rec[v4_inputs.RECEIPT] = v4_input_sha256
     if route_mode:
         rec.update(route_count_mode=route_mode, route_counts_available=data["route_counts"] is not None)
     rec.update(exposures)
@@ -850,6 +859,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             rec["error"] = "missing_artifact"
             rec.pop("answer_sha256", None)
             rec.pop(prompt_frame.RECEIPT, None)
+            rec.pop(v4_inputs.RECEIPT, None)
             for _, policy in _COUNTED.values():
                 rec.pop(policy.COUNT, None)
         rec.update(repeat=rep, cluster=cluster, dispatch=ticket, **noise_revision)
