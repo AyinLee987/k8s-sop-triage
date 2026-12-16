@@ -7,7 +7,7 @@ diagnosis, saved tool output, evaluation labels or installation required.
 from __future__ import annotations
 
 from triage import (
-    cart_rpc_review,
+    cart_request_review,
     endpoint_overlap,
     query_arguments,
     query_review,
@@ -21,10 +21,10 @@ _RPC = _SERVICE + ".GetQuote"
 _INVALID = (KeyError, ValueError, TypeError, IndexError, AttributeError, OverflowError, RecursionError)
 
 
-def _collect(position, req, reply):
+def _configuration(position, req, reply):
     fn = req["function"]
     name = fn["name"]
-    if name not in ("fetch_pod_logs", "kubernetes_jq_query") or reply.get("name") != name:
+    if name != "kubernetes_jq_query" or reply.get("name") != name:
         return None
     if not query_arguments._unambiguous(req, reply) or any(
         x.get("images") not in (None, []) or x.get("data") not in (None, "") for x in (req, fn, reply)
@@ -33,16 +33,6 @@ def _collect(position, req, reply):
     params = query_review._object(fn["arguments"])
     state, body = turn_replay.visible_body(params, reply, name)
     if state != "verified" or reply.get("status", "success") != "success":
-        return None
-    if name == "fetch_pod_logs":
-        page = cart_rpc_review.reply(params, body)
-        for group in (page or {}).get("groups", ()):
-            if group.get("rpc") == _RPC and group["code"] == "Unimplemented":
-                return "caller", {
-                    **position,
-                    "error_line": group["error_line"],
-                    "completion_line": group["completion_line"],
-                }
         return None
     data = query_review._object(body)
     if view := service_projection.summarize(params, data):
@@ -60,15 +50,31 @@ def _collect(position, req, reply):
     return None
 
 
+def _callers(arrivals):
+    # Keep a single example per page after checking all currently visible
+    # identities. A conflicting example must not displace a valid second pair.
+    examples = {}
+    for row in cart_request_review._index(arrivals)["requests"]:
+        if row["outcome"] != _RPC or row["code"] != "Unimplemented":
+            continue
+        for ref in row["references"]:
+            if "rpc" not in ref:
+                continue
+            previous = examples.get(ref["issued"])
+            if previous is None or previous["completion_line"] > ref["completion_line"]:
+                examples[ref["issued"]] = {k: v for k, v in ref.items() if k not in ("rpc", "code")}
+    return list(examples.values())
+
+
 def _inspect(messages):
     if not messages or messages[-1].get("role") != "tool":
         return None
     arrivals = tool_coach._arrivals(messages, latest_only=False)
     current = max(pos["visible_from"] for pos, _, _ in arrivals)
-    facts = {"caller": [], "selector": [], "shared": []}
+    facts = {"caller": _callers(arrivals), "selector": [], "shared": []}
     for pos, req, reply in arrivals:
         try:
-            item = _collect(pos, req, reply)
+            item = _configuration(pos, req, reply)
         except _INVALID:
             continue
         if item:

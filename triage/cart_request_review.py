@@ -61,7 +61,31 @@ def _classify(status, refs):
     return {"outcome": {200: "http_200", 500: "unresolved_500"}.get(status, "other_http")}
 
 
-def _index(arrivals):
+def _gaps(groups, pages):
+    # Include even an unrecognized or out-of-order error as a reason not to
+    # suggest looking for an entirely absent line. Never turn it into a pair.
+    gaps = []
+    for key, row in groups.items():
+        if row["outcome"] != "unresolved_500":
+            continue
+        refs = row["references"]
+        issued = {r["issued"] for r in refs}
+        errors = sorted(
+            (
+                {**pos, "error_line": page[key][vf._ERROR]}
+                for pos, page, _ in pages
+                if key in page and vf._ERROR in page[key]
+            ),
+            key=lambda r: (r["visible_from"], r["issued"]),
+        )
+        reason = "no_visible_error"
+        if errors:
+            reason = "same_page_unresolved" if any(r["issued"] in issued for r in errors) else "other_page"
+        gaps.append({"state": reason, "completions": refs, "errors": errors})
+    return sorted(gaps, key=lambda row: _order(row["completions"][0]))
+
+
+def _index(arrivals, *, gaps_only=False):
     pages = []
     identities, facts, conflicts = {}, {}, set()
     for pos, req, reply in arrivals:
@@ -72,7 +96,7 @@ def _index(arrivals):
         if not source:
             continue
         text, pod, counts = source
-        page = vf._collect(text, pod, pod, identities, facts, conflicts)
+        page = vf._collect(text, pod, pod, identities, facts, conflicts, check_start=True)
         pages.append((pos, page, counts))
 
     # A successful completion plus a request error for the same ID is
@@ -94,6 +118,8 @@ def _index(arrivals):
         refs = row["references"]
         refs.sort(key=_order)
         row.update(_classify(row["http"], refs))
+    if gaps_only:
+        return _gaps(groups, pages)
     rows.sort(key=lambda r: _order(r["references"][0]))
     occurrences = sum(len(row["references"]) for row in rows)
     return {
@@ -111,5 +137,13 @@ def review(messages):
     """Inspect a prefix only. Empty results never certify the absence of a fault."""
     try:
         return _index(tool_coach._arrivals(messages, latest_only=False))
+    except _INVALID:
+        return None
+
+
+def gaps(messages):
+    """Distinguish missing, separated and unresolved same-page error records."""
+    try:
+        return _index(tool_coach._arrivals(messages, latest_only=False), gaps_only=True)
     except _INVALID:
         return None

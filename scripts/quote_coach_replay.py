@@ -72,7 +72,8 @@ def review(raw):
             )
         for key in _ROLE:
             for item in note[key]:
-                identity = (key, item["issued"], item.get("peer"))
+                # An earlier example from this page may have been vetoed since.
+                identity = (key, item["issued"], item.get("peer"), item.get("completion_line"))
                 item["first_reference"] = identity not in known
                 known.add(identity)
         note["action_changed"] = note["action"] != prior

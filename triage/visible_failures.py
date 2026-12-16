@@ -22,13 +22,15 @@ from triage.trajectory import observation_events
 
 _ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}")
 _DONE, _ERROR = "request complete", "request error"
+_START = "request started"
 _CONTAINER_HEADER = re.compile(
     r"^\s*[-*]?\s*(?:container(?:s|\(s\)|[ _-]+name)?|log\s+source)\s*:", re.IGNORECASE
 )
 _PREFIX = re.compile(r"^\s*[a-z0-9.-]+/[a-z0-9.-]+\s*:", re.IGNORECASE)
 
 
-def _collect(body, pod, target, identities, facts, conflicts):
+def _collect(body, pod, target, identities, facts, conflicts, *, check_start=False):
+    kinds = (_DONE, _ERROR, _START) if check_start else (_DONE, _ERROR)
     page = defaultdict(dict)
     for position, line in enumerate(body.splitlines(), 1):
         line = line.removeprefix(f"{pod}/server: ")
@@ -37,10 +39,10 @@ def _collect(body, pod, target, identities, facts, conflicts):
         try:
             row = parse_object(line)
         except (ValueError, RecursionError):
-            conflicts.update(ambiguous_ids(line))
+            conflicts.update(ambiguous_ids(line, kinds))
             continue
         req, kind = row.get("http.req.id"), row.get("message")
-        if kind not in (_DONE, _ERROR) or not isinstance(req, str) or not _ID.fullmatch(req):
+        if kind not in kinds or not isinstance(req, str) or not _ID.fullmatch(req):
             continue
         identity = target, row.get("session"), row.get("http.req.method"), row.get("http.req.path")
         previous = facts.setdefault((req, kind), row)
@@ -50,10 +52,18 @@ def _collect(body, pod, target, identities, facts, conflicts):
             same = previous is row or json.dumps(previous, sort_keys=True) == json.dumps(row, sort_keys=True)
         except (ValueError, RecursionError):
             same = False
-        if not app_source(row) or identities.setdefault(req, identity) != identity or not same:
+        if (
+            not app_source(row)
+            or any(row.get(k, pod) != pod for k in ("hostname", "pod", "pod_name"))
+            or row.get("namespace", "boutique") != "boutique"
+            or identities.setdefault(req, identity) != identity
+            or not same
+        ):
             conflicts.add(req)
             continue
-        page[req].setdefault(kind, position)
+        # A start can veto conflicting identities but never supply an error or a completion.
+        if kind != _START:
+            page[req].setdefault(kind, position)
     return page
 
 
@@ -132,7 +142,7 @@ def current_page(body, params):
     if not _single_origin(body, params):
         return []
     pod = params["pod_name"]
-    page = _collect(body, pod, pod, {}, facts, conflicts)
+    page = _collect(body, pod, pod, {}, facts, conflicts, check_start=True)
     return _observations(page, facts, conflicts)
 
 
@@ -155,7 +165,9 @@ def _observed_pages(record, trace, *, require_archive=False):
         if event != reported[call - 1]:
             return
         _, shown, _, omitted = counts
-        page = _collect(body, args[call]["pod_name"], event["target"], identities, facts, conflicts)
+        page = _collect(
+            body, args[call]["pod_name"], event["target"], identities, facts, conflicts, check_start=True
+        )
         # Even a visible contradiction on a page without an intact archive
         # can veto a request identity. Never use that archive to fill a gap.
         if require_archive and (
