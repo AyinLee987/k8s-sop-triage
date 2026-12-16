@@ -1,0 +1,284 @@
+"""Exhaustive repairs of small scripted Holmes investigations. No model, cluster or historical requests."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from contextlib import nullcontext
+from itertools import combinations
+from pathlib import Path
+from types import SimpleNamespace
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts import endpoint_controls as controls
+from scripts import endpoint_dispatch_repro as endpoint
+from scripts import log_arguments_repro as upstream
+from scripts import review_pairs
+from triage import holmes_io, tool_evidence, tool_localization, trajectory, turn_replay
+
+# An inner tuple is one assistant decision. Later requests stay in place, even
+# if an earlier edit makes the repeated request unnecessary or inadmissible.
+_SERIAL = (("log_error",), ("query_error",))
+_CASES = {
+    "serial": _SERIAL,
+    "query_first": _SERIAL[::-1],
+    "parallel": (("log_error", "query_error"),),
+    "log_recovered": (*_SERIAL, ("log_ok",)),
+    "query_recovered": (*_SERIAL, ("query_ok",)),
+    "both_recovered": (*_SERIAL, ("log_ok", "query_ok")),
+    "query_only": (("log_ok", "query_error"),),
+    "log_only": (("query_ok", "log_error"),),
+    "clean": (("log_ok", "query_ok"),),
+}
+_FIX = {"log_error": "log_ok", "query_error": "query_ok"}
+_LOG = {
+    "namespace": "boutique",
+    "pod_name": "frontend-synthetic",
+    "limit": 12,
+    "filter": "added",
+    "exclude_filter": "health",
+    "start_time": "2025-01-01T00:00:00Z",
+    "end_time": "2025-01-01T00:01:00Z",
+}
+_LINE = "2025-01-01T00:00:47Z cart item added quantity=1"
+
+
+def _require(ok):
+    if not ok:
+        raise ValueError("unexpected intervention outcome")
+
+
+def _faults(turns):
+    """The schedule supplies the injected error coordinates, without consulting a detector."""
+    number, faults = 0, {}
+    for turn, actions in enumerate(turns, 1):
+        for action in actions:
+            number += 1
+            if action in _FIX:
+                faults[number] = turn
+    return faults
+
+
+def _change(turns, edits):
+    number, result = 0, []
+    for actions in turns:
+        batch = []
+        for action in actions:
+            number += 1
+            batch.append(_FIX[action] if number in edits else action)
+        result.append(tuple(batch))
+    return tuple(result)
+
+
+def _measure(record):
+    trace, found = trajectory.review(record), tool_localization.locate(record)
+    _require(found["state"] == "ready")
+    return tuple(
+        sorted({row["call"] for row in items}) for items in (review_pairs._suspects(trace), found["first"])
+    )
+
+
+def _minimal(trials):
+    winners = [item["edits"] for item in trials if item["complete"]]
+    return [edits for edits in winners if not any(set(other) < set(edits) for other in winners)]
+
+
+def _case(turns, execute):
+    faults = _faults(turns)
+    earliest = min(faults.values(), default=None)
+    labels = [k for k, turn in faults.items() if turn == earliest]
+    trials = []
+    for size in range(len(faults) + 1):
+        for edits in combinations(faults, size):
+            record, outcome = execute(_change(turns, edits))
+            if not edits:
+                original = record
+            _require(set(outcome) == {"log", "query", "blocked", "complete_from"})
+            _require(type(outcome["log"]) is type(outcome["query"]) is bool)
+            blocked = outcome["blocked"]
+            _require(isinstance(blocked, list) and len(set(blocked)) == len(blocked))
+            _require(all(type(n) is int and 1 <= n <= sum(map(len, turns)) for n in blocked))
+            complete, when = outcome["log"] and outcome["query"], outcome["complete_from"]
+            _require((type(when) is int and 2 <= when <= len(turns) + 1) if complete else when is None)
+            trials.append({"edits": list(edits), **outcome, "complete": complete})
+    # Predictions cannot decide which interventions to try, or what counts as a repair.
+    minimal = _minimal(trials)
+    baseline, evidence = _measure(original)
+    return {
+        "label_calls": labels,
+        "baseline_calls": baseline,
+        "evidence_calls": evidence,
+        "trials": trials,
+        "minimal_edits": minimal,
+    }
+
+
+def study(execute):
+    cases = {name: _case(turns, execute) for name, turns in _CASES.items()}
+    faults = [case for case in cases.values() if case["label_calls"]]
+    incomplete = [case for case in cases.values() if not case["trials"][0]["complete"]]
+    trials = [trial for row in cases.values() for trial in row["trials"]]
+    summary = {
+        "cases": len(cases),
+        "trials": len(trials),
+        "with_faults": len(faults),
+        "baseline_first_exact": sum(c["baseline_calls"] == c["label_calls"] for c in faults),
+        "evidence_first_exact": sum(c["evidence_calls"] == c["label_calls"] for c in faults),
+        "already_complete_with_faults": sum(c["trials"][0]["complete"] for c in faults),
+        "incomplete": len(incomplete),
+        "some_edit_sufficient": sum(bool(c["minimal_edits"]) for c in incomplete),
+        "first_group_sufficient": sum(
+            row["complete"] for c in incomplete for row in c["trials"] if row["edits"] == c["label_calls"]
+        ),
+        "refused_repeats": sum(len(row["blocked"]) for row in trials),
+    }
+    return {"summary": summary, "cases": cases}
+
+
+def _log_request(number, action):
+    raw = json.dumps(_LOG)
+    if action == "log_error":
+        raw = raw.replace('"added"', "added")
+    fn = {"name": "fetch_pod_logs", "arguments": raw}
+    return {"id": f"synthetic-{number}", "type": "function", "function": fn}
+
+
+def _send_log(api, request, history):
+    span = SimpleNamespace(start_span=lambda **kw: nullcontext(SimpleNamespace(log=upstream._ignore)))
+    worker = SimpleNamespace(id=request["id"], function=SimpleNamespace(**request["function"]))
+    call = api.invoke(worker, history, trace_span=span)
+    return call.to_llm_message(), call.to_client_dict()
+
+
+def _send_query(api, run, request, history, blocked):
+    executor = api.invoke.__self__.tool_executor
+    get_tool = executor.get_tool_by_name
+    try:
+        return endpoint._send(api, run, request, history, blocked=blocked, replay_mode=None)
+    finally:
+        executor.get_tool_by_name = get_tool
+
+
+def _observe(request, message, client, action, repeated):
+    """Require the actual visible target data. A successful wrapper cannot stand in for it."""
+    fn, result = request["function"], client["result"]
+    _require(request["id"] == message["tool_call_id"] == client["tool_call_id"])
+    _require(fn["name"] == message["name"] == client["tool_name"])
+    if repeated:
+        _require(result["status"] == "error" and result["error"].startswith("Refusing to run this tool call"))
+        _require(result["error"] in message["content"] and not result["data"])
+        return None
+    if action == "log_error":
+        _require(result["status"] == "error" and not result["params"])
+        _require(result["error"] == 'Tool call failed: Missing param "namespace"')
+        _require(result["error"] in message["content"] and not result["data"])
+        return None
+    params = holmes_io.parse_object(fn["arguments"])
+    _require(result["status"] == "success" and holmes_io._same_json(result["params"], params))
+    _require(tool_evidence.result_problem(client, params, message=message) is None)
+    _require(all(entry.get("images") in (None, []) for entry in (result, client, message)))
+    state, body = turn_replay.visible_body(params, message, fn["name"])
+    _require(state == "verified" and body == result["data"])
+    if action == "log_ok":
+        _require(body == _LINE)
+        return "log"
+    data = holmes_io.parse_object(body)
+    if action == "query_error":
+        _require(data["stderr"] and not data["results"] and data["matches_found"] == 0)
+        return None
+    _require(action == "query_ok" and not data["stderr"] and data["matches_found"] == 2)
+    # The backend also checks these results directly, before Holmes serialization.
+    _require(
+        data["results"]
+        == [
+            {"owner": "first", "peers": ["192.0.2.1", "192.0.2.2"]},
+            {"owner": "second", "peers": ["2001:db8::1", "2001:db8::2"]},
+        ]
+    )
+    return "query"
+
+
+def _execute(api, run, turns):
+    messages, archive, blocked = [], [], []
+    evidence, issued = {}, set()
+    for turn, actions in enumerate(turns, 1):
+        requests, replies, pending = [], [], []
+        for action in actions:
+            number = len(archive) + len(requests) + 1
+            repeated = action in issued
+            if action in ("log_error", "log_ok"):
+                request = _log_request(number, action)
+                reply, client = _send_log(api, request, archive)
+            else:
+                _require(action in ("query_error", "query_ok"))
+                expr = endpoint._REPEATED if action == "query_error" else endpoint._CORRECT
+                request = endpoint._request(number, expr)
+                reply, client = _send_query(api, run, request, archive, repeated)
+            if item := _observe(request, reply, client, action, repeated):
+                evidence.setdefault(item, turn + 1)
+            if repeated:
+                blocked.append(number)
+            requests.append(request)
+            replies.append(reply)
+            pending.append(client)
+        # Peers see only earlier turns, and cannot rely on one another's replies.
+        issued.update(actions)
+        messages.extend([endpoint._assistant(*requests), *reversed(replies)])
+        archive.extend(pending)
+    answer = '{"root_causes":[]}'
+    messages.append({"role": "assistant", "content": answer})
+    record = {"messages": messages, "tool_calls": archive, "result": answer, "num_llm_calls": len(turns) + 1}
+    decoded = holmes_io.parse_object(json.dumps(record, allow_nan=False))
+    return decoded, {
+        "log": "log" in evidence,
+        "query": "query" in evidence,
+        "blocked": blocked,
+        "complete_from": max(evidence.values()) if len(evidence) == 2 else None,
+    }
+
+
+def reproduce(source, jq):
+    api = upstream.load(source)
+
+    def fetch(params):
+        # A single fixed synthetic backend page, only for the exact intended query.
+        _require(holmes_io._same_json(params.model_dump(), _LOG))
+        return api.structured_type(status="success", params=params.model_dump(), data=_LINE)
+
+    api.invoke.__self__.tool_executor.get_tool_by_name()._toolset.fetch_pod_logs = fetch
+    with controls._verified_jq(jq) as run:
+        result = study(lambda turns: _execute(api, run, turns))
+    return {
+        "version": 1,
+        "synthetic": True,
+        "model_calls": 0,
+        "holmes_commit": upstream.SHA,
+        "jq_version": controls._VERSION,
+        **result,
+    }
+
+
+def main(argv=None):
+    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    cli.add_argument("--source", type=Path, required=True)
+    cli.add_argument("--jq", type=Path, required=True)
+    cli.add_argument("--out", type=Path, required=True)
+    args = cli.parse_args(argv)
+    if args.out.exists() or args.out.is_symlink():
+        cli.error("choose a new output file")
+    try:
+        report = reproduce(args.source, args.jq)
+        encoded = json.dumps(report, indent=2, allow_nan=False) + "\n"
+        with args.out.open("x", encoding="utf8", newline="\n") as stream:
+            stream.write(encoded)
+    except Exception:  # noqa: BLE001 - upstream errors may contain arguments
+        cli.exit(2, "Cannot verify the pinned tools, synthetic interventions or output file.\n")
+    print(json.dumps(report["summary"]))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

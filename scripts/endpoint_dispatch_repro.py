@@ -111,7 +111,7 @@ def _plan(messages):
     return choices
 
 
-def _send(api, run, request, history, *, blocked=False):
+def _send(api, run, request, history, *, blocked=False, replay_mode=feedback.MODE):
     """The backend double is the only component allowed to invoke jq."""
     expected = holmes_io.parse_object(request["function"]["arguments"])
     invoked = []
@@ -145,7 +145,7 @@ def _send(api, run, request, history, *, blocked=False):
         _require(feedback.KEY not in message["content"])
     else:
         _require(call.result.status.value == "success")
-        state, body = turn_replay.visible_body(expected, message, feedback.TOOL, replay_mode=feedback.MODE)
+        state, body = turn_replay.visible_body(expected, message, feedback.TOOL, replay_mode=replay_mode)
         _require(state == "verified" and body == client["result"]["data"])
     return message, client
 
