@@ -9,6 +9,7 @@ import re
 import sys
 import uuid
 from collections import Counter
+from itertools import combinations
 from pathlib import Path
 from statistics import mean
 
@@ -224,6 +225,8 @@ def prepare(
     key = {"version": 2 if tool_evidence else 1, "questions": questions, "runs": rows}
     if wording:
         key["wording"] = {"version": 1, "explanations": True}
+    if source is not None:
+        key["answers_digest"] = digest(answers)
     batch_id = digest(key)
     ids = list(_codes(rows))
     random.SystemRandom().shuffle(ids)
@@ -392,6 +395,51 @@ def _count(rows, name):
     return {"runs": len(rows), **counts}
 
 
+def _verify_answers(folder, key, batch_id, marks):
+    """Require the same question, answer ID and displayed text, even for an original with no edits."""
+    if not any(value is not None for value in marks.values()):
+        return "no_grades"
+    if "answers_digest" not in key:
+        return "unbound"  # Historical or source-free sheet. Do not claim a check we could not make.
+    reports = read_response(folder / "reports.json")
+    require(set(reports) == {"batch", "answers"} and reports["batch"] == batch_id)
+    answers = reports["answers"]
+    require(isinstance(answers, dict) and answers.keys() == _codes(key["runs"]))
+    require(digest(answers) == key["answers_digest"])
+    return "verified"
+
+
+_PAIRED = {"fixed", "regressed", "kept_pass", "kept_fail"}
+
+
+def _head_to_head(rows, left, right):
+    """Contrast decisions only on runs with three judgments (shared IDs need just one mark)."""
+    coverage = dict.fromkeys(("both", "left_only", "right_only", "neither"), 0)
+    by_original = {key: coverage.copy() for key in ("passed", "failed")}
+
+    def bucket(a, b):
+        return ("both" if b else "left_only") if a else ("right_only" if b else "neither")
+
+    for row in rows.values():
+        a, b = (row["arms"][name]["outcome"] for name in (left, right))
+        pair = bucket(a in _PAIRED, b in _PAIRED)
+        coverage[pair] += 1
+        if pair == "both":
+            group = "passed" if a in ("regressed", "kept_pass") else "failed"
+            passed = ("fixed", "kept_pass")
+            by_original[group][bucket(a in passed, b in passed)] += 1
+    return {"left": left, "right": right, "paired": coverage, "after_pass": by_original}
+
+
+def _matched(rows, names):
+    common = [row for row in rows.values() if all(a["outcome"] in _PAIRED for a in row["arms"].values())]
+    return {
+        "runs": len(rows),
+        "common": {"paired": len(common), "arms": {name: _count(common, name) for name in names}},
+        "comparisons": [_head_to_head(rows, a, b) for a, b in combinations(names, 2)],
+    }
+
+
 def score(folder, grades, out, *, first_errors=None):
     key = read_response(folder / "private.json")
     require(type(key["version"]) is int and key["version"] in (1, 2))
@@ -399,6 +447,7 @@ def score(folder, grades, out, *, first_errors=None):
     rows, batch_id = key["runs"], digest(key)
     marks = _labels(grades, batch_id, "grades", _codes(rows))
     require(all(v is None or type(v) is bool for v in marks.values()))
+    report_check = _verify_answers(folder, key, batch_id, marks)
     labels = _labels(first_errors, batch_id, "first_errors", set(rows))
     location = _location(rows, labels, extended=extended)
     if extended:
@@ -422,9 +471,11 @@ def score(folder, grades, out, *, first_errors=None):
             stats[side + "_question_mean"] = mean(rates) if rates else None
             stats[side + "_all_correct"] = rates.count(1) if rates else None
     summary = {"batch": batch_id, "runs": len(rows), "questions": len(by_question), "complete_questions": complete,
-               "arms": totals, "by_question": by_question}
+               "arms": totals, "by_question": by_question, "report_check": report_check}
+    matched = _matched(rows, names)
     out.mkdir(parents=True, exist_ok=False)
     write(out / "summary.json", summary)
+    write(out / "matched.json", {"batch": batch_id, "report_check": report_check, **matched})
     write(out / "pairs.json", {k: {"source": r["source"], "arms": r["arms"]} for k, r in rows.items()})
     write(out / "localization.json", location)
     if extended:
