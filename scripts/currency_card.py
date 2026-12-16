@@ -16,6 +16,10 @@ from triage import currency_card, holmes_io
 
 
 def collect():
+    return _collect(currency_card.card)
+
+
+def _collect(project):
     files = trajectory_cost.sources(trajectory_cost.DEFAULT)
     if tuple(p.name for p in files) != trajectory_cost.FILES:
         raise ValueError("unexpected cohort")
@@ -23,7 +27,7 @@ def collect():
     for path in files:
         payload = holmes_io.read_payload(path)
         raw = holmes_io.parse_object(payload)
-        if data := currency_card.card(raw):
+        if data := project(raw):
             cards.append(data)
         usage, _ = trajectory_cost.audit(raw)
         screens[path.name] = {"total_tokens": usage["total_tokens"]}
