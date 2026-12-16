@@ -129,24 +129,30 @@ def _linked(raw):
     projection = turn_replay.project(raw, trace)
     if not projection.get("available"):
         raise ValueError("unverified chronology")
-    messages = holmes_io.evidence_history(raw)
-    requests = {r["id"]: r for m in messages if m["role"] == "assistant" for r in m.get("tool_calls") or ()}
-    replies = {m["tool_call_id"]: m for m in messages if m["role"] == "tool"}
     services, slices = [], []
-    for row, pair in query_review._linked_queries(raw, trace):
-        if row["kind"] != "jq" or row["category"] != "nonempty" or not pair:
-            continue
+    for row, pair, valid in _pages(raw, trace, projection):
         params, data = pair
-        call = raw["tool_calls"][row["call"] - 1]
-        cid = call["tool_call_id"]
-        event = projection["events"][row["call"] - 1]
-        valid = event["response"] == "verified" and coach_feedback.bound(requests[cid], replies[cid], call)
         resource = params["kind"].lower()
         if resource == "services" and valid and (view := service_projection.summarize(params, data)):
             services.append((row, {item["service"]: item for item in view["items"]}))
         elif resource == endpoint_retry._RESOURCE:
             slices.append((row, pair if valid else None))
     return services, slices, trace["turns"]
+
+
+def _pages(raw, trace, projection):
+    """Yield private query data and the independent response binding decision."""
+    messages = holmes_io.evidence_history(raw)
+    requests = {r["id"]: r for m in messages if m["role"] == "assistant" for r in m.get("tool_calls") or ()}
+    replies = {m["tool_call_id"]: m for m in messages if m["role"] == "tool"}
+    for row, pair in query_review._linked_queries(raw, trace):
+        if row["kind"] != "jq" or row["category"] != "nonempty" or not pair:
+            continue
+        call = raw["tool_calls"][row["call"] - 1]
+        cid = call["tool_call_id"]
+        event = projection["events"][row["call"] - 1]
+        valid = event["response"] == "verified" and coach_feedback.bound(requests[cid], replies[cid], call)
+        yield row, pair, valid
 
 
 def _inspect(raw, *, with_members):

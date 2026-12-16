@@ -93,6 +93,12 @@ def _allowed_names(params, filtered):
     return allowed, single
 
 
+def _port_columns(ports):
+    jq._require({"port", "targetPort"} <= ports.keys() <= _PORT_KEYS)
+    jq._require(all(path == "." + name for name, path in ports.items()))
+    return ports
+
+
 def _columns(fields):
     ports = None
     for key, path in fields.items():
@@ -101,9 +107,7 @@ def _columns(fields):
                 continue
             part = re.fullmatch(r"\[\.spec\.ports\[\]\??\|(\{.*\})\]", path)
             jq._require(part)
-            ports = jq._fields(part[1], shorthand=True)
-            jq._require({"port", "targetPort"} <= ports.keys() <= _PORT_KEYS)
-            jq._require(all(path == "." + name for name, path in ports.items()))
+            ports = _port_columns(jq._fields(part[1], shorthand=True))
         else:
             jq._require(_FIELDS.get(key) == path)
     return ports
@@ -152,9 +156,14 @@ def assess(params, data):
         rows = jq._rows(shape, data)
     except (RecursionError, ValueError):
         return "ambiguous", None
-    if single and data["total_items_processed"] != 1:
+    return _check_rows(rows, selected, allowed, single, filtered, data["total_items_processed"])
+
+
+def _check_rows(rows, selected, allowed, single, filtered, total):
+    """Validate complete rows only after the request, original keys and source paths were checked."""
+    if single and total != 1:
         return "ambiguous", None
-    if not filtered and len(rows) != data["total_items_processed"]:
+    if not filtered and len(rows) != total:
         return "ambiguous", None
     items = {}
     for row in rows:
