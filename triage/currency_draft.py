@@ -61,7 +61,11 @@ def _bound(raw, trace):
             return None
         if e["service"] == timing._FX and timing._currency_page(body):
             rows = timing._read(body, args, footer, timing._FX)
-            if not rows:
+            # New fields, including a trace or attempt ID on a different
+            # currency page, can change which associations are justified.
+            if not rows or any(
+                set(row.data) != {"hostname", "message", "name", "pid", "severity", "time"} for row in rows
+            ):
                 return None
             pids.update(row.data["pid"] for row in rows)
         needed.remove(n)
