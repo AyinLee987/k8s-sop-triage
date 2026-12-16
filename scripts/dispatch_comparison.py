@@ -12,6 +12,7 @@ from triage import (
     holmes_io,
     log_retry,
     query_arguments,
+    query_outcome,
     query_review,
     tool_evidence,
     turn_replay,
@@ -23,13 +24,13 @@ def _require(ok):
         raise ValueError("cannot reconcile review events")
 
 
-def _freeze(messages):
+def _freeze(messages, *, static_checks=False):
     """No archive or grades. Capture IDs separately for local alignment only."""
     order, notices = [], {}
     for i, msg in enumerate(messages):
         if msg["role"] != "assistant":
             continue
-        decision = dispatch_review.plan(messages[: i + 1])
+        decision = dispatch_review.plan(messages[: i + 1], static_checks=static_checks)
         _require(decision.state in {"ready", "empty"})
         for position, req in enumerate(msg.get("tool_calls") or (), 1):
             order.append((req["id"], decision.turn, position))
@@ -83,10 +84,32 @@ def _check_originals(raw, messages, indices, order, numbers):
             _require(body == saved["data"].replace("\r\n", "\n"))
 
 
-def audit(raw):
+def _outcomes(raw, messages, indices, order, notices):
+    selected = {n: row for n, row in notices.items() if row["category"] == "query_static"}
+    if not selected:
+        return {}
+    requests = {q["id"]: q for m in messages for q in m.get("tool_calls") or ()}
+    replies = {m["tool_call_id"]: m for m in messages if m["role"] == "tool"}
+    results = {}
+    for n, row in selected.items():
+        cid, turn, _ = order[n - 1]
+        _require(row["action"] == "verify" and not row["prior"])
+        outcome = query_outcome.assess(
+            requests[cid],
+            replies[cid],
+            raw["tool_calls"][indices[cid] - 1],
+            issued=n,
+            turn=turn,
+            reason=row["reason"],
+        )
+        results[n] = {"static_reason": row["reason"], "static_outcome": outcome}
+    return results
+
+
+def audit(raw, *, static_checks=False):
     """One row per affected request, regardless of the number of opportunities to intervene."""
     messages = holmes_io.history(raw)
-    order, before = _freeze(messages)
+    order, before = _freeze(messages, static_checks=static_checks)
     usage, ledger = trajectory_cost.audit(raw)
     indices = {call["tool_call_id"]: n for n, call in enumerate(raw["tool_calls"], 1)}
     actual = {row["call"]: row for row in ledger}
@@ -101,6 +124,7 @@ def audit(raw):
         _require(hint["call"] == indices[token] and hint["turn"] == turn and hint["visible_from"] == turn + 1)
         after[n] = hint
     _check_originals(raw, messages, indices, order, before.keys() - after.keys())
+    assessment = _outcomes(raw, messages, indices, order, before)
     rows = []
     for n in sorted(before.keys() | after.keys()):
         cid, turn, position = order[n - 1]
@@ -116,6 +140,7 @@ def audit(raw):
                 "preview": early.get("action") == "preview",
                 "after": late.get("code"),
                 "visible_from": late.get("visible_from"),
+                **assessment.get(n, {}),
                 **{key: recorded[key] for key in ("call", "status", "tokens_once", "exposure")},
             }
         )
@@ -185,18 +210,38 @@ def summarize(runs, labels):
     }
 
 
-def collect():
+def _summarize_static(runs):
+    by_reason = {}
+    outcomes = Counter()
+    for report in runs.values():
+        for row in report["rows"]:
+            if row["before"] == "query_static":
+                reason, result = row["static_reason"], row["static_outcome"]
+                by_reason.setdefault(reason, Counter())[result] += 1
+                outcomes[result] += 1
+    return {
+        "requests": sum(outcomes.values()),
+        "outcomes": dict(sorted(outcomes.items())),
+        "by_reason": {k: dict(sorted(v.items())) for k, v in sorted(by_reason.items())},
+    }
+
+
+def collect(*, static_checks=False):
     expected = trajectory_cost.FILES
     files = trajectory_cost.sources(trajectory_cost.DEFAULT)
     _require(expected and tuple(p.name for p in files) == expected and len(set(expected)) == len(files))
     runs, digests = {}, {}
     for path in files:
         payload = holmes_io.read_payload(path)
-        runs[path.name] = audit(holmes_io.parse_object(payload))
+        raw = holmes_io.parse_object(payload)
+        runs[path.name] = audit(raw, static_checks=True) if static_checks else audit(raw)
         digests[path.name] = sha256(payload).hexdigest()
     # Only now open the grade table, blind key and batch index. Bind them to the bytes just used.
     labels, checks = review_queue_audit.checked_grades(runs, digests, verify_snapshot=True)
-    return {"version": 1, **checks, **summarize(runs, labels), "runs": runs}
+    report = {"version": 1, **checks, **summarize(runs, labels), "runs": runs}
+    if static_checks:
+        report.update(version=2, static_checks=True, static=_summarize_static(runs))
+    return report
 
 
 def render(data):
@@ -217,6 +262,20 @@ def render(data):
             f"{label} {c['requests']:>12} {c['outer_status'].get('success', 0):>11}"
             f" {c['tokens_once']:>17,} {c['exposure']:>17,}"
         )
+    if data.get("static_checks"):
+        static = data["static"]
+        counts = static["outcomes"]
+        rows.append("")
+        rows.append(f"其中有 {static['requests']} 条独立的查询写法提醒。以下只核对这些请求的具体诊断。")
+        for key, text in (
+            ("exact", "报错明确指向所提示的写法"),
+            ("category_only", "仅错误大类相同"),
+            ("untested_address", "地址查询结果为空，无法验证"),
+            ("no_diagnostic", "回包没有报错"),
+            ("different_error", "其他类别的报错"),
+            ("unverified", "无法核实诊断"),
+        ):
+            rows.append(f"{text}有 {counts.get(key, 0)} 条。")
     rows.extend(["", "同一份调查可能有多次提醒。以下按调查核对原盲评。"])
     for key, label in (
         ("before", "发出前有提示"),

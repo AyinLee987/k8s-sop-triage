@@ -203,3 +203,32 @@ python -B -I -S scripts/dispatch_review.py --learn --static-checks --json
 ~~~powershell
 python -m pytest -q tests/test_dispatch_static.py tests/test_dispatch_draft_policy.py tests/test_dispatch_draft_controls.py
 ~~~
+
+## 核实首次查询的具体错误
+
+~~~powershell
+python -B -I -S scripts/dispatch_review.py --learn --static-checks --compare-replies
+python -B -I -S scripts/dispatch_review.py --learn --static-checks --compare-replies --json
+~~~
+
+[对照报告](../scripts/dispatch_comparison.py)先冻结发出前的提示，再用调用 ID 对齐发出记录、可见回复和客户端存档。第 2 版在 `query_static` 对应行上增加 `static_reason` 和 `static_outcome`，汇总见 `static`。其他提示仍按同一次请求对照，不把所有交集都算作已核实的同一处错误。
+
+| 24 份原学习记录 | 默认检查 | 加上查询写法 |
+| --- | ---: | ---: |
+| 发出前有提示 | 22 | 33 |
+| 回包后有提示 | 22 | 22 |
+| 两个时点指向同一个请求 | 10 | 20 |
+| 只有回包后提示 | 12 | 2 |
+| 两个时点合并去重 | 34 | 35 |
+| 发出前有提示的调查 | 11 | 12 |
+| 其中原判未通过的调查 | 5 | 6 |
+
+[具体回包核对](../triage/query_outcome.py)对新增的 11 个请求逐一检查。6 次地址索引报错明确指向字符串上的 ip 属性。Service 和 EndpointSlice 各 1 次报错符合列定义和相应的列下标诊断。2 次字段选择器错误核对了完整的报错格式、资源类型、标签条件和字段值。这 10 次记为 `exact`。另 1 次地址查询返回空列表，记为 `untested_address`。它也留在分母里。
+
+仅工具错误大类吻合记为 `category_only`，例如另一列越界或没有指出具体值的选择器错误。无报错、其他类型错误、无法验证诊断分别记为 `no_diagnostic`、`different_error`、`unverified`。例如无法对上发现 API 版本的地址请求不能确认。身份或归档内容冲突则整份比较停止。
+
+剩余两条只在回包后捕获的提示是容器下标越界和 jq 编译错误。两处时点的检查都开发于这批原记录。20/22 衡量已知回包提示在同一请求上能提前提醒多少，无法估计新题召回率、额外可解的故障数或净成本。成绩只在所有请求核对完成后读取，沿用原判。
+
+~~~powershell
+python -m pytest -q tests/test_dispatch_outcomes.py tests/test_dispatch_comparison.py tests/test_dispatch_comparison_report.py
+~~~

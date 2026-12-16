@@ -158,10 +158,10 @@ def main(argv=None):
     display = render
     try:
         if args.compare_replies:
-            _require(args.learn and args.turn is None and not args.static_checks)
+            _require(args.learn and args.turn is None)
             from scripts import dispatch_comparison
 
-            data = dispatch_comparison.collect()
+            data = dispatch_comparison.collect(static_checks=args.static_checks)
             display = dispatch_comparison.render
         else:
             data = report(args)

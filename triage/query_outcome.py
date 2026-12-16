@@ -1,0 +1,83 @@
+"""Reconcile a frozen query warning with its own reply. Never execute an expression."""
+
+from __future__ import annotations
+
+from triage import (
+    coach_feedback,
+    endpoint_retry,
+    query_preflight,
+    query_review,
+    table_columns,
+    turn_replay,
+)
+
+_CODE = {
+    "address_index": "jq_index",
+    "literal_field_selector": "selector",
+    "service_columns": "columns",
+    "service_label": "columns",
+}
+_RESOURCES = {
+    "pods": "/v1",
+    "services": "/v1",
+    "deployments": "apps/v1",
+    "endpointslices": "discovery.k8s.io/v1",
+}
+
+
+def _explicit_selector(params, body):
+    # Only compare fixed literal cases, including the full selector pair and resource.
+    # A generic BadRequest can also concern a label selector.
+    version = _RESOURCES.get(params["kind"])
+    label = params["label_selector"]
+    if not version or label not in (None, "", "null") or params["field_selector"] != "null":
+        return False
+    resource = params["kind"]
+    diagnostic = (
+        f'Error from server (BadRequest): Unable to find "{version}, Resource={resource}" '
+        f'that match label selector "{label or ""}", field selector "null": '
+        "invalid selector: 'null'; can't understand 'null'"
+    )
+    return body["header"] is None and body["stderr"].removesuffix("\n").removesuffix("\r") == diagnostic
+
+
+def assess(request, reply, client, *, issued, turn, reason):
+    """Only a verified reply with the same scope and precise diagnostic may confirm the risk.
+
+    Misbound inputs invalidate the comparison. An inconclusive but correctly
+    attributed reply stays in the denominator. No arguments or output text leave here.
+    """
+    if reason not in _CODE or query_preflight.risk(request, issued, turn) != reason:
+        raise ValueError("missing original query warning")
+    if not coach_feedback.supports_hint(request, reply, client, mode=coach_feedback.ARGUMENT_MODE):
+        raise ValueError("cannot bind query receipt")
+    fn = request["function"]
+    kind = query_review.TOOLS[fn["name"]]
+    params = query_review._object(fn["arguments"])
+    state, text = turn_replay.visible_body(params, reply, fn["name"])
+    if state != "verified":
+        raise ValueError("cannot bind visible query")
+    data = query_review._object(text)
+    category = query_review._classify(kind, params, data)
+    if category in ("unknown", "other_stderr", "kind"):
+        return "unverified"
+    if reason == "address_index":
+        entry = endpoint_retry._request(request, issued, turn)
+        observed = endpoint_retry._observation(entry, reply, turn + 1)
+        if observed["category"] == "unverified" or observed.get("inconsistent"):
+            return "unverified"
+        if observed.get("issue") == "untested_address":
+            return "untested_address"
+        if observed.get("issue") == reason:
+            return "exact"
+    elif category == "columns" and reason in ("service_columns", "service_label"):
+        plan = table_columns._plan(params, data)
+        if plan and plan[0] == reason:
+            return "exact"
+    elif category == "selector" and reason == "literal_field_selector" and _explicit_selector(params, data):
+        return "exact"
+    if category == _CODE[reason]:
+        return "category_only"
+    if category in ("empty", "nonempty"):
+        return "no_diagnostic"
+    return "different_error"
