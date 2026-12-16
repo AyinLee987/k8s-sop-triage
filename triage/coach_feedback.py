@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from copy import deepcopy
-from functools import wraps
+from functools import partial, wraps
 
 from triage import (
     holmes_io,
@@ -334,14 +334,17 @@ def adapt(invoke, result_type, *, mode=MODE):
     return run
 
 
-def install(dispatcher, result_type):
+def install(dispatcher, result_type, *, mode=MODE):
     from triage import feedback_adapter
 
-    feedback_adapter.install(dispatcher, result_type, adapt)
+    _require(mode in MODES)
+    feedback_adapter.install(dispatcher, result_type, partial(adapt, mode=mode))
 
 
-def _samples():
+def _samples(*, mode=MODE):
     from triage import endpoint_feedback
+
+    _require(mode in MODES)
 
     args = (
         '{"namespace":"boutique","pod_name":"frontend-synthetic","limit":10,'
@@ -377,20 +380,58 @@ def _samples():
         {"status": "success", "params": params, "data": data, "return_code": 0},
     )
 
+    if mode == ARGUMENT_MODE:
+        # Invalid JSON reaches this serializer as empty parameters, with no echo.
+        scope = dict.fromkeys(("namespace", "field_selector", "label_selector"))
+        for name, field, value, projection, data in (
+            (
+                "kubernetes_tabular_query",
+                "filter_pattern",
+                "Pending|Failed",
+                {"columns": "NAME:.metadata.name,PHASE:.status.phase"},
+                {
+                    "scope": scope,
+                    "count": 0,
+                    "header": None,
+                    "rows": [],
+                    "stderr": 'error: the server doesn\'t have a resource type ""',
+                },
+            ),
+            (
+                "kubernetes_jq_query",
+                "label_selector",
+                "tier=demo",
+                {"jq_expr": ".items[].metadata.name"},
+                {
+                    "scope": None,
+                    "total_items_processed": 0,
+                    "matches_found": 0,
+                    "results": [],
+                    "stderr": "Unable to find resource kind",
+                },
+            ),
+        ):
+            args = json.dumps({**scope, "kind": "pods", "namespace": "boutique", **projection, field: value})
+            yield (
+                name,
+                args.replace(json.dumps(value), value),
+                {"status": "success", "params": {}, "data": {**data, "notes": []}, "return_code": 0},
+            )
 
-def check_loaded(result_type, structured_type):
+
+def check_loaded(result_type, structured_type, *, mode=MODE):
     """Verify all three message formats without initializing any backend or reading a transcript."""
     from types import SimpleNamespace
 
-    for name, args, result in _samples():
+    for name, args, result in _samples(mode=mode):
         worker = SimpleNamespace(id="local-check", function=SimpleNamespace(name=name, arguments=args))
         call = result_type(
             tool_name=name, tool_call_id=worker.id, result=structured_type(**result), description=""
         )
         before, client = deepcopy(call.to_llm_message()), deepcopy(call.to_client_dict())
-        annotated = adapt(lambda *_, saved=call: saved, result_type)(None, worker)
+        annotated = adapt(lambda *_, saved=call: saved, result_type, mode=mode)(None, worker)
         message = annotated.to_llm_message()
-        restored, changed = visible(_request(worker), message)
+        restored, changed = visible(_request(worker, mode=mode), message, mode=mode)
         _require(changed and restored == before and message == annotated.to_llm_message(supports_vision=False))
         _require(
             annotated.to_client_dict() == client == call.to_client_dict() and call.to_llm_message() == before

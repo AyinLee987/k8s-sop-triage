@@ -7,6 +7,7 @@ import json
 import sys
 from contextlib import nullcontext
 from copy import deepcopy
+from functools import partial
 from itertools import count
 from pathlib import Path
 from types import SimpleNamespace
@@ -41,7 +42,7 @@ def _worker(req):
     return SimpleNamespace(id=req["id"], function=SimpleNamespace(**req["function"]))
 
 
-def _existing(request, call):
+def _existing(request, call, *, mode=feedback.MODE):
     """Return the previously recorded result. No tool executor exists on this path."""
     invocations = []
     worker = _worker(request)
@@ -53,7 +54,7 @@ def _existing(request, call):
         invocations.append(True)
         return call
 
-    alternative = feedback.adapt(supplied, type(call))(None, worker)
+    alternative = feedback.adapt(supplied, type(call), mode=mode)(None, worker)
     shown = alternative.to_llm_message()
     _require(shown == alternative.to_llm_message(supports_vision=False))
     _require(
@@ -68,13 +69,14 @@ def _existing(request, call):
     return shown
 
 
-def _cases():
+def _cases(*, mode=feedback.MODE):
+    _require(mode in feedback.MODES)
     for defect, _, text in upstream._cases():
         actions = [text, text]
         if defect == "unquoted":
             actions.append(log_arguments.diagnose(text).quoted)
         yield "fetch_pod_logs", actions, None, defect != "empty_object"
-    for name, text, result in feedback._samples():
+    for name, text, result in feedback._samples(mode=mode):
         if name != "fetch_pod_logs":
             yield name, [text, text], result, True
 
@@ -124,19 +126,19 @@ def _run(api, name, actions, response):
         session.tool_executor.get_tool_by_name = original
 
 
-def _synthetic(source):
+def _synthetic(source, *, mode=feedback.MODE):
     plain, trial = _dispatcher(source), _dispatcher(source)
-    feedback.check_loaded(trial.result_type, trial.structured_type)
+    feedback.check_loaded(trial.result_type, trial.structured_type, mode=mode)
     dispatcher = type(trial.invoke.__self__)
-    feedback.install(dispatcher, trial.result_type)
+    feedback.install(dispatcher, trial.result_type, mode=mode)
     try:
-        feedback.install(dispatcher, trial.result_type)
+        feedback.install(dispatcher, trial.result_type, mode=mode)
     except ValueError:
         pass
     else:
         raise ValueError("duplicate adapter")
     sent = groups = repeats = notes = log_reads = query_reads = 0
-    for name, actions, response, needs_hint in _cases():
+    for name, actions, response, needs_hint in _cases(mode=mode):
         baseline = _run(plain, name, actions, response)
         alternative = _run(trial, name, actions, response)
         for i, ((request, before, client), (other, shown, actual)) in enumerate(
@@ -147,17 +149,18 @@ def _synthetic(source):
             _require(
                 request == other and json.dumps(client, allow_nan=False) == json.dumps(actual, allow_nan=False)
             )
-            clean, tagged = feedback.visible(request, shown)
+            clean, tagged = feedback.visible(request, shown, mode=mode)
             _require(holmes_io._same_json(clean, before) and tagged == (needs_hint and i == 0))
             if tagged:
-                _require(feedback.bound(request, clean, actual))
+                _require(feedback.supports_hint(request, clean, actual, mode=mode))
                 notes += 1
             sent += 1
             repeats += int(i == 1)
         groups += 1
         log_reads += int(len(actions) == 3)
         query_reads += int(bool(response))
-    _require((groups, sent, repeats, notes, log_reads, query_reads) == (9, 22, 9, 8, 4, 2))
+    expected = (11, 26, 11, 10, 4, 4) if mode == feedback.ARGUMENT_MODE else (9, 22, 9, 8, 4, 2)
+    _require((groups, sent, repeats, notes, log_reads, query_reads) == expected)
     return {
         "cases": groups,
         "requests_per_arm": sent,
@@ -168,13 +171,13 @@ def _synthetic(source):
     }
 
 
-def reproduce(source):
-    synthetic = _synthetic(source)
-    comparison = replay.reproduce(source, render=_existing)
+def reproduce(source, *, mode=feedback.MODE):
+    synthetic = _synthetic(source, mode=mode)
+    comparison = replay.reproduce(source, render=partial(_existing, mode=mode), mode=mode)
     return {
         "version": 1,
         "sha": upstream.SHA,
-        "mode": feedback.MODE,
+        "mode": mode,
         "model_calls": 0,
         "synthetic": synthetic,
         "archived_serialization": comparison["summary"],
@@ -201,7 +204,7 @@ def _archive(steps):
     return data
 
 
-def receipts(source):
+def receipts(source, *, mode=feedback.MODE):
     """Test the full receipt separately from the reachability-only backend in the dispatcher comparison."""
     from triage import coach_experiment, grading_feedback
 
@@ -209,31 +212,33 @@ def receipts(source):
     plain = _dispatcher(source, with_log_line=True)
     empty = _dispatcher(source)
     for api in (active, empty):
-        feedback.check_loaded(api.result_type, api.structured_type)
-        feedback.install(type(api.invoke.__self__), api.result_type)
+        feedback.check_loaded(api.result_type, api.structured_type, mode=mode)
+        feedback.install(type(api.invoke.__self__), api.result_type, mode=mode)
     runs = calls = hints = rejected = 0
-    mode = {coach_experiment.MODE: feedback.MODE}
-    for name, actions, response, expected in _cases():
+    assignment = {coach_experiment.MODE: mode}
+    for name, actions, response, expected in _cases(mode=mode):
         baseline = _archive(_run(plain, name, actions, response))
-        alternative = _archive(_run(active, name, actions, response)) | mode
+        alternative = _archive(_run(active, name, actions, response)) | assignment
         _require(not grading_feedback.verified_assignment(baseline))
         _require(
-            grading_feedback.verified_assignment(alternative) == {**mode, coach_experiment.COUNT: int(expected)}
+            grading_feedback.verified_assignment(alternative)
+            == {**assignment, coach_experiment.COUNT: int(expected)}
         )
         _require(holmes_io._same_json(baseline["tool_calls"], alternative["tool_calls"]))
         _require(holmes_io._same_json(baseline["messages"], holmes_io.evidence_history(alternative)))
         if len(actions) == 3:
-            missing = _archive(_run(empty, name, actions, response)) | mode
-            _require(coach_experiment.check(missing, feedback.MODE) == ("invalid_coach_feedback", None))
+            missing = _archive(_run(empty, name, actions, response)) | assignment
+            _require(coach_experiment.check(missing, mode) == ("invalid_coach_feedback", None))
             rejected += 1
         runs += 1
         calls += len(actions)
         hints += int(expected)
-    _require((runs, calls, hints, rejected) == (9, 22, 8, 4))
+    totals = (11, 26, 10, 4) if mode == feedback.ARGUMENT_MODE else (9, 22, 8, 4)
+    _require((runs, calls, hints, rejected) == totals)
     return {
         "version": 1,
         "sha": upstream.SHA,
-        "mode": feedback.MODE,
+        "mode": mode,
         "model_calls": 0,
         "synthetic": {
             "runs_per_arm": runs,
@@ -251,12 +256,14 @@ def main(argv=None):
     cli.add_argument(
         "--receipts-only", action="store_true", help="verify synthetic receipts without any FL files"
     )
+    cli.add_argument("--query-arguments", action="store_true", help="install the v2 query hint adapter")
     cli.add_argument("--out", required=True, type=Path)
     args = cli.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         cli.error("choose a new output file")
     try:
-        result = receipts(args.source) if args.receipts_only else reproduce(args.source)
+        run = receipts if args.receipts_only else reproduce
+        result = run(args.source, mode=feedback.ARGUMENT_MODE) if args.query_arguments else run(args.source)
         data = json.dumps(result, indent=2, allow_nan=False) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as stream:
             stream.write(data)
