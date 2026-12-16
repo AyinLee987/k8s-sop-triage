@@ -5,6 +5,7 @@ import sys
 from collections import Counter
 
 import pytest
+import test_v4_inputs as inputs
 
 from triage.lifecycle import REPO
 
@@ -36,14 +37,19 @@ def test_each_scenarios_repeats_alternate_between_the_clusters():
 def fake_run_one(calls):
     def run(sc_id, out, *args, **kwargs):
         calls.append(sc_id)
-        out.write_text('{"result":"synthetic"}', encoding="utf-8")
-        return {"scenario": sc_id, "noise": [], "exit": 0, "wall_s": 1, "answer_file": str(out), "answer": "",
+        receipt = {"v4_input_sha256": kwargs["v4_input_sha256"]}
+        out.write_text(json.dumps({"result": "synthetic", **receipt}), encoding="utf-8")
+        return {**receipt, "scenario": sc_id, "noise": [], "exit": 0, "wall_s": 1, "answer_file": str(out), "answer": "",
                 "total_tokens": 10, "num_llm_calls": 1, "tool_calls": 0, "skills_fetched": []}
     return run
 
 
 def run_batch(hb, monkeypatch, tmp_path, cluster, *extra):
+    inputs.write_inputs(tmp_path, network_ids=(), noise=False)
+    scenarios = [inputs.case(sid, network=False, answer={}) for sid in ("FV01", "FL01")]
     monkeypatch.setattr(hb, "REPO", tmp_path)
+    monkeypatch.setattr(hb, "load_scenarios", lambda **_: scenarios)
+    monkeypatch.setattr(hb.experiment_identity, "model_name", lambda _: "synthetic")
     monkeypatch.setenv("ADMIN_CONTEXT", f"kind-{cluster}")
     calls = []
     monkeypatch.setattr(hb, "run_one", fake_run_one(calls))

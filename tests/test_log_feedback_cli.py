@@ -8,10 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 import test_holmes_io
+import test_v4_inputs
 
 from scripts import holmes_batch as batch
 from scripts import holmes_pilot as pilot
-from triage import log_feedback, log_precision
+from triage import lifecycle, log_feedback, log_precision
 
 stub_pilot = test_holmes_io.stub_pilot
 FEEDBACK = "--log-feedback"
@@ -20,6 +21,9 @@ WINDOW = "--log-window-ms"
 
 @pytest.fixture
 def experiment(stub_pilot, tmp_path, monkeypatch):
+    test_v4_inputs.write_inputs(tmp_path, network_ids=(), noise=False)
+    monkeypatch.setattr(lifecycle, "REPO", tmp_path)
+    monkeypatch.setattr(lifecycle, "AMBIENT_MANIFEST", tmp_path / test_v4_inputs.AMBIENT)
     history = SimpleNamespace(
         preflight=[],
         pilots=[],

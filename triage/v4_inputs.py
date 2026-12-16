@@ -12,7 +12,13 @@ from hashlib import sha256
 from pathlib import Path
 
 from triage import experiment_identity, grading
-from triage.boutique import AMBIENT_FILE, BASELINE_FILE, NOISE_CONFIG, NOISE_WORKLOADS
+from triage.boutique import (
+    AMBIENT_FILE,
+    BASELINE_FILE,
+    NOISE_CONFIG,
+    NOISE_WORKLOADS,
+    choose_noise,
+)
 
 PLAN = "v4_inputs_v1"
 RECEIPT = "v4_input_sha256"
@@ -188,3 +194,35 @@ def matches(record, expected):
     if expected is None:
         return RECEIPT not in record
     return valid_digest(expected) and record.get(RECEIPT) == expected
+
+
+def registered(plan):
+    """Read the stored selection without consulting a possibly changed local catalog."""
+    if PLAN not in plan:
+        return None
+    binding = plan[PLAN]
+    validate(binding)
+    ids, mode = plan.get("ids"), plan.get("noise")
+    _require(isinstance(ids, list) and all(isinstance(sid, str) for sid in ids))
+    _require(binding["cases"].keys() <= set(ids) and isinstance(mode, str))
+    names = [row["id"] for row in binding["noise"]]
+    if mode == "random":
+        _require(bool(names))
+    else:
+        _require(names == ([] if mode in ("", "none") else mode.split(",")))
+    return binding
+
+
+def check_row(binding, mode, row):
+    """Reproduce each ordered draw, including failed attempts. Never trust a row to pick its own subset."""
+    sid = row["scenario"]
+    expected = None
+    if binding is not None and sid in binding["cases"]:
+        repeat = row["repeat"]
+        _require(type(repeat) is int and repeat >= 1)
+        draw = choose_noise(mode, sid, repeat, binding["noise"], boutique=True)
+        _require(row.get("noise") == draw)
+        if not row.get("error"):
+            expected = job(binding, sid, draw)
+    _require(matches(row, expected))
+    return expected

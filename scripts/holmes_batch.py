@@ -44,6 +44,7 @@ from triage import (
     prompt_frame,
     scenario_selection,
     traffic_scope,
+    v4_batch,
     v4_inputs,
 )
 from triage.batch_journal import Journal
@@ -67,7 +68,7 @@ def _blame_keywords(noises):
     return tuple(words)
 
 
-def _noise_draws(mode, plan, all_sc, journal, existing, staged):
+def _noise_draws(mode, plan, all_sc, journal, existing, staged, inputs):
     """Resolve the entire batch before any reservation, including jobs on other shards."""
     enabled = mode not in ("", "none")
     has_boutique = enabled and any(all_sc[sid].get("app") == "boutique" for sid, _ in plan)
@@ -80,10 +81,7 @@ def _noise_draws(mode, plan, all_sc, journal, existing, staged):
     # Never silently resample a historical three-candidate draw from a smaller population.
     legacy = (recorded and field not in previous) or (not recorded and bool(existing))
     revision = {field: boutique_noise.VERSION} if has_boutique and not legacy else {}
-    try:
-        catalog = load_noises() if enabled else []
-    except ValueError as exc:
-        sys.exit(str(exc))
+    catalog = inputs.catalog
     rows = existing + staged
     if any(not isinstance(r.get("scenario"), str) or type(r.get("repeat")) is not int for r in rows):
         sys.exit("invalid batch result identity")
@@ -95,7 +93,10 @@ def _noise_draws(mode, plan, all_sc, journal, existing, staged):
             continue
         boutique = all_sc[sid].get("app") == "boutique"
         try:
-            names = boutique_noise.choose(mode, sid, rep, catalog, boutique=boutique and not legacy)
+            candidates = catalog
+            if inputs.blocked and inputs.binding and sid in inputs.binding["cases"]:
+                candidates = inputs.binding["noise"]
+            names = boutique_noise.choose(mode, sid, rep, candidates, boutique=boutique and not legacy)
         except ValueError as exc:
             sys.exit(str(exc))
         # A completed, staged answer still needs publishing even if another historical
@@ -112,7 +113,7 @@ def _noise_draws(mode, plan, all_sc, journal, existing, staged):
     by_id = {n["id"]: n for n in catalog}
     try:
         keywords = {job: _blame_keywords(by_id[name] for name in names)
-                    for job, names in selected.items() if names is not None and job not in done}
+                    for job, names in selected.items() if not inputs.blocked and names is not None and job not in done}
     except ValueError as exc:
         sys.exit(str(exc))
     return revision, selected, keywords
@@ -749,6 +750,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             or (not journal.manifest.exists() and bool(existing))
         )
         versions = {} if old_bare else bare_versions
+        inputs = v4_batch.prepare(REPO, ids, all_sc, args.noise, load_noises, old_plan, bool(existing))
         staged_rows = []
         for staged in journal.directory.glob("ready-*.json"):
             staged_row = holmes_io.read_response(staged).get("row")
@@ -762,6 +764,8 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
                     saved = holmes_io.read_response(answer)
                     if not prompt_frame.matches(saved, versions.get(staged_row["scenario"])):
                         sys.exit("inconsistent pending bare prompt. Restore the original batch")
+                    if not v4_inputs.matches(saved, staged_row.get(v4_inputs.RECEIPT)):
+                        sys.exit("inconsistent pending V4 inputs. Restore the original batch")
                     for label, policy in _COUNTED.values():
                         error, count = policy.check(saved, modes.get(policy.MODE))
                         if error or count != staged_row.get(policy.COUNT):
@@ -771,7 +775,16 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         settings.update(ids=ids, shards=shards, **fingerprints,
                         log_window_mode=log_precision.MODE if args.log_window_ms else "upstream")
         settings.update(monitor_plan(ids, all_sc))
-        noise_revision, draws, keywords = _noise_draws(args.noise, plan, all_sc, journal, existing, staged_rows)
+        if inputs.binding is not None:
+            settings[v4_inputs.PLAN] = inputs.binding
+        try:
+            for row in existing + staged_rows:
+                v4_inputs.check_row(inputs.binding, args.noise, row)
+        except (KeyError, TypeError, ValueError):
+            sys.exit("inconsistent V4 input receipt. Restore the original batch")
+        noise_revision, draws, keywords = _noise_draws(
+            args.noise, plan, all_sc, journal, existing, staged_rows, inputs
+        )
         if versions:
             settings[prompt_frame.PLAN] = versions
         if any(not prompt_frame.check_row(row, versions) for row in existing + staged_rows):
@@ -802,9 +815,9 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
                 _check_adoption(journal, row, all_sc[row["scenario"]])
         # Restore already-paid staged answers, but never mix new bare prompts into a historical
         # plan which used a production preface for the same --frame none setting.
-        blocked = None in draws.values() or old_bare
+        blocked = None in draws.values() or old_bare or bool(inputs.blocked)
         reason = ("historical frame=none used a production preface. Choose a new tag" if old_bare
-                  else "original noise draw is incompatible with Boutique. Choose a new tag")
+                  else inputs.blocked or "original noise draw is incompatible with Boutique. Choose a new tag")
         if blocked and args.accept_legacy:
             sys.exit(reason)
         if not journal.configure(settings, existing, None if blocked else args.max_starts,
@@ -814,7 +827,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             print("Historical summary only. Legacy results have not been verified.")
             print(summarise(existing, ids))
             if mine - {(row["scenario"], row["repeat"]) for row in existing if not row.get("error")}:
-                sys.exit("review historical results before resuming with --accept-legacy")
+                sys.exit(reason if blocked else "review historical results before resuming with --accept-legacy")
             return 0
         runs = journal.publish(shard, mine, read_runs(runs_file), runs_file)
         done = {(r["scenario"], r["repeat"]) for r in existing + runs if not r.get("error")}
@@ -823,7 +836,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         else:
             write_atomic(out_dir / "summary.md", summarise(runs, ids, journal=journal))
     if blocked:
-        if old_bare and not (set(plan) - done):
+        if (old_bare or inputs.blocked) and not (set(plan) - done):
             print(reason, file=sys.stderr)
             return 0
         sys.exit(reason)
@@ -843,6 +856,8 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             sys.exit("unaccounted answer file; inspect it before another paid run")
         if experiment_identity.identity(REPO, args.skills, model) != fingerprints:
             sys.exit("custom skills changed during the batch; review before continuing")
+        inputs.before_start(REPO, ids, args.noise, load_scenarios, load_noises)
+        input_digest = v4_inputs.job(inputs.binding, sc_id, noise_ids)
         with journal.publishing():
             ticket = journal.reserve(key, cluster, args.retry_failed, previously_failed=prior is not None)
             # Preserve the reservation even if this pilot never writes a result.
@@ -852,6 +867,8 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         attempt = journal.directory / "attempts" / ticket / target.name
         attempt.parent.mkdir(parents=True)
         extra = {"bare_version": versions[sc_id]} if sc_id in versions else {}
+        if input_digest is not None:
+            extra["v4_input_sha256"] = input_digest
         rec = run_one(sc_id, attempt, args.max_steps, noise_ids, args.skills, args.frame, args.metrics,
                       args.prompt, allow_test=args.finalize, clock_basis=expected_clock(all_sc[sc_id]),
                       **extra, **pilot_options)
