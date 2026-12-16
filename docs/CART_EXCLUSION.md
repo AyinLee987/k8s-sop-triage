@@ -44,3 +44,38 @@ python -B -I -S scripts/cart_exclusion_review.py --out .\cart-exclusion-rows.jso
 python -B -m scripts.cart_exclusion_repro --source $HolmesSource --out .\cart-exclusion.json
 python -m pytest -q tests/test_cart_exclusion.py tests/test_cart_exclusion_guards.py tests/test_cart_exclusion_repro.py tests/test_log_funnel.py
 ~~~
+
+## 只改一个排除词，能保住旧证据吗
+
+第 25 轮看到查询参数时，只能提示裸词 `ping` 会命中 `shipping`。第 26 轮拿到 #45 的回复后，才有依据考虑把这个分支改为 `\bping\b`。按正则的单词边界匹配，`/ping` 仍然命中，`shipping` 不再命中。其他排除分支、包含条件、目标、时间和显示上限一律不改。这比只认探活路径更接近原查询，但仍可能匹配到业务描述里的独立单词。
+
+[预览规则](../triage/cart_exclusion_retry.py)只在核实的单一前端回包上工作，要求可见的购物车 500 缺少配对错误，且排除阶段确实删了行。还要同时核对以下条件。
+
+- 排除式里有且只有一个独立分支是 `ping`，其他分支不会必然遮挡两种固定错误前缀中的任一种。新排除式仍在长度上限内。
+- 没有包含条件，或存在**同一个**顶层字面量分支，能匹配两种报错都会带的固定文本。只允许少数能静态解析的表达式。括号里的备选词、数字类和点号通配符不当作正向依据。不能验证时只提示复核。
+- 时间窗两端固定。旧批次在显示截断前剩余的行数，加上排除阶段删掉的行数，不能超过原显示上限。窗口外也可能有被排除的行，这个和是保守上界。
+
+对 #45 来说，上界为 30 + 9 = 39，小于上限 60。固定同一批次重新过滤时，缩窄这一个分支不会剔除任何原本通过的行，也不会因新增行触发截断。重新采集会改变输入，**这个保证不能跨批次使用**。完整学习集只在此处满足预览条件。没有运行历史查询，也没有保存原参数或修改后的请求。
+
+### 上限只差一行的反例
+
+[八组合成对照](../scripts/cart_exclusion_retry_repro.py)使用锁定版 Holmes 对相同解析对象重新过滤。表里最后两组的原始行相同，显示上限不同。用旧行的对象身份核对保留情况，并重新验证每笔错误的配对关系。
+
+| 固定输入 | 上限 | 规则 | 假设执行收窄后的实际结果 |
+| --- | ---: | --- | --- |
+| 报价失败 | 60 | 预览 | 新增 9 行，配到 9 笔 GetQuote |
+| 报价后的运费换汇失败 | 60 | 预览 | 新增 9 行，配到 9 笔 Convert |
+| 被排除的只有探活 | 60 | 预览 | 没有新增行 |
+| 报价错误描述还含独立的 ping | 60 | 预览 | 仍受该分支影响 |
+| 报价错误描述含 unhealthy | 60 | 预览 | 仍受原来的 health 分支影响 |
+| 读取购物车失败 | 60 | 不提示 | 原本可见的 9 对保持不变 |
+| 旧 GetCart 错误在 9 笔报价失败之前 | 39 | 预览 | 找回 9 对，旧 GetCart 错误和完成行都在 |
+| 同上 | 38 | 只复核 | 强制修改会挤掉最早的 GetCart 错误行，剩下无法配对的完成行 |
+
+前五组在原条件下的正文和页脚逐字节相同，无法预知收窄后会查到哪一类证据。六个允许预览的对照共新增 27 行，旧行没有被挤掉。实验专门构造了成败情形，不能用作自然调查的成功率。
+
+~~~powershell
+python -B -I -S scripts/cart_exclusion_review.py --retry --out .\cart-retry-rows.json
+python -B -m scripts.cart_exclusion_retry_repro --source $HolmesSource --out .\cart-retry.json
+python -m pytest -q tests/test_cart_exclusion_retry.py tests/test_cart_exclusion_retry_guards.py tests/test_cart_exclusion_retry_repro.py
+~~~

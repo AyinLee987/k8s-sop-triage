@@ -23,7 +23,7 @@ from triage import (
 )
 
 
-def audit(raw):
+def audit(raw, *, include_retry=False):
     trace = trajectory.review(raw)
     projection = turn_replay.project(raw, trace)
     args, conflicts = {}, {}
@@ -61,20 +61,25 @@ def audit(raw):
             continue
         if observed := cart_exclusion.reply(args[i], body + footer):
             hits[i]["reply"] = observed
+            if include_retry:
+                from triage import cart_exclusion_retry
+
+                if plan := cart_exclusion_retry.plan(args[i], body + footer):
+                    hits[i]["retry"] = plan
     return states, list(hits.values())
 
 
-def reproduce():
+def reproduce(*, include_retry=False):
     paths = trajectory_cost.sources(trajectory_cost.DEFAULT)
     if tuple(p.name for p in paths) != trajectory_cost.FILES:
         raise ValueError("expected full FL set")
     states, results = Counter(), []
     for p in paths:
-        counts, rows = audit(holmes_io.read_response(p))
+        counts, rows = audit(holmes_io.read_response(p), include_retry=include_retry)
         states.update(counts)
         results.extend({"run": p.stem, **r} for r in rows)
-    return {
-        "version": 1,
+    report = {
+        "version": 2 if include_retry else 1,
         "summary": {
             "runs": len(paths),
             "scoped_frontend_calls": sum(states.values()),
@@ -86,16 +91,24 @@ def reproduce():
         },
         "observations": results,
     }
+    if include_retry:
+        report["summary"]["after_reply"] = dict(
+            sorted(Counter(row["retry"]["action"] for row in results if "retry" in row).items())
+        )
+    return report
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--retry", action="store_true", help="check a narrower exclusion without running a query"
+    )
     args = parser.parse_args(argv)
     try:
         if args.out.exists() or args.out.is_symlink():
             parser.error("choose an unused filename")
-        report = reproduce()
+        report = reproduce(include_retry=True) if args.retry else reproduce()
         with args.out.open("x", encoding="utf8", newline="\n") as stream:
             stream.write(json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2) + "\n")
     except (OSError, TypeError, KeyError, ValueError, RecursionError):

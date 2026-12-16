@@ -107,7 +107,7 @@ def _render(api, original, args):
     _require(holmes_io._same_json(params.model_dump(), args))
     shown, count, fallback, other, removed, excluded = api.filter_logs(list(original), params)
     _require(not fallback and not other and removed == _NOISE and len(original) == _NOISE + 39)
-    _require(count == len(shown) == 39 - excluded)
+    _require(count == 39 - excluded and len(shown) == min(count, args["limit"]))
     body = api.format_logs(logs=shown, display_container_name=False)
     with patch.dict(api.add_metadata.__globals__, datetime=Clock):
         metadata = api.add_metadata(
