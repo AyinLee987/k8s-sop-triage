@@ -6,7 +6,7 @@ and triage.grader.
 """
 from __future__ import annotations
 
-import json
+import math
 import re
 import time
 from dataclasses import dataclass, field
@@ -285,7 +285,10 @@ class Lifecycle:
                           "go-template={{range $k, $v := .data}}{{$k}} {{end}}"], 20)
         if not keys.ok or set(keys.stdout.split()) != {"password", "redis-auth.conf"}:
             problems.append("secret redis-auth keys differ from baseline (password, redis-auth.conf)")
-        if self._endpoints_ready("api") < 2:
+        endpoint_count = self._endpoints_ready("api")
+        if endpoint_count is None:
+            problems.append("cannot confirm service api endpoints")
+        elif endpoint_count < 2:
             problems.append("service api has fewer than 2 ready endpoints")
         if self._run(["get", "namespace", "rec-feature"], 20).ok:
             problems.append("namespace rec-feature still exists")
@@ -302,6 +305,8 @@ class Lifecycle:
             return res.ok and res.stdout.strip() == str(check["value"]), f"{check['resource']} {check['path']}={res.stdout.strip()!r}"
         if kind == "service_endpoints_empty":
             n = self._endpoints_ready(check["service"], ns)
+            if n is None:
+                return False, "cannot determine endpoint readiness"
             return n == 0, f"service {check['service']} ready endpoints={n}"
         if kind == "http_probe":
             # GET through the API server's service proxy (no port-forward needed). expect: ok | fail;
@@ -319,7 +324,14 @@ class Lifecycle:
                     break
             res, took = last, sorted(times)[len(times) // 2]
             if check.get("expect", "ok") == "fail":
-                return (not res.ok) and not res.timed_out, f"GET {check.get('path', '/')} ok={res.ok} {res.stderr.strip()[:120]}"
+                # A client, transport or authorization failure does not demonstrate this symptom.
+                lines = res.stderr.strip().splitlines()
+                match = re.fullmatch(r"Error from server \((InternalError|ServiceUnavailable)\)(?:: .*)?",
+                                     lines[-1] if lines else "")
+                observed = (not res.ok and not res.timed_out and res.code == 1 and match is not None
+                            and all(line.startswith("Warning: ") for line in lines[:-1]))
+                reason = match[1] if observed else "unconfirmed"
+                return observed, f"GET {check.get('path', '/')} service proxy failure={reason}"
             ok = res.ok and check.get("contains", "") in res.stdout and took >= float(check.get("min_seconds", 0))
             return ok, (f"GET {check.get('path', '/')} ok={res.ok} median={took:.2f}s of {[round(x, 2) for x in times]} "
                         f"(need >= {check.get('min_seconds', 0)}s)")
@@ -335,7 +347,7 @@ class Lifecycle:
         if kind == "logs_contain":
             res = self._run(["-n", ns, "logs", "-l", check["selector"], "--tail=200", "--all-containers",
                              "--prefix", "--max-log-requests=10"], 30)
-            found = check["text"] in res.stdout
+            found = res.ok and check["text"] in res.stdout
             return found, f"logs({check['selector']}) contain {check['text']!r}: {found}"
         pods = self._json(["-n", ns, "get", "pods", "-l", check["selector"]])
         statuses = [cs for p in (pods or {}).get("items", []) for cs in p.get("status", {}).get("containerStatuses", []) or []]
@@ -360,14 +372,23 @@ class Lifecycle:
         """Elapsed times (ms) from a JSON request log. Default: the lab api's log; `match` + `field` adapt it."""
         window = [f"--since-time={since}", "--tail=-1"] if since else ["--tail=600"]
         res = self._run(["-n", ns or self.ns, "logs", "-l", check.get("selector", "app=api"), *window, "--max-log-requests=10"], 30)
+        if not res.ok:
+            return []
         times = []
+        match = check.get("match") or {"phase": "request"}
         for line in res.stdout.splitlines():
             try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
+                rec = holmes_io.parse_object(line)
+                if any(rec.get(k) != v for k, v in match.items()):
+                    continue
+                value = rec.get(check.get("field", "elapsed_ms"))
+                if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+                    continue
+                elapsed = float(value)
+            except (OverflowError, ValueError, RecursionError):
                 continue
-            if isinstance(rec, dict) and all(rec.get(k) == v for k, v in (check.get("match") or {"phase": "request"}).items()):
-                times.append(float(rec.get(check.get("field", "elapsed_ms")) or 0))
+            if math.isfinite(elapsed) and elapsed >= 0:
+                times.append(elapsed)
         return times
 
     def _render(self, value: str) -> str:
@@ -415,13 +436,27 @@ class Lifecycle:
             result[name] = item
         return result
 
-    def _endpoints_ready(self, service: str, ns: str | None = None) -> int:
-        data = self._json(["-n", ns or self.ns, "get", "endpointslices", "-l", f"kubernetes.io/service-name={service}"])
+    def _endpoints_ready(self, service: str, ns: str | None = None) -> int | None:
+        """Unknown is insufficient evidence both for an outage and for resuming a healthy experiment."""
+        namespace = ns or self.ns
+        label = "kubernetes.io/service-name"
+        data = self._json(["-n", namespace, "get", "endpointslices", "-l", f"{label}={service}"])
+        if data is None or not isinstance(data.get("items"), list):
+            return None
         count = 0
-        for s in (data or {}).get("items", []):
-            for ep in s.get("endpoints", []) or []:
-                if (ep.get("conditions") or {}).get("ready"):
-                    count += 1
+        for item in data["items"]:
+            if not isinstance(item, dict) or not isinstance(item.get("endpoints"), list):
+                return None
+            meta = item.get("metadata", {})
+            if (item.get("kind", "EndpointSlice") != "EndpointSlice" or not isinstance(meta, dict)
+                    or meta.get("namespace", namespace) != namespace or not isinstance(meta.get("labels", {}), dict)
+                    or meta.get("labels", {}).get(label, service) != service):
+                return None
+            for endpoint in item["endpoints"]:
+                conditions = endpoint.get("conditions") if isinstance(endpoint, dict) else None
+                if not isinstance(conditions, dict) or type(conditions.get("ready")) is not bool:
+                    return None
+                count += int(conditions["ready"])
         return count
 
 
