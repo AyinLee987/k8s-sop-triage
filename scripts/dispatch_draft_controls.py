@@ -133,7 +133,7 @@ class _Outcome:
     projections: tuple = field(repr=False)
 
 
-def _arm(source, folder, template, run, group, *, adopt, projections_only=False):
+def _arm(source, folder, template, run, group, *, adopt, projections_only=False, pool=None):
     _require(not projections_only or adopt)
     repair_log = adopt and not projections_only
     api = coach_dispatch._dispatcher(source, with_log_line=True)
@@ -146,13 +146,15 @@ def _arm(source, folder, template, run, group, *, adopt, projections_only=False)
         reads.append(label)
         return _data(folder, template, run, group, label, params, correct=adopt)
 
-    def send(message):
+    def send(message, original):
+        if pool is not None:
+            return pool.send(api, original, message, history, backend)
         # All siblings see only the history of completed batches. Deliver replies in reverse.
         pairs = [_dispatch(api, req, list(history), backend) for req in message["tool_calls"]]
         history.extend(client for _, client in pairs)
         return [reply for reply, _ in reversed(pairs)]
 
-    replies = send(first)
+    replies = send(first, first)
     prefix = [first, *replies, pending]
     decisions = dispatch_review.plan(prefix)
     _require(
@@ -165,9 +167,17 @@ def _arm(source, folder, template, run, group, *, adopt, projections_only=False)
     _require(draft.state == "ready" and draft.positions == ((2, 4) if projections_only else (2, 3, 4)))
     _require(holmes_io._same_json(draft.message, expected))
     effective = draft.message if adopt else pending
-    last = send(effective)
+    last = send(effective, pending)
     _require((first, pending) == baseline)
-    _require(reads == ["columns", "address", "peer", "retry", "follow"])
+    expected_reads = ["columns", "address", "peer", "retry", "follow"]
+    if pool is not None:
+        # Restore the legacy assertion order by ID only after both actual batches have been recorded.
+        by_id = {r["tool_call_id"]: r for r in last}
+        _require(len(by_id) == len(last) == 4)
+        last = [by_id[req["id"]] for req in reversed(effective["tool_calls"])]
+        if pool.reverse:
+            expected_reads = ["address", "columns", "follow", "retry", "peer"]
+    _require(reads == expected_reads)
     _require(api.counts.backend_calls == int(repair_log))
     _require(len(history) == 6 and len(last) == 4)
     calls = {r["tool_call_id"]: r for r in history}
@@ -229,20 +239,22 @@ def _identical(left, right):
     _require(json.dumps(left, allow_nan=False) == json.dumps(right, allow_nan=False))
 
 
-def _study(source, folder, template, run, items, *, compare_projections=False):
+def _study(source, folder, template, run, items, *, compare_projections=False, arm=None):
+    if arm is None:
+        arm = _arm
     groups = {}
     for item in items:
         groups.setdefault(item["case"], []).append(item)
     _require(len(groups) == 4)
     before, after, limited = Counter(), Counter(), Counter()
     for group in groups.values():
-        original = _arm(source, folder, template, run, group, adopt=False)
-        candidate = _arm(source, folder, template, run, group, adopt=True)
+        original = arm(source, folder, template, run, group, adopt=False)
+        candidate = arm(source, folder, template, run, group, adopt=True)
         _identical(original.shared, candidate.shared)
         before.update(original.stats)
         after.update(candidate.stats)
         if compare_projections:
-            selected = _arm(source, folder, template, run, group, adopt=True, projections_only=True)
+            selected = arm(source, folder, template, run, group, adopt=True, projections_only=True)
             _identical(selected.shared, original.shared)
             _identical(selected.log, original.log)
             _identical(selected.projections, candidate.projections)

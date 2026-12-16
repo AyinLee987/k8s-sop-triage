@@ -290,3 +290,17 @@ print(candidate.summary())
 python3 -B -m experiments.dispatch.response_models
 python3 -m pytest -q tests/test_dispatch_response.py tests/test_dispatch_copy.py tests/test_dispatch_paused.py
 ~~~
+
+## 从响应对象到线程池的对照
+
+按[前面的混合分派实验](#同批混合三种修改时的分派实验)准备固定源文件、Pydantic 2、jq 和表格样例。运行以下命令，输出路径不能已存在。
+
+~~~bash
+python3 -B scripts/dispatch_pool_controls.py --source /tmp/holmes-source --jq ./jq-linux-amd64 --printer experiments/tableprinter/printer.json --out ./pool.json
+~~~
+
+[实验](../scripts/dispatch_pool_controls.py)在 [Holmes 写入助手消息之前](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1483-L1495)决定使用原对象还是待发副本。两批都经过固定版本的历史记录和线程池代码。每个线程在调用工具前，对照刚刚写入的请求、对象实例、工具名、编号和原始参数字符串。再核对实际响应、回包内容和客户端记录。先核对收取次序，最后才按调用 ID 将两组结果配对。
+
+四组输入、三种选择，分别控制为正序和逆序执行。每个工作线程在前一个结果已加入历史后开始检查。24 次合成调查共 144 个工具请求，所有工作线程读到的参数都与历史一致。对齐后 72 对记录和回包完全一致。每种顺序下的三个组分别复现了[原来的字段收益和读取代价](#保留日志参数原样时)。每种选择在一个顺序下是 24 个请求，不能把反向重复当成新样本。
+
+使用合成的 Pydantic 响应、模拟时钟、实际 jq 和固定表格输入，没有执行历史命令、连接集群或调用模型。强制两种执行次序用于核对一致性，没有覆盖任意线程交错。实验只抽取上游的已核验代码片段，未验证完整客户端、审批暂停、压缩或流式回调。
