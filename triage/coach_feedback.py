@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from copy import deepcopy
+from functools import wraps
 
 from triage import (
     holmes_io,
@@ -184,7 +186,7 @@ def bound(request, reply, client):
         return False
 
 
-def trial(request, call):
+def _prepare(request, call):
     """Ask the serializer to render a private copy. Only one metadata field may change."""
     try:
         shadow = deepcopy(call)
@@ -198,6 +200,168 @@ def trial(request, call):
         _require(changed and holmes_io._same_json(before, restored))
         _require(holmes_io._same_json(client, shadow.to_client_dict()))
         _require(holmes_io._same_json(before, shadow.to_llm_message()))
-        return tagged
+        return before, client, tagged, note
     except _INVALID:
         return None
+
+
+def trial(request, call):
+    if prepared := _prepare(request, call):
+        return prepared[2]
+    return None
+
+
+def _request(worker):
+    """Snapshot only immutable call identity and the actual wire arguments."""
+    try:
+        cid, fn = worker.id, worker.function
+        name, args = fn.name, fn.arguments
+        if (
+            not isinstance(cid, str)
+            or not cid.strip()
+            or not isinstance(args, str)
+            or getattr(worker, "type", "function") != "function"
+            or (name != _LOG and name not in query_review.TOOLS)
+        ):
+            return None
+        return {"id": cid, "function": {"name": name, "arguments": args}}
+    except Exception:  # noqa: BLE001 - an optional snapshot must not prevent dispatch
+        return None
+
+
+def _stamp(*parts):
+    # Keep no second copy of the query, log output or message in model private fields.
+    data = json.dumps(parts, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":"))
+    return hashlib.sha256(data.encode("utf8")).digest()
+
+
+def adapt(invoke, result_type):
+    """One dispatcher invocation. Hold only the fixed hint and checksums on an isolated result."""
+
+    class WithCoach(result_type):
+        _coach_note: str = ""
+        _coach_before: bytes = b""
+        _coach_after: bytes = b""
+
+        def to_llm_message(self, extra_metadata=None, supports_vision=True):
+            original = super().to_llm_message(extra_metadata=extra_metadata, supports_vision=supports_vision)
+            if extra_metadata or not self._coach_note:
+                return original
+            try:
+                # Keep a clean fallback even if a later serializer reuses a shared mapping.
+                original = deepcopy(original)
+                shadow = deepcopy(self)
+                note = shadow._coach_note
+                client = deepcopy(shadow.to_client_dict())
+                if _stamp(original, client, note) != self._coach_before:
+                    return original
+                tagged = deepcopy(
+                    super(WithCoach, shadow).to_llm_message(
+                        extra_metadata={KEY: note}, supports_vision=supports_vision
+                    )
+                )
+                if _stamp(tagged, shadow.to_client_dict()) == self._coach_after:
+                    return tagged
+            except Exception:  # noqa: BLE001 - only the alternate renderer may fail here
+                return original
+            return original
+
+    @wraps(invoke)
+    def run(self, tool_to_call, *args, **kwargs):
+        request = _request(tool_to_call)
+        # Dispatch exceptions are deliberately outside the annotation fallback.
+        call = invoke(self, tool_to_call, *args, **kwargs)
+        if request is None or type(call) is not result_type or request != _request(tool_to_call):
+            return call
+        try:
+            name = request["function"]["name"]
+            if call.tool_name != name or call.tool_call_id != request["id"]:
+                return call
+            if name == _LOG and getattr(call.result, "error", None) != log_arguments._MISSING:
+                return call
+            prepared = _prepare(request, call)
+            if not prepared:
+                return call
+            before, client, tagged, note = prepared
+            instance = WithCoach.model_construct(
+                _fields_set=set(call.model_fields_set),
+                **{k: deepcopy(getattr(call, k)) for k in result_type.model_fields},
+            )
+            instance._coach_note = note
+            instance._coach_before = _stamp(before, client, note)
+            instance._coach_after = _stamp(tagged, client)
+            if not holmes_io._same_json(instance.to_client_dict(), client):
+                return call
+            return instance
+        except Exception:  # noqa: BLE001 - never retry a completed tool on annotation failure
+            return call
+
+    run._coach_feedback_mode = MODE
+    return run
+
+
+def install(dispatcher, result_type):
+    from triage import feedback_adapter
+
+    feedback_adapter.install(dispatcher, result_type, adapt)
+
+
+def _samples():
+    from triage import endpoint_feedback
+
+    args = (
+        '{"namespace":"boutique","pod_name":"frontend-synthetic","limit":10,'
+        '"filter":slow,"exclude_filter":null,'
+        '"start_time":"2025-01-01T00:00:00Z","end_time":"2025-01-01T00:01:00Z"}'
+    )
+    yield _LOG, args, {"status": "error", "params": {}, "error": log_arguments._MISSING}
+    params, data = endpoint_feedback.sample()
+    params["namespace"] = data["scope"]["namespace"] = "boutique"
+    yield (
+        endpoint_feedback.TOOL,
+        json.dumps(params),
+        {"status": "success", "params": params, "data": data, "return_code": 0},
+    )
+    scope = {"namespace": "boutique", "field_selector": None, "label_selector": None}
+    params = {
+        **scope,
+        "kind": "services",
+        "filter_pattern": None,
+        "columns": "NAME:.metadata.name,PORTS:[.spec.ports[].port],APP:[.spec.selector.app]",
+    }
+    data = {
+        "scope": scope,
+        "notes": [],
+        "rows": [],
+        "count": 0,
+        "header": None,
+        "stderr": "error: invalid array index .spec.ports[",
+    }
+    yield (
+        "kubernetes_tabular_query",
+        json.dumps(params),
+        {"status": "success", "params": params, "data": data, "return_code": 0},
+    )
+
+
+def check_loaded(result_type, structured_type):
+    """Verify all three message formats without initializing any backend or reading a transcript."""
+    from types import SimpleNamespace
+
+    for name, args, result in _samples():
+        worker = SimpleNamespace(id="local-check", function=SimpleNamespace(name=name, arguments=args))
+        call = result_type(
+            tool_name=name, tool_call_id=worker.id, result=structured_type(**result), description=""
+        )
+        before, client = deepcopy(call.to_llm_message()), deepcopy(call.to_client_dict())
+        annotated = adapt(lambda *_, saved=call: saved, result_type)(None, worker)
+        message = annotated.to_llm_message()
+        restored, changed = visible(_request(worker), message)
+        _require(changed and restored == before and message == annotated.to_llm_message(supports_vision=False))
+        _require(
+            annotated.to_client_dict() == client == call.to_client_dict() and call.to_llm_message() == before
+        )
+        _require(
+            annotated.to_llm_message(extra_metadata={"reserved": True})
+            == call.to_llm_message({"reserved": True})
+        )

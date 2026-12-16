@@ -31,7 +31,7 @@ def _reject(request, message):
     raise ValueError("unexpected acceptance")
 
 
-def audit(raw, result_type):
+def audit(raw, result_type, *, render=None):
     """The stored outcome can block export but cannot supply advice."""
     reference = tool_coach_replay.review(raw)
     messages = holmes_io.history(raw)
@@ -51,6 +51,8 @@ def audit(raw, result_type):
         _require(all(holmes_io._same_json(original.get(k), v) for k, v in before.items()))
         _require(not feedback.marked(original))
         shown = feedback.trial(request, call)
+        if render is not None:
+            _require(holmes_io._same_json(render(request, call), shown or before))
         _require(holmes_io._same_json(client, call.to_client_dict()))
         _require(holmes_io._same_json(before, call.to_llm_message()))
         check = expected.pop(call_no, None)
@@ -89,14 +91,14 @@ def audit(raw, result_type):
     return {"messages": len(requests), "rows": rows}
 
 
-def reproduce(source):
+def reproduce(source, *, render=None):
     api = upstream.load(source)
     files = trajectory_cost.sources(trajectory_cost.DEFAULT)
     _require(tuple(p.name for p in files) == trajectory_cost.FILES)
     hints = []
     messages = 0
     for path in files:
-        record = audit(holmes_io.read_response(path), api.result_type)
+        record = audit(holmes_io.read_response(path), api.result_type, render=render)
         hints.extend({"run": path.stem, **item} for item in record["rows"])
         messages += record["messages"]
     summary = {

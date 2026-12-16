@@ -61,3 +61,26 @@ python -m pytest -q tests/test_tool_coach_query.py tests/test_tool_coach_log.py 
 python -B -m scripts.coach_feedback_repro --source C:\temp\holmes-source --out ./coach-feedback.json
 python -m pytest -q tests/test_coach_feedback.py tests/test_coach_trial.py tests/test_coach_feedback_repro.py
 ~~~
+
+## 给工具回复加提示会不会多调一次工具
+
+在同一版本的 [Holmes 分派器](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py)上建立两个隔离实例。每组输入固定，只有第二个实例安装[提示适配器](../triage/coach_feedback.py)。九组输入包括四次日志参数缺引号、两次缺值、一次空对象、一次端点地址误读和一次表格列错误。每组重复一次原请求。四次缺引号的场景另外发送格式修正后的固定请求。
+
+| 每组实验累计 | 原始分派 | 附加提示 |
+| --- | ---: | ---: |
+| 请求 | 22 | 22 |
+| 重复被拒 | 9 | 9 |
+| 到达模拟日志后端 | 4 | 4 |
+| 到达模拟表格或 jq 后端 | 2 | 2 |
+| 工具消息头新增提示 | 0 | 8 |
+
+[对照脚本](../scripts/coach_dispatch.py)逐一比较原始请求、客户端 JSON 和去掉提示的模型消息。空参数对象、重复拒绝和后续成功回复都不加提示。只有合成请求交给分派器。另取 898 份历史回复，使用直接返回已保存结果的替身，确认输出与上一节独立生成的 20 条提示和 878 条原消息逐一相同。
+
+- 工具只分派一次。原分派抛出的异常继续向上传递。构造或复验提示失败时保留原有结果，不补发请求。
+- 仅当请求、客户端记录、可见消息都核对一致时，才在独立结果副本保存提示和校验值。序列化时原有工具输出或客户端记录已变化，或调用方另带有元数据时，不使用缓存的提示。
+- 适配器仅在隔离进程中安装一次，不能叠加日志、端点或购物车提示实验。原调查从未收到这些消息。固定请求数的实验只验证适配器自身的行为，无法推断模型看到提示后是否选择额外查询。
+
+~~~powershell
+python -B -m scripts.coach_dispatch --source C:\temp\holmes-source --out ./coach-dispatch.json
+python -m pytest -q tests/test_coach_adapter.py tests/test_coach_dispatch.py
+~~~

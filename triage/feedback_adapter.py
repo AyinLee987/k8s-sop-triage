@@ -143,6 +143,7 @@ def install(dispatcher, result_type, adapter):
         hasattr(original, "_log_feedback_mode")
         or hasattr(original, "_endpoint_feedback_mode")
         or hasattr(original, "_cart_feedback_mode")
+        or hasattr(original, "_coach_feedback_mode")
         or original.__globals__.get("ToolCallResult") is not result_type
     ):
         raise ValueError("unexpected dispatcher binding")
