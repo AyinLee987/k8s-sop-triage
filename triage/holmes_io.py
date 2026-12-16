@@ -24,10 +24,15 @@ def _invalid_number(_):
     raise ValueError("invalid JSON number")
 
 
-def read_response(path: Path) -> dict:
+def read_payload(path: Path) -> bytes:
+    """Read once so callers can parse and hash the same bytes, including original line endings."""
     if path.is_symlink() or not path.is_file():
         raise ValueError("missing result")
-    return parse_object(path.read_bytes())
+    return path.read_bytes()
+
+
+def read_response(path: Path) -> dict:
+    return parse_object(read_payload(path))
 
 
 def parse_json(payload: str | bytes):

@@ -27,6 +27,7 @@ import statistics
 import subprocess
 import sys
 import time
+from hashlib import sha256
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -295,7 +296,10 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
         return {**rec, "error": "pilot_start", "wall_s": round(time.monotonic() - started)}
     rec["wall_s"] = round(time.monotonic() - started)
     try:
-        data = holmes_io.read_response(out)
+        payload = holmes_io.read_payload(out)
+        data = holmes_io.parse_object(payload)
+        answer_digest = sha256(payload).hexdigest()
+        del payload
     except (ValueError, OSError, RecursionError):
         return {**rec, "error": failure or "invalid_output", "usage_incomplete": True}
     usage = holmes_io.usage(data)
@@ -351,6 +355,7 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
     rec["skills_fetched"] = [str(t.get("description") or "") for t in data.get("tool_calls") or []
                              if t.get("tool_name") == "fetch_skill"]
     rec["answer"] = data.get("result") or ""
+    rec["answer_sha256"] = answer_digest
     rec["frame"], rec["before"], rec["metrics"] = data.get("frame"), data.get("before"), data.get("metrics")
     rec["prompt_version"] = data.get("prompt_version")
     rec["metrics_calls"] = sum(1 for t in data.get("tool_calls") or [] if t.get("tool_name") == "boutique_pod_metrics")
@@ -713,6 +718,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
                       args.prompt, allow_test=args.finalize, clock_basis=expected_clock(all_sc[sc_id]), **pilot_options)
         if not rec.get("error") and (attempt.is_symlink() or not attempt.is_file()):
             rec["error"] = "missing_artifact"
+            rec.pop("answer_sha256", None)
             for _, policy in _COUNTED.values():
                 rec.pop(policy.COUNT, None)
         rec.update(repeat=rep, cluster=cluster, dispatch=ticket)

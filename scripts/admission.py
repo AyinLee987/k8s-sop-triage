@@ -181,6 +181,7 @@ def cmd_run(args) -> int:
             rec.pop("answer", None)
             if not rec.get("error") and (not attempt.is_file() or attempt.is_symlink()):
                 rec["error"] = "missing_artifact"
+                rec.pop("answer_sha256", None)
             if rec.get("error"):
                 runs = [r for r in runs if (r["scenario"], r["repeat"]) != key] + [rec]
                 write_atomic(runs_file, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in runs))

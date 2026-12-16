@@ -11,12 +11,32 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
-from .holmes_io import problem, read_response, reported_error, usage, write_atomic
+from .holmes_io import (
+    parse_object,
+    problem,
+    read_payload,
+    read_response,
+    reported_error,
+    usage,
+    write_atomic,
+)
 
 
 def _row_hash(row):
     raw = json.dumps(row, sort_keys=True, allow_nan=False, separators=(",", ":"))
     return sha256(raw.encode()).hexdigest()
+
+
+def _staged_hash(row, path):
+    """Tie a staged file to the exact pilot input, including during crash recovery."""
+    try:
+        digest = sha256(read_payload(path)).hexdigest()
+    except (OSError, ValueError) as exc:
+        raise ValueError("pending answer is missing or has changed") from exc
+    # Earlier rows recorded only the separate ready and receipt digests.
+    if "answer_sha256" in row and row["answer_sha256"] != digest:
+        raise ValueError("answer has changed since the pilot was read")
+    return digest
 
 
 def _filename(row):
@@ -129,9 +149,13 @@ class Journal:
         target = self._target(row)
         if not target.is_file() or target.is_symlink():
             raise SystemExit("missing successful answer; check saved artifacts before continuing")
-        if accepting and (row.get("exit") != 0 or problem(read_response(target))):
+        payload = read_payload(target)
+        if accepting and (row.get("exit") != 0 or problem(parse_object(payload))):
             raise SystemExit("invalid legacy answer; review before continuing")
-        return sha256(target.read_bytes()).hexdigest()
+        digest = sha256(payload).hexdigest()
+        if "answer_sha256" in row and row["answer_sha256"] != digest:
+            raise SystemExit("successful answer has changed")
+        return digest
 
     def _verify_index(self, config, rows):
         records = self._records(config)
@@ -364,7 +388,7 @@ class Journal:
         path = self.directory / f"ready-{shard}.json"
         if path.exists() or path.is_symlink():
             raise ValueError("unfinished publication")
-        item = {"row": row, "row_sha256": _row_hash(row), "sha256": sha256(answer.read_bytes()).hexdigest()}
+        item = {"row": row, "row_sha256": _row_hash(row), "sha256": _staged_hash(row, answer)}
         write_atomic(path, json.dumps(item, ensure_ascii=False, allow_nan=False))
 
     def _publication(self, path, rows, config, mine=None):
@@ -397,15 +421,19 @@ class Journal:
             "success",
         }:
             raise ValueError("pending run differs from its reservation")
+        if receipt["state"] == "success" and (
+            receipt.get("sha256") != item.get("sha256") or receipt.get("row_sha256") != item["row_sha256"]
+        ):
+            raise ValueError("pending answer differs from completed dispatch")
         previous = [r for r in rows if (r["scenario"], r["repeat"]) == key]
-        if any(not r.get("error") and r != row for r in previous):
+        if any(not r.get("error") and _row_hash(r) != item["row_sha256"] for r in previous):
             raise ValueError("conflicting successful record")
         final = self._target(row)
         attempt = self.directory / "attempts" / ticket / final.name
         if final.is_symlink() or attempt.is_symlink() or final.exists() == attempt.exists():
             raise ValueError("expected one answer artifact")
         current = final if final.exists() else attempt
-        if not current.is_file() or sha256(current.read_bytes()).hexdigest() != item.get("sha256"):
+        if _staged_hash(row, current) != item.get("sha256"):
             raise ValueError("pending answer has changed")
         return item, receipt, current, final
 
@@ -418,11 +446,16 @@ class Journal:
         key = (row["scenario"], row["repeat"])
         if current != final:
             current.rename(final)
+        # Keep the ready file for recovery if the move or index update raced with another writer.
+        if _staged_hash(row, final) != item["sha256"]:
+            raise ValueError("published answer has changed")
         records = [r for r in rows if (r["scenario"], r["repeat"]) != key] + [row]
         write_atomic(
             destination,
             "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records),
         )
+        if _staged_hash(row, final) != item["sha256"]:
+            raise ValueError("answer changed while publishing index")
         if receipt["state"] != "success":
             self.finish(row["dispatch"], row, item["sha256"])
         path.unlink()
@@ -444,5 +477,7 @@ class Journal:
         if not row.get("error"):
             if not answer_hash:
                 raise ValueError("missing successful answer digest")
+            if "answer_sha256" in row and row["answer_sha256"] != answer_hash:
+                raise ValueError("receipt does not match the pilot answer")
             record.update(sha256=answer_hash, row_sha256=_row_hash(row))
         write_atomic(path, json.dumps(record) + "\n")
