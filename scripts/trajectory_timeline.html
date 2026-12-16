@@ -169,6 +169,7 @@ if(audit) $("sourceHint").textContent="含后台时段复盘 · 未加载人工�
 const tool = {fetch_pod_logs:"容器日志",fetch_skill:"操作手册",kubernetes_tabular_query:"资源列表",
   kubernetes_jq_query:"资源字段",kubernetes_count:"资源计数",boutique_pod_metrics:"Pod 指标",TodoWrite:"调查计划",unknown:"未知工具"};
 const stageText = {source:"输入为空",include:"包含条件",exclude:"排除条件",time:"时间窗"};
+const replyText = {verified:"回包归属已核对",unverified:"归属未核实",conflict:"回包校验有冲突"};
 const statusText = {success:"有返回",error:"调用失败",no_data:"无数据",unknown:"状态未知"};
 const stateText = {review:"有核查项",no_flags:"未触发规则",abstain:"放弃自动复核",record_only:"仅记录"};
 const short = {log_subset:"日志覆盖",status_field:"500 命中位置",log_parameter_retry:"单参数重试",literal_log_parameter:"疑似误用字符串 null",
@@ -212,13 +213,14 @@ function label(r){
 }
 let run, issues, issue, turn, replay = false, slack = 5, omitted = "";
 function describe(e, returned){
-  const row = node("div", null, "entry" + (returned && e.status !== "success" ? " bad" : ""));
+  const flagged=returned && (replay ? e.response!=="verified" : e.status!=="success");
+  const row = node("div", null, "entry" + (flagged ? " bad" : ""));
   const title = "#"+e.call+" · "+tool[e.tool]+(e.service ? " · "+e.service : "");
   const fields = [];
-  const page = returned && run.empty.find(p=>p.call===e.call);
+  const page = returned && (replay ? e.empty : run.empty.find(p=>p.call===e.call));
   if (returned) {
-    fields.push(statusText[e.status]);
-    const observed=run.query_facts?.[e.call];
+    fields.push(replay ? replyText[e.response] : "归档状态 · "+statusText[e.status]);
+    const observed=replay ? e.query_facts : run.query_facts?.[e.call];
     if(observed){
       fields.push("列表 "+observed.count+" 项",observed.stderr?"stderr 有内容":"stderr 为空");
       if(observed.stderr) row.classList.add("bad");
@@ -234,7 +236,9 @@ function describe(e, returned){
   if (e.invalid_arguments) fields.push("参数不可解析");
   if (e.literal_null) fields.push(e.literal_null.join("、")+" 使用字符串 null");
   else if (e.filtered) fields.push("带过滤条件");
-  if (e.target) fields.push("目标 "+e.target);
+  // Apply request-order aliases consistently when switching display modes.
+  const target = replay ? e.target : run.replay.events?.[e.call-1].target;
+  if (target) fields.push("日志目标 "+target);
   if (e.start_s < 0 && e.open_end) fields.push("最近 "+(-e.start_s)+" 秒");
   row.append(node("b",title), node("p",fields.join(" · ")));
   const time = returned ? "第 "+e.turn+" 轮请求，第 "+e.visible_from+" 轮可见"
@@ -413,8 +417,13 @@ function explain(){
   $("flows").replaceChildren();
   $("sweep").textContent="";
   if (replay) {
+    if(!run.replay.available){
+      $("finding").textContent="无法逐轮还原这份记录";
+      $("context").textContent="消息、轮次或调用未能完整核对。可切回事后对照查看归档。";
+      return;
+    }
     $("finding").textContent = "只看第 "+turn+" 轮可用的证据";
-    $("context").textContent = "本轮新返回的结果与本轮选择的动作分开列出。更早的证据可在下方展开。这里隐藏后续结果和核查标签，但整份记录已保存在本地，不能用于盲测。";
+    $("context").textContent = "回包归属依据可见消息核对，执行结果仍需结合正文判断。日志目标按请求顺序编号。上方总数和轮次导航覆盖整份记录，文件不能用于盲测。";
     return;
   }
   if (!issue) {
@@ -497,9 +506,11 @@ function explain(){
   }
 }
 function draw(){
-  const arrived = run.events.filter(e=>e.visible_from===turn);
-  const past = run.events.filter(e=>e.visible_from<turn).sort((a,b)=>b.visible_from-a.visible_from);
-  const sent = run.events.filter(e=>e.turn===turn);
+  const unavailable = replay && !run.replay.available;
+  const events = replay ? run.replay.events || [] : run.events;
+  const arrived = events.filter(e=>e.visible_from===turn);
+  const past = events.filter(e=>e.visible_from<turn).sort((a,b)=>b.visible_from-a.visible_from);
+  const sent = events.filter(e=>e.turn===turn);
   const refsHere = replay || !issue ? [] : issue.calls.map(n=>run.events[n-1]);
   const marked = new Set(refsHere.flatMap(e=>[e.turn,e.visible_from]));
   if(!replay && issue?.focus_turn) marked.add(issue.focus_turn);
@@ -512,12 +523,15 @@ function draw(){
   });
   $("prev").disabled = turn<=1;
   $("forward").disabled = turn>=run.turns;
-  $("visible").textContent = "累计可见 "+(arrived.length+past.length)+" 次返回 · 本轮发出 "+sent.length+" 次调用";
+  $("visible").textContent = unavailable ? "逐轮记录不可用" :
+    "累计可见 "+(arrived.length+past.length)+" 次返回 · 本轮发出 "+sent.length+" 次调用";
   $("sent").replaceChildren(...sent.map(e=>describe(e,false)));
   $("results").replaceChildren(...arrived.map(e=>describe(e,true)));
-  if (!sent.length) $("sent").append(node("p", turn===run.turns ?
+  if (unavailable) {
+    for (const slot of ["sent","results"]) $(slot).append(node("p","无法核对，未显示内容。","hint"));
+  } else if (!sent.length) $("sent").append(node("p", turn===run.turns ?
     "最后一轮，没有调用工具。":"本轮无工具调用。","hint"));
-  if (!arrived.length) $("results").append(node("p","本轮尚无新返回。","hint"));
+  if (!unavailable && !arrived.length) $("results").append(node("p","本轮尚无新返回。","hint"));
   $("archive").hidden = !past.length;
   $("summary").textContent = "更早已知的 "+past.length+" 次返回";
   $("past").replaceChildren(...past.map(e=>describe(e,true)));
@@ -581,7 +595,7 @@ function menu(preferred){
   $("counts").textContent=focused ?
     active.length+" 条轨迹　"+total(r=>queryItems(r).reduce((n,f)=>n+f.query_count,0))+" 次待核对　"+
       total(r=>queryItems(r).filter(f=>f.code==="query_compare").length)+" 组对照" :
-    runs.length+" 条轨迹　"+total(r=>r.turns)+" 轮　"+total(r=>r.events.length)+" 次工具调用";
+    (replay ? "全程合计　" : "")+runs.length+" 条轨迹　"+total(r=>r.turns)+" 轮　"+total(r=>r.events.length)+" 次工具调用";
 }
 function mode(value,onlyQueries=false){
   if(value===replay && onlyQueries===focused) return;

@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.review_worker import validate_trace
 from scripts.trajectory_cost import DEFAULT, sources
-from triage import query_review, reply_review, timeline_notes
+from triage import query_review, reply_review, timeline_notes, turn_replay
 from triage.holmes_io import read_response
 from triage.log_window import GUIDE as WINDOW_GUIDE
 from triage.log_window import audit
@@ -42,6 +42,12 @@ def collect(src, *, include_audit=False, include_queries=False):
         row["empty"] = timeline_notes.extend(
             raw, trace, row["findings"], include_audit=include_audit, include_queries=include_queries
         )
+        # Unlike retrospective checks, this projection never reads an
+        # archived status or uses a later result to derive an earlier fact.
+        row["replay"] = turn_replay.project(raw, trace)
+        if not include_queries:
+            for event in row["replay"].get("events", ()):
+                event.pop("query_facts", None)
         if include_queries:
             # A returned list and stderr were visible from the original reply. Do not
             # expose later comparisons, derived error categories, or the query itself.

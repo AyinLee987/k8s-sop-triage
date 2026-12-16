@@ -1,0 +1,161 @@
+"""Decision-local summaries. Never import the review's conclusions or archived tool results.
+
+Use request fields at turn and response fields only at visible_from. "verified"
+means that the visible reply's envelope matches the request, not that it succeeded.
+"""
+
+from __future__ import annotations
+
+import re
+
+from triage import holmes_io, log_stages, query_review, tool_evidence, trajectory
+
+
+def _require(condition):
+    if not condition:
+        raise ValueError("ambiguous turn history")
+
+
+def _name(value):
+    _require(isinstance(value, str) and value.strip())
+    return value
+
+
+def _request(event, params, targets):
+    if params is None:
+        event["invalid_arguments"] = True
+        return
+    if event["tool"] == "boutique_pod_metrics" and (
+        seconds := trajectory._integer(params.get("window_seconds"), 1, 86400)
+    ):
+        event["requested_window_s"] = seconds
+    if event["tool"] != "fetch_pod_logs":
+        return
+
+    pod, namespace = params.get("pod_name"), params.get("namespace")
+    if isinstance(pod, str) and pod.strip() and (namespace is None or isinstance(namespace, str)):
+        # Only requests in transcript order allocate aliases. A parallel metrics
+        # table, a later response or the order of the archive must not affect them.
+        event["target"] = targets.setdefault((namespace, pod), len(targets) + 1)
+        names = trajectory.services(pod)
+        if len(names) == 1:
+            event["service"] = names[0]
+    event["open_end"] = params.get("end_time") in (None, "")
+    if (start := trajectory._integer(params.get("start_time"), -86400, 0)) is not None:
+        event["start_s"] = start
+    event["filtered"] = any(params.get(k) not in (None, "") for k in ("filter", "exclude_filter"))
+    fields = [k for k in ("filter", "exclude_filter", "start_time", "end_time") if params.get(k) == "null"]
+    if fields:
+        event["literal_null"] = fields
+
+
+def _numbers(event, params, body):
+    tool = event["tool"]
+    if tool == "fetch_pod_logs":
+        page = log_stages.parse_page(params, body)
+        if page:
+            event["empty"] = {k: page[k] for k in ("total", "include", "matched", "exclude", "excluded")}
+            if page["literal_include"] and page["total"] and page["matched"] == 0:
+                event["before_zero_match"] = page["total"]
+    elif tool == "boutique_pod_metrics":
+        if params.keys() - {"window_seconds"} or (
+            "window_seconds" in params and type(params["window_seconds"]) is not int
+        ):
+            return
+        if "window_seconds" in params and "requested_window_s" not in event:
+            return
+        spans = re.findall(r"(?m)^(?:说明：)?窗口 = 最近约 ([0-9]{1,5}) 秒[；。]", body)
+        if len(spans) == 1 and 0 < int(spans[0]) <= 86400 and trajectory._metrics(body, {}):
+            event["window_s"] = int(spans[0])
+    elif tool in query_review.TOOLS:
+        kind = query_review.TOOLS[tool]
+        data = query_review._object(body)
+        if query_review._valid_query(kind, params) and query_review._classify(kind, params, data) != "unknown":
+            count = data["count"] if kind == "table" else data["matches_found"]
+            event["query_facts"] = {"count": count, "stderr": bool(data["stderr"])}
+
+
+def _response(event, params, message, name):
+    text = message.get("content")
+    code = message.get("return_code")
+    if (
+        message.get("name") not in (None, name)
+        or holmes_io.reported_error(message.get("error"))
+        or (code is not None and (type(code) is not int or code != 0))
+    ):
+        return "conflict"
+    if not isinstance(text, str) or not text.strip() or params is None:
+        return "unverified"
+    issue, body = tool_evidence.unpack(text, params, message["tool_call_id"], name)
+    if issue:
+        return "conflict"
+    if not text.startswith(tool_evidence._ECHO) or not body.strip():
+        return "unverified"
+    _numbers(event, params, body)
+    return "verified"
+
+
+def _events(raw, trace):
+    _require(isinstance(raw, dict) and isinstance(trace, dict))
+    messages = holmes_io.history(raw)
+    _require(messages and isinstance(messages[-1], dict) and messages[-1].get("role") == "assistant")
+    turns = trace["turns"]
+    _require(holmes_io.valid_counter(turns) and turns > 0)
+    for key, expected in (("num_compactions", 0), ("num_llm_calls", turns)):
+        if key in raw:
+            _require(holmes_io.valid_counter(raw[key]) and raw[key] == expected)
+
+    # The archive supplies only the ID-to-call mapping and tool identity.
+    calls, known = raw.get("tool_calls", []), trace["events"]
+    _require(isinstance(calls, list) and isinstance(known, list) and len(calls) == len(known))
+    slots = {}
+    for index, call in enumerate(calls, 1):
+        cid = _name(call["tool_call_id"])
+        _require(cid not in slots)
+        slots[cid] = index, _name(call["tool_name"])
+
+    turn = 0
+    targets, pending = {}, {}
+    events = [None] * len(calls)
+    for message in messages:
+        _require(isinstance(message, dict))
+        role = message["role"]
+        if role == "assistant":
+            turn += 1
+            requests = message.get("tool_calls")
+            if requests is None:
+                continue
+            _require(isinstance(requests, list))
+            for request in requests:
+                cid = _name(request["id"])
+                index, name = slots.pop(cid)
+                fn = request["function"]
+                _require(fn["name"] == name)
+                tool = name if name in trajectory.TOOLS else "unknown"
+                event = {"call": index, "turn": turn, "tool": tool}
+                params = query_review._object(fn.get("arguments"))
+                _request(event, params, targets)
+                pending[cid] = event, params, name
+        elif role == "tool":
+            event, params, name = pending.pop(_name(message["tool_call_id"]))
+            event["visible_from"] = turn + 1
+            # Require agreement on coordinates, never copy other trace fields.
+            index = event["call"] - 1
+            saved = known[index]
+            _require(isinstance(saved, dict))
+            for field in ("call", "turn", "visible_from", "tool"):
+                _require(holmes_io._same_json(saved.get(field), event[field]))
+            event["response"] = _response(event, params, message, name)
+            events[index] = event
+        else:
+            _require(role in ("system", "user", "developer") and not message.get("tool_calls"))
+    _require(turn == turns and not slots and not pending)
+    return events
+
+
+def project(raw, trace):
+    """Build a standalone replay projection, or withhold it if turns cannot be aligned."""
+    try:
+        return {"available": True, "events": _events(raw, trace)}
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return {"available": False}

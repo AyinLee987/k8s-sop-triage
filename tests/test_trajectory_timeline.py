@@ -2,10 +2,10 @@ import json
 import re
 
 import pytest
+from test_trajectory_review import trace
 
 from scripts import trajectory_timeline as timeline
 from scripts.trajectory_cost import DEFAULT, FILES
-from test_trajectory_review import trace
 
 
 def test_offline_timeline_preserves_real_coordinates_without_raw_fields(tmp_path):
@@ -56,3 +56,56 @@ def test_missing_link_never_invents_a_turn(tmp_path):
     assert not target.exists()
     with pytest.raises(ValueError):
         timeline.build(tmp_path / "other.json", target)
+
+
+def _record_view(tmp_path, raw, **opts):
+    src = tmp_path / FILES[0]
+    src.write_text(json.dumps(raw), encoding="utf-8")
+    (run,) = timeline.collect(src, **opts)["runs"]
+    return run
+
+
+def test_replay_is_not_a_copy_of_the_retrospective_archive(tmp_path):
+    from test_turn_replay import parallel
+
+    a = _record_view(tmp_path, parallel("cartservice-abcdef-12345"))
+    b = _record_view(tmp_path, parallel("cartservice-private"))
+    assert a["events"][1]["target"] != b["events"][1]["target"]
+    assert a["replay"] == b["replay"]
+    assert a["replay"]["events"][1]["target"] == 1
+    assert "status" not in json.dumps(a["replay"])
+
+
+def test_query_visibility_respects_opt_in_and_uses_the_visible_reply(tmp_path):
+    from test_query_visibility import ERRORS, PRIVATE, _record
+
+    raw = _record("jq", ERRORS["jq"], header="full")
+    standard = _record_view(tmp_path, raw)
+    assert "query_facts" not in json.dumps(standard)
+    expanded = _record_view(tmp_path, raw, include_queries=True)
+    projection = expanded["replay"]
+    assert projection["events"][1]["query_facts"] == {"count": 0, "stderr": True}
+    assert all(s not in json.dumps(projection) for s in ("status", PRIVATE, "jq_expr", "uid", "params"))
+    # Archived data is relevant to a retrospective comparison. It cannot
+    # change what the already visible tool message said.
+    raw["tool_calls"][1]["result"]["data"] = "different stored data"
+    changed = _record_view(tmp_path, raw, include_queries=True)
+    assert "2" not in changed["query_facts"]
+    assert changed["replay"] == projection
+    raw["messages"][-1]["content"] = "different terminal report"
+    assert _record_view(tmp_path, raw, include_queries=True)["replay"] == projection
+
+
+def test_conflicting_reply_and_compaction_do_not_fall_back_to_archived_counts(tmp_path):
+    from test_turn_replay import empty
+
+    raw = empty()
+    msg = raw["messages"][1]
+    msg["content"] = msg["content"].replace('"tool_call_id": "0"', '"tool_call_id": "999"')
+    run = _record_view(tmp_path, raw)
+    assert run["events"][0]["before_zero_match"] == 13
+    (event,) = run["replay"]["events"]
+    assert event["response"] == "conflict"
+    assert "before_zero_match" not in event and "empty" not in event
+    raw["num_compactions"] = 1
+    assert _record_view(tmp_path, raw)["replay"] == {"available": False}
