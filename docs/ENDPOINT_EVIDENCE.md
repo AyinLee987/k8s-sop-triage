@@ -89,6 +89,25 @@ python -B -I -S scripts/service_requirements.py --run FL04-r2 --call 21 --servic
 
 对 134 组逐一单选，98 组有两份草稿，24 组有一份，12 组没有。这是离线生成范围，不建议对整页服务逐一发送。没有以草稿数估算节省的调用或费用。
 
+### 增加字段覆盖后，补查请求有没有改变
+
+```console
+python -B -I -S scripts/service_requirements.py --review-fields
+python -B -I -S scripts/service_requirements.py --review-fields --run FL06-r2 --preview --call 10 --service shippingservice --through 8
+```
+
+加上 `--review-fields` 使用[补充的 Service 投影](SERVICE_PROJECTION.md#复核被跳过的字段)。每次出现新证据时，用同一轮、同一服务、同一张切片分别按两种规则核对。`original` 保留此时默认规则的选择器、映射和补查类别，`supplemental` 列出新增的回包号和字段依据。原有的同名观测仍参与冲突检查。
+
+| 调查和切片 | 增加的同名证据 | 影响 |
+| --- | --- | --- |
+| FL02-r1 #29 | 第 15 轮同批返回的 #28 | 12 组首次可见时就有选择器，端口缺名称 |
+| FL05-r2 #14 | 第 11 轮的 #19 | 12 组在第 8 轮还看不到，第 11 轮起可核对选择器，端口缺名称和协议 |
+| FL06-r2 #10 | 第 8 轮的 #12 | 1 组重复确认配送服务选中了支付应用，端口匹配仍要查选择器 |
+
+另外 FL03-r2 #28 有完整端口，但 #41 只在请求里限定了服务，没有在回包中投影所属服务标签，无法按原规则分组。
+
+134 个页内服务组中有 25 组出现补充观测，其中 24 组选择器从未知变为可核对，Service 映射从未见变为不全。逐一比较每组从切片可见到终局的所有轮次，共 929 次对照，补查类别和请求内容全部一致。这里统计的是同一组在不同轮次的预览，无法据此推断少发了多少实际请求。
+
 ### 验证单服务查询的实际传参
 
 [隔离实验](../scripts/service_pair_controls.py)在 Linux 上使用固定版本的 Holmes 源码和 jq，仅用合成输入。运行环境和源码准备见[参数回放](LOG_ARGUMENTS.md#在本地复现上游的处理)。使用仓库锁定的版本，输出选择新路径。

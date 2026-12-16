@@ -15,7 +15,7 @@ from scripts import trajectory_cost
 from triage import grading_feedback, holmes_io, service_preview, service_requirements
 
 _LABELS = {
-    "matched": "两侧可核对",
+    "matched": "目标端口匹配",
     "service": "缺 Service 映射",
     "slice": "缺切片端口",
     "both": "两侧都缺",
@@ -25,7 +25,7 @@ _LABELS = {
 }
 
 
-def collect(run=None):
+def collect(run=None, *, review_fields=False):
     expected = (run + ".json",) if run is not None else trajectory_cost.FILES
     if not expected or not set(expected) <= set(trajectory_cost.FILES):
         raise ValueError("invalid learning cohort")
@@ -38,11 +38,14 @@ def collect(run=None):
         raw = holmes_io.read_response(path)
         if grading_feedback.FIELDS.intersection(raw):
             raise ValueError("unexpected feedback")
-        data = service_requirements.inspect(raw)
+        data = service_requirements.inspect(raw, review_fields=review_fields)
         if data["state"] != "ready":
             raise ValueError("unverified investigation")
         runs[path.stem] = data
-    return {"version": 1, "summary": service_requirements.cohort(runs), "runs": runs}
+    summary = service_requirements.cohort(runs)
+    if review_fields:
+        summary["impact"] = service_requirements.impact(runs)
+    return {"version": 2 if review_fields else 1, "summary": summary, "runs": runs}
 
 
 def _labels(needs):
@@ -56,6 +59,12 @@ def render(result):
         "切片首次可见时 · " + (_labels(s["initial"]) or "没有可核对的组"),
         f"随后有可核验的同名 Service 回包的组数为 {s['later_groups']}，补查类别曾改变的组数为 {s['changed_groups']}。",
     ]
+    if "impact" in s:
+        impact = s["impact"]
+        lines.append(
+            f"同轮与默认规则对照，{impact['groups']} 组新增观测，{impact['selector']} 组选择器判定改变，"
+            f"{impact['mapping']} 组端口映射判定改变，{impact['need']} 组补查类别改变。"
+        )
     for name, review in result["runs"].items():
         for page in review["pages"]:
             if not page["items"]:
@@ -75,8 +84,9 @@ def render(result):
                 if first["selector"] in ("different", "conflict"):
                     lines.append(f"{item['service']} 的选择器需要单独核查。")
                 for step in item["later"]:
+                    warning = " · 选择器需要单独核查" if step["selector"] in ("different", "conflict") else ""
                     lines.append(
-                        f"{item['service']} 第 {step['visible_from']} 轮再核对 · {_LABELS[step['need']]}"
+                        f"{item['service']} 第 {step['visible_from']} 轮再核对 · {_LABELS[step['need']]}{warning}"
                     )
     lines.extend(["", "清单只提供比较目标。后到的配置单列，不能倒填先前判断。端口匹配也无法证明实际流量到达。"])
     return "\n".join(lines)
@@ -85,10 +95,15 @@ def render(result):
 def preview_text(run, item):
     lines = [
         f"{run} #{item['call']} · {item['service']} · 截至第 {item['through']} 轮 · {_LABELS[item['need']]}",
-        "以下是限定单一服务的新查询草稿。未发送请求，也未替换原来的查询。",
+        "仅核对所选服务。未发送请求，也未替换原来的查询。",
     ]
     if item["basis"]:
         lines.append("已核对的 Service 回包 " + "、".join(f"#{n}" for n in item["basis"]))
+    if "original" in item:
+        calls = "、".join(f"#{s['call']}" for s in item["supplemental"])
+        lines.append(
+            f"其中 {calls} 来自补充字段核对。同一轮按默认规则判断为{_LABELS[item['original']['need']]}。"
+        )
     if item["selector"] in ("different", "conflict"):
         lines.append("选择器另有差异或冲突，请核查实际选中的应用。")
     if not item["drafts"]:
@@ -100,6 +115,7 @@ def preview_text(run, item):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--review-fields", action="store_true", help="compare supplemental Service fields")
     parser.add_argument("--run", choices=[Path(p).stem for p in trajectory_cost.FILES])
     parser.add_argument("--json", action="store_true", help="include checkpoints for each Service on each page")
     parser.add_argument(
@@ -115,7 +131,7 @@ def main(argv=None):
     elif any(value is not None for value in (args.call, args.service, args.through)):
         parser.error("--call, --service and --through require --preview")
     try:
-        data = collect(args.run)
+        data = collect(args.run, review_fields=args.review_fields)
         if args.preview:
             item = service_preview._select(data["runs"][args.run], args.call, args.service, args.through)
             print(

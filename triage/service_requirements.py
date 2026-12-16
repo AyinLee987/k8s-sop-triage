@@ -55,6 +55,22 @@ def _checkpoint(item, reference):
     }
 
 
+def _compare(item, reference, services, cutoff):
+    """Compare observations with and without the supplement at exactly the same turn."""
+    current = _checkpoint(item, reference)
+    reasons = {event["call"]: event["supplemental"] for event, _ in services if "supplemental" in event}
+    extra = [
+        {"call": call, "fields": list(reasons[call])} for call in current["service_calls"] if call in reasons
+    ]
+    if not extra:
+        return current
+    original = [(event, rows) for event, rows in services if "supplemental" not in event]
+    selector, mapping, _ = service_targets._mapping(item["service"], original, cutoff)
+    current["supplemental"] = extra
+    current["original"] = {"selector": selector, "mapping": mapping, "need": _need(mapping, reference)}
+    return current
+
+
 def _item(item, shape, rows, services, visible):
     name = item["service"]
     title, _, target = service_projection._PORTS[name]
@@ -62,7 +78,7 @@ def _item(item, shape, rows, services, visible):
     reference = {
         key: counts[key] for key in ("ready_addressed", "target_ready", "target_other", "target_unresolved")
     }
-    first = _checkpoint(item, reference)
+    first = _compare(item, reference, services, visible)
     # One observation cutoff per assistant turn. Simultaneous results must
     # not create a spurious intermediate state or override a prior conflict.
     cutoffs = sorted(
@@ -71,7 +87,7 @@ def _item(item, shape, rows, services, visible):
     later = []
     for cutoff in cutoffs:
         after = service_targets._item(name, shape, rows, services, cutoff)
-        later.append({"visible_from": cutoff, **_checkpoint(after, reference)})
+        later.append({"visible_from": cutoff, **_compare(after, reference, services, cutoff)})
     return {"service": name, "reference": reference, "first": first, "later": later}
 
 
@@ -94,9 +110,9 @@ def _page(row, pair, services):
     return page
 
 
-def inspect(raw):
+def inspect(raw, *, review_fields=False):
     try:
-        services, slices, turns = service_targets._linked(raw)
+        services, slices, turns = service_targets._linked(raw, review_fields=review_fields)
         pages = [_page(row, pair, services) for row, pair in slices]
         pages.sort(key=lambda p: (p["visible_from"], p["call"]))
         return {"state": "ready", "turns": turns, "pages": pages}
@@ -106,6 +122,28 @@ def inspect(raw):
 
 def _count(values):
     return dict(sorted(Counter(values).items()))
+
+
+def impact(runs):
+    """Count each page/service group once, even if later observations change it repeatedly."""
+    changes = []
+    for run in runs.values():
+        for page in run["pages"]:
+            for group in page["items"]:
+                observed = [s for s in [group["first"], *group["later"]] if "original" in s]
+                if observed:
+                    changes.append(
+                        {
+                            key
+                            for step in observed
+                            for key in step["original"]
+                            if step[key] != step["original"][key]
+                        }
+                    )
+    return {
+        "groups": len(changes),
+        **{key: sum(key in diff for diff in changes) for key in ("selector", "mapping", "need")},
+    }
 
 
 def cohort(runs):

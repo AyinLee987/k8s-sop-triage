@@ -59,15 +59,16 @@ def _select(view, call, service, through):
         "service": service,
         "through": through,
         "basis": list(current["service_calls"]),
+        **({k: current[k] for k in ("supplemental", "original")} if "original" in current else {}),
         "selector": current["selector"],
         "need": need,
         "drafts": [_request(service, side) for side in _SIDES.get(need, ())],
     }
 
 
-def preview(raw, call, service, *, through=None):
+def preview(raw, call, service, *, through=None, review_fields=False):
     """Post-run only. The lookup is by archive number, never by order of completion."""
     try:
-        return _select(service_requirements.inspect(raw), call, service, through)
+        return _select(service_requirements.inspect(raw, review_fields=review_fields), call, service, through)
     except (KeyError, TypeError, ValueError, IndexError, AttributeError, OverflowError, RecursionError):
         raise ValueError("cannot select a verified Service comparison") from None

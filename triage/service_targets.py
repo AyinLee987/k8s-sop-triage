@@ -13,6 +13,7 @@ from triage import (
     grading_feedback,
     holmes_io,
     query_review,
+    service_field_review,
     service_projection,
     trajectory,
     turn_replay,
@@ -120,7 +121,7 @@ def assess(params, data, services, visible_from):
         return {"state": "ambiguous", "items": []}
 
 
-def _linked(raw):
+def _linked(raw, *, review_fields=False):
     """Bind both kinds of pages once. Callers must still apply the observation cutoff."""
     if raw.get("record_only") or holmes_io.problem(raw):
         raise ValueError("unverified history")
@@ -133,8 +134,15 @@ def _linked(raw):
     for row, pair, valid in _pages(raw, trace, projection):
         params, data = pair
         resource = params["kind"].lower()
-        if resource == "services" and valid and (view := service_projection.summarize(params, data)):
-            services.append((row, {item["service"]: item for item in view["items"]}))
+        if resource == "services" and valid:
+            if review_fields:
+                _, view, reasons = service_field_review.assess(params, data)
+                if reasons:
+                    row = {**row, "supplemental": reasons}
+            else:
+                view = service_projection.summarize(params, data)
+            if view:
+                services.append((row, {item["service"]: item for item in view["items"]}))
         elif resource == endpoint_retry._RESOURCE:
             slices.append((row, pair if valid else None))
     return services, slices, trace["turns"]
