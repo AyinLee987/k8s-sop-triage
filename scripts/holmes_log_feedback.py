@@ -20,11 +20,10 @@ def main():
     with_endpoint = sys.argv[1:2] == ["--with-endpoint-feedback"]
     with_cart = sys.argv[1:2] == ["--with-cart-feedback"]
     with_coach = sys.argv[1:2] == ["--with-coach-feedback"]
-    if with_endpoint or with_cart or with_coach:
+    with_coach_v2 = sys.argv[1:2] == ["--with-coach-feedback-v2"]
+    if with_endpoint or with_cart or with_coach or with_coach_v2:
         del sys.argv[1]
-    if sys.argv[1:2] and sys.argv[1] in (
-        "--with-window-ms", "--with-endpoint-feedback", "--with-cart-feedback", "--with-coach-feedback"
-    ):
+    if sys.argv[1:2] and sys.argv[1].startswith("--with-"):
         raise SystemExit("unexpected or repeated feedback option")
     sys.argv[0] = "holmes"
     # Preserve the upstream entry point's certificate initialization order.
@@ -38,16 +37,26 @@ def main():
         from triage import cart_feedback
 
         _configure(root, with_ms, adapter=cart_feedback)
-    elif with_coach:
+    elif with_coach or with_coach_v2:
         from triage import coach_feedback
 
-        _configure(root, with_ms, adapter=coach_feedback)
+        if with_coach_v2:
+            _configure(root, with_ms, adapter=coach_feedback, coach_mode=coach_feedback.ARGUMENT_MODE)
+        else:
+            _configure(root, with_ms, adapter=coach_feedback)
     else:
         _configure(root, with_ms)
     return run()
 
 
-def _configure(root, with_ms, *, adapter=log_feedback):
+def _configure(root, with_ms, *, adapter=log_feedback, coach_mode=None):
+    options = {}
+    if coach_mode is not None:
+        from triage import coach_feedback
+
+        if adapter is not coach_feedback or coach_mode != coach_feedback.ARGUMENT_MODE:
+            raise SystemExit("unexpected coach feedback version")
+        options["mode"] = coach_mode
     from holmes.core import (
         json_schema_coerce,
         models,
@@ -68,8 +77,8 @@ def _configure(root, with_ms, *, adapter=log_feedback):
     if with_ms:
         log_precision.install(vars(logs))
         log_precision.check_loaded(logs)
-    adapter.check_loaded(models.ToolCallResult, tools.StructuredToolResult)
-    adapter.install(tool_calling_llm.ToolCallingLLM, models.ToolCallResult)
+    adapter.check_loaded(models.ToolCallResult, tools.StructuredToolResult, **options)
+    adapter.install(tool_calling_llm.ToolCallingLLM, models.ToolCallResult, **options)
 
 
 if __name__ == "__main__":

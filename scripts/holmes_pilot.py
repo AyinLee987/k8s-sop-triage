@@ -17,7 +17,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage import holmes_io, log_precision, remediate, traffic_scope  # noqa: E402
+from triage import coach_experiment, holmes_io, log_precision, remediate, traffic_scope  # noqa: E402
 from triage.kube import KubectlRunner  # noqa: E402
 from triage.lifecycle import StepLog, load_noises, load_scenarios, make_lifecycle  # noqa: E402
 from triage.runner import cfg, load_dotenv, path_cfg  # noqa: E402
@@ -110,8 +110,8 @@ def require_cart_feedback(sc: dict, requested: str) -> None:
     _require_learning_prompt(sc, requested, "--cart-feedback")
 
 
-def require_coach_feedback(sc: dict, requested: str) -> None:
-    _require_learning_prompt(sc, requested, "--coach-feedback")
+def require_coach_feedback(sc: dict, requested: str, flag: str = "--coach-feedback") -> None:
+    _require_learning_prompt(sc, requested, flag)
 
 
 def require_log_assertions(sc: dict, requested: str) -> None:
@@ -143,7 +143,7 @@ def build_prompt(sc: dict, ns: str, frame: str, first_obs: dict | None, version:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("scenario")
     ap.add_argument("--model", default=None)
     ap.add_argument("--log-window-ms", action="store_true", help="opt in to the pinned absolute-time log experiment")
@@ -151,7 +151,10 @@ def main() -> int:
     feedback.add_argument("--log-feedback", action="store_true", help="opt in to hints for invalid log arguments")
     feedback.add_argument("--endpoint-feedback", action="store_true", help="opt in to EndpointSlice hints on V4 learning runs")
     feedback.add_argument("--cart-feedback", action="store_true", help="opt in to cart log hints on V4 learning runs")
-    feedback.add_argument("--coach-feedback", action="store_true", help="opt in to tool error hints on V4 learning runs")
+    feedback.add_argument("--coach-feedback", dest="coach_mode", action="store_const",
+                          const=coach_experiment.feedback.MODE, help="opt in to tool error hints on V4 learning runs")
+    feedback.add_argument("--coach-feedback-v2", dest="coach_mode", action="store_const",
+                          const=coach_experiment.feedback.ARGUMENT_MODE, help="also flag unquoted query values")
     counts_group = ap.add_mutually_exclusive_group()
     counts_group.add_argument("--route-counts", action="store_true", help="include frontend route counts for V4 learning only")
     counts_group.add_argument("--slow-checkout-count", action="store_true",
@@ -184,9 +187,9 @@ def main() -> int:
     if args.cart_feedback:
         require_cart_feedback(sc, args.prompt)
         from triage import cart_feedback
-    if args.coach_feedback:
-        require_coach_feedback(sc, args.prompt)
-        from triage import coach_experiment
+    if args.coach_mode:
+        coach_flag = "--coach-feedback-v2" if args.coach_mode == coach_experiment.feedback.ARGUMENT_MODE else "--coach-feedback"
+        require_coach_feedback(sc, args.prompt, coach_flag)
 
     route_mode = None
     if args.route_counts or args.slow_checkout_count:
@@ -234,13 +237,13 @@ def main() -> int:
         else:
             env.pop("CUSTOM_SKILL_PATHS", None)
     launcher = [HOLMES]
-    with_feedback = args.log_feedback or args.endpoint_feedback or args.cart_feedback or args.coach_feedback
+    with_feedback = args.log_feedback or args.endpoint_feedback or args.cart_feedback or bool(args.coach_mode)
     if args.log_window_ms or with_feedback:
         option = "--log-feedback" if args.log_feedback else "--log-window-ms"
         if args.cart_feedback:
             option = "--cart-feedback"
-        if args.coach_feedback:
-            option = "--coach-feedback"
+        if args.coach_mode:
+            option = coach_flag
         if args.endpoint_feedback and not args.log_window_ms:
             option = "--endpoint-feedback"
             if HOLMES != "holmes":
@@ -264,8 +267,8 @@ def main() -> int:
             launcher.append("--with-endpoint-feedback")
         if args.cart_feedback:
             launcher.append("--with-cart-feedback")
-        if args.coach_feedback:
-            launcher.append("--with-coach-feedback")
+        if args.coach_mode:
+            launcher.append("--with-" + coach_flag.removeprefix("--"))
     toolsets = REPO / "holmes" / "toolsets-metrics.yaml"
     if args.metrics:
         token_file = os.environ.get("METRICS_TOKEN_FILE") or str(REPO / ".local" / "metrics.token")
@@ -331,10 +334,10 @@ def main() -> int:
             data["endpoint_feedback_mode"] = endpoint_feedback.MODE
         if args.cart_feedback:
             data["cart_feedback_mode"] = cart_feedback.MODE
-        if args.coach_feedback:
-            # The parent assigns the mode. A child cannot supply its own receipt.
-            child_declared = coach_experiment.MODE in data
-            data[coach_experiment.MODE] = coach_experiment.feedback.MODE
+        # The parent assigns the mode. A child cannot supply its own receipt.
+        child_declared = coach_experiment.MODE in data
+        if args.coach_mode:
+            data[coach_experiment.MODE] = args.coach_mode
         if args.log_feedback:
             data["log_feedback_mode"] = log_feedback.MODE
         if args.log_assertions:
@@ -353,13 +356,12 @@ def main() -> int:
                      "prompt_version": version})
         if args.log_window_ms:
             data["log_window_mode"] = log_precision.MODE
-        if args.coach_feedback:
-            error, _ = coach_experiment.check(data, coach_experiment.feedback.MODE)
-            if child_declared:
-                error = "unexpected_coach_feedback_mode"
-            if error:
-                # Keep the paid attempt and usage for inspection. Never print or grade it as a success.
-                data["error"] = error
+        error, _ = coach_experiment.check(data, args.coach_mode)
+        if child_declared:
+            error = "unexpected_coach_feedback_mode"
+        if error:
+            # Keep the paid attempt and usage for inspection. Never print or grade it as a success.
+            data["error"] = error
         holmes_io.write_atomic(json_out, json.dumps(data, ensure_ascii=False, indent=1, allow_nan=False))
         if data.get("error"):
             print("Cannot verify coach feedback. Check the saved attempt before retrying.", file=sys.stderr)

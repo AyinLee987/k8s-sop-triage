@@ -239,9 +239,12 @@ python -m pytest -q tests/test_coach_launcher.py tests/test_coach_experiment_cli
 
 | 已有入口 | 在原命令中追加 |
 | --- | --- |
-| [单次](../scripts/holmes_pilot.py)或[批量](../scripts/holmes_batch.py) | `--coach-feedback` |
+| [单次](../scripts/holmes_pilot.py) | 第一版 `--coach-feedback`，第二版 `--coach-feedback-v2` |
+| [批量](../scripts/holmes_batch.py) | `--coach-feedback` |
 | [Windows 入口](../scripts/Run-Laptop.ps1)的 pilot 或 batch | `-CoachFeedback` |
 
+- 单次入口使用完整长选项名，关闭了参数缩写。两版互斥，默认均不开启。第二版在日志、表格和 jq 提示基础上增加查询参数漏引号检查。启动时按选中的版本验证序列化，再安装相同版本。检查失败后不会自动换成另一组。
+- 实验版本由父进程登记。即使未选用纠错提示，收到子进程自行附上的版本、次数或提示标记时也会保留用量并记为失败。这样可以避免对照组意外混入带提示的调查。
 - 真实运行会按原流程注入和重置故障，并产生 API 用量。批量实验请用新标签，先把启动次数上限设为 1。上限按尝试次数计算，无法限制单次 token 用量或金额。
 - 使用固定版本的标准 Holmes CLI 和 Python 日志工具。可以与毫秒时间窗组合。不能同时启用日志参数、EndpointSlice 或购物车提示。即使允许测试题，纠错开关也不会接受测试池、留出集或其他题库。原始组和提示组各自使用独立的批次标签。
 - [批次恢复](BATCH_RECOVERY.md)时复查待发布文件与提示数。缺失或不一致会停止发布。失败尝试保留用量和尝试记录，不能作为零提示成功样本。重启前先检查集群状态和已用额度。
