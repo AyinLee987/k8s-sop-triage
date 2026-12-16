@@ -6,19 +6,15 @@ import re
 from dataclasses import asdict, dataclass
 
 from triage.business_probe import DEFAULT_PRODUCT, MAX_BYTES
+from triage.frontend_events import RPC_CODES
 from triage.frontend_failures import _ns
 from triage.holmes_io import parse_object
 from triage.product_probe import _expected, assess, page_cards
 
 _WARNING = "failed to get product recommendations"
-_CODES = (
-    "Canceled|Unknown|InvalidArgument|DeadlineExceeded|NotFound|AlreadyExists|PermissionDenied|"
-    "ResourceExhausted|FailedPrecondition|Aborted|OutOfRange|Unimplemented|Internal|Unavailable|"
-    "DataLoss|Unauthenticated"
-)
 _RPC = re.compile(
     r"(?P<detail>failed to get recommended product info \(#[A-Z0-9]{10}\): )?"
-    rf"rpc error: code = (?P<code>{_CODES}) desc = [^\r\n]+"
+    rf"rpc error: code = (?P<code>{RPC_CODES}) desc = [^\r\n]+"
 )
 _ADVICE = {
     "list_rpc": "前端调用推荐列表接口时收到错误。核对该次调用和服务端日志，尚不能确定故障服务。",

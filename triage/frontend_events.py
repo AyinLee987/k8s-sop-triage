@@ -4,6 +4,13 @@ from __future__ import annotations
 
 import json
 
+# Non-OK codes printed at the frontend by the pinned Go gRPC clients.
+RPC_CODES = (
+    "Canceled|Unknown|InvalidArgument|DeadlineExceeded|NotFound|AlreadyExists|PermissionDenied|"
+    "ResourceExhausted|FailedPrecondition|Aborted|OutOfRange|Unimplemented|Internal|Unavailable|"
+    "DataLoss|Unauthenticated"
+)
+
 
 def ambiguous_ids(line, kinds=("request complete", "request error")):
     """A duplicate-key event can veto a match, never establish one.

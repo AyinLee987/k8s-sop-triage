@@ -51,6 +51,7 @@ def _run_fixture(source: Path, name: str):
             "TestProductRoute": "product_route_test.go",
             "TestProductCapture": "product_route_test.go",
             "TestCartBoundary": "cart_boundary_test.go",
+            "TestCartQuote": "cart_quote_test.go",
             "TestCartChallenges": "cart_boundary_test.go",
         }[name]
         test = Path(__file__).resolve().with_name("overlay") / filename
