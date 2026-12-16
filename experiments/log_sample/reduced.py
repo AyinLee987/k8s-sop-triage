@@ -68,12 +68,12 @@ def rank(sizes, hints):
     return {"random": pool, "size": largest(pool), "severity": largest(use or pool)}
 
 
-def _outcomes(pages):
+def _outcomes(pages, tail):
     """Collect both sides independently. Check duplicate identities across the entire investigation."""
     identities, facts, conflicts = {}, {}, set()
     heads, tails = [], []
     for p in pages:
-        for parts, lines in ((heads, p.lines[:-TAIL]), (tails, p.lines[-TAIL:])):
+        for parts, lines in ((heads, p.lines[:-tail]), (tails, p.lines[-tail:])):
             matches = visible_failures._collect("\n".join(lines), p.pod, p.target, identities, facts, conflicts)
             parts.append({req for req, kinds in matches.items() if "request complete" in kinds})
     failures = set()
@@ -92,11 +92,16 @@ def _mean(values, indices):
     return Fraction(sum(values[i] for i in indices), len(indices) or 1)
 
 
-def evaluate(pages):
-    sizes = [max(0, len(p.lines) - TAIL) for p in pages]
-    hints = [(log_severity.summarize(p.lines[:-TAIL]) or {}).get("hint") for p in pages]
+def evaluate(pages, *, tail=TAIL, compare_visible=False):
+    if type(tail) is not int or tail <= 0:
+        raise ValueError("invalid display size")
+    sizes = [max(0, len(p.lines) - tail) for p in pages]
+    hints = [(log_severity.summarize(p.lines[:-tail]) or {}).get("hint") for p in pages]
     frozen = rank(sizes, hints)
-    novel, seen, conflicts = _outcomes(pages)
+    if compare_visible:
+        visible = [(log_severity.summarize(p.lines[-tail:]) or {}).get("hint") for p in pages]
+        frozen["visible"] = rank(sizes, visible)["severity"]
+    novel, seen, conflicts = _outcomes(pages, tail)
     hits = [bool(v) for v in novel]
     result = {
         "pages": len(pages),
@@ -116,6 +121,8 @@ def evaluate(pages):
             "hit": str(_mean(hits, choices)),
             "lines": str(_mean(sizes, choices)),
         }
+        if compare_visible:
+            result[method]["requests"] = str(_mean([len(v) for v in novel], choices))
     return result
 
 
@@ -149,11 +156,17 @@ def summarize(results):
         empty=sum(not r["candidates"] for r in rows),
         single=sum(r["candidates"] == 1 for r in rows),
     )
-    for method in ("random", "size", "severity"):
+    extended = "visible" in rows[0]
+    if any(("visible" in row) != extended for row in rows):
+        raise ValueError("inconsistent replay methods")
+    methods = ("random", "size", "severity")
+    for method in methods + (("visible",) if extended else ()):
         totals[method] = {
             "ties": sum(r[method]["choices"] > 1 for r in rows),
             **{k: str(sum(Fraction(r[method][k]) for r in rows)) for k in ("hit", "lines")},
         }
+        if extended:
+            totals[method]["requests"] = str(sum(Fraction(r[method]["requests"]) for r in rows))
     deltas = [Fraction(r["severity"]["hit"]) - Fraction(r["size"]["hit"]) for r in rows]
     totals.update(
         better=sum(d > 0 for d in deltas), same=sum(not d for d in deltas), worse=sum(d < 0 for d in deltas)
