@@ -6,6 +6,7 @@ from triage import (
     cart_rpc_review,
     count_review,
     log_coverage,
+    log_filter_guard,
     log_stages,
     monitor_alignment,
     population,
@@ -469,6 +470,8 @@ def extend(raw, trace, findings, *, include_audit=False, include_queries=False):
                 if row["defect"] == "unquoted"
                 else f"{key} 缺少值。先核对过滤意图，不代填内容。"
             )
+            if warning := row.get("filter_warning"):
+                issue["suggestion"] = log_filter_guard.describe(warning)
             issue["cards"] = [_card(row["call"], "原调用", "返回缺少 namespace。")]
             if controls := row["comparisons"]:
                 control = next((x for x in controls if x["exact"]), controls[0])

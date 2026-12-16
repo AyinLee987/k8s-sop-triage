@@ -10,6 +10,7 @@ from triage import (
     diagnosis_draft,
     grading_feedback,
     holmes_io,
+    log_filter_guard,
     trajectory,
 )
 
@@ -66,6 +67,12 @@ def _hints(raw, replay):
                 "advice": r["advice"] if confirmed else None,
             }
         )
+        if (
+            confirmed
+            and r["code"] == "log_unquoted"
+            and (warning := log_filter_guard.inspect(request["function"]["arguments"]))
+        ):
+            hints[-1].update(action="verify", advice=log_filter_guard.describe(warning), filter_warning=warning)
     if replay["reference_only"] or args["reference_only"] or not all(h["confirmed"] for h in hints):
         status = "unverified"
     elif replay["reference"] == "tool_only":

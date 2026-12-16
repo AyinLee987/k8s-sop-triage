@@ -10,7 +10,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from triage import tool_evidence
+from triage import log_filter_guard, tool_evidence
 from triage.boutique import SERVICES
 from triage.frontend_failures import _ns, visible_log_pages
 from triage.holmes_io import evidence_history, parse_object, reported_error
@@ -208,6 +208,7 @@ def _inspect_events(record, events):
                 continue
         if not _namespace_reply(content, cid):
             continue
+        warning = log_filter_guard._warning(problem.params, problem.key) if problem.quoted else None
         matches = []
         for other, params in controls:
             if other["turn"] < event["visible_from"] or params["pod_name"] != problem.params["pod_name"]:
@@ -233,6 +234,7 @@ def _inspect_events(record, events):
                 "field": problem.key,
                 "defect": "unquoted" if problem.quoted else "missing_value",
                 "comparisons": matches,
+                **({"filter_warning": warning} if warning else {}),
                 **({"feedback": HINT_MODE} if hinted else {}),
             }
         )
@@ -252,6 +254,8 @@ def markdown(view):
             f"- 第 {row['turn']} 轮 #{row['call']} 查询 {row['service']}。{defect}。"
             f"原请求已写 namespace。第 {row['visible_from']} 轮可见缺少 namespace 的报错，工具记录的参数为空对象。"
         )
+        if warning := row.get("filter_warning"):
+            lines.append("  - " + log_filter_guard.describe(warning))
         if row.get("feedback") == HINT_MODE:
             lines.append("  - 工具回复中附有与原请求对应的参数提示。仅能核实已写入消息，不能推断模型采纳。")
         if not row["comparisons"]:

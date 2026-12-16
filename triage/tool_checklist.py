@@ -5,6 +5,7 @@ from __future__ import annotations
 from triage import (
     endpoint_repair,
     log_arguments,
+    log_filter_guard,
     query_review,
     table_columns,
     tool_followup,
@@ -76,6 +77,9 @@ def _inspect(raw):
             matched_columns = any(link["relation"] == "repaired" for link in info["later"])
         elif row["code"].startswith("log_"):
             row["field"] = logs[number]["field"]
+            if warning := logs[number].get("filter_warning"):
+                row.update(filter_warning=warning, edits=[], action="verify")
+                continue
             edits = ["quote_value"] if row["code"] == "log_unquoted" else []
         else:
             edits = plans.get(number, [])
@@ -132,6 +136,8 @@ def _ids(numbers):
 
 
 def _advice(row):
+    if warning := row.get("filter_warning"):
+        return log_filter_guard.describe(warning)
     if "column_review" in row:
         return table_columns.describe(row["column_review"])
     if row["action"] == "manual":
