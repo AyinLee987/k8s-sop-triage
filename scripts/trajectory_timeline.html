@@ -450,12 +450,14 @@ function followResult(e,target){
   visit={run,at:target.visible_from,from:e.visible_from,call:e.call,result:true,target:target.call,back};
   showAt(target.visible_from,target.call,"results",true);
 }
+/*SELECTOR_SCRIPT*/
 function serviceProjection(row,e){
   const page=e.service_reply;
   const box=node("div",null,"projection service-reply");
   box.tabIndex=-1;
   box.classList.toggle("warn",Boolean(page.differences.length));
   box.append(node("strong","Service · "+page.rows+" 行中 "+page.differences.length+" 行有配置差异"));
+  /*SELECTOR_SERVICE*/
   if(!page.differences.length){
     box.append(node("p","本页选择器与清单一致。"+(page.ports.matches||0)+" 行核实了全部四个端口字段。"));
   }
@@ -488,6 +490,7 @@ function overlapProjection(row,e){
   const unusual=page.pairs.filter(p=>!p.expected_same_app);
   box.classList.toggle("warn",Boolean(unusual.length));
   box.append(node("strong",unusual.length?"发现共享端点 · 清单预期不同应用":"就绪端点对照"));
+  /*SELECTOR_OVERLAP*/
   for(const pair of unusual){
     const [left,right]=pair.services;
     box.append(node("p",left+" 与 "+right+" 有 "+pair.shared_targets+" 个就绪目标，名称与地址均相同。"));
@@ -495,6 +498,7 @@ function overlapProjection(row,e){
       "其中 "+pair.with_equal_slice_port+" 个目标还核实了相同的切片端口名、协议和端口号。":
       "本页未核实两侧切片端口是否一致。"));
     for(const check of pair.selector_checks){
+      /*SELECTOR_LINK*/
       if(check.visible_from>e.visible_from) continue;
       const service=run.replay.events[check.call-1];
       if(service?.visible_from!==check.visible_from || !service.service_reply?.differences.length) continue;

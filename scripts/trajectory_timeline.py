@@ -133,14 +133,30 @@ def render(data):
     page = TEMPLATE.read_text(encoding="utf-8")
     if page.count(MARKER) != 1:
         raise ValueError("invalid timeline template")
-    # Strip both insertion points entirely for existing byte-for-byte exports.
+    # Include the additional controls only on pages with the corresponding evidence.
     script, draw = "", ""
     if data.get("coach"):
         script = TEMPLATE.with_name("timeline_coach.js").read_text(encoding="utf-8")
         draw = "  coach.draw();\n"
-    for slot, content in (("/*COACH_SCRIPT*/\n", script), ("  /*COACH_DRAW*/\n", draw)):
+    conflicts = data.get("queries") and any(
+        event.get(key, {}).get("selector_conflicts")
+        for row in data.get("runs", ())
+        for event in row.get("replay", {}).get("events", ())
+        for key in ("service_reply", "overlap_reply")
+    )
+    selectors, show, skip = "", "", ""
+    if conflicts:
+        selectors = TEMPLATE.with_name("timeline_selectors.js").read_text(encoding="utf-8")
+        show = "  selectorConflicts(box,e,page);\n"
+        skip = "      if(page.selector_conflicts?.some(group=>group.service===check.service)) continue;\n"
+    for slot, content in (
+        ("/*COACH_SCRIPT*/\n", script), ("  /*COACH_DRAW*/\n", draw),
+        ("/*SELECTOR_SCRIPT*/\n", selectors),
+        ("  /*SELECTOR_SERVICE*/\n", show), ("  /*SELECTOR_OVERLAP*/\n", show),
+        ("      /*SELECTOR_LINK*/\n", skip),
+    ):
         if page.count(slot) != 1:
-            raise ValueError("invalid timeline coach template")
+            raise ValueError("invalid timeline template")
         page = page.replace(slot, content)
     payload = json.dumps(data, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
     return page.replace(MARKER, payload.replace("<", r"\u003c"))

@@ -193,3 +193,5 @@ def link_selectors(page, row, services):
     for pair in page["pairs"]:
         if not pair["expected_same_app"]:
             pair["selector_checks"] = _selector_checks(pair, row, services)
+    names = {name for pair in page["pairs"] for name in pair["services"]}
+    service_projection.link_conflicts(page, names, row["visible_from"], services)

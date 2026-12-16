@@ -22,7 +22,7 @@ def audit(raw):
     if not projection.get("available"):
         raise ValueError("unverified chronology")
     events = projection["events"]
-    observations = []
+    observations, services = [], []
     for row, pair in query_review._linked_queries(raw, trace):
         if not pair or row["category"] != "nonempty" or row["kind"] != "jq":
             continue
@@ -36,9 +36,12 @@ def audit(raw):
         else:
             item["state"], result = service_projection.assess(params, data)
         if result:
+            services.append((item, {r["service"]: r for r in result["items"]}))
             item.update(service_projection.evidence(result))
             service_projection.link_callers(item, events, row["turn"])
         observations.append(item)
+    for item, rows in services:
+        service_projection.link_conflicts(item, rows, item["visible_from"], services)
     return observations
 
 

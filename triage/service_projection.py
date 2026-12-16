@@ -186,3 +186,23 @@ def link_callers(page, events, turn):
                         }
                     )
         row["prior_cart_calls"] = earlier
+
+
+def link_conflicts(page, names, cutoff, services):
+    """Show every already-visible app for a disputed Service. Reply order cannot resolve it."""
+    conflicts = []
+    for name in sorted(names):
+        observations = [
+            {
+                "call": event["call"],
+                "visible_from": event["visible_from"],
+                "selected_app": items[name]["selected_app"],
+            }
+            for event, items in services
+            if event["visible_from"] <= cutoff and name in items
+        ]
+        if len({item["selected_app"] for item in observations}) > 1:
+            observations.sort(key=lambda item: (item["visible_from"], item["call"]))
+            conflicts.append({"service": name, "observations": observations})
+    if conflicts:
+        page["selector_conflicts"] = conflicts

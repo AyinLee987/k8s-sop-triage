@@ -218,6 +218,8 @@ def _events(raw, trace):
         # The EndpointSlice checker reuses visible_body from this module.
         from triage import endpoint_evidence, endpoint_overlap
 
+        for event, items in services:
+            service_projection.link_conflicts(event["service_reply"], items, event["visible_from"], services)
         for event in events:
             if page := event.get("service_reply"):
                 service_projection.link_callers(page, events, event["turn"])
