@@ -9,6 +9,7 @@ from triage import (
     holmes_io,
     log_arguments,
     log_funnel,
+    query_arguments,
     query_review,
     tool_evidence,
     tool_localization,
@@ -17,16 +18,17 @@ from triage import (
 )
 
 
-def _verified(raw, replies, number, params):
+def _verified(raw, requests, replies, number, params):
     call = raw["tool_calls"][number - 1]
-    reply = replies[call["tool_call_id"]]
+    cid = call["tool_call_id"]
+    reply = replies[cid]
     result, name = call["result"], call["tool_name"]
     if (
         reply.get("name") != name
         or result.get("status") != "success"
         or not isinstance(result.get("params"), dict)
         or not isinstance(result.get("data"), str)
-        or not tool_localization._text_only(call, reply, result)
+        or not query_arguments.receipt_consistent(call, requests[cid], reply)
         or tool_evidence.result_problem(call, params, message=reply)
     ):
         return False
@@ -34,7 +36,7 @@ def _verified(raw, replies, number, params):
     return state == "verified" and body == result["data"].replace("\r\n", "\n")
 
 
-def _log(raw, replies, row):
+def _log(raw, requests, replies, row):
     followups = []
     for check in row["comparisons"]:
         number = check["call"]
@@ -42,7 +44,9 @@ def _log(raw, replies, row):
         params = result["params"]
         # inspect already verifies the request against the exact saved
         # parameters, log target and footer. Also bind the full visible body.
-        if _verified(raw, replies, number, params) and log_funnel.visible_totals(params, result["data"]):
+        if _verified(raw, requests, replies, number, params) and log_funnel.visible_totals(
+            params, result["data"]
+        ):
             followups.append(check)
     if row["defect"] == "missing_value":
         status = "unknown_value"
@@ -53,7 +57,7 @@ def _log(raw, replies, row):
     return {"status": status, "followups": followups}
 
 
-def _endpoints(raw, trace, messages, replies):
+def _endpoints(raw, trace, messages, requests, replies):
     indices = {c["tool_call_id"]: i for i, c in enumerate(raw["tool_calls"], 1)}
     scan = endpoint_retry.scan(messages, indices, replay_mode=raw.get("endpoint_feedback_mode"))
     observations = {r["call"]: r for r in scan["observations"]}
@@ -69,7 +73,7 @@ def _endpoints(raw, trace, messages, replies):
         if (
             observation["category"] == "nonempty"
             and not observation.get("inconsistent")
-            and _verified(raw, replies, n, pair[0])
+            and _verified(raw, requests, replies, n, pair[0])
         ):
             responses[n] = pair
     return decisions, observations, plans, responses, originals
@@ -133,17 +137,17 @@ def _audit(raw, found):
         return {"state": "abstain", "rows": []}
     trace = trajectory.review(raw)
     messages = holmes_io.evidence_history(raw)
-    replies = {m["tool_call_id"]: m for m in messages if m["role"] == "tool"}
+    requests, replies = holmes_io.completed_tools(messages)
     logs = {r["call"]: r for r in (log_arguments.inspect(raw, trace) or {}).get("rows", [])}
     endpoints = None
     rows = []
     for hit in found["hits"]:
         number = hit["call"]
         if hit["code"].startswith("log_"):
-            detail = _log(raw, replies, logs[number])
+            detail = _log(raw, requests, replies, logs[number])
         elif hit["code"] in ("jq_index", "jq_iterate"):
             if endpoints is None:
-                endpoints = _endpoints(raw, trace, messages, replies)
+                endpoints = _endpoints(raw, trace, messages, requests, replies)
             detail = _endpoint(number, *endpoints)
         else:
             detail = {"status": "unsupported", "followups": []}

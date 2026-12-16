@@ -8,7 +8,6 @@ from triage import currency_timing as timing
 from triage import (
     grading_feedback,
     holmes_io,
-    log_claim_evidence,
     log_funnel,
     log_pages,
     tool_evidence,
@@ -46,8 +45,8 @@ def _bound(raw, trace):
         if (
             n not in needed
             or not holmes_io._same_json(call["result"].get("params"), args)
-            or not log_claim_evidence._consistent(call, requests[cid], replies[cid])
-            or not tool_followup._verified(raw, replies, n, args)
+            or call["tool_name"] != "fetch_pod_logs"
+            or not tool_followup._verified(raw, requests, replies, n, args)
             or tool_evidence.unpack(replies[cid]["content"], args, cid, "fetch_pod_logs", require_echo=True)[0]
         ):
             return None

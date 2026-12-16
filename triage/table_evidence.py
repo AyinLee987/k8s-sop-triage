@@ -9,7 +9,7 @@ def tables(raw):
     trace = trajectory.review(raw)
     if tool_localization.locate(raw)["state"] != "ready":
         return []
-    replies = {m["tool_call_id"]: m for m in holmes_io.evidence_history(raw) if m["role"] == "tool"}
+    requests, replies = holmes_io.completed_tools(holmes_io.evidence_history(raw))
     tables = []
     for row, pair in query_review._linked_queries(raw, trace):
         if row["kind"] != "table" or not pair:
@@ -17,6 +17,6 @@ def tables(raw):
         params, body = pair
         if params["namespace"] != "boutique" or body["notes"] != []:
             continue
-        if tool_followup._verified(raw, replies, row["call"], params):
+        if tool_followup._verified(raw, requests, replies, row["call"], params):
             tables.append((row, params, body))
     return tables

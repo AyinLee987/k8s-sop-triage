@@ -143,6 +143,29 @@ def _single_receipt(call):
     )
 
 
+def receipt_consistent(call, request, reply):
+    """Bind identities and require one text channel. The caller must still check params, status and body."""
+    cid = request["id"]
+    name = request["function"]["name"]
+    return (
+        call["tool_call_id"] == reply["tool_call_id"] == cid
+        and call["tool_name"] == name
+        and _unambiguous(request, reply)
+        and _single_receipt(call)
+        and not {"params", "arguments", "result"}.intersection(request)
+        and not {"arguments", "function"}.intersection(reply)
+        and all(
+            entry.get("tool_call_id", cid) == cid
+            and entry.get("name", name) == entry.get("tool_name", name) == name
+            and entry.get("role", "tool") == "tool"
+            and entry.get("images") in (None, [])
+            for entry in (call, call["result"], reply)
+        )
+        and all(e.get("images") in (None, []) for e in (request, request["function"]))
+        and all(e.get("data") in (None, "") for e in (call, reply, request, request["function"]))
+    )
+
+
 # The older no-hint verifier only requires a resource resolution error. A new
 # preview additionally needs a diagnostic consistent with an *empty* kind.
 _EMPTY_ERRORS = {

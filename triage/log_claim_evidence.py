@@ -58,24 +58,7 @@ def _claims(report, service, pods, target):
 
 
 def _consistent(call, request, reply):
-    cid = request["id"]
-    name = "fetch_pod_logs"
-    return (
-        query_arguments._unambiguous(request, reply)
-        and query_arguments._single_receipt(call)
-        and not {"params", "arguments", "result"}.intersection(request)
-        and not {"arguments", "function"}.intersection(reply)
-        and all(
-            entry.get("tool_call_id", cid) == cid
-            and entry.get("name", name) == entry.get("tool_name", name) == name
-            and entry.get("role", "tool") == "tool"
-            and entry.get("images") in (None, [])
-            for entry in (call, call["result"], reply)
-        )
-        and request.get("type", "function") == request["function"].get("type", "function") == "function"
-        and all(e.get("images") in (None, []) for e in (request, request["function"]))
-        and all(e.get("data") in (None, "") for e in (call, reply, request, request["function"]))
-    )
+    return call["tool_name"] == "fetch_pod_logs" and query_arguments.receipt_consistent(call, request, reply)
 
 
 def _pages(raw, trace, services, requests, replies):
@@ -86,11 +69,10 @@ def _pages(raw, trace, services, requests, replies):
     for event, _, _, counts in log_pages.validated_pages(raw, events, args, services):
         n = event["call"]
         call = raw["tool_calls"][n - 1]
-        cid = call["tool_call_id"]
         if (
             n in conflicts
-            or not _consistent(call, requests[cid], replies[cid])
-            or not tool_followup._verified(raw, replies, n, args[n])
+            or call["tool_name"] != "fetch_pod_logs"
+            or not tool_followup._verified(raw, requests, replies, n, args[n])
         ):
             continue
         totals = log_funnel.visible_totals(args[n], call["result"]["data"])

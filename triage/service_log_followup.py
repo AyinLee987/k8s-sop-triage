@@ -97,13 +97,15 @@ def _receipt(raw, event, params, requests, replies, pages):
         or service not in SERVICES
         or service != log_stages._scope(params)
         or not isinstance(call["result"].get("params"), dict)
-        or not log_claim_evidence._consistent(call, requests[cid], reply)
+        or call["tool_name"] != "fetch_pod_logs"
         or tool_evidence.unpack(reply.get("content"), params, cid, "fetch_pod_logs", require_echo=True)[0]
     ):
         return None
     if event["status"] == "no_data":
+        if not log_claim_evidence._consistent(call, requests[cid], reply):
+            return None
         return _empty(call, params, reply)
-    if event["status"] != "success" or not tool_followup._verified(raw, replies, number, params):
+    if event["status"] != "success" or not tool_followup._verified(raw, requests, replies, number, params):
         return None
     text = call["result"]["data"]
     totals = log_funnel.visible_totals(params, text)

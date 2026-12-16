@@ -10,6 +10,7 @@ from triage import (
     holmes_io,
     log_arguments,
     log_pages,
+    query_arguments,
     query_review,
     tool_evidence,
     trajectory,
@@ -102,15 +103,18 @@ def _collect(raw, trace, events):
 
     grading_feedback.verified_assignment(raw)
     messages = holmes_io.evidence_history(raw)
-    replies = {m["tool_call_id"]: m for m in messages if m["role"] == "tool"}
+    requests, replies = holmes_io.completed_tools(messages)
 
     def linked(row):
         call = raw["tool_calls"][row["call"] - 1]
-        return call, replies[call["tool_call_id"]]
+        cid = call["tool_call_id"]
+        if query_arguments.receipt_consistent(call, requests[cid], replies[cid]):
+            return call, replies[cid]
+        return None
 
     hits, withheld = [], Counter()
     for row in (log_arguments._inspect_events(raw, events) or {}).get("rows", []):
-        if _log(*linked(row)):
+        if (link := linked(row)) and _log(*link):
             hits.append(_position(row, "log_" + row["defect"], "invalid_json"))
         else:
             withheld["unverified_log"] += 1
@@ -123,7 +127,8 @@ def _collect(raw, trace, events):
         if code in ("denied", "kind", "other_stderr", "unknown"):
             withheld[code] += 1
             continue
-        basis = _query(raw, row, pair, *linked(row), issues.get(row["call"]))
+        link = linked(row)
+        basis = link and _query(raw, row, pair, *link, issues.get(row["call"]))
         if basis:
             hits.append(_position(row, code, basis))
         else:

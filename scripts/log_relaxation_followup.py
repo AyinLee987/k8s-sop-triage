@@ -15,7 +15,6 @@ if not __package__:
 from scripts import log_retry_review, review_queue_audit, trajectory_cost
 from triage import (
     holmes_io,
-    log_claim_evidence,
     log_funnel,
     log_relaxation,
     log_retry,
@@ -58,12 +57,11 @@ def _outcome(raw, n, params, pages, requests, replies):
             "stage": row["stage"],
         }
     call = raw["tool_calls"][n - 1]
-    cid = call["tool_call_id"]
     result = call["result"]
     if (
-        log_claim_evidence._consistent(call, requests[cid], replies[cid])
+        call["tool_name"] == "fetch_pod_logs"
         and holmes_io._same_json(result.get("params"), params)
-        and tool_followup._verified(raw, replies, n, params)
+        and tool_followup._verified(raw, requests, replies, n, params)
         and (counts := log_funnel.visible_totals(params, result["data"]))
     ):
         return {"state": "nonempty", **counts}
