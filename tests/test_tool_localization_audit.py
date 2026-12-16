@@ -97,3 +97,54 @@ def test_unlabeled_output_is_repeatable_and_does_not_overwrite_existing_reports(
 def test_legacy_baseline_comparison_refuses_other_experiments():
     with pytest.raises(ValueError):
         audit._candidate({**trace(), "log_feedback_mode": "argument-hint-v1"})
+
+
+@pytest.mark.parametrize("with_grades", [True, False])
+def test_supplement_has_its_own_denominator_and_never_changes_the_main_report(cohort, with_grades, capsys):
+    folder, received = cohort
+    first, second, *_ = trajectory_cost.FILES
+    for name, text in (
+        (first, '{"root_causes":['),
+        (second, '```json\n{"root_causes":[]}\n```\nprivate-suffix'),
+    ):
+        path = folder / name
+        raw = json.loads(path.read_bytes())
+        raw["messages"][-1]["content"] = raw["result"] = text
+        path.write_text(json.dumps(raw), encoding="utf8")
+    original = audit.audit(with_grades=with_grades)
+    assert "tool_only" not in original
+    received.clear()
+    out = folder / "new.json"
+    args = ["--out", str(out), "--tool-only"]
+    if with_grades:
+        args.append("--with-grades")
+    assert audit.main(args) == 0
+    result = json.loads(out.read_bytes())
+    extra = result.pop("tool_only")
+    assert original == result and result["summary"]["states"] == {"ready": 1, "abstain": 3}
+    rows = extra.pop("checks")
+    assert [r["state"] for r in rows] == ["tool_only", "tool_only"]
+    assert [r["first"][0]["code"] for r in rows] == ["log_unquoted", "columns"]
+    assert "private-suffix" not in json.dumps(rows) and SECRET not in json.dumps(rows)
+    assert extra == {
+        "abstained": 3,
+        "checked": 2,
+        "unavailable": 1,
+        "with_candidates": 2,
+        "calls": 2,
+        "reasons": {"malformed_report": 1, "nonfinal_report": 1},
+        "withheld": {},
+    }
+    assert json.loads(capsys.readouterr().out) == {**result["summary"], "tool_only": extra}
+
+
+def test_default_never_attempts_rechecking_abstained_reports(cohort, monkeypatch):
+    monkeypatch.setattr(audit.tool_localization, "supplement", lambda raw: pytest.fail("unexpected supplement"))
+    assert "tool_only" not in audit.audit()
+
+
+def test_ordinary_abstention_without_eligible_history_produces_an_empty_supplement(cohort):
+    report = audit.audit(tool_only=True)
+    extra = report["tool_only"]
+    assert (extra["checked"], extra["abstained"], extra["unavailable"]) == (0, 1, 1)
+    assert extra["checks"] == [] and extra["withheld"] == extra["reasons"] == {}

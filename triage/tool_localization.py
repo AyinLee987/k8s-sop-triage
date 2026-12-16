@@ -10,6 +10,7 @@ from triage import (
     grading_feedback,
     holmes_io,
     log_arguments,
+    log_pages,
     query_review,
     tool_evidence,
     trajectory,
@@ -94,6 +95,10 @@ def _locate(raw):
     trace = trajectory.review(raw)
     if not _aligned(raw, trace):
         return _empty()
+    return _collect(raw, trace, trace["events"])
+
+
+def _collect(raw, trace, events):
     grading_feedback.verified_assignment(raw)
     messages = holmes_io.history(raw)
     replies = {m["tool_call_id"]: m for m in messages if m["role"] == "tool"}
@@ -103,7 +108,7 @@ def _locate(raw):
         return call, replies[call["tool_call_id"]]
 
     hits, withheld = [], Counter()
-    for row in (log_arguments.inspect(raw, trace) or {}).get("rows", []):
+    for row in (log_arguments._inspect_events(raw, events) or {}).get("rows", []):
         if _log(*linked(row)):
             hits.append(_position(row, "log_" + row["defect"], "invalid_json"))
         else:
@@ -137,3 +142,25 @@ def locate(raw):
         return _locate(raw)
     except (AttributeError, KeyError, IndexError, TypeError, ValueError, RecursionError):
         return _empty()
+
+
+def supplement(raw):
+    """Separate tool-only audit. Never turn an abstained report into a reviewable answer."""
+    try:
+        trace = trajectory.review(raw)
+        if trace["state"] != "abstain":
+            return None
+        reasons = {row["code"] for row in trace["findings"] if row["action"] == "abstain"}
+        if reasons not in ({"malformed_report"}, {"nonfinal_report"}):
+            return None
+        # An empty or absent final answer also produces malformed_report.
+        text = raw.get("result", raw.get("analysis"))
+        if holmes_io.terminal_problem(raw, text, chat="result" not in raw):
+            return None
+        events = log_pages.reviewed_events(raw, trace, {}, allow_abstain=True)
+        if not events or not turn_replay.project(raw, trace)["available"]:
+            return None
+        result = _collect(raw, trace, events)
+        return {**result, "state": "tool_only", "report_reason": next(iter(reasons))}
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError, RecursionError):
+        return None

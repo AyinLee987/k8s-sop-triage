@@ -160,8 +160,15 @@ def _controls(record, events, requests):
 
 
 def inspect(record, trace):
-    problems = [e for e in trace["events"] if e.get("invalid_arguments") and e["status"] == "error"]
-    if trace["state"] not in ("review", "no_flags") or not problems:
+    if trace["state"] not in ("review", "no_flags"):
+        return None
+    return _inspect_events(record, trace["events"])
+
+
+def _inspect_events(record, events):
+    """Read only previously aligned events. Report eligibility belongs to the caller."""
+    problems = [e for e in events if e.get("invalid_arguments") and e["status"] == "error"]
+    if not problems:
         return None
     requests, replies = {}, {}
     messages = history(record)
@@ -175,7 +182,7 @@ def inspect(record, trace):
         if msg.get("role") == "tool":
             replies[msg["tool_call_id"]] = msg
     controls = sorted(
-        _controls(record, trace["events"], requests), key=lambda pair: (pair[0]["turn"], pair[0]["call"])
+        _controls(record, events, requests), key=lambda pair: (pair[0]["turn"], pair[0]["call"])
     )
     rows = []
     for event in sorted(problems, key=lambda e: (e["turn"], e["call"])):

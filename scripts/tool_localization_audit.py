@@ -76,32 +76,58 @@ def _frozen(rows):
     }
 
 
-def audit(*, with_grades=False):
+def _supplement(rows, abstained):
+    return {
+        "abstained": abstained,
+        "checked": len(rows),
+        "unavailable": abstained - len(rows),
+        "reasons": _counts(row["report_reason"] for row in rows),
+        "with_candidates": sum(bool(row["first"]) for row in rows),
+        "calls": sum(len(row["hits"]) for row in rows),
+        "withheld": dict(sorted(sum((Counter(row["withheld"]) for row in rows), Counter()).items())),
+        "checks": rows,
+    }
+
+
+def audit(*, with_grades=False, tool_only=False):
     paths = trajectory_cost.sources(trajectory_cost.DEFAULT)
     if tuple(p.name for p in paths) != trajectory_cost.FILES:
         raise ValueError("expected the full FL learning cohort")
-    rows = [{"run": p.stem, **_candidate(holmes_io.read_response(p))} for p in paths]
+    rows, extras = [], []
+    for path in paths:
+        raw = holmes_io.read_response(path)
+        row = {"run": path.stem, **_candidate(raw)}
+        rows.append(row)
+        if tool_only and row["state"] == "abstain" and (extra := tool_localization.supplement(raw)):
+            extras.append({"run": path.stem, **extra})
     summary = _summarize(rows)
     if with_grades:
         summary["frozen_verdicts"] = _frozen(rows)
-    return {"version": 1, "summary": summary, "checks": rows}
+    result = {"version": 1, "summary": summary, "checks": rows}
+    if tool_only:
+        result["tool_only"] = _supplement(extras, summary["states"].get("abstain", 0))
+    return result
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--out", type=Path, required=True, help="new local report file")
     parser.add_argument("--with-grades", action="store_true", help="add only aggregate historical verdicts")
+    parser.add_argument("--tool-only", action="store_true", help="append a separate check for unusable reports")
     args = parser.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         parser.error("choose a new output file")
     try:
-        result = audit(with_grades=args.with_grades)
+        result = audit(with_grades=args.with_grades, tool_only=args.tool_only)
         payload = json.dumps(result, indent=2, allow_nan=False)
         with args.out.open("x", encoding="utf8", newline="\n") as stream:
             stream.write(payload + "\n")
     except (OSError, KeyError, AttributeError, TypeError, ValueError, RecursionError):
         parser.exit(2, "Cannot audit the learning cohort or write the report.\n")
-    print(json.dumps(result["summary"]))
+    console = dict(result["summary"])
+    if args.tool_only:
+        console["tool_only"] = {k: v for k, v in result["tool_only"].items() if k != "checks"}
+    print(json.dumps(console))
     return 0
 
 
