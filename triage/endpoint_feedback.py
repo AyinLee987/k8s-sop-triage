@@ -78,26 +78,8 @@ def _fingerprint(message, cid):
     return None
 
 
-def _parts(text):
-    """Keep the exact echo and body, allowing only JSON formatting differences inside metadata."""
-    echo, _, rest = text.partition("\n" + tool_evidence._META)
-    _, end = json.JSONDecoder().raw_decode(rest)
-    return echo, holmes_io.parse_object(rest[:end]), rest[end:]
-
-
 def _only_hint(original, tagged, cid, hint):
-    if not _fingerprint(tagged, cid):
-        return False
-    if not holmes_io._same_json(original, {**tagged, "content": original["content"]}):
-        return False
-    echo, meta, body = _parts(original["content"])
-    tagged_echo, tagged_meta, tagged_body = _parts(tagged["content"])
-    return (
-        KEY not in meta
-        and tagged_echo == echo
-        and tagged_body == body
-        and holmes_io._same_json(tagged_meta, {**meta, KEY: hint})
-    )
+    return bool(_fingerprint(tagged, cid) and tool_evidence.only_hint(original, tagged, KEY, hint))
 
 
 def _prepare(call, arguments):

@@ -149,6 +149,27 @@ def problem(tool, params, message, payload, *, compare_archive=False):
     return None
 
 
+def _parts(text):
+    """Keep the exact echo and body, allowing only JSON formatting differences inside metadata."""
+    echo, _, rest = text.partition("\n" + _META)
+    _, end = json.JSONDecoder().raw_decode(rest)
+    return echo, parse_object(rest[:end]), rest[end:]
+
+
+def only_hint(original, tagged, key, hint):
+    """Compare two already bound tool messages. Never use this to authorize an input field."""
+    if not _same_json(original, {**tagged, "content": original["content"]}):
+        return False
+    echo, meta, body = _parts(original["content"])
+    tagged_echo, tagged_meta, tagged_body = _parts(tagged["content"])
+    return (
+        key not in meta
+        and tagged_echo == echo
+        and tagged_body == body
+        and _same_json(tagged_meta, {**meta, key: hint})
+    )
+
+
 def metadata_field(text, key):
     """Detect an experimental marker in the header, never in parameters or response rows."""
     if not isinstance(text, str):
