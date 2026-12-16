@@ -55,6 +55,8 @@ if review.state == "ready":
 
 先核对已经发出的请求和本批全部候选，参数等价性只覆盖同一工具、相同解码参数和已知的可省略空字段。发现重复时不给出修正稿。即使本批有两种不同写法能修成相同请求，也会同时保留人工核对。随后用补引号后的临时副本再跑一次日志、表格和端点检查。如果修正后的请求仍触发提醒，只说明复核原因，不会串联另一项修改。其余提醒沿用原消息计算。没有新提醒不能证明请求一定可执行。
 
+是否还有风险和是否能再给一份草稿要分别检查。例如同批另一项已经读取正确的地址时，补引号后仍在地址字符串上取属性的请求只提示核对。对删列请求，取此前最近一批同范围表格。成功查询早于报错时，保留对最近报错的引用。成功查询晚于报错时，不用旧报错判定删列。最近同批有多个候选且其中有匹配报错时，不单独指定其中一个作为依据。
+
 ## 学习记录上的核对
 
 逐轮截断 24 份 FL 原记录，共有 451 轮发出 898 个请求，另有 24 轮最终答复。共在 11 份调查的 22 个请求上给出提醒，8 个可预览，14 个需核对。先看不依赖补引号的 15 个请求，来自 7 份调查。8 个日志提醒由 4 个互斥条件和 5 个零上界重试合并，其中重叠 1 个。其余为 1 个表格请求和 6 个 EndpointSlice 请求。这部分的 2 个可预览建议分别来自 FL04-r3 的第 36 个请求和 FL07-r2 的第 57 个请求，对应归档 #35、#56。
@@ -65,5 +67,5 @@ if review.state == "ready":
 
 ~~~bash
 python -m pytest -q tests/test_dispatch_review.py tests/test_dispatch_review_mixed.py tests/test_dispatch_review_cli.py tests/test_dispatch_review_runs.py
-python -m pytest -q tests/test_dispatch_arguments.py tests/test_dispatch_recheck.py
+python -m pytest -q tests/test_dispatch_arguments.py tests/test_dispatch_recheck.py tests/test_dispatch_secondary.py
 ~~~

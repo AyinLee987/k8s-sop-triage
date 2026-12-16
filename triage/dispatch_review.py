@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from triage import (
     dispatch_arguments,
     endpoint_dispatch,
+    endpoint_retry,
     log_filter_guard,
     log_retry,
     query_arguments,
@@ -26,7 +27,7 @@ _ENDPOINT = {
     "readiness_not_filtered": "输出名不能证明端点就绪。请核对每个地址所属端点的就绪条件。",
     "field_omitted": "与先前可见的同范围查询相比丢失了字段。请核对地址和端口是否仍能对应。",
     "unconfirmed_or_multiple": "请分别核对地址类型和端口层级，先前的回包不足以支持直接改写。",
-    "projection_needs_review": "地址字符串索引曾报错。当前字段组合需要人工核对。",
+    "projection_needs_review": "当前查询对地址字符串取属性。请核对地址类型和输出字段。",
     "drop_ip": "先前同范围的查询已在地址字符串上报错。可预览删除多余索引的修正稿。",
 }
 _RETRY = {
@@ -162,39 +163,53 @@ def _assess(messages, turn, issued, batch):
             )
 
 
+def _remaining(tentative, request, fix, turn, risk):
+    """A secondary edit can be withheld even though an operation still loses evidence."""
+    if risk and risk["action"] == "verify":
+        return risk["prior"], risk["advice"]
+    name = request["function"]["name"]
+    if name == _TABLE:
+        return table_dispatch.loss_check(tentative[:-1], fix.params)
+    if name == _JQ:
+        entry = endpoint_retry._request(request, fix.number, turn)
+        if entry and entry.shape and entry.shape.address_index:
+            # No inference about an earlier error when only the current expression is known.
+            return (risk["prior"] if risk else ()), _ENDPOINT["projection_needs_review"]
+    _require(not risk)
+    return None
+
+
 def _syntax(messages, turn, issued, batch, notices):
     # An intrinsic contradiction already warns about the unquoted request. Do not advise it twice.
     covered = {item.summary["issued"] for item in notices}
     fixes = [c for c in dispatch_arguments.corrections(messages, issued) if c.number not in covered]
     edits = {c.number: c.quoted for c in fixes if c.quoted}
-    risks = {}
+    offset = len(issued) - len(batch)
+    remaining = {}
     if edits:
         tentative = dispatch_arguments.revised(messages, issued, edits)
-        risks = {
-            item.summary["issued"]: item.summary
-            for item in _assess(tentative, turn, issued, tentative[-1]["tool_calls"])
-        }
+        revised = tentative[-1]["tool_calls"]
+        risks = {item.summary["issued"]: item.summary for item in _assess(tentative, turn, issued, revised)}
+        for fix in fixes:
+            if fix.quoted:
+                req = revised[fix.number - offset - 1]
+                remaining[fix.number] = _remaining(tentative, req, fix, turn, risks.get(fix.number))
     for fix in fixes:
-        risk = risks.get(fix.number)
-        reason = "check_repaired" if risk else fix.reason
+        extra = remaining.get(fix.number)
+        reason = "check_repaired" if extra else fix.reason
         advice = dispatch_arguments.describe(fix.key, reason)
-        if risk:
-            # No cascading edits. The hypothetical second draft was never offered.
-            if risk["action"] == "preview":
-                advice += {
-                    "table_columns": "此次还会删去原先报错的列。请先核对所需字段。",
-                    "endpoint": "此查询仍对地址字符串取属性。请先核对地址类型。",
-                }[risk["category"]]
-            else:
-                advice += risk["advice"]
+        prior = fix.prior
+        if extra:
+            prior, detail = extra
+            advice += detail
         notice = _notice(
             fix.number,
-            len(issued) - len(batch),
+            offset,
             "arguments",
             reason,
-            risk["prior"] if risk else fix.prior,
+            prior,
             advice,
-            None if risk else fix.params,
+            None if extra else fix.params,
         )
         notice.summary["field"] = fix.key
         yield notice

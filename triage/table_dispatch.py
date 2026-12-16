@@ -29,11 +29,15 @@ class _Query:
     @property
     def scope(self):
         # Normalize only to detect possible competing calls. Require exact parameters for a proposal.
-        return (
-            self.params["kind"].lower(),
-            self.params["namespace"],
-            *(self.params[k] or "" for k in ("field_selector", "label_selector", "filter_pattern")),
-        )
+        return _scope(self.params)
+
+
+def _scope(params):
+    return (
+        params["kind"].lower(),
+        params["namespace"],
+        *(params[k] or "" for k in ("field_selector", "label_selector", "filter_pattern")),
+    )
 
 
 def _inventory(messages):
@@ -96,18 +100,47 @@ def _diagnostic(entry):
     return table_columns._plan(entry.params, body)
 
 
+def _lost(entry, params):
+    result = _diagnostic(entry)
+    if result and holmes_io._same_json(params, result[3]):
+        return result
+    return None
+
+
+def loss_check(history, params):
+    """Check for lost columns independently of whether another projection may be proposed.
+
+    history ends just before the pending batch. An unrelated sibling, an already issued fix
+    or an ambiguous control must not make a quote-only edit look sufficient.
+    """
+    try:
+        _, queries = _inventory(history)
+    except _INVALID:
+        return (), "无法核对先前的表格请求，请先确认列和筛选条件。"
+    same = [q for q in queries if q.scope == _scope(params)]
+    if not same:
+        return None
+    latest = [q for q in same if q.turn == same[-1].turn]
+    if not any(_lost(q, params) for q in latest):
+        return None
+    if len(latest) > 1:
+        return (), "上一批同范围表格有多个候选，请逐项核对是否遗漏所需列。"
+    note = "此次还会删去原先报错的列。请先核对所需字段。"
+    if table_columns.needs_filter_check(params):
+        note += table_columns.FILTER_NOTE
+    return (latest[0].issued,), note
+
+
 def _assess(current, previous):
     if not previous:
         return None
     last = previous[-1]
     if len(previous) > 1 and previous[-2].turn == last.turn:
         return None
-    result = _diagnostic(last)
+    result = _lost(last, current.params)
     if not result:
         return None
     issue, positions, draft, reduced = result
-    if not holmes_io._same_json(current.params, reduced):
-        return None
     # A previously issued projection might still be useful. Don't advise sending it again.
     if any(
         item.params["columns"] in {reduced["columns"], draft["columns"] if draft else None} for item in previous
