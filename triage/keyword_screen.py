@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import dataclass
 
 MATCH = "matched"
 MISS = "unmatched"
@@ -10,22 +11,65 @@ MISSING = "missing_rules"
 UNKNOWN = "unverified"
 
 
+@dataclass(frozen=True)
+class Cause:
+    name: str
+    reasons: tuple[str, ...]
+    evidence: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Rules:
+    causes: tuple[Cause, ...]
+    decoys: tuple[str, ...]
+
+
+def _require(ok):
+    if not ok:
+        raise ValueError("invalid keyword screen definition")
+
+
+def _words(items):
+    _require(isinstance(items, list) and all(isinstance(item, str) and item.strip() for item in items))
+    return tuple(items)
+
+
+def freeze(expected):
+    """Validate the inputs used by screening, without keeping a mutable reference to the answer key."""
+    _require(isinstance(expected, dict))
+    rest = expected.get("also", [])
+    _require(isinstance(rest, list))
+    causes = []
+    for item in [expected, *rest]:
+        _require(isinstance(item, dict))
+        target = item.get("object")
+        _require(target is None or isinstance(target, dict))
+        name = (target or {}).get("name", "")
+        _require(isinstance(name, str))
+        reasons = _words(item.get("accept_cause_keywords", []))
+        evidence = _words(item.get("key_evidence", []))
+        causes.append(Cause(name, reasons, evidence))
+    decoys = expected.get("not_cause")
+    if decoys is None:
+        decoys = []
+    _require(isinstance(decoys, list) and all(isinstance(entry, dict) for entry in decoys))
+    return Rules(tuple(causes), _words([entry.get("name") for entry in decoys]))
+
+
 def screen(answer, expected, noise_keywords):
+    rules = expected if isinstance(expected, Rules) else freeze(expected)
     text = answer.lower()
     parts = []
-    for cause in [expected, *expected.get("also", [])]:
-        name = (cause.get("object") or {}).get("name", "")
-        reasons = cause.get("accept_cause_keywords", [])
-        evidence = cause.get("key_evidence", [])
-        cause_hits = [k for k in reasons if k.lower() in text]
-        evidence_hits = [k for k in evidence if k.lower() in text]
+    for cause in rules.causes:
+        cause_hits = [k for k in cause.reasons if k.lower() in text]
+        evidence_hits = [k for k in cause.evidence if k.lower() in text]
         parts.append(
             {
-                "object": name,
-                "object_mentioned": bool(name) and name.lower() in text,
+                "object": cause.name,
+                "object_mentioned": bool(cause.name) and cause.name.lower() in text,
                 "cause_hits": cause_hits,
                 "evidence_hits": evidence_hits,
-                "ok": bool(cause_hits and evidence_hits) if reasons and evidence else None,
+                "ok": bool(cause_hits and evidence_hits) if cause.reasons and cause.evidence else None,
             }
         )
     # Every cause needs both rules, even if a different cause failed to match.
@@ -41,9 +85,9 @@ def screen(answer, expected, noise_keywords):
     }
     if len(parts) > 1:
         result["root_causes"] = parts
-    if expected.get("not_cause"):
+    if rules.decoys:
         # A mention is not evidence of blame.
-        result["decoy_named"] = [d["name"] for d in expected["not_cause"] if d["name"].lower() in text]
+        result["decoy_named"] = [name for name in rules.decoys if name.lower() in text]
     return result
 
 

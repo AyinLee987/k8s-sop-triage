@@ -460,7 +460,14 @@ def main() -> int:
         if not available:
             print("Sample summary unavailable.", file=sys.stderr)
     print("answer saved to", json_out)
-    print("expected:", json.dumps(sc["answer"]["object"], ensure_ascii=False), sc["answer"]["cause_category"])
+    # The optional local preview must not turn a saved, reset investigation into a failed pilot.
+    expected = sc.get("answer")
+    if isinstance(expected, dict) and "object" in expected and isinstance(expected.get("cause_category"), str):
+        try:
+            target = json.dumps(expected["object"], ensure_ascii=False, allow_nan=False)
+            print("expected:", target, expected["cause_category"])
+        except (TypeError, ValueError, RecursionError, OSError):
+            pass
     return 0
 
 

@@ -119,7 +119,7 @@ def _noise_draws(mode, plan, all_sc, journal, existing, staged, inputs):
     return revision, selected, keywords
 
 
-def grade(answer_text: str, expected: dict, noise_ids: list[str] | None = None,
+def grade(answer_text: str, expected: dict | keyword_screen.Rules, noise_ids: list[str] | None = None,
           noise_keywords: tuple[str, ...] | None = None) -> dict:
     if noise_keywords is None:
         noise_keywords = _blame_keywords(load_noises(noise_ids)) if noise_ids else ()
@@ -798,6 +798,18 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         blocked = None in draws.values() or old_bare or bool(inputs.blocked)
         reason = ("historical frame=none used a production preface. Choose a new tag" if old_bare
                   else inputs.blocked or "original noise draw is incompatible with Boutique. Choose a new tag")
+        # Only not-yet-completed jobs have keyword lists. Check every shard before expanding
+        # the budget. Existing staged successes can still be published without regrading.
+        rules = {}
+        if not blocked:
+            try:
+                for sid, _ in keywords:
+                    if sid not in rules:
+                        rules[sid] = keyword_screen.freeze(all_sc[sid].get("answer"))
+            except ValueError as exc:
+                if not staged_rows or old_plan is None:
+                    sys.exit(str(exc))
+                blocked, reason = True, str(exc)
         if blocked and args.accept_legacy:
             sys.exit(reason)
         if not journal.configure(settings, existing, None if blocked else args.max_starts,
@@ -865,7 +877,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         if sharded:
             rec["shard"] = f"{shard}/{shards}"
         rec["grade"] = None if rec.get("error") else grade(
-            rec.get("answer", ""), all_sc[sc_id]["answer"], noise_ids, keywords[key]
+            rec.get("answer", ""), rules[sc_id], noise_ids, keywords[key]
         )
         rec.pop("answer", None)
         with journal.publishing():
