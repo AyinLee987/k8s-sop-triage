@@ -107,6 +107,31 @@
 - 查看批次摘要时，分别看完成调查数、至少有一条已核实提示的调查数和提示总数。提示数不能代表采纳数或额外通过的题数。单次答案不含批次的核实计数。
 - 多个批次可[联合盲评并按提示模式分别统计](GRADING_INPUTS.md#不同提示实验可以放在同一份盲包里吗)。即使某次实验没有触发提示，也会计入实验组。
 
+## 提示出现后排障模型接着做了什么
+
+[离线检查器](../scripts/cart_hint_followup.py)有两个互斥入口。两者都不访问集群或模型。输出只保留学习题编号、轮次、调用序号、固定分类和数量。
+
+~~~powershell
+python -B -I -S scripts/cart_hint_followup.py --archive "$CartBatch/FL10-r3.json" --out .\cart-followup.json
+python -B -m scripts.cart_hint_followup --simulate $HolmesSource --out .\cart-followup-control.json
+~~~
+
+- `--archive` 读取一份已开启购物车提示的完整 V4 学习答卷，或包含[指定 24 份记录](TRAJECTORY_COST.md)的实验目录。来源标为 `archive`。必须有核实过的会话、工具调用和完整最终回答。没有触发提示也保留这次调查。这里不核对整批登记计划。
+- `--simulate` 只在原 24 份历史学习记录的内存副本上添加提示，原来的所有决策保持原样。来源标为 `simulated_headers_unchanged_actions`。4 份记录涉及 8 条提示。FL06-r2 有两条在第 16 轮一起可见，所以只有 7 次决策收到新提示。其中 3 次包含日志查询，4 次用了其他工具。FL10-r3 的 #45 在第 25 轮发出，第 26 轮才可见。第 26 轮用了其他工具，第 27 轮提交报告。原记录中没有完全匹配的收窄请求。模型当时并未接收这些模拟提示。
+
+### 什么算一次匹配
+
+`hints` 按回包计数，`next_decision` 按每份记录的 `visible_from` 去重。下一步分成含日志请求、其他工具请求、不调工具的中间轮、提交报告四类。只对建议收窄 `ping` 的提示核查参数。根据原请求生成本地对照，仅替换这一项。JSON 成员顺序可以不同，参数值及类型必须一致。
+
+| 结果 | 解释 |
+| --- | --- |
+| `issued_before_hint` | 提示可见前已发出相同请求。包括并行请求或回复延迟。即使后来又发出相同请求，也保留这一保守分类 |
+| `no_exact_request` | 没有完全匹配的请求。也可能采用了其他有效方案 |
+| `ambiguous` | 同一个请求有多个可见提示能与之对应，或出现多个完全相同的后续请求 |
+| `next_turn`、`later` | 提示可见时或更晚有唯一可匹配的请求。另列请求轮次和回复首次可见的轮次 |
+
+只对唯一匹配检查后续结果。工具没有返回成功结果时保留 `unverified`。成功回包不能和原页比较时保留 `incomparable`。能比较时给出 `compared` 及[原请求的配对结果](#如何核实补查是否找到了原来缺的错误行)。即使两次查询完全吻合，也无法据此证明提示改变了模型选择。更不能把新的前端调用位置直接当成最终诊断正确。
+
 ## 复跑
 
 使用 Python 3.11+、Pydantic 2、python-dateutil、[锁定的 Holmes 源码](LOG_ARGUMENTS.md)和完整 FL 学习记录。输出到一个新文件。单元测试只用合成输入。
@@ -119,5 +144,5 @@ python -B -m scripts.cart_retry_dispatch --source $HolmesSource --adapter --out 
 python -B -m scripts.cart_retry_dispatch --source $HolmesSource --adapter --evidence --out .\cart-evidence.json
 python -B -m scripts.cart_history_repro --source $HolmesSource --out .\cart-history.json
 python -B -m scripts.cart_history_repro --source $HolmesSource --replay --out .\cart-replay.json
-python -m pytest -q tests/test_cart_launcher.py tests/test_cart_experiment_cli.py tests/test_laptop_samples.py tests/test_cart_replay_history.py tests/test_cart_experiment.py tests/test_cart_adapter_guards.py tests/test_cart_retry_dispatch.py tests/test_cart_retry_evidence.py tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_cart_feedback_retry.py tests/test_endpoint_feedback.py
+python -m pytest -q tests/test_cart_hint_followup.py tests/test_cart_hint_order.py tests/test_cart_launcher.py tests/test_cart_experiment_cli.py tests/test_laptop_samples.py tests/test_cart_replay_history.py tests/test_cart_experiment.py tests/test_cart_adapter_guards.py tests/test_cart_retry_dispatch.py tests/test_cart_retry_evidence.py tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_cart_feedback_retry.py tests/test_endpoint_feedback.py
 ~~~
