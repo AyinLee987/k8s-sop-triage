@@ -91,7 +91,7 @@ def test_synthetic_literal_boundary_is_narrower_but_can_still_drop_real_messages
 
 @pytest.mark.parametrize(
     "include",
-    [None, "", "request complete|request error", 'http.resp.status":[0-9]|level:(err|warn)|rpc error'],
+    [None, "", "request complete|request error", 'http.resp.status": [0-9]|level:(err|warn)|rpc error'],
 )
 def test_supported_include_and_closed_window(include):
     args, body = sample(include=include)

@@ -79,3 +79,13 @@ python -B -I -S scripts/cart_exclusion_review.py --retry --out .\cart-retry-rows
 python -B -m scripts.cart_exclusion_retry_repro --source $HolmesSource --out .\cart-retry.json
 python -m pytest -q tests/test_cart_exclusion_retry.py tests/test_cart_exclusion_retry_guards.py tests/test_cart_exclusion_retry_repro.py
 ~~~
+
+### 能看见 500，仍需暂停预览的情况
+
+[反例测试](../tests/test_cart_exclusion_witness.py)检查三个额外条件。存档复核还要求当时那一页能独立生成购物车核对结果，不能只凭归档补出缺少工具名称的回包。
+
+1. RPC 错误码和描述之间固定有 ` desc = `。如果其他排除词中还有 `desc`，修改 `ping` 后仍会漏掉两种可识别的错误。
+2. 有包含条件时，每条已展示的日志都要能找到一个足以放行它的分支。采用保守的原文子串和有限的 HTTP 状态字段写法核对，包括空格、状态首位和数字类。只凭一个能放行 RPC 错误的分支，无法解释屏幕上已有的完成行。无法核实时暂停预览，不运行历史表达式。
+3. 配对失败也可能来自时间、顺序或状态冲突。若同一 ID 的错误行已经在页中，先检查现有行。只要有一笔这样的冲突，整页就不预览。
+
+固定批次和时窗下的上界只保证旧行不被挤出显示范围。新增行仍然可能带来同一请求的矛盾记录，需要重新核对配对。

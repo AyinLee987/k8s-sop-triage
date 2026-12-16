@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 
-from triage import cart_exclusion, cart_quote
+from triage import cart_exclusion, cart_quote, visible_failures
+from triage.log_preview import split_output
 
 # Mask simple, balanced groups and digit classes. A masked branch never
 # serves as positive evidence. All other syntax is checked before splitting.
@@ -31,12 +32,52 @@ def accepts_both(value):
     )
 
 
+def _admitted(lines, params):
+    """Find a sufficient witness on each displayed line without evaluating a saved pattern."""
+    value = params["filter"]
+    if not value:
+        return True
+    # Called only after accepts_both. Mask groups so no inner alternative can
+    # serve as a witness. A literal dot character also satisfies a dot wildcard.
+    branches = set(_GROUP.sub("\0", value).lower().split("|"))
+    literals = [part for part in branches if "\0" not in part and "[" not in part]
+    for raw in lines.splitlines():
+        line = raw.removeprefix(f"{params['pod_name']}/server: ").lower()
+        if any(part in line for part in literals):
+            continue
+        # Recognize fixed status field shapes from the *row*. Honor exact
+        # spacing. A 500 field is not evidence for a 4xx-only alternative.
+        if not any(
+            f'{quote}http.resp.status":{space}{tail}' in branches
+            for space, digits in re.findall(r'"http\.resp\.status":( ?)([0-9]{3})', line)
+            for quote in ('"', "")
+            for tail in ("[0-9]", "[0-9][0-9][0-9]", digits[0] + "[0-9][0-9]")
+        ):
+            return False
+    return True
+
+
+def _missing_errors(lines, params):
+    """Count only gaps with no error row for this request, including out-of-order rows."""
+    pod = params["pod_name"]
+    facts, conflicts = {}, set()
+    page = visible_failures._collect(lines, pod, pod, {}, facts, conflicts)
+    without_error = {req: kinds for req, kinds in page.items() if "request error" not in kinds}
+    return sum(
+        (obs.method, obs.path, obs.status) == ("GET", "/cart", 500)
+        for obs in visible_failures._observations(without_error, facts, conflicts)
+    )
+
+
 def _replacement(params):
     branches = params["exclude_filter"].split("|")
     if sum(s.lower() == "ping" for s in branches) != 1:
         return None
     # A different exclusion may still block the same fixed error message.
     other = "|".join(s for s in branches if s.lower() != "ping")
+    # Every recognized RPC error has this separator, before any free text.
+    if any(term in " desc = " for term in other.lower().split("|") if term):
+        return None
     rest = cart_exclusion.inspect({**params, "exclude_filter": other})
     if rest and set(rest["blocked"]).intersection(_SITES):
         return None
@@ -55,10 +96,13 @@ def plan(params, body):
     counts = observed["counts"]
     upper = counts["available"] + counts["excluded"]
     limit = params["limit"]
+    lines, _ = split_output(body.replace("\r\n", "\n").lstrip("\n"))
     if not _replacement(params):
         reason = "other_exclusion"
-    elif not accepts_both(params["filter"]):
+    elif not accepts_both(params["filter"]) or not _admitted(lines, params):
         reason = "include"
+    elif _missing_errors(lines, params) != observed["unpaired"]:
+        reason = "existing_error"
     elif limit is None or upper > limit:
         reason = "display"
     elif not params["start_time"] or not params["end_time"]:
