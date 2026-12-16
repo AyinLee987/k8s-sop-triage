@@ -212,7 +212,7 @@ def prepare(src, out, *, sample=None, sample_dir=None):
         **{
             f"{kind}_notes": len(entries)
             for kind, entries in groups.items()
-            if kind not in ("routes", "sensitivity", "replies", "queries") or entries
+            if kind not in ("routes", "sensitivity", "replies", "queries", "window") or entries
         },
     }
     write(private / "summary.json", summary)

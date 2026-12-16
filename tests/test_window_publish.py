@@ -54,7 +54,11 @@ def check_review(root, name, raw, expected, **options):
     source.write_text(json.dumps(raw), encoding="utf8")
     original = source.read_bytes()
     out = root / name
-    prepare(source, out, **options)
+    summary = prepare(source, out, **options)
+    if expected is None:
+        assert "window_notes" not in summary
+    else:
+        assert summary["window_notes"] == 1
     assert source.read_bytes() == original
     local = out / "local"
     (ticket,) = load(local / "index.json")
