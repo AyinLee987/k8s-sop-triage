@@ -117,13 +117,22 @@ def engineer_steps(fix):
     return lines
 
 
+def _identical(a, b):
+    """Mapping equality alone accepts True as 1 even inside nested JSON arrays."""
+    try:
+        return json.dumps(a, sort_keys=True, allow_nan=False) == json.dumps(b, sort_keys=True, allow_nan=False)
+    except (TypeError, ValueError, RecursionError):
+        return False
+
+
 def _trial(trial, commands, current, lines):
     decision = trial.get("decision")
     kept = trial.get("kept")
     after = trial.get("observation")
     rollback = trial.get("after_rollback")
     _require(
-        trial.get("before") == current
+        "observation" in trial and "kept" in trial
+        and _identical(trial.get("before"), current)
         and not current["resolved"]
         and _windows_match(current, trial)
         and all(command.get("ok") is True for command in commands[:-1])
@@ -132,13 +141,15 @@ def _trial(trial, commands, current, lines):
     lines.append("操作前　" + _measurement(current))
     if len(commands) > 1:
         lines.append("这组操作共用一次验证，无法单独判断各项效果。")
+    if decision in ("unchanged", "kept"):
+        _require("after_rollback" not in trial and "undone" not in trial)
     if decision in ("unchanged", "execution_failed"):
         _require(after is None and "observation_first" not in trial)
     else:
         _require(isinstance(after, dict) and _decision_matches(current, trial, decision == "kept"))
         lines.extend(_observations(trial, current))
     if decision == "unchanged":
-        _require(kept is None and rollback is None)
+        _require(kept is None and rollback is None and all(c["action"]["op"] != "restart" for c in commands))
         lines.append("配置未变，未得到可比较的干预结果。")
         effective = current
     elif decision == "kept":
@@ -154,7 +165,7 @@ def _trial(trial, commands, current, lines):
         lines.append("撤销后　" + _measurement(rollback))
         effective = rollback
     _require(
-        trial.get("effective_observation") == effective
+        _identical(trial.get("effective_observation"), effective)
         and all(current.get(key) == effective.get(key) for key in ("traffic_scope", "summary_revision"))
     )
     return effective
@@ -163,29 +174,47 @@ def _trial(trial, commands, current, lines):
 def verified_round(rnd, baseline, mode):
     """Read trial history in execution order. Never use a round total to assign an individual effect."""
     trials, actions = rnd.get("trials"), rnd.get("actions")
-    proposals = (rnd.get("plan") or {}).get("actions")
+    plan = rnd.get("plan")
+    _require(
+        isinstance(plan, dict)
+        and not rnd.get("plan_error")
+        and not holmes_io.outcome_problem(rnd)
+        and not remediate.plan_problem(plan)
+    )
+    proposals = plan["actions"]
     _require(
         isinstance(trials, list)
         and isinstance(actions, list)
         and actions
-        and all(isinstance(row, dict) and type(row.get("accepted")) is bool for row in actions)
-        and [row.get("action") for row in actions] == proposals
+        and all(isinstance(row, dict) and "action" in row and type(row.get("accepted")) is bool for row in actions)
+        and _identical([row["action"] for row in actions], proposals)
         and mode in ("per_action", "batch")
         and (mode == "per_action" or len(trials) <= 1)
         and remediate.reliable_observation(baseline)
-        and rnd.get("before") == baseline
+        and _identical(rnd.get("before"), baseline)
         and _windows_match(baseline, rnd)
     )
     lines = []
     attempted = []
+    skipped = False
     for i, row in enumerate(actions, 1):
+        rejected = remediate.action_rejection(i, row["action"])
+        result = row.get("result")
+        _require(isinstance(result, str) and result.strip())
         if row["accepted"]:
+            _require(not rejected and not skipped and result.strip() != "未执行" and not result.lstrip().startswith("拒绝："))
             attempted.append(i)
             _require(type(row.get("ok")) is bool)
             state = "命令成功" if row["ok"] else "执行失败"
         else:
             _require("ok" not in row)
-            state = "未执行" if row.get("result") == "未执行" else "已拒绝，未执行"
+            if rejected:
+                _require(result.startswith("拒绝："))
+                state = "已拒绝，未执行"
+            else:
+                _require(result == "未执行")
+                skipped = True
+                state = "未执行"
         # The explicit ok field survives a long command echo and a failed rollout.
         # Do not expose kubectl stdout, stderr, or the private rollback command list.
         lines.append(f"操作 #{i}　{state}　" + json.dumps(row["action"], ensure_ascii=False))
@@ -204,14 +233,19 @@ def verified_round(rnd, baseline, mode):
         order.extend(ids)
         lines.append("验证操作 " + "、".join(f"#{n}" for n in ids))
         current = _trial(trial, [actions[n - 1] for n in ids], current, lines)
-    _require(order == attempted and current == rnd.get("effective_observation"))
+    _require(order == attempted and _identical(current, rnd.get("effective_observation")))
+    if skipped:
+        # Only execution failure truncates a batch. A successful recovery
+        # also stops the per-action loop before its next eligible command.
+        _require(trials and (
+            trials[-1]["decision"] == "execution_failed"
+            or (mode == "per_action" and current["resolved"])
+        ))
     if "observation_revision" in baseline:
-        # Only a single-trial round mirrors its first poll and rollback at the top level.
-        for key in ("observation_first", "after_rollback"):
+        # Only a single-trial round mirrors trial-specific fields at the top level.
+        for key in ("action_numbers", "observation_first", "after_rollback", "undone"):
             _require((key in rnd) == (len(trials) == 1 and key in trials[0]))
-        _require("kept" in rnd and all("kept" in trial for trial in trials))
-        if len(trials) == 1:  # Ordinary mapping equality equates 1 with True.
-            _require(rnd["kept"] is trials[0]["kept"])
+        _require("kept" in rnd and "observation" in rnd)
     if not trials:
         _require(
             rnd.get("decision") == "all_rejected"
@@ -221,12 +255,12 @@ def verified_round(rnd, baseline, mode):
         )
         lines.append("本轮没有执行操作，不能判断修复效果。")
     elif len(trials) == 1:
-        _require(all(rnd.get(key) == value for key, value in trials[0].items()))
+        _require(all(key in rnd and _identical(rnd[key], value) for key, value in trials[0].items()))
     else:
         kept = {t.get("kept") for t in trials}
         _require(
             rnd.get("decision") == "per_action"
-            and rnd.get("observation") == current
+            and _identical(rnd.get("observation"), current)
             and rnd.get("kept") is (kept.pop() if len(kept) == 1 else None)
         )
     return lines, current
@@ -243,14 +277,7 @@ def _check_stop(rounds, outcome):
                 and isinstance(rnd.get("plan_error"), str) and rnd["plan_error"].strip()
             )
         else:
-            _require(
-                isinstance(plan, dict)
-                and isinstance(plan.get("actions"), list)
-                and not rnd.get("plan_error")
-                and not holmes_io.envelope_problem(plan)
-                and plan.get("tool_calls") in (None, [])
-                and plan.get("namespace", remediate.NS) == remediate.NS
-            )
+            _require(isinstance(plan, dict) and not rnd.get("plan_error") and not remediate.plan_problem(plan))
             stopping = i == len(rounds) and outcome == "agent_stopped"
             _require((plan["actions"] == []) == stopping)
             if not stopping:

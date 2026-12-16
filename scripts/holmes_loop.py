@@ -157,20 +157,8 @@ def _actionable_plan(answer: str) -> tuple[dict | None, str]:
     plan, error = final_json(answer)
     if error:
         return None, error
-    if not isinstance(plan.get("actions"), list):
-        return None, "final JSON plan must include an actions list"
-    # Check the complete request before the first trial. A successful CLI exit
-    # doesn't clear an error in the answer, even on a later action.
-    for item in (plan, *plan["actions"]):
-        if not isinstance(item, dict):
-            continue  # ordinary malformed commands are rejected by to_kubectl
-        if holmes_io.envelope_problem(item) or item.get("tool_calls") not in (None, []):
-            return None, "final JSON plan reports an error or incomplete response"
-        if item.get("namespace", remediate.NS) != remediate.NS:
-            return None, "final JSON plan requests a different namespace"
-        if item is not plan and "deployment" in item and "service" in item:
-            return None, "ambiguous action target"
-    return plan, ""
+    problem = remediate.plan_problem(plan)
+    return (None, problem) if problem else (plan, "")
 
 
 def _snapshot(lc) -> dict:
@@ -240,10 +228,7 @@ def verify_actions(lc, requested: list, before: dict, rnd: dict, verify_each: bo
     rnd.update(before=before, actions=[], trials=[])
     valid = []
     for i, action in enumerate(requested, 1):
-        if i > remediate.MAX_ACTIONS:
-            reason = f"每轮最多 {remediate.MAX_ACTIONS} 个操作"
-        else:
-            _, reason = remediate.to_kubectl(action)
+        reason = remediate.action_rejection(i, action)
         if not reason:
             valid.append(i)
         rnd["actions"].append({"action": action, "accepted": False, "result": f"拒绝：{reason}" if reason else "未执行"})

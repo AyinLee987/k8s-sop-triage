@@ -16,12 +16,16 @@ from dataclasses import dataclass
 from fractions import Fraction
 from statistics import median
 
-from triage import card_refusal, observation_stats, traffic_scope
+from triage import card_refusal, holmes_io, observation_stats, traffic_scope
 from triage.boutique import BOUTIQUE_DEPLOYMENTS
 from triage.frontend_events import ambiguous_ids, app_source
 from triage.holmes_io import parse_object
 from triage.log_time import timestamp_ns
-from triage.observation_stats import CHECKOUT_P50_LIMIT_MS, consistent_observation, recovered
+from triage.observation_stats import (
+    CHECKOUT_P50_LIMIT_MS,
+    consistent_observation,
+    recovered,
+)
 
 NS = "boutique"
 TARGETS = [d for d in BOUTIQUE_DEPLOYMENTS if d != "loadgenerator"]   # the load generator is the "users"; leave it alone
@@ -112,6 +116,31 @@ def to_kubectl(action: dict) -> tuple[list[list[str]], str]:
         return [["-n", NS, "patch", "service", svc, "--type=json", "-p",
                  json.dumps([{"op": "replace", "path": "/spec/ports/0/targetPort", "value": port}])]], ""
     return [], f"unknown op {op!r}"
+
+
+def plan_problem(plan: dict) -> str:
+    """Same non-executing checks at plan intake and when reading a recorded round."""
+    if not isinstance(plan.get("actions"), list):
+        return "final JSON plan must include an actions list"
+    # Check the complete request before the first trial. A successful CLI exit
+    # doesn't clear an error in the answer, even on a later action.
+    for item in (plan, *plan["actions"]):
+        if not isinstance(item, dict):
+            continue  # ordinary malformed commands are rejected by to_kubectl
+        if holmes_io.envelope_problem(item) or item.get("tool_calls") not in (None, []):
+            return "final JSON plan reports an error or incomplete response"
+        if item.get("namespace", NS) != NS:
+            return "final JSON plan requests a different namespace"
+        if item is not plan and "deployment" in item and "service" in item:
+            return "ambiguous action target"
+    return ""
+
+
+def action_rejection(position: int, action) -> str:
+    """The cap applies to proposal positions, including rejected proposals."""
+    if position > MAX_ACTIONS:
+        return f"每轮最多 {MAX_ACTIONS} 个操作"
+    return to_kubectl(action)[1]
 
 
 def apply_actions(lc, actions: list) -> list[dict]:
