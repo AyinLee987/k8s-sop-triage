@@ -66,13 +66,18 @@ def _inspect(raw):
     rows = reviewed["rows"]
     columns = {}
     if any(row["code"] == "columns" for row in rows):
-        columns = {p.summary["call"]: p.summary for p in table_columns.proposals(raw)}
+        columns = {p.summary["call"]: p for p in table_columns.proposals(raw)}
     for row in rows:
         number = row["call"]
         matched_columns = False
         if row["code"] == "columns" and number in columns:
-            info = columns[number]
+            proposal = columns[number]
+            info = proposal.summary
             row["column_review"] = info
+            if table_columns.needs_filter_check(proposal.params):
+                # Keep the original comparison and any later evidence. Do not recommend that edit.
+                row.update(action="verify", text_filter=True, edits=[])
+                continue
             edits = [info["issue"]] if info["action"] == "preview" else []
             matched_columns = any(link["relation"] == "repaired" for link in info["later"])
         elif row["code"].startswith("log_"):
@@ -139,7 +144,8 @@ def _advice(row):
     if warning := row.get("filter_warning"):
         return log_filter_guard.describe(warning)
     if "column_review" in row:
-        return table_columns.describe(row["column_review"])
+        note = table_columns.describe(row["column_review"])
+        return note + table_columns.FILTER_NOTE if row.get("text_filter") else note
     if row["action"] == "manual":
         if row["code"] == "log_missing_value":
             return f"先确认 {row['field']} 的意图，不根据后续请求代填。"

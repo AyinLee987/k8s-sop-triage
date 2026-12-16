@@ -54,9 +54,10 @@ def _review(raw):
 
 @pytest.mark.parametrize("case", _CASES[:2], ids=["service", "label"])
 @pytest.mark.parametrize("later", ["absent", "dropped", "repaired", "both"])
-def test_only_an_observed_repaired_projection_switches_the_outer_action_to_verify(case, later):
+@pytest.mark.parametrize("pattern", [None, "", "private-value"])
+def test_verify_a_filtered_or_observed_projection_without_losing_its_original_record(case, later, pattern):
     kind, columns, error, issue, positions, repaired, reduced = case
-    scope = {"label": "app=private-selector", "pattern": "private-value"}
+    scope = {"label": "app=private-selector", "pattern": pattern}
     turns = [[_table(kind, columns, error=error, **scope)]]
     if later in ("dropped", "both"):
         turns.append([_table(kind, reduced, count=2, **scope)])
@@ -66,10 +67,12 @@ def test_only_an_observed_repaired_projection_switches_the_outer_action_to_verif
     (row,) = view["rows"]
     check = row["column_review"]
     assert check["columns"] == positions and check["issue"] == issue and check["action"] == "preview"
-    assert row["edits"] == [issue] and view["reply_links"] == []
-    fixed = later in ("repaired", "both")
-    assert row["action"] == ("verify" if fixed else "preview")
-    assert view["first_preview"] == ([] if fixed else [1])
+    assert row["edits"] == ([] if pattern else [issue]) and view["reply_links"] == []
+    assert row.get("text_filter", False) is bool(pattern)
+    assert ("文本筛选" in note) == bool(pattern)
+    verify = bool(pattern) or later in ("repaired", "both")
+    assert row["action"] == ("verify" if verify else "preview")
+    assert view["first_preview"] == ([] if verify else [1])
     assert len(check["later"]) == len(turns) - 1
     assert all(f"#{n}" in note for n in range(1, len(turns) + 1))
 

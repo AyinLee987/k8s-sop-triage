@@ -113,7 +113,7 @@ def _assess(current, previous):
         item.params["columns"] in {reduced["columns"], draft["columns"] if draft else None} for item in previous
     ):
         return None
-    filtered = bool(reduced["filter_pattern"])
+    filtered = table_columns.needs_filter_check(reduced)
     if filtered:
         # Text filters match the rendered row. Restoring columns can change the matching set.
         draft = None
@@ -155,7 +155,7 @@ def describe(summary):
     detail = table_columns.describe({**summary, "later": []})
     note = "本次请求删掉了原先报错的列。" + detail
     if summary["text_filter"]:
-        return note + "文本筛选作用于整行，恢复列可能改变匹配的行。先核对筛选意图。"
+        return note + table_columns.FILTER_NOTE
     if summary["action"] == "preview":
         return note + "如仍需要这些字段，可预览保留列顺序和别名的修正稿。"
     return note

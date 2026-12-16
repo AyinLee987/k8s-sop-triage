@@ -31,6 +31,14 @@ class Proposal:
     params: dict | None = field(default=None, repr=False)
 
 
+FILTER_NOTE = "文本筛选作用于整行，恢复列可能改变匹配的行。先核对筛选意图，并按对象名称确认结果。"
+
+
+def needs_filter_check(params):
+    """Even unchanged text can select different objects after a projection change."""
+    return bool(params and params["filter_pattern"])
+
+
 def _plan(params, body):
     if body["header"] is not None or len(params["columns"]) > 4096:
         return None

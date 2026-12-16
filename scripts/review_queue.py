@@ -11,6 +11,8 @@ from triage import (
     grading_feedback,
     holmes_io,
     log_filter_guard,
+    query_review,
+    table_columns,
     table_dispatch,
     trajectory,
 )
@@ -68,6 +70,12 @@ def _hints(raw, replay):
                 "advice": r["advice"] if confirmed else None,
             }
         )
+        if confirmed and r["code"] == "columns" and r["action"] == "preview":
+            params = query_review._object(request["function"]["arguments"])
+            if table_columns.needs_filter_check(params):
+                hints[-1].update(
+                    action="verify", text_filter=True, advice=r["advice"] + table_columns.FILTER_NOTE
+                )
         if (
             confirmed
             and r["code"] == "log_unquoted"
