@@ -385,3 +385,25 @@ python -B -m experiments.business.cart_focus --source <本地固定前端目录>
 ~~~powershell
 python -B -m experiments.business.cart_cost --source <本地固定前端目录> --holmes <本地固定工具源码目录> --tokenizer <本地固定词表文件> --repeats 3 --out cart-cost.json
 ~~~
+
+## 同一页有多笔待查时能否合并
+
+使用 `cart_focus.group_size(messages, issued)` 查看该页有多少笔待核对的 500、理论最少需要多少行、当前行数上限以及是否连下限都容纳不下。每笔至少需要一条错误和一条完成记录。另有开始记录和业务日志时，即使满足这个下限仍可能丢失错误行。
+
+| 记录与发出序号 | 待查笔数 | 至少需要 | 原上限 |
+|---|---:|---:|---:|
+| FL06-r1 #43 | 4 | 8 | 4 |
+| FL06-r2 #24 | 3 | 6 | 5 |
+| FL06-r2 #28 | 3 | 6 | 3 |
+| FL06-r2 #29 | 3 | 6 | 3 |
+| FL10-r3 #45 | 9 | 18 | 60 |
+
+`group_preview` 只合并当前提示中属于所选页面的标识，默认沿用原上限。上限不足、拼接后超过支持的过滤器长度或身份未核实时不生成合查预览。下例明确设定一个实验上限。预览包含私有参数，不对外发布，不自动发送。
+
+~~~python
+size = cart_focus.group_size(messages, issued=28)
+preview = cart_focus.group_preview(messages, issued=28, limit=60)
+result = cart_focus.link_group(messages, 28, extra, limit=60)
+~~~
+
+核对后续回包时要求其参数与预览完全一致。按每个目标独立核对原来的完成行及后续同页配对，分别列出 recovered 与 unresolved。有效回包中只配到一部分请求时，其余请求仍然待查。若出现范围以外的顶层标识，则不采信这次回包。

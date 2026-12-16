@@ -23,28 +23,64 @@ class Preview:
     params: dict = field(repr=False)
 
 
-def _target(messages, issued, line):
+@dataclass(frozen=True)
+class GroupPreview:
+    """One page only. The caller must explicitly choose any change to the row cap."""
+
+    issued: int
+    completion_lines: tuple[int, ...]
+    params: dict = field(repr=False)
+
+
+def _pattern(keys):
+    expr = "|".join(re.escape(k) for k in keys)
+    if len(keys) > 1:
+        expr = "(?:" + expr + ")"
+    return r'(?-i:"http\.req\.id"[ \t]*:[ \t]*"' + expr + r'")'
+
+
+def _selection(messages, issued, one=None):
     note = cart_gap_coach.advise(messages)
-    if type(issued) is not int or type(line) is not int or not note:
+    if not note or type(issued) is not int:
         return None
-    if not any(
-        (issued, line) == (r["issued"], r["completion_line"]) for refs in note["requests"] for r in refs
-    ):
+    wanted = sorted(r["completion_line"] for refs in note["requests"] for r in refs if r["issued"] == issued)
+    if one is not None:
+        if type(one) is not int or one not in wanted:
+            return None
+        wanted = [one]
+    if not wanted:
         return None
     for pos, req, reply in tool_coach._arrivals(messages):
         if pos["issued"] != issued:
             continue
         params, _, text, _ = cart_request_review._page(req, reply)
-        raw = text.splitlines()[line - 1].removeprefix(params["pod_name"] + "/server: ")
-        key = holmes_io.parse_object(raw)["http.req.id"]
-        if not visible_failures._ID.fullmatch(key):
+        rows = text.splitlines()
+        originals = {}
+        keys = set()
+        for line in wanted:
+            raw = rows[line - 1].removeprefix(params["pod_name"] + "/server: ")
+            key = holmes_io.parse_object(raw)["http.req.id"]
+            if not visible_failures._ID.fullmatch(key) or key in keys:
+                return None
+            if not re.search(_pattern([key]), raw, re.IGNORECASE):
+                return None
+            originals[line] = raw
+            keys.add(key)
+            if sum(map(len, keys)) > 1024:
+                return None
+        pattern = _pattern(sorted(keys))
+        if len(pattern) > 1024:
             return None
-        # Holmes uses IGNORECASE. Preserve case-sensitive identity even when
-        # unrelated requests differ only by case. Escaped JSON is unsupported.
-        pattern = r'(?-i:"http\.req\.id"[ \t]*:[ \t]*"' + re.escape(key) + r'")'
-        if not re.search(pattern, raw, re.IGNORECASE):
-            return None
-        return params, raw, pattern
+        return params, originals, pattern
+    return None
+
+
+def _target(messages, issued, line):
+    if type(line) is not int:
+        return None
+    if selected := _selection(messages, issued, line):
+        params, originals, pattern = selected
+        return params, originals[line], pattern
     return None
 
 
@@ -61,7 +97,41 @@ def preview(messages, issued, completion_line):
     return None
 
 
-def _link(messages, issued, line, extra):
+def group_size(messages, issued):
+    """Two lines per target is a necessary lower bound, never a coverage guarantee."""
+    try:
+        if selected := _selection(messages, issued):
+            params, originals, _ = selected
+            cap = params["limit"]
+            needed = 2 * len(originals)
+            return {
+                "issued": issued,
+                "targets": len(originals),
+                "minimum": needed,
+                "limit": cap,
+                "too_small": cap < needed if type(cap) is int else None,
+            }
+    except cart_request_review._INVALID:
+        return None
+    return None
+
+
+def group_preview(messages, issued, *, limit=None):
+    """One case-sensitive query for all cited completions on a single page."""
+    try:
+        selected = _selection(messages, issued)
+        if selected:
+            params, originals, pattern = selected
+            cap = params["limit"] if limit is None else limit
+            if type(cap) is int and cap >= 2 * len(originals):
+                query = {**params, "filter": pattern, "exclude_filter": None, "limit": cap}
+                return GroupPreview(issued, tuple(originals), query)
+    except cart_request_review._INVALID:
+        return None
+    return None
+
+
+def _followup(messages, extra):
     if (
         not isinstance(extra, (tuple, list))
         or len(extra) != 2
@@ -71,53 +141,92 @@ def _link(messages, issued, line, extra):
         or extra[0]["tool_calls"][0]["id"] != extra[1]["tool_call_id"]
     ):
         return None
-    selected = _target(messages, issued, line)
-    if not selected:
-        return None
-    old, raw, pattern = selected
     combined = [*messages, *extra]
     ((pos, req, reply),) = tool_coach._arrivals(combined)
     source = cart_request_review._page(req, reply)
     if not source:
         return None
     params, _, text, _ = source
+    prefix = params["pod_name"] + "/server: "
+    lines = [line.removeprefix(prefix) for line in text.splitlines()]
+    return pos["issued"], params, lines, cart_request_review.review(combined)
+
+
+def _pairs(view, issued, originals, later, lines):
+    pairs = {}
+    if not view:
+        return pairs
+    for row in view["requests"]:
+        prior = next((r["completion_line"] for r in row["references"] if r["issued"] == issued), None)
+        if prior not in originals:
+            continue
+        for ref in row["references"]:
+            if (
+                ref["issued"] == later
+                and "rpc" in ref
+                and originals[prior] == lines[ref["completion_line"] - 1]
+            ):
+                pairs[prior] = ref
+    return pairs
+
+
+def _matches(lines, pattern, originals):
+    # A changed limit does not excuse a mismatch or a nested identifier.
+    keys = {holmes_io.parse_object(x)["http.req.id"] for x in originals.values()}
+    return all(
+        re.search(pattern, x, re.IGNORECASE) and holmes_io.parse_object(x).get("http.req.id") in keys
+        for x in lines
+    )
+
+
+def _link(messages, issued, line, extra):
+    selected = _target(messages, issued, line)
+    if not selected:
+        return None
+    old, raw, pattern = selected
+    result = _followup(messages, extra)
+    if not result:
+        return None
+    later, params, lines, view = result
     for k in ("pod_name", "namespace", "start_time", "end_time"):
         if not holmes_io._same_json(old[k], params[k]):
             return None
     same_query = holmes_io._same_json(params, {**old, "filter": pattern, "exclude_filter": None})
-    lines = text.splitlines()
-    prefix = params["pod_name"] + "/server: "
-    if params["filter"] == pattern:
-        # A changed limit does not excuse a mismatching row. A nested
-        # field matching the regex is not evidence of top-level identity.
-        key = holmes_io.parse_object(raw)["http.req.id"]
-        for x in lines:
-            payload = x.removeprefix(prefix)
-            if (
-                not re.search(pattern, payload, re.IGNORECASE)
-                or holmes_io.parse_object(payload).get("http.req.id") != key
-            ):
-                return None
-    # Require the original completion still to be credible, AND the same
-    # exact completion with an independently valid pair in the new response.
-    view = cart_request_review.review(combined)
-    if not view:
+    if params["filter"] == pattern and not _matches(lines, pattern, {line: raw}):
         return None
-    for row in view["requests"]:
-        refs = row["references"]
-        if not any((issued, line) == (ref["issued"], ref["completion_line"]) for ref in refs):
-            continue
-        for ref in refs:
-            if ref["issued"] != pos["issued"] or "rpc" not in ref:
-                continue
-            if raw != lines[ref["completion_line"] - 1].removeprefix(prefix):
-                return None
-            return {
-                "original": {"issued": issued, "completion_line": line},
-                "later": ref,
-                "uses_id_filter": same_query,
-            }
+    if ref := _pairs(view, issued, {line: raw}, later, lines).get(line):
+        return {
+            "original": {"issued": issued, "completion_line": line},
+            "later": ref,
+            "uses_id_filter": same_query,
+        }
     return None
+
+
+def link_group(messages, issued, extra, *, limit=None):
+    """Report each verified hit and explicitly retain all unmatched line numbers."""
+    try:
+        plan = group_preview(messages, issued, limit=limit)
+        if not plan:
+            return None
+        result = _followup(messages, extra)
+        if not result:
+            return None
+        later, params, lines, view = result
+        if not view or not holmes_io._same_json(plan.params, params):
+            return None
+        _, originals, pattern = _selection(messages, issued)
+        if not _matches(lines, pattern, originals):
+            return None
+        pairs = _pairs(view, issued, originals, later, lines)
+        return {
+            "issued": issued,
+            "followup": later,
+            "recovered": [{"line": i, "later": pairs[i]} for i in originals if i in pairs],
+            "unresolved": [i for i in originals if i not in pairs],
+        }
+    except cart_request_review._INVALID:
+        return None
 
 
 def link(messages, issued, completion_line, extra):
