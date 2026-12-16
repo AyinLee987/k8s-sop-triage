@@ -224,10 +224,7 @@ def inspect(raw, *, partial=False):
     if not turn_replay.project(raw, trace)["available"]:
         raise ValueError("cannot verify frontend trace")
     history = holmes_io.evidence_history(raw)
-    if any(m["role"] != "assistant" and m.get("tool_calls") not in (None, []) for m in history):
-        raise ValueError("tool request outside assistant turn")
-    requests = {q["id"]: q for m in history if m["role"] == "assistant" for q in m.get("tool_calls") or ()}
-    replies = {m["tool_call_id"]: m for m in history if m["role"] == "tool"}
+    requests, replies = holmes_io.completed_tools(history)
     verified = log_claim_evidence._pages(raw, trace, {_FRONT}, requests, replies)
     pages = []
     for event, params, counts in verified:

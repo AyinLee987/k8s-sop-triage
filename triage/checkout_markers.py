@@ -121,8 +121,7 @@ def inspect(raw):
     if not turn_replay.project(raw, trace)["available"]:
         raise ValueError("cannot verify checkout trace")
     history = holmes_io.evidence_history(raw)
-    requests = {q["id"]: q for m in history for q in m.get("tool_calls") or ()}
-    replies = {m["tool_call_id"]: m for m in history if m["role"] == "tool"}
+    requests, replies = holmes_io.completed_tools(history)
     checked = log_claim_evidence._pages(raw, trace, {_CO}, requests, replies)
     pages = []
     for event, params, counts in checked:

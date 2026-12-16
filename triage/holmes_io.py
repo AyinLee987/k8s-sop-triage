@@ -158,6 +158,44 @@ def history(data: dict, *, chat: bool | None = None) -> list | None:
     return selected
 
 
+def completed_tools(messages):
+    """Index a completed transcript by call ID without accepting requests from replies.
+
+    Late and interleaved replies are allowed. Evidence consumers still need to
+    check the archive, function, parameters, response and time of visibility.
+    """
+    if not isinstance(messages, (list, tuple)) or not messages:
+        raise ValueError("missing tool history")
+    requests, replies = {}, {}
+    for message in messages:
+        if not isinstance(message, dict):
+            raise ValueError("invalid tool history")  # noqa: TRY004 - malformed transcript data
+        role = message.get("role")
+        batch = message.get("tool_calls")
+        if role == "assistant":
+            if batch is None:
+                continue
+            if not isinstance(batch, list):
+                raise ValueError("invalid tool request batch")
+            for request in batch:
+                cid = request.get("id") if isinstance(request, dict) else None
+                if not isinstance(cid, str) or not cid.strip() or cid in requests:
+                    raise ValueError("invalid or duplicate tool request")
+                requests[cid] = request
+        elif batch not in (None, []):
+            raise ValueError("tool request outside assistant turn")
+        elif role == "tool":
+            cid = message.get("tool_call_id")
+            if not isinstance(cid, str) or cid not in requests or cid in replies:
+                raise ValueError("unexpected tool reply")
+            replies[cid] = message
+        elif role not in ("system", "developer", "user"):
+            raise ValueError("unknown tool history role")
+    if requests.keys() != replies.keys():
+        raise ValueError("missing tool reply")
+    return requests, replies
+
+
 def evidence_history(data: dict) -> list | None:
     """Use verified replies for evidence. Preserve original headers for cost and receipt checks."""
     messages = history(data)

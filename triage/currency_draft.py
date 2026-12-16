@@ -35,8 +35,7 @@ def _bound(raw, trace):
     if not needed or needed.intersection(conflicts):
         return None
     history = holmes_io.evidence_history(raw)
-    requests = {q["id"]: q for m in history for q in m.get("tool_calls") or []}
-    replies = {m["tool_call_id"]: m for m in history if m.get("role") == "tool"}
+    requests, replies = holmes_io.completed_tools(history)
     checked = []
     pids = set()
     for e, body, footer, counts in log_pages.validated_pages(raw, events, params, _SERVICES):

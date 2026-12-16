@@ -138,8 +138,7 @@ def inspect(raw, trace, visible):
     if not events:
         raise ValueError("unverified log events")
     history = holmes_io.evidence_history(raw)
-    requests = {q["id"]: q for m in history for q in m.get("tool_calls") or ()}
-    replies = {m["tool_call_id"]: m for m in history if m.get("role") == "tool"}
+    requests, replies = holmes_io.completed_tools(history)
     pages = {e["call"]: (body, c) for e, body, _, c in log_pages.validated_pages(raw, events, args, SERVICES)}
     rows = []
     for event in events:

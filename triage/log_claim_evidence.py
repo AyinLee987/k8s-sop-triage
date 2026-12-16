@@ -178,8 +178,7 @@ def _audit(raw):
     _require(hits.keys() == {r["call"] for r in sources})
     if not sources:
         return []
-    requests = {q["id"]: q for m in history for q in m.get("tool_calls") or ()}
-    replies = {m["tool_call_id"]: m for m in history if m.get("role") == "tool"}
+    requests, replies = holmes_io.completed_tools(history)
     pages = _pages(raw, trace, {s["service"] for s in sources}, requests, replies)
     return [_row(raw, report, r, hits[r["call"]], requests, replies, pages) for r in sources]
 

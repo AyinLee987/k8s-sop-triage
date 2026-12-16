@@ -46,8 +46,7 @@ def _check_originals(raw, messages, indices, order, numbers):
     """The queue already verifies after-reply hints. Bind the remaining issue-only rows as well."""
     if not numbers:
         return
-    requests = {q["id"]: q for m in messages for q in m.get("tool_calls") or ()}
-    replies = {m["tool_call_id"]: m for m in messages if m["role"] == "tool"}
+    requests, replies = holmes_io.completed_tools(messages)
     for number in numbers:
         cid = order[number - 1][0]
         request, reply = requests[cid], replies[cid]
@@ -88,8 +87,7 @@ def _outcomes(raw, messages, indices, order, notices):
     selected = {n: row for n, row in notices.items() if row["category"] == "query_static"}
     if not selected:
         return {}
-    requests = {q["id"]: q for m in messages for q in m.get("tool_calls") or ()}
-    replies = {m["tool_call_id"]: m for m in messages if m["role"] == "tool"}
+    requests, replies = holmes_io.completed_tools(messages)
     results = {}
     for n, row in selected.items():
         cid, turn, _ = order[n - 1]
