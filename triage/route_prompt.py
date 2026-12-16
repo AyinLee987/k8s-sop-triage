@@ -35,7 +35,7 @@ def _valid_compact(stats, data):
         or type(data["version"]) is not int
         or data["version"] != 1
         or type(data["slow_orders"]) is not int
-        or not route_snapshot._current(stats)
+        or not route_snapshot.eligible(stats)
     ):
         return False
     bounds = matched_bounds.infer(stats, [])

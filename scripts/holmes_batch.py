@@ -223,22 +223,9 @@ def expected_clock(sc: dict) -> str | None:
 
 
 def _matches_monitor(data: dict, basis: str) -> bool:
-    """Bind a new or newly adopted result to the actual pilot input, before grading it."""
-    from triage import observation_stats, remediate, symptom_scope
+    from triage.grading_observation import matches_monitor
 
-    stats = data.get("before")
-    version = data.get("prompt_version")
-    prompt = data.get("prompt")
-    if (not observation_stats.current(stats, basis) or version not in ("v2", "v3", "v4")
-            or not isinstance(prompt, str) or prompt.count(symptom_scope.MARKER) != 1):
-        return False
-    line = symptom_scope.MARKER + remediate.describe(stats, checkout=version != "v2")
-    if line not in prompt.splitlines():
-        return False
-    for lines in symptom_scope.initial_inputs(data):
-        if [s for s in lines if symptom_scope.MARKER in s] != [line]:
-            return False
-    return True
+    return matches_monitor(data, basis)
 
 
 def _check_adoption(journal, row, scenario):

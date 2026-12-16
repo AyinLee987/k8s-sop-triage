@@ -20,7 +20,7 @@ from typing import NamedTuple
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from triage import grading_feedback, grading_usage, holmes_io
+from triage import grading_feedback, grading_observation, grading_usage, holmes_io
 from triage.grading import (
     cause_credit,
     cause_fate,
@@ -230,6 +230,7 @@ def checked_batches(key):
     by_tag = defaultdict(dict)
     for code, link in key.items():
         by_tag[link["tag"]][question(code), link["repeat"]] = code
+    bound_observation = any("observation_sha256" in link for link in key.values())
     bound_usage = any("usage_sha256" in link for link in key.values())
     out = {}
     for tag, by_job in by_tag.items():
@@ -289,6 +290,11 @@ def checked_batches(key):
                 raise ValueError("registered repeat target unavailable")
             if "plan_sha256" in link and link["plan_sha256"] != fingerprint:
                 raise ValueError("batch plan changed after grading packet was created")
+            if bound_observation and (
+                config is None
+                or grading_observation.fingerprint(index[code], config["plan"]) != link.get("observation_sha256")
+            ):
+                raise ValueError("observation differs from the grading packet")
         attempts = None
         if bound_usage:
             snapshots = grading_usage.snapshot(path.parent, list(index.values()), config)

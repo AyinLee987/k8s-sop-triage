@@ -35,7 +35,8 @@ _QUANTILES = (("p50_ms", 0.5), ("p90_ms", 0.9), ("p99_ms", 0.99))
 _OVER = nextafter(180, inf)
 
 
-def _current(stats):
+def eligible(stats):
+    """A usable aggregate is necessary for a route receipt, even for a verified zero count."""
     return (
         type(stats) is dict
         and stats.get("observation_revision") == traffic_scope.OBSERVATION_REVISION
@@ -208,7 +209,7 @@ def _joint(stats, orders, other):
 def validate(stats, snapshot) -> bool:
     """Check the schema and conserved counts, including the fixed page contracts."""
     if (
-        not _current(stats)
+        not eligible(stats)
         or type(snapshot) is not dict
         or snapshot.keys() != {"version", "routes"}
         or type(snapshot["version"]) is not int
@@ -306,7 +307,7 @@ def _same_poll(stats, rows, body):
 def capture(stats, rows, body) -> dict | None:
     """Return a fixed-size projection or abstain. Never issue a second read."""
     if (
-        not _current(stats)
+        not eligible(stats)
         or type(rows) not in (list, tuple)
         or len(rows) != stats["requests"]
         or type(body) is not str

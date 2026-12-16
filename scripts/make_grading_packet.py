@@ -19,7 +19,7 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from triage import grading_feedback, grading_usage, holmes_io
+from triage import grading_feedback, grading_observation, grading_usage, holmes_io
 from triage.batch_journal import Journal
 from triage.grading import coverage_config, digest, packet_id, plan_digest, question
 
@@ -91,9 +91,9 @@ def _status(data):
         raise ValueError("failed or unfinished pilot")
 
 
-def _answer(path, *, row=None, scenario=None, bind_usage=False):
+def _answer(path, *, row=None, scenario=None, bind_usage=False, observation_plan=None):
     """Keep the single-file reader for ordinary answers. Only a batch can attest feedback."""
-    if (row is None) != (scenario is None):
+    if (row is None) != (scenario is None) or (row is None and (bind_usage or observation_plan is not None)):
         raise ValueError("incomplete batch context")
     payload = _regular(path)
     answer_hash = sha256(payload).hexdigest()
@@ -114,10 +114,14 @@ def _answer(path, *, row=None, scenario=None, bind_usage=False):
     grading_feedback.check_answer(data, row or {}, scenario or {})
     if bind_usage:
         grading_usage.check_answer(data, row)
+    if observation_plan is not None:
+        if scenario.get("app", "boutique") != "boutique" or str(scenario.get("bank", "4")) != "4":
+            raise ValueError("observation binding requires a V4 question")
+        return text, answer_hash, grading_observation.check_answer(data, row, observation_plan)
     return text, answer_hash
 
 
-def _batch(tag, keys, *, bind_usage=False):
+def _batch(tag, keys, *, bind_usage=False, bind_observation=False):
     if not re.fullmatch(r"[\w-][\w.+-]*", tag) or tag.endswith("."):
         raise ValueError("invalid batch tag")
     folder = REPO / "results" / "holmes_batch" / tag
@@ -150,8 +154,12 @@ def _batch(tag, keys, *, bind_usage=False):
     # predating per-row hashes. An independent reread alone could verify a different file.
     if bind_usage and config is None:
         raise ValueError("usage requires a registered repeat target")
+    if bind_observation and config is None:
+        raise ValueError("observations require a registered repeat target")
+    plan = config["plan"] if bind_observation else None
     payloads = {
-        name: _answer(folder / name, row=row, scenario=keys[row["scenario"]], bind_usage=bind_usage)
+        name: _answer(folder / name, row=row, scenario=keys[row["scenario"]], bind_usage=bind_usage,
+                      observation_plan=plan)
         for name, row in answers.items()
     }
     verified = journal.inspect(rows, expected_config=config)
@@ -159,12 +167,13 @@ def _batch(tag, keys, *, bind_usage=False):
         raise ValueError("grading answers differ from registered results")
     usage = grading_usage.snapshot(folder, rows, config) if bind_usage else {}
     for name, row in answers.items():
-        text, answer_hash = payloads[name]
+        text, answer_hash = payloads[name][:2]
         yield row["scenario"], {
             "tag": tag, "repeat": row["repeat"], "cluster": row.get("cluster"),
             "answer_file": row["answer_file"], "answer_sha256": answer_hash, "text": text,
             "plan_known": config is not None, "plan_sha256": fingerprint,
             "usage_sha256": usage[row["scenario"], row["repeat"]]["usage_sha256"] if bind_usage else None,
+            "observation_sha256": payloads[name][2] if bind_observation else None,
             "index_sha256": digest(row), "feedback": grading_feedback.assignment(row),
         }
 
@@ -178,7 +187,7 @@ def _build(args):
 
     runs = {}
     for tag in tags:
-        for sid, run in _batch(tag, keys, bind_usage=args.bind_usage):
+        for sid, run in _batch(tag, keys, bind_usage=args.bind_usage, bind_observation=args.bind_observation):
             runs.setdefault(sid, []).append(run)
     rng = random.Random(args.seed)
     blind_key, blocks = {}, []
@@ -197,6 +206,8 @@ def _build(args):
                 blind_key[code]["plan_sha256"] = run["plan_sha256"]
             if args.bind_usage:
                 blind_key[code]["usage_sha256"] = run["usage_sha256"]
+            if args.bind_observation:
+                blind_key[code]["observation_sha256"] = run["observation_sha256"]
             blind_key[code].update(run["feedback"])
             blind_key[code]["cause_ids"] = ids
             blind_key[code]["cause_decidable"] = flags
@@ -303,6 +314,8 @@ def main(argv=None):
     ap.add_argument("--out", required=True, help="new directory for the packet and its private key")
     ap.add_argument("--seed", type=int, default=20261125)
     ap.add_argument("--bind-usage", action="store_true", help="bind completed batches and retry receipts to the private key")
+    ap.add_argument("--bind-observation", action="store_true",
+                    help="verify V4 monitor inputs against initial user messages and seal the private receipts")
     args = ap.parse_args(argv)
     try:
         _build(args)

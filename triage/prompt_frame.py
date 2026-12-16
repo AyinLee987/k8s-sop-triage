@@ -44,6 +44,11 @@ def matches(data, wanted):
         return False
     if "messages" not in data and "conversation_history" not in data:
         return True
+    return leads_question(data, prompt)
+
+
+def leads_question(data, prompt):
+    """Require a transcript beginning with this complete user question, allowing extra tool lines."""
     history = holmes_io.history(data)
     if not history or not all(isinstance(msg, dict) for msg in history):
         return False

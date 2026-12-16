@@ -306,3 +306,28 @@ def test_even_identical_post_grading_edits_in_both_plans_are_detected(lab):
         packets.write(manifest, config)
     with pytest.raises(ValueError):
         pairs.analyze(path)
+
+
+@pytest.mark.parametrize("available", [True, False])
+@pytest.mark.parametrize("failure", ["empty", "unavailable", "invalid", "inconsistent"])
+def test_unusable_frontend_poll_can_never_have_measured_route_counts(lab, available, failure):
+    from triage import route_prompt
+
+    stats = observe(home=0)
+    if failure == "unavailable":
+        stats.update(observation_error="frontend_logs_unavailable")
+    elif failure == "invalid":
+        stats = observe(completed("one"), completed("one", status=500))
+    elif failure == "inconsistent":
+        stats = observe()
+        stats.update(observation_error="inconsistent_frontend_window", resolved=False)
+    plan = {"route_count_mode": route_prompt.MODE}
+    for tag, mode in (("one", NONE), ("two", V2)):
+        row = {**plan, "before": stats, "route_counts_available": available and mode == V2}
+        publish(lab, tag, mode, plan=plan, row=row)
+    path = packet(lab, "one", "two")
+    if available:
+        with pytest.raises(ValueError, match="inconsistent route count availability"):
+            pairs.analyze(path)
+    else:
+        assert pairs.analyze(path)["runs_per_arm"] == 1

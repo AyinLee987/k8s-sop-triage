@@ -12,6 +12,7 @@ from triage import (
     observation_stats,
     prompt_frame,
     route_prompt,
+    route_snapshot,
     traffic_scope,
 )
 from triage.grading import digest, question
@@ -102,6 +103,8 @@ def _condition(row, plan):
     basis = traffic_scope.SINCE if wait else traffic_scope.POLL_WAIT
     if not observation_stats.current(row.get("before"), basis):
         raise ValueError("observation differs from plan")
+    if row.get("route_counts_available") and not route_snapshot.eligible(row["before"]):
+        raise ValueError("inconsistent route count availability")
     # The observed requests, the model's choices and hint exposure are outcomes.
     return digest([cluster, noise])
 
