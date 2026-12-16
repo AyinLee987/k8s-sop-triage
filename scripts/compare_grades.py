@@ -20,7 +20,13 @@ from typing import NamedTuple
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from triage import grading_feedback, grading_observation, grading_usage, holmes_io
+from triage import (
+    grading_feedback,
+    grading_observation,
+    grading_usage,
+    holmes_io,
+    v4_inputs,
+)
 from triage.grading import (
     cause_credit,
     cause_fate,
@@ -272,6 +278,7 @@ def checked_batches(key):
             ):
                 raise ValueError("failed or unfinished batch run")
             grading_feedback.check_link(row, key[code])
+            v4_inputs.check_link(row, key[code])
             total = row.get("total_tokens")
             if (
                 total is not None

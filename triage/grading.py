@@ -162,7 +162,7 @@ def coverage_config(folder, rows):
             raise ValueError("linked batch journal")
     if any(directory.glob("ready-*.json")):
         raise ValueError("pending publication")
-    plan = {}
+    plan, tickets = {}, {}
     ids, shards, known = [], None, False
     repeats = max(rep for _, rep in jobs)
     if manifest.exists():
@@ -201,7 +201,10 @@ def coverage_config(folder, rows):
         or any(not 1 <= rep <= repeats for _, rep in jobs)
     ):
         raise ValueError("incomplete repeat coverage")
+    from triage import v4_inputs
+
     grading_feedback.check_plan(plan, rows, known)
+    v4_inputs.check_grading_plan(plan, rows, known, tickets)
     _parts(folder, rows, ids, shards)
     return config if known else None
 

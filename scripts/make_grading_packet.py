@@ -19,7 +19,13 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from triage import grading_feedback, grading_observation, grading_usage, holmes_io
+from triage import (
+    grading_feedback,
+    grading_observation,
+    grading_usage,
+    holmes_io,
+    v4_inputs,
+)
 from triage.batch_journal import Journal
 from triage.grading import coverage_config, digest, packet_id, plan_digest, question
 
@@ -91,9 +97,11 @@ def _status(data):
         raise ValueError("failed or unfinished pilot")
 
 
-def _answer(path, *, row=None, scenario=None, bind_usage=False, observation_plan=None):
+def _answer(path, *, row=None, scenario=None, bind_usage=False, observation_plan=None, input_plan=None):
     """Keep the single-file reader for ordinary answers. Only a batch can attest feedback."""
-    if (row is None) != (scenario is None) or (row is None and (bind_usage or observation_plan is not None)):
+    if (row is None) != (scenario is None) or (
+        row is None and (bind_usage or observation_plan is not None or input_plan is not None)
+    ):
         raise ValueError("incomplete batch context")
     payload = _regular(path)
     answer_hash = sha256(payload).hexdigest()
@@ -112,6 +120,7 @@ def _answer(path, *, row=None, scenario=None, bind_usage=False, observation_plan
     if re.search(r"<<<回答(?:开始|结束)", text):
         raise ValueError("ambiguous answer delimiter")
     grading_feedback.check_answer(data, row or {}, scenario or {})
+    v4_inputs.check_answer(data, row or {}, scenario or {}, input_plan or {})
     if bind_usage:
         grading_usage.check_answer(data, row)
     if observation_plan is not None:
@@ -159,7 +168,7 @@ def _batch(tag, keys, *, bind_usage=False, bind_observation=False):
     plan = config["plan"] if bind_observation else None
     payloads = {
         name: _answer(folder / name, row=row, scenario=keys[row["scenario"]], bind_usage=bind_usage,
-                      observation_plan=plan)
+                      observation_plan=plan, input_plan=config["plan"] if config else None)
         for name, row in answers.items()
     }
     verified = journal.inspect(rows, expected_config=config)

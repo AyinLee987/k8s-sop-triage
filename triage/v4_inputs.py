@@ -226,3 +226,38 @@ def check_row(binding, mode, row):
             expected = job(binding, sid, draw)
     _require(matches(row, expected))
     return expected
+
+
+def check_grading_plan(plan, rows, known, tickets):
+    """Only a complete registered V4 plan can justify input-bound grading records."""
+    binding = registered(plan)
+    if binding is not None:
+        _require(known and set(plan["ids"]) == binding["cases"].keys())
+    for row in rows:
+        if binding is not None:
+            ticket = row.get("dispatch")
+            _require(isinstance(ticket, str) and re.fullmatch("[0-9a-f]{32}", ticket))
+            _require(isinstance(row.get("cluster"), str))
+            _require(tickets.get(ticket) == [row["scenario"], row["repeat"], row["cluster"]])
+            _require(not row.get("error") and valid_digest(row.get("answer_sha256")))
+        check_row(binding, plan.get("noise"), row)
+
+
+def check_answer(data, row, scenario, plan):
+    """Compare the exact definitions used for the packet. Do not reopen historical environment files."""
+    binding = registered(plan)
+    if binding is None:
+        _require(RECEIPT not in data and RECEIPT not in row)
+        return
+    sid = row["scenario"]
+    _require(sid in binding["cases"] and selected(scenario) and scenario.get("id") == sid)
+    _require(binding["cases"][sid]["definition"] == definition(scenario))
+    expected = check_row(binding, plan["noise"], row)
+    _require(expected is not None and matches(data, expected))
+
+
+def check_link(row, link):
+    """Older keys can lack receipts. New input-bound answers require all three private digests."""
+    if RECEIPT in row:
+        _require(link.get("plan_known") is True)
+        _require(all(valid_digest(link.get(field)) for field in ("answer_sha256", "index_sha256", "plan_sha256")))
