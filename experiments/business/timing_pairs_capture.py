@@ -12,16 +12,21 @@ from .timing_pairs import ARMS, NAMES
 from .upstream import prepare
 
 PROTOCOL = "charge-distinct-pair-v1"
+MATCHED = "charge-equal-wait-pair-v1"
+MATCHED_ARMS = {("L" + k[1:] if k.startswith("T") and k != "T00" else k): v for k, v in ARMS.items()}
 WAIT_US = 200_000
 
 
-def classify(sample):
+def classify(sample, *, matched=False):
     """Check all disjoint leaves after timing.join or timing._validate checked containment."""
     spans = timing.intervals(sample)
     delayed = [k for k in NAMES if spans[k] >= timing.SLOW]
-    # A long segment cannot absorb the time of a second wait. Bound aggregate
-    # background work, including any excess inside each delayed segment.
-    overhead = sum(max(0, v - WAIT_US) if k in delayed else v for k, v in spans.items())
+    # In the matched experiment every slow order contains two fixed waits.
+    # Require both in the same segment for a single-location observation.
+    count = 2 if matched and len(delayed) == 1 else 1
+    if any(spans[k] < count * timing.SLOW for k in delayed):
+        return "uncertain"
+    overhead = sum(max(0, v - count * WAIT_US) if k in delayed else v for k, v in spans.items())
     if overhead > timing.FAST or len(delayed) > 2:
         return "uncertain"
     return "+".join(delayed) or "normal"
@@ -34,23 +39,31 @@ def bands(sample):
     }
 
 
-def validate(rows):
-    timing._validate(rows, ARMS, classify)
+def _matched(sample):
+    return classify(sample, matched=True)
 
 
-def summary(rows, trace):
-    return {"protocol": PROTOCOL, **timing._summary(rows, ARMS, trace)}
+def validate(rows, *, matched=False):
+    timing._validate(rows, MATCHED_ARMS if matched else ARMS, _matched if matched else classify)
 
 
-def export(rows, out, trace=None):
-    validate(rows)
-    return timing._write(rows, out, bands, summary(rows, trace), trace)
+def summary(rows, trace, *, matched=False):
+    return {
+        "protocol": MATCHED if matched else PROTOCOL,
+        **timing._summary(rows, MATCHED_ARMS if matched else ARMS, trace),
+    }
 
 
-def collect(source, out, repeats, *, trace=False, test_overlay=False):
+def export(rows, out, trace=None, *, matched=False):
+    validate(rows, matched=matched)
+    return timing._write(rows, out, bands, summary(rows, trace, matched=matched), trace)
+
+
+def collect(source, out, repeats, *, trace=False, test_overlay=False, matched=False):
     if type(repeats) is not int or repeats < 1 or out.exists() or out.is_symlink():
         raise ValueError("use a positive repeat count and fresh output directory")
-    transactions = (2 * repeats + 1) * len(ARMS)
+    arms = MATCHED_ARMS if matched else ARMS
+    transactions = (2 * repeats + 1) * len(arms)
     if trace and transactions * 3 > 4096:
         raise ValueError("repeat count exceeds local span capacity")
     if not isinstance(source, Path) or not source.is_dir():
@@ -65,9 +78,16 @@ def collect(source, out, repeats, *, trace=False, test_overlay=False):
         with runtime.services(
             root, root / "probe.control", root / "events.jsonl", timed=True, traced=trace
         ) as url:
-            rows = timing._exercise(url, root, repeats, ARMS, classify, capture.observe if capture else None)
+            rows = timing._exercise(
+                url,
+                root,
+                repeats,
+                arms,
+                _matched if matched else classify,
+                capture.observe if capture else None,
+            )
         observed = capture.finish(rows, transactions) if capture else None
-    return export(rows, out, observed)
+    return export(rows, out, observed, matched=matched)
 
 
 def main():
@@ -77,6 +97,7 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--test-overlay", action="store_true")
     parser.add_argument("--trace", action="store_true")
+    parser.add_argument("--matched", action="store_true", help="two 200 ms waits in every delayed order")
     args = parser.parse_args()
     print(json.dumps(collect(**vars(args))))
 

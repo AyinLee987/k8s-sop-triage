@@ -22,26 +22,31 @@ import (
 
 var timingMu sync.Mutex
 
-// Accept only canonical controls. Both waits belong to the same Charge.
+// Counts are 200 ms waits in a single Charge. The L controls put the
+// same two waits as a P control in one position.
 // Never forward client-only positions or a list of phases to the fixture.
-func chargePhases(mode string) (before, after bool, server string) {
+func chargePhases(mode string) (before, after int, server string) {
 	switch mode {
 	case "T01":
-		return true, false, ""
+		return 1, 0, ""
 	case "T04":
-		return false, true, ""
+		return 0, 1, ""
+	case "L01":
+		return 2, 0, ""
+	case "L04":
+		return 0, 2, ""
 	case "P14":
-		return true, true, ""
+		return 1, 1, ""
 	case "P12", "P13", "P15", "P16":
-		return true, false, "T0" + mode[2:]
+		return 1, 0, "T0" + mode[2:]
 	case "P24", "P34":
-		return false, true, "T0" + mode[1:2]
+		return 0, 1, "T0" + mode[1:2]
 	case "P45", "P46":
-		return false, true, "T0" + mode[2:]
-	case "T02", "T03", "T05", "T06", "P23", "P25", "P26", "P35", "P36", "P56":
-		return false, false, mode
+		return 0, 1, "T0" + mode[2:]
+	case "T02", "T03", "T05", "T06", "P23", "P25", "P26", "P35", "P36", "P56", "L02", "L03", "L05", "L06":
+		return 0, 0, mode
 	default:
-		return false, false, ""
+		return 0, 0, ""
 	}
 }
 
@@ -72,13 +77,13 @@ func (cs *checkoutService) measuredCharge(ctx context.Context, user string, req 
 	}
 	var trailer metadata.MD
 	start := time.Now()
-	if before {
+	for range before {
 		time.Sleep(200 * time.Millisecond)
 	}
 	sent := time.Now()
 	resp, err := payment.Charge(ctx, req, grpc.Trailer(&trailer))
 	received := time.Now()
-	if after {
+	for range after {
 		time.Sleep(200 * time.Millisecond)
 	}
 	end := time.Now()

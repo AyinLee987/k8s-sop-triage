@@ -40,9 +40,10 @@ def verify(local, observed):
     summary = read_response(local / "summary.json")
     trace_path = local / "otel.json"
     trace = read_response(trace_path) if "otel_sha256" in summary or trace_path.exists() else None
-    capture.validate(rows)
+    matched = summary.get("protocol") == capture.MATCHED
+    capture.validate(rows, matched=matched)
     # Include JSON types in comparison, since 22.0 == 22 in Python.
-    if timing._digest(summary) != timing._digest(capture.summary(rows, trace)):
+    if timing._digest(summary) != timing._digest(capture.summary(rows, trace, matched=matched)):
         raise ValueError("controls or protocol changed")
     if observed != {k: capture.bands(v["sample"]) for k, v in rows.items()}:
         raise ValueError("observations disagree with measured bands")
@@ -50,6 +51,11 @@ def verify(local, observed):
 
 
 def replay(run):
+    result, _, _ = _replay(run)
+    return result
+
+
+def _replay(run):
     if run.is_symlink():
         raise ValueError("run must be a directory")
     observed, decisions = predict(run / "tasks")
@@ -69,7 +75,7 @@ def replay(run):
             result["ambiguous"][" / ".join(answer["steps"][-1]["remaining"])] += 1
     if trace is not None:
         result["native"] = single._native(trace, rows, summary)
-    return result
+    return result, rows, trace
 
 
 LABELS = {

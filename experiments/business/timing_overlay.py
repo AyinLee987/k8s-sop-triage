@@ -34,8 +34,8 @@ def install(root: Path):
     upstream._replace(
         server,
         "func (f *fixtures) Charge(ctx context.Context, req *pb.ChargeRequest) (*pb.ChargeResponse, error) {",
-        """func (f *fixtures) chargeCore(ctx context.Context, req *pb.ChargeRequest, slow bool) (*pb.ChargeResponse, error) {
-	if slow {
+        """func (f *fixtures) chargeCore(ctx context.Context, req *pb.ChargeRequest, waits int) (*pb.ChargeResponse, error) {
+	for range waits {
 		delayCharge()
 	}""",
     )

@@ -95,6 +95,12 @@ func TestChargeTimingClient(t *testing.T) {
 		{probe, dir, "T05", "", -60}, {probe, dir, "T06", "", -61},
 		{probe, dir, "T06", "", 120}, {probe, dir, "T07", "", 0},
 		{probe, dir, "T05,T06", "", 0}, {probe, dir, "200", "", 0},
+		{probe, dir, "L01", "", 0}, {probe, dir, "L02", "L02", 0}, {probe, dir, "L03", "L03", 0},
+		{probe, dir, "L04", "", 0}, {probe, dir, "L05", "L05", 0}, {probe, dir, "L06", "L06", 0},
+		{"ordinary", dir, "L02", "", 0}, {probe, "", "L03", "", 0},
+		{probe, dir, "L01", "", -60}, {probe, dir, "L06", "", -61}, {probe, dir, "L05", "", 120},
+		{probe, dir, "L00", "", 0}, {probe, dir, "L07", "", 0}, {probe, dir, "L23", "", 0},
+		{probe, dir, "L03,L06", "", 0}, {probe, dir, "L1", "", 0}, {probe, dir, "400", "", 0},
 		{probe, dir, "P12", "T02", 0}, {probe, dir, "P13", "T03", 0}, {probe, dir, "P14", "", 0},
 		{probe, dir, "P15", "T05", 0}, {probe, dir, "P16", "T06", 0},
 		{probe, dir, "P23", "P23", 0}, {probe, dir, "P24", "T02", 0},
@@ -141,18 +147,23 @@ func TestChargeTimingClient(t *testing.T) {
 			t.Fatal("server offsets must be differenced locally")
 		}
 		client := timingRow(t, filepath.Join(dir, "client.jsonl"), id, "rpc_us", len(ids))
-		var before, after bool
+		var before, after int64
 		if tc.offsetSeconds == 0 {
 			switch tc.mode {
 			case "T01", "P12", "P13", "P15", "P16":
-				before = true
+				before = 1
 			case "T04", "P24", "P34", "P45", "P46":
-				after = true
+				after = 1
+			case "L01":
+				before = 2
+			case "L04":
+				after = 2
 			case "P14":
-				before, after = true, true
+				before, after = 1, 1
 			}
 		}
-		if (client[0] >= 190000) != before || (client[2] >= 190000) != after {
+		// Allow timer granularity when distinguishing zero, one and two waits.
+		if client[0]/190000 != before || client[2]/190000 != after {
 			t.Fatalf("unexpected client wait for %q (offset %d): %v", tc.mode, tc.offsetSeconds, client)
 		}
 	}

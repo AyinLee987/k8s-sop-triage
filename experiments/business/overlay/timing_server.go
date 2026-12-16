@@ -30,7 +30,7 @@ func (f *fixtures) Charge(ctx context.Context, req *pb.ChargeRequest) (*pb.Charg
 	md, _ := metadata.FromIncomingContext(ctx)
 	ids, phases := md.Get("x-lab-charge-id"), md.Get("x-lab-charge-phase")
 	if len(ids) == 0 && len(phases) == 0 {
-		return f.chargeCore(ctx, req, false)
+		return f.chargeCore(ctx, req, 0)
 	}
 	p, ok := peer.FromContext(ctx)
 	if !ok || f.amounts || !filepath.IsAbs(os.Getenv("BOUTIQUE_TIMING_DIR")) {
@@ -43,27 +43,36 @@ func (f *fixtures) Charge(ctx context.Context, req *pb.ChargeRequest) (*pb.Charg
 	var phase string
 	if len(phases) == 1 {
 		switch phases[0] {
-		case "T02", "T03", "T05", "T06", "P23", "P25", "P26", "P35", "P36", "P56":
+		case "T02", "T03", "T05", "T06", "P23", "P25", "P26", "P35", "P36", "P56", "L02", "L03", "L05", "L06":
 			phase = phases[0]
 		default:
 			return nil, status.Error(codes.InvalidArgument, "invalid timing phase")
 		}
 	}
 	// The allowlist above gives each requested position exactly one digit.
-	if strings.Contains(phase, "2") {
+	waits := func(position string) int {
+		if !strings.Contains(phase, position) {
+			return 0
+		}
+		if strings.HasPrefix(phase, "L") {
+			return 2
+		}
+		return 1
+	}
+	for range waits("2") {
 		delayCharge()
 	}
 	entered := time.Now()
-	resp, err := f.chargeCore(ctx, req, strings.Contains(phase, "3"))
+	resp, err := f.chargeCore(ctx, req, waits("3"))
 	returned := time.Now()
 	if err != nil {
 		return resp, err
 	}
-	if strings.Contains(phase, "5") {
+	for range waits("5") {
 		delayCharge()
 	}
 	end := time.Now()
-	if strings.Contains(phase, "6") {
+	for range waits("6") {
 		// The client is still inside Charge, but server timing has ended.
 		// This is deliberately local work in the unmeasured RPC interval.
 		delayCharge()
