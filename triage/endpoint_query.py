@@ -113,10 +113,10 @@ def _port_query(value):
     return ("optional" if item[1] else "required"), number, fields
 
 
-def _nested(shape, obj):
+def _nested(shape, obj, *, target_list=False):
     fields = shape.endpoint_fields = _fields(obj, shorthand=True)
     for key, value in fields.items():
-        if value in _END_FIELDS:
+        if value in _END_FIELDS or (target_list and value == "[.targetRef.name]"):
             continue
         if value in ("[.addresses[].ip]", "[.addresses[]?.ip]"):
             _require(not shape.address_index)
@@ -127,7 +127,7 @@ def _nested(shape, obj):
             shape.port_key = key
 
 
-def _projection(expr, *, include_lengths=False):
+def _projection(expr, *, include_lengths=False, target_list=False):
     text = _compact(expr)
     wrapped = text.startswith("[")
     if wrapped:
@@ -164,7 +164,7 @@ def _projection(expr, *, include_lengths=False):
         elif match := _ENDPOINTS.fullmatch(value):
             _require(not shape.endpoint_key)
             shape.endpoint_key = key
-            _nested(shape, match[1])
+            _nested(shape, match[1], target_list=target_list)
         else:
             _require(not shape.slice_key)
             shape.slice_access, shape.slice_number, shape.slice_fields = _port_query(value)
