@@ -75,7 +75,7 @@ python scripts/business_probe.py --sandbox --base-url http://127.0.0.1:8080 --se
 
 SyntheticCheckoutUnconfirmed 在下一次有效求值时触发，要求最近一次未确认尝试和当前探针结果均在 180 秒以内，且目标已启用。新会话成功不会确认上一笔订单。进程重启会清空记录。该告警只提供短期提醒，需要另行核对交易记录。
 
-[监控样例](../monitoring/business-probe/monitor.yaml)按 60 秒探测、15 秒抓取设计。业务告警需要 180 秒以内的新结果，失败和无法观测单独处理，探针停报也会报警。默认 Synthetic 开头，避开现有自动调用模型的 Boutique 路由。样例不修改原告警规则。探针的流量仍会进入上游日志，可能影响原延迟和 500 告警。会话前缀 b05e0001-，User-Agent 为 boutique-business-probe/1。请在独立实验窗口运行，停用付费诊断或使用仅记录模式，避免与旧 V4 基线混跑。
+[监控样例](../monitoring/business-probe/monitor.yaml)按 60 秒探测、15 秒抓取设计。业务告警需要 180 秒以内的新结果，同一探针连续 1 分钟失败或无法判断会触发通用告警，期间两种状态切换会延续计时。该告警不再带 status 标签，具体状态见原始指标。探针停报另行报警。参见[计时与标签变更](PROMETHEUS_CHECKS.md#结账观察中断如何计时)。默认 Synthetic 开头，避开现有自动调用模型的 Boutique 路由。样例不修改原告警规则。探针的流量仍会进入上游日志，可能影响原延迟和 500 告警。会话前缀 b05e0001-，User-Agent 为 boutique-business-probe/1。请在独立实验窗口运行，停用付费诊断或使用仅记录模式，避免与旧 V4 基线混跑。
 
 ## 可选的集群内沙盒
 

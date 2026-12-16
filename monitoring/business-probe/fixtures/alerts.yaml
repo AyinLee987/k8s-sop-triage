@@ -101,7 +101,7 @@
     60s: {}
     75s:
       SyntheticCheckoutInconclusive:
-        - {namespace: monitoring, service: boutique-business-probe, instance: p, status: unknown}
+        - {namespace: monitoring, service: boutique-business-probe, instance: p}
     90s: {}
     5m: {}
 
@@ -113,7 +113,7 @@
   expect:
     75s:
       SyntheticCheckoutInconclusive:
-        - {namespace: monitoring, service: boutique-business-probe, instance: p, status: failed}
+        - {namespace: monitoring, service: boutique-business-probe, instance: p}
     255s:
       SyntheticCheckoutMissing:
         - {namespace: monitoring}
@@ -149,7 +149,7 @@
       SyntheticCheckoutUnconfirmed:
         - {namespace: monitoring, service: boutique-business-probe, instance: p}
       SyntheticCheckoutInconclusive:
-        - {namespace: monitoring, service: boutique-business-probe, instance: p, status: unknown}
+        - {namespace: monitoring, service: boutique-business-probe, instance: p}
 
 - name: uncertain-checkout-restart-and-invalid-times
   series:
@@ -228,3 +228,67 @@
     1m:
       SyntheticOrderTermsMismatch:
         - {job: boutique-amount-lab, instance: a, check: order_terms, state: mismatch}
+
+- name: failed-and-unknown-alternate-each-minute
+  series:
+    'kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"}': '1x20'
+    'boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe",instance="p"}': '0 15x3 75x3 135x3 195x3 255x3'
+    'boutique_probe_last_status{namespace="monitoring",service="boutique-business-probe",instance="p",status="failed"}': '0 1x3 0x3 1x3 0x3 0x3'
+    'boutique_probe_last_status{namespace="monitoring",service="boutique-business-probe",instance="p",status="unknown"}': '0 0x3 1x3 0x3 1x3 0x3'
+    'boutique_probe_last_status{namespace="monitoring",service="boutique-business-probe",instance="p",status="ok"}': '0x16 1x3'
+  expect:
+    60s: {}
+    75s:
+      SyntheticCheckoutInconclusive:
+        - {namespace: monitoring, service: boutique-business-probe, instance: p}
+    135s:
+      SyntheticCheckoutInconclusive:
+        - {namespace: monitoring, service: boutique-business-probe, instance: p}
+    195s:
+      SyntheticCheckoutInconclusive:
+        - {namespace: monitoring, service: boutique-business-probe, instance: p}
+    240s:
+      SyntheticCheckoutInconclusive:
+        - {namespace: monitoring, service: boutique-business-probe, instance: p}
+    255s: {}
+
+- name: inconclusive-timer-does-not-move-to-a-new-instance
+  series:
+    'kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"}': '1x12'
+    'boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe",instance="p",pod="old"}': '0 15x3 75x7'
+    'boutique_probe_last_status{namespace="monitoring",service="boutique-business-probe",instance="p",pod="old",status="failed"}': '0 1x3 0x7'
+    'boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe",instance="q",pod="new"}': '0x4 75x3 135x3'
+    'boutique_probe_last_status{namespace="monitoring",service="boutique-business-probe",instance="q",pod="new",status="failed"}': '0x4 1x3 0x3'
+    'boutique_probe_last_status{namespace="monitoring",service="boutique-business-probe",instance="q",pod="new",status="unknown"}': '0x8 1x3'
+  expect:
+    60s: {}
+    75s: {}
+    120s: {}
+    135s:
+      SyntheticCheckoutInconclusive:
+        - {namespace: monitoring, service: boutique-business-probe, instance: q, pod: new}
+
+- name: unconfirmed-interrupts-inconclusive-until-another-full-minute
+  series:
+    'kube_deployment_spec_replicas{namespace="monitoring",deployment="boutique-business-probe"}': '1x14'
+    'boutique_probe_last_finished_seconds{namespace="monitoring",service="boutique-business-probe",instance="p"}': '0 15x3 75x3 135x3 195x1'
+    'boutique_probe_last_status{namespace="monitoring",service="boutique-business-probe",instance="p",status="unknown"}': '0 1x3 0x3 1x3 0x1'
+    'boutique_probe_last_status{namespace="monitoring",service="boutique-business-probe",instance="p",status="failed"}': '0 0x3 1x3 0x3 1x1'
+    'boutique_probe_last_checkout_unconfirmed{namespace="monitoring",service="boutique-business-probe",instance="p"}': '0x4 1x3 0x5'
+    'boutique_probe_last_checkout_unconfirmed_seconds{namespace="monitoring",service="boutique-business-probe",instance="p"}': '0x4 75x9'
+  expect:
+    60s: {}
+    75s:
+      SyntheticCheckoutUnconfirmed:
+        - {namespace: monitoring, service: boutique-business-probe, instance: p}
+    135s:
+      SyntheticCheckoutUnconfirmed:
+        - {namespace: monitoring, service: boutique-business-probe, instance: p}
+    180s:
+      SyntheticCheckoutUnconfirmed:
+        - {namespace: monitoring, service: boutique-business-probe, instance: p}
+    195s:
+      SyntheticCheckoutUnconfirmed:
+        - {namespace: monitoring, service: boutique-business-probe, instance: p}
+      SyntheticCheckoutInconclusive:
+        - {namespace: monitoring, service: boutique-business-probe, instance: p}

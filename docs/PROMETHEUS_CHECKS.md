@@ -17,7 +17,7 @@ python -m pytest tests/test_business_probe.py tests/test_amount_monitor.py
 
 脚本从 [monitor.yaml](../monitoring/business-probe/monitor.yaml) 和 [amount-rules.yaml](../monitoring/business-probe/amount-rules.yaml) 直接读取 `PrometheusRule.spec.groups`，在临时目录中调用 [promtool check rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/) 和 [promtool test rules](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/)。测试使用 15 秒求值间隔。[输入夹具](../monitoring/business-probe/fixtures/alerts.yaml) 每个时点只列期望触发的告警和标签，脚本自动为其余规则补齐空结果，确保额外告警也会使测试失败。
 
-本次真实执行验证了 11 条规则、18 个情景和 363 个逐时点断言。脚本还会给两个真实指标生成器分别提供空输入和含异常的模拟输入。五份快照经标准输入传给默认严格检查的 `promtool check metrics`。空探针只输出五个指标族，首笔完成后输出九个。金额快照固定十个指标族和 38 条时间序列。每个指标族都要有唯一的 HELP 说明和 TYPE 声明。
+本次真实执行验证了 11 条规则、21 个情景和 528 个逐时点断言。脚本还会给两个真实指标生成器分别提供空输入和含异常的模拟输入。五份快照经标准输入传给默认严格检查的 `promtool check metrics`。空探针只输出五个指标族，首笔完成后输出九个。金额快照固定十个指标族和 38 条时间序列。每个指标族都要有唯一的 HELP 说明和 TYPE 声明。
 
 单独运行 pytest 可检查样例配置、规则清单、测试构造及指标族声明。实际 PromQL 求值和原生指标检查仍需运行上面的第一条命令。
 
@@ -32,6 +32,14 @@ python -m pytest tests/test_business_probe.py tests/test_amount_monitor.py
 | 上次完成时间距今恰好 180 秒 | 过期即停止报告旧异常，持续缺失 1 分钟后触发停报告警 |
 | 专用金额采集目标不可达、同一 job 中一个实例缺失快照、快照不完整 | 分实例报告 SyntheticAmountReplayInconclusive，不可达时抑制遗留的金额异常 |
 | 页面无误但模拟扣款不对、页面偏差但扣款正常、明细错但总额相等 | 按各自指标触发，保留部分不完整数据中已确认的异常 |
+
+## 结账观察中断如何计时
+
+[Prometheus 的 `for` 计时](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/)跟随每个告警实例。原规则直接保留 `status`，同一探针从 `failed` 切换到 `unknown` 时，旧实例消失，新实例从头等待。新增回归场景从第 15 秒起每分钟切换一次，原规则在第 75、135、195 和 240 秒全部漏报，结果仍然新鲜，因而也不会触发停报告警。
+
+现在先校验启用状态、结果时效、同笔结账是否未确认，再用 [`max without (status)`](https://prometheus.io/docs/prometheus/latest/querying/operators/#aggregation-operators) 保留其他目标标签。上述四个时点均报警，第 60 秒仍在等待，第 255 秒出现成功结果后解除。另一个实例接替时需要重新等待 1 分钟。专门的未确认告警仍在第一个可见时点触发，同时打断本笔通用告警的计时。
+
+**标签变更**　`SyntheticCheckoutInconclusive` 不再输出 `status`。若已有自定义看板或静默条件按该标签筛选这条告警，需要更新过滤条件。查明本次是请求失败还是结果无法判断，可在对应时点查询 `boutique_probe_last_status{status=~"failed|unknown"} == 1` 并核对实例。导出指标、其他告警和自动诊断路由不变。
 
 ## 如何避免未启用时误报
 
