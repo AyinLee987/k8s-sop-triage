@@ -1,0 +1,157 @@
+"""Check a Service selector against the v0.10.3 manifest from a single verified jq result.
+
+Never run an expression or trust a result alias in place of its source path.
+No service address, free-form selector, resource identifier or query is exported.
+"""
+
+from __future__ import annotations
+
+import re
+
+from triage import endpoint_query as jq
+from triage import query_review
+from triage.boutique import BOUTIQUE_DEPLOYMENTS
+
+# The isolated reviewer does not load YAML. Tests compare this whitelist
+# with ALL Service definitions including the public frontend alias.
+_PORTS = {
+    "adservice": ("grpc", 9555, 9555),
+    "cartservice": ("grpc", 7070, 7070),
+    "checkoutservice": ("grpc", 5050, 5050),
+    "currencyservice": ("grpc", 7000, 7000),
+    "emailservice": ("grpc", 5000, 8080),
+    "frontend": ("http", 80, 8080),
+    "frontend-external": ("http", 80, 8080),
+    "paymentservice": ("grpc", 50051, 50051),
+    "productcatalogservice": ("grpc", 3550, 3550),
+    "recommendationservice": ("grpc", 8080, 8080),
+    "redis-cart": ("tcp-redis", 6379, 6379),
+    "shippingservice": ("grpc", 50051, 50051),
+}
+_FIELDS = {
+    "name": ".metadata.name",
+    "selector": ".spec.selector",
+    "type": ".spec.type",
+    "labels": ".metadata.labels",
+    "created": ".metadata.creationTimestamp",
+    "creationTimestamp": ".metadata.creationTimestamp",
+    "clusterIP": ".spec.clusterIP",
+}
+_PORT_KEYS = {"name", "port", "targetPort", "protocol"}
+
+
+def expected_app(name):
+    return "frontend" if name == "frontend-external" else name
+
+
+def _projection(expr):
+    text = jq._compact(expr)
+    wrapped = text.startswith("[")
+    if wrapped:
+        jq._require(text.endswith("]"))
+        text = text[1:-1]
+    # The allowed select only removes objects. Do not interpret hidden
+    # literals, infer which services were requested, or run a stored regex.
+    prefix = re.match(
+        r"^\.items(?:\[\]|\|\.\[\])\|"
+        r"(select\((?:\.metadata\.name\|test\(@\)|\.metadata\.name==@(?:or\.metadata\.name==@)*)\)\|)?",
+        text,
+    )
+    jq._require(prefix)
+    fields = jq._fields(text[prefix.end() :])
+    return jq._Shape(wrapped, fields), bool(prefix[1])
+
+
+def _columns(fields):
+    ports = None
+    for key, path in fields.items():
+        if key == "ports":
+            if path == ".spec.ports":
+                continue
+            part = re.fullmatch(r"\[\.spec\.ports\[\]\??\|(\{.*\})\]", path)
+            jq._require(part)
+            ports = jq._fields(part[1], shorthand=True)
+            jq._require({"port", "targetPort"} <= ports.keys() <= _PORT_KEYS)
+            jq._require(all(path == "." + name for name, path in ports.items()))
+        else:
+            jq._require(_FIELDS.get(key) == path)
+    return ports
+
+
+def _port_state(name, ports, selected):
+    if not isinstance(ports, list) or len(ports) != 1 or not isinstance(port := ports[0], dict):
+        return "unresolved"
+    if (
+        (not selected and not _PORT_KEYS <= port.keys())
+        or not all(type(port[k]) is int and 1 <= port[k] <= 65535 for k in ("port", "targetPort"))
+        or "name" in port
+        and (not isinstance(port["name"], str) or not port["name"])
+        or "protocol" in port
+        and port["protocol"] not in ("TCP", "UDP", "SCTP")
+    ):
+        return "unresolved"
+    title, number, target = _PORTS[name]
+    if (port["port"], port["targetPort"]) != (number, target):
+        return "different"
+    if port.get("protocol", "TCP") != "TCP" or port.get("name", title) != title:
+        return "different"
+    return "matches" if _PORT_KEYS <= port.keys() else "partial"
+
+
+def assess(params, data):
+    """Require both fields in one result row of a verified v1 Service query."""
+    if (
+        not query_review._valid_query("jq", params)
+        or params["kind"].lower() != "services"
+        or params["namespace"] != "boutique"
+        or not isinstance(data, dict)
+        or query_review._classify("jq", params, data) != "nonempty"
+        or data["scope"]["api_version"] != "v1"
+    ):
+        return "scope", None
+    try:
+        shape, filtered = _projection(params["jq_expr"])
+        if not all(shape.fields.get(k) == _FIELDS[k] for k in ("name", "selector")):
+            return "missing_pair", None
+        selected = _columns(shape.fields)
+    except (RecursionError, ValueError):
+        return "unsupported", None
+    try:
+        rows = jq._rows(shape, data)
+    except (RecursionError, ValueError):
+        return "ambiguous", None
+    if not filtered and len(rows) != data["total_items_processed"]:
+        return "ambiguous", None
+    items = {}
+    for row in rows:
+        name, selector = row["name"], row["selector"]
+        if (
+            not isinstance(name, str)
+            or name not in _PORTS
+            or name in items
+            or not isinstance(selector, dict)
+            or selector.keys() != {"app"}
+            or selector["app"] not in BOUTIQUE_DEPLOYMENTS
+        ):
+            return "ambiguous", None
+        # A mapped object constructor always emits all requested keys (null
+        # when absent). A different key set cannot come from this projection.
+        if selected and (
+            not isinstance(row["ports"], list)
+            or any(not isinstance(p, dict) or p.keys() != selected.keys() for p in row["ports"])
+        ):
+            return "ambiguous", None
+        expected = expected_app(name)
+        items[name] = {
+            "service": name,
+            "expected_app": expected,
+            "selected_app": selector["app"],
+            "changed": selector["app"] != expected,
+            "ports": _port_state(name, row["ports"], selected) if "ports" in row else "not_projected",
+        }
+    return "checked", {"items": [items[name] for name in sorted(items)]}
+
+
+def summarize(params, data):
+    """Expose only field pairs whose source and orientation can be checked."""
+    return assess(params, data)[1]
