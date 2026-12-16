@@ -13,6 +13,8 @@ python -m experiments.business.report cart-demo-01 cart-review.html
 
 要亲自选下一步，可以用 `python -m experiments.business.cart_segments_report --out cart-times.html` 生成[加购耗时回放](docs/CART_SEGMENTS.md#亲自选下一步)。打开后只剩一次查询机会。先查缓存写，再比较原路线，看看第二次查询对结论的影响。
 
+- [配送报价的复核过程](docs/CART_QUOTE.md#排障尚未结束时如何提示) 可以用 `python -B -I -S scripts/quote_coach_replay.py` 查看三遍调查的发出序号、归档序号和每轮能看到的证据。配置相同，新旧连接接收端仍可能不同。
+- [本地日志交接页](docs/LOG_HANDOFF.md#按服务或报告位置查阅) 可以用 `python -B -I -S scripts/log_handoff_view.py --out local/log-browse.html` 生成。按服务、报告条目和实际展示行数找回要复查的调用。两项都从本地 FL 学习记录读取，无需 API。
 - [工具发出前的批次检查](docs/DISPATCH_REVIEW.md) 可直接用 `python -B -I -S scripts/dispatch_review.py --run FL04-r3 --turn 17` 查看当轮为何不宜直接删列。用 `--learn` 替换运行编号和轮次，可一并检查学习集中的日志重试和 EndpointSlice 请求。
 - [排障时的工具纠错提示](docs/TOOL_COACH.md#在学习批次中启用纠错提示) 提供无需 API 的合成自检。仅 V4 学习题可显式开启，默认关闭。
 - [真实学习轨迹复核](docs/TRAJECTORY_REVIEW.md) 解释如何核对工具参数和证据，以及哪些结论不应自动修改。
