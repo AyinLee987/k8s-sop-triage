@@ -87,13 +87,28 @@ def _distinct(messages, edits):
                 _require(not tool_evidence.parameters_match(name, other, params))
 
 
+def _verify_delta(original, candidate, replacements):
+    """Restoring the original argument strings must recover every field, including metadata."""
+    calls = list(candidate["tool_calls"])
+    for position, expected in replacements.items():
+        i = position - 1
+        fn = calls[i]["function"]
+        old = original["tool_calls"][i]["function"]["arguments"]
+        _require(type(fn["arguments"]) is str and fn["arguments"] == expected and expected != old)
+        calls[i] = {**calls[i], "function": {**fn, "arguments": old}}
+    _require(holmes_io._same_json(original, {**candidate, "tool_calls": calls}))
+
+
 def _build(messages, review, previews, static_checks):
     # Construct each edited path independently. A Python caller may have reused a function
     # object for several requests; mutating a shared dictionary would also change a sibling.
-    message = deepcopy(messages[-1])
+    original = messages[-1]
+    # deepcopy preserves aliases within a single tree. Copy the call tree independently
+    # in case a metadata field points back at this same list.
+    message = {k: deepcopy(v) for k, v in original.items()}
     batch = message["tool_calls"]
     edits = {}
-    positions = []
+    replacements = {}
     for item in previews:
         row = item.summary
         index = row["position"] - 1
@@ -103,17 +118,18 @@ def _build(messages, review, previews, static_checks):
         new_fn = {**fn, "arguments": _rewrite(fn, item)}
         batch[index] = {**request, "function": new_fn}
         edits[request["id"]] = (fn["name"], item.params)
-        positions.append(index + 1)
+        replacements[index + 1] = new_fn["arguments"]
     candidate = [*messages[:-1], message]
     _distinct(candidate, edits)
     after = dispatch_review.plan(candidate, static_checks=static_checks)
     _require(after.state == "ready" and (review.turn, review.batch_size) == (after.turn, after.batch_size))
     # Any newly exposed warning or suppressed sibling would require a fresh human decision.
-    expected = tuple(n for n in review.items if n.summary["position"] not in positions)
+    expected = tuple(n for n in review.items if n.summary["position"] not in replacements)
     for current, old in zip(after.items, expected, strict=True):
         _require(holmes_io._same_json(current.summary, old.summary))
         _require(holmes_io._same_json(current.params, old.params))
-    return Draft("ready", tuple(positions), message)
+    _verify_delta(original, message, replacements)
+    return Draft("ready", tuple(replacements), message)
 
 
 def prepare(messages, *, projections_only: bool = False, static_checks: bool = False) -> Draft:

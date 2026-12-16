@@ -34,6 +34,8 @@ _PAUSED = frozenset(
         "pending_frontend_tool_calls",
     }
 )
+_ALTERNATE = ("function_call", "custom")
+_MESSAGE_FIELDS = (*_ALTERNATE, "function", "arguments", "params", "result", "tool_call_id")
 _ENDPOINT = {
     "character_length": "这里取到的是序列化文本的字符数。请核对需要统计的对象和单位。",
     "readiness_not_filtered": "输出名不能证明端点就绪。请核对每个地址所属端点的就绪条件。",
@@ -96,13 +98,14 @@ def _inventory(messages):
         _require(not pending)
         if msg["role"] != "assistant":
             continue
+        _require(all(msg.get(key) is None for key in _MESSAGE_FIELDS))
         turn += 1
         for req in msg.get("tool_calls") or ():
             fn = req["function"]
             _require("arguments" not in req and isinstance(fn.get("arguments"), str))
-            _require(query_arguments._unambiguous(req, {}))
+            _require(query_arguments._unambiguous(req, {}) and fn.get("function") is None)
             for part in (req, fn):
-                _require(_PAUSED.isdisjoint(part))
+                _require(_PAUSED.isdisjoint(part) and all(part.get(k) is None for k in _ALTERNATE))
                 _require(part.get("type", "function") == "function")
                 _require(part.get("data") in (None, "") and part.get("images") in (None, []))
             issued[req["id"]] = len(issued) + 1
