@@ -20,6 +20,7 @@ _TOPICS = {
     "log_retry": "空页重试",
     "table_columns": "表格列",
     "endpoint": "EndpointSlice",
+    "arguments": "请求参数",
 }
 
 

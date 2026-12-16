@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from triage import (
+    dispatch_arguments,
     endpoint_dispatch,
     log_filter_guard,
     log_retry,
@@ -161,6 +162,44 @@ def _assess(messages, turn, issued, batch):
             )
 
 
+def _syntax(messages, turn, issued, batch, notices):
+    # An intrinsic contradiction already warns about the unquoted request. Do not advise it twice.
+    covered = {item.summary["issued"] for item in notices}
+    fixes = [c for c in dispatch_arguments.corrections(messages, issued) if c.number not in covered]
+    edits = {c.number: c.quoted for c in fixes if c.quoted}
+    risks = {}
+    if edits:
+        tentative = dispatch_arguments.revised(messages, issued, edits)
+        risks = {
+            item.summary["issued"]: item.summary
+            for item in _assess(tentative, turn, issued, tentative[-1]["tool_calls"])
+        }
+    for fix in fixes:
+        risk = risks.get(fix.number)
+        reason = "check_repaired" if risk else fix.reason
+        advice = dispatch_arguments.describe(fix.key, reason)
+        if risk:
+            # No cascading edits. The hypothetical second draft was never offered.
+            if risk["action"] == "preview":
+                advice += {
+                    "table_columns": "此次还会删去原先报错的列。请先核对所需字段。",
+                    "endpoint": "此查询仍对地址字符串取属性。请先核对地址类型。",
+                }[risk["category"]]
+            else:
+                advice += risk["advice"]
+        notice = _notice(
+            fix.number,
+            len(issued) - len(batch),
+            "arguments",
+            reason,
+            risk["prior"] if risk else fix.prior,
+            advice,
+            None if risk else fix.params,
+        )
+        notice.summary["field"] = fix.key
+        yield notice
+
+
 def plan(messages) -> Review:
     """Pass only the visible prefix ending at the unsent assistant message."""
     try:
@@ -168,7 +207,10 @@ def plan(messages) -> Review:
         batch = messages[-1].get("tool_calls") or []
         if not batch:
             return Review("empty", turn)
-        items = sorted(_assess(list(messages), turn, issued, batch), key=lambda x: x.summary["position"])
+        messages = list(messages)
+        notices = list(_assess(messages, turn, issued, batch))
+        notices.extend(_syntax(messages, turn, issued, batch, notices))
+        items = sorted(notices, key=lambda x: x.summary["position"])
         positions = [n.summary["position"] for n in items]
         _require(len(set(positions)) == len(items) and all(1 <= p <= len(batch) for p in positions))
         return Review("ready", turn, len(batch), tuple(items))
