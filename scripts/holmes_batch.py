@@ -5,9 +5,8 @@
 Each run goes through scripts/holmes_pilot.py (inject -> ask HolmesGPT -> reset), one at a time.
 Output: results/holmes_batch/<tag>/runs.jsonl (one line per run) and summary.md.
 
-Grading here is PROVISIONAL: HolmesGPT answers in free text, so a run counts as "auto_correct" when the
-answer names the expected cause (accept_cause_keywords) and quotes at least one key_evidence string.
-Every answer is kept, so runs can be re-graded once the structured-output adapter exists (ISSUES E-010).
+The keyword screen requires both cause and evidence lists for every expected cause. A missing
+rule leaves auto_correct null. Use the separate blind grading workflow for V4 diagnoses.
 Holdout scenarios are refused unless --finalize is given.
 
 Two clusters at once (docs/PARALLEL.md): start one batch per cluster with the same arguments and tag, and --shard 1/2 on
@@ -39,6 +38,7 @@ from triage import (
     endpoint_experiment,
     experiment_identity,
     holmes_io,
+    keyword_screen,
     log_precision,
     pilot_status,
     prompt_frame,
@@ -121,32 +121,9 @@ def _noise_draws(mode, plan, all_sc, journal, existing, staged, inputs):
 
 def grade(answer_text: str, expected: dict, noise_ids: list[str] | None = None,
           noise_keywords: tuple[str, ...] | None = None) -> dict:
-    low = answer_text.lower()
     if noise_keywords is None:
         noise_keywords = _blame_keywords(load_noises(noise_ids)) if noise_ids else ()
-    noise_named = [k for k in noise_keywords if k.lower() in low]
-    # scenarios with several root causes (answer.also): every one of them has to be named
-    parts = []
-    for cause in [expected, *expected.get("also", [])]:
-        name = (cause.get("object") or {}).get("name", "")
-        cause_hits = [k for k in cause.get("accept_cause_keywords", []) if k.lower() in low]
-        evidence_hits = [k for k in cause.get("key_evidence", []) if k.lower() in low]
-        parts.append({"object": name, "object_mentioned": bool(name) and name.lower() in low, "cause_hits": cause_hits,
-                      "evidence_hits": evidence_hits, "ok": bool(cause_hits) and bool(evidence_hits)})
-    out = {
-        "object_mentioned": parts[0]["object_mentioned"],
-        "cause_hits": parts[0]["cause_hits"],
-        "evidence_hits": parts[0]["evidence_hits"],
-        "auto_correct": all(p["ok"] for p in parts),
-        # the answer names a noise object: read it to see whether it blamed the noise or just listed it as checked
-        "noise_named": noise_named,
-    }
-    if len(parts) > 1:
-        out["root_causes"] = parts
-    if expected.get("not_cause"):
-        # a real anomaly that is not the cause: naming it is fine, blaming it is not. Keywords cannot tell, so read these.
-        out["decoy_named"] = [d["name"] for d in expected["not_cause"] if d["name"].lower() in low]
-    return out
+    return keyword_screen.screen(answer_text, expected, noise_keywords)
 
 
 def parse_shard(text: str) -> tuple[int, int]:
@@ -531,25 +508,28 @@ def summarise(runs: list[dict], scenarios: dict, *, journal=None) -> str:
         return fmt(xs) + coverage
 
     lines = ["# HolmesGPT batch summary", "",
-             "Grading is provisional (keyword match on the free-text answer); read the answers before trusting it.", "",
-             "| scenario | runs | auto_correct | names noise | tokens (mean / min-max) | model calls | tool calls | wall s |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+             ("The keyword screen counts matches among completed answers with rules for every cause. "
+              "Use blind grading for V4 pass rates."), "",
+             ("| scenario | runs | matches / eligible | missing rules | unverified rules | names noise | "
+              "tokens (mean / min-max) | model calls | tool calls | wall s |"),
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for sc_id in scenarios:
         rs = [r for r in runs if r["scenario"] == sc_id]
         ok = [r for r in rs if not r.get("error")]
         if not rs:
             continue
-        correct = sum(1 for r in ok if r["grade"]["auto_correct"])
+        ratio, missing, unverified = keyword_screen.counts(ok)
         named = sum(1 for r in ok if r["grade"].get("noise_named"))
         tools = [r["tool_calls"] for r in ok]
         walls = [r["wall_s"] for r in ok]
-        lines.append(f"| {sc_id} | {len(rs)} ({len(rs) - len(ok)} failed) | {correct}/{len(ok)} | {named}/{len(ok)} | "
+        lines.append(f"| {sc_id} | {len(rs)} ({len(rs) - len(ok)} failed) | {ratio} | {missing} | {unverified} | "
+                     f"{named}/{len(ok)} | "
                      f"{counters(ok, 'total_tokens')} | {counters(ok, 'num_llm_calls')} | {fmt(tools)} | {fmt(walls)} |")
     ok_all = [r for r in runs if not r.get("error")]
-    total = sum(1 for r in ok_all if r["grade"]["auto_correct"])
-    lines += ["", f"Runs: {len(ok_all)} finished, {len(runs) - len(ok_all)} failed. Auto-grade (keyword match, needs a human read): {total}/{len(ok_all)} correct.",
-              _coverage(runs, journal),
-              "A scenario is stable when all its runs agree (all correct or all wrong)."]
+    ratio, missing, unverified = keyword_screen.counts(ok_all)
+    lines += ["", f"Runs: {len(ok_all)} finished, {len(runs) - len(ok_all)} failed.",
+              f"Keyword matches among eligible answers {ratio}. Missing rules {missing}. Unverified rules {unverified}.",
+              _coverage(runs, journal)]
     if any(prompt_frame.expected(r.get("frame"), r.get("prompt_version")) and prompt_frame.RECEIPT not in r
            for r in ok_all):
         lines.append("Historical V3/V4 frame=none did not remove the production preface. "
@@ -901,7 +881,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
                 merge_shards(out_dir, ids, plan, journal=journal)
             else:
                 write_atomic(out_dir / "summary.md", summarise(runs, ids, journal=journal))
-        status = "ERROR" if rec.get("error") else ("ok" if rec["grade"]["auto_correct"] else "WRONG?")
+        status = keyword_screen.progress(rec)
         print(f"    skills read: {rec.get('skills_fetched')}", flush=True)
         print(f"    {status}  {rec.get('total_tokens')} tokens, {rec.get('num_llm_calls')} model calls, "
               f"{rec['wall_s']} s", flush=True)
