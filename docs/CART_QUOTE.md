@@ -165,3 +165,17 @@ python -B -S -m experiments.business.cart_span --source <本地固定版本目�
 ~~~
 
 [Go 实验](../experiments/business/overlay/cart_span_test.go)使用 grpc-go v1.71.0、otelgrpc v0.60.0、OpenTelemetry Go SDK v1.35.0，以及内存中的 HTTP/2 连接。只为报价连接配置客户端追踪。所有服务端均有同样的独立统计探针和流入口核对。同步导出器只计数，不连接外部收集器。每次只在内存中使用 trace 和 span 标识。[验证器](../experiments/business/cart_span.py)核对所有字段和三次结果的一致性。原始学习记录不包含这组服务端探针。
+
+## 在服务分派前记录到达
+
+[可选探针](../experiments/business/overlay/cart_arrival_test.go)使用服务端 gRPC 统计回调。每条 GetQuote 流在 TagRPC 分配一次标记，首次 InHeader 用原子操作计数。接收方按进程实际注册的服务判定。注册表为空、有多个服务或服务不在指定范围内时保留未知。标记只在进程内存在，不上传头部、标识符或载荷。
+
+探针只用单个合法且已采样的版本 00 traceparent 做关联。它不能认证发送者。相同的父标识可以出现在不同的流中，不能据此去重。没有可用父标识和队列满分别计数，写队列时不等待。证据最多支持某次传输的头部到了这个进程。方法是否进入、业务是否成功需要分别核对。
+
+~~~powershell
+python -B -S -m experiments.business.cart_arrival --source <本地固定版本目录> --repeats 3 --out quote-arrival.json
+~~~
+
+每遍 30 个条件分别跑一次基线、一次容量为 1 的探针、一次容量为 0 且无消费者的探针，共 90 笔购物车请求。客户端保持采样和传播。容量为 1 时全部 30 次能与客户端配对，包括服务端关闭采样或不提取追踪上下文的条件。容量为 0 时丢弃 30 次并全部计数。两组的响应、原有追踪和方法进入统计均与基线一致。
+
+另有 12 个独立的回调槽位，其中 9 个缺少可用父标识、2 个保留相同父标识、1 个队列满。另计 15 次同一槽位的重复回调、1 次缺少槽位的回调。这里只测内存传输和独立回调，没有在历史集群部署探针或补写证据。

@@ -92,7 +92,14 @@ func (e *quoteExporter) ExportSpans(_ context.Context, spans []sdk.ReadOnlySpan)
 
 func (*quoteExporter) Shutdown(context.Context) error { return nil }
 
-func quoteSpanTrial(t *testing.T, name, arm string) quoteSpanRow {
+// Extra hooks are test-only and never receive a request payload.
+type quoteHeaderProbe interface {
+	stats.Handler
+	register(map[string]grpc.ServiceInfo)
+	check(*testing.T, trace.SpanContext)
+}
+
+func quoteSpanTrial(t *testing.T, name, arm string, hooks ...quoteHeaderProbe) quoteSpanRow {
 	t.Helper()
 	row := quoteSpanRow{Arm: arm, ClientStatus: -1, ServerStatus: -1}
 	q := &quoteTrace{}
@@ -148,6 +155,9 @@ func quoteSpanTrial(t *testing.T, name, arm string) quoteSpanRow {
 	default:
 		t.Fatal("unknown recording arm")
 	}
+	for _, h := range hooks {
+		opts = append(opts, grpc.StatsHandler(h))
+	}
 	service := grpc.NewServer(opts...)
 	defer service.Stop()
 	switch name {
@@ -161,6 +171,9 @@ func quoteSpanTrial(t *testing.T, name, arm string) quoteSpanRow {
 		t.Fatal("unknown quote trial")
 	}
 	registry := service.GetServiceInfo()
+	for _, h := range hooks {
+		h.register(registry)
+	}
 	if len(registry) != 1 {
 		t.Fatal("unexpected registry")
 	}
@@ -203,6 +216,9 @@ func quoteSpanTrial(t *testing.T, name, arm string) quoteSpanRow {
 		t.Fatal("unexpected span count")
 	}
 	caller := front.Ended()[0]
+	for _, h := range hooks {
+		h.check(t, caller.SpanContext())
+	}
 	row.ClientStatus = quoteStatus(t, caller, trace.SpanKindClient)
 	row.ClientOTel = caller.Status().Code.String()
 	link := func(parent trace.SpanContext) bool {
