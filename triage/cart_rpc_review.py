@@ -42,7 +42,7 @@ def _groups(observations):
     return list(groups.values())
 
 
-def reply(params, body):
+def _frontend_page(params, body):
     """Only after a successful visible_body check on this fetch_pod_logs reply."""
     from triage import log_funnel, log_pages, log_stages
     from triage.log_preview import split_output
@@ -55,6 +55,14 @@ def reply(params, body):
     text, _ = split_output(body.replace("\r\n", "\n").lstrip("\n"))
     if not log_pages._frontend_scope(text, params):
         return None
+    return text, counts
+
+
+def reply(params, body):
+    """Return one example per outcome on this validated tool page."""
+    if not (page := _frontend_page(params, body)):
+        return None
+    text, counts = page
     groups = _groups(visible_failures.current_page(text, params))
     if not groups:
         return None

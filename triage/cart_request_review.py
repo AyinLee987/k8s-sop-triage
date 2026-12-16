@@ -1,0 +1,115 @@
+"""Index visible GET /cart completions without conflating requests, pages or attempts.
+
+Request identifiers and payloads stay private. Later contradictions veto the
+current view. They never rewrite decisions already made at earlier prefixes.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+
+from triage import (
+    cart_rpc_review,
+    query_arguments,
+    query_review,
+    tool_coach,
+    turn_replay,
+)
+from triage import visible_failures as vf
+
+_LOG = "fetch_pod_logs"
+_INVALID = (KeyError, ValueError, TypeError, IndexError, AttributeError, OverflowError, RecursionError)
+
+
+def _page(req, reply):
+    fn = req["function"]
+    if (
+        fn["name"] != _LOG
+        or reply.get("name") != _LOG
+        or not query_arguments._unambiguous(req, reply)
+        or any(x.get("images") not in (None, []) or x.get("data") not in (None, "") for x in (req, fn, reply))
+        or reply.get("status", "success") != "success"
+    ):
+        return None
+    params = query_review._object(fn["arguments"])
+    state, body = turn_replay.visible_body(params, reply, _LOG)
+    if state != "verified" or not (page := cart_rpc_review._frontend_page(params, body)):
+        return None
+    text, counts = page
+    if not vf._single_origin(text, params):
+        return None
+    return text, params["pod_name"], counts
+
+
+def _reference(pos, obs):
+    ref = {**pos, "completion_line": obs.completion_line}
+    if obs.status == 500:
+        state, rpc, code = cart_rpc_review._group(obs)
+        if state == "caller":
+            ref.update(error_line=obs.error_line, rpc=rpc, code=code)
+    return ref
+
+
+def _order(ref):
+    return ref["visible_from"], ref["issued"], ref["completion_line"]
+
+
+def _classify(status, refs):
+    first = next((ref for ref in refs if "rpc" in ref), None)
+    if first:
+        return {"outcome": first["rpc"], "code": first["code"]}
+    return {"outcome": {200: "http_200", 500: "unresolved_500"}.get(status, "other_http")}
+
+
+def _index(arrivals):
+    pages = []
+    identities, facts, conflicts = {}, {}, set()
+    for pos, req, reply in arrivals:
+        try:
+            source = _page(req, reply)
+        except _INVALID:
+            continue
+        if not source:
+            continue
+        text, pod, counts = source
+        page = vf._collect(text, pod, pod, identities, facts, conflicts)
+        pages.append((pos, page, counts))
+
+    # A successful completion plus a request error for the same ID is
+    # inconsistent for this frontend. Do not use either as a positive witness.
+    for (key, kind), row in facts.items():
+        if kind == vf._DONE and (key, vf._ERROR) in facts and str(row.get("http.resp.status")) == "200":
+            conflicts.add(key)
+    groups = {}
+    for pos, page, _ in pages:
+        keys = {kinds[vf._DONE]: key for key, kinds in page.items() if vf._DONE in kinds}
+        for obs in vf._observations(page, facts, conflicts):
+            if (obs.method, obs.path) != ("GET", "/cart"):
+                continue
+            key = keys[obs.completion_line]
+            row = groups.setdefault(key, {"http": obs.status, "references": []})
+            row["references"].append(_reference(pos, obs))
+    rows = list(groups.values())
+    for row in rows:
+        refs = row["references"]
+        refs.sort(key=_order)
+        row.update(_classify(row["http"], refs))
+    rows.sort(key=lambda r: _order(r["references"][0]))
+    occurrences = sum(len(row["references"]) for row in rows)
+    return {
+        "verified_frontend_pages": len(pages),
+        "omitted_pages": sum(counts["shown"] < counts["available"] for _, _, counts in pages),
+        "page_request_pairs": occurrences,
+        "distinct_requests": len(rows),
+        "repeated_on_other_pages": occurrences - len(rows),
+        "outcomes": dict(sorted(Counter(row["outcome"] for row in rows).items())),
+        "requests": rows,
+    }
+
+
+def review(messages):
+    """Inspect a prefix only. Empty results never certify the absence of a fault."""
+    try:
+        return _index(tool_coach._arrivals(messages, latest_only=False))
+    except _INVALID:
+        return None
