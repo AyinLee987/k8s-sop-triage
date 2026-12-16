@@ -35,13 +35,13 @@ def _frontier(histories, states, policy):
     return after
 
 
-def freeze(screens):
+def freeze(screens, *, policies=queue.POLICIES):
     """Calculate selection indices for every reachable budget state before loading grades."""
     pools = base._questions(screens)
     plans = {}
     for order in permutations(base._ORDER):
         histories = tuple(tuple(pool[i].group for i in order) for pool in pools)
-        for policy in queue.POLICIES:
+        for policy in policies:
             states = {(1,) * len(pools): Fraction(1)}
             for step in range(1, max(_BUDGETS) + 1):
                 states = _frontier(histories, states, policy)
@@ -124,11 +124,11 @@ def evaluate(plans, labels, expected):
     ]
 
 
-def collect():
+def collect(*, controls=False):
     files = base.cost.sources(base.cost.DEFAULT)
     base._require(tuple(p.name for p in files) == base.cost.FILES and len(set(base.cost.FILES)) == 24)
     screens, digests = base.audit._freeze(files)
-    plans = freeze(screens)
+    plans = freeze(screens, policies=queue.CONTROLLED if controls else queue.POLICIES)
     labels, checks = base.audit.checked_grades(screens, digests, verify_snapshot=True)
     return {"version": 1, **checks, "plans": evaluate(plans, labels, screens.keys())}
 
@@ -136,9 +136,12 @@ def collect():
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument(
+        "--controls", action="store_true", help="include blind depth-first and uniform allocations"
+    )
     args = cli.parse_args(argv)
     try:
-        report = collect()
+        report = collect(controls=args.controls)
         data = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as stream:
             stream.write(data)

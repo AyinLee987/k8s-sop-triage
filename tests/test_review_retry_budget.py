@@ -141,3 +141,43 @@ def test_all_clear_can_leave_extra_budget_unspent():
         assert row["means"]["runs"] == ("6" if policy == "blind" else "2")
         assert row["means"]["passed"] == "2"
         assert row["means"]["latest_passed"] == ("0" if policy == "blind" else "2")
+
+
+@pytest.mark.parametrize("policy", ["blind", "blind_depth", "blind_uniform"])
+def test_blind_allocations_ignore_all_group_values_even_after_clear(policy):
+    assert (
+        queue.choices((("none",), ("none", "none"), ("tools",)), policy)
+        == {"blind": (0, 2), "blind_depth": (1,), "blind_uniform": (0, 1, 2)}[policy]
+    )
+    start = {(1, 1, 1): F(1)}
+    a = b = start
+    for _ in range(6):
+        a = budget._frontier((("none",) * 3,) * 3, a, policy)
+        b = budget._frontier((("tools",) * 3,) * 3, b, policy)
+        assert a == b
+
+
+def test_only_one_target_can_improve_and_only_on_its_third_answer():
+    pool = _pool(
+        (("tools", "tools", "none"), (False, False, True)),
+        (("tools", "none", "none"), (True, True, True)),
+        (("none",) * 3, (True, True, True)),
+        (("none",) * 3, (True, True, True)),
+    )
+    screens, labels = pool
+    plans = budget.evaluate(budget.freeze(screens, policies=queue.CONTROLLED), labels, screens.keys())
+    assert len(plans) == 144
+    assert [p for p in plans if p["policy"] in queue.POLICIES] == _plans(pool)
+    for policy, probability in {
+        "blind": 0,
+        "breadth": 0,
+        "blind_uniform": F(1, 16),
+        "uniform": F(1, 4),
+        "blind_depth": F(1, 4),
+        "depth": F(1, 2),
+    }.items():
+        row = _one(plans, policy, 2)
+        assert row["means"]["runs"] == "6"
+        assert row["means"]["improved"] == str(probability)
+        assert F(row["means"]["passed"]) == 3 + probability
+    assert _one(plans, "blind_depth", 4)["means"]["improved"] == "1/2"
