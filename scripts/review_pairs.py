@@ -145,8 +145,8 @@ def _scope_view(raw, preview):
     roots.pop()
     # A remaining reference to the original numbering would be misleading.
     reference = (
-        r"(?:根因|原因)\s*#?\s*[二2]|第\s*[二2]\s*(?:项|(?:[个条种]\s*)?(?:根因|原因))|次要根因"
-        r"|root_causes\s*[.\[]|(?:root\s+)?cause\s*#?\s*2"
+        r"(?:根因|原因|(?:root\s+)?cause)[\s:#(\[【]*[二2]|次要(?:根因|原因)"
+        r"|第\s*[二2]\s*(?:项|(?:[个条种]\s*)?(?:根因|原因))|root_causes\s*[.\[]"
     )
     for text in (view.get("explanation", ""), *view["unexplained"], *roots[0].values(),
                  *(value for item in view["not_causes"] for value in item.values())):
@@ -491,6 +491,46 @@ def _matched(rows, names):
     }
 
 
+def _distinct_pair(rows, left, right):
+    """Display identity is local to a ticket. A shared revision isn't a competing answer."""
+    counts = dict.fromkeys(("same_original", "same_revision", "unavailable"), 0)
+    groups = {k: {} for k in ("different", "left_changed", "right_changed", "both_changed")}
+    for ticket, row in rows.items():
+        a, b = (row["arms"][name]["code"] for name in (left, right))
+        if a is None or b is None:
+            counts["unavailable"] += 1
+        elif a == b:
+            counts["same_original" if a == row["original"] else "same_revision"] += 1
+        else:
+            groups["different"][ticket] = row
+            if a == row["original"]:
+                side = "right_changed"
+            elif b == row["original"]:
+                side = "left_changed"
+            else:
+                side = "both_changed"
+            groups[side][ticket] = row
+
+    comparison = {"left": left, "right": right, **counts}
+    for key, subset in groups.items():
+        result = _head_to_head(subset, left, right)
+        comparison[key] = {"runs": len(subset), "paired": result["paired"], "after_pass": result["after_pass"]}
+    return comparison
+
+
+def _distinct(rows, names):
+    """Show outcomes conditional on a visible edit, separately from the whole-batch estimates."""
+    changed = {}
+    for name in names:
+        edited = [r for r in rows.values() if r["arms"][name]["state"] == "changed"]
+        changed[name] = _count(edited, name)
+    return {
+        "runs": len(rows),
+        "changed": changed,
+        "comparisons": [_distinct_pair(rows, a, b) for a, b in combinations(names, 2)],
+    }
+
+
 def score(folder, grades, out, *, first_errors=None):
     key = read_response(folder / "private.json")
     require(type(key["version"]) is int and key["version"] in (1, 2))
@@ -524,9 +564,12 @@ def score(folder, grades, out, *, first_errors=None):
     summary = {"batch": batch_id, "runs": len(rows), "questions": len(by_question), "complete_questions": complete,
                "arms": totals, "by_question": by_question, "report_check": report_check}
     matched = _matched(rows, names)
+    distinct = _distinct(rows, names) if "answers_digest" in key else None
     out.mkdir(parents=True, exist_ok=False)
     write(out / "summary.json", summary)
     write(out / "matched.json", {"batch": batch_id, "report_check": report_check, **matched})
+    if distinct is not None:
+        write(out / "distinct.json", {"batch": batch_id, "report_check": report_check, **distinct})
     write(out / "pairs.json", {k: {"source": r["source"], "arms": r["arms"]} for k, r in rows.items()})
     write(out / "localization.json", location)
     if extended:
