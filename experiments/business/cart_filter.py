@@ -95,17 +95,17 @@ def _eligible(name):
     return failed
 
 
-def _render(api, original, order, name, limit):
+def _render_checked(api, original, order, args, eligible):
     class Clock(datetime):
         @classmethod
         def now(cls, tz=None):
             return (pinned.BASE + timedelta(seconds=5)).astimezone(tz)
 
-    args = {**_ARGS, "filter": _QUERIES[name], "limit": limit}
+    limit = args["limit"]
     params = api.FetchPodLogsParams(**args)
     _require(holmes_io._same_json(params.model_dump(), args))
     shown, count, fallback, other, removed, excluded = api.filter_logs(list(original), params)
-    available = [i for i in order if i in _eligible(name)]
+    available = [i for i in order if i in eligible]
     wanted = available[-limit:]
     _require(not fallback and not other and excluded == 0 and removed == 19 - len(available))
     _require(count == len(available) and len(shown) == len(wanted))
@@ -137,10 +137,16 @@ def _render(api, original, order, name, limit):
     return args, text, wanted
 
 
+def _render(api, original, order, name, limit):
+    args = {**_ARGS, "filter": _QUERIES[name], "limit": limit}
+    return _render_checked(api, original, order, args, _eligible(name))
+
+
 def _score(page):
     args, text, wanted = page
     lines, _ = split_output(text)
-    obs = visible_failures.current_page(lines, args)
+    # A request may first appear only at completion when its error is absent.
+    obs = sorted(visible_failures.current_page(lines, args), key=lambda x: x.completion_line)
     _require([wanted[x.completion_line - 1] for x in obs] == [i for i in wanted if i in (3, 7, 11, 15, 18)])
     pairs = []
     for item in obs:
