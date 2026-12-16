@@ -131,3 +131,28 @@ python -B -I -S scripts/dispatch_review.py --learn --compare-replies --json
 ~~~powershell
 python -m pytest -q tests/test_dispatch_comparison.py tests/test_dispatch_comparison_report.py tests/test_review_queue_audit.py
 ~~~
+
+## 同批混合三种修改时的分派实验
+
+在 Linux 上按[查询对照的本地复现说明](QUERY_ARGUMENTS.md#本地复现)准备 Python 3.11 以上、Pydantic 2、固定版 Holmes 源文件和 jq 1.8.1。使用仓库自带的[表格打印样例](TABLE_COLUMNS.md)，输出路径须未被占用。
+
+~~~bash
+python3 -B scripts/dispatch_draft_controls.py --source /tmp/holmes-source --jq ./jq-linux-amd64 --printer experiments/tableprinter/printer.json --out ./mixed-control.json
+~~~
+
+[实验脚本](../scripts/dispatch_draft_controls.py)只接受固定样例。四对输入来自 Service 和 EndpointSlice，各有字段齐全和缺失两种对象。第一批触发表格列格式和地址取值错误。第二批含一个无须改动的 Pod 检索，以及重复的地址错误、日志筛选值缺引号和删列表格。两边都先生成待发副本，与手写预期逐项核对。一边照旧发出，另一边采纳第 2、3、4 项的修改。
+
+| 四组累计，两批合计 | 原请求 | 采纳副本 |
+| --- | ---: | ---: |
+| 工具请求 | 24 | 24 |
+| 外层成功 | 20 | 24 |
+| 进入查询实现 | 20 | 20 |
+| 查询正文报告错误 | 12 | 8 |
+| 进入模拟日志后端 | 0 | 4 |
+| 第二批每组取到的地址 | 0 | 4 |
+| 第二批目标表格总行数 | 8 | 8 |
+| 表格目标字段完整的组数 | 0 | 2 |
+
+两边保留第一批的 8 个查询错误。地址样例在四组中重复使用，不能算成 16 个独立地址。另两组原始对象缺字段，改写无法补齐。修正日志参数让请求到达了原本没有执行的后端。工具请求次数相同不能推出读取次数、返回长度或费用相同。
+
+两边分别加载固定版的分派、重复检查、参数转换和序列化逻辑。同批请求使用相同的前序历史，在内存中依次执行，按逆序返回消息。核对首批请求和回包、第二批原稿、未改动的同批工具记录与回复。另核对只换执行参数会造成助手记录与回包不匹配。地址查询在合成对象上运行真实 jq，表格使用固定的打印器输出，日志返回合成行。没有启动完整 CLI、并发调度、模型或集群。结果只反映这些固定输入。
