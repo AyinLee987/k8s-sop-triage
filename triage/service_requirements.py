@@ -1,0 +1,136 @@
+"""Identify which side of a Service/EndpointSlice comparison lacks evidence.
+
+A reference tuple describes the checked-in deployment. A later Service
+observation is a separate checkpoint. Neither replaces the original verdict.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+
+from triage import (
+    endpoint_evidence,
+    endpoint_overlap,
+    endpoint_query,
+    service_projection,
+    service_targets,
+)
+
+_FIELDS = {"name", "protocol", "port"}
+
+
+def missing_fields(shape):
+    """Fields omitted by this slice projection, irrespective of returned values."""
+    if not shape.slice_key:
+        return sorted(_FIELDS)
+    if shape.slice_access == "plain":
+        return []
+    sources = {s.removeprefix(".") for s in (shape.slice_fields or {}).values()}
+    if shape.slice_number == ".":
+        sources.add("port")
+    return sorted(_FIELDS - sources)
+
+
+def _need(mapping, reference):
+    if mapping not in ("no_service", "incomplete", "verified"):
+        return "review_mapping"
+    if not reference["ready_addressed"]:
+        return "review_members"
+    if not reference["target_ready"] and reference["target_other"]:
+        return "review_difference"
+    if mapping == "verified":
+        return "matched" if reference["target_ready"] else "slice"
+    return "service" if reference["target_ready"] else "both"
+
+
+def _checkpoint(item, reference):
+    if item["counts"] is not None and any(item["counts"][k] != v for k, v in reference.items()):
+        raise ValueError("inconsistent service reference")
+    return {
+        "mapping": item["mapping"],
+        "selector": item["selector"],
+        "service_calls": item["service_calls"],
+        "need": _need(item["mapping"], reference),
+        "observed_matches": item["counts"]["target_ready"] if item["counts"] is not None else None,
+    }
+
+
+def _item(item, shape, rows, services, visible):
+    name = item["service"]
+    title, _, target = service_projection._PORTS[name]
+    counts = endpoint_evidence._count(shape, rows, (title, "TCP", target))
+    reference = {
+        key: counts[key] for key in ("ready_addressed", "target_ready", "target_other", "target_unresolved")
+    }
+    first = _checkpoint(item, reference)
+    # One observation cutoff per assistant turn. Simultaneous results must
+    # not create a spurious intermediate state or override a prior conflict.
+    cutoffs = sorted(
+        {e["visible_from"] for e, items in services if e["visible_from"] > visible and name in items}
+    )
+    later = []
+    for cutoff in cutoffs:
+        after = service_targets._item(name, shape, rows, services, cutoff)
+        later.append({"visible_from": cutoff, **_checkpoint(after, reference)})
+    return {"service": name, "reference": reference, "first": first, "later": later}
+
+
+def _page(row, pair, services):
+    visible = row["visible_from"]
+    view = service_targets.assess(*pair, services, visible) if pair else {"state": "unverified", "items": []}
+    page = {k: row[k] for k in ("turn", "call", "visible_from")}
+    page.update(state=view["state"], items=[])
+    if not view["items"]:
+        return page
+    params, data = pair
+    shape, _, service, _, _ = endpoint_overlap._member_plan(params["jq_expr"])
+    rows = endpoint_query._rows(shape, data)
+    page["nested_ports"] = bool(shape.port_key)
+    page["slice_ports"] = bool(shape.slice_key)
+    page["missing_fields"] = missing_fields(shape)
+    for item in view["items"]:
+        group = [r for r in rows if r[service] == item["service"]]
+        page["items"].append(_item(item, shape, group, services, visible))
+    return page
+
+
+def inspect(raw):
+    try:
+        services, slices, turns = service_targets._linked(raw)
+        pages = [_page(row, pair, services) for row, pair in slices]
+        pages.sort(key=lambda p: (p["visible_from"], p["call"]))
+        return {"state": "ready", "turns": turns, "pages": pages}
+    except service_targets._INVALID:
+        return {"state": "abstain", "pages": []}
+
+
+def _count(values):
+    return dict(sorted(Counter(values).items()))
+
+
+def cohort(runs):
+    pages = [p for r in runs.values() for p in r["pages"]]
+    groups = [(p, g) for p in pages for g in p["items"]]
+    items = [g for _, g in groups]
+    final = [g["later"][-1] if g["later"] else g["first"] for g in items]
+    return {
+        "runs": len(runs),
+        "states": _count(r["state"] for r in runs.values()),
+        "pages": _count(p["state"] for p in pages),
+        "groups": len(items),
+        "mapping": _count(g["first"]["mapping"] for g in items),
+        "initial": _count(g["first"]["need"] for g in items),
+        "final": _count(x["need"] for x in final),
+        "later_groups": sum(bool(g["later"]) for g in items),
+        "changed_groups": sum(any(step["need"] != g["first"]["need"] for step in g["later"]) for g in items),
+        "slice_projection": _count(
+            "nested_only"
+            if not p["slice_ports"] and p["nested_ports"]
+            else "absent"
+            if not p["slice_ports"]
+            else "partial"
+            if p["missing_fields"]
+            else "requested"
+            for p, _ in groups
+        ),
+    }

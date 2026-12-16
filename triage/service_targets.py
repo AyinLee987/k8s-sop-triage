@@ -120,7 +120,8 @@ def assess(params, data, services, visible_from):
         return {"state": "ambiguous", "items": []}
 
 
-def _inspect(raw, *, with_members):
+def _linked(raw):
+    """Bind both kinds of pages once. Callers must still apply the observation cutoff."""
     if raw.get("record_only") or holmes_io.problem(raw):
         raise ValueError("unverified history")
     grading_feedback.verified_assignment(raw)
@@ -145,6 +146,11 @@ def _inspect(raw, *, with_members):
             services.append((row, {item["service"]: item for item in view["items"]}))
         elif resource == endpoint_retry._RESOURCE:
             slices.append((row, pair if valid else None))
+    return services, slices, trace["turns"]
+
+
+def _inspect(raw, *, with_members):
+    services, slices, _ = _linked(raw)
     results = []
     for row, pair in slices:
         position = {key: row[key] for key in ("call", "turn", "visible_from")}
