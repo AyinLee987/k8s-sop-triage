@@ -216,12 +216,13 @@ def test_reason_and_parenthetical_replica_must_agree():
     assert inspect(record([page(omitted=2)], obj=obj, why="无错误日志，Pod 无重启"))
 
 
-def test_complete_same_source_replay_with_the_observed_rows_suppresses_the_prompt():
+def test_visible_text_in_another_response_cannot_identify_unseen_rows():
     partial = page("seen", omitted=1)
     full = page("earlier", "seen", start_time=-120)
     for raw in (record([partial], [full]), record([full], [partial]), record([partial, full])):
-        assert not inspect(raw)
-    assert not inspect(record([page("seen", filter="needle", total=2)], [full]))
+        (entry,) = inspect(raw)["items"][0]["pages"]
+        assert entry["omitted"] == 1 and "comparison" not in entry
+    assert inspect(record([page("seen", filter="needle", total=2)], [full]))
     assert not inspect(record([page()]))
 
 
@@ -255,7 +256,8 @@ def test_fixed_query_needs_full_window_and_line_multiplicity():
     end = "2026-01-01T00:01:00Z"
     partial = page("a", "a", omitted=1, start_time=start, end_time=end)
     full = page("a", "a", "b", start_time=start, end_time=end)
-    assert not inspect(record([partial], [full]))
+    # Matching the visible multiplicity and fixed interval is insufficient.
+    assert inspect(record([partial], [full]))
     late = page("a", "a", "b", start_time="2026-01-01T00:00:00.000000001Z", end_time=end)
     assert inspect(record([partial], [late]))
     missing_copy = page("a", "x", "b", start_time=start, end_time=end)

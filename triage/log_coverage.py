@@ -11,10 +11,9 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from triage import log_assertions, visible_claims, visible_failures
+from triage import log_assertions, log_funnel, visible_claims, visible_failures
 from triage.boutique import SERVICES
-from triage.log_pages import validated_pages
-from triage.log_window import _ns
+from triage.log_pages import _time_bounds, archived_output, validated_pages
 from triage.trajectory import (
     _log_source,
     _normalize,
@@ -84,6 +83,7 @@ class _Page:
     kind: str
     total: int
     available: int
+    bounds: tuple[int, int] | None = None
 
 
 def _page(event, args, body, footer, counts):
@@ -104,34 +104,70 @@ def _page(event, args, body, footer, counts):
     return _Page(event, args, lines, kind, before, available)
 
 
-def _window_covers(full, part):
-    left, right = (_ns(full.args.get(k)) for k in ("start_time", "end_time"))
-    start, end = (_ns(part.args.get(k)) for k in ("start_time", "end_time"))
-    if None not in (left, right, start, end):
-        return left <= start < end <= right
-    if not full.event["open_end"] or not part.event["open_end"]:
-        return False
-    a, b = full.event["start_s"], part.event["start_s"]
-    if a is None or b is None:
-        return all(p.args.get("start_time") in (None, "") for p in (full, part))
-    return a <= b < 0
+def _bounds(tool, args, body, footer):
+    """Only compare anchored displays. Do not certify a shared input or clock."""
+    if not archived_output(tool, body, footer, args):
+        return None
+    # Keep the request, displayed clock and actual text together. A relative
+    # duration on its own is not an anchor. A future upper bound is not closed.
+    receipt = log_funnel.visible_totals(args, body + footer)
+    if not receipt or receipt["multiple_containers"]:
+        return None
+    bounds = _time_bounds(args, footer, require_closed=True)
+    if not bounds or None in bounds[:2] or bounds[0] >= bounds[1]:
+        return None
+    return bounds[:2]
 
 
-def _supplements(full, part):
-    """Suppress a redundant prompt only. Relative query clocks can still move."""
-    return (
-        full.kind == "full"
-        and _log_source(full.args) == _log_source(part.args)
-        and full.total >= part.total
-        and _window_covers(full, part)
-        and Counter(part.lines) <= Counter(full.lines)
-    )
+def _comparison(part, complete):
+    """First later complete display of the same source, irrespective of its contents."""
+    if part.bounds is None:
+        return None
+    start, end = part.bounds
+    for full in complete:
+        if full.event["turn"] < part.event["visible_from"]:
+            continue
+        left, right = full.bounds
+        if (left, right) == (start, end):
+            relation = "same"
+        elif left <= start and right >= end:
+            relation = "contains"
+        elif left > end or right < start:
+            relation = "disjoint"
+        else:
+            relation = "partial"
+        return {
+            "call": full.event["call"],
+            "visible_from": full.event["visible_from"],
+            "shown": len(full.lines),
+            "interval": relation,
+            "includes_visible_text": Counter(part.lines) <= Counter(full.lines),
+        }
+    return None
+
+
+def comparison_text(info):
+    span = {
+        "same": "页脚时段相同",
+        "contains": "页脚时段覆盖前页时段",
+        "disjoint": "两个页脚时段不相交",
+        "partial": "页脚时段有交集，未覆盖前页全段",
+    }[info["interval"]]
+    text = "含有前页全部可见行的文本" if info["includes_visible_text"] else "没有重现前页全部可见文本"
+    return f"{span}，{text}。无法确认两次读取来自同一批日志，也无法据此确认未展示的行已经补齐。"
 
 
 def _references(pages):
     refs, seen = [], {}
-    for page in sorted(pages, key=lambda p: (p.event["visible_from"], p.event["call"])):
-        if page.kind == "full" or any(_supplements(other, page) for other in pages):
+    ordered = sorted(pages, key=lambda p: (p.event["visible_from"], p.event["call"]))
+    complete = {}
+    for page in ordered:
+        if page.kind == "full" and page.bounds is not None:
+            complete.setdefault(_log_source(page.args), []).append(page)
+    for page in ordered:
+        # A full second response cannot identify unseen rows of the first.
+        # It can provide context but must never erase a measured omission.
+        if page.kind == "full":
             continue
         call = page.event["call"]
         summary = {
@@ -149,6 +185,8 @@ def _references(pages):
         original = seen.setdefault(key, call)
         if original != call:
             summary["repeat_of"] = original
+        elif comparison := _comparison(page, complete.get(_log_source(page.args), ())):
+            summary["comparison"] = comparison
         refs.append(summary)
     return refs
 
@@ -189,6 +227,8 @@ def inspect(record, trace):
         if event.get("literal_null") not in (None, ["exclude_filter"]):
             continue
         if page := _page(event, params, body, footer, counts):
+            tool = record["tool_calls"][event["call"] - 1]
+            page.bounds = _bounds(tool, params, body, footer)
             pages.append(page)
     items = [
         {"claim": f"not_causes.{i}", "field": "why", "service": "frontend", "pages": [], "counterexample": fact}
@@ -235,6 +275,11 @@ def markdown(view):
             if page["omitted"]:
                 text += f"，省略 {page['omitted']} 行"
             lines.append(prefix + text + "。")
+            if info := page.get("comparison"):
+                lines.append(
+                    f"  - 后续调用 #{info['call']} 在第 {info['visible_from']} 轮展示全部 {info['shown']} 行。"
+                    + comparison_text(info)
+                )
     if all(i.get("counterexample") for i in view["items"]):
         lines.extend(["", "请复核原文和查询时段。这些记录能反驳笼统的无错描述，不能确定服务根因或整体错误率。"])
         return "\n".join(lines) + "\n"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from triage import (
     count_review,
+    log_coverage,
     log_stages,
     monitor_alignment,
     population,
@@ -176,6 +177,14 @@ def _subset(view, row, edits):
         if page.get("repeat_of"):
             parts.append(f"与 #{page['repeat_of']} 相同。")
         cards.append(_card(page["call"], title, "".join(parts)))
+        if comparison := page.get("comparison"):
+            cards.append(
+                _card(
+                    comparison["call"],
+                    f"另一次查询显示全部 {comparison['shown']} 行",
+                    log_coverage.comparison_text(comparison),
+                )
+            )
     item = _item(
         "log_subset",
         view["report_turn"],
