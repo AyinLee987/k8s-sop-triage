@@ -38,6 +38,12 @@ func TestChargeTimingServer(t *testing.T) {
 	valid := metadata.Pairs(key, id)
 	before := metadata.Pairs(key, id, phase, "T02")
 	handler := metadata.Pairs(key, id, phase, "T03")
+	// Expected long segments in order: before, handler, after, residual.
+	long := map[string][4]bool{
+		"before": {0: true}, "handler": {1: true}, "after": {2: true}, "residual": {3: true},
+		"P23": {0: true, 1: true}, "P25": {0: true, 2: true}, "P26": {0: true, 3: true},
+		"P35": {1: true, 2: true}, "P36": {1: true, 3: true}, "P56": {2: true, 3: true},
+	}
 	for _, tc := range []struct {
 		name    string
 		md      metadata.MD
@@ -50,13 +56,28 @@ func TestChargeTimingServer(t *testing.T) {
 		{"handler", handler, local, dir, true},
 		{"after", metadata.Pairs(key, id, phase, "T05"), local, dir, true},
 		{"residual", metadata.Pairs(key, id, phase, "T06"), local, dir, true},
+		{"P23", metadata.Pairs(key, id, phase, "P23"), local, dir, true},
+		{"P25", metadata.Pairs(key, id, phase, "P25"), local, dir, true},
+		{"P26", metadata.Pairs(key, id, phase, "P26"), local, dir, true},
+		{"P35", metadata.Pairs(key, id, phase, "P35"), local, dir, true},
+		{"P36", metadata.Pairs(key, id, phase, "P36"), local, dir, true},
+		{"P56", metadata.Pairs(key, id, phase, "P56"), local, dir, true},
 		{"disabled", handler, local, "", false},
+		{"disabled-pair", metadata.Pairs(key, id, phase, "P23"), local, "", false},
+		{"remote-pair", metadata.Pairs(key, id, phase, "P56"), "192.0.2.1", dir, false},
 		{"remote", handler, "192.0.2.1", dir, false},
 		{"amounts", handler, local, dir, false},
 		{"no-id", metadata.Pairs(phase, "T03"), local, dir, false},
 		{"bad-id", metadata.Pairs(key, "not-hex"), local, dir, false},
 		{"two-ids", metadata.Join(valid, valid), local, dir, false},
 		{"two-phases", metadata.Pairs(key, id, phase, "T02", phase, "T03"), local, dir, false},
+		{"duplicate-pair", metadata.Pairs(key, id, phase, "P23", phase, "P23"), local, dir, false},
+		{"pair-list", metadata.Pairs(key, id, phase, "P23,P56"), local, dir, false},
+		{"duplicate-position", metadata.Pairs(key, id, phase, "P22"), local, dir, false},
+		{"reversed-pair", metadata.Pairs(key, id, phase, "P32"), local, dir, false},
+		{"too-many", metadata.Pairs(key, id, phase, "P235"), local, dir, false},
+		{"client-pair", metadata.Pairs(key, id, phase, "P14"), local, dir, false},
+		{"mixed-pair", metadata.Pairs(key, id, phase, "P12"), local, dir, false},
 		{"client-only", metadata.Pairs(key, id, phase, "T04"), local, dir, false},
 		{"empty-phase", metadata.Pairs(key, id, phase, ""), local, dir, false},
 		{"unknown-phase", metadata.Pairs(key, id, phase, "T07"), local, dir, false},
@@ -104,16 +125,16 @@ func TestChargeTimingServer(t *testing.T) {
 				if err != nil || n < prev {
 					t.Fatal("expected nondecreasing offsets")
 				}
-				injected := (tc.name == "before" && i == 0) || (tc.name == "handler" && i == 1) || (tc.name == "after" && i == 2)
-				if injected && n-prev < 190000 {
-					t.Fatal("fixed wait missing from its intended segment")
+				if (n-prev >= 190000) != long[tc.name][i] {
+					t.Fatalf("unexpected wait in segment %d (%d us)", i, n-prev)
 				}
 				prev = n
 			}
 			// Compare only clocks from this process. The extra wait must have
 			// happened before SetTrailer but outside the entire reported span.
-			if tc.name == "residual" && stream.trailerAt.Sub(start).Microseconds()-prev < 190000 {
-				t.Fatal("missing unmeasured wait before response trailer")
+			residual := stream.trailerAt.Sub(start).Microseconds() - prev
+			if (residual >= 190000) != long[tc.name][3] {
+				t.Fatalf("unexpected unmeasured wait before response trailer (%d us)", residual)
 			}
 		})
 	}

@@ -22,7 +22,34 @@ import (
 
 var timingMu sync.Mutex
 
+// Accept only canonical controls. Both waits belong to the same Charge.
+// Never forward client-only positions or a list of phases to the fixture.
+func chargePhases(mode string) (before, after bool, server string) {
+	switch mode {
+	case "T01":
+		return true, false, ""
+	case "T04":
+		return false, true, ""
+	case "P14":
+		return true, true, ""
+	case "P12", "P13", "P15", "P16":
+		return true, false, "T0" + mode[2:]
+	case "P24", "P34":
+		return false, true, "T0" + mode[1:2]
+	case "P45", "P46":
+		return false, true, "T0" + mode[2:]
+	case "T02", "T03", "T05", "T06", "P23", "P25", "P26", "P35", "P36", "P56":
+		return false, false, mode
+	default:
+		return false, false, ""
+	}
+}
+
 func (cs *checkoutService) measuredCharge(ctx context.Context, user string, req *pb.ChargeRequest) (*pb.ChargeResponse, error) {
+	md, _ := metadata.FromOutgoingContext(ctx)
+	if len(md.Get("x-lab-charge-id")) != 0 || len(md.Get("x-lab-charge-phase")) != 0 {
+		return nil, errors.New("reserved charge timing metadata")
+	}
 	payment := pb.NewPaymentServiceClient(cs.paymentSvcConn)
 	dir := os.Getenv("BOUTIQUE_TIMING_DIR")
 	if dir == "" || !strings.HasPrefix(user, "b05e0001-") {
@@ -38,21 +65,20 @@ func (cs *checkoutService) measuredCharge(ctx context.Context, user string, req 
 		return nil, errors.New("could not generate measurement id")
 	}
 	id := hex.EncodeToString(raw[:])
-	mode := probeCase(user)
+	before, after, phase := chargePhases(probeCase(user))
 	ctx = metadata.AppendToOutgoingContext(ctx, "x-lab-charge-id", id)
-	switch mode {
-	case "T02", "T03", "T05", "T06":
-		ctx = metadata.AppendToOutgoingContext(ctx, "x-lab-charge-phase", mode)
+	if phase != "" {
+		ctx = metadata.AppendToOutgoingContext(ctx, "x-lab-charge-phase", phase)
 	}
 	var trailer metadata.MD
 	start := time.Now()
-	if mode == "T01" {
+	if before {
 		time.Sleep(200 * time.Millisecond)
 	}
 	sent := time.Now()
 	resp, err := payment.Charge(ctx, req, grpc.Trailer(&trailer))
 	received := time.Now()
-	if mode == "T04" {
+	if after {
 		time.Sleep(200 * time.Millisecond)
 	}
 	end := time.Now()

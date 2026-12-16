@@ -88,12 +88,23 @@ func TestChargeTimingClient(t *testing.T) {
 		offsetSeconds            int64
 	}{
 		{"ordinary", dir, "T01", "", 0}, {probe, "", "T02", "", 0},
+		{"ordinary", dir, "P23", "", 0}, {probe, "", "P12", "", 0}, {probe, dir, "T00", "", 0},
 		{probe, dir, "", "", 0}, {probe, dir, "T01", "", 0}, {probe, dir, "T04", "", 0},
 		{probe, dir, "T02", "T02", 0}, {probe, dir, "T03", "T03", 0},
 		{probe, dir, "T05", "T05", 0}, {probe, dir, "T06", "T06", 0},
 		{probe, dir, "T05", "", -60}, {probe, dir, "T06", "", -61},
 		{probe, dir, "T06", "", 120}, {probe, dir, "T07", "", 0},
 		{probe, dir, "T05,T06", "", 0}, {probe, dir, "200", "", 0},
+		{probe, dir, "P12", "T02", 0}, {probe, dir, "P13", "T03", 0}, {probe, dir, "P14", "", 0},
+		{probe, dir, "P15", "T05", 0}, {probe, dir, "P16", "T06", 0},
+		{probe, dir, "P23", "P23", 0}, {probe, dir, "P24", "T02", 0},
+		{probe, dir, "P25", "P25", 0}, {probe, dir, "P26", "P26", 0},
+		{probe, dir, "P34", "T03", 0}, {probe, dir, "P35", "P35", 0}, {probe, dir, "P36", "P36", 0},
+		{probe, dir, "P45", "T05", 0}, {probe, dir, "P46", "T06", 0}, {probe, dir, "P56", "P56", 0},
+		{probe, dir, "P12", "", -60}, {probe, dir, "P14", "", -61}, {probe, dir, "P56", "", 120},
+		{probe, dir, "P11", "", 0}, {probe, dir, "P44", "", 0}, {probe, dir, "P32", "", 0},
+		{probe, dir, "P41", "", 0}, {probe, dir, "P01", "", 0}, {probe, dir, "P17", "", 0},
+		{probe, dir, "P123", "", 0}, {probe, dir, "P12,P34", "", 0}, {probe, dir, "p12", "", 0},
 	} {
 		t.Setenv("BOUTIQUE_TIMING_DIR", tc.dir)
 		var data []byte
@@ -112,7 +123,7 @@ func TestChargeTimingClient(t *testing.T) {
 		md := <-seen
 		keys, phase := md.Get("x-lab-charge-id"), md.Get("x-lab-charge-phase")
 		if tc.forward == "" && len(phase) != 0 || tc.forward != "" && (len(phase) != 1 || phase[0] != tc.forward) {
-			t.Fatal("unexpected phase sent to fixture")
+			t.Fatalf("mode %q sent phase %v, want %q", tc.mode, phase, tc.forward)
 		}
 		if tc.user != probe || tc.dir == "" {
 			if len(keys) != 0 {
@@ -130,8 +141,25 @@ func TestChargeTimingClient(t *testing.T) {
 			t.Fatal("server offsets must be differenced locally")
 		}
 		client := timingRow(t, filepath.Join(dir, "client.jsonl"), id, "rpc_us", len(ids))
-		if (tc.mode == "T01" && client[0] < 190000) || (tc.mode == "T04" && client[2] < 190000) {
-			t.Fatal("fixed wait missing from its intended client segment")
+		var before, after bool
+		if tc.offsetSeconds == 0 {
+			switch tc.mode {
+			case "T01", "P12", "P13", "P15", "P16":
+				before = true
+			case "T04", "P24", "P34", "P45", "P46":
+				after = true
+			case "P14":
+				before, after = true, true
+			}
+		}
+		if (client[0] >= 190000) != before || (client[2] >= 190000) != after {
+			t.Fatalf("unexpected client wait for %q (offset %d): %v", tc.mode, tc.offsetSeconds, client)
+		}
+	}
+	for _, key := range []string{"x-lab-charge-id", "x-lab-charge-phase"} {
+		ctx := metadata.AppendToOutgoingContext(context.Background(), key, "P23")
+		if _, err := cs.measuredCharge(ctx, probe, &pb.ChargeRequest{}); err == nil || len(seen) != 0 {
+			t.Fatal("preloaded timing metadata reached the payment stub")
 		}
 	}
 	for _, target := range []string{"127.0.0.1:10002", "192.0.2.1:10001"} {

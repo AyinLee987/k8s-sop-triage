@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	pb "github.com/GoogleCloudPlatform/microservices-demo/src/checkoutservice/genproto"
@@ -42,26 +43,27 @@ func (f *fixtures) Charge(ctx context.Context, req *pb.ChargeRequest) (*pb.Charg
 	var phase string
 	if len(phases) == 1 {
 		switch phases[0] {
-		case "T02", "T03", "T05", "T06":
+		case "T02", "T03", "T05", "T06", "P23", "P25", "P26", "P35", "P36", "P56":
 			phase = phases[0]
 		default:
 			return nil, status.Error(codes.InvalidArgument, "invalid timing phase")
 		}
 	}
-	if phase == "T02" {
+	// The allowlist above gives each requested position exactly one digit.
+	if strings.Contains(phase, "2") {
 		delayCharge()
 	}
 	entered := time.Now()
-	resp, err := f.chargeCore(ctx, req, phase == "T03")
+	resp, err := f.chargeCore(ctx, req, strings.Contains(phase, "3"))
 	returned := time.Now()
 	if err != nil {
 		return resp, err
 	}
-	if phase == "T05" {
+	if strings.Contains(phase, "5") {
 		delayCharge()
 	}
 	end := time.Now()
-	if phase == "T06" {
+	if strings.Contains(phase, "6") {
 		// The client is still inside Charge, but server timing has ended.
 		// This is deliberately local work in the unmeasured RPC interval.
 		delayCharge()

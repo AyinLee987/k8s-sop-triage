@@ -70,9 +70,9 @@ def join(client_stream, server_stream, seen):
     return {"client": client, "server": server}
 
 
-def classify(sample):
-    """One long interval, or no delay. Do not turn an unobserved residual into a network diagnosis."""
-    spans = {
+def intervals(sample):
+    """Disjoint intervals within an already paired and checked Charge."""
+    return {
         "client_before": sample["client"]["before_us"],
         "client_after": sample["client"]["after_us"],
         "server_before": sample["server"]["before_us"],
@@ -80,6 +80,11 @@ def classify(sample):
         "server_after": sample["server"]["after_us"],
         "rpc_residual": sample["client"]["rpc_us"] - sample["server"]["total_us"],
     }
+
+
+def classify(sample):
+    """One long interval, or no delay. Do not turn an unobserved residual into a network diagnosis."""
+    spans = intervals(sample)
     total = sample["client"]["total_us"]
     if total <= FAST:
         return "normal"
@@ -89,12 +94,12 @@ def classify(sample):
     return long[0]
 
 
+def band(value):
+    return "short" if value <= FAST else "long" if value >= SLOW else "uncertain"
+
+
 def bands(sample):
     """Disclose only measurement bands. Prevent random jitter or record ordering from leaking a case."""
-
-    def band(value):
-        return "short" if value <= FAST else "long" if value >= SLOW else "uncertain"
-
     c, s = sample["client"], sample["server"]
     return {
         "initial": {"client_total": band(c["total_us"]), "handler": band(s["handler_us"])},
@@ -112,7 +117,10 @@ def bands(sample):
 
 
 def exercise(url, root, repeats, *, extended=False, on_measurement=None):
-    arms = EXTENDED if extended else ARMS
+    return _exercise(url, root, repeats, EXTENDED if extended else ARMS, classify, on_measurement)
+
+
+def _exercise(url, root, repeats, arms, classifier, on_measurement):
     if type(repeats) is not int or repeats < 1:
         raise ValueError("positive repeat count required")
     if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}", url):
@@ -142,7 +150,7 @@ def exercise(url, root, repeats, *, extended=False, on_measurement=None):
             right.seek(positions[2])
             sample = join(left, right, seen)
         target = arms["T00" if expired else arm]
-        if classify(sample) != target or probe.duration_seconds * 1e6 < sample["client"]["total_us"]:
+        if classifier(sample) != target or probe.duration_seconds * 1e6 < sample["client"]["total_us"]:
             raise RuntimeError(
                 f"timing mismatch for {target} probe={probe.duration_seconds} client={sample['client']} server={sample['server']}"
             )
@@ -168,7 +176,10 @@ def exercise(url, root, repeats, *, extended=False, on_measurement=None):
 
 def validate(rows, *, extended=False):
     """Recheck the private manifest before export or scoring. Never sent to the investigator."""
-    arms = EXTENDED if extended else ARMS
+    _validate(rows, EXTENDED if extended else ARMS, classify)
+
+
+def _validate(rows, arms, classifier):
     counts = Counter()
     for ticket, item in rows.items():
         if (
@@ -185,7 +196,7 @@ def validate(rows, *, extended=False):
                 raise ValueError("missing measurement")
             for side, keys in (("client", CLIENT), ("server", SERVER)):
                 _check_interval(sample[side], keys)
-            if sample["server"]["total_us"] > sample["client"]["rpc_us"] or classify(sample) != expected:
+            if sample["server"]["total_us"] > sample["client"]["rpc_us"] or classifier(sample) != expected:
                 raise ValueError("measurements do not support expected condition or recovery")
         counts[item["target"]] += 1
     if set(counts) != set(arms.values()) or len(set(counts.values())) != 1:
@@ -198,7 +209,10 @@ def _digest(data):
 
 def run_summary(rows, extended, trace=None):
     """Bind the private controls and repeat count to this run, including the protocol version."""
-    arms = EXTENDED if extended else ARMS
+    return _summary(rows, EXTENDED if extended else ARMS, trace)
+
+
+def _summary(rows, arms, trace):
     return {
         "revision": REVISION,
         "tasks": len(rows),
@@ -214,6 +228,10 @@ def run_summary(rows, extended, trace=None):
 def export(rows, out, *, extended=False, trace=None):
     """Private microsecond readings stay separate from the anonymized, quantized observations."""
     validate(rows, extended=extended)
+    return _write(rows, out, bands, run_summary(rows, extended, trace), trace)
+
+
+def _write(rows, out, observations, summary, trace):
     out.mkdir(parents=True, exist_ok=False)
     private = out / "local"
     private.mkdir(mode=0o700)
@@ -221,10 +239,9 @@ def export(rows, out, *, extended=False, trace=None):
     tasks.mkdir()
     for ticket, row in sorted(rows.items()):
         (tasks / (ticket + ".json")).write_text(
-            json.dumps(bands(row["sample"]), indent=2) + "\n", encoding="utf8"
+            json.dumps(observations(row["sample"]), indent=2) + "\n", encoding="utf8"
         )
     (private / "measurements.json").write_text(json.dumps(rows, indent=2) + "\n", encoding="utf8")
-    summary = run_summary(rows, extended, trace)
     if trace is not None:
         (private / "otel.json").write_text(json.dumps(trace, indent=2) + "\n", encoding="utf8")
     (private / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf8")

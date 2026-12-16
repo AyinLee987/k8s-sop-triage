@@ -15,7 +15,9 @@ EXE = ".exe" if os.name == "nt" else ""
 
 
 def build(root: Path, *, timed=False, post_order=False, receipts=False, cart_trial=False,
-          refusal_gate=False, journey=False, trace_journey=False, operation_log=None):
+          refusal_gate=False, journey=False, trace_journey=False, operation_log=None, trace_timing=False):
+    if trace_timing and not timed:
+        raise ValueError("Charge span capture requires the timing overlay")
     if sum((bool(timed), bool(post_order), bool(cart_trial), bool(refusal_gate), bool(journey))) > 1:
         raise ValueError("use one checkout overlay per sandbox")
     if receipts and not post_order:
@@ -23,7 +25,7 @@ def build(root: Path, *, timed=False, post_order=False, receipts=False, cart_tri
     local_only(root)
     if (trace_journey or operation_log) and journey != "as_is":
         raise ValueError("HTTP observation requires the unmodified checkout variant")
-    if trace_journey:
+    if trace_journey or trace_timing:
         from .rpc_capture import build_sink
         build_sink(root, test=True)
     if journey:
@@ -54,7 +56,7 @@ def build(root: Path, *, timed=False, post_order=False, receipts=False, cart_tri
 
 
 def offline_build(root: Path, *, post_order=False, receipts=False, cart_trial=False, refusal_gate=False,
-                  journey=False, trace_journey=False, operation_log=None):
+                  journey=False, trace_journey=False, operation_log=None, timed=False, trace_timing=False):
     """Isolate the toolchain environment and keep build logs out of the JSON report."""
     config = root / "NuGet.Config"
     config.write_text(
@@ -101,6 +103,7 @@ def offline_build(root: Path, *, post_order=False, receipts=False, cart_trial=Fa
     )
     options = {
         "post_order": post_order, "receipts": receipts, "cart_trial": cart_trial,
+        "timed": timed, "trace_timing": trace_timing,
         "refusal_gate": refusal_gate, "journey": journey, "trace_journey": trace_journey, "operation_log": operation_log,
     }
     proc = subprocess.run(
