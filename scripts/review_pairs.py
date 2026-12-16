@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.review_worker import prompt
 from scripts.trajectory_review import write
+from triage import tool_localization
 from triage.holmes_io import read_response
 from triage.reviewer import digest, packet
 from triage.trajectory import parse_report, review
@@ -93,7 +94,8 @@ def _codes(rows):
     return {code for r in rows.values() for code in [r["original"], *(a["code"] for a in r["arms"].values())] if code}
 
 
-def prepare(batch, out, *, reconciled=None, receipts=None, source=None):
+def prepare(batch, out, *, reconciled=None, receipts=None, source=None, tool_evidence=False):
+    require(type(tool_evidence) is bool and (not tool_evidence or source is not None))
     index = read_response(batch / "local/index.json")
     require(index and all(re.fullmatch("[a-f0-9]{32}", t) for t in index))
     reconciled, receipts = reconciled or {}, receipts or {}
@@ -125,6 +127,10 @@ def prepare(batch, out, *, reconciled=None, receipts=None, source=None):
             require(not source.is_symlink() and path.name == entry["source"])
             raw = read_response(path)
             require(digest(raw) == entry["record_digest"] and packet(review(raw), ticket) == task)
+            if tool_evidence:
+                found = tool_localization.locate(raw)
+                row["tool_evidence"] = {k: found[k] for k in ("state", "first", "first_visible")}
+                row["call_turns"] = [event["turn"] for event in trace["events"]]
         if not blocked:
             original = row["original"] = _id()
             if source is not None:
@@ -152,7 +158,7 @@ def prepare(batch, out, *, reconciled=None, receipts=None, source=None):
                 arm.update(state="changed" if code != original else "unchanged", code=code, report_digest=digest(view))
                 if source is not None:
                     answers[code] = {"question": alias, "report": view}
-    key = {"version": 1, "questions": questions, "runs": rows}
+    key = {"version": 2 if tool_evidence else 1, "questions": questions, "runs": rows}
     batch_id = digest(key)
     ids = list(_codes(rows))
     random.SystemRandom().shuffle(ids)
@@ -175,38 +181,117 @@ def _labels(path, batch_id, field, allowed):
     return labels
 
 
-def _location(rows, labels):
+def _label(row, label, extended):
+    """Validate the independent judgment against available coordinates, never against candidates."""
+    if label is None:
+        return "unjudged"
+    require(isinstance(label, dict))
+    kind = label.get("kind")
+    require(kind in ("tool", "decision", "report", "none"))
+    if kind == "none":
+        require(set(label) == {"kind"})
+        return kind
+    has_calls = "calls" in label
+    require(not has_calls or (extended and kind == "tool"))
+    require(set(label) == ({"kind", "turns", "calls"} if has_calls else {"kind", "turns"}))
+    require(isinstance(label["turns"], list) and len(label["turns"]) == 2)
+    lo, hi = label["turns"]
+    require(type(lo) is type(hi) is type(row["turns"]) is int and 1 <= lo <= hi <= row["turns"])
+    if kind == "tool":
+        require(any(lo <= t <= hi for t in row["tool_turns"]))
+    if has_calls:
+        calls, turns = label["calls"], row["call_turns"]
+        require(isinstance(calls, list) and calls)
+        for call in calls:
+            require(type(call) is int and 1 <= call <= len(turns))
+            require(type(turns[call - 1]) is int and lo <= turns[call - 1] <= hi)
+        require(len(calls) == len(set(calls)))
+    return kind
+
+
+def _calls(detail, counts):
+    label = detail["label"]
+    if not label or "calls" not in label:
+        return
+    counts["labeled"] += 1
+    if detail["blocked"]:
+        counts["blocked"] += 1
+        return
+    predicted = {item["call"] for item in detail["suspects"]}
+    if not predicted:
+        counts["missed"] += 1
+        return
+    expected = set(label["calls"])
+    counts["compared"] += 1
+    counts["tied"] += len(predicted) > 1
+    detail["call_overlap"] = bool(predicted & expected)
+    detail["call_exact"] = predicted == expected
+    counts["overlap"] += detail["call_overlap"]
+    counts["exact"] += detail["call_exact"]
+
+
+def _location(rows, labels, *, extended=False, evidence=False):
     kinds, distances, details = Counter(), [], {}
+    counts = dict.fromkeys(("labeled", "blocked", "missed", "compared", "overlap", "exact", "tied"), 0)
     false_flags = blocked_tools = 0
     for ticket, row in rows.items():
         label = labels.get(ticket)
-        kind = "unjudged" if label is None else label["kind"]
+        kind = _label(row, label, extended)
         kinds[kind] += 1
+        blocked = row["state"] in ("abstain", "record_only")
         options = row["suspects"]
+        if evidence:
+            found = row["tool_evidence"]
+            blocked = blocked or found["state"] != "ready"
+            options = found["first"]
         detail = details[ticket] = {"label": label, "suspects": options, "distance": None}
-        if label is None:
-            continue
-        require(kind in ("tool", "decision", "report", "none"))
+        if extended:
+            detail.update(blocked=blocked, call_overlap=None, call_exact=None)
+            if evidence:
+                detail["first_visible"] = found["first_visible"]
+            _calls(detail, counts)
         if kind == "none":
-            require(set(label) == {"kind"})
             false_flags += bool(options)
-            continue
-        require(set(label) == {"kind", "turns"} and isinstance(label["turns"], list))
-        lo, hi = label["turns"]
-        require(type(lo) is type(hi) is int and 1 <= lo <= hi <= row["turns"])
         if kind == "tool":
-            require(any(lo <= t <= hi for t in row["tool_turns"]))
-            if row["state"] in ("abstain", "record_only"):
+            if blocked:
                 blocked_tools += 1
             elif options:
+                lo, hi = label["turns"]
                 turn = options[0]["turn"]
                 distance = max(0, lo - turn, turn - hi)
                 distances.append(distance)
                 detail["distance"] = distance
-    return {"labels": dict(kinds), "comparable": len(distances), "in_interval": distances.count(0),
-            "blocked_tool": blocked_tools, "missed_tool": kinds["tool"] - len(distances) - blocked_tools,
-            "mean_distance": mean(distances) if distances else None,
-            "flags_on_none": false_flags, "runs": details}
+    result = {"labels": dict(kinds), "comparable": len(distances), "in_interval": distances.count(0),
+              "blocked_tool": blocked_tools, "missed_tool": kinds["tool"] - len(distances) - blocked_tools,
+              "mean_distance": mean(distances) if distances else None,
+              "flags_on_none": false_flags, "runs": details}
+    if extended:
+        result["call_metrics"] = counts
+    return result
+
+
+def _compare_locations(previous, evidence):
+    """Use the same independently labeled, eligible investigations. Count empty predictions as misses."""
+    fields = ("both", "baseline_only", "evidence_only", "neither")
+    counts = {key: dict.fromkeys(fields, 0) for key in ("in_interval", "call_overlap", "call_exact", "flags_on_none")}
+    for ticket, left in previous.items():
+        right = evidence[ticket]
+        label = left["label"]
+        if left["blocked"] or right["blocked"] or not label:
+            continue
+        if label["kind"] == "none":
+            metrics = {"flags_on_none": (bool(left["suspects"]), bool(right["suspects"]))}
+        elif label["kind"] == "tool":
+            metrics = {"in_interval": (left["distance"] == 0, right["distance"] == 0)}
+            if "calls" in label:
+                for metric in ("call_overlap", "call_exact"):
+                    metrics[metric] = (left[metric], right[metric])
+        else:
+            continue
+        for metric, (a, b) in metrics.items():
+            group = ("both" if b else "baseline_only") if a else ("evidence_only" if b else "neither")
+            counts[metric][group] += 1
+    return {k: {"eligible": sum(v.values()), **v} for k, v in counts.items()}
 
 
 def _outcome(row, arm, grades):
@@ -244,12 +329,16 @@ def _count(rows, name):
 
 def score(folder, grades, out, *, first_errors=None):
     key = read_response(folder / "private.json")
-    require(key["version"] == 1)
+    require(type(key["version"]) is int and key["version"] in (1, 2))
+    extended = key["version"] == 2
     rows, batch_id = key["runs"], digest(key)
     marks = _labels(grades, batch_id, "grades", _codes(rows))
     require(all(v is None or type(v) is bool for v in marks.values()))
     labels = _labels(first_errors, batch_id, "first_errors", set(rows))
-    location = _location(rows, labels)
+    location = _location(rows, labels, extended=extended)
+    if extended:
+        evidence = _location(rows, labels, extended=True, evidence=True)
+        comparison = _compare_locations(location["runs"], evidence["runs"])
     for row in rows.values():
         for arm in row["arms"].values():
             arm["outcome"] = _outcome(row, arm, marks)
@@ -273,6 +362,9 @@ def score(folder, grades, out, *, first_errors=None):
     write(out / "summary.json", summary)
     write(out / "pairs.json", {k: {"source": r["source"], "arms": r["arms"]} for k, r in rows.items()})
     write(out / "localization.json", location)
+    if extended:
+        write(out / "tool-localization.json", evidence)
+        write(out / "localization-comparison.json", comparison)
     return summary
 
 
@@ -291,6 +383,8 @@ def main(argv=None):
     prep = subs.add_parser("prepare")
     prep.add_argument("batch", type=Path)
     prep.add_argument("--source", type=Path)
+    prep.add_argument("--tool-evidence", action="store_true",
+                      help="also compare supported tool errors and optional call labels (requires --source)")
     prep.add_argument("--reconciled", action="append", default=[], metavar="ARM=DIR")
     prep.add_argument("--receipts", action="append", default=[], metavar="ARM=DIR")
     grade = subs.add_parser("score")
@@ -303,7 +397,7 @@ def main(argv=None):
     try:
         if args.command == "prepare":
             result = prepare(args.batch, args.out, reconciled=_named(args.reconciled),
-                             receipts=_named(args.receipts), source=args.source)
+                             receipts=_named(args.receipts), source=args.source, tool_evidence=args.tool_evidence)
         else:
             result = score(args.folder, args.grades, args.out, first_errors=args.first_errors)
             result.pop("by_question")

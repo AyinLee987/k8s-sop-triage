@@ -59,3 +59,30 @@ python scripts/review_pairs.py score "$sheet" --grades "$sheet/grades.json" `
 turns 使用从 1 开始的模型决策轮闭区间。tool 表示可确认的首次工具使用错误，decision 表示调查决策问题，report 表示最终归因错误。none 表示标注人明确未发现错误，null 或缺项表示未判。必须独立标注，不能把工具提示直接填成真值。
 
 localization.json 只比较 tool 标注与最早的日志参数可疑轮次。保留同轮并发候选，不按调用序号判先后。重试对照指回原请求，visible_from 单列对照证据最早可见轮次。报告引用的早期工具调用不自动视为首错。命中区间时距离为 0，否则按与最近端点相差的轮数计算。comparable 和 mean_distance 仅覆盖有工具标注且存在候选的记录。无候选、整条弃权及明确无错却出现提示分别列出。轮次重合无法证明定位到了同一调用，更不能证明改动该调用能挽回结论。
+
+## 在同一批标注上比较两种定位方法
+
+加入 `--tool-evidence` 可将原来的日志规则和[有请求与回包支持的工具问题](TOOL_LOCALIZATION.md)一起评估。此选项需要 `--source` 核对最初的调查。匿名包缺少核验回显和诊断所需的内容。省略选项时仍创建版本 1 的表格，保持原有输出。版本 2 的新增字段只存在 `private.json` 里，判分人、首错标注人均不应看到它。每次准备都会生成独立批次，请保留表内原摘要。
+
+~~~powershell
+python scripts/review_pairs.py prepare "$batch" --source "$src" --tool-evidence --out "$sheet"
+python scripts/review_pairs.py score "$sheet" --grades "$sheet/grades.json" --first-errors "$sheet/first-errors.json" --out "$result"
+~~~
+
+两条命令之间由可信的本地标注人独立填表。只评价定位时可保留全空的 grades.json。首次工具错误在第 2 轮，能确认是归档中的 #3 和 #4 时，可在 first-errors.json 中把对应票号的 null 改为以下内容。
+
+~~~json
+{"kind":"tool","turns":[2,2],"calls":[3,4]}
+~~~
+
+编号从 1 开始，按原始 `tool_calls` 数组的位置编号。核对的是每个请求的发出轮次。回包出现顺序、数组顺序均不能用于判断同一轮中谁先错。只能确认大概轮次时去掉 `calls`，不参与调用级统计。填写时每个编号都应唯一且落在标注区间内。轮次和调用标签都不会参与最终报告的对错判定。
+
+| 本地结果 | 读法 |
+| --- | --- |
+| localization.json | 原日志规则。重试只为先前的请求提供证据 |
+| tool-localization.json | 新规则。`suspects` 保留同一最早发出轮次的所有候选。`first_visible` 另列最早能看到证据的调用，不参与评分 |
+| localization-comparison.json | 只看两边都可评的独立标注。每项按共同样本 `eligible` 列出两者都有、仅旧、仅新、两者皆无四种情况。有资格却没给候选算未命中。`flags_on_none` 统计在明确无错的样本上给出候选，数值越小越好 |
+
+两张单独的统计表都有 `call_metrics`。带调用标注的记录数 `labeled` 等于弃权 `blocked`、无候选 `missed` 和可比较 `compared` 三者之和。可比较记录中另列预测有并列项的次数 `tied`。例如预测 #3 和 #4 而标注只有 #4，轮次命中，调用有交集 `overlap`，调用集合完全一致 `exact` 记为未命中。若同轮真正出错的是 #5，两项调用指标都不命中。
+
+不要把不同分母的命中数直接相减。举例来说，某次调查只因压缩历史让新规则弃权，旧规则仍有候选。这次调查在各自的统计表里分别列示，不能进两者共用的比较表。没有独立标注时，共同比较的样本数为 0，不能得出哪套规则更准确。
