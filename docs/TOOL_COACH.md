@@ -206,6 +206,8 @@ python -B -m scripts.coach_dispatch --query-arguments --source C:\temp\holmes-so
 
 ## 成本和盲评各用哪份记录
 
+若已完成两个批次，按照[同一盲包内的两组比较](FEEDBACK_PAIRS.md)核对运行设置、集群和背景噪声，再分别看净变化、两个方向的差异和按题结果。
+
 [实验校验](../triage/coach_experiment.py)按请求标识连接发起、可见回复和工具归档。只接收独立登记的 V4 学习实验。原始答卷用 `coach_feedback_mode` 记录 `tool-errors-v1` 或 `tool-errors-v2`，不允许自行填写提示数。计划、索引、答卷与私有评分键必须按版本对应。同一标记下的两版分别汇总，即使某次没有任何提示，也按原分组统计。归档核对通过后，索引和私有评分键记录 `coach_hint_count`。实验里即使一次也没触发，仍计入该组的分母。错误记录没有可验证的计数。盲审题面不显示实验标记。既有分数不变。
 
 - 核算实际成本时，[成本脚本](../scripts/trajectory_cost.py)用 `--feedback coach` 选择第一版，用 `--feedback coach-v2` 选择第二版。两版混放时停止。读取模型看到的原消息和记录的 token 数，不扣除提示。不能把事后插入提示的副本拿来估算实测用量。

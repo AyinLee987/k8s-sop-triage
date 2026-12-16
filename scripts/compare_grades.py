@@ -14,6 +14,7 @@ import re
 import sys
 from collections import defaultdict
 from pathlib import Path
+from typing import NamedTuple
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
@@ -211,8 +212,19 @@ def load(path):
     return {row["run"]: row for row in rows}, key
 
 
+class CheckedBatch(NamedTuple):
+    config: dict | None
+    rows: dict
+    tokens: dict
+
+
 def tokens(key):
     """One record per published run, including runs with unknown usage."""
+    return {code: total for batch in checked_batches(key).values() for code, total in batch.tokens.items()}
+
+
+def checked_batches(key):
+    """Keep plans and index rows from the very reads checked against the private key."""
     by_tag = defaultdict(dict)
     for code, link in key.items():
         by_tag[link["tag"]][question(code), link["repeat"]] = code
@@ -224,7 +236,7 @@ def tokens(key):
         path = REPO / "results" / "holmes_batch" / tag / "runs.jsonl"
         if path.resolve(strict=True) != path or not path.is_file() or path.stat().st_nlink != 1:
             raise ValueError("linked batch index")
-        rows = []
+        index, totals = {}, {}
         for line in path.read_bytes().splitlines():
             if not line.strip():
                 continue
@@ -233,7 +245,7 @@ def tokens(key):
             if not isinstance(sid, str) or type(rep) is not int or (sid, rep) not in expected:
                 raise ValueError("duplicate or ungraded batch run")
             code = expected.pop((sid, rep))
-            rows.append(row)
+            index[code] = row
             if "index_sha256" in key[code] and key[code]["index_sha256"] != digest(row):
                 raise ValueError("batch index changed after grading packet was created")
             if "answer_sha256" in row and (
@@ -263,10 +275,10 @@ def tokens(key):
                 or type(row.get("usage_incomplete", False)) is not bool
             ):
                 raise ValueError("invalid batch usage")
-            out[code] = None if row.get("usage_incomplete") else total
+            totals[code] = None if row.get("usage_incomplete") else total
         if expected:
             raise ValueError("missing batch run")
-        config = coverage_config(path.parent, rows)
+        config = coverage_config(path.parent, list(index.values()))
         fingerprint = plan_digest(config) if config is not None else None
         for code in by_job.values():
             link = key[code]
@@ -274,6 +286,7 @@ def tokens(key):
                 raise ValueError("registered repeat target unavailable")
             if "plan_sha256" in link and link["plan_sha256"] != fingerprint:
                 raise ValueError("batch plan changed after grading packet was created")
+        out[tag] = CheckedBatch(config, index, totals)
     return out
 
 
