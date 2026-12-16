@@ -150,9 +150,9 @@ def test_all_sources_are_frozen_in_order_before_reading_or_matching_grades(archi
     seen = []
     screen, load, match = audit.screen, audit.compare_grades.load, audit.review_audit.match
 
-    def freeze(raw):
+    def freeze(raw, **options):
         seen.append(len(raw["tool_calls"]))
-        return screen(raw)
+        return screen(raw, **options)
 
     def labels(path):
         assert path == tmp_path / "grades_final.json"
@@ -252,3 +252,21 @@ def test_already_issued_is_not_a_manual_diagnostic_or_an_additional_preview():
     assert row["manual"] == row["previews"] == 0
     manual = _screen(_history([_table()]))
     assert manual["manual"] == manual["hints"] == 1
+
+
+def test_shared_budgets_are_additive_and_never_expose_individual_decisions(archive, tmp_path):
+    dest = tmp_path / "budgets.json"
+    assert audit.main(["--matched-budgets", "--out", str(dest)]) == 0
+    expected = audit.collect()
+    combined = json.loads(dest.read_bytes())
+    _public(json.dumps(combined))
+    limited = combined.pop("matched_budgets")
+    assert combined == expected and "boundaries" not in dest.read_text("utf8")
+    assert limited["totals"] == {"pairs": 2, "verified": 2, "longer": 2, "more_requests": 2}
+    for result in limited["limits"].values():
+        assert sum(result["hint"].values()) == sum(result["multiple_decisions"].values()) == 2
+    assert limited["limits"]["all"]["multiple_decisions"]["insufficient"] == 2
+    assert limited["limits"]["exact"]["hint"]["no_common"] == 2
+    assert limited["limits"]["turns"]["hint"]["insufficient"] == 2
+    assert limited["limits"]["all"]["hint"]["failed_only"] == 1
+    assert limited["limits"]["all"]["hint"]["both"] == 1

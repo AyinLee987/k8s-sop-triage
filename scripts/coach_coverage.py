@@ -13,7 +13,13 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts import compare_grades, review_audit, tool_coach_replay, trajectory_cost
+from scripts import (
+    coach_opportunities,
+    compare_grades,
+    review_audit,
+    tool_coach_replay,
+    trajectory_cost,
+)
 from triage import grading, holmes_io
 
 _SIGNALS = {
@@ -30,7 +36,7 @@ def _require(condition):
         raise ValueError("inconsistent learning cohort")
 
 
-def screen(raw):
+def screen(raw, *, matched_budgets=False):
     """Freeze both decision streams without a filename, grade or blind key."""
     audit = tool_coach_replay.review(raw, query_arguments=True)
     extra = audit["query_arguments"]
@@ -42,7 +48,7 @@ def screen(raw):
         and not (audit["reference_only"] or extra["reference_only"])
         and all(r["also_localized"] is True for r in rows)
     )
-    return {
+    result = {
         "ready": ready,
         "hints": len(rows),
         "v1_hints": len(audit["rows"]),
@@ -53,6 +59,9 @@ def screen(raw):
         "early_hints": sum(not r["at_final"] for r in rows),
         "early_previews": sum(r["action"] == "preview" and not r["at_final"] for r in rows),
     }
+    if matched_budgets:
+        result["boundaries"] = coach_opportunities.freeze(holmes_io.history(raw), rows)
+    return result
 
 
 def _by_question(screens, labels):
@@ -96,7 +105,7 @@ def _counts(names, labels):
     }
 
 
-def summarize(screens, labels):
+def summarize(screens, labels, *, matched_budgets=False):
     """Count every opposite-outcome pair within a question. Repeats are not independent trials."""
     questions = _by_question(screens, labels)
     winners = Counter()
@@ -111,7 +120,7 @@ def summarize(screens, labels):
                         pairs[key][_outcome(screens[name], peer, signal)] += 1
 
     ready = {name: row for name, row in screens.items() if row["ready"]}
-    return {
+    result = {
         **_counts(screens, labels),
         "mixed_questions": winners[1] + winners[2],
         "questions_by_pass_count": {str(i): winners[i] for i in range(4)},
@@ -121,6 +130,9 @@ def summarize(screens, labels):
         },
         "pairs": pairs,
     }
+    if matched_budgets:
+        result["matched_budgets"] = coach_opportunities.summarize(questions, screens, labels)
+    return result
 
 
 def _exposure(screens, labels):
@@ -136,14 +148,15 @@ def _exposure(screens, labels):
     return groups
 
 
-def collect():
+def collect(*, matched_budgets=False):
     files = trajectory_cost.FILES
     sources = tuple(trajectory_cost.sources(trajectory_cost.DEFAULT))
     _require(files and tuple(p.name for p in sources) == files and len(set(files)) == len(files))
     screens, digests = {}, {}
     for path in sources:
         payload = holmes_io.read_payload(path)
-        screens[path.name] = screen(holmes_io.parse_object(payload))
+        raw = holmes_io.parse_object(payload)
+        screens[path.name] = screen(raw, matched_budgets=matched_budgets)
         digests[path.name] = sha256(payload).hexdigest()
 
     # Only now may labels be opened. Neither trial version has access to them.
@@ -156,7 +169,7 @@ def collect():
             _require(digests[name] == link["answer_sha256"])
             checked += 1
 
-    result = summarize(screens, labels)
+    result = summarize(screens, labels, matched_budgets=matched_budgets)
     ready = {n: s for n, s in screens.items() if s["ready"]}
     for group, signal in (
         ("early_hint", lambda s: s["early_hints"] > 0),
@@ -177,11 +190,12 @@ def collect():
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument("--matched-budgets", action="store_true", help="compare whole prefixes of paired repeats")
     args = cli.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         cli.error("choose a new filename")
     try:
-        result = collect()
+        result = collect(matched_budgets=args.matched_budgets)
         payload = json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as stream:
             stream.write(payload)
