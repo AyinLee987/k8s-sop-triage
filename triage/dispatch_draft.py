@@ -1,0 +1,128 @@
+"""Build a private candidate for the pending assistant message, never dispatch it.
+
+A change is all-or-nothing across the batch. Existing verify-only warnings are
+preserved. The candidate is not an assertion that the tool will succeed.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from copy import deepcopy
+from dataclasses import dataclass, field
+
+from triage import (
+    dispatch_arguments,
+    dispatch_review,
+    holmes_io,
+    query_review,
+    tool_evidence,
+)
+
+
+@dataclass(frozen=True)
+class Draft:
+    state: str
+    positions: tuple[int, ...] = ()
+    message: dict | None = field(default=None, repr=False)
+
+    def summary(self):
+        return {"state": self.state, "positions": list(self.positions)}
+
+
+def _require(ok):
+    if not ok:
+        raise ValueError("inconsistent pending edit")
+
+
+def _replace(text, target, params):
+    """Replace just one JSON value token in a previously validated flat tool argument object."""
+    original = holmes_io.parse_object(text)
+    _require(original.keys() == params.keys() and isinstance(params[target], str))
+    _require(isinstance(original[target], str) and original[target] != params[target])
+    _require(holmes_io._same_json({**original, target: params[target]}, params))
+    decode = json.JSONDecoder().raw_decode
+    space = re.compile(r"[ \n\t\r]*").match
+    pos = space(text).end() + 1
+    for _ in original:
+        key, end = decode(text, space(text, pos).end())
+        start = space(text, space(text, end).end() + 1).end()
+        _, end = decode(text, start)
+        if key == target:
+            return text[:start] + json.dumps(params[key], allow_nan=False) + text[end:]
+        pos = space(text, end).end() + 1
+    raise ValueError("missing field")
+
+
+def _rewrite(fn, item):
+    params = item.params
+    raw = fn["arguments"]
+    category = item.summary["category"]
+    if category == "arguments":
+        issue = dispatch_arguments.diagnose(fn)
+        _require(issue and issue.quoted and len(issue.quoted) == len(raw) + 2)
+        text = issue.quoted
+    else:
+        name, key = {
+            "endpoint": ("kubernetes_jq_query", "jq_expr"),
+            "table_columns": ("kubernetes_tabular_query", "columns"),
+        }[category]
+        _require(fn["name"] == name)
+        text = _replace(raw, key, params)
+    _require(text != raw and holmes_io._same_json(holmes_io.parse_object(text), params))
+    return text
+
+
+def _distinct(messages, edits):
+    # The individual planners can see proposals from their own category. Verify the combined
+    # batch again, including newly valid requests and previously issued but unsuccessful calls.
+    for msg in messages:
+        for request in msg.get("tool_calls") or ():
+            fn = request["function"]
+            for cid, (name, params) in edits.items():
+                if request["id"] == cid or fn["name"] != name:
+                    continue
+                other = query_review._object(fn["arguments"])
+                _require(not tool_evidence.parameters_match(name, params, other))
+                _require(not tool_evidence.parameters_match(name, other, params))
+
+
+def _build(messages, review, previews):
+    # Construct each edited path independently. A Python caller may have reused a function
+    # object for several requests; mutating a shared dictionary would also change a sibling.
+    message = deepcopy(messages[-1])
+    batch = message["tool_calls"]
+    edits = {}
+    positions = []
+    for item in previews:
+        row = item.summary
+        index = row["position"] - 1
+        request = batch[index]
+        fn = request["function"]
+        _require(row["action"] == "preview")
+        new_fn = {**fn, "arguments": _rewrite(fn, item)}
+        batch[index] = {**request, "function": new_fn}
+        edits[request["id"]] = (fn["name"], item.params)
+        positions.append(index + 1)
+    candidate = [*messages[:-1], message]
+    _distinct(candidate, edits)
+    after = dispatch_review.plan(candidate)
+    _require(after.state == "ready" and (review.turn, review.batch_size) == (after.turn, after.batch_size))
+    # Any newly exposed warning or suppressed sibling would require a fresh human decision.
+    expected = tuple(n for n in review.items if n.params is None)
+    _require(after.items == expected)
+    return Draft("ready", tuple(positions), message)
+
+
+def prepare(messages) -> Draft:
+    """Recompute candidates locally, without accepting external patches or any prior approval object."""
+    review = dispatch_review.plan(messages)
+    if review.state == "invalid":
+        return Draft("invalid")
+    previews = [n for n in review.items if n.params is not None]
+    if not previews:
+        return Draft("unchanged")
+    try:
+        return _build(messages, review, previews)
+    except (ValueError, TypeError, AttributeError, KeyError, IndexError, OverflowError, RecursionError):
+        return Draft("held")

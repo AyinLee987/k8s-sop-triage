@@ -70,6 +70,32 @@ python -m pytest -q tests/test_dispatch_review.py tests/test_dispatch_review_mix
 python -m pytest -q tests/test_dispatch_arguments.py tests/test_dispatch_recheck.py tests/test_dispatch_secondary.py
 ~~~
 
+## 生成一份待发消息副本
+
+[本地草稿函数](../triage/dispatch_draft.py)从同一个决策前缀重新计算建议。它不接收外部替换文本，不修改原消息，也不会调用工具。请先把待发请求和其他历史消息分开保留。只有 `summary()` 可以用于报告。
+
+~~~python
+from triage.dispatch_draft import prepare
+
+draft = prepare(messages)
+print(draft.summary())
+~~~
+
+| 状态 | 处理 |
+| --- | --- |
+| `ready` | `draft.positions` 列出本批修改的位置，从 1 起算。仅在本机检查 `draft.message`，其中可能含私有参数和原始对话 |
+| `unchanged` | 没有修订候选。原来的人工核对项仍可能存在 |
+| `held` | 修后发生重复、出现新的提醒或影响同批其他提示，不输出部分修订 |
+| `invalid` | 无法确定待发批次或调用身份 |
+
+补引号只增加一对引号。表格或端点修正只重写 `columns` 或 `jq_expr` 对应的 JSON 值，不重排键，也不重写其他字段。修改后整批重新检查。所有其他提醒必须逐项保留，人工核对项不会自动消失。原样恢复改过的参数字符串后，整条消息必须能和输入对上。
+
+对 475 个原决策前缀逐一运行，8 个生成副本，467 个保持原样。8 次中有 7 次带另一项并行请求。7 项的原参数和调用编号都未改动。6 处缺引号各增加两个字符，另两处只改一项列定义和一条地址表达式。重查这 8 份副本都没有新修改。这里仅核对消息构造，原回包不能用来评价修订后的查询。
+
+~~~powershell
+python -m pytest -q tests/test_dispatch_draft.py tests/test_dispatch_draft_mixed.py
+~~~
+
 ## 发出前和回包后分别能发现什么
 
 ~~~powershell
