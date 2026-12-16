@@ -15,10 +15,11 @@ from statistics import mean
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.review_worker import prompt
+from scripts.trajectory_draft import verified_previews
 from scripts.trajectory_review import write
 from triage import tool_localization
 from triage.holmes_io import read_response
-from triage.reviewer import digest, packet
+from triage.reviewer import candidate, digest, packet, propose, recover_reply
 from triage.trajectory import parse_report, review
 
 
@@ -31,11 +32,16 @@ def _id():
     return uuid.uuid4().hex
 
 
-def _view(answer):
+def _view(answer, *, explanations=False):
     """Same projection for every arm. Do not export model messages, evidence_calls or internal metadata."""
     require(isinstance(answer, dict) and parse_report({"answer": answer}) is not None)
     out = {}
-    for section, fields in (("root_causes", "object role mechanism confidence cause"), ("not_causes", "object why")):
+    roots = "object role mechanism confidence cause"
+    if explanations:
+        roots += " explains"
+        if isinstance(answer.get("explanation"), str):
+            out["explanation"] = answer["explanation"]
+    for section, fields in (("root_causes", roots), ("not_causes", "object why")):
         out[section] = [
             {k: claim[k] for k in fields.split() if isinstance(claim.get(k), str)}
             for claim in answer.get(section, [])
@@ -75,6 +81,7 @@ def _read_dir(folder, index, *, receipts=False):
         rows[path.stem] = item
     if not receipts and (rows or (folder / "summary.json").exists()):
         summary = read_response(folder / "summary.json")
+        require(all(type(summary[k]) is int for k in ("runs", "received", "missing", "proposed")))
         require(summary["runs"] == len(index) and summary["received"] == len(rows))
         require(summary["missing"] == len(index) - len(rows))
         require(summary["proposed"] == sum(r["state"] == "proposed" for r in rows.values()))
@@ -94,12 +101,48 @@ def _codes(rows):
     return {code for r in rows.values() for code in [r["original"], *(a["code"] for a in r["arms"].values())] if code}
 
 
-def prepare(batch, out, *, reconciled=None, receipts=None, source=None, tool_evidence=False):
+def _wording_view(raw, preview):
+    """Project freshly verified text edits onto a new blind view, never onto the investigation."""
+    require(preview["record_digest"] == digest(raw) and preview["fields"])
+    view = _view(parse_report(raw), explanations=True)
+    seen = set()
+    for change in preview["fields"]:
+        field = change["field"]
+        require(field not in seen)
+        seen.add(field)
+        if field == "explanation":
+            item, key = view, field
+        else:
+            match = re.fullmatch(r"(root_causes|not_causes)\.([0-9]+)\.(explains|why)", field)
+            require(match and (match[1], match[3]) in (("root_causes", "explains"), ("not_causes", "why")))
+            item, key = view[match[1]][int(match[2])], match[3]
+        require(item[key] == change["before"] and isinstance(change["after"], str) and item[key] != change["after"])
+        item[key] = change["after"]
+    return view
+
+
+def _register(arm, view, row, codes, answers, alias, include_reports):
+    signature = digest(view)
+    code = codes.setdefault(signature, _id())
+    arm.update(state="changed" if code != row["original"] else "unchanged", code=code, report_digest=signature)
+    if include_reports:
+        answers[code] = {"question": alias, "report": view}
+
+
+def prepare(
+    batch, out, *, reconciled=None, receipts=None, source=None, tool_evidence=False, wording=False, sample_dir=None
+):
     require(type(tool_evidence) is bool and (not tool_evidence or source is not None))
-    index = read_response(batch / "local/index.json")
+    require(type(wording) is bool and (not wording or source is not None))
+    require(wording or sample_dir is None)
+    if wording:
+        index, previews = verified_previews(source, batch, sample_dir=sample_dir)
+    else:
+        index = read_response(batch / "local/index.json")
     require(index and all(re.fullmatch("[a-f0-9]{32}", t) for t in index))
     reconciled, receipts = reconciled or {}, receipts or {}
     require("baseline" not in reconciled and receipts.keys() <= reconciled.keys())
+    require(not wording or "wording" not in reconciled)
     require(all(re.fullmatch("[a-z][a-z0-9_-]{0,31}", name) for name in reconciled))
     arms = {name: _read_dir(folder, index) for name, folder in reconciled.items()}
     requests = {name: _read_dir(folder, index, receipts=True) for name, folder in receipts.items()}
@@ -134,17 +177,26 @@ def prepare(batch, out, *, reconciled=None, receipts=None, source=None, tool_evi
         if not blocked:
             original = row["original"] = _id()
             if source is not None:
-                view = _view(parse_report(raw))
+                view = _view(parse_report(raw), explanations=wording)
                 codes[digest(view)] = original
                 answers[original] = {"question": alias, "report": view}
-        local = read_response(batch / "local" / ticket / "candidate.json")
-        require(len(local["changes"]) == entry["baseline_edits"])
+        folder = batch / "local" / ticket
+        local = read_response(folder / "candidate.json")
+        require(type(entry["baseline_edits"]) is int and len(local["changes"]) == entry["baseline_edits"])
+        if source is not None:
+            baseline = propose(task)
+            decision = folder / "baseline.json"
+            if decision.exists() or decision.is_symlink():
+                require(digest(read_response(decision)) == digest(baseline))
         for name in ("baseline", *arms):
             item = local if name == "baseline" else arms[name].get(ticket)
             requested = False if name == "baseline" else requests.get(name, {}).get(ticket, {}).get("model_requested")
             arm = {"code": None, "received": item is not None, "request_reserved": requested}
             row["arms"][name] = arm
             changed = item is not None and _changed(item, entry)
+            if source is not None and item is not None:
+                reply = baseline if name == "baseline" else recover_reply(task, item["changes"])
+                require(digest(item) == digest(candidate(raw, task, reply)))
             arm["proposed"] = changed
             if blocked:
                 arm["state"] = trace["state"]
@@ -153,12 +205,25 @@ def prepare(batch, out, *, reconciled=None, receipts=None, source=None, tool_evi
             elif not changed:
                 arm.update(state="unchanged", code=original)
             else:
-                view = _view(item["suggested_answer"])
-                code = codes.setdefault(digest(view), _id())
-                arm.update(state="changed" if code != original else "unchanged", code=code, report_digest=digest(view))
-                if source is not None:
-                    answers[code] = {"question": alias, "report": view}
+                view = _view(item["suggested_answer"], explanations=wording)
+                _register(arm, view, row, codes, answers, alias, source is not None)
+        if wording:
+            # This is a separate text comparison. It cannot authorize structural edits by a worker.
+            preview = previews.get(ticket)
+            arm = row["arms"]["wording"] = {
+                "code": None, "received": True, "request_reserved": False, "proposed": bool(preview),
+            }
+            if blocked:
+                require(preview is None)
+                arm["state"] = trace["state"]
+            elif preview is None:
+                arm.update(state="unchanged", code=original)
+            else:
+                _register(arm, _wording_view(raw, preview), row, codes, answers, alias, True)
+                require(arm["state"] == "changed")
     key = {"version": 2 if tool_evidence else 1, "questions": questions, "runs": rows}
+    if wording:
+        key["wording"] = {"version": 1, "explanations": True}
     batch_id = digest(key)
     ids = list(_codes(rows))
     random.SystemRandom().shuffle(ids)
@@ -385,6 +450,9 @@ def main(argv=None):
     prep.add_argument("--source", type=Path)
     prep.add_argument("--tool-evidence", action="store_true",
                       help="also compare supported tool errors and optional call labels (requires --source)")
+    prep.add_argument("--wording", action="store_true",
+                      help="compare revalidated local wording and include explanations in all reports")
+    prep.add_argument("--sample-dir", type=Path, help="original monitor samples for --wording")
     prep.add_argument("--reconciled", action="append", default=[], metavar="ARM=DIR")
     prep.add_argument("--receipts", action="append", default=[], metavar="ARM=DIR")
     grade = subs.add_parser("score")
@@ -397,11 +465,12 @@ def main(argv=None):
     try:
         if args.command == "prepare":
             result = prepare(args.batch, args.out, reconciled=_named(args.reconciled),
-                             receipts=_named(args.receipts), source=args.source, tool_evidence=args.tool_evidence)
+                             receipts=_named(args.receipts), source=args.source, tool_evidence=args.tool_evidence,
+                             wording=args.wording, sample_dir=args.sample_dir)
         else:
             result = score(args.folder, args.grades, args.out, first_errors=args.first_errors)
             result.pop("by_question")
-    except (ValueError, TypeError, OSError, KeyError, IndexError, RecursionError, AttributeError) as exc:
+    except (ValueError, TypeError, OSError, KeyError, IndexError, RecursionError, OverflowError, AttributeError) as exc:
         cli.exit(2, f"Paired evaluation failed ({type(exc).__name__}). Check batch, labels and output path.\n")
     print(json.dumps(result))
     return 0

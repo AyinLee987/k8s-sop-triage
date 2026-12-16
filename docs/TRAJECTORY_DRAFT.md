@@ -70,3 +70,5 @@ Get-Content -Encoding UTF8 (Join-Path $draft $files.'FL10-r2.json')
 ~~~sh
 python -m pytest -q tests/test_trajectory_draft.py tests/test_series_edit.py tests/test_cross_edit.py tests/test_redirect_review.py tests/test_latency_edit.py tests/test_latency_counts.py
 ~~~
+
+若要判断文字改动后是否更准确，使用[同批次文字修订盲评](REVIEW_PAIRS.md#让局部文字修订参加同一轮盲评)。程序会从原记录复算预览，再把改前和改后的报告用相同字段呈现。不要直接把只包含改动片段的预览文件交给盲评人。

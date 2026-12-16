@@ -105,6 +105,33 @@ def validate(task, reply):
             raise ValueError("expected exact evidence references")
 
 
+def _change(finding):
+    reason, check = GUIDE[finding["code"]]
+    return {
+        "claim": finding["claim"],
+        "service": finding["service"],
+        "calls": finding["calls"],
+        "decision": finding["action"],
+        "reason": reason,
+        "next_check": check,
+    }
+
+
+def recover_reply(task, changes):
+    """Resolve each declared change to one permitted finding. Still validate the reply in candidate()."""
+    eligible = {}
+    for index, finding in enumerate(task["trace"]["findings"]):
+        if finding["action"] in ("qualify", "reopen") and finding["calls"]:
+            eligible.setdefault(digest(_change(finding)), []).append(index)
+    edits = []
+    for change in changes:
+        matches = eligible.get(digest(change), [])
+        if len(matches) != 1:
+            raise ValueError("unresolved candidate change")
+        edits.append({"finding": matches[0], "decision": change["decision"], "calls": change["calls"]})
+    return {"digest": task["digest"], "edits": edits}
+
+
 def candidate(record, task, reply):
     """Reconstruct locally. The original stays untouched. Keep unaffected members of a grouped exclusion."""
     if task != packet(review(record), task["ticket"]):
@@ -117,17 +144,8 @@ def candidate(record, task, reply):
         f = task["trace"]["findings"][edit["finding"]]
         section, index = f["claim"].split(".")
         item = answer[section][int(index)]
-        reason, check = GUIDE[f["code"]]
-        changes.append(
-            {
-                "claim": f["claim"],
-                "service": f["service"],
-                "calls": f["calls"],
-                "decision": edit["decision"],
-                "reason": reason,
-                "next_check": check,
-            }
-        )
+        change = _change(f)
+        changes.append(change)
         if edit["decision"] == "qualify":
             # Preserve the location as a hypothesis, never silently carry over numerical causal claims.
             answer[section][int(index)] = {
@@ -135,7 +153,7 @@ def candidate(record, task, reply):
                 "role": item.get("role"),
                 "mechanism": "unknown",
                 "confidence": "low",
-                "cause": f"待核实。{reason}",
+                "cause": f"待核实。{change['reason']}",
                 "evidence_calls": f["calls"],
                 "observed_pod_limits": [
                     m
@@ -144,7 +162,7 @@ def candidate(record, task, reply):
                     for m in e.get("pod_cpu", [])
                     if m["service"] == f["service"]
                 ],
-                "next_check": check,
+                "next_check": change["next_check"],
             }
         else:
             reopened.setdefault(int(index), set()).add(f["service"])

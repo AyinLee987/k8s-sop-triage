@@ -55,7 +55,8 @@ def _blocked(raw, entry, folder):
     return True
 
 
-def materialize(src, batch, out, *, sample_dir=None):
+def verified_previews(src, batch, *, sample_dir=None):
+    """Return private, recomputed previews only after verifying the whole input batch."""
     local = _checked(batch / "local")
     index = read_response(local / "index.json")
     summary = read_response(local / "summary.json")
@@ -93,6 +94,11 @@ def materialize(src, batch, out, *, sample_dir=None):
     if len(proposals) != summary.get("wording_notes"):
         raise ValueError("missing wording draft or incomplete batch")
 
+    return index, proposals
+
+
+def materialize(src, batch, out, *, sample_dir=None):
+    index, proposals = verified_previews(src, batch, sample_dir=sample_dir)
     # Validate the whole batch before creating the output directory. No path comes from model text.
     _checked(out).mkdir(parents=True, exist_ok=False)
     for ticket, preview in proposals.items():
