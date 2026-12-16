@@ -24,6 +24,43 @@ def _group(observation):
     return ("caller", found["rpc"], found["code"])
 
 
+def _groups(observations):
+    groups = {}
+    for obs in sorted(observations, key=lambda row: row.completion_line):
+        if (obs.method, obs.path, obs.status) != ("GET", "/cart", 500):
+            continue
+        key = _group(obs)
+        if key not in groups:
+            state, rpc, code = key
+            item = {"state": state, "count": 0, "completion_line": obs.completion_line}
+            if state != "unpaired":
+                item["error_line"] = obs.error_line
+            if rpc:
+                item.update(rpc=rpc, code=code)
+            groups[key] = item
+        groups[key]["count"] += 1
+    return list(groups.values())
+
+
+def reply(params, body):
+    """Only after a successful visible_body check on this fetch_pod_logs reply."""
+    from triage import log_funnel, log_pages, log_stages
+    from triage.log_preview import split_output
+
+    if log_stages._scope(params) != "frontend":
+        return None
+    counts = log_funnel.visible_totals(params, body)
+    if not counts or counts["multiple_containers"]:
+        return None
+    text, _ = split_output(body.replace("\r\n", "\n").lstrip("\n"))
+    if not log_pages._frontend_scope(text, params):
+        return None
+    groups = _groups(visible_failures.current_page(text, params["pod_name"]))
+    if not groups:
+        return None
+    return {"shown": counts["shown"], "omitted": counts["available"] - counts["shown"], "groups": groups}
+
+
 def inspect(record, trace):
     """One example per distinct outcome on each page. Do not merge calls or infer unseen rows."""
     if not isinstance(record, dict) or not parse_report(record):
@@ -32,20 +69,7 @@ def inspect(record, trace):
     for visible, call, shown, omitted, observations in visible_failures._observed_pages(
         record, trace, require_archive=True
     ):
-        groups = {}
-        for obs in sorted(observations, key=lambda row: row.completion_line):
-            if (obs.method, obs.path, obs.status) != ("GET", "/cart", 500):
-                continue
-            key = _group(obs)
-            if key not in groups:
-                state, rpc, code = key
-                item = {"state": state, "count": 0, "completion_line": obs.completion_line}
-                if state != "unpaired":
-                    item["error_line"] = obs.error_line
-                if rpc:
-                    item.update(rpc=rpc, code=code)
-                groups[key] = item
-            groups[key]["count"] += 1
+        groups = _groups(observations)
         if groups:
             pages.append(
                 {
@@ -53,7 +77,7 @@ def inspect(record, trace):
                     "visible_from": visible,
                     "shown": shown,
                     "omitted": omitted,
-                    "groups": list(groups.values()),
+                    "groups": groups,
                 }
             )
     return {"version": 1, "pages": pages} if pages else None

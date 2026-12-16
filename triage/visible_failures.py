@@ -74,6 +74,39 @@ class _Observation:
     reason: str | None
 
 
+def _observations(page, facts, conflicts):
+    observations = []
+    for req, kinds in page.items():
+        if req in conflicts or _DONE not in kinds:
+            continue
+        done = completion(facts[req, _DONE])
+        if not done or not _ID.fullmatch(done.session) or _ns(facts[req, _DONE].get("timestamp")) is None:
+            continue
+        if (done.method, done.path) not in _ROUTES and not (
+            done.method == "GET" and re.fullmatch(r"/product/[A-Z0-9]{10}", done.path)
+        ):
+            continue
+        paired = done.status >= 500 and _ERROR in kinds and _paired(facts[req, _ERROR], done)
+        observations.append(
+            _Observation(
+                done.method,
+                done.path,
+                done.status,
+                kinds[_DONE],
+                kinds[_ERROR] if paired else None,
+                facts[req, _ERROR]["error"] if paired else None,
+            )
+        )
+    return observations
+
+
+def current_page(body, pod):
+    """Pair one validated reply in isolation. No other page may supply or veto a match."""
+    facts, conflicts = {}, set()
+    page = _collect(body, pod, pod, {}, facts, conflicts)
+    return _observations(page, facts, conflicts)
+
+
 def _observed_pages(record, trace, *, require_archive=False):
     """Keep request identity and raw errors local. Only cite facts visible together on a page."""
     if not isinstance(trace, dict) or trace.get("state") not in ("review", "no_flags"):
@@ -103,28 +136,7 @@ def _observed_pages(record, trace, *, require_archive=False):
         pages.append((event["visible_from"], call, (shown, omitted), page))
 
     for visible, call, (shown, omitted), page in sorted(pages):
-        observations = []
-        for req, kinds in page.items():
-            if req in conflicts or _DONE not in kinds:
-                continue
-            done = completion(facts[req, _DONE])
-            if not done or not _ID.fullmatch(done.session) or _ns(facts[req, _DONE].get("timestamp")) is None:
-                continue
-            if (done.method, done.path) not in _ROUTES and not (
-                done.method == "GET" and re.fullmatch(r"/product/[A-Z0-9]{10}", done.path)
-            ):
-                continue
-            paired = done.status >= 500 and _ERROR in kinds and _paired(facts[req, _ERROR], done)
-            observations.append(
-                _Observation(
-                    done.method,
-                    done.path,
-                    done.status,
-                    kinds[_DONE],
-                    kinds[_ERROR] if paired else None,
-                    facts[req, _ERROR]["error"] if paired else None,
-                )
-            )
+        observations = _observations(page, facts, conflicts)
         if observations:
             yield visible, call, shown, omitted, observations
 

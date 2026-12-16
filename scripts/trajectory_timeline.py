@@ -11,7 +11,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.review_worker import validate_trace
 from scripts.trajectory_cost import DEFAULT, sources
-from triage import query_review, reply_review, timeline_notes, turn_replay
+from triage import (
+    cart_rpc_review,
+    query_review,
+    reply_review,
+    timeline_notes,
+    turn_replay,
+)
 from triage.holmes_io import read_response
 from triage.log_window import GUIDE as WINDOW_GUIDE
 from triage.log_window import audit
@@ -47,9 +53,16 @@ def collect(src, *, include_audit=False, include_queries=False):
         row["replay"] = turn_replay.project(raw, trace)
         if not include_queries:
             for event in row["replay"].get("events", ()):
-                for key in ("query_facts", "endpoint_plan", "endpoint_reply", "log_plan", "log_reply"):
+                for key in ("query_facts", "endpoint_plan", "endpoint_reply", "log_plan", "log_reply", "cart_reply"):
                     event.pop(key, None)
         if include_queries:
+            for event in row["replay"].get("events", ()):
+                if page := event.get("cart_reply"):
+                    event["cart_reply"] = {
+                        "summary": cart_rpc_review.summary(page),
+                        "details": [cart_rpc_review.description(g) for g in page["groups"]],
+                        "caller": any(g["state"] == "caller" for g in page["groups"]),
+                    }
             # A returned list and stderr were visible from the original reply. Do not
             # expose later comparisons, derived error categories, or the query itself.
             row["query_facts"] = {

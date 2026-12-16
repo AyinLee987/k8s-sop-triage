@@ -137,7 +137,8 @@ footer{border-top:1px solid var(--edge);padding-top:13px;color:var(--muted);font
 <div id="dispatchTools" hidden>
   <label id="endpointLabel">端点查询<select id="dispatchPick"></select></label>
   <label id="retryLabel">日志重查<select id="retryPick"></select></label>
-  <span class="hint">选取一次请求，查看发出时的依据</span>
+  <label id="cartLabel">购物车回包<select id="cartPick"></select></label>
+  <span class="hint">选择调用，回到发出或收到结果的那一轮</span>
 </div>
 <section id="analysis" class="panel" aria-live="polite">
   <h2 id="finding"></h2><p id="context"></p>
@@ -256,20 +257,32 @@ let visit=null;
 function dispatchMenu(){
   const menu=$("dispatchPick");
   const retries=$("retryPick");
+  const cart=$("cartPick");
+  cart.replaceChildren();
   menu.replaceChildren();
   retries.replaceChildren();
   $("dispatchTools").hidden=true;
   if(!queries || replay) return;
-  const links=[],zero=[],other=[];
+  const links=[],zero=[],other=[],pages=[];
   runs.forEach((r,i)=>{
     for(const e of r.replay.events||[]){
       if(e.endpoint_plan) links.push({i,e});
+      if(e.cart_reply) pages.push({i,e});
       if(e.log_plan) (e.log_plan.bounds[1]===0 ? zero : other).push({i,e});
     }
   });
   $("endpointLabel").hidden=!links.length;
   $("retryLabel").hidden=!zero.length && !other.length;
-  if(!links.length && !zero.length && !other.length) return;
+  $("cartLabel").hidden=!pages.length;
+  if(!links.length && !zero.length && !other.length && !pages.length) return;
+  if(pages.length){
+    const n=pages.filter(({e})=>e.cart_reply.caller).length;
+    cart.add(new Option("共 "+pages.length+" 页 · "+n+" 页可定位调用",""));
+    for(const {i,e} of pages){
+      const label=e.cart_reply.caller?"可定位":"待核对";
+      cart.add(new Option(label+" · "+runs[i].name+" · #"+e.call,[i,e.call].join("/")));
+    }
+  }
   $("dispatchTools").hidden=false;
   if(zero.length || other.length) {
     retries.add(new Option("共 "+(zero.length+other.length)+" 次 · "+zero.length+" 次待复核",""));
@@ -360,6 +373,16 @@ function logProjection(row,e,returned){
     }
     link("查看发出时的依据",()=>showAt(e.turn,e.call,"sent"));
   }
+  row.append(box);
+}
+function cartProjection(row,page){
+  const box=node("div",null,"projection cart-reply");
+  box.tabIndex=-1;
+  box.classList.toggle("warn",!page.caller);
+  box.append(node("strong",page.caller?"查看购物车 · 失败的调用":"查看购物车 · 调用待核对"),
+    node("p",page.summary));
+  for(const text of page.details) box.append(node("p",text));
+  box.append(node("small","按 v0.10.3 前端核对本页。跨页可能重复，不能直接加总。"));
   row.append(box);
 }
 function projection(row,e,returned){
@@ -454,6 +477,7 @@ function describe(e, returned){
   if (replay && queries) {
     if(e.log_plan) logProjection(row,e,returned);
     else projection(row,e,returned);
+    if(returned && e.cart_reply) cartProjection(row,e.cart_reply);
   }
   if (page && !replay && page!==issue?.page) row.append(seePage(page));
   return row;
@@ -638,7 +662,7 @@ function explain(){
       return;
     }
     $("finding").textContent = "只看第 "+turn+" 轮可用的证据";
-    $("context").textContent = (queries ? "发送前建议由本地规则回算，原调查没有收到这些建议。" : "日志目标按请求顺序编号。")+
+    $("context").textContent = (queries ? "查询和回包建议由本地规则回算，原调查没有收到这些建议。" : "日志目标按请求顺序编号。")+
       "回包归属按可见消息核对，执行结果还要看正文。总数和导航覆盖整份记录，文件不能用于盲测。";
     return;
   }
@@ -843,6 +867,15 @@ function selectRequest(event){
   choose();
   showAt(t,id,"sent");
 }
+function openCartReply(selected,id){
+  const entry=selected?.replay?.events?.[id-1];
+  if(!queries || !entry?.cart_reply || entry.call!==id || entry.visible_from>selected.turns) return;
+  replay=true;
+  focused=false;
+  menu(selected);
+  choose();
+  showAt(entry.visible_from,id,"results",true);
+}
 function openFinding(link,accept){
   const selected=runs.find(r=>r.name===link[1]);
   if(!selected) return;
@@ -870,6 +903,8 @@ function openRequest(){
   if(draft) return openFinding(draft,f=>f.draft_field);
   const cart=/^#(FL[0-9]{2}-r[1-3])\/cart\/([1-9][0-9]{0,4})$/.exec(location.hash);
   if(cart) return openFinding(cart,f=>f.code==="cart_rpc");
+  const received=/^#(FL[0-9]{2}-r[1-3])\/received\/([1-9][0-9]{0,4})$/.exec(location.hash);
+  if(received) return openCartReply(runs.find(r=>r.name===received[1]),Number(received[2]));
   // Only activate a pre-existing entry. The fragment never supplies executable content or a file path.
   const link=/^#(FL[0-9]{2}-r[1-3])\/([1-9][0-9]{0,4})$/.exec(location.hash);
   if(!queries || !link) return;
@@ -884,6 +919,11 @@ function openRequest(){
 }
 $("dispatchPick").onchange=selectRequest;
 $("retryPick").onchange=selectRequest;
+$("cartPick").onchange=event=>{
+  if(!event.target.value) return;
+  const [i,id]=event.target.value.split("/").map(Number);
+  openCartReply(runs[i],id);
+};
 $("returnPlan").onclick=()=>{if(visit) showAt(visit.from,visit.call,"sent")};
 $("focus").onclick=returnToIssue;
 $("slack").onchange=()=>{slack=Number($("slack").value);showSensitivity()};

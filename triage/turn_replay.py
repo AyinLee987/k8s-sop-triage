@@ -104,6 +104,16 @@ def _response(event, params, message, name, mode):
     state, body = visible_body(params, message, name, replay_mode=mode)
     if body is not None:
         _numbers(event, params, body)
+        if (
+            name == "fetch_pod_logs"
+            and message.get("name") == name
+            and message.get("status", "success") == "success"
+            and "empty" not in event
+        ):
+            from triage import cart_rpc_review
+
+            if page := cart_rpc_review.reply(params, body):
+                event["cart_reply"] = page
         if "log_plan" in event and "empty" not in event:
             from triage import log_retry
 

@@ -52,6 +52,20 @@
 
 这项判断以核对过的前端版本为前提，运行版本或日志格式不同时需重新验证。以上标注只存在本地，匿名包、结构修订授权、六份原有措辞草稿和原评分保持不变。
 
+## 证据最早在哪一轮可用
+
+[逐轮回放](TRAJECTORY_TIMELINE.md#在结果刚返回时看购物车错误)对整个调查只核对工具与轮次能否对上。每次判读仅接受同一次请求回显、工具名、返回编号和页脚能完整核对的前端日志。多容器合页、显式失败、冲突来源及无法确认展示范围的返回均不使用。单页内按请求排除冲突。后续页不会改写当时的卡片，终局结论也不参与识别。
+
+24 份学习记录共 475 轮。上表 7 页在逐轮检查中的行号和分组不变。另有 FL06-r3 的第 10 次调用在第 6 轮可见，200 行中 38 笔 GET /cart 500 都配到 GetQuote 调用收到 Unimplemented。示例是正文第 1、2 行，另有 2277 行未展示。该份最终结构化结论后仍有正文，终局入口弃权，保留原评分。
+
+| 调查 | 首次看到 GetQuote 错误 | 首次发出 shippingservice 日志请求 |
+| --- | --- | --- |
+| FL06-r1 | 第 4 轮 #6 | 第 7 轮 #13 |
+| FL06-r2 | 第 6 轮 #8 | 第 7 轮 #11 |
+| FL06-r3 | 第 6 轮 #10 | 第 6 轮 #11 |
+
+日志请求的先后只说明时间上能否利用该提示。Agent 可能已经通过资源查询在核对目标。首个日志请求也不能证明检查过报价方法入口。原调查没有使用这些新增提示，因此不能据此计算节省的轮次或正确率提升。
+
 ## 复跑
 
 使用[固定的本地源文件](../experiments/business/upstream.json)、兼容的 Go 工具链和已缓存的 Go 模块。实验关闭模块下载和上游启动时的元数据查询。输出选择新文件，只保留固定类别、状态和计数。单元测试不需要 Go 或上游代码。
@@ -59,4 +73,6 @@
 ~~~powershell
 python -m experiments.business.cart_quote --source $BoutiqueSource --repeats 3 --out .\cart-quote.json
 python -m pytest -q tests/test_cart_quote.py tests/test_cart_rpc_review.py tests/test_cart_rpc_rejection.py
+python -m pytest -q tests/test_cart_reply_replay.py tests/test_cart_reply_guards.py
+python -I -S scripts/turn_replay_repro.py --out .\visible-turns.json
 ~~~
