@@ -54,7 +54,7 @@ def _snapshot(response):
     if calls is not None:
         paths.add(id(calls))
     for tool in calls or ():
-        _check_node(tool, (*dispatch_review._ALTERNATE, "arguments", "params", "result"), paths)
+        _check_node(tool, (*query_arguments._ALTERNATE_CALLS, "arguments", "params", "result"), paths)
         _require(
             type(tool.id) is str and type(tool.function.name) is str and type(tool.function.arguments) is str
         )
@@ -63,7 +63,7 @@ def _snapshot(response):
             _require(getattr(part, "tool_call_id", tool.id) == tool.id)
             _require(getattr(part, "tool_name", tool.function.name) == tool.function.name)
             _require(getattr(part, "name", tool.function.name) == tool.function.name)
-        _check_node(tool.function, (*dispatch_review._ALTERNATE, "function", "params", "result"), paths)
+        _check_node(tool.function, (*query_arguments._ALTERNATE_CALLS, "function", "params", "result"), paths)
 
     # The first view is exactly what the pinned history append uses. Also
     # check fields suppressed by those flags and what workers will dereference.

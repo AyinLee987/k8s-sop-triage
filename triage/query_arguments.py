@@ -99,14 +99,29 @@ def _body(request, reply):
     return body if empty else None
 
 
+_ALTERNATE_CALLS = ("tool_calls", "function_call", "custom")
+
+
+def _no_other_call(entry):
+    return all(entry.get(key) is None for key in _ALTERNATE_CALLS)
+
+
 def _unambiguous(request, reply):
     """Require one source for the arguments and result, and consistent optional identities."""
     fn = request["function"]
-    return all(
-        entry.get("tool_call_id", request["id"]) == request["id"]
-        and entry.get("name", fn["name"]) == entry.get("tool_name", fn["name"]) == fn["name"]
-        and not {"params", "result", "tool_coach_hint", "endpoint_query_hint"}.intersection(entry)
-        for entry in (request, fn, reply)
+    return (
+        request.get("arguments") is None
+        and fn.get("function") is None
+        and reply.get("arguments") is None
+        and reply.get("function") is None
+        and request.get("type", "function") == fn.get("type", "function") == "function"
+        and all(
+            _no_other_call(entry)
+            and entry.get("tool_call_id", request["id"]) == request["id"]
+            and entry.get("name", fn["name"]) == entry.get("tool_name", fn["name"]) == fn["name"]
+            and not {"params", "result", "tool_coach_hint", "endpoint_query_hint"}.intersection(entry)
+            for entry in (request, fn, reply)
+        )
     )
 
 
@@ -117,7 +132,14 @@ def _single_receipt(call):
         and "result" not in result
         and result.get("name", call["tool_name"]) == call["tool_name"]
         and result.get("role", "tool") == "tool"
-        and all("tool_coach_hint" not in e and "endpoint_query_hint" not in e for e in (call, result))
+        and all(
+            _no_other_call(e)
+            and e.get("function") is None
+            and e.get("arguments") is None
+            and "tool_coach_hint" not in e
+            and "endpoint_query_hint" not in e
+            for e in (call, result)
+        )
     )
 
 

@@ -264,12 +264,19 @@ def _request(worker, *, mode=MODE):
         ):
             return None
         if mode == ARGUMENT_MODE:
+            if (
+                getattr(worker, "arguments", None) is not None
+                or getattr(fn, "function", None) is not None
+                or getattr(fn, "type", "function") != "function"
+            ):
+                return None
             for obj in (worker, fn):
                 if (
                     getattr(obj, "tool_call_id", cid) != cid
                     or getattr(obj, "tool_name", name) != name
                     or getattr(obj, "name", name) != name
                     or any(hasattr(obj, k) for k in ("params", "result", KEY, "endpoint_query_hint"))
+                    or any(getattr(obj, k, None) is not None for k in query_arguments._ALTERNATE_CALLS)
                 ):
                     return None
         return {"id": cid, "function": {"name": name, "arguments": args}}
