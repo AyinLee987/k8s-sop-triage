@@ -87,3 +87,18 @@ python -I -S scripts/tool_localization_audit.py --followups --out .\tool-followu
 FL10-r3 的 #40 确有遍历空值报错，但端点、地址和嵌套端口三处遍历都可能先出错。`possible_sources` 保留所有可能位置。后来一次查询只看到切片端口，不能用它确定先前错误的具体位置。
 
 **日志的核对边界。** 同 Pod 对照必须能核实查询页脚、起止时间、筛选数量和显示行数。参数完全相同也不说明两次日志数据必然相同。此检查没有执行历史请求，无法得知当前未运行的候选动作会有什么结果。
+
+### 为什么照着修正稿查到了端口还会提示没查到
+
+原查询在每个端点内找端口，修正稿会先用 `$slice` 记住端点所属的切片。一般查询核验器只读固定的字段写法，无法直接解释变量。以前即使修改后的请求、返回和归档全部吻合，也会漏掉整次补查。
+
+现在仅对**逐项等于本地修正稿**的请求单独核验。原报错须在后续请求发出时已经可见，回包按原模板的别名和层级读取。不同切片可以有不同端口，同一切片各端点的端口列表须完全一致。如果同时列出了切片端口，则按来源字段和顺序核对两处数值、名称与协议。任一切片缺少可核实的端口时，不能把本次补查记为端口已补齐。地址另行核对，仍可得到部分证据。没有放宽对其他变量或自定义表达式的限制。
+
+[固定实验](../scripts/endpoint_binding_controls.py)让 14 个内置模板各走两种输入顺序、两组端口状态。每次先重现工具报错，再在同一份合成输入上应用修正。通过固定版 Holmes 和 jq 完成 112 次调用，结果与独立的 Python 预期逐项核对。有端口的 28 组同时补到地址与端口。另 28 组包含缺键、null 和空列表，只能核实地址。所有修订都能执行，未运行任何归档表达式。24 份历史学习记录没有这样的补查，原有 10 条引用不变。
+
+沿用[干预实验的本机依赖](TOOL_INTERVENTION.md#本地复现)。首条命令使用合成替身。
+
+~~~powershell
+python -m pytest -q tests/test_tool_followup_ports.py tests/test_endpoint_binding_controls.py
+python -B scripts/endpoint_binding_controls.py --source C:\temp\holmes-source --jq ./jq-windows-amd64.exe --out ./binding-controls.json
+~~~

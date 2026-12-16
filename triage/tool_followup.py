@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from triage import (
+    endpoint_binding,
     endpoint_repair,
     endpoint_retry,
     holmes_io,
@@ -57,7 +58,8 @@ def _endpoints(raw, trace, messages, replies):
     scan = endpoint_retry.scan(messages, indices, replay_mode=raw.get("endpoint_feedback_mode"))
     observations = {r["call"]: r for r in scan["observations"]}
     decisions = {r["call"]: r for r in scan["decisions"]}
-    plans = {p.summary["call"]: p.params for p in endpoint_repair.proposals(raw, trace) if p.params}
+    plans = {p.summary["call"]: p for p in endpoint_repair.proposals(raw, trace) if p.params}
+    originals = {n: raw["tool_calls"][n - 1]["result"]["params"]["jq_expr"] for n in plans}
     responses = {}
     for row, pair in query_review._linked_queries(raw, trace):
         n = row["call"]
@@ -69,11 +71,11 @@ def _endpoints(raw, trace, messages, replies):
             and not observation.get("inconsistent")
             and _verified(raw, replies, n, pair[0])
         ):
-            responses[n] = pair[0]
-    return decisions, observations, plans, responses
+            responses[n] = pair
+    return decisions, observations, plans, responses, originals
 
 
-def _endpoint(number, decisions, observations, plans, responses):
+def _endpoint(number, decisions, observations, plans, responses, originals):
     request = decisions[number]
     targets = []
     if request["address"] in ("strings", "string_index"):
@@ -83,13 +85,24 @@ def _endpoint(number, decisions, observations, plans, responses):
     if not targets:
         raise ValueError("missing endpoint projection")
     followups = []
-    for other, params in responses.items():
+    plan = plans.get(number)
+    for other, (params, data) in responses.items():
         decision, reply = decisions[other], observations[other]
-        # prior compares the decoded selector literals, scope and previous
-        # visibility. A peer from the same assistant turn cannot be a retry.
-        if number not in decision["prior"]:
+        exact = plan is not None and holmes_io._same_json(plan.params, params)
+        ready = decision["ready_label"]
+        if exact and "slice_ports" in plan.summary["edits"]:
+            # The generated binding is deliberately outside the ordinary
+            # request grammar. Compare the entire request and visibility here.
+            if decision["turn"] < observations[number]["visible_from"]:
+                continue
+            witnessed = endpoint_binding.fields(originals[number], data)
+            fields = [field for field in targets if field in witnessed]
+            ready = plan.summary["review_ready"]
+        elif number in decision["prior"]:
+            # Other projections need a matching decoded selector and scope.
+            fields = [field for field in targets if reply.get("slices_with_ports" if field == "ports" else field)]
+        else:
             continue
-        fields = [field for field in targets if reply.get("slices_with_ports" if field == "ports" else field)]
         if not fields:
             continue
         followups.append(
@@ -98,8 +111,8 @@ def _endpoint(number, decisions, observations, plans, responses):
                 "turn": decision["turn"],
                 "visible_from": reply["visible_from"],
                 "fields": fields,
-                "exact": holmes_io._same_json(plans.get(number), params),
-                "ready_label": decision["ready_label"],
+                "exact": exact,
+                "ready_label": ready,
             }
         )
     # Never union address and port evidence across snapshots.

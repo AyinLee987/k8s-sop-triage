@@ -113,6 +113,11 @@ def _plan(messages):
 
 def _send(api, run, request, history, *, blocked=False, replay_mode=feedback.MODE):
     """The backend double is the only component allowed to invoke jq."""
+    return _dispatch(api, lambda given: _backend(run, given), request, history, blocked=blocked, replay_mode=replay_mode)
+
+
+def _dispatch(api, backend, request, history, *, blocked=False, replay_mode=None):
+    """Require exact invocation, serialization and tool reply checks for a synthetic backend."""
     expected = holmes_io.parse_object(request["function"]["arguments"])
     invoked = []
 
@@ -120,7 +125,7 @@ def _send(api, run, request, history, *, blocked=False, replay_mode=feedback.MOD
         invoked.append(context.tool_call_id)
         _require(not blocked and context.tool_call_id == request["id"] and context.tool_name == feedback.TOOL)
         _require(holmes_io._same_json(given, expected))
-        data = _backend(run, given)
+        data = backend(given)
         # Holmes can report success even with a top-level jq diagnostic.
         return api.structured_type(status="success", params=given, data=data, return_code=0)
 
