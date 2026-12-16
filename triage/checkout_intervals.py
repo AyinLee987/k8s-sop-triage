@@ -6,13 +6,16 @@ import datetime as dt
 import json
 import re
 from collections import Counter, defaultdict
+from dataclasses import dataclass
+from hashlib import sha256
+from itertools import pairwise
 from statistics import median
-from typing import NamedTuple
 
 from triage import tool_evidence
-from triage.holmes_io import evidence_history
+from triage.card_refusal import within_request
+from triage.holmes_io import evidence_history, parse_object
 from triage.log_preview import split_output
-from triage.trajectory import _arguments, _log_body, _unique_fields, observation_events
+from triage.trajectory import _arguments, _log_body, observation_events
 
 _MS = 1_000_000
 _FRONT = ("placing order", "order placed", "request complete")
@@ -23,13 +26,15 @@ _MARKERS = {"frontend": _FRONT, "checkoutservice": _CHECKOUT, "shippingservice":
             "paymentservice": _PAYMENT}
 
 
-class _Event(NamedTuple):
+@dataclass(frozen=True, repr=False)
+class _Event:
     time: int
     target: int  # local Pod number, not exported
     marker: str
     request: str
     session: str
     elapsed: int
+    row_digest: bytes  # Ephemeral equality key, never part of a report.
 
 
 def _time(row):
@@ -52,7 +57,7 @@ def _event(row, service, target):
         marker = msg if msg in markers else None
     else:
         marker = next((s for s in markers if msg.startswith(s)), None)
-    if not marker and not re.search(r"\bretr(?:y|ies|ied|ying)\b", msg, re.I):
+    if not marker and not re.search(r"\bretr(?:y|ies|ied|ying)\b", msg, re.IGNORECASE):
         return
     request = session = ""
     elapsed = -1
@@ -64,12 +69,16 @@ def _event(row, service, target):
             raise ValueError("missing request identity")
         if marker == _FRONT[-1]:
             value = row.get("http.resp.took_ms")
-            if row.get("http.resp.status") == 200 and type(value) is int and 0 <= value <= 60000:
+            status = row.get("http.resp.status")
+            if type(status) is int and status == 200 and type(value) is int and 0 <= value <= 60000:
                 elapsed = value
     elif marker == _CHECKOUT[0]:
         match = re.match(r'\[PlaceOrder\] user_id="([^"]+)"', msg)
         session = match[1] if match else ""
-    return _Event(_time(row), target, marker or "retry", request, session, elapsed)
+    # A common marker prefix and a coarse timestamp cannot identify a reread.
+    # Canonical JSON preserves structured type distinctions such as true vs 1.
+    encoded = json.dumps(row, sort_keys=True, allow_nan=False, separators=(",", ":")).encode()
+    return _Event(_time(row), target, marker or "retry", request, session, elapsed, sha256(encoded).digest())
 
 
 def _observations(record, events):
@@ -77,7 +86,7 @@ def _observations(record, events):
     responses = {m["tool_call_id"]: m for m in messages if m["role"] == "tool"}
     params = {c["id"]: _arguments(c) for m in messages if m["role"] == "assistant"
               for c in m.get("tool_calls") or []}
-    pages = defaultdict(lambda: defaultdict(set))
+    pages = defaultdict(lambda: defaultdict(dict))
     filtered, discarded, damaged = set(), [], set()
     for event, call in zip(events, record["tool_calls"]):
         svc, number = event.get("service"), event["call"]
@@ -100,55 +109,64 @@ def _observations(record, events):
             if tool_evidence.problem(call, args, reply, visible):
                 raise ValueError("conflicting tool reply")
             body, _ = split_output(visible)
-            for line in body.splitlines():
+            for position, line in enumerate(body.splitlines()):
                 line = line.removeprefix(pod + "/server: ").strip()
                 if not line.startswith("{"):
                     if line.startswith(pod + "/log-shipper: "):
                         continue
-                    if any(m in line for m in _MARKERS[svc]) or re.search(r"truncated|omitted", line, re.I):
+                    if any(m in line for m in _MARKERS[svc]) or re.search(r"truncated|omitted", line, re.IGNORECASE):
                         raise ValueError("partial page")
                     continue
-                row = json.loads(line, object_pairs_hook=_unique_fields)
-                if not isinstance(row, dict):
-                    raise ValueError("invalid log")
+                row = parse_object(line)
                 if any(row.get(k) not in (None, "", "server") for k in ("container", "container_name")):
                     continue
                 item = _event(row, svc, event["target"])
                 if item:
+                    # Preserve the maximum visible multiplicity across pages and the
+                    # order on each page, including pages only usable as counterevidence.
+                    pages[svc][item, seen[item]][number] = position
                     seen[item] += 1
         except (ValueError, RecursionError, OverflowError):
             discarded.append(number)
             damaged.add(svc)
-            continue
-        # Preserve repetitions in one page, but never count a second read as a second order.
-        for item, count in seen.items():
-            for copy in range(count):
-                pages[svc][item, copy].add(number)
     for svc in damaged:
         pages.pop(svc, None)  # Other reads may mask a retry in a malformed page.
     return pages, filtered, discarded
 
 
-def _one(items, pages, markers, filtered):
+def _one(items, pages, markers, filtered, unfiltered_only):
     """One complete sequence on a single page from a single Pod, with no competing events."""
-    items = sorted(items, key=lambda key: key[0].time)
-    events = [item for item, _ in items]
-    if tuple(x.marker for x in events) != markers or len({x.target for x in events}) != 1:
+    if len(items) != len(markers):
         return
-    common = set.intersection(*(pages[key] for key in items))
+    by_marker = {item[0].marker: item for item in items}
+    if by_marker.keys() != set(markers) or len({key[0].target for key in items}) != 1:
+        return
+    ordered = [by_marker[marker] for marker in markers]
+    for a, b in pairwise(ordered):
+        if a[0].time > b[0].time:
+            return
+        if a[0].time == b[0].time:
+            # Only a page showing both tied markers can establish their order.
+            # A reverse occurrence anywhere vetoes the match, even on a filtered page.
+            shared = pages[a].keys() & pages[b].keys()
+            if any(pages[a][n] >= pages[b][n] for n in shared):
+                return
+    common = set.intersection(*(set(pages[key]) for key in items))
+    if unfiltered_only:
+        common.difference_update(filtered)
     if common:
-        return min(common, key=lambda n: (n in filtered, n)), events
+        return min(common, key=lambda n: (n in filtered, n)), [key[0] for key in ordered]
 
 
 def _ms(start, end):
     return round((end.time - start.time) / _MS, 3)
 
 
-def _candidates(pages, filtered, first, last, row):
+def _candidates(pages, filtered, first, last, row, unfiltered_only):
     def inside(service):
         page = pages[service]
         items = [key for key in page if first.time <= key[0].time <= last.time]
-        return _one(items, page, _MARKERS[service], filtered)
+        return _one(items, page, _MARKERS[service], filtered, unfiltered_only)
 
     co = inside("checkoutservice")
     if not co or co[1][0].session != first.session:
@@ -212,10 +230,6 @@ def analyze(record, *, unfiltered_only=False):
     except (KeyError, AttributeError, ValueError, TypeError, RecursionError):
         return result
     result["discarded_calls"] = discarded
-    if unfiltered_only:
-        for page in pages.values():
-            for calls in page.values():
-                calls.difference_update(filtered)  # A known competing event still counts against uniqueness.
     front = pages["frontend"]
     requests, groups = defaultdict(list), defaultdict(list)
     for key in front:
@@ -223,19 +237,19 @@ def analyze(record, *, unfiltered_only=False):
     spans = {req: (min(x.time for x, _ in items), max(x.time for x, _ in items))
              for req, items in requests.items()}
     for req, items in requests.items():
-        match = _one(items, front, _FRONT, filtered)
+        match = _one(items, front, _FRONT, filtered, unfiltered_only)
         if not match:
             continue
         call, (first, last, end) = match
         if (not first.time < last.time <= end.time or len({first.session, last.session, end.session}) != 1
-                or end.time - first.time > (end.elapsed + 1) * _MS or end.elapsed < 0):
+                or end.elapsed < 0 or not within_request(first.time, end.time, end.elapsed)):
             continue
         row = {"frontend_call": call, "http_ms": end.elapsed, "placing_to_placed_ms": _ms(first, last)}
         overlap = any(other != req and lo <= last.time and hi >= first.time for other, (lo, hi) in spans.items())
         if overlap:
             row["unresolved"] = "frontend_overlap"
         else:
-            _candidates(pages, filtered, first, last, row)
+            _candidates(pages, filtered, first, last, row, unfiltered_only)
             for stage in ("checkout", "shipping", "payment"):
                 if stage + "_call" not in row:
                     row["unresolved"] = stage + "_missing_or_ambiguous"
