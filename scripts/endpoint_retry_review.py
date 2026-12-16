@@ -21,7 +21,7 @@ def _require(valid):
         raise ValueError("incomplete retry audit")
 
 
-def _freeze(messages, indices):
+def _freeze(messages, indices, replay_mode):
     """Stop at every jq batch, including unparseable and unrelated requests."""
     issued, rows, checked = {}, [], 0
     for pos, message in enumerate(messages):
@@ -33,7 +33,7 @@ def _freeze(messages, indices):
             issued[cid] = indices[cid]
             count += int(req["function"]["name"] == "kubernetes_jq_query")
         if count:
-            prefix = endpoint_retry.scan(messages[: pos + 1], issued)
+            prefix = endpoint_retry.scan(messages[: pos + 1], issued, replay_mode=replay_mode)
             _require(prefix["decisions"][: len(rows)] == rows)
             rows = prefix["decisions"]
             checked += count
@@ -59,7 +59,7 @@ def _length_mentions(raw, messages, indices, numbers):
             if call not in numbers:
                 continue
             action = actions[call]
-            data, category = endpoint_retry._reply(action, message)
+            data, category = endpoint_retry._reply(action, message, replay_mode=raw.get("endpoint_feedback_mode"))
             _require(category == "nonempty")
             key = action.shape.length_key
             aliases += int(key in text)
@@ -81,8 +81,9 @@ def audit(raw):
     _require(messages and messages[-1].get("role") == "assistant")
     indices = {c["tool_call_id"]: i for i, c in enumerate(raw["tool_calls"], 1)}
     _require(len(indices) == len(raw["tool_calls"]))
-    frozen, checked = _freeze(messages, indices)
-    replay = endpoint_retry.scan(messages, indices)
+    mode = raw.get("endpoint_feedback_mode")
+    frozen, checked = _freeze(messages, indices, mode)
+    replay = endpoint_retry.scan(messages, indices, replay_mode=mode)
     _require(replay["decisions"] == frozen)
     decisions = {d["call"]: d for d in frozen}
     replies = {obs["call"]: obs for obs in replay["observations"]}

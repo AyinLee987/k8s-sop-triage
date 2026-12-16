@@ -75,7 +75,7 @@ def _numbers(event, params, body):
             event["query_facts"] = {"count": count, "stderr": bool(data["stderr"])}
 
 
-def visible_body(params, message, name):
+def visible_body(params, message, name, *, replay_mode=None):
     """Check only the current reply and issued arguments. Never consult archived results."""
     text = message.get("content")
     code = message.get("return_code")
@@ -88,7 +88,7 @@ def visible_body(params, message, name):
         return "conflict", None
     if not isinstance(text, str) or not text.strip() or params is None:
         return "unverified", None
-    issue, body = tool_evidence.unpack(text, params, message["tool_call_id"], name)
+    issue, body = tool_evidence.unpack(text, params, message["tool_call_id"], name, replay_mode=replay_mode)
     if issue:
         return "conflict", None
     if not text.startswith(tool_evidence._ECHO) or not body.strip():
@@ -96,8 +96,8 @@ def visible_body(params, message, name):
     return "verified", body
 
 
-def _response(event, params, message, name):
-    state, body = visible_body(params, message, name)
+def _response(event, params, message, name, mode):
+    state, body = visible_body(params, message, name, replay_mode=mode)
     if body is not None:
         _numbers(event, params, body)
     return state
@@ -153,7 +153,7 @@ def _events(raw, trace):
             _require(isinstance(saved, dict))
             for field in ("call", "turn", "visible_from", "tool"):
                 _require(holmes_io._same_json(saved.get(field), event[field]))
-            event["response"] = _response(event, params, message, name)
+            event["response"] = _response(event, params, message, name, raw.get("endpoint_feedback_mode"))
             events[index] = event
         else:
             _require(role in ("system", "user", "developer") and not message.get("tool_calls"))

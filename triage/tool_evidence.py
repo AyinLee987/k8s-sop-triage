@@ -45,12 +45,19 @@ def result_problem(tool, params):
     return None
 
 
-def unpack(text, params, cid, name, *, require_echo=False, endpoint_hint=None):
+def unpack(text, params, cid, name, *, require_echo=False, endpoint_hint=None, replay_mode=None):
     """Read only an initial header. Return (issue, visible body), never a replacement from archive."""
     if not isinstance(text, str):
         return "header", None
     text = text.replace("\r\n", "\n")
     try:
+        annotated = (
+            replay_mode is not None
+            and name == "kubernetes_jq_query"
+            and isinstance(params, dict)
+            and isinstance(params.get("kind"), str)
+            and params["kind"].lower() == "endpointslices"
+        )
         if text.startswith(_ECHO):
             _, stop = json.JSONDecoder().raw_decode(text, len(_ECHO))
             echoed = parse_object(text[len(_ECHO) : stop])
@@ -59,7 +66,7 @@ def unpack(text, params, cid, name, *, require_echo=False, endpoint_hint=None):
             if not parameters_match(name, params, echoed):
                 return "echo_parameters", None
             text = text[stop + len(_END) :]
-        elif require_echo or endpoint_hint is not None:
+        elif require_echo or endpoint_hint is not None or annotated:
             return "header", None
         elif not text.startswith(_META):
             # A bare legacy body is allowed. A malformed wrapper is not a legacy body.
@@ -72,6 +79,14 @@ def unpack(text, params, cid, name, *, require_echo=False, endpoint_hint=None):
             return "return_id", None
         if meta.get("tool_name") != name:
             return "return_tool", None
+        if annotated:
+            # This branch has only the model-visible message. Recompute any
+            # expected annotation without reading the tool archive or a later turn.
+            from triage import endpoint_feedback
+
+            if endpoint_hint is not None or replay_mode != endpoint_feedback.MODE:
+                return "header", None
+            endpoint_hint = endpoint_feedback.advice(params, text[stop:])
         if endpoint_hint is not None and (
             name != "kubernetes_jq_query"
             or not isinstance(endpoint_hint, str)

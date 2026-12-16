@@ -146,8 +146,8 @@ def _decision(request, prior):
     return result
 
 
-def _reply(request, message):
-    _, text = turn_replay.visible_body(request.params, message, _TOOL)
+def _reply(request, message, *, replay_mode=None):
+    _, text = turn_replay.visible_body(request.params, message, _TOOL, replay_mode=replay_mode)
     if text is None:
         return None
     data = query_review._object(text)
@@ -211,9 +211,9 @@ def _consistent_counts(shape, rows):
     return True
 
 
-def _observation(request, message, visible):
+def _observation(request, message, visible, *, replay_mode=None):
     note = {"call": request.call, "visible_from": visible, "category": "unverified"}
-    pair = _reply(request, message)
+    pair = _reply(request, message, replay_mode=replay_mode)
     if not pair:
         return note
     data, category = pair
@@ -251,7 +251,7 @@ def _observation(request, message, visible):
     return note
 
 
-def scan(messages, indices):
+def scan(messages, indices, *, replay_mode=None):
     """Read a conversation or any complete message prefix. Do not require a final answer.
 
     indices carries only the original numbering. Each observation enters prior
@@ -284,7 +284,7 @@ def scan(messages, indices):
             cid = message.get("tool_call_id")
             eq._require(isinstance(cid, str) and cid in pending)
             if action := pending.pop(cid):
-                observation = _observation(action, message, turn + 1)
+                observation = _observation(action, message, turn + 1, replay_mode=replay_mode)
                 observations.append(observation)
                 if observation["category"] != "unverified" and not observation.get("inconsistent"):
                     prior.append((action, observation))

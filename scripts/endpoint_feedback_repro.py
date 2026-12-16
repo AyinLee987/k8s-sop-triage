@@ -13,14 +13,15 @@ from types import SimpleNamespace
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from scripts import endpoint_retry_review, trajectory_cost
 from scripts import log_arguments_repro as upstream
-from scripts import trajectory_cost
 from triage import (
     endpoint_experiment,
     endpoint_query,
     holmes_io,
     query_review,
     trajectory,
+    turn_replay,
 )
 from triage import endpoint_feedback as feedback
 
@@ -159,6 +160,11 @@ def audit(raw, result_type):
     _require(observed == query_review.assess(projected, trace))
     # Counter fields are deliberately held fixed for this replay. Only byte deltas are new measurements.
     _require(trajectory_cost.audit(projected) == costs)
+    # Recomputing the optional visible hint must leave the message facts and
+    # dispatch-time comparisons intact, even when a mistake is repeated.
+    baseline = turn_replay.project(raw, trace)
+    _require(baseline["available"] and turn_replay.project(projected, trace) == baseline)
+    _require(endpoint_retry_review.audit(raw) == endpoint_retry_review.audit(projected))
     return {"messages": len(positions), "hints": rows}
 
 
