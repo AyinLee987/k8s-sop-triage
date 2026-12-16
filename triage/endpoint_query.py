@@ -238,7 +238,12 @@ def _empty_ports(shape, rows):
 
 def _check(shape, data, category):
     if category == "jq_index" and shape.address_index:
-        _require(re.search(r'with string "ip"\s*\Z', data["stderr"]))
+        _require(
+            re.fullmatch(
+                r'jq expression failed[.:] jq: error \(at <stdin>:[0-9]+\): Cannot index string with string "ip"\s*',
+                data["stderr"],
+            )
+        )
         return {
             "issue": "address_index",
             "access": shape.address_index,
@@ -248,7 +253,10 @@ def _check(shape, data, category):
         _require(
             not shape.address_index
             and shape.slice_access != "required"
-            and data["stderr"].rstrip().endswith("Cannot iterate over null (null)")
+            and re.fullmatch(
+                r"jq expression failed[.:] jq: error \(at <stdin>:[0-9]+\): Cannot iterate over null \(null\)\s*",
+                data["stderr"],
+            )
         )
         return {"issue": "port_iteration"}
     if category == "empty" and shape.address_index:
