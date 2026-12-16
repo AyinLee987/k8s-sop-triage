@@ -4,6 +4,7 @@ import sys
 import threading
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from io import BytesIO
@@ -290,6 +291,23 @@ def test_restart_does_not_investigate_the_same_alert_again(tmp_path):
     assert third.handle({"alerts": [alert(start="2026-12-09T05:00:00Z")]}, inline=True)[0] == "start"
 
 
+@contextmanager
+def serving(rec):
+    with ThreadingHTTPServer(("127.0.0.1", 0), ar.make_handler(rec)) as server:
+        worker = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        worker.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+def read_http_json(request):
+    with urllib.request.urlopen(request, timeout=5) as response:
+        return json.load(response)
+
+
 def test_http_endpoints(tmp_path):
     clock = Clock()
     done = threading.Event()
@@ -299,19 +317,14 @@ def test_http_endpoints(tmp_path):
         return {"analysis": ANSWER}
 
     rec = ar.Receiver("c", tmp_path, ar.Gate(900, 30, clock), lambda since: OBS, chat, "S", clock)
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), ar.make_handler(rec))
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{srv.server_address[1]}"
-    try:
-        assert json.loads(urllib.request.urlopen(base + "/healthz").read()) == "ok"
+    with serving(rec) as base:
+        assert read_http_json(base + "/healthz") == "ok"
         req = urllib.request.Request(base + "/alertmanager", data=json.dumps({"alerts": [alert()]}).encode(),
                                      headers={"Content-Type": "application/json"})
-        assert json.loads(urllib.request.urlopen(req).read())["decision"] == "start"
+        assert read_http_json(req)["decision"] == "start"
         assert done.wait(5)
-        status = json.loads(urllib.request.urlopen(base + "/status").read())
+        status = read_http_json(base + "/status")
         assert status["cluster"] == "c" and status["today"] == 1
-    finally:
-        srv.shutdown()
 
 
 def test_record_only_calls_no_agent_and_keeps_the_prompt(tmp_path):
@@ -336,16 +349,11 @@ def test_events_endpoint_and_record_only_status(tmp_path):
     rec.handle({"alerts": [resolved(alert(), ar.utc(clock.t))]}, inline=True)
     clock.t += 3600
     rec.handle({"alerts": [alert(fp="later", start="2026-12-09T04:00:00Z")]}, inline=True)
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), ar.make_handler(rec))
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{srv.server_address[1]}"
-    try:
-        assert json.loads(urllib.request.urlopen(base + "/status").read())["record_only"] is True
-        everything = json.loads(urllib.request.urlopen(base + "/events").read())
-        later = json.loads(urllib.request.urlopen(base + "/events?since=" + ar.utc(clock.t)).read())
+    with serving(rec) as base:
+        assert read_http_json(base + "/status")["record_only"] is True
+        everything = read_http_json(base + "/events")
+        later = read_http_json(base + "/events?since=" + ar.utc(clock.t))
         assert len(everything) == 5 and [e["event"] for e in later] == ["start", "finish"]
-    finally:
-        srv.shutdown()
 
 
 def receiver(path, clock, chat=None, cap=5, quiet=0):
