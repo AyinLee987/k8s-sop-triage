@@ -119,13 +119,48 @@ const dispatchChecks = (() => {
     box.append(links);
     entry.append(box);
   }
+  function observation(item){
+    const f=item.receipt.facts;
+    if(!f) return null;
+    if(f.kind==="empty"){
+      const reason={
+        source:"筛选前就没有日志行。",
+        include:"包含条件在 "+f.total+" 行中命中 0 行。后续排除和时间筛选没有输入。",
+        exclude:"包含筛选后还剩 "+f.matched+" 行，排除条件去掉了全部 "+f.excluded+" 行。",
+        time:"文本筛选后还剩 "+(f.matched-f.excluded)+" 行，时间条件把这些行全部滤掉了。"
+      };
+      return ["空页",reason[f.stage]+" 仅据此不能排除服务异常。"];
+    }
+    if(f.kind==="repeat_text") return ["出现重复请求提示","没有可核对的新页计数。仅凭提示文字无法确定工具是否执行。"];
+    if(f.kind==="page") return ["显示 "+f.shown+" 行","输入 "+f.total+" 行，筛选后有 "+f.available+" 行可供查看。"];
+    if(f.kind==="reduced_table"){
+      const caution=f.filtered?" 恢复列可能改变文本筛选的命中范围。":"";
+      return ["表格返回 "+f.count+" 行","这次请求没有原表第 "+f.columns.join("、")+" 列，无法用它核实这几列的值。"+caution];
+    }
+    if(f.kind==="slices"){
+      const notes=[];
+      if(item.before.reason==="character_length") notes.push("请求中计算的长度是字符数，不能用来统计端点。");
+      if(f.dropped.includes("address")) notes.push("这次没有读取此前查询的地址字段。");
+      if(f.dropped.includes("ports")) notes.push("这次没有读取此前查询的端口字段。");
+      if(f.address_entries) notes.push("有 "+f.address_entries+" 条地址记录。");
+      if(f.ready_addressed) notes.push(f.ready_addressed+" 条端点记录同时含地址和明确为真的就绪标记。");
+      else if(f.address_entries) notes.push("无法把这些地址和明确就绪的端点对应起来。");
+      if(f.joint_ready) notes.push("其中 "+f.joint_ready+" 条还能对应到所属切片的数字端口。");
+      else if(f.slices_with_ports) notes.push(f.slices_with_ports+" 条切片记录有数字端口，尚不能与明确就绪的地址对应。");
+      else if(f.ready_addressed) notes.push("仍缺少对应的切片端口证据。");
+      return ["返回 "+f.slice_rows+" 条切片记录",notes.join("")||"仍需核对地址、就绪条件和端口。"];
+    }
+    return ["列表返回 "+f.count+" 项",detail[item.receipt.check]||"还需核对所需的字段和范围。"];
+  }
   function receipt(entry,item){
     const {code,check}=item.receipt;
     const box=node("div",null,"timingCheck"+(code?" observed":""));
     box.dataset.receiptCall=String(item.call);
     box.tabIndex=-1;
-    box.append(node("strong","收到回包 · "+(code?later[code]:"没有新增的工具报错提示")));
-    let note=detail[check];
+    const fact=observation(item);
+    if(fact) box.dataset.observation=item.receipt.facts.kind;
+    box.append(node("strong","收到回包 · "+(fact?fact[0]:code?later[code]:"没有新增的工具报错提示")));
+    let note=fact?fact[1]:detail[check];
     if(!note) note=!item.before?"发出前没有触发提醒。":
       code?"发送前也有提醒，两个时点的依据需分别核实。":"未产生回包提示不代表请求达到了目的。";
     const previous=link("回到发出轮",()=>jump(run,item,false));
