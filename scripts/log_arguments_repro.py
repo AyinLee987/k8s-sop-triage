@@ -146,6 +146,7 @@ def load(source, *, feedback=False, with_log_line=False):
         log_feedback.install(Dispatcher, env["ToolCallResult"])
     return SimpleNamespace(
         invoke=Dispatcher()._invoke_llm_tool_call,
+        tool_type=Tool,
         structured_type=env["StructuredToolResult"],
         result_type=env["ToolCallResult"],
         guard=env["prevent_overly_repeated_tool_call"],

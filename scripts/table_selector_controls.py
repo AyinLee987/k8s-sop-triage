@@ -32,14 +32,18 @@ def _require(ok):
         raise ValueError("unexpected fixed table control")
 
 
-def _template(source):
+def _verified_lines(source):
     path = source / _SOURCE
     _require(not any(p.is_symlink() for p in (path, *path.parents[:4])))
     _require(path.resolve() == path.absolute() and path.is_file())
     _require(path.stat().st_size == 34112)
     raw = path.read_bytes()
     _require(hashlib.sha256(raw).hexdigest() == _DIGEST)
-    lines = raw.decode("utf8").splitlines()
+    return raw.decode("utf8").splitlines()
+
+
+def _template(source):
+    lines = _verified_lines(source)
     _require(lines[301].strip() == "script: |" and lines[403].strip() == "transformers:")
     return textwrap.dedent("\n".join(lines[302:403])) + "\n"
 
@@ -168,13 +172,14 @@ def _empty_controls(folder, template):
 
 
 @contextmanager
-def _sandbox(jq):
+def _sandbox(jq, *, query_tools=False):
     _require(sys.platform == "linux")
     _, binary = controls._verified_bytes(jq)
     with tempfile.TemporaryDirectory(prefix="table-selector-") as name:
         folder = Path(name).resolve()
         _require(":" not in str(folder))
-        for tool in _TOOLS:
+        tools = _TOOLS + ("sed", "tr") if query_tools else _TOOLS
+        for tool in tools:
             path = Path("/usr/bin") / tool
             _require(path.is_file())
             (folder / tool).symlink_to(path)
