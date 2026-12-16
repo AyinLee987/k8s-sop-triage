@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.review_worker import validate_trace
 from scripts.trajectory_cost import DEFAULT, sources
 from triage import (
+    cart_exclusion_review,
     cart_rpc_review,
     query_review,
     reply_review,
@@ -53,10 +54,20 @@ def collect(src, *, include_audit=False, include_queries=False):
         row["replay"] = turn_replay.project(raw, trace)
         if not include_queries:
             for event in row["replay"].get("events", ()):
-                for key in ("query_facts", "endpoint_plan", "endpoint_reply", "log_plan", "log_reply", "cart_reply", "service_reply", "overlap_reply"):
+                for key in (
+                    "query_facts", "endpoint_plan", "endpoint_reply", "log_plan", "log_reply",
+                    "cart_reply", "service_reply", "overlap_reply", "cart_exclusion", "cart_retry",
+                ):
                     event.pop(key, None)
         if include_queries:
             for event in row["replay"].get("events", ()):
+                if plan := event.get("cart_retry"):
+                    event["cart_retry"] = {
+                        "unpaired": plan["unpaired"],
+                        "excluded": plan["excluded"],
+                        "advice": cart_exclusion_review.advice(plan),
+                        "preview": plan["action"] == "preview",
+                    }
                 if page := event.get("cart_reply"):
                     event["cart_reply"] = {
                         "summary": cart_rpc_review.summary(page),

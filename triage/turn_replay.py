@@ -47,6 +47,11 @@ def _request(event, params, targets):
         names = trajectory.services(pod)
         if len(names) == 1:
             event["service"] = names[0]
+    from triage import cart_exclusion
+
+    risk = cart_exclusion.inspect(params)
+    if risk and risk["ping_overlap"]:
+        event["cart_exclusion"] = True
     event["open_end"] = params.get("end_time") in (None, "")
     if (start := trajectory._integer(params.get("start_time"), -86400, 0)) is not None:
         event["start_s"] = start
@@ -131,6 +136,11 @@ def _response(event, params, message, name, mode, services):
 
             if page := cart_rpc_review.reply(params, body):
                 event["cart_reply"] = page
+                if event.get("cart_exclusion"):
+                    from triage import cart_exclusion_retry
+
+                    if plan := cart_exclusion_retry.plan(params, body):
+                        event["cart_retry"] = plan
         if "log_plan" in event and "empty" not in event:
             from triage import log_retry
 
