@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from contextlib import contextmanager
 from itertools import product
 from pathlib import Path
 
@@ -54,6 +55,10 @@ def _render(template, *, field, label, pattern):
         "label_selector": label,
         "filter_pattern": pattern,
     }
+    return _substitute(template, assignments)
+
+
+def _substitute(template, assignments):
     lines = []
     for line in template.splitlines():
         if line.lstrip().startswith("#"):
@@ -162,9 +167,9 @@ def _empty_controls(folder, template):
     return sizes
 
 
-def reproduce(source, jq):
+@contextmanager
+def _sandbox(jq):
     _require(sys.platform == "linux")
-    template = _template(source)
     _, binary = controls._verified_bytes(jq)
     with tempfile.TemporaryDirectory(prefix="table-selector-") as name:
         folder = Path(name).resolve()
@@ -177,6 +182,12 @@ def reproduce(source, jq):
         exe.write_bytes(binary)
         exe.chmod(0o700)
         _require(not (folder / "kubectl").exists())
+        yield folder
+
+
+def reproduce(source, jq):
+    template = _template(source)
+    with _sandbox(jq) as folder:
         summary = _matrix(folder, template)
         sizes = _empty_controls(folder, template)
     return {

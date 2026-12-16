@@ -1,0 +1,98 @@
+[
+  {
+    "case": "service_complete",
+    "kind": "services",
+    "variant": "original",
+    "columns": "NAME:.metadata.name,PORTS:[.spec.ports[].port],APP:[.spec.selector.app]",
+    "stdout": "NAME   PORTS   APP\n",
+    "stderr": "error: invalid array index .spec.ports[\n"
+  },
+  {
+    "case": "service_complete",
+    "kind": "services",
+    "variant": "dropped",
+    "columns": "NAME:.metadata.name",
+    "stdout": "NAME\nfrontend\ninternal\n",
+    "stderr": ""
+  },
+  {
+    "case": "service_complete",
+    "kind": "services",
+    "variant": "repaired",
+    "columns": "NAME:.metadata.name,PORTS:.spec.ports[*].port,APP:.spec.selector.app",
+    "stdout": "NAME       PORTS    APP\nfrontend   80,443   store\ninternal   9000     backend\n",
+    "stderr": ""
+  },
+  {
+    "case": "service_missing",
+    "kind": "services",
+    "variant": "original",
+    "columns": "NAME:.metadata.name,PORTS:[.spec.ports[].port],APP:[.spec.selector.app]",
+    "stdout": "NAME   PORTS   APP\n",
+    "stderr": "error: invalid array index .spec.ports[\n"
+  },
+  {
+    "case": "service_missing",
+    "kind": "services",
+    "variant": "dropped",
+    "columns": "NAME:.metadata.name",
+    "stdout": "NAME\nfrontend\ninternal\n",
+    "stderr": ""
+  },
+  {
+    "case": "service_missing",
+    "kind": "services",
+    "variant": "repaired",
+    "columns": "NAME:.metadata.name,PORTS:.spec.ports[*].port,APP:.spec.selector.app",
+    "stdout": "NAME       PORTS    APP\nfrontend   80,443   <none>\ninternal   9000     backend\n",
+    "stderr": ""
+  },
+  {
+    "case": "slice_complete",
+    "kind": "endpointslices",
+    "variant": "original",
+    "columns": "NAME:.metadata.name,SERVICE:.metadata.labels[\"kubernetes.io/service-name\"]",
+    "stdout": "NAME   SERVICE\n",
+    "stderr": "error: invalid array index \"kubernetes.io/service-name\"\n"
+  },
+  {
+    "case": "slice_complete",
+    "kind": "endpointslices",
+    "variant": "dropped",
+    "columns": "NAME:.metadata.name",
+    "stdout": "NAME\nedge-a\nedge-b\n",
+    "stderr": ""
+  },
+  {
+    "case": "slice_complete",
+    "kind": "endpointslices",
+    "variant": "repaired",
+    "columns": "NAME:.metadata.name,SERVICE:.metadata.labels.kubernetes\\.io/service-name",
+    "stdout": "NAME     SERVICE\nedge-a   frontend\nedge-b   internal\n",
+    "stderr": ""
+  },
+  {
+    "case": "slice_missing",
+    "kind": "endpointslices",
+    "variant": "original",
+    "columns": "NAME:.metadata.name,SERVICE:.metadata.labels[\"kubernetes.io/service-name\"]",
+    "stdout": "NAME   SERVICE\n",
+    "stderr": "error: invalid array index \"kubernetes.io/service-name\"\n"
+  },
+  {
+    "case": "slice_missing",
+    "kind": "endpointslices",
+    "variant": "dropped",
+    "columns": "NAME:.metadata.name",
+    "stdout": "NAME\nedge-a\nedge-b\n",
+    "stderr": ""
+  },
+  {
+    "case": "slice_missing",
+    "kind": "endpointslices",
+    "variant": "repaired",
+    "columns": "NAME:.metadata.name,SERVICE:.metadata.labels.kubernetes\\.io/service-name",
+    "stdout": "NAME     SERVICE\nedge-a   <none>\nedge-b   internal\n",
+    "stderr": ""
+  }
+]

@@ -33,3 +33,34 @@ FL04-r3 的第 33 次调用在第 16 轮发出，第 17 轮看到列下标报错
 python -m pytest -q tests/test_table_columns.py tests/test_tool_checklist_columns.py tests/test_table_literals.py
 go -C experiments/kubequery test -mod=readonly -count=1 -v ./...
 ~~~
+
+## 删列和修列各花一次查询会怎样
+
+对固定的服务和 EndpointSlice 各造一对对象列表。第一份列表完整，第二份只删掉第一个对象的目标键。两份都有同一个完好的第二对象，避免把旁边那一行看成目标。每种输入先重现列定义报错，再分别只删列或修正列，两个分支各有一次补查机会。
+
+| 目标 | 保持原错误 | 只删列 | 保留列并修正 |
+| --- | --- | --- | --- |
+| frontend 服务，字段齐全 | 无数据行 | 两行名称 | 80、443 两个端口和选择器 store |
+| frontend 服务，缺 app | 无数据行 | 两行名称 | 同样两个端口，选择器显示 `<none>` |
+| edge-a 切片，字段齐全 | 无数据行 | 两行名称 | 服务标签 frontend |
+| edge-a 切片，缺服务标签 | 无数据行 | 两行名称 | 服务标签显示 `<none>` |
+
+只删列时，同一资源的两种输入产生完全相同的回包，4 组都无法核实所需值。修列后 4 组也都返回两行，其中 2 组能读到完整目标值。按行数或有无报错评价补查，会把两种处理判成一样好。复核清单会把参数匹配的补查标成需核实目标，两种缺键情况都保留这个提醒。
+
+[固定输入程序](../experiments/tableprinter/main.go)在内存中调用 [kubectl v0.36.1 表格打印器](https://github.com/kubernetes/kubectl/blob/v0.36.1/pkg/cmd/get/customcolumn.go)。4 次报错都有表头写入标准输出。程序保留这些字节并用固定前缀模拟命令行错误。接着，[实验脚本](../scripts/table_column_controls.py)核对文件摘要，把两路输出交给[固定的 Holmes 表格脚本](TABLE_SELECTORS.md#过滤前有几行)。它在命令失败时把表头置空，保留错误并返回零行。成功组逐字核对了表头及两行数据。
+
+建议生成器只能看到原始错误轮。生成的查询参数必须与单独编写的 Go 修正模板完全相同。随后分别接上删列组、修列组，检查清单的建议和证据可见时间。只有这个封闭实验的单元格都不含空格、顺序固定，才可以按空白拆分核对。不要将这种拆分用于任意历史表格。
+
+在 Linux 下使用[前一实验的固定版源码和 jq](TABLE_SELECTORS.md#过滤前有几行)，从仓库根目录运行。Go 依赖独立于 Python 服务。若已准备好依赖缓存，可用 `GOPROXY=off` 离线重建。
+
+~~~bash
+go -C experiments/tableprinter mod download
+go -C experiments/tableprinter mod verify
+tmp=$(mktemp -d)
+go -C experiments/tableprinter run -mod=readonly . > "$tmp/printer.json"
+cmp experiments/tableprinter/printer.json "$tmp/printer.json"
+python -B -I -S scripts/table_column_controls.py --source /tmp/holmes-source --jq ./jq-linux-amd64 --printer "$tmp/printer.json" --out "$tmp/result.json"
+python -m pytest -q tests/test_table_column_controls.py tests/test_table_selector_controls.py
+~~~
+
+12 次表格处理复用了 4 份合成输入。没有访问 API 服务器、读取集群配置或执行归档查询。该对照只测原始表格打印、固定脚本和本地复核逻辑，无法估计历史调查里目标键是否存在，也没有测实际模型的采纳率。
