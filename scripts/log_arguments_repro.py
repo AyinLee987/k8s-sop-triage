@@ -29,7 +29,7 @@ def _ignore(*args, **kwargs):
     pass
 
 
-def load(source, *, feedback=False, with_log_line=False):
+def load(source, *, feedback=False, with_log_line=False, clock=None):
     """Verify every byte before compiling any definitions. All logging sinks discard their inputs."""
     files = log_feedback.verified(source)
     from pydantic import BaseModel, Field, field_validator
@@ -47,7 +47,7 @@ def load(source, *, feedback=False, with_log_line=False):
         "__name__": "pinned_holmes_arguments",
         **{k: getattr(typing, k) for k in ("Any", "Dict", "List", "Tuple", "Optional")},
         "json": json,
-        "time": time,
+        "time": time if clock is None else clock,
         "Enum": Enum,
         "BaseModel": BaseModel,
         "Field": Field,

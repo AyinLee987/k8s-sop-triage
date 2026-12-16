@@ -7,6 +7,7 @@ import json
 import sys
 from contextlib import nullcontext
 from copy import deepcopy
+from itertools import count
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -22,6 +23,18 @@ from triage import holmes_io, log_arguments
 def _require(ok):
     if not ok:
         raise ValueError("unexpected tool dispatch")
+
+
+_TICK = 1 / 1024  # exactly representable, nonzero synthetic seconds
+
+
+def _dispatcher(source, *, with_log_line=False):
+    # Tool.invoke writes elapsed_seconds into the client record. Independent
+    # wall clocks can differ even when the fake backend returns identical data.
+    # Supply only these pinned definitions with their own deterministic clock.
+    ticks = count()
+    clock = SimpleNamespace(time=lambda: next(ticks) * _TICK)
+    return upstream.load(source, with_log_line=with_log_line, clock=clock)
 
 
 def _worker(req):
@@ -91,6 +104,8 @@ def _run(api, name, actions, response):
             _require(
                 holmes_io._same_json(client, call.to_client_dict()) and feedback.KEY not in json.dumps(client)
             )
+            if i == 2:
+                _require(client["result"]["elapsed_seconds"] == _TICK)
             if i == 1:
                 _require(
                     call.result.status.value == "error"
@@ -110,7 +125,7 @@ def _run(api, name, actions, response):
 
 
 def _synthetic(source):
-    plain, trial = upstream.load(source), upstream.load(source)
+    plain, trial = _dispatcher(source), _dispatcher(source)
     feedback.check_loaded(trial.result_type, trial.structured_type)
     dispatcher = type(trial.invoke.__self__)
     feedback.install(dispatcher, trial.result_type)
@@ -190,9 +205,9 @@ def receipts(source):
     """Test the full receipt separately from the reachability-only backend in the dispatcher comparison."""
     from triage import coach_experiment, grading_feedback
 
-    active = upstream.load(source, with_log_line=True)
-    plain = upstream.load(source, with_log_line=True)
-    empty = upstream.load(source)
+    active = _dispatcher(source, with_log_line=True)
+    plain = _dispatcher(source, with_log_line=True)
+    empty = _dispatcher(source)
     for api in (active, empty):
         feedback.check_loaded(api.result_type, api.structured_type)
         feedback.install(type(api.invoke.__self__), api.result_type)

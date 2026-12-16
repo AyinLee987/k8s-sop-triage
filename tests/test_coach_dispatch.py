@@ -86,3 +86,46 @@ def test_simulated_archive_uses_only_supplied_steps_and_remains_independently_ve
     assert grading_feedback.verified_assignment(data)[coach_experiment.COUNT] == 3
     by_id[requests[0]["id"]]["result"]["data"] = "changed"
     assert grading_feedback.verified_assignment(data)[coach_experiment.COUNT] == 3
+
+
+def test_paired_synthetic_dispatch_uses_two_local_nonzero_step_clocks(monkeypatch):
+    import time
+
+    original_time = time.time
+    calls = []
+
+    def load(source, *, clock, with_log_line):
+        calls.append((source, with_log_line))
+        return clock
+
+    monkeypatch.setattr(coach_dispatch.upstream, "load", load)
+    left = coach_dispatch._dispatcher("input")
+    right = coach_dispatch._dispatcher("input", with_log_line=True)
+    assert calls == [("input", False), ("input", True)]
+    assert left is not right and time.time is original_time
+    start = left.time()
+    # A different number of unrelated dispatcher timestamps may intervene.
+    for _ in range(50):
+        right.time()
+    observed = left.time() - start
+    start = right.time()
+    assert right.time() - start == observed == 1 / 1024
+
+
+@pytest.mark.parametrize("elapsed", [0.0, 0.0010001659393310547, 1.75])
+def test_recorded_elapsed_seconds_are_preserved_verbatim(monkeypatch, elapsed):
+    worker, call = _pair("log")
+    original = type(call).to_client_dict
+
+    def saved(self):
+        data = deepcopy(original(self))
+        data["result"]["elapsed_seconds"] = elapsed
+        return data
+
+    monkeypatch.setattr(type(call), "to_client_dict", saved)
+    monkeypatch.setattr(coach_dispatch, "_dispatcher", lambda *_: pytest.fail("unexpected synthetic clock"))
+    request = {"id": worker.id, "function": vars(worker.function)}
+    before = call.to_client_dict()
+    shown = coach_dispatch._existing(request, call)
+    assert coach_dispatch.feedback.visible(request, shown)[1]
+    assert call.to_client_dict() == before and before["result"]["elapsed_seconds"] == elapsed

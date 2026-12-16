@@ -66,6 +66,8 @@ python -m pytest -q tests/test_coach_feedback.py tests/test_coach_trial.py tests
 
 在同一版本的 [Holmes 分派器](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py)上建立两个隔离实例。每组输入固定，只有第二个实例安装[提示适配器](../triage/coach_feedback.py)。九组输入包括四次日志参数缺引号、两次缺值、一次空对象、一次端点地址误读和一次表格列错误。每组重复一次原请求。四次缺引号的场景另外发送格式修正后的固定请求。
 
+两组模拟调用各用一只隔离的时钟，每次读取前进 1/1024 秒。这个二进制分数可以精确表示。原因是锁定版本的 `Tool.invoke` 会把 `elapsed_seconds` 写入客户端结果。同一台机器上的两个瞬时调用也可能跨过不同的毫秒边界，导致两个无关的实测耗时不同。合成对照仍逐字段比较完整客户端记录，并校验模拟日志调用确实保留非零耗时。该数值不能用来衡量延迟。历史消息还原与正常工具调用保留原来的耗时，不修改进程时钟。
+
 | 每组实验累计 | 原始分派 | 附加提示 |
 | --- | ---: | ---: |
 | 请求 | 22 | 22 |
