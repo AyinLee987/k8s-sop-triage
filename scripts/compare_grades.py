@@ -19,7 +19,15 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 from triage import holmes_io
-from triage.grading import check_coverage, check_packet, digest, question, validate_causes
+from triage.grading import (
+    cause_credit,
+    check_coverage,
+    check_packet,
+    digest,
+    pass_bounds,
+    question,
+    validate_causes,
+)
 
 
 def _read(path):
@@ -112,7 +120,7 @@ def _labels(row, link):
             not in ("无害改动", "sidecar 所在的服务", "后台服务", "被拖累的上游", "不存在的问题")
         ):
             raise ValueError("invalid extra label")
-    passed = strict = not extra
+    strict = not extra
     for c in row["causes"]:
         loc, mech = c.get("location"), c.get("mechanism")
         if (
@@ -122,15 +130,70 @@ def _labels(row, link):
             or c.get("fate") not in ("找到", "机制没定", "位置没定", "漏掉", "判给别处")
         ):
             raise ValueError("invalid cause label")
-        passed = passed and loc == "对" and mech in ("对", "如实未定")
         strict = strict and loc == mech == "对"
+    minimum, maximum = pass_bounds(row, link)
+    negative = "部分" if any(c["location"] == "对" for c in row["causes"]) else "错"
     if (
-        row.get("verdict") not in ("通过", "部分", "错")
-        or (row["verdict"] == "通过") != passed
-        or row["pass"] != passed
+        row["pass"] not in (minimum, maximum)
+        or row.get("verdict") != ("通过" if row["pass"] else negative)
         or row["strict_pass"] != strict
     ):
         raise ValueError("inconsistent verdict or pass flags")
+
+
+def _check_repeats(rows, key):
+    """No legacy flag assignment may make the same cause both required and optional.
+
+    An uncertain pass needs *every* involved mechanism to be optional. An
+    uncertain failure needs at least one of its mechanisms to be required.
+    Do not infer actual flags or use any assignment for scoring.
+    """
+    optional, failures = set(), []
+    for row in rows:
+        link = key[row["run"]]
+        low, high = pass_bounds(row, link)
+        if low == high:
+            continue
+        unknown = {c["cause"] for c in row["causes"] if cause_credit(c, link) is None}
+        if row["pass"]:
+            optional.update(unknown)
+        else:
+            failures.append(unknown)
+    if any(ids <= optional for ids in failures):
+        raise ValueError("inconsistent decidability across repeated grades")
+
+
+def score_bounds(grades, key):
+    """Aggregate only frozen labels. Vary missing reference flags, never the assigned labels.
+
+    All extreme counts are attainable together because requiring a definite
+    mechanism is monotone. These are sensitivity bounds, not corrected grades.
+    """
+    rows = list(grades.values())
+    limits = [pass_bounds(g, key[g["run"]]) for g in rows]
+    causes = [(c, key[g["run"]]) for g in rows for c in g["causes"]]
+    located = [(c, link) for c, link in causes if c["location"] == "对"]
+    credit = [cause_credit(c, link) for c, link in located]
+    uncertain = [r for r in rows if any(c["mechanism"] == "如实未定" for c in r["causes"])]
+    return {
+        "runs": len(rows),
+        "recorded_pass": sum(g["pass"] for g in rows),
+        "strict_pass": sum(g["strict_pass"] for g in rows),
+        "pass_min": sum(low for low, _ in limits),
+        "pass_max": sum(high for _, high in limits),
+        "partial": sum(g["verdict"] == "部分" for g in rows),
+        "wrong": sum(g["verdict"] == "错" for g in rows),
+        "runs_with_honest_uncertainty": len(uncertain),
+        "among_them_with_extras": sum(bool(g["extra"]) for g in uncertain),
+        "causes": len(causes),
+        "locations_correct": len(located),
+        "mechanism_min_at_correct_locations": sum(c is True for c in credit),
+        "mechanism_max_at_correct_locations": sum(c is not False for c in credit),
+        "reference_flags_present": all("cause_decidable" in link for link in key.values()),
+        "cause_manifest_present": all("cause_ids" in link for link in key.values()),
+        "receipt_present": all("packet_id" in link for link in key.values()),
+        "plan_known": all(link.get("plan_known") is True for link in key.values()),
+    }
 
 
 def load(path):
@@ -143,6 +206,7 @@ def load(path):
     key = _normalize_key(key)
     for row in rows:
         _labels(row, key[row["run"]])
+    _check_repeats(rows, key)
     return {row["run"]: row for row in rows}, key
 
 
@@ -199,7 +263,7 @@ def tokens(key):
     return out
 
 
-def summary(grades, tok):
+def summary(grades, tok, key):
     passed = sum(g["pass"] for g in grades.values())
     by_sc = defaultdict(list)
     for c, g in grades.items():
@@ -220,20 +284,42 @@ def summary(grades, tok):
     )
     for sid in sorted(by_sc):
         print(f"  {sid}: {sum(by_sc[sid])}/{len(by_sc[sid])}")
-    loc, mech, kinds = defaultdict(lambda: [0, 0]), defaultdict(lambda: [0, 0]), defaultdict(int)
-    for g in grades.values():
+    loc, mech, kinds = defaultdict(lambda: [0, 0]), defaultdict(lambda: [0, 0, 0]), defaultdict(int)
+    by_requirement = defaultdict(lambda: defaultdict(int))
+    coverage = score_bounds(grades, key)
+    for code, g in grades.items():
+        link = key[code]
         for c in g["causes"]:
             loc[c["cause"]][0] += c["location"] == "对"
             loc[c["cause"]][1] += 1
             if c["location"] == "对":
-                mech[c["cause"]][0] += c["mechanism"] in ("对", "如实未定")
-                mech[c["cause"]][1] += 1
+                credit = cause_credit(c, link)
+                mech[c["cause"]][0] += credit is True
+                mech[c["cause"]][1] += credit is not False
+                mech[c["cause"]][2] += 1
+                flag = link.get("cause_decidable", {}).get(c["cause"])
+                group = {True: "true", False: "false", None: "unknown"}[flag]
+                by_requirement[group][c["mechanism"]] += 1
         for e in g["extra"]:
             kinds[e["kind"]] += 1
+
+    def bounds(numbers):
+        low, high, total = numbers
+        return f"{low}/{total}" if low == high else f"{low}..{high}/{total}"
+
     print(
         "  per cause  location / mechanism(given location):",
-        {k: f"{v[0]}/{v[1]} {mech[k][0]}/{mech[k][1]}" for k, v in sorted(loc.items())},
+        {k: f"{v[0]}/{v[1]} {bounds(mech[k])}" for k, v in sorted(loc.items())},
     )
+    print(
+        "  mechanism labels at correct locations by decidability:",
+        {k: dict(sorted(v.items())) for k, v in sorted(by_requirement.items())},
+    )
+    if coverage["pass_min"] != coverage["pass_max"]:
+        print(
+            f"  Pass range without decidability: {coverage['pass_min']}..{coverage['pass_max']}. "
+            "Reported rates and token ratios use recorded labels."
+        )
     print(
         "  extra by kind:",
         dict(kinds),
@@ -283,7 +369,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Check and summarize one or two complete V4 grade files.")
     parser.add_argument("first", type=Path)
     parser.add_argument("second", type=Path, nargs="?")
+    parser.add_argument(
+        "--bounds-only", action="store_true",
+        help="Report aggregate pass and mechanism bounds for one grader as JSON, without identities or tokens.",
+    )
     args = parser.parse_args(argv)
+    if args.bounds_only and args.second:
+        parser.error("bounds require one grade file at a time")
     try:
         a, key = load(args.first)
         if args.second:
@@ -297,10 +389,16 @@ def main(argv=None):
     except ValueError as exc:
         parser.error(str(exc))
 
+    if args.bounds_only:
+        print(json.dumps(score_bounds(a, key), sort_keys=True))
+        return
+
     if not all("packet_id" in k for k in key.values()):
         print("Legacy grades without packet identifiers. Cannot detect a grade file copied between packets.")
     if not all("cause_ids" in k for k in key.values()):
         print("Legacy key without cause_ids. Consistently omitted trailing causes cannot be detected.")
+    if not all("cause_decidable" in k for k in key.values()):
+        print("Legacy key without cause_decidable. Uncertain mechanism credit is reported as a range.")
     if not all(k.get("plan_known") is True for k in key.values()):
         print("Historical coverage only. Cannot verify every original repeat target.")
     hashed = sum("answer_sha256" in link for link in key.values())
@@ -309,10 +407,10 @@ def main(argv=None):
     )
     print("Usage covers final runs.jsonl records only. Earlier attempts and retries are excluded.")
     print(f"== {args.first.name}")
-    summary(a, tok)
+    summary(a, tok, key)
     if args.second:
         print(f"== {args.second.name}")
-        summary(b, tok)
+        summary(b, tok, key)
         print("== agreement")
         print("\n".join(agreement))
 

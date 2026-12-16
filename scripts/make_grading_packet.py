@@ -41,6 +41,8 @@ def causes(sc):
             "explanation": a["explanation"], "decidable_why": a.get("decidable_why", "")}
     rest = [{"name": x["object"]["name"], "mechanism": x["mechanism"], "decidable": x["decidable"],
              "explanation": x["explanation"], "decidable_why": x.get("decidable_why", "")} for x in a.get("also", [])]
+    if any(type(item["decidable"]) is not bool for item in (main, *rest)):
+        raise ValueError("cause decidability must be boolean")
     return [main, *rest]
 
 
@@ -165,12 +167,14 @@ def _build(args):
     reference = digest({"rules": rules, "standards": standards})
     for sid in order:
         rng.shuffle(runs[sid])
-        ids = [f"{sid}#{i}" for i in range(1, len(causes(keys[sid])) + 1)]
+        flags = {f"{sid}#{i}": cause["decidable"] for i, cause in enumerate(causes(keys[sid]), 1)}
+        ids = list(flags)
         for number, run in enumerate(runs[sid], 1):
             code = f"{sid}-{_letters(number)}"
             blind_key[code] = {k: run[k] for k in ("tag", "repeat", "cluster", "answer_file", "answer_sha256",
                                                         "plan_known", "index_sha256")}
             blind_key[code]["cause_ids"] = ids
+            blind_key[code]["cause_decidable"] = flags
             blocks.append(f"<<<回答开始 {code}>>>\n{run['text'].strip()}\n<<<回答结束 {code}>>>")
 
     for link in blind_key.values():

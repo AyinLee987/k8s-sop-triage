@@ -232,7 +232,8 @@ def test_wrong_position_placeholder_and_undecided_mechanism_are_valid(capsys):
     key, rows, ledger = sample()
     rows[0]["causes"][0].update(location="错", mechanism="-", fate="判给别处")
     rows[0]["causes"][1].update(mechanism="错", fate="机制没定")
-    rows[0].update({"pass": False, "verdict": "错"})
+    # The second location is correct, even though its mechanism is wrong.
+    rows[0].update({"pass": False, "verdict": "部分"})
     index(ledger)
     cg.main([str(packet(key, rows))])
     assert "pass 1 (50.0%)" in capsys.readouterr().out

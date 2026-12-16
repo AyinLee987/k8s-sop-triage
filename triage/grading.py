@@ -32,7 +32,8 @@ def validate_causes(grades, key):
     """
     if not isinstance(grades, list) or not grades or not isinstance(key, dict) or len(grades) != len(key):
         raise ValueError("incomplete blind packet")
-    seen, by_question = set(), {}
+    seen, by_question, requirements = set(), {}, {}
+    labeled = any(isinstance(link, dict) and "cause_decidable" in link for link in key.values())
     for row in grades:
         code = row.get("run") if isinstance(row, dict) else None
         sid = question(code)
@@ -46,8 +47,42 @@ def validate_causes(grades, key):
         ids = _cause_ids([c.get("cause") for c in causes], sid)
         if "cause_ids" in link and _cause_ids(link["cause_ids"], sid) != ids:
             raise ValueError("incomplete cause coverage against manifest")
+        if labeled:
+            flags = link.get("cause_decidable")
+            if (
+                "cause_ids" not in link
+                or not isinstance(flags, dict)
+                or flags.keys() != ids
+                or any(type(v) is not bool for v in flags.values())
+                or requirements.setdefault(sid, flags) != flags
+            ):
+                raise ValueError("invalid or conflicting cause decidability")
         if by_question.setdefault(sid, ids) != ids:
             raise ValueError("inconsistent cause coverage across repeats")
+
+
+def cause_credit(cause, link):
+    """Return True, False or None for a legacy label that needs missing reference data.
+
+    Call only after validating the cause set and the grader's vocabulary.
+    Reference flags are private packet data. Never use a grader's own flag
+    or the reported run verdict to impute them.
+    """
+    if cause["location"] != "对":
+        return False
+    if cause["mechanism"] == "如实未定":
+        if "cause_decidable" not in link:
+            return None
+        return not link["cause_decidable"][cause["cause"]]
+    return cause["mechanism"] == "对"
+
+
+def pass_bounds(row, link):
+    """Bounds from fixed cause labels. Only missing legacy flags can widen them."""
+    if row["extra"]:
+        return False, False
+    credit = [cause_credit(c, link) for c in row["causes"]]
+    return all(c is True for c in credit), all(c is not False for c in credit)
 
 
 def _parts(folder, rows, ids, shards):
@@ -149,7 +184,7 @@ def packet_id(key):
 def check_packet(data, key):
     """A sealed mapping needs a matching grader receipt, including when copied into another folder."""
     if not any(
-        set(row) & {"packet_id", "index_sha256", "reference_sha256", "plan_known"} for row in key.values()
+        set(row) & {"packet_id", "index_sha256", "reference_sha256", "plan_known", "cause_decidable"} for row in key.values()
     ):
         if isinstance(data, dict) and "packet_id" in data:
             raise ValueError("grade returned for a different packet format")

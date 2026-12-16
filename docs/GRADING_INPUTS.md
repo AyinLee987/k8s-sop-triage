@@ -17,6 +17,34 @@ python scripts/compare_grades.py results/grading/my-learning-review/first.json r
 - `packet_id` 来自盲号映射、答卷、批次记录和判据摘要，便于发现拷错判分文件。它不能验证判分人身份。比对时读取两份本地映射，复查批次索引，避免按评分文件里的任意路径打开答卷。完整答卷字节只在出包时核对。
 - 比较两个复核方案的改对、改错、缺失与弃权时，使用[单独的配对分析](REVIEW_PAIRS.md)。两位判分人的一致性衡量的是判分差异。
 
+## 每个原因分别核对机制判定要求
+
+[第四版原规则](../boutique/eval_grades_v4.json)区分两种题目条件。若该原因的现有证据足以确定机制，必须明确答对。若证据不足以区分，满足规则条件的“如实未定”也可以得分。严格通过始终要求所有位置和机制明确答对，且没有多报。是否确实满足“如实未定”的文字要求仍由判分人判断。
+
+原校验器把所有位置正确的“如实未定”都算成机制达标，且只核对通过与否。例如单因且可判定时，位置对、机制如实未定、无多报应为“部分”。旧程序会拒绝这个结果，反而接受“通过”。此外，没通过但有任一位置答对时只能为“部分”，一个位置都没答对才是“错”。两种未通过不能互换。
+
+- [出包](../scripts/make_grading_packet.py)时把每条根因的布尔要求存入本地映射 `cause_decidable`，纳入包标识。按原因编号查找，顺序不影响结果。与同题其他答卷不一致、漏掉某个原因、使用 0 或字符串代替布尔值都会拒绝。不会从判分人返回的字段推定要求。
+- [核对结果](../scripts/compare_grades.py)时检查整份答卷的判定、通过标记和严格通过标记。机制分项只统计位置正确的原因，并按可判定、不可判定或缺少要求分别展示机制标签。
+- [旧包核对](../tests/test_grading_decidability.py)保留已有标签。若缺少逐因要求，分别计算都要求明确、都允许如实未定这两种边界。若同题多次判定在任何固定要求下都无法同时成立，拒绝统计。范围表示缺失规则信息造成的差异，不表示抽样误差。
+- `--bounds-only` 只接受一位判分人的文件。它仍然核对整包及最终批次索引，只输出汇总数字和证据是否齐全。没有读取原始工具轨迹、答卷正文或其他题库，也不会改写标签。
+
+~~~powershell
+python -B -I -S scripts/compare_grades.py --bounds-only results/grading/v4-learn/grades_final.json
+$out = Join-Path $env:TEMP ("grading-rules-" + [guid]::NewGuid() + ".json")
+python -B -I -S scripts/grading_rule_controls.py --out $out
+~~~
+
+第一条在原有学习集上读到 16 份通过、6 份部分、2 份错。16 份通过都严格通过，两份出现“如实未定”的回答均有多报。仅改变缺失的可判定要求时，通过数上下界都是 16。27 项真实原因中有 24 项位置正确，其中 21 项机制明确正确，另 1 项为“如实未定”。只看旧盲包，位置正确时的机制得分范围为 21–22/24。没有重判回答，也没有推断其他批次的结论。
+
+第二条使用[独立的合成对照](../scripts/grading_rule_controls.py)。在一因和二因题中枚举每个原因的 9 个合法位置与机制组合、可判定性、有无多报。684 种基本情形各配 12 组判定与布尔标记，共 8,208 次核对。对照中每个基本情形只有一种合法结果。
+
+| 同一组合成输入 | 正确接受 | 正确拒绝 | 误放 | 误拒 |
+| --- | ---: | ---: | ---: | ---: |
+| 修订前的校验器 | 676 | 6,852 | 672 | 8 |
+| 修订后 | 684 | 7,524 | 0 | 0 |
+
+误放中 664 次混淆了“部分”和“错”，8 次不当接受了“通过”。这是对判定逻辑的穷举，不能用来估算历史误判率。位置或机制的文字判断、去向解释及是否多报仍可能存在人工判分差异。
+
 ## 哪些情况停止统计
 
 | 情况 | 处理 |
@@ -37,5 +65,5 @@ python scripts/compare_grades.py results/grading/my-learning-review/first.json r
 未登记计划时只核对实际可见的题和重复范围。缺少原始计划遍数时，无法判断是否还有从未启动的尾部轮次。接管旧记录后会注明可核实的下限。完全没有登记记录的旧批次也无法验证出包之前是否发生过同名替换。
 
 ~~~sh
-python -m pytest -q tests/test_batch_plan.py tests/test_make_grading_packet.py tests/test_compare_grades.py tests/test_grading_contract.py
+python -m pytest -q tests/test_batch_plan.py tests/test_make_grading_packet.py tests/test_compare_grades.py tests/test_grading_contract.py tests/test_grading_decidability.py tests/test_grading_rule_controls.py
 ~~~
