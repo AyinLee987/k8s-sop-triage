@@ -55,7 +55,7 @@ def reply(params, body):
     text, _ = split_output(body.replace("\r\n", "\n").lstrip("\n"))
     if not log_pages._frontend_scope(text, params):
         return None
-    groups = _groups(visible_failures.current_page(text, params["pod_name"]))
+    groups = _groups(visible_failures.current_page(text, params))
     if not groups:
         return None
     return {"shown": counts["shown"], "omitted": counts["available"] - counts["shown"], "groups": groups}

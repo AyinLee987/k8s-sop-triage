@@ -11,6 +11,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 
+from triage import log_control
 from triage.frontend_events import ambiguous_ids, app_source, error_level
 from triage.frontend_failures import _ROUTES
 from triage.holmes_io import parse_object
@@ -21,6 +22,10 @@ from triage.trajectory import observation_events
 
 _ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}")
 _DONE, _ERROR = "request complete", "request error"
+_CONTAINER_HEADER = re.compile(
+    r"^\s*[-*]?\s*(?:container(?:s|\(s\)|[ _-]+name)?|log\s+source)\s*:", re.IGNORECASE
+)
+_PREFIX = re.compile(r"^\s*[a-z0-9.-]+/[a-z0-9.-]+\s*:", re.IGNORECASE)
 
 
 def _collect(body, pod, target, identities, facts, conflicts):
@@ -100,9 +105,33 @@ def _observations(page, facts, conflicts):
     return observations
 
 
-def current_page(body, pod):
+def _single_origin(body, params):
+    """For RPC attribution require one explicit frontend scope across the entire page."""
+    pod, namespace = params.get("pod_name"), params.get("namespace")
+    if (
+        namespace != "boutique"
+        or not log_control._identified(namespace, pod, "frontend")
+        or not log_control._source_labels(body, namespace, pod)
+    ):
+        return False
+    prefix = f"{pod}/server: "
+    for line in body.splitlines():
+        payload = line.removeprefix(prefix)
+        if (
+            _PREFIX.match(payload)
+            or _CONTAINER_HEADER.match(payload)
+            or log_control._DECLARATION.match(payload)
+        ):
+            return False
+    return True
+
+
+def current_page(body, params):
     """Pair one validated reply in isolation. No other page may supply or veto a match."""
     facts, conflicts = {}, set()
+    if not _single_origin(body, params):
+        return []
+    pod = params["pod_name"]
     page = _collect(body, pod, pod, {}, facts, conflicts)
     return _observations(page, facts, conflicts)
 
@@ -130,7 +159,9 @@ def _observed_pages(record, trace, *, require_archive=False):
         # Even a visible contradiction on a page without an intact archive
         # can veto a request identity. Never use that archive to fill a gap.
         if require_archive and (
-            call in problems or not archived_output(record["tool_calls"][call - 1], body, footer, args[call])
+            call in problems
+            or not _single_origin(body, args[call])
+            or not archived_output(record["tool_calls"][call - 1], body, footer, args[call])
         ):
             continue
         pages.append((event["visible_from"], call, (shown, omitted), page))

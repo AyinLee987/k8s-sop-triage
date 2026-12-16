@@ -54,7 +54,7 @@
 
 ## 证据最早在哪一轮可用
 
-[逐轮回放](TRAJECTORY_TIMELINE.md#在结果刚返回时看购物车错误)对整个调查只核对工具与轮次能否对上。每次判读仅接受同一次请求回显、工具名、返回编号和页脚能完整核对的前端日志。多容器合页、显式失败、冲突来源及无法确认展示范围的返回均不使用。单页内按请求排除冲突。后续页不会改写当时的卡片，终局结论也不参与识别。
+[逐轮回放](TRAJECTORY_TIMELINE.md#在结果刚返回时看购物车错误)对整个调查只核对工具与轮次能否对上。每次判读仅接受同一次请求回显、工具名、返回编号和页脚能完整核对的前端日志。多容器合页、显式失败、冲突来源及无法确认展示范围的返回均不使用。单页内按请求排除冲突。逐轮与终局的调用定位都会拒绝含多个服务名的 Pod、正文夹入的来源声明和其他容器的行前缀。日志消息中提到另一个服务仍可核对。后续页不会改写当时的卡片，终局结论也不参与识别。
 
 24 份学习记录共 475 轮。上表 7 页在逐轮检查中的行号和分组不变。另有 FL06-r3 的第 10 次调用在第 6 轮可见，200 行中 38 笔 GET /cart 500 都配到 GetQuote 调用收到 Unimplemented。示例是正文第 1、2 行，另有 2277 行未展示。该份最终结构化结论后仍有正文，终局入口弃权，保留原评分。
 
@@ -73,6 +73,6 @@
 ~~~powershell
 python -m experiments.business.cart_quote --source $BoutiqueSource --repeats 3 --out .\cart-quote.json
 python -m pytest -q tests/test_cart_quote.py tests/test_cart_rpc_review.py tests/test_cart_rpc_rejection.py
-python -m pytest -q tests/test_cart_reply_replay.py tests/test_cart_reply_guards.py
+python -m pytest -q tests/test_cart_reply_replay.py tests/test_cart_reply_guards.py tests/test_cart_reply_origin.py
 python -I -S scripts/turn_replay_repro.py --out .\visible-turns.json
 ~~~

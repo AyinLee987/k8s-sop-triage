@@ -93,3 +93,34 @@ def test_only_matching_and_attributable_tool_names(change):
         msg["content"] = msg["content"].replace('"tool_name": "fetch_pod_logs"', '"tool_name": "unknown"')
     trace = {"turns": 2, "events": [{"turn": 1, "call": 1, "visible_from": 2, "tool": "fetch_pod_logs"}]}
     assert "cart_reply" not in turn_replay.project(raw, trace)["events"][0]
+
+
+def test_received_link_is_limited_to_this_page_and_hidden_before_its_return(tmp_path):
+    from test_timeline_retry_order import run_page
+
+    raw = example()
+    path = tmp_path / "FL06-r1.json"
+    path.write_text(json.dumps(raw), encoding="utf8")
+    html = trajectory_timeline.render(trajectory_timeline.collect(path, include_queries=True))
+    check = """
+    const text=n=>[n.textContent,...(n.children||[]).map(text)].join(" ");
+    const state=()=>[turn,replay,$("cartPick").children.length,text($("results")),text($("sent"))];
+    const arrival=state();
+    $("prev").onclick();
+    for (const path of ["received/0","received/01","received/2","received/1/","received/%31"]){
+      location.hash="#FL06-r1/"+path;
+      openRequest();
+      if (turn!==1) throw Error("invalid reply jump");
+    }
+    const prior=state();
+    $("after").onclick();
+    const opt=$("cartPick").children[1];
+    $("cartPick").onchange({target:opt});
+    console.log(JSON.stringify([arrival,prior,state()]));
+    """
+    arrival, prior, menu = run_page(html, check, "#FL06-r1/received/1")
+    assert menu == arrival
+    assert arrival[:3] == [2, True, 0]
+    assert "shippingservice.GetQuote" in arrival[3] and "Unavailable" in arrival[3]
+    assert prior[:3] == [1, True, 0]
+    assert all("GetQuote" not in text for text in (*prior[3:], arrival[4]))
