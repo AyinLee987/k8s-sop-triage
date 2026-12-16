@@ -1,0 +1,145 @@
+"""Freeze each log query before seeing its reply, then compare with the recorded outcome."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts import trajectory_cost
+from triage import holmes_io, log_retry, query_review, tool_evidence
+
+
+def _require(condition):
+    if not condition:
+        raise ValueError("incomplete log retry audit")
+
+
+def _freeze(messages, indices):
+    """Recompute every prefix. No current reply, later request or archive result enters scan."""
+    seen, rows, batches = {}, [], 0
+    for pos, message in enumerate(messages):
+        if message["role"] != "assistant":
+            continue
+        count = 0
+        for req in message.get("tool_calls") or []:
+            cid = req["id"]
+            seen[cid] = indices[cid]
+            count += int(req["function"]["name"] == log_retry.TOOL)
+        if count:
+            before = log_retry.scan(messages[: pos + 1], seen)["decisions"]
+            _require(before[: len(rows)] == rows and len(before) == len(rows) + count)
+            rows = before
+            batches += 1
+    return rows, batches
+
+
+def _refused(raw, params, step, reply):
+    """Require the visible text AND an exact archived error and parameters."""
+    if reply["kind"] != "repeat_text" or step["changes"]:
+        return False
+    call = step["call"]
+    prior = step["prior"][0]
+    tool = raw["tool_calls"][call - 1]
+    saved = tool["result"]
+    before = raw["tool_calls"][prior - 1]["result"]
+    return (
+        saved["status"] == "error"
+        and saved.get("error") == log_retry.REPEAT_TEXT
+        and holmes_io._same_json(saved.get("params"), params[call])
+        and holmes_io._same_json(before.get("params"), params[call])
+    )
+
+
+def audit(raw):
+    messages = holmes_io.history(raw)
+    _require(messages and messages[-1].get("role") == "assistant")
+    indices = {c["tool_call_id"]: i for i, c in enumerate(raw["tool_calls"], 1)}
+    _require(len(indices) == len(raw["tool_calls"]))
+    frozen, batches = _freeze(messages, indices)
+    full = log_retry.scan(messages, indices)
+    _require(full["decisions"] == frozen)
+    # Only retrospective reporting reads the ledger and archived status.
+    _, rows = trajectory_cost.audit(raw)
+    ledger = {r["call"]: r for r in rows if r["tool"] == log_retry.TOOL}
+    obs = {r["call"]: r for r in full["observations"]}
+    _require(
+        len(obs) == len(ledger) == len(frozen) and obs.keys() == ledger.keys() == {d["call"] for d in frozen}
+    )
+    params = {
+        indices[req["id"]]: query_review._object(req["function"]["arguments"])
+        for message in messages
+        if message["role"] == "assistant"
+        for req in message.get("tool_calls") or []
+        if req["function"]["name"] == log_retry.TOOL
+    }
+    counts = Counter(log_requests=len(frozen), prefixes=batches)
+    comparisons = []
+    for step in frozen:
+        call = step["call"]
+        after, row = obs[call], ledger[call]
+        _require(row["turn"] == step["turn"] < after["visible_from"])
+        counts["state_" + step["state"]] += 1
+        if after["kind"] == "empty":
+            _require(
+                row["status"] == "no_data"
+                and not tool_evidence.result_problem(raw["tool_calls"][call - 1], params[call])
+            )
+            counts["verified_empty"] += 1
+        if step["state"] != "compare":
+            continue
+        (prior,) = step["prior"]
+        before = obs[prior]
+        _require(before["kind"] == "empty" and before["visible_from"] == step["visible_from"] <= step["turn"])
+        _require(row["status"] in ("success", "no_data", "error"))
+        zero = step["bounds"][1] == 0
+        category = "zero" if zero else "possible"
+        counts[category] += 1
+        counts[category + "_" + row["status"]] += 1
+        if zero:
+            for key in ("tokens_once", "exposure"):
+                counts["flagged_" + key] += row[key]
+            counts["reason_" + step["reason"]] += 1
+        outcome = {k: row[k] for k in ("status", "tokens_once", "exposure")}
+        if _refused(raw, params, step, after):
+            counts["repeat_refusal"] += 1
+            outcome["repeat_refusal"] = True
+        comparisons.append({"request": step, "previous": before, "reply": after, "recorded": outcome})
+    return {"counts": dict(sorted(counts.items())), "comparisons": comparisons}
+
+
+def reproduce():
+    totals, runs = Counter(), {}
+    for path in trajectory_cost.sources(trajectory_cost.DEFAULT):
+        run = audit(holmes_io.read_response(path))
+        totals.update(run["counts"])
+        totals["runs"] += 1
+        totals["with_comparison"] += bool(run["comparisons"])
+        totals["with_zero"] += bool(run["counts"].get("zero"))
+        runs[path.stem] = run
+    return {"version": 1, "counts": dict(sorted(totals.items())), "runs": runs}
+
+
+def main(argv=None):
+    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    cli.add_argument("--out", type=Path, required=True)
+    args = cli.parse_args(argv)
+    try:
+        if args.out.exists() or args.out.is_symlink():
+            cli.error("use a new filename")
+        data = reproduce()
+        with args.out.open("x", encoding="utf8", newline="\n") as dest:
+            dest.write(json.dumps(data, indent=2, allow_nan=False) + "\n")
+    except (OSError, TypeError, ValueError, KeyError, IndexError, RecursionError, AttributeError):
+        cli.exit(2, "Cannot verify the complete log cohort or write the report.\n")
+    print(json.dumps(data["counts"]))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
