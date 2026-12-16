@@ -49,6 +49,8 @@ FL05-r1 第 30 次查询在第 16 轮出现字符串索引错误。第 31 次仅
 
 共 8 组、18 个实验条件。另有直接地址流、对象内两种地址迭代、三种端口访问和核心 v1 Endpoints 对照。核心 v1 的对照去掉 .ip 后返回值类型改变。该实验只检验查询在固定输入上的语义，未重建当时的集群，不能量化模型纠错后的诊断准确率或费用变化。
 
+[消息提示回放](ENDPOINT_FEEDBACK.md)检验哪些问题能在本次回包时提醒 HolmesGPT，并统计额外携带的字节数。
+
 ## 本地复现
 
 前两条 Python 命令只需要本地 FL 文件和标准库。最后一条可选，使用本地已准备好的 [jq 1.8.1](https://github.com/jqlang/jq/releases/tag/jq-1.8.1) Windows 或 Linux AMD64 文件。脚本会核对固定大小、[SHA-256 清单](https://github.com/jqlang/jq/releases/download/jq-1.8.1/sha256sum.txt)对应的摘要和版本，执行已验证的临时副本。不会自动下载安装。

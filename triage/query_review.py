@@ -152,7 +152,7 @@ def _classify(kind, params, data):
     return "nonempty" if rows else "empty"
 
 
-def _read(event, call, request, message):
+def _read(event, call, request, message, *, mode=None):
     name = event["tool"]
     kind = TOOLS[name]
     params = _object(request.get("function", {}).get("arguments"))
@@ -179,10 +179,17 @@ def _read(event, call, request, message):
         return row, None
     if params is None and (result["params"] or not reply.startswith("tool_call_metadata=")):
         return row, None
-    issue, visible = tool_evidence.unpack(reply, params or {}, call["tool_call_id"], name)
+    hint = None
+    if mode and kind == "jq":
+        from triage import endpoint_feedback
+
+        if mode == endpoint_feedback.MODE:
+            hint = endpoint_feedback.advice(params, saved)
+    issue, visible = tool_evidence.unpack(reply, params or {}, call["tool_call_id"], name, endpoint_hint=hint)
     if (
         issue
         or tool_evidence.result_problem(call, params or {})
+        or (hint is not None and (result.get("images") or saved.replace("\r\n", "\n") != visible))
         or saved.replace("\r\n", "\n").strip() != visible.strip()
     ):
         return row, None
@@ -219,7 +226,7 @@ def _linked_queries(raw, trace):
             continue
         call = raw["tool_calls"][event["call"] - 1]
         cid = call["tool_call_id"]
-        yield _read(event, call, requests[cid], replies[cid])
+        yield _read(event, call, requests[cid], replies[cid], mode=raw.get("endpoint_feedback_mode"))
 
 
 def assess(raw, trace):

@@ -45,7 +45,7 @@ def result_problem(tool, params):
     return None
 
 
-def unpack(text, params, cid, name, *, require_echo=False):
+def unpack(text, params, cid, name, *, require_echo=False, endpoint_hint=None):
     """Read only an initial header. Return (issue, visible body), never a replacement from archive."""
     if not isinstance(text, str):
         return "header", None
@@ -59,7 +59,7 @@ def unpack(text, params, cid, name, *, require_echo=False):
             if not parameters_match(name, params, echoed):
                 return "echo_parameters", None
             text = text[stop + len(_END) :]
-        elif require_echo:
+        elif require_echo or endpoint_hint is not None:
             return "header", None
         elif not text.startswith(_META):
             # A bare legacy body is allowed. A malformed wrapper is not a legacy body.
@@ -72,6 +72,13 @@ def unpack(text, params, cid, name, *, require_echo=False):
             return "return_id", None
         if meta.get("tool_name") != name:
             return "return_tool", None
+        if endpoint_hint is not None and (
+            name != "kubernetes_jq_query"
+            or not isinstance(endpoint_hint, str)
+            or not endpoint_hint
+            or meta.pop("endpoint_query_hint", None) != endpoint_hint
+        ):
+            return "header", None
         if meta.keys() != {"tool_name", "tool_call_id"}:
             return "header", None
         body = text[stop:]
