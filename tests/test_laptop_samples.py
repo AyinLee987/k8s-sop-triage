@@ -90,11 +90,20 @@ foreach ($mode in 'pilot', 'batch') {
             $options = @{ Action=$mode; Scenario='X'; Scenarios='X,Y'; Tag='unit'; Prompt=$prompt;
                           LogWindowMs=$window; SampleSummary=$true }
             $normal = @(& $plan @options)
+            $coach = @(& $plan @options -CoachFeedback)
+            if ($normal -contains '--coach-feedback' -or ($coach -join '|') -ne (($normal -join '|') + '|--coach-feedback')) {
+                throw 'wrong coach forwarding'
+            }
             $cart = @(& $plan @options -CartFeedback)
             if ($normal -contains '--cart-feedback' -or ($cart -join '|') -ne (($normal -join '|') + '|--cart-feedback')) {
                 throw 'wrong cart forwarding'
             }
         }
+    }
+    foreach ($conflict in 'AcceptLegacy', 'LogFeedback', 'EndpointFeedback', 'CartFeedback') {
+        $extra = @{ $conflict=$true }
+        try { & $plan -Action $mode -Tag unit @extra -CoachFeedback; throw 'accepted conflicting option' }
+        catch { if ($_.Exception.Message -notlike 'CoachFeedback requires pilot or batch without*') { throw } }
     }
     foreach ($conflict in 'AcceptLegacy', 'LogFeedback', 'EndpointFeedback') {
         $extra = @{ $conflict=$true }
@@ -102,6 +111,8 @@ foreach ($mode in 'pilot', 'batch') {
         catch { if ($_.Exception.Message -notlike 'CartFeedback requires pilot or batch without*') { throw } }
     }
     foreach ($prompt in 'v2', 'v3', 'V4') {
+        try { & $plan -Action $mode -Tag unit -Prompt $prompt -CoachFeedback; throw 'accepted prompt' }
+        catch { if ($_.Exception.Message -ne 'CoachFeedback requires the auto or v4 prompt') { throw } }
         try { & $plan -Action $mode -Tag unit -Prompt $prompt -CartFeedback; throw 'accepted prompt' }
         catch { if ($_.Exception.Message -ne 'CartFeedback requires the auto or v4 prompt') { throw } }
     }
@@ -111,6 +122,8 @@ foreach ($mode in 'pilot', 'batch') {
 foreach ($mode in 'check','loop','fix','metrics','validate','alertbatch','noise','shell','sweep','admission','anchoring') {
     try { & $plan -Action $mode -SampleSummary; throw 'accepted unsupported mode' }
     catch { if ($_.Exception.Message -ne 'SampleSummary requires pilot or batch') { throw } }
+    try { & $plan -Action $mode -CoachFeedback; throw 'accepted unsupported coach mode' }
+    catch { if ($_.Exception.Message -notlike 'CoachFeedback requires pilot or batch without*') { throw } }
     try { & $plan -Action $mode -CartFeedback; throw 'accepted unsupported cart mode' }
     catch { if ($_.Exception.Message -notlike 'CartFeedback requires pilot or batch without*') { throw } }
     try { & $plan -Action $mode -LogFeedback; throw 'accepted unsupported feedback mode' }

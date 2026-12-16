@@ -60,3 +60,29 @@ def test_output_is_exclusive_and_exceptions_stay_private(error, monkeypatch, tmp
             coach_dispatch.main(arguments)
         assert destination.read_bytes() == data
     assert calls == [tmp_path]
+
+
+def test_receipt_comparison_needs_no_archived_investigations(tmp_path, monkeypatch):
+    out = tmp_path / "receipts.json"
+    report = {"synthetic": {"verified_hints": 8}, "model_calls": 0}
+    monkeypatch.setattr(coach_dispatch, "reproduce", lambda *_: pytest.fail("unexpected FL replay"))
+    monkeypatch.setattr(coach_dispatch, "receipts", lambda _: report)
+    args = ["--source", str(tmp_path), "--out", str(out), "--receipts-only"]
+    assert coach_dispatch.main(args) == 0 and json.loads(out.read_bytes()) == report
+
+
+def test_simulated_archive_uses_only_supplied_steps_and_remains_independently_verifiable():
+    from test_coach_experiment import tagged
+
+    from triage import coach_experiment, grading_feedback
+
+    sample = tagged()
+    by_id = {item["tool_call_id"]: item for item in sample["tool_calls"]}
+    replies = {m["tool_call_id"]: m for m in sample["messages"] if m["role"] == "tool"}
+    requests = [r for m in sample["messages"] if m["role"] == "assistant" for r in m.get("tool_calls") or []]
+    steps = [(req, replies[req["id"]], by_id[req["id"]]) for req in requests]
+    data = coach_dispatch._archive(steps)
+    data[coach_experiment.MODE] = coach_dispatch.feedback.MODE
+    assert grading_feedback.verified_assignment(data)[coach_experiment.COUNT] == 3
+    by_id[requests[0]["id"]]["result"]["data"] = "changed"
+    assert grading_feedback.verified_assignment(data)[coach_experiment.COUNT] == 3

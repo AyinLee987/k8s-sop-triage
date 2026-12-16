@@ -26,14 +26,14 @@ python -m pytest tests/test_trajectory_cost.py tests/test_feedback_cost.py tests
 
 ## 单独统计工具提示实验
 
-默认命令只接受没有工具提示实验标记的记录。分析某一种提示的用量时，传入对应批次目录或其中一份文件，显式指定 `--feedback cart`、`--feedback endpoint` 或 `--feedback log`。例如下面的命令只读一个已保存的 V4 购物车实验答卷。
+默认命令只接受没有工具提示实验标记的记录。分析某一种提示的用量时，传入对应批次目录或其中一份文件，显式指定 `--feedback cart`、`--feedback endpoint`、`--feedback log` 或 [`--feedback coach`](TOOL_COACH.md#成本和盲评各用哪份记录)。例如下面的命令只读一个已保存的 V4 购物车实验答卷。
 
 ~~~powershell
 python -I -S scripts/trajectory_cost.py "$CartBatch/FL10-r3.json" --feedback cart --out .local/cart-cost-one
 ~~~
 
 - 每份记录需符合所选模式。混批、残留专属提示、实验未完成或用量被标为不完整时，命令停止，不发布部分报告。即使整批都没有触发提示，仍须传入开启的模式。
-- 实验的 JSON 报告在顶层和每份调查的 `feedback` 中给出模式。购物车和 EndpointSlice 还给出收到提示的调查数与核实的提示总数。日志参数实验只核对模式。CSV 每条工具调用带 `feedback_mode`，Markdown 与终端摘要也会标明实验身份。
+- 实验的 JSON 报告在顶层和每份调查的 `feedback` 中给出模式。购物车、EndpointSlice 和工具纠错实验还给出收到提示的调查数与核实的提示总数。日志参数实验只核对模式。CSV 每条工具调用带 `feedback_mode`，Markdown 与终端摘要也会标明实验身份。
 - 这里按文件中的原始会话和已有 token 计数核算。没有重新分词，也不读取评分、批次计划或先前失败的用量。只核对选入文件，无法证明整批如期完成，或模型真的依据某条提示改变了决定。需要核对完整批次和每次通过的用量时，见[分组盲评](GRADING_INPUTS.md#不同提示实验可以放在同一份盲包里吗)。
 
 ## 实际记录的 token 用量

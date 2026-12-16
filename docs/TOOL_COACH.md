@@ -99,3 +99,30 @@ python -m pytest -q tests/test_coach_adapter.py tests/test_coach_dispatch.py
 python -B -m scripts.coach_history_repro --source C:\temp\holmes-source --out ./coach-history.json
 python -m pytest -q tests/test_coach_experiment.py tests/test_coach_grading.py tests/test_coach_history_repro.py
 ~~~
+
+## 在学习批次中启用纠错提示
+
+**默认关闭。** 当前支持 V4 Boutique 的学习题，提示词版本为 `auto` 或 `v4`。开启后，Holmes 在工具回复中收到可核验的简短建议，自己决定下一步。适配器不会代发任何查询，也不会改写诊断或评分规则。
+
+### 不调用模型的入口自检
+
+准备[固定版本的本地源码](LOG_ARGUMENTS.md)后，可运行下列合成对照。无需历史答卷、集群或 API 密钥。输出文件名应尚未使用。
+
+~~~powershell
+python -B -m scripts.coach_dispatch --receipts-only --source C:\temp\holmes-source --out ./coach-receipts.json
+python -m pytest -q tests/test_coach_launcher.py tests/test_coach_experiment_cli.py tests/test_coach_dispatch.py tests/test_laptop_samples.py
+~~~
+
+原始组与提示组各发出 22 次合成请求。9 份模拟调查中，8 份各有一条提示，1 份为零。核验后两组的工具数据和可用证据完全相同。另有 4 份对照在日志工具声称成功时缺少正文，均未通过整份记录校验。单独验证分派次数时，模拟后端只需确认请求到达，不足以作为完整的排障轨迹。
+
+### 需要模型预算的实验
+
+| 已有入口 | 在原命令中追加 |
+| --- | --- |
+| [单次](../scripts/holmes_pilot.py)或[批量](../scripts/holmes_batch.py) | `--coach-feedback` |
+| [Windows 入口](../scripts/Run-Laptop.ps1)的 pilot 或 batch | `-CoachFeedback` |
+
+- 真实运行会按原流程注入和重置故障，并产生 API 用量。批量实验请用新标签，先把启动次数上限设为 1。上限按尝试次数计算，无法限制单次 token 用量或金额。
+- 使用固定版本的标准 Holmes CLI 和 Python 日志工具。可以与毫秒时间窗组合。不能同时启用日志参数、EndpointSlice 或购物车提示。即使允许测试题，纠错开关也不会接受测试池、留出集或其他题库。原始组和提示组各自使用独立的批次标签。
+- [批次恢复](BATCH_RECOVERY.md)时复查待发布文件与提示数。缺失或不一致会停止发布。失败尝试保留用量和尝试记录，不能作为零提示成功样本。重启前先检查集群状态和已用额度。
+- 通过[按模式拆分的盲评](GRADING_INPUTS.md#不同提示实验可以放在同一份盲包里吗)比较所有分配到该组的调查，另列工具错误、再次查询得到的目标证据和[成本](TRAJECTORY_COST.md#单独统计工具提示实验)。合成对照和历史重放都不能证明真实模型的诊断有所改善。

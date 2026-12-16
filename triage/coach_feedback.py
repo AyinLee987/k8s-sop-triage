@@ -18,6 +18,7 @@ from triage import (
 
 KEY = "tool_coach_hint"
 MODE = "tool-errors-v1"
+USES_POD_LOGS = True
 _LOG = "fetch_pod_logs"
 _INVALID = (KeyError, TypeError, AttributeError, ValueError, RecursionError, IndexError, OverflowError)
 _FIXED = {

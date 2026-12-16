@@ -166,15 +166,82 @@ def reproduce(source):
     }
 
 
+def _archive(steps):
+    """Use only the synthetic steps produced here. Simulate the CLI's JSON round trip."""
+    history, tools = [{"role": "user", "content": "synthetic"}], []
+    for request, shown, client in steps:
+        history.extend([{"role": "assistant", "tool_calls": [request]}, shown])
+        tools.append(client)
+    history.append({"role": "assistant", "content": "synthetic"})
+    raw = {
+        "prompt_version": "v4",
+        "result": "synthetic",
+        "messages": history,
+        "tool_calls": tools,
+        "num_llm_calls": len(tools) + 1,
+        "num_compactions": 0,
+    }
+    data = holmes_io.parse_object(json.dumps(raw, allow_nan=False))
+    _require(not holmes_io.problem(data))
+    return data
+
+
+def receipts(source):
+    """Test the full receipt separately from the reachability-only backend in the dispatcher comparison."""
+    from triage import coach_experiment, grading_feedback
+
+    active = upstream.load(source, with_log_line=True)
+    plain = upstream.load(source, with_log_line=True)
+    empty = upstream.load(source)
+    for api in (active, empty):
+        feedback.check_loaded(api.result_type, api.structured_type)
+        feedback.install(type(api.invoke.__self__), api.result_type)
+    runs = calls = hints = rejected = 0
+    mode = {coach_experiment.MODE: feedback.MODE}
+    for name, actions, response, expected in _cases():
+        baseline = _archive(_run(plain, name, actions, response))
+        alternative = _archive(_run(active, name, actions, response)) | mode
+        _require(not grading_feedback.verified_assignment(baseline))
+        _require(
+            grading_feedback.verified_assignment(alternative) == {**mode, coach_experiment.COUNT: int(expected)}
+        )
+        _require(holmes_io._same_json(baseline["tool_calls"], alternative["tool_calls"]))
+        _require(holmes_io._same_json(baseline["messages"], holmes_io.evidence_history(alternative)))
+        if len(actions) == 3:
+            missing = _archive(_run(empty, name, actions, response)) | mode
+            _require(coach_experiment.check(missing, feedback.MODE) == ("invalid_coach_feedback", None))
+            rejected += 1
+        runs += 1
+        calls += len(actions)
+        hints += int(expected)
+    _require((runs, calls, hints, rejected) == (9, 22, 8, 4))
+    return {
+        "version": 1,
+        "sha": upstream.SHA,
+        "mode": feedback.MODE,
+        "model_calls": 0,
+        "synthetic": {
+            "runs_per_arm": runs,
+            "requests_per_arm": calls,
+            "verified_hints": hints,
+            "without_hint": runs - hints,
+            "missing_log_rejected": rejected,
+        },
+    }
+
+
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--source", required=True, type=Path)
+    cli.add_argument(
+        "--receipts-only", action="store_true", help="verify synthetic receipts without any FL files"
+    )
     cli.add_argument("--out", required=True, type=Path)
     args = cli.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         cli.error("choose a new output file")
     try:
-        result = reproduce(args.source)
+        result = receipts(args.source) if args.receipts_only else reproduce(args.source)
         data = json.dumps(result, indent=2, allow_nan=False) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as stream:
             stream.write(data)

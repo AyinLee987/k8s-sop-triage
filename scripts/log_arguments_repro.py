@@ -29,7 +29,7 @@ def _ignore(*args, **kwargs):
     pass
 
 
-def load(source, *, feedback=False):
+def load(source, *, feedback=False, with_log_line=False):
     """Verify every byte before compiling any definitions. All logging sinks discard their inputs."""
     files = log_feedback.verified(source)
     from pydantic import BaseModel, Field, field_validator
@@ -123,7 +123,10 @@ def load(source, *, feedback=False):
 
     def fake_fetch(params):
         counts.backend_calls += 1
-        return env["StructuredToolResult"](status="success", params=params.model_dump())
+        # The argument-only control stops at backend reachability. A complete transcript
+        # additionally needs a nonempty page for each successful log fetch.
+        fields = {"data": "2025-01-01T00:00:01Z synthetic log line\n"} if with_log_line else {}
+        return env["StructuredToolResult"](status="success", params=params.model_dump(), **fields)
 
     tool = env["PodLoggingTool"](SimpleNamespace(name="local", fetch_pod_logs=fake_fetch))
 
