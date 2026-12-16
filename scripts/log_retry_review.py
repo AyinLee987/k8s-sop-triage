@@ -12,7 +12,15 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import trajectory_cost
-from triage import holmes_io, log_retry, query_review, tool_evidence
+from triage import (
+    holmes_io,
+    log_filter_guard,
+    log_retry,
+    query_arguments,
+    query_review,
+    tool_evidence,
+    turn_replay,
+)
 
 
 def _require(condition):
@@ -66,11 +74,76 @@ def _refused(raw, params, step, message):
     )
 
 
-def audit(raw):
+def _verified_empty(call, message, params, after):
+    if after["kind"] != "empty" or after["matched"] != after["excluded"]:
+        return False
+    name, cid, result = call["tool_name"], call["tool_call_id"], call["result"]
+    if (
+        name != log_retry.TOOL
+        or result.get("status") != "no_data"
+        or not query_arguments._single_receipt(call)
+        or not holmes_io._same_json(result.get("params"), params)
+        or any(
+            entry.get("role", "tool") != "tool"
+            or entry.get("name", name) != name
+            or entry.get("tool_name", name) != name
+            or entry.get("tool_call_id", cid) != cid
+            or entry.get("images") not in (None, [])
+            for entry in (call, message, result)
+        )
+        or any(entry.get("data") not in (None, "") for entry in (call, message))
+        or {"result", "params", "tool_coach_hint", "endpoint_query_hint"}.intersection(message)
+        or tool_evidence.result_problem(call, params, message=message)
+    ):
+        return False
+    state, body = turn_replay.visible_body(params, message, name)
+    return (
+        state == "verified"
+        and isinstance(result.get("data"), str)
+        and body == result["data"].replace("\r\n", "\n")
+    )
+
+
+def _filters(warnings, frozen, obs, ledger, params, replies, tools):
+    prior = {x["call"]: x for x in frozen}
+    counts, rows = Counter(), []
+    for warning in warnings:
+        n = warning["call"]
+        step, after, row = prior[n], obs[n], ledger[n]
+        _require(warning["turn"] == step["turn"] < after["visible_from"])
+        overlap = step["state"] == "compare" and step["bounds"][1] == 0
+        verified = warning["source"] == "sent" and _verified_empty(tools[n - 1], replies[n], params[n], after)
+        counts.update(
+            warnings=1,
+            overlap=int(overlap),
+            additional=int(not overlap),
+            verified_empty=int(verified),
+            tokens_once=row["tokens_once"],
+            exposure=row["exposure"],
+        )
+        counts["source_" + warning["source"]] += 1
+        counts["state_" + step["state"]] += 1
+        if not overlap:
+            counts.update(additional_tokens_once=row["tokens_once"], additional_exposure=row["exposure"])
+        rows.append(
+            {
+                "request": warning,
+                "previous_state": step["state"],
+                "overlap": overlap,
+                "visible_from": after["visible_from"],
+                "verified_empty": verified,
+                "counts": {key: after[key] for key in log_retry.COUNTERS} if verified else None,
+            }
+        )
+    return {"counts": dict(sorted(counts.items())), "warnings": rows}
+
+
+def audit(raw, *, check_filters=False):
     messages = holmes_io.history(raw)
     _require(messages and messages[-1].get("role") == "assistant")
     indices = {c["tool_call_id"]: i for i, c in enumerate(raw["tool_calls"], 1)}
     _require(len(indices) == len(raw["tool_calls"]))
+    warnings = log_filter_guard.planned(messages, indices) if check_filters else []
     frozen, batches = _freeze(messages, indices)
     full = log_retry.scan(messages, indices)
     _require(full["decisions"] == frozen)
@@ -79,8 +152,7 @@ def audit(raw):
     ledger = {r["call"]: r for r in rows if r["tool"] == log_retry.TOOL}
     obs = {r["call"]: r for r in full["observations"]}
     _require(
-        len(obs) == len(ledger) == len(frozen)
-        and obs.keys() == ledger.keys() == {d["call"] for d in frozen}
+        len(obs) == len(ledger) == len(frozen) and obs.keys() == ledger.keys() == {d["call"] for d in frozen}
     )
     params = {
         indices[req["id"]]: query_review._object(req["function"]["arguments"])
@@ -107,9 +179,7 @@ def audit(raw):
             if issue:
                 if "params" in tool["result"]:
                     _require(
-                        tool_evidence.parameters_match(
-                            log_retry.TOOL, params[call], tool["result"]["params"]
-                        )
+                        tool_evidence.parameters_match(log_retry.TOOL, params[call], tool["result"]["params"])
                     )
                 unverified.add(call)
                 counts["unverified_empty"] += 1
@@ -119,9 +189,7 @@ def audit(raw):
             continue
         (prior,) = step["prior"]
         before = obs[prior]
-        _require(
-            before["kind"] == "empty" and before["visible_from"] == step["visible_from"] <= step["turn"]
-        )
+        _require(before["kind"] == "empty" and before["visible_from"] == step["visible_from"] <= step["turn"])
         _require(row["status"] in ("success", "no_data", "error"))
         zero = step["bounds"][1] == 0
         category = "zero" if zero else "possible"
@@ -140,34 +208,47 @@ def audit(raw):
             counts["repeat_refusal"] += 1
             outcome["repeat_refusal"] = True
         comparisons.append({"request": step, "previous": before, "reply": after, "recorded": outcome})
-    return {"counts": dict(sorted(counts.items())), "comparisons": comparisons}
+    report = {"counts": dict(sorted(counts.items())), "comparisons": comparisons}
+    if check_filters:
+        report["filter_checks"] = _filters(warnings, frozen, obs, ledger, params, replies, raw["tool_calls"])
+    return report
 
 
-def reproduce():
+def reproduce(*, check_filters=False):
     totals, runs = Counter(), {}
+    filters = Counter()
     for path in trajectory_cost.sources(trajectory_cost.DEFAULT):
-        run = audit(holmes_io.read_response(path))
+        run = audit(holmes_io.read_response(path), check_filters=check_filters)
+        if check_filters:
+            filters.update(run["filter_checks"]["counts"])
+            filters["with_warnings"] += bool(run["filter_checks"]["warnings"])
         totals.update(run["counts"])
         totals["runs"] += 1
         totals["with_comparison"] += bool(run["comparisons"])
         totals["with_zero"] += bool(run["counts"].get("zero"))
         runs[path.stem] = run
-    return {"version": 1, "counts": dict(sorted(totals.items())), "runs": runs}
+    report = {"version": 1, "counts": dict(sorted(totals.items())), "runs": runs}
+    if check_filters:
+        report["filter_checks"] = dict(sorted(filters.items()))
+    return report
 
 
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument(
+        "--check-filters", action="store_true", help="also check contradictions before the first reply"
+    )
     args = cli.parse_args(argv)
     try:
         if args.out.exists() or args.out.is_symlink():
             cli.error("use a new filename")
-        data = reproduce()
+        data = reproduce(check_filters=True) if args.check_filters else reproduce()
         with args.out.open("x", encoding="utf8", newline="\n") as dest:
             dest.write(json.dumps(data, indent=2, allow_nan=False) + "\n")
     except (OSError, TypeError, ValueError, KeyError, IndexError, RecursionError, AttributeError):
         cli.exit(2, "Cannot verify the complete log cohort or write the report.\n")
-    print(json.dumps(data["counts"]))
+    print(json.dumps(data["filter_checks"] if args.check_filters else data["counts"]))
     return 0
 
 

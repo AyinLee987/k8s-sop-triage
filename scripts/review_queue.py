@@ -117,7 +117,13 @@ def _freeze(raw):
         group = "unverified"
     else:
         group = "tools" if hints else "none"
-    return _entry(group, report=report, tools=tools, syntax=syntax, hints=hints)
+    result = _entry(group, report=report, tools=tools, syntax=syntax, hints=hints)
+    indices = {c["tool_call_id"]: i for i, c in enumerate(raw["tool_calls"], 1)}
+    warnings = log_filter_guard.planned(holmes_io.history(raw), indices)
+    # A quote draft is already handled on its verified hint. Here only show conflicts in valid JSON.
+    if sent := [w for w in warnings if w["source"] == "sent"]:
+        result["filter_checks"] = sent
+    return result
 
 
 def freeze(raw):
@@ -166,6 +172,11 @@ def markdown(queue):
             lines.append("- 工具提示和回执未能完全核对，请检查对应的请求与原始返回。")
         if row["tools"] == "tool_only":
             lines.append("- 仅能核对部分工具记录，原报告仍然弃权。")
+        for warning in row.get("filter_checks", []):
+            lines.append(
+                f"- 第 {warning['turn']} 轮发出前，归档 #{warning['call']}，本批第 {warning['position']} 项。"
+                + log_filter_guard.describe(warning)
+            )
         for hint in row["hints"]:
             message = hint["advice"] if hint["confirmed"] else "提示尚未核实，先核对回执。"
             lines.append(

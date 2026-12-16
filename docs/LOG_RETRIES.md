@@ -47,6 +47,23 @@
 
 `python -m pytest -q tests/test_log_filter_guard.py tests/test_log_filter_advice.py` 只使用合成记录。
 
+## 不依赖上一张空页的检查
+
+在发出前把一条含工具请求的助手消息传给 `triage.log_filter_guard.before_dispatch(message)`。每条提醒都带本批次从 1 起算的位置，非日志工具也占位置。输入中工具身份有冲突时，不把提醒指向身份不明的调用。这一函数只提建议，不分派工具。对参数已经合法的冲突，使用 `scripts/trajectory_review.py --review-queue` 生成的本地清单会列出发出轮次和原始调用号，原有复核优先级保留。
+
+`python -B -I -S scripts/log_retry_review.py --check-filters --out ./retries-and-filters.json` 先按待发请求确定提醒，之后才核对实际可见的空页、工具状态、参数、归档身份和正文。归档冲突时保留提醒，回包计数标为未核实。原先根据历史空页计算的 `counts` 与 `comparisons` 保持不变。汇总和每条调查的新增信息均在 `filter_checks` 下。
+
+| 已核实的互斥查询 | 旧检查的依据 | 包含命中 | 随后排除 |
+| --- | --- | ---: | ---: |
+| FL03-r1 #26 | 上一批没有可核实的空页 | 0 | 0 |
+| FL05-r1 #13 | 有上次空页，原先已提示 | 0 | 0 |
+| FL05-r1 #15 | 首次查询该目标 | 16 | 16 |
+| FL09-r3 #13 | 首次查询该目标 | 0 | 0 |
+
+4 次全部返回空页。其中 3 次新增提醒，对应原回包合计 1,150 个记录 token，计入后续重复携带后为 12,170。与既有的 5 次重查提示合并并去重，合计 8 次需要复核。3 次没有包含命中，去掉排除条件也找不回行。另 1 次有 16 行被排除，仍须核实文本条件与时间范围。没有执行任何修改，也无法由此断定原诊断会改变。
+
+`python -m pytest -q tests/test_log_filter_dispatch.py tests/test_log_filter_audit.py tests/test_log_retry_review.py` 仅使用合成请求和回包。
+
 ## 实现和验证
 
 [重查核对](../triage/log_retry.py)只接收消息前缀和已发出的调用编号。按命名空间和完整 Pod 名定位，按调用 ID 关联，按发出轮和回包可见轮排序。同一轮的请求不能互相充当已经可见的依据。最近一批不明确时，不能向前挑选更早的空页。多容器计数只用于该次工具取得的合计。明确的绝对时间窗还须在工具执行时已经结束。
