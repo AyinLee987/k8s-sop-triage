@@ -87,7 +87,7 @@ def _distinct(messages, edits):
                 _require(not tool_evidence.parameters_match(name, other, params))
 
 
-def _build(messages, review, previews):
+def _build(messages, review, previews, static_checks):
     # Construct each edited path independently. A Python caller may have reused a function
     # object for several requests; mutating a shared dictionary would also change a sibling.
     message = deepcopy(messages[-1])
@@ -106,7 +106,7 @@ def _build(messages, review, previews):
         positions.append(index + 1)
     candidate = [*messages[:-1], message]
     _distinct(candidate, edits)
-    after = dispatch_review.plan(candidate)
+    after = dispatch_review.plan(candidate, static_checks=static_checks)
     _require(after.state == "ready" and (review.turn, review.batch_size) == (after.turn, after.batch_size))
     # Any newly exposed warning or suppressed sibling would require a fresh human decision.
     expected = tuple(n for n in review.items if n.summary["position"] not in positions)
@@ -116,7 +116,7 @@ def _build(messages, review, previews):
     return Draft("ready", tuple(positions), message)
 
 
-def prepare(messages, *, projections_only: bool = False) -> Draft:
+def prepare(messages, *, projections_only: bool = False, static_checks: bool = False) -> Draft:
     """Recompute locally. Optionally limit edits to already parseable column or address queries.
 
     The restricted policy leaves all quote suggestions available for a separate decision.
@@ -124,7 +124,7 @@ def prepare(messages, *, projections_only: bool = False) -> Draft:
     """
     if type(projections_only) is not bool:
         return Draft("invalid")
-    review = dispatch_review.plan(messages)
+    review = dispatch_review.plan(messages, static_checks=static_checks)
     if review.state == "invalid":
         return Draft("invalid")
     previews = [
@@ -136,6 +136,6 @@ def prepare(messages, *, projections_only: bool = False) -> Draft:
     if not previews:
         return Draft("unchanged")
     try:
-        return _build(messages, review, previews)
+        return _build(messages, review, previews, static_checks)
     except (ValueError, TypeError, AttributeError, KeyError, IndexError, OverflowError, RecursionError):
         return Draft("held")

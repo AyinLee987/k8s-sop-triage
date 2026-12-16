@@ -15,6 +15,7 @@ from triage import (
     log_filter_guard,
     log_retry,
     query_arguments,
+    query_preflight,
     query_review,
     table_dispatch,
     tool_coach,
@@ -131,7 +132,7 @@ def _logs(messages, issued, offset):
             yield _notice(offset + pos, offset, "log_retry", reason, prior, note)
 
 
-def _assess(messages, turn, issued, batch):
+def _context(messages, turn, issued, batch):
     names = {req["function"]["name"] for req in batch}
     offset = len(issued) - len(batch)
     if log_retry.TOOL in names:
@@ -163,6 +164,34 @@ def _assess(messages, turn, issued, batch):
             )
 
 
+def _assess(messages, turn, issued, batch, static_checks):
+    context = list(_context(messages, turn, issued, batch))
+    if not static_checks:
+        return context
+    offset = len(issued) - len(batch)
+    existing = {n.summary["issued"]: n for n in context}
+    _require(len(existing) == len(context))
+    for number, request in enumerate(batch, offset + 1):
+        reason = query_preflight.risk(request, number, turn)
+        if not reason:
+            continue
+        previous = existing.get(number)
+        if previous and reason == "address_index":
+            # An existing repair already handles this projection. Preserve richer
+            # history-dependent advice and never promote a collision to a draft.
+            if previous.params is not None:
+                _require(previous.summary["reason"] == "drop_ip")
+            elif previous.summary["reason"] != "projection_needs_review":
+                row = {**previous.summary}
+                row["advice"] += query_preflight.ADVICE[reason]
+                existing[number] = Notice(row)
+            continue
+        # An invalid selector can prevent the query from reaching its projection.
+        # Do not offer an otherwise valid projection-only edit under that condition.
+        existing[number] = _notice(number, offset, "query_static", reason, [], query_preflight.ADVICE[reason])
+    return list(existing.values())
+
+
 def _remaining(tentative, request, fix, turn, risk):
     """A secondary edit can be withheld even though an operation still loses evidence."""
     if risk and risk["action"] == "verify":
@@ -179,7 +208,7 @@ def _remaining(tentative, request, fix, turn, risk):
     return None
 
 
-def _syntax(messages, turn, issued, batch, notices):
+def _syntax(messages, turn, issued, batch, notices, static_checks):
     # An intrinsic contradiction already warns about the unquoted request. Do not advise it twice.
     covered = {item.summary["issued"] for item in notices}
     fixes = [c for c in dispatch_arguments.corrections(messages, issued) if c.number not in covered]
@@ -189,7 +218,10 @@ def _syntax(messages, turn, issued, batch, notices):
     if edits:
         tentative = dispatch_arguments.revised(messages, issued, edits)
         revised = tentative[-1]["tool_calls"]
-        risks = {item.summary["issued"]: item.summary for item in _assess(tentative, turn, issued, revised)}
+        risks = {
+            item.summary["issued"]: item.summary
+            for item in _assess(tentative, turn, issued, revised, static_checks)
+        }
         for fix in fixes:
             if fix.quoted:
                 req = revised[fix.number - offset - 1]
@@ -215,16 +247,17 @@ def _syntax(messages, turn, issued, batch, notices):
         yield notice
 
 
-def plan(messages) -> Review:
+def plan(messages, *, static_checks: bool = False) -> Review:
     """Pass only the visible prefix ending at the unsent assistant message."""
     try:
+        _require(type(static_checks) is bool)
         turn, issued = _inventory(messages)
         batch = messages[-1].get("tool_calls") or []
         if not batch:
             return Review("empty", turn)
         messages = list(messages)
-        notices = list(_assess(messages, turn, issued, batch))
-        notices.extend(_syntax(messages, turn, issued, batch, notices))
+        notices = _assess(messages, turn, issued, batch, static_checks)
+        notices.extend(_syntax(messages, turn, issued, batch, notices, static_checks))
         items = sorted(notices, key=lambda x: x.summary["position"])
         positions = [n.summary["position"] for n in items]
         _require(len(set(positions)) == len(items) and all(1 <= p <= len(batch) for p in positions))

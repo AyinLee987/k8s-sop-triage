@@ -180,3 +180,26 @@ python3 -B scripts/dispatch_draft_controls.py --source /tmp/holmes-source --jq .
 给上面的命令增加 `--compare-projections` 并更换输出路径。报告第 2 版另含 `projections_only`。该组在第二批只采纳第 2、4 项。逐条核对日志请求、客户端记录和回复与原始组相同，两个修改的查询及其记录和回复与全部采纳组相同。
 
 四组共发出 24 个请求。只改字段提取时，查询执行 20 次，正文报错 8 次，日志后端未执行。每组仍取到 4 个地址，仍有 2 组表格目标字段齐全。地址中包括未就绪端点，不能当作可用实例数。保留日志原文也保留了 4 个参数错误，外层成功仍为 20 次，这一组拿不到日志证据。
+
+## 首次查询也能提示的写法
+
+~~~powershell
+python -B -I -S scripts/dispatch_review.py --run FL04-r3 --turn 16 --static-checks
+python -B -I -S scripts/dispatch_review.py --learn --static-checks --json
+~~~
+
+在 [plan](../triage/dispatch_review.py) 和 [prepare](../triage/dispatch_draft.py) 中使用相同的 `static_checks=True`，也可以同时指定 `projections_only=True` 来限制草稿。省略开关则保持原来的提示和 JSON 第 1 版。选用时报告第 2 版带有 `static_checks` 标记，新增的 `query_static` 项只有人工核对建议，无先前调用编号和候选参数。
+
+[检查器](../triage/query_preflight.py)只看当前一条请求。要求参数结构完整，范围为 `boutique`，工具和写法都在已支持的集合内。
+
+- EndpointSlice 地址元素是字符串。若继续读取其 ip 属性，空列表可能让这一操作根本没有发生。未看回包时也无法确认实际解析出的 API 版本。
+- Service 端口和选择器列、EndpointSlice 服务标签列只认[已复现实验](TABLE_COLUMNS.md)中的完整错误写法。不会猜测某个容器下标一定越界。
+- 字段选择器整个值是字符串 `null` 时，先核对筛选意图。不自动清空，不把 JSON 空值、标签条件、文本筛选或包含该词的字段表达式一并判错。
+
+同一位置只显示一条提醒。有明确依据的地址改稿仍可预览。有字段选择器风险时优先核对它，暂不提供仅修改取值字段的候选。补引号后的临时副本和所有改稿也使用相同检查。没有历史的两条同批请求不能相互作为依据。
+
+在 24 份原始 FL 记录的 475 个前缀、898 个请求中，开启后共 33 条提醒，覆盖 12 份调查。原来 22 条提醒和 8 个草稿均未变化。新增 7 条地址、2 条列定义和 2 条字段条件提醒。实际执行是否触发对应错误要另看回包。这里没有改变线上分派行为。
+
+~~~powershell
+python -m pytest -q tests/test_dispatch_static.py tests/test_dispatch_draft_policy.py tests/test_dispatch_draft_controls.py
+~~~

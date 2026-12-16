@@ -104,7 +104,7 @@ def test_invalid_or_overbroad_edits_do_not_produce_even_a_partial_message(monkey
     else:
         fn = prefix[-1]["tool_calls"][0]["function"]
         fn["arguments"] = fn["arguments"].replace("{", '{"kind":"services",', 1)
-    monkeypatch.setattr(dispatch_review, "plan", lambda messages: review)
+    monkeypatch.setattr(dispatch_review, "plan", lambda messages, **kwargs: review)
     original = deepcopy(prefix)
     assert dispatch_draft.prepare(prefix) == dispatch_draft.Draft("held")
     assert original == prefix

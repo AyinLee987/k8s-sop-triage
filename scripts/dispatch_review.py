@@ -21,6 +21,7 @@ _TOPICS = {
     "table_columns": "表格列",
     "endpoint": "EndpointSlice",
     "arguments": "请求参数",
+    "query_static": "查询写法",
 }
 
 
@@ -50,7 +51,7 @@ def _inputs(args):
         yield path.stem, holmes_io.history(record)
 
 
-def _decisions(messages, turn):
+def _decisions(messages, turn, *, static_checks=False):
     _require(isinstance(messages, list))
     number = 0
     for i, msg in enumerate(messages):
@@ -61,7 +62,7 @@ def _decisions(messages, turn):
             continue
         number += 1
         if turn is None or number == turn:
-            batch = dispatch_review.plan(messages[: i + 1])
+            batch = dispatch_review.plan(messages[: i + 1], static_checks=static_checks)
             _require(batch.state != "invalid" and batch.turn == number)
             yield batch.summary()
             if turn is not None:
@@ -82,10 +83,11 @@ def report(args):
         "previews": 0,
     }
     categories, reviews = Counter(), []
+    static_checks = getattr(args, "static_checks", False)
     for label, messages in _inputs(args):
         counts["runs"] += 1
         found = False
-        for row in _decisions(messages, args.turn):
+        for row in _decisions(messages, args.turn, static_checks=static_checks):
             items = row["items"]
             counts["decisions"] += 1
             counts["batches"] += int(bool(row["batch_size"]))
@@ -98,7 +100,10 @@ def report(args):
                 reviews.append({**row, "run": label} if label else row)
         counts["with_notices"] += int(found)
     _require(counts["runs"])
-    return {"version": 1, "counts": counts, "categories": dict(sorted(categories.items())), "reviews": reviews}
+    data = {"version": 1, "counts": counts, "categories": dict(sorted(categories.items())), "reviews": reviews}
+    if static_checks:
+        data.update(version=2, static_checks=True)
+    return data
 
 
 def render(data):
@@ -113,6 +118,8 @@ def render(data):
             "只按发出顺序编号。未执行或更改查询，没有提醒也不能证明请求正确。"
         ),
     ]
+    if data.get("static_checks"):
+        lines.append("已检查查询写法。首次发出前只能提示风险，不能确定执行结果。")
     for row in data["reviews"]:
         prefix = row["run"] + " " if "run" in row else ""
         lines.extend(["", f"{prefix}第 {row['turn']} 轮，待发 {row['batch_size']} 个请求"])
@@ -138,6 +145,11 @@ def main(argv=None):
     cli.add_argument("--turn", type=int, help="one assistant decision, starting at 1 (single input only)")
     cli.add_argument("--json", action="store_true", help="emit only a public JSON summary")
     cli.add_argument(
+        "--static-checks",
+        action="store_true",
+        help="check known projection and selector risks even on first use",
+    )
+    cli.add_argument(
         "--compare-replies",
         action="store_true",
         help="compare the original FL checks and verified reply hints against frozen grades",
@@ -146,7 +158,7 @@ def main(argv=None):
     display = render
     try:
         if args.compare_replies:
-            _require(args.learn and args.turn is None)
+            _require(args.learn and args.turn is None and not args.static_checks)
             from scripts import dispatch_comparison
 
             data = dispatch_comparison.collect()

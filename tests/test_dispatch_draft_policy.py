@@ -74,8 +74,8 @@ def test_hold_if_a_recheck_changes_what_was_left_for_later(monkeypatch, change):
     before = deepcopy(messages)
     plan = dispatch_review.plan
 
-    def altered(prefix):
-        review = plan(prefix)
+    def altered(prefix, **kwargs):
+        review = plan(prefix, **kwargs)
         if prefix[-1] is messages[-1]:
             return review
         clipped = list(review.items)

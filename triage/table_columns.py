@@ -17,10 +17,15 @@ _REPAIR = {
     _APP: ".spec.selector.app",
     _LABEL: r".metadata.labels.kubernetes\.io/service-name",
 }
+_CASES = {
+    "services": ("service_columns", [_PORTS, _APP]),
+    "endpointslices": ("service_label", [_LABEL]),
+    "deployments": ("container_index", [_IMAGE]),
+}
 _ERRORS = {
-    ("services", "error: invalid array index .spec.ports["): ("service_columns", [_PORTS, _APP]),
-    ("endpointslices", 'error: invalid array index "kubernetes.io/service-name"'): ("service_label", [_LABEL]),
-    ("deployments", "error: array index out of bounds: index 1, length 1"): ("container_index", [_IMAGE]),
+    "services": "error: invalid array index .spec.ports[",
+    "endpointslices": 'error: invalid array index "kubernetes.io/service-name"',
+    "deployments": "error: array index out of bounds: index 1, length 1",
 }
 _SIMPLE = re.compile(r"(?:\.[A-Za-z_][A-Za-z0-9_-]*)+")
 
@@ -40,13 +45,19 @@ def needs_filter_check(params):
 
 
 def _plan(params, body):
-    if body["header"] is not None or len(params["columns"]) > 4096:
+    if body["header"] is not None:
         return None
     error = body["stderr"].removesuffix("\n").removesuffix("\r")
-    case = _ERRORS.get((params["kind"], error))
-    if not case:
+    if _ERRORS.get(params["kind"]) != error:
         return None
-    issue, required = case
+    return _columns(params)
+
+
+def _columns(params):
+    """Match only the complete projection. This alone never proves a diagnostic."""
+    if len(params["columns"]) > 4096 or params["kind"] not in _CASES:
+        return None
+    issue, required = _CASES[params["kind"]]
     names, found, selected, kept, revised = set(), [], [], [], []
     for index, part in enumerate(params["columns"].split(","), 1):
         alias, sep, expr = part.partition(":")
