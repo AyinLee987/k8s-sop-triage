@@ -42,3 +42,22 @@ python -m pytest -q tests/test_tool_coach_query.py tests/test_tool_coach_log.py 
 ~~~
 
 [回放脚本](../scripts/tool_coach_replay.py)只读取既有 24 份学习记录。报告弃权但工具历史可核验的记录使用[工具附表](TOOL_LOCALIZATION.md#报告弃权后还可以核对哪些工具记录)。`same_request` 仅列提示可见后参数完整匹配的同工具请求。`also_localized` 供对照当时和事后的结果，存档与可见消息不一致时保留分歧。`reference_only` 另列事后才检出的调用。身份映射不唯一、历史压缩或不完整时停止导出。
+
+## 原始回复和提示能否分开保存
+
+以缺引号的日志请求为例，Holmes 在参数解析失败后把空对象交给日志工具，回复里没有参数回显。Kubernetes 查询则可能有参数回显、外层状态成功、正文中带错误。两类提示都应当能单独拿掉，保留模型当时看到的原始证据。
+
+[提示实验](../triage/coach_feedback.py)调用固定版本的 [Holmes 消息格式化方法](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/models.py#L19-L44)，在工具消息头追加一个 `tool_coach_hint` 字段。只读原请求和同次回复决定文案。字段名限已核对的词表，提示为简短英文，避免把实际筛选值、请求标识、Pod 名或日志片段写入新增文本。原始工具消息本身仍含私有数据。
+
+1. 日志参数缺引号或缺值时，确认请求确有指定的 JSON 问题、回复中有唯一的工具标识和预期报错、工具收到的参数是空对象。只出现缺 namespace 的报错不足以生成提示。
+2. 表格和 jq 查询必须带有完整的参数回显和可核实的正文。再核对归档的工具名、调用 ID、参数、状态、正文及图片。两处工具名冲突时不附提示。
+3. 在副本上调用序列化方法。移除标记必须能逐字复原原有内容，工具给客户端的结果也须保持一致。读取带提示的消息时从恢复后的证据重新推导提示，逐字核对。工具正文中同名的普通 JSON 字段保持原状。
+
+[本地重建](../scripts/coach_feedback_repro.py)的 24 份调查有 898 份回复。878 份原样保留，20 份能增加上述提示。每份分别测试移除提示、在消息头前添加空格、替换提示以及额外添加同名外层字段，80 个错误版本全部被拒绝。与原回复相比，消息正文总计增加 2,033 字节。假设原调查的轮次、请求和消息保留方式都不变，每条增加量乘以从首次可见到终稿的决策次数，合计 14,717 字节。该值没有考虑模型分词、缓存或采纳提示后的行为变化。
+
+本实验只调用本地序列化方法，不加载真实工具、不发送模型请求。原始调查、复核和成绩保持不变。不同版本的序列化格式须另行验证。使用[同一批固定源文件](LOG_ARGUMENTS.md)和原始学习记录复现。
+
+~~~powershell
+python -B -m scripts.coach_feedback_repro --source C:\temp\holmes-source --out ./coach-feedback.json
+python -m pytest -q tests/test_coach_feedback.py tests/test_coach_trial.py tests/test_coach_feedback_repro.py
+~~~
