@@ -18,8 +18,11 @@ def main():
     if with_ms:
         del sys.argv[1]
     with_endpoint = sys.argv[1:2] == ["--with-endpoint-feedback"]
-    if with_endpoint:
+    with_cart = sys.argv[1:2] == ["--with-cart-feedback"]
+    if with_endpoint or with_cart:
         del sys.argv[1]
+    if sys.argv[1:2] and sys.argv[1] in ("--with-window-ms", "--with-endpoint-feedback", "--with-cart-feedback"):
+        raise SystemExit("unexpected or repeated feedback option")
     sys.argv[0] = "holmes"
     # Preserve the upstream entry point's certificate initialization order.
     from holmes.main import run
@@ -28,6 +31,10 @@ def main():
         from triage import endpoint_feedback
 
         _configure(root, with_ms, adapter=endpoint_feedback)
+    elif with_cart:
+        from triage import cart_feedback
+
+        _configure(root, with_ms, adapter=cart_feedback)
     else:
         _configure(root, with_ms)
     return run()
@@ -42,7 +49,7 @@ def _configure(root, with_ms, *, adapter=log_feedback):
         tools,
     )
 
-    if with_ms or adapter is log_feedback:
+    if with_ms or adapter is log_feedback or getattr(adapter, "TOOL", None) == "fetch_pod_logs":
         logs = load_logs(root)
     for module in (json_schema_coerce, models, safeguards, tool_calling_llm, tools):
         filename = module.__name__.rsplit(".", 1)[-1] + ".py"

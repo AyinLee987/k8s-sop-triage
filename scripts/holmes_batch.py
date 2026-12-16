@@ -32,7 +32,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage import endpoint_experiment, experiment_identity, holmes_io, log_precision, traffic_scope
+from triage import cart_experiment, endpoint_experiment, experiment_identity, holmes_io, log_precision, traffic_scope
 from triage.batch_journal import Journal
 from triage.holmes_io import write_atomic
 from triage.lifecycle import load_noises, load_scenarios
@@ -125,6 +125,14 @@ def _feedback_mode(enabled: bool) -> str | None:
     return log_feedback.MODE
 
 
+def _cart_mode(enabled: bool) -> str | None:
+    if not enabled:
+        return None
+    from triage import cart_feedback
+
+    return cart_feedback.MODE
+
+
 def _endpoint_mode(enabled: bool) -> str | None:
     if not enabled:
         return None
@@ -186,6 +194,8 @@ def _check_adoption(journal, row, scenario):
     if answer.is_symlink() or not answer.is_file():
         return  # The journal rejects a missing or linked artifact before adopting any results.
     data = holmes_io.read_response(answer)
+    if cart_experiment.marked(data):
+        sys.exit("cannot adopt historical cart feedback into an ordinary batch")
     if endpoint_experiment.marked(data):
         sys.exit("cannot adopt historical EndpointSlice feedback into an ordinary batch")
     if _route_problem(data, None):
@@ -237,12 +247,15 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
             prompt: str = "auto", allow_test: bool = False, *, model: str | None = None, log_window_ms: bool = False,
             sample_dir: Path | None = None, log_feedback: bool = False, log_assertions: bool = False,
             route_counts: bool = False, slow_checkout_count: bool = False, clock_basis: str | None = None,
-            endpoint_feedback: bool = False) -> dict:
-    if endpoint_feedback and log_feedback:
+            endpoint_feedback: bool = False, cart_feedback: bool = False) -> dict:
+    if sum(map(bool, (endpoint_feedback, log_feedback, cart_feedback))) > 1:
         raise ValueError("choose one feedback adapter")
     started = time.monotonic()
     rec = {"scenario": sc_id, "noise": noise_ids, "exit": None, "wall_s": 0,
            "answer_file": str(out.relative_to(REPO))}
+    cart_mode = _cart_mode(cart_feedback)
+    if cart_mode:
+        rec[cart_experiment.MODE] = cart_mode
     endpoint_mode = _endpoint_mode(endpoint_feedback)
     if endpoint_mode:
         rec["endpoint_feedback_mode"] = endpoint_mode
@@ -261,6 +274,8 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
         cmd.append("--log-feedback")
     if endpoint_mode:
         cmd.append("--endpoint-feedback")
+    if cart_mode:
+        cmd.append("--cart-feedback")
     assertion_mode = _assertion_mode(log_assertions)
     if log_assertions:
         cmd.append("--log-assertions")
@@ -313,6 +328,9 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
     endpoint_error, hint_count = endpoint_experiment.check(data, endpoint_mode)
     if endpoint_error:
         return {**rec, "error": endpoint_error}
+    cart_error, cart_count = cart_experiment.check(data, cart_mode)
+    if cart_error:
+        return {**rec, "error": cart_error}
     if data.get("log_assertion_mode") != assertion_mode:
         return {**rec, "error": "unexpected_log_assertion_mode"}
     if log_assertions:
@@ -327,6 +345,8 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
         rec.update(route_count_mode=route_mode, route_counts_available=data["route_counts"] is not None)
     if endpoint_mode:
         rec["endpoint_hint_count"] = hint_count
+    if cart_mode:
+        rec[cart_experiment.COUNT] = cart_count
     rec["finish_reason"] = data.get("finish_reason")
     rec["tool_calls"] = len(data.get("tool_calls") or [])
     # which skills (SOP documents) the agent chose to read
@@ -448,12 +468,12 @@ def summarise(runs: list[dict], scenarios: dict, *, journal=None) -> str:
         compact = all(r["route_count_mode"] == route_prompt.COMPACT_MODE for r in counted)
         label = "Slow checkout counts" if compact else "Route counts"
         lines.append(f"{label} were available for {available}/{len(counted)} completed investigations.")
-    enabled = [r for r in ok_all if "endpoint_feedback_mode" in r]
-    if enabled:
-        counts = [r["endpoint_hint_count"] for r in enabled]
-        lines.append(f"EndpointSlice feedback was enabled on {len(enabled)} completed investigations. "
-                     f"{sum(n > 0 for n in counts)} recorded at least one verified hint, "
-                     f"with {sum(counts)} hints overall.")
+    for label, policy in (("EndpointSlice", endpoint_experiment), ("Cart", cart_experiment)):
+        counts = [r[policy.COUNT] for r in ok_all if policy.MODE in r]
+        if counts:
+            lines.append(f"{label} feedback was enabled on {len(counts)} completed investigations. "
+                         f"{sum(n > 0 for n in counts)} recorded at least one verified hint, "
+                         f"with {sum(counts)} hints overall.")
     return "\n".join(lines + _usage_lines(runs, journal)) + "\n"
 
 
@@ -476,6 +496,7 @@ def main() -> int:
     feedback = ap.add_mutually_exclusive_group()
     feedback.add_argument("--log-feedback", action="store_true", help="opt in to hints for invalid log arguments")
     feedback.add_argument("--endpoint-feedback", action="store_true", help="opt in to EndpointSlice hints on V4 learning runs")
+    feedback.add_argument("--cart-feedback", action="store_true", help="opt in to cart log hints on V4 learning runs")
     ap.add_argument("--log-assertions", action="store_true", help="request visible-log assertions for V4 learning only")
     counts_group = ap.add_mutually_exclusive_group()
     counts_group.add_argument("--route-counts", action="store_true", help="include frontend route counts for V4 learning only")
@@ -490,6 +511,8 @@ def main() -> int:
         ap.error("the log window experiment requires a new tag")
     if args.log_feedback and args.accept_legacy:
         ap.error("the log feedback experiment requires a new tag")
+    if args.cart_feedback and args.accept_legacy:
+        ap.error("the cart feedback experiment requires a new tag")
     if args.endpoint_feedback and args.accept_legacy:
         ap.error("the EndpointSlice feedback experiment requires a new tag")
     if args.log_assertions and args.accept_legacy:
@@ -513,6 +536,11 @@ def main() -> int:
                                                           and (args.split == "all" or s.get("split") == args.split)]
     if not ids or len(ids) != len(set(ids)) or any(i not in all_sc for i in ids):
         ap.error("expected distinct known scenarios")
+    if args.cart_feedback:
+        from scripts.holmes_pilot import require_cart_feedback
+
+        for sid in ids:
+            require_cart_feedback(all_sc[sid], args.prompt)
     if args.endpoint_feedback:
         from scripts.holmes_pilot import require_endpoint_feedback
 
@@ -562,6 +590,9 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
     endpoint_mode = _endpoint_mode(getattr(args, "endpoint_feedback", False))
     if endpoint_mode:
         pilot_options["endpoint_feedback"] = True
+    cart_mode = _cart_mode(getattr(args, "cart_feedback", False))
+    if cart_mode:
+        pilot_options["cart_feedback"] = True
     assertion_mode = _assertion_mode(getattr(args, "log_assertions", False))
     if assertion_mode:
         pilot_options["log_assertions"] = True
@@ -604,12 +635,17 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             staged_row = holmes_io.read_response(staged).get("row")
             if isinstance(staged_row, dict):
                 endpoint_experiment.check_index(staged_row, endpoint_mode)
+                cart_experiment.check_index(staged_row, cart_mode)
                 if journal.manifest.is_file():
                     config = holmes_io.read_response(journal.manifest)
                     _, _, answer, _ = journal._publication(staged, existing, config)
-                    error, count = endpoint_experiment.check(holmes_io.read_response(answer), endpoint_mode)
-                    if error or count != staged_row.get("endpoint_hint_count"):
-                        sys.exit("pending EndpointSlice feedback does not match the staged result")
+                    saved = holmes_io.read_response(answer)
+                    for label, policy, mode in (
+                        ("EndpointSlice", endpoint_experiment, endpoint_mode), ("cart", cart_experiment, cart_mode)
+                    ):
+                        error, count = policy.check(saved, mode)
+                        if error or count != staged_row.get(policy.COUNT):
+                            sys.exit(f"pending {label} feedback does not match the staged result")
         # The CLI settings and scenario order determine which worker owns each run.
         settings = {k: getattr(args, k) for k in ("frame","metrics","skills","prompt","max_steps","noise")}
         settings.update(ids=ids, shards=shards, **fingerprints,
@@ -624,6 +660,10 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             if existing and not journal.manifest.exists():
                 sys.exit("the EndpointSlice feedback experiment requires a new tag")
             settings["endpoint_feedback_mode"] = endpoint_mode
+        if cart_mode:
+            if existing and not journal.manifest.exists():
+                sys.exit("the cart feedback experiment requires a new tag")
+            settings[cart_experiment.MODE] = cart_mode
         if assertion_mode:
             if existing and not journal.manifest.exists():
                 sys.exit("the log assertion experiment requires a new tag, not historical results")
@@ -634,6 +674,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             settings["route_count_mode"] = route_mode
         for row in existing:
             endpoint_experiment.check_index(row, endpoint_mode)
+            cart_experiment.check_index(row, cart_mode)
             _check_route_index(row, route_mode)
             if args.accept_legacy and not row.get("error") and not journal.manifest.exists():
                 _check_adoption(journal, row, all_sc[row["scenario"]])
@@ -680,6 +721,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         if not rec.get("error") and (attempt.is_symlink() or not attempt.is_file()):
             rec["error"] = "missing_artifact"
             rec.pop("endpoint_hint_count", None)
+            rec.pop(cart_experiment.COUNT, None)
         rec.update(repeat=rep, cluster=cluster, dispatch=ticket)
         if sharded:
             rec["shard"] = f"{shard}/{shards}"

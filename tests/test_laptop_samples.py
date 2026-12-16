@@ -33,6 +33,12 @@ def test_log_feedback_is_opt_in_and_guarded_before_cluster_setup():
     assert "if ($LogFeedback) { $runArgs += '--log-feedback' }" in LAPTOP
 
 
+def test_cart_feedback_guard_precedes_cluster_setup():
+    assert "[switch]$CartFeedback," in LAPTOP
+    assert LAPTOP.index('throw "CartFeedback') < LAPTOP.index("Resolve-ClusterConfig")
+    assert LAPTOP.count("--cart-feedback") == 1
+
+
 def test_only_synthetic_dispatch_with_no_cluster_setup_or_native_commands():
     shell = shutil.which("pwsh") or shutil.which("powershell")
     if not shell:
@@ -79,12 +85,34 @@ foreach ($mode in 'pilot', 'batch') {
             }
         }
     }
+    foreach ($prompt in '', 'auto', 'v4') {
+        foreach ($window in $false, $true) {
+            $options = @{ Action=$mode; Scenario='X'; Scenarios='X,Y'; Tag='unit'; Prompt=$prompt;
+                          LogWindowMs=$window; SampleSummary=$true }
+            $normal = @(& $plan @options)
+            $cart = @(& $plan @options -CartFeedback)
+            if ($normal -contains '--cart-feedback' -or ($cart -join '|') -ne (($normal -join '|') + '|--cart-feedback')) {
+                throw 'wrong cart forwarding'
+            }
+        }
+    }
+    foreach ($conflict in 'AcceptLegacy', 'LogFeedback', 'EndpointFeedback') {
+        $extra = @{ $conflict=$true }
+        try { & $plan -Action $mode -Tag unit @extra -CartFeedback; throw 'accepted conflicting option' }
+        catch { if ($_.Exception.Message -notlike 'CartFeedback requires pilot or batch without*') { throw } }
+    }
+    foreach ($prompt in 'v2', 'v3', 'V4') {
+        try { & $plan -Action $mode -Tag unit -Prompt $prompt -CartFeedback; throw 'accepted prompt' }
+        catch { if ($_.Exception.Message -ne 'CartFeedback requires the auto or v4 prompt') { throw } }
+    }
     try { & $plan -Action $mode -Tag unit -AcceptLegacy -LogFeedback; throw 'accepted legacy feedback' }
     catch { if ($_.Exception.Message -ne 'LogFeedback requires pilot or batch without AcceptLegacy') { throw } }
 }
 foreach ($mode in 'check','loop','fix','metrics','validate','alertbatch','noise','shell','sweep','admission','anchoring') {
     try { & $plan -Action $mode -SampleSummary; throw 'accepted unsupported mode' }
     catch { if ($_.Exception.Message -ne 'SampleSummary requires pilot or batch') { throw } }
+    try { & $plan -Action $mode -CartFeedback; throw 'accepted unsupported cart mode' }
+    catch { if ($_.Exception.Message -notlike 'CartFeedback requires pilot or batch without*') { throw } }
     try { & $plan -Action $mode -LogFeedback; throw 'accepted unsupported feedback mode' }
     catch { if ($_.Exception.Message -ne 'LogFeedback requires pilot or batch without AcceptLegacy') { throw } }
 }

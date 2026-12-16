@@ -36,6 +36,7 @@ param(
     [switch]$LogWindowMs, # pilot/batch: opt in to the pinned fixed-time log experiment
     [switch]$LogFeedback, # pilot/batch: opt in to log query feedback
     [switch]$EndpointFeedback, # pilot/batch: EndpointSlice query hints for V4 Boutique learning only
+    [switch]$CartFeedback, # pilot/batch: cart log hints for V4 Boutique learning only
     [switch]$LogAssertions, # pilot/batch: V4 Boutique learning scenarios only
     [switch]$RouteCounts, # pilot/batch: include counts from the same frontend observation
     [switch]$SlowCheckoutCount, # pilot/batch: include only the slow checkout count for the same poll
@@ -69,6 +70,12 @@ if ($SampleSummary -and $Action -notin @('pilot', 'batch')) {
 }
 if ($LogWindowMs -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy)) {
     throw "LogWindowMs requires pilot or batch without AcceptLegacy"
+}
+if ($CartFeedback -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy -or $LogFeedback -or $EndpointFeedback)) {
+    throw "CartFeedback requires pilot or batch without AcceptLegacy, LogFeedback or EndpointFeedback"
+}
+if ($CartFeedback -and $Prompt -cnotin @('', 'auto', 'v4')) {
+    throw "CartFeedback requires the auto or v4 prompt"
 }
 if ($EndpointFeedback -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy -or $LogFeedback)) {
     throw "EndpointFeedback requires pilot or batch without AcceptLegacy or LogFeedback"
@@ -310,6 +317,7 @@ if ($LogAssertions) { $runArgs += '--log-assertions' }
 if ($RouteCounts) { $runArgs += '--route-counts' }
 if ($SlowCheckoutCount) { $runArgs += '--slow-checkout-count' }
 if ($EndpointFeedback) { $runArgs += '--endpoint-feedback' }
+if ($CartFeedback) { $runArgs += '--cart-feedback' }
 $tty = if ($Action -eq 'shell') { @('-it') } else { @() }
 
 # One run at a time on each cluster. Ctrl+C in this window stops the docker client, not the container: the run goes on

@@ -106,6 +106,10 @@ def require_endpoint_feedback(sc: dict, requested: str) -> None:
     _require_learning_prompt(sc, requested, "--endpoint-feedback")
 
 
+def require_cart_feedback(sc: dict, requested: str) -> None:
+    _require_learning_prompt(sc, requested, "--cart-feedback")
+
+
 def require_log_assertions(sc: dict, requested: str) -> None:
     _require_learning_prompt(sc, requested, "--log-assertions")
 
@@ -142,6 +146,7 @@ def main() -> int:
     feedback = ap.add_mutually_exclusive_group()
     feedback.add_argument("--log-feedback", action="store_true", help="opt in to hints for invalid log arguments")
     feedback.add_argument("--endpoint-feedback", action="store_true", help="opt in to EndpointSlice hints on V4 learning runs")
+    feedback.add_argument("--cart-feedback", action="store_true", help="opt in to cart log hints on V4 learning runs")
     counts_group = ap.add_mutually_exclusive_group()
     counts_group.add_argument("--route-counts", action="store_true", help="include frontend route counts for V4 learning only")
     counts_group.add_argument("--slow-checkout-count", action="store_true",
@@ -171,6 +176,9 @@ def main() -> int:
     if args.endpoint_feedback:
         require_endpoint_feedback(sc, args.prompt)
         from triage import endpoint_feedback
+    if args.cart_feedback:
+        require_cart_feedback(sc, args.prompt)
+        from triage import cart_feedback
 
     route_mode = None
     if args.route_counts or args.slow_checkout_count:
@@ -218,9 +226,11 @@ def main() -> int:
         else:
             env.pop("CUSTOM_SKILL_PATHS", None)
     launcher = [HOLMES]
-    with_feedback = args.log_feedback or args.endpoint_feedback
+    with_feedback = args.log_feedback or args.endpoint_feedback or args.cart_feedback
     if args.log_window_ms or with_feedback:
         option = "--log-feedback" if args.log_feedback else "--log-window-ms"
+        if args.cart_feedback:
+            option = "--cart-feedback"
         if args.endpoint_feedback and not args.log_window_ms:
             option = "--endpoint-feedback"
             if HOLMES != "holmes":
@@ -242,6 +252,8 @@ def main() -> int:
             launcher.append("--with-window-ms")
         if args.endpoint_feedback:
             launcher.append("--with-endpoint-feedback")
+        if args.cart_feedback:
+            launcher.append("--with-cart-feedback")
     toolsets = REPO / "holmes" / "toolsets-metrics.yaml"
     if args.metrics:
         token_file = os.environ.get("METRICS_TOKEN_FILE") or str(REPO / ".local" / "metrics.token")
@@ -305,6 +317,8 @@ def main() -> int:
         data = holmes_io.run_cli(cmd, env, json_out)
         if args.endpoint_feedback:
             data["endpoint_feedback_mode"] = endpoint_feedback.MODE
+        if args.cart_feedback:
+            data["cart_feedback_mode"] = cart_feedback.MODE
         if args.log_feedback:
             data["log_feedback_mode"] = log_feedback.MODE
         if args.log_assertions:

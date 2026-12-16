@@ -1,6 +1,6 @@
 # 把购物车错误的核查建议放到哪一轮
 
-[逐轮复核](CART_QUOTE.md#证据最早在哪一轮可用)能从本页看到失败位置。要在下一轮前提醒排障模型，可在这次 Holmes 工具消息的元数据中附一条固定短句。本实验仅在内存中比较两种提示范围，**没有接入在线排障**。
+[逐轮复核](CART_QUOTE.md#证据最早在哪一轮可用)能从本页看到失败位置。要在下一轮前提醒排障模型，可在这次 Holmes 工具消息的元数据中附一条固定短句。本文的数字来自离线对照。现在也可在[新学习批次](#如何在新调查中开启)中主动启用提示，默认关闭。尚未调用模型验证效果。
 
 ## 24 份调查的上下文增量
 
@@ -87,6 +87,15 @@
 - 对 24 份学习记录逐一检查，带提示的副本与原记录在 475 个决策点上的证据、局部复核、时间窗检查和匿名轨迹保持一致。已替换未来消息、最终报告及归档结果，逐轮检查只比较当时可见的证据。
 - 对照保留原记录中已经写下的用量值，未重新分词，也没有让模型重新决策。新增字节见前面的提示开销对照。
 
+## 如何在新调查中开启
+
+使用 [pilot](../scripts/holmes_pilot.py) 或 [batch](../scripts/holmes_batch.py) 时显式传入 `--cart-feedback`。通过 [Run-Laptop.ps1](../scripts/Run-Laptop.ps1) 启动时对应 `-CartFeedback`。这两个入口会进行真实调查，可能产生模型费用。下面的离线复现命令无需模型或集群。
+
+- 只允许第四套 Online Boutique 学习题和 `auto` 或 `v4` 提示。批次先检查全部题目。不能使用留出题、收编历史结果或同时启用日志参数及 EndpointSlice 提示。可与毫秒时间窗组合。
+- 需要标准 Holmes CLI、锁定版本和 Python 日志工具。独立进程启动时会核对模块和序列化方法。调查的初始提示、查询预算和计分规则保持原样。工具提示不会自动执行补查。
+- 单次答案保存 `cart_feedback_mode`。批量调查使用新标签，计划和每次尝试均写入版本 `cart-rpc-retry-v1`。同一标签不能中途切换模式。批次通过回包检查后才在索引写入 `cart_hint_count`。没有完整会话时不能登记为零条。失败保留可取得的用量，复跑前先核查失败原因和费用。
+- 查看批次摘要时，分别看完成调查数、至少有一条已核实提示的调查数和提示总数。提示数不能代表采纳数或额外通过的题数。单次答案不含批次的核实计数。
+
 ## 复跑
 
 使用 Python 3.11+、Pydantic 2、python-dateutil、[锁定的 Holmes 源码](LOG_ARGUMENTS.md)和完整 FL 学习记录。输出到一个新文件。单元测试只用合成输入。
@@ -98,5 +107,5 @@ python -B -m scripts.cart_retry_dispatch --source $HolmesSource --out .\cart-dis
 python -B -m scripts.cart_retry_dispatch --source $HolmesSource --adapter --out .\cart-adapter.json
 python -B -m scripts.cart_history_repro --source $HolmesSource --out .\cart-history.json
 python -B -m scripts.cart_history_repro --source $HolmesSource --replay --out .\cart-replay.json
-python -m pytest -q tests/test_cart_replay_history.py tests/test_cart_experiment.py tests/test_cart_adapter_guards.py tests/test_cart_retry_dispatch.py tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_cart_feedback_retry.py tests/test_endpoint_feedback.py
+python -m pytest -q tests/test_cart_launcher.py tests/test_cart_experiment_cli.py tests/test_laptop_samples.py tests/test_cart_replay_history.py tests/test_cart_experiment.py tests/test_cart_adapter_guards.py tests/test_cart_retry_dispatch.py tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_cart_feedback_retry.py tests/test_endpoint_feedback.py
 ~~~
