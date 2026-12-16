@@ -6,6 +6,7 @@ No service address, free-form selector, resource identifier or query is exported
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 
@@ -51,8 +52,8 @@ def _projection(expr):
     if wrapped:
         jq._require(text.endswith("]"))
         text = text[1:-1]
-    # The allowed select only removes objects. Do not interpret hidden
-    # literals, infer which services were requested, or run a stored regex.
+    # Check the grammar here. Name constraints below can veto an impossible
+    # row, but can never fill an absent name or execute a stored regex.
     prefix = re.match(
         r"^\.items(?:\[\]|\|\.\[\])\|"
         r"(select\((?:\.metadata\.name\|test\(@\)|\.metadata\.name==@(?:or\.metadata\.name==@)*)\)\|)?",
@@ -61,6 +62,35 @@ def _projection(expr):
     jq._require(prefix)
     fields = jq._fields(text[prefix.end() :])
     return jq._Shape(wrapped, fields), bool(prefix[1])
+
+
+def _allowed_names(params, filtered):
+    """Validate fixed field selectors and direct name equalities, never a regex or label expression."""
+    allowed = set(_PORTS)
+    single = False
+    fields = params["field_selector"]
+    if fields:
+        for term in fields.split(","):
+            match = re.fullmatch(r"metadata\.(name|namespace)(==|!=|=)([a-z0-9][a-z0-9.-]*)", term)
+            jq._require(match)
+            key, op, name = match.groups()
+            if key == "namespace":
+                matches = name == params["namespace"]
+                if (op == "!=" and matches) or (op != "!=" and not matches):
+                    allowed.clear()
+            elif op == "!=":
+                allowed.discard(name)
+            else:
+                single = True
+                allowed.intersection_update((name,))
+    if filtered:
+        expr = params["jq_expr"]
+        prefix = jq._compact(expr).partition("{")[0]
+        if ".metadata.name==@" in prefix:
+            literals = [json.loads(m[0]) for m in jq._LITERAL.finditer(expr)]
+            jq._require(len(literals) == prefix.count("@"))
+            allowed.intersection_update(literals)
+    return allowed, single
 
 
 def _columns(fields):
@@ -115,11 +145,14 @@ def assess(params, data):
         if not all(shape.fields.get(k) == _FIELDS[k] for k in ("name", "selector")):
             return "missing_pair", None
         selected = _columns(shape.fields)
+        allowed, single = _allowed_names(params, filtered)
     except (RecursionError, ValueError):
         return "unsupported", None
     try:
         rows = jq._rows(shape, data)
     except (RecursionError, ValueError):
+        return "ambiguous", None
+    if single and data["total_items_processed"] != 1:
         return "ambiguous", None
     if not filtered and len(rows) != data["total_items_processed"]:
         return "ambiguous", None
@@ -128,7 +161,7 @@ def assess(params, data):
         name, selector = row["name"], row["selector"]
         if (
             not isinstance(name, str)
-            or name not in _PORTS
+            or name not in allowed
             or name in items
             or not isinstance(selector, dict)
             or selector.keys() != {"app"}
