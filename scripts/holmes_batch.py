@@ -54,6 +54,17 @@ def pick_noise(mode: str, sc_id: str, rep: int, *, boutique=False) -> list[str]:
     return boutique_noise.choose(mode, sc_id, rep, catalog, boutique=boutique)
 
 
+def _blame_keywords(noises):
+    """Freeze the exact draw order. A bad keyword must fail before a paid pilot starts."""
+    words = []
+    for noise in noises:
+        keywords = noise.get("blame_keywords", [])
+        if not isinstance(keywords, list) or not all(isinstance(k, str) and k.strip() for k in keywords):
+            raise ValueError("expected a list of nonempty noise blame_keywords")
+        words.extend(keywords)
+    return tuple(words)
+
+
 def _noise_draws(mode, plan, all_sc, journal, existing, staged):
     """Resolve the entire batch before any reservation, including jobs on other shards."""
     enabled = mode not in ("", "none")
@@ -67,7 +78,10 @@ def _noise_draws(mode, plan, all_sc, journal, existing, staged):
     # Never silently resample a historical three-candidate draw from a smaller population.
     legacy = (recorded and field not in previous) or (not recorded and bool(existing))
     revision = {field: boutique_noise.VERSION} if has_boutique and not legacy else {}
-    catalog = load_noises() if enabled else []
+    try:
+        catalog = load_noises() if enabled else []
+    except ValueError as exc:
+        sys.exit(str(exc))
     rows = existing + staged
     if any(not isinstance(r.get("scenario"), str) or type(r.get("repeat")) is not int for r in rows):
         sys.exit("invalid batch result identity")
@@ -91,12 +105,23 @@ def _noise_draws(mode, plan, all_sc, journal, existing, staged):
             revision and (row[field] != revision[field] or row.get("noise") != selected.get(job))
         ):
             sys.exit("inconsistent noise selection. Restore the original batch plan")
-    return revision, selected
+    # Do not re-read the catalog after a pilot returns. The question, answer and paid usage
+    # must still reach publication if a later catalog read would fail or return other keywords.
+    by_id = {n["id"]: n for n in catalog}
+    try:
+        keywords = {job: _blame_keywords(by_id[name] for name in names)
+                    for job, names in selected.items() if names is not None and job not in done}
+    except ValueError as exc:
+        sys.exit(str(exc))
+    return revision, selected, keywords
 
 
-def grade(answer_text: str, expected: dict, noise_ids: list[str] | None = None) -> dict:
+def grade(answer_text: str, expected: dict, noise_ids: list[str] | None = None,
+          noise_keywords: tuple[str, ...] | None = None) -> dict:
     low = answer_text.lower()
-    noise_named = [k for n in load_noises(noise_ids or []) for k in n.get("blame_keywords", []) if k.lower() in low]
+    if noise_keywords is None:
+        noise_keywords = _blame_keywords(load_noises(noise_ids)) if noise_ids else ()
+    noise_named = [k for k in noise_keywords if k.lower() in low]
     # scenarios with several root causes (answer.also): every one of them has to be named
     parts = []
     for cause in [expected, *expected.get("also", [])]:
@@ -730,7 +755,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         settings.update(ids=ids, shards=shards, **fingerprints,
                         log_window_mode=log_precision.MODE if args.log_window_ms else "upstream")
         settings.update(monitor_plan(ids, all_sc))
-        noise_revision, draws = _noise_draws(args.noise, plan, all_sc, journal, existing, staged_rows)
+        noise_revision, draws, keywords = _noise_draws(args.noise, plan, all_sc, journal, existing, staged_rows)
         if versions:
             settings[prompt_frame.PLAN] = versions
         if any(not prompt_frame.check_row(row, versions) for row in existing + staged_rows):
@@ -825,7 +850,9 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             rec.setdefault("noise", noise_ids)
         if sharded:
             rec["shard"] = f"{shard}/{shards}"
-        rec["grade"] = grade(rec.get("answer", ""), all_sc[sc_id]["answer"], noise_ids) if not rec.get("error") else None
+        rec["grade"] = None if rec.get("error") else grade(
+            rec.get("answer", ""), all_sc[sc_id]["answer"], noise_ids, keywords[key]
+        )
         rec.pop("answer", None)
         with journal.publishing():
             if not rec.get("error"):

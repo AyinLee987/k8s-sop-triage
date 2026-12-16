@@ -233,8 +233,8 @@ def main() -> int:
         sys.exit(f"refusing {args.scenario}: the third bank's test scenarios are not run until the method is fixed (--allow-test)")
     noises = []
     if args.noise not in ("", "none"):
-        catalog = load_noises()
         try:
+            catalog = load_noises()
             choices = boutique_noise.choose(
                 args.noise, args.scenario, 1, catalog, boutique=sc.get("app") == "boutique"
             )

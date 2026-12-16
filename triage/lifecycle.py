@@ -55,7 +55,20 @@ def load_boutique_v4() -> list[dict]:
 
 def load_noises(ids: list[str] | None = None, path: Path | None = None) -> list[dict]:
     """Ambient noise definitions (scenarios/noise.yaml), in the order asked for; unknown ids are an error."""
-    items = {n["id"]: n for n in yaml.safe_load((path or REPO / "scenarios" / "noise.yaml").read_text(encoding="utf-8"))["noises"]}
+    if ids == []:
+        return []
+    try:
+        doc = yaml.safe_load((path or REPO / "scenarios" / "noise.yaml").read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, yaml.YAMLError, RecursionError):
+        raise ValueError("cannot read noise catalog") from None
+    if not isinstance(doc, dict) or not isinstance(doc.get("noises"), list):
+        raise ValueError("expected a noise catalog")  # noqa: TRY004 - malformed file contents
+    items = {}
+    for noise in doc["noises"]:
+        name = noise.get("id") if isinstance(noise, dict) else None
+        if not isinstance(name, str) or not name.strip() or name in items:
+            raise ValueError("invalid or duplicate noise id")
+        items[name] = noise
     if ids is None:
         return list(items.values())
     missing = [i for i in ids if i not in items]
