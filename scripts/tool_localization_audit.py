@@ -12,7 +12,13 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import review_pairs, trajectory_cost
-from triage import grading_feedback, holmes_io, tool_localization, trajectory
+from triage import (
+    grading_feedback,
+    holmes_io,
+    tool_followup,
+    tool_localization,
+    trajectory,
+)
 
 
 def _relation(old, new):
@@ -89,21 +95,47 @@ def _supplement(rows, abstained):
     }
 
 
-def audit(*, with_grades=False, tool_only=False):
+def _followups(rows):
+    references = Counter()
+    by_status = {}
+    for row in rows:
+        for hit in row["rows"]:
+            keys = {(row["run"], f["call"]) for f in hit["followups"]}
+            references.update(keys)
+            by_status.setdefault(hit["status"], set()).update(keys)
+    return {
+        "by_status": _counts(hit["status"] for row in rows for hit in row["rows"]),
+        "references": sum(references.values()),
+        "distinct_replies": len(references),
+        "reused_replies": sum(n > 1 for n in references.values()),
+        "distinct_by_status": {k: len(v) for k, v in sorted(by_status.items())},
+        "checks": rows,
+    }
+
+
+def audit(*, with_grades=False, tool_only=False, followups=False):
     paths = trajectory_cost.sources(trajectory_cost.DEFAULT)
     if tuple(p.name for p in paths) != trajectory_cost.FILES:
         raise ValueError("expected the full FL learning cohort")
-    rows, extras = [], []
+    rows, extras, links = [], [], []
     for path in paths:
         raw = holmes_io.read_response(path)
         row = {"run": path.stem, **_candidate(raw)}
         rows.append(row)
+        if followups and row["hits"]:
+            view = tool_followup._audit(raw, row)
+            hits = [{k: item[k] for k in ("call", "turn", "visible_from", "code", "basis")} for item in view["rows"]]
+            if view["state"] != "ready" or hits != row["hits"]:
+                raise ValueError("incomplete follow-up audit")
+            links.append({"run": path.stem, "rows": view["rows"]})
         if tool_only and row["state"] == "abstain" and (extra := tool_localization.supplement(raw)):
             extras.append({"run": path.stem, **extra})
     summary = _summarize(rows)
     if with_grades:
         summary["frozen_verdicts"] = _frozen(rows)
     result = {"version": 1, "summary": summary, "checks": rows}
+    if followups:
+        result["followups"] = _followups(links)
     if tool_only:
         result["tool_only"] = _supplement(extras, summary["states"].get("abstain", 0))
     return result
@@ -114,19 +146,21 @@ def main(argv=None):
     parser.add_argument("--out", type=Path, required=True, help="new local report file")
     parser.add_argument("--with-grades", action="store_true", help="add only aggregate historical verdicts")
     parser.add_argument("--tool-only", action="store_true", help="append a separate check for unusable reports")
+    parser.add_argument("--followups", action="store_true", help="check later evidence for supported calls")
     args = parser.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         parser.error("choose a new output file")
     try:
-        result = audit(with_grades=args.with_grades, tool_only=args.tool_only)
+        result = audit(with_grades=args.with_grades, tool_only=args.tool_only, followups=args.followups)
         payload = json.dumps(result, indent=2, allow_nan=False)
         with args.out.open("x", encoding="utf8", newline="\n") as stream:
             stream.write(payload + "\n")
     except (OSError, KeyError, AttributeError, TypeError, ValueError, RecursionError):
         parser.exit(2, "Cannot audit the learning cohort or write the report.\n")
     console = dict(result["summary"])
-    if args.tool_only:
-        console["tool_only"] = {k: v for k, v in result["tool_only"].items() if k != "checks"}
+    for field in ("tool_only", "followups"):
+        if field in result:
+            console[field] = {k: v for k, v in result[field].items() if k != "checks"}
     print(json.dumps(console))
     return 0
 

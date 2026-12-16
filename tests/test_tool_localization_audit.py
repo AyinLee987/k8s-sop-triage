@@ -4,6 +4,7 @@ import json
 
 import pytest
 from test_log_arguments import SECRET, trace
+from test_tool_followup_log import example
 from test_tool_localization_log import _combined
 from test_tool_localization_query import _raw, _table
 
@@ -148,3 +149,42 @@ def test_ordinary_abstention_without_eligible_history_produces_an_empty_suppleme
     extra = report["tool_only"]
     assert (extra["checked"], extra["abstained"], extra["unavailable"]) == (0, 1, 1)
     assert extra["checks"] == [] and extra["withheld"] == extra["reasons"] == {}
+
+
+def test_followup_reports_preserve_original_outputs_and_count_replies_within_each_record(cohort, capsys):
+    folder, received = cohort
+    for name in trajectory_cost.FILES[:2]:
+        (folder / name).write_text(json.dumps(example()), encoding="utf8")
+    original = audit.audit(with_grades=True, tool_only=True)
+    received.clear()
+    path = folder / "followup.json"
+    assert audit.main(["--with-grades", "--tool-only", "--followups", "--out", str(path)]) == 0
+    data = json.loads(path.read_bytes())
+    extra = data.pop("followups")
+    assert data == original
+    assert SECRET not in json.dumps(extra)
+    checks = extra.pop("checks")
+    assert json.loads(capsys.readouterr().out)["followups"] == extra
+    assert extra["by_status"] == {"exact": 2, "unsupported": 1, "unseen": 1}
+    assert extra["references"] == extra["distinct_replies"] == extra["distinct_by_status"]["exact"] == 2
+    assert extra["reused_replies"] == 0
+    assert [r["rows"][0]["followups"][0]["call"] for r in checks[:2]] == [2, 2]
+
+
+def test_one_reply_can_support_several_errors_without_creating_more_observations():
+    shared = {"status": "partial", "followups": [{"call": 17}]}
+    data = audit._followups([{"run": "first", "rows": [shared] * 3}, {"run": "second", "rows": [shared]}])
+    assert data["references"] == 4
+    assert data["distinct_replies"] == data["distinct_by_status"]["partial"] == 2
+    assert data["reused_replies"] == 1
+    assert data["by_status"] == {"partial": 4}
+
+
+@pytest.mark.parametrize("state", ["ready", "abstain"])
+def test_incomplete_followup_analysis_stops_before_writing_the_report(cohort, monkeypatch, state):
+    folder, _ = cohort
+    path = folder / "mismatch.json"
+    monkeypatch.setattr(audit.tool_followup, "_audit", lambda *_: {"state": state, "rows": []})
+    with pytest.raises(SystemExit) as exc:
+        audit.main(["--out", str(path), "--followups"])
+    assert exc.value.code == 2 and not path.exists()
