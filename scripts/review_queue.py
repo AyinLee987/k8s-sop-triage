@@ -11,6 +11,7 @@ from triage import (
     grading_feedback,
     holmes_io,
     log_filter_guard,
+    table_dispatch,
     trajectory,
 )
 
@@ -119,7 +120,10 @@ def _freeze(raw):
         group = "tools" if hints else "none"
     result = _entry(group, report=report, tools=tools, syntax=syntax, hints=hints)
     indices = {c["tool_call_id"]: i for i, c in enumerate(raw["tool_calls"], 1)}
-    warnings = log_filter_guard.planned(holmes_io.history(raw), indices)
+    messages = holmes_io.history(raw)
+    if columns := table_dispatch.checks(messages, indices):
+        result["column_checks"] = columns
+    warnings = log_filter_guard.planned(messages, indices)
     # A quote draft is already handled on its verified hint. Here only show conflicts in valid JSON.
     if sent := [w for w in warnings if w["source"] == "sent"]:
         result["filter_checks"] = sent
@@ -172,6 +176,12 @@ def markdown(queue):
             lines.append("- 工具提示和回执未能完全核对，请检查对应的请求与原始返回。")
         if row["tools"] == "tool_only":
             lines.append("- 仅能核对部分工具记录，原报告仍然弃权。")
+        for check in row.get("column_checks", []):
+            lines.append(
+                f"- 第 {check['turn']} 轮发出前，归档 #{check['call']}。"
+                f"此前第 {check['visible_from']} 轮已看到 #{check['prior_call']} 的报错。"
+                + table_dispatch.describe(check)
+            )
         for warning in row.get("filter_checks", []):
             lines.append(
                 f"- 第 {warning['turn']} 轮发出前，归档 #{warning['call']}，本批第 {warning['position']} 项。"
