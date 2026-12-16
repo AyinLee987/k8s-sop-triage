@@ -107,7 +107,7 @@ def _render_checked(api, original, order, args, eligible):
     shown, count, fallback, other, removed, excluded = api.filter_logs(list(original), params)
     available = [i for i in order if i in eligible]
     wanted = available[-limit:]
-    _require(not fallback and not other and excluded == 0 and removed == 19 - len(available))
+    _require(not fallback and not other and excluded == 0 and removed == len(original) - len(available))
     _require(count == len(available) and len(shown) == len(wanted))
     _require(all(row is original[order.index(i)] for row, i in zip(shown, wanted)))
     body = api.format_logs(logs=shown, display_container_name=False)
@@ -127,7 +127,7 @@ def _render_checked(api, original, order, args, eligible):
     _require(
         log_funnel.filtering(args, text)
         == {
-            "total": 19,
+            "total": len(original),
             "matched": count,
             "excluded": 0,
             "available": count,
