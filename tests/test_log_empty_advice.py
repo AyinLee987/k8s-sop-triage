@@ -88,6 +88,16 @@ def test_explicit_tool_failure_suppresses_all_three_consumers(extra):
     assert event["response"] == "conflict" and "empty" not in event
 
 
+@pytest.mark.parametrize("status", ["success", "no_data"])
+def test_only_retrospective_checks_can_compare_with_the_archive(status):
+    raw = record(short())
+    raw["messages"][1]["status"] = status
+    assert raw["tool_calls"][0]["result"]["status"] == "no_data"
+    assert bool(log_stages.inspect(raw, trajectory.review(raw))) is (status == "no_data")
+    assert bool(log_window.audit(raw)["findings"]) is (status == "no_data")
+    assert project(raw)[0]["empty"]["matched"] == 1
+
+
 @pytest.mark.parametrize("field", ["id", "name", "echo", "saved", "percent", "truncated"])
 def test_unbound_or_partial_page_is_not_a_reason_to_expand(field):
     raw = record(short())

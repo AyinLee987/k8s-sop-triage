@@ -7,10 +7,9 @@ from __future__ import annotations
 
 import re
 
-from triage import recommendation_match
+from triage import recommendation_match, tool_evidence
 from triage.frontend_failures import visible_log_pages
 from triage.holmes_io import history, parse_object
-from triage.log_pages import linked_output
 from triage.trajectory import _arguments, _log_body, parse_report
 
 _REC = "recommendationservice"
@@ -82,7 +81,7 @@ def observed_images(record, events, turns):
         if isinstance(q, dict) and isinstance(q.get("id"), str)
     }
     responses = {
-        m["tool_call_id"]: m["content"] for m in messages if isinstance(m, dict) and m.get("role") == "tool"
+        m["tool_call_id"]: m for m in messages if isinstance(m, dict) and m.get("role") == "tool"
     }
     image = None
     for event in events:
@@ -90,12 +89,12 @@ def observed_images(record, events, turns):
             continue
         cid = record["tool_calls"][event["call"] - 1]["tool_call_id"]
         args = _arguments(requests[cid]) or {}
-        body = _log_body(responses[cid])
+        body = _log_body(responses[cid]["content"])
         ref = {"call": event["call"], "visible_from": event["visible_from"]}
         try:
             if event["tool"] == "kubernetes_tabular_query":
                 tool = record["tool_calls"][event["call"] - 1]
-                if not linked_output(tool, args, responses[cid], body, event["tool"]):
+                if tool_evidence.problem(tool, args, responses[cid], body):
                     continue
                 target = _version(args, body)
                 if target is False or (target and image and target != image[0]):

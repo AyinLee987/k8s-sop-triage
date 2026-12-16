@@ -80,6 +80,17 @@ def inspect(r):
     return catalog_scope.inspect(r, review(r))
 
 
+@pytest.mark.parametrize("index", [1, 3])
+@pytest.mark.parametrize("extra", [{"error": "failed"}, {"return_code": False}, {"status": "no_data"}])
+def test_both_version_and_log_messages_must_support_success(index, extra):
+    raw = record()
+    message = raw["messages"][index]
+    message.update(status="success", return_code=0, error=False)
+    assert inspect(raw)
+    message.update(extra)
+    assert inspect(raw) is None
+
+
 @pytest.mark.parametrize(
     "phrase", [GAP, OWNER, "recommendationservice 向 productcatalogservice 串行调用 2 次 GetProduct"]
 )

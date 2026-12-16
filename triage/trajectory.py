@@ -380,7 +380,7 @@ def _normalize(record, pod_ids, log_args, coverage, *, conflicts=None):
             and event["status"] in ("success", "no_data")
         ):
             problem = tool_evidence.problem(
-                call, params, msg["content"], _log_body(msg["content"]), compare_archive=True
+                call, params, msg, _log_body(msg["content"]), compare_archive=True
             )
             if problem or params is None:
                 conflicts[index] = problem or "arguments"

@@ -54,7 +54,7 @@ def _sources(record, events, services):
                 req = _dict(request)
                 requests[_id(req.get("id"))] = req
         if msg.get("role") == "tool":
-            responses[_id(msg.get("tool_call_id"))] = msg.get("content")
+            responses[_id(msg.get("tool_call_id"))] = msg
     for event in events:
         if (
             event.get("tool") != "fetch_pod_logs" or event.get("status") != "success"
@@ -70,9 +70,9 @@ def _sources(record, events, services):
             or any(args.get(k) for k in ("previous", "previous_logs", "all_containers"))
         ):
             continue
-        text = responses[cid]
-        visible = _log_body(text)
-        if tool_evidence.problem(calls[event["call"] - 1], args, text, visible):
+        reply = responses[cid]
+        visible = _log_body(reply["content"])
+        if tool_evidence.problem(calls[event["call"] - 1], args, reply, visible):
             continue
         body, footer = split_output(visible)
         if footer:
@@ -84,7 +84,7 @@ def _sources(record, events, services):
             ):
                 continue
         if not FOOTER.search(body):  # ambiguous/truncated metadata must not become evidence
-            yield event, body, footer, args, responses[cid]
+            yield event, body, footer, args, reply["content"]
 
 
 def _card_error(row, done, completed):

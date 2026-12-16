@@ -181,7 +181,7 @@ def _pages(record, events, counts):
         content = message["content"]
         if event["status"] in ("success", "no_data"):
             issue, content = tool_evidence.unpack(content, args, key, event["tool"])
-            if issue or tool_evidence.result_problem(call, args) or not log_stages.reply_ok(message):
+            if issue or tool_evidence.result_problem(call, args, message=message):
                 continue
         wrapped = message["content"].startswith((tool_evidence._ECHO, tool_evidence._META))
         if page := _page(event, args, content, counts, wrapped=wrapped):

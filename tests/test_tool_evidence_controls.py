@@ -9,8 +9,8 @@ from test_log_stages import record as empty_record
 from test_trajectory_review import sidecar_record, two_empty
 from test_visible_failures import logs, pair, record
 
-from triage import log_coverage, log_stages, wording
-from triage.reviewer import packet, propose, validate
+from triage import log_coverage, log_stages, reply_review, wording
+from triage.reviewer import candidate, packet, propose, validate
 from triage.trajectory import review
 
 TARGETS = ("metrics", "sidecar", "empty", "frontend", "stages")
@@ -51,6 +51,31 @@ def _case(target, defect=None):
             f"tool_call_metadata={json.dumps(meta)}{newline}{payload}"
         )
     return raw, raw["tool_calls"][selected]
+
+
+def _entry(raw, call, level):
+    if level == "message":
+        return next(m for m in raw["messages"] if m.get("tool_call_id") == call["tool_call_id"])
+    return call if level == "call" else call["result"]
+
+
+def _check_status(target, raw, call, *, trusted):
+    _check(target, raw, trusted=trusted)
+    note = reply_review.inspect(raw, review(raw))
+    if trusted:
+        assert note is None
+        return
+    i = raw["tool_calls"].index(call) + 1
+    assert note["rows"] == [
+        {
+            "call": i,
+            "turn": i,
+            "visible_from": i + 1,
+            "tool": call["tool_name"],
+            "status": call["result"]["status"],
+            "reason": "status",
+        }
+    ]
 
 
 def _check(target, raw, *, trusted):
@@ -98,7 +123,7 @@ def test_saved_params_disagree_with_request_and_visible_echo(target, field):
 
 
 @pytest.mark.parametrize("target", TARGETS)
-@pytest.mark.parametrize("level", ["call", "result"])
+@pytest.mark.parametrize("level", ["call", "result", "message"])
 @pytest.mark.parametrize(
     "code,trusted",
     [(None, True), (0, True), (1, False), (False, False), (0.0, False), ("0", False)],
@@ -106,16 +131,57 @@ def test_saved_params_disagree_with_request_and_visible_echo(target, field):
 )
 def test_return_code_must_have_an_accepted_value_and_type(target, level, code, trusted):
     raw, call = _case(target)
-    (call if level == "call" else call["result"])["return_code"] = code
-    _check(target, raw, trusted=trusted)
+    _entry(raw, call, level)["return_code"] = code
+    _check_status(target, raw, call, trusted=trusted)
 
 
 @pytest.mark.parametrize("target", TARGETS)
-@pytest.mark.parametrize("level", ["call", "result"])
+@pytest.mark.parametrize("level", ["call", "result", "message"])
 def test_explicit_error_blocks_evidence_despite_success_or_no_data(target, level):
     raw, call = _case(target)
-    (call if level == "call" else call["result"])["error"] = "synthetic failure"
-    _check(target, raw, trusted=False)
+    _entry(raw, call, level)["error"] = "synthetic failure"
+    _check_status(target, raw, call, trusted=False)
+
+
+@pytest.mark.parametrize("target", TARGETS)
+@pytest.mark.parametrize("level", ["call", "message"])
+@pytest.mark.parametrize("status", ["success", "no_data", "error", "unknown", " success ", None, False, 0, [], {}])
+def test_outer_status_must_match_the_exact_evidence_kind(target, level, status):
+    raw, call = _case(target)
+    _entry(raw, call, level)["status"] = status
+    _check_status(target, raw, call, trusted=status == call["result"]["status"])
+
+
+@pytest.mark.parametrize("error", [None, False, "", 0, [], {}, " "])
+def test_only_known_empty_error_values_preserve_a_visible_reply(error):
+    raw, call = _case("frontend")
+    _entry(raw, call, "message").update(status="success", return_code=0, error=error)
+    _check_status("frontend", raw, call, trusted=error is None or error is False or error == "")
+
+
+@pytest.mark.parametrize("target", ["metrics", "sidecar", "empty"])
+def test_failed_message_invalidates_an_already_authorized_edit(target):
+    raw, call = _case(target)
+    task = packet(review(raw), "ticket")
+    i, finding = next(
+        (i, f) for i, f in enumerate(task["trace"]["findings"]) if f["action"] in ("qualify", "reopen")
+    )
+    edit = {"finding": i, "decision": finding["action"], "calls": finding["calls"]}
+    reply = {"digest": task["digest"], "edits": [edit]}
+    assert candidate(raw, task, reply)["state"] == "proposed"
+    _entry(raw, call, "message")["error"] = "synthetic failure"
+    with pytest.raises(ValueError, match="trace has changed"):
+        candidate(raw, task, reply)
+
+
+def test_failed_visible_message_invalidates_an_existing_frontend_preview():
+    raw, call = _case("frontend")
+    trace = review(raw)
+    draft = wording.plan(raw, trace, None, log_coverage.inspect(raw, trace), None)
+    assert wording.preview(raw, draft)
+    _entry(raw, call, "message")["return_code"] = False
+    with pytest.raises(ValueError, match="draft does not match"):
+        wording.preview(raw, draft)
 
 
 def test_swapping_reply_text_between_identical_queries_invalidates_both_inner_ids():

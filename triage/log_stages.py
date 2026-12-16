@@ -5,10 +5,10 @@ from __future__ import annotations
 import re
 
 from triage.boutique import SERVICES
-from triage.holmes_io import history, reported_error
+from triage.holmes_io import history
 from triage.log_preview import split_output
 from triage.log_time import timestamp_ns as _ns
-from triage.tool_evidence import result_problem, unpack
+from triage.tool_evidence import result_problem, status_ok, unpack
 from triage.trajectory import observation_events
 
 _BAR = "=" * 80
@@ -141,12 +141,8 @@ def _stages(params, lines):
 
 def reply_ok(message):
     """Reject explicit failures, even when the content looks like an empty success."""
-    code = message.get("return_code")
-    return (
-        message.get("status", "success") in ("success", "no_data")
-        and not reported_error(message.get("error"))
-        and (code is None or (type(code) is int and code == 0))
-    )
+    # During prefix replay the archived status is unavailable.
+    return status_ok(message, message.get("status", "success"))
 
 
 def _hints(params, total):
@@ -265,9 +261,8 @@ def inspect(record, trace):
             or not event.get("boutique")
             or params != result.get("params")
             or not _scope(result["params"])
-            or result_problem(call, params)
+            or result_problem(call, params, message=replies[cid])
             or replies[cid].get("name") != _TOOL
-            or not reply_ok(replies[cid])
         ):
             continue
         if data := _visible(replies[cid]["content"], params, cid):

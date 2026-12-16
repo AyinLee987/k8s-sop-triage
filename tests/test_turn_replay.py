@@ -168,6 +168,18 @@ def test_wrong_metrics_id_cannot_supply_a_window():
     assert event["response"] == "conflict"
 
 
+@pytest.mark.parametrize("status", ["success", "no_data", "error", "unknown", None, False, [], {}])
+def test_metrics_window_requires_visible_success_even_with_valid_numbers(status):
+    raw = parallel("cartservice-abcd")
+    raw["messages"][2]["status"] = status
+    event = project(raw)[0]
+    assert event["requested_window_s"] == 15
+    if status == "success":
+        assert event["response"] == "verified" and event["window_s"] == 43
+    else:
+        assert event["response"] == "conflict" and "window_s" not in event
+
+
 def test_hidden_metadata_cannot_replace_an_unusable_body():
     raw = empty()
     msg = raw["messages"][1]

@@ -31,15 +31,27 @@ def parameters_match(name, sent, saved):
         return False
 
 
-def result_problem(tool, params):
+def status_ok(entry, expected):
+    """An omitted outer status is allowed. An explicit one must agree with the evidence used."""
+    code = entry.get("return_code")
+    return (
+        expected in ("success", "no_data")
+        and entry.get("status", expected) == expected
+        and not reported_error(entry.get("error"))
+        and (code is None or (type(code) is int and code == 0))
+    )
+
+
+def result_problem(tool, params, *, message=None):
     """Only used with success/no_data candidates. A legitimate failed query stays in the trace."""
     result = tool.get("result")
     if not isinstance(result, dict):
         return "status"
-    for entry in (tool, result):
-        code = entry.get("return_code")
-        if reported_error(entry.get("error")) or (code is not None and (type(code) is not int or code != 0)):
-            return "status"
+    expected = result.get("status")
+    if not status_ok(result, expected) or not status_ok(tool, expected):
+        return "status"
+    if message is not None and not status_ok(message, expected):
+        return "status"
     if "params" in result and not parameters_match(tool.get("tool_name"), params, result["params"]):
         return "saved_parameters"
     return None
@@ -109,11 +121,11 @@ def envelope(text, payload, params, cid, tool_name):
     return not issue and body.strip() == payload.replace("\r\n", "\n")
 
 
-def problem(tool, params, reply, payload, *, compare_archive=False):
+def problem(tool, params, message, payload, *, compare_archive=False):
     """Explain a source conflict in a structurally linked call, keeping chronology independent."""
-    if issue := result_problem(tool, params):
+    if issue := result_problem(tool, params, message=message):
         return issue
-    issue, body = unpack(reply, params, tool["tool_call_id"], tool["tool_name"])
+    issue, body = unpack(message.get("content"), params, tool["tool_call_id"], tool["tool_name"])
     if issue:
         return issue
     if body.strip() != payload.replace("\r\n", "\n"):
