@@ -8,6 +8,7 @@ until its own response is independently verified.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 
 from triage import endpoint_query as eq
@@ -109,6 +110,7 @@ def _decision(request, prior):
         "risks": [],
         "repeated": [],
         "previous_errors": [],
+        "ambiguous_prior": [],
         "dropped": [],
         "changed": [],
     }
@@ -123,6 +125,8 @@ def _decision(request, prior):
     # Keep ties. A prior address error does not demonstrate that jq reached
     # the nested port iteration in that expression.
     for r, obs in same:
+        if obs.get("risk_only") in result["risks"]:
+            result["ambiguous_prior"].append(r.call)
         if obs.get("issue") in result["risks"]:
             result["previous_errors"].append(r.call)
             if obs["issue"] not in result["repeated"]:
@@ -136,6 +140,7 @@ def _decision(request, prior):
                 result["dropped"].append(attr)
             elif result[attr] not in previous:
                 result["changed"].append(attr)
+    result["ambiguous_prior"].sort()
     result["previous_errors"].sort()
     result["repeated"].sort()
     return result
@@ -174,6 +179,38 @@ def _address_count(shape, rows):
     return eq._addresses(objects, keys[0])
 
 
+def _possible_iterators(shape):
+    """Given the tool's top-level items array, locate unguarded traversals below each slice."""
+    choices = []
+    for key in ("endpoints", "addresses"):
+        if any(re.search(r"\." + key + r"\[\](?!\?)", v) for v in shape.fields.values()):
+            choices.append(key)
+    if shape.port_access == "required":
+        choices.append("nested_ports")
+    if shape.slice_access == "required":
+        choices.append("slice_ports")
+    return choices
+
+
+def _consistent_counts(shape, rows):
+    # An array count can be compared with its own mapped endpoints only.
+    # Flattened addresses may be many-to-one. Serialization length is a
+    # different quantity and cannot establish any of these constraints.
+    if shape.length_unit != "length":
+        return True
+    for row in rows:
+        n = row[shape.length_key]
+        if type(n) is not int or n < 0:
+            return False
+        if shape.endpoint_key:
+            members = row[shape.endpoint_key]
+            if not isinstance(members, list) or len(members) != n:
+                return False
+        if shape.address_key and n == 0 and row[shape.address_key]:
+            return False
+    return True
+
+
 def _observation(request, message, visible):
     note = {"call": request.call, "visible_from": visible, "category": "unverified"}
     pair = _reply(request, message)
@@ -186,11 +223,18 @@ def _observation(request, message, visible):
         return note
     try:
         finding = eq._check(shape, data, category)
+        if category == "nonempty":
+            rows = eq._rows(shape, data)
+            if not _consistent_counts(shape, rows):
+                return {**note, "inconsistent": True}
         if finding:
+            if finding["issue"] == "port_iteration":
+                sources = _possible_iterators(shape)
+                if len(sources) > 1:
+                    return {**note, "risk_only": "port_iteration", "possible_sources": sources}
             note["issue"] = finding["issue"]
         if category != "nonempty":
             return note
-        rows = eq._rows(shape, data)
     except ValueError:
         return note
     if shape.slice_key and all(eq._has_numbers(shape, row) for row in rows):
@@ -242,7 +286,7 @@ def scan(messages, indices):
             if action := pending.pop(cid):
                 observation = _observation(action, message, turn + 1)
                 observations.append(observation)
-                if observation["category"] != "unverified":
+                if observation["category"] != "unverified" and not observation.get("inconsistent"):
                     prior.append((action, observation))
         else:
             eq._require(role in ("user", "system", "developer") and not message.get("tool_calls"))

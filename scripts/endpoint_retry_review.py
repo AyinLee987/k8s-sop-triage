@@ -106,6 +106,11 @@ def audit(raw):
         observation = replies[call]
         matched = observation.get("issue") in step["risks"]
         repeated = observation.get("issue") in step["repeated"]
+        ambiguous = observation.get("risk_only") in step["risks"]
+        if ambiguous:
+            totals["ambiguous_issues"] += 1
+        if step["ambiguous_prior"]:
+            totals["warnings_after_ambiguous_issue"] += 1
         if matched:
             totals["matching_issues"] += 1
         if repeated:
@@ -117,6 +122,7 @@ def audit(raw):
             {
                 "call": call,
                 "matched": matched,
+                "ambiguous": ambiguous,
                 "repeated": repeated,
                 "tokens_once": ledger[call]["tokens_once"],
                 "exposure": ledger[call]["exposure"],
@@ -143,7 +149,7 @@ def reproduce():
         totals["runs"] += 1
         if item["dispatch"]:
             runs[path.stem] = item
-    return {"version": 1, "counts": dict(sorted(totals.items())), "runs": runs}
+    return {"version": 2, "counts": dict(sorted(totals.items())), "runs": runs}
 
 
 def main(argv=None):

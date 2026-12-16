@@ -47,6 +47,7 @@ class _Shape:
     slice_access: str | None = None
     slice_key: str | None = None
     slice_number: str | None = None
+    slice_fields: dict | None = None
     address_key: str | None = None
     ready_addresses: bool = False
     length_key: str | None = None
@@ -98,17 +99,18 @@ def _fields(obj, *, shorthand=False):
 def _port_query(value):
     """Return accessor mode and any reliably projected per-port number key."""
     if value == ".ports":
-        return "plain", "port"
+        return "plain", "port", None
     item = _ITEM.fullmatch(value)
     _require(item)
     view = item[2]
     # "." denotes a number projected directly, distinct from an object key or a formatted string.
+    fields = None
     number = "." if view == ".port" else None
     if view not in {".port", "~"}:
         fields = _fields(view, shorthand=True)
         _require(set(fields.values()) <= _PORT_FIELDS)
         number = next((key for key, field in fields.items() if field == ".port"), None)
-    return ("optional" if item[1] else "required"), number
+    return ("optional" if item[1] else "required"), number, fields
 
 
 def _nested(shape, obj):
@@ -121,7 +123,7 @@ def _nested(shape, obj):
             shape.address_index = "nested"
         else:
             _require(not shape.port_key)
-            shape.port_access, _ = _port_query(value)
+            shape.port_access, _, _ = _port_query(value)
             shape.port_key = key
 
 
@@ -165,7 +167,7 @@ def _projection(expr, *, include_lengths=False):
             _nested(shape, match[1])
         else:
             _require(not shape.slice_key)
-            shape.slice_access, shape.slice_number = _port_query(value)
+            shape.slice_access, shape.slice_number, shape.slice_fields = _port_query(value)
             shape.slice_key = key
     return shape
 
@@ -198,6 +200,20 @@ def _has_numbers(shape, row):
     if shape.slice_number != ".":
         if not all(isinstance(p, dict) for p in ports):
             return False
+        if shape.slice_fields:
+            for port in ports:
+                if port.keys() != shape.slice_fields.keys():
+                    return False
+                seen = {}
+                for key, source in shape.slice_fields.items():
+                    value = port[key]
+                    if source == ".port":
+                        if type(value) is not int:
+                            return False
+                    elif value is not None and not isinstance(value, str):
+                        return False
+                    if seen.setdefault(source, value) != value:
+                        return False
         ports = [p.get(shape.slice_number) for p in ports]
     return all(type(n) is int and 1 <= n <= 65535 for n in ports)
 

@@ -26,6 +26,7 @@ from triage import endpoint_query
 
 BOTH = ".items[]|{members:[.endpoints[]|{a:[.addresses[].ip],p:.ports}]}"
 PARTIAL = BOTH.replace(".ip", "").replace("p:.ports", "p:[.ports[]|.port]")
+GUARDED = PARTIAL.replace(".endpoints[]", "(.endpoints // [])[]").replace("[.addresses[]]", ".addresses")
 FINAL = ".items[]|{name:.metadata.name,n:(.endpoints|tostring|length),p:.ports}"
 PORTS = [{"name": PRIVATE, "n": 107, "p": [{"port": 8080}]}]
 
@@ -50,8 +51,8 @@ def _review(*steps):
 def test_partial_fix_repeated_error_and_change_of_projection_are_three_distinct_steps():
     item = _review(
         query(BOTH, err=BAD_IP),
-        query(PARTIAL, err=ITERATE),
-        query(PARTIAL, err=ITERATE),
+        query(GUARDED, err=ITERATE),
+        query(GUARDED, err=ITERATE),
         query(FINAL, PORTS),
     )
     first, second, third, fourth = item["dispatch"]
@@ -228,3 +229,41 @@ def test_cli_never_executes_expressions_or_overwrites_a_previous_result(tmp_path
     with pytest.raises(SystemExit):
         experiment.main(["--out", str(target)])
     assert not target.exists()
+
+
+@pytest.mark.parametrize(
+    "unguarded,possible",
+    [
+        (PARTIAL, ["endpoints", "addresses", "nested_ports"]),
+        (PARTIAL.replace(".endpoints[]", ".endpoints[]?"), ["addresses", "nested_ports"]),
+        (PARTIAL.replace("[.addresses[]]", ".addresses"), ["endpoints", "nested_ports"]),
+        (PARTIAL.replace("[.addresses[]]", "[.addresses[]?]"), ["endpoints", "nested_ports"]),
+    ],
+)
+def test_same_error_text_only_proves_recurrence_after_ruling_out_other_required_traversals(unguarded, possible):
+    item = _review(
+        query(BOTH, err=BAD_IP),
+        query(unguarded, err=ITERATE),
+        query(GUARDED, err=ITERATE),
+        query(GUARDED, err=ITERATE),
+    )
+    _, unclear, direct, repeat = item["observations"]
+    assert unclear["possible_sources"] == possible
+    assert unclear["risk_only"] == "port_iteration" and "issue" not in unclear
+    assert direct["issue"] == repeat["issue"] == "port_iteration"
+    _, _, earlier, later = item["dispatch"]
+    assert earlier["ambiguous_prior"] == [2]
+    assert earlier["risks"] == ["port_iteration"] and not earlier["repeated"]
+    assert later["previous_errors"] == [3] and later["repeated"] == ["port_iteration"]
+    assert item["counts"]["ambiguous_issues"] == 1
+    assert item["counts"]["repeated_issues"] == 1
+    assert item["counts"]["matching_issues"] == 2
+
+
+def test_two_ambiguous_replies_cannot_confirm_one_another():
+    item = _review(query(PARTIAL, err=ITERATE), query(PARTIAL, err=ITERATE))
+    step = item["dispatch"][-1]
+    assert step["risks"] and step["ambiguous_prior"] == [1]
+    assert not step["repeated"] and not step["previous_errors"]
+    assert item["same_filter_checks"][0]["ambiguous"]
+    assert not item["same_filter_checks"][0]["matched"]
