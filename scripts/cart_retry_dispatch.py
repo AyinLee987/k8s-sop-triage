@@ -59,14 +59,28 @@ def _step(api, history, cid, args):
     fn = {"name": cart_feedback.TOOL, "arguments": json.dumps(args)}
     request = SimpleNamespace(id=cid, function=SimpleNamespace(**fn))
     span = SimpleNamespace(start_span=lambda **kw: nullcontext(SimpleNamespace(log=lambda **k: None)))
-    call = api.invoke(request, history, trace_span=span)
-    client = deepcopy(call.to_client_dict())
+    returned = api.invoke(request, history, trace_span=span)
+    client = deepcopy(returned.to_client_dict())
+    # Reconstruct the unannotated control from this very call, including
+    # its original clock and status. Never invoke the backend to compare it.
+    tally = getattr(api, "cart_renders", None)
+    call = api.result_type.model_validate(client) if tally is not None else returned
     original = deepcopy(call.to_llm_message())
     trial = cart_feedback.trial({"id": cid, "function": fn}, call, retry=True)
     _require(holmes_io._same_json(history, before))
     _require(holmes_io._same_json(call.to_llm_message(), original))
     _require(holmes_io._same_json(call.to_client_dict(), client))
     _require(cart_feedback.KEY not in json.dumps(client))
+    if tally is not None:
+        expected = trial[1] if trial else original
+        reserved = {"reserved": True}
+        _require(holmes_io._same_json(returned.to_llm_message(), expected))
+        _require(holmes_io._same_json(returned.to_llm_message(supports_vision=False), expected))
+        _require(holmes_io._same_json(returned.to_llm_message(reserved), call.to_llm_message(reserved)))
+        _require(holmes_io._same_json(returned.to_client_dict(), client))
+        tally["checked"] += 1
+        tally["tagged"] += int(bool(trial))
+        tally["refusals"] += int(cid == "repeat")
     if cid == "repeat":
         _require(
             not trial
@@ -170,15 +184,39 @@ def experiment(api, logs):
     }
 
 
+def compare(source):
+    """Install only inside a fresh, isolated dispatcher with synthetic log input."""
+    reference = experiment(upstream.load(source), pinned._load(source))
+    api = upstream.load(source)
+    cart_feedback.check_loaded(api.result_type, api.structured_type)
+    dispatcher = api.invoke.__self__
+    cart_feedback.install(type(dispatcher), api.result_type)
+    api.invoke = dispatcher._invoke_llm_tool_call
+    api.cart_renders = {"checked": 0, "tagged": 0, "refusals": 0}
+    observed = experiment(api, pinned._load(source))
+    _require(holmes_io._same_json(reference, observed))
+    counts = api.cart_renders
+    summary = observed["summary"]
+    _require(counts["checked"] == summary["backend_calls"] + summary["repeats_blocked"])
+    _require(counts["refusals"] == summary["repeats_blocked"])
+    _require(counts["tagged"] == summary["backend_calls"] - 1)  # one session conflict
+    return {**observed, "version": 2, "mode": cart_feedback.MODE, "summary": {**summary, "rendering": counts}}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--adapter", action="store_true", help="compare an isolated opt-in message adapter")
     args = parser.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         parser.error("choose an unused filename")
     try:
-        result = experiment(upstream.load(args.source), pinned._load(args.source))
+        result = (
+            compare(args.source)
+            if args.adapter
+            else experiment(upstream.load(args.source), pinned._load(args.source))
+        )
         with args.out.open("x", encoding="utf8", newline="\n") as stream:
             stream.write(json.dumps(result, indent=2, allow_nan=False) + "\n")
     except Exception:  # noqa: BLE001 - do not emit a tool message or arguments

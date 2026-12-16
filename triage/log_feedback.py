@@ -6,7 +6,7 @@ import hashlib
 from functools import wraps
 from pathlib import Path
 
-from triage import log_arguments, log_precision, tool_evidence
+from triage import feedback_adapter, log_arguments, log_precision, tool_evidence
 from triage.log_precision import HASHES as LOG_HASHES
 
 MODE = log_arguments.HINT_MODE
@@ -110,14 +110,7 @@ def adapt(invoke, result_type):
 
 
 def install(dispatcher, result_type):
-    original = dispatcher._invoke_llm_tool_call
-    if (
-        hasattr(original, "_log_feedback_mode")
-        or hasattr(original, "_endpoint_feedback_mode")
-        or original.__globals__.get("ToolCallResult") is not result_type
-    ):
-        raise ValueError("unexpected dispatcher binding")
-    dispatcher._invoke_llm_tool_call = adapt(original, result_type)
+    feedback_adapter.install(dispatcher, result_type, adapt)
 
 
 def check_loaded(result_type, structured_type):

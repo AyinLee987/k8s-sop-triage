@@ -63,6 +63,16 @@
 
 9 组共到达合成后端 15 次。另做的 6 次同参重复对照均被原调度器拒绝，未进入后端。这些重复对照用于验证调用记录没有被提示污染。实验没有启动集群、执行历史请求、调用模型或注入在线流程。实际补查时输入批次可能变化，需要重新验证来源、时间窗和请求身份。不能把脚本的采纳选择当成模型的采纳率。
 
+## 把提示接到工具消息的生成环节
+
+加 `--adapter` 会在一个独立的锁定版调度器中安装 `cart-rpc-retry-v1`，并另跑一份无适配器的对照。两者都按相同脚本做单次补查实验。[适配器](../triage/cart_feedback.py)自身不发请求。它只改变发给模型的消息头，对工具执行次数和补查决策没有控制权。这个开关只属于离线实验程序。
+
+- 启动前先用合成回复检查序列化。购物车、日志参数和 EndpointSlice 提示[互斥安装](../triage/feedback_adapter.py)。
+- 每次只包装符合条件的返回对象。发出请求、实际参数、客户端结果与消息回显必须一致。校验正文及提示文本的摘要，附带非空元数据、状态不符、含图片、正文变化或现有提示时不加新提示。
+- 用隔离副本生成附加字段。若除该字段外还有变化，或第二次生成时客户端结果发生改变，就使用原消息。客户端记录不能用带提示的消息替换。
+
+对照实验核对了 21 次消息生成。15 次经过合成后端，14 次带提示，1 次因会话冲突放弃。另 6 次重复请求被拒绝，无提示。开关两侧的工具次数、配对和停止位置一致。这里只核对到工具消息生成位置，不能证明模型最终收到、理解或采纳。
+
 ## 复跑
 
 使用 Python 3.11+、Pydantic 2、python-dateutil、[锁定的 Holmes 源码](LOG_ARGUMENTS.md)和完整 FL 学习记录。输出到一个新文件。单元测试只用合成输入。
@@ -71,5 +81,6 @@
 python -B -m scripts.cart_feedback_repro --source $HolmesSource --out .\cart-hints.json
 python -B -m scripts.cart_feedback_repro --source $HolmesSource --retry --out .\cart-hints-retry.json
 python -B -m scripts.cart_retry_dispatch --source $HolmesSource --out .\cart-dispatch.json
-python -m pytest -q tests/test_cart_retry_dispatch.py tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_cart_feedback_retry.py tests/test_endpoint_feedback.py
+python -B -m scripts.cart_retry_dispatch --source $HolmesSource --adapter --out .\cart-adapter.json
+python -m pytest -q tests/test_cart_adapter_guards.py tests/test_cart_retry_dispatch.py tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_cart_feedback_retry.py tests/test_endpoint_feedback.py
 ~~~
