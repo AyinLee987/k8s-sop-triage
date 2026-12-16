@@ -37,6 +37,7 @@ param(
     [switch]$LogFeedback, # pilot/batch: opt in to log query feedback
     [switch]$EndpointFeedback, # pilot/batch: EndpointSlice query hints for V4 Boutique learning only
     [switch]$CoachFeedback, # pilot/batch: verified tool error hints for V4 Boutique learning only
+    [switch]$CoachFeedbackV2, # pilot/batch: also check unquoted query values on V4 Boutique learning runs
     [switch]$CartFeedback, # pilot/batch: cart log hints for V4 Boutique learning only
     [switch]$LogAssertions, # pilot/batch: V4 Boutique learning scenarios only
     [switch]$RouteCounts, # pilot/batch: include counts from the same frontend observation
@@ -72,11 +73,16 @@ if ($SampleSummary -and $Action -notin @('pilot', 'batch')) {
 if ($LogWindowMs -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy)) {
     throw "LogWindowMs requires pilot or batch without AcceptLegacy"
 }
-if ($CoachFeedback -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy -or $LogFeedback -or $EndpointFeedback -or $CartFeedback)) {
-    throw "CoachFeedback requires pilot or batch without AcceptLegacy, LogFeedback, EndpointFeedback or CartFeedback"
+if ($CoachFeedback -and $CoachFeedbackV2) {
+    throw "Choose only one of CoachFeedback and CoachFeedbackV2"
 }
-if ($CoachFeedback -and $Prompt -cnotin @('', 'auto', 'v4')) {
-    throw "CoachFeedback requires the auto or v4 prompt"
+$useToolCoach = $CoachFeedback -or $CoachFeedbackV2
+$coachOption = if ($CoachFeedbackV2) { "CoachFeedbackV2" } else { "CoachFeedback" }
+if ($useToolCoach -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy -or $LogFeedback -or $EndpointFeedback -or $CartFeedback)) {
+    throw "$coachOption requires pilot or batch without AcceptLegacy, LogFeedback, EndpointFeedback or CartFeedback"
+}
+if ($useToolCoach -and $Prompt -cnotin @('', 'auto', 'v4')) {
+    throw "$coachOption requires the auto or v4 prompt"
 }
 if ($CartFeedback -and ($Action -notin @('pilot', 'batch') -or $AcceptLegacy -or $LogFeedback -or $EndpointFeedback)) {
     throw "CartFeedback requires pilot or batch without AcceptLegacy, LogFeedback or EndpointFeedback"
@@ -326,6 +332,7 @@ if ($SlowCheckoutCount) { $runArgs += '--slow-checkout-count' }
 if ($EndpointFeedback) { $runArgs += '--endpoint-feedback' }
 if ($CartFeedback) { $runArgs += '--cart-feedback' }
 if ($CoachFeedback) { $runArgs += '--coach-feedback' }
+if ($CoachFeedbackV2) { $runArgs += '--coach-feedback-v2' }
 $tty = if ($Action -eq 'shell') { @('-it') } else { @() }
 
 # One run at a time on each cluster. Ctrl+C in this window stops the docker client, not the container: the run goes on

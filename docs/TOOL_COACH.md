@@ -230,7 +230,7 @@ python -m pytest -q tests/test_coach_experiment.py tests/test_coach_grading.py t
 
 ~~~powershell
 python -B -m scripts.coach_dispatch --receipts-only --source C:\temp\holmes-source --out ./coach-receipts.json
-python -m pytest -q tests/test_coach_launcher.py tests/test_coach_experiment_cli.py tests/test_coach_dispatch.py tests/test_laptop_samples.py
+python -m pytest -q tests/test_coach_launcher.py tests/test_coach_experiment_cli.py tests/test_coach_dispatch.py tests/test_laptop_samples.py tests/test_laptop_coach_v2.py
 ~~~
 
 原始组与提示组各发出 22 次合成请求。9 份模拟调查中，8 份各有一条提示，1 份为零。核验后两组的工具数据和可用证据完全相同。另有 4 份对照在日志工具声称成功时缺少正文，均未通过整份记录校验。单独验证分派次数时，模拟后端只需确认请求到达，不足以作为完整的排障轨迹。
@@ -241,7 +241,7 @@ python -m pytest -q tests/test_coach_launcher.py tests/test_coach_experiment_cli
 | --- | --- |
 | [单次](../scripts/holmes_pilot.py) | 第一版 `--coach-feedback`，第二版 `--coach-feedback-v2` |
 | [批量](../scripts/holmes_batch.py) | 第一版 `--coach-feedback`，第二版 `--coach-feedback-v2` |
-| [Windows 入口](../scripts/Run-Laptop.ps1)的 pilot 或 batch | `-CoachFeedback` |
+| [Windows 入口](../scripts/Run-Laptop.ps1)的 pilot 或 batch | 第一版 `-CoachFeedback`，第二版 `-CoachFeedbackV2` |
 
 - 单次和批量入口使用完整长选项名，关闭了参数缩写。两版互斥，默认均不开启。第二版在日志、表格和 jq 提示基础上增加查询参数漏引号检查。启动时按选中的版本验证序列化，再安装相同版本。检查失败后不会自动换成另一组。
 - 实验版本由父进程登记。即使未选用纠错提示，收到子进程自行附上的版本、次数或提示标记时也会保留用量并记为失败。这样可以避免对照组意外混入带提示的调查。

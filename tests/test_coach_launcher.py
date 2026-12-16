@@ -175,9 +175,10 @@ def test_laptop_switch_has_one_forwarding_site_and_checks_conflicts_before_setup
     text = path.read_text(encoding="utf8")
     header = text[: text.index("$Repo =")]
     assert "[switch]$CoachFeedback" in header
-    clauses = [line for line in header.splitlines() if line.strip().startswith("if ($CoachFeedback")]
+    assert "$useToolCoach = $CoachFeedback -or $CoachFeedbackV2" in header
+    clauses = [line for line in header.splitlines() if line.strip().startswith("if ($useToolCoach")]
     assert any("$Prompt -cnotin @('', 'auto', 'v4')" in line for line in clauses)
     for option in ("$AcceptLegacy", "$LogFeedback", "$EndpointFeedback", "$CartFeedback"):
         assert any("$Action -notin @('pilot', 'batch')" in line and option in line for line in clauses)
-    assert text.count("--coach-feedback") == 1
+    assert text.count("'--coach-feedback'") == text.count("'--coach-feedback-v2'") == 1
     assert "if ($CoachFeedback) { $runArgs += '--coach-feedback' }" in text
