@@ -130,7 +130,7 @@ def test_record_uses_call_coordinates_and_keeps_nonfrontend_costs(monkeypatch, c
 
 
 def test_do_not_print_arbitrary_parse_errors(monkeypatch, capsys):
-    def broken(*a):
+    def broken(*a, **kwargs):
         raise ValueError("private entry")
 
     monkeypatch.setattr(audit, "evaluate", broken)
