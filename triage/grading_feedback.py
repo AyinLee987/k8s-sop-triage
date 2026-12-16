@@ -56,17 +56,27 @@ def check_plan(plan, rows, known):
                 raise ValueError("invalid feedback index") from exc
 
 
+def verified_assignment(data):
+    """Project one raw archive, never accepting a count reported by the archive itself."""
+    mode = _mode(data)
+    if log_arguments.marked(data) != (mode == LOG):
+        raise ValueError("unmarked log feedback")
+    fields = {mode: data[mode]} if mode else {}
+    for policy in POLICIES:
+        error, count = policy.check(data, data.get(policy.MODE))
+        if error:
+            raise ValueError("unverified feedback answer")
+        if count is not None:
+            fields[policy.COUNT] = count
+    return fields
+
+
 def check_answer(data, row, scenario):
     """Recompute counts at packet creation, before any private metadata is sealed."""
     fields = assignment(row)
-    mode = _mode(row)
-    if _mode(data) != mode or log_arguments.marked(data) != (mode == LOG):
+    if verified_assignment(data) != fields:
         raise ValueError("feedback differs from answer")
-    for policy in POLICIES:
-        error, count = policy.check(data, row.get(policy.MODE))
-        if error or count != row.get(policy.COUNT):
-            raise ValueError("unverified feedback answer or count")
-    if mode in _COUNTS and (
+    if _mode(row) in _COUNTS and (
         scenario.get("pool") != "learn"
         or scenario.get("split") == "holdout"
         or scenario.get("app", "boutique") != "boutique"
@@ -83,13 +93,16 @@ def check_link(row, link):
         raise ValueError("feedback differs from grading key")
 
 
+def version(record):
+    return _MODES.get(_mode(record), NONE)
+
+
 def groups(key):
     """One key per feedback policy, retaining all repeats including unexposed runs."""
     grouped = {}
     for code, link in key.items():
         assignment(link)
-        mode = _mode(link)
-        grouped.setdefault(_MODES.get(mode, NONE), {})[code] = link
+        grouped.setdefault(version(link), {})[code] = link
     return grouped
 
 

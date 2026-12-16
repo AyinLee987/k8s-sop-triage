@@ -14,7 +14,10 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from triage.holmes_io import history, read_response
+from triage import cart_feedback, endpoint_feedback, grading_feedback, log_arguments
+from triage.holmes_io import history, problem, read_response
+
+FEEDBACK = {"cart": cart_feedback.MODE, "endpoint": endpoint_feedback.MODE, "log": log_arguments.HINT_MODE}
 
 DEFAULT = (
     Path(__file__).resolve().parents[1] / "results" / "holmes_batch" / "v4-learn-S0"
@@ -294,14 +297,33 @@ def _totals(rows):
     return totals
 
 
-def analyze(src, horizon=3):
-    runs, rows = {}, []
+def analyze(src, horizon=3, *, feedback=None):
+    """Require a single explicitly selected policy before accumulating any of its tool costs."""
+    if feedback is not None and (not isinstance(feedback, str) or feedback not in FEEDBACK):
+        raise ValueError("unsupported feedback group")
+    expected = FEEDBACK.get(feedback, grading_feedback.NONE)
+    labels = {"feedback_mode": expected} if feedback else {}
+    runs, rows, assignments = {}, [], {}
     usage, skills = Counter(), Counter()
     for path in sources(src):
-        run_usage, events = audit(read_response(path), horizon, shared_skills=skills)
+        data = read_response(path)
+        fields = grading_feedback.verified_assignment(data)
+        if grading_feedback.version(fields) != expected:
+            raise ValueError("feedback group differs from requested cohort")
+        if feedback and (
+            data.get("prompt_version") != "v4"
+            or data.get("usage_incomplete", False) is not False
+            or data.get("record_only")
+            or problem(data)
+        ):
+            raise ValueError("expected a complete V4 experiment answer")
+        run_usage, events = audit(data, horizon, shared_skills=skills)
         usage.update(run_usage)
-        rows.extend({"run": path.stem, **row} for row in events)
+        rows.extend({"run": path.stem, **labels, **row} for row in events)
         runs[path.stem] = {"usage": run_usage, "tools": _totals(events)}
+        if feedback:
+            assignments[path.stem] = fields
+            runs[path.stem]["feedback"] = {"mode": expected, **grading_feedback.exposure({path.stem: fields})}
     tools = {
         name: _totals([r for r in rows if r["tool"] == name])
         for name in sorted({r["tool"] for r in rows})
@@ -315,6 +337,8 @@ def analyze(src, horizon=3):
         "skill_bodies": {"total": skills.total(), "distinct": len(skills)},
         "by_run": runs,
     }
+    if feedback:
+        summary["feedback"] = {"mode": expected, **grading_feedback.exposure(assignments)}
     return summary, rows
 
 
@@ -328,6 +352,11 @@ def markdown(report, rows):
         "| 范围 | 输入 | 缓存命中（输入子集） | 未命中输入 | 输出 | 合计 |",
         "|---|---:|---:|---:|---:|---:|",
     ]
+    if group := report.get("feedback"):
+        note = f"工具提示实验 `{group['mode']}`。"
+        if "verified_hints" in group:
+            note += f"{group['runs_with_hints']} 份调查中共核实 {group['verified_hints']} 条提示。"
+        lines[2:2] = [note + "按启用的模式统计，包含未触发提示的调查。仅核对所选文件。", ""]
     for title, prefix in (("完整运行累计", ""), ("每条轨迹最后一次调用之和", "last_")):
         prompt, cached, completion, _, total = (u[prefix + k] for k in FIELDS)
         lines.append(
@@ -416,6 +445,10 @@ def main(argv=None):
     )
     cli.add_argument("--out", type=Path, required=True, help="new directory")
     cli.add_argument(
+        "--feedback", choices=tuple(FEEDBACK),
+        help="analyze only a matching V4 tool feedback experiment (default: no feedback)",
+    )
+    cli.add_argument(
         "--horizon",
         type=int,
         default=3,
@@ -423,7 +456,7 @@ def main(argv=None):
     )
     args = cli.parse_args(argv)
     try:
-        report, rows = analyze(args.source, args.horizon)
+        report, rows = analyze(args.source, args.horizon, feedback=args.feedback)
         args.out.mkdir(parents=True, exist_ok=False)
         (args.out / "summary.json").write_text(
             json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n"
@@ -448,12 +481,13 @@ def main(argv=None):
     ) as exc:
         cli.exit(
             2,
-            f"Cannot audit this cohort ({type(exc).__name__}). Check input and use a new output directory.\n",
+            f"Cannot audit this cohort ({type(exc).__name__}). Check input, feedback group and output directory.\n",
         )
     print(
         json.dumps(
             {
                 "runs": report["runs"],
+                **({"feedback": report["feedback"]} if "feedback" in report else {}),
                 "usage": report["usage"],
                 "all_tools": report["all_tools"],
             }
