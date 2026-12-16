@@ -12,7 +12,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import trajectory_cost
-from triage import grading_feedback, holmes_io, service_requirements
+from triage import grading_feedback, holmes_io, service_preview, service_requirements
 
 _LABELS = {
     "matched": "两侧可核对",
@@ -82,13 +82,48 @@ def render(result):
     return "\n".join(lines)
 
 
+def preview_text(run, item):
+    lines = [
+        f"{run} #{item['call']} · {item['service']} · 截至第 {item['through']} 轮 · {_LABELS[item['need']]}",
+        "以下是限定单一服务的新查询草稿。未发送请求，也未替换原来的查询。",
+    ]
+    if item["basis"]:
+        lines.append("已核对的 Service 回包 " + "、".join(f"#{n}" for n in item["basis"]))
+    if item["selector"] in ("different", "conflict"):
+        lines.append("选择器另有差异或冲突，请核查实际选中的应用。")
+    if not item["drafts"]:
+        lines.append("不生成字段补查草稿。")
+    for draft in item["drafts"]:
+        lines.append(json.dumps(draft, ensure_ascii=False, indent=2))
+    return "\n".join(lines)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--run", choices=[Path(p).stem for p in trajectory_cost.FILES])
     parser.add_argument("--json", action="store_true", help="include checkpoints for each Service on each page")
+    parser.add_argument(
+        "--preview", action="store_true", help="preview new read-only requests for one selected Service"
+    )
+    parser.add_argument("--call", type=int, help="one-based archive number of an EndpointSlice response")
+    parser.add_argument("--service", help="exact Service name on the selected page")
+    parser.add_argument("--through", type=int, help="use evidence visible through this assistant turn")
     args = parser.parse_args(argv)
+    if args.preview:
+        if not args.run or args.call is None or not args.service:
+            parser.error("--preview requires --run, --call and --service")
+    elif any(value is not None for value in (args.call, args.service, args.through)):
+        parser.error("--call, --service and --through require --preview")
     try:
         data = collect(args.run)
+        if args.preview:
+            item = service_preview._select(data["runs"][args.run], args.call, args.service, args.through)
+            print(
+                json.dumps({"run": args.run, **item}, sort_keys=True)
+                if args.json
+                else preview_text(args.run, item)
+            )
+            return
         print(json.dumps(data, sort_keys=True, allow_nan=False) if args.json else render(data))
     except (
         ValueError,
@@ -100,6 +135,8 @@ def main(argv=None):
         RecursionError,
         OverflowError,
     ):
+        if args.preview:
+            parser.exit(2, "Cannot verify that Service on the selected page and turn.\n")
         parser.exit(2, "Cannot verify all selected original records.\n")
 
 
