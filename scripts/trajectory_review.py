@@ -58,6 +58,7 @@ _NOTE_HEADERS = {
     "timing": ("失败请求是否影响下单延迟", "按请求核对耗时，建议措辞只供审阅，原始报告和评分保持不变。"),
     "population": ("日志与监控是否覆盖同一批请求", "累计去重并保守估算，扩大查询范围本身不算诊断错误。"),
     "cross": ("慢请求与下单的交叉核对", "按本次采集的私有统计核对全称判断，未改写诊断。"),
+    "window": ("监控起点前的耗时", "私有汇总，仅按两种时钟假设复核已计入的请求。未改变原样本或评分。"),
     "sample": ("监控样本与可见日志逐笔核对", "仅使用本次排查最终采集的数据，不增加查询，不保存请求标识。"),
     "catalog": ("商品推荐调用关系核对", "以下为本地源码对照。未改写原报告或历史评分。"),
     "recommendation": ("推荐列表与页面完成之间的等待", "按页核对可能的等待区间。含缺失和时钟偏差假设，不自动修改归因或判分。"),
@@ -135,6 +136,10 @@ def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=No
         if conflict:
             sections.append("本次采集核对未通过，暂停依据初始统计判断或修订下单结论。\n")
         elif "matrix" in result:
+            from triage import window_note
+
+            timed = sample_match.window_report(raw, result, sample=sample, directory=sample_dir)
+            add("window", timed, window_note.markdown)
             matrix = result["matrix"]
             cross = checkout_cross.inspect(raw, trace, matrix)
             add("cross", cross, checkout_cross.markdown)

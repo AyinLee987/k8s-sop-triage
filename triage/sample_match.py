@@ -16,6 +16,8 @@ from triage import (
     sample_proof,
     symptom_scope,
     traffic_scope,
+    window_exposure,
+    window_note,
 )
 from triage.frontend_failures import visible_log_pages
 from triage.holmes_io import history_conflict, read_response
@@ -27,11 +29,15 @@ from triage.trajectory import observation_events
 class Sample:
     """Opaque single-investigation index. No persistent or cross-run request identifiers."""
 
-    __slots__ = ("_key", "_matrix", "_rows", "_stats")
+    __slots__ = ("_key", "_matrix", "_rows", "_stats", "_window")
 
     def __init__(self, stats, rows, body):
         self._stats = digest(stats)
         self._matrix = checkout_cross.count(rows)
+        try:
+            self._window = window_exposure.capture(stats, rows, body)
+        except Exception:  # noqa: BLE001 - optional timing must not prevent request matching
+            self._window = None
         self._key = secrets.token_bytes(32)
         self._rows = {}
         # Historical monitors ignored method and exact end time in deduplication.
@@ -294,8 +300,20 @@ def _valid_subset(subset, matrix, seen, matched, total):
     )
 
 
+def window_report(record, view, *, sample=None, directory=None):
+    """Derive a separate private timing note only after the ordinary sample checks."""
+    if "matrix" not in view or view.get("record_digest") != digest(record):
+        return None
+    stats = record.get("observed", record.get("before"))
+    if directory is not None:
+        return window_note.restore(Path(directory) / digest(record), stats, view)
+    if not isinstance(sample, Sample) or not sample.matches(stats):
+        return None
+    return window_note.bind(stats, view, sample._window)
+
+
 def publish(directory, record, sample):
-    """Write a local pair of aggregate files, named by the complete original response."""
+    """Write private aggregates together under the digest of the original response."""
     view = diagnose(record, sample)
     if "matrix" not in view:
         raise ValueError("sample comparison unavailable")
@@ -307,6 +325,10 @@ def publish(directory, record, sample):
         stage.mkdir()
         (stage / "sample.json").write_text(json.dumps(view, indent=2) + "\n", encoding="utf8", newline="\n")
         (stage / "sample.md").write_text(markdown(view), encoding="utf8", newline="\n")
+        timed = window_report(record, view, sample=sample)
+        if timed is not None:
+            (stage / "window.json").write_text(json.dumps(timed, indent=2) + "\n", encoding="utf8", newline="\n")
+            (stage / "window.md").write_text(window_note.markdown(timed), encoding="utf8", newline="\n")
         try:
             if dest.exists() or dest.is_symlink():
                 raise FileExistsError("sample report already exists")
@@ -318,6 +340,12 @@ def publish(directory, record, sample):
                 collision = root / (dest.name + ".ambiguous")
                 try:
                     collision.mkdir()
+                except FileExistsError:
+                    pass
+            elif dest.is_dir() and not dest.is_symlink() and window_note.collision(dest, timed):
+                # Same parent report, different clocks. Keep the original matching evidence.
+                try:
+                    window_note.ambiguous(dest).mkdir()
                 except FileExistsError:
                     pass
             raise
