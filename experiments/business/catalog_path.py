@@ -55,11 +55,17 @@ def _run_fixture(source: Path, name: str):
             "TestCartBoundary": "cart_boundary_test.go",
             "TestCartQuote": "cart_quote_test.go",
             "TestCartQuoteRoute": "cart_quote_test.go",
+            "TestCartConnectionRoute": "cart_connection_test.go",
             "TestCartChallenges": "cart_boundary_test.go",
         }[name]
         test = Path(__file__).resolve().with_name("overlay") / filename
         overlay = root / "overlay.json"
-        overlay.write_text(json.dumps({"Replace": {str(frontend / test.name): str(test)}}), encoding="utf-8")
+        files = [test]
+        if name == "TestCartConnectionRoute":
+            files.append(test.with_name("cart_quote_test.go"))
+        overlay.write_text(
+            json.dumps({"Replace": {str(frontend / f.name): str(f) for f in files}}), encoding="utf-8"
+        )
         allowed = {
             "PATH",
             "SYSTEMROOT",
