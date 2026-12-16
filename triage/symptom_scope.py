@@ -5,8 +5,9 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 
-from triage import traffic_scope
-from triage.frontend_failures import burst_phrase, mentions_failure
+from triage import latency_context, traffic_scope
+from triage.boutique import SERVICES
+from triage.frontend_failures import _failure_groups, burst_phrase, mentions_failure
 from triage.holmes_io import history
 from triage.trajectory import object_services, parse_report
 
@@ -65,7 +66,33 @@ def initial_inputs(record):
         yield _user_lines(record)
 
 
+# Only accept a complete complaint. An arbitrary suffix can introduce an
+# additional failure or withdraw the initial statement. Known rollout guesses
+# are permitted as ticket context, never as observations or causal evidence.
+_SLOW = re.compile(
+    r"(?:商城页面明显变慢了，但没有报错；Pod 看起来都是正常的。"
+    r"|(?:商城)?(?:页面|下单|浏览|购物车|支付|结账)(?:明显)?(?:变慢了?|很慢|要?等很久)[，,；;]\s*(?:但|也)?没有报错[。.]?"
+    r"|商城时快时慢：大部分请求正常，偶尔有页面要等很久，没有报错。"
+    r"|有用户反馈下单要等很久才成功，浏览商品和购物车基本正常；没有报错。"
+    r"|有用户反馈商城变慢了，下单尤其慢；没有报错。)"
+    r"(?:这个情况大概从十几分钟前开始。)?"
+    r"(?:（(?:有同事说 (?P<released>[a-z0-9-]+) 刚发过版，可能是新版本有问题"
+    r"|有人怀疑是 (?P<suspect>[a-z0-9-]+) 刚上的新版本"
+    r"|网络组说这两天机房交换机在割接，可能是网络抖动)。）)?"
+)
+
+
 def _slow_complaint(record):
+    # Later instructions or a second user message may withdraw the complaint.
+    # The counts in the original summary can still be displayed separately.
+    roles = [m.get("role") if isinstance(m, dict) else None for m in history(record) or []]
+    if roles.count("user") != 1:
+        return False
+    user = roles.index("user")
+    if any(r not in ("system", "developer") for r in roles[:user]) or any(
+        r not in ("assistant", "tool") for r in roles[user + 1 :]
+    ):
+        return False
     lines = [line.strip() for line in _user_lines(record) if line.strip()]
     if sum(line.count("用户反馈：") for line in lines) != 1:
         return False
@@ -74,17 +101,11 @@ def _slow_complaint(record):
     # A continuation can introduce an additional failure even after "没有报错".
     if index + 1 >= len(lines) or not lines[index + 1].startswith(MARKER):
         return False
-    text = lines[index].split("用户反馈：", 1)[1]
-    return (
-        text.count("没有报错") == 1
-        and re.search(r"(?:^|但|也|[，,。；; ])没有报错", text) is not None
-        and any(k in text for k in ("变慢", "很慢", "等很久"))
-        and not re.search(
-            r"失败|无法|超时|报错|错误|拒付|拒收|被拒|不成功|付不了|下不了|5[0-9][0-9]|"
-            r"(?:不|未|没有|没|并非)(?:会|再|明显)?(?:变慢|很慢|等很久)",
-            text.replace("没有报错", ""),
-        )
-    )
+    prefix, _, text = lines[index].partition("用户反馈：")
+    if prefix not in ("", "命名空间 boutique 里出了问题。"):
+        return False
+    match = _SLOW.fullmatch(text.strip())
+    return bool(match and all(name in SERVICES for name in match.groups() if name is not None))
 
 
 def match_summary(line):
@@ -183,13 +204,6 @@ def _classify(item, stats, observations):
     statement = text[: zero.start()].strip()
     if not re.match(r"^(?:仅|只)?(?:解释|说明)", statement):
         return None
-    # A different mechanism for an acknowledged symptom is fine. An alternative
-    # explicitly tying that symptom to the target latency is not.
-    if re.search(
-        r"(?:导致|加剧|影响|贡献).{0,8}(?:用户|主诉|下单|页面)(?:延迟|耗时|变慢)",
-        str(item.get("alternatives")),
-    ):
-        return None
     attribution = cause + " " + text
     if (
         stats["http_5xx"] == stats["failed"] == stats["card_refusals"] == 1
@@ -245,11 +259,27 @@ def inspect(record, trace, observations):
         c.get("role") == "primary" and c["object"].strip() for c in answer["root_causes"]
     ):
         return result
-    for i, item in enumerate(answer["root_causes"]):
-        if ev := _classify(item, stats, observations):
-            result["separate"].append({"claim": f"root_causes.{i}", **ev})
-    if len(result["separate"]) > 1:
-        result["separate"] = []  # More than one claim for a single eligible event.
+    candidates = [
+        (i, item, ev)
+        for i, item in enumerate(answer["root_causes"])
+        if (ev := _classify(item, stats, observations))
+    ]
+    # Count candidates before checking conflicts. Otherwise a contradictory
+    # second account can make the surviving attribution appear unique.
+    if len(candidates) != 1:
+        return result
+    i, item, ev = candidates[0]
+    # The public observation does not contain the HTTP method. Resolve it
+    # in the same visible evidence, without adding request IDs to the output.
+    method = None
+    if "tool_calls" in record:
+        methods = [g.method for g in _failure_groups(record, trace["events"]) if g.fact == ev]
+        if len(methods) != 1:
+            return result
+        method = methods[0]
+    rest = {**item, "explains": ZERO.sub("", item["explains"])}
+    if not latency_context.ambiguous(rest, method, ev["path"]):
+        result["separate"].append({"claim": f"root_causes.{i}", **ev})
     return result
 
 
