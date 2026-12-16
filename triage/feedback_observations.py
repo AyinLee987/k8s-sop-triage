@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from triage import remediate
+from triage import feedback_observation_bounds, remediate
 from triage.feedback_pairs import transitions
 
 _CELLS = {
@@ -48,6 +48,10 @@ def _measure(pairs, visibility, events, field):
         cells[_CELLS[left, right]].append(pair)
     return {
         "available": transitions(available),
+        "rematching": feedback_observation_bounds.bounds(
+            (sid, group, left, right, events[p.left]["pass"], events[p.right]["pass"])
+            for p, (sid, group, left, right) in zip(pairs, available, strict=True)
+        ),
         "by_availability": {name: _outcomes(group, events) for name, group in cells.items()},
     }
 

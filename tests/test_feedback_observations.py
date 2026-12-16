@@ -83,9 +83,19 @@ def test_discordant_exposure_can_reverse_the_direction_but_never_changes_the_mai
         "right": {"usable": 3, "empty": 1, "invalid_request_complete": 1, "inconsistent_frontend_window": 1},
     }
     assert view["route_counts"] is None
+    assert view["summary"]["rematching"] == {
+        "both_min": 0,
+        "both_max": 3,
+        "observed_both": 2,
+        "net_min": -1,
+        "net_max": 1,
+    }
     for field, both in (("summary", 2), ("checkout_p50", 1)):
         counts = view[field]["available"]
         groups = view[field]["by_availability"]
+        limits = view[field]["rematching"]
+        assert limits["both_min"] <= limits["observed_both"] == both <= limits["both_max"]
+        assert limits["net_min"] <= groups["both"]["pass"]["net"] <= limits["net_max"]
         assert counts["both"] == both and counts["left_only"] == counts["right_only"] == 1
         assert counts["neither"] == 4 - both
         assert groups["both"]["questions"] == 1 and groups["both"]["pass"]["net"] == -1
@@ -118,6 +128,7 @@ def test_no_eligible_pair_is_distinct_from_unbound_input(lab, bind, capsys):
     if bind:
         view = compare.analyze(path, observation_sensitivity=True)["observations"]
         for field in ("summary", "checkout_p50"):
+            assert view[field]["rematching"]["net_min"] is view[field]["rematching"]["net_max"] is None
             assert view[field]["by_availability"]["both"] is None
             assert view[field]["by_availability"]["neither"]["pairs"] == 1
     else:
