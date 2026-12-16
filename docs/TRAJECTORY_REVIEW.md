@@ -56,6 +56,8 @@ python -B -I -S scripts/trajectory_review.py results/holmes_batch/v4-learn-S0 --
 
 ### 同样的复核量能覆盖几份未通过记录
 
+若要看最终答卷的得失，可查看[条件追加调查的离线回放](REVIEW_RETRY.md)。该对照把追加调查和最终选答分开，保留原有的盲评成绩和每份调查的实际 token。
+
 运行 `python -B -I -S scripts/review_queue_audit.py`。程序先冻结 24 份学习记录的入选结果，再读取原盲评，按题号、重复号、批次和答卷路径核对，另核对每份原答与批次的总 token 数。不输出逐题标签。
 
 | 分组 | 调查数 | 未通过 | 通过 | 原调查总 token |
