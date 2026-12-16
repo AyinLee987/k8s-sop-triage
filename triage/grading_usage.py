@@ -103,3 +103,44 @@ def snapshot(folder, rows, config):
         return {key: _job(row, grouped[key]) for key, row in by_job.items()}
     except (KeyError, TypeError, IndexError, AttributeError, SystemExit, OSError, RecursionError) as error:
         raise ValueError("cannot verify dispatch receipts") from error
+
+
+def _aggregate(grades, codes, attempts, final):
+    """A subtotal of known counters cannot substitute for complete usage."""
+    records = [attempts[code] for code in codes]
+    totals = [final[code] for code in codes]
+    passes = sum(grades[code]["pass"] for code in codes)
+    counts = {
+        field: sum(r[field] for r in records)
+        for field in ("attempts", "failed", "reserved", "missing", "partial")
+    }
+    known = [r["known_tokens"] for r in records if r["known_tokens"] is not None]
+    complete = None if counts["missing"] or counts["partial"] else sum(known)
+    return {
+        "runs": len(records),
+        "passes": passes,
+        "jobs_retried": sum(r["attempts"] > 1 for r in records),
+        **counts,
+        "known_tokens": sum(known) if known else None,
+        "final_tokens": None if None in totals else sum(totals),
+        "complete_tokens": complete,
+        "tokens_per_pass": complete / passes if passes and complete is not None else None,
+    }
+
+
+def report(grades, groups, batches):
+    """Use already checked snapshots. Never combine a dispatch with its own final row twice."""
+    attempts, final, tickets = {}, {}, set()
+    for batch in batches.values():
+        if batch.attempts is None:
+            raise ValueError("all batches need a grading packet created with --bind-usage")
+        if tickets.intersection(batch.config["tickets"]):
+            raise ValueError("dispatch reused across batches")
+        tickets.update(batch.config["tickets"])
+        attempts.update(batch.attempts)
+        final.update(batch.tokens)
+    return {
+        "version": 1,
+        "source": "registered_dispatches",
+        "groups": {name: _aggregate(grades, group, attempts, final) for name, group in groups.items()},
+    }

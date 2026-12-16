@@ -32,7 +32,7 @@ def lab(packet_lab, monkeypatch):
     return packet_lab
 
 
-def publish(root, tag, mode, *, repeats=1, plan=None, row=None, omit=(), expose=False, sid="Q"):
+def publish(root, tag, mode, *, repeats=1, plan=None, row=None, omit=(), expose=False, sid="Q", prior=None):
     """Seal even inconsistent inputs through real reservations, publications and receipts."""
     folder = root / "results/holmes_batch" / tag
     settings = {
@@ -56,9 +56,11 @@ def publish(root, tag, mode, *, repeats=1, plan=None, row=None, omit=(), expose=
     for name in omit:
         settings.pop(name)
     jobs = {(sid, i) for i in range(1, repeats + 1)}
+    prior = prior or {}
     journal = Journal(folder)
     with journal.exclusive(1):
-        journal.configure(settings, [], repeats, planned_repeats=repeats)
+        limit = repeats + sum(map(len, prior.values()))
+        journal.configure(settings, [], limit, planned_repeats=repeats)
         rows = []
         for job in sorted(jobs):
             rep = job[1]
@@ -105,7 +107,18 @@ def publish(root, tag, mode, *, repeats=1, plan=None, row=None, omit=(), expose=
                     answer[field] = item[field]
                 else:
                     answer.pop(field, None)
-            item["dispatch"] = ticket = journal.reserve(job, item["cluster"], False)
+            for n, amount in enumerate(prior.get(rep, ())):
+                ticket = journal.reserve(job, item["cluster"], retry=n > 0)
+                if amount != "interrupted":
+                    failure = {
+                        "scenario": sid,
+                        "repeat": rep,
+                        "exit": 1,
+                        "error": "pilot_exit",
+                        "total_tokens": amount,
+                    }
+                    journal.finish(ticket, failure)
+            item["dispatch"] = ticket = journal.reserve(job, item["cluster"], retry=bool(prior.get(rep)))
             attempt = journal.directory / "attempts" / ticket / name
             packets.write(attempt, answer)
             item["answer_sha256"] = sha256(attempt.read_bytes()).hexdigest()

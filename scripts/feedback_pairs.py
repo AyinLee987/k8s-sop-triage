@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import compare_grades
-from triage import grading_feedback
+from triage import grading_feedback, grading_usage
 from triage.feedback_pair_inputs import matched
 from triage.feedback_pairs import transitions
 from triage.grading import cause_credit, question
@@ -43,6 +43,23 @@ def _arm(grades, group):
     }
 
 
+def _paired_usage(grades, groups, batches, pairs):
+    usage = grading_usage.report(grades, groups, batches)
+    retried = {
+        code for batch in batches.values() for code, record in batch.attempts.items() if record["attempts"] > 1
+    }
+    usage["retry_pairs"] = transitions(
+        [(p.sid, p.condition, p.left in retried, p.right in retried) for p in pairs]
+    )
+    single = [
+        (p.sid, p.condition, grades[p.left]["pass"], grades[p.right]["pass"])
+        for p in pairs
+        if p.left not in retried and p.right not in retried
+    ]
+    usage["pass_without_retries"] = transitions(single) if single else None
+    return usage
+
+
 def analyze(path):
     grades, key = compare_grades.load(path)
     batches = compare_grades.checked_batches(key)
@@ -50,7 +67,7 @@ def analyze(path):
     groups = grading_feedback.groups(key)
     events = {code: _events(grade, key[code]) for code, grade in grades.items()}
     blocks = Counter((p.sid, p.condition) for p in pairs)
-    return {
+    report = {
         "version": 1,
         "design": "separate_runs_matched_by_registered_slot",
         "left": left,
@@ -67,6 +84,9 @@ def analyze(path):
             for field in events[pairs[0].left]
         },
     }
+    if any(batch.attempts is not None for batch in batches.values()):
+        report["usage"] = _paired_usage(grades, groups, batches, pairs)
+    return report
 
 
 def main(argv=None):

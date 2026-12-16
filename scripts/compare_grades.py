@@ -429,16 +429,27 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Check and summarize one or two complete V4 grade files.")
     parser.add_argument("first", type=Path)
     parser.add_argument("second", type=Path, nargs="?")
-    parser.add_argument(
+    reports = parser.add_mutually_exclusive_group()
+    reports.add_argument(
+        "--usage-only", action="store_true",
+        help="Summarize registered dispatches from one packet created with --bind-usage.",
+    )
+    reports.add_argument(
         "--bounds-only", action="store_true",
         help="Report aggregate pass and mechanism bounds for one grader as JSON, without identities or tokens.",
     )
     args = parser.parse_args(argv)
+    if args.usage_only and args.second:
+        parser.error("usage requires one grade file at a time")
     if args.bounds_only and args.second:
         parser.error("bounds require one grade file at a time")
     try:
         a, key = load(args.first)
         groups = grading_feedback.groups(key)
+        if args.usage_only:
+            report = grading_usage.report(a, groups, checked_batches(key))
+            print(json.dumps(report, sort_keys=True, allow_nan=False))
+            return
         if args.second:
             b, other = load(args.second)
             if key != other:
