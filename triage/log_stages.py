@@ -9,7 +9,6 @@ from triage.holmes_io import history
 from triage.log_preview import split_output
 from triage.log_time import timestamp_ns as _ns
 from triage.tool_evidence import result_problem, status_ok, unpack
-from triage.trajectory import observation_events
 
 _BAR = "=" * 80
 _FIELDS = {"namespace", "pod_name", "filter", "exclude_filter", "start_time", "end_time", "limit"}
@@ -219,6 +218,25 @@ def parse_page(params, text):
         return None
 
 
+def reopen_problem(params, body):
+    """Check a linked, unfiltered application query before withdrawing an exclusion.
+
+    The caller checks the container selection, relative start, open end and
+    envelope first. Recreate only the optional defaults of this read-only query.
+    """
+    scope = {field: params.get(field) for field in _FIELDS}
+    if not _scope(scope):
+        return "empty_page"
+    # Older captures can represent an explicit empty result with this exact
+    # sentinel. Other free text, a blank body or a partial footer is ambiguous.
+    if body == "No logs":
+        return None
+    page = parse_page(scope, body)
+    if not page:
+        return "empty_page"
+    return "multiple_containers" if page["multiple_containers"] else None
+
+
 def _visible(content, params, cid):
     """Keep the echoes distinct from the actual query metadata."""
     if not isinstance(content, str) or len(content) > 65536:
@@ -228,6 +246,8 @@ def _visible(content, params, cid):
 
 
 def inspect(record, trace):
+    from triage.trajectory import observation_events
+
     if not any(e["tool"] == _TOOL and e["status"] == "no_data" for e in trace["events"]):
         return None
     requests = {}

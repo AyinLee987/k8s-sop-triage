@@ -12,7 +12,7 @@ import json
 import re
 from collections import Counter, defaultdict
 
-from triage import confidence, tool_evidence
+from triage import confidence, log_stages, tool_evidence
 from triage.boutique import MECHANISMS, SERVICES
 from triage.frontend_failures import evidence as frontend_evidence
 from triage.holmes_io import (
@@ -230,7 +230,8 @@ def _busy_sidecar(params, lines, footer):
                 return False
         allowed = {f"- {key}: {value}" for key, value in labels.items()}
         if any(
-            line not in allowed and re.match(r"^\s*[-*]?\s*(?:pods?|namespaces?|containers?|log\s*source)\b", line, re.I)
+            line not in allowed
+            and re.match(r"^\s*[-*]?\s*(?:pods?|namespaces?|containers?|log\s*source)\b", line, re.IGNORECASE)
             for line in footer.splitlines()
         ):
             return False
@@ -379,9 +380,10 @@ def _normalize(record, pod_ids, log_args, coverage, *, conflicts=None):
             and tool in ("fetch_pod_logs", "boutique_pod_metrics")
             and event["status"] in ("success", "no_data")
         ):
-            problem = tool_evidence.problem(
-                call, params, msg, _log_body(msg["content"]), compare_archive=True
-            )
+            body = _log_body(msg["content"])
+            problem = tool_evidence.problem(call, params, msg, body, compare_archive=True)
+            if not problem and params is not None and _reopen_request(event, params):
+                problem = log_stages.reopen_problem(params, body)
             if problem or params is None:
                 conflicts[index] = problem or "arguments"
         if (
@@ -573,6 +575,22 @@ def _current_app(params):
     )
 
 
+def _reopen_request(event, params):
+    """Candidate request only. The corresponding visible reply must pass separately."""
+    return (
+        event["tool"] == "fetch_pod_logs"
+        and event["status"] == "no_data"
+        and event["boutique"]
+        and not event["filtered"]
+        and event["open_end"]
+        and bool(event["start_s"])
+        and _current_app(params)
+        and all(
+            params.get(k) is None or params[k] is False for k in ("previous", "previous_logs", "all_containers")
+        )
+    )
+
+
 def _sidecar_scope(metrics, queries, pod_ids, obj, service):
     """Restrict edits to one stable Pod, with an immediate follow-up to the latest visible sample."""
     named = re.fullmatch(
@@ -732,8 +750,7 @@ def review(record):
                     ):
                         attempts = [
                             e for e in q
-                            if e["status"] == "no_data" and not e["filtered"] and e["open_end"] and e["start_s"]
-                            and e.get("target") and _current_app(log_args[e["call"]])
+                            if e.get("target") and _reopen_request(e, log_args[e["call"]])
                         ]
                         relevant = any(svc in g["possible_dependencies"] for g in gaps)
                         unsupported = (

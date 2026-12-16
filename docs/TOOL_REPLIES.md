@@ -16,6 +16,7 @@
 
 - 先从请求、外层回包和归档工具记录核对编号及名称，再检查可见正文开头的 Holmes 元数据。出现参数回显时要与请求相符。保留旧版无元数据的纯正文，缺少内层标识时无法排除正文被串换。
 - 同时核对调用记录、工具消息、归档结果三处的错误、返回码及状态。外层允许省略状态。若有明确状态，必须与用于判断的结果一致。出现非零返回码、布尔值冒充数值、不同 Pod 或命名空间，都不能直接授权相关修订。边车忙的日志还会核对行内明确给出的来源和页脚，避免把主容器计入。
+- 如果用两次以上未过滤的空结果撤销某个服务的排除理由，请求须限定到默认或应用容器。对于带页脚的回包，重新核对 Pod、命名空间、来源、时间范围、计数和空结果标记。未知正文、空字符串、截断页脚都不能授权。多容器页只能用于汇总。旧记录仅兼容正文恰为 `No logs` 的明确空结果，缺少页脚的旧格式无法单独证实来源。这项复核不会自动发布修订。
 - 已知序列化差异只对指定工具生效。例如某些 Kubernetes 查询会省略可选空选择器，日志工具可能补入值为 null 的 `exclude_filter`。不会将字符串 `"null"` 当成空值。
 - 归档正文只供事后比对。遇到可见正文与存档不符时，暂停相应限流或排除项修订。成功页面和空页面的可见计数仍按原查询展示规则检查，归档中额外的内容不能补充给模型。不同粒度的判断可以各自弃权。
 - 该检查关注证据来源、编号和可见轮次。工具查询本身是否有效、结果是否足以说明业务原因仍需另查。外层 `success` 只代表工具记录的状态。
@@ -23,7 +24,7 @@
 ## 可重复的对照
 
 ~~~powershell
-python -m pytest tests/test_delayed_control.py tests/test_tool_evidence_controls.py tests/test_reply_review.py
+python -m pytest tests/test_delayed_control.py tests/test_tool_evidence_controls.py tests/test_reply_review.py tests/test_reopen_pages.py
 python -I -S scripts/reply_evidence_repro.py --out "$env:TEMP/reply-evidence.json"
 ~~~
 
