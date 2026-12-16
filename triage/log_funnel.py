@@ -9,15 +9,18 @@ from __future__ import annotations
 import re
 
 from triage.log_pages import (
+    _counts,
     _time_bounds,
     archived_output,
     reviewed_events,
     validated_pages,
 )
-from triage.log_stages import _COUNT, _FIELDS, _count
+from triage.log_preview import split_output
+from triage.log_stages import _COUNT, _FIELDS, _count, _scope
 from triage.log_time import timestamp_ns
 
 _BAR = "=" * 80
+_MULTI = "- Container(s): Multiple containers"
 _HINTS = [
     "⚠️  Hit display limit! Suggestions:",
     "  - Add exclude_filter to remove noise: exclude_filter='<pattern1>|<pattern2>|<pattern3>'",
@@ -106,6 +109,45 @@ def _matched(params, footer, counts):
     if list(cursor) != (_HINTS + [_BAR] if omitted else [_BAR]):
         return None
     return matched
+
+
+def visible_totals(params, text) -> dict | None:
+    """Count a linked, nonempty reply. These totals do not establish full time or container coverage."""
+    if not _scope(params) or not isinstance(text, str):
+        return None
+    # The message envelope can leave a newline before the first actual log line.
+    body, footer = split_output(text.replace("\r\n", "\n").lstrip("\n"))
+    if not body.strip() or not footer or len(footer) > 65536:
+        return None
+    lines = [line for line in footer.split("\n") if line]
+    multi = _MULTI in lines
+    if multi:
+        # Only a page-wide count may use the aggregate marker. The normal
+        # validators still check every surrounding field in its original order.
+        index = lines.index(_MULTI)
+        if (
+            lines.count(_MULTI) != 1
+            or index not in (10, 11)
+            or not lines[index - 1].startswith(("- Log time range: ", "  Started: "))
+            or index + 1 >= len(lines)
+            or not lines[index + 1].startswith("Total logs found before filtering: ")
+        ):
+            return None
+        del lines[index]
+        footer = "\n".join(lines)
+    try:
+        counts = _counts(params, body, footer)
+        if not counts or _matched(params, footer, counts) is None:
+            return None
+    except (ValueError, StopIteration):
+        return None
+    total, shown, available, _ = counts
+    return {
+        "total": total,
+        "shown": shown,
+        "available": available,
+        "multiple_containers": multi,
+    }
 
 
 def pages(raw, trace) -> list[dict]:

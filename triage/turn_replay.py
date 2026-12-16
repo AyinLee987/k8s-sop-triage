@@ -101,6 +101,11 @@ def _response(event, params, message, name, mode):
     state, body = visible_body(params, message, name, replay_mode=mode)
     if body is not None:
         _numbers(event, params, body)
+        if "log_plan" in event and "empty" not in event:
+            from triage import log_retry
+
+            if summary := log_retry.reply(params, message, body):
+                event["log_reply"] = summary
     return state
 
 
@@ -123,6 +128,11 @@ def _events(raw, trace):
         _require(cid not in slots)
         slots[cid] = index, _name(call["tool_name"])
 
+    log_plans = {}
+    if any(name == "fetch_pod_logs" for _, name in slots.values()):
+        from triage import log_retry
+
+        log_plans = log_retry.plans(messages, {cid: index for cid, (index, _) in slots.items()})
     turn = 0
     targets, pending = {}, {}
     events = [None] * len(calls)
@@ -144,6 +154,8 @@ def _events(raw, trace):
                 event = {"call": index, "turn": turn, "tool": tool}
                 params = query_review._object(fn.get("arguments"))
                 _request(event, params, targets)
+                if index in log_plans:
+                    event["log_plan"] = log_plans[index]
                 pending[cid] = event, params, name
         elif role == "tool":
             event, params, name = pending.pop(_name(message["tool_call_id"]))

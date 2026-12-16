@@ -47,7 +47,7 @@ def collect(src, *, include_audit=False, include_queries=False):
         row["replay"] = turn_replay.project(raw, trace)
         if not include_queries:
             for event in row["replay"].get("events", ()):
-                for key in ("query_facts", "endpoint_plan", "endpoint_reply"):
+                for key in ("query_facts", "endpoint_plan", "endpoint_reply", "log_plan", "log_reply"):
                     event.pop(key, None)
         if include_queries:
             # A returned list and stderr were visible from the original reply. Do not

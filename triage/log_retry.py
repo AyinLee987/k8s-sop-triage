@@ -180,3 +180,25 @@ def scan(messages, indices):
         else:
             _require(role in ("user", "system", "developer") and not message.get("tool_calls"))
     return {"decisions": decisions, "observations": observations}
+
+
+def plans(messages, indices):
+    """Export only the comparison at the current request. Do not tag earlier evidence."""
+    rows = scan(messages, indices)["decisions"]
+    keys = ("stage", "multiple_containers", "changes", "reason", "bounds", "clock", "opaque")
+    return {
+        step["call"]: {"prior": step["prior"][0], **{k: step[k] for k in keys}}
+        for step in rows
+        if step["state"] == "compare"
+    }
+
+
+def reply(params, message, body):
+    """Visible response only. Text matching a refusal is not proof of its origin."""
+    from triage.log_funnel import visible_totals
+
+    if message.get("name") != TOOL or message.get("status", "success") != "success":
+        return None
+    if body == REPEAT_TEXT + ":\n\n":
+        return {"repeat_text": True}
+    return visible_totals(params, body)

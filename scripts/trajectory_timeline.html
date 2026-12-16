@@ -115,7 +115,7 @@ footer{border-top:1px solid var(--edge);padding-top:13px;color:var(--muted);font
 .projection.warn strong{color:var(--rust)}
 .projection p+p{margin-top:5px}
 .projection .jump,#returnPlan{margin:8px 6px 0 0;color:var(--teal);font-size:14px;min-height:38px}
-.projection:focus{outline:2px solid var(--teal);outline-offset:2px}
+.entry:focus,.projection:focus{outline:2px solid var(--teal);outline-offset:2px}
 @media(pointer:coarse){.projection .jump,#returnPlan{min-height:44px}}
 @media(max-width:650px){.phases{grid-template-columns:repeat(2,minmax(0,1fr))}.phase{padding:9px 10px}.factors label{width:100%}}
 @media(max-width:560px){.flow{grid-template-columns:1fr auto;gap:5px}.flow .strip{grid-row:2;grid-column:1/-1}.flow b{font-size:13px}.flow button{width:max-content;min-width:112px}#compare .jump{min-height:44px}}
@@ -135,8 +135,9 @@ footer{border-top:1px solid var(--edge);padding-top:13px;color:var(--muted);font
   <div role="group" aria-label="展示范围" class="modes"><button id="after" aria-pressed="true">事后对照</button><button id="queries" hidden aria-pressed="false">查询核对</button><button id="during" aria-pressed="false">逐轮回放</button></div>
 </div>
 <div id="dispatchTools" hidden>
-  <label>发送前建议<select id="dispatchPick"></select></label>
-  <span class="hint">选取一次调用，按当时已知的证据回放</span>
+  <label id="endpointLabel">端点查询<select id="dispatchPick"></select></label>
+  <label id="retryLabel">日志重查<select id="retryPick"></select></label>
+  <span class="hint">选取一次请求，查看发出时的依据</span>
 </div>
 <section id="analysis" class="panel" aria-live="polite">
   <h2 id="finding"></h2><p id="context"></p>
@@ -247,15 +248,36 @@ const issueText = {
 let visit=null;
 function dispatchMenu(){
   const menu=$("dispatchPick");
+  const retries=$("retryPick");
   menu.replaceChildren();
+  retries.replaceChildren();
   $("dispatchTools").hidden=true;
   if(!queries || replay) return;
-  const links=[];
+  const links=[],zero=[],other=[];
   runs.forEach((r,i)=>{
-    for(const e of r.replay.events||[]) if(e.endpoint_plan) links.push({i,e});
+    for(const e of r.replay.events||[]){
+      if(e.endpoint_plan) links.push({i,e});
+      if(e.log_plan) (e.log_plan.bounds[1]===0 ? zero : other).push({i,e});
+    }
   });
-  if(!links.length) return;
+  $("endpointLabel").hidden=!links.length;
+  $("retryLabel").hidden=!zero.length && !other.length;
+  if(!links.length && !zero.length && !other.length) return;
   $("dispatchTools").hidden=false;
+  if(zero.length || other.length) {
+    retries.add(new Option("共 "+(zero.length+other.length)+" 次 · "+zero.length+" 次待复核",""));
+    for(const [label,rows] of [["复核 · 旧日志仍会被筛光",zero],["对照 · 旧日志可能有结果",other]]){
+      if(!rows.length) continue;
+      const group=node("optgroup");
+      group.label=label;
+      for(const {i,e} of rows) {
+        const text=runs[i].name+" · #"+e.call+" · "+(e.service||"日志");
+        group.append(new Option(text,[i,e.turn,e.call].join("/")));
+      }
+      retries.append(group);
+    }
+  }
+  if(!links.length) return;
   menu.add(new Option("选择调用 · 共 "+links.length+" 处",""));
   links.sort((a,b)=>Number(b.e.endpoint_plan.action==="offer")-Number(a.e.endpoint_plan.action==="offer"));
   for(const {i,e} of links){
@@ -263,12 +285,75 @@ function dispatchMenu(){
     menu.add(new Option(flag+" · "+runs[i].name+" · 第 "+e.turn+" 轮 #"+e.call,[i,e.turn,e.call].join("/")));
   }
 }
-function showAt(t,call,place){
+function showAt(t,call,place,whole=false){
   turn=t;
   draw();
-  const target=$(place).querySelector('[data-call="'+call+'"] .projection') || $("turns").children[t-1];
+  const entry=$(place).querySelector('[data-call="'+call+'"]');
+  const target=(!whole && entry?.querySelector(".projection")) || entry || $("turns").children[t-1];
   target.focus({preventScroll:true});
   target.scrollIntoView({block:"nearest"});
+}
+const logAction = {
+  contradiction:"包含和排除使用同一个非空条件。两者会筛掉全部日志，先核对检索意图。",
+  unchanged:"参数完全相同。请先查看上一页，重复请求还可能被工具拒绝。",
+  source:"上一批输入为空。先核对日志来源和采集范围。",
+  same_include:"上次包含条件没有选中任何行，这次仍用相同的检索词。先核对关键词和日志格式。",
+  same_exclude:"上次选中的行全被排除，这次两项文本条件都没变。先核对排除条件。",
+  time_subset:"新时间窗没有超出原范围，文本条件也没放回旧行。先核对取证时段和容器时钟。",
+  other_zero:"新条件仍会筛掉上次取得的全部日志。先核对改动的条件。"
+};
+const changedLogField = {filter:"包含",exclude_filter:"排除",start_time:"起点",end_time:"终点",limit:"上限"};
+function logProjection(row,e,returned){
+  const plan=e.log_plan;
+  const before=run.replay.events[plan.prior-1];
+  if(!before || before.visible_from>turn || !before.empty) return;
+  const box=node("div",null,"projection log-retry");
+  box.tabIndex=-1;
+  function link(text,fn){
+    const button=node("button",text,"jump");
+    button.onclick=fn;
+    box.append(button);
+  }
+  const original=before.empty;
+  if(!returned){
+    const [lo,hi]=plan.bounds;
+    const range=lo===hi ? String(lo) : lo+"–"+hi;
+    box.classList.toggle("warn",hi===0);
+    box.append(node("strong","发送前 · "+(hi===0?"旧日志筛选后仍为 0 行":"旧日志可留下 "+range+" 行")));
+    if(!hi) box.append(node("p",logAction[plan.reason]));
+    const stage=plan.stage==="source"?"没有输入":stageText[plan.stage]+"筛选后剩 0 行";
+    const changed=plan.changes.length ? "改了"+plan.changes.map(k=>changedLogField[k]).join("、") : "参数未变";
+    box.append(node("p","上次"+(plan.multiple_containers?"多容器合计 ":"有 ")+original.total+" 行，"+stage+"。这次"+changed+"。"));
+    let caution="只看上批输入，按展示上限前计数。";
+    if(plan.clock==="moving") caution+="相对窗可能移动。";
+    if(plan.clock==="unknown") caution+="时间范围的关系未确定。";
+    if(plan.opaque) caution+="复杂表达式仅核对是否相同。";
+    if(plan.reason!=="contradiction") caution+="新日志可能改变结果。";
+    box.append(node("p",caution,"hint"));
+    const at=before.visible_from;
+    link("依据 #"+before.call+" · 第 "+at+" 轮",()=>{
+      visit=at===turn?null:{run,at,from:turn,call:e.call};
+      showAt(at,before.call,"results",true);
+    });
+  } else {
+    const info=e.log_reply, empty=e.empty;
+    const numbers=empty||info;
+    if(empty || info?.shown){
+      box.append(node("strong",empty?"重查结果 · 仍为空页":"重查结果 · 显示 "+info.shown+" 行"));
+      const change=original.total!==numbers.total;
+      const input="输入行数 "+original.total+" → "+numbers.total+"。";
+      const scope=info?.multiple_containers ? "多容器合计。" : "";
+      box.append(node("p",input+scope+(change?"输入数量已变，不能只归因于参数调整。":"行数相同，内容仍可能变化。")));
+      if(info?.available>info?.shown) box.append(node("p","上限前有 "+info.available+" 行。"));
+    } else if(info?.repeat_text){
+      box.classList.add("warn");
+      box.append(node("strong","重查结果 · 见重复调用提示"),node("p","仅凭这段提示无法确认工具是否拒绝执行。"));
+    } else {
+      box.append(node("strong","重查结果 · 无法核实日志行数"));
+    }
+    link("查看发出时的依据",()=>showAt(e.turn,e.call,"sent"));
+  }
+  row.append(box);
 }
 function projection(row,e,returned){
   // Always read only the current request when rendering the sent column.
@@ -352,7 +437,9 @@ function describe(e, returned){
   row.append(node("small",time));
   if (replay && queries) {
     row.dataset.call=e.call;
-    projection(row,e,returned);
+    row.tabIndex=-1;
+    if(e.log_plan) logProjection(row,e,returned);
+    else projection(row,e,returned);
   }
   if (page && !replay && page!==issue?.page) row.append(seePage(page));
   return row;
@@ -723,8 +810,8 @@ function mode(value,onlyQueries=false){
   }
   draw();
 }
-$("dispatchPick").onchange=()=>{
-  const choice=$("dispatchPick").value;
+function selectRequest(event){
+  const choice=event.target.value;
   if(!choice) return;
   const [i,t,id]=choice.split("/").map(Number);
   replay=true;
@@ -732,7 +819,22 @@ $("dispatchPick").onchange=()=>{
   menu(runs[i]);
   choose();
   showAt(t,id,"sent");
-};
+}
+function openRequest(){
+  // Only activate a pre-existing entry. The fragment never supplies executable content or a file path.
+  const link=/^#(FL[0-9]{2}-r[1-3])\/([1-9][0-9]{0,4})$/.exec(location.hash);
+  if(!queries || !link) return;
+  const index=runs.findIndex(r=>r.name===link[1]);
+  const entry=runs[index]?.replay?.events?.[Number(link[2])-1];
+  if(!entry || !(entry.log_plan || entry.endpoint_plan)) return;
+  const picker=$(entry.log_plan?"retryPick":"dispatchPick");
+  const value=[index,entry.turn,entry.call].join("/");
+  if(replay) mode(false);
+  picker.value=value;
+  if(picker.value===value) picker.dispatchEvent(new Event("change"));
+}
+$("dispatchPick").onchange=selectRequest;
+$("retryPick").onchange=selectRequest;
 $("returnPlan").onclick=()=>{if(visit) showAt(visit.from,visit.call,"sent")};
 $("focus").onclick=jump;
 $("slack").onchange=()=>{slack=Number($("slack").value);showSensitivity()};
@@ -746,6 +848,8 @@ $("run").onchange=choose;
 focused=queryMode;
 menu(null);
 choose();
+openRequest();
+window.addEventListener("hashchange",openRequest);
 </script>
 </body>
 </html>
