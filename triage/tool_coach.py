@@ -1,0 +1,181 @@
+"""Offer local, unexecuted repair previews from the latest visible tool replies.
+
+Only the message prefix enters this module. Issued numbers count requests
+in assistant order. They need not match positions in a saved tool archive.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from triage import (
+    endpoint_repair,
+    log_arguments,
+    query_review,
+    table_columns,
+    tool_evidence,
+    tool_localization,
+    turn_replay,
+)
+
+
+@dataclass(frozen=True)
+class Advice:
+    """Only summary can be shared. The proposed parameters may include private values."""
+
+    summary: dict
+    params: dict | None = field(default=None, repr=False)
+
+
+def _require(ok):
+    if not ok:
+        raise ValueError("invalid message prefix")
+
+
+def _arrivals(messages):
+    """Keep old pending calls for delayed replies. Never borrow another reply's data."""
+    _require(isinstance(messages, (list, tuple)))
+    pending, seen, arrivals = {}, set(), []
+    turn = 0
+    for msg in messages:
+        _require(isinstance(msg, dict))
+        role = msg["role"]
+        batch = msg.get("tool_calls")
+        if role == "tool":
+            cid = msg["tool_call_id"]
+            _require(batch is None and isinstance(cid, str) and cid in pending)
+            issued, sent, req = pending.pop(cid)
+            position = {"issued": issued, "turn": sent, "visible_from": turn + 1}
+            arrivals.append((position, req, msg))
+            continue
+        arrivals.clear()
+        if role != "assistant":
+            _require(role in ("system", "developer", "user") and batch is None)
+            continue
+        turn += 1
+        _require(batch is None or isinstance(batch, list))
+        for req in batch or ():
+            cid = req["id"]
+            _require(isinstance(cid, str) and cid.strip() and cid not in seen)
+            _require(req.get("type", "function") == "function" and isinstance(req["function"], dict))
+            name = req["function"]["name"]
+            _require(isinstance(name, str) and name.strip())
+            seen.add(cid)
+            pending[cid] = (len(seen), turn, req)
+    return sorted(arrivals, key=lambda row: row[0]["issued"])
+
+
+def _log(position, req, reply):
+    content = reply.get("content")
+    if not (
+        reply.get("name", "fetch_pod_logs") == "fetch_pod_logs"
+        and isinstance(content, str)
+        and content.startswith(tool_evidence._META)
+        and tool_evidence.agrees_with_error(reply, log_arguments._MISSING)
+        and log_arguments._namespace_reply(content, req["id"])
+        and (problem := log_arguments.diagnose(req["function"]["arguments"]))
+    ):
+        return None
+    if problem.quoted is None:
+        return Advice(
+            {**position, "code": "log_missing_value", "field": problem.key, "action": "manual", "edits": []}
+        )
+    return Advice(
+        {
+            **position,
+            "code": "log_unquoted",
+            "field": problem.key,
+            "action": "preview",
+            "edits": ["quote_value"],
+        },
+        problem.params,
+    )
+
+
+def _query(position, req, reply, replay_mode):
+    fn = req["function"]
+    name = fn["name"]
+    kind = query_review.TOOLS[name]
+    params = query_review._object(fn["arguments"])
+    if (
+        reply.get("name") != name
+        or not query_review._valid_query(kind, params)
+        or params["namespace"] != "boutique"
+    ):
+        return None
+    state, body = turn_replay.visible_body(params, reply, name, replay_mode=replay_mode)
+    if state != "verified":
+        return None
+    data = query_review._object(body)
+    code = query_review._classify(kind, params, data)
+    if code not in ("columns", "selector", "jq_index", "jq_iterate", "jq_syntax"):
+        return None
+    plan = None
+    if code in ("jq_index", "jq_iterate"):
+        row = {**position, "call": position["issued"], "kind": kind, "category": code}
+        plan = endpoint_repair._candidate(row, params, data)
+    issue = plan.summary["issue"] if plan else None
+    if not tool_localization._basis(code, (params, data), issue):
+        return None
+    summary = {**position, "code": code, "action": "manual", "edits": []}
+    if plan and plan.params is not None and plan.summary["action"] == "draft":
+        summary.update(action="preview", edits=plan.summary["edits"], review_ready=plan.summary["review_ready"])
+        return Advice(summary, plan.params)
+    if code == "columns" and (columns := table_columns._plan(params, data)):
+        issue, selected, draft, _ = columns
+        summary.update(issue=issue, columns=selected)
+        if draft is not None:
+            summary.update(action="preview", edits=[issue])
+        return Advice(summary, draft)
+    return Advice(summary)
+
+
+def _one(position, req, reply, replay_mode):
+    if any(
+        entry.get("images") not in (None, []) or entry.get("data") not in (None, "")
+        for entry in (req, req["function"], reply)
+    ):
+        return None
+    name = req["function"]["name"]
+    if name == "fetch_pod_logs":
+        return _log(position, req, reply)
+    if name in query_review.TOOLS:
+        return _query(position, req, reply, replay_mode)
+    return None
+
+
+_INVALID = (ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError, OverflowError)
+
+
+def advise(messages, *, replay_mode=None) -> tuple[Advice, ...]:
+    """Inspect the trailing group of replies at a decision boundary, once per decision.
+
+    Broken chronology invalidates the whole prefix. A malformed body can only
+    suppress its own suggestion. An empty tuple never certifies a healthy run.
+    """
+    try:
+        arrivals = _arrivals(messages)
+    except _INVALID:
+        return ()
+    suggestions = []
+    for position, req, reply in arrivals:
+        try:
+            if item := _one(position, req, reply, replay_mode):
+                suggestions.append(item)
+        except _INVALID:
+            continue
+    return tuple(suggestions)
+
+
+def describe(item):
+    """Render a fixed instruction, without logging tool inputs or reply text."""
+    row = item.summary
+    if "columns" in row:
+        return table_columns.describe({**row, "later": []})
+    if row["code"] == "log_unquoted":
+        return f"只给 {row['field']} 的值加双引号，保留时间、对象和筛选范围。"
+    if row["code"] == "log_missing_value":
+        return f"缺少 {row['field']} 的值，先核实筛选意图。"
+    if row["action"] == "preview":
+        return endpoint_repair.describe({**row, "action": "draft"})
+    return query_review.ADVICE[row["code"]]
