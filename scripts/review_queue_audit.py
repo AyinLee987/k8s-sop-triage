@@ -128,13 +128,10 @@ def _snapshot(fingerprints, names):
     return {"commit": _SNAPSHOT, "files": len(fingerprints), "manifest_sha256": _MANIFEST}
 
 
-def collect(*, verify_snapshot=False):
+def checked_grades(screens, digests, *, verify_snapshot):
+    """Join the original FL labels only after the caller has frozen every run."""
     expected = trajectory_cost.FILES
-    files = trajectory_cost.sources(trajectory_cost.DEFAULT)
-    _require(expected and tuple(p.name for p in files) == expected and len(set(expected)) == len(files))
-    screens, digests = _freeze(files)
-
-    # Do not pass any grade, key, index or filename to the selector.
+    _require(screens.keys() == digests.keys() == set(expected))
     fingerprints = dict(digests)
     binding = {"fingerprints": fingerprints} if verify_snapshot else {}
     grades, key = compare_grades.load(review_audit.GRADES / "grades_final.json", **binding)
@@ -151,13 +148,16 @@ def collect(*, verify_snapshot=False):
         if "answer_sha256" in link:
             _require(digests[name] == link["answer_sha256"])
             checked += 1
-    return {
-        "version": 1,
-        "source_digests_checked": checked,
-        "usage_checked": len(files),
-        **snapshot,
-        **summarize(screens, labels),
-    }
+    return labels, {"source_digests_checked": checked, "usage_checked": len(expected), **snapshot}
+
+
+def collect(*, verify_snapshot=False):
+    expected = trajectory_cost.FILES
+    files = trajectory_cost.sources(trajectory_cost.DEFAULT)
+    _require(expected and tuple(p.name for p in files) == expected and len(set(expected)) == len(files))
+    screens, digests = _freeze(files)
+    labels, checks = checked_grades(screens, digests, verify_snapshot=verify_snapshot)
+    return {"version": 1, **checks, **summarize(screens, labels)}
 
 
 def main(argv=None):

@@ -137,9 +137,22 @@ def main(argv=None):
     inputs.add_argument("--learn", action="store_true", help="the complete FL learning cohort")
     cli.add_argument("--turn", type=int, help="one assistant decision, starting at 1 (single input only)")
     cli.add_argument("--json", action="store_true", help="emit only a public JSON summary")
+    cli.add_argument(
+        "--compare-replies",
+        action="store_true",
+        help="compare the original FL checks and verified reply hints against frozen grades",
+    )
     args = cli.parse_args(argv)
+    display = render
     try:
-        data = report(args)
+        if args.compare_replies:
+            _require(args.learn and args.turn is None)
+            from scripts import dispatch_comparison
+
+            data = dispatch_comparison.collect()
+            display = dispatch_comparison.render
+        else:
+            data = report(args)
     except (
         OSError,
         ValueError,
@@ -151,7 +164,7 @@ def main(argv=None):
         OverflowError,
     ):
         cli.exit(2, "Cannot verify the selected messages or turn.\n")
-    print(json.dumps(data, allow_nan=False) if args.json else render(data))
+    print(json.dumps(data, allow_nan=False) if args.json else display(data))
     return 0
 
 

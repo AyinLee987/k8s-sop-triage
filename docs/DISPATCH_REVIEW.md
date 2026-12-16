@@ -69,3 +69,39 @@ if review.state == "ready":
 python -m pytest -q tests/test_dispatch_review.py tests/test_dispatch_review_mixed.py tests/test_dispatch_review_cli.py tests/test_dispatch_review_runs.py
 python -m pytest -q tests/test_dispatch_arguments.py tests/test_dispatch_recheck.py tests/test_dispatch_secondary.py
 ~~~
+
+## 发出前和回包后分别能发现什么
+
+~~~powershell
+python -B -I -S scripts/dispatch_review.py --learn --compare-replies
+python -B -I -S scripts/dispatch_review.py --learn --compare-replies --json
+~~~
+
+[对照脚本](../scripts/dispatch_comparison.py)先冻结每个待发前缀的提醒，再按工具调用 ID 对上原回包和归档。回包后只计[本地复核队列](TRAJECTORY_REVIEW.md)中已核对的工具提示，不包含最终报告的格式建议，也不把队列里附带的发出前提醒算第二遍。即使同一请求前后两次触发，也只计一份回包。4 份调查只能核对工具记录，保留这一限制。工具提示并不验证最终报告。
+
+| 触发时点 | 独立请求 | 外层成功 | 发出前有草稿 | 首次进入上下文的 token | 含后续重复携带的 token |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 仅发出前 | 12 | 4 | 1 | 6,943 | 42,744 |
+| 两个时点 | 10 | 5 | 7 | 1,491 | 11,109 |
+| 仅回包后 | 12 | 12 | 0 | 3,270 | 22,745 |
+| 合计 | 34 | 21 | 8 | 11,704 | 76,598 |
+
+两边各有 22 条提醒。只看回包后的 12 条里，正文有 6 次地址索引、3 次列定义、2 次选择器及 1 次 jq 语法问题，外层均显示成功。只看发出前的 12 条里，有 7 次日志空页、1 次工具拒绝重复请求、3 次端点字段复核和 1 次表格删列。这些现象的含义不同。空页可能是有效的排除证据，删列可能符合调查目的，提醒不能作为判错依据。
+
+发出前的 8 份草稿中有 7 份在下一轮看到匹配调用的工具问题，另 1 份的后续表格返回了 12 行却缺少目标列。两个时点指向同一次调用不保证指向同一个问题，也没有测过改写后的真实回包。上述[上下文计数](TRAJECTORY_COST.md)只反映这些历史回包的大小和携带次数。
+
+所有记录都完成核对后，才打开盲评成绩，使用[原始快照校验](TRAJECTORY_REVIEW.md)核对 27 份输入。只接受完整的 `--learn` 名单。个人消息、单份记录和指定轮次都不会进入这项对照。
+
+| 按调查去重 | 调查数 | 原判通过 | 原判未通过 |
+| --- | ---: | ---: | ---: |
+| 发出前有提示 | 11 | 6 | 5 |
+| 回包后有提示 | 11 | 5 | 6 |
+| 至少有一份发出前草稿 | 7 | 3 | 4 |
+| 至少一个时点有提示 | 12 | 6 | 6 |
+| 两处均无提示 | 12 | 10 | 2 |
+
+10 份调查在两个时点都有提示，但只有 7 份至少有一次指向同一个请求。这组学习记录曾用于开发规则，不能估计新题命中率。工具检查无法覆盖另外 2 份未通过的调查，它们出现在[报告格式复核](TRAJECTORY_REVIEW.md)中。
+
+~~~powershell
+python -m pytest -q tests/test_dispatch_comparison.py tests/test_dispatch_comparison_report.py tests/test_review_queue_audit.py
+~~~
