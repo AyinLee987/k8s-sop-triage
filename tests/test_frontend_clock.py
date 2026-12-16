@@ -19,7 +19,7 @@ def lines(o=(100, 300), h=(400, 600)):
     ]
 
 
-def check(rows, *, end=1500):
+def check(rows, *, end=1500, partial=False):
     event = {"service": FRONT, "call": 5, "visible_from": 4}
     args = {
         "pod_name": "frontend-private",
@@ -28,7 +28,7 @@ def check(rows, *, end=1500):
         "end_time": stamp(end),
     }
     body = "\n".join(row if type(row) is str else json.dumps(row) for row in rows)
-    return fc.measure(event, args, (len(rows), len(rows), len(rows), 0), body, "")
+    return fc.measure(event, args, (len(rows), len(rows), len(rows), 0), body, "", partial=partial)
 
 
 @pytest.mark.parametrize(
@@ -128,3 +128,60 @@ def test_verified_receipts_are_kept_as_separate_observations():
     assert "782.000" in output
     for secret in [PRIVATE, HOME_ID, ORDER_ID, "private", "2027-02-03", "/cart", "http.req.id"]:
         assert secret not in output
+
+
+def extra(when=1550):
+    event = http(when, "request started", True)
+    return {**event, "http.req.id": "another-private-request"}
+
+
+def test_scope_does_not_expand_to_recover_a_good_pair():
+    data = lines() + [extra()]
+    assert check(data) is None
+    r = check(data, partial=True)
+    assert r["intervals"] == 2
+    assert r["partial"] == {
+        "outside_lines": [5],
+        "withheld_requests": 1,
+        "withheld_lines": 1,
+        "max_excess_ns": 50_000_000,
+    }
+    assert r["pairs"] == check(lines())["pairs"]
+    assert "another-private" not in json.dumps(r)
+
+
+@pytest.mark.parametrize("tag", ["request started", "request complete", "home"])
+def test_exclude_all_lines_for_an_identity_with_one_outside_row(tag):
+    data = lines() + [http(1600, tag, True)]
+    r = check(data, partial=True)
+    assert r["intervals"] == 1 and r["route_counts"] == {"order": 1} and not r["pairs"]
+    assert r["partial"]["withheld_lines"] == 3
+    assert r["partial"]["outside_lines"] == [5]
+
+
+def test_excess_less_than_one_microsecond_is_not_rounded_away():
+    extra_event = extra(1500)
+    assert "partial" not in check(lines() + [extra_event], partial=True)
+    extra_event["timestamp"] = stamp(1500, 1)
+    r = check(lines() + [extra_event], partial=True)
+    assert r["partial"]["max_excess_ns"] == 1
+    assert check(lines() + [extra_event]) is None
+
+
+def test_partial_excludes_identity_across_an_interleaved_page():
+    outside = extra()
+    data = [outside, lines()[0], extra(600), lines()[1], *lines()[2:]]
+    r = check(data, partial=True)
+    assert r["partial"]["withheld_lines"] == 2 and r["backsteps"] == 2
+    assert r["pairs"][0]["order"] == [2, 4] and r["pairs"][0]["home"] == [5, 6]
+
+
+def test_malformed_outside_rows_do_not_disappear():
+    for change in ({"container": "other"}, {"message": "home", "http.req.id": None}, {"timestamp": None}):
+        assert check(lines() + [{**extra(), **change}], partial=True) is None
+    assert check(lines()[:1] + [extra()], partial=True) is None
+
+
+def test_fully_supported_pages_identical():
+    assert check(lines(), partial=True) == check(lines())
+    assert fc.inspect(bound()) == fc.inspect(bound(), partial=True)

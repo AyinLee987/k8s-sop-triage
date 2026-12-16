@@ -43,7 +43,7 @@ class _Span:
         return [self.first.line, self.last.line]
 
 
-def _rows(body, params, footer, shown):
+def _rows(body, params, shown):
     pod = params["pod_name"]
     if not body or len(body) > 1_000_000 or len(body.splitlines()) != shown:
         return None
@@ -66,11 +66,36 @@ def _rows(body, params, footer, shown):
         ):
             return None
         rows.append(_Row(n, stamp, data))
-    times = [r.time for r in rows]
-    # The first and last displayed rows need not be the earliest and latest.
-    if not rows or not log_pages.times_fit(params, footer, min(times), max(times), require_closed=False):
-        return None
     return rows
+
+
+def _window(rows, groups, params, footer, partial):
+    # A stray start outside an absolute window may belong to an earlier
+    # request. Withhold its entire identity, even if a good pair remains.
+    times = [r.time for r in rows]
+    if log_pages.times_fit(params, footer, min(times), max(times), require_closed=False):
+        return groups, None
+    bounds = log_pages._time_bounds(params, footer, False)
+    if not partial or not bounds or None in bounds[:2]:
+        return None, None
+    start, end, _ = bounds
+    allowed = log_pages.visible_times(params, footer, times)
+    outside = [r for r in rows if r.time not in allowed]
+    if not allowed or not outside:
+        return None, None
+    excluded = set()
+    for row in outside:
+        key = row.event.get("http.req.id")
+        if type(key) is not str or key not in groups:
+            return None, None
+        excluded.add(key)
+    selected = {key: group for key, group in groups.items() if key not in excluded}
+    return selected, {
+        "outside_lines": [r.line for r in outside],
+        "withheld_requests": len(excluded),
+        "withheld_lines": sum(len(groups[k]) for k in excluded),
+        "max_excess_ns": max(max(start - r.time, r.time - end) for r in outside),
+    }
 
 
 def _interval(rows):
@@ -128,17 +153,21 @@ def _relation(order, home):
     return {"order": order.lines(), "home": home.lines(), "relation": state, "distance_ns": abs(shared)}
 
 
-def measure(event, params, counts, body, footer):
+def measure(event, params, counts, body, footer, *, partial=False):
     if event.get("service") != _FRONT or params.get("namespace") != "boutique":
         return None
     try:
-        rows = _rows(body, params, footer, counts[1])
+        rows = _rows(body, params, counts[1])
         if not rows:
             return None
-        groups = _group(rows)
+        groups, skipped = _window(rows, _group(rows), params, footer, partial)
+        if groups is None:
+            return None
     except (ValueError, RecursionError, OverflowError):
         return None
     spans = [span for group in groups.values() if (span := _interval(group))]
+    if skipped and not spans:
+        return None
     orders = [s for s in spans if s.kind == "order"]
     homes = [s for s in spans if s.kind == "home"]
     if len(orders) * len(homes) > 4096:
@@ -155,10 +184,11 @@ def measure(event, params, counts, body, footer):
         "intervals": len(spans),
         "route_counts": dict(Counter(s.kind for s in spans)),
         "pairs": [_relation(o, h) for o in orders for h in homes],
+        **({"partial": skipped} if skipped else {}),
     }
 
 
-def inspect(raw):
+def inspect(raw, *, partial=False):
     if grading_feedback.FIELDS.intersection(raw):
         raise ValueError("unsupported feedback")
     trace = trajectory.review(raw)
@@ -174,6 +204,6 @@ def inspect(raw):
     for event, params, counts in verified:
         data = raw["tool_calls"][event["call"] - 1]["result"]["data"]
         body, footer = log_preview.split_output(data.replace("\r\n", "\n").lstrip("\n"))
-        if footer and (page := measure(event, params, counts, body, footer)):
+        if footer and (page := measure(event, params, counts, body, footer, partial=partial)):
             pages.append(page)
     return {"state": "checked", "verified": len(verified), "pages": pages}

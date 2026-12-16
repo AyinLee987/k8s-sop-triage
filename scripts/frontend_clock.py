@@ -46,7 +46,7 @@ def summarize(runs):
     }
 
 
-def collect():
+def collect(*, partial=False):
     files = trajectory_cost.sources(trajectory_cost.DEFAULT)
     if tuple(p.name for p in files) != trajectory_cost.FILES:
         raise ValueError("unexpected cohort")
@@ -54,10 +54,17 @@ def collect():
     for file in files:
         payload = holmes_io.read_payload(file)
         raw = holmes_io.parse_object(payload)
-        runs[file.stem] = frontend_clock.inspect(raw)
+        runs[file.stem] = frontend_clock.inspect(raw, partial=partial)
         screens[file.name] = {"total_tokens": trajectory_cost.audit(raw)[0]["total_tokens"]}
         digests[file.name] = sha256(payload).hexdigest()
     result = {"version": 1, "summary": summarize(runs), "runs": runs}
+    if partial:
+        result["partial_pages"] = [
+            {"run": name, "call": page["call"], "intervals": page["intervals"], **page["partial"]}
+            for name, run in runs.items()
+            for page in run["pages"]
+            if "partial" in page
+        ]
     review_queue_audit.checked_grades(screens, digests, verify_snapshot=True)
     return result
 
@@ -85,6 +92,16 @@ def render(report):
         "| 调查 | 回包 | 首次可见轮 | 下单行 | 首页行 | 关系 | 间隔或重叠毫秒 |",
         "|---|---:|---:|---|---|---|---:|",
     ]
+    if "partial_pages" in report:
+        lines[2:2] = [
+            f"允许保留同页其他请求。额外接纳 {len(report['partial_pages'])} 张部分可用页，未扩大查询区间。",
+            *[
+                f"- {r['run']} 回包 #{r['call']} 隔离 {r['withheld_requests']} 笔请求，"
+                f"剔除 {r['withheld_lines']} 行，保留 {r['intervals']} 个完整区间。"
+                for r in report["partial_pages"]
+            ],
+            "",
+        ]
     names = {"overlap": "重叠", "order_first": "下单先结束", "home_first": "首页先结束", "touching": "边界相同"}
     for key, run in report["runs"].items():
         for page in run["pages"]:
@@ -101,9 +118,10 @@ def render(report):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--partial", action="store_true", help="isolate out-of-window request IDs")
     args = parser.parse_args()
     try:
-        report = collect()
+        report = collect(partial=args.partial)
         sys.stdout.reconfigure(encoding="utf8")
         print(json.dumps(report, allow_nan=False) if args.json else render(report))
     except (
