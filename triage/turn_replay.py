@@ -8,7 +8,14 @@ from __future__ import annotations
 
 import re
 
-from triage import holmes_io, log_stages, query_review, tool_evidence, trajectory
+from triage import (
+    holmes_io,
+    log_stages,
+    query_review,
+    service_projection,
+    tool_evidence,
+    trajectory,
+)
 
 
 def _require(condition):
@@ -73,6 +80,8 @@ def _numbers(event, params, body):
         if query_review._valid_query(kind, params) and query_review._classify(kind, params, data) != "unknown":
             count = data["count"] if kind == "table" else data["matches_found"]
             event["query_facts"] = {"count": count, "stderr": bool(data["stderr"])}
+            if kind == "jq" and (view := service_projection.summarize(params, data)):
+                event["service_reply"] = service_projection.evidence(view)
 
 
 def visible_body(params, message, name, *, replay_mode=None):
@@ -188,6 +197,9 @@ def _events(raw, trace):
         # The EndpointSlice checker reuses visible_body from this module.
         from triage import endpoint_evidence
 
+        for event in events:
+            if page := event.get("service_reply"):
+                service_projection.link_callers(page, events, event["turn"])
         endpoint_evidence.annotate(
             messages,
             {call["tool_call_id"]: i for i, call in enumerate(calls, 1)},

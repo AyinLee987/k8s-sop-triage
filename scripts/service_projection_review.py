@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import Path
 
 if not __package__:
@@ -22,20 +22,6 @@ def audit(raw):
     if not projection.get("available"):
         raise ValueError("unverified chronology")
     events = projection["events"]
-    callers = defaultdict(list)
-    for event in events:
-        if page := event.get("cart_reply"):
-            for group in page["groups"]:
-                if group["state"] == "caller":
-                    callers[group["rpc"].split(".")[0]].append(
-                        {
-                            "call": event["call"],
-                            "visible_from": event["visible_from"],
-                            "rpc": group["rpc"],
-                            "code": group["code"],
-                        }
-                    )
-
     observations = []
     for row, pair in query_review._linked_queries(raw, trace):
         if not pair or row["category"] != "nonempty" or row["kind"] != "jq":
@@ -50,19 +36,8 @@ def audit(raw):
         else:
             item["state"], result = service_projection.assess(params, data)
         if result:
-            records = result["items"]
-            item["rows"] = len(records)
-            item["ports"] = dict(sorted(Counter(r["ports"] for r in records).items()))
-            item["differences"] = [
-                {
-                    **r,
-                    # Strictly earlier evidence. A parallel or later tool response
-                    # cannot have informed the decision to issue this query.
-                    "prior_cart_calls": [c for c in callers[r["service"]] if c["visible_from"] <= row["turn"]],
-                }
-                for r in records
-                if r["changed"] or r["ports"] == "different"
-            ]
+            item.update(service_projection.evidence(result))
+            service_projection.link_callers(item, events, row["turn"])
         observations.append(item)
     return observations
 

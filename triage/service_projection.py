@@ -7,6 +7,7 @@ No service address, free-form selector, resource identifier or query is exported
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 from triage import endpoint_query as jq
 from triage import query_review
@@ -155,3 +156,33 @@ def assess(params, data):
 def summarize(params, data):
     """Expose only field pairs whose source and orientation can be checked."""
     return assess(params, data)[1]
+
+
+def evidence(view):
+    """Keep differences only. Counts include the other rows in this single response."""
+    records = view["items"]
+    return {
+        "rows": len(records),
+        "ports": dict(sorted(Counter(r["ports"] for r in records).items())),
+        "differences": [dict(r) for r in records if r["changed"] or r["ports"] == "different"],
+    }
+
+
+def link_callers(page, events, turn):
+    """Associate only *already seen* caller errors on the same logical service."""
+    for row in page["differences"]:
+        earlier = []
+        for event in events:
+            if event["visible_from"] > turn or "cart_reply" not in event:
+                continue
+            for group in event["cart_reply"]["groups"]:
+                if group["state"] == "caller" and group["rpc"].split(".")[0] == row["service"]:
+                    earlier.append(
+                        {
+                            "call": event["call"],
+                            "visible_from": event["visible_from"],
+                            "rpc": group["rpc"],
+                            "code": group["code"],
+                        }
+                    )
+        row["prior_cart_calls"] = earlier

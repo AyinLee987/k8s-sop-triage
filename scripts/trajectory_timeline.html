@@ -138,6 +138,7 @@ footer{border-top:1px solid var(--edge);padding-top:13px;color:var(--muted);font
   <label id="endpointLabel">端点查询<select id="dispatchPick"></select></label>
   <label id="retryLabel">日志重查<select id="retryPick"></select></label>
   <label id="cartLabel">购物车回包<select id="cartPick"></select></label>
+  <label id="serviceLabel">Service 配置<select id="servicePick"></select></label>
   <span class="hint">选择调用，回到发出或收到结果的那一轮</span>
 </div>
 <section id="analysis" class="panel" aria-live="polite">
@@ -258,23 +259,40 @@ function dispatchMenu(){
   const menu=$("dispatchPick");
   const retries=$("retryPick");
   const cart=$("cartPick");
+  const services=$("servicePick");
+  services.replaceChildren();
   cart.replaceChildren();
   menu.replaceChildren();
   retries.replaceChildren();
   $("dispatchTools").hidden=true;
   if(!queries || replay) return;
-  const links=[],zero=[],other=[],pages=[];
+  const links=[],zero=[],other=[],pages=[],checks=[];
   runs.forEach((r,i)=>{
     for(const e of r.replay.events||[]){
       if(e.endpoint_plan) links.push({i,e});
       if(e.cart_reply) pages.push({i,e});
+      if(e.service_reply) checks.push({i,e});
       if(e.log_plan) (e.log_plan.bounds[1]===0 ? zero : other).push({i,e});
     }
   });
   $("endpointLabel").hidden=!links.length;
   $("retryLabel").hidden=!zero.length && !other.length;
   $("cartLabel").hidden=!pages.length;
-  if(!links.length && !zero.length && !other.length && !pages.length) return;
+  $("serviceLabel").hidden=!checks.length;
+  if(!links.length && !zero.length && !other.length && !pages.length && !checks.length) return;
+  if(checks.length){
+    const n=checks.filter(({e})=>e.service_reply.differences.length).length;
+    services.add(new Option("共 "+checks.length+" 页 · "+n+" 页有差异",""));
+    for(const changed of [true,false]){
+      const group=node("optgroup");
+      group.label=changed?"有配置差异":"所查字段未见差异";
+      for(const {i,e} of checks){
+        if(Boolean(e.service_reply.differences.length)!==changed) continue;
+        group.append(new Option(runs[i].name+" · #"+e.call+" · "+e.service_reply.rows+" 行",[i,e.call].join("/")));
+      }
+      if(group.children.length) services.append(group);
+    }
+  }
   if(pages.length){
     const n=pages.filter(({e})=>e.cart_reply.caller).length;
     cart.add(new Option("共 "+pages.length+" 页 · "+n+" 页可定位调用",""));
@@ -385,6 +403,45 @@ function cartProjection(row,page){
   box.append(node("small","按 v0.10.3 前端核对本页。跨页可能重复，不能直接加总。"));
   row.append(box);
 }
+const portCheck={
+  matches:"端口名、协议、端口号和目标端口均与清单一致。",
+  partial:"已取到的端口字段一致，部分字段未取。",
+  different:"至少一项端口字段与清单不同。",
+  unresolved:"无法核实端口字段。",
+  not_projected:"本次没有查询端口。"
+};
+function serviceProjection(row,e){
+  const page=e.service_reply;
+  const box=node("div",null,"projection service-reply");
+  box.tabIndex=-1;
+  box.classList.toggle("warn",Boolean(page.differences.length));
+  box.append(node("strong","Service · "+page.rows+" 行中 "+page.differences.length+" 行有配置差异"));
+  if(!page.differences.length){
+    box.append(node("p","本页选择器与清单一致。"+(page.ports.matches||0)+" 行核实了全部四个端口字段。"));
+  }
+  for(const item of page.differences){
+    const block=node("div");
+    const comparison=item.changed?"，清单期望 "+item.expected_app:"，与清单相同";
+    block.append(node("b",item.service),node("p","选择器 app 为 "+item.selected_app+comparison+"。"),
+                 node("p",portCheck[item.ports]));
+    const shown=new Set();
+    for(const prior of item.prior_cart_calls){
+      if(shown.has(prior.call) || prior.visible_from>e.turn) continue;
+      const earlier=run.replay.events[prior.call-1];
+      if(earlier?.visible_from!==prior.visible_from || !earlier.cart_reply?.caller) continue;
+      shown.add(prior.call);
+      const link=node("button","查看此前的 "+prior.rpc.split(".")[1]+" 报错 · #"+prior.call,"jump");
+      link.onclick=()=>{
+        visit={run,at:prior.visible_from,from:e.visible_from,call:e.call,result:true};
+        showAt(prior.visible_from,prior.call,"results",true);
+      };
+      block.append(link);
+    }
+    box.append(block);
+  }
+  box.append(node("small","按 v0.10.3 清单核对查询时的配置。仍需确认当次请求由哪个 Pod 接收。"));
+  row.append(box);
+}
 function projection(row,e,returned){
   // Always read only the current request when rendering the sent column.
   const plan=e.endpoint_plan;
@@ -478,6 +535,7 @@ function describe(e, returned){
     if(e.log_plan) logProjection(row,e,returned);
     else projection(row,e,returned);
     if(returned && e.cart_reply) cartProjection(row,e.cart_reply);
+    if(returned && e.service_reply) serviceProjection(row,e);
   }
   if (page && !replay && page!==issue?.page) row.append(seePage(page));
   return row;
@@ -647,6 +705,7 @@ function explain(){
   $("issueLabel").hidden = replay;
   if(!replay || visit?.run!==run || visit.at!==turn) visit=null;
   $("returnPlan").hidden=!visit;
+  $("returnPlan").textContent=visit?.result?"返回刚才查看的回包":"返回刚才查看的请求";
   $("compare").replaceChildren();
   $("process").replaceChildren();
   $("related").replaceChildren();
@@ -867,9 +926,10 @@ function selectRequest(event){
   choose();
   showAt(t,id,"sent");
 }
-function openCartReply(selected,id){
+function openReply(selected,id,field){
   const entry=selected?.replay?.events?.[id-1];
-  if(!queries || !entry?.cart_reply || entry.call!==id || entry.visible_from>selected.turns) return;
+  if(!queries || !entry?.[field] || entry.call!==id || entry.visible_from>selected.turns) return;
+  visit=null;
   replay=true;
   focused=false;
   menu(selected);
@@ -904,7 +964,9 @@ function openRequest(){
   const cart=/^#(FL[0-9]{2}-r[1-3])\/cart\/([1-9][0-9]{0,4})$/.exec(location.hash);
   if(cart) return openFinding(cart,f=>f.code==="cart_rpc");
   const received=/^#(FL[0-9]{2}-r[1-3])\/received\/([1-9][0-9]{0,4})$/.exec(location.hash);
-  if(received) return openCartReply(runs.find(r=>r.name===received[1]),Number(received[2]));
+  if(received) return openReply(runs.find(r=>r.name===received[1]),Number(received[2]),"cart_reply");
+  const service=/^#(FL[0-9]{2}-r[1-3])\/service\/([1-9][0-9]{0,4})$/.exec(location.hash);
+  if(service) return openReply(runs.find(r=>r.name===service[1]),Number(service[2]),"service_reply");
   // Only activate a pre-existing entry. The fragment never supplies executable content or a file path.
   const link=/^#(FL[0-9]{2}-r[1-3])\/([1-9][0-9]{0,4})$/.exec(location.hash);
   if(!queries || !link) return;
@@ -919,12 +981,16 @@ function openRequest(){
 }
 $("dispatchPick").onchange=selectRequest;
 $("retryPick").onchange=selectRequest;
-$("cartPick").onchange=event=>{
-  if(!event.target.value) return;
-  const [i,id]=event.target.value.split("/").map(Number);
-  openCartReply(runs[i],id);
+for(const [picker,key] of [["cartPick","cart_reply"],["servicePick","service_reply"]]){
+  $(picker).onchange=event=>{
+    if(!event.target.value) return;
+    const [i,id]=event.target.value.split("/").map(Number);
+    openReply(runs[i],id,key);
+  };
+}
+$("returnPlan").onclick=()=>{
+  if(visit) showAt(visit.from,visit.call,visit.result?"results":"sent",Boolean(visit.result));
 };
-$("returnPlan").onclick=()=>{if(visit) showAt(visit.from,visit.call,"sent")};
 $("focus").onclick=returnToIssue;
 $("slack").onchange=()=>{slack=Number($("slack").value);showSensitivity()};
 $("prev").onclick=()=>{turn--;draw()};
