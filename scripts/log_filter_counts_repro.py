@@ -22,7 +22,7 @@ def _require(ok):
         raise ValueError("unexpected pinned log comparison")
 
 
-def _observe(api, case):
+def _observe(api, case, observer):
     """Only shadow the isolated, hash-checked in-memory test module."""
     windows, counts = [], []
     namespace = api.filter_logs.__globals__
@@ -35,9 +35,7 @@ def _observe(api, case):
     def capture(logs, params):
         result = api.filter_logs(logs, params)
         _require(len(windows) == int(case.window))
-        counts.append(
-            log_filter_counts.observe(logs, params.model_dump(), windows[0] if windows else None, result)
-        )
+        counts.append(observer(logs, params.model_dump(), windows[0] if windows else None, result))
         return result
 
     # render_wire uses the API object for the two fetch stubs; the filter and
@@ -59,8 +57,9 @@ def _observe(api, case):
     return observed, counts[0]
 
 
-def _check(api, case):
-    observed, counts = _observe(api, case)
+def _check(api, case, *, empty=False):
+    observer = log_filter_counts.observe_empty if empty else log_filter_counts.observe
+    observed, counts = _observe(api, case, observer)
     params, status, _ = observed
     _require(observed == stages.render(api, case))
     measured = stages._measure(api, observed, case)
@@ -70,6 +69,9 @@ def _check(api, case):
     )
     options = counts["options"]
     for option in options:
+        if option.get("method") == "withheld":
+            _require(empty and "eligible" not in option)
+            continue
         change = {"include" if k == "filter" else "exclude": None for k in option["clear"]}
         control = replace(case, **change)
         item = stages._measure(api, stages.render(api, control), control)
@@ -79,6 +81,8 @@ def _check(api, case):
         ranges = log_relaxation.compare(params, **{k: counts[k] for k in ("total", "matched", "excluded")})
         for old, new in zip(ranges["options"], options[1:], strict=True):
             _require(old["clear"] == new["clear"])
+            if new.get("method") == "withheld":
+                continue
             lo, hi = old["eligible"]
             _require(lo <= new["eligible"] <= hi)
             gap = options[-1]["eligible"] - new["eligible"]
@@ -124,12 +128,41 @@ def reproduce(source):
     }
 
 
+def empty_patterns(source):
+    api = pinned._load(source)
+    cases = {
+        "complex_only": stages.Case(((None, "ok"), (251, "ok"), (1201, "fail")), include="fa.l"),
+        "retain_simple_exclude": stages.Case(
+            ((299, "ok"), (221, "ok retry"), (1400, "fail")), include="fa.l", exclude="retry"
+        ),
+        "retain_simple_include": stages.Case(
+            ((299, "ok"), (388, "fail retry"), (1300, "fail")), include="fail", exclude="re.ry"
+        ),
+        "both_unknown": stages.Case(
+            ((299, "ok"), (225, "fail retry"), (1100, "fail")), include="fa.l", exclude="re.ry"
+        ),
+        "all_input_matched": stages.Case(
+            ((235, "fail retry"), (1200, "fail")), include="fa.l", exclude="retry"
+        ),
+        "simple": stages.examples()["exclude_restores"],
+    }
+    results = {name: _check(api, case, empty=True)[1] for name, case in cases.items()}
+    return {
+        "sha": pinned.SHA,
+        "synthetic": True,
+        "cases": results,
+        "withheld": sum(o.get("method") == "withheld" for r in results.values() for o in r["options"]),
+        "checked": sum("eligible" in o for r in results.values() for o in r["options"]),
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--empty-patterns", action="store_true")
     args = parser.parse_args(argv)
     try:
-        report = reproduce(args.source)
+        report = empty_patterns(args.source) if args.empty_patterns else reproduce(args.source)
     except (ValueError, TypeError, ImportError, AttributeError, OSError, KeyError):
         parser.error("cannot verify local pinned log filter or comparisons")
     print(json.dumps(report, indent=2, allow_nan=False))

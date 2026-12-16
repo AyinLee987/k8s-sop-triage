@@ -13,10 +13,18 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import review_queue_audit, trajectory_cost
-from triage import holmes_io, log_relaxation, log_stages
+from triage import holmes_io, log_filter_counts, log_relaxation, log_stages
 
 
-def collect():
+def _support(raw, rows):
+    for p in rows:
+        args = raw["tool_calls"][p["call"] - 1]["result"]["params"]
+        methods = log_filter_counts.empty_methods(args, **{k: p[k] for k in ("total", "matched", "excluded")})
+        for option in p["options"]:
+            option["counter_method"] = methods[tuple(option["clear"])] if methods else "direct"
+
+
+def collect(*, count_support=False):
     files = trajectory_cost.sources(trajectory_cost.DEFAULT)
     if tuple(p.name for p in files) != trajectory_cost.FILES:
         raise ValueError("incomplete log cohort")
@@ -25,11 +33,22 @@ def collect():
         data = holmes_io.read_payload(f)
         raw = holmes_io.parse_object(data)
         rows = log_relaxation.inspect(raw)
+        if count_support:
+            _support(raw, rows)
         runs[f.stem] = rows
         usage[f.name] = {"total_tokens": trajectory_cost.audit(raw)[0]["total_tokens"]}
         digests[f.name] = sha256(data).hexdigest()
     _, checks = review_queue_audit.checked_grades(usage, digests, verify_snapshot=True)
-    return {"version": 1, **checks, "summary": summarize(runs), "runs": runs}
+    result = {"version": 1, **checks, "summary": summarize(runs), "runs": runs}
+    if count_support:
+        options = [p["options"] for rows in runs.values() for p in rows if p["options"]]
+        result["support"] = {
+            "text_pages": len(options),
+            "variants": sum(map(len, options)),
+            "methods": dict(Counter(o["counter_method"] for page in options for o in page)),
+            "full_pages": sum(all(o["counter_method"] != "withheld" for o in page) for page in options),
+        }
+    return result
 
 
 def summarize(runs):
@@ -80,15 +99,31 @@ def render(report):
                 f"{log_stages._range(p['without_text'])} | {choices} |"
             )
     lines.extend(["", "破折号表示原来没有该条件。全清仅移除文本条件。时间窗、日志来源和显示上限均未调整。", ""])
+    if s := report.get("support"):
+        lines.extend(
+            [
+                "## 新采集时可以核对多少种过滤变化",
+                "",
+                (
+                    f"按旧参数和空页计数，{s['text_pages']} 张含文本过滤的空页共 {s['variants']} 种移除方案。"
+                    f"{s['full_pages']} 张的所有方案均有计数方法，"
+                    f"共 {s['methods'].get('withheld', 0)} 项仍需放弃。"
+                ),
+                "",
+                "这些是参数适用性检查。没有旧输入行和当时的实际时间边界，无法补算历史值。",
+                "",
+            ]
+        )
     return "\n".join(lines)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--count-support", action="store_true", help="audit potential counter coverage only")
     args = parser.parse_args(argv)
     try:
-        r = collect()
+        r = collect(count_support=args.count_support)
     except (
         TypeError,
         ValueError,

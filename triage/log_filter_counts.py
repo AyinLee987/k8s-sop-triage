@@ -31,7 +31,7 @@ def _clock(stamp, window):
     return "inside" if window[0] <= stamp <= window[1] else "outside"
 
 
-def _measure(logs, params, window, result):
+def _inputs(logs, params, window, result):
     _require(type(logs) is list and log_stages._scope(params))
     if params["start_time"] or params["end_time"]:
         _require(
@@ -49,6 +49,14 @@ def _measure(logs, params, window, result):
         and exc_fallback is False
         and all(type(n) is int for n in (available, removed, excluded))
     )
+    _require(
+        0 <= excluded <= len(logs) - removed <= len(logs) and 0 <= available <= len(logs) - removed - excluded
+    )
+    return shown, available, removed, excluded
+
+
+def _measure(logs, params, window, result):
+    shown, available, removed, excluded = _inputs(logs, params, window, result)
     inc, exc = (_matcher(params[k]) for k in ("filter", "exclude_filter"))
     # Four cells for each time outcome, grouped by the two text predicates.
     cells = {key: [0, 0, 0, 0] for key in ("inside", "outside", "bypassed", "unbounded")}
@@ -96,9 +104,101 @@ def observe(logs, params, window_ms, result):
     """Read sorted inputs and the actual inclusive window from this invocation, never a second clock.
 
     Return None on an unsupported observation. The caller must always use the original
-    tool result; aggregates neither change a reply nor authorize a second dispatch.
+    tool result. Aggregates neither change a reply nor authorize a second dispatch.
     """
     try:
         return _measure(logs, params, window_ms, result)
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError, RecursionError):
+        return None
+
+
+def empty_methods(params, *, total, matched, excluded):
+    """Predeclare which contrasts can be observed without re-evaluating an opaque pattern."""
+    _require(log_stages._scope(params))
+    include, exclude = params["filter"], params["exclude_filter"]
+    log_stages.bounds(
+        total,
+        matched,
+        excluded,
+        include=bool(include),
+        exclude=bool(exclude),
+        window=bool(params["start_time"]),
+        identical=bool(include and include == exclude),
+    )
+    active = tuple(k for k in ("filter", "exclude_filter") if params[k])
+    if all(log_retry_bounds._literals(params[k]) is not None for k in active):
+        return None
+    methods = {(): "baseline"}
+    if len(active) == 2:
+        for key, remaining, no_loss in (
+            ("filter", exclude, total == matched),
+            ("exclude_filter", include, excluded == 0),
+        ):
+            if no_loss:
+                method = "baseline"
+            elif log_retry_bounds._literals(remaining) is not None:
+                method = "literal"
+            else:
+                method = "withheld"
+            methods[(key,)] = method
+    methods[active] = "clock"
+    return methods
+
+
+def _empty(logs, params, window, result):
+    shown, available, removed, excluded = _inputs(logs, params, window, result)
+    _require(not shown and available == 0)
+    summary = {"total": len(logs), "matched": len(logs) - removed, "excluded": excluded}
+    methods = empty_methods(params, **summary)
+    if methods is None:
+        return _measure(logs, params, window, result)
+    # The completed tool owns the baseline counts. They tell us how many rows
+    # survived text but failed time. Never recreate the opaque text matches.
+    outside = summary["matched"] - excluded
+    by_time = dict.fromkeys(("inside", "outside", "bypassed", "unbounded"), 0)
+    remaining = by_time.copy()
+    checks = [key for key, method in methods.items() if method == "literal"]
+    _require(len(checks) <= 1)
+    include_only = checks == [("exclude_filter",)]
+    match = _matcher(params["filter" if include_only else "exclude_filter"]) if checks else None
+    for line in logs:
+        _require(type(line.content) is str)
+        t = _clock(line.timestamp_ms, window)
+        by_time[t] += 1
+        if match and bool(match.search(line.content)) == include_only:
+            remaining[t] += 1
+    _require(outside <= by_time["outside"])
+    if match:
+        _require(outside <= remaining["outside"])
+        if include_only:
+            _require(sum(remaining.values()) == summary["matched"])
+        else:
+            _require(len(logs) - sum(remaining.values()) >= excluded)
+    options = []
+    for clear, method in methods.items():
+        if method == "withheld":
+            options.append({"clear": list(clear), "method": method})
+            continue
+        if method == "baseline":
+            times = {**dict.fromkeys(by_time, 0), "outside": outside}
+        else:
+            times = by_time if method == "clock" else remaining
+        eligible = sum(times.values()) - times["outside"]
+        options.append(
+            {
+                "clear": list(clear),
+                "method": method,
+                "eligible": eligible,
+                "shown": min(eligible, params["limit"] or eligible),
+                **times,
+            }
+        )
+    return {**summary, "options": options}
+
+
+def observe_empty(logs, params, window_ms, result):
+    """Additional empty-page mode. Withhold only contrasts requiring an unsupported matcher."""
+    try:
+        return _empty(logs, params, window_ms, result)
     except (ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError, RecursionError):
         return None
