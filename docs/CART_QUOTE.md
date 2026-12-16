@@ -66,12 +66,34 @@
 
 日志请求的先后只说明时间上能否利用该提示。Agent 可能已经通过资源查询在核对目标。首个日志请求也不能证明检查过报价方法入口。原调查没有使用这些新增提示，因此不能据此计算节省的轮次或正确率提升。
 
+## 收到 unknown service 能证明请求去了支付服务吗
+
+不能。前端知道申请了哪个完整 RPC 方法。只注册支付服务和只注册推荐服务的两台模拟接收端，对该方法都自然返回同一条错误。即使知道接收端注册了配送服务，也要区分业务方法执行前后的失败。
+
+[第二组实验](../experiments/business/cart_route.py)保持前端调用的逻辑目标不变，为报价单独建立内存连接，其他 RPC 走固定的另一条连接。每次在新建的服务端检查服务注册表，用流入口钩子记录完整方法名，再分别对一元拦截器与报价业务方法计数。以下数据来自 [TestCartQuoteRoute](../experiments/business/overlay/cart_quote_test.go)，每组独立重跑三次，结果相同。
+
+| 报价连接的接收端 | 收到方法对应的流 | 进入报价拦截器 | 进入报价方法 | 客户端结果 |
+| --- | --- | --- | --- | --- |
+| 只注册支付 | 1 | 0 | 0 | GetQuote 返回 Unimplemented，HTTP 500 |
+| 只注册推荐 | 1 | 0 | 0 | 同上 |
+| 配送，拦截器主动拒绝 | 1 | 1 | 0 | 同上 |
+| 配送，报价方法内主动拒绝 | 1 | 1 | 1 | 同上 |
+| 配送，正常报价 | 1 | 1 | 1 | 继续换汇，HTTP 200 |
+
+前两组使用 Go gRPC 对未注册服务的默认处理。随后两组**刻意复制相同错误描述**，以检验描述是否足以证明分派位置。四次失败的 HTTP 状态、前端错误全文、推荐警告标记、客户端调用顺序和状态完全相同。第五组检验该流程可以正常运行。
+
+四种失败两两比较，共六对。固定客户端证据，枚举四项服务端观测的 16 种子集。只有流入口计数时区分 0 对，只有方法计数时区分 3 对，只有拦截器计数时区分 4 对，只有接收端注册服务名时区分 5 对。**实际接收端注册的服务与是否进入业务方法**合用时能区分全部六对。这是本组唯一满足条件的两项组合。表中的零有独立计数器保证，生产中没采到日志时应保留未知。
+
+对照[历史 Service 选择器](SERVICE_PROJECTION.md)时，要分别说明查询时的配置、这次请求到达的接收端和方法是否开始执行。可以先查同一请求的服务端接收记录，再核对该进程的服务版本或注册情况。如果只有配置差异，就保留实际接收端未知。本实验没有运行真实支付或推荐应用，也没有经过 Kubernetes、服务网格或网络端口。它无法证明历史请求去了哪个 Pod，不能推断线上各类失败的概率。
+
 ## 复跑
 
 使用[固定的本地源文件](../experiments/business/upstream.json)、兼容的 Go 工具链和已缓存的 Go 模块。实验关闭模块下载和上游启动时的元数据查询。输出选择新文件，只保留固定类别、状态和计数。单元测试不需要 Go 或上游代码。
 
 ~~~powershell
 python -m experiments.business.cart_quote --source $BoutiqueSource --repeats 3 --out .\cart-quote.json
+python -m experiments.business.cart_route --source $BoutiqueSource --repeats 3 --out .\cart-route.json
+python -m pytest -q tests/test_cart_route.py tests/test_cart_route_guards.py
 python -m pytest -q tests/test_cart_quote.py tests/test_cart_rpc_review.py tests/test_cart_rpc_rejection.py
 python -m pytest -q tests/test_cart_reply_replay.py tests/test_cart_reply_guards.py tests/test_cart_reply_origin.py
 python -I -S scripts/turn_replay_repro.py --out .\visible-turns.json

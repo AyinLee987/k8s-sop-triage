@@ -23,6 +23,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/tap"
 	"google.golang.org/grpc/test/bufconn"
 )
 
@@ -67,6 +68,9 @@ func (f *quoteFixture) intercept(ctx context.Context, req any, info *grpc.UnaryS
 		if !ok || r.Address != nil || len(r.Items) != 0 {
 			return nil, status.Error(codes.InvalidArgument, "unexpected quote input")
 		}
+		if f.name == "route_interceptor" {
+			return nil, status.Error(codes.Unimplemented, routeUnknown)
+		}
 		if f.name == "quote_early" {
 			return nil, status.Error(codes.Unimplemented, "synthetic unsupported")
 		}
@@ -77,6 +81,8 @@ func (f *quoteFixture) intercept(ctx context.Context, req any, info *grpc.UnaryS
 func (f *quoteFixture) GetQuote(context.Context, *pb.GetQuoteRequest) (*pb.GetQuoteResponse, error) {
 	f.handled.Add(1)
 	switch f.name {
+	case "route_handler":
+		return nil, status.Error(codes.Unimplemented, routeUnknown)
 	case "quote_handler":
 		return nil, status.Error(codes.Unimplemented, "synthetic unsupported")
 	case "quote_error":
@@ -117,6 +123,7 @@ type quoteTrace struct {
 	row     quoteResult
 	id      string
 	events  []string
+	methods []string
 	invalid bool
 }
 
@@ -154,32 +161,52 @@ func (q *quoteTrace) observe(ctx context.Context, method string, req, reply any,
 	}
 	err := invoke(ctx, method, req, reply, cc, opts...)
 	name := path.Base(method)
+	q.methods = append(q.methods, method)
 	q.row.RPCs = append(q.row.RPCs, quoteRPC{name, status.Code(err).String()})
 	q.events = append(q.events, name)
 	return err
 }
 
-func quoteTrial(t *testing.T, name, wantError string, wantRPCs []quoteRPC) quoteResult {
+func (q *quoteTrace) connect(t *testing.T, target string, server *grpc.Server) *grpc.ClientConn {
 	t.Helper()
-	f := &quoteFixture{name: name}
 	listener := bufconn.Listen(1 << 16)
-	server := grpc.NewServer(grpc.UnaryInterceptor(f.intercept))
-	pb.RegisterCurrencyServiceServer(server, f)
-	pb.RegisterCartServiceServer(server, f)
-	pb.RegisterRecommendationServiceServer(server, f)
-	pb.RegisterShippingServiceServer(server, f)
-	go server.Serve(listener)
-	defer server.Stop()
-
-	q := &quoteTrace{row: quoteResult{Case: name}}
-	conn, err := grpc.NewClient("passthrough:///quote", grpc.WithTransportCredentials(insecure.NewCredentials()),
+	conn, err := grpc.NewClient("passthrough:///"+target, grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithUnaryInterceptor(q.observe),
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }))
 	if err != nil {
 		t.Fatal("cannot configure in-memory cart client")
 	}
+	go server.Serve(listener)
+	return conn
+}
+
+func quoteTrial(t *testing.T, name, wantError string, wantRPCs []quoteRPC) quoteResult {
+	t.Helper()
+	f := &quoteFixture{name: name}
+	server := grpc.NewServer(grpc.UnaryInterceptor(f.intercept))
+	pb.RegisterCurrencyServiceServer(server, f)
+	pb.RegisterCartServiceServer(server, f)
+	pb.RegisterRecommendationServiceServer(server, f)
+	pb.RegisterShippingServiceServer(server, f)
+	defer server.Stop()
+	q := &quoteTrace{row: quoteResult{Case: name}}
+	conn := q.connect(t, "quote", server)
 	defer conn.Close()
-	fe := frontendServer{currencySvcConn: conn, cartSvcConn: conn, recommendationSvcConn: conn, shippingSvcConn: conn}
+	q.request(t, conn, conn, wantError, wantRPCs)
+
+	// Distinguish an unattempted quote from a request stopped before the business method.
+	admitted, handled := f.admitted.Load(), f.handled.Load()
+	if admitted > 1 || handled > admitted || (admitted == 0) != (name == "cart_error") ||
+		(handled == 0) != (name == "cart_error" || name == "quote_early") {
+		t.Fatalf("unexpected GetQuote admission or method count in %s", name)
+	}
+	q.row.QuoteHandled = handled == 1
+	return q.row
+}
+
+func (q *quoteTrace) request(t *testing.T, conn, shipping *grpc.ClientConn, wantError string, wantRPCs []quoteRPC) {
+	t.Helper()
+	fe := frontendServer{currencySvcConn: conn, cartSvcConn: conn, recommendationSvcConn: conn, shippingSvcConn: shipping}
 	router := mux.NewRouter()
 	router.HandleFunc("/cart", fe.viewCartHandler).Methods(http.MethodGet)
 	log := logrus.New()
@@ -193,14 +220,6 @@ func quoteTrial(t *testing.T, name, wantError string, wantRPCs []quoteRPC) quote
 	req.AddCookie(&http.Cookie{Name: cookieSessionID, Value: "viewer"})
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
-
-	// Distinguish an unattempted quote from a request stopped before the business method.
-	admitted, handled := f.admitted.Load(), f.handled.Load()
-	if admitted > 1 || handled > admitted || (admitted == 0) != (name == "cart_error") ||
-		(handled == 0) != (name == "cart_error" || name == "quote_early") {
-		t.Fatalf("unexpected GetQuote admission or method count in %s", name)
-	}
-	q.row.QuoteHandled = handled == 1
 
 	want := []string{"request started", "view user cart"}
 	for _, rpc := range wantRPCs {
@@ -220,9 +239,8 @@ func quoteTrial(t *testing.T, name, wantError string, wantRPCs []quoteRPC) quote
 		q.row.Error != wantError || q.row.HTTP != code || w.Code != code ||
 		!strings.Contains(body, "request-id: "+q.id) || !strings.Contains(body, "</html>") ||
 		strings.Contains(body, "Your shopping cart is empty!") != (code == http.StatusOK) {
-		t.Fatalf("unexpected cart request, events or response in %s", name)
+		t.Fatalf("unexpected cart request, events or response in %s", q.row.Case)
 	}
-	return q.row
 }
 
 func TestCartQuote(t *testing.T) {
@@ -268,4 +286,139 @@ func TestCartQuote(t *testing.T) {
 		t.Fatal("cannot encode synthetic cart observations")
 	}
 	fmt.Println("CART_QUOTE", string(data))
+}
+
+// Deliberately copy the pinned gRPC dispatcher's description in two controls.
+// The two wrong peers have no custom unknown-service or stream handler.
+var routeUnknown = "unknown service " + pb.ShippingService_ServiceDesc.ServiceName
+
+type quoteRouteResult struct {
+	Case        string     `json:"case"`
+	Registered  string     `json:"registered"`
+	Tap         int32      `json:"tap"`
+	Intercepted int32      `json:"intercepted"`
+	Handled     int32      `json:"handled"`
+	HTTP        int        `json:"http"`
+	Warning     bool       `json:"warning"`
+	Error       string     `json:"error"`
+	RPCs        []quoteRPC `json:"rpcs"`
+}
+
+func quoteRouteTrial(t *testing.T, name string) quoteRouteResult {
+	t.Helper()
+	f := &quoteFixture{name: "route_" + name}
+	q := &quoteTrace{row: quoteResult{Case: name}}
+
+	// All non-quote calls keep their own fixed transport and service set.
+	base := grpc.NewServer()
+	pb.RegisterCurrencyServiceServer(base, f)
+	pb.RegisterCartServiceServer(base, f)
+	pb.RegisterRecommendationServiceServer(base, f)
+	defer base.Stop()
+	conn := q.connect(t, "cart", base)
+	defer conn.Close()
+
+	// A stream can reach this peer even if no matching unary service exists.
+	var arrivals atomic.Int32
+	peer := grpc.NewServer(grpc.UnaryInterceptor(f.intercept),
+		grpc.InTapHandle(func(ctx context.Context, info *tap.Info) (context.Context, error) {
+			if info.FullMethodName != pb.ShippingService_GetQuote_FullMethodName {
+				return ctx, status.Error(codes.InvalidArgument, "unexpected method on quote connection")
+			}
+			arrivals.Add(1)
+			return ctx, nil
+		}))
+	defer peer.Stop()
+	switch name {
+	case "payment":
+		pb.RegisterPaymentServiceServer(peer, &pb.UnimplementedPaymentServiceServer{})
+	case "recommendation":
+		pb.RegisterRecommendationServiceServer(peer, &pb.UnimplementedRecommendationServiceServer{})
+	case "interceptor", "handler", "ok":
+		pb.RegisterShippingServiceServer(peer, f)
+	default:
+		t.Fatal("unknown route control")
+	}
+	// Inspect the actual registry independently of the requested trial name.
+	registry := peer.GetServiceInfo()
+	if len(registry) != 1 {
+		t.Fatal("expected exactly one service on the quote connection")
+	}
+	var registered string
+	for service := range registry {
+		switch service {
+		case pb.PaymentService_ServiceDesc.ServiceName:
+			registered = "paymentservice"
+		case pb.RecommendationService_ServiceDesc.ServiceName:
+			registered = "recommendationservice"
+		case pb.ShippingService_ServiceDesc.ServiceName:
+			registered = "shippingservice"
+		default:
+			t.Fatal("unexpected quote peer")
+		}
+	}
+	shipping := q.connect(t, "shippingservice:50051", peer)
+	defer shipping.Close()
+
+	methods := []string{
+		pb.CurrencyService_GetSupportedCurrencies_FullMethodName,
+		pb.CartService_GetCart_FullMethodName,
+		pb.RecommendationService_ListRecommendations_FullMethodName,
+		pb.ShippingService_GetQuote_FullMethodName,
+	}
+	failure := "failed to get shipping quote: rpc error: code = Unimplemented desc = " + routeUnknown
+	if name == "ok" {
+		methods = append(methods, pb.CurrencyService_Convert_FullMethodName)
+		failure = ""
+	}
+	var want []quoteRPC
+	for _, method := range methods {
+		code := codes.OK
+		if failure != "" && method == pb.ShippingService_GetQuote_FullMethodName {
+			code = codes.Unimplemented
+		}
+		want = append(want, quoteRPC{path.Base(method), code.String()})
+	}
+	q.request(t, conn, shipping, failure, want)
+	if !slices.Equal(q.methods, methods) || q.row.Warning {
+		t.Fatalf("unexpected client methods or warning in %s", name)
+	}
+	return quoteRouteResult{
+		Case: name, Registered: registered, Tap: arrivals.Load(),
+		Intercepted: f.admitted.Load(), Handled: f.handled.Load(),
+		HTTP: q.row.HTTP, Warning: q.row.Warning, Error: q.row.Error, RPCs: q.row.RPCs,
+	}
+}
+
+func TestCartQuoteRoute(t *testing.T) {
+	var rows []quoteRouteResult
+	for _, trial := range []struct {
+		name, registered     string
+		intercepted, handled int32
+	}{
+		{"payment", "paymentservice", 0, 0},
+		{"recommendation", "recommendationservice", 0, 0},
+		{"interceptor", "shippingservice", 1, 0},
+		{"handler", "shippingservice", 1, 1},
+		{"ok", "shippingservice", 1, 1},
+	} {
+		row := quoteRouteTrial(t, trial.name)
+		if row.Registered != trial.registered || row.Tap != 1 ||
+			row.Intercepted != trial.intercepted || row.Handled != trial.handled {
+			t.Fatalf("unexpected quote service or dispatch counts in %s", row.Case)
+		}
+		if len(rows) > 0 && row.Case != "ok" {
+			first := rows[0]
+			if row.HTTP != first.HTTP || row.Warning != first.Warning ||
+				row.Error != first.Error || !slices.Equal(row.RPCs, first.RPCs) {
+				t.Fatalf("different client evidence for %s and %s", first.Case, row.Case)
+			}
+		}
+		rows = append(rows, row)
+	}
+	data, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal("cannot encode synthetic route observations")
+	}
+	fmt.Println("CART_ROUTE", string(data))
 }
