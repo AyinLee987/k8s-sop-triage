@@ -19,7 +19,7 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from triage import grading_feedback, holmes_io
+from triage import grading_feedback, grading_usage, holmes_io
 from triage.batch_journal import Journal
 from triage.grading import coverage_config, digest, packet_id, plan_digest, question
 
@@ -91,7 +91,7 @@ def _status(data):
         raise ValueError("failed or unfinished pilot")
 
 
-def _answer(path, *, row=None, scenario=None):
+def _answer(path, *, row=None, scenario=None, bind_usage=False):
     """Keep the single-file reader for ordinary answers. Only a batch can attest feedback."""
     if (row is None) != (scenario is None):
         raise ValueError("incomplete batch context")
@@ -112,10 +112,12 @@ def _answer(path, *, row=None, scenario=None):
     if re.search(r"<<<回答(?:开始|结束)", text):
         raise ValueError("ambiguous answer delimiter")
     grading_feedback.check_answer(data, row or {}, scenario or {})
+    if bind_usage:
+        grading_usage.check_answer(data, row)
     return text, answer_hash
 
 
-def _batch(tag, keys):
+def _batch(tag, keys, *, bind_usage=False):
     if not re.fullmatch(r"[\w-][\w.+-]*", tag) or tag.endswith("."):
         raise ValueError("invalid batch tag")
     folder = REPO / "results" / "holmes_batch" / tag
@@ -146,16 +148,23 @@ def _batch(tag, keys):
     fingerprint = plan_digest(config) if config is not None else None
     # Compare the bytes used for the packet with the receipts, even for a batch
     # predating per-row hashes. An independent reread alone could verify a different file.
-    payloads = {name: _answer(folder / name, row=row, scenario=keys[row["scenario"]]) for name, row in answers.items()}
+    if bind_usage and config is None:
+        raise ValueError("usage requires a registered repeat target")
+    payloads = {
+        name: _answer(folder / name, row=row, scenario=keys[row["scenario"]], bind_usage=bind_usage)
+        for name, row in answers.items()
+    }
     verified = journal.inspect(rows, expected_config=config)
     if verified is not None and verified != {name: item[1] for name, item in payloads.items()}:
         raise ValueError("grading answers differ from registered results")
+    usage = grading_usage.snapshot(folder, rows, config) if bind_usage else {}
     for name, row in answers.items():
         text, answer_hash = payloads[name]
         yield row["scenario"], {
             "tag": tag, "repeat": row["repeat"], "cluster": row.get("cluster"),
             "answer_file": row["answer_file"], "answer_sha256": answer_hash, "text": text,
             "plan_known": config is not None, "plan_sha256": fingerprint,
+            "usage_sha256": usage[row["scenario"], row["repeat"]]["usage_sha256"] if bind_usage else None,
             "index_sha256": digest(row), "feedback": grading_feedback.assignment(row),
         }
 
@@ -169,7 +178,7 @@ def _build(args):
 
     runs = {}
     for tag in tags:
-        for sid, run in _batch(tag, keys):
+        for sid, run in _batch(tag, keys, bind_usage=args.bind_usage):
             runs.setdefault(sid, []).append(run)
     rng = random.Random(args.seed)
     blind_key, blocks = {}, []
@@ -186,6 +195,8 @@ def _build(args):
                                                         "plan_known", "index_sha256")}
             if run["plan_known"]:
                 blind_key[code]["plan_sha256"] = run["plan_sha256"]
+            if args.bind_usage:
+                blind_key[code]["usage_sha256"] = run["usage_sha256"]
             blind_key[code].update(run["feedback"])
             blind_key[code]["cause_ids"] = ids
             blind_key[code]["cause_decidable"] = flags
@@ -291,6 +302,7 @@ def main(argv=None):
     ap.add_argument("--tags", required=True)
     ap.add_argument("--out", required=True, help="new directory for the packet and its private key")
     ap.add_argument("--seed", type=int, default=20261125)
+    ap.add_argument("--bind-usage", action="store_true", help="bind completed batches and retry receipts to the private key")
     args = ap.parse_args(argv)
     try:
         _build(args)

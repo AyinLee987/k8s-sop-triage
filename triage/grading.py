@@ -224,8 +224,9 @@ def packet_id(key):
 def check_packet(data, key):
     """A sealed mapping needs a matching grader receipt, including when copied into another folder."""
     bound = any("plan_sha256" in row for row in key.values())
+    usage = any("usage_sha256" in row for row in key.values())
     sealed = {"packet_id", "index_sha256", "reference_sha256", "plan_known", "cause_decidable"}
-    if not bound and not any(set(row) & (sealed | grading_feedback.FIELDS) for row in key.values()):
+    if not bound and not usage and not any(set(row) & (sealed | grading_feedback.FIELDS) for row in key.values()):
         if isinstance(data, dict) and "packet_id" in data:
             raise ValueError("grade returned for a different packet format")
         return
@@ -237,12 +238,15 @@ def check_packet(data, key):
             row.get("packet_id") != expected
             or type(row.get("plan_known")) is not bool
             or (bound and row["plan_known"] != ("plan_sha256" in row))
+            or (usage and (not bound or not row["plan_known"]))
             or "cause_ids" not in row
         ):
             raise ValueError("incomplete grading packet")
         hashes = ("answer_sha256", "reference_sha256", "index_sha256")
         if "plan_sha256" in row:
             hashes += ("plan_sha256",)
+        if usage:
+            hashes += ("usage_sha256",)
         for k in hashes:
             if not isinstance(row.get(k), str) or not re.fullmatch("[a-f0-9]{64}", row[k]):
                 raise ValueError("invalid grading packet digest")

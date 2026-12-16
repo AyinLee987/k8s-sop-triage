@@ -138,6 +138,25 @@ class Journal:
                 raise SystemExit("invalid dispatch receipt")
         return records
 
+    def settled_records(self, expected_config):
+        """Read completed-batch receipts without a lock file, pending publications or answer bodies.
+
+        A superseded reservation may still be unresolved. Detect concurrent changes
+        across two reads, without claiming an atomic snapshot of an active batch.
+        """
+        expected = _row_hash(expected_config)
+
+        def current():
+            if any(self.directory.glob("ready-*.json")) or _row_hash(read_response(self.manifest)) != expected:
+                raise ValueError("pending publication or changed journal")
+
+        current()
+        records = self._records(expected_config)
+        if _row_hash(records) != _row_hash(self._records(expected_config)):
+            raise ValueError("changed dispatch receipts")
+        current()
+        return records
+
     def _target(self, row):
         target = self.directory.parent / _filename(row)
         expected = f"results/{self.family}/{target.parent.name}/{target.name}"

@@ -5,7 +5,8 @@
 
 Each grades file is {"runs": [...]} or a bare list, with its own adjacent blind_key.json.
 Read the published batch indices and registered plans. Answer digests are compared between keys,
-never by following answer_file. The indices omit earlier attempts and retries.
+never by following answer_file. For usage-bound keys also verify all dispatch receipts.
+Final-run counters still omit superseded attempts.
 """
 
 import argparse
@@ -19,7 +20,7 @@ from typing import NamedTuple
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from triage import grading_feedback, holmes_io
+from triage import grading_feedback, grading_usage, holmes_io
 from triage.grading import (
     cause_credit,
     cause_fate,
@@ -216,6 +217,7 @@ class CheckedBatch(NamedTuple):
     config: dict | None
     rows: dict
     tokens: dict
+    attempts: dict | None
 
 
 def tokens(key):
@@ -228,6 +230,7 @@ def checked_batches(key):
     by_tag = defaultdict(dict)
     for code, link in key.items():
         by_tag[link["tag"]][question(code), link["repeat"]] = code
+    bound_usage = any("usage_sha256" in link for link in key.values())
     out = {}
     for tag, by_job in by_tag.items():
         expected = by_job.copy()
@@ -286,7 +289,14 @@ def checked_batches(key):
                 raise ValueError("registered repeat target unavailable")
             if "plan_sha256" in link and link["plan_sha256"] != fingerprint:
                 raise ValueError("batch plan changed after grading packet was created")
-        out[tag] = CheckedBatch(config, index, totals)
+        attempts = None
+        if bound_usage:
+            snapshots = grading_usage.snapshot(path.parent, list(index.values()), config)
+            attempts = {code: snapshots[job] for job, code in by_job.items()}
+            for code, record in attempts.items():
+                if record["usage_sha256"] != key[code].get("usage_sha256"):
+                    raise ValueError("dispatch usage changed since the grading packet was created")
+        out[tag] = CheckedBatch(config, index, totals, attempts)
     return out
 
 
