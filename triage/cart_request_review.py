@@ -38,7 +38,7 @@ def _page(req, reply):
     text, counts = page
     if not vf._single_origin(text, params):
         return None
-    return text, params["pod_name"], counts
+    return params, body, text, counts
 
 
 def _reference(pos, obs):
@@ -95,7 +95,8 @@ def _index(arrivals, *, gaps_only=False):
             continue
         if not source:
             continue
-        text, pod, counts = source
+        params, _, text, counts = source
+        pod = params["pod_name"]
         page = vf._collect(text, pod, pod, identities, facts, conflicts, check_start=True)
         pages.append((pos, page, counts))
 
