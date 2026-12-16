@@ -1,0 +1,14 @@
+{"rows":[
+  {"after":4,"before":2,"caller":[0,400],"commits":1,"outer":[0,400],"read":[400,400],"reads":1,"request":"S01","sequence":"RW","store":[400,400],"write":[400,400],"writes":1},
+  {"after":4,"before":2,"caller":[0,0],"commits":1,"outer":[0,400],"read":[0,400],"reads":1,"request":"S02","sequence":"RW","store":[0,400],"write":[400,400],"writes":1},
+  {"after":4,"before":2,"caller":[0,0],"commits":1,"outer":[0,400],"read":[0,0],"reads":1,"request":"S03","sequence":"RW","store":[0,400],"write":[0,400],"writes":1},
+  {"after":4,"before":2,"caller":[0,200],"commits":1,"outer":[0,400],"read":[200,400],"reads":1,"request":"S04","sequence":"RW","store":[200,400],"write":[400,400],"writes":1},
+  {"after":4,"before":2,"caller":[0,200],"commits":1,"outer":[0,400],"read":[200,200],"reads":1,"request":"S05","sequence":"RW","store":[200,400],"write":[200,400],"writes":1},
+  {"after":4,"before":2,"caller":[0,0],"commits":1,"outer":[0,400],"read":[0,200],"reads":1,"request":"S06","sequence":"RW","store":[0,400],"write":[200,400],"writes":1},
+  {"after":4,"before":2,"caller":[0,137],"commits":1,"outer":[0,400],"read":[137,400],"reads":1,"request":"S07","sequence":"RW","store":[137,400],"write":[400,400],"writes":1},
+  {"after":4,"before":2,"caller":[0,0],"commits":1,"outer":[0,400],"read":[0,319],"reads":1,"request":"S08","sequence":"RW","store":[0,400],"write":[319,400],"writes":1},
+  {"after":4,"before":2,"caller":[0,0],"commits":1,"outer":[0,0],"read":[0,0],"reads":1,"request":"S09","sequence":"RW","store":[0,0],"write":[0,0],"writes":1},
+  {"after":4,"before":2,"caller":[0,0],"commits":1,"outer":[0,400],"read":[0,200],"reads":1,"request":"G01","sequence":"RW","store":[0,400],"write":[400,400],"writes":1},
+  {"after":4,"before":2,"caller":[0,0],"commits":1,"outer":[0,400],"read":[0,0],"reads":1,"request":"G02","sequence":"RW","store":[0,400],"write":[400,400],"writes":1},
+  {"after":4,"before":2,"caller":[0,0],"commits":1,"outer":[0,400],"read":[0,200],"reads":1,"request":"G03","sequence":"RW","store":[0,400],"write":[300,400],"writes":1}
+]}

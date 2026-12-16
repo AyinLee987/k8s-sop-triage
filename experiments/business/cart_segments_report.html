@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-@@STYLE@@'; script-src 'sha256-@@SCRIPT@@'; base-uri 'none'; form-action 'none'">
+<title>加购延迟排查 · 查询轨迹回放</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:#f3f5f6;--surface:#fff;--ink:#152d38;--muted:#526875;--line:#d9e2e6;
+  --accent:#00695e;--soft:#e4f4ef;--warn:#8b430e;--warning:#fff1dc;
+  --phase-c:#405e9c;--phase-r:#097b71;--phase-g:#ffc463;--phase-w:#7350b2;
+}
+@media(prefers-color-scheme:dark){
+  :root{--bg:#0e171f;--surface:#182630;--ink:#eff6fa;--muted:#afc5d1;--line:#354954;
+    --accent:#79dec8;--soft:#143d38;--warn:#ffd294;--warning:#463325}
+}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--bg);font:15px/1.6 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+#patterns{display:block}
+h1,h2,p,ol{margin:0}
+h1{font-size:clamp(25px,3.2vw,36px);font-weight:650;line-height:1.35;letter-spacing:-.04em}
+h2{font-size:17px;font-weight:650}
+button,select{font:inherit;font-size:14px;color:inherit;cursor:pointer;border-radius:9px;border:1px solid var(--line);background:var(--surface);padding:9px 14px;min-height:44px}
+button:disabled{color:var(--muted);opacity:.58;cursor:default}
+button:hover:not(:disabled),select:hover{border-color:var(--accent);background:var(--soft)}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.shell{width:min(1100px,94vw);margin:0 auto;padding:20px 0 30px}
+.top,.spread,.intro,.actions,.entry,.leg,.switch,.case{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.top{padding-bottom:15px;border-bottom:1px solid var(--line);font-size:13px;letter-spacing:.035em}
+.brand{display:flex;align-items:center;gap:9px;color:var(--accent);font-weight:650}
+.top svg{width:26px;height:26px;display:block}
+small,.muted,.case{color:var(--muted);font-size:13px}
+.case select{min-width:122px;color:var(--ink)}
+.intro{margin:26px 0 20px;gap:14px}
+.intro p{font-size:14px;color:var(--muted);margin-top:7px}
+.grid{display:grid;grid-template-columns:minmax(300px, .87fr) minmax(0,1.63fr);gap:18px;align-items:stretch}
+section{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:15px;padding:22px}
+#steps{padding:0;list-style:none;margin:13px 0 15px}
+.entry{min-height:50px;border-top:1px solid var(--line);flex-wrap:nowrap;gap:9px}
+.entry:last-child{border-bottom:1px solid var(--line)}
+.entry b{flex:1;font-size:14px;font-weight:500}
+.entry strong{white-space:nowrap;font-size:16px}
+.entry span{display:inline-grid;place-items:center;border-radius:50%;font-size:12px;width:25px;height:25px;color:var(--accent);background:var(--soft);font-weight:650}
+.empty{color:var(--muted)}
+.empty span{color:var(--muted);background:var(--bg)}
+.count{font-size:14px;color:var(--accent);font-weight:600}
+#choices{display:grid;gap:8px;margin:8px 0}
+.choice{display:flex;align-items:center;text-align:left;gap:8px;justify-content:space-between;padding:11px 12px}
+.choice strong{font-weight:600}
+.choice.useful{background:var(--soft);border-color:var(--accent);color:var(--accent)}
+.choice.risk small,.choice.redundant small{color:var(--warn)}
+.choice.useful small{color:var(--accent)}
+.actions{justify-content:flex-start;gap:18px;margin-top:10px}
+.actions button{color:var(--accent);background:none;border:none;padding:6px 1px;font-size:14px;min-height:38px}
+.result{padding:24px 30px;display:flex;flex-direction:column}
+.figure-title{font-size:14px;color:var(--muted);font-weight:500}
+#count{font-size:clamp(29px,3.75vw,42px);line-height:1.35;font-weight:650;letter-spacing:-.035em;margin:4px 0 8px}
+#lead{color:var(--muted);font-size:15px}
+#plot{margin:18px 0}
+.alloc{margin:0 0 14px}
+.alloc:last-child{margin-bottom:0}
+.row-title{font-weight:600;font-size:13px;margin:0 0 5px}
+.bar{height:38px;width:100%;display:block;border-radius:6px;overflow:hidden}
+.leg{justify-content:flex-start;gap:5px 16px;font-size:13px;margin-top:6px}
+.leg span{display:inline-flex;align-items:center;gap:6px}
+.leg i{width:10px;height:10px;border-radius:2px;display:inline-block}
+.c0{background:var(--phase-c);fill:var(--phase-c)}.c1{background:var(--phase-r);fill:var(--phase-r)}
+.c2{background:var(--phase-g);fill:url(#stripe)}.c3{background:var(--phase-w);fill:var(--phase-w)}
+.note{padding:14px 16px;border-radius:10px;background:var(--soft);color:var(--accent);font-size:14px;margin-top:auto}
+.note.risk{color:var(--warn);background:var(--warning)}
+.note h2{font-size:15px;margin-bottom:4px}
+.switch{margin:16px 0;gap:16px;padding:17px 22px}
+.switch p{color:var(--muted);font-size:14px;margin-top:3px}
+.switch>div:first-child{flex:1 1 300px}
+.route{display:flex;gap:8px;flex-wrap:wrap}
+.route button[aria-pressed="true"]{background:var(--soft);border-color:var(--accent);color:var(--accent)}
+details{color:var(--muted);font-size:13px;margin:8px 3px}
+details p{max-width:86ch;margin:8px 0 0}
+summary{cursor:pointer;color:var(--muted);width:fit-content;padding:5px 0}
+[hidden]{display:none!important}
+@media(max-width:800px){
+ .grid{grid-template-columns:1fr;gap:12px}
+ .result{order:-1}
+ .shell{width:min(660px,94vw);padding-top:12px}
+ .intro{margin:17px 0}
+ .entry{min-height:44px}
+ #choices{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .choice{align-items:flex-start;flex-direction:column;gap:2px}
+ .result,section,.switch{padding:16px}
+}
+@media(max-width:520px){
+ .shell{width:calc(100vw - 24px)}
+ .intro{gap:8px}
+ .top{gap:4px;padding-bottom:10px}
+ .case{width:100%;justify-content:flex-start}
+ .case select{flex:1}
+ .leg{gap:4px 10px}
+ .note{padding:11px 12px}
+ .bar{height:28px}
+ #plot{margin:12px 0 15px}
+ h2{font-size:16px}
+ .choice{padding:9px}
+ .choice small,.leg{font-size:12px}
+ .route{width:100%}
+ .route button{width:100%;font-size:14px}
+ #lead,.note,.switch p,.intro p{font-size:13px}
+}
+</style>
+</head>
+<body>
+<svg id="patterns" width="0" height="0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+ <defs><pattern id="stripe" width="10" height="10" patternUnits="userSpaceOnUse">
+  <rect width="10" height="10" fill="var(--phase-g)"/><path stroke="#e6a741" stroke-width="2" d="M0 10L10 0"/>
+ </pattern></defs>
+</svg>
+<main class="shell">
+ <div class="top">
+  <div class="brand"><svg viewBox="0 0 26 26" aria-hidden="true"><g fill="currentColor">
+   <rect x="1" y="4" width="24" height="4" rx="2"/><rect x="6" y="11" width="12" height="4" rx="2"/><rect x="16" y="18" width="9" height="4" rx="2"/>
+  </g></svg>排障轨迹回放</div>
+  <span class="muted">AddItem · 离线实验</span>
+ </div>
+ <header class="intro">
+  <div><h1 id="title">加购耗时排查</h1><p>商品从 2 件增至 4 件。用三次查询定位等待。</p></div>
+  <label class="case">切换样例<select id="case" aria-label="切换加购样例"></select></label>
+ </header>
+ <div class="grid">
+  <section aria-labelledby="queue">
+   <div class="spread"><h2 id="queue">查询记录</h2><span id="left" class="count"></span></div>
+   <ol id="steps"></ol>
+   <h2 id="prompt">下一步查什么</h2>
+   <div id="choices"></div>
+   <div class="actions"><button id="undo">撤回一步</button><button id="reset">从头查</button></div>
+  </section>
+  <section class="result" aria-live="polite" aria-atomic="true" aria-labelledby="state">
+   <h2 class="figure-title" id="state">符合当前证据的分法</h2>
+   <div id="count"></div>
+   <p id="lead"></p>
+   <div id="plot"></div>
+   <div class="note" id="note"><h2 id="reason"></h2><p id="detail"></p></div>
+  </section>
+ </div>
+ <section class="switch">
+  <div><h2>只换第二步</h2><p id="contrast">第一步取存储方法耗时，第三步取缓存写耗时。比较两条完整路线。</p></div>
+  <div class="route"><button id="original">原路线 · 查调用前</button><button id="repaired">换一步 · 查缓存读</button></div>
+ </section>
+ <details>
+  <summary>实验条件与数据范围</summary>
+  <p>12 笔合成加购来自固定版本的 RedisCartStore.AddItemAsync。使用内存缓存和协议时钟，时间由实验指定。每次只读一个时长，重查不会重复加购。切换样例会保留查询顺序。</p>
+  <p>总耗时等于调用前等待加存储方法耗时。存储内部依次为缓存读、读写间隔、缓存写，时段串行且无重叠。间隔表示尚未归属的时间，不能单凭这个数字断定具体机制。实际系统若还有请求结束后的等待、并行或重试，这里的相减就不适用。</p>
+  <p>所有分法按非负整数毫秒计数。条形图展示把余量全部分给一个未知段的情况，未分配的段为零。多段同时等待也可能成立。首选建议只利用当前读数。此文件内含所有分支，适合复盘练习，不适合盲测。</p>
+ </details>
+ <noscript>需要启用本地 JavaScript 才能逐步查询。</noscript>
+</main>
+<script>
+"use strict";
+const cases = @@DATA@@;
+const $ = id => document.getElementById(id);
+const node = (tag, text = "", cls = "") => {
+  const el = document.createElement(tag);
+  el.className = cls;
+  el.textContent = text;
+  return el;
+};
+const colors = ["调用前", "缓存读", "读写间隔", "缓存写"];
+const titles = {s: "存储方法", c: "调用前", r: "缓存读", w: "缓存写"};
+const labels = {done: "已能推算", risk: "重复取证", redundant: "重复取证", useful: "缩小范围"};
+const order = Object.keys(titles);
+const svg = (name, attrs) => {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+};
+let selected, path;
+for (const id of Object.keys(cases)) {
+  const o = node("option", "样例 " + id);
+  o.value = id;
+  $("case").append(o);
+}
+function readHash() {
+  const match = /^#([GS]\d\d)(?:\/([scrw]{0,3}))?$/.exec(location.hash);
+  if (!match || !Object.hasOwn(cases, match[1])) return ["G03", "sr"];
+  const route = match[2] ?? "sr";
+  return [match[1], new Set(route).size === route.length ? route : "sr"];
+}
+function draw(values, index, total, exact) {
+  const block = node("div", "", "alloc");
+  block.append(node("p", exact ? "已核对的时间分配" : "可能分法 " + (index+1), "row-title"));
+  const legend = node("div", "", "leg");
+  const graph = svg("svg", {class:"bar", width:"100%", "aria-hidden":"true"});
+  let left = 0;
+  values.forEach((n, k) => {
+    if (n > 0) {
+      graph.append(svg("rect", {x:100*left/total+"%", width:100*n/total+"%", height:"100%", class:"c"+k}));
+      left += n;
+    }
+    if (n || exact) {
+      const label = node("span", colors[k]+" "+n+" ms");
+      label.prepend(node("i", "", "c"+k));
+      legend.append(label);
+    }
+  });
+  if (total) block.append(graph);
+  block.append(legend);
+  return block;
+}
+function stateOf(route) {
+  return cases[selected].states[order.filter(op => route.includes(op)).join("")];
+}
+function summary(state, total) {
+  const possible = state.witnesses;
+  const exact = state.count === 1;
+  $("count").textContent = exact ? "唯一确定" : state.count.toLocaleString("en-US")+" 种";
+  const [a, r, g, w] = possible[0];
+  const remaining = 3-path.length;
+  const short = remaining < state.need;
+  $("note").classList.toggle("risk", short);
+  let lead, reason, detail;
+  if (exact) {
+    lead = total ? "现有读数已经确定全部四段耗时。" : "这笔加购在受控时钟下没有等待。";
+    reason = g ? "还有 "+g+" ms 在两次缓存调用之间" : "没有剩余时间需要分配";
+    detail = g ? "这段等待发生在读取完成后、写入开始前。具体原因仍需查回调执行或队列记录。"
+               : total ? "调用前 "+a+" ms，存储方法 "+(r+w)+" ms。缓存读写覆盖了这次存储调用。"
+                       : "总量为零且所有分段非负，未查询的段也只能是零。";
+    if (remaining) detail += " 可以提前结束调查。";
+  } else {
+    const unresolved = colors.map((_, i) => i).filter(i => possible.some(v => v[i] !== possible[0][i]));
+    const unknown = unresolved.map(i => colors[i]);
+    const residual = unresolved.reduce((sum,i)=>sum+possible[0][i],0);
+    const join = unknown.join("、");
+    const leadIn = possible[0][1] && !unresolved.includes(1) ? "缓存读占 "+r+" ms。" : "";
+    lead = leadIn+residual+" ms 尚未分清，可能分布在"+join+"。下方列出 "+possible.length+" 种极端情况。";
+    if (short) {
+      reason = remaining ? "剩余查询不够保证查清" : "预算用完，仍有多种解释";
+      const risk = [...path].findIndex((op,i)=>stateOf(path.slice(0,i)).choices[op]==="risk");
+      const action = risk < 0 ? "" : "第 "+(risk+1)+" 步查询的"+titles[path[risk]]+"耗时已能从先前读数推算。";
+      detail = action + "从当前证据出发，最坏还要查 "+state.need+" 次。试试撤回重复查询，改查独立的时长。";
+    } else {
+      const options = order.filter(op => state.choices[op] === "useful").map(op=>titles[op]);
+      reason = "最坏还需 "+state.need+" 次，预算足够";
+      if (path.includes("s") && !path.includes("c")) {
+        detail = "总耗时减去存储方法耗时，已知调用前等待 "+(total-state.observed.s)+" ms。";
+      } else if (path.includes("c") && !path.includes("s")) {
+        detail = "总耗时减去调用前的等待，已知存储方法耗时 "+(total-state.observed.c)+" ms。";
+      } else detail = "每次读一个独立时长，最后一段可以用总耗时减去其余各段得到。";
+      detail += " 接下来可查"+options.join("或")+"。";
+    }
+  }
+  $("plot").replaceChildren(...possible.map((values, i)=>draw(values, i, total, exact)));
+  $("lead").textContent = lead;
+  $("reason").textContent = reason;
+  $("detail").textContent = detail;
+}
+function go(id, route) {
+  const hash = "#"+id+"/"+route;
+  if (location.hash !== hash) location.hash = hash;
+  else show();
+}
+function show() {
+  const restore = $("choices").contains(document.activeElement);
+  [selected,path] = readHash();
+  const {total} = cases[selected];
+  const state = stateOf(path);
+  $("case").value = selected;
+  $("title").textContent = total ? "加购的 "+total+" 毫秒花在哪？" : "加购没有等待，怎么判断？";
+  $("left").textContent = "已用 "+path.length+" / 3 次";
+  const rows = [];
+  for (let i=0;i<3;i++) {
+    const op = path[i];
+    const row = node("li", "", op ? "entry" : "entry empty");
+    row.append(node("span", i+1), node("b", op ? titles[op] : "尚未查询"),
+               node("strong", op ? state.observed[op]+" ms" : "—"));
+    rows.push(row);
+  }
+  $("steps").replaceChildren(...rows);
+  $("undo").disabled = $("reset").disabled = !path.length;
+  $("original").setAttribute("aria-pressed", String(path==="scw"));
+  $("repaired").setAttribute("aria-pressed", String(path==="srw"));
+  $("prompt").textContent = path.length===3 ? "本次查询已结束" : state.count===1 ? "可继续核对" : "下一步查什么";
+  const actions = [];
+  for (const op of order) {
+    const status = state.choices[op];
+    if (!status) continue;
+    const button = node("button","","choice "+status);
+    button.dataset.op=op;
+    button.append(node("strong",titles[op]),node("small",labels[status]));
+    button.addEventListener("click",()=>go(selected,path+op));
+    actions.push(button);
+  }
+  $("choices").replaceChildren(...actions);
+  summary(state,total);
+  const old = stateOf("scw").count;
+  $("contrast").textContent = path==="scw" || path==="srw"
+    ? old===1 ? "两条路线都能确定分段。这笔请求没有因第二步的冗余而漏判。"
+              : "原路线剩 "+old.toLocaleString("en-US")+" 种分法，替换后只剩 1 种。两边各查三次。"
+    : "两边都先查存储方法，最后查缓存写。选一条路线查看完整结果。";
+  if (restore) (actions[0] || $("undo")).focus({preventScroll:true});
+}
+$("case").addEventListener("change",event=>go(event.target.value,path));
+$("undo").addEventListener("click",()=>go(selected,path.slice(0,-1)));
+$("reset").addEventListener("click",()=>go(selected,""));
+$("original").addEventListener("click",()=>go(selected,"scw"));
+$("repaired").addEventListener("click",()=>go(selected,"srw"));
+window.addEventListener("hashchange",show);
+show();
+</script>
+</body>
+</html>

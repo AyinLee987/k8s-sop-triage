@@ -11,6 +11,8 @@ python -m experiments.business.report cart-demo-01 cart-review.html
 
 打开 cart-review.html。选同一张工单，比较只用原证据和重查一次的结果。演示使用合成订单和刻意设置的错误。真实 HolmesGPT 历史实验仍沿用原有评分。
 
+要亲自选下一步，可以用 `python -m experiments.business.cart_segments_report --out cart-times.html` 生成[加购耗时回放](docs/CART_SEGMENTS.md#亲自选下一步)。打开后只剩一次查询机会。先查缓存写，再比较原路线，看看第二次查询对结论的影响。
+
 - [真实学习轨迹复核](docs/TRAJECTORY_REVIEW.md) 解释如何核对工具参数和证据，以及哪些结论不应自动修改。
 - [运行用量](docs/TRAJECTORY_COST.md) 和[批次恢复](docs/BATCH_RECOVERY.md) 解释缓存、共享次数上限与失败重试。
 - [购物车](docs/BUSINESS_FAULTS.md) 和[订单对账](docs/BUSINESS_AMOUNT.md) 解释怎样复现 HTTP 200 下的业务错误。
