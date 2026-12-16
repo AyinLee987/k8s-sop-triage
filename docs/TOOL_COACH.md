@@ -43,6 +43,26 @@ python -m pytest -q tests/test_tool_coach_query.py tests/test_tool_coach_log.py 
 
 [回放脚本](../scripts/tool_coach_replay.py)只读取既有 24 份学习记录。报告弃权但工具历史可核验的记录使用[工具附表](TOOL_LOCALIZATION.md#报告弃权后还可以核对哪些工具记录)。`same_request` 仅列提示可见后参数完整匹配的同工具请求。`also_localized` 供对照当时和事后的结果，存档与可见消息不一致时保留分歧。`reference_only` 另列事后才检出的调用。身份映射不唯一、历史压缩或不完整时停止导出。
 
+## 漏引号的查询在当时能看出来吗
+
+在回放阶段单独打开[查询参数检查](QUERY_ARGUMENTS.md)。脚本在每次助手决策之前把当时可见的消息交给 `tool_coach.advise_query_arguments(messages)`，不传即将生成的回复、保存的工具结果和最终报告。先固定建议，再找出对应的存档位置。以下命令不执行任何查询。
+
+~~~powershell
+python -B -I -S scripts/tool_coach_replay.py --query-arguments --out ./coach-arguments.json
+python -m pytest -q tests/test_tool_coach_arguments.py tests/test_tool_coach_argument_replay.py
+~~~
+
+| 调查 | 能预览的参数 | 首次可见 | 原提示首次可见 | 提前量 |
+| --- | --- | --- | --- | --- |
+| FL09-r1 | 表格 `filter_pattern` | 第 14 轮 | 第 15 轮 | 1 轮 |
+| FL10-r3 | jq `label_selector` | 第 14 轮 | 第 20 轮 | 6 轮 |
+
+两次报错都在第 13 轮发出。当时尚未发出任何与修正稿完全相同的请求。若同一工具已发出相同请求，包括同轮并发和尚未返回的请求，建议改为先核对回包，`action=verify` 且不会提供重试参数。仅比较解析后完全相同的参数对象，未推断省略字段和空值是否等价。
+
+- `already_issued` 列出报错可见前已发出的同参数请求号，`already_calls` 是分别换算的归档号。请求发出时尚不知能否成功，因此这里不要求其结果可核验。[事后复核](QUERY_ARGUMENTS.md#在单次排障的复核包里看)中的 `earlier` 还要求回包通过核对。
+- `also_localized` 只比较参数错误的位置、种类和字段。事后证据无法核验时记为 null。24 份中 20 份可核验，4 份弃判。两次可见提示都有归档支持。事后才确认的调用会另列在 `reference_only`。
+- `first_vs_v1` 比较最早**可见轮次**。本组两份更早，其余 22 份没有新建议。原来的 20 条提示仍单列。此次回放没有把提示送给模型，不能用提前量推断节省的轮次、费用或诊断准确率。
+
 ## 原始回复和提示能否分开保存
 
 以缺引号的日志请求为例，Holmes 在参数解析失败后把空对象交给日志工具，回复里没有参数回显。Kubernetes 查询则可能有参数回显、外层状态成功、正文中带错误。两类提示都应当能单独拿掉，保留模型当时看到的原始证据。

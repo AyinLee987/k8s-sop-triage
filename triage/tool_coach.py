@@ -10,7 +10,9 @@ from dataclasses import dataclass, field
 
 from triage import (
     endpoint_repair,
+    holmes_io,
     log_arguments,
+    query_arguments,
     query_review,
     table_columns,
     tool_evidence,
@@ -167,9 +169,54 @@ def advise(messages, *, replay_mode=None) -> tuple[Advice, ...]:
     return tuple(suggestions)
 
 
+def _issued_matches(messages, name, params):
+    """Count requests, even pending or failed ones. A match cannot certify success."""
+    matches = []
+    issued = 0
+    for msg in messages:
+        if msg["role"] != "assistant":
+            continue
+        for req in msg.get("tool_calls") or ():
+            issued += 1
+            fn = req["function"]
+            if fn["name"] == name and holmes_io._same_json(params, query_review._object(fn.get("arguments"))):
+                matches.append(issued)
+    return matches
+
+
+def advise_query_arguments(messages) -> tuple[Advice, ...]:
+    """Separate from v1. Never require a later response or suggest repeating an identical request."""
+    try:
+        arrivals = _arrivals(messages)
+    except _INVALID:
+        return ()
+    suggestions = []
+    for position, req, reply in arrivals:
+        problem = query_arguments.visible(req, reply)
+        if problem is None:
+            continue
+        name = req["function"]["name"]
+        matches = _issued_matches(messages, name, problem.params)
+        summary = {
+            **position,
+            "code": "query_unquoted",
+            "kind": query_review.TOOLS[name],
+            "field": problem.field,
+            "action": "verify" if matches else "preview",
+            "edits": [] if matches else ["quote_value"],
+            "already_issued": matches,
+        }
+        suggestions.append(Advice(summary, None if matches else problem.params))
+    return tuple(suggestions)
+
+
 def describe(item):
     """Render a fixed instruction, without logging tool inputs or reply text."""
     row = item.summary
+    if row["code"] == "query_unquoted":
+        if row["already_issued"]:
+            return f"补齐 {row['field']} 引号后的同参数请求已发出。先核实回包，不重复发送。"
+        return f"请求参数无法解析。只给 {row['field']} 的值补双引号，保留其余字段，核对查询范围。"
     if "columns" in row:
         return table_columns.describe({**row, "later": []})
     if row["code"] == "log_unquoted":

@@ -19,6 +19,9 @@ from triage import (
     tool_coach,
     tool_localization,
 )
+from triage import (
+    query_arguments as argument_review,
+)
 
 
 def _require(ok):
@@ -26,14 +29,15 @@ def _require(ok):
         raise ValueError("cannot align learning investigation")
 
 
-def _freeze(messages):
+def _freeze(messages, *, query_arguments=False):
     """The decision at i never receives message i, an archive mapping or a later outcome."""
     advice = []
+    advise = tool_coach.advise_query_arguments if query_arguments else tool_coach.advise
     turns = 0
     for i, msg in enumerate(messages):
         if msg["role"] == "assistant":
             turns += 1
-            for item in tool_coach.advise(messages[:i]):
+            for item in advise(messages[:i]):
                 _require(item.summary["visible_from"] == turns)
                 advice.append(item)
     return turns, tuple(advice)
@@ -56,10 +60,58 @@ def _requests(messages, saved):
     return issued
 
 
-def _review(raw):
+def _first_visible(rows, baseline):
+    if not rows:
+        return "none"
+    if not baseline:
+        return "new"
+    current = min(r["visible_from"] for r in rows)
+    previous = min(r["visible_from"] for r in baseline)
+    if current == previous:
+        return "same"
+    return "earlier" if current < previous else "later"
+
+
+def _arguments(raw, frozen, requests, turns, baseline):
+    """Keep the online decision even when an archive cannot corroborate it."""
+    reference = argument_review.inspect(raw)
+    hits = {row["call"]: row for row in reference["rows"]}
+    rows = []
+    for item in sorted(frozen, key=lambda a: a.summary["issued"]):
+        info = item.summary
+        call, sent, name, _ = requests[info["issued"] - 1]
+        _require(sent == info["turn"] and sent < info["visible_from"] <= turns)
+        _require(query_review.TOOLS[name] == info["kind"])
+        hit = hits.get(call, {})
+        agrees = None
+        if reference["state"] == "ready":
+            agrees = all(hit.get(k) == info[k] for k in ("kind", "field", "turn", "visible_from"))
+            if agrees:
+                del hits[call]
+        rows.append(
+            {
+                **info,
+                "call": call,
+                "at_final": info["visible_from"] == turns,
+                "already_calls": [requests[n - 1][0] for n in info["already_issued"]],
+                "also_localized": agrees,
+                "advice": tool_coach.describe(item),
+            }
+        )
+    return {
+        "reference": reference["state"],
+        "reference_only": sorted(hits),
+        "rows": rows,
+        "first_vs_v1": _first_visible(rows, baseline),
+    }
+
+
+def _review(raw, *, query_arguments=False):
     messages = holmes_io.history(raw)
     _require(messages and not messages[-1].get("tool_calls"))
     turns, frozen = _freeze(messages)
+    if query_arguments:
+        _, arguments = _freeze(messages, query_arguments=True)
 
     # This second pass is retrospective. Keep disagreements instead of
     # filtering an earlier preview with information from the archive.
@@ -99,7 +151,7 @@ def _review(raw):
         )
     _require(len({r["issued"] for r in rows}) == len(rows))
     # Simulate the positional join only to measure the resulting misalignment.
-    return {
+    result = {
         "turns": turns,
         "requests": len(requests),
         "reordered": sum(i != n for i, (n, *_) in enumerate(requests, 1)),
@@ -110,18 +162,42 @@ def _review(raw):
         "rows": rows,
     }
 
+    if query_arguments:
+        result["query_arguments"] = _arguments(raw, arguments, requests, turns, rows)
+    return result
 
-def review(raw):
+
+def review(raw, *, query_arguments=False):
     try:
-        return _review(raw)
+        return _review(raw, query_arguments=query_arguments)
     except (ValueError, TypeError, IndexError, AttributeError, KeyError, RecursionError, OverflowError):
         raise ValueError("invalid investigation") from None
 
 
-def audit():
+def _argument_totals(checks):
+    reports = [c["query_arguments"] for c in checks]
+    rows = [row for report in reports for row in report["rows"]]
+    return {
+        "suggestions": len(rows),
+        "with_advice": sum(bool(r["rows"]) for r in reports),
+        "decisions": sum(len({row["visible_from"] for row in r["rows"]}) for r in reports),
+        "actions": dict(sorted(Counter(row["action"] for row in rows).items())),
+        "first_vs_v1": dict(sorted(Counter(r["first_vs_v1"] for r in reports).items())),
+        "reference": dict(sorted(Counter(r["reference"] for r in reports).items())),
+        "also_localized": sum(row["also_localized"] is True for row in rows),
+        "unmatched": sum(row["also_localized"] is False for row in rows),
+        "unverified": sum(row["also_localized"] is None for row in rows),
+        "reference_only": sum(len(r["reference_only"]) for r in reports),
+    }
+
+
+def audit(*, query_arguments=False):
     files = trajectory_cost.sources(trajectory_cost.DEFAULT)
     _require(tuple(p.name for p in files) == trajectory_cost.FILES)
-    checks = [{"run": path.stem, **review(holmes_io.read_response(path))} for path in files]
+    checks = [
+        {"run": path.stem, **review(holmes_io.read_response(path), query_arguments=query_arguments)}
+        for path in files
+    ]
     rows = [r for c in checks for r in c["rows"]]
     summary = {
         "runs": len(checks),
@@ -139,17 +215,20 @@ def audit():
         "reference_only": sum(len(c["reference_only"]) for c in checks),
         "actions": dict(sorted(Counter(r["action"] for r in rows).items())),
     }
+    if query_arguments:
+        summary["query_arguments"] = _argument_totals(checks)
     return {"version": 1, "summary": summary, "checks": checks}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--query-arguments", action="store_true", help="also replay unquoted query arguments")
     args = parser.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         parser.error("choose a new output file")
     try:
-        report = audit()
+        report = audit(query_arguments=True) if args.query_arguments else audit()
         encoded = json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as file:
             file.write(encoded)
