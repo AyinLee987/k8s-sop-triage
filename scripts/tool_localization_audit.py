@@ -19,6 +19,9 @@ from triage import (
     tool_localization,
     trajectory,
 )
+from triage import (
+    query_arguments as arguments,
+)
 
 
 def _relation(old, new):
@@ -113,15 +116,46 @@ def _followups(rows):
     }
 
 
-def audit(*, with_grades=False, tool_only=False, followups=False):
+def _timing(view, baseline):
+    if not view["rows"]:
+        return None
+    if baseline["state"] != "ready":
+        return "unavailable"
+    first = baseline["first"]
+    if not first:
+        return "new"
+    gap = view["rows"][0]["turn"] - first[0]["turn"]
+    if gap == 0:
+        return "same_turn"
+    return "earlier" if gap < 0 else "later"
+
+
+def _arguments(checks):
+    candidates = [r for r in checks if r["rows"]]
+    replies = [(r["run"], link) for r in candidates for item in r["rows"] for link in item["later"]]
+    return {
+        "states": _counts(r["state"] for r in checks),
+        "with_candidates": len(candidates),
+        "by_field": _counts(item["field"] for r in candidates for item in r["rows"]),
+        "first_vs_v1": _counts(r["first_vs_v1"] for r in candidates),
+        "later": _counts(link["relation"] for _, link in replies),
+        "distinct_replies": len({(run, link["call"]) for run, link in replies}),
+        "checks": checks,
+    }
+
+
+def audit(*, with_grades=False, tool_only=False, followups=False, query_arguments=False):
     paths = trajectory_cost.sources(trajectory_cost.DEFAULT)
     if tuple(p.name for p in paths) != trajectory_cost.FILES:
         raise ValueError("expected the full FL learning cohort")
-    rows, extras, links = [], [], []
+    rows, extras, links, queries = [], [], [], []
     for path in paths:
         raw = holmes_io.read_response(path)
         row = {"run": path.stem, **_candidate(raw)}
         rows.append(row)
+        if query_arguments:
+            view = arguments.inspect(raw)
+            queries.append({"run": path.stem, **view, "first_vs_v1": _timing(view, row)})
         if followups and row["hits"]:
             view = tool_followup._audit(raw, row)
             hits = [{k: item[k] for k in ("call", "turn", "visible_from", "code", "basis")} for item in view["rows"]]
@@ -134,6 +168,8 @@ def audit(*, with_grades=False, tool_only=False, followups=False):
     if with_grades:
         summary["frozen_verdicts"] = _frozen(rows)
     result = {"version": 1, "summary": summary, "checks": rows}
+    if query_arguments:
+        result["query_arguments"] = _arguments(queries)
     if followups:
         result["followups"] = _followups(links)
     if tool_only:
@@ -147,18 +183,24 @@ def main(argv=None):
     parser.add_argument("--with-grades", action="store_true", help="add only aggregate historical verdicts")
     parser.add_argument("--tool-only", action="store_true", help="append a separate check for unusable reports")
     parser.add_argument("--followups", action="store_true", help="check later evidence for supported calls")
+    parser.add_argument("--query-arguments", action="store_true", help="check for unquoted query arguments")
     args = parser.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         parser.error("choose a new output file")
     try:
-        result = audit(with_grades=args.with_grades, tool_only=args.tool_only, followups=args.followups)
+        result = audit(
+            with_grades=args.with_grades,
+            tool_only=args.tool_only,
+            followups=args.followups,
+            query_arguments=args.query_arguments,
+        )
         payload = json.dumps(result, indent=2, allow_nan=False)
         with args.out.open("x", encoding="utf8", newline="\n") as stream:
             stream.write(payload + "\n")
     except (OSError, KeyError, AttributeError, TypeError, ValueError, RecursionError):
         parser.exit(2, "Cannot audit the learning cohort or write the report.\n")
     console = dict(result["summary"])
-    for field in ("tool_only", "followups"):
+    for field in ("tool_only", "followups", "query_arguments"):
         if field in result:
             console[field] = {k: v for k, v in result[field].items() if k != "checks"}
     print(json.dumps(console))

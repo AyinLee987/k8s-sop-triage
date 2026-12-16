@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
-
 from triage import (
     cart_experiment,
     endpoint_experiment,
     holmes_io,
     log_arguments,
+    query_arguments,
     query_review,
     tool_coach,
     tool_evidence,
@@ -88,46 +87,6 @@ def evidence(data, messages):
     return output
 
 
-def _empty_kind(request, reply, call):
-    """A syntax error may reach resource resolution with {}. It cannot establish a query or a target."""
-    fn, result = request["function"], call["result"]
-    name, args = fn["name"], fn["arguments"]
-    if (
-        not isinstance(args, str)
-        or result.get("params") != {}
-        or not reply["content"].startswith(tool_evidence._META)
-    ):
-        return False
-    try:
-        json.loads(args)
-    except json.JSONDecodeError:
-        pass
-    else:
-        return False
-    if (
-        any(
-            e.get("images") not in (None, [])
-            or e.get("tool_name", name) != name
-            or e.get("tool_call_id", request["id"]) != request["id"]
-            for e in (call, result, reply)
-        )
-        or call.get("name", name) != name
-        or call.get("role", "tool") != "tool"
-        or any(e.get("data") not in (None, "") for e in (call, reply))
-        or tool_evidence.result_problem(call, {}, message=reply)
-    ):
-        return False
-    issue, body = tool_evidence.unpack(reply["content"], {}, request["id"], name)
-    kind, data = query_review.TOOLS[name], query_review._object(body)
-    return (
-        not issue
-        and isinstance(result.get("data"), str)
-        and body == result["data"].replace("\r\n", "\n")
-        and query_review._classify(kind, None, data) == "kind"
-        and (data["total_items_processed"] == 0 if kind == "jq" else data["header"] is None)
-    )
-
-
 def _verified_count(data):
     _require(
         not _leaked(data)
@@ -159,7 +118,10 @@ def _verified_count(data):
             )
         if name in query_review.TOOLS and result["status"] == "success":
             _require(clean.get("name") == name)
-            _require(feedback.bound(request, clean, call) or (not tagged and _empty_kind(request, clean, call)))
+            _require(
+                feedback.bound(request, clean, call)
+                or (not tagged and query_arguments.empty_receipt(request, clean, call))
+            )
         elif (
             name == feedback._LOG
             and result.get("error") == log_arguments._MISSING
