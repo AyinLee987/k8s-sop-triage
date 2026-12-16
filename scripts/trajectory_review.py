@@ -48,6 +48,7 @@ def sources(src):
 
 
 _NOTE_HEADERS = {
+    "table_literals": ("表格参数中的字符串 null", "分开核对字段、标签和文本条件。空表单列，不算作首错。"),
     "tool_checks": ("工具错误与补查清单", "每份回包按调查内编号列一次。仅建议核验下一步，不执行查询或改写结论。"),
     "endpoint_edits": ("EndpointSlice 的下一步查询建议", "仅在本地副本中预览。未执行历史请求或候选查询，未改动原始回包。"),
     "endpoints": ("EndpointSlice 的字段核对", "只核对当时返回的字段和查询写法，不推断服务可达性。"),
@@ -115,11 +116,12 @@ def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=No
             groups[kind][source] = (folder.name, data if kind == "clocks" else text)
 
     if tool_checks:
-        from triage import tool_checklist
+        from triage import table_literals, tool_checklist
 
         checklist = tool_checklist.inspect(raw)
         if checklist["rows"]:
             add("tool_checks", checklist, tool_checklist.markdown)
+        add("table_literals", table_literals.inspect(raw), table_literals.markdown)
 
     notes = review_notes.collect(raw, trace)
     result = None
@@ -200,7 +202,9 @@ def prepare(src, out, *, sample=None, sample_dir=None, tool_checks=False):
     share.mkdir()
     private.mkdir()
     index, totals, flags = {}, Counter(), Counter()
-    groups = {kind: {} for kind in _NOTE_HEADERS if kind != "tool_checks" or tool_checks}
+    groups = {
+        kind: {} for kind in _NOTE_HEADERS if kind not in ("tool_checks", "table_literals") or tool_checks
+    }
     for f in files:
         ticket = uuid.uuid4().hex
         raw = read_response(f)
@@ -237,8 +241,10 @@ def prepare(src, out, *, sample=None, sample_dir=None, tool_checks=False):
         **{
             f"{kind}_notes": len(entries)
             for kind, entries in groups.items()
-            if kind not in ("routes", "sensitivity", "replies", "queries", "window", "cart_rpc", "focus", "cart_retry")
-            or entries
+            if entries or kind not in (
+                "routes", "sensitivity", "replies", "queries", "window", "cart_rpc", "focus", "cart_retry",
+                "table_literals",
+            )
         },
     }
     write(private / "summary.json", summary)
