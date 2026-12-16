@@ -1,0 +1,139 @@
+"""Closed table column edits backed by a verified diagnostic. No execution of stored expressions."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from triage import holmes_io, table_evidence
+
+_PORTS = "[.spec.ports[].port]"
+_APP = "[.spec.selector.app]"
+_LABEL = '.metadata.labels["kubernetes.io/service-name"]'
+_IMAGE = ".spec.template.spec.containers[1].image"
+_FIRST = ".spec.template.spec.containers[0].image"
+_REPAIR = {
+    _PORTS: ".spec.ports[*].port",
+    _APP: ".spec.selector.app",
+    _LABEL: r".metadata.labels.kubernetes\.io/service-name",
+}
+_ERRORS = {
+    ("services", "error: invalid array index .spec.ports["): ("service_columns", [_PORTS, _APP]),
+    ("endpointslices", 'error: invalid array index "kubernetes.io/service-name"'): ("service_label", [_LABEL]),
+    ("deployments", "error: array index out of bounds: index 1, length 1"): ("container_index", [_IMAGE]),
+}
+_SIMPLE = re.compile(r"(?:\.[A-Za-z_][A-Za-z0-9_-]*)+")
+
+
+@dataclass(frozen=True)
+class Proposal:
+    summary: dict
+    params: dict | None = field(default=None, repr=False)
+
+
+def _plan(params, body):
+    if body["header"] is not None or len(params["columns"]) > 4096:
+        return None
+    error = body["stderr"].removesuffix("\n").removesuffix("\r")
+    case = _ERRORS.get((params["kind"], error))
+    if not case:
+        return None
+    issue, required = case
+    names, found, selected, kept, revised = set(), [], [], [], []
+    for index, part in enumerate(params["columns"].split(","), 1):
+        alias, sep, expr = part.partition(":")
+        if not sep or alias in names or not re.fullmatch(r"[A-Za-z0-9_.-]+", alias):
+            return None
+        names.add(alias)
+        if expr in required:
+            selected.append(index)
+            found.append(expr)
+            if expr in _REPAIR:
+                revised.append(alias + ":" + _REPAIR[expr])
+        elif issue == "service_columns" and expr == _REPAIR[_APP]:
+            # Dropping a duplicate column would leave its projection visible.
+            return None
+        elif _SIMPLE.fullmatch(expr) or (issue == "container_index" and expr == _FIRST):
+            kept.append(part)
+            revised.append(part)
+        else:
+            return None
+    if found != required:
+        return None
+    # Wildcard results can collapse missing elements. Do not infer the
+    # identity of the second container from the second displayed image.
+    draft = None if issue == "container_index" else {**params, "columns": ",".join(revised)}
+    return issue, selected, draft, {**params, "columns": ",".join(kept)}
+
+
+def _later(tables, visible, draft, reduced):
+    links = []
+    for row, params, _ in tables:
+        if row["category"] != "nonempty" or row["turn"] < visible:
+            continue
+        if draft is not None and holmes_io._same_json(params, draft):
+            relation = "repaired"
+        elif holmes_io._same_json(params, reduced):
+            relation = "dropped"
+        else:
+            continue
+        link = {k: row[k] for k in ("call", "turn", "visible_from", "count")}
+        links.append({**link, "relation": relation})
+    return sorted(links, key=lambda r: (r["visible_from"], r["turn"], r["call"]))
+
+
+def proposals(raw):
+    """Keep full argument copies private. Return only exact controls, never guess an unknown projection."""
+    try:
+        tables = table_evidence.tables(raw)
+        plans = []
+        for row, params, data in tables:
+            if row["category"] != "columns" or not (plan := _plan(params, data)):
+                continue
+            issue, positions, draft, reduced = plan
+            info = {k: row[k] for k in ("call", "turn", "visible_from")}
+            info.update(
+                issue=issue,
+                columns=positions,
+                action="preview" if draft else "manual",
+                later=_later(tables, row["visible_from"], draft, reduced),
+            )
+            plans.append(Proposal(info, draft))
+        return sorted(plans, key=lambda p: (p.summary["turn"], p.summary["call"]))
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError, OverflowError):
+        return []
+
+
+def inspect(raw):
+    if plans := proposals(raw):
+        return {"version": 1, "rows": [p.summary for p in plans]}
+    return None
+
+
+_ADVICE = {
+    "service_columns": "端口列把路径当成数组下标。按端口列表逐项读取端口号，选择器列直接读取 app。两列都需调整。",
+    "service_label": "标签键中的点属于键名。保留完整的服务标签键，对点进行转义。",
+    "container_index": "读取第二个容器镜像时，至少一处数组只有一个元素。先按容器名核实，不能改取第一个镜像。",
+}
+
+
+def describe(row):
+    positions = "、".join(str(i) for i in row["columns"])
+    text = f"第 {positions} 列。{_ADVICE[row['issue']]}"
+    for other in row["later"]:
+        text += (
+            f" #{other['call']} 第 {other['turn']} 轮发出，第 {other['visible_from']} 轮可见，"
+            f"返回 {other['count']} 行。"
+        )
+        if other["relation"] == "dropped":
+            text += "只删去了上述列，未展示这些列的值。"
+        else:
+            text += "列定义与修正稿一致，仍需检查目标单元格有无实际值。"
+    return text
+
+
+def markdown(view):
+    lines = ["## 表格列的核对", ""]
+    for row in view["rows"]:
+        lines.append(f"- 第 {row['turn']} 轮 #{row['call']}，第 {row['visible_from']} 轮可见。{describe(row)}")
+    return "\n".join(lines) + "\n"

@@ -6,6 +6,7 @@ from triage import (
     endpoint_repair,
     log_arguments,
     query_review,
+    table_columns,
     tool_followup,
     tool_localization,
     trajectory,
@@ -59,15 +60,24 @@ def _inspect(raw):
         if p.params is not None and p.summary["action"] == "draft"
     }
     rows = reviewed["rows"]
+    columns = {}
+    if any(row["code"] == "columns" for row in rows):
+        columns = {p.summary["call"]: p.summary for p in table_columns.proposals(raw)}
     for row in rows:
         number = row["call"]
-        if row["code"].startswith("log_"):
+        matched_columns = False
+        if row["code"] == "columns" and number in columns:
+            info = columns[number]
+            row["column_review"] = info
+            edits = [info["issue"]] if info["action"] == "preview" else []
+            matched_columns = any(link["relation"] == "repaired" for link in info["later"])
+        elif row["code"].startswith("log_"):
             row["field"] = logs[number]["field"]
             edits = ["quote_value"] if row["code"] == "log_unquoted" else []
         else:
             edits = plans.get(number, [])
         row["edits"] = edits
-        if row["status"] in ("exact", "fields"):
+        if matched_columns or row["status"] in ("exact", "fields"):
             # Same parameters and a valid page do not establish that the
             # particular event or object of interest was present.
             row["action"] = "verify"
@@ -115,6 +125,8 @@ def _ids(numbers):
 
 
 def _advice(row):
+    if "column_review" in row:
+        return table_columns.describe(row["column_review"])
     if row["action"] == "manual":
         if row["code"] == "log_missing_value":
             return f"先确认 {row['field']} 的意图，不根据后续请求代填。"

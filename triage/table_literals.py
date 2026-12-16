@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from triage import holmes_io, query_review, tool_followup, tool_localization, trajectory
+from triage import table_evidence
 
 _FIELDS = ("field_selector", "label_selector", "filter_pattern")
 _POSITION = ("call", "turn", "visible_from")
@@ -45,19 +45,7 @@ def _comparisons(row, params, later):
 
 
 def _check(raw):
-    trace = trajectory.review(raw)
-    if tool_localization.locate(raw)["state"] != "ready":
-        return None
-    replies = {m["tool_call_id"]: m for m in holmes_io.evidence_history(raw) if m["role"] == "tool"}
-    tables = []
-    for row, pair in query_review._linked_queries(raw, trace):
-        if row["kind"] != "table" or not pair:
-            continue
-        params, body = pair
-        if params["namespace"] != "boutique" or body["notes"] != []:
-            continue
-        if tool_followup._verified(raw, replies, row["call"], params):
-            tables.append((row, params, body))
+    tables = table_evidence.tables(raw)
     rows = []
     for row, params, data in tables:
         literal = [key for key in _FIELDS if params[key] == "null"]
