@@ -89,6 +89,25 @@ python -I -S scripts/trajectory_cost.py "$CartBatch/FL10-r3.json" --feedback car
 
 跨轨迹只汇总静态技能正文的种类。50 条完整 `fetch_skill` 返回有 5 种正文。可考虑固定版本的精简索引和按需展开，避免共享动态证据或假设跨请求缓存命中。
 
+## 按模型实际发出的请求核对
+
+```powershell
+python -I -S scripts/trajectory_cost.py --request-audit --out .local/issued-arguments
+```
+
+默认报告保持原样。可把 `--request-audit` 与上文的实验组选择一起用。每次调查独立按调用标识连接请求与归档。只输出分类和调用序号，不输出请求原文、参数值或它们的摘要。新增统计位于 `summary.json` 的 `request_audit`，逐条核对使用 `calls.csv`。
+
+| 新字段 | 解释 |
+|---|---|
+| `argument_change` | 对比发送的参数对象与 `result.params`。分别记录 `same`、仅省略顶层空值 `drop_null`、仅补进顶层空值 `add_null` 和其他差异 `different`。无法解析为有效对象记 `invalid`。缺少文本、缺少归档对象或工具不在支持范围时记 `unavailable` |
+| `prior_sent` | 依照助手发出的请求顺序，记录同工具、相同解码对象首次出现的调用号。忽略键序和 JSON 外部空白，区分布尔值、整数、浮点数以及缺字段和空值。没有匹配或参数无法解析时为 0 |
+| `sent_same_turn` | 与首次同参请求是否在同一决策轮发出。并发工具返回顺序与发出顺序可能相反 |
+| `prior_params_relation` | 对照原先按回包顺序找到的 `prior_params`。原请求可核对时为 `equal` 或 `different`。完全相同的坏文本为 `same_invalid`，其他涉及无效文本的配对为 `other_invalid`。缺少原文为 `unknown`，没有归档匹配为 `none` |
+
+24 份学习调查共 898 次请求。651 次参数相同，239 次只省略空值，1 次只增加空值，7 次原参数无法解析为对象。按发送顺序查到一次相同请求，和原来的归档匹配一致，即上文先无数据、后报错的日志调用。各项 token 计数不变。
+
+[固定查询分派对照](QUERY_ARGUMENTS.md#为什么有的重复会被拦下)中，两段不同的坏文本都会留下空参数。同一份归档参数不足以认定模型原样重发，原样重发也不能据此认定可以省掉。
+
 ## 低预算下的下一步
 
 先离线比较长日志首次返回的不同大小上限。保留查询范围、时间窗、状态、截断标记、关键事件和反例，为原始片段保留可回查的本地引用。用原轨迹检查后续调查依赖的证据能否找回，保留无数据和失败后的重试机会。上述脚本只做统计，未改变线上调查行为。

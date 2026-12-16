@@ -19,6 +19,7 @@ from triage import (
     coach_feedback,
     endpoint_feedback,
     grading_feedback,
+    holmes_io,
     log_arguments,
 )
 from triage.holmes_io import history, problem, read_response
@@ -153,7 +154,85 @@ def _logs(row, params, body, history):
     )
 
 
-def audit(data, horizon=3, *, shared_skills=None):
+def _request_keys(value):
+    """A malformed argument string has identity, but it isn't a decoded object or an empty request."""
+    if not isinstance(value, str):
+        return None, None
+    try:
+        parsed = holmes_io.parse_object(value)
+        encoded = json.dumps(
+            parsed, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":")
+        ).encode("utf-8")
+        return parsed, ("valid", encoded)
+    except (ValueError, RecursionError, OverflowError):
+        return None, ("invalid", value)
+
+
+def _change(params, saved):
+    if not isinstance(saved, dict):
+        return "unavailable"
+    if params is None:
+        return "invalid"
+    if holmes_io._same_json(params, saved):
+        return "same"
+    for left, right, state in ((params, saved, "drop_null"), (saved, params, "add_null")):
+        if (
+            right.keys() < left.keys()
+            and all(left[key] is None for key in left.keys() - right.keys())
+            and holmes_io._same_json({k: left[k] for k in right}, right)
+        ):
+            return state
+    return "different"
+
+
+def _relation(current, previous):
+    if current is None or previous is None:
+        return "unknown"
+    if current[0] == previous[0] == "valid":
+        return "equal" if current == previous else "different"
+    return "same_invalid" if current == previous else "other_invalid"
+
+
+def _compare_requests(rows, calls, sent):
+    """Record first issuance in assistant order and independently explain each archive match."""
+    keyed = {row["call"]: row for row in rows}
+    first, identities = {}, {}
+    for token, arguments in sent.items():
+        number, call = calls[token]
+        row = keyed[number]
+        name = row["tool"]
+        params, identity = _request_keys(arguments) if name in TOOLS else (None, None)
+        identities[number] = identity
+        change = _change(params, call["result"].get("params")) if identity else "unavailable"
+        previous = 0
+        if params is not None:
+            key = (name, identity)
+            previous = first.get(key, 0)
+            first.setdefault(key, number)
+        row.update(
+            argument_change=change,
+            prior_sent=previous,
+            sent_same_turn=int(bool(previous) and keyed[previous]["turn"] == row["turn"]),
+        )
+    # The first matching reply can refer to a later issuance within one parallel batch.
+    for row in rows:
+        previous = row["prior_params"]
+        row["prior_params_relation"] = (
+            _relation(identities[row["call"]], identities[previous]) if previous else "none"
+        )
+
+
+def _request_summary(rows):
+    return {
+        "calls": len(rows),
+        "argument_change": dict(sorted(Counter(r["argument_change"] for r in rows).items())),
+        "prior_sent": sum(bool(r["prior_sent"]) for r in rows),
+        "sent_same_turn": sum(r["sent_same_turn"] for r in rows),
+        "prior_params_relation": dict(sorted(Counter(r["prior_params_relation"] for r in rows).items())),
+    }
+
+
+def audit(data, horizon=3, *, shared_skills=None, request_audit=False):
     """Expose only fixed labels, one-based positions and counters. No model result, argument or id export."""
     usage = _usage(data)
     _count(horizon)
@@ -171,6 +250,7 @@ def audit(data, horizon=3, *, shared_skills=None):
     previous_requests, previous_returns, previous_pairs = {}, {}, {}
     log_history = defaultdict(Counter)
     pending, consumed = set(), set()
+    sent = {}
     turn = 0
     for msg in messages:
         role = msg["role"]
@@ -192,6 +272,8 @@ def audit(data, horizon=3, *, shared_skills=None):
                 ):
                     raise ValueError("broken tool reference")
                 pending.add(token)
+                if request_audit:
+                    sent[token] = request["function"].get("arguments")
         uses = decisions - turn
         size = _count(msg["token_count"])
         roles[role] += size * uses
@@ -263,6 +345,8 @@ def audit(data, horizon=3, *, shared_skills=None):
             shared_skills[body_key] += 1
     if pending or len(consumed) != len(calls) or turn != decisions:
         raise ValueError("incomplete message history")
+    if request_audit:
+        _compare_requests(rows, calls, sent)
     # This is a diagnostic check, not an assertion that provider tokens equal the harness estimate.
     usage.update({role + "_exposure": roles[role] for role in ROLES})
     usage["message_exposure"] = sum(roles.values())
@@ -309,7 +393,7 @@ def _totals(rows):
     return totals
 
 
-def analyze(src, horizon=3, *, feedback=None):
+def analyze(src, horizon=3, *, feedback=None, request_audit=False):
     """Require a single explicitly selected policy before accumulating any of its tool costs."""
     if feedback is not None and (not isinstance(feedback, str) or feedback not in FEEDBACK):
         raise ValueError("unsupported feedback group")
@@ -329,7 +413,7 @@ def analyze(src, horizon=3, *, feedback=None):
             or problem(data)
         ):
             raise ValueError("expected a complete V4 experiment answer")
-        run_usage, events = audit(data, horizon, shared_skills=skills)
+        run_usage, events = audit(data, horizon, shared_skills=skills, request_audit=request_audit)
         usage.update(run_usage)
         rows.extend({"run": path.stem, **labels, **row} for row in events)
         runs[path.stem] = {"usage": run_usage, "tools": _totals(events)}
@@ -351,6 +435,8 @@ def analyze(src, horizon=3, *, feedback=None):
     }
     if feedback:
         summary["feedback"] = {"mode": expected, **grading_feedback.exposure(assignments)}
+    if request_audit:
+        summary["request_audit"] = _request_summary(rows)
     return summary, rows
 
 
@@ -414,6 +500,25 @@ def markdown(report, rows):
             "",
         ]
     )
+    if review := report.get("request_audit"):
+        changes, matches = review["argument_change"], review["prior_params_relation"]
+        lines.extend(
+            [
+                "### 发出的请求与归档是否一致",
+                "",
+                (
+                    f"按发送顺序有 {review['prior_sent']} 次同工具、同解码参数的请求，其中 {review['sent_same_turn']} 次在同轮。"
+                    f"按回包顺序有 {all_tools['prior_params_calls']} 次归档同参，其中 {matches.get('equal', 0)} 次能核实请求也相同。"
+                ),
+                (
+                    f"原参数与归档相同 {changes.get('same', 0)} 次，只省略空值 {changes.get('drop_null', 0)} 次，"
+                    f"只增加空值 {changes.get('add_null', 0)} 次，其他变化 {changes.get('different', 0)} 次，"
+                    f"无法解析为对象 {changes.get('invalid', 0)} 次，无法比较 {changes.get('unavailable', 0)} 次。"
+                ),
+                "两次参数解析失败都可能留下空对象。仅凭归档同参不能判断重复执行或可节省费用。",
+                "",
+            ]
+        )
     repeats = [r for r in rows if r["prior_body"] or r["prior_params"]]
     if repeats:
         lines.extend(
@@ -456,6 +561,7 @@ def main(argv=None):
         help="full FL pilot directory or a single pilot file",
     )
     cli.add_argument("--out", type=Path, required=True, help="new directory")
+    cli.add_argument("--request-audit", action="store_true", help="compare issued arguments with stored params")
     cli.add_argument(
         "--feedback", choices=tuple(FEEDBACK),
         help="analyze only a matching V4 tool feedback experiment (default: no feedback)",
@@ -468,7 +574,7 @@ def main(argv=None):
     )
     args = cli.parse_args(argv)
     try:
-        report, rows = analyze(args.source, args.horizon, feedback=args.feedback)
+        report, rows = analyze(args.source, args.horizon, feedback=args.feedback, request_audit=args.request_audit)
         args.out.mkdir(parents=True, exist_ok=False)
         (args.out / "summary.json").write_text(
             json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n"
@@ -500,6 +606,7 @@ def main(argv=None):
             {
                 "runs": report["runs"],
                 **({"feedback": report["feedback"]} if "feedback" in report else {}),
+                **({"request_audit": report["request_audit"]} if args.request_audit else {}),
                 "usage": report["usage"],
                 "all_tools": report["all_tools"],
             }
