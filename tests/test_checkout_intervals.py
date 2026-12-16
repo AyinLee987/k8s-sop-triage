@@ -91,6 +91,88 @@ def test_filtered_pages_and_repeated_reads():
     assert "checkout_call" in strict and strict["unresolved"] == "shipping_missing_or_ambiguous"
 
 
+def _bound_page(raw, number):
+    """The replies are deliberately in reverse request order."""
+    call = raw["tool_calls"][number - 1]
+    token = call["tool_call_id"]
+    message = next(m for m in raw["messages"] if m.get("tool_call_id") == token)
+    request = next(q for q in raw["messages"][0]["tool_calls"] if q["id"] == token)
+    args = request["function"]["arguments"]
+    meta = {"tool_name": call["tool_name"], "tool_call_id": token}
+    call["result"].update(params=json.loads(args), data=message["content"])
+    message["content"] = (
+        f"Params used for the tool call: {args}. The tool call output follows on the next line.\n"
+        f"tool_call_metadata={json.dumps(meta)}\n{message['content']}"
+    )
+    return {"message": message, "call": call, "result": call["result"]}
+
+
+@pytest.mark.parametrize("level", ["message", "call", "result"])
+@pytest.mark.parametrize("problem", [
+    {"error": "private-failure"}, {"error": 0}, {"return_code": 1},
+    {"return_code": False}, {"return_code": 0.0}, {"return_code": "0"},
+])
+def test_failed_shipping_page_cannot_supply_a_fast_slow_control(level, problem):
+    raw = trace(order(), order(2, 4000, 200))
+    entries = _bound_page(raw, 3)
+    for entry in entries.values():
+        entry.update(status="success", return_code=0, error=False)
+    assert analyze(raw)["controls"][0]["calls"] == [1, 2, 3]
+    entries[level].update(problem)
+    result = analyze(raw)
+    assert result["discarded_calls"] == [3] and not result["controls"]
+    assert len(result["samples"]) == 2
+    for sample in result["samples"]:
+        assert sample["checkout_call"] == 2 and sample["unresolved"] == "shipping_missing_or_ambiguous"
+        assert "shipping_call" not in sample and "payment_call" not in sample
+    assert "private" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("level", ["message", "call"])
+@pytest.mark.parametrize("status", ["success", "no_data", "error", "unknown", None, False, [], {}])
+def test_only_consistent_frontend_status_authorizes_a_sample(level, status):
+    raw = trace(order())
+    _bound_page(raw, 1)[level].update(status=status, return_code=None, error="")
+    result = analyze(raw)
+    if status == "success":
+        assert result["samples"][0]["payment_call"] == 4 and not result["discarded_calls"]
+    else:
+        assert result["state"] == "no_complete_checkout" and result["discarded_calls"] == [1]
+        assert not result["samples"]
+
+
+@pytest.mark.parametrize("status", ["no_data", "error", None, False, {}, []])
+def test_successful_outer_status_cannot_upgrade_an_unsuccessful_result(status):
+    raw = trace(order())
+    page = _bound_page(raw, 1)
+    page["message"]["status"] = page["call"]["status"] = "success"
+    page["result"]["status"] = status
+    result = analyze(raw)
+    assert result["state"] == ("no_complete_checkout" if status in ("error", "no_data") else "abstain")
+    assert not result["samples"] and not result["controls"]
+
+
+@pytest.mark.parametrize("defect", ["id", "echo", "saved", "status"])
+def test_bad_repeat_cannot_be_hidden_by_a_clean_read_even_in_unfiltered_mode(defect):
+    o = order()
+    raw = trace(o, filtered=(5,), extras=[("paymentservice", o["paymentservice"])])
+    page = _bound_page(raw, 5)
+    assert analyze(raw, unfiltered_only=True)["samples"][0]["payment_call"] == 4
+    msg = page["message"]
+    if defect == "id":
+        msg["content"] = msg["content"].replace("private-tool-5", "private-tool-4", 1)
+    elif defect == "echo":
+        msg["content"] = msg["content"].replace("boutique", "other", 1)
+    elif defect == "saved":
+        page["result"]["params"]["namespace"] = "other"
+    else:
+        msg["status"] = "error"
+    result = analyze(raw, unfiltered_only=True)
+    sample, = result["samples"]
+    assert result["discarded_calls"] == [5] and sample["shipping_call"] == 3
+    assert "payment_call" not in sample and sample["unresolved"] == "payment_missing_or_ambiguous"
+
+
 @pytest.mark.parametrize("key,value", [
     ("http.resp.status", 500), ("http.resp.status", 400), ("http.resp.took_ms", float("nan")),
     ("http.resp.took_ms", True), ("http.resp.took_ms", 3), ("session", "other"),

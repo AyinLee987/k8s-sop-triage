@@ -9,6 +9,7 @@ from collections import Counter, defaultdict
 from statistics import median
 from typing import NamedTuple
 
+from triage import tool_evidence
 from triage.holmes_io import history
 from triage.log_preview import split_output
 from triage.trajectory import _arguments, _log_body, _unique_fields, observation_events
@@ -73,7 +74,7 @@ def _event(row, service, target):
 
 def _observations(record, events):
     messages = history(record)
-    responses = {m["tool_call_id"]: m["content"] for m in messages if m["role"] == "tool"}
+    responses = {m["tool_call_id"]: m for m in messages if m["role"] == "tool"}
     params = {c["id"]: _arguments(c) for m in messages if m["role"] == "assistant"
               for c in m.get("tool_calls") or []}
     pages = defaultdict(lambda: defaultdict(set))
@@ -91,9 +92,14 @@ def _observations(record, events):
             continue
         if event["filtered"]:
             filtered.add(number)
-        body, _ = split_output(_log_body(responses[token]))
+        reply = responses[token]
+        visible = _log_body(reply["content"])
         seen = Counter()
         try:
+            # As for a partial page, a conflicting reply can conceal a competing request.
+            if tool_evidence.problem(call, args, reply, visible):
+                raise ValueError("conflicting tool reply")
+            body, _ = split_output(visible)
             for line in body.splitlines():
                 line = line.removeprefix(pod + "/server: ").strip()
                 if not line.startswith("{"):
