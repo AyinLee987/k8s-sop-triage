@@ -4,11 +4,14 @@ The permanent V4 background deployments and release sidecars are unrelated.
 Never remove a resource just because it appeared in a requested noise list.
 """
 
+import random
 import re
 from dataclasses import dataclass, field
 
 import yaml
 
+VERSION_FIELD = "boutique_noise_version"
+VERSION = "owned-v1"
 SHARED = "configmap/ops-scripts"
 _CONFIG = "ops-scripts.yaml"
 WORKLOADS = {
@@ -16,6 +19,22 @@ WORKLOADS = {
     "old_oomkill": ("log-shipper.yaml", "deployment/log-shipper"),
 }
 _UID = ["-o", "jsonpath={.metadata.uid}", "--allow-missing-template-keys=false"]
+
+
+def choose(mode, sid, repeat, catalog, *, boutique):
+    """Keep lab sampling order and seeds. Boutique draws only independent workloads."""
+    if mode in ("", "none"):
+        return []
+    population = [n["id"] for n in catalog if not boutique or n["id"] in WORKLOADS]
+    if not population or len(population) != len(set(population)):
+        raise ValueError("empty or repeated noise candidate")
+    if mode == "random":
+        rng = random.Random(f"{sid}#{repeat}")
+        return sorted(rng.sample(population, rng.randint(1, len(population))))
+    names = mode.split(",")
+    if len(set(names)) != len(names) or not set(names) <= set(population):
+        raise ValueError("unsupported or repeated noise for this application")
+    return names
 
 
 class NoiseError(RuntimeError):

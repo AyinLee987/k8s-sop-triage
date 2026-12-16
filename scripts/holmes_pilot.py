@@ -17,7 +17,14 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage import coach_experiment, holmes_io, log_precision, remediate, traffic_scope  # noqa: E402
+from triage import (  # noqa: E402
+    boutique_noise,
+    coach_experiment,
+    holmes_io,
+    log_precision,
+    remediate,
+    traffic_scope,
+)
 from triage.kube import KubectlRunner  # noqa: E402
 from triage.lifecycle import StepLog, load_noises, load_scenarios, make_lifecycle  # noqa: E402
 from triage.runner import cfg, load_dotenv, path_cfg  # noqa: E402
@@ -161,7 +168,7 @@ def main() -> int:
                               help="include only the count of checkouts taking at least 180 ms for V4 learning")
     ap.add_argument("--log-assertions", action="store_true", help="request visible-log assertions for V4 learning only")
     ap.add_argument("--max-steps", type=int, default=25)
-    ap.add_argument("--noise", default="", help="comma-separated ids from scenarios/noise.yaml to apply before the fault")
+    ap.add_argument("--noise", default="", help="none, random (first repeat), or comma-separated compatible noise ids")
     ap.add_argument("--skills", help="comma-separated skill directories relative to the repo; an explicit empty "
                     "value clears inherited CUSTOM_SKILL_PATHS, omission preserves it")
     ap.add_argument("--frame", default="prod", choices=["prod", "none"], help="prod (default) = say this is a real production incident; none = the bare prompt")
@@ -205,6 +212,17 @@ def main() -> int:
         sys.exit(f"refusing holdout scenario {args.scenario} without --allow-test")
     if int(sc.get("bank") or 0) >= 3 and sc.get("pool") == "test" and not args.allow_test:
         sys.exit(f"refusing {args.scenario}: the third bank's test scenarios are not run until the method is fixed (--allow-test)")
+    noises = []
+    if args.noise not in ("", "none"):
+        catalog = load_noises()
+        try:
+            choices = boutique_noise.choose(
+                args.noise, args.scenario, 1, catalog, boutique=sc.get("app") == "boutique"
+            )
+        except ValueError as exc:
+            ap.error(str(exc))
+        by_id = {n["id"]: n for n in catalog}
+        noises = [by_id[name] for name in choices]
     admin = KubectlRunner(kubeconfig=path_cfg("ADMIN_KUBECONFIG"), context=cfg("ADMIN_CONTEXT"))
     lc = make_lifecycle(sc, admin, ns, cfg("LAB_K8S_DIR"))
     ns = lc.ns  # boutique scenarios live in their own namespace
@@ -277,7 +295,6 @@ def main() -> int:
         env["METRICS_TOKEN_FILE"] = token_file
     else:
         env.pop("METRICS_TOKEN_FILE", None)   # without the flag the agent's tools cannot reach the kubelet
-    noises = load_noises([i for i in args.noise.split(",") if i]) if args.noise else []
     lc.verify_healthy(log)
     try:
         lc.inject(sc, log, noises)

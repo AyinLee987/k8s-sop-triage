@@ -21,7 +21,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import random
 import re
 import statistics
 import subprocess
@@ -34,6 +33,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 from triage import (
+    boutique_noise,
     cart_experiment,
     coach_experiment,
     endpoint_experiment,
@@ -47,16 +47,49 @@ from triage.holmes_io import write_atomic
 from triage.lifecycle import load_noises, load_scenarios
 
 
-def pick_noise(mode: str, sc_id: str, rep: int) -> list[str]:
-    """none | random | comma-separated ids. random = 1-3 kinds, chosen from (scenario, repeat) so a rerun
-    of the same tag gets the same noise, while the three repeats of a scenario get different noise."""
-    if mode in ("", "none"):
-        return []
-    known = [n["id"] for n in load_noises()]
-    if mode != "random":
-        return [i for i in mode.split(",") if i]
-    rng = random.Random(f"{sc_id}#{rep}")
-    return sorted(rng.sample(known, rng.randint(1, len(known))))
+def pick_noise(mode: str, sc_id: str, rep: int, *, boutique=False) -> list[str]:
+    catalog = [] if mode in ("", "none") else load_noises()
+    return boutique_noise.choose(mode, sc_id, rep, catalog, boutique=boutique)
+
+
+def _noise_draws(mode, plan, all_sc, journal, existing, staged):
+    """Resolve the entire batch before any reservation, including jobs on other shards."""
+    enabled = mode not in ("", "none")
+    has_boutique = enabled and any(all_sc[sid].get("app") == "boutique" for sid, _ in plan)
+    field = boutique_noise.VERSION_FIELD
+    recorded = journal.manifest.is_file()
+    saved = holmes_io.read_response(journal.manifest) if recorded else {}
+    previous = saved.get("plan") if recorded else {}
+    if recorded and (saved.get("version") != 2 or not isinstance(previous, dict)):
+        sys.exit("expected journal v2 with a valid batch plan")
+    # Never silently resample a historical three-candidate draw from a smaller population.
+    legacy = (recorded and field not in previous) or (not recorded and bool(existing))
+    revision = {field: boutique_noise.VERSION} if has_boutique and not legacy else {}
+    catalog = load_noises() if enabled else []
+    rows = existing + staged
+    if any(not isinstance(r.get("scenario"), str) or type(r.get("repeat")) is not int for r in rows):
+        sys.exit("invalid batch result identity")
+    done = {(r["scenario"], r["repeat"]) for r in rows if not r.get("error")}
+    selected = {}
+    for sid, rep in plan:
+        job = sid, rep
+        if legacy and job in done:
+            continue
+        boutique = all_sc[sid].get("app") == "boutique"
+        try:
+            names = boutique_noise.choose(mode, sid, rep, catalog, boutique=boutique and not legacy)
+        except ValueError as exc:
+            sys.exit(str(exc))
+        # A completed, staged answer still needs publishing even if another historical
+        # slot would require a lab-only workload. Never reserve behind such a slot.
+        selected[job] = None if boutique and not set(names) <= boutique_noise.WORKLOADS.keys() else names
+    for row in rows:
+        job = row["scenario"], row["repeat"]
+        if (field in row) != bool(revision) or (
+            revision and (row[field] != revision[field] or row.get("noise") != selected.get(job))
+        ):
+            sys.exit("inconsistent noise selection. Restore the original batch plan")
+    return revision, selected
 
 
 def grade(answer_text: str, expected: dict, noise_ids: list[str] | None = None) -> dict:
@@ -504,7 +537,7 @@ def main() -> int:
     ap.add_argument("--scenarios", default="", help="comma-separated ids; default = every scenario in --split")
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--max-steps", type=int, default=25)
-    ap.add_argument("--noise", default="none", help="none | random | comma-separated ids from scenarios/noise.yaml")
+    ap.add_argument("--noise", default="none", help="none, random by application, or comma-separated compatible ids from scenarios/noise.yaml")
     ap.add_argument("--skills", default="", help="comma-separated skill directories relative to the repo; empty = no SOP")
     ap.add_argument("--source", default="handwritten", choices=["handwritten", "generated", "all"])
     ap.add_argument("--frame", default="prod", choices=["prod", "none"])
@@ -660,9 +693,11 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
                     or type(row.get("repeat")) is not int or (row["scenario"], row["repeat"]) not in mine):
                 sys.exit("restore the original repeat count to include the pending result")
             _check_route_index(row, route_mode)
+        staged_noise = []
         for staged in journal.directory.glob("ready-*.json"):
             staged_row = holmes_io.read_response(staged).get("row")
             if isinstance(staged_row, dict):
+                staged_noise.append(staged_row)
                 for _, policy in _COUNTED.values():
                     policy.check_index(staged_row, modes.get(policy.MODE))
                 if journal.manifest.is_file():
@@ -678,6 +713,8 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         settings.update(ids=ids, shards=shards, **fingerprints,
                         log_window_mode=log_precision.MODE if args.log_window_ms else "upstream")
         settings.update(monitor_plan(ids, all_sc))
+        noise_revision, draws = _noise_draws(args.noise, plan, all_sc, journal, existing, staged_noise)
+        settings.update(noise_revision)
         # Omit the key entirely for ordinary and window-only plans created before this experiment.
         if feedback_mode:
             if existing and not journal.manifest.exists():
@@ -701,8 +738,13 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             _check_route_index(row, route_mode)
             if args.accept_legacy and not row.get("error") and not journal.manifest.exists():
                 _check_adoption(journal, row, all_sc[row["scenario"]])
-        if not journal.configure(settings, existing, args.max_starts, accept_legacy=args.accept_legacy,
-                                 planned_repeats=args.repeats,
+        blocked = None in draws.values()
+        reason = "original noise draw is incompatible with Boutique. Choose a new tag"
+        if blocked and args.accept_legacy:
+            sys.exit(reason)
+        if not journal.configure(settings, existing, None if blocked else args.max_starts,
+                                 accept_legacy=args.accept_legacy,
+                                 planned_repeats=None if blocked else args.repeats,
                                  retry_jobs=mine if args.retry_failed else None):
             print("Historical summary only. Legacy results have not been verified.")
             print(summarise(existing, ids))
@@ -715,6 +757,8 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             merge_shards(out_dir, ids, plan, journal=journal)
         else:
             write_atomic(out_dir / "summary.md", summarise(runs, ids, journal=journal))
+    if blocked:
+        sys.exit(reason)
     print(f"{len(plan)} runs planned"
           + (f", {len(mine)} of them on this shard ({shard}/{shards}, cluster {cluster or '?'})" if shards > 1 else "")
           + f", {len(done)} already done in {out_dir.relative_to(REPO)}", flush=True)
@@ -722,7 +766,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         if (sc_id, rep) in done or (sc_id, rep) not in mine:
             continue
         print(f"[{n}/{len(plan)}] {sc_id} repeat {rep} ...", flush=True)
-        noise_ids = pick_noise(args.noise, sc_id, rep)
+        noise_ids = draws[sc_id, rep]
         print(f"    noise: {noise_ids or 'none'}", flush=True)
         key = sc_id, rep
         prior = next((r for r in runs if (r["scenario"], r["repeat"]) == key), None)
@@ -746,7 +790,9 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             rec.pop("answer_sha256", None)
             for _, policy in _COUNTED.values():
                 rec.pop(policy.COUNT, None)
-        rec.update(repeat=rep, cluster=cluster, dispatch=ticket)
+        rec.update(repeat=rep, cluster=cluster, dispatch=ticket, **noise_revision)
+        if noise_revision:
+            rec.setdefault("noise", noise_ids)
         if sharded:
             rec["shard"] = f"{shard}/{shards}"
         rec["grade"] = grade(rec.get("answer", ""), all_sc[sc_id]["answer"], noise_ids) if not rec.get("error") else None
