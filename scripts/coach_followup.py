@@ -99,7 +99,9 @@ def _target_summary(checks, views):
     return result
 
 
-def report(*, archive=None, simulate=None, with_targets=False):
+def report(*, archive=None, simulate=None, with_targets=False, mode=coach_feedback.MODE):
+    if mode not in coach_feedback.MODES:
+        raise ValueError("unknown coach policy")
     if (archive is None) == (simulate is None):
         raise ValueError("choose one feedback source")
     if simulate is not None:
@@ -114,14 +116,14 @@ def report(*, archive=None, simulate=None, with_targets=False):
     for path in paths:
         raw = holmes_io.read_response(path)
         if simulate is not None:
-            raw, _ = coach_history_repro.audit(raw, result_type)
-        check = {"run": path.stem, **coach_followup.audit(raw)}
+            raw, _ = coach_history_repro.audit(raw, result_type, mode=mode)
+        check = {"run": path.stem, **coach_followup.audit(raw, mode=mode)}
         checks.append(check)
         if with_targets:
             targets[path.stem] = _targets(raw, check)
     result = {
         "version": 1,
-        "mode": coach_feedback.MODE,
+        "mode": mode,
         "source": "simulated_headers_unchanged_actions" if simulate is not None else "archive",
         "summary": summarize(checks),
         "checks": checks,
@@ -142,17 +144,21 @@ def main(argv=None):
     )
     cli.add_argument("--out", type=Path, required=True)
     cli.add_argument("--service-targets", action="store_true", help="check ready targets on linked replies")
+    cli.add_argument("--query-arguments", action="store_true", help="select tool-errors-v2 including query values")
     args = cli.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         cli.error("choose an unused output file")
     try:
-        result = report(archive=args.archive, simulate=args.simulate, with_targets=args.service_targets)
+        mode = coach_feedback.ARGUMENT_MODE if args.query_arguments else coach_feedback.MODE
+        result = report(archive=args.archive, simulate=args.simulate, with_targets=args.service_targets, mode=mode)
         payload = json.dumps(result, indent=2, allow_nan=False) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as dest:
             dest.write(payload)
     except Exception:  # noqa: BLE001 - never show local paths, archived messages or query errors
         cli.exit(2, "Cannot verify this coach history or write the comparison.\n")
     console = {"source": result["source"], **result["summary"]}
+    if args.query_arguments:
+        console["mode"] = mode
     if args.service_targets:
         console["service_targets"] = result["service_targets"]["summary"]
     print(json.dumps(console))

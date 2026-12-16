@@ -39,6 +39,9 @@ def _evidence(row):
     if not row:
         return "unavailable", {}
     code = row["code"]
+    if code == "query_unquoted":
+        # Only compare the query parameters. A reply can still be empty or contain an error.
+        return "checked", {r["call"]: "query_" + r["relation"] for r in row["later"]}
     if column := row.get("column_review"):
         return "checked", {r["call"]: "columns_" + r["relation"] for r in column["later"]}
     links = {}
@@ -91,10 +94,23 @@ def _link(source, events, functions, params, advice, next_step, checklist):
                 }
             )
     _require(not links)
+    action = offer.summary["action"]
+    if code == "query_unquoted":
+        # The serializer observes a single reply. Reconstruct the decision from requests
+        # already issued by this cutoff, even pending ones or ones whose replies failed.
+        if earlier:
+            action = "verify"
+        if checklist:
+            checked = {r["call"]: r for r in checklist["later"]}
+            for link in later:
+                if seen := checked.get(link["call"]):
+                    _require(_position(link) == _position(seen))
+                    _require(link["same_preview"] == (seen["relation"] == "exact"))
+                    link["query_result"] = seen["category"]
     return {
         **_position(source),
         "code": code,
-        "action": offer.summary["action"],
+        "action": action,
         "next": next_step,
         "evidence_state": state,
         "earlier": earlier,
@@ -102,10 +118,10 @@ def _link(source, events, functions, params, advice, next_step, checklist):
     }
 
 
-def _audit(raw):
+def _audit(raw, mode):
     _require(isinstance(raw, dict) and not raw.get("record_only") and not holmes_io.problem(raw))
     fields = grading_feedback.verified_assignment(raw)
-    _require(fields.get(coach_experiment.MODE) == coach_feedback.MODE)
+    _require(mode in coach_feedback.MODES and fields.get(coach_experiment.MODE) == mode)
     count = fields[coach_experiment.COUNT]
     history = holmes_io.history(raw)
     calls = raw.get("tool_calls", [])
@@ -133,14 +149,22 @@ def _audit(raw):
         functions[number] = request["function"]
         params[number] = query_review._object(functions[number].get("arguments"))
         if coach_feedback.marked(replies[cid]):
-            clean, tagged = coach_feedback.visible(request, replies[cid])
+            clean, tagged = coach_feedback.visible(request, replies[cid], mode=mode)
             _require(tagged)
             # Reconstruct the offer on the original pair, never from later evidence or checklist actions.
             pair = [{"role": "assistant", "tool_calls": [request]}, clean]
-            (advice[number],) = tool_coach.advise(pair)
+            offers = tool_coach.advise(pair)
+            if not offers and mode == coach_feedback.ARGUMENT_MODE:
+                offers = tool_coach.advise_query_arguments(pair)
+            (advice[number],) = offers
     _require(len(advice) == count)
 
-    checks = {r["call"]: r for r in tool_checklist.inspect(raw)["rows"]}
+    view = tool_checklist.inspect(raw, query_arguments=mode == coach_feedback.ARGUMENT_MODE)
+    checks = {r["call"]: r for r in view["rows"]}
+    if mode == coach_feedback.ARGUMENT_MODE:
+        for item in view["query_arguments"]["rows"]:
+            _require(item["call"] not in checks)
+            checks[item["call"]] = {**item, "code": "query_unquoted"}
     uses = Counter()
     for event in events:
         number = event["call"]
@@ -156,9 +180,9 @@ def _audit(raw):
     return result
 
 
-def audit(raw):
+def audit(raw, *, mode=coach_feedback.MODE):
     """Only disclose controlled categories and positions. Correspondence is not evidence of intent."""
     try:
-        return _audit(raw)
+        return _audit(raw, mode)
     except (KeyError, ValueError, TypeError, IndexError, AttributeError, RecursionError, OverflowError):
         raise ValueError("cannot verify coach hint history") from None
