@@ -175,6 +175,8 @@ def test_uncommitted_external_reply_to_old_prompt_cannot_be_consumed(lab):
 @pytest.mark.parametrize("cap", [1, 3, 0, -1, 1.0, None, True])
 def test_stopping_on_the_final_round_differs_from_exhausting_the_budget(monkeypatch, cap):
     data = stopped(monkeypatch)
+    for rnd in data["rounds"]:
+        rnd.update(plan_error="", answer=json.dumps(rnd["plan"], ensure_ascii=False))
     for limit in (2, 3):
         data["max_rounds"] = limit
         assert rf.material(data, "页面变慢", "C").endswith(NEUTRAL)

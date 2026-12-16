@@ -10,6 +10,7 @@ from triage import (
     holmes_io,
     remediate,
     repair_evidence,
+    repair_plan,
     route_mix,
     route_prompt,
     route_snapshot,
@@ -83,6 +84,7 @@ def _measurements(trial):
 
 
 def _review(record):
+    repair_plan.check(record)
     mode, scenario = record["verification"], record["scenario"]
     initial, rounds = record["before"], record["rounds"]
     _require(

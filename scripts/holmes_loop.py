@@ -25,7 +25,7 @@ from tempfile import mkdtemp
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from triage import holmes_io, observation_stats, remediate, repair_routes  # noqa: E402
+from triage import holmes_io, observation_stats, remediate, repair_plan, repair_routes  # noqa: E402
 from triage.batch_journal import lock  # noqa: E402
 from triage.kube import KubectlRunner  # noqa: E402
 from triage.lifecycle import StepLog, load_scenarios, make_lifecycle  # noqa: E402
@@ -123,42 +123,9 @@ class VerificationError(RuntimeError):
     """No trustworthy baseline. Stop asking for further changes and run final cleanup."""
 
 
-def _unique_keys(pairs: list[tuple]) -> dict:
-    obj = dict(pairs)
-    if len(obj) != len(pairs):
-        raise ValueError("duplicate JSON key")
-    return obj
-
-
-def final_json(answer: str) -> tuple[dict | None, str]:
-    """Never fall back to an example or nested object when the final decision is incomplete."""
-    body = answer.strip()
-    try:
-        if body.endswith("```"):
-            span = holmes_io.json_fence(body, lowercase_only=True)
-            if not span or span.end != len(body):
-                return None, "missing final JSON fence"
-            body = body[span.body_start:span.body_end]
-            # Keep the action grammar stricter than the diagnosis grammar.
-            if "```json" in body:
-                return None, "ambiguous plan marker"
-        plan = json.loads(body, object_pairs_hook=_unique_keys)
-        # An ASCII result can still contain an escaped lone surrogate. Catch it
-        # before a write, not while publishing the UTF-8 record after a trial.
-        json.dumps(plan, ensure_ascii=False, allow_nan=False).encode("utf-8")
-    except (ValueError, RecursionError):
-        return None, "invalid final JSON plan"
-    if not isinstance(plan, dict):
-        return None, "final JSON must be an object"
-    return plan, ""
-
-
-def _actionable_plan(answer: str) -> tuple[dict | None, str]:
-    plan, error = final_json(answer)
-    if error:
-        return None, error
-    problem = remediate.plan_problem(plan)
-    return (None, problem) if problem else (plan, "")
+# Keep the original parser entry points for callers of the loop module.
+final_json = repair_plan.final_json
+_actionable_plan = repair_plan.actionable_plan
 
 
 def _snapshot(lc) -> dict:
@@ -346,7 +313,8 @@ def run(sc: dict, args) -> int:
     _archive_previous(out_dir, sc["id"])
     log = StepLog()
     record = {"scenario": sc["id"], "model": model, "max_rounds": args.rounds, "frame": args.frame, "metrics": bool(getattr(args, "metrics", False)),
-              "skills": args.skills or "", "rounds": [], "outcome": "error", "verification": "per_action" if verify_each else "batch"}
+              "skills": args.skills or "", "rounds": [], "plan_revision": repair_plan.REVISION,
+              "outcome": "error", "verification": "per_action" if verify_each else "batch"}
     recorder = None
     if getattr(args, "repair_route_counts", False):
         recorder = repair_routes.Recorder(sc["id"], record["verification"])
@@ -388,7 +356,8 @@ def run(sc: dict, args) -> int:
             plan, plan_error = _actionable_plan(answer)
             rnd = {"round": n, "wall_s": data["wall_s"], "exit": data["exit"],
                    "total_tokens": data.get("total_tokens"), "tool_calls": len(data.get("tool_calls") or []),
-                   "answer": answer, "plan": plan, "plan_error": plan_error, "actions": [], "observation": None}
+                   "answer": answer, "answer_sha256": repair_plan.digest(answer),
+                   "plan": plan, "plan_error": plan_error, "actions": [], "observation": None}
             record["rounds"].append(rnd)
             requested = (plan or {}).get("actions") or []
             print(f"round {n}: causes={json.dumps((plan or {}).get('root_causes'), ensure_ascii=False)} actions={len(requested)} {plan_error}", flush=True)

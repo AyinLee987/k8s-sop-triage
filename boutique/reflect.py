@@ -39,6 +39,7 @@ from triage import (
     reflection_store,
     remediate,
     repair_evidence,
+    repair_plan,
     sop_library,
 )
 from triage.sop_library import (
@@ -96,6 +97,7 @@ _LEGACY_STOP = "agent 认为现有操作修不了，不再申请操作；用户�
 
 def material(record: dict, symptom: str, mode: str, cap: int = 3500, fix: dict | None = None) -> str:
     """The incident as the reflecting model sees it. B stops where a one-shot diagnosis stops; D adds the engineer's fix."""
+    repair_plan.check(record, first_only=mode in ("B", "D"))
     before = fix["before"] if mode == "D" else record["before"]
     verified = mode == "C" and (
         "observation_revision" in before or "verification" in record or any("trials" in r for r in record["rounds"])
@@ -274,6 +276,7 @@ def learn(args, out: Path, base: Path) -> None:
             if record.get("scenario", sid) != sid or not isinstance(rounds, list):
                 raise ValueError("mismatched diagnosis")
             if not rounds and record.get("outcome") == "resolved_without_verified_fix":
+                repair_plan.check(record)
                 repair_evidence.check_outcome(record, record["before"])
                 return None
             if not rounds or holmes_io.outcome_problem(record) or not all(

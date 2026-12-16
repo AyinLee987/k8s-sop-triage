@@ -120,7 +120,7 @@ def engineer_steps(fix):
 def _identical(a, b):
     """Mapping equality alone accepts True as 1 even inside nested JSON arrays."""
     try:
-        return json.dumps(a, sort_keys=True, allow_nan=False) == json.dumps(b, sort_keys=True, allow_nan=False)
+        return holmes_io._same_json(a, b)
     except (TypeError, ValueError, RecursionError):
         return False
 
