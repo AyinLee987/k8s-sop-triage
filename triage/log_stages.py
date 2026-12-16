@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 
 from triage.boutique import SERVICES
-from triage.holmes_io import history
+from triage.holmes_io import history, reported_error
 from triage.log_preview import split_output
-from triage.log_window import _ns
+from triage.log_time import timestamp_ns as _ns
 from triage.tool_evidence import result_problem, unpack
 from triage.trajectory import observation_events
 
@@ -139,6 +139,43 @@ def _stages(params, lines):
     }
 
 
+def reply_ok(message):
+    """Reject explicit failures, even when the content looks like an empty success."""
+    code = message.get("return_code")
+    return (
+        message.get("status", "success") in ("success", "no_data")
+        and not reported_error(message.get("error"))
+        and (code is None or (type(code) is int and code == 0))
+    )
+
+
+def _hints(params, total):
+    """Only the pinned formatter's optional postscript may follow the result."""
+    if params["filter"] and total:
+        return [
+            "⚠️  Suggestions:",
+            "  - Try a broader filter pattern",
+            f"  - Remove the filter to see all {total:,} available logs",
+            "  - Your filter may be too specific for the log format used",
+        ]
+    timed = bool(params["start_time"] or params["end_time"])
+    return [
+        "⚠️  Possible reasons:",
+        "  - Pod was not running during this time period"
+        if timed
+        else "  - Pod may not exist or may have been recently created",
+        "  - Container might not be logging to stdout/stderr",
+        "  - Logs might be going to a file instead of stdout/stderr",
+        "⚠️  Try:",
+        "  - Remove time range to see ALL available logs (recommended unless you need this specific timeframe)"
+        if timed
+        else f"  - Check if pod exists: kubectl get pods -n {params['namespace']}",
+        "  - Or expand time range (e.g., last 24 hours)"
+        if timed
+        else f"  - Check pod events: kubectl describe pod {params['pod_name']} -n {params['namespace']}",
+    ]
+
+
 def parse_page(params, text):
     """Consume only an empty page with a complete, target-matched footer, after removing the tool envelope."""
     if not _scope(params) or not isinstance(text, str) or len(text) > 65536:
@@ -172,16 +209,16 @@ def parse_page(params, text):
     # Reject repeated metadata, counters, ambiguous container labels and unknown
     # filter fallbacks. The final human-readable suggestions are not evidence.
     offset = 10
-    if lines[offset].startswith(("  Started: ", "  Ended: ")):
+    if start and re.fullmatch(r"  Started: [a-z0-9 ]+(?: \| Ended: [a-z0-9 ]+)?", lines[offset]):
         offset += 1
     multi = lines[offset] == "- Container(s): Multiple containers"
     offset += int(multi)
     try:
         result = next(i for i, s in enumerate(lines) if s.startswith("Result:"))
-        if any(not s.startswith(("⚠️  ", "  - ")) for s in lines[result + 1 : -1]):
-            return None
         counts = _stages(params, lines[offset : result + 1])
-        return {**counts, "multiple_containers": multi} if counts else None
+        if not counts or lines[result + 1 : -1] not in ([], _hints(params, counts["total"])):
+            return None
+        return {**counts, "multiple_containers": multi}
     except (ValueError, StopIteration):
         return None
 
@@ -230,6 +267,7 @@ def inspect(record, trace):
             or not _scope(result["params"])
             or result_problem(call, params)
             or replies[cid].get("name") != _TOOL
+            or not reply_ok(replies[cid])
         ):
             continue
         if data := _visible(replies[cid]["content"], params, cid):

@@ -7,11 +7,12 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
+from triage import log_stages, tool_evidence
 from triage.holmes_io import history
 from triage.log_preview import split_output
 from triage.log_time import NS
 from triage.log_time import timestamp_ns as _ns
-from triage.trajectory import _arguments, _log_body, _unique_fields, observation_events
+from triage.trajectory import _arguments, _unique_fields, observation_events
 
 GUIDE = {
     "same_second_empty": ("亚秒查询返回空页", "将查询扩至完整秒，保留原过滤参数，再按应用时间核对原窗。"),
@@ -61,6 +62,7 @@ class _Page:
     start: int | None
     end: int | None
     total: int
+    blocked_before_time: bool
     lines: list[tuple[str, int | None]]
 
     def inside(self, window):
@@ -69,7 +71,7 @@ class _Page:
         }
 
 
-def _page(event, args, content, counts):
+def _page(event, args, content, counts, *, wrapped):
     start, end = _ns(args.get("start_time")), _ns(args.get("end_time"))
     fixed = start is not None and end is not None
     if fixed:
@@ -90,7 +92,7 @@ def _page(event, args, content, counts):
         or any(args.get(k) is not None and not isinstance(args[k], str) for k in ("filter", "exclude_filter"))
     ):
         return None
-    body, footer = split_output(_log_body(content))
+    body, footer = split_output(content.strip())
     footer = footer.replace("\r\n", "\n")
     lines = body.splitlines()
     shown = _one(
@@ -116,6 +118,14 @@ def _page(event, args, content, counts):
     total = int(total.replace(",", ""))
     if total < len(lines) or len(lines) > args["limit"]:
         return None
+    blocked_before_time = False
+    if fixed and not lines:
+        stages = log_stages.parse_page(args, content)
+        if stages:
+            blocked_before_time = stages["bounds"]["without_window"][1] == 0
+        elif wrapped or any(label in footer for label in ("Filtering Applied:", "→", "Result:")):
+            # A partial or contradictory stage breakdown is not a legacy summary.
+            return None
     if fixed:
         echo = _one(r"^- Log time range: (\S+) \(UTC\) to (\S+) \(UTC\) \(.*\)$", footer)
         if not echo or (_utc_echo(echo[0]), _utc_echo(echo[1])) != (start, end) or start >= end:
@@ -147,6 +157,7 @@ def _page(event, args, content, counts):
         start,
         end,
         total,
+        blocked_before_time,
         [(line, _app_time(line, service)) for line in lines],
     )
 
@@ -156,14 +167,24 @@ def _pages(record, events, counts):
     requests = {
         q["id"]: q for m in messages if m.get("role") == "assistant" for q in (m.get("tool_calls") or [])
     }
-    responses = {m["tool_call_id"]: m["content"] for m in messages if m.get("role") == "tool"}
+    responses = {m["tool_call_id"]: m for m in messages if m.get("role") == "tool"}
     for event in events:
         if event["tool"] != "fetch_pod_logs":
             continue
         counts["log_calls"] += 1
-        key = record["tool_calls"][event["call"] - 1]["tool_call_id"]
+        call = record["tool_calls"][event["call"] - 1]
+        key = call["tool_call_id"]
         args = _arguments(requests[key])
-        if args is not None and (page := _page(event, args, responses[key], counts)):
+        if args is None:
+            continue
+        message = responses[key]
+        content = message["content"]
+        if event["status"] in ("success", "no_data"):
+            issue, content = tool_evidence.unpack(content, args, key, event["tool"])
+            if issue or tool_evidence.result_problem(call, args) or not log_stages.reply_ok(message):
+                continue
+        wrapped = message["content"].startswith((tool_evidence._ECHO, tool_evidence._META))
+        if page := _page(event, args, content, counts, wrapped=wrapped):
             yield page
 
 
@@ -209,7 +230,11 @@ def _checks(pages, counts):
             and p.inside(page)
         ]
         seen = {line for p in prior for line in p.inside(page)}
-        yield _finding("same_second_empty", page, *prior, prior_distinct_lines=len(seen))
+        if page.blocked_before_time:
+            counts["same_second_blocked_before_time"] += 1
+        else:
+            yield _finding("same_second_empty", page, *prior, prior_distinct_lines=len(seen))
+        # A real follow-up may have acquired different input. Preserve what it showed.
         for control in pages:
             if (
                 control.start is None

@@ -83,6 +83,7 @@ def visible_body(params, message, name, *, replay_mode=None):
         message.get("name") not in (None, name)
         or holmes_io.reported_error(message.get("error"))
         or (name in query_review.TOOLS and message.get("status", "success") != "success")
+        or (name == "fetch_pod_logs" and not log_stages.reply_ok(message))
         or (code is not None and (type(code) is not int or code != 0))
     ):
         return "conflict", None
