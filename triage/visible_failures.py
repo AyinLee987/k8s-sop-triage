@@ -29,7 +29,7 @@ _CONTAINER_HEADER = re.compile(
 _PREFIX = re.compile(r"^\s*[a-z0-9.-]+/[a-z0-9.-]+\s*:", re.IGNORECASE)
 
 
-def _collect(body, pod, target, identities, facts, conflicts, *, check_start=False):
+def _collect(body, pod, target, identities, facts, conflicts, *, check_start=False, single_stream=False):
     kinds = (_DONE, _ERROR, _START) if check_start else (_DONE, _ERROR)
     page = defaultdict(dict)
     for position, line in enumerate(body.splitlines(), 1):
@@ -61,8 +61,12 @@ def _collect(body, pod, target, identities, facts, conflicts, *, check_start=Fal
         ):
             conflicts.add(req)
             continue
-        # A start can veto conflicting identities but never supply an error or a completion.
-        if kind != _START:
+        # Overlapping pages can repeat a line. Within one raw stream even
+        # identical repeated markers make the source position ambiguous.
+        if single_stream and kind in page[req]:
+            conflicts.add(req)
+        # Keep start positions for order checks only on the raw stream.
+        if single_stream or kind != _START:
             page[req].setdefault(kind, position)
     return page
 
