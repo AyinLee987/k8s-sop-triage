@@ -144,9 +144,23 @@ _COUNTED = {
 
 
 def _modes(options):
+    coach = options.get("coach_feedback")
+    if coach is True:  # Existing programmatic callers selected v1 with a boolean.
+        coach = coach_experiment.feedback.MODE
+    if coach is not False and coach is not None and coach not in coach_experiment.feedback.MODES:
+        raise ValueError("unsupported coach feedback version")
     if sum(bool(options.get(key)) for key in (*_COUNTED, "log_feedback")) > 1:
         raise ValueError("choose one feedback adapter")
-    return {policy.MODE: policy.feedback.MODE for key, (_, policy) in _COUNTED.items() if options.get(key)}
+    return {
+        policy.MODE: coach if policy is coach_experiment else policy.feedback.MODE
+        for key, (_, policy) in _COUNTED.items() if options.get(key)
+    }
+
+
+def _pilot_flag(key, mode):
+    if key == "coach_feedback" and mode == coach_experiment.feedback.ARGUMENT_MODE:
+        return "--coach-feedback-v2"
+    return "--" + key.replace("_", "-")
 
 
 def _assertion_mode(enabled: bool) -> str | None:
@@ -254,7 +268,7 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
             prompt: str = "auto", allow_test: bool = False, *, model: str | None = None, log_window_ms: bool = False,
             sample_dir: Path | None = None, log_feedback: bool = False, log_assertions: bool = False,
             route_counts: bool = False, slow_checkout_count: bool = False, clock_basis: str | None = None,
-            endpoint_feedback: bool = False, cart_feedback: bool = False, coach_feedback: bool = False) -> dict:
+            endpoint_feedback: bool = False, cart_feedback: bool = False, coach_feedback: bool | str | None = False) -> dict:
     modes = _modes({"endpoint_feedback": endpoint_feedback, "cart_feedback": cart_feedback,
                     "coach_feedback": coach_feedback, "log_feedback": log_feedback})
     started = time.monotonic()
@@ -276,7 +290,7 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
         cmd.append("--log-feedback")
     for key, (_, policy) in _COUNTED.items():
         if policy.MODE in modes:
-            cmd.append("--" + key.replace("_", "-"))
+            cmd.append(_pilot_flag(key, modes[policy.MODE]))
     assertion_mode = _assertion_mode(log_assertions)
     if log_assertions:
         cmd.append("--log-assertions")
@@ -472,16 +486,20 @@ def summarise(runs: list[dict], scenarios: dict, *, journal=None) -> str:
         label = "Slow checkout counts" if compact else "Route counts"
         lines.append(f"{label} were available for {available}/{len(counted)} completed investigations.")
     for label, policy in _COUNTED.values():
-        counts = [r[policy.COUNT] for r in ok_all if policy.MODE in r]
-        if counts:
-            lines.append(f"{label} feedback was enabled on {len(counts)} completed investigations. "
+        versions = coach_experiment.feedback.MODES if policy is coach_experiment else (policy.feedback.MODE,)
+        for version in versions:
+            counts = [r[policy.COUNT] for r in ok_all if r.get(policy.MODE) == version]
+            if not counts:
+                continue
+            group = f"{label} ({version})" if policy is coach_experiment else label
+            lines.append(f"{group} feedback was enabled on {len(counts)} completed investigations. "
                          f"{sum(n > 0 for n in counts)} recorded at least one verified hint, "
                          f"with {sum(counts)} hints overall.")
     return "\n".join(lines + _usage_lines(runs, journal)) + "\n"
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--split", default="dev", choices=["dev", "holdout", "all"])
     ap.add_argument("--scenarios", default="", help="comma-separated ids; default = every scenario in --split")
     ap.add_argument("--repeats", type=int, default=3)
@@ -500,7 +518,10 @@ def main() -> int:
     feedback.add_argument("--log-feedback", action="store_true", help="opt in to hints for invalid log arguments")
     feedback.add_argument("--endpoint-feedback", action="store_true", help="opt in to EndpointSlice hints on V4 learning runs")
     feedback.add_argument("--cart-feedback", action="store_true", help="opt in to cart log hints on V4 learning runs")
-    feedback.add_argument("--coach-feedback", action="store_true", help="opt in to tool error hints on V4 learning runs")
+    feedback.add_argument("--coach-feedback", action="store_const", const=coach_experiment.feedback.MODE,
+                          help="opt in to tool error hints on V4 learning runs")
+    feedback.add_argument("--coach-feedback-v2", dest="coach_feedback", action="store_const",
+                          const=coach_experiment.feedback.ARGUMENT_MODE, help="also flag unquoted query values")
     ap.add_argument("--log-assertions", action="store_true", help="request visible-log assertions for V4 learning only")
     counts_group = ap.add_mutually_exclusive_group()
     counts_group.add_argument("--route-counts", action="store_true", help="include frontend route counts for V4 learning only")
@@ -542,8 +563,10 @@ def main() -> int:
     if args.coach_feedback:
         from scripts.holmes_pilot import require_coach_feedback
 
+        if args.coach_feedback not in coach_experiment.feedback.MODES:
+            ap.error("unsupported coach feedback version")
         for sid in ids:
-            require_coach_feedback(all_sc[sid], args.prompt)
+            require_coach_feedback(all_sc[sid], args.prompt, _pilot_flag("coach_feedback", args.coach_feedback))
     if args.cart_feedback:
         from scripts.holmes_pilot import require_cart_feedback
 
@@ -595,7 +618,9 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
     feedback_mode = _feedback_mode(getattr(args, "log_feedback", False))
     if feedback_mode:
         pilot_options["log_feedback"] = True
-    pilot_options.update({key: True for key in _COUNTED if getattr(args, key, False)})
+    for key in _COUNTED:
+        if value := getattr(args, key, None):
+            pilot_options[key] = value
     modes = _modes(pilot_options)
     assertion_mode = _assertion_mode(getattr(args, "log_assertions", False))
     if assertion_mode:
