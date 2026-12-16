@@ -17,6 +17,10 @@ from . import timing_review as single
 
 
 def predict(tasks):
+    return _predict(tasks, lambda key, initial, query: pairs.compare(initial, query))
+
+
+def _predict(tasks, policy):
     if tasks.is_symlink() or not tasks.is_dir():
         raise ValueError("missing observations")
     observed, decisions = {}, {}
@@ -27,7 +31,7 @@ def predict(tasks):
         if set(task) != set(pairs.PAGES):
             raise ValueError("unexpected observation pages")
         observed[file.stem] = task
-        decisions[file.stem] = pairs.compare(task["initial"], task.get)
+        decisions[file.stem] = policy(file.stem, task["initial"], task.get)
     if not decisions:
         raise ValueError("empty observation set")
     return observed, decisions
