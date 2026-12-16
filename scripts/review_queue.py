@@ -1,0 +1,167 @@
+"""Route original local investigations to review. Never ingest grades or publish repaired answers."""
+
+from __future__ import annotations
+
+from collections import Counter
+
+from scripts import tool_coach_replay
+from triage import (
+    coach_feedback,
+    diagnosis_draft,
+    grading_feedback,
+    holmes_io,
+    trajectory,
+)
+
+_GROUPS = {
+    "syntax": "核对格式草稿",
+    "tools": "核对工具提示",
+    "unverified": "先核对工具回执",
+    "malformed": "结构损坏，无可核实的格式草稿",
+    "nonfinal": "结论后仍有正文",
+    "invalid": "运行或轨迹不完整",
+    "feedback": "已启用提示实验，按原实验复核",
+    "none": "两项检查均未触发",
+}
+_INVALID = (ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError, RecursionError)
+
+
+def _entry(group, *, syntax=None, hints=(), report="invalid", tools="unavailable"):
+    return {
+        "group": group,
+        "priority": group in ("syntax", "tools"),
+        "report": report,
+        "tools": tools,
+        "syntax": syntax,
+        "hints": list(hints),
+    }
+
+
+def _hints(raw, replay):
+    """Verify the visible warning separately from a client's ability to support its delivery."""
+    args = replay["query_arguments"]
+    selected = replay["rows"] + args["rows"]
+    if any(len({r[field] for r in selected}) != len(selected) for field in ("issued", "call")):
+        raise ValueError("ambiguous warning")
+    messages = holmes_io.history(raw)
+    requests = {
+        req["id"]: req for msg in messages if msg["role"] == "assistant" for req in msg.get("tool_calls") or ()
+    }
+    replies = {msg["tool_call_id"]: msg for msg in messages if msg["role"] == "tool"}
+    mode = coach_feedback.ARGUMENT_MODE
+    hints = []
+    for r in sorted(selected, key=lambda item: (item["visible_from"], item["issued"])):
+        call = raw["tool_calls"][r["call"] - 1]
+        cid = call["tool_call_id"]
+        request, reply = requests[cid], replies[cid]
+        confirmed = (
+            r["also_localized"] is True
+            and bool(coach_feedback.hint(request, reply, mode=mode))
+            and coach_feedback.supports_hint(request, reply, call, mode=mode)
+        )
+        hints.append(
+            {
+                **{k: r[k] for k in ("call", "issued", "turn", "visible_from", "code", "action")},
+                "confirmed": confirmed,
+                "advice": r["advice"] if confirmed else None,
+            }
+        )
+    if replay["reference_only"] or args["reference_only"] or not all(h["confirmed"] for h in hints):
+        status = "unverified"
+    elif replay["reference"] == "tool_only":
+        status = "tool_only"
+    elif replay["reference"] != "ready" or args["reference"] != "ready":
+        status = "unverified"
+    else:
+        status = "verified"
+    return status, hints
+
+
+def _freeze(raw):
+    text = raw.get("result", raw.get("analysis"))
+    if raw.get("record_only") or holmes_io.terminal_problem(raw, text, chat="result" not in raw):
+        return _entry("invalid")
+    if grading_feedback.verified_assignment(raw):
+        return _entry("feedback", report="experiment", tools="experiment")
+    trace = trajectory.review(raw)
+    issues = {row["code"] for row in trace["findings"] if row["action"] == "abstain"}
+    if issues - {"malformed_report", "nonfinal_report"}:
+        return _entry("invalid")
+    for key, expected in (("num_compactions", 0), ("num_llm_calls", trace["turns"])):
+        if key in raw and (type(raw[key]) is not int or raw[key] != expected):
+            return _entry("invalid")
+    report = "ready"
+    if issues:
+        report = "nonfinal" if "nonfinal_report" in issues else "malformed"
+    replay = tool_coach_replay.review(raw, query_arguments=True)
+    tools, hints = _hints(raw, replay)
+    draft = diagnosis_draft.diagnostic(raw, trace)
+    syntax = None
+    if draft:
+        syntax = {
+            "kind": draft["kind"],
+            "ambiguous": bool(draft["alternative_splits"]),
+            "trailing_markers": bool(draft["trailing_markers"]),
+        }
+        group = "syntax"
+    elif issues:
+        group = report
+    elif tools != "verified":
+        group = "unverified"
+    else:
+        group = "tools" if hints else "none"
+    return _entry(group, report=report, tools=tools, syntax=syntax, hints=hints)
+
+
+def freeze(raw):
+    """No filename, reference answer, keyword rule or final verdict enters the screen."""
+    try:
+        return _freeze(raw)
+    except _INVALID:
+        return _entry("invalid")
+
+
+def build(entries):
+    """The local review writer supplies its own ticket IDs and constrained source names."""
+    order = {k: i for i, k in enumerate(_GROUPS)}
+    rows = sorted(entries, key=lambda row: (order[row["group"]], row["source"]))
+    return {
+        "version": 1,
+        "runs": len(rows),
+        "priority": sum(r["priority"] for r in rows),
+        "groups": dict(Counter(r["group"] for r in rows)),
+        "rows": rows,
+    }
+
+
+def markdown(queue):
+    lines = [
+        "# 排障复核清单",
+        "",
+        f"共 {queue['runs']} 份。优先核对 {queue['priority']} 份，先看可逆格式草稿，再核对工具提示。",
+        "清单只供本地定位。没有改写报告、重发请求或重新评分。未触发不代表报告正确。",
+    ]
+    previous = None
+    for row in queue["rows"]:
+        group = row["group"]
+        if group != previous:
+            lines.extend(["", f"## {_GROUPS[group]}（{queue['groups'][group]}）"])
+            previous = group
+        stem = row["ticket"]
+        lines.extend(["", f"### [{row['source']}]({stem}/review.md)", ""])
+        if note := row["syntax"]:
+            lines.append(f"- [查看标点位置]({stem}/syntax.json)。修订后仍须人工确认原意。")
+            if note["ambiguous"]:
+                lines.append("- 引号还可能是分项边界，需对照原文。")
+            if note["trailing_markers"]:
+                lines.append("- 结论后另有协议标记，请核对结束位置。")
+        if row["tools"] == "unverified":
+            lines.append("- 工具提示和回执未能完全核对，请检查对应的请求与原始返回。")
+        if row["tools"] == "tool_only":
+            lines.append("- 仅能核对部分工具记录，原报告仍然弃权。")
+        for hint in row["hints"]:
+            message = hint["advice"] if hint["confirmed"] else "提示尚未核实，先核对回执。"
+            lines.append(
+                f"- 第 {hint['visible_from']} 轮可见，归档 #{hint['call']}，发出顺序 {hint['issued']}。{message}"
+            )
+    return "\n".join(lines) + "\n"

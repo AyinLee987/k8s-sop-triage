@@ -20,6 +20,25 @@ Get-Content "$batch/local/summary.json"
 
 可以传单个 FL 学习题、告警接收器的 `incident.json` 或自行准备的 `trace.json`。目录模式没有递归搜索，只选当前层的 FL 和 incident 文件。不要重命名封存题做开发。以 `local/summary.json` 成功写入标记整批完成，失败时换新目录重试。
 
+### 在所有调查里先看哪些
+
+在准备复核包时加 `--review-queue`，打开 `local/queue.md`。每条记录都能跳到对应的本地复核页，另有 `local/queue.json` 可供程序读取。此选项不改变匿名包、原有候选、索引或汇总。处理外部回复时不用这个选项。
+
+~~~powershell
+python -B -I -S scripts/trajectory_review.py results/holmes_batch/v4-learn-S0 --review-queue --out ./review-with-queue
+~~~
+
+优先核对两类记录。每份调查只占一行，工具提示按首次可见轮次和发出顺序列出。同一轮并发的多条回复始终按原始调用号匹配。
+
+1. 有[可逆的标点草稿](#结构化回答无法直接使用时)时，先核对原文中的引号、分项边界或提前闭合的位置。结论后有正文、结构损坏却没有合格草稿、工具历史不完整的记录分开列出。
+2. 报告可读时，再看有[工具提示](TOOL_COACH.md)且可核对的记录。逐轮冻结当时可见的建议，然后用独立工具复核与第二版提示的请求、回包和归档检查核对。若存在冲突、只有事后才出现的记录或核验不足，单列待查。提示条数不参与排序。
+
+已参加提示实验的记录沿用各自实验核验。原报告弃权时，工具记录只能支持局部复查。格式草稿优先并不改变弃权状态。清单不依赖文件名、历史成绩或关键词命中来决定优先级，也不会更改历史回答、发出请求或判定某份回答已纠正。
+
+`python -m pytest -q tests/test_review_queue.py tests/test_review_queue_cli.py` 只使用合成输入。
+
+### 其他本地复核文件
+
 - `local/table_literals.md` 随 `--tool-checks` 按需生成。[逐项核对表格筛选条件](TABLE_SELECTORS.md#在已有诊断里核对后续返回)，区分选择器报错和空表，保留后来显示的列定义是否变化及可比行数。
 - `--tool-checks --query-arguments` 在常规工具清单后[单列查询参数复核](QUERY_ARGUMENTS.md#在单次排障的复核包里看)。可对照缺双引号的具体字段、报错可见前已发出的同参数查询和后续不同取值字段的查询。
 - `local/tool_checks.md` 需要另加 `--tool-checks`。按调查列出最早发出和最早可见的工具报错、可预览的修改、需人工核实的目标，以及后续独立回包。见[如何跟进一条工具错误](TOOL_LOCALIZATION.md#在私有复核包中跟进工具错误)。

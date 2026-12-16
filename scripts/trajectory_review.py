@@ -199,7 +199,15 @@ def _note_indexes(private, groups, *, query_arguments=False):
         write(private / f"{kind}.md", "\n".join(notes))
 
 
-def prepare(src, out, *, sample=None, sample_dir=None, tool_checks=False, query_arguments=False):
+def prepare(
+    src, out, *, sample=None, sample_dir=None, tool_checks=False, query_arguments=False, review_queue=False
+):
+    if type(review_queue) is not bool:
+        raise TypeError("expected review_queue flag")
+    if review_queue:
+        from scripts import review_queue as queue
+
+        entries = []
     if type(tool_checks) is not bool:
         raise TypeError("expected tool_checks flag")
     if type(query_arguments) is not bool:
@@ -230,6 +238,8 @@ def prepare(src, out, *, sample=None, sample_dir=None, tool_checks=False, query_
             raw, trace, folder, f.name, groups, sample, sample_dir,
             tool_checks=tool_checks, query_arguments=query_arguments,
         )
+        if review_queue:
+            entries.append({"source": f.name, "ticket": ticket, **queue.freeze(raw)})
         reply = propose(task)
         write(folder / "baseline.json", reply)
         write(folder / "candidate.json", candidate(raw, task, reply))
@@ -244,6 +254,10 @@ def prepare(src, out, *, sample=None, sample_dir=None, tool_checks=False, query_
         }
         if conflict_digest:
             index[ticket]["route_conflict_digest"] = conflict_digest
+    if review_queue:
+        plan = queue.build(entries)
+        write(private / "queue.json", plan)
+        write(private / "queue.md", queue.markdown(plan))
     _note_indexes(private, groups, query_arguments=query_arguments)
     write(private / "index.json", index)
     summary = {
@@ -338,11 +352,14 @@ def main(argv=None):
     parser.add_argument("--sample-dir", type=Path, help="include previously saved local poll summaries")
     parser.add_argument("--tool-checks", action="store_true", help="include a private tool error checklist")
     parser.add_argument("--query-arguments", action="store_true", help="also review missing JSON quotes locally")
+    parser.add_argument("--review-queue", action="store_true", help="prioritize syntax and tool checks locally")
     parser.add_argument("--batch", type=Path, help="original batch when processing reviewer replies")
     parser.add_argument("--replies", type=Path, help="directory with one <ticket>.json per received answer")
     args = parser.parse_args(argv)
     if args.query_arguments and not args.tool_checks:
         parser.error("--query-arguments requires --tool-checks")
+    if args.review_queue and args.batch:
+        parser.error("--review-queue is only used when preparing local notes")
     if args.tool_checks and args.batch:
         parser.error("--tool-checks is only used when preparing local notes")
     if args.sample_dir is not None and args.batch:
@@ -356,6 +373,7 @@ def main(argv=None):
             summary = prepare(
                 args.source, args.out, sample_dir=args.sample_dir,
                 tool_checks=args.tool_checks, query_arguments=args.query_arguments,
+                review_queue=args.review_queue,
             )
     except (ValueError, TypeError, OSError, RecursionError) as error:
         parser.exit(
