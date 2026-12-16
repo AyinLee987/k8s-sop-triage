@@ -22,7 +22,7 @@ from triage.holmes_io import (
     outcome_problem,
     terminal_problem,
 )
-from triage.log_preview import FOOTER, log_signals, split_output
+from triage.log_preview import FOOTER, clipped, log_signals, split_output
 
 SERVICE = re.compile(r"(?<![\w-])(" + "|".join(sorted(SERVICES)) + r")(?![a-z0-9_])", re.IGNORECASE | re.ASCII)
 TOOLS = {
@@ -280,7 +280,7 @@ def _features(event, params, content, pod_ids):
         fields = [k for k in ("filter", "exclude_filter", "start_time", "end_time") if params.get(k) == "null"]
         if fields:
             event["literal_null"] = fields
-        if "filter" in fields and event["status"] == "no_data":
+        if "filter" in fields and event["status"] == "no_data" and not clipped(body):
             # Numeric evidence from the visible tool summary. The argument echo alone is not evidence.
             match = re.search(
                 r"(?m)^Total logs found before filtering: ([0-9,]{1,13})\r?\n(?:\r?\n)?"
@@ -414,7 +414,7 @@ def _normalize(record, pod_ids, log_args, coverage, *, conflicts=None, blocked=N
                 continue
             log_args[index] = params
             if event["status"] == "success":
-                coverage[index] = _display_coverage(msg["content"], result.get("data"), params)
+                coverage[index] = _display_coverage(msg["content"], result.get("data"), params, visible=body)
             pod = _id(params.get("pod_name"))
             if pod:
                 key = (_id(params.get("namespace")), pod)
@@ -482,8 +482,10 @@ def _log_source(params):
     return json.dumps({k: v for k, v in params.items() if k not in selection}, sort_keys=True)
 
 
-def _display_coverage(content, payload, params):
+def _display_coverage(content, payload, params, *, visible=None):
     """True only for an exact, unfiltered tool result. None means no display metadata."""
+    if clipped(payload) or clipped(visible if visible is not None else _log_body(content)):
+        return False
     if "LOG QUERY METADATA" not in content and not (
         isinstance(payload, str) and "LOG QUERY METADATA" in payload
     ):

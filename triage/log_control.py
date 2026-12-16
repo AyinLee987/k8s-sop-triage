@@ -7,7 +7,7 @@ import re
 from triage import log_stages, tool_evidence
 from triage.boutique import SERVICES
 from triage.holmes_io import evidence_history
-from triage.log_preview import FOOTER, split_output
+from triage.log_preview import FOOTER, clipped, split_output
 
 LOG_FIELDS = log_stages._FIELDS | {"container", "container_name", "previous", "previous_logs", "all_containers"}
 _LABEL = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -90,6 +90,7 @@ def usable(params, text):
     bare = body.strip()
     if (
         not bare
+        or clipped(bare)
         or bare in ("No logs", "No logs found", "No logs found.")
         or bare.startswith((log_retry.REPEAT_TEXT, "Total logs found before filtering:"))
         or "LOG QUERY METADATA" in bare

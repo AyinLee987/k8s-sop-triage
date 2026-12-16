@@ -15,6 +15,12 @@ VARIABLE = re.compile(r"\b[\da-f:.-]{6,}\b|\d+|[\w-]{24,}", re.IGNORECASE)
 POLICIES = ("tail", "ends", "diverse", "guarded")
 FOOTER = re.compile(r"(?m)^={80}\r?\nLOG QUERY METADATA\r?\n={80}\r?\n")
 HTTP_ERRORS = frozenset(map(str, range(500, 600)))
+TRUNCATION_PREFIX = "[... PREVIOUS LOGS ABOVE THIS LINE HAVE BEEN TRUNCATED]"
+
+
+def clipped(body):
+    """A leading pinned truncation warning occupies space but is never a log row."""
+    return isinstance(body, str) and body.lstrip().startswith(TRUNCATION_PREFIX)
 
 
 def log_signals(body):

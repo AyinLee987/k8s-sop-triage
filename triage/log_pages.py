@@ -7,6 +7,7 @@ import re
 
 from triage.frontend_failures import visible_log_pages
 from triage.holmes_io import evidence_history, parse_object
+from triage.log_preview import clipped
 from triage.log_time import NS, timestamp_ns
 from triage.tool_evidence import envelope as _envelope
 from triage.tool_evidence import result_problem
@@ -45,6 +46,7 @@ def _counts(args, body, footer):
     )
     if (
         not body
+        or clipped(body)
         or body.splitlines() != body.replace("\r\n", "\n").split("\n")
         or shown != len(body.splitlines())
         or shown + omitted != available

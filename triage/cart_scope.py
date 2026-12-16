@@ -10,6 +10,7 @@ import re
 
 from triage.frontend_failures import _ns, visible_log_pages
 from triage.holmes_io import parse_object
+from triage.log_preview import clipped
 from triage.trajectory import parse_report
 
 _SOURCES = ("frontend", "cartservice")
@@ -118,7 +119,7 @@ def inspect(record, trace):
     known = {}
     try:
         for ev, body, footer in visible_log_pages(record, trace["events"], _SOURCES):
-            if not footer:
+            if not footer or clipped(body):
                 return None
             wanted.remove(ev["call"])
             ref = {"call": ev["call"], "visible_from": ev["visible_from"]}

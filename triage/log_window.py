@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from triage import log_stages, tool_evidence
 from triage.holmes_io import evidence_history
-from triage.log_preview import split_output
+from triage.log_preview import clipped, split_output
 from triage.log_time import NS
 from triage.log_time import timestamp_ns as _ns
 from triage.trajectory import _arguments, _unique_fields, observation_events
@@ -103,7 +103,8 @@ def _page(event, args, content, counts, *, wrapped):
     executed = _utc_echo(_one(r"^- Query executed at: (\S+) \(UTC\)$", footer))
     pod = _one(r"^- Pod: (\S+)$", footer)
     if (
-        not shown
+        clipped(body)
+        or not shown
         or not total
         or not re.fullmatch(r"[0-9]{1,12}|[0-9]{1,3}(?:,[0-9]{3}){1,3}", shown)
         or not re.fullmatch(r"[0-9]{1,12}|[0-9]{1,3}(?:,[0-9]{3}){1,3}", total)
