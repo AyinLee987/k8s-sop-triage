@@ -70,6 +70,7 @@ _NOTE_HEADERS = {
     "locust": ("压测端与前端的请求统计", "仅核对调查时可见的累计表。查询范围、任务路径和时钟假设均需另行核实。"),
     "followup": ("购物车报错后的下单活动", "只用调查时可见的前端日志核对后续请求。按轨迹分别计算，同一会话不代表同一次购买。"),
     "focus": ("主诉和伴随故障分开核对", "只单列一处解释。保留全部根因、原判分和复核权限。"),
+    "cart_retry": ("购物车日志补查条件", "只核对已验证的单页证据。不同页面可能重复，不能加总。"),
     "cart_rpc": ("查看购物车时的调用错误", "只按同一页面内的请求配对。不同页面可能重复，不能加总。"),
     "cart": ("加购耗时的证据范围", "仅核对可见日志能否支持加购耗时的说法，不改写原报告或历史评分。"),
     "assertions": ("前端日志断言", "只核对可见业务请求。无反例与证据不足分开记录。"),
@@ -129,6 +130,10 @@ def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=No
     for name, note in notes.items():
         if note:
             add(name, note, review_notes.RENDER[name], summarize=name != "scope" or bool(note["separate"]))
+    if notes["cart_rpc"]:
+        from triage import cart_exclusion_review
+
+        add("cart_retry", cart_exclusion_review.inspect(raw, trace), cart_exclusion_review.markdown)
     if not conflict:
         add("sensitivity", latency_sensitivity.inspect(raw, notes["timing"]), latency_sensitivity.markdown)
     if result is not None:
@@ -220,7 +225,8 @@ def prepare(src, out, *, sample=None, sample_dir=None):
         **{
             f"{kind}_notes": len(entries)
             for kind, entries in groups.items()
-            if kind not in ("routes", "sensitivity", "replies", "queries", "window", "cart_rpc", "focus") or entries
+            if kind not in ("routes", "sensitivity", "replies", "queries", "window", "cart_rpc", "focus", "cart_retry")
+            or entries
         },
     }
     write(private / "summary.json", summary)

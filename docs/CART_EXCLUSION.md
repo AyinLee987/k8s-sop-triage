@@ -89,3 +89,14 @@ python -m pytest -q tests/test_cart_exclusion_retry.py tests/test_cart_exclusion
 3. 配对失败也可能来自时间、顺序或状态冲突。若同一 ID 的错误行已经在页中，先检查现有行。只要有一笔这样的冲突，整页就不预览。
 
 固定批次和时窗下的上界只保证旧行不被挤出显示范围。新增行仍然可能带来同一请求的矛盾记录，需要重新核对配对。
+
+### 在本地复盘中查看
+
+运行 [trajectory_review.py](../scripts/trajectory_review.py) 的常规准备命令后，打开 `local/cart_retry.md`，点击调查名称查看该次复盘。单次明细保存在对应本地子目录的 `cart_retry.json`。汇总里的 `cart_retry_notes` 按有说明的调查计数，没有说明时省略该项和索引。原因写作“仅复核”时不提供替换表达式。
+
+[本地核对](../triage/cart_exclusion_review.py)要求报告有效，且有可见回包、完整存档和一致的调查时序。单页上没配对的笔数、展示行数和截断行数都要与[整次调查的核对结果](../triage/cart_rpc_review.py)一致。其他页面若提供相互矛盾的记录，导致某个请求失去依据，就撤回该页建议。同页的首页和商品详情错误单列，不能用来补购物车的证据。原报告、匿名评审包和评分均不变。
+
+~~~powershell
+python -B -m scripts.trajectory_review .\incident.json --out .\review-with-retries
+python -m pytest -q tests/test_cart_exclusion_review.py
+~~~
