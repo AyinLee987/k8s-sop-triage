@@ -9,6 +9,7 @@ import sys
 import tempfile
 import textwrap
 from contextlib import nullcontext
+from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -132,7 +133,7 @@ def _templates(source):
     return {"jq": textwrap.dedent("\n".join(lines[47:247])) + "\n", "table": table._template(source)}
 
 
-def _trial(api, kind, run):
+def _trial(api, kind, run, *, capture=None, mode=None):
     """Use Tool.invoke and parameter coercion, substituting only the query implementation."""
     name = _TOOL[kind]
     params = _params(kind)
@@ -153,7 +154,10 @@ def _trial(api, kind, run):
         return api.structured_type(status="success", params=params, data=run(params))
 
     tool._invoke = invoke
-    executor = api.invoke.__self__.tool_executor
+    session = api.invoke.__self__
+    dispatch_tool = session._invoke_llm_tool_call
+    _require(getattr(dispatch_tool, "_coach_feedback_mode", None) == mode)
+    executor = session.tool_executor
     original = executor.get_tool_by_name
     span = SimpleNamespace(start_span=lambda **kw: nullcontext(SimpleNamespace(log=upstream._ignore)))
 
@@ -161,7 +165,7 @@ def _trial(api, kind, run):
         request = {"id": label, "function": {"name": name, "arguments": text}}
         prior = [client for _, _, client in prefix]
         before = len(reached)
-        call = api.invoke(coach_dispatch._worker(request), prior, trace_span=span)
+        call = dispatch_tool(coach_dispatch._worker(request), prior, trace_span=span)
         _require(reached[before:] == ([] if blocked else [label]))
         if blocked:
             _require(
@@ -171,7 +175,12 @@ def _trial(api, kind, run):
         else:
             _require(call.result.status.value == "success" and not call.result.error)
         outcomes[label] = "executed" if len(reached) > before else "blocked"
-        return request, call.to_llm_message(), call.to_client_dict()
+        shown, client = call.to_llm_message(), call.to_client_dict()
+        if capture is not None:
+            capture[label] = deepcopy((request, shown, client))
+        if mode is not None:
+            shown, _ = coach_feedback.visible(request, shown, mode=mode)
+        return request, shown, client
 
     executor.get_tool_by_name = lambda *a, **kw: tool
     try:
@@ -221,9 +230,73 @@ def _followup(kind, complete, before, step):
     return {"rows": len(values), "name_and_phase": values == target}
 
 
-def reproduce(source, jq):
+_LABELS = ("before", "repeat", "other_invalid", "exact", "changed_projection", "repeat_exact", "repeat_compact")
+_BRANCHES = (
+    ("before", "repeat"),
+    ("before", "other_invalid"),
+    ("before", "exact"),
+    ("before", "changed_projection"),
+    ("before", "exact", "repeat_exact"),
+    ("before", "exact", "repeat_compact"),
+)
+_MODE = coach_feedback.ARGUMENT_MODE
+
+
+def _compare_dispatch(plain, trial):
+    """Compare the actual serialized client payload from two independent pinned classes."""
+    _require(tuple(plain) == tuple(trial) == _LABELS)
+    for label in _LABELS:
+        req, before, client = plain[label]
+        other, shown, actual = trial[label]
+        _require(req["id"] == before["tool_call_id"] == client["tool_call_id"] == label)
+        _require(holmes_io._same_json(req, other))
+        _require(json.dumps(client, allow_nan=False) == json.dumps(actual, allow_nan=False))
+        clean, tagged = coach_feedback.visible(other, shown, mode=_MODE)
+        _require(holmes_io._same_json(clean, before) and tagged == (label == "before"))
+        if tagged:
+            _require(query_arguments.confirmed(req, before, client))
+
+
+def _branch(records, labels):
+    archive = coach_dispatch._archive([records[k] for k in labels])
+    archive["messages"][-1]["content"] = archive["result"] = '{"root_causes":[]}'
+    return archive
+
+
+def _compare_branches(plain, trial):
+    """A repeat and the independent repair options never share one linear transcript."""
+    from triage import coach_experiment, coach_followup, grading_feedback
+
+    for branch in _BRANCHES:
+        baseline = _branch(plain, branch)
+        variant = _branch(trial, branch) | {coach_experiment.MODE: _MODE}
+        _require(not grading_feedback.verified_assignment(baseline))
+        _require(
+            grading_feedback.verified_assignment(variant)
+            == {coach_experiment.MODE: _MODE, coach_experiment.COUNT: 1}
+        )
+        _require(holmes_io._same_json(baseline["messages"], holmes_io.evidence_history(variant)))
+        (row,) = coach_followup.audit(variant, mode=_MODE)["rows"]
+        _require(row["code"] == "query_unquoted" and row["action"] == "preview")
+        if branch[-1] == "other_invalid":
+            _require(not row["later"])
+        elif branch[-1] == "repeat":
+            (link,) = row["later"]
+            _require(link["repeat"] and link["outer_status"] == "error")
+        else:
+            expected = ["query_" + branch[1]]
+            if branch[-1] == "repeat_exact":
+                expected.append("query_exact")
+            _require([link["evidence"] for link in row["later"]] == expected)
+
+
+def _study(source, jq, *, with_coach):
     templates = _templates(source)
-    api = upstream.load(source)
+    api = coach_dispatch._dispatcher(source)
+    if with_coach:
+        trial = coach_dispatch._dispatcher(source)
+        coach_feedback.check_loaded(trial.result_type, trial.structured_type, mode=_MODE)
+        coach_feedback.install(type(trial.invoke.__self__), trial.result_type, mode=_MODE)
     cases, dispatches = [], []
     with table._sandbox(jq, query_tools=True) as folder:
         for kind in ("table", "jq"):
@@ -232,7 +305,13 @@ def reproduce(source, jq):
                 def run(params, family=kind, present=complete):
                     return _reply(folder, templates[family], family, params, present)
 
-                before, fixed, changed, outcomes = _trial(api, kind, run)
+                plain, tagged = {}, {}
+                before, fixed, changed, outcomes = _trial(api, kind, run, capture=plain)
+                if with_coach:
+                    *_, alternate = _trial(trial, kind, run, capture=tagged, mode=_MODE)
+                    _require(outcomes == alternate)
+                    _compare_dispatch(plain, tagged)
+                    _compare_branches(plain, tagged)
                 dispatches.append(outcomes)
                 cases.append(
                     {
@@ -250,7 +329,17 @@ def reproduce(source, jq):
         "changed_complete": sum(r["changed_projection"]["name_and_phase"] for r in cases),
     }
     _require(list(summary.values()) == [4, 4, 2, 0])
+    if with_coach:
+        _require(not trial.counts.errors)
+        summary.update(
+            requests_per_arm=sum(len(d) for d in dispatches),
+            reached_per_arm=sum(v != "blocked" for d in dispatches for v in d.values()),
+            blocked_per_arm=sum(v == "blocked" for d in dispatches for v in d.values()),
+            hints=len(cases),
+            checked_branches=len(_BRANCHES) * len(cases),
+        )
     return {
+        **({"mode": _MODE} if with_coach else {}),
         "version": 1,
         "holmes_commit": upstream.SHA,
         "jq_version": endpoint_controls._VERSION,
@@ -262,20 +351,39 @@ def reproduce(source, jq):
     }
 
 
+def reproduce(source, jq):
+    return _study(source, jq, with_coach=False)
+
+
+def compare(source, jq):
+    return _study(source, jq, with_coach=True)
+
+
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--source", type=Path, required=True)
     cli.add_argument("--jq", type=Path, required=True)
     cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument("--coach-feedback-v2", action="store_true", help="compare the v2 dispatcher against plain")
     args = cli.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         cli.error("choose a new output file")
     try:
-        report = reproduce(args.source, args.jq)
+        run = compare if args.coach_feedback_v2 else reproduce
+        report = run(args.source, args.jq)
         encoded = json.dumps(report, indent=2, allow_nan=False) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as stream:
             stream.write(encoded)
-    except (ValueError, OSError, TypeError, ImportError, KeyError, subprocess.SubprocessError):
+    except (
+        ValueError,
+        OSError,
+        TypeError,
+        ImportError,
+        KeyError,
+        IndexError,
+        AttributeError,
+        subprocess.SubprocessError,
+    ):
         cli.exit(2, "Cannot verify the pinned synthetic query controls or create the report.\n")
     print(json.dumps(report["summary"]))
     return 0

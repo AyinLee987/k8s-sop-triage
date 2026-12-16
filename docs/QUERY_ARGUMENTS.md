@@ -85,3 +85,15 @@ python3 -B scripts/query_argument_controls.py --source /tmp/holmes-source --jq .
 ~~~
 
 七份 Python 文件与 [Kubernetes 工具定义](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml)均核对 SHA-256。实验复用分派、参数转换、工具调用与序列化代码。参数类型按这两种工具手写，模板只填固定值，缺失的变量填空串。临时目录的命令搜索路径中没有 kubectl。Bash 函数提供合成发现结果、表格和对象，表格资源类型错误由该函数模拟。未启动完整 CLI、审批、输出转换、真实 API 服务或模型。该脚本不接受历史输入，历史统计独立进行。
+
+### 安装第二版提示后分派有没有变化
+
+```bash
+python3 -B scripts/query_argument_controls.py --coach-feedback-v2 --source /tmp/holmes-source --jq ./jq-linux-amd64 --out ./query-controls-v2.json
+```
+
+使用两套独立加载的分派器和相同的模拟时钟。先完成适配器安装，再从各自会话取得调用方法。对比每次发出的请求、完整客户端 JSON 和移除提示后的模型回复。调用工具的次数按进入模拟查询实现的实际记录核对。
+
+四组样例中，每组都有一个起始错误。两边各发出 28 次请求，均为 16 次进入查询、12 次被拦，第二版在四个起始错误上各给出一次提示。24 条分支历史分别从相同前缀构造，不能把重复请求、改字段和只补引号当作连续三次操作。每份历史都按原请求与回包重新核对，分支间共享的提示只算一次。
+
+两版都保留了上表的两处差异。原本不同的失败请求都被解析为空参数，第二个被拦下。已经成功的查询带可选空值时仍能再次执行，省略空值后才被拦下。四组查询的行数和目标字段对照与原版相同。本实验不会重放历史命令，也没有对模型收到提示后如何选择下一步做假设。
