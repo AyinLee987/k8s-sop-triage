@@ -27,7 +27,7 @@ def _one(fields, choices):
     return key
 
 
-def _plan(expr):
+def _member_plan(expr):
     shape = jq._projection(expr, target_list=True)
     before, _, projection = jq._compact(expr).partition("{")
     # _compact masks all string literals. Check the one in the output
@@ -40,15 +40,20 @@ def _plan(expr):
     for key, path in shape.fields.items():
         if key not in {service, shape.slice_key, shape.endpoint_key}:
             jq._require(path in {".metadata.name", ".metadata.creationTimestamp"})
+    address = _one(shape.endpoint_fields, endpoint_retry._ADDRESS)
+    ready = _one(shape.endpoint_fields, _READY)
+    return shape, "select(" in before, service, address, ready
+
+
+def _plan(expr):
+    shape, filtered, service, address, ready = _member_plan(expr)
     fields = shape.endpoint_fields
     target = _one(fields, _TARGET)
-    address = _one(fields, endpoint_retry._ADDRESS)
-    ready = _one(fields, _READY)
     jq._require(not (fields.keys() - {target, address, ready, shape.port_key}))
-    return shape, "select(" in before, service, target, address
+    return shape, filtered, service, target, address
 
 
-def _ports(shape, row):
+def _ports(shape, row, *, strict=False):
     if not shape.slice_key:
         return set()
     if shape.slice_fields:
@@ -70,6 +75,8 @@ def _ports(shape, row):
         item = evidence._port_tuple(shape, port)
         if item and item[1] in ("TCP", "UDP", "SCTP") and _DNS.fullmatch(item[0]):
             ports.add(item)
+        elif item and strict:
+            raise ValueError("invalid slice port")
     return ports
 
 

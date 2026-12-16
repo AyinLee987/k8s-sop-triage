@@ -12,7 +12,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import trajectory_cost
-from triage import endpoint_evidence, endpoint_retry, holmes_io
+from triage import endpoint_evidence, endpoint_retry, holmes_io, service_targets
 
 
 def _require(ok):
@@ -83,29 +83,67 @@ def summarize(runs):
     }
 
 
-def reproduce():
-    runs = {}
+def _targets(reviews):
+    rows = [row for view in reviews.values() for row in view["rows"]]
+    groups = [item for row in rows for item in row["items"]]
+    checked = [g for g in groups if g["counts"] is not None]
+    matched = [g for g in checked if g["counts"]["target_ready"]]
+    return {
+        "summary": {
+            "investigations": dict(sorted(Counter(v["state"] for v in reviews.values()).items())),
+            "linked_nonempty": len(rows),
+            "pages": dict(sorted(Counter(row["state"] for row in rows).items())),
+            "service_groups": len(groups),
+            "mappings": dict(sorted(Counter(g["mapping"] for g in groups).items())),
+            "members": {
+                key: sum(g["counts"][key] for g in checked)
+                for key in ("ready_addressed", "target_ready", "target_other", "target_unresolved")
+            },
+            "pages_with_target": sum(
+                any(g["counts"] and g["counts"]["target_ready"] for g in row["items"]) for row in rows
+            ),
+            "groups_with_target": len(matched),
+            "groups_with_target_and_different_selector": sum(g["selector"] == "different" for g in matched),
+        },
+        "runs": reviews,
+    }
+
+
+def reproduce(*, with_targets=False):
+    runs, reviews = {}, {}
     files = trajectory_cost.sources(trajectory_cost.DEFAULT)
+    if with_targets:
+        _require(tuple(path.name for path in files) == trajectory_cost.FILES)
     for path in files:
-        if entries := audit(holmes_io.read_response(path)):
+        raw = holmes_io.read_response(path)
+        if entries := audit(raw):
             runs[path.stem] = entries
-    return {"version": 1, "runs_checked": len(files), **summarize(runs), "runs": runs}
+        if with_targets:
+            reviews[path.stem] = service_targets.inspect(raw)
+    result = {"version": 1, "runs_checked": len(files), **summarize(runs), "runs": runs}
+    if with_targets:
+        result["service_targets"] = _targets(reviews)
+    return result
 
 
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument("--service-targets", action="store_true", help="check target ports by Service name")
     args = cli.parse_args(argv)
     try:
         if args.out.exists() or args.out.is_symlink():
             cli.error("use a new filename")
-        report = reproduce()
+        report = reproduce(with_targets=args.service_targets)
         encoded = json.dumps(report, indent=2, allow_nan=False) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as dest:
             dest.write(encoded)
     except (OSError, TypeError, ValueError, KeyError, IndexError, RecursionError, AttributeError):
         cli.exit(2, "Cannot verify the complete cohort or write the report.\n")
-    print(json.dumps({k: v for k, v in report.items() if k != "runs"}))
+    console = {k: v for k, v in report.items() if k not in ("runs", "service_targets")}
+    if args.service_targets:
+        console["service_targets"] = report["service_targets"]["summary"]
+    print(json.dumps(console))
     return 0
 
 
