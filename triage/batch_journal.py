@@ -200,13 +200,15 @@ class Journal:
             raise SystemExit("missing result from batch index; reconcile before continuing")
         return verified
 
-    def inspect(self, rows) -> dict[str, str] | None:
+    def inspect(self, rows, *, expected_config=None) -> dict[str, str] | None:
         """Return verified filename-to-digest pairs or None for an unjournaled historical batch."""
         if not self.manifest.exists():
-            if any("dispatch" in row for row in rows) or any(self.starts.glob("*.json")):
+            if expected_config is not None or any("dispatch" in row for row in rows) or any(self.starts.glob("*.json")):
                 raise SystemExit("missing journal for dispatched results")
             return None
         plan = read_response(self.manifest)
+        if expected_config is not None and _row_hash(plan) != _row_hash(expected_config):
+            raise SystemExit("batch journal changed during inspection")
         if plan.get("version") != 2 or any(self.directory.glob("ready-*.json")):
             raise SystemExit("pending or unsupported journal; reconcile before analysis")
         return self._verify_index(plan, rows)

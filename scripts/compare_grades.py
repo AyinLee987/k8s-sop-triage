@@ -4,7 +4,7 @@
     python scripts/compare_grades.py results/grading/v4-pilot/grades_opus.json results/grading/v4-pilot/grades_gemini.json
 
 Each grades file is {"runs": [...]} or a bare list, with its own adjacent blind_key.json.
-Only the published batch indices are read. Answer digests are compared between keys,
+Read the published batch indices and registered plans. Answer digests are compared between keys,
 never by following answer_file. The indices omit earlier attempts and retries.
 """
 
@@ -22,10 +22,11 @@ from triage import grading_feedback, holmes_io
 from triage.grading import (
     cause_credit,
     cause_fate,
-    check_coverage,
     check_packet,
+    coverage_config,
     digest,
     pass_bounds,
+    plan_digest,
     question,
     validate_causes,
 )
@@ -216,7 +217,8 @@ def tokens(key):
     for code, link in key.items():
         by_tag[link["tag"]][question(code), link["repeat"]] = code
     out = {}
-    for tag, expected in by_tag.items():
+    for tag, by_job in by_tag.items():
+        expected = by_job.copy()
         if not _valid_tag(tag):
             raise ValueError("invalid index tag")
         path = REPO / "results" / "holmes_batch" / tag / "runs.jsonl"
@@ -264,9 +266,14 @@ def tokens(key):
             out[code] = None if row.get("usage_incomplete") else total
         if expected:
             raise ValueError("missing batch run")
-        known = check_coverage(path.parent, rows)
-        if not known and any(k.get("plan_known") is True and k["tag"] == tag for k in key.values()):
-            raise ValueError("registered repeat target unavailable")
+        config = coverage_config(path.parent, rows)
+        fingerprint = plan_digest(config) if config is not None else None
+        for code in by_job.values():
+            link = key[code]
+            if config is None and link.get("plan_known") is True:
+                raise ValueError("registered repeat target unavailable")
+            if "plan_sha256" in link and link["plan_sha256"] != fingerprint:
+                raise ValueError("batch plan changed after grading packet was created")
     return out
 
 

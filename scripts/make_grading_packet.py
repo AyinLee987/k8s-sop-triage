@@ -21,7 +21,7 @@ sys.path.insert(0, str(REPO))
 
 from triage import grading_feedback, holmes_io
 from triage.batch_journal import Journal
-from triage.grading import check_coverage, digest, packet_id, question
+from triage.grading import coverage_config, digest, packet_id, plan_digest, question
 
 MECH = {"cpu": "cpu", "network": "network", "config": "config", "app": "app"}
 
@@ -142,11 +142,12 @@ def _batch(tag, keys):
         raise ValueError("missing or unindexed answer")
 
     journal = Journal(folder)
-    known = check_coverage(folder, rows)
+    config = coverage_config(folder, rows)
+    fingerprint = plan_digest(config) if config is not None else None
     # Compare the bytes used for the packet with the receipts, even for a batch
     # predating per-row hashes. An independent reread alone could verify a different file.
     payloads = {name: _answer(folder / name, row=row, scenario=keys[row["scenario"]]) for name, row in answers.items()}
-    verified = journal.inspect(rows)
+    verified = journal.inspect(rows, expected_config=config)
     if verified is not None and verified != {name: item[1] for name, item in payloads.items()}:
         raise ValueError("grading answers differ from registered results")
     for name, row in answers.items():
@@ -154,7 +155,8 @@ def _batch(tag, keys):
         yield row["scenario"], {
             "tag": tag, "repeat": row["repeat"], "cluster": row.get("cluster"),
             "answer_file": row["answer_file"], "answer_sha256": answer_hash, "text": text,
-            "plan_known": known, "index_sha256": digest(row), "feedback": grading_feedback.assignment(row),
+            "plan_known": config is not None, "plan_sha256": fingerprint,
+            "index_sha256": digest(row), "feedback": grading_feedback.assignment(row),
         }
 
 
@@ -182,6 +184,8 @@ def _build(args):
             code = f"{sid}-{_letters(number)}"
             blind_key[code] = {k: run[k] for k in ("tag", "repeat", "cluster", "answer_file", "answer_sha256",
                                                         "plan_known", "index_sha256")}
+            if run["plan_known"]:
+                blind_key[code]["plan_sha256"] = run["plan_sha256"]
             blind_key[code].update(run["feedback"])
             blind_key[code]["cause_ids"] = ids
             blind_key[code]["cause_decidable"] = flags

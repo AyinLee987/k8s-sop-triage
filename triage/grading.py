@@ -147,7 +147,11 @@ def _parts(folder, rows, ids, shards):
 
 
 def check_coverage(folder, rows):
-    """Called after per-row checks. Never assume that one observed repeat was the intended last one."""
+    return coverage_config(folder, rows) is not None
+
+
+def coverage_config(folder, rows):
+    """After per-row checks, return the exact checked journal only for a known repeat target."""
     jobs = {(r["scenario"], r["repeat"]) for r in rows}
     if not jobs or len(jobs) != len(rows):
         raise ValueError("missing or duplicate jobs")
@@ -199,7 +203,12 @@ def check_coverage(folder, rows):
         raise ValueError("incomplete repeat coverage")
     grading_feedback.check_plan(plan, rows, known)
     _parts(folder, rows, ids, shards)
-    return known
+    return config if known else None
+
+
+def plan_digest(config):
+    """Bind experiment settings and repeat targets independently of dispatches and spending limits."""
+    return digest({"plan": config["plan"], "planned_repeats": config["planned_repeats"]})
 
 
 def digest(data):
@@ -214,10 +223,9 @@ def packet_id(key):
 
 def check_packet(data, key):
     """A sealed mapping needs a matching grader receipt, including when copied into another folder."""
-    if not any(
-        set(row) & {"packet_id", "index_sha256", "reference_sha256", "plan_known", "cause_decidable", *grading_feedback.FIELDS}
-        for row in key.values()
-    ):
+    bound = any("plan_sha256" in row for row in key.values())
+    sealed = {"packet_id", "index_sha256", "reference_sha256", "plan_known", "cause_decidable"}
+    if not bound and not any(set(row) & (sealed | grading_feedback.FIELDS) for row in key.values()):
         if isinstance(data, dict) and "packet_id" in data:
             raise ValueError("grade returned for a different packet format")
         return
@@ -228,9 +236,13 @@ def check_packet(data, key):
         if (
             row.get("packet_id") != expected
             or type(row.get("plan_known")) is not bool
+            or (bound and row["plan_known"] != ("plan_sha256" in row))
             or "cause_ids" not in row
         ):
             raise ValueError("incomplete grading packet")
-        for k in ("answer_sha256", "reference_sha256", "index_sha256"):
+        hashes = ("answer_sha256", "reference_sha256", "index_sha256")
+        if "plan_sha256" in row:
+            hashes += ("plan_sha256",)
+        for k in hashes:
             if not isinstance(row.get(k), str) or not re.fullmatch("[a-f0-9]{64}", row[k]):
                 raise ValueError("invalid grading packet digest")

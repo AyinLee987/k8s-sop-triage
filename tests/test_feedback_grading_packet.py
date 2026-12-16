@@ -98,7 +98,7 @@ def test_combined_packet_keeps_exposure_private_and_binds_it_to_the_packet_id(la
         "reference_sha256",
         "packet_id",
     }
-    assert set(treated) == {*ordinary, MODE, COUNT}
+    assert set(treated) == {*ordinary, MODE, COUNT, "plan_sha256"}
     assert treated[MODE] == REV and treated[COUNT] == int(hints) and type(treated[COUNT]) is int
     assert treated["plan_known"] is True and ordinary["plan_known"] is False
     receipt = packet_id(key)

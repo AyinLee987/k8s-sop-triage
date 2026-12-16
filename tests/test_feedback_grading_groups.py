@@ -177,6 +177,7 @@ def test_resealing_cannot_reassign_a_completed_run_to_another_group(lab, capsys,
         for entry in key.values():
             for field in ("packet_id", "index_sha256", "reference_sha256", "plan_known", "cause_decidable"):
                 del entry[field]
+            entry.pop("plan_sha256", None)
     first = _grade(lab, key)
     if defect == "legacy":
         packets.write(lab / "blind/first.json", {"runs": _read(lab / "blind/first.json")["runs"]})
@@ -197,6 +198,7 @@ def test_old_unsealed_key_cannot_hide_a_zero_hint_group(lab, capsys, bounds):
             "packet_id",
             "index_sha256",
             "reference_sha256",
+            "plan_sha256",
             "plan_known",
             "cause_decidable",
             MODE,
