@@ -100,7 +100,9 @@ def _route_conflict(raw, result):
     )
 
 
-def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=None, *, tool_checks=False):
+def _local_review(
+    raw, trace, folder, source, groups, sample=None, sample_dir=None, *, tool_checks=False, query_arguments=False
+):
     """Keep diagnostics outside the anonymous packet and the baseline decision."""
     from triage import latency_sensitivity, review_notes, route_review, wording
 
@@ -118,9 +120,11 @@ def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=No
     if tool_checks:
         from triage import table_literals, tool_checklist
 
-        checklist = tool_checklist.inspect(raw)
-        if checklist["rows"]:
-            add("tool_checks", checklist, tool_checklist.markdown)
+        checklist = tool_checklist.inspect(raw, query_arguments=query_arguments)
+        if checklist["rows"] or query_arguments:
+            # Keep empty and abstained reviews visible locally without indexing them as hits.
+            matches = bool(checklist["rows"] or checklist.get("query_arguments", {}).get("rows"))
+            add("tool_checks", checklist, tool_checklist.markdown, summarize=matches)
         add("table_literals", table_literals.inspect(raw), table_literals.markdown)
 
     notes = review_notes.collect(raw, trace)
@@ -174,7 +178,7 @@ def _local_review(raw, trace, folder, source, groups, sample=None, sample_dir=No
     return digest(result) if conflict else None
 
 
-def _note_indexes(private, groups):
+def _note_indexes(private, groups, *, query_arguments=False):
     for kind, entries in groups.items():
         if not entries:
             continue
@@ -187,13 +191,21 @@ def _note_indexes(private, groups):
             write(private / f"{kind}.md", "\n".join(notes))
             continue
         for name, (ticket, text) in sorted(entries.items()):
-            notes.extend([f"## [{name}]({ticket}/review.md)", "", re.sub("^## ", "### ", text)])
+            if kind == "tool_checks" and query_arguments:
+                text = re.sub(r"^(##+ )", r"#\1", text, flags=re.MULTILINE)
+            else:
+                text = re.sub("^## ", "### ", text)
+            notes.extend([f"## [{name}]({ticket}/review.md)", "", text])
         write(private / f"{kind}.md", "\n".join(notes))
 
 
-def prepare(src, out, *, sample=None, sample_dir=None, tool_checks=False):
+def prepare(src, out, *, sample=None, sample_dir=None, tool_checks=False, query_arguments=False):
     if type(tool_checks) is not bool:
         raise TypeError("expected tool_checks flag")
+    if type(query_arguments) is not bool:
+        raise TypeError("expected query_arguments flag")
+    if query_arguments and not tool_checks:
+        raise ValueError("query_arguments requires tool_checks")
     files = sources(src)
     if sample is not None and (src.is_dir() or sample_dir is not None):
         raise ValueError("an in-memory monitor sample belongs to one investigation")
@@ -215,7 +227,8 @@ def prepare(src, out, *, sample=None, sample_dir=None, tool_checks=False):
         folder.mkdir()
         write(share / f"{ticket}.json", task)
         conflict_digest = _local_review(
-            raw, trace, folder, f.name, groups, sample, sample_dir, tool_checks=tool_checks
+            raw, trace, folder, f.name, groups, sample, sample_dir,
+            tool_checks=tool_checks, query_arguments=query_arguments,
         )
         reply = propose(task)
         write(folder / "baseline.json", reply)
@@ -231,7 +244,7 @@ def prepare(src, out, *, sample=None, sample_dir=None, tool_checks=False):
         }
         if conflict_digest:
             index[ticket]["route_conflict_digest"] = conflict_digest
-    _note_indexes(private, groups)
+    _note_indexes(private, groups, query_arguments=query_arguments)
     write(private / "index.json", index)
     summary = {
         "runs": len(index),
@@ -324,9 +337,12 @@ def main(argv=None):
     parser.add_argument("--out", type=Path, required=True, help="new directory")
     parser.add_argument("--sample-dir", type=Path, help="include previously saved local poll summaries")
     parser.add_argument("--tool-checks", action="store_true", help="include a private tool error checklist")
+    parser.add_argument("--query-arguments", action="store_true", help="also review missing JSON quotes locally")
     parser.add_argument("--batch", type=Path, help="original batch when processing reviewer replies")
     parser.add_argument("--replies", type=Path, help="directory with one <ticket>.json per received answer")
     args = parser.parse_args(argv)
+    if args.query_arguments and not args.tool_checks:
+        parser.error("--query-arguments requires --tool-checks")
     if args.tool_checks and args.batch:
         parser.error("--tool-checks is only used when preparing local notes")
     if args.sample_dir is not None and args.batch:
@@ -337,7 +353,10 @@ def main(argv=None):
         if args.batch:
             summary = reconcile(args.source, args.batch, args.replies, args.out)
         else:
-            summary = prepare(args.source, args.out, sample_dir=args.sample_dir, tool_checks=args.tool_checks)
+            summary = prepare(
+                args.source, args.out, sample_dir=args.sample_dir,
+                tool_checks=args.tool_checks, query_arguments=args.query_arguments,
+            )
     except (ValueError, TypeError, OSError, RecursionError) as error:
         parser.exit(
             2, f"Review not completed ({type(error).__name__}). Check inputs and use a fresh output path.\n"

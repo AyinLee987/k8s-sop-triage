@@ -99,13 +99,46 @@ def _body(request, reply):
     return body if empty else None
 
 
+def _unambiguous(request, reply):
+    """Require one source for the arguments and result, and consistent optional identities."""
+    fn = request["function"]
+    return all(
+        entry.get("tool_call_id", request["id"]) == request["id"]
+        and entry.get("name", fn["name"]) == entry.get("tool_name", fn["name"]) == fn["name"]
+        and not {"params", "result", "tool_coach_hint", "endpoint_query_hint"}.intersection(entry)
+        for entry in (request, fn, reply)
+    )
+
+
+def _single_receipt(call):
+    result = call["result"]
+    return (
+        "params" not in call
+        and "result" not in result
+        and result.get("name", call["tool_name"]) == call["tool_name"]
+        and result.get("role", "tool") == "tool"
+        and all("tool_coach_hint" not in e and "endpoint_query_hint" not in e for e in (call, result))
+    )
+
+
+# The older no-hint verifier only requires a resource resolution error. A new
+# preview additionally needs a diagnostic consistent with an *empty* kind.
+_EMPTY_ERRORS = {
+    "table": ('error: the server doesn\'t have a resource type ""',),
+    "jq": ("Unable to find resource kind", "Unable to find resource kind ''."),
+}
+
+
 def visible(request, reply):
     """Call-local preview. No later observations or client entries enter the proposed edit."""
     try:
         fn = request["function"]
-        problem = diagnose(query_review.TOOLS[fn["name"]], fn["arguments"])
-        if problem and _body(request, reply) is not None:
-            return problem
+        kind = query_review.TOOLS[fn["name"]]
+        problem = diagnose(kind, fn["arguments"])
+        if problem and _unambiguous(request, reply) and (body := _body(request, reply)):
+            diagnostic = query_review._object(body)["stderr"].rstrip()
+            if diagnostic in _EMPTY_ERRORS[kind]:
+                return problem
     except _INVALID:
         pass
     return None
@@ -192,6 +225,8 @@ def _inspect(raw):
         call = calls[row["call"] - 1]
         cid = call["tool_call_id"]
         request, reply = requests[cid], replies[cid]
+        if not _single_receipt(call) or not _unambiguous(request, reply):
+            continue
         if row["category"] == "kind" and not row["args_valid"]:
             proposal = visible(request, reply)
             if proposal and empty_receipt(request, reply, call):
@@ -212,3 +247,39 @@ def inspect(raw):
         return {"version": 1, "state": "ready", "rows": _inspect(raw)}
     except _INVALID:
         return {"version": 1, "state": "abstain", "rows": []}
+
+
+def _position_text(row):
+    return f"#{row['call']} 第 {row['turn']} 轮发出，第 {row['visible_from']} 轮可见"
+
+
+def markdown(view):
+    lines = ["## 查询参数复核", ""]
+    if view["state"] != "ready":
+        return "\n".join([*lines, "轨迹无法核验，跳过查询参数复核。", ""])
+    if not view["rows"]:
+        return "\n".join([*lines, "没有核实到符合条件的漏引号请求。", ""])
+    lines.extend(["原参数无法解析，归档参数为空。仅预览补双引号，未执行查询。", ""])
+    replies = {}
+    for row in view["rows"]:
+        kind = "表格" if row["kind"] == "table" else "jq"
+        lines.append(f"- {_position_text(row)}。只给{kind}查询的 `{row['field']}` 值补双引号。")
+        if row["earlier"]:
+            numbers = "、".join(f"#{n}" for n in row["earlier"])
+            lines.append(f"  - {numbers} 已在错误可见前发出，参数与修正稿一致，不能计作响应。")
+        if not row["later"]:
+            lines.append("  - 未核实到可对照的后续请求。")
+        for later in row["later"]:
+            _, references = replies.setdefault(later["call"], (later, []))
+            change = "表格列定义" if row["kind"] == "table" else "jq 表达式"
+            relation = "参数与修正稿完全一致" if later["relation"] == "exact" else f"另改了{change}"
+            references.append(f"  - 对照 #{row['call']}，{relation}。")
+    if replies:
+        lines.extend(["", "后续回包只作对照。返回数据不能证明目标信息已找到。", ""])
+    categories = {**query_review.TITLES, "empty": "结果为空", "nonempty": "结果非空"}
+    for reply, references in sorted(
+        replies.values(), key=lambda pair: (pair[0]["visible_from"], pair[0]["call"])
+    ):
+        result = categories.get(reply["category"], "结果待核实")
+        lines.extend([f"- {_position_text(reply)}，{result}。", *references])
+    return "\n".join(lines) + "\n"

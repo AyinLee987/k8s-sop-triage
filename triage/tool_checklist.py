@@ -11,6 +11,9 @@ from triage import (
     tool_localization,
     trajectory,
 )
+from triage import (
+    query_arguments as argument_review,
+)
 
 
 def _blank(state):
@@ -95,11 +98,15 @@ def _inspect(raw):
     }
 
 
-def inspect(raw):
+def inspect(raw, *, query_arguments=False):
     try:
-        return _inspect(raw)
+        view = _inspect(raw)
     except (ValueError, KeyError, IndexError, AttributeError, TypeError, RecursionError, OverflowError):
-        return _blank("abstain")
+        view = _blank("abstain")
+    if query_arguments:
+        # A malformed request can be the only error and precede every v1 hit.
+        view["query_arguments"] = argument_review.inspect(raw)
+    return view
 
 
 _NAMES = {
@@ -157,10 +164,19 @@ def _evidence(row, reply):
 
 
 def markdown(view):
+    body = _checklist(view)
+    if "query_arguments" in view:
+        return body + "\n" + argument_review.markdown(view["query_arguments"])
+    return body
+
+
+def _checklist(view):
     lines = ["## 工具错误与补查清单", ""]
     if view["state"] != "ready":
         return "\n".join([*lines, "轨迹或报告无法核验，本次跳过。", ""])
     if not view["rows"]:
+        if "query_arguments" in view:
+            return "\n".join([*lines, "常规清单没有命中，查询参数另列。", ""])
         return "\n".join([*lines, "没有定位到受支持的工具错误。", ""])
     lines.append(f"最早发出 {_ids(view['first'])}，最早看到报错 {_ids(view['first_visible'])}。")
     if view["first_preview"]:
