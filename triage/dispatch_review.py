@@ -23,6 +23,17 @@ from triage import (
 
 _INVALID = (TypeError, ValueError, KeyError, IndexError, AttributeError, OverflowError, RecursionError)
 _JQ, _TABLE = "kubernetes_jq_query", "kubernetes_tabular_query"
+# A paused call already has a recorded identity and may have been shown to
+# another actor. Never treat it or its siblings as a fresh assistant batch.
+_PAUSED = frozenset(
+    {
+        "pending_frontend",
+        "pending_approval",
+        "approval_token",
+        "pending_approvals",
+        "pending_frontend_tool_calls",
+    }
+)
 _ENDPOINT = {
     "character_length": "这里取到的是序列化文本的字符数。请核对需要统计的对象和单位。",
     "readiness_not_filtered": "输出名不能证明端点就绪。请核对每个地址所属端点的就绪条件。",
@@ -74,6 +85,7 @@ def _inventory(messages):
     issued, pending = {}, {}
     turn = 0
     for msg in messages:
+        _require(_PAUSED.isdisjoint(msg))
         if msg["role"] == "tool":
             request = pending.pop(msg["tool_call_id"])
             _require(msg.get("name") == request["function"]["name"])
@@ -90,6 +102,7 @@ def _inventory(messages):
             _require("arguments" not in req and isinstance(fn.get("arguments"), str))
             _require(query_arguments._unambiguous(req, {}))
             for part in (req, fn):
+                _require(_PAUSED.isdisjoint(part))
                 _require(part.get("type", "function") == "function")
                 _require(part.get("data") in (None, "") and part.get("images") in (None, []))
             issued[req["id"]] = len(issued) + 1
