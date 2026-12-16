@@ -9,11 +9,12 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
+from dataclasses import dataclass
 
 from triage.frontend_events import ambiguous_ids, app_source, error_level
 from triage.frontend_failures import _ROUTES
 from triage.holmes_io import parse_object
-from triage.log_pages import validated_pages
+from triage.log_pages import archived_output, reviewed_events, validated_pages
 from triage.log_window import _ns
 from triage.request_sample import completion
 from triage.trajectory import observation_events
@@ -44,11 +45,7 @@ def _collect(body, pod, target, identities, facts, conflicts):
             same = previous is row or json.dumps(previous, sort_keys=True) == json.dumps(row, sort_keys=True)
         except (ValueError, RecursionError):
             same = False
-        if (
-            not app_source(row)
-            or identities.setdefault(req, identity) != identity
-            or not same
-        ):
+        if not app_source(row) or identities.setdefault(req, identity) != identity or not same:
             conflicts.add(req)
             continue
         page[req].setdefault(kind, position)
@@ -67,67 +64,102 @@ def _paired(error, done):
     )
 
 
-def page_facts(record, trace) -> list[dict]:
-    """Count usable business completions, keeping pages with zero observed failures."""
+@dataclass(frozen=True, repr=False)
+class _Observation:
+    method: str
+    path: str
+    status: int
+    completion_line: int
+    error_line: int | None
+    reason: str | None
+
+
+def _observed_pages(record, trace, *, require_archive=False):
+    """Keep request identity and raw errors local. Only cite facts visible together on a page."""
     if not isinstance(trace, dict) or trace.get("state") not in ("review", "no_flags"):
-        return []
+        return
     args, reported = {}, trace.get("events")
-    events = observation_events(record, log_args=args)
+    problems = {}
+    events = (
+        reviewed_events(record, trace, args, conflicts=problems)
+        if require_archive
+        else observation_events(record, log_args=args)
+    )
     if not events or not isinstance(reported, list) or len(events) != len(reported):
-        return []
+        return
     identities, facts, conflicts, pages = {}, {}, set(), []
-    for event, body, _, counts in validated_pages(record, events, args, ("frontend",)):
+    for event, body, footer, counts in validated_pages(record, events, args, ("frontend",)):
         call = event["call"]
         if event != reported[call - 1]:
-            return []
+            return
         _, shown, _, omitted = counts
         page = _collect(body, args[call]["pod_name"], event["target"], identities, facts, conflicts)
+        # Even a visible contradiction on a page without an intact archive
+        # can veto a request identity. Never use that archive to fill a gap.
+        if require_archive and (
+            call in problems or not archived_output(record["tool_calls"][call - 1], body, footer, args[call])
+        ):
+            continue
         pages.append((event["visible_from"], call, (shown, omitted), page))
 
-    output = []
     for visible, call, (shown, omitted), page in sorted(pages):
-        exact = other = paired = usable = 0
-        witnesses = {}
+        observations = []
         for req, kinds in page.items():
             if req in conflicts or _DONE not in kinds:
                 continue
             done = completion(facts[req, _DONE])
-            if (
-                not done
-                or not _ID.fullmatch(done.session)
-                or _ns(facts[req, _DONE].get("timestamp")) is None
-            ):
+            if not done or not _ID.fullmatch(done.session) or _ns(facts[req, _DONE].get("timestamp")) is None:
                 continue
             if (done.method, done.path) not in _ROUTES and not (
                 done.method == "GET" and re.fullmatch(r"/product/[A-Z0-9]{10}", done.path)
             ):
                 continue
-            usable += 1
-            if done.status < 500:
-                continue
-            exact += done.status == 500
-            other += done.status != 500
-            proof = {"completion_line": kinds[_DONE]}
-            witnesses.setdefault("http_5xx", proof)
-            if done.status == 500:
-                witnesses.setdefault("http_500", proof)
-            if _ERROR in kinds and _paired(facts[req, _ERROR], done):
-                paired += 1
-                witnesses.setdefault("paired_errors", {**proof, "error_line": kinds[_ERROR]})
-        if usable:
-            output.append(
-                {
-                    "usable": usable,
-                    "witnesses": witnesses,
-                    "call": call,
-                    "visible_from": visible,
-                    "shown": shown,
-                    "omitted": omitted,
-                    "http_500": exact,
-                    "other_5xx": other,
-                    "paired_errors": paired,
-                }
+            paired = done.status >= 500 and _ERROR in kinds and _paired(facts[req, _ERROR], done)
+            observations.append(
+                _Observation(
+                    done.method,
+                    done.path,
+                    done.status,
+                    kinds[_DONE],
+                    kinds[_ERROR] if paired else None,
+                    facts[req, _ERROR]["error"] if paired else None,
+                )
             )
+        if observations:
+            yield visible, call, shown, omitted, observations
+
+
+def page_facts(record, trace) -> list[dict]:
+    """Count usable business completions, keeping pages with zero observed failures."""
+    output = []
+    for visible, call, shown, omitted, observations in _observed_pages(record, trace):
+        exact = other = paired = 0
+        witnesses = {}
+        for fact in observations:
+            if fact.status < 500:
+                continue
+            exact += fact.status == 500
+            other += fact.status != 500
+            proof = {"completion_line": fact.completion_line}
+            witnesses.setdefault("http_5xx", proof)
+            if fact.status == 500:
+                witnesses.setdefault("http_500", proof)
+            if fact.error_line is not None:
+                paired += 1
+                witnesses.setdefault("paired_errors", {**proof, "error_line": fact.error_line})
+        output.append(
+            {
+                "usable": len(observations),
+                "witnesses": witnesses,
+                "call": call,
+                "visible_from": visible,
+                "shown": shown,
+                "omitted": omitted,
+                "http_500": exact,
+                "other_5xx": other,
+                "paired_errors": paired,
+            }
+        )
     return output
 
 

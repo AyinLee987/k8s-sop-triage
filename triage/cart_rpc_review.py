@@ -1,0 +1,85 @@
+"""Local call-site evidence for GET /cart failures. No grading, repair, or server attribution."""
+
+from __future__ import annotations
+
+from triage import cart_quote, visible_failures
+from triage.trajectory import parse_report
+
+TITLE = "查看购物车的 500 出在哪次调用"
+ADVICE = "同一请求可能出现在多页，不能跨页相加。先核对前端版本和实际调用目标，再查服务端是否进入业务方法。"
+_CHECK = {
+    "cartservice.GetCart": "先查读取购物车的请求。按固定版流程，此次在报价前就已返回。",
+    "shippingservice.GetQuote": "核对报价请求到达的地址、服务版本和方法入口。尚不能确定故障发生在哪个服务。",
+    "currencyservice.Convert": "固定版前端已拿到报价，随后换算运费时收到错误。先核对这次换汇和币种。",
+}
+
+
+def _group(observation):
+    error, done = observation.error_line, observation.completion_line
+    if error is None or error >= done:
+        return ("unpaired", None, None)
+    found = cart_quote.identify(observation.method, observation.path, observation.status, observation.reason)
+    if not found:
+        return ("unrecognized", None, None)
+    return ("caller", found["rpc"], found["code"])
+
+
+def inspect(record, trace):
+    """One example per distinct outcome on each page. Do not merge calls or infer unseen rows."""
+    if not isinstance(record, dict) or not parse_report(record):
+        return None
+    pages = []
+    for visible, call, shown, omitted, observations in visible_failures._observed_pages(
+        record, trace, require_archive=True
+    ):
+        groups = {}
+        for obs in sorted(observations, key=lambda row: row.completion_line):
+            if (obs.method, obs.path, obs.status) != ("GET", "/cart", 500):
+                continue
+            key = _group(obs)
+            if key not in groups:
+                state, rpc, code = key
+                item = {"state": state, "count": 0, "completion_line": obs.completion_line}
+                if state != "unpaired":
+                    item["error_line"] = obs.error_line
+                if rpc:
+                    item.update(rpc=rpc, code=code)
+                groups[key] = item
+            groups[key]["count"] += 1
+        if groups:
+            pages.append(
+                {
+                    "call": call,
+                    "visible_from": visible,
+                    "shown": shown,
+                    "omitted": omitted,
+                    "groups": list(groups.values()),
+                }
+            )
+    return {"version": 1, "pages": pages} if pages else None
+
+
+def summary(page):
+    count = sum(item["count"] for item in page["groups"])
+    scope = f"另有 {page['omitted']} 行未展示。" if page["omitted"] else ""
+    return f"本页 {page['shown']} 行中有 {count} 笔 GET /cart 返回 500。{scope}"
+
+
+def description(item):
+    if item["state"] == "unpaired":
+        return (
+            f"{item['count']} 笔未能在本页配到对应的错误行。完成记录示例见第 {item['completion_line']} 行。"
+            "只有 500 不能定位失败的调用，先按同一请求核对前端错误行。"
+        )
+    where = visible_failures.location(item)
+    if item["state"] == "unrecognized":
+        return f"{item['count']} 笔有成对记录，错误格式无法定位调用。示例见{where}。"
+    return f"{item['count']} 笔在调用 {item['rpc']} 时收到 {item['code']}。示例见{where}。{_CHECK[item['rpc']]}"
+
+
+def markdown(note):
+    lines = ["## " + TITLE, "", "以下按 Online Boutique v0.10.3 前端的错误包装顺序核对。", ""]
+    for page in note["pages"]:
+        lines.append(f"- 调用 #{page['call']}，第 {page['visible_from']} 轮起可见。{summary(page)}")
+        lines.extend(f"  - {description(item)}" for item in page["groups"])
+    return "\n".join([*lines, "", ADVICE, ""])

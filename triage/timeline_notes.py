@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from triage import (
+    cart_rpc_review,
     count_review,
     log_coverage,
     log_stages,
@@ -17,6 +18,7 @@ from triage import (
 )
 
 GUIDE = {
+    "cart_rpc": (cart_rpc_review.TITLE, cart_rpc_review.ADVICE),
     "empty_page": ("日志在哪一步归零", "请核对查询范围。"),
     "log_subset": ("排除依据只覆盖部分日志", "核对查询范围及其余证据。不同页可能重叠，不要合计行数。"),
     "status_field": (
@@ -498,6 +500,20 @@ def extend(raw, trace, findings, *, include_audit=False, include_queries=False):
     for name, build in (("cart", _cart), ("catalog", _catalog)):
         if notes[name] and (item := build(notes[name])):
             findings.append(item)
+    for page in (notes["cart_rpc"] or {}).get("pages", []):
+        findings.append(
+            _item(
+                "cart_rpc", page["visible_from"], cart_rpc_review.summary(page),
+                [
+                    _card(
+                        page["call"],
+                        "前端调用处 · v0.10.3" if item["state"] == "caller" else "调用位置待核实",
+                        cart_rpc_review.description(item),
+                    )
+                    for item in page["groups"]
+                ],
+            )
+        )
     if data := notes["counts"]:
         findings.extend(_counts(data))
     if data := notes["redirect"]:

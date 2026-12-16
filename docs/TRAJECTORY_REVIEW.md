@@ -39,6 +39,7 @@ Get-Content "$batch/local/summary.json"
 - `local/recommendation.md` 核对[打印列表后至少还需等待的商品请求数](RECOMMENDATION_DELAY.md)。需同时说明时钟偏移和允许缺失的列表数。
 - `local/catalog.md` 在发现[推荐调用方或列表含义与版本参考不符](CATALOG_SCOPE.md)时生成。保留来源轮次与建议，不自动改变根因。
 - `local/population.md` 标出[工具日志与监控范围不一致](MONITOR_SAMPLE.md)最早可见的轮次。新采集可选用 `--sample-dir` 从逐笔核对汇总生成 `local/sample.md`。
+- `local/cart_rpc.md` 核对[查看购物车的失败调用](CART_QUOTE.md#从学习轨迹能定位到哪里)。按页列出错误和完成记录的示例行号。只有 500 时保留未定位状态。
 - `local/timing.md` 区分[集中结束与单笔耗时](SYMPTOM_SCOPE.md)，对有依据的条目给出替换句。
 - `local/scope.md` 仅在有[伴随现象单列建议](SYMPTOM_SCOPE.md)时生成。监控数字的下界和前端配对证据仅供本地解释。
 - `local/index.json` 记录原文件、匿名编号和完整记录摘要。只有本地评估者可以访问这一层。
