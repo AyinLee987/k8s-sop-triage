@@ -51,7 +51,7 @@ def _coverage(view):
     return lines
 
 
-def markdown(raw, trace, draft, notes, *, ticket, matrix=None, conflict=False):
+def markdown(raw, trace, draft, notes, *, ticket, matrix=None, conflict=False, tool_note=""):
     """Build inside the publisher, with the same transient sample as the draft."""
     if type(ticket) is not str or not re.fullmatch(r"[0-9a-f]{32}", ticket):
         raise ValueError("invalid review ticket")
@@ -82,6 +82,8 @@ def markdown(raw, trace, draft, notes, *, ticket, matrix=None, conflict=False):
         lines += ["请先核查记录完整性和最终答复，暂缓生成局部修订。", ""]
     elif not count:
         lines += ["没有可单独修订的文字。仍需独立验证诊断结论。", ""]
+    if tool_note:
+        lines += [tool_note.rstrip(), ""]
     if draft:
         lines += [wording.markdown(draft).rstrip(), ""]
         calls = {i for edit in draft["edits"] for i in edit.get("calls", [])}

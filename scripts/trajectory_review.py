@@ -109,6 +109,7 @@ def _route_conflict(raw, result):
 def _local_review(
     raw, trace, folder, source, groups, sample=None, sample_dir=None, *, tool_checks=False, query_arguments=False,
     frontend_clock=False, log_handoff=False, cart_followup=False, log_guide=False, overview=False,
+    tool_note="",
 ):
     """Keep diagnostics outside the anonymous packet and the baseline decision."""
     from triage import latency_sensitivity, review_notes, route_review, wording
@@ -212,7 +213,7 @@ def _local_review(
         from triage import incident_overview
 
         page = incident_overview.markdown(
-            raw, trace, draft, notes, ticket=folder.name, matrix=matrix, conflict=conflict
+            raw, trace, draft, notes, ticket=folder.name, matrix=matrix, conflict=conflict, tool_note=tool_note
         )
         write(folder.parent / "overview.md", page)
     return digest(result) if conflict else None
@@ -256,10 +257,6 @@ def prepare(
         raise TypeError("expected frontend_clock flag")
     if type(review_queue) is not bool:
         raise TypeError("expected review_queue flag")
-    if review_queue:
-        from scripts import review_queue as queue
-
-        entries = []
     if type(tool_checks) is not bool:
         raise TypeError("expected tool_checks flag")
     if type(query_arguments) is not bool:
@@ -267,6 +264,10 @@ def prepare(
     if query_arguments and not tool_checks:
         raise ValueError("query_arguments requires tool_checks")
     files = sources(src)
+    if review_queue or len(files) == 1:
+        from scripts import review_queue as queue
+
+        entries = []
     if sample is not None and (src.is_dir() or sample_dir is not None):
         raise ValueError("an in-memory monitor sample belongs to one investigation")
     out.mkdir(parents=True, exist_ok=False)
@@ -291,14 +292,19 @@ def prepare(
         folder = private / ticket
         folder.mkdir()
         write(share / f"{ticket}.json", task)
+        tool_note = ""
+        if review_queue or len(files) == 1:
+            entry = queue.local_entry(raw)
+            if review_queue:
+                entries.append({"source": f.name, "ticket": ticket, **entry})
+            if len(files) == 1:
+                tool_note = queue.first_visible(entry)
         conflict_digest = _local_review(
             raw, trace, folder, f.name, groups, sample, sample_dir,
             tool_checks=tool_checks, query_arguments=query_arguments, frontend_clock=frontend_clock,
             log_handoff=log_handoff, cart_followup=cart_followup, log_guide=log_guide,
-            overview=len(files) == 1,
+            overview=len(files) == 1, tool_note=tool_note,
         )
-        if review_queue:
-            entries.append({"source": f.name, "ticket": ticket, **queue.local_entry(raw)})
         reply = propose(task)
         write(folder / "baseline.json", reply)
         write(folder / "candidate.json", candidate(raw, task, reply))

@@ -7,6 +7,7 @@ from collections import Counter
 from scripts import review_outcomes, tool_coach_replay
 from triage import (
     coach_feedback,
+    container_evidence,
     diagnosis_draft,
     grading_feedback,
     holmes_io,
@@ -240,4 +241,63 @@ def markdown(queue):
             if context := hint.get("next"):
                 lines.append("  - 当时下一步　" + tool_retry_context.describe(context))
         lines.extend(review_outcomes.notes(row["hints"], row.get("container_links", ())))
+    return "\n".join(lines) + "\n"
+
+
+_HINT_LABELS = {
+    "columns": "表格列",
+    "selector": "选择器",
+    "jq_index": "jq 取值",
+    "jq_iterate": "jq 遍历",
+    "jq_syntax": "jq 语法",
+    "log_unquoted": "日志参数引号",
+    "log_missing_value": "日志参数缺值",
+    "query_unquoted": "查询参数引号",
+}
+
+
+def first_visible(row):
+    """Describe all verified tool hints first actionable at the same decision.
+
+    Only for the local retrospective view. The later outcomes are rendered
+    separately and never used to choose a turn or prioritize a sibling.
+    """
+    if row["tools"] not in ("verified", "tool_only") or not row["hints"]:
+        return ""
+    if not all(h["confirmed"] for h in row["hints"]):
+        return ""
+    turn = min(h["visible_from"] for h in row["hints"])
+    group = sorted((h for h in row["hints"] if h["visible_from"] == turn), key=lambda h: h["issued"])
+    lines = [
+        "## 最早能核对的工具问题",
+        "",
+        f"第 {turn} 轮可见，共 {len(group)} 项。按看到返回的时间定位，不据此判定失败原因。",
+        "",
+    ]
+    if row["tools"] == "tool_only":
+        lines.extend(["本轮只能核查工具记录，最终答复仍需人工确认。", ""])
+    for hint in group:
+        lines.append(
+            f"- **{_HINT_LABELS.get(hint['code'], '工具参数')}** · 归档 #{hint['call']}，"
+            f"第 {hint['turn']} 轮发出，发出序号 {hint['issued']}。{hint['advice']}"
+        )
+        lines.append("  - " + tool_retry_context.describe(hint["next"]))
+    sources = {h["call"] for h in group}
+    snapshots = container_evidence.restrict(row.get("container_links", []), sources)
+    later = review_outcomes.notes(group, snapshots)
+    if later:
+        lines.extend(
+            [
+                "",
+                "### 此后发生了什么",
+                "",
+                "以下回看后续调用，未用于选择最早轮次。参数一致也不能证明采纳了建议。",
+                "",
+                *later,
+            ]
+        )
+    if len(group) < len(row["hints"]):
+        lines.extend(
+            ["", f"后面另有 {len(row['hints']) - len(group)} 项，可用 `--review-queue` 查看完整清单。"]
+        )
     return "\n".join(lines) + "\n"
