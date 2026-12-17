@@ -1,4 +1,4 @@
-"""Two fixed synthetic batches through the pinned SDK and cached Holmes stream.
+"""One or two fixed synthetic batches through the pinned SDK and cached Holmes stream.
 
 Inputs, backend expectations and outcomes are provided only by the fixture
 driver. No archived data, external models, signature handling or real tools.
@@ -46,10 +46,11 @@ class _Policy(dispatch_shadow.ShadowStream):
 
 
 class _Envelope(cache.Profile):
-    def __init__(self, count, policy):
+    def __init__(self, count, policy, selector=None):
         super().__init__("combined", count)
         self.policy = policy
         self.guard = None
+        self.selector = selector
         self.inputs = []
         self.replies = []
         self.completed = []
@@ -59,7 +60,9 @@ class _Envelope(cache.Profile):
 
     def factory(self, *args, **kwargs):
         _require(self.guard is None)
-        if self.policy == "observe":
+        if self.selector is not None:
+            self.guard = self.selector(*args, **kwargs)
+        elif self.policy == "observe":
             self.guard = dispatch_shadow.ShadowStream(*args, **kwargs)
         else:
             _require(self.policy in ("fields", "all"))
@@ -67,6 +70,7 @@ class _Envelope(cache.Profile):
         return self.guard
 
     def prepare(self, batches, expected, reverse):
+        _require(len(batches) in (1, 2))
         self.batches = deepcopy(batches)
         self.expected = deepcopy(expected)
         self.schedule = []
@@ -82,13 +86,13 @@ class _Envelope(cache.Profile):
 
     def completion(self, *, messages, **kwargs):
         turn = len(self.inputs)
-        _require(kwargs["stream"] is False and turn < 3)
+        _require(kwargs["stream"] is False and turn <= len(self.batches))
         _require(sum(m["role"] == "assistant" for m in messages) == turn)
         if turn:
             _require(self.history is messages)
             seen = [self.visible(m) for m in messages if m["role"] == "assistant"]
             _require(holmes_io._same_json(seen, list(self.expected[:turn])))
-        batch = self.batches[turn] if turn < 2 else {"role": "assistant", "content": "done"}
+        batch = self.batches[turn] if turn < len(self.batches) else {"role": "assistant", "content": "done"}
         response = loop._response(batch, False)
         _require(holmes_io._same_json(response.choices[0].message.model_dump(**dispatch_response._WIRE), batch))
         self.inputs.append(response)
@@ -126,8 +130,11 @@ class _Envelope(cache.Profile):
             _require(event.event == "count")
 
     def verify(self, terminal, verify_receipt):
-        _require(terminal["messages"] is self.history and self.emissions == 5 and len(self.inputs) == 3)
-        _require(terminal["num_llm_calls"] == 3 and terminal["content"] == "done")
+        n = len(self.batches)
+        _require(
+            terminal["messages"] is self.history and self.emissions == 2 * n + 1 and len(self.inputs) == n + 1
+        )
+        _require(terminal["num_llm_calls"] == n + 1 and terminal["content"] == "done")
         _require(terminal["tool_calls"] == self.completed)
         issued = [r for m in self.expected for r in m["tool_calls"]]
         _require(self.starts == [r["id"] for r in issued] and self.workers == self.schedule)
@@ -147,8 +154,10 @@ class _Envelope(cache.Profile):
         return results
 
 
-def run(program, count, policy, api, backend, batches, expected, *, reverse, verify_receipt=None):
-    scenario = _Envelope(count, policy)
+def run(
+    program, count, policy, api, backend, batches, expected, *, reverse, verify_receipt=None, selector=None
+):
+    scenario = _Envelope(count, policy, selector)
     scenario.prepare(batches, expected, reverse)
     env = loop._load(program, type(api.structured_type(status="success").status))
     env.update(

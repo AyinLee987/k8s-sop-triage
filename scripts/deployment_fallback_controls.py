@@ -92,7 +92,7 @@ def _expected(pages):
     return out
 
 
-def _check(data, pages, reads, failed):
+def _check(data, pages, reads, failed, *, expression=_PLAIN):
     _require(
         type(reads) is int and all(type(data[k]) is int for k in ("total_items_processed", "matches_found"))
     )
@@ -100,7 +100,7 @@ def _check(data, pages, reads, failed):
     _require(data["notes"] == [])
     if failed:
         _require(reads == 1 and data["total_items_processed"] == data["matches_found"] == 0)
-        _require(data["results"] == [] and jq_fallback.confirmed(_PLAIN, data["stderr"]))
+        _require(data["results"] == [] and jq_fallback.confirmed(expression, data["stderr"]))
         return
     rows = _expected(pages)
     _require(reads == len(pages) and data["total_items_processed"] == sum(map(len, pages)))
