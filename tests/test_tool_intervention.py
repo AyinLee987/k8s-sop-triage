@@ -238,3 +238,64 @@ def test_dispatch_error_leaves_no_partial_output_or_input_in_console(tmp_path, m
         intervention.main(["--source", _PRIVATE, "--jq", _PRIVATE, "--out", str(out)])
     streams = capsys.readouterr()
     assert exc.value.code == 2 and not out.exists() and not streams.out and _PRIVATE not in streams.err
+
+
+@pytest.mark.parametrize("action", ["query_ok", "query_error"])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("namespace", "other"),
+        ("api_version", "discovery.k8s.io/v1beta1"),
+        ("resource", "other"),
+        ("label_selector", "other"),
+        ("field_selector", "other"),
+        ("notes", ["partial"]),
+        ("total_items_processed", 10),
+        ("total_items_processed", 3.0),
+        ("matches_found", 2.0),
+        ("extra", 1),
+        ("stderr", False),
+    ],
+)
+def test_identical_reply_and_archive_cannot_override_the_query_contract(action, field, value):
+    expr = intervention.endpoint._CORRECT if action == "query_ok" else intervention.endpoint._REPEATED
+    request = intervention.endpoint._request(1, expr)
+    reply, client = intervention._send_query(_runtime(), _jq, request, [], False)
+    expected = "query" if action == "query_ok" else None
+    assert intervention._observe(request, reply, client, action, False) == expected
+    original = client["result"]["data"]
+    data = json.loads(original)
+    target = data["scope"] if field in data["scope"] else data
+    target[field] = value
+    changed = json.dumps(data)
+    assert reply["content"].endswith(original)
+    reply["content"] = reply["content"].removesuffix(original) + changed
+    client["result"]["data"] = changed
+    with pytest.raises(ValueError, match="unexpected intervention outcome"):
+        intervention._observe(request, reply, client, action, False)
+
+
+@pytest.mark.parametrize("action", ["query_ok", "log_ok"])
+@pytest.mark.parametrize("issue", ["both_arguments", "role", "nested_id", "second_channel", "wrong_arm"])
+def test_an_internally_consistent_wrong_request_is_not_the_assigned_intervention(action, issue):
+    if action == "query_ok":
+        request = intervention.endpoint._request(1, intervention.endpoint._CORRECT)
+        reply, client = intervention._send_query(_runtime(), _jq, request, [], False)
+    else:
+        request = intervention._log_request(1, action)
+        reply, client = _log_reply(_runtime(), request, [])
+    if issue == "both_arguments":
+        args = request["function"]["arguments"]
+        request["function"]["arguments"] = args.replace("boutique", "other")
+        client["result"]["params"]["namespace"] = "other"
+        reply["content"] = reply["content"].replace("boutique", "other", 1)
+    elif issue == "role":
+        reply["role"] = "assistant"
+    elif issue == "nested_id":
+        client["result"]["tool_call_id"] = "wrong"
+    elif issue == "second_channel":
+        client["data"] = "wrong"
+    else:
+        action = "log_ok" if action == "query_ok" else "query_ok"
+    with pytest.raises(ValueError, match="unexpected intervention outcome"):
+        intervention._observe(request, reply, client, action, False)

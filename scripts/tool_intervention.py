@@ -17,7 +17,15 @@ from scripts import endpoint_controls as controls
 from scripts import endpoint_dispatch_repro as endpoint
 from scripts import log_arguments_repro as upstream
 from scripts import review_pairs
-from triage import holmes_io, tool_evidence, tool_localization, trajectory, turn_replay
+from triage import (
+    holmes_io,
+    query_arguments,
+    query_review,
+    tool_evidence,
+    tool_localization,
+    trajectory,
+    turn_replay,
+)
 
 # An inner tuple is one assistant decision. Later requests stay in place, even
 # if an earlier edit makes the repeated request unnecessary or inadmissible.
@@ -194,8 +202,18 @@ def _send_query(api, run, request, history, blocked):
 def _observe(request, message, client, action, repeated, *, expected_log=_PAGE):
     """Require the actual visible target data. A successful wrapper cannot stand in for it."""
     fn, result = request["function"], client["result"]
-    _require(request["id"] == message["tool_call_id"] == client["tool_call_id"])
+    _require(query_arguments.receipt_consistent(client, request, message))
     _require(fn["name"] == message["name"] == client["tool_name"])
+    # Check the predeclared treatment independently of a self-consistent echo.
+    if action in ("log_ok", "log_error"):
+        _require(
+            fn["name"] == "fetch_pod_logs"
+            and fn["arguments"] == _log_request(1, action)["function"]["arguments"]
+        )
+    else:
+        _require(action in ("query_ok", "query_error") and fn["name"] == "kubernetes_jq_query")
+        expr = endpoint._CORRECT if action == "query_ok" else endpoint._REPEATED
+        _require(holmes_io._same_json(holmes_io.parse_object(fn["arguments"]), endpoint._params(expr)))
     if repeated:
         _require(result["status"] == "error" and result["error"].startswith("Refusing to run this tool call"))
         _require(result["error"] in message["content"] and not result["data"])
@@ -215,10 +233,13 @@ def _observe(request, message, client, action, repeated, *, expected_log=_PAGE):
         _require(body == expected_log)
         return "log" if body == _PAGE else None
     data = holmes_io.parse_object(body)
+    category = query_review._classify("jq", params, data)
+    _require(category == ("jq_index" if action == "query_error" else "nonempty"))
+    # Exactly three fixture slices were scanned, including the excluded cohort.
+    _require(data["total_items_processed"] == 3 and data["scope"]["api_version"] == "discovery.k8s.io/v1")
     if action == "query_error":
-        _require(data["stderr"] and not data["results"] and data["matches_found"] == 0)
         return None
-    _require(action == "query_ok" and not data["stderr"] and data["matches_found"] == 2)
+    _require(data["stderr"] is None and data["matches_found"] == 2)
     # The backend also checks these results directly, before Holmes serialization.
     _require(
         data["results"]
