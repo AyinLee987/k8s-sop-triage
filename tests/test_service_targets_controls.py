@@ -74,7 +74,7 @@ def test_changed_assignments_never_reach_a_subprocess(key, monkeypatch):
     def unexpected(*args, **kwargs):
         pytest.fail("unexpected interpreter")
 
-    monkeypatch.setattr(controls.subprocess, "run", unexpected)
+    monkeypatch.setattr(controls.paged.subprocess, "run", unexpected)
     p = controls.queries._compact(controls._fixed("emailservice", "services"))
     p[key] = "private-other"
     with pytest.raises(ValueError):

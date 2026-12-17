@@ -58,6 +58,33 @@ python -m pytest -q tests/test_table_columns.py tests/test_tool_checklist_column
 go -C experiments/kubequery test -mod=readonly -count=1 -v ./...
 ~~~
 
+## 如何保留第二个容器的位置
+
+[固定投影实验](../scripts/container_projection_controls.py)把同一批 8 个合成 Deployment 分别按单页、两页和倒序两页提供，另测空列表。经过固定版 Holmes 的分派和 jq 查询脚本，Kubernetes 读请求由本地函数应答。核对每次请求的路径、分页标记、响应总数、每个对象的名称、命名空间、UID、resourceVersion、行序和字段类型。只取模板里的普通容器，不把初始化容器计入。资源版本只用于原样核对。
+
+| 每个非空布局的 8 个对象 | 现象 |
+|---|---|
+| 只列出镜像，跳过缺键和 `null` | 5 个对象列出至少两个镜像，其中 2 个的第二个显示值来自第三个容器 |
+| 直接取下标 1 的镜像 | 4 个有值，另 4 个均得到 `null` |
+| 按原顺序保留容器名和镜像 | 4 个第二项有镜像，2 个第二项镜像缺失，1 个只有一个容器，1 个未提供容器数组 |
+
+最后一种查询使用下面的固定表达式。缺键和显式空值都可能投影为 `null`，不能据此细分两者。部分样例特意删除字段以测试读取不完整对象时的表现，未验证能否提交为工作负载。镜像可见不能证明运行时容器已经启动。
+
+~~~jq
+.items[] | {deployment:.metadata.name,namespace:.metadata.namespace,uid:.metadata.uid,resourceVersion:.metadata.resourceVersion,containers:(.spec.template.spec.containers | if type == "array" then map({name,image}) else null end)}
+~~~
+
+三版各 12 次请求、18 页、72 行。总计 36 次请求、54 页和 216 行，重复核对同一批合成对象。没有运行历史表达式、模型或集群。不能据此估计真实缺失率或还原旧的出错对象。
+
+按[参数实验](QUERY_ARGUMENTS.md#本地复现)准备固定源码、Python 和 Pydantic，再按[jq 对照](JQ_COMPATIBILITY.md#本地复现)准备三份固定的 Linux AMD64 可执行文件。
+
+~~~bash
+python3 -B scripts/container_projection_controls.py --source /tmp/holmes-source \
+  --jq16 ./1.6/jq-linux64 --jq171 ./1.7.1/jq-linux-amd64 \
+  --jq181 ./1.8.1/jq-linux-amd64 --out ./container-projections.json
+python3 -B -m pytest -q tests/test_table_container_projections.py tests/test_service_targets_controls.py
+~~~
+
 ## 删列和修列各花一次查询会怎样
 
 对固定的服务和 EndpointSlice 各造一对对象列表。第一份列表完整，第二份只删掉第一个对象的目标键。两份都有同一个完好的第二对象，避免把旁边那一行看成目标。每种输入先重现列定义报错，再分别只删列或修正列，两个分支各有一次补查机会。

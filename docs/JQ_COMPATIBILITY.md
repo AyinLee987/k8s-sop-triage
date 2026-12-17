@@ -25,7 +25,7 @@
 
 ## 本地复现
 
-在 Linux AMD64 环境使用 Python 3.11 或以上。分别准备来自上游发行页的 [1.6 jq-linux64](https://github.com/jqlang/jq/releases/tag/jq-1.6)、[1.7.1 jq-linux-amd64](https://github.com/jqlang/jq/releases/tag/jq-1.7.1) 和 [1.8.1 jq-linux-amd64](https://github.com/jqlang/jq/releases/tag/jq-1.8.1)。命令不联网。程序逐个核对大小、SHA-256、版本，仅在临时目录使用核对过的副本执行内置合成样例。程序不接受外部查询，输出文件需要使用新路径。其他 jq 对照继续固定使用 1.8.1。
+在 Linux AMD64 环境使用 Python 3.11 或以上。分别准备来自上游发行页的 [1.6 jq-linux64](https://github.com/jqlang/jq/releases/tag/jq-1.6)、[1.7.1 jq-linux-amd64](https://github.com/jqlang/jq/releases/tag/jq-1.7.1) 和 [1.8.1 jq-linux-amd64](https://github.com/jqlang/jq/releases/tag/jq-1.8.1)。命令不联网。程序逐个核对大小、SHA-256、版本，仅在临时目录使用核对过的副本执行内置合成样例。程序不接受外部查询，输出文件需要使用新路径。[Deployment 投影实验](TABLE_COLUMNS.md#如何保留第二个容器的位置)也明确指定这三个版本。其余默认对照继续固定使用 1.8.1。
 
 ~~~sh
 python3 -I -S -B scripts/jq_compat_controls.py \

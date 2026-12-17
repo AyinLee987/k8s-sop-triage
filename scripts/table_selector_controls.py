@@ -172,9 +172,9 @@ def _empty_controls(folder, template):
 
 
 @contextmanager
-def _sandbox(jq, *, query_tools=False):
+def _sandbox(jq, *, query_tools=False, expected=controls._VERSION):
     _require(sys.platform == "linux")
-    _, binary = controls._verified_bytes(jq)
+    _, binary = controls._build_bytes(jq, expected)
     with tempfile.TemporaryDirectory(prefix="table-selector-") as name:
         folder = Path(name).resolve()
         _require(":" not in str(folder))

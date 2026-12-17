@@ -189,15 +189,18 @@ def _checked_asset(path, asset):
     return name, binary
 
 
+def _build_bytes(path, expected):
+    if expected == _VERSION:
+        return _verified_bytes(path)
+    if sys.platform == "linux" and expected in _COMPAT:
+        return _checked_asset(path, _COMPAT[expected])
+    raise ValueError("unsupported jq build")
+
+
 @contextmanager
 def _verified_jq(path, *, expected=_VERSION):
     """Isolate the pinned executable for fixed synthetic controls only."""
-    if expected == _VERSION:
-        name, binary = _verified_bytes(path)
-    elif sys.platform == "linux" and expected in _COMPAT:
-        name, binary = _checked_asset(path, _COMPAT[expected])
-    else:
-        raise ValueError("unsupported jq build")
+    name, binary = _build_bytes(path, expected)
     with tempfile.TemporaryDirectory(prefix="jq-synthetic-") as folder:
         # Execute only the verified bytes, even if the original path changes after hashing.
         exe = Path(folder) / name
