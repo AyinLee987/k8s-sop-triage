@@ -1,7 +1,6 @@
 """The real-model dry-run script's plumbing (with the model faked), and robustness of the tool layer
 against the kinds of arguments a real model might send."""
 import importlib.util
-import itertools
 import json
 from functools import partial
 from pathlib import Path
@@ -28,17 +27,14 @@ def load_script(tmp_path):
     return mod
 
 
-def test_dry_run_script_end_to_end_with_faked_model(monkeypatch, tmp_path, capsys):
+def test_rule_only_dry_run_never_constructs_a_model(monkeypatch, tmp_path, capsys):
     mod = load_script(tmp_path)
-    monkeypatch.setenv("LLM_API_KEY", "dummy")
-    monkeypatch.delenv("PRICE_INPUT_PER_M", raising=False)
-    monkeypatch.delenv("PRICE_OUTPUT_PER_M", raising=False)
-    preflight = [ChatResult("ok"), ChatResult("", [{"id": "1", "name": "ping", "arguments": {"x": "hello"}}])]
-    monkeypatch.setattr(mod, "LLMClient", lambda: FakeLLM(list(preflight)))
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.setattr(mod, "LLMClient", lambda: pytest.fail("pure rule runs must be offline"))
     monkeypatch.setattr("sys.argv", ["dry_run_llm.py", "--arms", "rule", "--scenario", "R06,R05,G-api_probe-02"])
     assert mod.main() == 0
     out = capsys.readouterr().out
-    assert "[ok] 模型支持工具调用" in out and "| R06 |" in out and "| G-api_probe-02 |" in out
+    assert "模型支持工具调用" not in out and "| R06 |" in out and "| G-api_probe-02 |" in out
     files = list((tmp_path / "results").glob("dryrun-*.jsonl"))
     recs = [json.loads(x) for x in files[0].read_text(encoding="utf-8").splitlines()]
     assert len(recs) == 3 and all(r["dry_run"] and r["grade"]["correct"] for r in recs)

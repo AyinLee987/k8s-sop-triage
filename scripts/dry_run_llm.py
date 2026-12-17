@@ -1,11 +1,12 @@
-"""Real-model dry run against the FAKE cluster — no Kubernetes needed, only an API key.
+"""Run against the fake cluster. Only text and code require a model API key.
 
 Checks what offline tests with a scripted model cannot:
   * the provider accepts our tool schemas and returns tool calls,
   * the model actually ends by calling submit_diagnosis / returns parseable JSON,
   * real token usage and cost per diagnosis, per arm.
 
-  python scripts/dry_run_llm.py                       # 14 fake scenarios x arms text,code,rule, 1 repetition
+  python scripts/dry_run_llm.py                       # all fake scenarios x arms text,code,rule, 1 repetition
+  python scripts/dry_run_llm.py --arms rule          # no model client or preflight
   python scripts/dry_run_llm.py --scenario R05,R11 --arms code
   python scripts/dry_run_llm.py --max-cost 1.0        # stop once spend reaches $1 (default 2)
 
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 import uuid
@@ -26,14 +28,15 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tests"))
 
-from fake_cluster import GENERATED_STATE, NS, SCENARIO_STATE, FakeCluster  # noqa: E402
+from fake_cluster import GENERATED_STATE, NS, SCENARIO_STATE, FakeCluster
 
-from triage.budget import Budget, BudgetExceeded  # noqa: E402
-from triage.kube import FakeRunner  # noqa: E402
-from triage.lifecycle import load_scenarios  # noqa: E402
-from triage.llm import LLMClient  # noqa: E402
-from triage.report import render  # noqa: E402
-from triage.runner import cfg, diagnose_once, load_dotenv, make_budget, versions  # noqa: E402
+from triage.agents import ARMS
+from triage.budget import Budget, BudgetExceeded
+from triage.kube import FakeRunner
+from triage.lifecycle import load_scenarios
+from triage.llm import LLMClient
+from triage.report import render
+from triage.runner import cfg, diagnose_once, load_dotenv, make_budget, versions
 
 STATES = {**SCENARIO_STATE, **GENERATED_STATE}
 SINCE = "2026-11-20T10:01:00Z"
@@ -57,43 +60,83 @@ def preflight(llm: LLMClient) -> bool:
     return False
 
 
+def _selection(p, raw, allowed, option):
+    parts = [s.strip() for s in raw.split(",")]
+    if not all(parts) or len(set(parts)) != len(parts) or not set(parts) <= set(allowed):
+        p.error(f"{option} 含空项、重复项或不支持的值")
+    return parts
+
+
+def _prices(p):
+    try:
+        rates = float(cfg("PRICE_INPUT_PER_M", "0.30")), float(cfg("PRICE_OUTPUT_PER_M", "1.20"))
+    except ValueError:
+        p.error("模型单价必须是有限的非负数")
+    if not all(math.isfinite(v) and v >= 0 for v in rates):
+        p.error("模型单价必须是有限的非负数")
+    return rates
+
+
 def main() -> int:
-    load_dotenv()
     p = argparse.ArgumentParser()
-    p.add_argument("--scenario", help="comma-separated ids; default: all 14 fake scenarios")
-    p.add_argument("--arms", default="text,code,rule")
+    p.add_argument("--scenario", help=f"comma-separated ids, default all {len(STATES)} fake scenarios")
+    p.add_argument("--arms", default="text,code,rule", help="use rule alone for a key-free run")
     p.add_argument("--reps", type=int, default=1)
-    p.add_argument("--max-cost", type=float, default=2.0)
+    p.add_argument("--max-cost", type=float, default=2.0, help="USD stop threshold, zero allows only rule")
     a = p.parse_args()
+    if a.reps < 1 or not math.isfinite(a.max_cost) or a.max_cost < 0:
+        p.error("重复次数必须为正，费用阈值必须为有限的非负数")
+    arms = _selection(p, a.arms, ARMS, "--arms")
+    wanted = list(STATES) if a.scenario is None else _selection(p, a.scenario, STATES, "--scenario")
+    scenarios = [s for s in load_scenarios(split="all", source="all") if s["id"] in wanted]
+    if not scenarios or sorted(s["id"] for s in scenarios) != sorted(wanted):
+        p.error("选中的场景没有唯一的模拟输入")
+    load_dotenv()
+    try:
+        limits = make_budget()
+    except ValueError:
+        p.error("调用上限或超时配置无效")
+    if not (math.isfinite(limits.total_seconds) and limits.total_seconds > 0
+            and math.isfinite(limits.per_call_timeout) and limits.per_call_timeout > 0
+            and limits.max_tool_calls >= 0 and limits.max_model_calls >= 0):
+        p.error("调用上限或超时配置无效")
+    if not a.max_cost or not limits.max_model_calls:
+        allowed = [name for name in arms if not ARMS[name].uses_llm]
+        if allowed != arms:
+            print("模型额度为零，已跳过所有模型预检和模型诊断。")
+        if not allowed:
+            return 1
+        arms = allowed
 
-    if not cfg("LLM_API_KEY", ""):
-        print("缺少 LLM_API_KEY：复制 .env.example（Windows 用 windows.env.example）为 .env 并填写。")
-        return 1
-    llm = LLMClient()
-    if not preflight(llm):
-        return 1
+    llm = None
+    price_in = price_out = 0.0
+    if any(ARMS[name].uses_llm for name in arms):
+        price_in, price_out = _prices(p)
+        if not cfg("LLM_API_KEY", "").strip():
+            print("缺少 LLM_API_KEY。可以用 --arms rule 运行纯规则测试。")
+            return 1
+        llm = LLMClient()
+        if not preflight(llm):
+            return 1
 
-    wanted = a.scenario.split(",") if a.scenario else list(STATES)
-    scenarios = [s for s in load_scenarios(split="all", source="all") if s["id"] in wanted and s["id"] in STATES]
-    price_in, price_out = float(cfg("PRICE_INPUT_PER_M", "0.30")), float(cfg("PRICE_OUTPUT_PER_M", "1.20"))
     out = REPO / "results" / f"dryrun-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
     spent, records, ver = 0.0, [], versions()
-    print(f"\n{len(scenarios)} 个假集群场景 × {a.arms} × {a.reps} 次，结果写入 {out}\n")
+    print(f"\n{len(scenarios)} 个假集群场景 × {','.join(arms)} × {a.reps} 次，结果写入 {out}\n")
     from triage.grader import grade
     from triage.schema import Diagnosis
     for sc in scenarios:
         for rep in range(1, a.reps + 1):
-            for arm in a.arms.split(","):
-                if spent >= a.max_cost:
-                    print(f"已花费 ${spent:.3f}，达到上限 ${a.max_cost}，停止。")
-                    break
+            for arm in arms:
+                if ARMS[arm].uses_llm and spent >= a.max_cost:
+                    print("达到本次试跑费用阈值，跳过后续模型诊断。")
+                    continue
                 runner = FakeRunner(FakeCluster(STATES[sc["id"]]).handle)
                 rec = {"run_id": uuid.uuid4().hex[:10], "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "dry_run": True,
                        "scenario": sc["id"], "split": sc["split"], "scenario_kind": sc.get("kind"),
                        "template": sc.get("template"), "mechanism": sc.get("mechanism") or sc["answer"]["cause_category"],
                        "arm": arm, "rep": rep, "versions": ver, "env_failure": None}
-                rec.update(diagnose_once(arm, llm if arm != "rule" else None, runner, NS, sc["symptom"], SINCE,
+                rec.update(diagnose_once(arm, llm if ARMS[arm].uses_llm else None, runner, NS, sc["symptom"], SINCE,
                                          price_in, price_out, budget_factory=make_budget))
                 rec["grade"] = grade(Diagnosis(**rec["diagnosis"]), sc["answer"])
                 spent += rec["cost_usd"]

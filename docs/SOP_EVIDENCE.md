@@ -389,3 +389,9 @@ Redis 的旧探针记录可能归属于同一个 Pod 的上一次运行。规则
 | 其他 12 个对照 | 14 | 14 | 2 | 2 |
 
 原先共 140 次尝试只记为 52 次。修复后 98 次均记入，含 46 次重试。新旧版本均只按已收到的 usage 计算 token，断线时服务端是否有消耗未知。复查命令为 `python -I -B -S tests/sop_retry_budget_replay.py` 和 `python -m pytest -q tests/test_sop_retry_budget.py`。
+
+### 零模型费用试跑
+
+`python scripts/dry_run_llm.py --arms rule --max-cost 0` 只运行本地模拟集群的规则组。可以按需追加 `--scenario R06,R12`。不要求 API 密钥，不创建模型客户端，也不发送模型预检。费用阈值或模型调用上限为零时，混合分组只保留规则组，若仅选择模型组则直接退出。默认参数仍含模型组，会使用外部 API。
+
+先检查场景、分组、重复次数和限额。模型组还需有限非负的单价。只用模拟客户端的[23 次入口检查](../tests/sop_dry_admission_replay.py)中，有 11 次参数错误、4 次单价错误、5 次免费或零额度设置。原来这 20 次会发起 48 次模拟调用，修订后为零。3 次正常启用模型的对照共 10 次调用，维持原状。只验证入口与调用次数，使用单个模拟场景和模拟评分。可用 `python -I -B tests/sop_dry_admission_replay.py` 和 `python -m pytest -q tests/test_sop_dry_admission.py tests/test_dry_run_script.py` 复查。
