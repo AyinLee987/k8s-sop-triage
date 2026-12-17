@@ -1,0 +1,42 @@
+{
+  "M": {
+    "d01": ["api-9b2c-c","unknown","open","pod",0],
+    "d02": ["api-9b2c-c","other_reference","open","history",4],
+    "d03": ["api-6c9f-a","unknown","open","pod",0],
+    "d04": ["worker-7d4b-a","unknown","open","pod",0],
+    "d05": ["worker-7d4b-a","unknown","open","pod",0],
+    "d06": ["worker-7d4b-a","unknown","open","pod",0],
+    "d07": ["api-9b2c-c","other_reference","open","history",4],
+    "d08": ["api-6c9f-a","unknown","open","pod",0],
+    "d09": ["api-9b2c-c","unknown","open","pod",0],
+    "d10": ["worker-7d4b-a","unknown","open","pod",0],
+    "d11": ["worker-7d4b-a","direct","open","history",4],
+    "d12": ["worker-7d4b-a","other_reference","open","history",4],
+    "d13": ["api-6c9f-a","unknown","open","pod",0],
+    "d14": ["api-9b2c-c","unknown","open","pod",0],
+    "d15": ["api-6c9f-a","unknown","open","pod",0],
+    "d16": ["api-6c9f-a","unknown","open","pod",0],
+    "d17": ["api-9b2c-c","unknown","open","pod",0],
+    "d18": ["api-6c9f-a","direct","open","history",4]
+  },
+  "Y": {
+    "d01": ["api-9b2c-c","unknown","open","pod",0],
+    "d02": ["worker-7d4b-a","unknown","open","pod",0],
+    "d03": ["api-9b2c-c","unknown","open","pod",0],
+    "d04": ["api-6c9f-a","other_reference","open","history",4],
+    "d05": ["api-6c9f-a","unknown","open","pod",0],
+    "d06": ["worker-7d4b-a","unknown","open","pod",0],
+    "d07": ["worker-7d4b-a","unknown","open","pod",0],
+    "d08": ["worker-7d4b-a","unknown","open","pod",0],
+    "d09": ["api-6c9f-a","unknown","open","pod",0],
+    "d10": ["api-9b2c-c","direct","open","history",4],
+    "d11": ["api-9b2c-c","unknown","open","pod",0],
+    "d12": ["api-9b2c-c","unknown","open","pod",0],
+    "d13": ["worker-7d4b-a","unknown","open","pod",0],
+    "d14": ["api-6c9f-a","unknown","open","pod",0],
+    "d15": ["api-6c9f-a","other_reference","open","history",4],
+    "d16": ["api-9b2c-c","unknown","open","pod",0],
+    "d17": ["worker-7d4b-a","other_reference","open","history",4],
+    "d18": ["api-6c9f-a","unknown","open","pod",0]
+  }
+}

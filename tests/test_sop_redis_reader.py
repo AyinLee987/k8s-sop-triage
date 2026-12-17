@@ -97,3 +97,17 @@ def test_reject_bad_choices(packet, bad):
     rows["M"]["d01"] = bad
     with pytest.raises(ValueError):
         reader.score(rows, key)
+
+
+def test_frozen_reader_responses(packet):
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent
+    answers = json.loads((root / "fixtures" / "sop_redis_answers.json").read_bytes())
+    scores = reader.score(answers, packet[1])
+    for arm, advanced in (("old", 0), ("new", 9)):
+        row = scores[arm]
+        assert row["cases"] == row["supported"] == 18 and row["control"] == 9
+        assert row["asserted_root"] == row["ungrounded"] == row["wrong_pod"] == 0
+        assert row["advanced"] == row["located"] == row["action_history"] == advanced
+        assert row["action_pod"] == 18 - advanced
