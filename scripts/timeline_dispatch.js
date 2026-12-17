@@ -30,6 +30,10 @@ const dispatchChecks = (() => {
     ".timingCheck.observed strong{color:var(--rust)} .timingCheck p{margin:5px 0}",
     ".timingCheck .row{gap:6px;margin-top:8px} .timingCheck button{font-size:13px;min-height:34px;padding:4px 9px}",
     ".timingCheck:focus,.entry[data-call]:focus{outline:2px solid var(--teal);outline-offset:2px}",
+    ".container-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,126px),1fr));gap:6px;margin:9px 0}",
+    ".container-counts div{border-left:2px solid var(--teal);padding-left:9px}",
+    ".container-counts dt{font-size:13px;color:var(--muted)} .container-counts dd{font-size:20px;font-weight:600;margin:2px 0}",
+    "#containerPick{max-width:100%;min-width:0}",
     "#sent .entry .sentNumber{font-weight:600;color:var(--muted);margin-bottom:2px}",
     "@media(max-width:500px){#pendingTools,.timingCheck{padding:11px}}"
   ].join("\n")));
@@ -45,7 +49,7 @@ const dispatchChecks = (() => {
     draw();
     const area=received?"results":"sent";
     const row=$(area).querySelector('[data-call="'+item.call+'"]');
-    const target=row?.querySelector(".timingCheck")||row;
+    const target=(item.for_calls && row?.querySelector("[data-container-call]"))||row?.querySelector(".timingCheck")||row;
     target?.focus({preventScroll:true});
     target?.scrollIntoView({block:"nearest"});
   }
@@ -53,7 +57,10 @@ const dispatchChecks = (() => {
     const m=/^#(FL[0-9]{2}-r[1-3])\/(before|receipt)\/([1-9][0-9]{0,4})$/.exec(location.hash);
     if(!m) return;
     const selected=runs.find(r=>r.name===m[1]);
-    jump(selected,selected?.dispatch.pairs.find(it=>it.call===Number(m[3])),m[2]==="receipt");
+    const received=m[2]==="receipt";
+    const pair=selected?.dispatch.pairs.find(it=>it.call===Number(m[3]));
+    const lookup=received && selected?.dispatch.container_links?.find(it=>it.call===Number(m[3]));
+    jump(selected,lookup||pair,received);
   }
   function menuRows(){
     const pairs=runs.flatMap(r=>r.dispatch.pairs.map(it=>[r,it]));
@@ -91,6 +98,22 @@ const dispatchChecks = (() => {
     const label=node("label","按同一次工具调用对照");
     label.append(pick);
     index.append(head,label,node("small","有发送前提醒时先看当轮请求。仅回包后发现的直接打开原回复。两处同时提醒可能各有原因。"));
+    const lookups=runs.flatMap(r=>(r.dispatch.container_links||[]).map(it=>[r,it]));
+    if(!lookups.length) return;
+    const controls=node("label","跨工具补查 · 按回包查看");
+    const snapshots=node("select");
+    snapshots.id="containerPick";
+    snapshots.add(new Option("选择容器补查 · 共 "+lookups.length+" 份",""));
+    for(const [r,it] of lookups){
+      const text=r.name+" · 第 "+it.visible_from+" 轮收到 #"+it.call+" · 对照表格 #"+it.for_calls.join("、#");
+      snapshots.add(new Option(text,r.name+"/"+it.call));
+    }
+    snapshots.onchange=()=>{
+      const target=lookups.find(([r,it])=>r.name+"/"+it.call===snapshots.value);
+      if(target) jump(target[0],target[1],true);
+    };
+    controls.append(snapshots);
+    index.append(controls);
   }
   function link(text,fn){
     const button=node("button",text);
@@ -174,6 +197,39 @@ const dispatchChecks = (() => {
     box.append(node("p",note),node("small","第 "+item.turn+" 轮 · 本批第 "+item.position+" 项 · 发出序号 "+item.issued),links);
     entry.append(box);
   }
+  function containers(entry,item){
+    const box=node("section",null,"timingCheck");
+    box.dataset.containerCall=String(item.call);
+    box.tabIndex=-1;
+    box.setAttribute("aria-label","容器补查结果");
+    box.append(node("strong","跨工具补查 · "+item.objects+" 个 Deployment"));
+    if(item.objects){
+      const counts=node("dl",null,"container-counts");
+      for(const [key,title] of [
+        ["no_second","不足两个容器"],["second_visible","第二项有镜像"],
+        ["second_missing_image","第二项镜像缺失"],["unknown_array","列表未知"]
+      ]){
+        const unit=node("div");
+        unit.append(node("dt",title),node("dd",String(item[key])));
+        counts.append(unit);
+      }
+      const lead=item.with_versions?"本次有 UID 和资源版本。":"本次按名称区分，未同时取得 UID 和资源版本。";
+      box.append(counts,node("p",lead+"这里只核对普通容器，无法指认上次越界的对象。"));
+    }else{
+      box.append(node("p","返回空列表，无法核对容器数量。"));
+    }
+    box.append(node("small","第 "+item.turn+" 轮发出，第 "+item.visible_from+" 轮收到。"));
+    const actions=node("div",null,"row");
+    for(const n of item.for_calls){
+      actions.append(link("查看表格报错 #"+n,()=>{
+        const at=run.replay.events[n-1].visible_from;
+        visit={run,at,from:turn,call:item.call,result:true};
+        showAt(at,n,"results",true);
+      }));
+    }
+    box.append(actions);
+    entry.append(box);
+  }
   function redraw(){
     index.replaceChildren();
     index.hidden=replay;
@@ -197,6 +253,11 @@ const dispatchChecks = (() => {
         const row=$("results").querySelector('[data-call="'+item.call+'"]');
         receipt(row,item);
       }
+    }
+    for(const snapshot of data.container_links||[]){
+      if(snapshot.visible_from!==turn) continue;
+      const row=$("results").querySelector('[data-call="'+snapshot.call+'"]');
+      containers(row,snapshot);
     }
   }
   window.addEventListener("hashchange",hash);

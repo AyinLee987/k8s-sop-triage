@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 from scripts import dispatch_comparison
-from triage import endpoint_retry, holmes_io, table_dispatch
+from triage import (
+    container_evidence,
+    endpoint_retry,
+    holmes_io,
+    table_dispatch,
+    tool_checklist,
+)
 
 
 def _require(ok):
@@ -93,6 +99,30 @@ def _attach_observations(messages, slots, events, pairs):
             item["receipt"]["facts"] = facts
 
 
+def _container_links(raw, events, pairs):
+    # A distinct receipt can inform the reader at its own arrival. Never place
+    # a link to a later result on the earlier diagnosis or the pending request.
+    sources = {item["call"] for item in pairs if item["receipt"]["code"] == "columns"}
+    if not sources:
+        return []
+    view = tool_checklist.inspect(raw)
+    snapshots = container_evidence.restrict(view.get("container_links", []), sources)
+    for snapshot in snapshots:
+        event = events[snapshot["call"] - 1]
+        _require(event.get("response") == "verified" and event.get("tool") == "kubernetes_jq_query")
+        _require(event["turn"] == snapshot["turn"] and event["visible_from"] == snapshot["visible_from"])
+        facts = event.get("query_facts")
+        _require(isinstance(facts, dict) and facts.get("stderr") is False)
+        _require(holmes_io._same_json(facts.get("count"), snapshot["objects"]))
+        for number in snapshot["for_calls"]:
+            prior = events[number - 1]
+            _require(prior.get("response") == "verified" and prior.get("tool") == "kubernetes_tabular_query")
+            facts = prior.get("query_facts")
+            _require(isinstance(facts, dict) and facts.get("stderr") is True)
+            _require(prior["visible_from"] <= snapshot["turn"] and holmes_io._same_json(facts.get("count"), 0))
+    return snapshots
+
+
 def project(raw, replay):
     """Keep sent and received facts separate. Use archive numbers only as opaque local coordinates."""
     _require(replay.get("available") is True)
@@ -146,4 +176,7 @@ def project(raw, replay):
     _require({item["issued"] for item in paired if item["before"]} == notices.keys())
     _require(len({item["call"] for item in paired}) == len(paired))
     _attach_observations(messages, slots, events, paired)
-    return {"order": ids, "pairs": paired}
+    result = {"order": ids, "pairs": paired}
+    if links := _container_links(raw, events, paired):
+        result["container_links"] = links
+    return result
