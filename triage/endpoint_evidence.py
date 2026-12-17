@@ -24,8 +24,9 @@ def _ready(fields, member):
     return None
 
 
-def _entries(values):
+def _entries(values, *, strict=False):
     if not isinstance(values, list) or not all(isinstance(v, str) and v.strip() for v in values):
+        schema._require(not strict)
         return 0
     return len(values)
 
@@ -60,7 +61,7 @@ def _target_valid(target):
     )
 
 
-def _count(shape, rows, target):
+def _count(shape, rows, target, *, address_states=False):
     result = {
         "slice_rows": len(rows),
         "slices_with_ports": 0,
@@ -73,6 +74,10 @@ def _count(shape, rows, target):
         "joint_rows": 0,
         "joint_ready": 0,
     }
+    if address_states:
+        result.update(
+            addresses_ready=0, addresses_not_ready=0, addresses_unknown=0, addresses_unlinked=0
+        )
     if target is not None:
         result.update(target_ready=0, target_other=0, target_unresolved=0)
     fields = shape.endpoint_fields or {}
@@ -83,7 +88,10 @@ def _count(shape, rows, target):
         result["slices_with_ports"] += int(numbers)
         if shape.address_key:
             # No positional join to another list, even if lengths agree.
-            result["address_entries"] += _entries(row[shape.address_key])
+            entries = _entries(row[shape.address_key], strict=address_states)
+            result["address_entries"] += entries
+            if address_states:
+                result["addresses_unlinked"] += entries
         if not shape.endpoint_key:
             continue
         members = row[shape.endpoint_key]
@@ -92,9 +100,14 @@ def _count(shape, rows, target):
         match = _match(shape, row, target) if numbers and target is not None else "target_unresolved"
         for member in members:
             schema._require(isinstance(member, dict) and member.keys() == fields.keys())
-            addresses = _entries(member[address_keys[0]]) if address_keys else 0
+            addresses = _entries(member[address_keys[0]], strict=address_states) if address_keys else 0
             flag = _ready(fields, member)
             result["address_entries"] += addresses
+            if address_states:
+                key = "addresses_unknown"
+                if flag is not None:
+                    key = "addresses_ready" if flag else "addresses_not_ready"
+                result[key] += addresses
             result["addressed_members"] += int(bool(addresses))
             result["ready_true"] += int(flag is True)
             result["ready_false"] += int(flag is False)
@@ -109,13 +122,18 @@ def _count(shape, rows, target):
     return result
 
 
-def summarize(params, data, *, target=None):
+def summarize(params, data, *, target=None, address_states=False):
     """Summarize rows returned by a linked reply. Unknown or invalid shapes yield None.
 
     Optional target is an explicit (name, protocol, number) tuple for a slice
     port, not a Service port mapping. Its three counts partition only members
     with a projected address and an explicit true readiness flag.
+
+    address_states partitions address occurrences by the explicit flag on the
+    same member. Flat arrays are unlinked even if another list contains flags.
     """
+    if type(address_states) is not bool:
+        raise ValueError("expected a boolean address count option")
     if target is not None and not _target_valid(target):
         raise ValueError("expected a named port, protocol and number")
     params, data = query_review._object(params), query_review._object(data)
@@ -137,7 +155,7 @@ def summarize(params, data, *, target=None):
             schema._require(params["namespace"] == "boutique")
             rows = endpoint_overlap._member_rows(params, data, shape, filtered, service)
             service_targets._group(shape, rows, service, address)
-            return _count(shape, rows, target)
+            return _count(shape, rows, target, address_states=address_states)
         shape = schema._projection(params["jq_expr"], include_lengths=True)
         schema._require(not shape.address_index)
         if (shape.wrapped and data["results"] == [[]]) or (not shape.wrapped and data["results"] == []):
@@ -145,7 +163,13 @@ def summarize(params, data, *, target=None):
         else:
             rows = schema._rows(shape, data, expr=params["jq_expr"])
         schema._require(endpoint_retry._consistent_counts(shape, rows))
-        return _count(shape, rows, target)
+        if address_states and rows:
+            from triage import endpoint_binding
+
+            # Only use separate arrays to veto contradictory flags. They
+            # can never establish which addresses belong to which member.
+            endpoint_binding.ready_check(params["jq_expr"], data)
+        return _count(shape, rows, target, address_states=address_states)
     except (ValueError, RecursionError):
         return None
 

@@ -20,7 +20,7 @@ def _require(ok):
         raise ValueError("incomplete evidence review")
 
 
-def audit(raw):
+def audit(raw, *, address_states=False):
     _require(not raw.get("record_only"))
     _, ledger = trajectory_cost.audit(raw)
     messages = holmes_io.evidence_history(raw)
@@ -49,7 +49,7 @@ def audit(raw):
         if original["category"] == "nonempty":
             data, result = endpoint_retry._reply(request, message, replay_mode=mode)
             _require(result == "nonempty")
-            facts = endpoint_evidence.summarize(request.params, data)
+            facts = endpoint_evidence.summarize(request.params, data, address_states=address_states)
             if facts is not None:
                 _require(facts["joint_ready"] <= facts["joint_rows"] <= facts["addressed_members"])
                 _require(facts["joint_ready"] <= facts["ready_addressed"] <= facts["ready_true"])
@@ -83,14 +83,14 @@ def summarize(runs):
     }
 
 
-def reproduce(*, with_targets=False):
+def reproduce(*, with_targets=False, address_states=False):
     runs, reviews = {}, {}
     files = trajectory_cost.sources(trajectory_cost.DEFAULT)
-    if with_targets:
+    if with_targets or address_states:
         _require(tuple(path.name for path in files) == trajectory_cost.FILES)
     for path in files:
         raw = holmes_io.read_response(path)
-        if entries := audit(raw):
+        if entries := audit(raw, address_states=address_states):
             runs[path.stem] = entries
         if with_targets:
             reviews[path.stem] = service_targets.inspect(raw)
@@ -104,11 +104,12 @@ def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--out", type=Path, required=True)
     cli.add_argument("--service-targets", action="store_true", help="check target ports by Service name")
+    cli.add_argument("--address-states", action="store_true", help="partition address occurrences by explicit member readiness")
     args = cli.parse_args(argv)
     try:
         if args.out.exists() or args.out.is_symlink():
             cli.error("use a new filename")
-        report = reproduce(with_targets=args.service_targets)
+        report = reproduce(with_targets=args.service_targets, address_states=args.address_states)
         encoded = json.dumps(report, indent=2, allow_nan=False) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as dest:
             dest.write(encoded)
