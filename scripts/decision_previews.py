@@ -41,10 +41,13 @@ def collect(args):
     rows = []
     checks = []
     samples = []
+    payments = []
     for label, data in dispatch_review._inputs(args):
         row = _inspect(data, args.scope, evidence=getattr(args, "evidence", False))
         if label is not None:
             row["run"] = label
+        if payment := row.pop("payment_check", None):
+            payments.append({"run": label, **payment})
         if sample := row.pop("sample_check", None):
             samples.append({"run": label, **sample})
         if location := row.pop("scope_location", None):
@@ -65,6 +68,7 @@ def collect(args):
         "reviews": selected,
         **({"scope_checks": checks} if checks else {}),
         **({"sample_checks": samples} if samples else {}),
+        **({"payment_checks": payments} if payments else {}),
         **({"monitor_checks": conflicts} if conflicts else {}),
     }
 
@@ -177,6 +181,22 @@ def _related(label, related):
     yield ""
 
 
+def _payment(check):
+    def ref(item):
+        return f"发出 #{item['issued']}、返回 #{item['returned']}（第 {item['visible_from']} 轮可见）"
+
+    old = "，".join(
+        f"{ref(r)} 提早 {r['before_ns'] / 1_000_000_000:.9f}".rstrip("0").rstrip(".") + " 秒结束"
+        for r in check["payments"]
+    )
+    return (
+        f"- {check['run'] or '本次输入'} 第 {check['turn']} 轮，`{check['basis']}`。支付查询{old}。"
+        f"可沿用支付查询{ref(check['template'])} 的目标和 {check['limit']} 行上限，"
+        f"仅把起止时间换成下单查询{ref(check['anchor'])} 的 {check['seconds']} 秒窗口。"
+        f"下单页有 {check['checkout_omitted']} 行未展示。"
+    )
+
+
 def _sample(sample):
     label = sample["run"] or "本次输入"
     line = (
@@ -274,6 +294,22 @@ def render(report):
         )
         lines.extend(_sample(s) for s in report["sample_checks"])
         lines.append("")
+    if report.get("payment_checks"):
+        if lines[-1]:
+            lines.append("")
+        lines.extend(
+            [
+                "## 还要补查哪一段支付日志",
+                "",
+                (
+                    "假定报告按 UTC 记时。草稿未执行。请先确认时区、命名空间、Pod 身份、日志保留期和读取权限。"
+                    "同一时段的支付入口仍需与具体订单核对，旧页不能证明这段时间没有支付。"
+                ),
+                "",
+            ]
+        )
+        lines.extend(_payment(s) for s in report["payment_checks"])
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -287,7 +323,7 @@ def main(argv=None):
     cli.add_argument(
         "--evidence",
         action="store_true",
-        help="include scope evidence, related wording and exact sample checks",
+        help="include scope evidence, related wording, sample checks and payment window reviews",
     )
     cli.add_argument("--json", action="store_true")
     cli.set_defaults(answer_context=True)

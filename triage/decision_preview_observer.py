@@ -23,6 +23,7 @@ class PreviewObserver(decision_observer.DecisionObserver):
     def _clear_preview(self):
         self.scope_location = None
         self.sample_check = None
+        self.payment_check = None
         self.alert = None
         self.wording_hint_only = False
 
@@ -54,6 +55,7 @@ class PreviewObserver(decision_observer.DecisionObserver):
             else:
                 facts, self.alert = decision_previews._answer(prefix, prompt, note, evidence=self._evidence)
                 self.sample_check = facts.get("sample_check")
+                self.payment_check = facts.get("payment_check")
                 symptom = note.get("symptom_check")
                 self.wording_hint_only = bool(symptom and self.alert is None)
                 if symptom and (self._evidence or self.wording_hint_only):

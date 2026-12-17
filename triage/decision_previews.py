@@ -16,6 +16,7 @@ from triage import (
     dispatch_budget,
     dispatch_review,
     holmes_io,
+    series_followup,
 )
 
 _require = dispatch_review._require
@@ -36,6 +37,8 @@ def _answer(prefix, prompt, note, *, evidence=False):
         }
     if evidence and (sample := decision_series.check(pending, note["turn"])):
         facts["sample_check"] = sample
+    if evidence and (advice := series_followup.preview(prefix[:-1], pending)):
+        facts["payment_check"] = advice.summary
     if note.get("symptom_check"):
         candidate = decision_text.preview(prefix[:-1], pending, prompt=prompt)
         if candidate:
@@ -101,7 +104,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
             and messages[-1]["role"] == "assistant"
         )
         _require(holmes_io._same_json(messages, messages))
-        tool = answer = sample = None
+        tool = answer = sample = payment = None
         turns = 0
         for index, msg in enumerate(messages):
             _require(type(msg) is dict and msg["role"] in ("system", "developer", "user", "assistant", "tool"))
@@ -115,6 +118,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
                 _require(index == len(messages) - 1)
                 facts, answer = _answer(prefix, prompt, note, evidence=evidence)
                 sample = facts.get("sample_check")
+                payment = facts.get("payment_check")
             elif scope != "answer" and tool is None:
                 proposed = _tool(prefix, note)
                 if scope == "all" or _isolated(proposed):
@@ -131,6 +135,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
             "version": 1,
             **({"scope_location": location} if location else {}),
             **({"sample_check": sample} if sample else {}),
+            **({"payment_check": payment} if payment else {}),
             "scope": scope,
             "turns": turns,
             "last": note["state"],
