@@ -8,10 +8,8 @@ from collections import defaultdict
 
 from scripts import dispatch_coverage, review_queue_audit, trajectory_cost
 from triage import (
-    decision_format,
+    decision_previews,
     decision_review,
-    decision_text,
-    dispatch_budget,
     grading_feedback,
     holmes_io,
 )
@@ -36,19 +34,16 @@ def _signals(prefix, prompt):
     _require(state in ("answer", "tools"))
     candidate = note["candidate"] or {}
     tool = candidate.get("state") == "candidate"
-    isolated = tool and candidate["kind"] in dispatch_budget.PROJECTIONS and candidate["sibling_notices"] == 0
+    isolated = tool and decision_previews._isolated(candidate)
     observer = tool or any(
         note.get(k)
         for k in ("notices", "reply_issues", "cart_claim", "cart_gap", "symptom_check", "quote_check")
     )
     answer = structure = False
     if state == "answer":
-        pending = {k: v for k, v in prefix[-1].items() if k != "token_count"}
-        facts = decision_format.inspect(pending)
-        _require(facts is not None and not tool)
-        answer = (
-            bool(facts["punctuation"]) or decision_text.preview(prefix[:-1], pending, prompt=prompt) is not None
-        )
+        _require(not tool)
+        facts, preview = decision_previews._answer(prefix, prompt, note)
+        answer = preview is not None
         structure = not (facts["scope_supported"] and facts["v4_filter"] is True)
     return (
         state,

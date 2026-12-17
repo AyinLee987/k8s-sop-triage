@@ -19,7 +19,9 @@ def test_tool_signals_are_nested_and_never_an_answer(monkeypatch, kind, sibling)
     monkeypatch.setattr(
         lab.decision_review, "review", lambda _: {"state": "tools", "turn": 1, "candidate": row}
     )
-    monkeypatch.setattr(lab.decision_format, "inspect", lambda _: pytest.fail("looked at an answer"))
+    monkeypatch.setattr(
+        lab.decision_previews.decision_format, "inspect", lambda _: pytest.fail("looked at an answer")
+    )
     state, turn, flags = lab._signals([], None)
     assert (state, turn) == ("tools", 1)
     assert (

@@ -1,0 +1,100 @@
+"""Keep one early tool preview and a separate stopped-answer review on the original path.
+
+The summaries contain fixed categories and coordinates only. Never replay a request,
+carry message text into the output, or apply a change from an archived decision.
+"""
+
+from __future__ import annotations
+
+from triage import (
+    decision_format,
+    decision_review,
+    decision_text,
+    dispatch_budget,
+    dispatch_review,
+    holmes_io,
+)
+
+_require = dispatch_review._require
+SCOPES = ("fields", "answer", "all")
+
+
+def _answer(prefix, prompt, note):
+    """Only called after the complete pending decision passed unsigned review."""
+    pending = {k: v for k, v in prefix[-1].items() if k != "token_count"}
+    facts = decision_format.inspect(pending)
+    _require(facts is not None)
+    if facts["punctuation"]:
+        return facts, {"turn": note["turn"], "kind": "punctuation", "detail": facts["punctuation"]}
+    if note.get("symptom_check"):
+        candidate = decision_text.preview(prefix[:-1], pending, prompt=prompt)
+        if candidate:
+            symptom = note["symptom_check"]
+            source = symptom["source"]
+            _require(candidate.summary["context"]["field"] == symptom["field"])
+            return facts, {
+                "turn": note["turn"],
+                "kind": "wording",
+                "field": symptom["field"],
+                "span": candidate.summary["span"],
+                "source": {k: source[k] for k in ("issued", "returned", "visible_from", "completion_lines")},
+                "error_line": source.get("error_line"),
+                "preamble_lines": [r["line"] for r in candidate.summary["context"]["preamble"]],
+            }
+    return facts, None
+
+
+def _tool(prefix, note):
+    candidate = note["candidate"] or {}
+    if candidate.get("state") != "candidate":
+        return None
+    position = candidate["position"]
+    _require(0 < position <= len(prefix[-1]["tool_calls"]))
+    earlier = sum(len(m.get("tool_calls") or ()) for m in prefix[:-1] if m["role"] == "assistant")
+    return {
+        "turn": note["turn"],
+        "issued": earlier + position,
+        "position": position,
+        "kind": candidate["kind"],
+        "sibling_notices": candidate["sibling_notices"],
+    }
+
+
+def _isolated(tool):
+    return bool(tool and tool["kind"] in dispatch_budget.PROJECTIONS and tool["sibling_notices"] == 0)
+
+
+def inspect(messages, *, prompt=None, scope="fields"):
+    """Read a full visible history through one pending decision. Reject any invalid prefix as a whole."""
+    try:
+        _require(type(scope) is str and scope in SCOPES and (prompt is None or type(prompt) is str))
+        _require(type(messages) is list and messages and messages[-1]["role"] == "assistant")
+        _require(holmes_io._same_json(messages, messages))
+        tool = answer = None
+        turns = 0
+        for index, msg in enumerate(messages):
+            _require(type(msg) is dict and msg["role"] in ("system", "developer", "user", "assistant", "tool"))
+            if msg["role"] != "assistant":
+                continue
+            prefix = messages[: index + 1]
+            note = decision_review.review(prefix)
+            turns += 1
+            _require(note["state"] in ("tools", "answer") and note["turn"] == turns)
+            if note["state"] == "answer":
+                _require(index == len(messages) - 1)
+                _, answer = _answer(prefix, prompt, note)
+            elif scope != "answer" and tool is None:
+                proposed = _tool(prefix, note)
+                if scope == "all" or _isolated(proposed):
+                    tool = proposed
+        return {
+            "version": 1,
+            "scope": scope,
+            "turns": turns,
+            "last": note["state"],
+            "tool": tool,
+            "answer": answer,
+            "wording_hint_only": bool(note.get("symptom_check") and answer is None),
+        }
+    except dispatch_review._INVALID:
+        return None

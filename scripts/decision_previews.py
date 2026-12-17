@@ -1,0 +1,148 @@
+"""Find the first tool draft and any separate final answer preview. Does not read grades."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts import dispatch_review
+from triage import decision_previews
+
+_TOOLS = {
+    "caller_ports": "调用目标的切片端口",
+    "table_fields": "表格列",
+    "address_field": "切片地址",
+    "quote_jq": "jq 参数引号",
+    "quote_table": "表格参数引号",
+    "quote_log": "日志参数引号",
+}
+_SCOPES = {"fields": "同批无其他提醒的字段草稿与答复", "all": "同批唯一工具草稿与答复", "answer": "仅答复"}
+
+
+def _inspect(data, scope):
+    if type(data) is list:
+        data = {"messages": data}
+    if type(data) is not dict or data.keys() - {"messages", "prompt"}:
+        raise ValueError("invalid input")
+    note = decision_previews.inspect(data["messages"], prompt=data.get("prompt"), scope=scope)
+    if not note:
+        raise ValueError("invalid history")
+    return note
+
+
+def collect(args):
+    rows = []
+    for label, data in dispatch_review._inputs(args):
+        row = _inspect(data, args.scope)
+        if label is not None:
+            row["run"] = label
+        rows.append(row)
+    selected = [r for r in rows if r["answer"] or r["tool"]]
+    return {
+        "version": 1,
+        "scope": args.scope,
+        "runs": len(rows),
+        "turns": sum(r["turns"] for r in rows),
+        "selected": len(selected),
+        "tools": sum(bool(r["tool"]) for r in rows),
+        "answers": sum(bool(r["answer"]) for r in rows),
+        "both": sum(bool(r["answer"] and r["tool"]) for r in rows),
+        "wording_hint_only": sum(r["wording_hint_only"] for r in rows),
+        "reviews": selected,
+    }
+
+
+def _tool(row):
+    if not row:
+        return "—"
+    text = f"第 {row['turn']} 轮，第 {row['issued']} 次调用。{_TOOLS[row['kind']]}"
+    if row["sibling_notices"]:
+        text += f"。同批另有 {row['sibling_notices']} 条提醒"
+    return text
+
+
+def _answer(row):
+    if not row:
+        return "—"
+    text = f"第 {row['turn']} 轮。"
+    if row["kind"] == "punctuation":
+        info = row["detail"]
+        focus = "引号" if info["kind"] == "embedded_quotes" else "结束位置"
+        text += focus + "，" + "、".join(f"{p['line']} 行 {p['column']} 列" for p in info["locations"])
+        if info["ambiguous_pairs"]:
+            text += "。第 " + "、".join(map(str, info["ambiguous_pairs"])) + " 对引号有歧义"
+        if info["trailing_markers"]:
+            text += "。末尾还有协议标记"
+    else:
+        src = row["source"]
+        lines = src["completion_lines"]
+        positions = (
+            f"{lines[0]} 至 {lines[-1]}"
+            if len(lines) > 1 and lines[-1] - lines[0] + 1 == len(lines)
+            else "、".join(map(str, lines))
+        )
+        error = f"错误行 {row['error_line']}，" if row["error_line"] is not None else ""
+        text += (
+            f"`{row['field']}` 的延迟贡献表述。第 {src['issued']} 次调用，第 {src['returned']} 个回包，"
+            f"{error}完成行 {positions}"
+        )
+        if row["preamble_lines"]:
+            text += "。另核对报告前文第 " + "、".join(map(str, row["preamble_lines"])) + " 行"
+    return text
+
+
+def render(report):
+    scope = report["scope"]
+    lines = [
+        f"# 自排障复核清单 · {_SCOPES[scope]}",
+        "",
+        (
+            f"检查了 {report['runs']} 份调查、{report['turns']} 轮，列出 {report['selected']} 份。"
+            f"工具草稿 {report['tools']} 份，答复预览 {report['answers']} 份，两处都有的 {report['both']} 份。"
+        ),
+        "",
+        "每份调查最多列一个工具位置，另查最终答复。只按原路径定位。没有预览不表示排障正确。",
+        "",
+    ]
+    if report["wording_hint_only"]:
+        lines.extend(
+            [
+                f"另有 {report['wording_hint_only']} 份出现主诉提示，但无法提供措辞预览。请核对初始问题和原始证据。",
+                "",
+            ]
+        )
+    if report["reviews"]:
+        lines += ["| 调查 | 首个工具位置 | 答复位置 |", "| --- | --- | --- |"]
+        for row in report["reviews"]:
+            lines.append(f"| {row.get('run', '本次输入')} | {_tool(row['tool'])} | {_answer(row['answer'])} |")
+        lines.extend(
+            ["", "编号从 1 开始，调用与回包分别计数。修改工具请求后须按新回包重新判断，不能套用原答复。"]
+        )
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    selection = cli.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--stdin", action="store_true", help="UTF-8 message array or messages/prompt object")
+    selection.add_argument("--learn", action="store_true", help="24 local FL histories only")
+    selection.add_argument("--run", metavar="FL04-r3", help="one local FL history")
+    cli.add_argument("--scope", choices=decision_previews.SCOPES, default="fields")
+    cli.add_argument("--json", action="store_true")
+    cli.set_defaults(answer_context=True)
+    args = cli.parse_args(argv)
+    try:
+        report = collect(args)
+        result = json.dumps(report, sort_keys=True, allow_nan=False) if args.json else render(report)
+        sys.stdout.buffer.write((result + "\n").encode("utf8"))
+    except Exception:  # noqa: BLE001 - no partial review, messages, paths or private exceptions
+        cli.exit(2, "Could not verify original review locations.\n")
+
+
+if __name__ == "__main__":
+    main()
