@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
-from triage import latency_context, latency_sensitivity, symptom_scope
+from triage import latency_context, latency_sensitivity, population_ranks
 from triage.trajectory import parse_report
 
 _END = re.compile(
@@ -87,7 +87,7 @@ def identify(record, timing):
     subject = "下单延迟" if tail["checkout"] else "延迟"
     prefix = text[: tail.start()].strip()
     count = timing["failed"]["count"]
-    stats = symptom_scope.monitor(record)
+    stats = population_ranks.checked_counts(record)
     if not stats:
         return None
     if timing["kind"] == "card_rejection" and method == "POST" and count == 1:

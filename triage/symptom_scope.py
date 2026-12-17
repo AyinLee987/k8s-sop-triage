@@ -236,7 +236,9 @@ def _classify(item, stats, observations):
 
 def inspect(record, trace, observations):
     """Suggest a separate display only. Do not change a cause, assign blame or infer a score."""
-    stats = monitor(record)
+    from triage import population_ranks
+
+    stats = population_ranks.checked_counts(record)
     result = {"measurement": stats, "separate": []}
     if not stats or not _slow_complaint(record) or trace["state"] not in ("review", "no_flags"):
         return result

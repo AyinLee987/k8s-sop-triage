@@ -116,14 +116,23 @@ def _plans(ranks):
 
 def read(record):
     """Accept the single original user summary only. Never consult hidden counters."""
+    return _summary(record)[1]
+
+
+def checked_counts(record):
+    """Require compatible visible latency ranks before using counts in a diagnostic suggestion."""
+    return _summary(record)[0]
+
+
+def _summary(record):
     if not isinstance(record, dict) or not (stats := scope.monitor(record)):
-        return None
+        return None, None
     line = next(
         line[len(scope.MARKER) :] for line in scope._user_lines(record) if line.startswith(scope.MARKER)
     )
     match = _PERCENTILES.search(line)
     if not match:
-        return None
+        return None, None
     template = scope.match_summary(line)
     median = template.group(6)
     ranks = {name: stats[name] for name in ("requests", "orders", "slow")}
@@ -133,7 +142,7 @@ def read(record):
     if template.re in (scope.HTTP_SUMMARY, scope.CLOCK_SUMMARY):
         ranks["current_template"] = True
     ranks["legacy_possible"] = template.re is scope.SUMMARY and stats["failed"] <= stats["http_5xx"]
-    return ranks if _plans(ranks) else None
+    return (stats, ranks) if _plans(ranks) else (None, None)
 
 
 def _deficit(bands, ordered):

@@ -81,7 +81,7 @@ def inspect(raw, timing):
     """Only call on a locally reconstructed failure_timing.inspect result."""
     if not timing or not timing.get("draft") or not _initial(raw):
         return None
-    stats = symptom_scope.monitor(raw)
+    stats = population_ranks.checked_counts(raw)
     if not stats:
         return None
     bad = timing["failed"]

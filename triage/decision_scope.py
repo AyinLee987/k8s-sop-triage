@@ -15,6 +15,7 @@ from triage import (
     claim_subject,
     dispatch_review,
     latency_context,
+    population_ranks,
     symptom_scope,
     tool_coach,
     trajectory,
@@ -71,7 +72,7 @@ def review(history, pending):
         turn, _ = dispatch_review._inventory(messages)
         report = cart_claim._report(pending)
         record = {"messages": messages}
-        stats = symptom_scope.monitor(record)
+        stats = population_ranks.checked_counts(record)
         if not report or not stats or not symptom_scope._slow_complaint(record):
             return None
         claims = report["root_causes"]
