@@ -65,7 +65,7 @@ def _valid(rows, slot):
     return True
 
 
-def _case(block, origin, arm, expected, budget, observations):
+def _reader(block, origin, arm):
     # Resolve addresses without dereferencing unrequested pages. The G experiment
     # has no independent background release control, even if its observations drift.
     keys = {"baseline": arm, "slot": arm, **owner.controls(_ARMS, arm)}
@@ -94,6 +94,11 @@ def _case(block, origin, arm, expected, budget, observations):
             return received[name]
         return None
 
+    return read, keys, issues, received
+
+
+def _case(block, origin, arm, expected, budget, observations):
+    read, keys, issues, received = _reader(block, origin, arm)
     base = read("baseline")
     result = (
         policy.investigate(base, read, extra=budget)
