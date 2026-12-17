@@ -42,7 +42,7 @@ _FIELDS = {
 _PORT_KEYS = {"name", "port", "targetPort", "protocol"}
 
 
-def visible_jq(req, reply):
+def visible_jq(req, reply, *, replay_mode=None):
     """Read one unambiguous visible jq reply. Caller must first bind its tool call ID."""
     from triage import query_arguments, turn_replay
 
@@ -55,7 +55,7 @@ def visible_jq(req, reply):
     ):
         return None
     params = query_review._object(fn["arguments"])
-    state, body = turn_replay.visible_body(params, reply, name)
+    state, body = turn_replay.visible_body(params, reply, name, replay_mode=replay_mode)
     if state != "verified" or reply.get("status", "success") != "success":
         return None
     data = query_review._object(body)

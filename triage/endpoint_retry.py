@@ -27,10 +27,11 @@ class _Request:
     params: dict = field(repr=False)
     shape: eq._Shape | None = field(repr=False)
     selection: tuple | None = field(repr=False)
+    compact_request: dict | None = field(default=None, repr=False)
 
     @property
     def scope(self):
-        return tuple(self.params[k] for k in ("namespace", "label_selector", "field_selector"))
+        return tuple(self.params.get(k) for k in ("namespace", "label_selector", "field_selector"))
 
 
 def _selection(expr):
@@ -47,15 +48,26 @@ def _selection(expr):
     return before[before.index("select(") :], tuple(json.loads(s) for s in literals[:count])
 
 
+def _issue_params(params):
+    """Validate optional selectors for a pending request. Never send this copy."""
+    if (
+        not isinstance(params, dict)
+        or params.get("namespace") != "boutique"
+        or not isinstance(params.get("kind"), str)
+        or params["kind"].lower() != _RESOURCE
+        or {"label_selector", "field_selector"} <= params.keys()
+    ):
+        return params
+    return {"label_selector": None, "field_selector": None, **params}
+
+
 def _request(req, call, turn):
     fn = req.get("function")
     if not isinstance(fn, dict) or fn.get("name") != _TOOL:
         return None
-    return _from_params(query_review._object(fn.get("arguments")), call, turn)
-
-
-def _from_params(params, call, turn):
-    if not query_review._valid_query("jq", params) or params["kind"].lower() != _RESOURCE:
+    params = query_review._object(fn.get("arguments"))
+    checked = _issue_params(params)
+    if not query_review._valid_query("jq", checked) or checked["kind"].lower() != _RESOURCE:
         return None
     expr = params["jq_expr"]
     try:
@@ -63,7 +75,7 @@ def _from_params(params, call, turn):
         selection = _selection(expr)
     except (ValueError, RecursionError):
         shape = selection = None
-    return _Request(call, turn, params, shape, selection)
+    return _Request(call, turn, params, shape, selection, req if checked is not params else None)
 
 
 def _address_mode(shape):
@@ -150,13 +162,24 @@ def _decision(request, prior):
 
 
 def _reply(request, message, *, replay_mode=None):
-    _, text = turn_replay.visible_body(request.params, message, _TOOL, replay_mode=replay_mode)
-    if text is None:
-        return None
-    data = query_review._object(text)
-    category = query_review._classify("jq", request.params, data)
+    params = request.params
+    if request.compact_request is not None:
+        from triage import service_projection
+
+        # Bind the raw arguments first. A compact request is not evidence
+        # until the actual receipt confirms every absent selector as null.
+        pair = service_projection.visible_jq(request.compact_request, message, replay_mode=replay_mode)
+        if not pair or pair[0] != _issue_params(params):
+            return None
+        params, data = pair
+    else:
+        _, text = turn_replay.visible_body(params, message, _TOOL, replay_mode=replay_mode)
+        if text is None:
+            return None
+        data = query_review._object(text)
+    category = query_review._classify("jq", params, data)
     if category in ("unknown", "kind", "other_stderr") or not query_review._matches_scope(
-        "jq", request.params, data["scope"]
+        "jq", params, data["scope"]
     ):
         return None
     if data["scope"]["api_version"] != _VERSION:

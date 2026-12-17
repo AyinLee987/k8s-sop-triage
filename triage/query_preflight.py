@@ -23,6 +23,8 @@ def risk(request, issued, turn):
     if not kind:
         return None
     params = query_review._object(fn["arguments"])
+    if kind == "jq":
+        params = endpoint_retry._issue_params(params)
     if not query_review._valid_query(kind, params) or params["namespace"] != "boutique":
         return None
     if params["field_selector"] == "null":

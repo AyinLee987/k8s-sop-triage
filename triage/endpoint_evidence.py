@@ -119,6 +119,7 @@ def summarize(params, data, *, target=None):
     if target is not None and not _target_valid(target):
         raise ValueError("expected a named port, protocol and number")
     params, data = query_review._object(params), query_review._object(data)
+    params = query_review.service_scope_params(params, data)
     if (
         not query_review._valid_query("jq", params)
         or params["kind"].lower() != endpoint_retry._RESOURCE
@@ -170,9 +171,9 @@ def annotate(messages, indices, events, *, replay_mode=None):
     Called after validating the coordinate mapping. The only archive input is
     the numeric index. Never serialize the private expression or parameter map.
     """
-    from triage import endpoint_dispatch, service_projection
+    from triage import endpoint_dispatch
 
-    issued, pending, deferred = {}, {}, {}
+    issued, pending = {}, {}
     turn = 0
     for pos, msg in enumerate(messages):
         if msg["role"] == "assistant":
@@ -185,10 +186,6 @@ def annotate(messages, indices, events, *, replay_mode=None):
                 if request:
                     pending[cid] = request
                     relevant = True
-                elif req.get("function", {}).get("name") == endpoint_retry._TOOL:
-                    # A reply can confirm omitted null selectors, but cannot
-                    # retroactively qualify a request for a dispatch preview.
-                    deferred[cid] = req, index, turn
             if not relevant:
                 continue
             for choice in endpoint_dispatch.plan(messages[: pos + 1], issued, replay_mode=replay_mode):
@@ -201,9 +198,5 @@ def annotate(messages, indices, events, *, replay_mode=None):
         elif msg["role"] == "tool":
             cid = msg["tool_call_id"]
             request = pending.pop(cid, None)
-            if held := deferred.pop(cid, None):
-                req, index, sent = held
-                if pair := service_projection.visible_jq(req, msg):
-                    request = endpoint_retry._from_params(pair[0], index, sent)
             if request and (facts := _reply_fields(request, msg, turn + 1, replay_mode)):
                 events[request.call - 1]["endpoint_reply"] = facts
