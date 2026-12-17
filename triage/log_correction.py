@@ -58,6 +58,32 @@ class LogCorrection(decision_observer.DecisionObserver):
         self._enabled = self._batch or (type(policy) is str and policy == "quote_log")
         self.adopted = None
         self.evidence = None
+        self._warned_turn = None
+
+    def before_completion(self, history, *, compacted):
+        """One detached advisory after the full batch, before the next model call.
+
+        No message is sent or edited. A host can present the advice separately
+        from canonical messages, which must remain intact for response checks.
+        """
+        try:
+            if (
+                compacted is not False
+                or not self.active
+                or self._pending is not None
+                or not self.adopted
+                or self.observed <= self.adopted["turn"]
+                or self.observed == self._warned_turn
+                or not self._continuous(history)
+            ):
+                return None
+            note = log_recheck.completed_gap(history, source=self.adopted["issued"])
+            if not note or note["last"][0]["turn"] != self.observed:
+                return None
+            self._warned_turn = self.observed
+            return note
+        except Exception:  # noqa: BLE001 - never expose or interrupt a private investigation
+            return None
 
     def _observe(self, history, message):
         super()._observe(history, message)

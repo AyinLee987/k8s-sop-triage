@@ -81,9 +81,10 @@ def _require(ok):
         raise ValueError("ambiguous pending batch")
 
 
-def _inventory(messages):
+def _inventory(messages, *, complete=False):
     # The coach accepts late replies. Here a pending batch must follow completed ones.
-    _require(isinstance(messages, (list, tuple)) and messages and messages[-1].get("role") == "assistant")
+    final_role = "tool" if complete else "assistant"
+    _require(isinstance(messages, (list, tuple)) and messages and messages[-1].get("role") == final_role)
     tool_coach._arrivals(messages)
     issued, pending = {}, {}
     turn = 0
@@ -111,6 +112,8 @@ def _inventory(messages):
                 _require(part.get("data") in (None, "") and part.get("images") in (None, []))
             issued[req["id"]] = len(issued) + 1
             pending[req["id"]] = req
+    if complete:
+        _require(not pending)
     return turn, issued
 
 

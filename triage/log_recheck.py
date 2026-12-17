@@ -57,22 +57,32 @@ def _note(source, pending, last):
     advice = []
     if len(last) > 1:
         advice.append("同批有多次日志复查，请按发出编号分别核实。回包顺序不能确定取值先后。")
-    if any(item["state"] in ("empty", "nonempty") for item in last):
-        advice.append("本轮有独立日志页。展示行数不能证明覆盖了所有时间和容器。")
-    if any(item["state"] in ("repeat_text", "unverified") for item in last):
-        advice.append("部分或全部复查缺少可核实的新日志页。不能沿用先前结果或仅凭提示判断后端是否执行。")
+
+    def labels(states):
+        return "、".join(f"#{item['issued']}" for item in last if item["state"] in states)
+
+    if pages := labels(("empty", "nonempty")):
+        advice.append(
+            f"第 {last[0]['turn']} 轮请求 {pages} 有独立日志页。展示行数不能证明覆盖了所有时间和容器。"
+        )
+    if gaps := labels(("repeat_text", "unverified")):
+        advice.append(
+            f"第 {last[0]['turn']} 轮请求 {gaps} 缺少可核实的新日志页。"
+            "若判断依赖这次复查，请注明尚未核实。不能沿用旧页或仅凭提示判断后端是否执行。"
+            "无需为消除提示而改参或重发。"
+        )
     if pending:
-        advice.append("待发日志请求与先前修正的请求等价，可能触发去重。请单独核对本次回包。")
+        requests = "、".join(f"#{number}" for number in pending)
+        advice.append(f"待发日志请求 {requests} 与先前修正的请求等价，可能触发去重。请单独核对本次回包。")
     return {"source": source, "pending": pending, "last": last, "advice": advice}
 
 
-def review(messages, *, source):
-    """Use the host's one-based issue number, never infer that a repair was adopted."""
+def _review(messages, source, *, complete):
     try:
         if type(source) is not int or source < 1:
             return None
-        _, issued = dispatch_review._inventory(messages)
-        arrivals = tool_coach._arrivals(messages[:-1], latest_only=False)
+        turn, issued = dispatch_review._inventory(messages, complete=complete)
+        arrivals = tool_coach._arrivals(messages if complete else messages[:-1], latest_only=False)
         ((pos, original, _),) = [entry for entry in arrivals if entry[0]["issued"] == source]
         fn = original["function"]
         params = query_review._object(fn["arguments"])
@@ -89,6 +99,21 @@ def review(messages, *, source):
         def observe(row, reply):
             return _observation(row, reply, params)
 
-        return _note(source, *field_recheck._later(messages, issued, arrivals, pos, same, observe))
+        pending, last = field_recheck._later(messages, issued, arrivals, pos, same, observe)
+        if complete and not any(
+            row["turn"] == turn and row["state"] in ("repeat_text", "unverified") for row in last
+        ):
+            return None
+        return _note(source, pending, last)
     except dispatch_review._INVALID:
         return None
+
+
+def review(messages, *, source):
+    """Use the host's one-based issue number, never infer that a repair was adopted."""
+    return _review(messages, source, complete=False)
+
+
+def completed_gap(history, *, source):
+    """Only a just-completed batch with at least one unverifiable equivalent reply."""
+    return _review(history, source, complete=True)
