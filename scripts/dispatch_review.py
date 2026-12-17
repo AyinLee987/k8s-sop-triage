@@ -141,6 +141,7 @@ def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     inputs = cli.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--stdin", action="store_true", help="read one UTF-8 JSON array of visible messages")
+    inputs.add_argument("--jsonl", action="store_true", help="read and flush one full pending prefix per line")
     inputs.add_argument("--run", metavar="FL04-r3", help="one learning run ID")
     inputs.add_argument("--learn", action="store_true", help="the complete FL learning cohort")
     cli.add_argument("--turn", type=int, help="one assistant decision, starting at 1 (single input only)")
@@ -166,6 +167,14 @@ def main(argv=None):
     args = cli.parse_args(argv)
     display = render
     try:
+        if args.jsonl:
+            _require(
+                args.turn is None and not args.static_checks and not args.compare_replies
+                and not args.cart_claim and args.cart_check is None
+            )
+            from scripts import decision_stream
+
+            return decision_stream.serve(sys.stdin.buffer, sys.stdout.buffer, limit=_LIMIT)
         if args.cart_claim or args.cart_check is not None:
             from scripts import cart_claim_review
 
