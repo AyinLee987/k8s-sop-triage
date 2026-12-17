@@ -73,9 +73,14 @@ def _compile(source, enabled):
     tree = ast.parse(overlay.checked(source, enabled=enabled))
     (merge,) = [v for v in tree.body if getattr(v, "name", None) == "_merge_choices"]
     (cls,) = [v for v in tree.body if getattr(v, "name", None) == "ToolCallingLLM"]
-    parts = {"_call_stream", "find_assistant_tool_call_request"}
+    parts = {
+        "_call_stream",
+        "find_assistant_tool_call_request",
+        "_execute_tool_decisions",
+        "_resolve_orphaned_tool_calls",
+    }
     methods = [v for v in cls.body if getattr(v, "name", None) in parts]
-    _require(len(methods) == 2)
+    _require(len(methods) == len(parts))
     module = ast.Module(body=[merge, *methods], type_ignores=[])
     keys = {n.id for n in ast.walk(module) if isinstance(n, ast.Name) and n.id.startswith("ATTR_GEN_AI_")}
     return compile(module, overlay._FILE, "exec"), keys
@@ -132,7 +137,8 @@ def _log_call():
 
 
 class _Exchange:
-    def __init__(self, original, expected, arm, reverse):
+    def __init__(self, original, expected, arm, reverse, *, split=True):
+        self.split = split
         self.arm = arm
         self.expected = expected
         self.original = original
@@ -157,7 +163,13 @@ class _Exchange:
             _require(self.arm != "approval" and len(messages) == 5)
             _require(holmes_io._same_json(messages[2], self.expected))
         batch = (_log_call(), self.original, {"role": "assistant", "content": "done"})[turn]
-        response = _response(batch, turn == 1, other_choice=turn == 1 and self.arm == "other_choice")
+        response = _response(
+            batch, turn == 1 and self.split, other_choice=turn == 1 and self.arm == "other_choice"
+        )
+        if turn == 1:
+            _require(len(response.choices) == 1 + int(self.split))
+            calls = [call.model_dump() for c in response.choices for call in c.message.tool_calls]
+            _require(holmes_io._same_json(calls, self.original["tool_calls"]))
         self.completions.append(response)
         return response
 
@@ -273,6 +285,7 @@ def _verify(session, terminal, exchange, calls, original, expected, mode):
         _require(len(exchange.history) == 4 and exchange.history[3]["tool_call_id"] == "service")
     else:
         _require(not exchange.issuer and len(exchange.history) == 6 and terminal.data["content"] == "done")
+        _require(holmes_io._same_json(terminal.data["tool_calls"], exchange.results))
     _require(holmes_io._same_json(visible, expected))
     receipts = {r["tool_call_id"]: r for r in exchange.results}
     for reply in exchange.history[3 : 4 if pause else 5]:
@@ -296,7 +309,9 @@ def _verify(session, terminal, exchange, calls, original, expected, mode):
     return counts
 
 
-def _exercise(programs, session, logs, lines, mode, wrapped, reverse, arm):
+def _exercise(
+    programs, session, logs, lines, mode, wrapped, reverse, arm, *, split=True, swap=False, resume=None
+):
     api = session.api
     name = session.name
     ready = arm in ("target", "approval")
@@ -305,7 +320,10 @@ def _exercise(programs, session, logs, lines, mode, wrapped, reverse, arm):
     if arm == "metadata":
         original["tool_calls"][0]["provider_specific_fields"] = {"signature": "fixture"}
     expected = study._batch(name, wrapped, True, target=target) if ready else deepcopy(original)
-    exchange = _Exchange(original, expected, arm, reverse)
+    if swap:
+        original["tool_calls"].reverse()
+        expected["tool_calls"].reverse()
+    exchange = _Exchange(original, expected, arm, reverse, split=split)
     fixture, objects = study._world(name, mode, 3)
     backend, calls = study._backend(session, fixture, objects, wrapped, ready, target)
     executor = api.invoke.__self__.tool_executor
@@ -325,8 +343,12 @@ def _exercise(programs, session, logs, lines, mode, wrapped, reverse, arm):
         patch.object(executor, "get_tool_by_name", lambda name, **kw: tools[name]),
     ):
         terminal = exchange.drive(programs, api)
+        counts = _verify(session, terminal, exchange, calls, original, expected, mode)
+        if resume is not None:
+            _require(arm == "approval")
+            resume(exchange, calls)
     _require(received == [1] and not api.counts.errors and not api.counts.backend_calls)
-    return _verify(session, terminal, exchange, calls, original, expected, mode)
+    return counts
 
 
 def _construction():
@@ -349,7 +371,7 @@ def _construction():
     return counts
 
 
-def reproduce(source, logs_source, jq):
+def reproduce(source, logs_source, jq, *, resume=False):
     _require(all(version(k) == v for k, v in _VERSIONS.items()))
     _require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
     template = study.window.controls.queries._templates(source)["jq"]
@@ -357,12 +379,20 @@ def reproduce(source, logs_source, jq):
     logs = study.caller.cart.logs_trial.pinned._load(logs_source)
     programs = {flag: _compile(source, flag) for flag in (False, True)}
     totals = {arm: Counter() for arm in _MIX}
+    if resume:
+        from scripts import cart_stream_resume
+
+        models = cart_stream_resume._models(source)
+        groups = {}
     with study.window.controls.table._sandbox(jq, query_tools=True) as folder:
         for case in study._CASES:
             lines = study.caller.cart.logs_trial.retained._parse(
                 logs, study.caller.cart._wire(case), study.caller.cart.pages._POD
             )
             session = Box(api=api, folder=folder, template=template, name=study.caller._EXPECTED[case])
+            if resume:
+                cart_stream_resume.compare(programs, session, logs, lines, models, groups)
+                continue
             for mode in ("aligned", "slice_port"):
                 for wrapped in (False, True):
                     for reverse in (False, True):
@@ -370,6 +400,13 @@ def reproduce(source, logs_source, jq):
                             totals[arm].update(
                                 _exercise(programs, session, logs, lines, mode, wrapped, reverse, arm)
                             )
+    if resume:
+        return {
+            "holmes_ref": log_precision.SHA,
+            "dependencies": _VERSIONS,
+            "model_calls": 0,
+            "layouts": cart_stream_resume.summarize(groups),
+        }
     return {
         "holmes_ref": log_precision.SHA,
         "dependencies": _VERSIONS,
@@ -383,15 +420,18 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for field in ("source", "logs-source", "jq", "out"):
         parser.add_argument("--" + field, type=Path, required=True)
+    parser.add_argument(
+        "--resume", action="store_true", help="compare layouts and three simulated continuations"
+    )
     args = parser.parse_args(argv)
     try:
         _require(not args.out.exists() and not args.out.is_symlink())
-        result = reproduce(args.source, args.logs_source, args.jq)
+        result = reproduce(args.source, args.logs_source, args.jq, resume=args.resume)
         with args.out.open("x", encoding="utf8", newline="\n") as output:
             output.write(json.dumps(result, indent=2, sort_keys=True) + "\n")
     except Exception:  # noqa: BLE001 - suppress paths and synthetic tool output
         parser.exit(2, "Could not verify cart stream controls.\n")
-    print(json.dumps(result["arms"]))
+    print(json.dumps(next(iter(result["layouts"].values())) if args.resume else result["arms"]))
 
 
 if __name__ == "__main__":
