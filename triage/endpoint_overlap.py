@@ -56,6 +56,10 @@ def _plan(expr):
 def _ports(shape, row, *, strict=False):
     if not shape.slice_key:
         return set()
+    if shape.slice_access == "guarded" and row[shape.slice_key] is None:
+        # Only the checked parent guard may return null for this array
+        # constructor. Preserve member facts without claiming a port.
+        return set()
     if shape.slice_fields:
         # Constructing an object per port always emits all projected keys.
         # Do not accept an unrelated response even for the non-port checks.
