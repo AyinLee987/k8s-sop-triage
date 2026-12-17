@@ -10,7 +10,13 @@ from __future__ import annotations
 from bisect import bisect_left
 from collections import deque
 
-from triage import clock_evidence, grading_feedback, reported_series, trajectory
+from triage import (
+    clock_evidence,
+    grading_feedback,
+    reported_series,
+    series_window,
+    trajectory,
+)
 
 _MS = 1_000_000
 TOLERANCES_US = (0, 500, 1000, 2000, 5000, 10000, 50000)
@@ -105,10 +111,11 @@ def _lists(report):
         yield f"root_causes.{i}.{source}", values
 
 
-def inspect(record):
+def inspect(record, *, window=False):
     """Review one archived response. No grades, hidden data, or command replay."""
     if (
-        type(record) is not dict
+        type(window) is not bool
+        or type(record) is not dict
         or grading_feedback.FIELDS.intersection(record)
         or record.get("record_only")
         or type(record.get("num_compactions", 0)) is not int
@@ -150,6 +157,11 @@ def inspect(record):
             {
                 "basis": key,
                 "count": len(values),
+                **(
+                    {"window": series_window._inspect(record, events, params, report, key, rows)}
+                    if window
+                    else {}
+                ),
                 "bounds": [_bounds(values, starts, charges, t) for t in TOLERANCES_US],
             }
             for key, values in lists
