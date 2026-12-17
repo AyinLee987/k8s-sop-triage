@@ -227,7 +227,7 @@ def markdown(view):
             basis = (
                 "初始监控摘要与调用 " + records
                 + f" 的前端完成记录，至第 {edit['visible_from']} 轮可见。"
-                + ("拒卡与摘要是否逐笔对应仍待核对" if edit["basis"] == "conditional_card"
+                + ("拒卡与摘要是否逐笔对应仍待核对" if edit["basis"] in ("conditional_card", "current_card")
                    else "仅凭摘要中没有 5xx，无法确定这些请求发生的时段")
             )
         elif code == "series_median":
