@@ -123,7 +123,7 @@ def _pair(programs, count, session, logs, lines, mode, split, wrapped, reverse, 
     return after
 
 
-def reproduce(source, logs_source, jq, cache_source, *, all_decisions=False):
+def reproduce(source, logs_source, jq, cache_source, *, all_decisions=False, compare=_pair):
     loop._require(all(version(k) == v for k, v in loop._VERSIONS.items()))
     loop._require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
     study = loop.study
@@ -144,7 +144,7 @@ def reproduce(source, logs_source, jq, cache_source, *, all_decisions=False):
                     for wrapped in (False, True):
                         for reverse in (False, True):
                             for pause in (False, True):
-                                counts = _pair(
+                                counts = compare(
                                     programs,
                                     count,
                                     session,

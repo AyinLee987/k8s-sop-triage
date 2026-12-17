@@ -501,3 +501,22 @@ python -B -I -S scripts/dispatch_review.py --jsonl
 选用后把连续性检查切换到所选副本。下一轮检查写入历史的实际请求、对应工具位置、请求编号、名称、回显参数、回包正文和查询范围。`adopted.receipt` 一开始为 `awaiting`。能核对时区分 `empty`、`nonempty` 和 `diagnostic`。身份或内容不足时记录 `unverified`。如果历史与实际选用的副本不一致，停止观察并保持待核对。非空回包也不保证取得排障所需的字段。
 
 24 份学习调查按假定正常结束的消息对象重建，启用严格字段策略。3 份出现首个可选副本，分别是 2 次端口、1 次地址取值。到改动点为止共检查 442 轮，包含 421 个工具批次和 21 个结束轮。原后续 30 批工具与 3 份最终回答不再使用。原历史没有执行这些副本，不能据此判定其回包或最终成绩。[30 项合成检查](../tests/test_decision_correction.py)另测原样回包、明确使用新参数的空页、非空页、工具正文错误、连续性和一次上限。
+
+## 改动后能否取得比较端口的证据
+
+按[固定离线环境](#开启观察后历史和审批是否一致)准备相同依赖和本地来源。运行[成对实验](../scripts/decision_field_controls.py)时指定新文件。
+
+~~~bash
+LITELLM_LOCAL_MODEL_COST_MAP=True HF_HUB_OFFLINE=1 AWS_EC2_METADATA_DISABLED=true \
+python3 -B -m scripts.decision_field_controls --source "$HOLMES" --logs-source "$LOGS" \
+    --cache-source "$HOLMES/holmes/core/llm.py" --jq "$JQ" --out decision-fields.json
+~~~
+
+共 96 组成对循环，沿用上面的场景矩阵，不能把两次测试的组数相加当作不同事故。对照组只观察，实验组允许采纳一次独立的字段改稿。两边第一批日志相同，第二批中 Service 的请求和回复不变。改动只补充 EndpointSlice 的端口取值。核对副本的工具编号、实际参数和下一轮收到的正文后，另用场景中预先设定的端口关系检查能否完成比较。
+
+| 合成场景 | 成对调查 | 只观察时可比较 | 采纳后可比较 | 两侧各自后端读取 |
+| --- | ---: | ---: | ---: | ---: |
+| 正常结束 | 48 | 0 | 48 | 144 |
+| 暂停审批 | 48 | 未执行 | 未执行 | 96 |
+
+正常结束时收到 48 个可核对的非空回包，端口一致和不一致各 24 个，判断均符合预设。另 48 组审批显示待执行的参数，改稿的回包状态均保持 `awaiting`。两侧模型回复固定，未向模型或集群发出请求。可比较只表示补齐了这项证据，不能推出线上根因判断的正确率。[边界测试](../tests/test_decision_field_controls.py)也覆盖回包不符、同批请求被改动以及审批时误计结果。
