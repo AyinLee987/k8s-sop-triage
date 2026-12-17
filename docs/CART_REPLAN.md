@@ -282,3 +282,13 @@ python -B scripts/cart_slice_dispatch.py --source <固定版调度器源码目�
 python -B -m scripts.cart_slice_reader --source <固定版调度器源码目录> --logs-source <固定版日志源码目录> --jq <固定版程序> --out sheets
 python -B -m scripts.cart_slice_reader_score --sheets sheets --answers answers.json --out counts.json
 ~~~
+
+## 在响应写入历史前核对连续性
+
+[CartStream](../triage/cart_stream.py) 供固定版 Holmes 的离线集成实验显式使用，常规运行保持原样。宿主在处理审批恢复或清理孤立调用前，每次新调查创建一个实例。每轮完成响应合并后，在首次写入助手消息前调用一次 `choose`。仅对已确认使用无签名函数调用的受信任客户端适用。
+
+- 只有新会话能选择备选稿。已有工具历史、审批或前端恢复、非零偏移、历史压缩、旧消息变化、工具不可用等情形保留原响应。首轮后通过上一轮待写入消息及其前缀的摘要核对实际历史，不保留原文。
+- 调用目标仍须由本次调查的同页前端错误和完成行支持。首次符合条件的切片请求只新增目标端口投影。整批携带无法识别的供应商字段时不修改。保留原模型对象，返回的副本供后续的历史写入和调度共同使用，授权仍由宿主处理。
+- 用固定上游提交的依赖锁定版本 LiteLLM 1.103.5、OpenAI Python 2.44.0、Pydantic 2.13.4 构造本地响应。两种表达式都生成了符合独立预期的消息。分别在消息、两个调用或两个函数附加供应商字段，两种表达式下的十次对照均原样返回。手写消息省略的 type 在序列化时会补为 function，必须核对实际写入的历史。没有访问模型服务。
+
+[48 个单元测试](../tests/test_cart_stream.py)不要求安装模型客户端。这里单独核对副本和原件，不验证审批能否通过，亦未测线上生效次数。
