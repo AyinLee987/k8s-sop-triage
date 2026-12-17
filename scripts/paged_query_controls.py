@@ -24,7 +24,12 @@ kubectl() {
             echo 'endpointslices discovery.k8s.io/v1 true EndpointSlice'
             ;;
         "get --raw")
-            if [[ $3 == *'&continue='* ]]; then cat second; else cat first; fi
+            if [[ $3 == *'&continue='* ]]; then
+                if [[ -f timeout ]]; then echo "synthetic read timeout" >&2; return 1; fi
+                cat second
+            else
+                cat first
+            fi
             ;;
         *) return 2 ;;
     esac
@@ -37,15 +42,18 @@ def _require(ok):
         raise ValueError("unexpected paged query control")
 
 
-def _capture(folder, template, fixed, url, pages):
+def _capture(folder, template, fixed, url, pages, *, fail_second=False):
     """Callers verify an exact built-in request before entering the isolated bash harness."""
     args = {k: v if v is not None else "" for k, v in fixed.items()}
     args['namespace if namespace is string else ""'] = args.pop("namespace")
     script = table._substitute(template, args)
     argv = ["api-resources", "--no-headers", "get", "--raw", url]
     _require(len(pages) in (1, 2))
+    _require(type(fail_second) is bool and (not fail_second or len(pages) == 2))
     with tempfile.TemporaryDirectory(dir=folder) as cwd:
         path = Path(cwd)
+        if fail_second:
+            (path / "timeout").touch(exist_ok=False)
         for i, rows in enumerate(pages):
             headers = {"continue": "next+/="} if i == 0 and len(pages) == 2 else {}
             (path / ("second" if i else "first")).write_text(

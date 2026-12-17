@@ -238,19 +238,23 @@ def reproduce(source, jq, cache_source):
     }
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+def _main(argv, run, description):
+    parser = argparse.ArgumentParser(description=description, allow_abbrev=False)
     for key in ("source", "jq", "cache-source", "out"):
         parser.add_argument("--" + key, type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         _require(not args.out.exists() and not args.out.is_symlink())
-        result = reproduce(args.source, args.jq, args.cache_source)
+        result = run(args.source, args.jq, args.cache_source)
         with args.out.open("x", encoding="utf8", newline="\n") as f:
             f.write(json.dumps(result, allow_nan=False, sort_keys=True, indent=2) + "\n")
     except Exception:  # noqa: BLE001 - keep upstream error details local
         parser.exit(2, "Could not verify the paired Service configuration outcomes.\n")
     print(json.dumps(result["per_schedule"], sort_keys=True))
+
+
+def main(argv=None):
+    _main(argv, reproduce, __doc__)
 
 
 if __name__ == "__main__":
