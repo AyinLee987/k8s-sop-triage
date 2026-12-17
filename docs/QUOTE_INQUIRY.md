@@ -187,3 +187,26 @@ python -B -m scripts.quote_explorer --source <固定调度器源码目录> --log
 python -B -S -m experiments.business.quote_sampling --out quote-sampling.json
 python -m pytest -q tests/test_quote_sampling.py
 ~~~
+
+## 逐笔全查时如何减少重复回包
+
+如果接收端已能按请求检索，另一种选择是核实全部请求，只在工具返回前合并完全相同的观察。[分组逻辑](../triage/quote_grouped.py)先校验每个请求恰好一条记录、同次关联、唯一尝试与一次到达。除请求标识外，所有字段都相同才能放进一组。每组列出它所代表的请求，不能用第一笔代表未查询的对象。缺测和实测为零分开。展开后恢复到查询顺序，同时记录工具回包中从 1 开始的组号和组内序号。
+
+[两种输出的对照](../scripts/quote_grouped_trial.py)使用相同的首屏、工具调用参数和新鲜采集。九个页面逐笔检查 162 笔。两种格式各补查九次，重复两轮。按页合计有 30 组不同的观察。
+
+| 指标 | 每笔单列 | 相同观察合并 |
+| --- | ---: | ---: |
+| 逐笔核实 | 162 | 162 |
+| 参数和可见回包总字节 | 46,653 | 15,429 |
+| 最大单次字节 | 10,963 | 3,397 |
+| 有引用的候选修正 | 21 | 21 |
+| 确认原句 | 24 | 24 |
+
+相同的 45 份报告逐一复核，除引用位置的写法外结果完全一致。以 38 笔混合页为例，日志第 3、4 行的反例在补查 #2 第 2 组第 6 笔。工具返回的组号和组内序号可以直接核对到该请求。组内重复、缺项、未知标识、重复组、归属不清等均使整批不可用。
+
+本组总字节减少 66.9%。只计算工具参数和可见正文，不计首屏。未减少接收端实际需核实的请求数。高基数状态或较长的请求标识可能降低压缩效果，不能承诺实际回包一定小于 4 KiB。工具协议仍限本机受控实验。
+
+~~~bash
+python -B -m scripts.quote_grouped_trial --source <固定调度器源码目录> --logs-source <固定日志工具源码目录> --frontend <本地固定版本目录> --repeats 2 --out quote-grouped.json
+python -m pytest -q tests/test_quote_grouped.py tests/test_quote_grouped_trial.py
+~~~

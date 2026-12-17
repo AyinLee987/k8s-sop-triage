@@ -13,6 +13,7 @@ from triage import (
     diagnosis_draft,
     holmes_io,
     quote_batch_review,
+    quote_grouped,
     quote_inquiry,
     quote_targets,
 )
@@ -96,10 +97,10 @@ def _test(view, claim):
     return (True if None not in codes else None), None
 
 
-def _observed(group, batches):
+def _observed(group, batches, grouped):
     # Each tuple comes directly from the next verified dispatch after #1.
     # Do not allow a failed or an intervening call to shift the citations.
-    if type(batches) is not tuple:
+    if type(batches) is not tuple or type(grouped) is not bool:
         raise ValueError("invalid scope")
     available = {target.request: target for target in group.targets}
     values = {}
@@ -107,6 +108,8 @@ def _observed(group, batches):
         if type(requests) is not tuple:
             raise ValueError("invalid request batch")
         selected = tuple(available.pop(req) for req in requests)
+        if grouped:
+            result, refs = quote_grouped.unpack(list(requests), result)
         if not quote_batch_review.review(selected, result):
             raise ValueError("invalid batch")
         by_id = {t.request: t for t in selected}
@@ -115,11 +118,16 @@ def _observed(group, batches):
             view = quote_inquiry.observations(target, {"all": row})
             if view is None:
                 raise ValueError("inconsistent quote observation")
-            values[target] = (view, call, pos)
+            if grouped:
+                cluster, member = refs[target.request]
+                location = f"第 {cluster} 组第 {member} 笔"
+            else:
+                location = f"第 {pos} 条"
+            values[target] = (view, call, location)
     return values
 
 
-def inspect(block, first, batches):
+def inspect(block, first, batches, *, grouped=False):
     """A counterexample needs one witness. Confirmation needs a complete census."""
     try:
         if len(first) != 2 or len(first[0]["tool_calls"]) != 1:
@@ -129,13 +137,13 @@ def inspect(block, first, batches):
         if group.issued != 1 or n < 2 or not (hit := _match(block, n)):
             return None
         i, j, claim = hit
-        values = _observed(group, batches)
+        values = _observed(group, batches, grouped)
         confirmed = refuted = 0
         replacement = None
         for target in group.targets:
             if target not in values:
                 continue
-            view, call, pos = values[target]
+            view, call, location = values[target]
             verdict, fact = _test(view, claim)
             if verdict is True:
                 confirmed += 1
@@ -144,7 +152,7 @@ def inspect(block, first, batches):
                 if replacement is None:
                     replacement = (
                         scope(n)
-                        + f"其中第 {target.error_line}、{target.completion_line} 行对应补查 #{call} 第 {pos} 条。"
+                        + f"其中第 {target.error_line}、{target.completion_line} 行对应补查 #{call} {location}。"
                         + fact
                     )
         state = "counterexample" if refuted else "confirmed" if confirmed == n else "unknown"
@@ -153,9 +161,9 @@ def inspect(block, first, batches):
         return None
 
 
-def preview(block, first, batches):
+def preview(block, first, batches, *, grouped=False):
     """Return a candidate only after finding a specific contradiction. No in-place edits."""
-    check = inspect(block, first, batches)
+    check = inspect(block, first, batches, grouped=grouped)
     if check is None or check.state != "counterexample":
         return None
     # Deepcopy retains shared sublists. Rebuild the path explicitly so
