@@ -21,7 +21,6 @@ from triage import (
 from triage import endpoint_query as jq
 
 _INVALID = (AttributeError, TypeError, ValueError, KeyError, IndexError, RecursionError, OverflowError)
-_LABEL = "kubernetes.io/service-name="
 
 
 def _mapping(name, services, cutoff):
@@ -51,12 +50,11 @@ def _mapping(name, services, cutoff):
     return selector, mapping, calls
 
 
-def _group(shape, rows, service, address, selected):
+def _group(shape, rows, service, address):
     groups = defaultdict(list)
     for row in rows:
         name = row[service]
         jq._require(isinstance(name, str) and name in service_projection._PORTS)
-        jq._require(selected is None or name == selected)
         # A returned port may be incomplete. Reject impossible projected keys,
         # contradictory aliases or malformed names before comparing tuples.
         endpoint_overlap._ports(shape, row, strict=True)
@@ -103,18 +101,12 @@ def assess(params, data, services, visible_from):
             or data["scope"]["api_version"] != endpoint_retry._VERSION
         ):
             return {"state": "unverified", "items": []}
-        selected = params["label_selector"] or ""
-        if selected:
-            jq._require(selected.startswith(_LABEL) and selected[len(_LABEL) :] in service_projection._PORTS)
         shape, filtered, service, address, _ = endpoint_overlap._member_plan(params["jq_expr"])
     except _INVALID:
         return {"state": "unsupported", "items": []}
     try:
-        rows = jq._rows(shape, data)
-        jq._require(filtered or len(rows) == data["total_items_processed"])
-        if shape.port_key:
-            jq._empty_ports(shape, rows)
-        groups = _group(shape, rows, service, address, selected[len(_LABEL) :] or None)
+        rows = endpoint_overlap._member_rows(params, data, shape, filtered, service)
+        groups = _group(shape, rows, service, address)
         items = [_item(name, shape, groups[name], services, visible_from) for name in sorted(groups)]
         return {"state": "checked", "items": items}
     except _INVALID:

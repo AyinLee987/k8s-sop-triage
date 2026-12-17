@@ -14,7 +14,7 @@ from itertools import combinations
 
 from triage import endpoint_evidence as evidence
 from triage import endpoint_query as jq
-from triage import endpoint_retry, query_review, service_projection
+from triage import endpoint_retry, endpoint_scope, query_review, service_projection
 
 _LABEL = ".metadata.labels[@]"
 _TARGET = {".targetRef.name", "[.targetRef.name]"}
@@ -98,13 +98,19 @@ def _shared(sites):
     return pairs
 
 
-def _count(data, shape, filtered, service, target, address):
+def _member_rows(params, data, shape, filtered, service):
     rows = jq._rows(shape, data)
     jq._require(filtered or len(rows) == data["total_items_processed"])
+    endpoint_scope.verify(params, data["total_items_processed"], shape, rows, service)
     if shape.port_key:
         # These projections address a nonexistent nested port field.
         # Its missing value can never substitute for the slice's own port.
         jq._empty_ports(shape, rows)
+    return rows
+
+
+def _count(params, data, shape, filtered, service, target, address):
+    rows = _member_rows(params, data, shape, filtered, service)
     sites = defaultdict(lambda: defaultdict(set))
     count = 0
     for row in rows:
@@ -151,7 +157,7 @@ def assess(params, data):
     except (ValueError, RecursionError):
         return "unsupported", None
     try:
-        return "checked", _count(data, *plan)
+        return "checked", _count(params, data, *plan)
     except (ValueError, RecursionError):
         return "ambiguous", None
 

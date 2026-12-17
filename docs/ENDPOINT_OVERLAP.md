@@ -26,11 +26,22 @@ FL06 的三次调查都出现相同现象。在同一页 EndpointSlice 结果中
 4. 按固定清单比较这两个服务预期的应用。两个前端入口共用应用是正常设计，但这项检查不验证实际后端健康。预期不同也可能有部署版本、迁移或共享代理等解释。
 5. [归档复核](../scripts/endpoint_overlap_review.py)还核对消息回显、存档、时间坐标。只列出当时已可见的选择器差异。若另一侧没在同一份 Service 查询中出现，则标记为未观测。只输出白名单服务、轮次、计数和固定类别。目标名、地址和查询原文不进入摘要。
 
+## 筛选条件与回包一致吗
+
+请求与回显都写着只查配送，但切片列表里却出现了支付服务。即使两行都给出了相同的就绪地址，也不能据此报告共享目标。现在[范围核对](../triage/endpoint_scope.py)先检查整页，包括没有就绪成员的行。发生冲突时，共享目标、按服务核对端口和报价提示均不得使用这页建立关联。之前独立核实的 Service 配置仍然成立。
+
+- API 对象字段支持名称和命名空间的简单等值、不等值条件。限定同一命名空间里的一个切片名时，进入 jq 的对象数只能是一个。直接投影的切片名不能与条件或同一对象的其他别名矛盾。
+- 服务标签支持直接存在、等值和不等值条件。jq 的直接等值和或条件逐行检查。没有展示切片名时，只核对名称分支可容纳的不同对象数，不用筛选条件填补缺失的名称。
+- 对服务标签使用 test 时，仅支持字面词的选择以及可选的首尾锚点。用字符串比较，不运行存档的正则。其他标签上的谓词不能证明服务名，复杂的服务名模式不用于建立关联。
+
+[64 个对照](../tests/test_endpoint_scope_conflict.py)交叉改变筛选、返回行序、数组包装及目标服务。48 组矛盾输入中，误报共享从 48 组降为零，按服务接受端口核对的从 24 组降为零。16 组有效对照全部保留。另有[名称和混合条件检查](../tests/test_endpoint_scope.py)。24 份学习轨迹的 8 个可核对共享页、10 对服务和 134 个按页核对的服务组均未改变。这些数值只衡量给定回包能否用于后续判断。
+
 ## 复现
 
 ~~~powershell
 python -B -I -S scripts/endpoint_overlap_review.py --out overlap-rows.json
 python -B -I -S scripts/endpoint_overlap_controls.py --jq $Jq --out overlap-controls.json
+python -m pytest -q tests/test_endpoint_scope_conflict.py tests/test_endpoint_scope.py
 python -m pytest -q tests/test_endpoint_overlap.py tests/test_endpoint_overlap_guards.py tests/test_endpoint_overlap_review.py tests/test_endpoint_overlap_controls.py
 ~~~
 
