@@ -6,6 +6,7 @@ from triage import (
     cart_decision,
     cart_gap_coach,
     cart_request_review,
+    cart_retrospective,
     cart_service_check,
     holmes_io,
     query_arguments,
@@ -122,14 +123,16 @@ def inspect(raw, trace):
         if not messages or messages[-1].get("tool_calls") or not turn_replay.project(raw, trace)["available"]:
             return None
         numbers, by_id, bad_logs, bad_services = _positions(raw, messages)
-        rows = []
+        rows, notes = [], []
         for i, msg in enumerate(messages):
             if msg["role"] != "assistant" or not (plan := cart_decision.preview(messages[:i], budget=1)):
                 continue
             info = plan.summary
             if bad_logs is not None and bad_logs <= info["decision"]:
                 continue
-            sources = cart_gap_coach.advise(messages[:i])["sources"]
+            gap = cart_gap_coach.advise(messages[:i])
+            notes.append(gap)
+            sources = gap["sources"]
             row = {
                 "sources": [{"call": numbers[s["issued"]], "reason": s["reason"]} for s in sources],
                 **{k: info[k] for k in ("decision", "targets", "covered", "pending")},
@@ -141,7 +144,12 @@ def inspect(raw, trace):
             else:
                 row["comparison"] = "no_plan"
             rows.append(row)
-        return {"version": 1, "decisions": rows} if rows else None
+        if not rows:
+            return None
+        result = {"version": 1, "decisions": rows}
+        if bad_logs is None:
+            result["retrospective"] = cart_retrospective.summarize(messages, numbers, notes)
+        return result
     except _INVALID:
         return None
 
@@ -215,6 +223,7 @@ def markdown(note):
             "",
         ]
     )
+    lines.extend(cart_retrospective.markdown(note.get("retrospective")))
     return "\n".join(lines)
 
 
