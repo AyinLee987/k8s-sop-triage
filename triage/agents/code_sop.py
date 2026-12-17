@@ -96,6 +96,9 @@ class CodeSopAgent(Agent):
             diag = self._judge_diagnosis(symptom, namespace,
                                          {"耗时异常的日志": app["slow_lines"], "相关工作负载": tools.get_workload(kind.lower(), name)},
                                          tools, label="J2_slow")
+            if diag.status == "no_fault_found":
+                return AgentResult(Diagnosis("undetermined", "other", "判断与处理耗时证据不一致",
+                                             unknowns=[f"{ref} 有耗时异常的提交记录，原因尚未核实"]))
             return self._maybe_free(diag, symptom, namespace, tools, "处理耗时异常但无法归类")
 
         trace.add(type="sop_step", name="baseline_checks")

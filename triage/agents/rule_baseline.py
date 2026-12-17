@@ -14,7 +14,6 @@ UNREACHABLE = re.compile(r"ConnectionError|TimeoutError|Name or service not know
 AUTH = re.compile(r"AuthenticationError|WRONGPASS|invalid password|NOAUTH", re.IGNORECASE)
 OOM = re.compile(r"OutOfMemoryError|OOM command", re.IGNORECASE)
 TIMEOUT = re.compile(r"TimeoutError|timed? ?out", re.IGNORECASE)
-CONSUMER_EVENTS = ('"claimed"', '"committed"', '"acked"')
 
 
 def _probe_evidence(ab, ev: dict, namespace: str) -> list[str]:
@@ -134,8 +133,7 @@ class RuleBaselineAgent(Agent):
     def _baseline(self, tools, overview, app, namespace) -> Diagnosis | None:
         b = sop_steps.baseline_checks(tools, overview)
         worker_lines = next((r.get("lines", []) for ref, r in app["logs"].items() if ref.endswith("/worker")), [])
-        consuming = any(any(e in ln for e in CONSUMER_EVENTS) for ln in worker_lines)
-        if b["worker_command_differs"] and not consuming:  # 20-worker step 4.1
+        if b["worker_command_differs"] and not app["worker_consuming"]:  # 20-worker step 4.1
             return Diagnosis("root_cause_found", "wrong_command", f"worker 的启动命令不是消费者：{b['worker_command']}",
                              {"kind": "Deployment", "name": "worker", "namespace": namespace},
                              [f"command={b['worker_command']}（基线 {sop_steps.WORKER_COMMAND}）", *(worker_lines[-2:])])

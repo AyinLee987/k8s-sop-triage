@@ -2,10 +2,15 @@
 so both collect exactly the same evidence; the text-SOP arm gets the same SOP as prose."""
 from __future__ import annotations
 
+import json
+import math
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
+
+from triage import holmes_io
 
 SOP_DIR = Path(__file__).resolve().parents[2] / "sop"
 IMAGE_REASONS = {"ErrImagePull", "ImagePullBackOff", "ErrImageNeverPull", "InvalidImageName"}
@@ -385,13 +390,41 @@ def follow_dependency(tools, overview: dict | None = None) -> dict:
     return out
 
 
+@dataclass(frozen=True)
+class _WorkerEvent:
+    consuming: bool = False
+    slow: bool = False
+    timing_gap: bool = False
+
+
+def _worker_event(line: str) -> _WorkerEvent:
+    """Inspect the raw Pod line, before adding a display prefix or combining samples."""
+    if not line.lstrip().startswith("{"):
+        return _WorkerEvent()
+    try:
+        # Use decimal comparisons so rounding cannot move a sample across SLOW_MS.
+        obj = json.loads(line, object_pairs_hook=holmes_io._unique, parse_constant=holmes_io._invalid_number,
+                         parse_float=Decimal, parse_int=Decimal)
+    except (ValueError, InvalidOperation, RecursionError):
+        return _WorkerEvent(timing_gap="committed" in line or "elapsed_ms" in line)
+    # The lab emits phase. Legacy traces use event. A detail field is neither.
+    phase = obj.get("phase", obj.get("event"))
+    if "event" in obj and obj["event"] != phase:
+        return _WorkerEvent(timing_gap="committed" in (phase, obj["event"]))
+    if phase != "committed":
+        return _WorkerEvent(consuming=phase in ("claimed", "acked"))
+    if "phase" not in obj and "elapsed_ms" not in obj:
+        # Old fixtures contain activity markers with no timing measurement.
+        return _WorkerEvent(consuming=True)
+    value = obj.get("elapsed_ms")
+    if not isinstance(value, Decimal) or not value.is_finite() or not math.isfinite(value) or value < 0:
+        return _WorkerEvent(consuming=True, timing_gap=True)
+    return _WorkerEvent(consuming=True, slow=value >= SLOW_MS)
+
+
 def slow_lines(lines: list[str]) -> list[str]:
-    hits = []
-    for ln in lines:
-        m = re.search(r'"elapsed_ms"\s*:\s*([0-9.]+)', ln)
-        if m and float(m.group(1)) >= SLOW_MS and '"committed"' in ln:
-            hits.append(ln)
-    return hits
+    """Retain the original JSON lines for supported, slow worker commits."""
+    return [line for line in lines if _worker_event(line).slow]
 
 
 # Step 4: application logs when every workload looks healthy ------------------------
@@ -411,8 +444,9 @@ def collect_app_logs(tools, overview: dict) -> dict:
     per_pod = _parallel(jobs)
     results, errors, slow, dependencies = {}, {}, {}, {}
     gaps = []
+    consuming = False
     for ref, names in pods_by_workload.items():
-        merged, channel_errors, dependency = [], [], []
+        merged, channel_errors, dependency, delayed = [], [], [], []
         for name in names[:PODS_PER_WORKLOAD]:
             lines = _log_lines(per_pod[(ref, name)], name, False)
             if lines is None or not any(ln.strip() for ln in lines):
@@ -420,15 +454,24 @@ def collect_app_logs(tools, overview: dict) -> dict:
                 continue
             if skipped := per_pod[(ref, name)].get("omitted_earlier_lines"):
                 gaps.append(f"{ref} 的 Pod/{name} 有 {skipped} 行较早日志未展示")
+            timing_gap = False
             for line in lines:
                 tagged = f"[{name}] {line}"
                 merged.append(tagged)
+                if ref == "Deployment/worker":
+                    event = _worker_event(line)
+                    consuming |= event.consuming
+                    timing_gap |= event.timing_gap
+                    if event.slow:
+                        delayed.append(tagged)
                 # Tool errors and Pod names are not application log messages.
                 if has_dependency_error(line):
                     dependency.append(tagged)
                     channel_errors.append(tagged)
                 elif ERROR_PATTERN.search(line):
                     channel_errors.append(tagged)
+            if timing_gap:
+                gaps.append(f"{ref} 的 Pod/{name} 存在无法核实的处理耗时")
         results[ref] = {"pods": names[:PODS_PER_WORKLOAD], "lines": merged}
         if channel_errors:
             errors[ref] = channel_errors[-15:]
@@ -436,11 +479,10 @@ def collect_app_logs(tools, overview: dict) -> dict:
             dependencies[ref] = dependency[-15:]
             if dependency[-1] not in errors[ref]:
                 errors[ref] = [dependency[-1], *errors[ref][-14:]]
-        s_ = slow_lines(merged)
-        if s_:
-            slow[ref] = s_[-5:]
+        if delayed:
+            slow[ref] = delayed[-5:]
     return {"logs": results, "error_lines": errors, "slow_lines": slow,
-            "dependency_lines": dependencies, "log_gaps": gaps}
+            "dependency_lines": dependencies, "log_gaps": gaps, "worker_consuming": consuming}
 
 
 def _parallel(jobs: dict) -> dict:
