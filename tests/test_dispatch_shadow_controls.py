@@ -48,7 +48,8 @@ def test_only_approved_transient_annotations_may_follow_the_cached_body(damage):
 @pytest.mark.parametrize("damage", ("request", "end", "extra", "wrong", "absent", "ok"))
 @pytest.mark.parametrize("pause", (False, True))
 def test_match_the_unmodified_arm_including_intermediate_snapshots(monkeypatch, damage, pause):
-    def exercise(programs, *args, profile, keep_original, split):
+    def exercise(programs, *args, profile, keep_original, split, answer):
+        assert answer == "done"
         assert keep_original and split and args[-1] == ("approval" if pause else "held")
         active = programs[True]
         profile.emissions = 4 if pause else 5
