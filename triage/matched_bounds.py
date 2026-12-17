@@ -48,7 +48,21 @@ def _remaining(stats, n, slow, known):
     return _bands(missing, constraints) or None
 
 
-def compatible_ranks(stats):
+def _order_centers(bands, n, k, rank, fast, bounds):
+    """Reserve enough positions on each side of 180 ms for the other orders."""
+    low, high = bounds
+    for first, last, lo, hi in _centers(bands, n, k, rank):
+        if rank < k - high:
+            # At least k - high orders are fast. Their last possible slot is fast - 1.
+            last = min(last, fast - (k - high) + rank)
+        elif rank >= k - low:
+            # At least low orders are slow. Their first possible slot is fast.
+            first = max(first, fast + rank - (k - low))
+        if first <= last:
+            yield first, last, lo, hi
+
+
+def compatible_ranks(stats, bounds):
     """Check populated, versioned counters with no access to individual completions.
 
     The caller validates counts, field types, and the presence of the exact
@@ -63,14 +77,15 @@ def compatible_ranks(stats):
     if not _duration(m) or float(m) != m:
         return False
     middle = orders // 2
-    upper = list(_centers(bands, n, orders, middle))
+    fast = n - slow
+    upper = list(_order_centers(bands, n, orders, middle, fast, bounds))
     if orders % 2:
         return any(lo <= m <= hi for _, _, lo, hi in upper)
     # The two centers must occupy distinct slots. Preserve fractional
     # durations and the collector's floating point arithmetic for the mean.
     return any(
         i < j and (lo + a) / 2 <= m <= (hi + b) / 2
-        for i, _, lo, hi in _centers(bands, n, orders, middle - 1)
+        for i, _, lo, hi in _order_centers(bands, n, orders, middle - 1, fast, bounds)
         for _, j, a, b in upper
     )
 
