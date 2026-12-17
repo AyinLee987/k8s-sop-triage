@@ -18,13 +18,14 @@ class Memory(Transport):
         super().__init__(reverse)
         self.edit = edit
         self.adopt = edit
+        self.target_only = False
 
     def send(self, api, original, expected, history, backend):
         if len(history) == 1:
             calls = [_Model(**{**q, "function": _Model(**q["function"])}) for q in original["tool_calls"]]
             initial = _Model(role="assistant", tool_calls=calls)
             before = deepcopy(original)
-            result = study.dispatch_response.prepare_cart(self.messages, initial)
+            result = study.dispatch_response.prepare_cart(self.messages, initial, target_only=self.target_only)
             assert result.state == "ready"
             selected = result.message if self.edit else initial
             original = selected.model_dump(**study.dispatch_response._WIRE)
@@ -54,7 +55,7 @@ def api(monkeypatch):
                 if ",ports:.ports" in expr:
                     record["ports"] = member.get("ports")
                 row["members"].append(record)
-            if "slicePorts:" in expr:
+            if "slicePorts:" in expr and (" + (if" not in expr or '=="' + row["svc"] + '"' in expr):
                 row["slicePorts"] = obj.get("ports")
             rows.append(row)
         values = [rows] if wrapped else rows
@@ -179,7 +180,7 @@ def test_do_not_credit_a_mutated_broad_result(api, logs, wrapped, damage, monkey
 def test_no_replacement_or_uncaught_paths(monkeypatch, tmp_path, capsys):
     attempts = []
 
-    def failure(*args):
+    def failure(*args, **kw):
         attempts.append(1)
         raise ValueError("private path")
 
@@ -193,3 +194,53 @@ def test_no_replacement_or_uncaught_paths(monkeypatch, tmp_path, capsys):
     with pytest.raises(SystemExit):
         study.main(args)
     assert attempts == [1] and out.read_bytes() == b"keep"
+
+
+def test_four_way_comparison_preserves_previous_results_and_counts_each_actual_request(api, logs):
+    pools = []
+
+    def make(reverse, edit):
+        pools.append(Memory(reverse, edit))
+        return pools[-1]
+
+    report = study.experiment(api, logs, None, None, make, include_target=True)
+    totals = report["summary"]
+    assert len(pools) == totals["log_reads"] == 180
+    assert totals["dispatches"] == len(pools) + sum(len(p.costs) for p in pools) == 564
+    target = totals["arms"]["target"]
+    assert target["reads"] == 120 and target["correct"] == 48 and target["required_review"] == 12
+    assert not target.get("wrong") and not target.get("unsupported")
+    assert all(len(p.costs) == 2 for p in pools if p.target_only)
+    for offset in range(0, len(pools), 3):
+        original, all_rows, one = pools[offset : offset + 3]
+        assert one.target_only and not original.target_only and not all_rows.target_only
+        assert original.messages[:2] == one.messages[:2] == all_rows.messages[:2]
+    assert target["reply_bytes"] < totals["arms"]["edit"]["reply_bytes"]
+
+
+@pytest.mark.parametrize("case", study._CASES)
+@pytest.mark.parametrize("mode", study.caller._MODES)
+@pytest.mark.parametrize("size", study._SIZES)
+@pytest.mark.parametrize("wrapped", (True, False))
+def test_target_only_keeps_peers_without_projecting_neighbour_ports(api, logs, case, mode, size, wrapped):
+    lines = study.caller.cart.logs_trial.retained._parse(
+        logs, study.caller.cart._wire(case), study.caller.cart.pages._POD
+    )
+    pool = Memory(not wrapped, True)
+    pool.target_only = True
+    session = study.window._Session(api, None, None, pool, None)
+    _, report = study._study(session, logs, lines, mode, size, wrapped, True)
+    assert report["target"]["reads"] == 2
+    (call,) = [r for r in session.history if r["tool_call_id"] == "slice"]
+    params = call["result"]["params"]
+    data = json.loads(call["result"]["data"])
+    rows = data["results"][0] if wrapped else data["results"]
+    assert len(rows) == size
+    assert sum("slicePorts" in r for r in rows) == 1
+    assert all((r["svc"] == session.name) == ("slicePorts" in r) for r in rows)
+    assert all(len(row["members"]) == 1 for row in rows)
+    from triage import endpoint_evidence
+
+    stats = endpoint_evidence.summarize(params, data)
+    assert stats["slices_with_ports"] == 1 and stats["member_rows"] == size
+    assert stats["ready_addressed"] == size - int(mode == "unknown_ready")

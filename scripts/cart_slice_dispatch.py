@@ -39,16 +39,25 @@ def _require(ok):
         raise ValueError("unexpected cart projection control")
 
 
-def _broad(wrapped, edit):
+def _broad(wrapped, edit, *, target=None):
     nested = ",ports:.ports" if wrapped else ""
     expr = (
         '.items[] | {svc:.metadata.labels["kubernetes.io/service-name"],'
         "sliceName:.metadata.name,members:[.endpoints[]? | {addresses,ready:.conditions.ready"
         + nested
         + "}]"
-        + (_PORTS if edit else "")
+        + (_PORTS if edit and target is None else "")
         + "}"
     )
+    if target is not None:
+        _require(edit and target in {caller._EXPECTED[case] for case in _CASES})
+        expr += (
+            ' + (if .metadata.labels["kubernetes.io/service-name"]=="'
+            + target
+            + '" then {'
+            + _PORTS[1:]
+            + "} else {} end)"
+        )
     return {
         "kind": "endpointslices",
         "namespace": "boutique",
@@ -58,8 +67,8 @@ def _broad(wrapped, edit):
     }
 
 
-def _batch(name, wrapped, edit):
-    args = {"slice": _broad(wrapped, edit), "service": window.controls._fixed(name, "services")}
+def _batch(name, wrapped, edit, *, target=None):
+    args = {"slice": _broad(wrapped, edit, target=target), "service": window.controls._fixed(name, "services")}
     order = window.trial._SIDES[::-1] if wrapped else window.trial._SIDES
     calls = [
         {
@@ -85,7 +94,7 @@ def _world(name, mode, size):
     return fixture, objects
 
 
-def _expected(objects, wrapped, edit):
+def _expected(objects, wrapped, edit, *, target=None):
     rows = []
     for obj in objects:
         members = [
@@ -101,17 +110,19 @@ def _expected(objects, wrapped, edit):
             "sliceName": meta["name"],
             "members": members,
         }
-        if edit:
+        if edit and (target is None or row["svc"] == target):
             row["slicePorts"] = obj.get("ports")
         rows.append(row)
     return [rows] if wrapped else rows
 
 
 class _Pool(window._Pool):
+    target_only = False
+
     def _choose(self, initial, expected):
         if not self.messages or expected["tool_calls"][0]["id"] not in window.trial._SIDES:
             return super()._choose(initial, expected)
-        result = dispatch_response.prepare_cart(self.messages, initial)
+        result = dispatch_response.prepare_cart(self.messages, initial, target_only=self.target_only)
         _require(result.state == "ready" and len(result.positions) == 1)
         position = next(i for i, q in enumerate(expected["tool_calls"], 1) if q["id"] == "slice")
         _require(result.positions == (position,))
@@ -121,7 +132,8 @@ class _Pool(window._Pool):
 def _dispatch(session, fixture, objects, wrapped, edit):
     name = session.name
     original = _batch(name, wrapped, False)
-    expected = _batch(name, wrapped, edit)
+    target = name if getattr(session.pool, "target_only", False) else None
+    expected = _batch(name, wrapped, edit, target=target)
     calls = []
 
     def backend(label, params):
@@ -130,13 +142,15 @@ def _dispatch(session, fixture, objects, wrapped, edit):
             return window.controls._reply(
                 session.folder, session.template, name, "services", fixture["services"], params
             )
-        fixed = _broad(wrapped, edit)
+        fixed = _broad(wrapped, edit, target=target)
         _require(label == "slice" and holmes_io._same_json(params, window.controls.queries._compact(fixed)))
         text = window.controls.paged.reply(
             session.folder, session.template, fixed, _PATH, [objects], wrapped=wrapped
         )
         _require(
-            holmes_io._same_json(holmes_io.parse_object(text)["results"], _expected(objects, wrapped, edit))
+            holmes_io._same_json(
+                holmes_io.parse_object(text)["results"], _expected(objects, wrapped, edit, target=target)
+            )
         )
         return text
 
@@ -167,7 +181,8 @@ def _study(session, logs, lines, mode, size, wrapped, edit):
     incomplete = mode in ("aligned", "slice_port")
     _require(window.trial._outcome(view) == ("review" if incomplete and not edit else truth))
     if edit:
-        return prefix, {"edit": _stats(session, view, truth)}
+        arm = "target" if getattr(session.pool, "target_only", False) else "edit"
+        return prefix, {arm: _stats(session, view, truth)}
     baseline = _stats(session, view, truth)
     # Spend one more read only when the observed Service agrees with the
     # reference and explicitly ready members have no associated port.
@@ -184,9 +199,11 @@ def _study(session, logs, lines, mode, size, wrapped, edit):
     return prefix, {"original": baseline, "followup": _stats(session, view, truth)}
 
 
-def experiment(api, logs, folder, template, make_pool):
+def experiment(api, logs, folder, template, make_pool, *, include_target=False):
+    arms = (*_ARMS, "target") if include_target else _ARMS
+
     def group():
-        return {arm: Counter() for arm in _ARMS}
+        return {arm: Counter() for arm in arms}
 
     scales = {str(n): group() for n in _SIZES}
     totals = group()
@@ -197,8 +214,10 @@ def experiment(api, logs, folder, template, make_pool):
             for mode in caller._MODES:
                 for wrapped in (False, True):
                     seen = []
-                    for edit in (False, True):
+                    for strategy in ("original", "edit", "target") if include_target else ("original", "edit"):
+                        edit = strategy != "original"
                         pool = make_pool(bool(counts["cases"] % 2), edit)
+                        pool.target_only = strategy == "target"
                         session = window._Session(api, folder, template, pool, None)
                         prefix, rows = _study(session, logs, lines, mode, size, wrapped, edit)
                         _require(session.name == caller._EXPECTED[case])
@@ -207,7 +226,7 @@ def experiment(api, logs, folder, template, make_pool):
                         for arm, row in rows.items():
                             scales[str(size)][arm].update(row)
                             totals[arm].update(row)
-                    _require(holmes_io._same_json(*seen))
+                    _require(all(holmes_io._same_json(seen[0], item) for item in seen[1:]))
                     counts.update(cases=1)
     _require(not api.counts.errors and not api.counts.backend_calls)
     return {
@@ -220,7 +239,7 @@ def experiment(api, logs, folder, template, make_pool):
     }
 
 
-def reproduce(source, logs_source, jq):
+def reproduce(source, logs_source, jq, *, include_target=False):
     template = window.controls.queries._templates(source)["jq"]
     api = window.controls.coach_dispatch._dispatcher(source)
     drive = window.workers.ordered._compile(source, type(api.structured_type(status="success").status))
@@ -230,18 +249,21 @@ def reproduce(source, logs_source, jq):
         return _Pool(drive, reverse=reverse, adopt=edit, projections_only=False)
 
     with window.controls.table._sandbox(jq, query_tools=True) as folder:
-        return experiment(api, logs, folder, template, pool)
+        return experiment(api, logs, folder, template, pool, include_target=include_target)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for key in ("source", "logs-source", "jq", "out"):
         parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument(
+        "--include-target", action="store_true", help="also project ports only on selected Service rows"
+    )
     args = parser.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         parser.error("use a fresh output path")
     try:
-        result = reproduce(args.source, args.logs_source, args.jq)
+        result = reproduce(args.source, args.logs_source, args.jq, include_target=args.include_target)
         encoded = json.dumps(result, allow_nan=False, sort_keys=True, indent=2) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as f:
             f.write(encoded)
