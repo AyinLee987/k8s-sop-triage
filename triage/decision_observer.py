@@ -6,7 +6,7 @@ immediately after choose. Never use one instance across investigations.
 
 from __future__ import annotations
 
-from triage import cart_stream, decision_review, dispatch_response
+from triage import cart_stream, decision_review, dispatch_response, monitor_log_scope
 
 
 class DecisionObserver(cart_stream._StreamGuard):
@@ -19,6 +19,24 @@ class DecisionObserver(cart_stream._StreamGuard):
         self.observed = 0
         self.latest = None
         self._expected = None
+
+    def monitor_scope(self, history, *, compacted):
+        """Optional current snapshot before completion. Replace the previous display even on None."""
+        try:
+            if (
+                compacted is not False
+                or not self.active
+                or self._pending is not None
+                or not self.observed
+                or not self._continuous(history)
+            ):
+                return None
+            note = monitor_log_scope.review(history)
+            if note and note["through_turn"] == self.observed:
+                return note
+        except Exception:  # noqa: BLE001 - never interfere with a private investigation
+            return None
+        return None
 
     def inspect_choices(self, response):
         self.latest = None
