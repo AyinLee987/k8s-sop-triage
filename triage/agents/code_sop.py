@@ -16,6 +16,7 @@ import json
 from triage.agents import (
     config_drift,
     probe_check,
+    redis_auth_review,
     sop_steps,
     startup_recovery,
     worker_entry,
@@ -45,18 +46,23 @@ class CodeSopAgent(Agent):
     uses_llm = True
 
     def __init__(self, llm=None, sop_extra: str | None = None, free_tool_calls: int = 8, free_model_calls: int = 6,
-                 *, recover_startup: bool = False):
+                 *, recover_startup: bool = False, review_redis_auth: bool = False):
         super().__init__(llm, sop_extra)
         self.free_tool_calls = free_tool_calls
         self.free_model_calls = free_model_calls
         if type(recover_startup) is not bool:
             raise TypeError("recover_startup must be a boolean")
         self.recover_startup = recover_startup
+        if type(review_redis_auth) is not bool:
+            raise TypeError("review_redis_auth must be a boolean")
+        self.review_redis_auth = review_redis_auth
 
     def describe(self) -> dict:
         description = super().describe()
         if self.recover_startup:
             description["recover_startup"] = True
+        if self.review_redis_auth:
+            description["review_redis_auth"] = True
         return description
 
     def _diagnose(self, symptom: str, namespace: str, tools) -> AgentResult:
@@ -100,7 +106,9 @@ class CodeSopAgent(Agent):
                 return AgentResult(checked)
             if checked := probe_check.checked(diag, proof, namespace, workload=ab.name):
                 return AgentResult(checked)
-            return self._maybe_free(diag, symptom, namespace, tools, "分支证据不足")
+            signal = redis_auth_review.branch(ab, evidence, namespace) if self.review_redis_auth else None
+            result = self._maybe_free(diag, symptom, namespace, tools, "分支证据不足")
+            return redis_auth_review.check(result, signal, tools)
 
         app = sop_steps.collect_app_logs(tools, overview)  # step 4, parallel
         if app["error_lines"]:
@@ -124,7 +132,9 @@ class CodeSopAgent(Agent):
                     reasons.append(f"{ref} 出现依赖错误，无法确认无故障")
                 return AgentResult(Diagnosis("undetermined", "other", "判断与应用日志证据不一致",
                                              unknowns=reasons))
-            return self._maybe_free(diag, symptom, namespace, tools, "日志错误无法归类")
+            signal = redis_auth_review.application(app, ref) if self.review_redis_auth else None
+            result = self._maybe_free(diag, symptom, namespace, tools, "日志错误无法归类")
+            return redis_auth_review.check(result, signal, tools)
         if app["slow_lines"]:  # 20-worker step 4
             ref = next(iter(app["slow_lines"]))
             kind, _, name = ref.partition("/")
