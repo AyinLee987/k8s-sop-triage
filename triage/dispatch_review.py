@@ -26,15 +26,7 @@ _INVALID = (TypeError, ValueError, KeyError, IndexError, AttributeError, Overflo
 _JQ, _TABLE = "kubernetes_jq_query", "kubernetes_tabular_query"
 # A paused call already has a recorded identity and may have been shown to
 # another actor. Never treat it or its siblings as a fresh assistant batch.
-_PAUSED = frozenset(
-    {
-        "pending_frontend",
-        "pending_approval",
-        "approval_token",
-        "pending_approvals",
-        "pending_frontend_tool_calls",
-    }
-)
+_PAUSED = tool_coach._PAUSED
 _ALTERNATE = ("function_call", "custom")
 _MESSAGE_FIELDS = (*_ALTERNATE, "function", "arguments", "params", "result", "tool_call_id")
 _ENDPOINT = {

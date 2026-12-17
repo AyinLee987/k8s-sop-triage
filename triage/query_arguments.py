@@ -111,6 +111,7 @@ def _unambiguous(request, reply):
     fn = request["function"]
     return (
         request.get("arguments") is None
+        and all(part.get("content") in (None, "") for part in (request, fn))
         and fn.get("function") is None
         and reply.get("arguments") is None
         and reply.get("function") is None

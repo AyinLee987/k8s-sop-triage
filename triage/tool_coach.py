@@ -35,13 +35,19 @@ def _require(ok):
         raise ValueError("invalid message prefix")
 
 
+_PAUSED = frozenset(
+    ("pending_frontend", "pending_approval", "approval_token", "pending_approvals", "pending_frontend_tool_calls")
+)
+
+
 def _arrivals(messages, *, latest_only=True):
     """Keep old pending calls for delayed replies. Never borrow another reply's data."""
     _require(isinstance(messages, (list, tuple)))
     pending, seen, arrivals = {}, set(), []
     turn = 0
     for msg in messages:
-        _require(isinstance(msg, dict))
+        _require(isinstance(msg, dict) and _PAUSED.isdisjoint(msg))
+        _require(msg.get("function_call") is None and msg.get("custom") is None)
         role = msg["role"]
         batch = msg.get("tool_calls")
         if role == "tool":
@@ -62,6 +68,7 @@ def _arrivals(messages, *, latest_only=True):
             cid = req["id"]
             _require(isinstance(cid, str) and cid.strip() and cid not in seen)
             _require(req.get("type", "function") == "function" and isinstance(req["function"], dict))
+            _require(all(_PAUSED.isdisjoint(part) for part in (req, req["function"])))
             name = req["function"]["name"]
             _require(isinstance(name, str) and name.strip())
             seen.add(cid)
@@ -146,6 +153,8 @@ def _query(position, req, reply, replay_mode, service_evidence):
 
 
 def _one(position, req, reply, replay_mode, service_evidence):
+    if service_evidence and not query_arguments._unambiguous(req, reply):
+        return None
     if any(
         entry.get("images") not in (None, []) or entry.get("data") not in (None, "")
         for entry in (req, req["function"], reply)

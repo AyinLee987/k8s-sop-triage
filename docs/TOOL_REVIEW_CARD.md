@@ -87,7 +87,7 @@ view = tool_retry_context.plan(messages)
 | manual | 没有本地候选，人工核对诊断 |
 | wait | 相同工具和参数已出现，但对应回包尚不可见。先等待或核对该请求状态 |
 | inspect_reply | 相同请求已有回包，检查是否为空、非空、报错或无法核实 |
-| compare_previews | 同一批不同问题产生相同候选，先核对是否可共用 |
+| compare_previews | 同批候选可能重复，先核对能否共用。已核实的切片地址或端口纠错稿只差省略空选择器时也在这里提示 |
 | compare_requests | 同工具历史中有参数近似或无法可靠比较的请求，保留不确定性 |
 | check_filter | 修复表格列后整行筛选的结果可能跟着变，先核对筛选意图 |
 | inspect_fields | 同范围的其他查询已有一页包含原请求所需字段，先核对对象、值和时效 |
@@ -163,3 +163,9 @@ python -B -m pytest -q tests/test_tool_context_trial.py
 以上统计限于同工具的对照。若出现[表格越界后改用 jq 的补查](TABLE_COLUMNS.md#表格越界后换用-jq-的补查)，`container_links` 在调查层按回包去重。每条仅保留已核实提示的原编号、补查位置和普通容器的汇总。原来的 `later_calls` 和 `shared_calls` 不包含这类补查。只有当时已经看到的证据可以进入复核提示。
 
 运行 `python -B -m pytest -q tests/test_tool_outcome.py tests/test_review_queue_containers.py` 可检查合成的并发、迟到、空表、状态冲突和共享回包等情况。
+
+### 实时修正稿的边界
+
+待发请求或其函数对象若夹带正文，则不生成改稿。助手消息自己的说明文字不受影响。出现并列调用来源或等待批准的标记时，暂停本批本地建议。原始消息不会被修改。
+
+只在同批修正稿查重时把已核实的切片选择器省略与显式 null 视为相同。没有合并调用、改写候选参数或共用回包。后续请求是否逐项等于草稿，仍按实发键核对。用 `python -m pytest -q tests/test_tool_live_previews.py` 复查。

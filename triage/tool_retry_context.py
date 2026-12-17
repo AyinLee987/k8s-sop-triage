@@ -165,14 +165,22 @@ def _alternatives(summary, pages, links, with_links):
     return [{k: p[k] for k in keep} for p in pages.get(key, ()) if p["issued"] not in taken]
 
 
+def _comparison_params(advice, candidate):
+    """Only compare verified slice previews. Keep issued keys for actual retry evidence."""
+    if candidate and advice.summary["code"] in ("jq_index", "jq_iterate"):
+        return {"label_selector": None, "field_selector": None, **candidate}
+    return candidate
+
+
 def _plan(messages, items, *, with_links=False):
     turns = (m for m in messages if m["role"] == "assistant")
     requests = [(i, req) for i, m in enumerate(turns, 1) for req in m.get("tool_calls") or ()]
     replies = {m["tool_call_id"]: m for m in messages if m["role"] == "tool"}
     candidates = [_candidate(item) for item in items]
+    comparable = [_comparison_params(item[0], c) for item, c in zip(items, candidates, strict=True)]
     pages = _field_pages(messages, items)
     rows = []
-    for (advice, req, _), candidate in zip(items, candidates, strict=True):
+    for (advice, req, _), candidate, key in zip(items, candidates, comparable, strict=True):
         view = tool_review_card._entry(advice.summary, req, shapes=True)
         if candidate is None:
             rows.append({**view, "route": "manual"})
@@ -180,8 +188,8 @@ def _plan(messages, items, *, with_links=False):
         name = req["function"]["name"]
         shared = (
             sum(
-                name == other[1]["function"]["name"] and holmes_io._same_json(candidate, params)
-                for other, params in zip(items, candidates, strict=True)
+                name == other[1]["function"]["name"] and holmes_io._same_json(key, params)
+                for other, params in zip(items, comparable, strict=True)
             )
             > 1
         )
@@ -235,7 +243,7 @@ _ACTIONS = {
     "manual": "人工核对原因和查询意图，当前没有可直接复核的修正稿。",
     "wait": "已有同参数请求尚未见回包，先等回复或检查执行状态。",
     "inspect_reply": "先核对同参数请求的已有回包，非空也不保证拿到所需字段。",
-    "compare_previews": "同批有相同修正稿，先核对能否共用。",
+    "compare_previews": "同批有可能重复的修正稿，先核对能否共用。",
     "compare_requests": "已有请求近似或参数不明，先比较目标和范围。",
     "check_filter": "先按对象核对整行筛选，改列后匹配对象可能变化。",
     "check_log_filter": "先核对日志包含和排除条件，即使修好引号也可能没有结果。",
