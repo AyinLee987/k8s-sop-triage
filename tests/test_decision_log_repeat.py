@@ -83,3 +83,62 @@ def test_count_new_and_lost_hits_separately(adopt, blocked):
 def test_conflicting_counter_and_assigned_schedule_fail_the_trial(adopt, blocked, reads):
     with pytest.raises(ValueError):
         lab._measure(False, True, adopt, blocked, reads)
+
+
+@pytest.mark.parametrize("position", [1, 2])
+@pytest.mark.parametrize("omit", [False, True])
+def test_peer_and_late_are_frozen_across_the_two_schedules(position, omit):
+    params = {**_row()[0], "filter": "error"}
+    before, late = lab._requests(params, omit, False, position=position)
+    after, other = lab._requests(params, omit, True, position=position)
+    assert late == other
+    original = before["tool_calls"]
+    revised = after["tool_calls"]
+    peer = original[2 - position]
+    assert peer == revised[2 - position] and peer["id"] == "peer"
+    assert json.loads(peer["function"]["arguments"]) == {**params, "filter": "ok"}
+    assert original[position - 1]["id"] == "early"
+    fn = original[position - 1]["function"]
+    fn["arguments"] = fn["arguments"].replace(": error,", ': "error",')
+    assert before == after and json.loads(fn["arguments"]) == params
+
+
+@pytest.mark.parametrize("position", [0, -1, 3, True, 1.0])
+def test_reject_ambiguous_positions(position):
+    with pytest.raises(ValueError):
+        lab._requests(_row()[0], False, False, position=position)
+
+
+@pytest.mark.parametrize("fault", [None, "request", "visible", "late", "order", "blocked", "count"])
+def test_parallel_experiment_checks_each_pair_and_both_orders(monkeypatch, fault):
+    def exercise(_ctx, early, late, omit, adopt, *, position, reverse):
+        peer_request = {"id": "peer", "filter": "ok", "position": 3 - position}
+        peer_reply = {"shown": int(not early), "visible": "original"}
+        later_request = {"id": "late", "omit": omit}
+        blocked = adopt and not omit
+        if adopt and reverse:
+            if fault == "request":
+                peer_request["filter"] = "error"
+            if fault == "visible":
+                peer_reply["visible"] = "changed"
+            if fault == "late":
+                later_request["omit"] = not omit
+            if fault == "blocked":
+                blocked = not blocked
+        if reverse and fault == "order":
+            peer_reply["shown"] = bool(not early)
+        reads = 1 + int(adopt) + int(not blocked) - int(fault == "count")
+        return {"peer": [peer_request, peer_reply], "late": [later_request]}, blocked, reads
+
+    monkeypatch.setattr(lab, "_arm", exercise)
+    if fault:
+        with pytest.raises(ValueError):
+            lab._parallel(None)
+        return
+    counts = lab._parallel(None)
+    for key, values in counts.items():
+        assert values["cases"] == values["peer_pages"] == 32
+        assert values["requests"] == 96 and values["peer_nonempty"] == 16
+        assert values["reads"] == (64 if key == "observe" else 80)
+        assert values["blocked"] == (0 if key == "observe" else 16)
+        assert values["missed_appearance"] == values["missed_disappearance"] == (0 if key == "observe" else 4)
