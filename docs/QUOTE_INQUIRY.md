@@ -210,3 +210,17 @@ python -m pytest -q tests/test_quote_sampling.py
 python -B -m scripts.quote_grouped_trial --source <固定调度器源码目录> --logs-source <固定日志工具源码目录> --frontend <本地固定版本目录> --repeats 2 --out quote-grouped.json
 python -m pytest -q tests/test_quote_grouped.py tests/test_quote_grouped_trial.py
 ~~~
+
+## 分组后能否找对最早的反例
+
+[题面生成器](../scripts/quote_reader.py)给两名独立的 Codex 读者分发互补题面。每人单独读取一个文件，不能运行脚本、查阅其他资料或联系另一名读者。两人都看到八页，每页五句，断言次序一致。每人四页分组、四页逐笔，同一页在另一人处换一种格式。六页完整，另两页仅补查前四笔。题面给出配对前提、前端顺序、判定规则和补查正文，不附故障类型或答案。两人都按前端顺序找最早的反例，并报出它在补查中的位置。
+
+[回放评分](../scripts/quote_reader_score.py)先重建当时的题面并核对两份文件的 SHA-256，再按受控故障逐笔判分，独立遍历可见行号和组内序号。两种格式各有 16 条支持、6 条未知和 18 条需要反例。逐笔和分组各答对 40/40，引用各对 18/18。两名读者的严格得分也各为 40/40。举例来说，38 笔混合页的第二笔，在逐笔版位于第 37 行，在分组版位于第 2 组第 6 笔。
+
+这是一组小规模、有明确判据的证据阅读题。页内五句共享观察，两份答案也共享八个情景。不能将其当作 80 个独立故障，也无法据此推断模型在开放式排障时准确率提高。重跑复核的是[已有答卷](../tests/fixtures/quote_reader_answers.json)与题面，脚本不会重新调用模型。仅用于本机合成实验。
+
+~~~bash
+python -B -m scripts.quote_reader --source <固定调度器源码目录> --logs-source <固定日志工具源码目录> --frontend <本地固定版本目录> --out quote-readers
+python -B -m scripts.quote_reader_score --source <固定调度器源码目录> --logs-source <固定日志工具源码目录> --frontend <本地固定版本目录> --answers tests/fixtures/quote_reader_answers.json --out quote-reader-score.json
+python -m pytest -q tests/test_quote_reader.py
+~~~

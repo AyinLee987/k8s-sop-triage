@@ -1,0 +1,22 @@
+{
+  "A": {
+    "Q1": [["example-2", 3, 1], ["example-2", 3, 1], ["example-2", 3, 1], ["example-2", 3, 1], "?"],
+    "Q2": ["T", "T", "T", "T", "T"],
+    "Q3": ["T", "T", "T", ["example-8", 1, 1], ["example-8", 1, 1]],
+    "Q4": [["example-2", 2, 6], ["example-2", 2, 6], ["example-2", 2, 6], ["example-2", 2, 6], ["example-7", 4, 5]],
+    "Q5": ["?", "?", "?", "?", "?"],
+    "Q6": [["example-2", 7, 1], ["example-2", 7, 1], ["example-2", 7, 1], ["example-2", 7, 1], ["example-7", 2, 1]],
+    "Q7": ["T", "T", "T", ["example-38", 1, 1], ["example-38", 1, 1]],
+    "Q8": ["T", "T", "T", "T", "T"]
+  },
+  "B": {
+    "Q1": [["example-2", 3, 1], ["example-2", 3, 1], ["example-2", 3, 1], ["example-2", 3, 1], "?"],
+    "Q2": ["T", "T", "T", "T", "T"],
+    "Q3": ["T", "T", "T", ["example-8", 1, 1], ["example-8", 1, 1]],
+    "Q4": [["example-2", 37, 1], ["example-2", 37, 1], ["example-2", 37, 1], ["example-2", 37, 1], ["example-7", 32, 1]],
+    "Q5": ["?", "?", "?", "?", "?"],
+    "Q6": [["example-2", 7, 1], ["example-2", 7, 1], ["example-2", 7, 1], ["example-2", 7, 1], ["example-7", 2, 1]],
+    "Q7": ["T", "T", "T", ["example-38", 1, 1], ["example-38", 1, 1]],
+    "Q8": ["T", "T", "T", "T", "T"]
+  }
+}
