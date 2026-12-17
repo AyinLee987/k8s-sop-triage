@@ -92,3 +92,37 @@ def fields(original, data):
     except ValueError:
         pass
     return result
+
+
+def ready_check(expr, data):
+    """Check aliases at each level and verify duplicate readiness paths per member.
+
+    Returns a warning flag. A conflicting page is ineligible as a follow-up
+    even when its address projection looks valid. This does not change the
+    separate per-field accounting of other observations on partial pages.
+    """
+    from triage import endpoint_dispatch
+
+    shape = schema._projection(expr, include_lengths=True)
+    warning = endpoint_dispatch._misleading_ready(shape)
+    if shape.port_key:
+        _, _, projected = schema._port_query(shape.endpoint_fields[shape.port_key])
+        warning |= any(k.lower() == "ready" for k in projected or {})
+    fields = shape.endpoint_fields or {}
+    flags = [(k, v) for k, v in fields.items() if v in (".conditions", ".conditions.ready")]
+    if len(flags) > 1:
+        for row in schema._rows(shape, data):
+            members = row[shape.endpoint_key]
+            schema._require(isinstance(members, list))
+            for member in members:
+                schema._require(isinstance(member, dict) and member.keys() == fields.keys())
+                values = []
+                for key, path in flags:
+                    value = member[key]
+                    if path == ".conditions":
+                        schema._require(value is None or isinstance(value, dict))
+                        value = (value or {}).get("ready")
+                    schema._require(value is None or type(value) is bool)
+                    values.append(value)
+                schema._require(all(v is values[0] for v in values))
+    return warning

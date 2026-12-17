@@ -79,6 +79,32 @@ def _endpoints(raw, trace, messages, requests, replies):
     return decisions, observations, plans, responses, originals
 
 
+def _witness(targets, params, data, reply, plan, original, *, matching):
+    """Check one response without assuming that it was prompted by the error."""
+    exact = plan is not None and holmes_io._same_json(plan.params, params)
+    if exact and "slice_ports" in plan.summary["edits"]:
+        # Generated bindings are outside the ordinary projection grammar.
+        found = endpoint_binding.fields(original, data)
+        expr = original
+    elif matching:
+        found = [
+            field
+            for field, key in (("addresses", "addresses"), ("ports", "slices_with_ports"))
+            if reply.get(key)
+        ]
+        expr = params["jq_expr"]
+    else:
+        return None
+    fields = [field for field in targets if field in found]
+    if not fields:
+        return None
+    try:
+        ready = endpoint_binding.ready_check(expr, data)
+    except ValueError:
+        return None
+    return fields, ready, exact
+
+
 def _endpoint(number, decisions, observations, plans, responses, originals):
     request = decisions[number]
     targets = []
@@ -92,23 +118,14 @@ def _endpoint(number, decisions, observations, plans, responses, originals):
     plan = plans.get(number)
     for other, (params, data) in responses.items():
         decision, reply = decisions[other], observations[other]
-        exact = plan is not None and holmes_io._same_json(plan.params, params)
-        ready = decision["ready_label"]
-        if exact and "slice_ports" in plan.summary["edits"]:
-            # The generated binding is deliberately outside the ordinary
-            # request grammar. Compare the entire request and visibility here.
-            if decision["turn"] < observations[number]["visible_from"]:
-                continue
-            witnessed = endpoint_binding.fields(originals[number], data)
-            fields = [field for field in targets if field in witnessed]
-            ready = plan.summary["review_ready"]
-        elif number in decision["prior"]:
-            # Other projections need a matching decoded selector and scope.
-            fields = [field for field in targets if reply.get("slices_with_ports" if field == "ports" else field)]
-        else:
+        if decision["turn"] < observations[number]["visible_from"]:
             continue
-        if not fields:
+        evidence = _witness(
+            targets, params, data, reply, plan, originals.get(number), matching=number in decision["prior"]
+        )
+        if not evidence:
             continue
+        fields, ready, exact = evidence
         followups.append(
             {
                 "call": other,

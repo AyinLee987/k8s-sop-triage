@@ -8,7 +8,6 @@ that the objects still exist. Never union fields across replies.
 from __future__ import annotations
 
 from triage import (
-    endpoint_binding,
     endpoint_retry,
     holmes_io,
     tool_followup,
@@ -40,29 +39,24 @@ def _scope(action):
 
 
 def _pages(number, targets, inputs, source):
-    decisions, observations, plans, responses, originals = inputs
+    _, observations, plans, responses, originals = inputs
     scope = _scope(source[number])
     pages = []
     for other, (params, data) in responses.items():
         candidate = source[other]
         result = observations[other]
-        ready = decisions[other]["ready_label"]
-        # The generated port binding is not a general projection. Require
-        # the exact, complete repair including the original filters.
-        plan = plans.get(number)
-        if plan and "slice_ports" in plan.summary["edits"] and holmes_io._same_json(plan.params, params):
-            found = endpoint_binding.fields(originals[number], data)
-            ready = plan.summary["review_ready"]
-        elif candidate.shape is not None and _scope(candidate) == scope:
-            found = [
-                field
-                for field, key in (("addresses", "addresses"), ("ports", "slices_with_ports"))
-                if result.get(key)
-            ]
-        else:
-            continue
-        if fields := tuple(field for field in targets if field in found):
-            pages.append((result["visible_from"], candidate.turn, other, fields, ready))
+        evidence = tool_followup._witness(
+            targets,
+            params,
+            data,
+            result,
+            plans.get(number),
+            originals.get(number),
+            matching=candidate.shape is not None and _scope(candidate) == scope,
+        )
+        if evidence:
+            fields, ready, _ = evidence
+            pages.append((result["visible_from"], candidate.turn, other, tuple(fields), ready))
     return tuple(sorted(pages))
 
 
