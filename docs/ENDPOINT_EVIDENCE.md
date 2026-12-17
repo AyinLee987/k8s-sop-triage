@@ -236,3 +236,23 @@ python -m pytest -q tests/test_service_partial_dispatch.py
 python -B scripts/endpoint_refresh_controls.py --source <固定版调度器源码目录> --jq <固定版程序> --out refresh.json
 python -m pytest -q tests/test_endpoint_refresh_controls.py
 ~~~
+
+## 端口列表只显示一次的本地预览
+
+~~~python
+from triage import endpoint_slice_preview
+
+# 只传到本次回包为止的完整可见消息。
+for option in endpoint_slice_preview.at_decision(messages):
+    print(option.summary)
+~~~
+
+这是改变回包结构的备选稿，只在本地供复核。原参数、筛选词和别名可能敏感，`option.params` 仅在进程内查看。不要整份序列化，不要直接执行。原纠错提示、实际调用、报告和评分保持不变。
+
+- 只处理已核实的嵌套端口遍历空值报错。受支持语法内必须能把未保护的遍历唯一指向成员下的端口列表。仍需核对是否真的想查每个成员所属切片的端口。
+- 外层每个切片保留一行，原有成员字段原样保留，端口列表沿用原别名上移一层。没有投影切片名时增加 `sliceName` 读取 `.metadata.name`，在摘要里标记 `added_name`。已有父端口投影、同名冲突或移走端口后成员对象为空时不改。
+- 保留原来的命名空间、字段与标签选择器、表达式内的筛选字面量、数组包装及输出顺序。缺少端口列表和显式 null 保留为空值，显式空列表保持为空列表。同一页的成员只能和自己所在行的切片端口核对。
+- `decision=preview` 时，`first_check` 保留[先核对什么](TOOL_REVIEW_CARD.md#已有字段能否改变下一步)的建议。同批冲突、同参数或近似请求、未交齐的切片回包和无法排除的参数冲突会暂缓预览。检查带空值保护和不带保护两种写法。这里没有判断任意两个 jq 程序是否等价。
+- 24 份学习调查的 475 个决策点中，识别了两次这类遍历错误。有一次端点、地址、端口三个层次都可能触发诊断，未提供备选稿。另一次提供了带切片名的预览。没有重放请求，不能用前一节的合成节省量估算这一次的实际收益。
+
+[实现](../triage/endpoint_slice_preview.py) · [字段、回执与重试保护对照](../tests/test_endpoint_slice_preview.py)

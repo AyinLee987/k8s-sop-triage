@@ -19,6 +19,7 @@ _IP = re.compile(r"\[\.endpoints\[\]\??\.addresses\[\]\??\.ip\]")
 _ADDRESS = re.compile(r"\[\.endpoints\[\]\??\.addresses\[\]\??\]")
 _ITEM = re.compile(r"\[(?:\.ports\[\])(\??)\|(.+)\]")
 _METADATA = re.compile(r"\.metadata\.[A-Za-z_0-9]+|\.metadata\.labels\[@\]")
+_PORT_GUARD = "if(.ports==null)then(null)else"
 _PORT_FIELDS = {".port", ".protocol", ".name", ".appProtocol"}
 _END_FIELDS = {
     ".conditions",
@@ -167,7 +168,14 @@ def _projection(expr, *, include_lengths=False, target_list=False):
             _nested(shape, match[1], target_list=target_list)
         else:
             _require(not shape.slice_key)
-            shape.slice_access, shape.slice_number, shape.slice_fields = _port_query(value)
+            guarded = value.startswith(_PORT_GUARD) and value.endswith("end")
+            source = value[len(_PORT_GUARD) : -3] if guarded else value
+            shape.slice_access, shape.slice_number, shape.slice_fields = _port_query(source)
+            if guarded:
+                # Only this slice-level guard and a required traversal.
+                # Missing arrays remain null instead of silently becoming [].
+                _require(shape.slice_access == "required")
+                shape.slice_access = "guarded"
             shape.slice_key = key
     return shape
 
