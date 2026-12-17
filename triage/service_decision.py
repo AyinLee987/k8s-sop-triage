@@ -71,6 +71,33 @@ def _readiness(shape, rows, name_key, address):
     }
 
 
+def _projected_gaps(params, service, shape, filtered, rows):
+    # Only a full service-scoped projection of the same three fields can
+    # establish that the fixed read would see missing values again. Never
+    # generalize a filtered subset or silently accept malformed port tuples.
+    if (
+        filtered
+        or params["field_selector"] is not None
+        or params["label_selector"] != "kubernetes.io/service-name=" + service
+        or shape.port_key
+        or shape.slice_access != "optional"
+        or shape.slice_fields != {"name": ".name", "protocol": ".protocol", "port": ".port"}
+    ):
+        return False
+    for row in rows:
+        # _member_rows and _group already checked projected keys and arrays.
+        for port in row[shape.slice_key]:
+            name, protocol, number = port["name"], port["protocol"], port["port"]
+            if (
+                (name is not None and (type(name) is not str or not endpoint_overlap._DNS.fullmatch(name)))
+                or protocol not in (None, "TCP", "UDP", "SCTP")
+                or (number is not None and not (type(number) is int and 1 <= number <= 65535))
+                or None not in (name, protocol, number)
+            ):
+                return False
+    return True
+
+
 def _slice(pos, service, params, data):
     # A result may have been selected by a label or name absent from its
     # projection. Do not let uncheckable predicates suppress a fresh read.
@@ -103,6 +130,13 @@ def _slice(pos, service, params, data):
         return None
     if by_name:
         facts["none_ready"] = False
+    # Preserve the existing reference counts. This flag cannot be used
+    # unless the caller explicitly guarantees a stable snapshot.
+    facts["projected_gaps"] = bool(
+        ref["ready_addressed"]
+        and ref["target_unresolved"] == ref["ready_addressed"]
+        and _projected_gaps(params, service, shape, filtered, rows)
+    )
     return {**ref, **facts, "veto_only": veto_only}
 
 
@@ -180,7 +214,7 @@ def _need(mapping, ref):
     return service_requirements._need(mapping, ref)
 
 
-def _observe(messages, service, drafts, since_turn):
+def _observe(messages, service, drafts, since_turn, stable_snapshot):
     arrivals = tool_coach._arrivals(messages, latest_only=False)
     turns = (m for m in messages if m["role"] == "assistant")
     issued, earlier = {}, set()
@@ -220,7 +254,19 @@ def _observe(messages, service, drafts, since_turn):
         "unverified": [side for side in _SIDES if side in unverified],
         "pending": [side for side in _SIDES if any(issued[cid] == side for cid in waiting)],
     }
-    if summary["need"] == "review_partial":
+    if (
+        stable_snapshot
+        and summary["need"] == "slice"
+        and mapping == "verified"
+        and selector == "matches"
+        and not unverified
+        and len(arrivals) == len(_requests(messages))
+        and len(rows["slice"]) == 1
+        and ref
+        and ref["projected_gaps"]
+    ):
+        summary["need"] = "review_port_values"
+    if summary["need"] in ("review_partial", "review_port_values"):
         summary["ready_ports"] = {
             "members": ref["ready_addressed"],
             "matched": ref["target_ready"],
@@ -239,8 +285,8 @@ def _observe(messages, service, drafts, since_turn):
     return summary, issued
 
 
-def _plan(messages, service, budget, since_turn):
-    if type(budget) is not int or not 0 <= budget <= 2:
+def _plan(messages, service, budget, since_turn, stable_snapshot):
+    if type(stable_snapshot) is not bool or type(budget) is not int or not 0 <= budget <= 2:
         return None
     if since_turn is not None and (
         type(since_turn) is not int
@@ -248,7 +294,7 @@ def _plan(messages, service, budget, since_turn):
     ):
         return None
     drafts = {side: service_preview._request(service, kind) for side, kind in _SIDES.items()}
-    summary, issued = _observe(messages, service, drafts, since_turn)
+    summary, issued = _observe(messages, service, drafts, since_turn, stable_snapshot)
     already = [side for side in _SIDES if side in issued.values()]
     candidates = [side for side in _SIDES if summary["need"] in (side, "both") and side not in already]
     selected = candidates[:budget]
@@ -256,28 +302,30 @@ def _plan(messages, service, budget, since_turn):
     return Plan(summary, tuple(drafts[side] for side in selected))
 
 
-def preview(messages, service, *, budget, since_turn=None):
+def preview(messages, service, *, budget, since_turn=None, stable_snapshot=False):
     """Offer up to two fixed reads. Optionally require observations issued from this assistant turn on.
 
     The next turn is a valid boundary. Older requests still reserve their
     fixed reads, including omitted null selectors. No clock-based turn inference.
+    Opt into stable_snapshot only if the caller guarantees identical underlying
+    objects for additional reads. A service label or namespace is not such a guarantee.
     """
     try:
-        return _plan(messages, service, budget, since_turn)
+        return _plan(messages, service, budget, since_turn, stable_snapshot)
     except _INVALID:
         return None
 
 
-def link(messages, service, extra, *, budget, since_turn=None):
+def link(messages, service, extra, *, budget, since_turn=None, stable_snapshot=False):
     """Verify a prefix in issuance order, including out-of-order or pending replies.
 
     selected, deferred and already_issued refer to the original decision.
     pending includes unspent selections. Only returns for those drafts or
     identical outstanding requests may extend this comparison. Supply the
-    same since_turn as preview. Validate it against the original prefix.
+    same since_turn and stable_snapshot as preview. Validate against the original prefix.
     """
     try:
-        plan = _plan(messages, service, budget, since_turn)
+        plan = _plan(messages, service, budget, since_turn, stable_snapshot)
         if not plan or not isinstance(extra, (list, tuple)):
             return None
         if any(m["role"] != "tool" and not (m["role"] == "assistant" and m.get("tool_calls")) for m in extra):
@@ -288,7 +336,7 @@ def link(messages, service, extra, *, budget, since_turn=None):
         ):
             return None
         drafts = {side: service_preview._request(service, kind) for side, kind in _SIDES.items()}
-        result, known = _observe([*messages, *extra], service, drafts, since_turn)
+        result, known = _observe([*messages, *extra], service, drafts, since_turn, stable_snapshot)
         if any(m["role"] == "tool" and m["tool_call_id"] not in known for m in extra):
             return None
         for key in ("selected", "already_issued", "deferred"):

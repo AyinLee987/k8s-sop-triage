@@ -97,12 +97,13 @@ def _verify(messages, before, batch, receipts):
     return extra
 
 
-def run(messages, service, *, budget, dispatch_batch, since_turn=None):
+def run(messages, service, *, budget, dispatch_batch, since_turn=None, stable_snapshot=False):
     """After a complete batch, send at most one additional assistant message.
 
     dispatch_batch(batch) must append that exact message and its actual tool
     replies to messages, returning only this batch's client receipts. It is a
     trusted synchronous callback, invoked at most once. Keep the full history.
+    stable_snapshot is only for reads guaranteed to use the same immutable objects.
     On 'uncertain' stop and reconcile the dispatcher before any further action.
     'offered' counts requests handed to the callback, even if delivery failed.
     """
@@ -110,7 +111,9 @@ def run(messages, service, *, budget, dispatch_batch, since_turn=None):
         used = _closed(messages)
         before = deepcopy(messages)
         _require(holmes_io._same_json(before, messages))
-        plan = service_decision.preview(before, service, budget=budget, since_turn=since_turn)
+        plan = service_decision.preview(
+            before, service, budget=budget, since_turn=since_turn, stable_snapshot=stable_snapshot
+        )
         _require(plan and len(plan.queries) <= budget)
         if not plan.queries:
             return Check("idle", summary=plan.summary)
@@ -122,7 +125,9 @@ def run(messages, service, *, budget, dispatch_batch, since_turn=None):
     try:
         receipts = dispatch_batch(deepcopy(batch))
         extra = _verify(messages, before, batch, receipts)
-        result = service_decision.link(before, service, extra, budget=budget, since_turn=since_turn)
+        result = service_decision.link(
+            before, service, extra, budget=budget, since_turn=since_turn, stable_snapshot=stable_snapshot
+        )
         _require(result and not result["pending"])
         for side in plan.summary["selected"]:
             _require(result["evidence"][side] and result["evidence"][side][-1]["issued"] > len(used))

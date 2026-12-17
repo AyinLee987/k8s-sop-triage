@@ -29,6 +29,7 @@ _NEED = {
     "slice": "仍需核对 EndpointSlice",
     "service": "仍需核对 Service",
     "review_partial": "部分就绪成员的切片端口无法核实",
+    "review_port_values": "已读取端口字段，当前快照缺少可核实的完整值",
     "review_members": "缺少带地址且明确就绪的成员",
     "review_difference": "就绪切片端口与清单有差异",
     "review_mapping": "先复核 Service 的端口配置",
