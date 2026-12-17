@@ -152,7 +152,39 @@ def _classify(kind, params, data):
     return "nonempty" if rows else "empty"
 
 
-def _read(event, call, request, message, *, mode=None):
+def service_scope_params(params, data):
+    """Recover omitted optional selectors only when the tool also reports null.
+
+    The caller first verifies the echo with the actual request. Never infer a
+    namespace, resource, non-null selector, projection, or an object identity.
+    """
+    if not isinstance(params, dict) or not isinstance(data, dict):
+        return params
+    scope = data.get("scope")
+    expected = {"services": "v1", "endpointslices": "discovery.k8s.io/v1"}
+    resource = params.get("kind")
+    if (
+        not isinstance(scope, dict)
+        or not isinstance(resource, str)
+        or resource.lower() not in expected
+        or scope.get("api_version") != expected[resource.lower()]
+        or params.get("namespace") != "boutique"
+    ):
+        return params
+    missing = {"field_selector", "label_selector"} - params.keys()
+    if not missing or not all(key in scope and scope[key] is None for key in missing):
+        return params
+    restored = {**dict.fromkeys(missing), **params}
+    if (
+        not _valid_query("jq", restored)
+        or not _matches_scope("jq", restored, scope)
+        or not tool_evidence.parameters_match("kubernetes_jq_query", restored, params)
+    ):
+        return params
+    return restored
+
+
+def _read(event, call, request, message, *, mode=None, service_evidence=False):
     name = event["tool"]
     kind = TOOLS[name]
     params = _object(request.get("function", {}).get("arguments"))
@@ -194,6 +226,18 @@ def _read(event, call, request, message, *, mode=None):
     ):
         return row, None
     data = _object(visible)
+    if service_evidence and kind == "jq" and reply.startswith(tool_evidence._ECHO):
+        restored = service_scope_params(params, data)
+        if restored is not params:
+            from triage import query_arguments
+
+            if (
+                message.get("name") != name
+                or saved.replace("\r\n", "\n") != visible
+                or not query_arguments.receipt_consistent(call, request, message)
+            ):
+                return row, None
+            params = restored
     category = row["category"] = _classify(kind, params, data)
     if category == "unknown":
         return row, None
@@ -203,8 +247,8 @@ def _read(event, call, request, message, *, mode=None):
     return row, (params, data)
 
 
-def _linked_queries(raw, trace):
-    """Private stream for in-process checks only. Never serialize the second item."""
+def _linked_queries(raw, trace, *, service_evidence=False):
+    """Only restore selectors for evidence readers. Drafts keep the original arguments."""
     events = reviewed_events(raw, trace, {}, allow_abstain=True)
     if not events:
         return
@@ -226,13 +270,17 @@ def _linked_queries(raw, trace):
             continue
         call = raw["tool_calls"][event["call"] - 1]
         cid = call["tool_call_id"]
-        yield _read(event, call, requests[cid], replies[cid], mode=raw.get("endpoint_feedback_mode"))
+        yield _read(
+            event, call, requests[cid], replies[cid],
+            mode=raw.get("endpoint_feedback_mode"), service_evidence=service_evidence,
+        )
 
 
 def assess(raw, trace):
     """One fixed-vocabulary record per successful table/jq call, in original call coordinates."""
     observations = [
-        (row, (pair[0], pair[1]["scope"]) if pair else None) for row, pair in _linked_queries(raw, trace)
+        (row, (pair[0], pair[1]["scope"]) if pair else None)
+        for row, pair in _linked_queries(raw, trace, service_evidence=True)
     ]
     for row, keys in observations:
         if (

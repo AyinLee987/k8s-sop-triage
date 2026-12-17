@@ -143,3 +143,106 @@ def test_ambiguous_echo_rejects_whole_comparison_without_leaking_raw_data(tmp_pa
         audit.main([])
     captured = capsys.readouterr()
     assert exc.value.code == 2 and not captured.out and "private-response" not in captured.err
+
+
+def _receipt_sample():
+    raw = _sample()
+    for call in raw["tool_calls"]:
+        result = call["result"]
+        result["params"] = {k: v for k, v in result["params"].items() if v is not None}
+    return raw
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_archive_and_visible_messages_keep_the_same_scope_and_coordinates(
+    tmp_path, monkeypatch, capsys, reverse
+):
+    raw = _receipt_sample()
+    if reverse:
+        raw["tool_calls"].reverse()
+    _cohort(tmp_path, monkeypatch, raw)
+    assert audit.main(["--archive"]) == 0
+    archive = json.loads(capsys.readouterr().out)["archive"]
+    assert archive["original"] == archive["variant"]
+    assert archive["original"]["groups"] == archive["original"]["endpoint_reply"] == 1
+    assert archive["variant"]["service_reply"] == 1
+    assert (
+        archive["comparison"]["identical_service_reports"]
+        == archive["comparison"]["identical_query_reports"]
+        == 1
+    )
+    assert not any(v for key, v in archive["comparison"].items() if key.startswith("changed_"))
+
+
+def _compact_history(raw):
+    raw["messages"] = audit._variant(raw["messages"], Counter())
+    return raw
+
+
+def test_read_only_inspection_does_not_manufacture_draft_arguments():
+    raw = _compact_history(_receipt_sample())
+    trace = audit.trajectory.review(raw)
+    control = deepcopy(raw)
+    entries = list(audit.query_review._linked_queries(raw, trace))
+    assert len(entries) == 2 and all(not pair and r["category"] == "unknown" for r, pair in entries)
+    verified = audit.query_review.assess(raw, trace)
+    assert len(verified) == 2 and all(r["category"] == "nonempty" for r in verified)
+    assert raw == control
+
+
+@pytest.mark.parametrize(
+    "damage", ["overcomplete", "other", "body", "role", "image", "status", "nested_id", "metadata"]
+)
+def test_reply_only_facts_cannot_authorize_a_disputed_archive(damage):
+    raw = _compact_history(_receipt_sample())
+    call = raw["tool_calls"][1]
+    result = call["result"]
+    if damage == "overcomplete":
+        result["params"]["field_selector"] = None
+    elif damage == "other":
+        result["params"]["namespace"] = "other"
+    elif damage == "body":
+        result["data"] += " "
+    elif damage == "role":
+        result["role"] = "assistant"
+    elif damage == "image":
+        call["images"] = ["x"]
+    elif damage == "status":
+        call["status"] = "error"
+    elif damage == "nested_id":
+        result["tool_call_id"] = "wrong"
+    else:
+        call["arguments"] = {}
+    trace = audit.trajectory.review(raw)
+    rows = audit.query_review.assess(raw, trace)
+    assert all(r["category"] == "unknown" for r in rows if r["call"] == 2)
+    assert not audit.service_requirements.inspect(raw)["pages"]
+    visible = audit.turn_replay.project(raw, trace)
+    assert visible["available"] and visible["events"][1]["endpoint_reply"]
+
+
+@pytest.mark.parametrize(
+    "damage", ["api_version", "extra", "missing", "selector", "namespace", "empty", "echo"]
+)
+def test_scope_requires_explicit_nulls_and_the_issued_arguments(damage):
+    raw = _compact_history(_receipt_sample())
+    reply = raw["messages"][1]
+    result = raw["tool_calls"][1]["result"]
+    body = json.loads(result["data"])
+    scope = body["scope"]
+    if damage == "missing":
+        del scope["label_selector"]
+    elif damage == "selector":
+        scope["label_selector"] = "kubernetes.io/service-name=frontend"
+    elif damage == "empty":
+        scope["label_selector"] = ""
+    elif damage == "echo":
+        reply["content"] = reply["content"].replace("boutique", "other", 1)
+    else:
+        scope[damage] = "x"
+    reply["content"] = reply["content"].removesuffix(result["data"]) + json.dumps(body)
+    result["data"] = json.dumps(body)
+    trace = audit.trajectory.review(raw)
+    event = audit.turn_replay.project(raw, trace)["events"][1]
+    assert not {"query_facts", "endpoint_reply", "endpoint_plan", "overlap_reply"}.intersection(event)
+    assert not audit.service_requirements.inspect(raw)["pages"]

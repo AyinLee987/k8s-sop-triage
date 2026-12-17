@@ -24,6 +24,8 @@ from triage import (
     service_projection,
     service_requirements,
     tool_evidence,
+    trajectory,
+    turn_replay,
 )
 
 _SELECTORS = ("field_selector", "label_selector")
@@ -59,13 +61,49 @@ def _variant(messages, totals):
     return copied
 
 
-def _compare(raw, totals, budgets):
+def _record(raw, view, totals):
+    trace = trajectory.review(raw)
+    replay = turn_replay.project(raw, trace)
+    _require(view["state"] == "ready" and replay["available"])
+    rows = query_review.assess(raw, trace)
+    events = replay["events"]
+    totals["pages"] += len(view["pages"])
+    totals["groups"] += sum(len(p["items"]) for p in view["pages"])
+    totals["unclassified_jq"] += sum(r["kind"] == "jq" and r["category"] == "unknown" for r in rows)
+    for field in ("query_facts", "service_reply", "overlap_reply", "endpoint_reply", "endpoint_plan"):
+        totals[field] += sum(field in event for event in events)
+    return rows, events
+
+
+def _archive(raw, view, variant, stats):
+    """Only change the request text. Every tool receipt and reply remains in place."""
+    _require(holmes_io._same_json(holmes_io.history(raw), holmes_io.evidence_history(raw)))
+    changed = {**raw}
+    for key in ("messages", "conversation_history"):
+        if raw.get(key):
+            changed[key] = variant
+    other = service_requirements.inspect(changed)
+    old, before = _record(raw, view, stats["original"])
+    new, after = _record(changed, other, stats["variant"])
+    same = stats["comparison"]
+    same["identical_service_reports"] += holmes_io._same_json(view, other)
+    same["identical_query_reports"] += holmes_io._same_json(old, new)
+    for left, right in zip(before, after, strict=True):
+        same["events"] += 1
+        same["changed_plans"] += not holmes_io._same_json(left.get("endpoint_plan"), right.get("endpoint_plan"))
+        for key in ("query_facts", "service_reply", "overlap_reply", "endpoint_reply"):
+            same["changed_" + key] += not holmes_io._same_json(left.get(key), right.get(key))
+
+
+def _compare(raw, totals, budgets, archive=None):
     view = service_requirements.inspect(raw)
     _require(view["state"] == "ready")
     messages = holmes_io.evidence_history(raw)
     cuts = [i for i, msg in enumerate(messages) if msg["role"] == "assistant"]
     targets = {(page["visible_from"], item["service"]) for page in view["pages"] for item in page["items"]}
     variant = _variant(messages, totals)
+    if archive is not None:
+        _archive(raw, view, variant, archive)
     totals["investigations"] += 1
     for turn, service in sorted(targets):
         _require(1 <= turn <= len(cuts))
@@ -86,21 +124,26 @@ def _compare(raw, totals, budgets):
             stats["identical"] += same and holmes_io._same_json(left.summary, right.summary)
 
 
-def audit():
+def audit(*, archive=False):
     paths = trajectory_cost.sources(trajectory_cost.DEFAULT)
     _require(tuple(p.name for p in paths) == trajectory_cost.FILES)
     totals = Counter()
     budgets = {n: Counter() for n in (0, 1, 2)}
+    stats = {k: Counter() for k in ("original", "variant", "comparison")} if archive else None
     for path in paths:
-        _compare(holmes_io.read_response(path), totals, budgets)
-    return {"version": 1, "counts": dict(totals), "budgets": {str(k): dict(v) for k, v in budgets.items()}}
+        _compare(holmes_io.read_response(path), totals, budgets, stats)
+    result = {"version": 1, "counts": dict(totals), "budgets": {str(k): dict(v) for k, v in budgets.items()}}
+    if stats is not None:
+        result["archive"] = {k: dict(v) for k, v in stats.items()}
+    return result
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.parse_args(argv)
+    parser.add_argument("--archive", action="store_true", help="Also compare evidence after the last decision")
+    args = parser.parse_args(argv)
     try:
-        result = audit()
+        result = audit(archive=args.archive)
     except Exception:  # noqa: BLE001 - no raw query, reply or private file name on errors
         parser.exit(2, "Could not verify Service selector controls.\n")
     print(json.dumps(result, sort_keys=True, allow_nan=False))

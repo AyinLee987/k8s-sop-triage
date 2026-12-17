@@ -145,7 +145,7 @@ def _pages(raw, trace, projection):
     messages = holmes_io.evidence_history(raw)
     requests = {r["id"]: r for m in messages if m["role"] == "assistant" for r in m.get("tool_calls") or ()}
     replies = {m["tool_call_id"]: m for m in messages if m["role"] == "tool"}
-    for row, pair in query_review._linked_queries(raw, trace):
+    for row, pair in query_review._linked_queries(raw, trace, service_evidence=True):
         if row["kind"] != "jq" or row["category"] != "nonempty" or not pair:
             continue
         call = raw["tool_calls"][row["call"] - 1]

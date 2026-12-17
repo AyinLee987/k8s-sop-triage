@@ -82,6 +82,8 @@ def _numbers(event, params, body, services):
     elif tool in query_review.TOOLS:
         kind = query_review.TOOLS[tool]
         data = query_review._object(body)
+        if kind == "jq":
+            params = query_review.service_scope_params(params, data)
         if query_review._valid_query(kind, params) and query_review._classify(kind, params, data) != "unknown":
             count = data["count"] if kind == "table" else data["matches_found"]
             event["query_facts"] = {"count": count, "stderr": bool(data["stderr"])}

@@ -51,7 +51,10 @@ def _request(req, call, turn):
     fn = req.get("function")
     if not isinstance(fn, dict) or fn.get("name") != _TOOL:
         return None
-    params = query_review._object(fn.get("arguments"))
+    return _from_params(query_review._object(fn.get("arguments")), call, turn)
+
+
+def _from_params(params, call, turn):
     if not query_review._valid_query("jq", params) or params["kind"].lower() != _RESOURCE:
         return None
     expr = params["jq_expr"]

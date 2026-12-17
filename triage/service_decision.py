@@ -106,33 +106,11 @@ def _slice(pos, service, params, data):
     return {**ref, **facts, "veto_only": veto_only}
 
 
-def _scope_params(params, data):
-    """Recover omitted optional selectors only when the tool also reports null.
-
-    The caller first verifies the echo with the actual request. Never infer a
-    namespace, resource, non-null selector, projection, or an object identity.
-    """
-    if not isinstance(params, dict) or not isinstance(data, dict):
-        return params
-    scope = data.get("scope")
-    if not isinstance(scope, dict):
-        return params
-    missing = {"field_selector", "label_selector"} - params.keys()
-    if not missing or not all(key in scope and scope[key] is None for key in missing):
-        return params
-    restored = {**dict.fromkeys(missing), **params}
-    if not tool_evidence.parameters_match("kubernetes_jq_query", restored, params):
-        return params
-    return restored
-
-
 def _read(service, pos, req, reply):
     try:
         pair = service_projection.visible_jq(req, reply)
         if pair:
-            # Bind the echo to the original arguments before checking scope.
-            sent, data = pair
-            params = _scope_params(sent, data)
+            params, data = pair
             kind = params["kind"].lower()
             if kind == "services":
                 for item, facts in service_projection._comparisons(params, data):

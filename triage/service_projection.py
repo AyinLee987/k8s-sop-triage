@@ -59,7 +59,7 @@ def visible_jq(req, reply):
     if state != "verified" or reply.get("status", "success") != "success":
         return None
     data = query_review._object(body)
-    return params, data
+    return query_review.service_scope_params(params, data), data
 
 
 def expected_app(name):
