@@ -75,3 +75,21 @@ def test_strict_basis_and_digests_do_not_allow_post_hoc_edits():
     assert guess["bad_citations"] == 1 and guess["full_supported"] == guess["supported_decisions"] == 0
     with pytest.raises(ValueError):
         score.collect({"A": {"B01": ["U", []]}, "B": {}, "C": {}})
+
+
+def test_first_reader_submissions_against_the_unmodified_rubric():
+    from pathlib import Path
+
+    saved = Path(__file__).resolve().parent / "fixtures" / "service_reader_answers.json"
+    result = score.collect(score.holmes_io.parse_object(saved.read_bytes().decode()))
+    assert result["response_sha256"] == "c140880a12a27e8860193aa1624fb7afa692bd39303cd826db1bda9d70cf7e7f"
+    outcomes = [result["totals"][arm] for arm in pack._ARMS]
+    assert [x["full_supported"] for x in outcomes] == [12, 36, 33]
+    assert [x["supported_decisions"] for x in outcomes] == [6, 18, 18]
+    assert [x["uncertain"] for x in outcomes] == [30, 6, 9]
+    assert [x["conflicts"] for x in outcomes] == [0, 3, 0]
+    assert [x["page_bytes"] for x in outcomes] == [15630, 19512, 15126]
+    for reader in result["by_book"].values():
+        assert all(
+            row["cases"] == row["exact"] == 12 and row["unsupported_decisions"] == 0 for row in reader.values()
+        )
