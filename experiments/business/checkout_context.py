@@ -27,6 +27,7 @@ _METHODS = (
 _OLD = "pb.NewCurrencyServiceClient(cs.currencySvcConn).Convert(context.TODO(),"
 _NEW = "pb.NewCurrencyServiceClient(cs.currencySvcConn).Convert(ctx,"
 _PROBES = {
+    "TestCheckoutGap": ("CHECKOUT_GAP ", ("checkout_gap_test.go",)),
     "TestOrderContext": ("ORDER_CONTEXT ", ()),
     "TestCheckoutLineage": ("ORDER_OVERLAP ", ("checkout_overlap_test.go",)),
     "TestCheckoutOverlap": ("ORDER_OVERLAP ", ("checkout_overlap_test.go",)),
