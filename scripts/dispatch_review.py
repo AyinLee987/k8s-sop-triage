@@ -49,7 +49,11 @@ def _inputs(args):
         record = holmes_io.read_response(path)
         _require(not grading_feedback.FIELDS.intersection(record))
         _require(type(record.get("num_compactions", 0)) is int and not record.get("num_compactions"))
-        yield path.stem, holmes_io.history(record)
+        messages = holmes_io.history(record)
+        if getattr(args, "answer_context", False):
+            yield path.stem, {"messages": messages, "prompt": record.get("prompt")}
+        else:
+            yield path.stem, messages
 
 
 def _decisions(messages, turn, *, static_checks=False):
@@ -140,7 +144,7 @@ def render(data):
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     inputs = cli.add_mutually_exclusive_group(required=True)
-    inputs.add_argument("--stdin", action="store_true", help="read one UTF-8 JSON array of visible messages")
+    inputs.add_argument("--stdin", action="store_true", help="read a UTF-8 array of visible messages or a prompt/messages object for --answer-context")
     inputs.add_argument("--jsonl", action="store_true", help="read and flush one full pending prefix per line")
     inputs.add_argument("--run", metavar="FL04-r3", help="one learning run ID")
     inputs.add_argument("--learn", action="store_true", help="the complete FL learning cohort")
@@ -157,6 +161,10 @@ def main(argv=None):
         help="compare the original FL checks and verified reply hints against frozen grades",
     )
     cart = cli.add_mutually_exclusive_group()
+    cart.add_argument(
+        "--answer-context", action="store_true",
+        help="locate surrounding wording for review without printing private answer text",
+    )
     cart.add_argument("--answer-scope", action="store_true", help="check a secondary cause against visible latency counts and failure records")
     cart.add_argument(
         "--cart-claim", action="store_true", help="check one pending final answer for a cart count hint"
@@ -171,12 +179,12 @@ def main(argv=None):
         if args.jsonl:
             _require(
                 args.turn is None and not args.static_checks and not args.compare_replies
-                and not args.cart_claim and args.cart_check is None and not args.answer_scope
+                and not args.cart_claim and args.cart_check is None and not args.answer_scope and not args.answer_context
             )
             from scripts import decision_stream
 
             return decision_stream.serve(sys.stdin.buffer, sys.stdout.buffer, limit=_LIMIT)
-        if args.cart_claim or args.cart_check is not None or args.answer_scope:
+        if args.cart_claim or args.cart_check is not None or args.answer_scope or args.answer_context:
             from scripts import cart_claim_review
 
             data = cart_claim_review.collect(args, _inputs(args))

@@ -6,6 +6,7 @@ from triage import (
     cart_claim,
     cart_rpc_review,
     decision_scope,
+    decision_text,
     dispatch_review,
     trajectory,
 )
@@ -50,7 +51,8 @@ def collect(args, inputs):
     _require(not args.static_checks and not args.compare_replies)
     _require(not args.learn or (args.turn is None and args.cart_check is None))
     explicit = args.cart_check is not None
-    scope = getattr(args, "answer_scope", False)
+    context = getattr(args, "answer_context", False)
+    scope = getattr(args, "answer_scope", False) or context
     _require(not scope or (not explicit and not args.cart_claim))
     if explicit:
         rpc, ordinal, *positions = args.cart_check
@@ -61,6 +63,11 @@ def collect(args, inputs):
     reviews = []
     runs = readable = supported = 0
     for label, messages in inputs:
+        if context:
+            _require(type(messages) is dict and messages.keys() == {"prompt", "messages"})
+            prompt = messages["prompt"]
+            _require(type(prompt) is str and prompt.strip())
+            messages = messages["messages"]
         prefix, pending = _select(messages, args.turn)
         runs += 1
         if explicit:
@@ -77,6 +84,9 @@ def collect(args, inputs):
             except (ValueError, RecursionError, OverflowError):
                 continue
             note = decision_scope.review(prefix, pending) if scope else cart_claim.review(prefix, pending)
+        if note and context:
+            candidate = decision_text.preview(prefix, pending, prompt=prompt)
+            note = {**note, "preview": candidate.summary if candidate else None}
         if note:
             reviews.append({"run": label, **note} if label else note)
     _require(runs > 0)
@@ -86,6 +96,8 @@ def collect(args, inputs):
         "runs": runs,
         "reviews": reviews,
     }
+    if context:
+        result.update(mode="answer_context", previews=sum(row["preview"] is not None for row in reviews))
     if not explicit:
         result.update(readable=readable, supported=supported)
     return result
@@ -105,7 +117,7 @@ def render(data):
                 ),
             ]
         )
-    if data["mode"] == "answer_scope":
+    if data["mode"] in ("answer_scope", "answer_context"):
         parts.extend(
             [
                 "# 提交前核对主诉与次要根因",
@@ -117,15 +129,76 @@ def render(data):
                 ),
             ]
         )
+    if data["mode"] == "answer_context":
+        parts.append("")
+        parts.append(
+            f"其中 {data['previews']} 份可以局部预览。只列位置，不输出答复或修订正文。"
+            "相似措辞也可能出自提问、引述或其他服务，不能据此认定整份诊断有矛盾。"
+        )
     for row in data["reviews"]:
         if parts:
             parts.append("")
-        if "run" in row and data["mode"] != "answer_scope":
+        if "run" in row and data["mode"] not in ("answer_scope", "answer_context"):
             parts.extend([row["run"], ""])
-        if data["mode"] == "answer_scope":
+        if data["mode"] in ("answer_scope", "answer_context"):
             parts.append(decision_scope.markdown(row).rstrip())
+            if data["mode"] == "answer_context":
+                parts.extend(_surroundings(row["preview"]))
             continue
         parts.append(cart_claim.markdown(row).rstrip())
         numbers = "、".join(str(n) for n in row["source"]["completion_lines"])
         parts.extend(["", f"对应完成记录在本页第 {numbers} 行。"])
     return "\n".join(parts).strip()
+
+
+_REFERENCE = {
+    "selected": "同一根因的其他字段",
+    "other_service": "指向其他服务",
+    "unnamed": "未识别服务",
+    "group": "对象涉及多个服务",
+    "same_reference": "资源引用相同，需区分机制",
+    "different_kind": "服务同名但资源类型不同",
+    "different_name": "资源名称不同",
+    "unresolved": "提到同名服务，无法核实资源身份",
+}
+
+
+def _markers(kinds):
+    names = {"zero": "零贡献", "outside": "窗口外", "no_effect": "无影响或无贡献"}
+    return "、".join(names[kind] for kind in kinds)
+
+
+def _surroundings(preview):
+    if not preview:
+        return ["", "当前材料不足以生成局部文字预览。请先核对原始问题、证据和句式。"]
+    context = preview["context"]
+    span = preview["span"]
+    lines = [
+        "",
+        "### 局部修订前后还需对照的文字",
+        "",
+        (
+            f"仅涉及 `{context['field']}`。原片段 {span['removed_bytes']} 字节，"
+            f"候选片段 {span['inserted_bytes']} 字节。位置均指向待答原文。"
+        ),
+        "",
+    ]
+    for hit in context["preamble"]:
+        lines.append(f"- 结构化报告前的正文第 {hit['line']} 行涉及{_markers(hit['markers'])}。")
+    if context["has_preamble"] and not context["preamble"]:
+        lines.append("- 结构化报告之前另有正文，未匹配到支持的措辞，仍需核对。")
+    for hit in context["items"]:
+        label = _REFERENCE[hit["reference"]]
+        path = hit["item"]
+        if not hit["markers"]:
+            lines.append(f"- `{path}` {label}。")
+        for key, kinds in hit["markers"].items():
+            where = path if key == "other" else f"{path}.{key}"
+            lines.append(f"- `{where}` {label}，涉及{_markers(kinds)}。")
+    for key, kinds in context["report"].items():
+        name = "报告其他字段" if key == "other" else f"`{key}`"
+        lines.append(f"- {name}涉及{_markers(kinds)}。")
+    if lines[-1]:
+        lines.append("")
+    lines.append("没有列出的位置仍需人工复核。这里只核对一处修订，未提交答复。")
+    return lines
