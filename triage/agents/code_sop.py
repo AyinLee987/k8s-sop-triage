@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 
+from triage import redis_source
 from triage.agents import (
     config_drift,
     probe_check,
@@ -89,7 +90,10 @@ class CodeSopAgent(Agent):
                 tools.trace.add(type="sop_step", name="follow_dependency")
                 bundle[_DEPENDENCY] = sop_steps.follow_dependency(tools, overview)
             elif sop_steps.has_dependency_error(logs):
-                bundle.update(self._dependency_bundle(tools, overview, evidence.get("workload") or {}))
+                selected = ()
+                if redis_auth_review.branch(ab, evidence, namespace) in ("api", "worker"):
+                    selected = (ab.representative["name"],)
+                bundle.update(self._dependency_bundle(tools, overview, evidence.get("workload") or {}, selected))
             proof = probe_check.evidence(ab, evidence, namespace)
             if proof:
                 # Keep the exact, short citations visible before the general evidence limit.
@@ -128,7 +132,8 @@ class CodeSopAgent(Agent):
             bundle = {"相关工作负载": workload}
             if ref in app["dependency_lines"]:
                 bundle["触发依赖检查的日志"] = app["dependency_lines"][ref][-1]
-                bundle.update(self._dependency_bundle(tools, overview, workload))
+                selected = {pod for client, pod in redis_auth_review.affected(app, overview) if client == name}
+                bundle.update(self._dependency_bundle(tools, overview, workload, selected))
             if app["log_gaps"]:
                 bundle["日志缺口"] = app["log_gaps"]
             bundle["日志中的错误"] = app["error_lines"]
@@ -212,11 +217,21 @@ class CodeSopAgent(Agent):
         return AgentResult(Diagnosis("no_fault_found", "no_fault", "按 SOP 检查未发现故障", None,
                                      ["工作负载就绪情况：" + "; ".join(checked), "各工作负载最近日志无错误"], []))
 
-    def _dependency_bundle(self, tools, overview, client_workload: dict) -> dict:
+    def _dependency_bundle(self, tools, overview, client_workload: dict, clients=()) -> dict:
         """Jump rule from 00-index / step 5: client overrides first, then the dependency (30-redis) — collected by code."""
         tools.trace.add(type="sop_step", name="follow_dependency")
-        return {"客户端是否单独覆盖了 REDIS_* 配置（00-index 跳转原则第 2 条）": sop_steps.client_redis_overrides(client_workload) or "没有覆盖",
-                _DEPENDENCY: sop_steps.follow_dependency(tools, overview)}
+        overrides = sop_steps.client_redis_overrides(client_workload)
+        result = {}
+        if clients:
+            changes = {p["name"]: p[redis_source.SOURCE_FIELD] for p in overview["pods"]
+                       if p.get("name") in clients and redis_source.SOURCE_FIELD in p}
+            if changes:
+                result["认证失败 Pod 的密码声明差异（同批概览，不能证明实际密码或轮换）"] = changes
+            if not overrides:
+                overrides = "模板中未查到直接赋值，Pod 实际使用的密码来源仍需单独核实"
+        result["客户端是否单独覆盖了 REDIS_* 配置（00-index 跳转原则第 2 条）"] = overrides or "没有覆盖"
+        result[_DEPENDENCY] = sop_steps.follow_dependency(tools, overview)
+        return result
 
     # ---- judgment points ----
     def _judge_diagnosis(self, symptom, namespace, evidence, tools, label) -> Diagnosis:

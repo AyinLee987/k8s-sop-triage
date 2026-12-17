@@ -114,7 +114,7 @@ def dependency(view, namespace):
     return None
 
 
-def application(app, overview):
+def affected(app, overview):
     # Review the bounded, validated current-container samples, not just the
     # first client selected or the last 15 error lines rendered to the model.
     for ref, expected in _CLIENT.items():
@@ -125,8 +125,11 @@ def application(app, overview):
             if sep and start.startswith("[") and start[1:] in names and _failure(raw, expected):
                 workload = ref.split("/")[1]
                 if client(overview["pods"], start[1:], workload):
-                    return workload
-    return None
+                    yield workload, start[1:]
+
+
+def application(app, overview):
+    return next((workload for workload, _ in affected(app, overview)), None)
 
 
 def check(result, signal, tools):

@@ -11,7 +11,14 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from triage import config_privacy, entrypoints, holmes_io, previous_log, redis_events
+from triage import (
+    config_privacy,
+    entrypoints,
+    holmes_io,
+    previous_log,
+    redis_events,
+    redis_source,
+)
 from triage.budget import Budget, BudgetExceeded
 from triage.config_activity import clocks
 from triage.log_time import timestamp_ns
@@ -373,6 +380,15 @@ class ReadOnlyTools:
                 out["pods"].append(summarize_pod(item))
             elif kind == "Service":
                 out["services"].append(summarize_service(item))
+        changes = redis_source.differences(data["items"], ns)
+        if changes:
+            # Do not evict a single original field or trigger short mode for optional hints.
+            richer = {**out, "pods": [
+                {**pod, redis_source.SOURCE_FIELD: changes[pod["name"]]} if pod["name"] in changes else pod
+                for pod in out["pods"]
+            ]}
+            if len(json.dumps(richer, ensure_ascii=False)) <= self.max_chars:
+                return richer
         return out
 
     def _logs(self, pod: str, previous: bool, tail: int, ns: str, timeout: float) -> dict:
