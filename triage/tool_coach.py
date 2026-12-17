@@ -153,7 +153,7 @@ def _query(position, req, reply, replay_mode, service_evidence):
 
 
 def _one(position, req, reply, replay_mode, service_evidence):
-    if service_evidence and not query_arguments._unambiguous(req, reply):
+    if service_evidence and any(part.get("content") not in (None, "") for part in (req, req["function"])):
         return None
     if any(
         entry.get("images") not in (None, []) or entry.get("data") not in (None, "")

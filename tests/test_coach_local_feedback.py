@@ -109,13 +109,18 @@ def test_one_text_body_per_claim(where, value, omit):
         )
     entry = review_queue.local_entry(raw)
     assert entry["group"] == "unverified"
-    assert not entry["hints"][0]["confirmed"] and not entry["hints"][0]["advice"]
+    replay = tool_coach_replay.review(raw)
+    if where in ("request", "function"):
+        # The conflict was visible before consulting the archive.
+        assert entry["hints"] == replay["rows"] == []
+    else:
+        assert not entry["hints"][0]["confirmed"] and not entry["hints"][0]["advice"]
+        assert replay["rows"][0]["also_localized"] is False
     assert not any(
         p.summary["call"] == 2
         for p in endpoint_repair.proposals(raw, trajectory.review(raw))
     )
     assert not tool_outcome.review(raw)["rows"]
-    assert tool_coach_replay.review(raw)["rows"][0]["also_localized"] is False
 
 
 @pytest.mark.parametrize("mode", coach_feedback.MODES)

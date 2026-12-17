@@ -13,6 +13,7 @@ from triage import (
     grading_feedback,
     holmes_io,
     log_filter_guard,
+    query_arguments,
     query_review,
     table_columns,
     table_dispatch,
@@ -99,7 +100,15 @@ def _hints(raw, replay):
             and (warning := log_filter_guard.inspect(request["function"]["arguments"]))
         ):
             hints[-1].update(action="verify", advice=log_filter_guard.describe(warning), filter_warning=warning)
-    if replay["reference_only"] or args["reference_only"] or not all(h["confirmed"] for h in hints):
+    # A competing request body can suppress an online hint altogether.
+    # It still requires review even when there is no hint to compare.
+    disputed = any(
+        not query_arguments.one_text_channel(call, requests[cid], replies[cid])
+        for call in raw.get("tool_calls", [])
+        for cid in (call["tool_call_id"],)
+        if call.get("tool_name") in query_review.TOOLS and isinstance(call.get("result"), dict)
+    )
+    if disputed or replay["reference_only"] or args["reference_only"] or not all(h["confirmed"] for h in hints):
         status = "unverified"
     elif replay["reference"] == "tool_only":
         status = "tool_only"
