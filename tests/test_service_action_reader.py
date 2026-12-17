@@ -99,3 +99,32 @@ def test_unsupported_requests_have_their_own_bucket(choice):
     pages, _, counts = experiment.follow(_choices(choice))
     assert counts["H"]["action_unsupported"] == 12 and counts["H"]["action_repeat_error"] == 0
     assert choice not in pages["V"]
+
+
+def test_first_submissions_are_fixed_and_each_finding_refers_to_its_own_choice():
+    from pathlib import Path
+
+    responses = json.loads((Path(__file__).parent / "fixtures" / "service_action_answers.json").read_bytes())
+    result = experiment.collect(responses)
+    assert result["response_sha256"] == "14ce4a8e7f64966e1e520a149b8d429e89275f9b967fb9539391464f22e2b90f"
+    assert result["round_two"] == {
+        "books": {
+            "H": "9d95ace1b9b7c032f6eba57519690745a50e011dedc6049f82c8ba51ad71fe04",
+            "V": "844219b865afa4f7b6a396c7399015657b9797f96b2d1dd7013d62397f22750f",
+        },
+        "reference_sha256": "9bf9b2b6a054a43b25d43779bffbc238ed87512a66de855bf1b8533237f74c1a",
+        "scenarios": 12,
+        "version": 1,
+    }
+    for book, counts in result["totals"].items():
+        assert counts["requests"] == counts["needed"] == counts["usable"] == 9
+        assert counts["unneeded"] == counts["drafts"] == counts["draft_gain"] == 0
+        assert counts["action_stop"] == 3 and counts["reply_bytes"] == {"H": 1886, "V": 1826}[book]
+        marks = counts["findings"]
+        assert marks["full_supported"] == marks["exact"] == 12
+        assert marks["supported_decisions"] == 7 and marks["unsupported_decisions"] == 0
+        assert marks["conflicts"] == marks["partial"] == 2 and marks["ready_unknown"] == 1
+    responses["choices"]["H"]["k01"] = "stop"
+    changed = experiment.collect(responses)["totals"]
+    assert changed["H"]["findings"]["full_supported"] == 11
+    assert changed["V"] == result["totals"]["V"]

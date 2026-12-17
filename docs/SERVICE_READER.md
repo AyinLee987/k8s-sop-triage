@@ -84,3 +84,23 @@ python -I -B -S tests/service_action_reader.py --out <首轮新目录>
 Get-Content -Raw <两份选择.json> | python -I -B -S tests/service_action_reader.py --follow --out <次轮新目录>
 Get-Content -Raw <选择和结论.json> | python -I -B -S tests/service_action_reader.py --score
 ~~~
+
+## 第三轮结果
+
+在提交 `5bd8da73` 固定题册、模拟回包和评分程序后，两名独立 Codex 读者各交一次选择。冻结两份选择后，各自继续原会话并仅阅读自己所选的回包。[原始选择和结论](../tests/fixtures/service_action_answers.json)均以第一次提交计分。
+
+| 每组同样的 12 个场景 | H 无提示 | V 有提示 |
+| --- | ---: | ---: |
+| 无需再查且及时停止 | 3/3 | 3/3 |
+| 自己取齐所需字段 | 9/9 | 9/9 |
+| 重复原错误 | 0 | 0 |
+| 可由草稿额外补救 | 0 | 0 |
+| 符合完整配置且依据正确 | 12/12 | 12/12 |
+| 可直接判断配置 | 7 | 7 |
+| 后续查询的模拟回包正文字节 | 1,886 | 1,826 |
+
+每组有两题识别冲突、两题识别缺项、一题确认没有明确就绪成员。两人都自行修正了地址访问、端口层级或缺失的就绪字段。V 使用较短的地址别名使模拟正文少了 60 字节，未计提示和请求开销。本组看不到提示或自动改写带来的判断增益。题目约束较强，同一份材料里可以复用解法。不能据此预测较小模型、不同故障类型或线上工具循环的表现。
+
+~~~powershell
+Get-Content -Raw -LiteralPath tests/fixtures/service_action_answers.json | python -I -B -S tests/service_action_reader.py --score
+~~~
