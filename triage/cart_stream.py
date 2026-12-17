@@ -9,34 +9,84 @@ from __future__ import annotations
 import json
 from hashlib import sha256
 
-from triage import dispatch_response, dispatch_review
+from triage import dispatch_response, dispatch_review, holmes_io
 
 
 def _digest(messages):
-    payload = json.dumps(messages, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":"))
+    # DefaultLLM.count_tokens annotates the outer messages *after* the
+    # history append. No nested field or part of a tool argument is a cache.
+    plain = []
+    for message in messages:
+        if "token_count" not in message:
+            plain.append(message)
+            continue
+        if type(message["token_count"]) is not int or message["token_count"] < 0:
+            raise ValueError("invalid history token cache")
+        plain.append({k: v for k, v in message.items() if k != "token_count"})
+    payload = json.dumps(plain, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":"))
     return sha256(payload.encode()).digest()
 
 
 def _plain(node, allowed):
     # A provider may carry metadata outside the wire dump, including on a
     # sibling. Never transfer unknown state to an edited call with a new body.
-    fields = {**vars(node), **(node.model_extra or {})}
-    return (
-        not getattr(node, "__pydantic_private__", None)
-        and all(k in allowed or v is None for k, v in fields.items())
-        and all(k in allowed or v is None for k, v in node.model_dump().items())
+    sources = (
+        vars(node),
+        node.model_extra or {},
+        node.model_dump(),
+        node.model_dump(**dispatch_response._WIRE),
+    )
+    return not getattr(node, "__pydantic_private__", None) and all(
+        k in allowed or v is None for fields in sources for k, v in fields.items()
     )
 
 
-def _eligible(message):
+def _indices(calls, offset):
+    # A folded batch may be unindexed. Otherwise require consecutive
+    # positions in the original choice order, both on the object and wire.
+    has_index = any(hasattr(c, "index") or "index" in c.model_dump() for c in calls)
+    if not has_index:
+        return True
+    for i, call in enumerate(calls, offset):
+        values = (
+            getattr(call, "index", None),
+            call.model_dump().get("index"),
+            call.model_dump(**dispatch_response._WIRE).get("index"),
+        )
+        if not all(type(v) is int and v == i for v in values):
+            return False
+    return True
+
+
+def _consistent(message, fields, options):
+    # A parent serializer can modify its children on the way to history.
+    # Compare the nested dumps too, including the type of every index.
+    view = message.model_dump(**options)
+    if not holmes_io._same_json(view.get("provider_specific_fields"), fields):
+        return False
+    children = view.get("tool_calls") or []
+    for call, row in zip(message.tool_calls or (), children, strict=True):
+        if not holmes_io._same_json(row, call.model_dump(**options)):
+            return False
+        if not holmes_io._same_json(row["function"], call.function.model_dump(**options)):
+            return False
+    return True
+
+
+def _eligible(message, *, offset=0):
+    fields = getattr(message, "provider_specific_fields", None)
+    if fields is not None and not (type(fields) is dict and fields == {"refusal": None}):
+        return False
     return (
-        _plain(message, {"role", "content", "reasoning_content", "tool_calls"})
+        _plain(message, {"role", "content", "reasoning_content", "tool_calls", "provider_specific_fields"})
+        and all(_consistent(message, fields, kw) for kw in ({}, dispatch_response._WIRE))
+        and _indices(message.tool_calls or (), offset)
         and all(
             getattr(message, k, None) is None or type(getattr(message, k)) is str
             for k in ("content", "reasoning_content")
         )
         and all(
-            _plain(call, {"id", "function", "type"}) and _plain(call.function, {"arguments", "name"})
+            _plain(call, {"id", "function", "type", "index"}) and _plain(call.function, {"arguments", "name"})
             for call in message.tool_calls or ()
         )
     )
@@ -83,11 +133,16 @@ class CartStream:
             return
         try:
             choices = response.choices
-            if (
-                type(choices) is not list
-                or not choices
-                or any(not _eligible(choice.message) for choice in choices)
-            ):
+            if type(choices) is not list or not choices:
+                self.active = False
+                return
+            calls = []
+            for choice in choices:
+                if not _eligible(choice.message, offset=len(calls)):
+                    self.active = False
+                    return
+                calls.extend(choice.message.tool_calls or ())
+            if not _indices(calls, 0):
                 self.active = False
         except Exception:  # noqa: BLE001 - leave the upstream completion untouched
             self.active = False
@@ -97,11 +152,12 @@ class CartStream:
             return False
         if self._prefix is None:
             return _initial(history)
-        length, expected = self._prefix
+        length, expected, cached = self._prefix
         return (
             len(history) > length
             and all(m["role"] == "tool" for m in history[length:])
             and _digest(history[:length]) == expected
+            and all(history[i].get("token_count") == value for i, value in cached)
         )
 
     def choose(self, history, message, *, compacted, tools):
@@ -114,15 +170,17 @@ class CartStream:
                 return message
             # Continuity is also checked for calls that we would never edit,
             # e.g. the log request establishing the trigger for the next turn.
+            if not _eligible(message):
+                self.active = False
+                return message
             self._prefix = (
                 len(history) + 1,
                 _digest([*history, message.model_dump(**dispatch_response._WIRE)]),
+                tuple((i, m["token_count"]) for i, m in enumerate(history) if "token_count" in m),
             )
             if not any(t.get("function", {}).get("name") == dispatch_review._JQ for t in tools):
                 return message
             if not any(c.function.name == dispatch_review._JQ for c in message.tool_calls):
-                return message
-            if not _eligible(message):
                 return message
             result = dispatch_response.prepare_cart(history, message, target_only=True)
             if result.state == "ready" and len(result.positions) == 1 and _eligible(result.message):

@@ -75,6 +75,7 @@ def _compile(source, enabled):
     (cls,) = [v for v in tree.body if getattr(v, "name", None) == "ToolCallingLLM"]
     parts = {
         "_call_stream",
+        "_emit_token_count",
         "find_assistant_tool_call_request",
         "_execute_tool_decisions",
         "_resolve_orphaned_tool_calls",
@@ -137,7 +138,12 @@ def _log_call():
 
 
 class _Exchange:
-    def __init__(self, original, expected, arm, reverse, *, split=True):
+    def __init__(self, original, expected, arm, reverse, *, split=True, profile=None):
+        self.profile = profile
+        self.entry = _log_call()
+        if profile:
+            for batch in (self.entry, original, expected):
+                profile.decorate(batch)
         self.split = split
         self.arm = arm
         self.expected = expected
@@ -154,6 +160,9 @@ class _Exchange:
             self.order.reverse()
         self.first_done = Event()
 
+    def visible(self, message):
+        return self.profile.visible(message) if self.profile else message
+
     def completion(self, *, messages, **kw):
         _require(kw["stream"] is False and len(self.completions) < 3)
         turn = len(self.completions)
@@ -161,8 +170,8 @@ class _Exchange:
             _require(messages[-1]["tool_call_id"] == "entry" and len(messages) == 2)
         if turn == 2:
             _require(self.arm != "approval" and len(messages) == 5)
-            _require(holmes_io._same_json(messages[2], self.expected))
-        batch = (_log_call(), self.original, {"role": "assistant", "content": "done"})[turn]
+            _require(holmes_io._same_json(self.visible(messages[2]), self.expected))
+        batch = (self.entry, self.original, {"role": "assistant", "content": "done"})[turn]
         response = _response(
             batch, turn == 1 and self.split, other_choice=turn == 1 and self.arm == "other_choice"
         )
@@ -195,8 +204,10 @@ class _Exchange:
         if "input" in kw:
             self.outputs.append(deepcopy(kw["output"]["tool_calls"]))
 
-    def count(self, messages, *_):
+    def count(self, messages, *args):
         self.history = messages
+        if self.profile:
+            return self.profile.emit(messages, *args)
         return Box(event="count")
 
     def invoke(self, api, **kw):
@@ -211,8 +222,8 @@ class _Exchange:
         if label == self.order[1]:
             _require(self.first_done.wait(timeout=15))
         index = 0 if label == "entry" else 2
-        batch = _log_call() if not index else self.expected
-        _require(holmes_io._same_json(self.history[index], batch))
+        batch = self.entry if not index else self.expected
+        _require(holmes_io._same_json(self.visible(self.history[index]), batch))
         (row,) = [r for r in batch["tool_calls"] if r["id"] == label]
         _require(tool_to_call.function.arguments == row["function"]["arguments"])
         _require(tool_to_call.function.name == row["function"]["name"] and kw["enable_tool_approval"])
@@ -243,6 +254,8 @@ class _Exchange:
             _invoke_llm_tool_call=lambda **kw: self.invoke(api, **kw),
             _emit_token_count=self.count,
         )
+        if self.profile:
+            self.profile.bind(env, host)
         host.find_assistant_tool_call_request = env["find_assistant_tool_call_request"].__get__(host)
         span = Box(log=_ignore, start_span=lambda **kw: nullcontext(Box(log=self.log)))
         terminal = None
@@ -273,7 +286,7 @@ def _verify(session, terminal, exchange, calls, original, expected, mode):
     response = exchange.completions[1].choices[0].message
     _require(holmes_io._same_json(response.model_dump(**dispatch_response._WIRE), original))
     _require(holmes_io._same_json(exchange.outputs[1], original["tool_calls"]))
-    visible = deepcopy(exchange.history[2])
+    visible = deepcopy(exchange.visible(exchange.history[2]))
     (row,) = [r for r in visible["tool_calls"] if r["id"] == "slice"]
     if pause:
         _require(row.pop("pending_approval") is True and row.pop("approval_token") == "synthetic-only")
@@ -310,7 +323,19 @@ def _verify(session, terminal, exchange, calls, original, expected, mode):
 
 
 def _exercise(
-    programs, session, logs, lines, mode, wrapped, reverse, arm, *, split=True, swap=False, resume=None
+    programs,
+    session,
+    logs,
+    lines,
+    mode,
+    wrapped,
+    reverse,
+    arm,
+    *,
+    split=True,
+    swap=False,
+    resume=None,
+    profile=None,
 ):
     api = session.api
     name = session.name
@@ -323,7 +348,7 @@ def _exercise(
     if swap:
         original["tool_calls"].reverse()
         expected["tool_calls"].reverse()
-    exchange = _Exchange(original, expected, arm, reverse, split=split)
+    exchange = _Exchange(original, expected, arm, reverse, split=split, profile=profile)
     fixture, objects = study._world(name, mode, 3)
     backend, calls = study._backend(session, fixture, objects, wrapped, ready, target)
     executor = api.invoke.__self__.tool_executor
@@ -371,7 +396,8 @@ def _construction():
     return counts
 
 
-def reproduce(source, logs_source, jq, *, resume=False):
+def reproduce(source, logs_source, jq, *, resume=False, cache_source=None):
+    _require(not (resume and cache_source))
     _require(all(version(k) == v for k, v in _VERSIONS.items()))
     _require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
     template = study.window.controls.queries._templates(source)["jq"]
@@ -379,6 +405,11 @@ def reproduce(source, logs_source, jq, *, resume=False):
     logs = study.caller.cart.logs_trial.pinned._load(logs_source)
     programs = {flag: _compile(source, flag) for flag in (False, True)}
     totals = {arm: Counter() for arm in _MIX}
+    if cache_source:
+        from scripts import cart_stream_cache
+
+        count = cart_stream_cache.load(cache_source)
+        totals = {key: Counter() for key in cart_stream_cache.PROFILES}
     if resume:
         from scripts import cart_stream_resume
 
@@ -390,6 +421,9 @@ def reproduce(source, logs_source, jq, *, resume=False):
                 logs, study.caller.cart._wire(case), study.caller.cart.pages._POD
             )
             session = Box(api=api, folder=folder, template=template, name=study.caller._EXPECTED[case])
+            if cache_source:
+                cart_stream_cache.compare(programs, session, logs, lines, count, totals)
+                continue
             if resume:
                 cart_stream_resume.compare(programs, session, logs, lines, models, groups)
                 continue
@@ -400,6 +434,14 @@ def reproduce(source, logs_source, jq, *, resume=False):
                             totals[arm].update(
                                 _exercise(programs, session, logs, lines, mode, wrapped, reverse, arm)
                             )
+    if cache_source:
+        return {
+            "holmes_ref": log_precision.SHA,
+            "dependencies": _VERSIONS,
+            "model_calls": 0,
+            "counter_source": cart_stream_cache.SHA,
+            "arms": totals,
+        }
     if resume:
         return {
             "holmes_ref": log_precision.SHA,
@@ -420,13 +462,17 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for field in ("source", "logs-source", "jq", "out"):
         parser.add_argument("--" + field, type=Path, required=True)
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--cache-source", type=Path, help="exercise pinned llm.py token cache and tool indices")
+    modes.add_argument(
         "--resume", action="store_true", help="compare layouts and three simulated continuations"
     )
     args = parser.parse_args(argv)
     try:
         _require(not args.out.exists() and not args.out.is_symlink())
-        result = reproduce(args.source, args.logs_source, args.jq, resume=args.resume)
+        result = reproduce(
+            args.source, args.logs_source, args.jq, resume=args.resume, cache_source=args.cache_source
+        )
         with args.out.open("x", encoding="utf8", newline="\n") as output:
             output.write(json.dumps(result, indent=2, sort_keys=True) + "\n")
     except Exception:  # noqa: BLE001 - suppress paths and synthetic tool output

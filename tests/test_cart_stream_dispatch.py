@@ -82,8 +82,8 @@ def test_refuse_drift_or_second_application(part, damage):
 
 @pytest.mark.parametrize("damage", ("prior", "exception"))
 def test_no_overwrite_or_raw_exception(tmp_path, monkeypatch, capsys, damage):
-    def forbidden(*args):
-        assert damage == "exception"
+    def forbidden(*args, **kwargs):
+        assert damage == "exception" and kwargs == {"resume": False, "cache_source": None}
         raise ValueError("private-source")
 
     monkeypatch.setattr(task, "reproduce", forbidden)
