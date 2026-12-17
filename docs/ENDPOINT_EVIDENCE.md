@@ -284,3 +284,21 @@ for option in endpoint_slice_preview.at_decision(messages):
 ~~~powershell
 python -B scripts/endpoint_refresh_controls.py --source <固定版调度器源码目录> --jq <固定版程序> --preview --out guarded.json
 ~~~
+
+## 变更前的请求晚到怎么办
+
+例如第 1 轮查询 Service，第 2 轮才收到旧回包。这时如果有外部记录能确认变更发生在两轮之间，调用方可以传入 `since_turn=2`。只有第 2 轮起**发出**的查询可以作证。迟到的回包仍与原请求绑定，解除在途状态。各次调用编号保持不变。
+
+~~~python
+from triage import service_decision
+
+plan = service_decision.preview(history, "frontend", budget=1, since_turn=2)
+# extra 只包含按计划发出的调用和回包，也可包含此前在途的固定查询回包。
+check = service_decision.link(history, "frontend", extra, budget=1, since_turn=2)
+~~~
+
+轮次按 assistant 消息从 1 计数，包括未发工具的轮次。上限是原历史的下一轮，未指定时沿用全历史。两次调用需传相同边界。此参数只表达已知的轮次界限，不能判断集群何时变更，不能保证多次 API 读取来自一致快照。
+
+`window.earlier_fixed` 列出边界前发过的同参数固定查询，`earlier_pending` 列出其中还没收到回包的部分。历史请求去重依然生效。如果有一侧还缺证据却只在边界前发过相同查询，`blocked_by_prior` 会标出这一侧。此时结论可能仍是待查，即使清单中没有新的查询。不会生成绕过去重的变体。
+
+24 份学习调查中，134 个首次可见的服务复核点传 1 与默认结果完全一致。在每个点都假设下一轮前发生变更，会有 36 处从已有部分或完整证据变为两侧待查，拟补查由 220 次升至 268 次。这是刻意清空证据的成本对照，没有从记录推断任何变更，没有执行历史查询。

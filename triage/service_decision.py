@@ -150,17 +150,27 @@ def _need(mapping, ref):
     return service_requirements._need(mapping, ref)
 
 
-def _observe(messages, service, drafts):
+def _observe(messages, service, drafts, since_turn):
     arrivals = tool_coach._arrivals(messages, latest_only=False)
-    issued = {
-        req["id"]: side for req in _requests(messages) for side, draft in drafts.items() if _same(req, draft)
-    }
+    turns = (m for m in messages if m["role"] == "assistant")
+    issued, earlier = {}, set()
+    for turn, msg in enumerate(turns, 1):
+        for req in msg.get("tool_calls") or ():
+            for side, draft in drafts.items():
+                if _same(req, draft):
+                    issued[req["id"]] = side
+                    if since_turn is not None and turn < since_turn:
+                        earlier.add(req["id"])
     waiting = set(issued)
     rows = {side: [] for side in _SIDES}
     unverified = set()
     for pos, req, reply in arrivals:
         cid = req["id"]
         waiting.discard(cid)
+        # An old call can settle now without becoming a fresh observation.
+        # Never slice the history: issue numbers and pending IDs must survive.
+        if since_turn is not None and pos["turn"] < since_turn:
+            continue
         result = _read(service, pos, req, reply)
         if result:
             side, item = result
@@ -170,7 +180,7 @@ def _observe(messages, service, drafts):
     selector, mapping = _mapping(service, rows["service"])
     basis, ref, inconsistent = _reference(rows["slice"])
     conflict = mapping == "conflict" or inconsistent
-    return {
+    summary = {
         "need": "conflict" if conflict else _need(mapping, ref),
         "mapping": mapping,
         "selector": selector,
@@ -179,14 +189,30 @@ def _observe(messages, service, drafts):
         "evidence": {side: [pos for pos, _ in records] for side, records in rows.items()},
         "unverified": [side for side in _SIDES if side in unverified],
         "pending": [side for side in _SIDES if any(issued[cid] == side for cid in waiting)],
-    }, issued
+    }
+    if since_turn is not None:
+        old = {issued[cid] for cid in earlier}
+        current = {issued[cid] for cid in issued.keys() - earlier}
+        summary["window"] = {
+            "since_turn": since_turn,
+            "earlier_fixed": [s for s in _SIDES if s in old],
+            "earlier_pending": [s for s in _SIDES if any(issued[cid] == s for cid in earlier & waiting)],
+            "blocked_by_prior": [
+                s for s in _SIDES if s in old - current and summary["need"] in (s, "both")
+            ],
+        }
+    return summary, issued
 
 
-def _plan(messages, service, budget):
+def _plan(messages, service, budget, since_turn):
     if type(budget) is not int or not 0 <= budget <= 2:
         return None
+    if since_turn is not None and (
+        type(since_turn) is not int or not 1 <= since_turn <= 1 + sum(m["role"] == "assistant" for m in messages)
+    ):
+        return None
     drafts = {side: service_preview._request(service, kind) for side, kind in _SIDES.items()}
-    summary, issued = _observe(messages, service, drafts)
+    summary, issued = _observe(messages, service, drafts, since_turn)
     already = [side for side in _SIDES if side in issued.values()]
     candidates = [side for side in _SIDES if summary["need"] in (side, "both") and side not in already]
     selected = candidates[:budget]
@@ -194,23 +220,28 @@ def _plan(messages, service, budget):
     return Plan(summary, tuple(drafts[side] for side in selected))
 
 
-def preview(messages, service, *, budget):
-    """Return only fixed single-service drafts. Budget counts new calls, from zero to two."""
+def preview(messages, service, *, budget, since_turn=None):
+    """Offer up to two fixed reads. Optionally require observations issued from this assistant turn on.
+
+    The next turn is a valid boundary. Older requests still reserve their
+    exact arguments. No assistant turn is inferred from wall-clock time.
+    """
     try:
-        return _plan(messages, service, budget)
+        return _plan(messages, service, budget, since_turn)
     except _INVALID:
         return None
 
 
-def link(messages, service, extra, *, budget):
+def link(messages, service, extra, *, budget, since_turn=None):
     """Verify a prefix in issuance order, including out-of-order or pending replies.
 
     selected, deferred and already_issued refer to the original decision.
     pending includes unspent selections. Only returns for those drafts or
-    identical outstanding requests may extend this comparison.
+    identical outstanding requests may extend this comparison. Supply the
+    same since_turn as preview. Validate it against the original prefix.
     """
     try:
-        plan = _plan(messages, service, budget)
+        plan = _plan(messages, service, budget, since_turn)
         if not plan or not isinstance(extra, (list, tuple)):
             return None
         if any(m["role"] != "tool" and not (m["role"] == "assistant" and m.get("tool_calls")) for m in extra):
@@ -221,7 +252,7 @@ def link(messages, service, extra, *, budget):
         ):
             return None
         drafts = {side: service_preview._request(service, kind) for side, kind in _SIDES.items()}
-        result, known = _observe([*messages, *extra], service, drafts)
+        result, known = _observe([*messages, *extra], service, drafts, since_turn)
         if any(m["role"] == "tool" and m["tool_call_id"] not in known for m in extra):
             return None
         for key in ("selected", "already_issued", "deferred"):
