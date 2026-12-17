@@ -65,6 +65,18 @@ def _note(source, pending, last):
     return {"source": source, "pending": pending, "last": last, "advice": advice}
 
 
+def _later(messages, issued, arrivals, pos, same, observe):
+    """Include every peer in the last equivalent batch, never a peer of the source."""
+    pending = [issued[r["id"]] for r in messages[-1].get("tool_calls") or () if same(r)]
+    last = []
+    for item, row, reply in reversed(arrivals):
+        if item["turn"] <= pos["turn"] or (last and item["turn"] != last[0]["turn"]):
+            break
+        if same(row):
+            last.append({"turn": item["turn"], "issued": item["issued"], **observe(row, reply)})
+    return pending, list(reversed(last))
+
+
 def review(messages, *, source, kind=None):
     """Latest matching batch plus pending attempts at an unsigned decision.
 
@@ -91,19 +103,9 @@ def review(messages, *, source, kind=None):
                 name, params, query_review._object(other["arguments"])
             )
 
-        pending = [issued[r["id"]] for r in messages[-1].get("tool_calls") or () if same(r)]
-        last = []
-        for item, row, reply in reversed(arrivals):
-            if item["turn"] <= pos["turn"] or (last and item["turn"] != last[0]["turn"]):
-                break
-            if same(row):
-                last.append(
-                    {
-                        "turn": item["turn"],
-                        "issued": item["issued"],
-                        **_observation(row, reply, name, params, kind),
-                    }
-                )
-        return _note(source, pending, list(reversed(last)))
+        def observe(row, reply):
+            return _observation(row, reply, name, params, kind)
+
+        return _note(source, *_later(messages, issued, arrivals, pos, same, observe))
     except dispatch_review._INVALID:
         return None
