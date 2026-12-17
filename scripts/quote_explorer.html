@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>运费报价 · 逐笔核对排障报告</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#182a43;--sub:#51657c;--muted:#687588;--paper:#fff;--base:#f1f4f7;--edge:#dbe2e9;--main:#254e95;--dark:#133965;--yes:#08685f;--yt:#ddf3ec;--no:#ab3323;--nt:#ffe8df;--blank:#e9edf2;--amber:#8b520b;--at:#fff1da;--mono:ui-monospace,Consolas,monospace}
+body{background:var(--base);color:var(--ink);font:15px/1.62 "Segoe UI","Microsoft Yahei","PingFang SC",sans-serif;margin:0}
+h1,h2,p,dl,dd,fieldset{margin:0}button,select{font:inherit;color:inherit;cursor:pointer}select,button,fieldset{min-width:0}button{background:transparent;border:0}select{max-width:100%;background:var(--paper);border:1px solid #b9c6d5;border-radius:7px;padding:7px 10px;font-size:14px}
+:focus-visible{outline:3px solid #9c6403;outline-offset:3px}button:hover:not(:disabled),select:hover{box-shadow:0 0 0 2px #94aed3}button:disabled{cursor:default;opacity:.45}
+main{max-width:1192px;padding:0 32px 40px;margin:auto}header,.spread,.legend,.modes,.rowhead,.selects,.toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header,.spread,.rowhead,.toolbar{justify-content:space-between}
+header{border-bottom:1px solid #d2dae3;padding:18px 0 14px}
+.brand{display:inline-flex;align-items:center;gap:10px;color:var(--dark);font-size:15px;font-weight:700}
+.brand svg{flex:none;width:28px}header small{font:13px var(--mono);color:var(--sub)}
+h1{font-size:clamp(24px,3.1vw,34px);text-wrap:balance;letter-spacing:-.75px;line-height:1.3;font-weight:760}h2{font-size:18px;line-height:1.4}
+.intro{padding:22px 0 17px} .intro p{margin-top:6px;color:var(--sub);font-size:14px}
+.label,dt{font-size:13px;color:var(--sub)}.label{display:block;margin-bottom:4px;font-weight:600}
+.modes{align-items:flex-end;gap:15px}.selects{align-items:flex-end;gap:11px} .modes>label{min-width:0;flex:1 1 auto}.modes select{width:100%}
+.box{background:var(--paper);border:1px solid var(--edge);border-radius:14px;padding:19px 22px;box-shadow:0 2px 5px #24395805}
+.toolbar{align-items:flex-end;gap:12px;padding-bottom:15px;border-bottom:1px solid var(--edge)}
+fieldset{border:0;padding:0;max-width:100%}legend{padding:0}
+.tabs{display:flex;flex-wrap:wrap;gap:3px;background:var(--base);border-radius:9px;padding:3px}
+.tabs button{padding:6px 12px;border-radius:7px;color:var(--sub);font-size:14px;font-weight:600}
+.tabs button[aria-pressed=true]{background:var(--dark);color:white}
+.stats{display:flex;flex-wrap:wrap;gap:12px 27px;align-items:baseline}.stats strong{font:700 19px var(--mono);color:var(--dark);margin-right:5px}.stats span{font-size:13px;color:var(--sub)}
+.rowhead{margin:16px 0 11px}.legend{font-size:13px;color:var(--sub);gap:10px 16px}
+.legend span{display:inline-flex;align-items:center;gap:6px}.dot{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--blank);border:1px solid #cbd5e0}
+.dot.yes{background:#369987;border-color:#369987}.dot.no{background:#d4573b;border-color:#d4573b}
+.matrix{display:grid;grid-template-columns:repeat(19,minmax(0,1fr));gap:6px}.matrix.short{grid-template-columns:repeat(8,minmax(0,1fr))}
+.cell{position:relative;font:600 14px/1.35 var(--mono);padding:12px 0;background:var(--blank);color:var(--sub);border-radius:7px;border:1px solid transparent}
+.cell.yes{color:var(--yes);background:var(--yt)}.cell.no{color:var(--no);background:var(--nt);border-color:#ffc6b3}
+.cell:after{position:absolute;top:0;right:3px;font-size:11px}
+.cell.no:after{content:"!"}.cell.unknown:after{content:"?"}.cell.yes:after{content:"✓"}
+.cell.unknown{background:var(--at);color:var(--amber)}
+.cell[aria-pressed=true]{outline:2px solid var(--dark);outline-offset:1px}
+.cell:focus-visible{outline:3px solid #b37502;outline-offset:2px}
+.rowhint{margin-top:10px;color:var(--sub);font-size:13px}
+.grid{display:grid;grid-template-columns:1.05fr 1fr;gap:14px;align-items:start;margin-top:14px}.grid>*{min-width:0}
+nav{display:flex;align-items:center;gap:5px}nav button{border:1px solid var(--edge);border-radius:6px;padding:1px 9px;font-size:19px}
+.action{color:var(--main);font-size:13px;font-weight:bold;padding:5px 8px;border-radius:5px}
+.stamp,.result{border-radius:6px;font-size:13px;font-weight:650;padding:3px 8px;display:inline-block}.stamp{color:var(--sub);background:var(--blank)}
+.subtle{font-size:13px;color:var(--sub);margin:7px 0 11px}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:10px 0;border-top:1px solid var(--edge);padding-top:11px}
+.facts dd{font-size:14px;font-weight:650;overflow-wrap:anywhere}
+ol{padding:0;list-style:none;margin:12px 0 0}.step{display:flex;gap:10px;align-items:center;position:relative;min-height:41px;font-size:14px}
+.step .mark{height:22px;width:22px;display:grid;place-items:center;background:var(--blank);color:var(--sub);border-radius:50%;font:600 13px var(--mono);flex:none;position:relative;z-index:1}
+.step:not(:last-child):before{content:"";position:absolute;background:var(--edge);width:2px;top:50%;height:100%;left:10px}
+.value{margin-left:auto;overflow-wrap:anywhere;text-align:right;font:600 14px var(--mono);padding:3px 6px;border-radius:5px;min-width:0}.error .mark,.error .value,.counterexample{color:var(--no);background:var(--nt)}
+.ok .mark,.ok .value,.confirmed{color:var(--yes);background:var(--yt)}
+.unknown{color:var(--amber);background:var(--at)}.empty .value{color:var(--sub);font:13px "Segoe UI","Microsoft Yahei",sans-serif}
+.explain{font-size:14px;background:var(--base);margin-top:12px;padding:9px 12px;border-radius:8px}
+.claim{font-size:15px;margin:14px 0} .claim .label{margin:0 0 5px}
+.draft{border-left:3px solid currentColor;padding:10px 13px;border-radius:0 8px 8px 0;font-size:14px;overflow-wrap:anywhere}
+.draft p{color:var(--ink);margin-top:5px}.draft strong{font-size:13px}
+details{margin-top:14px;font-size:14px;color:var(--sub)}summary{cursor:pointer;color:var(--dark);font-weight:600}details p{margin:9px 0 0}footer{font-size:12px;color:var(--sub);margin:16px 0 0;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+@media(max-width:940px){.grid{grid-template-columns:1fr}.matrix{grid-template-columns:repeat(10,minmax(0,1fr))}main{padding:0 18px 30px}.tabs button{padding:6px 9px}.intro{padding-top:16px}}
+@media(max-width:560px){main{padding:0 10px 22px}.box{padding:15px 13px}.modes{width:100%;gap:9px}.modes>label:last-child{flex-basis:100%}.matrix,.matrix.short{grid-template-columns:repeat(6,minmax(0,1fr))}.short{max-width:none}.cell{padding:10px 0}.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.tabs button{font-size:13px;padding:8px 3px}fieldset{width:100%}.stats{gap:4px 13px}.legend{gap:6px 10px}header{padding:10px 0}.step{gap:5px;font-size:13px}.value{font-size:12px}.facts dd{font-size:13px}.step .mark{height:20px;width:20px}.step:not(:last-child):before{left:9px}.grid{gap:10px}.intro p{font-size:13px}.intro{padding-bottom:13px}}
+@media(prefers-reduced-motion:no-preference){.cell,.tabs button{transition:background-color .15s}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="#133965"/><path d="M6 16h5l3-7 4 14 3-7h5" stroke="#9cead3" stroke-width="2.5" stroke-linejoin="round" fill="none"/></svg>排障复核　/　运费报价</div><small>GET /cart　·　HTTP 500</small></header>
+<div class="intro spread">
+ <div><h1>相同的 500，错在同一层吗？</h1><p>前端报错相同。切换补查方式，看看哪些证据足以纠正报告。</p></div>
+ <div class="modes">
+  <label><span class="label">受控场景</span><select id="world"><option value="0">同一路径</option><option value="1" selected>末笔不同</option><option value="2">七种轮换</option></select></label>
+  <label><span class="label">页内请求数</span><select id="count"><option value="8">8 笔</option><option value="38" selected>38 笔</option></select></label>
+  <label><span class="label">核对的断言</span><select id="claim"><option value="continuous" selected>每层都报错</option><option value="recovery">中途未恢复</option><option value="entered">均进入方法</option><option value="returned">方法均报错</option><option value="registered">均只注册配送</option></select></label>
+ </div>
+</div>
+<section class="box">
+ <div class="toolbar">
+  <fieldset><legend class="label">补查范围</legend><div class="tabs" id="range">
+   <button data-arm="none">只读日志</button><button data-arm="first">首笔</button><button data-arm="first8">前 8 笔</button><button data-arm="spread8">等距 8 笔</button><button data-arm="all">逐笔全查</button>
+  </div></fieldset>
+  <div class="stats" aria-live="polite"><span><strong id="read"></strong>已核对</span><span><strong id="rebut"></strong>反例</span><span><strong id="bytes"></strong>补查字节</span></div>
+ </div>
+ <div class="rowhead"><h2>逐笔核对</h2><div class="legend"><span><i class="dot yes"></i>支持 ✓</span><span><i class="dot no"></i>反例 !</span><span><i class="dot" style="background:#f9d8a0"></i>证据不足 ?</span><span><i class="dot"></i>未补查</span></div></div>
+ <div id="matrix" class="matrix" role="group" aria-label="按完成行顺序选择请求"></div>
+ <div class="spread rowhint"><p>点选编号查看返回路径。编号按本页完成行排序。</p><button class="action" id="jump">定位引用的反例</button></div>
+</section>
+<div class="grid">
+ <section class="box" aria-live="polite">
+  <div class="spread"><h2>请求 <span id="chosen"></span> 的返回路径</h2><nav aria-label="浏览请求"><button id="prev" aria-label="上一笔">‹</button><button id="next" aria-label="下一笔">›</button></nav></div>
+  <p id="ref" class="subtle"></p>
+  <dl class="facts"><div><dt>接收端唯一注册服务</dt><dd id="peer"></dd></div><div><dt>是否进入报价方法</dt><dd id="entry"></dd></div></dl>
+  <ol id="path" aria-label="从业务方法到调用方的四个观测点"></ol>
+  <p id="explain" class="explain"></p>
+ </section>
+ <section class="box" aria-live="polite">
+  <div class="spread"><h2>报告证据</h2><span class="result" id="status"></span></div>
+  <div class="claim"><strong class="label">原始断言</strong><p id="before"></p></div>
+  <div id="draft" class="draft"><strong id="heading"></strong><p id="after"></p></div>
+  <p class="subtle" id="exhaust"></p>
+  <button class="action" id="full">改为逐笔全查 →</button>
+ </section>
+</div>
+<details class="box">
+ <summary>如何读这组对照</summary>
+ <p>三种场景均使用固定版购物车前端和受控 gRPC 接收端。每笔有一次客户端尝试和一次接收端到达。日志只展示错误与完成行，补查按请求标识关联。每批回包故意倒序返回，因此日志行号和回包条目号通常不同。</p>
+ <p>选择“末笔不同”，对比前八笔和等距八笔。再切到“七种轮换”和“中途未恢复”，比较相同补查笔数下的结果。一条反例足以撤回整页断言。要确认每笔都成立，则需逐笔核实。</p>
+ <p>8 笔的两次独立对照结果一致，只展示其中一组。补查字节包含工具参数和可见回包，首轮日志不计入。未执行的补查没有字节成本。这是本地离线回放，不连接模型或集群。页面只展示受控句式的候选修改，原报告、根因和评分不变。</p>
+</details>
+<footer>本机受控实验　·　前端 <span id="frontRev"></span>　·　Holmes <span id="holmesRev"></span>　·　所有数值均来自固定版本的本机回放</footer>
+<noscript>请在本机浏览器中启用 JavaScript 查看离线交互结果。</noscript>
+</main>
+<script id="data" type="application/json"><!--EVIDENCE--></script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id),put=(id,s)=>{el(id).textContent=s};
+const db=JSON.parse(el("data").textContent);
+const names=["报价方法","服务端拦截器","内层客户端","前端调用方"];
+const statusNames={counterexample:"已找到反例",confirmed:"已全部核实",unknown:"证据不足"};
+const stateName={yes:"支持",no:"反例",unknown:"证据不足",none:"未补查"};
+const number=i=>String(i+1).padStart(2,"0");
+let arm="spread8",chosen=0,current=null;
+function kind(row,claim){
+ if(!row)return "none";
+ const v=row.verdicts[claim];return v===true?"yes":v===false?"no":"unknown";
+}
+function explain(row){
+ if(!row)return "这笔只有前端错误与完成记录。尚未补查接收端，前三处返回值未知。";
+ const c=row.codes;
+ if(row.peer!=="shippingservice")return "接收端未注册配送服务。没有测到框架拒绝请求的返回点，不能判定错误具体从哪里开始。";
+ if(!row.handled)return "服务端拦截器在未进入报价方法的情况下返回了错误。";
+ if(c[0]==="Unimplemented"&&c[1]==="OK")return "方法报错后，服务端拦截器恢复了报价。内层客户端收到 OK，前端调用方却再次收到错误。";
+ if(c[2]==="OK")return "内层客户端返回 OK，错误出现在它与前端调用方之间。";
+ if(c[0]==="OK")return "方法本身成功。接下来的服务端拦截器返回错误。";
+ return "从报价方法到前端调用方，四处都观测到相同错误码。";
+}
+function show(i,focus=false){
+ const {p,map}=current;
+ chosen=i;
+ const row=map.get(i),button=el("matrix").children[i];
+ for(const b of el("matrix").children)b.setAttribute("aria-pressed",String(b===button));
+ if(focus)button.focus();
+ put("chosen",number(i));
+ el("prev").disabled=i===0;el("next").disabled=i===p.refs.length-1;
+ put("ref","前端 #1 第 "+p.refs[i].join("、")+" 行　·　"+(row?"补查 #2 第 "+row.row+" 条":"尚未补查"));
+ put("peer",row?row.peer:"未核实");
+ put("entry",!row?"未核实":(row.handled?"是":"否"));
+ const codes=row?row.codes:[null,null,null,"Unimplemented"];
+ const steps=names.map((name,k)=>{
+  const li=document.createElement("li"),marker=document.createElement("span"),value=document.createElement("span");
+  li.className="step "+(codes[k]==="OK"?"ok":codes[k]?"error":"empty");
+  marker.className="mark";marker.textContent=String(k+1);value.className="value";
+  value.textContent=codes[k]||(row?"未执行":"未知");
+  li.append(marker,document.createTextNode(name),value);return li;
+ });
+ el("path").replaceChildren(...steps);put("explain",explain(row));
+}
+function refresh(){
+ const n=Number(el("count").value),p=db.pages[(n===8?0:3)+Number(el("world").value)];
+ const screen=p.screens[arm],claim=el("claim").value,decision=screen.decisions[claim];
+ const map=new Map(screen.rows.map(r=>[r.index,r]));
+ const counter=screen.rows.find(r=>kind(r,claim)==="no");
+ current={p,map,counter};
+ for(const b of el("range").children)b.setAttribute("aria-pressed",String(b.dataset.arm===arm));
+ put("read",map.size+"/"+n);put("rebut",decision.no);put("bytes",screen.bytes.toLocaleString("en-US"));
+ el("matrix").classList.toggle("short",n===8);
+ el("matrix").replaceChildren(...p.refs.map((_,i)=>{
+  const b=document.createElement("button"),state=kind(map.get(i),claim);
+  b.className="cell "+state;b.textContent=number(i);b.setAttribute("aria-label","第 "+(i+1)+" 笔，"+stateName[state]);
+  b.addEventListener("click",()=>show(i));return b;
+ }));
+ put("status",statusNames[decision.state]);el("status").className="result "+decision.state;
+ put("before",p.scope+db.claims[claim]);
+ el("draft").className="draft "+decision.state;
+ put("heading",decision.edit?"候选证据 · 仅修改这一句":decision.state==="confirmed"?"保留原句":"暂不改写");
+ put("after",decision.edit||(decision.state==="confirmed"?"已核实这页的每一笔目标请求，均支持这条断言。":"当前证据尚不足以确认整页断言，也没有找到能够反驳它的记录。"));
+ put("exhaust","共 "+n+" 笔。支持 "+decision.yes+" 笔，反例 "+decision.no+" 笔，未确定 "+decision.unknown+" 笔。");
+ el("jump").hidden=!counter;el("full").hidden=map.size===n;
+ show(counter?counter.index:(screen.rows[0]?.index??0));
+}
+for(const id of ["claim","count","world"])el(id).addEventListener("change",refresh);
+for(const button of el("range").children)button.addEventListener("click",()=>{arm=button.dataset.arm;refresh()});
+el("prev").onclick=()=>show(chosen-1);el("next").onclick=()=>show(chosen+1);
+el("jump").onclick=()=>show(current.counter.index,true);
+el("full").onclick=()=>{arm="all";refresh();el("range").lastElementChild.focus()};
+el("matrix").onkeydown=e=>{
+ const delta={ArrowLeft:-1,ArrowRight:1}[e.key];
+ if(!delta)return;
+ const i=Array.from(el("matrix").children).indexOf(e.target);
+ if(i>=0){e.preventDefault();show(Math.max(0,Math.min(i+delta,current.p.refs.length-1)),true)}
+};
+put("frontRev",db.frontend.slice(0,9));put("holmesRev",db.holmes.slice(0,9));refresh();
+</script>
+</body>
+</html>

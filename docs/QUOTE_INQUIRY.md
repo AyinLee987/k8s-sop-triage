@@ -153,3 +153,17 @@ python -m pytest -q tests/test_quote_batch_dispatch.py tests/test_quote_batch_tr
 python -B -m scripts.quote_report_trial --source <固定调度器源码目录> --logs-source <固定日志工具源码目录> --frontend <本地固定版本目录> --repeats 2 --out quote-report.json
 python -m pytest -q tests/test_quote_statement.py tests/test_quote_report_trial.py
 ~~~
+
+## 在本机逐笔查看报告修改
+
+[离线回放生成器](../scripts/quote_explorer.py)重新运行同一组联合采集、日志展示、补查与报告验证。输出为一个独立的 HTML 文件，使用浏览器打开即可。无需服务器。该文件包含示例的各次补查结果，切换范围只改变当前展示，不可作为盲测材料。没有写入请求标识、原始日志、真实历史或工具参数。
+
+~~~bash
+python -B -m scripts.quote_explorer --source <固定调度器源码目录> --logs-source <固定日志工具源码目录> --frontend <本地固定版本目录> --out quote-explorer.html
+~~~
+
+- 在“末笔不同”的 38 笔页面选“每层都报错”。切换前 8 笔和等距 8 笔。点击第 38 笔，核对哪个观测点先恢复、哪里又出现错误，以及候选句引用的补查条目。
+- 选择“七种轮换”和“中途未恢复”。同样查 8 笔，等距选择反而看不到中间的恢复记录。切换逐笔全查可找出另外的反例。
+- 选择“同一路径”。即使抽到的 8 笔都支持断言，仍需核对整页才可确认。键盘可用左右方向键在请求之间移动。
+
+两次独立的 8 笔对照在所有展示字段上相同，通过逐项核验后仅保留一组。共可选择 2 种页大小、3 种故障分布、5 类证据句和 5 种查证范围。引用按请求号关联后重新定位到实际回包行，页面编号只在当前场景内有效。
