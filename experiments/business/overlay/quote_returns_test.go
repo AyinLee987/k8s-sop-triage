@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	pb "github.com/GoogleCloudPlatform/microservices-demo/src/frontend/genproto"
+	"github.com/sirupsen/logrus"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -82,7 +83,19 @@ func (f *quoteReturns) read(t *testing.T, point *returnPoint, count int32, id st
 	return point.code
 }
 
+// A local capture must bind the original frontend entries before anonymizing
+// them. The request identifier never becomes part of returnObservation.
+type quoteReturnHook interface {
+	logrus.Hook
+	checkArrival(string)
+}
+
 func quoteReturnTrial(t *testing.T, name string) returnObservation {
+	t.Helper()
+	return quoteReturnWithHook(t, name, nil)
+}
+
+func quoteReturnWithHook(t *testing.T, name string, hook quoteReturnHook) returnObservation {
 	t.Helper()
 	q := &quoteTrace{}
 	fixed := &quoteFixture{}
@@ -150,7 +163,8 @@ func quoteReturnTrial(t *testing.T, name string) returnObservation {
 		return err
 	}
 	const address = "shippingservice:50051"
-	peer, err := grpc.NewClient("passthrough:///"+address,
+	sending := &attemptStats{}
+	peer, err := grpc.NewClient("passthrough:///"+address, grpc.WithStatsHandler(sending),
 		grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithDisableRetry(),
 		grpc.WithChainUnaryInterceptor(q.observe, tag),
 		grpc.WithContextDialer(func(ctx context.Context, target string) (net.Conn, error) {
@@ -171,9 +185,17 @@ func quoteReturnTrial(t *testing.T, name string) returnObservation {
 		expected = append(expected, quoteRPC{"GetQuote", "Unimplemented"})
 		failure = "failed to get shipping quote: rpc error: code = Unimplemented desc = " + routeUnknown
 	}
-	q.request(t, ordinary, peer, failure, expected)
-	if f.request.Load() != q.id || f.arrivals.Load() != 1 || f.invalid.Load() || inner == "" || q.row.Warning {
+	var hooks []logrus.Hook
+	if hook != nil {
+		hooks = append(hooks, hook)
+	}
+	q.request(t, ordinary, peer, failure, expected, hooks...)
+	arrival, ok := f.request.Load().(string)
+	if !ok || !sending.singleClient(inner) || arrival != q.id || f.arrivals.Load() != 1 || f.invalid.Load() || inner == "" || q.row.Warning {
 		t.Fatal("ambiguous quote attempt")
+	}
+	if hook != nil {
+		hook.checkArrival(arrival)
 	}
 	row := quoteRouteResult{
 		Case: name, Registered: registered, Tap: f.arrivals.Load(),
