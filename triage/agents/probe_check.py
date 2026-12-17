@@ -56,7 +56,11 @@ def evidence(ab, ev: dict, namespace: str) -> list[str]:
     key, marker = ("livenessProbe", "Liveness") if live else ("readinessProbe", "Readiness")
     spec = specs[0]
     probe = spec.get(key)
-    if not isinstance(probe, dict) or not isinstance(probe.get("httpGet"), dict):
+    if (
+        not isinstance(probe, dict)
+        or not isinstance(probe.get("httpGet"), dict)
+        or any(key in probe for key in ("tcpSocket", "grpc", "exec"))
+    ):
         return []
     http = probe["httpGet"]
     path, port = http.get("path"), http.get("port")
@@ -64,6 +68,8 @@ def evidence(ab, ev: dict, namespace: str) -> list[str]:
         not isinstance(path, str)
         or not path.startswith("/")
         or http.get("host")
+        or http.get("httpHeaders")
+        or http.get("httpHeaderCount")
         or http.get("scheme", "HTTP") != "HTTP"
     ):
         return []

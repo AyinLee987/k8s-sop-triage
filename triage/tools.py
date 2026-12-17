@@ -95,9 +95,7 @@ def summarize_container_spec(c: dict) -> dict:
         out["prefix_from_app_config"] = True
     for probe in ("livenessProbe", "readinessProbe", "startupProbe"):
         if c.get(probe):
-            p = c[probe]
-            out[probe] = {k: p[k] for k in ("httpGet", "exec", "tcpSocket", "periodSeconds", "timeoutSeconds",
-                                            "failureThreshold") if k in p}
+            out[probe] = config_privacy.probe(c[probe])
     return {k: v for k, v in out.items() if v not in (None, [], {})}
 
 
@@ -172,7 +170,7 @@ def summarize_events(items: list[dict], since: str | None = None, object_name: s
             "type": e.get("type"),
             "reason": e.get("reason"),
             "object": f"{involved.get('kind')}/{name}",
-            "message": (e.get("message") or "")[:300],
+            "message": config_privacy.event_message(e.get("reason"), e.get("message"))[:300],
             "count": e.get("count") or 1,
         })
     out.sort(key=lambda x: x["time"] or "", reverse=True)

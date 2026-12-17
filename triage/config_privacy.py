@@ -45,3 +45,86 @@ def config_value(key, value):
         # Mask before truncating or caching. Preserve non-authentication lines.
         return redis_conf(value)
     return value
+
+
+# The lab has a small HTTP surface. Paths can contain private URL segments
+# even without a query string. An omitted path must never become a mismatch.
+_PROBE_PATHS = frozenset(
+    {"/health/live", "/health/ready", "/healthz", "/ready", "/readyz", "/live", "/health", "/"}
+)
+_PROBE_PREFIX = re.compile(r"(Readiness|Liveness|Startup) probe failed: (.*)", re.DOTALL)
+_REFUSED = re.compile(
+    r'(?:Get "[^"\r\n]+": )?dial tcp (?:[0-9.]+|\[[A-Fa-f0-9:.]+\]|\[target\]):([1-9][0-9]{0,4}): connect: connection refused'
+)
+_AUTH_ERROR = re.compile(r"(AUTH failed|WRONGPASS|NOAUTH|AuthenticationError|invalid password)(?=$|[ \t:])")
+
+
+def _socket(target):
+    if not isinstance(target, dict):
+        return {}
+    port = target.get("port")
+    info = {}
+    if "port" in target:
+        info["port"] = (
+            port
+            if (type(port) is int and 1 <= port <= 65535) or port in ("http", "https", "redis", "grpc")
+            else HIDDEN
+        )
+    if target.get("host") not in (None, ""):
+        info["host"] = HIDDEN
+    return info
+
+
+def probe(spec):
+    """Summarize transport and thresholds without copying command or HTTP values."""
+    if not isinstance(spec, dict):
+        return {}
+    out = {
+        key: spec[key]
+        for key in ("periodSeconds", "timeoutSeconds", "failureThreshold")
+        if type(spec.get(key)) is int
+    }
+    if "exec" in spec:
+        out["exec"] = {"command": [HIDDEN]}
+    if "tcpSocket" in spec:
+        out["tcpSocket"] = _socket(spec["tcpSocket"])
+    if "grpc" in spec:
+        out["grpc"] = _socket(spec["grpc"])
+    if "httpGet" in spec:
+        http = spec["httpGet"]
+        item = _socket(http)
+        if isinstance(http, dict):
+            path = http.get("path")
+            if "path" in http:
+                item["path"] = path if isinstance(path, str) and path in _PROBE_PATHS else HIDDEN
+            if "scheme" in http:
+                scheme = http["scheme"]
+                item["scheme"] = scheme if scheme in ("HTTP", "HTTPS") else HIDDEN
+            headers = http.get("httpHeaders")
+            if headers not in (None, []):
+                item["httpHeaderCount"] = len(headers) if isinstance(headers, list) else HIDDEN
+        out["httpGet"] = item
+    return out
+
+
+def event_message(reason, message):
+    """Only fixed probe facts survive. This is not a filter for ordinary application logs."""
+    if not isinstance(message, str):
+        return ""
+    if match := _PROBE_PREFIX.fullmatch(message):
+        prefix = match[1] + " probe failed: "
+        detail = match[2]
+        if re.fullmatch(r"HTTP probe failed with statuscode: [1-5][0-9]{2}", detail):
+            return message
+        if (refused := _REFUSED.fullmatch(detail)) and int(refused[1]) <= 65535:
+            return f"{prefix}dial tcp [target]:{refused[1]}: connect: connection refused"
+        if error := _AUTH_ERROR.match(detail):
+            return prefix + error[1]
+        return prefix + HIDDEN
+    if message.startswith("Container api failed liveness probe,"):
+        return "Container api failed liveness probe, " + HIDDEN
+    if reason in ("Unhealthy", "ProbeWarning") or re.search(
+        r"\b(?:readiness|liveness|startup) probe (?:failed|errored)\b", message, re.IGNORECASE | re.ASCII
+    ):
+        return HIDDEN
+    return message
