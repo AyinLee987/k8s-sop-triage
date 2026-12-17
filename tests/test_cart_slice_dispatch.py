@@ -244,3 +244,58 @@ def test_target_only_keeps_peers_without_projecting_neighbour_ports(api, logs, c
     stats = endpoint_evidence.summarize(params, data)
     assert stats["slices_with_ports"] == 1 and stats["member_rows"] == size
     assert stats["ready_addressed"] == size - int(mode == "unknown_ready")
+
+
+def test_only_the_extra_model_decision_repeats_context(api, logs):
+    # A character count is sufficient to independently compare every contribution.
+    pools = []
+
+    def make(reverse, edit):
+        pool = Memory(reverse, edit)
+        pools.append(pool)
+        return pool
+
+    report = study.experiment(api, logs, None, None, make, include_target=True, count=len)
+    arms = report["summary"]["arms"]
+    for arm, offset in (("original", 0), ("edit", 1), ("target", 2), ("followup", 0)):
+        packets = [p.messages[:5] if arm == "original" else p.messages for p in pools[offset::3]]
+
+        def size(rows):
+            return sum(
+                len(msg.get("content", ""))
+                + sum(len(q["function"]["arguments"]) for q in msg.get("tool_calls", []))
+                for msg in rows
+            )
+
+        values = arms[arm]
+        assert values["log_tokens"] == sum(size(p[:2]) for p in packets)
+        assert values["service_tokens"] == sum(size(p[2:]) for p in packets)
+        assert values["final_context_tokens"] == sum(size(p) for p in packets)
+        assert values["additional_context_tokens"] == sum(size(p[:5]) for p in packets if len(p) == 7)
+        assert (
+            values["with_intermediate_model_tokens"]
+            == values["final_context_tokens"] + values["additional_context_tokens"]
+        )
+        assert bool(values["additional_context_tokens"]) == (arm == "followup")
+        assert values["service_tokens"] == sum(
+            values[key + "_tokens"]
+            for key in ("initial_arguments", "initial_replies", "extra_arguments", "extra_replies")
+        )
+    assert arms["followup"]["initial_replies_tokens"] == arms["original"]["initial_replies_tokens"]
+    assert len({v["log_tokens"] for v in arms.values()}) == 1
+
+
+@pytest.mark.parametrize("length", (0, 1, 2, 3, 4, 6, 8))
+def test_no_partial_token_ledger_for_a_bad_packet_count(length):
+    with pytest.raises(ValueError):
+        study._meter([{}] * length, len)
+
+
+def test_invalid_vocabulary_fails_before_loading_any_upstream_code(tmp_path, monkeypatch):
+    vocab = tmp_path / "tokenizer.json"
+    vocab.write_bytes(b"untrusted")
+    monkeypatch.setattr(
+        study.window.controls.queries, "_templates", lambda *_: pytest.fail("unexpected upstream load")
+    )
+    with pytest.raises(ValueError):
+        study.reproduce(None, None, None, tokenizer=vocab)

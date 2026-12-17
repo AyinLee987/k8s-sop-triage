@@ -18,6 +18,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import cart_service_assist as caller
+from scripts import log_table_eval
 from scripts import service_window_dispatch as window
 from triage import (
     cart_service_assist,
@@ -158,15 +159,47 @@ def _dispatch(session, fixture, objects, wrapped, edit):
     _require(sorted(calls) == ["service", "slice"] and len(session.history) == 3)
 
 
-def _stats(session, summary, truth):
+def _meter(messages, count):
+    """Count raw argument strings and visible replies. No chat template, caching or network."""
+
+    def tokens(part):
+        args = sum(count(q["function"]["arguments"]) for m in part for q in m.get("tool_calls", []))
+        bodies = sum(count(m["content"]) for m in part if m["role"] == "tool")
+        return args, bodies
+
+    _require(len(messages) in (5, 7))
+    log = sum(tokens(messages[:2]))
+    initial_args, initial_replies = tokens(messages[2:5])
+    extra_args, extra_replies = tokens(messages[5:])
+    shared = log + initial_args + initial_replies
+    all_fields = shared + extra_args + extra_replies
+    # The automatic continuation uses no model between tool batches. A second
+    # policy asks the model to decide if the same additional read is warranted.
+    repeated = shared if len(messages) == 7 else 0
+    return {
+        "log_tokens": log,
+        "initial_arguments_tokens": initial_args,
+        "initial_replies_tokens": initial_replies,
+        "extra_arguments_tokens": extra_args,
+        "extra_replies_tokens": extra_replies,
+        "service_tokens": all_fields - log,
+        "final_context_tokens": all_fields,
+        "additional_context_tokens": repeated,
+        "with_intermediate_model_tokens": all_fields + repeated,
+    }
+
+
+def _stats(session, summary, truth, count=None):
     outcome = window.trial._outcome(summary)
     row = caller._cost(session)
     row.update(cases=1)
+    if count is not None:
+        row.update(_meter(session.pool.messages, count))
     row[window._score(outcome, truth)] += 1
     return row
 
 
-def _study(session, logs, lines, mode, size, wrapped, edit):
+def _study(session, logs, lines, mode, size, wrapped, edit, *, count=None):
     caller._log(session, logs, lines)
     messages = session.pool.messages
     prefix = deepcopy(messages)
@@ -182,8 +215,8 @@ def _study(session, logs, lines, mode, size, wrapped, edit):
     _require(window.trial._outcome(view) == ("review" if incomplete and not edit else truth))
     if edit:
         arm = "target" if getattr(session.pool, "target_only", False) else "edit"
-        return prefix, {arm: _stats(session, view, truth)}
-    baseline = _stats(session, view, truth)
+        return prefix, {arm: _stats(session, view, truth, count)}
+    baseline = _stats(session, view, truth, count)
     # Spend one more read only when the observed Service agrees with the
     # reference and explicitly ready members have no associated port.
     if view["selector"] == "matches" and view["need"] == "slice":
@@ -196,10 +229,10 @@ def _study(session, logs, lines, mode, size, wrapped, edit):
         view = check.summary
     _require(window.trial._outcome(view) == truth)
     _require(len(session.history) == 3 + int(incomplete))
-    return prefix, {"original": baseline, "followup": _stats(session, view, truth)}
+    return prefix, {"original": baseline, "followup": _stats(session, view, truth, count)}
 
 
-def experiment(api, logs, folder, template, make_pool, *, include_target=False):
+def experiment(api, logs, folder, template, make_pool, *, include_target=False, count=None):
     arms = (*_ARMS, "target") if include_target else _ARMS
 
     def group():
@@ -219,7 +252,7 @@ def experiment(api, logs, folder, template, make_pool, *, include_target=False):
                         pool = make_pool(bool(counts["cases"] % 2), edit)
                         pool.target_only = strategy == "target"
                         session = window._Session(api, folder, template, pool, None)
-                        prefix, rows = _study(session, logs, lines, mode, size, wrapped, edit)
+                        prefix, rows = _study(session, logs, lines, mode, size, wrapped, edit, count=count)
                         _require(session.name == caller._EXPECTED[case])
                         seen.append(prefix)
                         counts.update(dispatches=len(session.history), log_reads=1)
@@ -239,7 +272,8 @@ def experiment(api, logs, folder, template, make_pool, *, include_target=False):
     }
 
 
-def reproduce(source, logs_source, jq, *, include_target=False):
+def reproduce(source, logs_source, jq, *, include_target=False, tokenizer=None):
+    count = log_table_eval.local_tokenizer(tokenizer) if tokenizer else None
     template = window.controls.queries._templates(source)["jq"]
     api = window.controls.coach_dispatch._dispatcher(source)
     drive = window.workers.ordered._compile(source, type(api.structured_type(status="success").status))
@@ -249,7 +283,10 @@ def reproduce(source, logs_source, jq, *, include_target=False):
         return _Pool(drive, reverse=reverse, adopt=edit, projections_only=False)
 
     with window.controls.table._sandbox(jq, query_tools=True) as folder:
-        return experiment(api, logs, folder, template, pool, include_target=include_target)
+        report = experiment(api, logs, folder, template, pool, include_target=include_target, count=count)
+    if count is not None:
+        report["tokenizer_sha256"] = log_table_eval.TOKENIZER_SHA
+    return report
 
 
 def main(argv=None):
@@ -259,11 +296,16 @@ def main(argv=None):
     parser.add_argument(
         "--include-target", action="store_true", help="also project ports only on selected Service rows"
     )
+    parser.add_argument(
+        "--tokenizer", type=Path, help="pinned DeepSeek tokenizer file for offline payload counts"
+    )
     args = parser.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         parser.error("use a fresh output path")
     try:
-        result = reproduce(args.source, args.logs_source, args.jq, include_target=args.include_target)
+        result = reproduce(
+            args.source, args.logs_source, args.jq, include_target=args.include_target, tokenizer=args.tokenizer
+        )
         encoded = json.dumps(result, allow_nan=False, sort_keys=True, indent=2) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as f:
             f.write(encoded)
