@@ -37,7 +37,15 @@ def _signals(prefix, prompt):
     isolated = tool and decision_previews._isolated(candidate)
     observer = tool or any(
         note.get(k)
-        for k in ("notices", "reply_issues", "cart_claim", "cart_gap", "symptom_check", "quote_check")
+        for k in (
+            "notices",
+            "reply_issues",
+            "cart_claim",
+            "cart_gap",
+            "symptom_check",
+            "quote_check",
+            "monitor_check",
+        )
     )
     answer = structure = False
     if state == "answer":

@@ -125,6 +125,11 @@ def checked_counts(record):
 
 
 def _summary(record):
+    stats, ranks = _inputs(record)
+    return (stats, ranks) if ranks and _plans(ranks) else (None, None)
+
+
+def _inputs(record):
     if not isinstance(record, dict) or not (stats := scope.monitor(record)):
         return None, None
     line = next(
@@ -142,7 +147,31 @@ def _summary(record):
     if template.re in (scope.HTTP_SUMMARY, scope.CLOCK_SUMMARY):
         ranks["current_template"] = True
     ranks["legacy_possible"] = template.re is scope.SUMMARY and stats["failed"] <= stats["http_5xx"]
-    return (stats, ranks) if _plans(ranks) else (None, None)
+    return stats, ranks
+
+
+def conflict(record):
+    """Give one checkable contradiction, never equate unavailable data with an impossible observation."""
+    _, ranks = _inputs(record)
+    if not ranks or any(ranks[k] >= 2**52 for k in _KEYS) or _plans(ranks):
+        return None
+    n = ranks["requests"]
+    positions = _positions(n)
+    pairs = list(itertools.pairwise(zip(_KEYS, positions, strict=True)))
+    for (left, i), (right, j) in pairs:
+        if i == j and ranks[left] != ranks[right]:
+            return {"reason": "same_position", "fields": [left, right]}
+    for (left, _), (right, _) in pairs:
+        if ranks[left] > ranks[right]:
+            return {"reason": "out_of_order", "fields": [left, right]}
+    for key, index in zip(_KEYS, positions, strict=True):
+        lo, hi = _rounded(ranks[key])
+        fast = index < n - ranks["slow"]
+        if (fast and lo >= 180) or (not fast and hi < 180):
+            return {"reason": "slow_count", "fields": ["slow", key]}
+    if ranks["checkout_p50_ms"] is not None:
+        return {"reason": "checkout_center", "fields": ["checkout_p50_ms", "orders", "slow", *_KEYS]}
+    return None
 
 
 def _deficit(bands, ordered):

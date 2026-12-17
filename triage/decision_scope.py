@@ -167,3 +167,22 @@ def markdown(note):
             "",
         ]
     )
+
+
+_RANK_ADVICE = {
+    "same_position": "按摘要中的请求总数，这两个分位数取自同一排序位置。请核对原始耗时和显示值。",
+    "out_of_order": "较高分位的耗时反而更低。请核对这两个分位数是否来自同一批请求。",
+    "slow_count": "慢请求数与所列分位数不相容。请核对统计窗口、耗时单位及 180 毫秒阈值。",
+    "checkout_center": "当前请求分布与下单中位数不相容。请核对下单请求范围和中位数算法。",
+}
+
+
+def monitor_check(history):
+    """Point to the single initial complaint, without reproducing its text or guessing a fault."""
+    record = {"messages": history}
+    if not symptom_scope._slow_complaint(record):
+        return None
+    issue = population_ranks.conflict(record)
+    if issue:
+        return {**issue, "advice": _RANK_ADVICE[issue["reason"]]}
+    return None

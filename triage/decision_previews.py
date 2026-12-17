@@ -98,6 +98,7 @@ def inspect(messages, *, prompt=None, scope="fields"):
             "scope": scope,
             "turns": turns,
             "last": note["state"],
+            **({"monitor_check": note["monitor_check"]} if "monitor_check" in note else {}),
             "tool": tool,
             "answer": answer,
             "wording_hint_only": bool(note.get("symptom_check") and answer is None),

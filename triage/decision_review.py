@@ -118,6 +118,8 @@ def review(messages):
         if route := quote_coach.decision(history):
             dispatch_review._require(route["decision"] == plan.turn)
             note["quote_check"] = route
+        if (plan.turn == 1 or answer) and (issue := decision_scope.monitor_check(history)):
+            note["monitor_check"] = issue
         if answer and (scope := decision_scope.review(history, current)):
             note["symptom_check"] = scope
         return note

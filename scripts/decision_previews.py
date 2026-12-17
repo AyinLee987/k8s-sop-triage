@@ -43,6 +43,7 @@ def collect(args):
             row["run"] = label
         rows.append(row)
     selected = [r for r in rows if r["answer"] or r["tool"]]
+    conflicts = [{"run": r.get("run"), **r["monitor_check"]} for r in rows if "monitor_check" in r]
     return {
         "version": 1,
         "scope": args.scope,
@@ -54,6 +55,7 @@ def collect(args):
         "both": sum(bool(r["answer"] and r["tool"]) for r in rows),
         "wording_hint_only": sum(r["wording_hint_only"] for r in rows),
         "reviews": selected,
+        **({"monitor_checks": conflicts} if conflicts else {}),
     }
 
 
@@ -109,6 +111,12 @@ def render(report):
         "每份调查最多列一个工具位置，另查最终答复。只按原路径定位。没有预览不表示排障正确。",
         "",
     ]
+    if report.get("monitor_checks"):
+        lines.extend(["## 先核对监控摘要", "", "以下提示单列，不计入工具或答复预览。", ""])
+        for issue in report["monitor_checks"]:
+            fields = "、".join(f"`{key}`" for key in issue["fields"])
+            lines.append(f"- {issue['run'] or '本次输入'}　{fields}。{issue['advice']}")
+        lines.append("")
     if report["wording_hint_only"]:
         lines.extend(
             [
