@@ -60,7 +60,10 @@ def _inspect(messages):
         return None
     arrivals = tool_coach._arrivals(messages, latest_only=False)
     current = max(pos["visible_from"] for pos, _, _ in arrivals)
-    facts = {"caller": _callers(arrivals), "selector": [], "shared": []}
+    callers = _callers(arrivals)
+    if not callers:
+        return None
+    facts = {"caller": callers, "selector": [], "shared": []}
     for pos, req, reply in arrivals:
         try:
             item = _configuration(pos, req, reply)
@@ -69,9 +72,7 @@ def _inspect(messages):
         if item:
             key, value = item
             facts[key].extend(value if key == "shared" else [value])
-    if not facts["caller"] or not any(
-        f["visible_from"] == current for values in facts.values() for f in values
-    ):
+    if not any(f["visible_from"] == current for values in facts.values() for f in values):
         return None
     for group in facts.values():
         group.sort(key=lambda f: (f["visible_from"], f["issued"]))
@@ -122,3 +123,41 @@ def describe(note):
     )
     parts.append("实际接收端和方法是否执行仍未知。新连接成功也不能证明原连接到达同一实例。")
     return "".join(parts)
+
+
+def decision(messages):
+    """Keep observed selectors, reference ports and shared targets distinct."""
+    note = advise(messages)
+    if not note:
+        return None
+    apps = {row["app"] for row in note["selector"]}
+    comparison = None
+    related = []
+    detail = ""
+    if not apps:
+        state = "unknown"
+    elif len(apps) > 1:
+        state = "conflict"
+    elif apps == {service_projection.expected_app(_SERVICE)}:
+        state = "expected"
+    else:
+        state = "different"
+        (app,) = apps
+        # Only compare manifest definitions for an unambiguous Service.
+        peers = [name for name in service_projection._PORTS if service_projection.expected_app(name) == app]
+        detail = "配送 Service 的选择器与清单不同。"
+        if len(peers) == 1:
+            (peer,) = peers
+            comparison = service_projection._PORTS[peer] == service_projection._PORTS[_SERVICE]
+            related = [row["issued"] for row in note["shared"] if row["peer"] == peer]
+            if comparison:
+                detail += "清单中两项服务的端口配置相同，只查端口无法区分它们。"
+            if related:
+                detail += "另有共同就绪目标记录，仍需按原请求核对接收进程。"
+    return {
+        **note,
+        "selector_state": state,
+        "same_reference_ports": comparison,
+        "related_shared_reads": related,
+        "advice": describe(note) + detail,
+    }

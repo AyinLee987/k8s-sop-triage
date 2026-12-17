@@ -13,6 +13,7 @@ from triage import (
     dispatch_budget,
     dispatch_review,
     holmes_io,
+    quote_coach,
     tool_coach,
     tool_review_card,
 )
@@ -114,6 +115,9 @@ def review(messages):
             "candidate": None if answer else _candidate(prefix),
             "cart_claim": cart_claim.review(history, current) if answer else None,
         }
+        if route := quote_coach.decision(history):
+            dispatch_review._require(route["decision"] == plan.turn)
+            note["quote_check"] = route
         if answer and (scope := decision_scope.review(history, current)):
             note["symptom_check"] = scope
         return note
