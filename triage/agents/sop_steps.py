@@ -119,11 +119,38 @@ def _branch(pods: list[dict]) -> str:
 
 
 # Step 3: branch-specific evidence, collected in parallel --------------------------
+def _branch_receipts(evidence: dict, pod: str, previous: bool) -> None:
+    """Bind events and logs to the selected Pod before either agent sees the branch."""
+    events = evidence["events"]
+    rows = events.get("events")
+    namespace = evidence["workload"].get("namespace")
+    if (isinstance(rows, list) and "error" not in events and not events.get("truncated")
+            and namespace and events.get("namespace") == namespace):
+        # get_events filters by a prefix. Siblings and lookalikes are not witnesses.
+        evidence["events"] = {**events, "events": [
+            row for row in rows if isinstance(row, dict) and row.get("object") == f"Pod/{pod}"
+            and isinstance(row.get("message"), str)
+        ]}
+    else:
+        evidence["events"] = {"error": "unverified_events"}
+    key = "previous_logs" if previous else "logs"
+    if key not in evidence:
+        return
+    log = evidence[key]
+    lines = log.get("lines")
+    if ("error" in log or log.get("truncated") or log.get("pod") != pod or log.get("previous") is not previous
+            or not isinstance(lines, list) or not all(isinstance(line, str) for line in lines)):
+        evidence[key] = {"error": "unverified_logs"}
+        evidence["log_gap"] = "未取得该 Pod 上一次容器日志" if previous else "未取得该 Pod 当前日志"
+    elif not any(line.strip() for line in lines):
+        evidence["log_gap"] = "所查容器日志没有可用行"
+
+
 def collect_branch_evidence(tools, ab: Abnormal) -> dict:
     pod = ab.representative
     jobs = {
         "workload": lambda: tools.get_workload(ab.kind.lower(), ab.name),
-        "events": lambda: tools.get_events(object_name=ab.name),
+        "events": lambda: tools.get_events(object_name=pod.get("name") or ab.name),
     }
     if ab.branch == "crash":
         jobs["previous_logs"] = lambda: tools.get_logs(pod["name"], previous=True, tail=60)
@@ -133,6 +160,8 @@ def collect_branch_evidence(tools, ab: Abnormal) -> dict:
         jobs["configmap"] = lambda: tools.get_configmap(f"{DEPENDENCY}-config")
     evidence = {"workload_ref": f"{ab.kind}/{ab.name}", "branch": ab.branch, "pod": pod, "reasons": ab.reasons}
     evidence.update(_parallel(jobs))
+    if pod:
+        _branch_receipts(evidence, pod["name"], ab.branch == "crash")
     if evidence.get("configmap") and "error" not in evidence["configmap"]:
         evidence["config_diff"] = redis_conf_diff((evidence["configmap"].get("data") or {}).get("redis.conf"))
     return evidence
