@@ -5,8 +5,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from triage import redis_events
+from triage import redis_events, redis_source
 from triage.agents import sop_steps
+from triage.agents.base import AgentResult
+from triage.budget import BudgetExceeded
 from triage.log_time import NS, timestamp_ns
 from triage.schema import Diagnosis
 
@@ -113,3 +115,98 @@ def from_samples(proposal, namespace, overview, app):
             if result := compare(pods[old], by_name[old], pods[new], by_name[new]):
                 return result
     return None
+
+
+def _candidate(evidence, overview, namespace):
+    workload = evidence.get("workload", {})
+    pod = evidence.get("pod", {})
+    containers = workload.get("containers")
+    if (
+        workload.get("namespace") != namespace
+        or workload.get("kind") != "Deployment"
+        or workload.get("name") != "api"
+        or "error" in workload
+        or workload.get("truncated")
+        or not isinstance(containers, list)
+        or len(containers) != 1
+        or containers[0].get("name") != "api"
+        or evidence.get("branch") != "not_ready"
+        or pod.get("ready") is not False
+        or redis_source.SOURCE_FIELD in pod
+    ):
+        return None
+    env = containers[0].get("env")
+    if not isinstance(env, list) or not all(isinstance(x, str) for x in env):
+        return None
+    if [x for x in env if x.startswith("REDIS_PASSWORD")] != [
+        "REDIS_PASSWORD <- secretKeyRef:redis-auth/password"
+    ]:
+        return None
+    pods = replicas(overview, namespace)
+    new = pods.get(pod.get("name"))
+    if not new:
+        return None
+    lines = sop_steps._log_lines(evidence.get("logs"), new.name, False)
+    logged = failures(new, lines or ())
+    if not logged:
+        return None
+    ready = {p["name"] for p in overview["pods"] if p.get("ready") is True}
+    eligible = [p for p in pods.values() if p.name in ready and earlier(p, new)]
+    if not eligible:
+        return None
+    return new, logged, eligible
+
+
+def sample_one(result, tools, overview, evidence):
+    """Verify a specific submitted attribution with at most one current peer log read."""
+    if not target(result.diagnosis, tools.namespace):
+        return result
+    plan = _candidate(evidence, overview, tools.namespace)
+    if not plan:
+        return result
+    new, logged, eligible = plan
+    # A free-investigation call may already have obtained this exact sample.
+    # Use the normal cache and respect the duplicate limit on that path too.
+    cached = {
+        p.name
+        for p in eligible
+        if any(
+            event.get("type") == "tool"
+            and event.get("name") == "get_logs"
+            and event.get("args")
+            == {"pod": p.name, "namespace": tools.namespace, "previous": False, "tail": 60}
+            for event in tools.trace.events
+        )
+    }
+    old = min(eligible, key=lambda p: (p.name not in cached, -p.started, p.name))
+    phase = "free" if "free_investigation" in result.notes else "branch"
+
+    def note(state):
+        tools.trace.add(
+            type="sop_step",
+            name="redis_peer_sample",
+            phase=phase,
+            state=state,
+            pod=old.name,
+            cached=old.name in cached,
+        )
+
+    if tools.budget.remaining() < 1:
+        note("budget")
+        return result
+    try:
+        response = tools.get_logs(old.name, previous=False, tail=60)
+    except BudgetExceeded:
+        # No new evidence was obtained. Do not erase the completed diagnosis.
+        note("budget")
+        return result
+    lines = sop_steps._log_lines(response, old.name, False)
+    if not lines:
+        note("unavailable")
+        return result
+    held = compare(old, failures(old, lines), new, logged)
+    if not held:
+        note("no_pair")
+        return result
+    note("conflict")
+    return AgentResult(held, result.stop_reason, [*result.notes, "redis_peer_review"])

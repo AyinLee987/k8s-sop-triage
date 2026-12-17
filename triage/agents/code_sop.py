@@ -18,6 +18,7 @@ from triage.agents import (
     config_drift,
     probe_check,
     redis_auth_review,
+    redis_peer,
     sop_steps,
     startup_recovery,
     worker_entry,
@@ -50,7 +51,7 @@ class CodeSopAgent(Agent):
     uses_llm = True
 
     def __init__(self, llm=None, sop_extra: str | None = None, free_tool_calls: int = 8, free_model_calls: int = 6,
-                 *, recover_startup: bool = False, review_redis_auth: bool = False):
+                 *, recover_startup: bool = False, review_redis_auth: bool = False, read_redis_peer: bool = False):
         super().__init__(llm, sop_extra)
         self.free_tool_calls = free_tool_calls
         self.free_model_calls = free_model_calls
@@ -59,7 +60,10 @@ class CodeSopAgent(Agent):
         self.recover_startup = recover_startup
         if type(review_redis_auth) is not bool:
             raise TypeError("review_redis_auth must be a boolean")
-        self.review_redis_auth = review_redis_auth
+        if type(read_redis_peer) is not bool:
+            raise TypeError("read_redis_peer must be a boolean")
+        self.read_redis_peer = read_redis_peer
+        self.review_redis_auth = review_redis_auth or read_redis_peer
 
     def describe(self) -> dict:
         description = super().describe()
@@ -67,6 +71,8 @@ class CodeSopAgent(Agent):
             description["recover_startup"] = True
         if self.review_redis_auth:
             description["review_redis_auth"] = True
+        if self.read_redis_peer:
+            description["read_redis_peer"] = True
         return description
 
     def _diagnose(self, symptom: str, namespace: str, tools) -> AgentResult:
@@ -119,7 +125,10 @@ class CodeSopAgent(Agent):
                     bundle.get(_DEPENDENCY), namespace
                 )
             result = self._maybe_free(diag, symptom, namespace, tools, "分支证据不足")
-            return redis_auth_review.check(result, signal, tools, overview=overview, clients=selected)
+            result = redis_auth_review.check(result, signal, tools, overview=overview, clients=selected)
+            if self.read_redis_peer and signal == "api" and selected:
+                return redis_peer.sample_one(result, tools, overview, evidence)
+            return result
 
         app = sop_steps.collect_app_logs(tools, overview)  # step 4, parallel
         if app["error_lines"]:
