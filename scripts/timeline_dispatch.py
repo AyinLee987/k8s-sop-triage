@@ -53,13 +53,15 @@ def _facts(event, item, tables, endpoints):
     early = item["before"]
     facts = _counts(query, ("count",))
     call = item["call"]
-    if early["category"] == "table_columns":
+    if early["category"] in ("table_columns", "table_retry"):
         table = tables[call]
+        retry = early["category"] == "table_retry"
+        _require(table.get("retry", False) is retry)
         _require(table["issued"] == item["issued"] and [table["prior_call"]] == early["prior"])
         _require(table["issue"] == early["reason"] and table["turn"] == item["turn"])
         _require(all(type(n) is int and n > 0 for n in table["columns"]))
         return {
-            "kind": "reduced_table",
+            "kind": "container_retry" if retry else "reduced_table",
             **facts,
             "columns": list(table["columns"]),
             "filtered": table["text_filter"],
@@ -82,7 +84,7 @@ def _attach_observations(messages, slots, events, pairs):
     quiet = [p for p in pairs if p["before"] and not p["receipt"]["code"]]
     categories = {p["before"]["category"] for p in quiet}
     tables, endpoints = {}, {}
-    if "table_columns" in categories:
+    if categories.intersection({"table_columns", "table_retry"}):
         tables = {r["call"]: r for r in table_dispatch.checks(messages, slots)}
     if "endpoint" in categories:
         endpoints = {r["call"]: r for r in endpoint_retry.scan(messages, slots)["decisions"]}

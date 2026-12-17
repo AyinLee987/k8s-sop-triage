@@ -1,4 +1,4 @@
-"""Catch a reduced table projection at the next dispatch boundary. Never run or rewrite a request."""
+"""Review lost columns and repeated container indices at the next dispatch boundary. Never run or rewrite a request."""
 
 from __future__ import annotations
 
@@ -100,15 +100,37 @@ def _diagnostic(entry):
     return table_columns._plan(entry.params, body)
 
 
-def _lost(entry, params):
+def _match(entry, params):
+    """Return a known column drop or the position of the same index in the next projection."""
     result = _diagnostic(entry)
-    if result and holmes_io._same_json(params, result[3]):
-        return result
+    if not result:
+        return None
+    issue, positions, draft, reduced = result
+    if holmes_io._same_json(params, reduced):
+        return issue, positions, draft, False
+    if issue != "container_index":
+        return None
+    # Use exact selectors, even when the broader competition check normalizes "" to null.
+    if not holmes_io._same_json(params, {**entry.params, "columns": params["columns"]}):
+        return None
+    current = table_columns._columns(params)
+    if current and current[0] == issue:
+        return issue, current[1], None, True
     return None
 
 
+def _retry_note(positions, filtered):
+    note = (
+        f"本次第 {positions[0]} 列仍按序号读取第二个容器的镜像。"
+        "上次至少一个对象只有一个普通容器。快照可能已变化，请先按对象核对容器数量、名称和镜像。"
+    )
+    if filtered:
+        note += "文本筛选作用于整行，改列时请核对匹配的对象。"
+    return note
+
+
 def loss_check(history, params):
-    """Check for lost columns independently of whether another projection may be proposed.
+    """Recheck a quote edit even if a competing request prevents a separate proposal.
 
     history ends just before the pending batch. An unrelated sibling, an already issued fix
     or an ambiguous control must not make a quote-only edit look sufficient.
@@ -121,10 +143,13 @@ def loss_check(history, params):
     if not same:
         return None
     latest = [q for q in same if q.turn == same[-1].turn]
-    if not any(_lost(q, params) for q in latest):
+    match = next((m for q in latest if (m := _match(q, params))), None)
+    if not match:
         return None
     if len(latest) > 1:
-        return (), "上一批同范围表格有多个候选，请逐项核对是否遗漏所需列。"
+        return (), "上一批同范围表格有多个候选，请逐项核对列和下标。"
+    if match[3]:
+        return (latest[0].issued,), _retry_note(match[1], table_columns.needs_filter_check(params))
     note = "此次还会删去原先报错的列。请先核对所需字段。"
     if table_columns.needs_filter_check(params):
         note += table_columns.FILTER_NOTE
@@ -137,16 +162,17 @@ def _assess(current, previous):
     last = previous[-1]
     if len(previous) > 1 and previous[-2].turn == last.turn:
         return None
-    result = _lost(last, current.params)
+    result = _match(last, current.params)
     if not result:
         return None
-    issue, positions, draft, reduced = result
-    # A previously issued projection might still be useful. Don't advise sending it again.
-    if any(
-        item.params["columns"] in {reduced["columns"], draft["columns"] if draft else None} for item in previous
+    issue, positions, draft, retry = result
+    # Only suppress redundant proposals. The retry notice never suggests sending a projection.
+    if not retry and any(
+        item.params["columns"] in {current.params["columns"], draft["columns"] if draft else None}
+        for item in previous
     ):
         return None
-    filtered = table_columns.needs_filter_check(reduced)
+    filtered = table_columns.needs_filter_check(current.params)
     if filtered:
         # Text filters match the rendered row. Restoring columns can change the matching set.
         draft = None
@@ -157,6 +183,7 @@ def _assess(current, previous):
             "prior_issued": last.issued,
             "visible_from": last.turn + 1,
             "issue": issue,
+            **({"retry": True} if retry else {}),
             "columns": positions,
             "text_filter": filtered,
             "action": "preview" if draft else "verify",
@@ -185,6 +212,8 @@ def plan(messages) -> tuple[table_columns.Proposal, ...]:
 
 
 def describe(summary):
+    if summary.get("retry"):
+        return _retry_note(summary["columns"], summary["text_filter"])
     detail = table_columns.describe({**summary, "later": []})
     note = "本次请求删掉了原先报错的列。" + detail
     if summary["text_filter"]:

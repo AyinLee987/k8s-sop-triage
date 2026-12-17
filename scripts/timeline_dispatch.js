@@ -2,7 +2,7 @@
 const dispatchChecks = (() => {
   const earlier = {
     endpoint:"端点字段", arguments:"请求参数", log_filter:"日志筛选", log_retry:"空页重试",
-    table_columns:"表格删列", query_static:"查询写法"
+    table_columns:"表格删列", table_retry:"容器下标复查", query_static:"查询写法"
   };
   const later = {
     log_unquoted:"日志参数缺引号", log_missing_value:"日志参数缺值", query_unquoted:"查询参数缺引号",
@@ -133,6 +133,10 @@ const dispatchChecks = (() => {
     }
     if(f.kind==="repeat_text") return ["出现重复请求提示","没有可核对的新页计数。仅凭提示文字无法确定工具是否执行。"];
     if(f.kind==="page") return ["显示 "+f.shown+" 行","输入 "+f.total+" 行，筛选后有 "+f.available+" 行可供查看。"];
+    if(f.kind==="container_retry"){
+      const hint=f.count?"请按对象核对容器名称和镜像，不能据此还原上次出错的对象。":"没有返回行，无法核对第二个容器。";
+      return ["表格返回 "+f.count+" 行",hint];
+    }
     if(f.kind==="reduced_table"){
       const caution=f.filtered?" 恢复列可能改变文本筛选的命中范围。":"";
       return ["表格返回 "+f.count+" 行","这次请求没有原表第 "+f.columns.join("、")+" 列，无法用它核实这几列的值。"+caution];

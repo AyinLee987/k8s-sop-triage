@@ -159,7 +159,7 @@ def _context(messages, turn, issued, batch):
             yield _notice(
                 row["issued"],
                 offset,
-                "table_columns",
+                "table_retry" if row.get("retry") else "table_columns",
                 row["issue"],
                 [row["prior_issued"]],
                 table_dispatch.describe(row),

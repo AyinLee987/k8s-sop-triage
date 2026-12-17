@@ -19,6 +19,7 @@ _TOPICS = {
     "log_filter": "日志筛选",
     "log_retry": "空页重试",
     "table_columns": "表格列",
+    "table_retry": "容器下标复查",
     "endpoint": "EndpointSlice",
     "arguments": "请求参数",
     "query_static": "查询写法",
