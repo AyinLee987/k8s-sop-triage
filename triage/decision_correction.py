@@ -18,6 +18,7 @@ from triage import (
     port_recheck,
     query_arguments,
     query_review,
+    service_recovery,
     tool_coach,
     turn_replay,
 )
@@ -63,6 +64,16 @@ class FieldCorrection(decision_observer.DecisionObserver):
             if type(policy) is str and policy in ("fields", "caller")
             else frozenset()
         )
+
+    def service_check(self, history, *, compacted):
+        """Optional comparison immediately after the adopted address read. Replace any earlier note."""
+        return self._completed(history, compacted, self._service_check)
+
+    def _service_check(self, history):
+        if not self.adopted or self.adopted["kind"] != "address_field" or self.adopted["receipt"] != "awaiting":
+            return None
+        receipt, _ = _receipt(history, self.adopted)
+        return service_recovery._check(history, self.adopted, receipt)
 
     def _observe(self, history, message):
         super()._observe(history, message)
