@@ -87,3 +87,16 @@ python scripts/log_retry_review.py --out .\log-retry-review.json
 python scripts/log_repeat_controls.py --source $HolmesSource --out .\log-repeat-controls.json
 python -m pytest -q tests/test_log_retry_order.py tests/test_log_retry_review.py tests/test_log_repeat_controls.py
 ~~~
+
+## 同时返回了几张空页，下一步怎么判断
+
+[并行核对](../triage/log_parallel.py)保留原有的 `parallel` 分类。只在同一目标最近一批的每份回包都可验证为空，且把下一次查询逐份应用到它们各自的旧输入时，每一份都得出零行上界，才通过[请求发出前的复核](DISPATCH_REVIEW.md)提示。不同回包不能合并成一个快照。现场可能有新增日志，不能据此拦截调用。
+
+~~~bash
+python -B -I -S scripts/log_retry_review.py --parallel --out parallel.json
+python -m pytest -q tests/test_log_parallel.py tests/test_log_parallel_review.py tests/test_dispatch_parallel_logs.py
+~~~
+
+在这 24 份学习轨迹里，10 次此类重试中有 2 次前序批次的回包可全部确认为空，另外 8 次有暂不能证实为空的回包。10 次均至少有一份空页不能排除新条件查到旧行的可能。没有新增警告。原单页 54 个比较及其中 5 个上界为零的结论保持独立。
+
+合成对照把文本未命中、固定时间窗过滤为空、滚动时间窗可能有行、回包不满足空页格式两两组合。16 组中仅前两种互相组合的 4 组提示，倒序到达结论不变。查到矛盾筛选时只显示一条更直接的提醒。修复引号后仍不可能得到旧行时，只建议核实，不提供直接重发的参数。

@@ -13,6 +13,7 @@ from triage import (
     endpoint_dispatch,
     endpoint_retry,
     log_filter_guard,
+    log_parallel,
     log_retry,
     query_arguments,
     query_preflight,
@@ -130,11 +131,18 @@ def _notice(number, offset, category, reason, prior, advice, params=None):
 
 def _logs(messages, issued, offset):
     warnings = {w["position"]: w for w in log_filter_guard.before_dispatch(messages[-1])}
+    latest = [r for r in log_retry.scan(messages, issued)["decisions"] if r["call"] > offset]
     empty = {
         row["call"] - offset: row
-        for row in log_retry.scan(messages, issued)["decisions"]
-        if row["call"] > offset and row["state"] == "compare" and row["bounds"][1] == 0
+        for row in latest
+        if row["state"] == "compare" and row["bounds"][1] == 0
     }
+    if any(r["state"] == "parallel" for r in latest):
+        # No pooling across snapshots. Each predecessor must independently
+        # rule out the proposed query finding any of its earlier rows.
+        for number, row in log_parallel.assess(messages, issued).items():
+            if number > offset and row["warn"]:
+                empty[number - offset] = {"prior": row["prior"], "reason": "parallel_zero"}
     for pos in warnings.keys() | empty.keys():
         step = empty.get(pos)
         prior = step["prior"] if step else []
@@ -144,7 +152,13 @@ def _logs(messages, issued, offset):
             yield _notice(offset + pos, offset, "log_filter", reason, prior, log_filter_guard.describe(warning))
         else:
             reason = step["reason"]
-            note = _RETRY.get(reason, "") + "按上次快照重算仍为零行。请核对条件或确认是否已有新日志。"
+            if reason == "parallel_zero":
+                note = (
+                    f"最近一批有 {len(prior)} 份同一 Pod 的空页。把当前条件逐份应用到各自的旧输入，"
+                    "都得不到日志行。先核对条件或确认是否已有新日志。"
+                )
+            else:
+                note = _RETRY.get(reason, "") + "按上次快照重算仍为零行。请核对条件或确认是否已有新日志。"
             yield _notice(offset + pos, offset, "log_retry", reason, prior, note)
 
 

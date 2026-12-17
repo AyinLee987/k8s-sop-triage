@@ -15,6 +15,7 @@ from scripts import trajectory_cost
 from triage import (
     holmes_io,
     log_filter_guard,
+    log_parallel,
     log_retry,
     query_arguments,
     query_review,
@@ -74,8 +75,10 @@ def _refused(raw, params, step, message):
     )
 
 
-def _verified_empty(call, message, params, after):
-    if after["kind"] != "empty" or after["matched"] != after["excluded"]:
+def _verified_empty(call, message, params, after, *, text_only=True):
+    # Filter contradictions must empty the input before the time window.
+    # Parallel comparisons also permit a verified empty result after time filtering.
+    if after["kind"] != "empty" or (text_only and after["matched"] != after["excluded"]):
         return False
     name, cid, result = call["tool_name"], call["tool_call_id"], call["result"]
     if (
@@ -138,7 +141,40 @@ def _filters(warnings, frozen, obs, ledger, params, replies, tools):
     return {"counts": dict(sorted(counts.items())), "warnings": rows}
 
 
-def audit(raw, *, check_filters=False):
+def _parallel(messages, indices, frozen, observations, params, replies, tools):
+    # Assemble each decision independently. Verify it does not change once
+    # the current replies and the rest of the investigation are available.
+    by_turn = {}
+    for row in frozen:
+        if row["state"] == "parallel":
+            by_turn.setdefault(row["turn"], []).append(row["call"])
+    turn = 0
+    plans = {}
+    for i, msg in enumerate(messages):
+        if msg["role"] != "assistant":
+            continue
+        turn += 1
+        if turn in by_turn:
+            visible = log_parallel.assess(messages[: i + 1], indices)
+            plans.update((n, visible[n]) for n in by_turn[turn])
+    _require(plans == log_parallel.assess(messages, indices))
+    counts = Counter(decisions=len(plans), warnings=0, confirmed_warnings=0)
+    rows = []
+    for number, plan in plans.items():
+        counts[plan["state"]] += 1
+        counts["warnings"] += int(plan["warn"])
+        confirmed = all(
+            _verified_empty(tools[n - 1], replies[n], params[n], observations[n], text_only=False)
+            for n in plan["prior"]
+        )
+        counts["verified_batches"] += int(confirmed)
+        counts["confirmed_warnings"] += int(plan["warn"] and confirmed)
+        counts["any_possible"] += int(any(p["state"] == "possible" for p in plan["pages"]))
+        rows.append({"call": number, "decision": plan, "verified_empty_batch": confirmed})
+    return {"counts": dict(sorted(counts.items())), "rows": rows}
+
+
+def audit(raw, *, check_filters=False, parallel=False):
     messages = holmes_io.history(raw)
     _require(messages and messages[-1].get("role") == "assistant")
     indices = {c["tool_call_id"]: i for i, c in enumerate(raw["tool_calls"], 1)}
@@ -211,14 +247,18 @@ def audit(raw, *, check_filters=False):
     report = {"counts": dict(sorted(counts.items())), "comparisons": comparisons}
     if check_filters:
         report["filter_checks"] = _filters(warnings, frozen, obs, ledger, params, replies, raw["tool_calls"])
+    if parallel:
+        report["parallel"] = _parallel(messages, indices, frozen, obs, params, replies, raw["tool_calls"])
     return report
 
 
-def reproduce(*, check_filters=False):
+def reproduce(*, check_filters=False, parallel=False):
     totals, runs = Counter(), {}
-    filters = Counter()
+    filters, extra = Counter(), Counter()
     for path in trajectory_cost.sources(trajectory_cost.DEFAULT):
-        run = audit(holmes_io.read_response(path), check_filters=check_filters)
+        run = audit(holmes_io.read_response(path), check_filters=check_filters, parallel=parallel)
+        if parallel:
+            extra.update(run["parallel"]["counts"])
         if check_filters:
             filters.update(run["filter_checks"]["counts"])
             filters["with_warnings"] += bool(run["filter_checks"]["warnings"])
@@ -230,6 +270,8 @@ def reproduce(*, check_filters=False):
     report = {"version": 1, "counts": dict(sorted(totals.items())), "runs": runs}
     if check_filters:
         report["filter_checks"] = dict(sorted(filters.items()))
+    if parallel:
+        report["parallel"] = dict(sorted(extra.items()))
     return report
 
 
@@ -239,16 +281,19 @@ def main(argv=None):
     cli.add_argument(
         "--check-filters", action="store_true", help="also check contradictions before the first reply"
     )
+    cli.add_argument("--parallel", action="store_true", help="check every prior page independently")
     args = cli.parse_args(argv)
     try:
         if args.out.exists() or args.out.is_symlink():
             cli.error("use a new filename")
-        data = reproduce(check_filters=True) if args.check_filters else reproduce()
+        options = {k: True for k in ("check_filters", "parallel") if getattr(args, k)}
+        data = reproduce(**options)
         with args.out.open("x", encoding="utf8", newline="\n") as dest:
             dest.write(json.dumps(data, indent=2, allow_nan=False) + "\n")
     except (OSError, TypeError, ValueError, KeyError, IndexError, RecursionError, AttributeError):
         cli.exit(2, "Cannot verify the complete log cohort or write the report.\n")
-    print(json.dumps(data["filter_checks"] if args.check_filters else data["counts"]))
+    summary = "parallel" if args.parallel else "filter_checks" if args.check_filters else "counts"
+    print(json.dumps(data[summary]))
     return 0
 
 
