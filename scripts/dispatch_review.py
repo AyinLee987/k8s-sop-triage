@@ -185,9 +185,16 @@ def main(argv=None):
         action="store_true",
         help="include static checks and warn about unfiltered addresses labeled ready",
     )
+    cli.add_argument(
+        "--monitor-scope",
+        action="store_true",
+        help="with --jsonl, check completed tool histories before the next model response",
+    )
     args = cli.parse_args(argv)
     display = render
     try:
+        if args.monitor_scope:
+            _require(args.jsonl and not args.address_states and not args.json)
         if args.address_states:
             _require(
                 not args.compare_replies and not args.cart_claim and args.cart_check is None
@@ -201,7 +208,10 @@ def main(argv=None):
             )
             from scripts import decision_stream
 
-            return decision_stream.serve(sys.stdin.buffer, sys.stdout.buffer, limit=_LIMIT, address_states=args.address_states)
+            return decision_stream.serve(
+                sys.stdin.buffer, sys.stdout.buffer, limit=_LIMIT, address_states=args.address_states,
+                monitor_scope=args.monitor_scope,
+            )
         if args.answer_format:
             _require(not args.static_checks and not args.compare_replies)
             _require(not args.learn or args.turn is None)

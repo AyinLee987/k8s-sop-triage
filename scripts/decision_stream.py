@@ -4,21 +4,25 @@ from __future__ import annotations
 
 import json
 
-from triage import decision_review, holmes_io
+from triage import decision_review, holmes_io, monitor_log_scope
 
 
-def _review(line, *, address_states=False):
+def _review(line, *, address_states=False, monitor_scope=False):
     try:
         messages = holmes_io.parse_json(line.decode("utf8"))
         if type(messages) is list and holmes_io._same_json(messages, messages):
+            if monitor_scope:
+                return monitor_log_scope.inspect(messages)
             return decision_review.review(messages, address_states=address_states)
     except (ValueError, TypeError, RecursionError, OverflowError):
         pass
     return {"version": 1, "state": "invalid"}
 
 
-def serve(source, sink, *, limit, address_states=False):
+def serve(source, sink, *, limit, address_states=False, monitor_scope=False):
     """Bound each wire line, including any terminator. Never wait for the next record to flush."""
+    if type(monitor_scope) is not bool or (monitor_scope and address_states):
+        raise ValueError("incompatible prefix formats")
     if type(limit) is not int or limit < 1:
         raise ValueError("invalid byte limit")
     ordinal = 0
@@ -34,7 +38,7 @@ def serve(source, sink, *, limit, address_states=False):
                 line = source.readline(min(limit, 65536))
             note = {"version": 1, "state": "invalid"}
         else:
-            note = _review(line, address_states=address_states)
+            note = _review(line, address_states=address_states, monitor_scope=monitor_scope)
         del line
         packet = json.dumps({"sequence": ordinal, "review": note}, allow_nan=False, separators=(",", ":"))
         sink.write(packet.encode("ascii") + b"\n")

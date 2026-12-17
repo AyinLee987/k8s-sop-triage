@@ -50,18 +50,24 @@ def _summary(history):
     return population_ranks.checked_counts({"messages": history})
 
 
-def review(history):
-    """Snapshot for a completed, uncompacted prefix. Callers must clear obsolete notices."""
+def inspect(history):
+    """One public result per completed batch, even for a missing or invalid input."""
     try:
         turn, _ = dispatch_review._inventory(history, complete=True)
         stats = _summary(history)
         if not stats:
-            return None
+            return {"version": 1, "through_turn": turn, "state": "unavailable"}
         reported = stats["http_5xx"]
         sources = list(_sources(tool_coach._arrivals(history, latest_only=False)))
         observed = sum(row["distinct"] for row in sources)
         if observed <= reported:
-            return None
+            return {
+                "version": 1,
+                "through_turn": turn,
+                "state": "no_verified_excess",
+                "monitor_5xx": reported,
+                "visible_5xx": observed,
+            }
         excess = observed - reported
         limit = (
             "不能据此判断具体哪几笔未计入。" if reported else "按相同统计口径，这些失败请求都无法计入该摘要。"
@@ -81,4 +87,10 @@ def review(history):
             ),
         }
     except dispatch_review._INVALID:
-        return None
+        return {"version": 1, "state": "invalid"}
+
+
+def review(history):
+    """Snapshot for a completed, uncompacted prefix. Callers must clear obsolete notices."""
+    result = inspect(history)
+    return result if result["state"] == "check_scope" else None
