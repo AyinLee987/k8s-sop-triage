@@ -32,7 +32,16 @@ def _require(ok):
         raise ValueError("unexpected tool message comparison")
 
 
-def _harness(source, enabled, *, omitted_levels=False, synthetic_input=stages._input):
+def _harness(
+    source,
+    enabled,
+    *,
+    omitted_levels=False,
+    synthetic_input=stages._input,
+    payment_entries=False,
+    clock=stages._Clock,
+    params_for=trial._params,
+):
     # Use only extracted, verified in-memory definitions. The test-only clock
     # makes elapsed times identical across interleaved and sequential runs.
     dispatch = upstream.load(source, clock=SimpleNamespace(time=lambda: 1.0))
@@ -42,11 +51,11 @@ def _harness(source, enabled, *, omitted_levels=False, synthetic_input=stages._i
     runtime["truncate_logs"] = clipping.load(source).truncate
     api = pinned._load(source)
     env = api.fetch_pod_logs.__globals__
-    env["datetime"] = stages._Clock
+    env["datetime"] = clock
     env["StructuredToolResult"] = dispatch.structured_type
     env["StructuredToolResultStatus"] = runtime["StructuredToolResultStatus"]
     backend = (
-        log_delivery.observe(api.fetch_pod_logs, omitted_levels=omitted_levels)
+        log_delivery.observe(api.fetch_pod_logs, omitted_levels=omitted_levels, payment_entries=payment_entries)
         if enabled
         else api.fetch_pod_logs
     )
@@ -75,7 +84,7 @@ def _harness(source, enabled, *, omitted_levels=False, synthetic_input=stages._i
         calls = []
         scenario.data = (case, previous_only, calls, gate)
         scenario.budget = budget
-        params = trial._params(api, case, start, end)
+        params = params_for(api, case, start, end)
         # All runs deliberately reuse an ID. It cannot be the receipt key.
         request = _Request(
             id="same-id",

@@ -86,13 +86,18 @@ def _measure(logs, params, window, result, reads):
     return {**data, **observation} if observation is not None else None
 
 
-def _bind(original, tool, params, *, omitted_levels=False, cart_pairs=False):
-    _require(type(omitted_levels) is type(cart_pairs) is bool and not (omitted_levels and cart_pairs))
+def _bind(original, tool, params, *, omitted_levels=False, cart_pairs=False, payment_entries=False):
+    modes = (omitted_levels, cart_pairs, payment_entries)
+    _require(all(type(mode) is bool for mode in modes) and sum(modes) <= 1)
     capture = log_level_capture if omitted_levels else None
     if cart_pairs:
         from triage import cart_capture
 
         capture = cart_capture
+    if payment_entries:
+        from triage import charge_capture
+
+        capture = charge_capture
     measure = capture.measure if capture else _measure
     env = original.__globals__
     base = env["filter_logs"]
@@ -186,10 +191,17 @@ def _bind(original, tool, params, *, omitted_levels=False, cart_pairs=False):
     return _local(original, filter_logs=measured), SimpleNamespace(_fetch_kubectl_logs=read), finish
 
 
-def profile(fetch, tool, params, *, omitted_levels=False, cart_pairs=False):
+def profile(fetch, tool, params, *, omitted_levels=False, cart_pairs=False, payment_entries=False):
     """Obtain the very same response plus a private note. Never dispatch twice."""
     try:
-        bound, reader, finish = _bind(fetch, tool, params, omitted_levels=omitted_levels, cart_pairs=cart_pairs)
+        bound, reader, finish = _bind(
+            fetch,
+            tool,
+            params,
+            omitted_levels=omitted_levels,
+            cart_pairs=cart_pairs,
+            payment_entries=payment_entries,
+        )
     except Exception:  # noqa: BLE001 - unsupported setup must preserve the original call
         return fetch(tool, params), None
     response = bound(reader, params)
@@ -203,6 +215,10 @@ def profile(fetch, tool, params, *, omitted_levels=False, cart_pairs=False):
 def describe(info):
     if not info:
         return ""
+    if info.get("check") == "payment_entries":
+        from triage import charge_capture
+
+        return charge_capture.describe(info)
     if info.get("check") == "cart_pairs":
         from triage import cart_capture
 
