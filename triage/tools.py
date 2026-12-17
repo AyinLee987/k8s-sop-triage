@@ -11,7 +11,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from triage import config_privacy, entrypoints, previous_log, redis_events
+from triage import config_privacy, entrypoints, holmes_io, previous_log, redis_events
 from triage.budget import Budget, BudgetExceeded
 from triage.config_activity import clocks
 from triage.log_time import timestamp_ns
@@ -326,9 +326,13 @@ class ReadOnlyTools:
         if not res.ok:
             return None, _error(res)
         try:
-            return json.loads(res.stdout), None
-        except json.JSONDecodeError:
-            return None, {"error": "bad_output", "message": res.stdout[:200]}
+            data = holmes_io.parse_object(res.stdout)
+            if not holmes_io._same_json(data, data):
+                raise ValueError("invalid object")
+            return data, None
+        except (ValueError, TypeError, RecursionError, OverflowError):
+            # A malformed document has not passed the field-specific privacy filters.
+            return None, {"error": "bad_output", "message": "Invalid kubectl JSON object"}
 
     def _get_json(self, args, ns, timeout, summarize):
         data, err = self._run_json(["get", *args], ns, timeout)
@@ -416,8 +420,8 @@ def _error(res) -> dict:
     if res.timed_out:
         return {"error": "timeout", "message": "kubectl call timed out"}
     if res.forbidden:
-        return {"error": "forbidden", "message": res.stderr.strip()[:300]}
-    return {"error": "kubectl_failed", "message": res.stderr.strip()[:300]}
+        return {"error": "forbidden", "message": "kubectl access denied"}
+    return {"error": "kubectl_failed", "message": "kubectl command failed"}
 
 
 def _fn(name: str, description: str, properties: dict, required: list[str]) -> dict:
