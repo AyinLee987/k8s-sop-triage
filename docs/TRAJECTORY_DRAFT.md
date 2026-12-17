@@ -1,6 +1,20 @@
 # 给排障报告做局部文字修订
 
-拿到一份复核结果，先看 `local/wording.md`。有证据支持局部改写时，里面会列出在哪个字段、依据哪次调用或哪行清单、建议怎么写。需要核对整句时再生成含原文的私有预览。两步都只读本地文件，无需模型、集群和额外依赖。
+单次告警先看 `review/local/overview.md`。批次中只有一份输入时，离线命令也会在输出目录生成 `local/overview.md`。多份输入时，按需查看 `local/wording.md`。有证据支持局部改写时，里面会列出字段位置、依据的调用或清单、建议写法。需要核对整句时再生成含原文的私有预览。两步都只读本地文件，无需模型、集群和额外依赖。
+
+## 单次告警先看哪里
+
+启用告警离线复核后，告警目录中的 `review/local/overview.md` 和其他复核材料一起发布。已有的旧目录不会被覆盖。也可以给现有的 `incident.json` 或 `trace.json` 重新生成一份本机复核。
+
+~~~powershell
+$out = Join-Path $env:TEMP ("holmes-incident-" + [guid]::NewGuid())
+python -B -I -S scripts/trajectory_review.py .\incident.json --out $out
+Get-Content -Encoding UTF8 (Join-Path $out 'local/overview.md')
+~~~
+
+[摘要页](../triage/incident_overview.py)把局部改写和待核查项分别列出。按工具编号显示发起轮次和结果最早可见的轮次。日志页最多列前三次的展示与省略行数，不能把可能重叠的页面相加。轨迹规则最多列前三个提示，其他部分可从页首进入完整复核。没有提示也不能证明根因正确。
+
+发布前使用当次输入和同一份监控交叉表重新验证草稿。页面只列局部建议与依据，不复制原始前后文，不能用作以后改写的授权。即使只在内存中取得过监控样本，也能看到当时复算出的计数。重建依赖该数据的草稿仍需保留的样本。监控核对失败时保留冲突提示。原报告和匿名包不变。[单次告警测试](../tests/test_incident_overview.py)覆盖同轮返回、监控冲突、缺失、重复发布和多份输入。
 
 ## 怎样看前后文
 

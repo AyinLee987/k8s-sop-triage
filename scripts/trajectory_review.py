@@ -108,7 +108,7 @@ def _route_conflict(raw, result):
 
 def _local_review(
     raw, trace, folder, source, groups, sample=None, sample_dir=None, *, tool_checks=False, query_arguments=False,
-    frontend_clock=False, log_handoff=False, cart_followup=False, log_guide=False,
+    frontend_clock=False, log_handoff=False, cart_followup=False, log_guide=False, overview=False,
 ):
     """Keep diagnostics outside the anonymous packet and the baseline decision."""
     from triage import latency_sensitivity, review_notes, route_review, wording
@@ -208,6 +208,13 @@ def _local_review(
         if view["state"] == "separated":
             add("focus", view, claim_focus.markdown)
     write(folder / "review.md", "\n".join(sections))
+    if overview:
+        from triage import incident_overview
+
+        page = incident_overview.markdown(
+            raw, trace, draft, notes, ticket=folder.name, matrix=matrix, conflict=conflict
+        )
+        write(folder.parent / "overview.md", page)
     return digest(result) if conflict else None
 
 
@@ -288,6 +295,7 @@ def prepare(
             raw, trace, folder, f.name, groups, sample, sample_dir,
             tool_checks=tool_checks, query_arguments=query_arguments, frontend_clock=frontend_clock,
             log_handoff=log_handoff, cart_followup=cart_followup, log_guide=log_guide,
+            overview=len(files) == 1,
         )
         if review_queue:
             entries.append({"source": f.name, "ticket": ticket, **queue.local_entry(raw)})
