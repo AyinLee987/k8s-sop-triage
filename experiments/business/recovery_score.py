@@ -2,9 +2,18 @@
 
 from __future__ import annotations
 
+import argparse
+import hashlib
+import json
 from collections import Counter
+from pathlib import Path
 
-from experiments.business.recovery_tasks import CHECKLIST, _require
+from experiments.business.recovery_tasks import CHECKLIST, _require, digest
+from triage import holmes_io
+
+_TASKS = "06b17f49c29b5745a3b549f7a6c0e0687d0dcdfb464a528fec27aa684b580163"
+_FROZEN = "b12689abd457c749b08e0ffe4b645a344fdef7b0a5666b2c089e67611836c222"
+_FIXTURE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "checkout_decisions.json"
 
 ACTIONS = ("X", "W", "XW")
 CHOICES = (*ACTIONS, "N", "U")
@@ -117,3 +126,26 @@ def score(books, replies):
         },
         "paired": dict(shared),
     }
+
+
+def replay():
+    data = holmes_io.parse_object(_FIXTURE.read_text(encoding="utf8"))
+    frozen = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+    _require(hashlib.sha256(frozen).hexdigest() == _FROZEN)
+    _require(digest(data["books"]) == _TASKS)
+    return score(data["books"], data["answers"])
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args(argv)
+    text = json.dumps(replay(), sort_keys=True, indent=2)
+    if args.out:
+        with args.out.open("x", encoding="utf8", newline="\n") as stream:
+            stream.write(text + "\n")
+    print(text)
+
+
+if __name__ == "__main__":
+    main()

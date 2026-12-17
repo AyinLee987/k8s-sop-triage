@@ -132,3 +132,30 @@ def test_pairs_keep_original_first_error_denominator():
     assert result["arms"]["review"]["all"]["fixed"] == 1
     assert result["arms"]["checklist"]["all"]["fixed"] == 0
     assert result["arms"]["checklist"]["whole"]["initial_right_choice"] == 3
+
+
+def test_frozen_trial_has_no_initial_error_or_claim_of_a_repair(tmp_path):
+    import json
+
+    dest = tmp_path / "summary.json"
+    score.main(["--out", str(dest)])
+    result = json.loads(dest.read_bytes())
+    assert not result["paired"]["shared_wrong"]
+    for arm in ("review", "checklist"):
+        stats = result["arms"][arm]["all"]
+        assert stats["questions"] == stats["initial_exact"] == stats["final_exact"] == 36
+        assert stats["transitions"] == {"hold_hold": 9, "supported_supported": 27}
+        assert not stats["fixed"] and not stats["lost"] and not stats["initial_wrong_concrete"]
+    with pytest.raises(FileExistsError):
+        score.main(["--out", str(dest)])
+
+
+def test_frozen_answers_cannot_be_replaced_silently(tmp_path, monkeypatch):
+    path = tmp_path / "tampered.json"
+    old = score._FIXTURE.read_bytes()
+    new = old.replace(b'"-6"', b'"-5"', 1)
+    assert new != old
+    path.write_bytes(new)
+    monkeypatch.setattr(score, "_FIXTURE", path)
+    with pytest.raises(ValueError):
+        score.replay()
