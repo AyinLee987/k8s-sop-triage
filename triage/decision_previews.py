@@ -10,6 +10,7 @@ from triage import (
     decision_format,
     decision_review,
     decision_text,
+    diagnosis_readings,
     dispatch_budget,
     dispatch_review,
     holmes_io,
@@ -25,7 +26,12 @@ def _answer(prefix, prompt, note):
     facts = decision_format.inspect(pending)
     _require(facts is not None)
     if facts["punctuation"]:
-        return facts, {"turn": note["turn"], "kind": "punctuation", "detail": facts["punctuation"]}
+        return facts, {
+            "turn": note["turn"],
+            "kind": "punctuation",
+            "detail": facts["punctuation"],
+            "readings": diagnosis_readings.summarize(pending["content"]),
+        }
     if note.get("symptom_check"):
         candidate = decision_text.preview(prefix[:-1], pending, prompt=prompt)
         if candidate:

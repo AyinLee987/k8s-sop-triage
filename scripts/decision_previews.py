@@ -123,6 +123,26 @@ def render(report):
         lines.extend(
             ["", "编号从 1 开始，调用与回包分别计数。修改工具请求后须按新回包重新判断，不能套用原答复。"]
         )
+    punctuation = [r for r in report["reviews"] if (r["answer"] or {}).get("kind") == "punctuation"]
+    if punctuation:
+        lines.extend(["", "## 标点读法会改变哪些字段", ""])
+        for row in punctuation:
+            info = row["answer"]["readings"]
+            text = f"- {row.get('run', '本次输入')}　"
+            if info is None:
+                lines.append(text + "无法核对各读法的差异。")
+                continue
+            text += (
+                f"有 {info['bodies']} 种读法符合正文结构。保留前后文后，"
+                f"整份答复可读的有 {info['whole_answers']} 种。"
+            )
+            if info["varying_lists"]:
+                changes = "、".join(
+                    f"`{r['field']}` 为 {r['min_items']} 至 {r['max_items']} 项" for r in info["varying_lists"]
+                )
+                text += f"不同读法只影响以下列表，{changes}。"
+            lines.append(text)
+        lines.extend(["", "这里只比较已识别的标点改法。分项读法会舍去引号间的文字，须回原文核对。"])
     return "\n".join(lines)
 
 
