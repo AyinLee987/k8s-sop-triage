@@ -26,7 +26,10 @@ _METHODS = (
 )
 _OLD = "pb.NewCurrencyServiceClient(cs.currencySvcConn).Convert(context.TODO(),"
 _NEW = "pb.NewCurrencyServiceClient(cs.currencySvcConn).Convert(ctx,"
-_PROBES = {"TestOrderContext": ("ORDER_CONTEXT ", ())}
+_PROBES = {
+    "TestOrderContext": ("ORDER_CONTEXT ", ()),
+    "TestOrderCancellation": ("ORDER_CANCEL ", ("checkout_cancel_test.go",)),
+}
 
 
 def _prepare(source: Path, root: Path, forward: bool):
@@ -124,12 +127,60 @@ def run(source):
     }
 
 
+def _cancel_check(rows, forward):
+    """Require all six controls in each independent repetition, including the receiver classifications."""
+    if type(forward) is not bool:
+        raise ValueError("invalid cancellation arm")
+    expected = []
+    for target in ("item", "shipping"):
+        for phase in ("control", "before_send", "in_flight"):
+            normal = phase == "control"
+            expected.append(
+                {
+                    "target": target,
+                    "phase": phase,
+                    "reached": int(not forward or phase != "before_send"),
+                    "finished": int(not forward or normal),
+                    "interrupted": int(forward and phase == "in_flight"),
+                    "charge_attempts": int(normal or (not forward and target == "shipping")),
+                    "charge_arrivals": int(normal),
+                    "order": "OK" if normal else "Internal",
+                }
+            )
+    if not _same_json(rows, expected * 4):
+        raise ValueError("unexpected checkout cancellation, dependency or attempt")
+    keys = ("reached", "finished", "interrupted", "charge_attempts", "charge_arrivals")
+    details = []
+    for i, case in enumerate(expected):
+        group = rows[i :: len(expected)]
+        details.append(
+            {
+                "target": case["target"],
+                "phase": case["phase"],
+                "orders": len(group),
+                "method_code": case["order"],
+                **{k: sum(r[k] for r in group) for k in keys},
+            }
+        )
+    return details
+
+
+def cancellation(source):
+    return {
+        "revision": upstream.REVISION,
+        "in_memory_dependencies": True,
+        "original": _cancel_check(_run(source, False, "TestOrderCancellation"), False),
+        "forwarded": _cancel_check(_run(source, True, "TestOrderCancellation"), True),
+    }
+
+
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--source", type=Path, required=True)
+    cli.add_argument("--cancel", action="store_true", help="cancel before send or inside the currency receiver")
     args = cli.parse_args(argv)
     try:
-        result = run(args.source)
+        result = cancellation(args.source) if args.cancel else run(args.source)
     except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired):
         cli.exit(2, "Could not verify checkout context. Check locked sources, Go and the offline cache.\n")
     print(json.dumps(result, sort_keys=True, indent=2))

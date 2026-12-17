@@ -129,3 +129,80 @@ def test_missing_source_fails_without_a_partial_report(tmp_path, capsys):
     assert problem.value.code == 2
     out = capsys.readouterr()
     assert not out.out and str(tmp_path) not in out.err
+
+
+def _cancelled(forward):
+    rows = []
+    for _ in range(4):
+        for target in ("item", "shipping"):
+            for phase, counts in [
+                ("control", (1, 1, 0, 1, 1)),
+                ("before_send", (0, 0, 0, 0, 0) if forward else (1, 1, 0, int(target == "shipping"), 0)),
+                ("in_flight", (1, 0, 1, 0, 0) if forward else (1, 1, 0, int(target == "shipping"), 0)),
+            ]:
+                rows.append(
+                    {
+                        "target": target,
+                        "phase": phase,
+                        "order": "OK" if phase == "control" else "Internal",
+                        **dict(
+                            zip(
+                                ("reached", "finished", "interrupted", "charge_attempts", "charge_arrivals"),
+                                counts,
+                                strict=True,
+                            )
+                        ),
+                    }
+                )
+    return rows
+
+
+@pytest.mark.parametrize("forward", [True, False])
+def test_attempts_and_arrivals_are_separate_in_cancelled_orders(forward):
+    data = ctx._cancel_check(_cancelled(forward), forward)
+    assert len(data) == 6 and all(row["orders"] == 4 for row in data)
+    orders = [r for r in data if r["phase"] != "control"]
+    assert sum(r["charge_arrivals"] for r in orders) == 0
+    assert sum(r["charge_attempts"] for r in orders) == (0 if forward else 8)
+    assert sum(r["finished"] for r in orders) == (0 if forward else 16)
+    assert sum(r["interrupted"] for r in orders) == (8 if forward else 0)
+
+
+@pytest.mark.parametrize("forward", [True, False])
+@pytest.mark.parametrize(
+    ("pos", "key", "value"),
+    [
+        (1, "phase", "control"),
+        (3, "target", "item"),
+        (5, "order", "Canceled"),
+        (7, "finished", True),
+        (9, "charge_attempts", 0),
+        (11, "charge_arrivals", 1),
+        (14, "reached", 0),
+        (18, "interrupted", 1),
+        (22, "trace_id", "private"),
+    ],
+)
+def test_each_receiver_and_each_repeat_must_agree(forward, pos, key, value):
+    data = _cancelled(forward)
+    data[pos][key] = value
+    with pytest.raises(ValueError):
+        ctx._cancel_check(data, forward)
+
+
+def test_cancellation_is_opt_in(monkeypatch, capsys, tmp_path):
+    probes = []
+
+    def run(source, forward, name="TestOrderContext"):
+        probes.append((name, forward))
+        assert source == tmp_path
+        return _data(forward) if name == "TestOrderContext" else _cancelled(forward)
+
+    monkeypatch.setattr(ctx, "_run", run)
+    ctx.main(["--source", str(tmp_path)])
+    assert json.loads(capsys.readouterr().out)["original"]["calls"] == 72
+    ctx.main(["--source", str(tmp_path), "--cancel"])
+    assert len(json.loads(capsys.readouterr().out)["original"]) == 6
+    assert probes == [
+        (name, arm) for name in ("TestOrderContext", "TestOrderCancellation") for arm in (False, True)
+    ]
