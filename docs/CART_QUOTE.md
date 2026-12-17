@@ -88,6 +88,23 @@
 
 对照[历史 Service 选择器](SERVICE_PROJECTION.md)时，要分别说明查询时的配置、这次请求到达的接收端和方法是否开始执行。可以先查同一请求的服务端接收记录，再核对该进程的服务版本或注册情况。如果只有配置差异，就保留实际接收端未知。本实验没有运行真实支付或推荐应用，也没有经过 Kubernetes、服务网格或网络端口。它无法证明历史请求去了哪个 Pod，不能推断线上各类失败的概率。
 
+## 进入报价方法后，失败来自哪里
+
+**方法开始执行不能证明方法返回了错误。** [返回状态实验](../experiments/business/cart_returns.py)给前一组增加两种失败。第一种在方法成功返回后，由服务端一元拦截器改成错误。第二种在内层客户端已取得成功结果后，由外层客户端改成错误。两者都刻意复用原来的错误码和描述。
+
+[Go 探针](../experiments/business/overlay/quote_returns_test.go)通过请求编号核对同一次报价，要求恰好一次到达。下表四组都到达注册配送服务的进程，都进入报价方法一次。每个返回值只描述该位置观察到的结果。
+
+| 条件 | 方法返回 | 服务端拦截器返回 | 内层客户端返回 | 前端收到的报价结果 |
+| --- | --- | --- | --- | --- |
+| 方法内拒绝 | Unimplemented | Unimplemented | Unimplemented | Unimplemented |
+| 服务端改写 | OK | Unimplemented | Unimplemented | Unimplemented |
+| 客户端改写 | OK | OK | OK | Unimplemented |
+| 正常报价 | OK | OK | OK | OK |
+
+三轮独立执行，每轮六种失败和一种成功，共 21 笔请求。每轮结果相同。六种失败两两比较共 15 对，前端的 HTTP 状态、错误、推荐告警标记和 RPC 顺序及状态能区分 0 对。原先的注册服务与方法入口计数能区分 12 对。再看方法返回或服务端拦截器返回中的一项能区分 14 对，两项都看能区分 15 对。成功对照未计入这 15 对。
+
+七项观测共有 128 种子集。能分开全部失败的最小组合有两种，都需要注册服务和方法返回，再加服务端拦截器返回或内层客户端返回中的一项。这里未执行的回调有独立零计数证明。丢失返回日志时不能当成未执行。实验没有模拟服务端返回和客户端接收之间的异常，不能据此认为两个位置的埋点总能互换。重复执行只检查结果能否复现，未测未知故障的定位准确率。
+
 ## 复跑
 
 使用[固定的本地源文件](../experiments/business/upstream.json)、兼容的 Go 工具链和已缓存的 Go 模块。实验关闭模块下载和上游启动时的元数据查询。输出选择新文件，只保留固定类别、状态和计数。单元测试不需要 Go 或上游代码。
@@ -95,7 +112,8 @@
 ~~~powershell
 python -m experiments.business.cart_quote --source $BoutiqueSource --repeats 3 --out .\cart-quote.json
 python -m experiments.business.cart_route --source $BoutiqueSource --repeats 3 --out .\cart-route.json
-python -m pytest -q tests/test_cart_route.py tests/test_cart_route_guards.py
+python -m experiments.business.cart_returns --source $BoutiqueSource --repeats 3 --out .\quote-returns.json
+python -m pytest -q tests/test_cart_route.py tests/test_cart_route_guards.py tests/test_cart_returns.py
 python -m pytest -q tests/test_cart_quote.py tests/test_cart_rpc_review.py tests/test_cart_rpc_rejection.py
 python -m pytest -q tests/test_cart_reply_replay.py tests/test_cart_reply_guards.py tests/test_cart_reply_origin.py
 python -I -S scripts/turn_replay_repro.py --out .\visible-turns.json

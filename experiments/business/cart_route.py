@@ -38,13 +38,13 @@ def capture(source):
         return catalog_path._read_result(proc, _TEST, "CART_ROUTE ")
 
 
-def _separation(failed):
+def _separation(failed, signals=_SIGNALS):
     """Count distinguishable pairs, never weighting repeats as independent cases."""
     pairs = list(combinations(failed, 2))
     table = []
     shortest = []
-    for width in range(len(_SIGNALS) + 1):
-        for fields in combinations(_SIGNALS, width):
+    for width in range(len(signals) + 1):
+        for fields in combinations(signals, width):
             distinct = sum(any(a[key] != b[key] for key in fields) for a, b in pairs)
             table.append({"fields": list(fields), "distinct_pairs": distinct})
             if distinct == len(pairs) and (not shortest or width == len(shortest[0])):
