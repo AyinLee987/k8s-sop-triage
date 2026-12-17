@@ -568,3 +568,27 @@ one = field_evidence.table(request, reply, target="frontend")
 - 无法可靠识别字段时仅给 `{"state":"unverified"}`。原来的 `adopted.receipt` 仍记录工具状态。同一个 `nonempty` 可分别对应字段齐全、缺值、无法核验等结果。
 
 [端口检查和逐轮测试](../tests/test_field_evidence_caller.py)覆盖同服务多切片、外层数组、端口缺值、相邻行、无关服务、重复对象和地址异常。用前述两个固定实验再次核对，48 组直接执行均得到目标切片的端口，48 组审批暂停均没有字段结论。混合实验中的 2 个目标缺值表格都被识别为整页部分有值。
+
+## 提前恢复表格列会不会失去后续复查
+
+用[与混合实验相同的离线环境](#一次只修一个工具请求能拿到什么)，运行[三轮复查实验](../scripts/decision_repeat_controls.py)。
+
+~~~bash
+LITELLM_LOCAL_MODEL_COST_MAP=True HF_HUB_OFFLINE=1 AWS_EC2_METADATA_DISABLED=true \
+python3 -B -m scripts.decision_repeat_controls --source "$HOLMES" --jq "$JQ" \
+    --printer experiments/tableprinter/printer.json --cache-source "$HOLMES/holmes/core/llm.py" \
+    --out decision-repeat.json
+~~~
+
+首轮表格出错，第二轮只观察或恢复丢弃的列。第三轮统一执行预先写好的完整列查询，两组使用完全相同的第三轮参数。两类资源分别测试字段有值、缺失、出现和消失。两种空参数表示、两种回包顺序、两种策略合计 64 次固定循环。每种顺序分别得到下表。
+
+| 第三轮参数 | 第二轮策略 | 查询读取 / 请求 | 第三轮实际读取 | 第三轮取得目标值 |
+| --- | --- | ---: | ---: | ---: |
+| 显式空值 | 只观察 | 40 / 40 | 8 | 4 |
+| 显式空值 | 恢复列 | 40 / 40 | 8 | 4 |
+| 省略空值 | 只观察 | 40 / 40 | 8 | 4 |
+| 省略空值 | 恢复列 | 32 / 40 | 0 | 0 |
+
+恢复列后在第二轮提前取到 4 次目标值。省略空值的第三轮参数与固定版工具保存的上次参数相同，8 次均触发去重。比对客户端错误、实际调用记录和工具消息后确认没有再次读取。2 次新出现的值没有被看到，2 次值已经消失却只保留早先的记录。即使另外 4 次场景状态没变，现场也无法从拒绝信息判断状态是否仍然相同。
+
+原纠错回执始终绑定第二轮，不能当作第三轮的证据。这里固定了后续请求，测的是特定版本下的副作用。不会改变参数绕过原去重机制。只看模型可见文本时也无法确认一定触发了拒绝，实际执行需要独立记录佐证。[34 项测试](../tests/test_decision_repeat_controls.py)覆盖固定参数、计数、早期证据归属和后续地址改变。

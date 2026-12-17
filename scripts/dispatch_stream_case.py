@@ -1,4 +1,4 @@
-"""One or two fixed synthetic batches through the pinned SDK and cached Holmes stream.
+"""Up to three fixed synthetic batches through the pinned SDK and cached Holmes stream.
 
 Inputs, backend expectations and outcomes are provided only by the fixture
 driver. No archived data, external models, signature handling or real tools.
@@ -70,7 +70,7 @@ class _Envelope(cache.Profile):
         return self.guard
 
     def prepare(self, batches, expected, reverse):
-        _require(len(batches) in (1, 2))
+        _require(len(batches) in (1, 2, 3))
         self.batches = deepcopy(batches)
         self.expected = deepcopy(expected)
         self.schedule = []
@@ -167,7 +167,7 @@ def run(
         _new_observer=scenario.factory,
     )
     host = Box(
-        max_steps=3,
+        max_steps=max(3, len(batches) + 1),
         llm=Box(model="synthetic", completion=scenario.completion),
         _get_tools=lambda: [{"function": {"name": k}} for k in (mixed._LOG, mixed._JQ, mixed._TABLE)],
         _invoke_llm_tool_call=lambda **kw: scenario.worker(api, **kw),
