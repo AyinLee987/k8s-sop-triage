@@ -9,6 +9,7 @@ from __future__ import annotations
 from triage import (
     cart_request_review,
     endpoint_overlap,
+    quote_targets,
     service_projection,
     tool_coach,
 )
@@ -154,10 +155,22 @@ def decision(messages):
                 detail += "清单中两项服务的端口配置相同，只查端口无法区分它们。"
             if related:
                 detail += "另有共同就绪目标记录，仍需按原请求核对接收进程。"
-    return {
+    result = {
         **note,
         "selector_state": state,
         "same_reference_ports": comparison,
         "related_shared_reads": related,
         "advice": describe(note) + detail,
     }
+    # Keep the brief example for the operator. Separately expose all first
+    # pairs in this batch without disclosing the keys needed to look them up.
+    if groups := quote_targets.fresh(messages):
+        result["new_pairs"] = {
+            "count": sum(len(page.targets) for page in groups),
+            "pages": [
+                {"issued": page.issued, "lines": [[t.error_line, t.completion_line] for t in page.targets]}
+                for page in groups
+            ],
+            "advice": "每对行号依次指向前端报错和 500 完成记录。接收端需逐笔核对，不能用一笔结论代替整页。",
+        }
+    return result

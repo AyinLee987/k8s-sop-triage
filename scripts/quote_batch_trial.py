@@ -8,7 +8,7 @@ from copy import deepcopy
 from experiments.business import cart_return_review, quote_batch
 from scripts import quote_inquiry_trial as trial
 from scripts import quote_probe_dispatch
-from triage import holmes_io, quote_batch_review, quote_targets
+from triage import decision_review, holmes_io, quote_batch_review, quote_targets
 
 _CAPS = (1, 8, 16, 64)
 # Expected details for scoring after all inquiries and decisions are complete.
@@ -57,11 +57,32 @@ def _reader(group):
     return read
 
 
+def _positions(first):
+    # Compare the decision observer's redacted references against the
+    # verified private page, before any receiver evidence is available.
+    pending = {"role": "assistant", "content": "Local review"}
+    check = decision_review.review([*first, pending]).get("quote_check")
+    _require(check and check["receiver"] == check["method_entry"] == "unknown")
+    (group,) = quote_targets.fresh(first)
+    (page,) = check["new_pairs"]["pages"]
+    _require(holmes_io._same_json(check["decision"], group.decision))
+    _require(holmes_io._same_json(check["new_pairs"]["count"], len(group.targets)))
+    _require(
+        holmes_io._same_json(
+            page,
+            {
+                "issued": group.issued,
+                "lines": [[t.error_line, t.completion_line] for t in group.targets],
+            },
+        )
+    )
+    return group.targets
+
+
 def _freeze(session, read, cap):
     session.frontend()
     first = deepcopy(session.messages)
-    (group,) = quote_targets.fresh(first)
-    targets = group.targets
+    targets = _positions(first)
     checks = []
     sizes = []
     for start in range(0, len(targets), cap):
