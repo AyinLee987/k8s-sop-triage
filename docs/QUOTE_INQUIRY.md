@@ -330,3 +330,23 @@ if progress and progress.stop == "decided":
 ~~~bash
 python -m pytest -q tests/test_quote_report_progress.py
 ~~~
+
+## 先手查两笔再交给程序会影响哪些引用
+
+[整份报告实验](../scripts/quote_report_progress_trial.py)对每页先查第 5、6 笔，再交给程序按前端顺序核对剩余请求，每批最多 8 笔。一份报告包含五个不同的限定句。先冻结结果，再用 Go 采集的观察逐条核对反例事实、前端行号、调用号、返回位置及整份候选。过期回执不能重新出稿。
+
+两轮采集、逐笔和分组两种回包的结果一致。下表按一种格式的一轮列出。
+
+| 范围 | 结果 |
+| --- | --- |
+| 9 份报告的 45 句话 | 21 句有反例，24 句全部成立，6 份报告有候选稿 |
+| 手查已能反驳的 12 句 | 续查后 12 句都出现位置更早的反例，反例数也增加。原反例仍然成立 |
+| 其余 33 句 | 9 句后来找到反例，24 句最终确认，手查后均暂缓出稿 |
+| 包含手查的成本 | 9 次首屏，26 次补查，核实 134 笔，未重复查询同一笔 |
+
+先查第 5、6 笔是专门构造的压力测试。12 句都来自三页混合样例中同样的排列。它能检验续查后是否统一引用，不能估算真实排障中引用发生变化的概率。没有把这些受控回包拼到历史调查中。
+
+~~~bash
+python -B -m scripts.quote_report_progress_trial --source <固定调度器源码目录> --logs-source <固定日志工具源码目录> --frontend <本地固定版本目录> --repeats 2 --out quote-report-progress.json
+python -m pytest -q tests/test_quote_report_progress_trial.py
+~~~
