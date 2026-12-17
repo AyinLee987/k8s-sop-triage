@@ -3,7 +3,7 @@
 from collections import Counter
 from itertools import pairwise
 
-from triage.population_ranks import _positions
+from triage.rank_slots import _positions
 
 
 def _witness(n, levels, ranges):

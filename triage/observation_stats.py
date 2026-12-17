@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from triage import traffic_scope
+from triage import matched_bounds, traffic_scope
 
 CHECKOUT_P50_LIMIT_MS = 200  # BoutiqueCheckoutSlow (monitoring/loki-rules-boutique.yaml)
 _COUNTS = (
@@ -255,7 +255,7 @@ def consistent_observation(obs: dict) -> bool:
     if n:
         if type(share) not in (float, int) or share != round(slow / n, 3):
             return False
-        if any(type(ms) is not int or not _duration(ms) for ms in times) or times != sorted(times):
+        if any(type(ms) is not int or not _duration(ms) for ms in times) or not matched_bounds.compatible_ranks(obs):
             return False
     elif share is not None or any(ms is not None for ms in times) or obs["duplicate_requests"]:
         return False

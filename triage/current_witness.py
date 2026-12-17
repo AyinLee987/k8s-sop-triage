@@ -3,7 +3,7 @@
 from itertools import product
 
 from triage.monitor_witness import _witness
-from triage.population_ranks import _bands, _centers, _positions
+from triage.rank_slots import _bands, _centers, _positions
 
 
 def _placements(bands, n, k, m):

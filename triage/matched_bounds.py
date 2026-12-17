@@ -4,7 +4,7 @@ from bisect import bisect_left, bisect_right
 from itertools import pairwise
 from math import nextafter
 
-from triage.population_ranks import _bands, _positions, _rounded
+from triage.rank_slots import _bands, _centers, _positions, _rounded
 
 _MAX = nextafter(float(2**63), 0.0)
 
@@ -46,6 +46,33 @@ def _remaining(stats, n, slow, known):
     if not missing:
         return []
     return _bands(missing, constraints) or None
+
+
+def compatible_ranks(stats):
+    """Check populated, versioned counters with no access to individual completions.
+
+    The caller validates counts, field types, and the presence of the exact
+    checkout median. A failed poll can still have internally consistent rows.
+    """
+    n, slow, orders = (stats[key] for key in ("requests", "slow_180ms", "checkout_attempts"))
+    if n >= 2**63 or not (bands := _remaining(stats, n, slow, [])):
+        return False
+    if not orders:
+        return True
+    m = stats["checkout_p50_ms"]
+    if not _duration(m) or float(m) != m:
+        return False
+    middle = orders // 2
+    upper = list(_centers(bands, n, orders, middle))
+    if orders % 2:
+        return any(lo <= m <= hi for _, _, lo, hi in upper)
+    # The two centers must occupy distinct slots. Preserve fractional
+    # durations and the collector's floating point arithmetic for the mean.
+    return any(
+        i < j and (lo + a) / 2 <= m <= (hi + b) / 2
+        for i, _, lo, hi in _centers(bands, n, orders, middle - 1)
+        for _, j, a, b in upper
+    )
 
 
 def _possible_center(orders, bands, k, median):

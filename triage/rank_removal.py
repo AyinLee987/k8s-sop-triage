@@ -10,7 +10,7 @@ from __future__ import annotations
 from bisect import bisect_left
 from collections import Counter
 
-from triage.population_ranks import _positions
+from triage.rank_slots import _positions
 
 GLOBAL = ("p50_ms", "p90_ms", "p99_ms")
 CHECKOUT = "checkout_p50_ms"
