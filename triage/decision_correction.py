@@ -43,6 +43,9 @@ def _receipt(history, adoption):
         params = field_evidence._visible_params(tool, params, data)
         result = query_review._classify(tool, params, data)
         if result == "nonempty":
+            if adoption["kind"] == "service_label":
+                # Only the joint Service/EndpointSlice check can attest this projection.
+                return result, None
             return result, field_evidence._coverage(adoption["kind"], req, params, data)
         if result == "empty":
             return result, None

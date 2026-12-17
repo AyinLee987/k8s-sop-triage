@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from triage import (
     cart_stream,
+    decision_correction,
     decision_observer,
     dispatch_response,
     service_label_draft,
+    service_recovery,
 )
 
 
@@ -17,6 +19,19 @@ class ServiceLabelStream(decision_observer.DecisionObserver):
         super().__init__(messages, **options)
         self._enabled = enabled is True
         self.label_turn = None
+        self._issued = None
+
+    def service_check(self, history, *, compacted):
+        """Show only the triggering Service and this adopted read before another choice."""
+        return self._completed(history, compacted, self._service_check)
+
+    def _service_check(self, history):
+        if self.label_turn != self.observed:
+            return None
+        adoption = {"turn": self.label_turn, "issued": self._issued, "kind": "service_label"}
+        receipt, _ = decision_correction._receipt(history, adoption)
+        note = service_recovery._check(history, adoption, receipt)
+        return {**note, "kind": "service_label", "since_turn": self.label_turn - 1}
 
     def _select(self, history, message, tools):
         super()._select(history, message, tools)
@@ -28,6 +43,7 @@ class ServiceLabelStream(decision_observer.DecisionObserver):
         wire = dispatch_response._snapshot(draft.message)[0]
         length, _, cached = self._prefix
         self._prefix = (length, cart_stream._digest([*history, wire]), cached)
+        self._issued = 1 + sum(len(m.get("tool_calls") or ()) for m in history)
         self.label_turn = self.observed
         self.position = 1
         return draft.message

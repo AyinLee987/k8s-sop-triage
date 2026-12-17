@@ -102,6 +102,15 @@ def prepare(messages):
         proposed = _add(item)
         if not proposed or not _previous(messages, name, turn):
             return unchanged
+        # The current evidence window can move. An earlier request still
+        # reserves its projection, including equivalent whitespace or omitted nulls.
+        _, _, keys, uncertain = endpoint_dispatch._inventory(messages, issued)
+        if (
+            uncertain
+            or keys[endpoint_dispatch._key(item.params)] != 1
+            or keys[endpoint_dispatch._key(proposed)]
+        ):
+            return dispatch_draft.Draft("held")
         review = dispatch_review.plan(messages, static_checks=True, address_states=True)
         if review.state != "ready" or review.items:
             return dispatch_draft.Draft("held")

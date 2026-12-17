@@ -1,6 +1,6 @@
-"""A one-batch Service comparison after an adopted address projection.
+"""A one-batch Service comparison after an adopted address or service label projection.
 
-Only for a trusted FieldCorrection host. An error is a trigger, never a
+Only for a trusted unsigned stream. An error is a trigger, never a
 configuration witness. Do not merge pages or draw conclusions about traffic.
 """
 
@@ -59,7 +59,8 @@ def _check(history, adoption, receipt, *, include_mixed=True):
     # view of conflicting tuples. The host always requests the current view.
     _require(type(include_mixed) is bool)
     turn, _ = dispatch_review._inventory(history, complete=True)
-    _require(adoption["turn"] == turn and turn >= 2 and adoption["kind"] == "address_field")
+    _require(adoption["turn"] == turn and turn >= 2)
+    _require(adoption["kind"] in ("address_field", "service_label"))
     _require(receipt in ("nonempty", "empty", "diagnostic", "unverified"))
     issued = adoption["issued"]
     ((pos, req, reply),) = [item for item in tool_coach._arrivals(history) if item[0]["issued"] == issued]
