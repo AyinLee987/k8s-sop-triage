@@ -9,6 +9,7 @@ from triage.agents import (
     probe_check,
     sop_steps,
     worker_entry,
+    worker_startup,
     worker_timing,
 )
 from triage.agents.base import Agent, AgentResult, short
@@ -180,8 +181,10 @@ class RuleBaselineAgent(Agent):
             limit = ((spec.get("resources") or {}).get("limits") or {}).get("memory")
             return Diagnosis("root_cause_found", "memory_limit_too_low", f"内存限制 {limit} 过低，容器被 OOMKilled",
                              obj, ["lastState.terminated.reason=OOMKilled", f"limits.memory={limit}"])
+        if startup := worker_startup.evidence(ab, ev, namespace):
+            return worker_startup.diagnosis(startup, namespace)
         start_text = "\n".join([logs, pod_c.get("waiting_message") or "", events_text])
-        if COMMAND_ERR.search("\n".join([pod_c.get("waiting_message") or "", events_text])):  # never started: 3c-2
+        if ab.name != "worker" and COMMAND_ERR.search("\n".join([pod_c.get("waiting_message") or "", events_text])):
             line = next(ln for ln in start_text.splitlines() if COMMAND_ERR.search(ln))
             return Diagnosis("root_cause_found", "wrong_command", f"启动命令错误：{spec.get('command')}",
                              obj, [line[:300], f"command={spec.get('command')}"])
@@ -192,7 +195,7 @@ class RuleBaselineAgent(Agent):
             line = next(ln for ln in logs.splitlines() if CONFIG_ERR.search(ln))
             return Diagnosis("root_cause_found", "invalid_config_value", "启动时配置校验失败", obj,
                              [line[:300]], ["需要对照环境变量确认具体配置项"])
-        if COMMAND_ERR.search(logs):
+        if ab.name != "worker" and COMMAND_ERR.search(logs):
             line = next(ln for ln in logs.splitlines() if COMMAND_ERR.search(ln))
             return Diagnosis("root_cause_found", "wrong_command", f"启动命令错误：{spec.get('command')}",
                              obj, [line[:300], f"command={spec.get('command')}"])

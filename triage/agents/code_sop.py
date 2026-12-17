@@ -18,6 +18,7 @@ from triage.agents import (
     probe_check,
     sop_steps,
     worker_entry,
+    worker_startup,
     worker_timing,
 )
 from triage.agents.base import Agent, AgentResult, short
@@ -73,7 +74,12 @@ class CodeSopAgent(Agent):
             if proof:
                 # Keep the exact, short citations visible before the general evidence limit.
                 bundle = {"探针核对（若判定探针配置异常，须在 evidence 中逐条原样引用）": proof, **bundle}
+            startup = worker_startup.evidence(ab, evidence, namespace)
+            if startup:
+                bundle = {"启动核对（若判定启动命令错误，须在 evidence 中逐条原样引用）": startup, **bundle}
             diag = self._judge_diagnosis(symptom, namespace, bundle, tools, label="J1_branch")
+            if checked := worker_startup.checked(ab, diag, startup, namespace):
+                return AgentResult(checked)
             if checked := probe_check.checked(diag, proof, namespace, workload=ab.name):
                 return AgentResult(checked)
             return self._maybe_free(diag, symptom, namespace, tools, "分支证据不足")
