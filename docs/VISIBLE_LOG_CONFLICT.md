@@ -113,3 +113,25 @@ python -m pytest -q tests/test_log_report_cases.py tests/test_log_report_replay.
 python -B -m experiments.log_sample.report_visibility --out report-visibility.json
 python -m pytest -q tests/test_log_report_visibility.py
 ~~~
+
+## 换掉一行普通 200 会损失什么
+
+[200 对新合成回包](../experiments/log_sample/conflict_cases.py)都使用“日志无错误”这一句。第一张原页上有一对错误与 500。第二张中未展示的某一行可能是另一笔普通 200，也可能与第一张的完成记录仅状态码不同。两侧的原分组导航逐行相同。[对照程序](../experiments/log_sample/report_conflict.py)只给选择器一份调查，用相同的可见内容判定规则评估。输入固定为状态码单行补读上线之前的分组导航。
+
+只有 40 对的冲突行来自同一 Pod，且解析后的完成记录除状态码外所有字段都一致。其余 160 对还包括 Pod、路径、时间或会话之一的差异。这些请求标识歧义仍需核实，四个策略都没有将它们当作仅状态不同的记录。即使其他字段一致，也不能断定真实请求的响应从 500 变为 200。
+
+| 40 对中的处理方式 | 多展示冲突的报告 | 仅看展示仍会误改 | 失去的已核实完成记录 | 新增字节合计 |
+| --- | ---: | ---: | ---: | ---: |
+| 保留原选择 | 0 | 40 | 0 | 0 |
+| 不加预算，允许换掉原页有副本的普通 200 | 8 | 32 | 8 | 0 |
+| 仅当另一副本仍在展示中才换 | 0 | 40 | 0 | 0 |
+| 用剩余额度追加 | 40 | 0 | 0 | 8,620 |
+
+两种替换都只考虑同页中除请求号外字段相同的普通 200，不换慢请求或下单。40 份配对对照原本都有反例，四种方式仍全部改对。原页留着副本并不表示读者还能看见它。另设 8 组正对照，普通 200 有两份副本同时展示，允许替换其中一行后都能保住已展示的全部请求。重复行引用数字的位数会影响能否在原价内替换。
+
+原 100 份合成报告均保持展示不变。此前的 6 份压力题中，等价替换使 3 份停止误改，但会损失 3 笔此前可见的完成记录。追加方式多用 645 字节，保留全部原记录。本实验衡量屏幕足以支持的判断，原页核对原本就能阻止这些误改。没有推算真实调查发生频率。
+
+~~~bash
+python -B -m experiments.log_sample.report_conflict --out report-conflict.json
+python -m pytest -q tests/test_log_conflict_cases.py tests/test_log_report_conflict.py
+~~~
