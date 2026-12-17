@@ -558,3 +558,33 @@ review = cart_batches.link(messages, 28, extra, budget=2)
 ~~~powershell
 python -B -m experiments.business.cart_batch --source <本地固定前端目录> --holmes <本地固定工具源码目录> --tokenizer <本地固定词表文件> --out cart-batch.json
 ~~~
+
+## 并行查询共用一个补查预算
+
+[决策计划](../triage/cart_decision.py)只使用本次助手决策之前可见的消息。先在刚到的各页内分别分批，保留来源、行数上限和时间窗。然后合并参数完全相同的提案，跳过此前已发出的相同查询，包括仍在等待的查询。每一步优先选择能多覆盖几笔尚未进入计划的目标的那一批。并列按原查询序号和行号选择。不会把不同页面的目标拼接成一条新查询。这个贪心顺序没有全局最优保证。
+
+~~~python
+from triage import cart_decision
+
+plan = cart_decision.preview(messages, budget=2)
+if plan:
+    print(plan.summary)
+~~~
+
+仅输出数值摘要。计划中的查询参数仅供进程内复核，包含私有请求标识，不保存也不自动执行。[离线回放](../scripts/cart_batch_replay.py)只在完整的学习记录上对当前前缀提出计划，然后核对原调查的归档完整性。
+
+~~~powershell
+python -B -I -S scripts/cart_batch_replay.py --out .\cart-decision.json
+~~~
+
+24 份学习记录、475 个决策点、898 次原工具请求。3 份调查的 4 个决策点能生成计划。有一次同时看到两个不同筛选方式返回相同三笔目标，拟查参数完全相同。按每轮目标去重后，22 个完成行位置对应 19 个待查目标，14 个候选查询合并为 11 个。没有已发出的相同查询。跨决策点再次出现的目标会重新计入。
+
+| 每个决策点最多追加 | 合计拟查 | 计划覆盖目标 | 未进入计划 |
+| --- | ---: | ---: | ---: |
+| 0 | 0 | 0 | 19 |
+| 1 | 4 | 12 | 7 |
+| 2 | 7 | 15 | 4 |
+| 3 | 10 | 18 | 1 |
+| 4 | 11 | 19 | 0 |
+
+统计只表示在给定预算下能提出哪些查询。既没有把新提示加回历史调查，也没有执行历史请求或补造回复。
