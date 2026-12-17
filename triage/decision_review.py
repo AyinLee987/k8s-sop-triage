@@ -74,7 +74,7 @@ def _unsigned_calls(calls):
     return True
 
 
-def review(messages):
+def review(messages, *, address_states=False):
     """Use the complete uncompressed prefix and one fresh, unsigned assistant decision."""
     invalid = {"version": 1, "state": "invalid"}
     try:
@@ -98,7 +98,7 @@ def review(messages):
         ):
             return invalid
         prefix = [*history, current]
-        plan = dispatch_review.plan(prefix, static_checks=True)
+        plan = dispatch_review.plan(prefix, static_checks=True, address_states=address_states)
         if plan.state not in ("ready", "empty"):
             return invalid
         answer = plan.state == "empty"
@@ -115,6 +115,16 @@ def review(messages):
             "candidate": None if answer else _candidate(prefix),
             "cart_claim": cart_claim.review(history, current) if answer else None,
         }
+        if address_states and not answer:
+            candidate = note["candidate"]
+            if candidate["state"] == "candidate":
+                # A tentative quote fix can expose a readiness problem. Never
+                # display that fix or count a new sibling warning as isolation.
+                position = candidate["position"]
+                if any(n["position"] == position and n["action"] == "verify" for n in note["notices"]):
+                    note["candidate"] = {"state": "held"}
+                else:
+                    candidate["sibling_notices"] = sum(n["position"] != position for n in note["notices"])
         if route := quote_coach.decision(history):
             dispatch_review._require(route["decision"] == plan.turn)
             note["quote_check"] = route

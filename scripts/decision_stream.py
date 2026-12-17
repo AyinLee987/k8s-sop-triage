@@ -7,17 +7,17 @@ import json
 from triage import decision_review, holmes_io
 
 
-def _review(line):
+def _review(line, *, address_states=False):
     try:
         messages = holmes_io.parse_json(line.decode("utf8"))
         if type(messages) is list and holmes_io._same_json(messages, messages):
-            return decision_review.review(messages)
+            return decision_review.review(messages, address_states=address_states)
     except (ValueError, TypeError, RecursionError, OverflowError):
         pass
     return {"version": 1, "state": "invalid"}
 
 
-def serve(source, sink, *, limit):
+def serve(source, sink, *, limit, address_states=False):
     """Bound each wire line, including any terminator. Never wait for the next record to flush."""
     if type(limit) is not int or limit < 1:
         raise ValueError("invalid byte limit")
@@ -34,7 +34,7 @@ def serve(source, sink, *, limit):
                 line = source.readline(min(limit, 65536))
             note = {"version": 1, "state": "invalid"}
         else:
-            note = _review(line)
+            note = _review(line, address_states=address_states)
         del line
         packet = json.dumps({"sequence": ordinal, "review": note}, allow_nan=False, separators=(",", ":"))
         sink.write(packet.encode("ascii") + b"\n")

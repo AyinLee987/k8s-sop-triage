@@ -56,7 +56,7 @@ def _inputs(args):
             yield path.stem, messages
 
 
-def _decisions(messages, turn, *, static_checks=False):
+def _decisions(messages, turn, *, static_checks=False, address_states=False):
     _require(isinstance(messages, list))
     number = 0
     for i, msg in enumerate(messages):
@@ -67,7 +67,7 @@ def _decisions(messages, turn, *, static_checks=False):
             continue
         number += 1
         if turn is None or number == turn:
-            batch = dispatch_review.plan(messages[: i + 1], static_checks=static_checks)
+            batch = dispatch_review.plan(messages[: i + 1], static_checks=static_checks, address_states=address_states)
             _require(batch.state != "invalid" and batch.turn == number)
             yield batch.summary()
             if turn is not None:
@@ -88,11 +88,12 @@ def report(args):
         "previews": 0,
     }
     categories, reviews = Counter(), []
-    static_checks = getattr(args, "static_checks", False)
+    address_states = getattr(args, "address_states", False)
+    static_checks = getattr(args, "static_checks", False) or address_states
     for label, messages in _inputs(args):
         counts["runs"] += 1
         found = False
-        for row in _decisions(messages, args.turn, static_checks=static_checks):
+        for row in _decisions(messages, args.turn, static_checks=static_checks, address_states=address_states):
             items = row["items"]
             counts["decisions"] += 1
             counts["batches"] += int(bool(row["batch_size"]))
@@ -108,6 +109,8 @@ def report(args):
     data = {"version": 1, "counts": counts, "categories": dict(sorted(categories.items())), "reviews": reviews}
     if static_checks:
         data.update(version=2, static_checks=True)
+    if address_states:
+        data.update(version=3, address_states=True)
     return data
 
 
@@ -177,9 +180,19 @@ def main(argv=None):
         "--cart-check", nargs="+", metavar="VALUE",
         help="check one explicit RPC against the issue number and every completion line in a cart burst",
     )
+    cli.add_argument(
+        "--address-states",
+        action="store_true",
+        help="include static checks and warn about unfiltered addresses labeled ready",
+    )
     args = cli.parse_args(argv)
     display = render
     try:
+        if args.address_states:
+            _require(
+                not args.compare_replies and not args.cart_claim and args.cart_check is None
+                and not args.answer_scope and not args.answer_context and not args.answer_format
+            )
         if args.jsonl:
             _require(
                 args.turn is None and not args.static_checks and not args.compare_replies
@@ -188,7 +201,7 @@ def main(argv=None):
             )
             from scripts import decision_stream
 
-            return decision_stream.serve(sys.stdin.buffer, sys.stdout.buffer, limit=_LIMIT)
+            return decision_stream.serve(sys.stdin.buffer, sys.stdout.buffer, limit=_LIMIT, address_states=args.address_states)
         if args.answer_format:
             _require(not args.static_checks and not args.compare_replies)
             _require(not args.learn or args.turn is None)

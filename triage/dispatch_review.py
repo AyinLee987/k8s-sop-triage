@@ -194,7 +194,7 @@ def _context(messages, turn, issued, batch):
             )
 
 
-def _assess(messages, turn, issued, batch, static_checks):
+def _assess(messages, turn, issued, batch, static_checks, address_states=False):
     context = list(_context(messages, turn, issued, batch))
     if not static_checks:
         return context
@@ -219,6 +219,21 @@ def _assess(messages, turn, issued, batch, static_checks):
         # An invalid selector can prevent the query from reaching its projection.
         # Do not offer an otherwise valid projection-only edit under that condition.
         existing[number] = _notice(number, offset, "query_static", reason, [], query_preflight.ADVICE[reason])
+    if address_states:
+        for number, request in enumerate(batch, offset + 1):
+            detail = query_preflight.ready_address(request, number, turn)
+            if not detail:
+                continue
+            previous = existing.get(number)
+            if previous and previous.summary["reason"] != "readiness_not_filtered":
+                _require(previous.params is None)
+                row = {**previous.summary, "advice": previous.summary["advice"] + detail}
+                existing[number] = Notice(row)
+            else:
+                prior = previous.summary["prior"] if previous else ()
+                existing[number] = _notice(
+                    number, offset, "endpoint", "readiness_not_filtered", prior, detail
+                )
     return list(existing.values())
 
 
@@ -238,7 +253,7 @@ def _remaining(tentative, request, fix, turn, risk):
     return None
 
 
-def _syntax(messages, turn, issued, batch, notices, static_checks):
+def _syntax(messages, turn, issued, batch, notices, static_checks, address_states=False):
     # An intrinsic contradiction already warns about the unquoted request. Do not advise it twice.
     covered = {item.summary["issued"] for item in notices}
     fixes = [c for c in dispatch_arguments.corrections(messages, issued) if c.number not in covered]
@@ -250,7 +265,7 @@ def _syntax(messages, turn, issued, batch, notices, static_checks):
         revised = tentative[-1]["tool_calls"]
         risks = {
             item.summary["issued"]: item.summary
-            for item in _assess(tentative, turn, issued, revised, static_checks)
+            for item in _assess(tentative, turn, issued, revised, static_checks, address_states)
         }
         for fix in fixes:
             if fix.quoted:
@@ -277,17 +292,18 @@ def _syntax(messages, turn, issued, batch, notices, static_checks):
         yield notice
 
 
-def plan(messages, *, static_checks: bool = False) -> Review:
+def plan(messages, *, static_checks: bool = False, address_states: bool = False) -> Review:
     """Pass only the visible prefix ending at the unsent assistant message."""
     try:
-        _require(type(static_checks) is bool)
+        _require(type(static_checks) is bool and type(address_states) is bool)
+        static_checks = static_checks or address_states
         turn, issued = _inventory(messages)
         batch = messages[-1].get("tool_calls") or []
         if not batch:
             return Review("empty", turn)
         messages = list(messages)
-        notices = _assess(messages, turn, issued, batch, static_checks)
-        notices.extend(_syntax(messages, turn, issued, batch, notices, static_checks))
+        notices = _assess(messages, turn, issued, batch, static_checks, address_states)
+        notices.extend(_syntax(messages, turn, issued, batch, notices, static_checks, address_states))
         items = sorted(notices, key=lambda x: x.summary["position"])
         positions = [n.summary["position"] for n in items]
         _require(len(set(positions)) == len(items) and all(1 <= p <= len(batch) for p in positions))

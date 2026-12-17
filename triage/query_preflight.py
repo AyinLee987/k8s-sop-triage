@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from triage import endpoint_retry, jq_fallback, query_review, table_columns
+from triage import (
+    endpoint_query,
+    endpoint_retry,
+    jq_fallback,
+    query_review,
+    table_columns,
+)
 
 ADVICE = {
     "jq_fallback": (
@@ -39,4 +45,39 @@ def risk(request, issued, turn):
         match = table_columns._columns(params)
         if match:
             return match[0]
+    return None
+
+
+ADDRESS_STATES = (
+    "输出名 ready 不能证明地址所属端点已经就绪。"
+    "请在每个端点内一起返回地址数组和就绪标记，按明确为真的标记核对。"
+    "分开的两个列表无法确认每个地址属于哪个端点。"
+)
+
+
+MEMBER_STATES = (
+    "输出名 ready 不代表成员已按就绪状态筛选。请用同一成员里的就绪标记核对地址，"
+    "只把明确为真的成员计入就绪数，单独保留未知状态。"
+)
+
+
+def ready_address(request, issued, turn):
+    """Match the source path of a ready alias, never literal text or an actual readiness flag."""
+    entry = endpoint_retry._request(request, issued, turn)
+    if not entry or not entry.shape or entry.params["namespace"] != "boutique":
+        return None
+    shape = entry.shape
+    for key, path in shape.fields.items():
+        if key.lower() == "ready" and (
+            endpoint_query._IP.fullmatch(path) or endpoint_query._ADDRESS.fullmatch(path)
+        ):
+            return ADDRESS_STATES
+    fields = shape.endpoint_fields or {}
+    for key, path in fields.items():
+        if key.lower() != "ready" and shape.endpoint_key.lower() != "ready":
+            continue
+        if path in endpoint_retry._ADDRESS or path in ("[.addresses[].ip]", "[.addresses[]?.ip]"):
+            if any(v in (".conditions", ".conditions.ready") for v in fields.values()):
+                return MEMBER_STATES
+            return ADDRESS_STATES
     return None
