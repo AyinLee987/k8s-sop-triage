@@ -79,3 +79,30 @@ python -B scripts/tool_intervention.py --source C:\temp\holmes-source --jq ./jq-
 python -m pytest -q tests/test_tool_intervention.py tests/test_tool_recovery.py
 python -B scripts/tool_recovery.py --source C:\temp\holmes-source --jq ./jq-windows-amd64.exe --out ./recovery.json
 ~~~
+
+## 发出前只能看到当前批次，能实际挽回几组
+
+前两组实验在收到回包后判断哪些错误值得修正。若要在请求发出前采用改写，纠错器还不知道这次会不会报错，也不知道模型以后会不会补查。用[发出前实验](../scripts/tool_preflight.py)测这个差别。
+
+每个场景从空历史分别运行两次。纠错器只见当轮待发消息和已返回的历史。先在整个批次上完成选择，再向固定版 Holmes 传递实际选中的请求。后续脚本不改，历史里保留已发出的版本及其真实回包。同批调用看不到彼此的结果，回复按相反顺序加入可见历史。后端只接受事先列出的合成动作，在运行任何一项前核对全批的工具名、编号、参数、顺序和其他字段。
+
+| 9 组固定输入 | 原样发出 | 采用现有修正稿 |
+| --- | ---: | ---: |
+| 批次 / 请求数 | 17 / 22 | 17 / 22 |
+| 工具风险提示 / 可用候选 | 14 / 7 | 14 / 7 |
+| 实际改写 / 后续重复被拒 | 0 / 0 | 7 / 2 |
+| 有目标日志 | 4 | 9 |
+| 有两组目标端点地址 | 4 | 4 |
+| 两项证据都齐 | 2 | 4 |
+| 原本缺证的 7 组中补齐 | 0 | 2 |
+
+新增的两组是 `log_only` 和 `query_recovered`。后者本来就有后续正确的端点查询。日志补引号有可用的修正稿。首次访问地址字符串的 7 项风险都得到提示，默认策略在没有同范围已验证报错时只提示。若只看提示数，会高估能自动补回多少证据。
+
+只改变第 3 次调用的目标日志内容，原样的两组都未完成，采用修正稿能完成其中一组。现有的两次后续日志调用都被拦截。这个对照不能外推到模型自主选择后续工具的情况。
+
+实验不运行模型。复现需要上节的工具与依赖、Pydantic 2 和仓库里的合成消息结构。单元测试使用本地替身。
+
+~~~powershell
+python -m pytest -q tests/test_tool_preflight.py tests/test_tool_intervention.py tests/test_tool_recovery.py
+python -B scripts/tool_preflight.py --source C:\temp\holmes-source --jq ./jq-windows-amd64.exe --out ./preflight.json
+~~~

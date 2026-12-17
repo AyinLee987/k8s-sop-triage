@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from contextlib import nullcontext
+from copy import deepcopy
 from itertools import combinations
 from pathlib import Path
 from types import SimpleNamespace
@@ -251,29 +252,52 @@ def _observe(request, message, client, action, repeated, *, expected_log=_PAGE):
     return "query"
 
 
-def _execute(api, run, turns, *, log_at=None):
+def _request(number, action):
+    if action in ("log_error", "log_ok"):
+        return _log_request(number, action)
+    _require(action in ("query_error", "query_ok"))
+    expr = endpoint._REPEATED if action == "query_error" else endpoint._CORRECT
+    return endpoint._request(number, expr)
+
+
+def _batch(messages, actions, offset, choose):
+    requests = [_request(i, a) for i, a in enumerate(actions, offset + 1)]
+    if choose is None:
+        return actions, requests
+    # Decide on all peers before dispatching any of them. The chooser only
+    # gets the visible prefix, never the fixture names, scores or suffix.
+    initial = endpoint._assistant(*requests)
+    chosen = choose(deepcopy([*messages, initial]))
+    actual = chosen["tool_calls"]
+    _require(holmes_io._same_json(chosen, {**initial, "tool_calls": actual}))
+    _require(type(actual) is list and len(actual) == len(requests))
+    selected = []
+    for n, (old, new, action) in enumerate(zip(requests, actual, actions, strict=True), offset + 1):
+        if not holmes_io._same_json(old, new):
+            _require(action in _FIX and holmes_io._same_json(new, _request(n, _FIX[action])))
+            action = _FIX[action]
+        selected.append(action)
+    return tuple(selected), actual
+
+
+def _execute(api, run, turns, *, log_at=None, choose=None):
     messages, archive, blocked = [], [], []
     evidence, issued = {}, set()
     for turn, actions in enumerate(turns, 1):
-        requests, replies, pending = [], [], []
-        for action in actions:
-            number = len(archive) + len(requests) + 1
+        actions, requests = _batch(messages, actions, len(archive), choose)
+        replies, pending = [], []
+        for number, (action, request) in enumerate(zip(actions, requests, strict=True), len(archive) + 1):
             repeated = action in issued
             expected_log = _PAGE
             if action in ("log_error", "log_ok"):
                 log_api, expected_log = log_at(number) if log_at else (api, _PAGE)
-                request = _log_request(number, action)
                 reply, client = _send_log(log_api, request, archive)
             else:
-                _require(action in ("query_error", "query_ok"))
-                expr = endpoint._REPEATED if action == "query_error" else endpoint._CORRECT
-                request = endpoint._request(number, expr)
                 reply, client = _send_query(api, run, request, archive, repeated)
             if item := _observe(request, reply, client, action, repeated, expected_log=expected_log):
                 evidence.setdefault(item, turn + 1)
             if repeated:
                 blocked.append(number)
-            requests.append(request)
             replies.append(reply)
             pending.append(client)
         # Peers see only earlier turns, and cannot rely on one another's replies.
