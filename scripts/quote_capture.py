@@ -18,7 +18,6 @@ from triage import (
     quote_batch_review,
     quote_grouped,
     quote_statement,
-    quote_targets,
 )
 
 
@@ -57,10 +56,10 @@ class _Panel:
         self._session = session = quote_probe_dispatch.BatchSession(api, logs, current["lines"])
         session.frontend()
         self._first = deepcopy(session.messages)
-        (page,) = quote_targets.fresh(self._first)
-        _require(page.issued == 1 and len(page.targets) == len(current["observations"]))
-        self._targets = {t.request: t for t in page.targets}
-        _require(len(self._targets) == len(page.targets))
+        targets = quote_batch_trial._positions(self._first)
+        _require(len(targets) == len(current["observations"]))
+        self._targets = {t.request: t for t in targets}
+        _require(len(self._targets) == len(targets))
         self._remaining = set(self._targets)
         self._keys = ()
         self._refs = (Receipt(1, quote_inquiry_trial._bytes(session)),)

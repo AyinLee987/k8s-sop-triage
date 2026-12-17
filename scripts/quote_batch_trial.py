@@ -64,6 +64,7 @@ def _positions(first):
     check = decision_review.review([*first, pending]).get("quote_check")
     _require(check and check["receiver"] == check["method_entry"] == "unknown")
     (group,) = quote_targets.fresh(first)
+    _require(group.issued == 1)
     (page,) = check["new_pairs"]["pages"]
     _require(holmes_io._same_json(check["decision"], group.decision))
     _require(holmes_io._same_json(check["new_pairs"]["count"], len(group.targets)))
