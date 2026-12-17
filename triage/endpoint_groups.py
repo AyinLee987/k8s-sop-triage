@@ -1,0 +1,126 @@
+"""Group failures with the same field needs in one completed Holmes trace.
+
+Only for local review. Time and selection are separate: a matching projection
+already in flight is not a response to an error, and no earlier reply proves
+that the objects still exist. Never union fields across replies.
+"""
+
+from __future__ import annotations
+
+from triage import (
+    endpoint_binding,
+    endpoint_retry,
+    holmes_io,
+    tool_followup,
+    tool_localization,
+    trajectory,
+)
+
+_INVALID = (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError, OverflowError)
+
+
+def _require(ok):
+    if not ok:
+        raise ValueError("unverified endpoint review")
+
+
+def _when(error, page):
+    if page["turn"] >= error["visible_from"]:
+        return "later"
+    if page["visible_from"] < error["visible_from"]:
+        return "prior"
+    if page["visible_from"] == error["visible_from"]:
+        return "together"
+    return "in_flight"
+
+
+def _scope(action):
+    _require(action.shape is not None and action.selection is not None)
+    return action.scope, action.selection
+
+
+def _pages(number, targets, inputs, source):
+    decisions, observations, plans, responses, originals = inputs
+    scope = _scope(source[number])
+    pages = []
+    for other, (params, data) in responses.items():
+        candidate = source[other]
+        result = observations[other]
+        ready = decisions[other]["ready_label"]
+        # The generated port binding is not a general projection. Require
+        # the exact, complete repair including the original filters.
+        plan = plans.get(number)
+        if plan and "slice_ports" in plan.summary["edits"] and holmes_io._same_json(plan.params, params):
+            found = endpoint_binding.fields(originals[number], data)
+            ready = plan.summary["review_ready"]
+        elif candidate.shape is not None and _scope(candidate) == scope:
+            found = [
+                field
+                for field, key in (("addresses", "addresses"), ("ports", "slices_with_ports"))
+                if result.get(key)
+            ]
+        else:
+            continue
+        if fields := tuple(field for field in targets if field in found):
+            pages.append((result["visible_from"], candidate.turn, other, fields, ready))
+    return tuple(sorted(pages))
+
+
+def _summarize(targets, pages, errors):
+    ordered = sorted(errors, key=lambda h: (h["turn"], h["call"]))
+    sources = [{k: h[k] for k in ("call", "turn", "visible_from")} for h in ordered]
+    receipts = []
+    for visible, turn, number, fields, ready in pages:
+        item = {
+            "call": number,
+            "turn": turn,
+            "visible_from": visible,
+            "fields": list(fields),
+            "missing": [k for k in targets if k not in fields],
+            "ready_label": ready,
+        }
+        item["timing"] = [{"error": e["call"], "relation": _when(e, item)} for e in sources]
+        receipts.append(item)
+    complete = [p for p in receipts if not p["missing"]]
+    return {
+        "targets": list(targets),
+        "errors": sources,
+        "pages": receipts,
+        "coverage": "single_page" if complete else "partial" if pages else "none",
+        "first_full": [p["call"] for p in tool_localization._first(complete, "visible_from")],
+    }
+
+
+def _groups(raw, rows):
+    errors = [row for row in rows if row["code"] in ("jq_index", "jq_iterate")]
+    if not errors:
+        return []
+    messages = holmes_io.evidence_history(raw)
+    requests, replies = holmes_io.completed_tools(messages)
+    data = tool_followup._endpoints(raw, trajectory.review(raw), messages, requests, replies)
+    source = {
+        n: endpoint_retry._request(requests[raw["tool_calls"][n - 1]["tool_call_id"]], n, step["turn"])
+        for n, step in data[0].items()
+    }
+    groups = {}
+    for row in errors:
+        n = row["call"]
+        targets = tuple(row["targets"])
+        pages = _pages(n, targets, data, source)
+        # The later arm must reproduce exactly the previous independent
+        # follow-up audit. It alone contributes to the legacy counts.
+        later = {call: list(fields) for _, turn, call, fields, _ in pages if turn >= row["visible_from"]}
+        _require(later == {p["call"]: p["fields"] for p in row["followups"]})
+        # If only one original is eligible for a special binding, never
+        # silently transfer that witness to a different projection.
+        groups.setdefault((_scope(source[n]), targets, pages), []).append(row)
+    return [_summarize(targets, pages, hits) for (_, targets, pages), hits in groups.items()]
+
+
+def inspect(raw):
+    """No selectors or tool data leave the per-trace review."""
+    try:
+        report = tool_followup.audit(raw)
+        return {"state": report["state"], "groups": _groups(raw, report["rows"])}
+    except _INVALID:
+        return {"state": "abstain", "groups": []}
