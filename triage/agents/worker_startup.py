@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from triage import previous_log
 from triage.agents import sop_steps
 from triage.schema import Diagnosis
 
@@ -41,8 +42,10 @@ def _evidence(status, command, ev, pod_name):
             not _EXEC.fullmatch(exe)
             or module != "app.worker"
             or status["restarts"] != 0
-            or status.get("last_terminated_reason")
-            or (ev.get("previous_logs") or {}).get("lines")
+            or "last_terminated_reason" in status
+            or "last_exit_code" in status
+            or ev.get("log_gap")
+            or not previous_log.matched(ev.get("previous_logs"), pod_name)
         ):
             return None
         expected = f'exec: "{exe}": executable file not found in $PATH'

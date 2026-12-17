@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from triage import config_privacy, holmes_io
+from triage import config_privacy, holmes_io, previous_log
 from triage.agents import config_drift, worker_entry
 
 SOP_DIR = Path(__file__).resolve().parents[2] / "sop"
@@ -160,9 +160,14 @@ def _branch_receipts(evidence: dict, pod: str, previous: bool) -> None:
     key = "previous_logs" if previous else "logs"
     if key not in evidence:
         return
-    lines = _log_lines(evidence[key], pod, previous)
+    log = evidence[key]
+    if previous and previous_log.matched(log, pod):
+        return
+    lines = _log_lines(log, pod, previous)
     if lines is None:
-        evidence[key] = {"error": "unverified_logs"}
+        reason = log.get("error") if isinstance(log, dict) else None
+        safe = reason if reason in ("timeout", "forbidden", "kubectl_failed") else "unverified_logs"
+        evidence[key] = {"error": safe}
         evidence["log_gap"] = "未取得该 Pod 上一次容器日志" if previous else "未取得该 Pod 当前日志"
     elif not any(line.strip() for line in lines):
         evidence["log_gap"] = "所查容器日志没有可用行"

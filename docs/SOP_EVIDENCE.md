@@ -246,3 +246,11 @@ API 的就绪检查依赖 Redis。一次 503 既可能出现在下游故障时�
 | 缺少必要现场条件 | 56 | 未确定 | 仍未确定 |
 
 107 对的模型输入与工具查询逐对相同，查询忽略并发顺序。每边 428 次工具调用、428 次模拟读取、107 次固定模型回复。3 次纠正误报与 9 次补引文分别统计，只有一种故障机制。程序采用确定性判断替换被拒的答案，未证明模型自己学会改错或在真实请求上的收益。运行 `python -I -B -S tests/sop_startup_recovery_replay.py` 查看计数。[额外测试](../tests/test_sop_startup_recovery.py)覆盖参数类型、预算耗尽、事件覆盖范围和含歧义的回复。
+
+## 上次日志查不到，到底能证明什么
+
+worker 等待消息明确点名启动解释器时，保留原有的上次容器日志查询。[Kubernetes 1.33 中的检查](https://github.com/kubernetes/kubernetes/blob/v1.33.0/pkg/kubelet/kubelet_pods.go#L1365-L1372)在没有上次终止记录或记录缺少容器 ID 时，都会返回找不到上一实例的提示。即使提示匹配，也无法证明容器从未启动。[kubectl 的错误格式](https://github.com/kubernetes/kubectl/blob/v0.33.0/pkg/cmd/util/helpers.go#L233-L243)可能带有服务器返回的原因。
+
+[工具层](../triage/previous_log.py)只识别查询上次日志时同一 Pod、同名 worker 容器、退出码 1、标准输出为空、完整 BadRequest 提示且未超时或被拒绝的情形。仅允许末尾无换行、一个 LF 或一个 CRLF，先核对再裁剪。其他版本或前缀都可能无法识别。缺少上次容器 ID 是单独的状态。超时、无权限、其他错误、截断或空页无法支持此次归因。还要求显式零重启、明确为空的 lastState、同一 Pod 与模板的命令都包含等待消息中点名的解释器。仅诊断当前解释器无法启动。
+
+[离线实验](../tests/sop_previous_replay.py)保持启动命令和当前错误不变。22 组回包或历史状态冲突时，规则版与代码 SOP 均从 20 次直接归因降至 0 次。三种结尾写法各保留相同的一次定位。每版每条路径 100 次调用和模拟读取，代码 SOP 另用 25 次固定回复。运行 `python -B -I -S tests/sop_previous_replay.py` 查看计数。[边界测试](../tests/test_sop_previous.py)覆盖返回对象错位、重复内容、截断以及异常调用状态。尚未对真实集群做兼容性验证。

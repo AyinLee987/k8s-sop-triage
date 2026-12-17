@@ -295,7 +295,11 @@ class FakeCluster:
             if pod not in self.pods:
                 return KubeResult(False, "", f'Error from server (NotFound): pods "{pod}" not found', 1)
             if pod not in src:
-                return KubeResult(False, "", f'previous terminated container "x" in pod "{pod}" not found', 1)
+                if "--previous" in a:
+                    name = self.pods[pod]["metadata"]["labels"]["app"]
+                    msg = f'Error from server (BadRequest): previous terminated container "{name}" in pod "{pod}" not found'
+                    return KubeResult(False, "", msg, 1)
+                return KubeResult(False, "", f'container in pod "{pod}" is waiting to start', 1)
             return KubeResult(True, "\n".join(src[pod]) + "\n")
         verb_i = a.index("get")
         what = a[verb_i + 1]

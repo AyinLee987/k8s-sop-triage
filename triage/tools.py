@@ -11,7 +11,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from triage import config_privacy, entrypoints
+from triage import config_privacy, entrypoints, previous_log
 from triage.budget import Budget, BudgetExceeded
 from triage.config_activity import clocks
 
@@ -365,7 +365,7 @@ class ReadOnlyTools:
             args.append("--previous")
         res = self.runner.run(args, timeout=timeout)
         if not res.ok:
-            return _error(res)
+            return previous_log.classify(res, pod, previous) or _error(res)
         return {"pod": pod, "previous": previous, "lines": res.stdout.splitlines()[-tail:]}
 
     def _events(self, ns: str, object_name: str | None, timeout: float) -> dict:

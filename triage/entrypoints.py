@@ -74,6 +74,7 @@ def failed_worker(meta, spec, status):
         status.get("name") != "worker"
         or status.get("ready") is not False
         or type(status.get("restartCount")) is not int
+        or (status["restartCount"] == 0 and status.get("lastState") != {})
         or set(status.get("state", {})) != {"waiting"}
         or meta.get("deletionTimestamp")
     ):
