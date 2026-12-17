@@ -1,0 +1,85 @@
+"""Per-run cost threshold and credential-free receipts for the simulated-cluster CLI."""
+
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+
+from triage.budget import BudgetExceeded
+
+
+class DryRunMeter:
+    """Gate each logical request. The dry-run client has transport retries disabled."""
+
+    def __init__(self, client, limit, price_in, price_out, path):
+        self.client = client
+        self.usage = client.usage
+        self.limit = Decimal(str(limit))
+        self.prompt_price = Decimal(str(price_in))
+        self.output_price = Decimal(str(price_out))
+        self.path = path
+        self.preflight = True
+        self.attempts = 0
+        self.unknown = 0
+        self.initial = {}
+        self.save()
+
+    def describe(self):
+        return self.client.describe()
+
+    @property
+    def known(self):
+        return (
+            self.usage.prompt_tokens * self.prompt_price + self.usage.completion_tokens * self.output_price
+        ) / 1_000_000
+
+    def stop_reason(self):
+        if self.unknown:
+            return "model_usage_unknown"
+        if self.known >= self.limit:
+            return "dry_run_cost_limit"
+        return None
+
+    def save(self):
+        current = {
+            "attempts": self.attempts,
+            "unknown_attempts": self.unknown,
+            "prompt_tokens": self.usage.prompt_tokens,
+            "completion_tokens": self.usage.completion_tokens,
+            "known_usd": str(self.known),
+        }
+        if self.preflight:
+            self.initial = current
+        bill = {
+            **current,
+            "schema": 1,
+            "preflight": self.initial,
+            "limit_usd": str(self.limit),
+            "prompt_usd_per_m": str(self.prompt_price),
+            "completion_usd_per_m": str(self.output_price),
+            "blocked_by": self.stop_reason(),
+        }
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(bill, sort_keys=True) + "\n", encoding="utf8")
+        tmp.replace(self.path)
+
+    def chat(self, messages, budget, **kwargs):
+        if reason := self.stop_reason():
+            raise BudgetExceeded(reason)
+        used = budget.model_calls
+        before = self.usage.prompt_tokens + self.usage.completion_tokens
+        complete = False
+        try:
+            reply = self.client.chat(messages, budget, **kwargs)
+            after = self.usage.prompt_tokens + self.usage.completion_tokens
+            complete = getattr(self.client, "last_usage_complete", after > before)
+            if not complete:
+                raise BudgetExceeded("model_usage_unknown")
+            return reply
+        finally:
+            # A local budget refusal does not imply an unreported supplier request.
+            attempts = budget.model_calls - used
+            if attempts:
+                self.attempts += attempts
+                self.unknown += attempts - int(complete)
+                self.save()

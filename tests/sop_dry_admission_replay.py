@@ -52,7 +52,7 @@ def trial(case):
     fake = FakeLLM([ChatResult("ok"), ping, *([reply] * 5)])
     clients = []
 
-    def make():
+    def make(**kwargs):
         clients.append(True)
         return fake
 

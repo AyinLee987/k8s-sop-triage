@@ -61,7 +61,18 @@ class LLMClient:
             body["tool_choice"] = "auto"
         started = time.monotonic()
         data = self._post(body, timeout, budget)
-        self.usage.add(data.get("usage"))
+        receipt = data.get("usage")
+        if not isinstance(receipt, dict):
+            receipt = {}
+        # Never subtract a malformed charge or silently coerce booleans into tokens.
+        self.last_usage_complete = all(type(receipt.get(k)) is int and receipt[k] >= 0
+                                       for k in ("prompt_tokens", "completion_tokens"))
+        counts = {k: receipt[k] for k in ("prompt_tokens", "completion_tokens", "prompt_cache_hit_tokens")
+                  if type(receipt.get(k)) is int and receipt[k] >= 0}
+        details = receipt.get("prompt_tokens_details")
+        if isinstance(details, dict) and type(details.get("cached_tokens")) is int and details["cached_tokens"] >= 0:
+            counts["prompt_tokens_details"] = {"cached_tokens": details["cached_tokens"]}
+        self.usage.add(counts)
         message = (data.get("choices") or [{}])[0].get("message") or {}
         calls = []
         for tc in message.get("tool_calls") or []:
@@ -72,7 +83,7 @@ class LLMClient:
                 args = {"_unparsed": fn.get("arguments")}
             calls.append({"id": tc.get("id"), "name": fn.get("name"), "arguments": args})
         if trace is not None:
-            u = data.get("usage") or {}
+            u = counts
             trace.add(type="model", name=label, ms=round((time.monotonic() - started) * 1000),
                       prompt_tokens=u.get("prompt_tokens"), completion_tokens=u.get("completion_tokens"),
                       tool_calls=[c["name"] for c in calls])

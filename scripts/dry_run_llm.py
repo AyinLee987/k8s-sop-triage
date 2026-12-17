@@ -32,6 +32,7 @@ from fake_cluster import GENERATED_STATE, NS, SCENARIO_STATE, FakeCluster
 
 from triage.agents import ARMS
 from triage.budget import Budget, BudgetExceeded
+from triage.dry_cost import DryRunMeter
 from triage.kube import FakeRunner
 from triage.lifecycle import load_scenarios
 from triage.llm import LLMClient
@@ -42,11 +43,11 @@ STATES = {**SCENARIO_STATE, **GENERATED_STATE}
 SINCE = "2026-11-20T10:01:00Z"
 
 
-def preflight(llm: LLMClient) -> bool:
+def preflight(llm: DryRunMeter) -> bool:
     """One tiny plain call and one tool call, so config problems show up before spending on the full run."""
     try:
         r = llm.chat([{"role": "user", "content": "只回复两个字母：ok"}], Budget(total_seconds=60, max_model_calls=1))
-        print(f"[ok] 模型可以连通（{llm.describe().get('model')}）：{r.content.strip()[:20]!r}")
+        print("[ok] 模型可以连通")
         tool = {"type": "function", "function": {"name": "ping", "description": "连通性测试",
                                                  "parameters": {"type": "object", "properties": {"x": {"type": "string"}}, "required": ["x"]}}}
         r = llm.chat([{"role": "user", "content": "请调用 ping 工具，参数 x 填 hello。"}],
@@ -54,9 +55,9 @@ def preflight(llm: LLMClient) -> bool:
         if r.tool_calls and r.tool_calls[0]["name"] == "ping":
             print("[ok] 模型支持工具调用")
             return True
-        print("[FAIL] 模型没有返回工具调用；文本 SOP 这一组跑不起来。返回内容：", r.content[:200])
+        print("[FAIL] 模型没有返回工具调用，跳过模型诊断。")
     except BudgetExceeded as exc:
-        print(f"[FAIL] 调用模型失败：{exc.reason}。检查 .env 里的 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL。")
+        print(f"[FAIL] 预检停止，原因是 {exc.reason}。")
     return False
 
 
@@ -108,6 +109,7 @@ def main() -> int:
             return 1
         arms = allowed
 
+    out = REPO / "results" / f"dryrun-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:10]}.jsonl"
     llm = None
     price_in = price_out = 0.0
     if any(ARMS[name].uses_llm for name in arms):
@@ -115,21 +117,26 @@ def main() -> int:
         if not cfg("LLM_API_KEY", "").strip():
             print("缺少 LLM_API_KEY。可以用 --arms rule 运行纯规则测试。")
             return 1
-        llm = LLMClient()
-        if not preflight(llm):
+        out.parent.mkdir(parents=True, exist_ok=True)
+        llm = DryRunMeter(LLMClient(max_retries=0), a.max_cost, price_in, price_out, out.with_suffix(".cost.json"))
+        print(f"试跑费用记录写入 {llm.path}")
+        passed = preflight(llm)
+        llm.preflight = False
+        print(f"预检已知费用估计为 ${llm.known}，用量未知 {llm.unknown} 次。")
+        if not passed:
             return 1
 
-    out = REPO / "results" / f"dryrun-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
-    spent, records, ver = 0.0, [], versions()
+    records, ver = [], versions()
+    skipped = 0
     print(f"\n{len(scenarios)} 个假集群场景 × {','.join(arms)} × {a.reps} 次，结果写入 {out}\n")
     from triage.grader import grade
     from triage.schema import Diagnosis
     for sc in scenarios:
         for rep in range(1, a.reps + 1):
             for arm in arms:
-                if ARMS[arm].uses_llm and spent >= a.max_cost:
-                    print("达到本次试跑费用阈值，跳过后续模型诊断。")
+                if ARMS[arm].uses_llm and llm.stop_reason():
+                    skipped += 1
                     continue
                 runner = FakeRunner(FakeCluster(STATES[sc["id"]]).handle)
                 rec = {"run_id": uuid.uuid4().hex[:10], "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "dry_run": True,
@@ -139,7 +146,8 @@ def main() -> int:
                 rec.update(diagnose_once(arm, llm if ARMS[arm].uses_llm else None, runner, NS, sc["symptom"], SINCE,
                                          price_in, price_out, budget_factory=make_budget))
                 rec["grade"] = grade(Diagnosis(**rec["diagnosis"]), sc["answer"])
-                spent += rec["cost_usd"]
+                if ARMS[arm].uses_llm and llm.unknown:
+                    rec["cost_incomplete"] = True
                 records.append(rec)
                 with out.open("a", encoding="utf-8") as fh:
                     fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -148,7 +156,13 @@ def main() -> int:
                       f"category={d['cause_category']:22s} 工具{rec['budget']['tool_calls']:2d} 模型{rec['budget']['model_calls']:2d} "
                       f"{rec['budget']['wall_seconds']:5.1f}s ${rec['cost_usd']:.4f}  停止原因={rec['stop_reason']}")
     print("\n" + render(records))
-    print(f"\n总花费约 ${spent:.3f}。注意：这是假集群上的试跑，只用来检查提示词和流程，不能当作实验结果。")
+    if llm:
+        print(f"含预检的已知费用估计为 ${llm.known}，用量未知 {llm.unknown} 次。")
+        if llm.stop_reason():
+            print(f"停止后续模型请求，原因是 {llm.stop_reason()}，跳过 {skipped} 次诊断。")
+        if llm.unknown or not records:
+            return 1
+    print("模拟集群试跑只用于检查提示词和执行过程。")
     return 0
 
 

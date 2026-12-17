@@ -43,7 +43,7 @@ def test_rule_only_dry_run_never_constructs_a_model(monkeypatch, tmp_path, capsy
 def test_dry_run_script_stops_when_model_cannot_call_tools(monkeypatch, tmp_path, capsys):
     mod = load_script(tmp_path)
     monkeypatch.setenv("LLM_API_KEY", "dummy")
-    monkeypatch.setattr(mod, "LLMClient", lambda: FakeLLM([ChatResult("ok"), ChatResult("我不会调用工具")]))
+    monkeypatch.setattr(mod, "LLMClient", lambda **kw: FakeLLM([ChatResult("ok"), ChatResult("我不会调用工具")]))
     monkeypatch.setattr("sys.argv", ["dry_run_llm.py"])
     assert mod.main() == 1
     assert "没有返回工具调用" in capsys.readouterr().out
