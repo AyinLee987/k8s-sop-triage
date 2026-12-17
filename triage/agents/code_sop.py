@@ -41,6 +41,9 @@ object, evidence, unknowns）；输出 {"decision": "no_fault"} 表示接受"没
 
 DECISION_INSTRUCTION = "程序未发现异常工作负载，抽查日志未见已知错误。请核对上面的基线对照。\n" + _DECISION_OPTIONS
 
+_DEPENDENCY = "依赖检查（按 30-redis.md 收集）"
+
+
 class CodeSopAgent(Agent):
     name = "code"
     uses_llm = True
@@ -84,7 +87,7 @@ class CodeSopAgent(Agent):
             logs = "\n".join((evidence.get("previous_logs") or evidence.get("logs") or {}).get("lines", []))
             if ab.name == sop_steps.DEPENDENCY:  # the dependency itself is abnormal: 30-redis evidence directly
                 tools.trace.add(type="sop_step", name="follow_dependency")
-                bundle["依赖检查（按 30-redis.md 收集）"] = sop_steps.follow_dependency(tools, overview)
+                bundle[_DEPENDENCY] = sop_steps.follow_dependency(tools, overview)
             elif sop_steps.has_dependency_error(logs):
                 bundle.update(self._dependency_bundle(tools, overview, evidence.get("workload") or {}))
             proof = probe_check.evidence(ab, evidence, namespace)
@@ -106,7 +109,11 @@ class CodeSopAgent(Agent):
                 return AgentResult(checked)
             if checked := probe_check.checked(diag, proof, namespace, workload=ab.name):
                 return AgentResult(checked)
-            signal = redis_auth_review.branch(ab, evidence, namespace) if self.review_redis_auth else None
+            signal = None
+            if self.review_redis_auth:
+                signal = redis_auth_review.branch(ab, evidence, namespace) or redis_auth_review.dependency(
+                    bundle.get(_DEPENDENCY), namespace
+                )
             result = self._maybe_free(diag, symptom, namespace, tools, "分支证据不足")
             return redis_auth_review.check(result, signal, tools)
 
@@ -132,7 +139,11 @@ class CodeSopAgent(Agent):
                     reasons.append(f"{ref} 出现依赖错误，无法确认无故障")
                 return AgentResult(Diagnosis("undetermined", "other", "判断与应用日志证据不一致",
                                              unknowns=reasons))
-            signal = redis_auth_review.application(app, ref) if self.review_redis_auth else None
+            signal = None
+            if self.review_redis_auth:
+                signal = redis_auth_review.application(app, overview) or redis_auth_review.dependency(
+                    bundle.get(_DEPENDENCY), namespace
+                )
             result = self._maybe_free(diag, symptom, namespace, tools, "日志错误无法归类")
             return redis_auth_review.check(result, signal, tools)
         if app["slow_lines"]:  # 20-worker step 4
@@ -205,7 +216,7 @@ class CodeSopAgent(Agent):
         """Jump rule from 00-index / step 5: client overrides first, then the dependency (30-redis) — collected by code."""
         tools.trace.add(type="sop_step", name="follow_dependency")
         return {"客户端是否单独覆盖了 REDIS_* 配置（00-index 跳转原则第 2 条）": sop_steps.client_redis_overrides(client_workload) or "没有覆盖",
-                "依赖检查（按 30-redis.md 收集）": sop_steps.follow_dependency(tools, overview)}
+                _DEPENDENCY: sop_steps.follow_dependency(tools, overview)}
 
     # ---- judgment points ----
     def _judge_diagnosis(self, symptom, namespace, evidence, tools, label) -> Diagnosis:
