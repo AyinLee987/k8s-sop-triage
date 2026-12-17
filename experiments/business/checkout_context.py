@@ -28,6 +28,7 @@ _OLD = "pb.NewCurrencyServiceClient(cs.currencySvcConn).Convert(context.TODO(),"
 _NEW = "pb.NewCurrencyServiceClient(cs.currencySvcConn).Convert(ctx,"
 _PROBES = {
     "TestOrderContext": ("ORDER_CONTEXT ", ()),
+    "TestCheckoutOverlap": ("ORDER_OVERLAP ", ("checkout_overlap_test.go",)),
     "TestOrderCancellation": ("ORDER_CANCEL ", ("checkout_cancel_test.go",)),
 }
 
