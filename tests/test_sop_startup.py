@@ -92,7 +92,7 @@ def test_no_cross_pod_or_cross_process_matches(case, change):
 
 
 @pytest.mark.parametrize("change", ["later", "trace", "previous_flag", "exit", "omission", "oom"])
-def test_require_an_intact_final_module_error(change):
+def test_require_an_intact_module_error_without_conflicts(change):
     ab, ev = _collect("command")
     log = ev["previous_logs"]
     status = ev["pod"]["containers"][0]
@@ -108,4 +108,22 @@ def test_require_an_intact_final_module_error(change):
         log["omitted_earlier_lines"] = 2
     else:
         status["last_terminated_reason"] = "OOMKilled"
+    assert not worker_startup.evidence(ab, ev, NS)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "application startup complete",
+        '{"event":"committed"}',
+        "ValueError: invalid config",
+        "python: No module named app.other",
+        "Traceback (most recent call last):",
+        "worker running",
+    ],
+)
+@pytest.mark.parametrize("before", [False, True])
+def test_conflicting_logs_prevent_attribution_even_with_a_matching_error(line, before):
+    ab, ev = _collect("command")
+    ev["previous_logs"]["lines"].insert(0 if before else 1, line)
     assert not worker_startup.evidence(ab, ev, NS)

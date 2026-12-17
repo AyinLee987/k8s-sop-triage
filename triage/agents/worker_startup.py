@@ -9,6 +9,11 @@ from triage.schema import Diagnosis
 
 _EXEC = re.compile(r"python[23](?:\.[0-9]{1,2})?")
 _MODULE = re.compile(r"app\.[a-z_][a-z0-9_]{0,47}")
+_CONFLICT = re.compile(
+    r"\b(?:started|running|committed|acked|claimed|ready|traceback|exception|\w*error|failed)\b"
+    r"|no module named|not found|startup complete",
+    re.IGNORECASE | re.ASCII,
+)
 
 
 def _one(doc):
@@ -49,22 +54,25 @@ def _evidence(status, command, ev, pod_name):
         and status.get("last_terminated_reason") == "Error"
         and type(status.get("last_exit_code")) is int
         and status["last_exit_code"] == 1
-        and not ev.get("log_gap")
         and exe == "python"
     ):
         previous = ev.get("previous_logs")
+        if not isinstance(previous, dict):
+            return None
         lines = sop_steps._log_lines(previous, pod_name, True)
+        if not lines or bool(ev.get("log_gap")) != bool(previous.get("omitted_earlier_lines")):
+            return None
+        # A verified whole line in the preserved tail can prove a positive.
+        # A launch or competing failure in the same sample defeats this inference.
         expected = f"No module named {module}"
-        if (
-            lines
-            and not previous.get("omitted_earlier_lines")
-            and lines[-1]
-            in (
-                "python: " + expected,
-                "/usr/local/bin/python: " + expected,
-                "/usr/bin/python: " + expected,
-            )
-        ):
+        formats = {"python: " + expected, "/usr/local/bin/python: " + expected, "/usr/bin/python: " + expected}
+        matched = False
+        for line in lines:
+            if line in formats:
+                matched = True
+            elif _CONFLICT.search(line):
+                return None
+        if matched:
             return expected
     return None
 
