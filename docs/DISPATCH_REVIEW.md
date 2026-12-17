@@ -618,3 +618,17 @@ python3 -B -m scripts.decision_repeat_controls --source "$HOLMES" --jq "$JQ" \
 各行范围有重合，不能相加。另从原历史独立检查 264 次表格或 jq 查询，其中 260 次具备支持的完整参数且命名空间为 boutique，没有在后续批次找到等价查询。其余 4 次不能作为这项检查的起点。同一工具、相同的解码参数及支持的可省略空值才作等价比较，换表达式查同一对象也可能有交集，本项没有判断。
 
 [三轮实验](#提前恢复表格列会不会失去后续复查)复现了去重副作用。当前学习轨迹中未观察到字段改稿与后续原请求等价，不能据此推断实际去重发生率。模型在改稿后可能改变后续调查。本检查不把原结果归给改稿，也不使用后续信息影响选择。[实现](../scripts/dispatch_budget.py)和[测试](../tests/test_dispatch_later.py)包含输入不变、重复次数、参数省略与隔离前后缀。
+
+## 复核次要原因与主要延迟
+
+在本地核对完整的待答消息。下列入口只读，不改写诊断，也不对答案评分。
+
+~~~powershell
+python -B -I -S scripts/dispatch_review.py --learn --answer-scope
+python -B -I -S scripts/dispatch_review.py --run FL09-r2 --turn 16 --answer-scope --json
+python -B -I -S scripts/dispatch_review.py --stdin --answer-scope
+~~~
+
+核对范围参见[提交前的主诉检查](CLAIM_SCOPE_AUDIT.md#在提交前核对零贡献说法)。`--stdin` 输入完整 JSON 数组，末尾须为无工具调用的待答助手消息。终端输出单列可读数、满足格式要求的数量和提示数。只在命中时，[逐轮观察](../triage/decision_review.py)的答复中另有 `symptom_check`。原 `--jsonl` 常驻接口自动执行，逐行发送完整前缀即可，不与单次检查参数混用。
+
+在同一组 475 个决策点上，[常驻进程](../scripts/decision_stream.py)和直接调用逐项相同。451 个工具批次都没有此项提示，24 个待答回合中有 2 次，均与上面的单次检查一致。原有提示覆盖 55 轮，加入这一项后覆盖 56 轮，仍涉及 16 份调查。两项主诉提示中有一项与购物车计数提醒同轮。不同提示可以来自同一证据，不能把两条提醒算成两次独立纠错。[16 项接口测试](../tests/test_decision_scope_cli.py)另核对原消息不变、弃权、跨调查隔离与不兼容选项。

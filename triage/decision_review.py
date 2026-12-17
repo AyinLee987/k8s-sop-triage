@@ -9,6 +9,7 @@ from __future__ import annotations
 from triage import (
     cart_claim,
     cart_gap_coach,
+    decision_scope,
     dispatch_budget,
     dispatch_review,
     holmes_io,
@@ -113,6 +114,8 @@ def review(messages):
             "candidate": None if answer else _candidate(prefix),
             "cart_claim": cart_claim.review(history, current) if answer else None,
         }
+        if answer and (scope := decision_scope.review(history, current)):
+            note["symptom_check"] = scope
         return note
     except dispatch_review._INVALID:
         return invalid

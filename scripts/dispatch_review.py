@@ -157,6 +157,7 @@ def main(argv=None):
         help="compare the original FL checks and verified reply hints against frozen grades",
     )
     cart = cli.add_mutually_exclusive_group()
+    cart.add_argument("--answer-scope", action="store_true", help="check a secondary cause against visible latency counts and failure records")
     cart.add_argument(
         "--cart-claim", action="store_true", help="check one pending final answer for a cart count hint"
     )
@@ -170,12 +171,12 @@ def main(argv=None):
         if args.jsonl:
             _require(
                 args.turn is None and not args.static_checks and not args.compare_replies
-                and not args.cart_claim and args.cart_check is None
+                and not args.cart_claim and args.cart_check is None and not args.answer_scope
             )
             from scripts import decision_stream
 
             return decision_stream.serve(sys.stdin.buffer, sys.stdout.buffer, limit=_LIMIT)
-        if args.cart_claim or args.cart_check is not None:
+        if args.cart_claim or args.cart_check is not None or args.answer_scope:
             from scripts import cart_claim_review
 
             data = cart_claim_review.collect(args, _inputs(args))

@@ -1,8 +1,14 @@
-"""Local output for the two opt-in cart claim checks in dispatch_review."""
+"""Local output for the opt-in pending answer checks in dispatch_review."""
 
 from __future__ import annotations
 
-from triage import cart_claim, cart_rpc_review, dispatch_review, trajectory
+from triage import (
+    cart_claim,
+    cart_rpc_review,
+    decision_scope,
+    dispatch_review,
+    trajectory,
+)
 
 
 def _require(value):
@@ -44,6 +50,8 @@ def collect(args, inputs):
     _require(not args.static_checks and not args.compare_replies)
     _require(not args.learn or (args.turn is None and args.cart_check is None))
     explicit = args.cart_check is not None
+    scope = getattr(args, "answer_scope", False)
+    _require(not scope or (not explicit and not args.cart_claim))
     if explicit:
         rpc, ordinal, *positions = args.cart_check
         _require(rpc in cart_rpc_review._CHECK and len(positions) >= 3)
@@ -68,13 +76,13 @@ def collect(args, inputs):
                 supported += 1
             except (ValueError, RecursionError, OverflowError):
                 continue
-            note = cart_claim.review(prefix, pending)
+            note = decision_scope.review(prefix, pending) if scope else cart_claim.review(prefix, pending)
         if note:
             reviews.append({"run": label, **note} if label else note)
     _require(runs > 0)
     result = {
         "version": 1,
-        "mode": "cart_check" if explicit else "cart_claim",
+        "mode": "cart_check" if explicit else "answer_scope" if scope else "cart_claim",
         "runs": runs,
         "reviews": reviews,
     }
@@ -97,11 +105,26 @@ def render(data):
                 ),
             ]
         )
+    if data["mode"] == "answer_scope":
+        parts.extend(
+            [
+                "# 提交前核对主诉与次要根因",
+                "",
+                (
+                    f"检查 {data['runs']} 份待答消息，读取到 {data['readable']} 份结构化报告，"
+                    f"{data['supported']} 份满足格式要求，{len(data['reviews'])} 份需要核对延迟贡献。"
+                    "这里列出原报告需要复核的位置，不修改原根因和评分。没有提示也可能是证据不够。"
+                ),
+            ]
+        )
     for row in data["reviews"]:
         if parts:
             parts.append("")
-        if "run" in row:
+        if "run" in row and data["mode"] != "answer_scope":
             parts.extend([row["run"], ""])
+        if data["mode"] == "answer_scope":
+            parts.append(decision_scope.markdown(row).rstrip())
+            continue
         parts.append(cart_claim.markdown(row).rstrip())
         numbers = "、".join(str(n) for n in row["source"]["completion_lines"])
         parts.extend(["", f"对应完成记录在本页第 {numbers} 行。"])

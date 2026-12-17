@@ -129,22 +129,32 @@ def markdown(note):
     if not note:
         return ""
     m, src = note["measurement"], note["source"]
+    ordinal = int(note["field"].split(".")[1]) + 1
+    omitted = f"，另有 {src['omitted']} 行未展示" if src["omitted"] else ""
+    title = f"复核报告中关于 {note['reported_service']} 的次要根因"
+    if "run" in note:
+        title = f"{note['run']} · {title}"
     if src["kind"] == "card_rejection":
         event = (
             f"第 {src['error_line']} 行的拒卡错误和第 {src['completion_lines'][0]} 行的下单 500 属于同一请求。"
         )
     else:
-        positions = "、".join(str(i) for i in src["completion_lines"])
+        lines = src["completion_lines"]
+        positions = (
+            f"{lines[0]} 至 {lines[-1]}"
+            if lines[-1] - lines[0] + 1 == len(lines)
+            else "、".join(str(i) for i in lines)
+        )
         event = f"第 {positions} 行有 {src['count']} 笔 GET /cart 返回 500。完成行不能单独确定故障服务。"
     return "\n".join(
         [
-            "## 这项失败记录能解释主诉的延迟吗",
+            "## " + title,
             "",
-            f"第 {note['turn']} 轮草稿在 `{note['field']}` 把 {note['reported_service']} 列为次要原因，又将其延迟贡献写为零。建议把失败现象和慢请求分开核对。",
+            f"第 {note['turn']} 轮草稿将第 {ordinal} 项根因列为次要原因，`{note['field']}` 又将其延迟贡献写为零。建议把失败现象和慢请求分开核对。",
             "",
             (
-                f"前端日志为第 {src['issued']} 个发出的请求、第 {src['returned']} 个返回的结果，第 {src['visible_from']} 轮起可见。"
-                f"本页显示 {src['shown']} 行，另有 {src['omitted']} 行未展示。{event}"
+                f"前端日志查询按发出顺序排第 {src['issued']}，按返回顺序排第 {src['returned']}，第 {src['visible_from']} 轮起可见。"
+                f"本页显示 {src['shown']} 行{omitted}。{event}"
             ),
             "",
             (
