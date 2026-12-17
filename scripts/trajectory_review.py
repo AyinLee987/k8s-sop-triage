@@ -48,6 +48,7 @@ def sources(src):
 
 
 _NOTE_HEADERS = {
+    "log_guide": ("按原调用和行号回看日志", "仅定位已留存的正文。每份记录单独编号，首屏为模拟阅读范围。"),
     "log_handoff": ("日志交接与展示范围","每行是一份本地调查。点记录名查看各次查询，不把不同页的日志相加。"),
     "frontend_clock": ("同页请求区间", "仅列举有完整首尾的下单与首页，未改写报告、评分或复核队列。"),
     "table_literals": ("表格参数中的字符串 null", "分开核对字段、标签和文本条件。空表单列，不算作首错。"),
@@ -105,7 +106,7 @@ def _route_conflict(raw, result):
 
 def _local_review(
     raw, trace, folder, source, groups, sample=None, sample_dir=None, *, tool_checks=False, query_arguments=False,
-    frontend_clock=False, log_handoff=False, cart_followup=False,
+    frontend_clock=False, log_handoff=False, cart_followup=False, log_guide=False,
 ):
     """Keep diagnostics outside the anonymous packet and the baseline decision."""
     from triage import latency_sensitivity, review_notes, route_review, wording
@@ -132,6 +133,10 @@ def _local_review(
         add("table_literals", table_literals.inspect(raw), table_literals.markdown)
 
     notes = review_notes.collect(raw, trace)
+    if log_guide:
+        from triage import log_guide as guide
+
+        add("log_guide", guide.inspect(raw), guide.markdown)
     if log_handoff:
         from triage import log_handoff as handoff
 
@@ -226,10 +231,12 @@ def _note_indexes(private, groups, *, query_arguments=False):
 
 def prepare(
     src, out, *, sample=None, sample_dir=None, tool_checks=False, query_arguments=False, review_queue=False,
-    frontend_clock=False, log_handoff=False, cart_followup=False,
+    frontend_clock=False, log_handoff=False, cart_followup=False, log_guide=False,
 ):
     if type(cart_followup) is not bool:
         raise TypeError("expected cart_followup flag")
+    if type(log_guide) is not bool:
+        raise TypeError("expected log_guide flag")
     if type(log_handoff) is not bool:
         raise TypeError("expected log_handoff flag")
     if type(frontend_clock) is not bool:
@@ -258,6 +265,7 @@ def prepare(
         kind: {} for kind in _NOTE_HEADERS
         if (kind not in ("tool_checks", "table_literals") or tool_checks)
         and (kind != "frontend_clock" or frontend_clock)
+        and (kind != "log_guide" or log_guide)
         and (kind != "log_handoff" or log_handoff)
         and (kind != "cart_decisions" or cart_followup)
     }
@@ -273,7 +281,7 @@ def prepare(
         conflict_digest = _local_review(
             raw, trace, folder, f.name, groups, sample, sample_dir,
             tool_checks=tool_checks, query_arguments=query_arguments, frontend_clock=frontend_clock,
-            log_handoff=log_handoff, cart_followup=cart_followup,
+            log_handoff=log_handoff, cart_followup=cart_followup, log_guide=log_guide,
         )
         if review_queue:
             entries.append({"source": f.name, "ticket": ticket, **queue.local_entry(raw)})
@@ -390,6 +398,7 @@ def main(argv=None):
     parser.add_argument("--tool-checks", action="store_true", help="include a private tool error checklist")
     parser.add_argument("--query-arguments", action="store_true", help="also review missing JSON quotes locally")
     parser.add_argument("--cart-followup", action="store_true", help="compare one cart log and Service check locally")
+    parser.add_argument("--log-guide", action="store_true", help="index selected log locations locally")
     parser.add_argument("--log-handoff", action="store_true", help="include verified log display counts locally")
     parser.add_argument("--frontend-clock", action="store_true", help="compare same-page HTTP requests locally")
     parser.add_argument("--review-queue", action="store_true", help="prioritize syntax and tool checks locally")
@@ -400,6 +409,8 @@ def main(argv=None):
         parser.error("--query-arguments requires --tool-checks")
     if args.cart_followup and args.batch:
         parser.error("--cart-followup is only used when preparing local notes")
+    if args.log_guide and args.batch:
+        parser.error("--log-guide is only used when preparing local notes")
     if args.log_handoff and args.batch:
         parser.error("--log-handoff is only used when preparing local notes")
     if args.frontend_clock and args.batch:
@@ -419,7 +430,7 @@ def main(argv=None):
             summary = prepare(
                 args.source, args.out, sample_dir=args.sample_dir,
                 tool_checks=args.tool_checks, query_arguments=args.query_arguments,
-                cart_followup=args.cart_followup,
+                cart_followup=args.cart_followup, log_guide=args.log_guide,
                 review_queue=args.review_queue, frontend_clock=args.frontend_clock, log_handoff=args.log_handoff,
             )
     except (ValueError, TypeError, OSError, RecursionError) as error:

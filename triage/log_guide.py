@@ -1,0 +1,112 @@
+"""Local navigation into the archived log calls of a completed investigation."""
+
+from __future__ import annotations
+
+from triage import log_bundle, retained_requests
+
+TAIL = 10
+CAP = 4096
+
+
+def _require(ok):
+    if not ok:
+        raise ValueError("invalid log guide")
+
+
+def _references(source, screen):
+    selected = set(screen.indexes)
+    _require(len(selected) == len(screen.indexes) <= 2 * TAIL and not selected & source.first)
+    first = source.first
+    used = set()
+    paired = set()
+    groups = []
+    for item in source.requests:
+        if not item.error:
+            continue
+        page = item.page
+        done = {(page, i) for i in item.done}
+        errors = {(page, i) for i in item.error}
+        extra = selected & (done | errors)
+        if not extra:
+            continue
+        _require(item.number not in paired)
+        proof = []
+        for positions in (done, errors):
+            if visible := positions & first:
+                proof.append(min(visible))
+            else:
+                _require(len(positions & extra) == 1)
+                proof.extend(positions & extra)
+        _require(not used & extra and set(proof) - first == extra)
+        used.update(extra)
+        paired.add(item.number)
+        groups.append(("pair", tuple(sorted(proof))))
+    # Unpaired rows are navigation only. Never classify a request by examining
+    # adjacency or the text of the reduced screen.
+    groups.extend(("line", (key,)) for key in sorted(selected - used))
+    return groups
+
+
+def locate(raw):
+    """Return a text-free local guide and a separate memory-only tuple for terminal lookup."""
+    try:
+        rows, bodies, requests = retained_requests.inspect(raw)
+        source = log_bundle.prepare(bodies, requests, TAIL, cap=CAP)
+        screen = log_bundle.choose(source, scope="all", schedule="sparse")
+        if not screen.indexes:
+            return None
+        _require(len(screen.extract(bodies).encode("utf8")) == screen.bytes <= CAP)
+        entries = []
+        pointers = []
+        for kind, coords in _references(source, screen):
+            page = coords[0][0]
+            _require(0 <= page < len(rows) and all(p == page and 0 <= i < rows[p]["shown"] for p, i in coords))
+            entries.append(
+                {
+                    "kind": kind,
+                    "call": rows[page]["call"],
+                    "visible_from": rows[page]["visible_from"],
+                    "lines": [i + 1 for _, i in coords],
+                    "first": [i + 1 for p, i in coords if (p, i) in source.first],
+                }
+            )
+            pointers.append(tuple(source.lines[p][i] for p, i in coords))
+        note = {
+            "version": 1,
+            "tail": TAIL,
+            "bytes": screen.bytes,
+            "extra": len(screen.indexes),
+            "entries": entries,
+        }
+        return note, tuple(pointers)
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError, OverflowError, RecursionError):
+        return None
+
+
+def inspect(raw):
+    result = locate(raw)
+    return result[0] if result is not None else None
+
+
+def markdown(note):
+    rows = [
+        "## 从原回包核对日志",
+        "",
+        (
+            f"假设各页先读末尾 {TAIL} 行，额外选出 {note['extra']} 行，含引用共 {note['bytes']:,} 字节。"
+            "原调用号和正文行号从 1 开始。每组只关联同一原页，单行不能证明请求配对。"
+        ),
+        "",
+        "| 条目 | 内容 | 原调用 | 可见轮次 | 正文行号 | 其中首屏已有 |",
+        "| ---: | --- | ---: | ---: | --- | --- |",
+    ]
+
+    def numbers(values):
+        return "、".join(map(str, values)) or "—"
+
+    for i, entry in enumerate(note["entries"], 1):
+        label = "同请求错误与 5xx" if entry["kind"] == "pair" else "单行"
+        rows.append(
+            f"| {i} | {label} | {entry['call']} | {entry['visible_from']} | {numbers(entry['lines'])} | {numbers(entry['first'])} |"
+        )
+    return "\n".join(rows) + "\n"
