@@ -136,7 +136,7 @@ def _local_review(
     if log_guide:
         from triage import log_guide as guide
 
-        add("log_guide", guide.inspect(raw), guide.markdown)
+        add("log_guide", guide.inspect(raw), lambda note: guide.instructions(note, folder.name))
     if log_handoff:
         from triage import log_handoff as handoff
 

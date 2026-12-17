@@ -110,3 +110,17 @@ def markdown(note):
             f"| {i} | {label} | {entry['call']} | {entry['visible_from']} | {numbers(entry['lines'])} | {numbers(entry['first'])} |"
         )
     return "\n".join(rows) + "\n"
+
+
+def instructions(note, ticket):
+    """Give local readers an example with an existing entry. No archive path in the command."""
+    if type(ticket) is not str or len(ticket) != 32 or any(c not in "0123456789abcdef" for c in ticket):
+        raise ValueError("invalid local log ticket")
+    return markdown(note) + (
+        "\n仅在本机交互终端查看。请先将 `$source` 设为原调查文件或目录，"
+        "`$review` 设为本次输出目录。以下命令打开条目 1，可替换成上表中的其他条目号。"
+        "终端滚屏可能保留原文。\n\n"
+        "~~~powershell\n"
+        f'python -B -I -S scripts/log_excerpt_view.py "$source" --batch "$review" --ticket {ticket} --entry 1\n'
+        "~~~\n"
+    )
