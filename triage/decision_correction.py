@@ -13,6 +13,7 @@ from triage import (
     dispatch_response,
     dispatch_review,
     field_evidence,
+    field_recheck,
     query_arguments,
     query_review,
     tool_coach,
@@ -67,6 +68,11 @@ class FieldCorrection(decision_observer.DecisionObserver):
         if self.latest and self.adopted and self.adopted["receipt"] == "awaiting":
             receipt, self.evidence = _receipt(history, self.adopted)
             self.adopted = {**self.adopted, "receipt": receipt}
+        if self.latest and self.adopted:
+            wire = dispatch_response._snapshot(message)[0]
+            note = field_recheck.review([*history, wire], source=self.adopted["issued"])
+            if note:
+                self.latest["recheck"] = note
 
     def _select(self, history, message, tools):
         super()._select(history, message, tools)

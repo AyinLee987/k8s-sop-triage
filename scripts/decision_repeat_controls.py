@@ -104,6 +104,16 @@ def _arm(ctx, group, later, omit, reverse, adopt):
     _require(control._score(group, "follow", records["follow"], adopt) == (adopt and early))
     current = fresh and control._score(later, "follow", records["late"], True)
     _verify_guard(env.guard, adopt, early)
+    if adopt:
+        note = env.guard.latest["recheck"]
+        state = "nonempty" if fresh else "repeat_text"
+        _require(
+            note["source"] == 4
+            and not note["pending"]
+            and note["last"] == [{"issued": 5, "turn": 3, "state": state}]
+        )
+    else:
+        _require("recheck" not in env.guard.latest)
     return _score(adopt, early, late, fresh, current, len(reads)), records
 
 
