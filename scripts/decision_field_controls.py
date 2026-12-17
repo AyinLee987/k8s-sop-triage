@@ -39,6 +39,10 @@ class _Profile(controls._Profile):
             if not self.enabled or note["turn"] != 2:
                 _require(holmes_io._same_json(note, decision_review.review(messages)))
             self.reviews.append(deepcopy(note))
+            expected = None
+            if self.enabled and note["turn"] == 3:
+                expected = {"scope": "caller_slices", "state": "complete", "rows": 1, "populated": 1}
+            _require(holmes_io._same_json(self.observer.evidence, expected))
             self.receipts.append(deepcopy(self.observer.adopted))
         return event
 

@@ -11,6 +11,7 @@ from ipaddress import ip_address
 
 from triage import (
     endpoint_dispatch,
+    endpoint_overlap,
     endpoint_query,
     endpoint_retry,
     endpoint_scope,
@@ -161,5 +162,48 @@ def addresses(request, reply):
         if sum(counts):
             _require(endpoint_retry._address_count(shape, rows) == sum(counts))
         return _summary("slices", [n > 0 for n in counts])
+    except _INVALID:
+        return {"state": "unverified"}
+
+
+def _named_ports(shape, row):
+    ports = row[shape.slice_key]
+    if ports is None or ports == []:
+        return False
+    _require(type(ports) is list)
+    known = set()
+    missing = False
+    for port in ports:
+        _require(type(port) is dict and port.keys() == {"name", "protocol", "port"})
+        name, protocol, number = port["name"], port["protocol"], port["port"]
+        if name is not None and name != "":
+            _require(type(name) is str and endpoint_overlap._DNS.fullmatch(name) and name not in known)
+            known.add(name)
+        _require(protocol is None or protocol in ("TCP", "UDP", "SCTP"))
+        _require(number is None or (type(number) is int and 1 <= number <= 65535))
+        missing |= not (name and protocol and number)
+    return not missing and len(endpoint_overlap._ports(shape, row, strict=True)) == len(ports)
+
+
+def caller_ports(request, reply):
+    """Count only the caller's projected slices with complete named port lists.
+
+    This is independent of readiness and of any separate Service read.
+    """
+    try:
+        params, data = _slices(request, reply)
+        shape, filtered, service, _, _ = endpoint_overlap._member_plan(params["jq_expr"])
+        _require(shape.port_service and not filtered and not endpoint_dispatch._misleading_ready(shape))
+        rows = endpoint_overlap._member_rows(params, data, shape, filtered, service)
+        selected = []
+        for row in rows:
+            members = row[shape.endpoint_key]
+            _require(
+                type(members) is list
+                and all(type(m) is dict and m.keys() == shape.endpoint_fields.keys() for m in members)
+            )
+            if row[service] == shape.port_service:
+                selected.append(_named_ports(shape, row))
+        return _summary("caller_slices", selected)
     except _INVALID:
         return {"state": "unverified"}

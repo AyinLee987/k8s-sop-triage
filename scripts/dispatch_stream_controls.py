@@ -129,12 +129,14 @@ def _arm(ctx, group, label, reverse, policy, *, decision_guard=False):
         summary = field_evidence.addresses(*records[label][:2])
         expected_ips = {"scope": "slices", "state": "complete", "rows": 2, "populated": 2}
         _require(summary == (expected_ips if adopt else {"state": "unverified"}))
+        _require(envelope.guard.evidence == (expected_ips if adopt else None))
     if decision_guard and label == "follow":
         # The fixture identifies an object before either arm is run. Neither
         # its row position nor a value in another row supplies its identity.
         target = "frontend" if group[0]["kind"] == "services" else "edge-a"
         pair = records[label][:2]
         page = field_evidence.table(*pair)
+        _require(envelope.guard.evidence == (page if adopt else None))
         obj = field_evidence.table(*pair, target=target)
         if adopt:
             _require(
@@ -168,6 +170,8 @@ def _arm(ctx, group, label, reverse, policy, *, decision_guard=False):
     )
     if decision_guard:
         received = bool(envelope.guard.adopted)
+        if not received:
+            _require(envelope.guard.evidence is None)
         counts.update(nonempty_receipts=int(received), nonempty_without_evidence=int(received and not success))
     return counts, records, envelope.history
 

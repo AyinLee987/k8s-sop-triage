@@ -12,10 +12,18 @@ from triage import (
     dispatch_budget,
     dispatch_response,
     dispatch_review,
+    field_evidence,
+    query_arguments,
     query_review,
     tool_coach,
     turn_replay,
 )
+
+_CHECK = {
+    "address_field": field_evidence.addresses,
+    "table_fields": field_evidence.table,
+    "caller_ports": field_evidence.caller_ports,
+}
 
 
 def _receipt(history, adoption):
@@ -24,17 +32,21 @@ def _receipt(history, adoption):
     for pos, req, reply in tool_coach._arrivals(history):
         if pos["turn"] != adoption["turn"] or pos["issued"] != adoption["issued"]:
             continue
+        if not query_arguments._plain(req, reply) or not query_arguments._unambiguous(req, reply):
+            return "unverified", None
         fn = req["function"]
         name = fn["name"]
         params = query_review._object(fn["arguments"])
         status, body = turn_replay.visible_body(params, reply, name)
         if status != "verified":
-            return "unverified"
+            return "unverified", None
         result = query_review._classify(query_review.TOOLS[name], params, query_review._object(body))
-        if result in ("empty", "nonempty"):
-            return result
-        return "unverified" if result == "unknown" else "diagnostic"
-    return "unverified"
+        if result == "nonempty":
+            return result, _CHECK[adoption["kind"]](req, reply)
+        if result == "empty":
+            return result, None
+        return ("unverified" if result == "unknown" else "diagnostic"), None
+    return "unverified", None
 
 
 class FieldCorrection(decision_observer.DecisionObserver):
@@ -43,6 +55,7 @@ class FieldCorrection(decision_observer.DecisionObserver):
     def __init__(self, messages, *, policy=None, **options):
         super().__init__(messages, **options)
         self.adopted = None
+        self.evidence = None
         self._allowed = (
             dispatch_budget.POLICIES[policy]
             if type(policy) is str and policy in ("fields", "caller")
@@ -52,7 +65,8 @@ class FieldCorrection(decision_observer.DecisionObserver):
     def _observe(self, history, message):
         super()._observe(history, message)
         if self.latest and self.adopted and self.adopted["receipt"] == "awaiting":
-            self.adopted = {**self.adopted, "receipt": _receipt(history, self.adopted)}
+            receipt, self.evidence = _receipt(history, self.adopted)
+            self.adopted = {**self.adopted, "receipt": receipt}
 
     def _select(self, history, message, tools):
         super()._select(history, message, tools)
