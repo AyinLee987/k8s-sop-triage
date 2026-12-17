@@ -144,6 +144,8 @@ def project(raw):
                     status: sum(g["count"] for g in page["groups"] if g["state"] == status)
                     for status in ("caller", "unpaired", "unrecognized")
                 }
+        if groups := cart_rpc_review._burst_groups(raw, trace, timing):
+            failure["burst_groups"] = groups
     result.update(
         state="separated",
         complaint={
@@ -204,6 +206,15 @@ def markdown(view):
         lines.append("同一请求有拒卡错误，是否对应摘要里唯一的失败下单仍需逐笔核对。")
     else:
         lines.append("监控摘要计入的 5xx 为零。这些 500 未直接计入该统计，是否发生在窗口外仍未确定。")
+        if groups := bad.get("burst_groups"):
+            lines += ["", f"仅核对报告所指的 {bad['count']} 笔失败，按同一页的请求编号配对。"]
+            lines.extend("- " + cart_rpc_review.description(group) for group in groups)
+            lines += [
+                "",
+                "这些记录最多能定位前端在哪次调用收到错误。要确认实际故障服务，还需核对路由和服务端入口。",
+            ]
+        elif bad["method"] == "GET":
+            lines.append("无法逐笔核对这批失败的调用。不能用整页的其他报错补证。")
         if p := bad.get("page_counts"):
             parts = [
                 f"{p[key]} 笔{label}"
@@ -215,7 +226,7 @@ def markdown(view):
                 if p[key]
             ]
             lines.append(
-                "另按本页全部购物车读取 500 核对，" + "，".join(parts) + "。仅凭完成行不能确定出错服务。"
+                "本页可核对的全部购物车读取 500 中，" + "，".join(parts) + "。整页统计不能替代逐笔核对。"
             )
     lines += [
         "",

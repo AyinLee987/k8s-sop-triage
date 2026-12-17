@@ -91,6 +91,25 @@ def inspect(record, trace):
     return {"version": 1, "pages": pages} if pages else None
 
 
+def _burst_groups(record, trace, timing):
+    """Recover exactly the completions cited in a local, timed GET /cart failure."""
+    from triage import failure_timing
+
+    if (timing["method"], timing["path"], timing["kind"]) != ("GET", "/cart", "http_500_burst"):
+        return None
+    fact = {**timing["failed"], "kind": timing["kind"], "path": timing["path"]}
+    selection = failure_timing._selection(record, trace["events"], fact)
+    if selection is None or selection.method != "GET":
+        return None
+    for _, _, _, _, observations in visible_failures._observed_pages(
+        record, trace, require_archive=True, burst=selection
+    ):
+        groups = _groups(observations)
+        if sum(row["count"] for row in groups) == fact["count"]:
+            return groups
+    return None
+
+
 def summary(page):
     count = sum(item["count"] for item in page["groups"])
     scope = f"另有 {page['omitted']} 行未展示。" if page["omitted"] else ""

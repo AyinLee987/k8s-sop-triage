@@ -158,7 +158,22 @@ def current_page(body, params):
     return _observations(page, facts, conflicts)
 
 
-def _observed_pages(record, trace, *, require_archive=False):
+def _members(page, facts, identities, burst):
+    # Verify every selected completion at the original source. Never fill a gap
+    # from another page, even if it repeats the exact same request.
+    selected = {}
+    for req, stamp in burst.members.items():
+        if (
+            _DONE not in page.get(req, {})
+            or identities[req][0] != burst.target
+            or _ns(facts[req, _DONE].get("timestamp")) != stamp
+        ):
+            return {}
+        selected[req] = page[req]
+    return selected
+
+
+def _observed_pages(record, trace, *, require_archive=False, burst=None):
     """Keep request identity and raw errors local. Only cite facts visible together on a page."""
     if not isinstance(trace, dict) or trace.get("state") not in ("review", "no_flags"):
         return
@@ -195,7 +210,13 @@ def _observed_pages(record, trace, *, require_archive=False):
         pages.append((event["visible_from"], call, (shown, omitted), page))
 
     for visible, call, (shown, omitted), page in sorted(pages):
+        if burst is not None:
+            if (call, visible) != (burst.fact["call"], burst.fact["visible_from"]):
+                continue
+            page = _members(page, facts, identities, burst)
         observations = _observations(page, facts, conflicts)
+        if burst is not None and len(observations) != len(burst.members):
+            continue
         if observations:
             yield visible, call, shown, omitted, observations
 
