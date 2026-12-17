@@ -51,7 +51,7 @@ _NOTE_HEADERS = {
     "log_guide": ("按原调用和行号回看日志", "仅定位已留存的正文。每份记录单独编号，首屏为模拟阅读范围。"),
     "log_handoff": ("日志交接与展示范围","每行是一份本地调查。点记录名查看各次查询，不把不同页的日志相加。"),
     "frontend_clock": ("同页请求区间", "仅列举有完整首尾的下单与首页，未改写报告、评分或复核队列。"),
-    "endpoint_groups": ("按目标核对 EndpointSlice 查询", "同一调查内合并筛选范围、目标字段和可用回包相同的错误。"),
+    "endpoint_groups": ("按目标核对 EndpointSlice 查询", "逐项核对原查询的地址、端口号、名称与协议。同一份回包只列一次。"),
     "table_literals": ("表格参数中的字符串 null", "分开核对字段、标签和文本条件。空表单列，不算作首错。"),
     "tool_checks": ("工具错误与补查清单", "每份回包按调查内编号列一次。仅建议核验下一步，不执行查询或改写结论。"),
     "endpoint_edits": ("EndpointSlice 的下一步查询建议", "仅在本地副本中预览。未执行历史请求或候选查询，未改动原始回包。"),
@@ -132,9 +132,7 @@ def _local_review(
             matches = bool(checklist["rows"] or checklist.get("query_arguments", {}).get("rows"))
             add("tool_checks", checklist, tool_checklist.markdown, summarize=matches)
         if any(row["code"] in ("jq_index", "jq_iterate") for row in checklist["rows"]):
-            grouped = endpoint_groups.inspect(raw)
-            if grouped["groups"]:
-                add("endpoint_groups", grouped, endpoint_groups.markdown)
+            add("endpoint_groups", endpoint_groups.local_review(raw, checklist), endpoint_groups.markdown)
         add("table_literals", table_literals.inspect(raw), table_literals.markdown)
 
     notes = review_notes.collect(raw, trace)

@@ -42,7 +42,11 @@ def test_grouped_notes_are_optional_and_local(tmp_path, monkeypatch):
     assert f"[trace.json]({ticket.hex}/review.md)" in doc
     assert doc.count("回包 #3") == 1 and "**#1、#2**" in doc and "仍缺地址" in doc
     grouped = load(local / ticket.hex / "endpoint_groups.json")
-    assert grouped == endpoint_groups.inspect(raw)
+    requested = grouped["requested"]
+    assert {k: v for k, v in grouped.items() if k != "requested"} == endpoint_groups.inspect(raw)
+    assert requested == endpoint_groups.inspect(raw, detailed=True)["groups"]
+    assert [r["targets"] for r in requested] == [["addresses", "port_record"], ["addresses", "port_number"]]
+    assert "原始端口对象" in doc and "端口号" in doc
     report = (local / ticket.hex / "review.md").read_text(encoding="utf8")
     assert report.count(endpoint_groups.markdown(grouped)) == 1
     for marker in (PRIVATE, SECRET, "jq_expr", "tool_call_id", "boutique", ".items", "8080", "Cannot iterate"):
@@ -82,3 +86,23 @@ def test_tied_first_complete_prior_pages_are_only_a_reading_direction():
     assert "未核实到地址和端口" in endpoint_groups.markdown(
         endpoint_groups.inspect(_raw([query(BOTH, err=BAD_IP)]))
     )
+
+
+def test_requested_attributes_replace_broad_completion_language_in_local_summary(tmp_path):
+    from test_endpoint_port_fields import need, page
+    from test_endpoint_query import REQUIRED
+
+    raw = _raw([query(REQUIRED, err=ITERATE), query(need("{protocol}"), err=ITERATE)], [page(".port", [8080])])
+    src, out = save(tmp_path / "trace.json", raw), tmp_path / "batch"
+    review.prepare(src, out, tool_checks=True)
+    local = out / "local"
+    (ticket,) = load(local / "index.json")
+    saved = load(local / ticket / "endpoint_groups.json")
+    (broad,) = saved["groups"]
+    assert broad["first_full"] == [3]
+    assert [g["first_full"] for g in saved["requested"]] == [[3], []]
+    doc = (local / "endpoint_groups.md").read_text(encoding="utf8")
+    assert "未核实到传输协议" in doc and doc.count("先看 #3") == 1
+    assert "可对照 **#1**" in doc and "可对照 **#1、#2**" not in doc
+    coarse = (local / "tool_checks.md").read_text(encoding="utf8")
+    assert "只核对数字端口" in coarse and "所需字段已出现" not in coarse

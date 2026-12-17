@@ -143,12 +143,27 @@ _TIMING = {
 }
 
 
+def local_review(raw, checklist):
+    """Include both denominators locally, using a single frozen list of source errors."""
+    if checklist["state"] != "ready":
+        return None
+    try:
+        broad, requested = (_groups(raw, checklist["rows"], detailed=mode) for mode in (False, True))
+        _require(broad and requested)
+        calls = [sorted(e["call"] for g in groups for e in g["errors"]) for groups in (broad, requested)]
+        _require(calls[0] == calls[1] and len(set(calls[0])) == len(calls[0]))
+        return {"state": "ready", "groups": broad, "requested": requested}
+    except _INVALID:
+        return None
+
+
 def _numbers(numbers):
     return "、".join(f"#{n}" for n in numbers)
 
 
 def _names(fields):
-    return "和".join(_FIELDS[f] for f in fields)
+    names = [_FIELDS[f] for f in fields]
+    return "、".join(names[:-1]) + "和" + names[-1] if len(names) > 1 else names[0]
 
 
 def _next(group):
@@ -172,7 +187,16 @@ def markdown(view):
         "先看同一页是否有所需字段，再核对目标对象和时间。旧回包不能证明当前状态，字段齐全也不能证明流量到达。",
         "",
     ]
-    for group in view["groups"]:
+    pages = {}
+    groups = view.get("requested", view["groups"])
+    if "requested" in view:
+        lines.extend(
+            [
+                f"按地址和数字端口合计 {len(view['groups'])} 组。按原查询所取的具体字段核对如下，共 {len(groups)} 组。",
+                "",
+            ]
+        )
+    for group in groups:
         errors = group["errors"]
         calls = _numbers(e["call"] for e in errors)
         lines.append(f"- **{calls}**　核对{_names(group['targets'])}。{_next(group)}")
@@ -184,6 +208,21 @@ def markdown(view):
             + "。"
         )
         for page in group["pages"]:
+            pages.setdefault(page["call"], []).append((calls, page))
+    if pages:
+        lines.extend(["", "**可对照的回包**", ""])
+    for matches in sorted(
+        pages.values(),
+        key=lambda entries: (entries[0][1]["visible_from"], entries[0][1]["turn"], entries[0][1]["call"]),
+    ):
+        _, first = matches[0]
+        references = _numbers(t["error"] for _, page in matches for t in page["timing"])
+        ready = "ready 别名不能证明已筛选就绪端点。" if any(p["ready_label"] for _, p in matches) else ""
+        lines.append(
+            f"- 回包 #{first['call']} 第 {first['turn']} 轮发出、第 {first['visible_from']} 轮可见。"
+            + f"可对照 **{references}**。{ready}"
+        )
+        for calls, page in matches:
             relation = []
             for kind, text in _TIMING.items():
                 linked = [entry["error"] for entry in page["timing"] if entry["relation"] == kind]
@@ -194,10 +233,7 @@ def markdown(view):
                         else f"在 {_numbers(linked)} 的报错{text}"
                     )
             missing = "，缺" + _names(page["missing"]) if page["missing"] else ""
-            ready = "ready 别名不能证明已筛选就绪端点。" if page["ready_label"] else ""
             lines.append(
-                f"  - 回包 #{page['call']} 第 {page['turn']} 轮发出、第 {page['visible_from']} 轮可见。"
-                + "。".join(relation)
-                + f"。有{_names(page['fields'])}{missing}。{ready}"
+                f"  - 对照 {calls}，有{_names(page['fields'])}{missing}。" + "。".join(relation) + "。"
             )
     return "\n".join(lines) + "\n"

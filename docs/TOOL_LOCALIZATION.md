@@ -201,3 +201,9 @@ Get-Content -Encoding utf8 private-endpoints/local/endpoint_groups.md
 python -B -I -S scripts/endpoint_groups_review.py --port-fields --out endpoint-fields.json
 python -m pytest -q tests/test_endpoint_port_fields.py
 ~~~
+
+### 复核时先打开哪个文件
+
+打开 `local/endpoint_groups.md`。每份调查的开头同时给出两种分组数量，随后按具体字段列出可用和仍缺的证据。每份已核实的回包只列一次，下面按原查询分别解释能证明什么及当时是否可见。若一条查询只需要端口号、另一条还要传输协议，而返回只有数字，前者会给出回看编号，后者仍提示未核实到协议。
+
+同目录各调查的 `endpoint_groups.json` 中，`requested` 为细分清单，`groups` 保留原先按地址和数字端口核对的结果。`tool_checks.md` 继续展示原修正思路与后续补查统计，其中有端口仅指数字端口。这些内容都只进入本机复核文件。

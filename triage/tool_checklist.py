@@ -158,7 +158,9 @@ def _advice(row):
     if row["action"] == "verify":
         if row["code"] == "log_unquoted":
             return "补查参数匹配。核对目标请求、时间和日志正文，同样参数可能返回另一条记录。"
-        match = "修正稿匹配" if row["status"] == "exact" else "查询不同，所需字段已出现"
+        match = "修正稿匹配" if row["status"] == "exact" else "查询不同，基础字段已出现"
+        if "ports" in row["targets"]:
+            return match + "。此处只核对数字端口，不能证明流量实际到达。端口名、协议和原始对象须按原查询分别核实。"
         return match + "。核对切片、目标对象与就绪标记，字段存在不能证明流量实际到达。"
     if row["code"] == "log_unquoted":
         return f"仅给 {row['field']} 的值补双引号。保留其余条件，再核对查询范围。"
@@ -204,7 +206,10 @@ def _checklist(view):
         title = f"第 {row['turn']} 轮 #{row['call']} {_NAMES[row['code']]}，第 {row['visible_from']} 轮可见。"
         lines.append(f"- **{_ACTIONS[row['action']]}**　{title}{_advice(row)}")
         if row["status"] == "unseen":
-            lines.append("  - 没有核实到后续目标证据。")
+            if "ports" in row.get("targets", []):
+                lines.append("  - 后续未核实到所列基础字段。端口按数字核对，协议和名称另查。")
+            else:
+                lines.append("  - 没有核实到后续目标证据。")
         if row.get("possible_sources"):
             lines.append("  - 多处遍历都可能触发该报错，不能确定首先出错的字段。")
     if view["reply_links"]:
