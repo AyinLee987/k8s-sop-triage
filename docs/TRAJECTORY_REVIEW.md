@@ -54,9 +54,13 @@ python -B -I -S scripts/trajectory_review.py results/holmes_batch/v4-learn-S0 --
 
 `local/queue.json` 的 `hints[].next` 保存[对应动作和相关请求的位置](TOOL_REVIEW_CARD.md#本地复核清单)。未能核实的提示没有这个字段。新增内容不参与优先级、预算模拟或匿名复核。
 
+**事后对照**单独列出后来发生的事。比如调用 37、40、41 都能与后续调用 43 对照。调用 43 有端口、缺地址，因此在清单中只列一次，保留三个原调用号。相同编号在不同调查中独立计数。同类报错复发另列，能发现改过查询参数后仍遇到的同类问题。
+
+程序读取 `hints[].after`，按 `links[].call` 对单份调查内的后续调用去重。匹配修正参数、回包是否有数据、目标字段是否齐全分别核对。若 `evidence_state` 为 `unavailable`，本次跳过后续核验。若为 `unsupported`，则暂不支持目标字段核验。查看[对照方法与已知限制](TOOL_REVIEW_CARD.md#报错之后实际发生了什么)。事后数据只能用于复盘，不能放入当时的提示。
+
 已参加提示实验的记录沿用各自实验核验。原报告弃权时，工具记录只能支持局部复查。格式草稿优先并不改变弃权状态。清单不依赖文件名、历史成绩或关键词命中来决定优先级，也不会更改历史回答、发出请求或判定某份回答已纠正。
 
-`python -m pytest -q tests/test_review_queue.py tests/test_review_queue_cli.py tests/test_review_queue_context.py` 只使用合成输入。
+`python -m pytest -q tests/test_review_queue.py tests/test_review_queue_cli.py tests/test_review_queue_context.py tests/test_review_queue_outcomes.py` 只使用合成输入。
 
 ### 同样的复核量能覆盖几份未通过记录
 

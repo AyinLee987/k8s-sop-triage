@@ -25,6 +25,8 @@ def _local(raw):
     for h in old["hints"]:
         assert ("next" in h) == h["confirmed"]
         h.pop("next", None)
+        assert ("after" in h) == h["confirmed"]
+        h.pop("after", None)
     assert old == queue.freeze(raw)
     note = queue.markdown(queue.build([dict(row, source="FL01-r1.json", ticket="0" * 32)]))
     assert note.count("当时下一步") == sum(h["confirmed"] for h in row["hints"])

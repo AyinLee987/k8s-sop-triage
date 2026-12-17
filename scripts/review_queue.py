@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from scripts import tool_coach_replay
+from scripts import review_outcomes, tool_coach_replay
 from triage import (
     coach_feedback,
     diagnosis_draft,
@@ -173,6 +173,7 @@ def local_entry(raw):
         if hint.get("filter_warning") and context["route"] == "review_preview":
             context = {**context, "route": "check_log_filter"}
         hint["next"] = context
+    review_outcomes.attach(raw, row["hints"])
     return row
 
 
@@ -199,6 +200,8 @@ def markdown(queue):
     contexts = (h["next"] for r in queue["rows"] for h in r["hints"] if "next" in h)
     if actions := tool_retry_context.overview(contexts):
         lines.append(f"按提示首次可见时统计，{actions}。同一份记录可能有多项。")
+    if overview := review_outcomes.overview(queue["rows"]):
+        lines.append(overview)
     previous = None
     for row in queue["rows"]:
         group = row["group"]
@@ -235,4 +238,5 @@ def markdown(queue):
             )
             if context := hint.get("next"):
                 lines.append("  - 当时下一步　" + tool_retry_context.describe(context))
+        lines.extend(review_outcomes.notes(row["hints"]))
     return "\n".join(lines) + "\n"
