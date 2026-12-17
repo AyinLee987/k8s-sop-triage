@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass, field
 
 from triage.budget import Budget, BudgetExceeded
+from triage.config_activity import clocks
 
 MAX_CHARS = 6000
 
@@ -138,9 +139,12 @@ def summarize_service(svc: dict) -> dict:
 def summarize_configmap(cm: dict) -> dict:
     data = cm.get("data") or {}
     meta = cm.get("metadata", {})
-    times = [f.get("time") for f in meta.get("managedFields", []) or [] if f.get("time")]
-    return {"name": meta.get("name"),
-            "last_updated": max(times) if times else meta.get("creationTimestamp"),
+    last, prefix = clocks(meta)
+    clipped = [k for k, value in data.items() if len(value) > 2000]
+    return {"name": meta.get("name"), "namespace": meta.get("namespace"),
+            "last_updated": last,
+            **({"key_prefix_activity": prefix} if prefix and "KEY_PREFIX" in data and "KEY_PREFIX" not in clipped else {}),
+            **({"clipped_keys": clipped} if clipped else {}),
             "data": {k: (v if len(v) <= 2000 else v[:2000] + "…") for k, v in data.items()}}
 
 
@@ -266,7 +270,7 @@ class ReadOnlyTools:
     def get_configmap(self, name: str, namespace: str | None = None) -> dict:
         ns = namespace or self.namespace
         return self._call("get_configmap", {"name": name, "namespace": ns},
-                          lambda t: self._get_json(["configmap", name], ns, t, summarize_configmap))
+                          lambda t: self._configmap(name, ns, t))
 
     def dispatch(self, name: str, args: dict) -> dict:
         allowed = {spec["function"]["name"] for spec in TOOL_SPECS}
@@ -309,6 +313,21 @@ class ReadOnlyTools:
     def _get_json(self, args, ns, timeout, summarize):
         data, err = self._run_json(["get", *args], ns, timeout)
         return err or summarize(data)
+
+    def _configmap(self, name: str, ns: str, timeout: float) -> dict:
+        args = ["get", "configmap", name]
+        if name == "app-config":
+            args.append("--show-managed-fields")
+        cm, err = self._run_json(args, ns, timeout)
+        if err:
+            return err
+        meta = cm.get("metadata") if isinstance(cm, dict) else None
+        data = cm.get("data", {}) if isinstance(cm, dict) else None
+        if (not isinstance(meta, dict) or meta.get("name") != name or meta.get("namespace") != ns
+                or cm.get("kind") != "ConfigMap" or cm.get("apiVersion", "v1") != "v1"
+                or not isinstance(data, dict) or not all(isinstance(v, str) for v in data.values())):
+            return {"error": "bad_output", "message": "Invalid ConfigMap response for the requested object"}
+        return summarize_configmap(cm)
 
     def _overview(self, ns: str, timeout: float) -> dict:
         data, err = self._run_json(["get", "deployments,statefulsets,pods,services"], ns, timeout)
@@ -398,8 +417,17 @@ TOOL_SPECS = [
         {"pod": {"type": "string"}, "previous": {"type": "boolean"}, "tail": {"type": "integer"}, **_NS}, ["pod"]),
     _fn("get_events", "列出命名空间最近的事件，可按对象名前缀过滤。", {"object_name": {"type": "string"}, **_NS}, []),
     _fn("get_service", "查看 Service 的 selector、端口和当前就绪的 endpoints。", {"name": {"type": "string"}, **_NS}, ["name"]),
-    _fn("get_configmap", "查看 ConfigMap 的内容和最后修改时间（例如 app-config、redis-config）。看不到 Secret。", {"name": {"type": "string"}, **_NS}, ["name"]),
+    _fn("get_configmap", "查看 ConfigMap 的内容。app-config 可提供字段管理时间，不能据此确认某键的实改时间或进程加载值。看不到 Secret。", {"name": {"type": "string"}, **_NS}, ["name"]),
 ]
 
-__all__ = ["ReadOnlyTools", "TOOL_SPECS", "Trace", "BudgetExceeded", "summarize_pod", "summarize_workload",
-           "summarize_events", "summarize_service", "summarize_configmap"]
+__all__ = [
+    "TOOL_SPECS",
+    "BudgetExceeded",
+    "ReadOnlyTools",
+    "Trace",
+    "summarize_configmap",
+    "summarize_events",
+    "summarize_pod",
+    "summarize_service",
+    "summarize_workload",
+]

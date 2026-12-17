@@ -124,3 +124,14 @@ API 的就绪检查依赖 Redis。一次 503 既可能出现在下游故障时�
 | 每条流程的工具调用总数 | 120 | 120 |
 
 代码 SOP 的直接结论还需给出同一目标、同一类别和独立的配置原值证据。没有核验其余自由文本的语义。保留原先由模型提出继续调查的路线。这里衡量 J2 慢处理分支的判断，未测真实模型的回答概率。运行 `python -B -I -S tests/sop_worker_cause_replay.py`。另见[输入与错误结论的反例](../tests/test_sop_worker_cause.py)。
+
+## ConfigMap 的时钟从哪里来
+
+本地 `kubectl get --help` 显示默认不输出字段管理记录。读取 `app-config` 时在同一次只读请求中加 `--show-managed-fields`。工具核对资源类型、名称、命名空间和数据形状，只输出小型摘要，标记超过长度上限的键。没有管理时间时，`last_updated` 留空，创建时间不能代替它。
+
+根据 [Kubernetes ManagedFieldsEntry 的定义](https://github.com/kubernetes/apimachinery/blob/master/pkg/apis/meta/v1/types.go#L1314-L1320)，一次管理记录可能涉及多个字段。这里把两种时间分开。
+
+- `last_updated` 是可解析的管理记录中最晚的活动时间，仅表示对象层线索。
+- `key_prefix_activity` 要求仅有一条管理记录涉及 `data.KEY_PREFIX`，该记录只管理这一个键，操作为 Update，时间晚于创建时间。省略管理信息、混合字段、来源有歧义、键值被截短或时间不可信时，省去这项提示。其它记录的最新时间不能替代它。
+
+活动时间无法单独证明该键的值在那一刻改变，也无法直接说明某个进程加载了什么值。[时钟提取](../triage/config_activity.py)使用带时区的纳秒时间比较。[离线用例](../tests/test_sop_config_activity.py)检查本次读取的对象、字段、时区、重复请求和故意混入的无关更新。

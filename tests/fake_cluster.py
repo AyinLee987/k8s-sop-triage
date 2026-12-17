@@ -47,7 +47,7 @@ def _redis_container():
 
 
 def _pod(name, app, owner, ready=True, restarts=0, waiting=None, last=None, exit_code=None, created=T0):
-    state = {"waiting": {"reason": waiting, "message": f"{waiting} details"}} if waiting else {"running": {"startedAt": T0}}
+    state = {"waiting": {"reason": waiting, "message": f"{waiting} details"}} if waiting else {"running": {"startedAt": created}}
     cs = {"name": app, "ready": ready, "restartCount": restarts, "state": state, "lastState": {}}
     if last:
         cs["lastState"] = {"terminated": {"reason": last, "exitCode": exit_code if exit_code is not None else 1}}
@@ -56,9 +56,17 @@ def _pod(name, app, owner, ready=True, restarts=0, waiting=None, last=None, exit
             "spec": {"nodeName": "kind-control-plane"}, "status": {"phase": "Running", "containerStatuses": [cs]}}
 
 
-REDIS_CONF = "\n".join(["bind 0.0.0.0", "protected-mode yes", "port 6379", "dir /data", "appendonly yes",
-                        "appendfsync everysec", 'save ""', "maxmemory 192mb", "maxmemory-policy noeviction",
-                        "include /etc/redis-auth/redis-auth.conf"]) + "\n"
+REDIS_CONF = """bind 0.0.0.0
+protected-mode yes
+port 6379
+dir /data
+appendonly yes
+appendfsync everysec
+save ""
+maxmemory 192mb
+maxmemory-policy noeviction
+include /etc/redis-auth/redis-auth.conf
+"""
 WORKER_OK_LOGS = ['{"event":"started","consumer":"worker-1"}', '{"event":"committed","event_id":"e1"}', '{"event":"acked","event_id":"e1"}']
 API_OK_LOGS = ["INFO:     Started server process", "INFO:     Application startup complete."]
 
@@ -298,9 +306,13 @@ class FakeCluster:
         if what in ("configmap", "configmaps", "cm") and name:
             if name not in self.configmaps:
                 return self._notfound("configmaps", name)
-            return self._json({"metadata": {"name": name, "creationTimestamp": "2026-10-01T00:00:00Z",
-                                            "managedFields": [{"manager": "kubectl", "time": self.configmap_updated[name]}]},
-                               "data": self.configmaps[name]})
+            meta = {"name": name, "namespace": ns, "creationTimestamp": "2026-10-01T00:00:00Z"}
+            if "--show-managed-fields" in a:
+                key = "KEY_PREFIX" if self.state == "config_drift" else next(iter(self.configmaps[name]), "unused")
+                meta["managedFields"] = [{"manager": "kubectl", "time": self.configmap_updated[name],
+                                          "operation": "Update", "apiVersion": "v1", "fieldsType": "FieldsV1",
+                                          "fieldsV1": {"f:data": {"f:" + key: {}}}}]
+            return self._json({"apiVersion": "v1", "kind": "ConfigMap", "metadata": meta, "data": self.configmaps[name]})
         if what == "events":
             return self._json({"items": self.events})
         if what in ("service", "services", "svc") and name:
@@ -310,7 +322,7 @@ class FakeCluster:
         if what == "endpointslices":
             svc = next(n for n in self.services if f"kubernetes.io/service-name={n}" in a)
             selector = self._service_obj(svc)["spec"]["selector"]
-            eps = [{"addresses": ["10.0.0.%d" % i], "conditions": {"ready": bool(p["status"]["containerStatuses"][0]["ready"])},
+            eps = [{"addresses": [f"10.0.0.{i}"], "conditions": {"ready": bool(p["status"]["containerStatuses"][0]["ready"])},
                     "targetRef": {"name": n}}
                    for i, (n, p) in enumerate(sorted(self.pods.items()), 1)
                    if all(p["metadata"]["labels"].get(k) == v for k, v in selector.items())]
