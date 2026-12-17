@@ -68,6 +68,38 @@ def _bound(pod, event):
     )
 
 
+def current_container(pod, app, *, event=None):
+    """Bind a client log or probe warning to a single running container."""
+    containers = pod.get("containers")
+    if (
+        pod.get("app") != app
+        or pod.get("phase") != "Running"
+        or not isinstance(containers, list)
+        or len(containers) != 1
+        or not isinstance(containers[0], dict)
+        or containers[0].get("name") != app
+        or containers[0].get("waiting_reason")
+        or type(containers[0].get("ready")) is not bool
+        or pod.get("ready") is not containers[0]["ready"]
+        or type(containers[0].get("restarts")) is not int
+        or containers[0]["restarts"] < 0
+    ):
+        return False
+    container = containers[0]
+    if "running_since" not in container:
+        # Short overviews omit start times. Without a clock a warning
+        # cannot be placed relative to this process.
+        return event is None and container["restarts"] == 0
+    started = timestamp_ns(container["running_since"])
+    created = timestamp_ns(pod.get("created"))
+    if started is None or created is None or started < created:
+        return False
+    if event is None:
+        return True
+    stamp = timestamp_ns(event.get("time"))
+    return stamp is not None and started <= stamp
+
+
 def readiness_auth(event):
     return (
         event.get("type") == "Warning"
@@ -100,8 +132,14 @@ def select(receipt, pods, workload, namespace):
         choices = [p for p in pods if row.get("object") == "Pod/" + str(p.get("name"))]
         if len(choices) != 1 or not _bound(choices[0], row):
             continue
-        if _AUTH_MARKER.search(row["message"]) and not readiness_auth(row):
-            continue
+        if _AUTH_MARKER.search(row["message"]):
+            pod = choices[0]
+            if (
+                not readiness_auth(row)
+                or pod.get("ready") is not False
+                or not current_container(pod, "redis", event=row)
+            ):
+                continue
         kept.append(row)
     return {**receipt, "events": kept}
 

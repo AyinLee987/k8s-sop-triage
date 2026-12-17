@@ -5,7 +5,6 @@ from __future__ import annotations
 from triage import holmes_io, redis_events, redis_source
 from triage.agents import sop_steps
 from triage.agents.base import AgentResult
-from triage.log_time import timestamp_ns
 from triage.schema import Diagnosis
 
 _CLIENT = {"Deployment/api": "redis_unavailable", "Deployment/worker": "redis_retry"}
@@ -32,31 +31,6 @@ def _failure(line, expected):
         return False
 
 
-def _current(pod, app, *, event=None):
-    containers = pod.get("containers")
-    if (
-        pod.get("app") != app
-        or pod.get("phase") != "Running"
-        or not isinstance(containers, list)
-        or len(containers) != 1
-        or containers[0].get("name") != app
-        or containers[0].get("waiting_reason")
-        or type(containers[0].get("ready")) is not bool
-        or pod.get("ready") is not containers[0]["ready"]
-        or type(containers[0].get("restarts")) is not int
-        or containers[0]["restarts"] < 0
-    ):
-        return False
-    container = containers[0]
-    if "running_since" not in container:
-        return container["restarts"] == 0
-    started = timestamp_ns(container["running_since"])
-    created = timestamp_ns(pod.get("created"))
-    if started is None or created is None or started < created:
-        return False
-    return event is None or started <= timestamp_ns(event.get("time"))
-
-
 def client(pods, name, app):
     candidates = [p for p in pods if p.get("name") == name]
     if len(candidates) != 1:
@@ -66,7 +40,7 @@ def client(pods, name, app):
         sop_steps.owner_workload(pod) == ("Deployment", app)
         and isinstance(name, str)
         and name.startswith(pod["owner"].split("/", 1)[1] + "-")
-        and _current(pod, app)
+        and redis_events.current_container(pod, app)
     )
 
 
@@ -104,13 +78,8 @@ def dependency(view, namespace):
         return None
     pods = view["pods"]
     events = redis_events.select(view["events"], pods, view["workload"], namespace)
-    unready = {
-        "Pod/" + p["name"]: p for p in pods if isinstance(p.get("name"), str) and p.get("ready") is False
-    }
-    for row in events.get("events", []):
-        pod = unready.get(row["object"])
-        if pod and redis_events.readiness_auth(row) and _current(pod, "redis", event=row):
-            return "probe"
+    if any(redis_events.readiness_auth(row) for row in events.get("events", [])):
+        return "probe"
     return None
 
 
