@@ -220,6 +220,13 @@ def _observe(messages, service, drafts, since_turn):
         "unverified": [side for side in _SIDES if side in unverified],
         "pending": [side for side in _SIDES if any(issued[cid] == side for cid in waiting)],
     }
+    if summary["need"] == "review_partial":
+        summary["ready_ports"] = {
+            "members": ref["ready_addressed"],
+            "matched": ref["target_ready"],
+            "different": ref["target_other"],
+            "unresolved": ref["target_unresolved"],
+        }
     if since_turn is not None:
         old = {issued[cid] for cid in earlier}
         current = {issued[cid] for cid in issued.keys() - earlier}

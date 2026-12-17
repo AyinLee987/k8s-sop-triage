@@ -19,6 +19,8 @@ _LABELS = {
     "service": "缺 Service 映射",
     "slice": "缺切片端口",
     "both": "两侧都缺",
+    "review_partial": "部分就绪成员的切片端口无法核实",
+    "conflict": "就绪切片的端口核对结果相互冲突",
     "review_members": "核对成员地址和就绪状态",
     "review_difference": "核对切片与清单差异",
     "review_mapping": "核对 Service 映射差异或冲突",

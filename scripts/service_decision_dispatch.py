@@ -130,7 +130,12 @@ def _outcome(state):
         return "service_port_difference"
     if state["need"] == "review_difference":
         return "slice_port_difference"
-    if state["selector"] == "matches" and state["mapping"] == "verified" and state["target_ready"]:
+    if (
+        state["need"] == "matched"
+        and state["selector"] == "matches"
+        and state["mapping"] == "verified"
+        and state["target_ready"]
+    ):
         return "matched"
     return "review"
 

@@ -36,7 +36,13 @@ def _need(mapping, reference):
         return "review_mapping"
     if not reference["ready_addressed"]:
         return "review_members"
-    if not reference["target_ready"] and reference["target_other"]:
+    # A comparison describes this page's explicitly ready, addressed members.
+    # Never let a single known tuple erase unresolved members on another slice.
+    if reference["target_ready"] and reference["target_other"]:
+        return "conflict"
+    if reference["target_unresolved"] and (reference["target_ready"] or reference["target_other"]):
+        return "review_partial"
+    if reference["target_other"]:
         return "review_difference"
     if mapping == "verified":
         return "matched" if reference["target_ready"] else "slice"

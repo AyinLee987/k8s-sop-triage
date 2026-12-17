@@ -28,6 +28,7 @@ _NEED = {
     "both": "需要核对 Service 与 EndpointSlice",
     "slice": "仍需核对 EndpointSlice",
     "service": "仍需核对 Service",
+    "review_partial": "部分就绪成员的切片端口无法核实",
     "review_members": "缺少带地址且明确就绪的成员",
     "review_difference": "就绪切片端口与清单有差异",
     "review_mapping": "先复核 Service 的端口配置",
@@ -72,6 +73,8 @@ def _observation(history, name, numbers, queries):
         return None
     info = plan.summary
     state = {k: info[k] for k in ("need", "selector", "mapping", "target_ready")}
+    if "ready_ports" in info:
+        state["ready_ports"] = info["ready_ports"]
     selected = set()
     for side, events in info["evidence"].items():
         state[side] = []
@@ -166,6 +169,11 @@ def _summary(state):
         parts.insert(0, f"选择器选中 {state['selected'][0]}，清单期望 {state['expected']}")
     if state["selector"] == "conflict":
         parts.insert(0, "选择器先后出现多个取值")
+    if ports := state.get("ready_ports"):
+        parts.append(
+            f"带地址的就绪成员共 {ports['members']} 条，匹配 {ports['matched']} 条，"
+            f"不匹配 {ports['different']} 条，待查 {ports['unresolved']} 条"
+        )
     if state.get("missing"):
         fields = "、".join(state["missing"])
         parts.append(f"调用 #{state['basis']} 未提取切片层的 {fields}")
