@@ -13,7 +13,13 @@ from __future__ import annotations
 
 import json
 
-from triage.agents import config_drift, probe_check, sop_steps, worker_timing
+from triage.agents import (
+    config_drift,
+    probe_check,
+    sop_steps,
+    worker_entry,
+    worker_timing,
+)
 from triage.agents.base import Agent, AgentResult, short
 from triage.agents.text_sop import initial_messages, run_tool_loop
 from triage.schema import Diagnosis
@@ -112,10 +118,14 @@ class CodeSopAgent(Agent):
         trace.add(type="sop_step", name="baseline_checks")
         baseline = sop_steps.baseline_checks(tools, overview, app)
         gaps = [*baseline.get("service_unknowns", []), *app["log_gaps"]]
+        entry = baseline["worker_entry"]
+        if entry["state"] != "baseline":
+            gaps.append(entry.get("reason", "worker 部署配置运行 Web 服务，无法确认无故障"))
         timing = baseline.get("config_timing")
         if timing:
             gaps.append(timing.get("reason", "KEY_PREFIX 与基线不一致，无法确定无故障"))
         summary = {
+            **({"worker 入口核对": entry} if entry["state"] != "baseline" else {}),
             **({"前缀核对": timing} if timing else {}),
             "工作负载": overview.get("workloads"),
             "Pod": [{k: p.get(k) for k in ("name", "phase", "ready", "restarts", "created")} for p in overview.get("pods", [])],
@@ -129,9 +139,16 @@ class CodeSopAgent(Agent):
         if timing:
             instruction = ("若判断前缀漂移，需在 evidence 单列前缀核对中的 change 原文。"
                            "字段活动只能作为时间线索，无法证明进程实际加载的值。\n" + instruction)
+        if entry["state"] == "web":
+            instruction = ("worker 入口需要核对。若归因到启动命令，须在 evidence 中单列 citation 原文。"
+                           "模板不能直接证明正在运行的进程。\n" + instruction)
+        elif entry["state"] == "unknown":
+            instruction = "worker 入口无法核实，请勿断言命令错误或无故障。\n" + instruction
         decision = self._judge_json(symptom, namespace, summary, instruction, tools, label="J3_decide")
         if "status" in decision and "decision" not in decision:
             diagnosis = Diagnosis.from_any(decision)
+            if diagnosis.status == "root_cause_found" and diagnosis.cause_category == "wrong_command":
+                return AgentResult(worker_entry.diagnosis(entry, namespace, diagnosis))
             if diagnosis.status == "root_cause_found" and diagnosis.cause_category == "config_drift":
                 return AgentResult(config_drift.diagnosis(timing, namespace, diagnosis))
             if diagnosis.status != "no_fault_found" or not gaps:

@@ -11,7 +11,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from triage import config_privacy, holmes_io
-from triage.agents import config_drift
+from triage.agents import config_drift, worker_entry
 
 SOP_DIR = Path(__file__).resolve().parents[2] / "sop"
 IMAGE_REASONS = {"ErrImagePull", "ImagePullBackOff", "ErrImageNeverPull", "InvalidImageName"}
@@ -201,7 +201,7 @@ APP_CONFIG_BASELINE = {"REDIS_HOST": "redis", "REDIS_PORT": "6379", "REDIS_TIMEO
                        "KEY_PREFIX": "tiktok-lab", "CONSUMER_GROUP": "click-workers", "PROCESSING_DELAY_MS": "300",
                        "RECLAIM_IDLE_MS": "15000", "RECLAIM_INTERVAL_MS": "1000", "READ_BLOCK_MS": "500",
                        "SHUTDOWN_SECONDS": "15"}
-WORKER_COMMAND = ["python", "-m", "app.worker"]
+WORKER_COMMAND = worker_entry.BASELINE
 SERVICE_BASELINE = {"api": ({"app": "api"}, "http"), "redis": ({"app": "redis"}, "redis")}
 CPU_BASELINE_M = {"redis": 1000, "worker": 500, "api": 500}
 AUTH_FAIL = re.compile(r"AUTH failed|WRONGPASS|NOAUTH|AuthenticationError|invalid password", re.IGNORECASE)
@@ -346,7 +346,7 @@ def baseline_checks(tools, overview: dict, app: dict) -> dict:
     }
     r = _parallel(jobs)
     conf = ((r["redis_config"] or {}).get("data") or {}).get("redis.conf")
-    worker_cmd = workload_spec_facts(r["worker"]).get("command")
+    entry = worker_entry.inspect(r["worker"], overview, app, owner_workload)
     api_issues, api_gaps = _service_check(r["service_api"], "api")
     redis_issues, redis_gaps = _service_check(r["service_redis"], DEPENDENCY)
     gaps = api_gaps + redis_gaps
@@ -354,8 +354,9 @@ def baseline_checks(tools, overview: dict, app: dict) -> dict:
     return {
         **({"config_timing": clock} if clock else {}),
         "app_config_diff": app_config_diff(r["app_config"]) if "error" not in r["app_config"] else r["app_config"],
-        "worker_command": worker_cmd,
-        "worker_command_differs": bool(worker_cmd) and worker_cmd != WORKER_COMMAND,
+        "worker_command": entry.get("command"),
+        "worker_command_differs": None if entry["state"] == "unknown" else entry["state"] == "web",
+        "worker_entry": entry,
         "service_issues": api_issues + redis_issues,
         **({"service_unknowns": gaps} if gaps else {}),
         "redis_spec": workload_spec_facts(r["redis"], conf),
