@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from triage import config_privacy, holmes_io, redis_events, redis_source
-from triage.agents import sop_steps
+from triage import config_privacy, redis_events, redis_source
+from triage.agents import redis_peer, sop_steps
 from triage.agents.base import AgentResult
 from triage.schema import Diagnosis
 
@@ -16,19 +16,7 @@ _NOTES = {
 
 
 def _failure(line, expected):
-    # No substring matching against user text, an exception detail or a quoted JSON record.
-    if not isinstance(line, str) or len(line) > 8192:
-        return False
-    try:
-        sample = holmes_io.parse_object(line)
-        return (
-            holmes_io._same_json(sample, sample)
-            and sample.get("event", sample.get("phase")) == expected
-            and sample.get("phase", expected) == expected
-            and sample.get("error_type") == "AuthenticationError"
-        )
-    except (ValueError, RecursionError, OverflowError):
-        return False
+    return redis_events.auth_error(line, expected) is not None
 
 
 def client(pods, name, app):
@@ -243,13 +231,16 @@ def source_check(proposal, namespace, overview, names):
     )
 
 
-def check(result, signal, tools, *, overview, clients):
+def check(result, signal, tools, *, overview, clients, app=None):
     if signal is None:
         return result
     phase = "free" if "free_investigation" in result.notes else "branch"
     if held := source_check(result.diagnosis, tools.namespace, overview, clients):
         tools.trace.add(type="sop_step", name="redis_source_review", phase=phase)
         return AgentResult(held, result.stop_reason, [*result.notes, "redis_source_review"])
+    if held := redis_peer.from_samples(result.diagnosis, tools.namespace, overview, app):
+        tools.trace.add(type="sop_step", name="redis_peer_review", phase=phase)
+        return AgentResult(held, result.stop_reason, [*result.notes, "redis_peer_review"])
     if result.diagnosis.status != "no_fault_found":
         return result
     tools.trace.add(type="sop_step", name="redis_auth_review", source=signal, phase=phase)

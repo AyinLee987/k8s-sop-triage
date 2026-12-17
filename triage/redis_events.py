@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 
+from triage import holmes_io
 from triage.log_time import timestamp_ns
 
 _AUTH = re.compile(
@@ -66,6 +67,24 @@ def _bound(pod, event):
         and created is not None
         and stamp >= created
     )
+
+
+def auth_error(line, expected):
+    """Validate the entire client log row before using its event type or timestamp."""
+    if not isinstance(line, str) or len(line) > 8192:
+        return None
+    try:
+        sample = holmes_io.parse_object(line)
+        if (
+            holmes_io._same_json(sample, sample)
+            and sample.get("event", sample.get("phase")) == expected
+            and sample.get("phase", expected) == expected
+            and sample.get("error_type") == "AuthenticationError"
+        ):
+            return sample
+    except (ValueError, RecursionError, OverflowError):
+        pass
+    return None
 
 
 def current_container(pod, app, *, event=None):

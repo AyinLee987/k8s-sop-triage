@@ -151,7 +151,7 @@ class CodeSopAgent(Agent):
                     bundle.get(_DEPENDENCY), namespace
                 )
             result = self._maybe_free(diag, symptom, namespace, tools, "日志错误无法归类")
-            return redis_auth_review.check(result, signal, tools, overview=overview, clients=selected)
+            return redis_auth_review.check(result, signal, tools, overview=overview, clients=selected, app=app)
         if app["slow_lines"]:  # 20-worker step 4
             ref = next(iter(app["slow_lines"]))
             kind, _, name = ref.partition("/")

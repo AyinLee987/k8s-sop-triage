@@ -8,6 +8,7 @@ from triage.agents import (
     config_drift,
     probe_check,
     redis_auth_review,
+    redis_peer,
     sop_steps,
     worker_entry,
     worker_startup,
@@ -57,7 +58,8 @@ class RuleBaselineAgent(Agent):
             workload = tools.get_workload(kind.lower(), name)
             verdict = self._dependency(kind, name, workload, text, lines, namespace, tools, overview)
             selected = {pod for client, pod in redis_auth_review.affected(app, overview) if client == name}
-            return AgentResult(redis_auth_review.source_check(verdict, namespace, overview, selected) or verdict)
+            return AgentResult(redis_auth_review.source_check(verdict, namespace, overview, selected)
+                               or redis_peer.from_samples(verdict, namespace, overview, app) or verdict)
         if app["slow_lines"]:  # 20-worker step 5
             workload = tools.get_workload("deployment", "worker")
             return AgentResult(worker_timing.assess(app, workload, namespace))
