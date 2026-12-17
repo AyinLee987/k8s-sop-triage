@@ -46,7 +46,7 @@ def _require(ok):
         raise ValueError("unexpected alternative Service projection")
 
 
-def _initial(api, folder, template, name, key, fixtures):
+def _initial(api, folder, template, name, key, fixtures, *, omit_null_selectors=False):
     side, expr = _FIELDS[key]
     kind = trial._KINDS[side]
     fixed = controls._fixed(name, kind)
@@ -63,12 +63,15 @@ def _initial(api, folder, template, name, key, fixtures):
         return controls.paged.reply(folder, template, args, controls._path(name, kind), pages)
 
     cid = "initial-" + side
-    req, reply, saved = controls.paged.dispatch(api, args, output, history=[], call_id=cid)
+    sent = controls.queries._compact(args) if omit_null_selectors else args
+    req, reply, saved = controls.paged.dispatch(
+        api, args, output, history=[], call_id=cid, omit_null_selectors=omit_null_selectors
+    )
     _require(
         req["id"] == cid and req["function"]["name"] == trial._TOOL and coach_feedback.bound(req, reply, saved)
     )
-    _require(holmes_io._same_json(holmes_io.parse_object(req["function"]["arguments"]), args))
-    status, body = turn_replay.visible_body(args, reply, trial._TOOL)
+    _require(holmes_io._same_json(holmes_io.parse_object(req["function"]["arguments"]), sent))
+    status, body = turn_replay.visible_body(sent, reply, trial._TOOL)
     _require(status == "verified" and holmes_io._same_json(holmes_io.parse_object(body)["results"], expected))
     return req, reply, saved
 
@@ -172,14 +175,17 @@ def _totals():
     return {str(n): {strategy: Counter() for strategy in ("planned", *_CONTROLS)} for n in (1, 2)}
 
 
-def experiment(api, folder, template):
+def experiment(api, folder, template, *, omit_null_selectors=False):
     totals = _totals()
     cohorts = {"single": _totals(), "paired": _totals()}
     profiles = {key: _totals() for key in _PREFIXES}
     counts = Counter()
     for name in controls._PORTS:
         fixtures = controls._fixtures(name, "aligned")
-        initial = {key: _initial(api, folder, template, name, key, fixtures) for key in _FIELDS}
+        initial = {
+            key: _initial(api, folder, template, name, key, fixtures, omit_null_selectors=omit_null_selectors)
+            for key in _FIELDS
+        }
         counts["initial_calls"] += len(initial)
         fixed = {}
 
@@ -210,6 +216,7 @@ def experiment(api, folder, template):
         "holmes_commit": controls.upstream.SHA,
         "jq_version": controls.endpoint_controls._VERSION,
         "summary": {
+            **({"omitted_null_selectors": True} if omit_null_selectors else {}),
             "services": len(controls._PORTS),
             "prefixes": len(_PREFIXES),
             "model_calls": 0,
@@ -222,22 +229,25 @@ def experiment(api, folder, template):
     }
 
 
-def reproduce(source, jq):
+def reproduce(source, jq, *, omit_null_selectors=False):
     template = controls.queries._templates(source)["jq"]
     api = controls.coach_dispatch._dispatcher(source)
     with controls.table._sandbox(jq, query_tools=True) as folder:
-        return experiment(api, folder, template)
+        return experiment(api, folder, template, omit_null_selectors=omit_null_selectors)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for name in ("source", "jq", "out"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument(
+        "--omit-null-selectors", action="store_true", help="Omit unused selectors on initial requests"
+    )
     args = parser.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         parser.error("use a fresh output path")
     try:
-        result = reproduce(args.source, args.jq)
+        result = reproduce(args.source, args.jq, omit_null_selectors=args.omit_null_selectors)
         encoded = json.dumps(result, allow_nan=False, sort_keys=True, indent=2) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as handle:
             handle.write(encoded)

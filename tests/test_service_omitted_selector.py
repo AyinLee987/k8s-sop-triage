@@ -109,3 +109,45 @@ def test_reservation_must_match_the_fixed_request_apart_from_optional_nulls(side
 def test_an_appended_batch_must_still_match_the_actual_frozen_plan_exactly():
     assert decision.link([], _NAME, list(_compact("service")), budget=1) is None
     assert decision.link([], _NAME, _batch(_pair("service"), _compact("slice")), budget=2) is None
+
+
+@pytest.mark.parametrize("side", _SIDES)
+@pytest.mark.parametrize("partial", [True, False])
+@pytest.mark.parametrize(
+    "change", ["none", "foreign", "extra", "broad", "version", "scope", "no_echo", "arbitrary", "conflict"]
+)
+def test_alternative_projection_uses_only_its_actual_fields_and_scope(side, partial, change):
+    from scripts import service_partial_dispatch as controls
+
+    args, data = _page(side)
+    args["jq_expr"] = controls._FIELDS[side + ("_partial" if partial else "_full")][1]
+    omitted = next(k for k, v in args.items() if v is None)
+    del args[omitted]
+    active = "field_selector" if side == "service" else "label_selector"
+    if partial:
+        for row in data["results"]:
+            del row["ports"]
+    if change == "foreign":
+        args[active] = data["scope"][active] = args[active].replace(_NAME, "cartservice")
+    elif change == "extra":
+        args["unknown"] = None
+    elif change == "broad":
+        args.pop(active)
+        data["scope"][active] = None
+    elif change == "version":
+        data["scope"]["api_version"] = "v0"
+    elif change == "scope":
+        data["scope"][omitted] = "other"
+    elif change == "arbitrary":
+        args["jq_expr"] = "."
+    elif change == "conflict":
+        data["notes"] = ["warning"]
+    req, reply, _ = _exchange(args, data, "prior")
+    if change == "no_echo":
+        reply["content"] = reply["content"].replace("boutique", "other", 1)
+    before = deepcopy([req, reply])
+    plan = decision.preview([req, reply], _NAME, budget=2)
+    assert before == [req, reply] and plan.summary["already_issued"] == []
+    assert bool(plan.summary["evidence"][side]) == (change == "none")
+    assert (side in plan.summary["selected"]) == (partial or change != "none")
+    assert not plan.summary["pending"] and not plan.summary["unverified"]

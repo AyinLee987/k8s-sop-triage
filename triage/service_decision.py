@@ -106,18 +106,28 @@ def _slice(pos, service, params, data):
     return {**ref, **facts, "veto_only": veto_only}
 
 
-def _read(service, pos, req, reply, *, reserved=None):
+def _scope_params(params, drafts):
+    """Only restore an unused selector for the exact single-service scope.
+
+    Preserve the actual projection. A different field list may be useful
+    evidence but cannot reserve the complete query or supply missing ports.
+    """
+    if "field_selector" in params and "label_selector" in params:
+        return params
+    for draft in drafts.values():
+        restored = {**draft["arguments"], "jq_expr": params["jq_expr"]}
+        if tool_evidence.parameters_match(draft["name"], restored, params):
+            return restored
+    return params
+
+
+def _read(service, pos, req, reply, drafts):
     try:
         pair = service_projection.visible_jq(req, reply)
         if pair:
-            params, data = pair
-            if reserved:
-                # visible_jq has checked the echo against the *sent* arguments.
-                # Supply only a fixed draft's absent nulls for scope validation.
-                fixed = reserved["arguments"]
-                if not tool_evidence.parameters_match(reserved["name"], fixed, params):
-                    return None
-                params = fixed
+            # Bind the echo to the original arguments before checking scope.
+            sent, data = pair
+            params = _scope_params(sent, drafts)
             kind = params["kind"].lower()
             if kind == "services":
                 for item, facts in service_projection._comparisons(params, data):
@@ -208,7 +218,7 @@ def _observe(messages, service, drafts, since_turn):
         # Never slice the history: issue numbers and pending IDs must survive.
         if since_turn is not None and pos["turn"] < since_turn:
             continue
-        result = _read(service, pos, req, reply, reserved=drafts.get(issued.get(cid)))
+        result = _read(service, pos, req, reply, drafts)
         if result:
             side, item = result
             rows[side].append((pos, item))
@@ -234,9 +244,7 @@ def _observe(messages, service, drafts, since_turn):
             "since_turn": since_turn,
             "earlier_fixed": [s for s in _SIDES if s in old],
             "earlier_pending": [s for s in _SIDES if any(issued[cid] == s for cid in earlier & waiting)],
-            "blocked_by_prior": [
-                s for s in _SIDES if s in old - current and summary["need"] in (s, "both")
-            ],
+            "blocked_by_prior": [s for s in _SIDES if s in old - current and summary["need"] in (s, "both")],
         }
     return summary, issued
 
@@ -245,7 +253,8 @@ def _plan(messages, service, budget, since_turn):
     if type(budget) is not int or not 0 <= budget <= 2:
         return None
     if since_turn is not None and (
-        type(since_turn) is not int or not 1 <= since_turn <= 1 + sum(m["role"] == "assistant" for m in messages)
+        type(since_turn) is not int
+        or not 1 <= since_turn <= 1 + sum(m["role"] == "assistant" for m in messages)
     ):
         return None
     drafts = {side: service_preview._request(service, kind) for side, kind in _SIDES.items()}

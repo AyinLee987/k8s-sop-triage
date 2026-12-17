@@ -88,10 +88,17 @@ def reply(folder, template, fixed, url, pages, *, wrapped=False):
     return output
 
 
-def dispatch(api, fixed, reply_for, *, history=None, call_id=None):
+def dispatch(api, fixed, reply_for, *, history=None, call_id=None, omit_null_selectors=False):
     tool_name = "kubernetes_jq_query"
     resource = call_id or fixed["kind"]
-    request = {"id": resource, "function": {"name": tool_name, "arguments": json.dumps(fixed)}}
+    # Keep the tool's parameter schema constant. Only change what the assistant sent.
+    sent = fixed
+    if omit_null_selectors:
+        sent = {
+            k: v for k, v in fixed.items() if k not in ("label_selector", "field_selector") or v is not None
+        }
+        _require(len(sent) + 1 == len(fixed))
+    request = {"id": resource, "function": {"name": tool_name, "arguments": json.dumps(sent)}}
     tool = api.tool_type(
         name=tool_name,
         parameters={k: {"type": "string", "required": k in ("kind", "jq_expr")} for k in fixed},

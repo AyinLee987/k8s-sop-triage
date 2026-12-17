@@ -24,9 +24,12 @@ def harness(monkeypatch):
             del data["results"][0]["ports"]
         return json.dumps(data)
 
-    def dispatch(api, fixed, reply_for, *, history, call_id):
+    def dispatch(api, fixed, reply_for, *, history, call_id, omit_null_selectors=False):
         assert all(h["result"]["params"] != fixed and h["tool_call_id"] != call_id for h in history)
         data = json.loads(reply_for(task.controls.queries._compact(fixed)))
+        if omit_null_selectors:
+            assert not history
+            fixed = task.controls.queries._compact(fixed)
         request, reply, receipt = _exchange(fixed, data, call_id)
         req = request["tool_calls"][0]
         calls.append(
@@ -166,7 +169,7 @@ def test_cli_refuses_overwrite_and_redacts_failures(tmp_path, monkeypatch, capsy
         task.main([*args, str(out)])
     assert out.read_bytes() == b"keep"
 
-    def fail(*a):
+    def fail(*a, **kw):
         raise ValueError("private")
 
     fresh = tmp_path / "fresh.json"
@@ -174,3 +177,31 @@ def test_cli_refuses_overwrite_and_redacts_failures(tmp_path, monkeypatch, capsy
     with pytest.raises(SystemExit):
         task.main([*args, str(fresh)])
     assert not fresh.exists() and "private" not in capsys.readouterr().err
+
+
+def test_omitted_selectors_do_not_change_missing_port_decisions_or_later_queries(harness):
+    api, calls = harness
+    baseline = task.experiment(api, None, None)
+    expected = [(cid, history, params) for cid, history, params, *_ in calls if history]
+    calls.clear()
+    compact = task.experiment(api, None, None, omit_null_selectors=True)
+    assert compact["summary"].pop("omitted_null_selectors") is True
+    assert baseline == compact
+    assert all(None not in params.values() for _, prior, params, *_ in calls if not prior)
+    assert [(cid, history, params) for cid, history, params, *_ in calls if history] == expected
+    assert len(expected) == 96 and len(calls) == 144
+
+
+def test_omit_selector_flag_is_explicit_and_reproducible(tmp_path, monkeypatch):
+    seen = []
+
+    def reproduce(source, jq, *, omit_null_selectors):
+        seen.append(omit_null_selectors)
+        return {"summary": {"synthetic": True}}
+
+    monkeypatch.setattr(task, "reproduce", reproduce)
+    for index, options in enumerate(([], ["--omit-null-selectors"])):
+        out = tmp_path / f"run-{index}.json"
+        task.main(["--source", "none", "--jq", "none", "--out", str(out), *options])
+        assert json.loads(out.read_bytes())["summary"]["synthetic"]
+    assert seen == [False, True]
