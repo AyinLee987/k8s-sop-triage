@@ -105,17 +105,24 @@ def _initial(messages):
     )
 
 
-class CartStream:
+def _calls_digest(calls):
+    return _digest([{"tool_calls": [c.model_dump(**dispatch_response._WIRE) for c in calls]}])
+
+
+class _StreamGuard:
     """Create one selector before the stream processes approvals or repairs orphans.
 
     Inspect every choice before folding. Call choose once before the first append.
     A resumed, compacted or discontinuous stream cannot later become eligible.
     """
 
+    _require_choices = False
+
     def __init__(
         self, messages, *, tool_decisions, frontend_tool_results, tool_number_offset, iteration_offset
     ):
         self._prefix = None
+        self._pending = None
         self.position = None
         self.active = (
             tool_decisions is None
@@ -133,7 +140,7 @@ class CartStream:
             return
         try:
             choices = response.choices
-            if type(choices) is not list or not choices:
+            if self._pending is not None or type(choices) is not list or not choices:
                 self.active = False
                 return
             calls = []
@@ -144,6 +151,8 @@ class CartStream:
                 calls.extend(choice.message.tool_calls or ())
             if not _indices(calls, 0):
                 self.active = False
+                return
+            self._pending = _calls_digest(calls)
         except Exception:  # noqa: BLE001 - leave the upstream completion untouched
             self.active = False
 
@@ -170,7 +179,10 @@ class CartStream:
                 return message
             # Continuity is also checked for calls that we would never edit,
             # e.g. the log request establishing the trigger for the next turn.
-            if not _eligible(message):
+            pending, self._pending = self._pending, None
+            if not _eligible(message) or (
+                (self._require_choices or pending is not None) and pending != _calls_digest(message.tool_calls)
+            ):
                 self.active = False
                 return message
             self._prefix = (
@@ -178,15 +190,23 @@ class CartStream:
                 _digest([*history, message.model_dump(**dispatch_response._WIRE)]),
                 tuple((i, m["token_count"]) for i, m in enumerate(history) if "token_count" in m),
             )
-            if not any(t.get("function", {}).get("name") == dispatch_review._JQ for t in tools):
-                return message
-            if not any(c.function.name == dispatch_review._JQ for c in message.tool_calls):
-                return message
-            result = dispatch_response.prepare_cart(history, message, target_only=True)
-            if result.state == "ready" and len(result.positions) == 1 and _eligible(result.message):
-                self.position = result.positions[0]
-                self.active = False
-                return result.message
+            return self._select(history, message, tools)
         except Exception:  # noqa: BLE001 - do not interrupt the upstream loop on a serialization failure
             self.active = False
+        return message
+
+
+class CartStream(_StreamGuard):
+    """One caller-backed edit at most. Inspect every choice before folding and choosing."""
+
+    def _select(self, history, message, tools):
+        if not any(t.get("function", {}).get("name") == dispatch_review._JQ for t in tools):
+            return message
+        if not any(c.function.name == dispatch_review._JQ for c in message.tool_calls):
+            return message
+        result = dispatch_response.prepare_cart(history, message, target_only=True)
+        if result.state == "ready" and len(result.positions) == 1 and _eligible(result.message):
+            self.position = result.positions[0]
+            self.active = False
+            return result.message
         return message
