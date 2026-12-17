@@ -8,6 +8,7 @@ that the objects still exist. Never union fields across replies.
 from __future__ import annotations
 
 from triage import (
+    endpoint_port_fields,
     endpoint_retry,
     holmes_io,
     tool_followup,
@@ -38,14 +39,15 @@ def _scope(action):
     return action.scope, action.selection
 
 
-def _pages(number, targets, inputs, source):
+def _pages(number, targets, inputs, source, *, detailed=False):
     _, observations, plans, responses, originals = inputs
     scope = _scope(source[number])
     pages = []
     for other, (params, data) in responses.items():
         candidate = source[other]
         result = observations[other]
-        evidence = tool_followup._witness(
+        lookup = endpoint_port_fields.witness if detailed else tool_followup._witness
+        evidence = lookup(
             targets,
             params,
             data,
@@ -85,7 +87,7 @@ def _summarize(targets, pages, errors):
     }
 
 
-def _groups(raw, rows):
+def _groups(raw, rows, *, detailed=False):
     errors = [row for row in rows if row["code"] in ("jq_index", "jq_iterate")]
     if not errors:
         return []
@@ -105,22 +107,34 @@ def _groups(raw, rows):
         # follow-up audit. It alone contributes to the legacy counts.
         later = {call: list(fields) for _, turn, call, fields, _ in pages if turn >= row["visible_from"]}
         _require(later == {p["call"]: p["fields"] for p in row["followups"]})
+        if detailed:
+            targets = endpoint_port_fields.targets(source[n].shape, targets)
+            pages = _pages(n, targets, data, source, detailed=True)
         # If only one original is eligible for a special binding, never
         # silently transfer that witness to a different projection.
         groups.setdefault((_scope(source[n]), targets, pages), []).append(row)
     return [_summarize(targets, pages, hits) for (_, targets, pages), hits in groups.items()]
 
 
-def inspect(raw):
+def inspect(raw, *, detailed=False):
     """No selectors or tool data leave the per-trace review."""
     try:
+        _require(type(detailed) is bool)
         report = tool_followup.audit(raw)
-        return {"state": report["state"], "groups": _groups(raw, report["rows"])}
+        return {"state": report["state"], "groups": _groups(raw, report["rows"], detailed=detailed)}
     except _INVALID:
         return {"state": "abstain", "groups": []}
 
 
-_FIELDS = {"addresses": "地址", "ports": "端口"}
+_FIELDS = {
+    "addresses": "地址",
+    "ports": "端口",
+    "port_record": "原始端口对象",
+    "port_number": "端口号",
+    "port_name": "端口名",
+    "protocol": "传输协议",
+    "app_protocol": "应用协议",
+}
 _TIMING = {
     "prior": "之前已看到",
     "together": "同轮看到",

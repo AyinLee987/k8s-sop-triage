@@ -15,8 +15,8 @@ from scripts import trajectory_cost
 from triage import endpoint_groups, holmes_io, tool_followup
 
 
-def review(raw):
-    view = endpoint_groups.inspect(raw)
+def review(raw, *, detailed=False):
+    view = endpoint_groups.inspect(raw, detailed=detailed)
     legacy = tool_followup.audit(raw)
     old = [r for r in legacy["rows"] if r["code"] in ("jq_index", "jq_iterate")]
     numbers = [e["call"] for g in view["groups"] for e in g["errors"]]
@@ -43,21 +43,25 @@ def summarize(rows):
     }
 
 
-def audit():
+def audit(*, detailed=False):
     paths = trajectory_cost.sources(trajectory_cost.DEFAULT)
     if tuple(p.name for p in paths) != trajectory_cost.FILES:
         raise ValueError("expected the full FL cohort")
-    return summarize([review(holmes_io.read_response(path)) for path in paths])
+    result = summarize([review(holmes_io.read_response(path), detailed=detailed) for path in paths])
+    if detailed:
+        result["port_fields"] = "requested"
+    return result
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--port-fields", action="store_true", help="distinguish explicit port attributes")
     args = parser.parse_args(argv)
     try:
         if args.out.exists() or args.out.is_symlink():
             raise ValueError("expected a new output")
-        report = audit()
+        report = audit(detailed=args.port_fields)
         with args.out.open("x", encoding="utf8", newline="\n") as f:
             f.write(json.dumps(report, allow_nan=False, indent=2, sort_keys=True) + "\n")
     except (OSError, *endpoint_groups._INVALID):
