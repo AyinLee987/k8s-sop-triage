@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 from collections import Counter
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 from types import SimpleNamespace as Box
@@ -19,7 +20,7 @@ from scripts import cart_stream_dispatch as loop
 from scripts import dispatch_draft_controls as mixed
 from scripts import dispatch_pool_controls as pool
 from scripts import dispatch_stream_case as case
-from triage import dispatch_budget, holmes_io, log_precision
+from triage import decision_correction, dispatch_budget, holmes_io, log_precision
 
 _TOPICS = {"retry": "address_field", "log": "quote_log", "follow": "table_fields"}
 _ARMS = ("original", "observe", "fields", "all")
@@ -77,8 +78,19 @@ def _decision(observer, policy, kind, adopt):
     _require(observer.position == (2 if adopt else None))
 
 
-def _arm(ctx, group, label, reverse, policy):
+def _receipt(guard, kind, adopt):
+    _require(guard.observed == 3 and guard.latest["state"] == "answer" and guard.latest["turn"] == 3)
+    _require(guard.position == (2 if adopt else None))
+    expected = {"turn": 2, "position": 2, "issued": 4, "kind": kind, "receipt": "nonempty"}
+    _require(holmes_io._same_json(guard.adopted, expected if adopt else None))
+
+
+def _arm(ctx, group, label, reverse, policy, *, decision_guard=False):
     adopt = policy == "all" or (policy == "fields" and label != "log")
+    selector = None
+    if decision_guard:
+        _require(policy in ("observe", "fields"))
+        selector = partial(decision_correction.FieldCorrection, policy=policy if policy == "fields" else None)
     before = _inputs(group, label, False)
     expected = _inputs(group, label, adopt)
     reads = []
@@ -89,9 +101,20 @@ def _arm(ctx, group, label, reverse, policy):
 
     api = pool.coach_dispatch._dispatcher(ctx.source, with_log_line=True)
     envelope, records = case.run(
-        ctx.programs[policy != "original"], ctx.count, policy, api, backend, before, expected, reverse=reverse
+        ctx.programs[policy != "original"],
+        ctx.count,
+        policy,
+        api,
+        backend,
+        before,
+        expected,
+        reverse=reverse,
+        selector=selector,
     )
-    _decision(envelope.guard, policy, _TOPICS[label], adopt)
+    if decision_guard:
+        _receipt(envelope.guard, _TOPICS[label], adopt)
+    else:
+        _decision(envelope.guard, policy, _TOPICS[label], adopt)
     _require(reads == [k for k in envelope.schedule if k != "log"])
     _require(api.counts.backend_calls == int(label == "log" and adopt))
     _require(len(records) == 4 and holmes_io._same_json(before, _inputs(group, label, False)))
@@ -105,6 +128,9 @@ def _arm(ctx, group, label, reverse, policy):
         evidence=int(success),
         target_reply_bytes=len(records[label][1]["content"].encode("utf8")),
     )
+    if decision_guard:
+        received = bool(envelope.guard.adopted)
+        counts.update(nonempty_receipts=int(received), nonempty_without_evidence=int(received and not success))
     return counts, records, envelope.history
 
 
@@ -118,10 +144,18 @@ def _compare(ctx, group, label, reverse, totals):
     mixed._identical(results["fields"], results["original" if label == "log" else "all"])
     for key in ("columns", "address", "peer"):
         mixed._identical(results["original"][0][key], results["all"][0][key])
+    if "decision_fields" in totals:
+        for policy in ("observe", "fields"):
+            values, records, history = _arm(ctx, group, label, reverse, policy, decision_guard=True)
+            mixed._identical(results[policy], (records, history))
+            name = "decision_" + policy
+            totals[name][_TOPICS[label]].update(values)
+            results[name] = records, history
     return {k: v[0] for k, v in results.items()}
 
 
-def reproduce(source, jq, printer, cache_source):
+def reproduce(source, jq, printer, cache_source, *, field_correction=False):
+    arms = _ARMS + (("decision_observe", "decision_fields") if field_correction else ())
     _require(all(version(k) == v for k, v in loop._VERSIONS.items()))
     _require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
     groups = {}
@@ -138,7 +172,7 @@ def reproduce(source, jq, printer, cache_source):
     pairs = {}
     with pool.endpoint_controls._verified_jq(jq) as ctx.jq, mixed.tables.table._sandbox(jq) as ctx.folder:
         for reverse in (False, True):
-            totals = {k: {v: Counter() for v in _TOPICS.values()} for k in _ARMS}
+            totals = {k: {v: Counter() for v in _TOPICS.values()} for k in arms}
             for key, group in groups.items():
                 for label in _TOPICS:
                     receipts = _compare(ctx, group, label, reverse, totals)
@@ -146,7 +180,7 @@ def reproduce(source, jq, printer, cache_source):
                         pairs[key, label] = receipts
                     else:
                         old = pairs.pop((key, label))
-                        for arm in _ARMS:
+                        for arm in arms:
                             for cid, record in receipts[arm].items():
                                 mixed._identical(record, old[arm][cid])
             summary.append(totals)
@@ -166,10 +200,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for field in ("source", "jq", "printer", "cache-source", "out"):
         parser.add_argument("--" + field, type=Path, required=True)
+    parser.add_argument("--field-correction", action="store_true", help="also check the per-decision guard")
     args = parser.parse_args(argv)
     try:
         _require(not args.out.exists() and not args.out.is_symlink())
-        data = reproduce(args.source, args.jq, args.printer, args.cache_source)
+        options = {"field_correction": True} if args.field_correction else {}
+        data = reproduce(args.source, args.jq, args.printer, args.cache_source, **options)
         with args.out.open("x", encoding="utf8", newline="\n") as output:
             output.write(json.dumps(data, indent=2, sort_keys=True, allow_nan=False) + "\n")
     except Exception:  # noqa: BLE001 - keep tool output and paths out of diagnostics
