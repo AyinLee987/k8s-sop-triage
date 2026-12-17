@@ -72,7 +72,7 @@ def _links(row, check, requests, replies, raw, params, issued):
 
 
 def _inspect(raw):
-    _require(isinstance(raw, dict) and not raw.get("record_only") and not holmes_io.problem(raw))
+    _require(isinstance(raw, dict) and not raw.get("record_only") and not holmes_io.tool_history_problem(raw))
     _require(not grading_feedback.verified_assignment(raw))
     history = holmes_io.history(raw)
     requests, replies = holmes_io.completed_tools(history)

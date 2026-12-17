@@ -242,7 +242,21 @@ def terminal_problem(data: dict, text: object, *, chat: bool = False) -> str | N
 
 
 def problem(data: dict) -> str | None:
-    if issue := terminal_problem(data, data.get("result")):
+    """The CLI contract always requires result, even when analysis is also present."""
+    return _response_problem(data, chat=False)
+
+
+def tool_history_problem(data: dict) -> str | None:
+    """Check stored CLI or alert chat evidence without assigning a prompt version."""
+    chat = "result" not in data
+    if not history(data, chat=chat):
+        return "invalid_history"
+    return _response_problem(data, chat=chat)
+
+
+def _response_problem(data: dict, *, chat: bool) -> str | None:
+    text = data.get("analysis" if chat else "result")
+    if issue := terminal_problem(data, text, chat=chat):
         return issue
     calls = data.get("tool_calls", [])
     if not isinstance(calls, list) or not all(isinstance(item, dict) for item in calls):
