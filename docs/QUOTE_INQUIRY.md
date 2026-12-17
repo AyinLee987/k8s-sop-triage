@@ -224,3 +224,23 @@ python -B -m scripts.quote_reader --source <固定调度器源码目录> --logs-
 python -B -m scripts.quote_reader_score --source <固定调度器源码目录> --logs-source <固定日志工具源码目录> --frontend <本地固定版本目录> --answers tests/fixtures/quote_reader_answers.json --out quote-reader-score.json
 python -m pytest -q tests/test_quote_reader.py
 ~~~
+
+## 不同批次的请求同名会怎样
+
+同一批中按标识对齐可应对回包倒序。两个独立批次都从相同的例子编号开始时，编号并不能跨批次使用。以下是专门构造的接线错误。正常实验始终从同一批采集里取前端与接收端。
+
+[换源对照](../scripts/quote_swap_trial.py)保留前端和两次工具请求不变，故意给第二次调用接入另一批的接收端读函数。六个八笔页面有 30 种有向交换，三个 38 笔页面有 6 种。两轮新采集的结果一致。逐笔与分组分别执行，各有 36 次交换，全部能通过原有的调度、回执和字段检查。每种格式按五句话核对 180 次。
+
+| 相对原批次的结果 | 每种格式的次数 |
+| --- | ---: |
+| 把原本成立的话误改 | 50 |
+| 把原本有反例的话确认为真 | 50 |
+| 仍应反驳，但改稿所引的证据变了 | 20 |
+| 判断与候选改稿文本相同 | 60 |
+
+八笔均在报价方法报错的页面，借用另一批末笔恢复过的回包，就会错误反驳原报告中“都没有恢复”的断言。反向交换又会错误确认。另有六次交换的观察内容完全相同，事后比较文本也无法发现。验证回执只能确认传输过程。采集端必须保证当前前端和被查询的接收端来自同一轮。这里的数字用于验证接口误用的后果，不能估计真实发生率。
+
+~~~bash
+python -B -m scripts.quote_swap_trial --source <固定调度器源码目录> --logs-source <固定日志工具源码目录> --frontend <本地固定版本目录> --repeats 2 --out quote-swap.json
+python -m pytest -q tests/test_quote_swap_trial.py
+~~~
