@@ -168,6 +168,20 @@ def summarize_events(items: list[dict], since: str | None = None, object_name: s
 
 # ---------- the tool layer ----------
 
+def _short_overview(overview: dict) -> dict:
+    """Keep every object and branch input. Disclose omitted display fields."""
+    pods = []
+    for source in overview["pods"]:
+        pod = {key: value for key, value in source.items() if key != "node"}
+        pod["containers"] = [
+            {key: value for key, value in container.items() if key != "running_since"}
+            for container in source["containers"]
+        ]
+        pods.append(pod)
+    return {**overview, "pods": pods,
+            "omitted_fields": ["pods[].node", "pods[].containers[].running_since"]}
+
+
 class ReadOnlyTools:
     """Tool schemas exposed to the LLM arms live in TOOL_SPECS; method names match."""
 
@@ -239,6 +253,11 @@ class ReadOnlyTools:
         started = time.monotonic()
         result = fn(timeout)
         text = json.dumps(result, ensure_ascii=False)
+        if name == "overview" and len(text) > self.max_chars and result.get("pods"):
+            smaller = _short_overview(result)
+            encoded = json.dumps(smaller, ensure_ascii=False)
+            if len(encoded) <= self.max_chars:
+                result, text = smaller, encoded
         if name == "get_service" and len(text) > self.max_chars and result.get("ready_endpoints"):
             # Keep the complete Service fields if only the endpoint names overflow.
             # Never pass a partial list to a consumer that expects a complete one.
@@ -274,8 +293,14 @@ class ReadOnlyTools:
         data, err = self._run_json(["get", "deployments,statefulsets,pods,services"], ns, timeout)
         if err:
             return err
+        if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+            return {"error": "bad_output", "message": "Missing inventory list"}
         out = {"namespace": ns, "workloads": [], "pods": [], "services": []}
-        for item in data.get("items", []):
+        for item in data["items"]:
+            meta = item.get("metadata") if isinstance(item, dict) else None
+            if (not isinstance(meta, dict) or not meta.get("name") or meta.get("namespace", ns) != ns
+                    or item.get("kind") not in ("Deployment", "StatefulSet", "Pod", "Service")):
+                return {"error": "bad_output", "message": "Unexpected inventory object"}
             kind = item.get("kind")
             if kind in ("Deployment", "StatefulSet"):
                 w = summarize_workload(item)

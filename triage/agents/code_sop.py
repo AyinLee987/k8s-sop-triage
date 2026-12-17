@@ -49,6 +49,8 @@ class CodeSopAgent(Agent):
                                          [short(overview)], [f"缺少命名空间 {namespace} 的读权限"]),
                                stop_reason="forbidden")
 
+        if gap := sop_steps.overview_gap(overview, namespace):
+            return AgentResult(Diagnosis("undetermined", "other", "缺少可用的命名空间概览", unknowns=[gap]))
         abnormal = sop_steps.find_abnormal(overview)  # 01-pod-common step 2
         if abnormal:
             ab = abnormal[0]

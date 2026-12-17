@@ -36,6 +36,8 @@ class RuleBaselineAgent(Agent):
         if overview.get("error") == "forbidden":
             return AgentResult(Diagnosis(status="undetermined", unknowns=[f"没有命名空间 {namespace} 的读权限"],
                                          evidence=[short(overview)]))
+        if gap := sop_steps.overview_gap(overview, namespace):
+            return AgentResult(Diagnosis("undetermined", "other", "缺少可用的命名空间概览", unknowns=[gap]))
         abnormal = sop_steps.find_abnormal(overview)
         if abnormal:
             ab = abnormal[0]

@@ -60,6 +60,18 @@ def owner_workload(pod: dict) -> tuple[str, str] | None:
 
 
 # Step 2 ---------------------------------------------------------------
+def overview_gap(overview: dict, namespace: str) -> str | None:
+    """Missing inventory is not an empty set of anomalies."""
+    if overview.get("truncated"):
+        return "命名空间概览被截断，无法完整核对工作负载和 Pod"
+    if ("error" in overview or overview.get("namespace") != namespace
+            or not all(isinstance(overview.get(k), list) for k in ("workloads", "pods"))):
+        return "未取得当前命名空间的完整工作负载和 Pod 清单"
+    if not overview["workloads"]:
+        return "概览中没有可核对的 Deployment 或 StatefulSet"
+    return None
+
+
 def find_abnormal(overview: dict) -> list[Abnormal]:
     by_workload: dict[tuple[str, str], list[dict]] = {}
     for pod in overview.get("pods", []):
