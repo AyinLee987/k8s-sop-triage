@@ -124,3 +124,32 @@ python -m pytest -q tests/test_quote_targets.py
 python -B -m scripts.quote_batch_trial --source <固定调度器源码目录> --logs-source <固定日志工具源码目录> --frontend <本地固定版本目录> --repeats 2 --out quote-batch.json
 python -m pytest -q tests/test_quote_batch_dispatch.py tests/test_quote_batch_trial.py
 ~~~
+
+## 一条反例能否纠正整页断言
+
+[受控报告实验](../scripts/quote_report_trial.py)在刚才的九个前端页面上各构造五份 v4 报告，只改变一条 `frontend` 证据。句子限定于第 1 次日志查询中，已配对到前端调用 GetQuote 收到 Unimplemented 的 GET /cart 500。把其他错误或省略行算进分母、出现多个匹配项、缺失关联或回包不完整时不产生候选稿。
+
+逐笔判断是否进入方法、方法是否返回 Unimplemented、接收端是否只注册了配送、四处返回是否全是 Unimplemented、相邻观测是否都没有出现从错误恢复为 OK。只有一处明确相反的观察便能反驳“全部”。要确认“全部”，则需逐笔观察且全部支持。缺少返回记录不能当作没进方法或没有恢复。
+
+[候选稿](../triage/quote_statement.py)只替换这一条证据，保留前端行号及对应的补查调用号、回包条目号。原报告、根因、置信度和评分不变。以下为只在末笔发生恢复的 38 笔页面中的一个例子，接收端结果按逆序展示。
+
+> 原句称这 38 笔从报价方法到调用方都返回了 Unimplemented。
+>
+> 候选证据指出前端第 75、76 行对应补查 #2 第 1 条。报价方法返回 Unimplemented。服务端拦截器返回 OK。内层客户端返回 OK。调用方返回 Unimplemented。
+
+| 每页补查策略 | 共核对请求 | 补查总字节 | 纠正错误 / 21 | 确认正确 / 24 | 证据不足 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 仅前端日志 | 0 | 0 | 0 | 0 | 45 |
+| 第一笔 | 9 | 4,311 | 0 | 0 | 45 |
+| 前 8 笔 | 72 | 21,622 | 19 | 16 | 10 |
+| 含首尾等距取 8 笔 | 72 | 21,682 | 20 | 16 | 9 |
+| 每笔 | 162 | 46,653 | 21 | 24 | 0 |
+
+每种有补查的策略均为九次补查，同一批证据用于五种报告，不能把 45 份报告当作 45 次独立事故。每轮共 45 次首屏、36 次补查，两轮汇总一致。没有误改正确断言或错误确认。等距选择在 38 笔中取第 1、6、11、16、22、27、32、38 笔，恰好错过混合组的第 7、14、21、28、35 笔恢复。前 8 笔则漏掉只在第 38 笔发生的两个断言反例。
+
+目前只匹配五种受控整句，依赖同次受信的批量采集。未接入真实 Holmes 工具，没有对历史报告生成接收端归因。数据说明单条断言能否被可见反例推翻，无法据此推断模型生成或采用修正的概率。
+
+~~~bash
+python -B -m scripts.quote_report_trial --source <固定调度器源码目录> --logs-source <固定日志工具源码目录> --frontend <本地固定版本目录> --repeats 2 --out quote-report.json
+python -m pytest -q tests/test_quote_statement.py tests/test_quote_report_trial.py
+~~~
