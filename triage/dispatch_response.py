@@ -118,6 +118,13 @@ def prepare_known_slice(history, response, *, api_version) -> ResponseDraft:
     return _prepared(history, response, lambda m: first_address_draft.prepare(m, api_version=api_version))
 
 
+def prepare_ready_members(history, response, *, api_version) -> ResponseDraft:
+    """Only for consumers expecting members with address lists and explicit readiness flags."""
+    from triage import first_address_draft
+
+    return _prepared(history, response, lambda m: first_address_draft.prepare_members(m, api_version=api_version))
+
+
 def prepare_cart(history, response, *, target_only: bool = False) -> ResponseDraft:
     """Opt in to one caller-backed slice port addition on an unsent assistant copy."""
     from triage import cart_slice_draft

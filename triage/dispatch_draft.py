@@ -100,7 +100,7 @@ def _verify_delta(original, candidate, replacements):
     _require(holmes_io._same_json(original, {**candidate, "tool_calls": calls}))
 
 
-def _build(messages, review, previews, static_checks):
+def _build(messages, review, previews, static_checks, *, address_states=False):
     # Construct each edited path independently. A Python caller may have reused a function
     # object for several requests; mutating a shared dictionary would also change a sibling.
     original = messages[-1]
@@ -122,7 +122,7 @@ def _build(messages, review, previews, static_checks):
         replacements[index + 1] = new_fn["arguments"]
     candidate = [*messages[:-1], message]
     _distinct(candidate, edits)
-    after = dispatch_review.plan(candidate, static_checks=static_checks)
+    after = dispatch_review.plan(candidate, static_checks=static_checks, address_states=address_states)
     _require(after.state == "ready" and (review.turn, review.batch_size) == (after.turn, after.batch_size))
     # Any newly exposed warning or suppressed sibling would require a fresh human decision.
     expected = tuple(n for n in review.items if n.summary["position"] not in replacements)
