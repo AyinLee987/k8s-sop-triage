@@ -85,8 +85,8 @@ def _count(item):
     return int(match[1]) if match else None
 
 
-def _report(pending):
-    if (
+def _pending_answer(pending):
+    return not (
         type(pending) is not dict
         or pending.keys() - {"role", "content", "reasoning_content", "tool_calls", "provider_specific_fields"}
         or pending.get("role") != "assistant"
@@ -95,7 +95,11 @@ def _report(pending):
         or type(pending.get("content")) is not str
         or (pending.get("reasoning_content") is not None and type(pending["reasoning_content"]) is not str)
         or not holmes_io._same_json(pending, pending)
-    ):
+    )
+
+
+def _report(pending):
+    if not _pending_answer(pending):
         return None
     # Protected output is only a count-based question about the final JSON.
     # Earlier prose may have qualifiers and never grants a rewrite.

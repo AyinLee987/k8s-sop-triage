@@ -423,3 +423,12 @@ def diagnosis_block(answer: str) -> tuple[dict | None, str]:
     if tail.strip():
         return None, "nonfinal"
     return block, "complete"
+
+
+def valid_batch_claims(claims) -> bool:
+    """The batch log keeps only lists with nonblank root objects and reasons."""
+    return isinstance(claims, list) and all(
+        isinstance(item, dict)
+        and all(isinstance(item.get(key), str) and item[key].strip() for key in ("object", "cause"))
+        for item in claims
+    )

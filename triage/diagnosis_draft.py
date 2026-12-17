@@ -53,17 +53,13 @@ def _row(value, names):
     return type(value) is dict and set(value) == set(names.split()) and all(_text(x) for x in value.values())
 
 
+_ROOT_FIELDS = frozenset(
+    {"object", "role", "mechanism", "cause", "confidence", "evidence", "explains", "alternatives"}
+)
+
+
 def _cause(item):
-    if not isinstance(item, dict) or set(item) != {
-        "object",
-        "role",
-        "mechanism",
-        "cause",
-        "confidence",
-        "evidence",
-        "explains",
-        "alternatives",
-    }:
+    if not isinstance(item, dict) or set(item) != _ROOT_FIELDS:
         return False
     if not all(_text(item[k]) for k in ("object", "cause", "mechanism", "role", "confidence", "explains")):
         return False

@@ -421,10 +421,7 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
     # A paid, completed investigation stays completed even when its report is not usable.
     report, structure = holmes_io.diagnosis_block(rec["answer"])
     claims = (report or {}).get("root_causes")
-    if report is not None and (not isinstance(claims, list) or any(
-        not isinstance(c, dict) or any(not isinstance(c.get(key), str) or not c[key].strip()
-                                       for key in ("object", "cause")) for c in claims
-    )):
+    if report is not None and not holmes_io.valid_batch_claims(claims):
         structure = "invalid_claims"
     rec["report_status"] = structure
     rec["root_causes"] = claims if structure == "complete" else None
