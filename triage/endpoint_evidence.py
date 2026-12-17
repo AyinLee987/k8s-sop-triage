@@ -132,7 +132,7 @@ def summarize(params, data, *, target=None):
         if (shape.wrapped and data["results"] == [[]]) or (not shape.wrapped and data["results"] == []):
             rows = []
         else:
-            rows = schema._rows(shape, data)
+            rows = schema._rows(shape, data, expr=params["jq_expr"])
         schema._require(endpoint_retry._consistent_counts(shape, rows))
         return _count(shape, rows, target)
     except (ValueError, RecursionError):

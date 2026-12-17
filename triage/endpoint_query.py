@@ -172,13 +172,17 @@ def _projection(expr, *, include_lengths=False, target_list=False):
     return shape
 
 
-def _rows(shape, data):
+def _rows(shape, data, *, expr=None):
     rows = data["results"]
     if shape.wrapped:
         _require(len(rows) == 1 and isinstance(rows[0], list))
         rows = rows[0]
     _require(rows and len(rows) <= data["total_items_processed"])
     _require(all(isinstance(r, dict) and r.keys() == shape.fields.keys() for r in rows))
+    if expr is not None:
+        from triage import endpoint_scope
+
+        endpoint_scope.projected(expr, data, shape, rows)
     return rows
 
 
@@ -236,7 +240,7 @@ def _empty_ports(shape, rows):
     return {"endpoint_rows": missing, "slices_with_ports": linked}
 
 
-def _check(shape, data, category):
+def _check(shape, data, category, *, expr=None):
     if category == "jq_index" and shape.address_index:
         _require(
             re.fullmatch(
@@ -263,7 +267,7 @@ def _check(shape, data, category):
         return {"issue": "untested_address"}
     if category != "nonempty" or shape.address_index:
         return None
-    rows = _rows(shape, data)
+    rows = _rows(shape, data, expr=expr)
     _require(not (shape.address_key and shape.endpoint_key))
     details = {}
     if shape.ready_addresses:
@@ -293,7 +297,7 @@ def _paired_removal(item, payload, observations):
         shape = _projection(later["jq_expr"])
         if shape.address_key is not None and shape.endpoint_key is None:
             # A second projection of the same endpoints would need an independent consistency check.
-            _check(shape, body, "nonempty")
+            _check(shape, body, "nonempty", expr=later["jq_expr"])
             count = _addresses(_rows(shape, body), shape.address_key)
             return {"call": match["call"], "visible_from": match["visible_from"], "addresses": count}
     except ValueError:
@@ -317,7 +321,7 @@ def assess(raw, trace):
         row = {k: item[k] for k in ("call", "turn", "visible_from", "category")}
         try:
             shape = _projection(params["jq_expr"])
-            issue = _check(shape, data, item["category"])
+            issue = _check(shape, data, item["category"], expr=params["jq_expr"])
         except ValueError:
             row["review"] = "unsupported"
         else:

@@ -125,3 +125,81 @@ def verify(params, total, shape, rows, service):
         labels, names = predicate
         possible = (names - excluded) & single if single else names - excluded
         jq._require(sum(row[service] not in labels for row in rows) <= len(possible))
+
+
+def _metadata_paths(expr, shape):
+    # _projection has validated the closed grammar. Walk literals in source
+    # order. A predicate literal, a label key and a formatted port are distinct.
+    prefix = jq._compact(expr).partition("{")[0]
+    literals = iter(json.loads(m[0]) for m in jq._LITERAL.finditer(expr) if m[0] != r'"\(.port)"')
+    predicate = prefix.partition("select(")[2].removesuffix(")|")
+    choices, pattern = [], None
+    if predicate == ".metadata.labels[@]|test(@)":
+        pattern = (next(literals), next(literals))
+    elif predicate:
+        for term in predicate.split("or"):
+            field = ("name",) if term == ".metadata.name==@" else ("label", next(literals))
+            choices.append((field, next(literals)))
+    paths = {}
+    for output, path in shape.fields.items():
+        if path == ".metadata.labels[@]":
+            paths[output] = ("label", next(literals))
+        elif path in (".metadata.name", ".metadata.namespace", ".metadata.labels"):
+            paths[output] = (path.rsplit(".", 1)[1],)
+    jq._require(next(literals, None) is None)
+    return paths, choices, pattern
+
+
+def _metadata(row, paths):
+    values = {}
+    for key, path in paths.items():
+        value = row[key]
+        if path == ("labels",):
+            jq._require(value is None or isinstance(value, dict))
+        else:
+            jq._require(isinstance(value, str) or (value is None and path[0] == "label"))
+        jq._require(values.setdefault(path, value) == value)
+    if ("labels",) in values:
+        labels = values[("labels",)] or {}
+        for key, value in labels.items():
+            jq._require(isinstance(value, str))
+            jq._require(values.setdefault(("label", key), value) == value)
+        for path, actual in values.items():
+            if path[0] == "label":
+                jq._require(labels.get(path[1]) == actual)
+    return values
+
+
+def _possible(values, path, wanted):
+    # An unprojected disjunct may explain this row. Never give it a value.
+    if path in values:
+        return values[path] == wanted
+    return path[0] != "label" or ("labels",) not in values
+
+
+def projected(expr, data, shape, rows):
+    """Veto contradictions only. This never supplies an unprojected name or service."""
+    paths, choices, pattern = _metadata_paths(expr, shape)
+    if not paths:
+        return
+    scope = data["scope"]
+    single, excluded = (
+        _fields(scope, data["total_items_processed"]) if ("name",) in paths.values() else (set(), set())
+    )
+    for row in rows:
+        values = _metadata(row, paths)
+        if ("namespace",) in values and scope["namespace"]:
+            jq._require(values[("namespace",)] == scope["namespace"])
+        if ("name",) in values:
+            name = values[("name",)]
+            jq._require(name not in excluded and (not single or name in single))
+        if choices:
+            jq._require(any(_possible(values, path, wanted) for path, wanted in choices))
+        if pattern and ("label", pattern[0]) in values:
+            value = values[("label", pattern[0])]
+            jq._require(isinstance(value, str))
+            _alternatives(pattern[1], {value})
+        for term in (scope["label_selector"] or "").split(","):
+            m = re.fullmatch(r"([A-Za-z0-9./_-]+)\s*(==|!=|=)\s*([A-Za-z0-9._-]*)", term.strip())
+            if m and (("label", m[1]) in values or ("labels",) in values):
+                jq._require((values.get(("label", m[1])) == m[3]) == (m[2] != "!="))

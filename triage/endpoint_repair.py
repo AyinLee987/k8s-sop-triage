@@ -123,7 +123,7 @@ def _candidate(row, params, data):
     try:
         expr = params["jq_expr"]
         shape = schema._projection(expr)
-        issue = schema._check(shape, data, row["category"])
+        issue = schema._check(shape, data, row["category"], expr=expr)
     except ValueError:
         return None
     if not issue:

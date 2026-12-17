@@ -71,7 +71,7 @@ def fields(original, data):
     try:
         shape = schema._projection(original)
         schema._require(shape.port_key)
-        rows = schema._rows(shape, data)
+        rows = schema._rows(shape, data, expr=original)
         groups = [row[shape.endpoint_key] for row in rows]
         schema._require(all(isinstance(group, list) for group in groups))
         members = [m for group in groups for m in group]
