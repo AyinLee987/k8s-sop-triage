@@ -50,3 +50,23 @@ Get-Content -Raw -LiteralPath tests/fixtures/service_reader_answers.json | pytho
 [预先核对](../tests/test_service_mixed_reader.py)表明去掉题号后，24 个非冲突场景的内容完全不变，另外 12 个只改变切片核对计数。以有效依据识别冲突为主要关注点。旧版完整信息保留上限为 24/36，新版为 36/36，另有 12 个端口一致或端口不符的明确判断应保持不变。这组实验刻意增加冲突比例，不能用来推算线上冲突频率。
 
 运行 `python -I -B -S tests/service_mixed_reader.py --out <新目录>` 可以复现两份题册。评分时使用 `--score` 参数，标准输入为包含 L 和 Q 两份答卷的 JSON 对象。
+
+## 第二轮结果
+
+在提交 `13db99a7` 固定规则和题册后，两名新的 Codex 读者各自只收到一份材料。两次都使用首份[答卷](../tests/fixtures/service_mixed_answers.json)，没有提供对错反馈。
+
+| 36 个场景 | 旧计数 | 修订计数 |
+| --- | ---: | ---: |
+| 判断和引用符合所给材料 | 36 | 36 |
+| 同时还原明细可支持的结论 | 24 | 36 |
+| 能明确确认端口一致或不符 | 12 | 12 |
+| 有证据确认冲突 | 0 | 12 |
+| 能确认有部分信息缺失 | 6 | 6 |
+| 无法区分原因 | 18 | 6 |
+| 题目字节数 | 15,210 | 15,810 |
+
+12 个变化都从笼统的证据不足转为明确存在冲突。其中 6 组同时含有第三条端口信息缺失的切片。两位读者各有 6 组修订版冲突，都引用了正确的 Service 和切片调用。所有修改合计增加 600 字节，平均每个受影响的页面增加 50 字节。没有改动的 24 组控制情形判断一致。冲突意味着需要复查数据，不能据此直接判定某个副本导致业务故障。
+
+~~~powershell
+Get-Content -Raw -LiteralPath tests/fixtures/service_mixed_answers.json | python -I -B -S tests/service_mixed_reader.py --score
+~~~

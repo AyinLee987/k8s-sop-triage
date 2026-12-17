@@ -48,3 +48,20 @@ def test_fully_supported_conflict_requires_both_counts_and_the_right_citation():
     assert before["supported_decisions"] == after["supported_decisions"] == 12
     assert (before["conflicts"], after["conflicts"]) == (0, 12)
     assert (before["uncertain"], after["uncertain"]) == (18, 6)
+
+
+def test_second_round_responses_locked_to_the_new_books():
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent / "fixtures" / "service_mixed_answers.json"
+    result = lab.collect(lab.holmes_io.parse_object(path.read_bytes().decode()))
+    assert result["response_sha256"] == "61050873906ffa46efc11b501083375e46ed3b1f03e64ca4b0ec2629b4c37d6b"
+    before, after = [result["totals"][k] for k in lab._VIEWS]
+    assert before["exact"] == after["exact"] == 36
+    assert before["partial"] == after["partial"] == 6
+    assert after["page_bytes"] - before["page_bytes"] == 600
+    assert (before["conflicts"], after["conflicts"]) == (0, 12)
+    assert (before["uncertain"], after["uncertain"]) == (18, 6)
+    for reader in result["by_book"].values():
+        assert reader["revised"]["conflicts"] == 6 and reader["first"]["conflicts"] == 0
+        assert reader["revised"]["full_supported"] == 18 and reader["first"]["full_supported"] == 12
