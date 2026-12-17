@@ -55,11 +55,7 @@ def _join(raw, rows, bodies):
     identities, facts, conflicts = {}, {}, set()
     pages = []
     checked = set()
-    for event, body, footer, tool, params, reply in log_pages._page_inputs(raw, events, args, ("frontend",)):
-        if not log_pages._counts(params, body, footer) or not log_pages._matches(
-            tool, params, reply, body, footer
-        ):
-            continue
+    for event, body, _, _, in_scope in log_pages.linked_pages(raw, events, args, ("frontend",)):
         call = event["call"]
         pod = args[call]["pod_name"]
         p = calls.get(call)
@@ -78,7 +74,7 @@ def _join(raw, rows, bodies):
         if (
             p in checked
             and call not in problems
-            and log_pages._frontend_scope(body, params)
+            and in_scope
             and visible_failures._single_origin(body, args[call])
             and event["visible_from"] == rows[p]["visible_from"]
         ):

@@ -15,7 +15,7 @@ from triage import log_control
 from triage.frontend_events import ambiguous_ids, app_source, error_level
 from triage.frontend_failures import _ROUTES
 from triage.holmes_io import parse_object
-from triage.log_pages import archived_output, reviewed_events, validated_pages
+from triage.log_pages import archived_output, linked_pages, reviewed_events
 from triage.log_window import _ns
 from triage.request_sample import completion
 from triage.trajectory import observation_events
@@ -172,7 +172,7 @@ def _observed_pages(record, trace, *, require_archive=False):
     if not events or not isinstance(reported, list) or len(events) != len(reported):
         return
     identities, facts, conflicts, pages = {}, {}, set(), []
-    for event, body, footer, counts in validated_pages(record, events, args, ("frontend",)):
+    for event, body, footer, counts, in_scope in linked_pages(record, events, args, ("frontend",)):
         call = event["call"]
         if event != reported[call - 1]:
             return
@@ -180,6 +180,10 @@ def _observed_pages(record, trace, *, require_archive=False):
         page = _collect(
             body, args[call]["pod_name"], event["target"], identities, facts, conflicts, check_start=True
         )
+        # A bad source row on this reply must not hide a conflicting
+        # completion on a different row. Never cite the disqualified page.
+        if not in_scope:
+            continue
         # Even a visible contradiction on a page without an intact archive
         # can veto a request identity. Never use that archive to fill a gap.
         if require_archive and (

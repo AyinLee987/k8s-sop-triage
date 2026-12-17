@@ -45,3 +45,23 @@ python -m experiments.log_sample.claim_replay --out claim-pairs.json
 ~~~powershell
 python -m pytest tests/test_visible_claims.py tests/test_visible_failures.py tests/test_trajectory_draft.py tests/test_timeline_notes.py tests/test_log_coverage.py
 ~~~
+
+## 同页混入一行无关日志会改变改稿吗
+
+一张已核实的前端回包先显示某请求的错误与 500 完成行。第二张回包又显示同一请求完成时返回 200，但其中另一行的容器、Pod 或命名空间与查询范围不符。旧逻辑整页跳过第二张，反而依据第一张建议改稿。这与[本地日志导航](LOG_HANDOFF.md#从原调用定位到日志行)对同一笔请求的判断冲突。
+
+现在先核对请求、可见回复、来源声明和行数。只要通过这些检查，就先用完整页检查请求标识、时间和记录冲突。范围异常的页仍无法独立证明故障，不能提供缺少的另一行，也不计入成功核实的页数。另一条记录有问题时，同页里可见的矛盾仍能撤销原先的反例。
+
+[合成复测](../tests/test_visible_veto.py)组合三种无错断言、三种来源冲突、两种页面顺序和两种归档完整性，每组 36 份报告。逐层检查轨迹发现、反例、实际改稿预览、日志导航和要求原始存档的配对。
+
+| 第二页中的目标记录 | 修复前提出改稿 | 修复后提出改稿 |
+| --- | ---: | ---: |
+| 同一请求但状态相反 | 36 / 36 | 0 / 36 |
+| 同一请求、记录完全相同 | 36 / 36 | 36 / 36 |
+| 无关请求 | 36 / 36 | 36 / 36 |
+
+以 `c666546` 为对照，24 份学习调查两次以相同顺序、相同票号生成复核批次。日志导航、工具检查、参数核对、复核队列、购物车补查和前端时钟均开启。387 个文件逐字节一致，20 份可读报告的 120 次换句对照也无变化。没有在原报告中发现这组误改。
+
+~~~bash
+python -m pytest -q tests/test_visible_veto.py tests/test_visible_failures.py tests/test_log_request_replay.py
+~~~

@@ -262,16 +262,19 @@ def _page_inputs(record, events, arguments, services):
         yield event, body, footer, tool, arguments[call], replies[tool["tool_call_id"]]
 
 
+def linked_pages(record, events, arguments, services):
+    """An authenticated reply may veto a request even when its scope disallows positive evidence."""
+    for event, body, footer, tool, params, reply in _page_inputs(record, events, arguments, services):
+        if (counts := _counts(params, body, footer)) and _matches(tool, params, reply, body, footer):
+            in_scope = event["service"] != "frontend" or _frontend_scope(body, params)
+            yield event, body, footer, counts, in_scope
+
+
 def validated_pages(record, events, arguments, services):
     """Return the same trusted pages for partial-coverage and positive-evidence checks."""
-    for event, body, footer, tool, params, reply in _page_inputs(record, events, arguments, services):
-        if (
-            not (counts := _counts(params, body, footer))
-            or not _matches(tool, params, reply, body, footer)
-            or (event["service"] == "frontend" and not _frontend_scope(body, params))
-        ):
-            continue
-        yield event, body, footer, counts
+    for event, body, footer, counts, in_scope in linked_pages(record, events, arguments, services):
+        if in_scope:
+            yield event, body, footer, counts
 
 
 def mixed_server_lines(record, events, arguments, services):
