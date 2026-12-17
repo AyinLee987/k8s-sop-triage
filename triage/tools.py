@@ -239,6 +239,16 @@ class ReadOnlyTools:
         started = time.monotonic()
         result = fn(timeout)
         text = json.dumps(result, ensure_ascii=False)
+        if name == "get_service" and len(text) > self.max_chars and result.get("ready_endpoints"):
+            # Keep the complete Service fields if only the endpoint names overflow.
+            # Never pass a partial list to a consumer that expects a complete one.
+            ready = result["ready_endpoints"]
+            if all(isinstance(value, str) and value.strip() for value in ready):
+                compact = {k: v for k, v in result.items() if k != "ready_endpoints"}
+                compact.update(ready_endpoint_entries=len(ready), ready_endpoints_omitted=True)
+                encoded = json.dumps(compact, ensure_ascii=False)
+                if len(encoded) <= self.max_chars:
+                    result, text = compact, encoded
         if len(text) > self.max_chars:
             result = {"truncated": True, "content": text[: self.max_chars]}
         with self._lock:

@@ -210,8 +210,13 @@ def _service_check(svc: dict, name: str) -> tuple[list[str], list[str]]:
     elif str(value) not in (target, "6379" if name == "redis" else "8000"):
         issues.append(f"{label} targetPort={value}（基线 {target}）")
     ready = svc.get("ready_endpoints")
-    if ("endpoints_error" in svc or not isinstance(ready, list)
-            or not all(isinstance(v, str) and v.strip() for v in ready)):
+    if "ready_endpoint_entries" in svc or "ready_endpoints_omitted" in svc:
+        count = svc.get("ready_endpoint_entries")
+        if ("endpoints_error" in svc or "ready_endpoints" in svc or svc.get("ready_endpoints_omitted") is not True
+                or type(count) is not int or count <= 0):
+            gaps.append(f"{label} 无法核实就绪端点条目数")
+    elif ("endpoints_error" in svc or not isinstance(ready, list)
+          or not all(isinstance(v, str) and v.strip() for v in ready)):
         gaps.append(f"{label} 缺少可核实的就绪端点列表")
     elif not ready:
         issues.append(f"{label} ready_endpoints=[]")
