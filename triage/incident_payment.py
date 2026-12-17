@@ -67,10 +67,7 @@ def inspect(raw, trace):
             trace["state"] not in ("review", "no_flags")
             or raw.get("record_only")
             or grading_feedback.FIELDS.intersection(raw)
-            or any(
-                key in raw and (type(raw[key]) is not int or raw[key] != expected)
-                for key, expected in (("num_compactions", 0), ("num_llm_calls", trace["turns"]))
-            )
+            or not holmes_io.replay_counts_match(raw, trace["turns"])
         ):
             return None
         report = trajectory.parse_report(raw)

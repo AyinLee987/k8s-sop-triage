@@ -79,8 +79,8 @@ def _inspect(raw):
     issued = {cid: i for i, cid in enumerate(requests, 1)}
     cuts = [i for i, m in enumerate(history) if m["role"] == "assistant"]
     decisions = [history[i] for i in cuts]
-    for key, expected in (("num_compactions", 0), ("num_llm_calls", len(decisions))):
-        _require(key not in raw or type(raw[key]) is int and raw[key] == expected)
+    _require(holmes_io.replay_counts_match(raw, len(decisions)))
+    _require("result" in raw or holmes_io.supported_tool_prompt(raw))
     view = tool_checklist.inspect(raw, query_arguments=True)
     _require(view["state"] == "ready")
     checks = coach_followup._checks(view)

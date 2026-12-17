@@ -20,6 +20,7 @@ from triage.holmes_io import (
     envelope_problem,
     evidence_history,
     outcome_problem,
+    replay_counts_match,
     terminal_problem,
 )
 from triage.log_preview import FOOTER, clipped, log_signals, split_output
@@ -346,6 +347,8 @@ def _normalize(record, pod_ids, log_args, coverage, *, conflicts=None, blocked=N
             cid = _id(msg.get("tool_call_id"))
             invalid |= not cid
             responses[cid].append((turn, pos, msg))
+    if "analysis" in record and "result" not in record and not replay_counts_match(record, turn):
+        invalid = True
     counts = Counter(_id(c.get("tool_call_id")) for c in calls)
     invalid |= not calls or set(counts) != set(requests) or set(counts) != set(responses)
     events = []

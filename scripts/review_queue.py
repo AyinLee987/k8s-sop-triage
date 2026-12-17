@@ -105,9 +105,10 @@ def _freeze(raw):
     issues = {row["code"] for row in trace["findings"] if row["action"] == "abstain"}
     if issues - {"malformed_report", "nonfinal_report"}:
         return _entry("invalid")
-    for key, expected in (("num_compactions", 0), ("num_llm_calls", trace["turns"])):
-        if key in raw and (type(raw[key]) is not int or raw[key] != expected):
-            return _entry("invalid")
+    if not holmes_io.replay_counts_match(raw, trace["turns"]):
+        return _entry("invalid")
+    if "result" not in raw and not holmes_io.supported_tool_prompt(raw):
+        return _entry("invalid")
     report = "ready"
     if issues:
         report = "nonfinal" if "nonfinal_report" in issues else "malformed"

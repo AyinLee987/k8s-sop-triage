@@ -71,6 +71,35 @@ def valid_counter(value) -> bool:
     return type(value) is int and 0 <= value < 2**63
 
 
+def replay_counts_match(data: dict, turns: int) -> bool:
+    """Require every declared count to agree with a complete, uncompacted replay.
+
+    Chat metadata is retained by older receivers even when top-level counters
+    were not. Billing data under metadata.costs is not a transcript header.
+    """
+    headers = [data]
+    if "result" not in data and "analysis" in data:
+        if "unverified_chat_history" in data:
+            return False
+        if isinstance(meta := data.get("metadata"), dict):
+            headers.append(meta)
+    return all(
+        key not in header or (valid_counter(header[key]) and header[key] == expected)
+        for header in headers
+        for key, expected in (("num_compactions", 0), ("num_llm_calls", turns))
+    )
+
+
+def supported_tool_prompt(data: dict) -> bool:
+    """Only chat can omit the prompt version. A declared version must be supported."""
+    if "result" in data or "analysis" not in data:
+        return data.get("prompt_version") == "v4"
+    meta = data.get("metadata")
+    return data.get("prompt_version", "v4") == "v4" and (
+        not isinstance(meta, dict) or meta.get("prompt_version", "v4") == "v4"
+    )
+
+
 def usage(data: dict) -> dict:
     return {k: data[k] for k in USAGE_FIELDS if valid_counter(data.get(k))}
 

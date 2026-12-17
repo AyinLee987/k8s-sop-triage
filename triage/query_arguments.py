@@ -267,10 +267,7 @@ def _row(item, proposal, controls):
 def _inspect(raw):
     from triage import coach_feedback, grading_feedback, trajectory, turn_replay
 
-    # The alert receiver stores chat analysis, with no CLI prompt version.
-    # Keep the v4 gate for CLI archives and any explicitly versioned record.
-    chat = "result" not in raw and "analysis" in raw and "prompt_version" not in raw
-    if (not chat and raw.get("prompt_version") != "v4") or holmes_io.tool_history_problem(raw):
+    if not holmes_io.supported_tool_prompt(raw) or holmes_io.tool_history_problem(raw):
         raise ValueError("unverified investigation")
     grading_feedback.verified_assignment(raw)
     trace = trajectory.review(raw)

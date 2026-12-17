@@ -155,9 +155,7 @@ def _events(raw, trace):
     _require(messages and isinstance(messages[-1], dict) and messages[-1].get("role") == "assistant")
     turns = trace["turns"]
     _require(holmes_io.valid_counter(turns) and turns > 0)
-    for key, expected in (("num_compactions", 0), ("num_llm_calls", turns)):
-        if key in raw:
-            _require(holmes_io.valid_counter(raw[key]) and raw[key] == expected)
+    _require(holmes_io.replay_counts_match(raw, turns))
 
     # The archive supplies only the ID-to-call mapping and tool identity.
     calls, known = raw.get("tool_calls", []), trace["events"]

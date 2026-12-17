@@ -442,6 +442,19 @@ def _diagnosis(resp: dict, counters: dict) -> dict:
             raise _BadResponse("malformed unexplained")
     fields = {"analysis": text, "answer": answer, "tool_calls": calls or [], "metadata": meta,
               "conversation_history": holmes_io.history(resp, chat=True)}
+    # An absent counter is optional. A bad declaration must not turn into
+    # absence during publication, or a partial transcript could look complete.
+    for key in ("num_llm_calls", "num_compactions"):
+        if key in resp:
+            fields[key] = resp[key] if holmes_io.valid_counter(resp[key]) else None
+    if "prompt_version" in resp:
+        version = resp["prompt_version"]
+        fields["prompt_version"] = version if version in ("v1", "v2", "v3", "v4") else None
+    # Do not import CLI results or experimental feedback as ordinary chat evidence.
+    from triage import grading_feedback
+
+    if "result" in resp or any(grading_feedback.FIELDS.intersection(part) for part in (resp, meta or {})):
+        fields["unverified_chat_history"] = True
     # Escaped lone surrogates and overflowing numbers must not produce invalid incident files.
     json.dumps(fields, ensure_ascii=False, allow_nan=False).encode("utf-8")
     return fields
