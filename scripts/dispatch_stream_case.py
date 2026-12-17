@@ -85,6 +85,22 @@ class _Envelope(cache.Profile):
         _require(len(self.gates) == len(self.schedule))
         self.gates[self.schedule[0]].set()
 
+    def allow_final_read(self, batch):
+        # Extend only after both original batches have fully returned. The
+        # callback gets a transcript, never a mode, an answer key or a guard.
+        _require(len(self.batches) == len(self.inputs) == 2 and self.schedule == self.workers)
+        _require(len(self.completed) == len(self.schedule))
+        (request,) = batch["tool_calls"]
+        label = request["id"]
+        _require(label not in self.gates)
+        selected = deepcopy(batch)
+        self.decorate(selected)
+        self.batches.append(selected)
+        self.expected.append(deepcopy(selected))
+        self.schedule.append(label)
+        self.gates[label] = Event()
+        self.gates[label].set()
+
     def completion(self, *, messages, **kwargs):
         turn = len(self.inputs)
         _require(kwargs["stream"] is False and turn <= len(self.batches))
@@ -172,7 +188,9 @@ def run(
     before_completion=None,
     answer="done",
     final_reader=None,
+    optional_read=None,
 ):
+    _require(optional_read is None or (len(batches) == 2 and type(batches) is list and type(expected) is list))
     scenario = _Envelope(count, policy, selector)
     scenario.answer = answer
     scenario.prepare(batches, expected, reverse)
@@ -187,6 +205,10 @@ def run(
     def completion(*, messages, **options):
         if before_completion is not None:
             before_completion(scenario.guard, messages)
+        if optional_read is not None and len(scenario.inputs) == 2:
+            batch = optional_read(deepcopy(messages))
+            if batch is not None:
+                scenario.allow_final_read(batch)
         if final_reader is not None and len(scenario.inputs) == len(scenario.batches):
             # A deterministic terminal response may use only the visible transcript.
             scenario.answer = final_reader(deepcopy(messages))
@@ -194,7 +216,7 @@ def run(
         return scenario.completion(messages=messages, **options)
 
     host = Box(
-        max_steps=max(3, len(batches) + 1),
+        max_steps=4 if optional_read is not None else max(3, len(batches) + 1),
         llm=Box(model="synthetic", completion=completion),
         _get_tools=lambda: [{"function": {"name": k}} for k in (mixed._LOG, mixed._JQ, mixed._TABLE)],
         _invoke_llm_tool_call=lambda **kw: scenario.worker(api, **kw),
