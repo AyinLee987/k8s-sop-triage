@@ -235,7 +235,7 @@ python -B -I -S scripts/dispatch_review.py --learn --static-checks --compare-rep
 
 仅工具错误大类吻合记为 `category_only`，例如另一列越界或没有指出具体值的选择器错误。无报错、其他类型错误、无法验证诊断分别记为 `no_diagnostic`、`different_error`、`unverified`。例如无法对上发现 API 版本的地址请求不能确认。身份或归档内容冲突则整份比较停止。
 
-剩余两条只在回包后捕获的提示是容器下标越界和 jq 编译错误。两处时点的检查都开发于这批原记录。20/22 衡量已知回包提示在同一请求上能提前提醒多少，无法估计新题召回率、额外可解的故障数或净成本。成绩只在所有请求核对完成后读取，沿用原判。
+剩余两条只在回包后捕获的提示是容器下标越界和 [jq 编译错误](JQ_COMPATIBILITY.md)。两处时点的检查都开发于这批原记录。20/22 衡量已知回包提示在同一请求上能提前提醒多少，无法估计新题召回率、额外可解的故障数或净成本。成绩只在所有请求核对完成后读取，沿用原判。
 
 ~~~powershell
 python -m pytest -q tests/test_dispatch_outcomes.py tests/test_dispatch_comparison.py tests/test_dispatch_comparison_report.py

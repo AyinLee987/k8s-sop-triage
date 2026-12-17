@@ -27,6 +27,17 @@ _ASSETS = {
     ),
 }
 _VERSION = "jq-1.8.1"
+# Linux AMD64, used only by explicit compatibility controls.
+# https://raw.githubusercontent.com/jqlang/jq/master/sig/v1.6/sha256sum.txt
+# https://github.com/jqlang/jq/releases/download/jq-1.7.1/sha256sum.txt
+_COMPAT = {
+    "jq-1.6": ("jq-linux64", 3_953_824, "af986793a515d500ab2d35f8d2aecd656e764504b789b66d7e1a0b727a124c44"),
+    "jq-1.7.1": (
+        "jq-linux-amd64",
+        2_319_424,
+        "5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5",
+    ),
+}
 
 # Each slice has its own ports. Readiness alone cannot identify a slice or an endpoint.
 _SLICES = (
@@ -165,7 +176,11 @@ def _result(process, group, expected):
 def _verified_bytes(path):
     if sys.platform not in _ASSETS:
         raise ValueError("unsupported jq platform")
-    name, size, digest = _ASSETS[sys.platform]
+    return _checked_asset(path, _ASSETS[sys.platform])
+
+
+def _checked_asset(path, asset):
+    name, size, digest = asset
     if path.is_symlink() or not path.is_file() or path.stat().st_size != size:
         raise ValueError("expected the pinned jq executable for this platform")
     binary = path.read_bytes()
@@ -175,9 +190,14 @@ def _verified_bytes(path):
 
 
 @contextmanager
-def _verified_jq(path):
+def _verified_jq(path, *, expected=_VERSION):
     """Isolate the pinned executable for fixed synthetic controls only."""
-    name, binary = _verified_bytes(path)
+    if expected == _VERSION:
+        name, binary = _verified_bytes(path)
+    elif sys.platform == "linux" and expected in _COMPAT:
+        name, binary = _checked_asset(path, _COMPAT[expected])
+    else:
+        raise ValueError("unsupported jq build")
     with tempfile.TemporaryDirectory(prefix="jq-synthetic-") as folder:
         # Execute only the verified bytes, even if the original path changes after hashing.
         exe = Path(folder) / name
@@ -201,7 +221,7 @@ def _verified_jq(path):
             )
 
         version = run(["--version"])
-        if version.returncode or version.stderr or version.stdout.decode("ascii").strip() != _VERSION:
+        if version.returncode or version.stderr or version.stdout.decode("ascii").strip() != expected:
             raise ValueError("unexpected jq version")
         yield lambda expression, data: run(["-c", expression], data)
 
