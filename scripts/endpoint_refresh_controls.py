@@ -22,7 +22,13 @@ from scripts import endpoint_controls as controls
 from scripts import endpoint_dispatch_repro as dispatch
 from scripts import endpoint_repair_controls as oracle
 from scripts import log_arguments_repro as upstream
-from triage import endpoint_evidence, holmes_io, tool_coach, tool_retry_context
+from triage import (
+    endpoint_evidence,
+    endpoint_slice_preview,
+    holmes_io,
+    tool_coach,
+    tool_retry_context,
+)
 
 _TARGET = ("grpc", "TCP", 7070)
 _SERVICE = "kubernetes.io/service-name"
@@ -35,6 +41,9 @@ _REPAIRED = _PREFIX + (
     "p:if $slice.ports == null then null else [$slice.ports[] | {name,protocol,port}] end}]}"
 )
 _FLAT = _PREFIX + "{s:.metadata.name," + _MEMBERS + ",p:" + _PORTS + "}"
+_GUARDED = (
+    _PREFIX + "{s:.metadata.name," + _MEMBERS + ",p:if (.ports == null) then (null) else " + _PORTS + " end}"
+)
 _OLD = {
     "raw": _PREFIX + "{s:.metadata.name," + _MEMBERS + ",p:.ports}",
     "partial": _PREFIX + "{s:.metadata.name," + _MEMBERS + ",p:[.ports[]? | {name,port}]}",
@@ -102,7 +111,7 @@ def _expected(document, program):
     for item in document["items"]:
         if item["metadata"]["labels"][_SERVICE] != "demo-cart":
             continue
-        ports = item["ports"]
+        ports = item.get("ports")
         if program == _OLD["partial"]:
             ports = [{"name": p["name"], "port": p["port"]} for p in ports]
         members = []
@@ -119,7 +128,7 @@ def _expected(document, program):
 
 
 def _send(api, run, history, document, program, *, blocked=False):
-    _require(program in (_FAILED, _REPAIRED, *_OLD.values()))
+    _require(program in (_FAILED, _REPAIRED, _GUARDED, *_OLD.values()))
 
     def backend(given):
         _require(holmes_io._same_json(given, dispatch._params(program)))
@@ -147,7 +156,7 @@ def _send(api, run, history, document, program, *, blocked=False):
 
 
 def _answer(client):
-    """Decode only the four verified fixture programs. Never pair different replies."""
+    """Decode only the verified fixture programs. Never pair different replies."""
     params = client["result"]["params"]
     body = holmes_io.parse_object(client["result"]["data"])
     if holmes_io._same_json(params, dispatch._params(_REPAIRED)):
@@ -155,13 +164,14 @@ def _answer(client):
         # inside each nonempty slice. Do not use a neighboring slice's ports.
         for row in body["results"]:
             members = row["e"]
-            _require(members)
-            ports = members[0]["p"]
+            # If there is no member, no value was visible in the nested
+            # layout. None records lack of evidence, not a claim on ports.
+            ports = members[0]["p"] if members else None
             for m in members:
                 oracle._verify(m.pop("p"), ports)
             row["p"] = ports
         params = dispatch._params(_FLAT)
-    _require(any(holmes_io._same_json(params, dispatch._params(p)) for p in _OLD.values()))
+    _require(any(holmes_io._same_json(params, dispatch._params(p)) for p in (*_OLD.values(), _GUARDED)))
     view = endpoint_evidence.summarize(params, body, target=_TARGET)
     _require(view and view["slice_rows"] == 2 and view["addressed_members"] == view["member_rows"])
     if not view["ready_addressed"] or view["target_unresolved"]:
@@ -174,7 +184,20 @@ def _observation(api, run, history, doc, program):
     return _answer(client), len(messages[-1]["content"].encode("utf8"))
 
 
-def _trial(api, run, *, earlier, current, size, source):
+def _check_preview(messages, *, collision, route):
+    """Freeze before refresh. No bytes from a proposal are passed to jq."""
+    before = deepcopy(messages)
+    (choice,) = endpoint_slice_preview.at_decision(messages)
+    _require(holmes_io._same_json(messages, before))
+    _require(choice.summary["issued"] == len(messages) // 2)
+    if collision:
+        _require(choice.params is None and choice.summary["decision"] == "already_issued")
+    else:
+        _require(choice.summary["decision"] == "preview" and choice.summary["first_check"] == route)
+        _require(holmes_io._same_json(choice.params, dispatch._params(_GUARDED)))
+
+
+def _trial(api, run, *, earlier, current, size, source, preview=False):
     old = _OLD[source]
     doc = _snapshot(current, size)
     first, prior = _send(api, run, [], _snapshot(earlier, size), old)
@@ -194,16 +217,18 @@ def _trial(api, run, *, earlier, current, size, source):
     _require(page["missing"] == ([] if complete else ["protocol"]))
     observed = _answer(prior)
     _require(observed == (_TRUTH[earlier] if complete else "unknown"))
+    collision = old == _FLAT
+    if preview:
+        _check_preview(messages, collision=collision, route=issue["route"])
     history = [prior, failure]
     repaired = _observation(api, run, deepcopy(history), doc, _REPAIRED)
     # A blocked repeat is a separate negative control. Do not charge
     # an extra call to any policy; they all receive the same two replies.
-    collision = old == _FLAT
     if collision:
         _send(api, run, deepcopy(history), doc, _FLAT, blocked=True)
         fresh = repaired
     else:
-        fresh = _observation(api, run, deepcopy(history), doc, _FLAT)
+        fresh = _observation(api, run, deepcopy(history), doc, _GUARDED if preview else _FLAT)
     _require(repaired[0] == fresh[0] == _TRUTH[current])
     return {
         "repair": repaired,
@@ -227,18 +252,53 @@ def _score(stats, truth, result):
     stats["held"] += int(answer == truth == "unknown")
 
 
-def experiment(api, run):
+def _boundaries(api, run):
+    """An empty slice still has a parent row, even when no child can display its ports."""
+    stats = Counter()
+    for state, field in product(("empty", "unready", "ready"), ("absent", "null", "empty", "ports")):
+        doc = _snapshot("wrong", 1)
+        second = doc["items"][2]
+        if state == "empty":
+            second["endpoints"] = []
+        elif state == "unready":
+            second["endpoints"][0]["conditions"]["ready"] = False
+        if field == "absent":
+            del second["ports"]
+        elif field == "null":
+            second["ports"] = None
+        elif field == "empty":
+            second["ports"] = []
+        first, failure = _send(api, run, [], doc, _FAILED)
+        _check_preview(first, collision=False, route="review_preview")
+        _, nested = _send(api, run, [deepcopy(failure)], doc, _REPAIRED)
+        _, flat = _send(api, run, [deepcopy(failure)], doc, _GUARDED)
+        expected = "match" if state != "ready" else "different" if field == "ports" else "unknown"
+        _require(_answer(nested) == _answer(flat) == expected)
+        a, b = (holmes_io.parse_object(c["result"]["data"])["results"][1] for c in (nested, flat))
+        _require("p" in b and "p" not in a)
+        oracle._verify(b["p"], second.get("ports"))
+        if state == "empty":
+            _require(not a["e"] and not b["e"])
+            stats["no_child"] += 1
+        stats["null" if b["p"] is None else "listed" if b["p"] else "empty"] += 1
+        stats[expected] += 1
+        stats.update(cases=1, requests=3)
+    return dict(stats)
+
+
+def experiment(api, run, *, preview=False):
     totals = {key: Counter() for key in ("repair", "reuse", "slice")}
     by_size = {size: Counter() for size in _SIZES}
     dispatches = Counter()
     for (old, new), n, kind in product(_CASES, _SIZES, _OLD):
-        results, blocked = _trial(api, run, earlier=old, current=new, size=n, source=kind)
+        results, blocked = _trial(api, run, earlier=old, current=new, size=n, source=kind, preview=preview)
         dispatches.update(shared=2, repair=1, slice=int(not blocked), refused_controls=int(blocked))
         for name, result in results.items():
             _score(totals[name], _TRUTH[new], result)
             by_size[n][name] += result[1]
     return {
-        "version": 1,
+        "version": 2 if preview else 1,
+        **({"guarded_preview": True, "boundaries": _boundaries(api, run)} if preview else {}),
         "synthetic": True,
         "model_calls": 0,
         "jq_version": controls._VERSION,
@@ -249,10 +309,10 @@ def experiment(api, run):
     }
 
 
-def reproduce(source, jq):
+def reproduce(source, jq, *, preview=False):
     api = upstream.load(source)
     with controls._verified_jq(jq) as run:
-        return experiment(api, run)
+        return experiment(api, run, preview=preview)
 
 
 def main(argv=None):
@@ -260,11 +320,12 @@ def main(argv=None):
     cli.add_argument("--source", type=Path, required=True)
     cli.add_argument("--jq", type=Path, required=True)
     cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument("--preview", action="store_true", help="verify guarded preview and empty-slice controls")
     args = cli.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         cli.error("choose a new output file")
     try:
-        report = reproduce(args.source, args.jq)
+        report = reproduce(args.source, args.jq, preview=args.preview)
         encoded = json.dumps(report, indent=2, allow_nan=False) + "\n"
         with args.out.open("x", encoding="utf8", newline="\n") as stream:
             stream.write(encoded)
