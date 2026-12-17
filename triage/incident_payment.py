@@ -7,17 +7,17 @@ from triage import (
     dispatch_review,
     grading_feedback,
     holmes_io,
+    query_review,
     series_coverage,
+    tool_followup,
     trajectory,
 )
 
 
 def _window(raw, messages, trace, check):
     """Three different orders: request, reply and archived tool. Join by ID."""
-    sent = [
-        req["id"] for msg in messages if msg["role"] == "assistant" for req in (msg.get("tool_calls") or [])
-    ]
-    replies = [msg["tool_call_id"] for msg in messages if msg["role"] == "tool"]
+    requests, replies = holmes_io.completed_tools(messages)
+    sent, returned = list(requests), list(replies)
     archive = {tool["tool_call_id"]: i for i, tool in enumerate(raw["tool_calls"], 1)}
     conflicts = {}
     events = trajectory.observation_events(raw, conflicts=conflicts)
@@ -35,13 +35,16 @@ def _window(raw, messages, trace, check):
         key = sent[ref["issued"] - 1]
         number = archive[key]
         event = events[number - 1]
+        params = query_review._object(requests[key]["function"]["arguments"])
         if (
-            key != replies[ref["returned"] - 1]
+            key != returned[ref["returned"] - 1]
             or number in conflicts
             or event["tool"] != "fetch_pod_logs"
             or event["status"] != "success"
             or event["visible_from"] != ref["visible_from"]
             or event["visible_from"] > check["turn"]
+            or params is None
+            or not tool_followup._verified(raw, requests, replies, number, params)
         ):
             raise ValueError("unverified log reference")
         return {"call": number, **ref}
@@ -64,8 +67,10 @@ def inspect(raw, trace):
             trace["state"] not in ("review", "no_flags")
             or raw.get("record_only")
             or grading_feedback.FIELDS.intersection(raw)
-            or type(raw.get("num_compactions", 0)) is not int
-            or raw.get("num_compactions", 0) != 0
+            or any(
+                key in raw and (type(raw[key]) is not int or raw[key] != expected)
+                for key, expected in (("num_compactions", 0), ("num_llm_calls", trace["turns"]))
+            )
         ):
             return None
         report = trajectory.parse_report(raw)

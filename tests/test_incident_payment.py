@@ -145,3 +145,68 @@ def test_separate_failed_query_metadata_does_not_suppress_a_verified_window():
     assert note["window"]["template"]["call"] == 2
     trace["events"][1]["turn"] = True
     assert not incident_payment.inspect(raw, trace)["window"]
+
+
+@pytest.mark.parametrize("index", [0, 1])
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "call_id",
+        "name",
+        "tool_name",
+        "role",
+        "missing_params",
+        "missing_data",
+        "outer_params",
+        "second_result",
+        "extra_data",
+        "images",
+        "arguments",
+        "signature",
+    ],
+)
+def test_receipt_body_and_identity_required_for_both_log_targets(index, damage):
+    raw = sample()
+    call = raw["tool_calls"][index]
+    result = call["result"]
+    if damage == "call_id":
+        result["tool_call_id"] = raw["tool_calls"][1 - index]["tool_call_id"]
+    elif damage in ("name", "tool_name"):
+        result[damage] = "other"
+    elif damage == "role":
+        result["role"] = "assistant"
+    elif damage == "missing_params":
+        result.pop("params")
+    elif damage == "missing_data":
+        result.pop("data")
+    elif damage == "outer_params":
+        call["params"] = {}
+    elif damage == "second_result":
+        result["result"] = {}
+    elif damage == "extra_data":
+        call["data"] = "private"
+    elif damage == "images":
+        result["images"] = ["private"]
+    elif damage == "arguments":
+        result["arguments"] = "{}"
+    else:
+        result["tool_coach_hint"] = "private"
+    note = _check(raw)
+    assert note["window"] is None and note["interval"]["median_ms"] == 173
+    assert "支付查询" not in incident_payment.markdown(note)
+
+
+@pytest.mark.parametrize("value", [False, True, 0, 1, 2, 4, 3.0, None, "3", []])
+def test_declared_model_call_counter_must_match_complete_turns(value):
+    raw = sample()
+    raw["num_llm_calls"] = value
+    assert _check(raw) is None
+    raw["num_llm_calls"] = 3
+    assert _check(raw)["window"]
+
+
+def test_even_a_non_template_payment_receipt_can_invalidate_the_window():
+    raw = sample(_payment(), _payment(limit=40), _checkout())
+    assert _check(raw)["window"]["template"]["call"] == 1
+    raw["tool_calls"][1]["result"].pop("data")
+    assert _check(raw)["window"] is None
