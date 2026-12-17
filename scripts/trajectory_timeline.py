@@ -56,7 +56,10 @@ def _coach(raw, row):
                 row.setdefault("coach_dropped", {})[str(info["call"])] = dropped
 
 
-def collect(src, *, include_audit=False, include_queries=False, include_coach=False, include_dispatch=False):
+def collect(
+    src, *, include_audit=False, include_queries=False, include_coach=False,
+    include_dispatch=False, include_progress=False,
+):
     rows = []
     for file in sources(src):
         raw = read_response(file)
@@ -85,6 +88,10 @@ def collect(src, *, include_audit=False, include_queries=False, include_coach=Fa
             from scripts import timeline_dispatch
 
             row["dispatch"] = timeline_dispatch.project(raw, row["replay"])
+        if include_progress:
+            from scripts import endpoint_progress_replay
+
+            row["progress"] = endpoint_progress_replay.project(raw, row)
         if not include_queries:
             for event in row["replay"].get("events", ()):
                 for key in (
@@ -120,6 +127,8 @@ def collect(src, *, include_audit=False, include_queries=False, include_coach=Fa
     if any(item["code"] == "tool_reply" for row in rows for item in row["findings"]):
         guide["tool_reply"] = (reply_review.TITLE, reply_review.ADVICE)
     result = {"runs": rows, "guide": guide, "audit": include_audit}
+    if include_progress:
+        result["progress"] = True
     if include_coach:
         result["coach"] = True
     if include_dispatch:
@@ -147,6 +156,9 @@ def render(data):
     if data.get("dispatch"):
         script += TEMPLATE.with_name("timeline_dispatch.js").read_text(encoding="utf-8")
         draw += "  dispatchChecks.draw();\n"
+    if data.get("progress"):
+        script += TEMPLATE.with_name("timeline_fields.js").read_text(encoding="utf-8")
+        draw += "  fieldReview.draw();\n"
     conflicts = data.get("queries") and any(
         event.get(key, {}).get("selector_conflicts")
         for row in data.get("runs", ())
@@ -185,12 +197,15 @@ def render(data):
     return page.replace(MARKER, payload.replace("<", r"\u003c"))
 
 
-def build(src, out, *, include_audit=False, include_queries=False, include_coach=False, include_dispatch=False):
+def build(
+    src, out, *, include_audit=False, include_queries=False, include_coach=False,
+    include_dispatch=False, include_progress=False,
+):
     if out.suffix.lower() != ".html":
         raise ValueError("expected an HTML destination")
     data = collect(
         src, include_audit=include_audit, include_queries=include_queries,
-        include_coach=include_coach, include_dispatch=include_dispatch,
+        include_coach=include_coach, include_dispatch=include_dispatch, include_progress=include_progress,
     )
     html = render(data)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -219,10 +234,13 @@ def main():
     parser.add_argument(
         "--dispatch-review", action="store_true", help="compare pending requests with their original replies"
     )
+    parser.add_argument(
+        "--endpoint-progress", action="store_true", help="link visible EndpointSlice fields at each change"
+    )
     args = parser.parse_args()
     try:
         summary = build(
-            args.source, args.out, include_audit=args.monitor_audit,
+            args.source, args.out, include_audit=args.monitor_audit, include_progress=args.endpoint_progress,
             include_queries=args.query_review, include_coach=args.tool_coach, include_dispatch=args.dispatch_review,
         )
         print(json.dumps(summary))

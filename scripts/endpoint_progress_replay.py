@@ -61,7 +61,7 @@ def _expect(view):
     return sources, edges
 
 
-def review(raw):
+def _verified(raw):
     messages = holmes_io.evidence_history(raw)
     turns, frames = _freeze(messages)
     issued = tool_coach_replay._requests(messages, raw["tool_calls"])
@@ -125,7 +125,52 @@ def review(raw):
 
     _require((sources, edges) == _expect(view))
     counts.update(errors=len(sources), pages=len(receipts), references=len(edges))
-    return counts
+    return counts, frames, issued
+
+
+def review(raw):
+    return _verified(raw)[0]
+
+
+def project(raw, row):
+    """Bind already frozen observations to the local replay. Never export request or reply text."""
+    counts, frames, issued = _verified(raw)
+    replay = row["replay"]
+    _require(replay["available"] and row["turns"] == counts["decisions"])
+    events = replay["events"]
+
+    def locate(item):
+        call = issued[item["issued"] - 1][0]
+        _require(type(call) is int and 0 < call <= len(events))
+        event = events[call - 1]
+        _require(event["tool"] == "kubernetes_jq_query" and event["response"] == "verified")
+        coords = {"call": call, "turn": item["turn"], "visible_from": item["visible_from"]}
+        _require(all(holmes_io._same_json(event[k], v) for k, v in coords.items()))
+        return coords
+
+    def export(group):
+        errors = {e["issued"]: locate(e) for e in group["errors"]}
+        pages = []
+        for p in group["pages"]:
+            timing = [
+                {"call": errors[t["error"]]["call"], "label": endpoint_groups._TIMING[t["relation"]]}
+                for t in p["timing"]
+            ]
+            pages.append({
+                **locate(p),
+                "fields": endpoint_groups._names(p["fields"]),
+                "missing": endpoint_groups._names(p["missing"]) if p["missing"] else "",
+                "first": p["issued"] in group["first_full"],
+                "alias": bool(p["ready_label"]),
+                "timing": timing,
+            })
+        return {
+            "targets": endpoint_groups._names(group["targets"]),
+            "errors": list(errors.values()),
+            "pages": pages,
+        }
+
+    return {str(decision): [export(group) for group in groups] for decision, groups in frames}
 
 
 def audit():
