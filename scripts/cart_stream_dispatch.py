@@ -68,9 +68,9 @@ class _Stats(_Row):
         return self
 
 
-def _compile(source, enabled):
+def _compile(source, enabled, *, shadow=False):
     """Keep the full method including choice folding, terminal handling and approval staging."""
-    tree = ast.parse(overlay.checked(source, enabled=enabled))
+    tree = ast.parse(overlay.checked(source, enabled=enabled, shadow=shadow))
     (merge,) = [v for v in tree.body if getattr(v, "name", None) == "_merge_choices"]
     (cls,) = [v for v in tree.body if getattr(v, "name", None) == "ToolCallingLLM"]
     parts = {
@@ -336,10 +336,11 @@ def _exercise(
     swap=False,
     resume=None,
     profile=None,
+    keep_original=False,
 ):
     api = session.api
     name = session.name
-    ready = arm in ("target", "approval")
+    ready = arm in ("target", "approval") and not keep_original
     target = name if ready else None
     original = study._batch(name, wrapped, False)
     if arm == "metadata":

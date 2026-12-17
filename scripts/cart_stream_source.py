@@ -26,16 +26,24 @@ _CHOOSE = """            response_message = cart_selector.choose(
 """
 
 
-def _edit(text):
+def _edit(text, *, shadow=False):
     if any(text.count(mark) != 1 for mark in (_BEFORE, _MERGE, _APPEND)) or "cart_selector" in text:
         raise ValueError("unexpected integration boundary")
-    initial = text.replace(_BEFORE, _OPEN + _BEFORE).replace(_MERGE, _INSPECT + _MERGE)
+    opening = _OPEN
+    if shadow:
+        # The lab binds a local observation factory in the isolated method namespace.
+        if "_new_observer" in text:
+            raise ValueError("unexpected observer binding")
+        opening = "        cart_selector = _new_observer(" + _OPEN.split("cart_selector = CartStream(", 1)[1]
+    initial = text.replace(_BEFORE, opening + _BEFORE).replace(_MERGE, _INSPECT + _MERGE)
     return initial.replace(_APPEND, _APPEND + _CHOOSE)
 
 
-def checked(source, *, enabled):
+def checked(source, *, enabled, shadow=False):
+    if shadow and not enabled:
+        raise ValueError("observer requires a separate program")
     original = log_feedback.verified(source)[_FILE].decode("utf8")
-    return _edit(original) if enabled else original
+    return _edit(original, shadow=shadow) if enabled else original
 
 
 def diff(source):
