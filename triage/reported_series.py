@@ -171,6 +171,11 @@ def inspect(record, trace):
     return {"version": 1, "report_turn": turn, "items": items} if items else None
 
 
+def both_exact(item):
+    """An explanation-only edit would leave a second exact, conflicting statement."""
+    return {c["field"] for c in item["claims"] if not c["approximate"]} == {"cause", "explains"}
+
+
 def markdown(view):
     if not view:
         return ""
@@ -187,6 +192,8 @@ def markdown(view):
                 "",
             ]
         )
+        if both_exact(item):
+            lines.extend(["根因和说明都写了精确值，请一起核对两处。已暂停单独改写说明。", ""])
         for claim in item["claims"]:
             delta = claim["delta_ms"]
             label = "约 " if claim["approximate"] else ""

@@ -79,15 +79,21 @@ def test_preserve_outer_spacing_and_independent_user_side_value(phrase):
     assert edit["replacement"] == REPLACEMENT
 
 
-def test_multiple_roots_recompute_independently_and_handle_a_string_source_with_repeated_values():
+@pytest.mark.parametrize("prefix", ["", "约"])
+def test_multiple_roots_recompute_independently_and_handle_a_string_source_with_repeated_values(prefix):
     second = root(
-        cause="间隔 1–12 毫秒（中位 9 毫秒）",
+        cause=f"间隔 1–12 毫秒（中位 {prefix}9 毫秒）",
         evidence="全部 5 单，上一处理→支付开始为 12、7、1、7、10 毫秒",
         explains="实测中位 9 毫秒。",
     )
     report, view = inputs(root(), root(evidence=[]), second)
-    first, other = series_edit.propose(report, view)
+    first, *others = series_edit.propose(report, view)
     assert first["field"] == "root_causes.0.explains"
+    assert view["items"][1]["median_ms"] == 7
+    if not prefix:
+        assert others == []
+        return
+    [other] = others
     assert other["field"] == "root_causes.2.explains"
     assert other["basis"] == "root_causes.2.evidence"
     assert other["replacement"] == "所列 5 笔样本的中位数为 7 毫秒"

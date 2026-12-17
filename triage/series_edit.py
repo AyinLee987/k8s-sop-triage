@@ -123,4 +123,8 @@ def propose(report, view) -> list[dict]:
             candidates.append((root, item))
     if view.get("items") != [item for _, item in candidates]:
         return []
-    return [edit for root, item in candidates if (edit := _draft(root, item))]
+    return [
+        edit
+        for root, item in candidates
+        if not series.both_exact(item) and (edit := _draft(root, item))
+    ]

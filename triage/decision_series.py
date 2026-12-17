@@ -30,8 +30,8 @@ def _candidate(report):
         return None
     index, root, item, edit = matches[0]
     claims = {c["field"]: c for c in item["claims"]}
-    if "cause" in claims and not claims["cause"]["approximate"]:
-        # A one-field change would leave a second, equally exact statement.
+    if reported_series.both_exact(item):
+        # Reject after the uniqueness check. Do not promote another match.
         return None
     measured = claims["explains"]
     old = root["explains"]
