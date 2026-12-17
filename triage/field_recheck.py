@@ -35,12 +35,12 @@ def _observation(row, reply, name, original, kind):
     flag, body = turn_replay.visible_body(sent, reply, name)
     if flag != "verified":
         return {"state": "unverified"}
-    # Only after validating the actual echo, use the equivalent original
-    # full query to check the visible reply's scope and projected layout.
     data = query_review._object(body)
-    result = query_review._classify(query_review.TOOLS[name], original, data)
+    tool = query_review.TOOLS[name]
+    params = field_evidence._visible_params(tool, sent, data, original=original)
+    result = query_review._classify(tool, params, data)
     if result == "nonempty" and kind is not None:
-        return {"state": result, "evidence": field_evidence._coverage(kind, row, original, data)}
+        return {"state": result, "evidence": field_evidence._coverage(kind, row, params, data)}
     if result in ("empty", "nonempty"):
         return {"state": result}
     return {"state": "unverified" if result == "unknown" else "diagnostic"}
@@ -80,8 +80,9 @@ def review(messages, *, source, kind=None):
         ((pos, original, _),) = [entry for entry in arrivals if entry[0]["issued"] == source]
         fn = original["function"]
         name = fn["name"]
-        params = query_review._object(fn["arguments"])
-        if not query_review._valid_query(query_review.TOOLS[name], params) or params["namespace"] != "boutique":
+        tool = query_review.TOOLS[name]
+        params = field_evidence._issued(tool, query_review._object(fn["arguments"]))
+        if not query_review._valid_query(tool, params) or params["namespace"] != "boutique":
             return None
 
         def same(row):

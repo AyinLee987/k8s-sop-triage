@@ -36,6 +36,20 @@ def _require(test):
         raise ValueError("unsupported field evidence")
 
 
+def _issued(tool, params):
+    """Compare equivalent EndpointSlice queries without changing the wire request."""
+    return endpoint_retry._issue_params(params) if tool == "jq" else params
+
+
+def _visible_params(tool, sent, data, *, original=None):
+    """Call only after validating the actual echo. A previous query cannot prove this scope."""
+    if _issued(tool, sent) is not sent:
+        return query_review.service_scope_params(sent, data)
+    # Other tools still need the explicit first query for an equivalent
+    # follow-up with omitted nulls. The caller checks equivalence separately.
+    return sent if original is None else _issued(tool, original)
+
+
 def _verified(request, reply, tool, *, original=None):
     _require(query_arguments._plain(request, reply) and query_arguments._unambiguous(request, reply))
     fn = request["function"]
@@ -43,12 +57,10 @@ def _verified(request, reply, tool, *, original=None):
     params = query_review._object(fn["arguments"])
     state, body = turn_replay.visible_body(params, reply, fn["name"])
     _require(state == "verified")
-    # Check the actual echo first. Only an equivalent later request may
-    # borrow the original query's explicit nulls for layout validation.
     if original is not None:
-        _require(tool_evidence.parameters_match(fn["name"], original, params))
-        params = original
+        _require(tool_evidence.parameters_match(fn["name"], _issued(tool, original), params))
     data = query_review._object(body)
+    params = _visible_params(tool, params, data, original=original)
     _require(query_review._classify(tool, params, data) == "nonempty" and params["namespace"] == "boutique")
     return params, data
 

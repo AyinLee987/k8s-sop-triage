@@ -154,7 +154,11 @@ def test_refusal_or_incomplete_new_evidence_never_reuses_original_pair(side, mod
     latest = _again(tag="later", side=side, damaged=mode, compact=True)
     last = _check(history + latest + [_END])["last"]
     assert last["turn"] == 3 and last["comparison"] is None
-    assert last["state"] == ("unverified" if mode in ("api", "bad") else "missing_evidence")
+    # Compact slices require an explicit v1 scope before restoring either selector.
+    if mode == "api" and side == "slice":
+        assert last[side][0]["state"] == "unverified"
+    layout_only = mode == "bad" or (mode == "api" and side == "service")
+    assert last["state"] == ("unverified" if layout_only else "missing_evidence")
     if mode == "repeat":
         assert last[side][0]["state"] == "repeat_text"
 

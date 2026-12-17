@@ -38,7 +38,9 @@ def _receipt(history, adoption):
         if status != "verified":
             return "unverified", None
         data = query_review._object(body)
-        result = query_review._classify(query_review.TOOLS[name], params, data)
+        tool = query_review.TOOLS[name]
+        params = field_evidence._visible_params(tool, params, data)
+        result = query_review._classify(tool, params, data)
         if result == "nonempty":
             return result, field_evidence._coverage(adoption["kind"], req, params, data)
         if result == "empty":
