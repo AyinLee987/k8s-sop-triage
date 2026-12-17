@@ -88,10 +88,25 @@ def _review_counts(profile, pause, position):
     return {"decisions": expected, "observed_batches": 2, "answers": int(not pause), "caller_candidates": 1}
 
 
-def _pair(programs, count, session, logs, lines, mode, split, wrapped, reverse, pause, *, all_decisions=False):
+def _pair(
+    programs,
+    count,
+    session,
+    logs,
+    lines,
+    mode,
+    split,
+    wrapped,
+    reverse,
+    pause,
+    *,
+    all_decisions=False,
+    profile_type=_Profile,
+    answer="done",
+):
     controls = []
     for active in (False, True):
-        profile = _Profile(count, all_decisions=all_decisions)
+        profile = profile_type(count, all_decisions=all_decisions)
         counts = loop._exercise(
             {True: programs[active]},
             session,
@@ -104,6 +119,7 @@ def _pair(programs, count, session, logs, lines, mode, split, wrapped, reverse, 
             split=split,
             profile=profile,
             keep_original=True,
+            answer=answer,
         )
         loop._require(not counts["changed"] and counts["approvals"] == int(pause))
         loop._require(profile.emissions == (4 if pause else 5))

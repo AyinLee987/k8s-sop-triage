@@ -138,7 +138,8 @@ def _log_call():
 
 
 class _Exchange:
-    def __init__(self, original, expected, arm, reverse, *, split=True, profile=None):
+    def __init__(self, original, expected, arm, reverse, *, split=True, profile=None, answer="done"):
+        self.answer = answer
         self.profile = profile
         self.entry = _log_call()
         if profile:
@@ -171,7 +172,7 @@ class _Exchange:
         if turn == 2:
             _require(self.arm != "approval" and len(messages) == 5)
             _require(holmes_io._same_json(self.visible(messages[2]), self.expected))
-        batch = (self.entry, self.original, {"role": "assistant", "content": "done"})[turn]
+        batch = (self.entry, self.original, {"role": "assistant", "content": self.answer})[turn]
         response = _response(
             batch, turn == 1 and self.split, other_choice=turn == 1 and self.arm == "other_choice"
         )
@@ -297,7 +298,9 @@ def _verify(session, terminal, exchange, calls, original, expected, mode):
         _require(exchange.issuer == [{"tool_call_id": "slice", "tool_name": _JQ, "args_json": args}])
         _require(len(exchange.history) == 4 and exchange.history[3]["tool_call_id"] == "service")
     else:
-        _require(not exchange.issuer and len(exchange.history) == 6 and terminal.data["content"] == "done")
+        _require(
+            not exchange.issuer and len(exchange.history) == 6 and terminal.data["content"] == exchange.answer
+        )
         _require(holmes_io._same_json(terminal.data["tool_calls"], exchange.results))
     _require(holmes_io._same_json(visible, expected))
     receipts = {r["tool_call_id"]: r for r in exchange.results}
@@ -337,6 +340,7 @@ def _exercise(
     resume=None,
     profile=None,
     keep_original=False,
+    answer="done",
 ):
     api = session.api
     name = session.name
@@ -349,7 +353,7 @@ def _exercise(
     if swap:
         original["tool_calls"].reverse()
         expected["tool_calls"].reverse()
-    exchange = _Exchange(original, expected, arm, reverse, split=split, profile=profile)
+    exchange = _Exchange(original, expected, arm, reverse, split=split, profile=profile, answer=answer)
     fixture, objects = study._world(name, mode, 3)
     backend, calls = study._backend(session, fixture, objects, wrapped, ready, target)
     executor = api.invoke.__self__.tool_executor

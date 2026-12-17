@@ -792,3 +792,14 @@ python -B -I -S scripts/decision_previews.py --run FL04-r3 --scope all --json
 在每题份数相同的所有选法中，再将原调查总轮数限制为不超过按提示所选的总轮数。四份答复预览这档还有 36 种选法，只有原选择能覆盖四份原未通过。七份这档有 607 种，3 种覆盖至少五份。原选择和所有并列均计入。[独立计数测试](../tests/test_decision_length_control.py)覆盖空选择、全选、并列、跨题总轮数限制和 6,561 种等长选择。
 
 这里只对照原轨迹长度，包含最后一次答复。没有为每份调查单独匹配相同轮数，更未匹配实际阅读成本。事后挑最长需要先知道调查如何结束，不能用于决定工具发出前何时介入。提示能否改对根因仍需独立评估。
+
+## 在 Holmes 处理当前消息时查看复核位置
+
+[PreviewObserver](../triage/decision_preview_observer.py)与原有只读观察器共用选择检查、工具校验和完整前缀检查。仅在宿主显式创建它时启用。每次调查使用独立实例，在合并模型选项前调用 `inspect_choices(response)`，写入历史前调用 `choose(history, message, compacted=..., tools=..., prompt=...)`。返回同一条消息。它不修改已安装的 Holmes，也不触发工具、重试或审批。
+
+- 构造时可传 `scope="fields"`、`"answer"` 或 `"all"`，默认同[离线清单](#在不读评分的情况下先复核哪几份)。每次 `choose` 后立即看 `alert`，只在首个符合条件的工具位置和单独的终稿位置提供提示。下一次检查会清空上一条。原始逐轮摘要仍从 `latest` 读取。
+- 宿主仅在最终答复时通过 `prompt` 传入保存的原始问题。问题缺失或不匹配时不能生成措辞预览。若仅有对应提示，`wording_hint_only` 为真。观察器不保留原问题和待答正文。恢复会话、上下文压缩、选项异常或受保护消息按原有约束停用。
+- [受控循环](../scripts/decision_preview_controls.py)在固定的 96 对本地 Holmes 运行中对比是否启用预览。故意给每次正常结束设置同一份带引号歧义的答复。工具请求、审批、消息历史和后端读取逐对一致，96 次在第二轮提示工具位置。48 次正常结束都另有标点提示，48 次审批停点均无答复提示。没有采纳改稿，正常结束的 48 次仍然缺端口证据。
+- 原学习调查用内存消息对象逐轮回放，无历史请求执行。三种范围各检查 475 轮，默认 7 份有提示，答复 4 份，放宽后 12 份。提示内容和出现轮次与独立清单一致。[测试](../tests/test_decision_preview_observer.py)另覆盖错误题面、改动过的消息、工具与答复先后提示、过期提示和检查异常。
+
+固定依赖、离线环境与首次字段实验相同。复现使用 `python -B -m scripts.decision_preview_controls --source <固定版Holmes源码目录> --logs-source <固定日志工具源码目录> --jq <受控jq> --cache-source <固定llm.py> --out preview-controls.json`。模型答复与工具数据均在本地构造。
