@@ -40,10 +40,13 @@ def _inspect(data, scope, *, evidence=False):
 def collect(args):
     rows = []
     checks = []
+    samples = []
     for label, data in dispatch_review._inputs(args):
         row = _inspect(data, args.scope, evidence=getattr(args, "evidence", False))
         if label is not None:
             row["run"] = label
+        if sample := row.pop("sample_check", None):
+            samples.append({"run": label, **sample})
         if location := row.pop("scope_location", None):
             checks.append({"run": label, "hint_only": row["wording_hint_only"], **location})
         rows.append(row)
@@ -61,6 +64,7 @@ def collect(args):
         "wording_hint_only": sum(r["wording_hint_only"] for r in rows),
         "reviews": selected,
         **({"scope_checks": checks} if checks else {}),
+        **({"sample_checks": samples} if samples else {}),
         **({"monitor_checks": conflicts} if conflicts else {}),
     }
 
@@ -173,6 +177,21 @@ def _related(label, related):
     yield ""
 
 
+def _sample(sample):
+    label = sample["run"] or "本次输入"
+    line = (
+        f"- {label} 第 {sample['turn']} 轮。`{sample['field']}` 将实测中位数写为 {sample['reported_ms']} 毫秒。"
+        f"`{sample['basis']}` 列出 {sample['count']} 笔支付开始前的间隔，"
+        f"排序后第 {sample['rank']} 个是 {sample['median_ms']} 毫秒。"
+        f"可改为“所列 {sample['count']} 笔样本的中位数为 {sample['median_ms']} 毫秒”。"
+    )
+    if sample["approximate_cause"]:
+        line += "原因字段另有近似值，请核对取整口径。"
+    if sample["has_preamble"]:
+        line += "另请核对报告前文。"
+    return line
+
+
 def render(report):
     scope = report["scope"]
     lines = [
@@ -242,6 +261,19 @@ def render(report):
         )
         for row in related:
             lines.extend(_related(row.get("run", "本次输入"), row["answer"]["related"]))
+    if report.get("sample_checks"):
+        if lines[-1]:
+            lines.append("")
+        lines.extend(
+            [
+                "## 报告列出的样本能支持这个中位数吗",
+                "",
+                "以下复算单列，不计入上方答复预览。只核对报告列出的支付前间隔，未核实请求配对，不替换用户侧下单中位数，也不判断延迟原因。",
+                "",
+            ]
+        )
+        lines.extend(_sample(s) for s in report["sample_checks"])
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -255,7 +287,7 @@ def main(argv=None):
     cli.add_argument(
         "--evidence",
         action="store_true",
-        help="include scope evidence and related wording outside each preview",
+        help="include scope evidence, related wording and exact sample checks",
     )
     cli.add_argument("--json", action="store_true")
     cli.set_defaults(answer_context=True)

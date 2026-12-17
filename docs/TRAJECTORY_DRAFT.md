@@ -84,3 +84,18 @@ python -m pytest -q tests/test_trajectory_draft.py tests/test_series_edit.py tes
 ~~~powershell
 python -m pytest -q tests/test_latency_current_card.py tests/test_latency_counts.py tests/test_latency_limits.py
 ~~~
+
+## 能在提交前发现算错的中位数吗
+
+[待答复算](../triage/decision_series.py)直接核对未签名的待答消息。用同一条根因里的时间段、笔数、清单、范围和明确写作实测的中位数来定位。只处理唯一可改的支付前间隔说明。笔数不符、偶数样本、范围不符、近似实测、上下文否定、重复候选，或原因栏也精确声称同一错误值时，不生成单处改稿。原因栏使用近似值时保留原值并另行提醒。
+
+在 24 份学习调查的 475 个决策点回放中，451 个工具轮没有触发。24 个终稿中，原来的工具和答复清单覆盖 7 份。另有 FL10-r2 第 22 轮可在提交前单列复算。所列 23 个数排序后第 12 个为 226 毫秒，说明里写的是 221 毫秒。独立按原清单重算一致。只在本地内存生成一处文字预览，检查替换后仍能解析，复核其余字段、前言和原始消息没有变化。不能用该值替代用户侧下单中位数，也没有证实清单中的逐笔关联，见[下单日志配对](LOG_ARGUMENTS.md#等参后查的下单日志能证明精确耗时吗)。
+
+~~~powershell
+python -B -I -S scripts/decision_previews.py --learn --evidence
+python -B -I -S scripts/decision_previews.py --stdin --json --evidence
+~~~
+
+批量清单的 `sample_checks` 和观察器在 `evidence=True` 时的 `sample_check` 仅含位置、数值及复核标记。单独调用 `decision_series.preview(pending)` 仅验证答复本身，不能凭它确认消息属于哪次调查。其 `content` 是私有报告全文，不写入共享清单，不自动发回模型。
+
+[合成对照](../tests/test_decision_series.py)覆盖时间列表打乱、相等值、原始转义、前文和用户侧中位数。5、7、23 和 99 笔样本共 128 份精确错误均改对。精确无误、笔数不符、仅为约数、另一处重复精确错误、撤回确认各 128 份未生成改稿。

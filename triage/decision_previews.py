@@ -10,6 +10,7 @@ from triage import (
     decision_format,
     decision_review,
     decision_scope,
+    decision_series,
     decision_text,
     diagnosis_readings,
     dispatch_budget,
@@ -33,6 +34,8 @@ def _answer(prefix, prompt, note, *, evidence=False):
             "detail": facts["punctuation"],
             "readings": diagnosis_readings.summarize(pending["content"]),
         }
+    if evidence and (sample := decision_series.check(pending, note["turn"])):
+        facts["sample_check"] = sample
     if note.get("symptom_check"):
         candidate = decision_text.preview(prefix[:-1], pending, prompt=prompt)
         if candidate:
@@ -98,7 +101,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
             and messages[-1]["role"] == "assistant"
         )
         _require(holmes_io._same_json(messages, messages))
-        tool = answer = None
+        tool = answer = sample = None
         turns = 0
         for index, msg in enumerate(messages):
             _require(type(msg) is dict and msg["role"] in ("system", "developer", "user", "assistant", "tool"))
@@ -110,7 +113,8 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
             _require(note["state"] in ("tools", "answer") and note["turn"] == turns)
             if note["state"] == "answer":
                 _require(index == len(messages) - 1)
-                _, answer = _answer(prefix, prompt, note, evidence=evidence)
+                facts, answer = _answer(prefix, prompt, note, evidence=evidence)
+                sample = facts.get("sample_check")
             elif scope != "answer" and tool is None:
                 proposed = _tool(prefix, note)
                 if scope == "all" or _isolated(proposed):
@@ -126,6 +130,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
         return {
             "version": 1,
             **({"scope_location": location} if location else {}),
+            **({"sample_check": sample} if sample else {}),
             "scope": scope,
             "turns": turns,
             "last": note["state"],
