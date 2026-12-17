@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from triage import (
+    container_evidence,
     endpoint_repair,
     log_arguments,
     log_filter_guard,
@@ -96,7 +97,7 @@ def _inspect(raw):
         else:
             row["action"] = "preview" if edits else "manual"
     previews = [row for row in rows if row["action"] == "preview"]
-    return {
+    view = {
         "version": 1,
         "state": reviewed["state"],
         "first": [r["call"] for r in found["first"]],
@@ -105,6 +106,10 @@ def _inspect(raw):
         "rows": rows,
         "reply_links": _links(rows),
     }
+    sources = {row["call"] for row in rows if row.get("column_review", {}).get("issue") == "container_index"}
+    if links := container_evidence.links(raw, trace, sources):
+        view["container_links"] = links
+    return view
 
 
 def inspect(raw, *, query_arguments=False):
@@ -211,4 +216,7 @@ def _checklist(view):
             row = rows[earlier]
             reply = next(r for r in row["followups"] if r["call"] == number)
             lines.append(f"  - 对照 #{earlier}，{_evidence(row, reply)}。")
+    if view.get("container_links"):
+        lines.extend(["", "### 跨工具核对容器", "", "按补查回包分别核对，不计入同工具重试或修正稿匹配。", ""])
+        lines.extend("- " + container_evidence.describe(link) for link in view["container_links"])
     return "\n".join(lines) + "\n"

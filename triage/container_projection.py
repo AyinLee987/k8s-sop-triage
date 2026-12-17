@@ -1,0 +1,155 @@
+"""Recognize a small family of ordered Deployment projections without evaluating jq."""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+
+from triage import query_review
+
+ORDERED = (
+    ".items[] | {deployment:.metadata.name,namespace:.metadata.namespace,"
+    "uid:.metadata.uid,resourceVersion:.metadata.resourceVersion,"
+    'containers:(.spec.template.spec.containers | if type == "array" then map({name,image}) else null end)}'
+)
+_WORD = r"[A-Za-z_][A-Za-z_0-9]*"
+_TOKEN = re.compile(rf"[ \t\r\n]*((?:\.{_WORD})+|{_WORD}|\[\]\??|[][{{}}:|,])")
+_FIELDS = ("no_second", "second_missing_image", "second_visible", "unknown_array")
+
+
+def _require(ok):
+    if not ok:
+        raise ValueError("unsupported container projection")
+
+
+def _tokens(text):
+    # Contiguous tokens only. No comments, strings, variable expansion or hidden operators.
+    pos = 0
+    for _ in range(512):
+        if pos == len(text):
+            return
+        match = _TOKEN.match(text, pos)
+        _require(match)
+        pos = match.end()
+        yield match[1]
+    _require(pos == len(text))
+
+
+def _object(tokens, depth):
+    """Only direct paths and nested array projections. No sorting, filtering, merging or fallback."""
+    _require(depth <= 2 and next(tokens) == "{")
+    fields = {}
+    while True:
+        key = next(tokens)
+        _require(key not in fields and re.fullmatch(_WORD, key))
+        sep = next(tokens)
+        if sep != ":":
+            value = "." + key
+        else:
+            value = next(tokens)
+            if value == "[":
+                path, each = next(tokens), next(tokens)
+                _require(path.startswith(".") and each in ("[]", "[]?") and next(tokens) == "|")
+                value = (path + each, _object(tokens, depth + 1))
+                _require(next(tokens) == "]")
+            else:
+                _require(value.startswith("."))
+            sep = next(tokens)
+        fields[key] = value
+        if sep == "}":
+            return fields
+        _require(sep == ",")
+
+
+def _shape(text):
+    _require(isinstance(text, str) and len(text) <= 8192)
+    text = text.strip(" \t\r\n")
+    if text == ORDERED:
+        return (
+            "deployment",
+            {"deployment", "namespace", "uid", "resourceVersion", "containers"},
+            {"name", "image"},
+        )
+    tokens = _tokens(text)
+    _require([next(tokens) for _ in range(3)] == [".items", "[]", "|"])
+    fields = _object(tokens, 0)
+    _require(next(tokens, None) is None and fields.get("name") == ".metadata.name")
+    # The stream in the brackets must enumerate ordinary containers exactly once, in order.
+    containers = fields.get("containers")
+    _require(isinstance(containers, tuple) and containers[0] == ".spec.template.spec.containers[]")
+    inner = containers[1]
+    _require(inner.get("name") == ".name" and inner.get("image") == ".image")
+    for key in ("uid", "namespace", "resourceVersion"):
+        _require(key not in fields or fields[key] == ".metadata." + key)
+    return "name", set(fields), set(inner)
+
+
+def _literal(value):
+    return isinstance(value, str) and value and not any(c.isspace() or ord(c) < 32 for c in value)
+
+
+def _state(entries, keys, *, guarded):
+    if entries is None:
+        _require(guarded)
+        return "unknown_array"
+    _require(isinstance(entries, list))
+    names = set()
+    for item in entries:
+        _require(isinstance(item, dict) and item.keys() == keys)
+        name, image = item["name"], item["image"]
+        _require(_literal(name) and name not in names and (image is None or _literal(image)))
+        names.add(name)
+    if len(entries) < 2:
+        return "no_second"
+    return "second_missing_image" if entries[1]["image"] is None else "second_visible"
+
+
+def _summary(params, data):
+    _require(query_review._classify("jq", params, data) in ("empty", "nonempty"))
+    _require(params["kind"] == "deployments" and params["namespace"] == "boutique")
+    scope = data["scope"]
+    _require(scope["api_version"] == "apps/v1" and scope["resource"] == "deployments")
+    _require(data["stderr"] is None and data["matches_found"] == data["total_items_processed"])
+    identity, keys, container_keys = _shape(params["jq_expr"])
+    field = params["field_selector"]
+    if field:
+        selected = re.fullmatch(r"metadata\.name(==|!=|=)([a-z0-9.-]+)", field)
+        _require(selected)
+    names, uids, counts = set(), set(), Counter()
+    for row in data["results"]:
+        _require(isinstance(row, dict) and row.keys() == keys)
+        name = row[identity]
+        _require(_literal(name) and name not in names)
+        if field:
+            _require((name == selected[2]) == (selected[1] != "!="))
+        names.add(name)
+        if "namespace" in keys:
+            _require(row["namespace"] == scope["namespace"])
+        if "uid" in keys:
+            _require(_literal(row["uid"]) and row["uid"] not in uids)
+            uids.add(row["uid"])
+        if "resourceVersion" in keys:
+            _require(_literal(row["resourceVersion"]))
+        counts[_state(row["containers"], container_keys, guarded=identity == "deployment")] += 1
+    return {
+        "objects": len(names),
+        "with_versions": {"uid", "resourceVersion"} <= keys,
+        **{k: counts[k] for k in _FIELDS},
+    }
+
+
+def summarize(params, data):
+    """Return only counts. Identity fields and unrelated projected values remain private."""
+    try:
+        return _summary(params, data)
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        StopIteration,
+        IndexError,
+        RecursionError,
+        OverflowError,
+    ):
+        return None
