@@ -42,10 +42,13 @@ def collect(args):
     checks = []
     samples = []
     payments = []
+    intervals = []
     for label, data in dispatch_review._inputs(args):
         row = _inspect(data, args.scope, evidence=getattr(args, "evidence", False))
         if label is not None:
             row["run"] = label
+        if interval := row.pop("interval_check", None):
+            intervals.append({"run": label, **interval})
         if payment := row.pop("payment_check", None):
             payments.append({"run": label, **payment})
         if sample := row.pop("sample_check", None):
@@ -69,6 +72,7 @@ def collect(args):
         **({"scope_checks": checks} if checks else {}),
         **({"sample_checks": samples} if samples else {}),
         **({"payment_checks": payments} if payments else {}),
+        **({"interval_checks": intervals} if intervals else {}),
         **({"monitor_checks": conflicts} if conflicts else {}),
     }
 
@@ -179,6 +183,15 @@ def _related(label, related):
             yield f"- `{item['item']}`（{relation}）仅名称相关，未发现上述表述。"
     yield from _positions("", related.get("report", {}), "报告其他部分")
     yield ""
+
+
+def _interval(check):
+    examples = "、".join(" + ".join(map(str, parts)) for parts in check["hypothetical_ms"])
+    return (
+        f"- {check['run'] or '本次输入'} 第 {check['turn']} 轮。`{check['field']}` 选择了网络。"
+        f"`{check['basis']}` 的 {check['count']} 个间隔中，取中位数 {check['median_ms']} 毫秒举例。"
+        f"三种假设拆分都能得到这个数，分别为 {examples} 毫秒。"
+    )
 
 
 def _payment(check):
@@ -310,6 +323,31 @@ def render(report):
         )
         lines.extend(_payment(s) for s in report["payment_checks"])
         lines.append("")
+    if report.get("interval_checks"):
+        if lines[-1]:
+            lines.append("")
+        lines.extend(
+            [
+                "## 这些间隔能单独证明网络延迟吗",
+                "",
+                (
+                    "不能。先核对订单关联和两端时钟。下例依次为下游返回、下单进程内部和支付发起到接收的耗时。"
+                    "数字只是假设，未测得各段用时。"
+                ),
+                "",
+            ]
+        )
+        lines.extend(_interval(s) for s in report["interval_checks"])
+        lines.extend(
+            [
+                "",
+                (
+                    "请补看同一笔订单收到下游结果和发起支付的两个时刻。这能分出下单进程内的时间。"
+                    "其余部分还可能包含编解码与调度。请另核网络侧证据，保留其他证据和原因字段供复核。"
+                ),
+                "",
+            ]
+        )
     return "\n".join(lines)
 
 
@@ -323,7 +361,7 @@ def main(argv=None):
     cli.add_argument(
         "--evidence",
         action="store_true",
-        help="include scope evidence, related wording, sample checks and payment window reviews",
+        help="include scope evidence, related wording, sample, window and attribution checks",
     )
     cli.add_argument("--json", action="store_true")
     cli.set_defaults(answer_context=True)

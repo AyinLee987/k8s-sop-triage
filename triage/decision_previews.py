@@ -16,6 +16,7 @@ from triage import (
     dispatch_budget,
     dispatch_review,
     holmes_io,
+    series_attribution,
     series_followup,
 )
 
@@ -39,6 +40,8 @@ def _answer(prefix, prompt, note, *, evidence=False):
         facts["sample_check"] = sample
     if evidence and (advice := series_followup.preview(prefix[:-1], pending)):
         facts["payment_check"] = advice.summary
+    if evidence and (interval := series_attribution.check(pending, note["turn"])):
+        facts["interval_check"] = interval
     if note.get("symptom_check"):
         candidate = decision_text.preview(prefix[:-1], pending, prompt=prompt)
         if candidate:
@@ -104,7 +107,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
             and messages[-1]["role"] == "assistant"
         )
         _require(holmes_io._same_json(messages, messages))
-        tool = answer = sample = payment = None
+        tool = answer = sample = payment = interval = None
         turns = 0
         for index, msg in enumerate(messages):
             _require(type(msg) is dict and msg["role"] in ("system", "developer", "user", "assistant", "tool"))
@@ -119,6 +122,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
                 facts, answer = _answer(prefix, prompt, note, evidence=evidence)
                 sample = facts.get("sample_check")
                 payment = facts.get("payment_check")
+                interval = facts.get("interval_check")
             elif scope != "answer" and tool is None:
                 proposed = _tool(prefix, note)
                 if scope == "all" or _isolated(proposed):
@@ -136,6 +140,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
             **({"scope_location": location} if location else {}),
             **({"sample_check": sample} if sample else {}),
             **({"payment_check": payment} if payment else {}),
+            **({"interval_check": interval} if interval else {}),
             "scope": scope,
             "turns": turns,
             "last": note["state"],

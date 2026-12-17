@@ -35,6 +35,7 @@ def _walk(rows, scope, prompt=None, *, evidence=False):
         _inspect(observer, model)
         assert not observer.alert and not observer.wording_hint_only and observer.scope_location is None
         assert observer.sample_check is None and observer.payment_check is None
+        assert observer.interval_check is None
         question = prompt if not model.tool_calls else None
         tools = _tools() + [{"function": {"name": "private-unrelated-tool"}}]
         assert observer.choose(rows[:i], model, compacted=False, tools=tools, prompt=question) is model
@@ -49,6 +50,7 @@ def _walk(rows, scope, prompt=None, *, evidence=False):
     assert observer.scope_location == note.get("scope_location")
     assert observer.sample_check == note.get("sample_check")
     assert observer.payment_check == note.get("payment_check")
+    assert observer.interval_check == note.get("interval_check")
     assert found == [note[key] for key in ("tool", "answer") if note[key]]
     assert observer.wording_hint_only is note["wording_hint_only"]
     return observer, found
