@@ -48,6 +48,7 @@ class LLMClient:
         self.temperature = temperature
         self.max_retries = max_retries
         self.usage = Usage()
+        self.complete_receipts = 0
 
     def describe(self) -> dict:
         return {"base_url": self.base_url, "model": self.model, "temperature": self.temperature}
@@ -65,15 +66,24 @@ class LLMClient:
         if not isinstance(receipt, dict):
             receipt = {}
         # Never subtract a malformed charge or silently coerce booleans into tokens.
-        self.last_usage_complete = all(type(receipt.get(k)) is int and receipt[k] >= 0
-                                       for k in ("prompt_tokens", "completion_tokens"))
         counts = {k: receipt[k] for k in ("prompt_tokens", "completion_tokens", "prompt_cache_hit_tokens")
                   if type(receipt.get(k)) is int and receipt[k] >= 0}
         details = receipt.get("prompt_tokens_details")
         if isinstance(details, dict) and type(details.get("cached_tokens")) is int and details["cached_tokens"] >= 0:
             counts["prompt_tokens_details"] = {"cached_tokens": details["cached_tokens"]}
+        complete = "prompt_tokens" in counts and "completion_tokens" in counts
+        subtotal = counts.get("prompt_tokens", 0) + counts.get("completion_tokens", 0)
+        if "total_tokens" in receipt:
+            total = receipt["total_tokens"]
+            # Keep valid partial counts unless the receipt contradicts them.
+            if type(total) is not int or total < subtotal or (complete and total != subtotal):
+                counts.clear()
+                complete = False
         self.usage.add(counts)
         message = (data.get("choices") or [{}])[0].get("message") or {}
+        self.last_usage_complete = complete and subtotal > 0
+        if self.last_usage_complete:
+            self.complete_receipts += 1
         calls = []
         for tc in message.get("tool_calls") or []:
             fn = tc.get("function") or {}

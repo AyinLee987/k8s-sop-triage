@@ -148,6 +148,7 @@ def main() -> int:
                 rec["grade"] = grade(Diagnosis(**rec["diagnosis"]), sc["answer"])
                 if ARMS[arm].uses_llm and llm.unknown:
                     rec["cost_incomplete"] = True
+                    rec["unreported_model_calls"] = llm.unknown
                 records.append(rec)
                 with out.open("a", encoding="utf-8") as fh:
                     fh.write(json.dumps(rec, ensure_ascii=False) + "\n")

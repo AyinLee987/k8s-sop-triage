@@ -219,11 +219,17 @@ def diagnose_once(arm: str, llm, diag_runner, ns: str, symptom: str, since: str,
     budget, trace = (budget_factory or make_budget)(), Trace()
     tools = ReadOnlyTools(diag_runner, ns, budget, trace, events_since=since)
     before = asdict(llm.usage) if llm else asdict(Usage())
+    receipts = getattr(llm, 'complete_receipts', None)
+    started_calls = budget.model_calls
     agent = ARMS[arm](llm, sop_extra=sop_extra) if ARMS[arm].uses_llm else ARMS[arm]()
     result = agent.diagnose(symptom, ns, tools)
     after = asdict(llm.usage) if llm else asdict(Usage())
     usage = Usage(**{k: after[k] - before[k] for k in after})
+    missing = 0
+    if isinstance(receipts, int):
+        missing = budget.model_calls - started_calls - (llm.complete_receipts - receipts)
     return {
+        **({"cost_incomplete": True, "unreported_model_calls": missing} if missing > 0 else {}),
         "agent": agent.describe(),
         "diagnosis": result.diagnosis.to_dict(),
         "stop_reason": result.stop_reason,
