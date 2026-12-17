@@ -17,6 +17,7 @@ from triage.agents import (
     config_drift,
     probe_check,
     sop_steps,
+    startup_recovery,
     worker_entry,
     worker_startup,
     worker_timing,
@@ -43,10 +44,20 @@ class CodeSopAgent(Agent):
     name = "code"
     uses_llm = True
 
-    def __init__(self, llm=None, sop_extra: str | None = None, free_tool_calls: int = 8, free_model_calls: int = 6):
+    def __init__(self, llm=None, sop_extra: str | None = None, free_tool_calls: int = 8, free_model_calls: int = 6,
+                 *, recover_startup: bool = False):
         super().__init__(llm, sop_extra)
         self.free_tool_calls = free_tool_calls
         self.free_model_calls = free_model_calls
+        if type(recover_startup) is not bool:
+            raise TypeError("recover_startup must be a boolean")
+        self.recover_startup = recover_startup
+
+    def describe(self) -> dict:
+        description = super().describe()
+        if self.recover_startup:
+            description["recover_startup"] = True
+        return description
 
     def _diagnose(self, symptom: str, namespace: str, tools) -> AgentResult:
         trace = tools.trace
@@ -77,8 +88,15 @@ class CodeSopAgent(Agent):
             startup = worker_startup.evidence(ab, evidence, namespace)
             if startup:
                 bundle = {"启动核对（若判定启动命令错误，须在 evidence 中逐条原样引用）": startup, **bundle}
-            diag = self._judge_diagnosis(symptom, namespace, bundle, tools, label="J1_branch")
+            raw = self._judge_text(symptom, namespace, bundle, DIAGNOSIS_INSTRUCTION, tools, label="J1_branch")
+            diag = Diagnosis.from_any(self._parse_judgment(raw))
             if checked := worker_startup.checked(ab, diag, startup, namespace):
+                if self.recover_startup:
+                    recovered = startup_recovery.recover(raw, checked, abnormal, overview, evidence, namespace)
+                    if recovered:
+                        answer, reason = recovered
+                        trace.add(type="sop_step", name="startup_recovery", reason=reason)
+                        return AgentResult(answer, notes=["startup_recovery:" + reason])
                 return AgentResult(checked)
             if checked := probe_check.checked(diag, proof, namespace, workload=ab.name):
                 return AgentResult(checked)
@@ -185,17 +203,23 @@ class CodeSopAgent(Agent):
         return Diagnosis.from_any(data)
 
     def _judge_json(self, symptom, namespace, evidence, instruction, tools, label) -> dict:
+        return self._parse_judgment(self._judge_text(symptom, namespace, evidence, instruction, tools, label))
+
+    def _judge_text(self, symptom, namespace, evidence, instruction, tools, label) -> str:
         messages = [
             {"role": "system", "content": JUDGE_SYSTEM.format(sop=sop_steps.sop_text(self.sop_extra))},
             {"role": "user", "content": (f"默认命名空间：{namespace}\n用户反馈的症状：{symptom}\n\n"
                                          f"程序收集的证据：\n{json.dumps(evidence, ensure_ascii=False)[:12000]}\n\n{instruction}")},
         ]
         result = self.llm.chat(messages, tools.budget, tools=None, trace=tools.trace, label=label)
-        text = result.content or ""
+        return result.content or ""
+
+    @staticmethod
+    def _parse_judgment(text):
         start, end = text.find("{"), text.rfind("}")
         try:
             return json.loads(text[start:end + 1]) if start >= 0 else {}
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             return {}
 
     # ---- bounded free investigation ----

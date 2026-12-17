@@ -147,6 +147,9 @@ def _branch_receipts(evidence: dict, pod: str, previous: bool) -> None:
     namespace = evidence["workload"].get("namespace")
     if (isinstance(rows, list) and "error" not in events and not events.get("truncated")
             and namespace and events.get("namespace") == namespace):
+        # Record saturation before removing siblings. The window can hide a competing event.
+        if len(rows) >= 40:
+            evidence["event_window_full"] = True
         # get_events filters by a prefix. Siblings and lookalikes are not witnesses.
         evidence["events"] = {**events, "events": [
             row for row in rows if isinstance(row, dict) and row.get("object") == f"Pod/{pod}"
