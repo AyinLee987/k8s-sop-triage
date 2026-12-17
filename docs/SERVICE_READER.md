@@ -40,3 +40,13 @@
 ~~~powershell
 Get-Content -Raw -LiteralPath tests/fixtures/service_reader_answers.json | python -I -B -S tests/service_reader_score.py
 ~~~
+
+## 第二轮事先固定的设计
+
+针对首轮丢失的三组冲突，`FieldCorrection.service_check` 在同一次核实后的切片回包内同时出现就绪端口匹配和不匹配时，保留 `ready_ports`，原因记为 `mixed_ready_ports`，状态仍为 `review`。只允许同一服务、上一个批次独立核实的 Service 和本次采纳后的唯一有效切片回包提供依据。不会从不同时间的读数中拼出冲突。第一轮材料显式使用原先统计口径，文件指纹保持不变。
+
+[第二轮题册](../tests/service_mixed_reader.py)改用六个其他服务，每个服务六种场景。包括两种冲突、一致、不符、部分缺失和模拟失败。冲突中有一组额外增加第三条证据不完整的切片，优先保留已经明确的相反证据。两名新读者各读 36 个场景，每个读者先前和修订后的版本各占 18 题，同一场景只见一种版本。沿用首轮判定和引用要求，不显示诊断状态或原因标签。
+
+[预先核对](../tests/test_service_mixed_reader.py)表明去掉题号后，24 个非冲突场景的内容完全不变，另外 12 个只改变切片核对计数。以有效依据识别冲突为主要关注点。旧版完整信息保留上限为 24/36，新版为 36/36，另有 12 个端口一致或端口不符的明确判断应保持不变。这组实验刻意增加冲突比例，不能用来推算线上冲突频率。
+
+运行 `python -I -B -S tests/service_mixed_reader.py --out <新目录>` 可以复现两份题册。评分时使用 `--score` 参数，标准输入为包含 L 和 Q 两份答卷的 JSON 对象。

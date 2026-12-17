@@ -126,7 +126,13 @@ def _score(name, mode, note, answer):
     }
     if mode in ("selector_timeout", "target_timeout"):
         expected["basis"] = [1]
-    if receipt == "nonempty" and mode != "mixed":
+    if mode == "mixed":
+        expected.update(
+            basis=[1, 3],
+            reason="mixed_ready_ports",
+            ready_ports={"members": 2, "matched": 1, "different": 1, "unresolved": 0},
+        )
+    elif receipt == "nonempty":
         expected["basis"] = [1, 3]
         expected["ready_ports"] = {
             "members": 0 if mode == "unknown" else 2,

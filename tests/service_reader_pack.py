@@ -108,7 +108,7 @@ def _page(i, j, mode, name, arm):
     elif arm == "summary":
         adopted = {"turn": 2, "issued": 3, "kind": "address_field", "receipt": "awaiting"}
         state, _ = decision_correction._receipt(history, adopted)
-        note = service_recovery._check(history, adopted, state)
+        note = service_recovery._check(history, adopted, state, include_mixed=False)
         view[3] = {"receipt": state, "ready_ports": note.get("ready_ports")}
     else:
         _require(arm == "corrected")

@@ -54,7 +54,10 @@ def _observed(state, turn, issued):
     return mapping, slices == [issued]
 
 
-def _check(history, adoption, receipt):
+def _check(history, adoption, receipt, *, include_mixed=True):
+    # The first synthetic reader comparison freezes the older, count-less
+    # view of conflicting tuples. The host always requests the current view.
+    _require(type(include_mixed) is bool)
     turn, _ = dispatch_review._inventory(history, complete=True)
     _require(adoption["turn"] == turn and turn >= 2 and adoption["kind"] == "address_field")
     _require(receipt in ("nonempty", "empty", "diagnostic", "unverified"))
@@ -77,7 +80,10 @@ def _check(history, adoption, receipt):
         "state": "review",
         "basis": [],
     }
-    if service is None or state["need"] == "conflict" or state["pending"] or state["unverified"]:
+    conflict = state["need"] == "conflict"
+    if service is None or state["pending"] or state["unverified"]:
+        return note
+    if conflict and not include_mixed:
         return note
     previous = next(
         row for point, row, _ in tool_coach._arrivals(history, latest_only=False) if point["issued"] == service
@@ -86,14 +92,14 @@ def _check(history, adoption, receipt):
     if not service_decision._same(previous, fixed, reserve=True):
         return note
     # Service-only evidence remains independently useful, even if a retry fails.
-    if state["selector"] == "different":
+    if not conflict and state["selector"] == "different":
         return {**note, "state": "selector_difference", "basis": [service]}
-    if state["mapping"] == "different":
+    if not conflict and state["mapping"] == "different":
         return {**note, "state": "service_port_difference", "basis": [service]}
     if (
         receipt != "nonempty"
         or not slice_visible
-        or state["slice_basis"] != issued
+        or (not conflict and state["slice_basis"] != issued)
         or state["mapping"] != "verified"
         or state["selector"] != "matches"
     ):
@@ -107,6 +113,12 @@ def _check(history, adoption, receipt):
         "unresolved": ref["target_unresolved"],
     }
     _require(ports["members"] == ports["matched"] + ports["different"] + ports["unresolved"])
+    if conflict:
+        # Cross-query conflicts do not establish any within-page mixture.
+        # Only this one verified response can provide the two distinct witnesses.
+        if ports["matched"] and ports["different"]:
+            note.update(ready_ports=ports, basis=[service, issued], reason="mixed_ready_ports")
+        return note
     note.update(ready_ports=ports, basis=[service, issued])
     if ports["members"] and not ports["unresolved"]:
         if state["need"] == "matched" and ports["matched"] == ports["members"]:

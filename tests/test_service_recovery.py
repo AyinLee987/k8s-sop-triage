@@ -156,3 +156,38 @@ def test_reuse_is_limited_to_one_immediately_preceding_service_read(stage):
     state["evidence"]["service"] = [{"turn": 2, "issued": 3}]
     state["evidence"]["slice"].append({"issued": 6})
     assert service_recovery._observed(state, 3, 5) == (3, False)
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+@pytest.mark.parametrize("flip", [True, False])
+@pytest.mark.parametrize("more", ["none", "missing", "other_query", "unready"])
+def test_only_one_visible_page_can_supply_both_sides_of_a_mixed_result(reverse, flip, more):
+    fixture = lab.cases._fixture(_NAME, "mixed", "aligned", flip)
+    rows = fixture["endpointslices"][0]
+    if more == "missing":
+        extra = deepcopy(rows[0])
+        extra["metadata"]["name"] += "-missing"
+        extra["endpoints"][0]["addresses"] = ["192.0.2.3"]
+        extra["ports"] = []
+        rows.append(extra)
+    if more == "unready":
+        for row in rows:
+            if row["ports"][0]["port"] == 7071:
+                row["endpoints"][0]["conditions"]["ready"] = False
+    if more == "other_query":
+        fixture["services"][0][0]["spec"]["ports"][0]["targetPort"] = 9999
+    guard, data = _adopt(fixture=fixture, reverse=reverse)
+    note = _read(guard, data)
+    if more == "other_query":
+        assert note["state"] == "review" and "ready_ports" not in note and not note["basis"]
+    elif more == "unready":
+        assert note["state"] == "ready_ports_match" and note["ready_ports"]["members"] == 1
+    else:
+        assert note["state"] == "review" and note["basis"] == [1, 3]
+        assert note["ready_ports"] == {
+            "members": 2 + int(more == "missing"),
+            "matched": 1,
+            "different": 1,
+            "unresolved": int(more == "missing"),
+        }
+        assert note["reason"] == "mixed_ready_ports"
