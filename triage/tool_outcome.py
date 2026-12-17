@@ -8,6 +8,7 @@ from triage import (
     coach_feedback,
     coach_followup,
     coach_recurrence,
+    container_evidence,
     grading_feedback,
     holmes_io,
     query_review,
@@ -139,12 +140,15 @@ def _inspect(raw):
                 k: current[k] for k in ("source", "target", "exact", "depth")
             }
     rows.sort(key=lambda r: (r["visible_from"], r["issued"]))
-    return {
+    summary = {
         "version": 1,
         "rows": rows,
         "later_calls": len(uses),
         "shared_calls": sorted(n for n, count in uses.items() if count > 1),
     }
+    if snapshots := container_evidence.restrict(view.get("container_links", []), advice):
+        summary["container_links"] = snapshots
+    return summary
 
 
 def review(raw):

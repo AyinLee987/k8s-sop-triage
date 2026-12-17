@@ -173,7 +173,8 @@ def local_entry(raw):
         if hint.get("filter_warning") and context["route"] == "review_preview":
             context = {**context, "route": "check_log_filter"}
         hint["next"] = context
-    review_outcomes.attach(raw, row["hints"])
+    if snapshots := review_outcomes.attach(raw, row["hints"]):
+        row["container_links"] = snapshots
     return row
 
 
@@ -238,5 +239,5 @@ def markdown(queue):
             )
             if context := hint.get("next"):
                 lines.append("  - 当时下一步　" + tool_retry_context.describe(context))
-        lines.extend(review_outcomes.notes(row["hints"]))
+        lines.extend(review_outcomes.notes(row["hints"], row.get("container_links", ())))
     return "\n".join(lines) + "\n"

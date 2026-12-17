@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from triage import tool_outcome
+from triage import container_evidence, tool_outcome
 
 _RESULT = {
     "diagnostic": "出现工具诊断",
@@ -36,12 +36,18 @@ def attach(raw, hints):
         if (again := row.get("recurrence")) and again["source"] in active:
             after["recurrence"] = again
         hint["after"] = after
+    return container_evidence.restrict(view.get("container_links", []), active) if view else []
 
 
 def overview(rows):
     hits = matched = recurrent = available = 0
-    requests, drafts = set(), set()
+    requests, drafts, sources, combined = set(), set(), set(), set()
+    snapshots = []
     for i, row in enumerate(rows):
+        for link in row.get("container_links", []):
+            snapshots.append((row["source"], link["call"]))
+            sources.update((i, n) for n in link["for_calls"])
+            combined.add((i, link["call"]))
         for hint in row["hints"]:
             if "after" not in hint:
                 continue
@@ -49,6 +55,8 @@ def overview(rows):
             available += after["evidence_state"] != "unavailable"
             hits += 1
             matched += bool(after["links"])
+            if after["links"]:
+                sources.add((i, hint["call"]))
             recurrent += "recurrence" in after
             for link in after["links"]:
                 key = (i, link["call"])
@@ -59,11 +67,23 @@ def overview(rows):
         return f"事后对照暂不可用。{hits} 条已核实提示仅保留当时的判断。"
     if hits:
         covered = f"全部 {hits} 条已核实提示" if hits == available else f"{hits} 条已核实提示中的 {available} 条"
-        return (
-            f"事后对照覆盖{covered}。{matched} 条关联到 {len(requests)} 次不同的后续请求，"
+        scope = "按同工具统计，" if snapshots else ""
+        note = (
+            f"事后对照覆盖{covered}。{scope}{matched} 条关联到 {len(requests)} 次不同的后续请求，"
             f"其中 {len(drafts)} 次参数与修正稿一致。另查到 {recurrent} 次同类报错复发。"
             "原调查未启用提示实验，不能据此计算采纳率。"
         )
+        if snapshots:
+            # The local writer admits only unique FL, incident or trace JSON file names.
+            # Link to the existing Markdown heading, independent of random packet identifiers.
+            jumps = "、".join(
+                f"[{name} #{call}](#{name.lower().replace('.', '')})" for name, call in snapshots
+            )
+            note += (
+                f"\n事后对照另有 {len(snapshots)} 份跨工具容器补查，见 {jumps}。"
+                f"合并去重后，{len(sources)} 条提示关联到 {len(combined | requests)} 次后续请求。"
+            )
+        return note
 
 
 def _fields(names):
@@ -113,9 +133,10 @@ def _numbers(calls):
     return "、".join(str(n) for n in calls)
 
 
-def notes(hints):
+def notes(hints, snapshots=()):
     """Print each later call once, preserving distinct comparisons against its original targets."""
     unavailable, unsupported, unmatched = [], [], []
+    supplemented = {n for link in snapshots for n in link["for_calls"]}
     calls, groups = {}, defaultdict(lambda: defaultdict(list))
     lines = []
     for hint in hints:
@@ -132,7 +153,7 @@ def notes(hints):
             unavailable.append(source)
         elif after["evidence_state"] == "unsupported":
             unsupported.append(source)
-        elif not after["links"]:
+        elif not after["links"] and source not in supplemented:
             unmatched.append(source)
         for link in after["links"]:
             n = link["call"]
@@ -143,6 +164,8 @@ def notes(hints):
         lines.append(f"- 事后对照　调用 {n} 在第 {r['turn']} 轮发出，第 {r['visible_from']} 轮可见。")
         for comparison, sources in groups[n].items():
             lines.append(f"  - 对应原调用 {_numbers(sources)}，{comparison}")
+    for link in snapshots:
+        lines.append("- 跨工具补查　" + container_evidence.describe(link))
     for numbers, reason in (
         (unmatched, "未找到符合条件的后续对照"),
         (unsupported, "暂不支持目标字段核验"),

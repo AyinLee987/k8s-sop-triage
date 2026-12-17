@@ -150,4 +150,6 @@ python -B -m pytest -q tests/test_tool_context_trial.py
 
 24 份学习记录里，20 份能做这项对照。11 份含有 22 个可核实的问题，其中 11 个问题关联到 10 次不同的后续请求，共 12 条引用。只有两次参数和本地修正稿相同，一次取得端点地址和端口，一次取得非空日志页。4 条只补到部分字段的引用对应 2 次请求。另有 2 次修改参数后却在相同范围出现同类错误，分别是地址索引和空值遍历。没有原样重发。原始排障未启用这些提示，无法据此计算建议采纳率或正确率增量。
 
-运行 `python -B -m pytest -q tests/test_tool_outcome.py` 可检查合成的并发、迟到、空表、状态冲突和共享回包等情况。
+以上统计限于同工具的对照。若出现[表格越界后改用 jq 的补查](TABLE_COLUMNS.md#表格越界后换用-jq-的补查)，`container_links` 在调查层按回包去重。每条仅保留已核实提示的原编号、补查位置和普通容器的汇总。原来的 `later_calls` 和 `shared_calls` 不包含这类补查。只有当时已经看到的证据可以进入复核提示。
+
+运行 `python -B -m pytest -q tests/test_tool_outcome.py tests/test_review_queue_containers.py` 可检查合成的并发、迟到、空表、状态冲突和共享回包等情况。

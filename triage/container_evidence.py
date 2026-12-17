@@ -70,3 +70,13 @@ def describe(link):
         f"第二项镜像缺失 {link['second_missing_image']} 个，列表未知 {link['unknown_array']} 个。"
         "仅反映补查返回，不能指认上次越界的对象。"
     )
+
+
+def restrict(links, sources):
+    """Retain only independently confirmed sources without copying evidence onto every hint."""
+    result = []
+    for link in links:
+        refs = [n for n in link["for_calls"] if n in sources]
+        if refs:
+            result.append({**link, "for_calls": refs})
+    return result
