@@ -1,0 +1,90 @@
+{
+  "trials": [
+    {
+      "seed": "f57ee3f14811cb5dacd8122044d770a5",
+      "readers": [
+        {
+          "digest": "9bfe5785f585c1c015aa57fccdad524356180041f0e7edb62780ef00ee80433a",
+          "marks": [
+            "supported",
+            "supported",
+            "supported",
+            "contradicted",
+            "supported",
+            "supported",
+            "unproven",
+            "unproven",
+            "supported",
+            "contradicted",
+            "unproven",
+            "unproven",
+            "supported",
+            "contradicted"
+          ]
+        },
+        {
+          "digest": "99477c2c15485f95790b294ae2592c9b6272ac3909fff9c0d14db64e5f8fb472",
+          "marks": [
+            "unproven",
+            "supported",
+            "supported",
+            "supported",
+            "supported",
+            "contradicted",
+            "unproven",
+            "supported",
+            "unproven",
+            "contradicted",
+            "supported",
+            "unproven",
+            "unproven",
+            "supported"
+          ]
+        }
+      ]
+    },
+    {
+      "seed": "35e297736b7634dcb7978bcf0cdd7ca6",
+      "readers": [
+        {
+          "digest": "8e31ad0383b6f0a5467e2c75c060409f72103927a73138349fed497ffe436509",
+          "marks": [
+            "supported",
+            "supported",
+            "unproven",
+            "contradicted",
+            "unproven",
+            "unproven",
+            "unproven",
+            "supported",
+            "supported",
+            "supported",
+            "contradicted",
+            "supported",
+            "supported",
+            "unproven"
+          ]
+        },
+        {
+          "digest": "013b8b397022c3bfd2d75bff42d74914dd7e48fa61b8ee88c0fc35f6905ac0c4",
+          "marks": [
+            "supported",
+            "supported",
+            "contradicted",
+            "supported",
+            "supported",
+            "supported",
+            "supported",
+            "unproven",
+            "unproven",
+            "contradicted",
+            "contradicted",
+            "unproven",
+            "supported",
+            "unproven"
+          ]
+        }
+      ]
+    }
+  ]
+}
