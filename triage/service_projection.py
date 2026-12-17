@@ -313,6 +313,44 @@ def link_conflicts(page, names, cutoff, services):
         page["selector_conflicts"] = conflicts
 
 
+def _names_verified(expr, filtered, names):
+    if filtered and ".metadata.name==@" not in jq._compact(expr).partition("{")[0]:
+        # The verified Service grammar admits only name test() here.
+        # Check every returned name by literal comparison, including anchors.
+        from triage import endpoint_scope
+
+        try:
+            pattern = json.loads(next(jq._LITERAL.finditer(expr))[0])
+            endpoint_scope._alternatives(pattern, names)
+        except (ValueError, StopIteration):
+            return False
+    return True
+
+
+def projects_mapping(params, service):
+    """Can this request return a complete mapping? Nothing has been observed yet."""
+    try:
+        if (
+            not query_review._valid_query("jq", params)
+            or params["namespace"] != "boutique"
+            or params["kind"].lower() != "services"
+            or params["label_selector"]
+        ):
+            return False
+        expr = params["jq_expr"]
+        shape, filtered = _projection(expr)
+        required = {"name": ".metadata.name", "selector": ".spec.selector"}
+        if not required.items() <= shape.fields.items() or "ports" not in shape.fields:
+            return False
+        columns = _columns(shape.fields)
+        if columns is not None and set(columns) != _PORT_KEYS:
+            return False
+        allowed, _ = _allowed_names(params, filtered)
+        return service in allowed and _names_verified(expr, filtered, {service})
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError):
+        return False
+
+
 def _comparisons(params, data):
     """Transient comparable facts for local deduplication. Never export raw port fields.
 
@@ -324,16 +362,8 @@ def _comparisons(params, data):
         return []
     shape, filtered = _projection(params["jq_expr"])
     rows = {row["name"]: row for row in jq._rows(shape, data)}
-    if filtered and ".metadata.name==@" not in jq._compact(params["jq_expr"]).partition("{")[0]:
-        # The verified Service grammar admits only name test() here.
-        # Check every returned name by literal comparison, including anchors.
-        from triage import endpoint_scope
-
-        try:
-            pattern = json.loads(next(jq._LITERAL.finditer(params["jq_expr"]))[0])
-            endpoint_scope._alternatives(pattern, set(rows))
-        except (ValueError, StopIteration):
-            return []
+    if not _names_verified(params["jq_expr"], filtered, set(rows)):
+        return []
     result = []
     for item in view["items"]:
         ports = rows[item["service"]].get("ports")

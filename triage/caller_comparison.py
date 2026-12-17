@@ -12,6 +12,8 @@ from triage import (
     endpoint_evidence,
     endpoint_overlap,
     field_evidence,
+    query_review,
+    service_decision,
     service_projection,
     service_targets,
     tool_coach,
@@ -78,3 +80,51 @@ def compare(history, *, issued):
         }
     except dispatch_review._INVALID:
         return None
+
+
+def context(messages, *, issued):
+    """Describe an adopted request before any new reply. Earlier reads stay separate."""
+    try:
+        if type(issued) is not int or issued < 1:
+            return None
+        turn, numbers = dispatch_review._inventory(messages)
+        calls = messages[-1]["tool_calls"]
+        (current,) = [req for req in calls if numbers[req["id"]] == issued]
+        params = _params(current)
+        if (
+            not query_review._valid_query("jq", params)
+            or params["kind"] != "endpointslices"
+            or params["namespace"] != "boutique"
+            or params["field_selector"] is not None
+            or params["label_selector"] is not None
+        ):
+            return None
+        shape = endpoint_overlap._member_plan(params["jq_expr"])[0]
+        service = shape.port_service
+        if not service:
+            return None
+        candidate = None
+        if len(calls) == 2:
+            (sibling,) = [q for q in calls if q is not current]
+            if service_projection.projects_mapping(_params(sibling), service):
+                candidate = numbers[sibling["id"]]
+        summary = service_decision.preview(messages[:-1], service, budget=0).summary
+        return {
+            "turn": turn,
+            "slice_issued": issued,
+            "service_requested": candidate,
+            "earlier": {
+                "reads": summary["evidence"]["service"],
+                "selector": summary["selector"],
+                "mapping": summary["mapping"],
+            },
+        }
+    except dispatch_review._INVALID:
+        return None
+
+
+def _params(request):
+    fn = request["function"]
+    if fn["name"] == dispatch_review._JQ:
+        return query_review._object(fn["arguments"])
+    return None

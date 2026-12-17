@@ -54,6 +54,7 @@ class FieldCorrection(decision_observer.DecisionObserver):
         self.adopted = None
         self.evidence = None
         self.comparison = None
+        self.port_context = None
         self._allowed = (
             dispatch_budget.POLICIES[policy]
             if type(policy) is str and policy in ("fields", "caller")
@@ -114,4 +115,6 @@ class FieldCorrection(decision_observer.DecisionObserver):
             "kind": event["kind"],
             "receipt": "awaiting",
         }
+        if event["kind"] == "caller_ports":
+            self.port_context = caller_comparison.context([*history, wire], issued=issued)
         return draft.message
