@@ -35,3 +35,14 @@ python3 -B -m pytest -q tests/test_jq_compat_controls.py
 ~~~
 
 校验值来自[1.6 校验清单](https://raw.githubusercontent.com/jqlang/jq/master/sig/v1.6/sha256sum.txt)、[1.7.1 校验清单](https://github.com/jqlang/jq/releases/download/jq-1.7.1/sha256sum.txt)及[1.8.1 校验清单](https://github.com/jqlang/jq/releases/download/jq-1.8.1/sha256sum.txt)。单测可在没有 jq 的环境运行，实际版本对照须另跑第一条命令。
+
+## 在本地分派复核中核对
+
+~~~powershell
+python -B -I -S scripts/dispatch_review.py --run FL09-r2 --turn 14 --static-checks
+python -B -I -S scripts/dispatch_review.py --learn --static-checks --compare-replies --json
+~~~
+
+[可选检查](DISPATCH_REVIEW.md#首次查询也能提示的写法)只使用发出前已知的请求。它识别对象字段中一个简单路径直接回退到字符串的写法，保留其他字段和引号内的标点。遇到注释、插值、多个默认值、嵌套过深或超过 8192 字节时不给建议。它不验证整个程序能否编译，不执行表达式，也不生成待执行的草稿。
+
+FL09-r2 的第 28 个请求在第 14 轮即可提示核对版本和取值意图。原始编译错误到第 15 轮才可见。回看时要求可见回复与同一请求的存档一致，只有单条诊断明确指向该运算符、回显完整对应原式时才计入具体错误吻合。此前没有关于运行版本的确认信息。即便改写后可编译，也无法据此判断所取字段是否符合排障目的。

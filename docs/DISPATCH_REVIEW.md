@@ -200,13 +200,14 @@ python -B -I -S scripts/dispatch_review.py --learn --static-checks --json
 
 [检查器](../triage/query_preflight.py)只看当前一条请求。要求参数结构完整，范围为 `boutique`，工具和写法都在已支持的集合内。
 
+- [jq 对象中的默认值](JQ_COMPATIBILITY.md)只检查一个字段路径直接用 `//` 回退到字符串的情形。部分版本无法编译。加括号后仍会把 `false` 当作应取默认值的情形。
 - EndpointSlice 地址元素是字符串。若继续读取其 ip 属性，空列表可能让这一操作根本没有发生。未看回包时也无法确认实际解析出的 API 版本。
 - Service 端口和选择器列、EndpointSlice 服务标签列只认[已复现实验](TABLE_COLUMNS.md)中的完整错误写法。不会猜测某个容器下标一定越界。
 - 字段选择器整个值是字符串 `null` 时，先核对筛选意图。不自动清空，不把 JSON 空值、标签条件、文本筛选或包含该词的字段表达式一并判错。
 
 同一位置只显示一条提醒。有明确依据的地址改稿仍可预览。有字段选择器风险时优先核对它，暂不提供仅修改取值字段的候选。补引号后的临时副本和所有改稿也使用相同检查。没有历史的两条同批请求不能相互作为依据。
 
-在 24 份原始 FL 记录的 475 个前缀、898 个请求中，开启后共 33 条提醒，覆盖 12 份调查。原来 22 条提醒和 8 个草稿均未变化。新增 7 条地址、2 条列定义和 2 条字段条件提醒。实际执行是否触发对应错误要另看回包。这里没有改变线上分派行为。
+在 24 份原始 FL 记录的 475 个前缀、898 个请求中，开启后共 34 条提醒，覆盖 12 份调查。原来 22 条提醒和 8 个草稿均未变化。新增 7 条地址、2 条列定义、2 条字段条件和 1 条 jq 默认值提醒。实际执行是否触发对应错误要另看回包。这里没有改变线上分派行为。
 
 ~~~powershell
 python -m pytest -q tests/test_dispatch_static.py tests/test_dispatch_draft_policy.py tests/test_dispatch_draft_controls.py
@@ -223,22 +224,22 @@ python -B -I -S scripts/dispatch_review.py --learn --static-checks --compare-rep
 
 | 24 份原学习记录 | 默认检查 | 加上查询写法 |
 | --- | ---: | ---: |
-| 发出前有提示 | 22 | 33 |
+| 发出前有提示 | 22 | 34 |
 | 回包后有提示 | 22 | 22 |
-| 两个时点指向同一个请求 | 10 | 20 |
-| 只有回包后提示 | 12 | 2 |
+| 两个时点指向同一个请求 | 10 | 21 |
+| 只有回包后提示 | 12 | 1 |
 | 两个时点合并去重 | 34 | 35 |
 | 发出前有提示的调查 | 11 | 12 |
 | 其中原判未通过的调查 | 5 | 6 |
 
-[具体回包核对](../triage/query_outcome.py)对新增的 11 个请求逐一检查。6 次地址索引报错明确指向字符串上的 ip 属性。Service 和 EndpointSlice 各 1 次报错符合列定义和相应的列下标诊断。2 次字段选择器错误核对了完整的报错格式、资源类型、标签条件和字段值。这 10 次记为 `exact`。另 1 次地址查询返回空列表，记为 `untested_address`。它也留在分母里。
+[具体回包核对](../triage/query_outcome.py)对新增的 12 个请求逐一检查。6 次地址索引报错明确指向字符串上的 ip 属性。Service 和 EndpointSlice 各 1 次报错符合列定义和相应的列下标诊断。2 次字段选择器错误核对了完整的报错格式、资源类型、标签条件和字段值。另 1 次对齐了完整 jq 表达式回显和指向 `//` 的单条编译诊断。这 11 次记为 `exact`。另 1 次地址查询返回空列表，记为 `untested_address`。它也留在分母里。
 
 仅工具错误大类吻合记为 `category_only`，例如另一列越界或没有指出具体值的选择器错误。无报错、其他类型错误、无法验证诊断分别记为 `no_diagnostic`、`different_error`、`unverified`。例如无法对上发现 API 版本的地址请求不能确认。身份或归档内容冲突则整份比较停止。
 
-剩余两条只在回包后捕获的提示是容器下标越界和 [jq 编译错误](JQ_COMPATIBILITY.md)。两处时点的检查都开发于这批原记录。20/22 衡量已知回包提示在同一请求上能提前提醒多少，无法估计新题召回率、额外可解的故障数或净成本。成绩只在所有请求核对完成后读取，沿用原判。
+加入 jq 兼容性检查前，发出前有 33 条提示，与回包后的提示重合 20 条。新增提示把同一请求上的覆盖从 20/22 提高到 21/22，合并去重仍是 35 条。剩余一条只在回包后捕获的提示是容器下标越界。首次请求看不到各对象的容器数量。两个时点的检查都开发于这批原记录。这些数字衡量提醒时机，无法估计新题召回率、额外可解的故障数或净成本。成绩只在所有请求核对完成后读取，沿用原判。
 
 ~~~powershell
-python -m pytest -q tests/test_dispatch_outcomes.py tests/test_dispatch_comparison.py tests/test_dispatch_comparison_report.py
+python -m pytest -q tests/test_dispatch_outcomes.py tests/test_dispatch_comparison.py tests/test_dispatch_comparison_report.py tests/test_jq_fallback.py
 ~~~
 
 ## 同批请求是否总能看到相同的历史

@@ -5,6 +5,8 @@ from __future__ import annotations
 from triage import (
     coach_feedback,
     endpoint_retry,
+    jq_fallback,
+    query_arguments,
     query_preflight,
     query_review,
     table_columns,
@@ -12,6 +14,7 @@ from triage import (
 )
 
 _CODE = {
+    "jq_fallback": "jq_syntax",
     "address_index": "jq_index",
     "literal_field_selector": "selector",
     "service_columns": "columns",
@@ -61,7 +64,12 @@ def assess(request, reply, client, *, issued, turn, reason):
     category = query_review._classify(kind, params, data)
     if category in ("unknown", "other_stderr", "kind"):
         return "unverified"
-    if reason == "address_index":
+    if reason == "jq_fallback":
+        if not query_arguments.receipt_consistent(client, request, reply):
+            raise ValueError("cannot bind fallback receipt")
+        if category == "jq_syntax" and jq_fallback.confirmed(params["jq_expr"], data["stderr"]):
+            return "exact"
+    elif reason == "address_index":
         entry = endpoint_retry._request(request, issued, turn)
         observed = endpoint_retry._observation(entry, reply, turn + 1)
         if observed["category"] == "unverified" or observed.get("inconsistent"):
