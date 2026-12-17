@@ -182,6 +182,42 @@ def _short_overview(overview: dict) -> dict:
             "omitted_fields": ["pods[].node", "pods[].containers[].running_since"]}
 
 
+def _bounded_reply(name: str, result: dict, limit: int) -> tuple[dict, int]:
+    """Try a documented smaller representation before marking a reply unreadable."""
+    def encode(value):
+        return json.dumps(value, ensure_ascii=False)
+
+    text = encode(result)
+    if len(text) <= limit:
+        return result, len(text)
+    small = None
+    if name == "overview" and result.get("pods"):
+        small = _short_overview(result)
+    elif name == "get_service" and result.get("ready_endpoints"):
+        ready = result["ready_endpoints"]
+        if all(isinstance(value, str) and value.strip() for value in ready):
+            small = {k: v for k, v in result.items() if k != "ready_endpoints"}
+            small.update(ready_endpoint_entries=len(ready), ready_endpoints_omitted=True)
+    elif name == "get_logs" and result.get("lines"):
+        # Keep a contiguous suffix. Include JSON escaping, separators and the
+        # omission count. Never skip a newer line in order to show an older one.
+        lines = result["lines"]
+        size = len(encode({**result, "lines": [], "omitted_earlier_lines": 0})) - 1
+        start = len(lines)
+        for i in range(len(lines) - 1, 0, -1):
+            size += len(encode(lines[i])) + (2 if i < len(lines) - 1 else 0)
+            if size + len(str(i)) > limit:
+                break
+            start = i
+        if start < len(lines):
+            small = {**result, "lines": lines[start:], "omitted_earlier_lines": start}
+    if small is not None:
+        length = len(encode(small))
+        if length <= limit:
+            return small, length
+    return {"truncated": True, "content": text[:limit]}, limit
+
+
 class ReadOnlyTools:
     """Tool schemas exposed to the LLM arms live in TOOL_SPECS; method names match."""
 
@@ -252,28 +288,13 @@ class ReadOnlyTools:
             timeout = self.budget.charge_tool()
         started = time.monotonic()
         result = fn(timeout)
-        text = json.dumps(result, ensure_ascii=False)
-        if name == "overview" and len(text) > self.max_chars and result.get("pods"):
-            smaller = _short_overview(result)
-            encoded = json.dumps(smaller, ensure_ascii=False)
-            if len(encoded) <= self.max_chars:
-                result, text = smaller, encoded
-        if name == "get_service" and len(text) > self.max_chars and result.get("ready_endpoints"):
-            # Keep the complete Service fields if only the endpoint names overflow.
-            # Never pass a partial list to a consumer that expects a complete one.
-            ready = result["ready_endpoints"]
-            if all(isinstance(value, str) and value.strip() for value in ready):
-                compact = {k: v for k, v in result.items() if k != "ready_endpoints"}
-                compact.update(ready_endpoint_entries=len(ready), ready_endpoints_omitted=True)
-                encoded = json.dumps(compact, ensure_ascii=False)
-                if len(encoded) <= self.max_chars:
-                    result, text = compact, encoded
-        if len(text) > self.max_chars:
-            result = {"truncated": True, "content": text[: self.max_chars]}
+        result, length = _bounded_reply(name, result, self.max_chars)
+        reductions = {k: result[k] for k in ("truncated", "omitted_earlier_lines", "ready_endpoint_entries",
+                                             "omitted_fields") if k in result}
         with self._lock:
             self._cache[key] = result
             self.trace.add(type="tool", name=name, args=args, ms=round((time.monotonic() - started) * 1000),
-                           ok="error" not in result, chars=min(len(text), self.max_chars))
+                           ok="error" not in result, chars=length, **reductions)
         return result
 
     def _run_json(self, args: list[str], ns: str, timeout: float):

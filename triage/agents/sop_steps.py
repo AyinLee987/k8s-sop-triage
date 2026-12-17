@@ -124,6 +124,11 @@ def _log_lines(log: dict, pod: str, previous: bool) -> list[str] | None:
             or log.get("pod") != pod or log.get("previous") is not previous):
         return None
     lines = log.get("lines")
+    if "omitted_earlier_lines" in log:
+        skipped = log["omitted_earlier_lines"]
+        if (type(skipped) is not int or skipped <= 0 or not isinstance(lines, list)
+                or not lines or skipped + len(lines) > 60):
+            return None
     if isinstance(lines, list) and all(isinstance(line, str) for line in lines):
         return lines
     return None
@@ -152,6 +157,8 @@ def _branch_receipts(evidence: dict, pod: str, previous: bool) -> None:
         evidence["log_gap"] = "未取得该 Pod 上一次容器日志" if previous else "未取得该 Pod 当前日志"
     elif not any(line.strip() for line in lines):
         evidence["log_gap"] = "所查容器日志没有可用行"
+    elif skipped := evidence[key].get("omitted_earlier_lines"):
+        evidence["log_gap"] = f"日志仅保留末尾完整行，较早的 {skipped} 行未展示"
 
 
 def collect_branch_evidence(tools, ab: Abnormal) -> dict:
@@ -411,6 +418,8 @@ def collect_app_logs(tools, overview: dict) -> dict:
             if lines is None or not any(ln.strip() for ln in lines):
                 gaps.append(f"{ref} 的 Pod/{name} 缺少可核实的当前日志")
                 continue
+            if skipped := per_pod[(ref, name)].get("omitted_earlier_lines"):
+                gaps.append(f"{ref} 的 Pod/{name} 有 {skipped} 行较早日志未展示")
             for line in lines:
                 tagged = f"[{name}] {line}"
                 merged.append(tagged)
