@@ -7,6 +7,8 @@ from collections import Counter
 
 from triage import (
     endpoint_dispatch,
+    endpoint_groups,
+    endpoint_progress,
     holmes_io,
     log_funnel,
     log_stages,
@@ -134,11 +136,39 @@ def _route(flags, shared, filter_check):
     return "review_preview"
 
 
+def _field_pages(messages, items):
+    """Join only current errors to earlier or simultaneous verified field observations."""
+    if not any(a.summary["code"] in ("jq_index", "jq_iterate") for a, _, _ in items):
+        return {}
+    out = {}
+    for group in endpoint_progress.at_decision(messages):
+        for e in group["errors"]:
+            if e["issued"] not in group["new_errors"]:
+                continue
+            key = tuple(e[k] for k in ("issued", "turn", "visible_from"))
+            if key in out:
+                raise ValueError("ambiguous field origin")
+            out[key] = group["pages"]
+    return out
+
+
+def _alternatives(summary, pages, links, with_links):
+    # The existing comparison owns identical, near and ambiguous requests.
+    # Never use those as independent observations of an alternate projection.
+    taken = {r["issued"] for r in links}
+    key = tuple(summary[k] for k in ("issued", "turn", "visible_from"))
+    keep = ("fields", "missing", "ready_label")
+    if with_links:
+        keep += ("issued", "turn", "visible_from")
+    return [{k: p[k] for k in keep} for p in pages.get(key, ()) if p["issued"] not in taken]
+
+
 def _plan(messages, items, *, with_links=False):
     turns = (m for m in messages if m["role"] == "assistant")
     requests = [(i, req) for i, m in enumerate(turns, 1) for req in m.get("tool_calls") or ()]
     replies = {m["tool_call_id"]: m for m in messages if m["role"] == "tool"}
     candidates = [_candidate(item) for item in items]
+    pages = _field_pages(messages, items)
     rows = []
     for (advice, req, _), candidate in zip(items, candidates, strict=True):
         view = tool_review_card._entry(advice.summary, req, shapes=True)
@@ -156,14 +186,19 @@ def _plan(messages, items, *, with_links=False):
         links = _observe(req, candidate, requests, replies)
         flags = dict(sorted(Counter(r["state"] for r in links).items()))
         filter_check = advice.summary["code"] == "columns" and table_columns.needs_filter_check(candidate)
+        route = _route(flags, shared, filter_check)
+        alternatives = _alternatives(advice.summary, pages, links, with_links)
+        if alternatives and route == "review_preview":
+            route = "inspect_fields" if any(not p["missing"] for p in alternatives) else "check_missing"
         rows.append(
             {
                 **view,
+                **({"field_pages": alternatives} if alternatives else {}),
                 "prior": flags,
                 **({"links": links} if with_links else {}),
                 "shared": shared,
                 "text_filter": filter_check,
-                "route": _route(flags, shared, filter_check),
+                "route": route,
             }
         )
     return {"version": 1, "issues": rows}
@@ -184,7 +219,7 @@ def at_decision(messages):
     if not items:
         return {}
     rows = _plan(messages, items, with_links=True)["issues"]
-    keep = ("route", "prior", "links", "text_filter", "shared")
+    keep = ("route", "prior", "links", "text_filter", "shared", "field_pages")
     by_key = {}
     for (a, _, _), row in zip(items, rows, strict=True):
         key = tuple(a.summary[k] for k in ("issued", "turn", "visible_from", "code"))
@@ -202,6 +237,8 @@ _ACTIONS = {
     "compare_requests": "已有请求近似或参数不明，先比较目标和范围。",
     "check_filter": "先按对象核对整行筛选，改列后匹配对象可能变化。",
     "check_log_filter": "先核对日志包含和排除条件，即使修好引号也可能没有结果。",
+    "inspect_fields": "同范围的其他查询已在单页返回所需字段，先核对已有回包的对象、值和时效。",
+    "check_missing": "同范围的其他查询只提供了部分字段，先核对每页还缺什么，不能跨页拼接。",
     "review_preview": "可核对修正稿和原查询意图。",
     "unknown": "未能核实当时的请求状态，保留原提示供人工核对。",
 }
@@ -220,11 +257,20 @@ def describe(context):
     note = _ACTIONS[context["route"]]
     for item in context.get("links", ()):
         note += f"第 {item['turn']} 轮发出序号 {item['issued']}（{_NAMES[item['state']]}）。"
+    for p in context.get("field_pages", ()):
+        if "issued" in p:
+            note += f"另有发出序号 {p['issued']}，第 {p['visible_from']} 轮可见。"
+        note += "已见" + endpoint_groups._names(p["fields"])
+        note += "，这页还缺" + endpoint_groups._names(p["missing"]) + "。" if p["missing"] else "，本页字段齐全。"
+        if p["ready_label"]:
+            note += "ready 别名不能证明已筛选就绪端点。"
     return note
 
 
 def overview(contexts):
     labels = {
+        "inspect_fields": "核对其他回包",
+        "check_missing": "核对缺少字段",
         "review_preview": "核对修正稿",
         "check_filter": "核对整行筛选",
         "check_log_filter": "核对日志筛选",
