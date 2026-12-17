@@ -78,16 +78,21 @@ def summarize(screens, labels):
     }
 
 
-def collect():
+def _checked(freeze):
     files = trajectory_cost.sources(trajectory_cost.DEFAULT)
     _require(files and tuple(p.name for p in files) == trajectory_cost.FILES and len(set(files)) == len(files))
     screens, digests = {}, {}
     for path in files:
         payload = holmes_io.read_payload(path)
-        screens[path.name] = _freeze(holmes_io.parse_object(payload))
+        screens[path.name] = freeze(holmes_io.parse_object(payload))
         digests[path.name] = sha256(payload).hexdigest()
     # No screen or routing decision has access to a grade, question number or blind key.
     labels, checks = review_queue_audit.checked_grades(screens, digests, verify_snapshot=True)
+    return screens, labels, checks
+
+
+def collect():
+    screens, labels, checks = _checked(_freeze)
     return {"version": 1, **checks, **summarize(screens, labels)}
 
 
