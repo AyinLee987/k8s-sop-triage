@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from triage import holmes_io, redis_events, redis_source
+from triage import config_privacy, holmes_io, redis_events, redis_source
 from triage.agents import sop_steps
 from triage.agents.base import AgentResult
 from triage.schema import Diagnosis
@@ -72,15 +72,16 @@ def branch(ab, evidence, namespace):
     return ab.name if any(_failure(line, expected) for line in lines or ()) else None
 
 
+def _probe(view, namespace):
+    if not view or not isinstance(view.get("pods"), list) or not isinstance(view.get("workload"), dict):
+        return None
+    events = redis_events.select(view.get("events"), view["pods"], view["workload"], namespace)
+    return next((row for row in events.get("events", []) if redis_events.readiness_auth(row)), None)
+
+
 def dependency(view, namespace):
     """Redis may be the secondary workload or be classified by a restart first."""
-    if not view:
-        return None
-    pods = view["pods"]
-    events = redis_events.select(view["events"], pods, view["workload"], namespace)
-    if any(redis_events.readiness_auth(row) for row in events.get("events", [])):
-        return "probe"
-    return None
+    return "probe" if _probe(view, namespace) else None
 
 
 def affected(app, overview):
@@ -99,6 +100,104 @@ def affected(app, overview):
 
 def application(app, overview):
     return next((workload for workload, _ in affected(app, overview)), None)
+
+
+def _redis_template(workload, namespace):
+    if (
+        not isinstance(workload, dict)
+        or workload.get("name") != "redis"
+        or workload.get("kind") != "StatefulSet"
+        or workload.get("namespace") != namespace
+        or workload.get("truncated")
+        or "error" in workload
+    ):
+        return False
+    containers = workload.get("containers")
+    if not isinstance(containers, list) or len(containers) != 1 or not isinstance(containers[0], dict):
+        return False
+    c = containers[0]
+    volumes = workload.get("volumes")
+    mounts = c.get("volumeMounts")
+    return (
+        c.get("name") == "redis"
+        and not c.get("entrypoint_hidden")
+        and not c.get("command")
+        and c.get("args") == ["redis-server", "/etc/redis-config/redis.conf"]
+        and c.get("env") == ["REDISCLI_AUTH <- secretKeyRef:redis-auth/password"]
+        and not c.get("envFrom")
+        and isinstance(mounts, list)
+        and all(isinstance(m, str) for m in mounts)
+        and sorted(mounts) == ["auth -> /etc/redis-auth", "config -> /etc/redis-config", "data -> /data"]
+        and isinstance(volumes, list)
+        and all(isinstance(v, str) for v in volumes)
+        and sorted(volumes)
+        == [
+            "auth <- secret:redis-auth keys=['redis-auth.conf']",
+            "config <- configMap:redis-config",
+            "data <- volumeClaimTemplate",
+        ]
+    )
+
+
+def file_basis(view, namespace):
+    """Compare the visible template and ordered directives, not the password or the loaded file."""
+    if not namespace or not _redis_template(view.get("workload"), namespace):
+        return "template_gap"
+    cm = view.get("configmap")
+    if (
+        not isinstance(cm, dict)
+        or cm.get("name") != "redis-config"
+        or cm.get("namespace") != namespace
+        or cm.get("truncated")
+        or "error" in cm
+        or not isinstance(cm.get("clipped_keys", []), list)
+        or "redis.conf" in cm.get("clipped_keys", [])
+        or not isinstance(cm.get("data"), dict)
+    ):
+        return "file_gap"
+    conf = cm["data"].get("redis.conf")
+    if not isinstance(conf, str) or not conf or len(conf) > 2000:
+        return "file_gap"
+    lines = [line.strip(" \t") for line in conf.replace("\r\n", "\n").split("\n") if line.strip(" \t")]
+    if lines == sop_steps.REDIS_BASELINE:
+        return "baseline"
+    if lines == [*sop_steps.REDIS_BASELINE, "requirepass " + config_privacy.HIDDEN]:
+        return "override"
+    return "different"
+
+
+_FILE_GAPS = {
+    "template_gap": "无法核实 StatefulSet/redis 的启动参数、卷挂载和认证引用与基线相符",
+    "file_gap": "未取得同一命名空间内完整的 redis-config/redis.conf",
+    "different": "redis.conf 的配置项或顺序与基线不同，需核实实际生效的认证配置",
+}
+
+
+def file_diagnosis(view, namespace):
+    """Review step 4 and 5 evidence. Do not pass a missing baseline to the rotation branch."""
+    basis = file_basis(view, namespace)
+    target = {"kind": "StatefulSet", "name": "redis", "namespace": namespace}
+    probe = _probe(view, namespace)
+    facts = [f"{probe['object']} {probe['time']} {probe['message']}"] if probe else []
+    if basis == "override":
+        return Diagnosis(
+            "root_cause_found",
+            "dependency_config_error",
+            "redis-config 在 include 之后追加了 requirepass，疑似覆盖认证设置",
+            target,
+            ["redis-config: requirepass " + config_privacy.HIDDEN, *facts],
+        )
+    if basis in _FILE_GAPS or not probe:
+        reason = _FILE_GAPS.get(basis, "未核实当前 Redis 容器的就绪探针认证失败")
+        return Diagnosis("undetermined", "other", "Redis 认证故障的配置依据不足", target, facts, [reason])
+    return Diagnosis(
+        "root_cause_found",
+        "dependency_config_error",
+        "Redis 就绪探针认证失败，怀疑运行时认证配置发生变化",
+        target,
+        [*facts, "redis-config 的 redis.conf 配置项与基线一致"],
+        ["未读取密码，仍需核实实际加载的配置、客户端同期认证结果和变更记录"],
+    )
 
 
 def source_check(proposal, namespace, overview, names):

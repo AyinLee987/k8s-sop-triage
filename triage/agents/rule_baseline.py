@@ -130,12 +130,8 @@ class RuleBaselineAgent(Agent):
         if limit is not None and limit < 192 * 1024 ** 2 and OOM.search(client_text):
             return Diagnosis("root_cause_found", "dependency_memory_full", f"redis-config 的 maxmemory 被改成 {diff['maxmemory']}",
                              redis, [f"redis-config: maxmemory {diff['maxmemory']}", client_ev])
-        if diff.get("auth_override"):
-            return Diagnosis("root_cause_found", "dependency_config_error", "redis-config 里多了认证配置，覆盖了 Secret 中的密码",
-                             redis, [f"redis-config: {diff['auth_override'][0]}", client_ev])
-        if dep.get("probe_auth_failures"):  # step 5: config file matches baseline, but Redis's own probe cannot auth
-            return Diagnosis("root_cause_found", "dependency_config_error", "Redis 的密码在运行时被改过（配置文件与基线一致）",
-                             redis, [dep["probe_auth_failures"][0][:300], "redis-config 与基线一致", client_ev])
+        if diff.get("auth_override") or dep.get("probe_auth_failures"):
+            return redis_auth_review.file_diagnosis(dep, namespace)
         if AUTH.search(client_text) and (dep.get("ready_replicas") or 0) >= 1:  # step 6: only some clients fail
             return Diagnosis("root_cause_found", "dependency_auth_failed",
                              "Secret redis-auth 的密码被轮换，新起的 Pod 用新密码，Redis 仍用旧密码",

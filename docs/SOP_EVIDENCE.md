@@ -356,3 +356,13 @@ Redis 的旧探针记录可能归属于同一个 Pod 的上一次运行。规则
 [17 个合成对照](../tests/sop_redis_current_replay.py)中，10 个重启前或无法绑定的场景从误指运行时改密改为未确定。另 3 个 Redis 已就绪的场景恢复了内存写满、CPU 过低、客户端认证失败的原分类，这里只核对类别，未证明轮换。13 个场景中模型输入原有 36 处相同警告，当前为 0。4 个时间符合条件的对照保留了告警。每版规则和代码 SOP 分别使用 126 次工具调用，代码 SOP 使用 17 个固定答复。未验证配置文件与密码本身是否一致。
 
 运行 `python -I -B -S tests/sop_redis_current_replay.py` 与 `python -m pytest -q tests/test_sop_redis_current.py` 可复查。
+
+### Redis 运行时认证归因的配置依据
+
+规则先核对当前实验室 StatefulSet 模板摘要中的启动参数、卷来源和挂载路径及探针认证引用，再检查同命名空间的完整 `redis-config/redis.conf`。只忽略空行、行首尾空格和制表符、LF 与 CRLF 差异。按顺序比较配置项，避免差集算法忽略重复和调序。文件尾恰好多一条脱敏的 `requirepass` 时指向配置覆盖，遇到其他差异则保留疑问。模板不符、找不到文件或该键被截断时，均不能声称基线一致。其他键被截断不影响结论。
+
+[52 个合成条件](../tests/sop_redis_file_replay.py)包括 26 种文件或模板设置，每种分别由 Redis 及 API 触发。原来有 38 次未经核实就认定基线一致，另外 4 次把其他顺序或类型的认证配置也认作覆盖。现有 42 次都改为未确定。8 个可比较基线与 2 个文件尾追加配置的对照保留了类别。每版 390 次工具调用、442 次模拟读取。另去掉了 26 次引用 Redis 自身启动日志的情况，改用绑定过的探针记录。
+
+基线匹配和本次探针认证失败仍然只支持运行时认证配置变化这一假设。为保留既有实验的 R03 分类，规则继续返回 `root_cause_found` 和 `dependency_config_error`，说明中保留不确定性，不能据此断言发生过某条命令。模板和 ConfigMap 摘要无法确认实际加载文件，未核实子路径、挂载生效时刻、Secret 值或其他客户端能否认证。严格模板对照可能让其他有效部署返回未确定。
+
+运行 `python -I -B -S tests/sop_redis_file_replay.py` 和 `python -m pytest -q tests/test_sop_redis_file.py` 可复查。
