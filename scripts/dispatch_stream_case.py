@@ -155,7 +155,18 @@ class _Envelope(cache.Profile):
 
 
 def run(
-    program, count, policy, api, backend, batches, expected, *, reverse, verify_receipt=None, selector=None
+    program,
+    count,
+    policy,
+    api,
+    backend,
+    batches,
+    expected,
+    *,
+    reverse,
+    verify_receipt=None,
+    selector=None,
+    before_completion=None,
 ):
     scenario = _Envelope(count, policy, selector)
     scenario.prepare(batches, expected, reverse)
@@ -166,9 +177,15 @@ def run(
         ),
         _new_observer=scenario.factory,
     )
+
+    def completion(*, messages, **options):
+        if before_completion is not None:
+            before_completion(scenario.guard, messages)
+        return scenario.completion(messages=messages, **options)
+
     host = Box(
         max_steps=max(3, len(batches) + 1),
-        llm=Box(model="synthetic", completion=scenario.completion),
+        llm=Box(model="synthetic", completion=completion),
         _get_tools=lambda: [{"function": {"name": k}} for k in (mixed._LOG, mixed._JQ, mixed._TABLE)],
         _invoke_llm_tool_call=lambda **kw: scenario.worker(api, **kw),
         _emit_token_count=scenario.mark,

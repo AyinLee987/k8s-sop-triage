@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 from collections import Counter
+from copy import deepcopy
 from functools import partial
 from importlib.metadata import version
 from itertools import product
@@ -71,7 +72,7 @@ def _page(logs, positive, *, peer=False):
     )
 
 
-def _arm(ctx, early, late, omit, adopt, *, position=None, reverse=False):
+def _arm(ctx, early, late, omit, adopt, *, position=None, reverse=False, before_completion=None):
     api = case.mixed.coach_dispatch._dispatcher(ctx.source)
     before, after = _page(ctx.logs, early), _page(ctx.logs, late)
     scheduled = {"early": before, "late": after}
@@ -128,6 +129,7 @@ def _arm(ctx, early, late, omit, adopt, *, position=None, reverse=False):
             reverse=reverse,
             verify_receipt=verify,
             selector=partial(_Observe, adopt=adopt, batched=position is not None),
+            before_completion=before_completion,
         )
     _require(api.counts.errors == api.counts.warnings == int(not adopt) and not api.counts.backend_calls)
     blocked = "late" not in reads
@@ -198,6 +200,74 @@ def _parallel(ctx):
     return totals
 
 
+class _Before:
+    """Listen at the input boundary. Never inspect the queued synthetic answer."""
+
+    def __init__(self):
+        self.notes = []
+
+    def __call__(self, guard, messages):
+        turn = len(self.notes)
+        _require(guard.observed == turn and turn < 3)
+        _require(sum(m["role"] == "assistant" for m in messages) == turn)
+        _require(guard.active and (turn == 0 or guard.latest["state"] == "tools"))
+        prior = deepcopy(messages)
+        notice = guard.before_completion(messages, compacted=False)
+        _require(guard.before_completion(messages, compacted=False) is None)
+        _require(holmes_io._same_json(prior, messages))
+        self.notes.append(notice)
+
+    def verify(self, position, blocked):
+        _require(len(self.notes) == 3 and self.notes[:2] == [None, None])
+        gap = self.notes[-1]
+        if not blocked:
+            _require(gap is None)
+            return None
+        _require(gap and gap["source"] == position and gap["pending"] == [])
+        _require(gap["last"] == [{"issued": 3, "turn": 2, "state": "repeat_text"}])
+        _require(len(gap["advice"]) == 1 and "第 2 轮请求 #3" in gap["advice"][0])
+        return gap
+
+
+def _visible(records):
+    return {label: [row, reply] for label, (row, reply, _) in records.items()}
+
+
+def _checkpoint(ctx):
+    stats = Counter()
+    for position, reverse, early in product((1, 2), (False, True), (False, True)):
+        opaque = []
+        for late in (False, True):
+            for omit in (False, True):
+                options = {"position": position, "reverse": reverse}
+                args = (ctx, early, late, omit)
+                baseline, blocked, reads = _arm(*args, True, **options)
+                _require(blocked == (not omit) and reads == 2 + int(omit))
+                stats.update(pairs=1, paired_requests=6, baseline_reads=reads)
+                for adopt in (True, False):
+                    before = _Before()
+                    records, refused, cost = _arm(*args, adopt, **options, before_completion=before)
+                    _require(refused == (adopt and blocked))
+                    note = before.verify(position, refused)
+                    stats.update(checked_streams=1, before_calls=len(before.notes), alerts=int(bool(note)))
+                    if adopt:
+                        _require(cost == reads and holmes_io._same_json(_visible(records), _visible(baseline)))
+                        stats.update(observed_reads=cost)
+                        if refused:
+                            opaque.append([note, _visible(records)])
+                            stats.update(changed_behind_refusal=int(early != late))
+                        else:
+                            stats.update(verified_later=1)
+                    else:
+                        _require(cost == 2 and note is None)
+                        stats.update(no_edit_controls=1, control_requests=3, control_reads=cost)
+        # The scheduled but unread page changed, and neither the visible evidence
+        # nor the advice is allowed to reveal that hidden value.
+        _require(len(opaque) == 2 and holmes_io._same_json(*opaque))
+        stats.update(hidden_pairs=1)
+    return stats
+
+
 def _single(ctx):
     groups = {}
     for omit in (False, True):
@@ -214,7 +284,8 @@ def _single(ctx):
     return groups
 
 
-def reproduce(source, logs_source, cache_source, *, parallel=False):
+def reproduce(source, logs_source, cache_source, *, parallel=False, checkpoint=False):
+    _require(not (parallel and checkpoint))
     _require(all(version(k) == v for k, v in loop._VERSIONS.items()))
     _require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
     ctx = Box(
@@ -223,7 +294,10 @@ def reproduce(source, logs_source, cache_source, *, parallel=False):
         count=case.cache.load(cache_source),
         program=loop._compile(source, True, shadow=True),
     )
-    groups = {"parallel": _parallel(ctx)} if parallel else _single(ctx)
+    if checkpoint:
+        groups = {"checkpoint": _checkpoint(ctx)}
+    else:
+        groups = {"parallel": _parallel(ctx)} if parallel else _single(ctx)
     return {
         "holmes_ref": log_precision.SHA,
         "dependencies": loop._VERSIONS,
@@ -238,12 +312,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for label in ("source", "logs-source", "cache-source", "out"):
         parser.add_argument("--" + label, type=Path, required=True)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--checkpoint", action="store_true", help="Check gap notices before the next response")
+    mode.add_argument(
         "--parallel", action="store_true", help="Add one concurrent request with the opposite outcome"
     )
     args = parser.parse_args(argv)
     try:
-        data = reproduce(args.source, args.logs_source, args.cache_source, parallel=args.parallel)
+        data = reproduce(
+            args.source, args.logs_source, args.cache_source, parallel=args.parallel, checkpoint=args.checkpoint
+        )
         with args.out.open("x", encoding="utf8", newline="\n") as output:
             output.write(json.dumps(data, indent=2, sort_keys=True, allow_nan=False) + "\n")
     except Exception:  # noqa: BLE001 - do not emit fixture calls or local paths
