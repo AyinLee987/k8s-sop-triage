@@ -113,7 +113,7 @@ def advice(plan):
     )
 
 
-def markdown(note):
+def markdown(note, *, preferred=()):
     lines = ["## 排除探活是否影响购物车排障", ""]
     for page in note["pages"]:
         plan = page["retry"]
@@ -138,7 +138,9 @@ def markdown(note):
         ]
         if routes:
             lines.append("  - 同页还有其他 GET 错误（" + "、".join(routes) + "），不能用来配对购物车请求。")
-        lines.append("  - 排除词 `ping` 也匹配 `shipping`。" + advice(plan))
+        use_target = (page["call"], page["visible_from"]) in preferred and plan["action"] == "preview"
+        next_step = "本轮已列出按请求补查的首选方案。" if use_target else advice(plan)
+        lines.append("  - 排除词 `ping` 也匹配 `shipping`。" + next_step)
     lines.extend(
         [
             "",

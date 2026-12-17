@@ -74,6 +74,7 @@ _NOTE_HEADERS = {
     "locust": ("压测端与前端的请求统计", "仅核对调查时可见的累计表。查询范围、任务路径和时钟假设均需另行核实。"),
     "followup": ("购物车报错后的下单活动", "只用调查时可见的前端日志核对后续请求。按轨迹分别计算，同一会话不代表同一次购买。"),
     "focus": ("主诉和伴随故障分开核对", "只单列一处解释。保留全部根因、原判分和复核权限。"),
+    "cart_decisions": ("购物车日志补查与服务核对", "只比较紧接着的单次补查，不重发查询或修改评分。"),
     "cart_retry": ("购物车日志补查条件", "只核对已验证的单页证据。不同页面可能重复，不能加总。"),
     "cart_rpc": ("查看购物车时的调用错误", "只按同一页面内的请求配对。不同页面可能重复，不能加总。"),
     "cart": ("加购耗时的证据范围", "仅核对可见日志能否支持加购耗时的说法，不改写原报告或历史评分。"),
@@ -104,7 +105,7 @@ def _route_conflict(raw, result):
 
 def _local_review(
     raw, trace, folder, source, groups, sample=None, sample_dir=None, *, tool_checks=False, query_arguments=False,
-    frontend_clock=False, log_handoff=False,
+    frontend_clock=False, log_handoff=False, cart_followup=False,
 ):
     """Keep diagnostics outside the anonymous packet and the baseline decision."""
     from triage import latency_sensitivity, review_notes, route_review, wording
@@ -155,10 +156,20 @@ def _local_review(
     for name, note in notes.items():
         if note:
             add(name, note, review_notes.RENDER[name], summarize=name != "scope" or bool(note["separate"]))
+    preferred = set()
+    if cart_followup:
+        from triage import cart_decision_review as decisions
+
+        note = decisions.inspect(raw, trace)
+        add("cart_decisions", note, decisions.markdown)
+        preferred = decisions.preferred(note)
     if notes["cart_rpc"]:
         from triage import cart_exclusion_review
 
-        add("cart_retry", cart_exclusion_review.inspect(raw, trace), cart_exclusion_review.markdown)
+        add(
+            "cart_retry", cart_exclusion_review.inspect(raw, trace),
+            lambda entry: cart_exclusion_review.markdown(entry, preferred=preferred),
+        )
     if not conflict:
         add("sensitivity", latency_sensitivity.inspect(raw, notes["timing"]), latency_sensitivity.markdown)
     if result is not None:
@@ -215,8 +226,10 @@ def _note_indexes(private, groups, *, query_arguments=False):
 
 def prepare(
     src, out, *, sample=None, sample_dir=None, tool_checks=False, query_arguments=False, review_queue=False,
-    frontend_clock=False, log_handoff=False,
+    frontend_clock=False, log_handoff=False, cart_followup=False,
 ):
+    if type(cart_followup) is not bool:
+        raise TypeError("expected cart_followup flag")
     if type(log_handoff) is not bool:
         raise TypeError("expected log_handoff flag")
     if type(frontend_clock) is not bool:
@@ -246,6 +259,7 @@ def prepare(
         if (kind not in ("tool_checks", "table_literals") or tool_checks)
         and (kind != "frontend_clock" or frontend_clock)
         and (kind != "log_handoff" or log_handoff)
+        and (kind != "cart_decisions" or cart_followup)
     }
     for f in files:
         ticket = uuid.uuid4().hex
@@ -259,7 +273,7 @@ def prepare(
         conflict_digest = _local_review(
             raw, trace, folder, f.name, groups, sample, sample_dir,
             tool_checks=tool_checks, query_arguments=query_arguments, frontend_clock=frontend_clock,
-            log_handoff=log_handoff,
+            log_handoff=log_handoff, cart_followup=cart_followup,
         )
         if review_queue:
             entries.append({"source": f.name, "ticket": ticket, **queue.local_entry(raw)})
@@ -375,6 +389,7 @@ def main(argv=None):
     parser.add_argument("--sample-dir", type=Path, help="include previously saved local poll summaries")
     parser.add_argument("--tool-checks", action="store_true", help="include a private tool error checklist")
     parser.add_argument("--query-arguments", action="store_true", help="also review missing JSON quotes locally")
+    parser.add_argument("--cart-followup", action="store_true", help="compare one cart log and Service check locally")
     parser.add_argument("--log-handoff", action="store_true", help="include verified log display counts locally")
     parser.add_argument("--frontend-clock", action="store_true", help="compare same-page HTTP requests locally")
     parser.add_argument("--review-queue", action="store_true", help="prioritize syntax and tool checks locally")
@@ -383,6 +398,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.query_arguments and not args.tool_checks:
         parser.error("--query-arguments requires --tool-checks")
+    if args.cart_followup and args.batch:
+        parser.error("--cart-followup is only used when preparing local notes")
     if args.log_handoff and args.batch:
         parser.error("--log-handoff is only used when preparing local notes")
     if args.frontend_clock and args.batch:
@@ -402,6 +419,7 @@ def main(argv=None):
             summary = prepare(
                 args.source, args.out, sample_dir=args.sample_dir,
                 tool_checks=args.tool_checks, query_arguments=args.query_arguments,
+                cart_followup=args.cart_followup,
                 review_queue=args.review_queue, frontend_clock=args.frontend_clock, log_handoff=args.log_handoff,
             )
     except (ValueError, TypeError, OSError, RecursionError) as error:
