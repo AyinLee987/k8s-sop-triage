@@ -86,3 +86,54 @@ def test_cannot_cross_contaminate_two_runs():
     assert p._capture([], **options) is p.observer
     with pytest.raises(ValueError):
         p._capture([], **options)
+
+
+@pytest.mark.parametrize("pause", [True, False])
+@pytest.mark.parametrize("position", [1, 2])
+@pytest.mark.parametrize(
+    "change", ["turn", "terminal", "number", "candidate", "latest", "missing", "adopted", "ok"]
+)
+def test_count_a_final_decision_only_if_it_happened(pause, position, change):
+    notes = [
+        {"turn": 1, "requests": 1, "state": "tools", "candidate": {"state": "none"}},
+        {
+            "turn": 2,
+            "requests": 2,
+            "state": "tools",
+            "candidate": {
+                "state": "candidate",
+                "kind": "caller_ports",
+                "position": position,
+                "sibling_notices": 0,
+            },
+        },
+    ]
+    if not pause:
+        notes.append({"turn": 3, "requests": 0, "state": "answer", "candidate": None})
+    actor = Box(observed=len(notes), position=None, latest=deepcopy(notes[-1]))
+    ctx = Box(reviews=notes, observer=actor)
+    if change == "turn":
+        notes[0]["turn"] = True
+    elif change == "terminal":
+        notes[-1]["state"] = "tools" if not pause else "answer"
+    elif change == "number":
+        notes[0]["requests"] = True
+    elif change == "candidate":
+        notes[1]["candidate"]["position"] = 3 - position
+    elif change == "latest":
+        actor.latest = notes[0]
+    elif change == "missing":
+        notes.pop()
+    elif change == "adopted":
+        actor.position = position
+    if change == "ok":
+        counts = task._review_counts(ctx, pause, position)
+        assert counts == {
+            "decisions": len(notes),
+            "observed_batches": 2,
+            "answers": int(not pause),
+            "caller_candidates": 1,
+        }
+    else:
+        with pytest.raises(ValueError):
+            task._review_counts(ctx, pause, position)
