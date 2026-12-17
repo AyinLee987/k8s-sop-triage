@@ -56,7 +56,7 @@ def target(messages):
         return None
 
 
-def evidence(selected, pages):
+def observations(selected, pages):
     """Review only separately authenticated responses within this capture.
 
     Missing returns do not imply that a method or interceptor was skipped.
@@ -81,7 +81,12 @@ def evidence(selected, pages):
         note = quote_receiver.review(view)
         if note is None:
             return None
-    return note
+    return view
+
+
+def evidence(selected, pages):
+    view = observations(selected, pages)
+    return quote_receiver.review(view) if view is not None else None
 
 
 def located(note):

@@ -29,6 +29,7 @@ type returnPoint struct {
 
 type quoteReturns struct {
 	*quoteFixture
+	recoverServer    bool
 	arrivals         atomic.Int32
 	request          atomic.Value
 	method, dispatch atomic.Pointer[returnPoint]
@@ -56,10 +57,27 @@ func (f *quoteReturns) GetQuote(ctx context.Context, req *pb.GetQuoteRequest) (*
 	return result, err
 }
 
+// Match the specific fault before replacing it. The real currency fixture
+// validates this amount on the subsequent Convert call of a successful cart.
+func recoveredShippingCost(err error) *pb.Money {
+	if status.Code(err) != codes.Unimplemented || status.Convert(err).Message() != routeUnknown {
+		return nil
+	}
+	return &pb.Money{CurrencyCode: "USD", Units: 2}
+}
+
 func (f *quoteReturns) intercept(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 	result, err := f.quoteFixture.intercept(ctx, req, info, handler)
 	if f.name == "route_after" && err == nil {
 		result, err = nil, status.Error(codes.Unimplemented, routeUnknown)
+	}
+	if f.recoverServer {
+		cost := recoveredShippingCost(err)
+		if cost == nil {
+			f.invalid.Store(true)
+		} else {
+			result, err = &pb.GetQuoteResponse{CostUsd: cost}, nil
+		}
 	}
 	f.mark(ctx, &f.dispatch, err)
 	return result, err
@@ -108,6 +126,15 @@ func quoteReturnWithHook(t *testing.T, name string, hook quoteReturnHook) return
 	defer ordinary.Close()
 
 	f := &quoteReturns{quoteFixture: &quoteFixture{name: "route_" + name}}
+	// Reuse the original method or post-method fault. Only actual returns
+	// call mark, before and after the server interceptor has run.
+	switch name {
+	case "recover_both", "recover_server", "recover_client":
+		f.name = "route_handler"
+		f.recoverServer = name != "recover_client"
+	case "recover_after":
+		f.name = "route_after"
+	}
 	srv := grpc.NewServer(grpc.UnaryInterceptor(f.intercept), grpc.InTapHandle(func(ctx context.Context, info *tap.Info) (context.Context, error) {
 		id := receivedID(ctx)
 		if id == "" || info.FullMethodName != pb.ShippingService_GetQuote_FullMethodName {
@@ -124,7 +151,7 @@ func quoteReturnWithHook(t *testing.T, name string, hook quoteReturnHook) return
 		pb.RegisterPaymentServiceServer(srv, &pb.UnimplementedPaymentServiceServer{})
 	case "recommendation":
 		pb.RegisterRecommendationServiceServer(srv, &pb.UnimplementedRecommendationServiceServer{})
-	case "interceptor", "handler", "after", "client", "ok":
+	case "interceptor", "handler", "after", "client", "ok", "recover_both", "recover_server", "recover_client", "recover_after":
 		pb.RegisterShippingServiceServer(srv, f)
 	default:
 		t.Fatal("unrecognized return trial")
@@ -154,9 +181,30 @@ func quoteReturnWithHook(t *testing.T, name string, hook quoteReturnHook) return
 		if q.id == "" || inner != "" || method != pb.ShippingService_GetQuote_FullMethodName {
 			t.Fatal("missing or repeated quote call")
 		}
+		in, ok := req.(*pb.GetQuoteRequest)
+		if !ok || in == nil || in.Address != nil || len(in.Items) != 0 {
+			t.Fatal("unexpected cart quote request")
+		}
 		ctx = metadata.AppendToOutgoingContext(ctx, returnsKey, q.id)
 		err := invoke(ctx, method, req, reply, cc, opts...)
 		inner = status.Code(err).String()
+		switch name {
+		case "recover_both":
+			out, ok := reply.(*pb.GetQuoteResponse)
+			if !ok || out == nil || err != nil || out.CostUsd == nil || out.CostUsd.CurrencyCode != "USD" ||
+				out.CostUsd.Units != 2 || out.CostUsd.Nanos != 0 {
+				t.Fatal("missing recovered quote at the inner client")
+			}
+			return status.Error(codes.Unimplemented, routeUnknown)
+		case "recover_client", "recover_after":
+			out, ok := reply.(*pb.GetQuoteResponse)
+			cost := recoveredShippingCost(err)
+			if !ok || out == nil || cost == nil {
+				t.Fatal("unexpected result before client recovery")
+			}
+			out.CostUsd = cost
+			return nil
+		}
 		if name == "client" && err == nil {
 			return status.Error(codes.Unimplemented, routeUnknown)
 		}
@@ -179,7 +227,7 @@ func quoteReturnWithHook(t *testing.T, name string, hook quoteReturnHook) return
 	defer peer.Close()
 	expected := []quoteRPC{{"GetSupportedCurrencies", "OK"}, {"GetCart", "OK"}, {"ListRecommendations", "OK"}}
 	failure := ""
-	if name == "ok" {
+	if name == "ok" || name == "recover_server" || name == "recover_client" || name == "recover_after" {
 		expected = append(expected, quoteRPC{"GetQuote", "OK"}, quoteRPC{"Convert", "OK"})
 	} else {
 		expected = append(expected, quoteRPC{"GetQuote", "Unimplemented"})

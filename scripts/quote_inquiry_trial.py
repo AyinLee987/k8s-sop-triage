@@ -173,14 +173,14 @@ def measure(api, logs, rows):
     }
 
 
-def run(source, logs_source, frontend, repeats=1):
+def _repeat(source, logs_source, frontend, repeats, collector, experiment):
     _require(type(repeats) is int and 1 <= repeats <= 20)
     prior = None
     for _ in range(repeats):
-        result = measure(
+        result = experiment(
             coach_dispatch._dispatcher(source),
             log_window_repro._load(logs_source),
-            quote_linked.capture(frontend),
+            collector(frontend),
         )
         _require(prior is None or holmes_io._same_json(prior, result))
         prior = result
@@ -195,15 +195,23 @@ def run(source, logs_source, frontend, repeats=1):
     }
 
 
+def run(source, logs_source, frontend, repeats=1):
+    return _repeat(source, logs_source, frontend, repeats, quote_linked.capture, measure)
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    _main(argv, __doc__, run)
+
+
+def _main(argv, description, execute):
+    parser = argparse.ArgumentParser(description=description, allow_abbrev=False)
     for field in ("source", "logs-source", "frontend", "out"):
         parser.add_argument("--" + field, type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=1)
     args = parser.parse_args(argv)
     try:
         _require(not args.out.exists() and not args.out.is_symlink())
-        result = run(args.source, args.logs_source, args.frontend, args.repeats)
+        result = execute(args.source, args.logs_source, args.frontend, args.repeats)
         payload = json.dumps(result, allow_nan=False, sort_keys=True, indent=2)
         with args.out.open("x", encoding="utf8", newline="\n") as handle:
             handle.write(payload + "\n")

@@ -114,3 +114,57 @@ func TestQuoteLinked(t *testing.T) {
 	}
 	fmt.Println("QUOTE_LINKED", string(data))
 }
+
+func TestQuoteRecovery(t *testing.T) {
+	const un = "Unimplemented"
+	seen := make(map[string]bool)
+	count := make(map[int]int)
+	first := make(map[int]linkedObservation)
+	var rows []linkedObservation
+	for _, trial := range []struct {
+		name string
+		want [4]string // method, server interceptor, inner client, caller
+	}{
+		{"payment", [4]string{"", "", un, un}},
+		{"recommendation", [4]string{"", "", un, un}},
+		{"interceptor", [4]string{"", un, un, un}},
+		{"handler", [4]string{un, un, un, un}},
+		{"after", [4]string{"OK", un, un, un}},
+		{"client", [4]string{"OK", "OK", "OK", un}},
+		{"ok", [4]string{"OK", "OK", "OK", "OK"}},
+		{"recover_both", [4]string{un, "OK", "OK", un}},
+		{"recover_server", [4]string{un, "OK", "OK", "OK"}},
+		{"recover_client", [4]string{un, un, un, "OK"}},
+		{"recover_after", [4]string{"OK", un, un, "OK"}},
+	} {
+		row := linkedQuoteTrial(t, trial.name, seen)
+		r := row.Observation
+		if len(r.RPCs) < 4 || r.RPCs[3].Method != "GetQuote" || r.Tap != 1 {
+			t.Fatal("missing target quote observation")
+		}
+		got := [4]string{r.Method, r.Dispatch, r.InnerClient, r.RPCs[3].Status}
+		if got != trial.want {
+			t.Fatal("unexpected sequence at quote return boundaries")
+		}
+		// A hidden change must not be detectable from either frontend
+		// page or the outer caller's RPC and error records.
+		if prior, ok := first[r.HTTP]; ok {
+			if !slices.Equal(row.Lines, prior.Lines) || !slices.Equal(r.RPCs, prior.Observation.RPCs) ||
+				r.Error != prior.Observation.Error || r.Warning != prior.Observation.Warning {
+				t.Fatal("different frontend observations within an HTTP outcome")
+			}
+		} else {
+			first[r.HTTP] = row
+		}
+		count[r.HTTP]++
+		rows = append(rows, row)
+	}
+	if len(rows) != 11 || len(seen) != 55 || count[500] != 7 || count[200] != 4 {
+		t.Fatal("incomplete recovery controls or cart identities")
+	}
+	data, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal("cannot encode quote recovery observations")
+	}
+	fmt.Println("QUOTE_RECOVERY", string(data))
+}
