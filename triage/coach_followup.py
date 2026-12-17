@@ -121,7 +121,7 @@ def _link(source, events, functions, params, advice, next_step, checklist):
 def _offer(request, reply, mode):
     """Reconstruct the comparison key from one original pair. This does not authorize a retry."""
     pair = [{"role": "assistant", "tool_calls": [request]}, reply]
-    offers = tool_coach.advise(pair)
+    offers = tool_coach.advise(pair, service_evidence=False)
     if not offers and mode == coach_feedback.ARGUMENT_MODE:
         offers = tool_coach.advise_query_arguments(pair)
     (offer,) = offers

@@ -184,7 +184,7 @@ def service_scope_params(params, data):
     return restored
 
 
-def _read(event, call, request, message, *, mode=None, service_evidence=False):
+def _read(event, call, request, message, *, mode=None, service_evidence=False, preserve_wire=False):
     name = event["tool"]
     kind = TOOLS[name]
     params = _object(request.get("function", {}).get("arguments"))
@@ -226,6 +226,7 @@ def _read(event, call, request, message, *, mode=None, service_evidence=False):
     ):
         return row, None
     data = _object(visible)
+    sent = params
     if service_evidence and kind == "jq" and reply.startswith(tool_evidence._ECHO):
         restored = service_scope_params(params, data)
         if restored is not params:
@@ -244,10 +245,15 @@ def _read(event, call, request, message, *, mode=None, service_evidence=False):
     row["count"] = data["count"] if kind == "table" else data["matches_found"]
     if category in ("other_stderr", "kind"):
         return row, None
-    return row, (params, data)
+    return row, (sent if preserve_wire else params, data)
 
 
-def _linked_queries(raw, trace, *, service_evidence=False):
+def _bound_queries(raw, trace):
+    """Use a verified scope for classification only. Return exactly the original argument keys."""
+    return _linked_queries(raw, trace, service_evidence=True, preserve_wire=True)
+
+
+def _linked_queries(raw, trace, *, service_evidence=False, preserve_wire=False):
     """Only restore selectors for evidence readers. Drafts keep the original arguments."""
     events = reviewed_events(raw, trace, {}, allow_abstain=True)
     if not events:
@@ -271,8 +277,13 @@ def _linked_queries(raw, trace, *, service_evidence=False):
         call = raw["tool_calls"][event["call"] - 1]
         cid = call["tool_call_id"]
         yield _read(
-            event, call, requests[cid], replies[cid],
-            mode=raw.get("endpoint_feedback_mode"), service_evidence=service_evidence,
+            event,
+            call,
+            requests[cid],
+            replies[cid],
+            mode=raw.get("endpoint_feedback_mode"),
+            service_evidence=service_evidence,
+            preserve_wire=preserve_wire,
         )
 
 

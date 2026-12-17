@@ -10,7 +10,7 @@ import json
 import re
 from dataclasses import dataclass
 
-from triage.query_review import _comparison, _linked_queries
+from triage.query_review import _bound_queries, _comparison
 
 _KEY = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
 _LITERAL = re.compile(r'"(?:[^"\\]|\\.)*"')
@@ -329,7 +329,7 @@ def assess(raw, trace):
     """Public rows identify verified discovery/v1 queries without exposing requests or replies."""
     observations = [
         (row, pair)
-        for row, pair in _linked_queries(raw, trace)
+        for row, pair in _bound_queries(raw, trace)
         if pair
         and row["kind"] == "jq"
         and pair[0]["kind"].lower() == "endpointslices"

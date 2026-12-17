@@ -7,7 +7,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 
 from triage import endpoint_query as schema
-from triage.query_review import _linked_queries
+from triage.query_review import _bound_queries
 
 _ADDRESS = re.compile(r"\.addresses\s*\[\s*\]\s*\??\s*(?P<suffix>\.ip)\b")
 _BINDING = ". as $slice | "
@@ -168,7 +168,7 @@ def _candidate(row, params, data):
 
 def proposals(raw, trace):
     """Return local previews. Never serialize Proposal objects, execute them or alter the source."""
-    for row, pair in _linked_queries(raw, trace):
+    for row, pair in _bound_queries(raw, trace):
         if pair and (candidate := _candidate(row, *pair)):
             yield candidate
 

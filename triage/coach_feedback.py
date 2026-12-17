@@ -83,7 +83,7 @@ def hint(request, reply, *, mode=MODE):
     ):
         return None
     pair = [{"role": "assistant", "tool_calls": [request]}, reply]
-    if items := tool_coach.advise(pair):
+    if items := tool_coach.advise(pair, service_evidence=False):
         return _text(items[0].summary)
     if mode == ARGUMENT_MODE and (problem := query_arguments.visible(request, reply)):
         # A single-call serializer cannot see parallel requests or prior successes.

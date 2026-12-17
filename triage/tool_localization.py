@@ -120,7 +120,7 @@ def _collect(raw, trace, events):
             withheld["unverified_log"] += 1
 
     issues = {r["call"]: r.get("issue") for r in endpoint_query.assess(raw, trace)}
-    for row, pair in query_review._linked_queries(raw, trace):
+    for row, pair in query_review._bound_queries(raw, trace):
         code = row["category"]
         if code in ("empty", "nonempty"):
             continue

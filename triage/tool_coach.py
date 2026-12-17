@@ -96,22 +96,33 @@ def _log(position, req, reply):
     )
 
 
-def _query(position, req, reply, replay_mode):
+def _query(position, req, reply, replay_mode, service_evidence):
     fn = req["function"]
     name = fn["name"]
     kind = query_review.TOOLS[name]
     params = query_review._object(fn["arguments"])
-    if (
-        reply.get("name") != name
-        or not query_review._valid_query(kind, params)
-        or params["namespace"] != "boutique"
-    ):
+    if reply.get("name") != name or not params or params.get("namespace") != "boutique":
         return None
-    state, body = turn_replay.visible_body(params, reply, name, replay_mode=replay_mode)
-    if state != "verified":
-        return None
-    data = query_review._object(body)
-    code = query_review._classify(kind, params, data)
+    if not query_review._valid_query(kind, params):
+        if kind != "jq" or not service_evidence:
+            return None
+        from triage import service_projection
+
+        # Bind the actual omitted-key echo before trusting a null in the
+        # resolved scope. Only classification sees a recovered key.
+        pair = service_projection.visible_jq(req, reply, replay_mode=replay_mode)
+        if not pair:
+            return None
+        checked, data = pair
+        if not query_review._valid_query(kind, checked):
+            return None
+    else:
+        state, body = turn_replay.visible_body(params, reply, name, replay_mode=replay_mode)
+        if state != "verified":
+            return None
+        data = query_review._object(body)
+        checked = params
+    code = query_review._classify(kind, checked, data)
     if code not in ("columns", "selector", "jq_index", "jq_iterate", "jq_syntax"):
         return None
     plan = None
@@ -134,7 +145,7 @@ def _query(position, req, reply, replay_mode):
     return Advice(summary)
 
 
-def _one(position, req, reply, replay_mode):
+def _one(position, req, reply, replay_mode, service_evidence):
     if any(
         entry.get("images") not in (None, []) or entry.get("data") not in (None, "")
         for entry in (req, req["function"], reply)
@@ -144,19 +155,22 @@ def _one(position, req, reply, replay_mode):
     if name == "fetch_pod_logs":
         return _log(position, req, reply)
     if name in query_review.TOOLS:
-        return _query(position, req, reply, replay_mode)
+        return _query(position, req, reply, replay_mode, service_evidence)
     return None
 
 
 _INVALID = (ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError, OverflowError)
 
 
-def advise(messages, *, replay_mode=None) -> tuple[Advice, ...]:
+def advise(messages, *, replay_mode=None, service_evidence=True) -> tuple[Advice, ...]:
     """Inspect the trailing group of replies at a decision boundary, once per decision.
 
     Broken chronology invalidates the whole prefix. A malformed body can only
     suppress its own suggestion. An empty tuple never certifies a healthy run.
+    The two pinned coach serializers explicitly keep their original argument contract.
     """
+    if type(service_evidence) is not bool:
+        return ()
     try:
         arrivals = _arrivals(messages)
     except _INVALID:
@@ -164,7 +178,7 @@ def advise(messages, *, replay_mode=None) -> tuple[Advice, ...]:
     suggestions = []
     for position, req, reply in arrivals:
         try:
-            if item := _one(position, req, reply, replay_mode):
+            if item := _one(position, req, reply, replay_mode, service_evidence):
                 suggestions.append(item)
         except _INVALID:
             continue

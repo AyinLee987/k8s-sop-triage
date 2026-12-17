@@ -65,7 +65,7 @@ def _endpoints(raw, trace, messages, requests, replies):
     plans = {p.summary["call"]: p for p in endpoint_repair.proposals(raw, trace) if p.params}
     originals = {n: raw["tool_calls"][n - 1]["result"]["params"]["jq_expr"] for n in plans}
     responses = {}
-    for row, pair in query_review._linked_queries(raw, trace):
+    for row, pair in query_review._bound_queries(raw, trace):
         n = row["call"]
         if n not in decisions or not pair or row["category"] != "nonempty":
             continue

@@ -16,6 +16,7 @@ from triage import (
     query_review,
     table_columns,
     table_dispatch,
+    tool_coach,
     tool_retry_context,
     trajectory,
 )
@@ -44,6 +45,23 @@ def _entry(group, *, syntax=None, hints=(), report="invalid", tools="unavailable
     }
 
 
+def _local_service_hint(request, reply, row):
+    """Verify a local-only jq warning. Never infer delivery of a legacy feedback annotation."""
+    fn = request["function"]
+    if fn["name"] != "kubernetes_jq_query" or row["code"] not in ("jq_index", "jq_iterate", "jq_syntax"):
+        return False
+    params = query_review._object(fn["arguments"])
+    if not params or {"label_selector", "field_selector"} <= params.keys():
+        return False
+    pair = [{"role": "assistant", "tool_calls": [request]}, reply]
+    items = tool_coach.advise(pair)
+    return (
+        len(items) == 1
+        and all(items[0].summary[k] == row[k] for k in ("code", "action"))
+        and tool_coach.describe(items[0]) == row["advice"]
+    )
+
+
 def _hints(raw, replay):
     """Verify the visible warning separately from a client's ability to support its delivery."""
     args = replay["query_arguments"]
@@ -61,9 +79,10 @@ def _hints(raw, replay):
         call = raw["tool_calls"][r["call"] - 1]
         cid = call["tool_call_id"]
         request, reply = requests[cid], replies[cid]
+        local = _local_service_hint(request, reply, r)
         confirmed = (
             r["also_localized"] is True
-            and bool(coach_feedback.hint(request, reply, mode=mode))
+            and (local or bool(coach_feedback.hint(request, reply, mode=mode)))
             and coach_feedback.supports_hint(request, reply, call, mode=mode)
         )
         hints.append(
@@ -73,6 +92,8 @@ def _hints(raw, replay):
                 "advice": r["advice"] if confirmed else None,
             }
         )
+        if confirmed and local:
+            hints[-1]["local_only"] = True
         if confirmed and r["code"] == "columns" and r["action"] == "preview":
             params = query_review._object(request["function"]["arguments"])
             if table_columns.needs_filter_check(params):
@@ -194,6 +215,13 @@ def build(entries):
     }
 
 
+def _display_advice(hint):
+    if not hint["confirmed"]:
+        return "提示尚未核实，先核对回执。"
+    label = "仅本地复查。旧版未下发此提示。" if hint.get("local_only") else ""
+    return label + hint["advice"]
+
+
 def markdown(queue):
     lines = [
         "# 排障复核清单",
@@ -236,7 +264,7 @@ def markdown(queue):
                 + log_filter_guard.describe(warning)
             )
         for hint in row["hints"]:
-            message = hint["advice"] if hint["confirmed"] else "提示尚未核实，先核对回执。"
+            message = _display_advice(hint)
             lines.append(
                 f"- 第 {hint['visible_from']} 轮可见，归档 #{hint['call']}，发出顺序 {hint['issued']}。{message}"
             )
@@ -263,7 +291,7 @@ def _visible_group(hints):
     for hint in hints:
         lines.append(
             f"- **{_HINT_LABELS.get(hint['code'], '工具参数')}** · 归档 #{hint['call']}，"
-            f"第 {hint['turn']} 轮发出，发出序号 {hint['issued']}。{hint['advice']}"
+            f"第 {hint['turn']} 轮发出，发出序号 {hint['issued']}。{_display_advice(hint)}"
         )
         lines.append("  - " + tool_retry_context.describe(hint["next"]))
     return lines

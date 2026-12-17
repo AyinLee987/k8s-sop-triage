@@ -31,6 +31,15 @@ def risk(request, issued, turn):
     params = query_review._object(fn["arguments"])
     if kind == "jq":
         params = endpoint_retry._issue_params(params)
+        if (
+            params
+            and params.get("namespace") == "boutique"
+            and isinstance(params.get("kind"), str)
+            and params["kind"].lower() == "services"
+        ):
+            # Issue-time risk only. The actual echo and scope still have to
+            # confirm any omitted selectors once a reply is available.
+            params = {"field_selector": None, "label_selector": None, **params}
     if not query_review._valid_query(kind, params) or params["namespace"] != "boutique":
         return None
     if params["field_selector"] == "null":

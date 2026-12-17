@@ -57,7 +57,9 @@ def _response(req, reply, name, params):
             return "empty"
         return "unverified"
     kind = query_review.TOOLS[name]
-    category = query_review._classify(kind, params, query_review._object(text))
+    data = query_review._object(text)
+    checked = query_review.service_scope_params(params, data) if kind == "jq" else params
+    category = query_review._classify(kind, checked, data)
     if category in ("empty", "nonempty"):
         return category
     return "diagnostic" if category in query_review.ERRORS else "unverified"
