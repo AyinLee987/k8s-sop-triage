@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from triage import config_privacy, holmes_io, previous_log
+from triage import config_privacy, holmes_io, previous_log, redis_events
 from triage.agents import config_drift, worker_entry
 
 SOP_DIR = Path(__file__).resolve().parents[2] / "sop"
@@ -191,6 +191,10 @@ def collect_branch_evidence(tools, ab: Abnormal) -> dict:
     evidence.update(_parallel(jobs))
     if pod:
         _branch_receipts(evidence, pod["name"], ab.branch == "crash")
+    if ab.name == DEPENDENCY:
+        evidence["events"] = redis_events.select(
+            evidence["events"], ab.pods, evidence["workload"], tools.namespace
+        )
     if evidence.get("configmap") and "error" not in evidence["configmap"]:
         evidence["config_diff"] = redis_conf_diff((evidence["configmap"].get("data") or {}).get("redis.conf"))
     return evidence
@@ -212,7 +216,6 @@ APP_CONFIG_BASELINE = {"REDIS_HOST": "redis", "REDIS_PORT": "6379", "REDIS_TIMEO
 WORKER_COMMAND = worker_entry.BASELINE
 SERVICE_BASELINE = {"api": ({"app": "api"}, "http"), "redis": ({"app": "redis"}, "redis")}
 CPU_BASELINE_M = {"redis": 1000, "worker": 500, "api": 500}
-AUTH_FAIL = re.compile(r"AUTH failed|WRONGPASS|NOAUTH|AuthenticationError|invalid password", re.IGNORECASE)
 # Two kubelet wordings: older "couldn't find key K in Secret ns/name"; Kubernetes 1.33 (verified on the real
 # cluster) says 'for volume "auth" : references non-existent secret key: K' and leaves the object name out,
 # so the object has to be looked up from the workload's volume definition.
@@ -386,7 +389,8 @@ def follow_dependency(tools, overview: dict | None = None) -> dict:
     w = out["workload"]
     out["desired_replicas"] = w.get("desired") if "error" not in w else None
     out["ready_replicas"] = w.get("ready") if "error" not in w else None
-    out["pods"] = [p for p in (overview or {}).get("pods", []) if (owner_workload(p) or ("", ""))[1] == DEPENDENCY]
+    out["pods"] = [p for p in (overview or {}).get("pods", []) if owner_workload(p) == ("StatefulSet", DEPENDENCY)]
+    out["events"] = redis_events.select(out["events"], out["pods"], w, (overview or {}).get("namespace"))
     conf = ((out["configmap"] or {}).get("data") or {}).get("redis.conf")
     out["config_diff"] = redis_conf_diff(conf) if conf else None
     redis_ready = any(p.get("ready") for p in out["pods"])
@@ -396,9 +400,10 @@ def follow_dependency(tools, overview: dict | None = None) -> dict:
         out["service_unknowns"] = gaps
     out["service_issues"] = [i for i in issues if redis_ready or not i.endswith("ready_endpoints=[]")]
     out["spec"] = workload_spec_facts(w if "error" not in w else {}, conf)
-    messages = [e.get("message", "") for e in (out["events"] or {}).get("events", [])]
-    out["probe_auth_failures"] = [m for m in messages if "probe failed" in m.lower() and AUTH_FAIL.search(m)][:3]
-    out["mount_failures"] = [m for m in messages if MOUNT_FAIL.search(m)][:3]
+    events = out["events"].get("events", [])
+    out["probe_auth_failures"] = [e["message"] for e in events if redis_events.readiness_auth(e)][:3]
+    out["mount_failures"] = [e["message"] for e in events if e.get("type") == "Warning"
+                             and e.get("reason") == "FailedMount" and MOUNT_FAIL.search(e["message"])][:3]
     out["mount_failure"] = mount_failure(out["mount_failures"][0], w if "error" not in w else {}) if out["mount_failures"] else None
     out["client_pods"] = {"api": pod_times(overview, "api"), "worker": pod_times(overview, "worker")}
     return out

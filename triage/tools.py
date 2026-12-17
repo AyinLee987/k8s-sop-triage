@@ -11,9 +11,10 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from triage import config_privacy, entrypoints, previous_log
+from triage import config_privacy, entrypoints, previous_log, redis_events
 from triage.budget import Budget, BudgetExceeded
 from triage.config_activity import clocks
+from triage.log_time import timestamp_ns
 
 MAX_CHARS = 6000
 
@@ -51,6 +52,7 @@ def summarize_pod(pod: dict) -> dict:
         "name": meta.get("name"),
         "app": (meta.get("labels") or {}).get("app"),
         "owner": _owner(meta),
+        **redis_events.pod_fields(meta),
         "created": meta.get("creationTimestamp"),
         "phase": status.get("phase"),
         "ready": ready,
@@ -156,26 +158,36 @@ def summarize_configmap(cm: dict) -> dict:
             "data": {k: (v if len(v) <= 2000 else v[:2000] + "…") for k, v in data.items()}}
 
 
-def summarize_events(items: list[dict], since: str | None = None, object_name: str | None = None) -> list[dict]:
+def summarize_events(items: list[dict], since: str | None = None, object_name: str | None = None,
+                     *, namespace: str | None = None) -> list[dict]:
     out = []
+    cutoff = timestamp_ns(since)
     for e in items:
-        ts = e.get("lastTimestamp") or e.get("eventTime") or e.get("firstTimestamp") or ""
-        if since and ts and ts < since:
+        if not isinstance(e, dict):
             continue
-        involved = e.get("involvedObject", {})
+        involved, meta = e.get("involvedObject", {}), e.get("metadata", {})
+        if not isinstance(involved, dict) or not isinstance(meta, dict):
+            continue
+        if namespace and any(m.get("namespace", namespace) != namespace for m in (meta, involved)):
+            continue
         name = involved.get("name", "")
-        if object_name and not name.startswith(object_name):
+        if not isinstance(name, str) or (object_name and not name.startswith(object_name)):
             continue
-        out.append({
+        ts = e.get("lastTimestamp") or e.get("eventTime") or e.get("firstTimestamp") or ""
+        instant = timestamp_ns(ts)
+        if since and (cutoff is None or instant is None or instant < cutoff):
+            continue
+        out.append((instant, {
             "time": ts,
             "type": e.get("type"),
             "reason": e.get("reason"),
             "object": f"{involved.get('kind')}/{name}",
             "message": config_privacy.event_message(e.get("reason"), e.get("message"))[:300],
             "count": e.get("count") or 1,
-        })
-    out.sort(key=lambda x: x["time"] or "", reverse=True)
-    return out[:40]
+            **redis_events.event_fields(involved),
+        }))
+    out.sort(key=lambda x: (x[0] is not None, x[0]), reverse=True)
+    return [event for _, event in out[:40]]
 
 
 # ---------- the tool layer ----------
@@ -372,7 +384,7 @@ class ReadOnlyTools:
         data, err = self._run_json(["get", "events"], ns, timeout)
         if err:
             return err
-        return {"namespace": ns, "events": summarize_events(data.get("items", []), self.events_since, object_name)}
+        return {"namespace": ns, "events": summarize_events(data.get("items", []), self.events_since, object_name, namespace=ns)}
 
     def _service(self, name: str, ns: str, timeout: float) -> dict:
         svc, err = self._run_json(["get", "service", name], ns, timeout)
