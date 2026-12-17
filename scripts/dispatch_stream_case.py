@@ -171,6 +171,7 @@ def run(
     selector=None,
     before_completion=None,
     answer="done",
+    final_reader=None,
 ):
     scenario = _Envelope(count, policy, selector)
     scenario.answer = answer
@@ -186,6 +187,10 @@ def run(
     def completion(*, messages, **options):
         if before_completion is not None:
             before_completion(scenario.guard, messages)
+        if final_reader is not None and len(scenario.inputs) == len(scenario.batches):
+            # A deterministic terminal response may use only the visible transcript.
+            scenario.answer = final_reader(deepcopy(messages))
+            _require(type(scenario.answer) is str and scenario.answer.strip())
         return scenario.completion(messages=messages, **options)
 
     host = Box(
