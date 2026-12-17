@@ -75,3 +75,22 @@ python -m pytest -q tests/test_quote_inquiry.py tests/test_quote_probe_dispatch.
 python -B -m scripts.quote_recovery_trial --source <固定调度器源码目录> --logs-source <固定日志工具源码目录> --frontend <本地固定版本目录> --repeats 2 --out quote-recovery.json
 python -m pytest -q tests/test_quote_outcome.py tests/test_quote_recovery_trial.py
 ~~~
+
+## 一次看到多笔相同的报价失败
+
+前面的单笔补查只处理恰好一笔目标请求的页面。用[逐笔选择器](../triage/quote_targets.py)重看固定的 24 份学习调查、475 个决策时点、898 次工具请求，得到以下差别。只看每个决策发生前已出现的消息。每笔请求第一次在同页出现成对的报价错误与 500 完成行时才算目标，重复页不再计数。并行返回按发起顺序选引用。
+
+| 可见轮次 | 工具发起序号 | 归档序号 | 本轮可见目标 | 归档正文再次核实 | 到最后仍有支持 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 5 | 6 | 8 | 8 | 8 |
+| 6 | 8 | 8 | 8 | 8 | 8 |
+| 6 | 9 | 10 | 38 | 38 | 38 |
+
+三个决策分别在三份独立调查中。每页都包含多笔符合条件的请求，单笔入口会全部弃权。每页仅以第一笔为例只能引用 3/54 笔。若每页最多选 2、4、8、16、32、64 笔，分别能引用 6、12、24、32、48、54 笔。这是请求级前端证据覆盖范围。原调查没有同次接收端采集，不能据此认定全部请求都到了同一个服务，也没有重放历史工具调用。
+
+[离线计数](../scripts/quote_targets_replay.py)在确定候选后才核对归档，独立比对原始工具结果、参数和两行位置。后来的矛盾可使末次核对数减少，不能回写先前的可见数量。终局报告格式不合格时仍可做日志来源核对，不据此改稿或改分。
+
+~~~bash
+python -B -I -S scripts/quote_targets_replay.py --out quote-targets.json
+python -m pytest -q tests/test_quote_targets.py
+~~~

@@ -27,6 +27,16 @@ class Target:
     completion_line: int
 
 
+def _from_page(pod, lines, ref):
+    err, done = ref["error_line"], ref["completion_line"]
+    error, completion = (
+        holmes_io.parse_object(lines[i - 1].removeprefix(f"{pod}/server: ")) for i in (err, done)
+    )
+    if error["http.req.id"] != completion["http.req.id"]:
+        raise ValueError("incompatible quote request")
+    return Target(completion["http.req.id"], err, done)
+
+
 def target(messages):
     """Inspect only the single initial visible exchange, before any proposed reads."""
     try:
@@ -43,15 +53,7 @@ def target(messages):
         ]
         ((_, req, reply),) = tool_coach._arrivals(messages)
         params, _, body, _ = cart_request_review._page(req, reply)
-        lines = body.splitlines()
-        err, done = ref["error_line"], ref["completion_line"]
-        error, completion = (
-            holmes_io.parse_object(lines[i - 1].removeprefix(f"{params['pod_name']}/server: "))
-            for i in (err, done)
-        )
-        if error["http.req.id"] != completion["http.req.id"]:
-            return None
-        return Target(completion["http.req.id"], err, done)
+        return _from_page(params["pod_name"], body.splitlines(), ref)
     except (AttributeError, IndexError, KeyError, OverflowError, RecursionError, TypeError, ValueError):
         return None
 
