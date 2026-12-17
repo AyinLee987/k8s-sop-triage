@@ -14,7 +14,8 @@ from triage import (
     clock_evidence,
     dispatch_review,
     holmes_io,
-    log_pages,
+    log_control,
+    log_funnel,
     log_stages,
     query_review,
     series_coverage,
@@ -38,17 +39,8 @@ def _page(req, reply, args):
     state, body = turn_replay.visible_body(args, reply, _LOG)
     _REQUIRE(state == "verified")
     text, footer = split_output(body)
-    counts = log_pages._counts(args, text, footer)
-    pod = args["pod_name"]
-    lines = footer.splitlines()
-    _REQUIRE(counts and lines.count(f"- Pod: {pod}") == 1 and lines.count("- Namespace: boutique") == 1)
-    _REQUIRE(log_pages._source(footer, args) and req["id"] == reply["tool_call_id"])
-    for key in ("- Log time range: ", "- Query executed at: ", "- Log source: "):
-        _REQUIRE(sum(line.startswith(key) for line in lines) == 1)
-    if not args["filter"] and not args["exclude_filter"]:
-        _REQUIRE(
-            not any(key in line.lower() for line in lines for key in ("include filter:", "exclude filter:"))
-        )
+    counts = log_funnel.visible_totals(args, body)
+    _REQUIRE(counts and not counts["multiple_containers"] and req["id"] == reply["tool_call_id"])
     bounds = series_window._window(args, footer)
     _REQUIRE(bounds)
     return text, counts, bounds
@@ -85,7 +77,7 @@ def _read(history, period):
             _REQUIRE(tool_coach._log(pos, req, reply))
             continue
         service = log_stages._scope(args)
-        _REQUIRE(service)
+        _REQUIRE(service and log_control._identified(args["namespace"], args["pod_name"], service))
         if service not in (_PAYMENT, _CHECKOUT):
             continue
         text, counts, window = _page(req, reply, args)
@@ -122,7 +114,7 @@ def _suggest(history, period, basis, turn):
             "state": "review_only",
             "template": ref,
             "anchor": anchor,
-            "checkout_omitted": counts[3],
+            "checkout_omitted": counts["available"] - counts["shown"],
             "payments": [{**r, "before_ns": start - w[1]} for r, _, w in payments],
             "seconds": (end - start) // NS,
             "limit": candidate["limit"],

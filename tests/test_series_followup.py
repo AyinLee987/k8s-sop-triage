@@ -9,6 +9,8 @@ from test_decision_preview_observer import _walk
 from test_decision_previews import _check, _run
 from test_decision_series import _pending
 from test_log_coverage import BAR, page
+from test_log_funnel import POD, STAMP
+from test_log_funnel import page as formatted
 from test_log_stages import record
 from test_series_edit import ROW, root
 from test_service_log_followup import _PAY, _server
@@ -26,13 +28,27 @@ def _answer(**changes):
 
 
 def _page(*entries, **opts):
-    args, body = page(*(json.dumps(e) for e in entries), **opts)
-    metadata = (
-        "- Log source: Current and previous container logs\n"
-        "- Query executed at: 2027-02-03T03:12:00Z (UTC)\n"
-        f"- Log time range: {args['start_time']} (UTC) to {args['end_time']} (UTC)\n"
+    rows = [json.dumps(e) for e in entries]
+    args, _ = page(*rows, **opts)
+    shown = len(rows)
+    available = shown + opts.get("omitted", 0)
+    _, example = formatted(
+        total=available,
+        matched=available,
+        available=available,
+        excluded=0,
+        limit=shown,
+        include=args.get("filter"),
+        exclude=args.get("exclude_filter"),
     )
-    return args, body.replace("Total logs found", metadata + "Total logs found")
+    footer = (
+        example.split("\n", shown)[-1].replace(POD, args["pod_name"]).replace(STAMP, "2027-02-03T03:12:00Z")
+    )
+    footer = footer.replace(
+        "-60 (UTC) to now (UTC)\n  Started: 1 minute before end time",
+        f"{args['start_time']} (UTC) to {args['end_time']} (UTC)",
+    )
+    return args, "\n".join([*rows, footer])
 
 
 def _payment(*extra, change=None, **options):
@@ -191,3 +207,35 @@ def test_cli_keeps_window_distinct_from_answer_edits_and_never_displays_paramete
     for value in ("private", "PlaceOrder", "2027-", "pod_name", "03:06"):
         assert value not in text and value not in out.stdout.decode()
     assert b"payment_checks" not in _run(data, "--json").stdout
+
+
+@pytest.mark.parametrize("service", ["payment", "checkout"])
+def test_withhold_if_the_logged_display_is_shorter_than_the_available_budget(service):
+    good = _history(_payment(omitted=1, limit=1), _checkout())
+    assert follow.preview(good, _answer())
+    prior = _payment(omitted=1) if service == "payment" else _payment()
+    anchor = _checkout(limit=40) if service == "checkout" else _checkout()
+    assert not follow.preview(_history(prior, anchor), _answer())
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        ("Include filter: 'PlaceOrder|payment'", "Include filter: 'wrong'"),
+        ("Matched: 4 logs", "Matched: 1 logs"),
+        ("100.0% of total", "50.0% of total"),
+        ("Filtering Applied:", "Other:"),
+        ("Hit display limit!", "Hidden rows!"),
+        ("  1. Include filter:", "  2. Include filter:"),
+    ],
+)
+def test_withhold_on_a_contradictory_checkout_footer(before, after):
+    rows = _history()
+    assert follow.preview(rows, _answer()) and before in rows[-1]["content"]
+    rows[-1]["content"] = rows[-1]["content"].replace(before, after)
+    assert not follow.preview(rows, _answer())
+
+
+@pytest.mark.parametrize("pod", ["paymentservice-cartservice-private", "paymentservice-checkoutservice"])
+def test_reject_two_service_labels_in_one_pod_name(pod):
+    assert not follow.preview(_history(_payment(pod_name=pod), _checkout()), _answer())
