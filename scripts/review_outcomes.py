@@ -149,10 +149,10 @@ def notes(hints, snapshots=()):
             lines.append(
                 f"- 同类报错　调用 {source} 与此前已见的 {again['source']} 同类，{match}，{_SCOPE[again['target']]}。"
             )
-        if after["evidence_state"] == "unavailable":
-            unavailable.append(source)
-        elif after["evidence_state"] == "unsupported":
+        if after["evidence_state"] == "unsupported":
             unsupported.append(source)
+        elif after["evidence_state"] != "checked":
+            unavailable.append(source)
         elif not after["links"] and source not in supplemented:
             unmatched.append(source)
         for link in after["links"]:
