@@ -88,3 +88,21 @@ python -B -S -m experiments.log_sample.ledger --out <新建本地目录>
 python -B -S -m experiments.log_sample.ledger --out <同一目录> --second 1
 # 给同一读者 second-1.txt，保留 second-1.json，其他五册同理
 ~~~
+
+## 初答错误与复核的实测结果
+
+[保存的六组答卷](../tests/fixtures/log_ledger_answers.json)中，提示组有一个 P90 答为 270 毫秒。程序从原题同页重新统计，单独指出该页的全体 P90 不吻合。该读者在原会话复核后改成了 271 毫秒。未新增任何请求、状态或耗时。普通组对应首答已经正确，没有两边同时答错的字段。检查器已经能算出正确值，因此这里测到的是读者收到提示后自行重答的行为。
+
+| 同一题面 | 普通复核，首轮 → 次轮 | 冲突字段提示，首轮 → 次轮 |
+| --- | ---: | ---: |
+| 七个数字 | 147 → 147 / 147 | 146 → 147 / 147 |
+| 三项判断及最早反例 | 63 → 63 / 63 | 63 → 63 / 63 |
+| 十项同时答对的页 | 21 → 21 / 21 | 20 → 21 / 21 |
+| 数字改对 / 改错 | 0 / 0 | 1 / 0 |
+
+[复验脚本](../experiments/log_sample/ledger_score.py)先核对题面和答卷摘要，再用集合、排序和整数分位下标复算。另由独立程序从读者实际收到的题面复核，结果一致。普通组没有原错项，纠错率无定义。提示组只有一个原错项，也不宜据此估计比例。没有证据表明哪种提醒更有效，或可修复 Holmes 的诊断结论。
+
+~~~powershell
+python -B -S -m experiments.log_sample.ledger_score
+python -m pytest tests/test_log_ledger.py tests/test_log_ledger_score.py
+~~~
