@@ -44,12 +44,16 @@ def _fields(params, total):
 
 def _labels(selector, services):
     if not selector or selector == _SERVICE:
-        return
+        return None
+    fixed = None
     for term in selector.split(","):
         m = re.fullmatch(r"kubernetes\.io/service-name\s*(==|!=|=)\s*([A-Za-z0-9._-]+)", term.strip())
         jq._require(m)
         op, name = m.groups()
         jq._require(all((s == name) == (op != "!=") for s in services))
+        if op != "!=":
+            fixed = name
+    return fixed
 
 
 def _alternatives(pattern, services):
@@ -106,9 +110,13 @@ def verify(params, total, shape, rows, service):
     for row in rows:
         jq._require(isinstance(row[service], str))
         services.add(row[service])
-    _labels(params["label_selector"], services)
+    required = _labels(params["label_selector"], services)
     single, excluded = _fields(params, total)
     predicate = _predicates(params["jq_expr"], services)
+    if predicate and required in predicate[0]:
+        # The API already requires this label. No input can be filtered
+        # out by an OR containing the same equality, even in a wrapped list.
+        jq._require(len(rows) == total)
     keys = [key for key, path in shape.fields.items() if path == ".metadata.name"]
     if keys:
         seen = set()

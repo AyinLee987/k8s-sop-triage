@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from triage import (
+    endpoint_evidence,
     endpoint_overlap,
     endpoint_query,
     endpoint_scope,
@@ -45,7 +46,7 @@ def _same(req, draft):
 def _slice(pos, service, params, data):
     # A result may have been selected by a label or name absent from its
     # projection. Do not let uncheckable predicates suppress a fresh read.
-    shape, filtered, label, _, ready = endpoint_overlap._member_plan(params["jq_expr"])
+    shape, filtered, label, _, _ = endpoint_overlap._member_plan(params["jq_expr"])
     names = ".metadata.name" in shape.fields.values()
     by_name = any(endpoint_scope._fields(params, data["total_items_processed"]))
     if not names and by_name:
@@ -56,7 +57,10 @@ def _slice(pos, service, params, data):
         terms = endpoint_scope._predicates(params["jq_expr"], {service})
         if not terms or (terms[1] and not names):
             return None
-        by_name = by_name or bool(terms[1])
+        # A disjunction which already includes every slice of the target
+        # service cannot narrow that service by adding a name alternative.
+        labels, slice_names = terms
+        by_name = by_name or (service not in labels and bool(slice_names))
     event = {"call": pos["issued"], "turn": pos["turn"], "visible_from": pos["visible_from"]}
     page = service_requirements._page(event, (params, data), [])
     ref = next((row["reference"] for row in page["items"] if row["service"] == service), None)
@@ -68,7 +72,7 @@ def _slice(pos, service, params, data):
     if by_name and not ref["ready_addressed"]:
         return None
     members = [
-        member[ready]
+        endpoint_evidence._ready(shape.endpoint_fields, member)
         for row in endpoint_query._rows(shape, data)
         if row[label] == service
         for member in row[shape.endpoint_key]
