@@ -20,12 +20,6 @@ from triage import (
     turn_replay,
 )
 
-_CHECK = {
-    "address_field": field_evidence.addresses,
-    "table_fields": field_evidence.table,
-    "caller_ports": field_evidence.caller_ports,
-}
-
 
 def _receipt(history, adoption):
     # The selected assistant prefix has already been checked byte-for-byte
@@ -41,9 +35,10 @@ def _receipt(history, adoption):
         status, body = turn_replay.visible_body(params, reply, name)
         if status != "verified":
             return "unverified", None
-        result = query_review._classify(query_review.TOOLS[name], params, query_review._object(body))
+        data = query_review._object(body)
+        result = query_review._classify(query_review.TOOLS[name], params, data)
         if result == "nonempty":
-            return result, _CHECK[adoption["kind"]](req, reply)
+            return result, field_evidence._coverage(adoption["kind"], req, params, data)
         if result == "empty":
             return result, None
         return ("unverified" if result == "unknown" else "diagnostic"), None
@@ -70,7 +65,9 @@ class FieldCorrection(decision_observer.DecisionObserver):
             self.adopted = {**self.adopted, "receipt": receipt}
         if self.latest and self.adopted:
             wire = dispatch_response._snapshot(message)[0]
-            note = field_recheck.review([*history, wire], source=self.adopted["issued"])
+            note = field_recheck.review(
+                [*history, wire], source=self.adopted["issued"], kind=self.adopted["kind"]
+            )
             if note:
                 self.latest["recheck"] = note
 

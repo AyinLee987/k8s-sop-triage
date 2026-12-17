@@ -107,11 +107,15 @@ def _arm(ctx, group, later, omit, reverse, adopt):
     if adopt:
         note = env.guard.latest["recheck"]
         state = "nonempty" if fresh else "repeat_text"
-        _require(
-            note["source"] == 4
-            and not note["pending"]
-            and note["last"] == [{"issued": 5, "turn": 3, "state": state}]
-        )
+        expected = {"issued": 5, "turn": 3, "state": state}
+        if fresh:
+            expected["evidence"] = {
+                "scope": "page",
+                "state": "complete" if late else "partial",
+                "rows": 2,
+                "populated": 1 + int(late),
+            }
+        _require(note["source"] == 4 and not note["pending"] and holmes_io._same_json(note["last"], [expected]))
     else:
         _require("recheck" not in env.guard.latest)
     return _score(adopt, early, late, fresh, current, len(reads)), records

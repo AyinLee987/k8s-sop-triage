@@ -100,6 +100,15 @@ def test_later_matching_request_has_its_own_facts(early, late):
         "populated": 10 * int(early),
         "state": "complete" if early else "missing",
     }
+    (later,) = actor.latest["recheck"]["last"]
+    assert later["issued"] == 3 and later["state"] == "nonempty"
+    assert later["evidence"] == {
+        "scope": "slices",
+        "rows": 10,
+        "populated": 10 * int(late),
+        "state": "complete" if late else "missing",
+    }
+    assert later["evidence"] is not actor.evidence
 
 
 @pytest.mark.parametrize("exists", [False, True])

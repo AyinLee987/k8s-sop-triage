@@ -114,7 +114,10 @@ def table(request, reply, *, target=None):
 
 
 def _slices(request, reply):
-    params, data = _verified(request, reply, "jq")
+    return _validate_slices(*_verified(request, reply, "jq"))
+
+
+def _validate_slices(params, data):
     _require(
         params["kind"].lower() == "endpointslices" and data["scope"]["api_version"] == endpoint_retry._VERSION
     )
@@ -146,22 +149,7 @@ def _addresses(shape, row):
 def addresses(request, reply):
     """Count slices with at least one visible IP, never infer readiness or reachability."""
     try:
-        params, data = _slices(request, reply)
-        expr = params["jq_expr"]
-        shape = endpoint_query._projection(expr)
-        _require(
-            not shape.address_index and not shape.port_key and not endpoint_dispatch._misleading_ready(shape)
-        )
-        _require(endpoint_retry._address_mode(shape) == "strings")
-        filtered = endpoint_retry._selection(expr)
-        if shape.wrapped and data["results"] == [[]] and filtered:
-            return _summary("slices", [])
-        rows = endpoint_query._rows(shape, data, expr=expr)
-        _require(filtered or len(rows) == data["total_items_processed"])
-        counts = [_addresses(shape, row) for row in rows]
-        if sum(counts):
-            _require(endpoint_retry._address_count(shape, rows) == sum(counts))
-        return _summary("slices", [n > 0 for n in counts])
+        return _address_coverage(*_slices(request, reply))
     except _INVALID:
         return {"state": "unverified"}
 
@@ -191,19 +179,52 @@ def caller_ports(request, reply):
     This is independent of readiness and of any separate Service read.
     """
     try:
-        params, data = _slices(request, reply)
-        shape, filtered, service, _, _ = endpoint_overlap._member_plan(params["jq_expr"])
-        _require(shape.port_service and not filtered and not endpoint_dispatch._misleading_ready(shape))
-        rows = endpoint_overlap._member_rows(params, data, shape, filtered, service)
-        selected = []
-        for row in rows:
-            members = row[shape.endpoint_key]
-            _require(
-                type(members) is list
-                and all(type(m) is dict and m.keys() == shape.endpoint_fields.keys() for m in members)
-            )
-            if row[service] == shape.port_service:
-                selected.append(_named_ports(shape, row))
-        return _summary("caller_slices", selected)
+        return _caller_ports(*_slices(request, reply))
+    except _INVALID:
+        return {"state": "unverified"}
+
+
+def _address_coverage(params, data):
+    expr = params["jq_expr"]
+    shape = endpoint_query._projection(expr)
+    _require(not shape.address_index and not shape.port_key and not endpoint_dispatch._misleading_ready(shape))
+    _require(endpoint_retry._address_mode(shape) == "strings")
+    filtered = endpoint_retry._selection(expr)
+    if shape.wrapped and data["results"] == [[]] and filtered:
+        return _summary("slices", [])
+    rows = endpoint_query._rows(shape, data, expr=expr)
+    _require(filtered or len(rows) == data["total_items_processed"])
+    counts = [_addresses(shape, row) for row in rows]
+    if sum(counts):
+        _require(endpoint_retry._address_count(shape, rows) == sum(counts))
+    return _summary("slices", [n > 0 for n in counts])
+
+
+def _caller_ports(params, data):
+    shape, filtered, service, _, _ = endpoint_overlap._member_plan(params["jq_expr"])
+    _require(shape.port_service and not filtered and not endpoint_dispatch._misleading_ready(shape))
+    rows = endpoint_overlap._member_rows(params, data, shape, filtered, service)
+    selected = []
+    for row in rows:
+        members = row[shape.endpoint_key]
+        _require(
+            type(members) is list
+            and all(type(m) is dict and m.keys() == shape.endpoint_fields.keys() for m in members)
+        )
+        if row[service] == shape.port_service:
+            selected.append(_named_ports(shape, row))
+    return _summary("caller_slices", selected)
+
+
+def _coverage(kind, request, params, data):
+    """Apply an adopted layout to an independently verified nonempty response."""
+    try:
+        fn = request["function"]
+        _require(type(fn["arguments"]) is str and params["namespace"] == "boutique")
+        _require(query_review.TOOLS[fn["name"]] == ("table" if kind == "table_fields" else "jq"))
+        if kind == "table_fields":
+            return _table(params, data, None)
+        check = {"address_field": _address_coverage, "caller_ports": _caller_ports}[kind]
+        return check(*_validate_slices(params, data))
     except _INVALID:
         return {"state": "unverified"}

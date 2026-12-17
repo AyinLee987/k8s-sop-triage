@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from triage import (
     dispatch_review,
+    field_evidence,
     log_retry,
     query_arguments,
     query_review,
@@ -22,24 +23,27 @@ _SEPARATE = "复查有单独的查询回包。请按本轮对象和字段核对�
 _MULTIPLE = "同一批次有多次等价复查。返回先后不能确定取值先后，需要逐条核对。"
 
 
-def _status(row, reply, name, original):
+def _observation(row, reply, name, original, kind):
     sent = query_review._object(row["function"]["arguments"])
     if not query_arguments._plain(row, reply) or not query_arguments._unambiguous(row, reply):
-        return "unverified"
+        return {"state": "unverified"}
     issue, text = tool_evidence.unpack(reply.get("content"), sent, row["id"], name, require_echo=True)
     if issue:
-        return "unverified"
+        return {"state": "unverified"}
     if text == log_retry.REPEAT_TEXT + ":\n\n":
-        return "repeat_text"
+        return {"state": "repeat_text"}
     flag, body = turn_replay.visible_body(sent, reply, name)
     if flag != "verified":
-        return "unverified"
+        return {"state": "unverified"}
     # Only after validating the actual echo, use the equivalent original
     # full query to check the visible reply's scope and projected layout.
-    result = query_review._classify(query_review.TOOLS[name], original, query_review._object(body))
+    data = query_review._object(body)
+    result = query_review._classify(query_review.TOOLS[name], original, data)
+    if result == "nonempty" and kind is not None:
+        return {"state": result, "evidence": field_evidence._coverage(kind, row, original, data)}
     if result in ("empty", "nonempty"):
-        return result
-    return "unverified" if result == "unknown" else "diagnostic"
+        return {"state": result}
+    return {"state": "unverified" if result == "unknown" else "diagnostic"}
 
 
 def _note(source, pending, last):
@@ -61,10 +65,11 @@ def _note(source, pending, last):
     return {"source": source, "pending": pending, "last": last, "advice": advice}
 
 
-def review(messages, *, source):
+def review(messages, *, source, kind=None):
     """Latest matching batch plus pending attempts at an unsigned decision.
 
     source is the one-based issue number of the already selected query.
+    If kind is given, measure that projection separately for every nonempty reply.
     Only allow optional null omissions supported by its tool serializer.
     """
     try:
@@ -92,7 +97,11 @@ def review(messages, *, source):
                 break
             if same(row):
                 last.append(
-                    {"turn": item["turn"], "issued": item["issued"], "state": _status(row, reply, name, params)}
+                    {
+                        "turn": item["turn"],
+                        "issued": item["issued"],
+                        **_observation(row, reply, name, params, kind),
+                    }
                 )
         return _note(source, pending, list(reversed(last)))
     except dispatch_review._INVALID:
