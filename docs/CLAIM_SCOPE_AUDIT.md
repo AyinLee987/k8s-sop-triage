@@ -221,7 +221,7 @@ python -B -I -S scripts/dispatch_review.py --stdin --answer-context --json
 
 24 份待答消息中 20 份能读出报告，19 份还满足待答格式要求，2 份有主诉提醒且能局部预览。两份分别经批量、指定轮次和标准输入复核，结果与直接调用一致。[26 项进程检查](../tests/test_decision_context_cli.py)包括上游信息不全、格式限制、后续消息隔离和私有字段保护。
 
-## 待读答复的几种结构检查
+## 提交前的几种结构检查
 
 [单消息检查](../triage/decision_format.py)的 `inspect(pending)` 接收未签名、没有工具调用的待答助手消息。它不需要工具历史，也不能据此判断实际调查是否完成。保留原文状态，输出中只有固定类别和数字位置。
 
@@ -239,3 +239,17 @@ python -B -I -S scripts/dispatch_review.py --stdin --answer-context --json
 - 2 份在 JSON 之后还有内容，2 份结构损坏。损坏的两份可以给出原文行列位置。一份有引号分项歧义，另一份提前闭合且附带协议标记。没有将标点建议作为答复重新解析或启动后续纠错。
 - 20 份可读报告中，1 份虽然目标 JSON 结构完整，但存在多个代码块。另有 2 份合计 4 个根因对象带有额外字段，1 份缺顶层说明。没有删除额外字段或补写说明。
 - [测试](../tests/test_decision_format.py)验证不同读取方式的分歧。字段差异只列前 12 个位置，保留总数，不显示额外字段的私有名称。未通过消息保护时不输出格式结果。
+
+## 在终端定位格式差异
+
+~~~bash
+python -B -I -S scripts/dispatch_review.py --learn --answer-format
+python -B -I -S scripts/dispatch_review.py --run FL03-r2 --turn 24 --answer-format --json
+python -B -I -S scripts/dispatch_review.py --stdin --answer-format
+~~~
+
+[终端入口](../scripts/answer_format_review.py)按原文列出上述几种结构检查的数量。Markdown 只列出需要留意的消息，JSON 列出全部结果。标准输入采用 UTF-8 消息数组，末尾是待答助手消息。只查格式时无须工具回包，若有先前请求则要有完整回复。指定轮次时不使用后续消息。与 `--answer-context` 和 `--answer-scope` 分开使用。
+
+标点位置从原文第 1 行、第 1 列起计，按 Unicode 字符定位。这里只给位置，不输出原文或生成修订稿。它与 [单处预览](#保持原答格式的单处预览) 的 UTF-8 字节偏移使用不同单位。不能依据标点提示截去尾部说明、合并两条证据或删除额外字段。
+
+24 份答复的批量、标准输入和进程内结果一致。其中 8 份有差异，各自按原轮次重新选择后结果相同。[进程测试](../tests/test_decision_format_cli.py)覆盖消息保护、失败提示、格式分类和后续输入隔离。

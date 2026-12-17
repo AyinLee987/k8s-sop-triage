@@ -24,7 +24,7 @@ def _coordinate(value):
     return int(value)
 
 
-def _select(messages, turn):
+def _select(messages, turn, *, require_reply=True):
     _require(type(messages) is list and messages)
     if turn is not None:
         _require(type(turn) is int and turn > 0)
@@ -37,7 +37,8 @@ def _select(messages, turn):
                     break
         else:
             raise ValueError("missing decision")
-    _require(len(messages) >= 2 and messages[-2].get("role") == "tool")
+    if require_reply:
+        _require(len(messages) >= 2 and messages[-2].get("role") == "tool")
     pending = messages[-1]
     if "token_count" in pending:
         _require(type(pending["token_count"]) is int and pending["token_count"] >= 0)

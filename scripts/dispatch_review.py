@@ -162,6 +162,10 @@ def main(argv=None):
     )
     cart = cli.add_mutually_exclusive_group()
     cart.add_argument(
+        "--answer-format", action="store_true",
+        help="compare report readers and locate potential punctuation issues without editing a message",
+    )
+    cart.add_argument(
         "--answer-context", action="store_true",
         help="locate surrounding wording for review without printing private answer text",
     )
@@ -180,11 +184,19 @@ def main(argv=None):
             _require(
                 args.turn is None and not args.static_checks and not args.compare_replies
                 and not args.cart_claim and args.cart_check is None and not args.answer_scope and not args.answer_context
+                and not args.answer_format
             )
             from scripts import decision_stream
 
             return decision_stream.serve(sys.stdin.buffer, sys.stdout.buffer, limit=_LIMIT)
-        if args.cart_claim or args.cart_check is not None or args.answer_scope or args.answer_context:
+        if args.answer_format:
+            _require(not args.static_checks and not args.compare_replies)
+            _require(not args.learn or args.turn is None)
+            from scripts import answer_format_review
+
+            data = answer_format_review.collect(_inputs(args), args.turn)
+            display = answer_format_review.render
+        elif args.cart_claim or args.cart_check is not None or args.answer_scope or args.answer_context:
             from scripts import cart_claim_review
 
             data = cart_claim_review.collect(args, _inputs(args))
