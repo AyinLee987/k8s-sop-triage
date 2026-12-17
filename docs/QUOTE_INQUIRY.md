@@ -244,3 +244,18 @@ python -m pytest -q tests/test_quote_reader.py
 python -B -m scripts.quote_swap_trial --source <固定调度器源码目录> --logs-source <固定日志工具源码目录> --frontend <本地固定版本目录> --repeats 2 --out quote-swap.json
 python -m pytest -q tests/test_quote_swap_trial.py
 ~~~
+
+## 将采集和审查放在同一会话
+
+[会话入口](../scripts/quote_capture.py)从本机新鲜 Go 采集建立独立会话。前端日志与接收端观察在入口同时固定。调用方只选择本页尚未查过的请求，不能另传读取函数。工具请求、客户端回执和可见正文都通过核对后才签发该次调用的内存引用。页面展示得到独立副本。[盲读题面](../scripts/quote_reader.py)已改用此路径，两份题面的哈希不变。
+
+检查报告时要求本次会话从首屏到最近一次补查的所有引用，顺序与对象身份都必须一致。复核直接重读本会话已经核验的回执。调换、缺项、前缀过旧或来自不同会话时不出判断和改稿。一次补查若已启动而中途失败，就停止使用这条调用序列，避免后续引用错号。发出前拦下非法参数不会消耗调用。
+
+[复测](../scripts/quote_capture_trial.py)对同样的 36 对会话逐一混入其他会话的补查引用。两种格式各拒绝 180/180 条判断，包括六对观察完全相同的批次。各自的 45 份合法报告仍改对 21 条、确认 24 条。各格式每轮只做 9 次前端读取和 9 次补查，交叉验证不需要重复查服务。
+
+这里防止的是本机调用方误用。受控换源实验保留底层接口作对照。离线文件无法恢复引用身份，外部服务如何证明属于同一次尝试仍依赖可信采集端。
+
+~~~bash
+python -B -m scripts.quote_capture_trial --source <固定调度器源码目录> --logs-source <固定日志工具源码目录> --frontend <本地固定版本目录> --repeats 2 --out quote-capture.json
+python -m pytest -q tests/test_quote_capture.py tests/test_quote_reader.py
+~~~

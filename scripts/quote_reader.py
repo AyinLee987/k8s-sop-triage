@@ -10,15 +10,12 @@ from experiments.business import quote_batch
 from scripts import (
     coach_dispatch,
     log_window_repro,
-    quote_batch_trial,
-    quote_probe_dispatch,
+    quote_capture,
 )
 from triage import (
     holmes_io,
-    quote_batch_review,
     quote_grouped,
     quote_statement,
-    quote_targets,
 )
 
 # Six distinct complete panels and two disjoint *captures* with partial
@@ -37,22 +34,13 @@ def _require(valid):
 
 
 def _page(api, logs, group, partial, grouped):
-    session = quote_probe_dispatch.BatchSession(api, logs, group["lines"])
-    session.frontend()
-    (source,) = quote_targets.fresh(session.messages)
-    targets = source.targets[:4] if partial else source.targets
-    ids = [t.request for t in targets]
-    read = quote_batch_trial._reader(group)
-
-    def fetch(keys):
-        result = read(keys)
-        return quote_grouped.pack(keys, result) if grouped else result
-
-    result = session.batch(ids, fetch)
-    rows = quote_grouped.unpack(ids, result)[0] if grouped else result
-    _require(session.reads == 2 and quote_batch_review.review(targets, rows))
-    _require(all(t.request == f"example-{i}" for i, t in enumerate(source.targets, 1)))
-    return {"frontend": [t.request for t in source.targets], "rows": result["rows"]}, rows
+    session = quote_capture._Panel(api, logs, group, grouped=grouped)
+    ids = session.requests[:4] if partial else session.requests
+    result = session.probe(ids)
+    rows = quote_grouped.unpack(list(ids), result)[0] if grouped else result
+    _require(len(session.receipts) == 2)
+    _require(all(key == f"example-{i}" for i, key in enumerate(session.requests, 1)))
+    return {"frontend": list(session.requests), "rows": result["rows"]}, rows
 
 
 def collect(api, logs, panels):
