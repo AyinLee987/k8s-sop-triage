@@ -60,6 +60,29 @@ def review(view):
     """
     if not _valid(view):
         return None
+    return _decide(view)
+
+
+def review_relay(view):
+    """One verified forwarder, one backend. 'bound' must cover both hops.
+
+    Service registration, entry and dispatch refer to the backend. A relay
+    return is the status returned by the relay interceptor, not a wire receipt.
+    """
+    fields = _FIELDS | {"relay_tap", "relay_inner", "relay_return"}
+    if type(view) is not dict or set(view) != fields or not all(type(k) is str for k in view):
+        return None
+    if type(view["relay_tap"]) is not int or view["relay_tap"] != 1:
+        return None
+    if not _valid({k: view[k] for k in _FIELDS}):
+        return None
+    pair = (view["relay_inner"], view["relay_return"])
+    if any(s is not None and (type(s) is not str or s not in ("OK", _UN)) for s in pair):
+        return None
+    return {**_decide(view, pair), "relay": True}
+
+
+def _decide(view, relay=None):
     peer, entered = view["registered"], view["handled"]
     method, dispatch, inner, caller = (
         view[k] for k in ("method_return", "dispatch_return", "inner_client", "caller")
@@ -83,7 +106,18 @@ def review(view):
             events.append("without_method")
         elif method == "OK":
             events.append("method_to_dispatch")
-    if dispatch == "OK" and inner == _UN:
+    changes = []
+    if relay is not None:
+        received, returned = relay
+        if dispatch == "OK" and received == _UN:
+            changes.append("dispatch_to_relay")
+        if received == "OK" and returned == _UN:
+            changes.append("relay_return")
+        if returned == "OK" and inner == _UN:
+            changes.append("relay_to_client")
+    events.extend(changes)
+    # Keep the coarser interval only if no narrower change was observed.
+    if not changes and dispatch == "OK" and inner == _UN:
         events.append("dispatch_to_client")
     if inner == "OK" and caller == _UN:
         events.append("after_inner_client")
@@ -94,6 +128,8 @@ def describe(note):
     if note is None:
         return "先核对同一次 GetQuote 的客户端结果、唯一尝试与接收端记录。"
     parts = [f"GetQuote 调用方收到 {note['caller']}。"]
+    if note.get("relay"):
+        parts.append("该请求经转发服务到达后端。以下入口和服务端拦截器均指后端。")
     if note["registered"] is not None:
         parts.append(f"该接收端只注册了 {note['registered']}。")
     parts.append(
@@ -110,6 +146,9 @@ def describe(note):
         "without_method": "服务端拦截器在未调用方法时返回 Unimplemented。",
         "method_to_dispatch": "报价方法返回 OK，服务端拦截器返回 Unimplemented。",
         "dispatch_to_client": "服务端拦截器返回 OK，内层客户端收到 Unimplemented。核对两处之间的记录。",
+        "dispatch_to_relay": "后端拦截器返回 OK，转发服务收到 Unimplemented。",
+        "relay_return": "转发服务收到 OK，其拦截器返回 Unimplemented。",
+        "relay_to_client": "转发服务的拦截器返回 OK，前端内层客户端收到 Unimplemented。",
         "after_inner_client": "内层客户端返回 OK，调用方收到 Unimplemented。核对客户端外层处理。",
     }
     parts.extend(texts[e] for e in note["events"])

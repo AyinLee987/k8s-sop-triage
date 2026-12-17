@@ -119,6 +119,26 @@
 
 两组共 35 笔请求，分别撤掉关联保证、撤掉单次尝试保证、隐藏到达计数、改为到达两次，共 140 次均停止判断。**已匿名的汇总结果无法自行识别跨请求错配。** 旧连接的调用方错误拼上新连接的三个成功返回，与真实的客户端改写在这些字段上完全相同。实际采集要在去标识前核实关联。历史轨迹不具备这套埋点，原有评分和在线排障流程均未变动。
 
+## 中间有转发服务时要加看哪一处
+
+[两跳实验](../experiments/business/cart_relay.py)让所有报价请求都经过同一个转发流程。[Go 对照](../experiments/business/overlay/quote_relay_test.go)在前端和后端之间再运行一个内存 gRPC 服务。每一跳分别核对同一请求编号、唯一到达、拦截器和方法。转发方法原样返回后端结果，转发服务自己的拦截器可以改变该结果。表中“错”均为 Unimplemented。
+
+| 条件 | 后端方法 | 后端拦截器 | 转发服务收到 | 转发拦截器返回 | 前端内层 | 调用方 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 方法内拒绝 | 错 | 错 | 错 | 错 | 错 | 错 |
+| 后端拦截器改写 | OK | 错 | 错 | 错 | 错 | 错 |
+| 转发服务改写 | OK | OK | OK | 错 | 错 | 错 |
+| 前端客户端改写 | OK | OK | OK | OK | OK | 错 |
+| 正常报价 | OK | OK | OK | OK | OK | OK |
+
+三轮各 5 笔请求、10 次报价到达，结果一致。四种前端表现相同的失败共 6 对。仅看注册服务和两个入口能区分 0 对。看后端方法、后端拦截器和前端内层客户端三处返回可区分 6 对。只看任意两处都能区分 5 对，剩下一对取决于缺哪处。
+
+- 缺后端方法返回，分不清方法拒绝和后端拦截器改写。
+- 缺后端拦截器返回，分不清后端和转发服务改写。
+- 缺前端内层返回，分不清转发服务和前端改写。
+
+能区分四个对照仍不足以指认转发服务。后端拦截器返回 OK 而前端内层收到错误时，先把范围限定在这两处之间。只有补齐转发服务收到的 OK 和其拦截器返回的错误，才能直接指出这次变化。遮掉其中任意一处都退回较宽范围。该实验不含集群网络、网格代理或重试，不能断定历史流量经过这里模拟的转发服务。
+
 ## 复跑
 
 使用[固定的本地源文件](../experiments/business/upstream.json)、兼容的 Go 工具链和已缓存的 Go 模块。实验关闭模块下载和上游启动时的元数据查询。输出选择新文件，只保留固定类别、状态和计数。单元测试不需要 Go 或上游代码。
@@ -129,7 +149,8 @@ python -m experiments.business.cart_route --source $BoutiqueSource --repeats 3 -
 python -m experiments.business.cart_returns --source $BoutiqueSource --repeats 3 --out .\quote-returns.json
 python -m experiments.business.cart_return_review --source $BoutiqueSource --repeats 3 --out .\quote-return-review.json
 python -m pytest -q tests/test_cart_route.py tests/test_cart_route_guards.py tests/test_cart_returns.py
-python -m pytest -q tests/test_cart_connection.py tests/test_cart_return_review.py
+python -m experiments.business.cart_relay --source $BoutiqueSource --repeats 3 --out .\quote-relay.json
+python -m pytest -q tests/test_cart_connection.py tests/test_cart_return_review.py tests/test_cart_relay.py
 python -m pytest -q tests/test_cart_quote.py tests/test_cart_rpc_review.py tests/test_cart_rpc_rejection.py
 python -m pytest -q tests/test_cart_reply_replay.py tests/test_cart_reply_guards.py tests/test_cart_reply_origin.py
 python -I -S scripts/turn_replay_repro.py --out .\visible-turns.json

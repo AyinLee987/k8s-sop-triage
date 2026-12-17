@@ -56,6 +56,7 @@ def _run_fixture(source: Path, name: str):
             "TestCartQuote": "cart_quote_test.go",
             "TestCartQuoteRoute": "cart_quote_test.go",
             "TestQuoteReturns": "quote_returns_test.go",
+            "TestQuoteRelay": "quote_relay_test.go",
             "TestCartConnectionRoute": "cart_connection_test.go",
             "TestCartSpan": "cart_span_test.go",
             "TestCartArrival": "cart_arrival_test.go",
@@ -72,9 +73,11 @@ def _run_fixture(source: Path, name: str):
             files.append(test.with_name("cart_span_test.go"))
         if name in (
             "TestCartConnectionRoute", "TestCartSpan", "TestCartArrival", "TestCartAttempts",
-            "TestCartLogFilter", "TestQuoteReturns",
+            "TestCartLogFilter", "TestQuoteReturns", "TestQuoteRelay",
         ):
             files.append(test.with_name("cart_quote_test.go"))
+        if name == "TestQuoteRelay":
+            files.append(test.with_name("quote_returns_test.go"))
         overlay.write_text(
             json.dumps({"Replace": {str(frontend / f.name): str(f) for f in files}}), encoding="utf-8"
         )
