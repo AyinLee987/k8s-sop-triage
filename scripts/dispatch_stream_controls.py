@@ -1,0 +1,185 @@
+"""Compare a single isolated field or log correction inside the pinned Holmes loop.
+
+Only synthetic requests and checked fixture responses. No credentials, model,
+saved queries, networked tools or installed patches.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from collections import Counter
+from importlib.metadata import version
+from pathlib import Path
+from types import SimpleNamespace as Box
+
+from scripts import cart_stream_cache as cache
+from scripts import cart_stream_dispatch as loop
+from scripts import dispatch_draft_controls as mixed
+from scripts import dispatch_pool_controls as pool
+from scripts import dispatch_stream_case as case
+from triage import dispatch_budget, holmes_io, log_precision
+
+_TOPICS = {"retry": "address_field", "log": "quote_log", "follow": "table_fields"}
+_ARMS = ("original", "observe", "fields", "all")
+_require = loop._require
+
+
+def _inputs(group, label, adopt):
+    first, pending = mixed._inputs(group, correct=adopt)
+    pending["tool_calls"] = [r for r in pending["tool_calls"] if r["id"] in ("peer", label)]
+    _require([r["id"] for r in pending["tool_calls"]] == ["peer", label])
+    return [first, pending]
+
+
+def _verify_log(row, reply, client, adopt):
+    result = client["result"]
+    params = mixed.query_review._object(row["function"]["arguments"])
+    if not adopt:
+        _require(params is None and result["status"] == "error")
+        _require(
+            mixed.coach_feedback.supports_hint(row, reply, client, mode=mixed.coach_feedback.ARGUMENT_MODE)
+        )
+        return False
+    _require(holmes_io._same_json(params, mixed._SAMPLE))
+    state, shown = mixed.turn_replay.visible_body(params, reply, mixed._LOG)
+    _require(state == "verified" and shown == result["data"] and "synthetic log line" in shown)
+    _require(result["status"] == "success" and result["params"] == mixed._SAMPLE)
+    return True
+
+
+def _score(group, label, record, adopt):
+    if label == "log":
+        return _verify_log(*record, adopt)
+    result = record[2]["result"]
+    _require(result["status"] == "success")
+    data = holmes_io.parse_object(result["data"])
+    if label == "retry":
+        _require(bool(data["stderr"]) != adopt)
+        count = sum(len(row["peers"]) for row in data["results"])
+        _require(count == (4 if adopt else 0))
+        return count > 0
+    _require(label == "follow" and data["count"] == 2)
+    complete = mixed.tables._target(group[0]["kind"], data)
+    _require(complete == (adopt and group[0]["case"].endswith("_complete")))
+    return complete
+
+
+def _decision(observer, policy, kind, adopt):
+    if policy == "original":
+        _require(observer is None)
+        return
+    expected = dispatch_budget.Opportunity("candidate", 2, 2, kind)
+    keys = ("all",) if kind == "quote_log" else ("fields", "all")
+    _require(observer.observed == 2 and observer.candidates == 1)
+    _require(observer.first == observer.isolated == dict.fromkeys(keys, expected))
+    _require(observer.position == (2 if adopt else None))
+
+
+def _arm(ctx, group, label, reverse, policy):
+    adopt = policy == "all" or (policy == "fields" and label != "log")
+    before = _inputs(group, label, False)
+    expected = _inputs(group, label, adopt)
+    reads = []
+
+    def backend(cid, params):
+        reads.append(cid)
+        return mixed._data(ctx.folder, ctx.template, ctx.jq, group, cid, params, correct=adopt)
+
+    api = pool.coach_dispatch._dispatcher(ctx.source, with_log_line=True)
+    envelope, records = case.run(
+        ctx.programs[policy != "original"], ctx.count, policy, api, backend, before, expected, reverse=reverse
+    )
+    _decision(envelope.guard, policy, _TOPICS[label], adopt)
+    _require(reads == [k for k in envelope.schedule if k != "log"])
+    _require(api.counts.backend_calls == int(label == "log" and adopt))
+    _require(len(records) == 4 and holmes_io._same_json(before, _inputs(group, label, False)))
+    success = _score(group, label, records[label], adopt)
+    counts = Counter(
+        cases=1,
+        requests=len(records),
+        query_reads=len(reads),
+        log_reads=api.counts.backend_calls,
+        corrected=int(adopt),
+        evidence=int(success),
+        target_reply_bytes=len(records[label][1]["content"].encode("utf8")),
+    )
+    return counts, records, envelope.history
+
+
+def _compare(ctx, group, label, reverse, totals):
+    results = {}
+    for policy in _ARMS:
+        values, records, history = _arm(ctx, group, label, reverse, policy)
+        totals[policy][_TOPICS[label]].update(values)
+        results[policy] = (records, history)
+    mixed._identical(results["original"], results["observe"])
+    mixed._identical(results["fields"], results["original" if label == "log" else "all"])
+    for key in ("columns", "address", "peer"):
+        mixed._identical(results["original"][0][key], results["all"][0][key])
+    return {k: v[0] for k, v in results.items()}
+
+
+def reproduce(source, jq, printer, cache_source):
+    _require(all(version(k) == v for k, v in loop._VERSIONS.items()))
+    _require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
+    groups = {}
+    for item in mixed.tables._load(printer):
+        groups.setdefault(item["case"], []).append(item)
+    _require(len(groups) == 4)
+    ctx = Box(
+        source=source,
+        count=cache.load(cache_source),
+        template=mixed.tables.table._template(source),
+        programs={b: loop._compile(source, b, shadow=b) for b in (False, True)},
+    )
+    summary = []
+    pairs = {}
+    with pool.endpoint_controls._verified_jq(jq) as ctx.jq, mixed.tables.table._sandbox(jq) as ctx.folder:
+        for reverse in (False, True):
+            totals = {k: {v: Counter() for v in _TOPICS.values()} for k in _ARMS}
+            for key, group in groups.items():
+                for label in _TOPICS:
+                    receipts = _compare(ctx, group, label, reverse, totals)
+                    if not reverse:
+                        pairs[key, label] = receipts
+                    else:
+                        old = pairs.pop((key, label))
+                        for arm in _ARMS:
+                            for cid, record in receipts[arm].items():
+                                mixed._identical(record, old[arm][cid])
+            summary.append(totals)
+    _require(not pairs and summary[0] == summary[1])
+    return {
+        "holmes_ref": log_precision.SHA,
+        "dependencies": loop._VERSIONS,
+        "counter_source": cache.SHA,
+        "printer": mixed.tables._DIGEST,
+        "model_calls": 0,
+        "schedules": ["issued", "reversed"],
+        "per_schedule": summary[0],
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    for field in ("source", "jq", "printer", "cache-source", "out"):
+        parser.add_argument("--" + field, type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        _require(not args.out.exists() and not args.out.is_symlink())
+        data = reproduce(args.source, args.jq, args.printer, args.cache_source)
+        with args.out.open("x", encoding="utf8", newline="\n") as output:
+            output.write(json.dumps(data, indent=2, sort_keys=True, allow_nan=False) + "\n")
+    except Exception:  # noqa: BLE001 - keep tool output and paths out of diagnostics
+        parser.exit(2, "Could not verify isolated change controls.\n")
+    print(
+        json.dumps(
+            {arm: sum(row["evidence"] for row in rows.values()) for arm, rows in data["per_schedule"].items()}
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()
