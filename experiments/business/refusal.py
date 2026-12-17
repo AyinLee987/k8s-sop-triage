@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
-import re
 import secrets
 import shutil
 import subprocess
@@ -23,6 +22,7 @@ from . import cart_race, post_order, runtime, upstream
 
 ROLES = ("a001", "b001", "b002", "b003")
 ARMS = tuple("G" + "".join(bits) for bits in product("01", repeat=3))
+OWNER_ARMS = tuple("H" + arm[1:] for arm in ARMS)
 GATE = ("barrier_us", "slot_us", "own_us", "total_us")
 LATE, EARLY = 180, 80
 REFUSAL = "paymentservice.Charge"
@@ -194,9 +194,9 @@ def _prepare(port, events, sessions, used):
     return users
 
 
-def wave(root, port, pool, used, arm, *, expired=False):
+def wave(root, port, pool, used, arm, *, expired=False, owners=False):
     """Exactly one wave of four orders, across four new sessions."""
-    if arm not in (*ARMS, None):
+    if type(owners) is not bool or arm not in (*ARMS, None) and not (owners and arm in OWNER_ARMS):
         raise ValueError("invalid condition")
     cohort = secrets.token_hex(6)
     sessions = {role: f"b05e0001-{role}-4abc-8def-{cohort}" for role in ROLES}
@@ -231,7 +231,7 @@ def wave(root, port, pool, used, arm, *, expired=False):
             raise ValueError("inactive control affected an order")
         return observations
     rows = _gate(post_order._rows(gate, k), cohort, observations)
-    validate(arm, rows)
+    validate(arm, rows, owners=owners)
     return rows
 
 
@@ -241,9 +241,14 @@ def _band(value, slow, *, scale=1):
     return 0 <= value <= EARLY * scale
 
 
-def validate(arm, rows):
+def validate(arm, rows, *, owners=False):
     """Reject partial cohorts, missing interventions or timing pollution instead of scoring them."""
-    if arm not in ARMS or not isinstance(rows, list) or len(rows) != 4:
+    if (
+        type(owners) is not bool
+        or (arm not in ARMS and not (owners and arm in OWNER_ARMS))
+        or not isinstance(rows, list)
+        or len(rows) != 4
+    ):
         raise ValueError("invalid wave")
     shared, delayed, own = (bit == "1" for bit in arm[1:])
     for idx, row in enumerate(rows):
@@ -254,7 +259,8 @@ def validate(arm, rows):
             or row["status"] != (200 if idx else 500)
         ):
             raise ValueError("invalid payment observation")
-        blocked = bool(idx and shared and delayed)
+        # H reserves the permit independently, even when refusal processing is fast.
+        blocked = bool(idx and shared and (arm in OWNER_ARMS or delayed))
         waiting = bool(idx and own)
         slow = blocked or waiting if idx else delayed
         barrier, slot, independent, total = (row[key] for key in GATE)
@@ -274,9 +280,11 @@ def validate(arm, rows):
             raise ValueError("timing or intervention outside the experiment bands")
 
 
-def verify(source, repeats):
-    if type(repeats) is not int or not 1 <= repeats <= 25:
+def verify(source, repeats, *, owners=False):
+    if type(owners) is not bool or type(repeats) is not int or not 1 <= repeats <= 25:
         raise ValueError("choose 1 to 25 replicates per setting")
+    conditions = (*ARMS, *OWNER_ARMS) if owners else ARMS
+    expiration_checks = ("G111", "H111") if owners else ("G111",)
     trials, used = [], set()
     with TemporaryDirectory(prefix="boutique-refusal-") as folder:
         root = Path(folder).resolve() / "tmp"
@@ -289,19 +297,20 @@ def verify(source, repeats):
                 raise ValueError("expected a disposable loopback endpoint")
             wave(root, port, pool, used, None)
             for _ in range(repeats):
-                order = list(ARMS)
+                order = list(conditions)
                 secrets.SystemRandom().shuffle(order)
-                run = {arm: wave(root, port, pool, used, arm) for arm in order}
+                run = {arm: wave(root, port, pool, used, arm, owners=owners) for arm in order}
                 restored = wave(root, port, pool, used, None)
                 if any(r["http_ms"] > EARLY for r in restored):
                     raise ValueError("recovery too slow")
-                trials.append({arm: run[arm] for arm in ARMS})
-            expired = wave(root, port, pool, used, "G111", expired=True)
-            if any(r["http_ms"] > EARLY for r in expired):
-                raise ValueError("expired control too slow")
-    if len(used) != 4 * (2 + (len(ARMS) + 1) * repeats):
+                trials.append({arm: run[arm] for arm in conditions})
+            for mode in expiration_checks:
+                expired = wave(root, port, pool, used, mode, expired=True, owners=owners)
+                if any(r["http_ms"] > EARLY for r in expired):
+                    raise ValueError("expired control too slow")
+    if len(used) != 4 * (1 + len(expiration_checks) + (len(conditions) + 1) * repeats):
         raise ValueError("unexpected number of synthetic orders")
-    return {"version": 1, "revision": upstream.REVISION, "orders": len(used), "trials": trials}
+    return {"version": 2 if owners else 1, "revision": upstream.REVISION, "orders": len(used), "trials": trials}
 
 
 def main(argv=None):
@@ -309,10 +318,11 @@ def main(argv=None):
     parser.add_argument("--source", type=Path, required=True, help="local root of the pinned checkout")
     parser.add_argument("--repeats", type=int, default=4)
     parser.add_argument("--out", type=Path, required=True, help="new directory, created after all checks pass")
+    parser.add_argument("--owners", action="store_true", help="include independent background permit holders")
     args = parser.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         parser.error("use a new output directory")
-    data = verify(args.source, args.repeats)
+    data = verify(args.source, args.repeats, owners=args.owners)
     args.out.mkdir(parents=True)
     with (args.out / "trials.json").open("x", encoding="utf8", newline="\n") as stream:
         json.dump(data, stream, allow_nan=False, indent=2)

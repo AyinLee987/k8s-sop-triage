@@ -26,7 +26,7 @@ const (
 
 var (
 	gateSession = regexp.MustCompile("^b05e0001-(a001|b00[123])-[0-9a-f]{4}-[0-9a-f]{4}-([0-9a-f]{12})$")
-	gateMode    = regexp.MustCompile("^G[01]{3}$")
+	gateMode    = regexp.MustCompile("^[GH][01]{3}$")
 	gateFailed  = status.Error(codes.FailedPrecondition, "invalid or interrupted synthetic cohort")
 	gate        refusalCoordinator
 )
@@ -49,6 +49,7 @@ type refusalWave struct {
 	ready        chan struct{}
 	failed       chan struct{}
 	slot         chan struct{}
+	holderDone   chan struct{}
 }
 
 // One fixture process serves one experiment. Retain only the short, random
@@ -86,13 +87,31 @@ func (g *refusalCoordinator) join(mode, role, cohort string) (*refusalWave, erro
 	w.active++
 	if len(w.roles) == 4 {
 		if mode[1] == '1' {
-			// Reserve the only permit for a001 before waking any waiter.
+			// Reserve the only permit before waking any waiter. G assigns it
+			// to a001; H assigns it to a separate, fixed-duration task.
 			w.slot <- struct{}{}
 		}
 		w.start = time.Now()
+		if mode[0] == 'H' && mode[1] == '1' {
+			w.holderDone = make(chan struct{})
+			go w.backgroundHolder()
+		}
 		close(w.ready)
 	}
 	return w, nil
+}
+
+// The caller reserved the slot synchronously. The holder needs no
+// coordinator lock or request context and releases exactly that permit.
+func (w *refusalWave) backgroundHolder() {
+	defer close(w.holderDone)
+	timer := time.NewTimer(time.Until(w.start.Add(gateDelay)))
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-w.failed:
+	}
+	<-w.slot
 }
 
 func (w *refusalWave) interrupted() bool {
@@ -119,6 +138,9 @@ func (g *refusalCoordinator) leave(w *refusalWave, completed bool) {
 	}
 	w.active--
 	if w.active == 0 {
+		if w.holderDone != nil {
+			<-w.holderDone
+		}
 		g.wave = nil
 	}
 }
@@ -144,7 +166,7 @@ func (w *refusalWave) wait(ctx context.Context, arrived time.Time, row *gateObse
 	}
 	slot := w.slot
 	if refused {
-		slot = nil // Already reserved before opening the barrier if shared.
+		slot = nil // Only successful orders queue for a permit.
 	}
 	waiting := time.Now()
 	for slot != nil || own != nil {
@@ -164,7 +186,7 @@ func (w *refusalWave) wait(ctx context.Context, arrived time.Time, row *gateObse
 			own = nil
 		}
 	}
-	if refused && w.mode[1] == '1' {
+	if refused && w.mode[0] == 'G' && w.mode[1] == '1' {
 		<-w.slot
 	}
 	return nil

@@ -57,7 +57,10 @@ func invokeGate(ctx context.Context, f *fixtures, calls *int32) (any, error) {
 }
 
 func TestRefusalGateWaves(t *testing.T) {
-	for _, mode := range []string{"G000", "G001", "G010", "G011", "G100", "G101", "G110", "G111"} {
+	for _, mode := range []string{
+		"G000", "G001", "G010", "G011", "G100", "G101", "G110", "G111",
+		"H000", "H001", "H010", "H011", "H100", "H101", "H110", "H111",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			f, events, timings := gateFixture(t, mode, 0)
 			type result struct {
@@ -100,7 +103,9 @@ func TestRefusalGateWaves(t *testing.T) {
 				}
 				observed[row.Role] = true
 				slow := mode[2] == '1'
-				shared := mode[1] == '1' && slow
+				// H100 stays blocked with both request delays off. H010
+				// recovers with a slow rejection but no background holder.
+				shared := mode[1] == '1' && (mode[0] == 'H' || slow)
 				own := mode[3] == '1'
 				if row.Role == "a001" {
 					if row.Slot != 0 || row.Own != 0 || (row.Total > 190000) != slow {
@@ -134,6 +139,9 @@ func TestRefusalGateBypass(t *testing.T) {
 		md   []string
 	}{
 		{"G110", time.Minute, []string{user}},
+		{"H110", time.Minute, []string{user}},
+		{"H112", 0, []string{user}},
+		{"X110", 0, []string{user}},
 		{"G112", 0, []string{user}},
 		{"G110", 0, nil},
 		{"G110", 0, []string{gateUser("c001")}},
@@ -148,6 +156,42 @@ func TestRefusalGateBypass(t *testing.T) {
 				t.Fatal("missing, malformed or stale control must bypass the gate")
 			}
 		})
+	}
+}
+
+func TestBackgroundHolderIndependentOfRefusedHandler(t *testing.T) {
+	for _, abort := range []bool{false, true} {
+		var g refusalCoordinator
+		var w *refusalWave
+		for _, role := range []string{"a001", "b001", "b002", "b003"} {
+			var err error
+			w, err = g.join("H100", role, sampleCohort)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		// The refused handler never runs. Waiting for it to release the
+		// permit would time out, and failing to reserve it would skip the wait.
+		if !abort {
+			ctx, cancel := context.WithDeadline(context.Background(), w.deadline)
+			row := gateObservation{Role: "b001"}
+			err := w.wait(ctx, w.start, &row)
+			cancel()
+			if err != nil || row.Slot < 190000 || row.Own != 0 {
+				t.Fatalf("unexpected independent wait: %+v %v", row, err)
+			}
+		}
+		for i := 0; i < 4; i++ {
+			g.leave(w, !abort)
+		}
+		select {
+		case <-w.holderDone:
+		default:
+			t.Fatal("background task survived the wave")
+		}
+		if g.wave != nil || len(w.slot) != 0 || w.interrupted() != abort {
+			t.Fatal("incorrect wave cleanup")
+		}
 	}
 }
 
