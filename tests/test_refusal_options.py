@@ -94,3 +94,54 @@ def test_empty_batch_keeps_denominator_and_reveals_no_group():
     report = lab.compare(data)
     assert report["counts"]["unknown"] == report["counts"]["cases"] == 5
     assert not report["counts"]["reads"]
+
+
+def _full():
+    return {
+        "short_refusal": http([200] * 3, 70),
+        "short_other": http([210] * 3),
+        "short_both": http([200] * 3, 70),
+        "release_background": http([205] * 3),
+        "release_and_other": http([75, 80, 190]),
+    }
+
+
+@pytest.mark.parametrize("damage", ["gray", "rejection", "one_fast", "clean"])
+@pytest.mark.parametrize("key", list(_full()))
+def test_all_return_orders_match_even_if_one_page_is_unclear(key, damage):
+    pages = _full()
+    if damage == "gray":
+        pages[key]["ok_ms"] = [81, 179, 180]
+    if damage == "one_fast":
+        pages[key]["ok_ms"] = [80, 180, 190]
+    if damage == "rejection":
+        pages[key]["rejected_ms"] = 120
+    before = deepcopy(pages)
+
+    def inspect(order):
+        return refusal_options.inspect(http([200] * 3), dict(order), independent_wait=True)
+
+    result = inspect(pages.items())
+    assert result["next"] is None
+    assert result["pattern"] == ("background_joint" if damage == "clean" else "unknown")
+    if damage == "rejection":
+        assert not result["responses"]
+    else:
+        assert list(result["responses"]) == list(pages)
+        if damage == "gray":
+            assert result["responses"][key] == {"fast": 0, "gray": 2, "slow": 1}
+        if damage == "one_fast":
+            assert result["responses"][key] == {"fast": 1, "gray": 0, "slow": 2}
+    for order in permutations(pages.items()):
+        other = inspect(order)
+        assert other == result and list(other["responses"]) == list(result["responses"])
+    assert before == pages
+
+
+@pytest.mark.parametrize("baseline", [None, http([15] * 3), http([180] * 3)])
+@pytest.mark.parametrize("unclear", [http([180] * 3), http([100] * 3, 70)])
+def test_early_unknown_cannot_hide_malformed_measurement(baseline, unclear):
+    pages = {"short_refusal": unclear, "short_other": http([100, True, 210])}
+    for order in permutations(pages.items()):
+        with pytest.raises(ValueError):
+            refusal_options.inspect(baseline, dict(order), independent_wait=True)

@@ -19,28 +19,32 @@ def inspect(base, observed, *, independent_wait):
     All pages must describe the named change under comparable load. The only
     interventions here are the stored controls in the four-order experiment.
     No order is assumed to be the same individual before and after.
+    Validate every supplied page, regardless of arrival order. A mismatched
+    treatment invalidates the comparison. Ambiguous timings may still be
+    counted, but cannot justify a pattern or a follow-up.
     """
     if type(independent_wait) is not bool:
         raise ValueError("invalid independent wait")
     if type(observed) is not dict or not observed.keys() <= _REJECTION.keys():
         raise ValueError("unexpected comparison")
     result = {"pattern": "unknown", "responses": {}, "next": None}
+    waves = {k: refusal_review._wave(observed[k]) for k in _REJECTION if k in observed}
     if base is None or refusal_review._wave(base)[:2] != ("long", "long"):
+        return result
+    if any(wave[0] != _REJECTION[k] for k, wave in waves.items()):
         return result
 
     rapid = set()
-    for action, page in observed.items():
-        rejected, successful, _ = refusal_review._wave(page)
-        if rejected != _REJECTION[action]:
-            return result
-        counts = [refusal_review._band([ms]) for ms in page["ok_ms"]]
+    uncertain = False
+    for action, (_, successful, _) in waves.items():
+        counts = [refusal_review._band([ms]) for ms in observed[action]["ok_ms"]]
         fast = counts.count("short")
         if fast >= 2:
             rapid.add(action)
         elif successful != "long":
             # A single fast response or an intermediate slowdown is not
             # strong enough evidence for a negative comparison.
-            return result
+            uncertain = True
         result["responses"][action] = {
             "fast": fast,
             "gray": counts.count("indeterminate"),
@@ -48,7 +52,7 @@ def inspect(base, observed, *, independent_wait):
         }
 
     first, second = "short_refusal", "short_other"
-    if first not in observed:
+    if uncertain or first not in observed:
         return result
     if not independent_wait:
         # No other delay was active. Its purported control reuses the baseline.
