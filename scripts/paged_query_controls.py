@@ -37,7 +37,7 @@ def _require(ok):
         raise ValueError("unexpected paged query control")
 
 
-def reply(folder, template, fixed, url, pages):
+def reply(folder, template, fixed, url, pages, *, wrapped=False):
     """Callers verify an exact built-in request before entering the isolated bash harness."""
     args = {k: v if v is not None else "" for k, v in fixed.items()}
     args['namespace if namespace is string else ""'] = args.pop("namespace")
@@ -69,8 +69,14 @@ def reply(folder, template, fixed, url, pages):
     _require(
         not data["stderr"]
         and not data["notes"]
-        and data["matches_found"] == data["total_items_processed"] == sum(map(len, pages))
+        and data["total_items_processed"] == sum(map(len, pages))
+        and data["matches_found"] == len(data["results"])
     )
+    if wrapped:
+        _require(len(pages) == data["matches_found"] == 1 and isinstance(data["results"][0], list))
+        _require(len(data["results"][0]) == data["total_items_processed"])
+    else:
+        _require(data["matches_found"] == data["total_items_processed"])
     return output
 
 
