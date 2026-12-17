@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from triage import log_bundle, log_status_guide, retained_requests
+from triage import log_bundle, log_status_conflict, log_status_guide, retained_requests
 
 TAIL = 10
 CAP = 4096
@@ -47,13 +47,13 @@ def _references(source, screen):
     return groups
 
 
-def locate(raw, *, include_status=True):
+def locate(raw, *, include_status=True, include_conflicts=True):
     """Return a text-free local guide and a separate memory-only tuple for terminal lookup."""
     try:
         rows, bodies, requests = retained_requests.inspect(raw)
         source = log_bundle.prepare(bodies, requests, TAIL, cap=CAP)
         screen = log_bundle.choose(source, scope="all", schedule="sparse")
-        _require(type(include_status) is bool)
+        _require(type(include_status) is bool and type(include_conflicts) is bool)
         _require(len(screen.extract(bodies).encode("utf8")) == screen.bytes <= CAP)
         references = _references(source, screen)
         supplement = log_status_guide.supplement(raw, rows, source, screen) if include_status else None
@@ -66,8 +66,21 @@ def locate(raw, *, include_status=True):
             _require(
                 extra <= 2 * TAIL and size == screen.bytes + source.cost(point) - int(not screen.indexes) <= CAP
             )
+        paid = set(screen.indexes)
+        if supplement:
+            paid.add(point)
+        conflict = log_status_conflict.supplement(raw, rows, source, paid, size) if include_conflicts else None
+        if conflict:
+            point, against, size = conflict
+            _require(point not in source.first and point not in paid and point[0] != against[0])
+            _require(against in source.first or against in paid)
+            references.append(("conflict", (point,)))
+            extra += 1
+            paid.add(point)
         if not references:
             return None
+        _require(extra == len(paid) <= 2 * TAIL)
+        _require(size == sum(source.cost(k) for k in paid) - 1 <= CAP)
         entries = []
         pointers = []
         for kind, coords in references:
@@ -84,9 +97,19 @@ def locate(raw, *, include_status=True):
             )
             if kind == "status":
                 entries[-1].update(detail)
-            pointers.append(tuple(source.lines[p][i] for p, i in coords))
+            texts = tuple(source.lines[p][i] for p, i in coords)
+            if kind == "conflict":
+                q, j = against
+                entries[-1]["against"] = {
+                    "call": rows[q]["call"],
+                    "line": j + 1,
+                    "visible_from": rows[q]["visible_from"],
+                    "first": against in source.first,
+                }
+                texts += (source.lines[q][j],)
+            pointers.append(texts)
         note = {
-            "version": 2 if supplement else 1,
+            "version": 3 if conflict else 2 if supplement else 1,
             "tail": TAIL,
             "bytes": size,
             "extra": extra,
@@ -108,7 +131,7 @@ def markdown(note):
         "",
         (
             f"假设各页先读末尾 {TAIL} 行，额外选出 {note['extra']} 行，含引用共 {note['bytes']:,} 字节。"
-            "原调用号和正文行号从 1 开始。每组只关联同一原页，单行不能证明请求配对。"
+            "原调用号和正文行号从 1 开始。错误与完成只在同页配对，跨页对照仅用于说明矛盾。"
         ),
         "",
         "| 条目 | 内容 | 原调用 | 可见轮次 | 正文行号 | 其中首屏已有 |",
@@ -123,10 +146,17 @@ def markdown(note):
         if entry["kind"] == "status":
             code = "500" if entry["measure"] == "http_500" else "5xx"
             label = f"排除项 {entry['claim']} · 仅 HTTP {code} 完成行"
+        if entry["kind"] == "conflict":
+            other = entry["against"]
+            label = f"200 与调用 {other['call']} 第 {other['line']} 行的 5xx 矛盾"
         rows.append(
             f"| {i} | {label} | {entry['call']} | {entry['visible_from']} | {numbers(entry['lines'])} | {numbers(entry['first'])} |"
         )
-    if note["version"] == 2:
+    if note["version"] == 3:
+        rows.extend(
+            ["", "两份完成记录除状态码外字段一致。先核对来源和请求标识，不能据此认定真实响应改变或故障原因。"]
+        )
+    if any(e["kind"] == "status" for e in note["entries"]):
         rows.extend(["", "错误行单独超过 4 KiB。仅完成行可核对状态码，不能证明同一请求的错误配对或故障原因。"])
     return "\n".join(rows) + "\n"
 

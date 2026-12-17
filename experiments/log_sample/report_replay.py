@@ -57,7 +57,7 @@ def _size(lines, keys):
 
 def _guide(raw, rows, lines, first, *, include_status=False):
     # Freeze the original grouped arm, before status-only supplements.
-    result = log_guide.locate(raw, include_status=include_status)
+    result = log_guide.locate(raw, include_status=include_status, include_conflicts=False)
     if result is None:
         return set()
     note, pointers = result

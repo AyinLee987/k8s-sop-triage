@@ -25,7 +25,43 @@ def _positive(n):
     return type(n) is int and n > 0
 
 
+def _contrast(entry, texts):
+    other = entry.get("against")
+    if not (
+        type(other) is dict
+        and type(texts) is tuple
+        and len(texts) == 2
+        and all(type(s) is str and s for s in texts)
+        and type(entry["lines"]) is list
+        and len(entry["lines"]) == 1
+        and entry["first"] == []
+        and type(other.get("first")) is bool
+        and other["call"] != entry["call"]
+        and all(
+            _positive(n)
+            for n in (
+                entry["call"],
+                entry["visible_from"],
+                entry["lines"][0],
+                other["call"],
+                other["visible_from"],
+                other["line"],
+            )
+        )
+    ):
+        return None
+    origin = "first" if other["first"] else "extra"
+    return (
+        f"[status conflict, call={entry['call']} line={entry['lines'][0]} extra] "
+        + json.dumps(texts[0], ensure_ascii=True)
+        + f"\n[compare only, call={other['call']} line={other['line']} {origin}] "
+        + json.dumps(texts[1], ensure_ascii=True)
+    )
+
+
 def _render(entry, texts):
+    if entry["kind"] == "conflict":
+        return _contrast(entry, texts)
     lines, first = entry["lines"], entry["first"]
     size = {"pair": 2, "line": 1, "status": 1}.get(entry["kind"])
     prefix = ""
