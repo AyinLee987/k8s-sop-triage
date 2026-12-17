@@ -297,8 +297,10 @@ def _single(ctx):
     return groups
 
 
-def reproduce(source, logs_source, cache_source, *, parallel=False, checkpoint=False, report=False):
-    _require(sum((parallel, checkpoint, report)) <= 1)
+def reproduce(
+    source, logs_source, cache_source, *, parallel=False, checkpoint=False, report=False, live_report=False
+):
+    _require(sum((parallel, checkpoint, report, live_report)) <= 1)
     _require(all(version(k) == v for k, v in loop._VERSIONS.items()))
     _require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
     ctx = Box(
@@ -307,10 +309,10 @@ def reproduce(source, logs_source, cache_source, *, parallel=False, checkpoint=F
         count=case.cache.load(cache_source),
         program=loop._compile(source, True, shadow=True),
     )
-    if report:
+    if report or live_report:
         from scripts import decision_log_report
 
-        groups = {"report": decision_log_report.compare(ctx, _arm, _Before)}
+        groups = {"report": decision_log_report.compare(ctx, _arm, _Before, live=live_report)}
     elif checkpoint:
         groups = {"checkpoint": _checkpoint(ctx)}
     else:
@@ -333,6 +335,7 @@ def main(argv=None):
     mode.add_argument(
         "--report", action="store_true", help="Review a fixed V4 denial against displayed HTTP rows"
     )
+    mode.add_argument("--live-report", action="store_true", help="Compare host and archived review coordinates")
     mode.add_argument("--checkpoint", action="store_true", help="Check gap notices before the next response")
     mode.add_argument(
         "--parallel", action="store_true", help="Add one concurrent request with the opposite outcome"
@@ -346,6 +349,7 @@ def main(argv=None):
             parallel=args.parallel,
             checkpoint=args.checkpoint,
             report=args.report,
+            live_report=args.live_report,
         )
         with args.out.open("x", encoding="utf8", newline="\n") as output:
             output.write(json.dumps(data, indent=2, sort_keys=True, allow_nan=False) + "\n")

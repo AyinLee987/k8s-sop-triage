@@ -21,7 +21,7 @@ _LOG = "fetch_pod_logs"
 _INVALID = (KeyError, ValueError, TypeError, IndexError, AttributeError, OverflowError, RecursionError)
 
 
-def _page(req, reply):
+def _page(req, reply, *, fill_log_default=False):
     fn = req["function"]
     if (
         fn["name"] != _LOG
@@ -33,7 +33,13 @@ def _page(req, reply):
         return None
     params = query_review._object(fn["arguments"])
     state, body = turn_replay.visible_body(params, reply, _LOG)
-    if state != "verified" or not (page := cart_rpc_review._frontend_page(params, body)):
+    if state != "verified":
+        return None
+    # Validate the echo above against what was actually sent. Only a caller
+    # checking the serializer's optional null may fill this key for parsing.
+    if fill_log_default and "exclude_filter" not in params:
+        params = {**params, "exclude_filter": None}
+    if not (page := cart_rpc_review._frontend_page(params, body)):
         return None
     text, counts = page
     if not vf._single_origin(text, params):
@@ -85,12 +91,12 @@ def _gaps(groups, pages):
     return sorted(gaps, key=lambda row: _order(row["completions"][0]))
 
 
-def _read_pages(arrivals):
+def _read_pages(arrivals, *, fill_log_default=False):
     pages = []
     identities, facts, conflicts = {}, {}, set()
     for pos, req, reply in arrivals:
         try:
-            source = _page(req, reply)
+            source = _page(req, reply, fill_log_default=fill_log_default)
         except _INVALID:
             continue
         if not source:

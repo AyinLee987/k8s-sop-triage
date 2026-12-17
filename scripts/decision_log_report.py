@@ -44,14 +44,21 @@ class Sample:
         self.second = _page(api, second, later=True)
         self.peer = _page(api, first, peer=True)
         self.answer = json.dumps(
-            {"root_causes": [], "not_causes": [{"object": "frontend", "why": why}], "unexplained": []},
+            {
+                "root_causes": [],
+                "not_causes": [{"object": "frontend", "why": why}],
+                "unexplained": [],
+                "explanation": "原因待核实。",
+            },
             ensure_ascii=False,
         )
         self.raw = None
+        self.claim = None
 
     def capture(self, env):
         _require(self.raw is None and env.history[-1]["content"] == self.answer)
         self.raw = {"messages": env.history, "tool_calls": env.completed, "result": self.answer}
+        self.claim = env.guard.latest.get("log_claim")
 
 
 def _inspect(raw):
@@ -114,7 +121,32 @@ def _check(raw, expected, *, position, reverse, qualified):
     return {"pages": seen, "counterexample": target, "draft": draft}
 
 
-def compare(ctx, arm, observer):
+def _host(claim, hit, blocked, position):
+    if not hit and not blocked:
+        _require(claim is None)
+        return "silent"
+    witness = None
+    if hit:
+        witness = {"turn": 1 if hit[0] == "early" else 2, "issued": hit[1], "completion_line": 1}
+    _require(
+        claim
+        == {
+            "version": 1,
+            "source": position,
+            "field": "not_causes.0.why",
+            "measure": "http_500",
+            "state": "counterexample" if hit else "incomplete",
+            "witness": witness,
+            "missing": [{"turn": 2, "issued": 3}] if blocked else [],
+        }
+    )
+    if hit and blocked:
+        return "both"
+    return "counterexample_only" if hit else "gap_only"
+
+
+def compare(ctx, arm, observer, *, live=False):
+    checks = Counter()
     sums = {"observe": Counter(), "adopt": Counter(), "paired": Counter(), "qualified": Counter()}
     for position, reverse, first in product((1, 2), (False, True), (200, 500)):
         hidden = []
@@ -144,6 +176,10 @@ def compare(ctx, arm, observer):
                     expected["late"] = int(second == 500)
                 result = _check(sample.raw, expected, position=position, reverse=reverse, qualified=False)
                 hit = result["counterexample"]
+                if adopt:
+                    checks[_host(sample.claim, hit, blocked, position)] += 1
+                else:
+                    _require(sample.claim is None)
                 sums[name].update(
                     streams=1,
                     requests=3,
@@ -158,7 +194,7 @@ def compare(ctx, arm, observer):
                 answers.append(sample.raw["result"])
                 runs.append(bool(hit))
                 if blocked:
-                    hidden.append((result, gap))
+                    hidden.append((result, gap, sample.claim))
             _require(answers[0] == answers[1])
             a, b = runs
             sums["paired"].update(
@@ -175,6 +211,7 @@ def compare(ctx, arm, observer):
         _, blocked, reads = arm(ctx, True, True, True, True, position=position, reverse=reverse, sample=sample)
         _require(not blocked and reads == 3)
         result = _check(sample.raw, {"early": 1, "late": 1}, position=position, reverse=reverse, qualified=True)
+        _require(sample.claim is None)
         sums["qualified"].update(
             streams=1,
             requests=3,
@@ -183,4 +220,7 @@ def compare(ctx, arm, observer):
             previews=int(result["draft"]),
         )
     _require(sums["paired"] == Counter(pairs=32, gained=8, lost=4, both=12, neither=8, hidden_pairs=8))
+    _require(checks == Counter(counterexample_only=12, gap_only=8, both=8, silent=4))
+    if live:
+        sums["host"] = checks
     return sums

@@ -12,6 +12,7 @@ from triage import (
     dispatch_response,
     dispatch_review,
     log_arguments,
+    log_claim,
     log_recheck,
     log_retry,
     query_review,
@@ -98,6 +99,10 @@ class LogCorrection(decision_observer.DecisionObserver):
         note = log_recheck.review([*history, wire], source=self.adopted["issued"])
         if note:
             self.latest["log_recheck"] = note
+        if self.latest["state"] == "answer":
+            claim = log_claim.review([*history, wire], source=self.adopted["issued"])
+            if claim:
+                self.latest["log_claim"] = claim
 
     def _select(self, history, message, tools):
         super()._select(history, message, tools)
