@@ -91,12 +91,14 @@ class _Session:
         self.api, self.folder, self.template, self.pool, self.name = api, folder, template, pool, name
         self.history = []
 
-    def send(self, batch, fixtures, sides, *, old=False):
+    def send(self, batch, fixtures, sides, *, old=False, omit_slice_ports=False):
         _require(len(batch["tool_calls"]) == len(sides))
         allowed = {}
         for call, side in zip(batch["tool_calls"], sides):
             fn = call["function"]
             args = _args(self.name, side, old)
+            if omit_slice_ports and side == "slice":
+                args["jq_expr"] = partial._FIELDS["slice_partial"][1]
             _require(
                 fn["name"] == trial._TOOL
                 and holmes_io._same_json(holmes_io.parse_object(fn["arguments"]), args)
@@ -111,7 +113,11 @@ class _Session:
             out = controls.paged.reply(
                 self.folder, self.template, fixed, controls._path(self.name, kind), pages
             )
-            _require(holmes_io._same_json(holmes_io.parse_object(out)["results"], trial._rows(side, pages)))
+            rows = trial._rows(side, pages)
+            if omit_slice_ports and side == "slice":
+                for row in rows:
+                    del row["ports"]
+            _require(holmes_io._same_json(holmes_io.parse_object(out)["results"], rows))
             return out
 
         start = len(self.history)
