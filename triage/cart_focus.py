@@ -116,13 +116,32 @@ def group_size(messages, issued):
     return None
 
 
-def group_preview(messages, issued, *, limit=None):
-    """One case-sensitive query for all cited completions on a single page."""
+_EVENTS = (visible_failures._START, visible_failures._ERROR, visible_failures._DONE)
+
+
+def _events_pattern(pattern):
+    # Anchored, independent tests work in either field order without
+    # interpolating a saved expression. Holmes filters each line with
+    # Python re.IGNORECASE. Keep both field tests case-sensitive.
+    events = "|".join(_EVENTS)
+    return r"\A(?=.*" + pattern + r').*(?-i:"message"[ \t]*:[ \t]*"(?:' + events + r')")'
+
+
+def group_preview(messages, issued, *, limit=None, events_only=False):
+    """One private query for all cited completions. Optionally restrict to request boundaries."""
+    if type(events_only) is not bool:
+        return None
     try:
         selected = _selection(messages, issued)
         if selected:
             params, originals, pattern = selected
             cap = params["limit"] if limit is None else limit
+            if events_only:
+                pattern = _events_pattern(pattern)
+                if len(pattern) > 1024 or not _matches(
+                    originals.values(), pattern, originals, events_only=True
+                ):
+                    return None
             if type(cap) is int and cap >= 2 * len(originals):
                 query = {**params, "filter": pattern, "exclude_filter": None, "limit": cap}
                 return GroupPreview(issued, tuple(originals), query)
@@ -170,13 +189,16 @@ def _pairs(view, issued, originals, later, lines):
     return pairs
 
 
-def _matches(lines, pattern, originals):
+def _matches(lines, pattern, originals, *, events_only=False):
     # A changed limit does not excuse a mismatch or a nested identifier.
     keys = {holmes_io.parse_object(x)["http.req.id"] for x in originals.values()}
-    return all(
-        re.search(pattern, x, re.IGNORECASE) and holmes_io.parse_object(x).get("http.req.id") in keys
-        for x in lines
-    )
+    for line in lines:
+        row = holmes_io.parse_object(line)
+        if not re.search(pattern, line, re.IGNORECASE) or row.get("http.req.id") not in keys:
+            return False
+        if events_only and row.get("message") not in _EVENTS:
+            return False
+    return True
 
 
 def _link(messages, issued, line, extra):
@@ -203,10 +225,10 @@ def _link(messages, issued, line, extra):
     return None
 
 
-def link_group(messages, issued, extra, *, limit=None):
+def link_group(messages, issued, extra, *, limit=None, events_only=False):
     """Report each verified hit and explicitly retain all unmatched line numbers."""
     try:
-        plan = group_preview(messages, issued, limit=limit)
+        plan = group_preview(messages, issued, limit=limit, events_only=events_only)
         if not plan:
             return None
         result = _followup(messages, extra)
@@ -215,8 +237,8 @@ def link_group(messages, issued, extra, *, limit=None):
         later, params, lines, view = result
         if not view or not holmes_io._same_json(plan.params, params):
             return None
-        _, originals, pattern = _selection(messages, issued)
-        if not _matches(lines, pattern, originals):
+        _, originals, _ = _selection(messages, issued)
+        if not _matches(lines, plan.params["filter"], originals, events_only=events_only):
             return None
         pairs = _pairs(view, issued, originals, later, lines)
         return {

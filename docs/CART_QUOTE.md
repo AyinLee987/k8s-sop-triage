@@ -506,3 +506,25 @@ python -B -m experiments.business.cart_mix --source <本地固定前端目录> -
 ~~~powershell
 python -B -m experiments.business.cart_capture --source <本地固定前端目录> --holmes <本地固定工具源码目录> --repeats 3 --out cart-capture.json
 ~~~
+
+## 一笔请求写出很多行，会挤掉谁的错误
+
+上一组只改变其他请求的流量。本组[同一请求的额外日志](../experiments/business/cart_verbose.py)保留相同的 19 条前端记录和合成 UUID，依次让三笔目标中的一笔在错误和完成之间多产生 0 至 64 条调试日志。用无关行补齐到 83 行。两种顺序各 195 组。首屏参数、三条完成行和页脚相同。每次在原时间窗内补查一次，明确选用 60 行上限。
+
+| 合查条件 | 三笔全找到 | 找到的目标位置 | 没有配对 | 其中由其他目标多写日志而漏掉 | 总 token |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 只按三个请求标识 | 318/390 | 1,021/1,170 | 149 | 92 | 1,615,376 |
+| 同时限定开始、错误、完成事件 | 390/390 | 1,170/1,170 | 0 | 0 | 641,550 |
+
+顺序排列时从额外 51 行开始出现漏查，交错排列时从 55 行开始。第二种方案每页有 9 行，保留开始事件，用于发现晚于错误的矛盾时刻。按相同本地词表计算参数和工具回复，两者总量相差 60.3%。没有计入其他上下文、缓存和计费。上述位置重复使用相同的三笔请求，数据包含零额外行的重复对照。
+
+~~~python
+plan = cart_focus.group_preview(messages, issued=28, limit=60, events_only=True)
+result = cart_focus.link_group(messages, 28, extra, limit=60, events_only=True)
+~~~
+
+预览仍在本地内存，参数包含私有标识，没有执行。只在确定三类请求标记足以复核时选用该模式。它会略过普通业务日志，无法判断这些日志中是否还有其他线索。只有顶层标识和事件名都符合条件才采信返回页。嵌套字段跟目标碰巧相同、过滤器过长或参数不一致时放弃核实。筛选条件面向本实验固定的 Python 日志工具，不假设其他查询引擎支持相同语法。
+
+~~~powershell
+python -B -m experiments.business.cart_verbose --source <本地固定前端目录> --holmes <本地固定工具源码目录> --tokenizer <本地固定词表文件> --out cart-verbose.json
+~~~
