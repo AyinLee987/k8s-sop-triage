@@ -118,6 +118,25 @@ def _link(source, events, functions, params, advice, next_step, checklist):
     }
 
 
+def _offer(request, reply, mode):
+    """Reconstruct the comparison key from one original pair. This does not authorize a retry."""
+    pair = [{"role": "assistant", "tool_calls": [request]}, reply]
+    offers = tool_coach.advise(pair)
+    if not offers and mode == coach_feedback.ARGUMENT_MODE:
+        offers = tool_coach.advise_query_arguments(pair)
+    (offer,) = offers
+    return offer
+
+
+def _checks(view):
+    checks = {r["call"]: r for r in view["rows"]}
+    if "query_arguments" in view:
+        for item in view["query_arguments"]["rows"]:
+            _require(item["call"] not in checks)
+            checks[item["call"]] = {**item, "code": "query_unquoted"}
+    return checks
+
+
 def _audit(raw, mode):
     _require(isinstance(raw, dict) and not raw.get("record_only") and not holmes_io.problem(raw))
     fields = grading_feedback.verified_assignment(raw)
@@ -151,20 +170,10 @@ def _audit(raw, mode):
         if coach_feedback.marked(replies[cid]):
             clean, tagged = coach_feedback.visible(request, replies[cid], mode=mode)
             _require(tagged)
-            # Reconstruct the offer on the original pair, never from later evidence or checklist actions.
-            pair = [{"role": "assistant", "tool_calls": [request]}, clean]
-            offers = tool_coach.advise(pair)
-            if not offers and mode == coach_feedback.ARGUMENT_MODE:
-                offers = tool_coach.advise_query_arguments(pair)
-            (advice[number],) = offers
+            advice[number] = _offer(request, clean, mode)
     _require(len(advice) == count)
 
-    view = tool_checklist.inspect(raw, query_arguments=mode == coach_feedback.ARGUMENT_MODE)
-    checks = {r["call"]: r for r in view["rows"]}
-    if mode == coach_feedback.ARGUMENT_MODE:
-        for item in view["query_arguments"]["rows"]:
-            _require(item["call"] not in checks)
-            checks[item["call"]] = {**item, "code": "query_unquoted"}
+    checks = _checks(tool_checklist.inspect(raw, query_arguments=mode == coach_feedback.ARGUMENT_MODE))
     uses = Counter()
     for event in events:
         number = event["call"]

@@ -42,18 +42,26 @@ def _classify(fn, code):
 def _rows(raw, check):
     if not check["hints"]:
         return []
+    repeated = {link["call"] for row in check["rows"] for link in row["later"] if link["same_error"]}
+    return compare(raw, check["rows"], repeated)
+
+
+def compare(raw, rows, repeated):
+    """Compare already verified positions. Do not require experimental exposure for a family match."""
+    if not rows:
+        return []
     functions = {
         req["id"]: req["function"]
         for msg in holmes_io.history(raw)
         if msg["role"] == "assistant"
         for req in msg.get("tool_calls") or ()
     }
-    repeated = {link["call"] for row in check["rows"] for link in row["later"] if link["same_error"]}
     families = defaultdict(list)
     result = []
     # Reply order is independent of issue order. The latest eligible observation can never
     # be the current request or a parallel sibling, since visible_from must exceed turn.
-    for row in sorted(check["rows"], key=lambda r: (r["visible_from"], r["turn"], r["call"])):
+    # Ordinary audits retain issue order. Preserve the archived tie-break for older trial reports.
+    for row in sorted(rows, key=lambda r: (r["visible_from"], r["turn"], r.get("issued", r["call"]))):
         call, turn, visible, code = (row[key] for key in ("call", "turn", "visible_from", "code"))
         fn = functions[raw["tool_calls"][call - 1]["tool_call_id"]]
         tool, field, target, args = _classify(fn, code)

@@ -18,14 +18,14 @@ from triage import (
 )
 
 
-def _verified(raw, requests, replies, number, params):
+def _verified(raw, requests, replies, number, params, *, expected="success"):
     call = raw["tool_calls"][number - 1]
     cid = call["tool_call_id"]
     reply = replies[cid]
     result, name = call["result"], call["tool_name"]
     if (
         reply.get("name") != name
-        or result.get("status") != "success"
+        or result.get("status") != expected
         or not isinstance(result.get("params"), dict)
         or not isinstance(result.get("data"), str)
         or not query_arguments.receipt_consistent(call, requests[cid], reply)
