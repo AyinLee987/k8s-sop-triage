@@ -29,6 +29,7 @@ class Budget:
     tool_calls: int = 0
     model_calls: int = 0
     duplicate_calls: int = 0
+    model_retry_calls: int = 0
 
     def remaining(self) -> float:
         return self.total_seconds - (time.monotonic() - self.started)
@@ -46,11 +47,16 @@ class Budget:
         self.tool_calls += 1
         return timeout
 
-    def charge_model(self) -> float:
+    def check_model_limit(self) -> None:
         if self.model_calls >= self.max_model_calls:
             raise BudgetExceeded("max_model_calls")
+
+    def charge_model(self, *, retry: bool = False) -> float:
+        self.check_model_limit()
         timeout = self.call_timeout()
         self.model_calls += 1
+        if retry:
+            self.model_retry_calls += 1
         return timeout
 
     def note_duplicate(self) -> None:
@@ -60,7 +66,7 @@ class Budget:
             raise BudgetExceeded("no_progress_repeated_calls")
         self.duplicate_calls += 1
 
-    def child(self, max_tool_calls: int, max_model_calls: int) -> "Budget":
+    def child(self, max_tool_calls: int, max_model_calls: int) -> Budget:
         """Lend the remaining allowance to a sequential phase, until absorb()."""
         return Budget(
             started=self.started,
@@ -71,9 +77,10 @@ class Budget:
             max_duplicate_calls=max(0, self.max_duplicate_calls - self.duplicate_calls),
         )
 
-    def absorb(self, child: "Budget") -> None:
+    def absorb(self, child: Budget) -> None:
         self.tool_calls += child.tool_calls
         self.model_calls += child.model_calls
+        self.model_retry_calls += child.model_retry_calls
         self.duplicate_calls += child.duplicate_calls
 
     def snapshot(self) -> dict:
@@ -81,5 +88,6 @@ class Budget:
             "wall_seconds": round(time.monotonic() - self.started, 3),
             "tool_calls": self.tool_calls,
             "model_calls": self.model_calls,
+            "model_retry_calls": self.model_retry_calls,
             "duplicate_calls": self.duplicate_calls,
         }

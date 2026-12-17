@@ -1,6 +1,6 @@
 """OpenAI-compatible chat client (DeepSeek by default), stdlib only.
 
-Every call is charged to the run budget and gets min(per_call_timeout, remaining) as its HTTP timeout.
+Every outgoing chat attempt, including each explicit retry, consumes one model call.
 Token usage is accumulated so cost can be reported per run.
 """
 from __future__ import annotations
@@ -90,18 +90,22 @@ class LLMClient:
                 with urllib.request.urlopen(req, timeout=timeout) as resp:
                     return json.loads(resp.read().decode())
             except urllib.error.HTTPError as exc:
+                exc.close()
                 retryable = exc.code in (429, 500, 502, 503, 504)
                 if not retryable or attempt >= self.max_retries:
                     raise BudgetExceeded(f"model_http_{exc.code}") from exc
             except (urllib.error.URLError, TimeoutError) as exc:
                 if attempt >= self.max_retries:
                     raise BudgetExceeded("model_unreachable_or_timeout") from exc
+            # Refuse before backoff when no attempt is available. Only charge
+            # once we are about to send and the deadline still permits it.
+            budget.check_model_limit()
             attempt += 1
             pause = min(2 ** attempt, 8)
             if budget.remaining() <= pause + 1:
                 raise BudgetExceeded("deadline_during_model_retry")
             time.sleep(pause)
-            timeout = budget.call_timeout()
+            timeout = budget.charge_model(retry=True)
 
 
 class FakeLLM:
