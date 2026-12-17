@@ -186,20 +186,41 @@ def cpu_millis(value) -> float | None:
         return None
 
 
+def _service_check(svc: dict, name: str) -> tuple[list[str], list[str]]:
+    """Compare only fields belonging to the requested Service. Gaps are not deviations."""
+    if name not in SERVICE_BASELINE:
+        return [], []
+    label = f"service/{name}"
+    if (not isinstance(svc, dict) or "error" in svc or svc.get("truncated")
+            or svc.get("name") != name):
+        return [], [f"{label} 缺少可核实的对象回包"]
+    selector, target = SERVICE_BASELINE[name]
+    issues, gaps = [], []
+    actual = svc.get("selector")
+    if not isinstance(actual, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in actual.items()):
+        gaps.append(f"{label} 缺少可核实的 selector")
+    elif actual != selector:
+        issues.append(f"{label} selector={actual}（基线 {selector}）")
+    ports = svc.get("ports")
+    value = (ports[0].get("targetPort") if isinstance(ports, list) and len(ports) == 1
+             and isinstance(ports[0], dict) else None)
+    if not ((type(value) is int and 1 <= value <= 65535) or (isinstance(value, str) and value.strip())):
+        gaps.append(f"{label} 缺少唯一可核实的 targetPort")
+    elif str(value) not in (target, "6379" if name == "redis" else "8000"):
+        issues.append(f"{label} targetPort={value}（基线 {target}）")
+    ready = svc.get("ready_endpoints")
+    if ("endpoints_error" in svc or not isinstance(ready, list)
+            or not all(isinstance(v, str) and v.strip() for v in ready)):
+        gaps.append(f"{label} 缺少可核实的就绪端点列表")
+    elif not ready:
+        issues.append(f"{label} ready_endpoints=[]")
+    return issues, gaps
+
+
 def service_issues(svc: dict, name: str) -> list[str]:
     """Service selector / targetPort against the baseline in 00-index.md."""
-    if not svc or "error" in svc or name not in SERVICE_BASELINE:
-        return []
-    selector, target = SERVICE_BASELINE[name]
-    issues = []
-    if svc.get("selector") != selector:
-        issues.append(f"service/{name} selector={svc.get('selector')}（基线 {selector}）")
-    targets = [p.get("targetPort") for p in svc.get("ports", [])]
-    if targets and str(targets[0]) not in (target, "6379" if name == "redis" else "8000"):
-        issues.append(f"service/{name} targetPort={targets[0]}（基线 {target}）")
-    if "ready_endpoints" in svc and not svc["ready_endpoints"]:
-        issues.append(f"service/{name} ready_endpoints=[]")
-    return issues
+    return _service_check(svc, name)[0]
 
 
 def workload_spec_facts(workload: dict, conf: str | None = None) -> dict:
@@ -259,11 +280,15 @@ def baseline_checks(tools, overview: dict) -> dict:
     r = _parallel(jobs)
     conf = ((r["redis_config"] or {}).get("data") or {}).get("redis.conf")
     worker_cmd = workload_spec_facts(r["worker"]).get("command")
+    api_issues, api_gaps = _service_check(r["service_api"], "api")
+    redis_issues, redis_gaps = _service_check(r["service_redis"], DEPENDENCY)
+    gaps = api_gaps + redis_gaps
     return {
         "app_config_diff": app_config_diff(r["app_config"]) if "error" not in r["app_config"] else r["app_config"],
         "worker_command": worker_cmd,
         "worker_command_differs": bool(worker_cmd) and worker_cmd != WORKER_COMMAND,
-        "service_issues": service_issues(r["service_api"], "api") + service_issues(r["service_redis"], DEPENDENCY),
+        "service_issues": api_issues + redis_issues,
+        **({"service_unknowns": gaps} if gaps else {}),
         "redis_spec": workload_spec_facts(r["redis"], conf),
         "pod_created": {"api": pod_times(overview, "api"), "worker": pod_times(overview, "worker")},
     }
@@ -286,8 +311,10 @@ def follow_dependency(tools, overview: dict | None = None) -> dict:
     out["config_diff"] = redis_conf_diff(conf) if conf else None
     redis_ready = any(p.get("ready") for p in out["pods"])
     # empty endpoints only point at the Service when redis itself is ready (30-redis step 3)
-    out["service_issues"] = [i for i in service_issues(out["service"], DEPENDENCY)
-                             if redis_ready or not i.endswith("ready_endpoints=[]")]
+    issues, gaps = _service_check(out["service"], DEPENDENCY)
+    if gaps:
+        out["service_unknowns"] = gaps
+    out["service_issues"] = [i for i in issues if redis_ready or not i.endswith("ready_endpoints=[]")]
     out["spec"] = workload_spec_facts(w if "error" not in w else {}, conf)
     messages = [e.get("message", "") for e in (out["events"] or {}).get("events", [])]
     out["probe_auth_failures"] = [m for m in messages if "probe failed" in m.lower() and AUTH_FAIL.search(m)][:3]

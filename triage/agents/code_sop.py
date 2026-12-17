@@ -85,21 +85,30 @@ class CodeSopAgent(Agent):
             return self._maybe_free(diag, symptom, namespace, tools, "处理耗时异常但无法归类")
 
         trace.add(type="sop_step", name="baseline_checks")
+        baseline = sop_steps.baseline_checks(tools, overview)
         summary = {
             "工作负载": overview.get("workloads"),
             "Pod": [{k: p.get(k) for k in ("name", "phase", "ready", "restarts", "created")} for p in overview.get("pods", [])],
             "日志": "各工作负载最近 60 行日志没有错误或重试记录",
             "各工作负载最近日志（末尾几行）": {ref: r.get("lines", [])[-4:] for ref, r in app["logs"].items()},
-            "与基线的对照（01-pod-common 第 4 步）": sop_steps.baseline_checks(tools, overview),
+            "与基线的对照（01-pod-common 第 4 步）": baseline,
         }
         decision = self._judge_json(symptom, namespace, summary, DECISION_INSTRUCTION, tools, label="J3_decide")
-        if "status" in decision and "decision" not in decision:  # the baseline comparison already located it
-            return self._maybe_free(Diagnosis.from_any(decision), symptom, namespace, tools, "基线对照后仍无法确定")
+        if "status" in decision and "decision" not in decision:
+            diagnosis = Diagnosis.from_any(decision)
+            if diagnosis.status != "no_fault_found" or not baseline.get("service_unknowns"):
+                return self._maybe_free(diagnosis, symptom, namespace, tools, "基线对照后仍无法确定")
         if decision.get("decision") == "investigate":
             trace.add(type="sop_step", name="free_investigation", reason=str(decision.get("reason", ""))[:200])
             return self._free(symptom, namespace, tools,
                               f"程序已完成 SOP 第 1、2、4 步，结果：{short(summary, 1500)}\n"
                               f"没有匹配的 SOP 分支。判断理由：{decision.get('reason', '')}\n请自行排查（只读）。")
+        if baseline.get("service_unknowns"):
+            return AgentResult(Diagnosis("undetermined", "other", "Service 基线核对不完整",
+                                         unknowns=baseline["service_unknowns"]))
+        if decision.get("decision") != "no_fault":
+            return AgentResult(Diagnosis("undetermined", "other", "缺少明确的基线判断",
+                                         unknowns=["未收到可核实的诊断或继续排查决定"]))
         checked = [f"{w['kind']}/{w['name']} {w.get('ready')}/{w.get('desired')}" for w in overview.get("workloads", [])]
         return AgentResult(Diagnosis("no_fault_found", "no_fault", "按 SOP 检查未发现故障", None,
                                      ["工作负载就绪情况：" + "; ".join(checked), "各工作负载最近日志无错误"], []))

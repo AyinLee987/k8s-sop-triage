@@ -295,6 +295,14 @@ class ReadOnlyTools:
         svc, err = self._run_json(["get", "service", name], ns, timeout)
         if err:
             return err
+        meta = svc.get("metadata") if isinstance(svc, dict) else None
+        if (not isinstance(meta, dict) or meta.get("name") != name or meta.get("namespace", ns) != ns
+                or svc.get("kind") != "Service" or svc.get("apiVersion", "v1") != "v1"
+                or not isinstance(svc.get("spec"), dict)):
+            return {"error": "bad_output", "message": "Service response does not match the requested object"}
+        ports = svc["spec"].get("ports", [])
+        if not isinstance(ports, list) or not all(isinstance(port, dict) for port in ports):
+            return {"error": "bad_output", "message": "Invalid Service port list"}
         out = summarize_service(svc)
         slices, err = self._run_json(["get", "endpointslices", "-l", f"kubernetes.io/service-name={name}"], ns, timeout)
         if err:

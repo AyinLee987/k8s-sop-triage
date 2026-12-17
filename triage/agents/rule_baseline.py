@@ -89,6 +89,8 @@ class RuleBaselineAgent(Agent):
                              {"kind": "ConfigMap", "name": "app-config", "namespace": namespace},
                              [f"app-config {key}: {change}", f"last_updated={b['app_config_diff'].get('last_updated')}",
                               f"pods={b['pod_created']}"[:300]])
+        if b.get("service_unknowns"):
+            return Diagnosis("undetermined", "other", "Service 基线核对不完整", unknowns=b["service_unknowns"])
         return None
 
     # ---- dependency errors: 10-api / 20-worker, then 30-redis ----
@@ -105,8 +107,8 @@ class RuleBaselineAgent(Agent):
                              client, [lines[-1][:300], *password])
         dep = sop_steps.follow_dependency(tools, overview)
         return self._decide_dependency(dep, lines, namespace) or Diagnosis(
-            "undetermined", "other", f"{kind}/{name} 报依赖错误，但客户端配置和 Redis 都没找到明确原因", client,
-            [lines[-1][:300]], ["依赖错误的根因未确定"])
+            "undetermined", "other", f"{kind}/{name} 报依赖错误，现有证据无法定位根因", client,
+            [lines[-1][:300]], ["依赖错误的根因未确定", *dep.get("service_unknowns", [])])
 
     def _decide_dependency(self, dep: dict, client_lines: list[str], namespace: str) -> Diagnosis | None:
         """30-redis.md steps 1-8, in order."""
