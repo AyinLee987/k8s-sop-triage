@@ -213,7 +213,8 @@ def _local_review(
         from triage import incident_overview
 
         page = incident_overview.markdown(
-            raw, trace, draft, notes, ticket=folder.name, matrix=matrix, conflict=conflict, tool_note=tool_note
+            raw, trace, draft, notes, ticket=folder.name, matrix=matrix, conflict=conflict, tool_note=tool_note,
+            saved_sample=result is not None and result.get("saved") is True,
         )
         write(folder.parent / "overview.md", page)
     return digest(result) if conflict else None

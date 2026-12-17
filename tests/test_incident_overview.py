@@ -141,3 +141,52 @@ def test_two_incidents_do_not_overwrite_a_shared_page(tmp_path):
 def test_detail_links_are_limited_to_local_ticket_names(ticket):
     with pytest.raises(ValueError):
         incident_overview.markdown({}, {}, None, {}, ticket=ticket)
+
+
+@pytest.mark.parametrize("logs", [False, True])
+def test_original_summary_permits_rebuilding_a_draft_but_is_not_a_new_raw_sample(tmp_path, logs):
+    from test_review_wording_matrix import _matrix_batch
+
+    src, batch, spec, samples = _matrix_batch(tmp_path, logs=logs)
+    text = _page(batch)
+    assert "1 笔来自其他接口" in text and "采集时保存的本地汇总" in text
+    assert "未逐笔重查原始样本" in text and "用同轮样本复验" not in text
+    assert "重建草稿需提供同一份采集汇总目录" in text
+    assert spec.exists() and str(samples) not in text
+    with pytest.raises(ValueError):
+        trajectory_draft.materialize(src, batch, tmp_path / "without")
+    assert not (tmp_path / "without").exists()
+    result = trajectory_draft.materialize(src, batch, tmp_path / "using", sample_dir=samples)
+    assert result["fields"] == 1
+
+
+@pytest.mark.parametrize("omitted", [0, 1, 77, 1999])
+@pytest.mark.parametrize("argument", ["filter", "exclude_filter"])
+def test_separate_filtering_from_page_limits_and_never_publish_the_filter(tmp_path, omitted, argument):
+    raw = record([page(total=2000, omitted=omitted, **{argument: "private-query"})])
+    _, batch, _ = prepare_one(tmp_path, raw)
+    text = _page(batch)
+    expected = 1 + omitted
+    if expected < 2000:
+        assert f"筛选前 2000 行，筛选后 {expected} 行，少了 {2000 - expected} 行" in text
+    else:
+        assert "少了" not in text
+    if omitted:
+        assert f"本页展示 1 行，另省略 {omitted} 行" in text
+    else:
+        assert "筛选结果中的 1 行均已展示" in text and "省略 0 行" not in text
+    assert "不能当作请求数" in text and "private-query" not in text
+
+
+def test_display_limit_is_in_visibility_order_and_repeated_pages_are_marked(tmp_path):
+    args = page(omitted=77, total=104, exclude_filter="null")
+    raw = record([args], [args], [page(total=2000, filter="ok")], [page(omitted=321)])
+    raw["tool_calls"].reverse()
+    _, batch, _ = prepare_one(tmp_path, raw)
+    text = _page(batch).partition("## 用来排除服务")[2]
+    assert text.index("调用 #4") < text.index("调用 #3") < text.index("调用 #2")
+    assert "筛选前 104 行，筛选后 78 行，少了 26 行" in text
+    assert "排除条件为字符串 null" in text and text.count("另省略 77 行") == 1
+    assert "参数、可见行和计数与 #4 相同" in text
+    assert "其余 1 次调用" in text and "省略 321 行" not in text
+    assert "省略 321 行" in (batch / "local/coverage.md").read_text(encoding="utf8")

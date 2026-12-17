@@ -41,17 +41,33 @@ def _coverage(view):
     if not pages:
         return []
     lines = ["## 用来排除服务的日志展示了多少", ""]
-    for call, page in sorted(pages.items())[:3]:
-        shown, total = page["shown"], page["available"]
-        lines.append(
-            f"- 调用 #{call} 的结果从第 {page['visible_from']} 轮可见。"
-            f"本页展示 {shown} 行，省略 {total - shown} 行。"
+    ordered = sorted(pages.items(), key=lambda pair: (pair[1]["visible_from"], pair[0]))
+    for call, page in ordered[:3]:
+        prefix = f"- 调用 #{call} 的结果从第 {page['visible_from']} 轮可见。"
+        if "repeat_of" in page:
+            lines.append(prefix + f"参数、可见行和计数与 #{page['repeat_of']} 相同。")
+            continue
+        before, available = page["before_filtering"], page["available"]
+        if before > available:
+            prefix += f"工具报告筛选前 {before} 行，筛选后 {available} 行，少了 {before - available} 行。"
+        if page.get("literal_exclude"):
+            prefix += "排除条件为字符串 null，可能滤掉含该字样的日志。"
+        shown, omitted = page["shown"], page["omitted"]
+        display = (
+            f"本页展示 {shown} 行，另省略 {omitted} 行。" if omitted else f"筛选结果中的 {shown} 行均已展示。"
         )
-    lines.extend(["", "各页可能重叠，不能相加。[核对筛选条件及各页计数](coverage.md)", ""])
+        lines.append(prefix + display)
+    if len(ordered) > 3:
+        lines.append(f"- 其余 {len(ordered) - 3} 次调用见下方明细。")
+    lines.extend(
+        ["", "各页可能重叠，行数不能相加，也不能当作请求数。[核对筛选条件及各页计数](coverage.md)", ""]
+    )
     return lines
 
 
-def markdown(raw, trace, draft, notes, *, ticket, matrix=None, conflict=False, tool_note=""):
+def markdown(
+    raw, trace, draft, notes, *, ticket, matrix=None, conflict=False, tool_note="", saved_sample=False
+):
     """Build inside the publisher, with the same transient sample as the draft."""
     if type(ticket) is not str or not re.fullmatch(r"[0-9a-f]{32}", ticket):
         raise ValueError("invalid review ticket")
@@ -90,7 +106,14 @@ def markdown(raw, trace, draft, notes, *, ticket, matrix=None, conflict=False, t
         if calls:
             lines += ["### 哪一轮能看到这些依据", "", _when(trace, calls) + "。", ""]
         if any(e.get("basis") == "sample.matrix" for e in draft["edits"]):
-            lines += ["上面的交叉计数已在生成本页时用同轮样本复验。日后重建草稿仍需原始样本。", ""]
+            if saved_sample:
+                lines += [
+                    "交叉计数取自采集时保存的本地汇总。本次只核对报告、可见调用和计数，未逐笔重查原始样本。",
+                    "",
+                ]
+            else:
+                lines += ["上面的交叉计数已在生成本页时用同轮样本复验。", ""]
+            lines += ["日后重建草稿需提供同一份采集汇总目录，不能仅凭本页或复核包内的副本。", ""]
     if notes["coverage"]:
         lines += _coverage(notes["coverage"])
     if notes["series"]:
