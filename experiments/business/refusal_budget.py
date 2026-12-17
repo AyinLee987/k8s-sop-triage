@@ -15,7 +15,7 @@ from triage import holmes_io
 def _case(block, origin, arm, limit, reuse):
     if type(limit) is not int or not 0 <= limit <= 6 or type(reuse) is not bool:
         raise ValueError("invalid comparison budget")
-    read, keys, issues, pages = field._reader(block, origin, arm)
+    read, keys, issues, pages = field._reader(block, origin, arm, verify_wait=True)
     # A new cache per trial, round, and baseline. Only validated HTTP
     # projections qualify. A slot read of the same rows still requires checking.
     cache = {}
@@ -44,9 +44,11 @@ def _case(block, origin, arm, limit, reuse):
     pattern = "unknown"
     if base is not None:
         previous = field.policy.investigate(base, observe, extra=3)
-        verdict = previous["verdict"]
         if not issues and not stats["blocked"]:
-            pattern, _ = options._classify(block, arm, base, keys, pages, Counter())
+            verdict = previous["verdict"]
+            pattern, _ = options._classify(arm, base, keys, pages, Counter())
+    if issues["wrong_exposure"]:
+        stats["wrong_exposure"] = 1
     stats["unavailable"] = int(bool(issues))
     return verdict, pattern, stats
 

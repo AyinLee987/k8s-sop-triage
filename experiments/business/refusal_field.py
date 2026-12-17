@@ -65,7 +65,7 @@ def _valid(rows, slot):
     return True
 
 
-def _reader(block, origin, arm):
+def _reader(block, origin, arm, *, verify_wait=False):
     # Resolve addresses without dereferencing unrequested pages. The G experiment
     # has no independent background release control, even if its observations drift.
     keys = {"baseline": arm, "slot": arm, **owner.controls(_ARMS, arm)}
@@ -73,6 +73,9 @@ def _reader(block, origin, arm):
         keys.update(release_background="H0" + arm[2:], release_and_other="H010")
     issues = Counter()
     received = {}
+
+    def expected_wait(name):
+        return keys["short_other"] != arm and name in ("baseline", "short_refusal", "release_background")
 
     def read(name):
         key = keys.get(name)
@@ -89,6 +92,10 @@ def _reader(block, origin, arm):
             issues["invalid"] += 1
         elif slot:
             return [row["slot_us"] for row in rows[1:]]
+        elif verify_wait and any((row["own_us"] > 0) != expected_wait(name) for row in rows[1:]):
+            # Stop before using this HTTP page to select another comparison.
+            # Only the intervention-aware replays request this check.
+            issues["wrong_exposure"] += 1
         else:
             received[name] = policy.previous._http(rows)
             return received[name]

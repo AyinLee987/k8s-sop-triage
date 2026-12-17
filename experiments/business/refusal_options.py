@@ -21,7 +21,7 @@ _WITHOUT = {"refusal_without_alternative", "background_without_alternative"}
 
 
 def _case(block, origin, arm):
-    read, keys, issues, pages = field._reader(block, origin, arm)
+    read, keys, issues, pages = field._reader(block, origin, arm, verify_wait=True)
     base = read("baseline")
     counts = Counter(
         cases=1,
@@ -36,22 +36,20 @@ def _case(block, origin, arm):
     )
 
     def hold():
+        counts["wrong_exposure"] = int(bool(issues["wrong_exposure"]))
         return "unknown", counts
 
     if base is None:
         return hold()
     previous = field.policy.investigate(base, read, extra=3)
     counts["reads"] = len(previous["reads"])
-    counts["whole"] = int(previous["verdict"] != "inconclusive")
     if issues:
         return hold()
-    return _classify(block, arm, base, keys, pages, counts)
+    counts["whole"] = int(previous["verdict"] != "inconclusive")
+    return _classify(arm, base, keys, pages, counts)
 
 
-def _classify(block, arm, base, keys, pages, counts):
-    def hold():
-        return "unknown", counts
-
+def _classify(arm, base, keys, pages, counts):
     pages = {name: value for name, value in pages.items() if name != "baseline"}
     by_name = refusal_options.inspect(base, pages, independent_wait=True)
     counts["named_patterns"] = int(by_name["pattern"] != "unknown")
@@ -66,10 +64,6 @@ def _classify(block, arm, base, keys, pages, counts):
     known = set()
     for action in ("baseline", *pages):
         key = keys[action]
-        expected_wait = active and action in ("baseline", "short_refusal", "release_background")
-        if any((r["own_us"] > 0) != expected_wait for r in block[key]["rows"][1:]):
-            counts["wrong_exposure"] = 1
-            return hold()
         if key in known:
             counts["repeated"] += 1
         elif action != "baseline":
