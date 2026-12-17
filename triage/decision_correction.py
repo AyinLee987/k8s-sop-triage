@@ -15,6 +15,7 @@ from triage import (
     dispatch_review,
     field_evidence,
     field_recheck,
+    port_recheck,
     query_arguments,
     query_review,
     tool_coach,
@@ -75,6 +76,10 @@ class FieldCorrection(decision_observer.DecisionObserver):
             )
             if note:
                 self.latest["recheck"] = note
+            if self.comparison is not None:
+                refresh = port_recheck.review([*history, wire], issued=self.adopted["issued"])
+                if refresh:
+                    self.latest["port_recheck"] = refresh
 
     def _select(self, history, message, tools):
         super()._select(history, message, tools)

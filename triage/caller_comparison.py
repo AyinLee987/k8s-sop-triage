@@ -20,8 +20,8 @@ from triage import (
 )
 
 
-def _target(request, reply, service):
-    pair = field_evidence._verified(request, reply, "jq")
+def _target(request, reply, service, *, original=None):
+    pair = field_evidence._verified(request, reply, "jq", original=original)
     ((item, facts),) = [row for row in service_projection._comparisons(*pair) if row[0]["service"] == service]
     # Comparing with a reference is separate from comparing two reads. A
     # different but complete Service targetPort is still an observed value.
@@ -36,6 +36,10 @@ def _target(request, reply, service):
 
 def compare(history, *, issued):
     """Compare a selected slice read only with the other request in its completed batch."""
+    return _compare(history, issued=issued)
+
+
+def _compare(history, *, issued, original_slice=None, original_service=None):
     try:
         if type(issued) is not int or issued < 1:
             return None
@@ -46,13 +50,14 @@ def compare(history, *, issued):
         )
         if pos["issued"] != issued or pos["turn"] != other["turn"] or pos["turn"] != turn - 1:
             return None
-        params, data = field_evidence._slices(request, reply)
+        pair = field_evidence._verified(request, reply, "jq", original=original_slice)
+        params, data = field_evidence._validate_slices(*pair)
         if field_evidence._caller_ports(params, data)["state"] != "complete":
             return None
         shape, filtered, key, address, _ = endpoint_overlap._member_plan(params["jq_expr"])
         rows = endpoint_overlap._member_rows(params, data, shape, filtered, key)
         selected = service_targets._group(shape, rows, key, address)[shape.port_service]
-        item, target = _target(peer, result, shape.port_service)
+        item, target = _target(peer, result, shape.port_service, original=original_service)
         counts = endpoint_evidence._count(shape, selected, target)
         same, different = counts["target_ready"], counts["target_other"]
         if not selected or same + different != counts["ready_addressed"]:

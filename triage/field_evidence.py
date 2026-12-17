@@ -18,6 +18,7 @@ from triage import (
     query_arguments,
     query_review,
     table_columns,
+    tool_evidence,
     turn_replay,
 )
 
@@ -35,13 +36,18 @@ def _require(test):
         raise ValueError("unsupported field evidence")
 
 
-def _verified(request, reply, tool):
+def _verified(request, reply, tool, *, original=None):
     _require(query_arguments._plain(request, reply) and query_arguments._unambiguous(request, reply))
     fn = request["function"]
     _require(query_review.TOOLS[fn["name"]] == tool and type(fn["arguments"]) is str)
     params = query_review._object(fn["arguments"])
     state, body = turn_replay.visible_body(params, reply, fn["name"])
     _require(state == "verified")
+    # Check the actual echo first. Only an equivalent later request may
+    # borrow the original query's explicit nulls for layout validation.
+    if original is not None:
+        _require(tool_evidence.parameters_match(fn["name"], original, params))
+        params = original
     data = query_review._object(body)
     _require(query_review._classify(tool, params, data) == "nonempty" and params["namespace"] == "boutique")
     return params, data
