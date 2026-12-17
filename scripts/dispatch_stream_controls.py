@@ -20,7 +20,13 @@ from scripts import cart_stream_dispatch as loop
 from scripts import dispatch_draft_controls as mixed
 from scripts import dispatch_pool_controls as pool
 from scripts import dispatch_stream_case as case
-from triage import decision_correction, dispatch_budget, holmes_io, log_precision
+from triage import (
+    decision_correction,
+    dispatch_budget,
+    field_evidence,
+    holmes_io,
+    log_precision,
+)
 
 _TOPICS = {"retry": "address_field", "log": "quote_log", "follow": "table_fields"}
 _ARMS = ("original", "observe", "fields", "all")
@@ -119,6 +125,34 @@ def _arm(ctx, group, label, reverse, policy, *, decision_guard=False):
     _require(api.counts.backend_calls == int(label == "log" and adopt))
     _require(len(records) == 4 and holmes_io._same_json(before, _inputs(group, label, False)))
     success = _score(group, label, records[label], adopt)
+    if decision_guard and label == "follow":
+        # The fixture identifies an object before either arm is run. Neither
+        # its row position nor a value in another row supplies its identity.
+        target = "frontend" if group[0]["kind"] == "services" else "edge-a"
+        pair = records[label][:2]
+        page = field_evidence.table(*pair)
+        obj = field_evidence.table(*pair, target=target)
+        if adopt:
+            _require(
+                page
+                == {
+                    "scope": "page",
+                    "rows": 2,
+                    "populated": 1 + int(success),
+                    "state": "complete" if success else "partial",
+                }
+            )
+            _require(
+                obj
+                == {
+                    "scope": "object",
+                    "rows": 1,
+                    "populated": int(success),
+                    "state": "complete" if success else "missing",
+                }
+            )
+        else:
+            _require(page == obj == {"state": "unverified"})
     counts = Counter(
         cases=1,
         requests=len(records),

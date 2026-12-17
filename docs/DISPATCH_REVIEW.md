@@ -534,3 +534,18 @@ python3 -B -m scripts.decision_field_controls --source "$HOLMES" --logs-source "
 只观察与逐轮纠错都发出 48 个请求、读取 44 次模拟查询后端，没有读取模拟日志。只观察时未取得任何一项指定证据。字段策略不会给日志参数补引号。每次采纳后在最终回答前核实第 2 轮、第 4 个请求的回包，反向返回也不能串到相邻请求。
 
 结果由预先指定对象和字段的独立检查得出。两张不完整表中，请求均返回两行，另外一行均有值。目标 Service 的应用选择器或目标 EndpointSlice 的服务标签显示为 `<none>`。把非空回包算成完整取证会把 6 次高估为 8 次。缺值本身可以提示继续调查，不能据此判定故障。[测试](../tests/test_decision_mixed_controls.py)覆盖顺序、取错请求、未选用却归功和相邻行干扰。
+
+## 怎样按对象核对修复后的表格
+
+[字段核对](../triage/field_evidence.py)以实际请求和立即返回的可见工具消息为输入，对齐调用编号、工具名、参数回显、查询范围、标题和列路径。仅针对本项目已支持的 Service 端口与 app 选择器、EndpointSlice 服务标签。还须有对象名称列，可选 Service 类型列。不会执行查询。
+
+~~~python
+from triage import field_evidence
+
+page = field_evidence.table(request, reply)
+one = field_evidence.table(request, reply, target="frontend")
+~~~
+
+目标名应来自调用前已知的调查对象。例如修复后两行中只有一个对象有完整的值，整页返回 `{"scope":"page","state":"partial","rows":2,"populated":1}`。指定对象时只计入该对象，未出现为 `absent`，出现但有占位符为 `missing`，已取到这几列的值为 `complete`。后者也不能表明该服务正常。函数不会返回对象名或列值。
+
+只核对非空回包，其他回包由原有工具状态处理。列路径、名称或行宽不可靠，重复对象，文本过滤、标签筛选或无法核对的字段筛选均返回 `unverified`。不会把整页状态当成特定对象的结果。前面的混合实验额外逐项比较整页及预定目标的状态，未修复时删列的输出一律不能通过。[111 项检查](../tests/test_field_evidence.py)覆盖列别名、行列顺序、缺值、重复名称、无效端口及身份冲突。
