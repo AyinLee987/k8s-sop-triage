@@ -70,3 +70,17 @@ Get-Content -Raw -LiteralPath tests/fixtures/service_reader_answers.json | pytho
 ~~~powershell
 Get-Content -Raw -LiteralPath tests/fixtures/service_mixed_answers.json | python -I -B -S tests/service_mixed_reader.py --score
 ~~~
+
+## 第三轮预先固定的设计
+
+[两轮交互题册](../tests/service_action_reader.py)让两名独立 Codex 读者先选下一步，再读到自己选择的模拟回包。两份材料的 12 个服务、顺序、清单、调用和报错均相同。V 额外收到当前 `tool_coach.describe` 实际生成的提示，H 没有提示。只收首份提交，先保存两份选择，再发回各自的模拟回包，不提供正误反馈。同一读者可看到自己题册内的其他题，可能复用策略。每组一位读者，提示效果与个体差别不能分开估计。
+
+三种首轮失败各四题。都对地址字符串错误地访问了 `.ip`。第二种也误把端口放到成员层，第三种没有读取就绪字段。各有一题由 Service 本身即可判定差异，共三题。另九题要核实就绪成员、一致或不一致的端口、相反证据或不完整记录。每题可以结束、重读 Service、看日志或自行写一个同范围的 EndpointSlice 投影。静态模拟器只从固定合成对象提取有限字段，不执行提交的表达式。不支持的输入单独统计，不能视为真实工具报错。模拟读数不含网络、翻页与时间变化。
+
+主要指标为九题中能取齐判断依据的题数，以及最终结论和依据同时正确且符合完整配置的题数。端口比较需要在同一个成员上保留地址、就绪状态，另有本切片的端口名、协议和端口号。全部缺少明确就绪成员时，只需完整的成员信息。额外记录三题可避免的读取、回包正文 UTF-8 字节、重复地址错误和工具草稿可单独补救的题数。草稿仅作旁路测量，读者看不到草稿替换后的结果。调用号 1 为原 Service，2 为原错误，3 为可选的后续调用。引用原 Service，只在有可用切片证据时补上 3。沿用第一轮的分类和引用评分。上述读者实验和[固定行为的单元测试](../tests/test_service_action_reader.py)分开统计。
+
+~~~powershell
+python -I -B -S tests/service_action_reader.py --out <首轮新目录>
+Get-Content -Raw <两份选择.json> | python -I -B -S tests/service_action_reader.py --follow --out <次轮新目录>
+Get-Content -Raw <选择和结论.json> | python -I -B -S tests/service_action_reader.py --score
+~~~
