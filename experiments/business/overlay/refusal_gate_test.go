@@ -96,7 +96,7 @@ func TestRefusalGateWaves(t *testing.T) {
 			for _, line := range bytes.Split(bytes.TrimSpace(timings.Bytes()), []byte("\n")) {
 				var row gateObservation
 				var fields map[string]any
-				if json.Unmarshal(line, &row) != nil || json.Unmarshal(line, &fields) != nil || len(fields) != 6 ||
+				if json.Unmarshal(line, &row) != nil || json.Unmarshal(line, &fields) != nil || len(fields) != 7 || row.Mode != mode ||
 					observed[row.Role] || row.Cohort != sampleCohort || row.Barrier < 0 ||
 					row.Slot < 0 || row.Own < 0 || row.Total < row.Slot || row.Total < row.Own {
 					t.Fatal("invalid timing record")
@@ -143,6 +143,8 @@ func TestRefusalGateBypass(t *testing.T) {
 		{"H112", 0, []string{user}},
 		{"X110", 0, []string{user}},
 		{"G112", 0, []string{user}},
+		{"H111+999", 0, []string{user}},
+		{"G111+120", time.Minute, []string{user}},
 		{"G110", 0, nil},
 		{"G110", 0, []string{gateUser("c001")}},
 		{"G110", 0, []string{user + "0"}},
@@ -218,5 +220,40 @@ func TestRefusalGateAborts(t *testing.T) {
 	_, err := invokeGate(ctx, f, &calls)
 	if status.Code(err) != codes.DeadlineExceeded || calls != 0 || timings.Len() != 0 || gate.wave != nil {
 		t.Fatal("missing participants escaped the barrier or left a live wave")
+	}
+}
+
+func TestExtraDelayOnlyFollowsOneSuccessfulRequest(t *testing.T) {
+	for _, tc := range []struct {
+		mode string
+		min  time.Duration
+	}{{"G000+0", 0}, {"G000+120", 120 * time.Millisecond}, {"H000+240", 240 * time.Millisecond}} {
+		if !gateMode.MatchString(tc.mode) {
+			t.Fatal("invalid mode")
+		}
+		var g refusalCoordinator
+		var w *refusalWave
+		for _, role := range []string{"a001", "b001", "b002", "b003"} {
+			var err error
+			w, err = g.join(tc.mode, role, sampleCohort)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, role := range []string{"a001", "b001", "b002", "b003"} {
+			row := gateObservation{Role: role}
+			started := time.Now()
+			if err := w.wait(context.Background(), started, &row); err != nil {
+				t.Fatal(err)
+			}
+			elapsed := time.Since(started)
+			if row.Own != 0 || row.Slot > 80000 || len(w.slot) != 0 {
+				t.Fatal("unexpected hold during independent work")
+			}
+			if role == "b003" && elapsed < tc.min || (role != "b003" || tc.min == 0) && elapsed > 80*time.Millisecond {
+				t.Fatal("misplaced extra delay")
+			}
+			g.leave(w, true)
+		}
 	}
 }

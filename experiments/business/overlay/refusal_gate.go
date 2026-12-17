@@ -26,12 +26,13 @@ const (
 
 var (
 	gateSession = regexp.MustCompile("^b05e0001-(a001|b00[123])-[0-9a-f]{4}-[0-9a-f]{4}-([0-9a-f]{12})$")
-	gateMode    = regexp.MustCompile("^[GH][01]{3}$")
+	gateMode    = regexp.MustCompile(`^[GH][01]{3}(\+(0|120|240))?$`)
 	gateFailed  = status.Error(codes.FailedPrecondition, "invalid or interrupted synthetic cohort")
 	gate        refusalCoordinator
 )
 
 type gateObservation struct {
+	Mode    string `json:"mode"`
 	Role    string `json:"role"`
 	Cohort  string `json:"cohort"`
 	Barrier int64  `json:"barrier_us"`
@@ -189,6 +190,30 @@ func (w *refusalWave) wait(ctx context.Context, arrived time.Time, row *gateObse
 	if refused && w.mode[0] == 'G' && w.mode[1] == '1' {
 		<-w.slot
 	}
+	// A fixed, independent straggler persists even after both original
+	// waits clear. No slot is held during this additional work.
+	if row.Role == "b003" && len(w.mode) > 4 {
+		var extra time.Duration
+		switch w.mode[4:] {
+		case "+0":
+			return nil
+		case "+120":
+			extra = 120 * time.Millisecond
+		case "+240":
+			extra = 240 * time.Millisecond
+		default:
+			return gateFailed
+		}
+		timer := time.NewTimer(extra)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return status.FromContextError(ctx.Err()).Err()
+		case <-w.failed:
+			return gateFailed
+		case <-timer.C:
+		}
+	}
 	return nil
 }
 
@@ -239,7 +264,7 @@ func (f *fixtures) refusalGate(ctx context.Context, req any, info *grpc.UnarySer
 		return nil, gateFailed
 	}
 	arrived := time.Now()
-	row := gateObservation{Role: parts[1], Cohort: parts[2]}
+	row := gateObservation{Role: parts[1], Cohort: parts[2], Mode: mode}
 	w, err := gate.join(mode, row.Role, row.Cohort)
 	if err != nil {
 		return nil, err

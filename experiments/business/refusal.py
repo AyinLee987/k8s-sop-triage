@@ -26,6 +26,7 @@ OWNER_ARMS = tuple("H" + arm[1:] for arm in ARMS)
 GATE = ("barrier_us", "slot_us", "own_us", "total_us")
 LATE, EARLY = 180, 80
 REFUSAL = "paymentservice.Charge"
+FIELD = {"uniform": 0, "gray": 120, "slow": 240}
 
 
 def install(root):
@@ -152,11 +153,17 @@ def _rpc(records, users, active):
             raise ValueError("unexpected charge, clear or contents for this order")
 
 
-def _gate(rows, cohort, observations):
+def _gate(rows, cohort, observations, mode):
     if (
         len(rows) != len(ROLES)
         or {r.get("role") for r in rows} != set(ROLES)
-        or any(set(r) != {"role", "cohort", *GATE} or r["cohort"] != cohort for r in rows)
+        or any(
+            set(r) != {"role", "cohort", "mode", *GATE}
+            or r["cohort"] != cohort
+            or r["mode"] != mode
+            or any(type(r[key]) is not int or r[key] < 0 for key in GATE)
+            for r in rows
+        )
     ):
         raise ValueError("unmatched payment measurements")
     by_role = {r["role"]: r for r in rows}
@@ -194,10 +201,13 @@ def _prepare(port, events, sessions, used):
     return users
 
 
-def wave(root, port, pool, used, arm, *, expired=False, owners=False):
+def wave(root, port, pool, used, arm, *, expired=False, owners=False, field=None):
     """Exactly one wave of four orders, across four new sessions."""
     if type(owners) is not bool or arm not in (*ARMS, None) and not (owners and arm in OWNER_ARMS):
         raise ValueError("invalid condition")
+    if field is not None and (not owners or field not in FIELD):
+        raise ValueError("invalid field condition")
+    mode = arm if not field else f"{arm}+{FIELD[field]}"
     cohort = secrets.token_hex(6)
     sessions = {role: f"b05e0001-{role}-4abc-8def-{cohort}" for role in ROLES}
     front, events, gate, control = (
@@ -210,7 +220,7 @@ def wave(root, port, pool, used, arm, *, expired=False, owners=False):
     active = bool(arm and not expired)
     if arm:
         with control.open("x", encoding="ascii") as stream:
-            stream.write(f"{arm} {int(time.time()) - (61 if expired else 0)}")
+            stream.write(f"{mode} {int(time.time()) - (61 if expired else 0)}")
     try:
         jobs = [
             pool.submit(_rejected if active and role == ROLES[0] else cart_race._post, port, sid)
@@ -230,8 +240,9 @@ def wave(root, port, pool, used, arm, *, expired=False, owners=False):
         if _size(gate) != k:
             raise ValueError("inactive control affected an order")
         return observations
-    rows = _gate(post_order._rows(gate, k), cohort, observations)
-    validate(arm, rows, owners=owners)
+    rows = _gate(post_order._rows(gate, k), cohort, observations, mode)
+    if field is None:
+        validate(arm, rows, owners=owners)
     return rows
 
 
@@ -280,12 +291,17 @@ def validate(arm, rows, *, owners=False):
             raise ValueError("timing or intervention outside the experiment bands")
 
 
-def verify(source, repeats, *, owners=False):
+def verify(source, repeats, *, owners=False, field=None):
+    if field is not None:
+        if owners is not False or type(field) is not str or field not in FIELD:
+            raise ValueError("choose one field profile or calibrated owners")
+        owners = True
     if type(owners) is not bool or type(repeats) is not int or not 1 <= repeats <= 25:
         raise ValueError("choose 1 to 25 replicates per setting")
     conditions = (*ARMS, *OWNER_ARMS) if owners else ARMS
     expiration_checks = ("G111", "H111") if owners else ("G111",)
     trials, used = [], set()
+    batch = secrets.token_hex(8) if field else None
     with TemporaryDirectory(prefix="boutique-refusal-") as folder:
         root = Path(folder).resolve() / "tmp"
         upstream.copy_sources(root, source)
@@ -296,21 +312,31 @@ def verify(source, repeats, *, owners=False):
             if host != "127.0.0.1":
                 raise ValueError("expected a disposable loopback endpoint")
             wave(root, port, pool, used, None)
-            for _ in range(repeats):
+            for iteration in range(repeats):
                 order = list(conditions)
                 secrets.SystemRandom().shuffle(order)
-                run = {arm: wave(root, port, pool, used, arm, owners=owners) for arm in order}
+                run = {}
+                for arm in order:
+                    rows = wave(root, port, pool, used, arm, owners=owners, field=field)
+                    if field:
+                        # Keep the origin on the page. No session IDs or request IDs leave the lab.
+                        run[arm] = {"source": f"{batch}/{field}/{iteration}/{arm}", "rows": rows}
+                    else:
+                        run[arm] = rows
                 restored = wave(root, port, pool, used, None)
-                if any(r["http_ms"] > EARLY for r in restored):
+                if not field and any(r["http_ms"] > EARLY for r in restored):
                     raise ValueError("recovery too slow")
                 trials.append({arm: run[arm] for arm in conditions})
             for mode in expiration_checks:
-                expired = wave(root, port, pool, used, mode, expired=True, owners=owners)
-                if any(r["http_ms"] > EARLY for r in expired):
+                expired = wave(root, port, pool, used, mode, expired=True, owners=owners, field=field)
+                if not field and any(r["http_ms"] > EARLY for r in expired):
                     raise ValueError("expired control too slow")
     if len(used) != 4 * (1 + len(expiration_checks) + (len(conditions) + 1) * repeats):
         raise ValueError("unexpected number of synthetic orders")
-    return {"version": 2 if owners else 1, "revision": upstream.REVISION, "orders": len(used), "trials": trials}
+    result = {"revision": upstream.REVISION, "orders": len(used), "trials": trials}
+    if field:
+        return {"version": 3, "batch": batch, "profile": field, **result}
+    return {"version": 2 if owners else 1, **result}
 
 
 def main(argv=None):
@@ -318,11 +344,13 @@ def main(argv=None):
     parser.add_argument("--source", type=Path, required=True, help="local root of the pinned checkout")
     parser.add_argument("--repeats", type=int, default=4)
     parser.add_argument("--out", type=Path, required=True, help="new directory, created after all checks pass")
-    parser.add_argument("--owners", action="store_true", help="include independent background permit holders")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--field", choices=FIELD, help="score all timings; optionally delay one successful order")
+    mode.add_argument("--owners", action="store_true", help="include independent background permit holders")
     args = parser.parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         parser.error("use a new output directory")
-    data = verify(args.source, args.repeats, owners=args.owners)
+    data = verify(args.source, args.repeats, owners=args.owners, field=args.field)
     args.out.mkdir(parents=True)
     with (args.out / "trials.json").open("x", encoding="utf8", newline="\n") as stream:
         json.dump(data, stream, allow_nan=False, indent=2)

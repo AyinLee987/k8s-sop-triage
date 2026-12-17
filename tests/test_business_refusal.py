@@ -5,7 +5,8 @@ import json
 
 import pytest
 
-from experiments.business import refusal as lab, refusal_analysis as report
+from experiments.business import refusal as lab
+from experiments.business import refusal_analysis as report
 
 
 def sample(arm):
@@ -16,14 +17,14 @@ def sample(arm):
         own = 240_000 if i and b else 0
         total = max(slot, own) if i else 240_000 * r
         result.append(
-            dict(
-                barrier_us=1000,
-                own_us=own,
-                total_us=total,
-                slot_us=slot,
-                status=200 if i else 500,
-                http_ms=total // 1000 + 6,
-            )
+            {
+                "barrier_us": 1000,
+                "own_us": own,
+                "total_us": total,
+                "slot_us": slot,
+                "status": 200 if i else 500,
+                "http_ms": total // 1000 + 6,
+            }
         )
     return result
 
@@ -74,7 +75,9 @@ def test_masked_and_independent_have_the_same_first_comparison_but_only_one_need
         first = report.investigate(base, lookup, budget=1)
         assert first[0]["effect"] == "still_slow" and first[0]["verdict"] == "inconclusive"
         history = report.investigate(base, lookup)
-        assert history[:-1] == report.investigate(base, lambda k: None if k == "slot" else lookup(k))
+        assert history[:-1] == report.investigate(
+            base, lambda k, lookup=lookup: None if k == "slot" else lookup(k)
+        )
         for limit in range(5):
             assert report.investigate(base, lookup, budget=limit) == history[:limit]
         histories[arm] = history
@@ -182,15 +185,21 @@ def test_refusal_requires_same_checkout_identity_phase_and_status():
 def test_timing_join_is_by_cohort_and_role_even_if_rows_arrive_out_of_order():
     observations = lab._frontend(*frontend(), True)
     records = [
-        {"role": role, "cohort": "trial", **{k: row[k] for k in lab.GATE}}
+        {"role": role, "cohort": "trial", "mode": "G111", **{k: row[k] for k in lab.GATE}}
         for role, row in zip(lab.ROLES, sample("G111"), strict=True)
     ][::-1]
-    assert lab._gate(records, "trial", observations) == sample("G111")
-    for field, value in [("role", records[2]["role"]), ("cohort", "other"), ("extra", "hidden")]:
+    assert lab._gate(records, "trial", observations, "G111") == sample("G111")
+    for field, value in [
+        ("mode", "H111"),
+        ("slot_us", False),
+        ("role", records[2]["role"]),
+        ("cohort", "other"),
+        ("extra", "hidden"),
+    ]:
         bad = copy.deepcopy(records)
         bad[0][field] = value
         with pytest.raises(ValueError):
-            lab._gate(bad, "trial", observations)
+            lab._gate(bad, "trial", observations, "G111")
 
 
 def test_simulated_payment_and_confirmation_align_with_cart_state():
