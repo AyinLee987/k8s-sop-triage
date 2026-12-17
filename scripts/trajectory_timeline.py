@@ -43,7 +43,10 @@ def _coach(raw, row):
         event = row["replay"]["events"][item["call"] - 1]
         if any(event[k] != item[k] for k in ("call", "turn", "visible_from")):
             raise ValueError("advice coordinates unavailable")
-        row["coach"].append({key: item[key] for key in fields})
+        display = {key: item[key] for key in fields}
+        if item.get("local_only"):
+            display["advice"] = "仅本地复查。旧版未下发此提示。" + display["advice"]
+        row["coach"].append(display)
         if item["same_request"]:
             row["coach_matches"][str(item["call"])] = item["same_request"]
     if any(item["code"] == "columns" for item in row["coach"]):

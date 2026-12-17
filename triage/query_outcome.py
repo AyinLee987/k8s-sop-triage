@@ -61,16 +61,15 @@ def assess(request, reply, client, *, issued, turn, reason):
     if state != "verified":
         raise ValueError("cannot bind visible query")
     data = query_review._object(text)
-    if kind == "jq" and not query_review._valid_query(kind, params):
+    if kind == "jq":
         if not query_arguments.receipt_consistent(client, request, reply):
-            raise ValueError("cannot bind compact receipt")
-        params = query_review.service_scope_params(params, data)
+            raise ValueError("cannot bind jq receipt")
+        if not query_review._valid_query(kind, params):
+            params = query_review.service_scope_params(params, data)
     category = query_review._classify(kind, params, data)
     if category in ("unknown", "other_stderr", "kind"):
         return "unverified"
     if reason == "jq_fallback":
-        if not query_arguments.receipt_consistent(client, request, reply):
-            raise ValueError("cannot bind fallback receipt")
         if category == "jq_syntax" and jq_fallback.confirmed(params["jq_expr"], data["stderr"]):
             return "exact"
     elif reason == "address_index":

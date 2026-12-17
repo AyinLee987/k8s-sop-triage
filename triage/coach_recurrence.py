@@ -35,7 +35,9 @@ def _classify(fn, code):
         return kind, None, None, original
     else:
         field, params = query_review._FIELD[kind], original
-    target = tuple(params[k] for k in ("namespace", "kind", "field_selector", "label_selector"))
+    # Verified compact jq responses have an explicit null for each
+    # omitted selector in their scope. Keep original keys for exactness.
+    target = (params["namespace"], params["kind"], params.get("field_selector"), params.get("label_selector"))
     return kind, field, target, original if original is not None else text
 
 

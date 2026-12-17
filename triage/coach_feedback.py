@@ -166,7 +166,8 @@ def bound(request, reply, client):
         name = fn["name"]
         result = client["result"]
         if (
-            request["id"] != client["tool_call_id"]
+            not query_arguments.one_text_channel(client, request, reply)
+            or request["id"] != client["tool_call_id"]
             or request["id"] != reply["tool_call_id"]
             or client["tool_name"] != name
             or client.get("name", name) != name
@@ -178,8 +179,6 @@ def bound(request, reply, client):
             or reply.get("name", name) != name
             or reply.get("role") != "tool"
             or any(e.get("images") not in (None, []) for e in (client, result, reply))
-            or client.get("data") not in (None, "")
-            or reply.get("data") not in (None, "")
         ):
             return False
         if name == _LOG:
@@ -254,6 +253,8 @@ def _request(worker, *, mode=MODE):
     """Snapshot only immutable call identity and the actual wire arguments."""
     try:
         cid, fn = worker.id, worker.function
+        if any(getattr(part, key, None) not in (None, "") for part in (worker, fn) for key in ("data", "content")):
+            return None
         name, args = fn.name, fn.arguments
         if (
             not isinstance(cid, str)

@@ -143,6 +143,13 @@ def _single_receipt(call):
     )
 
 
+def one_text_channel(call, request, reply):
+    """Allow client result.data and visible reply.content, with no competing text."""
+    return all(e.get("content") in (None, "") for e in (request, request["function"], call, call["result"])) and all(
+        e.get("data") in (None, "") for e in (call, reply, request, request["function"])
+    )
+
+
 def receipt_consistent(call, request, reply):
     """Bind identities and require one text channel. The caller must still check params, status and body."""
     cid = request["id"]
@@ -152,6 +159,7 @@ def receipt_consistent(call, request, reply):
         and call["tool_name"] == name
         and _unambiguous(request, reply)
         and _single_receipt(call)
+        and one_text_channel(call, request, reply)
         and not {"params", "arguments", "result"}.intersection(request)
         and not {"arguments", "function"}.intersection(reply)
         and all(
@@ -162,7 +170,6 @@ def receipt_consistent(call, request, reply):
             for entry in (call, call["result"], reply)
         )
         and all(e.get("images") in (None, []) for e in (request, request["function"]))
-        and all(e.get("data") in (None, "") for e in (call, reply, request, request["function"]))
     )
 
 
@@ -203,7 +210,8 @@ def empty_receipt(request, reply, call):
         name, cid = request["function"]["name"], request["id"]
         result = call["result"]
         return (
-            call["tool_name"] == name
+            one_text_channel(call, request, reply)
+            and call["tool_name"] == name
             and call["tool_call_id"] == cid
             and call.get("name", name) == name
             and call.get("role", "tool") == "tool"

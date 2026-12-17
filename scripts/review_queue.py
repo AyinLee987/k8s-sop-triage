@@ -47,18 +47,11 @@ def _entry(group, *, syntax=None, hints=(), report="invalid", tools="unavailable
 
 def _local_service_hint(request, reply, row):
     """Verify a local-only jq warning. Never infer delivery of a legacy feedback annotation."""
-    fn = request["function"]
-    if fn["name"] != "kubernetes_jq_query" or row["code"] not in ("jq_index", "jq_iterate", "jq_syntax"):
-        return False
-    params = query_review._object(fn["arguments"])
-    if not params or {"label_selector", "field_selector"} <= params.keys():
-        return False
-    pair = [{"role": "assistant", "tool_calls": [request]}, reply]
-    items = tool_coach.advise(pair)
+    item = tool_coach.local_service_offer(request, reply)
     return (
-        len(items) == 1
-        and all(items[0].summary[k] == row[k] for k in ("code", "action"))
-        and tool_coach.describe(items[0]) == row["advice"]
+        item is not None
+        and all(item.summary[k] == row[k] for k in ("code", "action"))
+        and tool_coach.describe(item) == row["advice"]
     )
 
 

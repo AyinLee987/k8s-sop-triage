@@ -109,10 +109,13 @@ def _inspect(raw):
             arrivals[cid]
             == {"issued": issued[cid], "turn": event["turn"], "visible_from": event["visible_from"]}
         )
-        if coach_feedback.hint(request, reply, mode=mode) and coach_feedback.supports_hint(
-            request, reply, call, mode=mode
-        ):
+        if not coach_feedback.supports_hint(request, reply, call, mode=mode):
+            continue
+        if coach_feedback.hint(request, reply, mode=mode):
             advice[n] = coach_followup._offer(request, reply, mode)
+        elif offer := tool_coach.local_service_offer(request, reply):
+            # This is an ordinary, confirmed response. No historical hint was sent.
+            advice[n] = offer
     uses = Counter()
     rows = []
     for event in events:

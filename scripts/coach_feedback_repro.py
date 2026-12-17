@@ -35,7 +35,7 @@ def audit(raw, result_type, *, render=None, mode=feedback.MODE):
     """The stored outcome can block export but cannot supply advice."""
     _require(mode in feedback.MODES)
     with_arguments = mode == feedback.ARGUMENT_MODE
-    reference = tool_coach_replay.review(raw, query_arguments=with_arguments)
+    reference = tool_coach_replay.review(raw, query_arguments=with_arguments, feedback_only=True)
     messages = holmes_io.history(raw)
     expected = {item["call"]: item for item in reference["rows"]}
     if with_arguments:

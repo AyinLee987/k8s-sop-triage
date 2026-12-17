@@ -207,6 +207,13 @@ def _read(event, call, request, message, *, mode=None, service_evidence=False, p
     reply = message["content"]
     result = call["result"]
     saved = result.get("data")
+    # Classify only the single body visible to the caller. This must also
+    # hold for explicit null selectors, which need no scope restoration.
+    if service_evidence and kind == "jq":
+        from triage import query_arguments
+
+        if not query_arguments.one_text_channel(call, request, message):
+            return row, None
     if not isinstance(result.get("params"), dict) or not isinstance(saved, str):
         return row, None
     if params is None and (result["params"] or not reply.startswith("tool_call_metadata=")):
@@ -230,8 +237,6 @@ def _read(event, call, request, message, *, mode=None, service_evidence=False, p
     if service_evidence and kind == "jq" and reply.startswith(tool_evidence._ECHO):
         restored = service_scope_params(params, data)
         if restored is not params:
-            from triage import query_arguments
-
             if (
                 message.get("name") != name
                 or saved.replace("\r\n", "\n") != visible

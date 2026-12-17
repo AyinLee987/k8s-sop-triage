@@ -38,7 +38,7 @@ def _require(condition):
 
 def screen(raw, *, matched_budgets=False):
     """Freeze both decision streams without a filename, grade or blind key."""
-    audit = tool_coach_replay.review(raw, query_arguments=True)
+    audit = tool_coach_replay.review(raw, query_arguments=True, feedback_only=True)
     extra = audit["query_arguments"]
     rows = audit["rows"] + extra["rows"]
     _require(len({r["issued"] for r in rows}) == len(rows))

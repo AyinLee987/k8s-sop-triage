@@ -185,6 +185,29 @@ def advise(messages, *, replay_mode=None, service_evidence=True) -> tuple[Advice
     return tuple(suggestions)
 
 
+def _compact_service(name, params):
+    """Only apply this distinction to independently verified jq diagnostics."""
+    return (
+        name == "kubernetes_jq_query"
+        and isinstance(params, dict)
+        and isinstance(params.get("kind"), str)
+        and params["kind"].lower() in ("services", "endpointslices")
+        and not {"label_selector", "field_selector"} <= params.keys()
+    )
+
+
+def local_service_offer(request, reply):
+    """A compact, locally checked diagnostic never establishes exposure to a legacy hint."""
+    fn = request["function"]
+    if not _compact_service(fn["name"], query_review._object(fn["arguments"])):
+        return None
+    pair = [{"role": "assistant", "tool_calls": [request]}, reply]
+    items = advise(pair)
+    if len(items) != 1 or items[0].summary["code"] not in ("jq_index", "jq_iterate", "jq_syntax"):
+        return None
+    return items[0]
+
+
 def _issued_matches(messages, name, params):
     """Count requests, even pending or failed ones. A match cannot certify success."""
     matches = []

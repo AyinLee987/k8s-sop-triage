@@ -139,7 +139,7 @@ def _filters(raw, frozen, requests, result):
                 "advice": tool_coach.describe(item),
             }
         )
-    baseline = result["rows"] + result["query_arguments"]["rows"]
+    baseline = [r for r in result["rows"] if not r.get("local_only")] + result["query_arguments"]["rows"]
     earlier = min((r["visible_from"] for r in baseline), default=None)
     first = min((r["visible_from"] for r in rows), default=None)
     return {
@@ -152,7 +152,8 @@ def _filters(raw, frozen, requests, result):
     }
 
 
-def _review(raw, *, query_arguments=False, table_filters=False):
+def _review(raw, *, query_arguments=False, table_filters=False, feedback_only=False):
+    _require(type(feedback_only) is bool)
     messages = holmes_io.history(raw)
     _require(messages and not messages[-1].get("tool_calls"))
     turns, frozen = _freeze(messages)
@@ -171,12 +172,19 @@ def _review(raw, *, query_arguments=False, table_filters=False):
     _require(reference and reference["state"] in ("ready", "tool_only"))
     saved = raw.get("tool_calls", [])
     requests = _requests(messages, saved)
-    hits = {hit["call"]: hit for hit in reference["hits"]}
+    # The two historical serializers never emitted a hint for omitted
+    # jq selectors. Exclude those local checks from both sides of a replay.
+    local = {n for n, _, name, args in requests if tool_coach._compact_service(name, args)}
+    hits = {
+        hit["call"]: hit for hit in reference["hits"] if not (feedback_only and hit["call"] in local)
+    }
     rows = []
     for item in sorted(frozen, key=lambda a: a.summary["issued"]):
         info = item.summary
         call, sent, name, _ = requests[info["issued"] - 1]
         _require(sent == info["turn"] and sent < info["visible_from"] <= turns)
+        if call in local and feedback_only:
+            continue
         hit = hits.get(call, {})
         agrees = all(hit.get(k) == info[k] for k in ("code", "turn", "visible_from"))
         if agrees:
@@ -198,6 +206,8 @@ def _review(raw, *, query_arguments=False, table_filters=False):
                 "advice": tool_coach.describe(item),
             }
         )
+        if call in local:
+            rows[-1]["local_only"] = True
     _require(len({r["issued"] for r in rows}) == len(rows))
     # Simulate the positional join only to measure the resulting misalignment.
     result = {
@@ -212,15 +222,17 @@ def _review(raw, *, query_arguments=False, table_filters=False):
     }
 
     if query_arguments:
-        result["query_arguments"] = _arguments(raw, arguments, requests, turns, rows)
+        v1 = [r for r in rows if not r.get("local_only")]
+        result["query_arguments"] = _arguments(raw, arguments, requests, turns, v1)
     if table_filters:
         result["table_filters"] = _filters(raw, filters, requests, result)
     return result
 
 
-def review(raw, *, query_arguments=False, table_filters=False):
+def review(raw, *, query_arguments=False, table_filters=False, feedback_only=False):
+    """Exclude local-only checks for comparisons against the two pinned serializers."""
     try:
-        return _review(raw, query_arguments=query_arguments, table_filters=table_filters)
+        return _review(raw, query_arguments=query_arguments, table_filters=table_filters, feedback_only=feedback_only)
     except (ValueError, TypeError, IndexError, AttributeError, KeyError, RecursionError, OverflowError):
         raise ValueError("invalid investigation") from None
 
