@@ -44,7 +44,7 @@ def _requests(kind, omit, repaired):
     return [mixed.addresses._assistant(row) for row in (early, late)]
 
 
-def _refused(row, reply, client):
+def _refused(row, reply, client, *, label="late"):
     name = row["function"]["name"]
     params = holmes_io.parse_object(row["function"]["arguments"])
     result = client["result"]
@@ -52,7 +52,7 @@ def _refused(row, reply, client):
     return (
         not issue
         and body == log_retry.REPEAT_TEXT + ":\n\n"
-        and row["id"] == reply["tool_call_id"] == client["tool_call_id"] == "late"
+        and row["id"] == reply["tool_call_id"] == client["tool_call_id"] == label
         and name == reply["name"] == client["tool_name"]
         and all(tool_evidence.agrees_with_error(e, log_retry.REPEAT_TEXT) for e in (reply, client, result))
         and result["status"] == "error"
