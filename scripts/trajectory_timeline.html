@@ -473,6 +473,7 @@ function serviceProjection(row,e){
       if(earlier?.visible_from!==prior.visible_from || !earlier.cart_reply?.caller) continue;
       shown.add(prior.call);
       const link=node("button","查看此前的 "+prior.rpc.split(".")[1]+" 报错 · #"+prior.call,"jump");
+      /*CALLER_NOTE*/
       link.onclick=()=>followResult(e,earlier);
       block.append(link);
     }

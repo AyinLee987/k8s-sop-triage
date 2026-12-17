@@ -47,7 +47,9 @@ def audit(raw, *, review_fields=False):
         if result:
             services.append((item, {r["service"]: r for r in result["items"]}))
             item.update(service_projection.evidence(result))
-            service_projection.link_callers(item, events, row["turn"])
+            service_projection.link_callers(
+                item, events, row["turn"], messages=holmes_io.evidence_history(raw), calls=raw["tool_calls"]
+            )
         observations.append(item)
     for item, rows in services:
         service_projection.link_conflicts(item, rows, item["visible_from"], services)

@@ -210,8 +210,42 @@ def evidence(view):
     }
 
 
-def link_callers(page, events, turn):
-    """Associate only *already seen* caller errors on the same logical service."""
+def _live_callers(messages, calls, turn):
+    """Check cross-page conflicts strictly before the Service request.
+
+    The request index uses issuance order. The projection uses archive slots.
+    Only call IDs connect the two coordinate systems, never archived results.
+    """
+    from triage import cart_request_review
+
+    issued = []
+    decision = 0
+    for cutoff, message in enumerate(messages):
+        if message["role"] == "assistant":
+            decision += 1
+            if decision == turn:
+                break
+            issued.extend(req["id"] for req in message.get("tool_calls") or ())
+    else:
+        return {}
+    index = cart_request_review.review(messages[:cutoff])
+    if not index:
+        return {}
+    slots = {entry["tool_call_id"]: i for i, entry in enumerate(calls, 1)}
+    live = {}
+    for request in index["requests"]:
+        for ref in request["references"]:
+            if "rpc" not in ref:
+                continue
+            call = slots[issued[ref["issued"] - 1]]
+            key = (call, ref["visible_from"], ref["rpc"], ref["code"])
+            live.setdefault(key, []).append((ref["error_line"], ref["completion_line"]))
+    return live
+
+
+def link_callers(page, events, turn, *, messages, calls):
+    """Use a same-page witness still supported when the query was issued."""
+    live = None
     for row in page["differences"]:
         earlier = []
         for event in events:
@@ -219,14 +253,23 @@ def link_callers(page, events, turn):
                 continue
             for group in event["cart_reply"]["groups"]:
                 if group["state"] == "caller" and group["rpc"].split(".")[0] == row["service"]:
-                    earlier.append(
-                        {
-                            "call": event["call"],
-                            "visible_from": event["visible_from"],
-                            "rpc": group["rpc"],
-                            "code": group["code"],
-                        }
-                    )
+                    if live is None:
+                        live = _live_callers(messages, calls, turn)
+                    key = (event["call"], event["visible_from"], group["rpc"], group["code"])
+                    if not (pairs := live.get(key)):
+                        continue
+                    prior = {
+                        "call": event["call"],
+                        "visible_from": event["visible_from"],
+                        "rpc": group["rpc"],
+                        "code": group["code"],
+                    }
+                    # Never rewrite the original page or silently reuse its
+                    # first example if a different request is now the witness.
+                    if (group["error_line"], group["completion_line"]) not in pairs:
+                        error, done = min(pairs, key=lambda pair: pair[1])
+                        prior.update(error_line=error, completion_line=done)
+                    earlier.append(prior)
         row["prior_cart_calls"] = earlier
 
 

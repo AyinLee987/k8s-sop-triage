@@ -222,7 +222,7 @@ def _events(raw, trace):
             service_projection.link_conflicts(event["service_reply"], items, event["visible_from"], services)
         for event in events:
             if page := event.get("service_reply"):
-                service_projection.link_callers(page, events, event["turn"])
+                service_projection.link_callers(page, events, event["turn"], messages=messages, calls=calls)
             if overlap := event.get("overlap_reply"):
                 endpoint_overlap.link_selectors(overlap, event, services)
         endpoint_evidence.annotate(

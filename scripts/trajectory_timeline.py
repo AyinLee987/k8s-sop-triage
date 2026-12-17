@@ -153,6 +153,20 @@ def render(data):
         for event in row.get("replay", {}).get("events", ())
         for key in ("service_reply", "overlap_reply")
     )
+    example = ""
+    if data.get("queries") and any(
+        "error_line" in prior
+        for row in data["runs"]
+        for event in row["replay"].get("events", ())
+        for item in event.get("service_reply", {}).get("differences", ())
+        for prior in item["prior_cart_calls"]
+    ):
+        example = """      if(prior.error_line){
+        block.append(node("p", "原页示例与后来的记录冲突。发起查询时仍能核对 #"+prior.call+
+          " 第 "+prior.error_line+"、"+prior.completion_line+" 行的 "+prior.rpc+" 报错。"));
+        link.textContent="回看当时的原页 · #"+prior.call;
+      }
+"""
     selectors, show, skip = "", "", ""
     if conflicts:
         selectors = TEMPLATE.with_name("timeline_selectors.js").read_text(encoding="utf-8")
@@ -162,7 +176,7 @@ def render(data):
         ("/*COACH_SCRIPT*/\n", script), ("  /*COACH_DRAW*/\n", draw),
         ("/*SELECTOR_SCRIPT*/\n", selectors),
         ("  /*SELECTOR_SERVICE*/\n", show), ("  /*SELECTOR_OVERLAP*/\n", show),
-        ("      /*SELECTOR_LINK*/\n", skip),
+        ("      /*SELECTOR_LINK*/\n", skip), ("      /*CALLER_NOTE*/\n", example),
     ):
         if page.count(slot) != 1:
             raise ValueError("invalid timeline template")
