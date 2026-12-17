@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from triage import reported_series, reviewer, wording
+from triage import incident_payment, reported_series, reviewer, wording
 
 
 def _when(trace, calls):
@@ -93,6 +93,8 @@ def markdown(raw, trace, draft, notes, *, ticket, matrix=None, conflict=False):
         lines += _coverage(notes["coverage"])
     if notes["series"]:
         lines += [reported_series.markdown(notes["series"]).rstrip(), ""]
+    if payment := incident_payment.inspect(raw, trace):
+        lines += [incident_payment.markdown(payment).rstrip(), ""]
     lines += _checks(trace)
     lines += ["原报告未改动。本页只供本地核对，不会发送请求或执行修复。", ""]
     return "\n".join(lines)
