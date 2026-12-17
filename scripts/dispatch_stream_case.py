@@ -125,7 +125,7 @@ class _Envelope(cache.Profile):
         else:
             _require(event.event == "count")
 
-    def verify(self, terminal):
+    def verify(self, terminal, verify_receipt):
         _require(terminal["messages"] is self.history and self.emissions == 5 and len(self.inputs) == 3)
         _require(terminal["num_llm_calls"] == 3 and terminal["content"] == "done")
         _require(terminal["tool_calls"] == self.completed)
@@ -138,14 +138,16 @@ class _Envelope(cache.Profile):
         for reply, call in zip(self.replies, self.completed, strict=True):
             label = call["tool_call_id"]
             (row,) = [r for r in issued if r["id"] == label]
-            if label != "log":
+            if verify_receipt is not None:
+                _require(verify_receipt(row, reply, call))
+            elif label != "log":
                 _require(mixed.coach_feedback.bound(row, reply, call))
             results[label] = (row, reply, call)
         _require(len(results) == len(self.schedule))
         return results
 
 
-def run(program, count, policy, api, backend, batches, expected, *, reverse):
+def run(program, count, policy, api, backend, batches, expected, *, reverse, verify_receipt=None):
     scenario = _Envelope(count, policy)
     scenario.prepare(batches, expected, reverse)
     env = loop._load(program, type(api.structured_type(status="success").status))
@@ -176,4 +178,4 @@ def run(program, count, policy, api, backend, batches, expected, *, reverse):
             else:
                 scenario.record(event)
     _require(end is not None)
-    return scenario, scenario.verify(end)
+    return scenario, scenario.verify(end, verify_receipt)
