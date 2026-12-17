@@ -30,6 +30,10 @@ def _digest(messages):
 def _plain(node, allowed):
     # A provider may carry metadata outside the wire dump, including on a
     # sibling. Never transfer unknown state to an edited call with a new body.
+    # Provider fields can be declared on a class without appearing in a dump.
+    for key in ("signature", "thought_signature", "provider_specific_fields"):
+        if key not in allowed and getattr(node, key, None) is not None:
+            return False
     sources = (
         vars(node),
         node.model_extra or {},

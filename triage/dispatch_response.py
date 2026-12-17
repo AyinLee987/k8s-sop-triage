@@ -121,6 +121,21 @@ def prepare_cart(history, response, *, target_only: bool = False) -> ResponseDra
     return _prepared(history, response, draft)
 
 
+def prepare_deployment(history, response, *, jq_version) -> ResponseDraft:
+    """Private deployment syntax preview, limited to a known old build and a single call."""
+    from triage import cart_stream, deployment_fallback
+
+    try:
+        if not cart_stream._eligible(response):
+            return ResponseDraft("invalid")
+        result = _prepared(history, response, lambda m: deployment_fallback.prepare(m, jq_version=jq_version))
+        if result.state == "ready" and not cart_stream._eligible(result.message):
+            return ResponseDraft("invalid")
+        return result
+    except Exception:  # noqa: BLE001 - trusted client serializers can fail with private input
+        return ResponseDraft("invalid")
+
+
 def _prepared(history, response, planner):
     try:
         _require(isinstance(history, (list, tuple)))

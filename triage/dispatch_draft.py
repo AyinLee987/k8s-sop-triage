@@ -65,6 +65,7 @@ def _rewrite(fn, item):
     else:
         name, key = {
             "endpoint": ("kubernetes_jq_query", "jq_expr"),
+            "deployment_fallback": ("kubernetes_jq_query", "jq_expr"),
             "table_columns": ("kubernetes_tabular_query", "columns"),
         }[category]
         _require(fn["name"] == name)
