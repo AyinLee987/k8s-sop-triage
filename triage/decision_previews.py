@@ -9,6 +9,7 @@ from __future__ import annotations
 from triage import (
     decision_format,
     decision_review,
+    decision_scope,
     decision_text,
     diagnosis_readings,
     dispatch_budget,
@@ -93,12 +94,18 @@ def inspect(messages, *, prompt=None, scope="fields"):
                 proposed = _tool(prefix, note)
                 if scope == "all" or _isolated(proposed):
                     tool = proposed
+        # Per-turn notices are deliberately quiet between the first request
+        # and the answer. A standalone checklist must still show an unresolved
+        # complaint. Recheck against all messages in case it was withdrawn.
+        issue = note.get("monitor_check")
+        if turns > 1 and note["state"] == "tools":
+            issue = decision_scope.monitor_check(messages[:-1])
         return {
             "version": 1,
             "scope": scope,
             "turns": turns,
             "last": note["state"],
-            **({"monitor_check": note["monitor_check"]} if "monitor_check" in note else {}),
+            **({"monitor_check": issue} if issue else {}),
             "tool": tool,
             "answer": answer,
             "wording_hint_only": bool(note.get("symptom_check") and answer is None),
