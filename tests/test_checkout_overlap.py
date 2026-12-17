@@ -67,7 +67,7 @@ def test_logical_position_matters_even_if_two_conversions_share_the_order_trace(
         "extra",
         "type",
         "foreign",
-        "crossed",
+        "dropped",
         "clock",
     ],
 )
@@ -92,8 +92,8 @@ def test_refuse_partial_reordered_or_inconsistent_batches(forward, change):
         data["aliases"][0] = True
     if change == "foreign":
         data["aliases"][-1] = 21
-    if change == "crossed":
-        data["aliases"][-1], data["aliases"][-2] = data["aliases"][-2], data["aliases"][-1]
+    if change == "dropped":
+        data["aliases"][-1] = data["aliases"][-2]
     if change == "clock":
         data["aliases"][2] = data["aliases"][4]
     with pytest.raises(ValueError):
@@ -148,7 +148,7 @@ def test_missing_span_in_one_shared_branch_does_not_backfill_from_another(index)
     assert trial._by_order(row["aliases"], owners) == want
 
 
-@pytest.mark.parametrize("issue", ["zero", "wrong", "bool", "extra", "truncated", "reordered", "merged"])
+@pytest.mark.parametrize("issue", ["zero", "wrong", "bool", "extra", "truncated", "duplicated", "merged"])
 def test_invalid_parent_evidence_cannot_validate_a_complete_measurement(issue):
     rows = _lineage(True)
     keys = rows[1]["orders"]
@@ -162,8 +162,8 @@ def test_invalid_parent_evidence_cannot_validate_a_complete_measurement(issue):
         keys.append(1)
     if issue == "truncated":
         keys.pop()
-    if issue == "reordered":
-        keys[-2], keys[-1] = keys[-1], keys[-2]
+    if issue == "duplicated":
+        keys[-2] = keys[-1]
     if issue == "merged":
         keys[:] = [1] * len(keys)
     with pytest.raises(ValueError):
@@ -178,3 +178,37 @@ def test_trace_disagreement_and_parent_collision_block_only_involved_branches():
     assert trial._by_order(aliases, owners) == [None, 5, 8, 11, 14]
     owners[7] = 4
     assert trial._by_order(aliases, owners) == [None, 5, None, None, 14]
+
+
+def test_permuted_payment_projection_is_scored_not_discarded():
+    rows = _lineage(True)
+    keys = rows[1]["orders"]
+    keys[-2], keys[-1] = keys[-1], keys[-2]
+    table = trial._check(rows, True, lineage=True)["shared"]
+    assert table["ancestor_wrong"] == 2 and table["ancestor_correct"] == 598
+    assert table["ancestor_complete"] == 119 and table["ancestor_unresolved"] == 0
+
+
+def test_mislinked_charge_traces_reach_the_actual_score():
+    rows = _lineage(True)
+    keys = rows[0]["aliases"]
+    keys[-2], keys[-1] = keys[-1], keys[-2]
+    table = trial._check(rows, True, lineage=True)["independent"]
+    assert table["trace_wrong"] == 2 and table["trace_correct"] == 598
+    assert table["ancestor_unresolved"] == 2 and table["ancestor_correct"] == 598
+    assert table["ancestor_wrong"] == 0
+
+
+def test_swaps_in_one_shared_trace_cannot_be_rejected_by_trace_equality():
+    rows = _lineage(True)
+    results = trial._exchange(rows)
+    for family, table in results.items():
+        assert table["panels"] == 1200 and table["orders"] == 6000 and table["correct"] == 3600
+        assert (table["wrong"], table["unresolved"]) == ((2400, 0) if family == "shared" else (0, 2400))
+    assert rows == _lineage(True)
+
+
+def test_mutually_exclusive_probe_modes(tmp_path, capsys):
+    with pytest.raises(SystemExit) as error:
+        trial.main(["--source", str(tmp_path), "--lineage", "--exchange"])
+    assert error.value.code == 2 and not capsys.readouterr().out

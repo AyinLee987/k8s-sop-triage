@@ -200,9 +200,11 @@ func overlapTrial(t *testing.T, svc *checkoutService, active *atomic.Pointer[ove
 		}
 		events = append(events, aliases[id])
 	}
-	for i, k := range order {
-		if b.events[3*k+1] != roots[k] || b.events[3*width+i] != roots[k] {
-			t.Fatal("quote or payment left the order trace")
+	// Verify the quote anchors before payment. Keep the payment order out
+	// of validation so a wrong payment link remains observable at scoring.
+	for i := range width {
+		if b.events[3*i+1] != roots[i] {
+			t.Fatal("quote left the order trace")
 		}
 	}
 	result := overlapResult{Shared: shared, Release: order, Aliases: events}

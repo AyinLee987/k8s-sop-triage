@@ -6,7 +6,7 @@ import argparse
 import json
 import subprocess
 from collections import Counter, defaultdict
-from itertools import permutations
+from itertools import combinations, permutations
 from pathlib import Path
 
 from triage.holmes_io import _same_json
@@ -87,7 +87,7 @@ def _check(rows, forward, *, lineage=False):
         _require(row["shared"] is shared and _same_json(row["release"], truth))
         quote = aliases[1 : 3 * _WIDTH : 3]
         _require(len(set(quote)) == (1 if shared else _WIDTH))
-        _require(aliases[3 * _WIDTH :] == [quote[i] for i in truth])
+        _require(Counter(aliases[3 * _WIDTH :]) == Counter(quote))
         conversions = [a for m, a in zip(_EVENTS, aliases, strict=True) if m == "convert"]
         if forward:
             _require(conversions == [a for a in quote for _ in range(2)])
@@ -99,7 +99,9 @@ def _check(rows, forward, *, lineage=False):
             expected_owners = []
             for k in range(1, _WIDTH + 1):
                 expected_owners.extend([k, k, k] if forward else [0, k, 0])
-            _require(owners == expected_owners + [i + 1 for i in truth])
+            _require(owners[: 3 * _WIDTH] == expected_owners)
+            payments = owners[3 * _WIDTH :]
+            _require(sorted(payments) == list(range(1, _WIDTH + 1)))
             if forward:
                 # Same complete capture. Suppress each parent reference in turn;
                 # a missing parent must never be inferred from the schedule.
@@ -107,8 +109,13 @@ def _check(rows, forward, *, lineage=False):
                     obscured = owners.copy()
                     obscured[index] = 0
                     seen = _by_order(aliases, obscured)
-                    _require(seen == [None if k + 1 == owner else 3 * k + 2 for k in truth])
-                    group.update(missing_parent_controls=1, held=1, retained=_WIDTH - 1)
+                    prior = candidates["ancestor"]
+                    _require(seen == [None if k == owner else p for k, p in zip(payments, prior, strict=True)])
+                    group.update(
+                        missing_parent_controls=1,
+                        held=sum(x is None and y is not None for x, y in zip(seen, prior, strict=True)),
+                        retained=sum(x is not None for x in seen),
+                    )
         expected = [3 * i + 2 for i in truth]
         for policy, proposed in candidates.items():
             _require(len(proposed) == _WIDTH)
@@ -118,6 +125,35 @@ def _check(rows, forward, *, lineage=False):
                 group[policy + "_wrong"] += int(seen is not None and seen != want)
                 group[policy + "_unresolved"] += int(seen is None)
     return {key: dict(values) for key, values in groups.items()}
+
+
+def _exchange(rows):
+    """Perturb only the last five projected parent references after the real capture."""
+    original = _check(rows, True, lineage=True)
+    metrics = {"independent": Counter(), "shared": Counter()}
+    for i, j in combinations(range(3 * _WIDTH, 4 * _WIDTH), 2):
+        varied = []
+        for row in rows:
+            projection = row["orders"].copy()
+            projection[i], projection[j] = projection[j], projection[i]
+            varied.append({**row, "orders": projection})
+        for family, results in _check(varied, True, lineage=True).items():
+            for key, value in results.items():
+                if key.startswith(("first_", "last_", "trace_")):
+                    _require(value == original[family][key])
+            metrics[family].update(
+                panels=results["panels"],
+                orders=results["orders"],
+                correct=results["ancestor_correct"],
+                wrong=results["ancestor_wrong"],
+                unresolved=results["ancestor_unresolved"],
+            )
+    return {k: dict(v) for k, v in metrics.items()}
+
+
+def exchanges(source):
+    rows = context._run(source, True, "TestCheckoutLineage")
+    return {"revision": context.upstream.REVISION, "synthetic_swaps": True, "groups": _exchange(rows)}
 
 
 def run(source, *, lineage=False):
@@ -134,10 +170,14 @@ def run(source, *, lineage=False):
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--source", type=Path, required=True)
-    cli.add_argument("--lineage", action="store_true", help="compare the checkout parent span of each RPC")
+    modes = cli.add_mutually_exclusive_group()
+    modes.add_argument("--lineage", action="store_true", help="compare the checkout parent span of each RPC")
+    modes.add_argument(
+        "--exchange", action="store_true", help="score swapped payment ancestry on a fixed capture"
+    )
     args = cli.parse_args(argv)
     try:
-        result = run(args.source, lineage=args.lineage)
+        result = exchanges(args.source) if args.exchange else run(args.source, lineage=args.lineage)
     except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired):
         cli.exit(2, "Could not verify checkout overlap. Check source hashes, Go and the offline cache.\n")
     print(json.dumps(result, sort_keys=True, indent=2))
