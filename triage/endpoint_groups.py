@@ -124,3 +124,72 @@ def inspect(raw):
         return {"state": report["state"], "groups": _groups(raw, report["rows"])}
     except _INVALID:
         return {"state": "abstain", "groups": []}
+
+
+_FIELDS = {"addresses": "地址", "ports": "端口"}
+_TIMING = {
+    "prior": "之前已看到",
+    "together": "同轮看到",
+    "in_flight": "之前已发出，之后才看到",
+    "later": "之后才发出",
+}
+
+
+def _numbers(numbers):
+    return "、".join(f"#{n}" for n in numbers)
+
+
+def _names(fields):
+    return "和".join(_FIELDS[f] for f in fields)
+
+
+def _next(group):
+    if group["first_full"]:
+        return f"先看 {_numbers(group['first_full'])}，单份回包里有{_names(group['targets'])}。"
+    if not group["pages"]:
+        return f"未核实到{_names(group['targets'])}，先确认还需查哪些对象。"
+    missing = [k for k in group["targets"] if all(k in page["missing"] for page in group["pages"])]
+    if missing:
+        return f"仍缺{_names(missing)}，核对时要保留同一切片的对应关系。"
+    return "各页分别有部分字段，仍需在同一份回包核对，不能拼接。"
+
+
+def markdown(view):
+    """Only render verified, typed coordinates and fixed field names."""
+    if view["state"] != "ready" or not view["groups"]:
+        return ""
+    lines = [
+        "## 按目标核对 EndpointSlice 查询",
+        "",
+        "先看同一页是否有所需字段，再核对目标对象和时间。旧回包不能证明当前状态，字段齐全也不能证明流量到达。",
+        "",
+    ]
+    for group in view["groups"]:
+        errors = group["errors"]
+        calls = _numbers(e["call"] for e in errors)
+        lines.append(f"- **{calls}**　核对{_names(group['targets'])}。{_next(group)}")
+        lines.append(
+            "  - "
+            + "，".join(
+                f"#{e['call']} 第 {e['turn']} 轮发出、第 {e['visible_from']} 轮见到报错" for e in errors
+            )
+            + "。"
+        )
+        for page in group["pages"]:
+            relation = []
+            for kind, text in _TIMING.items():
+                linked = [entry["error"] for entry in page["timing"] if entry["relation"] == kind]
+                if linked:
+                    relation.append(
+                        f"与 {_numbers(linked)} 的报错{text}"
+                        if kind == "together"
+                        else f"在 {_numbers(linked)} 的报错{text}"
+                    )
+            missing = "，缺" + _names(page["missing"]) if page["missing"] else ""
+            ready = "ready 别名不能证明已筛选就绪端点。" if page["ready_label"] else ""
+            lines.append(
+                f"  - 回包 #{page['call']} 第 {page['turn']} 轮发出、第 {page['visible_from']} 轮可见。"
+                + "。".join(relation)
+                + f"。有{_names(page['fields'])}{missing}。{ready}"
+            )
+    return "\n".join(lines) + "\n"

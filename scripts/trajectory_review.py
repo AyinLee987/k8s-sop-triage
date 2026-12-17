@@ -51,6 +51,7 @@ _NOTE_HEADERS = {
     "log_guide": ("按原调用和行号回看日志", "仅定位已留存的正文。每份记录单独编号，首屏为模拟阅读范围。"),
     "log_handoff": ("日志交接与展示范围","每行是一份本地调查。点记录名查看各次查询，不把不同页的日志相加。"),
     "frontend_clock": ("同页请求区间", "仅列举有完整首尾的下单与首页，未改写报告、评分或复核队列。"),
+    "endpoint_groups": ("按目标核对 EndpointSlice 查询", "同一调查内合并筛选范围、目标字段和可用回包相同的错误。"),
     "table_literals": ("表格参数中的字符串 null", "分开核对字段、标签和文本条件。空表单列，不算作首错。"),
     "tool_checks": ("工具错误与补查清单", "每份回包按调查内编号列一次。仅建议核验下一步，不执行查询或改写结论。"),
     "endpoint_edits": ("EndpointSlice 的下一步查询建议", "仅在本地副本中预览。未执行历史请求或候选查询，未改动原始回包。"),
@@ -123,13 +124,17 @@ def _local_review(
             groups[kind][source] = (folder.name, data if kind in ("clocks", "log_handoff") else text)
 
     if tool_checks:
-        from triage import table_literals, tool_checklist
+        from triage import endpoint_groups, table_literals, tool_checklist
 
         checklist = tool_checklist.inspect(raw, query_arguments=query_arguments)
         if checklist["rows"] or query_arguments:
             # Keep empty and abstained reviews visible locally without indexing them as hits.
             matches = bool(checklist["rows"] or checklist.get("query_arguments", {}).get("rows"))
             add("tool_checks", checklist, tool_checklist.markdown, summarize=matches)
+        if any(row["code"] in ("jq_index", "jq_iterate") for row in checklist["rows"]):
+            grouped = endpoint_groups.inspect(raw)
+            if grouped["groups"]:
+                add("endpoint_groups", grouped, endpoint_groups.markdown)
         add("table_literals", table_literals.inspect(raw), table_literals.markdown)
 
     notes = review_notes.collect(raw, trace)
@@ -263,7 +268,7 @@ def prepare(
     index, totals, flags = {}, Counter(), Counter()
     groups = {
         kind: {} for kind in _NOTE_HEADERS
-        if (kind not in ("tool_checks", "table_literals") or tool_checks)
+        if (kind not in ("tool_checks", "table_literals", "endpoint_groups") or tool_checks)
         and (kind != "frontend_clock" or frontend_clock)
         and (kind != "log_guide" or log_guide)
         and (kind != "log_handoff" or log_handoff)
@@ -315,7 +320,7 @@ def prepare(
             for kind, entries in groups.items()
             if entries or kind not in (
                 "routes", "sensitivity", "replies", "queries", "window", "cart_rpc", "focus", "cart_retry",
-                "table_literals",
+                "table_literals", "endpoint_groups",
             )
         },
     }

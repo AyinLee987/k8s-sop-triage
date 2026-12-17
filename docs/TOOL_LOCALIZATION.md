@@ -153,3 +153,14 @@ Get-Content -Encoding UTF8 ./private-review/local/tool_checks.md
 python -B -I -S scripts/endpoint_groups_review.py --out endpoint-groups.json
 python -m pytest -q tests/test_endpoint_groups.py
 ~~~
+
+### 直接打开按目标归并的清单
+
+已有的 `--tool-checks` 会同时生成这份清单。打开 `local/endpoint_groups.md`，按调查名进入单份复核。遇到同组多个报错，先看本组仍缺什么，再按回包编号和可见时间核对。如果同一页已具备目标字段，清单会标出最早可以打开的页，先前已经取得的证据也会标出时间。不同页各有部分字段时，清单明确提示不能合并。
+
+~~~powershell
+python -B -I -S scripts/trajectory_review.py results/holmes_batch/v4-learn-S0 --tool-checks --out private-endpoints
+Get-Content -Encoding utf8 private-endpoints/local/endpoint_groups.md
+~~~
+
+只给能核验且有相应错误的调查添加 `endpoint_groups.json` 和复核章节。本批有 6 份，摘要中的 `endpoint_groups_notes` 按调查数计。没有命中时不生成空清单。原有的 `tool_checks.json` 继续按每次调用记录错误与后续补查，匿名包、原稿和候选改稿均不受影响。
