@@ -80,7 +80,7 @@ def _harness(
     tool._toolset.fetch_pod_logs = fetch
     span = SimpleNamespace(start_span=lambda **kw: nullcontext(SimpleNamespace(log=upstream._ignore)))
 
-    def run(case, *, start=0, end=1000, previous_only=False, budget=50000, gate=None):
+    def run(case, *, start=0, end=1000, previous_only=False, budget=50000, gate=None, before=None):
         calls = []
         scenario.data = (case, previous_only, calls, gate)
         scenario.budget = budget
@@ -90,6 +90,8 @@ def _harness(
             id="same-id",
             function=SimpleNamespace(name="fetch_pod_logs", arguments=json.dumps(params.model_dump())),
         )
+        if before is not None:
+            before(request)
         if enabled:
             call, receipt = log_delivery.dispatch(dispatch.invoke, request, [], trace_span=span)
         else:
