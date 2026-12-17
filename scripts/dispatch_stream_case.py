@@ -49,6 +49,7 @@ class _Envelope(cache.Profile):
     def __init__(self, count, policy, selector=None):
         super().__init__("combined", count)
         self.policy = policy
+        self.answer = "done"
         self.guard = None
         self.selector = selector
         self.inputs = []
@@ -92,7 +93,9 @@ class _Envelope(cache.Profile):
             _require(self.history is messages)
             seen = [self.visible(m) for m in messages if m["role"] == "assistant"]
             _require(holmes_io._same_json(seen, list(self.expected[:turn])))
-        batch = self.batches[turn] if turn < len(self.batches) else {"role": "assistant", "content": "done"}
+        batch = (
+            self.batches[turn] if turn < len(self.batches) else {"role": "assistant", "content": self.answer}
+        )
         response = loop._response(batch, False)
         _require(holmes_io._same_json(response.choices[0].message.model_dump(**dispatch_response._WIRE), batch))
         self.inputs.append(response)
@@ -134,7 +137,7 @@ class _Envelope(cache.Profile):
         _require(
             terminal["messages"] is self.history and self.emissions == 2 * n + 1 and len(self.inputs) == n + 1
         )
-        _require(terminal["num_llm_calls"] == n + 1 and terminal["content"] == "done")
+        _require(terminal["num_llm_calls"] == n + 1 and terminal["content"] == self.answer)
         _require(terminal["tool_calls"] == self.completed)
         issued = [r for m in self.expected for r in m["tool_calls"]]
         _require(self.starts == [r["id"] for r in issued] and self.workers == self.schedule)
@@ -167,8 +170,10 @@ def run(
     verify_receipt=None,
     selector=None,
     before_completion=None,
+    answer="done",
 ):
     scenario = _Envelope(count, policy, selector)
+    scenario.answer = answer
     scenario.prepare(batches, expected, reverse)
     env = loop._load(program, type(api.structured_type(status="success").status))
     env.update(

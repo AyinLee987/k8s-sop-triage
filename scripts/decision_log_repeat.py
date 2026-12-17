@@ -51,17 +51,24 @@ class _Observe(log_correction.LogCorrection):
             self.notes.append(self.latest.get("log_recheck"))
 
 
+def _peer_filter(params):
+    # "ok" also matches the field name "took_ms" in a request completion.
+    return "irrelevant" if params.get("filter") == "request complete" else "ok"
+
+
 def _requests(params, omit, adopt, *, position=None):
     early = case.mixed._call("early", loop._LOG, params)
     if not adopt:
         fn = early["function"]
-        fn["arguments"] = fn["arguments"].replace('"error"', "error")
+        value = params["filter"]
+        _require(value in ("error", "request complete") and fn["arguments"].count(json.dumps(value)) == 1)
+        fn["arguments"] = fn["arguments"].replace(json.dumps(value), value)
     later = {k: v for k, v in params.items() if not omit or k != "exclude_filter"}
     late = case.mixed._call("late", loop._LOG, later)
     batches = [{"role": "assistant", "tool_calls": [r]} for r in (early, late)]
     if position is not None:
         _require(type(position) is int and position in (1, 2))
-        peer = case.mixed._call("peer", loop._LOG, {**params, "filter": "ok"})
+        peer = case.mixed._call("peer", loop._LOG, {**params, "filter": _peer_filter(params)})
         batches[0]["tool_calls"].insert(2 - position, peer)
     return batches
 
@@ -72,12 +79,15 @@ def _page(logs, positive, *, peer=False):
     )
 
 
-def _arm(ctx, early, late, omit, adopt, *, position=None, reverse=False, before_completion=None):
+def _arm(ctx, early, late, omit, adopt, *, position=None, reverse=False, before_completion=None, sample=None):
     api = case.mixed.coach_dispatch._dispatcher(ctx.source)
-    before, after = _page(ctx.logs, early), _page(ctx.logs, late)
+    if sample is not None:
+        before, after = sample.first, sample.second
+    else:
+        before, after = _page(ctx.logs, early), _page(ctx.logs, late)
     scheduled = {"early": before, "late": after}
     if position is not None:
-        scheduled["peer"] = _page(ctx.logs, early, peer=True)
+        scheduled["peer"] = sample.peer if sample is not None else _page(ctx.logs, early, peer=True)
         _require(scheduled["peer"][1] != before[1])
     params = before[0]
     _require(holmes_io._same_json(params, after[0]))
@@ -90,7 +100,7 @@ def _arm(ctx, early, late, omit, adopt, *, position=None, reverse=False, before_
 
     def fetch(params):
         label = "early" if "early" not in reads and adopt else "late"
-        if position is not None and params.model_dump().get("filter") == "ok":
+        if position is not None and params.model_dump().get("filter") == scheduled["peer"][0]["filter"]:
             label = "peer"
         target, status, body = scheduled[label]
         _require(holmes_io._same_json(params.model_dump(), target))
@@ -130,6 +140,7 @@ def _arm(ctx, early, late, omit, adopt, *, position=None, reverse=False, before_
             verify_receipt=verify,
             selector=partial(_Observe, adopt=adopt, batched=position is not None),
             before_completion=before_completion,
+            answer=sample.answer if sample is not None else "done",
         )
     _require(api.counts.errors == api.counts.warnings == int(not adopt) and not api.counts.backend_calls)
     blocked = "late" not in reads
@@ -155,6 +166,8 @@ def _arm(ctx, early, late, omit, adopt, *, position=None, reverse=False, before_
         _require("shown" not in item if blocked else item["shown"] == int(late))
     else:
         _require(not env.guard.notes and env.guard.source is None)
+    if sample is not None:
+        sample.capture(env)
     return records, blocked, len(reads)
 
 
@@ -284,8 +297,8 @@ def _single(ctx):
     return groups
 
 
-def reproduce(source, logs_source, cache_source, *, parallel=False, checkpoint=False):
-    _require(not (parallel and checkpoint))
+def reproduce(source, logs_source, cache_source, *, parallel=False, checkpoint=False, report=False):
+    _require(sum((parallel, checkpoint, report)) <= 1)
     _require(all(version(k) == v for k, v in loop._VERSIONS.items()))
     _require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
     ctx = Box(
@@ -294,7 +307,11 @@ def reproduce(source, logs_source, cache_source, *, parallel=False, checkpoint=F
         count=case.cache.load(cache_source),
         program=loop._compile(source, True, shadow=True),
     )
-    if checkpoint:
+    if report:
+        from scripts import decision_log_report
+
+        groups = {"report": decision_log_report.compare(ctx, _arm, _Before)}
+    elif checkpoint:
         groups = {"checkpoint": _checkpoint(ctx)}
     else:
         groups = {"parallel": _parallel(ctx)} if parallel else _single(ctx)
@@ -313,6 +330,9 @@ def main(argv=None):
     for label in ("source", "logs-source", "cache-source", "out"):
         parser.add_argument("--" + label, type=Path, required=True)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--report", action="store_true", help="Review a fixed V4 denial against displayed HTTP rows"
+    )
     mode.add_argument("--checkpoint", action="store_true", help="Check gap notices before the next response")
     mode.add_argument(
         "--parallel", action="store_true", help="Add one concurrent request with the opposite outcome"
@@ -320,7 +340,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         data = reproduce(
-            args.source, args.logs_source, args.cache_source, parallel=args.parallel, checkpoint=args.checkpoint
+            args.source,
+            args.logs_source,
+            args.cache_source,
+            parallel=args.parallel,
+            checkpoint=args.checkpoint,
+            report=args.report,
         )
         with args.out.open("x", encoding="utf8", newline="\n") as output:
             output.write(json.dumps(data, indent=2, sort_keys=True, allow_nan=False) + "\n")
