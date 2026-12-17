@@ -104,3 +104,11 @@ Get-Content -Raw <选择和结论.json> | python -I -B -S tests/service_action_r
 ~~~powershell
 Get-Content -Raw -LiteralPath tests/fixtures/service_action_answers.json | python -I -B -S tests/service_action_reader.py --score
 ~~~
+
+## 自行改对的查询能否被程序核验
+
+第三轮两份答卷中有 18 次查询选择，涉及相同的 9 个场景。读者知道查询保留了服务标签筛选，两人都省略了每行的服务标签。程序只把筛选条件用作约束，无法独立核实返回行属于该服务。尤其是 frontend 和 frontend-external 使用同一个 app，不能据此互换服务身份。
+
+[可选草稿](../triage/service_label_draft.py)在发送前只增加一个外层字段 `svc:.metadata.labels["kubernetes.io/service-name"]`。使用 `service_label_draft.prepare([*history, pending])`，输入只到待发的单次查询为止。需要上一批同时有已核实且符合清单的固定 Service 读取、同服务的地址索引错误。本次已正确返回成员地址、就绪字段及切片端口，且没有额外过滤、别名冲突或其他待核实提示，才可生成建议。草稿留在本地，没有改变默认派发器，也不会给已收到的行填入标签。
+
+[静态对照](../tests/service_label_replay.py)分别用原投影和新投影提取同一组模拟对象的字段，独立生成回显和结果。两个读者各有 9 次可用切片回包从 0 次增加到 9 次。每组端口匹配、不符、冲突、部分缺失各 2 次，缺明确就绪成员 1 次。固定追加读取预算为 1 时，程序建议补读的次数每组从 9 降到 0。每组表达式合计增加 459 字节，模拟结果行合计增加 379 字节。每组另有 81 份损坏回包，均未采信。交换首轮两份回包的顺序，结果不变。运行 `python -I -B -S tests/service_label_replay.py` 可复查。这里衡量程序能否使用证据，以及是否还会提出追加读取。未重新评分第三轮读者，未测线上调用量。
