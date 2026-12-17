@@ -7,8 +7,12 @@ return resource names, raw fields, tool ids, or queries. No command execution.
 from __future__ import annotations
 
 import re
+from ipaddress import ip_address
 
 from triage import (
+    endpoint_dispatch,
+    endpoint_query,
+    endpoint_retry,
     endpoint_scope,
     query_arguments,
     query_review,
@@ -104,5 +108,58 @@ def table(request, reply, *, target=None):
     try:
         params, data = _verified(request, reply, "table")
         return _table(params, data, target)
+    except _INVALID:
+        return {"state": "unverified"}
+
+
+def _slices(request, reply):
+    params, data = _verified(request, reply, "jq")
+    _require(
+        params["kind"].lower() == "endpointslices" and data["scope"]["api_version"] == endpoint_retry._VERSION
+    )
+    return params, data
+
+
+def _addresses(shape, row):
+    if shape.address_key:
+        _require(not shape.endpoint_key)
+        groups = [row[shape.address_key]]
+    else:
+        (key,) = [k for k, v in shape.endpoint_fields.items() if v in endpoint_retry._ADDRESS]
+        members = row[shape.endpoint_key]
+        _require(type(members) is list)
+        groups = []
+        for member in members:
+            _require(type(member) is dict and member.keys() == shape.endpoint_fields.keys())
+            groups.append(member[key])
+    n = 0
+    for values in groups:
+        _require(type(values) is list)
+        for value in values:
+            _require(type(value) is str and "%" not in value and len(value) <= 45)
+            ip_address(value)
+            n += 1
+    return n
+
+
+def addresses(request, reply):
+    """Count slices with at least one visible IP, never infer readiness or reachability."""
+    try:
+        params, data = _slices(request, reply)
+        expr = params["jq_expr"]
+        shape = endpoint_query._projection(expr)
+        _require(
+            not shape.address_index and not shape.port_key and not endpoint_dispatch._misleading_ready(shape)
+        )
+        _require(endpoint_retry._address_mode(shape) == "strings")
+        filtered = endpoint_retry._selection(expr)
+        if shape.wrapped and data["results"] == [[]] and filtered:
+            return _summary("slices", [])
+        rows = endpoint_query._rows(shape, data, expr=expr)
+        _require(filtered or len(rows) == data["total_items_processed"])
+        counts = [_addresses(shape, row) for row in rows]
+        if sum(counts):
+            _require(endpoint_retry._address_count(shape, rows) == sum(counts))
+        return _summary("slices", [n > 0 for n in counts])
     except _INVALID:
         return {"state": "unverified"}

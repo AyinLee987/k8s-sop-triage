@@ -125,6 +125,10 @@ def _arm(ctx, group, label, reverse, policy, *, decision_guard=False):
     _require(api.counts.backend_calls == int(label == "log" and adopt))
     _require(len(records) == 4 and holmes_io._same_json(before, _inputs(group, label, False)))
     success = _score(group, label, records[label], adopt)
+    if decision_guard and label == "retry":
+        summary = field_evidence.addresses(*records[label][:2])
+        expected_ips = {"scope": "slices", "state": "complete", "rows": 2, "populated": 2}
+        _require(summary == (expected_ips if adopt else {"state": "unverified"}))
     if decision_guard and label == "follow":
         # The fixture identifies an object before either arm is run. Neither
         # its row position nor a value in another row supplies its identity.
