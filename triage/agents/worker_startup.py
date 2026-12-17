@@ -88,6 +88,7 @@ def evidence(ab, ev, namespace):
         or not pod.get("name")
         or pod.get("name") != ab.representative.get("name")
         or pod.get("app") != "worker"
+        or pod.get("phase") not in ("Pending", "Running")
         or pod.get("ready") is not False
         or sop_steps.owner_workload(pod) != (ab.kind, ab.name)
         or "error" in workload
@@ -104,6 +105,8 @@ def evidence(ab, ev, namespace):
         or not status
         or status.get("ready") is not False
         or status.get("running_since")
+        or not status.get("startup_command")
+        or status["startup_command"] != spec.get("command")
         or spec.get("args") not in (None, [])
         or spec.get("entrypoint_hidden")
     ):

@@ -38,6 +38,8 @@ def summarize_pod(pod: dict) -> dict:
         if "waiting" in state:
             entry["waiting_reason"] = state["waiting"].get("reason")
             entry["waiting_message"] = entrypoints.waiting(cs.get("name"), state["waiting"])
+            if command := entrypoints.failed_worker(meta, spec, cs):
+                entry["startup_command"] = command
         if "running" in state:
             entry["running_since"] = state["running"].get("startedAt")
         if "terminated" in last:

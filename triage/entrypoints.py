@@ -66,3 +66,44 @@ def waiting(container, state):
     ):
         return match[1]
     return HIDDEN
+
+
+def failed_worker(meta, spec, status):
+    """Bind one public startup command to the failing Pod, independently of the Deployment."""
+    if (
+        status.get("name") != "worker"
+        or status.get("ready") is not False
+        or type(status.get("restartCount")) is not int
+        or set(status.get("state", {})) != {"waiting"}
+        or meta.get("deletionTimestamp")
+    ):
+        return None
+    owners = meta.get("ownerReferences")
+    containers = spec.get("containers")
+    if not (
+        isinstance(owners, list)
+        and len(owners) == 1
+        and isinstance(owners[0], dict)
+        and isinstance(containers, list)
+        and len(containers) == 1
+        and isinstance(containers[0], dict)
+    ):
+        return None
+    owner = owners[0]
+    parent = owner.get("name")
+    pod = meta.get("name")
+    if (
+        owner.get("kind") != "ReplicaSet"
+        or owner.get("controller") is not True
+        or not isinstance(parent, str)
+        or not re.fullmatch(r"worker-[a-z0-9]+", parent)
+        or not isinstance(pod, str)
+        or not pod.startswith(parent + "-")
+        or containers[0].get("name") != "worker"
+    ):
+        return None
+    command = summary(containers[0]).get("command")
+    # A default or web entry is never a missing module or interpreter under this policy.
+    if command and tuple(command) != WORKER and tuple(command) not in WEB:
+        return command
+    return None

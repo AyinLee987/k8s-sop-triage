@@ -108,6 +108,13 @@ class FakeCluster:
         }
         self.configmap_updated = {"app-config": "2026-11-01T08:00:00Z", "redis-config": "2026-11-01T08:00:00Z"}
         self._apply(state)
+        # A Pod keeps the launch spec from its creation, even if a later rollout changes the template.
+        for pod in self.pods.values():
+            app = pod["metadata"]["labels"]["app"]
+            if app in self.deploys:
+                pod["metadata"]["ownerReferences"][0]["controller"] = True
+                containers = self.deploys[app]["spec"]["template"]["spec"]["containers"]
+                pod["spec"]["containers"] = copy.deepcopy(containers)
 
     def _ev(self, obj, reason, message, typ="Warning"):
         self.events.append({"type": typ, "reason": reason, "involvedObject": {"kind": "Pod", "name": obj},
