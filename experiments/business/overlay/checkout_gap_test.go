@@ -32,8 +32,12 @@ func (trial *gapTrial) mark(ctx context.Context, stage int) error {
 	if len(trial.points) != stage || !sc.IsValid() || sc.TraceID() != trial.root {
 		return fmt.Errorf("unverified checkout time point")
 	}
-	trial.points = append(trial.points, time.Since(trial.start).Nanoseconds())
-	if trial.arm == stage+1 {
+	now := time.Since(trial.start).Nanoseconds()
+	if stage > 0 && now < trial.points[stage-1] {
+		return fmt.Errorf("invalid monotonic offset")
+	}
+	trial.points = append(trial.points, now)
+	if stage >= 2 && stage <= 5 && trial.arm == stage-1 {
 		time.Sleep(50 * time.Millisecond)
 	}
 	return nil
@@ -43,33 +47,51 @@ func lastConversion(method string, req any) bool {
 	return method == pb.CurrencyService_Convert_FullMethodName && req.(*pb.CurrencyConversionRequest).From.GetUnits() == 2
 }
 
-func TestCheckoutGap(t *testing.T) {
+func TestCheckoutGap(t *testing.T)      { gapPanel(t, false) }
+func TestCheckoutBrackets(t *testing.T) { gapPanel(t, true) }
+
+// The conversion client covers [0,3], its server [1,2]. Charge covers
+// [4,7] at checkout and [5,6] at the receiver. Only [2,5] is the target.
+func gapPanel(t *testing.T, brackets bool) {
 	var active atomic.Pointer[gapTrial]
 	server := func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handle grpc.UnaryHandler) (any, error) {
 		trial := active.Load()
-		if info.FullMethod == pb.PaymentService_Charge_FullMethodName {
-			if err := trial.mark(ctx, 3); err != nil {
-				return nil, err
-			}
+		var start int
+		switch {
+		case lastConversion(info.FullMethod, req):
+			start = 1
+		case info.FullMethod == pb.PaymentService_Charge_FullMethodName:
+			start = 5
+		default:
+			return handle(ctx, req)
+		}
+		if err := trial.mark(ctx, start); err != nil {
+			return nil, err
 		}
 		resp, err := handle(ctx, req)
-		if err == nil && lastConversion(info.FullMethod, req) {
-			err = trial.mark(ctx, 0)
+		if err == nil {
+			err = trial.mark(ctx, start+1)
 		}
 		return resp, err
 	}
 	client := func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoke grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 		trial := active.Load()
-		if method == pb.PaymentService_Charge_FullMethodName {
-			if err := trial.mark(ctx, 2); err != nil {
-				return err
-			}
+		var start int
+		switch {
+		case lastConversion(method, req):
+			start = 0
+		case method == pb.PaymentService_Charge_FullMethodName:
+			start = 4
+		default:
+			return invoke(ctx, method, req, reply, cc, opts...)
 		}
-		err := invoke(ctx, method, req, reply, cc, opts...)
-		if err == nil && lastConversion(method, req) {
-			err = trial.mark(ctx, 1)
+		if err := trial.mark(ctx, start); err != nil {
+			return err
 		}
-		return err
+		if err := invoke(ctx, method, req, reply, cc, opts...); err != nil {
+			return err
+		}
+		return trial.mark(ctx, start+3)
 	}
 	svc := contextCheckout(t, server, client)
 	run := func(arm int) []int64 {
@@ -81,10 +103,14 @@ func TestCheckoutGap(t *testing.T) {
 		trial.start = time.Now()
 		active.Store(trial)
 		result, err := svc.PlaceOrder(ctx, sameOrder())
-		if !validOrder(result, err) || trial.mark(ctx, 4) != nil {
+		if !validOrder(result, err) || trial.mark(ctx, 8) != nil {
 			t.Fatal("incomplete order timing")
 		}
-		return trial.points
+		if brackets {
+			return trial.points
+		}
+		p := trial.points
+		return []int64{p[2], p[3], p[4], p[5], p[8]}
 	}
 	for range 3 {
 		run(0)
