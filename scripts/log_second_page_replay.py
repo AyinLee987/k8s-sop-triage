@@ -18,13 +18,16 @@ if not __package__:
 
 from scripts import trajectory_cost
 from triage import (
-    grading_feedback,
     holmes_io,
-    log_handoff,
     log_preview,
     log_second_page,
     log_severity,
+    retained_logs,
 )
+
+# Preserve the shared module references used by older replay tests and callers.
+grading_feedback = retained_logs.grading_feedback
+log_handoff = retained_logs.log_handoff
 
 _STRATEGIES = log_second_page.STRATEGIES
 _LIMITS = (5, 10, 20)
@@ -112,30 +115,8 @@ def _choices(body):
 
 
 def _pages(raw, counts):
-    _require(not grading_feedback.FIELDS.intersection(raw))
-    report = log_handoff.inspect(raw)
-    _require(report is not None)
-    for row in report["rows"]:
-        counts["calls"] += 1
-        if row["state"] not in ("displayed", "omitted"):
-            continue
-        counts["nonempty"] += 1
-        if row["multiple_containers"]:
-            counts["multi"] += 1
-            continue
-        saved = raw["tool_calls"][row["call"] - 1]["result"]["data"]
-        body, footer = log_preview.split_output(saved.replace("\r\n", "\n").lstrip("\n"))
-        if not footer or log_preview.clipped(body) or len(body.splitlines()) != row["shown"]:
-            counts["unaligned"] += 1
-            continue
-        if (
-            len(body.encode("utf8")) > log_second_page.MAX_BYTES
-            or len(body.splitlines()) > log_second_page.MAX_LINES
-            or not all(s.strip() for s in body.splitlines())
-        ):
-            counts["unsupported"] += 1
-            continue
-        counts["retained"] += 1
+    """Keep the original state/body interface for all three numeric replays."""
+    for row, body in retained_logs.pages(raw, counts):
         yield row["state"], body
 
 
