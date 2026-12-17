@@ -55,8 +55,9 @@ def _size(lines, keys):
     return len("\n".join(f"[p{p + 1} l{i + 1}] {lines[p][i]}" for p, i in sorted(keys)).encode("utf8"))
 
 
-def _guide(raw, rows, lines, first):
-    result = log_guide.locate(raw)
+def _guide(raw, rows, lines, first, *, include_status=False):
+    # Freeze the original grouped arm, before status-only supplements.
+    result = log_guide.locate(raw, include_status=include_status)
     if result is None:
         return set()
     note, pointers = result

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from triage import log_bundle, retained_requests
+from triage import log_bundle, log_status_guide, retained_requests
 
 TAIL = 10
 CAP = 4096
@@ -47,18 +47,30 @@ def _references(source, screen):
     return groups
 
 
-def locate(raw):
+def locate(raw, *, include_status=True):
     """Return a text-free local guide and a separate memory-only tuple for terminal lookup."""
     try:
         rows, bodies, requests = retained_requests.inspect(raw)
         source = log_bundle.prepare(bodies, requests, TAIL, cap=CAP)
         screen = log_bundle.choose(source, scope="all", schedule="sparse")
-        if not screen.indexes:
-            return None
+        _require(type(include_status) is bool)
         _require(len(screen.extract(bodies).encode("utf8")) == screen.bytes <= CAP)
+        references = _references(source, screen)
+        supplement = log_status_guide.supplement(raw, rows, source, screen) if include_status else None
+        extra, size = len(screen.indexes), screen.bytes
+        if supplement:
+            point, size, detail = supplement
+            _require(point not in source.first and point not in screen.indexes)
+            references.append(("status", (point,)))
+            extra += 1
+            _require(
+                extra <= 2 * TAIL and size == screen.bytes + source.cost(point) - int(not screen.indexes) <= CAP
+            )
+        if not references:
+            return None
         entries = []
         pointers = []
-        for kind, coords in _references(source, screen):
+        for kind, coords in references:
             page = coords[0][0]
             _require(0 <= page < len(rows) and all(p == page and 0 <= i < rows[p]["shown"] for p, i in coords))
             entries.append(
@@ -70,12 +82,14 @@ def locate(raw):
                     "first": [i + 1 for p, i in coords if (p, i) in source.first],
                 }
             )
+            if kind == "status":
+                entries[-1].update(detail)
             pointers.append(tuple(source.lines[p][i] for p, i in coords))
         note = {
-            "version": 1,
+            "version": 2 if supplement else 1,
             "tail": TAIL,
-            "bytes": screen.bytes,
-            "extra": len(screen.indexes),
+            "bytes": size,
+            "extra": extra,
             "entries": entries,
         }
         return note, tuple(pointers)
@@ -106,9 +120,14 @@ def markdown(note):
 
     for i, entry in enumerate(note["entries"], 1):
         label = "同请求错误与 5xx" if entry["kind"] == "pair" else "单行"
+        if entry["kind"] == "status":
+            code = "500" if entry["measure"] == "http_500" else "5xx"
+            label = f"排除项 {entry['claim']} · 仅 HTTP {code} 完成行"
         rows.append(
             f"| {i} | {label} | {entry['call']} | {entry['visible_from']} | {numbers(entry['lines'])} | {numbers(entry['first'])} |"
         )
+    if note["version"] == 2:
+        rows.extend(["", "错误行单独超过 4 KiB。仅完成行可核对状态码，不能证明同一请求的错误配对或故障原因。"])
     return "\n".join(rows) + "\n"
 
 

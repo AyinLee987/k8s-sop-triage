@@ -27,7 +27,12 @@ def _positive(n):
 
 def _render(entry, texts):
     lines, first = entry["lines"], entry["first"]
-    size = {"pair": 2, "line": 1}.get(entry["kind"])
+    size = {"pair": 2, "line": 1, "status": 1}.get(entry["kind"])
+    prefix = ""
+    if entry["kind"] == "status":
+        if entry.get("measure") not in ("http_500", "http_5xx") or not _positive(entry.get("claim")):
+            return None
+        prefix = f"[exclusion={entry['claim']} status only, no error pair or cause established] "
     if not (
         _positive(entry["call"])
         and _positive(entry["visible_from"])
@@ -46,7 +51,7 @@ def _render(entry, texts):
     # Validate both members before writing either. Quoting keeps terminal
     # control sequences, embedded line breaks and bidi marks inert.
     return "\n".join(
-        f"[call={entry['call']} line={n} {'first' if n in first else 'extra'}] "
+        f"{prefix}[call={entry['call']} line={n} {'first' if n in first else 'extra'}] "
         + json.dumps(text, ensure_ascii=True)
         for n, text in zip(lines, texts, strict=True)
     )
