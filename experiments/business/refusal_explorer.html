@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>支付排障实验 · 逐步复盘</title>
+<style>
+:root{color-scheme:light dark;--paper:#f4f6f6;--card:#fff;--ink:#152c39;--secondary:#516572;--line:#dce3e6;--tint:#e6eef1;
+--teal:#006b64;--rust:#a94713;--btn:#123e54;--on:#fff;--track:#e9eef1;--focus:#2779d2}
+@media(prefers-color-scheme:dark){:root{--paper:#121b22;--card:#192630;--ink:#eef6fa;--secondary:#aec3ce;--line:#33444f;
+--tint:#233641;--teal:#63d9c8;--rust:#ffad78;--btn:#9fd4ef;--on:#082431;--track:#344650;--focus:#80caff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1110px;margin:auto;padding:32px 24px 24px}
+header,.line,.controls,nav,.key{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.line,nav{justify-content:space-between}
+header{align-items:end;border-bottom:1px solid var(--line);padding-bottom:20px}
+b{font-weight:650}
+small,.note,footer{font-size:13px;color:var(--secondary)}
+.eyebrow{display:flex;align-items:center;gap:10px;color:var(--teal);font-size:13px;letter-spacing:.12em;font-weight:650}
+.eyebrow:before{content:"";width:22px;height:3px;background:var(--teal)}
+h1{text-wrap:balance;font-size:clamp(24px,3.5vw,34px);margin:7px 0 0;line-height:1.35;letter-spacing:-.025em}
+p{margin:6px 0 0}
+button,select{border:1px solid var(--line);border-radius:7px;background:var(--card);color:inherit;font:inherit;min-height:40px;padding:6px 12px;cursor:pointer}
+label{display:flex;gap:8px;align-items:center;font-size:14px}
+select{max-width:100%;min-width:0}
+button:disabled{opacity:.48;cursor:default}
+button:enabled:hover,select:hover{border-color:var(--teal)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+#next{background:var(--btn);color:var(--on);border-color:var(--btn)}
+nav{margin:20px 0 8px}
+#ticks{display:flex;gap:4px;min-width:0;flex:1;max-width:410px}
+#ticks span{flex:1;height:5px;background:var(--line);border-radius:1px}
+#ticks .seen{background:var(--teal)}
+#summary{min-height:1.6em;font-size:14px;color:var(--secondary)}
+#cases{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:18px 0 14px}
+article{background:var(--card);border:1px solid var(--line);border-radius:13px;overflow:hidden;min-width:0}
+.pick{padding:14px 17px;background:var(--tint)}
+.pick select{font-size:15px;font-weight:600;flex:1}
+.pick b{font-size:18px;color:var(--teal);padding-right:3px}
+.sheet{padding:0 18px}
+.step{padding:12px 0;border-bottom:1px solid var(--line)}
+.step:last-child{border-bottom:none}
+.step .line{gap:4px 12px}
+.step b{font-size:14px;font-weight:570}
+.point{font-size:13px;color:var(--secondary);margin-right:8px}
+.chart{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;margin-top:5px}
+.track{height:10px;background:var(--track);position:relative;border-radius:2px}
+.track div{height:100%;background:currentColor;border-radius:2px}
+.chart strong{font:600 16px/1.3 ui-monospace,Consolas,monospace;min-width:6.4em;text-align:right}
+.long{color:var(--rust)}
+.short{color:var(--teal)}
+.readings{margin-top:2px;word-spacing:.06em}
+.finding{padding:14px 18px;border-top:1px solid var(--line);font-size:14px}
+.finding b{color:var(--teal);display:block;margin-bottom:2px}
+.key{gap:6px 18px;font-size:13px}
+footer{border-top:1px solid var(--line);margin-top:16px;padding-top:8px}
+@media(max-width:780px){main{padding:18px 14px}#cases{grid-template-columns:1fr;gap:12px}#ticks{display:none}}
+@media(max-width:505px){.sheet{padding:0 12px}nav{gap:8px}.pick{padding:10px 12px}.controls{gap:8px}button,select{padding:6px 8px}
+nav .controls{width:100%;display:grid;grid-template-columns:1fr 1fr}.pick select{font-size:14px}.step .line{align-items:baseline}}
+@media(pointer:coarse){button,select{min-height:44px}}
+</style>
+<main>
+<header>
+<div>
+<div class="eyebrow">支付排障实验　/　对照回放</div>
+<h1>三笔成功订单为什么都慢了？</h1>
+<p class="note">每组同时提交四笔订单，始终有一笔拒卡。逐步查看两组排障时拿到的证据。</p>
+</div>
+<div class="controls">
+<label>批次<select id="run"></select></label>
+<label>轮次<select id="round"></select></label>
+</div>
+</header>
+<nav aria-label="回放进度">
+<b id="counter"></b><div id="ticks" aria-hidden="true"></div>
+<div class="controls"><button id="prev">上一步</button><button id="next">下一步</button></div>
+</nav>
+<div id="summary" role="status" aria-live="polite"></div>
+<div id="cases">
+<article><label class="pick"><b>A</b><select id="a" aria-label="条件 A"></select></label>
+<div id="left" class="sheet"></div><div id="one" class="finding"></div></article>
+<article><label class="pick"><b>B</b><select id="b" aria-label="条件 B"></select></label>
+<div id="right" class="sheet"></div><div id="two" class="finding"></div></article>
+</div>
+<div class="key"><b>三笔成功单的中位数</b><span class="short">快　均 ≤ 80 ms</span><span class="long">慢　均 ≥ 180 ms</span><span>条长范围 0–320 ms</span></div>
+<footer>
+<p id="scope"></p>
+<p>每项调整都和相同负载下的原始条件比较。等名额一行是这三笔成功单在支付服务内的等待，其他行是前端收到响应的总耗时，二者不能相加。测得长时间排队只能证明发生过等待。</p>
+<p>这是五种预设条件下的本机校准实验。数据在采集时已按预期快慢验收，用来检查查询顺序和恢复条件。多次测量会复用对照，不能据此推算线上排障准确率。</p>
+</footer>
+</main>
+<script type="application/json" id="data"><!--OBSERVATIONS--></script>
+<script>
+"use strict";
+const by=id=>document.getElementById(id);
+const db=JSON.parse(by("data").textContent);
+const names={G011:"只等自身处理",G110:"拒卡占用名额",G111:"拒卡占用名额 + 自身等待",
+             H110:"后台占用名额",H111:"后台占用名额 + 自身等待"};
+const actions={baseline:"原始响应",short_refusal:"只缩短拒卡处理",short_other:"只缩短成功单自身等待",
+  short_both:"同时缩短这两项",slot:"核对原始订单等名额的时间",release_background:"只解除后台占用",
+  release_and_other:"解除后台占用并缩短自身等待"};
+const verdicts={other_only:"只缩短成功单自身等待就恢复了，原始订单没有长时间排队。",
+  direct_recovery:"只缩短拒卡处理就恢复了，拒卡结果仍然保留。",
+  masked_by_parallel_wait:"两项单独调整都没能恢复，同时缩短才恢复。原始订单还出现了长时间排队。",
+  background_sufficient:"只解除后台占用就恢复了，拒卡处理仍然很慢。",
+  background_and_other:"单独解除后台占用仍慢，还要同时缩短成功单自身等待才恢复。此时拒卡处理仍慢。"};
+const extend=(key,entries)=>by(key).replaceChildren(...entries.map(([v,label])=>new Option(label,v)));
+const batch=()=>db[+by("run").value];
+function rounds(){
+  const last=+by("round").value;
+  extend("round",batch().rounds.map((_,i)=>[i,"第 "+(i+1)+" 轮"]));
+  by("round").value=Math.min(last,batch().rounds.length-1);
+}
+extend("run",db.map((_,i)=>[i,"第 "+(i+1)+" 批"]));rounds();
+for(const key of ["a","b"]) extend(key,Object.entries(names));
+by("a").value="G111";by("b").value="H111";
+let step=3;
+function el(tag,cls,text){
+  const item=document.createElement(tag);item.className=cls;
+  if(text!==undefined)item.textContent=text;
+  return item;
+}
+function draw([action,rejected,values],index){
+  const row=el("div","step"), head=el("div","line"), title=el("b","");
+  title.append(el("span","point",index?String(index).padStart(2,"0"):"起点"),actions[action]);
+  head.append(title,el("small","",rejected===null?"服务内部":"拒卡 "+rejected+" ms"));
+  const mid=[...values].sort((a,b)=>a-b)[1],slow=Math.min(...values)>=180;
+  const chart=el("div","chart "+(slow?"long":"short")),track=el("div","track"),fill=el("div","");
+  fill.style.width=mid/3.2+"%";track.append(fill);
+  chart.append(track,el("strong","",(slow?"慢 ":"快 ")+mid+" ms"));
+  row.append(head,chart,el("div","readings note","三笔实测　"+values.join(" / ")+" ms"));
+  return row;
+}
+function show(id,tail,{steps,verdict}){
+  const shown=steps.slice(0,step+1),done=shown.length===steps.length;
+  by(id).replaceChildren(...shown.map(draw));
+  const last=shown.at(-1),fast=Math.max(...last[2])<=80;
+  const reason=last[0]==="baseline"?"同时变慢还不能判断它们是否互相影响。":
+    last[0]==="slot"?"等名额的时间较长，还要确认解除后台占用有何效果。":
+    fast?"三笔都已恢复，还需核对原始订单的排队情况。":
+    last[0]==="short_both"?"两项都缩短后仍慢，需要继续查找其他等待。":
+    "三笔成功单仍慢，暂时无法确定恢复条件。";
+  by(tail).replaceChildren(el("b","",(done?"已结束":"待补查")+" · 已读 "+(shown.length-1)+" 页"),
+                          done?verdicts[verdict]:reason);
+}
+function render(){
+  const run=batch(), trial=run.rounds[+by("round").value];
+  const x=trial[by("a").value],y=trial[by("b").value];
+  const limit=Math.max(x.steps.length,y.steps.length)-1;
+  step=Math.max(0,Math.min(step,limit));
+  by("prev").disabled=step===0;by("next").disabled=step===limit;
+  by("counter").textContent="第 "+step+" / "+limit+" 步";
+  by("ticks").replaceChildren(...Array.from({length:limit},(_,i)=>el("span",i<step?"seen":"")));
+  show("left","one",x);show("right","two",y);
+  let split;
+  for(let i=0;i<=step;i++){
+    const a=x.steps[i],b=y.steps[i];
+    if(a&&b&&a[0]===b[0]&&a[0]!=="slot"&&(Math.max(...a[2])<=80)!==(Math.max(...b[2])<=80)){split=i;break}
+  }
+  by("summary").textContent=by("a").value===by("b").value?"两侧选择了同一条件。":
+    split?"第 "+split+" 步出现差异。"+actions[x.steps[split][0]]+"后，"+(x.steps[split][2][0]<=80?"A 恢复，B 仍慢。":"B 恢复，A 仍慢。"):
+    step===0?"两组成功单都很慢，仅凭起始响应无法判断原因。":"到现在为止，两组在相同调整下的快慢表现一致。";
+  by("scope").textContent="本批共 "+run.orders+" 笔本机模拟订单，包含 "+run.rounds.length+" 轮。上方每次只回放一轮，页数指查看已保存对照的次数，原始响应不计入。";
+}
+by("run").onchange=()=>{rounds();render()};
+for(const k of ["round","a","b"])by(k).onchange=render;
+by("prev").onclick=()=>{step--;render()};
+by("next").onclick=()=>{step++;render()};
+render();
+</script>
+</html>

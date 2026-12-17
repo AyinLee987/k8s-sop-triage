@@ -133,3 +133,15 @@ python -B -m experiments.business.refusal_owner .\owners\trials.json --out .\own
 python -B -m experiments.business.refusal_followup .\owners\trials.json --out .\owner-followup.json
 python -m pytest -q tests/test_refusal_residual.py tests/test_business_refusal_followup.py
 ~~~
+
+## 对照回放与结果边界
+
+用[回放工具](../experiments/business/refusal_explorer.py)查看任意一轮的两条查询路径。默认选第三步，观察两项都缩短后是否恢复，再向前或向后逐步比较。每次显示该轮三笔成功单的各自耗时和中位数。等名额的微秒数换算成毫秒，不能叠加到前端总耗时上。页面标明了预设配置，供解释和复核使用。生成后可断网打开，没有从历史数据补入任何测量。
+
+~~~powershell
+python -B -m experiments.business.refusal_explorer .\owners\trials.json .\repeat\trials.json --out .\owners.html
+~~~
+
+只采集了一批时可去掉第二个输入。每批一至二十五轮，允许同时载入一到八批。界面只展示规则实际读取的页面，每条路径独立停止。
+
+特别注意，版本 2 在采集时已按注入条件逐笔检查了预期快慢。上表的 30/30 因此是对已校准对照的规则回放。一旦有一笔超出校准区间，会直接拒收该批。独立重跑可验证实验设置能否复现，不能当作在未经筛选的样本上估计准确率。
