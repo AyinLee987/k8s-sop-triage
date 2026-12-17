@@ -73,6 +73,7 @@ def _groups(pages, facts, conflicts):
                 "span_ms": (span + 999_999) // 1_000_000,
                 "shown": counts["shown"],
                 "omitted": counts["available"] - counts["shown"],
+                "completion_lines": sorted(relevant[k].completion_line for _, k in segment),
                 "groups": cart_rpc_review._groups(relevant[k] for _, k in segment),
             }
     return [row for members, row in found.items() if members.isdisjoint(ambiguous)]
