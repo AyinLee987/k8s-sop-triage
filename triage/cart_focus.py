@@ -39,7 +39,7 @@ def _pattern(keys):
     return r'(?-i:"http\.req\.id"[ \t]*:[ \t]*"' + expr + r'")'
 
 
-def _selection(messages, issued, one=None):
+def _targets(messages, issued, one=None):
     note = cart_gap_coach.advise(messages)
     if not note or type(issued) is not int:
         return None
@@ -66,13 +66,21 @@ def _selection(messages, issued, one=None):
                 return None
             originals[line] = raw
             keys.add(key)
-            if sum(map(len, keys)) > 1024:
-                return None
-        pattern = _pattern(sorted(keys))
-        if len(pattern) > 1024:
-            return None
-        return params, originals, pattern
+        return params, originals, keys
     return None
+
+
+def _selection(messages, issued, one=None):
+    selected = _targets(messages, issued, one)
+    if not selected:
+        return None
+    params, originals, keys = selected
+    if sum(map(len, keys)) > 1024:
+        return None
+    pattern = _pattern(sorted(keys))
+    if len(pattern) > 1024:
+        return None
+    return params, originals, pattern
 
 
 def _target(messages, issued, line):
