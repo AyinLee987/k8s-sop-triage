@@ -132,6 +132,30 @@ python -B -m scripts.cart_hint_followup --simulate $HolmesSource --out .\cart-fo
 
 只对唯一匹配检查后续结果。工具没有返回成功结果时保留 `unverified`。成功回包不能和原页比较时保留 `incomparable`。能比较时给出 `compared` 及[原请求的配对结果](#如何核实补查是否找到了原来缺的错误行)。即使两次查询完全吻合，也无法据此证明提示改变了模型选择。更不能把新的前端调用位置直接当成最终诊断正确。
 
+### 换了查询方式，原来缺的错误行找回来了吗
+
+加 `--recovery` 会保留原有参数匹配统计，同时按每份答卷里的不同请求核对首次证据。默认输出不变。具体算法见[请求复核](../triage/cart_hint_recovery.py)。复核只涉及触发过收窄 ping 提示的 GET /cart 500 完成行。重复提示只增加位置，后续重复回包不重复记功。
+
+~~~powershell
+python -B -I -S scripts/cart_hint_followup.py --archive "$CartBatch/FL10-r3.json" --recovery --out .\cart-recovery.json
+python -B -m scripts.cart_hint_followup --simulate $HolmesSource --recovery --out .\cart-recovery-control.json
+~~~
+
+两次查询要能核实相同的前端来源和固定时间窗。补查页要同时有同一笔的错误行、原样的完成行，调用方向和状态码可以识别。只靠另一个页面的孤立错误不能补成一对。冲突可以来自更晚的页面。读取时间、参数和回包按实际可见顺序核对，不能把早已发出的查询算成提示后的响应。
+
+| 请求状态 | 含义 |
+| --- | --- |
+| recovered | 提示可见后才发出查询，并首次取得可核实的同页配对 |
+| already_visible | 配对在提示首次可见之前或同一时刻就已经可见 |
+| issued_before_hint | 查询提前发出，回复在提示之后到达 |
+| conflict | 请求身份、时序或事件记录冲突，撤回可能的正向证据 |
+| unresolved | 未找到同页配对，不能据此断言没有错误 |
+| unverified | 时间窗、时钟、原始完成行等条件不足以确认可比 |
+
+`summary.recovery` 按请求、不同回包和调查分别计数。仅对 recovered 统计查法和 RPC。open 指单独去掉排除条件，narrow 指单独按建议收窄，other 指其他满足可比条件的查询。各条结果保存在 `checks[].requests`，只含位置和固定类别。找到的是前端报告的失败调用，仍应核对服务和后端证据。
+
+上述 24 份学习记录的模拟提示对照只有一次 ping 提示，涉及 9 笔原始请求，全部 unresolved。没有重放历史查询。[同一批 24 个合成场景的对照](CART_REPLAN.md#精确照做和补齐同一笔证据分开计数)另行报告。
+
 ## 复跑
 
 使用 Python 3.11+、Pydantic 2、python-dateutil、[锁定的 Holmes 源码](LOG_ARGUMENTS.md)和完整 FL 学习记录。输出到一个新文件。单元测试只用合成输入。

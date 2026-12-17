@@ -68,3 +68,19 @@ python -B -m scripts.cart_replan_session --capture capture.json --ledger decisio
 python -B -m scripts.cart_replan_compare --capture capture.json --trials tests/fixtures/cart_replan_decisions.json --out readers.json
 python -m pytest -q tests/test_cart_replan_capture.py tests/test_cart_replan_session.py tests/test_cart_replan_score.py
 ~~~
+
+## 精确照做和补齐同一笔证据分开计数
+
+[离线复测器](../scripts/cart_replan_recovery.py)核对上面已冻结的采集摘要。为每种查法只取首屏和该查法的回复。原采集未保存客户端归档和模型决策，因此按可见回包重建成功回执、轮次以及适用的第二条提示。原查询参数和可见日志正文保持原样。新统计逐条和[既有证据核验器](../scripts/cart_replan_score.py)的行号、RPC 和状态码比对。
+
+~~~bash
+python -B -m scripts.cart_replan_recovery --capture capture.json --out recovery.json
+python -m pytest -q tests/test_cart_hint_recovery.py tests/test_cart_replan_recovery.py
+~~~
+
+| 单次补查 | 与提示完全匹配 | 旧规则比较的请求 | 新规则找到配对的场景 | 取得配对的请求 | 冲突 | 未解 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 移除排除条件 | 0/24 | 0/216 | 16/24 | 144 | 36 | 36 |
+| 收窄 ping | 24/24 | 216/216 | 8/24 | 72 | 36 | 108 |
+
+第二行新旧找到的 72 笔完全一致。第一行旧统计未作比较，不能把没有精确匹配的查询记作找不到证据。每个场景含九笔目标请求，两组复用相同输入，各自只有六种和四种不同的可见补查回复。这里测量了复盘是否漏记已在轨迹中出现的证据，未运行模型，不能把这些请求当作独立的模型选择。
