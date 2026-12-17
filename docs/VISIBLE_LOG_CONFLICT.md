@@ -90,3 +90,26 @@ python -m pytest -q tests/test_visible_veto.py tests/test_visible_failures.py te
 python -B -m experiments.log_sample.report_replay --out report-comparison.json
 python -m pytest -q tests/test_log_report_cases.py tests/test_log_report_replay.py
 ~~~
+
+## 为什么只有屏幕上的行还不够
+
+[展示内容消融](../experiments/log_sample/report_visibility.py)先冻结选中的行，再给两个判定器同一份报告、相同的原始行号、调用号和参数。第一种只能读这些内容，第二种还可依据原页核验结果撤销不可靠的建议。程序逐条断言第二种没有新增改稿或替换证据。选择页面、新消息或请求组时已经可以读取完整正文，下面只隔离**呈现之后**的核验，不比较等量的上游信息。
+
+| 展示方式 | 两种方法均改对 / 37 | 仅按展示内容误改 / 43 | 原页核验后误改 / 43 | 只看展示、强制二选一至少错 / 80 |
+| --- | ---: | ---: | ---: | ---: |
+| 末 10 行 | 7 | 3 | 0 | 23 |
+| 交替向前读 | 10 | 3 | 0 | 20 |
+| 按新消息类型选一页 | 29 | 3 | 0 | 3 |
+| 跨页去重 | 31 | 0 | 0 | 0 |
+| 分组导航 | 34 | 0 | 0 | 0 |
+
+最后一列把 80 个有二分类标签的样本按判定器收到的完整输入分组。每组必须给出同一个决定时，至少会错其中较少的一类。允许回答未知时不受此限。下限为零仅表示本批样本中没有标签冲突，不保证能判断正确。另 20 个规则未支持的句子没有参与二分类。
+
+独立压力题有 3 对，分别询问 500、5xx 和同请求错误配对。第一张原页第 36、37 行有错误和 500。第二张第 5 行的 200 与它是同一请求还是另一请求，只相差一个字符。在上述五种展示方式下，这一行都不可见，三对输入逐字相同。仅按呈现内容改对 3 份、误改 3 份。原页核验保留 3 份正确修订，撤销 3 份错误修订。
+
+在[等字节替换测试](../tests/test_log_report_visibility.py)中，分组导航额外选中第二张的第 1 行。手动换成同为 214 字节的第 5 行后，仅看展示也改对 3 份且无误改。替换位置事先已知，这项对照只说明关键行的价值。
+
+~~~bash
+python -B -m experiments.log_sample.report_visibility --out report-visibility.json
+python -m pytest -q tests/test_log_report_visibility.py
+~~~
