@@ -259,3 +259,17 @@ python -m pytest -q tests/test_quote_swap_trial.py
 python -B -m scripts.quote_capture_trial --source <固定调度器源码目录> --logs-source <固定日志工具源码目录> --frontend <本地固定版本目录> --repeats 2 --out quote-capture.json
 python -m pytest -q tests/test_quote_capture.py tests/test_quote_reader.py
 ~~~
+
+## 一条断言查到什么程度可以停
+
+在[同一受控采集会话](../scripts/quote_capture.py)内，调用方可以指定总补查次数、总请求笔数和每批上限。只支持上文五类明确限定范围的 v4 证据句。每次先检查已核实的材料，再按前端顺序选择尚未检查的请求。找到一条反例立即结束这一批之后的补查。确认整句成立仍须核实每一笔。已读完也可能证据不足。
+
+~~~python
+progress = session.verify(block, session.receipts, batch_size=4, max_calls=2, max_requests=8)
+if progress and progress.check.state == "counterexample":
+    candidate = session.preview(block, progress.receipts)
+~~~
+
+- `max_calls` 和 `max_requests` 按整个会话累计，计入手动发起的补查，不含前端首屏。调高总额可以继续，原样重复调用不能恢复预算。`batch_size` 允许 1 至 64。一次收到的整批均计入，批内第一笔已能反驳也不会减少该次开销。
+- `stop` 是停止原因。`decided` 表示已有可核对的反例或全部都支持。`budget` 表示已达到某一总额且还有未查请求。`exhausted` 表示全查完仍缺依据。结果另列累计调用数 `calls`、已查笔数 `checked` 及完整回执。候选稿只引用已经核实的反例，不提交答案。
+- 输入不匹配、预算无效或回执过期时返回空。发出补查后校验失败会抛出异常，停止使用原会话，不自动重试。仅用于本机测试进程内同一批的已绑定采集，不能追加历史接收端信息或连接集群。[99 项检查](../tests/test_quote_progress.py)覆盖限额续查、部分反例、材料不足、并发申请及中断。

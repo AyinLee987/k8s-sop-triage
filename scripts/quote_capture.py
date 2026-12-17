@@ -35,6 +35,17 @@ class Receipt:
     size: int
 
 
+@dataclass(frozen=True, slots=True)
+class Progress:
+    """Session totals exclude the initial frontend log read."""
+
+    stop: str
+    calls: int
+    checked: int
+    check: quote_statement.Check
+    receipts: tuple[Receipt, ...]
+
+
 class _Panel:
     """Single owner of both the reader and the verified tool transcript."""
 
@@ -128,6 +139,47 @@ class _Panel:
 
     def preview(self, block, refs):
         return self._use(quote_statement.preview, block, refs)
+
+    def verify(self, block, refs, *, batch_size, max_calls, max_requests):
+        """Check one scoped assertion in this local capture until decided or limited.
+
+        Budgets are cumulative across manual probes and prior verify calls.
+        Repeating a budget never replenishes it. Every completed batch is
+        inspected before another is sent. A failed dispatch invalidates this
+        session through probe(), with no retry.
+        """
+        if (
+            not all(type(n) is int and n >= 0 for n in (batch_size, max_calls, max_requests))
+            or not 1 <= batch_size <= 64
+        ):
+            return None
+        with self._lock:
+            try:
+                if type(block) is not dict or not holmes_io._same_json(block, block):
+                    return None
+                report = deepcopy(block)
+            except (RecursionError, ValueError, OverflowError):
+                return None
+            check = self.inspect(report, refs)
+            if check is None:
+                return None
+            while True:
+                checked = len(self._targets) - len(self._remaining)
+                calls = len(self._keys)
+                if check.state != "unknown":
+                    stop = "decided"
+                elif not self._remaining:
+                    stop = "exhausted"
+                elif calls >= max_calls or checked >= max_requests:
+                    stop = "budget"
+                else:
+                    size = min(batch_size, max_requests - checked)
+                    ids = tuple(k for k in self._targets if k in self._remaining)[:size]
+                    self.probe(ids)
+                    check = self.inspect(report, self._refs)
+                    _require(check is not None)
+                    continue
+                return Progress(stop, calls, checked, check, self._refs)
 
 
 def _sessions(api, logs, panels, *, grouped):
