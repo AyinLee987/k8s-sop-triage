@@ -2,6 +2,8 @@
 
 “获取运费报价失败”可能是报价 RPC 出错，也可能是**报价已成功，接着把运费换算到当前币种时出错**。查看最外层报错会混淆这两种情况。反过来，直接搜索“换汇失败”也会误读远端附带的错误描述。
 
+若同一请求的开始时间晚于报错时间，先看[时间冲突如何影响归因](CART_START_CONFLICT.md)。保留 HTTP 500，暂缓确定是哪次调用返回错误。
+
 ## 先看前端在哪一步返回
 
 固定版本的[查看购物车处理器](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/handlers.go#L251-L303)先取币种、购物车和推荐，再取运费。空购物车也进入[运费报价和换汇](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/rpc.go#L77-L97)。前端对推荐失败只记警告，后面的请求仍可能成功。这里只讨论该版本的 GET 请求。[加购 POST](CART_BOUNDARY.md) 和 [POST 后的跳转](LOCUST_CART.md)要分别核对。

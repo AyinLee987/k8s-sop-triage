@@ -44,18 +44,18 @@ def _split(reply):
     hidden = "".join(text for i, text in enumerate(lines) if i not in kept)
     # Include malformed duplicates that can veto a match without supplying a valid event.
     facts, conflicts = {}, set()
-    visible_failures._collect(hidden, reply.pod, reply.target, {}, facts, conflicts)
+    visible_failures._collect(hidden, reply.pod, reply.target, {}, facts, conflicts, check_start=True)
     return shown, conflicts | {req for req, _ in facts}
 
 
 def _evidence(pages, restored):
-    """Other pages can only veto identity. A positive pair still needs one shared page."""
+    """Other pages can veto identity or timing. A positive pair still needs one shared page."""
     identities, facts, conflicts = {}, {}, set()
     collected = {}
     for reply, shown in pages:
         body = reply.body if restored is None or reply.call in restored else shown
         collected[reply.call] = visible_failures._collect(
-            body, reply.pod, (reply.target, reply.pod), identities, facts, conflicts
+            body, reply.pod, (reply.target, reply.pod), identities, facts, conflicts, check_start=True
         )
     errors, pairs = set(), set()
     for call, page in collected.items():

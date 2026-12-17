@@ -59,7 +59,9 @@ def project(raw, calls):
         call = event["call"]
         pod = args[call]["pod_name"]
         # A contradictory record elsewhere is still relevant to the same identifier.
-        page = visible_failures._collect(body, pod, event["target"], identities, facts, conflicts)
+        page = visible_failures._collect(
+            body, pod, event["target"], identities, facts, conflicts, check_start=True
+        )
         if call in calls:
             pages[call] = (counts[1], page)
     if set(pages) != set(calls) or not set(pages) <= check.keys():
@@ -83,7 +85,9 @@ def project(raw, calls):
             if (
                 "request error" in kinds
                 and done.status >= 500
-                and visible_failures._paired(facts[req, "request error"], done)
+                and visible_failures._paired(
+                    facts[req, "request error"], done, facts.get((req, "request started"))
+                )
             ):
                 lines.append([kinds["request error"], *keys, "E", None, None])
         ref = check[call]

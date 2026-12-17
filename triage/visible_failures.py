@@ -71,14 +71,18 @@ def _collect(body, pod, target, identities, facts, conflicts, *, check_start=Fal
     return page
 
 
-def _paired(error, done):
+def _paired(error, done, start):
     stamp = _ns(error.get("timestamp"))
+    # A start from any validated page can contradict the pair. Compare
+    # application clocks only. Merged logs do not establish start order.
+    began = _ns(start.get("timestamp")) if start is not None else None
     return bool(
         error_level(error, required=True)
         and isinstance(error.get("error"), str)
         and error["error"].strip()
         and str(error.get("http.resp.status", done.status)) == str(done.status)
         and stamp is not None
+        and (began is None or began <= stamp)
         and 0 <= done.end - stamp < (done.ms + 1) * 1_000_000
     )
 
@@ -105,7 +109,11 @@ def _observations(page, facts, conflicts):
             done.method == "GET" and re.fullmatch(r"/product/[A-Z0-9]{10}", done.path)
         ):
             continue
-        paired = done.status >= 500 and _ERROR in kinds and _paired(facts[req, _ERROR], done)
+        paired = (
+            done.status >= 500
+            and _ERROR in kinds
+            and _paired(facts[req, _ERROR], done, facts.get((req, _START)))
+        )
         observations.append(
             _Observation(
                 done.method,
