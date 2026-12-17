@@ -148,6 +148,8 @@ def test_alternative_projection_uses_only_its_actual_fields_and_scope(side, part
     before = deepcopy([req, reply])
     plan = decision.preview([req, reply], _NAME, budget=2)
     assert before == [req, reply] and plan.summary["already_issued"] == []
-    assert bool(plan.summary["evidence"][side]) == (change == "none")
-    assert (side in plan.summary["selected"]) == (partial or change != "none")
+    # A verified broad page identifies the target from its rows, never from a filled-in selector.
+    supported = change in ("none", "broad")
+    assert bool(plan.summary["evidence"][side]) == supported
+    assert (side in plan.summary["selected"]) == (partial or not supported)
     assert not plan.summary["pending"] and not plan.summary["unverified"]
