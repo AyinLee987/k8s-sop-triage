@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 
-from triage.agents import sop_steps
+from triage.agents import sop_steps, worker_timing
 from triage.agents.base import Agent, AgentResult, short
 from triage.agents.text_sop import initial_messages, run_tool_loop
 from triage.schema import Diagnosis
@@ -93,12 +93,14 @@ class CodeSopAgent(Agent):
             ref = next(iter(app["slow_lines"]))
             kind, _, name = ref.partition("/")
             trace.add(type="sop_step", name="slow_processing", workload=ref)
-            diag = self._judge_diagnosis(symptom, namespace,
-                                         {"耗时异常的日志": app["slow_lines"], "相关工作负载": tools.get_workload(kind.lower(), name)},
-                                         tools, label="J2_slow")
-            if diag.status == "no_fault_found":
-                return AgentResult(Diagnosis("undetermined", "other", "判断与处理耗时证据不一致",
-                                             unknowns=[f"{ref} 有耗时异常的提交记录，原因尚未核实"]))
+            workload = tools.get_workload(kind.lower(), name)
+            evidence = {"引用要求": "若能归因，请在 evidence 中单列配置原值，格式为 PROCESSING_DELAY_MS=值 或 limits.cpu=值。",
+                        "样本中最短的提交耗时（整毫秒）": app["worker_min_ms"],
+                        "相关工作负载": workload, "耗时异常的日志": app["slow_lines"]}
+            diag = self._judge_diagnosis(symptom, namespace, evidence, tools, label="J2_slow")
+            if diag.status in ("root_cause_found", "no_fault_found"):
+                supported = worker_timing.assess(app, workload, namespace)
+                return AgentResult(worker_timing.checked(diag, supported))
             return self._maybe_free(diag, symptom, namespace, tools, "处理耗时异常但无法归类")
 
         trace.add(type="sop_step", name="baseline_checks")

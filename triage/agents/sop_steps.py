@@ -395,6 +395,7 @@ class _WorkerEvent:
     consuming: bool = False
     slow: bool = False
     timing_gap: bool = False
+    elapsed_ms: Decimal | None = None
 
 
 def _worker_event(line: str) -> _WorkerEvent:
@@ -419,7 +420,7 @@ def _worker_event(line: str) -> _WorkerEvent:
     value = obj.get("elapsed_ms")
     if not isinstance(value, Decimal) or not value.is_finite() or not math.isfinite(value) or value < 0:
         return _WorkerEvent(consuming=True, timing_gap=True)
-    return _WorkerEvent(consuming=True, slow=value >= SLOW_MS)
+    return _WorkerEvent(consuming=True, slow=value >= SLOW_MS, elapsed_ms=value)
 
 
 def slow_lines(lines: list[str]) -> list[str]:
@@ -445,6 +446,7 @@ def collect_app_logs(tools, overview: dict) -> dict:
     results, errors, slow, dependencies = {}, {}, {}, {}
     gaps = []
     consuming = False
+    minimum = None
     for ref, names in pods_by_workload.items():
         merged, channel_errors, dependency, delayed = [], [], [], []
         for name in names[:PODS_PER_WORKLOAD]:
@@ -462,6 +464,10 @@ def collect_app_logs(tools, overview: dict) -> dict:
                     event = _worker_event(line)
                     consuming |= event.consuming
                     timing_gap |= event.timing_gap
+                    if event.elapsed_ms is not None:
+                        # Configured delay is integral, so flooring preserves the comparison.
+                        measured = int(event.elapsed_ms)
+                        minimum = measured if minimum is None else min(measured, minimum)
                     if event.slow:
                         delayed.append(tagged)
                 # Tool errors and Pod names are not application log messages.
@@ -482,7 +488,8 @@ def collect_app_logs(tools, overview: dict) -> dict:
         if delayed:
             slow[ref] = delayed[-5:]
     return {"logs": results, "error_lines": errors, "slow_lines": slow,
-            "dependency_lines": dependencies, "log_gaps": gaps, "worker_consuming": consuming}
+            "dependency_lines": dependencies, "log_gaps": gaps, "worker_consuming": consuming,
+            "worker_min_ms": minimum}
 
 
 def _parallel(jobs: dict) -> dict:

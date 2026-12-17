@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from triage.agents import sop_steps
+from triage.agents import sop_steps, worker_timing
 from triage.agents.base import Agent, AgentResult, short
 from triage.schema import Diagnosis
 
@@ -107,17 +107,9 @@ class RuleBaselineAgent(Agent):
             kind, _, name = ref.partition("/")
             workload = tools.get_workload(kind.lower(), name)
             return AgentResult(self._dependency(kind, name, workload, text, lines, namespace, tools, overview))
-        for ref, lines in app["slow_lines"].items():  # 20-worker step 5
-            kind, _, name = ref.partition("/")
-            workload = tools.get_workload(kind.lower(), name)
-            obj = {"kind": kind, "name": name, "namespace": namespace}
-            facts = sop_steps.workload_spec_facts(workload)
-            if facts["cpu_low"]:
-                return AgentResult(Diagnosis("root_cause_found", "cpu_limit_too_low", f"{ref} 的 CPU limit {facts['cpu_limit']} 过低",
-                                             obj, [lines[-1][:300], f"limits.cpu={facts['cpu_limit']}"]))
-            env = [e for c in workload.get("containers", []) for e in c.get("env", []) if "DELAY" in e or "_MS=" in e]
-            return AgentResult(Diagnosis("root_cause_found", "processing_too_slow", f"{ref} 处理耗时过长",
-                                         obj, [lines[-1][:300], *env[:3]]))
+        if app["slow_lines"]:  # 20-worker step 5
+            workload = tools.get_workload("deployment", "worker")
+            return AgentResult(worker_timing.assess(app, workload, namespace))
         decided = self._baseline(tools, overview, app, namespace)  # 01-pod-common step 4
         if decided:
             return AgentResult(decided)
