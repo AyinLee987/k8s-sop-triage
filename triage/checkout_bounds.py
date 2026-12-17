@@ -67,3 +67,69 @@ def bound_gap(
     left = _remaining(conversion_rpc_ns, conversion_server_ns)
     right = _remaining(charge_rpc_ns, charge_server_ns)
     return GapBounds(lower, lower + left + right)
+
+
+def _portion(total, known):
+    if known is None:
+        return GapBounds(0, total)
+    if _duration(known) > total:
+        raise ValueError("boundary offset exceeds enclosing span")
+    return GapBounds(known, known)
+
+
+@dataclass(frozen=True)
+class MarkerBounds:
+    conversion_to_charge: GapBounds
+    between_clients: GapBounds
+
+
+def from_nested_spans(
+    *,
+    client_gap_ns: int,
+    conversion_rpc_ns: int,
+    charge_rpc_ns: int,
+    conversion_server_ns: int,
+    charge_server_ns: int,
+    conversion_tail_ns: int | None = None,
+    charge_lead_ns: int | None = None,
+    after_conversion_client_ns: int | None = None,
+    before_charge_client_ns: int | None = None,
+) -> MarkerBounds:
+    """Translate matched SDK elapsed times to application bounds.
+
+    Required topology, in order: conversion marker A inside its receiver
+    span, client span end, B, C, client span start, D inside charge's
+    receiver span. Missing offsets are bounded by this topology, never
+    treated as readings of zero. The two client margins share a budget.
+    """
+    sdk = bound_gap(
+        checkout_ns=client_gap_ns,
+        conversion_rpc_ns=conversion_rpc_ns,
+        charge_rpc_ns=charge_rpc_ns,
+        conversion_server_ns=_duration(conversion_server_ns),
+        charge_server_ns=_duration(charge_server_ns),
+    )
+    tail = _portion(conversion_server_ns, conversion_tail_ns)
+    lead = _portion(charge_server_ns, charge_lead_ns)
+    after = _portion(client_gap_ns, after_conversion_client_ns)
+    before = _portion(client_gap_ns, before_charge_client_ns)
+    return MarkerBounds(
+        conversion_to_charge=GapBounds(
+            sdk.lower_ns + tail.lower_ns + lead.lower_ns,
+            sdk.upper_ns + tail.upper_ns + lead.upper_ns,
+        ),
+        between_clients=GapBounds(
+            max(0, client_gap_ns - after.upper_ns - before.upper_ns),
+            client_gap_ns - after.lower_ns - before.lower_ns,
+        ),
+    )
+
+
+def review_duration(bounds: GapBounds, *, claimed_at_least: bool, cutoff_ns: int) -> str:
+    """Review one explicit threshold claim, leaving ambiguous cases open."""
+    if type(claimed_at_least) is not bool or type(bounds) is not GapBounds:
+        raise ValueError("invalid threshold review")
+    verdict = bounds.threshold(cutoff_ns)
+    if verdict == "unresolved":
+        return "hold"
+    return "keep" if claimed_at_least == (verdict == "at_least") else "correct"
