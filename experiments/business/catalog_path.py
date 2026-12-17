@@ -58,6 +58,7 @@ def _run_fixture(source: Path, name: str):
             "TestQuoteReturns": "quote_returns_test.go",
             "TestQuoteLinked": "quote_linked_test.go",
             "TestQuoteRecovery": "quote_linked_test.go",
+            "TestQuoteBatch": "quote_batch_test.go",
             "TestQuoteRelay": "quote_relay_test.go",
             "TestCartConnectionRoute": "cart_connection_test.go",
             "TestCartSpan": "cart_span_test.go",
@@ -70,7 +71,8 @@ def _run_fixture(source: Path, name: str):
         overlay = root / "overlay.json"
         files = [test]
         if name in (
-            "TestQuoteReturns", "TestQuoteRelay", "TestQuoteLinked", "TestQuoteRecovery", "TestCartAttempts"
+            "TestQuoteReturns", "TestQuoteRelay", "TestQuoteLinked", "TestQuoteRecovery",
+            "TestQuoteBatch", "TestCartAttempts",
         ):
             files.append(test.with_name("quote_stats_test.go"))
         if name == "TestCartAttempts":
@@ -84,7 +86,7 @@ def _run_fixture(source: Path, name: str):
             files.append(test.with_name("cart_quote_test.go"))
         if name == "TestQuoteRelay":
             files.append(test.with_name("quote_returns_test.go"))
-        if name in ("TestQuoteLinked", "TestQuoteRecovery"):
+        if name in ("TestQuoteLinked", "TestQuoteRecovery", "TestQuoteBatch"):
             files.extend(
                 test.with_name(extra)
                 for extra in ("cart_quote_test.go", "cart_filter_test.go", "quote_returns_test.go")

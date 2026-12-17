@@ -1,7 +1,7 @@
 """Sequential pinned Holmes calls over one freshly bound synthetic GetQuote capture.
 
-The caller owns the fresh envelope and authorizes the visible request in
-read(request, page). Anonymous frontend lines alone cannot establish linkage.
+The caller owns the fresh envelope and authorizes the visible requests in
+read(request, page) or read(requests). Frontend lines alone cannot establish linkage.
 No file, external tool, model or network interface is exposed here.
 """
 
@@ -21,6 +21,7 @@ from triage import holmes_io, log_retry, query_arguments, tool_evidence, turn_re
 from triage.log_preview import split_output
 
 TOOL = "local_quote_probe"
+BATCH_TOOL = "local_quote_batch"
 _PAGES = ("entry", "returns", "client", "all")
 
 
@@ -57,14 +58,14 @@ def _verified(request, params, receipt, reply, outputs, blocked):
     _require(tool_evidence.result_problem(receipt, params, message=reply) is None)
     state, body = turn_replay.visible_body(params, reply, name)
     _require(state == "verified" and body == result["data"] == outputs[0])
-    return holmes_io.parse_object(body) if name == TOOL else None
+    return holmes_io.parse_object(body) if name in (TOOL, BATCH_TOOL) else None
 
 
-class Session:
+class _Session:
     """One frontend page followed by zero or more local reads, with a private guard history."""
 
     def __init__(self, api, logs, lines):
-        _require(type(lines) is list and len(lines) in (18, 19))
+        _require(type(lines) is list and len(lines) in self._sizes)
         _require(all(type(line) is str and line.splitlines() == [line] for line in lines))
         self._api = api
         self._logs = logs
@@ -83,6 +84,8 @@ class Session:
             for i, line in enumerate(self._lines)
             if holmes_io.parse_object(line)["message"] in ("request error", "request complete")
         )
+        if self._tool == BATCH_TOOL:
+            _require(len(eligible) * 2 == len(self._lines))
         sent, text, shown = cart_filter._render_checked(self._logs, batch, order, args, eligible)
         _require(holmes_io._same_json(sent, args) and retained._fields(batch) == before)
         _require(
@@ -93,31 +96,24 @@ class Session:
 
     def frontend(self):
         _require(not self.history and not self.messages and not self.reads)
-        args = {**cart_filter._ARGS, "filter": cart_filter._QUERIES["both_events"], "limit": 60}
+        args = {**cart_filter._ARGS, "filter": cart_filter._QUERIES["both_events"], "limit": self._limit}
         self._dispatch(log_retry.TOOL, args, self._render, False)
 
-    def probe(self, params, read, *, blocked=False):
+    def _check_read(self, params, read, blocked):
         _require(self.history and self.history[0]["tool_name"] == log_retry.TOOL)
-        _require(type(params) is dict and params.keys() == {"request", "page"})
-        _require(type(params["request"]) is str and params["request"].strip())
-        _require(type(params["page"]) is str and params["page"] in _PAGES)
         _require(type(blocked) is bool and callable(read))
         if blocked:
             _require(
                 any(
-                    c["tool_name"] == TOOL
+                    c["tool_name"] == self._tool
                     and c["result"]["status"] == "success"
                     and holmes_io._same_json(params, c["result"]["params"])
                     for c in self.history
                 )
             )
 
-        def project(args):
-            return _compact(read(args["request"], args["page"]))
-
-        return self._dispatch(TOOL, params.copy(), project, blocked)
-
     def _dispatch(self, name, params, backend, blocked):
+        _require(name in (log_retry.TOOL, self._tool))
         api = self._api
         cid = f"q{len(self.history) + 1}"
         request = {"id": cid, "function": {"name": name, "arguments": _compact(params)}}
@@ -143,9 +139,9 @@ class Session:
         span = SimpleNamespace(start_span=lambda **kw: nullcontext(SimpleNamespace(log=upstream._ignore)))
         with getattr(api, "lock", nullcontext()):
             executor = api.invoke.__self__.tool_executor
-            if name == TOOL:
+            if name == self._tool:
                 tool = api.tool_type(
-                    name=TOOL,
+                    name=self._tool,
                     parameters={k: {"type": "string", "required": True} for k in params},
                     get_parameterized_one_liner=lambda _: "",
                 )
@@ -154,7 +150,7 @@ class Session:
                 def lookup(name=None, *, tool_name=None, user_id=None):
                     # The pinned dispatcher forwards its optional user scope.
                     _require(user_id is None)
-                    _require((name, tool_name) in ((TOOL, None), (None, TOOL)))
+                    _require((name, tool_name) in ((self._tool, None), (None, self._tool)))
                     return tool
 
                 hook = patch.object(executor, "get_tool_by_name", lookup)
@@ -172,3 +168,51 @@ class Session:
         self.history.append(receipt)
         self.messages.extend([{"role": "assistant", "tool_calls": [request]}, reply])
         return value
+
+
+class Session(_Session):
+    """A single linked quote and its page-specific probes."""
+
+    _tool = TOOL
+    _sizes = (18, 19)
+    _limit = 60
+
+    def probe(self, params, read, *, blocked=False):
+        _require(type(params) is dict and params.keys() == {"request", "page"})
+        _require(type(params["request"]) is str and params["request"].strip())
+        _require(type(params["page"]) is str and params["page"] in _PAGES)
+        self._check_read(params, read, blocked)
+
+        def project(args):
+            return _compact(read(args["request"], args["page"]))
+
+        return self._dispatch(TOOL, params.copy(), project, blocked)
+
+
+class BatchSession(_Session):
+    """One batch of linked quote failures and ordered subsets of its visible requests."""
+
+    _tool = BATCH_TOOL
+    _sizes = (32, 152)
+    _limit = 100
+
+    def batch(self, requests, read, *, blocked=False):
+        _require(type(requests) is list and 1 <= len(requests) <= 64)
+        _require(all(type(r) is str and r and not any(ch.isspace() for ch in r) for r in requests))
+        _require(len(set(requests)) == len(requests))
+        frozen = requests.copy()
+        params = {"requests": json.dumps(frozen, separators=(",", ":"), allow_nan=False)}
+        self._check_read(params, read, blocked)
+
+        def project(args):
+            # Decode the exact string delivered by Tool.invoke. Never reorder
+            # or deduplicate IDs, or give the backend the caller's mutable list.
+            ids = holmes_io.parse_json(args["requests"])
+            _require(holmes_io._same_json(ids, frozen))
+            result = read(ids)
+            _require(type(result) is dict and result.keys() == {"rows"})
+            rows = result["rows"]
+            _require(type(rows) is list and all(type(row) is dict for row in rows))
+            return _compact(result)
+
+        return self._dispatch(BATCH_TOOL, params, project, blocked)
