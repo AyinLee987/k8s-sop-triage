@@ -103,3 +103,32 @@ python -m pytest -q tests/test_cart_decision.py tests/test_cart_decision_link.py
 使用固定版 Holmes 的参数校验、工具分派、筛选和消息序列化，日志获取后端由固定合成记录代替。共 24 次分派。没有字符串回退。逐一核对真实返回的源行位置和证据行号。新查法在这六种输入上比移除排除条件少传 19.7% 的额外 UTF-8 字节，配对数相同。没有核对 Service、后端或模型结论，不能据此估计费用或定位准确率。
 
 对按计划补查的回复，使用 `cart_decision.link(messages, extra, budget=1)`。输入为最初的消息前缀和已完成的后续消息。允许并行发出和乱序返回，按调用标识关联。必须符合按预算选定的查询顺序。固定时间窗要已结束，后续查询不能早于同窗已可见的相关回复。核对结果按原请求去重，分为查到调用方错误、查后未配对、待查和冲突。后续同一请求的身份冲突可撤销先前证据。重复标记不会被当成第二笔成功。没有显式行数上限的来源留在待查，其他合格来源仍可使用。此接口不发送查询，不改写历史。
+
+## 补到错误后查哪个 Service
+
+[服务核对](../triage/cart_service_check.py)只接受一次日志计划及其真实可见的后续消息。每个已配对请求都保留最早的有效行号。按服务合并 GetCart、GetQuote 和 Convert，按覆盖的不同请求数降序选择。相同数量时，按原目标顺序选择。首屏、补查和服务查询三个步骤之间不能偷看后面的回包。未配对和冲突请求不产生服务查询。
+
+~~~python
+from triage import cart_service_check
+
+limits = dict(log_budget=1, service_budget=3)
+plan = cart_service_check.preview(history, extra, **limits)
+# 若 plan 有值，plan.queries 是固定字段的只读查询草稿。接口不下发。
+result = cart_service_check.link(history, extra, followup, **limits)
+~~~
+
+已出现可核对的服务配置时不重复建议。先前收到的字段有矛盾则标记冲突，包括只投影部分端口字段的回包。无法验证是否命中的正则名称筛选和标签选择器不用于省略查询。已发出相同查询但缺少可信结果时标为已发出。待查与实际核验分开。后续调用按草稿顺序发出，允许并行和逆序返回。名称、参数、回包和投影须一致。只比较选择器和端口与固定版本清单的差异。错误码不能确定哪台进程收到了请求，也不能证明远端方法已经执行。
+
+[固定版调度实验](../scripts/cart_service_dispatch.py)在原六种日志上增加读取购物车失败、三个 RPC 各失败三次两组。八种输入的 30 行首屏相同。每种只做一次按请求补查，再分别配合配置匹配、选择器指向支付、目标端口加一。三个服务的公开端口和目标端口本来就相同，直接复制端口值不会产生故障。配置结果逐项与预设的原始行核对。
+
+~~~bash
+python -B -m scripts.cart_service_dispatch --source "$HOLMES" --logs-source "$LOGS" --jq "$JQ" --out service-dispatch.json
+python -m pytest -q tests/test_cart_service_check.py tests/test_cart_service_dispatch.py
+~~~
+
+| 每个场景最多查几个 Service | 实际查询 | 覆盖已配对请求 | 待查请求 | 发现选择器不同 | 发现端口不同 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 18 | 144/162 | 18 | 6 | 6 |
+| 3 | 24 | 162/162 | 0 | 8 | 8 |
+
+两种预算共享 16 个日志回包。每组按 24 个配置场景展开，共 216 笔，另有 27 笔未配对、27 笔身份冲突。额外的 6 次查询全部用于混合调用。这里的覆盖表示该笔请求对应的服务配置已经核对，同一份配置可以覆盖多笔请求。没有模拟故障概率，没有接入模型或集群，不能用于估计实际根因准确率。

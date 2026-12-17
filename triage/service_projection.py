@@ -42,6 +42,26 @@ _FIELDS = {
 _PORT_KEYS = {"name", "port", "targetPort", "protocol"}
 
 
+def visible_jq(req, reply):
+    """Read one unambiguous visible jq reply. Caller must first bind its tool call ID."""
+    from triage import query_arguments, turn_replay
+
+    fn = req["function"]
+    name = fn["name"]
+    if name != "kubernetes_jq_query" or reply.get("name") != name:
+        return None
+    if not query_arguments._unambiguous(req, reply) or any(
+        x.get("images") not in (None, []) or x.get("data") not in (None, "") for x in (req, fn, reply)
+    ):
+        return None
+    params = query_review._object(fn["arguments"])
+    state, body = turn_replay.visible_body(params, reply, name)
+    if state != "verified" or reply.get("status", "success") != "success":
+        return None
+    data = query_review._object(body)
+    return params, data
+
+
 def expected_app(name):
     return "frontend" if name == "frontend-external" else name
 
@@ -291,3 +311,33 @@ def link_conflicts(page, names, cutoff, services):
             conflicts.append({"service": name, "observations": observations})
     if conflicts:
         page["selector_conflicts"] = conflicts
+
+
+def _comparisons(params, data):
+    """Transient comparable facts for local deduplication. Never export raw port fields.
+
+    Only let name predicates we can check and direct field projections
+    suppress a lookup. In particular, do not run test() on archived input.
+    """
+    view = summarize(params, data)
+    if not view or params["label_selector"]:
+        return []
+    shape, filtered = _projection(params["jq_expr"])
+    if filtered and ".metadata.name==@" not in jq._compact(params["jq_expr"]).partition("{")[0]:
+        return []
+    rows = {row["name"]: row for row in jq._rows(shape, data)}
+    result = []
+    for item in view["items"]:
+        ports = rows[item["service"]].get("ports")
+        facts = {"selector": item["selected_app"]}
+        if isinstance(ports, list):
+            facts["count"] = len(ports)
+            if len(ports) == 1 and isinstance(port := ports[0], dict):
+                for field in _PORT_KEYS:
+                    value = port.get(field)
+                    if (field in ("port", "targetPort") and type(value) is int and 1 <= value <= 65535) or (
+                        field != "port" and isinstance(value, str) and value
+                    ):
+                        facts[field] = value
+        result.append((item, facts))
+    return result

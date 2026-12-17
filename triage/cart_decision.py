@@ -137,7 +137,7 @@ def _clock_guard(page, pos, clocks):
     return True
 
 
-def _pages(messages, extra, plan, note):
+def _completed(messages, extra, limit):
     """Join a completed prefix by call ID. Arrival order need not match issue order."""
     calls, replies = [], set()
     for msg in extra:
@@ -147,19 +147,25 @@ def _pages(messages, extra, plan, note):
             replies.add(msg["tool_call_id"])
         else:
             return None
-    if len(calls) > len(plan.queries) or set(calls) != replies:
+    if len(calls) > limit or set(calls) != replies:
         return None
     arrivals = tool_coach._arrivals([*messages, *extra], latest_only=False)
-    pages = {req["id"]: (pos, req, reply) for pos, req, reply in arrivals if req["id"] in replies}
+    return [(pos, req, reply) for pos, req, reply in arrivals if req["id"] in replies]
+
+
+def _pages(messages, extra, plan, note):
+    pages = _completed(messages, extra, len(plan.queries))
+    if pages is None:
+        return None
     clocks = {}
-    chosen = {(q.issued, i) for q in plan.queries[: len(calls)] for i in q.completion_lines}
+    chosen = {(q.issued, i) for q in plan.queries[: len(pages)] for i in q.completion_lines}
     relevant = {
         r["issued"]
         for locations in note["requests"]
         if any((item["issued"], item["completion_line"]) in chosen for item in locations)
         for r in locations
     }
-    if calls:
+    if pages:
         for pos, req, reply in tool_coach._arrivals(messages):
             if pos["issued"] in relevant and not _clock_guard(
                 cart_request_review._page(req, reply), pos, clocks
@@ -167,8 +173,7 @@ def _pages(messages, extra, plan, note):
                 return None
     targets = {}
     results = []
-    for cid, draft in zip(calls, plan.queries):
-        pos, req, reply = pages[cid]
+    for (pos, req, reply), draft in zip(pages, plan.queries):
         page = cart_request_review._page(req, reply)
         if not page or not holmes_io._same_json(draft.params, page[0]) or not _clock_guard(page, pos, clocks):
             return None

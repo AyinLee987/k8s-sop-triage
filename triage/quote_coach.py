@@ -9,11 +9,8 @@ from __future__ import annotations
 from triage import (
     cart_request_review,
     endpoint_overlap,
-    query_arguments,
-    query_review,
     service_projection,
     tool_coach,
-    turn_replay,
 )
 
 _SERVICE = "shippingservice"
@@ -22,19 +19,10 @@ _INVALID = (KeyError, ValueError, TypeError, IndexError, AttributeError, Overflo
 
 
 def _configuration(position, req, reply):
-    fn = req["function"]
-    name = fn["name"]
-    if name != "kubernetes_jq_query" or reply.get("name") != name:
+    source = service_projection.visible_jq(req, reply)
+    if not source:
         return None
-    if not query_arguments._unambiguous(req, reply) or any(
-        x.get("images") not in (None, []) or x.get("data") not in (None, "") for x in (req, fn, reply)
-    ):
-        return None
-    params = query_review._object(fn["arguments"])
-    state, body = turn_replay.visible_body(params, reply, name)
-    if state != "verified" or reply.get("status", "success") != "success":
-        return None
-    data = query_review._object(body)
+    params, data = source
     if view := service_projection.summarize(params, data):
         for item in view["items"]:
             if item["service"] == _SERVICE:
