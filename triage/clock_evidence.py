@@ -172,7 +172,7 @@ def _pages(raw, events, params):
         yield e, rows, footer, counts, True
 
 
-def _index(raw, events, params):
+def _index(raw, events, params, *, canonical=False):
     pages, single, mixed = [], {}, {}
     total = 0
     for e, rows, footer, counts, multiple in _pages(raw, events, params):
@@ -188,8 +188,12 @@ def _index(raw, events, params):
             if not parsed:
                 continue
             stamp, kind = parsed
-            seen[line] += 1
-            lines.append((stamp, kind, n, (pod, line, seen[line])))
+            # Optional identity across re-renderings of the same JSON row.
+            # Preserve exact parsed time even if a decimal timestamp is
+            # rounded in the JSON library, plus multiplicity on one page.
+            key = (stamp, json.dumps(parse_object(line), sort_keys=True)) if canonical else line
+            seen[key] += 1
+            lines.append((stamp, kind, n, (pod, key, seen[key])))
         if not lines:
             continue
         before = len(lines)

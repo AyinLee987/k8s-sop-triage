@@ -68,7 +68,7 @@ def _compact(text):
     return re.sub(r"(?<![0-9]) | (?![0-9])", "", text)
 
 
-def _series(evidence):
+def _series(evidence, *, preserve_order=False):
     rows = [evidence] if isinstance(evidence, str) else evidence
     if not isinstance(rows, list) or not all(isinstance(row, str) for row in rows):
         return None
@@ -80,7 +80,9 @@ def _series(evidence):
             if not text or _ANOTHER.search(text):
                 return None
             continue
-        values = sorted(map(int, re.split(r"[/、]", match["values"])))
+        values = list(map(int, re.split(r"[/、]", match["values"])))
+        if not preserve_order:
+            values.sort()
         if found or len(values) != int(match["count"]) or len(values) % 2 == 0:
             return None
         found = ("evidence" if isinstance(evidence, str) else f"evidence.{i}", values)
