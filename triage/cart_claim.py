@@ -157,12 +157,13 @@ def markdown(note):
             "counterexample": "至少一笔在另一处调用收到错误，不能将全部失败归到同一个调用点。",
         }[note["state"]]
         lines.append(f"检查每笔是否都在调用 {note['rpc']} 时收到错误。" + status)
+    omitted = f"，另有 {source['omitted']} 行未展示" if source["omitted"] else ""
     lines.extend(
         [
             "",
             (
                 f"按发出顺序，第 {source['issued']} 次工具请求从第 {source['visible_from']} 轮可见。"
-                f"本页显示 {source['shown']} 行，另有 {source['omitted']} 行未展示。"
+                f"本页显示 {source['shown']} 行{omitted}。"
                 f"所选 {source['count']} 笔 GET /cart 返回 500。"
             ),
             "",

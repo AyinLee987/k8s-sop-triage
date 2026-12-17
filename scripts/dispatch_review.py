@@ -155,10 +155,23 @@ def main(argv=None):
         action="store_true",
         help="compare the original FL checks and verified reply hints against frozen grades",
     )
+    cart = cli.add_mutually_exclusive_group()
+    cart.add_argument(
+        "--cart-claim", action="store_true", help="check one pending final answer for a cart count hint"
+    )
+    cart.add_argument(
+        "--cart-check", nargs="+", metavar="VALUE",
+        help="check one explicit RPC against the issue number and every completion line in a cart burst",
+    )
     args = cli.parse_args(argv)
     display = render
     try:
-        if args.compare_replies:
+        if args.cart_claim or args.cart_check is not None:
+            from scripts import cart_claim_review
+
+            data = cart_claim_review.collect(args, _inputs(args))
+            display = cart_claim_review.render
+        elif args.compare_replies:
             _require(args.learn and args.turn is None)
             from scripts import dispatch_comparison
 
