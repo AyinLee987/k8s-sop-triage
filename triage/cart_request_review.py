@@ -85,7 +85,7 @@ def _gaps(groups, pages):
     return sorted(gaps, key=lambda row: _order(row["completions"][0]))
 
 
-def _index(arrivals, *, gaps_only=False):
+def _read_pages(arrivals):
     pages = []
     identities, facts, conflicts = {}, {}, set()
     for pos, req, reply in arrivals:
@@ -105,6 +105,11 @@ def _index(arrivals, *, gaps_only=False):
     for (key, kind), row in facts.items():
         if kind == vf._DONE and (key, vf._ERROR) in facts and str(row.get("http.resp.status")) == "200":
             conflicts.add(key)
+    return pages, facts, conflicts
+
+
+def _index(arrivals, *, gaps_only=False):
+    pages, facts, conflicts = _read_pages(arrivals)
     groups = {}
     for pos, page, _ in pages:
         keys = {kinds[vf._DONE]: key for key, kinds in page.items() if vf._DONE in kinds}
