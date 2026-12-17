@@ -45,6 +45,14 @@ python -B -m scripts.cart_exclusion_repro --source $HolmesSource --out .\cart-ex
 python -m pytest -q tests/test_cart_exclusion.py tests/test_cart_exclusion_guards.py tests/test_cart_exclusion_repro.py tests/test_log_funnel.py
 ~~~
 
+## 除了 ping 还有其他排除词怎么办
+
+例如 `ping|"error"` 会同时排掉包含 shipping 的行和带 error 键的行。仅把 ping 加上单词边界，两种报价相关错误仍然全部消失。此时撤销单词边界改法，保留“错误行未配到”的提醒。直接删去其他排除条件可能改变查询意图，程序不自动尝试。
+
+[预览检查](../triage/cart_exclusion_retry.py)分别核对固定前端的消息、级别和错误字段。允许冒号后无空格或一个空格，保留引号，对每种调用分别枚举 16 个非 OK 状态码。剩余分支即使单独都不能覆盖全部错误，合在一起能挡住某个调用在某种布局下的全部状态码，也不建议仅改 ping。不会跨字段拼字串、猜测错误描述或运行原调查里的正则。还有某种状态码能通过时，只代表未证实完全遮挡，不保证能找回某一笔错误。
+
+[合成对照](../tests/test_cart_exclusion_literals.py)覆盖带引号的词、多分支、单个状态码缺口和不应跨字段匹配的输入。另用锁定版 Holmes 过滤器核对，报价和换汇各 16 种状态码、两种 JSON 布局共 64 行。五种引号条件及全状态码组合各自挡掉 64 行，探活词 health 保留 64 行。对两种调用各 7 份有 9 笔未配对失败的页面，旧版建议仅改 ping 的 14 份中有 12 份仍会全部遮挡。修复后只保留有效的 2 份预览。
+
 ## 只改一个排除词，能保住旧证据吗
 
 第 25 轮看到查询参数时，只能提示裸词 `ping` 会命中 `shipping`。第 26 轮拿到 #45 的回复后，才有依据考虑把这个分支改为 `\bping\b`。按正则的单词边界匹配，`/ping` 仍然命中，`shipping` 不再命中。其他排除分支、包含条件、目标、时间和显示上限一律不改。这比只认探活路径更接近原查询，但仍可能匹配到业务描述里的独立单词。

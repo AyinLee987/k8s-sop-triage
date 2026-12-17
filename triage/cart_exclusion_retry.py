@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from triage import cart_exclusion, cart_quote, visible_failures
+from triage.frontend_events import RPC_CODES
 from triage.log_preview import split_output
 
 # Mask simple, balanced groups and digit classes. A masked branch never
@@ -69,17 +70,32 @@ def _missing_errors(lines, params):
     )
 
 
+def _still_excluded(terms):
+    """Veto losing every code for either site in a supported JSON layout."""
+
+    def blocked(field):
+        return any(term in field for term in terms)
+
+    # Check each field separately. The RPC description is unknown, so
+    # neither its content nor a closing quote may complete a match.
+    for space in ("", " "):
+        if blocked(f'"message":{space}"request error"') or blocked(f'"severity":{space}"error"'):
+            return True
+        for prefix, site in cart_quote._PREFIX.items():
+            if site in _SITES:
+                field = f'"error":{space}"{prefix}rpc error: code = '
+                if all(blocked(field + code + " desc = ") for code in RPC_CODES.lower().split("|")):
+                    return True
+    return False
+
+
 def _replacement(params):
     branches = params["exclude_filter"].split("|")
     if sum(s.lower() == "ping" for s in branches) != 1:
         return None
-    # A different exclusion may still block the same fixed error message.
-    other = "|".join(s for s in branches if s.lower() != "ping")
-    # Every recognized RPC error has this separator, before any free text.
-    if any(term in " desc = " for term in other.lower().split("|") if term):
-        return None
-    rest = cart_exclusion.inspect({**params, "exclude_filter": other})
-    if rest and set(rest["blocked"]).intersection(_SITES):
+    # plan() already restricted the original expression to ASCII literals.
+    other = {s.lower() for s in branches if s.lower() != "ping"}
+    if other and _still_excluded(other):
         return None
     value = "|".join(r"\b" + s + r"\b" if s.lower() == "ping" else s for s in branches)
     return value if len(value) <= 1024 else None
