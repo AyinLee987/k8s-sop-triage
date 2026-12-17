@@ -113,3 +113,68 @@ def test_cli_quiet_without_cached_checkout(tmp_path, capsys):
     assert bad.value.code == 2
     out = capsys.readouterr()
     assert not out.out and str(tmp_path) not in out.err
+
+
+def _lineage(forward):
+    rows = _records(forward)
+    for row in rows:
+        ids = []
+        for i in range(1, 6):
+            ids.extend([i, i, i] if forward else [0, i, 0])
+        row["orders"] = ids + [i + 1 for i in row["release"]]
+    return rows
+
+
+@pytest.mark.parametrize("forward", [True, False])
+def test_local_checkout_ancestors_disambiguate_shared_traces_only_after_propagation(forward):
+    rows = _lineage(forward)
+    result = trial._check(rows, forward, lineage=True)
+    for key, table in result.items():
+        assert table["ancestor_correct"] == (600 if forward else 0)
+        assert table["ancestor_wrong"] == 0
+        assert table["ancestor_unresolved"] == (0 if forward else 600)
+        assert table["trace_correct"] == (600 if forward and key == "independent" else 0)
+        if forward:
+            assert (table["missing_parent_controls"], table["held"], table["retained"]) == (2400, 2400, 9600)
+
+
+@pytest.mark.parametrize("index", range(20))
+def test_missing_span_in_one_shared_branch_does_not_backfill_from_another(index):
+    row = _lineage(True)[-1]
+    owners = row["orders"]
+    missing = owners[index] - 1
+    owners[index] = 0
+    want = [None if i == missing else 3 * i + 2 for i in row["release"]]
+    assert trial._by_order(row["aliases"], owners) == want
+
+
+@pytest.mark.parametrize("issue", ["zero", "wrong", "bool", "extra", "truncated", "reordered", "merged"])
+def test_invalid_parent_evidence_cannot_validate_a_complete_measurement(issue):
+    rows = _lineage(True)
+    keys = rows[1]["orders"]
+    if issue == "zero":
+        keys[0] = 0
+    if issue == "wrong":
+        keys[0] = 10
+    if issue == "bool":
+        keys[0] = True
+    if issue == "extra":
+        keys.append(1)
+    if issue == "truncated":
+        keys.pop()
+    if issue == "reordered":
+        keys[-2], keys[-1] = keys[-1], keys[-2]
+    if issue == "merged":
+        keys[:] = [1] * len(keys)
+    with pytest.raises(ValueError):
+        trial._check(rows, True, lineage=True)
+
+
+def test_trace_disagreement_and_parent_collision_block_only_involved_branches():
+    data = _lineage(True)[0]
+    aliases = data["aliases"]
+    owners = data["orders"]
+    aliases[0] = 2
+    assert trial._by_order(aliases, owners) == [None, 5, 8, 11, 14]
+    owners[7] = 4
+    assert trial._by_order(aliases, owners) == [None, 5, None, None, 14]

@@ -13,6 +13,7 @@ import (
 
 	pb "github.com/GoogleCloudPlatform/microservices-demo/src/checkoutservice/genproto"
 	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 )
@@ -20,10 +21,11 @@ import (
 const width = 5
 
 type overlapBatch struct {
-	ctx    context.Context
-	parked chan chan struct{}
-	mu     sync.Mutex
-	events []trace.TraceID
+	ctx       context.Context
+	parked    chan chan struct{}
+	mu        sync.Mutex
+	events    []trace.TraceID
+	receivers []trace.SpanID
 }
 
 func (b *overlapBatch) receive(ctx context.Context, method string) error {
@@ -46,6 +48,7 @@ func (b *overlapBatch) receive(ctx context.Context, method string) error {
 		return fmt.Errorf("unexpected receiver event")
 	}
 	b.events = append(b.events, sc.TraceID())
+	b.receivers = append(b.receivers, sc.SpanID())
 	return nil
 }
 
@@ -70,9 +73,77 @@ type overlapResult struct {
 	Shared  bool       `json:"shared"`
 	Release [width]int `json:"release"`
 	Aliases []int      `json:"aliases"`
+	Orders  []int      `json:"orders,omitempty"`
 }
 
-func overlapTrial(t *testing.T, svc *checkoutService, active *atomic.Pointer[overlapBatch], order [width]int, shared bool) overlapResult {
+// Observe the SDK's real parent references. Keys stay in this Go process.
+// No observer ever reads a schedule, product amount, user or business ID.
+type spanKey struct {
+	trace trace.TraceID
+	id    trace.SpanID
+}
+
+type spanRecord struct {
+	parent spanKey
+	kind   trace.SpanKind
+	order  bool
+	remote bool
+}
+
+type orderSpans struct {
+	mu        sync.Mutex
+	rows      map[spanKey]spanRecord
+	duplicate bool
+}
+
+func spanIndex(c trace.SpanContext) spanKey { return spanKey{c.TraceID(), c.SpanID()} }
+
+func (s *orderSpans) OnStart(_ context.Context, span sdktrace.ReadWriteSpan) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := spanIndex(span.SpanContext())
+	if _, ok := s.rows[key]; ok {
+		s.duplicate = true
+	}
+	s.rows[key] = spanRecord{spanIndex(span.Parent()), span.SpanKind(), span.Name() == "PlaceOrder", span.Parent().IsRemote()}
+}
+func (*orderSpans) OnEnd(sdktrace.ReadOnlySpan)      {}
+func (*orderSpans) Shutdown(context.Context) error   { return nil }
+func (*orderSpans) ForceFlush(context.Context) error { return nil }
+
+func (s *orderSpans) project(t *testing.T, b *overlapBatch) []int {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.duplicate {
+		t.Fatal("duplicate span key")
+	}
+	labels := map[spanKey]int{}
+	owners := make([]int, len(b.events))
+	for i, traceID := range b.events {
+		receiver := s.rows[spanKey{traceID, b.receivers[i]}]
+		client := s.rows[receiver.parent]
+		if receiver.kind != trace.SpanKindServer || !receiver.remote || receiver.parent.trace != traceID ||
+			client.kind != trace.SpanKindClient || client.remote {
+			t.Fatal("unexpected gRPC parent references")
+		}
+		if client.parent == (spanKey{}) {
+			continue
+		}
+		parent := s.rows[client.parent]
+		if client.parent.trace != traceID || !parent.order || parent.kind != trace.SpanKindInternal {
+			t.Fatal("unexpected checkout parent")
+		}
+		if labels[client.parent] == 0 {
+			labels[client.parent] = len(labels) + 1
+		}
+		owners[i] = labels[client.parent]
+	}
+	clear(s.rows)
+	return owners
+}
+
+func overlapTrial(t *testing.T, svc *checkoutService, active *atomic.Pointer[overlapBatch], order [width]int, shared bool, spans *orderSpans) overlapResult {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -134,10 +205,17 @@ func overlapTrial(t *testing.T, svc *checkoutService, active *atomic.Pointer[ove
 			t.Fatal("quote or payment left the order trace")
 		}
 	}
-	return overlapResult{shared, order, events}
+	result := overlapResult{Shared: shared, Release: order, Aliases: events}
+	if spans != nil {
+		result.Orders = spans.project(t, b)
+	}
+	return result
 }
 
-func TestCheckoutOverlap(t *testing.T) {
+func TestCheckoutOverlap(t *testing.T) { orderSchedule(t, false) }
+func TestCheckoutLineage(t *testing.T) { orderSchedule(t, true) }
+
+func orderSchedule(t *testing.T, record bool) {
 	var active atomic.Pointer[overlapBatch]
 	server := func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handle grpc.UnaryHandler) (any, error) {
 		if err := active.Load().receive(ctx, info.FullMethod); err != nil {
@@ -153,12 +231,17 @@ func TestCheckoutOverlap(t *testing.T) {
 		return err
 	}
 	svc := contextCheckout(t, server, client)
+	var spans *orderSpans
+	if record {
+		spans = &orderSpans{rows: map[spanKey]spanRecord{}}
+		otel.GetTracerProvider().(*sdktrace.TracerProvider).RegisterSpanProcessor(spans)
+	}
 	var results []overlapResult
 	var explore func([width]int, int, uint)
 	explore = func(order [width]int, i int, used uint) {
 		if i == width {
 			for _, shared := range []bool{false, true} {
-				results = append(results, overlapTrial(t, svc, &active, order, shared))
+				results = append(results, overlapTrial(t, svc, &active, order, shared, spans))
 			}
 			return
 		}

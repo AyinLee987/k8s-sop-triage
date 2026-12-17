@@ -48,16 +48,40 @@ def _candidate_rows(events):
     return {"first": last_conversions, "last": last_conversions[::-1], "trace": pairs}
 
 
-def _check(rows, forward):
+def _by_order(aliases, owners):
+    """Use only common checkout ancestors. Never assign an unattached event by elimination."""
+    _require(type(owners) is list and len(owners) == len(_EVENTS))
+    groups = defaultdict(list)
+    for index, owner in enumerate(owners):
+        _require(type(owner) is int and 0 <= owner <= _WIDTH)
+        if owner:
+            groups[owner].append(index)
+    matches = {}
+    for positions in groups.values():
+        if [_EVENTS[i] for i in positions] != ["convert", "quote", "convert", "charge"]:
+            continue
+        if len({aliases[i] for i in positions}) != 1:
+            continue
+        matches[positions[-1]] = positions[2]
+    return [matches.get(i) for i in range(3 * _WIDTH, 4 * _WIDTH)]
+
+
+def _check(rows, forward, *, lineage=False):
     _require(type(forward) is bool and type(rows) is list)
     design = [(list(p), shared) for p in permutations(range(_WIDTH)) for shared in (False, True)]
     _require(len(rows) == len(design))
     groups = {"independent": Counter(), "shared": Counter()}
     for row, (truth, shared) in zip(rows, design, strict=True):
-        _require(type(row) is dict and row.keys() == {"release", "shared", "aliases"})
+        fields = {"release", "shared", "aliases"}
+        if lineage:
+            fields.add("orders")
+        _require(type(row) is dict and row.keys() == fields)
         aliases = row["aliases"]
         _require(type(aliases) is list and len(aliases) == len(_EVENTS))
         candidates = _candidate_rows(list(zip(_EVENTS, aliases, strict=True)))
+        if lineage:
+            owners = row["orders"]
+            candidates["ancestor"] = _by_order(aliases, owners)
         # Only after choosing the candidate rows use the independent barriers
         # to score them and verify both observed receiver projections.
         _require(row["shared"] is shared and _same_json(row["release"], truth))
@@ -71,6 +95,20 @@ def _check(rows, forward):
             _require(len(set(conversions)) == 2 * _WIDTH and not set(conversions).intersection(quote))
         group = groups["shared" if shared else "independent"]
         group.update(panels=1, orders=_WIDTH)
+        if lineage:
+            expected_owners = []
+            for k in range(1, _WIDTH + 1):
+                expected_owners.extend([k, k, k] if forward else [0, k, 0])
+            _require(owners == expected_owners + [i + 1 for i in truth])
+            if forward:
+                # Same complete capture. Suppress each parent reference in turn;
+                # a missing parent must never be inferred from the schedule.
+                for index, owner in enumerate(owners):
+                    obscured = owners.copy()
+                    obscured[index] = 0
+                    seen = _by_order(aliases, obscured)
+                    _require(seen == [None if k + 1 == owner else 3 * k + 2 for k in truth])
+                    group.update(missing_parent_controls=1, held=1, retained=_WIDTH - 1)
         expected = [3 * i + 2 for i in truth]
         for policy, proposed in candidates.items():
             _require(len(proposed) == _WIDTH)
@@ -82,22 +120,24 @@ def _check(rows, forward):
     return {key: dict(values) for key, values in groups.items()}
 
 
-def run(source):
+def run(source, *, lineage=False):
+    probe = "TestCheckoutLineage" if lineage else "TestCheckoutOverlap"
     return {
         "revision": context.upstream.REVISION,
         "in_memory_dependencies": True,
         "width": _WIDTH,
-        "original": _check(context._run(source, False, "TestCheckoutOverlap"), False),
-        "forwarded": _check(context._run(source, True, "TestCheckoutOverlap"), True),
+        "original": _check(context._run(source, False, probe), False, lineage=lineage),
+        "forwarded": _check(context._run(source, True, probe), True, lineage=lineage),
     }
 
 
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--source", type=Path, required=True)
+    cli.add_argument("--lineage", action="store_true", help="compare the checkout parent span of each RPC")
     args = cli.parse_args(argv)
     try:
-        result = run(args.source)
+        result = run(args.source, lineage=args.lineage)
     except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired):
         cli.exit(2, "Could not verify checkout overlap. Check source hashes, Go and the offline cache.\n")
     print(json.dumps(result, sort_keys=True, indent=2))
