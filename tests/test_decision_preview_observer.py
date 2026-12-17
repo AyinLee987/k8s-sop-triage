@@ -22,10 +22,10 @@ def _model(row):
     return _Model(**wire, tool_calls=calls or None)
 
 
-def _walk(rows, scope, prompt=None):
+def _walk(rows, scope, prompt=None, *, evidence=False):
     before = deepcopy(rows)
     first = next(i for i, item in enumerate(rows) if item["role"] == "assistant")
-    observer = stream.PreviewObserver(rows[:first], **_ARGS, scope=scope)
+    observer = stream.PreviewObserver(rows[:first], **_ARGS, scope=scope, evidence=evidence)
     found = []
     for i, item in enumerate(rows):
         if item["role"] != "assistant":
@@ -33,7 +33,7 @@ def _walk(rows, scope, prompt=None):
         model = _model(item)
         dump = model.model_dump()
         _inspect(observer, model)
-        assert not observer.alert and not observer.wording_hint_only
+        assert not observer.alert and not observer.wording_hint_only and observer.scope_location is None
         question = prompt if not model.tool_calls else None
         tools = _tools() + [{"function": {"name": "private-unrelated-tool"}}]
         assert observer.choose(rows[:i], model, compacted=False, tools=tools, prompt=question) is model
@@ -44,7 +44,8 @@ def _walk(rows, scope, prompt=None):
         for private in ("private", "visa_electron", "tool_calls", "解释用户侧", "用户反馈："):
             assert private not in repr(vars(observer))
     assert rows == before
-    note = decision_previews.inspect(rows, scope=scope, prompt=prompt)
+    note = decision_previews.inspect(rows, scope=scope, prompt=prompt, evidence=evidence)
+    assert observer.scope_location == note.get("scope_location")
     assert found == [note[key] for key in ("tool", "answer") if note[key]]
     assert observer.wording_hint_only is note["wording_hint_only"]
     return observer, found

@@ -12,22 +12,25 @@ class PreviewObserver(decision_observer.DecisionObserver):
     does not consume the final-answer review. No callback, approval or retry is triggered.
     """
 
-    def __init__(self, messages, *, scope="fields", **options):
+    def __init__(self, messages, *, scope="fields", evidence=False, **options):
         super().__init__(messages, **options)
         self._scope = scope if type(scope) is str and scope in decision_previews.SCOPES else None
-        self.active = self.active and self._scope is not None
+        self.active = self.active and self._scope is not None and type(evidence) is bool
+        self._evidence = evidence is True
         self._offered = False
+        self._clear_preview()
+
+    def _clear_preview(self):
+        self.scope_location = None
         self.alert = None
         self.wording_hint_only = False
 
     def inspect_choices(self, response):
-        self.alert = None
-        self.wording_hint_only = False
+        self._clear_preview()
         super().inspect_choices(response)
 
     def choose(self, history, message, *, compacted, tools, prompt=None):
-        self.alert = None
-        self.wording_hint_only = False
+        self._clear_preview()
         expected = self._expected
         selected = super().choose(history, message, compacted=compacted, tools=tools)
         note = self.latest
@@ -48,9 +51,13 @@ class PreviewObserver(decision_observer.DecisionObserver):
                     self.alert = offer
                     self._offered = True
             else:
-                _, self.alert = decision_previews._answer(prefix, prompt, note)
-                self.wording_hint_only = bool(note.get("symptom_check") and self.alert is None)
+                _, self.alert = decision_previews._answer(prefix, prompt, note, evidence=self._evidence)
+                symptom = note.get("symptom_check")
+                self.wording_hint_only = bool(symptom and self.alert is None)
+                if symptom and (self._evidence or self.wording_hint_only):
+                    self.scope_location = decision_previews._scope_location(symptom)
         except Exception:  # noqa: BLE001 - never interrupt the provider or publish a partial result
-            self.alert = self.latest = None
-            self.active = self.wording_hint_only = False
+            self._clear_preview()
+            self.latest = None
+            self.active = False
         return selected

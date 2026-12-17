@@ -132,6 +132,47 @@ def _why(check):
     return lines
 
 
+_WORDS = {"zero": "贡献为零", "no_effect": "没有影响或贡献", "outside": "窗口外"}
+_RELATIONS = {
+    "selected": "待核对的同一项",
+    "unnamed": "服务未明确",
+    "other_service": "另一服务",
+    "group": "包含同名服务的组合",
+    "unresolved": "服务同名，具体资源待核对",
+    "different_kind": "资源类型不同",
+    "different_name": "资源名称不同",
+    "same_reference": "资源引用相同，角色待核对",
+}
+
+
+def _mentions(markers):
+    return "、".join(_WORDS[m] for m in markers)
+
+
+def _positions(group, fields, relation):
+    for field, markers in fields.items():
+        if field == "other":
+            where = (f"`{group}` 的" if group else "报告中的") + "其他字段"
+        else:
+            where = "`" + (f"{group}." if group else "") + field + "`"
+        yield f"- {where}（{relation}）提到{_mentions(markers)}。"
+
+
+def _related(label, related):
+    yield f"### {label}"
+    yield ""
+    for row in related.get("preamble", []):
+        yield f"- 前文第 {row['line']} 行提到{_mentions(row['markers'])}。"
+    for item in related.get("items", []):
+        relation = _RELATIONS[item["reference"]]
+        if item["markers"]:
+            yield from _positions(item["item"], item["markers"], relation)
+        else:
+            yield f"- `{item['item']}`（{relation}）仅名称相关，未发现上述表述。"
+    yield from _positions("", related.get("report", {}), "报告其他部分")
+    yield ""
+
+
 def render(report):
     scope = report["scope"]
     lines = [
@@ -189,6 +230,18 @@ def render(report):
         lines.extend(["", "## 哪些失败仍需核对", ""])
         for check in report["scope_checks"]:
             lines.extend(_why(check))
+    related = [r for r in report["reviews"] if (r["answer"] or {}).get("related")]
+    if related:
+        lines.extend(
+            [
+                "## 改一处以后还要核对哪里",
+                "",
+                "措辞预览只改一个字段。下列位置仍保留原文。问句、引述和否定也可能命中，服务同名也不等于同一资源。请先核对指代和语境，不能直接判作矛盾。",
+                "",
+            ]
+        )
+        for row in related:
+            lines.extend(_related(row.get("run", "本次输入"), row["answer"]["related"]))
     return "\n".join(lines)
 
 
@@ -200,7 +253,9 @@ def main(argv=None):
     selection.add_argument("--run", metavar="FL04-r3", help="one local FL history")
     cli.add_argument("--scope", choices=decision_previews.SCOPES, default="fields")
     cli.add_argument(
-        "--evidence", action="store_true", help="show scope evidence even when a wording preview exists"
+        "--evidence",
+        action="store_true",
+        help="include scope evidence and related wording outside each preview",
     )
     cli.add_argument("--json", action="store_true")
     cli.set_defaults(answer_context=True)

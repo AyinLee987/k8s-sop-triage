@@ -21,7 +21,7 @@ _require = dispatch_review._require
 SCOPES = ("fields", "answer", "all")
 
 
-def _answer(prefix, prompt, note):
+def _answer(prefix, prompt, note, *, evidence=False):
     """Only called after the complete pending decision passed unsigned review."""
     pending = {k: v for k, v in prefix[-1].items() if k != "token_count"}
     facts = decision_format.inspect(pending)
@@ -38,7 +38,9 @@ def _answer(prefix, prompt, note):
         if candidate:
             symptom = note["symptom_check"]
             source = symptom["source"]
-            _require(candidate.summary["context"]["field"] == symptom["field"])
+            context = candidate.summary["context"]
+            _require(context["field"] == symptom["field"])
+            related = {k: context[k] for k in ("preamble", "items", "report") if context[k]} if evidence else {}
             return facts, {
                 "turn": note["turn"],
                 "kind": "wording",
@@ -46,7 +48,8 @@ def _answer(prefix, prompt, note):
                 "span": candidate.summary["span"],
                 "source": {k: source[k] for k in ("issued", "returned", "visible_from", "completion_lines")},
                 "error_line": source.get("error_line"),
-                "preamble_lines": [r["line"] for r in candidate.summary["context"]["preamble"]],
+                "preamble_lines": [r["line"] for r in context["preamble"]],
+                **({"related": related} if related else {}),
             }
     return facts, None
 
@@ -107,7 +110,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
             _require(note["state"] in ("tools", "answer") and note["turn"] == turns)
             if note["state"] == "answer":
                 _require(index == len(messages) - 1)
-                _, answer = _answer(prefix, prompt, note)
+                _, answer = _answer(prefix, prompt, note, evidence=evidence)
             elif scope != "answer" and tool is None:
                 proposed = _tool(prefix, note)
                 if scope == "all" or _isolated(proposed):

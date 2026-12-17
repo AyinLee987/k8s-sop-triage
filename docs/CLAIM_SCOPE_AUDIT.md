@@ -303,3 +303,11 @@ python -B -I -S scripts/dispatch_review.py --stdin --answer-format
 python -B -I -S scripts/decision_previews.py --learn --evidence
 python -B -I -S scripts/decision_previews.py --stdin --evidence --json
 ~~~
+
+## 改一处以后还要核对哪里
+
+措辞预览只改一个 `explains` 字段。以前清单只转述前言行号，可能遗漏原报告其他位置相似的表述。现在 `--evidence` 同时列出[局部预览](../triage/decision_text.py)已经定位的前文行、其他根因和排除项中的字段及报告其他部分。未知字段归入“其他字段”，不转述原文。问句、引述或否定也可能含这些词。服务同名会单列，不能据此认定对象相同或根因判断互相冲突。
+
+在 24 份学习答复中，两份通过措辞预览条件。除已列的两个前文位置，另有 3 处措辞，分别来自一项其他根因和两项排除。其中 2 处是另一服务，1 处服务同名、资源未确定。另有 1 项只有服务同名。原有预览范围不变，不会自动改第二处。
+
+[观察器](../triage/decision_preview_observer.py)也可传入 `evidence=True`。读取当轮的 `alert.related`（有符合条件的措辞预览及其他位置时）与 `scope_location`。没有单独核对原始提问时只保留证据位置，不推断改稿及关联文字。每次检查新选择时清除旧值。[端到端测试](../tests/test_decision_related.py)包含无前文、仅名称相关、私有字段、缺少或替换提问和陈旧选择。
