@@ -708,3 +708,12 @@ python -B -I -S scripts/dispatch_review.py --stdin --answer-scope
 检查器只对 32 次完整复查给出新比较，全部与受控端口一致。其余 96 次均保留缺证据状态。若强行用旧值补缺，这 96 次中会有 56 次至少一个值失效，24 次误报一致，24 次误报不一致。两边一起变化仍可能维持原判断。这里的反事实计数仅适用于上述均衡构造，不能推算线上错误率或模型答对率。
 
 复现时用与[首次补字段实验](../scripts/decision_field_controls.py)相同的锁定依赖和本地隔离环境，运行 `python -B -m scripts.decision_port_repeat --source <固定版Holmes源码目录> --logs-source <固定日志工具源码目录> --jq <受控jq> --cache-source <固定llm.py> --out decision-port-repeat.json`。输出只含版本、配置与计数。[计数测试](../tests/test_decision_port_repeat.py)独立核对字段变化、判反方向与两组的复查参数。
+
+## 两次比较一致时端口是否仍可能改变
+
+可以。两侧同时改成相同的新端口时，前后两次都能匹配。两轮的端口也都可能偏离参考清单。要比较实际的观测值，可看 `latest["port_recheck"]["last"]["changes_from_first"]`。只有新的一批通过了两边的独立校验，才会提供以下字段。基准始终是首次采纳后得到的那一对，跳过中间的复查。
+
+- `target_port_changed` 只比较 Service 的目标端口号。`target_tuple_changed` 还比较名称和协议。仅修改对外端口或选择器不会触发这两项。
+- `slice_names_changed` 只看所查目标服务对应的切片名称集合，未查询名称时为 `null`。两次名称均可核对且集合相同时，`slice_ports_changed` 才按名称比较各切片的完整端口集合，否则为 `null`。调换返回行、端口顺序、成员数变化均不会单独触发。两个同名资源未必是同一实例。
+- `agreement_changed` 对比两批的一致、不一致或混合状态。有一轮没有就绪且带地址的成员时为 `null`。端口字段本身仍可比较。
+- [测试](../tests/test_port_changes.py)包含两端同步变更、原本就偏离参考值、端口在不同切片间调换、仅名称或协议改变、恢复到首次值和缺失回包。调用方只能看到变化标志和原有摘要，实际端口及切片名不写入观察器。本功能不推断集群变更时刻、请求去向或根因。

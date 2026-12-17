@@ -7,6 +7,8 @@ observations or return names, addresses, arguments or raw port values.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from triage import (
     dispatch_review,
     endpoint_evidence,
@@ -34,12 +36,31 @@ def _target(request, reply, service, *, original=None):
     return item, (facts["name"], facts["protocol"], facts["targetPort"])
 
 
+@dataclass(frozen=True, repr=False)
+class _Observation:
+    """Never store raw tuples or slice names on the observer."""
+
+    summary: dict
+    target: tuple[str, str, int]
+    by_slice: dict[str, frozenset[tuple[str, str, int]]] | None
+
+
+def _by_slice(shape, selected):
+    # endpoint_scope verifies name aliases and uniqueness within this namespace.
+    # A nameless projection supports a batch verdict but not per-name tracking.
+    key = next((k for k, path in shape.fields.items() if path == ".metadata.name"), None)
+    if key is None:
+        return None
+    return {row[key]: frozenset(endpoint_overlap._ports(shape, row, strict=True)) for row in selected}
+
+
 def compare(history, *, issued):
     """Compare a selected slice read only with the other request in its completed batch."""
-    return _compare(history, issued=issued)
+    observation = _observe(history, issued=issued)
+    return observation.summary if observation else None
 
 
-def _compare(history, *, issued, original_slice=None, original_service=None):
+def _observe(history, *, issued, original_slice=None, original_service=None):
     try:
         if type(issued) is not int or issued < 1:
             return None
@@ -70,7 +91,7 @@ def _compare(history, *, issued, original_slice=None, original_service=None):
             state = "different"
         else:
             state = "no_witness"
-        return {
+        summary = {
             "turn": pos["turn"],
             "visible_from": turn,
             "service_issued": other["issued"],
@@ -83,6 +104,7 @@ def _compare(history, *, issued, original_slice=None, original_service=None):
             "selector_differs": item["changed"],
             "mapping_differs": item["ports"] == "different",
         }
+        return _Observation(summary, target, _by_slice(shape, selected))
     except dispatch_review._INVALID:
         return None
 

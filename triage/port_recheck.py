@@ -20,7 +20,21 @@ def _completed(messages, turn):
     raise ValueError("unfinished turn")
 
 
-def _latest(messages, arrivals, original, repeats):
+def _changes(first, latest):
+    """Compare observations, never infer object continuity, delivery or a root cause."""
+    left, right = first.by_slice, latest.by_slice
+    names_changed = None if left is None or right is None else left.keys() != right.keys()
+    before, after = first.summary["state"], latest.summary["state"]
+    return {
+        "agreement_changed": None if "no_witness" in (before, after) else before != after,
+        "target_port_changed": first.target[2] != latest.target[2],
+        "target_tuple_changed": first.target != latest.target,
+        "slice_names_changed": names_changed,
+        "slice_ports_changed": left != right if names_changed is False else None,
+    }
+
+
+def _latest(messages, arrivals, original, repeats, first):
     turn = max((item["turn"] for side in repeats.values() for item in side["last"]), default=None)
     if turn is None:
         return None
@@ -36,15 +50,20 @@ def _latest(messages, arrivals, original, repeats):
         return {**result, "state": "extra_calls"}
     if any(items[0]["state"] != "nonempty" for items in current.values()):
         return {**result, "state": "missing_evidence"}
-    comparison = caller_comparison._compare(
+    latest = caller_comparison._observe(
         _completed(messages, turn),
         issued=current["slice"][0]["issued"],
         original_slice=original["slice"],
         original_service=original["service"],
     )
-    if not comparison or comparison["service_issued"] != current["service"][0]["issued"]:
+    if not latest or latest.summary["service_issued"] != current["service"][0]["issued"]:
         return {**result, "state": "unverified"}
-    return {**result, "state": "compared", "comparison": comparison}
+    return {
+        **result,
+        "state": "compared",
+        "comparison": latest.summary,
+        "changes_from_first": _changes(first, latest),
+    }
 
 
 def review(messages, *, issued):
@@ -60,10 +79,10 @@ def review(messages, *, issued):
         dispatch_review._inventory(messages)
         arrivals = tool_coach._arrivals(messages[:-1], latest_only=False)
         ((pos, slices, _),) = [r for r in arrivals if r[0]["issued"] == issued]
-        initial = caller_comparison.compare(_completed(messages, pos["turn"]), issued=issued)
+        initial = caller_comparison._observe(_completed(messages, pos["turn"]), issued=issued)
         if not initial:
             return None
-        other = initial["service_issued"]
+        other = initial.summary["service_issued"]
         ((_, service, _),) = [r for r in arrivals if r[0]["issued"] == other]
         sources = {"slice": issued, "service": other}
         repeats = {
@@ -76,7 +95,7 @@ def review(messages, *, issued):
         return {
             "source": sources,
             "pending": {side: repeat["pending"] for side, repeat in repeats.items()},
-            "last": _latest(messages, arrivals, original, repeats),
+            "last": _latest(messages, arrivals, original, repeats, initial),
         }
     except dispatch_review._INVALID:
         return None

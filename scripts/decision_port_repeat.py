@@ -178,8 +178,17 @@ def _pair(ctx, early, late, wrapped, reverse, omitted):
     if all(after):
         _require(last["state"] == "compared")
         _check_comparison(last["comparison"], late, 3)
+        expected = {
+            "agreement_changed": _verdict(early) != _verdict(late),
+            "target_port_changed": early[0] != late[0],
+            "target_tuple_changed": early[0] != late[0],
+            "slice_names_changed": False,
+            "slice_ports_changed": early[1] != late[1],
+        }
+        _require(holmes_io._same_json(last["changes_from_first"], expected))
     else:
         _require(last["comparison"] is None and last["state"] == "missing_evidence")
+        _require("changes_from_first" not in last)
     return before, after
 
 
