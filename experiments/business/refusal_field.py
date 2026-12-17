@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 from scripts.trajectory_review import write
-from triage import holmes_io
+from triage import holmes_io, refusal_review
 
 from . import refusal as lab
 from . import refusal_followup as policy
@@ -65,13 +65,14 @@ def _valid(rows, slot):
     return True
 
 
-def _case(block, origin, arm, expected, budget):
+def _case(block, origin, arm, expected, budget, observations):
     # Resolve addresses without dereferencing unrequested pages. The G experiment
     # has no independent background release control, even if its observations drift.
     keys = {"baseline": arm, "slot": arm, **owner.controls(_ARMS, arm)}
     if arm.startswith("H"):
         keys.update(release_background="H0" + arm[2:], release_and_other="H010")
     issues = Counter()
+    received = {}
 
     def read(name):
         key = keys.get(name)
@@ -89,7 +90,8 @@ def _case(block, origin, arm, expected, budget):
         elif slot:
             return [row["slot_us"] for row in rows[1:]]
         else:
-            return policy.previous._http(rows)
+            received[name] = policy.previous._http(rows)
+            return received[name]
         return None
 
     base = read("baseline")
@@ -99,6 +101,13 @@ def _case(block, origin, arm, expected, budget):
         else {"verdict": "inconclusive", "reads": [], "extra": 0}
     )
     verdict = result["verdict"]
+    if observations is not None and verdict == "inconclusive" and result["reads"]:
+        # The policy stops on a mixed HTTP page. Do not inspect any later
+        # page or count a failed read as positive evidence.
+        last = result["reads"][-1]
+        counts = refusal_review.mixed_response(base, last, received.get(last))
+        if counts:
+            observations.append((keys[last], arm, last, counts))
     return {
         "cases": 1,
         "correct": int(verdict == expected),
@@ -112,13 +121,31 @@ def _case(block, origin, arm, expected, budget):
     }
 
 
-def compare(data):
+def _summarize(matches):
+    # Different investigations can cite the same three orders under
+    # different actions. Counts of orders must refer to unique pages.
+    pages = {}
+    for idx, key, arm, action, counts in matches:
+        row = pages.setdefault((idx, key), {"round": idx + 1, "page": key, **counts, "uses": []})
+        row["uses"].append({"scenario": arm, "action": action})
+    return {
+        "investigations": len(matches),
+        "pages": len(pages),
+        **{band: sum(row[band] for row in pages.values()) for band in ("fast", "gray", "slow")},
+        "observations": list(pages.values()),
+    }
+
+
+def compare(data, *, partial=False):
     """Compare against designed conditions, not a timing-derived causal ground truth.
 
     Missing, misplaced and invalid pages are subsets of unknown. Failed attempts count as
     reads; the initial baseline is free, including when it is unusable.
     """
     _inventory(data)
+    if type(partial) is not bool:
+        raise ValueError("invalid partial mode")
+    mixed = [[] for _ in range(4)]
     totals = [Counter() for _ in range(4)]
     groups = {}
     for arm, expected in policy._EXPECTED.items():
@@ -127,7 +154,10 @@ def compare(data):
             group = Counter()
             for idx, block in enumerate(data["trials"]):
                 origin = f"{data['batch']}/{data['profile']}/{idx}"
-                group.update(_case(block or {}, origin, arm, expected, budget))
+                observed = [] if partial else None
+                group.update(_case(block or {}, origin, arm, expected, budget, observed))
+                if observed:
+                    mixed[budget].extend((idx, *match) for match in observed)
             groups[arm].append(dict(group))
             total.update(group)
     return {
@@ -137,6 +167,7 @@ def compare(data):
         "blocks": len(data["trials"]),
         "by_extra_budget": [dict(row) for row in totals],
         "by_arm": groups,
+        **({"partial_by_extra_budget": [_summarize(m) for m in mixed]} if partial else {}),
     }
 
 
@@ -144,10 +175,23 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("trials", type=Path)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--partial", action="store_true", help="include mixed responses on already requested pages"
+    )
     args = parser.parse_args(argv)
-    result = compare(holmes_io.read_response(args.trials))
+    result = compare(holmes_io.read_response(args.trials), partial=args.partial)
     write(args.out, result)
-    print(json.dumps(result["by_extra_budget"]))
+    if args.partial:
+        print(
+            json.dumps(
+                [
+                    {k: v for k, v in row.items() if k != "observations"}
+                    for row in result["partial_by_extra_budget"]
+                ]
+            )
+        )
+    else:
+        print(json.dumps(result["by_extra_budget"]))
 
 
 if __name__ == "__main__":

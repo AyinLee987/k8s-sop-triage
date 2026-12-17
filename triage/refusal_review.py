@@ -147,3 +147,26 @@ def review_scope(base, read, *, budget=3):
         if state["verdict"] == "other_only":
             result["decision"] = "separate"
     return result
+
+
+def mixed_response(base, action, comparison):
+    """Describe a checked comparison with some fast responses and others outside the fast band.
+
+    Each page contains fresh orders. The counts describe the page, not a
+    change for a particular user, a causal attribution, or a whole-wave fix.
+    """
+    expected = {
+        "short_refusal": "short",
+        "short_other": "long",
+        "short_both": "short",
+        "release_background": "long",
+        "release_and_other": "long",
+    }
+    if action not in expected or comparison is None:
+        return None
+    if _wave(base)[:2] != ("long", "long") or _wave(comparison)[0] != expected[action]:
+        return None
+    bands = [_band([value]) for value in comparison["ok_ms"]]
+    if bands.count("short") not in (1, 2):
+        return None
+    return {"fast": bands.count("short"), "gray": bands.count("indeterminate"), "slow": bands.count("long")}
