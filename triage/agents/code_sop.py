@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 
-from triage.agents import config_drift, sop_steps, worker_timing
+from triage.agents import config_drift, probe_check, sop_steps, worker_timing
 from triage.agents.base import Agent, AgentResult, short
 from triage.agents.text_sop import initial_messages, run_tool_loop
 from triage.schema import Diagnosis
@@ -63,7 +63,13 @@ class CodeSopAgent(Agent):
                 bundle["依赖检查（按 30-redis.md 收集）"] = sop_steps.follow_dependency(tools, overview)
             elif sop_steps.has_dependency_error(logs):
                 bundle.update(self._dependency_bundle(tools, overview, evidence.get("workload") or {}))
+            proof = probe_check.evidence(ab, evidence, namespace)
+            if proof:
+                # Keep the exact, short citations visible before the general evidence limit.
+                bundle = {"探针核对（若判定探针配置异常，须在 evidence 中逐条原样引用）": proof, **bundle}
             diag = self._judge_diagnosis(symptom, namespace, bundle, tools, label="J1_branch")
+            if checked := probe_check.checked(diag, proof, namespace, workload=ab.name):
+                return AgentResult(checked)
             return self._maybe_free(diag, symptom, namespace, tools, "分支证据不足")
 
         app = sop_steps.collect_app_logs(tools, overview)  # step 4, parallel

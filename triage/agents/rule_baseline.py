@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from triage.agents import config_drift, sop_steps, worker_timing
+from triage.agents import config_drift, probe_check, sop_steps, worker_timing
 from triage.agents.base import Agent, AgentResult, short
 from triage.schema import Diagnosis
 
@@ -14,65 +14,6 @@ UNREACHABLE = re.compile(r"ConnectionError|TimeoutError|Name or service not know
 AUTH = re.compile(r"AuthenticationError|WRONGPASS|invalid password|NOAUTH", re.IGNORECASE)
 OOM = re.compile(r"OutOfMemoryError|OOM command", re.IGNORECASE)
 TIMEOUT = re.compile(r"TimeoutError|timed? ?out", re.IGNORECASE)
-
-
-def _probe_evidence(ab, ev: dict, namespace: str) -> list[str]:
-    """Check the API's HTTP probe against the same Pod event and the lab SOP."""
-    if ab.name != "api" or ab.kind != "Deployment" or ab.branch not in ("crash", "not_ready"):
-        return []
-    workload, pod = ev.get("workload") or {}, ev.get("pod") or {}
-    specs, observed = workload.get("containers") or [], pod.get("containers") or []
-    if (workload.get("name") != ab.name or workload.get("namespace") != namespace
-            or workload.get("kind") != ab.kind or sop_steps.owner_workload(pod) != (ab.kind, ab.name)
-            or len(specs) != 1 or len(observed) != 1
-            or specs[0].get("name") != "api" or observed[0].get("name") != "api"):
-        return []
-    live = ab.branch == "crash"
-    if live:
-        if not observed[0].get("restarts"):
-            return []
-    elif ev.get("log_gap") or not (ev.get("logs") or {}).get("lines"):
-        return []
-    key, marker = ("livenessProbe", "Liveness") if live else ("readinessProbe", "Readiness")
-    spec = specs[0]
-    http = (spec.get(key) or {}).get("httpGet") or {}
-    path, port = http.get("path"), http.get("port")
-    if (not isinstance(path, str) or not path.startswith("/") or http.get("host")
-            or http.get("scheme", "HTTP") != "HTTP"):
-        return []
-    wrong_path = path != ("/health/live" if live else "/health/ready")
-    ports = [p.get("containerPort") for p in spec.get("ports", []) if p.get("name") == "http"]
-    if len(ports) != 1 or type(ports[0]) is not int:
-        return []
-    wrong_port = type(port) is int and 0 < port <= 65535 and port != ports[0]
-    events = (ev.get("events") or {}).get("events", [])
-    owner = f"Pod/{pod['name']}"
-    killed = any(e.get("object") == owner and e.get("reason") == "Killing" and e.get("type") == "Normal"
-                 and e.get("message", "").startswith("Container api failed liveness probe,") for e in events)
-    for event in events:
-        if (event.get("object") != owner or event.get("type") != "Warning"
-                or event.get("reason") != "Unhealthy"):
-            continue
-        line = event.get("message", "")
-        prefix = f"{marker} probe failed: "
-        if not line.startswith(prefix):
-            continue
-        detail = line[len(prefix):]
-        expected_port = port == "http" or (type(port) is int and port == ports[0])
-        missing_path = (wrong_path and expected_port and detail == "HTTP probe failed with statuscode: 404")
-        refused = (wrong_port and re.search(
-            rf"\bdial tcp [^\s]+:{port}: connect: connection refused\Z", detail
-        ))
-        # A 503 can be caused by a dependency. Only a liveness check
-        # pointing at readiness, with a matching restart, supports this case.
-        crossed = (live and killed and path == "/health/ready" and expected_port
-                   and detail == "HTTP probe failed with statuscode: 503")
-        if missing_path or refused or crossed:
-            proof = [f"{owner} {line[:250]}", f"{key} path={path}, port={port}"]
-            if crossed:
-                proof.append(f"{owner} Killing: failed liveness probe")
-            return proof
-    return []
 
 
 def _size_bytes(value: str | None) -> float | None:
@@ -238,7 +179,7 @@ class RuleBaselineAgent(Agent):
             line = next(ln for ln in start_text.splitlines() if COMMAND_ERR.search(ln))
             return Diagnosis("root_cause_found", "wrong_command", f"启动命令错误：{spec.get('command')}",
                              obj, [line[:300], f"command={spec.get('command')}"])
-        if proof := _probe_evidence(ab, ev, namespace):
+        if proof := probe_check.evidence(ab, ev, namespace):
             return Diagnosis("root_cause_found", "probe_misconfigured", "健康检查探针配置异常导致重启或不就绪",
                              obj, proof)
         if CONFIG_ERR.search(logs):  # 3c-4
