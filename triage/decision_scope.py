@@ -1,0 +1,158 @@
+"""Review a zero-contribution statement against visible symptoms before a final answer.
+
+No saved tool records, later replies, scores or service diagnosis. A log
+example can motivate a question, never establish a monitoring-window match.
+"""
+
+from __future__ import annotations
+
+from triage import (
+    card_refusal,
+    cart_burst,
+    cart_claim,
+    cart_request_review,
+    claim_focus,
+    claim_subject,
+    dispatch_review,
+    latency_context,
+    symptom_scope,
+    tool_coach,
+    trajectory,
+)
+from triage import visible_failures as vf
+
+
+def _observations(history):
+    arrivals = tool_coach._arrivals(history, latest_only=False)
+    pages, facts, conflicts = cart_request_review._read_pages(arrivals)
+    if conflicts:
+        return []
+    found = {}
+    for pos, page, counts in pages:
+        keys = {v[vf._DONE]: k for k, v in page.items() if vf._DONE in v}
+        for item in vf._observations(page, facts, conflicts):
+            if (item.method, item.path, item.status) != ("POST", "/cart/checkout", 500):
+                continue
+            if (
+                item.error_line is None
+                or item.error_line >= item.completion_line
+                or not card_refusal.reason_matches(item.reason)
+            ):
+                continue
+            found.setdefault(
+                keys[item.completion_line],
+                {
+                    **pos,
+                    "kind": "card_rejection",
+                    "path": item.path,
+                    "count": 1,
+                    "shown": counts["shown"],
+                    "omitted": counts["available"] - counts["shown"],
+                    "error_line": item.error_line,
+                    "completion_lines": [item.completion_line],
+                },
+            )
+    bursts = cart_burst._groups(pages, facts, conflicts) or []
+    return [
+        *found.values(),
+        *(
+            {k: v for k, v in row.items() if k != "groups"} | {"path": "/cart", "kind": "http_500_burst"}
+            for row in bursts
+        ),
+    ]
+
+
+def review(history, pending):
+    """Return only matched line positions and lower bounds, never a deletion or verdict."""
+    try:
+        if not history or history[-1]["role"] != "tool":
+            return None
+        messages = [*history, pending]
+        turn, _ = dispatch_review._inventory(messages)
+        report = cart_claim._report(pending)
+        record = {"messages": messages}
+        stats = symptom_scope.monitor(record)
+        if not report or not stats or not symptom_scope._slow_complaint(record):
+            return None
+        claims = report["root_causes"]
+        if not any(r.get("role") == "primary" and r["object"].strip() for r in claims):
+            return None
+        observations = _observations(history)
+        hits = [
+            (n, item, e)
+            for n, item in enumerate(claims)
+            if (e := symptom_scope._classify(item, stats, observations))
+        ]
+        if len(hits) != 1:
+            return None
+        index, item, ev = hits[0]
+        names = trajectory.services(item["object"])
+        method = "POST" if ev["kind"] == "card_rejection" else "GET"
+        remaining = {**item, "explains": symptom_scope.ZERO.sub("", item["explains"])}
+        if (
+            len(names) != 1
+            or names[0] not in claim_focus._NAMES[method, ev["path"]]
+            or claim_subject.resolution(item["object"], set()) not in ("literal", "qualified")
+            or claim_focus._conflict(report, index, names[0])
+            or latency_context.ambiguous(remaining, method, ev["path"])
+        ):
+            return None
+        # Concurrent tools can arrive in another order. Retain both
+        # coordinates without disclosing the underlying provider id.
+        calls = [r for m in history for r in m.get("tool_calls") or ()]
+        replies = [m["tool_call_id"] for m in history if m["role"] == "tool"]
+        returned = replies.index(calls[ev["issued"] - 1]["id"]) + 1
+        limits = {
+            k: stats[k]
+            for k in (
+                "slow",
+                "http_5xx",
+                "slow_without_http_5xx_min",
+                "slow_outside_checkout_min",
+                "slow_checkout_not_failed_min",
+            )
+        }
+        return {
+            "version": 1,
+            "state": "verify_scope",
+            "turn": turn,
+            "field": f"root_causes.{index}.explains",
+            "reported_service": names[0],
+            "source": {**ev, "returned": returned},
+            "measurement": limits,
+        }
+    except cart_request_review._INVALID:
+        return None
+
+
+def markdown(note):
+    if not note:
+        return ""
+    m, src = note["measurement"], note["source"]
+    if src["kind"] == "card_rejection":
+        event = (
+            f"第 {src['error_line']} 行的拒卡错误和第 {src['completion_lines'][0]} 行的下单 500 属于同一请求。"
+        )
+    else:
+        positions = "、".join(str(i) for i in src["completion_lines"])
+        event = f"第 {positions} 行有 {src['count']} 笔 GET /cart 返回 500。完成行不能单独确定故障服务。"
+    return "\n".join(
+        [
+            "## 这项失败记录能解释主诉的延迟吗",
+            "",
+            f"第 {note['turn']} 轮草稿在 `{note['field']}` 把 {note['reported_service']} 列为次要原因，又将其延迟贡献写为零。建议把失败现象和慢请求分开核对。",
+            "",
+            (
+                f"前端日志为第 {src['issued']} 个发出的请求、第 {src['returned']} 个返回的结果，第 {src['visible_from']} 轮起可见。"
+                f"本页显示 {src['shown']} 行，另有 {src['omitted']} 行未展示。{event}"
+            ),
+            "",
+            (
+                f"监控共记录 {m['slow']} 个慢请求、{m['http_5xx']} 个 5xx。至少 {m['slow_without_http_5xx_min']} 个慢请求没有返回 5xx，"
+                f"至少 {m['slow_checkout_not_failed_min']} 笔慢下单没有计为失败。两个下界可能重叠，不能相加。"
+            ),
+            "",
+            "还需核对这批日志是否落在监控窗口内，并检查慢请求与失败请求是否有共同依赖。现有材料不能单独证明延迟贡献为零。",
+            "",
+        ]
+    )
