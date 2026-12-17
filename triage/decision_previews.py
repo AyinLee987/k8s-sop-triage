@@ -71,11 +71,29 @@ def _isolated(tool):
     return bool(tool and tool["kind"] in dispatch_budget.PROJECTIONS and tool["sibling_notices"] == 0)
 
 
-def inspect(messages, *, prompt=None, scope="fields"):
+def _scope_location(symptom):
+    """Expose only bounded field names, observation categories, counts and original positions."""
+    source = symptom["source"]
+    return {
+        "turn": symptom["turn"],
+        "field": symptom["field"],
+        "kind": source["kind"],
+        "source": {k: source[k] for k in ("issued", "returned", "visible_from", "completion_lines", "omitted")},
+        "error_line": source.get("error_line"),
+        "measurement": dict(symptom["measurement"]),
+    }
+
+
+def inspect(messages, *, prompt=None, scope="fields", evidence=False):
     """Read a full visible history through one pending decision. Reject any invalid prefix as a whole."""
     try:
         _require(type(scope) is str and scope in SCOPES and (prompt is None or type(prompt) is str))
-        _require(type(messages) is list and messages and messages[-1]["role"] == "assistant")
+        _require(
+            type(evidence) is bool
+            and type(messages) is list
+            and messages
+            and messages[-1]["role"] == "assistant"
+        )
         _require(holmes_io._same_json(messages, messages))
         tool = answer = None
         turns = 0
@@ -100,8 +118,11 @@ def inspect(messages, *, prompt=None, scope="fields"):
         issue = note.get("monitor_check")
         if turns > 1 and note["state"] == "tools":
             issue = decision_scope.monitor_check(messages[:-1])
+        symptom = note.get("symptom_check")
+        location = _scope_location(symptom) if symptom and (evidence or answer is None) else None
         return {
             "version": 1,
+            **({"scope_location": location} if location else {}),
             "scope": scope,
             "turns": turns,
             "last": note["state"],

@@ -24,12 +24,14 @@ _TOOLS = {
 _SCOPES = {"fields": "同批无其他提醒的字段草稿与答复", "all": "同批唯一工具草稿与答复", "answer": "仅答复"}
 
 
-def _inspect(data, scope):
+def _inspect(data, scope, *, evidence=False):
     if type(data) is list:
         data = {"messages": data}
     if type(data) is not dict or data.keys() - {"messages", "prompt"}:
         raise ValueError("invalid input")
-    note = decision_previews.inspect(data["messages"], prompt=data.get("prompt"), scope=scope)
+    note = decision_previews.inspect(
+        data["messages"], prompt=data.get("prompt"), scope=scope, evidence=evidence
+    )
     if not note:
         raise ValueError("invalid history")
     return note
@@ -37,10 +39,13 @@ def _inspect(data, scope):
 
 def collect(args):
     rows = []
+    checks = []
     for label, data in dispatch_review._inputs(args):
-        row = _inspect(data, args.scope)
+        row = _inspect(data, args.scope, evidence=getattr(args, "evidence", False))
         if label is not None:
             row["run"] = label
+        if location := row.pop("scope_location", None):
+            checks.append({"run": label, "hint_only": row["wording_hint_only"], **location})
         rows.append(row)
     selected = [r for r in rows if r["answer"] or r["tool"]]
     conflicts = [{"run": r.get("run"), **r["monitor_check"]} for r in rows if "monitor_check" in r]
@@ -55,6 +60,7 @@ def collect(args):
         "both": sum(bool(r["answer"] and r["tool"]) for r in rows),
         "wording_hint_only": sum(r["wording_hint_only"] for r in rows),
         "reviews": selected,
+        **({"scope_checks": checks} if checks else {}),
         **({"monitor_checks": conflicts} if conflicts else {}),
     }
 
@@ -96,6 +102,34 @@ def _answer(row):
         if row["preamble_lines"]:
             text += "。另核对报告前文第 " + "、".join(map(str, row["preamble_lines"])) + " 行"
     return text
+
+
+def _why(check):
+    source, m = check["source"], check["measurement"]
+    where = _answer({**check, "preamble_lines": []})
+    lines = [
+        f"### {check['run'] or '本次输入'} · " + ("只复核证据" if check["hint_only"] else "有措辞预览"),
+        "",
+        f"{where}。第 {source['visible_from']} 轮起可见。"
+        + (f"本页另有 {source['omitted']} 行未展示。" if source["omitted"] else ""),
+        "",
+        (
+            f"监控记录了 {m['http_5xx']} 个 5xx 和 {m['slow']} 个慢请求。"
+            f"慢请求中至少 {m['slow_without_http_5xx_min']} 个没有返回 5xx。"
+            f"至少 {m['slow_checkout_not_failed_min']} 笔慢下单未计为失败。两个下界可能重叠，不能相加。"
+        ),
+        "",
+    ]
+    if check["kind"] == "card_rejection":
+        lines.append(
+            "拒卡和下单 500 属于同一条请求。先核对它是否在监控样本中，再查成功下单是否也在等待支付处理名额。等待时间相近不能确定谁占用了名额。"
+        )
+    else:
+        lines.append(
+            "购物车日志出现 500，监控摘要中为零。先对齐请求起止时间、采样范围和窗口边界，再查慢请求是否曾等待同一资源。"
+        )
+    lines.extend(["", "现有证据不能证明故障对延迟的贡献为零，也不能据此删除次要原因。", ""])
+    return lines
 
 
 def render(report):
@@ -151,6 +185,10 @@ def render(report):
                 text += f"不同读法只影响以下列表，{changes}。"
             lines.append(text)
         lines.extend(["", "这里只比较已识别的标点改法。分项读法会舍去引号间的文字，须回原文核对。"])
+    if report.get("scope_checks"):
+        lines.extend(["", "## 哪些失败仍需核对", ""])
+        for check in report["scope_checks"]:
+            lines.extend(_why(check))
     return "\n".join(lines)
 
 
@@ -161,6 +199,9 @@ def main(argv=None):
     selection.add_argument("--learn", action="store_true", help="24 local FL histories only")
     selection.add_argument("--run", metavar="FL04-r3", help="one local FL history")
     cli.add_argument("--scope", choices=decision_previews.SCOPES, default="fields")
+    cli.add_argument(
+        "--evidence", action="store_true", help="show scope evidence even when a wording preview exists"
+    )
     cli.add_argument("--json", action="store_true")
     cli.set_defaults(answer_context=True)
     args = cli.parse_args(argv)
