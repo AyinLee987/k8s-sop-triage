@@ -1,4 +1,4 @@
-"""Review one scoped v4 evidence sentence after a trusted in-memory batch.
+"""Review scoped v4 evidence sentences after a trusted in-memory batch.
 
 The caller owns a fresh, verified session. No file or independent set of IDs
 can attest that the frontend and receiver were captured together.
@@ -47,22 +47,27 @@ def scope(n):
     return f"日志查询 #1 中有 {n} 笔 GET /cart 500 配对到了前端调用 GetQuote 收到 Unimplemented 的记录。"
 
 
-def _match(block, n):
+def _matches(block, n):
+    """The review unit is one frontend cause and one fixed request set."""
     if type(block) is not dict or not diagnosis_draft._v4(block):
         return None
     forms = {scope(n) + suffix: key for key, suffix in CLAIMS.items()}
-    hits = [
-        (i, j, forms[e])
-        for i, c in enumerate(block["root_causes"])
-        for j, e in enumerate(c["evidence"])
-        if e in forms
-    ]
-    if len(hits) != 1:
-        return None
-    i, j, claim = hits[0]
-    if block["root_causes"][i]["object"] != "frontend":
-        return None
-    return i, j, claim
+    hits = []
+    seen = set()
+    for i, cause in enumerate(block["root_causes"]):
+        for j, text in enumerate(cause["evidence"]):
+            if text not in forms:
+                # A second scoped claim with a stale page or malformed
+                # denominator must not silently turn into an unreviewed item.
+                if ("日志查询 #" in text and "GetQuote" in text) or any(s in text for s in CLAIMS.values()):
+                    return None
+                continue
+            claim = forms[text]
+            if cause["object"] != "frontend" or claim in seen or (hits and i != hits[0][0]):
+                return None
+            hits.append((i, j, claim))
+            seen.add(claim)
+    return hits or None
 
 
 def _test(view, claim):
@@ -127,58 +132,81 @@ def _observed(group, batches, grouped):
     return values
 
 
-def inspect(block, first, batches, *, grouped=False):
-    """A counterexample needs one witness. Confirmation needs a complete census."""
+def _check(group, values, i, j, claim):
+    n = len(group.targets)
+    confirmed = refuted = 0
+    replacement = None
+    for target in group.targets:
+        if target not in values:
+            continue
+        view, call, location = values[target]
+        verdict, fact = _test(view, claim)
+        if verdict is True:
+            confirmed += 1
+        if verdict is False:
+            refuted += 1
+            if replacement is None:
+                replacement = (
+                    scope(n)
+                    + f"其中第 {target.error_line}、{target.completion_line} 行对应补查 #{call} {location}。"
+                    + fact
+                )
+    state = "counterexample" if refuted else "confirmed" if confirmed == n else "unknown"
+    return Check(state, claim, i, j, n, confirmed, refuted, n - confirmed - refuted, replacement)
+
+
+def inspect_report(block, first, batches, *, grouped=False):
+    """Read all supported claims in source order against one verified transcript."""
     try:
         if len(first) != 2 or len(first[0]["tool_calls"]) != 1:
             return None
         (group,) = quote_targets.fresh(first)
         n = len(group.targets)
-        if group.issued != 1 or n < 2 or not (hit := _match(block, n)):
+        if group.issued != 1 or n < 2 or not (hits := _matches(block, n)):
             return None
-        i, j, claim = hit
         values = _observed(group, batches, grouped)
-        confirmed = refuted = 0
-        replacement = None
-        for target in group.targets:
-            if target not in values:
-                continue
-            view, call, location = values[target]
-            verdict, fact = _test(view, claim)
-            if verdict is True:
-                confirmed += 1
-            if verdict is False:
-                refuted += 1
-                if replacement is None:
-                    replacement = (
-                        scope(n)
-                        + f"其中第 {target.error_line}、{target.completion_line} 行对应补查 #{call} {location}。"
-                        + fact
-                    )
-        state = "counterexample" if refuted else "confirmed" if confirmed == n else "unknown"
-        return Check(state, claim, i, j, n, confirmed, refuted, n - confirmed - refuted, replacement)
+        return tuple(_check(group, values, *hit) for hit in hits)
     except (AttributeError, IndexError, KeyError, ValueError, TypeError, OverflowError, RecursionError):
         return None
 
 
-def preview(block, first, batches, *, grouped=False):
-    """Return a candidate only after finding a specific contradiction. No in-place edits."""
-    check = inspect(block, first, batches, grouped=grouped)
-    if check is None or check.state != "counterexample":
+def inspect(block, first, batches, *, grouped=False):
+    """Single-assertion interface. Do not choose one of several matches."""
+    checks = inspect_report(block, first, batches, grouped=grouped)
+    return checks[0] if checks and len(checks) == 1 else None
+
+
+def _candidate(block, checks):
+    if not checks or any(c.state == "unknown" for c in checks):
         return None
-    # Deepcopy retains shared sublists. Rebuild the path explicitly so
-    # a Python alias can never change a different evidence field as well.
+    changes = {c.evidence: c.replacement for c in checks if c.state == "counterexample"}
+    if not changes:
+        return None
+    # Rebuild one path. A shared Python list elsewhere must remain unchanged.
     candidate = deepcopy(block)
     causes = candidate["root_causes"]
-    cause = causes[check.cause]
-    items = list(cause["evidence"])
-    items[check.evidence] = check.replacement
-    causes[check.cause] = {**cause, "evidence": items}
+    index = checks[0].cause
+    before = causes[index]["evidence"]
+    items = [changes.get(j, item) for j, item in enumerate(before)]
+    causes[index] = {**causes[index], "evidence": items}
     if not diagnosis_draft._v4(candidate):
         return None
-    saved = items[check.evidence]
-    items[check.evidence] = block["root_causes"][check.cause]["evidence"][check.evidence]
+    restored = list(items)
+    for j in changes:
+        restored[j] = before[j]
+    causes[index]["evidence"] = restored
     if not holmes_io._same_json(candidate, block):
         return None
-    items[check.evidence] = saved
+    causes[index]["evidence"] = items
     return candidate
+
+
+def preview_report(block, first, batches, *, grouped=False):
+    """One draft with all counterexamples. Withhold while any scoped claim is unresolved."""
+    return _candidate(block, inspect_report(block, first, batches, grouped=grouped))
+
+
+def preview(block, first, batches, *, grouped=False):
+    """Return a single edit only for a single scoped assertion."""
+    check = inspect(block, first, batches, grouped=grouped)
+    return _candidate(block, (check,)) if check else None

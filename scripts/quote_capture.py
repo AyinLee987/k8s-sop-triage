@@ -45,6 +45,17 @@ class Progress:
     receipts: tuple[Receipt, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class ReportProgress:
+    """Every check refers to the same final receipts, even after a partial review."""
+
+    stop: str
+    calls: int
+    checked: int
+    checks: tuple[quote_statement.Check, ...]
+    receipts: tuple[Receipt, ...]
+
+
 class _Panel:
     """Single owner of both the reader and the verified tool transcript."""
 
@@ -139,6 +150,12 @@ class _Panel:
     def preview(self, block, refs):
         return self._use(quote_statement.preview, block, refs)
 
+    def inspect_report(self, block, refs):
+        return self._use(quote_statement.inspect_report, block, refs)
+
+    def preview_report(self, block, refs):
+        return self._use(quote_statement.preview_report, block, refs)
+
     def verify(self, block, refs, *, batch_size, max_calls, max_requests):
         """Check one scoped assertion in this local capture until decided or limited.
 
@@ -147,6 +164,16 @@ class _Panel:
         inspected before another is sent. A failed dispatch invalidates this
         session through probe(), with no retry.
         """
+        result = self._verify(block, refs, batch_size, max_calls, max_requests, single=True)
+        if result is None:
+            return None
+        return Progress(result.stop, result.calls, result.checked, result.checks[0], result.receipts)
+
+    def verify_report(self, block, refs, *, batch_size, max_calls, max_requests):
+        """Review all matched evidence in one cause with one cumulative budget."""
+        return self._verify(block, refs, batch_size, max_calls, max_requests, single=False)
+
+    def _verify(self, block, refs, batch_size, max_calls, max_requests, *, single):
         if (
             not all(type(n) is int and n >= 0 for n in (batch_size, max_calls, max_requests))
             or not 1 <= batch_size <= 64
@@ -159,13 +186,13 @@ class _Panel:
                 report = deepcopy(block)
             except (RecursionError, ValueError, OverflowError):
                 return None
-            check = self.inspect(report, refs)
-            if check is None:
+            checks = self.inspect_report(report, refs)
+            if not checks or (single and len(checks) != 1):
                 return None
             while True:
                 checked = len(self._targets) - len(self._remaining)
                 calls = len(self._keys)
-                if check.state != "unknown":
+                if all(check.state != "unknown" for check in checks):
                     stop = "decided"
                 elif not self._remaining:
                     stop = "exhausted"
@@ -175,10 +202,12 @@ class _Panel:
                     size = min(batch_size, max_requests - checked)
                     ids = tuple(k for k in self._targets if k in self._remaining)[:size]
                     self.probe(ids)
-                    check = self.inspect(report, self._refs)
-                    _require(check is not None)
+                    # Later probes may find a witness earlier in frontend order
+                    # than a manual read. Refresh even already refuted claims.
+                    checks = self.inspect_report(report, self._refs)
+                    _require(checks is not None)
                     continue
-                return Progress(stop, calls, checked, check, self._refs)
+                return ReportProgress(stop, calls, checked, checks, self._refs)
 
 
 def _sessions(api, logs, panels, *, grouped):

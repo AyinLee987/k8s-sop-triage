@@ -312,3 +312,21 @@ if progress and progress.check.state == "counterexample":
 python -B -m scripts.quote_progress_trial --source <固定调度器源码目录> --logs-source <固定日志工具源码目录> --frontend <本地固定版本目录> --repeats 2 --out quote-progress.json
 python -m pytest -q tests/test_quote_progress.py tests/test_quote_progress_trial.py
 ~~~
+
+## 同一份报告中的多条证据如何一起改
+
+单句对照保留每句话当时的判断。要为一份报告出稿，后续补查可能改变先前反例的引用位置和笔数。现在可以在同一次复核中处理一个 frontend 根因下的一至五个不同断言。每批只读取一次已核实的观察，按原文次序重新判断所有匹配项。发现重复句、跨根因断言或范围不符时不启动补查。原单句接口仍拒绝多句。
+
+~~~python
+progress = session.verify_report(block, session.receipts, batch_size=2, max_calls=4, max_requests=8)
+if progress and progress.stop == "decided":
+    candidate = session.preview_report(block, progress.receipts)
+~~~
+
+- 五类句式和累计预算沿用单句规则。任一句尚未判定，仍可在 `progress.checks` 里查看逐句结果，整份候选稿暂不生成。全部得到确认也无须改稿。
+- 有反例且各句都已有结论时，凭最新回执复核，生成一份独立报告。只替换有具体反例的证据项。保留原根因、其余证据、排除项及说明。候选只覆盖明确匹配的句子，其他文字需人工判断。后续读到新数据再出稿，须重新核对。
+- [八笔受控样例](../tests/test_quote_report_progress.py)先手动核对第 5、6 笔，发现第 11、12 行对应的接收端未只注册配送服务。再核实另一句关于状态恢复的判断时，日志第 3、4 行也发现反例。最终采用前端已核实记录里位置更早的第 3、4 行，保留后一次补查的实际编号。两种回包格式、两种语句顺序和五个暂停位置的结果相同。
+
+~~~bash
+python -m pytest -q tests/test_quote_report_progress.py
+~~~
