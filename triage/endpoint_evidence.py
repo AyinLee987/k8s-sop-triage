@@ -6,8 +6,8 @@ is included in the returned counts. Zeros count witnesses, never absences.
 
 from __future__ import annotations
 
+from triage import cart_slice_fields, endpoint_retry, query_review
 from triage import endpoint_query as schema
-from triage import endpoint_retry, query_review
 
 
 def _ready(fields, member):
@@ -127,6 +127,16 @@ def summarize(params, data, *, target=None):
     ):
         return None
     try:
+        if cart_slice_fields.split(params["jq_expr"])[1] is not None:
+            from triage import endpoint_overlap, service_targets
+
+            # Only the verified service label controls which rows can carry
+            # ports. A numeric match on a different service cannot fill them.
+            shape, filtered, service, address, _ = endpoint_overlap._member_plan(params["jq_expr"])
+            schema._require(params["namespace"] == "boutique")
+            rows = endpoint_overlap._member_rows(params, data, shape, filtered, service)
+            service_targets._group(shape, rows, service, address)
+            return _count(shape, rows, target)
         shape = schema._projection(params["jq_expr"], include_lengths=True)
         schema._require(not shape.address_index)
         if (shape.wrapped and data["results"] == [[]]) or (not shape.wrapped and data["results"] == []):

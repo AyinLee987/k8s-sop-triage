@@ -112,7 +112,14 @@ def verify(params, total, shape, rows, service):
         services.add(row[service])
     required = _labels(params["label_selector"], services)
     single, excluded = _fields(params, total)
-    predicate = _predicates(params["jq_expr"], services)
+    if shape.port_service:
+        # The only supported conditional suffix changes the output columns,
+        # never the selection. The membership parser rejects inline filters.
+        jq._require(params["field_selector"] is None and params["label_selector"] is None)
+        jq._require(len(rows) == total and shape.service_key == service)
+        predicate = None
+    else:
+        predicate = _predicates(params["jq_expr"], services)
     if predicate and required in predicate[0]:
         # The API already requires this label. No input can be filtered
         # out by an OR containing the same equality, even in a wrapped list.

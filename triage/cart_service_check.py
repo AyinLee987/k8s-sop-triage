@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from triage import (
     cart_decision,
     cart_request_review,
+    cart_slice_fields,
     holmes_io,
     query_review,
     service_preview,
@@ -18,11 +19,7 @@ from triage import (
     tool_coach,
 )
 
-_SERVICES = {
-    "cartservice.GetCart": "cartservice",
-    "shippingservice.GetQuote": "shippingservice",
-    "currencyservice.Convert": "currencyservice",
-}
+_SERVICES = cart_slice_fields.SERVICES
 _INVALID = cart_request_review._INVALID
 
 

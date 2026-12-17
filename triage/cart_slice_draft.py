@@ -9,6 +9,7 @@ from __future__ import annotations
 from triage import (
     cart_request_review,
     cart_service_check,
+    cart_slice_fields,
     dispatch_draft,
     dispatch_review,
     endpoint_dispatch,
@@ -19,8 +20,8 @@ from triage import (
     service_decision,
 )
 
-_ALIAS = "slicePorts"
-_FIELDS = "if (.ports == null) then (null) else [.ports[] | {name,protocol,port}] end"
+_ALIAS = cart_slice_fields.ALIAS
+_FIELDS = cart_slice_fields.FIELDS
 
 
 def _target(history):
@@ -80,13 +81,24 @@ def _add(params):
         return None
 
 
-def prepare(messages):
+def _focus(params, proposed, name):
+    original = params["jq_expr"]
+    expr = cart_slice_fields.insert(original, name)
+    restored, service = cart_slice_fields.split(expr)
+    endpoint_query._require(service == name and restored == proposed["jq_expr"])
+    shape, filtered, label, _, _ = endpoint_overlap._member_plan(expr)
+    endpoint_query._require(not filtered and shape.port_service == name and shape.service_key == label)
+    return dict(params, jq_expr=expr)
+
+
+def prepare(messages, *, target_only=False):
     """Use only the completed history and final pending assistant batch.
 
     Preserve all earlier calls and siblings. A second slice request anywhere
     in the prefix, or an unresolved jq target, prevents this initial-read edit.
     """
     try:
+        endpoint_query._require(type(target_only) is bool)
         turn, issued = dispatch_review._inventory(messages)
         history = messages[:-1]
         batch = messages[-1].get("tool_calls") or []
@@ -104,8 +116,13 @@ def prepare(messages):
         if not proposed:
             return unchanged
         service_assist._closed(history)
-        if not _target(history):
+        name = _target(history)
+        if not name:
             return unchanged
+        if target_only:
+            if len(entry.params["jq_expr"]) + len(cart_slice_fields.suffix(name)) > 4096:
+                return unchanged
+            proposed = _focus(entry.params, proposed, name)
         review = dispatch_review.plan(messages, static_checks=True)
         if (
             review.state != "ready"

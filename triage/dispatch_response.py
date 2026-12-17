@@ -111,11 +111,14 @@ def prepare(history, response, *, projections_only: bool) -> ResponseDraft:
     return _prepared(history, response, draft)
 
 
-def prepare_cart(history, response) -> ResponseDraft:
+def prepare_cart(history, response, *, target_only: bool = False) -> ResponseDraft:
     """Opt in to one caller-backed slice port addition on an unsent assistant copy."""
     from triage import cart_slice_draft
 
-    return _prepared(history, response, cart_slice_draft.prepare)
+    def draft(messages):
+        return cart_slice_draft.prepare(messages, target_only=target_only)
+
+    return _prepared(history, response, draft)
 
 
 def _prepared(history, response, planner):

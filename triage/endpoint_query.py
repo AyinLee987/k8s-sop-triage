@@ -53,6 +53,9 @@ class _Shape:
     ready_addresses: bool = False
     length_key: str | None = None
     length_unit: str | None = None
+    # Only a verified member projection can enable row-specific port fields.
+    port_service: str | None = None
+    service_key: str | None = None
 
 
 def _require(test):
@@ -186,7 +189,14 @@ def _rows(shape, data, *, expr=None):
         _require(len(rows) == 1 and isinstance(rows[0], list))
         rows = rows[0]
     _require(rows and len(rows) <= data["total_items_processed"])
-    _require(all(isinstance(r, dict) and r.keys() == shape.fields.keys() for r in rows))
+    if shape.port_service is None:
+        _require(all(isinstance(r, dict) and r.keys() == shape.fields.keys() for r in rows))
+    else:
+        required = shape.fields.keys() - {shape.slice_key}
+        for row in rows:
+            _require(isinstance(row, dict) and isinstance(row.get(shape.service_key), str))
+            expected = shape.fields.keys() if row[shape.service_key] == shape.port_service else required
+            _require(row.keys() == expected)
     if expr is not None:
         from triage import endpoint_scope
 
@@ -205,6 +215,8 @@ def _addresses(rows, key):
 
 def _has_numbers(shape, row):
     if not shape.slice_number:
+        return False
+    if shape.port_service is not None and row[shape.service_key] != shape.port_service:
         return False
     ports = row[shape.slice_key]
     if not isinstance(ports, list) or not ports:

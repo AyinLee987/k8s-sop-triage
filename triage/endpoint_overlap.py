@@ -12,9 +12,15 @@ from collections import defaultdict
 from ipaddress import ip_address
 from itertools import combinations
 
+from triage import (
+    cart_slice_fields,
+    endpoint_retry,
+    endpoint_scope,
+    query_review,
+    service_projection,
+)
 from triage import endpoint_evidence as evidence
 from triage import endpoint_query as jq
-from triage import endpoint_retry, endpoint_scope, query_review, service_projection
 
 _LABEL = ".metadata.labels[@]"
 _TARGET = {".targetRef.name", "[.targetRef.name]"}
@@ -28,6 +34,7 @@ def _one(fields, choices):
 
 
 def _member_plan(expr):
+    expr, port_service = cart_slice_fields.split(expr)
     shape = jq._projection(expr, target_list=True)
     before, _, projection = jq._compact(expr).partition("{")
     # _compact masks all string literals. Check the one in the output
@@ -42,6 +49,11 @@ def _member_plan(expr):
             jq._require(path in {".metadata.name", ".metadata.creationTimestamp"})
     address = _one(shape.endpoint_fields, endpoint_retry._ADDRESS)
     ready = _one(shape.endpoint_fields, _READY)
+    if port_service is not None:
+        jq._require("select(" not in before and shape.slice_access == "guarded")
+        jq._require(shape.slice_key == cart_slice_fields.ALIAS)
+        shape.port_service = port_service
+        shape.service_key = service
     return shape, "select(" in before, service, address, ready
 
 
@@ -54,7 +66,7 @@ def _plan(expr):
 
 
 def _ports(shape, row, *, strict=False):
-    if not shape.slice_key:
+    if not shape.slice_key or (shape.port_service and row[shape.service_key] != shape.port_service):
         return set()
     if shape.slice_access == "guarded" and row[shape.slice_key] is None:
         # Only the checked parent guard may return null for this array

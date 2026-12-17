@@ -71,7 +71,9 @@ def render(result):
                 continue
             needs = Counter(item["first"]["need"] for item in page["items"])
             lines.append(f"\n{name} #{page['call']} · 第 {page['visible_from']} 轮 · {_labels(needs)}")
-            if not page["slice_ports"]:
+            if "port_service" in page:
+                lines.append(f"仅为 {page['port_service']} 请求切片端口，其他服务只核对成员。")
+            elif not page["slice_ports"]:
                 lines.append(
                     "端口只在成员层级读取。请核对所属切片的端口。"
                     if page["nested_ports"]

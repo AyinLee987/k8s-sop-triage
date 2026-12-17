@@ -227,3 +227,11 @@ slicePorts:if (.ports == null) then (null) else [.ports[] | {name,protocol,port}
 ~~~powershell
 python -B scripts/cart_slice_dispatch.py --source <固定版调度器源码目录> --logs-source <固定版日志源码目录> --jq <固定版程序> --out cart-slice.json
 ~~~
+
+## 只给调用端报错的服务补端口
+
+`dispatch_response.prepare_cart(history, response, target_only=True)` 可生成仅给目标服务增加端口的备选稿。检查原消息字典时使用 `cart_slice_draft.prepare(messages, target_only=True)`。服务名只能来自已核实的购物车读取、报价或换汇调用。不会根据日志里的自由文本拼装查询。
+
+整页选择范围和原有成员字段不变。满足目标标签的每一行都必须带新增的 slicePorts 字段，无端口列表时该字段是 null。其他行必须保持原来的字段。复核器只接受指定的附加表达式，检查完整行数、原服务标签路径和每行的列集合。相同地址或同名端口都不能让另一行获得目标服务的端口证据。统计页仍计入其他服务的成员和地址，其端口计为未核实。通用 jq 重试诊断器不重写这个条件表达式。
+
+在相同的 475 个历史待发时点，仍仅两处可生成备选稿。条件写法比全页写法长，参数共增加 364 字节，全页写法增加 172 字节。这里没有回包测量。117 个定向测试覆盖同地址、字段缺失、重复身份、错误标签、包装形式和表达式长度上限。

@@ -103,6 +103,8 @@ def _page(row, pair, services):
     rows = endpoint_query._rows(shape, data)
     page["nested_ports"] = bool(shape.port_key)
     page["slice_ports"] = bool(shape.slice_key)
+    if shape.port_service is not None:
+        page["port_service"] = shape.port_service
     page["missing_fields"] = missing_fields(shape)
     for item in view["items"]:
         group = [r for r in rows if r[service] == item["service"]]
@@ -146,6 +148,12 @@ def impact(runs):
     }
 
 
+def _layout(page, item):
+    if not page["slice_ports"] or page.get("port_service", item["service"]) != item["service"]:
+        return "nested_only" if page["nested_ports"] else "absent"
+    return "partial" if page["missing_fields"] else "requested"
+
+
 def cohort(runs):
     pages = [p for r in runs.values() for p in r["pages"]]
     groups = [(p, g) for p in pages for g in p["items"]]
@@ -161,14 +169,5 @@ def cohort(runs):
         "final": _count(x["need"] for x in final),
         "later_groups": sum(bool(g["later"]) for g in items),
         "changed_groups": sum(any(step["need"] != g["first"]["need"] for step in g["later"]) for g in items),
-        "slice_projection": _count(
-            "nested_only"
-            if not p["slice_ports"] and p["nested_ports"]
-            else "absent"
-            if not p["slice_ports"]
-            else "partial"
-            if p["missing_fields"]
-            else "requested"
-            for p, _ in groups
-        ),
+        "slice_projection": _count(_layout(page, item) for page, item in groups),
     }
