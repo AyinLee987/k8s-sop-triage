@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from triage.agents import sop_steps, worker_timing
+from triage.agents import config_drift, sop_steps, worker_timing
 from triage.agents.base import Agent, AgentResult, short
 from triage.schema import Diagnosis
 
@@ -123,7 +123,7 @@ class RuleBaselineAgent(Agent):
 
     # ---- step 4: everything looks healthy; compare with the baseline ----
     def _baseline(self, tools, overview, app, namespace) -> Diagnosis | None:
-        b = sop_steps.baseline_checks(tools, overview)
+        b = sop_steps.baseline_checks(tools, overview, app)
         worker_lines = next((r.get("lines", []) for ref, r in app["logs"].items() if ref.endswith("/worker")), [])
         if b["worker_command_differs"] and not app["worker_consuming"]:  # 20-worker step 4.1
             return Diagnosis("root_cause_found", "wrong_command", f"worker 的启动命令不是消费者：{b['worker_command']}",
@@ -134,13 +134,8 @@ class RuleBaselineAgent(Agent):
             name = issue.split("/", 1)[1].split()[0]
             return Diagnosis("root_cause_found", "service_misconfigured", issue,
                              {"kind": "Service", "name": name, "namespace": namespace}, b["service_issues"][:3])
-        diff = b["app_config_diff"].get("changed") if isinstance(b["app_config_diff"], dict) else None
-        if diff:  # 20-worker step 4.2
-            key, change = next(iter(diff.items()))
-            return Diagnosis("root_cause_found", "config_drift", f"app-config 的 {key} 被改过（{change}），只有部分 Pod 用上了新值",
-                             {"kind": "ConfigMap", "name": "app-config", "namespace": namespace},
-                             [f"app-config {key}: {change}", f"last_updated={b['app_config_diff'].get('last_updated')}",
-                              f"pods={b['pod_created']}"[:300]])
+        if review := b.get("config_timing"):  # 20-worker step 4.2
+            return config_drift.diagnosis(review, namespace)
         if b.get("service_unknowns"):
             return Diagnosis("undetermined", "other", "Service 基线核对不完整", unknowns=b["service_unknowns"])
         return None

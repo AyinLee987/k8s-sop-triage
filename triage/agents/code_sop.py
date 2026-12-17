@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 
-from triage.agents import sop_steps, worker_timing
+from triage.agents import config_drift, sop_steps, worker_timing
 from triage.agents.base import Agent, AgentResult, short
 from triage.agents.text_sop import initial_messages, run_tool_loop
 from triage.schema import Diagnosis
@@ -104,9 +104,13 @@ class CodeSopAgent(Agent):
             return self._maybe_free(diag, symptom, namespace, tools, "处理耗时异常但无法归类")
 
         trace.add(type="sop_step", name="baseline_checks")
-        baseline = sop_steps.baseline_checks(tools, overview)
+        baseline = sop_steps.baseline_checks(tools, overview, app)
         gaps = [*baseline.get("service_unknowns", []), *app["log_gaps"]]
+        timing = baseline.get("config_timing")
+        if timing:
+            gaps.append(timing.get("reason", "KEY_PREFIX 与基线不一致，无法确定无故障"))
         summary = {
+            **({"前缀核对": timing} if timing else {}),
             "工作负载": overview.get("workloads"),
             "Pod": [{k: p.get(k) for k in ("name", "phase", "ready", "restarts", "created")} for p in overview.get("pods", [])],
             "日志": app["log_gaps"] or "各工作负载抽查的最近 60 行日志没有错误或重试记录",
@@ -116,9 +120,14 @@ class CodeSopAgent(Agent):
         instruction = DECISION_INSTRUCTION
         if app["log_gaps"]:
             instruction = "程序未取得全部抽查日志，不能据此排除应用故障。\n" + _DECISION_OPTIONS
+        if timing:
+            instruction = ("若判断前缀漂移，需在 evidence 单列前缀核对中的 change 原文。"
+                           "字段活动只能作为时间线索，无法证明进程实际加载的值。\n" + instruction)
         decision = self._judge_json(symptom, namespace, summary, instruction, tools, label="J3_decide")
         if "status" in decision and "decision" not in decision:
             diagnosis = Diagnosis.from_any(decision)
+            if diagnosis.status == "root_cause_found" and diagnosis.cause_category == "config_drift":
+                return AgentResult(config_drift.diagnosis(timing, namespace, diagnosis))
             if diagnosis.status != "no_fault_found" or not gaps:
                 return self._maybe_free(diagnosis, symptom, namespace, tools, "基线对照后仍无法确定")
         if decision.get("decision") == "investigate":

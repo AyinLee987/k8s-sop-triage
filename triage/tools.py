@@ -72,6 +72,10 @@ def summarize_container_spec(c: dict) -> dict:
             ref = src.get("secretKeyRef") or src.get("configMapKeyRef") or src.get("fieldRef") or {}
             kind = next(iter(src.keys()), "valueFrom")
             env.append(f"{e['name']} <- {kind}:{ref.get('name', ref.get('fieldPath', ''))}/{ref.get('key', '')}".rstrip("/"))
+    sources = c.get("envFrom") or []
+    source_names = [ref["name"] for source in sources if isinstance(source, dict)
+                    for key in ("configMapRef", "secretRef")
+                    if isinstance(ref := source.get(key), dict) and isinstance(ref.get("name"), str)]
     out = {
         "name": c.get("name"),
         "image": c.get("image"),
@@ -79,11 +83,15 @@ def summarize_container_spec(c: dict) -> dict:
         "command": c.get("command"),
         "args": c.get("args"),
         "env": env,
-        "envFrom": [next(iter(x.values())).get("name") for x in c.get("envFrom", []) or [] if x],
+        "envFrom": source_names,
         "resources": c.get("resources"),
         "ports": [{k: p.get(k) for k in ("name", "containerPort") if k in p} for p in c.get("ports", []) or []],
         "volumeMounts": [f"{m.get('name')} -> {m.get('mountPath')}" for m in c.get("volumeMounts", []) or []],
     }
+    # A name alone cannot distinguish an unprefixed ConfigMap from a Secret.
+    if (sources == [{"configMapRef": {"name": "app-config"}}]
+            and not any(e.get("name") == "KEY_PREFIX" for e in c.get("env") or [])):
+        out["prefix_from_app_config"] = True
     for probe in ("livenessProbe", "readinessProbe", "startupProbe"):
         if c.get(probe):
             p = c[probe]

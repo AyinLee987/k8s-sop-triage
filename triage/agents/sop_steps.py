@@ -11,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from triage import holmes_io
+from triage.agents import config_drift
 
 SOP_DIR = Path(__file__).resolve().parents[2] / "sop"
 IMAGE_REASONS = {"ErrImagePull", "ImagePullBackOff", "ErrImageNeverPull", "InvalidImageName"}
@@ -333,7 +334,7 @@ def pod_times(overview: dict, app: str) -> list[dict]:
             for p in (overview or {}).get("pods", []) if p.get("app") == app]
 
 
-def baseline_checks(tools, overview: dict) -> dict:
+def baseline_checks(tools, overview: dict, app: dict) -> dict:
     """01-pod-common step 4: things that break while every Pod looks healthy."""
     jobs = {
         "app_config": lambda: tools.get_configmap("app-config"),
@@ -349,7 +350,9 @@ def baseline_checks(tools, overview: dict) -> dict:
     api_issues, api_gaps = _service_check(r["service_api"], "api")
     redis_issues, redis_gaps = _service_check(r["service_redis"], DEPENDENCY)
     gaps = api_gaps + redis_gaps
+    clock = config_drift.review(tools, overview, app, r["worker"], r["app_config"], APP_CONFIG_BASELINE, owner_workload)
     return {
+        **({"config_timing": clock} if clock else {}),
         "app_config_diff": app_config_diff(r["app_config"]) if "error" not in r["app_config"] else r["app_config"],
         "worker_command": worker_cmd,
         "worker_command_differs": bool(worker_cmd) and worker_cmd != WORKER_COMMAND,
@@ -393,6 +396,7 @@ def follow_dependency(tools, overview: dict | None = None) -> dict:
 @dataclass(frozen=True)
 class _WorkerEvent:
     consuming: bool = False
+    started: bool = False
     slow: bool = False
     timing_gap: bool = False
     elapsed_ms: Decimal | None = None
@@ -413,7 +417,7 @@ def _worker_event(line: str) -> _WorkerEvent:
     if "event" in obj and obj["event"] != phase:
         return _WorkerEvent(timing_gap="committed" in (phase, obj["event"]))
     if phase != "committed":
-        return _WorkerEvent(consuming=phase in ("claimed", "acked"))
+        return _WorkerEvent(consuming=phase in ("claimed", "acked"), started=phase == "started")
     if "phase" not in obj and "elapsed_ms" not in obj:
         # Old fixtures contain activity markers with no timing measurement.
         return _WorkerEvent(consuming=True)
@@ -446,6 +450,7 @@ def collect_app_logs(tools, overview: dict) -> dict:
     results, errors, slow, dependencies = {}, {}, {}, {}
     gaps = []
     consuming = False
+    started = set()
     minimum = None
     for ref, names in pods_by_workload.items():
         merged, channel_errors, dependency, delayed = [], [], [], []
@@ -463,6 +468,8 @@ def collect_app_logs(tools, overview: dict) -> dict:
                 if ref == "Deployment/worker":
                     event = _worker_event(line)
                     consuming |= event.consuming
+                    if event.started:
+                        started.add(name)
                     timing_gap |= event.timing_gap
                     if event.elapsed_ms is not None:
                         # Configured delay is integral, so flooring preserves the comparison.
@@ -489,7 +496,7 @@ def collect_app_logs(tools, overview: dict) -> dict:
             slow[ref] = delayed[-5:]
     return {"logs": results, "error_lines": errors, "slow_lines": slow,
             "dependency_lines": dependencies, "log_gaps": gaps, "worker_consuming": consuming,
-            "worker_min_ms": minimum}
+            "worker_min_ms": minimum, "worker_started_pods": sorted(started)}
 
 
 def _parallel(jobs: dict) -> dict:
