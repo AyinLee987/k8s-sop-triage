@@ -7,6 +7,7 @@ classifier. Match only visible text. Exclude all provider metadata.
 from __future__ import annotations
 
 import re
+from copy import deepcopy
 from unicodedata import normalize
 
 from triage import (
@@ -115,10 +116,29 @@ def _context(pending, proposal):
     }
 
 
+def _prepare(history, pending, prompt):
+    # Bind the local edit and surrounding text to one copy. A caller may
+    # still own mutable message dictionaries while reviewing a draft.
+    if type(history) not in (list, tuple) or type(pending) is not dict:
+        return None, None
+    messages = [*history, pending]
+    if not holmes_io._same_json(messages, messages):
+        return None, None
+    try:
+        frozen = deepcopy(messages)
+    except RuntimeError:
+        return None, None
+    block = frozen[-1]
+    proposal = decision_qualification.preview(frozen[:-1], block, prompt=prompt)
+    if not proposal or not holmes_io._same_json(frozen, [*history, pending]):
+        return None, None
+    return block, proposal
+
+
 def inspect(history, pending, *, prompt):
     """Return coordinates and fixed categories for the current eligible preview only."""
     try:
-        proposal = decision_qualification.preview(history, pending, prompt=prompt)
+        pending, proposal = _prepare(history, pending, prompt)
         return _context(pending, proposal) if proposal else None
     except dispatch_review._INVALID:
         return None
