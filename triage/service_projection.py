@@ -323,9 +323,17 @@ def _comparisons(params, data):
     if not view or params["label_selector"]:
         return []
     shape, filtered = _projection(params["jq_expr"])
-    if filtered and ".metadata.name==@" not in jq._compact(params["jq_expr"]).partition("{")[0]:
-        return []
     rows = {row["name"]: row for row in jq._rows(shape, data)}
+    if filtered and ".metadata.name==@" not in jq._compact(params["jq_expr"]).partition("{")[0]:
+        # The verified Service grammar admits only name test() here.
+        # Check every returned name by literal comparison, including anchors.
+        from triage import endpoint_scope
+
+        try:
+            pattern = json.loads(next(jq._LITERAL.finditer(params["jq_expr"]))[0])
+            endpoint_scope._alternatives(pattern, set(rows))
+        except (ValueError, StopIteration):
+            return []
     result = []
     for item in view["items"]:
         ports = rows[item["service"]].get("ports")

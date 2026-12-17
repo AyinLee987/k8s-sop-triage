@@ -157,3 +157,38 @@ New-Item -ItemType Directory -Path $dir | Out-Null
 python -B -I -S scripts/endpoint_evidence_review.py --out "$dir/evidence.json"
 python -B -I -S scripts/endpoint_nested_controls.py --jq ./jq-windows-amd64.exe --out "$dir/nested.json"
 ~~~
+
+## 只用当轮消息决定要补哪份配置
+
+[决策函数](../triage/service_decision.py)适用于已明确要核对某个服务的目标端口时。调用者给出服务名和预算，最多提议两次新读取。没有自动选取事故根因或执行查询的能力。
+
+~~~python
+from triage import service_decision
+
+plan = service_decision.preview(messages, "frontend", budget=2)
+# plan.queries 是需要补查的固定参数草稿
+result = service_decision.link(messages, "frontend", extra, budget=2)
+~~~
+
+`selected` 保留最初选择，`pending` 是选中但没有回包或已经发出仍待回的同参数请求，`deferred` 是预算之外的建议。按发出顺序校验参数，允许并行和倒序回包。只把可核对的同一成员与其所在切片的端口放在一起。配置发生冲突时保留差异。一个有就绪端口的旧页和一份该服务全部成员均明确不就绪的全范围结果不再判为匹配。单个按名称筛选的切片无法证明整个服务都不就绪。相符和不同的端口同时出现在就绪成员上，无论分一页还是两页都标为冲突。始终单独检查选择器。配置匹配无法证明失败请求实际到达谁。
+
+在 24 份固定学习轨迹中，用已有审核确定需要比较的 134 个页内服务组，逐一切到首次可见轮次，再单独给出服务名。进入决策的是当时的消息，不包含后来配置或标签。在能够用字符串核对服务名的简单筛选上逐项验证全部返回名称，不执行保存的表达式。134 组所缺的证据与上面的归档复核逐组一致。若每组独立询问，建议总数为 220。它们是不同的单选假设，不应合并下发。
+
+### 固定版 Holmes 与 jq 的调度对照
+
+~~~bash
+python -B -m scripts.service_decision_dispatch --source "$HOLMES" --jq "$JQ" --out decisions.json
+python -m pytest -q tests/test_service_decision.py tests/test_service_decision_dispatch.py
+~~~
+
+[实验](../scripts/service_decision_dispatch.py)覆盖 12 个正常配置及 8 个变体。每种分别提供空白、已有 Service、已有切片、两边均有四种历史。每档预算共 80 组。40 个初始回包共享，三档补查共 140 次，合计 180 次固定工具调度和 184 次模拟 API 分页读取。两个固定顺序对照按相同的已核实回包推算，只计补查的参数与可见消息 UTF-8 字节。
+
+| 最多补查 | 策略 | 补查次数 | 字节 | 配置匹配 | 存在差异 | 待核 |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | 已有证据 | 0 | 0 | 12 | 8 | 60 |
+| 1 | 按缺失证据补查 | 60 | 75,742 | 36 | 20 | 24 |
+| 1 | 固定先查 Service，推算 | 80 | 93,440 | 24 | 16 | 40 |
+| 2 | 按缺失证据补查 | 80 | 104,764 | 48 | 24 | 8 |
+| 2 | 固定双查，推算 | 160 | 209,528 | 48 | 24 | 8 |
+
+此处已有查询与草稿的参数完全相同。固定顺序先按参数去重后，三档结果都与按缺失证据补查一致。没有观察到超出简单去重的收益。这些组重复使用场景，不是独立故障。没有运行模型或连接集群。
