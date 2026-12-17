@@ -635,6 +635,16 @@ python3 -B -m scripts.decision_repeat_controls --source "$HOLMES" --jq "$JQ" \
 
 在前述锁定的离线 Holmes 环境运行 `python -B -m scripts.decision_log_repeat --source <源码目录> --logs-source <日志工具源码目录> --cache-source <固定llm.py> --out log-repeat.json`。仅保存版本与计数。[单元测试](../tests/test_decision_log_repeat.py)检查观察顺序、原始消息不变、两轮计数和矛盾对照。模型动作为脚本设定，日志行是合成输入，未测线上错误发生率。
 
+## 可信宿主如何选择一次日志补引号
+
+在与字段纠错相同的本地合并消息边界，可以使用 [LogCorrection](../triage/log_correction.py)。为每次新的未签名调查创建独立实例，依次调用 `inspect_choices` 和 `choose`。原有的字段策略不受影响。默认只观察，明确选用 `policy="quote_log"` 时只接受单请求批次，`policy="quote_log_batch"` 也允许与正常请求同批。
+
+- 整次调查最多只替换一个参数值缺引号的日志请求。要求原值完整、唯一可修、范围受支持，且修正后整批没有新的提示。同批其它请求的参数必须能解析为对象。与已发请求重复、同批冲突、多个改稿、压缩或恢复后的流均不自动采用。
+- 宿主继续负责工具执行与审批。返回的消息保留原调用顺序、编号和未修改请求。不能把已发出的原始消息和回包拼接到改稿之后。
+- `adopted` 记录修正所在轮次、批内位置、发出编号和首次回包状态。`evidence` 只保留该次可核实页面的展示数量和多容器标志。后续在 `(guard.latest or {}).get("log_recheck")` 单独查看，不会沿用旧日志，也不会取消原定请求。
+
+[组件测试](../tests/test_log_correction.py)覆盖非首轮选择、批内位置、反序回复、已查过的相同请求、已有审批决定时停用和多次修正限制。上面的固定版两轮日志实验也通过此组件执行。
+
 ## 历史请求是否与改稿重合
 
 在项目根目录运行 `python -B -m scripts.dispatch_budget --later`。只读固定的 24 份学习调查，不读取原成绩或运行查询。先按原有规则确定每份调查第一个满足条件的改稿，用当时可见的前缀重新生成，再和原调查之后发出的请求比较。只输出汇总数，默认命令不变。

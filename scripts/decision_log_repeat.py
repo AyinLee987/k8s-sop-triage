@@ -21,14 +21,10 @@ from scripts import dispatch_stream_case as case
 from scripts import dispatch_stream_retries as retries
 from scripts import log_stages_repro as pages
 from triage import (
-    cart_stream,
     coach_feedback,
-    decision_observer,
-    dispatch_response,
-    dispatch_review,
     holmes_io,
+    log_correction,
     log_precision,
-    log_recheck,
     turn_replay,
 )
 
@@ -36,45 +32,21 @@ loop = case.loop
 _require = loop._require
 
 
-class _Observe(decision_observer.DecisionObserver):
-    """Test-only host. Select one isolated quote edit and observe the later turn."""
+class _Observe(log_correction.LogCorrection):
+    """Retain the public notices for assertions in this fixed two-attempt fixture."""
 
     def __init__(self, *args, adopt, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.adopt = adopt
-        self.source = None
+        super().__init__(*args, policy="quote_log" if adopt else None, **kwargs)
         self.notes = []
+
+    @property
+    def source(self):
+        return self.adopted["issued"] if self.adopted else None
 
     def _observe(self, history, message):
         super()._observe(history, message)
-        if self.latest and self.source is not None:
-            wire = dispatch_response._snapshot(message)[0]
-            self.notes.append(log_recheck.review([*history, wire], source=self.source))
-
-    def _select(self, history, message, tools):
-        super()._select(history, message, tools)
-        event = (self.latest or {}).get("candidate")
-        if not self.active or self.observed != 1 or not self.adopt or not event:
-            return message
-        if (
-            event["state"] != "candidate"
-            or event["kind"] != "quote_log"
-            or event["sibling_notices"]
-            or event["position"] != 1
-            or len(message.tool_calls) != 1
-        ):
-            return message
-        draft = dispatch_response.prepare(history, message, projections_only=False)
-        if draft.state != "ready" or draft.positions != (1,) or not cart_stream._eligible(draft.message):
-            return message
-        wire = dispatch_response._snapshot(draft.message)[0]
-        after = dispatch_review.plan([*history, wire], static_checks=True)
-        if after.state != "ready" or after.items or after.turn != 1:
-            return message
-        length, _, cached = self._prefix
-        self._prefix = (length, cart_stream._digest([*history, wire]), cached)
-        self.source = 1
-        return draft.message
+        if self.latest and self.adopted:
+            self.notes.append(self.latest.get("log_recheck"))
 
 
 def _requests(params, omit, adopt):
@@ -148,6 +120,8 @@ def _arm(ctx, early, late, omit, adopt):
     _require(reads == ((["early"] if adopt else []) + ([] if blocked else ["late"])))
     _require(env.guard.observed == 3 and env.guard.latest["state"] == "answer")
     if adopt:
+        _require(env.guard.adopted["receipt"] == ("nonempty" if early else "empty"))
+        _require(env.guard.evidence["shown"] == int(early))
         pending, final = env.guard.notes
         _require(pending["pending"] == [2] and pending["last"] == [])
         _require(final["pending"] == [] and final["source"] == 1)
