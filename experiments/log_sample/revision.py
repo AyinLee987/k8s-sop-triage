@@ -84,32 +84,35 @@ def _priority(rows, preference):
     yield from reversed(range(len(rows) - FIRST))
 
 
-def pick(rows, preference, reserve):
+def pick(rows, preference, reserve, *, limit=EXTRA):
     """At most one second view. Charge UTF-8 bytes including indexes and newlines."""
     _require(len(rows) > FIRST and type(preference) is str and preference in tuple(CHOICES))
-    _require(type(reserve) is bool)
+    _require(type(reserve) is bool and type(limit) is int and 1 <= limit <= EXTRA)
     if preference == "X":
         return ()
+    priority = _extremes(rows) if reserve else ()
+    return _fill(rows, chain(priority, _priority(rows, preference)), limit)
+
+
+def _fill(rows, indexes, limit):
     extra = set()
     size = 0
-    priority = _extremes(rows) if reserve else ()
-    for i in chain(priority, _priority(rows, preference)):
+    for i in indexes:
         if i >= len(rows) - FIRST or i in extra:
             continue
         size += len(_display(rows, [i]).encode("utf8")) + bool(extra)
         if size > CAP:
             break
         extra.add(i)
-        if len(extra) == EXTRA:
+        if len(extra) == limit:
             break
     return tuple(sorted(extra))
 
 
-def sample():
+def _available(totals):
     files = trajectory_cost.sources(trajectory_cost.DEFAULT)
     _require(tuple(p.name for p in files) == trajectory_cost.FILES)
-    totals = Counter()
-    pages = []
+    selected = 0
     for path in files:
         raw = holmes_io.read_response(path)
         found = False
@@ -121,14 +124,20 @@ def sample():
                 continue
             totals["long"] += 1
             try:
-                rows = log_reading_trial.project(body, random.Random(15401 + len(pages)))
+                rows = log_reading_trial.project(body, random.Random(15401 + selected))
             except (ValueError, KeyError, AttributeError):
                 totals["unsupported"] += 1
                 continue
+            yield rows, not found
             if not found:
-                pages.append(rows)
+                selected += 1
                 found = True
         totals["selected"] += int(found)
+
+
+def sample():
+    totals = Counter()
+    pages = [rows for rows, first in _available(totals) if first]
     _require(len(pages) == BOOKS * WIDTH)
     random.Random(78012).shuffle(pages)
     return pages, dict(totals)
