@@ -177,6 +177,35 @@ def _possible(values, path, wanted):
     return path[0] != "label" or ("labels",) not in values
 
 
+def _label_constraints(selector, values):
+    # Split only at top-level commas. A value inside a set expression is
+    # never the name of an independently required label. Skip unsupported
+    # expressions without attempting to evaluate their predicates.
+    depth = start = 0
+    for pos, char in enumerate((selector or "") + ","):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            jq._require(depth >= 0)
+        elif char == "," and not depth:
+            term = selector[start:pos].strip() if selector else ""
+            start = pos + 1
+            m = re.fullmatch(r"(!?)([A-Za-z0-9./_-]+)(?:\s*(==|!=|=)\s*([A-Za-z0-9._-]*))?", term)
+            if not m:
+                continue
+            path = ("label", m[2])
+            if path not in values and ("labels",) not in values:
+                continue
+            actual = values.get(path)
+            if m[3]:
+                jq._require(not m[1] and (actual == m[4]) == (m[3] != "!="))
+            else:
+                # A projected empty string is a present value, not null.
+                jq._require((actual is not None) == (not m[1]))
+    jq._require(not depth)
+
+
 def projected(expr, data, shape, rows):
     """Veto contradictions only. This never supplies an unprojected name or service."""
     paths, choices, pattern = _metadata_paths(expr, shape)
@@ -186,20 +215,25 @@ def projected(expr, data, shape, rows):
     single, excluded = (
         _fields(scope, data["total_items_processed"]) if ("name",) in paths.values() else (set(), set())
     )
+    seen = set()
     for row in rows:
         values = _metadata(row, paths)
         if ("namespace",) in values and scope["namespace"]:
             jq._require(values[("namespace",)] == scope["namespace"])
         if ("name",) in values:
             name = values[("name",)]
-            jq._require(name not in excluded and (not single or name in single))
+            jq._require(name and name not in excluded and (not single or name in single))
+            namespace = values.get(("namespace",)) or scope["namespace"]
+            if namespace:
+                # This projection emits exactly one row per selected slice.
+                # The name is unique only inside its observed namespace.
+                identity = (namespace, name)
+                jq._require(identity not in seen)
+                seen.add(identity)
         if choices:
             jq._require(any(_possible(values, path, wanted) for path, wanted in choices))
         if pattern and ("label", pattern[0]) in values:
             value = values[("label", pattern[0])]
             jq._require(isinstance(value, str))
             _alternatives(pattern[1], {value})
-        for term in (scope["label_selector"] or "").split(","):
-            m = re.fullmatch(r"([A-Za-z0-9./_-]+)\s*(==|!=|=)\s*([A-Za-z0-9._-]*)", term.strip())
-            if m and (("label", m[1]) in values or ("labels",) in values):
-                jq._require((values.get(("label", m[1])) == m[3]) == (m[2] != "!="))
+        _label_constraints(scope["label_selector"], values)

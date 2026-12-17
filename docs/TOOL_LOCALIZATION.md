@@ -227,3 +227,9 @@ python -m pytest -q tests/test_endpoint_port_fields.py
 python -B scripts/endpoint_port_controls.py --source <固定版调度器源码目录> --jq <本地固定版程序> --out port-controls.json
 python -m pytest -q tests/test_endpoint_port_controls.py
 ~~~
+
+### 同一页出现两条同名切片怎么办
+
+当一条受支持的查询按切片各输出一行，且能核实命名空间和切片名时，同一页不能出现两条相同标识的记录。两行即使写了相同协议也不能借此确认补查。不同命名空间里的同名切片仍分别保留。端点成员有多条或多份独立回包各包含同一切片，不属于这种矛盾。
+
+筛选条件要求存在某个标签时，明确返回的空字符串和缺值分别处理。前者仍是一个已出现的值。未投影该标签时，不从筛选条件补出它的值。检查仅限布尔存在、简单等值与不等值判断，集合表达式内的逗号不会被解析成另一条存在性条件。[合成对照](../tests/test_endpoint_identity.py)包含行顺序互换、同名跨命名空间和完整标签对象。
