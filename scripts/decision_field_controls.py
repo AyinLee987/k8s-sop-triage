@@ -119,7 +119,26 @@ def _pair(programs, count, session, logs, lines, mode, split, wrapped, reverse, 
         profiles.append((result, profile))
     (before, original), (after, selected) = profiles
     stats = _compare(before, after, original, selected, 1 if wrapped else 2, pause)
-    if not pause:
+    _require(original.observer.comparison is None)
+    if pause:
+        _require(selected.observer.comparison is None)
+    else:
+        # The live observer has no session name, scenario or expected tuple.
+        # Compare the independently inferred result only after both arms stop.
+        expected = {
+            "turn": 2,
+            "visible_from": 3,
+            "service_issued": 3 if wrapped else 2,
+            "slice_issued": 2 if wrapped else 3,
+            "state": "matched" if mode == "aligned" else "different",
+            "member_rows": 1,
+            "ready_addressed_rows": 1,
+            "matched_rows": int(mode == "aligned"),
+            "different_rows": int(mode != "aligned"),
+            "selector_differs": False,
+            "mapping_differs": False,
+        }
+        _require(holmes_io._same_json(selected.observer.comparison, expected))
         stats["aligned" if mode == "aligned" else "port_mismatch"] += 1
     return stats
 

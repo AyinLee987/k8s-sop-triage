@@ -640,3 +640,14 @@ python -B -I -S scripts/dispatch_review.py --stdin --answer-scope
 例如第一次 10 个切片都有 IP，复查 10 个切片的地址都为空数组。两轮的外层结果都是 `nonempty`。最初的 `evidence` 仍显示 10/10，复查单独显示 `missing` 和 0/10。多条同批复查逐条列出，不用返回顺序决定哪个值更新。数值描述各次看到的切片数，不能证明是同一组对象，也不说明端点能否访问。表格按页核对。调用方端口只统计指定服务。
 
 [四种前后组合](../tests/test_decision_repeat_controls.py)现在都能区分。[另 55 项合成检查](../tests/test_field_recheck_coverage.py)覆盖混合回包、反序、缺少可选空参数、错误回显、表格和目标服务。重新运行上面的 [三轮实验](#提前恢复表格列会不会失去后续复查)，每种回包顺序下，采纳后有单独查询结果的 8 次均按后一次快照核实，其中 4 次 2/2、4 次 1/2。另 8 次被去重的复查均未获得新字段。汇总与原来一致。没有追加请求或绕开去重。
+
+## 用同批回包比较目标端口
+
+[纠错器](../triage/decision_correction.py)第一次采纳调用方端口改稿后，可读取 `comparison`。实际发出的切片查询已限定服务，[比较函数](../triage/caller_comparison.py)据此找出同一批另一条 Service 查询里对应的行。接口不接收预期服务名、清单端口或实验答案。这里的另一条请求必须已由原调查发出，不追加查询。只处理刚返回的完整双请求批次，先前的查询和后续复查均不能补位。没有满足条件的回包时为空。
+
+- 先读出 Service 中实际声明的端口名、协议和数字 `targetPort`，再按该服务的切片检查同一行中明确就绪且有地址的成员。只支持单端口 Service。公网或集群入口的 `port` 不能代替后端的 `targetPort`。
+- `state` 为 `matched`、`different`、`mixed` 或 `no_witness`，分别表示能核对的行全部一致、全部不同、同时存在两种情况、没有明确就绪且有地址的行。`member_rows`、`ready_addressed_rows`、`matched_rows` 和 `different_rows` 统计的是成员行。同一地址可能跨切片重复出现，不能据此推算后端台数或流量比例。
+- `selector_differs` 和 `mapping_differs` 分别核对 Service 选择器、端口配置与固定清单的差异。两份回包都改用相同的新目标端口时，仍能看到配置偏离清单，同时两边的端口相符。
+- `turn`、`visible_from`、`service_issued` 和 `slice_issued` 标出这次取证的位置。两次读取即使同批发出也未必同一时刻生效。该记录不随复查刷新，不能证明某个业务请求实际到达的服务或故障原因。
+
+在[调用方端口对照](../scripts/decision_field_controls.py)中，先让纠错器独立判断，再核对实验设定。48 组直接执行得到 24 组一致、24 组不一致，另 48 组审批未执行均没有比较结果。未启用的一侧没有这项自动比较。两组原有读取数均保持不变。[85 项合成测试](../tests/test_caller_comparison.py)另覆盖端口与清单不符、双侧一起变化、选择器偏移、跨切片重复、就绪未知、邻近服务和错误回显。

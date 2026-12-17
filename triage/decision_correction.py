@@ -7,6 +7,7 @@ Never change an approval, add a request, retry or invoke any tool here.
 from __future__ import annotations
 
 from triage import (
+    caller_comparison,
     cart_stream,
     decision_observer,
     dispatch_budget,
@@ -52,6 +53,7 @@ class FieldCorrection(decision_observer.DecisionObserver):
         super().__init__(messages, **options)
         self.adopted = None
         self.evidence = None
+        self.comparison = None
         self._allowed = (
             dispatch_budget.POLICIES[policy]
             if type(policy) is str and policy in ("fields", "caller")
@@ -63,6 +65,8 @@ class FieldCorrection(decision_observer.DecisionObserver):
         if self.latest and self.adopted and self.adopted["receipt"] == "awaiting":
             receipt, self.evidence = _receipt(history, self.adopted)
             self.adopted = {**self.adopted, "receipt": receipt}
+            if self.adopted["kind"] == "caller_ports" and receipt == "nonempty":
+                self.comparison = caller_comparison.compare(history, issued=self.adopted["issued"])
         if self.latest and self.adopted:
             wire = dispatch_response._snapshot(message)[0]
             note = field_recheck.review(
