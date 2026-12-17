@@ -22,6 +22,8 @@ Get-Content "$batch/local/summary.json"
 
 可以传单个 FL 学习题、告警接收器的 `incident.json` 或自行准备的 `trace.json`。目录模式没有递归搜索，只选当前层的 FL 和 incident 文件。不要重命名封存题做开发。以 `local/summary.json` 成功写入标记整批完成，失败时换新目录重试。
 
+在准备复盘时加上 `--cart-followup`，若有证据缺口，可打开 `local/cart_decisions.md` 查看[购物车补查建议及终局核对](CART_REPLAN.md#在现有复盘中查看补查建议)。当轮建议只使用可见消息。末尾再单列整份调查的请求数和后续日志查询，便于分辨“计划能查”和“实际找回”。
+
 ### 具体改法能覆盖多少份原有调查
 
 `python -B -I -S scripts/correction_coverage.py` 逐份汇总原学习轨迹的改稿机会，加 `--json` 可取编号和字段。先在消息前缀上独立计算[派发前检查](DISPATCH_REVIEW.md)，实际生成候选副本并核对同批位置。再把[回包后提示](TOOL_COACH.md)关联到同一次调用。报告部分分别复验[文字修订](TRAJECTORY_DRAFT.md)及[货币服务引文](CURRENCY_PAUSE.md)，不将不同候选串联运行。最后才读历史判分，按同一批 27 份文件的摘要复核。只统计上述输出，其他复核入口和人工讨论另计。

@@ -17,6 +17,7 @@ python -m experiments.business.report cart-demo-01 cart-review.html
 - [本地日志交接页](docs/LOG_HANDOFF.md#按服务或报告位置查阅) 可以用 `python -B -I -S scripts/log_handoff_view.py --out local/log-browse.html` 生成。按服务、报告条目和实际展示行数找回要复查的调用。两项都从本地 FL 学习记录读取，无需 API。
 - [工具发出前的批次检查](docs/DISPATCH_REVIEW.md) 可直接用 `python -B -I -S scripts/dispatch_review.py --run FL04-r3 --turn 17` 查看当轮为何不宜直接删列。用 `--learn` 替换运行编号和轮次，可一并检查学习集中的日志重试和 EndpointSlice 请求。
 - [排障时的工具纠错提示](docs/TOOL_COACH.md#在学习批次中启用纠错提示) 提供无需 API 的合成自检。仅 V4 学习题可显式开启，默认关闭。
+- [购物车日志补查](docs/CART_REPLAN.md#在现有复盘中查看补查建议) 可在复盘命令中加上 `--cart-followup`，对照每轮能补查的行和调查结束时仍缺的证据。对已选定的服务，可继续[核对 Service 与切片端口](docs/ENDPOINT_EVIDENCE.md#只用当轮消息决定要补哪份配置)。
 - [真实学习轨迹复核](docs/TRAJECTORY_REVIEW.md) 解释如何核对工具参数和证据，以及哪些结论不应自动修改。
 - [运行用量](docs/TRAJECTORY_COST.md) 和[批次恢复](docs/BATCH_RECOVERY.md) 解释缓存、共享次数上限与失败重试。
 - [购物车](docs/BUSINESS_FAULTS.md) 和[订单对账](docs/BUSINESS_AMOUNT.md) 解释怎样复现 HTTP 200 下的业务错误。
