@@ -219,6 +219,28 @@ def validate_settings(base_url: str, *, expected_cards: int, sandbox: bool, prod
     return host, port, expected
 
 
+class _RejectedLength(http.client.HTTPException):
+    """The parser read the status and headers but refused the length before returning a response."""
+
+    def __init__(self, status):
+        super().__init__("unusable product response length")
+        self.status = status
+
+
+class _ProductResponse(http.client.HTTPResponse):
+    def begin(self):
+        try:
+            super().begin()
+        except http.client.HTTPException:
+            # Some runtimes reject conflicting lengths here. Never read the
+            # body or choose one value. Preserve only the known status code.
+            if self.headers is not None and type(self.status) is int:
+                lengths = self.headers.get_all("Content-Length", [])
+                if len(lengths) > 1 or any("," in value for value in lengths):
+                    raise _RejectedLength(self.status) from None
+            raise
+
+
 def run_once(
     base_url: str,
     *,
@@ -244,6 +266,7 @@ def run_once(
         "Connection": "close",
     }
     conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    conn.response_class = _ProductResponse
     try:
         conn.request("GET", "/product/" + product_id, headers=headers)
         response = conn.getresponse()
@@ -271,6 +294,9 @@ def run_once(
         _, cards = page_cards(body.decode("utf-8"), session, product_id)
         status, reason = assess(cards, product_id, expected)
         return result(status, reason, len(cards))
+    except _RejectedLength as exc:
+        code = exc.status
+        return result("unknown", "unrecognized_page") if code == 200 else result("failed", "unexpected_http")
     except (OSError, http.client.HTTPException):
         return result("failed", "transport")
     except (ValueError, AssertionError, RecursionError):

@@ -261,3 +261,40 @@ def test_bad_cli_never_starts_a_server(store, flags, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         main(["--base-url", store.url, "--serve", *flags])
     assert exc.value.code == 2 and not store.calls
+
+
+@pytest.mark.parametrize("length", ["60", "42, 60", "60, 60", "1,"])
+@pytest.mark.parametrize("code", [200, 302, 503])
+def test_ambiguous_length_preserves_status_without_accepting_a_body_or_retrying(store, code, length):
+    store.status = code
+    store.extra = [("Content-Length", length)]
+    result = check(store)
+    assert len(store.calls) == 1 and result.http_status == code and result.visible_cards is None
+    if code == 200:
+        assert (result.status, result.reason) == ("unknown", "unrecognized_page")
+    else:
+        assert (result.status, result.reason) == ("failed", "unexpected_http")
+    metrics = ProductMetrics(4)
+    metrics.record(result)
+    rendered = metrics.render().decode()
+    assert f'_last_status{{status="{result.status}"}} 1\n' in rendered
+    assert "last_visible_cards" not in rendered
+
+
+@pytest.mark.parametrize("code", [200, 503])
+def test_parser_rejection_after_reading_headers_preserves_only_status(store, monkeypatch, code):
+    import http.client
+    from email.message import Message
+
+    def reject(response):
+        response.status = code
+        response.headers = Message()
+        response.headers["Content-Length"] = "42"
+        response.headers["Content-Length"] = "60"
+        raise http.client.HTTPException("synthetic library message")
+
+    monkeypatch.setattr(http.client.HTTPResponse, "begin", reject)
+    answer = check(store)
+    assert answer.http_status == code
+    assert answer.status == ("unknown" if code == 200 else "failed")
+    assert answer.visible_cards is None and "synthetic" not in repr(answer)
