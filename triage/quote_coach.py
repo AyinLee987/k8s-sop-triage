@@ -23,10 +23,11 @@ def _configuration(position, req, reply):
     if not source:
         return None
     params, data = source
-    if view := service_projection.summarize(params, data):
-        for item in view["items"]:
-            if item["service"] == _SERVICE:
-                return "selector", {**position, "app": item["selected_app"], "ports": item["ports"]}
+    # A valid row alone cannot show it belongs to the requested set.
+    # Use the same checked name predicates as the Service comparison.
+    for item, _ in service_projection._comparisons(params, data):
+        if item["service"] == _SERVICE:
+            return "selector", {**position, "app": item["selected_app"], "ports": item["ports"]}
     if page := endpoint_overlap.summarize(params, data):
         pairs = []
         for pair in page["pairs"]:

@@ -605,3 +605,20 @@ python -B -I -S scripts/cart_batch_replay.py --out .\cart-decision.json
 python -B -S -m experiments.business.quote_linked --source <本地固定版本目录> --repeats 2 --out linked-quote.json
 python -m pytest -q tests/test_quote_linked.py tests/test_cart_attempt.py tests/test_cart_returns.py tests/test_cart_relay.py
 ~~~
+
+## 核对选择器回包是否符合请求范围
+
+报价提示需要区分两道检查。第一道确认回包确实属于这次调用，第二道确认返回的每一行都可能被这次查询选中。旧版能识别名称相等条件，却可能接受与名称模式不符的行。例如只查支付服务，却在结果中看到配送服务的选择器，就可能把下一步提前改成查接收进程。即使参数回显正确，该行仍不能证明配送选择器配置。
+
+[报价提示](../triage/quote_coach.py)现在复用[服务比较](../triage/service_projection.py)的名称检查。对支持的固定字面量、前后锚点及备选名称逐项比较，不执行输入的正则表达式。无法核对的标签条件、超出支持范围的模式或夹带不符合条件的其他行，都不作为本次配置证据。保留其他独立来源的建议。
+
+在同一套 [76 项合成检查](../tests/test_quote_selector_scope.py) 中，用修复前的 `1256674` 和修复后代码对照。
+
+| 场景 | 组合数 | 修复前 | 修复后 |
+| --- | ---: | ---: | ---: |
+| 不可采信的选择器使建议提前转到接收端 | 24 | 20 | 0 |
+| 不可采信的另一份回包制造版本冲突 | 24 | 20 | 0 |
+| 配置依据充分，保留接收端核对 | 24 | 24 | 24 |
+| 两份可核实的选择器不同，保留版本冲突 | 4 | 4 | 4 |
+
+组合包含流式与外层数组、先后与并行查询以及乱序回复。上述是针对已知边界设计的测试。24 份历史学习材料中的 475 个决策点仍得到原有的 3 次配置检查、5 次接收端核对及 10 处证据位置，没有新增或删去历史提示。
