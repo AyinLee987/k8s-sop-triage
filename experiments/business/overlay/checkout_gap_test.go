@@ -24,6 +24,7 @@ type gapTrial struct {
 	arm    int
 	start  time.Time
 	points []int64
+	events bool
 }
 
 func (trial *gapTrial) mark(ctx context.Context, stage int) error {
@@ -33,11 +34,15 @@ func (trial *gapTrial) mark(ctx context.Context, stage int) error {
 	if len(trial.points) != stage || !sc.IsValid() || sc.TraceID() != trial.root {
 		return fmt.Errorf("unverified checkout time point")
 	}
-	now := time.Since(trial.start).Nanoseconds()
+	stamp := time.Now()
+	now := stamp.Sub(trial.start).Nanoseconds()
 	if stage > 0 && now < trial.points[stage-1] {
 		return fmt.Errorf("invalid monotonic offset")
 	}
 	trial.points = append(trial.points, now)
+	if trial.events && stage >= 2 && stage <= 5 {
+		trace.SpanFromContext(ctx).AddEvent(gapEventNames[stage-2], trace.WithTimestamp(stamp))
+	}
 	if stage >= 2 && stage <= 5 && trial.arm == stage-1 {
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -48,12 +53,19 @@ func lastConversion(method string, req any) bool {
 	return method == pb.CurrencyService_Convert_FullMethodName && req.(*pb.CurrencyConversionRequest).From.GetUnits() == 2
 }
 
-func TestCheckoutGap(t *testing.T)      { gapPanel(t, false, nil) }
-func TestCheckoutBrackets(t *testing.T) { gapPanel(t, true, nil) }
+var gapEventNames = [...]string{"conversion.ready", "checkout.converted", "checkout.charging", "charge.received"}
+
+type gapMode struct {
+	brackets, events bool
+	setup            func() func(*gapTrial) []int64
+}
+
+func TestCheckoutGap(t *testing.T)      { gapPanel(t, gapMode{}) }
+func TestCheckoutBrackets(t *testing.T) { gapPanel(t, gapMode{brackets: true}) }
 
 // The conversion client covers [0,3], its server [1,2]. Charge covers
 // [4,7] at checkout and [5,6] at the receiver. Only [2,5] is the target.
-func gapPanel(t *testing.T, brackets bool, setup func() func(*gapTrial) []int64) {
+func gapPanel(t *testing.T, mode gapMode) {
 	var active atomic.Pointer[gapTrial]
 	server := func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handle grpc.UnaryHandler) (any, error) {
 		trial := active.Load()
@@ -96,25 +108,26 @@ func gapPanel(t *testing.T, brackets bool, setup func() func(*gapTrial) []int64)
 	}
 	svc := contextCheckout(t, server, client)
 	var record func(*gapTrial) []int64
-	if setup != nil {
-		record = setup()
+	if mode.setup != nil {
+		record = mode.setup()
 	}
 	run := func(arm int) []int64 {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		ctx, span := otel.Tracer("lab").Start(ctx, "PlaceOrder")
-		defer span.End()
-		trial := &gapTrial{root: span.SpanContext().TraceID(), order: span.SpanContext().SpanID(), arm: arm}
+		trial := &gapTrial{root: span.SpanContext().TraceID(), order: span.SpanContext().SpanID(), arm: arm, events: mode.events}
 		trial.start = time.Now()
 		active.Store(trial)
 		result, err := svc.PlaceOrder(ctx, sameOrder())
-		if !validOrder(result, err) || trial.mark(ctx, 8) != nil {
+		endErr := trial.mark(ctx, 8)
+		span.End()
+		if !validOrder(result, err) || endErr != nil {
 			t.Fatal("incomplete order timing")
 		}
 		if record != nil {
 			return append(trial.points, record(trial)...)
 		}
-		if brackets {
+		if mode.brackets {
 			return trial.points
 		}
 		p := trial.points

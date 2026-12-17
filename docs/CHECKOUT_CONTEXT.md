@@ -211,3 +211,17 @@ python -B -m experiments.business.checkout_review --source <本地源码根目�
 ~~~
 
 [测试](../tests/test_checkout_review.py)在固定 RPC 耗时下穷举 256 种可见值与缺失组合，直接枚举所有可实现的小整数区间，另检验只移动被遮挡的事件时判断是否改变。
+
+## 只读追踪能重现判断吗
+
+在测试拦截器的四个位置记录 OpenTelemetry 事件。A 的 `conversion.ready` 写在运费换汇的接收端，B 的 `checkout.converted` 和 C 的 `checkout.charging` 写在下单父级，D 的 `charge.received` 写在支付接收端。四个名字均由本实验定义，原版服务没有这些事件。事件沿用对应标记的同一读数，不添加业务属性。
+
+[Go 观测器](../experiments/business/overlay/checkout_spans_test.go)核对每笔调用的父子关系和每个预期事件的宿主、数量、丢弃状态以及所在 span 的起止。只在同一进程中读 SDK 结束回调，未经过网络、采样、导出器或远端存储。[区间计算](../triage/checkout_events.py)只在各自时钟内作差。使用这个函数的调用方必须先核实同一笔订单、同一次尝试和拦截器次序。
+
+[实验](../experiments/business/checkout_events.py)把 SDK 的 8 个起止时刻与 4 个事件单独交给复核器。每次只提供选定范围的事件。先固定判断，再与额外记录的 9 个时刻对照。新跑两轮共 50 笔，200 个事件读数全部与写入时一致。四种可见范围下的逐条判断都和上节使用本地标记的算法一致。补两侧事件可纠正 20 条，另 80 条保留。此实验验证记录与读取过程，事件时间和本地标记同源，不能作为两个独立观测。
+
+~~~powershell
+python -B -m experiments.business.checkout_events --source <本地源码根目录>
+~~~
+
+[测试](../tests/test_checkout_events.py)还在 16 种事件可见组合下分别移动三个时钟的原点。上下界不变。移走事件、顺序冲突以及改动留给计分的读数时也分别测试。

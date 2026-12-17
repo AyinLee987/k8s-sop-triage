@@ -46,6 +46,10 @@ def score(rows):
     if type(rows) is not list or len(rows) != 25:
         raise ValueError("expected one panel of paired orders")
     frozen = {k: [review(row, k) for row in rows] for k in _VARIANTS}
+    return _counts(frozen, rows)
+
+
+def _counts(frozen, rows):
     truth = [(row[5] - row[2] >= spans._CUTOFF_NS, row[4] - row[3] >= spans._CUTOFF_NS) for row in rows]
     out = {}
     for variant, judgments in frozen.items():
