@@ -102,12 +102,12 @@ class RuleBaselineAgent(Agent):
             ev = sop_steps.collect_branch_evidence(tools, ab)
             return AgentResult(self._decide_branch(ab, ev, namespace, tools, overview))
         app = sop_steps.collect_app_logs(tools, overview)
-        for ref, lines in app["error_lines"].items():
+        if app["dependency_lines"]:
+            ref, lines = next(iter(app["dependency_lines"].items()))
             text = "\n".join(lines)
-            if sop_steps.has_dependency_error(text):
-                kind, _, name = ref.partition("/")
-                workload = tools.get_workload(kind.lower(), name)
-                return AgentResult(self._dependency(kind, name, workload, text, lines, namespace, tools, overview))
+            kind, _, name = ref.partition("/")
+            workload = tools.get_workload(kind.lower(), name)
+            return AgentResult(self._dependency(kind, name, workload, text, lines, namespace, tools, overview))
         for ref, lines in app["slow_lines"].items():  # 20-worker step 5
             kind, _, name = ref.partition("/")
             workload = tools.get_workload(kind.lower(), name)
@@ -122,6 +122,8 @@ class RuleBaselineAgent(Agent):
         decided = self._baseline(tools, overview, app, namespace)  # 01-pod-common step 4
         if decided:
             return AgentResult(decided)
+        if app["log_gaps"]:
+            return AgentResult(Diagnosis("undetermined", "other", "应用日志核对不完整", unknowns=app["log_gaps"]))
         checked = [f"{w['kind']}/{w['name']} {w.get('ready')}/{w.get('desired')}" for w in overview.get("workloads", [])]
         unknowns = [f"日志中有未归类的错误：{list(app['error_lines'])}"] if app["error_lines"] else []
         return AgentResult(Diagnosis("no_fault_found", "no_fault", "按 SOP 检查未发现故障", None,

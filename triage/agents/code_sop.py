@@ -26,11 +26,11 @@ JUDGE_SYSTEM = """你是 Kubernetes 排查助手。程序已经按 SOP 执行了
 DIAGNOSIS_INSTRUCTION = """请根据以上证据输出诊断 JSON，字段：status, cause_category, cause, object, evidence, unknowns。
 evidence 必须原样引用上面证据里的内容。证据不足时 status 写 undetermined，并在 unknowns 里写明还缺什么。"""
 
-DECISION_INSTRUCTION = """程序按 SOP 没有发现异常的工作负载，各工作负载日志里也没有已知错误；上面附了与基线的对照结果。
-请结合用户反馈的症状判断：如果证据已经足够定位根因，直接输出诊断 JSON（字段同上：status, cause_category, cause,
+_DECISION_OPTIONS = """请结合用户反馈的症状判断：如果证据已经足够定位根因，直接输出诊断 JSON（字段同上：status, cause_category, cause,
 object, evidence, unknowns）；输出 {"decision": "no_fault"} 表示接受"没有故障"的结论；
 输出 {"decision": "investigate", "reason": "..."} 表示症状提示还有 SOP 没覆盖的问题，需要进一步排查。"""
 
+DECISION_INSTRUCTION = "程序未发现异常工作负载，抽查日志未见已知错误。请核对上面的基线对照。\n" + _DECISION_OPTIONS
 
 class CodeSopAgent(Agent):
     name = "code"
@@ -68,14 +68,26 @@ class CodeSopAgent(Agent):
 
         app = sop_steps.collect_app_logs(tools, overview)  # step 4, parallel
         if app["error_lines"]:
-            ref = next(iter(app["error_lines"]))
+            # Read the workload that emitted the dependency signal, even if
+            # an unrelated application error arrived first.
+            ref = next(iter(app["dependency_lines"] or app["error_lines"]))
             kind, _, name = ref.partition("/")
             workload = tools.get_workload(kind.lower(), name)
             trace.add(type="sop_step", name="app_log_errors", workload=ref)
-            bundle = {"日志中的错误": app["error_lines"], "相关工作负载": workload}
-            if any(sop_steps.has_dependency_error("\n".join(v)) for v in app["error_lines"].values()):
+            bundle = {"相关工作负载": workload}
+            if ref in app["dependency_lines"]:
+                bundle["触发依赖检查的日志"] = app["dependency_lines"][ref][-1]
                 bundle.update(self._dependency_bundle(tools, overview, workload))
+            if app["log_gaps"]:
+                bundle["日志缺口"] = app["log_gaps"]
+            bundle["日志中的错误"] = app["error_lines"]
             diag = self._judge_diagnosis(symptom, namespace, bundle, tools, label="J2_app_logs")
+            if diag.status == "no_fault_found" and (app["log_gaps"] or app["dependency_lines"]):
+                reasons = list(app["log_gaps"])
+                if app["dependency_lines"]:
+                    reasons.append(f"{ref} 出现依赖错误，无法确认无故障")
+                return AgentResult(Diagnosis("undetermined", "other", "判断与应用日志证据不一致",
+                                             unknowns=reasons))
             return self._maybe_free(diag, symptom, namespace, tools, "日志错误无法归类")
         if app["slow_lines"]:  # 20-worker step 4
             ref = next(iter(app["slow_lines"]))
@@ -88,26 +100,29 @@ class CodeSopAgent(Agent):
 
         trace.add(type="sop_step", name="baseline_checks")
         baseline = sop_steps.baseline_checks(tools, overview)
+        gaps = [*baseline.get("service_unknowns", []), *app["log_gaps"]]
         summary = {
             "工作负载": overview.get("workloads"),
             "Pod": [{k: p.get(k) for k in ("name", "phase", "ready", "restarts", "created")} for p in overview.get("pods", [])],
-            "日志": "各工作负载最近 60 行日志没有错误或重试记录",
+            "日志": app["log_gaps"] or "各工作负载抽查的最近 60 行日志没有错误或重试记录",
             "各工作负载最近日志（末尾几行）": {ref: r.get("lines", [])[-4:] for ref, r in app["logs"].items()},
             "与基线的对照（01-pod-common 第 4 步）": baseline,
         }
-        decision = self._judge_json(symptom, namespace, summary, DECISION_INSTRUCTION, tools, label="J3_decide")
+        instruction = DECISION_INSTRUCTION
+        if app["log_gaps"]:
+            instruction = "程序未取得全部抽查日志，不能据此排除应用故障。\n" + _DECISION_OPTIONS
+        decision = self._judge_json(symptom, namespace, summary, instruction, tools, label="J3_decide")
         if "status" in decision and "decision" not in decision:
             diagnosis = Diagnosis.from_any(decision)
-            if diagnosis.status != "no_fault_found" or not baseline.get("service_unknowns"):
+            if diagnosis.status != "no_fault_found" or not gaps:
                 return self._maybe_free(diagnosis, symptom, namespace, tools, "基线对照后仍无法确定")
         if decision.get("decision") == "investigate":
             trace.add(type="sop_step", name="free_investigation", reason=str(decision.get("reason", ""))[:200])
             return self._free(symptom, namespace, tools,
                               f"程序已完成 SOP 第 1、2、4 步，结果：{short(summary, 1500)}\n"
                               f"没有匹配的 SOP 分支。判断理由：{decision.get('reason', '')}\n请自行排查（只读）。")
-        if baseline.get("service_unknowns"):
-            return AgentResult(Diagnosis("undetermined", "other", "Service 基线核对不完整",
-                                         unknowns=baseline["service_unknowns"]))
+        if gaps:
+            return AgentResult(Diagnosis("undetermined", "other", "基线或日志核对不完整", unknowns=gaps))
         if decision.get("decision") != "no_fault":
             return AgentResult(Diagnosis("undetermined", "other", "缺少明确的基线判断",
                                          unknowns=["未收到可核实的诊断或继续排查决定"]))

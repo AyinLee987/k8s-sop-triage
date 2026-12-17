@@ -119,6 +119,16 @@ def _branch(pods: list[dict]) -> str:
 
 
 # Step 3: branch-specific evidence, collected in parallel --------------------------
+def _log_lines(log: dict, pod: str, previous: bool) -> list[str] | None:
+    if (not isinstance(log, dict) or "error" in log or log.get("truncated")
+            or log.get("pod") != pod or log.get("previous") is not previous):
+        return None
+    lines = log.get("lines")
+    if isinstance(lines, list) and all(isinstance(line, str) for line in lines):
+        return lines
+    return None
+
+
 def _branch_receipts(evidence: dict, pod: str, previous: bool) -> None:
     """Bind events and logs to the selected Pod before either agent sees the branch."""
     events = evidence["events"]
@@ -136,10 +146,8 @@ def _branch_receipts(evidence: dict, pod: str, previous: bool) -> None:
     key = "previous_logs" if previous else "logs"
     if key not in evidence:
         return
-    log = evidence[key]
-    lines = log.get("lines")
-    if ("error" in log or log.get("truncated") or log.get("pod") != pod or log.get("previous") is not previous
-            or not isinstance(lines, list) or not all(isinstance(line, str) for line in lines)):
+    lines = _log_lines(evidence[key], pod, previous)
+    if lines is None:
         evidence[key] = {"error": "unverified_logs"}
         evidence["log_gap"] = "未取得该 Pod 上一次容器日志" if previous else "未取得该 Pod 当前日志"
     elif not any(line.strip() for line in lines):
@@ -394,23 +402,36 @@ def collect_app_logs(tools, overview: dict) -> dict:
     jobs = {(ref, name): (lambda name=name: tools.get_logs(name, previous=False, tail=60))
             for ref, names in pods_by_workload.items() for name in names[:PODS_PER_WORKLOAD]}
     per_pod = _parallel(jobs)
-    results, errors, slow = {}, {}, {}
+    results, errors, slow, dependencies = {}, {}, {}, {}
+    gaps = []
     for ref, names in pods_by_workload.items():
-        merged = []
+        merged, channel_errors, dependency = [], [], []
         for name in names[:PODS_PER_WORKLOAD]:
-            res = per_pod[(ref, name)]
-            if "error" in res:
-                merged.append(f"[{name}] <{res.get('error')}>")
+            lines = _log_lines(per_pod[(ref, name)], name, False)
+            if lines is None or not any(ln.strip() for ln in lines):
+                gaps.append(f"{ref} 的 Pod/{name} 缺少可核实的当前日志")
                 continue
-            merged += [f"[{name}] {ln}" for ln in res.get("lines", [])]
+            for line in lines:
+                tagged = f"[{name}] {line}"
+                merged.append(tagged)
+                # Tool errors and Pod names are not application log messages.
+                if has_dependency_error(line):
+                    dependency.append(tagged)
+                    channel_errors.append(tagged)
+                elif ERROR_PATTERN.search(line):
+                    channel_errors.append(tagged)
         results[ref] = {"pods": names[:PODS_PER_WORKLOAD], "lines": merged}
-        lines = [ln for ln in merged if ERROR_PATTERN.search(ln)]
-        if lines:
-            errors[ref] = lines[-15:]
+        if channel_errors:
+            errors[ref] = channel_errors[-15:]
+        if dependency:
+            dependencies[ref] = dependency[-15:]
+            if dependency[-1] not in errors[ref]:
+                errors[ref] = [dependency[-1], *errors[ref][-14:]]
         s_ = slow_lines(merged)
         if s_:
             slow[ref] = s_[-5:]
-    return {"logs": results, "error_lines": errors, "slow_lines": slow}
+    return {"logs": results, "error_lines": errors, "slow_lines": slow,
+            "dependency_lines": dependencies, "log_gaps": gaps}
 
 
 def _parallel(jobs: dict) -> dict:
