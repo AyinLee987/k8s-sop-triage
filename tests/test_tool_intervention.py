@@ -150,8 +150,7 @@ def _runtime():
     return api
 
 
-def test_real_detectors_and_synthetic_dispatch_agree_with_independently_injected_calls(monkeypatch):
-    api = _runtime()
+def _include_refusal(monkeypatch):
     # The endpoint test double omits error text on repeated calls. Holmes
     # serializes this diagnostic after the invocation header.
     original = Call.to_llm_message
@@ -163,6 +162,11 @@ def test_real_detectors_and_synthetic_dispatch_agree_with_independently_injected
         return message
 
     monkeypatch.setattr(Call, "to_llm_message", with_failure)
+
+
+def test_real_detectors_and_synthetic_dispatch_agree_with_independently_injected_calls(monkeypatch):
+    api = _runtime()
+    _include_refusal(monkeypatch)
     monkeypatch.setattr(intervention, "_send_log", _log_reply)
     result = intervention.study(lambda turns: intervention._execute(api, _jq, turns))
     assert result["summary"] == {

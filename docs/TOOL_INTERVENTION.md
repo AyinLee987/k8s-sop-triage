@@ -106,3 +106,25 @@ python -B scripts/tool_recovery.py --source C:\temp\holmes-source --jq ./jq-wind
 python -m pytest -q tests/test_tool_preflight.py tests/test_tool_intervention.py tests/test_tool_recovery.py
 python -B scripts/tool_preflight.py --source C:\temp\holmes-source --jq ./jq-windows-amd64.exe --out ./preflight.json
 ~~~
+
+## 如果已经独立确认 API 类型，能否更早改掉地址错误
+
+[可选策略](../triage/first_address_draft.py)要求调用方事先确认工具绑定到 `discovery.k8s.io/v1`。合成后端有这项保证。默认路径仍只会提醒首次风险。不能用请求里写的资源名或事后看见的回包来宣称发出前已知 API。
+
+~~~powershell
+python -B scripts/tool_preflight.py --source C:\temp\holmes-source --jq ./jq-windows-amd64.exe --out ./known.json --compare-schema
+~~~
+
+只为 boutique 命名空间里首次待发的 EndpointSlice jq 读取增加一次候选。选择条件必须省略或为空值。另有切片查询、无法解析的查询、未确认的资源别名、地址和端口层级同时有风险，或输出名可能暗示就绪状态时，均不据此改写。只允许删除一处地址元素后的 `.ip`，重新解析表达式，核对筛选、输出字段、其他参数及同批提示。已存在的其他改写仍按原先规则处理。返回的是私有消息副本。
+
+| 各自走完相同 9 个脚本 | 原样 | 默认候选 | 默认候选加已知 API 条件 |
+| --- | ---: | ---: | ---: |
+| 请求数 | 22 | 22 | 22 |
+| 实际修改的调用数 | 0 | 7 | 14 |
+| 初始缺证的 7 组中补齐 | 0 | 2 | 7 |
+| 初始已齐的 2 组中丢失证据 | 0 | 0 | 0 |
+| 后续重复拦截 | 0 | 2 | 4 |
+
+第三种策略也补齐了两组后续日志内容变化的对照。多出的两次重复拦截出现在脚本已经安排补查端点、而第一次已获得地址的场景。保留后续原定调用会导致这项代价。
+
+本实验只有固定的两类错误，所有模拟地址错误用的是同一段有问题的表达式。测量的是实际调用回包中是否出现两项目标证据。7 组不能视为 7 种独立的查询写法，也没有检验最终根因判断。首次风险可能因筛选结果为空而根本没有触发，不能仅凭提示就声称那次调用一定失败。

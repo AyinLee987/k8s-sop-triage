@@ -8,7 +8,7 @@ from copy import deepcopy
 import pytest
 from test_dispatch_response import _Model
 from test_endpoint_dispatch_repro import _jq
-from test_tool_intervention import _log_reply, _runtime
+from test_tool_intervention import _include_refusal, _log_reply, _runtime
 
 from scripts import tool_preflight as study
 
@@ -26,6 +26,11 @@ def _model(message):
 
 @pytest.fixture
 def execute(monkeypatch):
+    return _executor(monkeypatch)
+
+
+def _executor(monkeypatch):
+    _include_refusal(monkeypatch)
     api = _runtime()
     monkeypatch.setattr(study.pool, "_model", _model)
     monkeypatch.setattr(trial, "_send_log", _log_reply)
