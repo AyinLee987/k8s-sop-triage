@@ -11,6 +11,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from triage import config_privacy
 from triage.budget import Budget, BudgetExceeded
 from triage.config_activity import clocks
 
@@ -66,7 +67,7 @@ def summarize_container_spec(c: dict) -> dict:
     env = []
     for e in c.get("env", []) or []:
         if "value" in e:
-            env.append(f"{e['name']}={e['value']}")
+            env.append(f"{e['name']}={config_privacy.literal(e['name'], e['value'])}")
         elif "valueFrom" in e:
             src = e["valueFrom"]
             ref = src.get("secretKeyRef") or src.get("configMapKeyRef") or src.get("fieldRef") or {}
@@ -145,7 +146,7 @@ def summarize_service(svc: dict) -> dict:
 
 
 def summarize_configmap(cm: dict) -> dict:
-    data = cm.get("data") or {}
+    data = {key: config_privacy.config_value(key, value) for key, value in (cm.get("data") or {}).items()}
     meta = cm.get("metadata", {})
     last, prefix = clocks(meta)
     clipped = [k for k, value in data.items() if len(value) > 2000]

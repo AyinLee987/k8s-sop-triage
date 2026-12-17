@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from triage import holmes_io
+from triage import config_privacy, holmes_io
 from triage.agents import config_drift
 
 SOP_DIR = Path(__file__).resolve().parents[2] / "sop"
@@ -223,19 +223,19 @@ def client_redis_overrides(workload: dict) -> list[str]:
     out = []
     for c in (workload or {}).get("containers", []):
         for e in c.get("env", []):
-            name, sep, _ = e.partition("=")
+            name, sep, value = e.partition("=")
             if sep and name in ("REDIS_HOST", "REDIS_PORT", "REDIS_PASSWORD"):
-                out.append(e)
+                out.append(f"{name}={config_privacy.literal(name, value)}")
     return out
 
 
 def redis_conf_diff(conf: str) -> dict:
-    lines = [ln.strip() for ln in (conf or "").splitlines() if ln.strip()]
+    lines = [ln.strip() for ln in config_privacy.redis_conf(conf or "").splitlines() if ln.strip()]
     added = [ln for ln in lines if ln not in REDIS_BASELINE]
     removed = [ln for ln in REDIS_BASELINE if ln not in lines]
     maxmemory = next((ln.split(None, 1)[1] for ln in lines if ln.startswith("maxmemory ")), None)
     return {"added_or_changed": added, "missing": removed, "maxmemory": maxmemory,
-            "auth_override": [ln for ln in added if ln.startswith(("requirepass", "user ", "aclfile"))]}
+            "auth_override": [ln for ln in added if ln.startswith(("requirepass ", "user ", "aclfile "))]}
 
 
 def cpu_millis(value) -> float | None:
