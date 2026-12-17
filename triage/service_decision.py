@@ -20,6 +20,7 @@ from triage import (
     service_requirements,
     service_targets,
     tool_coach,
+    tool_evidence,
 )
 
 _SIDES = {"service": "services", "slice": "endpointslices"}
@@ -36,11 +37,16 @@ def _requests(messages):
     return [req for m in messages if m["role"] == "assistant" for req in m.get("tool_calls") or ()]
 
 
-def _same(req, draft):
+def _same(req, draft, *, reserve=False):
     fn = req["function"]
-    return fn["name"] == draft["name"] and holmes_io._same_json(
-        query_review._object(fn.get("arguments")), draft["arguments"]
-    )
+    if fn["name"] != draft["name"]:
+        return False
+    sent = query_review._object(fn.get("arguments"))
+    if reserve:
+        # A historical call may omit a selector that our fixed read sets to null.
+        # A newly dispatched batch must still match its actual plan exactly.
+        return tool_evidence.parameters_match(fn["name"], draft["arguments"], sent)
+    return holmes_io._same_json(sent, draft["arguments"])
 
 
 def _readiness(shape, rows, name_key, address):
@@ -100,11 +106,18 @@ def _slice(pos, service, params, data):
     return {**ref, **facts, "veto_only": veto_only}
 
 
-def _read(service, pos, req, reply):
+def _read(service, pos, req, reply, *, reserved=None):
     try:
         pair = service_projection.visible_jq(req, reply)
         if pair:
             params, data = pair
+            if reserved:
+                # visible_jq has checked the echo against the *sent* arguments.
+                # Supply only a fixed draft's absent nulls for scope validation.
+                fixed = reserved["arguments"]
+                if not tool_evidence.parameters_match(reserved["name"], fixed, params):
+                    return None
+                params = fixed
             kind = params["kind"].lower()
             if kind == "services":
                 for item, facts in service_projection._comparisons(params, data):
@@ -181,7 +194,7 @@ def _observe(messages, service, drafts, since_turn):
     for turn, msg in enumerate(turns, 1):
         for req in msg.get("tool_calls") or ():
             for side, draft in drafts.items():
-                if _same(req, draft):
+                if _same(req, draft, reserve=True):
                     issued[req["id"]] = side
                     if since_turn is not None and turn < since_turn:
                         earlier.add(req["id"])
@@ -195,7 +208,7 @@ def _observe(messages, service, drafts, since_turn):
         # Never slice the history: issue numbers and pending IDs must survive.
         if since_turn is not None and pos["turn"] < since_turn:
             continue
-        result = _read(service, pos, req, reply)
+        result = _read(service, pos, req, reply, reserved=drafts.get(issued.get(cid)))
         if result:
             side, item = result
             rows[side].append((pos, item))
@@ -248,7 +261,7 @@ def preview(messages, service, *, budget, since_turn=None):
     """Offer up to two fixed reads. Optionally require observations issued from this assistant turn on.
 
     The next turn is a valid boundary. Older requests still reserve their
-    exact arguments. No assistant turn is inferred from wall-clock time.
+    fixed reads, including omitted null selectors. No clock-based turn inference.
     """
     try:
         return _plan(messages, service, budget, since_turn)
