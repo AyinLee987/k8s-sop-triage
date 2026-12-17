@@ -195,3 +195,17 @@ result = cart_service_assist.run(messages, budget=2, dispatch_batch=send_and_rec
 ~~~powershell
 python -B scripts/cart_service_assist.py --source <固定版调度器源码目录> --logs-source <固定版日志源码目录> --jq <固定版程序> --out cart-service-assist.json
 ~~~
+
+## 在原切片查询发出前补齐字段
+
+如果已经准备查切片，可以先检查原草稿，避免重复调度。传给 [cart_slice_draft.prepare](../triage/cart_slice_draft.py) 的是可见历史和最后一条尚未发出的 assistant 消息。若宿主有完整响应模型，可用 `dispatch_response.prepare_cart(history, response)` 检查序列化结果并创建独立副本。两者都只提供备选稿，均不发起查询。
+
+需要有同页配对的 GET /cart 500，且可见证据只指向一种受支持服务。只考虑整个前缀首次出现的 EndpointSlice 查询，已指定 boutique 命名空间，没有字段、标签或 jq 筛选，保留服务标签、成员地址和就绪条件。原来没有切片端口字段时，在外层对象追加如下投影。
+
+~~~jq
+slicePorts:if (.ports == null) then (null) else [.ports[] | {name,protocol,port}] end
+~~~
+
+名称冲突、原有切片端口字段、需要对成员端口进行强制遍历、审批中断、另有切片查询或无法确定资源时均不提供草稿。原有可选成员字段保留，不能拿成员下的 ports 代替切片端口。修改后再次解析整个投影，对照变更前的筛选、外层包装、原字段和其他工具调用。
+
+在 24 份学习调查的 475 个决策点中，以实际待发消息收尾，只有两处生成草稿，均属于后来缺切片端口的调查。一个原来没取端口，另一个从成员直接读 ports。两次原始查询均覆盖整个命名空间，其他两条同批调用未变，参数共多 172 个字节。未执行历史查询，实际新增回包大小未知。

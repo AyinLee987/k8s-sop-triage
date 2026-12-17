@@ -102,10 +102,27 @@ def _copy(response, replacements):
 
 def prepare(history, response, *, projections_only: bool) -> ResponseDraft:
     """Pass prior messages separately. Never supply an edited text or a stored approval."""
+    if type(projections_only) is not bool:
+        return ResponseDraft("invalid")
+
+    def draft(messages):
+        return dispatch_draft.prepare(messages, projections_only=projections_only, static_checks=True)
+
+    return _prepared(history, response, draft)
+
+
+def prepare_cart(history, response) -> ResponseDraft:
+    """Opt in to one caller-backed slice port addition on an unsent assistant copy."""
+    from triage import cart_slice_draft
+
+    return _prepared(history, response, cart_slice_draft.prepare)
+
+
+def _prepared(history, response, planner):
     try:
-        _require(isinstance(history, (list, tuple)) and type(projections_only) is bool)
+        _require(isinstance(history, (list, tuple)))
         wire, full, paths = _snapshot(response)
-        draft = dispatch_draft.prepare([*history, wire], projections_only=projections_only, static_checks=True)
+        draft = planner([*history, wire])
         if draft.state != "ready":
             return ResponseDraft(draft.state)
         replacements = {i: draft.message["tool_calls"][i - 1]["function"]["arguments"] for i in draft.positions}
