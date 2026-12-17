@@ -7,6 +7,7 @@ import re
 from triage.agents import (
     config_drift,
     probe_check,
+    redis_auth_review,
     sop_steps,
     worker_entry,
     worker_startup,
@@ -54,7 +55,9 @@ class RuleBaselineAgent(Agent):
             text = "\n".join(lines)
             kind, _, name = ref.partition("/")
             workload = tools.get_workload(kind.lower(), name)
-            return AgentResult(self._dependency(kind, name, workload, text, lines, namespace, tools, overview))
+            verdict = self._dependency(kind, name, workload, text, lines, namespace, tools, overview)
+            selected = {pod for client, pod in redis_auth_review.affected(app, overview) if client == name}
+            return AgentResult(redis_auth_review.source_check(verdict, namespace, overview, selected) or verdict)
         if app["slow_lines"]:  # 20-worker step 5
             workload = tools.get_workload("deployment", "worker")
             return AgentResult(worker_timing.assess(app, workload, namespace))
@@ -176,7 +179,11 @@ class RuleBaselineAgent(Agent):
                                  [next(ln for ln in events_text.splitlines() if sop_steps.MOUNT_FAIL.search(ln))[:300]])
         if ab.branch == "not_ready" and sop_steps.has_dependency_error(logs):  # 3d -> component SOP, dependency step
             lines = [ln for ln in logs_lines if sop_steps.has_dependency_error(ln)]
-            return self._dependency(ab.kind, ab.name, ev.get("workload") or {}, logs, lines, namespace, tools, overview)
+            verdict = self._dependency(ab.kind, ab.name, ev.get("workload") or {}, logs, lines, namespace, tools, overview)
+            if redis_auth_review.branch(ab, ev, namespace) in ("api", "worker"):
+                selected = (ab.representative["name"],)
+                return redis_auth_review.source_check(verdict, namespace, overview, selected) or verdict
+            return verdict
         if pod_c.get("last_terminated_reason") == "OOMKilled":
             limit = ((spec.get("resources") or {}).get("limits") or {}).get("memory")
             return Diagnosis("root_cause_found", "memory_limit_too_low", f"内存限制 {limit} 过低，容器被 OOMKilled",

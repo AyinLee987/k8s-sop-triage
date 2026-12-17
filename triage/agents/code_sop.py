@@ -86,11 +86,11 @@ class CodeSopAgent(Agent):
             trace.add(type="sop_step", name="branch", branch=ab.branch, workload=f"{ab.kind}/{ab.name}")
             bundle = {"总览中的异常": [r for a in abnormal for r in a.reasons][:12], "分支证据": evidence}
             logs = "\n".join((evidence.get("previous_logs") or evidence.get("logs") or {}).get("lines", []))
+            selected = ()
             if ab.name == sop_steps.DEPENDENCY:  # the dependency itself is abnormal: 30-redis evidence directly
                 tools.trace.add(type="sop_step", name="follow_dependency")
                 bundle[_DEPENDENCY] = sop_steps.follow_dependency(tools, overview)
             elif sop_steps.has_dependency_error(logs):
-                selected = ()
                 if redis_auth_review.branch(ab, evidence, namespace) in ("api", "worker"):
                     selected = (ab.representative["name"],)
                 bundle.update(self._dependency_bundle(tools, overview, evidence.get("workload") or {}, selected))
@@ -119,7 +119,7 @@ class CodeSopAgent(Agent):
                     bundle.get(_DEPENDENCY), namespace
                 )
             result = self._maybe_free(diag, symptom, namespace, tools, "分支证据不足")
-            return redis_auth_review.check(result, signal, tools)
+            return redis_auth_review.check(result, signal, tools, overview=overview, clients=selected)
 
         app = sop_steps.collect_app_logs(tools, overview)  # step 4, parallel
         if app["error_lines"]:
@@ -129,6 +129,7 @@ class CodeSopAgent(Agent):
             kind, _, name = ref.partition("/")
             workload = tools.get_workload(kind.lower(), name)
             trace.add(type="sop_step", name="app_log_errors", workload=ref)
+            selected = ()
             bundle = {"相关工作负载": workload}
             if ref in app["dependency_lines"]:
                 bundle["触发依赖检查的日志"] = app["dependency_lines"][ref][-1]
@@ -150,7 +151,7 @@ class CodeSopAgent(Agent):
                     bundle.get(_DEPENDENCY), namespace
                 )
             result = self._maybe_free(diag, symptom, namespace, tools, "日志错误无法归类")
-            return redis_auth_review.check(result, signal, tools)
+            return redis_auth_review.check(result, signal, tools, overview=overview, clients=selected)
         if app["slow_lines"]:  # 20-worker step 4
             ref = next(iter(app["slow_lines"]))
             kind, _, name = ref.partition("/")

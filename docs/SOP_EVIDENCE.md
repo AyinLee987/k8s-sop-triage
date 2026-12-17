@@ -326,3 +326,9 @@ worker 等待消息明确点名启动解释器时，保留原有的上次容器�
 [固定对照](../tests/sop_redis_source_replay.py)覆盖 API 未就绪、API 应用报错和 worker 应用报错。每种都测试改为直接赋值、改引用名和改引用键。相对原始基线，`155e4f64` 下 9 次改变都没有引起模型输入变化，仅补概览后有 3 次，显式关联后有 9 次。另有 9 个声明不完整及 6 个其他副本或未改动对照，均无新增差异提示。每版每组标记的 24 条代码 SOP 调查各用 224 次工具调用、248 次模拟读取和 24 个固定模型回复。独立的概览与缓存复查、原始对照和第二组虚构标记不计入上述调用数。
 
 运行 `python -I -B -S tests/sop_redis_source_replay.py` 和 `python -m pytest -q tests/test_sop_redis_source.py`。已有工作负载工具显示的引用字段不在这项新增比较的隐私验证范围。
+
+### 有明确配置来源冲突时复核 Secret 归因
+
+规则和代码 SOP 现在会复核一种具体结论。在当前命名空间内，答复把 `dependency_auth_failed` 归因给 `Secret/redis-auth`，同一份概览中模板确实引用 `redis-auth/password`，但实际报错 Pod 直接赋值或引用其他项。此时保留 Pod 名、认证失败与两侧来源，返回 `undetermined`，提醒核对发布过程和其他副本的同期结果。既未断言是哪一端用了错误密码，也未确认轮换确实发生。规则路径直接生效，代码 SOP 仍通过 `review_redis_auth=True` 启用。检查的是解析出的类别和对象，对自然语言里其他归因没有同样的保护。
+
+[配对回放](../tests/sop_redis_source_review.py)使用 24 个模拟环境。在规则路径上，9 个明确差异场景从归因 Secret 转为保留疑问。代码 SOP 对每个环境使用 7 种提交路径，固定答复为一条没有证据的 Secret 结论。逐对核查模型输入、查询、成本和退出方式。9 个明确差异场景共 63 对均改成未确定。另 15 个无明确差异场景共 105 对保持通过，不能由此证明它们归因正确。每边 1,616 次工具调用、408 次模拟答复。规则另用 224 次工具调用。没有调用外部模型。运行 `python -I -B -S tests/sop_redis_source_review.py` 和 `python -m pytest -q tests/test_sop_redis_source_review.py`。

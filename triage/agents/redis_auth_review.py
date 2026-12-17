@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from triage import holmes_io, redis_events
+from triage import holmes_io, redis_events, redis_source
 from triage.agents import sop_steps
 from triage.agents.base import AgentResult
 from triage.log_time import timestamp_ns
@@ -132,10 +132,58 @@ def application(app, overview):
     return next((workload for workload, _ in affected(app, overview)), None)
 
 
-def check(result, signal, tools):
-    if signal is None or result.diagnosis.status != "no_fault_found":
+def source_check(proposal, namespace, overview, names):
+    """A rotation attribution needs more than the template when the affected pod refers elsewhere."""
+    target = proposal.object or {}
+    if (
+        not names
+        or proposal.status != "root_cause_found"
+        or proposal.cause_category != "dependency_auth_failed"
+        or target.get("kind") != "Secret"
+        or target.get("name") != "redis-auth"
+        or not namespace
+        or target.get("namespace", namespace) != namespace
+        or overview.get("namespace") != namespace
+        or overview.get("truncated")
+        or "error" in overview
+    ):
+        return None
+    citations = []
+    for p in overview["pods"]:
+        delta = p.get(redis_source.SOURCE_FIELD)
+        if p.get("name") not in names or p.get("app") not in ("api", "worker"):
+            continue
+        if not client(overview["pods"], p["name"], p["app"]):
+            continue
+        if delta == {"template": "redis_auth", "pod": "direct"}:
+            detail = "直接赋值"
+        elif delta == {"template": "redis_auth", "pod": "other_reference"}:
+            detail = "另一项引用"
+        else:
+            continue
+        citations.append(
+            f"Pod/{p['name']} 报 Redis 认证失败，REDIS_PASSWORD 使用{detail}，部署模板引用 redis-auth/password"
+        )
+    if not citations:
+        return None
+    return Diagnosis(
+        "undetermined",
+        "other",
+        "报错副本的密码声明与模板不同，尚不能归因于 Secret 轮换",
+        evidence=sorted(citations)[:3],
+        unknowns=["核对此副本的配置来源、最近发布和其他副本同期的认证结果，未读取实际密码"],
+    )
+
+
+def check(result, signal, tools, *, overview, clients):
+    if signal is None:
         return result
     phase = "free" if "free_investigation" in result.notes else "branch"
+    if held := source_check(result.diagnosis, tools.namespace, overview, clients):
+        tools.trace.add(type="sop_step", name="redis_source_review", phase=phase)
+        return AgentResult(held, result.stop_reason, [*result.notes, "redis_source_review"])
+    if result.diagnosis.status != "no_fault_found":
+        return result
     tools.trace.add(type="sop_step", name="redis_auth_review", source=signal, phase=phase)
     diagnosis = Diagnosis(
         "undetermined",
