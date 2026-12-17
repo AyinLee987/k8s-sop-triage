@@ -92,7 +92,18 @@ def compare(tapes):
 def evaluate(tapes, hint, decisions):
     session = driver.replay(tapes, hint, decisions)
     _require(session.observation() == {"done": True})
-    return {"hint": hint, "decisions": len(decisions), **_summary(tapes, session.results)}
+
+    def size(i, name):
+        key = "tagged" if name == "entry" and hint else "reply"
+        return len(tapes[i]["pages"][name][key]["content"].encode("utf8"))
+
+    return {
+        "hint": hint,
+        "decisions": len(decisions),
+        **_summary(tapes, session.results),
+        "entry_bytes": sum(size(i, "entry") for i in session.results),
+        "extra_bytes": sum(size(i, name) for i, (path, _) in session.results.items() for name in path),
+    }
 
 
 def main(argv=None):

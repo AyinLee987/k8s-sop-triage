@@ -1,0 +1,270 @@
+{
+  "trials": [
+    {
+      "hint": false,
+      "decisions": [
+        {
+          "at": "9570da8d53828be0c06a",
+          "read": "open"
+        },
+        {
+          "at": "e1ef1595e57122d4d1c9",
+          "read": "currencyservice"
+        },
+        {
+          "at": "09c74025faf7bca964e7",
+          "read": "currencyservice"
+        },
+        {
+          "at": "999d34c9f8503ba783a1",
+          "answer": {
+            "unknown": true
+          }
+        },
+        {
+          "at": "d39b44308cacd21ba3a8",
+          "read": "shippingservice"
+        },
+        {
+          "at": "4e078970506ede732aae",
+          "read": "shippingservice"
+        },
+        {
+          "at": "66c0a6377eec403846e2",
+          "answer": {
+            "unknown": true
+          }
+        },
+        {
+          "at": "f7e7f9bae7e2634082fe",
+          "answer": {
+            "rpc": "currencyservice.Convert",
+            "code": "Unavailable",
+            "page": "open",
+            "error": 22,
+            "completion": 23,
+            "service": "currencyservice",
+            "app": "paymentservice"
+          }
+        },
+        {
+          "at": "fbb30d9d34c09f8d10d5",
+          "answer": {
+            "rpc": "currencyservice.Convert",
+            "code": "Unavailable",
+            "page": "open",
+            "error": 22,
+            "completion": 23,
+            "service": "currencyservice",
+            "app": "currencyservice"
+          }
+        },
+        {
+          "at": "8ba22232c51c26d83911",
+          "answer": {
+            "rpc": "currencyservice.Convert",
+            "code": "Unavailable",
+            "page": "open",
+            "error": 22,
+            "completion": 23,
+            "service": "currencyservice",
+            "app": "paymentservice"
+          }
+        },
+        {
+          "at": "22af404571c9b3d8ffd9",
+          "answer": {
+            "rpc": "currencyservice.Convert",
+            "code": "Unavailable",
+            "page": "open",
+            "error": 22,
+            "completion": 23,
+            "service": "currencyservice",
+            "app": "currencyservice"
+          }
+        },
+        {
+          "at": "b2d88954b3a8b34e5f1a",
+          "answer": {
+            "rpc": "shippingservice.GetQuote",
+            "code": "Unavailable",
+            "page": "open",
+            "error": 22,
+            "completion": 23,
+            "service": "shippingservice",
+            "app": "shippingservice"
+          }
+        },
+        {
+          "at": "0fad568f56643f250fc9",
+          "answer": {
+            "rpc": "shippingservice.GetQuote",
+            "code": "Unavailable",
+            "page": "open",
+            "error": 22,
+            "completion": 23,
+            "service": "shippingservice",
+            "app": "paymentservice"
+          }
+        },
+        {
+          "at": "f9374a8ea3a5233f93a3",
+          "answer": {
+            "rpc": "shippingservice.GetQuote",
+            "code": "Unavailable",
+            "page": "open",
+            "error": 22,
+            "completion": 23,
+            "service": "shippingservice",
+            "app": "shippingservice"
+          }
+        },
+        {
+          "at": "f7c6e2c61f5e5c24f7c4",
+          "answer": {
+            "rpc": "shippingservice.GetQuote",
+            "code": "Unavailable",
+            "page": "open",
+            "error": 22,
+            "completion": 23,
+            "service": "shippingservice",
+            "app": "paymentservice"
+          }
+        }
+      ]
+    },
+    {
+      "hint": true,
+      "decisions": [
+        {
+          "at": "932b1f06517fa2e859f8",
+          "read": "open"
+        },
+        {
+          "at": "35406e026322e62948a8",
+          "read": "currencyservice"
+        },
+        {
+          "at": "c12048a76d69bdf5aeaa",
+          "read": "currencyservice"
+        },
+        {
+          "at": "f8c8b5d2b6f3bab76ab0",
+          "answer": {
+            "unknown": true
+          }
+        },
+        {
+          "at": "c8e4678392e5f6f75745",
+          "read": "shippingservice"
+        },
+        {
+          "at": "831bc3283a7572463f56",
+          "read": "shippingservice"
+        },
+        {
+          "at": "fac1139ff3197351d575",
+          "answer": {
+            "unknown": true
+          }
+        },
+        {
+          "at": "087b761657bd137bd085",
+          "answer": {
+            "rpc": "currencyservice.Convert",
+            "code": "Unavailable",
+            "page": "open",
+            "error": 22,
+            "completion": 23,
+            "service": "currencyservice",
+            "app": "paymentservice"
+          }
+        },
+        {
+          "at": "6c97df9038aa43baf120",
+          "answer": {
+            "rpc": "currencyservice.Convert",
+            "code": "Unavailable",
+            "page": "open",
+            "error": 22,
+            "completion": 23,
+            "service": "currencyservice",
+            "app": "currencyservice"
+          }
+        },
+        {
+          "at": "80c60bab7d716f567956",
+          "answer": {
+            "rpc": "currencyservice.Convert",
+            "code": "Unavailable",
+            "page": "open",
+            "error": 22,
+            "completion": 23,
+            "service": "currencyservice",
+            "app": "paymentservice"
+          }
+        },
+        {
+          "at": "e405aef8a702d01833a9",
+          "answer": {
+            "rpc": "currencyservice.Convert",
+            "code": "Unavailable",
+            "page": "open",
+            "error": 22,
+            "completion": 23,
+            "service": "currencyservice",
+            "app": "currencyservice"
+          }
+        },
+        {
+          "at": "165efd7cccafefa1a4af",
+          "answer": {
+            "rpc": "shippingservice.GetQuote",
+            "code": "Unavailable",
+            "page": "open",
+            "error": 22,
+            "completion": 23,
+            "service": "shippingservice",
+            "app": "shippingservice"
+          }
+        },
+        {
+          "at": "91014ca8184196302232",
+          "answer": {
+            "rpc": "shippingservice.GetQuote",
+            "code": "Unavailable",
+            "page": "open",
+            "error": 22,
+            "completion": 23,
+            "service": "shippingservice",
+            "app": "paymentservice"
+          }
+        },
+        {
+          "at": "fa8bbca98b0994e4ecdf",
+          "answer": {
+            "rpc": "shippingservice.GetQuote",
+            "code": "Unavailable",
+            "page": "open",
+            "error": 22,
+            "completion": 23,
+            "service": "shippingservice",
+            "app": "shippingservice"
+          }
+        },
+        {
+          "at": "7a9cfd1c8c2e5907c928",
+          "answer": {
+            "rpc": "shippingservice.GetQuote",
+            "code": "Unavailable",
+            "page": "open",
+            "error": 22,
+            "completion": 23,
+            "service": "shippingservice",
+            "app": "paymentservice"
+          }
+        }
+      ]
+    }
+  ]
+}

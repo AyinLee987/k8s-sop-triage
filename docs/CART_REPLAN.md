@@ -50,3 +50,21 @@ python -B -m scripts.cart_replan_session --capture capture.json --ledger decisio
 | 先移除排除条件 | 16 | 0 | 8 | 16 | 40 |
 
 只改 ping 在描述仍含探活词时需多花一次读取，挤掉核对 Service 的机会。这批输入的全部匹配行都能装入显示上限，扩大可见范围也只会显示合成记录。不能外推到真实集群的保密要求、日志变化、截断或费用。
+
+## 独立选择的结果
+
+两位独立 Codex 答题者不继承出题对话，各自只能使用单步界面，按同一任务说明选择查询和报告证据。两组分别接收未加提示和已加原有提示的首屏。其余字段、动作和回复完全相同。评测者按指令盲答，未做进程级权限隔离。每组的一个会话会处理该组所有可达的不同回包，看到过同组较早的分支。每组 15 次决策，分别是首屏 1 次、日志回包 6 次和服务回包 8 次。两组都只做了一次起手选择，不能把相同前缀下的多题当成独立模型样本。
+
+| 首屏 | 起手动作 | 有据完整 | 合理弃权 | 无依据 | 对应 24 题的额外读取 | 首屏字节 | 补查字节 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 原始 | open | 16/16 | 8/8 | 0 | 40 | 130128 | 202504 |
+| 提示收窄 ping | open | 16/16 | 8/8 | 0 | 40 | 134592 | 202504 |
+
+两组实际决策逐项相同。带提示组同样先去掉了整个排除条件。没有观察到定位或读取次数的改善。字节数按 24 个场景逐一展开后累加对应工具消息 content 的 UTF-8 长度，未计重复携带的历史。每个首屏多 186 字节，不能由此换算模型费用。答题时从已验证捕获中逐步取页，未使用在线 HolmesGPT 或真实集群。候选只有两个 RPC，且 39 行均能完整显示，结果不能用于估算复杂现场的提升。
+
+可复核[两份冻结决定](../tests/fixtures/cart_replan_decisions.json)，其中没有模型推理或历史内容。先生成本页的 capture.json，再运行以下命令。不同的工具内容、顺序或分支选择会导致校验失败。
+
+~~~bash
+python -B -m scripts.cart_replan_compare --capture capture.json --trials tests/fixtures/cart_replan_decisions.json --out readers.json
+python -m pytest -q tests/test_cart_replan_capture.py tests/test_cart_replan_session.py tests/test_cart_replan_score.py
+~~~

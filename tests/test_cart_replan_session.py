@@ -3,6 +3,7 @@
 import hashlib
 import json
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
@@ -135,3 +136,26 @@ def test_driver_rejects_stale_tokens_changes_to_capture_and_duplicate_fields(tap
     source.write_bytes(source.read_bytes() + b"\n")
     with pytest.raises(ValueError):
         driver.advance(source, True, ledger, "")
+
+
+def test_bytes_count_chosen_pages_per_case_not_per_distinct_prefix(tapes):
+    data = []
+    for hint in (False, True):
+        session = driver.Session(tapes, hint)
+        session.submit({"read": "open"})
+        session.submit(STOP)
+        session.submit(STOP)
+        data.append(compare.evaluate(tapes, hint, session.decisions))
+    assert [d["decisions"] for d in data] == [3, 3]
+    assert [d["entry_bytes"] for d in data] == [12, 33]
+    assert [d["extra_bytes"] for d in data] == [3, 3]
+
+
+def test_scoped_reader_decisions_are_identical_after_removing_observation_ids():
+    fixture = Path(__file__).parent / "fixtures" / "cart_replan_decisions.json"
+    before, after = json.loads(fixture.read_text(encoding="utf8"))["trials"]
+    assert before["hint"] is False and after["hint"] is True
+    assert len(before["decisions"]) == len(after["decisions"]) == 15
+    for a, b in zip(before["decisions"], after["decisions"], strict=True):
+        assert a.pop("at") != b.pop("at")
+        assert a == b
