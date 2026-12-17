@@ -55,11 +55,47 @@ def summarize(runs):
     }
 
 
-def collect():
+def collect(*, pairing=False):
     paths = trajectory_cost.sources(trajectory_cost.DEFAULT)
     _require(tuple(p.name for p in paths) == trajectory_cost.FILES)
-    runs = {p.stem: review(holmes_io.read_response(p)) for p in paths}
-    return {"version": 1, "summary": summarize(runs), "runs": runs}
+    runs = {}
+    for path in paths:
+        raw = holmes_io.read_response(path)
+        view = review(raw)
+        if pairing:
+            from triage import checkout_pairing
+
+            view["checkout_retries"] = checkout_pairing.inspect(raw) if view["rows"] else []
+        runs[path.stem] = view
+    return {"version": 2 if pairing else 1, "summary": summarize(runs), "runs": runs}
+
+
+def _timing(page):
+    heading = (
+        f"  #{page['failure']} → #{page['call']}，第 {page['visible_from']} 轮看到 "
+        f"{page['shown']}/{page['available']} 行，省略 {page['omitted']} 行。"
+    )
+    timing = page["timing"]
+    if not timing:
+        return [heading + "无法核对页内配对。"]
+    lines = "、".join(map(str, timing["variable_lines"])) or "无"
+    lo = timing["min_twice_median_ns"] / 2_000_000
+    hi = timing["max_twice_median_ns"] / 2_000_000
+    old = page["same_prior_markers"]
+    return [
+        heading,
+        (
+            f"  假设可见行能在本页全部配完，{timing['pairs_per_matching']} 对有 {timing['matchings']} 种配法，"
+            f"其中 {timing['shared_pairs']} 对在所有配法中相同。配对有歧义的行号为 {lines}。"
+        ),
+        (
+            f"  下单入口至支付通过的页内间隔中位数范围为 {lo:.3f} 至 {hi:.3f} 毫秒。"
+            "仅按时间顺序配对，未验证交易或 RPC 身份。"
+        ),
+        "  无法比较先前页面。"
+        if old is None
+        else f"  在先前可核对的同 Pod 页中找到 {old} 行同时间同标记的记录。",
+    ]
 
 
 def render(data):
@@ -106,6 +142,8 @@ def render(data):
             for c in r["claims"]:
                 tag = " · 理由含日志字样" if c["mentions_logs"] else ""
                 out.append(f"  {c['id']} · {relation[c['relation']]}{tag}")
+        for page in view.get("checkout_retries", ()):
+            out.extend(_timing(page))
     out.extend(["", "名称和措辞只能帮助查找原报告。无法据此确定作者引用了哪一页，也不能推断排除项有误。"])
     return "\n".join(out)
 
@@ -113,9 +151,14 @@ def render(data):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument(
+        "--checkout-pairing",
+        action="store_true",
+        help="test page-local timing ambiguity on exact checkout retries",
+    )
     args = parser.parse_args(argv)
     try:
-        data = collect()
+        data = collect(pairing=args.checkout_pairing)
         print(json.dumps(data, sort_keys=True) if args.json else render(data))
     except (
         ValueError,
