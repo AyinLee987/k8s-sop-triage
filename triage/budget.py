@@ -54,18 +54,21 @@ class Budget:
         return timeout
 
     def note_duplicate(self) -> None:
-        self.duplicate_calls += 1
-        if self.duplicate_calls > self.max_duplicate_calls:
+        # Count cache hits actually served, just as a rejected model or tool
+        # request does not count as a call. The stop reason records refusal.
+        if self.duplicate_calls >= self.max_duplicate_calls:
             raise BudgetExceeded("no_progress_repeated_calls")
+        self.duplicate_calls += 1
 
     def child(self, max_tool_calls: int, max_model_calls: int) -> "Budget":
-        """A tighter sub-budget sharing the same deadline (used for bounded free investigation)."""
+        """Lend the remaining allowance to a sequential phase, until absorb()."""
         return Budget(
-            total_seconds=self.remaining(),
+            started=self.started,
+            total_seconds=self.total_seconds,
             per_call_timeout=self.per_call_timeout,
-            max_tool_calls=max_tool_calls,
-            max_model_calls=max_model_calls,
-            max_duplicate_calls=self.max_duplicate_calls,
+            max_tool_calls=max(0, min(max_tool_calls, self.max_tool_calls - self.tool_calls)),
+            max_model_calls=max(0, min(max_model_calls, self.max_model_calls - self.model_calls)),
+            max_duplicate_calls=max(0, self.max_duplicate_calls - self.duplicate_calls),
         )
 
     def absorb(self, child: "Budget") -> None:
