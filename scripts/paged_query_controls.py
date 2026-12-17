@@ -37,7 +37,7 @@ def _require(ok):
         raise ValueError("unexpected paged query control")
 
 
-def reply(folder, template, fixed, url, pages, *, wrapped=False):
+def _capture(folder, template, fixed, url, pages):
     """Callers verify an exact built-in request before entering the isolated bash harness."""
     args = {k: v if v is not None else "" for k, v in fixed.items()}
     args['namespace if namespace is string else ""'] = args.pop("namespace")
@@ -63,8 +63,16 @@ def reply(folder, template, fixed, url, pages, *, wrapped=False):
             check=True,
         )
         _require(not process.stderr)
-        _require((path / "invoked").read_bytes() == b"".join(x.encode() + b"\0" for x in argv))
-    output = process.stdout.decode("utf8").rstrip("\n")
+        recorded = (path / "invoked").read_bytes()
+    expected = b"".join(x.encode() + b"\0" for x in argv)
+    first = b"".join(x.encode() + b"\0" for x in argv[:5])
+    _require(recorded in (first, expected))
+    return process.stdout.decode("utf8").rstrip("\n"), 1 if recorded == first else 2
+
+
+def reply(folder, template, fixed, url, pages, *, wrapped=False):
+    output, reads = _capture(folder, template, fixed, url, pages)
+    _require(reads == len(pages))
     data = holmes_io.parse_object(output)
     _require(
         not data["stderr"]
