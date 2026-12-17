@@ -297,6 +297,8 @@ def workload_spec_facts(workload: dict, conf: str | None = None) -> dict:
     cpu = cpu_millis(((c.get("resources") or {}).get("limits") or {}).get("cpu"))
     facts = {"command": c.get("command"), "cpu_limit": ((c.get("resources") or {}).get("limits") or {}).get("cpu"),
              "cpu_low": bool(cpu is not None and name in CPU_BASELINE_M and cpu <= CPU_BASELINE_M[name] / 10)}
+    if c.get("entrypoint_hidden"):
+        facts["entrypoint_hidden"] = True
     mounts = dict(m.split(" -> ", 1) for m in c.get("volumeMounts", []) if " -> " in m)
     if name == DEPENDENCY:
         conf_dir = next((ln.split(None, 1)[1] for ln in (conf or "").splitlines() if ln.strip().startswith("dir ")), None)

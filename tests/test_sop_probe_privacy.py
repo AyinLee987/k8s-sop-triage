@@ -3,7 +3,8 @@
 from copy import deepcopy
 
 import pytest
-from sop_probe_privacy_replay import CHANNELS, NS, PROVEN, SITES, _case, trial
+from fake_cluster import NS
+from sop_probe_privacy_replay import CHANNELS, PROVEN, SITES, _case, trial
 from test_sop_probe import _check
 
 from triage import config_privacy as privacy

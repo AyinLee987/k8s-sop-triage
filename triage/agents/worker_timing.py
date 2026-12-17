@@ -52,7 +52,12 @@ def _setting(workload, namespace, minimum):
     if not isinstance(containers, list) or len(containers) != 1 or not isinstance(containers[0], dict):
         return None
     worker = containers[0]
-    if worker.get("name") != "worker" or worker.get("command") != sop_steps.WORKER_COMMAND:
+    if (
+        worker.get("name") != "worker"
+        or worker.get("command") != sop_steps.WORKER_COMMAND
+        or worker.get("args") not in (None, [])
+        or worker.get("entrypoint_hidden")
+    ):
         return None
     env = worker.get("env", [])
     resources = worker.get("resources")

@@ -11,7 +11,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from triage import config_privacy
+from triage import config_privacy, entrypoints
 from triage.budget import Budget, BudgetExceeded
 from triage.config_activity import clocks
 
@@ -37,7 +37,7 @@ def summarize_pod(pod: dict) -> dict:
         entry = {"name": cs.get("name"), "ready": cs.get("ready"), "restarts": cs.get("restartCount", 0)}
         if "waiting" in state:
             entry["waiting_reason"] = state["waiting"].get("reason")
-            entry["waiting_message"] = (state["waiting"].get("message") or "")[:300]
+            entry["waiting_message"] = entrypoints.waiting(cs.get("name"), state["waiting"])
         if "running" in state:
             entry["running_since"] = state["running"].get("startedAt")
         if "terminated" in last:
@@ -81,8 +81,7 @@ def summarize_container_spec(c: dict) -> dict:
         "name": c.get("name"),
         "image": c.get("image"),
         "imagePullPolicy": c.get("imagePullPolicy"),
-        "command": c.get("command"),
-        "args": c.get("args"),
+        **entrypoints.summary(c),
         "env": env,
         "envFrom": source_names,
         "resources": c.get("resources"),

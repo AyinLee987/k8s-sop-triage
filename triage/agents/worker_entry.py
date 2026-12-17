@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
+from triage import entrypoints
 from triage.agents import config_drift
 from triage.schema import Diagnosis
 
-BASELINE = ["python", "-m", "app.worker"]
-WEB = (
-    ["python", "-m", "uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000"],
-    ["uvicorn", "application"],
-)
+BASELINE = list(entrypoints.WORKER)
+WEB = tuple(list(command) for command in entrypoints.WEB)
 _REF = "Deployment/worker"
 
 

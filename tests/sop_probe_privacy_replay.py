@@ -10,14 +10,9 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.path[:0] = [str(Path.cwd()), str(Path.cwd() / "tests")]
 
-from fake_cluster import NS, FakeCluster
+from fake_cluster import FakeCluster
 from sop_config_privacy_replay import CHANNELS
-
-from triage.agents import CodeSopAgent, RuleBaselineAgent, TextSopAgent
-from triage.budget import Budget
-from triage.kube import FakeRunner
-from triage.llm import ChatResult, FakeLLM
-from triage.tools import ReadOnlyTools
+from sop_privacy_views import inspect
 
 EXEC = ("readinessProbe", "livenessProbe", "startupProbe")
 SITES = ("header", "custom", "query", "path", "host", "tcp", "event", "refused", *EXEC)
@@ -58,54 +53,19 @@ def _case(site, marker):
 def trial(site, marker):
     cluster = _case(site, marker)
 
-    def session():
-        return ReadOnlyTools(FakeRunner(cluster.handle), NS, Budget())
-
     name, args = (
         ("get_events", {"object_name": "api-9b2c-c"})
         if site in ("event", "refused")
         else ("get_workload", {"kind": "deployment", "name": "api"})
     )
-    direct = session()
-    first = direct.dispatch(name, args)
-    cached = direct.dispatch(name, args)
-    rule = session()
-    answer = RuleBaselineAgent().diagnose("check", NS, rule).diagnosis
-    code = session()
-    fixed = FakeLLM([ChatResult('{"status":"no_fault_found","cause_category":"no_fault"}')])
-    CodeSopAgent(fixed).diagnose("check", NS, code)
-    text = session()
-    script = FakeLLM(
-        [
-            ChatResult("", [{"id": "one", "name": name, "arguments": args}]),
-            ChatResult(
-                "", [{"id": "two", "name": "submit_diagnosis", "arguments": {"status": "undetermined"}}]
-            ),
-        ]
-    )
-    TextSopAgent(script).diagnose("check", NS, text)
-    if len(script.seen) != 2 or len(fixed.seen) != 1:
-        raise ValueError("unexpected model turns")
-    views = {
-        "tool": first,
-        "cached": cached,
-        "rule": answer.to_dict(),
-        "code_input": fixed.seen,
-        "text_input": script.seen,
-    }
-    found = answer.status == "root_cause_found" and answer.cause_category == "probe_misconfigured"
-    counts = Counter(
-        cases=1,
+    views, counts = inspect(cluster, name, args)
+    answer = views["rule"]
+    found = answer["status"] == "root_cause_found" and answer["cause_category"] == "probe_misconfigured"
+    counts.update(
         supported=int(found and site in PROVEN),
         unsupported=int(found and site not in PROVEN),
-        undetermined=int(answer.status == "undetermined"),
+        undetermined=int(answer["status"] == "undetermined"),
     )
-    for actor in (direct, rule, code, text):
-        counts.update(
-            calls=actor.budget.tool_calls,
-            reads=len(actor.runner.calls),
-            scripted_turns=actor.budget.model_calls,
-        )
     return views, counts
 
 
