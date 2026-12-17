@@ -130,11 +130,8 @@ class _Pool(window._Pool):
         return super()._choose(result.message if self.adopt else initial, expected)
 
 
-def _dispatch(session, fixture, objects, wrapped, edit):
+def _backend(session, fixture, objects, wrapped, edit, target):
     name = session.name
-    original = _batch(name, wrapped, False)
-    target = name if getattr(session.pool, "target_only", False) else None
-    expected = _batch(name, wrapped, edit, target=target)
     calls = []
 
     def backend(label, params):
@@ -155,6 +152,15 @@ def _dispatch(session, fixture, objects, wrapped, edit):
         )
         return text
 
+    return backend, calls
+
+
+def _dispatch(session, fixture, objects, wrapped, edit):
+    name = session.name
+    original = _batch(name, wrapped, False)
+    target = name if getattr(session.pool, "target_only", False) else None
+    expected = _batch(name, wrapped, edit, target=target)
+    backend, calls = _backend(session, fixture, objects, wrapped, edit, target)
     session.pool.send(session.api, original, expected, session.history, backend)
     _require(sorted(calls) == ["service", "slice"] and len(session.history) == 3)
 

@@ -37,7 +37,7 @@ def _eligible(message):
         )
         and all(
             _plain(call, {"id", "function", "type"}) and _plain(call.function, {"arguments", "name"})
-            for call in message.tool_calls
+            for call in message.tool_calls or ()
         )
     )
 
@@ -58,7 +58,7 @@ def _initial(messages):
 class CartStream:
     """Create one selector before the stream processes approvals or repairs orphans.
 
-    Call choose exactly once per merged completion, before its first append.
+    Inspect every choice before folding. Call choose once before the first append.
     A resumed, compacted or discontinuous stream cannot later become eligible.
     """
 
@@ -76,6 +76,21 @@ class CartStream:
             and iteration_offset == 0
             and _initial(messages)
         )
+
+    def inspect_choices(self, response):
+        """Holmes drops all but the first choice when it folds tool calls."""
+        if not self.active:
+            return
+        try:
+            choices = response.choices
+            if (
+                type(choices) is not list
+                or not choices
+                or any(not _eligible(choice.message) for choice in choices)
+            ):
+                self.active = False
+        except Exception:  # noqa: BLE001 - leave the upstream completion untouched
+            self.active = False
 
     def _continuous(self, history):
         if type(history) is not list:
