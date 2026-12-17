@@ -6,7 +6,13 @@ immediately after choose. Never use one instance across investigations.
 
 from __future__ import annotations
 
-from triage import cart_stream, decision_review, dispatch_response, monitor_log_scope
+from triage import (
+    cart_stream,
+    decision_pair,
+    decision_review,
+    dispatch_response,
+    monitor_log_scope,
+)
 
 
 class DecisionObserver(cart_stream._StreamGuard):
@@ -20,8 +26,8 @@ class DecisionObserver(cart_stream._StreamGuard):
         self.latest = None
         self._expected = None
 
-    def monitor_scope(self, history, *, compacted):
-        """Optional current snapshot before completion. Replace the previous display even on None."""
+    def _completed(self, history, compacted, reader):
+        """Only inspect replies to the actual, unchanged batch before the next choice."""
         try:
             if (
                 compacted is not False
@@ -31,12 +37,21 @@ class DecisionObserver(cart_stream._StreamGuard):
                 or not self._continuous(history)
             ):
                 return None
-            note = monitor_log_scope.review(history)
+            note = reader(history)
             if note and note["through_turn"] == self.observed:
                 return note
         except Exception:  # noqa: BLE001 - never interfere with a private investigation
             return None
         return None
+
+    def monitor_scope(self, history, *, compacted):
+        """Optional current snapshot before completion. Replace the previous display even on None."""
+        return self._completed(history, compacted, monitor_log_scope.review)
+
+    def paired_issues(self, history, *, compacted):
+        """Show only the current batch. Never use this display to authorize a retry."""
+        note = self._completed(history, compacted, decision_pair.inspect)
+        return note if note and note.get("matches") else None
 
     def inspect_choices(self, response):
         self.latest = None

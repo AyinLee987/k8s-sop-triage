@@ -190,10 +190,16 @@ def main(argv=None):
         action="store_true",
         help="with --jsonl, check completed tool histories before the next model response",
     )
+    cli.add_argument(
+        "--paired-issues",
+        action="store_true",
+        help="with --jsonl, reconcile this completed batch with its own pre-dispatch warnings",
+    )
     args = cli.parse_args(argv)
     display = render
     try:
-        if args.monitor_scope:
+        if args.monitor_scope or args.paired_issues:
+            _require(not (args.monitor_scope and args.paired_issues))
             _require(args.jsonl and not args.address_states and not args.json)
         if args.address_states:
             _require(
@@ -210,7 +216,7 @@ def main(argv=None):
 
             return decision_stream.serve(
                 sys.stdin.buffer, sys.stdout.buffer, limit=_LIMIT, address_states=args.address_states,
-                monitor_scope=args.monitor_scope,
+                monitor_scope=args.monitor_scope, paired_issues=args.paired_issues,
             )
         if args.answer_format:
             _require(not args.static_checks and not args.compare_replies)

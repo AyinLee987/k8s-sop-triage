@@ -1035,3 +1035,11 @@ python -B -I -S scripts/decision_previews.py --run FL04-r3 --scope all --json
 第一行含 8 次 jq 和 4 次表格查询。第二行含 5 次日志、1 次 jq 和 1 次表格查询。通用报错本身无法证明是哪个参数损坏。另有 2 次 EndpointSlice 查询回包报告无法遍历，当前规则未核实错误位置，未纳入上述 19 次。剔除这两次不改变调查覆盖。不同调查或同一调查的不同请求不能互借证据。配对不证明工具问题导致诊断失败，不授权重发请求。
 
 运行 `python -I -B -S scripts/decision_pair_audit.py`。[审计脚本](../scripts/decision_pair_audit.py)在 451 批消息上先冻结配对，再独立与已核验的工具存档交叉核对发出序号、位置、批次与诊断。沿用上节评审和用量校验，原评分未提供逐答复指纹。[合成测试](../tests/test_decision_pair.py)覆盖多问题提示、并发乱序、错误回显、不同资源与不完整记录。没有执行历史表达式。
+
+### 工具回包收齐后就能看配对
+
+在已接入 [DecisionObserver](../triage/decision_observer.py) 的宿主中，每批回包收齐、下一次模型调用开始前读取 `observer.paired_issues(history, compacted=False)`。必须传入实际的压缩状态。每次都替换上一批显示，返回 `None` 时清空。没有配对、观察中断、等待审批、前缀变化或下一次选择已经开始都可能使提示不可用。它不修改消息，不要求模型采纳，也不授权再次调用工具。
+
+独立读取时运行 `python -I -B -S scripts/dispatch_review.py --jsonl --paired-issues`。每行是一个完整的 UTF-8 消息数组，末尾为已经收齐的工具回复。每行独立核对，不传下一次模型消息。外层 `sequence` 从 1 开始，里层 `review.state` 为 `reviewed` 或 `invalid`。有效结果包括 `through_turn` 和 `matches`。空数组表示本批没有核实到配对，不能据此排除故障。输入含原始历史，只通过受信任的本地管道传输。独立读取无法验证宿主是否压缩过历史。
+
+[隔离进程对照](../scripts/decision_pair_stream.py)在每批回复到齐时生成一次检查。24 个独立进程共处理 451 批，逐字段与直接调用一致。18 批产生 19 条配对，涉及 11 份调查。这 11 份首次配对后都至少还有一批原工具请求，合计 71 批。统计基于未改动的原轨迹，后续批次不等于可以节省的调用。[接口测试](../tests/test_decision_pair_stream.py)覆盖压缩、乱序、旧消息被替换、空结果以及进程输出不一致。
