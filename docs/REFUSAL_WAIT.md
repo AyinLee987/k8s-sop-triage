@@ -209,3 +209,26 @@ python -B -m experiments.business.refusal_field .\slow\trials.json --partial --o
 python -B -S -m experiments.business.refusal_options <版本3的trials.json> --out <新文件.json>
 python -m pytest tests/test_refusal_options.py tests/test_refusal_partial.py tests/test_business_refusal_field.py
 ~~~
+
+## 同一份来源能省下几次补查
+
+[按来源复用的回放](../experiments/business/refusal_budget.py)固定原来的选页顺序和整组判断。改变的是达到次数上限后能否继续取到对照。每组先拿到基线，再允许 0 至 6 次实际读取。尝试读取缺页、坏页均计费。普通方案每个动作名计一次。复用方案只在同一批次、轮次、调查内使用通过校验的同一 HTTP 来源。名额计时即使存在同一页中，仍需独立读取和校验。不能拿之前的 HTTP 数据补齐缺失的计时，也不把重复的调整当作独立证据。
+
+例如原先有后台任务占住处理名额，成功订单本身无额外等待。缩短自身等待指回基线，同时缩短拒付和自身等待指回只缩短拒付的对照。若最多读三次，按名称只读完两次单独调整和一次联合调整。复用后仍保留这三项结果，还可核对名额计时及解除后台占用的对照。
+
+| 每组允许读取 | 实读次数，按名 → 按来源 | 多数响应有结论，按名 → 按来源 | 整组有结论，按名 → 按来源 |
+| --- | ---: | ---: | ---: |
+| 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+| 1 | 120 → 120 | 24 → 24 | 8 → 8 |
+| 2 | 216 → 216 | 40 → 40 | 8 → 8 |
+| 3 | 296 → 296 | 64 → 88 | 16 → 24 |
+| 4 | 352 → 328 | 72 → 96 | 24 → 32 |
+| 5 | 400 → 352 | 96 → 96 | 32 → 32 |
+| 6 | 424 → 376 | 120 → 120 | 40 → 40 |
+
+六批共 120 组调查，各行使用相同调查。达到 6 次时，已能给出的结论没有改变，实读减少 48 次，约 11.3%。这是固定本地资料上的计数，不包含采集成本，未省去任何实际模型调用或模拟订单。上限截断原决策路径时，多数响应的补充结果也保持未定。
+
+~~~powershell
+python -B -S -m experiments.business.refusal_budget <版本3的trials.json> --out <新文件.json>
+python -m pytest tests/test_refusal_budget.py tests/test_refusal_options.py
+~~~

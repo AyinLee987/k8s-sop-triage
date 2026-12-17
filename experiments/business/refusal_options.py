@@ -45,7 +45,14 @@ def _case(block, origin, arm):
     counts["whole"] = int(previous["verdict"] != "inconclusive")
     if issues:
         return hold()
-    pages.pop("baseline")
+    return _classify(block, arm, base, keys, pages, counts)
+
+
+def _classify(block, arm, base, keys, pages, counts):
+    def hold():
+        return "unknown", counts
+
+    pages = {name: value for name, value in pages.items() if name != "baseline"}
     by_name = refusal_options.inspect(base, pages, independent_wait=True)
     counts["named_patterns"] = int(by_name["pattern"] != "unknown")
     if name := by_name["next"]:
