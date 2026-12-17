@@ -104,7 +104,8 @@ def test_later_cannot_use_conflicting_projection_of_same_endpoints():
     [
         "",
         'select(.metadata.labels["demo"] | test("a|b")) | ',
-        'select(.metadata.name=="a" or .metadata.name=="b") | ',
+        # Three distinct slices need three eligible names in this namespace.
+        'select(.metadata.name=="a" or .metadata.name=="b" or .metadata.name=="c") | ',
     ],
 )
 @pytest.mark.parametrize("wrapped", [True, False])

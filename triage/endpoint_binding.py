@@ -6,6 +6,7 @@ general support for user-defined bindings is needed to verify this one edit.
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 
 from triage import endpoint_query as schema
@@ -110,19 +111,33 @@ def ready_check(expr, data):
         warning |= any(k.lower() == "ready" for k in projected or {})
     fields = shape.endpoint_fields or {}
     flags = [(k, v) for k, v in fields.items() if v in (".conditions", ".conditions.ready")]
-    if len(flags) > 1:
-        for row in schema._rows(shape, data):
-            members = row[shape.endpoint_key]
-            schema._require(isinstance(members, list))
-            for member in members:
-                schema._require(isinstance(member, dict) and member.keys() == fields.keys())
-                values = []
-                for key, path in flags:
-                    value = member[key]
-                    if path == ".conditions":
-                        schema._require(value is None or isinstance(value, dict))
-                        value = (value or {}).get("ready")
-                    schema._require(value is None or type(value) is bool)
-                    values.append(value)
-                schema._require(all(v is values[0] for v in values))
+    arrays = [k for k, v in shape.fields.items() if re.fullmatch(r"\[\.endpoints\[\]\??\.conditions\.ready\]", v)]
+    if not arrays and not flags:
+        return warning
+    for row in schema._rows(shape, data):
+        # Both projections traverse the very same ordered members of one
+        # slice. This does not allow matching across slices or responses.
+        direct = None
+        for key in arrays:
+            values = row[key]
+            schema._require(isinstance(values, list) and all(v is None or type(v) is bool for v in values))
+            schema._require(direct is None or holmes_io._same_json(direct, values))
+            direct = values
+        if direct is not None and shape.length_unit == "length":
+            schema._require(holmes_io._same_json(row[shape.length_key], len(direct)))
+        if not shape.endpoint_key:
+            continue
+        members = row[shape.endpoint_key]
+        schema._require(isinstance(members, list) and (direct is None or len(direct) == len(members)))
+        for i, member in enumerate(members):
+            schema._require(isinstance(member, dict) and member.keys() == fields.keys())
+            values = [] if direct is None else [direct[i]]
+            for key, path in flags:
+                value = member[key]
+                if path == ".conditions":
+                    schema._require(value is None or isinstance(value, dict))
+                    value = (value or {}).get("ready")
+                schema._require(value is None or type(value) is bool)
+                values.append(value)
+            schema._require(all(v is values[0] for v in values))
     return warning

@@ -209,12 +209,16 @@ def _label_constraints(selector, values):
 def projected(expr, data, shape, rows):
     """Veto contradictions only. This never supplies an unprojected name or service."""
     paths, choices, pattern = _metadata_paths(expr, shape)
-    if not paths:
-        return
     scope = data["scope"]
-    single, excluded = (
-        _fields(scope, data["total_items_processed"]) if ("name",) in paths.values() else (set(), set())
-    )
+    fixed = scope["namespace"]
+    has_name = ("name",) in paths.values()
+    # A projection may omit the identity entirely. The API filter and
+    # the number of distinct names allowed by select() still constrain it.
+    single, excluded = _fields(scope, data["total_items_processed"]) if fixed or has_name else (set(), set())
+    names = {v for path, v in choices if path == ("name",)} - excluded
+    if single:
+        names &= single
+    needed = {}
     seen = set()
     for row in rows:
         values = _metadata(row, paths)
@@ -230,8 +234,18 @@ def projected(expr, data, shape, rows):
                 identity = (namespace, name)
                 jq._require(identity not in seen)
                 seen.add(identity)
-        if choices:
-            jq._require(any(_possible(values, path, wanted) for path, wanted in choices))
+        if choices and not any(
+            _possible(values, path, wanted) for path, wanted in choices if path[0] == "label"
+        ):
+            # Only a name can explain this row. Unknown label disjuncts
+            # consume no name, and a name can recur in another namespace.
+            if has_name:
+                jq._require(values[("name",)] in names)
+            else:
+                jq._require(names)
+                if namespace := values.get(("namespace",)) or fixed:
+                    needed[namespace] = needed.get(namespace, 0) + 1
+                    jq._require(needed[namespace] <= len(names))
         if pattern and ("label", pattern[0]) in values:
             value = values[("label", pattern[0])]
             jq._require(isinstance(value, str))
