@@ -20,6 +20,7 @@ import (
 type gapTrial struct {
 	mu     sync.Mutex
 	root   trace.TraceID
+	order  trace.SpanID
 	arm    int
 	start  time.Time
 	points []int64
@@ -47,12 +48,12 @@ func lastConversion(method string, req any) bool {
 	return method == pb.CurrencyService_Convert_FullMethodName && req.(*pb.CurrencyConversionRequest).From.GetUnits() == 2
 }
 
-func TestCheckoutGap(t *testing.T)      { gapPanel(t, false) }
-func TestCheckoutBrackets(t *testing.T) { gapPanel(t, true) }
+func TestCheckoutGap(t *testing.T)      { gapPanel(t, false, nil) }
+func TestCheckoutBrackets(t *testing.T) { gapPanel(t, true, nil) }
 
 // The conversion client covers [0,3], its server [1,2]. Charge covers
 // [4,7] at checkout and [5,6] at the receiver. Only [2,5] is the target.
-func gapPanel(t *testing.T, brackets bool) {
+func gapPanel(t *testing.T, brackets bool, setup func() func(*gapTrial) []int64) {
 	var active atomic.Pointer[gapTrial]
 	server := func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handle grpc.UnaryHandler) (any, error) {
 		trial := active.Load()
@@ -94,17 +95,24 @@ func gapPanel(t *testing.T, brackets bool) {
 		return trial.mark(ctx, start+3)
 	}
 	svc := contextCheckout(t, server, client)
+	var record func(*gapTrial) []int64
+	if setup != nil {
+		record = setup()
+	}
 	run := func(arm int) []int64 {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		ctx, span := otel.Tracer("lab").Start(ctx, "PlaceOrder")
 		defer span.End()
-		trial := &gapTrial{root: span.SpanContext().TraceID(), arm: arm}
+		trial := &gapTrial{root: span.SpanContext().TraceID(), order: span.SpanContext().SpanID(), arm: arm}
 		trial.start = time.Now()
 		active.Store(trial)
 		result, err := svc.PlaceOrder(ctx, sameOrder())
 		if !validOrder(result, err) || trial.mark(ctx, 8) != nil {
 			t.Fatal("incomplete order timing")
+		}
+		if record != nil {
+			return append(trial.points, record(trial)...)
 		}
 		if brackets {
 			return trial.points
