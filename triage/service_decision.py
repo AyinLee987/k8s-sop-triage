@@ -43,19 +43,41 @@ def _same(req, draft):
     )
 
 
+def _readiness(shape, rows, name_key, address):
+    # Scope verification has already bound names, rows and the Service
+    # label. Keep names internal, comparing only the current evidence window.
+    ready, unavailable = set(), set()
+    all_flags = []
+    for row in rows:
+        members = row[shape.endpoint_key]
+        flags = [endpoint_evidence._ready(shape.endpoint_fields, m) for m in members]
+        all_flags.extend(flags)
+        if name_key is None:
+            continue
+        if flags and all(v is False for v in flags):
+            unavailable.add(row[name_key])
+        elif any(flag is True and m[address] for m, flag in zip(members, flags, strict=True)):
+            ready.add(row[name_key])
+    return {
+        "none_ready": bool(all_flags) and all(v is False for v in all_flags),
+        "ready_names": ready,
+        "unavailable_names": unavailable,
+    }
+
+
 def _slice(pos, service, params, data):
     # A result may have been selected by a label or name absent from its
     # projection. Do not let uncheckable predicates suppress a fresh read.
-    shape, filtered, label, _, _ = endpoint_overlap._member_plan(params["jq_expr"])
-    names = ".metadata.name" in shape.fields.values()
+    shape, filtered, label, address, _ = endpoint_overlap._member_plan(params["jq_expr"])
+    name_key = next((k for k, v in shape.fields.items() if v == ".metadata.name"), None)
     by_name = any(endpoint_scope._fields(params, data["total_items_processed"]))
-    if not names and by_name:
+    if name_key is None and by_name:
         return None
     if filtered:
         # The scope checker below validates each projected name and label.
         # Here require that it can check *all* branches of the disjunction.
         terms = endpoint_scope._predicates(params["jq_expr"], {service})
-        if not terms or (terms[1] and not names):
+        if not terms or (terms[1] and name_key is None):
             return None
         # A disjunction which already includes every slice of the target
         # service cannot narrow that service by adding a name alternative.
@@ -66,18 +88,16 @@ def _slice(pos, service, params, data):
     ref = next((row["reference"] for row in page["items"] if row["service"] == service), None)
     if not ref:
         return None
-    # A single named slice without a ready member does not cover the Service.
-    # Only an unambiguous full result with all flags explicitly false can
-    # contradict positive readiness on a previous page.
-    if by_name and not ref["ready_addressed"]:
+    rows = [row for row in endpoint_query._rows(shape, data) if row[label] == service]
+    facts = _readiness(shape, rows, name_key, address)
+    # A scoped negative can veto a witness on that very slice. It cannot
+    # supply a Service-wide review or suppress a missing full read by itself.
+    veto_only = by_name and not ref["ready_addressed"]
+    if veto_only and not facts["unavailable_names"]:
         return None
-    members = [
-        endpoint_evidence._ready(shape.endpoint_fields, member)
-        for row in endpoint_query._rows(shape, data)
-        if row[label] == service
-        for member in row[shape.endpoint_key]
-    ]
-    return {**ref, "none_ready": not by_name and bool(members) and all(v is False for v in members)}
+    if by_name:
+        facts["none_ready"] = False
+    return {**ref, **facts, "veto_only": veto_only}
 
 
 def _read(service, pos, req, reply):
@@ -122,6 +142,10 @@ def _mapping(service, rows):
 def _reference(rows):
     # Never sum counts or let two pages supply parts of a single witness.
     # Retain a concrete positive or different tuple ahead of an incomplete page.
+    ready_names = {name for _, ref in rows for name in ref["ready_names"]}
+    if any(ready_names.intersection(ref["unavailable_names"]) for _, ref in rows):
+        return None, None, True
+    rows = [entry for entry in rows if not entry[1]["veto_only"]]
     matches = [entry for entry in rows if entry[1]["target_ready"]]
     others = [entry for entry in rows if entry[1]["target_other"]]
     if (
