@@ -74,9 +74,9 @@ def reply(folder, template, fixed, url, pages):
     return output
 
 
-def dispatch(api, fixed, reply_for):
+def dispatch(api, fixed, reply_for, *, history=None, call_id=None):
     tool_name = "kubernetes_jq_query"
-    resource = fixed["kind"]
+    resource = call_id or fixed["kind"]
     request = {"id": resource, "function": {"name": tool_name, "arguments": json.dumps(fixed)}}
     tool = api.tool_type(
         name=tool_name,
@@ -98,7 +98,8 @@ def dispatch(api, fixed, reply_for):
     span = SimpleNamespace(start_span=lambda **kw: nullcontext(SimpleNamespace(log=upstream._ignore)))
     executor.get_tool_by_name = lambda *a, **kw: tool
     try:
-        call = session._invoke_llm_tool_call(coach_dispatch._worker(request), [], trace_span=span)
+        prior = [] if history is None else history
+        call = session._invoke_llm_tool_call(coach_dispatch._worker(request), prior, trace_span=span)
         _require(reached == [resource] and call.result.status.value == "success" and not call.result.error)
         reply, receipt = call.to_llm_message(), call.to_client_dict()
         _require(coach_feedback.bound(request, reply, receipt))
