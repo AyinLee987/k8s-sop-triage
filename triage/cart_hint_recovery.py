@@ -10,9 +10,11 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from triage import (
+    cart_batches,
     cart_exclusion,
     cart_exclusion_retry,
     cart_feedback,
+    cart_focus,
     cart_hint_followup,
     cart_request_review,
     cart_retry_evidence,
@@ -32,8 +34,12 @@ class _Hit:
     ref: dict
     params: dict
     clock: int | None
-    completion: str
-    error: str | None
+    rows: tuple[str, ...]
+    targets: tuple[int, ...] = ()
+
+    @property
+    def completion(self):
+        return self.rows[self.ref["completion_line"] - 1]
 
 
 def _clock(params, body):
@@ -81,18 +87,22 @@ def _collect(data, sources):
     for ref, params, text, clock in _pages(data, sources):
         pod = params["pod_name"]
         vf._collect(text, pod, pod, identities, facts, conflicts, check_start=True, single_stream=True)
-        lines = [s.removeprefix(f"{pod}/server: ") for s in text.splitlines()]
-        for obs in vf.current_page(text, params):
-            if (obs.method, obs.path, obs.status) != ("GET", "/cart", 500):
-                continue
+        lines = tuple(s.removeprefix(f"{pod}/server: ") for s in text.splitlines())
+        failures = [
+            obs
+            for obs in vf.current_page(text, params)
+            if (obs.method, obs.path, obs.status) == ("GET", "/cart", 500)
+        ]
+        targets = tuple(obs.completion_line for obs in failures)
+        for obs in failures:
             done = lines[obs.completion_line - 1]
             key = holmes_io.parse_object(done)["http.req.id"]
             cite = {**ref, "completion_line": obs.completion_line}
             if ref["call"] in sources:
-                hints[key].append(_Hit(cite, params, clock, done, None))
+                hints[key].append(_Hit(cite, params, clock, lines, targets))
             elif (group := cart_rpc_review._group(obs))[0] == "caller":
                 cite.update(error_line=obs.error_line, rpc=group[1], code=group[2])
-                pairs[key].append(_Hit(cite, params, clock, done, lines[obs.error_line - 1]))
+                pairs[key].append(_Hit(cite, params, clock, lines))
     for key in hints:
         # A start seen on another page can veto a pair, never complete one.
         if pairs[key] and (start := facts.get((key, vf._START))):
@@ -103,25 +113,52 @@ def _collect(data, sources):
     return hints, pairs, conflicts
 
 
+def _focused(anchor, pair):
+    """Only test expressions rebuilt from the hinted page's own validated request IDs."""
+    after = pair.params
+    if after["exclude_filter"] is not None or type(after["limit"]) is not int:
+        return False
+    scopes = [(anchor.ref["completion_line"],), anchor.targets]
+    # A validated ping page contains only unpaired cart 500s. Recognize
+    # exactly the frozen event batches for this page, not arbitrary subsets.
+    if after["limit"] == anchor.params["limit"] and len(anchor.targets) > 2:
+        raw = {i: anchor.rows[i - 1] for i in sorted(anchor.targets)}
+        plans = cart_batches._partition(anchor.params, anchor.ref["call"], raw, len(raw))
+        for draft in plans.batches if plans else ():
+            if anchor.ref["completion_line"] in draft.completion_lines and holmes_io._same_json(
+                draft.params, after
+            ):
+                scopes.append(draft.completion_lines)
+    for indices in scopes:
+        if after["limit"] < 2 * len(indices):
+            continue
+        originals = {i: anchor.rows[i - 1] for i in indices}
+        keys = sorted(holmes_io.parse_object(row)["http.req.id"] for row in originals.values())
+        ids = cart_focus._pattern(keys)
+        for events_only, pattern in ((False, ids), (True, cart_focus._events_pattern(ids))):
+            if len(pattern) <= 1024 and after["filter"] == pattern:
+                try:
+                    return cart_focus._matches(
+                        (*originals.values(), *pair.rows), pattern, originals, events_only=events_only
+                    )
+                except cart_request_review._INVALID:
+                    return False
+    return False
+
+
 def _method(anchor, pair):
-    """Compare only the visible pair, without assuming both reads saw one snapshot."""
+    """Both witnesses must satisfy a known include and a known exclusion."""
     before, after = anchor.params, pair.params
-    if anchor.completion != pair.completion or any(
-        before[k] != after[k] for k in ("pod_name", "namespace", "start_time", "end_time")
-    ):
-        return None
-    if anchor.clock is None or pair.clock is None:
-        return None
-    if pair.ref["turn"] >= anchor.ref["visible_from"] and pair.clock < anchor.clock:
-        return None
-    # Never compile or evaluate a saved expression. Reject literal
-    # contradictions on the two actual witnesses.
-    lines = (pair.error, pair.completion)
+    lines = (pair.rows[pair.ref["error_line"] - 1], pair.completion)
     include = cart_exclusion._literal_branches(after["filter"])
-    if include and any(not any(t in s.lower() for t in include) for s in lines):
-        return None
-    if after["filter"] == before["filter"] and not cart_exclusion_retry._admitted("\n".join(lines), after):
-        return None
+    if include:
+        if any(not any(t in s.lower() for t in include) for s in lines):
+            return None
+    elif not (
+        cart_exclusion_retry.accepts_both(after["filter"])
+        and cart_exclusion_retry._admitted("\n".join(lines), after)
+    ):
+        return "other" if _focused(anchor, pair) else None
     if holmes_io._same_json(after, {**before, "exclude_filter": None}):
         return "open"
     if after["exclude_filter"] == cart_exclusion_retry._replacement(before):
@@ -130,9 +167,9 @@ def _method(anchor, pair):
             return None
         if holmes_io._same_json(after, {**before, "exclude_filter": after["exclude_filter"]}):
             return "narrow"
-    else:
-        exclude = cart_exclusion._terms(after) or ()
-        if any(t in s.lower() for t in exclude for s in lines):
+    elif after["exclude_filter"]:
+        exclude = cart_exclusion._terms(after)
+        if not exclude or any(t in s.lower() for t in exclude for s in lines):
             return None
     return "other"
 
@@ -153,10 +190,20 @@ def _result(anchors, candidates, conflict):
     else:
         state = "recovered"
     cutoff = pair.ref["turn"] if state == "recovered" else first
+    eligible = [
+        h
+        for h in anchors
+        if h.ref["visible_from"] <= cutoff
+        and h.clock is not None
+        and h.completion == pair.completion
+        and all(h.params[k] == pair.params[k] for k in ("pod_name", "namespace", "start_time", "end_time"))
+    ]
+    # A matching earlier hint cannot excuse a backwards clock relative
+    # to another same-window hint already visible at issue time.
+    if pair.clock is None or (state == "recovered" and any(h.clock > pair.clock for h in eligible)):
+        return {"state": "unverified"}
     match = None
-    for anchor in anchors:
-        if anchor.ref["visible_from"] > cutoff:
-            break
+    for anchor in eligible:
         if method := _method(anchor, pair):
             # Prefer an exact one-field change to another eligible query.
             # Identical repeated hints still contribute only one location.

@@ -33,6 +33,12 @@ def _plan(messages, issued, budget):
     if not selected:
         return None
     params, originals, _ = selected
+    bundle = _partition(params, issued, originals, budget)
+    return (bundle, originals) if bundle is not None else None
+
+
+def _partition(params, issued, originals, budget):
+    """Share the deterministic split with the offline verifier of hint follow-ups."""
     cap = params["limit"]
     if type(cap) is not int or cap < 1:
         return None
@@ -52,7 +58,7 @@ def _plan(messages, issued, budget):
             return None
         batches.append(item)
         used += len(rows)
-    return Bundle(tuple(batches), positions[used:]), originals
+    return Bundle(tuple(batches), positions[used:])
 
 
 def preview(messages, issued, *, budget):

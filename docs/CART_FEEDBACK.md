@@ -170,3 +170,9 @@ python -B -m scripts.cart_history_repro --source $HolmesSource --out .\cart-hist
 python -B -m scripts.cart_history_repro --source $HolmesSource --replay --out .\cart-replay.json
 python -m pytest -q tests/test_cart_hint_followup.py tests/test_cart_hint_order.py tests/test_cart_launcher.py tests/test_cart_experiment_cli.py tests/test_laptop_samples.py tests/test_cart_replay_history.py tests/test_cart_experiment.py tests/test_cart_adapter_guards.py tests/test_cart_retry_dispatch.py tests/test_cart_retry_evidence.py tests/test_cart_feedback.py tests/test_cart_feedback_guards.py tests/test_cart_feedback_retry.py tests/test_endpoint_feedback.py
 ~~~
+
+## 怎样排除参数和时钟矛盾
+
+只凭回包里存在一对记录，无法确认它与补查请求相符。请求复核会检验两条证据行能否同时通过包含与排除条件。只使用有限的静态检查和已知规则，不执行保存的过滤表达式。对于按标识的查询，从原提示页重新生成单笔、全组或[原上限下的事件分批](CART_QUOTE.md#不提高行数上限时怎样分批)表达式。只有参数对应且所有回包行的顶层标识与事件都能核验才采信。不能证明的表达式保留 unverified，即使它可能是一种可行的查询方式。
+
+同一完成行在相同窗口触发多次提示时，补查执行时间不能早于发出时已可见的任何一条可比提示。尚未可见的提示没有这个约束。合成测试里，8 个筛选矛盾和 2 个时钟矛盾原本均被记为 recovered，现在全部保留未核实。3 个有效对照均保留。只检查已记录证据的一致性，不推断模型动机。
