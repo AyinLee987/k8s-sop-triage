@@ -19,6 +19,7 @@ from triage import (
     entrypoints,
     holmes_io,
     pod_events,
+    pod_images,
     previous_log,
     redis_events,
     redis_source,
@@ -50,6 +51,8 @@ def summarize_pod(pod: dict) -> dict:
         if "waiting" in state:
             entry["waiting_reason"] = state["waiting"].get("reason")
             entry["waiting_message"] = entrypoints.waiting(cs.get("name"), state["waiting"])
+            if image := pod_images.waiting_image(meta, spec, cs):
+                entry["waiting_image"] = image
             if command := entrypoints.failed_worker(meta, spec, cs):
                 entry["startup_command"] = command
         if "running" in state:

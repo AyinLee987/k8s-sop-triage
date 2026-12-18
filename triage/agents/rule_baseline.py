@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from triage import pod_images
 from triage.agents import (
     config_drift,
     probe_check,
@@ -151,6 +152,8 @@ class RuleBaselineAgent(Agent):
     # ---- abnormal workload branches: 01-pod-common step 3 ----
     def _decide_branch(self, ab, ev: dict, namespace: str, tools, overview) -> Diagnosis:
         obj = {"kind": ab.kind, "name": ab.name, "namespace": namespace}
+        if ab.branch == "image":
+            return pod_images.diagnosis(ab, ev, namespace)
         containers = (ev.get("workload") or {}).get("containers") or [{}]
         spec = containers[0]
         pod_c = ((ev.get("pod") or {}).get("containers") or [{}])[0]
@@ -158,9 +161,6 @@ class RuleBaselineAgent(Agent):
         logs_lines = (ev.get("previous_logs") or ev.get("logs") or {}).get("lines", [])
         logs = "\n".join(logs_lines)
 
-        if ab.branch == "image":
-            return Diagnosis("root_cause_found", "image_unavailable", f"镜像 {spec.get('image')} 不可用",
-                             obj, [f"image={spec.get('image')}", f"waiting={pod_c.get('waiting_reason')}"])
         if ab.name == sop_steps.DEPENDENCY:  # the dependency itself is abnormal: 30-redis in order
             decided = self._decide_dependency(sop_steps.follow_dependency(tools, overview), logs_lines, namespace)
             if decided:

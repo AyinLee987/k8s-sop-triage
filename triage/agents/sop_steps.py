@@ -10,11 +10,18 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from triage import config_privacy, holmes_io, pod_events, previous_log, redis_events
+from triage import (
+    config_privacy,
+    holmes_io,
+    pod_events,
+    pod_images,
+    previous_log,
+    redis_events,
+)
 from triage.agents import config_drift, worker_entry, worker_sampling
 
 SOP_DIR = Path(__file__).resolve().parents[2] / "sop"
-IMAGE_REASONS = {"ErrImagePull", "ImagePullBackOff", "ErrImageNeverPull", "InvalidImageName"}
+IMAGE_REASONS = pod_images.REASONS
 CRASH_REASONS = {"CrashLoopBackOff", "RunContainerError", "StartError", "CreateContainerError"}
 MOUNT_REASONS = {"ContainerCreating"}
 ERROR_PATTERN = re.compile(
