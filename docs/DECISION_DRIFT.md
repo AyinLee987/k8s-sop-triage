@@ -929,3 +929,15 @@ python -B -I -S scripts/drift_error_scope.py
 ## 第 770 阶段 · 按发出顺序复核重查记录
 
 `python -B -I -S scripts/drift_relaxed_rows.py --markdown` 显示原调用、看到空页的轮次、重查时刻、实际看到回执的轮次和旧条件会挡掉的行数。按调查和发出序号排列，括号中仅列不同的归档位置。若按同号误连到后续请求号筛选，另列受影响的调用。JSON 输出保持不变。21 组复查已逐项核实。
+
+## 第 771 阶段 · 请求本身没写错，执行范围却完全错开
+
+[已有同批对照](LOG_WINDOW_REPRO.md)能在过滤后数出少了几行。这里在**发出前**比较[原版转换](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/utils.py#L32-L43)和可选毫秒修正。只看明确的绝对时间、毫秒对齐、UTC 2000 至 2037 年且两个转换都能通过精度核对的输入。原版[过滤器包含两端](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L677-L785)，无容器时间的行可能绕过过滤。两种实现的历史运行配置无法单凭页脚确认。
+
+~~~powershell
+python -B -m scripts.drift_window_controls --source $HolmesSource
+~~~
+
+12 组合成输入各跑两种实现。截取实际构建的 TimeFilter 核对，24 次边界及展示行全部吻合。查第 500 至 830 毫秒，原版只判断第 0 毫秒。两种实现都能显示一行，却分别是第 0 和 581 毫秒那行。查第 0 至 830 毫秒仍与执行范围有交点，不能见同秒就断言错开。
+
+单独放一行第 900 毫秒的记录，先查第 500 至 830 毫秒，再查第 400 至 950 毫秒。原版两次仍只检查第 0 毫秒，修正版第二次能显示该行。若再添第 0 毫秒一行，原版也有结果。**同一批输入里没有扩大检索范围，不能推断下次回包一定为空。** 未向模型或集群发送请求。
