@@ -5,6 +5,7 @@ from pathlib import Path
 
 from experiments.business import demo, intervention, lab, repair, timeline
 from experiments.business.timeline_session import Exchange, _read
+from triage import timeline_review
 
 
 def test_recorded_autonomous_steps_and_unaided_review(tmp_path):
@@ -22,6 +23,19 @@ def test_recorded_autonomous_steps_and_unaided_review(tmp_path):
         manager = Exchange(batch, tmp_path / str(i), names[i * 5 : i * 5 + 5])
         pages = [manager.start()]
         for j, commands in enumerate(group["rounds"]):
+            for label, draft in commands.items():
+                current = pages[-1]
+                record_so_far = current["tickets"][label]
+                task = {
+                    **current["protocol"],
+                    "session": record_so_far["session"],
+                    "as_of": record_so_far["as_of"],
+                }
+                assert timeline_review.pending(task, record_so_far["history"], draft) == {
+                    "state": "clear",
+                    "step": None,
+                    "issue": None,
+                }
             by_step[j].update(row["op"] for row in commands.values())
             pages.append(manager.accept(j + 1, commands))
         assert [timeline._digest(page) for page in pages] == group["pages"]

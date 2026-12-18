@@ -124,10 +124,55 @@ def locate(task, rows):
             return {"step": index + 1, "issue": "wrong_evidence_channel"}
         if f.required[op] != req.get("value"):
             return {"step": index + 1, "issue": "wrong_order" if op == "trace" else "wrong_scope"}
+        if index == len(rows) - 1 and "reply" not in row:
+            return {"step": None, "issue": "awaiting_result"}
         if not row["reply"].get("matches"):
             return {"step": index + 1, "issue": "unavailable_result"}
         seen.add(op)
     raise ValueError("no final decision")
+
+
+def pending(task, history, request):
+    """Review the first provable problem through this draft, using public receipts.
+
+    The caller supplies the original unmodified protocol and verified replies
+    from a single episode. No reply to the draft is accepted. A clear result
+    only describes the prefix under this exact four-query contract.
+    """
+    unknown = {"state": "abstain", "step": None, "issue": "incomplete_evidence"}
+    try:
+        if (
+            task.get("version") != "cart-timeline-v2"
+            or task.get("prompt_revision") != 3
+            or task.get("query_limit") != 4
+            or type(history) not in (list, tuple)
+            or len(history) > 4
+            or any(
+                set(r) != {"request", "reply"}
+                or (isinstance(r["request"], dict) and r["request"].get("op") == "submit")
+                for r in history
+            )
+        ):
+            return unknown
+        prefix = [*history, {"request": request}]
+        finding = locate(task, prefix)
+        issue = finding["issue"]
+        clear = {"state": "clear", "step": None, "issue": None}
+        if issue == "awaiting_result":
+            return clear
+        if issue in ("unresolved_prerequisite", "unavailable_result", "legacy_evidence"):
+            return {"state": "abstain", "step": None, "issue": issue}
+        if issue in ("wrong_paid_reference", "wrong_latest_reference", "check_submission"):
+            expected = conclude(task, history)
+            fields = changed_fields(request, expected)
+            if not fields:
+                return clear
+            if issue == "check_submission":
+                issue = "submission_difference"
+            return {"state": "flag", "step": len(prefix), "issue": issue, "fields": fields}
+        return {"state": "flag", **finding}
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, OverflowError):
+        return unknown
 
 
 def next_query(task, history):
