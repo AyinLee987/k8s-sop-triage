@@ -820,3 +820,13 @@ python -B -I -S scripts/drift_error_scope.py
 `decision_assertion.check(messages, compacted=False)` 只接收截至当前工具决策的前缀。检查记录边界、并发请求和发出序号，再查该回包的参数回显、来源、行数、所有完成记录的请求身份、路径和整数状态。无已验完成行、重号、行不可解析、当前轮还未返回的调用都不能用于判断。结果可能是 `missing`、`unverifiable`、`supported` 或 `refuted`。前缀不合格或已到终稿返回 `None`。有 500 时给出第一处行号。对整段时间、隐藏行、故障归属及真实主因均不下结论。
 
 参考 [Google SRE](https://sre.google/sre-book/effective-troubleshooting/)、[AgentRx](https://www.microsoft.com/en-us/research/publication/agentrx-diagnosing-ai-agent-failures-from-execution-trajectories/)、[ALCE](https://aclanthology.org/2023.emnlp-main.398/) 和 [ICML 的步骤归因工作](https://proceedings.mlr.press/v267/zhang25cq.html)，区分某条观察是否真实、引用是否支持以及何时提出。[OpenTelemetry](https://opentelemetry.io/docs/specs/semconv/registry/attributes/gen-ai/)提示采集内容可能含敏感信息。仅输出位置和计数。历史记录只能核验折叠后的公开消息，无法据此证明原始候选数。若接入实时流程，需在合并候选前核实来源。见[合成测试](../tests/test_decision_assertion.py)。
+
+## 第 761 阶段 · 真实日志页上放两条互相相反的声明
+
+**原始 451 轮工具决策中，没有一轮使用新标记。** [离线试验](../scripts/drift_assertion_trial.py)在 24 份锁定调查的 546 次日志回包中，104 页通过前端来源和页结构检查。39 页的全部展示完成行都可核实，其中 9 页有 500。另 65 页保留未知。1 页紧邻交卷，排除后剩 38 页，分布于 12 份调查的 25 个工具决策轮。6 轮有多页，1 轮原本有非空公开正文，29 页有未展示的行。
+
+仅在内存副本中替换下一条助手消息的正文。每个来源分别构造一对判断。按调用 ID 交叉核实保存的原始正文，再独立逐行读取完成记录上的整数状态码。38 个符合，38 个被反驳。逐项核对提交轮、发出序号、证据到达轮、行数和首个 500 位置。把引用换成当前批次尚未回包的调用，76 次未知。遮住对应的回包，76 次未知。原有定位器在 76 份副本上的当轮结果全部不变。不能把 38 次人为构造的错误计入 Agent 的真实轨迹。
+
+**第一版恰好漏掉之前最想复查的两页。** FL09-r2 的 #13 有 29 个完成行，仅 1 个能按业务规则完整核对，其中有 500。FL10-r3 的 #45 有 11 个完成行，10 个通过，包含前述 9 笔购物车 500。全页核验要求会连已有确凿反例的页面一同跳过。需另测肯定存在与全称否定需要的证据差异。
+
+在有锁定记录的机器运行 `python -B -I -S scripts/drift_assertion_trial.py`。见[乱序与错引对照](../tests/test_drift_assertion_trial.py)。第 759 阶段的提交 859e9ef7 上启动的全量回归共 36,719 项通过。
