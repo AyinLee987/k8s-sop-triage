@@ -393,3 +393,16 @@ python -B -I -S scripts/decision_drift.py --learn --archive-map --verify --json
 从 24 份固定学习记录中检查外层成功的 264 条 jq 或表格结果。7 份调查共 8 次明确拒绝，全部通过原始参数、调用身份、回包和归档核对。从每次拒绝首次可见起检查所有后续 jq 请求，包含结果未知的调用。8 次里有 7 次后来继续用 jq，**0 次沿用完全相同的 kind 参数**，0 次仅改表达式或原样重发。后续请求未遇到 kind 缺失。FL03-r2 第 7 轮的发出号 13、14 对应归档号 14、13，均在第 8 轮才看到拒绝，不能互称重试。未推断别名或跨工具的等价性。
 
 `python -I -B -S scripts/drift_denied.py` 可重现。按拒绝事件数统计机会，首个同范围批次中的后续请求按调查和发出号去重。84 项相关测试通过。按预案停止，不添加提示或修改定位。
+
+## 第 726 阶段 · 前端日志里的 500 究竟在哪个字段
+
+[中间件源码](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/middleware.go#L55-L77)给请求分配标识，在完成行分别记录毫秒耗时与状态。[OpenTelemetry](https://opentelemetry.io/docs/specs/semconv/registry/attributes/http/#http-response-status-code)也单列 HTTP 状态字段，此处按应用实际的 `http.resp.status` 核对。[Holmes 的文本过滤与裁剪](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L677-L791)无法替代逐行确认。
+
+原[事后核查](LOG_STATUS.md)列出 5 页含干扰的前端日志，其中 3 页也分别有 28、42、44 行明确的 HTTP 500 完成记录。这三页不能说“全是别的字段”。[新检查](../triage/decision_status.py)在回包可见时核实请求号、参数、来源、窗口和计数。只处理明确包含独立 500 和告警词的白名单文本条件。单容器页每行每个字面 500 都要出现在顶层 UTC 时间戳、规范 UUID 请求编号或整数毫秒耗时中。转义、重复键、其他词命中、缺失的完成状态或未知数值格式均弃权。不会执行用户正则。
+
+| 调查 | 发出轮次与发出号 | 归档号 | 首次可见 | 展示 / 可用 | 仅时间 | 仅编号 | 仅耗时 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| FL02-r3 | 第 19 轮 #33 | 34 | 20 | 30 / 134 | 17 | 12 | 1 |
+| FL09-r1 | 第 10 轮 #20 | 20 | 11 | 25 / 49 | 9 | 16 | 0 |
+
+只读开发复查的 475 个边界与整段解析一致。已知的两页均定位，另三页静默。124 项相关测试通过。未展示行仍未知，不推断 Agent 本来想查什么，也不将数字命中计成工具错误、服务错误或首次跑偏。
