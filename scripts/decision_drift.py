@@ -16,6 +16,7 @@ from scripts import dispatch_review, drift_positions, drift_receipts
 from triage import (
     decision_drift,
     decision_filters,
+    decision_log_scope,
     decision_log_time,
     decision_terminal,
     decision_windows,
@@ -61,7 +62,7 @@ def _check_steps(messages, report):
         if msg["role"] == "assistant":
             step = decision_drift.pending(messages[: i + 1], compacted=False)
             _require(step is not None)
-            for key in ("terminal", "answer_evidence"):
+            for key in ("terminal", "answer_evidence", "exclusion_log_checks"):
                 expected = report.get(key) if i == len(messages) - 1 else None
                 _require(holmes_io._same_json(step.get(key), expected))
             _require(
@@ -676,6 +677,8 @@ def render(result):
                 )
         if "terminal" in row:
             lines.append("- **提交时另查**　" + decision_terminal.describe(row["terminal"]))
+        for check in row.get("exclusion_log_checks", ()):
+            lines.append("- **排除理由复核**　" + decision_log_scope.describe(check))
         if "archive_by_issued" in row:
             lines[start:] = [drift_positions.label(line, row["archive_by_issued"]) for line in lines[start:]]
     return "\n".join(lines)

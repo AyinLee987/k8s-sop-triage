@@ -194,7 +194,7 @@ def check(steps, expected):
         require(holmes_io._same_json(observed, drift_receipts.filter_updates(expected, turn)))
         for entry in observed:
             updates["filter_" + entry["state"]] += 1
-        for key in ("terminal", "answer_evidence"):
+        for key in ("terminal", "answer_evidence", "exclusion_log_checks"):
             final = expected.get(key) if turn == expected["turns"] else None
             require(holmes_io._same_json(current.get(key), final))
         if "first_issue" in expected:
@@ -219,6 +219,11 @@ def check(steps, expected):
         answer_events=sum(row["issued"] is None for row in expected["events"]),
         field_gaps=len(expected["gaps"]),
         **({"terminal_checks": 1} if "terminal" in expected else {}),
+        **(
+            {"exclusion_checks": len(expected["exclusion_log_checks"])}
+            if "exclusion_log_checks" in expected
+            else {}
+        ),
         **({"answer_sources": 1} if "answer_evidence" in expected else {}),
         **({"invalid_arguments": len(expected["syntax"])} if expected.get("syntax") else {}),
         **({"with_issue": 1} if expected.get("first_issue") else {}),

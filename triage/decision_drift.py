@@ -13,6 +13,7 @@ from triage import (
     decision_columns,
     decision_endpoints,
     decision_filters,
+    decision_log_scope,
     decision_log_time,
     decision_review,
     decision_scope,
@@ -241,6 +242,8 @@ def _classify(prefix, note, *, compare_windows=False):
 
         if terminal := decision_terminal.review(prefix[:-1], message, turn):
             step["terminal"] = terminal
+        if checks := decision_log_scope.review(prefix[:-1], message):
+            step["exclusion_log_checks"] = checks
 
     return step
 
@@ -363,7 +366,7 @@ def locate(messages, *, compacted):
             "turns": turn,
             "calls": len(turns),
             "last": note["state"],
-            **{k: step[k] for k in ("terminal", "answer_evidence") if k in step},
+            **{k: step[k] for k in ("terminal", "answer_evidence", "exclusion_log_checks") if k in step},
             "first": _first(events, "turn"),
             "first_issue": first_issue,
             "syntax": syntax,

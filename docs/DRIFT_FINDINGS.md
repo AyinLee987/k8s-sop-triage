@@ -18,6 +18,10 @@
 
 三处都发生在更早的参数问题之后。**查到第一步后还要继续看后面的判断。** 没有证据证明第一次错误导致了最终结论。
 
+## 有一份查不出硬错误，仍能定位一句值得核实的话
+
+FL02-r2 第 5 轮，前端日志只展示了 5,079 行中的 80 行。第 21 轮提交时，检查器指出排除理由 `not_causes.3.why` 的第 57 至 61 个字符“无错误日志”。可以追问这句话依据哪些记录。仅凭这一页，无法知道其余 4,999 行是否有错误，也无法断定排除前端有误。另一处下单服务的相似判断在 FL04-r2 第 19 轮。
+
 ## 一次丢掉排障线索的查询
 
 FL04-r3 里，Agent 想查服务端口和选择器。
@@ -69,6 +73,7 @@ FL07-r2 第 24 轮的 #59 要查该秒的第 500 至 830 毫秒，整秒版只�
 
 ~~~powershell
 python -B -I -S scripts/decision_drift.py --run FL04-r3 --through-turn 16 --verify
+python -B -I -S scripts/decision_drift.py --run FL02-r2 --archive-map --verify
 python -B -I -S scripts/drift_error_scope.py
 python -B -I -S scripts/drift_answer_evidence.py
 python -B -I -S scripts/drift_relaxed_rows.py --markdown

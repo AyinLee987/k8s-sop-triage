@@ -65,3 +65,43 @@ def test_swapped_archive_cannot_supply_a_different_receipt():
     a[1]["result"]["data"] = a[0]["result"]["data"]
     with pytest.raises(ValueError):
         audit.audit(h, a)
+
+
+def test_exclusion_checks_stay_out_of_first_actions_and_keep_other_questions(monkeypatch):
+    from scripts import decision_drift as cli
+    from triage import decision_log_scope
+
+    h, _ = _case()
+    locate = audit.decision_drift
+    original = deepcopy(h)
+    initial = locate.pending(h[:2], compacted=False)
+    assert initial and "exclusion_log_checks" not in initial
+    assert locate.pending(h, compacted=True) is None
+    other = {"kind": "existing", "turn": 2}
+    monkeypatch.setattr(locate.decision_terminal, "review", lambda *_: other)
+    step = locate.pending(h, compacted=False)
+    report = locate.locate(h, compacted=False)
+    cli._check_steps(h, report)
+    assert step["terminal"] == report["terminal"] == other
+    assert report["exclusion_log_checks"] == step["exclusion_log_checks"]
+    assert not locate.earliest(report) and not locate.actions(step)
+    text = decision_log_scope.describe(step["exclusion_log_checks"][0])
+    assert "第 2 轮" in text and "not_causes.0.why 第 1 至 5 个字符" in text
+    assert "#1" in text and "可展示 5 行，显示了 1 行" in text and "未知" in text
+    assert POD not in text and "private" not in text
+    assert h == original
+    monkeypatch.setattr(decision_log_scope, "review", lambda *_: [])
+    report.pop("exclusion_log_checks")
+    assert locate.locate(h, compacted=False) == report
+
+
+def test_paired_error_description_identifies_both_rows_without_private_text():
+    from triage import decision_log_scope
+
+    h, r = _scenario(True)
+    r["not_causes"] = [{"object": "frontend", "why": "日志没有 500"}]
+    p = {"role": "assistant", "content": json.dumps(r, ensure_ascii=False)}
+    (note,) = audit.decision_drift.pending([*h, p], compacted=False)["exclusion_log_checks"]
+    text = decision_log_scope.describe(note)
+    assert "第 1 行报错" in text and "第 2 行返回 500" in text
+    assert "根因" in text and "private" not in text

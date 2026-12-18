@@ -89,6 +89,33 @@ def _pairs(arrivals):
             yield pod, {**pos, "error_line": item.error_line, "completion_line": item.completion_line}
 
 
+def describe(note):
+    """Show field-relative character positions and public source coordinates only."""
+    left, right = note["span"]
+    head = (
+        f"第 {note['turn']} 轮提交的 {note['field']} 第 {left + 1} 至 {right} 个字符涉及 {note['service']}。"
+    )
+    page = note["pages"][0]
+    where = f"#{page['issued']} 从第 {page['visible_from']} 轮可见。"
+    if note["kind"] == "visible_pair":
+        claim = {"paired_errors": "错误", "http_500": "500", "http_5xx": "5xx"}[note["measure"]]
+        return (
+            head
+            + where
+            + f"第 {page['error_line']} 行报错，同一请求在第 {page['completion_line']} 行返回 500。"
+            f"请核对否认{claim}的说法与时段。不能据此判定根因。"
+        )
+    extra = f"另有 {len(note['pages']) - 1} 页也未显示全部，可能重叠。" if len(note["pages"]) > 1 else ""
+    scope = "多个容器合计" if page["multiple_containers"] else "该页"
+    return (
+        head
+        + where
+        + f"{scope}可展示 {page['available']:,} 行，显示了 {page['shown']:,} 行。"
+        + extra
+        + "请核对无错说法的范围。未显示的行是否出错仍未知。"
+    )
+
+
 def _order(row):
     return row["visible_from"], row["issued"]
 
