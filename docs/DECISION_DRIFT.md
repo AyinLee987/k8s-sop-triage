@@ -329,3 +329,13 @@ python -B -I -S scripts/decision_drift.py --learn --archive-map --verify --json
 两名独立的同系列模型阅卷者只读打乱顺序的三段早期正文，均判为计划或进度，不涉及这两种判断。未给阅卷者终稿、工具记录或原评分。后面 24 个已具备核对条件的工具轮全无公开陈述。两个例子来自同一道题。**保留第 19 和第 18 轮，不把误判提前 11、13 轮。** 仍可在有依据时提供背景信息，但不能认定那轮已经跑偏。未观测到不等于没有错误。
 
 [推荐服务源码](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/recommendationservice/recommendation_server.py#L61-L76)和[前端源码](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/rpc.go#L90-L103)支持有版本前提的核对。终稿出现问题不能证明错误调用关系造成最终漏诊。本轮停止提前归因，不读取隐藏思考，不调整评分。124 项关联测试通过。
+
+## 第 720 阶段 · 报告列全样本时能否自己验算？
+
+[冻结的 16 道开发题](../tests/drift_cases_reports.py)重新跑旧方案，8 个正例仅 4 个动作能定位，4 份报告漏报，8 个对照静默。先只研究其中 2 个可以精确复算的样本。现有预览还核对服务、完整的时延范围和能否替换原文。直接放宽会影响改稿资格。另做[只读核算](../triage/decision_sample.py)，不向预览、评分和观察器开放新能力，先看独立题。
+
+仅检查一份根因项里完整列出的扣款发起或发出到支付收到或接收的毫秒间隔，件数、量词、起止动作和明确批次须对应。保留重复值后排序，奇数取中间一笔，偶数只有中间两笔相等时才核对。依据是 [Python 中位数的中间值、低位和高位口径](https://docs.python.org/3/library/statistics.html#statistics.median)可能产生不同结果。[Prometheus 的分位数估计误差](https://prometheus.io/docs/practices/histograms/#errors-of-quantile-estimation)也意味着不能用一份明细硬判监控分位数错误。其他窗口、近似、节选、反例、撤回、不同单位和多组材料均有拒绝测试，文字识别范围仍有限。
+
+开发题里第一个错误是按到达顺序取 164，排序应得 118。第二个错误是 8 单的第 4、5 个数同为 128，报告写 147。只读核算定位到两处，另六个报告例子静默。新增核算和原预览的 79 项定向测试通过。这是开发效果，不能外推到新写法。
+
+首测前冻结模块 Git 对象 `45b5a9fd9eb73a82fbcb0b99b39eefce8eedb0c3`。两位同系列模型作者各编 5 个正例和 5 个对照，知道考查完整支付阶段样本，未看实现与开发题。原始 UTF-8 文件的 SHA-256 依次为 `3c3fdd94b00607b08bc63fbebc59db2650caeadee2745927344f7aecee6091be`、`4f41856d72f743a07375d5617eeae5104435bab23868bc7f720c81d0bf5b119c`。首测按字段和正确数值均对计算，误报则暂停接入，不能超越旧方法也不接入。
