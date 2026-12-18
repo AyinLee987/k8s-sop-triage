@@ -10,26 +10,36 @@ from triage import cart_request_review, dispatch_review, population_ranks, tool_
 from triage import visible_failures as vf
 
 
-def _sources(arrivals):
+def _distinct(arrivals):
+    """Resolve conflicting pages before deduplicating visible business completions."""
     pages, facts, conflicts = cart_request_review._read_pages(arrivals, fill_log_default=True)
     seen = set()
     for pos, page, _ in pages:
         keys = {kinds[vf._DONE]: key for key, kinds in page.items() if vf._DONE in kinds}
-        lines = []
         for obs in vf._observations(page, facts, conflicts):
-            if not 500 <= obs.status < 600:
-                continue
             key = keys[obs.completion_line]
             if key not in seen:
                 seen.add(key)
-                lines.append(obs.completion_line)
-        if lines:
-            yield {
-                "turn": pos["turn"],
-                "issued": pos["issued"],
-                "first_line": min(lines),
-                "distinct": len(lines),
-            }
+                yield pos, obs, facts[key, vf._DONE]
+
+
+def _add_reference(sources, pos, obs):
+    issued = pos["issued"]
+    ref = sources.setdefault(
+        issued,
+        {"turn": pos["turn"], "issued": issued, "first_line": obs.completion_line, "distinct": 0},
+    )
+    ref["distinct"] += 1
+    ref["first_line"] = min(ref["first_line"], obs.completion_line)
+
+
+def _sources(arrivals):
+    sources = {}
+    for pos, obs, _ in _distinct(arrivals):
+        if not 500 <= obs.status < 600:
+            continue
+        _add_reference(sources, pos, obs)
+    yield from sources.values()
 
 
 def _summary(history):

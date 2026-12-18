@@ -13,6 +13,7 @@ from triage import (
     dispatch_response,
     log_selection,
     monitor_log_scope,
+    monitor_population,
 )
 
 
@@ -48,6 +49,10 @@ class DecisionObserver(cart_stream._StreamGuard):
     def monitor_scope(self, history, *, compacted):
         """Optional current snapshot before completion. Replace the previous display even on None."""
         return self._completed(history, compacted, monitor_log_scope.review)
+
+    def population_scope(self, history, *, compacted):
+        """Check the current business request counts and duration ranks, including earlier replies."""
+        return self._completed(history, compacted, monitor_population.review)
 
     def paired_issues(self, history, *, compacted):
         """Show only the current batch. Never use this display to authorize a retry."""
