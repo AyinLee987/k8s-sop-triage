@@ -47,7 +47,7 @@ def _ref(pos):
     return {"turn": pos["turn"], "issued": pos["issued"]}
 
 
-def _witness(arrivals, start, params, measure):
+def _completions(arrivals, start, params):
     eligible = set()
     for pos, request, reply in arrivals:
         if pos["issued"] != start["issued"] and pos["turn"] <= start["turn"]:
@@ -61,7 +61,7 @@ def _witness(arrivals, start, params, measure):
         if page["state"] == "nonempty" and not page["multiple_containers"]:
             eligible.add(pos["issued"])
     if not eligible:
-        return None
+        return
     # Other verified pages can veto a conflicting request identity, but cannot
     # serve as witnesses for this chain. Do not join rows from different pages.
     pages, facts, conflicts = cart_request_review._read_pages(arrivals, fill_log_default=True)
@@ -69,9 +69,42 @@ def _witness(arrivals, start, params, measure):
         if pos["issued"] not in eligible:
             continue
         for obs in visible_failures._observations(page, facts, conflicts):
-            if obs.status == 500 or (measure == "http_5xx" and 500 <= obs.status < 600):
-                return {**_ref(pos), "completion_line": obs.completion_line}
+            if 500 <= obs.status < 600:
+                yield obs.status, {**_ref(pos), "completion_line": obs.completion_line}
+
+
+def _witness(arrivals, start, params, measure):
+    for status, ref in _completions(arrivals, start, params):
+        if status == 500 or measure == "http_5xx":
+            return ref
     return None
+
+
+def _completed_source(history, *, source):
+    """A single adopted call and only its newly completed batch, before a new choice."""
+    turn, _ = dispatch_review._inventory(history, complete=True)
+    arrivals = tool_coach._arrivals(history, latest_only=False)
+    ((start, request, reply),) = [entry for entry in arrivals if entry[0]["issued"] == source]
+    fn = request["function"]
+    params = query_review._object(fn["arguments"])
+    if start["turn"] != turn or fn["name"] != log_retry.TOOL or not log_arguments._scope(params):
+        return None
+    receipt = log_recheck._observation(request, reply, params)
+    witnesses = {}
+    if (
+        receipt["state"] == "nonempty"
+        and not receipt["multiple_containers"]
+        and log_arguments._scope(params) == "frontend"
+        and log_control._identified(params["namespace"], params["pod_name"], "frontend")
+    ):
+        # Earlier and concurrent requests can disqualify an identity. They
+        # cannot supply evidence on behalf of the corrected call.
+        for status, ref in _completions(arrivals, start, params):
+            witnesses.setdefault("http_5xx", ref)
+            if status == 500:
+                witnesses["http_500"] = dict(ref)
+                break
+    return {"version": 1, "source": source, "through_turn": turn, "receipt": receipt, "witnesses": witnesses}
 
 
 def review(messages, *, source):

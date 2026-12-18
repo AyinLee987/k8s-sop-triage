@@ -60,6 +60,20 @@ class LogCorrection(decision_observer.DecisionObserver):
         self.adopted = None
         self.evidence = None
         self._warned_turn = None
+        self._selected_log = None
+
+    def completed_log_evidence(self, history, *, compacted):
+        """Detached evidence for the edit just dispatched. Discard on the next turn.
+
+        A missing witness cannot establish absence, recovery or cause. Never
+        use this as permission to issue, suppress or retry a request.
+        """
+        if not self._selected_log or self._selected_log[0] != self.observed:
+            return None
+        source = self._selected_log[1]
+        return self._completed(
+            history, compacted, lambda prefix: log_claim._completed_source(prefix, source=source)
+        )
 
     def before_completion(self, history, *, compacted):
         """One detached advisory after the full batch, before the next model call.
@@ -123,6 +137,7 @@ class LogCorrection(decision_observer.DecisionObserver):
         length, _, cached = self._prefix
         self._prefix = length, cart_stream._digest([*history, wire]), cached
         self.position = position
+        self._selected_log = self.observed, issued
         self.adopted = {
             "turn": self.observed,
             "issued": issued,
