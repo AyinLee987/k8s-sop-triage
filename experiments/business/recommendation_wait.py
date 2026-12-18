@@ -16,12 +16,38 @@ from .catalog_path import _read_result
 
 _TEST = "TestRecommendationWait"
 _OVERLAYS = ("product_route_test.go", "recommendation_wait_test.go")
+_NUMBERS = (
+    "http_status",
+    "displayed",
+    "request_ms",
+    "marker_to_complete_ms",
+    "marker_to_list_reply_ms",
+    "list_reply_to_last_detail_ms",
+    "last_detail_to_complete_ms",
+)
+
+
+def _measurement(row) -> bool:
+    if type(row) is not dict or row.keys() != {"case", "detail_rpc_ms", *_NUMBERS}:
+        return False
+    calls = row["detail_rpc_ms"]
+    return (
+        type(row["case"]) is str
+        and type(calls) is list
+        and len(calls) == 5
+        and all(
+            type(n) is int and 0 <= n < 2**63
+            for n in (*calls, *(row[k] for k in _NUMBERS))
+        )
+    )
 
 
 def _check(rows: list[dict]) -> None:
     """Check the observational ambiguity across trials, independent of the injection plan."""
+    if type(rows) is not list or len(rows) != 4 or not all(map(_measurement, rows)):
+        raise ValueError("invalid recommendation measurements")
     cases = {r["case"]: r for r in rows}
-    if len(rows) != 4 or set(cases) != {
+    if set(cases) != {
         "control",
         "list_reply",
         "five_details",
@@ -46,7 +72,6 @@ def _check(rows: list[dict]) -> None:
         if (
             not 0 <= reply <= last <= end
             or last + r["last_detail_to_complete_ms"] != end
-            or len(calls) != 5
             or len(set(calls)) != 1
             or sum(calls) != last - reply
         ):

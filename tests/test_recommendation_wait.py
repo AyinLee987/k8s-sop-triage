@@ -52,6 +52,13 @@ def test_swapped_trial_labels_cannot_support_the_claim(rows):
     ("index", "changes"),
     [
         (0, {"request_ms": 750}),
+        (0, {"request_ms": False}),
+        (0, {"detail_rpc_ms": [False] * 5}),
+        (0, {"case": []}),
+        (0, {"detail_rpc_ms": (0,) * 5}),
+        (0, {"extra": "unverified"}),
+        (1, {"marker_to_list_reply_ms": 750.0}),
+        (2, {"detail_rpc_ms": [150.0] * 5}),
         (1, {"case": "five_details"}),
         (1, {"http_status": 500}),
         (1, {"displayed": 5}),
