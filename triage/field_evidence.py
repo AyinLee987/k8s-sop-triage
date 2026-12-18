@@ -209,6 +209,8 @@ def _address_coverage(params, data):
     _require(endpoint_retry._address_mode(shape) == "strings")
     filtered = endpoint_retry._selection(expr)
     if shape.wrapped and data["results"] == [[]] and filtered:
+        if data["total_items_processed"]:
+            endpoint_scope.projected(expr, data, shape, [])
         return _summary("slices", [])
     rows = endpoint_query._rows(shape, data, expr=expr)
     _require(filtered or len(rows) == data["total_items_processed"])

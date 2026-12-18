@@ -192,7 +192,8 @@ def _possible(values, path, wanted):
     return path[0] != "label" or ("labels",) not in values
 
 
-def _label_constraints(selector, values):
+def _label_constraints(selector):
+    fixed, excluded, present = {}, set(), set()
     # Split only at top-level commas. A value inside a set expression is
     # never the name of an independently required label. Skip unsupported
     # expressions without attempting to evaluate their predicates.
@@ -210,15 +211,53 @@ def _label_constraints(selector, values):
             if not m:
                 continue
             path = ("label", m[2])
-            if path not in values and ("labels",) not in values:
-                continue
-            actual = values.get(path)
             if m[3]:
-                jq._require(not m[1] and (actual == m[4]) == (m[3] != "!="))
+                jq._require(not m[1])
+                if m[3] == "!=":
+                    excluded.add((path, m[4]))
+                else:
+                    jq._require(fixed.setdefault(path, m[4]) == m[4])
+            elif m[1]:
+                jq._require(fixed.setdefault(path, None) is None)
             else:
-                # A projected empty string is a present value, not null.
-                jq._require((actual is not None) == (not m[1]))
+                present.add(path)
     jq._require(not depth)
+    # An empty value is present. A missing key satisfies != but cannot
+    # satisfy an equality, including equality to the empty string.
+    jq._require(not any(item in excluded for item in fixed.items()))
+    jq._require(not any(path in present and value is None for path, value in fixed.items()))
+    return fixed, excluded, present
+
+
+def _check_labels(values, rules):
+    fixed, excluded, present = rules
+    complete = ("labels",) in values
+    for path, expected in fixed.items():
+        if complete or path in values:
+            jq._require(values.get(path) == expected)
+    for path, unwanted in excluded:
+        jq._require(values.get(path) != unwanted)
+    for path in present:
+        if complete or path in values:
+            jq._require(values.get(path) is not None)
+
+
+def _selection(choices, rules, single, total, count):
+    """Constrain an OR by the API filter, without populating a projected field."""
+    fixed, excluded, _ = rules
+    labels = set()
+    for path, wanted in choices:
+        if path == ("name",):
+            implied = wanted in single
+        else:
+            if (path, wanted) in excluded or (path in fixed and fixed[path] != wanted):
+                continue
+            labels.add((path, wanted))
+            implied = path in fixed
+        if implied:
+            # All objects admitted by the API satisfy this disjunct.
+            jq._require(count == total)
+    return labels
 
 
 def projected(expr, data, shape, rows):
@@ -230,6 +269,8 @@ def projected(expr, data, shape, rows):
     # A projection may omit the identity entirely. The API filter and
     # the number of distinct names allowed by select() still constrain it.
     single, excluded = _fields(scope, data["total_items_processed"]) if fixed or has_name else (set(), set())
+    rules = _label_constraints(scope["label_selector"])
+    viable = _selection(choices, rules, single, data["total_items_processed"], len(rows))
     names = {v for path, v in choices if path == ("name",)} - excluded
     if single:
         names &= single
@@ -249,9 +290,7 @@ def projected(expr, data, shape, rows):
                 identity = (namespace, name)
                 jq._require(identity not in seen)
                 seen.add(identity)
-        if choices and not any(
-            _possible(values, path, wanted) for path, wanted in choices if path[0] == "label"
-        ):
+        if choices and not any(_possible(values, path, wanted) for path, wanted in viable):
             # Only a name can explain this row. Unknown label disjuncts
             # consume no name, and a name can recur in another namespace.
             if has_name:
@@ -265,4 +304,4 @@ def projected(expr, data, shape, rows):
             value = values[("label", pattern[0])]
             jq._require(isinstance(value, str))
             _alternatives(pattern[1], {value})
-        _label_constraints(scope["label_selector"], values)
+        _check_labels(values, rules)
