@@ -5,6 +5,7 @@ from __future__ import annotations
 from triage import (
     endpoint_query,
     endpoint_retry,
+    endpoint_scope,
     jq_fallback,
     query_review,
     table_columns,
@@ -16,6 +17,10 @@ ADVICE = {
         "可给整个默认值表达式加括号。若要区分 false、null 和缺失值，需先核实取值意图。"
     ),
     "address_index": "按 EndpointSlice 的地址类型，列表元素是字符串。若取到元素，继续读取 ip 属性会出错。请核对地址取值方式。",
+    "selector_conflict": (
+        "API 条件和表达式筛选不能同时命中同一切片。请核对服务标签、对象名和目标范围。"
+        "即使查询返回空列表，也不能据此认定服务没有后端。"
+    ),
     "literal_field_selector": "字段选择器收到的是字符串 null。请核对是否原本希望省略筛选，或应提供完整的字段条件。",
     "service_columns": "请核对 Service 的端口和选择器两列。路径被放进了数组下标，可能无法打印。",
     "service_label": "请核对 EndpointSlice 服务标签列的键名写法。标签键中的点需要转义。",
@@ -46,8 +51,15 @@ def risk(request, issued, turn):
         return "literal_field_selector"
     if kind == "jq":
         entry = endpoint_retry._request(request, issued, turn)
-        if entry and entry.shape and entry.shape.address_index:
-            return "address_index"
+        if entry and entry.shape:
+            if (
+                entry.selection
+                and (params["label_selector"] or params["field_selector"])
+                and endpoint_scope.pending_issue(params, entry.shape) == "selector_conflict"
+            ):
+                return "selector_conflict"
+            if entry.shape.address_index:
+                return "address_index"
         if jq_fallback.grouped(params["jq_expr"]) is not None:
             return "jq_fallback"
     elif params["kind"] in ("services", "endpointslices"):

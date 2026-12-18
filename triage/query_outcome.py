@@ -17,6 +17,7 @@ _CODE = {
     "jq_fallback": "jq_syntax",
     "address_index": "jq_index",
     "literal_field_selector": "selector",
+    "selector_conflict": None,
     "service_columns": "columns",
     "service_label": "columns",
 }
@@ -68,6 +69,18 @@ def assess(request, reply, client, *, issued, turn, reason):
             params = query_review.service_scope_params(params, data)
     category = query_review._classify(kind, params, data)
     if category in ("unknown", "other_stderr", "kind"):
+        return "unverified"
+    if reason == "selector_conflict":
+        # A vacuous selection needs no diagnostic. Even a successful empty
+        # reply doesn't prove why it is empty or that a Service has no backends.
+        entry = endpoint_retry._request(request, issued, turn)
+        if not entry or not entry.shape:
+            return "unverified"
+        rows = data["results"]
+        if category == "empty" or (
+            category == "nonempty" and entry.shape.wrapped and all(row == [] for row in rows)
+        ):
+            return "no_diagnostic"
         return "unverified"
     if reason == "jq_fallback":
         if category == "jq_syntax" and jq_fallback.confirmed(params["jq_expr"], data["stderr"]):

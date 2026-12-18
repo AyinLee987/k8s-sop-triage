@@ -203,6 +203,10 @@ def _assess(messages, turn, issued, batch, static_checks, address_states=False):
         if not reason:
             continue
         previous = existing.get(number)
+        if previous and reason == previous.summary["reason"] == "selector_conflict":
+            # Keep the original control coordinates when a retry is already under review.
+            _require(previous.params is None)
+            continue
         if previous and reason == "address_index":
             # An existing repair already handles this projection. Preserve richer
             # history-dependent advice and never promote a collision to a draft.
