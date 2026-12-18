@@ -4,6 +4,7 @@ import json
 from copy import deepcopy
 
 import pytest
+from test_decision_selectors import _error as _selector_error
 from test_endpoint_query import BAD_IP, IP, query
 from test_log_arguments import FIXED
 from test_log_end_time import _ERROR, _failure
@@ -18,6 +19,7 @@ from test_table_columns import (
     _service,
     _table,
 )
+from test_table_literals import table
 from test_tool_localization_query import _raw
 from test_trajectory_cost import result
 
@@ -214,3 +216,48 @@ def test_column_confirmation_cannot_survive_archive_substitution():
     result["data"] = result["data"].replace(_SERVICE_ERROR, _IMAGE_ERROR)
     with pytest.raises(ValueError):
         _audit(raw)
+
+
+def test_selector_drafts_share_dispatch_and_turn_but_not_a_diagnostic_with_columns():
+    both = _table("pods", _APP, field="null", error=_selector_error())
+    other = table(field="metadata.name", error=_selector_error("metadata.name"))
+    mixed = _raw([_time(), both], [other])
+    mixed["tool_calls"][0]["result"].update(error=_ERROR, data=None)
+    mixed["tool_calls"].reverse()
+    row = _audit(mixed)
+    assert row["selector_drafts"] == [
+        {"turn": 1, "issued": 2, "selector": "literal_null", "visible_from": 2},
+        {"turn": 2, "issued": 3, "selector": "missing_operator", "visible_from": 3},
+    ]
+    assert row["column_drafts"] == [{"turn": 1, "issued": 2, "columns": [1]}]
+    records = {"mixed": row, "columns_only": _audit(_raw([_service()]))}
+    report = scope.summarize(records)
+    assert report.pop("action_scope") == {
+        "selector_drafts": 2,
+        "selector_matched": 2,
+        "table_drafts": 3,
+        "table_matched": 3,
+        "action_turns": 3,
+        "action_runs": 2,
+        "action_overlap": {"original": 1, "client": 1, "body": 1, "all": 1},
+    }
+    baseline = deepcopy(records)
+    del baseline["mixed"]["selector_drafts"]
+    report["records"] = baseline
+    assert report == scope.summarize(baseline)
+
+
+@pytest.mark.parametrize("unrelated", [None, _selector_error("metadata.name")])
+def test_only_exact_selector_receipt_confirms_its_own_request(unrelated):
+    first = table(field="null", error=unrelated)
+    peer = table(field="null", error=_selector_error())
+    row = _audit(_raw([first, peer]))
+    assert row["selector_drafts"] == [
+        {"turn": 1, "issued": 1, "selector": "literal_null"},
+        {"turn": 1, "issued": 2, "selector": "literal_null", "visible_from": 2},
+    ]
+    report = scope.summarize({"example": row})
+    assert "column_scope" not in report
+    actions = report["action_scope"]
+    assert actions["table_drafts"] == 2 and actions["selector_matched"] == 1
+    assert actions["action_turns"] == 1 and actions["action_overlap"]["all"] == 0

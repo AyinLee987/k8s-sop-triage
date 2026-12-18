@@ -46,35 +46,40 @@ def _projection(text):
     return problems
 
 
-def _draft(req):
+def table_args(req):
     fn = req["function"]
     if fn["name"] != _TOOL or not tool_retry_context._plain(req, {}):
         return None
     sent = query_review._object(fn["arguments"])
     if not sent or not query_review._valid_query("table", {**_OPTIONAL, **sent}):
         return None
-    if problems := _projection(sent["columns"]):
+    return sent
+
+
+def _draft(req):
+    if (sent := table_args(req)) and (problems := _projection(sent["columns"])):
         return sent, problems
     return None
 
 
-def _first_diagnostic(req, reply, sent, first):
-    """The printer stops at the first invalid index. Ignore any unrelated diagnostic."""
+def diagnostic(req, reply, sent, category):
     if reply.get("name") != _TOOL or not tool_retry_context._plain(req, reply):
-        return False
+        return None
     state, text = turn_replay.visible_body(sent, reply, _TOOL)
     if state != "verified":
-        return False
+        return None
     data = query_review._object(text)
-    if (
-        query_review._classify("table", {**_OPTIONAL, **sent}, data) != "columns"
-        or data["header"] is not None
-    ):
-        return False
+    if query_review._classify("table", {**_OPTIONAL, **sent}, data) != category or data["header"] is not None:
+        return None
+    return data["stderr"]
+
+
+def _first_diagnostic(req, reply, sent, first):
+    """The printer stops at the first invalid index. Ignore any unrelated diagnostic."""
     expr = sent["columns"].split(",")[first - 1].split(":", 1)[1]
     part = expr.partition("[")[2].partition("]")[0]
     error = "error: invalid array index " + part
-    return data["stderr"] in (error, error + "\n", error + "\r\n")
+    return diagnostic(req, reply, sent, "columns") in (error, error + "\n", error + "\r\n")
 
 
 def checks(history, turn, drafts):

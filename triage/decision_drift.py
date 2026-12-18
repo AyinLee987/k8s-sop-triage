@@ -15,6 +15,7 @@ from triage import (
     decision_filters,
     decision_log_time,
     decision_review,
+    decision_selectors,
     decision_series,
     decision_status,
     decision_terminal,
@@ -136,7 +137,8 @@ def column_actions(record):
 
 def actions(record):
     """Use on either a single step or an investigation. Preserve all ties."""
-    found = issues_with_time(record) + column_actions(record)
+    tables = decision_selectors.combine(column_actions(record), record.get("selector_checks", ()))
+    found = issues_with_time(record) + tables
     return sorted(found, key=lambda e: (e["turn"], e["issued"] or 0))
 
 
@@ -183,6 +185,8 @@ def _classify(prefix, note):
     drafts = [(issued[c["id"]], c) for c in calls] if calls else []
     if columns := list(decision_columns.checks(prefix[:-1], turn, drafts)):
         step["column_checks"] = columns
+    if selectors := list(decision_selectors.checks(prefix[:-1], turn, drafts)):
+        step["selector_checks"] = selectors
     if times := list(decision_log_time.checks(prefix[:-1], turn, drafts)):
         step["time_checks"] = times
     if updates := decision_filters.latest(prefix[:-1], turn):
@@ -258,7 +262,7 @@ def locate(messages, *, compacted):
         _prefix(messages, compacted)
         events, errors, gaps, syntax = [], [], [], []
         port_checks, time_checks, column_checks = [], [], []
-        first_action = []
+        first_action, selector_checks = [], []
         first_issue, first_with_time = [], []
         turns = {}
         preview = None
@@ -271,6 +275,7 @@ def locate(messages, *, compacted):
             _require(note["state"] in ("tools", "answer") and note["turn"] == turn)
             step = _classify(messages[: index + 1], note)
             column_checks.extend(step.get("column_checks", ()))
+            selector_checks.extend(step.get("selector_checks", ()))
             if not first_action:
                 first_action = actions(step)
             port_checks.extend(step.get("port_checks", ()))
@@ -324,7 +329,9 @@ def locate(messages, *, compacted):
             **({"filter_checks": filters} if filters else {}),
             **({"status_pages": status_pages} if status_pages else {}),
             **({"port_checks": port_checks} if port_checks else {}),
-            **({"column_checks": column_checks, "first_action": first_action} if column_checks else {}),
+            **({"column_checks": column_checks} if column_checks else {}),
+            **({"selector_checks": selector_checks} if selector_checks else {}),
+            **({"first_action": first_action} if column_checks or selector_checks else {}),
             **({"time_checks": time_checks, "first_with_time": first_with_time} if time_checks else {}),
             "turns": turn,
             "calls": len(turns),

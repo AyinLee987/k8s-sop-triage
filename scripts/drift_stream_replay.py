@@ -60,11 +60,15 @@ def check(steps, expected):
     for page in expected.get("status_pages", ()):
         require(type(page.get("visible_from")) is int and 1 <= page["visible_from"] <= len(steps))
     require(bool(expected.get("time_checks")) == bool(expected.get("first_with_time")))
-    require(bool(expected.get("column_checks")) == bool(expected.get("first_action")))
+    require(
+        bool(expected.get("column_checks") or expected.get("selector_checks"))
+        == bool(expected.get("first_action"))
+    )
     for p in (
         *expected.get("port_checks", ()),
         *expected.get("time_checks", ()),
         *expected.get("column_checks", ()),
+        *expected.get("selector_checks", ()),
     ):
         require(type(p.get("turn")) is int and 1 <= p["turn"] <= len(steps))
         if p["stage"] == "reply":
@@ -77,8 +81,17 @@ def check(steps, expected):
         prior = expected.get("first_with_time", expected["first_issue"])
         if not prior:
             updates["column_only"] += 1
-        elif expected["first_action"][0]["turn"] < prior[0]["turn"]:
+        elif decision_drift.column_actions(expected)[0]["turn"] < prior[0]["turn"]:
             updates["column_earlier"] += 1
+    if expected.get("selector_checks"):
+        updates["selector_runs"] += 1
+        prior = expected.get("first_with_time", expected["first_issue"]) + decision_drift.column_actions(
+            expected
+        )
+        if not prior:
+            updates["selector_only"] += 1
+        elif expected["first_action"][0]["turn"] < min(e["turn"] for e in prior):
+            updates["selector_earlier"] += 1
     if expected.get("time_checks"):
         updates["time_runs"] += 1
         if not expected["first_issue"]:
@@ -95,6 +108,12 @@ def check(steps, expected):
         require(holmes_io._same_json(current.get("port_checks", []), port_rows))
         for row in port_rows:
             updates["port_" + row.get("state", "draft")] += 1
+        selectors = [
+            p for p in expected.get("selector_checks", ()) if p.get("visible_from", p["turn"]) == turn
+        ]
+        require(holmes_io._same_json(current.get("selector_checks", []), selectors))
+        for entry in selectors:
+            updates["selector_" + entry["stage"]] += 1
         columns = [p for p in expected.get("column_checks", ()) if p.get("visible_from", p["turn"]) == turn]
         require(holmes_io._same_json(current.get("column_checks", []), columns))
         if "first_action" in expected or "seen_action" in current:

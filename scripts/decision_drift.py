@@ -55,7 +55,7 @@ def _visible_checks(report, turn):
 def _check_steps(messages, report):
     """Independently truncate the timeline and retain ties including source coordinates."""
     seen, gaps, syntax, status_pages = [], [], [], []
-    port_checks, time_checks, column_checks = [], [], []
+    port_checks, time_checks, column_checks, selector_checks = [], [], [], []
     for i, msg in enumerate(messages):
         if msg["role"] == "assistant":
             step = decision_drift.pending(messages[: i + 1], compacted=False)
@@ -70,6 +70,9 @@ def _check_steps(messages, report):
             for page in step.get("status_pages", []):
                 _require(holmes_io._same_json(page["visible_from"], step["turn"]))
                 status_pages.append(page)
+            for check in step.get("selector_checks", ()):
+                _require(holmes_io._same_json(check.get("visible_from", check["turn"]), step["turn"]))
+                selector_checks.append(check)
             for check in step.get("column_checks", ()):
                 _require(holmes_io._same_json(check.get("visible_from", check["turn"]), step["turn"]))
                 column_checks.append(check)
@@ -100,8 +103,19 @@ def _check_steps(messages, report):
     else:
         _require("first_with_time" not in report)
     _require(holmes_io._same_json(column_checks, report.get("column_checks", [])))
-    if column_checks:
-        added = [{k: v for k, v in r.items() if k != "stage"} for r in column_checks if r["stage"] == "draft"]
+    _require(holmes_io._same_json(selector_checks, report.get("selector_checks", [])))
+    if column_checks or selector_checks:
+        by_call = {}
+        for check in column_checks + selector_checks:
+            if check["stage"] != "draft":
+                continue
+            key = check["turn"], check["issued"]
+            if key in by_call:
+                _require("problems" in by_call[key] and "selector" in check)
+                by_call[key]["selector"] = check["selector"]
+            else:
+                by_call[key] = {k: v for k, v in check.items() if k != "stage"}
+        added = list(by_call.values())
         _require(added)
         order = sorted(
             combined + decision_log_time.actions(time_checks) + added,
@@ -180,7 +194,37 @@ def _column_summary(runs):
             "additional_runs": gains["additional"],
             "earlier_runs": gains["earlier"],
             "tied_runs": gains["tied"],
-            "with_issue_including_columns": sum(bool(decision_drift.earliest(r)) for r in runs),
+            "with_issue_including_columns": sum(
+                bool(r.get("column_checks") or r.get("first_with_time") or r["first_issue"]) for r in runs
+            ),
+        }
+    }
+
+
+def _action_summary(runs):
+    selected = [r for r in runs if r.get("selector_checks")]
+    if not selected:
+        return {}
+    counts = Counter()
+    for row in selected:
+        previous = row.get("first_with_time", row["first_issue"]) + decision_drift.column_actions(row)
+        drafts = [e for e in row["selector_checks"] if e["stage"] == "draft"]
+        counts["selector_drafts"] += len(drafts)
+        counts["matching_diagnostics"] += len(row["selector_checks"]) - len(drafts)
+        if not previous:
+            counts["additional_runs"] += 1
+        elif drafts[0]["turn"] < min(e["turn"] for e in previous):
+            counts["earlier_runs"] += 1
+    locations = [decision_drift.actions(r) for r in runs]
+    return {
+        "action_scope": {
+            "runs": sum(bool(items) for items in locations),
+            "turns": sum(len({d["turn"] for d in items}) for items in locations),
+            "actions": sum(map(len, locations)),
+            **{
+                k: counts[k]
+                for k in ("selector_drafts", "matching_diagnostics", "additional_runs", "earlier_runs")
+            },
         }
     }
 
@@ -243,6 +287,7 @@ def collect(args):
         "checked_prefixes": args.verify,
         **_time_summary(runs),
         **_column_summary(runs),
+        **_action_summary(runs),
         **({"through_turn": through} if through is not None else {}),
         **({"archive_comparison": drift_positions.attach(runs, fingerprints)} if mapped else {}),
         "summary": summary,
@@ -273,6 +318,12 @@ def _describe(e, arrivals):
         step += f"提交 {e['field']}"
     else:
         step += f" 发出 #{e['issued']}"
+    if "selector" in e:
+        field = '"null"' if e["selector"] == "literal_null" else "metadata.name"
+        note = f"field_selector 单独写了 {field}，缺少比较运算符。请核对字段和值，保留其他筛选。"
+        if e["kind"] == "invalid_field_selector":
+            return step + "。" + note
+        step += "。" + note + "另查表格列"
     if e["kind"] == "invalid_column_path":
         reasons = {
             "wrapped_path": "把字段路径放进了数组下标",
@@ -418,7 +469,21 @@ def _status_note(page):
 def render(result):
     n = result["summary"]
     lines = ["# 哪一步值得复查？", ""]
-    if columns := result.get("column_scope"):
+    if extended := result.get("action_scope"):
+        lines.append(
+            f"{n['runs']} 份记录，{n['turns']} 轮决策。计入字段选择器后，"
+            f"{extended['runs']} 份能定位到具体动作，落在 {extended['turns']} 个决策轮。"
+        )
+        lines.append(
+            f"{extended['selector_drafts']} 次字段选择器缺少运算符，"
+            f"已看到 {extended['matching_diagnostics']} 次匹配的报错。"
+        )
+        if n["runs"] > 1:
+            lines.append(
+                f"与只查到表格列语法的版本相比，新增 {extended['additional_runs']} 份，"
+                f"另有 {extended['earlier_runs']} 份能提前定位。"
+            )
+    elif columns := result.get("column_scope"):
         lines.append(
             f"{n['runs']} 份记录，{n['turns']} 轮决策。计入表格列语法后，"
             f"{columns['with_issue_including_columns']} 份能定位到具体动作。"
@@ -475,6 +540,11 @@ def render(result):
         for event in decision_drift.actions(row):
             when = "首次" if event in earliest else "后续"
             lines.append(f"- **{when}**　" + _describe(event, arrivals))
+        for check in row.get("selector_checks", ()):
+            if check["stage"] == "reply":
+                lines.append(
+                    f"- 第 {check['visible_from']} 轮看到 #{check['issued']} 返回的报错指向 field_selector。"
+                )
         for check in row.get("column_checks", ()):
             if check["stage"] == "reply":
                 lines.append(
@@ -497,14 +567,19 @@ def render(result):
                 f"- 第 {gap['turn']} 轮 #{gap['issued']} 相比 {_calls(gap['prior'])} 少查了字段。"
                 "可能在分步核查，仅提示检查是否补齐。"
             )
-        linked_columns = {c["issued"] for c in row.get("column_checks", ()) if c["stage"] == "reply"}
+        linked_table = {
+            c["issued"]
+            for key in ("selector_checks", "column_checks")
+            for c in row.get(key, ())
+            if c["stage"] == "reply"
+        }
         for error in row["errors"]:
             if proof := error.get("followup"):
                 lines.append(
                     f"- #{error['issued']} 的错误在第 {error['visible_from']} 轮可见。"
                     f"第 {proof['visible_from']} 轮从 {_calls(proof['issued'])} {_observed(proof)}"
                 )
-            elif error["issued"] not in port_replies and error["issued"] not in linked_columns:
+            elif error["issued"] not in port_replies and error["issued"] not in linked_table:
                 lines.append(
                     f"- 第 {error['visible_from']} 轮看到 #{error['issued']} 报错"
                     f"（第 {error['turn']} 轮发出，{_ERROR_NAMES[error['kind']]}），补证状态未知。"

@@ -6,13 +6,7 @@ Never remove a selector or issue a query. Match later diagnostics separately.
 
 from __future__ import annotations
 
-from triage import (
-    decision_columns,
-    query_review,
-    tool_coach,
-    tool_retry_context,
-    turn_replay,
-)
+from triage import decision_columns, tool_coach
 
 # The pinned template translates "None" to an empty value. Do not infer a
 # rejection for any other token based solely on the absence of an operator.
@@ -25,26 +19,12 @@ _RESOURCES = {
 
 
 def _draft(req):
-    fn = req["function"]
-    if fn["name"] != decision_columns._TOOL or not tool_retry_context._plain(req, {}):
-        return None
-    sent = query_review._object(fn["arguments"])
-    if not sent or not query_review._valid_query("table", {**decision_columns._OPTIONAL, **sent}):
-        return None
-    return sent if sent.get("field_selector") in _FORMS else None
+    sent = decision_columns.table_args(req)
+    return sent if sent and sent.get("field_selector") in _FORMS else None
 
 
 def _matches(req, reply, sent):
-    name = decision_columns._TOOL
-    if reply.get("name") != name or not tool_retry_context._plain(req, reply):
-        return False
-    state, text = turn_replay.visible_body(sent, reply, name)
-    if state != "verified":
-        return False
-    data = query_review._object(text)
     params = {**decision_columns._OPTIONAL, **sent}
-    if query_review._classify("table", params, data) != "selector" or data["header"] is not None:
-        return False
     resource = _RESOURCES.get(params["kind"])
     label = params["label_selector"] or ""
     if not resource or label not in ("", "null"):
@@ -55,7 +35,7 @@ def _matches(req, reply, sent):
         f'that match label selector "{label}", field selector "{field}": '
         f"invalid selector: '{field}'; can't understand '{field}'"
     )
-    return data["stderr"] in (error, error + "\n", error + "\r\n")
+    return decision_columns.diagnostic(req, reply, sent, "selector") in (error, error + "\n", error + "\r\n")
 
 
 def checks(history, turn, drafts):
