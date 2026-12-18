@@ -40,6 +40,20 @@ class Evidence:
 
 
 @dataclass(frozen=True)
+class Comparison:
+    """Can this recovery report a comparison from its own configuration batch?
+
+    matches is only about selector, port mapping and observed ready members.
+    Even a fresh pair does not establish an atomic snapshot or service health.
+    """
+
+    basis: str
+    service_calls: tuple[int, ...] = ()
+    slice_calls: tuple[int, ...] = ()
+    matches: bool | None = None
+
+
+@dataclass(frozen=True)
 class Result:
     state: str
     offered: int = 0
@@ -47,6 +61,51 @@ class Result:
     service: str | None = None
     check: service_assist.Check | None = None
     evidence: tuple[Evidence, ...] = ()
+
+    @property
+    def comparison(self) -> Comparison:
+        """Separate historical observations from a fresh, two-sided comparison."""
+        if not self.check or not self.check.summary or not self.evidence:
+            return Comparison("unavailable")
+        summary = self.check.summary
+        services, slices = (summary["evidence"][side] for side in ("service", "slice"))
+        calls, endpoints = (tuple(r["issued"] for r in rows) for rows in (services, slices))
+        if not calls or not endpoints:
+            return Comparison("incomplete", calls, endpoints)
+        last = max(w.lookup_call for w in self.evidence)
+        if max(*calls, *endpoints) <= last:
+            return Comparison("prior", calls, endpoints)
+        if (
+            len(calls) != 1
+            or len(endpoints) != 1
+            or min(*calls, *endpoints) <= last
+            or services[0]["turn"] != slices[0]["turn"]
+        ):
+            return Comparison("mixed", calls, endpoints)
+        if (
+            self.check.state != "checked"
+            or self.check.offered != 2
+            or summary["slice_basis"] != endpoints[0]
+            or summary["unverified"]
+            or summary["pending"]
+            or summary["need"] == "conflict"
+        ):
+            return Comparison("review", calls, endpoints)
+        match = None
+        if (
+            summary["selector"] == "different"
+            or summary["mapping"] == "different"
+            or summary["need"] == "review_difference"
+        ):
+            match = False
+        elif (
+            summary["selector"] == "matches"
+            and summary["mapping"] == "verified"
+            and summary["need"] == "matched"
+            and summary["target_ready"]
+        ):
+            match = True
+        return Comparison("same_batch", calls, endpoints, match)
 
 
 def _log_batch(before, used, draft):
