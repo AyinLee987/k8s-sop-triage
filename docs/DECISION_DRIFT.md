@@ -1224,3 +1224,18 @@ python -B -I -S scripts/decision_drift.py --run FL02-r2 --through-turn 21 --veri
 | 原有草稿定位器 | 4 / 4 | 0 / 4 |
 
 两边都找到未加引号的排除词、路径写错的两列、时间参数中的字符串空值和缺少比较符的字段选择器。第 2 批两个问题均被保留。程序另对同一组草稿的 64 个有序组合重排或重复，检查每条问题是否仍落到正确请求。[回归测试](../tests/test_drift_batch_review.py)不重复调用模型。对照只考已知问题，不能估计新题准确率，也没证明原作者会主动修正。
+
+## 第 801 阶段 · 扩大查询什么时候反而少看了日志？
+
+沿用 799 的 12 条初稿、原作者修订和每条 5 行目标。不再放分散的窗口外记录，改为在每个目标终点之后 1 毫秒加入一批不同的匹配行。用[固定过滤函数](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L754-L778)验证每一行的身份和次序。这里只测工具组页的 50 行上限，独立于 [kubectl logs 的 tail](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/#options) 和模型截断。
+
+| 每笔增加的晚到行 | 固定版原稿保留目标行 | 作者扩窗后保留目标行 | 毫秒版原稿保留目标行 |
+|---:|---:|---:|---:|
+| 0 | 39 / 60 | 60 / 60 | 60 / 60 |
+| 45 | 39 / 60 | 60 / 60 | 60 / 60 |
+| 46 | 39 / 60 | 54 / 60 | 60 / 60 |
+| 50 | 39 / 60 | 30 / 60 | 60 / 60 |
+
+原稿有 21 行过不了时间筛选。扩窗后，6 条改过的查询能通过时间筛选，但只保留最新 50 行。多出第 46 行时，每条丢掉最早一行。多出 50 行时，6 张满页全是目标外的行，事后裁剪也找不回来。**不要把自动扩大时间范围作为默认修正。** 这是人工压力对照，不知道原集群是否出现相同的密度。
+
+[脚本](../scripts/drift_clock_pressure.py)和[边界用例](../tests/test_drift_clock_pressure.py)按身份区分时间过滤与后续挤出。用项目 Python 运行 `python -B -m scripts.drift_clock_pressure --source $HolmesSource`。144 次本地过滤的行序和计数都与预测一致。
