@@ -7,6 +7,7 @@ Every call is charged to the budget, time-bounded, de-duplicated and traced.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from contextlib import contextmanager
@@ -317,13 +318,15 @@ class ReadOnlyTools:
                           lambda t: self._configmap(name, ns, t))
 
     def dispatch(self, name: str, args: dict) -> dict:
-        allowed = {spec["function"]["name"] for spec in TOOL_SPECS}
-        if name not in allowed:
-            return {"error": "unknown_tool", "message": f"no tool named {name}"}
-        try:
-            return getattr(self, name)(**(args or {}))
-        except TypeError as exc:
-            return {"error": "bad_arguments", "message": str(exc)[:200]}
+        spec = _REQUESTS.get(name) if isinstance(name, str) else None
+        if spec is None:
+            return {"error": "unknown_tool", "message": "Choose a tool from the declared list"}
+        if issue := _argument_issue(spec, args):
+            # Never save arbitrary argument text or forward it to a subprocess.
+            # A rejected intent spends model budget, but is not a tool read.
+            self.trace.add(type="tool_rejected", name=name, reason="bad_arguments", field=issue[0])
+            return {"error": "bad_arguments", "message": issue[1]}
+        return getattr(self, name)(**args)
 
     # Internals ---------------------------------------------------------------
     def _call(self, name: str, args: dict, fn) -> dict:
@@ -480,6 +483,33 @@ TOOL_SPECS = [
     _fn("get_service", "查看 Service 的 selector、端口和当前就绪的 endpoints。", {"name": {"type": "string"}, **_NS}, ["name"]),
     _fn("get_configmap", "查看 ConfigMap 的内容。app-config 可提供字段管理时间，不能据此确认某键的实改时间或进程加载值。看不到 Secret。", {"name": {"type": "string"}, **_NS}, ["name"]),
 ]
+
+_REQUESTS = {s["function"]["name"]: s["function"]["parameters"] for s in TOOL_SPECS}
+
+
+def _argument_issue(spec, args):
+    fields = spec["properties"]
+    if not isinstance(args, dict) or args.keys() - fields.keys():
+        return "arguments", "Use a JSON object containing only declared arguments"
+    for key in spec["required"]:
+        if key not in args:
+            return key, f"Missing required argument {key}"
+    for key, definition in fields.items():
+        if key not in args:
+            continue
+        value = args[key]
+        kind = definition["type"]
+        if type(value) is not {"integer": int, "string": str, "boolean": bool}[kind]:
+            return key, f"{key} must be a JSON {kind}"
+        if "enum" in definition:
+            if value.lower() not in definition["enum"]:
+                return key, f"{key} must be one of {', '.join(definition['enum'])}"
+        elif kind == "string" and (
+            len(value) > 253 or not re.fullmatch(r"[a-z0-9][a-z0-9.-]*", value)
+        ):
+            return key, f"{key} must be a nonempty resource name or prefix"
+    return None
+
 
 __all__ = [
     "TOOL_SPECS",
