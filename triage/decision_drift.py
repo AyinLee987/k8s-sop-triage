@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 
 from triage import (
+    decision_endpoints,
     decision_filters,
     decision_review,
     decision_series,
@@ -23,9 +24,7 @@ from triage import (
     log_envelope,
     log_filter_guard,
     log_stages,
-    query_arguments,
     query_review,
-    tool_coach,
 )
 
 _require = dispatch_review._require
@@ -73,34 +72,22 @@ def _impossible_log(fn):
     )
 
 
-def _repeated(prefix, turn, issued):
-    """Compare against the latest batch, including any unverified same-scope peers."""
-    prior = []
-    for pos, req, reply in tool_coach._arrivals(prefix, latest_only=False):
-        action = endpoint_retry._request(req, pos["issued"], pos["turn"])
-        if not action:
-            continue
-        # Unverified evidence cannot support a repeat. Keep its timestamp so
-        # it cannot expose an older error or silently break a parallel tie.
-        obs = {"visible_from": pos["visible_from"]}
-        if query_arguments._plain(req, reply):
-            data = endpoint_retry._observation(action, reply, pos["visible_from"])
-            if not data.get("inconsistent"):
-                obs = data
-        prior.append((action, obs))
-
+def _endpoint_checks(prefix, turn, issued, prior, port_checks):
     for req in prefix[-1]["tool_calls"]:
         n = issued[req["id"]]
         action = endpoint_retry._request(req, n, turn)
         if not action or not _namespace(action.params.get("namespace")):
             continue
         row = endpoint_retry._decision(action, prior)
+        sources = decision_endpoints.controls(action, row, prior)
+        if draft := decision_endpoints.draft(action, sources):
+            port_checks.append(draft)
         controls = row["controls"]
         if (
             row["risks"] == ["address_index"]
-            and controls
+            and sources
             and set(controls).issubset(row["previous_errors"])
-            and not endpoint_scope.pending_issue(action.params, action.shape)
+            and not endpoint_scope.pending_issue(action.params, action.shape, require_known=True)
         ):
             yield _location(turn, n, "repeated_address_access", controls)
 
@@ -131,7 +118,11 @@ def _classify(prefix, note):
     turn = note["turn"]
     pending = prefix[-1]
     events, gaps, syntax = [], [], []
-    if calls := pending.get("tool_calls"):
+    calls = pending.get("tool_calls")
+    has_query = any(c["function"]["name"] == endpoint_retry._TOOL for c in calls or ())
+    prior = decision_endpoints.observations(prefix[:-1], latest_only=not has_query)
+    port_checks = list(decision_endpoints.receipts(prior, turn))
+    if calls:
         _, issued = dispatch_review._inventory(prefix)
         sources = {
             item["issued"]: item["prior"]
@@ -145,8 +136,8 @@ def _classify(prefix, note):
                 syntax.append(bad)
             elif fn["name"] == "fetch_pod_logs" and _impossible_log(fn):
                 events.append(_location(turn, n, "empty_by_construction", sources.get(n, [])))
-        if any(c["function"]["name"] == endpoint_retry._TOOL for c in calls):
-            events.extend(_repeated(prefix, turn, issued))
+        if has_query:
+            events.extend(_endpoint_checks(prefix, turn, issued, prior, port_checks))
     for item in note["notices"]:
         category, reason = item["category"], item["reason"]
         number, prior = item["issued"], item["prior"]
@@ -155,6 +146,8 @@ def _classify(prefix, note):
 
     events.sort(key=lambda event: event["issued"])
     step = {"turn": turn, "events": events, "gaps": gaps, "syntax": syntax}
+    if port_checks:
+        step["port_checks"] = port_checks
     if updates := decision_filters.latest(prefix[:-1], turn):
         step["filter_updates"] = updates
     if pages := decision_status.collect(prefix[:-1]):
@@ -227,6 +220,7 @@ def locate(messages, *, compacted):
     try:
         _prefix(messages, compacted)
         events, errors, gaps, syntax = [], [], [], []
+        port_checks = []
         first_issue = []
         turns = {}
         preview = None
@@ -238,6 +232,7 @@ def locate(messages, *, compacted):
             note = decision_review.review(messages[: index + 1])
             _require(note["state"] in ("tools", "answer") and note["turn"] == turn)
             step = _classify(messages[: index + 1], note)
+            port_checks.extend(step.get("port_checks", ()))
             events.extend(step["events"])
             syntax.extend(step["syntax"])
             if not first_issue:
@@ -284,6 +279,7 @@ def locate(messages, *, compacted):
             "version": 1,
             **({"filter_checks": filters} if filters else {}),
             **({"status_pages": status_pages} if status_pages else {}),
+            **({"port_checks": port_checks} if port_checks else {}),
             "turns": turn,
             "calls": len(turns),
             "last": note["state"],

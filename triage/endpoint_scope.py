@@ -220,7 +220,7 @@ def _possible(values, path, wanted):
     return path[0] != "label" or ("labels",) not in values
 
 
-def _label_constraints(selector):
+def _label_constraints(selector, *, require_known=False):
     fixed, excluded, present = {}, set(), set()
     # Split only at top-level commas. A value inside a set expression is
     # never the name of an independently required label. Skip unsupported
@@ -237,6 +237,8 @@ def _label_constraints(selector):
             start = pos + 1
             m = re.fullmatch(r"(!?)([A-Za-z0-9./_-]+)(?:\s*(==|!=|=)\s*([A-Za-z0-9._-]*))?", term)
             if not m:
+                if require_known and selector:
+                    return None
                 continue
             path = ("label", m[2])
             if m[3]:
@@ -288,7 +290,7 @@ def _selection(choices, rules, single, total, count):
     return labels
 
 
-def pending_issue(params, shape):
+def pending_issue(params, shape, *, require_known=False):
     """Could *one* slice survive both filters? Never infer that any slice exists."""
     try:
         _, choices, pattern = _metadata_paths(params["jq_expr"], shape)
@@ -298,7 +300,9 @@ def pending_issue(params, shape):
     except ValueError:
         return "selector_unverified"
     try:
-        rules = _label_constraints(params.get("label_selector"))
+        rules = _label_constraints(params.get("label_selector"), require_known=require_known)
+        if rules is None:
+            return "selector_unverified"
         # A single matching object is a necessary condition for an address
         # property error. No count, label or identity enters the evidence.
         if pattern:

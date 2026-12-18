@@ -49,6 +49,7 @@ def _visible_checks(report, turn):
 def _check_steps(messages, report):
     """Independently truncate the timeline and retain ties including source coordinates."""
     seen, gaps, syntax, status_pages = [], [], [], []
+    port_checks = []
     for i, msg in enumerate(messages):
         if msg["role"] == "assistant":
             step = decision_drift.pending(messages[: i + 1], compacted=False)
@@ -63,6 +64,9 @@ def _check_steps(messages, report):
             for page in step.get("status_pages", []):
                 _require(holmes_io._same_json(page["visible_from"], step["turn"]))
                 status_pages.append(page)
+            for record in step.get("port_checks", []):
+                _require(holmes_io._same_json(record.get("visible_from", record["turn"]), step["turn"]))
+                port_checks.append(record)
             seen.extend(step["events"])
             gaps.extend(step["gaps"])
             syntax.extend(step["syntax"])
@@ -74,6 +78,7 @@ def _check_steps(messages, report):
     for key, rows in (("first_issue", combined), ("first", seen)):
         earliest = [e for e in rows if e["turn"] == rows[0]["turn"]]
         _require(holmes_io._same_json(earliest, report[key]))
+    _require(holmes_io._same_json(port_checks, report.get("port_checks", [])))
     _require(holmes_io._same_json(status_pages, report.get("status_pages", [])))
     _require(holmes_io._same_json(observed, report.get("filter_checks", [])))
     drift_receipts.check(messages, report)
@@ -224,6 +229,24 @@ def _filter_note(check):
     return "".join(notes)
 
 
+def _port_note(record):
+    number = record["issued"]
+    if record["stage"] == "draft":
+        text = f"第 {record['turn']} 轮准备发出 #{number}，在单个端点内遍历端口。应从所属切片读端口。"
+        if prior := record.get("prior"):
+            if record["prior_state"] == "ambiguous":
+                text += f"{_calls(prior)} 的空值报错位置未明，不能认定重犯。"
+            else:
+                text += f"{_calls(prior)} 已在同范围的这一取值处报错。"
+        return text
+    text = f"第 {record['visible_from']} 轮看到 #{number} 的报错。"
+    if record["state"] == "located":
+        return text + "在该工具的列表输入约定下，只有端点内的端口遍历能触发这条空值错误。"
+    labels = {"addresses": "地址列表", "endpoints": "端点列表", "nested_ports": "端点内的端口列表"}
+    choices = "、".join(labels[key] for key in record["possible_sources"])
+    return text + f"{choices}均可能触发，无法确定具体位置。"
+
+
 def _status_note(page):
     names = {
         "timestamp": "时间戳",
@@ -271,6 +294,8 @@ def render(result):
             lines.append(f"- **{when}**　" + _describe(event))
         for check in row.get("filter_checks", ()):
             lines.append("- **后查**　" + _filter_note(check))
+        for record in row.get("port_checks", ()):
+            lines.append("- **端口核查**　" + _port_note(record))
         for page in row.get("status_pages", ()):
             lines.append("- **日志命中**　" + _status_note(page))
         for gap in row["gaps"]:
