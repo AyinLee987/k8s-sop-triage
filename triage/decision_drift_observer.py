@@ -1,0 +1,57 @@
+"""Opt-in drift checks at the existing Holmes choice boundary. No I/O or dispatch."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+
+from triage import cart_stream, decision_drift, decision_observer, dispatch_response
+
+
+class DriftObserver(decision_observer.DecisionObserver):
+    """Use one instance per fresh investigation and read current and first after choose.
+
+    A new inspection hides both displays until the merged choice is verified.
+    An invalid boundary ends observation, leaving the original response untouched.
+    """
+
+    def __init__(self, messages, **options):
+        super().__init__(messages, **options)
+        self.current = None
+        self._first = []
+
+    @property
+    def first(self):
+        """Return all tied events from the first affected turn, isolated from consumers."""
+        return deepcopy(self._first) if self.current is not None else []
+
+    def inspect_choices(self, response):
+        self.current = None
+        super().inspect_choices(response)
+        if not self.active:
+            self._first = []
+
+    def choose(self, history, message, *, compacted, tools):
+        self.current = None
+        expected = self._expected
+        selected = super().choose(history, message, compacted=compacted, tools=tools)
+        if self.latest is None:
+            self._first = []
+            return selected
+        try:
+            # Reuse the review only for the exact inspected, folded message.
+            wire = dispatch_response._snapshot(message)[0]
+            if selected is not message or cart_stream._digest([wire]) != expected:
+                raise ValueError("changed choice")
+            prefix = [*history, wire]
+            decision_drift._prefix(prefix, compacted)
+            if self.latest["state"] not in ("tools", "answer"):
+                raise ValueError("invalid review")
+            step = decision_drift._classify(prefix, self.latest)
+            if not self._first and step["events"]:
+                self._first = deepcopy(step["events"])
+            self.current = step
+        except Exception:  # noqa: BLE001 - never interrupt delivery or retain a partial finding
+            self.active = False
+            self.latest = None
+            self._first = []
+        return selected

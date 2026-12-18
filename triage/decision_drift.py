@@ -1,0 +1,217 @@
+"""Locate a demonstrable local contradiction in a pending Holmes decision.
+
+A tool exception is an observation, not a verdict. Coordinates are one-based
+assistant turns and issue numbers (never archive positions). No score, future
+reply, model text or inferred intent is needed to select an action.
+"""
+
+from __future__ import annotations
+
+from triage import (
+    decision_review,
+    decision_series,
+    dispatch_review,
+    endpoint_retry,
+    endpoint_scope,
+    holmes_io,
+)
+
+_require = dispatch_review._require
+
+# These are checks on the actual proposed action. A malformed filter which
+# *would* conflict after an imagined quote repair is deliberately excluded.
+_ACTIONS = {
+    ("log_filter", "filter_conflict"): "empty_by_construction",
+}
+
+REASONS = {
+    "empty_by_construction": (
+        "保留条件命中的每一行也都会被排除。",
+        "先核对要保留的内容，再改筛选。仅延长时间窗没有用。",
+    ),
+    "repeated_address_access": (
+        "同范围查询已证明地址是字符串。这一步再次把地址当对象读取。",
+        "直接读取地址字符串，保留要查的其他字段。",
+    ),
+    "median_conflict": (
+        "报告写的中位数与同一份答复列出的样本不一致。",
+        "先核对样本来源，再核算中位数。不要据此改动故障服务。",
+    ),
+    "scope_conflict": (
+        "把一项失败列为次因，又明确说它对主诉的延迟贡献为零。",
+        "分别核对单次失败和大范围延迟，保留主因并检查有无共同依赖。",
+    ),
+}
+
+
+def _location(turn, issued, kind, prior, **facts):
+    return {"turn": turn, "issued": issued, "kind": kind, "prior": list(prior), **facts}
+
+
+def _repeated(prefix, turn):
+    """Detect a repeated invalid access even when duplicate suppression rules out an edit."""
+    calls = prefix[-1].get("tool_calls") or ()
+    if not any(c["function"]["name"] == endpoint_retry._TOOL for c in calls):
+        return []
+    # Only a verified prior diagnostic for the very same operation and
+    # request scope qualifies. Simultaneous calls are never predecessors.
+    _, issued = dispatch_review._inventory(prefix)
+    rows = endpoint_retry.scan(prefix, issued)
+    requests = {issued[c["id"]]: c for c in calls}
+    events = []
+    for row in rows["decisions"]:
+        n = row["call"]
+        if n not in requests or row["risks"] != ["address_index"] or not row["controls"]:
+            continue
+        controls = row["controls"]
+        if not set(controls).issubset(row["previous_errors"]):
+            continue
+        request = endpoint_retry._request(requests[n], n, turn)
+        if request.params.get("namespace") != "boutique" or endpoint_scope.pending_issue(
+            request.params, request.shape
+        ):
+            continue
+        events.append(_location(turn, n, "repeated_address_access", controls))
+    return events
+
+
+def _classify(prefix, note):
+    """Only inspect a validated current decision. Never accept a caller's finding."""
+    turn = note["turn"]
+    pending = prefix[-1]
+    events, gaps = _repeated(prefix, turn), []
+    for item in note["notices"]:
+        category, reason = item["category"], item["reason"]
+        number, prior = item["issued"], item["prior"]
+        if kind := _ACTIONS.get((category, reason)):
+            events.append(_location(turn, number, kind, prior))
+        elif category == "table_columns" or (category == "endpoint" and reason == "field_omitted"):
+            gaps.append(_location(turn, number, "check_fields", prior))
+
+    events.sort(key=lambda event: event["issued"])
+    if note["state"] == "answer":
+        if check := note.get("symptom_check"):
+            src = check["source"]
+            _require(src["visible_from"] <= turn)
+            events.append(
+                _location(
+                    turn,
+                    None,
+                    "scope_conflict",
+                    [src["issued"]],
+                    field=check["field"],
+                    source_visible=src["visible_from"],
+                )
+            )
+        message = {k: v for k, v in pending.items() if k != "token_count"}
+        if check := decision_series.check(message, turn):
+            facts = {k: check[k] for k in ("field", "basis", "count", "rank", "reported_ms", "median_ms")}
+            events.append(_location(turn, None, "median_conflict", [], **facts))
+
+    return {"turn": turn, "events": events, "gaps": gaps}
+
+
+def _prefix(messages, compacted):
+    _require(compacted is False and type(messages) in (tuple, list) and messages)
+    _require(holmes_io._same_json(list(messages), list(messages)))
+    # One investigation. A second prompt or intermediate terminal decision
+    # would make the previous conditions unsafe to reuse.
+    started = False
+    users = 0
+    for i, msg in enumerate(messages):
+        role = msg["role"]
+        if role == "assistant":
+            _require(decision_review._unsigned_calls(msg.get("tool_calls")))
+            started = True
+            _require(msg.get("tool_calls") or i == len(messages) - 1)
+        elif role == "tool":
+            _require(started)
+        else:
+            users += int(role == "user")
+            _require(not started and users <= 1 and role in ("user", "system", "developer"))
+    _require(messages[-1]["role"] == "assistant")
+
+
+def pending(messages, *, compacted):
+    """Use just the latest draft. None means the boundary could not be verified."""
+    try:
+        _prefix(messages, compacted)
+        note = decision_review.review(messages)
+        _require(note["state"] in ("tools", "answer"))
+        return _classify(messages, note)
+    except dispatch_review._INVALID:
+        return None
+
+
+def _first(rows, key):
+    return [item for item in rows if item[key] == rows[0][key]] if rows else []
+
+
+def locate(messages, *, compacted):
+    """Replay through the last draft. Later corroboration cannot change a detection."""
+    from triage import decision_recovery
+
+    try:
+        _prefix(messages, compacted)
+        events, errors, gaps = [], [], []
+        turns = {}
+        preview = None
+        turn = 0
+        for index, msg in enumerate(messages):
+            if msg["role"] != "assistant":
+                continue
+            turn += 1
+            note = decision_review.review(messages[: index + 1])
+            _require(note["state"] in ("tools", "answer") and note["turn"] == turn)
+            step = _classify(messages[: index + 1], note)
+            events.extend(step["events"])
+            gaps.extend(step["gaps"])
+            for issue in note["reply_issues"]:
+                # A literal filter suspicion does not establish a tool error.
+                if issue["diagnostic"] != "literal_filter":
+                    n = issue["issued"]
+                    errors.append(
+                        {
+                            "issued": n,
+                            "turn": turns[n],
+                            "visible_from": turn,
+                            "kind": issue["diagnostic"],
+                        }
+                    )
+            candidate = note["candidate"] or {}
+            if preview is None and candidate.get("state") == "candidate":
+                preview = {
+                    "turn": turn,
+                    "issued": len(turns) + candidate["position"],
+                    "kind": candidate["kind"],
+                }
+            for _ in msg.get("tool_calls") or ():
+                turns[len(turns) + 1] = turn
+
+        # A separate pass joins only the observed effects of *later* actions.
+        # No future evidence feeds the choice or the coordinates above.
+        coverage = decision_recovery.collect(messages)
+        by_number = {e["issued"]: e for e in errors}
+        for number, proof in sorted(coverage.items()):
+            if number in by_number:
+                origin = by_number[number]
+                _require(origin["visible_from"] < proof["visible_from"] <= turn)
+                _require(
+                    all(origin["visible_from"] <= turns[n] < proof["visible_from"] for n in proof["issued"])
+                )
+                origin["followup"] = proof
+
+        return {
+            "version": 1,
+            "turns": turn,
+            "calls": len(turns),
+            "last": note["state"],
+            "first": _first(events, "turn"),
+            "events": events,
+            "first_error": _first(errors, "visible_from"),
+            "errors": errors,
+            "first_preview": preview,
+            "gaps": gaps,
+        }
+    except dispatch_review._INVALID:
+        return None

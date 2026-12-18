@@ -2,6 +2,8 @@
 
 ## 当前开发方向 · 排障轨迹自动纠错
 
+想看 Agent 在哪一步重复了已经暴露的错误，运行 `python -B -I -S scripts/decision_drift.py --run FL07-r2`。需有本机学习记录。也可用 `--stdin` 传入自己的完整对话。[逐步定位和后续补证](docs/DECISION_DRIFT.md)将工具报错、具体决策和后来恢复的证据分开，默认不改动任何回答。
+
 想看一份原答如何被局部复核，可以运行 `python -B -I -S scripts/incident_review.py --run FL09-r2 --out .local/incident-review.html`。打开本地页面，对照监控摘要和同一请求的两行日志，判断拒卡是否应单列为下单失败。[复核选择与生成草案](docs/REDECISION.md#在本机复核一条次因)只用标准库，原答保持不变。页面含诊断原文，请勿提交。
 
 已有 `incident.json` 时，按[单次复核说明](docs/TRAJECTORY_DRAFT.md#单次告警先看哪里)生成 `local/overview.md`。先看工具问题首次可见的轮次，再看后续补查还有哪些字段缺少证据。全过程不调用模型或集群。
