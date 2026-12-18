@@ -180,15 +180,18 @@ def _assess(step, requests, replies, keys, uncertain, observations):
         return decision("hold", "candidate_collision")
     # A mixed parallel batch, a newer nonconfirming result or an unverified
     # reply for the same scope disqualifies an automatic experiment.
+    latest = max(observations[n]["visible_from"] for n in step["controls"])
     for index in replies:
         if index not in requests:
             continue
         old = requests[index]
         if old is None:
             return decision("hold", "incomplete_history")
+        obs = observations[index]
+        if obs["visible_from"] >= latest and endpoint_retry._shadows(request, old):
+            return decision("hold", "unverified_history")
         if old.scope != request.scope or old.selection not in (None, request.selection):
             continue
-        obs = observations[index]
         if old.shape is None or obs["category"] == "unverified" or obs.get("inconsistent"):
             return decision("hold", "unverified_history")
         if index in step["controls"]:

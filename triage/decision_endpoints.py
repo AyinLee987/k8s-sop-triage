@@ -61,13 +61,6 @@ def receipts(prior, turn):
             }
 
 
-def _barrier_scope(request):
-    # The tool can echo an empty selector as null. Use this equivalence
-    # only to withhold older evidence, never to promote a new witness.
-    namespace, label, field = request.scope
-    return namespace, label or None, field or None
-
-
 def controls(action, decision, prior):
     numbers = decision["controls"]
     if not numbers:
@@ -75,9 +68,7 @@ def controls(action, decision, prior):
     sources = [(req, obs) for req, obs in prior if req.call in numbers]
     latest = max(obs["visible_from"] for _, obs in sources)
     for req, obs in prior:
-        if obs["visible_from"] < latest or _barrier_scope(req) != _barrier_scope(action):
-            continue
-        if req.selection is None or (req.selection == action.selection and req.scope != action.scope):
+        if obs["visible_from"] >= latest and endpoint_retry._shadows(action, req):
             return []
     return sources
 

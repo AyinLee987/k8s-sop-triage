@@ -33,6 +33,20 @@ class _Request:
         return tuple(self.params.get(k) for k in ("namespace", "label_selector", "field_selector"))
 
 
+def _barrier_scope(request):
+    # The tool can echo an empty selector as null. Use this equivalence
+    # only to withhold older evidence, never to promote a new witness.
+    namespace, label, field = request.scope
+    return namespace, label or None, field or None
+
+
+def _shadows(action, peer):
+    """An unrecognized projection or an equivalent empty scope cannot be skipped."""
+    return _barrier_scope(action) == _barrier_scope(peer) and (
+        peer.selection is None or (peer.selection == action.selection and peer.scope != action.scope)
+    )
+
+
 def _selection(expr):
     """Compare in-expression filters without erasing their actual literals."""
     compact = eq._compact(expr)
