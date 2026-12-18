@@ -124,8 +124,10 @@ class CodeSopAgent(Agent):
                 signal = redis_auth_review.branch(ab, evidence, namespace) or redis_auth_review.dependency(
                     bundle.get(_DEPENDENCY), namespace
                 )
+            since = len(trace.events)
             result = self._maybe_free(diag, symptom, namespace, tools, "分支证据不足")
-            result = redis_auth_review.check(result, signal, tools, overview=overview, clients=selected)
+            result = redis_auth_review.check(result, signal, tools, overview=overview, clients=selected,
+                                             view=bundle.get(_DEPENDENCY) if self.review_redis_auth else None, since=since)
             if self.read_redis_peer and signal == "api" and selected:
                 return redis_peer.sample_one(result, tools, overview, evidence)
             return result
@@ -159,8 +161,10 @@ class CodeSopAgent(Agent):
                 signal = redis_auth_review.application(app, overview) or redis_auth_review.dependency(
                     bundle.get(_DEPENDENCY), namespace
                 )
+            since = len(trace.events)
             result = self._maybe_free(diag, symptom, namespace, tools, "日志错误无法归类")
-            return redis_auth_review.check(result, signal, tools, overview=overview, clients=selected, app=app)
+            return redis_auth_review.check(result, signal, tools, overview=overview, clients=selected, app=app,
+                                           view=bundle.get(_DEPENDENCY) if self.review_redis_auth else None, since=since)
         if app["slow_lines"]:  # 20-worker step 4
             ref = next(iter(app["slow_lines"]))
             kind, _, name = ref.partition("/")

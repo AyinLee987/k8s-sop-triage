@@ -231,10 +231,60 @@ def source_check(proposal, namespace, overview, names):
     )
 
 
-def check(result, signal, tools, *, overview, clients, app=None):
+def _file_check(proposal, namespace, view, later):
+    """Scope to the quoted probe and file, not arbitrary wording in a final answer."""
+    obj = proposal.object or {}
+    if (
+        not view
+        or not namespace
+        or proposal.status != "root_cause_found"
+        or proposal.cause_category != "dependency_config_error"
+        or obj.get("kind") != "StatefulSet"
+        or obj.get("name") != "redis"
+        or obj.get("namespace", namespace) != namespace
+    ):
+        return None
+    quotes = {
+        line
+        for line in proposal.evidence
+        if redis_events.readiness_auth({"type": "Warning", "reason": "Unhealthy", "message": line})
+    }
+    if not quotes:
+        return None
+    # A successful follow-up could have added evidence this check has not examined.
+    # Cached returns are not new observations. Never assume a later receipt's contents.
+    for ev in later:
+        if ev.get("type") != "tool" or not ev.get("ok") or ev.get("duplicate"):
+            continue
+        args = ev.get("args", {})
+        if args.get("namespace") != namespace:
+            continue
+        if ev.get("name") in ("get_events", "get_workload", "get_pod", "get_configmap", "overview"):
+            return None
+        if ev.get("name") == "get_logs" and str(args.get("pod", "")).startswith("redis-"):
+            return None
+    events = redis_events.select(view.get("events"), view["pods"], view["workload"], namespace)
+    verified = {e["message"] for e in events.get("events", []) if redis_events.readiness_auth(e)}
+    if not quotes <= verified:
+        return Diagnosis(
+            "undetermined",
+            "other",
+            "无法将引用的认证探针报错核实到当前 Redis 容器",
+            unknowns=["请核对就绪探针原文、Pod 身份、事件时间和当前容器启动时间"],
+        )
+    basis = file_basis(view, namespace)
+    if basis in _FILE_GAPS or (basis == "override" and "redis-config 与基线一致" in proposal.evidence):
+        return file_diagnosis(view, namespace)
+    return None
+
+
+def check(result, signal, tools, *, overview, clients, app=None, view=None, since=0):
+    phase = "free" if "free_investigation" in result.notes else "branch"
+    if view and (checked := _file_check(result.diagnosis, tools.namespace, view, tools.trace.events[since:])):
+        tools.trace.add(type="sop_step", name="redis_file_review", phase=phase, status=checked.status)
+        return AgentResult(checked, result.stop_reason, [*result.notes, "redis_file_review"])
     if signal is None:
         return result
-    phase = "free" if "free_investigation" in result.notes else "branch"
     if held := source_check(result.diagnosis, tools.namespace, overview, clients):
         tools.trace.add(type="sop_step", name="redis_source_review", phase=phase)
         return AgentResult(held, result.stop_reason, [*result.notes, "redis_source_review"])
