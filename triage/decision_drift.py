@@ -205,10 +205,12 @@ def _classify(prefix, note, *, compare_windows=False):
     drafts = [(issued[c["id"]], c) for c in calls] if calls else []
     if compare_windows is True and (checks := list(decision_windows.checks(turn, drafts))):
         # Hypothetical executors only. Not part of events, actions, or a tool authorization.
+        disjoint, tails = decision_windows.partition(checks)
         step["window_comparison"] = {
             "upstream_sha": decision_windows.log_precision.SHA,
             "alternative": decision_windows.log_precision.MODE,
-            "checks": checks,
+            "checks": disjoint,
+            **({"tail_checks": tails} if tails else {}),
         }
     if columns := list(decision_columns.checks(prefix[:-1], turn, drafts)):
         step["column_checks"] = columns

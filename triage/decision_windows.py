@@ -38,8 +38,21 @@ def checks(turn, drafts):
     """This is an executor comparison. Do not add these to action errors."""
     for number, request in drafts:
         window = compare(parameters(request))
-        if window and window.disjoint:
-            yield {"turn": turn, "issued": number, **window.offsets()}
+        if window is None:
+            continue
+        row = {"turn": turn, "issued": number, **window.offsets()}
+        if window.disjoint:
+            yield row
+        elif window.effective[1] < window.requested[1]:
+            yield {**row, "tail_ms": window.requested[1] - window.effective[1]}
+
+
+def partition(rows):
+    """Preserve the existing disjoint-only list, even on a mixed parallel turn."""
+    disjoint, tails = [], []
+    for row in rows:
+        (tails if "tail_ms" in row else disjoint).append(row)
+    return disjoint, tails
 
 
 def _receipt(o, params, message):
@@ -85,7 +98,7 @@ def timeline(messages):
     history = log_retry.scan(messages, indices)
     replies = {indices[m["tool_call_id"]]: m for m in messages if m["role"] == "tool"}
     observations = {o["call"]: o for o in history["observations"]}
-    targets = dict(result)
+    targets = {n: [event] for n, event in result.items()}
     for step in history["decisions"]:
         if step["state"] != "compare":
             continue
@@ -98,10 +111,12 @@ def timeline(messages):
         ):
             follow = {"turn": step["turn"], "issued": n}
             result[old].setdefault("expansions", []).append(follow)
-            targets[n] = follow
-    for n, item in targets.items():
+            # A wider retry can still end early and receive its own warning.
+            targets.setdefault(n, []).append(follow)
+    for n, items in targets.items():
         if n in observations and (receipt := _receipt(observations[n], sent[n], replies[n])):
-            item["page"] = receipt
+            for item in items:
+                item["page"] = receipt.copy()
     return list(result.values())
 
 
@@ -141,7 +156,13 @@ def _reply_text(item):
 
 def describe(check):
     a, b = check["requested_ms"]
-    note = f"第 {check['turn']} 轮 #{check['issued']} 请求该秒第 {a} 至 {b} 毫秒，整秒版只检查第 0 毫秒。"
+    prefix = f"第 {check['turn']} 轮 #{check['issued']}"
+    if "tail_ms" in check:
+        note = prefix + f" 整秒版与请求有交集，但筛选范围少了末尾 {check['tail_ms']} 毫秒。"
+        if lead := a - check["effective_ms"][0]:
+            note += f"起点提前了 {lead} 毫秒。"
+    else:
+        note = prefix + f" 请求该秒第 {a} 至 {b} 毫秒，整秒版只检查第 0 毫秒。"
     note += _reply_text(check)
     for follow in check.get("expansions", ()):
         note += f"第 {follow['turn']} 轮 #{follow['issued']} 仅扩时间范围。" + _reply_text(follow)

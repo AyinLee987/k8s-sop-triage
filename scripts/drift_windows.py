@@ -42,7 +42,8 @@ def _drafts(history, executors):
         counts["turns"] += 1
         require(turn == counts["turns"])
         drafts = [(issued[r["id"]], r) for r in message.get("tool_calls") or ()]
-        forecast = list(decision_windows.checks(turn, drafts))
+        forecast, tails = decision_windows.partition(decision_windows.checks(turn, drafts))
+        expected_tails = []
         counts["calls"] += len(drafts)
         for number, req in drafts:
             if req["function"]["name"] != log_retry.TOOL:
@@ -62,11 +63,18 @@ def _drafts(history, executors):
                     )
                     counts["boundaries_checked"] += 1
             counts["changed"] += int(window.effective != window.requested)
+            start, end = window.requested
+            tail = end % 1000
+            if tail and end - tail >= start:
+                expected_tails.append({"turn": turn, "issued": number, **window.offsets(), "tail_ms": tail})
             if window.effective[0] != window.effective[1]:
                 continue
             counts["same_second"] += 1
             counts["disjoint"] += int(window.disjoint)
             events[number] = {"turn": turn, "issued": number, "disjoint": window.disjoint, **window.offsets()}
+        require(tails == expected_tails)
+        counts["tail_calls"] += len(tails)
+        counts["tail_turns"] += int(bool(tails))
         require(
             forecast
             == [
@@ -167,7 +175,21 @@ def audit(history, archive, *, executors=None):
             prior_archive=slots[prior - 1],
             later_status=archive[slots[current - 1] - 1]["result"]["status"],
         )
-    return counts, {"same_second": list(events.values()), "expansions": retries}
+    rows = {"same_second": list(events.values()), "expansions": retries}
+    _, tails = decision_windows.partition(decision_windows.timeline(history))
+    require(len(tails) == counts["tail_calls"])
+    for row in tails:
+        n = row["issued"]
+        row["archive"] = slots[n - 1]
+        if page := row.get("page"):
+            require(page["visible_from"] == observations[n]["visible_from"] > row["turn"])
+            counts["tail_nonempty" if page["shown"] else "tail_empty"] += 1
+            counts["tail_limited"] += int(page["shown"] < page.get("available", 0))
+        else:
+            counts["tail_unverified"] += 1
+    if tails:
+        rows["tail"] = tails
+    return counts, rows
 
 
 def collect(source=None):
@@ -178,6 +200,7 @@ def collect(source=None):
         counts.update(c)
         counts["runs"] += 1
         counts["disjoint_runs"] += int(c["disjoint"] > 0)
+        counts["tail_runs"] += int(c["tail_calls"] > 0)
         if any(rows.values()):
             by_run[label] = rows
     return {"counts": dict(counts), "calls_by_run": by_run, "model": log_precision.SHA}

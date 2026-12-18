@@ -252,6 +252,31 @@ def _finding_summary(runs):
     return {"finding_scope": {**groups, "changed_first_turn_runs": first_changes}}
 
 
+def _window_summary(runs):
+    def counts(key):
+        return {
+            "runs": sum(bool(r.get(key)) for r in runs),
+            "calls": sum(len(r.get(key, ())) for r in runs),
+            "turns": sum(len({w["turn"] for w in r.get(key, ())}) for r in runs),
+        }
+
+    result = {
+        "upstream_sha": decision_windows.log_precision.SHA,
+        "alternative": decision_windows.log_precision.MODE,
+        **counts("window_checks"),
+    }
+    tail = counts("window_tail_checks")
+    if tail["calls"]:
+        pages = [w.get("page") for r in runs for w in r.get("window_tail_checks", ())]
+        result["tail"] = {
+            **tail,
+            "nonempty": sum(bool(p and p["shown"]) for p in pages),
+            "empty": sum(bool(p and not p["shown"]) for p in pages),
+            "unverified": pages.count(None),
+        }
+    return result
+
+
 def collect(args):
     runs = []
     mapped = getattr(args, "archive_map", False)
@@ -277,8 +302,11 @@ def collect(args):
                 for turn in range(1, report["turns"] + 1):
                     prefix = decision_windows.timeline(_through(data, turn))
                     _require(holmes_io._same_json(prefix, decision_windows.through(rows, turn)))
-            if rows:
-                report["window_checks"] = rows
+            disjoint, tails = decision_windows.partition(rows)
+            if disjoint:
+                report["window_checks"] = disjoint
+            if tails:
+                report["window_tail_checks"] = tails
         if args.verify:
             _check_steps(data, report)
         if getattr(args, "trace_evidence", False):
@@ -324,19 +352,7 @@ def collect(args):
         **_column_summary(runs),
         **_action_summary(runs),
         **_finding_summary(runs),
-        **(
-            {
-                "window_comparison": {
-                    "upstream_sha": decision_windows.log_precision.SHA,
-                    "alternative": decision_windows.log_precision.MODE,
-                    "runs": sum(bool(r.get("window_checks")) for r in runs),
-                    "calls": sum(len(r.get("window_checks", ())) for r in runs),
-                    "turns": sum(len({w["turn"] for w in r.get("window_checks", ())}) for r in runs),
-                }
-            }
-            if getattr(args, "compare_windows", False)
-            else {}
-        ),
+        **({"window_comparison": _window_summary(runs)} if getattr(args, "compare_windows", False) else {}),
         **({"through_turn": through} if through is not None else {}),
         **({"archive_comparison": drift_positions.attach(runs, fingerprints)} if mapped else {}),
         "summary": summary,
@@ -613,9 +629,19 @@ def render(result):
         )
     if "window_comparison" in result:
         count = result["window_comparison"]
+        text = "另查工具时间范围。按 Holmes 27c623e 整秒版推演，"
+        if count["calls"]:
+            text += f"{count['runs']} 份调查的 {count['turns']} 轮中有 {count['calls']} 次与请求完全错开。"
+        else:
+            text += "未见与请求完全错开的范围。"
+        if tail := count.get("tail"):
+            text += (
+                f"另有 {tail['runs']} 份调查的 {tail['turns']} 轮中，{tail['calls']} 次只覆盖了部分请求时段。"
+                f"其中 {tail['nonempty']} 次有返回行，{tail['empty']} 次为空页，{tail['unverified']} 次暂无可核实的回包。"
+                "有返回行也无法确认查到了末尾。"
+            )
         lines.append(
-            f"另查工具时间范围。按 Holmes 27c623e 整秒版推演，{count['runs']} 份调查的 {count['turns']} 轮中有 {count['calls']} 次与请求完全错开。"
-            "毫秒修正版能保留请求范围。只比较参与时间过滤的容器时刻，缺时刻的行可能绕过筛选。"
+            text + "毫秒修正版能保留请求范围。只比较参与时间过滤的容器时刻，缺时刻的行可能绕过筛选。"
             "先核实实际版本，不能据此认定漏行或把它计为 Agent 错误。"
         )
     if any("evidence_trace" in r for r in result["records"]):
@@ -653,7 +679,8 @@ def render(result):
                 lines.append(
                     f"- 第 {check['visible_from']} 轮看到 #{check['issued']} 返回时间解析错误提示。" + tail
                 )
-        for check in row.get("window_checks", ()):
+        window_checks = [*row.get("window_checks", ()), *row.get("window_tail_checks", ())]
+        for check in sorted(window_checks, key=lambda w: w["issued"]):
             lines.append("- **工具时间范围**　" + decision_windows.describe(check))
         for check in row.get("filter_checks", ()):
             lines.append("- **后查**　" + _filter_note(check))
@@ -712,7 +739,7 @@ def main(argv=None):
     cli.add_argument(
         "--compare-windows",
         action="store_true",
-        help="Separately model disjoint container time ranges on the pinned upstream vs fixed-ms-v1",
+        help="Separately model disjoint or shortened container time ranges on the pinned upstream vs fixed-ms-v1",
     )
     cli.add_argument(
         "--through-turn",

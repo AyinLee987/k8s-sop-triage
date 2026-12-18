@@ -71,8 +71,11 @@ class _WindowReplay(_Replay):
                 self.expected[turn] = {
                     "upstream_sha": log_precision.SHA,
                     "alternative": log_precision.MODE,
-                    "checks": rows,
+                    "checks": [r for r in rows if "tail_ms" not in r],
                 }
+
+                if tails := [r for r in rows if "tail_ms" in r]:
+                    self.expected[turn]["tail_checks"] = tails
 
     def _capture(self, *args, **kwargs):
         return super()._capture(*args, compare_windows=True, **kwargs)
@@ -96,11 +99,16 @@ class _WindowReplay(_Replay):
         require(seen.keys() == self.expected.keys())
         for turn, actual in seen.items():
             require(holmes_io._same_json(self.expected[turn], actual))
+        disjoint = [p["checks"] for p in seen.values() if p["checks"]]
+        tails = [p["tail_checks"] for p in seen.values() if p.get("tail_checks")]
         return Counter(
             before_invoke=len(self.visited),
-            window_runs=int(bool(seen)),
-            window_turns=len(seen),
-            disjoint_calls=sum(len(p["checks"]) for p in seen.values()),
+            window_runs=int(bool(disjoint)),
+            window_turns=len(disjoint),
+            disjoint_calls=sum(map(len, disjoint)),
+            tail_runs=int(bool(tails)),
+            tail_turns=len(tails),
+            tail_calls=sum(map(len, tails)),
         )
 
 
