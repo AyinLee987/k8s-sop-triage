@@ -63,7 +63,12 @@ def _namespace(name):
 def _impossible_log(fn):
     # Do not apply a hypothetical quote repair. Only the filters of the
     # actual draft matter. Neither a service inventory nor a live read is needed.
-    params = query_review._object(fn["arguments"])
+    sent = query_review._object(fn["arguments"])
+    if not sent or not sent.get("filter") or not sent.get("exclude_filter"):
+        return False
+    # Only the draft proof uses these defaults. Echoes and later pages
+    # still require their own independently verified arguments.
+    params = {"start_time": None, "end_time": None, "limit": None, **sent}
     return (
         log_stages._request_fields(params)
         and _namespace(params["namespace"])
