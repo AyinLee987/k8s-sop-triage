@@ -162,7 +162,6 @@ def run(args) -> int:
     study = uuid.uuid4().hex
     llm = _meter(args, out, study, prices) if use_model else None
     price_in, price_out = prices
-    ver = versions()
     total = len(doses) * len(arms) * args.reps * len(scenarios)
     print(f"{len(scenarios)} 个场景 × 剂量 {doses} × {arms} × {args.reps} 次 = {total} 次诊断。结果写入 {out}")
     if llm:
@@ -189,6 +188,7 @@ def run(args) -> int:
     from fake_cluster import GENERATED_STATE, NS, SCENARIO_STATE, FakeCluster
 
     from triage.kube import FakeRunner
+    ver = versions(profile="dose_fake")
     states = {**SCENARIO_STATE, **GENERATED_STATE}
     records = []
     for rep in range(1, args.reps + 1):  # repetitions outermost so a cost stop still leaves every dose sampled

@@ -55,7 +55,10 @@ def path_cfg(name: str, default: str | None = None) -> str | None:
     return str(path if path.is_absolute() else (REPO / path))
 
 
-def versions() -> dict:
+def versions(*, profile: str = "matrix") -> dict:
+    """Hash shared diagnosis code and only the run-specific inputs for the selected entry point."""
+    if profile not in ("matrix", "dry", "dose", "dose_fake"):
+        raise ValueError("unknown experiment profile")
     files = [
         *(f"sop/{p.name}" for p in sorted((REPO / "sop").glob("*.md"))),
         "scenarios/scenarios.yaml", "scenarios/templates.yaml",
@@ -63,9 +66,18 @@ def versions() -> dict:
         *(f"triage/{module}.py" for module in (
             "tools", "llm", "budget", "grader", "runner", "schema", "kube", "endpoint_readiness",
             "redis_events", "redis_source", "config_activity", "config_privacy", "entrypoints",
-            "previous_log", "log_time", "holmes_io",
+            "previous_log", "log_time", "holmes_io", "pod_events", "pod_images",
+            "lifecycle", "generator", "boutique", "boutique_noise",
         )),
     ]
+    if profile != "matrix":
+        files.append("triage/dry_cost.py")
+    if profile in ("dry", "dose_fake"):
+        files.append("tests/fake_cluster.py")
+    if profile == "dry":
+        files.append("scripts/dry_run_llm.py")
+    if profile in ("dose", "dose_fake"):
+        files.extend(("triage/experiments/overfit.py", "experiments/badcases.yaml"))
     return {f: hashlib.sha256((REPO / f).read_bytes()).hexdigest()[:12] for f in files}
 
 
@@ -174,7 +186,7 @@ def run_matrix(lc, scenarios, arms, reps, llm, diag_runner, ns, out: Path, price
     """Serial loop over scenario x repetition x arm (arms interleaved inside each repetition).
     Returns 0 on completion, 2 if the environment is broken (unhealthy before injection, or reset failed)."""
     out.parent.mkdir(parents=True, exist_ok=True)
-    ver = versions()
+    ver = versions(profile="dose") if (extra_record or {}).get("experiment") == "overfit" else versions()
     for sc in scenarios:
         for rep in range(1, reps + 1):
             for arm in arms:

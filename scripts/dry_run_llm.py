@@ -127,7 +127,7 @@ def main() -> int:
             return 1
 
     out.parent.mkdir(parents=True, exist_ok=True)
-    records, ver = [], versions()
+    records, ver = [], versions(profile="dry")
     skipped = 0
     print(f"\n{len(scenarios)} 个假集群场景 × {','.join(arms)} × {a.reps} 次，结果写入 {out}\n")
     from triage.grader import grade
