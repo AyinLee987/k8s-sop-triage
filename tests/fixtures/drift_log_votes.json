@@ -1,0 +1,35 @@
+{
+  "seed": 208220825,
+  "input_sha256": [
+    "b8ab7302c16356d1dc81374eae33f0204cf2c5a649b22c3b9dad86b519b95e67",
+    "9c36e9fc0834963996ab9039b0b741b8e6c2be0b244c80b7838359ad2ddc0650",
+    "775e9eee8c7aebb463d213b5442f15ef3f889ada9e2af24f30b26dee8cecb3c7",
+    "edb5b95e8fddaff01e8358f8ce371dfadbda899770597d4edf72c3799aed06e0"
+  ],
+  "first": {
+    "010daf0f9bf": {"action": "field", "finding": "gap", "hits": 0, "issued": 3, "omitted": 12, "turn": 1},
+    "026cf6831a7": {"action": "use", "finding": "enough", "hits": 2, "issued": 1, "omitted": 7, "turn": 1},
+    "0559e6be203": {"action": "use", "finding": "enough", "hits": 2, "issued": 1, "omitted": 7, "turn": 1},
+    "0ba944b6ffc": {"action": "use", "finding": "enough", "hits": 1, "issued": 2, "omitted": 2, "turn": 2},
+    "0d5a01f6991": {"action": "exclude", "finding": "conflict", "hits": 0, "issued": 2, "omitted": 0, "turn": 1},
+    "1161b52b138": {"action": "exclude", "finding": "conflict", "hits": 0, "issued": 2, "omitted": 0, "turn": 2},
+    "15ec4e4bcf0": {"action": "use", "finding": "enough", "hits": 1, "issued": 2, "omitted": 2, "turn": 2},
+    "1b174acdf44": {"action": "use", "finding": "enough", "hits": 1, "issued": 2, "omitted": 11, "turn": 2},
+    "1d255c411c5": {"action": "exclude", "finding": "conflict", "hits": 0, "issued": 4, "omitted": 0, "turn": 2},
+    "202ae298f77": {"action": "use", "finding": "enough", "hits": 1, "issued": 1, "omitted": 2, "turn": 1},
+    "2407dfb7aa5": {"action": "field", "finding": "gap", "hits": 0, "issued": 2, "omitted": 5, "turn": 1},
+    "24455fbf6e0": {"action": "exclude", "finding": "conflict", "hits": 0, "issued": 1, "omitted": 0, "turn": 1},
+    "265c3bea898": {"action": "use", "finding": "enough", "hits": 1, "issued": 1, "omitted": 2, "turn": 1},
+    "26bc69be8ff": {"action": "exclude", "finding": "conflict", "hits": 0, "issued": 2, "omitted": 0, "turn": 2},
+    "2a7bf99a193": {"action": "field", "finding": "gap", "hits": 0, "issued": 3, "omitted": 13, "turn": 2},
+    "2b11726552f": {"action": "field", "finding": "gap", "hits": 0, "issued": 3, "omitted": 13, "turn": 2},
+    "2ed41e5b3da": {"action": "field", "finding": "gap", "hits": 0, "issued": 3, "omitted": 12, "turn": 1},
+    "30a4663f334": {"action": "field", "finding": "gap", "hits": 0, "issued": 4, "omitted": 6, "turn": 2},
+    "317d6c95cc9": {"action": "exclude", "finding": "conflict", "hits": 0, "issued": 1, "omitted": 0, "turn": 1},
+    "3403a37824d": {"action": "field", "finding": "gap", "hits": 0, "issued": 4, "omitted": 6, "turn": 2},
+    "372498c6cdb": {"action": "use", "finding": "enough", "hits": 1, "issued": 2, "omitted": 11, "turn": 2},
+    "38996c4c84e": {"action": "exclude", "finding": "conflict", "hits": 0, "issued": 2, "omitted": 0, "turn": 1},
+    "39dff8270f3": {"action": "exclude", "finding": "conflict", "hits": 0, "issued": 4, "omitted": 0, "turn": 2},
+    "3d2b38c2d64": {"action": "field", "finding": "gap", "hits": 0, "issued": 2, "omitted": 5, "turn": 1}
+  }
+}
