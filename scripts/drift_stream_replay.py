@@ -47,9 +47,15 @@ def check(steps, expected):
     for key in ("events", "gaps", "syntax", "first_issue", "first"):
         for row in expected.get(key, []):
             require(type(row.get("turn")) is int and 1 <= row["turn"] <= len(steps))
+    for page in expected.get("status_pages", ()):
+        require(type(page.get("visible_from")) is int and 1 <= page["visible_from"] <= len(steps))
     updates = Counter()
     for turn, (current, first) in enumerate(steps, 1):
         require(holmes_io._same_json(current["turn"], turn))
+        pages = [p for p in expected.get("status_pages", ()) if p["visible_from"] == turn]
+        require(holmes_io._same_json(current.get("status_pages", []), pages))
+        if pages:
+            updates["status_pages"] += len(pages)
         observed = current.get("filter_updates", [])
         require(holmes_io._same_json(observed, drift_receipts.filter_updates(expected, turn)))
         for entry in observed:

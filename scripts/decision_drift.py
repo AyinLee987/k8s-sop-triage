@@ -48,7 +48,7 @@ def _visible_checks(report, turn):
 
 def _check_steps(messages, report):
     """Independently truncate the timeline and retain ties including source coordinates."""
-    seen, gaps, syntax = [], [], []
+    seen, gaps, syntax, status_pages = [], [], [], []
     for i, msg in enumerate(messages):
         if msg["role"] == "assistant":
             step = decision_drift.pending(messages[: i + 1], compacted=False)
@@ -60,6 +60,9 @@ def _check_steps(messages, report):
                     step.get("filter_updates", []), drift_receipts.filter_updates(report, step["turn"])
                 )
             )
+            for page in step.get("status_pages", []):
+                _require(holmes_io._same_json(page["visible_from"], step["turn"]))
+                status_pages.append(page)
             seen.extend(step["events"])
             gaps.extend(step["gaps"])
             syntax.extend(step["syntax"])
@@ -71,6 +74,7 @@ def _check_steps(messages, report):
     for key, rows in (("first_issue", combined), ("first", seen)):
         earliest = [e for e in rows if e["turn"] == rows[0]["turn"]]
         _require(holmes_io._same_json(earliest, report[key]))
+    _require(holmes_io._same_json(status_pages, report.get("status_pages", [])))
     _require(holmes_io._same_json(observed, report.get("filter_checks", [])))
     drift_receipts.check(messages, report)
 
@@ -220,6 +224,28 @@ def _filter_note(check):
     return "".join(notes)
 
 
+def _status_note(page):
+    names = {
+        "timestamp": "时间戳",
+        "request_id": "请求编号",
+        "duration": "耗时",
+        "multiple": "时间戳、请求编号或耗时中的多项",
+    }
+    parts = "，".join(
+        f"{page['fields'][key]} 行只在{name}里含有 500"
+        for key, name in names.items()
+        if key in page["fields"]
+    )
+    unseen = page["available"] - page["shown"]
+    tail = f"另有 {unseen} 行未展示，内容未知。" if unseen else "仅说明这次展示的内容。"
+    return (
+        f"第 {page['visible_from']} 轮看到第 {page['turn']} 轮 #{page['issued']} 的回包。"
+        f"若要查 HTTP 500，已显示的 {page['shown']} 行均未在状态字段命中。{parts}。"
+        + tail
+        + "请核对请求完成行的状态字段。"
+    )
+
+
 def render(result):
     n = result["summary"]
     lines = [
@@ -245,6 +271,8 @@ def render(result):
             lines.append(f"- **{when}**　" + _describe(event))
         for check in row.get("filter_checks", ()):
             lines.append("- **后查**　" + _filter_note(check))
+        for page in row.get("status_pages", ()):
+            lines.append("- **日志命中**　" + _status_note(page))
         for gap in row["gaps"]:
             lines.append(
                 f"- 第 {gap['turn']} 轮 #{gap['issued']} 相比 {_calls(gap['prior'])} 少查了字段。"

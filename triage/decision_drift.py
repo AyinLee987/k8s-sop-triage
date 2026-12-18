@@ -13,6 +13,7 @@ from triage import (
     decision_filters,
     decision_review,
     decision_series,
+    decision_status,
     decision_terminal,
     dispatch_arguments,
     dispatch_review,
@@ -156,6 +157,8 @@ def _classify(prefix, note):
     step = {"turn": turn, "events": events, "gaps": gaps, "syntax": syntax}
     if updates := decision_filters.latest(prefix[:-1], turn):
         step["filter_updates"] = updates
+    if pages := decision_status.collect(prefix[:-1]):
+        step["status_pages"] = pages
     if note["state"] == "answer":
         if check := note.get("symptom_check"):
             src = check["source"]
@@ -276,9 +279,11 @@ def locate(messages, *, compacted):
                 origin["followup"] = proof
 
         filters = decision_filters.collect(messages, events)
+        status_pages = decision_status.collect(messages, latest_only=False)
         return {
             "version": 1,
             **({"filter_checks": filters} if filters else {}),
+            **({"status_pages": status_pages} if status_pages else {}),
             "turns": turn,
             "calls": len(turns),
             "last": note["state"],
