@@ -159,3 +159,20 @@ python -B -m pytest tests/test_cart_write_qualification.py tests/test_decision_t
 LITELLM_LOCAL_MODEL_COST_MAP=True python -B -m scripts.cart_write_stream --source "$HOLMES_SOURCE" --logs-source "$LOG_SOURCE" --cache-source "$LLM_SOURCE" --out cart-stream.json
 python -B -m pytest tests/test_cart_write_stream.py
 ~~~
+
+## 什么情况下保留提醒又收起草稿
+
+如果耗时判断后紧接“以上仅为用户原话”，局部改写会让新增的解释也变成用户的话。又如“但写入操作除外”已经缩小了前句范围。这些都需要先读上下文。
+
+[合成反例](../tests/test_cart_write_context.py)用同一组输入分别调用 `5327cbc` 和修订版。36 个应暂缓的例子中，误出草稿由 31 个降到 0 个。12 个可改写对照仍全部有草稿。45 处人工复核提示保持不变。这里有意保留较宽的提醒范围，出现提示不代表判断出错。样例用于开发，不能估计未知答复的误改概率。
+
+* 只允许有明确边界的三个方法。“AddItem 等”暗示另有方法，读写性质混淆时也暂缓。
+* 检查前言、后续限定、引述或撤回，还检查嵌套字段名里的写入证据。仅为匹配做全半角、空白和格式控制字符处理，不记录原键名。
+* 其他句子证伪某个替代解释时，不跨行推定加购判断也被撤回。区间后面直接否定、外部同句指向购物车或同一数值时，暂缓改写。任意指代、引语范围仍无法可靠判断。
+
+24 份旧记录中，唯一的草稿和七处关联位置保持不变。复跑命令如下。
+
+~~~sh
+python -B -I tests/test_cart_write_context.py
+python -B -m pytest tests/test_cart_write_context.py tests/test_cart_write_qualification.py
+~~~

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from copy import deepcopy
-from unicodedata import normalize
+from unicodedata import category, normalize
 
 from triage import (
     cart_claim,
@@ -28,6 +28,27 @@ _STEP = re.compile(
     re.IGNORECASE,
 )
 _WRITE = re.compile(r"加购|AddItem(?:Async)?|POST/cart(?!/checkout)", re.IGNORECASE)
+# The detector can flag a broad list for a human. For a text edit the list
+# must be closed and must not describe a method as both a read and a write.
+_METHOD = re.compile(
+    r"(?:也|还)?(?:包括|包含|含)?\s*(GetCart|EmptyCart|AddItem)(?:Async)?"
+    r"(?:\s*(?:在内|路径|操作|调用|请求|方法))?",
+    re.IGNORECASE,
+)
+_ATTRIBUTED = re.compile(
+    r"原话|(?:以下|上述|告警|工单|用户|报告|引述|引用|见|附|根据|来自|为|是)(?:的)?原文|原句|引用|转述|引述|摘自|摘录|照录|复述|引自|初判|传言|"
+    r"被否定|被推翻|并非事实|说法是错|不代表本次|撤回此|仅供讨论|"
+    r"verbatim|quotedfrom|directquote|retracted|disproved",
+    re.IGNORECASE,
+)
+_REFERENCE = re.compile(
+    r"这[一项条种个]|[上前][一述面项文]|该[说项结推]|本[条项次]|购物车|cart|逐次|每[次个]|所有|写入",
+    re.IGNORECASE,
+)
+_LIMITED = re.compile(
+    r"证伪|仅|只|除外|排除|例外|适用|限于|其余|以上|上[一述项]|这[种一]|该[结说]|"
+    r"不含|而非|实际|但是|[；;。]但|假设|推测|存疑|错误|未测|写操作|写入|读请求|仍需核实"
+)
 _EACH = re.compile(
     r"(?:每[个次笔种]|每一[个次笔种]|各个|全部|所有).{0,24}(?:调用|操作|请求|方法|RPC|GetCart|EmptyCart)",
     re.IGNORECASE,
@@ -35,6 +56,17 @@ _EACH = re.compile(
 _FIXED = frozenset(
     {"object", "cause", "evidence", "explains", "why", "alternatives", "explanation", "unexplained"}
 )
+
+
+def _compact(text):
+    # This is for matching only. Never normalize the text that will be shown.
+    return "".join(ch for ch in normalize("NFKC", text) if not ch.isspace() and category(ch) != "Cf")
+
+
+def _key(key):
+    compact = _compact(key)
+    if _WRITE.search(compact) or _ATTRIBUTED.search(compact):
+        raise ValueError("ambiguous key outside the selected claim")
 
 
 def _draft(text):
@@ -47,16 +79,14 @@ def _draft(text):
     if not group or not _SUBJECT.match(group[0]) or not (step := _STEP.match(text, group.end())):
         return None
     methods = re.split(r"[,，、/]", group[1] or group[2])
-    if len(methods) != 3 or not all(cart_scope._MEMBER.fullmatch(k.strip()) for k in methods):
-        return None
-    tokens = {m.lower() for m in re.findall(r"GetCart|EmptyCart|AddItem", group[0], re.IGNORECASE)}
-    if tokens != {"getcart", "emptycart", "additem"}:
+    tokens = {m[1].lower() for part in methods if (m := _METHOD.fullmatch(part.strip()))}
+    if len(methods) != 3 or tokens != {"getcart", "emptycart", "additem"}:
         return None
     lo, hi = step["low"], step["high"]
     if not 0 < int(lo) < int(hi) <= 60_000:
         return None
     tail = text[step.end() :]
-    if _WRITE.search("".join(tail.split())):
+    if _LIMITED.search(_compact(tail)):
         return None
     replacement = (
         f"每次多出约 {step['amount']} 是待核假设。GetCart、EmptyCart 的逐次耗时仍需核对。"
@@ -65,9 +95,21 @@ def _draft(text):
     return (text[: prefix.end()] + replacement + tail, tail, (lo, hi))
 
 
+def _disputed(text, numbers):
+    # Evidence can explicitly disprove an alternative. Do not bind that
+    # statement to this timing claim across a line or a sentence boundary.
+    for line in re.split(r"[；;。\n\r]", text):
+        part = _compact(line)
+        if "证伪" in part and (_REFERENCE.search(part) or any(n in part for n in numbers)):
+            return True
+    return False
+
+
 def _mentions(value, numbers):
     if isinstance(value, str):
-        compact = "".join(normalize("NFKC", value).split())
+        compact = _compact(value)
+        if _ATTRIBUTED.search(compact) or ("证伪" in compact and _disputed(value, numbers)):
+            raise ValueError("attributed or withdrawn statement")
         if _WRITE.search(compact):
             yield "write"
         if _EACH.search(compact):
@@ -78,7 +120,8 @@ def _mentions(value, numbers):
         for part in value:
             yield from _mentions(part, numbers)
     elif isinstance(value, dict):
-        for part in value.values():
+        for key, part in value.items():
+            _key(key)
             yield from _mentions(part, numbers)
 
 
@@ -97,11 +140,13 @@ def _related(pending, report, index, tail, numbers):
     for line_no, text in enumerate(preamble.splitlines(), 1):
         add(f"preamble.{line_no}", text)
     for section, values in report.items():
+        _key(section)
         if section not in ("root_causes", "not_causes"):
             add(section if section in _FIXED else "other", values)
             continue
         for i, item in enumerate(values):
             for key, value in item.items():
+                _key(key)
                 if section == "root_causes" and i == index and key == "cause":
                     add(f"{section}.{i}.cause.tail", tail)
                 else:
