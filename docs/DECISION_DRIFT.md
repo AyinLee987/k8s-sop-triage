@@ -14,6 +14,14 @@
 python -I -B -S scripts/scope_decisions.py
 ~~~
 
+## 第 754 阶段 · 两个并发筛选错误应当标在发出轮还是回包轮？
+
+**FL09-r2 第 2 轮发出的 #3、#4，字段选择器都写成了字符串 `"null"`。** 第 3 轮才分别收到错误，归档顺序正好相反。第一个请求的标签和文本条件也都是这个字符串，第二个只有文本条件相同。按原值单独核对字段、标签和资源，两个回包都匹配。原预检已有提醒。这里复核两个并发位置，不把两次回包当成新的走偏轮。
+
+[Kubernetes 字段选择器](https://kubernetes.io/docs/concepts/overview/working-with-objects/field-selectors/#supported-operators)要求比较符，[标签选择器](https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/#set-based-requirement)可按键是否存在过滤。[Holmes 固定脚本](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L302-L345)会清空 None。[复验 v0.36.1 选择器](../experiments/kubequery/selectors_test.go)确认字段条件单独写 null 或 metadata.name 都不合法。只清掉错误的字段条件保留两个匹配对象，同时清掉标签会选中四个。详见[原实验](TABLE_SELECTORS.md)。
+
+[新检查](../triage/decision_selectors.py)只支持上述两种裸值，按字段分别核对。67 个表格请求中有 2 个匹配，另有 4 个只在文本条件里搜 null 的空表，不能算语法错误。合成测试覆盖 27 种选填参数组合、合法等式、误导性的同类报错和同一请求里也有错列的情况。[50 项用例](../tests/test_decision_selectors.py)通过。没有清空任何实际筛选项。
+
 ## 第 752 阶段 · 哪一次首次可定位，哪一次已经有更早的问题？
 
 [观察器](../triage/decision_drift_observer.py)的 `first_action` 返回所有已支持检查中最早一轮的具体问题动作。同轮保留多个请求，同一请求的多列合在一起。旧序列保留。离线结果有列问题才附加 `column_checks` 和 `first_action`。对任一版可用 `decision_drift.earliest(report)` 读取该版支持的首步。发出后才出现的报错另有轮次。只有列序、第一处出错文本、工具身份、参数回显和查询范围都能核对时，才说明回包指出了哪一列。
