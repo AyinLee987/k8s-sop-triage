@@ -167,6 +167,9 @@ def _render(rows):
     interrupted = sum(report._exclusion(r) == "模型请求中断" for r in rows)
     if interrupted:
         lines.append(f"模型请求中断 {interrupted} 次，已从正确率和回退比较中排除。已知费用仍计入。")
+    missing = sum(report._exclusion(r) == "缺少有效诊断" for r in rows)
+    if missing:
+        lines.append(f"缺少有效诊断 {missing} 次，已从正确率和回退比较中排除。已知费用仍计入。")
     lines.extend(_regressions(cells, doses))
     return "\n".join(lines)
 

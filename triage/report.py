@@ -10,6 +10,8 @@ from collections import Counter, defaultdict
 from decimal import Decimal
 from statistics import mean
 
+from triage.schema import CAUSE_CATEGORIES, STATUSES
+
 
 def _cost(row):
     value = row.get("cost_usd")
@@ -78,6 +80,19 @@ _INTERRUPTED = {
 }
 
 
+def _has_diagnosis(row):
+    """Allow compact historical grade-only summaries. A present but broken payload is never a grade-only row."""
+    if "diagnosis" not in row:
+        return not any(key in row for key in ("run_id", "trace", "budget", "stop_reason", "versions", "agent"))
+    value = row["diagnosis"]
+    return (
+        isinstance(value, dict)
+        and value.get("status") in STATUSES
+        and ("cause_category" not in value or value["cause_category"] in CAUSE_CATEGORIES)
+        and (value.get("object") is None or isinstance(value["object"], dict))
+    )
+
+
 def _exclusion(row):
     if row.get("env_failure"):
         return "环境失败"
@@ -96,6 +111,8 @@ def _exclusion(row):
     grade = row.get("grade")
     if not isinstance(grade, dict) or type(grade.get("correct")) is not bool:
         return "缺少有效评分"
+    if not _has_diagnosis(row):
+        return "缺少有效诊断"
     return None
 
 
@@ -258,6 +275,9 @@ def render(records: list[dict]) -> str:
         lines.extend(["", "同名策略存在不同配置。可按输入记录的位置核对原始参数。", "", *hints])
     if any(_exclusion(r) not in (None, "环境失败") for r in records):
         lines.extend(["", "清理失败、实验中断和缺少有效评分的记录不参与诊断统计，已知费用保留。"])
+    missing = sum(_exclusion(r) == "缺少有效诊断" for r in records)
+    if missing:
+        lines.append(f"缺少有效诊断 {missing} 次，保留费用，不使用这部分评分。")
     lines += _summary(cell, scenarios, arms, names)
     lines += _expenses(records)
     lines += [
