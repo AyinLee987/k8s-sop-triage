@@ -1,0 +1,119 @@
+"""No production data. Compare later same-target attempts against narrower observations."""
+
+import json
+from copy import deepcopy
+
+import pytest
+from test_decision_selectors import _error
+from test_endpoint_query import ADDRESS, BAD_IP, IP, OK, query
+from test_log_arguments import FIXED, SECRET, broken
+from test_table_columns import _REDUCED, _REPAIRED, _service, _table
+from test_table_literals import table
+from test_tool_followup_log import example
+from test_tool_localization_query import _raw
+
+from scripts import drift_followup as follow
+
+
+def _check(raw, *, archive=False):
+    before = deepcopy(raw)
+    h = raw["messages"]
+    result = follow.audit(h, raw["tool_calls"]) if archive else follow.inspect(h)
+    assert raw == before
+    text = json.dumps(result)
+    for value in (FIXED["pod_name"], SECRET, "private", "SYNTH", "metadata.", "tool_call_id", "boutique"):
+        assert value not in text
+    return result["rows"]
+
+
+def test_first_attempt_empty_verification_and_later_exact_are_distinct():
+    raw = example({}, {"limit": 60}, {}, {})
+    raw["messages"][3]["content"] = "not a receipt"
+    (row,) = _check(raw)
+    assert row["first_query"] == [2]
+    assert row["first_rows"] == row["first_text"] == [3]
+    assert row["first_narrow"] == [4]
+    assert row["peers"][0]["state"] == "unverified"
+    assert row["peers"][1]["changed"] == ["limit"]
+    assert row["peers"][2]["test"] == "if_quoted"
+    assert row["peers"][2]["hits"] == 1
+
+
+def test_unverifiable_origin_has_no_confirmed_narrow_followup():
+    raw = example()
+    raw["messages"][1]["content"] = "unverified"
+    (row,) = _check(raw)
+    assert row["origin"] == "unverified" and row["first_rows"] == [2] and not row["first_narrow"]
+
+
+def test_parallel_and_different_targets_are_never_a_reaction():
+    (row,) = _check(example(same_turn=True))
+    assert not row["opportunity"] and not row["first_query"]
+    assert row["peers"][0]["phase"] == "parallel"
+    (row,) = _check(example({"pod_name": "shippingservice-b"}))
+    assert row["opportunity"] and not row["peers"]
+
+
+def test_missing_value_cannot_be_filled_even_by_an_apparent_exact_match():
+    (row,) = _check(example({"filter": None}, first=broken(replacement="")))
+    assert row["first_rows"] == [2]
+    assert not (row["first_narrow"] or row["first_text"])
+    assert "changed" not in row["peers"][0]
+    assert row["peers"][0]["test"] == "missing_value"
+
+
+def test_archive_proof_is_independent_from_visible_success():
+    raw = example()
+    (row,) = _check(raw, archive=True)
+    assert row["archive"] == 1 and row["peers"][0]["archive"] == 2
+    raw["tool_calls"][1]["result"]["data"] += "tampered"
+    with pytest.raises(ValueError):
+        _check(raw, archive=True)
+
+
+def test_dropping_bad_columns_produces_data_without_repair():
+    raw = _raw(
+        [_service()], [_table("services", _REDUCED, count=2)], [_table("services", _REPAIRED, count=1)]
+    )
+    (row,) = _check(raw)
+    assert row["origin"] == "diagnostic"
+    assert row["first_rows"] == [2] and row["first_narrow"] == [3]
+    assert row["peers"][0]["relation"] == "drop_columns"
+
+
+def test_parallel_selector_errors_share_two_later_results_and_keep_ties():
+    err = table(field="null", error=_error())
+    raw = _raw([err, err], [table()], [table("x"), table("y")])
+    result = follow.inspect(raw["messages"])
+    assert len(result["rows"]) == 2
+    for row in _check(raw):
+        assert row["first_query"] == [3] and row["peers"][1]["state"] == "empty"
+        assert row["first_rows"] == row["first_narrow"] == [4, 5]
+    counts = follow.count(result)
+    assert counts["nonempty_links"] == 4 and counts["distinct_later_pages"] == 2
+
+
+def test_address_evidence_follows_the_repeat_not_the_first_error():
+    bad, good = query(IP, err=BAD_IP), query(ADDRESS, OK)
+    (row,) = _check(_raw([bad], [bad, good], [bad]))
+    assert row["issued"] == 2 and row["first_query"] == [4] and not row["first_rows"]
+    assert [p["phase"] for p in row["peers"]] == ["earlier", "parallel", "later"]
+    assert row["peers"][-1]["state"] == "diagnostic"
+    (row,) = _check(_raw([bad], [bad], [good]))
+    assert row["first_narrow"] == [3] and row["peers"][-1]["address_seen"]
+
+
+def test_json_delta_never_coerces_types_or_fills_missing_slots():
+    assert follow._changed({"x": False, "y": None}, {"x": 0}) == ["x", "y"]
+
+
+@pytest.mark.parametrize("kind", ["table", "jq"])
+def test_empty_argument_client_success_only_verifies_diagnostic(kind):
+    from test_query_arguments_history import _control, _history
+
+    raw = _history([kind], [_control(kind, rows=1)])
+    (row,) = _check(raw, archive=True)
+    assert row["origin"] == "diagnostic" and row["first_narrow"] == [2]
+    raw["tool_calls"][0]["result"]["data"] += "tampered"
+    with pytest.raises(ValueError):
+        _check(raw, archive=True)
