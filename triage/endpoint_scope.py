@@ -60,9 +60,10 @@ def _branches(pattern):
     """Decode just literal alternatives and optional edge anchors. Never run the pattern."""
     terms = []
     for branch in pattern.split("|"):
-        m = re.fullmatch(r"(\^?)([a-zA-Z0-9_-]+)(\$?)", branch)
+        m = re.fullmatch(r"(\^?)((?:[a-zA-Z0-9_-]|\[\.\]|\\\.)+)(\$?)", branch)
         jq._require(m)
-        terms.append(m.groups())
+        # [.] and \. are literal periods. A bare period is a wildcard.
+        terms.append((m[1], m[2].replace("[.]", ".").replace(r"\.", "."), m[3]))
     return terms
 
 

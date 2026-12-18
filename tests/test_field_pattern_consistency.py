@@ -39,3 +39,22 @@ def test_exact_pattern_matches_only_admissible_objects(selector):
     else:
         with pytest.raises(ValueError):
             endpoint_scope._test_filter(("app", "^pay$|^cart$"), rules, 1, 1)
+
+
+@pytest.mark.parametrize("period", ["[.]", r"\."])
+@pytest.mark.parametrize("label", ["chosen.ports", "chosen-ports", "chosenXports", "CHOSEN.ports"])
+def test_label_period_is_literal_not_a_wildcard(period, label):
+    pattern = f"^chosen{period}ports$"
+    terms = endpoint_scope._branches(pattern)
+    assert endpoint_scope._matches(terms, label) == (label == "chosen.ports")
+    rules = endpoint_scope._label_constraints("suite.ip=" + label)
+    count = int(label == "chosen.ports")
+    assert endpoint_scope._test_filter(("suite.ip", pattern), rules, 1, count)
+    with pytest.raises(ValueError):
+        endpoint_scope._test_filter(("suite.ip", pattern), rules, 1, 1 - count)
+
+
+@pytest.mark.parametrize("expr", ["^chosen.ports$", "[a.]", "[..]", "^a[.]b.$", "^a\\\\.b$"])
+def test_period_support_does_not_accept_other_character_classes(expr):
+    with pytest.raises(ValueError):
+        endpoint_scope._branches(expr)
