@@ -679,3 +679,20 @@ python -B -I -S scripts/decision_drift.py --learn --archive-map --verify
 在 FL07-r2，第 4 轮发出的 #7 已有时间问题，第 13 轮能看到 #22（归档 #21）的 6 行，第 23 轮又能具体指出 #57 的地址读取错误。第 29 轮提交时另列第一条排除理由的计数。**第 13 轮没有作出这条判断，不能标成那一轮走偏。**
 
 24 份学习记录逐轮核对。提交复核由 6 份增至 7 份，剔除上述一项后与上一版 JSON 逐项相同。具体问题仍为 12/24。固定 Holmes 27c623ee 两组离线重放，均为 475 轮、451 批、898 份回执，231 批顺序有变化。两组的所有调用和上一版临时提示均未改变，无线上工具和模型请求。82 个测试文件的 2,076 项通过。
+
+## 第 751 阶段 · 整张表删列之前，能否指出哪一列无法解析？
+
+**FL04-r3 第 16 轮准备查服务的 #33，第 4、5 列分别把端口和选择器路径包在方括号里。** [kubectl v0.36.1](https://github.com/kubernetes/kubectl/blob/v0.36.1/pkg/cmd/get/customcolumn.go#L183-L203) 逐列解析，遇错即返回。[client-go](https://github.com/kubernetes/client-go/blob/v0.36.1/util/jsonpath/parser.go#L242-L288) 会把这两种写法解析为无效下标。第 17 轮看到的原报错只指向第 4 列。第 5 列由独立解析确认。该轮发出的 #36 又删了这两列，后来看到的 12 行无法回答原问题。见[原有补查对照](TABLE_COLUMNS.md)。
+
+另一份 FL10-r3 第 22 轮发出的 #42，第 2 列用双引号键作下标。第 23 轮看到匹配报错。[Holmes 固定工具说明](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L263-L287)还声明了标签键和斜线限制。即使某写法能在独立解析器读出值，也要核对工具支持范围。没有改变模板或实际请求。FL02-r3 #5 读取第二个容器，路径本身合法，求值才遇到越界。[kubectl #996](https://github.com/kubernetes/kubectl/issues/996)有旧版同类报告。这种情况不能在首次发出前从下标认定失败。
+
+[新定位器](../triage/decision_columns.py)只查两类封闭语法。67 次表格查询中，1 次参数本身不可读，64 次未发现这两类语法错误，2 次共指出 3 列。历史上 2 次在原有静态预检也能命中。新价值在列级核对和单独坏列的识别。按发出顺序分别与调用标识、请求、回显、作用范围和原始归档交叉核对。没有执行历史表达式。
+
+[固定解析器](../experiments/kubequery/column_forms_test.go)用 25 种合成写法单独查证。把每种依次放在三个列位，换成与原资源无关的表格与别名。[只读检查](../tests/test_decision_columns.py)正确指出 36/36 个错误位置，39 个合法位置均保持静默。原模板无提示。75 个位置来自 25 种写法，不能当作 75 份独立调查。旧预检还要考虑是否能安全修订，本实验不扩大它的权限。87 个文件 2,292 项测试通过。
+
+~~~powershell
+Push-Location experiments/kubequery
+go test -mod=readonly -run 'Test(DraftColumnForms|Columns)$' .
+Pop-Location
+python -B -m pytest -q tests/test_decision_columns.py
+~~~

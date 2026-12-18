@@ -1,0 +1,33 @@
+{
+  "normal": [
+    ".metadata.name",
+    ".spec.ports[*].port",
+    ".spec.selector.app",
+    ".spec.template.spec.containers[1].image",
+    ".spec.containers[-1].name",
+    ".spec.containers[0:2].name",
+    ".spec.containers[0].ports[1].name",
+    ".status.conditions[*].type",
+    ".metadata.labels.kubernetes\\.io/service-name",
+    ".metadata.labels['tier']",
+    ".metadata.labels.app\\.kubernetes\\.io/name",
+    ".spec.items[?(@.name==\"data\")].port",
+    ".spec.ports[].port"
+  ],
+  "wrapped_path": [
+    "[.spec.ports[].port]",
+    "[.spec.selector.app]",
+    "[.status.phase]",
+    "[.metadata.name]",
+    "[.spec.ports[*].name]",
+    "[.status.conditions[0].type]",
+    "[.spec.template.spec.containers[1].image]"
+  ],
+  "quoted_key": [
+    ".metadata.labels[\"kubernetes.io/service-name\"]",
+    ".metadata.labels[\"tier\"]",
+    ".data[\"config.yaml\"]",
+    ".status[\"phase\"]",
+    ".metadata.annotations[\"custom.example/key-1\"]"
+  ]
+}
