@@ -137,7 +137,7 @@ class _Capture(decision_preview_observer.PreviewObserver):
         return chosen
 
 
-def _arm(ctx, original, wire, kind, shape, reverse, mode):
+def _arm(ctx, original, wire, kind, shape, reverse, mode, *, selector=None, expected_answer=None):
     api = case.mixed.coach_dispatch._dispatcher(ctx.source)
     requests = {k: case.mixed._call(k, _LOG, params) for k, (params, _, _) in wire.items()}
     groups = {
@@ -185,7 +185,8 @@ def _arm(ctx, original, wire, kind, shape, reverse, mode):
             batches,
             reverse=reverse,
             verify_receipt=verify,
-            selector=partial(_Capture, evidence=mode == "review"),
+            selector=selector if selector is not None else partial(_Capture, evidence=mode == "review"),
+            expected_answer=expected_answer,
             answer=_answer(kind),
         )
     _require(holmes_io._same_json(batches, before) and reads == env.schedule and set(records) == set(wire))

@@ -176,3 +176,23 @@ python -B -m pytest tests/test_cart_write_stream.py
 python -B -I tests/test_cart_write_context.py
 python -B -m pytest tests/test_cart_write_context.py tests/test_cart_write_qualification.py
 ~~~
+
+## 确认后的答复究竟写到哪里
+
+[本地实验](../scripts/cart_write_delivery.py)只接受预置输入和模拟确认。对照原始流程、确认当前版本、拒绝、拿另一版确认。每组复用十个合成情形和四种查询顺序。模拟确认时，测试逻辑同时核对完整原文与草稿。把 208–394 改成 209–395，字节长度和改动位置都一样，旧版本的确认不能沿用。
+
+| 每组 40 次 | 有草稿 | 实际采用 | 日志读取 |
+| --- | ---: | ---: | ---: |
+| 原流程 | 0 | 0 | 80 |
+| 确认当前两份文本 | 8 | 8 | 80 |
+| 拒绝 | 8 | 0 | 80 |
+| 确认了旧版本 | 8 | 0 | 80 |
+
+在锁定的 Holmes 调查循环中，模型调用子记录和 SDK 原对象保留模型原答。只有本轮确认通过时，才把副本交给后续逻辑。调查根记录、最后一条消息、`ANSWER_END` 三者与预期交付内容逐一核对。工具调用、回包及其前缀不变。末条的 `token_count` 按改后的消息重新计算。这里用确定性长度作为缓存标记，无法推算 API 账单。
+
+单测另查截断、压缩、恢复、私有推理、序列化文本与属性不同、复制出错及确认期间证据改变。实验只使用可信的本地模拟函数，不提供真人审核入口，不改安装包，也没有覆盖线上监控链路。八次采用只对应两种情形。没有用这些数字给历史答复改分。
+
+~~~sh
+LITELLM_LOCAL_MODEL_COST_MAP=True python -B -m scripts.cart_write_delivery --source "$HOLMES_SOURCE" --logs-source "$LOG_SOURCE" --cache-source "$LLM_SOURCE" --out cart-delivery.json
+python -B -m pytest tests/test_cart_write_delivery.py
+~~~

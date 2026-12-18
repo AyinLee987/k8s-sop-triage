@@ -148,12 +148,23 @@ class _Envelope(cache.Profile):
         else:
             _require(event.event == "count")
 
-    def verify(self, terminal, verify_receipt):
+    def verify(self, terminal, verify_receipt, expected_answer=None):
         n = len(self.batches)
         _require(
             terminal["messages"] is self.history and self.emissions == 2 * n + 1 and len(self.inputs) == n + 1
         )
-        _require(terminal["num_llm_calls"] == n + 1 and terminal["content"] == self.answer)
+        target = self.answer if expected_answer is None else expected_answer
+        _require(terminal["num_llm_calls"] == n + 1 and terminal["content"] == target)
+        if expected_answer is not None:
+            # The response object and provider trace remain original. History,
+            # its cache, the root span and ANSWER_END must agree on delivery.
+            provider = self.inputs[-1].choices[0].message
+            _require(provider.content == self.answer and provider.tool_calls is None)
+            source = {"role": "assistant", "content": self.answer}
+            _require(holmes_io._same_json(provider.model_dump(**dispatch_response._WIRE), source))
+            _require(len(self.model_outputs) == n + 1 and self.model_outputs[-1] == self.answer)
+            _require(self.delivered == [target] and terminal["metadata"]["finish_reason"] == "stop")
+            _require(holmes_io._same_json(self.visible(self.history[-1]), dict(source, content=target)))
         _require(terminal["tool_calls"] == self.completed)
         issued = [r for m in self.expected for r in m["tool_calls"]]
         _require(self.starts == [r["id"] for r in issued] and self.workers == self.schedule)
@@ -189,6 +200,7 @@ def run(
     answer="done",
     final_reader=None,
     optional_read=None,
+    expected_answer=None,
 ):
     planned = len(batches)
     _require(
@@ -226,7 +238,19 @@ def run(
         _emit_token_count=scenario.mark,
     )
     scenario.bind(env, host)
-    span = Box(log=loop._ignore, start_span=lambda **kw: nullcontext(Box(log=loop._ignore)))
+
+    def provider_log(**kwargs):
+        if "input" in kwargs:
+            scenario.model_outputs.append(kwargs["output"]["content"])
+
+    def root_log(**kwargs):
+        if "output" in kwargs:
+            scenario.delivered.append(kwargs["output"])
+
+    scenario.model_outputs = []
+    scenario.delivered = []
+    root, child = (loop._ignore, loop._ignore) if expected_answer is None else (root_log, provider_log)
+    span = Box(log=root, start_span=lambda **kw: nullcontext(Box(log=child)))
     executor = api.invoke.__self__.tool_executor
     tools = pool._tools(api, backend)
     tools[mixed._LOG] = executor.get_tool_by_name(mixed._LOG)
@@ -239,4 +263,4 @@ def run(
             else:
                 scenario.record(event)
     _require(end is not None)
-    return scenario, scenario.verify(end, verify_receipt)
+    return scenario, scenario.verify(end, verify_receipt, expected_answer)
