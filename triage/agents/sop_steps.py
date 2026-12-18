@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from triage import config_privacy, holmes_io, previous_log, redis_events
+from triage import config_privacy, holmes_io, pod_events, previous_log, redis_events
 from triage.agents import config_drift, worker_entry
 
 SOP_DIR = Path(__file__).resolve().parents[2] / "sop"
@@ -154,6 +154,8 @@ def _branch_receipts(evidence: dict, pod: str, previous: bool) -> None:
         evidence["events"] = {**events, "events": [
             row for row in rows if isinstance(row, dict) and row.get("object") == f"Pod/{pod}"
             and isinstance(row.get("message"), str)
+            and (not pod.startswith("api-") or row.get("reason") not in ("Unhealthy", "Killing")
+                 or pod_events.api_event(evidence["pod"], row))
         ]}
     else:
         evidence["events"] = {"error": "unverified_events"}

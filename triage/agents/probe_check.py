@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from triage import pod_events
 from triage.agents import sop_steps
 from triage.schema import Diagnosis
 
@@ -20,7 +21,7 @@ def evidence(ab, ev: dict, namespace: str) -> list[str]:
         or not isinstance(pod, dict)
         or "error" in workload
         or workload.get("truncated")
-        or pod.get("name") != ab.representative.get("name")
+        or pod != ab.representative
         or not pod.get("name")
     ):
         return []
@@ -81,7 +82,20 @@ def evidence(ab, ev: dict, namespace: str) -> list[str]:
     if len(ports) != 1 or type(ports[0]) is not int or not 1 <= ports[0] <= 65535:
         return []
     wrong_port = type(port) is int and 0 < port <= 65535 and port != ports[0]
-    events = (ev.get("events") or {}).get("events", [])
+    receipt = ev.get("events")
+    if (
+        not isinstance(receipt, dict)
+        or "error" in receipt
+        or receipt.get("truncated")
+        or receipt.get("namespace") != namespace
+        or not isinstance(receipt.get("events"), list)
+    ):
+        return []
+    events = [
+        row
+        for row in receipt["events"]
+        if isinstance(row, dict) and isinstance(row.get("message"), str) and pod_events.api_event(pod, row)
+    ]
     owner = f"Pod/{pod['name']}"
     killed = any(
         e.get("object") == owner

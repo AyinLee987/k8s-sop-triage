@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 
 from triage import holmes_io
 from triage.log_time import timestamp_ns
+from triage.pod_events import identity, same_instance
 
 _AUTH = re.compile(
     r"Readiness probe failed: (AUTH failed|WRONGPASS|NOAUTH|AuthenticationError|invalid password)"
@@ -14,19 +14,10 @@ _AUTH = re.compile(
 _POD = re.compile(r"redis-(?:0|[1-9][0-9]*)", re.ASCII)
 
 
-def _identity(meta):
-    if "uid" not in meta:
-        return {}
-    raw = meta["uid"]
-    if not isinstance(raw, str) or not raw.strip() or raw.strip() != raw:
-        return {"instance": None}
-    return {"instance": hashlib.sha256(raw.encode("utf-8")).hexdigest()}
-
-
 def pod_fields(meta):
     if not _POD.fullmatch(str(meta.get("name"))):
         return {}
-    extra = _identity(meta)
+    extra = identity(meta)
     owners = meta.get("ownerReferences") or []
     if len(owners) != 1 or owners[0].get("controller", True) is not True:
         extra["ambiguous_owner"] = True
@@ -36,21 +27,10 @@ def pod_fields(meta):
 def event_fields(target):
     if target.get("kind") != "Pod" or not _POD.fullmatch(str(target.get("name"))):
         return {}
-    extra = _identity(target)
+    extra = identity(target)
     if target.get("fieldPath", "") not in ("", "spec.containers{redis}"):
         extra["other_container"] = True
     return extra
-
-
-def _same_instance(pod, event):
-    # Some older summaries have no UID on either side. Use name + owner + time
-    # there, never if only one side carries a UID or it is malformed.
-    if "instance" not in pod and "instance" not in event:
-        return True
-    token = pod.get("instance")
-    return (
-        isinstance(token, str) and bool(re.fullmatch("[0-9a-f]{64}", token)) and token == event.get("instance")
-    )
 
 
 def _bound(pod, event):
@@ -62,7 +42,7 @@ def _bound(pod, event):
         and pod.get("owner") == "StatefulSet/redis"
         and not pod.get("ambiguous_owner")
         and not event.get("other_container")
-        and _same_instance(pod, event)
+        and same_instance(pod, event)
         and stamp is not None
         and created is not None
         and stamp >= created

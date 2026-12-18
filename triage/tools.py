@@ -18,6 +18,7 @@ from triage import (
     endpoint_readiness,
     entrypoints,
     holmes_io,
+    pod_events,
     previous_log,
     redis_events,
     redis_source,
@@ -63,6 +64,7 @@ def summarize_pod(pod: dict) -> dict:
         "app": (meta.get("labels") or {}).get("app"),
         "owner": _owner(meta),
         **redis_events.pod_fields(meta),
+        **pod_events.api_fields(meta),
         "created": meta.get("creationTimestamp"),
         "phase": status.get("phase"),
         "ready": ready,
@@ -195,6 +197,7 @@ def summarize_events(items: list[dict], since: str | None = None, object_name: s
             "message": config_privacy.event_message(e.get("reason"), e.get("message"))[:300],
             "count": e.get("count") or 1,
             **redis_events.event_fields(involved),
+            **pod_events.api_event_fields(involved),
         }))
     out.sort(key=lambda x: (x[0] is not None, x[0]), reverse=True)
     return [event for _, event in out[:40]]
