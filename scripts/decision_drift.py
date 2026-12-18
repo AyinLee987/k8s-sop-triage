@@ -12,7 +12,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
-from scripts import dispatch_review
+from scripts import dispatch_review, drift_receipts
 from triage import decision_drift, decision_terminal
 
 _require = dispatch_review._require
@@ -34,6 +34,7 @@ def _check_steps(messages, report):
     combined = sorted([*syntax, *seen], key=lambda x: (x["turn"], x["issued"] or 0))
     _require([e for e in combined if e["turn"] == combined[0]["turn"]] == report["first_issue"])
     _require([e for e in seen if e["turn"] == seen[0]["turn"]] == report["first"])
+    drift_receipts.check(messages, report)
 
 
 def collect(args):
