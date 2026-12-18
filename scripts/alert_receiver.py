@@ -11,8 +11,8 @@ the route "holmes-triage" (monitoring/kps-values.yaml: the Online Boutique user-
      --daily-cap ran today, UTC). The incident stays open while any of its alerts is firing, and until --quiet seconds
      after the last of them resolved (Alertmanager's endsAt). A new alert while it is open - including the same alert
      firing again after a short gap - is attached to it and starts nothing; so is any alert while an investigation
-     runs. Ignore replays of explicitly resolved keys. Each remaining notification carries the whole state of its
-     Alertmanager group, so an alert of the incident that is no longer in it as firing counts as resolved.
+     runs. Ignore replays of resolved keys and keys assigned to older incidents. Each remaining notification carries
+     the whole state of its Alertmanager group, so an alert no longer in it as firing counts as resolved.
   3. The investigation: sample frontend logs starting 150 s before collection, including the wait for orders
      (triage.remediate.observe, as the fourth bank measures it before its question); the fourth bank's prompt with
      the alerts in place of the user's complaint; POST to HolmesGPT's /api/chat with holmes/prompts/system-v3.md as
@@ -134,6 +134,10 @@ class Gate:
             return True
         return self.last_resolved is not None and now - self.last_resolved < self.quiet_s
 
+    def _prior_incident(self, key: str) -> bool:
+        """An episode missing from an older group may never have received an explicit end."""
+        return key in self.seen and self.seen[key] != self.incident
+
     def _track(self, firing: list[dict], resolved: list[dict], now: float) -> None:
         """Which of the incident's alerts fire, from a notification that carries the group's whole state."""
         if self.incident is None:
@@ -179,12 +183,16 @@ class Gate:
             # retire unrelated live alerts. A new startsAt, even on the same fingerprint, is fresh.
             alerts = [a for a in alerts if alert_key(a) not in self.resolved_keys]
             resolved = [a for a in resolved or [] if alert_key(a) not in self.resolved_keys]
-            if not alerts and not resolved:
-                return "skip", "no current Boutique alert", []
             ended = {alert_key(a) for a in resolved}
             if any(alert_key(a) in ended for a in alerts):
                 raise ValueError("conflicting states for one alert key")
             self.resolved_keys.update(ended)
+            # A first late resolution is worth remembering. A delivery containing
+            # only previous incidents cannot establish that a current key is gone.
+            alerts = [a for a in alerts if not self._prior_incident(alert_key(a))]
+            resolved = [a for a in resolved if not self._prior_incident(alert_key(a))]
+            if not alerts and not resolved:
+                return "skip", "no current Boutique alert", []
             # Apply recoveries before assigning fresh keys. A denied start must also
             # retain the recoveries in the journal, but must not consume a new key.
             had_firing = bool(self.firing)
@@ -239,9 +247,10 @@ class Gate:
                 if kind == "resolved":
                     # Older receivers recorded a group snapshot even for a replay of a past
                     # incident's resolution. Any accompanying firing already has a start/skip row.
-                    if keys and self.resolved_keys.issuperset(keys):
-                        continue
+                    replay = keys and all(k in self.resolved_keys or self._prior_incident(k) for k in keys)
                     self.resolved_keys.update(keys)
+                    if replay:
+                        continue
                 if kind in ("start", "skip"):
                     ended = ev.get("resolved_keys", [])
                     if not isinstance(ended, list) or any(not isinstance(k, str) for k in ended):
