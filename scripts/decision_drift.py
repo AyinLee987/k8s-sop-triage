@@ -466,60 +466,57 @@ def _status_note(page):
     )
 
 
-def render(result):
+def _overview(result):
+    """Summarize decisions once. Multiple argument checks may refer to one action."""
     n = result["summary"]
-    lines = ["# 哪一步值得复查？", ""]
-    if extended := result.get("action_scope"):
-        lines.append(
-            f"{n['runs']} 份记录，{n['turns']} 轮决策。计入字段选择器后，"
-            f"{extended['runs']} 份能定位到具体动作，落在 {extended['turns']} 个决策轮。"
-        )
-        lines.append(
-            f"{extended['selector_drafts']} 次字段选择器缺少运算符，"
-            f"已看到 {extended['matching_diagnostics']} 次匹配的报错。"
-        )
-        if n["runs"] > 1:
-            lines.append(
-                f"与只查到表格列语法的版本相比，新增 {extended['additional_runs']} 份，"
-                f"另有 {extended['earlier_runs']} 份能提前定位。"
-            )
-    elif columns := result.get("column_scope"):
-        lines.append(
-            f"{n['runs']} 份记录，{n['turns']} 轮决策。计入表格列语法后，"
-            f"{columns['with_issue_including_columns']} 份能定位到具体动作。"
-        )
-        lines.append(
+    latest = result.get("action_scope")
+    columns = result.get("column_scope")
+    times = result.get("time_scope")
+    if latest:
+        located = latest["runs"]
+    elif columns:
+        located = columns["with_issue_including_columns"]
+    elif times:
+        located = times["with_issue_including_time"]
+    else:
+        located = result["issues"]["with_issue"]
+    if n["runs"] == 1:
+        first = decision_drift.earliest(result["records"][0])
+        if first:
+            yield f"共 {n['turns']} 轮决策。最早在第 {first[0]['turn']} 轮发现 {len(first)} 个问题动作。"
+        else:
+            yield f"共 {n['turns']} 轮决策。"
+    else:
+        intro = f"{n['runs']} 份记录，共 {n['turns']} 轮决策。{located} 份能定位到具体动作。"
+        if latest:
+            intro += f"{latest['actions']} 个问题动作分布在 {latest['turns']} 轮。"
+        yield intro
+    if times:
+        yield f"发现 {times['drafts']} 次日志时间格式问题，已看到 {times['matching_diagnostics']} 次匹配的错误提示。"
+    if columns:
+        yield (
             f"{columns['drafts']} 次表格请求共 {columns['columns']} 列无法解析。"
             f"已看到 {columns['matching_diagnostics']} 次匹配的报错。"
         )
-        if n["runs"] > 1:
-            lines.append(
-                f"与上版相比，新增 {columns['additional_runs']} 份，"
-                f"另有 {columns['earlier_runs']} 份能提前定位。"
-            )
-        if details := result.get("time_scope"):
-            lines.append(
-                f"另外有 {details['drafts']} 次日志时间格式问题，已看到 {details['matching_diagnostics']} 次匹配的错误提示。"
-            )
-    elif details := result.get("time_scope"):
-        lines.append(
-            f"{n['runs']} 份记录，{n['turns']} 轮决策。计入日志时间格式问题后，"
-            f"{details['with_issue_including_time']} 份能定位到具体动作。"
+    if latest:
+        yield (
+            f"{latest['selector_drafts']} 次字段选择器缺少运算符，"
+            f"已看到 {latest['matching_diagnostics']} 次匹配的报错。"
         )
-        lines.append(
-            f"发现 {details['drafts']} 次日志时间格式问题，已看到 {details['matching_diagnostics']} 次匹配的错误提示。"
-        )
-        if n["runs"] > 1:
-            lines.append(
-                f"原先只查参数解析和决策矛盾时能定位 {result['issues']['with_issue']} 份。"
-                f"新增 {details['additional_runs']} 份，另有 {details['earlier_runs']} 份能提前定位。"
-            )
-    else:
-        lines.append(
-            f"{n['runs']} 份记录，{n['turns']} 轮决策。"
-            f"{n['with_tool_error']} 份有已识别的工具报错，{n['with_conflict']} 份能指出具体矛盾。"
-        )
-        lines.append(f"把参数解析问题一并计入，{result['issues']['with_issue']} 份能定位到具体动作。")
+    if n["runs"] > 1:
+        for name, summary in (("日志时间", times), ("表格列", columns), ("字段选择器", latest)):
+            if summary and (summary["additional_runs"] or summary["earlier_runs"]):
+                added, earlier = summary["additional_runs"], summary["earlier_runs"]
+                parts = []
+                if added:
+                    parts.append(f"新增 {added} 份")
+                if earlier:
+                    parts.append(f"{earlier} 份能提前定位")
+                yield f"加入{name}检查后，" + "，".join(parts) + "。"
+
+
+def render(result):
+    lines = ["# 哪一步值得复查？", "", *_overview(result)]
     lines.append("编号按发出顺序。只核对局部动作，不判断最终误诊原因。")
     if "through_turn" in result:
         lines.append(

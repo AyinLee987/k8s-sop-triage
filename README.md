@@ -2,7 +2,18 @@
 
 ## 当前开发方向 · 排障轨迹自动纠错
 
-想看 Agent 在哪一步重复了已经暴露的错误，运行 `python -B -I -S scripts/decision_drift.py --run FL07-r2`。需有本机学习记录。也可用 `--stdin` 传入自己的完整对话。[逐步定位和后续补证](docs/DECISION_DRIFT.md)将工具报错、具体决策和后来恢复的证据分开，默认不改动任何回答。
+[先看一页结论](docs/DRIFT_FINDINGS.md)。在 24 份学习记录中，Agent 能在 13 份里指出具体问题动作。只能核实局部问题，还不能确认哪一步导致最终误诊。
+
+**用两轮合成对话复查。** 在项目根目录用 PowerShell 运行下面两条命令。只用 Python 标准库，输入是[仓库中的合成数据](examples/drift-table.json)，不连接集群或模型。
+
+~~~powershell
+Get-Content -Raw -Encoding utf8 examples/drift-table.json | python -B -I -S scripts/decision_drift.py --stdin --through-turn 1 --verify
+Get-Content -Raw -Encoding utf8 examples/drift-table.json | python -B -I -S scripts/decision_drift.py --stdin --verify
+~~~
+
+第一条停在发出前。#1 的第 2、3 列写法有误，#2 的字段选择器缺少比较符。第二条再看工具返回和下一次草稿。两份回包顺序颠倒，#1 只报了第 2 列错误。#3 准备只查服务名，端口和选择器仍然没查到。
+
+如果有本机学习记录，用 `python -B -I -S scripts/decision_drift.py --run FL07-r2` 查看一次反复出现的地址读取错误。[逐步定位和后续补证](docs/DECISION_DRIFT.md)列出判断依据，默认不改动请求或回答。
 
 想看一份原答如何被局部复核，可以运行 `python -B -I -S scripts/incident_review.py --run FL09-r2 --out .local/incident-review.html`。打开本地页面，对照监控摘要和同一请求的两行日志，判断拒卡是否应单列为下单失败。[复核选择与生成草案](docs/REDECISION.md#在本机复核一条次因)只用标准库，原答保持不变。页面含诊断原文，请勿提交。
 

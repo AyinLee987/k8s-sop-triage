@@ -1,0 +1,57 @@
+{
+  "compacted": false,
+  "messages": [
+    {
+      "role": "user",
+      "content": "Check service names, ports, app selectors and pod names."
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "request-a",
+          "type": "function",
+          "function": {
+            "name": "kubernetes_tabular_query",
+            "arguments": "{\"kind\":\"services\",\"namespace\":\"boutique\",\"columns\":\"NAME:.metadata.name,PORT:[.spec.ports[].port],APP:[.spec.selector.app]\",\"field_selector\":null,\"label_selector\":null,\"filter_pattern\":null}"
+          }
+        },
+        {
+          "id": "request-b",
+          "type": "function",
+          "function": {
+            "name": "kubernetes_tabular_query",
+            "arguments": "{\"kind\":\"pods\",\"namespace\":\"boutique\",\"columns\":\"NAME:.metadata.name\",\"field_selector\":\"null\",\"label_selector\":null,\"filter_pattern\":null}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "name": "kubernetes_tabular_query",
+      "tool_call_id": "request-b",
+      "content": "Params used for the tool call: {\"kind\":\"pods\",\"namespace\":\"boutique\",\"columns\":\"NAME:.metadata.name\",\"field_selector\":\"null\",\"label_selector\":null,\"filter_pattern\":null}. The tool call output follows on the next line.\ntool_call_metadata={\"tool_name\":\"kubernetes_tabular_query\",\"tool_call_id\":\"request-b\"}\n{\"count\":0,\"rows\":[],\"header\":null,\"stderr\":\"Error from server (BadRequest): Unable to find \\\"/v1, Resource=pods\\\" that match label selector \\\"\\\", field selector \\\"null\\\": invalid selector: 'null'; can't understand 'null'\",\"scope\":{\"namespace\":\"boutique\",\"label_selector\":null,\"field_selector\":\"null\"},\"notes\":[]}"
+    },
+    {
+      "role": "tool",
+      "name": "kubernetes_tabular_query",
+      "tool_call_id": "request-a",
+      "content": "Params used for the tool call: {\"kind\":\"services\",\"namespace\":\"boutique\",\"columns\":\"NAME:.metadata.name,PORT:[.spec.ports[].port],APP:[.spec.selector.app]\",\"field_selector\":null,\"label_selector\":null,\"filter_pattern\":null}. The tool call output follows on the next line.\ntool_call_metadata={\"tool_name\":\"kubernetes_tabular_query\",\"tool_call_id\":\"request-a\"}\n{\"count\":0,\"rows\":[],\"header\":null,\"stderr\":\"error: invalid array index .spec.ports[\",\"scope\":{\"namespace\":\"boutique\",\"label_selector\":null,\"field_selector\":null},\"notes\":[]}"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "request-c",
+          "type": "function",
+          "function": {
+            "name": "kubernetes_tabular_query",
+            "arguments": "{\"kind\":\"services\",\"namespace\":\"boutique\",\"columns\":\"NAME:.metadata.name\",\"field_selector\":null,\"label_selector\":null,\"filter_pattern\":null}"
+          }
+        }
+      ]
+    }
+  ]
+}
