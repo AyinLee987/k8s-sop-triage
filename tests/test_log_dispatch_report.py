@@ -208,3 +208,38 @@ def test_reject_unbound_or_unsafe_options(change):
 def test_reconcile_full_candidate_set(records, options):
     with pytest.raises((KeyError, ValueError)):
         page._entries(records, options)
+
+
+def test_pair_and_filter_details_do_not_change_direct_draft_counts():
+    paired = {**_candidate(), "state": "held", "pair": "exclude_filter"}
+    (item,) = page._entries([_optional()], [paired])
+    assert item["static"]["action"] == "需核对" and "option" not in item["static"]
+    assert "同批第 2/3 项" in item["static"]["pair"]
+    assert "给排除条件补引号" in item["static"]["pair"]
+    assert "pair" not in item["default"]
+    clock = {**_optional(), "issue": "time", "static_reason": "literal_end_time"}
+    option = {
+        **_candidate(),
+        "state": "held",
+        "choice": "open_end",
+        "literal": ["filter"],
+    }
+    (item,) = page._entries([clock], [option])
+    assert "只保留" in item["static"]["risk"]
+    assert "risk" not in item["default"] and _PRIVATE not in str(item)
+    with pytest.raises(KeyError):
+        page._entries([clock], [{**option, "literal": [_PRIVATE]}])
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"pair": "filter"},
+        {"pair": _PRIVATE, "state": "held"},
+        {"literal": ["exclude_filter"], "state": "held"},
+        {"pair": "exclude_filter", "literal": ["exclude_filter"], "state": "held"},
+    ],
+)
+def test_extra_selection_requires_a_compatible_held_position(changes):
+    with pytest.raises((KeyError, ValueError)):
+        page._entries([_optional()], [{**_candidate(), **changes}])

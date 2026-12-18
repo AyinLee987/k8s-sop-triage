@@ -21,6 +21,7 @@ python -m experiments.business.report cart-demo-01 cart-review.html
 - [自排障复核清单](docs/DISPATCH_REVIEW.md#在不读评分的情况下先复核哪几份)可用 `python -B -I -S scripts/decision_previews.py --learn` 直接查看。默认从 24 份本地学习调查中列出 7 份，标明首个工具草稿和答复预览的位置。只看答复可加 `--scope answer`，不调用模型或读取评分。
 - [配送报价的复核过程](docs/CART_QUOTE.md#排障尚未结束时如何提示) 可以用 `python -B -I -S scripts/quote_coach_replay.py` 查看三遍调查的发出序号、归档序号和每轮能看到的证据。配置相同，新旧连接接收端仍可能不同。
 - [本地日志交接页](docs/LOG_HANDOFF.md#按服务或报告位置查阅) 可以用 `python -B -I -S scripts/log_handoff_view.py --out local/log-browse.html` 生成。按服务、报告条目和实际展示行数找回要复查的调用。两项都从本地 FL 学习记录读取，无需 API。
+- [日志查询失败回放](docs/DISPATCH_REVIEW.md#按处理方式查看失败调用)覆盖 63 份开发记录。用 `python -B -I -S tests/log_dispatch_report.py --out log-dispatch.html` 区分直接草稿和需要确认的改动。另可[逐页核对筛选和显示上限](docs/LOG_HANDOFF.md#按处理顺序查看日志行数)，查看哪些条件实际移除了行。
 - [工具发出前的批次检查](docs/DISPATCH_REVIEW.md) 可直接用 `python -B -I -S scripts/dispatch_review.py --run FL04-r3 --turn 17` 查看当轮为何不宜直接删列。用 `--learn` 替换运行编号和轮次，可一并检查学习集中的日志重试和 EndpointSlice 请求。
 - [排障时的工具纠错提示](docs/TOOL_COACH.md#在学习批次中启用纠错提示) 提供无需 API 的合成自检。仅 V4 学习题可显式开启，默认关闭。
 - [购物车日志补查](docs/CART_REPLAN.md#在现有复盘中查看补查建议) 可在复盘命令中加上 `--cart-followup`，打开 `local/cart_preflight.md` 核对哪些行能按原时间窗补查，各服务还需要几次读取。`local/cart_decisions.md` 保留原轨迹后来取得的证据。对已选定的服务，可继续[核对 Service 与切片端口](docs/ENDPOINT_EVIDENCE.md#只用当轮消息决定要补哪份配置)。

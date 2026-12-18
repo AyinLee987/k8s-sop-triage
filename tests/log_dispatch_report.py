@@ -119,7 +119,23 @@ def _entries(failed, options):
             or position > min(size, row["issued"])
         ):
             raise ValueError("inconsistent optional preview")
-        if candidate["state"] == "held":
+        held = candidate["state"] == "held"
+        if "pair" in candidate:
+            if not held or choice != "lookback_filter" or "literal" in candidate:
+                raise ValueError("unexpected paired edit")
+            field = {"filter": "包含", "exclude_filter": "排除"}[candidate["pair"]]
+            item["static"]["pair"] = (
+                f"同批第 {position}/{size} 项 · 给{field}条件补引号后，还需确认按最近一段时间查询"
+            )
+        if candidate.get("literal"):
+            if not held or choice != "open_end":
+                raise ValueError("unexpected filter warning")
+            item["static"]["risk"] = {
+                ("filter",): "包含条件只保留含 null 的行",
+                ("exclude_filter",): "排除条件也会滤掉 NullPointerException",
+                ("filter", "exclude_filter"): "包含和排除相同，匹配行都会被排除",
+            }[tuple(candidate["literal"])]
+        if held:
             continue
         change = "确认按最近一段时间查询"
         if choice == "lookback_filter":
@@ -172,7 +188,8 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     try:
-        page = render(audit.run(), previews.run()["requests"])
+        options = [r for r, _, _ in previews._cases(details=True)]
+        page = render(audit.run(), options)
         with args.out.open("x", encoding="utf8", newline="\n") as output:
             output.write(page)
     except (OSError, *audit.pilots._INVALID):

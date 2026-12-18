@@ -111,10 +111,11 @@ for(const kind of kinds){el("kind").add(new Option(kind,kind))}
 let mode="static",selection="all";
 const matches=(row,policy)=>row[policy].status==="命中";
 const count=(set,policy)=>set.filter(r=>matches(r,policy)).length;
-const labels={all:"全部",drafts:"直接有草稿",optional:"选择后预览",verify:"仅提示核对",after:"回包后确认",misses:"未命中"};
+const labels={all:"全部",drafts:"直接有草稿",optional:"单项确认",pair:"两项确认",verify:"仅提示核对",after:"回包后确认",misses:"未命中"};
 function group(row){
   if(!matches(row,mode)){return mode==="static"&&row.after?"after":"misses"}
   if(row[mode].option){return "optional"}
+  if(row[mode].pair){return "pair"}
   return row[mode].action==="有草稿"?"drafts":"verify";
 }
 function showTable(){
@@ -136,9 +137,10 @@ function showTable(){
       cell.textContent=value;
       if(value==="命中"){cell.className="hit"}
     }
-    if(row[mode].option){
+    const detail=row[mode].option||row[mode].pair||row[mode].risk;
+    if(detail){
       const note=document.createElement("small");
-      note.textContent=row[mode].option;
+      note.textContent=detail;
       tr.lastElementChild.append(note);
     }
   }
@@ -162,7 +164,8 @@ function showPolicy(policy){
   el("ratio").textContent=hits;
   const drafts=rows.filter(r=>matches(r,mode)&&r[mode].action==="有草稿").length;
   const optional=rows.filter(r=>group(r)==="optional").length;
-  el("compare").textContent="其中 "+drafts+" 次直接有草稿，"+(optional?optional+" 次选择后可预览，":"")+(hits-drafts-optional)+" 次仅提示核对。"+(any>hits?"另有 "+(any-hits)+" 次提示了其他问题。":"");
+  const pairs=rows.filter(r=>group(r)==="pair").length;
+  el("compare").textContent="其中 "+drafts+" 次直接有草稿，"+(optional+pairs?(optional+pairs)+" 次需确认后预览，":"")+(hits-drafts-optional-pairs)+" 次仅提示核对。"+(any>hits?"另有 "+(any-hits)+" 次提示了其他问题。":"");
   const actions=el("actions");
   actions.replaceChildren();
   for(const id of Object.keys(labels)){
@@ -173,7 +176,7 @@ function showPolicy(policy){
     actions.append(button);
   }
   if(!el(selection)){selection="all"}
-  el("guidance").textContent=optional?"选择后预览需要指定同批中的一条请求。查最新情况可保留滚动窗口，复查原告警需另行确认原时刻。此页只展示核对结果。":"命中要求提醒与实际错误类别一致。请在重试前核实原查询意图。";
+  el("guidance").textContent=optional+pairs?"预览前需指定同批中的一条请求。单项确认只改一处，两项确认同时处理引号和结束时间。若要复查原告警，还需核对原时刻。此页只展示核对结果。":"命中要求提醒与实际错误类别一致。请在重试前核实原查询意图。";
   const bars=el("bars");
   bars.replaceChildren();
   for(const kind of kinds){

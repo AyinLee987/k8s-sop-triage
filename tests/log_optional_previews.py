@@ -30,7 +30,34 @@ def _require(ok):
         raise ValueError("inconsistent optional preview")
 
 
-def _freeze(messages):
+def _details(prefix, row, original):
+    """Keep separate decisions distinct from the original single-edit eligibility."""
+    if row["choice"] == "open_end":
+        params = holmes_io.parse_object(original)
+        return {
+            "literal": [
+                k for k in ("filter", "exclude_filter") if params.get(k) == "null"
+            ]
+        }
+    pos = row["position"]
+    draft = dispatch_draft.preview_lookback_pair(prefix, position=pos)
+    if draft.state != "ready":
+        _require(draft == dispatch_draft.Draft("held"))
+        return {}
+    _require(row["state"] == "held" and draft.positions == (pos,))
+    problem = log_arguments.lookback_pair(original)
+    args = draft.message["tool_calls"][pos - 1]["function"]["arguments"]
+    dispatch_draft._verify_delta(prefix[-1], draft.message, {pos: args})
+    _require(
+        problem
+        and holmes_io._same_json(
+            holmes_io.parse_object(args), {**problem.params, "end_time": None}
+        )
+    )
+    return {"pair": problem.key}
+
+
+def _freeze(messages, *, details=False):
     """Process each pending prefix without the archive, later replies or outcome labels."""
     issued = 0
     for end, message in enumerate(messages, 1):
@@ -93,18 +120,20 @@ def _freeze(messages):
                     row["field"] = problem.key
             else:
                 _require(draft == dispatch_draft.Draft("held"))
+            if details:
+                row.update(_details(prefix, row, original))
             yield row, original, changed
         issued += size
 
 
-def _cases():
+def _cases(*, details=False):
     groups = {
         "pilots": (audit.pilots._tools(body) for _, body in audit.pilots._verified()),
         "learning_and_incident": audit.archive._records(),
     }
     for name, records in groups.items():
         for number, (messages, calls) in enumerate(records, 1):
-            pending = list(_freeze(messages))
+            pending = list(_freeze(messages, details=details))
             receipts = {r["issued"]: r for r in audit._trace(messages, calls)}
             for row, original, changed in pending:
                 receipt = receipts[row["issued"]]
