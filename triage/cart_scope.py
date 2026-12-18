@@ -229,7 +229,7 @@ def markdown(note):
         "",
         f"第 {note['reported_at']} 轮提交的 {note['claim']} 在描述耗时时明确提到加购。可核对的前端日志没有 POST /cart 的完成行。下列耗时均为 HTTP 200，按请求标识去重。",
         "",
-        "| 工具调用 | 首次可见轮次 | 可核实的内容 |",
+        "| 归档序号 | 首次可见轮次 | 可核实的内容 |",
         "|---|---:|---|",
     ]
     for row in sorted(note["entries"] + note["pages"], key=lambda r: (r["visible_from"], r["call"])):
