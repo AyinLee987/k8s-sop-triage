@@ -3,11 +3,43 @@
 import json
 
 import pytest
-from test_redecision_grades import _answer, _grades
+from test_redecision_grades import _answer, _grades, _pair
 
 from scripts import redecision as trial
 from scripts import redecision_score as scoring
 from triage import holmes_io
+from triage import redecision_grades as blind
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_equal_answers_keep_independent_delivery_by_arm_and_repeat(reverse):
+    pairs = [_pair(repeat=i, left="同一答案", right="同一答案") for i in (1, 2)]
+    sheet, key = blind.prepare(pairs, seed=42)
+    assert len(sheet["answers"]) == 1
+    report = blind.score(sheet, key, _grades(sheet))
+    by_prefix = {
+        pairs[0]["prefix"]: {"plain": "stopped", "coached": "delivered"},
+        pairs[1]["prefix"]: {"plain": "unavailable", "coached": "stopped"},
+    }
+    if reverse:
+        by_prefix = {k: dict(reversed(tuple(v.items()))) for k, v in by_prefix.items()}
+    result = scoring._attach_delivery(report, key, by_prefix)
+    for row in result["pairs"]:
+        expected = by_prefix[key["pairs"][row["pair"]]["prefix"]]
+        assert {a: row[a]["receipt"] for a in ("plain", "coached")} == expected
+    assert result["events"]["delivered"]["right_only"] == 1
+    assert result["events"]["delivered"]["neither"] == 1
+    assert result["events"]["pass"]["both"] == 2
+    assert result["arms"]["plain"]["receipts"] == {
+        "delivered": 0,
+        "unavailable": 1,
+        "stopped": 1,
+    }
+    assert result["arms"]["coached"]["receipts"] == {
+        "delivered": 1,
+        "unavailable": 0,
+        "stopped": 1,
+    }
 
 
 def _study(tmp_path):

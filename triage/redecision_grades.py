@@ -320,7 +320,9 @@ def score(sheet, key, grades):
             "pair": name,
             "question": grading.question(entry["plain"]),
             "changed": entry["plain"] != entry["coached"],
-            **{arm: judgments[entry[arm]] for arm in _ARMS},
+            # Identical answers share a semantic judgment, never a delivery
+            # outcome. Give each arm of each repeat its own mutable record.
+            **{arm: dict(judgments[entry[arm]]) for arm in _ARMS},
         }
         for name, entry in sorted(
             key["pairs"].items(), key=lambda item: int(item[0][1:])

@@ -34,6 +34,9 @@ def _cuts(history):
     require([m["role"] for m in history[:2]] == ["system", "user"])
     require(all(m["role"] in ("assistant", "tool") for m in history[2:]))
     positions = [i for i, m in enumerate(history) if m["role"] == "assistant"]
+    # Under this contract every earlier turn has at least two requests
+    # remaining. Do not silently miss an earlier cut on a chat-only turn.
+    require(all(history[i].get("tool_calls") for i in positions[:-1]))
     for index in positions[-2:]:
         prefix = history[:index]
         later = sum(len(m.get("tool_calls") or []) for m in history[index:])

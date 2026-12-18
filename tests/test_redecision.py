@@ -170,6 +170,14 @@ def test_each_receipt_is_bound_to_its_frozen_choice_for_grading(trial, corrupt):
         runner.collect(folder, binding, bindings)
 
 
+@pytest.mark.parametrize("batch", [None, []])
+def test_intermediate_non_tool_turn_does_not_shift_the_cut(batch):
+    history = _history()
+    history.insert(4, {"role": "assistant", "content": "draft", "tool_calls": batch})
+    with pytest.raises(ValueError):
+        redecision.freeze(history)
+
+
 def test_real_training_set_has_three_verifiable_one_step_suffixes():
     cases = runner.cohort()
     assert set(cases) == {"FL04-r3", "FL05-r1", "FL09-r2", "FL10-r2"}
