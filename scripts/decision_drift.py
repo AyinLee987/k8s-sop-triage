@@ -18,6 +18,7 @@ from triage import (
     decision_filters,
     decision_log_time,
     decision_terminal,
+    decision_windows,
     holmes_io,
 )
 from triage.redecision import digest
@@ -269,6 +270,14 @@ def collect(args):
         _require(report is not None)
         if through is not None:
             _require(report["turns"] == through)
+        if getattr(args, "compare_windows", False):
+            rows = decision_windows.timeline(data)
+            if args.verify:
+                for turn in range(1, report["turns"] + 1):
+                    prefix = decision_windows.timeline(_through(data, turn))
+                    _require(holmes_io._same_json(prefix, decision_windows.through(rows, turn)))
+            if rows:
+                report["window_checks"] = rows
         if args.verify:
             _check_steps(data, report)
         runs.append({"run": label, **report})
@@ -310,6 +319,19 @@ def collect(args):
         **_column_summary(runs),
         **_action_summary(runs),
         **_finding_summary(runs),
+        **(
+            {
+                "window_comparison": {
+                    "upstream_sha": decision_windows.log_precision.SHA,
+                    "alternative": decision_windows.log_precision.MODE,
+                    "runs": sum(bool(r.get("window_checks")) for r in runs),
+                    "calls": sum(len(r.get("window_checks", ())) for r in runs),
+                    "turns": sum(len({w["turn"] for w in r.get("window_checks", ())}) for r in runs),
+                }
+            }
+            if getattr(args, "compare_windows", False)
+            else {}
+        ),
         **({"through_turn": through} if through is not None else {}),
         **({"archive_comparison": drift_positions.attach(runs, fingerprints)} if mapped else {}),
         "summary": summary,
@@ -584,6 +606,13 @@ def render(result):
         lines.append(
             f"截至第 {result['through_turn']} 轮助手决策。包括本轮草稿，不含本轮发出请求的回包及后续记录。"
         )
+    if "window_comparison" in result:
+        count = result["window_comparison"]
+        lines.append(
+            f"另查工具时间范围。按 Holmes 27c623e 整秒版推演，{count['runs']} 份调查的 {count['turns']} 轮中有 {count['calls']} 次与请求完全错开。"
+            "毫秒修正版能保留请求范围。只比较参与时间过滤的容器时刻，缺时刻的行可能绕过筛选。"
+            "先核实实际版本，不能据此认定漏行或把它计为 Agent 错误。"
+        )
     if "archive_comparison" in result:
         lines.append("括号中标出不同的归档编号。未标注的调用两边同号。")
     for row in result["records"]:
@@ -615,6 +644,8 @@ def render(result):
                 lines.append(
                     f"- 第 {check['visible_from']} 轮看到 #{check['issued']} 返回时间解析错误提示。" + tail
                 )
+        for check in row.get("window_checks", ()):
+            lines.append("- **工具时间范围**　" + decision_windows.describe(check))
         for check in row.get("filter_checks", ()):
             lines.append("- **后查**　" + _filter_note(check))
         for record in row.get("port_checks", ()):
@@ -657,6 +688,11 @@ def main(argv=None):
     choice.add_argument("--learn", action="store_true", help="Only the pinned FL learning cohort")
     choice.add_argument("--stdin", action="store_true", help="UTF-8 object with messages and compacted=false")
     cli.add_argument("--json", action="store_true")
+    cli.add_argument(
+        "--compare-windows",
+        action="store_true",
+        help="Separately model disjoint container time ranges on the pinned upstream vs fixed-ms-v1",
+    )
     cli.add_argument(
         "--through-turn",
         type=int,

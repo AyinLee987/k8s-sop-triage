@@ -962,3 +962,14 @@ python -B -m scripts.drift_windows --source $HolmesSource
 | FL10-r3 | 8 | 15、16 | 16、15 | 300–950 | 9 |
 
 [最近一批有唯一可核实空页](LOG_RETRIES.md)的 54 次重查中，13 次两边都能比较。2 次只改变时间且严格扩窗。FL02-r1 发出 #25 → #27 和 FL07-r2 发出 #59 → #61 在两种实现中都确实扩大了范围，后来两次都成功。只有后者能核实后查中有 3 行应用时刻落在原窗内。没有找到只改时间却维持相同执行范围的实例，**不接入无效重试提醒**。
+
+## 第 773 阶段 · 按决定时点复查执行器，保留原有首错
+
+在 [首步定位命令](../scripts/decision_drift.py)上加 `--compare-windows`，只列出方法间有差异且执行范围与请求完全错开的调用。用发出号核对回包，见到完整空页才说明哪一层筛光。只在上次有唯一能核实的空页、目标和其他字段不变、执行范围确实扩大时才关联后查。不会把并行补查、过滤条件变化或新快照中的行当作因果证据。
+
+~~~powershell
+python -B -I -S scripts/decision_drift.py --run FL07-r2 --through-turn 24 --compare-windows --verify
+python -B -I -S scripts/decision_drift.py --learn --archive-map --compare-windows --verify --json
+~~~
+
+第一条命令分别改为第 25、26 轮。发出 #59 时只能提示版本差异。看到回包才知道 3 行通过文本筛选、0 行通过时间筛选，又发出 #61。再下一轮才能确认展示了 3 行。逐轮截断核对 475 次，新结果与[单独审计](../scripts/drift_windows.py)中的 9 个位置、2 次扩大范围的查询一致。去掉可选分组和汇总后，原版报告和默认输出逐字段相同。

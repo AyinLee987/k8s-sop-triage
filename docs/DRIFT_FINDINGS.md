@@ -46,6 +46,12 @@ FL04-r3 里，Agent 想查服务端口和选择器。
 
 **特别留意并发回包的编号。** 21 组移除文本条件的重查里，15 组至少有一处归档号和发出号不同。FL07-r1 后面追查的两笔请求来自发出 #14 的回包。归档 #14 实际对应另一个 Pod 的发出 #15。直接按编号串起来，会把线索归给错误的那次重查。
 
+## 查询时间写对了，工具还可能查错范围
+
+4 份调查里有 9 次查询，按仓库锁定版 Holmes 的处理方式，实际检查的容器时间与目标范围完全错开。9 次都可以比看见空页早一轮提醒。没有把它们计入 Agent 错误。要先核实运行版本，原记录缺少过滤前的容器时间。
+
+FL07-r2 第 24 轮的 #59 要查该秒的第 500 至 830 毫秒，整秒版只检查第 0 毫秒。第 25 轮才看到 3 行通过文本筛选、时间筛选后为 0。随后 #61 只扩时间范围，第 26 轮看到 3 行。缺少时刻的行可能绕过过滤，查到行也要核对时间。
+
 ## 哪些结论还不能下？
 
 - FL07-r2 第 13 轮能看到一页 6 个日志采集告警批次。第 29 轮交卷写了 5 次。扣掉与另一页重叠的一条刚好是 5。应核实计数口径，不能把第 13 轮标成走偏。
@@ -62,6 +68,7 @@ python -B -I -S scripts/decision_drift.py --run FL04-r3 --through-turn 16 --veri
 python -B -I -S scripts/drift_error_scope.py
 python -B -I -S scripts/drift_answer_evidence.py
 python -B -I -S scripts/drift_relaxed_rows.py --markdown
+python -B -I -S scripts/decision_drift.py --run FL07-r2 --through-turn 24 --verify --compare-windows
 ~~~
 
 已用固定版 Holmes 离线核对 475 个决策点。见[实验记录](DECISION_DRIFT.md)。
