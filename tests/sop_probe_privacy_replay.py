@@ -40,6 +40,9 @@ def _case(site, marker):
         cluster.events[-1]["message"] = "Readiness probe failed: exit status 1 " + marker
     elif site == "refused":
         http.update(path="/health/ready", port=8001)
+        cluster.pods["api-9b2c-c"]["spec"]["containers"][0]["readinessProbe"]["httpGet"].update(
+            path="/health/ready", port=8001
+        )
         cluster.events[-1]["message"] = (
             'Readiness probe failed: Get "http://192.0.2.2:8001/?key='
             + marker

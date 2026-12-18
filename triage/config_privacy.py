@@ -128,3 +128,44 @@ def event_message(reason, message):
     ):
         return HIDDEN
     return message
+
+
+def api_probe_targets(meta, spec):
+    """Retain only nonstandard, public HTTP targets on the actual API Pod, never raw URLs."""
+    containers = spec.get("containers")
+    if (
+        not str(meta.get("name")).startswith("api-")
+        or not isinstance(containers, list)
+        or len(containers) != 1
+        or not isinstance(containers[0], dict)
+        or containers[0].get("name") != "api"
+    ):
+        return {}
+    container = containers[0]
+    ports = container.get("ports")
+    if not isinstance(ports, list) or not all(isinstance(p, dict) for p in ports):
+        return {}
+    named = [p for p in ports if p.get("name") == "http"]
+    if len(named) != 1 or named[0].get("protocol", "TCP") != "TCP":
+        return {}
+    listener = named[0].get("containerPort")
+    if type(listener) is not int or not 1 <= listener <= 65535:
+        return {}
+    targets = {}
+    for key, expected in (("livenessProbe", "/health/live"), ("readinessProbe", "/health/ready")):
+        item = probe(container.get(key))
+        if any(k in item for k in ("exec", "grpc", "tcpSocket")):
+            continue
+        http = item.get("httpGet", {})
+        path, port = http.get("path"), http.get("port")
+        if (
+            path not in _PROBE_PATHS
+            or (port != "http" and type(port) is not int)
+            or http.get("scheme", "HTTP") != "HTTP"
+            or http.get("host")
+            or http.get("httpHeaderCount")
+            or (path == expected and port in ("http", listener))
+        ):
+            continue
+        targets[key] = {"path": path, "port": port, "http_port": listener}
+    return {"probe_targets": targets} if targets else {}

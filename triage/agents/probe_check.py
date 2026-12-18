@@ -81,6 +81,9 @@ def evidence(ab, ev: dict, namespace: str) -> list[str]:
     ports = [p.get("containerPort") for p in available if p.get("name") == "http"]
     if len(ports) != 1 or type(ports[0]) is not int or not 1 <= ports[0] <= 65535:
         return []
+    actual = pod.get("probe_targets")
+    if not isinstance(actual, dict) or actual.get(key) != {"path": path, "port": port, "http_port": ports[0]}:
+        return []
     wrong_port = type(port) is int and 0 < port <= 65535 and port != ports[0]
     receipt = ev.get("events")
     if (

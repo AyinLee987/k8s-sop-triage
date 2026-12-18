@@ -75,6 +75,9 @@ def test_connection_refused_requires_that_same_nonstandard_http_port(event_port,
     cluster.deploys["api"]["spec"]["template"]["spec"]["containers"][0]["readinessProbe"]["httpGet"].update(
         path="/health/ready", port=configured
     )
+    cluster.pods["api-9b2c-c"]["spec"]["containers"][0]["readinessProbe"]["httpGet"].update(
+        path="/health/ready", port=configured
+    )
     cluster.events[-1]["message"] = (
         f"Readiness probe failed: dial tcp 192.0.2.2:{event_port}: connect: connection refused"
     )
