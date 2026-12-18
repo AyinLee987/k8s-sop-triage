@@ -85,3 +85,33 @@ def test_components_match_independent_grades_for_each_ticket(sample):
             assert changed["evidence"] == 9
             assert changed["paid"] == changed["latest"] == 0
             assert changed["object"] < changed["mechanism"] < changed["evidence"]
+
+
+def test_optional_author_replay_matches_public_packets_but_rejects_another_layout(tmp_path, sample):
+    from pathlib import Path
+
+    path = Path(__file__).with_name("fixtures") / "timeline_authors.json"
+    out = tmp_path / "authored.html"
+    with pytest.raises(ValueError):
+        report.render(sample, out, authors=path)
+    assert not out.exists()
+    root = tmp_path / "current"
+    demo.run(root, seed=20261219)
+    report.render(root, out, authors=path)
+    html = out.read_text(encoding="utf-8")
+    assert not re.search("[a-f0-9]{24}", html)
+    groups = json.loads(html.split('id="data">')[1].split("</script>")[0])
+    assert len(groups) == 4 and groups[-1]["authored"] is True
+    assert groups[-1]["passes"] == dict.fromkeys(["original", "closed", "fork"], 15)
+    for row, example in zip(groups[-1]["records"], groups[0]["records"], strict=True):
+        assert row["index"] == example["index"] and row["cutoff"] == example["cutoff"]
+        assert row["fork"]["step"] is None and row["closed"]["step"] is None
+        assert row["original"]["steps"][3]["label"] == "购物车活动"
+        assert all(row["original"]["checks"].values())
+    modified = json.loads(path.read_bytes())
+    modified["groups"][0]["self_review"]["A"] = {"decision": "revise"}
+    other = tmp_path / "edited.json"
+    other.write_text(json.dumps(modified), encoding="utf8")
+    with pytest.raises(ValueError):
+        report.render(root, tmp_path / "edited.html", authors=other)
+    assert not (tmp_path / "edited.html").exists()

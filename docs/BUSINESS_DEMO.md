@@ -39,6 +39,17 @@ Start-Process .\cart-review.html
 
 页面由管理端生成。生成时检查原始和分支的文件摘要，重算分数和复核决策，并按原顺序核对记录。这里只接收三组完整的修订 3 演示结果。输出保留工单序号、别名、公开事件摘要、提交结论和通过情况，省去原始参数、真实标识和私有答案表。页面仍包含评分信息，不能用作盲测输入。页面不联网，切换选项不会发起真实查询。
 
+### 比较自主调查与规则对照
+
+~~~powershell
+python -B -E -S -m experiments.business.demo cart-autonomous-01 --seed 20261219
+python -B -E -S -m experiments.business.report cart-autonomous-01 cart-autonomous-01.html --authors tests/fixtures/timeline_authors.json
+~~~
+
+选择“自主调查”可以查看[三位作者的原始选择](TIMELINE_INTERVENTION.md#第-789-阶段--给原作者自己选查询和复核能改好几题)。默认仍只展示三组规则。原作者在看见评分前独立复核过，15 份都决定保留。页面上的两种复核方式分别是程序只看原证据和程序可替换查询，与作者自行复核分开。没有运行新模型。
+
+仅支持对应种子和已发布的作答文件。导出前以原工具重放，并核对每一轮调查者看到的材料，防止把不同排布的工单按序号硬配。先选中工单，再点“查看第几步”可定位到需要复核的决定。分项通过数面向全部 15 张工单，下方列出所选工单改动的内容。
+
 ## 五条输入的来源
 
 [生成器](../experiments/business/demo.py) 根据 [购物车实验的验收契约](../experiments/business/lab.py) 在临时目录合成五条最小记录。每条都从空车开始，加购后读到一行，结算读取购物车、模拟扣款、发送确认，再回读商品行数。五条记录的差异如下。

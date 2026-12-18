@@ -26,6 +26,9 @@ button[aria-pressed=true]{color:var(--accent);background:var(--tint);border-colo
 .metric{padding:9px 13px;background:var(--panel);color:var(--sub);font-size:13px}
 .metric strong{display:block;font-size:18px;font-weight:600;line-height:1.45}
 #components{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:14px;margin-top:3px;font-weight:550}
+#source{margin:-6px 0 15px;max-width:75ch}
+#jump{color:var(--accent);font-size:14px;margin-top:6px;padding:0 2px;border:none;border-bottom:1px solid var(--accent);border-radius:0;min-height:30px}
+.pair{scroll-margin:18px}.pair:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 @media(max-width:650px){
  .metric{text-align:center;padding:7px 0;font-size:12px}
  .metric strong{font-size:13px;white-space:nowrap}
@@ -73,6 +76,7 @@ footer{margin-top:16px;max-width:72ch}
 <button id="fork" type="button">允许替换查询</button>
 </div>
 </div>
+<p class="muted" id="source"></p>
 <section aria-labelledby="metricTitle">
 <h2 class="muted" id="metricTitle"></h2>
 <div id="metrics"></div>
@@ -88,13 +92,14 @@ footer{margin-top:16px;max-width:72ch}
 <div id="components"></div>
 <p class="summary" id="reason"></p>
 <p class="muted" id="note"></p>
+<button type="button" id="jump" hidden></button>
 </div>
 <div class="list">
 <div class="pair"><div class="head">步</div><div class="head">原调查</div><div class="head" id="after"></div></div>
 <div id="steps"></div>
 </div>
 </section>
-<footer>同一组衍生工单用于三种规则对照。故意写错订单或查错信息，用来验证纠错流程。通过要求订单、责任服务、机制和证据同时正确。结果不能用来估计真实模型的准确率。</footer>
+<footer>同一批模拟工单由五条业务记录衍生。联合通过要求五项同时正确。复核使用固定规则。重新查询的次数单独列出。这里的结果无法估计线上排障准确率。</footer>
 </main>
 <script type="application/json" id="data"><!--EVIDENCE--></script>
 <script>
@@ -142,6 +147,19 @@ function breakdown(g,a,b) {
 function display() {
   const g=group(), r=g.records[active], a=r.original, b=r[mode];
   breakdown(g,a,b);
+  $("source").textContent=g.authored?
+    "三位作者各自调查 5 张工单。首次提交全部通过，无提示自查时均保留原稿。下方两种复核方式均由程序执行。":
+    "规则对照 · "+[
+      "第 4 步固定查清空入参，可能漏查重试或采集范围。",
+      "提交时总把最近一次尝试填成成功订单。最后一次被拒付时会出错。",
+      "依据已有回包选择查询，检查复核是否会改坏原本正确的调查。"
+    ][Number($("policy").value)];
+  $("jump").hidden=!b.step;
+  $("jump").textContent=b.step?"查看第 "+b.step+" 步 ↓":"";
+  $("jump").onclick=()=>{
+    const focus=$("steps").querySelector(".focus");
+    if(focus){focus.tabIndex=-1;focus.focus({preventScroll:true});focus.scrollIntoView({block:"center"});}
+  };
   for (const m of ["closed","fork"]) $(m).setAttribute("aria-pressed",String(mode===m));
   $("score").textContent="联合通过　"+g.passes.original+"/"+g.total+" → "+g.passes[mode]+"/"+g.total;
   g.records.forEach((item,i) => {

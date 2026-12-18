@@ -5,8 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from . import challenge, intervention, repair, timeline
+from . import challenge, intervention, repair, timeline, timeline_session
 
 FIELDS = ("paid", "latest", "object", "mechanism", "evidence")
 GROUPS = {
@@ -134,7 +135,7 @@ def _check(actual, expected):
         raise ValueError("inconsistent report inputs")
 
 
-def _group(root, group):
+def _group(root, group, *, title=None):
     batch = root / "batch"
     original = group / "original"
     modes = ["closed", "fork"]
@@ -195,15 +196,46 @@ def _group(root, group):
             record[key] = info
         records.append(record)
     return {
-        "title": GROUPS[group.name],
+        "title": title or GROUPS[group.name],
         "total": total,
         "passes": {k: v["joint"] for k, v in scores.items()},
         "records": records,
     }
 
 
-def render(root: Path, out: Path):
+def _authors(root, source):
+    """Replay only the published decisions, checking what was shown before each step."""
+    record = timeline_session._read(source)
+    _check(timeline._digest(record), "b6fa6d35c9ab3cacb6440e5cf3efe949f75c5d44a2c48143222e28e47629b4f4")
+    batch = root / "batch"
+    names = sorted(p.name for p in (batch / "tasks").iterdir())
+    _check(len(names), 15)
+    with TemporaryDirectory() as tmp:
+        owner = Path(tmp)
+        original = owner / "original"
+        for index, group in enumerate(record["groups"]):
+            exchange = timeline_session.Exchange(batch, owner / str(index), names[index * 5 : index * 5 + 5])
+            packet = exchange.start()
+            _check(timeline._digest(packet), group["pages"][0])
+            for n, actions in enumerate(group["rounds"], 1):
+                packet = exchange.accept(n, actions)
+                _check(timeline._digest(packet), group["pages"][n])
+            exchange.finish(len(group["rounds"]), original)
+            _check(group["self_review"], {key: {"decision": "keep"} for key in exchange.names})
+        for mode in ("closed", "fork"):
+            branch = owner / mode
+            intervention.run(batch, original, branch, allow_branch=mode == "fork")
+            comparison = repair.compare(batch, original, branch, scorer=timeline.score)
+            repair._write(branch / "comparison.json", comparison)
+        return _group(root, owner, title="自主调查 · 三个 Codex 会话")
+
+
+def render(root: Path, out: Path, *, authors: Path | None = None):
     groups = [_group(root, root / key) for key in GROUPS]
+    if authors:
+        authors_group = _authors(root, authors)
+        authors_group["authored"] = True
+        groups.append(authors_group)
     data = json.dumps(groups, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
     template = Path(__file__).with_name("report.html").read_text(encoding="utf-8")
     html = template.replace("<!--EVIDENCE-->", data)
@@ -215,8 +247,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("demo", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--authors", type=Path, help="Saved author choices for the 20261219 demo only")
     args = parser.parse_args()
-    render(args.demo, args.out)
+    render(args.demo, args.out, authors=args.authors)
 
 
 if __name__ == "__main__":
