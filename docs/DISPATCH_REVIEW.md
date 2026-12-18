@@ -215,6 +215,8 @@ python -B -I -S scripts/dispatch_review.py --learn --static-checks --json
 
 [日志专项回放](../tests/log_end_time_replay.py)先按助手发出顺序冻结建议，再按调用 ID 关联记录。FL03-r3 第 3 轮中第 5、6 个请求的返回顺序恰好相反。546 次学习集日志查询中 8 个字符串空值全部收到时间解析错误。单独的告警记录另有 23 次查询，其中 1 次相同错误。两个来源合计 324 次 JSON 空值均未触发此提醒。原始数据没有固定其他条件的单字段重试，无法据此推算修正后的取证率。
 
+历史证据的散列按原始字节计算。`results/` 中保留各自原有的 LF 或 CRLF。若 Windows 上的旧工作区报告核验失败，可在仓库根目录运行 `python -B -I -S tests/result_line_endings_replay.py`。脚本分两次流式读取 HEAD，比较每份文件和 Git 对象，并独立检查 24 份原答卷、运行索引、盲键和终评组成的 27 份文件清单。两个模式均应显示 `different_from_git` 为 0 且 `review_manifest_matches` 为真。此命令不覆盖工作区文件。老工作区如有自行编辑的结果，先保留这些修改，在干净检出中复核原始数据。
+
 ~~~powershell
 python -B -I -S tests/log_end_time_replay.py
 python -m pytest -q tests/test_dispatch_static.py tests/test_dispatch_draft_policy.py tests/test_dispatch_draft_controls.py tests/test_log_end_time.py
