@@ -13,8 +13,9 @@ from collections import Counter
 from importlib.metadata import version
 from pathlib import Path
 
+from scripts import drift_receipts
 from scripts import incident_stream_replay as stream
-from triage import decision_drift, log_precision
+from triage import decision_drift, holmes_io, log_precision
 from triage.decision_drift_observer import DriftObserver
 from triage.redecision import require
 
@@ -42,8 +43,13 @@ class _Replay(stream._Replay):
 def check(steps, expected):
     """Check every display, including turns with no event and the first tied batch."""
     require(len(steps) == expected["turns"])
+    updates = Counter()
     for turn, (current, first) in enumerate(steps, 1):
         require(current["turn"] == turn)
+        observed = current.get("filter_updates", [])
+        require(holmes_io._same_json(observed, drift_receipts.filter_updates(expected, turn)))
+        for entry in observed:
+            updates["filter_" + entry["state"]] += 1
         terminal = expected.get("terminal") if turn == expected["turns"] else None
         require(current.get("terminal") == terminal)
         if "first_issue" in expected:
@@ -54,6 +60,7 @@ def check(steps, expected):
         require(first == [row for row in expected["first"] if row["turn"] <= turn])
     return Counter(
         decisions=len(steps),
+        **updates,
         affected_runs=int(bool(expected["first"])),
         tool_events=sum(row["issued"] is not None for row in expected["events"]),
         answer_events=sum(row["issued"] is None for row in expected["events"]),

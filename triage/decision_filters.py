@@ -106,6 +106,50 @@ def _later(sent, arrived, original, visible):
         yield item
 
 
+def latest(history, turn):
+    """Only evidence that just arrived. Called after the complete batch was checked."""
+    for msg in reversed(history):
+        if msg["role"] != "tool":
+            return []
+        if msg.get("name") == _TOOL:
+            break
+    else:
+        return []
+    sent, arrived = _index(history)
+    latest_pages = {n: pair for n, pair in arrived.items() if pair[0] == turn}
+    if not latest_pages:
+        return []
+    updates = []
+    for n, (issued_at, original) in sent.items():
+        # _scope already requires a single DNS label in the supported namespace.
+        if (
+            n not in arrived
+            or len(original["pod_name"]) > 63
+            or log_filter_guard._classify_filters(original) != "contradiction"
+        ):
+            continue
+        visible, reply = arrived[n]
+        if not (empty := _empty(original, reply)):
+            continue
+        if visible == turn:
+            updates.append(
+                {
+                    "source": n,
+                    "issued": n,
+                    "turn": issued_at,
+                    "visible_from": turn,
+                    "state": "origin",
+                    **{k: empty[k] for k in ("total", "matched", "excluded", "multiple_containers")},
+                }
+            )
+            continue
+        recent = {i: sent[i] for i in latest_pages}
+        for row in _later(recent, latest_pages, original, visible):
+            if page := row.pop("page", None):
+                updates.append({"source": n, **row, **page})
+    return updates
+
+
 def collect(messages, events):
     """Only use validated decision prefixes and independently rechecked empty replies."""
     sources = [e for e in events if e["kind"] == "empty_by_construction"]

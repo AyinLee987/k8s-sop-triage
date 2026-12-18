@@ -54,6 +54,11 @@ def _check_steps(messages, report):
             _require(step is not None)
             expected = report.get("terminal") if i == len(messages) - 1 else None
             _require(step.get("terminal") == expected)
+            _require(
+                holmes_io._same_json(
+                    step.get("filter_updates", []), drift_receipts.filter_updates(report, step["turn"])
+                )
+            )
             seen.extend(step["events"])
             gaps.extend(step["gaps"])
             syntax.extend(step["syntax"])

@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 
 from triage import (
+    decision_filters,
     decision_review,
     decision_series,
     decision_terminal,
@@ -153,6 +154,8 @@ def _classify(prefix, note):
 
     events.sort(key=lambda event: event["issued"])
     step = {"turn": turn, "events": events, "gaps": gaps, "syntax": syntax}
+    if updates := decision_filters.latest(prefix[:-1], turn):
+        step["filter_updates"] = updates
     if note["state"] == "answer":
         if check := note.get("symptom_check"):
             src = check["source"]
@@ -216,7 +219,7 @@ def _first(rows, key):
 
 def locate(messages, *, compacted):
     """Replay through the last draft. Later corroboration cannot change a detection."""
-    from triage import decision_filters, decision_recovery
+    from triage import decision_recovery
 
     try:
         _prefix(messages, compacted)

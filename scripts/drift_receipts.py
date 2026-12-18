@@ -83,6 +83,36 @@ def _logs(batch, fixed, turn):
                 )
 
 
+def filter_updates(report, turn):
+    """Project the frozen full timeline onto the latest batch, never an earlier one."""
+    result = []
+    for item in report.get("filter_checks", ()):
+        n = item["issued"]
+        if item["visible_from"] == turn:
+            result.append(
+                {
+                    "source": n,
+                    "state": "origin",
+                    **{
+                        k: item[k]
+                        for k in (
+                            "turn",
+                            "issued",
+                            "visible_from",
+                            "total",
+                            "matched",
+                            "excluded",
+                            "multiple_containers",
+                        )
+                    },
+                }
+            )
+        for action in item["later"]:
+            if (page := action.get("page")) and page["visible_from"] == turn:
+                result.append({"source": n, **{k: v for k, v in action.items() if k != "page"}, **page})
+    return result
+
+
 def check(messages, report):
     """Called only after pending() has confirmed each complete decision boundary.
 
