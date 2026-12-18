@@ -2,7 +2,8 @@
 const dispatchChecks = (() => {
   const earlier = {
     endpoint:"端点字段", arguments:"请求参数", log_filter:"日志筛选", log_retry:"空页重试", log_time:"日志时间窗",
-    log_target:"日志目标 Pod", table_columns:"表格删列", table_retry:"容器下标复查", query_static:"查询写法"
+    log_target:"日志目标 Pod", log_envelope:"日志参数嵌套",
+    table_columns:"表格删列", table_retry:"容器下标复查", query_static:"查询写法"
   };
   const later = {
     log_unquoted:"日志参数缺引号", log_missing_value:"日志参数缺值", query_unquoted:"查询参数缺引号",

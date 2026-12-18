@@ -20,6 +20,7 @@ _TOPICS = {
     "log_retry": "空页重试",
     "log_time": "日志时间窗",
     "log_target": "日志目标 Pod",
+    "log_envelope": "日志参数嵌套",
     "table_columns": "表格列",
     "table_retry": "容器下标复查",
     "endpoint": "EndpointSlice",

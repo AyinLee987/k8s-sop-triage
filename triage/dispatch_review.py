@@ -12,6 +12,7 @@ from triage import (
     dispatch_arguments,
     endpoint_dispatch,
     endpoint_retry,
+    log_envelope,
     log_filter_guard,
     log_parallel,
     log_retry,
@@ -235,6 +236,11 @@ def _assess(messages, turn, issued, batch, static_checks, address_states=False):
                 else:
                     note.summary["fields"] = list(fields)
                 existing[number] = note
+            if nested := log_envelope.warning(params, number, messages, issued):
+                code, controls = nested
+                previous = existing.get(number)
+                detail = log_envelope.ADVICE[code] + (previous.summary["advice"] if previous else "")
+                existing[number] = _notice(number, offset, "log_envelope", code, controls, detail)
             if warning := targets.get(log_target.target(params)):
                 # An unavailable target can prevent all filtering. Keep any independent
                 # advice, and never substitute a different replica or repair a time bound.

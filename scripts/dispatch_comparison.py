@@ -10,6 +10,7 @@ from triage import (
     coach_feedback,
     dispatch_review,
     holmes_io,
+    log_envelope,
     log_retry,
     log_target,
     query_arguments,
@@ -71,6 +72,8 @@ def _check_originals(raw, messages, indices, order, numbers):
         )
         _require(call.get("data") in (None, ""))
         params = holmes_io.parse_object(request["function"]["arguments"])
+        if "arguments" in params and log_envelope.bound_copy(call, request, reply):
+            continue
         _require(tool_evidence.parameters_match(name, params, saved.get("params")))
         if saved.get("status") == "error":
             if log_target.not_found(call, request, reply):

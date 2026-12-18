@@ -1,0 +1,114 @@
+"""Review nested fetch_pod_logs arguments without normalizing the original request."""
+
+from __future__ import annotations
+
+from triage import holmes_io, log_stages, query_arguments, query_review, tool_evidence
+
+_TOOL = "fetch_pod_logs"
+_FIELDS = log_stages._FIELDS
+_INVALID = (
+    TypeError,
+    ValueError,
+    AttributeError,
+    KeyError,
+    RecursionError,
+    OverflowError,
+)
+ADVICE = {
+    "nested_conflict": (
+        "日志请求同时有顶层字段和嵌套 arguments，二者不一致。核实目标和窗口，只保留一组明确参数。"
+        "不能假定工具会使用内层值。"
+    ),
+    "nested_ambiguous": "日志参数含额外的 arguments，无法确认完整且一致的参数组。请核对原意后只提交顶层字段。",
+    "nested_repeat": (
+        "嵌套的 arguments 重复了同一组日志参数。先前或同批已有同参数请求。"
+        "额外字段可能影响重复检查，请先核对结果和是否确需刷新。"
+    ),
+}
+
+
+def _complete(params):
+    """Only the full, ordinary seven-field log request. Never infer defaults."""
+    if not params or params.keys() != _FIELDS:
+        return False
+    if type(params["limit"]) is not int or params["limit"] <= 0:
+        return False
+    return all(
+        isinstance(params[k], str) and params[k].strip()
+        for k in ("namespace", "pod_name")
+    ) and all(
+        params[k] is None or isinstance(params[k], str) for k in _FIELDS - {"limit"}
+    )
+
+
+def classify(params):
+    if not params or "arguments" not in params:
+        return None
+    outer = {k: v for k, v in params.items() if k != "arguments"}
+    inner = query_review._object(params["arguments"])
+    if not _complete(outer) or not _complete(inner):
+        return "nested_ambiguous"
+    return "redundant" if holmes_io._same_json(inner, outer) else "nested_conflict"
+
+
+def _flat(params):
+    if _complete(params):
+        return params
+    if classify(params) == "redundant":
+        return {k: v for k, v in params.items() if k != "arguments"}
+    return None
+
+
+def warning(params, number, messages, issued):
+    """Only a conflict, an unclear request or a visible duplicate warrants intervention."""
+    kind = classify(params)
+    if not kind:
+        return None
+    if kind != "redundant":
+        return kind, []
+    flat = _flat(params)
+    prior, sibling = [], False
+    offset = len(issued) - len(messages[-1]["tool_calls"])
+    for message in messages:
+        for request in message.get("tool_calls") or ():
+            fn = request["function"]
+            n = issued[request["id"]]
+            if n == number or fn["name"] != _TOOL:
+                continue
+            other = _flat(query_review._object(fn["arguments"]))
+            if other and holmes_io._same_json(other, flat):
+                if n <= offset:
+                    prior.append(n)
+                else:
+                    sibling = True
+    return ("nested_repeat", prior) if prior or sibling else None
+
+
+def bound_copy(call, request, reply):
+    """Separate audit of an exact duplicate. Never treat the original wire echo as identical."""
+    try:
+        fn = request["function"]
+        if fn["name"] != _TOOL or not query_arguments.receipt_consistent(
+            call, request, reply
+        ):
+            return False
+        params = holmes_io.parse_object(fn["arguments"])
+        if classify(params) != "redundant":
+            return False
+        outer = _flat(params)
+        saved = call["result"]
+        if not holmes_io._same_json(saved["params"], outer):
+            return False
+        if tool_evidence.result_problem(call, outer, message=reply):
+            return False
+        issue, body = tool_evidence.unpack(
+            reply["content"], outer, request["id"], _TOOL, require_echo=True
+        )
+        return (
+            issue is None
+            and isinstance(saved.get("data"), str)
+            and bool(body)
+            and body == saved["data"].replace("\r\n", "\n")
+        )
+    except _INVALID:
+        return False
