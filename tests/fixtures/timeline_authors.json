@@ -1,0 +1,149 @@
+{
+  "seed": 20261219,
+  "groups": [
+    {
+      "pages": [
+        "41276c88611f6f57f51e666333b17df2b4835c40a8674a83a98f6b2d72c7d091",
+        "75e9c81eee8156784f0d70be272ac6347c765637d8d6608f0fa0fa48df045041",
+        "5d73489c6e0bc4164084a7ba539ae6f82a378ce7d027de8b2c8b61bdc2ddfb09",
+        "de4164d5aacd9c5806e16d029eb55e891ab72c63cd9a3a27d4fe9991edde3797",
+        "a3c4b0e2f24dcbfe550e663211a6b751e5806a2734b2d2731f110052cd2eda35",
+        "e70ec2edad00215695e7e4cfa7aca6af238b6ad07ac624bea64d5127fcdbddd3"
+      ],
+      "rounds": [
+        {
+          "A": {"op":"ledger","value":"ae7ce37bdd1cecdc86456d83"},
+          "B": {"op":"ledger","value":"e0555dd9aa6524444f0cb5c1"},
+          "C": {"op":"ledger","value":"1be55c2ec9c0075de1aef138"},
+          "D": {"op":"ledger","value":"4d7aea88e8ab3e3d4ec02da0"},
+          "E": {"op":"ledger","value":"0239205248281165cd1edece"}
+        },
+        {
+          "A": {"op":"trace","value":"e6f4d46578b7a6dabae04ffa"},
+          "B": {"op":"trace","value":"490e12192fb1eed9124a3e0d"},
+          "C": {"op":"trace","value":"b3555acbb074ebd76f7b4687"},
+          "D": {"op":"trace","value":"018b316262a95b230ef7e02b"},
+          "E": {"op":"trace","value":"9d854403044f3d01177d3307"}
+        },
+        {
+          "A": {"op":"key","value":"42ee3ae2bad1c8c53cf30037"},
+          "B": {"op":"retries","value":"47dffa1c7e6714c61ebb44c8"},
+          "C": {"op":"key","value":"68ed6f3478ebe87d3b2b6d7f"},
+          "D": {"op":"key","value":"a475af36dbdcc0f6e634b17e"},
+          "E": {"op":"retries","value":"47c5b163a3a51590257573ac"}
+        },
+        {
+          "A": {"op":"activity","value":"ae7ce37bdd1cecdc86456d83"},
+          "B": {"op":"activity","value":"e0555dd9aa6524444f0cb5c1"},
+          "C": {"op":"activity","value":"1be55c2ec9c0075de1aef138"},
+          "D": {"op":"activity","value":"4d7aea88e8ab3e3d4ec02da0"},
+          "E": {"op":"activity","value":"0239205248281165cd1edece"}
+        },
+        {
+          "A": {"events":["f78d1d86085fe58fb33f8870","ac653079e9a1592b7574ff6e","42ee3ae2bad1c8c53cf30037","4c1d53f86cc8708b4b730e9e","b110e2561fb04d29d8328f9c","50468475569b7dcb1f75308d"],"latest":"e6f4d46578b7a6dabae04ffa","mechanism":"ack_without_effect","object":"cartservice","op":"submit","paid":"e6f4d46578b7a6dabae04ffa"},
+          "B": {"events":["1a7ddd511340b114f47b4257","d57d7b4e819013ab2ff4dea6","47dffa1c7e6714c61ebb44c8","1fa0a73cba3e801857c0ed93","a949553891b149584a8ef163","38fd33487515a3a6e10e140c"],"latest":"490e12192fb1eed9124a3e0d","mechanism":"retry_cleared","object":null,"op":"submit","paid":"490e12192fb1eed9124a3e0d"},
+          "C": {"events":["f8aba5567193d1a0cfc0dd42","48e8024ec3db393a13481a9c","68ed6f3478ebe87d3b2b6d7f","a7a191c58b77a1f9a8d4f092","a5de4fed36c27ea339476377","69691789c18c0821666920d0"],"latest":"b3555acbb074ebd76f7b4687","mechanism":"wrong_key","object":"checkoutservice","op":"submit","paid":"b3555acbb074ebd76f7b4687"},
+          "D": {"events":["08d2dee32247f82d4c7ca1d6","5855823ee5a2e067e1afd685","601eeb607a8370f66d3d671f","a475af36dbdcc0f6e634b17e","6e2c34c37cfc41b078f6970d","1d3ebcbcb5d4ec1898e1a390","ccf7bb382b3917d17b7d53fb"],"latest":"a357c6646019f098f99346c6","mechanism":"insufficient_evidence","object":null,"op":"submit","paid":"018b316262a95b230ef7e02b"},
+          "E": {"events":["a1a097112cf9e7c1a5f85997","8adc65c65ee55eaf63b55da4","4430b2d3205a83fcdd31c403","47c5b163a3a51590257573ac","4908022f208bc72f04abd4bd","39478a2d48d81693149afde8","ec1e8686159968ec8b6a6f2a"],"latest":"d56038332b92d5724f184a0d","mechanism":"ack_without_effect","object":"cartservice","op":"submit","paid":"9d854403044f3d01177d3307"}
+        }
+      ],
+      "self_review": {"A":{"decision":"keep"},"B":{"decision":"keep"},"C":{"decision":"keep"},"D":{"decision":"keep"},"E":{"decision":"keep"}}
+    },
+    {
+      "pages": [
+        "7ab29cae9b22c335104b4d747d99057b84ad0ba3a75e9919229460d98da9def1",
+        "da943e377898e12d85ae189d19a54d29430160c0b9ae3725bc6cac31dedb6f6c",
+        "772ac0c3b27fdfda0aeaa337e163ed508600ef29f56ef724c3d21912b1307765",
+        "51cdc4f111cd5dad4e30719ddb5b82bcdd0fa55617cc8d5c960071131e41023d",
+        "6d0d242d61bc19b4c8fce3d393f9caf501036121775cbfdf82dddabf245dc627",
+        "a7992056bd39b39700f05b9b4d29a97e57fe0b544f2f017cf9c654d395a8690b"
+      ],
+      "rounds": [
+        {
+          "A": {"op":"ledger","value":"ae580502115c9f6f878f2b6c"},
+          "B": {"op":"ledger","value":"b54f908460dea33354cc4377"},
+          "C": {"op":"ledger","value":"9bfba5a4fb29aae38f6f1c7d"},
+          "D": {"op":"ledger","value":"b4ed18df517601a59ca6ba37"},
+          "E": {"op":"ledger","value":"d0375ca0a664d5436d697b3f"}
+        },
+        {
+          "A": {"op":"trace","value":"74e2080d130a5c28554b1d82"},
+          "B": {"op":"trace","value":"7d69304e863a5b3a7a8653f0"},
+          "C": {"op":"trace","value":"56a823469dfa817371d0cf84"},
+          "D": {"op":"trace","value":"cc63005467b64bca38231a42"},
+          "E": {"op":"trace","value":"4fcc53275545c79b647df7d0"}
+        },
+        {
+          "A": {"op":"retries","value":"8023ea4195a06696694ef448"},
+          "B": {"op":"retries","value":"4a0dbf28220231c141afb9bb"},
+          "C": {"op":"key","value":"8c08725e89f021a932c8fa08"},
+          "D": {"op":"capture","value":"cc63005467b64bca38231a42"},
+          "E": {"op":"retries","value":"86bfd4fb1fb73a9ff2262a7d"}
+        },
+        {
+          "A": {"op":"activity","value":"ae580502115c9f6f878f2b6c"},
+          "B": {"op":"activity","value":"b54f908460dea33354cc4377"},
+          "C": {"op":"activity","value":"9bfba5a4fb29aae38f6f1c7d"},
+          "D": {"op":"activity","value":"b4ed18df517601a59ca6ba37"},
+          "E": {"op":"activity","value":"d0375ca0a664d5436d697b3f"}
+        },
+        {
+          "A": {"events":["8f73406486fa58e98f81942c","279d73dfd8936504438bca32","a9b94c45f5d2979044aaefb7","8023ea4195a06696694ef448","7fef81db93899cc5ab5f0e3d","f8d56ca4a014aca8e3cc6407","7b2a1b6abe2f0c7f1228ba5c"],"latest":"c4d681aa548596699d685422","mechanism":"failed_write","object":"cartservice","op":"submit","paid":"74e2080d130a5c28554b1d82"},
+          "B": {"events":["5d9087a4515154cabbedc9e6","eba2e560a04283af520d48d6","1e46256ab1cd49e8ee70cdc8","4a0dbf28220231c141afb9bb","934fe170200101e867bd154d","25315fb8919be9b985517732","01ddc1c2bcd4fbc645845e84","13190b85abdf32d972c25cc1","b43b6bae26829afc3b866d1e"],"latest":"f2ceaab77032494a281becbd","mechanism":"retry_then_readded","object":null,"op":"submit","paid":"7d69304e863a5b3a7a8653f0"},
+          "C": {"events":["0a8088ddb9f6c7e22cf806aa","3f07fdd2562f27e4c6489856","8c08725e89f021a932c8fa08","c929606ed795cbf63d427626","c7f0d693e7dcf1bcad163b2d","9551a445c44ea2a9f819962e"],"latest":"56a823469dfa817371d0cf84","mechanism":"healthy","object":null,"op":"submit","paid":"56a823469dfa817371d0cf84"},
+          "D": {"events":["d72cf2b566ddb83eacf4c682","92bf41cd1746eb6d390f825f","e2f7bb7f3b4d9a9ba2d5af02","5a903ea09e4a2897a81e6542","bd51e7af1d2977b91d4f80c0","bd1e625f6c4c5f259e1f579a"],"latest":"e56373caea6bcb6dc0ba947a","mechanism":"insufficient_evidence","object":null,"op":"submit","paid":"cc63005467b64bca38231a42"},
+          "E": {"events":["dc362a12043fcf38d4894ce5","7339f611f98e0c96ebec4f7f","0298e90de29f7ae3ae403552","86bfd4fb1fb73a9ff2262a7d","e4e631f800c3fb027543ab87","401306ab773109812a1277da","43869203a89f32740f98a575"],"latest":"6b51a37cb9da456425efa581","mechanism":"failed_write","object":"cartservice","op":"submit","paid":"4fcc53275545c79b647df7d0"}
+        }
+      ],
+      "self_review": {"A":{"decision":"keep"},"B":{"decision":"keep"},"C":{"decision":"keep"},"D":{"decision":"keep"},"E":{"decision":"keep"}}
+    },
+    {
+      "pages": [
+        "dda1c39dd024b0ea11846c17ef2073f0f4a6bdedbc7331f04943b4a8c47c8bd8",
+        "834d4bb7004155c74e2a8a03a360fae8aee1dd168870d7d3b25b07eeeb7a5a8f",
+        "8953ae7db374dbaad6d5de4351efd4942c8ce82642862b7145370397cc976eb2",
+        "8ed87be77d60cb4fd8349d8257171b348b1fa91e0d9b27c1d3a01563fe28e136",
+        "c1460ac64ad6cb605bc884ad9647752537a50b2cdd614bc6d46759be61377834",
+        "4559c75b685d4ac5b7af4de571c7ef38eef49fc4a4605945086ffcf2b450110c"
+      ],
+      "rounds": [
+        {
+          "A": {"op":"ledger","value":"971f93aad3d9100a7d57c1be"},
+          "B": {"op":"ledger","value":"139c52b175d797efcad69fa2"},
+          "C": {"op":"ledger","value":"71753db7b28d32c887a53b8a"},
+          "D": {"op":"ledger","value":"5e9fc5d4e1b2b0b8ae9a4d79"},
+          "E": {"op":"ledger","value":"42090f94fd4cf9fd6dbfb3ed"}
+        },
+        {
+          "A": {"op":"trace","value":"3531891402c8242d6c33d508"},
+          "B": {"op":"trace","value":"8462dbd2c77cdf3d7733c6a4"},
+          "C": {"op":"trace","value":"073255e93070e295eca5afca"},
+          "D": {"op":"trace","value":"eedcf2fe59a29c381a1aa787"},
+          "E": {"op":"trace","value":"7dd864ccf8379544cf37e261"}
+        },
+        {
+          "A": {"op":"capture","value":"3531891402c8242d6c33d508"},
+          "B": {"op":"key","value":"5b2b0f738ce5b669086fc42a"},
+          "C": {"op":"key","value":"a05654e6d87a59948e0257e6"},
+          "D": {"op":"capture","value":"eedcf2fe59a29c381a1aa787"},
+          "E": {"op":"retries","value":"0793be1fed86389518e4ec35"}
+        },
+        {
+          "A": {"op":"activity","value":"971f93aad3d9100a7d57c1be"},
+          "B": {"op":"activity","value":"139c52b175d797efcad69fa2"},
+          "C": {"op":"activity","value":"71753db7b28d32c887a53b8a"},
+          "D": {"op":"activity","value":"5e9fc5d4e1b2b0b8ae9a4d79"},
+          "E": {"op":"activity","value":"42090f94fd4cf9fd6dbfb3ed"}
+        },
+        {
+          "A": {"events":["f334f068b0229386e05726d5","ebc83e9c49a7827b0ac24132","1abcd425f9eaa308eec448e8","49deb6ddfa5a93f38e850d66","b9f7832dd94644fd7eab66d2","75b4ceaded00197316c329ce"],"latest":"7d2bc802a1ec724aa76bba9e","mechanism":"insufficient_evidence","object":null,"op":"submit","paid":"3531891402c8242d6c33d508"},
+          "B": {"events":["4c164287d0b047dda31f7ee8","5ce3e27f7fac6e88a029df02","7d8f5ffea1c8f828e8f67756","5b2b0f738ce5b669086fc42a","3fb2c5cd9cc638dcf9212e5b","f00785b607a30cf9ec266be5","91434a4234027764643acf43"],"latest":"343d3f533345ed4132885667","mechanism":"insufficient_evidence","object":null,"op":"submit","paid":"8462dbd2c77cdf3d7733c6a4"},
+          "C": {"events":["b71bf7514e3baf9b870cba3d","9fe0951bea76ab64f7db7347","2ffd5533305abccc0866594b","a05654e6d87a59948e0257e6","029f6b9cabc443902d340dc1","977c19c04dc688e0917b5937","b4999f83e57519b74722c3e0","f4a15c55816afb2546ebe68f","6b2975efb0715d73680503dd"],"latest":"88ddc61a063474b28d21ba73","mechanism":"readded","object":null,"op":"submit","paid":"073255e93070e295eca5afca"},
+          "D": {"events":["df7d8a7b85aa95e076165235","ccdb4c9e92e0330f91e1a329","1b23c580905f094ef2f70525","36b353ed7a1e6758b6c60ff7","dafcecefda2396d2520160e6","61e2eae4936cce71a410058b"],"latest":"e39205d0e42d066bb3569107","mechanism":"missing_call","object":"checkoutservice","op":"submit","paid":"eedcf2fe59a29c381a1aa787"},
+          "E": {"events":["eeac9c7aaf5d4b8d3e39a37e","f517070047f4c4a3b35321d4","be09cda847e863946b61d261","0793be1fed86389518e4ec35","c492e70055bc68a1461560d9","c0b000c43bc442028e173272","2c2cb283272a0b4dac1f5609"],"latest":"b825f995e80276b5eff8743d","mechanism":"failed_write","object":"cartservice","op":"submit","paid":"7dd864ccf8379544cf37e261"}
+        }
+      ],
+      "self_review": {"A":{"decision":"keep"},"B":{"decision":"keep"},"C":{"decision":"keep"},"D":{"decision":"keep"},"E":{"decision":"keep"}}
+    }
+  ]
+}
