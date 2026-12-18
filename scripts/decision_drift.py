@@ -165,7 +165,19 @@ def _calls(numbers):
     return "、".join(f"#{n}" for n in numbers)
 
 
-def _describe(e):
+_ERROR_NAMES = {
+    "log_unquoted": "日志参数缺少引号",
+    "log_missing_value": "日志参数缺值",
+    "query_unquoted": "查询参数缺少引号",
+    "columns": "表格列错误",
+    "selector": "筛选条件错误",
+    "jq_index": "jq 取值类型错误",
+    "jq_iterate": "jq 遍历空值",
+    "jq_syntax": "jq 语法错误",
+}
+
+
+def _describe(e, arrivals):
     step = f"第 {e['turn']} 轮"
     if e["issued"] is None:
         step += f"提交 {e['field']}"
@@ -179,7 +191,11 @@ def _describe(e):
         return f"{step}。{spot}"
     why, advice = decision_drift.REASONS[e["kind"]]
     if e["prior"]:
-        why += "参见此前发出的 " + _calls(e["prior"]) + "。"
+        times = {arrivals.get(n) for n in e["prior"]}
+        if len(times) == 1 and None not in times and (seen := times.pop()) <= e["turn"]:
+            why += f"{_calls(e['prior'])} 的报错在第 {seen} 轮已可见。"
+        else:
+            why += "参见此前发出的 " + _calls(e["prior"]) + "。"
     if e["kind"] == "median_conflict":
         why += (
             f"共 {e['count']} 个数，排序后第 {e['rank']} 个为 {e['median_ms']} 毫秒，"
@@ -312,11 +328,13 @@ def render(result):
         label = row["run"] or "当前调查"
         lines += ["", f"## {label}", ""]
         start = len(lines)
+        arrivals = {error["issued"]: error["visible_from"] for error in row["errors"]}
+        port_replies = {p["issued"] for p in row.get("port_checks", ()) if p["stage"] == "reply"}
         if not row["first_issue"]:
             lines.append("未定位到能证实的参数解析问题或决策矛盾。")
         for event in sorted([*row["syntax"], *row["events"]], key=lambda x: (x["turn"], x["issued"] or 0)):
             when = "首次" if event in row["first_issue"] else "后续"
-            lines.append(f"- **{when}**　" + _describe(event))
+            lines.append(f"- **{when}**　" + _describe(event, arrivals))
         for check in row.get("filter_checks", ()):
             lines.append("- **后查**　" + _filter_note(check))
         for record in row.get("port_checks", ()):
@@ -336,8 +354,11 @@ def render(result):
                     f"- #{error['issued']} 的错误在第 {error['visible_from']} 轮可见。"
                     f"第 {proof['visible_from']} 轮从 {_calls(proof['issued'])} {_observed(proof)}"
                 )
-            elif error in row["first_error"]:
-                lines.append(f"- 第 {error['visible_from']} 轮看到 #{error['issued']} 报错，补证状态未知。")
+            elif error["issued"] not in port_replies:
+                lines.append(
+                    f"- 第 {error['visible_from']} 轮看到 #{error['issued']} 报错"
+                    f"（第 {error['turn']} 轮发出，{_ERROR_NAMES[error['kind']]}），补证状态未知。"
+                )
         if "archive_by_issued" in row:
             lines[start:] = [drift_positions.label(line, row["archive_by_issued"]) for line in lines[start:]]
     return "\n".join(lines)
