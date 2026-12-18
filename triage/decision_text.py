@@ -32,7 +32,7 @@ def _require(value):
         raise ValueError("inconsistent wording span")
 
 
-def _token(content, original, index):
+def _token(content, original, index, field_name="explains"):
     """Find one string token by decoded keys, never by matching the old prose."""
     text = content.strip()
     fence = holmes_io.json_fence(text)
@@ -44,7 +44,8 @@ def _token(content, original, index):
     decode = json.JSONDecoder().raw_decode
     pos = len(raw) - len(raw.lstrip())
     node = original
-    for wanted in ("root_causes", index, "explains"):
+    _require(field_name in ("explains", "cause"))
+    for wanted in ("root_causes", index, field_name):
         is_object = type(node) is dict
         _require(raw[pos] == ("{" if is_object else "["))
         pos = _SPACE(raw, pos + 1).end()
@@ -86,11 +87,11 @@ def _bounds(token, value):
     return offsets
 
 
-def _change(content, original, revised, index):
-    old = original["root_causes"][index]["explains"]
-    new = revised["root_causes"][index]["explains"]
+def _change(content, original, revised, index, *, field_name="explains"):
+    old = original["root_causes"][index][field_name]
+    new = revised["root_causes"][index][field_name]
     _require(type(old) is type(new) is str and old != new)
-    start, end = _token(content, original, index)
+    start, end = _token(content, original, index, field_name)
     bounds = _bounds(content[start:end], old)
     left = 0
     while left < min(len(old), len(new)) and old[left] == new[left]:

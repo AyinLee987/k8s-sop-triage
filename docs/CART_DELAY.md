@@ -119,3 +119,22 @@ python -m pytest tests/test_cart_ordering.py tests/test_cart_delay.py tests/test
 使用 `python -B -I -S scripts/decision_previews.py --learn --evidence` 查看清单末尾，或对未提交的完整消息使用 `--stdin --evidence --json`，检查 `cart_write_checks`。观察器在 `evidence=True` 时通过 `cart_write_check` 返回同一组引用。下一次选择会清空结果。原始模型消息不变。
 
 在[六类业务复核的固定比较](DECISION_EVIDENCE_VALUE.md)之外单列加购。对原 24 份调查回放，只多提示了前述一份，原有内容不变。工具或答复预览仍是 7 份，合并业务证据后由 10 份升至 11 份，其中 8 份原未通过，3 份原通过。新增规则是在查看剩余失败后调整的，没有独立的选样优势或纠错成功率结论。
+
+## 生成一处可撤销的措辞草稿
+
+[改写函数](../triage/cart_write_qualification.py)只处理主因的 `cause` 字段以逐次调用增量开头、明确列出 GetCart、EmptyCart、AddItem 且附有递增的整数毫秒区间的情况。时间范围仅保留为待核假设。不会确认其余两种方法的耗时，也不会改动对象、机制或把另一个服务写成故障原因。下面是合成例句。
+
+> 原判断为“每个 gRPC 调用（GetCart/EmptyCart，含 AddItem 操作）稳定多出约 280–340ms”。
+
+> 草稿为“每次多出约 280–340ms 是待核假设。GetCart、EmptyCart 的逐次耗时仍需核对。现有日志能看到 AddItem 入口，无法确定加购耗时增量”。
+
+先核对其他字段和正文。再有加购表述，暂缓单处改写。涉及逐次调用或出现相同区间两个端点的段落，列出位置供人复核。数字并列和关键词重合均不能证明前后矛盾。检查只支持约定的表述，无法识别所有同义改写和跨句指代。
+
+在 24 份学习答复中生成一份草稿，451 次工具选择均不生成草稿。仅替换一段 86 字节内容，插入 162 字节。复原这段后原文字节完全相同。另有 7 处位置需复核，其中正文 3 处。改完再次执行不会重复生成草稿。追加三种其他加购表述后，三次都保留证据提醒并放弃改写。未将草稿交给模型或重新评分。
+
+~~~powershell
+python -B -I -S scripts/cart_write_preview.py --learn
+python -B -m pytest tests/test_cart_write_qualification.py tests/test_decision_text.py
+~~~
+
+[命令行工具](../scripts/cart_write_preview.py)使用 `--stdin` 从标准输入读入截至答复的 UTF-8 消息数组，默认只返回位置、字节长度和相关表述类别。仅在这个模式下可加 `--include-text`，此时 `private_text` 包含原答复中未经脱敏的其他文字，只供本地复核。学习集模式只输出统计，不输出正文。任何模式都不会提交报告或发送请求。
