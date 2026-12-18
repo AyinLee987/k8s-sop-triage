@@ -13,9 +13,36 @@ if not __package__:
 
 
 from scripts import dispatch_review, drift_receipts
-from triage import decision_drift, decision_terminal
+from triage import decision_drift, decision_filters, decision_terminal, holmes_io
 
 _require = dispatch_review._require
+
+
+def _visible_checks(report, turn):
+    """Project the finished log timeline onto one decision; never disclose a future receipt."""
+    for item in report.get("filter_checks", ()):
+        if item["visible_from"] > turn:
+            continue
+        later = []
+        sent, seen = set(), set()
+        for query in item["later"]:
+            if query["turn"] > turn:
+                continue
+            row = dict(query)
+            sent.add(row["issued"])
+            if "page" in row:
+                if row["page"]["visible_from"] <= turn:
+                    seen.add(row["issued"])
+                else:
+                    del row["page"]
+            later.append(row)
+        yield {
+            **item,
+            "later": later,
+            "first_query": [n for n in item["first_query"] if n in sent],
+            "first_rows": [n for n in item["first_rows"] if n in seen],
+            "first_match": [n for n in item["first_match"] if n in seen],
+        }
 
 
 def _check_steps(messages, report):
@@ -30,10 +57,13 @@ def _check_steps(messages, report):
             seen.extend(step["events"])
             gaps.extend(step["gaps"])
             syntax.extend(step["syntax"])
+            observed = decision_filters.collect(messages[: i + 1], seen)
+            _require(holmes_io._same_json(observed, list(_visible_checks(report, step["turn"]))))
     _require(seen == report["events"] and gaps == report["gaps"] and syntax == report["syntax"])
     combined = sorted([*syntax, *seen], key=lambda x: (x["turn"], x["issued"] or 0))
     _require([e for e in combined if e["turn"] == combined[0]["turn"]] == report["first_issue"])
     _require([e for e in seen if e["turn"] == seen[0]["turn"]] == report["first"])
+    _require(holmes_io._same_json(observed, report.get("filter_checks", [])))
     drift_receipts.check(messages, report)
 
 
@@ -129,6 +159,53 @@ def _observed(proof):
     return fields + "。"
 
 
+def _filter_note(check):
+    n = check["issued"]
+    total, hits = check["total"], check["matched"]
+    intro = f"第 {check['visible_from']} 轮看到 #{n} 返回空页。"
+    if check["multiple_containers"]:
+        intro += "以下计数为多容器合计。"
+    if not total:
+        intro += "工具没有读到输入行。"
+    elif not hits:
+        intro += f"{total} 行中包含条件命中 0 行。对这批输入只撤掉排除条件仍然查空。"
+    else:
+        intro += f"{total} 行中命中 {hits} 行，全被排除。无法确认这些行是否在目标时段内。"
+    if not check["first_query"]:
+        return intro + "尚未见支持核对的同名 Pod 后查。"
+    notes = [intro]
+    for action in check["later"]:
+        q = action["issued"]
+        page = action.get("page")
+        if q in check["first_query"] or q in check["first_rows"] or q in check["first_match"]:
+            how = {"cleared": "取消了文本筛选", "impossible": "筛选仍互斥", "other": "另查同名 Pod"}[
+                action["filters"]
+            ]
+            how += {"removed": "，取消了时间限制", "changed": "，更改了查询时段"}.get(action["window"], "")
+            notes.append(f"第 {action['turn']} 轮 #{q} {how}。")
+        if not page:
+            continue
+        if page["state"] == "empty" and q in check["first_query"]:
+            notes.append(f"第 {page['visible_from']} 轮 #{q} 仍为空页。")
+            if page["stage"] == "time":
+                scope = "多容器合计，" if page["multiple_containers"] else ""
+                notes.append(
+                    f"{scope}通过文本条件的 {page['after_text']} 行都未通过时间筛选。请核对查询时段。"
+                )
+        if q in check["first_rows"] or q in check["first_match"]:
+            scope = "多容器合计" if page["multiple_containers"] else ""
+            notes.append(
+                f"第 {page['visible_from']} 轮 #{q} {scope}显示 {page['shown']}/{page['available']} 行，"
+                f"其中 {page['original_hits']} 行命中原包含词。"
+            )
+    if check["first_rows"]:
+        shown = set(check["first_rows"] + check["first_match"])
+        if any(r["window"] == "rolling" for r in check["later"] if r["issued"] in shown):
+            notes.append("相对时窗可能移动。")
+        notes.append("不能确认与原查询是同一批输入。")
+    return "".join(notes)
+
+
 def render(result):
     n = result["summary"]
     lines = [
@@ -149,6 +226,8 @@ def render(result):
         for event in sorted([*row["syntax"], *row["events"]], key=lambda x: (x["turn"], x["issued"] or 0)):
             when = "首次" if event in row["first_issue"] else "后续"
             lines.append(f"- **{when}**　" + _describe(event))
+        for check in row.get("filter_checks", ()):
+            lines.append("- **后查**　" + _filter_note(check))
         for gap in row["gaps"]:
             lines.append(
                 f"- 第 {gap['turn']} 轮 #{gap['issued']} 相比 {_calls(gap['prior'])} 少查了字段。"

@@ -216,7 +216,7 @@ def _first(rows, key):
 
 def locate(messages, *, compacted):
     """Replay through the last draft. Later corroboration cannot change a detection."""
-    from triage import decision_recovery
+    from triage import decision_filters, decision_recovery
 
     try:
         _prefix(messages, compacted)
@@ -272,8 +272,10 @@ def locate(messages, *, compacted):
                 )
                 origin["followup"] = proof
 
+        filters = decision_filters.collect(messages, events)
         return {
             "version": 1,
+            **({"filter_checks": filters} if filters else {}),
             "turns": turn,
             "calls": len(turns),
             "last": note["state"],

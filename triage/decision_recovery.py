@@ -71,19 +71,22 @@ def _literal(value):
 
 
 def _log_page(params, reply):
-    """Confirm each visible content row. The formatter strips the Kubernetes timestamp."""
+    if not log_arguments._scope(params):
+        return None
+    return _visible_rows(params, reply)
+
+
+def _visible_rows(params, reply, *, original=None):
+    """Only after the caller has validated the literal grammar and request scope."""
     name = "fetch_pod_logs"
-    if (
-        reply.get("name") != name
-        or reply.get("status", "success") != "success"
-        or not log_arguments._scope(params)
-    ):
+    if reply.get("name") != name or reply.get("status", "success") != "success":
         return None
     state, text = turn_replay.visible_body(params, reply, name)
     if state != "verified" or not (totals := log_funnel.visible_totals(params, text)):
         return None
     body, _ = log_preview.split_output(text.replace("\r\n", "\n").lstrip("\n"))
     include, exclude = _literal(params["filter"]), _literal(params["exclude_filter"])
+    hits = 0
     for row in body.splitlines():
         content = log_selection._content(row, totals["multiple_containers"], params["pod_name"])
         if (
@@ -93,7 +96,12 @@ def _log_page(params, reply):
             or (exclude and exclude.search(content))
         ):
             return None
-    return {k: totals[k] for k in ("shown", "available", "multiple_containers")}
+        if original is not None and original.search(content):
+            hits += 1
+    facts = {k: totals[k] for k in ("shown", "available", "multiple_containers")}
+    if original is not None:
+        facts["original_hits"] = hits
+    return facts
 
 
 def _logs(arrivals):
