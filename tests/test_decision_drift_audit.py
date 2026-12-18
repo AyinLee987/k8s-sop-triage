@@ -12,12 +12,14 @@ def _sample():
         "tool_error": True,
         "preview": False,
         "conflict": True,
+        "issue": True,
+        "syntax": False,
         "tool_conflict": False,
         "report_conflict": True,
     }
     return {
         "A-r1": flags,
-        "A-r2": {**flags, "report_conflict": False, "conflict": False},
+        "A-r2": {**flags, "report_conflict": False, "conflict": False, "syntax": True},
         "B-r1": {**flags, "tool_error": False, "report_conflict": False, "tool_conflict": True},
     }
 
@@ -32,7 +34,21 @@ def test_do_not_confuse_a_failure_with_a_proven_wrong_step():
     assert view["preview"]["runs"] == 0 and view["report_conflict"]["failed"] == 1
     assert view["not_flagged"]["failed"] == 1 and view["tool_conflict"]["passed"] == 1
     assert view["conflict"]["failed"] == view["conflict"]["passed"] == 1
+    assert view["syntax_only"] == view["syntax"] and view["syntax_only"]["failed"] == 1
+    assert view["issue"] == view["total"] and view["no_issue"]["runs"] == 0
     assert (screens, grades) == before
+
+
+def test_issue_must_equal_union_without_double_counting():
+    screens = _sample()
+    grades = dict.fromkeys(screens, False)
+    screens["B-r1"]["syntax"] = True
+    view = audit.compare(screens, grades)
+    assert view["syntax"]["runs"] == 2 and view["syntax_only"]["runs"] == 1
+    assert view["issue"]["runs"] == 3
+    screens["B-r1"]["issue"] = False
+    with pytest.raises(ValueError):
+        audit.compare(screens, grades)
 
 
 @pytest.mark.parametrize("damage", ["drop", "extra", "numeric", "overlap", "untyped", "unknown"])

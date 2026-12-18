@@ -24,6 +24,8 @@ def screen(messages):
         "tool_error": bool(errors),
         "preview": bool(view["first_preview"]),
         "conflict": bool(events),
+        "syntax": bool(view["syntax"]),
+        "issue": bool(view["first_issue"]),
         "tool_conflict": any(e["issued"] is not None for e in events),
         "report_conflict": any(e["issued"] is None for e in events),
     }
@@ -32,10 +34,11 @@ def screen(messages):
 def compare(frozen, passed):
     require(bool(frozen) and frozen.keys() == passed.keys())
     require(all(type(p) is bool for p in passed.values()))
-    profiles = ("tool_error", "preview", "conflict", "tool_conflict", "report_conflict")
+    profiles = ("tool_error", "preview", "conflict", "tool_conflict", "report_conflict", "syntax", "issue")
     for flags in frozen.values():
         require(flags.keys() == set(profiles) and all(type(x) is bool for x in flags.values()))
         require(flags["tool_conflict"] + flags["report_conflict"] == int(flags["conflict"]))
+        require(flags["issue"] == (flags["conflict"] or flags["syntax"]))
 
     def breakdown(names):
         failures = {name for name in names if not passed[name]}
@@ -50,6 +53,10 @@ def compare(frozen, passed):
     for profile in profiles:
         table[profile] = breakdown([name for name in frozen if frozen[name][profile]])
     table["not_flagged"] = breakdown([name for name in frozen if not frozen[name]["conflict"]])
+    table["syntax_only"] = breakdown(
+        [name for name in frozen if frozen[name]["issue"] and not frozen[name]["conflict"]]
+    )
+    table["no_issue"] = breakdown([name for name in frozen if not frozen[name]["issue"]])
     return table
 
 
