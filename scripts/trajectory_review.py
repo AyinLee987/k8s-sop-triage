@@ -76,6 +76,7 @@ _NOTE_HEADERS = {
     "locust": ("压测端与前端的请求统计", "仅核对调查时可见的累计表。查询范围、任务路径和时钟假设均需另行核实。"),
     "followup": ("购物车报错后的下单活动", "只用调查时可见的前端日志核对后续请求。按轨迹分别计算，同一会话不代表同一次购买。"),
     "focus": ("主诉和伴随故障分开核对", "只单列一处解释。保留全部根因、原判分和复核权限。"),
+    "cart_preflight": ("购物车补查预检", "只核对当时能否提出第一次读取。额外次数按不同的服务假设分别估计。"),
     "cart_service_path": ("购物车下游服务核对", "每份调查只记录第一次能确定单个下游服务的时点。未重发查询或改动评分。"),
     "cart_decisions": ("购物车日志补查与服务核对", "只比较紧接着的单次补查，不重发查询或修改评分。"),
     "cart_retry": ("购物车日志补查条件", "只核对已验证的单页证据。不同页面可能重复，不能加总。"),
@@ -169,9 +170,11 @@ def _local_review(
     preferred = set()
     if cart_followup:
         from triage import cart_decision_review as decisions
-        from triage import cart_service_path
+        from triage import cart_preflight_note, cart_service_path
 
         note = decisions.inspect(raw, trace)
+        if note:
+            add("cart_preflight", cart_preflight_note.inspect(raw, trace), cart_preflight_note.markdown)
         add("cart_decisions", note, decisions.markdown)
         preferred = decisions.preferred(note)
         add("cart_service_path", cart_service_path.inspect(raw, trace), cart_service_path.markdown)
@@ -282,7 +285,7 @@ def prepare(
         and (kind != "frontend_clock" or frontend_clock)
         and (kind != "log_guide" or log_guide)
         and (kind != "log_handoff" or log_handoff)
-        and (kind not in ("cart_decisions", "cart_service_path") or cart_followup)
+        and (kind not in ("cart_decisions", "cart_service_path", "cart_preflight") or cart_followup)
     }
     for f in files:
         ticket = uuid.uuid4().hex

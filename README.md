@@ -20,7 +20,7 @@ python -m experiments.business.report cart-demo-01 cart-review.html
 - [本地日志交接页](docs/LOG_HANDOFF.md#按服务或报告位置查阅) 可以用 `python -B -I -S scripts/log_handoff_view.py --out local/log-browse.html` 生成。按服务、报告条目和实际展示行数找回要复查的调用。两项都从本地 FL 学习记录读取，无需 API。
 - [工具发出前的批次检查](docs/DISPATCH_REVIEW.md) 可直接用 `python -B -I -S scripts/dispatch_review.py --run FL04-r3 --turn 17` 查看当轮为何不宜直接删列。用 `--learn` 替换运行编号和轮次，可一并检查学习集中的日志重试和 EndpointSlice 请求。
 - [排障时的工具纠错提示](docs/TOOL_COACH.md#在学习批次中启用纠错提示) 提供无需 API 的合成自检。仅 V4 学习题可显式开启，默认关闭。
-- [购物车日志补查](docs/CART_REPLAN.md#在现有复盘中查看补查建议) 可在复盘命令中加上 `--cart-followup`，对照每轮能补查的行和调查结束时仍缺的证据。对已选定的服务，可继续[核对 Service 与切片端口](docs/ENDPOINT_EVIDENCE.md#只用当轮消息决定要补哪份配置)。
+- [购物车日志补查](docs/CART_REPLAN.md#在现有复盘中查看补查建议) 可在复盘命令中加上 `--cart-followup`，打开 `local/cart_preflight.md` 核对哪些行能按原时间窗补查，各服务还需要几次读取。`local/cart_decisions.md` 保留原轨迹后来取得的证据。对已选定的服务，可继续[核对 Service 与切片端口](docs/ENDPOINT_EVIDENCE.md#只用当轮消息决定要补哪份配置)。
 - [按原调用核对日志行](docs/LOG_HANDOFF.md#从原调用定位到日志行) 可在本地复核时加上 `--log-guide`，从 `local/log_guide.md` 查同一请求的前端错误和 5xx 完成行，单行线索另列。
 - [回到字段变化的那一轮](docs/TRAJECTORY_TIMELINE.md#回到字段变化的那一轮) 在本地时间线命令加 `--endpoint-progress`，按报错和回包逐页核对当时缺哪些字段。
 - [按目标核对重复的 EndpointSlice 错误](docs/TOOL_LOCALIZATION.md#直接打开按目标归并的清单) 可在复核命令中加上 `--tool-checks`，打开 `local/endpoint_groups.md` 查看哪些报错共用一份回包、仍缺地址还是端口。

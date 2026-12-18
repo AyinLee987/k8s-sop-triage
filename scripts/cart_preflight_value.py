@@ -17,11 +17,12 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import cart_recovery_preflight as pf
-from triage import cart_decision_review, cart_slice_fields, service_decision
+from triage import cart_preflight_note
 
 audit = pf.audit
 _require = pf._require
-_SERVICES = tuple(cart_slice_fields.SERVICES.values())
+_SERVICES = cart_preflight_note._SERVICES
+_state = cart_preflight_note.scenarios
 
 
 def _at(messages):
@@ -35,51 +36,6 @@ def _at(messages):
         ready = pf.cart_recovery_assist.preview(h, budget=3)
         if ready.state == "ready":
             return h, turn, ready.selected
-
-
-def _state(prefix, turn, bindings):
-    arrivals = audit.tool_coach._arrivals(prefix, latest_only=False)
-    used = {}
-    for pos, req, reply in arrivals:
-        if pf.cart_request_review._page(req, reply, fill_log_default=True):
-            _require(cart_decision_review._confirmed(bindings[req["id"]], req, reply))
-        used[pos["issued"]] = req, reply
-    rows = pf.cart_request_review.review(prefix)["requests"]
-    out = {}
-    for name in _SERVICES:
-        counts = Counter()
-        for row in rows:
-            if cart_slice_fields.SERVICES.get(row["outcome"]) != name:
-                continue
-            first = min(r["turn"] for r in row["references"] if "rpc" in r)
-            counts["prior_pairs" if first < turn else "same_batch_pairs"] += 1
-        plan = service_decision.preview(prefix, name, budget=2)
-        _require(plan is not None)
-        state = plan.summary
-        _require(not state["pending"])
-        for side, refs in state["evidence"].items():
-            for ref in refs:
-                req, reply = used[ref["issued"]]
-                _require(cart_decision_review._confirmed(bindings[req["id"]], req, reply))
-            counts[side + "_observations"] += len(refs)
-        fresh = service_decision.preview(prefix, name, budget=2, since_turn=turn + 1)
-        _require(fresh is not None)
-        # A what-if boundary, not a claim of a deployment or elapsed time.
-        counts.update(
-            if_new_window_reads=len(fresh.queries),
-            if_new_window_blocked=len(fresh.summary["window"]["blocked_by_prior"]),
-            matching_selector=int(state["selector"] == "matches"),
-            mapping_verified=int(state["mapping"] == "verified"),
-            different_selector=int(state["selector"] == "different"),
-            checked_ports=int(state["need"] == "matched"),
-            prior_pair_seen=int(counts["prior_pairs"] > 0),
-            any_pair_seen=int(counts["prior_pairs"] + counts["same_batch_pairs"] > 0),
-            service_read=int("service" in state["selected"]),
-            slice_read=int("slice" in state["selected"]),
-            additional_reads=len(plan.queries),
-        )
-        out[name] = counts
-    return out
 
 
 def _freeze(record):
