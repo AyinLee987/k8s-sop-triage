@@ -55,3 +55,33 @@ def test_export_rejects_modified_input_before_writing(tmp_path, sample, item):
         assert not (tmp_path / "bad.html").exists()
     finally:
         path.write_bytes(backup)
+
+
+def test_components_match_independent_grades_for_each_ticket(sample):
+    from experiments.business import timeline
+
+    for policy in report.GROUPS:
+        group = report._group(sample, sample / policy)
+        for mode in ("original", "closed", "fork"):
+            folder = sample / policy / mode
+            score = timeline.score(sample / "batch", folder if mode == "original" else folder / "attempts")
+            for ticket, name in zip(group["records"], sorted(score["results"]), strict=True):
+                checks = ticket[mode]["checks"]
+                assert checks == {
+                    field: score["results"][name][field]
+                    for field in ("paid", "latest", "object", "mechanism", "evidence")
+                }
+                assert all(checks.values()) == ticket[mode]["pass"]
+                if policy == "latest" and mode == "original":
+                    assert all(value for field, value in checks.items() if field != "paid")
+        if policy == "fixed-key":
+            changed = {
+                field: sum(
+                    not r["original"]["checks"][field] and r["fork"]["checks"][field]
+                    for r in group["records"]
+                )
+                for field in report.FIELDS
+            }
+            assert changed["evidence"] == 9
+            assert changed["paid"] == changed["latest"] == 0
+            assert changed["object"] < changed["mechanism"] < changed["evidence"]

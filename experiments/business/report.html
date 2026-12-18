@@ -22,6 +22,15 @@ select,button{color:var(--ink);background:var(--panel);border:1px solid var(--li
 select{width:100%}button{cursor:pointer}button:hover{border-color:var(--accent)}
 button[aria-pressed=true]{color:var(--accent);background:var(--tint);border-color:var(--accent);font-weight:650}
 #score{font-size:16px;font-weight:600;white-space:nowrap}
+#metrics{display:grid;grid-template-columns:repeat(5,1fr);margin:6px 0 21px;gap:1px;border:1px solid var(--line);border-radius:10px;background:var(--line);overflow:hidden}
+.metric{padding:9px 13px;background:var(--panel);color:var(--sub);font-size:13px}
+.metric strong{display:block;font-size:18px;font-weight:600;line-height:1.45}
+#components{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:14px;margin-top:3px;font-weight:550}
+@media(max-width:650px){
+ .metric{text-align:center;padding:7px 0;font-size:12px}
+ .metric strong{font-size:13px;white-space:nowrap}
+}
+@media(max-width:360px){.metric{font-size:11px}.metric strong{font-size:12px}}
 #chooser{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 18px}
 #chooser button{width:44px;padding:2px 0;line-height:1.4;font-size:14px}
 #chooser small{display:block;letter-spacing:0;font-size:11px}
@@ -64,6 +73,10 @@ footer{margin-top:16px;max-width:72ch}
 <button id="fork" type="button">允许替换查询</button>
 </div>
 </div>
+<section aria-labelledby="metricTitle">
+<h2 class="muted" id="metricTitle"></h2>
+<div id="metrics"></div>
+</section>
 <div class="headline">
 <h2>选择工单</h2>
 <span id="score"></span>
@@ -72,6 +85,7 @@ footer{margin-top:16px;max-width:72ch}
 <section id="review" aria-live="polite" aria-atomic="false">
 <div class="heading">
 <div class="headline"><h2 id="why"></h2><span class="result" id="outcome"></span></div>
+<div id="components"></div>
 <p class="summary" id="reason"></p>
 <p class="muted" id="note"></p>
 </div>
@@ -105,8 +119,29 @@ function detail(item,shared=false) {
   for (const text of item.lines) cell.append(el("p",text));
   return cell;
 }
+const fields = {paid:"成功订单", latest:"最近尝试", object:"责任服务", mechanism:"故障机制", evidence:"证据引用"};
+function breakdown(g,a,b) {
+  $("metricTitle").textContent="分项通过数 · 共 "+g.total+" 张工单";
+  $("metrics").replaceChildren();
+  for (const [key,title] of Object.entries(fields)) {
+    const before=g.records.filter(r=>r.original.checks[key]).length;
+    const after=g.records.filter(r=>r[mode].checks[key]).length;
+    const tile=el("div",undefined,"metric");
+    tile.append(el("span",title),el("strong",before+" → "+after,after>before?"ok":after<before?"bad":""));
+    $("metrics").append(tile);
+  }
+  const describe=(test) => Object.keys(fields).filter(k=>test(a.checks[k],b.checks[k])).map(k=>fields[k]).join("、");
+  const fixed=describe((x,y)=>!x&&y), lost=describe((x,y)=>x&&!y), open=describe((x,y)=>!x&&!y);
+  const notices=[];
+  if (fixed) notices.push(el("span",fixed+"改对","ok"));
+  if (lost) notices.push(el("span",lost+"由对变错","bad"));
+  if (open) notices.push(el("span",open+"仍未通过","bad"));
+  if (!notices.length) notices.push(el("span","五项均保持正确","muted"));
+  $("components").replaceChildren(...notices);
+}
 function display() {
   const g=group(), r=g.records[active], a=r.original, b=r[mode];
+  breakdown(g,a,b);
   for (const m of ["closed","fork"]) $(m).setAttribute("aria-pressed",String(mode===m));
   $("score").textContent="联合通过　"+g.passes.original+"/"+g.total+" → "+g.passes[mode]+"/"+g.total;
   g.records.forEach((item,i) => {

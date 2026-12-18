@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import challenge, intervention, repair, timeline
 
+FIELDS = ("paid", "latest", "object", "mechanism", "evidence")
 GROUPS = {
     "fixed-key": "固定查清空入参",
     "latest": "把最后一次尝试当作成功订单",
@@ -173,7 +174,10 @@ def _group(root, group):
                         names.setdefault(r["request"], f"订单 {len(names) + 1}")
         record = {"index": number, "cutoff": _time(task["as_of"])}
         for key, rows in traces.items():
-            info = {"steps": _steps(task, rows, names), "pass": scores[key]["results"][name]["joint"]}
+            result = scores[key]["results"][name]
+            checks = {field: result[field] for field in FIELDS}
+            _check(all(checks.values()), result["joint"])
+            info = {"steps": _steps(task, rows, names), "pass": result["joint"], "checks": checks}
             if key in reports:
                 report = reports[key]
                 reason = ISSUES[report["issue"]]
