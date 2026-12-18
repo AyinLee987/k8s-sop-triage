@@ -9,13 +9,16 @@ from __future__ import annotations
 import re
 
 from triage.log_pages import (
+    _DISPLAY,
+    _TOTAL,
     _counts,
+    _source,
     _time_bounds,
     archived_output,
     reviewed_events,
     validated_pages,
 )
-from triage.log_preview import split_output
+from triage.log_preview import TRUNCATION_PREFIX, split_output
 from triage.log_stages import _COUNT, _FIELDS, _count, _scope
 from triage.log_time import timestamp_ns
 
@@ -137,6 +140,50 @@ def filtering(params, text):
         "excluded": excluded,
         "available": available,
         "shown": shown,
+    }
+
+
+def clipped_display(params, text):
+    """Keep a marker and a page's advertised counts separate from verified coverage."""
+    if not _scope(params) or not isinstance(text, str):
+        return None
+    body, footer = split_output(text.replace("\r\n", "\n").lstrip("\n"))
+    if not footer or len(footer) > 65536 or not body.startswith(TRUNCATION_PREFIX):
+        return None
+    lines = body.split("\n")
+    if (
+        lines[0] != TRUNCATION_PREFIX
+        or body.count(TRUNCATION_PREFIX) != 1
+        or body.splitlines() != lines
+        or any(not s.strip() for s in lines)
+        or not _source(footer, params)
+    ):
+        return None
+    totals = [m for line in footer.splitlines() if (m := _TOTAL.fullmatch(line))]
+    displays = [m for line in footer.splitlines() if (m := _DISPLAY.fullmatch(line))]
+    if len(totals) != 1 or len(displays) != 1:
+        return None
+    display = displays[0]
+    total, selected, available, omitted = (
+        int(n.replace(",", ""))
+        for n in (totals[0][1], display[1] or display[2], display[3] or display[1], display[4] or "0")
+    )
+    delivered = len(lines) - 1
+    # If even a literal log row with the marker would give the advertised
+    # count, we cannot independently establish a display discrepancy.
+    if selected + omitted != available or not len(lines) < selected <= available <= total:
+        return None
+    try:
+        if not _text_counts(params, footer, (total, selected, available, omitted)):
+            return None
+    except (ValueError, StopIteration):
+        return None
+    return {
+        "available": available,
+        "omitted": omitted,
+        "selected": selected,
+        "delivered": delivered,
+        "difference": selected - delivered,
     }
 
 

@@ -81,6 +81,7 @@ def run():
         "states": Counter(r["state"] for r in rows),
         "verified": sum("losses" in r for r in rows),
         "display_only": sum(bool(r.get("display_only")) for r in rows),
+        "with_clipping_details": sum("clipping" in r for r in rows),
         "literal": len(literal),
         "literal_both": sum(
             r["literal_include"] and r["literal_exclude"] for r in literal

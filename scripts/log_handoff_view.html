@@ -127,6 +127,7 @@ footer {padding:17px 0 0}
       <option value="literal_include">包含文本 null</option><option value="literal_exclude">排除文本 null</option>
       <option value="removed">排除 null 且有删行</option>
       <option value="display_only">单独核实计数的空页</option>
+      <option value="clipping">含截断标记且页脚可核对</option>
       <option value="lost_include">未通过包含条件</option><option value="lost_exclude">被排除</option><option value="lost_time">时间窗外</option>
     </select></label>
     <label class="item">报告条目<select id="claim"></select></label>
@@ -238,6 +239,7 @@ function summaries() {
   $("match").textContent = "逐页核对 · "+new Set(results.map(p => p.run)).size+" 份调查";
 }
 function explain(p) {
+  if (p.clipping) return "页脚描述的是交付前的选择。可见正文不含截断标记和页脚，差额也不包括展示上限已省略的行。无法据此还原缺失内容或判断服务是否有故障。";
   if (p.state === "error") return "工具报错。先核对请求参数和回包，不能据此判断日志是否为空。";
   if (p.state === "unverified") return "请求、回包或页尾未通过核对。保留原始调用编号，不推算数量。";
   if (p.total && p.state === "empty" && p.losses) {
@@ -268,7 +270,18 @@ function detail(p) {
   const line = node("div",null,"top");
   line.append(node("strong",p.run+(toolsOnly ? " · 发出 #"+p.issued+" · 回包 #"+p.returned : " · #"+p.call)),node("span",labels[p.state],"pill "+colors[p.state]));
   d.append(line,node("p","第 "+p.turn+" 轮请求　→　第 "+p.visible_from+" 轮可见","sub"),node("hr"));
-  d.append(node("h2",p.service || "对象未核实"));
+  d.append(node("h2",p.clipping ? "正文含截断标记" : p.service || "对象未核实"));
+  if (p.clipping) {
+    const c = p.clipping;
+    for (const [label,n,color] of [
+      ["筛选后可展示",c.available],["展示上限省略",c.omitted],
+      ["页脚声明展示",c.selected],["可见正文",c.delivered,"ok"],["声明与正文差额",c.difference,"warn"]
+    ]) {
+      const fact = node("div",null,"fact");
+      fact.append(node("span",label),node("strong",format(n),color));
+      d.append(fact);
+    }
+  }
   if (p.service) {
     const tags = [p.time_filter && "时间",p.text_filter && "文本"].filter(Boolean);
     d.append(node("p","目标 "+p.target+" · "+(tags.length ? tags.join("、")+"筛选" : "无时间或文本条件"),"sub"));
@@ -342,7 +355,7 @@ function show() {
       p.links.length && p.links.length+" 条关联"].filter(Boolean);
     button.append(
       pair(p.run,(toolsOnly ? "发出 #"+p.issued : "#"+p.call)+" · 可见轮 "+p.visible_from),
-      pair(p.service || "未核实",tags.join(" · ")),
+      pair(p.clipping ? "含截断标记" : p.service || "未核实",p.clipping ? "正文 "+format(p.clipping.delivered)+" 行" : tags.join(" · ")),
       pair(p.available ? format(p.shown)+" / "+format(p.available) : "—",labels[p.state]),
       pair(format(p.omitted),null,colors[p.state])
     );

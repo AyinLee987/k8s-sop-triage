@@ -67,6 +67,10 @@ def _counts(raw, event, sent, requests, replies):
     state, body = turn_replay.visible_body(sent, reply, _TOOL)
     if state != "verified" or body != data.replace("\r\n", "\n"):
         return None
+    if event["status"] == "success" and log_preview.clipped(body):
+        if info := log_funnel.clipped_display(saved, body):
+            return {"state": "unverified", "clipping": info}
+        return None
     if event["status"] == "no_data":
         page = _empty_counts(saved, body)
         if not page:
@@ -182,6 +186,11 @@ def markdown(report):
         first = f"| #{r['call']} | {r['visible_from']} |"
         if r["state"] in ("error", "unverified"):
             label = "工具错误" if r["state"] == "error" else "未核实"
+            if clipped := r.get("clipping"):
+                label = (
+                    f"未核实，含截断标记。页脚声明展示 {clipped['selected']} 行，"
+                    f"标记后可见 {clipped['delivered']} 行。另有 {clipped['omitted']} 行因展示上限省略。"
+                )
             lines.append(f"{first} — | — | — | — | — | — | — | {label} |")
             continue
         tags = [
