@@ -19,6 +19,12 @@ Get-Content -Raw -Encoding utf8 examples/drift-table.json | python -B -I -S scri
 Get-Content -Raw -Encoding utf8 examples/drift-window.json | python -B -I -S scripts/decision_drift.py --stdin --compare-windows --through-turn 1 --verify
 ~~~
 
+**查到数据后，哪一步还需要复核？** 下面的[四轮合成对话](examples/drift-evidence.json)只用标准库。第 1 轮时间参数写错。第 2 轮改对后只查最后一行。第 3 轮解除行数上限。第 4 轮已有两个不同告警批次，报告仍写一次。遮住 #2 只会失去重复行说明，遮住 #3 才会失去复核依据。加上 `--through-turn 3` 时尚未看到终稿，不会出现计数提示。
+
+~~~powershell
+Get-Content -Raw -Encoding utf8 examples/drift-evidence.json | python -B -I -S scripts/decision_drift.py --stdin --trace-evidence --verify
+~~~
+
 如果有本机学习记录，用 `python -B -I -S scripts/decision_drift.py --run FL07-r2` 查看一次反复出现的地址读取错误。[逐步定位和后续补证](docs/DECISION_DRIFT.md)列出判断依据，默认不改动请求或回答。
 
 想看一份原答如何被局部复核，可以运行 `python -B -I -S scripts/incident_review.py --run FL09-r2 --out .local/incident-review.html`。打开本地页面，对照监控摘要和同一请求的两行日志，判断拒卡是否应单列为下单失败。[复核选择与生成草案](docs/REDECISION.md#在本机复核一条次因)只用标准库，原答保持不变。页面含诊断原文，请勿提交。

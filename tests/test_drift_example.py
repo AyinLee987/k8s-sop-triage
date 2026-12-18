@@ -91,3 +91,25 @@ def test_pinned_time_comparison_needs_no_live_cluster_or_private_cohort(tmp_path
         assert ("第 3 轮看到 3 行" in text) == (turn == 3)
         assert not any(x in text for x in ["**首次**", "synthetic", "Remove the filter", "2025-01-01"])
     assert "工具时间范围" not in _demo(tmp_path, data=data)
+
+
+def test_terminal_evidence_demo_keeps_time_repair_separate_from_the_count(tmp_path):
+    data = json.loads((_ROOT / "examples/drift-evidence.json").read_bytes())
+
+    def trace(*args):
+        result = json.loads(_demo(tmp_path, "--json", "--trace-evidence", *args, data=data))
+        row = result["records"][0]
+        assert row["first_with_time"][0]["issued"] == 1
+        return row["evidence_trace"]
+
+    assert trace("--through-turn", "3") == []
+    (item,) = trace()
+    assert item["submitted"] == 4 and item["kind"] == "check_shipper_count"
+    assert item["time_context"] == [
+        {"turn": 1, "issued": 1, "visible_from": 2, "first_rows": [2], "first_visible": 3, "linked": [3]}
+    ]
+    assert [(p["issued"], p["without"]) for p in item["pages"]] == [(2, "other_overlap"), (3, "absent")]
+    assert item["without_cited"] == "absent" and item["only_cited"] == "same"
+    answer = data["messages"][-1]
+    answer["content"] = answer["content"].replace("1 次 collector busy", "2 次 collector busy")
+    assert trace() == []
