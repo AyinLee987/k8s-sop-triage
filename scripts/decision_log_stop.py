@@ -51,8 +51,7 @@ _CASES = {
 }
 
 
-def _wire(api, rows):
-    params = report._page(api, 200)[0]
+def _source(rows):
     lines = []
     raw = []
     for i, (code, duration, key) in enumerate(rows, 1):
@@ -60,10 +59,14 @@ def _wire(api, rows):
         row = status._done(ms, "completion", code, request=f"sample-{key}", took=duration, nested=key == 7)
         lines.append(f"[{pages.POD}/server] {pages.pinned._at(ms)} {row.text}")
         raw.append(row.text)
+    return raw, "\n".join(lines)
+
+
+def _wire(api, rows):
+    params = report._page(api, 200)[0]
+    raw, lines = _source(rows)
     wire = {
-        name: pages.render_wire(
-            api, {**params, "filter": value, "limit": 2}, "\n".join(lines), clock=pages._Clock
-        )
+        name: pages.render_wire(api, {**params, "filter": value, "limit": 2}, lines, clock=pages._Clock)
         for name, value in (("early", "request complete"), ("late", "500"), ("peer", "irrelevant"))
     }
     for args, state, body in wire.values():
@@ -133,12 +136,20 @@ def _run(ctx, wire, policy, *, position=None, reverse=False):
         initial["tool_calls"][(position or 1) - 1] = deepcopy(follow["tool_calls"][0])
         expected = deepcopy(initial)
     choice = _Choice(policy, follow)
+    result, _ = _dispatch(ctx, api, wire, policy, initial, expected, choice, adopt, position, reverse)
+    return result
+
+
+def _dispatch(ctx, api, wire, policy, initial, expected, choice, adopt, position, reverse, *, lookup=None):
     reads = []
 
     def backend(*args):
         raise ValueError("unexpected tool")
 
     def fetch(params):
+        if lookup is not None and reads:
+            _require(reads == ["early"] and "late" not in wire)
+            wire["late"] = lookup(params.model_dump())
         (label,) = [k for k, (p, _, _) in wire.items() if holmes_io._same_json(params.model_dump(), p)]
         _require(label not in reads)
         reads.append(label)
@@ -147,7 +158,7 @@ def _run(ctx, wire, policy, *, position=None, reverse=False):
 
     def verify(row, reply, client):
         label = row["id"]
-        if label == "early" and not adopt:
+        if label == "early" and policy == "after_error":
             return coach_feedback.supports_hint(row, reply, client, mode=coach_feedback.ARGUMENT_MODE)
         params, state, body = wire[label]
         result = client["result"]
@@ -193,7 +204,7 @@ def _run(ctx, wire, policy, *, position=None, reverse=False):
         body = records[label][2]["result"]["data"]
         line = body.splitlines()[answer["completion_line"] - 1]
         _require(json.loads(line[line.index("{") :])["http.resp.status"] == 500)
-    return {
+    result = {
         "reads": len(reads),
         "requests": len(records),
         "turns": len(env.inputs),
@@ -201,6 +212,7 @@ def _run(ctx, wire, policy, *, position=None, reverse=False):
         "follow": len(env.inputs) == 3,
         "received": choice.note,
     }
+    return result, records
 
 
 def _truth(rows):
