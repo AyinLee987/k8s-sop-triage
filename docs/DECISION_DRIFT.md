@@ -609,3 +609,24 @@ python -B tests/drift_filter_defaults_controls.py --source <本机固定版本�
 只改[发出前的局部检查](../triage/decision_drift.py)，不对工具请求或全局参数补值。目标和两项筛选都必须真实存在。只给出单端绝对时间时仍不判断。原始回包、后查和临时提示保留原来的独立范围，省略字段的请求不会因此自动得到补查结论或发送提示。检查 546 次历史日志请求，5 次参数无法解析，可解析请求中只有 1 次省略可选项，且没有同时使用两种筛选。原来 4 个互斥位置不变。
 
 第 745 阶段全量测试 36,436 项通过。本次 70 个相关文件 1,726 项通过，含 [32 个范围对照](../tests/test_drift_filter_defaults.py)。固定的 12 道独立动作题输出与修复前逐项相同，合并检查仍有 5/6 正例完全定位，6 道对照均无误报，分组表达式仍漏 1 道。24 份整段输出、475 个决策点和原提示对照不变。没有新的线上效果证据。
+
+## 第 747 阶段 · 两次互斥筛选能否解释终稿的两条排除判断？
+
+**没有证据把这两条排除判断归咎于错误筛选。** 第 711 阶段两位阅读者圈出的 FL05-r1 终稿 `not_causes.0` 和 `.1` 分别对支付调用、邮件确认提出一个截止秒之后没有请求的判断。第 7 轮 #14 和第 8 轮 #16 的筛选确有矛盾。第 17 轮才看到这两项陈述。报告未明确这个钟点的日期、时区和取整方式。
+
+[独立检查](../scripts/drift_event_boundary.py)先核验已冻结的学习清单和报告中的目标，独立检查同名 Pod、无文本筛选、单容器页面里的调用入口。不使用原有互斥提示或补查列表选页。根据[支付入口](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/paymentservice/server.js#L35-L43)和[模拟邮件服务入口](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/emailservice/email_server.py#L97-L103)标记，只认应用收到请求的行。邮件使用[应用记录产生时间](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/emailservice/logger.py#L20-L34)。不使用页脚取数时间代替事件时间，也不把日志行数当订单量。
+
+| 核对对象 | 首次可见 | 可见行 | 入口标记 | 边界行 | 相对报告所写秒的起点 |
+|---|---|---:|---:|---|---:|
+| 支付 Charge | 第 11 轮 #20 | 29 | 12 | 第 28 行 | +183 毫秒 |
+| 邮件 SendOrderConfirmation | 第 10 轮 #17 | 18 | 12 | 第 18 行 | +186.8153 毫秒 |
+
+仅假定报告钟点落在对应页的同一 UTC 日。按秒的起点严格比较，两项都有一条更晚的可见记录。若“之后”从下一整秒开始，两页均未见符合条件的记录。两种读法结果不同，保留歧义。两条时间接近不能证明属于同一笔订单。另有[容器日志轮转](https://kubernetes.io/docs/concepts/cluster-administration/logging/#log-rotation)和[不同来源的时钟](https://opentelemetry.io/docs/specs/otel/logs/data-model/#field-timestamp)限制，不能用剩余空白断定没有请求。
+
+逐条遮住 31 份回包，原参数、编号和终稿不变。只有遮住 #20 或 #17 会分别失去对应的边界记录。遮住 #14、#16 不改变任一结果。另计最早证据仅推迟的情况，本例没有。[反事实回放](https://arxiv.org/pdf/2606.08275#page=1)与[可执行干预的报告建议](https://arxiv.org/pdf/2611.05650#page=1)均为预印本。这次只执行了证据复核器，不能推断原模型会如何重新决策。没有修改原评分、主因或定位计数。
+
+~~~powershell
+python -B -I -S scripts/drift_event_boundary.py
+~~~
+
+[53 个合成测试](../tests/test_drift_event_boundary.py)核对纳秒边界、重叠证据、并发顺序、跨日、日志级别和请求来源。80 个相关文件共 2,019 项通过，含上述合成测试。
