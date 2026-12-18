@@ -1076,3 +1076,12 @@ python -B -I -S scripts/drift_suggestions.py
 | FL07-r2 | 59 → 61 | 59 → 61 | 放宽或删包含 | 第 25 轮保留包含，只扩时间 | 第 26 轮显示 3 行 |
 
 后一例原来已有 3 行通过文本条件，排除条件未再删行。原输入的 10,763 行中，只去包含也最多保留 10,760 行，原展示上限只有 20 行。但无法证明那样会一直空。实际做法有依据，不能把没有按建议删包含记作 Agent 偏离。若执行器已按毫秒筛选，推演整秒行为的旁注不适用。
+
+## 第 782 阶段 · 什么时候能复核“日志无错误”？
+
+[旧复盘](TRAJECTORY_DRAFT.md)检查的是存档。新的[逐字段核对](../triage/decision_log_scope.py)只取草稿和此前能看到的对话。即使第 5 轮只给出一部分日志，判断的坐标也应落在写出这句排除理由的轮次。仅核对 `not_causes.i.why` 中能单独辨认的说法，不推断 Agent 实际引用了哪页。
+
+- 范围提示要求对象明确、回显一致、筛选后可展示数量大于实际展示量。只描述已经核实的页面，多个容器仅报整页数字。[Holmes 页脚](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L539-L551)和 [Kubernetes 轮换行为](https://kubernetes.io/docs/concepts/cluster-administration/logging/#log-rotation)分别限制了展示和输入。一次展示全部也无法证明服务从未出错。
+- 对前端另查同一请求的错误和 500。要求可核验的单来源、同页、行序正确、目标一致，其他可见页没有该请求的冲突。保留具体行号，分别说明否认的是错误、500 或 5xx。仅当作字段复核材料，不重写整份报告。
+
+[FEVER](https://aclanthology.org/N18-1074/) 区分证据不足与反例，[FActScore](https://aclanthology.org/2023.emnlp-main.741/) 按单项陈述核对，[AgentRx](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/) 为约束附上步骤证据。这里没有做关键失败归因。合成页、旧覆盖检查和明确否定检查共通过 208 项测试，含其他 Pod、先后颠倒、跨页拆对、后页 200、503、条件与撤回语句，以及先看部分再看完整页。
