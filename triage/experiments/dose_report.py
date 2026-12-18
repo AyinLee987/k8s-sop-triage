@@ -7,24 +7,9 @@ from collections import defaultdict
 
 from triage import report
 
-_INTERRUPTED = {
-    "experiment_cost_limit",
-    "model_usage_unknown",
-    "model_invalid_response",
-    "dry_run_cost_limit",
-}
-
 
 def _valid(row):
-    # A local per-diagnosis call limit is still a diagnostic result. A global
-    # spending stop or an unusable provider reply interrupts the experiment.
-    return (
-        not row.get("env_failure")
-        and not row.get("reset_failure")
-        and row.get("stop_reason") not in _INTERRUPTED
-        and isinstance(row.get("grade"), dict)
-        and type(row["grade"].get("correct")) is bool
-    )
+    return report._exclusion(row) is None
 
 
 def _rate(rows):
