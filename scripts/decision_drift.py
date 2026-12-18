@@ -84,18 +84,38 @@ def _check_steps(messages, report):
     drift_receipts.check(messages, report)
 
 
+def _through(messages, turn):
+    """Stop at the requested assistant draft, before any of its own replies."""
+    _require(type(messages) in (list, tuple))
+    n = 0
+    for index, message in enumerate(messages):
+        _require(type(message) is dict)
+        if message.get("role") == "assistant":
+            n += 1
+            if n == turn:
+                return messages[: index + 1]
+    raise ValueError("requested decision is unavailable")
+
+
 def collect(args):
     runs = []
     mapped = getattr(args, "archive_map", False)
     _require(not (mapped and args.stdin))
+    through = getattr(args, "through_turn", None)
+    if through is not None:
+        _require(type(through) is int and through > 0 and not mapped and not getattr(args, "learn", False))
     fingerprints = {}
     for label, data in dispatch_review._inputs(args):
         if args.stdin:
             _require(type(data) is dict and data.keys() == {"messages", "compacted"})
             _require(data["compacted"] is False)
             data = data["messages"]
+        if through is not None:
+            data = _through(data, through)
         report = decision_drift.locate(data, compacted=False)
         _require(report is not None)
+        if through is not None:
+            _require(report["turns"] == through)
         if args.verify:
             _check_steps(data, report)
         runs.append({"run": label, **report})
@@ -133,6 +153,7 @@ def collect(args):
     return {
         "version": 1,
         "checked_prefixes": args.verify,
+        **({"through_turn": through} if through is not None else {}),
         **({"archive_comparison": drift_positions.attach(runs, fingerprints)} if mapped else {}),
         "summary": summary,
         "issues": issues,
@@ -281,6 +302,10 @@ def render(result):
         f"把参数解析问题一并计入，{result['issues']['with_issue']} 份能定位到具体动作。",
         "编号按发出顺序。只核对局部动作，不判断最终误诊原因。",
     ]
+    if "through_turn" in result:
+        lines.append(
+            f"截至第 {result['through_turn']} 轮助手决策。包括本轮草稿，不含本轮发出请求的回包及后续记录。"
+        )
     if "archive_comparison" in result:
         lines.append("括号中标出不同的归档编号。未标注的调用两边同号。")
     for row in result["records"]:
@@ -326,12 +351,22 @@ def main(argv=None):
     choice.add_argument("--stdin", action="store_true", help="UTF-8 object with messages and compacted=false")
     cli.add_argument("--json", action="store_true")
     cli.add_argument(
+        "--through-turn",
+        type=int,
+        metavar="N",
+        help="Analyze only through assistant draft N, before its replies. For --run or --stdin.",
+    )
+    cli.add_argument(
         "--archive-map",
         action="store_true",
         help="Add archive positions after verifying the pinned FL cohort. Unavailable on stdin.",
     )
     cli.add_argument("--verify", action="store_true", help="Recheck each decision from a truncated prefix")
     args = cli.parse_args(argv)
+    if args.through_turn is not None and (args.learn or args.archive_map or args.through_turn < 1):
+        cli.error(
+            "--through-turn requires a positive decision number and --run or --stdin without --archive-map"
+        )
     if args.stdin and args.archive_map:
         cli.error("--archive-map needs a pinned investigation via --run or --learn")
     try:
