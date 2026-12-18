@@ -50,7 +50,7 @@ class RuleBaselineAgent(Agent):
             ab = abnormal[0]
             ev = sop_steps.collect_branch_evidence(tools, ab)
             return AgentResult(self._decide_branch(ab, ev, namespace, tools, overview))
-        app = sop_steps.collect_app_logs(tools, overview)
+        app = sop_steps.collect_app_logs(tools, overview, symptom=symptom)
         if app["dependency_lines"]:
             ref, lines = next(iter(app["dependency_lines"].items()))
             text = "\n".join(lines)

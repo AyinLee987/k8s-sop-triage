@@ -98,7 +98,22 @@ def assess(app, workload, namespace):
     """Use only facts collected for the current slow worker branch."""
     rows = app["slow_lines"][_REF]
     observation = rows[-1]
-    if len(observation) > 300:
+    check = app.get("worker_delay_check")
+    if check is not None:
+        pod, _, line = observation.partition("] ")
+        event = sop_steps._worker_event(line)
+        if not event.slow or event.elapsed_ms is None:
+            return unresolved("worker 提交耗时待核实")
+        observation = f"{pod}] committed, elapsed_ms >= {int(event.elapsed_ms)}"
+        if "gap" in check:
+            return Diagnosis(
+                "undetermined",
+                "other",
+                "worker 提交耗时待核实",
+                evidence=[observation],
+                unknowns=[check["gap"]],
+            )
+    elif len(observation) > 300:
         pod, _, line = observation.partition("] ")
         event = sop_steps._worker_event(line)
         observation = (
@@ -106,6 +121,10 @@ def assess(app, workload, namespace):
         )
     setting = _setting(workload, namespace, app["worker_min_ms"])
     if not setting:
+        return unresolved(observation)
+    if check is not None and (
+        workload.get("desired") != check["replicas"] or setting.label != f"{_DELAY}={check['delay_ms']}"
+    ):
         return unresolved(observation)
     return Diagnosis(
         "root_cause_found",
@@ -130,6 +149,8 @@ def checked(proposal, supported):
     """Veto only a direct decision. Never turn a model abstention into a positive."""
     if proposal.status not in ("root_cause_found", "no_fault_found"):
         return proposal
+    if supported.status == "undetermined":
+        return supported
     obj = proposal.object or {}
     if (
         proposal.status == supported.status == "root_cause_found"

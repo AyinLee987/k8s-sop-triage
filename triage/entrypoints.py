@@ -108,3 +108,43 @@ def failed_worker(meta, spec, status):
     if command and tuple(command) != WORKER and tuple(command) not in WEB:
         return command
     return None
+
+
+def worker_delay(meta, spec):
+    """A public literal on a single worker process. Do not infer it from an envFrom source."""
+    refs = meta.get("ownerReferences")
+    containers = spec.get("containers")
+    if (
+        not str(meta.get("name")).startswith("worker-")
+        or meta.get("deletionTimestamp") is not None
+        or not isinstance(refs, list)
+        or len(refs) != 1
+        or not isinstance(refs[0], dict)
+        or refs[0].get("kind") != "ReplicaSet"
+        or refs[0].get("controller") is not True
+        or not isinstance(containers, list)
+        or len(containers) != 1
+        or not isinstance(containers[0], dict)
+    ):
+        return {}
+    worker = containers[0]
+    env = worker.get("env")
+    if (
+        worker.get("name") != "worker"
+        or worker.get("command") != list(WORKER)
+        or worker.get("args") not in (None, [])
+        or not isinstance(env, list)
+        or not all(isinstance(row, dict) for row in env)
+    ):
+        return {}
+    entries = [row for row in env if row.get("name") == "PROCESSING_DELAY_MS"]
+    if len(entries) != 1 or set(entries[0]) != {"name", "value"}:
+        return {}
+    value = entries[0]["value"]
+    if not isinstance(value, str) or not re.fullmatch(r"[5-9][0-9]{3}|10000", value):
+        return {}
+    resources = worker.get("resources")
+    limits = resources.get("limits") if isinstance(resources, dict) else None
+    if not isinstance(limits, dict) or limits.get("cpu") != "500m":
+        return {}
+    return {"worker_delay_ms": int(value)}

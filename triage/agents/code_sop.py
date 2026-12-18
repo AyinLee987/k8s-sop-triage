@@ -153,7 +153,7 @@ class CodeSopAgent(Agent):
                                              observed=peers.received if peers else ())
             return result
 
-        app = sop_steps.collect_app_logs(tools, overview)  # step 4, parallel
+        app = sop_steps.collect_app_logs(tools, overview, symptom=symptom)  # step 4, parallel
         if app["error_lines"]:
             # Read the workload that emitted the dependency signal, even if
             # an unrelated application error arrived first.
@@ -169,8 +169,14 @@ class CodeSopAgent(Agent):
                 bundle.update(self._dependency_bundle(tools, overview, workload, selected))
             if app["log_gaps"]:
                 bundle["日志缺口"] = app["log_gaps"]
+            if "worker_delay_check" in app and app["slow_lines"]:
+                bundle["同时发现的慢提交"] = app["slow_lines"]
             bundle["日志中的错误"] = app["error_lines"]
             diag = self._judge_diagnosis(symptom, namespace, bundle, tools, label="J2_app_logs")
+            if ("worker_delay_check" in app and diag.status == "root_cause_found"
+                    and diag.cause_category == "processing_too_slow"):
+                return AgentResult(Diagnosis("undetermined", "other", "worker 提交耗时待核实",
+                                             unknowns=app["log_gaps"]))
             if diag.status == "no_fault_found" and (app["log_gaps"] or app["dependency_lines"]):
                 reasons = list(app["log_gaps"])
                 if app["dependency_lines"]:
@@ -194,10 +200,15 @@ class CodeSopAgent(Agent):
             evidence = {"引用要求": "若能归因，请在 evidence 中单列配置原值，格式为 PROCESSING_DELAY_MS=值 或 limits.cpu=值。",
                         "样本中最短的提交耗时（整毫秒）": app["worker_min_ms"],
                         "相关工作负载": workload, "耗时异常的日志": app["slow_lines"]}
+            if "worker_delay_check" in app:
+                evidence["worker 各副本核对"] = app["worker_delay_check"]
             diag = self._judge_diagnosis(symptom, namespace, evidence, tools, label="J2_slow")
             if diag.status in ("root_cause_found", "no_fault_found"):
                 supported = worker_timing.assess(app, workload, namespace)
-                return AgentResult(worker_timing.checked(diag, supported))
+                checked = worker_timing.checked(diag, supported)
+                if "worker_delay_check" in app and checked.status == "root_cause_found":
+                    return AgentResult(supported)
+                return AgentResult(checked)
             return self._maybe_free(diag, symptom, namespace, tools, "处理耗时异常但无法归类")
 
         trace.add(type="sop_step", name="baseline_checks")
@@ -245,6 +256,9 @@ class CodeSopAgent(Agent):
             decision = self._judge_json(symptom, namespace, summary, instruction, tools, label="J3_decide")
         if "status" in decision and "decision" not in decision:
             diagnosis = Diagnosis.from_any(decision)
+            if ("worker_delay_check" in app and diagnosis.status == "root_cause_found"
+                    and diagnosis.cause_category == "processing_too_slow"):
+                return AgentResult(Diagnosis("undetermined", "other", "worker 提交耗时待核实", unknowns=gaps))
             if diagnosis.status == "root_cause_found" and diagnosis.cause_category == "wrong_command":
                 return AgentResult(worker_entry.diagnosis(entry, namespace, diagnosis))
             if diagnosis.status == "root_cause_found" and diagnosis.cause_category == "config_drift":

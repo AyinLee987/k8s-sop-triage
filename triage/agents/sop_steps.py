@@ -11,7 +11,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from triage import config_privacy, holmes_io, pod_events, previous_log, redis_events
-from triage.agents import config_drift, worker_entry
+from triage.agents import config_drift, worker_entry, worker_sampling
 
 SOP_DIR = Path(__file__).resolve().parents[2] / "sop"
 IMAGE_REASONS = {"ErrImagePull", "ImagePullBackOff", "ErrImageNeverPull", "InvalidImageName"}
@@ -454,7 +454,7 @@ def slow_lines(lines: list[str]) -> list[str]:
 PODS_PER_WORKLOAD = 3
 
 
-def collect_app_logs(tools, overview: dict) -> dict:
+def collect_app_logs(tools, overview: dict, *, symptom: str = "") -> dict:
     """Step 4. Reads up to PODS_PER_WORKLOAD pods of each workload: errors often sit on only the replica that
     served the failing requests (found on the real cluster, R01: one api pod clean, the other full of errors)."""
     pods_by_workload: dict[str, list[str]] = {}
@@ -462,9 +462,14 @@ def collect_app_logs(tools, overview: dict) -> dict:
         key = owner_workload(pod)
         if key:
             pods_by_workload.setdefault(f"{key[0]}/{key[1]}", []).append(pod["name"])
+    sampled = {ref: names[:PODS_PER_WORKLOAD] for ref, names in pods_by_workload.items()}
     jobs = {(ref, name): (lambda name=name: tools.get_logs(name, previous=False, tail=60))
-            for ref, names in pods_by_workload.items() for name in names[:PODS_PER_WORKLOAD]}
-    per_pod = _parallel(jobs)
+            for ref, names in sampled.items() for name in names}
+    return worker_sampling.review(tools, overview, owner_workload, symptom, sampled, _parallel(jobs), _app_samples)
+
+
+def _app_samples(pods_by_workload: dict, per_pod: dict) -> dict:
+    """Reduce exactly the fetched receipts, retaining fast counterexamples as well as slow commits."""
     results, errors, slow, dependencies = {}, {}, {}, {}
     gaps = []
     consuming = False
@@ -472,7 +477,7 @@ def collect_app_logs(tools, overview: dict) -> dict:
     minimum = None
     for ref, names in pods_by_workload.items():
         merged, channel_errors, dependency, delayed = [], [], [], []
-        for name in names[:PODS_PER_WORKLOAD]:
+        for name in names:
             lines = _log_lines(per_pod[(ref, name)], name, False)
             if lines is None or not any(ln.strip() for ln in lines):
                 gaps.append(f"{ref} 的 Pod/{name} 缺少可核实的当前日志")
@@ -503,7 +508,7 @@ def collect_app_logs(tools, overview: dict) -> dict:
                     channel_errors.append(tagged)
             if timing_gap:
                 gaps.append(f"{ref} 的 Pod/{name} 存在无法核实的处理耗时")
-        results[ref] = {"pods": names[:PODS_PER_WORKLOAD], "lines": merged}
+        results[ref] = {"pods": names, "lines": merged}
         if channel_errors:
             errors[ref] = channel_errors[-15:]
         if dependency:

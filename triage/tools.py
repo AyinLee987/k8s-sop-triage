@@ -66,6 +66,7 @@ def summarize_pod(pod: dict) -> dict:
         **redis_events.pod_fields(meta),
         **pod_events.api_fields(meta),
         **config_privacy.api_probe_targets(meta, spec),
+        **entrypoints.worker_delay(meta, spec),
         "created": meta.get("creationTimestamp"),
         "phase": status.get("phase"),
         "ready": ready,
