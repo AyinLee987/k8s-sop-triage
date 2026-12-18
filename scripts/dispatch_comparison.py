@@ -71,6 +71,10 @@ def _check_originals(raw, messages, indices, order, numbers):
             )
         )
         _require(call.get("data") in (None, ""))
+        if log_envelope.invalid_json(request["function"]["arguments"]):
+            _require(query_arguments.receipt_consistent(call, request, reply))
+            _require(coach_feedback.bound(request, reply, call))
+            continue
         params = holmes_io.parse_object(request["function"]["arguments"])
         if "arguments" in params and log_envelope.bound_copy(call, request, reply):
             continue

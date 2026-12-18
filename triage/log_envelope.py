@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from triage import holmes_io, log_stages, query_arguments, query_review, tool_evidence
 
 _TOOL = "fetch_pod_logs"
@@ -14,6 +16,25 @@ _INVALID = (
     RecursionError,
     OverflowError,
 )
+INVALID_JSON = (
+    "日志工具的参数不是有效 JSON。先核对引号、分隔符和值。"
+    "即使回包提示缺少命名空间，也应先检查整个参数对象，不要猜测缺失值。"
+)
+
+
+def invalid_json(text):
+    """Report a parser error, not schema, duplicate-key or resource-limit disagreements."""
+    if not isinstance(text, str):
+        return False
+    try:
+        json.loads(text)
+    except json.JSONDecodeError:
+        return True
+    except (ValueError, OverflowError, RecursionError):
+        pass
+    return False
+
+
 ADVICE = {
     "nested_conflict": (
         "日志请求同时有顶层字段和嵌套 arguments，二者不一致。核实目标和窗口，只保留一组明确参数。"

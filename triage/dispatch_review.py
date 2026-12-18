@@ -356,6 +356,15 @@ def plan(messages, *, static_checks: bool = False, address_states: bool = False)
         messages = list(messages)
         notices = _assess(messages, turn, issued, batch, static_checks, address_states)
         notices.extend(_syntax(messages, turn, issued, batch, notices, static_checks, address_states))
+        if static_checks:
+            # Some malformed requests are outside the safe single-edit vocabulary.
+            # Keep specific diagnoses and never infer the intended replacement.
+            covered = {n.summary["issued"] for n in notices}
+            offset = len(issued) - len(batch)
+            for number, req in enumerate(batch, offset + 1):
+                fn = req["function"]
+                if number not in covered and fn["name"] == log_retry.TOOL and log_envelope.invalid_json(fn["arguments"]):
+                    notices.append(_notice(number, offset, "arguments", "invalid_json", [], log_envelope.INVALID_JSON))
         items = sorted(notices, key=lambda x: x.summary["position"])
         positions = [n.summary["position"] for n in items]
         _require(len(set(positions)) == len(items) and all(1 <= p <= len(batch) for p in positions))

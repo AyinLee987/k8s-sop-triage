@@ -93,7 +93,9 @@ def test_broken_filter_and_invalid_time_do_not_admit_a_single_field_repair():
     prefix = _prefix([result(params=_BAD)])
     prefix[-1]["tool_calls"][0]["function"]["arguments"] = broken(_BAD)
     review = dispatch_review.plan(prefix, static_checks=True)
-    assert review.state == "ready" and not review.items
+    assert review.state == "ready" and not dispatch_review.plan(prefix).items
+    (warning,) = review.items
+    assert warning.summary["reason"] == "invalid_json" and warning.params is None
     assert dispatch_draft.prepare(prefix, static_checks=True).state == "unchanged"
 
 
