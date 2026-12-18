@@ -12,6 +12,7 @@ import re
 from triage import (
     decision_endpoints,
     decision_filters,
+    decision_log_time,
     decision_review,
     decision_series,
     decision_status,
@@ -113,6 +114,12 @@ def issues(step):
     return sorted([*step["events"], *step["syntax"]], key=lambda item: item["issued"] or 0)
 
 
+def issues_with_time(step):
+    """Keep the original diagnostic series independently reproducible."""
+    found = issues(step) + decision_log_time.actions(step.get("time_checks", ()))
+    return sorted(found, key=lambda item: item["issued"] or 0)
+
+
 def _classify(prefix, note):
     """Only inspect a validated current decision. Never accept a caller's finding."""
     turn = note["turn"]
@@ -148,6 +155,9 @@ def _classify(prefix, note):
     step = {"turn": turn, "events": events, "gaps": gaps, "syntax": syntax}
     if port_checks:
         step["port_checks"] = port_checks
+    drafts = ((issued[c["id"]], c) for c in calls) if calls else ()
+    if times := list(decision_log_time.checks(prefix[:-1], turn, drafts)):
+        step["time_checks"] = times
     if updates := decision_filters.latest(prefix[:-1], turn):
         step["filter_updates"] = updates
     if pages := decision_status.collect(prefix[:-1]):
@@ -220,8 +230,8 @@ def locate(messages, *, compacted):
     try:
         _prefix(messages, compacted)
         events, errors, gaps, syntax = [], [], [], []
-        port_checks = []
-        first_issue = []
+        port_checks, time_checks = [], []
+        first_issue, first_with_time = [], []
         turns = {}
         preview = None
         turn = 0
@@ -233,10 +243,13 @@ def locate(messages, *, compacted):
             _require(note["state"] in ("tools", "answer") and note["turn"] == turn)
             step = _classify(messages[: index + 1], note)
             port_checks.extend(step.get("port_checks", ()))
+            time_checks.extend(step.get("time_checks", ()))
             events.extend(step["events"])
             syntax.extend(step["syntax"])
             if not first_issue:
                 first_issue = issues(step)
+            if not first_with_time:
+                first_with_time = issues_with_time(step)
             gaps.extend(step["gaps"])
             for issue in note["reply_issues"]:
                 # A literal filter suspicion does not establish a tool error.
@@ -280,6 +293,7 @@ def locate(messages, *, compacted):
             **({"filter_checks": filters} if filters else {}),
             **({"status_pages": status_pages} if status_pages else {}),
             **({"port_checks": port_checks} if port_checks else {}),
+            **({"time_checks": time_checks, "first_with_time": first_with_time} if time_checks else {}),
             "turns": turn,
             "calls": len(turns),
             "last": note["state"],

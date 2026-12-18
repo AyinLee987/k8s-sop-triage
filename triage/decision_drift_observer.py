@@ -25,6 +25,12 @@ class DriftObserver(decision_observer.DecisionObserver):
         self.current = None
         self._first = []
         self._first_issue = []
+        self._first_with_time = []
+
+    @property
+    def first_with_time(self):
+        """Earliest tied actions, including a literal null in a log timestamp."""
+        return deepcopy(self._first_with_time) if self.current is not None else []
 
     @property
     def first_issue(self):
@@ -52,6 +58,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         if not self.active:
             self._first = []
             self._first_issue = []
+            self._first_with_time = []
 
     def choose(self, history, message, *, compacted, tools):
         self.current = None
@@ -60,6 +67,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         if self.latest is None:
             self._first = []
             self._first_issue = []
+            self._first_with_time = []
             return selected
         try:
             # Reuse the review only for the exact inspected, folded message.
@@ -75,10 +83,13 @@ class DriftObserver(decision_observer.DecisionObserver):
                 self._first = deepcopy(step["events"])
             if not self._first_issue:
                 self._first_issue = deepcopy(decision_drift.issues(step))
+            if not self._first_with_time:
+                self._first_with_time = deepcopy(decision_drift.issues_with_time(step))
             self.current = step
         except Exception:  # noqa: BLE001 - never interrupt delivery or retain a partial finding
             self.active = False
             self.latest = None
             self._first = []
             self._first_issue = []
+            self._first_with_time = []
         return selected
