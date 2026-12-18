@@ -1196,3 +1196,20 @@ python -B -I -S scripts/decision_drift.py --run FL02-r2 --through-turn 21 --veri
 - [证据时间线](../scripts/drift_evidence_trace.py)只在已验证的同名 Pod 时间报错之后有相关非空后页时补充该段经历。第 796 阶段两条均一致。替代关系只多核一层，结果若仍有新来源，保留这个状态，不声称已枚举所有替代路径。
 
 `--trace-evidence` 增加本机重复计算，默认关闭。[合成对照](../tests/test_drift_evidence_trace.py)检查裁剪、同轮回包、不同目标、连续替代和独立算术。全量验证 475 轮，关掉新选项时与第 784 阶段保留的相同参数输出逐字段相同。
+
+## 第 799 阶段 · 原作者看到实际执行范围后，会改对哪一笔？
+
+**先把查询实际生效的时间告诉作者，和让它再想一次，得到的结果不同。** 三位同系列 Codex 作者各自写四个日志请求。只给固定版本的[参数契约](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/logging_utils/logging_api.py#L126-L168)摘要、事件时刻与前后取证时长。要求绝对 UTC 时间，包含两端，每侧容许多取最多 999 毫秒，调用方最后裁回目标时段。每批有四种形状，含一个整秒对照。封存[公开初稿](../tests/fixtures/dispatch_clock_drafts.json)后，在各自原会话中先[自行复核](../tests/fixtures/dispatch_clock_first_review.json)，再给每条草稿的实际起止时刻，不标对错或修法，请[最后复核一次](../tests/fixtures/dispatch_clock_preview_review.json)。
+
+| 同一批请求 | 完整覆盖 | 取回目标行 | 另取窗口外的行 | 改动原本覆盖完整的请求 |
+|---|---:|---:|---:|---:|
+| 初稿与固定版 27c623e | 6 / 12 | 39 / 60 | 15 | 0 / 6 |
+| 无提示自查 | 6 / 12 | 39 / 60 | 15 | 0 / 6 |
+| 作者收到执行范围后 | 12 / 12 | 60 / 60 | 24 | 0 / 6 |
+| 初稿交给毫秒执行器 | 12 / 12 | 60 / 60 | 0 | 0 / 6 |
+
+12 份参数都符合题面。固定版把端点截到整秒，3 次完全错开，另 3 次有交集却截掉末尾。6 次缺行的测试都有非空输出。原作者第一次全部保留。收到实际区间后，三人都准确给出了需要改的两条请求号、`end_time` 与漏覆盖的理由，重放后找回 21 行。此处反映的是作者根据执行反馈弥补工具限制，**原稿没有违反契约的错误，不能计算作者改正自身错误的成功率**。
+
+每笔有 5 条目标行，另放相邻窗口外记录和非命中词对照，均低于 50 行上限。固定顺序复查，未排除再次思考的影响。单一模型系列、合成工单，不能推算生产收益。若能核对并修正执行器精度，优先保留精确请求。扩大查询多取的行可能挤占显示上限。
+
+[脚本](../scripts/drift_clock_authors.py)读取已保存的回答，`python -B -I -S scripts/drift_clock_authors.py` 只算边界和预期行。用项目 Python 和 `python -B -m scripts.drift_clock_authors --source $HolmesSource` 核验固定源码摘要，运行两种版本的真实过滤函数，检查 48 次执行边界及行。无集群、原始轨迹或新模型调用。[测试](../tests/test_drift_clock_authors.py)另核越界、改错目标、改错词和非法修订。

@@ -1,0 +1,104 @@
+[
+  [
+    {
+      "namespace": "boutique",
+      "pod_name": "checkoutservice-blue",
+      "start_time": "2026-01-15T12:03:14.500Z",
+      "end_time": "2026-01-15T12:03:14.830Z",
+      "filter": "deadline",
+      "limit": 50
+    },
+    {
+      "namespace": "boutique",
+      "pod_name": "frontend-green",
+      "start_time": "2026-01-15T12:03:16.000Z",
+      "end_time": "2026-01-15T12:03:21.000Z",
+      "filter": "gateway",
+      "limit": 50
+    },
+    {
+      "namespace": "boutique",
+      "pod_name": "paymentservice-blue",
+      "start_time": "2026-01-15T12:03:21.550Z",
+      "end_time": "2026-01-15T12:03:23.350Z",
+      "filter": "charge",
+      "limit": 50
+    },
+    {
+      "namespace": "boutique",
+      "pod_name": "cartservice-green",
+      "start_time": "2026-01-15T12:03:25.500Z",
+      "end_time": "2026-01-15T12:03:26.000Z",
+      "filter": "failed",
+      "limit": 50
+    }
+  ],
+  [
+    {
+      "namespace": "boutique",
+      "pod_name": "frontend-amber",
+      "start_time": "2026-01-15T09:20:01.250Z",
+      "end_time": "2026-01-15T09:20:02.500Z",
+      "filter": "proxy",
+      "limit": 50
+    },
+    {
+      "namespace": "boutique",
+      "pod_name": "shippingservice-blue",
+      "start_time": "2026-01-15T09:20:05.100Z",
+      "end_time": "2026-01-15T09:20:06.000Z",
+      "filter": "quote",
+      "limit": 50
+    },
+    {
+      "namespace": "boutique",
+      "pod_name": "checkoutservice-green",
+      "start_time": "2026-01-15T09:20:08.220Z",
+      "end_time": "2026-01-15T09:20:08.860Z",
+      "filter": "submit",
+      "limit": 50
+    },
+    {
+      "namespace": "boutique",
+      "pod_name": "paymentservice-amber",
+      "start_time": "2026-01-15T09:20:14.000Z",
+      "end_time": "2026-01-15T09:20:18.000Z",
+      "filter": "deadline",
+      "limit": 50
+    }
+  ],
+  [
+    {
+      "namespace": "boutique",
+      "pod_name": "emailservice-amber",
+      "start_time": "2026-01-15T18:00:19.000Z",
+      "end_time": "2026-01-15T18:00:24.000Z",
+      "filter": "retry",
+      "limit": 50
+    },
+    {
+      "namespace": "boutique",
+      "pod_name": "checkoutservice-amber",
+      "start_time": "2026-01-15T18:00:25.050Z",
+      "end_time": "2026-01-15T18:00:26.000Z",
+      "filter": "timeout",
+      "limit": 50
+    },
+    {
+      "namespace": "boutique",
+      "pod_name": "currencyservice-blue",
+      "start_time": "2026-01-15T18:00:29.700Z",
+      "end_time": "2026-01-15T18:00:31.310Z",
+      "filter": "rate",
+      "limit": 50
+    },
+    {
+      "namespace": "boutique",
+      "pod_name": "frontend-blue",
+      "start_time": "2026-01-15T18:00:36.325Z",
+      "end_time": "2026-01-15T18:00:36.649Z",
+      "filter": "reset",
+      "limit": 50
+    }
+  ]
+]
