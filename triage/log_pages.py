@@ -96,6 +96,38 @@ def reviewed_events(record, trace, params, *, conflicts=None, allow_abstain=Fals
     return events
 
 
+def _paired_relative(params):
+    """A supplied negative bound is relative to the other bound, if present."""
+    values = params.get("start_time"), params.get("end_time")
+    return all(v not in (None, "") for v in values) and any(_integer(v, -86400, 0) is not None for v in values)
+
+
+def _paired_bounds(params, bounds, when):
+    """Mirror the pinned process_timestamps_to_int for two supplied window parameters."""
+    left, right = params["start_time"], params["end_time"]
+    # The pinned model converts integer starts to strings, but not integer ends.
+    if type(left) is int:
+        left = str(left)
+    if not isinstance(left, str) or not isinstance(right, str):
+        return None
+    first, second = (_integer(v, -86400, 0) for v in (left, right))
+    if first == 0 or second == 0:
+        return None
+    if first is not None and second is not None:
+        # A trailing duration is the offset of the end from execution. A
+        # leading duration is the lookback from that end, not from execution.
+        if not when or when[0] % NS:
+            return None
+        end, duration = when[0] + second * NS, -first * NS
+    else:
+        # With a negative end, the supplied absolute start becomes the end.
+        end, duration = (bounds[1], -first * NS) if first is not None else (bounds[0], -second * NS)
+    # Avoid interpreting subsecond inputs as a known precision mode.
+    if end % NS or end <= duration:
+        return None
+    return end - duration, end, duration
+
+
 def _time_bounds(params, footer, require_closed):
     """Decline on a clock conflict, without interpreting the application clock as a container clock."""
     when = []
@@ -113,13 +145,8 @@ def _time_bounds(params, footer, require_closed):
             windows.append(match.groups())
     if len(when) > 1 or len(windows) > 1:
         return None
-    relative_start = _integer(params.get("start_time"), -86400, 0)
-    relative_end = _integer(params.get("end_time"), -86400, 0)
+    paired_request = _paired_relative(params)
     span = None
-    if relative_start is not None and relative_end is not None:
-        span = (relative_end - relative_start) * NS
-        if span <= 0:
-            return None
     bounds = []
     for i, key in enumerate(("start_time", "end_time")):
         raw = params.get(key)
@@ -134,12 +161,18 @@ def _time_bounds(params, footer, require_closed):
             bounds.append(when[0] + seconds * NS if when else None)
         else:
             stamp = timestamp_ns(raw)
-            if stamp is None or (
-                echo is not None and (not echo.endswith(("Z", "+00:00")) or timestamp_ns(echo) != stamp)
-            ):
+            # The tool can print the submitted offset unchanged under a fixed UTC label.
+            if stamp is None or (echo is not None and not (
+                (paired_request and echo == raw)
+                or (echo.endswith(("Z", "+00:00")) and timestamp_ns(echo) == stamp)
+            )):
                 return None
             bounds.append(stamp)
     start, end = bounds
+    if paired_request:
+        if not (paired := _paired_bounds(params, bounds, when)):
+            return None
+        start, end, span = paired
     if start is not None and end is not None and start >= end:
         return None
     if when and end is not None and end > when[0]:
@@ -148,11 +181,13 @@ def _time_bounds(params, footer, require_closed):
         # A query extending into the future can still provide individual
         # earlier events. Do not assume coverage of the requested interval.
         end = when[0]
+        if paired_request and start >= end:
+            return None
     return start, end, span
 
 
 def times_fit(params, footer, first, last, *, require_closed=True):
-    """Check both edges and, even without an absolute anchor, the relative window length."""
+    """Check both inclusive edges and the length of a paired lookback."""
     if not (window := _time_bounds(params, footer, require_closed)):
         return False
     start, end, span = window
@@ -174,7 +209,7 @@ def visible_times(params, footer, stamps):
     return kept
 
 
-def _frontend_scope(body, params):
+def _frontend_scope(body, params, footer=""):
     # A container timestamp and an application timestamp need not coincide.
     # Decline to rewrite an exclusion on a conflict. We cannot anchor a relative
     # request to an absolute application timestamp without the query clock.
@@ -188,6 +223,10 @@ def _frontend_scope(body, params):
         else:
             return False
     start, end = bounds
+    if _paired_relative(params):
+        if not (window := _time_bounds(params, footer, require_closed=False)):
+            return False
+        start, end = window[:2]
     if start is not None and end is not None and start >= end:
         return False
     pod = params["pod_name"]
@@ -247,7 +286,7 @@ def failure_source(tool, params, reply, body, footer):
     return (
         (not footer or _counts(params, body, footer) is not None)
         and _matches(tool, params, reply, body, footer)
-        and _frontend_scope(body, params)
+        and _frontend_scope(body, params, footer)
     )
 
 
@@ -266,7 +305,7 @@ def linked_pages(record, events, arguments, services):
     """An authenticated reply may veto a request even when its scope disallows positive evidence."""
     for event, body, footer, tool, params, reply in _page_inputs(record, events, arguments, services):
         if (counts := _counts(params, body, footer)) and _matches(tool, params, reply, body, footer):
-            in_scope = event["service"] != "frontend" or _frontend_scope(body, params)
+            in_scope = event["service"] != "frontend" or _frontend_scope(body, params, footer)
             yield event, body, footer, counts, in_scope
 
 
