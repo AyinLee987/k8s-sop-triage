@@ -177,10 +177,43 @@ def mem_mi(text: str | None) -> float | None:
     return float(text) / 1048576
 
 
-def _covers(row, metric, expected):
-    if not expected:
-        return True
-    return set(expected) <= {k[0] for k in _series(row, metric) if k is not None}
+def _cpu_members(row, metric, pod):
+    """CPU must cover all declared containers. CFS can omit containers without CPU limits."""
+    declared = pod.get("containers")
+    limited = pod.get("limited")
+    keys = _series(row, metric)
+    if "containers" not in pod:  # Older reports do not include the Pod container inventory.
+        required = limited if metric == PERIODS else None
+        return not required or set(required) <= {k[0] for k in keys if k is not None}
+    if (
+        not isinstance(declared, list)
+        or not declared
+        or not all(isinstance(name, str) and name for name in declared)
+        or len(set(declared)) != len(declared)
+        or not keys
+        or None in keys
+    ):
+        return False
+    groups = {key[0]: key[1] for key in keys}
+    if (
+        not groups.keys() <= set(declared)
+        or any(not group.strip() for group in groups.values())
+        or len(set(groups.values())) != len(groups)
+    ):
+        return False
+    if metric == USAGE and groups.keys() != set(declared):
+        return False
+    if metric == PERIODS and limited is not None and (
+        not isinstance(limited, list)
+        or not all(isinstance(name, str) and name in groups for name in limited)
+        or len(set(limited)) != len(limited)
+    ):
+        return False
+    companion = PERIODS if metric == USAGE else USAGE
+    return not any(
+        key and key[0] in groups and key[1] and groups[key[0]] != key[1]
+        for key in _series(row, companion)
+    )
 
 
 def _working_set(a, b, expected):
@@ -251,14 +284,14 @@ def table(pods: list[dict], first: dict, second: dict, window: float) -> str:
         a, b = first.get(pod, {}), second.get(pod, {})
         usage = _changes(a, b, USAGE)
         cpu = None
-        if usage and _covers(b, USAGE, p.get("containers")):
+        if usage and _cpu_members(a, USAGE, p) and _cpu_members(b, USAGE, p):
             cpu = sum(1000 * (n / s) for n, s in usage.values())
             if not math.isfinite(cpu):
                 cpu = None
         d_thr = d_per = throttled = periods = None
-        if _cfs(b) and _covers(b, PERIODS, p.get("limited")):
+        if _cfs(b) and _cpu_members(b, PERIODS, p):
             periods, throttled = b[PERIODS][0], b[THROTTLED][0]
-            if _cfs(a):
+            if _cfs(a) and _cpu_members(a, PERIODS, p):
                 totals, hits = _changes(a, b, PERIODS), _changes(a, b, THROTTLED)
                 if totals and hits.keys() == totals.keys() and all(hits[k][0] <= totals[k][0] for k in hits):
                     d_thr = sum(n for n, _ in hits.values())

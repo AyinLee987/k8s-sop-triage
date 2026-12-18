@@ -12,7 +12,10 @@ from scripts import pod_metrics as m
 def test_bad_gauge_never_masquerades_as_a_real_measurement(mode):
     cells = row(mode)
     assert cells[6].startswith("- / ")
-    assert cells[4:6] == ["5%（5/100）", "6%"]
+    if mode in ("empty_spec", "duplicate_spec"):
+        assert cells[4:6] == ["-", "-"]  # The same malformed Pod inventory also invalidates CFS.
+    else:
+        assert cells[4:6] == ["5%（5/100）", "6%"]
 
 
 @pytest.mark.parametrize(
