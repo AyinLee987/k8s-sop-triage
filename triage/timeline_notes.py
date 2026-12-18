@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from triage import (
     cart_rpc_review,
+    cfs_review,
     count_review,
     log_coverage,
     log_filter_guard,
@@ -19,6 +20,7 @@ from triage import (
 )
 
 GUIDE = {
+    "cfs_bound": (cfs_review.TITLE, cfs_review.ADVICE),
     "cart_rpc": (cart_rpc_review.TITLE, cart_rpc_review.ADVICE),
     "empty_page": ("日志在哪一步归零", "请核对查询范围。"),
     "log_subset": ("排除依据只覆盖部分日志", "核对查询范围及其余证据。不同页可能重叠，不要合计行数。"),
@@ -437,6 +439,11 @@ def _query_issue(group):
 def extend(raw, trace, findings, *, include_audit=False, include_queries=False):
     """Only pass locally generated labels, numbers and fixed suggestions to the offline page."""
     notes = review_notes.collect(raw, trace)
+    if bound := notes["cfs_bound"]:
+        findings.append(_item(
+            "cfs_bound", bound["answer_turn"], cfs_review.detail(bound),
+            [_card(bound["call"], f"第 {bound['visible_from']} 轮可见的周期计数", cfs_review.observation(bound))],
+        ))
     if include_queries and notes["queries"]:
         findings.extend(_query_issue(group) for group in notes["queries"]["groups"])
     if data := notes["replies"]:

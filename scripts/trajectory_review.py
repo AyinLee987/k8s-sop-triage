@@ -92,6 +92,7 @@ _NOTE_HEADERS = {
     "coverage": ("排除服务时的日志覆盖范围", "只核对具体查询的显示范围，不推断其他日志是否有错。"),
     "wording": ("局部文字修订草稿", "仅列替换位置和依据，原文对照由本地预览命令单独生成。"),
     "series": ("下单耗时中位数复核", "只复算报告自身列出的数字，不判断原始请求是否配对正确。"),
+    "cfs_bound": ("CPU 限流与请求等待时间", "按可见回包复核正文推断，保留原诊断和弃权状态。"),
     "syntax": ("可核对的标点修正", "下列报告未通过原始格式验证，仅在内存中验证修正建议。"),
 }
 
@@ -339,7 +340,7 @@ def prepare(
             for kind, entries in groups.items()
             if entries or kind not in (
                 "routes", "sensitivity", "replies", "queries", "window", "cart_rpc", "focus", "cart_retry",
-                "table_literals", "endpoint_groups",
+                "table_literals", "endpoint_groups", "cfs_bound",
             )
         },
     }

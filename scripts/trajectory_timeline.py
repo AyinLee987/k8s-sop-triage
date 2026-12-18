@@ -1,4 +1,4 @@
-"""Build a self-contained local walkthrough from the FL learning set. No grades or raw logs."""
+"""Build a local walkthrough from the FL learning set or one explicit incident.json. No grades or raw logs."""
 
 from __future__ import annotations
 
@@ -59,13 +59,29 @@ def _coach(raw, row):
                 row.setdefault("coach_dropped", {})[str(info["call"])] = dropped
 
 
+def _inputs(src):
+    # Keep the pilot cohort fixed. A chat incident is a separate explicit input, never a sibling scan.
+    if not isinstance(src, Path) or src.name != "incident.json":
+        return sources(src)
+    for part in (src, *src.parents):
+        if part.is_symlink() or getattr(part, "is_junction", lambda: False)():
+            raise ValueError("unexpected linked incident")
+    if not src.is_file() or src.stat().st_size > 64 * 1024 * 1024:
+        raise ValueError("expected one regular incident file")
+    return [src]
+
+
 def collect(
     src, *, include_audit=False, include_queries=False, include_coach=False,
     include_dispatch=False, include_progress=False,
 ):
     rows = []
-    for file in sources(src):
+    for file in _inputs(src):
         raw = read_response(file)
+        if file.name == "incident.json" and (
+            not isinstance(raw.get("analysis"), str) or "result" in raw or not raw.get("conversation_history")
+        ):
+            raise ValueError("expected a chat incident with visible history")
         trace = review(raw)
         validate_trace(trace)
         if not trace.get("turns") or any(
@@ -149,6 +165,8 @@ def collect(
 
 def render(data):
     page = TEMPLATE.read_text(encoding="utf-8")
+    if any(run["name"] == "incident" for run in data.get("runs", ())):
+        page = page.replace("FL 学习集", "告警事件")
     if page.count(MARKER) != 1:
         raise ValueError("invalid timeline template")
     # Include the additional controls only on pages with the corresponding evidence.

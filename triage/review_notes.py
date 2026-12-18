@@ -6,6 +6,7 @@ from triage import (
     cart_rpc_review,
     cart_scope,
     catalog_scope,
+    cfs_review,
     clock_evidence,
     count_review,
     currency_timing,
@@ -56,6 +57,7 @@ RENDER = {
     "status": log_status.markdown,
     "stages": log_stages.markdown,
     "series": reported_series.markdown,
+    "cfs_bound": cfs_review.markdown,
 }
 
 
@@ -87,4 +89,5 @@ def collect(raw, trace):
         "stages": log_stages.inspect(raw, trace),
         "syntax": diagnosis_draft.diagnostic(raw, trace),
         "series": reported_series.inspect(raw, trace),
+        "cfs_bound": cfs_review.inspect(raw, trace),
     }
