@@ -30,7 +30,7 @@ def _require(ok):
         raise ValueError("unexpected log replay")
 
 
-def _dispatcher(source, delay=0, *, markers=_MARKERS):
+def _session(source, delay=0):
     # Reuse only digest-verified definitions, with no live kube, model or logging adapter.
     clock = SimpleNamespace(time=lambda: _NOW + delay)
 
@@ -62,7 +62,7 @@ def _dispatcher(source, delay=0, *, markers=_MARKERS):
         start_span=lambda **kw: nullcontext(SimpleNamespace(log=upstream._ignore))
     )
 
-    def invoke(arguments, lines, previous=(), *, expected=None):
+    def invoke(arguments, lines, previous=()):
         reads = []
 
         def read(_params, previous):
@@ -78,6 +78,16 @@ def _dispatcher(source, delay=0, *, markers=_MARKERS):
         fn = SimpleNamespace(name=history._TOOL, arguments=arguments)
         request = SimpleNamespace(id=f"trial-{len(previous)}", function=fn)
         call = dispatch.invoke(request, list(previous), trace_span=span)
+        return request, call, reads
+
+    return invoke
+
+
+def _dispatcher(source, delay=0, *, markers=_MARKERS):
+    session = _session(source, delay)
+
+    def invoke(arguments, lines, previous=(), *, expected=None):
+        _, call, reads = session(arguments, lines, previous)
         _require(sorted(reads) == [False, True])
         saved, visible = call.to_client_dict(), call.to_llm_message()["content"]
         _require(

@@ -29,7 +29,7 @@ _PLACEHOLDERS = {"null", "undefined", "nil", "none", "true", "false", "nan", "in
 
 
 def _source(params):
-    """Both quote previews require the same complete Boutique log request and simple filters."""
+    """All quote previews require the same complete Boutique log request and simple filters."""
     if not isinstance(params, dict) or params.keys() != _FIELDS or params["namespace"] != "boutique":
         return None
     if type(params["limit"]) is not int or not 1 <= params["limit"] <= 100:
@@ -75,7 +75,12 @@ def lookback_filter(raw: str) -> Problem | None:
     return _diagnose(raw, lookback=True)
 
 
-def _diagnose(raw, *, lookback):
+def lookback_pair(raw: str) -> Problem | None:
+    """Identify the quote step only. Its result still contains a string end time."""
+    return _diagnose(raw, lookback=True, expected_end="null")
+
+
+def _diagnose(raw, *, lookback, expected_end=None):
     if not isinstance(raw, str) or len(raw) > 4096:
         return None
     try:
@@ -113,7 +118,7 @@ def _diagnose(raw, *, lookback):
             start = params.get("start_time")
             if (
                 not service
-                or params["end_time"] is not None
+                or params["end_time"] != expected_end
                 or not isinstance(start, str)
                 or not re.fullmatch(r"-[1-9][0-9]{0,2}", start)
                 or int(start) < -900

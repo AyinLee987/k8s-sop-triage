@@ -156,14 +156,18 @@ def _build(messages, review, previews, static_checks, *, address_states=False):
     candidate = [*messages[:-1], message]
     _distinct(candidate, edits)
     after = dispatch_review.plan(candidate, static_checks=static_checks, address_states=address_states)
+    _check_remaining(review, after, replacements)
+    _verify_delta(original, message, replacements)
+    return Draft("ready", tuple(replacements), message)
+
+
+def _check_remaining(review, after, replacements):
     _require(after.state == "ready" and (review.turn, review.batch_size) == (after.turn, after.batch_size))
     # Any newly exposed warning or suppressed sibling would require a fresh human decision.
     expected = tuple(n for n in review.items if n.summary["position"] not in replacements)
     for current, old in zip(after.items, expected, strict=True):
         _require(holmes_io._same_json(current.summary, old.summary))
         _require(holmes_io._same_json(current.params, old.params))
-    _verify_delta(original, message, replacements)
-    return Draft("ready", tuple(replacements), message)
 
 
 def preview_lookback_filter(messages, *, position: int) -> Draft:
@@ -223,6 +227,62 @@ def preview_open_log_end(messages, *, position: int) -> Draft:
                 _require(literals and all(word.strip() not in {"", "null"} for word in literals))
         preview = dispatch_review.Notice({**item.summary, "action": "preview"}, params)
         return _build(messages, review, [preview], static_checks=True)
+    except (ValueError, TypeError, AttributeError, KeyError, IndexError, OverflowError, RecursionError):
+        return Draft("held")
+
+
+def _require_pair_context(messages, position, params):
+    for message in messages:
+        for index, request in enumerate(message.get("tool_calls") or (), 1):
+            fn = request["function"]
+            pending = message is messages[-1]
+            if fn["name"] != log_retry.TOOL or (pending and index == position):
+                continue
+            other = query_review._object(fn["arguments"])
+            flat = log_envelope._flat(other) if other else None
+            if pending:
+                # Don't speculate about a second damaged call or a sibling
+                # targeting this same Pod during a two-field correction.
+                _require(flat and (flat["namespace"], flat["pod_name"]) != (params["namespace"], params["pod_name"]))
+            if other:
+                sent = {"filter": None, "exclude_filter": None, "end_time": None, **(flat or other)}
+                _require(not holmes_io._same_json(sent, params))
+
+
+def preview_lookback_pair(messages, *, position: int) -> Draft:
+    """Explicitly confirm a filter quote pair and an open end together.
+
+    The intermediate JSON is checked locally and never offered for dispatch.
+    The original error proves neither a time failure nor a successful retry.
+    """
+    review = dispatch_review.plan(messages, static_checks=True)
+    if review.state == "invalid" or type(position) is not int or not 1 <= position <= review.batch_size:
+        return Draft("invalid")
+    item = next((n for n in review.items if n.summary["position"] == position), None)
+    if not item or item.summary["reason"] != "invalid_json":
+        return Draft("unchanged")
+    try:
+        original = messages[-1]
+        batch = list(original["tool_calls"])
+        request = batch[position - 1]
+        fn = request["function"]
+        _require(fn["name"] == log_retry.TOOL)
+        problem = log_arguments.lookback_pair(fn["arguments"])
+        _require(problem and problem.quoted and len(problem.quoted) == len(fn["arguments"]) + 2)
+        params = {**problem.params, "end_time": None}
+        _require_pair_context(messages, position, params)
+        batch[position - 1] = {**request, "function": {**fn, "arguments": problem.quoted}}
+        intermediate = {**original, "tool_calls": batch}
+        _verify_delta(original, intermediate, {position: problem.quoted})
+        # The second step requires the specific time warning and verifies
+        # both the corrected query and the absence of new warnings.
+        draft = preview_open_log_end([*messages[:-1], intermediate], position=position)
+        _require(draft.state == "ready" and draft.positions == (position,))
+        expected = _replace(problem.quoted, "end_time", params)
+        _verify_delta(original, draft.message, {position: expected})
+        after = dispatch_review.plan([*messages[:-1], draft.message], static_checks=True)
+        _check_remaining(review, after, {position})
+        return draft
     except (ValueError, TypeError, AttributeError, KeyError, IndexError, OverflowError, RecursionError):
         return Draft("held")
 
