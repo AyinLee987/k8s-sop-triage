@@ -55,7 +55,7 @@ def _visible_checks(report, turn):
 def _check_steps(messages, report):
     """Independently truncate the timeline and retain ties including source coordinates."""
     seen, gaps, syntax, status_pages = [], [], [], []
-    port_checks, time_checks = [], []
+    port_checks, time_checks, column_checks = [], [], []
     for i, msg in enumerate(messages):
         if msg["role"] == "assistant":
             step = decision_drift.pending(messages[: i + 1], compacted=False)
@@ -70,6 +70,9 @@ def _check_steps(messages, report):
             for page in step.get("status_pages", []):
                 _require(holmes_io._same_json(page["visible_from"], step["turn"]))
                 status_pages.append(page)
+            for check in step.get("column_checks", ()):
+                _require(holmes_io._same_json(check.get("visible_from", check["turn"]), step["turn"]))
+                column_checks.append(check)
             for check in step.get("time_checks", ()):
                 _require(holmes_io._same_json(check.get("visible_from", check["turn"]), step["turn"]))
                 time_checks.append(check)
@@ -96,6 +99,21 @@ def _check_steps(messages, report):
         _require(holmes_io._same_json(first, report.get("first_with_time")))
     else:
         _require("first_with_time" not in report)
+    _require(holmes_io._same_json(column_checks, report.get("column_checks", [])))
+    if column_checks:
+        added = [{k: v for k, v in r.items() if k != "stage"} for r in column_checks if r["stage"] == "draft"]
+        _require(added)
+        order = sorted(
+            combined + decision_log_time.actions(time_checks) + added,
+            key=lambda e: (e["turn"], e["issued"] or 0),
+        )
+        _require(
+            holmes_io._same_json(
+                [e for e in order if e["turn"] == order[0]["turn"]], report.get("first_action")
+            )
+        )
+    else:
+        _require("first_action" not in report)
     _require(holmes_io._same_json(port_checks, report.get("port_checks", [])))
     _require(holmes_io._same_json(status_pages, report.get("status_pages", [])))
     _require(holmes_io._same_json(observed, report.get("filter_checks", [])))
@@ -135,6 +153,34 @@ def _time_summary(runs):
                 for r in selected
             ),
             "with_issue_including_time": existing + new_runs,
+        }
+    }
+
+
+def _column_summary(runs):
+    selected = [r for r in runs if r.get("column_checks")]
+    if not selected:
+        return {}
+    drafts = [d for r in selected for d in decision_drift.column_actions(r)]
+    gains = Counter()
+    for row in selected:
+        previous = row.get("first_with_time", row["first_issue"])
+        first_column_turn = decision_drift.column_actions(row)[0]["turn"]
+        if not previous:
+            gains["additional"] += 1
+        elif first_column_turn < previous[0]["turn"]:
+            gains["earlier"] += 1
+        elif first_column_turn == previous[0]["turn"]:
+            gains["tied"] += 1
+    return {
+        "column_scope": {
+            "drafts": len(drafts),
+            "columns": sum(len(d["problems"]) for d in drafts),
+            "matching_diagnostics": sum(c["stage"] == "reply" for r in selected for c in r["column_checks"]),
+            "additional_runs": gains["additional"],
+            "earlier_runs": gains["earlier"],
+            "tied_runs": gains["tied"],
+            "with_issue_including_columns": sum(bool(decision_drift.earliest(r)) for r in runs),
         }
     }
 
@@ -196,6 +242,7 @@ def collect(args):
         "version": 1,
         "checked_prefixes": args.verify,
         **_time_summary(runs),
+        **_column_summary(runs),
         **({"through_turn": through} if through is not None else {}),
         **({"archive_comparison": drift_positions.attach(runs, fingerprints)} if mapped else {}),
         "summary": summary,
@@ -226,6 +273,13 @@ def _describe(e, arrivals):
         step += f"提交 {e['field']}"
     else:
         step += f" 发出 #{e['issued']}"
+    if e["kind"] == "invalid_column_path":
+        reasons = {
+            "wrapped_path": "把字段路径放进了数组下标",
+            "quoted_key": "把双引号包住的键名当成了下标",
+        }
+        problems = "，".join(f"第 {p['column']} 列{reasons[p['reason']]}" for p in e["problems"])
+        return f"{step}。{problems}。kubectl v0.36.1 无法解析。核对路径写法，保留所需列。"
     if e["kind"] == "literal_log_time":
         fields = " 和 ".join(e["fields"])
         note = f'{step}。{fields} 写成字符串 "null"，工具无法把它解析成时间。'
@@ -364,7 +418,25 @@ def _status_note(page):
 def render(result):
     n = result["summary"]
     lines = ["# 哪一步值得复查？", ""]
-    if details := result.get("time_scope"):
+    if columns := result.get("column_scope"):
+        lines.append(
+            f"{n['runs']} 份记录，{n['turns']} 轮决策。计入表格列语法后，"
+            f"{columns['with_issue_including_columns']} 份能定位到具体动作。"
+        )
+        lines.append(
+            f"{columns['drafts']} 次表格请求共 {columns['columns']} 列无法解析。"
+            f"已看到 {columns['matching_diagnostics']} 次匹配的报错。"
+        )
+        if n["runs"] > 1:
+            lines.append(
+                f"与上版相比，新增 {columns['additional_runs']} 份，"
+                f"另有 {columns['earlier_runs']} 份能提前定位。"
+            )
+        if details := result.get("time_scope"):
+            lines.append(
+                f"另外有 {details['drafts']} 次日志时间格式问题，已看到 {details['matching_diagnostics']} 次匹配的错误提示。"
+            )
+    elif details := result.get("time_scope"):
         lines.append(
             f"{n['runs']} 份记录，{n['turns']} 轮决策。计入日志时间格式问题后，"
             f"{details['with_issue_including_time']} 份能定位到具体动作。"
@@ -396,14 +468,18 @@ def render(result):
         start = len(lines)
         arrivals = {error["issued"]: error["visible_from"] for error in row["errors"]}
         port_replies = {p["issued"] for p in row.get("port_checks", ()) if p["stage"] == "reply"}
-        earliest = row.get("first_with_time", row["first_issue"])
+        earliest = decision_drift.earliest(row)
         if not earliest:
             lines.append("未定位到能证实的参数解析问题或决策矛盾。")
         times = row.get("time_checks", ())
-        actions = row["syntax"] + row["events"] + decision_log_time.actions(times)
-        for event in sorted(actions, key=lambda x: (x["turn"], x["issued"] or 0)):
+        for event in decision_drift.actions(row):
             when = "首次" if event in earliest else "后续"
             lines.append(f"- **{when}**　" + _describe(event, arrivals))
+        for check in row.get("column_checks", ()):
+            if check["stage"] == "reply":
+                lines.append(
+                    f"- 第 {check['visible_from']} 轮看到 #{check['issued']} 返回的报错指向第 {check['column']} 列。"
+                )
         for check in times:
             if check["stage"] == "reply":
                 tail = "两个字段均有问题，单凭回包无法区分报错位置。" if len(check["fields"]) > 1 else ""
@@ -421,19 +497,20 @@ def render(result):
                 f"- 第 {gap['turn']} 轮 #{gap['issued']} 相比 {_calls(gap['prior'])} 少查了字段。"
                 "可能在分步核查，仅提示检查是否补齐。"
             )
-        if "terminal" in row:
-            lines.append("- **提交时另查**　" + decision_terminal.describe(row["terminal"]))
+        linked_columns = {c["issued"] for c in row.get("column_checks", ()) if c["stage"] == "reply"}
         for error in row["errors"]:
             if proof := error.get("followup"):
                 lines.append(
                     f"- #{error['issued']} 的错误在第 {error['visible_from']} 轮可见。"
                     f"第 {proof['visible_from']} 轮从 {_calls(proof['issued'])} {_observed(proof)}"
                 )
-            elif error["issued"] not in port_replies:
+            elif error["issued"] not in port_replies and error["issued"] not in linked_columns:
                 lines.append(
                     f"- 第 {error['visible_from']} 轮看到 #{error['issued']} 报错"
                     f"（第 {error['turn']} 轮发出，{_ERROR_NAMES[error['kind']]}），补证状态未知。"
                 )
+        if "terminal" in row:
+            lines.append("- **提交时另查**　" + decision_terminal.describe(row["terminal"]))
         if "archive_by_issued" in row:
             lines[start:] = [drift_positions.label(line, row["archive_by_issued"]) for line in lines[start:]]
     return "\n".join(lines)

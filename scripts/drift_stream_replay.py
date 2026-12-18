@@ -31,7 +31,12 @@ class _Probe(DriftObserver):
         require(holmes_io._same_json(self.current["turn"], len(self.steps) + 1))
         self.steps.append(
             (
-                {**self.current, "seen_issue": self.first_issue, "seen_with_time": self.first_with_time},
+                {
+                    **self.current,
+                    "seen_issue": self.first_issue,
+                    "seen_with_time": self.first_with_time,
+                    "seen_action": self.first_action,
+                },
                 self.first,
             )
         )
@@ -49,19 +54,31 @@ def check(steps, expected):
     """Check every display, including turns with no event and the first tied batch."""
     require(holmes_io._same_json(len(steps), expected["turns"]))
     # Reject invisible records before projecting the supplied timeline by turn.
-    for key in ("events", "gaps", "syntax", "first_issue", "first", "first_with_time"):
+    for key in ("events", "gaps", "syntax", "first_issue", "first", "first_with_time", "first_action"):
         for row in expected.get(key, []):
             require(type(row.get("turn")) is int and 1 <= row["turn"] <= len(steps))
     for page in expected.get("status_pages", ()):
         require(type(page.get("visible_from")) is int and 1 <= page["visible_from"] <= len(steps))
     require(bool(expected.get("time_checks")) == bool(expected.get("first_with_time")))
-    for p in (*expected.get("port_checks", ()), *expected.get("time_checks", ())):
+    require(bool(expected.get("column_checks")) == bool(expected.get("first_action")))
+    for p in (
+        *expected.get("port_checks", ()),
+        *expected.get("time_checks", ()),
+        *expected.get("column_checks", ()),
+    ):
         require(type(p.get("turn")) is int and 1 <= p["turn"] <= len(steps))
         if p["stage"] == "reply":
             require(type(p.get("visible_from")) is int and p["turn"] < p["visible_from"] <= len(steps))
         else:
             require(p["stage"] == "draft" and "visible_from" not in p)
     updates = Counter()
+    if expected.get("column_checks"):
+        updates["column_runs"] += 1
+        prior = expected.get("first_with_time", expected["first_issue"])
+        if not prior:
+            updates["column_only"] += 1
+        elif expected["first_action"][0]["turn"] < prior[0]["turn"]:
+            updates["column_earlier"] += 1
     if expected.get("time_checks"):
         updates["time_runs"] += 1
         if not expected["first_issue"]:
@@ -78,6 +95,15 @@ def check(steps, expected):
         require(holmes_io._same_json(current.get("port_checks", []), port_rows))
         for row in port_rows:
             updates["port_" + row.get("state", "draft")] += 1
+        columns = [p for p in expected.get("column_checks", ()) if p.get("visible_from", p["turn"]) == turn]
+        require(holmes_io._same_json(current.get("column_checks", []), columns))
+        if "first_action" in expected or "seen_action" in current:
+            seen = [e for e in decision_drift.earliest(expected) if e["turn"] <= turn]
+            require(holmes_io._same_json(current.get("seen_action"), seen))
+        for entry in columns:
+            updates["column_" + entry["stage"]] += 1
+            if entry["stage"] == "draft":
+                updates["column_problems"] += len(entry["problems"])
         times = [p for p in expected.get("time_checks", ()) if p.get("visible_from", p["turn"]) == turn]
         require(holmes_io._same_json(current.get("time_checks", []), times))
         if "first_with_time" in expected or "seen_with_time" in current:

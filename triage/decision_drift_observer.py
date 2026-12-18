@@ -26,6 +26,12 @@ class DriftObserver(decision_observer.DecisionObserver):
         self._first = []
         self._first_issue = []
         self._first_with_time = []
+        self._first_action = []
+
+    @property
+    def first_action(self):
+        """Earliest tied draft findings across all supported checks."""
+        return deepcopy(self._first_action) if self.current is not None else []
 
     @property
     def first_with_time(self):
@@ -85,6 +91,8 @@ class DriftObserver(decision_observer.DecisionObserver):
                 self._first_issue = deepcopy(decision_drift.issues(step))
             if not self._first_with_time:
                 self._first_with_time = deepcopy(decision_drift.issues_with_time(step))
+            if not self._first_action:
+                self._first_action = deepcopy(decision_drift.actions(step))
             self.current = step
         except Exception:  # noqa: BLE001 - never interrupt delivery or retain a partial finding
             self.active = False

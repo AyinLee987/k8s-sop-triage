@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 
 from triage import (
+    decision_columns,
     decision_endpoints,
     decision_filters,
     decision_log_time,
@@ -125,6 +126,25 @@ def issues_with_time(step):
     return sorted(found, key=lambda item: item["issued"] or 0)
 
 
+def column_actions(record):
+    return [
+        {k: v for k, v in item.items() if k != "stage"}
+        for item in record.get("column_checks", ())
+        if item["stage"] == "draft"
+    ]
+
+
+def actions(record):
+    """Use on either a single step or an investigation. Preserve all ties."""
+    found = issues_with_time(record) + column_actions(record)
+    return sorted(found, key=lambda e: (e["turn"], e["issued"] or 0))
+
+
+def earliest(report):
+    """Read the latest available series, including records produced by older versions."""
+    return report.get("first_action", report.get("first_with_time", report["first_issue"]))
+
+
 def _classify(prefix, note):
     """Only inspect a validated current decision. Never accept a caller's finding."""
     turn = note["turn"]
@@ -160,7 +180,9 @@ def _classify(prefix, note):
     step = {"turn": turn, "events": events, "gaps": gaps, "syntax": syntax}
     if port_checks:
         step["port_checks"] = port_checks
-    drafts = ((issued[c["id"]], c) for c in calls) if calls else ()
+    drafts = [(issued[c["id"]], c) for c in calls] if calls else []
+    if columns := list(decision_columns.checks(prefix[:-1], turn, drafts)):
+        step["column_checks"] = columns
     if times := list(decision_log_time.checks(prefix[:-1], turn, drafts)):
         step["time_checks"] = times
     if updates := decision_filters.latest(prefix[:-1], turn):
@@ -235,7 +257,8 @@ def locate(messages, *, compacted):
     try:
         _prefix(messages, compacted)
         events, errors, gaps, syntax = [], [], [], []
-        port_checks, time_checks = [], []
+        port_checks, time_checks, column_checks = [], [], []
+        first_action = []
         first_issue, first_with_time = [], []
         turns = {}
         preview = None
@@ -247,6 +270,9 @@ def locate(messages, *, compacted):
             note = decision_review.review(messages[: index + 1])
             _require(note["state"] in ("tools", "answer") and note["turn"] == turn)
             step = _classify(messages[: index + 1], note)
+            column_checks.extend(step.get("column_checks", ()))
+            if not first_action:
+                first_action = actions(step)
             port_checks.extend(step.get("port_checks", ()))
             time_checks.extend(step.get("time_checks", ()))
             events.extend(step["events"])
@@ -298,6 +324,7 @@ def locate(messages, *, compacted):
             **({"filter_checks": filters} if filters else {}),
             **({"status_pages": status_pages} if status_pages else {}),
             **({"port_checks": port_checks} if port_checks else {}),
+            **({"column_checks": column_checks, "first_action": first_action} if column_checks else {}),
             **({"time_checks": time_checks, "first_with_time": first_with_time} if time_checks else {}),
             "turns": turn,
             "calls": len(turns),
