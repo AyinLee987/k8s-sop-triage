@@ -8,6 +8,16 @@ from test_endpoint_query import BAD_IP, IP, query
 from test_log_arguments import FIXED
 from test_log_end_time import _ERROR, _failure
 from test_query_comparison import DENIED, entry
+from test_table_columns import (
+    _APP,
+    _IMAGE_ERROR,
+    _LABEL,
+    _LABEL_ERROR,
+    _SECOND,
+    _SERVICE_ERROR,
+    _service,
+    _table,
+)
 from test_tool_localization_query import _raw
 from test_trajectory_cost import result
 
@@ -116,5 +126,91 @@ def test_query_body_failure_requires_both_readers_to_agree(damage):
         raw["messages"][3]["data"] = "extra"
     else:
         result["status"] = "error"
+    with pytest.raises(ValueError):
+        _audit(raw)
+
+
+def test_numeric_index_error_leaves_the_entire_original_schema_unchanged():
+    row = _audit(_raw([_table("deployments", _SECOND, error=_IMAGE_ERROR)]))
+    assert set(row) == {"decisions", "calls", "queries", "logs", "errors", "issue_turns", "time_drafts"}
+    report = scope.summarize({"numeric": row})
+    assert set(report) == {"version", "totals", "categories", "by_layer", "records"}
+    assert report["categories"] == {"columns": 1}
+    assert report["totals"]["with_time_turns"] == 0
+    assert report["by_layer"]["all"] == {
+        "failures": 1,
+        "runs": 1,
+        "arrival_turns": 1,
+        "issue_overlap": 0,
+        "with_time_overlap": 0,
+    }
+
+
+def test_simultaneous_columns_and_reversed_receipts_still_count_one_decision():
+    raw = _raw([_service(), _table("endpointslices", _LABEL, error=_LABEL_ERROR)])
+    raw["messages"][3:5] = reversed(raw["messages"][3:5])
+    raw["tool_calls"].reverse()
+    row = _audit(raw)
+    assert row["column_drafts"] == [
+        {"turn": 1, "issued": 1, "columns": [2, 4], "visible_from": 2},
+        {"turn": 1, "issued": 2, "columns": [1], "visible_from": 2},
+    ]
+    report = scope.summarize({"example": row})
+    assert report["column_scope"] == {
+        "drafts": 2,
+        "columns": 3,
+        "matched": 2,
+        "with_column_turns": 1,
+        "with_column_runs": 1,
+        "with_column_overlap": {"original": 0, "client": 0, "body": 0, "all": 0},
+    }
+    assert report["totals"]["with_time_turns"] == 0
+
+
+@pytest.mark.parametrize("unrelated", [None, _IMAGE_ERROR, _SERVICE_ERROR])
+def test_a_later_matching_failure_never_confirms_an_earlier_guess(unrelated):
+    first = _table("services", _APP, error=unrelated)
+    later = _table("services", _APP, error="error: invalid array index .spec.selector.app")
+    row = _audit(_raw([first], [later]))
+    assert row["column_drafts"] == [
+        {"turn": 1, "issued": 1, "columns": [1]},
+        {"turn": 2, "issued": 2, "columns": [1], "visible_from": 3},
+    ]
+    extended = scope.summarize({"example": row})["column_scope"]
+    assert extended["matched"] == 1 and extended["with_column_turns"] == 2
+    assert extended["with_column_overlap"]["all"] == int(unrelated is not None)
+
+
+def test_overlap_is_at_receipt_time_and_deduplicated_against_time_and_other_runs():
+    mixed = _raw([_time(), query(IP, err=BAD_IP)], [_service(), _time()])
+    for i in (0, 3):
+        mixed["tool_calls"][i]["result"].update(error=_ERROR, data=None)
+    records = {
+        "both": _audit(mixed),
+        "no_columns": _audit(_failure()),
+        "new": _audit(_raw([query(IP, err=BAD_IP)], [_service()])),
+    }
+    report = scope.summarize(records)
+    assert report["column_scope"] == {
+        "drafts": 2,
+        "columns": 4,
+        "matched": 2,
+        "with_column_turns": 4,
+        "with_column_runs": 3,
+        "with_column_overlap": {"original": 2, "client": 1, "body": 2, "all": 2},
+    }
+    assert report["by_layer"]["all"]["with_time_overlap"] == 1
+    baseline = deepcopy(records)
+    for row in baseline.values():
+        row.pop("column_drafts", None)
+    del report["column_scope"]
+    report["records"] = baseline
+    assert report == scope.summarize(baseline)
+
+
+def test_column_confirmation_cannot_survive_archive_substitution():
+    raw = _raw([_service()])
+    result = raw["tool_calls"][0]["result"]
+    result["data"] = result["data"].replace(_SERVICE_ERROR, _IMAGE_ERROR)
     with pytest.raises(ValueError):
         _audit(raw)

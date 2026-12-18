@@ -19,6 +19,7 @@ from scripts import dispatch_comparison, redecision, tool_coach_replay
 from triage import (
     coach_feedback,
     decision_drift,
+    holmes_io,
     log_retry,
     query_arguments,
     query_review,
@@ -29,6 +30,36 @@ from triage import (
 from triage.redecision import require
 
 _TIME = "Error fetching logs: Unknown string format: null"
+
+
+def _column_drafts(checks, sent, errors):
+    """Keep one row per issued draft, even when no receipt confirms its first column."""
+    diagnoses = {
+        (e["turn"], e["issued"]): e["visible_from"]
+        for e in errors
+        if e["layer"] == "body" and e["category"] == "columns"
+    }
+    drafts = {}
+    for check in checks:
+        turn, n = key = check["turn"], check["issued"]
+        require(type(turn) is int and type(n) is int and 1 <= n <= len(sent))
+        if check["stage"] == "draft":
+            _, origin, tool, _ = sent[n - 1]
+            require(key not in drafts and origin == turn and tool == "kubernetes_tabular_query")
+            positions = [p["column"] for p in check["problems"]]
+            require(positions and all(type(i) is int and i >= 1 for i in positions))
+            require(positions == sorted(set(positions)))
+            drafts[key] = {"turn": turn, "issued": n, "columns": positions}
+            continue
+        # A broad archive category includes valid numeric indices out of bounds.
+        # Require the separate exact first-column check on the visible reply too.
+        require(check["stage"] == "reply" and key in drafts and key in diagnoses)
+        row = drafts[key]
+        require("visible_from" not in row and diagnoses[key] > turn)
+        require(holmes_io._same_json(check["column"], row["columns"][0]))
+        require(holmes_io._same_json(check["visible_from"], diagnoses[key]))
+        row["visible_from"] = diagnoses[key]
+    return [drafts[k] for k in sorted(drafts)]
 
 
 def audit(history, archive):
@@ -92,6 +123,7 @@ def audit(history, archive):
         errors.append({**pos, "layer": layer, "category": category, "original": bool(prior)})
     dispatch_comparison._check_originals(raw, history, by_id, order, logs)
     require(len(seen) == len(order) and {e["issued"] for e in errors if e["original"]} == set(old))
+    columns = _column_drafts(original.get("column_checks", ()), sent, errors)
     return {
         "decisions": original["turns"],
         "calls": len(order),
@@ -100,11 +132,13 @@ def audit(history, archive):
         "errors": sorted(errors, key=lambda e: e["issued"]),
         "issue_turns": sorted({e["turn"] for e in original["syntax"] + original["events"]}),
         "time_drafts": [{"issued": n, "turn": order[n - 1][1]} for n in times],
+        **({"column_drafts": columns} if columns else {}),
     }
 
 
 def summarize(records):
     counts, categories = Counter(), Counter()
+    column_counts, overlap = Counter(), Counter()
     by_layer = {}
     for row in records.values():
         counts.update({k: row[k] for k in ("decisions", "calls", "queries", "logs")})
@@ -113,6 +147,16 @@ def summarize(records):
         categories.update(e["category"] for e in errors)
         existing = set(row["issue_turns"])
         expanded = existing | {e["turn"] for e in row["time_drafts"]}
+        drafts = row.get("column_drafts", ())
+        # Count all investigations in the extended series, even without a column draft.
+        extended = expanded | {d["turn"] for d in drafts}
+        column_counts.update(
+            drafts=len(drafts),
+            columns=sum(len(d["columns"]) for d in drafts),
+            matched=sum("visible_from" in d for d in drafts),
+            with_column_turns=len(extended),
+            with_column_runs=int(bool(extended)),
+        )
         counts.update(
             issue_turns=len(existing),
             with_time_turns=len(expanded),
@@ -127,6 +171,7 @@ def summarize(records):
             ("all", errors),
         ):
             arrivals = {e["visible_from"] for e in group}
+            overlap[mode] += len(extended & arrivals)
             by_layer.setdefault(mode, Counter()).update(
                 failures=len(group),
                 runs=int(bool(group)),
@@ -139,6 +184,11 @@ def summarize(records):
         "totals": counts,
         "categories": categories,
         "by_layer": by_layer,
+        **(
+            {"column_scope": {**column_counts, "with_column_overlap": overlap}}
+            if column_counts["drafts"]
+            else {}
+        ),
         "records": records,
     }
 
