@@ -11,7 +11,6 @@ from dataclasses import dataclass, field
 from triage import (
     endpoint_evidence,
     endpoint_overlap,
-    endpoint_query,
     endpoint_scope,
     holmes_io,
     query_review,
@@ -121,7 +120,8 @@ def _slice(pos, service, params, data):
     ref = next((row["reference"] for row in page["items"] if row["service"] == service), None)
     if not ref:
         return None
-    rows = [row for row in endpoint_query._rows(shape, data) if row[label] == service]
+    members = endpoint_overlap._member_rows(params, data, shape, filtered, label)
+    rows = [row for row in members if row[label] == service]
     facts = _readiness(shape, rows, name_key, address)
     # A scoped negative can veto a witness on that very slice. It cannot
     # supply a Service-wide review or suppress a missing full read by itself.

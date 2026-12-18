@@ -115,7 +115,7 @@ def _shared(sites):
 
 
 def _member_rows(params, data, shape, filtered, service):
-    rows = jq._rows(shape, data)
+    rows = jq._slice_rows(shape, data)
     jq._require(filtered or len(rows) == data["total_items_processed"])
     endpoint_scope.verify(params, data["total_items_processed"], shape, rows, service)
     if shape.port_key:

@@ -11,7 +11,6 @@ from collections import Counter
 from triage import (
     endpoint_evidence,
     endpoint_overlap,
-    endpoint_query,
     service_projection,
     service_targets,
 )
@@ -105,8 +104,8 @@ def _page(row, pair, services):
     if not view["items"]:
         return page
     params, data = pair
-    shape, _, service, _, _ = endpoint_overlap._member_plan(params["jq_expr"])
-    rows = endpoint_query._rows(shape, data)
+    shape, filtered, service, _, _ = endpoint_overlap._member_plan(params["jq_expr"])
+    rows = endpoint_overlap._member_rows(params, data, shape, filtered, service)
     page["nested_ports"] = bool(shape.port_key)
     page["slice_ports"] = bool(shape.slice_key)
     if shape.port_service is not None:

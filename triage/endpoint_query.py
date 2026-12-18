@@ -191,6 +191,29 @@ def _rows(shape, data, *, expr=None):
     return _validate_rows(shape, data, rows, expr)
 
 
+def _slice_rows(shape, data, *, expr=None, allow_empty=False):
+    """Read all arrays from a single verified EndpointSlice response.
+
+    The pinned jq runner emits one outer array per page. Apply scope and
+    uniqueness checks to their union. The wire match count still refers to
+    the original arrays. Never combine separate calls or rewrite this data.
+    """
+    if not shape.wrapped:
+        return _rows(shape, data, expr=expr)
+    pages = data["results"]
+    _require(pages and all(type(page) is list for page in pages))
+    _require(sum(map(len, pages)) <= data["total_items_processed"])
+    visible = [row for page in pages for row in page]
+    if not visible and allow_empty:
+        if data["total_items_processed"]:
+            from triage import endpoint_scope
+
+            _require(expr is not None)
+            endpoint_scope.projected(expr, data, shape, [])
+        return []
+    return _validate_rows(shape, data, visible, expr)
+
+
 def _validate_rows(shape, data, rows, expr):
     """Check all visible rows of one response against the same projection and API scope."""
     _require(rows and len(rows) <= data["total_items_processed"])

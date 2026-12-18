@@ -208,21 +208,7 @@ def _address_coverage(params, data):
     _require(not shape.address_index and not shape.port_key and not endpoint_dispatch._misleading_ready(shape))
     _require(endpoint_retry._address_mode(shape) == "strings")
     filtered = endpoint_retry._selection(expr)
-    if shape.wrapped:
-        # The pinned runner emits one array per API page for this projection.
-        # Combine only this reply, before applying identity and scope checks.
-        # The outer match count and original page layout remain untouched.
-        pages = data["results"]
-        _require(pages and all(type(page) is list for page in pages))
-        _require(sum(map(len, pages)) <= data["total_items_processed"])
-        visible = [row for page in pages for row in page]
-        if not visible and filtered:
-            if data["total_items_processed"]:
-                endpoint_scope.projected(expr, data, shape, [])
-            return _summary("slices", [])
-        rows = endpoint_query._validate_rows(shape, data, visible, expr)
-    else:
-        rows = endpoint_query._rows(shape, data, expr=expr)
+    rows = endpoint_query._slice_rows(shape, data, expr=expr, allow_empty=bool(filtered))
     _require(filtered or len(rows) == data["total_items_processed"])
     counts = [_addresses(shape, row) for row in rows]
     if sum(counts):
