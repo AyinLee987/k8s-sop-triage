@@ -16,6 +16,7 @@ from triage import (
     tool_coach,
     visible_failures,
 )
+from triage.log_time import timestamp_ns
 
 
 @dataclass(frozen=True)
@@ -120,6 +121,44 @@ def preview(messages, *, budget):
         return None
 
 
+def _clock_scope(args):
+    # Spelling differences such as .000Z and Z do not change an instant.
+    return args["namespace"], args["pod_name"], timestamp_ns(args["start_time"]), timestamp_ns(args["end_time"])
+
+
+def _source_clocks(messages, drafts):
+    """Index only verified completions of selected targets in their own windows."""
+    if not drafts:
+        return {}
+    arrivals = tool_coach._arrivals(messages, latest_only=False)
+    pages, _, _ = cart_request_review._read_pages(arrivals, fill_log_default=True)
+    by_line = {
+        (pos["issued"], markers[visible_failures._DONE]): key
+        for pos, page, _ in pages
+        for key, markers in page.items()
+        if visible_failures._DONE in markers
+    }
+    selected = {
+        (by_line[draft.issued, line], _clock_scope(draft.params))
+        for draft in drafts
+        for line in draft.completion_lines
+    }
+    keys = {k for k, _ in selected}
+    candidates = {}
+    for (issued, _), key in by_line.items():
+        if key in keys:
+            candidates.setdefault(issued, set()).add(key)
+    clocks = {}
+    for pos, req, reply in arrivals:
+        if not (matches := candidates.get(pos["issued"])):
+            continue
+        previous = cart_request_review._page(req, reply, fill_log_default=True)
+        scope = _clock_scope(previous[0])
+        if any((key, scope) in selected for key in matches) and not _clock_guard(previous, pos, clocks):
+            return None
+    return clocks
+
+
 def _clock_guard(page, pos, clocks):
     # For a bounded query the planner must see the same completed
     # window, and serial lookups cannot predate already visible replies.
@@ -129,7 +168,7 @@ def _clock_guard(page, pos, clocks):
     stamp = cart_hint_recovery._clock(args, body)
     if stamp is None:
         return False
-    scope = tuple(args[k] for k in ("namespace", "pod_name", "start_time", "end_time"))
+    scope = _clock_scope(args)
     timeline = clocks.setdefault(scope, [])
     if any(previous > stamp and visible <= pos["turn"] for visible, previous in timeline):
         return False
@@ -153,24 +192,13 @@ def _completed(messages, extra, limit):
     return [(pos, req, reply) for pos, req, reply in arrivals if req["id"] in replies]
 
 
-def _pages(messages, extra, plan, note):
+def _pages(messages, extra, plan):
     pages = _completed(messages, extra, len(plan.queries))
     if pages is None:
         return None
-    clocks = {}
-    chosen = {(q.issued, i) for q in plan.queries[: len(pages)] for i in q.completion_lines}
-    relevant = {
-        r["issued"]
-        for locations in note["requests"]
-        if any((item["issued"], item["completion_line"]) in chosen for item in locations)
-        for r in locations
-    }
-    if pages:
-        for pos, req, reply in tool_coach._arrivals(messages):
-            if pos["issued"] in relevant and not _clock_guard(
-                cart_request_review._page(req, reply), pos, clocks
-            ):
-                return None
+    clocks = _source_clocks(messages, plan.queries[: len(pages)])
+    if clocks is None:
+        return None
     targets = {}
     results = []
     for (pos, req, reply), draft in zip(pages, plan.queries):
@@ -201,7 +229,7 @@ def _link(messages, extra, budget):
     if not plan or not isinstance(extra, (list, tuple)):
         return None
     note = cart_gap_coach.advise(messages)
-    pages = _pages(messages, extra, plan, note)
+    pages = _pages(messages, extra, plan)
     if pages is None:
         return None
     view = cart_request_review.review([*messages, *extra])

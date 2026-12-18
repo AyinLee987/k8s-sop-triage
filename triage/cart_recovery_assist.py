@@ -55,6 +55,7 @@ def _log_batch(before, used, draft):
     ((_, req, reply),) = [r for r in tool_coach._arrivals(before) if r[0]["issued"] == draft.issued]
     params, body, _, _ = cart_request_review._page(req, reply)
     _require(cart_hint_recovery._clock(params, body) is not None)
+    _require(cart_decision._source_clocks(before, (draft,)) is not None)
     target = {**params, "filter": draft.params["filter"], "exclude_filter": None}
     _require(holmes_io._same_json(draft.params, target))
     for msg in before:
