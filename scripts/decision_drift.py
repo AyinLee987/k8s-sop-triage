@@ -20,7 +20,7 @@ _require = dispatch_review._require
 
 def _check_steps(messages, report):
     """Independently truncate the timeline and retain ties including source coordinates."""
-    seen, gaps = [], []
+    seen, gaps, syntax = [], [], []
     for i, msg in enumerate(messages):
         if msg["role"] == "assistant":
             step = decision_drift.pending(messages[: i + 1], compacted=False)
@@ -29,7 +29,10 @@ def _check_steps(messages, report):
             _require(step.get("terminal") == expected)
             seen.extend(step["events"])
             gaps.extend(step["gaps"])
-    _require(seen == report["events"] and gaps == report["gaps"])
+            syntax.extend(step["syntax"])
+    _require(seen == report["events"] and gaps == report["gaps"] and syntax == report["syntax"])
+    combined = sorted([*syntax, *seen], key=lambda x: (x["turn"], x["issued"] or 0))
+    _require([e for e in combined if e["turn"] == combined[0]["turn"]] == report["first_issue"])
     _require([e for e in seen if e["turn"] == seen[0]["turn"]] == report["first"])
 
 
@@ -66,7 +69,21 @@ def collect(args):
     terminal = Counter(r["terminal"]["kind"] for r in runs if "terminal" in r)
     if terminal:
         summary["terminal"] = dict(sorted(terminal.items()))
-    return {"version": 1, "checked_prefixes": args.verify, "summary": summary, "records": runs}
+    issues = {
+        "with_issue": sum(bool(r["first_issue"]) for r in runs),
+        "invalid_arguments": sum(len(r["syntax"]) for r in runs),
+        "syntax_only": sum(bool(r["syntax"] and not r["first"]) for r in runs),
+        "syntax_earlier": sum(
+            bool(r["first"] and r["first_issue"][0]["turn"] < r["first"][0]["turn"]) for r in runs
+        ),
+    }
+    return {
+        "version": 1,
+        "checked_prefixes": args.verify,
+        "summary": summary,
+        "issues": issues,
+        "records": runs,
+    }
 
 
 def _calls(numbers):
@@ -79,6 +96,12 @@ def _describe(e):
         step += f"提交 {e['field']}"
     else:
         step += f" 发出 #{e['issued']}"
+    if e["kind"] == "invalid_arguments":
+        spot = f"参数第 {e['line']} 行第 {e['column']} 列无法按 JSON 解析。"
+        if "field" in e:
+            why = "缺少双引号" if e["problem"] == "unquoted" else "缺少值"
+            spot += f"请核对 {e['field']} 是否{why}。"
+        return f"{step}。{spot}"
     why, advice = decision_drift.REASONS[e["kind"]]
     if e["prior"]:
         why += "参见此前发出的 " + _calls(e["prior"]) + "。"
@@ -99,15 +122,16 @@ def render(result):
             f"{n['runs']} 份记录，{n['turns']} 轮决策。"
             f"{n['with_tool_error']} 份有已识别的工具报错，{n['with_conflict']} 份能指出具体矛盾。"
         ),
+        f"把参数解析问题一并计入，{result['issues']['with_issue']} 份能定位到具体动作。",
         "编号按发出顺序。只核对局部动作，不判断最终误诊原因。",
     ]
     for row in result["records"]:
         label = row["run"] or "当前调查"
         lines += ["", f"## {label}", ""]
-        if not row["first"]:
-            lines.append("证据不足，未定位到符合条件的矛盾。")
-        for event in row["events"]:
-            when = "首次" if event in row["first"] else "后续"
+        if not row["first_issue"]:
+            lines.append("未定位到能证实的参数解析问题或决策矛盾。")
+        for event in sorted([*row["syntax"], *row["events"]], key=lambda x: (x["turn"], x["issued"] or 0)):
+            when = "首次" if event in row["first_issue"] else "后续"
             lines.append(f"- **{when}**　" + _describe(event))
         for gap in row["gaps"]:
             lines.append(

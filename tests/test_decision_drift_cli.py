@@ -72,4 +72,11 @@ def test_count_actions_separately_from_investigations(monkeypatch):
         "followup": {"full": 1},
     }
     text = cli.render(result)
-    assert text.count("**首次**") == 2 and "补回" in text
+    # One investigation has two parallel contradictions. The other has an
+    # earlier syntax failure even though its later receipt shows a recovery.
+    assert [e["issued"] for e in result["records"][0]["first_issue"]] == [1, 2]
+    assert [e["issued"] for e in result["records"][1]["first_issue"]] == [1]
+    assert not result["records"][1]["first"]
+    left, right = text.split("## two")
+    assert left.count("**首次**") == 2 and right.count("**首次**") == 1
+    assert "无法按 JSON 解析" in right and "补回" in right

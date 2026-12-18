@@ -18,6 +18,12 @@ class DriftObserver(decision_observer.DecisionObserver):
         super().__init__(messages, **options)
         self.current = None
         self._first = []
+        self._first_issue = []
+
+    @property
+    def first_issue(self):
+        """First known malformed arguments or contradiction, before any future receipt."""
+        return deepcopy(self._first_issue) if self.current is not None else []
 
     @property
     def first(self):
@@ -29,6 +35,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         super().inspect_choices(response)
         if not self.active:
             self._first = []
+            self._first_issue = []
 
     def choose(self, history, message, *, compacted, tools):
         self.current = None
@@ -36,6 +43,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         selected = super().choose(history, message, compacted=compacted, tools=tools)
         if self.latest is None:
             self._first = []
+            self._first_issue = []
             return selected
         try:
             # Reuse the review only for the exact inspected, folded message.
@@ -49,9 +57,12 @@ class DriftObserver(decision_observer.DecisionObserver):
             step = decision_drift._classify(prefix, self.latest)
             if not self._first and step["events"]:
                 self._first = deepcopy(step["events"])
+            if not self._first_issue:
+                self._first_issue = deepcopy(decision_drift.issues(step))
             self.current = step
         except Exception:  # noqa: BLE001 - never interrupt delivery or retain a partial finding
             self.active = False
             self.latest = None
             self._first = []
+            self._first_issue = []
         return selected

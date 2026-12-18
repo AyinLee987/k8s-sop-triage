@@ -13,10 +13,12 @@ from triage import (
     decision_review,
     decision_series,
     decision_terminal,
+    dispatch_arguments,
     dispatch_review,
     endpoint_retry,
     endpoint_scope,
     holmes_io,
+    log_envelope,
     log_filter_guard,
     log_stages,
     query_arguments,
@@ -101,11 +103,32 @@ def _repeated(prefix, turn, issued):
             yield _location(turn, n, "repeated_address_access", controls)
 
 
+def _syntax(fn, turn, number):
+    """Use only agreed tools and nonblank raw JSON, never an imagined replacement."""
+    name, text = fn["name"], fn["arguments"]
+    if name not in query_review.TOOLS and name != "fetch_pod_logs":
+        return None
+    if not text.strip() or not (position := log_envelope.syntax_location(text)):
+        return None
+    result = _location(turn, number, "invalid_arguments", [], line=position[0], column=position[1])
+    if problem := dispatch_arguments.diagnose(fn):
+        key = problem.key if name == "fetch_pod_logs" else problem.field
+        if key in dispatch_arguments._FIELDS:
+            result["field"] = key
+            result["problem"] = "unquoted" if problem.quoted else "missing_value"
+    return result
+
+
+def issues(step):
+    """All directly verifiable issues at ONE decision, retaining simultaneous choices."""
+    return sorted([*step["events"], *step["syntax"]], key=lambda item: item["issued"] or 0)
+
+
 def _classify(prefix, note):
     """Only inspect a validated current decision. Never accept a caller's finding."""
     turn = note["turn"]
     pending = prefix[-1]
-    events, gaps = [], []
+    events, gaps, syntax = [], [], []
     if calls := pending.get("tool_calls"):
         _, issued = dispatch_review._inventory(prefix)
         sources = {
@@ -115,8 +138,10 @@ def _classify(prefix, note):
         }
         for call in calls:
             fn = call["function"]
-            if fn["name"] == "fetch_pod_logs" and _impossible_log(fn):
-                n = issued[call["id"]]
+            n = issued[call["id"]]
+            if bad := _syntax(fn, turn, n):
+                syntax.append(bad)
+            elif fn["name"] == "fetch_pod_logs" and _impossible_log(fn):
                 events.append(_location(turn, n, "empty_by_construction", sources.get(n, [])))
         if any(c["function"]["name"] == endpoint_retry._TOOL for c in calls):
             events.extend(_repeated(prefix, turn, issued))
@@ -127,7 +152,7 @@ def _classify(prefix, note):
             gaps.append(_location(turn, number, "check_fields", prior))
 
     events.sort(key=lambda event: event["issued"])
-    step = {"turn": turn, "events": events, "gaps": gaps}
+    step = {"turn": turn, "events": events, "gaps": gaps, "syntax": syntax}
     if note["state"] == "answer":
         if check := note.get("symptom_check"):
             src = check["source"]
@@ -195,7 +220,8 @@ def locate(messages, *, compacted):
 
     try:
         _prefix(messages, compacted)
-        events, errors, gaps = [], [], []
+        events, errors, gaps, syntax = [], [], [], []
+        first_issue = []
         turns = {}
         preview = None
         turn = 0
@@ -207,6 +233,9 @@ def locate(messages, *, compacted):
             _require(note["state"] in ("tools", "answer") and note["turn"] == turn)
             step = _classify(messages[: index + 1], note)
             events.extend(step["events"])
+            syntax.extend(step["syntax"])
+            if not first_issue:
+                first_issue = issues(step)
             gaps.extend(step["gaps"])
             for issue in note["reply_issues"]:
                 # A literal filter suspicion does not establish a tool error.
@@ -250,6 +279,8 @@ def locate(messages, *, compacted):
             "last": note["state"],
             **({"terminal": step["terminal"]} if "terminal" in step else {}),
             "first": _first(events, "turn"),
+            "first_issue": first_issue,
+            "syntax": syntax,
             "events": events,
             "first_error": _first(errors, "visible_from"),
             "errors": errors,

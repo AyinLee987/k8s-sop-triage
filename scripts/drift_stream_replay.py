@@ -28,7 +28,7 @@ class _Probe(DriftObserver):
         selected = super().choose(history, message, compacted=compacted, tools=tools)
         require(selected is message and self.position is None and self.current is not None)
         require(self.current["turn"] == len(self.steps) + 1)
-        self.steps.append((self.current, self.first))
+        self.steps.append(({**self.current, "seen_issue": self.first_issue}, self.first))
         return selected
 
 
@@ -46,6 +46,9 @@ def check(steps, expected):
         require(current["turn"] == turn)
         terminal = expected.get("terminal") if turn == expected["turns"] else None
         require(current.get("terminal") == terminal)
+        if "first_issue" in expected:
+            require(current["syntax"] == [row for row in expected["syntax"] if row["turn"] == turn])
+            require(current["seen_issue"] == [row for row in expected["first_issue"] if row["turn"] <= turn])
         for key in ("events", "gaps"):
             require(current[key] == [row for row in expected[key] if row["turn"] == turn])
         require(first == [row for row in expected["first"] if row["turn"] <= turn])
@@ -56,6 +59,8 @@ def check(steps, expected):
         answer_events=sum(row["issued"] is None for row in expected["events"]),
         field_gaps=len(expected["gaps"]),
         **({"terminal_checks": 1} if "terminal" in expected else {}),
+        **({"invalid_arguments": len(expected["syntax"])} if expected.get("syntax") else {}),
+        **({"with_issue": 1} if expected.get("first_issue") else {}),
     )
 
 
