@@ -20,7 +20,11 @@ from triage import (
 
 _PATTERNS = {
     "zero": re.compile(r"贡献(?:量)?(?:为|是|[:=])?(?:零(?![点零一二三四五六七八九十])|0(?:\.0+)?(?![\d.eE]))"),
-    "no_effect": re.compile(r"(?:毫无|没有|无)(?:任何|直接)?(?:贡献|影响)"),
+    "no_effect": re.compile(
+        r"(?:毫无|没有|无)(?:任何|直接)?(?:贡献|影响)"
+        r"|[与和跟](?:(?:本次|此次|当前)的?)?(?:(?:下单|整体|请求|结账|端到端)的?)?"
+        r"(?:延迟|时延|耗时|响应时间|慢请求)(?:完全|毫)?无关(?!键)"
+    ),
     "outside": re.compile("窗口之?外"),
 }
 _FIELDS = {"cause", "explains", "evidence", "alternatives", "why", "object", "explanation", "unexplained"}

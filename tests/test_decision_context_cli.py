@@ -5,6 +5,7 @@ from copy import deepcopy
 
 import pytest
 from test_decision_qualification import _pending
+from test_decision_previews import _run
 from test_decision_scope import _scenario
 from test_dispatch_review_cli import _invoke, _json
 
@@ -22,6 +23,21 @@ def _payload(card):
     pending["content"] = "private-preamble\n影响仍需核对，贡献为 0？\n" + pending["content"]
     pending["reasoning_content"] = "private-reasoning"
     return {"prompt": history[0]["content"], "messages": [*history, pending]}
+
+
+def test_both_cli_views_mark_evidence_and_summary_without_echoing_them(tmp_path):
+    history, report = _scenario(True)
+    report["root_causes"][1]["evidence"] = ["private-data 与延迟无关"]
+    report["explanation"] = "private-summary 与下单延迟无关"
+    payload = {"prompt": history[0]["content"], "messages": [*history, _pending(report, True)]}
+    for output in (
+        _invoke(tmp_path, payload, "--answer-context"),
+        _run(json.dumps(payload).encode(), "--evidence"),
+    ):
+        assert output.returncode == 0 and not output.stderr
+        text = output.stdout.decode()
+        assert "root_causes.1.evidence" in text and "`explanation`" in text
+        assert "与延迟无关" in text and "private-" not in text
 
 
 @pytest.mark.parametrize("card", [True, False])
@@ -44,7 +60,9 @@ def test_report_preserves_scope_and_only_exports_markers(tmp_path, card, with_co
         "previews": 1,
         "reviews": [{**note, "preview": proposal.summary}],
     }
-    plain = _invoke(tmp_path, payload, "--answer-context", "--turn", "2").stdout.decode().replace("\r\n", "\n")
+    plain = (
+        _invoke(tmp_path, payload, "--answer-context", "--turn", "2").stdout.decode().replace("\r\n", "\n")
+    )
     assert decision_scope.markdown(note).strip() in plain
     assert "正文第 2 行涉及零贡献" in plain and "无法核实资源身份" in plain
     assert "not_causes.0.why" in plain and "其他服务" in plain

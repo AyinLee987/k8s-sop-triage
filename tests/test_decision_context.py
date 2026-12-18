@@ -120,6 +120,58 @@ def test_nonzero_rates_do_not_trigger_numeric_zero(text):
     assert not review._markers(text)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "耗时正常，与延迟无关",
+        "和本次下单时延无关",
+        "跟请求的耗时无关",
+        "与此次的整体延迟完全无关",
+        "与 端到端 响应时间 无关",
+        "与慢请求毫无关联",
+        "不能认定与结账延迟无关。",
+    ],
+)
+def test_latency_mentions_are_review_locations_even_in_qualifications(text):
+    assert review._markers(text) == ["no_effect"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "与日志无关",
+        "与重试无关，但需调查耗时",
+        "本次下单时延过长",
+        "与延迟无关键信息",
+        "与延迟关系未知",
+        "与延迟有直接关系",
+        "和日志里提到的延迟无关",
+    ],
+)
+def test_neither_unrelated_subjects_nor_latency_alone_trigger_a_marker(text):
+    assert not review._markers(text)
+
+
+@pytest.mark.parametrize("card", [True, False])
+def test_keep_related_conclusions_visible_without_modifying_the_preview(card):
+    history, report = _scenario(card)
+    report["root_causes"][1]["evidence"] = ["private", "与延迟无关"]
+    report["explanation"] = "private 和整体耗时无关"
+    report["unexplained"] = ["与延迟", "无关"]
+    pending = _pending(report, True)
+    pending["reasoning_content"] = "private 与延迟无关"
+    note = _inspect(history, pending)
+    assert note["items"] == [
+        {
+            "item": "root_causes.1",
+            "reference": "selected",
+            "markers": {"evidence": ["no_effect"]},
+        }
+    ]
+    assert note["report"] == {"explanation": ["no_effect"]}
+    assert note["preamble"] == []
+
+
 @pytest.mark.parametrize("mode", ["prompt", "signature", "again", "withdraw", "tail", "source", "edited"])
 def test_context_cannot_make_an_ineligible_proposal_eligible(mode):
     history, report = _scenario(False)

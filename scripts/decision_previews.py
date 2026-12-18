@@ -143,7 +143,7 @@ def _why(check):
     return lines
 
 
-_WORDS = {"zero": "贡献为零", "no_effect": "没有影响或贡献", "outside": "窗口外"}
+_WORDS = {"zero": "贡献为零", "no_effect": "无影响、无贡献或与延迟无关", "outside": "窗口外"}
 _RELATIONS = {
     "selected": "待核对的同一项",
     "unnamed": "服务未明确",

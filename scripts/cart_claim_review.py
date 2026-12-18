@@ -165,7 +165,7 @@ _REFERENCE = {
 
 
 def _markers(kinds):
-    names = {"zero": "零贡献", "outside": "窗口外", "no_effect": "无影响或无贡献"}
+    names = {"zero": "零贡献", "outside": "窗口外", "no_effect": "无影响、无贡献或与延迟无关"}
     return "、".join(names[kind] for kind in kinds)
 
 
