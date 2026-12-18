@@ -56,6 +56,7 @@ def _check(pairs, rows):
                     "arguments",
                     "log_retry",
                     "log_filter",
+                    "log_time",
                 )
             )
             counts["unmatched_" + row["before"]] += 1

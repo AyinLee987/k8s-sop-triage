@@ -18,6 +18,7 @@ _LIMIT = 64 * 1024 * 1024
 _TOPICS = {
     "log_filter": "日志筛选",
     "log_retry": "空页重试",
+    "log_time": "日志结束时间",
     "table_columns": "表格列",
     "table_retry": "容器下标复查",
     "endpoint": "EndpointSlice",
@@ -156,7 +157,7 @@ def main(argv=None):
     cli.add_argument(
         "--static-checks",
         action="store_true",
-        help="check known projection and selector risks even on first use",
+        help="check projection, selector and log end-time risks even on first use",
     )
     cli.add_argument(
         "--compare-replies",

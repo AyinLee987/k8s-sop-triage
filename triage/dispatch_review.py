@@ -24,6 +24,11 @@ from triage import (
 
 _INVALID = (TypeError, ValueError, KeyError, IndexError, AttributeError, OverflowError, RecursionError)
 _JQ, _TABLE = "kubernetes_jq_query", "kubernetes_tabular_query"
+_END_TIME = (
+    'end_time 是字符串 "null"，可能被当作时间文本解析。'
+    "若要开放结束时间，请用 JSON null。若要限定窗口，请指定实际结束时间。"
+    "不要同时改动筛选条件。"
+)
 # A paused call already has a recorded identity and may have been shown to
 # another actor. Never treat it or its siblings as a fresh assistant batch.
 _PAUSED = tool_coach._PAUSED
@@ -199,6 +204,17 @@ def _assess(messages, turn, issued, batch, static_checks, address_states=False):
     existing = {n.summary["issued"]: n for n in context}
     _require(len(existing) == len(context))
     for number, request in enumerate(batch, offset + 1):
+        fn = request["function"]
+        if fn["name"] == log_retry.TOOL:
+            params = query_review._object(fn["arguments"])
+            if params and params.get("end_time") == "null":
+                # A time bound is an intent choice. Never drop it as a syntax repair.
+                # The existing log checks require a valid window.
+                _require(number not in existing)
+                note = _notice(number, offset, "log_time", "literal_end_time", [], _END_TIME)
+                note.summary["field"] = "end_time"
+                existing[number] = note
+            continue
         reason = query_preflight.risk(request, number, turn)
         if not reason:
             continue

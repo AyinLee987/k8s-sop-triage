@@ -194,6 +194,7 @@ python3 -B scripts/dispatch_draft_controls.py --source /tmp/holmes-source --jq .
 
 ~~~powershell
 python -B -I -S scripts/dispatch_review.py --run FL04-r3 --turn 16 --static-checks
+python -B -I -S scripts/dispatch_review.py --run FL03-r3 --turn 3 --static-checks
 python -B -I -S scripts/dispatch_review.py --learn --static-checks --json
 ~~~
 
@@ -206,12 +207,17 @@ python -B -I -S scripts/dispatch_review.py --learn --static-checks --json
 - Service 端口和选择器列、EndpointSlice 服务标签列只认[已复现实验](TABLE_COLUMNS.md)中的完整错误写法。不会猜测某个容器下标一定越界。若已看到同范围的越界诊断，默认检查还会核对[重试时是否又取第二个镜像](TABLE_COLUMNS.md#已经越界又准备读取第二个镜像)。
 - 字段选择器整个值是字符串 `null` 时，先核对筛选意图。不自动清空，不把 JSON 空值、标签条件、文本筛选或包含该词的字段表达式一并判错。
 
+日志工具另有一项 `log_time` 提醒。只有 `fetch_pod_logs` 的参数能严格解析成 JSON 对象，且顶层 `end_time` 的值恰为字符串 `"null"`，才提示检查时间窗。需要限定窗口时应填写实际结束时间。确认要开放结束时间时才考虑 JSON `null`。不会代填、发送请求或改动筛选条件。JSON 空值、省略、空串和其他字段中的同名文本均不会触发这条提示。
+
 同一位置只显示一条提醒。有明确依据的地址改稿仍可预览。有字段选择器风险时优先核对它，暂不提供仅修改取值字段的候选。补引号后的临时副本和所有改稿也使用相同检查。没有历史的两条同批请求不能相互作为依据。
 
-在 24 份原始 FL 记录的 475 个前缀、898 个请求中，开启后共 34 条提醒，覆盖 12 份调查。原来 22 条提醒和 8 个草稿均未变化。新增 7 条地址、2 条列定义、2 条字段条件和 1 条 jq 默认值提醒。实际执行是否触发对应错误要另看回包。这里没有改变线上分派行为。
+在 24 份原始 FL 记录的 475 个前缀、898 个请求中，开启后共 42 条提醒，覆盖 14 份调查。原来 22 条提醒和 8 个草稿均未变化。新增 7 条地址、2 条列定义、2 条字段条件、1 条 jq 默认值和 8 条日志结束时间提醒。实际执行是否触发对应错误要另看回包。这里没有改变线上分派行为。
+
+[日志专项回放](../tests/log_end_time_replay.py)先按助手发出顺序冻结建议，再按调用 ID 关联记录。FL03-r3 第 3 轮中第 5、6 个请求的返回顺序恰好相反。546 次学习集日志查询中 8 个字符串空值全部收到时间解析错误。单独的告警记录另有 23 次查询，其中 1 次相同错误。两个来源合计 324 次 JSON 空值均未触发此提醒。原始数据没有固定其他条件的单字段重试，无法据此推算修正后的取证率。
 
 ~~~powershell
-python -m pytest -q tests/test_dispatch_static.py tests/test_dispatch_draft_policy.py tests/test_dispatch_draft_controls.py
+python -B -I -S tests/log_end_time_replay.py
+python -m pytest -q tests/test_dispatch_static.py tests/test_dispatch_draft_policy.py tests/test_dispatch_draft_controls.py tests/test_log_end_time.py
 ~~~
 
 ## 核实首次查询的具体错误
@@ -223,15 +229,15 @@ python -B -I -S scripts/dispatch_review.py --learn --static-checks --compare-rep
 
 [对照报告](../scripts/dispatch_comparison.py)先冻结发出前的提示，再用调用 ID 对齐发出记录、可见回复和客户端存档。第 2 版在 `query_static` 对应行上增加 `static_reason` 和 `static_outcome`，汇总见 `static`。其他提示仍按同一次请求对照，不把所有交集都算作已核实的同一处错误。
 
-| 24 份原学习记录 | 默认检查 | 加上查询写法 |
-| --- | ---: | ---: |
-| 发出前有提示 | 22 | 34 |
-| 回包后有提示 | 22 | 22 |
-| 两个时点指向同一个请求 | 10 | 21 |
-| 只有回包后提示 | 12 | 1 |
-| 两个时点合并去重 | 34 | 35 |
-| 发出前有提示的调查 | 11 | 12 |
-| 其中原判未通过的调查 | 5 | 6 |
+| 24 份原学习记录 | 默认检查 | 加上查询写法 | 再检查日志结束时间 |
+| --- | ---: | ---: | ---: |
+| 发出前有提示 | 22 | 34 | 42 |
+| 回包后有提示 | 22 | 22 | 22 |
+| 两个时点指向同一个请求 | 10 | 21 | 21 |
+| 只有回包后提示 | 12 | 1 | 1 |
+| 两个时点合并去重 | 34 | 35 | 43 |
+| 发出前有提示的调查 | 11 | 12 | 14 |
+| 其中原判未通过的调查 | 5 | 6 | 6 |
 
 [具体回包核对](../triage/query_outcome.py)对新增的 12 个请求逐一检查。6 次地址索引报错明确指向字符串上的 ip 属性。Service 和 EndpointSlice 各 1 次报错符合列定义和相应的列下标诊断。2 次字段选择器错误核对了完整的报错格式、资源类型、标签条件和字段值。另 1 次对齐了完整 jq 表达式回显和指向 `//` 的单条编译诊断。这 11 次记为 `exact`。另 1 次地址查询返回空列表，记为 `untested_address`。它也留在分母里。
 

@@ -72,6 +72,17 @@ def _check_originals(raw, messages, indices, order, numbers):
         params = holmes_io.parse_object(request["function"]["arguments"])
         _require(tool_evidence.parameters_match(name, params, saved.get("params")))
         if saved.get("status") == "error":
+            if params.get("end_time") == "null":
+                # Verify the archived failure separately from the issue-time warning.
+                error = "Error fetching logs: Unknown string format: null"
+                issue, body = tool_evidence.unpack(reply.get("content"), params, cid, name, require_echo=True)
+                _require(
+                    query_arguments.receipt_consistent(call, request, reply)
+                    and not issue and body == error + ":\n\n"
+                    and saved.get("error") == error and saved.get("data") in (None, "")
+                    and all(tool_evidence.agrees_with_error(item, error) for item in (call, saved, reply))
+                )
+                continue
             decisions = log_retry.scan(messages, indices)["decisions"]
             (step,) = [d for d in decisions if d["call"] == n and d["state"] == "compare"]
             _require(log_retry_review._refused(raw, {n: params}, step, reply))
