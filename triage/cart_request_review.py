@@ -10,6 +10,9 @@ from collections import Counter
 
 from triage import (
     cart_rpc_review,
+    log_funnel,
+    log_preview,
+    log_stages,
     query_arguments,
     query_review,
     tool_coach,
@@ -21,7 +24,19 @@ _LOG = "fetch_pod_logs"
 _INVALID = (KeyError, ValueError, TypeError, IndexError, AttributeError, OverflowError, RecursionError)
 
 
-def _page(req, reply, *, fill_log_default=False):
+def _veto_page(params, body):
+    """Require the same frontend source and formatter, without assuming every row is in scope."""
+    if log_stages._scope(params) != "frontend":
+        return None
+    counts = log_funnel.visible_totals(params, body)
+    if not counts or counts["multiple_containers"]:
+        return None
+    text, _ = log_preview.split_output(body.replace("\r\n", "\n").lstrip("\n"))
+    if vf._single_origin(text, params):
+        return params["pod_name"], text
+
+
+def _page(req, reply, *, fill_log_default=False, veto_pages=None):
     fn = req["function"]
     if (
         fn["name"] != _LOG
@@ -40,6 +55,8 @@ def _page(req, reply, *, fill_log_default=False):
     if fill_log_default and "exclude_filter" not in params:
         params = {**params, "exclude_filter": None}
     if not (page := cart_rpc_review._frontend_page(params, body)):
+        if veto_pages is not None and (peer := _veto_page(params, body)):
+            veto_pages.append(peer)
         return None
     text, counts = page
     if not vf._single_origin(text, params):
@@ -92,11 +109,11 @@ def _gaps(groups, pages):
 
 
 def _read_pages(arrivals, *, fill_log_default=False):
-    pages = []
+    pages, veto_pages = [], []
     identities, facts, conflicts = {}, {}, set()
     for pos, req, reply in arrivals:
         try:
-            source = _page(req, reply, fill_log_default=fill_log_default)
+            source = _page(req, reply, fill_log_default=fill_log_default, veto_pages=veto_pages)
         except _INVALID:
             continue
         if not source:
@@ -106,10 +123,24 @@ def _read_pages(arrivals, *, fill_log_default=False):
         page = vf._collect(text, pod, pod, identities, facts, conflicts, check_start=True)
         pages.append((pos, page, counts))
 
+    # Check peers after admission so order cannot affect which rows supply
+    # facts. An unrelated conflict on a rejected page must not veto a burst.
+    observed = facts
+    if veto_pages and identities:
+        seen, observed, vetoes = identities.copy(), facts.copy(), set()
+        for pod, text in veto_pages:
+            vf._collect(text, pod, pod, seen, observed, vetoes, check_start=True)
+        conflicts.update(vetoes.intersection(identities))
+
     # A successful completion plus a request error for the same ID is
     # inconsistent for this frontend. Do not use either as a positive witness.
-    for (key, kind), row in facts.items():
-        if kind == vf._DONE and (key, vf._ERROR) in facts and str(row.get("http.resp.status")) == "200":
+    for (key, kind), row in observed.items():
+        if (
+            key in identities
+            and kind == vf._DONE
+            and (key, vf._ERROR) in observed
+            and str(row.get("http.resp.status")) == "200"
+        ):
             conflicts.add(key)
     return pages, facts, conflicts
 
