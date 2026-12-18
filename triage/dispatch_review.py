@@ -208,6 +208,21 @@ def _context(messages, turn, issued, batch):
             )
 
 
+def _literal_filter_note(params):
+    """Explain a separate risk if the existing time fault is repaired."""
+    include = params.get("filter") == "null"
+    exclude = params.get("exclude_filter") == "null"
+    if not (include or exclude):
+        return ""
+    if include and exclude:
+        effect = "包含和排除条件相同，命中的行都会被排除。"
+    elif include:
+        effect = "包含条件只保留含 null 的行。"
+    else:
+        effect = "排除条件会滤掉含 null 的行，包括 NullPointerException。"
+    return "若只修正时间，" + effect + "匹配不区分大小写，请另行核对筛选意图。"
+
+
 def _assess(messages, turn, issued, batch, static_checks, address_states=False):
     context = list(_context(messages, turn, issued, batch))
     if not static_checks:
@@ -230,6 +245,7 @@ def _assess(messages, turn, issued, batch, static_checks, address_states=False):
                 reason, detail = _TIME_ADVICE[fields]
                 subject = " 和 ".join(fields)
                 advice = f'{subject} 是字符串 "null"，可能被当作时间文本解析。{detail}不要同时改动筛选条件。'
+                advice += _literal_filter_note(params)
                 note = _notice(number, offset, "log_time", reason, [], advice)
                 if len(fields) == 1:
                     note.summary["field"] = fields[0]

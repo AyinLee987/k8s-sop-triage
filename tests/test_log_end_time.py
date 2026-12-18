@@ -18,6 +18,36 @@ _BAD = {**FIXED, "end_time": "null", "exclude_filter": "null"}
 _ERROR = "Error fetching logs: Unknown string format: null"
 
 
+@pytest.mark.parametrize(
+    "include,exclude,phrase",
+    [
+        ("null", None, "只保留含 null 的行"),
+        ("null", "private", "只保留含 null 的行"),
+        (None, "null", "包括 NullPointerException"),
+        ("null", "null", "命中的行都会被排除"),
+        ("null|timeout", None, None),
+        (None, " null", None),
+        (None, None, None),
+    ],
+)
+def test_secondary_filter_risk_never_authorizes_a_second_edit(include, exclude, phrase):
+    params = {**_BAD, "start_time": "-60", "filter": include, "exclude_filter": exclude}
+    messages = _prefix([result(params=params)])
+    before = deepcopy(messages)
+    assert not dispatch_review.plan(messages).items
+    (item,) = dispatch_review.plan(messages, static_checks=True).items
+    hint = item.summary
+    assert hint["reason"] == "literal_end_time" and hint["action"] == "verify"
+    assert item.params is None and hint["field"] == "end_time"
+    assert "private" not in hint["advice"]
+    assert ("另行核对筛选意图" in hint["advice"]) == bool(phrase)
+    if phrase:
+        assert phrase in hint["advice"] and "不区分大小写" in hint["advice"]
+        draft = dispatch_draft.preview_open_log_end(messages, position=1)
+        assert draft == dispatch_draft.Draft("held")
+    assert messages == before
+
+
 def test_warn_for_decoded_string_only_without_preview_or_private_values():
     batch = [
         result(params={**_BAD, "end_time": None}),
