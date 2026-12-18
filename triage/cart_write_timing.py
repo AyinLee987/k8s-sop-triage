@@ -213,3 +213,39 @@ def review(history, pending):
     except (*dispatch_review._INVALID, StopIteration, ArithmeticError):
         pass
     return None
+
+
+def describe(note):
+    """Print only bounded references and aggregate observations from our own note."""
+    if not note:
+        return ""
+
+    def locations(rows):
+        refs = []
+        for row in rows[:4]:
+            text = "、".join(str(i) for i in row["lines"][:6])
+            unit = "等行" if len(row["lines"]) > 6 else "行"
+            refs.append(f"调用 {row['issued']}、回包 {row['returned']} 第 {text} {unit}")
+        return "，".join(refs) + ("等" if len(rows) > 4 else "")
+
+    methods = []
+    for key, name in (("cart", "GET /cart"), ("checkout", "POST /cart/checkout")):
+        count = sum(row["timings"].get(key, {}).get("n", 0) for row in note["pages"])
+        if count:
+            methods.append(f"{count} 笔 {name}")
+    entries = sum(len(row["lines"]) for row in note["entries"])
+    omitted = sum(row["omitted"] for row in note["pages"])
+    gaps = []
+    if omitted:
+        gaps.append(f"计时页合计有 {omitted:,} 行未展示，页面之间可能重复。")
+    if note["empty_frontend"]:
+        gaps.append(f"另有 {len(note['empty_frontend'])} 次前端查询返回空结果。")
+    if note["unsupported_cart"]:
+        gaps.append(f"有 {note['unsupported_cart']} 次购物车查询的结束时间无效，未计入日志或空结果。")
+    return (
+        f"请复核 {note['field']}。{locations(note['entries'])}可见 {entries} 行加购入口，可能重复。"
+        f"{locations(note['pages'])}中的成功计时按请求去重后为 {' 和 '.join(methods)}。"
+        + "".join(gaps)
+        + "这些记录无法确定加购慢了多久。请单独核对同一时段 POST /cart 的 302 完成记录与健康基线。"
+        "HTTP 耗时还包含其他操作，要确认 AddItem 的耗时需同一次调用的起止。"
+    )

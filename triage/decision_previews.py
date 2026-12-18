@@ -7,6 +7,7 @@ carry message text into the output, or apply a change from an archived decision.
 from __future__ import annotations
 
 from triage import (
+    cart_write_timing,
     catalog_answer,
     checkout_exclusions,
     currency_probe,
@@ -33,6 +34,7 @@ EVIDENCE_FIELDS = (
     "catalog_check",
     "checkout_check",
     "probe_check",
+    "cart_write_check",
 )
 
 
@@ -63,6 +65,9 @@ def _answer(prefix, prompt, note, *, evidence=False):
     if evidence and (probe := currency_probe.review(prefix[:-1], pending)):
         _require(probe["turn"] == note["turn"])
         facts["probe_check"] = probe
+    if evidence and (write := cart_write_timing.review(prefix[:-1], pending)):
+        _require(write["turn"] == note["turn"])
+        facts["cart_write_check"] = write
     if note.get("symptom_check"):
         candidate = decision_text.preview(prefix[:-1], pending, prompt=prompt)
         if candidate:

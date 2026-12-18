@@ -12,6 +12,7 @@ if not __package__:
 
 from scripts import dispatch_review
 from triage import (
+    cart_write_timing,
     catalog_answer,
     checkout_exclusions,
     currency_probe,
@@ -391,6 +392,21 @@ def render(report):
             header = f"- {check['run'] or '本次输入'}　第 {check['turn']} 轮。"
             lines.append(header + currency_probe.describe(check))
         lines.append("")
+    if report.get("cart_write_checks"):
+        if lines[-1]:
+            lines.append("")
+        lines.extend(
+            [
+                "## 加购耗时来自哪条完成记录",
+                "",
+                "加购入口、查看购物车和下单各自回答不同的问题。以下编号按发送与回包顺序分别标注。",
+                "",
+            ]
+        )
+        for check in report["cart_write_checks"]:
+            header = f"- {check['run'] or '本次输入'}　第 {check['turn']} 轮。"
+            lines.append(header + cart_write_timing.describe(check))
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -404,7 +420,7 @@ def main(argv=None):
     cli.add_argument(
         "--evidence",
         action="store_true",
-        help="include scope evidence, related wording, sample, window, attribution, recommendation, checkout and probe checks",
+        help="include scope evidence, related wording, sample, window, attribution, recommendation, checkout, probe and cart write checks",
     )
     cli.add_argument("--json", action="store_true")
     cli.set_defaults(answer_context=True)

@@ -113,3 +113,9 @@ python -m experiments.business.cart_ordering --source $src
 python -m experiments.business.cart_delay --source $src --out $out --repeats 5
 python -m pytest tests/test_cart_ordering.py tests/test_cart_delay.py tests/test_cart_delay_analysis.py tests/test_cart_scope.py
 ~~~
+
+## 提交前如何查看加购证据
+
+使用 `python -B -I -S scripts/decision_previews.py --learn --evidence` 查看清单末尾，或对未提交的完整消息使用 `--stdin --evidence --json`，检查 `cart_write_checks`。观察器在 `evidence=True` 时通过 `cart_write_check` 返回同一组引用。下一次选择会清空结果。原始模型消息不变。
+
+在[六类业务复核的固定比较](DECISION_EVIDENCE_VALUE.md)之外单列加购。对原 24 份调查回放，只多提示了前述一份，原有内容不变。工具或答复预览仍是 7 份，合并业务证据后由 10 份升至 11 份，其中 8 份原未通过，3 份原通过。新增规则是在查看剩余失败后调整的，没有独立的选样优势或纠错成功率结论。
