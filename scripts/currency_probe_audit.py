@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 from collections import Counter
+from copy import deepcopy
 from pathlib import Path
 
 if not __package__:
@@ -80,6 +81,54 @@ def _measure(record, history, pending, note, stats):
     stats["prior_event_pages"] += len(prior_ids.intersection(event_ids))
 
 
+def _controls(record, history, pending, note, stats):
+    """Compare one exact citation to the same deadline with qualifiers removed."""
+    report = cart_claim._report(pending)
+    _, index, line, _, refs = check._target(report)
+    original = report["root_causes"][index]["evidence"][line]
+    _require(note["matched_by"] == "count_clock" and set(refs) == {"readiness", "liveness"})
+
+    def revise(value):
+        changed = deepcopy(report)
+        changed["root_causes"][index]["evidence"][line] = value
+        return {**pending, "content": json.dumps(changed)}
+
+    generic = revise("timeout: " + check._CITE.search(original)[0])
+    broad = check.review(history, generic)
+    _require(broad and broad["matched_by"] == "address")
+    _require(all(event in broad["observations"] for event in note["observations"]))
+    comparison = Counter()
+    _measure(record, history, generic, broad, comparison)
+    missing = [e for e in broad["observations"] if e not in note["observations"]]
+    stats["excluded_candidates"] += len(missing)
+    stats["excluded_query_only"] += sum(e["coverage"] == "query_only" for e in missing)
+    stats["bound_pairs"] += len(refs)
+
+    # Keep the address and message, change only a bound qualifier at a time.
+    marks = [check._LATEST.match(original, m.end()) for m in check._KIND.finditer(original)]
+    _require(len(marks) == 2 and all(marks))
+    for mark in marks:
+        for group, new, key in [
+            (1, str(int(mark[1]) + 1), "changed_count_silent"),
+            (2 if mark[2] else 3, "00:00:00", "changed_clock_silent"),
+        ]:
+            start, end = mark.span(group)
+            _require(original[start:end] != new)
+            decision = revise(original[:start] + new + original[end:])
+            _require(check._target(cart_claim._report(decision)) and not check.review(history, decision))
+            stats[key] += 1
+
+    # Only the first table remains visible. An old address match must not
+    # revive the count-qualified note even when the log pages remain.
+    replies = [r for r in history if r["role"] == "tool"]
+    cited = {replies[e["returned"] - 1]["tool_call_id"] for e in note["observations"]}
+    masked = [dict(m, status="error", content="") if m.get("tool_call_id") in cited else m for m in history]
+    _require(not check.review(masked, pending) and check.review(masked, generic))
+    stats["old_page_silent"] += 1
+    _require(check.review(history, pending) == note)
+    return comparison
+
+
 def _freeze(record):
     _require(not audit.grading_feedback.FIELDS.intersection(record))
     _require(type(record.get("num_compactions", 0)) is int and not record.get("num_compactions"))
@@ -101,22 +150,28 @@ def _freeze(record):
     if report := cart_claim._report(pending):
         stats["parsed"] += 1
         stats["targets"] += int(bool(check._target(report)))
+    broad = Counter(stats)
     if note:
         _require(note["turn"] == turns + 1 and note["state"] == "check_only")
         stats["alerts"] += 1
         _measure(record, prefix, pending, note, stats)
+        broad["alerts"] += 1
+        broad.update(_controls(record, prefix, pending, note, stats))
     usage, _ = audit.trajectory_cost.audit(record)
-    return {"counts": stats, "total_tokens": usage["total_tokens"]}
+    return {"counts": stats, "address_control": broad, "total_tokens": usage["total_tokens"]}
 
 
 def collect():
     screens, labels, checks = audit.dispatch_coverage._checked(_freeze)
-    total = Counter()
+    total, address = Counter(), Counter()
     for name, screen in screens.items():
         stats = screen["counts"]
         total.update(stats)
-        total["original_failed_alerts"] += int(bool(stats["alerts"]) and not labels[name]["passed"])
-    return {"version": 1, **checks, "sent": 0, "counts": total}
+        failed = int(bool(stats["alerts"]) and not labels[name]["passed"])
+        total["original_failed_alerts"] += failed
+        address.update(screen["address_control"])
+        address["original_failed_alerts"] += failed
+    return {"version": 2, **checks, "sent": 0, "counts": total, "address_control": address}
 
 
 if __name__ == "__main__":

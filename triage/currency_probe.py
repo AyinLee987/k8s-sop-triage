@@ -35,11 +35,98 @@ _FIELDS = (".lastTimestamp", ".type", ".reason", ".involvedObject.name", ".messa
 _ROW = re.compile(
     r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\s+Warning\s+Unhealthy\s+(\S+)\s+"
     r"(Readiness|Liveness) probe failed: timeout: failed to connect service "
-    r'"([0-9.]{7,15}):7000" within 1s: context deadline exceeded\s+[1-9]\d{0,8}',
+    r'"([0-9.]{7,15}):7000" within 1s: context deadline exceeded\s+([1-9]\d{0,8})',
     re.ASCII,
 )
 _CITE = re.compile(r'failed to connect service ("?)([0-9.]{7,15}):7000\1 within 1s(?![0-9a-z])')
 _INVALID = (*dispatch_review._INVALID, ArithmeticError)
+
+
+_KIND = re.compile(
+    r"(?<![a-z])(readiness|liveness|startup)(?![a-z])|就绪|存活|活性|启动探针", re.IGNORECASE | re.ASCII
+)
+_NAMED = {
+    "readiness": "readiness",
+    "liveness": "liveness",
+    "就绪": "readiness",
+    "存活": "liveness",
+    "活性": "liveness",
+}
+_CLOCK = r"((?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9])"
+_LATEST = re.compile(
+    r"\s*失败\s*[×xX]\s*([1-9][0-9]{0,8})\s*(?:（\s*至\s*" + _CLOCK + r"\s*）|\(\s*至\s*" + _CLOCK + r"\s*\))"
+)
+_OTHER_POD = re.compile(r"[a-z0-9-]+-[a-z0-9]{8,10}-[a-z0-9]{5}", re.ASCII | re.IGNORECASE)
+
+
+def _references(line, pod):
+    """Supported citations give a kind alone or a count with a printed last clock.
+
+    Reject unbound times, counts or object references instead of silently
+    discarding qualifiers and matching only the address.
+    """
+    if (
+        set(trajectory.services(line)) - {_SERVICE}
+        or set(_OTHER_POD.findall(line)) - {pod}
+        or "/" in re.sub(r"(?<![a-zA-Z0-9-])boutique/pod/" + re.escape(pod), "", line)
+        or re.search(
+            r"(?<![a-z])(?:uid|namespace|ns)(?![a-z])|[a-z0-9-]+\s*命名空间|命名空间\s*(?:为|是|[:：=])?\s*[a-z0-9-]+",
+            line,
+            re.IGNORECASE | re.ASCII,
+        )
+    ):
+        return None
+    refs = {}
+    rest = []
+    offset = 0
+    for match in _KIND.finditer(line):
+        kind = _NAMED.get(match[0].lower())
+        if not kind or kind in refs:
+            return None
+        rest.append(line[offset : match.start()])
+        offset = match.end()
+        last = _LATEST.match(line, offset)
+        if last:
+            refs[kind] = (int(last[1]), last[2] or last[3])
+            offset = last.end()
+        else:
+            refs[kind] = None
+    rest.append(line[offset:])
+    # A partial group, additional clock, unparsed time zone or count cannot
+    # certify a specific observation.
+    residue = _CITE.sub("", " ".join(rest)).replace(pod, "")
+    if (
+        re.search(r"\d|[×]|[a-z]+\s+probe failed|时区|UTC|GMT|计数|次数", residue, re.IGNORECASE)
+        or len({v is None for v in refs.values()}) > 1
+    ):
+        return None
+    return refs
+
+
+def _select(events, refs):
+    """Keep the same table row for kind, count and last observed second."""
+    if not refs:
+        return events
+    selected = []
+    for event in events:
+        _, stamp, kind, _, _, count = event
+        if kind not in refs:
+            continue
+        if refs[kind]:
+            # Compare printed clocks only. A second day with this same
+            # clock and count makes a bare time ambiguous.
+            seconds = stamp // NS % 86400
+            clock = f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+            if refs[kind] != (count, clock):
+                continue
+        selected.append(event)
+    for kind, last in refs.items():
+        times = {e[1] for e in selected if e[2] == kind}
+        if not times or (last and len(times) != 1):
+            return []
+    if any(refs.values()) and len({e[1] // (86400 * NS) for e in selected}) != 1:
+        return []
+    return selected
 
 
 def _target(report):
@@ -87,11 +174,16 @@ def _target(report):
     host = IPv4Address(addresses[0][1])
     if set(re.findall(r"(?<![0-9.])(?:[0-9]+[.]){3}[0-9]+:[0-9]+", line)) != {str(host) + ":7000"}:
         return None
-    return names[0], i, hits[0], host
+    refs = _references(line, names[0])
+    if refs is None:
+        return None
+    return names[0], i, hits[0], host, refs
 
 
 def _table(args, body, pod):
     if args.get("namespace") != "boutique" or args.get("kind") != "events" or len(body) > 1_000_000:
+        return []
+    if args.get("field_selector") is not None or args.get("label_selector") is not None:
         return []
     data = query_review._object(body)
     if query_review._classify("table", args, data) != "nonempty":
@@ -103,13 +195,13 @@ def _table(args, body, pod):
     for n, line in enumerate(data["rows"], 1):
         if not line.isprintable() or len(line) > 2048 or not (match := _ROW.fullmatch(line.strip())):
             continue
-        at, subject, kind, ip = match.groups()
+        at, subject, kind, ip, count = match.groups()
         if subject != pod or (stamp := timestamp_ns(at)) is None:
             continue
         host = IPv4Address(ip)
         if host.is_unspecified or host.is_multicast or host.is_loopback:
             continue
-        found.append((stamp, kind.lower(), host, n))
+        found.append((stamp, kind.lower(), host, n, int(count)))
     return found
 
 
@@ -150,7 +242,7 @@ def _coverage(stamp, windows):
     return "outside"
 
 
-def _inspect(history, pod, host):
+def _inspect(history, pod, host, refs):
     turns, _ = dispatch_review._inventory(history, complete=True)
     first = next(i for i, m in enumerate(history) if m["role"] == "assistant")
     if any(
@@ -171,16 +263,18 @@ def _inspect(history, pod, host):
             continue
         ref = {**pos, "returned": returned[req["id"]]}
         if name == _EVENT:
-            for stamp, kind, target, n in _table(args, body, pod):
-                events.append((ref, stamp, kind, target, n))
+            events.extend((ref, *row) for row in _table(args, body, pod))
         elif (
             log_stages._scope(args) == _SERVICE and args["pod_name"] == pod and (window := _window(args, body))
         ):
             windows.append((ref, *window))
     if not events or len(events) > 64 or len(windows) > 64 or {e[3] for e in events} != {host}:
         return None
+    events = _select(events, refs)
+    if not events:
+        return None
     unique = {}
-    for ref, stamp, kind, _, row in events:
+    for ref, stamp, kind, _, row, _ in events:
         unique.setdefault(
             (stamp, kind),
             {
@@ -193,6 +287,7 @@ def _inspect(history, pod, host):
     return {
         "turn": turns + 1,
         "event_rows": len(events),
+        "matched_by": "count_clock" if any(refs.values()) else "kind" if refs else "address",
         "observations": list(unique.values()),
         "windows": [{**ref, "business": bool(span)} for ref, _, span in windows],
     }
@@ -203,11 +298,11 @@ def review(history, pending):
     try:
         if not (report := cart_claim._report(pending)) or not (target := _target(report)):
             return None
-        pod, index, line, host = target
-        if not (source := _inspect(history, pod, host)):
+        pod, index, line, host, refs = target
+        if not (source := _inspect(history, pod, host, refs)):
             return None
         return {
-            "version": 1,
+            "version": 2,
             "state": "check_only",
             "phase": "dial",
             "field": f"root_causes.{index}.mechanism",
@@ -236,9 +331,14 @@ def describe(note):
         if windows
         else "没有可核实的同名日志查询窗口。"
     )
+    qualifier = {
+        "count_clock": "探针类型、累计数与最近发生时分秒均相符。原文未指明日期和时区，按表中打印值核对。",
+        "kind": "只按引用的探针类型筛选，缺少具体发生时刻。",
+        "address": "引用没有指定探针类型和时刻，证据为同目标的候选行。",
+    }[note["matched_by"]]
     return (
         f"请对照 {note['basis']} 复核 {note['field']}。{locations}的目标名、地址和端口与引用相符。"
-        "若探针实现与 Kubernetes v1.33 一致，超时发生在建立连接时，尚未发出健康检查 RPC。"
+        f"{qualifier}若探针实现与 Kubernetes v1.33 一致，建立连接时在 gRPC 就绪前超时，尚未发出健康检查 RPC。底层连接可能已接通。"
         + evidence
         + "表中缺少对象 UID，时钟未校准。事件行数不能代表独立故障次数，不能据此确认丢包或某次业务调用的等待位置。"
         "请分别核对连接阶段的证据和进程内处理时间，保留其他解释。"

@@ -26,18 +26,20 @@ def exchange(tool, cid, args, body):
     return [request, reply]
 
 
-def events(*rows, cid="private-event", fields=_FIELDS, namespace="boutique", changes=None):
+def events(
+    *rows, cid="private-event", fields=_FIELDS, namespace="boutique", changes=None, field=None, label=None
+):
     args = {
         "kind": "events",
         "namespace": namespace,
         "columns": fields,
-        "field_selector": None,
-        "label_selector": None,
+        "field_selector": field,
+        "label_selector": label,
         "filter_pattern": None,
     }
     entries = list(rows) or [_LINE]
     data = {
-        "scope": {"namespace": namespace, "field_selector": None, "label_selector": None},
+        "scope": {"namespace": namespace, "field_selector": field, "label_selector": label},
         "header": " ".join(part.split(":")[0] for part in fields.split(",")),
         "count": len(entries),
         "rows": entries,
@@ -273,3 +275,113 @@ def test_invalid_history_or_pending_cannot_trigger(bad):
     if bad == "pending":
         p["tool_calls"] = [{}]
     assert not check.review(e, p)
+
+
+_LIVE = _LINE.replace("Readiness", "Liveness").replace("04:06Z", "04:08Z").removesuffix("3") + "7"
+_READY_MARK = "Readiness 失败×3（至 03:04:06）"
+_LIVE_MARK = "Liveness 失败×7（至 03:04:08）"
+
+
+def _cite(*parts):
+    return pending(evidence=[" ".join([*parts, _MESSAGE])])
+
+
+@pytest.mark.parametrize("kind", ["Readiness", "readiness", "就绪探针", "Liveness", "存活探针", "活性探针"])
+def test_only_the_proper_kind_can_support_a_typed_citation(kind):
+    is_live = kind in ("Liveness", "存活探针", "活性探针")
+    decision = _cite(kind, "probe failed:")
+    assert not check.review(events(_LINE if is_live else _LIVE), decision)
+    for rows in [(_LIVE, _LINE), (_LINE, _LIVE)]:
+        result = check.review(events(*rows), decision)
+        assert result["matched_by"] == "kind" and result["event_rows"] == 1
+        assert result["observations"][0]["row"] == 1 + rows.index(_LIVE if is_live else _LINE)
+        assert "只按引用的探针类型" in check.describe(result)
+
+
+@pytest.mark.parametrize(
+    "mark",
+    [
+        "Startup probe failed:",
+        "启动探针",
+        "Other probe failed:",
+        "Liveness",
+        "Readiness Readiness",
+        "Readiness 失败×4（至 03:04:06）",
+        "Readiness 失败×3（至 03:04:07）",
+        "Readiness 失败×3",
+        "Readiness 失败×3（至 03:04:06.1）",
+        "Readiness 失败×3（至 03:04:06Z）",
+        "Readiness 失败×3（至 03:04:06） UTC",
+        "Readiness 失败×3（至 03:04:06)",
+        "Readiness 失败×3（至 27:04:06）",
+        "Readiness 失败×03（至 03:04:06）",
+        "Readiness 失败×0（至 03:04:06）",
+        _READY_MARK + " Liveness",
+        _READY_MARK + " 另外 03:04:08",
+        "2027-02-03T03:04:06Z",
+        "03:04:06",
+        "namespace=other",
+        "命名空间为other-1",
+        "命名空间为other",
+        "命名空间是 other",
+        "命名空间：other",
+        "other 命名空间",
+        "UID=a",
+        "other/pod/" + _POD,
+        "otherboutique/pod/" + _POD,
+        "checkoutservice-123abc456-qpwd5",
+        "checkoutservice",
+        "worker-123abc456-qpwds",
+    ],
+)
+def test_explicit_but_conflicting_or_incomplete_qualifier_never_falls_back_to_the_address(mark):
+    assert not check.review(events(), _cite(mark))
+
+
+@pytest.mark.parametrize("prefix", ["", _POD, "boutique/pod/" + _POD])
+def test_clocks_and_counts_bind_to_their_own_rows_and_suppress_old_pages(prefix):
+    old = events(_LINE.replace("04:06Z", "04:05Z"), _LIVE.removesuffix("7") + "2", cid="old")
+    fresh = events(_LIVE, _LINE)
+    decision = _cite(prefix, _LIVE_MARK, _READY_MARK)
+    assert not check.review(old, decision)
+    assert not check.review(events(_LINE), decision)
+    for history, pos in [([*old, *fresh], 2), ([*fresh, *old], 1)]:
+        result = check.review(history, decision)
+        assert result["matched_by"] == "count_clock" and result["event_rows"] == 2
+        assert [(o["issued"], o["row"], o["probe"]) for o in result["observations"]] == [
+            (pos, 1, "liveness"),
+            (pos, 2, "readiness"),
+        ]
+        assert "累计数" in check.describe(result) and "时区" in check.describe(result)
+        assert "03:04:" not in repr(result) + check.describe(result)
+    wrong = _cite(prefix, _READY_MARK.replace("04:06", "04:08"), _LIVE_MARK.replace("04:08", "04:06"))
+    assert not check.review(fresh, wrong)
+    assert not check.review(fresh, _cite(_READY_MARK.replace("×3", "×7"), _LIVE_MARK.replace("×7", "×3")))
+    assert check.review(old, pending())["matched_by"] == "address"
+
+
+def test_same_clock_different_day_or_nonidentical_limits_cannot_confirm_a_count():
+    mark = _cite(_READY_MARK)
+    older = _LINE.replace("02-03T", "02-02T")
+    assert not check.review(events(_LINE, older), mark)
+    assert not check.review(events(_LIVE, older), _cite(_LIVE_MARK, _READY_MARK))
+    assert not check.review(events(_LINE.replace("04:06Z", "04:07Z"), _LINE.removesuffix("3") + "2"), mark)
+    note = check.review(events(_LINE, _LINE), mark)
+    assert note["event_rows"] == 2 and len(note["observations"]) == 1
+    assert check.review(events(), _cite("Readiness 失败x3(至 03:04:06)"))["matched_by"] == "count_clock"
+
+
+@pytest.mark.parametrize(
+    "selector",
+    [
+        {"field": "involvedObject.kind=Deployment"},
+        {"field": "involvedObject.name=different"},
+        {"field": "involvedObject.uid=12345678-1234-1234-1234-123456789012"},
+        {"label": "app=other"},
+    ],
+)
+def test_matching_echo_does_not_authorize_a_filtered_event_scope(selector):
+    assert not check.review(events(**selector), pending())
+    a = events(field="involvedObject.uid=11111111-1111-1111-1111-111111111111")
+    b = events(field="involvedObject.uid=22222222-2222-2222-2222-222222222222", cid="second")
+    assert not check.review([*a, *b], pending())
