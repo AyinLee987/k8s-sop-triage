@@ -15,7 +15,7 @@ from pathlib import Path
 
 import yaml
 
-from triage import boutique_noise, holmes_io
+from triage import boutique_noise, endpoint_readiness, holmes_io
 from triage.boutique import (
     AMBIENT_DEPLOYMENTS,
     AMBIENT_FILE,
@@ -463,23 +463,8 @@ class Lifecycle:
         namespace = ns or self.ns
         label = "kubernetes.io/service-name"
         data = self._json(["-n", namespace, "get", "endpointslices", "-l", f"{label}={service}"])
-        if data is None or not isinstance(data.get("items"), list):
-            return None
-        count = 0
-        for item in data["items"]:
-            if not isinstance(item, dict) or not isinstance(item.get("endpoints"), list):
-                return None
-            meta = item.get("metadata", {})
-            if (item.get("kind", "EndpointSlice") != "EndpointSlice" or not isinstance(meta, dict)
-                    or meta.get("namespace", namespace) != namespace or not isinstance(meta.get("labels", {}), dict)
-                    or meta.get("labels", {}).get(label, service) != service):
-                return None
-            for endpoint in item["endpoints"]:
-                conditions = endpoint.get("conditions") if isinstance(endpoint, dict) else None
-                if not isinstance(conditions, dict) or type(conditions.get("ready")) is not bool:
-                    return None
-                count += int(conditions["ready"])
-        return count
+        entries = endpoint_readiness.ready_entries(data, namespace, service)
+        return len(entries) if entries is not None else None
 
 
 # Fourth bank: background workloads that run in the namespace during every bank-4 run (docs/V4.md). Removed before runs

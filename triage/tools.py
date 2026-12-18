@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 from triage import (
     config_privacy,
+    endpoint_readiness,
     entrypoints,
     holmes_io,
     previous_log,
@@ -413,6 +414,7 @@ class ReadOnlyTools:
         meta = svc.get("metadata") if isinstance(svc, dict) else None
         if (not isinstance(meta, dict) or meta.get("name") != name or meta.get("namespace", ns) != ns
                 or svc.get("kind") != "Service" or svc.get("apiVersion", "v1") != "v1"
+                or "deletionTimestamp" in meta
                 or not isinstance(svc.get("spec"), dict)):
             return {"error": "bad_output", "message": "Service response does not match the requested object"}
         ports = svc["spec"].get("ports", [])
@@ -423,12 +425,11 @@ class ReadOnlyTools:
         if err:
             out["endpoints_error"] = err
             return out
-        ready = []
-        for s in slices.get("items", []):
-            for ep in s.get("endpoints", []) or []:
-                if (ep.get("conditions") or {}).get("ready"):
-                    ready.append((ep.get("targetRef") or {}).get("name") or ",".join(ep.get("addresses", [])))
-        out["ready_endpoints"] = ready
+        ready = endpoint_readiness.ready_entries(slices, ns, name, service_uid=meta.get("uid"))
+        if ready is None or not all(ready):
+            out["endpoints_error"] = {"error": "bad_output", "message": "Cannot verify EndpointSlice reply"}
+        else:
+            out["ready_endpoints"] = ready
         return out
 
 
