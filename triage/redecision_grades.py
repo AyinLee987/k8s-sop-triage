@@ -21,6 +21,15 @@ from triage import feedback_pairs, grading, holmes_io
 _ROOT = Path(__file__).resolve().parents[1]
 _IDS = {"FL02", "FL03", "FL04", "FL05", "FL06", "FL07", "FL09", "FL10"}
 _ARMS = ("plain", "coached")
+
+
+def _arms(rows):
+    # Include the independent pre-review draft only in fully paired studies.
+    if any(type(row) is dict and "draft" in row for row in rows):
+        return (*_ARMS, "draft")
+    return _ARMS
+
+
 _KINDS = ("无害改动", "sidecar 所在的服务", "后台服务", "被拖累的上游", "不存在的问题")
 _FIELDS = {
     "object",
@@ -180,11 +189,10 @@ def prepare(pairs, *, seed):
     _require(
         type(seed) is int and type(pairs) is list and 1 <= len(pairs) <= 3 * len(_IDS)
     )
+    arms = _arms(pairs)
     slots, prefixes, pool = set(), set(), {}
     for row in pairs:
-        _require(
-            type(row) is dict and row.keys() == {"sid", "repeat", "prefix", *_ARMS}
-        )
+        _require(type(row) is dict and row.keys() == {"sid", "repeat", "prefix", *arms})
         sid, rep, prefix = row["sid"], row["repeat"], row["prefix"]
         _require(
             type(sid) is str and sid in _IDS and type(rep) is int and 1 <= rep <= 3
@@ -193,7 +201,7 @@ def prepare(pairs, *, seed):
         _require((sid, rep) not in slots and prefix not in prefixes)
         slots.add((sid, rep))
         prefixes.add(prefix)
-        for arm in _ARMS:
+        for arm in arms:
             answer = _answer(row[arm])
             pool.setdefault(sid, {})[grading.digest(answer)] = answer
 
@@ -219,7 +227,7 @@ def prepare(pairs, *, seed):
     for i, row in enumerate(ordered, 1):
         links[f"P{i}"] = {
             **{k: row[k] for k in ("sid", "repeat", "prefix")},
-            **{arm: codes[row["sid"], grading.digest(row[arm])] for arm in _ARMS},
+            **{arm: codes[row["sid"], grading.digest(row[arm])] for arm in arms},
         }
     key = {"seed": seed, "pairs": links}
     receipt = grading.digest({"sheet": sheet, "key": key})
@@ -235,8 +243,9 @@ def _verify(sheet, key):
         type(sheet.get("answers")) is dict and 1 <= len(key["pairs"]) <= 3 * len(_IDS)
     )
     try:
+        arms = _arms(key["pairs"].values())
         pairs = [
-            {**entry, **{arm: sheet["answers"][entry[arm]] for arm in _ARMS}}
+            {**entry, **{arm: sheet["answers"][entry[arm]] for arm in arms}}
             for entry in key["pairs"].values()
         ]
         expected, private = prepare(pairs, seed=key["seed"])
@@ -245,6 +254,7 @@ def _verify(sheet, key):
     _require(
         holmes_io._same_json(expected, sheet) and holmes_io._same_json(private, key)
     )
+    return arms
 
 
 def _judgments(sheet, grades):
@@ -313,7 +323,7 @@ def _summary(rows):
 
 def score(sheet, key, grades):
     """Require a complete independent judgment. Never output report text, paths or source IDs."""
-    _verify(sheet, key)
+    arms = _verify(sheet, key)
     judgments = _judgments(sheet, grades)
     pairs = [
         {
@@ -322,7 +332,7 @@ def score(sheet, key, grades):
             "changed": entry["plain"] != entry["coached"],
             # Identical answers share a semantic judgment, never a delivery
             # outcome. Give each arm of each repeat its own mutable record.
-            **{arm: dict(judgments[entry[arm]]) for arm in _ARMS},
+            **{arm: dict(judgments[entry[arm]]) for arm in arms},
         }
         for name, entry in sorted(
             key["pairs"].items(), key=lambda item: int(item[0][1:])
@@ -334,21 +344,27 @@ def score(sheet, key, grades):
         "extra": lambda j: bool(j["extra_count"]),
         "all_locations": lambda j: j["located"] == j["causes"],
     }
-    return {
+
+    def compare(left, right):
+        return {
+            event: feedback_pairs.transitions(
+                (p["question"], p["pair"], test(p[left]), test(p[right])) for p in pairs
+            )
+            for event, test in events.items()
+        }
+
+    result = {
         "kind": sheet["kind"],
         "packet_id": sheet["packet_id"],
         "questions": len(sheet["questions"]),
         "runs_per_arm": len(pairs),
         "distinct_answers": len(judgments),
         "arms": {
-            arm: _summary([(p["question"], p[arm]) for p in pairs]) for arm in _ARMS
+            arm: _summary([(p["question"], p[arm]) for p in pairs]) for arm in arms
         },
-        "events": {
-            event: feedback_pairs.transitions(
-                (p["question"], p["pair"], test(p["plain"]), test(p["coached"]))
-                for p in pairs
-            )
-            for event, test in events.items()
-        },
+        "events": compare("plain", "coached"),
         "pairs": pairs,
     }
+    if "draft" in arms:
+        result["from_draft"] = {arm: compare("draft", arm) for arm in _ARMS}
+    return result

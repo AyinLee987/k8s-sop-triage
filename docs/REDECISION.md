@@ -69,3 +69,18 @@ python -B -I scripts/redecision_score.py $folder --manifest $manifest --out $mar
 可见证据上有 294 个慢请求，17 次下单和 1 次失败。即使所有下单都慢，仍至少有 277 个其他接口的慢请求。这个下界提示要分开说明单笔错误与大面积延迟。如果两者共享排队资源，还需独立证据才能估计影响。原来仅核对特定措辞的 `decision_scope.review` 未在这两份新答卷上触发。参见[症状范围](SYMPTOM_SCOPE.md)和[拒卡等待对照](REFUSAL_WAIT.md)。
 
 以上属于学习集的小样本复核。两个分支的调查员与历史 HolmesGPT 使用的模型不同。不能把 FL04-r3 与历史成绩的差异算成提示的收益。私人问答、原工具记录和判分映射不在此处发布。
+
+## 固定证据和初稿后再比较复核
+
+第一轮里只要下一步改变，拿到的证据也可能不同。第二轮把时点放到最后一批工具回包之后。根据 24 份学习调查中此时可见的证据筛选，要求主诉明确为慢且没有报错，摘要出现拒卡，在非 5xx 请求和未计为失败的下单中都能证明有慢请求，同时有同一请求内的拒卡错误和下单 500 完成行。符合的 3 份全部纳入。该试验的选择条件比[提示本身](SYMPTOM_SCOPE.md)更严格。
+
+使用项目 Python 环境。选择三个新的私有目录，保留每次分配返回的摘要。只给每位调查员自己的 `packet.json`，收回同目录的 `answer.json`。第一行后，每份调查由一位独立调查员撰写初稿。第二行后，每份初稿交给两位新的复核者，一位收到普通复核任务，另一位另见只使用工具记录和初始摘要生成的核对建议。两人收到同一问题、同一批工具记录、同一份初稿，都不允许再调用工具。确认没有改动理由时可原样保留。调查员与复核者都看不到历史终稿及成绩。
+
+~~~powershell
+python -B -I scripts/incident_recheck.py $initial
+python -B -I scripts/incident_recheck.py $initial --binding $initialBinding --reviews $reviews
+python -B -I scripts/incident_recheck.py $initial --binding $initialBinding --reviews $reviews --review-binding $reviewBinding --marking $marking
+python -B -I scripts/incident_recheck.py $initial --binding $initialBinding --reviews $reviews --review-binding $reviewBinding --marking $marking --grades $grades
+~~~
+
+第三行将初稿、普通复核稿和带建议的复核稿一起去重、打乱、匿名。第四行在独立判分后执行。整组判分按初稿和两组复核稿还原，`events` 比较普通复核与带提示复核，`from_draft` 分别比较两者与初稿。任何一份初稿或复核包在过程中改变都会阻止收集。关心两组之间的结果差异，同时检查对拒卡失败的解释是否保留、是否漏报支付链路真实延迟。后一项必须兼看位置、机制和多报，不能只数哪些回答提到了支付服务。
