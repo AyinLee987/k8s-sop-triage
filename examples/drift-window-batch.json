@@ -1,0 +1,47 @@
+{
+  "compacted": false,
+  "messages": [
+    {
+      "role": "user",
+      "content": "Check four independent incident windows on the synthetic services."
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "request-1",
+          "type": "function",
+          "function": {
+            "name": "fetch_pod_logs",
+            "arguments": "{\"namespace\":\"boutique\",\"pod_name\":\"checkoutservice-blue\",\"start_time\":\"2026-01-15T12:03:14.500Z\",\"end_time\":\"2026-01-15T12:03:14.830Z\",\"filter\":\"deadline\",\"limit\":50}"
+          }
+        },
+        {
+          "id": "request-2",
+          "type": "function",
+          "function": {
+            "name": "fetch_pod_logs",
+            "arguments": "{\"namespace\":\"boutique\",\"pod_name\":\"frontend-green\",\"start_time\":\"2026-01-15T12:03:16.000Z\",\"end_time\":\"2026-01-15T12:03:21.000Z\",\"filter\":\"gateway\",\"limit\":50}"
+          }
+        },
+        {
+          "id": "request-3",
+          "type": "function",
+          "function": {
+            "name": "fetch_pod_logs",
+            "arguments": "{\"namespace\":\"boutique\",\"pod_name\":\"paymentservice-blue\",\"start_time\":\"2026-01-15T12:03:21.550Z\",\"end_time\":\"2026-01-15T12:03:23.350Z\",\"filter\":\"charge\",\"limit\":50}"
+          }
+        },
+        {
+          "id": "request-4",
+          "type": "function",
+          "function": {
+            "name": "fetch_pod_logs",
+            "arguments": "{\"namespace\":\"boutique\",\"pod_name\":\"cartservice-green\",\"start_time\":\"2026-01-15T12:03:25.500Z\",\"end_time\":\"2026-01-15T12:03:26.000Z\",\"filter\":\"failed\",\"limit\":50}"
+          }
+        }
+      ]
+    }
+  ]
+}

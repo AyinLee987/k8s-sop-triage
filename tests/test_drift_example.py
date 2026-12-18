@@ -113,3 +113,16 @@ def test_terminal_evidence_demo_keeps_time_repair_separate_from_the_count(tmp_pa
     answer = data["messages"][-1]
     answer["content"] = answer["content"].replace("1 次 collector busy", "2 次 collector busy")
     assert trace() == []
+
+
+def test_four_drafts_from_one_author_without_results(tmp_path):
+    data = json.loads((_ROOT / "examples/drift-window-batch.json").read_text(encoding="utf-8"))
+    fixture = json.loads((_ROOT / "tests/fixtures/dispatch_clock_drafts.json").read_text(encoding="utf-8"))
+    drafts = data["messages"][-1]["tool_calls"]
+    assert [json.loads(req["function"]["arguments"]) for req in drafts] == fixture[0]
+    result = _demo(tmp_path, "--compare-windows", data=data)
+    assert "1 次完全错开，1 次只覆盖部分时段" in result
+    assert "#1 请求该秒第 500 至 830 毫秒" in result and "#3 整秒版与请求有交集" in result
+    assert "少了末尾 350 毫秒" in result and "起点提前了 550 毫秒" in result
+    assert not any(s in result for s in ("#2", "#4", "看到", "次为空页", "**首次**", "2026-", "-blue"))
+    assert "整秒版" not in _demo(tmp_path, data=data)

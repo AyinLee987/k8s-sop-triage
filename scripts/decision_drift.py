@@ -630,16 +630,20 @@ def render(result):
     if "window_comparison" in result:
         count = result["window_comparison"]
         text = "另查工具时间范围。按 Holmes 27c623e 整秒版推演，"
-        if count["calls"]:
+        if tail := count.get("tail"):
+            text += f"{count['calls']} 次完全错开，{tail['calls']} 次只覆盖部分时段。"
+            if tail["unverified"] == tail["calls"]:
+                text += "部分覆盖的请求暂无可核实回包。"
+            else:
+                text += f"部分覆盖中，{tail['nonempty']} 次有返回行，{tail['empty']} 次为空页。"
+                if tail["unverified"]:
+                    text += f"还有 {tail['unverified']} 次暂无可核实回包。"
+                if tail["nonempty"]:
+                    text += "有返回行也无法确认查到了末尾。"
+        elif count["calls"]:
             text += f"{count['runs']} 份调查的 {count['turns']} 轮中有 {count['calls']} 次与请求完全错开。"
         else:
             text += "未见与请求完全错开的范围。"
-        if tail := count.get("tail"):
-            text += (
-                f"另有 {tail['runs']} 份调查的 {tail['turns']} 轮中，{tail['calls']} 次只覆盖了部分请求时段。"
-                f"其中 {tail['nonempty']} 次有返回行，{tail['empty']} 次为空页，{tail['unverified']} 次暂无可核实的回包。"
-                "有返回行也无法确认查到了末尾。"
-            )
         lines.append(
             text + "毫秒修正版能保留请求范围。只比较参与时间过滤的容器时刻，缺时刻的行可能绕过筛选。"
             "先核实实际版本，不能据此认定漏行或把它计为 Agent 错误。"
