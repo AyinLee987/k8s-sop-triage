@@ -1213,3 +1213,14 @@ python -B -I -S scripts/decision_drift.py --run FL02-r2 --through-turn 21 --veri
 每笔有 5 条目标行，另放相邻窗口外记录和非命中词对照，均低于 50 行上限。固定顺序复查，未排除再次思考的影响。单一模型系列、合成工单，不能推算生产收益。若能核对并修正执行器精度，优先保留精确请求。扩大查询多取的行可能挤占显示上限。
 
 [脚本](../scripts/drift_clock_authors.py)读取已保存的回答，`python -B -I -S scripts/drift_clock_authors.py` 只算边界和预期行。用项目 Python 和 `python -B -m scripts.drift_clock_authors --source $HolmesSource` 核验固定源码摘要，运行两种版本的真实过滤函数，检查 48 次执行边界及行。无集群、原始轨迹或新模型调用。[测试](../tests/test_drift_clock_authors.py)另核越界、改错目标、改错词和非法修订。
+
+## 第 800 阶段 · 能找出别人写错的请求吗？
+
+按 [ReflecTool-Bench 的两类任务](https://aclanthology.org/2026.findings-acl.86/)分开记录独立复核与原作者自查。一个新会话只见到工具说明摘要和[四批公开草稿](../tests/fixtures/dispatch_blind_cases.json)。根据已有问题形态构造近邻，保留参数原串，不提供错误总数、答案、历史回包或判分。允许整批保留，同批也可能有多个问题。合法的标签选择器 `null` 查是否存在同名键，含义不同于缺少运算符的字段选择器。
+
+| 复核方式 | 批次、批内位置和字段同时正确 | 误报正确请求 |
+|---|---:|---:|
+| [独立 Codex 复核](../tests/fixtures/dispatch_blind_review.json) | 4 / 4 | 0 / 4 |
+| 原有草稿定位器 | 4 / 4 | 0 / 4 |
+
+两边都找到未加引号的排除词、路径写错的两列、时间参数中的字符串空值和缺少比较符的字段选择器。第 2 批两个问题均被保留。程序另对同一组草稿的 64 个有序组合重排或重复，检查每条问题是否仍落到正确请求。[回归测试](../tests/test_drift_batch_review.py)不重复调用模型。对照只考已知问题，不能估计新题准确率，也没证明原作者会主动修正。

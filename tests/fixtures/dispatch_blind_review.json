@@ -1,0 +1,26 @@
+[
+  {
+    "batch": 2,
+    "request": 1,
+    "field": "exclude_filter",
+    "reason": "正则表达式 healthz|warmup 缺少双引号，参数不是有效 JSON。"
+  },
+  {
+    "batch": 2,
+    "request": 2,
+    "field": "columns",
+    "reason": "PORT 和 APP 的路径被方括号整体包裹，不符合 kubectl custom-columns 的路径语法。"
+  },
+  {
+    "batch": 3,
+    "request": 1,
+    "field": "end_time",
+    "reason": "字符串 \"null\" 不是 RFC3339 时间，也不是 JSON null。"
+  },
+  {
+    "batch": 4,
+    "request": 2,
+    "field": "field_selector",
+    "reason": "字符串 \"null\" 缺少字段比较运算符，无法解析为 Kubernetes 字段选择器。"
+  }
+]
