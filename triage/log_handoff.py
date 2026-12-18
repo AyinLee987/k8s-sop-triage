@@ -10,7 +10,9 @@ from triage import (
     log_control,
     log_funnel,
     log_pages,
+    log_preview,
     log_stages,
+    log_time,
     tool_evidence,
     trajectory,
     turn_replay,
@@ -19,6 +21,22 @@ from triage.boutique import SERVICES
 
 _TOOL = "fetch_pod_logs"
 _INVALID = (ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError, OverflowError)
+
+
+def _empty_counts(params, text):
+    """Count a verified empty display without authorizing an interval or a retry."""
+    if log_stages._scope(params):
+        return log_stages._formatted_empty(params, text)
+    if not log_stages._request_service(params) or not isinstance(text, str) or len(text) > 65536:
+        return None
+    if not log_pages._paired_relative(params):
+        start = log_time.timestamp_ns(params["start_time"])
+        if not start or start < 0 or start % log_time.NS or params["end_time"] is not None:
+            return None
+    _, footer = log_preview.split_output(text.replace("\r\n", "\n"))
+    if not footer or not log_pages._time_bounds(params, footer, require_closed=False):
+        return None
+    return log_stages._formatted_empty(params, text)
 
 
 def _counts(raw, event, sent, requests, replies):
@@ -50,7 +68,7 @@ def _counts(raw, event, sent, requests, replies):
     if state != "verified" or body != data.replace("\r\n", "\n"):
         return None
     if event["status"] == "no_data":
-        page = log_stages.parse_page(saved, body)
+        page = _empty_counts(saved, body)
         if not page:
             return None
         shown = available = 0
@@ -100,13 +118,22 @@ def _inspect(raw, trace):
         row = {k: event[k] for k in ("call", "turn", "visible_from")}
         n = event["call"]
         values = None
+        # Generic empty-page checks use retry-compatible windows. Recheck
+        # only that specific abstention, never a receipt or identity conflict.
+        display_only = (
+            conflicts.get(n) == "empty_page"
+            and event["status"] == "no_data"
+            and not log_stages._scope(params.get(n))
+        )
         if (
-            n not in conflicts
+            (n not in conflicts or display_only)
             and event["visible_from"] <= trace["turns"]
             and event["status"] in ("success", "no_data")
         ):
             try:
                 values = _counts(raw, event, params.get(n), requests, replies)
+                if values and display_only:
+                    values["display_only"] = True
             except _INVALID:
                 pass
         if values is None:
@@ -170,6 +197,8 @@ def markdown(report):
             tags.append("包含 null")
         if r.get("literal_exclude"):
             tags.append("排除 null")
+        if r.get("display_only"):
+            tags.append("仅核对计数")
         loss = r.get("losses")
         removed = " | ".join(f"{loss[k]:,}" for k in ("include", "exclude", "time")) if loss else "— | — | —"
         display = f"{r['shown']:,} / {r['available']:,}" if r["available"] else "空页"

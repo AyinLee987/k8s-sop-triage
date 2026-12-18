@@ -126,6 +126,7 @@ footer {padding:17px 0 0}
       <option value="text_filter">文本筛选</option><option value="time_filter">时间筛选</option>
       <option value="literal_include">包含文本 null</option><option value="literal_exclude">排除文本 null</option>
       <option value="removed">排除 null 且有删行</option>
+      <option value="display_only">单独核实计数的空页</option>
       <option value="lost_include">未通过包含条件</option><option value="lost_exclude">被排除</option><option value="lost_time">时间窗外</option>
     </select></label>
     <label class="item">报告条目<select id="claim"></select></label>
@@ -272,6 +273,7 @@ function detail(p) {
     const tags = [p.time_filter && "时间",p.text_filter && "文本"].filter(Boolean);
     d.append(node("p","目标 "+p.target+" · "+(tags.length ? tags.join("、")+"筛选" : "无时间或文本条件"),"sub"));
     if (p.multiple_containers) d.append(node("small","多容器合计，无法分解到单个容器。","warn"));
+    if (p.display_only) d.append(node("small","仅核对计数，不能由此确认完整时段或批准重试。","warn"));
     for (const [label,n,color] of [
       ["筛选前",p.total],
       ["未通过包含条件",p.losses?.include],

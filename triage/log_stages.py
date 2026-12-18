@@ -180,7 +180,14 @@ def _hints(params, total):
 
 def parse_page(params, text):
     """Consume only an empty page with a complete, target-matched footer, after removing the tool envelope."""
-    if not _scope(params) or not isinstance(text, str) or len(text) > 65536:
+    if not _scope(params):
+        return None
+    return _formatted_empty(params, text)
+
+
+def _formatted_empty(params, text):
+    """Read counters after the caller has checked its own supported window and target."""
+    if not isinstance(text, str) or len(text) > 65536:
         return None
     body, footer = split_output(text.replace("\r\n", "\n"))
     if body or not footer:
