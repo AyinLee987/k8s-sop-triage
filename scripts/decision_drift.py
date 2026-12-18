@@ -13,7 +13,7 @@ if not __package__:
 
 
 from scripts import dispatch_review
-from triage import decision_drift
+from triage import decision_drift, decision_terminal
 
 _require = dispatch_review._require
 
@@ -25,6 +25,8 @@ def _check_steps(messages, report):
         if msg["role"] == "assistant":
             step = decision_drift.pending(messages[: i + 1], compacted=False)
             _require(step is not None)
+            expected = report.get("terminal") if i == len(messages) - 1 else None
+            _require(step.get("terminal") == expected)
             seen.extend(step["events"])
             gaps.extend(step["gaps"])
     _require(seen == report["events"] and gaps == report["gaps"])
@@ -61,6 +63,9 @@ def collect(args):
             sorted(Counter(e.get("followup", {}).get("state", "unknown") for e in errors).items())
         ),
     }
+    terminal = Counter(r["terminal"]["kind"] for r in runs if "terminal" in r)
+    if terminal:
+        summary["terminal"] = dict(sorted(terminal.items()))
     return {"version": 1, "checked_prefixes": args.verify, "summary": summary, "records": runs}
 
 
@@ -109,6 +114,8 @@ def render(result):
                 f"- 第 {gap['turn']} 轮 #{gap['issued']} 相比 {_calls(gap['prior'])} 少查了字段。"
                 "可能在分步核查，仅提示检查是否补齐。"
             )
+        if "terminal" in row:
+            lines.append("- **提交时另查**　" + decision_terminal.describe(row["terminal"]))
         for error in row["errors"]:
             if proof := error.get("followup"):
                 detail = "本次所查字段已补回" if proof["state"] == "full" else "仅补回部分字段"

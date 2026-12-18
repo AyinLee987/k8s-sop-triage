@@ -44,6 +44,8 @@ def check(steps, expected):
     require(len(steps) == expected["turns"])
     for turn, (current, first) in enumerate(steps, 1):
         require(current["turn"] == turn)
+        terminal = expected.get("terminal") if turn == expected["turns"] else None
+        require(current.get("terminal") == terminal)
         for key in ("events", "gaps"):
             require(current[key] == [row for row in expected[key] if row["turn"] == turn])
         require(first == [row for row in expected["first"] if row["turn"] <= turn])
@@ -53,6 +55,7 @@ def check(steps, expected):
         tool_events=sum(row["issued"] is not None for row in expected["events"]),
         answer_events=sum(row["issued"] is None for row in expected["events"]),
         field_gaps=len(expected["gaps"]),
+        **({"terminal_checks": 1} if "terminal" in expected else {}),
     )
 
 

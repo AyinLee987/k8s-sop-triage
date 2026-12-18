@@ -139,3 +139,20 @@ python -B -I tests/drift_benchmark.py
 现在只读定位器直接检查明确来源、七字段和有效时间边界，再复用[日志过滤器](../triage/log_filter_guard.py)对简单文本分支作包含关系检查。[固定版 Holmes 实现](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L677-L791)在包含后做排除。对于 [EndpointSlice 的地址字符串数组](https://kubernetes.io/docs/reference/kubernetes-api/discovery/endpoint-slice-v1/)，重复取属性仍要求先看到可信的同范围报错。[命名空间](https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/)、标签和字段选择器、表达式筛选均须相同。同批或更新的同范围回包无法核实时，不再越过它选旧错误。额外校验历史助手消息，避免逐步和完整复盘的边界不一致。
 
 复用 [CheckList](https://aclanthology.org/2020.acl-main.442/) 的输入扰动思路。[单项对照](../tests/test_decision_drift_scope.py)保留可命中分支、异名服务、跨命名空间、缺失回包和混合并列等限制。在同一组已见题上，4 个动作正例从全漏变为 4 个都命中，含 6 个具体动作，4 个报告正例仍全漏。8 个对照均无误报。无新增预览或工具权限。24 份逐步复盘和离线 Holmes 两组输出与改前一致。
+
+## 提交前单列的两类问题
+
+在 [JSON 输出](../scripts/decision_drift.py)的可选 `terminal` 和观察器的 `current` 里显示。只有提交候选才能携带，`issued` 为空。不会并入 `first`、强矛盾计数和工具诊断。用于回答两件事。
+
+1. 交给本地读者的内容是否可用？[格式检查](../triage/decision_format.py)分开处理无法读取的结构和合法代码块之后仍有正文的情况。[JSON 语法](https://www.rfc-editor.org/rfc/rfc8259#section-10)本身不规定报告的 Markdown 或终稿边界。没有结构要求的普通文字、未通过严格编辑条件都不自动记错。指出的标点位置只供核查，原始内容不会被替换。
+2. 报告用了一个需要核实的业务前提吗？[已有推荐检查](CATALOG_SCOPE.md#只核对草稿里已经出现的两种判断)只在明确写出判断、日志和版本依据完整时给出提醒。对照[固定版推荐服务](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/recommendationservice/recommendation_server.py#L61-L77)和[前端](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/rpc.go)，需要核对调用方和日志所列编号的含义。镜像标签无法证明二进制一致。时间相容也不能证明一次实际调用。
+
+| 学习记录 | 首次在提交时看到的问题 | 更早可见的依据 |
+|---|---|---|
+| FL03-r2 | 第 24 轮结构无法读出，先看第 103 行第 281 列，有分项歧义 | 无 |
+| FL04-r1 | 第 13 轮结构无法读出，先看第 90 行第 408 列 | 无 |
+| FL04-r2 | 第 19 轮 `unexplained.0` 的详情查询调用方待核实 | 第 8 轮，发出 #3、#12 |
+| FL04-r3 | 第 18 轮正文第 36 行用单编号日志推断商品页很少请求推荐 | 第 5 轮，发出 #4、#5、#7 |
+| FL06-r3、FL07-r1 | 第 20、22 轮报告后有正文，两份旧判均通过 | 无 |
+
+全部 24 份与既有单项检查逐一核对，475 轮中没有在工具阶段提前归咎。旧定位输出中所有字段与改前相同，原有 8 处矛盾和两处字段缺口不变。离线 Holmes 逐轮核对 6 次提交信号，两个分支的调查均未改变。这里复用了已知案例和已有检查，不能把提交疑问与已证实的矛盾相加来估算失败检出率。哪一步导致遗漏故障对象、机制判断错误仍缺乏独立验证。

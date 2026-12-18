@@ -12,6 +12,7 @@ import re
 from triage import (
     decision_review,
     decision_series,
+    decision_terminal,
     dispatch_review,
     endpoint_retry,
     endpoint_scope,
@@ -126,6 +127,7 @@ def _classify(prefix, note):
             gaps.append(_location(turn, number, "check_fields", prior))
 
     events.sort(key=lambda event: event["issued"])
+    step = {"turn": turn, "events": events, "gaps": gaps}
     if note["state"] == "answer":
         if check := note.get("symptom_check"):
             src = check["source"]
@@ -145,7 +147,10 @@ def _classify(prefix, note):
             facts = {k: check[k] for k in ("field", "basis", "count", "rank", "reported_ms", "median_ms")}
             events.append(_location(turn, None, "median_conflict", [], **facts))
 
-    return {"turn": turn, "events": events, "gaps": gaps}
+        if terminal := decision_terminal.review(prefix[:-1], message, turn):
+            step["terminal"] = terminal
+
+    return step
 
 
 def _prefix(messages, compacted):
@@ -243,6 +248,7 @@ def locate(messages, *, compacted):
             "turns": turn,
             "calls": len(turns),
             "last": note["state"],
+            **({"terminal": step["terminal"]} if "terminal" in step else {}),
             "first": _first(events, "turn"),
             "events": events,
             "first_error": _first(errors, "visible_from"),
