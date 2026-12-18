@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>日志查询失败回放 · HolmesGPT</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#172e37;--muted:#49616c;--teal:#00776f;--line:#d6e1e2;--amber:#96420e;--paper:#fff}
+body{margin:0;color:var(--ink);background:#f3f6f6;font:15px/1.65 "Microsoft YaHei",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1160px;margin:auto;padding:38px 32px 70px}
+header,section,footer{margin-bottom:20px}
+small,footer,p{color:var(--muted)}
+p{margin:6px 0}
+h1,h2{margin:0;line-height:1.4;letter-spacing:-.02em}
+h1{font-size:clamp(26px,4vw,37px);margin:7px 0}
+h2{font-size:19px}
+.eyebrow{letter-spacing:.13em;color:var(--teal);font-weight:700;font-size:13px}
+.summary{display:grid;grid-template-columns:1fr 1.15fr;gap:18px}
+.panel{background:var(--paper);border:1px solid var(--line);padding:24px 26px;border-radius:16px}
+.score{background:#153840;color:white;border:0;display:flex;flex-direction:column;justify-content:center}
+.score p{color:#c3d7da}
+.score strong{font:600 56px/1.3 system-ui;color:#7de7cd}
+.score span{font-size:21px;color:#cee5e4}
+.mode{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:13px}
+button,select{font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:7px 15px;background:white}
+.mode button{background:transparent;color:#eefafa;border:1px solid #53757b}
+.mode [aria-pressed=true]{color:#122f38;background:#e2fbf2;border-color:#e2fbf2;font-weight:700}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #eea551;outline-offset:3px}
+#bars{margin-top:12px}
+.bar{display:grid;grid-template-columns:119px 1fr 64px;align-items:center;gap:10px;line-height:30px}
+.rail{height:10px;background:#f0e2d9;border-radius:10px;overflow:hidden}
+.fill{height:100%;background:var(--teal);border-radius:10px}
+.bar b{text-align:right}
+.note{border-left:4px solid #bf703b;padding:12px 20px;background:#fff8ee;color:#6c3714;border-radius:0 10px 10px 0}
+.toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:16px 0}
+label{white-space:nowrap}
+input{accent-color:var(--teal);width:16px;height:16px;vertical-align:-2px}
+#status{margin-left:auto;color:var(--muted)}
+.scroll{max-height:540px;overflow:auto;border-bottom:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:14px}
+th{background:#e9f0f0;position:sticky;top:0;color:#34515a}
+td,th{padding:11px 12px}
+td{border-bottom:1px solid #e8eeee}
+td:last-child{white-space:normal;min-width:170px}
+tr:hover{background:#f1f6f6}
+.miss{background:#fff5ea}
+.miss td:nth-child(6){color:var(--amber);font-weight:700}
+.hit{color:var(--teal)}
+footer{font-size:14px}
+@media(max-width:800px){main{padding:22px 14px}.panel{padding:18px}.summary{grid-template-columns:1fr}.toolbar{gap:8px}.bar{grid-template-columns:105px 1fr 56px}.score strong{font-size:42px}}
+@media print{.scroll{max-height:none;overflow:visible}.toolbar,.mode{display:none}.panel,body{background:white;color:black}.score strong,.score p,.score span{color:inherit}main{padding:0}.panel{padding:10px}td,th{white-space:normal;padding:4px}tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="eyebrow">HOLMESGPT　/　历史工具调用</div>
+<h1>哪些日志查询失败可以提前发现？</h1>
+<p>{{runs}} 份调查 · {{logs}} 次日志查询 · {{affected}} 份调查发生过调用失败。按每条请求发出前可见的证据复核。</p>
+</header>
+<noscript>切换对照和查看逐条记录需要在本地浏览器启用 JavaScript。</noscript>
+<section class="summary">
+<div class="panel score">
+<div class="mode" role="group" aria-label="选择检查方式">
+<button id="base" aria-pressed="false">默认检查</button><button id="expanded" aria-pressed="true">扩展检查</button>
+</div>
+<div><strong id="ratio"></strong><span> / {{failures}} 次失败</span></div>
+<h2>发出前提示与实际错误类别一致</h2>
+<p id="compare" aria-live="polite"></p>
+</div>
+<div class="panel">
+<h2>各类失败命中数</h2>
+<div id="bars"></div>
+</div>
+</section>
+<section class="note">记录来自 19 个题号的多次运行和 1 条实验告警。只提示了其他问题时，仍按未命中计算。样本参与了规则开发，没有实际重发查询。这些数字只衡量历史预警覆盖，无法估计修复率或故障诊断正确率。</section>
+<section class="panel">
+<h2>逐条核对失败请求</h2>
+<p>按发出和回包两种顺序分别编号。同批调用可能倒序返回。依据编号指向同一份调查里更早发出的请求。</p>
+<div class="toolbar">
+<select id="source" aria-label="记录来源"><option value="">所有来源</option><option>试跑</option><option>学习</option><option>单次告警</option></select>
+<select id="kind" aria-label="失败类别"><option value="">所有错误类别</option></select>
+<label><input type="checkbox" id="misses"> 只看未命中</label>
+<label><input type="checkbox" id="drafts"> 只看有草稿</label>
+<button id="reset">清除筛选</button>
+<span id="status" aria-live="polite"></span>
+</div>
+<div class="scroll" tabindex="0" aria-label="失败记录">
+<table><thead><tr><th>调查</th><th>轮次</th><th>发出</th><th>回包</th><th>实际错误</th><th>核对</th><th>操作</th><th>发出前可见的提醒</th></tr></thead>
+<tbody id="records"></tbody></table>
+</div>
+</section>
+<footer>
+<p><b>统计范围</b>　{{success}} 次成功和 {{no_data}} 次无数据均未列入失败。扩展检查分别提示 {{on_success}} 次和 {{on_empty}} 次。无数据时仍可提示筛选冲突或相同查询。</p>
+<p><b>核验方式</b>　{{strict}} 次通过通用核对。另有 {{specialized}} 次按指定 Pod 和错误原文核对，{{duplicate_copy}} 次单独核对内外相同的七个字段。未改写通用核验结果。</p>
+<p><b>记录来源</b>　试跑为四批早期记录，学习为原学习集。各自从 01 起编号。单次告警独列。报告只展示计数、编号和固定说明。</p>
+</footer>
+</main>
+<script>
+"use strict";
+const rows=/*ROWS*/;
+const el=id=>document.getElementById(id);
+const kinds=[...new Set(rows.map(r=>r.issue))].sort((a,b)=>rows.filter(r=>r.issue===b).length-rows.filter(r=>r.issue===a).length);
+for(const kind of kinds){el("kind").add(new Option(kind,kind))}
+let mode="static";
+const matches=(row,policy)=>row[policy].status==="命中";
+const count=(set,policy)=>set.filter(r=>matches(r,policy)).length;
+function showTable(){
+  const source=el("source").value,kind=el("kind").value,misses=el("misses").checked;
+  const shown=rows.filter(r=>r.trace.startsWith(source)&&(!kind||r.issue===kind)&&(!misses||!matches(r,mode))&&(!el("drafts").checked||r[mode].action==="有草稿"));
+  const records=el("records");
+  records.replaceChildren();
+  for(const row of shown){
+    const tr=records.insertRow();
+    if(!matches(row,mode)){tr.className="miss"}
+    for(const value of [row.trace,row.turn,"#"+row.issued,"#"+row.returned,row.issue,row[mode].status,row[mode].action,row[mode].text]){
+      const cell=tr.insertCell();
+      cell.textContent=value;
+      if(value==="命中"){cell.className="hit"}
+    }
+  }
+  el("status").textContent="显示 "+shown.length+" / "+rows.length+" 条";
+  records.closest(".scroll").scrollTop=0;
+}
+function showPolicy(policy){
+  mode=policy;
+  el("base").setAttribute("aria-pressed",String(mode==="default"));
+  el("expanded").setAttribute("aria-pressed",String(mode==="static"));
+  const hits=count(rows,policy),any=rows.filter(r=>r[mode].status!=="未命中").length;
+  el("ratio").textContent=hits;
+  const drafts=rows.filter(r=>matches(r,mode)&&r[mode].action==="有草稿").length;
+  el("compare").textContent="其中 "+drafts+" 次提供草稿，"+(hits-drafts)+" 次只提示核对。"+(any>hits?"另有 "+(any-hits)+" 次提示了其他问题。":"");
+  const bars=el("bars");
+  bars.replaceChildren();
+  for(const kind of kinds){
+    const group=rows.filter(r=>r.issue===kind);
+    const value=count(group,mode);
+    const line=document.createElement("div"),label=document.createElement("span"),total=document.createElement("b");
+    const rail=document.createElement("div"),fill=document.createElement("div");
+    line.className="bar";rail.className="rail";fill.className="fill";
+    fill.style.width=(100*value/group.length)+"%";
+    label.textContent=kind;total.textContent=value+" / "+group.length;
+    rail.append(fill);line.append(label,rail,total);bars.append(line)
+  }
+  showTable()
+}
+el("base").onclick=()=>showPolicy("default");
+el("expanded").onclick=()=>showPolicy("static");
+for(const id of ["source","kind"]){el(id).onchange=showTable}
+el("drafts").onchange=()=>{el("misses").checked=false;showTable()};
+el("misses").onchange=()=>{el("drafts").checked=false;showTable()};
+el("reset").onclick=()=>{el("source").value="";el("kind").value="";el("misses").checked=el("drafts").checked=false;showTable()};
+showPolicy(mode);
+</script>
+</body>
+</html>

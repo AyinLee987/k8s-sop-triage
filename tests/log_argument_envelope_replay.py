@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from hashlib import sha256
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[i]) for i in (0, 1)]
@@ -54,9 +55,25 @@ def _group(records):
     return {"traces": total, "logs": logs, "nested": rows}
 
 
+_MANIFEST = "c38078e8e65f8a0877d447316a0df44385b86fea7d9ddaf8b504a719ad79521a"
+
+
 def _records():
+    # Bind all 24 training traces and the standalone alert before extracting any decisions.
+    manifest, expected = sha256(), {}
     for path in (*pilots.replay._paths(), pilots.replay._ALERT):
-        raw = holmes_io.read_response(path)
+        digest = sha256(holmes_io.read_payload(path)).digest()
+        manifest.update(
+            path.relative_to(pilots.ROOT).as_posix().encode("ascii") + b"\0" + digest
+        )
+        expected[path] = digest
+    if len(expected) != 25 or manifest.hexdigest() != _MANIFEST:
+        raise ValueError("unexpected learning set or incident")
+    for path, digest in expected.items():
+        body = holmes_io.read_payload(path)
+        if sha256(body).digest() != digest:
+            raise ValueError("source changed during replay")
+        raw = holmes_io.parse_object(body)
         yield holmes_io.evidence_history(raw), raw["tool_calls"]
 
 

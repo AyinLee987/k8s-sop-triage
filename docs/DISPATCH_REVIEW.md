@@ -295,6 +295,7 @@ python -m pytest -q tests/test_log_envelope.py
 
 ~~~powershell
 python -B -I -S tests/log_dispatch_coverage.py
+python -B -I -S tests/log_dispatch_report.py --out log-dispatch.html
 python -m pytest -q tests/test_log_dispatch_coverage.py
 ~~~
 
@@ -312,6 +313,10 @@ python -m pytest -q tests/test_log_dispatch_coverage.py
 | 合计 | 64 | 8 | 63 |
 
 6 个以前未被提醒的参数错误均收到“缺少命名空间”的工具错误，原始 JSON 已经无法解码。安全的单字段修正仍优先。对于明确的 JSON 语法错误且无法给出具体修正的情况，`invalid_json` 仅提示检查参数对象，不能断言缺了哪个字段。解析资源限制、重复键和类型分歧不按语法错误推算。回放未执行新查询，不能用提示数替代修正成功数或根因诊断得分。
+
+在本地浏览器打开新生成的 `log-dispatch.html`。首页切换两种检查方式，明细可按调查来源、失败类别、是否命中或是否有草稿筛选。试跑编号按四批固定名单依次排列，学习编号按原始文件名排列，告警单列。只展示固定分类、编号和计数，不嵌入日志、参数、模型正文或具体目标名称。文件已存在时不会覆盖。
+
+19 个题号及一份告警共 63 份记录，存在同题重复运行。扩展检查命中的 63 次中，57 次仅提示核对，6 次用相同的可见前缀验证了补引号草稿实际可生成。另行指定开放终点的时间窗实验需要明确选择，因此不计入直接可用的草稿。报告核对了全部 63 个源文件的摘要。
 
 #### 相对时间窗也可能触发重复保护
 

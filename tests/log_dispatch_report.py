@@ -1,0 +1,116 @@
+"""Write a single offline HTML view of the audited log calls. Accept no external report payload."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from html import escape
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import log_dispatch_coverage as audit
+
+_ROOT = Path(__file__).resolve().parent
+_LABELS = {
+    "time": "时间解析",
+    "invalid_arguments": "参数解析",
+    "pod_not_found": "Pod 不存在",
+    "repeat_refused": "重复调用被拒",
+    "oversized": "返回过大",
+    "other_error": "其他错误",
+}
+_HINTS = {
+    None: "无提醒",
+    "unquoted": "参数值缺引号",
+    "missing_value": "参数缺值",
+    "invalid_json": "JSON 语法错误",
+    "literal_end_time": "结束时间为字符串空值",
+    "literal_start_time": "起始时间为字符串空值",
+    "literal_time_bounds": "起止时间为字符串空值",
+    "pod_delete_event": "同名 Pod 有删除记录",
+    "pod_name_gap": "Pod 名与清单不一致",
+    "filter_conflict": "筛选冲突",
+    "same_parameters": "同参数已有回包",
+    "unchanged": "重复查询空页",
+}
+_STATUS = {"match": "命中", "other": "其他提醒", "none": "未命中"}
+_ACTION = {"preview": "有草稿", "verify": "需核对", None: "—"}
+_SOURCES = {"pilots": "试跑", "learning_and_incident": "学习"}
+
+
+def _positive(value):
+    if type(value) is not int or value < 1:
+        raise ValueError("invalid coordinate")
+    return value
+
+
+def _entry(row):
+    group, number = row["source"], _positive(row["trace"])
+    label = _SOURCES[group]
+    if group == "learning_and_incident" and number == 25:
+        label = "告警"
+    result = {
+        "trace": f"{label} {number:02d}" if label != "告警" else "单次告警",
+        "issue": _LABELS[row["issue"]],
+        **{k: _positive(row[k]) for k in ("turn", "issued", "returned")},
+    }
+    for mode in ("default", "static"):
+        hint = _HINTS[row.get(mode + "_reason")]
+        prior = [_positive(v) for v in row.get(mode + "_prior", ())]
+        if prior:
+            if max(prior) >= row["issued"]:
+                raise ValueError("future reference")
+            hint += " · 依据 " + "、".join(f"#{v}" for v in prior)
+        result[mode] = {
+            "text": hint,
+            "status": _STATUS[row[mode]],
+            "action": _ACTION[row.get(mode + "_action")],
+        }
+    return result
+
+
+def render(report):
+    rows = [_entry(row) for row in report["failed_calls"]]
+    overall = report["all"]
+    if overall["failures"] != len(rows) or len(rows) == 0:
+        raise ValueError("unexpected denominator")
+    for mode in ("default", "static"):
+        if overall[mode]["matching"] != sum(r[mode]["status"] == "命中" for r in rows):
+            raise ValueError("inconsistent matches")
+        if overall[mode]["matching_previews"] != sum(
+            r[mode]["status"] == "命中" and r[mode]["action"] == "有草稿" for r in rows
+        ):
+            raise ValueError("inconsistent actions")
+    template = (_ROOT / "log_dispatch_report.html").read_text(encoding="utf8")
+    stats = {
+        "logs": overall["logs"],
+        "failures": overall["failures"],
+        "runs": sum(r["traces"] for r in report["per_source"].values()),
+        "affected": overall["traces_with_failures"],
+        "success": overall["outcomes"]["success"],
+        "no_data": overall["outcomes"]["no_data"],
+        "on_success": overall["static"]["on_success"],
+        "on_empty": overall["static"]["on_no_data"],
+        **overall["evidence"],
+    }
+    for key, value in stats.items():
+        if type(value) is not int or value < 0:
+            raise ValueError("invalid metric")
+        template = template.replace("{{" + key + "}}", escape(f"{value:,}"))
+    if "{{" in template:
+        raise ValueError("incomplete template")
+    data = json.dumps(rows, ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")
+    return template.replace("/*ROWS*/", data)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        page = render(audit.run())
+        with args.out.open("x", encoding="utf8", newline="\n") as output:
+            output.write(page)
+    except (OSError, *audit.pilots._INVALID):
+        parser.exit(2, "Could not write the verified local report.\n")

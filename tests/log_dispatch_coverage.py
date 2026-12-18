@@ -13,7 +13,7 @@ import log_argument_envelope_replay as archive
 import log_time_pilots as pilots
 
 from scripts import dispatch_comparison
-from triage import holmes_io, log_envelope, log_retry, log_target
+from triage import dispatch_draft, holmes_io, log_envelope, log_retry, log_target
 
 _FAILURES = (
     "invalid_arguments",
@@ -87,6 +87,7 @@ def _trace(messages, calls):
     order, baseline = dispatch_comparison._freeze(messages)
     checked, extras = dispatch_comparison._freeze(messages, static_checks=True)
     _require(order == checked)
+    prefixes = [i for i, msg in enumerate(messages, 1) if msg["role"] == "assistant"]
     requests, replies = holmes_io.completed_tools(messages)
     returned = {cid: n for n, cid in enumerate(replies, 1)}
     indices = {c["tool_call_id"]: n for n, c in enumerate(calls, 1)}
@@ -113,6 +114,17 @@ def _trace(messages, calls):
         }
         for key, hints in zip(_POLICIES, (baseline, extras), strict=True):
             hint = hints.get(n, {})
+            if issue in _FAILURES and hint:
+                if hint["action"] == "preview":
+                    draft = dispatch_draft.prepare(
+                        messages[: prefixes[turn - 1]], static_checks=key == "static"
+                    )
+                    _require(
+                        draft.state == "ready" and hint["position"] in draft.positions
+                    )
+                row[key + "_reason"] = hint["reason"]
+                row[key + "_prior"] = list(hint["prior"])
+                row[key + "_action"] = hint["action"]
             row[key] = (
                 "match"
                 if _matches(issue, request, hint)
@@ -136,6 +148,10 @@ def _summary(rows):
         total[policy] = {
             "any_on_failure": sum(r[policy] != "none" for r in failures),
             "matching": sum(r[policy] == "match" for r in failures),
+            "matching_previews": sum(
+                r[policy] == "match" and r.get(policy + "_action") == "preview"
+                for r in failures
+            ),
             "matched_types": dict(
                 Counter(r["issue"] for r in failures if r[policy] == "match")
             ),
@@ -166,7 +182,7 @@ def run():
         per_source[source] = {"traces": count, **_summary(selected)}
         rows.extend(selected)
     return {
-        "version": 1,
+        "version": 2,
         "per_source": per_source,
         "all": _summary(rows),
         "failed_calls": [r for r in rows if r["issue"] in _FAILURES],
