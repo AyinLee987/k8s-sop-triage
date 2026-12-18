@@ -460,3 +460,11 @@ python -B -I -S scripts/decision_drift.py --learn --archive-map --verify --json
 配对增加 0、损失 0。原始组在给定选择题中已满分，无法用这套题检出帮助。尤其是换目标查请求编号时，两次都能保留原证据。问题明示了对象、匹配规则与可选动作，调查短，模型系列一致，不能外推到长轨迹或生产。**不把提示默认接入，不靠加更多同类简单题扩大分母。** 需要在有实际选择失误的前缀上比较可验证的动作，不能把固定回放当作采纳。
 
 [首次答卷和四包输入摘要](../tests/fixtures/drift_log_votes.json)仅含合成任务的数字、固定类别和匿名票号。`python -B -m pytest -q tests/test_drift_log_votes.py` 可重建四包核对材料并重算这批选择。独立答题本身不保证能复现。相关 49 项测试通过。
+
+## 第 733 阶段 · 同样的遍历空值报错能否定位到同一字段？
+
+FL10-r3 两次回包都报遍历空值。普通核查以前将两次归到同一类端口提示，[重试分析](ENDPOINT_RETRIES.md)已能区分触发位置。现让[普通核查](../triage/endpoint_query.py)、后续比较与端口预览共用一个位置检查。保留原来的写法风险分类 `port_iteration`，另列 `possible_sources`。只有来源唯一时才指出具体位置。旧记录若没写来源，不事后推断。
+
+[Kubernetes 的定义](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/#ports)和[类型源码](https://github.com/kubernetes/api/blob/v0.32.0/discovery/v1/types.go#L38-L75)把端口放在所属切片。依据 [jq 的可选遍历](https://jqlang.org/manual/v1.7/)及 [Holmes 固定版本的列表输入](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L190-L215)，在已支持的表达式中核对可能报错的必选遍历。重新运行[固定 jq 1.8.1 合成对照](../scripts/endpoint_iteration_controls.py)，72 次中 26 次出现同一类诊断。部分输入故意缺字段，不能作为线上频率。未执行历史查询。
+
+24 份学习记录的原有统计和修改建议完全一致，仅 #40 多列端点、地址、端点内端口三种来源，#41 多列端点内端口这一种。88 个测试文件共 3,039 项通过。

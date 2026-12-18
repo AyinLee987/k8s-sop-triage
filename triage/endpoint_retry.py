@@ -8,7 +8,6 @@ until its own response is independently verified.
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass, field
 
 from triage import endpoint_query as eq
@@ -205,19 +204,6 @@ def _address_count(shape, rows):
     return eq._addresses(objects, keys[0])
 
 
-def _possible_iterators(shape):
-    """Given the tool's top-level items array, locate unguarded traversals below each slice."""
-    choices = []
-    for key in ("endpoints", "addresses"):
-        if any(re.search(r"\." + key + r"\[\](?!\?)", v) for v in shape.fields.values()):
-            choices.append(key)
-    if shape.port_access == "required":
-        choices.append("nested_ports")
-    if shape.slice_access == "required":
-        choices.append("slice_ports")
-    return choices
-
-
 def _consistent_counts(shape, rows):
     # An array count can be compared with its own mapped endpoints only.
     # Flattened addresses may be many-to-one. Serialization length is a
@@ -258,7 +244,7 @@ def _observation(request, message, visible, *, replay_mode=None):
                 return {**note, "inconsistent": True}
         if finding:
             if finding["issue"] == "port_iteration":
-                sources = _possible_iterators(shape)
+                sources = finding["possible_sources"]
                 if len(sources) > 1:
                     return {**note, "risk_only": "port_iteration", "possible_sources": sources}
             note["issue"] = finding["issue"]

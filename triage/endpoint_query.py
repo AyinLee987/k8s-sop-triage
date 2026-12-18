@@ -296,6 +296,19 @@ def _empty_ports(shape, rows):
     return {"endpoint_rows": missing, "slices_with_ports": linked}
 
 
+def _possible_iterators(shape):
+    """Given the tool's top-level items array, locate unguarded traversals below each slice."""
+    choices = []
+    for key in ("endpoints", "addresses"):
+        if any(re.search(r"\." + key + r"\[\](?!\?)", v) for v in shape.fields.values()):
+            choices.append(key)
+    if shape.port_access == "required":
+        choices.append("nested_ports")
+    if shape.slice_access == "required":
+        choices.append("slice_ports")
+    return choices
+
+
 def _check(shape, data, category, *, expr=None):
     if category == "jq_index" and shape.address_index:
         _require(
@@ -318,7 +331,8 @@ def _check(shape, data, category, *, expr=None):
                 data["stderr"],
             )
         )
-        return {"issue": "port_iteration"}
+        sources = _possible_iterators(shape)
+        return {"issue": "port_iteration", "possible_sources": sources}
     if category == "empty" and shape.address_index:
         return {"issue": "untested_address"}
     if category != "nonempty" or shape.address_index:
@@ -408,7 +422,14 @@ def explain(row):
         if row["also_reads_nested_ports"]:
             text.append("同一表达式还在端点下读端口。只修地址仍可能拿不到端口。")
     if issue == "port_iteration":
-        text.append("回包提示遍历空值。表达式在单个端点下遍历 .ports[]，应从所属切片读取。")
+        if row.get("possible_sources") == ["nested_ports"]:
+            text.append("回包提示遍历空值。按工具输入约定，只有端点内的 .ports[] 可能触发。")
+        else:
+            text.append("回包提示遍历空值，无法唯一确定触发位置。")
+            if sources := row.get("possible_sources"):
+                labels = {"endpoints": "端点列表", "addresses": "地址列表", "nested_ports": "端点内的端口列表"}
+                text.append("需分别核对" + "、".join(labels[field] for field in sources) + "。")
+        text.append("端口应从所属切片读取。")
     if issue == "port_missing":
         value = "空数组" if row["access"] == "optional" else "null"
         text.append(f"查询有返回，但在端点下取端口，{row['endpoint_rows']} 个端点记录的该字段都是{value}。")

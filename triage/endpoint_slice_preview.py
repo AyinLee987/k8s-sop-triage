@@ -75,7 +75,7 @@ def _candidate(action):
         or len(before.endpoint_fields) < 2
         or before.port_key in before.fields
         or dispatch._misleading_ready(before)
-        or endpoint_retry._possible_iterators(before) != ["nested_ports"]
+        or jq._possible_iterators(before) != ["nested_ports"]
     ):
         return None
     try:
