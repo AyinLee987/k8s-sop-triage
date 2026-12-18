@@ -44,6 +44,7 @@ LINE = re.compile(r"^(\w+)\{(.*)\}\s+(\S+)(?:\s+(\d+))?$")
 LABEL = re.compile(r'(\w+)="((?:[^"\\]|\\.)*)"')
 
 
+MEMORY = "container_memory_working_set_bytes"
 USAGE = "container_cpu_usage_seconds_total"
 PERIODS = "container_cpu_cfs_periods_total"
 THROTTLED = "container_cpu_cfs_throttled_periods_total"
@@ -182,6 +183,38 @@ def _covers(row, metric, expected):
     return set(expected) <= {k[0] for k in _series(row, metric) if k is not None}
 
 
+def _working_set(a, b, expected):
+    """The second sample is a gauge. Validate identity and freshness, never subtract the first gauge."""
+    first, second = _series(a, MEMORY), _series(b, MEMORY)
+    if not second or first.keys() != second.keys() or None in second:
+        return None
+    groups = {key[0]: key[1] for key in second}
+    if (
+        len(groups) != len(second)
+        or len(set(groups.values())) != len(groups)
+        or any(not group.strip() for group in groups.values())
+    ):
+        return None
+    if expected is not None and (
+        not isinstance(expected, list)
+        or not all(isinstance(name, str) and name for name in expected)
+        or len(expected) != len(groups)
+        or set(expected) != groups.keys()
+    ):
+        return None
+    # If a CPU series identifies the same named container differently, the two
+    # measurements cannot safely be presented as the same container instance.
+    for row in (a, b):
+        for key in _series(row, USAGE):
+            if key and key[0] in groups and key[1] and groups[key[0]] != key[1]:
+                return None
+    for key, (current, now) in second.items():
+        previous, then = first[key]
+        if not (0 < then < now and previous % 1 == current % 1 == 0):
+            return None
+    return b[MEMORY][0]
+
+
 def table(pods: list[dict], first: dict, second: dict, window: float) -> str:
     """One row per pod. A window value is '-' when the kubelet did not refresh that counter between the two readings."""
 
@@ -230,9 +263,7 @@ def table(pods: list[dict], first: dict, second: dict, window: float) -> str:
                 if totals and hits.keys() == totals.keys() and all(hits[k][0] <= totals[k][0] for k in hits):
                     d_thr = sum(n for n, _ in hits.values())
                     d_per = sum(n for n, _ in totals.values())
-        mem, _ = val(second, pod, "container_memory_working_set_bytes")
-        if not _covers(b, "container_memory_working_set_bytes", p.get("containers")):
-            mem = None
+        mem = _working_set(a, b, p.get("containers"))
         rx = delta(pod, "container_network_receive_packets_total")
         tx = delta(pod, "container_network_transmit_packets_total")
 
