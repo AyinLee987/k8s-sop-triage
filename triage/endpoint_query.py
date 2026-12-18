@@ -188,6 +188,11 @@ def _rows(shape, data, *, expr=None):
     if shape.wrapped:
         _require(len(rows) == 1 and isinstance(rows[0], list))
         rows = rows[0]
+    return _validate_rows(shape, data, rows, expr)
+
+
+def _validate_rows(shape, data, rows, expr):
+    """Check all visible rows of one response against the same projection and API scope."""
     _require(rows and len(rows) <= data["total_items_processed"])
     if shape.port_service is None:
         _require(all(isinstance(r, dict) and r.keys() == shape.fields.keys() for r in rows))
