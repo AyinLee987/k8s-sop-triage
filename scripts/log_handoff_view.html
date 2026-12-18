@@ -37,6 +37,8 @@ small,.sub,label,footer {font-size:13px;color:var(--muted)}
 label,.grid>*,.filters>* {min-width:0}
 label.item {grid-column:span 3}
 .filters .sub {grid-column:span 2;align-self:end;padding-bottom:4px}
+.tools .filters .sub {grid-column:1/-1}
+@media (min-width:1021px) {.tools .filters {grid-template-columns:1fr 1.35fr 1fr 1.35fr}}
 .grid {display:grid;grid-template-columns:minmax(0,1fr) clamp(310px,29vw,392px);gap:16px;align-items:start}
 .stats {display:flex;gap:18px;padding:15px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .stats b {font-size:21px;display:block;line-height:1.3}
@@ -67,6 +69,7 @@ aside hr {border:0;border-top:1px solid var(--line);margin:15px 0}
 .track {display:flex;height:10px;background:var(--line);border-radius:5px;overflow:hidden;margin:13px 0 7px}
 .track i {background:var(--accent)}
 .track i+ i {background:var(--amber)}
+.track i.filtered {background:var(--line)}
 .fact {display:flex;justify-content:space-between;gap:7px;align-items:baseline;margin-top:8px}
 .link {text-align:left;display:block;width:100%;margin:8px 0;font-size:13px}
 .hint {background:var(--bg);border-radius:9px;padding:12px;font-size:13px;margin:13px 0}
@@ -109,7 +112,7 @@ footer {padding:17px 0 0}
     <label>调查记录<select id="run"><option value="">全部记录</option></select></label>
     <label>服务<select id="service"><option value="">全部服务</option><option value="?">对象未核实</option></select></label>
     <label>展示情况<select id="state">
-      <option value="">全部状态</option><option value="omitted">有省略</option><option value="displayed">全部展示</option>
+      <option value="">全部状态</option><option value="omitted">有省略</option><option value="displayed">筛选后全部展示</option>
       <option value="selected">仅筛选减少</option><option value="empty">空页</option><option value="error">工具错误</option>
       <option value="unverified">未核实</option>
     </select></label>
@@ -121,6 +124,9 @@ footer {padding:17px 0 0}
     <label>查询条件<select id="condition">
       <option value="">全部条件</option><option value="multiple_containers">多容器</option>
       <option value="text_filter">文本筛选</option><option value="time_filter">时间筛选</option>
+      <option value="literal_include">包含文本 null</option><option value="literal_exclude">排除文本 null</option>
+      <option value="removed">排除 null 且有删行</option>
+      <option value="lost_include">未通过包含条件</option><option value="lost_exclude">被排除</option><option value="lost_time">时间窗外</option>
     </select></label>
     <label class="item">报告条目<select id="claim"></select></label>
     <div id="indexNote" class="sub"></div>
@@ -145,8 +151,14 @@ footer {padding:17px 0 0}
 "use strict";
 const $ = id => document.getElementById(id);
 const runs = JSON.parse($("data").textContent);
+const toolsOnly = runs.length > 0 && runs.every(r => r.tool_only);
+if (toolsOnly) {
+  document.body.classList.add("tools");
+  for (const id of ["section","claim"]) $(id).closest("label").hidden = true;
+  document.querySelector("footer").textContent = "仅供本地复核。只使用工具记录，未读取调查结论。目标号只在本次调查有效。不同页可能重复，不能累加行数。";
+}
 const size = 16;
-const labels = {omitted:"有省略",displayed:"全部展示",empty:"空页",error:"工具错误",unverified:"未核实"};
+const labels = {omitted:"有省略",displayed:"筛选后全部展示",empty:"空页",error:"工具错误",unverified:"未核实"};
 const colors = {omitted:"warn",displayed:"ok",empty:"sub",error:"fail",unverified:"sub"};
 const format = n => n == null ? "—" : n.toLocaleString("en-US");
 const isRoot = c => c.id.startsWith("root_causes.");
@@ -194,7 +206,12 @@ function match(p) {
   if ($("run").value && $("run").value !== p.run) return false;
   if (a && a !== (p.service || "?")) return false;
   if (t === "selected" ? !(p.state === "displayed" && p.total > p.available) : t && t !== p.state) return false;
-  if ($("condition").value && !p[$("condition").value]) return false;
+  const test = $("condition").value;
+  if (test==="removed") {
+    if (!p.literal_exclude || !p.losses?.exclude) return false;
+  } else if (test.startsWith("lost_")) {
+    if (!p.losses?.[test.slice(5)]) return false;
+  } else if (test && !p[test]) return false;
   if ($("claim").value && !p.links.some(c => ref(c) === $("claim").value)) return false;
   if (v === "missing") return !p.indexed;
   if (v === "unlinked") return p.indexed && !p.links.length;
@@ -209,6 +226,7 @@ function summaries() {
     active.length+" 份调查中 "+active.filter(r => r.claims === null).length+" 份未建立索引。"+
     visible.length+" 条报告条目中 "+visible.filter(c => c.calls.length).length+" 条可关联。";
   const stats = $("stats");
+  if (toolsOnly) $("indexNote").textContent = "仅查看工具调用。发出和回包分别编号，同批请求可能倒序返回。每行日志只计入首次移除它的一步。";
   stats.replaceChildren();
   for (const key of ["",...Object.keys(labels)]) {
     const count = key ? results.filter(p => p.state === key).length : results.length;
@@ -221,6 +239,11 @@ function summaries() {
 function explain(p) {
   if (p.state === "error") return "工具报错。先核对请求参数和回包，不能据此判断日志是否为空。";
   if (p.state === "unverified") return "请求、回包或页尾未通过核对。保留原始调用编号，不推算数量。";
+  if (p.total && p.state === "empty" && p.losses) {
+    if (p.losses.include === p.total) return "包含条件没有匹配到行。先核对检索词和日志格式。";
+    if (p.losses.time) return "通过文本筛选的行全部在时间窗外。先核对时段和时钟。";
+    return "通过包含条件的行全部被排除。先核对排除条件。";
+  }
   if (p.state === "empty") return p.total ?
     "筛选前有行。核对时间和文本条件，空页不能证明服务没有报错。" :
     "本次查询未返回可展示行。先核对读取来源和容器范围，不能据此判断服务健康。";
@@ -228,6 +251,10 @@ function explain(p) {
   return p.total > p.available ?
     "筛选后的行已全部展示。放宽展示上限不会找回被筛选掉的行，建议先核对条件。" :
     "本次结果未因展示上限丢行。仍需核对时段、来源和覆盖的实例。";
+}
+function percent(part,total) {
+  const f = part/total;
+  return (f===1 ? "100" : f===0 ? "0" : f<.001 ? "<0.1" : f>.999 ? ">99.9" : (100*f).toFixed(1))+"%";
 }
 function detail(p) {
   const d = $("detail");
@@ -238,7 +265,7 @@ function detail(p) {
   }
   d.scrollTop = 0;
   const line = node("div",null,"top");
-  line.append(node("strong",p.run+" · #"+p.call),node("span",labels[p.state],"pill "+colors[p.state]));
+  line.append(node("strong",p.run+(toolsOnly ? " · 发出 #"+p.issued+" · 回包 #"+p.returned : " · #"+p.call)),node("span",labels[p.state],"pill "+colors[p.state]));
   d.append(line,node("p","第 "+p.turn+" 轮请求　→　第 "+p.visible_from+" 轮可见","sub"),node("hr"));
   d.append(node("h2",p.service || "对象未核实"));
   if (p.service) {
@@ -246,27 +273,34 @@ function detail(p) {
     d.append(node("p","目标 "+p.target+" · "+(tags.length ? tags.join("、")+"筛选" : "无时间或文本条件"),"sub"));
     if (p.multiple_containers) d.append(node("small","多容器合计，无法分解到单个容器。","warn"));
     for (const [label,n,color] of [
-      ["筛选前",p.total],["筛选后可展示",p.available],["实际展示",p.shown,"ok"],["展示上限省略",p.omitted,p.omitted ? "warn" : ""]
+      ["筛选前",p.total],
+      ["未通过包含条件",p.losses?.include],
+      ["被排除",p.losses?.exclude],
+      ["时间窗外",p.losses?.time],
+      ["筛选后可展示",p.available],["实际展示",p.shown,"ok"],["展示上限省略",p.omitted,p.omitted ? "warn" : ""]
     ]) {
       const fact = node("div",null,"fact");
       fact.append(node("span",label),node("strong",format(n),color));
       d.append(fact);
     }
-    if (p.available > 0) {
-      const fraction = p.shown/p.available;
+    if (p.literal_include || p.literal_exclude) {
+      const where = p.literal_include ? p.literal_exclude ? "包含和排除" : "包含" : "排除";
+      d.append(node("div",where+"条件是文本 null，匹配不区分大小写。请核对筛选意图。","hint"));
+    }
+    if (p.total > 0) {
       const track = node("div",null,"track");
       track.setAttribute("aria-hidden","true");
-      for (const f of [fraction,1-fraction]) {
-        const part = node("i");
-        part.style.width = (100*f)+"%";
+      for (const [n,cls] of [[p.shown,""],[p.omitted,""],[p.total-p.available,"filtered"]]) {
+        const part = node("i",null,cls);
+        part.style.width = (100*n/p.total)+"%";
         track.append(part);
       }
-      const shown = fraction === 1 ? "100" : fraction < .001 ? "<0.1" :
-        fraction > .999 ? ">99.9" : (fraction*100).toFixed(1);
-      d.append(track,node("small","实际展示占筛选后行数的 "+shown+"%"));
+      const ratio = "实际展示占筛选前 "+percent(p.shown,p.total)+(p.available ? " · 占筛选后 "+percent(p.shown,p.available) : "");
+      d.append(track,node("small",ratio));
     }
   }
-  d.append(node("div",explain(p),"hint"),node("h3","关联的报告条目"));
+  d.append(node("div",explain(p),"hint"));
+  if (!toolsOnly) d.append(node("h3","关联的报告条目"));
   for (const c of p.links) {
     const btn = node("button",title(c),"link");
     btn.append(node("br"),node("small",c.id+" · 查看该条目的全部页"));
@@ -280,8 +314,8 @@ function detail(p) {
     };
     d.append(btn);
   }
-  if (!p.links.length) d.append(node("p",p.indexed ? "无明确匹配。未从理由猜测对象。" : "报告未建立索引，仍可核对各页。","sub"));
-  else d.append(node("small","同名对象便于查找。无法据此判断报告采用了哪一页。"));
+  if (!toolsOnly && !p.links.length) d.append(node("p",p.indexed ? "无明确匹配。未从理由猜测对象。" : "报告未建立索引，仍可核对各页。","sub"));
+  if (p.links.length) d.append(node("small","同名对象便于查找。无法据此判断报告采用了哪一页。"));
   const back = node("button","返回选中查询");
   back.id = "back";
   back.onclick = () => document.querySelector('[aria-pressed="true"]').focus();
@@ -305,7 +339,7 @@ function show() {
     const tags = [p.service && "目标 "+p.target,p.multiple_containers && "多容器",
       p.links.length && p.links.length+" 条关联"].filter(Boolean);
     button.append(
-      pair(p.run,"#"+p.call+" · 可见轮 "+p.visible_from),
+      pair(p.run,(toolsOnly ? "发出 #"+p.issued : "#"+p.call)+" · 可见轮 "+p.visible_from),
       pair(p.service || "未核实",tags.join(" · ")),
       pair(p.available ? format(p.shown)+" / "+format(p.available) : "—",labels[p.state]),
       pair(format(p.omitted),null,colors[p.state])

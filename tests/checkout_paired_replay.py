@@ -27,18 +27,8 @@ def _require(condition):
 
 
 def _trace(messages, calls):
-    # Strip non-tool content from both cohorts. Retain a fixed empty terminal
-    # report solely to exercise the same local observation and review path.
-    history = [
-        row
-        if row["role"] == "tool"
-        else {k: v for k, v in row.items() if k in ("role", "tool_calls")}
-        for row in messages
-    ]
-    _require(history[-1]["role"] == "assistant" and not history[-1].get("tool_calls"))
-    history[-1]["content"] = '{"root_causes":[]}'
-    raw = {"messages": history, "tool_calls": calls, "result": history[-1]["content"]}
-    requests, replies = holmes_io.completed_tools(history)
+    raw = audit._tool_record(messages, calls)
+    requests, replies = holmes_io.completed_tools(raw["messages"])
     prior = []
     for event, args, counts in log_claim_evidence._pages(
         raw, trajectory.review(raw), {"checkoutservice"}, requests, replies

@@ -39,6 +39,19 @@ def _require(test):
         raise ValueError("inconsistent log coverage")
 
 
+def _tool_record(messages, calls):
+    """Retain tool content and order, with a neutral terminal for local observation."""
+    history = [
+        row
+        if row["role"] == "tool"
+        else {k: v for k, v in row.items() if k in ("role", "tool_calls")}
+        for row in messages
+    ]
+    _require(history[-1]["role"] == "assistant" and not history[-1].get("tool_calls"))
+    history[-1]["content"] = '{"root_causes":[]}'
+    return {"messages": history, "tool_calls": calls, "result": history[-1]["content"]}
+
+
 def _outcome(call, request, reply):
     try:
         kind, status, time_error = pilots.replay._outcome(call, request, reply)

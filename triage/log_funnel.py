@@ -147,7 +147,7 @@ def visible_totals(params, text) -> dict | None:
     return _formatted_totals(params, text)
 
 
-def _formatted_totals(params, text):
+def _formatted_totals(params, text, *, stages=False):
     """Parse the seven formatter fields after the caller has selected its supported scope."""
     # The message envelope can leave a newline before the first actual log line.
     body, footer = split_output(text.replace("\r\n", "\n").lstrip("\n"))
@@ -171,17 +171,20 @@ def _formatted_totals(params, text):
         footer = "\n".join(lines)
     try:
         counts = _counts(params, body, footer)
-        if not counts or _matched(params, footer, counts) is None:
+        if not counts or not (selection := _text_counts(params, footer, counts)):
             return None
     except (ValueError, StopIteration):
         return None
     total, shown, available, _ = counts
-    return {
+    result = {
         "total": total,
         "shown": shown,
         "available": available,
         "multiple_containers": multi,
     }
+    if stages:
+        result["matched"], result["excluded"] = selection
+    return result
 
 
 def pages(raw, trace) -> list[dict]:

@@ -57,9 +57,16 @@ def _counts(raw, event, sent, requests, replies):
     else:
         # Only interpret the display counters. The formatter supports mixed
         # or open time bounds for which we cannot infer a reliable interval.
-        if not (page := log_funnel._formatted_totals(saved, body)):
+        if not (page := log_funnel._formatted_totals(saved, body, stages=True)):
             return None
         shown, available = page["shown"], page["available"]
+    # Count a removed line once, at the first predicate that discarded it.
+    # The formatter prints post-time rows as "Remaining" under the exclusion.
+    losses = {
+        "include": page["total"] - page["matched"],
+        "exclude": page["excluded"],
+        "time": page["matched"] - page["excluded"] - available,
+    }
     return {
         "service": service,
         "target": event["target"],
@@ -68,6 +75,9 @@ def _counts(raw, event, sent, requests, replies):
         "available": available,
         "shown": shown,
         "omitted": available - shown,
+        "losses": losses,
+        "literal_include": saved["filter"] == "null",
+        "literal_exclude": saved["exclude_filter"] == "null",
         "text_filter": bool(saved["filter"] or saved["exclude_filter"]),
         "time_filter": bool(saved["start_time"] or saved["end_time"]),
         "multiple_containers": page["multiple_containers"],
@@ -104,7 +114,7 @@ def _inspect(raw, trace):
         rows.append({**row, **values})
     if not rows:
         return None
-    return {"version": 1, "rows": sorted(rows, key=lambda r: (r["visible_from"], r["turn"], r["call"]))}
+    return {"version": 2, "rows": sorted(rows, key=lambda r: (r["visible_from"], r["turn"], r["call"]))}
 
 
 def inspect(raw, trace=None):
@@ -136,16 +146,16 @@ def markdown(report):
         "",
         f"共 {total['calls']} 次。显示上限省略了行的有 {total['omitted']} 次，筛选后全部展示的有 {total['displayed']} 次，另有 {total['empty']} 次空页、{total['error']} 次工具错误、{total['unverified']} 次未核实。",
         "",
-        "每行只说明一次工具返回。分母为应用时间和文本条件后、显示上限前的行数。多容器只列合计。各次查询可能重叠，不能累加。完整展示不代表覆盖整个服务或故障时段。",
+        "按包含、排除、时间的处理顺序，每行日志只计入首次移除它的一步。可展示行数是应用条件后、显示上限前的行数。多容器只列合计。各次查询可能重叠，不能累加。完整展示不代表覆盖整个服务或故障时段。",
         "",
-        "| 调用 | 可见轮 | 服务与目标 | 筛选前 | 已展示 / 可展示 | 省略 | 条件 |",
-        "|---:|---:|---|---:|---:|---:|---|",
+        "| 调用 | 可见轮 | 服务与目标 | 筛选前 | 未命中包含条件 | 被排除 | 窗外 | 已展示 / 可展示 | 省略 | 条件 |",
+        "|---:|---:|---|---:|---:|---:|---:|---:|---:|---|",
     ]
     for r in report["rows"]:
         first = f"| #{r['call']} | {r['visible_from']} |"
         if r["state"] in ("error", "unverified"):
             label = "工具错误" if r["state"] == "error" else "未核实"
-            lines.append(f"{first} — | — | — | — | {label} |")
+            lines.append(f"{first} — | — | — | — | — | — | — | {label} |")
             continue
         tags = [
             label
@@ -156,11 +166,19 @@ def markdown(report):
             )
             if r[key]
         ]
+        if r.get("literal_include"):
+            tags.append("包含 null")
+        if r.get("literal_exclude"):
+            tags.append("排除 null")
+        loss = r.get("losses")
+        removed = " | ".join(f"{loss[k]:,}" for k in ("include", "exclude", "time")) if loss else "— | — | —"
         display = f"{r['shown']:,} / {r['available']:,}" if r["available"] else "空页"
         omitted = f"**{r['omitted']:,}**" if r["omitted"] else "0"
         lines.append(
-            f"{first} {r['service']} · {r['target']} | {r['total']:,} | {display} | {omitted} | {'、'.join(tags) or '—'} |"
+            f"{first} {r['service']} · {r['target']} | {r['total']:,} | {removed} | {display} | {omitted} | {'、'.join(tags) or '—'} |"
         )
+    if any(r.get("literal_include") or r.get("literal_exclude") for r in report["rows"]):
+        lines.extend(["", "文本 null 匹配不区分大小写，也能匹配 NullPointerException。请核对筛选意图。"])
     return "\n".join(
         [*lines, "", "如需补查，先确认是否保留了当时的输入。重新读取时，日志和时间窗都可能已变化。", ""]
     )
