@@ -118,6 +118,44 @@ def _route(messages, linked):
     return "selected", name
 
 
+@dataclass(frozen=True)
+class Preview:
+    """Numeric coverage of the first read only. No private query or authorization."""
+
+    state: str
+    targets: int = 0
+    selected: int = 0
+    pending: int = 0
+
+
+def _prepare(messages, budget, since_turn):
+    used = service_assist._closed(messages)
+    _require(type(budget) is int and 0 <= budget <= 3)
+    if since_turn is not None:
+        _require(
+            type(since_turn) is int and 1 <= since_turn <= 1 + sum(m["role"] == "assistant" for m in messages)
+        )
+    before = deepcopy(messages)
+    _require(holmes_io._same_json(before, messages))
+    plan = cart_decision.preview(before, budget=min(budget, 1))
+    targets = plan.summary["targets"] if plan else 0
+    if plan and plan.queries:
+        (draft,) = plan.queries
+        if batch := _log_batch(before, used, draft):
+            n = len(draft.completion_lines)
+            _require(0 < n == plan.summary["covered"] <= targets)
+            return Preview("ready", targets, n, targets - n), before, batch
+    return Preview("idle", targets, 0, targets), before, None
+
+
+def preview(messages, *, budget, since_turn=None):
+    """Dry-run the same validation as run. Never submit requests or retain parameters."""
+    try:
+        return _prepare(messages, budget, since_turn)[0]
+    except cart_request_review._INVALID:
+        return Preview("invalid")
+
+
 def run(messages, *, budget, dispatch_batch, since_turn=None):
     """Spend up to three authorized calls: one log, then Service and/or EndpointSlice.
 
@@ -127,22 +165,9 @@ def run(messages, *, budget, dispatch_batch, since_turn=None):
     Counts describe only the selected evidence. Pending targets remain unknown.
     """
     try:
-        used = service_assist._closed(messages)
-        _require(type(budget) is int and 0 <= budget <= 3)
-        if since_turn is not None:
-            _require(
-                type(since_turn) is int
-                and 1 <= since_turn <= 1 + sum(m["role"] == "assistant" for m in messages)
-            )
-        before = deepcopy(messages)
-        _require(holmes_io._same_json(before, messages))
-        plan = cart_decision.preview(before, budget=min(budget, 1))
-        if not plan or not plan.queries:
-            return Result("idle")
-        (draft,) = plan.queries
-        batch = _log_batch(before, used, draft)
-        if not batch:
-            return Result("idle")
+        readiness, before, batch = _prepare(messages, budget, since_turn)
+        if batch is None:
+            return Result(readiness.state)
         _require(callable(dispatch_batch))
     except cart_request_review._INVALID:
         return Result("invalid")
