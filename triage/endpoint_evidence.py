@@ -161,7 +161,7 @@ def summarize(params, data, *, target=None, address_states=False):
         if (shape.wrapped and data["results"] == [[]]) or (not shape.wrapped and data["results"] == []):
             rows = []
         else:
-            rows = schema._rows(shape, data, expr=params["jq_expr"])
+            rows = schema._slice_rows(shape, data, expr=params["jq_expr"], allow_empty=True)
         schema._require(endpoint_retry._consistent_counts(shape, rows))
         if address_states and rows:
             from triage import endpoint_binding

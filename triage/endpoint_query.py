@@ -204,6 +204,9 @@ def _slice_rows(shape, data, *, expr=None, allow_empty=False):
     _require(pages and all(type(page) is list for page in pages))
     _require(sum(map(len, pages)) <= data["total_items_processed"])
     visible = [row for page in pages for row in page]
+    if len(pages) > 1 and expr is not None and "select(" not in _compact(expr).partition("{")[0]:
+        # In this closed grammar an unfiltered projection emits one row per slice.
+        _require(len(visible) == data["total_items_processed"])
     if not visible and allow_empty:
         if data["total_items_processed"]:
             from triage import endpoint_scope
@@ -315,7 +318,7 @@ def _check(shape, data, category, *, expr=None):
         return {"issue": "untested_address"}
     if category != "nonempty" or shape.address_index:
         return None
-    rows = _rows(shape, data, expr=expr)
+    rows = _slice_rows(shape, data, expr=expr)
     _require(not (shape.address_key and shape.endpoint_key))
     details = {}
     if shape.ready_addresses:
@@ -346,7 +349,7 @@ def _paired_removal(item, payload, observations):
         if shape.address_key is not None and shape.endpoint_key is None:
             # A second projection of the same endpoints would need an independent consistency check.
             _check(shape, body, "nonempty", expr=later["jq_expr"])
-            count = _addresses(_rows(shape, body), shape.address_key)
+            count = _addresses(_slice_rows(shape, body, expr=later["jq_expr"]), shape.address_key)
             return {"call": match["call"], "visible_from": match["visible_from"], "addresses": count}
     except ValueError:
         pass

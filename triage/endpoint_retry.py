@@ -251,7 +251,7 @@ def _observation(request, message, visible, *, replay_mode=None):
         finding = eq._check(shape, data, category)
         if category == "nonempty":
             try:
-                rows = eq._rows(shape, data, expr=request.params["jq_expr"])
+                rows = eq._slice_rows(shape, data, expr=request.params["jq_expr"])
             except ValueError:
                 return {**note, "inconsistent": True}
             if not _consistent_counts(shape, rows):

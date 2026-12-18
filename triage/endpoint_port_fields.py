@@ -130,7 +130,7 @@ def witness(targets, params, data, reply, plan, original, *, matching):
     try:
         ready = binding.ready_check(expr, data)
         shape = jq._projection(expr, include_lengths=True)
-        rows = jq._rows(shape, data, expr=expr)
+        rows = jq._slice_rows(shape, data, expr=expr)
         if not bound:
             jq._check(shape, data, "nonempty", expr=expr)
             jq._require(not shape.address_index)

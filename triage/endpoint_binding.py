@@ -72,7 +72,7 @@ def fields(original, data):
     try:
         shape = schema._projection(original)
         schema._require(shape.port_key)
-        rows = schema._rows(shape, data, expr=original)
+        rows = schema._slice_rows(shape, data, expr=original)
         groups = [row[shape.endpoint_key] for row in rows]
         schema._require(all(isinstance(group, list) for group in groups))
         members = [m for group in groups for m in group]
@@ -114,7 +114,7 @@ def ready_check(expr, data):
     arrays = [k for k, v in shape.fields.items() if re.fullmatch(r"\[\.endpoints\[\]\??\.conditions\.ready\]", v)]
     if not arrays and not flags:
         return warning
-    for row in schema._rows(shape, data):
+    for row in schema._slice_rows(shape, data, expr=expr):
         # Both projections traverse the very same ordered members of one
         # slice. This does not allow matching across slices or responses.
         direct = None

@@ -97,14 +97,14 @@ def _reuse(shape, data):
     """Rebuild a numeric port projection from its own parent, without joining by position across slices."""
     if shape.port_access != "optional" or shape.endpoint_fields[shape.port_key] != "[.ports[]?|.port]":
         return None
-    rows = schema._rows(shape, data)
+    # Work only on the private copy. _slice_rows returns references to its
+    # rows, preserving every array boundary and the position of each member.
+    updated = deepcopy(data["results"])
+    rows = schema._slice_rows(shape, {**data, "results": updated})
     active = [row for row in rows if row[shape.endpoint_key]]
     if not active or not all(schema._has_numbers(shape, row) for row in active):
         return None
-    updated = deepcopy(data["results"])
-    for row in updated[0] if shape.wrapped else updated:
-        if not row[shape.endpoint_key]:
-            continue
+    for row in active:
         projected = row[shape.slice_key]
         ports = projected if shape.slice_number == "." else [p[shape.slice_number] for p in projected]
         for endpoint in row[shape.endpoint_key]:
