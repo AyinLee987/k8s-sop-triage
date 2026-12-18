@@ -143,6 +143,23 @@ def actions(record):
     return sorted(found, key=lambda e: (e["turn"], e["issued"] or 0))
 
 
+def locally_checkable(action):
+    """Verify one draft constraint, not the correctness of the resulting diagnosis.
+
+    New findings require review unless explicitly supported here. A secondary
+    explanation may legitimately cover a different symptom from the main one.
+    """
+    return action["kind"] in {
+        "invalid_arguments",
+        "invalid_field_selector",
+        "invalid_column_path",
+        "literal_log_time",
+        "empty_by_construction",
+        "repeated_address_access",
+        "median_conflict",
+    }
+
+
 def earliest(report):
     """Read the latest available series, including records produced by older versions."""
     return report.get("first_action", report.get("first_with_time", report["first_issue"]))

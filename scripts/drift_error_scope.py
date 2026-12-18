@@ -74,6 +74,16 @@ def _table_drafts(checks, sent, errors, category):
     return [drafts[k] for k in sorted(drafts)]
 
 
+def _review_split(report):
+    # Keep the earlier series byte-compatible if all actions are locally checkable.
+    items = decision_drift.actions(report)
+    review = {e["turn"] for e in items if not decision_drift.locally_checkable(e)}
+    if not review:
+        return {}
+    local = {e["turn"] for e in items if decision_drift.locally_checkable(e)}
+    return {"review_turns": sorted(review), "local_turns": sorted(local)}
+
+
 def audit(history, archive):
     original = decision_drift.locate(history, compacted=False)
     require(original and original["last"] == "answer")
@@ -147,6 +157,7 @@ def audit(history, archive):
         "time_drafts": [{"issued": n, "turn": order[n - 1][1]} for n in times],
         **({"column_drafts": columns} if columns else {}),
         **({"selector_drafts": selectors} if selectors else {}),
+        **_review_split(original),
     }
 
 
@@ -154,6 +165,7 @@ def summarize(records):
     counts, categories = Counter(), Counter()
     column_counts, overlap = Counter(), Counter()
     action_counts, action_overlap = Counter(), Counter()
+    local_counts, local_overlap = Counter(), Counter()
     by_layer = {}
     for row in records.values():
         counts.update({k: row[k] for k in ("decisions", "calls", "queries", "logs")})
@@ -168,6 +180,12 @@ def summarize(records):
         selectors = row.get("selector_drafts", ())
         table = [*drafts, *selectors]
         actions = extended | {d["turn"] for d in selectors}
+        if "review_turns" in row:
+            local = set(row["local_turns"])
+            require(local | set(row["review_turns"]) == actions)
+        else:
+            local = actions
+        local_counts.update(runs=int(bool(local)), turns=len(local))
         action_counts.update(
             selector_drafts=len(selectors),
             selector_matched=sum("visible_from" in d for d in selectors),
@@ -199,6 +217,7 @@ def summarize(records):
             arrivals = {e["visible_from"] for e in group}
             overlap[mode] += len(extended & arrivals)
             action_overlap[mode] += len(actions & arrivals)
+            local_overlap[mode] += len(local & arrivals)
             by_layer.setdefault(mode, Counter()).update(
                 failures=len(group),
                 runs=int(bool(group)),
@@ -219,6 +238,11 @@ def summarize(records):
         **(
             {"action_scope": {**action_counts, "action_overlap": action_overlap}}
             if action_counts["selector_drafts"]
+            else {}
+        ),
+        **(
+            {"local_scope": {**local_counts, "overlap": local_overlap}}
+            if any("review_turns" in row for row in records.values())
             else {}
         ),
         "records": records,

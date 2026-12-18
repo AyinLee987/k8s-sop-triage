@@ -230,6 +230,26 @@ def _action_summary(runs):
     }
 
 
+def _finding_summary(runs):
+    """Count both classes independently, retaining ties and shared investigations."""
+    groups = {"local": Counter(), "review": Counter()}
+    first_changes = 0
+    for row in runs:
+        actions = decision_drift.actions(row)
+        local = [a for a in actions if decision_drift.locally_checkable(a)]
+        review = [a for a in actions if not decision_drift.locally_checkable(a)]
+        for name, items in (("local", local), ("review", review)):
+            groups[name].update(
+                actions=len(items),
+                turns=len({a["turn"] for a in items}),
+                runs=int(bool(items)),
+            )
+        first_changes += int(bool(actions) and (not local or local[0]["turn"] != actions[0]["turn"]))
+    if not groups["review"]["actions"]:
+        return {}
+    return {"finding_scope": {**groups, "changed_first_turn_runs": first_changes}}
+
+
 def collect(args):
     runs = []
     mapped = getattr(args, "archive_map", False)
@@ -289,6 +309,7 @@ def collect(args):
         **_time_summary(runs),
         **_column_summary(runs),
         **_action_summary(runs),
+        **_finding_summary(runs),
         **({"through_turn": through} if through is not None else {}),
         **({"archive_comparison": drift_positions.attach(runs, fingerprints)} if mapped else {}),
         "summary": summary,
@@ -526,6 +547,12 @@ def _overview(result):
         if latest:
             intro += f"{latest['actions']} 个待查动作分布在 {latest['turns']} 轮。"
         yield intro
+    if split := result.get("finding_scope"):
+        local, review = split["local"], split["review"]
+        yield (
+            f"{local['actions']} 个动作可直接核验，分布在 {local['turns']} 轮。"
+            f"另有 {review['actions']} 处判断需要复核，暂不计为已证实的错误。"
+        )
     if times:
         yield f"发现 {times['drafts']} 次日志时间格式问题，已看到 {times['matching_diagnostics']} 次匹配的错误提示。"
     if columns:
