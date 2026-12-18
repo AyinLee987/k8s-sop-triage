@@ -11,6 +11,7 @@ from triage import (
     dispatch_review,
     holmes_io,
     log_retry,
+    log_target,
     query_arguments,
     query_outcome,
     query_review,
@@ -72,6 +73,8 @@ def _check_originals(raw, messages, indices, order, numbers):
         params = holmes_io.parse_object(request["function"]["arguments"])
         _require(tool_evidence.parameters_match(name, params, saved.get("params")))
         if saved.get("status") == "error":
+            if log_target.not_found(call, request, reply):
+                continue
             if any(params.get(key) == "null" for key in dispatch_review._TIME_FIELDS):
                 # Verify the archived failure separately from the issue-time warning.
                 error = "Error fetching logs: Unknown string format: null"

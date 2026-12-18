@@ -19,6 +19,7 @@ _TOPICS = {
     "log_filter": "日志筛选",
     "log_retry": "空页重试",
     "log_time": "日志时间窗",
+    "log_target": "日志目标 Pod",
     "table_columns": "表格列",
     "table_retry": "容器下标复查",
     "endpoint": "EndpointSlice",
@@ -157,7 +158,7 @@ def main(argv=None):
     cli.add_argument(
         "--static-checks",
         action="store_true",
-        help="check projection, selector and log time-window risks even on first use",
+        help="check projections, selectors, log time windows and prior Pod deletion events",
     )
     cli.add_argument(
         "--compare-replies",
