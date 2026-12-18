@@ -26,6 +26,11 @@ _INVALID = (KeyError, ValueError, TypeError, IndexError, AttributeError, Overflo
 
 def _veto_page(params, body):
     """Require the same frontend source and formatter, without assuming every row is in scope."""
+    # The echo was verified against the unmodified call. Omitting the
+    # optional exclusion must not hide a contradiction on a peer page.
+    # This local default never admits that page as a positive witness.
+    if "exclude_filter" not in params:
+        params = {**params, "exclude_filter": None}
     if log_stages._scope(params) != "frontend":
         return None
     counts = log_funnel.visible_totals(params, body)
