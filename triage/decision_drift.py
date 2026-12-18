@@ -20,6 +20,7 @@ from triage import (
     decision_series,
     decision_status,
     decision_terminal,
+    decision_windows,
     dispatch_arguments,
     dispatch_review,
     endpoint_retry,
@@ -165,7 +166,7 @@ def earliest(report):
     return report.get("first_action", report.get("first_with_time", report["first_issue"]))
 
 
-def _classify(prefix, note):
+def _classify(prefix, note, *, compare_windows=False):
     """Only inspect a validated current decision. Never accept a caller's finding."""
     turn = note["turn"]
     pending = prefix[-1]
@@ -201,6 +202,13 @@ def _classify(prefix, note):
     if port_checks:
         step["port_checks"] = port_checks
     drafts = [(issued[c["id"]], c) for c in calls] if calls else []
+    if compare_windows is True and (checks := list(decision_windows.checks(turn, drafts))):
+        # Hypothetical executors only. Not part of events, actions, or a tool authorization.
+        step["window_comparison"] = {
+            "upstream_sha": decision_windows.log_precision.SHA,
+            "alternative": decision_windows.log_precision.MODE,
+            "checks": checks,
+        }
     if columns := list(decision_columns.checks(prefix[:-1], turn, drafts)):
         step["column_checks"] = columns
     if selectors := list(decision_selectors.checks(prefix[:-1], turn, drafts)):
@@ -258,13 +266,13 @@ def _prefix(messages, compacted):
     _require(messages[-1]["role"] == "assistant")
 
 
-def pending(messages, *, compacted):
+def pending(messages, *, compacted, compare_windows=False):
     """Use just the latest draft. None means the boundary could not be verified."""
     try:
         _prefix(messages, compacted)
         note = decision_review.review(messages)
         _require(note["state"] in ("tools", "answer"))
-        return _classify(messages, note)
+        return _classify(messages, note, compare_windows=compare_windows)
     except dispatch_review._INVALID:
         return None
 

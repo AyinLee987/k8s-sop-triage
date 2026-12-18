@@ -15,7 +15,7 @@ from pathlib import Path
 
 from scripts import drift_receipts
 from scripts import incident_stream_replay as stream
-from triage import decision_drift, holmes_io, log_precision
+from triage import decision_drift, decision_windows, holmes_io, log_precision
 from triage.decision_drift_observer import DriftObserver
 from triage.redecision import require
 
@@ -48,6 +48,60 @@ class _Replay(stream._Replay):
         require(self.observer is None)
         self.observer = _Probe(*args, **kwargs)
         return self.observer
+
+
+class _WindowReplay(_Replay):
+    """Verify live choice-time forecasts *before* releasing each archived result."""
+
+    def __init__(self, history, archive):
+        super().__init__(history, archive)
+        forecast = decision_windows.timeline(history)
+        self.numbers = {}
+        self.expected = {}
+        self.visited = []
+        turn = 0
+        for item in history:
+            if item["role"] != "assistant":
+                continue
+            turn += 1
+            for req in item.get("tool_calls") or ():
+                self.numbers[req["id"]] = turn
+            rows = [r for r in decision_windows.through(forecast, turn) if r["turn"] == turn]
+            if rows:
+                self.expected[turn] = {
+                    "upstream_sha": log_precision.SHA,
+                    "alternative": log_precision.MODE,
+                    "checks": rows,
+                }
+
+    def _capture(self, *args, **kwargs):
+        return super()._capture(*args, compare_windows=True, **kwargs)
+
+    def _invoke(self, *, tool_to_call, **kwargs):
+        turn = self.numbers[tool_to_call.id]
+        require(self.calls == turn == self.observer.observed)
+        current = self.observer.current
+        require(current["turn"] == turn)
+        require(holmes_io._same_json(current.get("window_comparison"), self.expected.get(turn)))
+        self.visited.append(tool_to_call.id)
+        return super()._invoke(tool_to_call=tool_to_call, **kwargs)
+
+    def verified(self):
+        require(self.visited == list(self.requests))
+        seen = {
+            step["turn"]: step["window_comparison"]
+            for step, _ in self.observer.steps
+            if "window_comparison" in step
+        }
+        require(seen.keys() == self.expected.keys())
+        for turn, actual in seen.items():
+            require(holmes_io._same_json(self.expected[turn], actual))
+        return Counter(
+            before_invoke=len(self.visited),
+            window_runs=int(bool(seen)),
+            window_turns=len(seen),
+            disjoint_calls=sum(len(p["checks"]) for p in seen.values()),
+        )
 
 
 def check(steps, expected):
@@ -171,7 +225,7 @@ def check(steps, expected):
     )
 
 
-def reproduce(source):
+def reproduce(source, *, compare_windows=False):
     require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
     require(all(version(k) == v for k, v in stream.loop._VERSIONS.items()))
     plain = stream.loop._compile(source, False)
@@ -179,7 +233,7 @@ def reproduce(source):
     same, checked = Counter(), Counter()
     for _, history, archive in stream.trial.histories():
         before = stream._Replay(history, archive)
-        after = _Replay(history, archive)
+        after = _WindowReplay(history, archive) if compare_windows else _Replay(history, archive)
         counts = before.drive(plain)
         require(before.observer is None and after.drive(observed) == counts)
         require(after.observer and after.observer.observed == after.calls)
@@ -187,6 +241,8 @@ def reproduce(source):
         expected = decision_drift.locate(history, compacted=False)
         require(expected and expected["last"] == "answer")
         checked.update(check(after.observer.steps, expected))
+        if compare_windows:
+            checked.update(after.verified())
         same.update(counts)
     require(same["runs"] == len(stream.trial.trajectory_cost.FILES))
     return {
@@ -202,9 +258,14 @@ def reproduce(source):
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--source", type=Path, required=True)
+    cli.add_argument(
+        "--compare-windows",
+        action="store_true",
+        help="Also verify issue-time executor predictions before each simulated invocation",
+    )
     args = cli.parse_args(argv)
     try:
-        result = reproduce(args.source)
+        result = reproduce(args.source, compare_windows=args.compare_windows)
     except Exception:  # noqa: BLE001 - SDK or input exceptions can contain raw messages
         cli.exit(2, "Could not verify the original and observed investigation loops.\n")
     print(json.dumps(result, allow_nan=False, sort_keys=True))

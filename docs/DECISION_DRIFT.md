@@ -1019,3 +1019,13 @@ python -B -I -S scripts/decision_drift.py --learn --archive-map --compare-window
 | 两项都没有 | 第 36 行 | 第 36 行，只核实正文 | 无 |
 
 [轨迹诊断器](../triage/decision_terminal.py)现在能在没有排除项时保留正文核对。只在版本、商品页、推荐页和时序反例均满足条件时触发。对于只有合写、目标不明、版本不符或缺页的情况保留限制。这条提示不授权生成替代根因。旧预览入口没有扩权。24 份原记录中没有新增提示，475 轮截断、两组锁定版 Holmes 离线回放和历史 JSON 核对一致。3,691 项关联测试通过。
+
+## 第 777 阶段 · 真正发出这批请求时，检查已经完成了吗？
+
+已有 [DriftObserver](../triage/decision_drift_observer.py) 的使用方可在创建时额外传入 `compare_windows=True`。在 `choose` 返回原消息后读取 `current` 的可选字段 `window_comparison`。它只包含用于推演的源码版本、对照模式和当前这批请求的发出号、轮次、起止毫秒偏移。不含回包、旧提示或下一轮内容。重新检查选择时清空。也可在已验证的完整前缀上单独调用 `decision_drift.pending(prefix, compacted=False, compare_windows=True)`。需要确认实际执行器才能决定是否采取行动。
+
+~~~powershell
+python -B -m scripts.drift_stream_replay --source $HolmesSource --compare-windows
+~~~
+
+运行原版和启用观察器的固定版 Holmes 循环。模拟调用在交出存档回包前，逐次核实观察轮次与该轮全部提示，最后再核查调用和返回标识的顺序。898 次调用全部经过这个核对，含 231 个返回顺序不同的并行批次。475 次选择中，5 轮有 9 次提示，涉及 4 份调查。与只用发出前记录的预期逐项一致。默认不开启，不换工具，不变更参数或模型上下文，不进入首错定义。未接入生产，未实测模型采纳率。

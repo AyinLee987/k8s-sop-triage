@@ -20,8 +20,9 @@ class DriftObserver(decision_observer.DecisionObserver):
     An invalid boundary ends observation, leaving the original response untouched.
     """
 
-    def __init__(self, messages, **options):
+    def __init__(self, messages, *, compare_windows=False, **options):
         super().__init__(messages, **options)
+        self._compare_windows = compare_windows is True
         self.current = None
         self._first = []
         self._first_issue = []
@@ -84,7 +85,7 @@ class DriftObserver(decision_observer.DecisionObserver):
             decision_drift._prefix(prefix, compacted)
             if self.latest["state"] not in ("tools", "answer"):
                 raise ValueError("invalid review")
-            step = decision_drift._classify(prefix, self.latest)
+            step = decision_drift._classify(prefix, self.latest, compare_windows=self._compare_windows)
             if not self._first and step["events"]:
                 self._first = deepcopy(step["events"])
             if not self._first_issue:
