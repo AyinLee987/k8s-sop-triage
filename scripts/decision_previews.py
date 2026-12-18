@@ -11,7 +11,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import dispatch_review
-from triage import decision_previews
+from triage import catalog_answer, decision_previews
 
 _TOOLS = {
     "caller_ports": "调用目标的切片端口",
@@ -43,10 +43,13 @@ def collect(args):
     samples = []
     payments = []
     intervals = []
+    catalogs = []
     for label, data in dispatch_review._inputs(args):
         row = _inspect(data, args.scope, evidence=getattr(args, "evidence", False))
         if label is not None:
             row["run"] = label
+        if catalog := row.pop("catalog_check", None):
+            catalogs.append({"run": label, **catalog})
         if interval := row.pop("interval_check", None):
             intervals.append({"run": label, **interval})
         if payment := row.pop("payment_check", None):
@@ -73,6 +76,7 @@ def collect(args):
         **({"sample_checks": samples} if samples else {}),
         **({"payment_checks": payments} if payments else {}),
         **({"interval_checks": intervals} if intervals else {}),
+        **({"catalog_checks": catalogs} if catalogs else {}),
         **({"monitor_checks": conflicts} if conflicts else {}),
     }
 
@@ -348,6 +352,21 @@ def render(report):
                 "",
             ]
         )
+    if report.get("catalog_checks"):
+        if lines[-1]:
+            lines.append("")
+        lines.extend(
+            [
+                "## 推荐列表能说明谁查询了详情吗",
+                "",
+                "以下问题单列，不计入工具或答复预览。调用按发出顺序编号，回包按消息出现顺序编号。请按同一请求查证。",
+                "",
+            ]
+        )
+        for check in report["catalog_checks"]:
+            header = f"- {check['run'] or '本次输入'}　第 {check['turn']} 轮。"
+            lines.append(header + catalog_answer.describe(check))
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -361,7 +380,7 @@ def main(argv=None):
     cli.add_argument(
         "--evidence",
         action="store_true",
-        help="include scope evidence, related wording, sample, window and attribution checks",
+        help="include scope evidence, related wording, sample, window, attribution and recommendation checks",
     )
     cli.add_argument("--json", action="store_true")
     cli.set_defaults(answer_context=True)

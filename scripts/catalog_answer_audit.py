@@ -51,11 +51,13 @@ def _controls(prefix, pending, check, record, counts):
     arrivals = audit.tool_coach._arrivals(prefix, latest_only=False)
     records = {r["tool_call_id"]: r for r in record["tool_calls"]}
     _require(len(records) == len(record["tool_calls"]))
-    expected = {check[k]["issued"] for k in ("image", "lists", "frontend") if k in check}
+    expected = {check[k]["issued"]: check[k]["returned"] for k in ("image", "lists", "frontend") if k in check}
+    replies = [m["tool_call_id"] for m in prefix if m["role"] == "tool"]
     groups = {"image": set(), "lists": set(), "frontend": set()}
     for pos, req, reply in arrivals:
         if pos["issued"] in expected:
             _require(cart_decision_review._confirmed(records[req["id"]], req, reply))
+            _require(replies[expected[pos["issued"]] - 1] == req["id"])
             counts["receipts"] += 1
         fn = req["function"]
         if fn["name"] == catalog_coach._TABLE:

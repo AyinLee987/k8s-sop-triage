@@ -7,6 +7,7 @@ carry message text into the output, or apply a change from an archived decision.
 from __future__ import annotations
 
 from triage import (
+    catalog_answer,
     decision_format,
     decision_review,
     decision_scope,
@@ -42,6 +43,9 @@ def _answer(prefix, prompt, note, *, evidence=False):
         facts["payment_check"] = advice.summary
     if evidence and (interval := series_attribution.check(pending, note["turn"])):
         facts["interval_check"] = interval
+    if evidence and (question := catalog_answer.review(prefix[:-1], pending)):
+        _require(question["turn"] == note["turn"])
+        facts["catalog_check"] = question
     if note.get("symptom_check"):
         candidate = decision_text.preview(prefix[:-1], pending, prompt=prompt)
         if candidate:
@@ -107,7 +111,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
             and messages[-1]["role"] == "assistant"
         )
         _require(holmes_io._same_json(messages, messages))
-        tool = answer = sample = payment = interval = None
+        tool = answer = sample = payment = interval = catalog = None
         turns = 0
         for index, msg in enumerate(messages):
             _require(type(msg) is dict and msg["role"] in ("system", "developer", "user", "assistant", "tool"))
@@ -123,6 +127,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
                 sample = facts.get("sample_check")
                 payment = facts.get("payment_check")
                 interval = facts.get("interval_check")
+                catalog = facts.get("catalog_check")
             elif scope != "answer" and tool is None:
                 proposed = _tool(prefix, note)
                 if scope == "all" or _isolated(proposed):
@@ -141,6 +146,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
             **({"sample_check": sample} if sample else {}),
             **({"payment_check": payment} if payment else {}),
             **({"interval_check": interval} if interval else {}),
+            **({"catalog_check": catalog} if catalog else {}),
             "scope": scope,
             "turns": turns,
             "last": note["state"],

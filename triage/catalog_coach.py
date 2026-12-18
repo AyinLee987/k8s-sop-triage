@@ -101,8 +101,12 @@ def _evidence(messages):
         if message["role"] != "assistant" or not message.get("tool_calls"):
             break
         boundary += 1
+    replies = (m["tool_call_id"] for m in messages if m["role"] == "tool")
+    returned = {cid: i for i, cid in enumerate(replies, 1)}
     arrivals = [
-        row for row in tool_coach._arrivals(messages, latest_only=False) if row[0]["turn"] > turn - boundary
+        ({**pos, "returned": returned[req["id"]]}, req, reply)
+        for pos, req, reply in tool_coach._arrivals(messages, latest_only=False)
+        if pos["turn"] > turn - boundary
     ]
     if not (image := _images(arrivals)):
         return None

@@ -128,20 +128,24 @@ def review(messages, pending):
         return None
 
 
+def _location(ref):
+    return f"（调用 {ref['issued']}，回包 {ref['returned']}）"
+
+
 def describe(note):
     if not note:
         return ""
-    version = f"若镜像表 #{note['image']['issued']} 的标签与实际 {catalog_scope._VERSION} 源码一致，"
-    rec = note["lists"]["issued"]
+    version = f"若镜像表{_location(note['image'])}所示版本与 {catalog_scope._VERSION} 源码一致，"
+    rec = _location(note["lists"])
     if note["kind"] == "caller":
         return (
             f"请核对 {note['field']} 中逐件查详情的调用方，并复查 {note['related']}。"
             f"{version}推荐服务查 ListProducts，frontend 收到推荐编号后才逐件查 GetProduct。"
-            f"日志 #{rec} 每条显示 {note['items']} 个编号，不能据此确认 RPC 次数或拆分耗时。"
+            f"推荐日志{rec}每条显示 {note['items']} 个编号，不能据此确认 RPC 次数或拆分耗时。"
         )
     return (
         f"请核对正文第 {note['line']} 行用单编号记录推断商品页调用频率的依据，并复查 {note['related']}。"
-        f"{version}日志 #{rec} 打印的是返回列表。"
-        f"按原时钟，前端日志 #{note['frontend']['issued']} 中有 {note['interior']} 笔区间内的商品页请求"
+        f"{version}推荐日志{rec}打印的是返回列表。"
+        f"按原时钟，前端日志{_location(note['frontend'])}中有 {note['interior']} 笔区间内的商品页请求"
         "可以各配一条相容记录。时间相容不能确认调用关系或频率，也无法直接推断根因。"
     )

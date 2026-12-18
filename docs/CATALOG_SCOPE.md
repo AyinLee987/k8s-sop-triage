@@ -152,3 +152,14 @@ python -m pytest tests/test_catalog_scope.py tests/test_recommendation_match.py 
 - 找到 2 份待核对答复，两类各一份，与此前离线复盘的字段或行号相同。两份来自同一道题，原评均未通过。前后两种检查共享部分匹配逻辑，结果一致不能说明总体准确率或改分效果。
 - 在内存里分别仅改写目标字段的一个字符串、正文的一行，保留原报告其余内容，提示都消失。分别遮住 5 组必要回包，提示也消失。仅遮住与第一种判断无关的前端回包，提示保持。原文、评分与归档文件均未改动。
 - 这是对提示依赖条件的检查。未验证原答复的每个句子，也未让模型重答。沉默不能说明报告正确。
+
+## 在答复预览里复核
+
+~~~powershell
+python -B -I -S scripts/decision_previews.py --learn --evidence
+python -B -I -S scripts/decision_previews.py --stdin --evidence --json
+~~~
+
+[答复观察器](../triage/decision_preview_observer.py)开启 `evidence=True` 后，在原始选择正常结束并通过校验时读取 `catalog_check`。命令行 JSON 单列 `catalog_checks`。未启用时不增加提示。没有生成替代根因，不消耗工具或答复预览的名额。读取后不要沿用上次结果。
+
+在 24 份学习调查的原始消息上，观察器与清单的两条结果一致。原来 3 份工具草稿和 4 份答复预览完整保留，两条新提示与这 7 份没有重合。5 处引用的调用号和回包号各不相同。例如前述 FL04-r3 的 #3、#6、#8 对应消息中的回包顺序，按发出顺序分别为 4、5、7。两套坐标均从 1 开始，用调用标识配对，不能按列表下标直接对齐。
