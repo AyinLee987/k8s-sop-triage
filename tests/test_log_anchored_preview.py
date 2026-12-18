@@ -202,6 +202,95 @@ def test_prior_equivalent_query_blocks_a_replay_even_without_a_pending_peer(othe
     assert messages == before
 
 
+@pytest.mark.parametrize("field", ["filter", "end_time"])
+@pytest.mark.parametrize("prior", [False, True])
+@pytest.mark.parametrize(
+    "start,end",
+    [
+        ("-60", "2024-03-01T00:00:07.900Z"),
+        ("2024-03-01T05:45:07.900+05:45", "-60"),
+        ("1709251147", "2024-03-01T00:00:07.001Z"),
+        ("2024-03-01T00:00:07.900Z", "2024-02-29T23:59:07.025Z"),
+        ("+1709251147", "1709251207 "),
+        ("1_709_251_147", "1709251207"),
+    ],
+)
+def test_hold_possible_duplicate_under_default_integer_seconds(
+    field, prior, start, end
+):
+    other = {**_FIXED, "start_time": start, "end_time": end}
+    if prior:
+        messages = _prefix([result(params=other)], [result(params=_OPEN)])
+        messages[-1]["tool_calls"][0]["function"]["arguments"] = _input(field)
+    else:
+        messages = _messages(_input(field), json.dumps(other))
+    before = deepcopy(messages)
+    assert _preview(messages) == dispatch_draft.Draft("held")
+    assert messages == before
+
+
+@pytest.mark.parametrize(
+    "missing", [("filter",), ("limit",), ("filter", "exclude_filter", "limit")]
+)
+@pytest.mark.parametrize("prior", [False, True])
+def test_missing_optional_fields_only_veto_matching_null_defaults(missing, prior):
+    opened = {**_OPEN, **dict.fromkeys(missing)}
+    other = {k: v for k, v in _FIXED.items() if k not in missing}
+    if prior:
+        messages = _prefix([result(params=other)], [result(params=opened)])
+        messages[-1]["tool_calls"][0]["function"]["arguments"] = _input(
+            "end_time", opened
+        )
+    else:
+        messages = _messages(_input("end_time", opened), json.dumps(other))
+    assert _preview(messages) == dispatch_draft.Draft("held")
+    # Omission cannot veto an explicitly supplied filter or positive limit.
+    messages[-1]["tool_calls"][0]["function"]["arguments"] = _input("end_time")
+    assert _preview(messages).state == "ready"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"start_time": "-60", "end_time": "2024-03-01T00:00:08.001Z"},
+        {"start_time": "-61", "end_time": "2024-03-01T00:00:07.900Z"},
+        {"start_time": "-60", "end_time": "-15"},
+        {"start_time": "-60", "end_time": "1709251207.0"},
+        {"start_time": "-60", "end_time": True},
+        {"filter": "null"},
+        {"limit": 867},
+        {"exclude_filter": "other"},
+    ],
+)
+def test_unrelated_query_cannot_veto_an_anchored_preview(change):
+    messages = _messages(_input("end_time"), json.dumps({**_FIXED, **change}))
+    assert _preview(messages).state == "ready"
+
+
+@pytest.mark.parametrize("field", ["end_time", "filter"])
+@pytest.mark.parametrize("pos", [1, 2])
+def test_consider_only_current_batch_quote_previews_in_alias_check(field, pos):
+    peer = {
+        **_FIXED,
+        "start_time": "2024-03-01T05:44:07+05:45",
+        "end_time": "2024-03-01T05:45:07+05:45",
+    }
+    texts = [broken(peer)]
+    texts.insert(pos - 1, _input(field))
+    messages = _messages(*texts)
+    before = deepcopy(messages)
+    assert _preview(messages, pos) == dispatch_draft.Draft("held")
+    assert messages == before
+    texts[2 - pos] = broken({**peer, "limit": 28})
+    assert _preview(_messages(*texts), pos).state == "ready"
+    # A rejected past call wasn't dispatched with its hypothetical edit.
+    history = _prefix([result(params=peer)], [result(params=_OPEN)])
+    history[-1]["tool_calls"][0]["function"]["arguments"] = _input(field)
+    previous = next(m for m in history if m.get("tool_calls"))
+    previous["tool_calls"][0]["function"]["arguments"] = broken(peer)
+    assert _preview(history).state == "ready"
+
+
 def test_an_overlapping_but_distinct_window_is_not_the_same_request():
     other = {**_FIXED, "start_time": "2024-02-29T23:59:08Z"}
     messages = _messages(_input("end_time"), json.dumps(other))

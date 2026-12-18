@@ -228,12 +228,23 @@ def preview_open_log_end(messages, *, position: int) -> Draft:
 
 
 def _same_interval(other, interval):
-    # The pinned tool also accepts integer Unix seconds and inverts
-    # descending absolute times. Only use these aliases as a duplicate veto.
+    # A possible collision under the pinned tool's default second precision
+    # is enough to hold a draft. This does not establish receipt equivalence
+    # under the optional fixed-ms adapter.
     def instant(value):
-        if type(value) in (str, int) and re.fullmatch(r"-?[0-9]{1,12}", str(value)):
+        if type(value) is int:
+            return value * log_time.NS
+        if type(value) is not str or len(value) > 1024:
+            return None
+        try:
             return int(value) * log_time.NS
-        return log_time.timestamp_ns(value)
+        except ValueError:
+            stamp = log_time.timestamp_ns(value)
+            if stamp is None:
+                return None
+            # int(datetime.timestamp()) truncates towards zero.
+            whole = abs(stamp) // log_time.NS * log_time.NS
+            return -whole if stamp < 0 else whole
 
     left, right = (instant(other.get(k)) for k in ("start_time", "end_time"))
     if left is None or right is None or max(left, right) <= 0:
@@ -245,20 +256,36 @@ def _same_interval(other, interval):
     return (min(left, right), max(left, right)) == interval
 
 
-def _require_new_window(messages, params, interval):
-    """Also check earlier absolute offsets, including equivalent timezone spellings."""
+def _require_new_window(messages, review, params, interval):
+    """Veto possible repeats, without changing general evidence matching."""
+    def check(other):
+        if not other:
+            return
+        other = log_envelope._flat(other) or other
+        # The tool passes these optional values with dict.get().
+        normalized = {
+            "filter": None,
+            "exclude_filter": None,
+            "limit": None,
+            **other,
+            "start_time": params["start_time"],
+            "end_time": params["end_time"],
+        }
+        if holmes_io._same_json(normalized, params):
+            _require(not _same_interval(other, interval))
+
     for message in messages:
         for req in message.get("tool_calls") or ():
             fn = req["function"]
-            if fn["name"] != log_retry.TOOL:
-                continue
-            other = query_review._object(fn["arguments"])
-            if not other:
-                continue
-            other = log_envelope._flat(other) or other
-            normalized = {**other, "start_time": params["start_time"], "end_time": params["end_time"]}
-            if tool_evidence.parameters_match(log_retry.TOOL, normalized, params):
-                _require(not _same_interval(other, interval))
+            if fn["name"] == log_retry.TOOL:
+                check(query_review._object(fn["arguments"]))
+    # A pending sibling with a missing quote pair may also be previewed.
+    # Never infer a successful edit for malformed requests in past batches.
+    for item in review.items:
+        if item.params is not None and item.summary["action"] == "preview":
+            fn = messages[-1]["tool_calls"][item.summary["position"] - 1]["function"]
+            if fn["name"] == log_retry.TOOL:
+                check(item.params)
 
 
 def preview_log_at(messages, *, position: int, as_of: str) -> Draft:
@@ -287,9 +314,9 @@ def preview_log_at(messages, *, position: int, as_of: str) -> Draft:
             return (log_time.EPOCH + timedelta(seconds=value // log_time.NS)).isoformat() + "Z"
 
         params = {**before, "start_time": utc(first), "end_time": utc(last)}
-        _require_new_window(pending, params, (first, last))
         check = dispatch_review.plan(pending, static_checks=True)
         _require(check.state == "ready" and all(i.summary["position"] != position for i in check.items))
+        _require_new_window(pending, check, params, (first, last))
         row = {"category": "anchored_log", "action": "preview", "position": position}
         fixed = _build(pending, check, [dispatch_review.Notice(row, params)], static_checks=True)
         replacement = fixed.message["tool_calls"][position - 1]["function"]["arguments"]

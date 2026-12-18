@@ -13,7 +13,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[i]) for i in (0, 1)]
 import log_optional_previews as options
 import log_time_counterfactual as paired
 
-from triage import dispatch_draft, holmes_io, log_time
+from triage import dispatch_draft, holmes_io, log_precision, log_time
 
 _NOW = paired.pinned._at(3600000, offset_h=8)
 _NEW = "EVENT_NEXT_SECOND"
@@ -98,7 +98,33 @@ def _compare(row, original, edited, fixed, early, late, api):
     }
 
 
+def _check_aliases(source):
+    """Require possible duplicates to block even when precision mode is unknown."""
+    tool = paired.pinned._load(source)
+    original = tool.process_timestamps_to_int
+    adapted = log_precision.adapt(original, original.__globals__["to_unix_ms"])
+    seconds = (1709251147, 1709251207)
+    interval = tuple(t * log_time.NS for t in seconds)
+    for left, right, both in (
+        ("-60", "2024-03-01T00:00:07.900Z", True),
+        ("2024-03-01T05:45:07.900+05:45", "-60", True),
+        ("1709251147", "2024-03-01T00:00:07.001Z", True),
+        ("2024-03-01T00:00:07.900Z", "2024-02-29T23:59:07.025Z", False),
+        ("+1709251147", "1709251207 ", True),
+        ("1_709_251_147", "1709251207", True),
+    ):
+        params = tool.FetchPodLogsParams(
+            namespace="synthetic", pod_name="synthetic", start_time=left, end_time=right
+        )
+        _require(params.limit is params.filter is params.exclude_filter is None)
+        bounds = (params.start_time, params.end_time, tool.DEFAULT_TIME_SPAN_SECONDS)
+        _require(original(*bounds) == seconds)
+        _require((adapted(*bounds) == seconds) == both)
+        _require(dispatch_draft._same_interval(params.model_dump(), interval))
+
+
 def run(source):
+    _check_aliases(source)
     api = paired.upstream.load(source)
     early = paired._dispatcher(source, markers=_MARKERS)
     late = paired._dispatcher(source, delay=1, markers=_MARKERS)
