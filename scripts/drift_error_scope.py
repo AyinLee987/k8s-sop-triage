@@ -1,0 +1,154 @@
+"""Reconcile typed dispatch errors and inner query failures on the pinned cohort.
+
+This is a retrospective sensitivity analysis. Archive data never enter a draft,
+and an error token in a successful data row is not an error observation.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts import decision_drift as cli
+from scripts import dispatch_comparison, redecision, tool_coach_replay
+from triage import (
+    coach_feedback,
+    decision_drift,
+    log_retry,
+    query_arguments,
+    query_review,
+    tool_coach,
+    tool_evidence,
+    trajectory,
+)
+from triage.redecision import require
+
+_TIME = "Error fetching logs: Unknown string format: null"
+
+
+def audit(history, archive):
+    original = decision_drift.locate(history, compacted=False)
+    require(original and original["last"] == "answer")
+    cli._check_steps(history, original)
+    order, notices = dispatch_comparison._freeze(history, static_checks=True)
+    times = sorted(n for n, row in notices.items() if row["category"] == "log_time")
+    old = {e["issued"]: e for e in original["errors"]}
+    require(len(old) == len(original["errors"]))
+    # The two sets above are frozen using the messages only. Bind receipts after that.
+    raw = {"messages": history, "tool_calls": archive, "result": history[-1]["content"]}
+    by_id = {c["tool_call_id"]: i for i, c in enumerate(archive, 1)}
+    sent = tool_coach_replay._requests(history, archive)
+    queries = {r["call"]: r for r, _ in query_review._bound_queries(raw, trajectory.review(raw))}
+    expected = {i for i, c in enumerate(archive, 1) if c["tool_name"] in query_review.TOOLS}
+    require(set(queries) == expected and len(order) == len(sent) == len(archive))
+    logs = [n for n, (_, _, tool, _) in enumerate(sent, 1) if tool == log_retry.TOOL]
+    seen = set()
+    errors = []
+    for pos, req, reply in tool_coach._arrivals(history, latest_only=False):
+        n, t, when = pos["issued"], pos["turn"], pos["visible_from"]
+        slot, turn, name, params = sent[n - 1]
+        call = archive[slot - 1]
+        result = call["result"]
+        require(n not in seen and turn == t and order[n - 1][:2] == (req["id"], t))
+        require(by_id[req["id"]] == slot and query_arguments.receipt_consistent(call, req, reply))
+        seen.add(n)
+        prior = old.get(n)
+        if prior:
+            require((t, when) == (prior["turn"], prior["visible_from"]))
+        if result.get("status") == "error":
+            require(name == log_retry.TOOL)
+            if result.get("error") == _TIME:
+                category = "time"
+                require(n in times)
+            elif result.get("error") == log_retry.REPEAT_TEXT:
+                category = "repeat"
+            else:
+                require(prior and prior["kind"] in ("log_unquoted", "log_missing_value"))
+                category = prior["kind"]
+            require(all(tool_evidence.agrees_with_error(v, result["error"]) for v in (call, reply, result)))
+            layer = "client"
+        else:
+            require(result.get("status") in ("success", "no_data"))
+            require(not tool_evidence.result_problem(call, params or {}, message=reply))
+            if slot not in queries:
+                require(not prior)
+                continue
+            query = queries[slot]
+            require((query["turn"], query["visible_from"]) == (t, when))
+            require(coach_feedback.supports_hint(req, reply, call, mode=coach_feedback.ARGUMENT_MODE))
+            category = query["category"]
+            if category in ("nonempty", "empty"):
+                require(not prior)
+                continue
+            require(category in query_review.ERRORS)
+            layer = "body"
+        if prior:
+            require(prior["kind"] == category or (prior["kind"], category) == ("query_unquoted", "kind"))
+        errors.append({**pos, "layer": layer, "category": category, "original": bool(prior)})
+    dispatch_comparison._check_originals(raw, history, by_id, order, logs)
+    require(len(seen) == len(order) and {e["issued"] for e in errors if e["original"]} == set(old))
+    return {
+        "decisions": original["turns"],
+        "calls": len(order),
+        "queries": len(queries),
+        "logs": len(logs),
+        "errors": sorted(errors, key=lambda e: e["issued"]),
+        "issue_turns": sorted({e["turn"] for e in original["syntax"] + original["events"]}),
+        "time_drafts": [{"issued": n, "turn": order[n - 1][1]} for n in times],
+    }
+
+
+def summarize(records):
+    counts, categories = Counter(), Counter()
+    by_layer = {}
+    for row in records.values():
+        counts.update({k: row[k] for k in ("decisions", "calls", "queries", "logs")})
+        counts["runs"] += 1
+        errors = row["errors"]
+        categories.update(e["category"] for e in errors)
+        existing = set(row["issue_turns"])
+        expanded = existing | {e["turn"] for e in row["time_drafts"]}
+        counts.update(
+            issue_turns=len(existing),
+            with_time_turns=len(expanded),
+            issue_runs=int(bool(existing)),
+            with_time_runs=int(bool(expanded)),
+            time_drafts=len(row["time_drafts"]),
+        )
+        for mode, group in (
+            ("original", [e for e in errors if e["original"]]),
+            ("client", [e for e in errors if e["layer"] == "client"]),
+            ("body", [e for e in errors if e["layer"] == "body"]),
+            ("all", errors),
+        ):
+            arrivals = {e["visible_from"] for e in group}
+            by_layer.setdefault(mode, Counter()).update(
+                failures=len(group),
+                runs=int(bool(group)),
+                arrival_turns=len(arrivals),
+                issue_overlap=len(existing & arrivals),
+                with_time_overlap=len(expanded & arrivals),
+            )
+    return {
+        "version": 1,
+        "totals": counts,
+        "categories": categories,
+        "by_layer": by_layer,
+        "records": records,
+    }
+
+
+def collect():
+    return summarize({name: audit(history, archive) for name, history, archive in redecision.histories()})
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(collect(), sort_keys=True, allow_nan=False))
+    except Exception:  # noqa: BLE001 - no body or argument text in failure output
+        raise SystemExit("Could not reconcile the pinned tool outcomes.") from None
