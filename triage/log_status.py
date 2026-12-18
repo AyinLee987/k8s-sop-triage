@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 from triage.frontend_failures import visible_log_pages
@@ -49,10 +50,15 @@ def _attribute(text, row):
     if not row or "\\" in text:
         return "unclassified"
     count = text.count("500")
+    # parse_object has already rejected duplicates and non-standard literals.
+    # The filter matched the wire spelling. Reformatting 5e2 as 500.0 can
+    # steal a hit from a message; 500e-1 would lose a real duration hit.
+    if any(type(row.get(k)) is float for k in ("timestamp", "http.req.id", "http.resp.took_ms")):
+        row = json.loads(text, parse_float=str)
 
     def hits(key):
         token = row.get(key)
-        return str(token).count("500") if type(token) in (str, int, float) else 0
+        return str(token).count("500") if type(token) in (str, int) else 0
 
     times = hits("timestamp")
     identifiers = hits("http.req.id")

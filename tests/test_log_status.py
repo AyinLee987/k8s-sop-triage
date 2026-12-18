@@ -3,6 +3,7 @@
 import copy
 import json
 import re
+from itertools import product
 
 import pytest
 from test_frontend_failures import SECRET, trace
@@ -158,3 +159,47 @@ def test_only_local_side_note_is_new(tmp_path):
     assert json.loads(task.read_bytes()) == packet(review(raw), task.stem)
     assert status.STATUS_PATTERN in (out / "local/status.md").read_text(encoding="utf8")
     assert json.loads(src.read_bytes()) == raw
+
+
+@pytest.mark.parametrize("key", ["timestamp", ID, MS])
+@pytest.mark.parametrize("number", ["5e2", "5.0e+2", "5.00E2", "50e1"])
+def test_converting_a_number_must_not_borrow_a_literal_hit_from_the_message(key, number):
+    line = '{"' + key + '":' + number + ',"message":"upstream 500"}'
+    [page] = result(record([{ID: "request-500"}, line]))["pages"]
+    assert page["would_remove"] == 2 and page["unclassified"] == 1
+    assert page["request_id"] == 1 and page["timestamp"] == page["duration"] == 0
+
+
+@pytest.mark.parametrize("number", ["500e-1", "500.25", "5.500e+2", "500"])
+def test_keep_exclusive_hits_in_the_original_spelling_of_a_duration(number):
+    line = '{"' + MS + '":' + number + "}"
+    [page] = result(record([{ID: "request-500"}, line]))["pages"]
+    assert page["duration"] == 1 and page["unclassified"] == 0
+
+
+def test_numeric_spelling_cannot_suppress_a_second_hit_or_relax_unique_keys():
+    rows = [
+        {ID: "request-500"},
+        '{"http.req.id":"request-500","http.resp.took_ms":500e-1}',
+        '{"http.resp.took_ms":5e2,"http.resp.took_ms":500.5}',
+        '{"http.resp.took_ms":5e2,"http.req.id":"request-500"}',
+    ]
+    [page] = result(record(rows))["pages"]
+    assert page["request_id"] == 2 and page["unclassified"] == 2 and page["duration"] == 0
+
+
+def test_numeric_lexemes_are_compared_verbatim_even_at_float_range_limits():
+    # The expected field depends only on which token contains the substring.
+    bases = ["5", "50", "500", "5.00", "500.000", "0.500", "0.005", "5.500", "10", "3.50001"]
+    powers = ["", "e+1", "e+2", "e2", "E+3", "E5", "E-2", "e-1", "e-2", "e500", "e-500"]
+    positions = {"timestamp": "timestamp", ID: "request_id", MS: "duration"}
+    seen = 0
+    for key, base, power, message in product(positions, bases, powers, ["x", "500", "x500y", "500500"]):
+        number = base + power
+        if "500" not in number and "500" not in message:
+            continue
+        text = '{"' + key + '":' + number + ',"message":"' + message + '"}'
+        expected = "unclassified" if "500" in message else positions[key]
+        assert status._attribute(text, json.loads(text)) == expected
+        seen += 1
+    assert seen == 1185
