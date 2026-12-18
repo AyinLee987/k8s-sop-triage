@@ -11,7 +11,12 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import dispatch_review
-from triage import catalog_answer, checkout_exclusions, decision_previews
+from triage import (
+    catalog_answer,
+    checkout_exclusions,
+    currency_probe,
+    decision_previews,
+)
 
 _TOOLS = {
     "caller_ports": "调用目标的切片端口",
@@ -40,25 +45,14 @@ def _inspect(data, scope, *, evidence=False):
 def collect(args):
     rows = []
     checks = []
-    samples = []
-    payments = []
-    intervals = []
-    catalogs = []
-    checkouts = []
+    by_field = {key: [] for key in decision_previews.EVIDENCE_FIELDS}
     for label, data in dispatch_review._inputs(args):
         row = _inspect(data, args.scope, evidence=getattr(args, "evidence", False))
         if label is not None:
             row["run"] = label
-        if checkout := row.pop("checkout_check", None):
-            checkouts.append({"run": label, **checkout})
-        if catalog := row.pop("catalog_check", None):
-            catalogs.append({"run": label, **catalog})
-        if interval := row.pop("interval_check", None):
-            intervals.append({"run": label, **interval})
-        if payment := row.pop("payment_check", None):
-            payments.append({"run": label, **payment})
-        if sample := row.pop("sample_check", None):
-            samples.append({"run": label, **sample})
+        for key, entries in by_field.items():
+            if check := row.pop(key, None):
+                entries.append({"run": label, **check})
         if location := row.pop("scope_location", None):
             checks.append({"run": label, "hint_only": row["wording_hint_only"], **location})
         rows.append(row)
@@ -76,11 +70,7 @@ def collect(args):
         "wording_hint_only": sum(r["wording_hint_only"] for r in rows),
         "reviews": selected,
         **({"scope_checks": checks} if checks else {}),
-        **({"sample_checks": samples} if samples else {}),
-        **({"payment_checks": payments} if payments else {}),
-        **({"interval_checks": intervals} if intervals else {}),
-        **({"catalog_checks": catalogs} if catalogs else {}),
-        **({"checkout_checks": checkouts} if checkouts else {}),
+        **{key + "s": entries for key, entries in by_field.items() if entries},
         **({"monitor_checks": conflicts} if conflicts else {}),
     }
 
@@ -386,6 +376,21 @@ def render(report):
             header = f"- {check['run'] or '本次输入'}　第 {check['turn']} 轮。"
             lines.append(header + checkout_exclusions.describe(check))
         lines.append("")
+    if report.get("probe_checks"):
+        if lines[-1]:
+            lines.append("")
+        lines.extend(
+            [
+                "## 探针是在连接阶段超时吗",
+                "",
+                "以下核对探针引用与应用内等待的判断。不能将事件直接配给一笔业务请求。",
+                "",
+            ]
+        )
+        for check in report["probe_checks"]:
+            header = f"- {check['run'] or '本次输入'}　第 {check['turn']} 轮。"
+            lines.append(header + currency_probe.describe(check))
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -399,7 +404,7 @@ def main(argv=None):
     cli.add_argument(
         "--evidence",
         action="store_true",
-        help="include scope evidence, related wording, sample, window, attribution, recommendation and checkout checks",
+        help="include scope evidence, related wording, sample, window, attribution, recommendation, checkout and probe checks",
     )
     cli.add_argument("--json", action="store_true")
     cli.set_defaults(answer_context=True)

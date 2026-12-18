@@ -9,6 +9,7 @@ from __future__ import annotations
 from triage import (
     catalog_answer,
     checkout_exclusions,
+    currency_probe,
     decision_format,
     decision_review,
     decision_scope,
@@ -24,6 +25,15 @@ from triage import (
 
 _require = dispatch_review._require
 SCOPES = ("fields", "answer", "all")
+# Only these fixed public projections may cross the answer-review boundary.
+EVIDENCE_FIELDS = (
+    "sample_check",
+    "payment_check",
+    "interval_check",
+    "catalog_check",
+    "checkout_check",
+    "probe_check",
+)
 
 
 def _answer(prefix, prompt, note, *, evidence=False):
@@ -50,6 +60,9 @@ def _answer(prefix, prompt, note, *, evidence=False):
     if evidence and (checkout := checkout_exclusions.review(prefix[:-1], pending)):
         _require(checkout["turn"] == note["turn"])
         facts["checkout_check"] = checkout_exclusions.public(checkout)
+    if evidence and (probe := currency_probe.review(prefix[:-1], pending)):
+        _require(probe["turn"] == note["turn"])
+        facts["probe_check"] = probe
     if note.get("symptom_check"):
         candidate = decision_text.preview(prefix[:-1], pending, prompt=prompt)
         if candidate:
@@ -115,7 +128,8 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
             and messages[-1]["role"] == "assistant"
         )
         _require(holmes_io._same_json(messages, messages))
-        tool = answer = sample = payment = interval = catalog = checkout = None
+        tool = answer = None
+        checks = {}
         turns = 0
         for index, msg in enumerate(messages):
             _require(type(msg) is dict and msg["role"] in ("system", "developer", "user", "assistant", "tool"))
@@ -128,11 +142,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
             if note["state"] == "answer":
                 _require(index == len(messages) - 1)
                 facts, answer = _answer(prefix, prompt, note, evidence=evidence)
-                sample = facts.get("sample_check")
-                payment = facts.get("payment_check")
-                interval = facts.get("interval_check")
-                catalog = facts.get("catalog_check")
-                checkout = facts.get("checkout_check")
+                checks = {key: facts[key] for key in EVIDENCE_FIELDS if facts.get(key)}
             elif scope != "answer" and tool is None:
                 proposed = _tool(prefix, note)
                 if scope == "all" or _isolated(proposed):
@@ -148,11 +158,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
         return {
             "version": 1,
             **({"scope_location": location} if location else {}),
-            **({"sample_check": sample} if sample else {}),
-            **({"payment_check": payment} if payment else {}),
-            **({"interval_check": interval} if interval else {}),
-            **({"catalog_check": catalog} if catalog else {}),
-            **({"checkout_check": checkout} if checkout else {}),
+            **checks,
             "scope": scope,
             "turns": turns,
             "last": note["state"],

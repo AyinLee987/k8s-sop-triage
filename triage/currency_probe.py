@@ -318,27 +318,35 @@ def describe(note):
         return ""
     observations = note["observations"]
     windows = note["windows"]
-    contacts = sum(r["coverage"] in {"page_span", "partial_span"} for r in observations)
-    query = sum(r["coverage"] == "query_only" for r in observations)
-    locations = "、".join(
-        f"调用 {r['issued']}、回包 {r['returned']} 第 {r['row']} 行" for r in observations[:4]
+    labels = {"readiness": "就绪", "liveness": "存活"}
+    locations = "，".join(
+        f"{labels[r['probe']]}探针见调用 {r['issued']}、回包 {r['returned']} 第 {r['row']} 行"
+        for r in observations[:4]
     )
     if len(observations) > 4:
         locations += "等"
-    evidence = (
-        f"可核实 {len(windows)} 个查询窗口，其中 {sum(w['business'] for w in windows)} 页有可核时的换汇业务记录。"
-        f"有 {contacts} 个事件时间与页内业务记录首末时段相交，另有 {query} 个整秒只落在查询窗口内。"
-        if windows
-        else "没有可核实的同名日志查询窗口。"
-    )
+    evidence = "没有可核实的同名日志查询窗口。"
+    if windows:
+        business = sum(w["business"] for w in windows)
+        counts = [
+            (sum(r["coverage"] in states for r in observations), message)
+            for states, message in [
+                ({"page_span", "partial_span"}, "与页内业务记录首末时段相交"),
+                ({"query_only"}, "只落在查询窗口内"),
+                ({"partial_query"}, "仅部分落入查询窗口"),
+                ({"outside"}, "在全部查询窗口之外"),
+            ]
+        ]
+        summary = "，".join(f"{n} 个事件整秒{message}" for n, message in counts if n)
+        evidence = f"可核实 {len(windows)} 个查询窗口，其中 {business} 页有可核时的换汇业务记录。{summary}。"
     qualifier = {
         "count_clock": "探针类型、累计数与最近发生时分秒均相符。原文未指明日期和时区，按表中打印值核对。",
         "kind": "只按引用的探针类型筛选，缺少具体发生时刻。",
         "address": "引用没有指定探针类型和时刻，证据为同目标的候选行。",
     }[note["matched_by"]]
     return (
-        f"请对照 {note['basis']} 复核 {note['field']}。{locations}的目标名、地址和端口与引用相符。"
-        f"{qualifier}若探针实现与 Kubernetes v1.33 一致，建立连接时在 gRPC 就绪前超时，尚未发出健康检查 RPC。底层连接可能已接通。"
+        f"请对照 {note['basis']} 复核 {note['field']}。{locations}。目标名、地址和端口与引用相符。"
+        f"{qualifier}若探针实现与 Kubernetes v1.33 一致，探针在等待建立连接时超时，gRPC 尚未就绪，也未发出健康检查 RPC。底层连接可能已接通。"
         + evidence
         + "表中缺少对象 UID，时钟未校准。事件行数不能代表独立故障次数，不能据此确认丢包或某次业务调用的等待位置。"
         "请分别核对连接阶段的证据和进程内处理时间，保留其他解释。"

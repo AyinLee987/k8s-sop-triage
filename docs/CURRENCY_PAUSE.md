@@ -219,3 +219,9 @@ python -B -m pytest tests/test_currency_probe.py tests/test_currency_timing.py
 python -B -m experiments.business.probe_phases --source C:/path/to/microservices-demo
 python -B -m pytest tests/test_probe_phases.py
 ~~~
+
+## 如何在提交前复核探针引用
+
+`python -B -I -S scripts/decision_previews.py --learn --evidence` 会在清单末尾列出探针引用。对单次输入用 `--stdin --evidence --json` 查看 `probe_checks`。宿主主动开启 `PreviewObserver(..., evidence=True)` 后，在答复正常停止时读取 `probe_check`。下一次选择会清空提示。工具消息、未开启及缺证场景均不显示这项检查。
+
+在原 451 次工具选择与 24 次答复中，仅 FL07-r2 第 29 轮出现。对照 `root_causes.0.evidence.6` 和 `root_causes.0.mechanism`，第 40 次调用的第 40 份回包第 1、2 行分别是就绪和存活探针。该调查已有另一种预览，七份预览总数不变。新检查只返回位置、固定类别与计数，未把原文、地址、时刻或 Pod 名加入输出。没有调用模型修改草稿。

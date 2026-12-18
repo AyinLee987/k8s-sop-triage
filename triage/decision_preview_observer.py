@@ -27,6 +27,7 @@ class PreviewObserver(decision_observer.DecisionObserver):
         self.interval_check = None
         self.catalog_check = None
         self.checkout_check = None
+        self.probe_check = None
         self.alert = None
         self.wording_hint_only = False
 
@@ -62,6 +63,7 @@ class PreviewObserver(decision_observer.DecisionObserver):
                 self.interval_check = facts.get("interval_check")
                 self.catalog_check = facts.get("catalog_check")
                 self.checkout_check = facts.get("checkout_check")
+                self.probe_check = facts.get("probe_check")
                 symptom = note.get("symptom_check")
                 self.wording_hint_only = bool(symptom and self.alert is None)
                 if symptom and (self._evidence or self.wording_hint_only):
