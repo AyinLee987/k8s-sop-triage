@@ -131,6 +131,36 @@ def _check_target_sources(raw, messages, indices, order, notices):
         _require(verified > 0)
 
 
+def _check_repeats(raw, messages, indices, order, notices):
+    """A duplicate in the prefix is not proof that the repeat guard actually ran."""
+    selected = {
+        n: row for n, row in notices.items()
+        if (row["category"], row["reason"]) in (("log_repeat", "same_parameters"), ("log_retry", "unchanged"))
+    }
+    refused = set()
+    if not selected:
+        return refused
+    requests, replies = holmes_io.completed_tools(messages)
+    for n, row in selected.items():
+        (prior,) = row["prior"]
+        _require(type(prior) is int and 0 < prior < n and order[prior - 1][1] < order[n - 1][1])
+        old, new = order[prior - 1][0], order[n - 1][0]
+        params = holmes_io.parse_object(requests[new]["function"]["arguments"])
+        for cid in (old, new):
+            call = raw["tool_calls"][indices[cid] - 1]
+            request, reply = requests[cid], replies[cid]
+            _require(query_arguments.receipt_consistent(call, request, reply))
+            _require(request["function"]["name"] == log_retry.TOOL)
+            _require(holmes_io._same_json(holmes_io.parse_object(request["function"]["arguments"]), params))
+            _require(holmes_io._same_json(call["result"].get("params"), params))
+        _require(raw["tool_calls"][indices[old] - 1]["result"]["status"] in ("success", "no_data"))
+        _check_originals(raw, messages, indices, order, [prior])
+        if raw["tool_calls"][indices[new] - 1]["result"]["status"] == "error":
+            _require(log_retry_review.refusal_matches(raw, params, indices[new], indices[old], replies[new]))
+            refused.add(n)
+    return refused
+
+
 def _outcomes(raw, messages, indices, order, notices):
     selected = {n: row for n, row in notices.items() if row["category"] == "query_static"}
     if not selected:
@@ -170,7 +200,8 @@ def audit(raw, *, static_checks=False):
         _require(hint["call"] == indices[token] and hint["turn"] == turn and hint["visible_from"] == turn + 1)
         after[n] = hint
     _check_target_sources(raw, messages, indices, order, before)
-    _check_originals(raw, messages, indices, order, before.keys() - after.keys())
+    verified = _check_repeats(raw, messages, indices, order, before)
+    _check_originals(raw, messages, indices, order, before.keys() - after.keys() - verified)
     assessment = _outcomes(raw, messages, indices, order, before)
     rows = []
     for n in sorted(before.keys() | after.keys()):

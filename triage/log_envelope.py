@@ -105,6 +105,47 @@ def warning(params, number, messages, issued):
     return ("nested_repeat", prior) if prior or sibling else None
 
 
+def _key(params):
+    if _complete(params) and log_stages._scope(params):
+        return tuple(params[k] for k in sorted(_FIELDS))
+    return None
+
+
+def earlier_identical(messages, issued):
+    """Index only already returned, fully echoed queries. The result need not be an empty page."""
+    pending = {}
+    for req in messages[-1]["tool_calls"]:
+        fn = req["function"]
+        if fn["name"] == _TOOL and (key := _key(query_review._object(fn["arguments"]))):
+            pending.setdefault(key, []).append(issued[req["id"]])
+    if not pending:
+        return {}
+    earlier, matches = {}, {}
+    for message in messages[:-1]:
+        for req in message.get("tool_calls") or ():
+            fn = req["function"]
+            if fn["name"] == _TOOL:
+                params = query_review._object(fn["arguments"])
+                key = _key(params)
+                if key in pending:
+                    earlier[req["id"]] = (key, params)
+        if message["role"] != "tool" or message.get("name") != _TOOL:
+            continue
+        cid = message["tool_call_id"]
+        if cid not in earlier or not any(
+            tool_evidence.status_ok(message, state) for state in ("no_data", "success")
+        ):
+            continue
+        key, params = earlier[cid]
+        issue, body = tool_evidence.unpack(
+            message.get("content"), params, cid, _TOOL, require_echo=True
+        )
+        if issue is None and body:
+            for number in pending[key]:
+                matches[number] = max(matches.get(number, 0), issued[cid])
+    return matches
+
+
 def bound_copy(call, request, reply):
     """Separate audit of an exact duplicate. Never treat the original wire echo as identical."""
     try:

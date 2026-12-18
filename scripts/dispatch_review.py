@@ -18,6 +18,7 @@ _LIMIT = 64 * 1024 * 1024
 _TOPICS = {
     "log_filter": "日志筛选",
     "log_retry": "空页重试",
+    "log_repeat": "同参数重查",
     "log_time": "日志时间窗",
     "log_target": "日志目标 Pod",
     "log_envelope": "日志参数嵌套",

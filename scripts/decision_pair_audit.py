@@ -55,6 +55,7 @@ def _check(pairs, rows):
                     "table_columns",
                     "arguments",
                     "log_retry",
+                    "log_repeat",
                     "log_filter",
                     "log_time",
                     "log_target",

@@ -52,8 +52,11 @@ def _refused(raw, params, step, message):
     """Verify a specific guard error after freezing the prefix, never as a successful page."""
     if step["changes"]:
         return False
-    call = step["call"]
-    prior = step["prior"][0]
+    return refusal_matches(raw, params[step["call"]], step["call"], step["prior"][0], message)
+
+
+def refusal_matches(raw, params, call, prior, message):
+    """Check both stored parameter sets as well as the specific guard text and error."""
     tool = raw["tool_calls"][call - 1]
     saved = tool["result"]
     before = raw["tool_calls"][prior - 1]["result"]
@@ -62,7 +65,7 @@ def _refused(raw, params, step, message):
     if not all(tool_evidence.agrees_with_error(e, log_retry.REPEAT_TEXT) for e in (message, tool, saved)):
         return False
     issue, body = tool_evidence.unpack(
-        message.get("content"), params[call], tool["tool_call_id"], log_retry.TOOL, require_echo=True
+        message.get("content"), params, tool["tool_call_id"], log_retry.TOOL, require_echo=True
     )
     return (
         not issue
@@ -70,8 +73,8 @@ def _refused(raw, params, step, message):
         and saved.get("status") == "error"
         and saved.get("error") == log_retry.REPEAT_TEXT
         and saved.get("data") in (None, "")
-        and holmes_io._same_json(saved.get("params"), params[call])
-        and holmes_io._same_json(before.get("params"), params[call])
+        and holmes_io._same_json(saved.get("params"), params)
+        and holmes_io._same_json(before.get("params"), params)
     )
 
 

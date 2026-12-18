@@ -76,7 +76,10 @@ def _matches(issue, request, notice):
             "pod_delete_event",
         )
     if issue == "repeat_refused":
-        return category == "log_retry" and reason == "unchanged"
+        return (category, reason) in (
+            ("log_retry", "unchanged"),
+            ("log_repeat", "same_parameters"),
+        )
     return False
 
 
@@ -91,6 +94,9 @@ def _trace(messages, calls):
         len(order) == len(calls) == len(indices) and indices.keys() == requests.keys()
     )
     dispatch_comparison._check_target_sources(
+        {"tool_calls": calls}, messages, indices, order, extras
+    )
+    dispatch_comparison._check_repeats(
         {"tool_calls": calls}, messages, indices, order, extras
     )
     for n, (cid, turn, _) in enumerate(order, 1):

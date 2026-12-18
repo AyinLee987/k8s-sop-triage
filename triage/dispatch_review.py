@@ -215,9 +215,9 @@ def _assess(messages, turn, issued, batch, static_checks, address_states=False):
     offset = len(issued) - len(batch)
     existing = {n.summary["issued"]: n for n in context}
     _require(len(existing) == len(context))
-    targets = log_target.previous(messages, issued) if any(
-        req["function"]["name"] == log_retry.TOOL for req in batch
-    ) else {}
+    has_logs = any(req["function"]["name"] == log_retry.TOOL for req in batch)
+    targets = log_target.previous(messages, issued) if has_logs else {}
+    repeats = log_envelope.earlier_identical(messages, issued) if has_logs else {}
     for number, request in enumerate(batch, offset + 1):
         fn = request["function"]
         if fn["name"] == log_retry.TOOL:
@@ -249,6 +249,12 @@ def _assess(messages, turn, issued, batch, static_checks, address_states=False):
                 advice = detail + (previous.summary["advice"] if previous else "")
                 controls = [*prior, *(previous.summary["prior"] if previous else [])]
                 existing[number] = _notice(number, offset, "log_target", reason, controls, advice)
+            if number not in existing and number in repeats:
+                advice = (
+                    "相同的七个日志参数已有回包。即使使用相对时间窗，重复保护仍可能拒绝原样请求。"
+                    "请先核对上次回包和本次需要的时段。"
+                )
+                existing[number] = _notice(number, offset, "log_repeat", "same_parameters", [repeats[number]], advice)
             continue
         reason = query_preflight.risk(request, number, turn)
         if not reason:
