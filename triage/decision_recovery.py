@@ -2,22 +2,30 @@
 
 from __future__ import annotations
 
+import re
+
 from triage import (
     endpoint_progress,
     endpoint_retry,
     holmes_io,
+    log_arguments,
+    log_funnel,
+    log_preview,
+    log_selection,
     query_review,
     tool_coach,
     tool_retry_context,
+    turn_replay,
 )
 
 
-def _keep(recovered, origin, page, fields, missing):
+def _keep(recovered, origin, page, fields, missing, facts):
     """Keep the earliest best single page. Only identical field sets can share a tie."""
     if page["turn"] < origin["visible_from"]:
         return
     source = origin["issued"]
     visible = page["visible_from"]
+    witness = {"issued": page["issued"], **facts}
     old = recovered.get(source)
     if old:
         rank = (len(missing), visible)
@@ -25,17 +33,19 @@ def _keep(recovered, origin, page, fields, missing):
         if rank >= previous:
             if rank == previous and fields == old["fields"] and missing == old["missing"]:
                 old["issued"].append(page["issued"])
+                old["pages"].append(witness)
             return
     recovered[source] = {
         "state": "partial" if missing else "full",
         "issued": [page["issued"]],
+        "pages": [witness],
         "visible_from": visible,
         "fields": list(fields),
         "missing": list(missing),
     }
 
 
-def _endpoints(messages, arrivals, recovered):
+def _endpoints(messages, arrivals):
     updates = {
         pos["visible_from"] for pos, req, _ in arrivals if req["function"]["name"] == endpoint_retry._TOOL
     }
@@ -49,10 +59,44 @@ def _endpoints(messages, arrivals, recovered):
                 if page["issued"] not in group["new_pages"]:
                     continue
                 for origin in group["errors"]:
-                    _keep(recovered, origin, page, page["fields"], page["missing"])
+                    yield origin, page, page["fields"], page["missing"], {"ready_label": page["ready_label"]}
 
 
-def _logs(arrivals, recovered):
+def _literal(value):
+    # _scope permits only short, nonempty literal alternatives. Escape separately
+    # to preserve that contract even if the request parser later expands.
+    if value:
+        return re.compile("|".join(re.escape(word) for word in value.split("|")), re.IGNORECASE)
+    return None
+
+
+def _log_page(params, reply):
+    """Confirm each visible content row. The formatter strips the Kubernetes timestamp."""
+    name = "fetch_pod_logs"
+    if (
+        reply.get("name") != name
+        or reply.get("status", "success") != "success"
+        or not log_arguments._scope(params)
+    ):
+        return None
+    state, text = turn_replay.visible_body(params, reply, name)
+    if state != "verified" or not (totals := log_funnel.visible_totals(params, text)):
+        return None
+    body, _ = log_preview.split_output(text.replace("\r\n", "\n").lstrip("\n"))
+    include, exclude = _literal(params["filter"]), _literal(params["exclude_filter"])
+    for row in body.splitlines():
+        content = log_selection._content(row, totals["multiple_containers"], params["pod_name"])
+        if (
+            not content
+            or not content.strip()
+            or (include and not include.search(content))
+            or (exclude and exclude.search(content))
+        ):
+            return None
+    return {k: totals[k] for k in ("shown", "available", "multiple_containers")}
+
+
+def _logs(arrivals):
     origins = []
     for pos, request, reply in arrivals:
         fn = request["function"]
@@ -67,9 +111,9 @@ def _logs(arrivals, recovered):
                 continue
             params = query_review._object(fn.get("arguments"))
             matches = [origin for origin, fixed in origins if holmes_io._same_json(params, fixed)]
-            if matches and tool_retry_context._response(request, reply, fn["name"], params) == "nonempty":
+            if matches and (facts := _log_page(params, reply)):
                 for origin in matches:
-                    _keep(recovered, origin, pos, ["logs"], [])
+                    yield origin, pos, ["logs"], [], facts
         except tool_coach._INVALID:
             continue
 
@@ -89,6 +133,7 @@ def collect(messages):
     except tool_coach._INVALID:
         return {}
     recovered = {}
-    _endpoints(messages, arrivals, recovered)
-    _logs(arrivals, recovered)
+    for pages in (_endpoints(messages, arrivals), _logs(arrivals)):
+        for candidate in pages:
+            _keep(recovered, *candidate)
     return recovered

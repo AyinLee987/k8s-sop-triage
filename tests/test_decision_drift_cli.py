@@ -80,3 +80,24 @@ def test_count_actions_separately_from_investigations(monkeypatch):
     left, right = text.split("## two")
     assert left.count("**首次**") == 2 and right.count("**首次**") == 1
     assert "无法按 JSON 解析" in right and "补回" in right
+    assert "显示 1/1 行" in right and "仅核实可见行" in right
+
+
+def test_limit_and_alias_notes_belong_to_their_specific_pages():
+    logs = cli._observed(
+        {
+            "state": "full",
+            "pages": [
+                {"issued": 3, "shown": 40, "available": 42, "multiple_containers": False},
+                {"issued": 5, "shown": 40, "available": 61, "multiple_containers": True},
+            ],
+        }
+    )
+    assert "#3 显示 40/42 行" in logs and "#5 多容器合计显示 40/61 行" in logs
+    endpoints = cli._observed(
+        {
+            "state": "partial",
+            "pages": [{"issued": 3, "ready_label": False}, {"issued": 5, "ready_label": True}],
+        }
+    )
+    assert "仅补回部分字段" in endpoints and "#3" not in endpoints and "#5 的 ready 别名" in endpoints

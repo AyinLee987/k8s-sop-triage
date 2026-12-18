@@ -23,16 +23,21 @@ from triage import (
 )
 
 
-def _consistent(body, multiple, pod):
+def _content(row, multiple, pod):
     """Holmes filters log.content before adding at most one container label."""
     if not multiple:
-        return "null" not in body.lower()
+        return row
+    label, sep, content = row.partition(": ")
+    name = label.removeprefix(pod + "/")
+    if not sep or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", name):
+        return None
+    return content
+
+
+def _consistent(body, multiple, pod):
     for row in body.splitlines():
-        label, sep, content = row.partition(": ")
-        name = label.removeprefix(pod + "/")
-        if not sep or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", name):
-            return False
-        if "null" in content.lower():
+        content = _content(row, multiple, pod)
+        if content is None or "null" in content.lower():
             return False
     return True
 
@@ -70,8 +75,7 @@ def _notice(position, request, reply):
         return None
     order = "在时间筛选前" if params["start_time"] or params["end_time"] else ""
     advice = (
-        f"排除条件按文本 null 匹配，{order}移除了 {page['excluded']:,} 行。"
-        "它也会匹配结构化字段里的空值。"
+        f"排除条件按文本 null 匹配，{order}移除了 {page['excluded']:,} 行。它也会匹配结构化字段里的空值。"
     )
     if forced:
         advice += "包含条件命中的每一行都会被排除，换时间窗也无法保留匹配行。"
@@ -158,9 +162,7 @@ def _pending(prefix, plan):
     check = {
         pod: i
         for pod, (i, params) in targets.items()
-        if pod not in repeated
-        and i not in covered
-        and params["exclude_filter"] == "null"
+        if pod not in repeated and i not in covered and params["exclude_filter"] == "null"
     }
     if not check:
         return []

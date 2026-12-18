@@ -113,6 +113,21 @@ def _describe(e):
     return f"{step}。{why}{advice}"
 
 
+def _observed(proof):
+    logs = [page for page in proof["pages"] if "shown" in page]
+    if logs:
+        rows = []
+        for page in logs:
+            scope = "多容器合计" if page["multiple_containers"] else ""
+            rows.append(f"#{page['issued']} {scope}显示 {page['shown']}/{page['available']} 行")
+        return "补回了匹配的日志。" + "，".join(rows) + "。仅核实可见行。"
+    fields = "补回了所查字段" if proof["state"] == "full" else "仅补回部分字段"
+    aliases = [p["issued"] for p in proof["pages"] if p["ready_label"]]
+    if aliases:
+        fields += f"。{_calls(aliases)} 的 ready 别名不能证明端点已就绪"
+    return fields + "。"
+
+
 def render(result):
     n = result["summary"]
     lines = [
@@ -142,10 +157,9 @@ def render(result):
             lines.append("- **提交时另查**　" + decision_terminal.describe(row["terminal"]))
         for error in row["errors"]:
             if proof := error.get("followup"):
-                detail = "本次所查字段已补回" if proof["state"] == "full" else "仅补回部分字段"
                 lines.append(
                     f"- #{error['issued']} 的错误在第 {error['visible_from']} 轮可见。"
-                    f"第 {proof['visible_from']} 轮核实 {_calls(proof['issued'])} {detail}。"
+                    f"第 {proof['visible_from']} 轮从 {_calls(proof['issued'])} {_observed(proof)}"
                 )
             elif error in row["first_error"]:
                 lines.append(f"- 第 {error['visible_from']} 轮看到 #{error['issued']} 报错，补证状态未知。")

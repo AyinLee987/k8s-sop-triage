@@ -32,6 +32,7 @@ def test_two_failures_share_only_the_first_later_full_pages_even_with_reversed_r
     observed = {
         "state": "full",
         "issued": [4, 5],
+        "pages": [{"issued": n, "ready_label": True} for n in (4, 5)],
         "visible_from": 4,
         "fields": ["addresses"],
         "missing": [],
@@ -49,6 +50,7 @@ def test_different_partial_pages_stay_separate_until_one_page_proves_both_fields
         1: {
             "state": "partial",
             "issued": [2],
+            "pages": [{"issued": 2, "ready_label": False}],
             "visible_from": 3,
             "fields": ["port_number"],
             "missing": ["protocol"],
@@ -58,6 +60,7 @@ def test_different_partial_pages_stay_separate_until_one_page_proves_both_fields
         1: {
             "state": "full",
             "issued": [4],
+            "pages": [{"issued": 4, "ready_label": False}],
             "visible_from": 4,
             "fields": ["port_number", "protocol"],
             "missing": [],
@@ -73,6 +76,10 @@ def test_other_selection_empty_or_unverified_endpoint_rows_give_no_evidence():
     assert _collect(messages) == {}
 
 
+def _log_pages(*numbers, multi=False):
+    return [{"issued": n, "shown": 1, "available": 1, "multiple_containers": multi} for n in numbers]
+
+
 def test_log_recovery_requires_exact_arguments_and_keeps_first_visible_ties_in_issue_order():
     error, failure, changed, other, a, first, b, second, later, last, final = example(
         {"limit": 60}, {}, {}, {}
@@ -82,7 +89,14 @@ def test_log_recovery_requires_exact_arguments_and_keeps_first_visible_ties_in_i
     messages = [error, failure, changed, other, a, second, first, later, last, final]
     assert _collect(messages[:5]) == {}
     assert _collect(messages) == {
-        1: {"state": "full", "issued": [3, 4], "visible_from": 4, "fields": ["logs"], "missing": []}
+        1: {
+            "state": "full",
+            "issued": [3, 4],
+            "pages": _log_pages(3, 4),
+            "visible_from": 4,
+            "fields": ["logs"],
+            "missing": [],
+        }
     }
 
 
@@ -109,7 +123,14 @@ def test_later_issued_log_page_can_be_the_first_visible_recovery():
     req, failure, a, late, b, early, final = example({}, {})["messages"]
     pause = {"role": "assistant", "content": SECRET}
     assert _collect([req, failure, a, b, early, pause, late, final]) == {
-        1: {"state": "full", "issued": [3], "visible_from": 4, "fields": ["logs"], "missing": []}
+        1: {
+            "state": "full",
+            "issued": [3],
+            "pages": _log_pages(3),
+            "visible_from": 4,
+            "fields": ["logs"],
+            "missing": [],
+        }
     }
 
 
@@ -136,3 +157,84 @@ def test_log_recovery_rejects_missing_values_changed_scope_and_unverified_pages(
     elif damage == "status":
         reply["status"] = "no_data"
     assert _collect(messages) == {}
+
+
+def _rewrite(rows, replacement, *, multi=False):
+    row = f"private-row-marker {SECRET} other text"
+    text = rows[3]["content"]
+    assert text.count(row) == 1
+    text = text.replace(row, replacement)
+    if multi:
+        marker = "Total logs found before filtering:"
+        text = text.replace(marker, "- Container(s): Multiple containers\n" + marker)
+    rows[3]["content"] = text
+
+
+@pytest.mark.parametrize("value", ["unrelated", "other", "other: text", "  "])
+def test_valid_echo_filter_and_footer_cannot_supply_the_missing_log_text(value):
+    rows = example()["messages"]
+    _rewrite(rows, value)
+    assert _collect(rows) == {}
+
+
+@pytest.mark.parametrize("value", ["OTHER TEXT", SECRET.upper(), "2025-05-01T00:00:00Z other text"])
+def test_one_matching_branch_suffices_and_an_application_clock_cannot_change_the_window(value):
+    rows = example()["messages"]
+    _rewrite(rows, value)
+    assert _collect(rows)[1]["pages"] == _log_pages(2)
+
+
+@pytest.mark.parametrize(
+    "prefix,ok",
+    [
+        ("", False),
+        ("app: ", True),
+        (FIXED["pod_name"] + "/side-car: ", True),
+        ("unrelated/app: ", False),
+        ("bad label: ", False),
+        ("N/A: ", False),
+    ],
+)
+def test_aggregate_requires_a_recognized_container_on_every_line(prefix, ok):
+    rows = example()["messages"]
+    _rewrite(rows, prefix + "OTHER TEXT", multi=True)
+    if ok:
+        assert _collect(rows)[1]["pages"] == _log_pages(2, multi=True)
+    else:
+        assert _collect(rows) == {}
+
+
+def test_a_container_name_cannot_supply_the_only_matching_branch():
+    rows = example()["messages"]
+    _rewrite(rows, SECRET + ": unrelated", multi=True)
+    assert _collect(rows) == {}
+
+
+@pytest.mark.parametrize("second,ok", [("OTHER TEXT", True), ("absent", False), ("other text skip", False)])
+def test_second_row_must_also_match_and_survive_exclusion(second, ok):
+    params = {**FIXED, "exclude_filter": "SKIP|omit"}
+    rows = example(params, first=broken(params))["messages"]
+    _rewrite(rows, "skip: other text\napp: " + second, multi=True)
+    rows[3]["content"] = (
+        rows[3]["content"]
+        .replace("filtering: 1", "filtering: 2")
+        .replace("Matched: 1", "Matched: 2")
+        .replace(
+            "Display: Showing all 1 logs",
+            "  2. Exclude filter: 'SKIP|omit'\n     → Excluded: 0 logs\n     → Remaining: 2 logs\nDisplay: Showing all 2 logs",
+        )
+    )
+    assert bool(_collect(rows)) == ok
+
+
+def test_malformed_first_page_cannot_hide_a_later_matching_page():
+    rows = example({}, {})["messages"]
+    _rewrite(rows, "irrelevant")
+    assert _collect(rows)[1]["pages"] == _log_pages(3)
+
+
+def test_text_outside_the_literal_grammar_is_never_treated_as_a_match():
+    params = {**FIXED, "filter": "(ab+)+$"}
+    rows = example(params, first=broken(params))["messages"]
+    _rewrite(rows, "abbb")
+    assert _collect(rows) == {}

@@ -86,6 +86,7 @@ def test_a_corrected_log_request_is_not_a_reason_to_interrupt():
     assert error["issued"] == 1
     assert error["followup"] == {
         "issued": [2],
+        "pages": [{"issued": 2, "shown": 1, "available": 1, "multiple_containers": False}],
         "visible_from": 3,
         "state": "full",
         "fields": ["logs"],
