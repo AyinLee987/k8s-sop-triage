@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from triage import (
@@ -263,6 +264,21 @@ class ReadOnlyTools:
         self.max_chars = max_chars
         self._cache: dict[str, dict] = {}
         self._lock = threading.Lock()
+        self._route_review = None
+
+    @contextmanager
+    def watch_api_route(self, review):
+        """Limit raw evidence checks to one fresh investigation, including parallel reads."""
+        with self._lock:
+            active = self._route_review is None and not self._cache
+            if active:
+                self._route_review = review
+        try:
+            yield review if active else None
+        finally:
+            if active:
+                with self._lock:
+                    self._route_review = None
 
     # Public tools ------------------------------------------------------------
     def overview(self, namespace: str | None = None) -> dict:
@@ -381,6 +397,8 @@ class ReadOnlyTools:
                 out["pods"].append(summarize_pod(item))
             elif kind == "Service":
                 out["services"].append(summarize_service(item))
+        if self._route_review is not None:
+            self._route_review.overview(data, ns)
         changes = redis_source.differences(data["items"], ns)
         if changes:
             # Do not evict a single original field or trigger short mode for optional hints.
@@ -430,6 +448,8 @@ class ReadOnlyTools:
             out["endpoints_error"] = {"error": "bad_output", "message": "Cannot verify EndpointSlice reply"}
         else:
             out["ready_endpoints"] = ready
+            if name == "api" and self._route_review is not None:
+                self._route_review.service(svc, slices, ns)
         return out
 
 

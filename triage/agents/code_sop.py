@@ -19,6 +19,7 @@ from triage.agents import (
     probe_check,
     redis_auth_review,
     redis_peer,
+    service_route,
     sop_steps,
     startup_recovery,
     worker_entry,
@@ -28,6 +29,7 @@ from triage.agents import (
 from triage.agents.base import Agent, AgentResult, short
 from triage.agents.text_sop import initial_messages, run_tool_loop
 from triage.schema import Diagnosis
+from triage.tools import ReadOnlyTools
 
 JUDGE_SYSTEM = """你是 Kubernetes 排查助手。程序已经按 SOP 执行了确定的步骤并收集了证据。
 你的任务只是根据证据做判断，不能调用工具。只输出一个 JSON 对象，不要输出其他文字。
@@ -51,7 +53,8 @@ class CodeSopAgent(Agent):
     uses_llm = True
 
     def __init__(self, llm=None, sop_extra: str | None = None, free_tool_calls: int = 8, free_model_calls: int = 6,
-                 *, recover_startup: bool = False, review_redis_auth: bool = False, read_redis_peer: bool = False):
+                 *, recover_startup: bool = False, review_redis_auth: bool = False, read_redis_peer: bool = False,
+                 recover_api_service: bool = False):
         super().__init__(llm, sop_extra)
         self.free_tool_calls = free_tool_calls
         self.free_model_calls = free_model_calls
@@ -62,6 +65,9 @@ class CodeSopAgent(Agent):
             raise TypeError("review_redis_auth must be a boolean")
         if type(read_redis_peer) is not bool:
             raise TypeError("read_redis_peer must be a boolean")
+        if type(recover_api_service) is not bool:
+            raise TypeError("recover_api_service must be a boolean")
+        self.recover_api_service = recover_api_service
         self.read_redis_peer = read_redis_peer
         self.review_redis_auth = review_redis_auth or read_redis_peer
 
@@ -73,9 +79,17 @@ class CodeSopAgent(Agent):
             description["review_redis_auth"] = True
         if self.read_redis_peer:
             description["read_redis_peer"] = True
+        if self.recover_api_service:
+            description["recover_api_service"] = True
         return description
 
     def _diagnose(self, symptom: str, namespace: str, tools) -> AgentResult:
+        if self.recover_api_service and type(tools) is ReadOnlyTools:
+            with tools.watch_api_route(service_route.Review(namespace)) as review:
+                return self._steps(symptom, namespace, tools, review)
+        return self._steps(symptom, namespace, tools, None)
+
+    def _steps(self, symptom: str, namespace: str, tools, review) -> AgentResult:
         trace = tools.trace
         overview = tools.overview()  # SOP step 1
         if overview.get("error") == "forbidden":
@@ -215,7 +229,15 @@ class CodeSopAgent(Agent):
                            "模板不能直接证明正在运行的进程。\n" + instruction)
         elif entry["state"] == "unknown":
             instruction = "worker 入口无法核实，请勿断言命令错误或无故障。\n" + instruction
-        decision = self._judge_json(symptom, namespace, summary, instruction, tools, label="J3_decide")
+        candidate = review.candidate(overview, baseline, gaps, summary) if review else None
+        if candidate:
+            raw = self._judge_text(symptom, namespace, summary, instruction, tools, label="J3_decide")
+            if service_route.direct_clear(raw):
+                trace.add(type="sop_step", name="recover_api_selector", reason="false_clear")
+                return AgentResult(candidate, notes=["recover_api_selector"])
+            decision = self._parse_judgment(raw)
+        else:
+            decision = self._judge_json(symptom, namespace, summary, instruction, tools, label="J3_decide")
         if "status" in decision and "decision" not in decision:
             diagnosis = Diagnosis.from_any(decision)
             if diagnosis.status == "root_cause_found" and diagnosis.cause_category == "wrong_command":
