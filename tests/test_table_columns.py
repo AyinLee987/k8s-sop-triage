@@ -116,9 +116,10 @@ def test_only_explicit_affected_columns_are_repaired_without_changing_scope_or_a
     row = plan.summary
     assert (row["call"], row["turn"], row["visible_from"]) == (1, 1, 2)
     assert row["issue"] == issue and row["columns"] == positions
-    assert row["action"] == ("preview" if repaired else "manual")
+    offer = issue == "service_columns"
+    assert row["action"] == ("preview" if offer else "manual")
     assert sorted(row["later"], key=lambda r: r["call"]) == expected
-    if repaired:
+    if offer:
         assert plan.params == failed["result"]["params"] | {"columns": repaired}
     else:
         assert plan.params is None

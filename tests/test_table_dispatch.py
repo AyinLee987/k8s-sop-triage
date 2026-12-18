@@ -66,7 +66,7 @@ def test_preserve_aliases_order_and_selectors_or_defer_to_the_operator(
     pending = _table(kind, reduced, **options)
     messages = _prefix([source], [pending])
     (proposal,) = _plan(messages)
-    can_preview = bool(repaired and not pattern)
+    can_preview = issue == "service_columns" and not pattern
     expected = {
         "issued": 2,
         "turn": 2,

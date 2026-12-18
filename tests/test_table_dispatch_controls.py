@@ -15,8 +15,8 @@ from triage import table_dispatch
 
 _PRINTER = Path(__file__).resolve().parents[1] / "experiments/tableprinter/printer.json"
 _EXPECTED = {
-    "preview": 4,
-    "verify": 16,
+    "preview": 2,
+    "verify": 18,
     "already_fixed": 20,
     "filtered": {"gained": 2, "lost": 4, "switched": 4, "unchanged": 6},
 }

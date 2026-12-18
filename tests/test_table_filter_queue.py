@@ -51,7 +51,8 @@ def test_filter_notice_at_first_diagnostic_is_independent_of_later_queries(case,
     before = deepcopy(raw)
     replay = tool_coach_replay.review(raw, query_arguments=True)
     (original,) = replay["rows"]
-    assert original["action"] == "preview" and original["also_localized"] is True
+    assert original["action"] == ("manual" if case[3] == "service_label" else "preview")
+    assert original["also_localized"] is True
     entry = review_queue.freeze(raw)
     assert entry["group"] == "tools" and entry["priority"] and entry["tools"] == "verified"
     assert ("column_checks" in entry) == (later == "dropped")
@@ -68,15 +69,17 @@ def test_filter_notice_at_first_diagnostic_is_independent_of_later_queries(case,
 
 @pytest.mark.parametrize("case", _CASES[:2], ids=["service", "slice"])
 @pytest.mark.parametrize("scope", [{}, {"pattern": ""}, {"label": _SCOPE["label"]}, {"field": _SCOPE["field"]}])
-def test_only_row_text_filtering_changes_the_preview(case, scope):
+def test_selectors_preserve_supported_previews_without_reintroducing_label_edits(case, scope):
     raw = _raw([_failed(case, **scope)])
     (original,) = tool_coach_replay.review(raw, query_arguments=True)["rows"]
     (hint,) = review_queue.freeze(raw)["hints"]
     (row,) = tool_checklist.inspect(raw)["rows"]
-    assert hint["action"] == row["action"] == "preview"
+    label = case[3] == "service_label"
+    assert hint["action"] == row["action"] == ("manual" if label else "preview")
+    assert ("kubernetes_jq_query" in hint["advice"]) == label
     assert hint["confirmed"] and hint["advice"] == original["advice"]
     assert "text_filter" not in hint and "text_filter" not in row
-    assert row["edits"] == [case[3]]
+    assert row["edits"] == ([] if label else [case[3]])
 
 
 @pytest.mark.parametrize("case", _CASES[2:], ids=["both-images", "second-image"])
@@ -95,11 +98,11 @@ def test_parallel_columns_bind_filter_to_issued_request_even_with_reversed_archi
     assert [(h["issued"], h["call"], h["action"]) for h in entry["hints"]] == [
         (1, 3, "verify"),
         (2, 2, "preview"),
-        (3, 1, "preview"),
+        (3, 1, "manual"),
     ]
     assert [h["call"] for h in entry["hints"] if h.get("text_filter")] == [3]
     view = tool_checklist.inspect(raw)
-    assert view["first_preview"] == [1, 2]
+    assert view["first_preview"] == [2]
     assert [r["call"] for r in view["rows"] if r.get("text_filter")] == [3]
 
 
@@ -141,7 +144,7 @@ def test_combined_review_warns_in_both_local_notes_and_preserves_anonymous_mater
     assert row["call"] == hint["call"] == 1 and hint["confirmed"] is True
     assert row["action"] == hint["action"] == "verify" and row["text_filter"] is hint["text_filter"] is True
     assert row["edits"] == checks["first_preview"] == []
-    assert row["column_review"]["action"] == "preview"
+    assert row["column_review"]["action"] == ("manual" if case[3] == "service_label" else "preview")
     _private(json.dumps([entry, checks], ensure_ascii=False))
     for path in ("queue.md", "tool_checks.md", f"{fixed.hex}/review.md"):
         text = (local / path).read_text(encoding="utf8")

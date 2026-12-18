@@ -172,6 +172,7 @@ def _assess(current, previous):
         for item in previous
     ):
         return None
+    draft = table_columns.preview(issue, draft)
     filtered = table_columns.needs_filter_check(current.params)
     if filtered:
         # Text filters match the rendered row. Restoring columns can change the matching set.

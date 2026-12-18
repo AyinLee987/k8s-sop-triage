@@ -8,7 +8,15 @@ from test_cart_stream import _ARGS
 from test_decision_log_time import _time
 from test_decision_observer import _choose, _inspect, _tools
 from test_decision_preview_observer import _model
-from test_table_columns import _APP, _PORT, _SERVICE_ERROR, _table
+from test_table_columns import (
+    _APP,
+    _LABEL,
+    _LABEL_ERROR,
+    _NAME,
+    _PORT,
+    _SERVICE_ERROR,
+    _table,
+)
 from test_tool_localization_query import _raw
 
 from scripts import decision_drift as cli
@@ -28,6 +36,16 @@ def _run(monkeypatch, *batches):
     full = cli.collect(Namespace(stdin=False, verify=True))
     assert h == before
     return h, full, full["records"][0]
+
+
+def test_only_the_label_case_calls_for_checking_tool_choice(monkeypatch):
+    label = _table("endpointslices", f"{_NAME},{_LABEL}", error=_LABEL_ERROR)
+    _, full, row = _run(monkeypatch, [label, _bad()])
+    assert [a["issued"] for a in row["first_action"]] == [1, 2]
+    text = cli.render(full)
+    assert text.count("kubernetes_jq_query") == 1
+    assert "第 2 列把双引号" in text and "原查询范围和整行筛选" in text
+    assert "核对路径写法，保留所需列" in text and "转义" not in text
 
 
 def test_columns_are_checked_on_the_draft_not_the_following_reply(monkeypatch):

@@ -147,7 +147,9 @@ def _evaluate(group):
     original, _dropped, repaired = group
     base = _history(original)
     plans = table_columns.proposals(base)
-    _require(len(plans) == 1 and plans[0].params == _params(repaired[0]))
+    service = original[0]["kind"] == "services"
+    _require(len(plans) == 1 and plans[0].params == (_params(repaired[0]) if service else None))
+    _require(plans[0].summary["action"] == ("preview" if service else "manual"))
     _require(plans[0].summary["later"] == [])
     results = {}
     for item, reply in group:
@@ -158,7 +160,7 @@ def _evaluate(group):
             row = view["rows"][0]
             expected = {"call": 2, "turn": 2, "visible_from": 3, "relation": mode, "count": 2}
             _require(row["column_review"]["later"] == [expected])
-            _require(row["action"] == ("verify" if mode == "repaired" else "preview"))
+            _require(row["action"] == ("verify" if mode == "repaired" else ("preview" if service else "manual")))
         results[mode] = {"rows": reply["count"], "target_complete": _target(item["kind"], reply)}
     return results
 
@@ -186,6 +188,7 @@ def _before(original, error, dropped, repaired, pattern):
     plans = decide(dropped)
     _require(len(plans) == 1 and not decide(repaired))
     plan = plans[0]
+    preview = original["kind"] == "services" and not pattern
     expected = {
         "issued": 2,
         "prior_issued": 1,
@@ -193,11 +196,11 @@ def _before(original, error, dropped, repaired, pattern):
         "turn": 2,
         "columns": [2, 3] if original["kind"] == "services" else [2],
         "issue": "service_columns" if original["kind"] == "services" else "service_label",
-        "action": "verify" if pattern else "preview",
+        "action": "preview" if preview else "verify",
         "text_filter": bool(pattern),
     }
     _require(holmes_io._same_json(plan.summary, expected))
-    _require(holmes_io._same_json(plan.params, None if pattern else _params(repaired)))
+    _require(holmes_io._same_json(plan.params, _params(repaired) if preview else None))
     return plan.summary["action"]
 
 
@@ -234,7 +237,7 @@ def _dispatch(folder, template, groups):
             action, effect = _filtered_pair(folder, template, items, rule)
             actions[action] += 1
             effects[effect] += 1
-    _require(actions == {"preview": 4, "verify": 16})
+    _require(actions == {"preview": 2, "verify": 18})
     _require(effects == {"gained": 2, "lost": 4, "switched": 4, "unchanged": 6})
     return {**actions, "already_fixed": sum(actions.values()), "filtered": dict(effects)}
 

@@ -24,9 +24,14 @@ MODES = (MODE, ARGUMENT_MODE)
 USES_POD_LOGS = True
 _LOG = "fetch_pod_logs"
 _INVALID = (KeyError, TypeError, AttributeError, ValueError, RecursionError, IndexError, OverflowError)
+# Read-only compatibility with the exact v1/v2 annotation on old receipts.
+_OLD_LABEL = r"Keep the full service label key. Escape the dot in kubernetes\.io/service-name."
 _FIXED = {
     "service_columns": "Read Service ports via .spec.ports[*].port and app via .spec.selector.app. Keep both columns.",
-    "service_label": r"Keep the full service label key. Escape the dot in kubernetes\.io/service-name.",
+    "service_label": (
+        "The tabular tool does not support this label key. If needed and available, use kubernetes_jq_query "
+        "for kubernetes.io/service-name in the same scope. Recheck any row filter and match by slice name."
+    ),
     "container_index": "The second container is missing in at least one row. Check images by container name.",
     "columns": "Check the column paths and array sizes before using this table.",
     "selector": "Check label and field selectors separately. The string null is a literal.",
@@ -119,7 +124,7 @@ def marked(reply):
         return json.dumps(KEY) in tail.partition("\n")[0]
 
 
-def _restore(request, reply, mode):
+def _restore(request, reply, mode, *, allow_legacy=True):
     """Parse only the initial metadata, never a look-alike string in the body."""
     cid, name = request["id"], request["function"]["name"]
     _require(reply["tool_call_id"] == cid and reply["role"] == "tool" and KEY not in reply)
@@ -144,7 +149,8 @@ def _restore(request, reply, mode):
     base = {"tool_name": name, "tool_call_id": cid}
     _require(text[start:end] == json.dumps({KEY: note, **base}))
     clean = {**reply, "content": text[:start] + json.dumps(base) + text[end:]}
-    _require(hint(request, clean, mode=mode) == note)
+    expected = hint(request, clean, mode=mode)
+    _require(expected == note or (allow_legacy and expected == _FIXED["service_label"] and note == _OLD_LABEL))
     return clean, True
 
 
@@ -233,7 +239,9 @@ def _prepare(request, call, mode):
         if not note or not supports_hint(request, before, client, mode=mode):
             return None
         tagged = deepcopy(shadow.to_llm_message(extra_metadata={KEY: note}))
-        restored, changed = visible(request, tagged, mode=mode)
+        restored, changed = _restore(request, tagged, mode, allow_legacy=False)
+        if mode == ARGUMENT_MODE:
+            _require(_checked_pair(request, restored))
         _require(changed and holmes_io._same_json(before, restored))
         _require(holmes_io._same_json(client, shadow.to_client_dict()))
         _require(holmes_io._same_json(before, shadow.to_llm_message()))

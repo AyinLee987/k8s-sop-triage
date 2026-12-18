@@ -66,13 +66,16 @@ def test_verify_a_filtered_or_observed_projection_without_losing_its_original_re
     view, note = _review(_raw(*turns))
     (row,) = view["rows"]
     check = row["column_review"]
-    assert check["columns"] == positions and check["issue"] == issue and check["action"] == "preview"
-    assert row["edits"] == ([] if pattern else [issue]) and view["reply_links"] == []
+    label = issue == "service_label"
+    assert check["columns"] == positions and check["issue"] == issue
+    assert check["action"] == ("manual" if label else "preview")
+    assert row["edits"] == ([] if pattern or label else [issue]) and view["reply_links"] == []
+    assert ("kubernetes_jq_query" in note) == label
     assert row.get("text_filter", False) is bool(pattern)
     assert ("文本筛选" in note) == bool(pattern)
     verify = bool(pattern) or later in ("repaired", "both")
-    assert row["action"] == ("verify" if verify else "preview")
-    assert view["first_preview"] == ([] if verify else [1])
+    assert row["action"] == ("verify" if verify else ("manual" if label else "preview"))
+    assert view["first_preview"] == ([] if verify or label else [1])
     assert len(check["later"]) == len(turns) - 1
     assert all(f"#{n}" in note for n in range(1, len(turns) + 1))
 
@@ -97,15 +100,23 @@ def test_a_generic_column_failure_has_no_specialized_plan():
 
 def test_first_preview_skips_manual_calls_and_retains_same_turn_ties_in_archive_order():
     kind, columns, error, *_ = _CASES[1]
-    raw = _raw([generic()], [_service(), _table(kind, columns, error=error)], [_service()])
+    raw = _raw(
+        [generic()],
+        [_service(), _table(kind, columns, error=error), _service(label="app=other")],
+        [_service()],
+    )
     raw["tool_calls"].reverse()
     view, _ = _review(raw)
-    assert view["first"] == view["first_visible"] == [4]
-    assert view["first_preview"] == [2, 3]
+    assert view["first"] == view["first_visible"] == [5]
+    assert view["first_preview"] == [2, 4]
+    label = next(r for r in view["rows"] if r["call"] == 3)
+    assert label["action"] == "manual" and label["edits"] == []
 
 
 def test_a_repair_issued_before_the_error_was_visible_cannot_override_a_dropped_projection():
-    raw = _raw([_service()], [_table("services", _REPAIRED, count=1)], [_table("services", _REDUCED, count=1)])
+    raw = _raw(
+        [_service()], [_table("services", _REPAIRED, count=1)], [_table("services", _REDUCED, count=1)]
+    )
     raw["messages"][3], raw["messages"][4] = raw["messages"][4], raw["messages"][3]
     view, _ = _review(raw)
     (row,) = view["rows"]

@@ -73,9 +73,13 @@ def _score(group, label, record, adopt):
     return complete
 
 
-def _decision(observer, policy, kind, adopt):
+def _decision(observer, policy, kind, adopt, *, withheld=False):
     if policy == "original":
         _require(observer is None)
+        return
+    if withheld:
+        _require(observer.observed == 2 and observer.candidates == 0)
+        _require(observer.first == observer.isolated == {} and observer.position is None)
         return
     expected = dispatch_budget.Opportunity("candidate", 2, 2, kind)
     keys = ("all",) if kind == "quote_log" else ("fields", "all")
@@ -92,7 +96,8 @@ def _receipt(guard, kind, adopt):
 
 
 def _arm(ctx, group, label, reverse, policy, *, decision_guard=False):
-    adopt = policy == "all" or (policy == "fields" and label != "log")
+    withheld = label == "follow" and group[0]["kind"] == "endpointslices"
+    adopt = not withheld and (policy == "all" or (policy == "fields" and label != "log"))
     selector = None
     if decision_guard:
         _require(policy in ("observe", "fields"))
@@ -120,7 +125,7 @@ def _arm(ctx, group, label, reverse, policy, *, decision_guard=False):
     if decision_guard:
         _receipt(envelope.guard, _TOPICS[label], adopt)
     else:
-        _decision(envelope.guard, policy, _TOPICS[label], adopt)
+        _decision(envelope.guard, policy, _TOPICS[label], adopt, withheld=withheld)
     _require(reads == [k for k in envelope.schedule if k != "log"])
     _require(api.counts.backend_calls == int(label == "log" and adopt))
     _require(len(records) == 4 and holmes_io._same_json(before, _inputs(group, label, False)))
@@ -172,7 +177,9 @@ def _arm(ctx, group, label, reverse, policy, *, decision_guard=False):
         received = bool(envelope.guard.adopted)
         if not received:
             _require(envelope.guard.evidence is None)
-        counts.update(nonempty_receipts=int(received), nonempty_without_evidence=int(received and not success))
+        counts.update(
+            nonempty_receipts=int(received), nonempty_without_evidence=int(received and not success)
+        )
     return counts, records, envelope.history
 
 

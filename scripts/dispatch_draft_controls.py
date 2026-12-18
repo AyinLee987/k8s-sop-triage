@@ -52,6 +52,11 @@ def _call(label, name, args):
     return {"id": label, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
 
 
+def _positions(kind, projections_only):
+    edits = (2,) if projections_only else (2, 3)
+    return edits + (4,) if kind == "services" else edits
+
+
 def _inputs(group, *, correct):
     failure, dropped, repaired = group
     table = _call("columns", _TABLE, tables._params(failure))
@@ -59,7 +64,8 @@ def _inputs(group, *, correct):
     peer = _call("peer", _TABLE, queries._params("table"))
     retry = _call("retry", _JQ, addresses._params(addresses._CORRECT if correct else addresses._REPEATED))
     log = _call("log", _LOG, _SAMPLE)
-    follow = _call("follow", _TABLE, tables._params(repaired if correct else dropped))
+    repair_table = correct and failure["kind"] == "services"
+    follow = _call("follow", _TABLE, tables._params(repaired if repair_table else dropped))
     if not correct:
         fn = log["function"]
         fn["arguments"] = fn["arguments"].replace('"synthetic"', "synthetic")
@@ -76,13 +82,16 @@ def _data(folder, template, run, group, label, params, *, correct):
         _require(holmes_io.parse_object(out)["rows"] == ["north Pending"])
         return out
     if label in {"columns", "follow"}:
-        item = group[0 if label == "columns" else 2 if correct else 1]
+        repair_table = correct and group[0]["kind"] == "services"
+        item = group[0 if label == "columns" else 2 if repair_table else 1]
         _require(params == queries._compact(tables._params(item)))
         out = tables._reply(folder, template, item)
         tables._check_reply(item, out)
         return json.dumps(out)
     _require(label in {"address", "retry"})
-    expr = addresses._INITIAL if label == "address" else addresses._CORRECT if correct else addresses._REPEATED
+    expr = (
+        addresses._INITIAL if label == "address" else addresses._CORRECT if correct else addresses._REPEATED
+    )
     fixed = addresses._params(expr)
     _require(params == queries._compact(fixed))
     return json.dumps(addresses._backend(run, fixed))
@@ -98,7 +107,10 @@ def _dispatch(api, request, earlier, backend):
         tool = api.tool_type(
             name=name,
             parameters={
-                k: {"type": "string", "required": k in {"kind", query_review._FIELD[query_review.TOOLS[name]]}}
+                k: {
+                    "type": "string",
+                    "required": k in {"kind", query_review._FIELD[query_review.TOOLS[name]]},
+                }
                 for k in fields
             },
             get_parameterized_one_liner=lambda _: "",
@@ -164,7 +176,8 @@ def _arm(source, folder, template, run, group, *, adopt, projections_only=False,
     expected = _inputs(group, correct=True)[1]
     if projections_only:
         expected["tool_calls"][2] = deepcopy(pending["tool_calls"][2])
-    _require(draft.state == "ready" and draft.positions == ((2, 4) if projections_only else (2, 3, 4)))
+    service = group[0]["kind"] == "services"
+    _require(draft.state == "ready" and draft.positions == _positions(group[0]["kind"], projections_only))
     _require(holmes_io._same_json(draft.message, expected))
     effective = draft.message if adopt else pending
     last = send(effective, pending)
@@ -185,7 +198,7 @@ def _arm(source, folder, template, run, group, *, adopt, projections_only=False,
     if adopt:
         # Changing only the worker and leaving the old assistant message must not pass reconciliation.
         _require(not coach_feedback.bound(pending["tool_calls"][1], last[2], calls["retry"]))
-        _require(not coach_feedback.bound(pending["tool_calls"][3], last[0], calls["follow"]))
+        _require(coach_feedback.bound(pending["tool_calls"][3], last[0], calls["follow"]) == (not service))
     issued = effective["tool_calls"]
     old = query_review._object(pending["tool_calls"][2]["function"]["arguments"])
     current = query_review._object(issued[2]["function"]["arguments"])
@@ -210,7 +223,7 @@ def _arm(source, folder, template, run, group, *, adopt, projections_only=False,
     table = data["follow"]
     _require(table["count"] == 2 and data["peer"]["rows"] == ["north Pending"])
     targets = tables._target(group[0]["kind"], table)
-    _require(targets == (adopt and group[0]["case"].endswith("_complete")))
+    _require(targets == (adopt and group[0]["case"] == "service_complete"))
     _require(bool(data["retry"]["stderr"]) != adopt)
     _require(bool(data["columns"]["stderr"]) and bool(data["address"]["stderr"]))
     count = sum(len(row["peers"]) for row in data["retry"]["results"])
@@ -282,7 +295,7 @@ def _study(source, folder, template, run, items, *, compare_projections=False, a
             "log_reads": 4,
             "addresses": 16,
             "table_rows": 8,
-            "table_target": 2,
+            "table_target": 1,
         }
     )
     report = {"pairs": len(groups), "original": dict(before), "adopted": dict(after)}

@@ -59,11 +59,15 @@ def test_copies_agree_with_independent_handwritten_arms_even_with_reversed_recei
             prefix = [first, *replies, pending]
             original = deepcopy(prefix)
             draft = dispatch_draft.prepare(prefix)
-            assert draft.positions == (2, 3, 4) and draft.message == expected
+            service = group[0]["kind"] == "services"
+            assert draft.positions == ((2, 3, 4) if service else (2, 3))
+            assert draft.message == expected
+            assert (expected["tool_calls"][3] == pending["tool_calls"][3]) == (not service)
             restricted = dispatch_draft.prepare(prefix, projections_only=True)
             kept = deepcopy(expected)
             kept["tool_calls"][2] = pending["tool_calls"][2]
-            assert restricted.positions == (2, 4) and restricted.message == kept
+            assert restricted.positions == ((2, 4) if service else (2,))
+            assert restricted.message == kept
             assert prefix == original
 
 
@@ -89,7 +93,7 @@ def _mock_study(monkeypatch, groups, mutate, *, compare_projections=False, distu
     def arm(*args, adopt, projections_only=False):
         fix_log = adopt and not projections_only
         group = args[-1]
-        ok = adopt and group[0]["case"].endswith("_complete")
+        ok = adopt and group[0]["case"] == "service_complete"
         counts = {
             "requests": 6,
             "outer_success": 5 + int(fix_log),
@@ -132,7 +136,7 @@ def test_separate_dispatches_from_backend_reads_without_exporting_peer_content(m
     assert left["requests"] == right["requests"] == 24
     assert left["query_reads"] == right["query_reads"] == 20
     assert (left["log_reads"], right["log_reads"]) == (0, 4)
-    assert (left["table_target"], right["table_target"]) == (0, 2)
+    assert (left["table_target"], right["table_target"]) == (0, 1)
 
 
 @pytest.mark.parametrize(

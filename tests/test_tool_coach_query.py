@@ -92,9 +92,10 @@ def test_endpoint_repairs_change_only_the_expression(expression, error, code, ed
 def test_known_table_positions_preserve_the_exact_requested_scope(case):
     kind, columns, error, issue, positions, repaired, _ = case
     item = _table(kind, columns, error=error, label="app=private-filter", pattern="private-value")
-    advice = _only(item, "columns", "preview" if repaired else "manual", [issue] if repaired else [])
+    offer = issue == "service_columns"
+    advice = _only(item, "columns", "preview" if offer else "manual", [issue] if offer else [])
     assert advice.summary["columns"] == positions
-    if repaired:
+    if offer:
         assert advice.params == {**item["result"]["params"], "columns": repaired}
     else:
         assert advice.params is None

@@ -214,3 +214,41 @@ def test_an_ordinary_unhinted_log_line_can_itself_mention_the_marker():
     reply["content"] = reply["content"].replace(ERR + ":\n\n", json.dumps({_KEY: "private-value"}))
     assert feedback.hint(request, reply) is None
     assert feedback.visible(request, reply) == (reply, False)
+
+
+@pytest.mark.parametrize("mode", feedback.MODES)
+def test_label_hint_only_restores_the_exact_previous_text_for_the_same_verified_error(mode):
+    kind, columns, error, *_ = _CASES[1]
+    req, reply = _query(_table(kind, columns, error=error))
+    old = r"Keep the full service label key. Escape the dot in kubernetes\.io/service-name."
+    current = feedback.hint(req, reply, mode=mode)
+    assert "kubernetes_jq_query" in current and "same scope" in current and "row filter" in current
+    assert "Escape the dot" not in current
+    for note in [old, current]:
+        assert feedback.visible(req, _tag(reply, note), mode=mode) == (reply, True)
+    with pytest.raises(ValueError):
+        feedback.visible(req, _tag(reply, old + " "), mode=mode)
+    with pytest.raises(ValueError):
+        feedback.visible(req, reply, mode=mode)
+    other, other_reply = _query(_service())
+    with pytest.raises(ValueError):
+        feedback.visible(other, _tag(other_reply, old), mode=mode)
+
+
+@pytest.mark.parametrize("mode", feedback.MODES)
+def test_new_dispatch_rejects_a_serializer_replacing_current_advice_with_legacy_text(mode):
+    from test_coach_adapter import Result, ToolCallResult
+
+    class Replaced(ToolCallResult):
+        def to_llm_message(self, extra_metadata=None, supports_vision=True):
+            if extra_metadata:
+                extra_metadata = {_KEY: feedback._OLD_LABEL}
+            return super().to_llm_message(extra_metadata, supports_vision)
+
+    kind, columns, error, *_ = _CASES[1]
+    item = _table(kind, columns, error=error)
+    req, _ = _query(item)
+    args = req["id"], item["tool_name"], Result(**deepcopy(item["result"]))
+    original = ToolCallResult(*args)
+    assert feedback.trial(req, original, mode=mode) is not None
+    assert feedback.trial(req, Replaced(*args), mode=mode) is None

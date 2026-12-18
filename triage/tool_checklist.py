@@ -75,7 +75,7 @@ def _inspect(raw):
             proposal = columns[number]
             info = proposal.summary
             row["column_review"] = info
-            if table_columns.needs_filter_check(proposal.params):
+            if info.get("text_filter") or table_columns.needs_filter_check(proposal.params):
                 # Keep the original comparison and any later evidence. Do not recommend that edit.
                 row.update(action="verify", text_filter=True, edits=[])
                 continue

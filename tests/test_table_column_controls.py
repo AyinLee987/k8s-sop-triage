@@ -222,7 +222,7 @@ def test_a_wrong_generated_selector_field_fails_even_with_all_twelve_valid_repli
         plans = generate(raw)
         if len(raw["tool_calls"]) == 1:
             (plan,) = plans
-            if plan.params["kind"] == "services":
+            if plan.params and plan.params["kind"] == "services":
                 original = plan.params["columns"]
                 assert "APP:.spec.selector.app" in original
                 plan.params["columns"] = original.replace(

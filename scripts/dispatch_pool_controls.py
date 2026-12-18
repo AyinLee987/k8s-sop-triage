@@ -86,7 +86,8 @@ class _Pool:
         if not self.messages:
             _require(draft.state == "unchanged" and draft.message is None)
         else:
-            positions = (2, 4) if self.projections_only else (2, 3, 4)
+            kind = holmes_io.parse_object(initial.tool_calls[3].function.arguments)["kind"]
+            positions = mixed._positions(kind, self.projections_only)
             _require(draft.state == "ready" and draft.positions == positions)
         selected = draft.message if self.messages and self.adopt else initial
         _require(holmes_io._same_json(selected.model_dump(**dispatch_response._WIRE), expected))
@@ -180,7 +181,9 @@ def reproduce(source, jq, printer):
     with endpoint_controls._verified_jq(jq) as run, mixed.tables.table._sandbox(jq) as folder:
         for reverse in (False, True):
 
-            def arm(source, folder, template, run, group, *, adopt, projections_only=False, backwards=reverse):
+            def arm(
+                source, folder, template, run, group, *, adopt, projections_only=False, backwards=reverse
+            ):
                 pool = _Pool(drive, reverse=backwards, adopt=adopt, projections_only=projections_only)
                 outcome = mixed._arm(
                     source,

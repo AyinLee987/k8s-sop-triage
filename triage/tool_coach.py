@@ -144,7 +144,8 @@ def _query(position, req, reply, replay_mode, service_evidence):
         summary.update(action="preview", edits=plan.summary["edits"], review_ready=plan.summary["review_ready"])
         return Advice(summary, plan.params)
     if code == "columns" and (columns := table_columns._plan(params, data)):
-        issue, selected, draft, _ = columns
+        issue, selected, comparison, _ = columns
+        draft = table_columns.preview(issue, comparison)
         summary.update(issue=issue, columns=selected)
         if draft is not None:
             summary.update(action="preview", edits=[issue])

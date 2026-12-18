@@ -34,8 +34,9 @@ def test_late_request_was_fixed_before_any_arm_or_state(kind, omit):
         late = original[2]["tool_calls"][0]["function"]
         assert tool_evidence.parameters_match(
             earlier["name"], json.loads(earlier["arguments"]), json.loads(late["arguments"])
-        )
-        assert (earlier == late) != omit
+        ) is (kind == "services")
+        assert (earlier == late) == (kind == "services" and not omit)
+        assert (original[1] == changed[1]) == (kind == "endpointslices")
         assert items == before
         seen.append(late)
     assert seen[0] == seen[1]
@@ -59,7 +60,9 @@ def test_stale_and_lost_evidence_never_count_as_fresh(early, late, adopt, fresh)
         trial._score(*args, fresh and late, 5 - int(fresh))
 
 
-@pytest.mark.parametrize("damage", ["turn", "kind", "issued", "receipt", "latest", "coverage", "adopted", "ok"])
+@pytest.mark.parametrize(
+    "damage", ["turn", "kind", "issued", "receipt", "latest", "coverage", "adopted", "ok"]
+)
 def test_third_turn_cannot_replace_the_second_turn_receipt(damage):
     actor = Box(
         observed=4,
@@ -122,6 +125,8 @@ def test_cli_does_not_overwrite_or_leak(tmp_path, capsys, monkeypatch, exists):
     if exists:
         path.write_bytes(b"preserve")
     with pytest.raises(SystemExit) as stop:
-        trial.main(["--source", "a", "--cache-source", "b", "--jq", "c", "--printer", "d", "--out", str(path)])
+        trial.main(
+            ["--source", "a", "--cache-source", "b", "--jq", "c", "--printer", "d", "--out", str(path)]
+        )
     assert stop.value.code == 2 and "private" not in capsys.readouterr().err
     assert path.read_bytes() == b"preserve" if exists else not path.exists()

@@ -77,7 +77,12 @@ def _arm(ctx, group, later, omit, reverse, adopt):
     def backend(cid, params):
         reads.append(cid)
         if cid == "late":
-            return mixed._data(ctx.folder, ctx.template, ctx.jq, later, "follow", params, correct=True)
+            # This fixed third request is a printer control, never an offered edit.
+            item = later[2]
+            _require(params == mixed.queries._compact(tables._params(item)))
+            reply = tables._reply(ctx.folder, ctx.template, item)
+            tables._check_reply(item, reply)
+            return json.dumps(reply)
         return mixed._data(ctx.folder, ctx.template, ctx.jq, group, cid, params, correct=adopt)
 
     def verify(row, reply, client):
@@ -101,10 +106,11 @@ def _arm(ctx, group, later, omit, reverse, adopt):
     late = later[0]["case"].endswith("_complete")
     fresh = "late" in reads
     _require(reads == env.schedule[:4] + (["late"] if fresh else []))
-    _require(control._score(group, "follow", records["follow"], adopt) == (adopt and early))
+    applied = adopt and group[0]["kind"] == "services"
+    _require(control._score(group, "follow", records["follow"], applied) == (applied and early))
     current = fresh and control._score(later, "follow", records["late"], True)
-    _verify_guard(env.guard, adopt, early)
-    if adopt:
+    _verify_guard(env.guard, applied, early)
+    if applied:
         note = env.guard.latest["recheck"]
         state = "nonempty" if fresh else "repeat_text"
         expected = {"issued": 5, "turn": 3, "state": state}
@@ -115,10 +121,12 @@ def _arm(ctx, group, later, omit, reverse, adopt):
                 "rows": 2,
                 "populated": 1 + int(late),
             }
-        _require(note["source"] == 4 and not note["pending"] and holmes_io._same_json(note["last"], [expected]))
+        _require(
+            note["source"] == 4 and not note["pending"] and holmes_io._same_json(note["last"], [expected])
+        )
     else:
         _require("recheck" not in env.guard.latest)
-    return _score(adopt, early, late, fresh, current, len(reads)), records
+    return _score(applied, early, late, fresh, current, len(reads)), records
 
 
 def _pair(ctx, group, later, omit, reverse, totals):
@@ -131,7 +139,9 @@ def _pair(ctx, group, later, omit, reverse, totals):
     for key in ("columns", "address", "peer"):
         mixed._identical(before[key], after[key])
     mixed._identical(before["late"][0], after["late"][0])
-    if not omit:
+    if group[0]["kind"] == "endpointslices":
+        mixed._identical(before["follow"], after["follow"])
+    if not omit or group[0]["kind"] == "endpointslices":
         mixed._identical(before["late"], after["late"])
     return results
 

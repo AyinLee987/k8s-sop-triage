@@ -426,7 +426,13 @@ def _describe(e, arrivals, source=None):
             "quoted_key": "把双引号包住的键名当成了下标",
         }
         problems = "，".join(f"第 {p['column']} 列{reasons[p['reason']]}" for p in e["problems"])
-        return f"{step}。{problems}。kubectl v0.36.1 无法解析。核对路径写法，保留所需列。"
+        detail = f"{step}。{problems}。kubectl v0.36.1 无法解析。"
+        if any(p["reason"] == "quoted_key" for p in e["problems"]):
+            return detail + (
+                "若需带点或斜杠的标签键，Holmes 27c623e 建议用 kubernetes_jq_query。"
+                "先核对原查询范围和整行筛选。"
+            )
+        return detail + "核对路径写法，保留所需列。"
     if e["kind"] == "literal_log_time":
         fields = " 和 ".join(e["fields"])
         note = f'{step}。{fields} 写成字符串 "null"，工具无法把它解析成时间。'

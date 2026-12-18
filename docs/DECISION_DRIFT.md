@@ -1256,3 +1256,13 @@ python -B -I -S scripts/decision_drift.py --run FL02-r2 --through-turn 21 --veri
 [工具检查](../triage/decision_windows.py)在发出前只用请求草稿。Observer 保留 `checks`，单列 `tail_checks`。逐案报告保留 `window_checks`，单列 `window_tail_checks`，汇总见 `window_comparison.tail`。回包到达并核实后才展示行数。一次重查可以同时是上次请求的扩展和本次的缺尾提示。
 
 [过滤边界](../scripts/drift_windows.py)用本地固定源码在空输入核验 356 次，未执行历史查询。[Holmes 离线回放](../scripts/drift_stream_replay.py)逐次核对 475 轮、898 次发出前的观察结果。与上一版相比只增加上述 12 次提示和相关计数，默认判断、证据追踪和原有完全错开结果均不变。[测试](../tests/test_drift_window_tail.py)也覆盖公开的 12 条原作者草稿，命中 3 条完全错开和 3 条部分覆盖，修订后均不再提示时间缺口。不能由此推断修订后的目标行都能留下。
+
+## 第 804 阶段 · 当纠错器自己推荐了不符合工具说明的查询
+
+**有明确的接口限制时，才有依据建议改用别的工具。** 在 67 次表格调用中复现 1 次。FL10-r3 第 22 轮 #42 的第 2 列请求 EndpointSlice 的服务标签。第 23 轮看到解析错误。旧的两个提示模式都会建议转义点，能通过 [kubectl 的打印器对照](TABLE_COLUMNS.md)，却与 [Holmes 27c623e 提供给 Agent 的工具说明](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L254-L262)冲突。原调查下一轮已经发出 jq 请求。这里只发现旧提示的缺陷，没有证据说 Agent 采纳过它。
+
+改后，预检、报错建议、清单和删列预览都不再推荐这条表格改写。若需要核实[切片的服务关联](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/#ownership)，可在工具可用时用 jq 按原范围读取标签值。原来按整行过滤，故须先核实想保留的对象，不自动转换。普通端口和选择器列仍可修正。两版历史提示只在原问题、回包和旧文本均通过验证时兼容，当前派发拒绝回退到旧提示。
+
+[固定脚本对照](../scripts/table_column_controls.py)上 20 组删列预览由 4 组给稿、16 组核实，改为 2 组给稿、18 组核实。保留 2 组普通列预览，撤掉 2 组不符合工具说明的建议。旧结果匹配和四种文本筛选效果均保留。不能由此估计换工具后诊断的提升。
+
+另查原有并发实验。144 次模拟执行和 72 对回包核对一致，按原顺序和反向收取结果相同。4 组中能直接取得表格目标值的从 2 组减至 1 组，损失的是原本能被底层打印器读出的服务标签。省略空参数时，第三轮能再次读取的从 0/8 增至 4/8。两种变化都在[原实验记录](DISPATCH_REVIEW.md)中单列。

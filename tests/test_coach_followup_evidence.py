@@ -138,7 +138,8 @@ def test_dropping_a_column_and_returning_the_preview_are_different_evidence(case
     )
     row = _review(raw, 1)[1]
     assert row["code"] == "columns"
-    assert _evidence(row) == {2: (False, "columns_dropped"), 3: (True, "columns_repaired")}
+    # The kubectl comparison still matches, but the label was not offered for dispatch.
+    assert _evidence(row) == {2: (False, "columns_dropped"), 3: (kind == "services", "columns_repaired")}
 
 
 def test_a_matching_projection_on_an_empty_table_never_claims_target_values():

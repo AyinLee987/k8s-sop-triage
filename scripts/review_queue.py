@@ -88,9 +88,13 @@ def _hints(raw, replay):
         )
         if confirmed and local:
             hints[-1]["local_only"] = True
-        if confirmed and r["code"] == "columns" and r["action"] == "preview":
+        if confirmed and r["code"] == "columns":
             params = query_review._object(request["function"]["arguments"])
-            if table_columns.needs_filter_check(params):
+            # A service-label control still needs scope review after its draft is withheld.
+            projection = table_columns._columns(params) if params else None
+            if table_columns.needs_filter_check(params) and (
+                r["action"] == "preview" or (projection and projection[0] == "service_label")
+            ):
                 hints[-1].update(
                     action="verify", text_filter=True, advice=r["advice"] + table_columns.FILTER_NOTE
                 )

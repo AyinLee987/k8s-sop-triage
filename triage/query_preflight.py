@@ -23,7 +23,7 @@ ADVICE = {
     ),
     "literal_field_selector": "字段选择器收到的是字符串 null。请核对是否原本希望省略筛选，或应提供完整的字段条件。",
     "service_columns": "请核对 Service 的端口和选择器两列。路径被放进了数组下标，可能无法打印。",
-    "service_label": "请核对 EndpointSlice 服务标签列的键名写法。标签键中的点需要转义。",
+    "service_label": table_columns.LABEL_ADVICE,
 }
 
 
