@@ -56,25 +56,52 @@ def _labels(selector, services):
     return fixed
 
 
-def _alternatives(pattern, services):
-    """Check literal alternatives and optional edge anchors by string comparison."""
-    matches = set()
+def _branches(pattern):
+    """Decode just literal alternatives and optional edge anchors. Never run the pattern."""
+    terms = []
     for branch in pattern.split("|"):
         m = re.fullmatch(r"(\^?)([a-zA-Z0-9_-]+)(\$?)", branch)
         jq._require(m)
-        start, word, end = m.groups()
-        for name in services:
-            if start and end:
-                ok = name == word
-            elif start:
-                ok = name.startswith(word)
-            elif end:
-                ok = name.endswith(word)
-            else:
-                ok = word in name
-            if ok:
-                matches.add(name)
-    jq._require(matches == services)
+        terms.append(m.groups())
+    return terms
+
+
+def _matches(terms, name):
+    for start, word, end in terms:
+        if start and end:
+            ok = name == word
+        elif start:
+            ok = name.startswith(word)
+        elif end:
+            ok = name.endswith(word)
+        else:
+            ok = word in name
+        if ok:
+            return True
+    return False
+
+
+def _alternatives(pattern, services):
+    terms = _branches(pattern)
+    jq._require(all(_matches(terms, name) for name in services))
+
+
+def _test_filter(pattern, rules, total, count):
+    """A known label value makes the predicate constant across the API page."""
+    key, expression = pattern
+    terms = _branches(expression)
+    path = ("label", key)
+    fixed, excluded, _ = rules
+    if path in fixed:
+        value = fixed[path]
+        # An explicitly absent label cannot be a verified string input to test().
+        jq._require(isinstance(value, str))
+        jq._require(count == (total if _matches(terms, value) else 0))
+    elif count:
+        # An exclusion rules out an exact alternative only. A prefix or
+        # substring could match another value not listed in the exclusions.
+        jq._require(any(not start or not end or (path, word) not in excluded for start, word, end in terms))
+    return terms
 
 
 def _predicates(expr, services):
@@ -270,7 +297,9 @@ def projected(expr, data, shape, rows):
     # the number of distinct names allowed by select() still constrain it.
     single, excluded = _fields(scope, data["total_items_processed"]) if fixed or has_name else (set(), set())
     rules = _label_constraints(scope["label_selector"])
-    viable = _selection(choices, rules, single, data["total_items_processed"], len(rows))
+    total = data["total_items_processed"]
+    viable = _selection(choices, rules, single, total, len(rows))
+    terms = _test_filter(pattern, rules, total, len(rows)) if pattern else None
     names = {v for path, v in choices if path == ("name",)} - excluded
     if single:
         names &= single
@@ -300,8 +329,7 @@ def projected(expr, data, shape, rows):
                 if namespace := values.get(("namespace",)) or fixed:
                     needed[namespace] = needed.get(namespace, 0) + 1
                     jq._require(needed[namespace] <= len(names))
-        if pattern and ("label", pattern[0]) in values:
-            value = values[("label", pattern[0])]
-            jq._require(isinstance(value, str))
-            _alternatives(pattern[1], {value})
+        if pattern and (("label", pattern[0]) in values or ("labels",) in values):
+            value = values.get(("label", pattern[0]))
+            jq._require(isinstance(value, str) and _matches(terms, value))
         _check_labels(values, rules)
