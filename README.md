@@ -44,11 +44,14 @@ python -m experiments.business.report cart-demo-01 cart-review.html
 - **判断复现**：回归集正确率随剂量增加稳定下降，并且在多次重复里都出现。
 
 ```bash
+python -I -B tests/sop_overfit_cost_replay.py                          # 完全离线检查费用停止和清理
 python -m triage.experiments.overfit show --dose 10                     # 看追加了什么
 python -m triage.experiments.overfit run --backend fake --doses 0,10,40 --reps 2   # 试点：真实模型 + 假集群
 python -m triage.experiments.overfit run --backend fake --kinds specific           # 消融：只加准确经验
 python -m triage.experiments.overfit run --backend real ...                        # 新电脑上用真集群
 ```
+
+**费用控制**　`overfit run` 的两个后端默认都使用真实模型。每次启动共用一份费用估算，`--max-cost 0` 不启动实验。阈值是每次请求前的停止条件，最后一次请求可能超出阈值。用量缺失时停止，不自动重试。对照与费用文件见[剂量实验的请求计费](docs/SOP_EVIDENCE.md#剂量实验何时停止模型请求)。
 
 试点复现成功后，下一步比较三种吸收 bad case 的方式：写进提示词、存进案例库按需检索、写成代码分支。
 

@@ -1,4 +1,4 @@
-"""Per-run cost threshold and credential-free receipts for the simulated-cluster CLI."""
+"""Per-experiment cost threshold and credential-free request receipts."""
 
 from __future__ import annotations
 
@@ -9,12 +9,13 @@ from triage.budget import BudgetExceeded
 
 
 class DryRunMeter:
-    """Gate each logical request. The dry-run client has transport retries disabled."""
+    """Gate each logical request. Use only with transport retries disabled."""
 
-    def __init__(self, client, limit, price_in, price_out, path):
+    def __init__(self, client, limit, price_in, price_out, path, *, limit_reason="dry_run_cost_limit"):
         self.client = client
         self.usage = client.usage
         self.limit = Decimal(str(limit))
+        self.limit_reason = limit_reason
         self.prompt_price = Decimal(str(price_in))
         self.output_price = Decimal(str(price_out))
         self.path = path
@@ -28,6 +29,10 @@ class DryRunMeter:
         return self.client.describe()
 
     @property
+    def complete_receipts(self):
+        return self.attempts - self.unknown
+
+    @property
     def known(self):
         return (
             self.usage.prompt_tokens * self.prompt_price + self.usage.completion_tokens * self.output_price
@@ -37,7 +42,7 @@ class DryRunMeter:
         if self.unknown:
             return "model_usage_unknown"
         if self.known >= self.limit:
-            return "dry_run_cost_limit"
+            return self.limit_reason
         return None
 
     def save(self):

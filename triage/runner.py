@@ -159,7 +159,8 @@ def cmd_run(args) -> int:
 
 
 def run_matrix(lc, scenarios, arms, reps, llm, diag_runner, ns, out: Path, price_in=0.30, price_out=1.20,
-               budget_factory=None, sop_extra: str | None = None, extra_record: dict | None = None) -> int:
+               budget_factory=None, sop_extra: str | None = None, extra_record: dict | None = None,
+               stop_before_run=None) -> int:
     """Serial loop over scenario x repetition x arm (arms interleaved inside each repetition).
     Returns 0 on completion, 2 if the environment is broken (unhealthy before injection, or reset failed)."""
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -167,6 +168,9 @@ def run_matrix(lc, scenarios, arms, reps, llm, diag_runner, ns, out: Path, price
     for sc in scenarios:
         for rep in range(1, reps + 1):
             for arm in arms:
+                # Stop between completed resets, before another health check or injection.
+                if stop_before_run is not None and stop_before_run():
+                    return 0
                 record = {"run_id": uuid.uuid4().hex[:10], "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
                           "scenario": sc["id"], "split": sc["split"], "scenario_kind": sc.get("kind"),
                           "template": sc.get("template"), "mechanism": sc.get("mechanism") or sc["answer"]["cause_category"],
