@@ -15,6 +15,8 @@ python -m experiments.business.report cart-demo-01 cart-review.html
 
 要亲自选下一步，可以用 `python -m experiments.business.cart_segments_report --out cart-times.html` 生成[加购耗时回放](docs/CART_SEGMENTS.md#亲自选下一步)。打开后只剩一次查询机会。先查缓存写，再比较原路线，看看第二次查询对结论的影响。
 
+想直接比较服务定位、worker 启动错误和 Redis 认证误判，在已安装项目依赖的仓库根运行 `python -B -I scripts/sop_review_demo.py --out sop-review.html`，再打开生成的文件。八个场景全程离线。先对比第 1、2 项的报障路径，再看第 8 项中额外一次读取能否改变结论。
+
 - [代码 SOP 的四种可选复核](docs/SOP_EVIDENCE.md#如何选用代码-sop-复核)可分别检查 worker 启动错误、Redis 认证反证、额外一次日志补查和 Service/api 路由。用 `python -B -I tests/sop_policy_replay.py` 离线核对八组结果，无需模型密钥。
 - [自排障复核清单](docs/DISPATCH_REVIEW.md#在不读评分的情况下先复核哪几份)可用 `python -B -I -S scripts/decision_previews.py --learn` 直接查看。默认从 24 份本地学习调查中列出 7 份，标明首个工具草稿和答复预览的位置。只看答复可加 `--scope answer`，不调用模型或读取评分。
 - [配送报价的复核过程](docs/CART_QUOTE.md#排障尚未结束时如何提示) 可以用 `python -B -I -S scripts/quote_coach_replay.py` 查看三遍调查的发出序号、归档序号和每轮能看到的证据。配置相同，新旧连接接收端仍可能不同。
