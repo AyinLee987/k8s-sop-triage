@@ -133,9 +133,10 @@ class CodeSopAgent(Agent):
             result = redis_auth_review.check(result, signal, tools, overview=overview, clients=selected,
                                              view=bundle.get(_DEPENDENCY) if self.review_redis_auth else None, since=since)
             if peers and peers.received:
-                return peers.review(result, tools)
+                result = peers.review(result, tools)
             if self.read_redis_peer and signal == "api" and selected:
-                return redis_peer.sample_one(result, tools, overview, evidence)
+                return redis_peer.sample_one(result, tools, overview, evidence,
+                                             observed=peers.received if peers else ())
             return result
 
         app = sop_steps.collect_app_logs(tools, overview)  # step 4, parallel

@@ -217,7 +217,7 @@ def collect_peers(evidence, overview, namespace):
     return ReceivedPeers(namespace, plan) if plan else None
 
 
-def sample_one(result, tools, overview, evidence):
+def sample_one(result, tools, overview, evidence, *, observed=()):
     """Verify a specific submitted attribution with at most one current peer log read."""
     if not target(result.diagnosis, tools.namespace):
         return result
@@ -225,8 +225,12 @@ def sample_one(result, tools, overview, evidence):
     if not plan:
         return result
     new, logged, eligible = plan
-    # A free-investigation call may already have obtained this exact sample.
-    # Use the normal cache and respect the duplicate limit on that path too.
+    # A completed observation has already been checked, even when the
+    # requested page was unavailable. Only an unobserved peer can add evidence.
+    eligible = [p for p in eligible if p.name not in observed]
+    if not eligible:
+        return result
+    # Other same-argument requests still use the normal cache and duplicate cap.
     cached = {
         p.name
         for p in eligible
