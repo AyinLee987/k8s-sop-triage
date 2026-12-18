@@ -51,3 +51,14 @@ def test_mismatched_archived_reference_cannot_pass(damage):
 def test_unknown_or_unframed_reference_cannot_supply_a_status():
     with pytest.raises(ValueError):
         trial._reference(json.dumps(pair()[1]), "private")
+
+
+def test_archived_example_is_bound_to_a_specific_completion_even_when_not_the_first_500():
+    _, body = _page(*pair("private-first"), *pair("private-second"))
+    assert trial._reference(body, "private", witness=4)["witness_500_line"] == 4
+    for n in (0, 1, 3, 5, True):
+        with pytest.raises(ValueError):
+            trial._reference(body, "private", witness=n)
+    _, other = _page(*pair("private-first"), pair("private-other", **{CODE: 200})[1])
+    with pytest.raises(ValueError):
+        trial._reference(other, "private", witness=3)

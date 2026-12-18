@@ -20,7 +20,17 @@ from triage import (
 _MARKER = re.compile(r"\[\[shown:(some|none):http_500:issued=([1-9][0-9]{0,8})\]\]")
 
 
-def _positions(params, text, counts):
+def _witness(text, params, statuses, matched):
+    """Only an existential claim can survive incomplete business coverage."""
+    pod = params["pod_name"]
+    conflicts = set()
+    visible_failures._collect(text, pod, pod, {}, {}, conflicts, check_start=True, single_stream=True)
+    if conflicts:
+        return None
+    return next((i for i, code in statuses.items() if code == 500 and matched.get(i) == 500), None)
+
+
+def _positions(params, text, counts, *, allow_witness=False):
     """A negative requires coverage of every displayed completion, even on a truncated page."""
     lines = text.splitlines()
     if len(lines) != counts["shown"] or counts["available"] < len(lines):
@@ -32,33 +42,39 @@ def _positions(params, text, counts):
             return None
         if row["message"] == visible_failures._DONE:
             status = row.get("http.resp.status")
-            if type(status) is not int:
+            if (
+                type(status) is not int
+                or not 200 <= status <= 599
+                or not visible_failures._ID.fullmatch(row.get("http.req.id", ""))
+            ):
                 return None
             statuses[i] = status
     if not statuses:
         return None
     matched = {o.completion_line: o.status for o in visible_failures.current_page(text, params)}
-    if matched != statuses:
-        return None
-    return {
+    counts_only = {
         "shown": len(lines),
         "omitted": counts["available"] - len(lines),
         "completions": len(statuses),
-        "first_500_line": next((i for i, v in statuses.items() if v == 500), None),
     }
+    if matched != statuses:
+        if allow_witness is True and (line := _witness(text, params, statuses, matched)):
+            return {**counts_only, "witness_500_line": line}
+        return None
+    return {**counts_only, "first_500_line": next((i for i, v in statuses.items() if v == 500), None)}
 
 
-def _page(request, reply):
+def _page(request, reply, *, allow_witness=False):
     try:
         if parts := cart_request_review._page(request, reply, fill_log_default=True):
             params, _, text, counts = parts
-            return _positions(params, text, counts)
+            return _positions(params, text, counts, allow_witness=allow_witness)
     except cart_request_review._INVALID:
         pass
     return None
 
 
-def check(messages, *, compacted):
+def check(messages, *, compacted, allow_witness=False):
     """Inspect the current public tool decision only. No next reply, final answer or archive."""
     try:
         decision_drift._prefix(messages, compacted)
@@ -75,8 +91,8 @@ def check(messages, *, compacted):
             if pos["issued"] != n:
                 continue
             dispatch_review._require(pos["turn"] < pos["visible_from"] <= turn)
-            if facts := _page(request, reply):
-                found = facts["first_500_line"] is not None
+            if facts := _page(request, reply, allow_witness=allow_witness):
+                found = facts.get("first_500_line") is not None or "witness_500_line" in facts
                 return {
                     **note,
                     "state": "supported" if found == (match[1] == "some") else "refuted",
