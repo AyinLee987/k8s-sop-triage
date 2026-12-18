@@ -141,11 +141,33 @@ class Gate:
         now_firing = {alert_key(a) for a in firing if self.seen.get(alert_key(a)) == self.incident}
         gone = self.firing - now_firing
         if gone:
-            ends = {alert_key(a): parse_ts(a.get("endsAt")) for a in resolved}
+            ends = {}
+            for a in resolved:
+                end = parse_ts(a.get("endsAt"))
+                start = parse_ts(a.get("startsAt"))
+                if end is not None and end <= now and not (start is not None and end < start <= now):
+                    ends[alert_key(a)] = end
             # an alert missing from the notification without an end time has resolved by now at the latest
-            times = [ends.get(k) or now for k in gone] + ([self.last_resolved] if self.last_resolved is not None else [])
+            times = [ends.get(k, now) for k in gone] + ([self.last_resolved] if self.last_resolved is not None else [])
             self.last_resolved = max(times)
         self.firing = now_firing
+
+    def _continues(self, fresh: list[dict], now: float, had_firing: bool) -> bool:
+        """A delayed group can bridge the quiet period or report both sides of a long gap."""
+        if self._open(now):
+            return True
+        if self.last_resolved is None:
+            return False
+        for a in fresh:
+            start = parse_ts(a.get("startsAt"))
+            if start is None or not self.last_resolved <= start <= now:
+                # No reliable gap. Keep a mixed transition together. For separate
+                # notifications use the state at delivery (already closed here).
+                if had_firing:
+                    return True
+            elif start - self.last_resolved < self.quiet_s:
+                return True
+        return False
 
     def offer(self, alerts: list[dict], resolved: list[dict] | None = None) -> tuple[str, str, list[str]]:
         """alerts: the notification's firing Boutique alerts; resolved: its resolved ones.
@@ -163,30 +185,33 @@ class Gate:
             if any(alert_key(a) in ended for a in alerts):
                 raise ValueError("conflicting states for one alert key")
             self.resolved_keys.update(ended)
-            was_open = self._open(now)
-            new = [alert_key(a) for a in alerts if alert_key(a) not in self.seen]
-            if new and not was_open:
+            # Apply recoveries before assigning fresh keys. A denied start must also
+            # retain the recoveries in the journal, but must not consume a new key.
+            had_firing = bool(self.firing)
+            self._track(alerts, resolved, now)
+            fresh = [a for a in alerts if alert_key(a) not in self.seen]
+            new = [alert_key(a) for a in fresh]
+            if new and not self._continues(fresh, now, had_firing):
                 if utc(now)[:10] < self.day:
                     return "skip", "clock moved to an earlier UTC day", []
                 if self.today >= self.daily_cap:
                     return "skip", f"daily cap reached ({self.today} investigations today)", []
-                slug = re.sub(r"[^a-zA-Z0-9_+-]", "_", "+".join(alert_names(alerts)))[:96]
+                slug = re.sub(r"[^a-zA-Z0-9_+-]", "_", "+".join(alert_names(fresh)))[:96]
                 base = time.strftime("%Y%m%d-%H%M%S", time.gmtime(now)) + "-" + slug
                 incident = base
                 suffix = 1
                 while incident in self.seen.values():  # two incidents in a second with --quiet 0
                     suffix += 1
                     incident = f"{base}-{suffix}"
-                self.seen.update({alert_key(a): incident for a in alerts if alert_key(a) not in self.seen})
-                self.incident, self.firing, self.last_resolved = incident, set(), None
+                self.seen.update(dict.fromkeys(new, incident))
+                self.incident, self.firing, self.last_resolved = incident, set(new), None
                 self.running = incident
                 self.reserved_at = now
                 self.today += 1
-                self._track(alerts, resolved, now)
                 return "start", incident, new
             if new:
-                self.seen.update({k: self.incident for k in new})
-            self._track(alerts, resolved, now)
+                self.seen.update(dict.fromkeys(new, self.incident))
+                self.firing.update(new)
             if not alerts:
                 return "skip", "no firing Boutique alert", []
             if new:
