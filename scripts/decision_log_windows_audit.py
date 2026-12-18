@@ -45,6 +45,20 @@ def _snapshot(arrivals):
     return pages, by_key
 
 
+def _completed(messages, arrivals):
+    # Arrivals are sorted by issue order for stable call numbers. The
+    # last-issued request need not correspond to the last visible reply.
+    positions = {m["tool_call_id"]: i for i, m in enumerate(messages, 1) if m["role"] == "tool"}
+    previous = 0
+    for turn, rows in groupby(arrivals, key=lambda item: item[0]["turn"]):
+        current = list(rows)
+        indices = sorted(positions[reply["tool_call_id"]] for _, _, reply in current)
+        cursor = indices[-1]
+        _require(indices[0] > previous and cursor - indices[0] + 1 == len(indices))
+        yield turn, current, cursor
+        previous = cursor
+
+
 def _measure(messages, *, log_edit=None):
     # Read each receipt only after its last sibling arrives. The enclosing
     # validation authorizes no repair and no use of an incomplete batch.
@@ -57,15 +71,8 @@ def _measure(messages, *, log_edit=None):
     )
     first = {}
     observed = []
-    cursor = 0
-    for turn, current in groupby(batches, key=lambda item: item[0]["turn"]):
-        current = list(current)
+    for turn, current, cursor in _completed(messages, batches):
         observed.extend(current)
-        while cursor < len(messages):
-            cursor += 1
-            if messages[cursor - 1]["role"] == "tool" and messages[cursor - 1] is current[-1][2]:
-                break
-        _require(messages[cursor - 1] is current[-1][2])
         stats["completed"] += 1
         if not any(req["function"]["name"] == log_retry.TOOL for _, req, _ in current):
             continue
@@ -83,7 +90,7 @@ def _measure(messages, *, log_edit=None):
         offered = {
             (ref["issued"], ref["completion_line"]) for refs in (note or {}).get("requests", []) for ref in refs
         }
-        reasons = {r["issued"]: r["reason"] for r in (note or {}).get("sources", [])}
+        sources = {r["issued"]: r for r in (note or {}).get("sources", [])}
         unresolved = 0
         for key in new:
             row = view[key]
@@ -96,10 +103,11 @@ def _measure(messages, *, log_edit=None):
             stats["gaps"] += 1
             stats["before_log_edit"] += int(log_edit is None or turn < log_edit)
             stats["no_display_loss"] += int(not row["limited"])
-            methods = {reasons[i] for i, j in row["refs"] if (i, j) in offered}
+            named = [sources[i] for i, j in row["refs"] if (i, j) in offered]
             for reason in ("completion", "ping"):
-                stats["risk_" + reason] += int(reason in methods)
-                stats["limited_" + reason] += int(reason in methods and row["limited"])
+                reasons = [r for r in named if r["reason"] == reason]
+                stats["risk_" + reason] += int(bool(reasons))
+                stats["limited_" + reason] += int(any(r["available"] > r["shown"] for r in reasons))
             stats["limited_gaps"] += int(row["limited"])
             stats["selected_gaps"] += int(row["selected"])
             stats["offered_gaps"] += int(any(ref in offered for ref in row["refs"]))
@@ -108,7 +116,7 @@ def _measure(messages, *, log_edit=None):
     _, end = _snapshot(observed)
     for key, paired in first.items():
         if paired:
-            stats["paired_retired"] += int(key not in end)
+            stats["paired_retired"] += int(key not in end or not end[key]["rpc"])
         elif key not in end:
             stats["gap_retired"] += 1
         elif end[key]["rpc"]:
