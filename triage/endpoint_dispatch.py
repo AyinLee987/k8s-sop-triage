@@ -12,7 +12,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from triage import endpoint_query as schema
-from triage import endpoint_repair, endpoint_retry, query_review
+from triage import endpoint_repair, endpoint_retry, endpoint_scope, query_review
 
 _ADDRESS_KEYS = {"ips", "addrs", "ip", "addresses", "address", "hosts", "peers", "a", "addr"}
 _MEMBER_KEYS = {"e", "eps", "ep", "endpoints", "members", "entries", "items", "backends", "targets"}
@@ -196,6 +196,10 @@ def _assess(step, requests, replies, keys, uncertain, observations):
                 return decision("hold", "conflicting_controls")
             if endpoint_retry._port_mode(old.shape) != "not_read" and step["ports"] == "not_read":
                 return decision("review", "field_omitted")
+    if request.params.get("namespace") == "boutique" and (
+        issue := endpoint_scope.pending_issue(request.params, request.shape)
+    ):
+        return decision("review", issue)
     return decision("offer", "drop_ip", revised)
 
 

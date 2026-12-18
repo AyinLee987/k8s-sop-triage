@@ -46,6 +46,7 @@ def _match(before, after, request, reply, turn):
     # matching address-string diagnostic, leaving any port concern open.
     if (
         code == "jq_index"
+        and reason not in ("selector_conflict", "selector_unverified")
         and (
             (kind == "query_static" and reason == "address_index")
             or (kind == "endpoint" and query_preflight.risk(request, before["issued"], turn) == "address_index")

@@ -15,6 +15,8 @@ from test_endpoint_dispatch import CORRECT, FIRST, SECOND, _bad
 from test_endpoint_query import query
 from test_tool_localization_query import _raw
 
+from triage import decision_correction, field_recheck
+
 _KEY = "kubernetes.io/service-name"
 _A = f'.metadata.labels["{_KEY}"]=="paymentservice"'
 _B = f'.metadata.labels["{_KEY}"]=="shippingservice"'
@@ -61,11 +63,22 @@ def _trial(selector, predicate, count, total, wrapped):
 
     original = _raw([call(FIRST)], [call(SECOND)])["messages"]
     after = _raw([call(FIRST)], [call(CORRECT)], [call(CORRECT)])["messages"]
-    actor, actions = _walk([*original[:-2], *after[len(original) - 2 :]], "fields")
-    assert actions == [False, True, False, False] and actor.adopted["receipt"] == "nonempty"
-    (last,) = actor.latest["recheck"]["last"]
-    assert last["state"] == "nonempty" and last["issued"] == 3 and last["evidence"] == actor.evidence
-    return actor.evidence["state"]
+    # Always exercise the two receipt readers on an already issued sequence.
+    # Some of these edits can now be rejected *before* the second request.
+    source = {"issued": 2, "turn": 2, "kind": "address_field"}
+    status, evidence = decision_correction._receipt(after[:-3], source)
+    note = field_recheck.review(after, source=2, kind="address_field")
+    (last,) = note["last"]
+    assert status == last["state"] == "nonempty" and last["issued"] == 3 and last["evidence"] == evidence
+    actor, actions = _walk(original[:-2], "fields")
+    if actions[-1]:
+        actor, actions = _walk([*original[:-2], *after[len(original) - 2 :]], "fields")
+        assert actions == [False, True, False, False] and actor.adopted["receipt"] == "nonempty"
+        assert actor.evidence == evidence and actor.latest["recheck"] == note
+    else:
+        assert actions == [False, False] and actor.adopted is None
+        assert actor.latest["notices"][0]["reason"] in ("selector_conflict", "selector_unverified")
+    return evidence["state"]
 
 
 def run():

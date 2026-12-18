@@ -288,6 +288,30 @@ def _selection(choices, rules, single, total, count):
     return labels
 
 
+def pending_issue(params, shape):
+    """Could *one* slice survive both filters? Never infer that any slice exists."""
+    try:
+        _, choices, pattern = _metadata_paths(params["jq_expr"], shape)
+        if pattern:
+            _branches(pattern[1])
+        single, excluded = _fields({"field_selector": None, **params}, 1)
+    except ValueError:
+        return "selector_unverified"
+    try:
+        rules = _label_constraints(params.get("label_selector"))
+        # A single matching object is a necessary condition for an address
+        # property error. No count, label or identity enters the evidence.
+        if pattern:
+            _test_filter(pattern, rules, 1, 1)
+        if choices and not _selection(choices, rules, single, 1, 1):
+            names = {name for path, name in choices if path == ("name",)} - excluded
+            if not names or (single and not names.intersection(single)):
+                return "selector_conflict"
+    except ValueError:
+        return "selector_conflict"
+    return None
+
+
 def projected(expr, data, shape, rows):
     """Veto contradictions only. This never supplies an unprojected name or service."""
     paths, choices, pattern = _metadata_paths(expr, shape)
