@@ -88,9 +88,9 @@ def _receipt(row, reply, call):
 class _Pool:
     """Advance the same generator only through the next completed tool batch."""
 
-    def __init__(self, ctx, reverse):
+    def __init__(self, ctx, reverse, *, scenario=None):
         self.reverse = reverse
-        self.sc = case._Envelope(ctx.count, "observe")
+        self.sc = scenario if scenario is not None else case._Envelope(ctx.count, "observe")
         self.messages = []
         api = ctx.api
         env = loop._load(ctx.program, type(api.structured_type(status="success").status))
@@ -154,6 +154,10 @@ class _Pool:
             else:
                 raise ValueError("missing batch")
         _require(len(sc.inputs) == len(self.requests) and len(sc.completed) == len(sc.schedule))
+        self._append(history, start, batch)
+
+    def _append(self, history, start, batch):
+        sc = self.sc
         at = len(self.cached)
         _require(holmes_io._same_json(sc.history[:at], self.cached))
         rendered = [sc.visible(m) for m in sc.history[at:]]

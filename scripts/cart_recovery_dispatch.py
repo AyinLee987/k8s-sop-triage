@@ -81,7 +81,7 @@ def _logs(session, batch, expected):
     return [receipt]
 
 
-def _arm(session, views, mode):
+def _drive(session, views, mode):
     first, later = views
     batch = {
         "role": "assistant",
@@ -113,9 +113,15 @@ def _arm(session, views, mode):
 
     result = cart_recovery_assist.run(history, budget=3, dispatch_batch=send)
     _require(holmes_io._same_json(original, history[:2]))
-    _require(result.offered == len(session.history) - 1 == sum(len(batch["tool_calls"]) for batch in actions))
+    _require(result.offered == sum(len(batch["tool_calls"]) for batch in actions))
+    return original, actions[0], result
+
+
+def _arm(session, views, mode):
+    original, query, result = _drive(session, views, mode)
+    _require(result.offered == len(session.history) - 1)
     _require(result.state in ("checked", "ambiguous", "unresolved", "conflict"))
-    return original, actions[0], result, control._cost(session)
+    return original, query, result, control._cost(session)
 
 
 def reproduce(source, logs_source, jq):
