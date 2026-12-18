@@ -1266,3 +1266,13 @@ python -B -I -S scripts/decision_drift.py --run FL02-r2 --through-turn 21 --veri
 [固定脚本对照](../scripts/table_column_controls.py)上 20 组删列预览由 4 组给稿、16 组核实，改为 2 组给稿、18 组核实。保留 2 组普通列预览，撤掉 2 组不符合工具说明的建议。旧结果匹配和四种文本筛选效果均保留。不能由此估计换工具后诊断的提升。
 
 另查原有并发实验。144 次模拟执行和 72 对回包核对一致，按原顺序和反向收取结果相同。4 组中能直接取得表格目标值的从 2 组减至 1 组，损失的是原本能被底层打印器读出的服务标签。省略空参数时，第三轮能再次读取的从 0/8 增至 4/8。两种变化都在[原实验记录](DISPATCH_REVIEW.md)中单列。
+
+## 第 805 阶段 · 查发布版本的命令成功了，为什么版本一列全空？
+
+7 次查询 ReplicaSet 发布版本时用了 `.metadata.annotations.deployment.kubernetes.io/revision`。另 1 次按 `.metadata.labels.kubernetes.io/service-name` 查切片所属服务。**这两种写法语法都合法，却都把键名拆成了多级字段。** [Kubernetes 对象元数据](https://github.com/kubernetes/apimachinery/blob/v0.36.1/pkg/apis/meta/v1/types.go#L214-L225)的注解和标签都是字符串映射。[字段解析器](https://github.com/kubernetes/client-go/blob/v0.36.1/util/jsonpath/parser.go#L400-L437)遇到未转义的点就换字段，在字符串上无法[继续取子字段](https://github.com/kubernetes/client-go/blob/v0.36.1/util/jsonpath/jsonpath.go#L370-L406)。即使原键存在，也读不到这个完整键的值。
+
+- [内存对照](../experiments/kubequery/metadata_paths_test.go)固定 client-go v0.36.1。两个键各做存在和缺失两组，分别加入或不加入同前缀字符串。共 8 个对象、24 次读取。原路径全部没有值。转义对照恰好读到 4 个存在的值。简单键对照全部读到。这里的转义只用于核对 Kubernetes 解析行为。
+- [逐笔审计](../scripts/drift_metadata.py)先记录发出时的列号，再按请求标识绑定归档和回包。24 份学习记录的 67 次表格请求有 66 次参数可读。8 份各 1 次触发，均无工具报错。6 次有行，按空白分词后行宽均与标题列数相同，目标位置 95/95 个词都是 `<none>`。2 次有文本筛选，最终无行。分词计数仅作观察，不能从空单元格反推键是否存在。
+- [草稿检查](../triage/decision_metadata.py)只认常见资源上明确的未转义多段限定名。不扫描回包猜错误，不将任意斜杠、缺值、整张映射或另一工具的 jq 路径计为错误。查询时应把完整键作为单个字符串，核实原筛选范围，不自动切换工具。
+
+在仓库根目录运行 `go -C experiments/kubequery test -mod=readonly -count=1 -run TestMetadataPaths` 可独立复核合成对照。学习记录在本机时另用 `python -B -m scripts.drift_metadata`。
