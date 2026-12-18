@@ -121,7 +121,7 @@ OBI（OpenTelemetry eBPF Instrumentation，原 Grafana Beyla）在每个节点�
 | --- | --- |
 | WSL2 + kind 能不能跑 | 能。内核 6.18 有 BTF；节点里有 tracefs、debugfs |
 | 10 个服务都有数据 | 有，加上 cartservice 访问 redis |
-| 网络延迟看不看得到 | **看得到。** FL04 时 frontend 调 GetProduct 的中位数 199ms，productcatalogservice 自己算的只有 2.5ms，差出来的就是网络；ListProducts 同样（181ms 对 2.5ms） |
+| 两端耗时有多大差异 | FL04 时 GetProduct 的 frontend 调用端中位数为 199 ms，productcatalogservice 服务端为 2.5 ms。ListProducts 两端分别为 181 ms 和 2.5 ms。两端差异值得追查，未逐次配对，无法据此量出网络延迟，见[中位数对照](RPC_MEDIANS.md) |
 | pod 重启后指标会不会丢（文档里的已知问题） | 这次没丢：清场删 pod、再滚动更新，两次重启后 10 个服务都接着有数据 |
 | 方法名 | Go 服务全对。非 Go 服务在 OBI 启动前就建好的 gRPC 长连接上显示 `_OTHER`；pod 重启后大部分恢复，currencyservice、paymentservice 仍有一部分 `_OTHER`。从 frontend（Go）这一侧看，所有下游方法名都对 |
 | 日志里的报错 | 非特权模式下进不了 pod 的网络命名空间（`join target netns: operation not permitted`），一次 uprobe 回退到 tracefs 失败。上面的数据都在，暂时不管 |
@@ -196,7 +196,7 @@ Node / .NET / Python / Redis 约 0.06–0.13 ms。而 boutique 每次调用自�
   正式比较前要在装好监控的集群上重测基线。
 - 实验脚本只管 boutique 命名空间，monitoring 不受清场、注入、还原影响。
 - 现在 Agent 的账号和工具都没变，看不到 Prometheus 和 Loki。如果以后给 Agent 查（更像生产）：
-  - 网络类题会变简单很多（OBI 直接指出哪一跳慢），要当新的组单独测；
+  - 可以用两端耗时寻找值得追查的调用路径。对网络类题的实际帮助要单独测，需另找同次请求的网络证据。
   - Loki 保留 48 小时，Agent 能翻到上一轮实验的故障日志和事件（相当于 E-021 的泄漏），要把能查的时间限制在本轮注入之后。
 
 ## 7. 待办
@@ -204,7 +204,7 @@ Node / .NET / Python / Redis 约 0.06–0.13 ms。而 boutique 每次调用自�
 1. ~~部署 Holmes HTTP 服务和接收程序~~：2026-12-09 做完，见第 8 节。
 2. promo-feed-sync 的 CPUThrottlingHigh：静默或排除。
 3. ~~OBI 开销~~：2026-12-09 用户定关 Go 钩子（第 5 节）。
-4. 用 OBI 指标补告警：每个服务的错误率、p95 耗时、调用方和服务端耗时差（网络）。
+4. 用 OBI 指标补充各服务的错误率和 p95 耗时。按同一方法、调用方、时间窗、状态和样本覆盖范围对照两端读数。若差异很大，提示补查同一次尝试的配对计时与[独立网络证据](RPC_MEDIANS.md)。
 5. 装到 sop-lab-2 和 tiktok-k8s-lab（监控栈 + 告警排障）。
 6. 装好监控后重测实验基线。
 7. 决定 Prometheus / Loki / OBI 要不要给 Agent 查（见第 6 节）。
