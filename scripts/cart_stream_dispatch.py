@@ -68,9 +68,19 @@ class _Stats(_Row):
         return self
 
 
-def _compile(source, enabled, *, shadow=False):
+def _compile(source, enabled, *, shadow=False, log_prompt=False):
     """Keep the full method including choice folding, terminal handling and approval staging."""
-    tree = ast.parse(overlay.checked(source, enabled=enabled, shadow=shadow))
+    text = overlay.checked(source, enabled=enabled, shadow=shadow)
+    if log_prompt:
+        # Lab only. Keep the provider's user-tag handling after the temporary edit.
+        origin = "messages=parse_messages_tags(messages),"
+        _require(enabled and shadow and text.count(origin) == 1)
+        text = text.replace(
+            origin,
+            "messages=parse_messages_tags(cart_selector.next_log_input(messages, "
+            "compacted=limit_result.conversation_history_compacted, max_added_bytes=1024) or messages),",
+        )
+    tree = ast.parse(text)
     (merge,) = [v for v in tree.body if getattr(v, "name", None) == "_merge_choices"]
     (cls,) = [v for v in tree.body if getattr(v, "name", None) == "ToolCallingLLM"]
     parts = {

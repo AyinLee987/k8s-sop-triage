@@ -424,3 +424,20 @@ python -B -I -S scripts/decision_drift.py --learn --archive-map --verify --json
 参考 [LangChain 的单次上下文修改](https://docs.langchain.com/oss/python/langchain/context-engineering)和[请求实现](https://github.com/langchain-ai/langchain/blob/master/libs/langchain_v1/langchain/agents/middleware/types.py)。[Reflexion 的局限](https://proceedings.neurips.cc/paper_files/paper/2023/file/1b44b878bb782e6954cd888628510e90-Paper-Conference.pdf#page=9)及[自我纠正的外部反馈对照](https://arxiv.org/pdf/2310.01798#page=8)提示要把现场证据、再次思考与实际收益分开测。未找到可以直接套用的 Kubernetes 生产收益数据。
 
 [实现](../triage/drift_prompt.py)只允许两种内容。互斥条件必须与已收到的空页相符，区分选中后被排除和包含条件本就没有命中。纯数字干扰页须带有检查目的的前提及未展示行数。两类均不推断根因，不能授权重试。整批未完成、调查不连续、现有实验标记、压缩、异常回显或容量不足等有[合成测试](../tests/test_drift_prompt.py)。81 项相关测试通过。两个目标和一个无关工具乱序返回，只有两个目标的副本改变。
+
+## 第 730 阶段 · 模拟模型接口究竟收到了什么？
+
+`python -B -m scripts.drift_prompt_replay --source "$HOLMES"` 在同一离线依赖环境下比较原始和开关打开的两组。只在内存中改固定版 [Holmes 调用点](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1368-L1383)，临时副本只传给本次 completion。与旧实验一样，[标签转换](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/utils/tags.py#L94-L121)、裁剪判断、提供方网络、模型回复和工具执行都由本地替身处理。历史不曾交给真实模型。标签转换在固定版处理用户消息，测试替身原样保留所有消息。
+
+[输入验证](../scripts/drift_prompt_replay.py)单独从整段复盘生成预期时点，不把它传给观察器。模拟完成接口检查原字节前缀、发出号、唯一改动、入参计数缓存及可见轮次，再返回固定回复。用相同渲染函数核对提示，因此另用合成测试核对具体措辞。
+
+| 调查 | 下一次模型决策 | 原发出号 | 临时内容 | 新增 UTF-8 字节 |
+|---|---:|---:|---|---:|
+| FL02-r3 | 20 | 33 | 数字位置 | 241 |
+| FL03-r1 | 13 | 25 | 包含未命中，条件互斥 | 251 |
+| FL05-r1 | 8 | 14 | 包含未命中，条件互斥 | 250 |
+| FL05-r1 | 9 | 16 | 选中后全部排除 | 246 |
+| FL09-r1 | 11 | 20 | 数字位置 | 240 |
+| FL09-r3 | 8 | 14 | 包含未命中，条件互斥 | 250 |
+
+两组各 24 份、475 次决策和 898 个回包。6 次增加共 1,478 字节，其余 469 次请求完全不变。没有额外调用。原轨迹、归档、首个问题和证据的时点都未变，81 项定向测试通过。通过本阶段只证明输入隔离与时点。预定的回复不会反映提示采纳、真实分词开销或误诊变化。
