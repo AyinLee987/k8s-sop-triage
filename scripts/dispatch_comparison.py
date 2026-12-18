@@ -100,6 +100,33 @@ def _check_originals(raw, messages, indices, order, numbers):
             _require(body == saved["data"].replace("\r\n", "\n"))
 
 
+def _check_target_sources(raw, messages, indices, order, notices):
+    """Bind the evidence behind a name warning after freezing every issue-time decision."""
+    targets = {n: row for n, row in notices.items() if row["category"] == "log_target"}
+    if not targets:
+        return
+    requests, replies = holmes_io.completed_tools(messages)
+    for number, row in targets.items():
+        turn = order[number - 1][1]
+        expected = {"pod_delete_event": "events", "pod_name_gap": "pods"}[row["reason"]]
+        verified = 0
+        for prior in row["prior"]:
+            _require(type(prior) is int and 0 < prior < number)
+            cid, sent, _ = order[prior - 1]
+            req, reply = requests[cid], replies[cid]
+            call = raw["tool_calls"][indices[cid] - 1]
+            _require(sent < turn and query_arguments.receipt_consistent(call, req, reply))
+            fn = req["function"]
+            if fn["name"] == log_retry.TOOL:
+                # A combined empty-page warning can cite earlier log calls as well.
+                _check_originals(raw, messages, indices, order, [prior])
+                continue
+            _require(fn["name"] == "kubernetes_jq_query" and coach_feedback.bound(req, reply, call))
+            _require(holmes_io.parse_object(fn["arguments"])["kind"].lower() == expected)
+            verified += 1
+        _require(verified > 0)
+
+
 def _outcomes(raw, messages, indices, order, notices):
     selected = {n: row for n, row in notices.items() if row["category"] == "query_static"}
     if not selected:
@@ -138,6 +165,7 @@ def audit(raw, *, static_checks=False):
         token, turn, _ = order[n - 1]
         _require(hint["call"] == indices[token] and hint["turn"] == turn and hint["visible_from"] == turn + 1)
         after[n] = hint
+    _check_target_sources(raw, messages, indices, order, before)
     _check_originals(raw, messages, indices, order, before.keys() - after.keys())
     assessment = _outcomes(raw, messages, indices, order, before)
     rows = []

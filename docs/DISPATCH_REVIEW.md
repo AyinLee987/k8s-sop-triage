@@ -264,11 +264,11 @@ python -m pytest -q tests/test_log_time_preview.py tests/test_log_end_time.py
 
 打开 `--static-checks` 后，日志请求还会核对发出前可见的 Event 回包。[目标检查](../triage/log_target.py)只识别三个已验证的 jq 投影，要求命名空间为 `boutique`，请求、回显和 v1 events 范围一致，计数吻合且无报错或截断提示。事件必须明确为 `Normal / SuccessfulDelete`，消息完整写出相同 Pod 名称，对象名与名称前缀相符。仅看到 Killing、相似名称或同批未返回的查询都不够。部分投影没有对象类型，不能由名称单独推断控制器类型。
 
-提醒会指回事件的发出编号。先核实当前 Pod 名称与 UID，排查旧实例时查原时间段的留存记录。名称有可能被复用，先前的删除事件无法证明当前实例必然不存在。不会改查另一个副本。并存的时间窗或筛选建议仍保留。
+提醒会指回支持判断的事件或清单的发出编号。多份依据都按发出顺序列出，回复顺序不影响引用。事后审计还需逐份核对存档、请求身份和可见正文，来源存在冲突时不出具已验证的比较结果。先核实当前 Pod 名称与 UID，排查旧实例时查原时间段的留存记录。名称有可能被复用，先前的删除事件无法证明当前实例必然不存在。不会改查另一个副本。并存的时间窗或筛选建议仍保留。
 
 ~~~powershell
 python -B -I -S tests/log_target_pilots.py
-python -m pytest -q tests/test_log_target.py
+python -m pytest -q tests/test_log_target.py tests/test_log_target_name.py tests/test_log_target_sources.py
 ~~~
 
 没有相同名称的删除证据时，可核对此前同命名空间的 Pod 清单。只使用无选择器、范围和数量已核对、逐个读取 `.metadata.name` 的 jq 投影。清单中须找不到请求的全名，并且只有一个条目与目标有相同前缀和五字符尾码，其中间段连续去掉一两个字符后须恰好等于请求名称。多份清单须一致。精确命中、多候选、缺项、重复名称、投影不明或清单冲突都会使这项提示弃权。提醒不显示候选名，不替换请求目标。

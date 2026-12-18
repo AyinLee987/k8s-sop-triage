@@ -149,7 +149,11 @@ def _rows(req, reply, params):
 
 
 def _pod_names(req, reply, params):
-    if req["function"]["name"] != _JQ:
+    if (
+        req["function"]["name"] != _JQ
+        or params["kind"].lower() != "pods"
+        or params.get("namespace") != _NS
+    ):
         return ()
     try:
         fields = container_projection.named_fields(params.get("jq_expr"))
@@ -168,6 +172,21 @@ def _pod_names(req, reply, params):
         name = row["name"]
         if not isinstance(name, str) or not _POD.fullmatch(name) or name in names:
             return ()
+        # The jq output keys are chosen by the caller. Validate every alias of
+        # either identity field, not just fields literally called name or namespace.
+        for alias, path in fields.items():
+            if path == ".metadata.namespace" and row[alias] != _NS:
+                return ()
+            if path == ".metadata.name" and row[alias] != name:
+                return ()
+            if path == ".metadata":
+                meta = row[alias]
+                if (
+                    not isinstance(meta, dict)
+                    or meta.get("namespace") != _NS
+                    or meta.get("name") != name
+                ):
+                    return ()
         names.add(name)
     return names
 
@@ -197,9 +216,20 @@ def _longer_name(pod, names):
     return None
 
 
+def _inventory_request(params):
+    if not params or not isinstance(params.get("kind"), str):
+        return False
+    # A short name or qualification may identify a Pod query but cannot establish
+    # a complete inventory on its own. Let it veto an ambiguous comparison.
+    names = re.split(r"[./]", params["kind"].strip().lower())
+    return any(n in ("pods", "pod", "po") for n in names) and params.get(
+        "namespace"
+    ) in (_NS, None, "", "*")
+
+
 def previous(messages, issued):
     """Called after inventory validation. Only previously returned messages are evidence."""
-    requests, latest, lists = {}, {}, []
+    requests, deleted, lists = {}, {}, []
     for message in messages[:-1]:
         if message["role"] == "assistant":
             for req in message.get("tool_calls") or ():
@@ -210,11 +240,7 @@ def previous(messages, issued):
             if cid in requests:
                 req = requests[cid]
                 params = query_review._object(req["function"]["arguments"])
-                if (
-                    params
-                    and params.get("kind") in ("pods", "pod")
-                    and params.get("namespace") == _NS
-                ):
+                if _inventory_request(params):
                     lists.append((issued[cid], _pod_names(req, message, params)))
                 elif (
                     message.get("name") == _JQ
@@ -222,7 +248,13 @@ def previous(messages, issued):
                     and params.get("kind") == "events"
                 ):
                     for pod in _events(req, message):
-                        latest[pod] = (issued[cid], "pod_delete_event", ADVICE)
+                        deleted.setdefault(pod, set()).add(issued[cid])
+    # Bind every source used by the advice and keep its position stable even
+    # when earlier requests were dispatched concurrently.
+    latest = {
+        pod: (sorted(sources), "pod_delete_event", ADVICE)
+        for pod, sources in deleted.items()
+    }
     if lists:
         # Any ambiguous, filtered or disagreeing inventory vetoes the name hint.
         for req in messages[-1]["tool_calls"]:
@@ -233,7 +265,11 @@ def previous(messages, issued):
             if pod and pod not in latest:
                 peers = {_longer_name(pod, names) for _, names in lists}
                 if None not in peers and len(peers) == 1:
-                    latest[pod] = (lists[-1][0], "pod_name_gap", _NAME_ADVICE)
+                    latest[pod] = (
+                        sorted(n for n, _ in lists),
+                        "pod_name_gap",
+                        _NAME_ADVICE,
+                    )
     return latest
 
 

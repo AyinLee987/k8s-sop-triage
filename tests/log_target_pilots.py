@@ -136,19 +136,20 @@ def _rows(messages, archive):
                 note["action"] == "verify"
                 and request["function"]["name"] == "fetch_pod_logs"
             )
-            (source,) = note["prior"]
-            _require(type(source) is int and 1 <= source < issued)
-            _require(
-                positions[source]["turn"] < turn
-                and positions[source]["visible_from"] <= turn
-            )
-            key = order[source - 1][0]
+            _require(note["prior"] and sorted(set(note["prior"])) == note["prior"])
             target = holmes_io.parse_object(request["function"]["arguments"])
             check = (
                 _check_event if note["reason"] == "pod_delete_event" else _check_name
             )
-            check(saved[key], requests[key], replies[key], target)
-            prior.append(positions[source])
+            for source in note["prior"]:
+                _require(type(source) is int and 1 <= source < issued)
+                _require(
+                    positions[source]["turn"] < turn
+                    and positions[source]["visible_from"] <= turn
+                )
+                key = order[source - 1][0]
+                check(saved[key], requests[key], replies[key], target)
+                prior.append(positions[source])
         if request["function"]["name"] != "fetch_pod_logs":
             continue
         call, reply = saved[cid], replies[cid]

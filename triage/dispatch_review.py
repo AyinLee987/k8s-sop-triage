@@ -247,7 +247,7 @@ def _assess(messages, turn, issued, batch, static_checks, address_states=False):
                 previous = existing.get(number)
                 prior, reason, detail = warning
                 advice = detail + (previous.summary["advice"] if previous else "")
-                controls = [prior, *(previous.summary["prior"] if previous else [])]
+                controls = [*prior, *(previous.summary["prior"] if previous else [])]
                 existing[number] = _notice(number, offset, "log_target", reason, controls, advice)
             continue
         reason = query_preflight.risk(request, number, turn)
