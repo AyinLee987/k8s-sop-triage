@@ -150,13 +150,18 @@ def mark(pairs, folder, grades=None):
             "packet_id": sheet["packet_id"],
             "distinct_answers": len(sheet["answers"]),
         }
+    return verified_score(pairs, folder, grades)[0]
+
+
+def verified_score(pairs, folder, grades):
+    """Return the private mapping with the score, without re-opening the key."""
     private = trial._read(folder / "key.json")
     sheet, key = blind.prepare(pairs, seed=private["seed"])
     require(
         holmes_io._same_json(key, private)
         and holmes_io._same_json(sheet, trial._read(folder / "sheet.json"))
     )
-    return blind.score(sheet, key, grades)
+    return blind.score(sheet, key, grades), key
 
 
 def main():
