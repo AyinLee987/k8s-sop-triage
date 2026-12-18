@@ -147,3 +147,31 @@ python -B -I scripts/incident_revision_audit.py --decision $readerA --decision $
 学习集 24 份中触发 1 份，历史通过的 16 份均未触发。两名独立读者都选了单独解释。两次重建均保留同一个商品目录主因，逐项核对其他字段无更动。原发出序号 13、返回序号 14、日志第 35 和 36 行，拒卡下单耗时 298 毫秒。该耗时包含下单的其他步骤，不能当作拒卡导致的延迟。三份原答整份复核材料合计 810,604 字节。单看同一份被选中的答卷，按相同紧凑 JSON 编码从 195,522 降至 3,529 字节，少 98.2%。不含宿主首次调查、模型输出、判分或传输封装。尚未测量 token 或费用。
 
 本次范围根据已看过的第三轮案例选定。两位阅读者判断同一个例，样本仍为一。没有把一次分类选择算成一次新的通过，也没有在留出集估计误改率。
+
+## 固定版本的 HolmesGPT 调查循环
+
+[IncidentObserver](../triage/incident_observer.py) 仅供宿主显式启用。使用[原来的循环接点](DISPATCH_REVIEW.md)，每次新调查创建一个实例。合并前调用 `inspect_choices`，合并后用 `choose` 核对原消息。所有阶段都原样返回提供者消息。只有在正常结束、没有工具请求、连续历史且未压缩的情况下，才可能复核拒卡次因。
+
+宿主可在写入终稿前保留当时的私有快照，交给独立的本地审阅流程。不要为了等待复核而阻塞调查。保存的快照需含原始历史、消息对象和最初问题，不能把敏感内容记入公共日志。读取示例使用当时的对象和压缩状态。
+
+~~~python
+options = {"prompt": initial_question, "compacted": was_compacted}
+packet = observer.packet(history, message, **options)
+if packet is not None:
+    choice = local_reader(packet)
+    proposal = observer.proposal(history, message, choice, **options)
+~~~
+
+`local_reader` 由宿主提供。实际返回的选择须绑定同一个复核包。调用 `proposal` 一次即消耗本次机会，复核失败或答卷变化时不生成建议。仅显示独立的候选 JSON，保留原始答卷。当前没有在生产进程安装补丁。
+
+### 离线复验
+
+使用固定版 LiteLLM、OpenAI Python、Pydantic 和已核对摘要的 HolmesGPT 源码。移除模型凭据并启用本地价格表。参数 `--decision` 可省略。若使用，传入上节一位读者的选择文件。
+
+~~~bash
+LITELLM_LOCAL_MODEL_COST_MAP=True python3 -B -m scripts.incident_stream_replay --source "$HOLMES" --decision "$READER"
+~~~
+
+[重放器](../scripts/incident_stream_replay.py) 运行提交 27c623e 的原始调查循环和带观察器的同一循环。以 LiteLLM 消息对象重建每一轮已存的助手消息，每轮按单个已合并选择处理。工具名列表、计数缓存、模拟完成顺序和工具返回均来自固定数据或替身。工具请求须逐字段匹配后才能收到存档中的可见回包。没有执行历史命令、访问集群、发起新模型请求或模拟实际调度耗时。
+
+每组重放 24 份调查，451 批工具请求，898 个回包。其中 768 个成功，116 个无数据，14 个报错，231 批的返回顺序与发出顺序不同。两组每次送给模型的历史、最终历史、终稿和发出、返回顺序均与原记录一致。两位读者各重放一次，每次仅在同一份终稿生成一个复核包，与离线版本逐项相同。每次只有一个独立建议，再次提交同一选择不会生成第二份。此实验验证的是交付、隔离和完整性，尚未测量在真实模型、并发调度或在线审批链路中的效果。
