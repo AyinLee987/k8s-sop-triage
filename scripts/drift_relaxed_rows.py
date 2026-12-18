@@ -6,6 +6,7 @@ comparison inputs use archive positions. Never join the two ordinals directly.
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from collections import Counter
@@ -156,8 +157,81 @@ def collect():
     return {"counts": dict(counts), "records": records}
 
 
+def _label(number, archive):
+    return f"#{number}" if number == archive else f"#{number}（归档 #{archive}）"
+
+
+def render(report):
+    c = Counter(report["counts"])
+    lines = [
+        "# 日志重查时，旧条件会挡住哪些行？",
+        "",
+        (
+            f"共 {c['contrasts']} 组重查。{c['positions_differ']} 组至少一个发出号和归档号不同。"
+            "以下按发出号引用，括号中列出有差异的归档号。各轮次均按助手决策计。"
+        ),
+        "",
+        (
+            f"后一次查询仍为空的有 {c['empty']} 组。另有 {c['verified']} 组能逐行核实，"
+            f"显示 {c['shown']} 行，恢复原来的文本条件会挡住其中 {c['hidden']} 行。"
+            + (f"另有 {c['unverified']} 组非空页无法核实。" if c["unverified"] else "")
+        ),
+        "",
+        (
+            "只复算后来显示的行。旧输入可能不同，同样的相对时间也会随查询时间移动。"
+            "跨页可能重复，行数不能当作请求数。"
+        ),
+        "",
+        "| 调查 | 原调用 | 看到空页 | 重查轮 | 重查调用 | 看到回包 | 参数变化 | 旧条件会挡住 / 实显 |",
+        "|---|---|---:|---:|---|---:|---|---:|",
+    ]
+    warnings = []
+    for label, records in sorted(report["records"].items()):
+        for row in sorted(records, key=lambda r: r["issued"]):
+            first = _label(row["prior_issued"], row["prior_archive"])
+            second = _label(row["issued"], row["archive"])
+            hidden = row.get("would_hide")
+            outcome = (
+                "仍为空"
+                if not row["shown"]
+                else ("无法核实" if hidden is None else f"{hidden} / {row['shown']}")
+            )
+            change = "只撤文本条件" if row["only_removal"] else "还改了其他参数"
+            lines.append(
+                f"| {label} | {first} | {row['prior_visible']} | {row['turn']} | {second} | "
+                f"{row['visible_from']} | {change} | {outcome} |"
+            )
+            if collided := row.get("ordinal_collisions"):
+                targets = "、".join(f"#{n}" for n in collided)
+                warnings.append(
+                    f"- {label} 的 {targets} 引用发出 #{row['archive']}，与这里的 {second} 是不同调用。"
+                )
+    lines += [
+        "",
+        "## 后续请求号筛选",
+        "",
+        (
+            f"按调用 ID 和可见行定位，能直接关联的后续筛选共 {c['links']} 次。"
+            f"若混用两套编号，可能误连 {c['ordinal_collisions']} 次。"
+            "未关联不能说明 Agent 没用过这一页。"
+        ),
+        *(["", *warnings] if warnings else []),
+    ]
+    return "\n".join(lines)
+
+
 if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    cli.add_argument(
+        "--markdown", action="store_true", help="Show issued and differing archive positions side by side"
+    )
+    args = cli.parse_args()
     try:
-        print(json.dumps(collect(), allow_nan=False, sort_keys=True))
+        data = collect()
+        if args.markdown:
+            sys.stdout.reconfigure(encoding="utf-8")
+            print(render(data))
+        else:
+            print(json.dumps(data, allow_nan=False, sort_keys=True))
     except Exception:  # noqa: BLE001 - never display input data after a failed binding
         raise SystemExit("Could not verify an archived log comparison.") from None

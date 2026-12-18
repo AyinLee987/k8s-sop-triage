@@ -61,3 +61,21 @@ def test_changed_receipt_cannot_supply_the_counterfactual():
     raw["tool_calls"][1]["result"]["data"] += "extra"
     with pytest.raises(ValueError):
         trial.audit(raw["messages"], raw["tool_calls"])
+
+
+def test_review_table_distinguishes_archive_collisions_from_verified_references():
+    h = pair()
+    (row,) = trial.audit(h["messages"], h["tool_calls"][::-1])
+    row["ordinal_collisions"] = [5, 7]
+    report = {
+        "counts": {"contrasts": 1, "ordinal_collisions": 2, "positions_differ": 1},
+        "records": {"trial": [row]},
+    }
+    text = trial.render(report)
+    assert "| trial | #1（归档 #2） | 2 | 2 | #2（归档 #1） | 3 | 只撤文本条件 | 10 / 10 |" in text
+    assert "#5、#7 引用发出 #1" in text and "可能误连 2 次" in text
+    row["would_hide"] = None
+    assert "只撤文本条件 | 无法核实" in trial.render(report)
+    row["shown"] = 0
+    assert "只撤文本条件 | 仍为空" in trial.render(report)
+    assert trial._label(2, 2) == "#2"
