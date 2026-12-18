@@ -385,3 +385,11 @@ python -B -I -S scripts/decision_drift.py --learn --archive-map --verify --json
 复现了把第 1 轮改为 JSON 的 `true` 后仍通过核验的问题。Python 的普通相等比较也会放过 `1.0`。已让离线前缀核验和逐轮回放复用严格 JSON 比较，分别核对最终提示、并列首项、语法位置、事件与字段缺口。在逐轮过滤前检查轮次范围，防止第 0 轮或末轮之后的记录被整个跳过。
 
 [19 个反例](../tests/test_drift_position_types.py)覆盖分开序列化的首项和事件、数字类型、上下界以及嵌套来源位置。改前全部失败，改后 81 项相关测试通过。24 份学习轨迹的归档编号和定位结果保持一致。固定 Holmes 版本两组仍各回放 475 次决策和 898 个回包，汇总与此前一致。未请求模型或执行集群操作。
+
+## 第 725 阶段 · 列举资源被拒之后，是否只改 jq 重查？
+
+[Kubernetes 授权](https://kubernetes.io/docs/reference/access-authn-authz/authorization/#request-attributes-used-in-authorization)考虑请求身份、动作、命名空间、资源等。[固定版 Holmes](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L193-L215)先取列表，再运行 jq。改变表达式无法改变前一阶段的权限要求。授权可能已变，重试本身不能说明动作错误。[AgentRx 第 3 页](https://arxiv.org/pdf/2602.02475#page=3)还要求区别未恢复的关键错误。这里仅检查后续请求是否存在。
+
+从 24 份固定学习记录中检查外层成功的 264 条 jq 或表格结果。7 份调查共 8 次明确拒绝，全部通过原始参数、调用身份、回包和归档核对。从每次拒绝首次可见起检查所有后续 jq 请求，包含结果未知的调用。8 次里有 7 次后来继续用 jq，**0 次沿用完全相同的 kind 参数**，0 次仅改表达式或原样重发。后续请求未遇到 kind 缺失。FL03-r2 第 7 轮的发出号 13、14 对应归档号 14、13，均在第 8 轮才看到拒绝，不能互称重试。未推断别名或跨工具的等价性。
+
+`python -I -B -S scripts/drift_denied.py` 可重现。按拒绝事件数统计机会，首个同范围批次中的后续请求按调查和发出号去重。84 项相关测试通过。按预案停止，不添加提示或修改定位。
