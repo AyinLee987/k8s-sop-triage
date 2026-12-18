@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import log_dispatch_coverage as audit
+import log_optional_previews as previews
 
 _ROOT = Path(__file__).resolve().parent
 _LABELS = {
@@ -82,8 +83,58 @@ def _entry(row):
     return result
 
 
-def render(report):
-    rows = [_entry(row) for row in report["failed_calls"]]
+def _coordinate(row):
+    return (row["source"], *(_positive(row[k]) for k in ("trace", "turn", "issued")))
+
+
+def _entries(failed, options):
+    # Reconcile both held and ready candidates. A missing held row must
+    # not silently change the population for the optional preview study.
+    if options is None:
+        return [_entry(row) for row in failed]
+    pending = {}
+    for candidate in options:
+        key = _coordinate(candidate)
+        if key in pending:
+            raise ValueError("duplicate candidate")
+        pending[key] = candidate
+    entries = []
+    for row in failed:
+        item = _entry(row)
+        entries.append(item)
+        reason = row.get("static_reason")
+        if reason not in previews._OPTIONS:
+            continue
+        candidate = pending.pop(_coordinate(row))
+        choice = previews._OPTIONS[reason][0]
+        issue = "time" if choice == "open_end" else "invalid_arguments"
+        position = _positive(candidate["position"])
+        size = _positive(candidate["batch"])
+        if (
+            row["issue"] != issue
+            or row["static"] != "match"
+            or row["static_action"] != "verify"
+            or candidate["choice"] != choice
+            or candidate["state"] not in ("held", "ready")
+            or position > min(size, row["issued"])
+        ):
+            raise ValueError("inconsistent optional preview")
+        if candidate["state"] == "held":
+            continue
+        change = "确认按最近一段时间查询"
+        if choice == "lookback_filter":
+            change = {
+                "filter": "给包含条件补引号",
+                "exclude_filter": "给排除条件补引号",
+            }[candidate["field"]]
+        item["static"]["option"] = f"同批第 {position}/{size} 项 · {change}"
+    if pending:
+        raise ValueError("unmatched optional preview")
+    return entries
+
+
+def render(report, options=None):
+    rows = _entries(report["failed_calls"], options)
     overall = report["all"]
     if overall["failures"] != len(rows) or len(rows) == 0:
         raise ValueError("unexpected denominator")
@@ -121,7 +172,7 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     try:
-        page = render(audit.run())
+        page = render(audit.run(), previews.run()["requests"])
         with args.out.open("x", encoding="utf8", newline="\n") as output:
             output.write(page)
     except (OSError, *audit.pilots._INVALID):

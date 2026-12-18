@@ -35,8 +35,11 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 .bar b{text-align:right}
 .note{border-left:4px solid #bf703b;padding:12px 20px;background:#fff8ee;color:#6c3714;border-radius:0 10px 10px 0}
 .toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:16px 0}
-label{white-space:nowrap}
-input{accent-color:var(--teal);width:16px;height:16px;vertical-align:-2px}
+#actions{display:flex;gap:7px;flex-wrap:wrap;margin:16px 0 10px}
+#actions button{font-size:14px;padding:7px 13px}
+#actions button[aria-pressed=true]{background:var(--teal);color:white;border-color:var(--teal)}
+#guidance{font-size:14px}
+td small{display:block;color:var(--teal);font-size:13px}
 #status{margin-left:auto;color:var(--muted)}
 .scroll{max-height:540px;overflow:auto;border-bottom:1px solid var(--line)}
 table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:14px}
@@ -79,11 +82,11 @@ footer{font-size:14px}
 <section class="panel">
 <h2>逐条核对失败请求</h2>
 <p>按发出和回包两种顺序分别编号。同批调用可能倒序返回。依据编号指向同一份调查里更早发出的请求。</p>
+<div id="actions" role="group" aria-label="按可采取的操作筛选"></div>
+<p id="guidance"></p>
 <div class="toolbar">
 <select id="source" aria-label="记录来源"><option value="">所有来源</option><option>试跑</option><option>学习</option><option>单次告警</option></select>
 <select id="kind" aria-label="失败类别"><option value="">所有错误类别</option></select>
-<label><input type="checkbox" id="misses"> 只看未命中</label>
-<label><input type="checkbox" id="drafts"> 只看有草稿</label>
 <button id="reset">清除筛选</button>
 <span id="status" aria-live="polite"></span>
 </div>
@@ -105,23 +108,41 @@ const rows=/*ROWS*/;
 const el=id=>document.getElementById(id);
 const kinds=[...new Set(rows.map(r=>r.issue))].sort((a,b)=>rows.filter(r=>r.issue===b).length-rows.filter(r=>r.issue===a).length);
 for(const kind of kinds){el("kind").add(new Option(kind,kind))}
-let mode="static";
+let mode="static",selection="all";
 const matches=(row,policy)=>row[policy].status==="命中";
 const count=(set,policy)=>set.filter(r=>matches(r,policy)).length;
+const labels={all:"全部",drafts:"直接有草稿",optional:"选择后预览",verify:"仅提示核对",after:"回包后确认",misses:"未命中"};
+function group(row){
+  if(!matches(row,mode)){return mode==="static"&&row.after?"after":"misses"}
+  if(row[mode].option){return "optional"}
+  return row[mode].action==="有草稿"?"drafts":"verify";
+}
 function showTable(){
-  const source=el("source").value,kind=el("kind").value,misses=el("misses").checked;
-  const shown=rows.filter(r=>r.trace.startsWith(source)&&(!kind||r.issue===kind)&&(!misses||!matches(r,mode))&&(!el("drafts").checked||r[mode].action==="有草稿"));
+  const source=el("source").value,kind=el("kind").value;
+  const subset=rows.filter(r=>r.trace.startsWith(source)&&(!kind||r.issue===kind));
+  const shown=subset.filter(r=>selection==="all"||group(r)===selection);
+  for(const button of el("actions").children){
+    const size=button.id==="all"?subset.length:subset.filter(r=>group(r)===button.id).length;
+    button.textContent=labels[button.id]+"　"+size;
+    button.setAttribute("aria-pressed",String(selection===button.id));
+  }
   const records=el("records");
   records.replaceChildren();
   for(const row of shown){
     const tr=records.insertRow();
     if(!matches(row,mode)){tr.className="miss"}
-    for(const value of [row.trace,row.turn,"#"+row.issued,"#"+row.returned,row.issue,row[mode].status,row[mode].action,row[mode].text]){
+    for(const value of [row.trace,row.turn,"#"+row.issued,"#"+row.returned,row.issue,row[mode].status,labels[group(row)],row[mode].text]){
       const cell=tr.insertCell();
       cell.textContent=value;
       if(value==="命中"){cell.className="hit"}
     }
+    if(row[mode].option){
+      const note=document.createElement("small");
+      note.textContent=row[mode].option;
+      tr.lastElementChild.append(note);
+    }
   }
+  if(!shown.length){const cell=records.insertRow().insertCell();cell.colSpan=8;cell.textContent="当前筛选下没有记录。可清除筛选查看全部请求。"}
   el("status").textContent="显示 "+shown.length+" / "+rows.length+" 条";
   records.closest(".scroll").scrollTop=0;
   const receipts=el("receipts");
@@ -140,7 +161,19 @@ function showPolicy(policy){
   const hits=count(rows,policy),any=rows.filter(r=>r[mode].status!=="未命中").length;
   el("ratio").textContent=hits;
   const drafts=rows.filter(r=>matches(r,mode)&&r[mode].action==="有草稿").length;
-  el("compare").textContent="其中 "+drafts+" 次提供草稿，"+(hits-drafts)+" 次只提示核对。"+(any>hits?"另有 "+(any-hits)+" 次提示了其他问题。":"");
+  const optional=rows.filter(r=>group(r)==="optional").length;
+  el("compare").textContent="其中 "+drafts+" 次直接有草稿，"+(optional?optional+" 次选择后可预览，":"")+(hits-drafts-optional)+" 次仅提示核对。"+(any>hits?"另有 "+(any-hits)+" 次提示了其他问题。":"");
+  const actions=el("actions");
+  actions.replaceChildren();
+  for(const id of Object.keys(labels)){
+    if(id!=="all"&&!rows.some(r=>group(r)===id)){continue}
+    const button=document.createElement("button");
+    button.id=id;
+    button.onclick=()=>{selection=id;showTable()};
+    actions.append(button);
+  }
+  if(!el(selection)){selection="all"}
+  el("guidance").textContent=optional?"选择后预览需要指定同批中的一条请求。查最新情况可保留滚动窗口，复查原告警需另行确认原时刻。此页只展示核对结果。":"命中要求提醒与实际错误类别一致。请在重试前核实原查询意图。";
   const bars=el("bars");
   bars.replaceChildren();
   for(const kind of kinds){
@@ -158,9 +191,7 @@ function showPolicy(policy){
 el("base").onclick=()=>showPolicy("default");
 el("expanded").onclick=()=>showPolicy("static");
 for(const id of ["source","kind"]){el(id).onchange=showTable}
-el("drafts").onchange=()=>{el("misses").checked=false;showTable()};
-el("misses").onchange=()=>{el("drafts").checked=false;showTable()};
-el("reset").onclick=()=>{el("source").value="";el("kind").value="";el("misses").checked=el("drafts").checked=false;showTable()};
+el("reset").onclick=()=>{el("source").value="";el("kind").value="";selection="all";showTable()};
 showPolicy(mode);
 </script>
 </body>

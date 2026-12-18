@@ -32,12 +32,14 @@ def _require(ok):
 
 def _freeze(messages):
     """Process each pending prefix without the archive, later replies or outcome labels."""
+    issued = 0
     for end, message in enumerate(messages, 1):
         if message["role"] != "assistant" or not message.get("tool_calls"):
             continue
         prefix = messages[:end]
         review = dispatch_review.plan(prefix, static_checks=True)
-        _require(review.state == "ready")
+        size = len(message["tool_calls"])
+        _require(review.state == "ready" and review.batch_size == size)
         for item in review.items:
             hint = item.summary
             option = _OPTIONS.get(hint["reason"])
@@ -45,6 +47,9 @@ def _freeze(messages):
                 continue
             choice, select = option
             pos = hint["position"]
+            _require(
+                type(pos) is int and 1 <= pos <= size and hint["issued"] == issued + pos
+            )
             fn = message["tool_calls"][pos - 1]["function"]
             _require(
                 fn["name"] == "fetch_pod_logs"
@@ -89,6 +94,7 @@ def _freeze(messages):
             else:
                 _require(draft == dispatch_draft.Draft("held"))
             yield row, original, changed
+        issued += size
 
 
 def _cases():

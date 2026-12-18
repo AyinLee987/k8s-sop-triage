@@ -114,3 +114,97 @@ def test_after_reply_is_a_separate_checked_observation():
             page._entry({**data, "after_reply": {**data["after_reply"], **change}})
     with pytest.raises(ValueError):
         page._entry({**data, "issue": "invalid_arguments"})
+
+
+def _candidate():
+    return {
+        "source": "pilots",
+        "trace": 1,
+        "turn": 4,
+        "issued": 9,
+        "position": 2,
+        "batch": 3,
+        "choice": "lookback_filter",
+        "state": "ready",
+        "field": "exclude_filter",
+        "arguments": _PRIVATE,
+    }
+
+
+def _optional():
+    record = _record()
+    record.update(static_reason="invalid_json", static_action="verify")
+    return record
+
+
+@pytest.mark.parametrize(
+    "field,description",
+    [("filter", "给包含条件补引号"), ("exclude_filter", "给排除条件补引号")],
+)
+def test_one_position_preview_does_not_authorize_an_ordinary_draft(field, description):
+    data = _report()
+    data["failed_calls"] = [_optional()]
+    data["all"]["static"]["matching_previews"] = 0
+    inputs = (data, [{**_candidate(), "field": field}])
+    before = deepcopy(inputs)
+    html = page.render(*inputs)
+    assert inputs == before and _PRIVATE not in html
+    assert f"同批第 2/3 项 · {description}" in html
+    assert '"action": "需核对", "option":' in html
+    assert '"action": "有草稿"' not in html
+    (entry,) = page._entries(data["failed_calls"], inputs[1])
+    assert "option" not in entry["default"]
+
+
+def test_use_issued_order_for_mixed_batch_and_leave_held_items_alone():
+    first = {**_optional(), "issued": 8, "returned": 9}
+    second = {**_optional(), "issue": "time", "static_reason": "literal_end_time"}
+    options = [
+        {**_candidate(), "choice": "open_end"},
+        {**_candidate(), "issued": 8, "position": 1, "state": "held"},
+    ]
+    held, ready = page._entries([first, second], options)
+    assert "option" not in held["static"]
+    assert ready["static"]["option"] == "同批第 2/3 项 · 确认按最近一段时间查询"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"state": "sent"},
+        {"source": "learning_and_incident"},
+        {"trace": True},
+        {"trace": 2},
+        {"issued": 8},
+        {"turn": 3},
+        {"position": False},
+        {"position": 0},
+        {"position": 4},
+        {"position": 10, "batch": 10},
+        {"batch": True},
+        {"batch": -1},
+        {"choice": "open_end"},
+        {"field": _PRIVATE},
+    ],
+)
+def test_reject_unbound_or_unsafe_options(change):
+    with pytest.raises((KeyError, ValueError)):
+        page._entries([_optional()], [{**_candidate(), **change}])
+
+
+@pytest.mark.parametrize(
+    "records,options",
+    [
+        ([_optional()], []),
+        ([], [_candidate()]),
+        ([_optional()], [_candidate()] * 2),
+        ([_optional()] * 2, [_candidate()]),
+        ([_record()], [_candidate()]),
+        ([{**_optional(), "static": "other"}], [_candidate()]),
+        ([{**_optional(), "static_action": "preview"}], [_candidate()]),
+        ([{**_optional(), "issue": "time"}], [_candidate()]),
+    ],
+)
+def test_reconcile_full_candidate_set(records, options):
+    with pytest.raises((KeyError, ValueError)):
+        page._entries(records, options)
