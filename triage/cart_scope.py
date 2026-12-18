@@ -14,10 +14,99 @@ from triage.log_preview import clipped
 from triage.trajectory import parse_report
 
 _SOURCES = ("frontend", "cartservice")
-_ADD = re.compile(r"(?<![A-Za-z])AddItem(?:Async)?(?![A-Za-z])|加购", re.IGNORECASE)
+_ADD = re.compile(r"(?<![A-Za-z0-9_])AddItem(?:Async)?(?![A-Za-z0-9_])|加购", re.IGNORECASE)
 _MS = re.compile(r"[0-9]\s*(?:ms\b|ms(?=[\u4e00-\u9fff])|毫秒)", re.IGNORECASE)
 _ENTRY = re.compile(r"AddItemAsync called with userId=[^,\s]+, productId=[^,\s]+, quantity=[0-9]+")
 _LIMIT = re.compile(r"Display: Showing latest ([0-9,]+) of ([0-9,]+) (?:filtered )?logs \(([0-9,]+) omitted\)")
+
+
+# A duration needs its own subject. Do not borrow the timing of a
+# neighbouring read just because an AddItem entry was also mentioned.
+_UNCERTAIN = re.compile(
+    r"没有|待查|待测|缺少|不|并非|无|未|假设|可能|如果|推测|待核|存疑|传言|"
+    r"排除|除外|除去|例外|忽略|反例|除[了开]? *(?:AddItem|加购)|以外|先前|此前|撤回|推翻|否认|误判|"
+    r"假如|若|是否|待确认|猜测|估算|疑似|例如|比如|缺乏|仅有入口|只看到入口|的话|错误|假定|设想|或许|[?？]|"
+    r"预计|预估|推断|需验证|需确认|需核|待定|撤销|误读|误以为|仍缺|有待|也许|待验|仅假定|怀疑|假想|或为",
+    re.IGNORECASE,
+)
+_GROUP = re.compile(
+    r"每一?[个次笔种][\u4e00-\u9fff A-Za-z-]{0,20}?(?:调用|请求|方法|操作|RPC)\s*"
+    r"(?:（([^（）()]{1,100})）|\(([^（）()]{1,100})\))",
+    re.IGNORECASE,
+)
+_MEMBER = re.compile(
+    r"(?:也|还)?(?:包括|包含|含)?\s*(?:GetCart|EmptyCart|AddItem|加购)(?:Async)?"
+    r"(?:\s*(?:等|在内|路径|操作|调用|请求|方法|写入|读写|等操作|等方法|等路径))?",
+    re.IGNORECASE,
+)
+_NUMBER = r"[0-9]{1,5}(?:\.[0-9]{1,3})?"
+_TIMED = re.compile(
+    r"\s*(?:的|每次|调用|操作|请求|RPC)?\s*(?:(?:相比|相较|比)于?(?:基线|原先|原来|平时))?"
+    r"\s*(?:都|均|各|稳定|均稳定|都稳定|平均)?\s*"
+    r"(?:耗时|用时|延迟|等待|变慢|慢|增加|多出|多等|多花|要花|处理时长|多耗时|额外耗时|耗时增加|耗时多出)"
+    r"\s*(?:了|为|达|约为|了约|约|大约|足足|稳定多出约)?\s*"
+    + _NUMBER
+    + r"(?:\s*(?:[-–—~～]|至|到)\s*"
+    + _NUMBER
+    + r")?\s*(?:ms|毫秒)"
+    r"(?=$|[，,。：:、；; \t]|左右|以上|以下)",
+    re.IGNORECASE,
+)
+
+
+_DURATION = _NUMBER + r"\s*(?:ms|毫秒)"
+_CHANGE = re.compile(
+    r"\s*(?:耗时|用时|延迟)?\s*(?:由|从)\s*"
+    + _DURATION
+    + r"\s*(?:变为|变成|升至|上升至|增加到|增至|降至|下降至|减少到)\s*"
+    + _DURATION
+    + r"(?:左右)?",
+    re.IGNORECASE,
+)
+_ALLOCATED = re.compile(
+    r"(?:多出|额外)(?:来)?的\s*" + _DURATION + r"\s*(?:都|全部|全)?(?:花|用)在(?:了)?\s*",
+    re.IGNORECASE,
+)
+
+
+def timing_claim(text):
+    """Recognize one explicit write duration or a qualified per-call list."""
+    if type(text) is not str or len(text) > 4096:
+        return None
+    if re.search(r"撤回|撤销|推翻|否认|只测到|仅测到|实际只测|有待验证|仍需验证|误读|不成立", text):
+        return None
+    matches = []
+    for sentence in re.split(r"[。；;\n]", text):
+        sentence = " ".join(sentence.split())
+        if not (add := _ADD.search(sentence)):
+            continue
+        if _UNCERTAIN.search(sentence):
+            return None
+        if len(_ADD.findall(sentence)) != 1:
+            continue
+        if re.search(
+            r"(?:比|较|相比于|相对于|比起|较之|相对|相较于|快于|慢于|对比|相比)\s*$", sentence[: add.start()]
+        ):
+            return None
+        spans = len(_MS.findall(sentence))
+        if spans == 2 and _CHANGE.fullmatch(sentence, add.end()):
+            matches.append("change")
+            continue
+        if spans != 1:
+            continue
+        if _ALLOCATED.fullmatch(sentence, 0, add.start()) and add.end() == len(sentence):
+            matches.append("allocation")
+            continue
+        if _TIMED.match(sentence, add.end()):
+            matches.append("direct")
+            continue
+        for group in _GROUP.finditer(sentence):
+            if not group.start() < add.start() < group.end() or not _TIMED.match(sentence, group.end()):
+                continue
+            names = re.split(r"[,，、/]", group[1] or group[2])
+            if all(_MEMBER.fullmatch(name.strip()) for name in names):
+                matches.append("group")
+    return matches[0] if len(matches) == 1 else None
 
 
 def _claim(raw, trace):
@@ -30,19 +119,8 @@ def _claim(raw, trace):
         if not key.startswith("root_causes.") or claim["services"] != ["cartservice"]:
             continue
         cause = report["root_causes"][int(key.split(".")[1])].get("cause")
-        if not isinstance(cause, str):
-            continue
-        for sentence in re.split("[。；;\\n]", cause):
-            if (
-                _ADD.search(sentence)
-                and _MS.search(sentence)
-                and not re.search(
-                    r"未知|没有|待查|缺少|不含|不包括|并非|不能|无法|尚未|未测|未见|未验证|假设|可能|如果|[?？]",
-                    sentence,
-                )
-            ):
-                candidates.append(key)
-                break
+        if timing_claim(cause):
+            candidates.append(key)
     return candidates[0] if len(candidates) == 1 else None
 
 
