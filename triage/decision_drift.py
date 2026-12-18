@@ -15,6 +15,7 @@ from triage import (
     decision_filters,
     decision_log_time,
     decision_review,
+    decision_scope,
     decision_selectors,
     decision_series,
     decision_status,
@@ -49,7 +50,7 @@ REASONS = {
     ),
     "scope_conflict": (
         "把一项失败列为次因，又明确说它对主诉的延迟贡献为零。",
-        "分别核对单次失败和大范围延迟，保留主因并检查有无共同依赖。",
+        "请分开核对失败和延迟。核实监控窗口和共同依赖，现有证据不足以确认延迟贡献为零。",
     ),
 }
 
@@ -197,6 +198,7 @@ def _classify(prefix, note):
         if check := note.get("symptom_check"):
             src = check["source"]
             _require(src["visible_from"] <= turn)
+            step["answer_evidence"] = decision_scope.evidence(prefix[:-1], check)
             events.append(
                 _location(
                     turn,
@@ -336,7 +338,7 @@ def locate(messages, *, compacted):
             "turns": turn,
             "calls": len(turns),
             "last": note["state"],
-            **({"terminal": step["terminal"]} if "terminal" in step else {}),
+            **{k: step[k] for k in ("terminal", "answer_evidence") if k in step},
             "first": _first(events, "turn"),
             "first_issue": first_issue,
             "syntax": syntax,

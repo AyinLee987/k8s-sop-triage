@@ -60,8 +60,9 @@ def _check_steps(messages, report):
         if msg["role"] == "assistant":
             step = decision_drift.pending(messages[: i + 1], compacted=False)
             _require(step is not None)
-            expected = report.get("terminal") if i == len(messages) - 1 else None
-            _require(holmes_io._same_json(step.get("terminal"), expected))
+            for key in ("terminal", "answer_evidence"):
+                expected = report.get(key) if i == len(messages) - 1 else None
+                _require(holmes_io._same_json(step.get(key), expected))
             _require(
                 holmes_io._same_json(
                     step.get("filter_updates", []), drift_receipts.filter_updates(report, step["turn"])
@@ -312,7 +313,38 @@ _ERROR_NAMES = {
 }
 
 
-def _describe(e, arrivals):
+def _scope_evidence(event, source):
+    _require(
+        source["turn"] == event["turn"]
+        and source["field"] == event["field"]
+        and [source["issued"]] == event["prior"]
+        and source["visible_from"] == event["source_visible"]
+    )
+    lines = source["completion_lines"]
+    text = f"#{source['issued']} 的日志从第 {source['visible_from']} 轮起可见。"
+    if source["kind"] == "card_rejection":
+        text += f"第 {source['error_line']} 行拒卡和第 {lines[0]} 行下单 500 属于同一请求。"
+    else:
+        _require(source["kind"] == "http_500_burst")
+        if lines[-1] - lines[0] + 1 == len(lines):
+            position = f"第 {lines[0]} 至 {lines[-1]} 行"
+        elif len(lines) <= 6:
+            position = "第 " + "、".join(map(str, lines)) + " 行"
+        else:
+            position = f"从第 {lines[0]} 行起"
+        text += f"{position}有 {len(lines)} 笔 GET /cart 返回 500。"
+        if source["unpaired"]:
+            text += f"本页有 {source['unpaired']} 笔未匹配到同一请求更早的错误行。"
+        text += "完成行本身不能确定故障服务。"
+    if source["omitted"]:
+        text += f"另有 {source['omitted']} 行未展示。"
+    return (
+        text + f"初始监控有 {source['slow']} 个慢请求、{source['http_5xx']} 个 5xx，"
+        f"至少 {source['slow_without_http_5xx_min']} 个慢请求未返回 5xx。"
+    )
+
+
+def _describe(e, arrivals, source=None):
     step = f"第 {e['turn']} 轮"
     if e["issued"] is None:
         step += f"提交 {e['field']}"
@@ -350,6 +382,8 @@ def _describe(e, arrivals):
             spot += f"请核对 {e['field']} 是否{why}。"
         return f"{step}。{spot}"
     why, advice = decision_drift.REASONS[e["kind"]]
+    if e["kind"] == "scope_conflict" and source is not None:
+        return f"{step}。{why}" + _scope_evidence(e, source) + advice
     if e["prior"]:
         times = {arrivals.get(n) for n in e["prior"]}
         if len(times) == 1 and None not in times and (seen := times.pop()) <= e["turn"]:
@@ -358,7 +392,7 @@ def _describe(e, arrivals):
             why += "参见此前发出的 " + _calls(e["prior"]) + "。"
     if e["kind"] == "median_conflict":
         why += (
-            f"共 {e['count']} 个数，排序后第 {e['rank']} 个为 {e['median_ms']} 毫秒，"
+            f"{e['basis']} 共 {e['count']} 个数，排序后第 {e['rank']} 个为 {e['median_ms']} 毫秒，"
             f"报告写 {e['reported_ms']} 毫秒。"
         )
     return f"{step}。{why}{advice}"
@@ -483,13 +517,14 @@ def _overview(result):
     if n["runs"] == 1:
         first = decision_drift.earliest(result["records"][0])
         if first:
-            yield f"共 {n['turns']} 轮决策。最早在第 {first[0]['turn']} 轮发现 {len(first)} 个问题动作。"
+            phrase = "待复核的判断" if any(e["kind"] == "scope_conflict" for e in first) else "问题动作"
+            yield f"共 {n['turns']} 轮决策。最早在第 {first[0]['turn']} 轮发现 {len(first)} 个{phrase}。"
         else:
             yield f"共 {n['turns']} 轮决策。"
     else:
         intro = f"{n['runs']} 份记录，共 {n['turns']} 轮决策。{located} 份能定位到具体动作。"
         if latest:
-            intro += f"{latest['actions']} 个问题动作分布在 {latest['turns']} 轮。"
+            intro += f"{latest['actions']} 个待查动作分布在 {latest['turns']} 轮。"
         yield intro
     if times:
         yield f"发现 {times['drafts']} 次日志时间格式问题，已看到 {times['matching_diagnostics']} 次匹配的错误提示。"
@@ -536,7 +571,7 @@ def render(result):
         times = row.get("time_checks", ())
         for event in decision_drift.actions(row):
             when = "首次" if event in earliest else "后续"
-            lines.append(f"- **{when}**　" + _describe(event, arrivals))
+            lines.append(f"- **{when}**　" + _describe(event, arrivals, row.get("answer_evidence")))
         for check in row.get("selector_checks", ()):
             if check["stage"] == "reply":
                 lines.append(

@@ -786,3 +786,12 @@ python -B -I -S scripts/drift_error_scope.py
 提交前 5 段非空公开正文均在第 1、2 轮内，复核仅看到计划和说明。工具选择本身没有写明这些结论。这里测量的是**原检查依赖哪些输入**，没有让模型重跑，没有证实模型利用了哪些信息。只对提交时出现的判断给出提示。该区分参考 [AgentRx](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/)、[AgentDebugX](https://github.com/AgentDebugX/AgentDebugX/blob/main/docs/ARCHITECTURE.md) 和 [Google SRE](https://sre.google/sre-book/monitoring-distributed-systems/#latency)。
 
 在有锁定学习记录的环境运行 `python -B -I -S scripts/drift_answer_evidence.py`。可公开运行[合成测试](../tests/test_drift_answer_evidence.py)，覆盖同批乱序、重复页换来源、晚到的错误行、有效监控替换、计数和无效边界。
+
+## 第 758 阶段 · 复核具体哪一行
+
+终稿中位数展示同一答复内可供复算的字段。范围提示另附 `answer_evidence`，列出实际提交轮、字段、发出序号、可见轮、日志位置和监控计数。不保存请求 ID、原句或服务归因。工具回包可见时还没有终稿，这时不会给出终稿提示。保留已有事件结构和首步。
+
+- FL09-r2 第 16 轮。#13（归档 #14）在第 9 轮可见。显示 40 行，另 10 行未展示。第 35 行拒卡与第 36 行下单 500 为同一请求。初始监控有 294 个慢请求、1 个 5xx，故至少 293 个慢请求没有返回 5xx。不能认定这笔拒卡正是监控中的 1 笔，也无法仅据此量化其对延迟的影响。
+- FL10-r3 第 27 轮。#45 在第 26 轮可见。第 22 至 30 行有 9 笔不同的 GET /cart 500。按原页、同一请求和行序核对，9 笔都没有配到更早的错误行。不能把旁边的连接错误归给它们。初始监控有 12 个慢请求、0 个 5xx。还要核对窗口、统计范围和共同依赖，不能从完成行推定故障服务。
+
+[合成用例](../tests/test_drift_answer_sources.py)验证正常配对、部分配对、晚到错误、重复页和提前显示。复查命令为 `python -B -I -S scripts/decision_drift.py --run FL10-r3 --through-turn 26 --verify`，再把 26 改为 27。分别检查 24 份记录的 475 个截断版本，2 个新证据块只在对应提交轮出现。删去这两块后，含归档序号的完整 JSON 与第 756 阶段一致。固定版 Holmes 27c623ee 双组回放各 451 批、898 次回包，其中 231 批有乱序。仅增加两次证据核对。102 个相关测试文件共 2,756 项通过。

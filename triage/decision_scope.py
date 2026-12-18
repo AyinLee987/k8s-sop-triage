@@ -23,7 +23,7 @@ from triage import (
 from triage import visible_failures as vf
 
 
-def _observations(history):
+def _observations(history, *, include_groups=False):
     arrivals = tool_coach._arrivals(history, latest_only=False)
     pages, facts, conflicts = cart_request_review._read_pages(arrivals)
     if conflicts:
@@ -57,7 +57,8 @@ def _observations(history):
     return [
         *found.values(),
         *(
-            {k: v for k, v in row.items() if k != "groups"} | {"path": "/cart", "kind": "http_500_burst"}
+            {k: v for k, v in row.items() if include_groups or k != "groups"}
+            | {"path": "/cart", "kind": "http_500_burst"}
             for row in bursts
         ),
     ]
@@ -126,6 +127,39 @@ def review(history, pending):
         return None
 
 
+def evidence(history, check):
+    """Expose only positions and counts for the scope question on the submitted field."""
+    src, stats = check["source"], check["measurement"]
+    note = {
+        "turn": check["turn"],
+        "field": check["field"],
+        "kind": src["kind"],
+        "issued": src["issued"],
+        "visible_from": src["visible_from"],
+        "completion_lines": list(src["completion_lines"]),
+        "shown": src["shown"],
+        "omitted": src["omitted"],
+        "slow": stats["slow"],
+        "http_5xx": stats["http_5xx"],
+        "slow_without_http_5xx_min": stats["slow_without_http_5xx_min"],
+    }
+    if src["kind"] == "card_rejection":
+        note["error_line"] = src["error_line"]
+    else:
+        # Request grouping is normally omitted from the review. Match every
+        # original coordinate, not just a page with the same number of 500s.
+        groups = [
+            row["groups"]
+            for row in _observations(history, include_groups=True)
+            if "groups" in row
+            and {k: v for k, v in row.items() if k != "groups"}
+            == {k: v for k, v in src.items() if k != "returned"}
+        ]
+        dispatch_review._require(len(groups) == 1 and sum(g["count"] for g in groups[0]) == src["count"])
+        note["unpaired"] = sum(g["count"] for g in groups[0] if g["state"] == "unpaired")
+    return note
+
+
 def markdown(note):
     if not note:
         return ""
@@ -136,9 +170,7 @@ def markdown(note):
     if "run" in note:
         title = f"{note['run']} · {title}"
     if src["kind"] == "card_rejection":
-        event = (
-            f"第 {src['error_line']} 行的拒卡错误和第 {src['completion_lines'][0]} 行的下单 500 属于同一请求。"
-        )
+        event = f"第 {src['error_line']} 行的拒卡错误和第 {src['completion_lines'][0]} 行的下单 500 属于同一请求。"
     else:
         lines = src["completion_lines"]
         positions = (
