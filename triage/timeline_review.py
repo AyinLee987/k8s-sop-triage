@@ -63,6 +63,26 @@ def frontier(task, rows):
     return Frontier(latest, paid, read, clear, required)
 
 
+def changed_fields(original, expected):
+    """Compare submissions under the contract. Event order carries no meaning.
+
+    Repeated event IDs are invalid even when the distinct IDs agree. A missing
+    required field differs from an explicit null. Do not emit unknown key names.
+    """
+    changed = {k for k in expected if k not in original or original[k] != expected[k]}
+    if original.keys() - expected.keys():
+        changed.add("extra_fields")
+    events = original.get("events")
+    if (
+        isinstance(events, list)
+        and len(events) == len(expected["events"])
+        and all(isinstance(value, str) for value in events)
+        and sorted(events) == sorted(expected["events"])
+    ):
+        changed.discard("events")
+    return sorted(changed)
+
+
 def locate(task, rows):
     """Report the first decision incompatible with the required public witnesses.
 
@@ -88,7 +108,13 @@ def locate(task, rows):
             if req.get("latest") != f.latest["request"]:
                 return {"step": index + 1, "issue": "wrong_latest_reference"}
             return {"step": index + 1, "issue": "check_submission"}
-        if not isinstance(op, str) or op not in task["tools"]:
+        if (
+            set(req) != {"op", "value"}
+            or not isinstance(op, str)
+            or op not in task["tools"]
+            or not isinstance(req["value"], str)
+            or not re.fullmatch("[0-9a-f]{24}", req["value"])
+        ):
             return {"step": index + 1, "issue": "invalid_query"}
         if op in seen:
             return {"step": index + 1, "issue": "duplicate_query"}

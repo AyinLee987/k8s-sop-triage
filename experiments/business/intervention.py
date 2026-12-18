@@ -7,7 +7,13 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from triage.timeline_review import InsufficientEvidence, conclude, locate, next_query
+from triage.timeline_review import (
+    InsufficientEvidence,
+    changed_fields,
+    conclude,
+    locate,
+    next_query,
+)
 
 from . import challenge, timeline
 from .repair import _write, fingerprint
@@ -64,16 +70,9 @@ def replay(task, rows, query, allow_branch=False):
     except InsufficientEvidence:
         return rows, {**result, "issue": "insufficient_evidence", "state": "abstain"}
     original = rows[-1]["request"]
-    equal = (
-        set(corrected) == set(original)
-        and all(corrected[k] == original[k] for k in corrected if k != "events")
-        and isinstance(original.get("events"), list)
-        and all(isinstance(v, str) for v in original["events"])
-        and (sorted(original["events"]) == corrected["events"])
-    )
-    if equal and cut == len(rows) - 1:
+    changed = changed_fields(original, corrected)
+    if not changed and cut == len(rows) - 1:
         return rows, {**result, "state": "keep", "issue": None, "step": None}
-    changed = sorted(k for k in corrected if corrected[k] != original.get(k))
     output = prefix + [{"request": corrected, "reply": {"received": True}}]
     return output, {
         **result,

@@ -41,3 +41,11 @@ python -m experiments.business.intervention compare $suite $attempts $fork
 | 人为固定最后一次查询为键映射 | 6/15 | 6/15 | 15/15 | 9 |
 
 只用原证据时，无法证明未查的重试发生过，所以保留后面一组的九个未通过记录。重放后变好的原因包括补齐证据和使用了领域规则。分支由确定性策略执行，不是让原模型从中间状态恢复。对照来自已知扰动，不能代表真实模型错误分布。
+
+## 第 787 阶段 · 改了一项却说改了两项
+
+[TIMELINE 业务题](BUSINESS_TIMELINE.md)有两个标识，最近一次尝试付款和最近一次成功付款。实际项目中[下单流程会忽略清空返回的错误](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go#L244)。拒付、异步重试、采样与四次查询限制是本地演练的设定。判断查询是否合理时，参考 [τ²-bench 允许多条等效路径](https://github.com/sierra-research/tau2-bench/blob/main/docs/evaluation.md)、[AgentRx 的逐步证据](https://arxiv.org/pdf/2602.02475#page=5)和 [Who & When 的前缀替换](https://arxiv.org/pdf/2505.00212#page=3)，不按是否照抄参考查询顺序判错。
+
+对 15 道契约衍生题分别构造可核对的提交。保持四次查询不变，仅反转引用顺序均保留。若再填错付款编号，旧复核器在 15/15 份中还将证据列为改动项。现在比较事件编号时忽略顺序，仍检查缺项和重复。15 份均只指出 `paid`。另有 15 个额外带一个参数的首次查询，先前被归为结果不可用。依据 [原始查询协议](../experiments/business/timeline.py)，现在发出前即可确认格式错误。合法查询确实缺结果时仍然弃权。
+
+保留旧接口的 `check_submission`，它仅表示需要对照终稿。没有错的报告也能得到此状态。复查时应看有无实际差异、是否保留原稿。以上均为构造对照，未更改原判分。
