@@ -50,7 +50,7 @@ def review(history, message, turn):
         return {**decision, "kind": "text_after_report"}
     if status["final"] != "complete" or not history:
         return None
-    note = catalog_answer.review(history, message)
+    note = catalog_answer.review(history, message, standalone_route=True)
     if not note:
         return _shipper(history, message, decision)
     # Keep the evidence time and the submission time as separate coordinates.

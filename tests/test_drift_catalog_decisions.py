@@ -25,6 +25,9 @@ def test_output_channels_are_separate_and_advice_is_conditional():
             "excluded": [0] if exclusion else [],
             "named_cause": [],
             "advice": "product_route" if premise and exclusion else None,
+            "located_line": 2 if premise else None,
+            "mixed": [],
+            "other_mentions": [],
         }
         for premise in (True, False)
         for exclusion in (True, False)

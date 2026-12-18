@@ -23,6 +23,7 @@ from triage import (
     catalog_coach,
     catalog_scope,
     decision_format,
+    decision_terminal,
     holmes_io,
     tool_coach,
     trajectory,
@@ -52,6 +53,21 @@ def _read(pending):
     }
 
 
+def _other_mentions(report):
+    """Indices only. Do not turn a secondary name or a parenthesis into a decision."""
+    mixed, notes = [], []
+    for i, item in enumerate(report["not_causes"]):
+        name = item["object"]
+        found = trajectory.services(name)
+        if _REC in found and len(found) > 1:
+            primary = trajectory.object_services(name)
+            if _REC in primary and len(primary) > 1:
+                mixed.append(i)
+            else:
+                notes.append(i)
+    return {"mixed": mixed, "other_mentions": notes}
+
+
 def _references(why, line):
     """Presence only. A lexical overlap is not a proof of dependency."""
     ticks = chr(96) * 3
@@ -67,13 +83,17 @@ def _references(why, line):
     }
 
 
-def _cell(pending, line, index, *, premise, excluded):
+def _cell(pending, line, index, *, premise, excluded, remove=()):
     text = pending["content"]
     report = cart_claim._report(pending)
+    drop = set(remove)
     if not excluded:
+        drop.add(index)
+    if drop:
         fence = holmes_io.json_fence(text)
         require(fence and fence.blocks == 1 and fence.multiline)
-        report["not_causes"].pop(index)
+        for i in sorted(drop, reverse=True):
+            report["not_causes"].pop(i)
         text = (
             text[: fence.body_start] + json.dumps(report, ensure_ascii=False) + "\n" + text[fence.body_end :]
         )
@@ -94,22 +114,36 @@ def controls(history, pending):
     index = initial["excluded"][0]
     why = cart_claim._report(pending)["not_causes"][index]["why"]
     require(type(why) is str and 0 < len(why) <= 4096)
+    report = cart_claim._report(pending)
+    mentions = _other_mentions(report)
+    groups = mentions["mixed"] + mentions["other_mentions"]
+    turn = 1 + sum(m["role"] == "assistant" for m in history)
     cells = []
-    for claim in (True, False):
-        for exclude in (True, False):
-            variant = _cell(pending, line, index, premise=claim, excluded=exclude)
-            observed = _read(variant)
-            require(
-                observed
-                == {
-                    "line": line if claim else None,
-                    "excluded": [index] if exclude else [],
-                    "named_cause": [],
-                }
-            )
-            note = catalog_answer.review(history, variant)
-            cells.append({**observed, "advice": note["kind"] if note else None})
-    return {"references": _references(why, line), "cells": cells}
+    for remove in [(), tuple(groups)] if groups else [()]:
+        position = index - sum(i < index for i in remove)
+        for claim in (True, False):
+            for exclude in (True, False):
+                variant = _cell(pending, line, index, premise=claim, excluded=exclude, remove=remove)
+                observed = _read(variant)
+                require(
+                    observed
+                    == {
+                        "line": line if claim else None,
+                        "excluded": [position] if exclude else [],
+                        "named_cause": [],
+                    }
+                )
+                note = catalog_answer.review(history, variant)
+                terminal = decision_terminal.review(history, variant, turn)
+                located = None
+                if terminal and terminal["kind"] == "check_recommendation_product_route":
+                    located = terminal["check"]["line"]
+                other = _other_mentions(cart_claim._report(variant))
+                require(sum(map(len, other.values())) == len(groups) - len(remove))
+                cells.append(
+                    {**observed, **other, "advice": note["kind"] if note else None, "located_line": located}
+                )
+    return {"references": _references(why, line), **mentions, "cells": cells}
 
 
 def evidence(history, archive):
@@ -160,6 +194,11 @@ def collect():
         seen = _read(pending)
         counts["premise"] += int(seen["line"] is not None)
         counts["exclusions"] += int(bool(seen["excluded"]))
+        mentions = _other_mentions(cart_claim._report(pending))
+        for key, values in mentions.items():
+            counts[key] += int(bool(values))
+            counts["with_exclusion_and_" + key] += int(bool(values and seen["excluded"]))
+        counts["listed_single_or_mixed"] += int(bool(seen["excluded"] or mentions["mixed"]))
         if seen["line"] is None:
             continue
         history = messages[:-1]
