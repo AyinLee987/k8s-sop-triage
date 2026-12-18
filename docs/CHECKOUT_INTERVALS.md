@@ -113,3 +113,9 @@ W 取 183 和 868 虚拟毫秒。每档各有 1 笔对照和 9 笔单处等待�
 python -B -m experiments.business.checkout_paid_wait --source C:/path/to/microservices-demo
 python -B -m pytest tests/test_checkout_paid_wait.py tests/test_checkout_exclusions.py
 ~~~
+
+## 提交前如何核对排除理由
+
+`python -B -I -S scripts/decision_previews.py --learn --evidence` 在清单末尾单列下单区间与排除项。用 `--stdin --evidence --json` 检查一份未提交的完整消息时，查看 `checkout_checks`。流式宿主开启 `PreviewObserver(..., evidence=True)` 后在正常停止时立即读取 `checkout_check`。仅返回固定的调用方法、原文位置和计数。未开启时沿用原清单。
+
+原始 475 次决策中有一份同时需要核实推荐调用频率和下单区间。两项各自保留来源，不覆盖工具草稿和答复预览。若只缺失其中一项依赖的回包，另一项仍可独立显示。[组合测试](../tests/test_checkout_preview.py)检验了不同筛选范围、去除排除项、遮住单次回包和两条提示并存。

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from triage import (
     catalog_answer,
+    checkout_exclusions,
     decision_format,
     decision_review,
     decision_scope,
@@ -46,6 +47,9 @@ def _answer(prefix, prompt, note, *, evidence=False):
     if evidence and (question := catalog_answer.review(prefix[:-1], pending)):
         _require(question["turn"] == note["turn"])
         facts["catalog_check"] = question
+    if evidence and (checkout := checkout_exclusions.review(prefix[:-1], pending)):
+        _require(checkout["turn"] == note["turn"])
+        facts["checkout_check"] = checkout_exclusions.public(checkout)
     if note.get("symptom_check"):
         candidate = decision_text.preview(prefix[:-1], pending, prompt=prompt)
         if candidate:
@@ -111,7 +115,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
             and messages[-1]["role"] == "assistant"
         )
         _require(holmes_io._same_json(messages, messages))
-        tool = answer = sample = payment = interval = catalog = None
+        tool = answer = sample = payment = interval = catalog = checkout = None
         turns = 0
         for index, msg in enumerate(messages):
             _require(type(msg) is dict and msg["role"] in ("system", "developer", "user", "assistant", "tool"))
@@ -128,6 +132,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
                 payment = facts.get("payment_check")
                 interval = facts.get("interval_check")
                 catalog = facts.get("catalog_check")
+                checkout = facts.get("checkout_check")
             elif scope != "answer" and tool is None:
                 proposed = _tool(prefix, note)
                 if scope == "all" or _isolated(proposed):
@@ -147,6 +152,7 @@ def inspect(messages, *, prompt=None, scope="fields", evidence=False):
             **({"payment_check": payment} if payment else {}),
             **({"interval_check": interval} if interval else {}),
             **({"catalog_check": catalog} if catalog else {}),
+            **({"checkout_check": checkout} if checkout else {}),
             "scope": scope,
             "turns": turns,
             "last": note["state"],

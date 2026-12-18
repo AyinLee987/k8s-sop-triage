@@ -11,7 +11,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import dispatch_review
-from triage import catalog_answer, decision_previews
+from triage import catalog_answer, checkout_exclusions, decision_previews
 
 _TOOLS = {
     "caller_ports": "调用目标的切片端口",
@@ -44,10 +44,13 @@ def collect(args):
     payments = []
     intervals = []
     catalogs = []
+    checkouts = []
     for label, data in dispatch_review._inputs(args):
         row = _inspect(data, args.scope, evidence=getattr(args, "evidence", False))
         if label is not None:
             row["run"] = label
+        if checkout := row.pop("checkout_check", None):
+            checkouts.append({"run": label, **checkout})
         if catalog := row.pop("catalog_check", None):
             catalogs.append({"run": label, **catalog})
         if interval := row.pop("interval_check", None):
@@ -77,6 +80,7 @@ def collect(args):
         **({"payment_checks": payments} if payments else {}),
         **({"interval_checks": intervals} if intervals else {}),
         **({"catalog_checks": catalogs} if catalogs else {}),
+        **({"checkout_checks": checkouts} if checkouts else {}),
         **({"monitor_checks": conflicts} if conflicts else {}),
     }
 
@@ -367,6 +371,21 @@ def render(report):
             header = f"- {check['run'] or '本次输入'}　第 {check['turn']} 轮。"
             lines.append(header + catalog_answer.describe(check))
         lines.append("")
+    if report.get("checkout_checks"):
+        if lines[-1]:
+            lines.append("")
+        lines.extend(
+            [
+                "## 下单的等待都在支付之前吗",
+                "",
+                "以下按排除理由复核。同一份答复可能还有其他提示，不能重复计为新调查。",
+                "",
+            ]
+        )
+        for check in report["checkout_checks"]:
+            header = f"- {check['run'] or '本次输入'}　第 {check['turn']} 轮。"
+            lines.append(header + checkout_exclusions.describe(check))
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -380,7 +399,7 @@ def main(argv=None):
     cli.add_argument(
         "--evidence",
         action="store_true",
-        help="include scope evidence, related wording, sample, window, attribution and recommendation checks",
+        help="include scope evidence, related wording, sample, window, attribution, recommendation and checkout checks",
     )
     cli.add_argument("--json", action="store_true")
     cli.set_defaults(answer_context=True)

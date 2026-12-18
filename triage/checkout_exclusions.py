@@ -25,6 +25,12 @@ from triage import (
 from triage.log_time import NS, timestamp_ns
 
 _CO = "checkoutservice"
+_METHODS = {
+    "cartservice": "GetCart",
+    "productcatalogservice": "GetProduct",
+    "currencyservice": "Convert",
+    "shippingservice": "GetQuote",
+}
 _MS = 1_000_000
 _EDGE = re.compile(trajectory._PAYMENT_EDGE, re.IGNORECASE | re.ASCII)
 _RANGE = re.compile(
@@ -206,24 +212,46 @@ def review(history, pending):
         return None
 
 
+def public(note):
+    """Use only method names from a fixed vocabulary in the evidence checklist."""
+    if not note:
+        return None
+    return {
+        **note,
+        "questions": [
+            {"field": q["field"], "objects": q["objects"], "methods": [_METHODS[k] for k in q["review"]]}
+            for q in note["questions"]
+        ],
+    }
+
+
 def describe(note):
     if not note:
         return ""
     src = note["source"]
     low, high = note["range_ms"]
-    caveat = "日志有筛选或省略，" if src["filtered"] or src["omitted"] else ""
+    caveat = "日志经过筛选。" if src["filtered"] else ""
+    if src["omitted"]:
+        caveat += f"另有 {src['omitted']} 行未显示。"
+    match = (
+        "页内只有一种配法，最短和最长间隔四舍五入后符合该范围。"
+        if src["possible"] == 1
+        else f"在 {src['possible']} 种页内配法中有 {src['compatible']} 种的最短和最长间隔四舍五入后符合该范围。"
+    )
     lines = [
         (
             f"请核对 {note['field']} 中的 {low}–{high} 毫秒。下单日志（调用 {src['issued']}，回包 {src['returned']}）"
-            f"从 PlaceOrder 开始到支付通过，按先后顺序可配 {src['pairs']} 组。"
-            f"在 {src['possible']} 种页内配法中有 {src['compatible']} 种的最短和最长间隔四舍五入后符合该范围。"
+            f"从 PlaceOrder 开始到支付通过，按先后顺序可配 {src['pairs']} 组。{match}"
         ),
-        f"{caveat}时间相容不能确认同一笔订单。支付通过已经包含等待 Charge 的时间，不能把整段当成支付前准备。",
+        f"{caveat}时间相容不能确认同一笔订单。到支付通过为止的间隔包含等待 Charge 的时间，不能把整段当成支付前准备。",
     ]
+    conversion = False
     for question in note["questions"]:
-        deps = "、".join(question["review"])
-        lines.append(
-            f"请复核 {question['field']}（共 {question['objects']} 个对象）中涉及 {deps} 的排除依据。"
-            "没有报错也可能等待。请核对同单各次调用起止和发起 Charge 的时间，保留原因未定。"
-        )
+        methods = question.get("methods") or [_METHODS[k] for k in question["review"]]
+        conversion |= "Convert" in methods
+        deps = "、".join(methods)
+        lines.append(f"请复核 {question['field']}（共 {question['objects']} 个对象）中涉及 {deps} 的排除依据。")
+    lines.append("无报错也可能有等待。先核对同一订单发起 Charge 的时刻，再看各次下游调用的起止。")
+    if conversion:
+        lines.append("请分别核实商品和运费两次换汇。")
     return "".join(lines)
