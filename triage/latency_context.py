@@ -79,3 +79,43 @@ def ambiguous(rest, method, path):
         if match["verb"].upper() != method or match["route"] not in (None, path):
             return True
     return any(match[0] != path for match in _CART_PATH.finditer(context))
+
+
+# A top-level statistic or an unrelated time window is common in reports.
+# Veto a wording change only when a comparison or explicit definition and
+# its subject occur together. Never concatenate separate JSON fields.
+_STATISTIC = re.compile(
+    r"中位(?:数|值)?|分位|平均|均值|慢请求(?:率|比例|占比)|失败(?:率|比例|占比)|样本|"
+    r"(?<![a-z])(?:p[0-9]{1,3}|median|percentile|quantile|mean|sample)(?![a-z])",
+    re.IGNORECASE | re.ASCII,
+)
+_COMPARISON = re.compile(
+    r"剔除|移除|去除|除去|扣除|删(?:除|掉|去)|排除.{0,8}(?:订单|记录|失败|拒卡|请求)|"
+    r"重算|复算|纳入前后|计入前后|差值|变化量|保持不变|"
+    r"(?<![a-z])(?:remov(?:e|ed|ing|al)|excluding|excluded|without|unchanged|recomputed)(?![a-z])",
+    re.IGNORECASE | re.ASCII,
+)
+_DEFINITION = re.compile(
+    r"仅指|只指|仅限|只限|限定为|定义为|口径为|表示的是|"
+    r"(?:只|仅)(?:统计|计算|衡量|比较|考虑)|"
+    r"(?<![a-z])(?:defined as|refers? only to|only measures?)(?![a-z])",
+    re.IGNORECASE | re.ASCII,
+)
+_REFERENCE = re.compile(r"贡献|延迟|耗时|拒卡|慢请求|该数字|这里的零|latency|contribution", re.IGNORECASE)
+
+
+def _scoped_sentence(normalized):
+    compact = "".join(normalized.split())
+    statistic = _STATISTIC.search(normalized) or _STATISTIC.search(compact)
+    if statistic and (_COMPARISON.search(normalized) or _COMPARISON.search(compact)):
+        return True
+    return bool(
+        (statistic or _REFERENCE.search(compact))
+        and (_DEFINITION.search(normalized) or _DEFINITION.search(compact))
+    )
+
+
+def scoped_comparison(text):
+    """Require a comparison within one sentence, without deciding whether it is true."""
+    sentences = re.split(r"[。;!?\n\r]|\.(?=\s|$)", unicodedata.normalize("NFKC", text))
+    return any(_scoped_sentence(sentence) for sentence in sentences if sentence)

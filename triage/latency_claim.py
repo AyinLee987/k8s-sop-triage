@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
-from triage import latency_context, latency_sensitivity, population_ranks
+from triage import holmes_io, latency_context, latency_sensitivity, population_ranks
 from triage.trajectory import parse_report
 
 _END = re.compile(
@@ -58,6 +58,26 @@ def _rate_matches(value, total):
     return (Decimal(100) / total).quantize(unit, rounding=ROUND_HALF_UP) == expected
 
 
+def _qualified(record, report, index):
+    # Only visible answer prose, never model metadata, the question, or logs.
+    # _initial has already checked that any JSON fence is unique and final.
+    text = record.get("result", record.get("analysis"))
+    fence = holmes_io.json_fence(text)
+    if fence and latency_context.scoped_comparison(text[: fence.body_start]):
+        return True
+    fragments = [report.get("explanation"), report.get("unexplained"), report.get("not_causes")]
+    fragments.extend(item for i, item in enumerate(report["root_causes"]) if i != index)
+    while fragments:
+        part = fragments.pop()
+        if isinstance(part, dict):
+            fragments.extend(part.values())
+        elif isinstance(part, list):
+            fragments.extend(part)
+        elif isinstance(part, str) and latency_context.scoped_comparison(part):
+            return True
+    return False
+
+
 def identify(record, timing):
     """Do not infer edit authority from a regex hit, a saved draft, or privately collected context."""
     report = parse_report(record)
@@ -82,6 +102,7 @@ def identify(record, timing):
         method not in ("GET", "POST")
         or timing["path"] not in ("/cart", "/cart/checkout")
         or latency_context.ambiguous(rest, method, timing["path"])
+        or _qualified(record, report, index)
     ):
         return None
     subject = "下单延迟" if tail["checkout"] else "延迟"
