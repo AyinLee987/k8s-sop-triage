@@ -39,6 +39,8 @@ def _harness(
     omitted_levels=False,
     synthetic_input=stages._input,
     payment_entries=False,
+    excluded_events=False,
+    previous_input=None,
     clock=stages._Clock,
     params_for=trial._params,
 ):
@@ -55,7 +57,12 @@ def _harness(
     env["StructuredToolResult"] = dispatch.structured_type
     env["StructuredToolResultStatus"] = runtime["StructuredToolResultStatus"]
     backend = (
-        log_delivery.observe(api.fetch_pod_logs, omitted_levels=omitted_levels, payment_entries=payment_entries)
+        log_delivery.observe(
+            api.fetch_pod_logs,
+            omitted_levels=omitted_levels,
+            payment_entries=payment_entries,
+            excluded_events=excluded_events,
+        )
         if enabled
         else api.fetch_pod_logs
     )
@@ -71,7 +78,10 @@ def _harness(
                 gate.wait()
             if previous_only and not previous:
                 return api.LogResult(logs=[], error="unavailable", return_code=1, has_multiple_containers=False)
-            result = api._parse_kubectl_logs(None, synthetic_input(case) if previous == previous_only else "")
+            text = synthetic_input(case) if previous == previous_only else ""
+            if previous and not previous_only and previous_input is not None:
+                text = previous_input(case)
+            result = api._parse_kubectl_logs(None, text)
             result.return_code = 0
             return result
 

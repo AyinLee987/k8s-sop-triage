@@ -86,8 +86,10 @@ def _measure(logs, params, window, result, reads):
     return {**data, **observation} if observation is not None else None
 
 
-def _bind(original, tool, params, *, omitted_levels=False, cart_pairs=False, payment_entries=False):
-    modes = (omitted_levels, cart_pairs, payment_entries)
+def _bind(
+    original, tool, params, *, omitted_levels=False, cart_pairs=False, payment_entries=False, excluded_events=False
+):
+    modes = (omitted_levels, cart_pairs, payment_entries, excluded_events)
     _require(all(type(mode) is bool for mode in modes) and sum(modes) <= 1)
     capture = log_level_capture if omitted_levels else None
     if cart_pairs:
@@ -98,6 +100,10 @@ def _bind(original, tool, params, *, omitted_levels=False, cart_pairs=False, pay
         from triage import charge_capture
 
         capture = charge_capture
+    if excluded_events:
+        from triage import log_exclusion_capture
+
+        capture = log_exclusion_capture
     measure = capture.measure if capture else _measure
     env = original.__globals__
     base = env["filter_logs"]
@@ -176,7 +182,7 @@ def _bind(original, tool, params, *, omitted_levels=False, cart_pairs=False, pay
             "total": data["total"],
         }
         if capture:
-            _require(status == "success" and not page["multiple_containers"])
+            _require((excluded_events or status == "success") and not page["multiple_containers"])
             return {**result, **capture.finish(data, expected, response.data)}
         # Only describe the rows actually retrieved. The previous container
         # may not exist. Do not treat a failure to read it as proof of absence.
@@ -191,7 +197,9 @@ def _bind(original, tool, params, *, omitted_levels=False, cart_pairs=False, pay
     return _local(original, filter_logs=measured), SimpleNamespace(_fetch_kubectl_logs=read), finish
 
 
-def profile(fetch, tool, params, *, omitted_levels=False, cart_pairs=False, payment_entries=False):
+def profile(
+    fetch, tool, params, *, omitted_levels=False, cart_pairs=False, payment_entries=False, excluded_events=False
+):
     """Obtain the very same response plus a private note. Never dispatch twice."""
     try:
         bound, reader, finish = _bind(
@@ -201,6 +209,7 @@ def profile(fetch, tool, params, *, omitted_levels=False, cart_pairs=False, paym
             omitted_levels=omitted_levels,
             cart_pairs=cart_pairs,
             payment_entries=payment_entries,
+            excluded_events=excluded_events,
         )
     except Exception:  # noqa: BLE001 - unsupported setup must preserve the original call
         return fetch(tool, params), None
@@ -215,6 +224,10 @@ def profile(fetch, tool, params, *, omitted_levels=False, cart_pairs=False, paym
 def describe(info):
     if not info:
         return ""
+    if info.get("check") == "excluded_events":
+        from triage import log_exclusion_capture
+
+        return log_exclusion_capture.describe(info)
     if info.get("check") == "payment_entries":
         from triage import charge_capture
 

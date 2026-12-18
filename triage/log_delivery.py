@@ -91,7 +91,7 @@ def _body(result):
     )
 
 
-def observe(fetch, *, omitted_levels=False, payment_entries=False):
+def observe(fetch, *, omitted_levels=False, payment_entries=False, excluded_events=False):
     """Wrap the hash-verified unbound tool method. Outside dispatch, pass straight through."""
 
     @wraps(fetch)
@@ -100,7 +100,12 @@ def observe(fetch, *, omitted_levels=False, payment_entries=False):
         if entries is None:
             return fetch(self, params)
         response, note = log_observer.profile(
-            fetch, self, params, omitted_levels=omitted_levels, payment_entries=payment_entries
+            fetch,
+            self,
+            params,
+            omitted_levels=omitted_levels,
+            payment_entries=payment_entries,
+            excluded_events=excluded_events,
         )
         try:
             entry = (
