@@ -65,6 +65,15 @@ def _choice(data: dict) -> tuple[dict, list[dict]]:
         raise ValueError("invalid tool batch")
     if not tools and not (content or "").strip():
         raise ValueError("empty message")
+    # Some older adapters omit the completion marker. An explicit marker must
+    # agree with the returned payload, even if the JSON prefix parses in full.
+    expected = "tool_calls" if tools else "stop"
+    for part in (choice, message):
+        if ("finish_reason" in part and part["finish_reason"] != expected
+                or holmes_io.reported_error(part.get("error"))
+                or part.get("refusal") not in (None, "")
+                or part.get("function_call") is not None):
+            raise ValueError("incomplete or conflicting model choice")
     calls, ids = [], set()
     for tool in tools or ():
         if not isinstance(tool, dict) or tool.get("type", "function") != "function":

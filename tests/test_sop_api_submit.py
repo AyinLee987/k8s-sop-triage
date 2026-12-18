@@ -97,11 +97,18 @@ def test_client_receipt_and_full_tool_submission_are_checked_together(change):
     tools = ReadOnlyTools(FakeRunner(handle_for("original")), NS, Budget())
     result = CodeSopAgent(client, recover_api_service=True).diagnose(ROUTE, NS, tools)
     assert ("recover_api_selector" in result.notes) == (change == "consistent")
-    assert result.diagnosis.status == {
-        "consistent": "root_cause_found",
-        "wrong_id": "budget_exhausted",
-        "duplicate": "undetermined",
-    }.get(change, "no_fault_found")
+    assert (
+        result.diagnosis.status
+        == {
+            "consistent": "root_cause_found",
+            "wrong_id": "budget_exhausted",
+            "partial": "budget_exhausted",
+            "refusal": "budget_exhausted",
+            "duplicate": "undetermined",
+        }[change]
+    )
+    if change in {"wrong_id", "partial", "refusal"}:
+        assert result.stop_reason == "model_invalid_response"
     assert client.usage.prompt_tokens == 150 and client.complete_receipts == 2
     assert tools.budget.model_calls == 2 and tools.budget.tool_calls == 11
     assert tools._route_review is None
