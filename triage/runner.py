@@ -19,7 +19,7 @@ import uuid
 from dataclasses import asdict
 from pathlib import Path
 
-from triage.agents import ARMS
+from triage.agents import ARM_HELP, ARMS
 from triage.budget import Budget
 from triage.grader import grade
 from triage.kube import KubectlRunner
@@ -56,8 +56,16 @@ def path_cfg(name: str, default: str | None = None) -> str | None:
 
 
 def versions() -> dict:
-    files = [*(f"sop/{p.name}" for p in sorted((REPO / "sop").glob("*.md"))), "scenarios/scenarios.yaml", "scenarios/templates.yaml", "triage/tools.py", "triage/agents/sop_steps.py",
-             "triage/agents/rule_baseline.py", "triage/agents/text_sop.py", "triage/agents/code_sop.py"]
+    files = [
+        *(f"sop/{p.name}" for p in sorted((REPO / "sop").glob("*.md"))),
+        "scenarios/scenarios.yaml", "scenarios/templates.yaml",
+        *(f"triage/agents/{p.name}" for p in sorted((REPO / "triage" / "agents").glob("*.py"))),
+        *(f"triage/{module}.py" for module in (
+            "tools", "llm", "budget", "grader", "runner", "schema", "kube", "endpoint_readiness",
+            "redis_events", "redis_source", "config_activity", "config_privacy", "entrypoints",
+            "previous_log", "log_time", "holmes_io",
+        )),
+    ]
     return {f: hashlib.sha256((REPO / f).read_bytes()).hexdigest()[:12] for f in files}
 
 
@@ -139,9 +147,11 @@ def cmd_smoke(args) -> int:
 def cmd_run(args) -> int:
     if args.split in ("holdout", "all") and not args.finalize:
         sys.exit("Held-out scenarios are only run after SOP/prompts/code are frozen. Re-run with --finalize.")
+    arms = [name.strip() for name in args.arms.split(",")]
+    if args.reps < 1 or len(set(arms)) != len(arms) or any(name not in ARMS for name in arms):
+        sys.exit("Positive repetitions and distinct supported policies required. " + ARM_HELP)
     scenarios = load_scenarios(split=args.split, ids=args.scenario.split(",") if args.scenario else None,
                                source=args.source, max_per_template=args.max_per_template)
-    arms = args.arms.split(",")
     out = Path(args.out or REPO / "results" / f"{time.strftime('%Y%m%d-%H%M%S')}-{args.split}.jsonl")
     print(f"writing {out}")
     return run_matrix(
@@ -262,7 +272,7 @@ def main(argv=None) -> int:
     r = sub.add_parser("run")
     r.add_argument("--split", choices=["dev", "holdout", "all"], default="dev")
     r.add_argument("--scenario")
-    r.add_argument("--arms", default="rule,text,code")
+    r.add_argument("--arms", default="rule,text,code", help=ARM_HELP)
     r.add_argument("--reps", type=int, default=3)
     r.add_argument("--out")
     r.add_argument("--finalize", action="store_true")

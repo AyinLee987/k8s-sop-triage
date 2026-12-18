@@ -609,3 +609,21 @@ python -B -m pytest tests/test_sop_overfit_receipts.py tests/test_sop_dry_incons
 命令为 `python tests/sop_api_scope_replay.py`。仅覆盖少量明确的中英文整句。其他服务、已恢复、否定、混合问题、空描述和未支持的句式均不触发。原答可能仍有缺陷。明确路径来自报障者的陈述，仍未证明事故期间的请求实际到了哪里。
 
 前两项回放继续使用原先的 `API requests fail` 描述，输出中的 `changed` 表示改为待确认，`located` 为假。明确路径的测试用 `Requests through Service/api fail`，在同样的对象和答复变体上核对诊断。不要把这些合成结果相加当作独立事故数。
+
+## 如何选用代码 SOP 复核
+
+矩阵命令 `python -m triage.runner run`、模型试跑 `python scripts/dry_run_llm.py` 和剂量实验 `python -m triage.experiments.overfit run` 支持下列 `--arms` 名称，可以用逗号分隔。原有默认配置保持不变，新增项都需要显式选择。不同策略各跑一次诊断，模型调用和费用会分别产生。
+
+| 参数值 | 允许使用的证据 | 典型结果 |
+| --- | --- | --- |
+| code | 原代码 SOP | 对照 |
+| code-startup | 已读的 worker 命令、Pod 启动状态与上次退出日志 | 条件齐全时纠正漏判或补引文 |
+| code-redis-review | 已读的认证日志 | 新旧 API 都出错时暂缓单独归因给新副本 |
+| code-redis-read | 与复核相同，另可补读一台此前未查的旧副本 | 只在还有工具预算时补查，不能保证一定命中 |
+| code-api-service | 两次 Service 读取、就绪 Pod、空切片和报障路径 | 明确指向该服务才归因，路径不明时提示核对 |
+
+这些是项目自己的代码 SOP 配置。矩阵命令连接集群，模型试跑和假集群剂量实验也可能产生真实模型费用。不要用它们测试零余额下的演示。历史简化模拟对象缺少 UID 等信息时，API 归因条件不会满足。各配置不会修改 Kubernetes 对象来修复故障。矩阵自身的故障注入和清理由实验控制器执行。
+
+已有项目依赖时，在仓库根运行 `python -B -I tests/sop_policy_replay.py` 可用合成回包和脚本模型检查八种情况，不读取密钥，不连接集群。输出 `runs` 中各数组依次为诊断状态、类别、对象名称、模型次数、工具次数和模拟底层读取次数。两个 Redis 例子中，反证已读时只复核与允许补读的结果相同，反证未读时只有补读配置多查一次。各次原始判断均为预设，不能推算线上收益。
+
+报告中各策略分开列出。结果的版本摘要现在包含策略注册表、复核实现及相关工具和评分模块，方便确认比较基于哪些代码。

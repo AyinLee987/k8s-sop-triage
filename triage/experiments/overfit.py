@@ -124,7 +124,7 @@ def run(args) -> int:
         doses = [int(x) for x in args.doses.split(",")]
     except ValueError:
         raise SystemExit("剂量应为用逗号分隔的整数。") from None
-    arms = args.arms.split(",")
+    arms = [name.strip() for name in args.arms.split(",")]
     if args.reps < 1 or min(doses) < 0 or len(set(doses)) != len(doses):
         raise SystemExit("需要正数重复次数和不重复的非负剂量。")
     if set(arms) - ARMS.keys() or len(set(arms)) != len(arms):
@@ -219,12 +219,14 @@ def run(args) -> int:
 
 
 def main(argv=None) -> int:
+    from triage.agents import ARM_HELP
+
     p = argparse.ArgumentParser(prog="overfit")
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("--backend", choices=["fake", "real"], default="fake")
     r.add_argument("--doses", default="0,10,40")
-    r.add_argument("--arms", default="text,code")
+    r.add_argument("--arms", default="text,code", help=ARM_HELP)
     r.add_argument("--reps", type=int, default=2)
     r.add_argument("--sets", choices=["dev", "holdout", "both"], default="both")
     r.add_argument("--kinds", help="only use notes of these kinds, e.g. specific or overgeneral,anchor")

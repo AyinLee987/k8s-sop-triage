@@ -30,7 +30,7 @@ sys.path.insert(0, str(REPO / "tests"))
 
 from fake_cluster import GENERATED_STATE, NS, SCENARIO_STATE, FakeCluster
 
-from triage.agents import ARMS
+from triage.agents import ARM_HELP, ARMS
 from triage.budget import Budget, BudgetExceeded
 from triage.dry_cost import DryRunMeter
 from triage.kube import FakeRunner
@@ -81,7 +81,7 @@ def _prices(p):
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--scenario", help=f"comma-separated ids, default all {len(STATES)} fake scenarios")
-    p.add_argument("--arms", default="text,code,rule", help="use rule alone for a key-free run")
+    p.add_argument("--arms", default="text,code,rule", help=ARM_HELP + " Use rule alone for a key-free run.")
     p.add_argument("--reps", type=int, default=1)
     p.add_argument("--max-cost", type=float, default=2.0, help="USD stop threshold, zero allows only rule")
     a = p.parse_args()
