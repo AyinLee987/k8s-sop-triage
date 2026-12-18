@@ -27,7 +27,7 @@ def test_no_false_challenge_in_controls(case):
 
 def test_read_the_exact_cached_sample_first_even_when_not_the_first_peer():
     row = run("second", "cached")
-    assert row["cached"] == row["hold"] == row["cited"] == 1 and not row["extra"]
+    assert row["cached"] == row["base_hold"] == row["hold"] == row["cited"] == 1 and not row["extra"]
     assert row["tools"] == row["base_tools"]
 
 

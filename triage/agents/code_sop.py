@@ -125,9 +125,15 @@ class CodeSopAgent(Agent):
                     bundle.get(_DEPENDENCY), namespace
                 )
             since = len(trace.events)
-            result = self._maybe_free(diag, symptom, namespace, tools, "分支证据不足")
+            peers = None
+            if signal == "api" and selected and diag.status == "undetermined":
+                peers = redis_peer.collect_peers(evidence, overview, namespace)
+            result = self._maybe_free(diag, symptom, namespace, tools, "分支证据不足",
+                                      observe_logs=peers.observe if peers else None)
             result = redis_auth_review.check(result, signal, tools, overview=overview, clients=selected,
                                              view=bundle.get(_DEPENDENCY) if self.review_redis_auth else None, since=since)
+            if peers and peers.received:
+                return peers.review(result, tools)
             if self.read_redis_peer and signal == "api" and selected:
                 return redis_peer.sample_one(result, tools, overview, evidence)
             return result
@@ -273,20 +279,21 @@ class CodeSopAgent(Agent):
             return {}
 
     # ---- bounded free investigation ----
-    def _maybe_free(self, diag: Diagnosis, symptom, namespace, tools, why: str) -> AgentResult:
+    def _maybe_free(self, diag: Diagnosis, symptom, namespace, tools, why: str, *, observe_logs=None) -> AgentResult:
         if diag.status != "undetermined":
             return AgentResult(diag)
         context = (f"程序按 SOP 收集证据后的初步判断是 undetermined（{why}）。"
                    f"初步诊断：{json.dumps(diag.to_dict(), ensure_ascii=False)[:1500]}\n请补充排查（只读）。")
-        return self._free(symptom, namespace, tools, context)
+        return self._free(symptom, namespace, tools, context, observe_logs=observe_logs)
 
-    def _free(self, symptom, namespace, tools, context: str) -> AgentResult:
+    def _free(self, symptom, namespace, tools, context: str, *, observe_logs=None) -> AgentResult:
         parent = tools.budget
         child = parent.child(self.free_tool_calls, self.free_model_calls)
         tools.budget = child
         try:
             messages = initial_messages(symptom, namespace, extra_context=context, sop_extra=self.sop_extra)
-            result = run_tool_loop(self.llm, tools, messages, child, tools.trace, label="free_investigation")
+            result = run_tool_loop(self.llm, tools, messages, child, tools.trace, label="free_investigation",
+                                   observe_logs=observe_logs)
             result.notes.append("free_investigation")
             return result
         finally:

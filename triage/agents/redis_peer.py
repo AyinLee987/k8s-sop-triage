@@ -157,6 +157,66 @@ def _candidate(evidence, overview, namespace):
     return new, logged, eligible
 
 
+class ReceivedPeers:
+    """Scoped to a single free investigation. Retain only validated failure times."""
+
+    def __init__(self, namespace, plan):
+        self.namespace = namespace
+        self.new, self.logged, eligible = plan
+        self.peers = {p.name: p for p in eligible}
+        self.received: dict[str, dict[int, str] | None] = {}
+
+    def observe(self, args, response):
+        # Receive a real dispatched reply, never a tool intent or a trace label.
+        # Only compare the current 60-line request in this investigation.
+        if not isinstance(args, dict) or args.keys() - {"pod", "namespace", "previous", "tail"}:
+            return
+        name = args.get("pod")
+        tail = args.get("tail", 60)
+        if (
+            type(name) is not str
+            or name not in self.peers
+            or args.get("namespace") not in (None, self.namespace)
+            or args.get("previous", False) is not False
+            or type(tail) is not int
+            or tail != 60
+        ):
+            return
+        lines = sop_steps._log_lines(response, name, False)
+        if not lines or len(lines) > 60 or response.get("namespace", self.namespace) != self.namespace:
+            self.received[name] = None
+            return
+        times = failures(self.peers[name], lines)
+        # A repeated identical request should return the cached page. Never
+        # combine two changing or mismatched pages into a single observation.
+        self.received[name] = times if self.received.get(name, times) == times else None
+
+    def review(self, result, tools):
+        if not target(result.diagnosis, self.namespace) or tools.namespace != self.namespace:
+            return result
+        ordered = sorted((self.peers[k] for k in self.received), key=lambda p: (-p.started, p.name))
+        for old in ordered:
+            times = self.received[old.name]
+            held = compare(old, times, self.new, self.logged) if times else None
+            tools.trace.add(
+                type="sop_step",
+                name="redis_peer_sample",
+                phase="free",
+                state="conflict" if held else "unavailable" if times is None else "no_pair",
+                pod=old.name,
+                cached=True,
+                source="received",
+            )
+            if held:
+                return AgentResult(held, result.stop_reason, [*result.notes, "redis_peer_review"])
+        return result
+
+
+def collect_peers(evidence, overview, namespace):
+    plan = _candidate(evidence, overview, namespace)
+    return ReceivedPeers(namespace, plan) if plan else None
+
+
 def sample_one(result, tools, overview, evidence):
     """Verify a specific submitted attribution with at most one current peer log read."""
     if not target(result.diagnosis, tools.namespace):

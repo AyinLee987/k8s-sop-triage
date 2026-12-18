@@ -32,7 +32,7 @@ def initial_messages(symptom: str, namespace: str, extra_context: str | None = N
     ]
 
 
-def run_tool_loop(llm, tools, messages: list[dict], budget, trace, label: str) -> AgentResult:
+def run_tool_loop(llm, tools, messages: list[dict], budget, trace, label: str, *, observe_logs=None) -> AgentResult:
     """Shared ReAct-style loop; also reused by the code-SOP arm for bounded free investigation."""
     nudged = False
     while True:
@@ -53,6 +53,8 @@ def run_tool_loop(llm, tools, messages: list[dict], budget, trace, label: str) -
                 return AgentResult(Diagnosis.from_any(call["arguments"]), stop_reason="submitted")
         for call in result.tool_calls:
             output = tools.dispatch(call["name"], call["arguments"])
+            if observe_logs is not None and call["name"] == "get_logs":
+                observe_logs(call["arguments"], output)
             messages.append({"role": "tool", "tool_call_id": call["id"],
                              "content": json.dumps(output, ensure_ascii=False)})
 
