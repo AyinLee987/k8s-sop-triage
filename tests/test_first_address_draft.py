@@ -162,7 +162,10 @@ def test_three_arms_receive_the_same_17_batches_and_use_actual_results(monkeypat
     stats = study["summary"]["known_slice"]
     assert stats["calls"] == 22 and stats["batches"] == 17
     assert stats["log"] == stats["query"] == stats["complete"] == 9
-    assert stats["edits"] == stats["warnings"] == 14 and not stats["lost"]
+    assert stats["edits"] == stats["candidates"] == 14 and not stats["lost"]
+    assert stats["warnings"] == 16 and stats["review_only"] == stats["repeat_notices"] == 2
+    for name, case in study["cases"].items():
+        assert case["known_slice"]["repeat_notices"] == int(name in {"log_recovered", "both_recovered"})
     assert stats["blocked"] == 4 and stats["recovered"] == 7 and stats["earlier"] == 1
     assert study["cases"]["parallel"]["known_slice"]["complete_from"] == 2
     assert study["cases"]["clean"]["known_slice"] == study["cases"]["clean"]["original"]

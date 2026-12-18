@@ -53,6 +53,7 @@ def _decide(prefix, adopt, totals, *, known_slice=False):
     totals["batches"] += 1
     totals["calls"] += review.batch_size
     totals["warnings"] += len(review.items)
+    totals["repeat_notices"] += sum(item.summary["category"] == "log_repeat" for item in review.items)
     totals["review_only"] += len(review.items) - len(available)
     totals["candidates"] += len(prepared.positions)
     totals["held_batches"] += prepared.state == "held"
@@ -93,6 +94,7 @@ def _study(execute, names, *, compare_schema=False):
                 "calls",
                 "batches",
                 "warnings",
+                "repeat_notices",
                 "review_only",
                 "candidates",
                 "held_batches",

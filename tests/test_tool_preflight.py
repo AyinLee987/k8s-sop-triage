@@ -46,7 +46,14 @@ def test_before_dispatch_recovery_is_measured_from_actual_paired_receipts(execut
     assert new["recovered"] == 2 and not new["lost"] and new["initially_incomplete"] == 7
     assert old["query"] == new["query"] == 4
     assert (old["log"], new["log"]) == (4, 9)
-    assert new["warnings"] == 14 and new["review_only"] == 7 and new["edits"] == new["candidates"] == 7
+    assert (old["warnings"], old["review_only"], old["repeat_notices"]) == (14, 7, 0)
+    assert (new["warnings"], new["review_only"], new["repeat_notices"]) == (16, 9, 2)
+    assert new["edits"] == new["candidates"] == 7
+    for name, pair in report["cases"].items():
+        expected = int(name in {"log_recovered", "both_recovered"})
+        assert pair["adopt"]["repeat_notices"] == expected
+        assert pair["adopt"]["warnings"] == pair["original"]["warnings"] + expected
+        assert pair["adopt"]["review_only"] == pair["original"]["review_only"] + expected
     assert old["blocked"] == 0 and new["blocked"] == 2
     for name, pair in report["cases"].items():
         _, control = execute(trial._CASES[name])

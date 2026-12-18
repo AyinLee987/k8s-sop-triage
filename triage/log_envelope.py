@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from triage import holmes_io, log_stages, query_arguments, query_review, tool_evidence
+from triage import holmes_io, log_severity, log_stages, query_arguments, query_review, tool_evidence
 
 _TOOL = "fetch_pod_logs"
 _FIELDS = log_stages._FIELDS
@@ -24,7 +24,9 @@ INVALID_JSON = (
 
 def invalid_json(text):
     """Report a parser error, not schema, duplicate-key or resource-limit disagreements."""
-    if not isinstance(text, str):
+    # Apply the same structural limit as the other log checks. Deeply nested
+    # input can raise JSONDecodeError or RecursionError depending on the interpreter.
+    if not isinstance(text, str) or log_severity._too_deep(text):
         return False
     try:
         json.loads(text)

@@ -17,6 +17,14 @@ _COPY = {**_FULL, "arguments": json.dumps(_FULL)}
 _OTHER = {**_FULL, "pod_name": "private-other"}
 
 
+def test_decoder_fallback_has_a_platform_independent_depth_budget():
+    assert log_envelope.invalid_json("[" * 32)
+    assert not log_envelope.invalid_json("[" * 33)
+    assert not log_envelope.invalid_json('{"a":[' * 17)
+    assert log_envelope.invalid_json(json.dumps('"\\"' + "[" * 200) + ",")
+    assert not log_envelope.invalid_json(json.dumps({"filter": "[" * 200}))
+
+
 def _notices(prefix):
     before = deepcopy(prefix)
     review = dispatch_review.plan(prefix, static_checks=True)
