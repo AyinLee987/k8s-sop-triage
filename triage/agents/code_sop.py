@@ -230,9 +230,14 @@ class CodeSopAgent(Agent):
         elif entry["state"] == "unknown":
             instruction = "worker 入口无法核实，请勿断言命令错误或无故障。\n" + instruction
         candidate = review.candidate(overview, baseline, gaps, summary) if review else None
+        free_candidate = None
         if candidate:
-            raw = self._judge_text(symptom, namespace, summary, instruction, tools, label="J3_decide")
-            if service_route.direct_clear(raw):
+            response = self._judge_reply(symptom, namespace, summary, instruction, tools, label="J3_decide")
+            raw = response.content or ""
+            verdict = service_route.decision_kind(response)
+            if verdict == "investigate":
+                free_candidate = candidate
+            if verdict == "clear":
                 trace.add(type="sop_step", name="recover_api_selector", reason="false_clear")
                 return AgentResult(candidate, notes=["recover_api_selector"])
             decision = self._parse_judgment(raw)
@@ -250,7 +255,8 @@ class CodeSopAgent(Agent):
             trace.add(type="sop_step", name="free_investigation", reason=str(decision.get("reason", ""))[:200])
             return self._free(symptom, namespace, tools,
                               f"程序已完成 SOP 第 1、2、4 步，结果：{short(summary, 1500)}\n"
-                              f"没有匹配的 SOP 分支。判断理由：{decision.get('reason', '')}\n请自行排查（只读）。")
+                              f"没有匹配的 SOP 分支。判断理由：{decision.get('reason', '')}\n请自行排查（只读）。",
+                              free_candidate=free_candidate)
         if gaps:
             return AgentResult(Diagnosis("undetermined", "other", "基线或日志核对不完整", unknowns=gaps))
         if decision.get("decision") != "no_fault":
@@ -285,13 +291,15 @@ class CodeSopAgent(Agent):
         return self._parse_judgment(self._judge_text(symptom, namespace, evidence, instruction, tools, label))
 
     def _judge_text(self, symptom, namespace, evidence, instruction, tools, label) -> str:
+        return self._judge_reply(symptom, namespace, evidence, instruction, tools, label).content or ""
+
+    def _judge_reply(self, symptom, namespace, evidence, instruction, tools, label):
         messages = [
             {"role": "system", "content": JUDGE_SYSTEM.format(sop=sop_steps.sop_text(self.sop_extra))},
             {"role": "user", "content": (f"默认命名空间：{namespace}\n用户反馈的症状：{symptom}\n\n"
                                          f"程序收集的证据：\n{json.dumps(evidence, ensure_ascii=False)[:12000]}\n\n{instruction}")},
         ]
-        result = self.llm.chat(messages, tools.budget, tools=None, trace=tools.trace, label=label)
-        return result.content or ""
+        return self.llm.chat(messages, tools.budget, tools=None, trace=tools.trace, label=label)
 
     @staticmethod
     def _parse_judgment(text):
@@ -309,15 +317,22 @@ class CodeSopAgent(Agent):
                    f"初步诊断：{json.dumps(diag.to_dict(), ensure_ascii=False)[:1500]}\n请补充排查（只读）。")
         return self._free(symptom, namespace, tools, context, observe_logs=observe_logs)
 
-    def _free(self, symptom, namespace, tools, context: str, *, observe_logs=None) -> AgentResult:
+    def _free(self, symptom, namespace, tools, context: str, *, observe_logs=None, free_candidate=None) -> AgentResult:
         parent = tools.budget
         child = parent.child(self.free_tool_calls, self.free_model_calls)
         tools.budget = child
         try:
             messages = initial_messages(symptom, namespace, extra_context=context, sop_extra=self.sop_extra)
+            first = []
             result = run_tool_loop(self.llm, tools, messages, child, tools.trace, label="free_investigation",
-                                   observe_logs=observe_logs)
+                                   observe_logs=observe_logs, observe_first=first.append if free_candidate else None)
             result.notes.append("free_investigation")
+            if (free_candidate and result.stop_reason == "submitted" and result.diagnosis.status == "no_fault_found"
+                    and child.model_calls == 1 and not child.tool_calls and not child.duplicate_calls
+                    and first and service_route.submitted_clear(first[0])):
+                result.diagnosis = free_candidate
+                result.notes.append("recover_api_selector")
+                tools.trace.add(type="sop_step", name="recover_api_selector", reason="immediate_submission")
             return result
         finally:
             parent.absorb(child)

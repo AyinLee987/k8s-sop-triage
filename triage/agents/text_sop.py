@@ -32,11 +32,15 @@ def initial_messages(symptom: str, namespace: str, extra_context: str | None = N
     ]
 
 
-def run_tool_loop(llm, tools, messages: list[dict], budget, trace, label: str, *, observe_logs=None) -> AgentResult:
+def run_tool_loop(llm, tools, messages: list[dict], budget, trace, label: str, *, observe_logs=None,
+                  observe_first=None) -> AgentResult:
     """Shared ReAct-style loop; also reused by the code-SOP arm for bounded free investigation."""
     nudged = False
     while True:
         result = llm.chat(messages, budget, tools=TOOL_SPECS + [SUBMIT_TOOL], trace=trace, label=label)
+        if observe_first is not None:
+            observe_first(result)
+            observe_first = None
         if not result.tool_calls:
             if not nudged:
                 nudged = True

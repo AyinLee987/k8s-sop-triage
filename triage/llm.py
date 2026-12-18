@@ -39,6 +39,7 @@ class ChatResult:
     content: str
     tool_calls: list[dict] = field(default_factory=list)  # [{"id","name","arguments"(dict)}]
     raw_message: dict = field(default_factory=dict)
+    finish_reason: str | None = None
 
 
 def _json_object(text: str) -> dict:
@@ -139,7 +140,7 @@ class LLMClient:
             trace.add(type="model", name=label, ms=round((time.monotonic() - started) * 1000),
                       prompt_tokens=u.get("prompt_tokens"), completion_tokens=u.get("completion_tokens"),
                       tool_calls=[c["name"] for c in calls])
-        return ChatResult(message.get("content") or "", calls, message)
+        return ChatResult(message.get("content") or "", calls, message, data["choices"][0].get("finish_reason"))
 
     def _post(self, body: dict, timeout: float, budget: Budget) -> dict:
         req = urllib.request.Request(

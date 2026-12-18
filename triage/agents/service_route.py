@@ -216,16 +216,58 @@ def unqualified_clear(data):
         and data.get("status") == "no_fault_found"
         and data.get("cause_category") == "no_fault"
         and data.get("cause", "") in ("", "未发现故障")
-        and data.get("object") is None
+        and data.get("object") in (None, {})
         and data.get("evidence", []) == []
         and data.get("unknowns", []) == []
     )
 
 
-def direct_clear(raw):
-    if not isinstance(raw, str) or len(raw) > 3000:
+def _consistent(reply, expected):
+    if getattr(reply, "finish_reason", None) not in (None, expected):
         return False
+    message = getattr(reply, "raw_message", None)
+    if message == {}:
+        return True  # Scripted adapters supply the already structured reply.
+    _require(isinstance(message, dict) and message.get("role", "assistant") == "assistant")
+    _require(message.get("refusal") in (None, "") and message.get("function_call") is None)
+    _require(message.get("error") is None and message.get("finish_reason") in (None, expected))
+    content = message.get("content")
+    _require(content is None or isinstance(content, str))
+    _require((content or "") == reply.content)
+    if expected == "stop":
+        return message.get("tool_calls") in (None, [])
+    [tool] = message["tool_calls"]
+    [parsed] = reply.tool_calls
+    _require(tool.get("type", "function") == "function" and tool["id"] == parsed["id"])
+    fn = tool["function"]
+    _require(fn["name"] == parsed["name"] and isinstance(fn["arguments"], str) and len(fn["arguments"]) <= 3000)
+    return holmes_io._same_json(holmes_io.parse_object(fn["arguments"]), parsed["arguments"])
+
+
+def decision_kind(reply):
     try:
-        return unqualified_clear(holmes_io.parse_object(raw))
+        if reply.tool_calls or not _consistent(reply, "stop") or len(reply.content) > 3000:
+            return None
+        data = holmes_io.parse_object(reply.content)
+        if unqualified_clear(data):
+            return "clear"
+        if data in ({"decision": "investigate"}, {"decision": "investigate", "reason": ""}):
+            return "investigate"
+    except _INVALID:
+        return None
+    return None
+
+
+def submitted_clear(reply):
+    """Only an immediate, unambiguous submission can reuse the earlier evidence."""
+    try:
+        [call] = reply.tool_calls
+        if reply.content or call["name"] != "submit_diagnosis" or not _consistent(reply, "tool_calls"):
+            return False
+        _require(
+            set(call) == {"name", "id", "arguments"} and isinstance(call["id"], str) and call["id"].strip()
+        )
+        data = call["arguments"]
+        return isinstance(data, dict) and "status" in data and unqualified_clear(data)
     except _INVALID:
         return False
