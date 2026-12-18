@@ -27,7 +27,7 @@ _DIRECT = re.compile(
 )
 
 
-def _version(args, body):
+def _version_rows(args, body, *, aliases=False):
     """Read only pod tables with a direct image field and no ambiguous targets."""
     if (
         args.get("namespace") != "boutique"
@@ -36,12 +36,19 @@ def _version(args, body):
     ):
         return None
     columns = args["columns"].split(",")
-    pictures = [
-        i for i, col in enumerate(columns)
-        if col in ("IMG:.spec.containers[0].image", "IMAGE:.spec.containers[0].image")
-    ]
-    names = [col.split(":")[0] for col in columns]
-    if columns[0] != "NAME:.metadata.name" or len(pictures) != 1 or len(set(names)) != len(names):
+    paths = [col.partition(":")[2].strip() for col in columns]
+    names = [col.partition(":")[0].strip() for col in columns]
+    if aliases:
+        identities = [i for i, path in enumerate(paths) if path == ".metadata.name"]
+        pictures = [i for i, path in enumerate(paths) if path == ".spec.containers[0].image"]
+    else:
+        identities = [0] if columns[0] == "NAME:.metadata.name" else []
+        pictures = [
+            i for i, col in enumerate(columns)
+            if col in ("IMG:.spec.containers[0].image", "IMAGE:.spec.containers[0].image")
+        ]
+        names = [col.split(":")[0] for col in columns]
+    if len(identities) != 1 or len(pictures) != 1 or len(set(names)) != len(names):
         return None
     table = parse_object(body)
     scope = table.get("scope")
@@ -59,13 +66,21 @@ def _version(args, body):
     for row in rows:
         if not isinstance(row, str) or len(parts := row.split()) != len(columns):
             return None
+        pod = parts[identities[0]]
         for name in ("frontend", _REC):
-            if not re.fullmatch(name + r"-[a-z0-9]+-[a-z0-9]+", parts[0]):
+            if not re.fullmatch(name + r"-[a-z0-9]+-[a-z0-9]+", pod):
                 continue
             if name in seen or parts[pictures[0]] != _REGISTRY + name + ":" + _VERSION:
                 return False
-            seen[name] = parts[0]
-    return seen if len(seen) == 2 else None
+            seen[name] = pod
+    return seen
+
+
+def _version(args, body):
+    seen = _version_rows(args, body)
+    if seen is False:
+        return False
+    return seen if seen and len(seen) == 2 else None
 
 
 def observed_images(record, events, turns):
