@@ -6,7 +6,9 @@ from triage import (
     grading_feedback,
     holmes_io,
     log_claim_evidence,
+    log_funnel,
     log_pages,
+    log_stages,
     payment_review,
     trajectory,
     turn_replay,
@@ -112,6 +114,21 @@ def measure(event, params, counts, body, footer):
     }
 
 
+def _marker_totals(params, data):
+    """Admit paired offsets for observed checkout markers only, never for a retry or edit."""
+    if not log_pages._paired_relative(params):
+        return log_funnel.visible_totals(params, data)
+    if log_stages._request_service(params) != _CO or not isinstance(data, str):
+        return None
+    totals = log_funnel._formatted_totals(params, data)
+    if not totals or totals["multiple_containers"]:
+        return None
+    _, footer = split_output(data.replace("\r\n", "\n").lstrip("\n"))
+    if not log_pages._time_bounds(params, footer, require_closed=True):
+        return None
+    return totals
+
+
 def inspect(raw):
     if grading_feedback.FIELDS.intersection(raw):
         raise ValueError("unsupported feedback")
@@ -122,7 +139,7 @@ def inspect(raw):
         raise ValueError("cannot verify checkout trace")
     history = holmes_io.evidence_history(raw)
     requests, replies = holmes_io.completed_tools(history)
-    checked = log_claim_evidence._pages(raw, trace, {_CO}, requests, replies)
+    checked = log_claim_evidence._pages(raw, trace, {_CO}, requests, replies, count_visible=_marker_totals)
     pages = []
     for event, params, counts in checked:
         data = raw["tool_calls"][event["call"] - 1]["result"]["data"]

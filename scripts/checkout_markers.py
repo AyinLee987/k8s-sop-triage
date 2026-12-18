@@ -85,6 +85,8 @@ def render(data):
                     f"连续三行 {shapes.get('triplet', 0)} 对，交错段 {shapes.get('interleaved', 0)} 对，无法分段 {shapes.get('partial', 0)} 对。",
                 ]
             )
+            if p["omitted"]:
+                lines.append(f"另有 {p['omitted']} 行未显示，相邻标记不能证明属于同一订单。")
             if bounds:
                 lines.append(f"{bounds[0]} 至 {bounds[1]} 毫秒内有 {p['within']} 对，包含边界。")
     lines.extend(["", "仅核对同一页 checkoutservice 的相邻日志时间，未关联订单或 RPC。"])

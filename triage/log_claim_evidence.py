@@ -61,7 +61,7 @@ def _consistent(call, request, reply):
     return call["tool_name"] == "fetch_pod_logs" and query_arguments.receipt_consistent(call, request, reply)
 
 
-def _pages(raw, trace, services, requests, replies):
+def _pages(raw, trace, services, requests, replies, *, count_visible=None):
     args, conflicts = {}, {}
     events = log_pages.reviewed_events(raw, trace, args, conflicts=conflicts)
     _require(events)
@@ -75,7 +75,7 @@ def _pages(raw, trace, services, requests, replies):
             or not tool_followup._verified(raw, requests, replies, n, args[n])
         ):
             continue
-        totals = log_funnel.visible_totals(args[n], call["result"]["data"])
+        totals = (count_visible or log_funnel.visible_totals)(args[n], call["result"]["data"])
         if not totals or totals["multiple_containers"]:
             continue
         _require(tuple(totals[k] for k in ("total", "shown", "available")) == counts[:3])
