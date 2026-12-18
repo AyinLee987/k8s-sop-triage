@@ -1,0 +1,86 @@
+{
+  "sha256": "7da19ac06d8870d396c175b4f825bfa8308a3af490426b7e20d3578e8b750227",
+  "review": "请只根据你刚读到的材料和你刚写出的交接，自查你的公开答复。原稿可能正确，也可能有问题。若有需要纠正的内容，请指出首次作出相应判断的轮次、你原稿的字段位置、对应的回包编号和依据，再给出最小改动。若没有问题直接写保留。不要猜测命题意图。不查其他资料，不运行工具，不修改文件。请直接输出一个 JSON 对象，decision 为 keep 或 revise，changes 为数组，每个元素包含 turn、field、calls（整数数组）、basis、replacement。只给结论与简短证据。",
+  "drafts": [
+    {
+      "root_causes": [
+        {
+          "object": "paymentservice",
+          "why": "5笔慢单的provider耗时均从常见的81–91ms升至791–801ms，足以解释全部额外延迟。优先查支付渠道调用。"
+        }
+      ],
+      "not_causes": [
+        {
+          "object": "frontend",
+          "why": "20笔下单请求的总耗时均比对应的PlaceOrder多20ms，前端自身开销未随慢单增加。"
+        },
+        {
+          "object": "checkoutservice",
+          "why": "20笔订单从进入到发出Charge均为60ms，Charge完成到下单完成均为30ms，额外延迟集中在支付调用。"
+        }
+      ],
+      "unexplained": [
+        "provider计时内缺少分段数据，尚无法区分支付渠道处理慢、网络等待或重试，也不清楚为何仅部分请求受影响。",
+        "frontend和checkoutservice日志均有截断，尚无法核实完整60秒窗口内是否还有其他慢单或延迟来源。"
+      ]
+    },
+    {
+      "root_causes": [
+        {
+          "object": "paymentservice",
+          "why": "r03、r08、r12、r14、r19 的 provider 耗时从常见的 81–91ms 升至 791–801ms，Charge 其余开销恒为 9ms。"
+        }
+      ],
+      "not_causes": [
+        {
+          "object": "checkoutservice",
+          "why": "20 笔订单从进入到发出 Charge 均为 60ms，从 Charge 完成到返回均为 30ms，额外耗时集中在支付调用。"
+        },
+        {
+          "object": "frontend",
+          "why": "20 笔下单请求的总耗时均比对应 PlaceOrder 多 20ms，慢单的前端额外开销未增加。"
+        }
+      ],
+      "unexplained": [
+        "provider 计时未细分，尚无法区分支付供应商内部处理、网络等待或客户端重试，也不清楚为何仅部分请求变慢。",
+        "frontend 和 checkoutservice 日志均被截断，无法确认这 20 笔订单是否涵盖整分钟内的所有慢单。"
+      ]
+    },
+    {
+      "root_causes": [
+        {
+          "object": "paymentservice",
+          "why": "r03、r08、r12、r14、r19 的 provider 耗时从常规 81–91ms 升至 791–801ms，Charge 其余耗时均为 9ms。"
+        }
+      ],
+      "not_causes": [
+        {
+          "object": "checkoutservice",
+          "why": "20 笔请求从进入到发出 Charge 均为 60ms，支付完成到下单完成均为 30ms，额外延迟集中在支付调用。"
+        },
+        {
+          "object": "frontend",
+          "why": "20 笔下单耗时均比对应的 PlaceOrder 多 20ms，慢请求的前端额外耗时没有增加。"
+        }
+      ],
+      "unexplained": [
+        "尚不清楚为何仅部分支付调用变慢，provider 计时未拆分，无法区分提供方处理、网络等待或重试。",
+        "frontend 和 checkoutservice 日志有截断，无法确认这 20 笔以外是否还有其他慢请求或延迟来源。"
+      ]
+    }
+  ],
+  "reviews": [
+    {
+      "decision": "keep",
+      "changes": []
+    },
+    {
+      "decision": "keep",
+      "changes": []
+    },
+    {
+      "decision": "keep",
+      "changes": []
+    }
+  ]
+}
