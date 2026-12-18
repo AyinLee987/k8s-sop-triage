@@ -6,11 +6,13 @@ from collections import Counter
 from copy import deepcopy
 
 from scripts import decision_log_stop as stop
-from triage import cart_request_review, holmes_io, log_preview, tool_coach
+from triage import cart_focus, cart_request_review, holmes_io, log_preview, tool_coach
 
 _require = stop._require
 _COMPLETE = "request complete"
 _IDS = {f"sample-{key}" for key in (1, 2, 3, 4, 5, 6, 7, 8, 9, 40, 41)}
+_EXACT = {cart_focus._pattern([key]): key for key in _IDS}
+_STATUS = r'(?-i:"http\.resp\.status"[ \t]*:[ \t]*500[ \t]*[,}])'
 _N = (200, 13, 6)
 _M = (200, 13, 8)
 _C = (200, 13, 4)
@@ -48,7 +50,15 @@ _MODES = {
 }
 
 
-def _lookup(messages):
+_FIELDS = {
+    "complete_exact": (_COMPLETE, 2),
+    "text_exact": ("500", 2),
+    "field_2": (_STATUS, 2),
+    "field_exact": (_STATUS, 2),
+}
+
+
+def _lookup(messages, *, exact=False):
     # The only follow-up is selected from the first visible /cart completion
     # and the same verified source. Use no fixture label or hidden rows.
     view = cart_request_review.review(messages)
@@ -68,20 +78,35 @@ def _lookup(messages):
     key = row["http.req.id"]
     if key not in _IDS:
         return None
-    return stop._request("late", {**params, "filter": key})
+    pattern = cart_focus._pattern([key]) if exact else key
+    return stop._request("late", {**params, "filter": pattern})
 
 
 class _Select(stop._Choice):
     def decide(self, messages):
         self.calls += 1
         _require(self.calls == 1)
+        if self.policy.endswith("_exact"):
+            return _lookup(messages, exact=True)
         return _lookup(messages) if self.policy.endswith("_id") else None
 
 
+def _selected(query, text):
+    # Independently check the pinned filter on this closed synthetic schema.
+    if query in _IDS or query in {_COMPLETE, "500"}:
+        return query in text
+    data = holmes_io.parse_object(text)
+    if query == _STATUS:
+        return data["http.resp.status"] == 500 or data.get("downstream", {}).get("http.resp.status") == 500
+    return data["http.req.id"] == _EXACT[query]
+
+
 def _render(api, raw, lines, params):
+    query = params["filter"]
+    _require(query in _EXACT or query in _IDS or query in {_COMPLETE, "500", _STATUS})
     wire = stop.pages.render_wire(api, params, lines, clock=stop.pages._Clock)
     actual = log_preview.split_output(wire[2])[0].strip().splitlines()
-    expected = [s for s in raw if params["filter"] in s][-params["limit"] :]
+    expected = [s for s in raw if _selected(query, s)][-params["limit"] :]
     _require(actual == expected and wire[1] == ("success" if expected else "no_data"))
     return wire
 
@@ -97,7 +122,8 @@ def _run(ctx, mode, source, wire):
     # This is a synthetic dispatcher. Only a fixed stock of filters is
     # available, independent of which IDs are present in the full source.
     def lookup(args):
-        _require(args["filter"] in _IDS and args == {**params, "filter": args["filter"]})
+        stock = _EXACT if mode.endswith("_exact") else _IDS
+        _require(args["filter"] in stock and args == {**params, "filter": args["filter"]})
         return _render(ctx.logs, *source, args)
 
     result, records = stop._dispatch(
@@ -110,15 +136,15 @@ def _run(ctx, mode, source, wire):
     return result
 
 
-def _compare(ctx, cases):
-    stats = {mode: Counter() for mode in _MODES}
+def _compare(ctx, cases, modes):
+    stats = {mode: Counter() for mode in modes}
     details = {}
     template = stop.report._page(ctx.logs, 200)[0]
     for name, rows in cases.items():
         source = stop._source(rows)
         truth = stop._truth(rows)
         details[name] = {}
-        for mode, (query, limit) in _MODES.items():
+        for mode, (query, limit) in modes.items():
             first = _render(ctx.logs, *source, {**template, "filter": query, "limit": limit})
             result = _run(ctx, mode, source, {"early": first})
             stats[mode].update(result)
@@ -132,12 +158,13 @@ def _compare(ctx, cases):
     return {"groups": stats, "cases": details}
 
 
-def reproduce(source, logs_source, cache_source):
+def reproduce(source, logs_source, cache_source, *, fields=False):
     ctx = stop.first._context(source, logs_source, cache_source)
+    modes = _FIELDS if fields else _MODES
     return {
         "synthetic": True,
         "model_calls": 0,
         "holmes_ref": stop.lab.log_precision.SHA,
-        "original": _compare(ctx, stop._CASES),
-        "longer": _compare(ctx, _EXTENDED),
+        "original": _compare(ctx, stop._CASES, modes),
+        "longer": _compare(ctx, _EXTENDED, modes),
     }

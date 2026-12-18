@@ -60,3 +60,51 @@ def test_overlapping_text_hides_an_earlier_conflict():
         return [s for s in study.stop._source(rows)[0] if "sample-4" in s][-2:]
 
     assert selected(a) == selected(b)
+
+
+@pytest.mark.parametrize("key", sorted(study._IDS))
+@pytest.mark.parametrize("mode", ["text_exact", "complete_exact", "field_exact"])
+def test_strict_key_confirmations_preserve_scope_and_cap(key, mode):
+    prefix, params = _prefix(500, key)
+    before = deepcopy(prefix)
+    (request,) = study._Select(mode, None).decide(prefix)["tool_calls"]
+    args = json.loads(request["function"]["arguments"])
+    assert args == {**params, "filter": study.cart_focus._pattern([key])}
+    assert study._EXACT[args["filter"]] == key
+    assert prefix == before
+
+
+@pytest.mark.parametrize(
+    "name,expected",
+    [
+        ("duration", 0),
+        ("nested", 1),
+        ("unavailable", 0),
+        ("early", 1),
+        ("healthy", 0),
+        ("crowded", 1),
+    ],
+)
+def test_field_is_more_specific_but_nested_matches_are_not_evidence(name, expected):
+    deck = study._EXTENDED if name == "early" else study.stop._CASES
+    raw, _ = study.stop._source(deck[name])
+    matched = [line for line in raw if study._selected(study._STATUS, line)]
+    assert len(matched) == expected
+    if name == "nested":
+        assert json.loads(matched[0])["http.resp.status"] == 503
+
+
+def test_prefixes_do_not_mask_an_older_conflict_on_a_field_lookup():
+    pattern = study.cart_focus._pattern(["sample-4"])
+    a, b = (study.stop._source(study._EXTENDED[k])[0] for k in ("two_prefixes", "no_collision"))
+
+    def codes(rows):
+        return [json.loads(s)["http.resp.status"] for s in rows if study._selected(pattern, s)]
+
+    assert codes(a) == [200, 500] and codes(b) == [500]
+
+
+@pytest.mark.parametrize("value", [".*", "sample-70", "sample-4|sample-5", None, ""])
+def test_renderer_requires_a_fixed_control(value):
+    with pytest.raises(ValueError):
+        study._render(None, [], "", {"filter": value, "limit": 2})
