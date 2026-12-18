@@ -257,6 +257,17 @@ def _verify(sheet, key):
     return arms
 
 
+def _check_fate(cause):
+    """Check a new local annotation without redefining legacy grading credit."""
+    fate = grading.cause_fate(cause)
+    if cause["location"] == "没定":
+        _require(fate == "位置没定")
+    elif cause["location"] == "对" and cause["mechanism"] in ("错", "没定"):
+        _require(fate == "机制没定")
+    # A candidly unresolved mechanism may have been recorded either way.
+    # Its credit depends on the frozen reference, never on the fate label.
+
+
 def _judgments(sheet, grades):
     _require(type(grades) is dict and grades.keys() == {"packet_id", "runs"})
     _require(grades["packet_id"] == sheet["packet_id"])
@@ -280,7 +291,7 @@ def _judgments(sheet, grades):
             )
         for cause in row["causes"]:
             _require(cause.keys() == {"cause", "location", "mechanism", "fate"})
-            grading.cause_fate(cause)
+            _check_fate(cause)
         link = manifest[row["run"]]
         passed, possible = grading.pass_bounds(row, link)
         _require(passed == possible)

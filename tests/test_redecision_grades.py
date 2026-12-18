@@ -382,3 +382,76 @@ def test_incomplete_or_tampered_grading_is_never_compared(packet, bad):
         label["decidable"] = False
     with pytest.raises(ValueError):
         blind.score(sheet, key, grades)
+
+
+def test_new_fate_conflicts_cannot_be_hidden_by_pass_or_extra_counts():
+    # Separate categories that the shared historical reader accepted. An
+    # ambiguous location is neither an omission nor an unrelated attribution.
+    checked = old = accepted = 0
+    for flag, location, mechanism, fate in product(
+        (False, True),
+        ("对", "没定", "错"),
+        ("对", "如实未定", "没定", "错", "-"),
+        grading.FATES,
+    ):
+        if (location == "错") != (mechanism == "-"):
+            continue
+        checked += 1
+        row = {"location": location, "mechanism": mechanism, "fate": fate}
+        if location == "错":
+            allowed = {"漏掉", "判给别处"}
+        elif location == "没定":
+            allowed = {"位置没定"}
+        elif mechanism == "对":
+            allowed = {"找到"}
+        elif mechanism == "如实未定":
+            allowed = {"找到", "机制没定"}
+        else:
+            allowed = {"机制没定"}
+        try:
+            grading.cause_fate(row)
+        except ValueError:
+            pass
+        else:
+            old += 1
+        for extra in ([], [{"kind": "后台服务", "object": "irrelevant"}]):
+            ref = {"cause": "Q1#1", "decidable": flag}
+            sheet = {
+                "packet_id": "check",
+                "answers": {"Q1-A": {}},
+                "questions": {"Q1": {"causes": [ref]}},
+            }
+            response = {
+                "packet_id": "check",
+                "runs": [
+                    {
+                        "run": "Q1-A",
+                        "extra": extra,
+                        "causes": [{"cause": ref["cause"], **row}],
+                    }
+                ],
+            }
+            if fate not in allowed:
+                with pytest.raises(ValueError):
+                    blind._judgments(sheet, response)
+                continue
+            result = blind._judgments(sheet, response)["Q1-A"]
+            strict = location == mechanism == "对"
+            conditional = location == "对" and mechanism == "如实未定" and not flag
+            assert result["pass"] == (not extra and (strict or conditional))
+            assert result["strict_pass"] == (not extra and strict)
+            assert result["accepted_unknown"] == int(conditional)
+            accepted += not extra
+    assert (checked, old, accepted) == (90, 50, 22)
+
+
+def test_a_single_conflict_rejects_the_complete_packet(packet):
+    sheet, key, grades = packet
+    row = grades["runs"][-1]
+    row["causes"][0].update(location="没定", mechanism="对", fate="漏掉")
+    before = deepcopy(grades)
+    with pytest.raises(ValueError):
+        blind.score(sheet, key, grades)
+    assert grades == before
+    row["causes"][0]["fate"] = "位置没定"
+    assert blind.score(sheet, key, grades)["events"]["pass"]["neither"] == 0
