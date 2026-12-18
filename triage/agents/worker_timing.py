@@ -165,27 +165,85 @@ def checked(proposal, supported):
     return unresolved(supported.evidence[0])
 
 
-def _new_worker_read(events, namespace):
+class LogWindows:
+    """Validate new, larger current-log windows against the exact lines retained during sampling."""
+
+    def __init__(self, app, namespace):
+        self.namespace = namespace
+        self.delay = app["worker_delay_check"].get("delay_ms")
+        sample = app["logs"][_REF]
+        self.rows = {}
+        self.verified = set()
+        for name in sample["pods"]:
+            prefix = f"[{name}] "
+            self.rows[name] = [line[len(prefix) :] for line in sample["lines"] if line.startswith(prefix)]
+
+    def observe(self, args, reply):
+        if not isinstance(args, dict) or not isinstance(reply, dict) or "note" in reply:
+            return
+        name = args.get("pod")
+        tail = args.get("tail", 60)
+        if (
+            not self.delay
+            or not isinstance(name, str)
+            or not self.rows.get(name)
+            or (args.get("namespace") or self.namespace) != self.namespace
+            or args.get("previous", False) is not False
+            or type(tail) is not int
+            or tail <= 60
+            or "omitted_earlier_lines" in reply
+        ):
+            return
+        tail = min(200, tail)
+        lines = sop_steps._log_lines(reply, name, False)
+        prior = self.rows[name]
+        if not lines or len(lines) > tail or lines[-len(prior) :] != prior:
+            return
+        for line in lines[: -len(prior)]:
+            event = sop_steps._worker_event(line)
+            if (
+                event.timing_gap
+                or not (event.consuming or event.started)
+                or (event.elapsed_ms is not None and event.elapsed_ms < self.delay)
+                or sop_steps.has_dependency_error(line)
+                or sop_steps.ERROR_PATTERN.search(line)
+            ):
+                return
+        self.rows[name] = list(lines)
+        self.verified.add((name, tail))
+
+
+def _new_worker_read(events, namespace, windows):
     """A cached, rejected or unrelated tool call cannot supersede the sampled worker evidence."""
     for event in events:
-        if event.get("type") != "tool" or event.get("duplicate") or not event.get("ok"):
+        if event.get("type") != "tool" or event.get("duplicate"):
             continue
         args = event.get("args", {})
         if args.get("namespace") != namespace:
             continue
         tool = event.get("name")
+        if tool == "get_logs" and str(args.get("pod")).startswith("worker-"):
+            if (
+                not event.get("ok")
+                or args.get("previous") is not False
+                or not windows
+                or (args["pod"], args.get("tail")) not in windows.verified
+            ):
+                return True
+            continue
+        if not event.get("ok"):
+            continue
         if (
             tool == "overview"
             or (tool == "get_workload" and args.get("name") == "worker")
             or (tool == "get_configmap" and args.get("name") == "app-config")
             or (tool == "get_pod" and str(args.get("name")).startswith("worker-"))
-            or (tool == "get_logs" and str(args.get("pod")).startswith("worker-"))
         ):
             return True
     return False
 
 
-def after_free(result, tools, app, since, *, supported=None):
+def after_free(result, tools, app, since, *, supported=None, windows=None):
     """Carry the four-replica review across a handoff, without converting an abstention into a claim."""
     review = app.get("worker_delay_check")
     if review is None or "free_investigation" not in result.notes:
@@ -196,14 +254,12 @@ def after_free(result, tools, app, since, *, supported=None):
         and proposed.cause_category in ("processing_too_slow", "cpu_limit_too_low")
     ):
         return result
-    if _new_worker_read(tools.trace.events[since:], tools.namespace):
-        # A new log window could contradict even the original positive case.
-        # The new rows were not part of the minimum or configuration check.
+    if _new_worker_read(tools.trace.events[since:], tools.namespace, windows):
         verdict = Diagnosis(
             "undetermined",
             "other",
             "worker 提交耗时待复核",
-            unknowns=["自由排查补充了 worker 证据，尚未与此前各副本的提交耗时和配置一起核对"],
+            unknowns=["自由排查中的 worker 查询尚未与各副本原有日志和延迟设置核对一致"],
         )
     elif supported is None:
         verdict = Diagnosis(

@@ -211,10 +211,12 @@ class CodeSopAgent(Agent):
                     return AgentResult(supported)
                 return AgentResult(checked)
             since = len(trace.events)
-            result = self._maybe_free(diag, symptom, namespace, tools, "处理耗时异常但无法归类")
-            if "worker_delay_check" in app:
+            windows = worker_timing.LogWindows(app, namespace) if "worker_delay_check" in app else None
+            result = self._maybe_free(diag, symptom, namespace, tools, "处理耗时异常但无法归类",
+                                      observe_logs=windows.observe if windows else None)
+            if windows:
                 support = worker_timing.assess(app, workload, namespace)
-                return worker_timing.after_free(result, tools, app, since, supported=support)
+                return worker_timing.after_free(result, tools, app, since, supported=support, windows=windows)
             return result
 
         trace.add(type="sop_step", name="baseline_checks")

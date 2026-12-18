@@ -61,7 +61,7 @@ def free_result(reply, extra=None):
 
 
 def test_new_worker_receipt_prevents_blind_reuse_of_previous_verification():
-    extra = call("get_logs", {"pod": NAMES[0], "tail": 61})
+    extra = call("get_pod", {"name": NAMES[0]})
     result = free_result(conclusion("delay"), extra)
     assert result.diagnosis.status == "undetermined"
     assert "自由排查" in result.diagnosis.unknowns[0]
