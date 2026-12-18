@@ -15,6 +15,7 @@ from triage import (
     dispatch_arguments,
     dispatch_review,
     holmes_io,
+    log_arguments,
     log_retry,
     log_retry_bounds,
     log_stages,
@@ -66,7 +67,11 @@ def _rewrite(fn, item):
     raw = fn["arguments"]
     category = item.summary["category"]
     if category == "arguments":
-        issue = dispatch_arguments.diagnose(fn)
+        if item.summary["reason"] == "lookback_filter":
+            _require(fn["name"] == log_retry.TOOL)
+            issue = log_arguments.lookback_filter(raw)
+        else:
+            issue = dispatch_arguments.diagnose(fn)
         _require(issue and issue.quoted and len(issue.quoted) == len(raw) + 2)
         text = issue.quoted
     else:
@@ -139,6 +144,40 @@ def _build(messages, review, previews, static_checks, *, address_states=False):
         _require(holmes_io._same_json(current.params, old.params))
     _verify_delta(original, message, replacements)
     return Draft("ready", tuple(replacements), message)
+
+
+def preview_lookback_filter(messages, *, position: int) -> Draft:
+    """Preview only a missing quote pair on a filter with an already open lookback.
+
+    Do not make this an ordinary quote_log decision. Its moving time range does
+    not satisfy the fixed-window receipt and adoption contracts.
+    """
+    review = dispatch_review.plan(messages, static_checks=True)
+    if review.state == "invalid" or type(position) is not int or not 1 <= position <= review.batch_size:
+        return Draft("invalid")
+    item = next((n for n in review.items if n.summary["position"] == position), None)
+    if not item or item.summary["reason"] != "invalid_json":
+        return Draft("unchanged")
+    try:
+        batch = messages[-1]["tool_calls"]
+        fn = batch[position - 1]["function"]
+        _require(fn["name"] == log_retry.TOOL)
+        problem = log_arguments.lookback_filter(fn["arguments"])
+        _require(problem and problem.quoted)
+        for key in ("filter", "exclude_filter"):
+            pattern = problem.params[key]
+            _require(not pattern or log_retry_bounds._literals(pattern))
+        # _distinct checks valid siblings and all issued queries. Also reject
+        # a second damaged sibling that would restore the same seven fields.
+        for index, req in enumerate(batch, 1):
+            if index != position and req["function"]["name"] == log_retry.TOOL:
+                other = log_arguments.lookback_filter(req["function"]["arguments"])
+                _require(not other or not holmes_io._same_json(problem.params, other.params))
+        summary = {**item.summary, "action": "preview", "reason": "lookback_filter"}
+        preview = dispatch_review.Notice(summary, problem.params)
+        return _build(messages, review, [preview], static_checks=True)
+    except (ValueError, TypeError, AttributeError, KeyError, IndexError, OverflowError, RecursionError):
+        return Draft("held")
 
 
 def preview_open_log_end(messages, *, position: int) -> Draft:

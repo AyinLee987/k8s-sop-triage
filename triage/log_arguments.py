@@ -28,8 +28,8 @@ _PATTERN = re.compile(r"[a-zA-Z0-9_ -]+(?:\|[a-zA-Z0-9_ -]+)*")
 _PLACEHOLDERS = {"null", "undefined", "nil", "none", "true", "false", "nan", "infinity", "-infinity"}
 
 
-def _scope(params):
-    """Recognize only the complete, flat, fixed-window Boutique query used in this experiment."""
+def _source(params):
+    """Both quote previews require the same complete Boutique log request and simple filters."""
     if not isinstance(params, dict) or params.keys() != _FIELDS or params["namespace"] != "boutique":
         return None
     if type(params["limit"]) is not int or not 1 <= params["limit"] <= 100:
@@ -42,12 +42,19 @@ def _scope(params):
             return None
         if any(not s.strip() or s.strip().lower() in _PLACEHOLDERS for s in v.split("|")):
             return None
-    start, end = (_ns(params[k]) for k in ("start_time", "end_time"))
-    if start is None or end is None or not 0 < end - start <= 900 * 10**9:
-        return None
     pod = params["pod_name"]
     if isinstance(pod, str) and len(pod) <= 63:
         return next((s for s in SERVICES if re.fullmatch(re.escape(s) + r"(?:-[a-z0-9]+)*", pod)), None)
+
+
+def _scope(params):
+    """Keep existing dispatch, adoption and audit paths restricted to fixed windows."""
+    if not (service := _source(params)):
+        return None
+    start, end = (_ns(params[k]) for k in ("start_time", "end_time"))
+    if start is None or end is None or not 0 < end - start <= 900 * 10**9:
+        return None
+    return service
 
 
 @dataclass(frozen=True)
@@ -60,6 +67,15 @@ class Problem:
 
 def diagnose(raw: str) -> Problem | None:
     """Use only the arguments as sent. Admit exactly one damaged scalar at the JSON error."""
+    return _diagnose(raw, lookback=False)
+
+
+def lookback_filter(raw: str) -> Problem | None:
+    """Only for a separately requested preview. Never fill a missing or ambiguous bound."""
+    return _diagnose(raw, lookback=True)
+
+
+def _diagnose(raw, *, lookback):
     if not isinstance(raw, str) or len(raw) > 4096:
         return None
     try:
@@ -74,6 +90,8 @@ def diagnose(raw: str) -> Problem | None:
         if not start <= pos <= end:
             continue
         key, value = match[1], match[2].strip(_WS)
+        if lookback and (not value or key not in ("filter", "exclude_filter")):
+            return None
         if value and key in ("filter", "exclude_filter") and not re.match("[A-Za-z_]", value):
             return None
         if value.lower() in _PLACEHOLDERS:
@@ -90,7 +108,19 @@ def diagnose(raw: str) -> Problem | None:
             params = parse_object(patched)
         except (ValueError, RecursionError):
             return None
-        service = _scope(params)
+        if lookback:
+            service = _source(params)
+            start = params.get("start_time")
+            if (
+                not service
+                or params["end_time"] is not None
+                or not isinstance(start, str)
+                or not re.fullmatch(r"-[1-9][0-9]{0,2}", start)
+                or int(start) < -900
+            ):
+                return None
+        else:
+            service = _scope(params)
         if service and params[key] == (value or None):
             return Problem(key, service, params, patched if value else None)
     return None
