@@ -416,3 +416,11 @@ python -B -I -S scripts/decision_drift.py --learn --archive-map --verify --json
 用固定学习记录逐个比较，去掉新增页面后，原有字段与归档映射完全一致。固定版 Holmes 两组各 898 个回包，451 批次，其中 231 批回包乱序。475 个决策点中恰有 2 个收到该提示。99 项定向测试通过，含过早、过期和重复显示、位置及计数类型、并发与观察器状态。无在线推理、外部查询或重判。
 
 另按发出顺序核对提示之后的请求，计入首次能看到回包的当轮。FL02-r3 共发 3 次请求，均未查 Pod 日志。FL09-r1 当轮发 3 个日志请求，后续又发 9 个其他请求。两份均没有再查同一命名空间下的原前端 Pod。改查其他来源可以合理，不据此推断需要自动重试。旧离线核查的[数字原文修正](LOG_STATUS.md#第-728-阶段--只按日志原文判断命中字段)没有改变原五页的统计。
+
+## 第 729 阶段 · 在下一个模型草稿产生之前提供日志依据
+
+旧观察器在模型返回新选择后刷新。新增可选的 `DriftObserver.next_log_input(history, compacted=False, max_added_bytes=1024)`，在整批回齐后、下次调用前读取。无提示返回 `None`，沿用原输入。有提示时只将副本送给这一次模型调用。历史、后续 `choose` 和归档始终用原件。副本按调用 ID 对齐，在对应工具回包末尾增加核对信息并移除该副本中过期的计数。没有添加系统指令或写入生产配置。提供方仍须另核对真实上下文余量，新增正文 UTF-8 字节上限不能替代模型分词。
+
+参考 [LangChain 的单次上下文修改](https://docs.langchain.com/oss/python/langchain/context-engineering)和[请求实现](https://github.com/langchain-ai/langchain/blob/master/libs/langchain_v1/langchain/agents/middleware/types.py)。[Reflexion 的局限](https://proceedings.neurips.cc/paper_files/paper/2023/file/1b44b878bb782e6954cd888628510e90-Paper-Conference.pdf#page=9)及[自我纠正的外部反馈对照](https://arxiv.org/pdf/2310.01798#page=8)提示要把现场证据、再次思考与实际收益分开测。未找到可以直接套用的 Kubernetes 生产收益数据。
+
+[实现](../triage/drift_prompt.py)只允许两种内容。互斥条件必须与已收到的空页相符，区分选中后被排除和包含条件本就没有命中。纯数字干扰页须带有检查目的的前提及未展示行数。两类均不推断根因，不能授权重试。整批未完成、调查不连续、现有实验标记、压缩、异常回显或容量不足等有[合成测试](../tests/test_drift_prompt.py)。81 项相关测试通过。两个目标和一个无关工具乱序返回，只有两个目标的副本改变。

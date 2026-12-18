@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from triage import cart_stream, decision_drift, decision_observer, dispatch_response
+from triage import (
+    cart_stream,
+    decision_drift,
+    decision_observer,
+    dispatch_response,
+    drift_prompt,
+)
 
 
 class DriftObserver(decision_observer.DecisionObserver):
@@ -29,6 +35,16 @@ class DriftObserver(decision_observer.DecisionObserver):
     def first(self):
         """Return all tied events from the first affected turn, isolated from consumers."""
         return deepcopy(self._first) if self.current is not None else []
+
+    def next_log_input(self, history, *, compacted, max_added_bytes):
+        """Optional detached prompt for one model call after all replies have arrived.
+
+        None means use the original input. Only invoke with explicit host headroom.
+        Byte limits do not certify tokenizer/context limits. Do not commit the copy,
+        pass it to choose(), or use it for the next call. No tool is authorized here.
+        """
+        note = self._completed(history, compacted, lambda rows: drift_prompt._prepare(rows, max_added_bytes))
+        return note["messages"] if note else None
 
     def inspect_choices(self, response):
         self.current = None
