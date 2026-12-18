@@ -138,3 +138,24 @@ python -B -m pytest tests/test_cart_write_qualification.py tests/test_decision_t
 ~~~
 
 [命令行工具](../scripts/cart_write_preview.py)使用 `--stdin` 从标准输入读入截至答复的 UTF-8 消息数组，默认只返回位置、字节长度和相关表述类别。仅在这个模式下可加 `--include-text`，此时 `private_text` 包含原答复中未经脱敏的其他文字，只供本地复核。学习集模式只输出统计，不输出正文。任何模式都不会提交报告或发送请求。
+
+## 在 Holmes 写入答复前复核
+
+[本地对照](../scripts/cart_write_stream.py)使用锁定版本的 Holmes 调查循环、工具参数校验、日志格式化、消息合并和计数缓存。用合成日志替换集群读取，用预设的 SDK 消息替换模型生成。每次调查发出两次日志查询，分别读取购物车和前端。原流程直接编译，另在内存中的副本分别启用普通观察和证据复核。三组都保留原始答复。
+
+| 每组 40 次 | 日志读取 | 工具决策 | 最终答复 | 加购复核 | 仅本地草稿 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 未接入 | 80 | 60 | 40 | 0 | 0 |
+| 仅观察 | 80 | 60 | 40 | 0 | 0 |
+| 开启证据复核 | 80 | 60 | 40 | 16 | 8 |
+
+同一批十种情形各跑四个顺序，分别是并发同序返回、并发逆序返回和两种串行顺序。三组逐次比较工具启动、实际读取、回执、消息和缓存，全部相同。独立加载的模块各自定义返回状态枚举。先检查每个对象的本地类型，再对比其字符串值。并发逆序下也逐项核对发出和返回编号。
+
+存在入口、只见其他请求的耗时，或再多一次商品页读取，都可以提示复核。单个数值或另一处提到加购时只提醒。缺一侧记录、已有写入完成记录（含报错）、原文已限定或仅作比较时，保持沉默。实验没有提交任何改文。四个顺序不增加独立样本数，也没有检验模型是否会采纳草稿。
+
+在项目根目录用安装了锁定依赖的隔离环境执行，三个源码参数与[本地流式实验](../scripts/decision_log_first.py)相同。输出必须是新文件。
+
+~~~sh
+LITELLM_LOCAL_MODEL_COST_MAP=True python -B -m scripts.cart_write_stream --source "$HOLMES_SOURCE" --logs-source "$LOG_SOURCE" --cache-source "$LLM_SOURCE" --out cart-stream.json
+python -B -m pytest tests/test_cart_write_stream.py
+~~~
