@@ -248,9 +248,14 @@ def inspect(history):
 
 
 def audit(history, archive):
-    record = inspect(history)
+    return bind(history, archive, inspect(history))
+
+
+def bind(history, archive, record, additional=()):
+    """Verify all original and comparison receipts before interpreting observations."""
     slots, _ = drift_positions.positions(history, archive)
-    checked = set()
+    checked = set(additional)
+    require(all(type(n) is int and 0 < n <= len(slots) for n in checked))
     for row in record["rows"]:
         if row["issued"] is None:
             continue
