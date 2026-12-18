@@ -973,3 +973,18 @@ python -B -I -S scripts/decision_drift.py --learn --archive-map --compare-window
 ~~~
 
 第一条命令分别改为第 25、26 轮。发出 #59 时只能提示版本差异。看到回包才知道 3 行通过文本筛选、0 行通过时间筛选，又发出 #61。再下一轮才能确认展示了 3 行。逐轮截断核对 475 次，新结果与[单独审计](../scripts/drift_windows.py)中的 9 个位置、2 次扩大范围的查询一致。去掉可选分组和汇总后，原版报告和默认输出逐字段相同。
+
+## 第 774 阶段 · 一条不可靠的推断和排除服务的决定是否相连？
+
+只拿已核实的终稿和工具回包做只读比较。依照 [Who & When 对关键错误的定义](https://arxiv.org/pdf/2505.00212#page=3)，能指出某步有问题仍不足以说它改变任务成败。这里先检验弱得多的问题，改掉其中一项能否独立检出另一项。[推荐服务](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/recommendationservice/recommendation_server.py#L61-L77)的打印位置和[商品页调用](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/handlers.go#L151-L176)已用[固定版本本地实验](CATALOG_SCOPE.md)核实。
+
+运行 `python -B -I -S scripts/drift_catalog_decisions.py`。24 份学习记录里，19 份可读取，5 份有对象单独指向推荐服务的排除项。只识别到一处特定推断，FL04-r3 第 18 轮正文第 36 行，用单编号记录少推断商品详情页基本不调推荐。报告里另有一项 `not_causes.4`，其理由没有命中行号、同句模式、单编号、商品页或 product_ids 这五组有限写法。未命中不能排除其他措辞或隐含联系。
+
+| 仅对这份终稿做的内存对照 | 单独核对正文 | 单独核对排除项 | 原业务提示 |
+|---|---|---|---|
+| 两者都保留 | 第 36 行 | 第 5 项 | 有 |
+| 去掉第 5 项，正文不变 | 第 36 行 | 无 | 无 |
+| 仅改为无法由编号数推断调用频率 | 无 | 第 5 项 | 无 |
+| 两者都去掉 | 无 | 无 | 无 |
+
+原提示的用途是复核同时出现的两项。把它的消失当作已正确重答，会把仅删掉排除项也算成修好正文。四组对照没有让原模型重新作决定，也没有更改已有评分。下一步以三个新读者各读一份脱敏交接摘要，先决定是否排除，再问频率。只有转述原推断的读者排除且两个对照均待查，才做重复批次。
