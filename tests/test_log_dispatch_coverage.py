@@ -115,3 +115,30 @@ def test_a_different_warning_on_the_same_request_is_not_a_match():
 
 def test_no_json_parse_failure_is_inferred_from_a_nonstring_argument():
     assert not log_envelope.invalid_json(FIXED)
+
+
+_REFUSAL = (
+    "The tool call result is too large to return: 25001/25000 tokens.\n\n"
+    "Try to repeat the query but proactively narrow down the result so that the tool answer "
+    "fits within the allowed number of tokens."
+)
+
+
+@pytest.mark.parametrize("tail", ["", " detail"])
+def test_size_diagnostic_requires_exact_receipt_and_cannot_count_as_prediction(tail):
+    text = _REFUSAL + tail
+    raw = _raw(
+        [
+            result(params=FIXED, status="error", body=text + ":\n\n"),
+            result(params={**FIXED, "limit": 75}, body=_REFUSAL),
+        ]
+    )
+    raw["tool_calls"][0]["result"].update(error=text, data="", return_code=0)
+    first, sibling = report._trace(raw["messages"], raw["tool_calls"])
+    assert first["returned"] == 2 and first["issued"] == 1
+    assert first["issue"] == ("other_error" if tail else "oversized")
+    assert first["default"] == first["static"] == "none"
+    assert first.get("after_reply") == (
+        None if tail else {"visible_from": 2, "cap": 25000}
+    )
+    assert "after_reply" not in sibling and sibling["issue"] == "success"

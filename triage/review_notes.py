@@ -18,6 +18,7 @@ from triage import (
     log_arguments,
     log_assertions,
     log_coverage,
+    log_size,
     log_stages,
     log_status,
     payment_review,
@@ -58,6 +59,7 @@ RENDER = {
     "stages": log_stages.markdown,
     "series": reported_series.markdown,
     "cfs_bound": cfs_review.markdown,
+    "log_size": log_size.markdown,
 }
 
 
@@ -90,4 +92,5 @@ def collect(raw, trace):
         "syntax": diagnosis_draft.diagnostic(raw, trace),
         "series": reported_series.inspect(raw, trace),
         "cfs_bound": cfs_review.inspect(raw, trace),
+        "log_size": log_size.inspect(raw, trace),
     }

@@ -91,6 +91,7 @@ footer{font-size:14px}
 <table><thead><tr><th>调查</th><th>轮次</th><th>发出</th><th>回包</th><th>实际错误</th><th>核对</th><th>操作</th><th>发出前可见的提醒</th></tr></thead>
 <tbody id="records"></tbody></table>
 </div>
+<div id="receipts" aria-live="polite"></div>
 </section>
 <footer>
 <p><b>统计范围</b>　{{success}} 次成功和 {{no_data}} 次无数据均未列入失败。扩展检查分别提示 {{on_success}} 次和 {{on_empty}} 次。无数据时仍可提示筛选冲突或相同查询。</p>
@@ -123,6 +124,14 @@ function showTable(){
   }
   el("status").textContent="显示 "+shown.length+" / "+rows.length+" 条";
   records.closest(".scroll").scrollTop=0;
+  const receipts=el("receipts");
+  receipts.replaceChildren();
+  for(const row of shown.filter(r=>r.after)){
+    const note=document.createElement("p");
+    note.className="note";
+    note.textContent="回包后核实 · "+row.trace+" #"+row.issued+"　"+row.after;
+    receipts.append(note);
+  }
 }
 function showPolicy(policy){
   mode=policy;

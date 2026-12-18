@@ -8,6 +8,7 @@ from triage import (
     count_review,
     log_coverage,
     log_filter_guard,
+    log_size,
     log_stages,
     monitor_alignment,
     population,
@@ -21,6 +22,7 @@ from triage import (
 
 GUIDE = {
     "cfs_bound": (cfs_review.TITLE, cfs_review.ADVICE),
+    "log_size": (log_size.TITLE, log_size.ADVICE),
     "cart_rpc": (cart_rpc_review.TITLE, cart_rpc_review.ADVICE),
     "empty_page": ("日志在哪一步归零", "请核对查询范围。"),
     "log_subset": ("排除依据只覆盖部分日志", "核对查询范围及其余证据。不同页可能重叠，不要合计行数。"),
@@ -439,6 +441,12 @@ def _query_issue(group):
 def extend(raw, trace, findings, *, include_audit=False, include_queries=False):
     """Only pass locally generated labels, numbers and fixed suggestions to the offline page."""
     notes = review_notes.collect(raw, trace)
+    if refused := notes["log_size"]:
+        for row in refused["rows"]:
+            findings.append(_item(
+                "log_size", row["visible_from"], log_size.DETAIL,
+                [_card(row["call"], "工具拒绝返回日志正文", log_size.observation(row))],
+            ))
     if bound := notes["cfs_bound"]:
         findings.append(_item(
             "cfs_bound", bound["answer_turn"], cfs_review.detail(bound),

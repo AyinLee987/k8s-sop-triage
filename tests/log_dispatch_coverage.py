@@ -13,7 +13,15 @@ import log_argument_envelope_replay as archive
 import log_time_pilots as pilots
 
 from scripts import dispatch_comparison
-from triage import dispatch_draft, holmes_io, log_envelope, log_retry, log_target
+from triage import (
+    dispatch_draft,
+    holmes_io,
+    log_envelope,
+    log_retry,
+    log_size,
+    log_target,
+    tool_coach,
+)
 
 _FAILURES = (
     "invalid_arguments",
@@ -49,7 +57,7 @@ def _outcome(call, request, reply):
     diagnostic = call["result"]["error"]
     if diagnostic == log_retry.REPEAT_TEXT:
         return "repeat_refused", "strict"
-    if diagnostic.startswith("The tool call result is too large to return: "):
+    if log_size.confirmed(call, request, reply):
         return "oversized", "strict"
     return "other_error", "strict"
 
@@ -90,6 +98,10 @@ def _trace(messages, calls):
     prefixes = [i for i, msg in enumerate(messages, 1) if msg["role"] == "assistant"]
     requests, replies = holmes_io.completed_tools(messages)
     returned = {cid: n for n, cid in enumerate(replies, 1)}
+    positions = {
+        request["id"]: pos
+        for pos, request, _ in tool_coach._arrivals(messages, latest_only=False)
+    }
     indices = {c["tool_call_id"]: n for n, c in enumerate(calls, 1)}
     _require(
         len(order) == len(calls) == len(indices) and indices.keys() == requests.keys()
@@ -112,6 +124,19 @@ def _trace(messages, calls):
             "issue": issue,
             "evidence": evidence,
         }
+        if issue == "oversized":
+            pos = positions[cid]
+            _require(
+                pos["turn"] == turn
+                and pos["issued"] == n
+                and turn < pos["visible_from"] <= len(prefixes)
+            )
+            row["after_reply"] = {
+                "visible_from": pos["visible_from"],
+                "cap": log_size.confirmed(
+                    calls[indices[cid] - 1], request, replies[cid]
+                ),
+            }
         for key, hints in zip(_POLICIES, (baseline, extras), strict=True):
             hint = hints.get(n, {})
             if issue in _FAILURES and hint:
@@ -182,7 +207,7 @@ def run():
         per_source[source] = {"traces": count, **_summary(selected)}
         rows.extend(selected)
     return {
-        "version": 2,
+        "version": 3,
         "per_source": per_source,
         "all": _summary(rows),
         "failed_calls": [r for r in rows if r["issue"] in _FAILURES],

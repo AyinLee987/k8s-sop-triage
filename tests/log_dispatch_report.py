@@ -55,6 +55,18 @@ def _entry(row):
         "issue": _LABELS[row["issue"]],
         **{k: _positive(row[k]) for k in ("turn", "issued", "returned")},
     }
+    if row["issue"] == "oversized":
+        after = row["after_reply"]
+        first = _positive(after["visible_from"])
+        cap = _positive(after["cap"])
+        if first <= result["turn"] or cap >= 10**9:
+            raise ValueError("invalid receipt")
+        result["after"] = (
+            f"第 {first} 轮首次可见。工具报告超过 {cap:,} token 上限，没有返回日志正文。"
+            "先保存原始时间范围，再分段核对或按已知请求标识筛选。不能从单次超限推算安全行数。"
+        )
+    elif "after_reply" in row:
+        raise ValueError("unexpected receipt")
     for mode in ("default", "static"):
         hint = _HINTS[row.get(mode + "_reason")]
         prior = [_positive(v) for v in row.get(mode + "_prior", ())]

@@ -93,3 +93,24 @@ def test_reject_inconsistent_totals(change):
     target[change] = 12
     with pytest.raises(ValueError):
         page.render(payload)
+
+
+def test_after_reply_is_a_separate_checked_observation():
+    data = {
+        **_record(),
+        "issue": "oversized",
+        "after_reply": {"visible_from": 7, "cap": 25000, "data": _PRIVATE},
+    }
+    receipt = page._entry(data)["after"]
+    assert "第 7 轮" in receipt and "25,000" in receipt and _PRIVATE not in receipt
+    for change in (
+        {"visible_from": 4},
+        {"visible_from": True},
+        {"cap": 0},
+        {"cap": _PRIVATE},
+        {"cap": 10**9},
+    ):
+        with pytest.raises(ValueError):
+            page._entry({**data, "after_reply": {**data["after_reply"], **change}})
+    with pytest.raises(ValueError):
+        page._entry({**data, "issue": "invalid_arguments"})
