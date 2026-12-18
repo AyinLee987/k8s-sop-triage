@@ -190,6 +190,11 @@ def main(argv=None):
         help="include static checks and warn about unfiltered addresses labeled ready",
     )
     cli.add_argument(
+        "--incident-scope",
+        action="store_true",
+        help="with --jsonl, check visible refusals against the user's initial latency complaint",
+    )
+    cli.add_argument(
         "--population-scope",
         action="store_true",
         help="with --jsonl, compare business completions and duration ranks to the original monitor summary",
@@ -212,7 +217,7 @@ def main(argv=None):
     args = cli.parse_args(argv)
     display = render
     try:
-        completed = (args.monitor_scope, args.paired_issues, args.log_selection, args.population_scope)
+        completed = (args.monitor_scope, args.paired_issues, args.log_selection, args.population_scope, args.incident_scope)
         if any(completed):
             _require(sum(completed) == 1)
             _require(args.jsonl and not args.address_states and not args.json)
@@ -233,6 +238,7 @@ def main(argv=None):
                 sys.stdin.buffer, sys.stdout.buffer, limit=_LIMIT, address_states=args.address_states,
                 monitor_scope=args.monitor_scope, paired_issues=args.paired_issues,
                 log_selection=args.log_selection, population_scope=args.population_scope,
+                incident_scope=args.incident_scope,
             )
         if args.answer_format:
             _require(not args.static_checks and not args.compare_replies)

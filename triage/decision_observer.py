@@ -11,6 +11,7 @@ from triage import (
     decision_pair,
     decision_review,
     dispatch_response,
+    incident_scope,
     log_selection,
     monitor_log_scope,
     monitor_population,
@@ -53,6 +54,10 @@ class DecisionObserver(cart_stream._StreamGuard):
     def population_scope(self, history, *, compacted):
         """Check the current business request counts and duration ranks, including earlier replies."""
         return self._completed(history, compacted, monitor_population.review)
+
+    def incident_scope(self, history, *, compacted):
+        """Check a refusal against the original latency complaint before the next choice."""
+        return self._completed(history, compacted, incident_scope.review)
 
     def paired_issues(self, history, *, compacted):
         """Show only the current batch. Never use this display to authorize a retry."""
