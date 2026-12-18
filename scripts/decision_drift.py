@@ -12,8 +12,9 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
-from scripts import dispatch_review, drift_receipts
+from scripts import dispatch_review, drift_positions, drift_receipts
 from triage import decision_drift, decision_filters, decision_terminal, holmes_io
+from triage.redecision import digest
 
 _require = dispatch_review._require
 
@@ -74,6 +75,9 @@ def _check_steps(messages, report):
 
 def collect(args):
     runs = []
+    mapped = getattr(args, "archive_map", False)
+    _require(not (mapped and args.stdin))
+    fingerprints = {}
     for label, data in dispatch_review._inputs(args):
         if args.stdin:
             _require(type(data) is dict and data.keys() == {"messages", "compacted"})
@@ -84,6 +88,8 @@ def collect(args):
         if args.verify:
             _check_steps(data, report)
         runs.append({"run": label, **report})
+        if mapped:
+            fingerprints[label] = digest(data)
     _require(runs)
     events = [event for row in runs for event in row["events"]]
     errors = [e for r in runs for e in r["errors"]]
@@ -116,6 +122,7 @@ def collect(args):
     return {
         "version": 1,
         "checked_prefixes": args.verify,
+        **({"archive_comparison": drift_positions.attach(runs, fingerprints)} if mapped else {}),
         "summary": summary,
         "issues": issues,
         "records": runs,
@@ -223,9 +230,12 @@ def render(result):
         f"把参数解析问题一并计入，{result['issues']['with_issue']} 份能定位到具体动作。",
         "编号按发出顺序。只核对局部动作，不判断最终误诊原因。",
     ]
+    if "archive_comparison" in result:
+        lines.append("括号中标出不同的归档编号。未标注的调用两边同号。")
     for row in result["records"]:
         label = row["run"] or "当前调查"
         lines += ["", f"## {label}", ""]
+        start = len(lines)
         if not row["first_issue"]:
             lines.append("未定位到能证实的参数解析问题或决策矛盾。")
         for event in sorted([*row["syntax"], *row["events"]], key=lambda x: (x["turn"], x["issued"] or 0)):
@@ -248,6 +258,8 @@ def render(result):
                 )
             elif error in row["first_error"]:
                 lines.append(f"- 第 {error['visible_from']} 轮看到 #{error['issued']} 报错，补证状态未知。")
+        if "archive_by_issued" in row:
+            lines[start:] = [drift_positions.label(line, row["archive_by_issued"]) for line in lines[start:]]
     return "\n".join(lines)
 
 
@@ -258,8 +270,15 @@ def main(argv=None):
     choice.add_argument("--learn", action="store_true", help="Only the pinned FL learning cohort")
     choice.add_argument("--stdin", action="store_true", help="UTF-8 object with messages and compacted=false")
     cli.add_argument("--json", action="store_true")
+    cli.add_argument(
+        "--archive-map",
+        action="store_true",
+        help="Add archive positions after verifying the pinned FL cohort. Unavailable on stdin.",
+    )
     cli.add_argument("--verify", action="store_true", help="Recheck each decision from a truncated prefix")
     args = cli.parse_args(argv)
+    if args.stdin and args.archive_map:
+        cli.error("--archive-map needs a pinned investigation via --run or --learn")
     try:
         report = collect(args)
         result = json.dumps(report, allow_nan=False) if args.json else render(report)

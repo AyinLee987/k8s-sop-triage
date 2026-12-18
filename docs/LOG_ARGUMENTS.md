@@ -80,7 +80,7 @@ python scripts/log_arguments_repro.py --source C:\temp\holmes-source --learn res
 python scripts/log_prefix_repro.py --source C:\temp\holmes-source --learn results/holmes_batch/v4-learn-S0
 ~~~
 
-学习集 24 次调查都记录了零次压缩。546 次日志查询中，只有 FL03-r1 的 #27 重复先前的 #25 而被拦截。所有原调用的拦截情况都落在回放预期内。这里没有验证工具返回的日志是否相同。
+学习集 24 次调查都记录了零次压缩。546 次日志查询中，只有 FL03-r1 的 Redis 请求发出 #28（归档 #27）重复先前发出 #26（归档 #25） 而被拦截。所有原调用的拦截情况都落在回放预期内。这里没有验证工具返回的日志是否相同。
 
 | 调查与错误步骤 | 先前各轮的调用数 | 同轮其他调用数 | 在原位置只补引号 | 等全轮返回后只补引号 |
 | --- | ---: | ---: | --- | --- |
