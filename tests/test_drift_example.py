@@ -75,3 +75,19 @@ def test_clearing_only_one_problem_leaves_the_other_at_its_original_location(tmp
     row = json.loads(_demo(tmp_path, "--json", data=example))["records"][0]
     assert not row["first_issue"] and "first_action" not in row
     assert "selector_checks" not in row and "column_checks" not in row
+
+
+def test_pinned_time_comparison_needs_no_live_cluster_or_private_cohort(tmp_path):
+    data = json.loads((_ROOT / "examples/drift-window.json").read_text(encoding="utf-8"))
+    assert "Remove the filter" in data["messages"][2]["content"]
+    first = [json.loads(data["messages"][i]["tool_calls"][0]["function"]["arguments"]) for i in (1, 3)]
+    assert {k for k in first[0] if first[0][k] != first[1][k]} == {"start_time", "end_time"}
+    for turn in (1, 2, 3):
+        text = _demo(tmp_path, "--compare-windows", "--through-turn", str(turn), data=data)
+        assert text.count("**工具时间范围**") == 1 and "第 1 轮 #1" in text
+        assert "500 至 830 毫秒" in text and "只检查第 0 毫秒" in text
+        assert ("第 2 轮 #2 仅扩时间范围" in text) == (turn >= 2)
+        assert ("时间筛选后为 0 行" in text) == (turn >= 2)
+        assert ("第 3 轮看到 3 行" in text) == (turn == 3)
+        assert not any(x in text for x in ["**首次**", "synthetic", "Remove the filter", "2025-01-01"])
+    assert "工具时间范围" not in _demo(tmp_path, data=data)

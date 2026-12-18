@@ -13,6 +13,12 @@ Get-Content -Raw -Encoding utf8 examples/drift-table.json | python -B -I -S scri
 
 第一条停在发出前。#1 的第 2、3 列写法有误，#2 的字段选择器缺少比较符。第二条再看工具返回和下一次草稿。两份回包顺序颠倒，#1 只报了第 2 列错误。#3 准备只查服务名，端口和选择器仍然没查到。
 
+**工具查空时，先核对执行范围。** [这个例子](examples/drift-window.json)用固定版 Holmes 过滤同一批合成日志。查询第 500 至 830 毫秒时，工具只检查第 0 毫秒。文本条件已命中全部 3 行，撤掉它也查不到。只扩窗到一整秒就能看到 3 行。把下面的 1 改成 2 或 3，看每个时点能知道什么。
+
+~~~powershell
+Get-Content -Raw -Encoding utf8 examples/drift-window.json | python -B -I -S scripts/decision_drift.py --stdin --compare-windows --through-turn 1 --verify
+~~~
+
 如果有本机学习记录，用 `python -B -I -S scripts/decision_drift.py --run FL07-r2` 查看一次反复出现的地址读取错误。[逐步定位和后续补证](docs/DECISION_DRIFT.md)列出判断依据，默认不改动请求或回答。
 
 想看一份原答如何被局部复核，可以运行 `python -B -I -S scripts/incident_review.py --run FL09-r2 --out .local/incident-review.html`。打开本地页面，对照监控摘要和同一请求的两行日志，判断拒卡是否应单列为下单失败。[复核选择与生成草案](docs/REDECISION.md#在本机复核一条次因)只用标准库，原答保持不变。页面含诊断原文，请勿提交。
