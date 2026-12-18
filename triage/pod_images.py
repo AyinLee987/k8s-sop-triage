@@ -120,3 +120,65 @@ def diagnosis(ab, ev, namespace):
         target = {"kind": "Pod", "name": pod["name"], "namespace": namespace}
         title += "，当前模板的镜像已不同"
     return Diagnosis("root_cause_found", "image_unavailable", title, target, proof)
+
+
+def _matches(obj, expected, namespace):
+    return (
+        obj.get("namespace", namespace) == namespace
+        and obj.get("kind") == expected["kind"]
+        and obj.get("name") == expected["name"]
+    )
+
+
+def review(proposed, supported, ev, namespace, later):
+    """Only correct a wrong image when the cited Pod, container and waiting state are already exact."""
+    if proposed.status != "no_fault_found" and not (
+        proposed.status == "root_cause_found" and proposed.cause_category == "image_unavailable"
+    ):
+        return None
+    if supported.status != "root_cause_found":
+        return supported, "unbound"
+    proof = supported.evidence
+    hold = Diagnosis(
+        "undetermined",
+        "other",
+        "镜像诊断待核实",
+        evidence=list(proof),
+        unknowns=["诊断未同时核实等待容器、实际镜像、等待状态和归属对象"],
+    )
+    if proposed.status == "no_fault_found":
+        hold.unknowns = ["无故障结论与镜像等待状态冲突"]
+        return hold, "conflict"
+    pod, workload = ev["pod"], ev["workload"]
+    for event in later:
+        if event.get("type") != "tool" or event.get("duplicate") or not event.get("ok"):
+            continue
+        args = event.get("args", {})
+        if args.get("namespace") == namespace and (
+            event.get("name") == "overview"
+            or (event.get("name") == "get_pod" and args.get("name") == pod["name"])
+            or (event.get("name") == "get_workload" and args.get("name") == workload["name"])
+        ):
+            hold.unknowns = ["后续查询的容器或工作负载信息仍需复核"]
+            return hold, "changed"
+    obj = proposed.object or {}
+    rows = proposed.evidence
+    if len(rows) != 3 or proof[0] not in rows or proof[2] not in rows:
+        if sorted(rows) == sorted(proof) and _matches(obj, supported.object, namespace):
+            return supported, "verified"
+        return hold, "unsupported"
+    if proof[1] in rows and _matches(obj, supported.object, namespace):
+        return supported, "verified"
+    # A citation from the template can name a sibling image or the new release.
+    # Never substitute an arbitrary image, an unrelated object or an unbound container.
+    if _matches(obj, workload, namespace):
+        cited = [r for r in rows if r.startswith("image=")]
+        if (
+            len(cited) == 1
+            and cited[0] != proof[1]
+            and any(
+                reference(c.get("image")) and cited[0] == "image=" + c["image"] for c in workload["containers"]
+            )
+        ):
+            return supported, "corrected"
+    return hold, "unsupported"

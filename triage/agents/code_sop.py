@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 
-from triage import redis_source
+from triage import pod_images, redis_source
 from triage.agents import (
     config_drift,
     probe_check,
@@ -114,6 +114,10 @@ class CodeSopAgent(Agent):
                 if redis_auth_review.branch(ab, evidence, namespace) in ("api", "worker"):
                     selected = (ab.representative["name"],)
                 bundle.update(self._dependency_bundle(tools, overview, evidence.get("workload") or {}, selected))
+            image = pod_images.diagnosis(ab, evidence, namespace) if ab.branch == "image" else None
+            if image and image.status == "root_cause_found":
+                bundle = {"镜像核对（归因时请逐条引用 evidence，按 object 指明故障对象）":
+                          {"object": image.object, "evidence": image.evidence}, **bundle}
             proof = probe_check.evidence(ab, evidence, namespace)
             if proof:
                 # Keep the exact, short citations visible before the general evidence limit.
@@ -144,6 +148,13 @@ class CodeSopAgent(Agent):
                 peers = redis_peer.collect_peers(evidence, overview, namespace)
             result = self._maybe_free(diag, symptom, namespace, tools, "分支证据不足",
                                       observe_logs=peers.observe if peers else None)
+            if image:
+                check = pod_images.review(result.diagnosis, image, evidence, namespace, trace.events[since:])
+                if check:
+                    result.diagnosis, action = check
+                    trace.add(type="sop_step", name="image_review", action=action)
+                    result.notes.append("image_review:" + action)
+                    return result
             result = redis_auth_review.check(result, signal, tools, overview=overview, clients=selected,
                                              view=bundle.get(_DEPENDENCY) if self.review_redis_auth else None, since=since)
             if peers and peers.received:

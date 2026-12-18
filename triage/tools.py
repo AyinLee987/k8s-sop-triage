@@ -100,7 +100,7 @@ def summarize_container_spec(c: dict) -> dict:
                     if isinstance(ref := source.get(key), dict) and isinstance(ref.get("name"), str)]
     out = {
         "name": c.get("name"),
-        "image": c.get("image"),
+        "image": c.get("image") if "image" not in c or pod_images.reference(c["image"]) else config_privacy.HIDDEN,
         "imagePullPolicy": c.get("imagePullPolicy"),
         **entrypoints.summary(c),
         "env": env,
