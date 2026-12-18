@@ -69,8 +69,10 @@ def result_problem(tool, params, *, message=None):
     return None
 
 
-def unpack(text, params, cid, name, *, require_echo=False, endpoint_hint=None, replay_mode=None):
-    """Read only an initial header. Return (issue, visible body), never a replacement from archive."""
+def unpack(
+    text, params, cid, name, *, require_echo=False, endpoint_hint=None, replay_mode=None, exact_echo=False
+):
+    """Read only the initial header. With exact_echo, skip serializer exceptions when comparing."""
     if not isinstance(text, str):
         return "header", None
     text = text.replace("\r\n", "\n")
@@ -87,7 +89,8 @@ def unpack(text, params, cid, name, *, require_echo=False, endpoint_hint=None, r
             echoed = parse_object(text[len(_ECHO) : stop])
             if not text.startswith(_END + _META, stop):
                 return "header", None
-            if not parameters_match(name, params, echoed):
+            matches = _same_json(params, echoed) if exact_echo else parameters_match(name, params, echoed)
+            if not matches:
                 return "echo_parameters", None
             text = text[stop + len(_END) :]
         elif require_echo or endpoint_hint is not None or annotated:

@@ -32,11 +32,17 @@ def _fields(req):
     return tuple(k for k in _FIELDS if params.get(k) == "null")
 
 
+def _expanded(params):
+    # The pinned PodLoggingTool reads these five keys with dict.get. Its Kubernetes
+    # error result serializes all five. Never mutate the request or infer the source.
+    return {**dict.fromkeys((*_FIELDS, "filter", "exclude_filter", "limit")), **params}
+
+
 def _supported(req):
     if not tool_retry_context._plain(req, {}):
         return False
-    params = query_review._object(req["function"]["arguments"])
-    if not log_stages._request_service(params):
+    sent = query_review._object(req["function"]["arguments"])
+    if not sent or not log_stages._request_service(params := _expanded(sent)):
         return False
     for key in _FIELDS:
         v = params[key]
@@ -56,7 +62,17 @@ def _matches(req, reply):
     ):
         return False
     params = query_review._object(req["function"]["arguments"])
-    issue, body = tool_evidence.unpack(reply.get("content"), params, req["id"], _TOOL, require_echo=True)
+
+    # Only the unmodified request or the complete pinned expansion is evidence.
+    # A partially added key cannot turn a conflicting peer into a witness.
+    def check(expected):
+        return tool_evidence.unpack(
+            reply.get("content"), expected, req["id"], _TOOL, require_echo=True, exact_echo=True
+        )
+
+    issue, body = check(params)
+    if issue == "echo_parameters" and (expanded := _expanded(params)).keys() != params.keys():
+        issue, body = check(expanded)
     return not issue and body == _ERROR + ":\n\n"
 
 
