@@ -1,2 +1,13 @@
 # Shell scripts run inside Linux containers: keep LF even on a Windows checkout (core.autocrlf=true)
 *.sh text eol=lf
+
+# Hash the same diagnosis inputs on Windows and Linux. Keep archived results and generated banks untouched.
+triage/**/*.py text eol=lf
+sop/*.md text eol=lf
+scenarios/scenarios.yaml text eol=lf
+scenarios/templates.yaml text eol=lf
+experiments/badcases.yaml text eol=lf
+scripts/dry_run_llm.py text eol=lf
+tests/fake_cluster.py text eol=lf
+# The metrics prompt generator splices literal LF blocks into the original skills.
+holmes/skills/**/SKILL.md text eol=lf
