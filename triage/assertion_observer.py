@@ -32,7 +32,26 @@ def _label(n):
     )
 
 
-def _prepare(history, limit):
+def _labels(numbers, compact):
+    """Numbers are issue positions, ordered here by actual delivery."""
+    if not numbers or type(compact) is not bool:
+        return {}
+    if not compact:
+        return {n: _label(n) for n in numbers}
+    labels = {n: f"\n\n{_MARK}本页发出号 #{n}。" for n in numbers}
+    key = str(numbers[0]) if len(numbers) == 1 else "N"
+    select = "N 换成所选页的发出号。" if len(numbers) > 1 else ""
+    labels[numbers[-1]] += (
+        "若下一步仍调用工具，可任选一页，只核对已显示的 request complete 行。"
+        "若有 http.resp.status 等于 500，公开正文只写 "
+        f"[[shown:some:http_500:issued={key}]]。没有则写 [[shown:none:http_500:issued={key}]]。"
+        + select
+        + "不确定就跳过，无需额外调用。"
+    )
+    return labels
+
+
+def _prepare(history, limit, *, compact_labels=False):
     if type(limit) is not int or limit <= 0:
         return None
     turn, issued = dispatch_review._inventory(history, complete=True)
@@ -42,12 +61,16 @@ def _prepare(history, limit):
         for m in history
     ):
         return None
-    labels = {}
+    targets = {}
     for pos, req, reply in tool_coach._arrivals(history):
         # No inspection of response codes or availability of a counterexample.
         if cart_request_review._page(req, reply, fill_log_default=True):
             dispatch_review._require(pos["turn"] == turn and reply.keys() <= drift_prompt._REPLY_FIELDS)
-            labels[pos["issued"]] = _label(pos["issued"])
+            targets[reply["tool_call_id"]] = pos["issued"]
+    numbers = [
+        targets[m["tool_call_id"]] for m in history if m["role"] == "tool" and m["tool_call_id"] in targets
+    ]
+    labels = _labels(numbers, compact_labels)
     if not labels or sum(len(s.encode("utf8")) for s in labels.values()) > limit:
         return None
     copy = deepcopy(history)
@@ -75,9 +98,11 @@ class AssertionObserver(DriftObserver):
     def first_refuted(self):
         return deepcopy(self._first_refuted) if self.current is not None else None
 
-    def next_assertion_input(self, history, *, compacted, max_added_bytes):
+    def next_assertion_input(self, history, *, compacted, max_added_bytes, compact_labels=False):
         """Use instead of other hints, once, for an isolated experiment only."""
-        note = self._completed(history, compacted, lambda rows: _prepare(rows, max_added_bytes))
+        note = self._completed(
+            history, compacted, lambda rows: _prepare(rows, max_added_bytes, compact_labels=compact_labels)
+        )
         return note["messages"] if note else None
 
     def inspect_choices(self, response):

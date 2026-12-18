@@ -28,7 +28,7 @@ from triage import (
 from triage.redecision import require
 
 
-def _plan(history, limit=1024):
+def _plan(history, limit=1024, *, compact_labels=False):
     """Plan from past replies only. Probe one cited page per eligible tool decision."""
     clone = deepcopy(history)
     edits, claims = {}, {}
@@ -47,7 +47,14 @@ def _plan(history, limit=1024):
             continue
         count["candidate_pages"] += len(pages)
         count["candidate_turns"] += 1
-        labels = {n: assertion_observer._label(n) for n in pages}
+        by_call = {v[1]["id"]: n for n, v in pages.items()}
+        order = [
+            by_call[m["tool_call_id"]]
+            for m in history[:index]
+            if m["role"] == "tool" and m["tool_call_id"] in by_call
+        ]
+        labels = assertion_observer._labels(order, compact_labels)
+        require(labels.keys() == pages.keys())
         size = sum(len(s.encode("utf8")) for s in labels.values())
         if size > limit:
             count["over_budget_turns"] += 1
@@ -99,13 +106,16 @@ def _verify(original, actual, numbers, labels):
 
 
 class _Probe(replay._Probe, assertion_observer.AssertionObserver):
-    def __init__(self, *args, **opts):
+    def __init__(self, *args, compact_labels=False, **opts):
         super().__init__(*args, allow_witness=True, **opts)
+        self.compact_labels = compact_labels
         self.snapshots = []
 
     def next_log_input(self, history, *, compacted, max_added_bytes):
         # The experimental completion hook is shared, the ordinary hint is disabled.
-        return self.next_assertion_input(history, compacted=compacted, max_added_bytes=max_added_bytes)
+        return self.next_assertion_input(
+            history, compacted=compacted, max_added_bytes=max_added_bytes, compact_labels=self.compact_labels
+        )
 
     def choose(self, *args, **kwargs):
         selected = super().choose(*args, **kwargs)
@@ -126,14 +136,15 @@ def _check(snapshots, claims, turns):
 
 
 class _Replay(stream._Replay):
-    def __init__(self, h, a, edits):
+    def __init__(self, h, a, edits, *, compact_labels=False):
         super().__init__(h, a)
+        self.compact_labels = compact_labels
         self.edits = edits
         self.numbers = {key: i for i, key in enumerate(self.requests, 1)}
 
     def _capture(self, *args, **kwargs):
         require(self.observer is None)
-        self.observer = _Probe(*args, **kwargs)
+        self.observer = _Probe(*args, compact_labels=self.compact_labels, **kwargs)
         return self.observer
 
     def _complete(self, *, messages, stream, **kwargs):
@@ -142,7 +153,7 @@ class _Replay(stream._Replay):
         return super()._complete(messages=expected, stream=stream, **kwargs)
 
 
-def reproduce(source):
+def reproduce(source, *, compact_labels=False):
     require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
     require(all(version(k) == v for k, v in stream.loop._VERSIONS.items()))
     plain = stream.loop._compile(source, False)
@@ -151,13 +162,13 @@ def reproduce(source):
     for _, h, a in stream.trial.histories():
         expected = decision_drift.locate(h, compacted=False)
         require(expected and expected["last"] == "answer")
-        changed, edits, claims, summary = _plan(h)
+        changed, edits, claims, summary = _plan(h, compact_labels=compact_labels)
         before = stream._Replay(h, a)
         base = before.drive(plain)
         require(before.observer is None)
         previous = None
         for history, markers in ((h, {}), (changed, claims)):
-            trial = _Replay(history, a, edits)
+            trial = _Replay(history, a, edits, compact_labels=compact_labels)
             require(trial.drive(hooked) == base)
             require(before.issued == trial.issued and before.receipts == trial.receipts)
             obs = trial.observer
@@ -181,14 +192,20 @@ def reproduce(source):
         "same_per_arm": same,
         "checked_per_observer": checks,
         "trial": counts,
+        **({"compact_labels": True} if compact_labels else {}),
     }
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--source", type=Path, required=True)
+    cli.add_argument("--compact-labels", action="store_true", help="Provide instructions once per batch")
     args = cli.parse_args()
     try:
-        print(json.dumps(reproduce(args.source), sort_keys=True, allow_nan=False))
+        print(
+            json.dumps(
+                reproduce(args.source, compact_labels=args.compact_labels), sort_keys=True, allow_nan=False
+            )
+        )
     except Exception:  # noqa: BLE001 - never dump history from a failed fixture
         cli.exit(2, "Could not verify the assertion replay.\n")

@@ -75,3 +75,14 @@ def test_seen_assertion_must_persist_from_the_actual_decision_only(mode):
     else:
         with pytest.raises(ValueError):
             trial._check(data, expected, 3)
+
+
+def test_shared_instruction_allows_an_over_budget_batch_without_changing_chosen_source():
+    h = _example()
+    original, _, existing, _ = trial._plan(h)
+    _, old_edits, old_claims, _ = trial._plan(h, limit=600)
+    changed, edits, claims, stats = trial._plan(h, limit=600, compact_labels=True)
+    assert 2 not in old_edits and not old_claims
+    assert list(edits[2]) == [2, 1]
+    assert stats["labeled_turns"] == 2 and claims == existing
+    assert changed == original and "issued=N" in edits[2][1] and "issued=N" not in edits[2][2]

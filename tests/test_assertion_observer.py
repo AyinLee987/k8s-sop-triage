@@ -148,3 +148,37 @@ def test_untrusted_history_does_not_get_a_label(mode):
     if mode == "unfinished":
         _inspect(obs, _model(h[-3]))
     assert obs.next_assertion_input(rows, compacted=mode == "shortened", max_added_bytes=1024) is None
+
+
+def test_short_labels_follow_delivery_order_without_renumbering_and_use_one_instruction():
+    h = _batch(_page(pair("private-ok", **{CODE: 200})[1]), _page(*pair()))
+    h[0]["tool_calls"] += h.pop(2)["tool_calls"]
+    h[1], h[2] = h[2], h[1]
+    obs = _new(h)
+    rows = h[:-3]
+    before = deepcopy(rows)
+
+    def detached(limit, mode=True):
+        return obs.next_assertion_input(rows, compacted=False, max_added_bytes=limit, compact_labels=mode)
+
+    candidate = detached(1024)
+    first, last = (
+        new["content"].removeprefix(old["content"]) for new, old in zip(candidate[1:], rows[1:], strict=True)
+    )
+    assert "#2" in first and "500" not in first
+    assert "#1" in last and last.count("request complete") == 1
+    assert last.count("issued=N") == 2 and "N 换成" in last
+    assert rows == before
+    cap = len((first + last).encode("utf8"))
+    assert detached(cap) == candidate and detached(cap - 1) is None and detached(cap, False) is None
+    assert not detached(cap, 1)
+    assert _input(obs, candidate, 2048) is None
+
+
+def test_short_single_label_has_no_dummy_number():
+    h = _batch()
+    actor = _new(h)
+    view = actor.next_assertion_input(h[:-3], compacted=False, max_added_bytes=1024, compact_labels=True)
+    suffix = view[1]["content"].removeprefix(h[1]["content"])
+    assert _claim(1, "some") in suffix and _claim() in suffix and "issued=N" not in suffix
+    assert set(detector._labels([1, 2, 3, 4, 5], True)) == {1, 2, 3, 4, 5}
