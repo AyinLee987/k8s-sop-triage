@@ -28,7 +28,7 @@ class _Probe(DriftObserver):
     def choose(self, history, message, *, compacted, tools):
         selected = super().choose(history, message, compacted=compacted, tools=tools)
         require(selected is message and self.position is None and self.current is not None)
-        require(self.current["turn"] == len(self.steps) + 1)
+        require(holmes_io._same_json(self.current["turn"], len(self.steps) + 1))
         self.steps.append(({**self.current, "seen_issue": self.first_issue}, self.first))
         return selected
 
@@ -42,22 +42,34 @@ class _Replay(stream._Replay):
 
 def check(steps, expected):
     """Check every display, including turns with no event and the first tied batch."""
-    require(len(steps) == expected["turns"])
+    require(holmes_io._same_json(len(steps), expected["turns"]))
+    # Reject invisible records before projecting the supplied timeline by turn.
+    for key in ("events", "gaps", "syntax", "first_issue", "first"):
+        for row in expected.get(key, []):
+            require(type(row.get("turn")) is int and 1 <= row["turn"] <= len(steps))
     updates = Counter()
     for turn, (current, first) in enumerate(steps, 1):
-        require(current["turn"] == turn)
+        require(holmes_io._same_json(current["turn"], turn))
         observed = current.get("filter_updates", [])
         require(holmes_io._same_json(observed, drift_receipts.filter_updates(expected, turn)))
         for entry in observed:
             updates["filter_" + entry["state"]] += 1
         terminal = expected.get("terminal") if turn == expected["turns"] else None
-        require(current.get("terminal") == terminal)
+        require(holmes_io._same_json(current.get("terminal"), terminal))
         if "first_issue" in expected:
-            require(current["syntax"] == [row for row in expected["syntax"] if row["turn"] == turn])
-            require(current["seen_issue"] == [row for row in expected["first_issue"] if row["turn"] <= turn])
+            require(
+                holmes_io._same_json(
+                    current["syntax"], [row for row in expected["syntax"] if row["turn"] == turn]
+                )
+            )
+            require(
+                holmes_io._same_json(
+                    current["seen_issue"], [row for row in expected["first_issue"] if row["turn"] <= turn]
+                )
+            )
         for key in ("events", "gaps"):
-            require(current[key] == [row for row in expected[key] if row["turn"] == turn])
-        require(first == [row for row in expected["first"] if row["turn"] <= turn])
+            require(holmes_io._same_json(current[key], [row for row in expected[key] if row["turn"] == turn]))
+        require(holmes_io._same_json(first, [row for row in expected["first"] if row["turn"] <= turn]))
     return Counter(
         decisions=len(steps),
         **updates,

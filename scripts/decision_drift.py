@@ -54,7 +54,7 @@ def _check_steps(messages, report):
             step = decision_drift.pending(messages[: i + 1], compacted=False)
             _require(step is not None)
             expected = report.get("terminal") if i == len(messages) - 1 else None
-            _require(step.get("terminal") == expected)
+            _require(holmes_io._same_json(step.get("terminal"), expected))
             _require(
                 holmes_io._same_json(
                     step.get("filter_updates", []), drift_receipts.filter_updates(report, step["turn"])
@@ -65,10 +65,12 @@ def _check_steps(messages, report):
             syntax.extend(step["syntax"])
             observed = decision_filters.collect(messages[: i + 1], seen)
             _require(holmes_io._same_json(observed, list(_visible_checks(report, step["turn"]))))
-    _require(seen == report["events"] and gaps == report["gaps"] and syntax == report["syntax"])
+    for key, rows in (("events", seen), ("gaps", gaps), ("syntax", syntax)):
+        _require(holmes_io._same_json(rows, report[key]))
     combined = sorted([*syntax, *seen], key=lambda x: (x["turn"], x["issued"] or 0))
-    _require([e for e in combined if e["turn"] == combined[0]["turn"]] == report["first_issue"])
-    _require([e for e in seen if e["turn"] == seen[0]["turn"]] == report["first"])
+    for key, rows in (("first_issue", combined), ("first", seen)):
+        earliest = [e for e in rows if e["turn"] == rows[0]["turn"]]
+        _require(holmes_io._same_json(earliest, report[key]))
     _require(holmes_io._same_json(observed, report.get("filter_checks", [])))
     drift_receipts.check(messages, report)
 
