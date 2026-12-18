@@ -915,3 +915,13 @@ python -B -I -S scripts/drift_error_scope.py
 | FL07-r2 第 25 轮 #61 | 同一来源，同一前缀 | 第 26 轮看到 3 行，3 行的完整请求号均与原号相同 |
 
 既有[时间窗检查](TRAJECTORY_TIMELINE.md#两个具体问题)能解释空页，这次补查请求身份。短前缀仅在此次可见范围内唯一，不能证明在全服务中唯一。一个 HTTP 请求号也未必是 [OpenTelemetry 中的 TraceId](https://opentelemetry.io/docs/specs/otel/logs/data-model/#field-traceid)，[同名 Pod 不保证 UID 一致](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/)。[Holmes 日志工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/logging_utils/logging_api.py#L36-L44)可以按其他文字筛选。未覆盖被省略行、其他业务源、改写格式或更短片段。不增加自动重试或错误数。[合成核对](../tests/test_drift_request_links.py)包括冲突、重号、仅同批可见和同一数字出现在其他字段。211 项相关测试通过。
+
+## 第 769 阶段 · 新查出的行，能被旧条件检索到吗？
+
+重算[21 次移除文本条件的重查](LOG_QUERY_GUARD.md#取消文本条件后的真实回包)。5 次仍为空。另 16 次中，固定后来显示的 560 行，按 [Holmes 原有筛选顺序](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L610-L707)在正文上恢复旧的简单文本条件。多容器先去显示标签，条件中每个字面项单独转义。不执行历史表达式，不补未展示行。15 页的 554 行全会被挡掉。FL09-r1 发出 #12 → #13 的 6 行全部保留，这两次还改过相对时间范围。逐行用不区分大小写的子串法另算，结果一致。
+
+其中两次仅取消文本条件。FL07-r1 发出 #13 → #15，最新的 40 行若保留旧条件都看不到，未展示的 2,568 行未知。FL10-r2 发出 #28 → #29，固定同一绝对窗口，后来显示的 99 行也全部看不到。两次原始输入行数均变化，无法证明初次读取中也有这些行。
+
+**核对第 768 阶段的请求号来源时，不能直接按两个报告里的 # 拼接。** 21 对中 15 对至少有一个编号不同。FL07-r1 发出 #14、#15 的归档序号分别为 #15、#14，目标 Pod 也不同。后续 #16、#17 引用的是发出 #14 的内容。若误按同号拼接，会错误关联到放宽筛选后的另一页。按调用 ID 核对，16 个可见重查页中无一能连到这 4 次后续请求号筛选。不能断言这些页面没有其他用途。
+
+`python -B -I -S scripts/drift_relaxed_rows.py` [逐页核验](../scripts/drift_relaxed_rows.py)同时列出发出与归档位置。[合成测试](../tests/test_drift_relaxed_rows.py)验证归档倒序、同号误连、容器标签误匹配和失败弃权。129 个文件共 3,244 项测试通过。
