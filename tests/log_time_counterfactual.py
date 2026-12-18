@@ -30,7 +30,7 @@ def _require(ok):
         raise ValueError("unexpected log replay")
 
 
-def _dispatcher(source, delay=0):
+def _dispatcher(source, delay=0, *, markers=_MARKERS):
     # Reuse only digest-verified definitions, with no live kube, model or logging adapter.
     clock = SimpleNamespace(time=lambda: _NOW + delay)
 
@@ -98,7 +98,7 @@ def _dispatcher(source, delay=0):
                 _require(
                     all(
                         text.count(token) == int(token in expected)
-                        for token in _MARKERS
+                        for token in markers
                     )
                 )
         return call.result.status.value, saved

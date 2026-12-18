@@ -10,15 +10,18 @@ import json
 import re
 from copy import deepcopy
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from triage import (
     dispatch_arguments,
     dispatch_review,
     holmes_io,
     log_arguments,
+    log_envelope,
     log_retry,
     log_retry_bounds,
     log_stages,
+    log_time,
     query_review,
     tool_evidence,
 )
@@ -49,24 +52,41 @@ def _replace(text, target, params):
         _require(isinstance(params[target], str))
     _require(isinstance(original[target], str) and original[target] != params[target])
     _require(holmes_io._same_json({**original, target: params[target]}, params))
+    return _splice(text, original, {target: params[target]})
+
+
+def _splice(text, original, replacements):
+    """Preserve every other byte, including escaped keys and whitespace, in a checked object."""
     decode = json.JSONDecoder().raw_decode
     space = re.compile(r"[ \n\t\r]*").match
     pos = space(text).end() + 1
+    parts = []
+    cursor = 0
     for _ in original:
         key, end = decode(text, space(text, pos).end())
         start = space(text, space(text, end).end() + 1).end()
         _, end = decode(text, start)
-        if key == target:
-            return text[:start] + json.dumps(params[key], allow_nan=False) + text[end:]
+        if key in replacements:
+            parts.extend((text[cursor:start], json.dumps(replacements[key], allow_nan=False)))
+            cursor = end
         pos = space(text, end).end() + 1
-    raise ValueError("missing field")
+    _require(replacements.keys() <= original.keys())
+    return "".join([*parts, text[cursor:]])
 
 
 def _rewrite(fn, item):
     params = item.params
     raw = fn["arguments"]
     category = item.summary["category"]
-    if category == "arguments":
+    if category == "anchored_log":
+        _require(fn["name"] == log_retry.TOOL and log_stages._scope(params))
+        previous = holmes_io.parse_object(raw)
+        _require(previous["end_time"] is None and previous["start_time"].startswith("-"))
+        times = {k: params[k] for k in ("start_time", "end_time")}
+        first, last = (log_time.timestamp_ns(t) for t in times.values())
+        _require(0 < first < last and last - first == -int(previous["start_time"]) * log_time.NS)
+        text = _splice(raw, previous, times)
+    elif category == "arguments":
         if item.summary["reason"] == "lookback_filter":
             _require(fn["name"] == log_retry.TOOL)
             issue = log_arguments.lookback_filter(raw)
@@ -203,6 +223,78 @@ def preview_open_log_end(messages, *, position: int) -> Draft:
                 _require(literals and all(word.strip() not in {"", "null"} for word in literals))
         preview = dispatch_review.Notice({**item.summary, "action": "preview"}, params)
         return _build(messages, review, [preview], static_checks=True)
+    except (ValueError, TypeError, AttributeError, KeyError, IndexError, OverflowError, RecursionError):
+        return Draft("held")
+
+
+def _same_interval(other, interval):
+    # The pinned tool also accepts integer Unix seconds and inverts
+    # descending absolute times. Only use these aliases as a duplicate veto.
+    def instant(value):
+        if type(value) in (str, int) and re.fullmatch(r"-?[0-9]{1,12}", str(value)):
+            return int(value) * log_time.NS
+        return log_time.timestamp_ns(value)
+
+    left, right = (instant(other.get(k)) for k in ("start_time", "end_time"))
+    if left is None or right is None or max(left, right) <= 0:
+        return False
+    if left < 0:
+        left += right
+    elif right < 0:
+        right += left
+    return (min(left, right), max(left, right)) == interval
+
+
+def _require_new_window(messages, params, interval):
+    """Also check earlier absolute offsets, including equivalent timezone spellings."""
+    for message in messages:
+        for req in message.get("tool_calls") or ():
+            fn = req["function"]
+            if fn["name"] != log_retry.TOOL:
+                continue
+            other = query_review._object(fn["arguments"])
+            if not other:
+                continue
+            other = log_envelope._flat(other) or other
+            normalized = {**other, "start_time": params["start_time"], "end_time": params["end_time"]}
+            if tool_evidence.parameters_match(log_retry.TOOL, normalized, params):
+                _require(not _same_interval(other, interval))
+
+
+def preview_log_at(messages, *, position: int, as_of: str) -> Draft:
+    """Freeze one eligible lookback at a caller-confirmed instant, without reading a later reply.
+
+    Use a whole second because the pinned filter discards subsecond precision.
+    This separate preview never supplies an implicit clock for normal dispatch.
+    """
+    last = log_time.timestamp_ns(as_of) if type(as_of) is str else None
+    if last is None or last <= 0 or last % log_time.NS:
+        return Draft("invalid")
+    draft = preview_open_log_end(messages, position=position)
+    if draft.state == "unchanged":
+        draft = preview_lookback_filter(messages, position=position)
+    if draft.state != "ready":
+        return draft
+    try:
+        pending = [*messages[:-1], draft.message]
+        req = draft.message["tool_calls"][position - 1]
+        before = holmes_io.parse_object(req["function"]["arguments"])
+        first = last + int(before["start_time"]) * log_time.NS
+        if first <= 0:
+            return Draft("invalid")
+
+        def utc(value):
+            return (log_time.EPOCH + timedelta(seconds=value // log_time.NS)).isoformat() + "Z"
+
+        params = {**before, "start_time": utc(first), "end_time": utc(last)}
+        _require_new_window(pending, params, (first, last))
+        check = dispatch_review.plan(pending, static_checks=True)
+        _require(check.state == "ready" and all(i.summary["position"] != position for i in check.items))
+        row = {"category": "anchored_log", "action": "preview", "position": position}
+        fixed = _build(pending, check, [dispatch_review.Notice(row, params)], static_checks=True)
+        replacement = fixed.message["tool_calls"][position - 1]["function"]["arguments"]
+        _verify_delta(messages[-1], fixed.message, {position: replacement})
+        return fixed
     except (ValueError, TypeError, AttributeError, KeyError, IndexError, OverflowError, RecursionError):
         return Draft("held")
 
