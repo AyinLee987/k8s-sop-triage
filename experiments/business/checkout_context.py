@@ -27,6 +27,7 @@ _METHODS = (
 _OLD = "pb.NewCurrencyServiceClient(cs.currencySvcConn).Convert(context.TODO(),"
 _NEW = "pb.NewCurrencyServiceClient(cs.currencySvcConn).Convert(ctx,"
 _PROBES = {
+    "TestCheckoutProbePhases": ("PROBE_PHASES ", ("checkout_probe_phases_test.go",)),
     "TestCheckoutPaidWait": ("CHECKOUT_PAID_WAIT ", ("checkout_paid_wait_test.go",)),
     "TestCheckoutEvents": ("CHECKOUT_GAP ", ("checkout_gap_test.go", "checkout_spans_test.go")),
     "TestCheckoutSpans": ("CHECKOUT_GAP ", ("checkout_gap_test.go", "checkout_spans_test.go")),
