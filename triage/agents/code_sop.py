@@ -190,6 +190,7 @@ class CodeSopAgent(Agent):
                 )
             since = len(trace.events)
             result = self._maybe_free(diag, symptom, namespace, tools, "日志错误无法归类")
+            result = worker_timing.after_free(result, tools, app, since)
             return redis_auth_review.check(result, signal, tools, overview=overview, clients=selected, app=app,
                                            view=bundle.get(_DEPENDENCY) if self.review_redis_auth else None, since=since)
         if app["slow_lines"]:  # 20-worker step 4
@@ -209,7 +210,12 @@ class CodeSopAgent(Agent):
                 if "worker_delay_check" in app and checked.status == "root_cause_found":
                     return AgentResult(supported)
                 return AgentResult(checked)
-            return self._maybe_free(diag, symptom, namespace, tools, "处理耗时异常但无法归类")
+            since = len(trace.events)
+            result = self._maybe_free(diag, symptom, namespace, tools, "处理耗时异常但无法归类")
+            if "worker_delay_check" in app:
+                support = worker_timing.assess(app, workload, namespace)
+                return worker_timing.after_free(result, tools, app, since, supported=support)
+            return result
 
         trace.add(type="sop_step", name="baseline_checks")
         baseline = sop_steps.baseline_checks(tools, overview, app)
@@ -264,13 +270,17 @@ class CodeSopAgent(Agent):
             if diagnosis.status == "root_cause_found" and diagnosis.cause_category == "config_drift":
                 return AgentResult(config_drift.diagnosis(timing, namespace, diagnosis))
             if diagnosis.status != "no_fault_found" or not gaps:
-                return self._maybe_free(diagnosis, symptom, namespace, tools, "基线对照后仍无法确定")
+                since = len(trace.events)
+                result = self._maybe_free(diagnosis, symptom, namespace, tools, "基线对照后仍无法确定")
+                return worker_timing.after_free(result, tools, app, since)
         if decision.get("decision") == "investigate":
             trace.add(type="sop_step", name="free_investigation", reason=str(decision.get("reason", ""))[:200])
-            return self._free(symptom, namespace, tools,
+            since = len(trace.events)
+            result = self._free(symptom, namespace, tools,
                               f"程序已完成 SOP 第 1、2、4 步，结果：{short(summary, 1500)}\n"
                               f"没有匹配的 SOP 分支。判断理由：{decision.get('reason', '')}\n请自行排查（只读）。",
                               free_candidate=free_candidate)
+            return worker_timing.after_free(result, tools, app, since)
         if gaps:
             return AgentResult(Diagnosis("undetermined", "other", "基线或日志核对不完整", unknowns=gaps))
         if decision.get("decision") != "no_fault":

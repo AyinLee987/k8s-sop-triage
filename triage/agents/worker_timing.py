@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from triage.agents import sop_steps
+from triage.agents.base import AgentResult
 from triage.schema import Diagnosis
 
 _REF = "Deployment/worker"
@@ -162,3 +163,58 @@ def checked(proposal, supported):
     ):
         return proposal
     return unresolved(supported.evidence[0])
+
+
+def _new_worker_read(events, namespace):
+    """A cached, rejected or unrelated tool call cannot supersede the sampled worker evidence."""
+    for event in events:
+        if event.get("type") != "tool" or event.get("duplicate") or not event.get("ok"):
+            continue
+        args = event.get("args", {})
+        if args.get("namespace") != namespace:
+            continue
+        tool = event.get("name")
+        if (
+            tool == "overview"
+            or (tool == "get_workload" and args.get("name") == "worker")
+            or (tool == "get_configmap" and args.get("name") == "app-config")
+            or (tool == "get_pod" and str(args.get("name")).startswith("worker-"))
+            or (tool == "get_logs" and str(args.get("pod")).startswith("worker-"))
+        ):
+            return True
+    return False
+
+
+def after_free(result, tools, app, since, *, supported=None):
+    """Carry the four-replica review across a handoff, without converting an abstention into a claim."""
+    review = app.get("worker_delay_check")
+    if review is None or "free_investigation" not in result.notes:
+        return result
+    proposed = result.diagnosis
+    if proposed.status != "no_fault_found" and not (
+        proposed.status == "root_cause_found"
+        and proposed.cause_category in ("processing_too_slow", "cpu_limit_too_low")
+    ):
+        return result
+    if _new_worker_read(tools.trace.events[since:], tools.namespace):
+        # A new log window could contradict even the original positive case.
+        # The new rows were not part of the minimum or configuration check.
+        verdict = Diagnosis(
+            "undetermined",
+            "other",
+            "worker 提交耗时待复核",
+            unknowns=["自由排查补充了 worker 证据，尚未与此前各副本的提交耗时和配置一起核对"],
+        )
+    elif supported is None:
+        verdict = Diagnosis(
+            "undetermined",
+            "other",
+            "worker 提交耗时待核实",
+            unknowns=[review.get("gap", "未能核实配置和提交耗时")],
+        )
+    else:
+        verdict = checked(proposed, supported)
+        if verdict.status == "root_cause_found":
+            verdict = supported
+    tools.trace.add(type="sop_step", name="worker_delay_review", phase="free", status=verdict.status)
+    return AgentResult(verdict, result.stop_reason, [*result.notes, "worker_delay_review"])
