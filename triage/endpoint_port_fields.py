@@ -122,6 +122,8 @@ def _bound(shape, rows):
 
 def witness(targets, params, data, reply, plan, original, *, matching):
     """Only accept scoped ordinary replies or a caller-verified exact binding."""
+    if plan is not None and plan.scope_unverified:
+        return None
     exact = plan is not None and holmes_io._same_json(plan.params, params)
     bound = exact and "slice_ports" in plan.summary["edits"]
     if not (matching or bound):

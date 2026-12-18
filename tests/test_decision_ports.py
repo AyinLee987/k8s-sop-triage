@@ -163,7 +163,7 @@ def test_unsupported_same_scope_projection_shadows_an_older_address_error(other)
 
 
 @pytest.mark.parametrize(
-    "selector", ["app in (foo)", "app notin (bar)", "app=foo", "app in (bar)", "foo,app notin (bar)"]
+    "selector", ["app in (foo)", "app notin (bar)", "app=foo", "app in (bar,)", "foo,app notin (bar)"]
 )
 def test_conflicting_or_unhandled_api_filter_cannot_become_a_witness(selector):
     def entry(expr, err):

@@ -5,6 +5,7 @@ from __future__ import annotations
 from triage import (
     coach_feedback,
     endpoint_retry,
+    endpoint_scope,
     jq_fallback,
     query_arguments,
     query_preflight,
@@ -93,6 +94,8 @@ def assess(request, reply, client, *, issued, turn, reason):
         if observed.get("issue") == "untested_address":
             return "untested_address"
         if observed.get("issue") == reason:
+            if endpoint_scope.pending_issue(entry.params, entry.shape, require_known=True):
+                return "unverified"
             return "exact"
     elif category == "columns" and reason in ("service_columns", "service_label"):
         plan = table_columns._plan(params, data)

@@ -9,6 +9,8 @@ from __future__ import annotations
 from triage import (
     decision_review,
     dispatch_review,
+    endpoint_retry,
+    endpoint_scope,
     jq_fallback,
     query_outcome,
     query_preflight,
@@ -49,9 +51,15 @@ def _match(before, after, request, reply, turn):
         and reason not in ("selector_conflict", "selector_unverified")
         and (
             (kind == "query_static" and reason == "address_index")
-            or (kind == "endpoint" and query_preflight.risk(request, before["issued"], turn) == "address_index")
+            or (
+                kind == "endpoint"
+                and query_preflight.risk(request, before["issued"], turn) == "address_index"
+            )
         )
         and after.get("address_index") in ("direct", "nested")
+        and (entry := endpoint_retry._request(request, before["issued"], turn))
+        and entry.shape
+        and not endpoint_scope.pending_issue(entry.params, entry.shape, require_known=True)
     ):
         return "specific"
     if kind == "query_static" and (reason, code) in (

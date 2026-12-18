@@ -92,8 +92,12 @@ def _test_filter(pattern, rules, total, count):
     key, expression = pattern
     terms = _branches(expression)
     path = ("label", key)
-    fixed, excluded, _ = rules
-    if path in fixed:
+    fixed, excluded, _, domains = rules
+    if path in domains:
+        outcomes = {_matches(terms, v) for v in domains[path]}
+        if len(outcomes) == 1:
+            jq._require(count == (total if True in outcomes else 0))
+    elif path in fixed:
         value = fixed[path]
         # An explicitly absent label cannot be a verified string input to test().
         jq._require(isinstance(value, str))
@@ -220,8 +224,20 @@ def _possible(values, path, wanted):
     return path[0] != "label" or ("labels",) not in values
 
 
+def _set_term(term):
+    # Closed subset only. Set members are literal, nonempty label values.
+    # Reject empty members instead of guessing whether they mean absence.
+    match = re.fullmatch(r"([A-Za-z0-9./_-]+)\s+(in|notin)\s*\(([^()]*)\)", term)
+    if not match:
+        return None
+    values = {v.strip() for v in match[3].split(",")}
+    if not all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,61}[A-Za-z0-9])?", v) for v in values):
+        return None
+    return ("label", match[1]), match[2], values
+
+
 def _label_constraints(selector, *, require_known=False):
-    fixed, excluded, present = {}, set(), set()
+    fixed, excluded, present, domains = {}, set(), set(), {}
     # Split only at top-level commas. A value inside a set expression is
     # never the name of an independently required label. Skip unsupported
     # expressions without attempting to evaluate their predicates.
@@ -237,6 +253,16 @@ def _label_constraints(selector, *, require_known=False):
             start = pos + 1
             m = re.fullmatch(r"(!?)([A-Za-z0-9./_-]+)(?:\s*(==|!=|=)\s*([A-Za-z0-9._-]*))?", term)
             if not m:
+                if parsed := _set_term(term):
+                    path, op, values = parsed
+                    if op == "notin":
+                        excluded.update((path, v) for v in values)
+                    else:
+                        if path in domains:
+                            domains[path].intersection_update(values)
+                        else:
+                            domains[path] = values
+                    continue
                 if require_known and selector:
                     return None
                 continue
@@ -256,12 +282,22 @@ def _label_constraints(selector, *, require_known=False):
     # satisfy an equality, including equality to the empty string.
     jq._require(not any(item in excluded for item in fixed.items()))
     jq._require(not any(path in present and value is None for path, value in fixed.items()))
-    return fixed, excluded, present
+    for path, values in domains.items():
+        values.difference_update({v for v in values if (path, v) in excluded})
+        if path in fixed:
+            values.intersection_update({fixed[path]})
+        jq._require(values)
+        if len(values) == 1:
+            fixed[path] = next(iter(values))
+    return fixed, excluded, present, domains
 
 
 def _check_labels(values, rules):
-    fixed, excluded, present = rules
+    fixed, excluded, present, domains = rules
     complete = ("labels",) in values
+    for path, allowed in domains.items():
+        if complete or path in values:
+            jq._require(values.get(path) in allowed)
     for path, expected in fixed.items():
         if complete or path in values:
             jq._require(values.get(path) == expected)
@@ -274,18 +310,23 @@ def _check_labels(values, rules):
 
 def _selection(choices, rules, single, total, count):
     """Constrain an OR by the API filter, without populating a projected field."""
-    fixed, excluded, _ = rules
+    fixed, excluded, _, domains = rules
     labels = set()
     for path, wanted in choices:
         if path == ("name",):
             implied = wanted in single
         else:
+            if path in domains and wanted not in domains[path]:
+                continue
             if (path, wanted) in excluded or (path in fixed and fixed[path] != wanted):
                 continue
             labels.add((path, wanted))
             implied = path in fixed
         if implied:
             # All objects admitted by the API satisfy this disjunct.
+            jq._require(count == total)
+    for path, allowed in domains.items():
+        if all((path, v) in labels for v in allowed):
             jq._require(count == total)
     return labels
 

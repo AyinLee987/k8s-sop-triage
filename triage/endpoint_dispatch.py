@@ -200,7 +200,7 @@ def _assess(step, requests, replies, keys, uncertain, observations):
             if endpoint_retry._port_mode(old.shape) != "not_read" and step["ports"] == "not_read":
                 return decision("review", "field_omitted")
     if request.params.get("namespace") == "boutique" and (
-        issue := endpoint_scope.pending_issue(request.params, request.shape)
+        issue := endpoint_scope.pending_issue(request.params, request.shape, require_known=True)
     ):
         return decision("review", issue)
     return decision("offer", "drop_ip", revised)

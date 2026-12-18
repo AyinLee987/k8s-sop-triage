@@ -7,6 +7,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 
 from triage import endpoint_query as schema
+from triage import endpoint_scope
 from triage.query_review import _bound_queries
 
 _ADDRESS = re.compile(r"\.addresses\s*\[\s*\]\s*\??\s*(?P<suffix>\.ip)\b")
@@ -86,11 +87,12 @@ def _rewrite(expr: str) -> str | None:
 
 @dataclass(frozen=True)
 class Proposal:
-    """Only summary may leave the local process. Neither private field is an observed result."""
+    """Only summary may leave the local process. Private fields are not observations."""
 
     summary: dict
     params: dict | None = field(default=None, repr=False)
     reconstructed: list | None = field(default=None, repr=False)
+    scope_unverified: bool = field(default=False, repr=False)
 
 
 def _reuse(shape, data):
@@ -130,6 +132,10 @@ def _candidate(row, params, data):
         return None
     summary = {k: row[k] for k in ("call", "turn", "visible_from")}
     summary["issue"] = issue["issue"]
+    if row["category"] in ("jq_index", "jq_iterate") and endpoint_scope.pending_issue(
+        params, shape, require_known=True
+    ):
+        return Proposal({**summary, "action": "hold"}, scope_unverified=True)
     if issue["issue"] == "untested_address":
         return Proposal({**summary, "action": "hold"})
     if issue["issue"] == "ready_label":

@@ -62,7 +62,11 @@ def _endpoints(raw, trace, messages, requests, replies):
     scan = endpoint_retry.scan(messages, indices, replay_mode=raw.get("endpoint_feedback_mode"))
     observations = {r["call"]: r for r in scan["observations"]}
     decisions = {r["call"]: r for r in scan["decisions"]}
-    plans = {p.summary["call"]: p for p in endpoint_repair.proposals(raw, trace) if p.params}
+    # Keep the reported diagnostic, but a scope veto must also reach the
+    # two field checks. Merely dropping its draft would allow a fuzzy match.
+    plans = {
+        p.summary["call"]: p for p in endpoint_repair.proposals(raw, trace) if p.params or p.scope_unverified
+    }
     originals = {n: raw["tool_calls"][n - 1]["result"]["params"]["jq_expr"] for n in plans}
     responses = {}
     for row, pair in query_review._bound_queries(raw, trace):
@@ -81,6 +85,8 @@ def _endpoints(raw, trace, messages, requests, replies):
 
 def _witness(targets, params, data, reply, plan, original, *, matching):
     """Check one response without assuming that it was prompted by the error."""
+    if plan is not None and plan.scope_unverified:
+        return None
     exact = plan is not None and holmes_io._same_json(plan.params, params)
     if exact and "slice_ports" in plan.summary["edits"]:
         # Generated bindings are outside the ordinary projection grammar.
