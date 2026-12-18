@@ -24,11 +24,21 @@ from triage import (
 
 _INVALID = (TypeError, ValueError, KeyError, IndexError, AttributeError, OverflowError, RecursionError)
 _JQ, _TABLE = "kubernetes_jq_query", "kubernetes_tabular_query"
-_END_TIME = (
-    'end_time 是字符串 "null"，可能被当作时间文本解析。'
-    "若要开放结束时间，请用 JSON null。若要限定窗口，请指定实际结束时间。"
-    "不要同时改动筛选条件。"
-)
+_TIME_FIELDS = ("start_time", "end_time")
+_TIME_ADVICE = {
+    ("start_time",): (
+        "literal_start_time",
+        "请核对起始时刻或回看秒数，保留原结束时间。",
+    ),
+    ("end_time",): (
+        "literal_end_time",
+        "若要开放结束时间，请用 JSON null。相对窗口会随重试移动。若要限定窗口，请指定实际结束时间。",
+    ),
+    _TIME_FIELDS: (
+        "literal_time_bounds",
+        "请同时核对起止时间，不要直接清空两个边界。",
+    ),
+}
 # A paused call already has a recorded identity and may have been shown to
 # another actor. Never treat it or its siblings as a fresh assistant batch.
 _PAUSED = tool_coach._PAUSED
@@ -207,12 +217,19 @@ def _assess(messages, turn, issued, batch, static_checks, address_states=False):
         fn = request["function"]
         if fn["name"] == log_retry.TOOL:
             params = query_review._object(fn["arguments"])
-            if params and params.get("end_time") == "null":
-                # A time bound is an intent choice. Never drop it as a syntax repair.
-                # The existing log checks require a valid window.
+            fields = tuple(key for key in _TIME_FIELDS if params and params.get(key) == "null")
+            if fields:
+                # The existing log checks require a valid window. Never remove either
+                # bound as a syntax repair or infer a start from a later reply.
                 _require(number not in existing)
-                note = _notice(number, offset, "log_time", "literal_end_time", [], _END_TIME)
-                note.summary["field"] = "end_time"
+                reason, detail = _TIME_ADVICE[fields]
+                subject = " 和 ".join(fields)
+                advice = f'{subject} 是字符串 "null"，可能被当作时间文本解析。{detail}不要同时改动筛选条件。'
+                note = _notice(number, offset, "log_time", reason, [], advice)
+                if len(fields) == 1:
+                    note.summary["field"] = fields[0]
+                else:
+                    note.summary["fields"] = list(fields)
                 existing[number] = note
             continue
         reason = query_preflight.risk(request, number, turn)

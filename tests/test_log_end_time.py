@@ -37,7 +37,8 @@ def test_warn_for_decoded_string_only_without_preview_or_private_values():
     assert not dispatch_review.plan(prefix).items
     review = dispatch_review.plan(prefix, static_checks=True)
     assert review.state == "ready"
-    (note,) = review.items
+    note, start = review.items
+    assert start.summary["reason"] == "literal_start_time" and start.summary["position"] == 8
     row = note.summary
     assert row["position"] == row["issued"] == 2 and not row["prior"]
     assert row["category"] == "log_time" and row["reason"] == "literal_end_time"
@@ -96,16 +97,44 @@ def test_broken_filter_and_invalid_time_do_not_admit_a_single_field_repair():
     assert dispatch_draft.prepare(prefix, static_checks=True).state == "unchanged"
 
 
-def _failure():
+def _failure(params=_BAD):
     raw = _raw(
         [
-            result(params=_BAD, status="error", body=_ERROR + ":\n\n"),
+            result(params=params, status="error", body=_ERROR + ":\n\n"),
             result(params=FIXED),
         ]
     )
     raw["tool_calls"][0]["result"].update(error=_ERROR, data=None)
     raw["tool_calls"].reverse()
     return raw
+
+
+@pytest.mark.parametrize("end", [None, FIXED["end_time"], "null"])
+def test_unknown_start_is_not_repaired_by_clearing_the_end(end):
+    raw = _failure({**FIXED, "start_time": "null", "end_time": end})
+    messages = raw["messages"][:-3]
+    before = deepcopy(raw)
+    (notice,) = dispatch_review.plan(messages, static_checks=True).items
+    row = notice.summary
+    assert row["action"] == "verify" and notice.params is None and not row["prior"]
+    assert "JSON null" not in row["advice"]
+    if end == "null":
+        assert row["reason"] == "literal_time_bounds" and "field" not in row
+        assert row["fields"] == ["start_time", "end_time"]
+    else:
+        assert row["reason"] == "literal_start_time" and row["field"] == "start_time"
+    assert dispatch_draft.prepare(messages, static_checks=True).state == "unchanged"
+    assert dispatch_draft.preview_open_log_end(messages, position=1).state == "unchanged"
+    (checked,) = dispatch_comparison.audit(raw, static_checks=True)["rows"]
+    assert checked["before"] == "log_time" and checked["status"] == "error"
+    assert raw == before
+
+
+@pytest.mark.parametrize("start", [None, "", " NULL ", "null ", "NULL", -30, "null|error"])
+def test_other_start_shapes_do_not_trigger_a_literal_time_warning(start):
+    prefix = _prefix([result(params={**FIXED, "start_time": start, "filter": "null"})])
+    review = dispatch_review.plan(prefix, static_checks=True)
+    assert review.state == "ready" and not review.items
 
 
 def test_siblings_are_matched_by_id_and_future_replies_do_not_change_the_advice(

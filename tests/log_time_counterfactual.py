@@ -191,6 +191,32 @@ def _trace(record, invoke, delayed):
     _require(not targets)
 
 
+def _unknown_start(invoke):
+    """Do not let a parse repair silently remove the only remaining time constraint."""
+    template = {
+        "namespace": "boutique",
+        "pod_name": "frontend-synthetic",
+        "start_time": "-60",
+        "end_time": None,
+        "filter": None,
+        "exclude_filter": None,
+        "limit": 10,
+    }
+    lines = _lines(template, outside=False)
+    cases = (
+        ("bad_start", "null", None, None),
+        ("bad_both", "null", "null", None),
+        ("clear_both", None, None, _MARKERS),
+        ("explicit_lookback", "-60", None, _VISIBLE),
+    )
+    controls = {}
+    for name, start, end, expected in cases:
+        args = {**template, "start_time": start, "end_time": end}
+        state, _ = invoke(json.dumps(args), lines, expected=expected)
+        controls[name] = {"status": state, "rows": len(expected) if expected else None}
+    return controls
+
+
 def run(source):
     invoke = _dispatcher(source)
     delayed = _dispatcher(source, delay=1)
@@ -206,6 +232,7 @@ def run(source):
         "sha": pinned.SHA,
         "synthetic_logs": True,
         "counts": dict(counts),
+        "unknown_start": _unknown_start(invoke),
         "requests": rows,
     }
 

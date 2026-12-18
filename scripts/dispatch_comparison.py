@@ -72,7 +72,7 @@ def _check_originals(raw, messages, indices, order, numbers):
         params = holmes_io.parse_object(request["function"]["arguments"])
         _require(tool_evidence.parameters_match(name, params, saved.get("params")))
         if saved.get("status") == "error":
-            if params.get("end_time") == "null":
+            if any(params.get(key) == "null" for key in dispatch_review._TIME_FIELDS):
                 # Verify the archived failure separately from the issue-time warning.
                 error = "Error fetching logs: Unknown string format: null"
                 issue, body = tool_evidence.unpack(reply.get("content"), params, cid, name, require_echo=True)
