@@ -61,6 +61,16 @@ def _object(tokens, depth):
         _require(sep == ",")
 
 
+def named_fields(text):
+    """Direct projections over every listed object that preserve metadata.name."""
+    _require(isinstance(text, str) and len(text) <= 8192)
+    tokens = _tokens(text.strip(" \t\r\n"))
+    _require([next(tokens) for _ in range(3)] == [".items", "[]", "|"])
+    fields = _object(tokens, 0)
+    _require(next(tokens, None) is None and fields.get("name") == ".metadata.name")
+    return fields
+
+
 def _shape(text):
     _require(isinstance(text, str) and len(text) <= 8192)
     text = text.strip(" \t\r\n")
@@ -70,10 +80,7 @@ def _shape(text):
             {"deployment", "namespace", "uid", "resourceVersion", "containers"},
             {"name", "image"},
         )
-    tokens = _tokens(text)
-    _require([next(tokens) for _ in range(3)] == [".items", "[]", "|"])
-    fields = _object(tokens, 0)
-    _require(next(tokens, None) is None and fields.get("name") == ".metadata.name")
+    fields = named_fields(text)
     # The stream in the brackets must enumerate ordinary containers exactly once, in order.
     containers = fields.get("containers")
     _require(isinstance(containers, tuple) and containers[0] == ".spec.template.spec.containers[]")

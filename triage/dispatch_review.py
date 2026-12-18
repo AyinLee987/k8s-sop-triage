@@ -235,13 +235,14 @@ def _assess(messages, turn, issued, batch, static_checks, address_states=False):
                 else:
                     note.summary["fields"] = list(fields)
                 existing[number] = note
-            if prior := targets.get(log_target.target(params)):
+            if warning := targets.get(log_target.target(params)):
                 # An unavailable target can prevent all filtering. Keep any independent
                 # advice, and never substitute a different replica or repair a time bound.
                 previous = existing.get(number)
-                advice = log_target.ADVICE + (previous.summary["advice"] if previous else "")
+                prior, reason, detail = warning
+                advice = detail + (previous.summary["advice"] if previous else "")
                 controls = [prior, *(previous.summary["prior"] if previous else [])]
-                existing[number] = _notice(number, offset, "log_target", "pod_delete_event", controls, advice)
+                existing[number] = _notice(number, offset, "log_target", reason, controls, advice)
             continue
         reason = query_preflight.risk(request, number, turn)
         if not reason:

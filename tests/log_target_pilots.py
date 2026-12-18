@@ -1,4 +1,4 @@
-"""Check issue-time Pod deletion notices against independently linked pilot receipts."""
+"""Check issue-time Pod target notices against independently linked pilot receipts."""
 
 from __future__ import annotations
 
@@ -68,6 +68,42 @@ def _check_event(call, request, reply, target):
     _require(any(_deleted(row, target["pod_name"]) for row in data["results"]))
 
 
+def _check_name(call, request, reply, target):
+    """Independently compare the actual pilot projection with each possible contiguous omission."""
+    fn = request["function"]
+    _require(
+        fn["name"] == "kubernetes_jq_query"
+        and query_arguments.receipt_consistent(call, request, reply)
+    )
+    _require(coach_feedback.bound(request, reply, call))
+    params = holmes_io.parse_object(fn["arguments"])
+    data = holmes_io.parse_object(call["result"]["data"])
+    _require(
+        params["kind"] == "pods"
+        and params["namespace"] == target["namespace"] == "boutique"
+    )
+    _require(query_review._classify("jq", params, data) == "nonempty")
+    _require(
+        data["scope"]["api_version"] == "v1"
+        and data["matches_found"] == data["total_items_processed"]
+    )
+    _require(params["jq_expr"].startswith(".items[] | {name: .metadata.name, "))
+    names = [r["name"] for r in data["results"]]
+    _require(len(names) == len(set(names)) and target["pod_name"] not in names)
+    prefix, part, suffix = target["pod_name"].rsplit("-", 2)
+    (peer,) = [
+        v for v in names if v.startswith(prefix + "-") and v.endswith("-" + suffix)
+    ]
+    longer = peer.rsplit("-", 2)[1]
+    _require(
+        any(
+            longer[:i] + longer[i + k :] == part
+            for k in (1, 2)
+            for i in range(len(longer))
+        )
+    )
+
+
 def _rows(messages, archive):
     # Freeze all decisions using only their own message prefixes, before opening the client results.
     order, notices = dispatch_comparison._freeze(messages, static_checks=True)
@@ -88,13 +124,13 @@ def _rows(messages, archive):
         request = requests[cid]
         note = notices.get(issued, {})
         prior = []
-        if (
-            note.get("category") == "log_target"
-            or note.get("reason") == "pod_delete_event"
+        if note.get("category") == "log_target" or note.get("reason") in (
+            "pod_delete_event",
+            "pod_name_gap",
         ):
             _require(
                 note["category"] == "log_target"
-                and note["reason"] == "pod_delete_event"
+                and note["reason"] in ("pod_delete_event", "pod_name_gap")
             )
             _require(
                 note["action"] == "verify"
@@ -108,7 +144,10 @@ def _rows(messages, archive):
             )
             key = order[source - 1][0]
             target = holmes_io.parse_object(request["function"]["arguments"])
-            _check_event(saved[key], requests[key], replies[key], target)
+            check = (
+                _check_event if note["reason"] == "pod_delete_event" else _check_name
+            )
+            check(saved[key], requests[key], replies[key], target)
             prior.append(positions[source])
         if request["function"]["name"] != "fetch_pod_logs":
             continue
@@ -123,7 +162,13 @@ def _rows(messages, archive):
         result = (
             "not_found" if found else "unknown" if strict == "unverified" else "other"
         )
-        yield {**positions[issued], "prior": prior, "strict": strict, "target": result}
+        yield {
+            **positions[issued],
+            "prior": prior,
+            "reason": note["reason"] if prior else None,
+            "strict": strict,
+            "target": result,
+        }
 
 
 def run():

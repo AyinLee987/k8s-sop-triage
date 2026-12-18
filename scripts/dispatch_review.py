@@ -158,7 +158,7 @@ def main(argv=None):
     cli.add_argument(
         "--static-checks",
         action="store_true",
-        help="check projections, selectors, log time windows and prior Pod deletion events",
+        help="check projections, selectors, log time windows and prior Pod inventories and deletion events",
     )
     cli.add_argument(
         "--compare-replies",

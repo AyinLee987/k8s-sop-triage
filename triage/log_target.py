@@ -4,12 +4,24 @@ from __future__ import annotations
 
 import re
 
-from triage import holmes_io, log_time, query_arguments, query_review, tool_evidence
+from triage import (
+    container_projection,
+    holmes_io,
+    log_time,
+    query_arguments,
+    query_review,
+    tool_evidence,
+)
 
 _LOG = "fetch_pod_logs"
 _JQ = "kubernetes_jq_query"
 _NS = "boutique"
 _POD = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+_NAME_PARTS = re.compile(r"([a-z0-9]+(?:-[a-z0-9]+)*)-([a-z0-9]{6,10})-([a-z0-9]{5})")
+_NAME_ADVICE = (
+    "先前的 Pod 清单没有这个全名。有一条记录的前缀和尾码相同，中间一段多一两个字符。"
+    "可能是抄写差异，也可能是另一实例。请重新核对目标的全名与 UID，不要自动替换。"
+)
 _SORT = ".items | sort_by(.lastTimestamp) | .[] | "
 _OBJECT = _SORT + (
     '{t: .lastTimestamp, type: .type, reason: .reason, obj: (.involvedObject.kind + "/" + .involvedObject.name), '
@@ -109,6 +121,12 @@ def _events(req, reply):
         shape = "filtered"
     else:
         return ()
+    return tuple(
+        pod for row in _rows(req, reply, params) if (pod := _deleted(row, shape))
+    )
+
+
+def _rows(req, reply, params):
     if (
         params.get("field_selector") is not None
         or params.get("label_selector") is not None
@@ -127,22 +145,95 @@ def _events(req, reply):
         or data["total_items_processed"] != data["matches_found"]
     ):
         return ()
-    return tuple(pod for row in data["results"] if (pod := _deleted(row, shape)))
+    return data["results"]
+
+
+def _pod_names(req, reply, params):
+    if req["function"]["name"] != _JQ:
+        return ()
+    try:
+        fields = container_projection.named_fields(params.get("jq_expr"))
+    except (ValueError, StopIteration):
+        return ()
+    if "namespace" in fields and fields["namespace"] != ".metadata.namespace":
+        return ()
+    names = set()
+    for row in _rows(req, reply, params):
+        if (
+            not isinstance(row, dict)
+            or row.keys() != fields.keys()
+            or row.get("namespace", _NS) != _NS
+        ):
+            return ()
+        name = row["name"]
+        if not isinstance(name, str) or not _POD.fullmatch(name) or name in names:
+            return ()
+        names.add(name)
+    return names
+
+
+def _longer_name(pod, names):
+    """Exactly one compatible prefix and suffix. Match only a short contiguous omission."""
+    if not names or pod in names or not (parts := _NAME_PARTS.fullmatch(pod)):
+        return None
+    prefix, middle, suffix = parts.groups()
+    peers = [
+        name
+        for name in names
+        if name.startswith(prefix + "-") and name.endswith("-" + suffix)
+    ]
+    if (
+        len(peers) != 1
+        or not (other := _NAME_PARTS.fullmatch(peers[0]))
+        or other[1] != prefix
+    ):
+        return None
+    original = other[2]
+    delta = len(original) - len(middle)
+    if delta in (1, 2) and any(
+        original[:i] + original[i + delta :] == middle for i in range(len(middle) + 1)
+    ):
+        return peers[0]
+    return None
 
 
 def previous(messages, issued):
     """Called after inventory validation. Only previously returned messages are evidence."""
-    requests, latest = {}, {}
+    requests, latest, lists = {}, {}, []
     for message in messages[:-1]:
         if message["role"] == "assistant":
             for req in message.get("tool_calls") or ():
-                if req["function"]["name"] == _JQ:
+                if req["function"]["name"] in (_JQ, "kubernetes_tabular_query"):
                     requests[req["id"]] = req
-        elif message["role"] == "tool" and message.get("name") == _JQ:
+        elif message["role"] == "tool":
             cid = message["tool_call_id"]
             if cid in requests:
-                for pod in _events(requests[cid], message):
-                    latest[pod] = issued[cid]
+                req = requests[cid]
+                params = query_review._object(req["function"]["arguments"])
+                if (
+                    params
+                    and params.get("kind") in ("pods", "pod")
+                    and params.get("namespace") == _NS
+                ):
+                    lists.append((issued[cid], _pod_names(req, message, params)))
+                elif (
+                    message.get("name") == _JQ
+                    and params
+                    and params.get("kind") == "events"
+                ):
+                    for pod in _events(req, message):
+                        latest[pod] = (issued[cid], "pod_delete_event", ADVICE)
+    if lists:
+        # Any ambiguous, filtered or disagreeing inventory vetoes the name hint.
+        for req in messages[-1]["tool_calls"]:
+            fn = req["function"]
+            if fn["name"] != _LOG:
+                continue
+            pod = target(query_review._object(fn["arguments"]))
+            if pod and pod not in latest:
+                peers = {_longer_name(pod, names) for _, names in lists}
+                if None not in peers and len(peers) == 1:
+                    latest[pod] = (lists[-1][0], "pod_name_gap", _NAME_ADVICE)
     return latest
 
 
