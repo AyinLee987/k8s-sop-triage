@@ -29,6 +29,7 @@ from pathlib import Path
 
 import yaml
 
+from triage.experiments.dose_report import render_dose_report
 from triage.lifecycle import REPO, load_scenarios
 
 NOTES_FILE = REPO / "experiments" / "badcases.yaml"
@@ -178,7 +179,7 @@ def run(args) -> int:
                               cfg("NAMESPACE", "tiktok-k8s-lab"), out, price_in, price_out, sop_extra=extra,
                               stop_before_run=llm.stop_reason if llm else None,
                               extra_record={"experiment": "overfit", "study": study, "backend": "real",
-                                            "dose": dose, "note_ids": ids, "seed": args.seed})
+                                            "planned_reps": args.reps, "dose": dose, "note_ids": ids, "seed": args.seed})
             if code:
                 return code
         rows = (json.loads(x) for x in out.read_text(encoding="utf-8").splitlines() if x.strip())
@@ -198,7 +199,8 @@ def run(args) -> int:
                     if llm and llm.stop_reason():
                         return _summary(records, llm)
                     rec = {"run_id": uuid.uuid4().hex[:10], "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                           "experiment": "overfit", "study": study, "backend": "fake", "dose": dose, "note_ids": ids, "seed": args.seed,
+                           "experiment": "overfit", "study": study, "backend": "fake", "planned_reps": args.reps,
+                           "dose": dose, "note_ids": ids, "seed": args.seed,
                            "scenario": sc["id"], "split": sc["split"], "scenario_kind": sc.get("kind"),
                            "mechanism": sc.get("mechanism") or sc["answer"]["cause_category"],
                            "arm": arm, "rep": rep, "versions": ver, "env_failure": None}
@@ -214,65 +216,6 @@ def run(args) -> int:
                           f"{'（停在症状层）' if g.get('stopped_at_symptom') else ''}  ${rec['cost_usd']:.4f}")
     print("假集群试点只用来判断现象能否复现。")
     return _summary(records, llm)
-
-
-# ---------------------------------------------------------------- report
-def _rate(runs: list[dict]) -> str:
-    valid = [r for r in runs if not r.get("env_failure")]
-    if not valid:
-        return "—"
-    ok = sum(1 for r in valid if (r.get("grade") or {}).get("correct"))
-    return f"{ok / len(valid) * 100:.0f}%（{ok}/{len(valid)}）"
-
-
-def render_dose_report(records: list[dict]) -> str:
-    recs = [r for r in records if r.get("experiment") == "overfit"]
-    if not recs:
-        return "没有剂量实验记录。"
-    doses = sorted({r["dose"] for r in recs})
-    arms = [a for a in ("rule", "text", "code") if any(r["arm"] == a for r in recs)]
-    lines = ["## 剂量—效果（回归集 = 开发集场景；泛化集 = 保留测试集场景）", "",
-             "| 配置 | 剂量（条） | 回归集正确率 | 泛化集正确率 | 停在症状层 | 平均 token | 费用 USD |",
-             "| --- | --- | --- | --- | --- | --- | --- |"]
-    for arm in arms:
-        for d in doses:
-            cell = [r for r in recs if r["arm"] == arm and r["dose"] == d]
-            dev = [r for r in cell if r["split"] == "dev"]
-            hold = [r for r in cell if r["split"] == "holdout"]
-            stopped = sum(1 for r in cell if (r.get("grade") or {}).get("stopped_at_symptom"))
-            tokens = [r["usage"]["prompt_tokens"] + r["usage"]["completion_tokens"] for r in cell if r.get("usage")]
-            lines.append(f"| {arm} | {d} | {_rate(dev)} | {_rate(hold)} | {stopped} | "
-                         f"{(sum(tokens) / len(tokens)) if tokens else 0:.0f} | {sum(r.get('cost_usd', 0) for r in cell):.3f} |")
-
-    # regressions: scenario solved in every run at dose 0, but failed at a higher dose
-    lines += ["", "## 回退明细：剂量 0 时每次都对、加了经验后出错的场景", ""]
-    base = min(doses)
-    found = False
-    for arm in arms:
-        by = defaultdict(list)
-        for r in recs:
-            if r["arm"] == arm and not r.get("env_failure"):
-                by[(r["scenario"], r["dose"])].append(r)
-        for sc in sorted({k[0] for k in by}):
-            base_runs = by.get((sc, base), [])
-            if not base_runs or not all(r["grade"]["correct"] for r in base_runs):
-                continue
-            for d in doses:
-                if d == base:
-                    continue
-                bad = [r for r in by.get((sc, d), []) if not r["grade"]["correct"]]
-                if bad:
-                    found = True
-                    r = bad[0]
-                    dg = r["diagnosis"]
-                    lines.append(f"- {arm} / {sc}（{r['split']}）/ 剂量 {d}：{len(bad)}/{len(by[(sc, d)])} 次出错；"
-                                 f"例：category={dg['cause_category']}，object={(dg.get('object') or {}).get('name')}"
-                                 f"{'，停在症状层' if r['grade'].get('stopped_at_symptom') else ''}")
-    if not found:
-        lines.append("- 没有发现回退。")
-    lines += ["", ("同一配置下，回归集正确率随剂量增加而稳定下降，且在多次重复里都出现，才算复现了过拟合。"
-                   "只差一两次运行的波动不算。")]
-    return "\n".join(lines)
 
 
 def main(argv=None) -> int:
