@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 
-from triage import pod_images, redis_source
+from triage import pod_images, pod_memory, redis_source
 from triage.agents import (
     config_drift,
     probe_check,
@@ -118,6 +118,10 @@ class CodeSopAgent(Agent):
             if image and image.status == "root_cause_found":
                 bundle = {"镜像核对（归因时请逐条引用 evidence，按 object 指明故障对象）":
                           {"object": image.object, "evidence": image.evidence}, **bundle}
+            memory = pod_memory.diagnosis(ab, evidence, namespace)
+            if memory and ab.branch == "crash":
+                bundle = {"内存核对（若归因于限制过低，请引用 OOMKilled 和对应限制）":
+                          {"evidence": memory.evidence, "unknowns": memory.unknowns}, **bundle}
             proof = probe_check.evidence(ab, evidence, namespace)
             if proof:
                 # Keep the exact, short citations visible before the general evidence limit.
@@ -148,6 +152,13 @@ class CodeSopAgent(Agent):
                 peers = redis_peer.collect_peers(evidence, overview, namespace)
             result = self._maybe_free(diag, symptom, namespace, tools, "分支证据不足",
                                       observe_logs=peers.observe if peers else None)
+            check = pod_memory.review(result.diagnosis, memory, evidence, namespace, trace.events[since:],
+                                      matches_pod=getattr(tools, "matches_pod_read", None))
+            if check:
+                result.diagnosis, action = check
+                trace.add(type="sop_step", name="memory_review", action=action)
+                result.notes.append("memory_review:" + action)
+                return result
             if image:
                 check = pod_images.review(result.diagnosis, image, evidence, namespace, trace.events[since:])
                 if check:

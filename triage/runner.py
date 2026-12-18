@@ -66,7 +66,7 @@ def versions(*, profile: str = "matrix") -> dict:
         *(f"triage/{module}.py" for module in (
             "tools", "llm", "budget", "grader", "runner", "schema", "kube", "endpoint_readiness",
             "redis_events", "redis_source", "config_activity", "config_privacy", "entrypoints",
-            "previous_log", "log_time", "holmes_io", "pod_events", "pod_images",
+            "previous_log", "log_time", "holmes_io", "pod_events", "pod_images", "pod_memory",
             "lifecycle", "generator", "boutique", "boutique_noise",
         )),
     ]

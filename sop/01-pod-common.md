@@ -29,7 +29,7 @@ api、worker、redis 的 SOP 都会引用这里的步骤。
 
 **3c. 等待原因是 CrashLoopBackOff / RunContainerError / StartError / CreateContainerError，或者重启次数大于 0**
 
-1. 看上次终止原因。是 `OOMKilled` 时，对照容器的内存限制，结论通常是 `memory_limit_too_low`。
+1. 区分当前终止和上次终止。若仍未就绪且重启后处于 `CrashLoopBackOff` 或再次因 `OOMKilled` 终止，核对退出码 137，并按容器名比对该 Pod 与当前模板的内存上限。两者一致且低于应用基线时，才考虑 `memory_limit_too_low`，引用具体容器和上限。容器已恢复、只有历史重启、模板与 Pod 不同或资料不全时，保留线索并核实发布版本、当时的用量和节点压力。
 2. 容器根本没能启动（RunContainerError / StartError / CreateContainerError），这时通常没有日志。看等待状态的消息和事件：有 "executable file not found" 之类的提示 → `wrong_command`，证据写启动命令。
 3. 看相关事件。有 "Liveness probe failed" 时，对照存活探针配置：路径、端口错误，或者存活探针指向了会检查下游依赖的接口（例如 `/health/ready`）、阈值过严 → `probe_misconfigured`。下游的短暂故障只是触发条件，结论写探针所在的工作负载。
 4. 否则读取上一次运行的日志（previous logs）：

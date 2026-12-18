@@ -40,6 +40,7 @@
 
 - ConfigMap `app-config`：`REDIS_HOST=redis`、`REDIS_PORT=6379`、`REDIS_TIMEOUT_SECONDS=1`、`KEY_PREFIX=tiktok-lab`、`CONSUMER_GROUP=click-workers`、`PROCESSING_DELAY_MS=300`、`RECLAIM_IDLE_MS=15000`、`RECLAIM_INTERVAL_MS=1000`、`READ_BLOCK_MS=500`、`SHUTDOWN_SECONDS=15`。
 - worker 的启动命令：`python -m app.worker`。api 用镜像默认命令（uvicorn 运行 `app.api:app`）。
+- Deployment 中同名应用容器的内存上限为 worker `128Mi`、api `192Mi`。这是实验环境的配置基线，实际用量需要另外测量。
 - Service `redis`：selector `app=redis`，`port 6379 -> targetPort redis`（容器端口 6379）。Service `api`：selector `app=api`，`targetPort http`。
 - StatefulSet `redis`：资源 `requests cpu 100m / memory 128Mi`，`limits cpu 1 / memory 384Mi`；数据卷挂载 `data -> /data`；Secret 卷只取 `redis-auth.conf` 这一个键。
 - `redis.conf` 的基线见 `30-redis.md`。

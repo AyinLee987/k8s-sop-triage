@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from triage import pod_images
+from triage import pod_images, pod_memory
 from triage.agents import (
     config_drift,
     probe_check,
@@ -182,10 +182,9 @@ class RuleBaselineAgent(Agent):
                 selected = (ab.representative["name"],)
                 return redis_auth_review.source_check(verdict, namespace, overview, selected) or verdict
             return verdict
-        if pod_c.get("last_terminated_reason") == "OOMKilled":
-            limit = ((spec.get("resources") or {}).get("limits") or {}).get("memory")
-            return Diagnosis("root_cause_found", "memory_limit_too_low", f"内存限制 {limit} 过低，容器被 OOMKilled",
-                             obj, ["lastState.terminated.reason=OOMKilled", f"limits.memory={limit}"])
+        memory = pod_memory.diagnosis(ab, ev, namespace)
+        if memory and memory.status == "root_cause_found":
+            return memory
         if startup := worker_startup.evidence(ab, ev, namespace):
             return worker_startup.diagnosis(startup, namespace)
         start_text = "\n".join([logs, pod_c.get("waiting_message") or "", events_text])
@@ -204,5 +203,5 @@ class RuleBaselineAgent(Agent):
             line = next(ln for ln in logs.splitlines() if COMMAND_ERR.search(ln))
             return Diagnosis("root_cause_found", "wrong_command", f"启动命令错误：{spec.get('command')}",
                              obj, [line[:300], f"command={spec.get('command')}"])
-        return Diagnosis("undetermined", "other", f"{ab.kind}/{ab.name} 异常但规则无法归类", obj,
+        return memory or Diagnosis("undetermined", "other", f"{ab.kind}/{ab.name} 异常但规则无法归类", obj,
                          ab.reasons[:5], [ev.get("log_gap") or "现有证据不足以定位异常原因"])

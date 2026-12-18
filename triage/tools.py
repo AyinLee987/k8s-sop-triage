@@ -20,6 +20,7 @@ from triage import (
     holmes_io,
     pod_events,
     pod_images,
+    pod_memory,
     previous_log,
     redis_events,
     redis_source,
@@ -60,6 +61,7 @@ def summarize_pod(pod: dict) -> dict:
         if "terminated" in last:
             entry["last_terminated_reason"] = last["terminated"].get("reason")
             entry["last_exit_code"] = last["terminated"].get("exitCode")
+        entry.update(pod_memory.fields(meta, spec, cs))
         containers.append(entry)
     ready = all(c.get("ready") for c in containers) if containers else False
     return {
@@ -68,6 +70,7 @@ def summarize_pod(pod: dict) -> dict:
         "owner": _owner(meta),
         **redis_events.pod_fields(meta),
         **pod_events.api_fields(meta),
+        **(pod_events.identity(meta) if any(c.get("oom_limit") for c in containers) else {}),
         **config_privacy.api_probe_targets(meta, spec),
         **entrypoints.worker_delay(meta, spec),
         "created": meta.get("creationTimestamp"),
@@ -288,6 +291,15 @@ class ReadOnlyTools:
             if active:
                 with self._lock:
                     self._route_review = None
+
+    def matches_pod_read(self, pod: dict) -> bool:
+        """Compare the bounded result of a later get_pod to the original overview, without another query."""
+        key = json.dumps(["get_pod", {"name": pod["name"], "namespace": self.namespace}],
+                         sort_keys=True, ensure_ascii=False)
+        with self._lock:
+            data = self._cache.get(key)
+            return (data is not None and pod_events.same_instance(pod, data)
+                    and holmes_io._same_json(data, pod))
 
     # Public tools ------------------------------------------------------------
     def overview(self, namespace: str | None = None) -> dict:

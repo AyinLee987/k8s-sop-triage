@@ -60,7 +60,9 @@ class Abnormal:
             # A sibling can have more restarts but belong to a different failure branch.
             matches = _branch([p]) == self.branch
             waiting = any(c.get("waiting_reason") for c in p.get("containers", []))
-            return (matches, waiting, p.get("restarts", 0), not p.get("ready"))
+            # A recovered replica may carry many more historical restarts.
+            failing = self.branch == "crash" and p.get("ready") is False
+            return (matches, waiting, failing, p.get("restarts", 0), not p.get("ready"))
         return max(self.pods, key=score)
 
 
