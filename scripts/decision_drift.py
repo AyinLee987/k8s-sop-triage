@@ -281,6 +281,10 @@ def collect(args):
                 report["window_checks"] = rows
         if args.verify:
             _check_steps(data, report)
+        if getattr(args, "trace_evidence", False):
+            from scripts import drift_evidence_trace
+
+            report["evidence_trace"] = drift_evidence_trace.trace(data, report)
         runs.append({"run": label, **report})
         if mapped:
             fingerprints[label] = digest(data)
@@ -614,6 +618,10 @@ def render(result):
             "毫秒修正版能保留请求范围。只比较参与时间过滤的容器时刻，缺时刻的行可能绕过筛选。"
             "先核实实际版本，不能据此认定漏行或把它计为 Agent 错误。"
         )
+    if any("evidence_trace" in r for r in result["records"]):
+        lines.append(
+            "证据复核固定提交内容，只遮挡工具回包正文。结果只解释检查器的提示，无法推断原作者会如何改答。"
+        )
     if "archive_comparison" in result:
         lines.append("括号中标出不同的归档编号。未标注的调用两边同号。")
     for row in result["records"]:
@@ -679,6 +687,11 @@ def render(result):
             lines.append("- **提交时另查**　" + decision_terminal.describe(row["terminal"]))
         for check in row.get("exclusion_log_checks", ()):
             lines.append("- **排除理由复核**　" + decision_log_scope.describe(check))
+        if row.get("evidence_trace"):
+            from scripts import drift_evidence_trace
+
+            for item in row["evidence_trace"]:
+                lines.append("- **证据复核**　" + drift_evidence_trace.describe(item))
         if "archive_by_issued" in row:
             lines[start:] = [drift_positions.label(line, row["archive_by_issued"]) for line in lines[start:]]
     return "\n".join(lines)
@@ -691,6 +704,11 @@ def main(argv=None):
     choice.add_argument("--learn", action="store_true", help="Only the pinned FL learning cohort")
     choice.add_argument("--stdin", action="store_true", help="UTF-8 object with messages and compacted=false")
     cli.add_argument("--json", action="store_true")
+    cli.add_argument(
+        "--trace-evidence",
+        action="store_true",
+        help="At submission only, withhold cited tool bodies and recheck the same terminal fields",
+    )
     cli.add_argument(
         "--compare-windows",
         action="store_true",

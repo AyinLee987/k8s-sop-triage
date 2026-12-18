@@ -1186,3 +1186,13 @@ python -B -I -S scripts/decision_drift.py --run FL02-r2 --through-turn 21 --veri
 采用 [ERASER](https://aclanthology.org/2020.acl-main.408.pdf#page=5) 的移除与只留两类对照。这里衡量固定检查器的变化。要判断原 Agent 会不会改答案，还需要像 [AgentDebugX](https://arxiv.org/pdf/2607.18754#page=4) 那样真正重跑，并[核对还原状态](https://arxiv.org/pdf/2611.05650#page=14)。不能用这些结果把早先的参数错误定为原因。
 
 运行 `python -B -I -S scripts/drift_followup_masks.py`。[实现](../scripts/drift_followup_masks.py)与[合成反例](../tests/test_drift_followup_masks.py)覆盖替代证据、同轮重复、遮挡后新出现的提示和同一句上的两类核对。
+
+## 第 797 阶段 · 哪一页能替代哪一页？
+
+在原有 [定位命令](../scripts/decision_drift.py) 加 `--trace-evidence`，需要最后一轮已经提交才有内容。输入用当前可见的完整调查，支持 `--stdin`。不要求评分、档案或模型。不向此前的决策轮提供终稿。只在提交后的复核中追加 `records[].evidence_trace`。每条按提交轮、字段和检查类型区分。相同字段可能有两种提示，保留字符区间。
+
+- 11 份学习调查有 12 项终稿检查。其中 4 项格式和 1 项中位数在遮掉全部工具正文后不变。另 7 项遮掉所列回包就消失，只留所列回包的正文仍能复现。其他文字与工具参数始终保留。
+- 逐页试了 11 次。9 次相应提示消失，1 次只有告警重复说明变化，1 次更换证据来源。**FL04-r2 的 #3 加 #12 可以核对调用方判断，#3 加 #26 也可以。** #12 在第 8 轮可见，#26 在第 15 轮可见。单独遮掉 #12 仍能核实，一起遮掉 #12 和 #26 才失去依据。相反，单独遮掉 #3 就没有这项提示。
+- [证据时间线](../scripts/drift_evidence_trace.py)只在已验证的同名 Pod 时间报错之后有相关非空后页时补充该段经历。第 796 阶段两条均一致。替代关系只多核一层，结果若仍有新来源，保留这个状态，不声称已枚举所有替代路径。
+
+`--trace-evidence` 增加本机重复计算，默认关闭。[合成对照](../tests/test_drift_evidence_trace.py)检查裁剪、同轮回包、不同目标、连续替代和独立算术。全量验证 475 轮，关掉新选项时与第 784 阶段保留的相同参数输出逐字段相同。

@@ -18,6 +18,14 @@
 
 三处都发生在更早的参数问题之后。**查到第一步后还要继续看后面的判断。** 没有证据证明第一次错误导致了最终结论。
 
+## 查错后拿到了数据，终稿还需要复核吗？
+
+24 次工具问题里，20 次在收到回包后查了同一范围，19 次拿到了数据。只有 1 次只补引号就拿到数据。其余动作往往同时改了时间、筛选或列，是否解决原问题需要分开看。
+
+**最值得回看的页，有时晚于第一张成功页。** FL09-r2 第 6 轮 #11 时间参数写错，第 8 轮看到 #12 已有 80 行数据。直到第 9 轮的 #13，才有同一笔拒卡和下单失败的证据。第 16 轮写零贡献时才需要复核判断。遮住 #12 不影响复核，遮住 #13 就失去了依据。这无法证明早先写错参数导致了后来的判断。
+
+19 组后续非空查询中，2 组会影响已有的终稿复核提示。另一次涉及日志采集告警，终稿写 5 次，#22 有 6 个不同批次。核实统计时段后才能判断有无漏计。
+
 ## 有一份查不出硬错误，仍能定位一句值得核实的话
 
 FL02-r2 第 5 轮，前端日志只展示了 5,079 行中的 80 行。第 21 轮提交时，检查器指出排除理由 `not_causes.3.why` 的第 57 至 61 个字符“无错误日志”。可以追问这句话依据哪些记录。仅凭这一页，无法知道其余 4,999 行是否有错误，也无法断定排除前端有误。另一处下单服务的相似判断在 FL04-r2 第 19 轮。
@@ -74,6 +82,9 @@ FL07-r2 第 24 轮的 #59 要查该秒的第 500 至 830 毫秒，整秒版只�
 ~~~powershell
 python -B -I -S scripts/decision_drift.py --run FL04-r3 --through-turn 16 --verify
 python -B -I -S scripts/decision_drift.py --run FL02-r2 --archive-map --verify
+python -B -I -S scripts/decision_drift.py --run FL09-r2 --trace-evidence --archive-map --verify
+python -B -I -S scripts/decision_drift.py --run FL04-r2 --trace-evidence --verify
+python -B -I -S scripts/drift_followup.py --markdown
 python -B -I -S scripts/drift_error_scope.py
 python -B -I -S scripts/drift_answer_evidence.py
 python -B -I -S scripts/drift_relaxed_rows.py --markdown
