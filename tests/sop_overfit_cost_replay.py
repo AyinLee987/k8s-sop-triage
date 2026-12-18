@@ -50,7 +50,7 @@ class _Lifecycle:
             raise EnvironmentError_("synthetic reset failure")
 
 
-def trial(backend, kind, *, reset_failure=False, extra_env=None, options=None):
+def trial(backend, kind, *, reset_failure=False, extra_env=None, options=None, reply=None):
     dataset = [{"id": "sim", "split": "dev", "answer": GOOD, "symptom": "test"}]
     lc = _Lifecycle(reset_failure)
     transport = kube.FakeRunner(FakeCluster("healthy").handle)
@@ -72,6 +72,8 @@ def trial(backend, kind, *, reset_failure=False, extra_env=None, options=None):
         nonlocal requests
         assert req.full_url == "https://offline.invalid/chat/completions" and timeout > 0
         requests += 1
+        if reply is not None:
+            return io.BytesIO(reply)
         if kind == "retry" and requests == 1:
             raise TimeoutError
         usage = {"prompt_tokens": 1000, "completion_tokens": 100}
@@ -121,10 +123,29 @@ def trial(backend, kind, *, reset_failure=False, extra_env=None, options=None):
         client = stack.enter_context(patch.object(llm, "LLMClient", wraps=llm.LLMClient))
         out = io.StringIO()
         with redirect_stdout(out):
-            result = overfit.run(args)
+            try:
+                result = overfit.run(args)
+            except (ValueError, AttributeError, TypeError, KeyError, RecursionError, OverflowError):
+                # Count the archived pre-fix path without printing or persisting a payload.
+                if reply is None:
+                    raise
+                result = -1
         records = [json.loads(s) for s in file.read_text(encoding="utf8").splitlines()] if file.exists() else []
         ledgers = [json.loads(p.read_bytes()) for p in root.glob("*.cost.json")]
         assert len(ledgers) <= 1 and lc.started == lc.resets
+        if reply is not None:
+            assert "private-protocol-marker" not in str((records, ledgers, out.getvalue()))
+            return {
+                "status": result,
+                "sent": requests,
+                "records": len(records),
+                "resets": lc.resets,
+                "reported_reset_failures": sum(bool(r.get("reset_failure")) for r in records),
+                "protocol": sum(r.get("stop_reason") == "model_invalid_response" for r in records),
+                "unknown": ledgers[0]["unknown_attempts"],
+                "known": ledgers[0]["known_usd"],
+                "blocked": ledgers[0]["blocked_by"],
+            }
         if ledgers:
             ids = {r["study"] for r in records}
             assert len(ids) == 1 and (root / f"{file.name}.{ids.pop()}.cost.json").exists()

@@ -106,9 +106,11 @@ def _summary(records, meter):
     print(render_dose_report(records))
     if meter:
         print(f"模型请求 {meter.attempts} 次，已知费用估算 USD {meter.known}，用量未知 {meter.unknown} 次。")
-        if meter.stop_reason():
+        if meter.invalid_response:
+            print("模型响应格式无效，已停止实验。")
+        elif meter.stop_reason():
             print("用量未知，已停止实验。" if meter.unknown else "已达到费用停止阈值。")
-    return 1 if meter and meter.unknown else 0
+    return 1 if meter and (meter.unknown or meter.invalid_response) else 0
 
 
 def run(args) -> int:

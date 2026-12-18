@@ -531,3 +531,16 @@ python -B -m pytest tests/test_sop_redis_unread.py tests/test_sop_redis_received
 python -I -B tests/sop_overfit_cost_replay.py
 python -B -m pytest tests/test_overfit_cost.py tests/test_run_matrix.py
 ~~~
+
+## 费用回包重复或损坏时怎么办
+
+[模型客户端](../triage/llm.py)现在严格解析整份 JSON，并核对单个助手答复和所有函数调用的结构。遇到重复字段、无效编码、无法解释的回包或不完整传输，记下 `model_invalid_response`。不从两份同名的用量声明里挑一份。外层回包有效但模型生成的参数字符串解析失败时，保留原有的参数错误反馈路径，不会从重复字段中选择后一个值。
+
+[剂量实验](../triage/experiments/overfit.py)和[模型试跑](../scripts/dry_run_llm.py)在收到无效回包后停止后续模型请求。如果外层 JSON 可核实且只有答复结构错误，费用记录仍计入有效用量。整份数据无法核实时，计为一次未知用量。实验出错和清理失败同时发生时，保留两项信息并返回清理失败状态。
+
+[模拟回放](../tests/sop_overfit_receipt_replay.py)给两个后端各输入四种重复字段、七种损坏回包、八种错误答复结构和两种正常对照。与 `857261b` 比较，重复字段的八次试验合计请求从 32 次降至 8 次。修订后所有 38 个异常样例都只发送一次且记录异常，其中 16 个有可核实的用量。四个正常对照行为不变。另一次实验同时让模拟清理失败，原来没有结果行，现在结果行保留两类错误并返回 2。
+
+~~~sh
+python -I -B tests/sop_overfit_receipt_replay.py
+python -B -m pytest tests/test_sop_overfit_receipts.py tests/test_sop_dry_inconsistent.py
+~~~

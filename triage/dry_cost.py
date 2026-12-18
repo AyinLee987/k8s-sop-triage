@@ -20,6 +20,7 @@ class DryRunMeter:
         self.output_price = Decimal(str(price_out))
         self.path = path
         self.preflight = True
+        self.invalid_response = False
         self.attempts = 0
         self.unknown = 0
         self.initial = {}
@@ -39,6 +40,8 @@ class DryRunMeter:
         ) / 1_000_000
 
     def stop_reason(self):
+        if self.invalid_response:
+            return "model_invalid_response"
         if self.unknown:
             return "model_usage_unknown"
         if self.known >= self.limit:
@@ -81,6 +84,12 @@ class DryRunMeter:
             if not complete:
                 raise BudgetExceeded("model_usage_unknown")
             return reply
+        except BudgetExceeded as exc:
+            if exc.reason == "model_invalid_response":
+                self.invalid_response = True
+                # A broken choice does not erase independently valid usage.
+                complete = getattr(self.client, "last_usage_complete", False) is True
+            raise
         finally:
             # A local budget refusal does not imply an unreported supplier request.
             attempts = budget.model_calls - used

@@ -161,7 +161,7 @@ def main() -> int:
         print(f"含预检的已知费用估计为 ${llm.known}，用量未知 {llm.unknown} 次。")
         if llm.stop_reason():
             print(f"停止后续模型请求，原因是 {llm.stop_reason()}，跳过 {skipped} 次诊断。")
-        if llm.unknown or not records:
+        if llm.unknown or llm.invalid_response or not records:
             return 1
     print("模拟集群试跑只用于检查提示词和执行过程。")
     return 0
