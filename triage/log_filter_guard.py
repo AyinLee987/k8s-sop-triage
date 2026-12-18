@@ -9,6 +9,11 @@ def classify(params):
     """A nonempty answer needs a witness for at least one permitted include branch."""
     if not log_stages._scope(params):
         return "unsupported"
+    return _classify_filters(params)
+
+
+def _classify_filters(params):
+    """Requires an independently validated request. Never evaluate user regexes."""
     inc, exc = params["filter"], params["exclude_filter"]
     if not (inc and exc):
         return "one"

@@ -75,6 +75,26 @@ def _unsigned_calls(calls):
     return True
 
 
+def _unsigned_message(current):
+    if type(current) is not dict or current.get("role") != "assistant":
+        return None
+    if "token_count" in current:
+        if type(current["token_count"]) is not int or current["token_count"] < 0:
+            return None
+        current = {k: v for k, v in current.items() if k != "token_count"}
+    if (
+        current.keys() - {"role", "content", "reasoning_content", "tool_calls", "provider_specific_fields"}
+        or current.get("provider_specific_fields") not in (None, {"refusal": None})
+        or not all(
+            current.get(k) is None or type(current[k]) is str for k in ("content", "reasoning_content")
+        )
+        or not _unsigned_calls(current.get("tool_calls"))
+        or not holmes_io._same_json(current, current)
+    ):
+        return None
+    return current
+
+
 def review(messages, *, address_states=False):
     """Use the complete uncompressed prefix and one fresh, unsigned assistant decision."""
     invalid = {"version": 1, "state": "invalid"}
@@ -82,21 +102,8 @@ def review(messages, *, address_states=False):
         if not isinstance(messages, (tuple, list)) or not messages:
             return invalid
         history, current = list(messages[:-1]), messages[-1]
-        if type(current) is not dict or current.get("role") != "assistant":
-            return invalid
-        if "token_count" in current:
-            if type(current["token_count"]) is not int or current["token_count"] < 0:
-                return invalid
-            current = {k: v for k, v in current.items() if k != "token_count"}
-        if (
-            current.keys() - {"role", "content", "reasoning_content", "tool_calls", "provider_specific_fields"}
-            or current.get("provider_specific_fields") not in (None, {"refusal": None})
-            or not all(
-                current.get(k) is None or type(current[k]) is str for k in ("content", "reasoning_content")
-            )
-            or not _unsigned_calls(current.get("tool_calls"))
-            or not holmes_io._same_json(current, current)
-        ):
+        current = _unsigned_message(current)
+        if current is None:
             return invalid
         prefix = [*history, current]
         plan = dispatch_review.plan(prefix, static_checks=True, address_states=address_states)

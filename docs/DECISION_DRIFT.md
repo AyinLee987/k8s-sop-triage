@@ -131,3 +131,11 @@ python -B -I tests/drift_benchmark.py
 ~~~
 
 在开发环境运行。按首轮和发出序号集合完全相等计分，报告序号为空，少报一个并列项也算定位不全。类别另查。每次输出当前版本的结果。此后对这组题的修改效果只用于开发回归。
+
+### 开发复测 · 只读判断与执行范围分开
+
+单因素复现。保持日志条件完全相同，原版仅在示例应用和名单内 Pod 的组合中报告。单换命名空间、单换 Pod、两者都换分别漏报。地址访问错误换投影名仍能识别，单换命名空间漏报。
+
+现在只读定位器直接检查明确来源、七字段和有效时间边界，再复用[日志过滤器](../triage/log_filter_guard.py)对简单文本分支作包含关系检查。[固定版 Holmes 实现](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L677-L791)在包含后做排除。对于 [EndpointSlice 的地址字符串数组](https://kubernetes.io/docs/reference/kubernetes-api/discovery/endpoint-slice-v1/)，重复取属性仍要求先看到可信的同范围报错。[命名空间](https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/)、标签和字段选择器、表达式筛选均须相同。同批或更新的同范围回包无法核实时，不再越过它选旧错误。额外校验历史助手消息，避免逐步和完整复盘的边界不一致。
+
+复用 [CheckList](https://aclanthology.org/2020.acl-main.442/) 的输入扰动思路。[单项对照](../tests/test_decision_drift_scope.py)保留可命中分支、异名服务、跨命名空间、缺失回包和混合并列等限制。在同一组已见题上，4 个动作正例从全漏变为 4 个都命中，含 6 个具体动作，4 个报告正例仍全漏。8 个对照均无误报。无新增预览或工具权限。24 份逐步复盘和离线 Holmes 两组输出与改前一致。

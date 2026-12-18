@@ -44,36 +44,48 @@ def bounds(total, matched, excluded, *, include, exclude, window, identical):
     }
 
 
-def _request_service(params):
-    """Verify the seven-field schema and source. The caller still needs a supported time window."""
-    if not isinstance(params, dict) or params.keys() != _FIELDS or params["namespace"] != "boutique":
-        return None
+def _request_fields(params):
+    """Shared syntax checks. Each consumer still has to check the source and time window."""
+    if not isinstance(params, dict) or params.keys() != _FIELDS:
+        return False
     pod, limit = params["pod_name"], params["limit"]
     if (
         not isinstance(pod, str)
         or len(pod) > 253
         or (limit is not None and (type(limit) is not int or limit <= 0))
     ):
-        return None
+        return False
     for k in ("filter", "exclude_filter", "start_time", "end_time"):
         arg = params[k]
         if arg is not None and (
             not isinstance(arg, str) or len(arg) > 1024 or arg.splitlines() not in ([arg], [])
         ):
-            return None
+            return False
+    return True
+
+
+def _request_service(params):
+    """Verify the seven-field schema and source. The caller still needs a supported time window."""
+    if not _request_fields(params) or params["namespace"] != "boutique":
+        return None
+    pod = params["pod_name"]
     return next((s for s in SERVICES if re.fullmatch(re.escape(s) + r"(?:-[a-z0-9]+)*", pod)), None)
 
 
-def _scope(params):
-    if not (service := _request_service(params)):
-        return None
+def _valid_window(params):
     start, end = params["start_time"], params["end_time"]
     if start or end:
         if start and re.fullmatch(r"-[1-9][0-9]{0,8}", start) and not end:
             pass
         elif _ns(start) is None or _ns(end) is None or _ns(start) >= _ns(end):
-            return None
-    return service
+            return False
+    return True
+
+
+def _scope(params):
+    if (service := _request_service(params)) and _valid_window(params):
+        return service
+    return None
 
 
 def _count(pattern, line):

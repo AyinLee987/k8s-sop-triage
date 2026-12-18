@@ -7,6 +7,8 @@ reply, model text or inferred intent is needed to select an action.
 
 from __future__ import annotations
 
+import re
+
 from triage import (
     decision_review,
     decision_series,
@@ -14,15 +16,16 @@ from triage import (
     endpoint_retry,
     endpoint_scope,
     holmes_io,
+    log_filter_guard,
+    log_stages,
+    query_arguments,
+    query_review,
+    tool_coach,
 )
 
 _require = dispatch_review._require
 
-# These are checks on the actual proposed action. A malformed filter which
-# *would* conflict after an imagined quote repair is deliberately excluded.
-_ACTIONS = {
-    ("log_filter", "filter_conflict"): "empty_by_construction",
-}
+_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 REASONS = {
     "empty_by_construction": (
@@ -48,44 +51,78 @@ def _location(turn, issued, kind, prior, **facts):
     return {"turn": turn, "issued": issued, "kind": kind, "prior": list(prior), **facts}
 
 
-def _repeated(prefix, turn):
-    """Detect a repeated invalid access even when duplicate suppression rules out an edit."""
-    calls = prefix[-1].get("tool_calls") or ()
-    if not any(c["function"]["name"] == endpoint_retry._TOOL for c in calls):
-        return []
-    # Only a verified prior diagnostic for the very same operation and
-    # request scope qualifies. Simultaneous calls are never predecessors.
-    _, issued = dispatch_review._inventory(prefix)
-    rows = endpoint_retry.scan(prefix, issued)
-    requests = {issued[c["id"]]: c for c in calls}
-    events = []
-    for row in rows["decisions"]:
-        n = row["call"]
-        if n not in requests or row["risks"] != ["address_index"] or not row["controls"]:
+def _namespace(name):
+    return isinstance(name, str) and _LABEL.fullmatch(name) is not None
+
+
+def _impossible_log(fn):
+    # Do not apply a hypothetical quote repair. Only the filters of the
+    # actual draft matter. Neither a service inventory nor a live read is needed.
+    params = query_review._object(fn["arguments"])
+    return (
+        log_stages._request_fields(params)
+        and _namespace(params["namespace"])
+        and all(_LABEL.fullmatch(label) for label in params["pod_name"].split("."))
+        and log_stages._valid_window(params)
+        and log_filter_guard._classify_filters(params) == "contradiction"
+    )
+
+
+def _repeated(prefix, turn, issued):
+    """Compare against the latest batch, including any unverified same-scope peers."""
+    prior = []
+    for pos, req, reply in tool_coach._arrivals(prefix, latest_only=False):
+        action = endpoint_retry._request(req, pos["issued"], pos["turn"])
+        if not action:
             continue
+        # Unverified evidence cannot support a repeat. Keep its timestamp so
+        # it cannot expose an older error or silently break a parallel tie.
+        obs = {"visible_from": pos["visible_from"]}
+        if query_arguments._plain(req, reply):
+            data = endpoint_retry._observation(action, reply, pos["visible_from"])
+            if not data.get("inconsistent"):
+                obs = data
+        prior.append((action, obs))
+
+    for req in prefix[-1]["tool_calls"]:
+        n = issued[req["id"]]
+        action = endpoint_retry._request(req, n, turn)
+        if not action or not _namespace(action.params.get("namespace")):
+            continue
+        row = endpoint_retry._decision(action, prior)
         controls = row["controls"]
-        if not set(controls).issubset(row["previous_errors"]):
-            continue
-        request = endpoint_retry._request(requests[n], n, turn)
-        if request.params.get("namespace") != "boutique" or endpoint_scope.pending_issue(
-            request.params, request.shape
+        if (
+            row["risks"] == ["address_index"]
+            and controls
+            and set(controls).issubset(row["previous_errors"])
+            and not endpoint_scope.pending_issue(action.params, action.shape)
         ):
-            continue
-        events.append(_location(turn, n, "repeated_address_access", controls))
-    return events
+            yield _location(turn, n, "repeated_address_access", controls)
 
 
 def _classify(prefix, note):
     """Only inspect a validated current decision. Never accept a caller's finding."""
     turn = note["turn"]
     pending = prefix[-1]
-    events, gaps = _repeated(prefix, turn), []
+    events, gaps = [], []
+    if calls := pending.get("tool_calls"):
+        _, issued = dispatch_review._inventory(prefix)
+        sources = {
+            item["issued"]: item["prior"]
+            for item in note["notices"]
+            if (item["category"], item["reason"]) == ("log_filter", "filter_conflict")
+        }
+        for call in calls:
+            fn = call["function"]
+            if fn["name"] == "fetch_pod_logs" and _impossible_log(fn):
+                n = issued[call["id"]]
+                events.append(_location(turn, n, "empty_by_construction", sources.get(n, [])))
+        if any(c["function"]["name"] == endpoint_retry._TOOL for c in calls):
+            events.extend(_repeated(prefix, turn, issued))
     for item in note["notices"]:
         category, reason = item["category"], item["reason"]
         number, prior = item["issued"], item["prior"]
-        if kind := _ACTIONS.get((category, reason)):
-            events.append(_location(turn, number, kind, prior))
-        elif category == "table_columns" or (category == "endpoint" and reason == "field_omitted"):
+        if category == "table_columns" or (category == "endpoint" and reason == "field_omitted"):
             gaps.append(_location(turn, number, "check_fields", prior))
 
     events.sort(key=lambda event: event["issued"])
@@ -121,7 +158,7 @@ def _prefix(messages, compacted):
     for i, msg in enumerate(messages):
         role = msg["role"]
         if role == "assistant":
-            _require(decision_review._unsigned_calls(msg.get("tool_calls")))
+            _require(decision_review._unsigned_message(msg) is not None)
             started = True
             _require(msg.get("tool_calls") or i == len(messages) - 1)
         elif role == "tool":
