@@ -13,7 +13,13 @@ if not __package__:
 
 
 from scripts import dispatch_review, drift_positions, drift_receipts
-from triage import decision_drift, decision_filters, decision_terminal, holmes_io
+from triage import (
+    decision_drift,
+    decision_filters,
+    decision_log_time,
+    decision_terminal,
+    holmes_io,
+)
 from triage.redecision import digest
 
 _require = dispatch_review._require
@@ -49,7 +55,7 @@ def _visible_checks(report, turn):
 def _check_steps(messages, report):
     """Independently truncate the timeline and retain ties including source coordinates."""
     seen, gaps, syntax, status_pages = [], [], [], []
-    port_checks = []
+    port_checks, time_checks = [], []
     for i, msg in enumerate(messages):
         if msg["role"] == "assistant":
             step = decision_drift.pending(messages[: i + 1], compacted=False)
@@ -64,6 +70,9 @@ def _check_steps(messages, report):
             for page in step.get("status_pages", []):
                 _require(holmes_io._same_json(page["visible_from"], step["turn"]))
                 status_pages.append(page)
+            for check in step.get("time_checks", ()):
+                _require(holmes_io._same_json(check.get("visible_from", check["turn"]), step["turn"]))
+                time_checks.append(check)
             for record in step.get("port_checks", []):
                 _require(holmes_io._same_json(record.get("visible_from", record["turn"]), step["turn"]))
                 port_checks.append(record)
@@ -78,6 +87,15 @@ def _check_steps(messages, report):
     for key, rows in (("first_issue", combined), ("first", seen)):
         earliest = [e for e in rows if e["turn"] == rows[0]["turn"]]
         _require(holmes_io._same_json(earliest, report[key]))
+    _require(holmes_io._same_json(time_checks, report.get("time_checks", [])))
+    if time_checks:
+        extended = sorted(
+            combined + decision_log_time.actions(time_checks), key=lambda e: (e["turn"], e["issued"] or 0)
+        )
+        first = [e for e in extended if e["turn"] == extended[0]["turn"]]
+        _require(holmes_io._same_json(first, report.get("first_with_time")))
+    else:
+        _require("first_with_time" not in report)
     _require(holmes_io._same_json(port_checks, report.get("port_checks", [])))
     _require(holmes_io._same_json(status_pages, report.get("status_pages", [])))
     _require(holmes_io._same_json(observed, report.get("filter_checks", [])))
@@ -95,6 +113,30 @@ def _through(messages, turn):
             if n == turn:
                 return messages[: index + 1]
     raise ValueError("requested decision is unavailable")
+
+
+def _time_summary(runs):
+    selected = [row for row in runs if row.get("time_checks")]
+    if not selected:
+        return {}
+    drafts = [item for row in selected for item in decision_log_time.actions(row["time_checks"])]
+    existing = sum(bool(r["first_issue"]) for r in runs)
+    new_runs = sum(not r["first_issue"] for r in selected)
+    return {
+        "time_scope": {
+            "drafts": len(drafts),
+            "matching_diagnostics": sum(
+                r["stage"] == "reply" for row in selected for r in row["time_checks"]
+            ),
+            "repeated": sum(bool(d["prior"]) for d in drafts),
+            "additional_runs": new_runs,
+            "earlier_runs": sum(
+                bool(r["first_issue"]) and r["first_with_time"][0]["turn"] < r["first_issue"][0]["turn"]
+                for r in selected
+            ),
+            "with_issue_including_time": existing + new_runs,
+        }
+    }
 
 
 def collect(args):
@@ -153,6 +195,7 @@ def collect(args):
     return {
         "version": 1,
         "checked_prefixes": args.verify,
+        **_time_summary(runs),
         **({"through_turn": through} if through is not None else {}),
         **({"archive_comparison": drift_positions.attach(runs, fingerprints)} if mapped else {}),
         "summary": summary,
@@ -183,6 +226,18 @@ def _describe(e, arrivals):
         step += f"提交 {e['field']}"
     else:
         step += f" 发出 #{e['issued']}"
+    if e["kind"] == "literal_log_time":
+        fields = " 和 ".join(e["fields"])
+        note = f'{step}。{fields} 写成字符串 "null"，工具无法把它解析成时间。'
+        if e["prior"]:
+            note += (
+                f"{_calls(e['prior'])} 在第 {e['prior_visible_from']} 轮已返回同一字段的时间解析错误提示。"
+            )
+        if e["fields"] == ["end_time"]:
+            return note + "先确认结束时刻。仅在确实要查到当前时刻时才考虑 JSON 空值。"
+        if e["fields"] == ["start_time"]:
+            return note + "核对开始时刻或回看秒数，保留结束时间。"
+        return note + "核对起止时间，不能自行取消两个边界。"
     if e["kind"] == "invalid_arguments":
         spot = f"参数第 {e['line']} 行第 {e['column']} 列无法按 JSON 解析。"
         if "field" in e:
@@ -308,16 +363,27 @@ def _status_note(page):
 
 def render(result):
     n = result["summary"]
-    lines = [
-        "# 哪一步值得复查？",
-        "",
-        (
+    lines = ["# 哪一步值得复查？", ""]
+    if details := result.get("time_scope"):
+        lines.append(
+            f"{n['runs']} 份记录，{n['turns']} 轮决策。计入日志时间格式问题后，"
+            f"{details['with_issue_including_time']} 份能定位到具体动作。"
+        )
+        lines.append(
+            f"发现 {details['drafts']} 次日志时间格式问题，已看到 {details['matching_diagnostics']} 次匹配的错误提示。"
+        )
+        if n["runs"] > 1:
+            lines.append(
+                f"原先只查参数解析和决策矛盾时能定位 {result['issues']['with_issue']} 份。"
+                f"新增 {details['additional_runs']} 份，另有 {details['earlier_runs']} 份能提前定位。"
+            )
+    else:
+        lines.append(
             f"{n['runs']} 份记录，{n['turns']} 轮决策。"
             f"{n['with_tool_error']} 份有已识别的工具报错，{n['with_conflict']} 份能指出具体矛盾。"
-        ),
-        f"把参数解析问题一并计入，{result['issues']['with_issue']} 份能定位到具体动作。",
-        "编号按发出顺序。只核对局部动作，不判断最终误诊原因。",
-    ]
+        )
+        lines.append(f"把参数解析问题一并计入，{result['issues']['with_issue']} 份能定位到具体动作。")
+    lines.append("编号按发出顺序。只核对局部动作，不判断最终误诊原因。")
     if "through_turn" in result:
         lines.append(
             f"截至第 {result['through_turn']} 轮助手决策。包括本轮草稿，不含本轮发出请求的回包及后续记录。"
@@ -330,11 +396,20 @@ def render(result):
         start = len(lines)
         arrivals = {error["issued"]: error["visible_from"] for error in row["errors"]}
         port_replies = {p["issued"] for p in row.get("port_checks", ()) if p["stage"] == "reply"}
-        if not row["first_issue"]:
+        earliest = row.get("first_with_time", row["first_issue"])
+        if not earliest:
             lines.append("未定位到能证实的参数解析问题或决策矛盾。")
-        for event in sorted([*row["syntax"], *row["events"]], key=lambda x: (x["turn"], x["issued"] or 0)):
-            when = "首次" if event in row["first_issue"] else "后续"
+        times = row.get("time_checks", ())
+        actions = row["syntax"] + row["events"] + decision_log_time.actions(times)
+        for event in sorted(actions, key=lambda x: (x["turn"], x["issued"] or 0)):
+            when = "首次" if event in earliest else "后续"
             lines.append(f"- **{when}**　" + _describe(event, arrivals))
+        for check in times:
+            if check["stage"] == "reply":
+                tail = "两个字段均有问题，单凭回包无法区分报错位置。" if len(check["fields"]) > 1 else ""
+                lines.append(
+                    f"- 第 {check['visible_from']} 轮看到 #{check['issued']} 返回时间解析错误提示。" + tail
+                )
         for check in row.get("filter_checks", ()):
             lines.append("- **后查**　" + _filter_note(check))
         for record in row.get("port_checks", ()):
