@@ -158,10 +158,7 @@ def summarize(params, data, *, target=None, address_states=False):
             return _count(shape, rows, target, address_states=address_states)
         shape = schema._projection(params["jq_expr"], include_lengths=True)
         schema._require(not shape.address_index)
-        if (shape.wrapped and data["results"] == [[]]) or (not shape.wrapped and data["results"] == []):
-            rows = []
-        else:
-            rows = schema._slice_rows(shape, data, expr=params["jq_expr"], allow_empty=True)
+        rows = schema._slice_rows(shape, data, expr=params["jq_expr"], allow_empty=True)
         schema._require(endpoint_retry._consistent_counts(shape, rows))
         if address_states and rows:
             from triage import endpoint_binding

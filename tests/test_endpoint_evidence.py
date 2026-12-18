@@ -173,7 +173,12 @@ def test_no_nested_port_fallback_or_inference_from_ready_alias():
 
 
 @pytest.mark.parametrize(
-    "expr,rows", [(MEMBERS, []), ("[" + MEMBERS + "]", [[]]), (MEMBERS, [{"e": [], "p": [PORT]}])]
+    "expr,rows",
+    [
+        (MEMBERS.replace("|{", '|select(.metadata.name=="example")|{', 1), []),
+        ("[" + MEMBERS.replace("|{", '|select(.metadata.name=="example")|{', 1) + "]", [[]]),
+        (MEMBERS, [{"e": [], "p": [PORT]}]),
+    ],
 )
 def test_empty_or_no_members_is_not_a_positive_witness(expr, rows):
     out = _summary(*rows, expr=expr)

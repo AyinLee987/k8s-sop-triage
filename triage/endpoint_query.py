@@ -198,21 +198,26 @@ def _slice_rows(shape, data, *, expr=None, allow_empty=False):
     uniqueness checks to their union. The wire match count still refers to
     the original arrays. Never combine separate calls or rewrite this data.
     """
-    if not shape.wrapped:
-        return _rows(shape, data, expr=expr)
     pages = data["results"]
-    _require(pages and all(type(page) is list for page in pages))
-    _require(sum(map(len, pages)) <= data["total_items_processed"])
-    visible = [row for page in pages for row in page]
-    if len(pages) > 1 and expr is not None and "select(" not in _compact(expr).partition("{")[0]:
-        # In this closed grammar an unfiltered projection emits one row per slice.
-        _require(len(visible) == data["total_items_processed"])
+    total = data["total_items_processed"]
+    # Empty API pages do not run jq, even for an array constructor. A
+    # processed page with no selected rows emits [] *inside* results.
+    if not pages and allow_empty and not total:
+        return []
+    if shape.wrapped:
+        _require(pages and all(type(page) is list for page in pages))
+        _require(sum(map(len, pages)) <= total)
+        visible = [row for page in pages for row in page]
+        if len(pages) > 1 and expr is not None and "select(" not in _compact(expr).partition("{")[0]:
+            # An unfiltered projection emits one row per slice.
+            _require(len(visible) == total)
+    else:
+        visible = pages
     if not visible and allow_empty:
-        if data["total_items_processed"]:
-            from triage import endpoint_scope
+        from triage import endpoint_scope
 
-            _require(expr is not None)
-            endpoint_scope.projected(expr, data, shape, [])
+        _require(expr is not None and "select(" in _compact(expr).partition("{")[0])
+        endpoint_scope.projected(expr, data, shape, [])
         return []
     return _validate_rows(shape, data, visible, expr)
 
