@@ -4,7 +4,7 @@
 
 目标是在 HolmesGPT 选择下一步或提交诊断时，给出可核对的动作、当时看得到的依据和补救办法。只用本机学习记录。工具报错、报告中的自相矛盾、导致最终误诊的关键步骤分别评估。
 
-**当前入口**　用 `python -B -I -S scripts/decision_drift.py --run FL09-r2 --through-turn 2 --verify` 查看两个并发的首步。把 2 改成 3 才能看到回包。24 份学习记录中有 13 份能定位，27 个问题动作分布在 25 轮。JSON 读者按 `first_action`、`first_with_time`、`first_issue` 的顺序取第一个存在的字段，保留同一轮的所有动作。Python 可直接调用 `decision_drift.earliest(report)`。旧阶段的数字保留各自的检查范围。最新统计见[第 755 阶段](#第-755-阶段--先定位同轮两个请求重算第一个动作)。
+**当前入口**　用 `python -B -I -S scripts/decision_drift.py --run FL09-r2 --through-turn 2 --verify` 查看两个并发的首步。把 2 改成 3 才能看到回包。24 份学习记录中有 13 份能定位，25 个可直接核验的动作分布在 23 轮，另有两处判断待复核。JSON 读者按 `first_action`、`first_with_time`、`first_issue` 的顺序取第一个存在的字段，保留同一轮的所有动作。Python 可直接调用 `decision_drift.earliest(report)`。旧阶段的数字保留各自的检查范围。分组统计见[第 759 阶段](#第-759-阶段--把待复核判断移出已核验统计)。
 
 ## 第一轮 · 请求范围发生冲突后，下一步真的用错了吗？
 
@@ -809,3 +809,14 @@ python -B -I -S scripts/drift_error_scope.py
 本批 13 份调查的首个位置均未改变。用 `python -B -I -S scripts/drift_error_scope.py` 的 `local_scope` 另算可核验动作与报错的到达轮交集。按原范围、工具客户端、正文、全部报错分别为 1、0、1、1。只在新报错到达时检查会漏掉 22/23 个已核验轮次。唯一重合的一轮刚收到的报错与新问题也属于两次不同请求。结论仅限同轮触发，持续保留历史反馈的做法另行评估。
 
 逐项对比两份 JSON，除上述分组和两个调查的分类轮次外，历史结果一致。475 份截断复算一致。103 个文件的 2,760 项测试通过。没有调整评分、重写答案或连接集群。
+
+## 第 760 阶段 · 工具轮可以核对什么样的公开判断？
+
+[只读原型](../triage/decision_assertion.py)在下一条带工具的助手消息形成时，检查本条公开正文是否只包含一个可选标记。它表达一个可反驳的事实，不记录推理过程。与[已有终稿声明](LOG_ASSERTIONS.md)分开。没有修改任何默认提示、工具、模型响应或原有定位计数。
+
+- `[[shown:some:http_500:issued=13]]` 指按发出顺序的 #13，本页展示的完成记录里有状态码 500。
+- `[[shown:none:http_500:issued=13]]` 指同一范围内没看到 500。耗时、时间戳和请求号里出现的数字不算。503 也不能算作 500。
+
+`decision_assertion.check(messages, compacted=False)` 只接收截至当前工具决策的前缀。检查记录边界、并发请求和发出序号，再查该回包的参数回显、来源、行数、所有完成记录的请求身份、路径和整数状态。无已验完成行、重号、行不可解析、当前轮还未返回的调用都不能用于判断。结果可能是 `missing`、`unverifiable`、`supported` 或 `refuted`。前缀不合格或已到终稿返回 `None`。有 500 时给出第一处行号。对整段时间、隐藏行、故障归属及真实主因均不下结论。
+
+参考 [Google SRE](https://sre.google/sre-book/effective-troubleshooting/)、[AgentRx](https://www.microsoft.com/en-us/research/publication/agentrx-diagnosing-ai-agent-failures-from-execution-trajectories/)、[ALCE](https://aclanthology.org/2023.emnlp-main.398/) 和 [ICML 的步骤归因工作](https://proceedings.mlr.press/v267/zhang25cq.html)，区分某条观察是否真实、引用是否支持以及何时提出。[OpenTelemetry](https://opentelemetry.io/docs/specs/semconv/registry/attributes/gen-ai/)提示采集内容可能含敏感信息。仅输出位置和计数。历史记录只能核验折叠后的公开消息，无法据此证明原始候选数。若接入实时流程，需在合并候选前核实来源。见[合成测试](../tests/test_decision_assertion.py)。
