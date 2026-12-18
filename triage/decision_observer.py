@@ -11,6 +11,7 @@ from triage import (
     decision_pair,
     decision_review,
     dispatch_response,
+    log_selection,
     monitor_log_scope,
 )
 
@@ -52,6 +53,11 @@ class DecisionObserver(cart_stream._StreamGuard):
         """Show only the current batch. Never use this display to authorize a retry."""
         note = self._completed(history, compacted, decision_pair.inspect)
         return note if note and note.get("matches") else None
+
+    def log_exclusions(self, history, *, compacted):
+        """Return measured removals only for the actual, uncompressed last batch."""
+        note = self._completed(history, compacted, log_selection.inspect)
+        return note if note and note.get("notices") else None
 
     def inspect_choices(self, response):
         self.latest = None

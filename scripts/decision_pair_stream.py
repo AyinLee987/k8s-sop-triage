@@ -17,7 +17,7 @@ from triage import decision_pair, dispatch_review, grading_feedback, holmes_io
 _require = dispatch_review._require
 
 
-def _scan(history):
+def _scan(history, *, observer=None):
     """Emit as soon as the last outstanding reply arrives, without the next message."""
     prefix, pending = [], set()
     turn = 0
@@ -32,7 +32,7 @@ def _scan(history):
         elif message["role"] == "tool":
             pending.remove(message["tool_call_id"])
             if not pending:
-                note = decision_pair.inspect(prefix)
+                note = (observer or decision_pair.inspect)(prefix)
                 _require(note["state"] == "reviewed" and note["through_turn"] == turn)
                 line = (
                     json.dumps(prefix, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()

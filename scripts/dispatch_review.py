@@ -199,11 +199,16 @@ def main(argv=None):
         action="store_true",
         help="with --jsonl, reconcile this completed batch with its own pre-dispatch warnings",
     )
+    cli.add_argument(
+        "--log-selection",
+        action="store_true",
+        help="with --jsonl, verify rows removed by a literal null exclusion in the latest completed batch",
+    )
     args = cli.parse_args(argv)
     display = render
     try:
-        if args.monitor_scope or args.paired_issues:
-            _require(not (args.monitor_scope and args.paired_issues))
+        if args.monitor_scope or args.paired_issues or args.log_selection:
+            _require(sum((args.monitor_scope, args.paired_issues, args.log_selection)) == 1)
             _require(args.jsonl and not args.address_states and not args.json)
         if args.address_states:
             _require(
@@ -221,6 +226,7 @@ def main(argv=None):
             return decision_stream.serve(
                 sys.stdin.buffer, sys.stdout.buffer, limit=_LIMIT, address_states=args.address_states,
                 monitor_scope=args.monitor_scope, paired_issues=args.paired_issues,
+                log_selection=args.log_selection,
             )
         if args.answer_format:
             _require(not args.static_checks and not args.compare_replies)

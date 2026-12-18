@@ -7,10 +7,14 @@ import json
 from triage import decision_pair, decision_review, holmes_io, monitor_log_scope
 
 
-def _review(line, *, address_states=False, monitor_scope=False, paired_issues=False):
+def _review(line, *, address_states=False, monitor_scope=False, paired_issues=False, log_selection=False):
     try:
         messages = holmes_io.parse_json(line.decode("utf8"))
         if type(messages) is list and holmes_io._same_json(messages, messages):
+            if log_selection:
+                from triage import log_selection as observer
+
+                return observer.inspect(messages)
             if paired_issues:
                 return decision_pair.inspect(messages)
             if monitor_scope:
@@ -21,9 +25,9 @@ def _review(line, *, address_states=False, monitor_scope=False, paired_issues=Fa
     return {"version": 1, "state": "invalid"}
 
 
-def serve(source, sink, *, limit, address_states=False, monitor_scope=False, paired_issues=False):
+def serve(source, sink, *, limit, address_states=False, monitor_scope=False, paired_issues=False, log_selection=False):
     """Bound each wire line, including any terminator. Never wait for the next record to flush."""
-    modes = (address_states, monitor_scope, paired_issues)
+    modes = (address_states, monitor_scope, paired_issues, log_selection)
     if not all(type(x) is bool for x in modes) or sum(modes) > 1:
         raise ValueError("incompatible prefix formats")
     if type(limit) is not int or limit < 1:
@@ -42,7 +46,8 @@ def serve(source, sink, *, limit, address_states=False, monitor_scope=False, pai
             note = {"version": 1, "state": "invalid"}
         else:
             note = _review(
-                line, address_states=address_states, monitor_scope=monitor_scope, paired_issues=paired_issues
+                line, address_states=address_states, monitor_scope=monitor_scope, paired_issues=paired_issues,
+                log_selection=log_selection,
             )
         del line
         packet = json.dumps({"sequence": ordinal, "review": note}, allow_nan=False, separators=(",", ":"))
