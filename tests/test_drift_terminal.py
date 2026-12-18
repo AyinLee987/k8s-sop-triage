@@ -71,6 +71,47 @@ def test_status_is_local_to_the_terminal_block_only():
     assert "外文引号" not in str(note)
 
 
+def test_count_recheck_is_local_to_a_written_claim_and_keeps_the_first_action_unchanged(monkeypatch):
+    from test_decision_shipper import _answer as report
+    from test_decision_shipper import _history, _page, _row
+
+    h = _history(_page(_row(1)), _page(_row(1), _row(2)), batch=2)
+    assert not _result(h[:1])
+    assert not _result([*h, report("日志显示 2 次 collector busy")])
+    messages = [*h, report()]
+    issue = _result(messages)
+    assert issue["kind"] == "check_shipper_count"
+    assert issue["issued"] is None and issue["prior"] == [1, 2]
+    assert issue["turn"] == issue["source_visible"] == 2
+    assert issue["check"]["page"]["issued"] == 2
+    assert drift.pending(messages, compacted=False)["terminal"] == issue
+    assert drift.pending(messages, compacted=True) is None
+    assert not drift.locate(messages, compacted=False)["first_issue"]
+    monkeypatch.setattr(cli.dispatch_review, "_inputs", lambda _: [(None, messages)])
+    result = cli.collect(Namespace(stdin=False, verify=True))
+    assert result["summary"]["terminal"] == {"check_shipper_count": 1}
+    result["records"][0]["archive_by_issued"] = [2, 1]
+    text = cli.render(result)
+    assert "第 2 轮提交" in text and "not_causes.0.why 写了 1 次" in text
+    assert "#2（归档 #1） 中，第 1、2 行有 2 个不同告警批次" in text
+    assert "#1（归档 #2） 有 1 条与该页完全重复" in text
+    assert "新增批次" in text and "private" not in text
+
+
+def test_later_overlap_does_not_change_the_time_of_the_independent_count():
+    from test_decision_shipper import _answer as report
+    from test_decision_shipper import _history, _page, _row
+
+    h = _history(_page(_row(1), _row(2)), _page(_row(1)))
+    assert not _result(h[:-1])
+    issue = _result([*h, report()])
+    assert issue["turn"] == 3 and issue["source_visible"] == 2
+    text = decision_terminal.describe(issue)
+    assert "第 2 轮可见的 #1" in text and "第 3 轮可见的 #2" in text
+    with pytest.raises(ValueError):
+        decision_terminal.review(h, report(), 2)
+
+
 def test_terminal_question_never_replaces_an_earlier_tool_contradiction():
     actor, rows = _session()
     initial = actor.first
