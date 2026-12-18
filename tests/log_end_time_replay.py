@@ -148,13 +148,18 @@ def _group(paths):
     }
 
 
-def run():
+def _paths():
     paths = trajectory_cost.sources(trajectory_cost.DEFAULT)
     _require(len(paths) == 24 and tuple(p.name for p in paths) == trajectory_cost.FILES)
     for path in (_ALERT, *_ALERT.parents):
         _require(
             not path.is_symlink() and not getattr(path, "is_junction", lambda: False)()
         )
+    return paths
+
+
+def run():
+    paths = _paths()
     return {"learn": _group(paths), "incident": _group([_ALERT])}
 
 

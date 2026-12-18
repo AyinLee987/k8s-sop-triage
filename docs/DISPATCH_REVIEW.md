@@ -222,6 +222,30 @@ python -B -I -S tests/log_end_time_replay.py
 python -m pytest -q tests/test_dispatch_static.py tests/test_dispatch_draft_policy.py tests/test_dispatch_draft_controls.py tests/test_log_end_time.py
 ~~~
 
+### 只为一个相对时间窗预览开放终点
+
+确认这一次需要“最近一段时间”时，可单独调用以下接口。`prefix` 结束在未发送的助手消息，位置从 1 开始。调用者应在本地查看草稿，消息副本含私有参数，不能直接写入共享报告。
+
+~~~python
+from triage.dispatch_draft import preview_open_log_end
+
+draft = preview_open_log_end(prefix, position=1)
+print(draft.summary())
+~~~
+
+只改这一位置 `end_time` 的 JSON 值，保持其他字节不动。只接受已知 Boutique 服务、完整七字段和负秒数起点。绝对起点、无法解释的筛选条件、疑似占位符、修正后与先前或同批请求重复、重新检查后出现新风险等情况均保留人工核对。普通 `prepare` 即使打开静态检查也不会选择开放终点。
+
+在 9 次已核实的解析错误中，6 次具备单独预览的条件。1 次起点为绝对时刻，2 次排除条件也有字符串空值。以下实验需安装 Pydantic 2 与 python-dateutil，传入与仓库校验值相符的 Holmes 源码根目录。实验只执行固定版本中选定的校验、分派、过滤和返回逻辑。时钟和日志后端都在本地模拟。
+
+~~~powershell
+python -B -I tests/log_time_counterfactual.py --source <Holmes源码根目录>
+python -m pytest -q tests/test_log_time_preview.py tests/test_log_end_time.py
+~~~
+
+固定时钟时，6 个原始请求分别在两组输入下复现解析错误。只改结束时间后，构造了匹配记录的一组均看到左边界、窗口内和右边界共 3 行，只有窗口外记录的一组均为 `no_data`。直接预览后模拟发出与先失败再重试的结果一致。每次原始失败在解析错误前都已经进入当前和上一次容器的模拟读取。
+
+若晚 1 秒重试，同样的日志在开放终点下只剩 2 行，明确给出原始终点时仍是 3 行。这个对照特意把一条记录放在左边界。实际调查需要复核同一次告警时，应先确定事件窗口。这里的 6 次是已知错误参数在合成输入上的复现，不计入线上取证率或故障定位得分。
+
 ## 核实首次查询的具体错误
 
 ~~~powershell

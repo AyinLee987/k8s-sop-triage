@@ -15,6 +15,9 @@ from triage import (
     dispatch_arguments,
     dispatch_review,
     holmes_io,
+    log_retry,
+    log_retry_bounds,
+    log_stages,
     query_review,
     tool_evidence,
 )
@@ -38,7 +41,11 @@ def _require(ok):
 def _replace(text, target, params):
     """Replace just one JSON value token in a previously validated flat tool argument object."""
     original = holmes_io.parse_object(text)
-    _require(original.keys() == params.keys() and isinstance(params[target], str))
+    _require(original.keys() == params.keys())
+    if target == "end_time":
+        _require(original[target] == "null" and params[target] is None)
+    else:
+        _require(isinstance(params[target], str))
     _require(isinstance(original[target], str) and original[target] != params[target])
     _require(holmes_io._same_json({**original, target: params[target]}, params))
     decode = json.JSONDecoder().raw_decode
@@ -67,6 +74,7 @@ def _rewrite(fn, item):
             "endpoint": ("kubernetes_jq_query", "jq_expr"),
             "deployment_fallback": ("kubernetes_jq_query", "jq_expr"),
             "table_columns": ("kubernetes_tabular_query", "columns"),
+            "log_time": (log_retry.TOOL, "end_time"),
         }[category]
         _require(fn["name"] == name)
         text = _replace(raw, key, params)
@@ -131,6 +139,33 @@ def _build(messages, review, previews, static_checks, *, address_states=False):
         _require(holmes_io._same_json(current.params, old.params))
     _verify_delta(original, message, replacements)
     return Draft("ready", tuple(replacements), message)
+
+
+def preview_open_log_end(messages, *, position: int) -> Draft:
+    """Explicitly request a moving-window preview for one position in the pending batch.
+
+    The normal draft policy never makes this intent choice. Only replace a literal
+    "null" end for an existing relative lookback, with all other bytes preserved.
+    """
+    review = dispatch_review.plan(messages, static_checks=True)
+    if review.state == "invalid" or type(position) is not int or not 1 <= position <= review.batch_size:
+        return Draft("invalid")
+    item = next((n for n in review.items if n.summary["position"] == position), None)
+    if not item or item.summary["reason"] != "literal_end_time":
+        return Draft("unchanged")
+    try:
+        fn = messages[-1]["tool_calls"][position - 1]["function"]
+        before = holmes_io.parse_object(fn["arguments"])
+        params = {**before, "end_time": None}
+        _require(log_stages._scope(params) and params["start_time"] and params["start_time"].startswith("-"))
+        for key in ("filter", "exclude_filter"):
+            if pattern := params[key]:
+                literals = log_retry_bounds._literals(pattern)
+                _require(literals and all(word.strip() not in {"", "null"} for word in literals))
+        preview = dispatch_review.Notice({**item.summary, "action": "preview"}, params)
+        return _build(messages, review, [preview], static_checks=True)
+    except (ValueError, TypeError, AttributeError, KeyError, IndexError, OverflowError, RecursionError):
+        return Draft("held")
 
 
 def prepare(messages, *, projections_only: bool = False, static_checks: bool = False) -> Draft:
