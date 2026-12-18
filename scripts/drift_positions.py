@@ -66,9 +66,14 @@ def label(text, numbers):
     """Annotate only generated numeric references. No archive values are interpolated."""
 
     def mark(match):
-        issued = int(match[1])
+        issued = int(match[1] or match[2])
         require(1 <= issued <= len(numbers))
         slot = numbers[issued - 1]
-        return match[0] if slot == issued else f"#{issued}（归档 #{slot}）"
+        if slot == issued:
+            return match[0]
+        if match[2]:
+            # The second number is the reply's ordinal. Never treat it as a request.
+            return f"（调用 {issued}，回包 {match[3]}，归档 #{slot}）"
+        return f"#{issued}（归档 #{slot}）"
 
-    return re.sub(r"#([1-9][0-9]*)", mark, text)
+    return re.sub(r"#([1-9][0-9]*)|（调用 ([1-9][0-9]*)，回包 ([1-9][0-9]*)）", mark, text)

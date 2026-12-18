@@ -54,6 +54,26 @@ def test_same_tool_different_pods_reverse_without_reassigning_any_decision(monke
     assert checked == baseline and old == (rows, saved)
 
 
+def test_terminal_positions_are_mapped_by_issued_number_never_the_reply_ordinal(monkeypatch):
+    from test_catalog_answer import live, route
+
+    monkeypatch.setattr(cli.dispatch_review, "_inputs", lambda _: [("case", [*live(), route()])])
+    result = cli.collect(Namespace(stdin=False, verify=True))
+    original = cli.render(result)
+    row = result["records"][0]
+    row["archive_by_issued"] = [2, 3, 1]
+    result["archive_comparison"] = {}
+    output = cli.render(result)
+    for ref in ("image", "lists", "frontend"):
+        entry = row["terminal"]["check"][ref]
+        issued, reply = entry["issued"], entry["returned"]
+        slot = row["archive_by_issued"][issued - 1]
+        assert f"（调用 {issued}，回包 {reply}）" in original
+        assert f"（调用 {issued}，回包 {reply}，归档 #{slot}）" in output
+    assert "归档 #" not in original and output.count("归档 #") == 3
+    assert positions.label("第 2 行（调用 2，回包 1）", [1, 2]) == "第 2 行（调用 2，回包 1）"
+
+
 def test_archive_position_is_distinct_from_both_request_and_response_order():
     rows, saved = _sample()
     archive = [saved[2], saved[0], saved[1]]
