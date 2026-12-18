@@ -1,0 +1,99 @@
+"""Compare real, pinned Holmes choice boundaries with the unmodified archive and offline locator.
+
+Use the isolated SDK setup in DECISION_DRIFT.md. Only the responses, never
+the commands, come from the archive. The observer is given no future data.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from collections import Counter
+from importlib.metadata import version
+from pathlib import Path
+
+from scripts import incident_stream_replay as stream
+from triage import decision_drift, log_precision
+from triage.decision_drift_observer import DriftObserver
+from triage.redecision import require
+
+
+class _Probe(DriftObserver):
+    def __init__(self, *args, **opts):
+        super().__init__(*args, **opts)
+        self.steps = []
+
+    def choose(self, history, message, *, compacted, tools):
+        selected = super().choose(history, message, compacted=compacted, tools=tools)
+        require(selected is message and self.position is None and self.current is not None)
+        require(self.current["turn"] == len(self.steps) + 1)
+        self.steps.append((self.current, self.first))
+        return selected
+
+
+class _Replay(stream._Replay):
+    def _capture(self, *args, **kwargs):
+        require(self.observer is None)
+        self.observer = _Probe(*args, **kwargs)
+        return self.observer
+
+
+def check(steps, expected):
+    """Check every display, including turns with no event and the first tied batch."""
+    require(len(steps) == expected["turns"])
+    for turn, (current, first) in enumerate(steps, 1):
+        require(current["turn"] == turn)
+        for key in ("events", "gaps"):
+            require(current[key] == [row for row in expected[key] if row["turn"] == turn])
+        require(first == [row for row in expected["first"] if row["turn"] <= turn])
+    return Counter(
+        decisions=len(steps),
+        affected_runs=int(bool(expected["first"])),
+        tool_events=sum(row["issued"] is not None for row in expected["events"]),
+        answer_events=sum(row["issued"] is None for row in expected["events"]),
+        field_gaps=len(expected["gaps"]),
+    )
+
+
+def reproduce(source):
+    require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
+    require(all(version(k) == v for k, v in stream.loop._VERSIONS.items()))
+    plain = stream.loop._compile(source, False)
+    observed = stream.loop._compile(source, True, shadow=True)
+    same, checked = Counter(), Counter()
+    for _, history, archive in stream.trial.histories():
+        before = stream._Replay(history, archive)
+        after = _Replay(history, archive)
+        counts = before.drive(plain)
+        require(before.observer is None and after.drive(observed) == counts)
+        require(after.observer and after.observer.observed == after.calls)
+        require(before.issued == after.issued and before.receipts == after.receipts)
+        expected = decision_drift.locate(history, compacted=False)
+        require(expected and expected["last"] == "answer")
+        checked.update(check(after.observer.steps, expected))
+        same.update(counts)
+    require(same["runs"] == len(stream.trial.trajectory_cost.FILES))
+    return {
+        "holmes_ref": log_precision.SHA,
+        "dependencies": stream.loop._VERSIONS,
+        "live_model_calls": 0,
+        "live_tool_calls": 0,
+        "same_per_arm": same,
+        "checked": checked,
+    }
+
+
+def main(argv=None):
+    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    cli.add_argument("--source", type=Path, required=True)
+    args = cli.parse_args(argv)
+    try:
+        result = reproduce(args.source)
+    except Exception:  # noqa: BLE001 - SDK or input exceptions can contain raw messages
+        cli.exit(2, "Could not verify the original and observed investigation loops.\n")
+    print(json.dumps(result, allow_nan=False, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

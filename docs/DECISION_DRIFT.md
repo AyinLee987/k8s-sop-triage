@@ -65,3 +65,15 @@ python -B -I -S scripts/decision_drift.py --learn --verify --json
 - [AgentRx 论文第 3 页](https://arxiv.org/pdf/2602.02475#page=3)和[微软公开标注](https://huggingface.co/datasets/microsoft/AgentRx)把可恢复的错误和影响最终失败的关键步骤分开。本地只沿用证据与恢复的区分。缺少后续因果链时，不宣布找到了不可恢复的首错。
 - [AgentDebugX 的结构化调查](https://github.com/AgentDebugX/AgentDebugX/blob/main/docs/ARCHITECTURE.md)支持回看具体事件。保留检索坐标，暂不引入额外裁判模型。此前 8 个新工具请求只有 1 个匹配历史回包，不能用旧回包模拟另一条路径。
 - [ICML 2025 的 Who & When](https://proceedings.mlr.press/v267/zhang25cq.html)单独评估具体步骤。本项目也保留轮次和发出编号。论文任务与本项目不同，不拿其得分作为验收阈值。
+
+### 在固定版本的调查循环核对时点
+
+[重放器](../scripts/drift_stream_replay.py)运行原始和带旁路的两套 HolmesGPT `27c623e` 调查循环。使用本机已校验的源码及固定版本依赖，沿用[既有离线重放](REDECISION.md#离线复验)的私有学习材料和模拟调用环境。每个请求都必须和存档一致，未经执行的新请求拿不到结果。
+
+~~~bash
+LITELLM_LOCAL_MODEL_COST_MAP=True python3 -B -m scripts.drift_stream_replay --source "$HOLMES"
+~~~
+
+每组 24 份，451 批工具请求，898 次回包，231 批返回次序与请求次序不同。全部 475 次模型选择的原始输入、发出和返回顺序、完整历史、终稿均保持一致。每个选择点都将本轮判断、最早并列位置及字段缺口同离线结果核对，覆盖未触发的轮次。确定的 8 个复核位置含 5 次工具草稿和 3 次终稿，另有 2 次字段缺口。
+
+这只能验证检查时点以及原消息没有被改动。两组都用固定的模型回复、工具证据和回包顺序，无在线推理和工具调用。不能据此判断模型接到提示后的行为或节省的处置时间。
