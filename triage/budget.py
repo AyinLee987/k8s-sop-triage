@@ -30,6 +30,7 @@ class Budget:
     model_calls: int = 0
     duplicate_calls: int = 0
     model_retry_calls: int = 0
+    model_retry_interrupted: bool = False
 
     def remaining(self) -> float:
         return self.total_seconds - (time.monotonic() - self.started)
@@ -81,6 +82,7 @@ class Budget:
         self.tool_calls += child.tool_calls
         self.model_calls += child.model_calls
         self.model_retry_calls += child.model_retry_calls
+        self.model_retry_interrupted |= child.model_retry_interrupted
         self.duplicate_calls += child.duplicate_calls
 
     def snapshot(self) -> dict:
@@ -89,5 +91,6 @@ class Budget:
             "tool_calls": self.tool_calls,
             "model_calls": self.model_calls,
             "model_retry_calls": self.model_retry_calls,
+            **({"model_retry_interrupted": True} if self.model_retry_interrupted else {}),
             "duplicate_calls": self.duplicate_calls,
         }

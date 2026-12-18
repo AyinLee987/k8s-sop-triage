@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections import Counter, defaultdict
 from decimal import Decimal
 from statistics import mean
@@ -56,6 +57,9 @@ def _expenses(records):
         "",
         f"共记录 {sum(_logical(b) for b in budgets)} 次模型调用，另有 {retries} 次显式重试。",
     ]
+    interrupted = sum(_exclusion(r) == "模型请求中断" for r in records)
+    if interrupted:
+        lines.append(f"全部 {len(records)} 次运行中，模型请求中断 {interrupted} 次。中断记录不参与诊断准确率和剂量回退比较，调用和费用仍单独统计。")
     if legacy:
         lines.append(f"有 {legacy} 条旧记录未区分重试，实际请求总数可能更高。")
     if incomplete:
@@ -80,7 +84,14 @@ def _exclusion(row):
     if row.get("reset_failure"):
         return "清理失败"
     # Limits on one diagnosis still count as diagnostic outcomes.
-    if row.get("stop_reason") in _INTERRUPTED:
+    reason = row.get("stop_reason")
+    if isinstance(reason, str) and (
+        reason in ("model_unreachable_or_timeout", "deadline_during_model_retry")
+        or re.fullmatch(r"model_http_[1-5][0-9]{2}", reason)
+        or (reason in ("deadline", "max_model_calls") and (row.get("budget") or {}).get("model_retry_interrupted") is True)
+    ):
+        return "模型请求中断"
+    if isinstance(reason, str) and reason in _INTERRUPTED:
         return "实验中断"
     grade = row.get("grade")
     if not isinstance(grade, dict) or type(grade.get("correct")) is not bool:

@@ -174,13 +174,19 @@ class LLMClient:
                     raise BudgetExceeded("model_unreachable_or_timeout") from exc
             # Refuse before backoff when no attempt is available. Only charge
             # once we are about to send and the deadline still permits it.
-            budget.check_model_limit()
-            attempt += 1
-            pause = min(2 ** attempt, 8)
-            if budget.remaining() <= pause + 1:
-                raise BudgetExceeded("deadline_during_model_retry")
-            time.sleep(pause)
-            timeout = budget.charge_model(retry=True)
+            try:
+                budget.check_model_limit()
+                attempt += 1
+                pause = min(2 ** attempt, 8)
+                if budget.remaining() <= pause + 1:
+                    raise BudgetExceeded("deadline_during_model_retry")
+                time.sleep(pause)
+                timeout = budget.charge_model(retry=True)
+            except BudgetExceeded:
+                # Distinguish an unanswered transport failure from the ordinary
+                # per-diagnosis limit reached after a valid model response.
+                budget.model_retry_interrupted = True
+                raise
 
 
 class FakeLLM:

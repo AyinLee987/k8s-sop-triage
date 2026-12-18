@@ -164,6 +164,9 @@ def _render(rows):
         "费用和用量包含可核实的中断记录，以累计费用文件为准。",
         "同一配置、场景和集合在剂量 0 时每次都对，且相同重复轮次中增加经验后出现错误，才列为回退。",
     ]
+    interrupted = sum(report._exclusion(r) == "模型请求中断" for r in rows)
+    if interrupted:
+        lines.append(f"模型请求中断 {interrupted} 次，已从正确率和回退比较中排除。已知费用仍计入。")
     lines.extend(_regressions(cells, doses))
     return "\n".join(lines)
 
