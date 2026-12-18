@@ -55,7 +55,21 @@ def freeze(history):
     if selected is None:
         return None
     cut, notes = selected
-    prefix = history[:cut]
+    base = evidence(history[:cut])
+    advice = [
+        {"issued": item.summary["issued"], "review": tool_coach.describe(item)}
+        for item in notes
+    ]
+    require(all(1 <= a["issued"] <= len(base["events"]) for a in advice))
+    return cut, base, advice
+
+
+def evidence(prefix):
+    """Release only one visible user problem and complete tool messages in issue order."""
+    require([m["role"] for m in prefix[:2]] == ["system", "user"])
+    require(prefix[-1]["role"] == "tool")
+    require(all(m["role"] in ("assistant", "tool") for m in prefix[2:]))
+    holmes_io.completed_tools(prefix)
     events = []
     for pos, req, reply in tool_coach._arrivals(prefix, latest_only=False):
         fn = req["function"]
@@ -75,13 +89,8 @@ def freeze(history):
             }
         )
     require(len(events) == sum(len(m.get("tool_calls") or []) for m in prefix))
-    advice = [
-        {"issued": item.summary["issued"], "review": tool_coach.describe(item)}
-        for item in notes
-    ]
-    require(all(1 <= a["issued"] <= len(events) for a in advice))
     require(type(prefix[1]["content"]) is str and prefix[1]["content"].strip())
-    return cut, {"question": prefix[1]["content"], "events": events}, advice
+    return {"question": prefix[1]["content"], "events": events}
 
 
 def reveal(history, archive, cut, decision):

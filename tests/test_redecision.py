@@ -140,6 +140,17 @@ def test_no_earlier_match_no_estimated_result():
         redecision.reveal(history, [], 4, decision)
 
 
+def test_full_observation_has_no_report_reasoning_or_system_message():
+    history = _history()
+    packet = redecision.evidence(history[:-1])
+    assert packet["question"] == "question"
+    assert [e["reply"] for e in packet["events"]] == ["failed", "later"]
+    assert "hidden" not in str(packet)
+    for bad in (history, history[1:-1], history[:3], history[:3] + history[4:-1]):
+        with pytest.raises(ValueError):
+            redecision.evidence(bad)
+
+
 @pytest.mark.parametrize(
     "corrupt", ["decision", "receipt", "bindings", "missing", "none"]
 )
