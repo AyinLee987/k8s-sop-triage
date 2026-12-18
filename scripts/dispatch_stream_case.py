@@ -86,9 +86,9 @@ class _Envelope(cache.Profile):
         self.gates[self.schedule[0]].set()
 
     def allow_final_read(self, batch):
-        # Extend only after both original batches have fully returned. The
+        # Extend only after all original batches have fully returned. The
         # callback gets a transcript, never a mode, an answer key or a guard.
-        _require(len(self.batches) == len(self.inputs) == 2 and self.schedule == self.workers)
+        _require(len(self.batches) == len(self.inputs) in (1, 2) and self.schedule == self.workers)
         _require(len(self.completed) == len(self.schedule))
         (request,) = batch["tool_calls"]
         label = request["id"]
@@ -190,7 +190,10 @@ def run(
     final_reader=None,
     optional_read=None,
 ):
-    _require(optional_read is None or (len(batches) == 2 and type(batches) is list and type(expected) is list))
+    planned = len(batches)
+    _require(
+        optional_read is None or (planned in (1, 2) and type(batches) is list and type(expected) is list)
+    )
     scenario = _Envelope(count, policy, selector)
     scenario.answer = answer
     scenario.prepare(batches, expected, reverse)
@@ -205,7 +208,7 @@ def run(
     def completion(*, messages, **options):
         if before_completion is not None:
             before_completion(scenario.guard, messages)
-        if optional_read is not None and len(scenario.inputs) == 2:
+        if optional_read is not None and len(scenario.inputs) == planned:
             batch = optional_read(deepcopy(messages))
             if batch is not None:
                 scenario.allow_final_read(batch)
