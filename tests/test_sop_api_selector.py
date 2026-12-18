@@ -20,11 +20,13 @@ from triage.kube import FakeRunner
 from triage.llm import ChatResult, FakeLLM
 from triage.tools import ReadOnlyTools
 
+ROUTE = "Requests through Service/api fail"
+
 
 @pytest.mark.parametrize("mode", GENUINE)
 @pytest.mark.parametrize("reply", [CLEAR, DECISION])
 def test_restore_object_and_concrete_selector_without_extra_reads(mode, reply):
-    result, tools, model = run(mode, reply, True)
+    result, tools, model = run(mode, reply, True, symptom=ROUTE)
     d = result.diagnosis
     observed = "api-canary" if mode == "alternate" else "api-v2"
     assert result.notes == ["recover_api_selector"]
@@ -40,7 +42,7 @@ def test_restore_object_and_concrete_selector_without_extra_reads(mode, reply):
     assert "svc-a" not in repr((d, model.seen, tools.trace.events))
     assert "slice-a" not in repr((d, model.seen, tools.trace.events))
     assert tools.budget.tool_calls == (12 if mode == "three" else 11) and tools.budget.model_calls == 1
-    control, previous, old = run(mode, reply, False)
+    control, previous, old = run(mode, reply, False, symptom=ROUTE)
     assert control.diagnosis.status == "no_fault_found" and not control.notes
     assert old.seen == model.seen and sorted(previous.runner.calls) == sorted(tools.runner.calls)
 
@@ -48,7 +50,7 @@ def test_restore_object_and_concrete_selector_without_extra_reads(mode, reply):
 @pytest.mark.parametrize("mode", CONTROLS)
 @pytest.mark.parametrize("reply", [CLEAR, DECISION])
 def test_keep_existing_result_for_inconclusive_and_competing_evidence(mode, reply):
-    assert not paired(mode, reply)["changed"]
+    assert not paired(mode, reply, symptom=ROUTE)["changed"]
 
 
 @pytest.mark.parametrize(
@@ -78,20 +80,20 @@ def test_keep_existing_result_for_inconclusive_and_competing_evidence(mode, repl
     ],
 )
 def test_do_not_rewrite_qualified_ambiguous_or_alternative_diagnoses(reply):
-    assert not paired("original", reply)["changed"]
+    assert not paired("original", reply, symptom=ROUTE)["changed"]
 
 
 def test_reused_tool_cannot_donate_a_previous_inventory():
     agent = CodeSopAgent(FakeLLM([ChatResult(json.dumps(DECISION))]), recover_api_service=True)
     tools = ReadOnlyTools(FakeRunner(handle_for("original")), NS, Budget())
     tools.overview()
-    result = agent.diagnose("synthetic", NS, tools)
+    result = agent.diagnose(ROUTE, NS, tools)
     assert result.diagnosis.status == "no_fault_found" and tools._route_review is None
 
 
 def test_model_budget_stop_releases_the_observer():
     tools = ReadOnlyTools(FakeRunner(handle_for("original")), NS, Budget(max_model_calls=0))
-    result = CodeSopAgent(FakeLLM([]), recover_api_service=True).diagnose("synthetic", NS, tools)
+    result = CodeSopAgent(FakeLLM([]), recover_api_service=True).diagnose(ROUTE, NS, tools)
     assert result.diagnosis.status == "budget_exhausted" and tools._route_review is None
 
 

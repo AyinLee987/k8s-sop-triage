@@ -229,7 +229,8 @@ class CodeSopAgent(Agent):
                            "模板不能直接证明正在运行的进程。\n" + instruction)
         elif entry["state"] == "unknown":
             instruction = "worker 入口无法核实，请勿断言命令错误或无故障。\n" + instruction
-        candidate = review.candidate(overview, baseline, gaps, summary) if review else None
+        evidence = review.candidate(overview, baseline, gaps, summary) if review else None
+        candidate = service_route.scoped(evidence, symptom)
         free_candidate = None
         if candidate:
             response = self._judge_reply(symptom, namespace, summary, instruction, tools, label="J3_decide")
@@ -238,8 +239,7 @@ class CodeSopAgent(Agent):
             if verdict == "investigate":
                 free_candidate = candidate
             if verdict == "clear":
-                trace.add(type="sop_step", name="recover_api_selector", reason="false_clear")
-                return AgentResult(candidate, notes=["recover_api_selector"])
+                return AgentResult(candidate, notes=[service_route.mark(trace, candidate, "false_clear")])
             decision = self._parse_judgment(raw)
         else:
             decision = self._judge_json(symptom, namespace, summary, instruction, tools, label="J3_decide")
@@ -331,8 +331,7 @@ class CodeSopAgent(Agent):
                     and child.model_calls == 1 and not child.tool_calls and not child.duplicate_calls
                     and first and service_route.submitted_clear(first[0])):
                 result.diagnosis = free_candidate
-                result.notes.append("recover_api_selector")
-                tools.trace.add(type="sop_step", name="recover_api_selector", reason="immediate_submission")
+                result.notes.append(service_route.mark(tools.trace, free_candidate, "immediate_submission"))
             return result
         finally:
             parent.absorb(child)

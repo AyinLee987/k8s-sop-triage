@@ -578,7 +578,7 @@ python -B -m pytest tests/test_sop_overfit_receipts.py tests/test_sop_dry_incons
 
 ## 什么时候能从无故障纠正到 Service/api
 
-开关 `CodeSopAgent(llm, recover_api_service=True)` 默认关闭。用于本项目 API 路由的窄场景。模型直接回复无故障时，程序可在同一轮据实给出 `service_misconfigured`、Service 名称和命名空间。工具和提示词不增加任何内容。复核标记为 `recover_api_selector`。
+开关 `CodeSopAgent(llm, recover_api_service=True)` 默认关闭。用于本项目 API 路由的窄场景。仅当报障明确指向 Service/api 且模型直接回复无故障时，程序可在同一轮据实给出 `service_misconfigured`、Service 名称和命名空间。工具和提示词不增加任何内容。复核标记为 `recover_api_selector`。
 
 1. 从本次完整概览核对 Deployment/api、模板、实际就绪副本、端口和所有 Pod 的 app 标签。要求 API 容器使用 http 端口 8000，API Pod 标签为 app=api，且当前选择器与清单中每个 Pod 的 app 都不匹配。
 2. 概览和单独读取必须指向同一个 Service/api，UID、对象版本、单一 app 选择器与端口一致。只接受 Service 自己控制的单个空 EndpointSlice。无切片、切片归属不明或有未就绪成员均不放行。
@@ -586,7 +586,7 @@ python -B -m pytest tests/test_sop_overfit_receipts.py tests/test_sop_dry_incons
 
 示例中 Service/api 选择 app=api-v2，两台就绪 API Pod 均为 app=api。可以定位选择器与这份清单不匹配。请求是否实际失败、故障持续多久仍需独立验证。旧的简化模拟数据没有 UID 等证据，默认不触发。专用复现实验在生成模拟对象时明确给出这些信息。
 
-在仓库根运行 `python tests/sop_api_selector_replay.py`。五种合成变体各给两种预设无故障答复，开启后从 0/10 变为 10/10 定位到正确对象并带证据。另 31 种场景各两次均保持原答。这些对照只检查有没有改动，原答本身可能仍有问题。每组 72 次脚本回复、792 次工具调用和 934 次模拟底层读取。复核前后逐次比较模型消息及读取参数。没有测量真实模型或在线业务准确率。
+在仓库根运行 `python tests/sop_api_selector_replay.py`。五种合成变体各给两种预设无故障答复。最初版本 10 次都把 Service/api 列为根因。复查发现原报障没有写明请求路径。当前用相同输入回放，10 次均列出证据并暂缓归因。另 31 种场景各两次均保持原答。这些对照只检查有没有改动，原答本身可能仍有问题。每组 72 次脚本回复、792 次工具调用和 934 次模拟底层读取。复核前后逐次比较模型消息及读取参数。没有测量真实模型或在线业务准确率。
 
 ## 自由排查立即提交无故障时怎么办
 
@@ -594,4 +594,18 @@ python -B -m pytest tests/test_sop_overfit_receipts.py tests/test_sop_dry_incons
 
 显式拒答、截断标记、混合调用、原始参数与解码值不一致或中间已经查询或催答，均不在这条纠错路径改写。未改答仍可能保留原流程的不当判断。复核不额外调用模型，也不延长自由排查的工具预算。
 
-运行 `python tests/sop_api_submit_replay.py`。五种合成场景各比较一种完整直接答复与三种立即提交，共 20 次，上一版漏掉 20 次，修订后全部能找出选择器不匹配。31 个证据对照与 17 个答复对照均未改答，其中 2 个混合或拒答对照上一版会误改。各组共用 131 次模拟回复、751 次工具调用和 886 次底层读取的同等预算。与上一节复用同一批场景。实验固定为 API 请求失败，未验证其他症状和这个配置问题是否有关。
+运行 `python tests/sop_api_submit_replay.py`。五种合成场景各比较一种完整直接答复与三种立即提交，共 20 次，最初未触发复核，修订后均能找出选择器不匹配。加入症状核对后，这 20 次均保留证据并暂缓归因。31 个证据对照与 17 个答复对照均未改答，其中 2 个混合或拒答对照上一版会误改。各组共用 131 次模拟回复、751 次工具调用和 886 次底层读取的同等预算。与上一节复用同一批场景。实验固定为 API 请求失败，未验证其他症状和这个配置问题是否有关。
+
+## 配置异常和本次报障是否有关
+
+在同一批模拟对象中，Service/api 选择 app=api-v2，两个就绪的 API Pod 都是 app=api。故意保持这些事实不变，仅替换报障描述并分别测试直接答复、自由排查后立即提交。此前 72 次全归到 Service/api，包括明确绕开 Service 的探针失败。修订后有三种处理。
+
+| 报障示例 | 处理 | 两条路径合计 |
+| --- | --- | ---: |
+| 通过 Service/api 的请求超时。 | 证据完整时列出具体服务和选择器 | 16 |
+| API 请求失败 | 保留标签与切片证据，提示核对请求目标地址和端口，归因待定 | 8 |
+| 直连 API Pod 失败，Service/api 正常 | 保留原答 | 48 |
+
+命令为 `python tests/sop_api_scope_replay.py`。仅覆盖少量明确的中英文整句。其他服务、已恢复、否定、混合问题、空描述和未支持的句式均不触发。原答可能仍有缺陷。明确路径来自报障者的陈述，仍未证明事故期间的请求实际到了哪里。
+
+前两项回放继续使用原先的 `API requests fail` 描述，输出中的 `changed` 表示改为待确认，`located` 为假。明确路径的测试用 `Requests through Service/api fail`，在同样的对象和答复变体上核对诊断。不要把这些合成结果相加当作独立事故数。

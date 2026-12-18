@@ -165,20 +165,20 @@ def handle_for(mode):
     return handle
 
 
-def run(mode, reply, enabled, *, script=None, limit=6000):
+def run(mode, reply, enabled, *, script=None, limit=6000, symptom="API requests fail"):
     opts = (
         {"recover_api_service": enabled} if "recover_api_service" in signature(CodeSopAgent).parameters else {}
     )
     model = FakeLLM(script or [ChatResult(reply if isinstance(reply, str) else json.dumps(reply))])
     tools = ReadOnlyTools(FakeRunner(handle_for(mode)), NS, Budget(), max_chars=limit)
     agent = CodeSopAgent(model, **opts)
-    result = agent.diagnose("API requests fail", NS, tools)
+    result = agent.diagnose(symptom, NS, tools)
     return result, tools, model
 
 
-def paired(mode, reply):
-    base, left, original = run(mode, reply, False)
-    new, right, model = run(mode, reply, True)
+def paired(mode, reply, symptom="API requests fail"):
+    base, left, original = run(mode, reply, False, symptom=symptom)
+    new, right, model = run(mode, reply, True, symptom=symptom)
     assert original.seen == model.seen
     assert sorted(left.runner.calls) == sorted(right.runner.calls)
     assert (left.budget.tool_calls, left.budget.model_calls) == (

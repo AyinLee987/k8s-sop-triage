@@ -271,3 +271,44 @@ def submitted_clear(reply):
         return isinstance(data, dict) and "status" in data and unqualified_clear(data)
     except _INVALID:
         return False
+
+
+# The evidence establishes a routing fault. It cannot tell us which route the
+# reporter used. Match a complete, positive report instead of an API substring.
+_ROUTE = re.compile(
+    r"(?:requests (?:through|via) Service/api (?:fail|time out)"
+    r"|Service/api requests (?:fail|time out)"
+    r"|Service/api has no ready endpoints"
+    r"|通过 *Service/api *的请求(?:失败|超时)"
+    r"|服务 *Service/api *没有就绪端点"
+    r"|Service/api *(?:请求(?:失败|超时)|没有就绪端点)"
+    r"|访问 *Service/api *(?:连接失败|超时))[.。]?",
+    re.IGNORECASE | re.ASCII,
+)
+_UNSPECIFIED = re.compile(
+    r"API(?: requests (?:fail|time out)| *请求(?:失败|超时))[.。]?",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def scoped(candidate, symptom):
+    if candidate is None or not isinstance(symptom, str):
+        return None
+    report = symptom.strip()
+    if _ROUTE.fullmatch(report):
+        return candidate
+    if _UNSPECIFIED.fullmatch(report):
+        return Diagnosis(
+            "undetermined",
+            "other",
+            "发现 Service/api 的选择器与 Pod 标签不匹配，暂时无法把它归为本次请求失败的原因。",
+            evidence=list(candidate.evidence),
+            unknowns=["请核对失败请求的目标地址和端口，确认它是否经过本命名空间的 Service/api。"],
+        )
+    return None
+
+
+def mark(trace, diagnosis, path):
+    event = "recover_api_selector" if diagnosis.status == "root_cause_found" else "check_api_route"
+    trace.add(type="sop_step", name=event, reason=path)
+    return event

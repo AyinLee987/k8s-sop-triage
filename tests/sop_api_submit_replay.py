@@ -97,9 +97,9 @@ def packet(variant):
     return [first, last]
 
 
-def compare(mode, variant):
-    base, left, a = run(mode, None, False, script=packet(variant))
-    result, right, b = run(mode, None, True, script=packet(variant))
+def compare(mode, variant, symptom="API requests fail"):
+    base, left, a = run(mode, None, False, script=packet(variant), symptom=symptom)
+    result, right, b = run(mode, None, True, script=packet(variant), symptom=symptom)
     assert a.seen == b.seen and sorted(left.runner.calls) == sorted(right.runner.calls)
     for field in ("model_calls", "tool_calls", "duplicate_calls"):
         assert getattr(left.budget, field) == getattr(right.budget, field)
