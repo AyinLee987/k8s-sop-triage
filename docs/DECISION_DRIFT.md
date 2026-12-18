@@ -1033,3 +1033,15 @@ python -B -m scripts.drift_stream_replay --source $HolmesSource --compare-window
 ## 第 778 阶段 · 无须历史材料的三轮示例
 
 [项目入口](../README.md)给出 `--compare-windows` 的三轮展示。合成记录来自[锁定版函数](../scripts/log_window_repro.py)的第一组合成输入，在只含测试定义的进程内固定页脚时钟。原请求、扩大后的请求、两次回包均可独立核对。工具页脚建议放宽文本条件，然而文本已命中 3/3 行。同一批输入上，窄窗保留或删除包含条件都是 0 行，扩窗保留或删除包含条件都得到 3 行。最后一轮是演示用判断。自动测试从仓库外执行命令，核对每轮显示内容、命令的默认关闭行为和首错隔离。
+
+## 第 779 阶段 · 工具建议删掉筛选，能看到它说的全部行吗？
+
+固定版本在空页里[生成建议](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L601-L639)时，主要看是否设置包含条件及输入行数。最终展示还受[排除条件、时间范围和行数上限](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L680-L790)影响。参考 [ReflecTool](https://aclanthology.org/2026.findings-acl.86/) 区分诊断和自行修正，[工具故障检测研究](https://arxiv.org/abs/2610.10062)区分识别与恢复。两者都不能证明本项目里的 Agent 受到了建议影响。
+
+[核对器](../triage/log_suggestions.py)只看确实收到整段建议且非空输入的空页。单独去包含时，用[原始上界](LOG_QUERY_GUARD.md)。两个文本条件一起清除时，输入总数减去原先通过文本却没通过时间检查的行数，就是最多可保留的数量。只去时间时则保留刚才没通过时间的这些行。最后单独算原行数上限下能显示几行。
+
+~~~powershell
+python -B -m scripts.drift_suggestion_controls --source $HolmesSource
+~~~
+
+在 13 张带明确删除建议的合成空页上，31 次参数变化的实际可用行和展示行都在范围内。只受上限影响的例子中，去掉包含确实找回两行，但只能展示一行。另一个例子只去包含找到一行，一起去掉两个文本条件能找到两行。以上比较都固定了输入和时钟，不代表后来重试的实际结果。
