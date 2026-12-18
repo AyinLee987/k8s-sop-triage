@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from collections import Counter
@@ -175,6 +176,17 @@ def _peer(action, source, other, addresses):
     return row
 
 
+def _predicate(source):
+    if source.name != _LOG:
+        return None
+    if source.problem == "missing_value":
+        return "incomplete"
+    include = source.args.get("filter")
+    if include:
+        return "literal_null" if include == "null" else "include"
+    return "exclude_only" if source.args.get("exclude_filter") else "none"
+
+
 def _entry(action, reads, addresses, last):
     source = reads[action["issued"]]
     require(source.pos["turn"] == action["turn"] and source.pos["visible_from"] <= last)
@@ -191,6 +203,7 @@ def _entry(action, reads, addresses, last):
         **source.pos,
         "kind": action["kind"],
         "origin": source.state,
+        "predicate": _predicate(source),
         "tool": "log" if source.name == _LOG else query_review.TOOLS[source.name],
         "opportunity": source.pos["visible_from"] < last,
         "peers": peers,
@@ -298,8 +311,111 @@ def collect():
     return {"counts": dict(summary), "records": records}
 
 
+_LABELS = {
+    "invalid_arguments": "JSON 参数",
+    "literal_log_time": "时间参数",
+    "invalid_column_path": "表格列",
+    "invalid_field_selector": "字段选择器",
+    "repeated_address_access": "重复读取地址字段",
+    "empty_by_construction": "筛选互斥",
+    "median_conflict": "中位数",
+}
+
+
+def _outcome(r):
+    if r["issued"] is None:
+        return "已提交"
+    if not r["first_query"]:
+        return "未见同范围后查" if r["opportunity"] else "只剩提交"
+    peers = [p for p in r["peers"] if p["phase"] == "later"]
+    if not r["first_rows"]:
+        states = {"empty": "空页", "diagnostic": "错误", "unverified": "不可核"}
+        return "、".join(sorted({states[p["state"]] for p in peers}))
+    if r["first_narrow"]:
+        return "仅补引号" if r["kind"] == "invalid_arguments" else "只改指定项"
+    if any(p["relation"] == "drop_columns" for p in peers if p["issued"] in r["first_rows"]):
+        return "删掉了原列"
+    if not r["predicate"]:
+        return "另改了查询"
+    if r["predicate"] == "incomplete":
+        return "原值缺失"
+    if r["predicate"] == "none":
+        return "原请求无文本条件"
+    if not r["first_text"]:
+        return "可核行未命中" if any("hits" in p for p in peers) else "条件不可核"
+    tag = {"literal_null": "含 null", "exclude_only": "仅通过排除", "include": "含原词"}[r["predicate"]]
+    return tag + "，另改参数"
+
+
+def _ids(numbers):
+    return "、".join(f"#{n}" for n in numbers) or "—"
+
+
+def render(report):
+    c = report["counts"]
+    lines = [
+        "# 哪一步走偏，后来查到了什么？",
+        "",
+        (
+            f"在 {c['investigations']} 份学习记录中，有 {c['tools']} 次工具问题。"
+            f"收到回包后，{c['first_query']} 次又查同一范围，{c['first_rows']} 次有数据，"
+            f"{c['first_narrow']} 次只修指定处就拿到了数据。另有 {c['terminal']} 次终稿问题。"
+        ),
+        "",
+        (
+            "编号按发出顺序。轮次写在括号内，后查按发出轮，非空页按第一次能看到它的轮次。"
+            "同范围指同工具、同命名空间内的同名 Pod 或同种资源。先前和并行的查询不算后查。"
+        ),
+        "",
+        "| 调查 | 原动作 | 问题 | 首次后查 | 首次非空 | 核对结果 |",
+        "|---|---|---|---|---|---|",
+    ]
+    matched = []
+    for label, record in sorted(report["records"].items()):
+        for row in record["rows"]:
+            n = row["issued"]
+            action = (f"#{n}" if n else "提交") + f"（{row['turn']}）"
+            by_id = {p["issued"]: p for p in row.get("peers", [])}
+            cells = [label, action, _LABELS[row["kind"]]]
+            for field, when in (("first_query", "turn"), ("first_rows", "visible_from")):
+                ids = row.get(field, [])
+                cells.append(_ids(ids) + (f"（{by_id[ids[0]][when]}）" if ids else ""))
+            lines.append("| " + " | ".join([*cells, _outcome(row)]) + " |")
+            if ids := row.get("first_text"):
+                prior = [p["issued"] for p in by_id.values() if p["phase"] != "later" and p.get("hits")]
+                pages = "、".join(f"#{i} 的 {by_id[i]['hits']}/{by_id[i]['shown']} 行" for i in ids)
+                kind = {"include": "包含词", "exclude_only": "仅排除", "literal_null": "字面 null"}[
+                    row["predicate"]
+                ]
+                matched.append(f"| {label} #{n} | {kind} | {pages} | {_ids(prior)} |")
+    if matched:
+        lines.extend(
+            [
+                "",
+                "## 哪些后页满足了原来的文本条件？",
+                "",
+                (
+                    "只统计已展示的行，列出第一批有符合行的后页。没写引号的值按补引号后的字面词比较。"
+                    "包含与排除互斥时，只核包含词。早先或并行也有符合行，不能据此判断是否同一笔请求。"
+                    "这里未核对时间窗等价性，无法判断原作者是否发现了错误。"
+                ),
+                "",
+                "| 调查及原动作 | 条件 | 首次有符合行的后页 | 早先或并行也有符合行 |",
+                "|---|---|---|---|",
+                *matched,
+            ]
+        )
+    return "\n".join(lines)
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--markdown", action="store_true")
+    args = parser.parse_args()
     try:
-        print(json.dumps(collect(), allow_nan=False, sort_keys=True))
+        if args.markdown:
+            sys.stdout.reconfigure(encoding="utf-8")
+        report = collect()
+        print(render(report) if args.markdown else json.dumps(report, allow_nan=False, sort_keys=True))
     except Exception:  # noqa: BLE001 - fail closed on private archives
         raise SystemExit("Cannot verify action follow-ups.") from None

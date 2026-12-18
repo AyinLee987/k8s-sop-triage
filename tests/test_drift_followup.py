@@ -117,3 +117,23 @@ def test_empty_argument_client_success_only_verifies_diagnostic(kind):
     raw["tool_calls"][0]["result"]["data"] += "tampered"
     with pytest.raises(ValueError):
         _check(raw, archive=True)
+
+
+def test_table_uses_issue_and_visibility_clocks_and_no_request_text():
+    raw = example({"limit": 60})
+    record = follow.inspect(raw["messages"])
+    text = follow.render({"counts": follow.count(record), "records": {"demo": record}})
+    assert "demo | #1（1） | JSON 参数 | #2（2） | #2（3） | 含原词，另改参数" in text
+    assert "demo #1 | 包含词 | #2 的 1/1 行 | —" in text
+    assert not any(token in text for token in (SECRET, FIXED["pod_name"], "private", "tool_call_id"))
+
+
+def test_exclusion_only_and_literal_null_do_not_count_as_ordinary_inclusion():
+    def predicate(include, exclude):
+        args = dict(FIXED, filter=include, exclude_filter=exclude)
+        return follow._predicate(follow.Read({}, "fetch_pod_logs", args, None, "empty", {}))
+
+    assert predicate(None, "avoid") == "exclude_only"
+    assert predicate("null", "null") == "literal_null"
+    assert predicate(None, None) == "none"
+    assert predicate("need", "avoid") == "include"
