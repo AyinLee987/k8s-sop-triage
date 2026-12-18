@@ -10,6 +10,7 @@ import re
 
 from triage import (
     dispatch_review,
+    log_arguments,
     log_funnel,
     log_handoff,
     log_preview,
@@ -87,6 +88,104 @@ def _notice(position, request, reply):
         "multiple_containers": page["multiple_containers"],
         "advice": advice,
     }
+
+
+def _rejected(request, reply):
+    """An unparseable request with this verified validation error returned no log page."""
+    text = reply.get("content")
+    return (
+        isinstance(text, str)
+        and text.startswith(tool_evidence._META)
+        and log_arguments._namespace_reply(text, request["id"])
+        and tool_evidence.agrees_with_error(reply, log_arguments._MISSING)
+    )
+
+
+def _prior(history, targets):
+    """Keep one latest unambiguous lookup per name, never crossing a new user turn."""
+    active = set()
+    for message in reversed(history):
+        if message["role"] == "tool":
+            active.add(message["tool_call_id"])
+        elif message["role"] != "assistant":
+            break
+    unknown = 0
+    latest = {}
+    for pos, req, reply in tool_coach._arrivals(history, latest_only=False):
+        if req["id"] not in active or req["function"]["name"] != log_retry.TOOL:
+            continue
+        params = query_review._object(req["function"]["arguments"])
+        if not log_stages._request_service(params):
+            if not (params is None and _rejected(req, reply)):
+                # A new, unidentified query could supersede any earlier result.
+                latest.clear()
+                unknown = pos["turn"]
+            continue
+        pod = params["pod_name"]
+        if pod not in targets:
+            continue
+        if unknown == pos["turn"] or (pod in latest and latest[pod][0] == pos["turn"]):
+            latest[pod] = (pos["turn"], None)
+        else:
+            latest[pod] = (pos["turn"], (pos, req, reply))
+    for pod, (_, item) in latest.items():
+        if not item:
+            continue
+        try:
+            note = _notice(*item)
+        except dispatch_review._INVALID:
+            continue
+        if note and not note["shown"] and not note["multiple_containers"]:
+            yield pod, note
+
+
+def _pending(prefix, plan):
+    """Supplement an already validated decision with a reminder, never a proposed edit."""
+    batch = prefix[-1]["tool_calls"]
+    covered = {item.summary["position"] for item in plan.items}
+    targets = {}
+    repeated = set()
+    for i, req in enumerate(batch, 1):
+        if req["function"]["name"] != log_retry.TOOL:
+            continue
+        params = query_review._object(req["function"]["arguments"])
+        if not log_stages._request_service(params):
+            return []
+        pod = params["pod_name"]
+        if pod in targets:
+            repeated.add(pod)
+        targets[pod] = (i, params)
+    check = {
+        pod: i
+        for pod, (i, params) in targets.items()
+        if pod not in repeated
+        and i not in covered
+        and params["exclude_filter"] == "null"
+    }
+    if not check:
+        return []
+    history = prefix[:-1]
+    offset = sum(len(m.get("tool_calls") or ()) for m in history)
+    result = []
+    for pod, note in _prior(history, check):
+        position = check[pod]
+        matched, excluded = note["matched"], note["excluded"]
+        result.append(
+            {
+                "position": position,
+                "issued": offset + position,
+                "prior": note["issued"],
+                "matched": matched,
+                "excluded": excluded,
+                "advice": (
+                    f"先前发出的第 {note['issued']} 个工具请求查询了同名 Pod，返回空页。"
+                    f"当时排除前有 {matched:,} 行，其中 {excluded:,} 行被文本 null 排除。"
+                    "本次仍排除该文本，结构化字段里的空值也会命中。请核对筛选意图。"
+                    "不能据此判断本次是否有数据。"
+                ),
+            }
+        )
+    return sorted(result, key=lambda item: item["position"])
 
 
 def inspect(history):

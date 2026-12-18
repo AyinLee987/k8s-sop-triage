@@ -13,6 +13,7 @@ from triage import (
     dispatch_budget,
     dispatch_review,
     holmes_io,
+    log_selection,
     quote_coach,
     tool_coach,
     tool_review_card,
@@ -125,6 +126,11 @@ def review(messages, *, address_states=False):
                     note["candidate"] = {"state": "held"}
                 else:
                     candidate["sibling_notices"] = sum(n["position"] != position for n in note["notices"])
+        if not answer and (checks := log_selection._pending(prefix, plan)):
+            note["exclusion_check"] = checks
+            candidate = note["candidate"]
+            if candidate["state"] == "candidate":
+                candidate["sibling_notices"] += sum(c["position"] != candidate["position"] for c in checks)
         if route := quote_coach.decision(history):
             dispatch_review._require(route["decision"] == plan.turn)
             note["quote_check"] = route

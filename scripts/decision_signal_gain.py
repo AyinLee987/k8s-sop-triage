@@ -13,7 +13,7 @@ from scripts import decision_monitor_value, dispatch_coverage
 from triage import decision_review, holmes_io
 
 _require = dispatch_coverage._require
-_CONTEXT = ("cart_claim", "cart_gap", "symptom_check", "quote_check", "monitor_check")
+_CONTEXT = ("cart_claim", "cart_gap", "symptom_check", "quote_check", "monitor_check", "exclusion_check")
 _SIGNALS = ("dispatch", "receipt", "same_call", "context", "any")
 
 

@@ -44,6 +44,7 @@ def _signals(prefix, prompt):
             "cart_gap",
             "symptom_check",
             "quote_check",
+            "exclusion_check",
             "monitor_check",
         )
     )
