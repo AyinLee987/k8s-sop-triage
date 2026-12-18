@@ -99,7 +99,9 @@ def main():
         OverflowError,
     ):
         parser.exit(2, "Could not verify the complete decision study.\n")
-    print(json.dumps(result, sort_keys=True, ensure_ascii=False, allow_nan=False))
+    # Isolated Python on Windows may encode redirected stdout as GBK.
+    # Escaped JSON also round-trips through a UTF-8 reader in that case.
+    print(json.dumps(result, sort_keys=True, allow_nan=False))
 
 
 if __name__ == "__main__":

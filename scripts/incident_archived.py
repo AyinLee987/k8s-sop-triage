@@ -158,7 +158,7 @@ def main():
         RecursionError,
     ):
         parser.exit(2, "Could not verify the archived incident review.\n")
-    print(json.dumps(result, ensure_ascii=False, allow_nan=False, sort_keys=True))
+    print(json.dumps(result, sort_keys=True, allow_nan=False))
 
 
 if __name__ == "__main__":
