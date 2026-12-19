@@ -68,9 +68,9 @@ def _api(calls, mutate=None):
         window = [text for stamp, text in matches if params.start_time <= stamp <= params.end_time]
         page = window[-params.limit :]
         display = (
-            f"latest 1 of {len(window)} filtered logs ({len(window) - 1} omitted)"
-            if window
-            else "all 0 filtered logs"
+            f"latest {len(page):,} of {len(window):,} filtered logs ({len(window) - len(page):,} omitted)"
+            if len(page) < len(window)
+            else f"all {len(page):,} " + ("logs" if len(page) == len(raw) else "filtered logs")
         )
         bar = "=" * 80
         now = api.add_metadata.__globals__["datetime"].now(UTC)

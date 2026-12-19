@@ -92,14 +92,16 @@ def _snapshots():
     return _snapshot(stable), _snapshot(prefix + retained), _snapshot(retained + appended)
 
 
-def _query(api, snapshot, name, *, pod=POD, end=_END, total=_TOTAL):
+def _query(api, snapshot, name, *, pod=POD, end=_END, total=_TOTAL, limit=1):
+    if type(limit) is not int or limit <= 0:
+        raise ValueError("invalid display limit")
     params = api.FetchPodLogsParams(
         namespace="boutique",
         pod_name=pod,
         start_time=pinned._at(0),
         end_time=pinned._at(end),
         filter=counts.QUERIES[name],
-        limit=1,
+        limit=limit,
     )
 
     reads = []
@@ -125,15 +127,15 @@ def _query(api, snapshot, name, *, pod=POD, end=_END, total=_TOTAL):
     ]
     window = [r for r in matched if 0 <= r.at <= end]
     display = (
-        f"latest 1 of {len(window)} filtered logs ({len(window) - 1} omitted)"
-        if window
-        else "all 0 filtered logs"
+        f"latest {limit:,} of {len(window):,} filtered logs ({len(window) - limit:,} omitted)"
+        if len(window) > limit
+        else f"all {len(window):,} " + ("logs" if len(window) == total else "filtered logs")
     )
     if (
         reads != [params.model_dump()]
         or result.params != params.model_dump()
         or result.status != ("success" if window else "no_data")
-        or body.splitlines() != [r.text for r in window[-1:]]
+        or body.splitlines() != [r.text for r in window[-limit:]]
         or re.findall(r"(?m)^Total logs found before filtering: (.*)$", footer) != [f"{total:,}"]
         or re.findall(r"Matched: ([0-9,]+) logs", footer) != [f"{len(matched):,}"]
         or re.findall(r"(?m)^Display: Showing (.*)$", footer) != [display]
