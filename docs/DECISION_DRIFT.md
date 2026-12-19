@@ -2890,3 +2890,25 @@ python -B -m scripts.inventory_self_check --source <pinned-source> --jq <jq-linu
 - [kubectl 识别部署的 ReplicaSet](https://github.com/kubernetes/kubectl/blob/v0.36.1/pkg/util/deployment/deployment.go#L129-L155)还要核对控制者。[EndpointSlice 的服务标签和所有权](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/#ownership)也不能互相替代。即便[字段选择器](https://kubernetes.io/docs/concepts/overview/working-with-objects/field-selectors/)相同，原表还可能有[整行筛选](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L243-L291)。查询差异和对象身份分别核实。
 
 沿用第 914 阶段的审计命令。包含[新增反例](../tests/test_drift_metadata_projection.py)的 136 项定向测试通过。四种观察来自开发所用学习集，补全的是对首错后证据的解释。没有新增历史首错，也未测量模型自行纠正的概率。
+
+## 第 916 阶段 · 把首次同类查询放回首错报告
+
+`python -B -I -S scripts/decision_drift.py --run FL06-r2 --first-verified --followup --through-turn 4 --verify` 只读到本轮草稿。将 4 改成 5 可以看见对应回包。命令只使用本地已有的学习记录。
+
+| 学习记录 | 原问题发出号 | 首次同类请求 | 当时能判断什么 |
+| --- | ---: | ---: | --- |
+| FL06-r2 | #6 | #7 | 第 4 轮可知没有输出 ReplicaSet 顶层发布序号。第 5 轮才知道返回了数据。 |
+| FL06-r3 | #5 | #7 | 请求没有输出发布序号。选择器相同，另按对象名筛选。 |
+| FL09-r3 | #8 | #10 | 未输出发布序号，原表还有整行筛选。 |
+| FL02-r2 | #6 | #8 | 未输出发布序号，同时改变标签选择器。 |
+| FL09-r1 | #25 | #29 | 第 14 轮请求读取切片服务标签，第 15 轮见工具诊断，第 16 轮才从 #30 看到非空值。 |
+
+表内按发出顺序编号。上表列出 4 次没取原字段的请求和 1 次后来拿到值的请求。另两次第一轮就有值的情况继续显示已核实的页，一次没有后续同类请求。查询目的、对象同一性和是否自行纠正仍待核实。
+
+- [报告](../scripts/decision_drift.py)在 `--first-verified --followup` 下按原动作附加 `metadata_queries`。只用当前已见消息核对，先显示草稿，收到回包才能出现状态、可见轮及取值数量。归档号独立标注。首次同类查询单独展示，不计入原有后查覆盖。
+- 在 24 份学习记录上分别关闭与开启此项，去除新增的 7 条对照后报告逐项相同。18 份有能定位的最早动作，21 次首批工具调用仍有 14 次能核对后续变化或证据。用第 3 至 5 轮与第 12 至 16 轮分别截断表中第一、最后一份记录，8 个边界均符合上表。没有新增首错。
+- [定向回归](../tests/test_drift_metadata_first_cli.py)共 184 项通过，包括同轮反序、归档号、伪造字段和未来回包。
+
+独立复核发现，原读取器在核实回包头后，没有检查每行直接输出的命名空间。例如请求和回包头都是 boutique，其中一行明确显示别的命名空间，之前仍会把这页计作有值。[共享核对逻辑](../scripts/drift_metadata_followup.py)现在按来源路径找出所有直接输出的 `.metadata.namespace` 列。任何一行、任何别名与请求冲突，整页停止取值。仍可报告发出了什么请求、回包有没有数据。没有直接输出命名空间的行，仍需依赖回包范围，不能据此确认对象身份。
+
+[合成冲突测试](../tests/test_drift_metadata_namespace.py)分别使用发布序号、整张注解、具名及匿名切片服务标签。20 组矛盾回包从全部误收到全部拒绝，4 组有效页仍全部保留。上述反例未计入历史命中率。扩展回归 297 个测试文件共 8,092 项通过。

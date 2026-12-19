@@ -114,6 +114,16 @@ def project(record, first):
         if "changes" in target:
             target["changes"].sort(key=lambda r: (r["turn"], r["issued"]))
 
+    # First same-resource attempts can point to a different task. Keep them out
+    # of has_followup and followup_usage, which count only the established links.
+    for query in record.get("metadata_queries", ()):
+        target = sources.get((query["prior_turn"], query["prior_issued"]))
+        if target is not None:
+            require(target["turn"] < query["prior_visible_from"] <= query["turn"] <= record["turns"])
+            if "visible_from" in query:
+                require(query["turn"] < query["visible_from"] <= record["turns"])
+            target.setdefault("metadata_queries", []).append(_position(record, query))
+
     for key in _READERS:
         for page in record.get(key, ()):
             target = sources.get((page["prior_turn"], page["prior_issued"]))

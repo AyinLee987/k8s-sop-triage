@@ -64,7 +64,11 @@ def _check_steps(messages, report, *, followup=False):
     address_drafts = {}
     column_changes = []
     if followup:
-        from scripts import drift_first_followup, drift_table_sources
+        from scripts import (
+            drift_first_followup,
+            drift_metadata_first,
+            drift_table_sources,
+        )
 
         # Filled by replaying only the decisions reached so far.
         visible_checks = {
@@ -120,6 +124,12 @@ def _check_steps(messages, report, *, followup=False):
                 _require(holmes_io._same_json(check.get("visible_from", check["turn"]), step["turn"]))
                 time_checks.append(check)
             if followup:
+                issued_queries = drift_metadata_first.queries(messages[: i + 1], metadata_checks)
+                recorded_queries = report.get("metadata_queries", [])
+                expected_queries = list(drift_metadata_first.through(recorded_queries, step["turn"]))
+                _require(holmes_io._same_json(issued_queries, expected_queries))
+                if step["turn"] == report["turns"]:
+                    _require(holmes_io._same_json(issued_queries, recorded_queries))
                 for field, actual in drift_first_followup.trace_pages(messages[: i + 1], visible_checks):
                     pages = report.get(field, [])
                     visible_pages = [p for p in pages if p["visible_from"] <= step["turn"]]
@@ -425,8 +435,14 @@ def collect(args):
 
             report["evidence_trace"] = drift_evidence_trace.trace(data, report)
         if getattr(args, "followup", False):
-            from scripts import drift_first_followup, drift_table_sources
+            from scripts import (
+                drift_first_followup,
+                drift_metadata_first,
+                drift_table_sources,
+            )
 
+            if queries := drift_metadata_first.queries(data, report.get("metadata_checks", ())):
+                report["metadata_queries"] = queries
             for field, pages in drift_first_followup.trace_pages(data, report):
                 if pages:
                     report[field] = pages
@@ -1059,6 +1075,15 @@ def _followup_notes(row):
             continue
         loss = {change["issued"]: change["loss"]} if "loss" in change else {}
         yield _gap_note(change, loss).removeprefix("- ")
+    if queries := row.get("metadata_queries"):
+        from scripts import drift_metadata_first
+
+        confirmed = {p["issued"] for p in row.get("metadata_pages", ())}
+        for query in queries:
+            if query["issued"] in confirmed:
+                yield f"第 {query['turn']} 轮首次再查同类资源，见 #{query['issued']}。"
+            else:
+                yield drift_metadata_first.describe(query)
     notes = list(drift_first_followup.page_notes(row))
     yield from notes
     if check := row.get("filter_check"):

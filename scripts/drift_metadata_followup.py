@@ -61,7 +61,7 @@ def _projection(expr, kind):
     if len(aliases) != 1 or len(names) > 1:
         return None
     value = aliases[0]
-    return value, fields[value] == base, names[0] if names else None, selected, set(fields)
+    return value, fields[value] == base, names[0] if names else None, selected, fields
 
 
 def _selection(expr, names):
@@ -85,7 +85,7 @@ def _values(read):
     version, _, key = _TARGETS[kind]
     if read.state != "nonempty" or not (shape := _projection(read.args["jq_expr"], kind)):
         return None
-    alias, whole, name, selected, keys = shape
+    alias, whole, name, selected, fields = shape
     state, body = turn_replay.visible_body(read.args, read.reply, read.name)
     data = query_review._object(body) if state == "verified" else None
     # The request must match its own echo before considering a null selector in scope.
@@ -95,8 +95,17 @@ def _values(read):
     rows = data["results"]
     if not selected and len(rows) != data["total_items_processed"]:
         return None
-    if not all(type(row) is dict and row.keys() == keys for row in rows):
+    if not all(type(row) is dict and row.keys() == fields.keys() for row in rows):
         return None
+    # Scope in the envelope cannot override an explicit contradictory row.
+    # Check every direct projection, including aliases and anonymous results.
+    namespaces = [key for key, path in fields.items() if path == ".metadata.namespace"]
+    if namespaces:
+        namespace = params["namespace"]
+        if not isinstance(namespace, str) or not endpoint_scope._NAME.fullmatch(namespace):
+            return None
+        if any(row[key] != namespace for row in rows for key in namespaces):
+            return None
     if name:
         try:
             names = {endpoint_scope._name(row[name]) for row in rows}

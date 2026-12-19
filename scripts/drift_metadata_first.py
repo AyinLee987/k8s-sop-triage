@@ -91,6 +91,68 @@ def trace(messages, checks):
     return rows
 
 
+def queries(messages, checks):
+    """Draft comparisons and their individual receipts, separate from confirmed evidence."""
+    return [
+        {
+            "prior_turn": source["turn"],
+            "prior_issued": source["issued"],
+            "prior_visible_from": source["visible_from"],
+            "resource": source["resource"],
+            "original_filter": source["table_filter"],
+            **peer,
+        }
+        for source in trace(messages, checks)
+        for peer in source["peers"]
+    ]
+
+
+def through(queries, turn):
+    """Remove every future observation before comparing with a separately truncated history."""
+    for q in queries:
+        if q["turn"] > turn:
+            continue
+        if q.get("visible_from", turn) > turn:
+            yield {k: v for k, v in q.items() if k not in ("visible_from", "state", "values")}
+        else:
+            yield q
+
+
+def describe(q):
+    replica = q["resource"] == "replicasets"
+    name = " ReplicaSet 顶层发布序号" if replica else "切片服务标签"
+    text = f"第 {q['turn']} 轮首次再查同类资源，#{q['issued']} "
+    if proj := q.get("projection"):
+        text += {
+            "map": "请求读取 ReplicaSet 全部注解" if replica else "请求读取切片全部标签",
+            "key": f"请求读取{name}",
+            "not_projected": f"未输出{name}",
+            "unknown": f"是否读取{name}仍未知",
+        }[proj["target"]]
+        if proj.get("selected"):
+            text += "，另按对象名筛选"
+    else:
+        text += "仍用表格，目标列需单独核对"
+        if q["table_filter"]:
+            text += "，新表有整行筛选"
+    for k in q["changed_selectors"]:
+        text += "，更改了" + {"label_selector": "标签选择器", "field_selector": "字段选择器"}[k]
+    if q["original_filter"]:
+        text += "，原表有整行筛选"
+    if "state" not in q:
+        return text + "。尚未看到回包。"
+    if facts := q.get("values"):
+        status = "读到了非空值" if facts["nonblank"] else "未见非空目标值"
+    else:
+        status = {
+            "nonempty": "返回了数据",
+            "empty": "返回空结果",
+            "unverified": "回包未核实",
+            "diagnostic": "返回工具诊断",
+        }[q["state"]]
+    return text + f"。第 {q['visible_from']} 轮{status}。"
+
+
 def audit(history, archive):
     report = decision_drift.locate(history, compacted=False)
     require(report and report["last"] == "answer")
