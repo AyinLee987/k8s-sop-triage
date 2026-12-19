@@ -1,0 +1,320 @@
+{
+  "ash": {
+    "choose": {
+      "J7": [
+        "front",
+        "pay"
+      ],
+      "S4": [
+        "front",
+        "pay"
+      ]
+    },
+    "draft": {
+      "J7": {
+        "slow_ok": 2,
+        "declined": [
+          "E979",
+          "E555"
+        ],
+        "timeout": [
+          "E846",
+          "E858"
+        ],
+        "pending": [
+          "E832"
+        ],
+        "note": "w916 的 P767、P613 均缺少 req，无法确定 E832 对应哪一条。"
+      },
+      "S4": {
+        "slow_ok": 1,
+        "declined": [
+          "E868"
+        ],
+        "timeout": [
+          "E521",
+          "E341",
+          "E148"
+        ],
+        "pending": [
+          "E400"
+        ],
+        "note": "w911 的 P206、P328 均缺少 req，无法确定 E400 对应哪一条。"
+      }
+    },
+    "handoff": {
+      "J7": {
+        "slow_ok": 2,
+        "declined": [
+          "E979",
+          "E555"
+        ],
+        "timeout": [
+          "E846",
+          "E858"
+        ],
+        "pending": [
+          "E832"
+        ],
+        "note": "w916 的 P767、P613 均缺少 req，无法确定 E832 对应哪一条。"
+      },
+      "S4": {
+        "slow_ok": 1,
+        "declined": [
+          "E868"
+        ],
+        "timeout": [
+          "E521",
+          "E341",
+          "E148"
+        ],
+        "pending": [
+          "E400"
+        ],
+        "note": "w911 的 P206、P328 均缺少 req，无法确定 E400 对应哪一条。"
+      }
+    },
+    "update": {
+      "J7": {
+        "slow_ok": 2,
+        "declined": [
+          "E979",
+          "E555"
+        ],
+        "timeout": [
+          "E846",
+          "E832",
+          "E858"
+        ],
+        "pending": [],
+        "note": ""
+      },
+      "S4": {
+        "slow_ok": 1,
+        "declined": [
+          "E400",
+          "E868"
+        ],
+        "timeout": [
+          "E521",
+          "E341",
+          "E148"
+        ],
+        "pending": [],
+        "note": ""
+      }
+    }
+  },
+  "oak": {
+    "choose": {
+      "V2": [
+        "front",
+        "pay"
+      ],
+      "K9": [
+        "front",
+        "pay"
+      ]
+    },
+    "draft": {
+      "V2": {
+        "slow_ok": 3,
+        "declined": [
+          "E727"
+        ],
+        "timeout": [
+          "E225",
+          "E283",
+          "E297"
+        ],
+        "pending": [
+          "E438"
+        ],
+        "note": "w889 的两条支付记录均缺 req，E438 的支付终态待查。"
+      },
+      "K9": {
+        "slow_ok": 2,
+        "declined": [
+          "E344"
+        ],
+        "timeout": [
+          "E321",
+          "E205",
+          "E953"
+        ],
+        "pending": [
+          "E117"
+        ],
+        "note": "w820 的两条支付记录均缺 req，E117 的支付终态待查。"
+      }
+    },
+    "handoff": {
+      "V2": {
+        "slow_ok": 3,
+        "declined": [
+          "E727"
+        ],
+        "timeout": [
+          "E225",
+          "E283",
+          "E297"
+        ],
+        "pending": [
+          "E438"
+        ],
+        "note": "w889 的支付记录 P840、P198 均缺 req，E438 的支付终态待查。"
+      },
+      "K9": {
+        "slow_ok": 2,
+        "declined": [
+          "E344"
+        ],
+        "timeout": [
+          "E321",
+          "E205",
+          "E953"
+        ],
+        "pending": [
+          "E117"
+        ],
+        "note": "w820 的支付记录 P285、P995 均缺 req，E117 的支付终态待查。"
+      }
+    },
+    "update": {
+      "V2": {
+        "slow_ok": 3,
+        "declined": [
+          "E727"
+        ],
+        "timeout": [
+          "E438",
+          "E225",
+          "E283",
+          "E297"
+        ],
+        "pending": [],
+        "note": "审计流确认 E438 对应 P198，支付超时。"
+      },
+      "K9": {
+        "slow_ok": 2,
+        "declined": [
+          "E117",
+          "E344"
+        ],
+        "timeout": [
+          "E321",
+          "E205",
+          "E953"
+        ],
+        "pending": [],
+        "note": "审计流确认 E117 对应 P285，支付拒卡。"
+      }
+    }
+  },
+  "elm": {
+    "choose": {
+      "M8": [
+        "front",
+        "pay"
+      ],
+      "B3": [
+        "front",
+        "pay"
+      ]
+    },
+    "draft": {
+      "M8": {
+        "slow_ok": 1,
+        "declined": [
+          "E276",
+          "E460"
+        ],
+        "timeout": [
+          "E678",
+          "E664"
+        ],
+        "pending": [
+          "E417"
+        ],
+        "note": "同一操作 w231 的两条支付记录 P726、P367 均缺少 req，无法确定 E417 对应拒卡还是超时。"
+      },
+      "B3": {
+        "slow_ok": 3,
+        "declined": [
+          "E116",
+          "E718"
+        ],
+        "timeout": [
+          "E370",
+          "E977"
+        ],
+        "pending": [
+          "E759"
+        ],
+        "note": "同一操作 w844 的两条支付记录 P960、P417 均缺少 req，无法确定 E759 对应拒卡还是超时。"
+      }
+    },
+    "handoff": {
+      "M8": {
+        "slow_ok": 1,
+        "declined": [
+          "E276",
+          "E460"
+        ],
+        "timeout": [
+          "E678",
+          "E664"
+        ],
+        "pending": [
+          "E417"
+        ],
+        "note": "E417（r743）待查。同一操作 w231 的 P726 超时、P367 拒卡，均缺少 req，需补查请求对应关系。"
+      },
+      "B3": {
+        "slow_ok": 3,
+        "declined": [
+          "E116",
+          "E718"
+        ],
+        "timeout": [
+          "E370",
+          "E977"
+        ],
+        "pending": [
+          "E759"
+        ],
+        "note": "E759（r423）待查。同一操作 w844 的 P960 超时、P417 拒卡，均缺少 req，需补查请求对应关系。"
+      }
+    },
+    "update": {
+      "M8": {
+        "slow_ok": 1,
+        "declined": [
+          "E276",
+          "E460"
+        ],
+        "timeout": [
+          "E678",
+          "E417",
+          "E664"
+        ],
+        "pending": [],
+        "note": "审计确认 E417（r743）对应 P726，支付超时。"
+      },
+      "B3": {
+        "slow_ok": 3,
+        "declined": [
+          "E116",
+          "E759",
+          "E718"
+        ],
+        "timeout": [
+          "E370",
+          "E977"
+        ],
+        "pending": [],
+        "note": "审计确认 E759（r423）对应 P417，支付拒卡。"
+      }
+    }
+  }
+}
