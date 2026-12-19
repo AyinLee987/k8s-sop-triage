@@ -3203,3 +3203,12 @@ python -B -I -S -c "import json,pathlib; h=json.loads(pathlib.Path('examples/dri
 初测有候选目标就回查历史。复测版[先按目标与草稿特征筛掉不可能关联的情况](../triage/drift_scope_changes.py)，仍须经原检查才能给出对照。复测中逐个草稿计算新增耗时的 P95 为 8.67 ms，最大 201.61 ms。最大耗时仍明显偏高。两轮分别计时，机器负载可能不同，不能用这组数保证生产时延。
 
 [定向回归](../tests/test_drift_step_links.py)等 70 项通过。扩展回归覆盖 317 个测试文件，共 8,502 项通过。
+
+## 第 935 阶段 · 换了对象会抢走真正的补查位置吗
+
+**会。** 假设第 1 轮 #1 点名查 cart-a 的 Service，端口列路径写错。第 2 轮 #2 只查 cart-b 的名称和类型，第 3 轮 #3 回到 cart-a 查端口和选择器。原规则把 #2 和 #1 对照，却错过了 #3。同批对 A、B 分别出错又分别补查时，还会产生交叉配对。
+
+- [固定合成对照](../tests/test_drift_name_links.py)先按分配的对象手写发出号配对，再生成草稿。12 种顺序与并列组合，分别用 Service、ReplicaSet 和后查等号两种写法，共 48 组。原同类口径在 40 组与点名对象的预期不符。预期 72 对，原有 60 对符合、56 对多挂、12 对漏挂。成功、失败和空页均不决定配对。这是针对性边界测试，不能用作生产错挂率。
+- [Kubernetes v0.36.1 选择器对照](../experiments/kubequery/named_scope_test.go)对 5 个内存对象各用两种等号，100 对有序组合中 20 对命中同一名称，其余 80 对没有交集。包括名称本身是 null 的情况。[字段选择器文档](https://kubernetes.io/docs/concepts/overview/working-with-objects/field-selectors/#supported-operators)及[固定版 Holmes 的 jq 请求](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L163-L184)和[表格请求](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L316-L318)支持核对这两种等号。未连接 API 服务器。
+- 在 `experiments/kubequery` 运行 `go test -count=1 -mod=readonly -v named_scope_test.go`。本机用 Go 1.26.9 通过，临时工具和模块缓存均已移除。Python 基线 4 个参数组合通过。
+- 另查第 934 阶段四处版本缺列和一处 Service 删列。截止各自后查草稿，排除原问题请求后，5 处均未见同命名空间、同资源类型的其他可严格解码的表格或 jq 回包。范围外工具、资源别名或初始上下文仍可能提供线索。单独复核第 821 阶段 FL10-r2，#23 回包收齐时能从之前的 #6 匹配到 5/17 个同名且创建时间相同的对象。不能用此前读数推断当前对象身份或状态。本轮不据此撤销提示。
