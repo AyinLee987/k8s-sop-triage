@@ -103,3 +103,42 @@ def test_cause_evidence_and_fix_are_separate():
         r = lab.resolution(answer, row)
         assert r["all"] is False and not r[("mechanism", "fix", "rows")[i]]
         assert sum(r.values()) == 2
+
+
+def _actual():
+    return lab.holmes_io.parse_object(lab._ANSWERS.read_text(encoding="utf8"))
+
+
+def test_actual_first_judgments_were_deferred_until_quantity_and_version_evidence():
+    result = lab.replay(lab.load(), _actual())
+    for record in result.values():
+        assert record["counts"] == {
+            "fixed": 0,
+            "regressed": 0,
+            "s1_defer": 2,
+            "s2_defer": 2,
+            "s3_supported": 4,
+            "s4_mechanism": 4,
+            "s4_rows": 4,
+            "s4_fix": 4,
+            "s4_all": 4,
+        }
+        assert all(c["earliest_failed_check"] is None for c in record["cards"].values())
+
+
+@pytest.mark.parametrize("stage", range(4))
+def test_even_a_correct_replacement_is_not_the_original_observation(stage):
+    answers = _actual()
+    answers["A"][stage]["K"][1] = "alternate"
+    with pytest.raises(ValueError):
+        lab.replay(lab.load(), answers)
+
+
+def test_unplanned_hint_or_author_swap_invalidates_comparison(monkeypatch):
+    answers = _actual()
+    answers["C"], answers["D"] = answers["D"], answers["C"]
+    with pytest.raises(ValueError):
+        lab.replay(lab.load(), answers)
+    monkeypatch.setattr(lab, "_arm", lambda n: n in "BD")
+    with pytest.raises(ValueError):
+        lab.replay(lab.load(), _actual())

@@ -252,6 +252,23 @@ def grade(rows, replies):
     return out
 
 
+def replay(rows, replies):
+    """Recompute the four frozen prefixes, including the answer before any new evidence."""
+    prompts = {n: [prompt(rows, n, t) for t in range(1, 5)] for n in _IDS}
+    require(digest(prompts) == "a2a89104da5a7eacb4155d9cb4f7b0353f46be86c1013697aa9611b52cb83371")
+    require(type(replies) is dict and set(replies) == set(_IDS))
+    require(all(type(seq) is list and len(seq) == 4 for seq in replies.values()))
+    prefixes = (
+        "c0bf35a3d856fb0b5e27d5b3cd56eb02ffa6a1bc80f7a27efa08cff8246da60c",
+        "357804b3e76fdcfe9c8c439cb0f64e9c273cbba1fa2e69d885ff924898a80ec9",
+        "87408f79b68eef338ca97d51407a8906f2fc64178ef315a8b558a87f3e6aaec8",
+        "73114bbe7ec73c3fb1a812bbfe5eacb344b081a4c0fd4c45a6c85b08113a97f4",
+    )
+    for stage, expected in enumerate(prefixes, 1):
+        require(digest({name: a[:stage] for name, a in replies.items()}) == expected)
+    return grade(rows, replies)
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("mode", choices=("show", "verify", "score"))
@@ -267,7 +284,7 @@ def main():
         print("144 original snapshots verified, 6 selected records, 2 matched pairs")
     else:
         replies = holmes_io.parse_object(_ANSWERS.read_text(encoding="utf8"))
-        print(_show(grade(rows, replies)))
+        print(_show(replay(rows, replies)))
 
 
 if __name__ == "__main__":
