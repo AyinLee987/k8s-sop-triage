@@ -3405,3 +3405,17 @@ python -B -S -c "import json,pathlib; from triage.decision_log_limits import rev
 | FL07-r2 | 15 | 32 | 109 | 93 | 1 |
 | FL07-r2 | 15 | 34 | 101 | 85 | 1 |
 | FL10-r2 | 21 | 34 | 240 | 42 | 40 |
+
+## 第 945 阶段 · 一句说明能让原作者自己找出偏差吗
+
+第 943 阶段两人同时列出了 101 和 85，差在把哪个数拿去与 100 比。第 944 阶段逐页提示会直接给出每一页预算，容易替作者完成部分定位。两次评审后先试更便宜的解释。**两组都不告知有错，且复核轮次相同。** 这是同一道已知难题的探索，不能外推线上发生率。
+
+用[同一份合成工单](../scripts/log_budget_review.py)和原申请要求。两批共六个隔离会话，全部先独立完成两轮。复核才分组，每人只收一次。C 收到第 942 阶段的普通复核，S 在相同复核前多一句话。
+
+> 本版 fetch_pod_logs 的 Matched 统计文本包含条件的命中数，Display 里 of 后的数字统计工具按时间筛选后、执行 limit 前的行数。
+
+这一句只用于本题已核实的包含筛选、没有排除、时间齐全的单容器回包。[固定版源码](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L717-L779)给出了执行顺序。参考[精简工具信息](https://www.anthropic.com/research/writing-tools-for-agents)、[区分本人纠错和评价他人](https://aclanthology.org/2026.findings-acl.86/)和[复核也会改错正确答案](https://aclanthology.org/2025.acl-long.1314/)，分别检查改对与回退。
+
+- 两批编号 U1–U3 与 V1–V3。分组前独立判读申请。B 为明确因文本命中数或双重门槛排除 #9，O 为其他明确偏差，K 为无明确偏差且申请正确，X 为缺答、弃权或难判。分歧在分组前核对。枚举 S 三个名额，先最小化各类两组人数差绝对值之和，再最小化批次差，同分用 Python 3.12 的 `random.Random(20261219).choice` 一次抽定。无重抽、补人或追加提示。
+- 只有本人指出最早能由公开交接证伪的轮次、具体原判断、对应回包号及数字才算定位。第一轮双列留疑单列，不直接算错。若第二轮才因 101 行排除 #9，须回指第二轮的这项决定。能否定位、改对申请、取到足够证据分别统计。仅 S 能称为有口径提示下的定位。缺少双方可比错误时只报个例，不据此上线。
+- 隔离环境运行 `python -B -S -m scripts.log_budget_review --source <固定版目录> --output <新目录>`。原题、决定、C、S 的 SHA-256 前 12 位顺次为 `eabab9b143d9`、`dba7732eea4d`、`cab409237ff2`、`54867e5c48b2`。S 增加 163 字节，未含任何发出号、数字或目标。21 项回归通过，覆盖全部 4,096 种分层输入。
