@@ -148,6 +148,21 @@ def test_only_newly_confirmed_items_including_later_batches_are_sent():
         assert sum(field in text for text in batches[2]) == 1
 
 
+def test_only_the_actual_holmes_history_append_matches_the_inspected_request():
+    h = _example()["messages"]
+    draft = _model({**h[1], "content": None})
+    actor = DriftObserver(h[:1], **_ARGS)
+    _inspect(actor, draft)
+    _choose(actor, h[:1], draft, tools=_tools())
+    wire = draft.model_dump(exclude_defaults=True, exclude_unset=True, exclude_none=True)
+    assert wire == h[1] and "content" not in wire
+    actual = [h[0], wire, *h[2:-1]]
+    rebuilt = [h[0], {**wire, "content": None}, *h[2:-1]]
+    assert drift_prompt.verified_batch(rebuilt, compacted=False)["actions"]
+    assert _input(actor, rebuilt) is None
+    assert len(_tails(actual, _input(actor, actual))) == 2
+
+
 def test_no_following_model_call_for_terminal_median_check():
     messages = _rows()
     report = decision_drift.locate(messages, compacted=False)

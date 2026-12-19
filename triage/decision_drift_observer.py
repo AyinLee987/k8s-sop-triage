@@ -70,7 +70,9 @@ class DriftObserver(decision_observer.DecisionObserver):
     def next_verified_input(self, history, *, compacted, max_added_bytes):
         """Optional one-call copy for this batch only. Never persist it or pass it to choose.
 
-        Only use with host-verified model headroom. None keeps the original input.
+        Supply the actual appended history, not a reconstructed dump with nulls
+        reinserted. Only use with host-verified model headroom. None keeps the
+        original input and does not certify that the batch was error-free.
         No tool authorization, replacement or additional model call is implied.
         """
         # This private flag can only suppress work. Never use the mutable

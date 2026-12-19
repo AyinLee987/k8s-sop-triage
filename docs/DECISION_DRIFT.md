@@ -1426,6 +1426,8 @@ Python 里可从完整报告调用 `decision_drift.first_verified(report)`，或
 - 需要定位一场调查最早的可核实问题时，每次 `choose` 完成后看 `observer.first_verified`。到第 14 轮选择完成后，这个属性才包含 #24。
 - 希望在模型作选择前提醒时，等上一整批回包到齐后调用 `observer.next_verified_input`。只对刚完成的请求发提示。以后发生了另一处问题，也会给出新位置。不会在以后的回合反复提示 #24。
 
+接入时传入 [Holmes 实际追加](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1485-L1489)后的原始历史。它调用 `model_dump(exclude_defaults=True, exclude_unset=True, exclude_none=True)`。例如工具请求原本没有 `content`，手工重建时补成 `"content": null`，离线还能定位，现场观察器却会因与已检查的选择不一致而放弃提示。返回 `None` 只表示沿用原输入。不要清洗历史来绕过检查。参见[接入测试](../tests/test_drift_verified_prompt.py)。
+
 ~~~python
 # 仅用于有足够上下文余量、启用了本地观察器的单次调用
 candidate = observer.next_verified_input(
