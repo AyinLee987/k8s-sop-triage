@@ -154,10 +154,15 @@ def compare(server, apis, stamp, phase):
     return report
 
 
-def run(server, root):
+def _modes(root):
     apis = {k: source.pinned._load(root) for k in ("upstream", "fixed_ms")}
     source.pinned.install(apis["fixed_ms"].filter_logs.__globals__)
     source.pinned.check_loaded(apis["fixed_ms"])
+    return apis
+
+
+def run(server, root):
+    apis = _modes(root)
     end = (time.time_ns() // NS - 15) * NS
     return {
         "loki": VERSION,

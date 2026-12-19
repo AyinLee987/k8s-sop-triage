@@ -97,3 +97,18 @@ python -m monitoring.logql.pod_slow --query unassigned_total
 在同一时刻打印并查询 `--scope cart` 的 `total`、`three` 和 `three_slow`，分别看全部加购、可取的三位整数毫秒行和其中达到 180 毫秒的行。在一笔一行、同一时段和同一留存输入、筛选一致的前提下，`three` 不超过行数上限才可能完整展示。要靠这批记录举证慢请求占全部加购的比例严格超过 5%，还需 `20 × three_slow > total`。不能用 `three` 当分母。即使 `slow` 够多，仍可能有部分记录耗时超过三位数。
 
 [第 992 阶段的对照](DECISION_DRIFT.md#第-992-阶段--每个副本慢请求数相同哪一页还能举证)让两个副本都跨过慢请求阈值，用上述查询区分只有哪一页能举证。若无法确认两套来源一致，只作排查线索，不据此承诺补取结果。
+
+### 两边取到的是同一批请求吗
+
+即使 `total`、`slow`、`three`、`three_slow` 都一样，比较来源之前仍要核对窗口。以下命令只打印两个 [Loki 范围查询](https://grafana.com/docs/loki/latest/reference/loki-http-api/#query-logs-within-a-range-of-time)的参数。每条最多返回一条固定标记。将 Pod、实际执行模式和时间换成要检查的值。原始请求中的时刻不足以推断执行模式。
+
+~~~powershell
+python -m monitoring.logql.pod_edges --scope cart --mode upstream --pod frontend-q6k --start 2026-12-19T12:00:00.500Z --end 2026-12-19T12:12:00.500Z
+~~~
+
+1. [生成器](../monitoring/logql/pod_edges.py)接受 2024 至 2037 年、整毫秒对齐的绝对 UTC 时间，结尾为 Z。用 `cart` 查 12 分钟加购，用 `alert` 查 2 分钟前端。执行模式可选固定版 `upstream` 或实际启用的 `fixed-ms-v1`。限项目支持的单个 frontend Pod 名。
+2. 与前面的即时查询对照时，评估时刻用 `metric_at_ns`。在已有授权的只读 Loki 客户端中分别以 `probes` 的两份 `params` 做 GET 请求，使用返回的 `path`。保留十进制纳秒字符串，用 URL 参数编码，避免界面或浮点数将它们舍入到相同时刻。
+3. `edge` 表示时段哪一侧，`only` 表示仅按时间规则该段只会归入工具或指标。对相同来源、相同过滤范围的记录，如果查询返回 `edge` 标记，这个边界有必要逐笔复核。这里沿用有效完成行的分母，快行也可能改变结论。命中不等于现场工具必然拿到这条记录。不能按命中次数修正分子或分母。
+4. [固定格式和标签保留](https://grafana.com/docs/loki/latest/query/log_queries/)只需留下 Pod、时间和存在性标记。不要转发原始 API 响应。两条请求都须成功且没有警告。任一失败、精度不足、查询未结束的时间窗、实际来源或执行模式未知时保留未知。均未命中也只能说明本次 Loki 边界未见匹配行。时钟漂移、日志缺失、同名重建、工具截断和不同过滤式仍可能改变取证结果。
+
+[本机对照](DECISION_DRIFT.md#第-994-阶段--只查两个时间边界能找到哪些差异)包括右侧只有 1 纳秒和跨午夜的情况。没有给实时 Agent 自动增加查询。
