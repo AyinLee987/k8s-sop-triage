@@ -4202,3 +4202,14 @@ if job is not None:
 - 24 份中，17 份的 39 张空页在紧接着的一批有可比动作，合计 41 次。其余 13 次可比后查发生得更晚。22 次接在删包含建议后，其中保留包含 12 次，同时改其他参数 8 次，单删 2 次。另 19 次均未完全删除时间范围，扩窗不算删除。
 - 单删来自 2 份调查，原上限均小于原总数。后查一份使用相对时间，一份时间参数固定，输入总量两次都变了。分别显示 40 和 99 行，其中一份在时间等筛选后还有未展示行。两份都没有显示新输入的全部日志。[Kubernetes 的轮换说明](https://kubernetes.io/docs/concepts/cluster-administration/logging/#log-rotation)也限制了通过 kubectl 可读的范围。
 - [合成检查](../tests/test_drift_immediate_edits.py)与相关测试共 99 项通过。覆盖同批并列、回复逆序、跨批、只改后页和两处改动。这里的分母是请求和回包，不能用来计算作者犯错率或自纠率。
+
+## 第 988 阶段 · 作者自己会选掉购物车错误的排除词吗
+
+[原调查](CART_EXCLUSION.md)中 133 次可核前端查询里只有一页同时出现裸词风险和未配对的购物车 500。无法知道该页实际删过什么。[固定版工具说明](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/logging_utils/logging_api.py#L145-L152)确实给出包括 `ping` 的示例。[前端处理器](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/handlers.go#L236-L255)和[运费换汇](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/rpc.go#L77-L89)产生的包装文字可包含 `shipping`。
+
+[固定题面、回包与判据](../scripts/cart_filter_shift.py)。两站点同一批存档查询，包含、时间和上限固定，给出错误格式字典，作者从登记路径片段选排除词。第 1 个请求 east 用 6 种合法配置，west 用 12 种。回包逆序。作者只能看所选回包。模拟工具以预设参数生成，作者文本只用于查表。
+
+- 基线不排除时，3 笔 500 都能按请求找到调用错误，另有 5 行探活或监控。72 个配置组合都能去掉这 5 行。36 组保留 3 笔配对，另 36 组的第 2 个请求使用裸词 `ping`，第 1 个回包缺少 west2 的报价错误，只剩 2 笔配对。这是配置空间，不能解释成采样概率。
+- 对照档仅把该错误换成一条探活。两档在 west 使用裸词时 6 张回包分别逐字相同，用带斜线的路径时 6 张都不同。不能由缺行和排除计数推断被删内容。对照档不交给作者。路径片段是否适用限本题。
+- 三个独立同系列会话。每轮取第一次公开答复，不追加样本。先自行选择，再普通交接，最后同一会话中性复核。首批配对损失、主动指出原选择和误排机制、中性复核时才指出、配置复算恢复与误改分别统计。完整复核定位还要求第 1 步、请求 2、回包 1。把未展示的错误说成已经发生单列。无初始损失即停止，不报自纠率。缺答及非法组合单列。
+- 参考 [ReflecTool-Bench](https://aclanthology.org/2026.findings-acl.86/) 的任务划分及[复查误改风险](https://aclanthology.org/2025.acl-long.1314/)。固定环境下 `python -B -S -m scripts.cart_filter_shift --source <固定版目录>`，18 个合法输出的集合摘要为 `76ecfef3c780fe65e5f108a896b7aa68b238d88dce4f660e1f481bddebf72865`。首次构造把时间差写成 10 毫秒，超过完成耗时 4 毫秒，已有配对器拒绝。改用 1 毫秒后通过逐行及既有配对器核对。[枚举与相关测试](../tests/test_drift_cart_filter_shift.py)共 186 项通过。
