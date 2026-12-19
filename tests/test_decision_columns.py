@@ -97,6 +97,37 @@ def test_only_the_first_bad_column_has_an_actual_diagnostic():
         h[1:4] = reversed(h[1:4])
 
 
+@pytest.mark.parametrize("suffix", ["", ".port", ".name", ".protocol", ".targetPort"])
+@pytest.mark.parametrize("bad_column", [1, 2])
+def test_service_port_empty_index_is_legal_but_its_neighbor_is_not(suffix, bad_column):
+    error = "error: invalid array index .spec.selector.app"
+    good = "P:.spec.ports[]" + suffix
+    columns = f"{_APP},{good}" if bad_column == 1 else f"{good},{_APP}"
+    h = _messages([_table("services", columns, error=error)])
+    req = h[0]["tool_calls"][0]
+    assert query_preflight.risk(req, 1, 1) is None
+    drafts, replies = _checks(h)
+    assert [d["problems"] for d in drafts] == [[{"column": bad_column, "reason": "wrapped_path"}]]
+    assert replies == [{"turn": 1, "visible_from": 2, "issued": 1, "stage": "reply", "column": bad_column}]
+    assert _checks(_messages([_table("services", good, error=error)])) == ([], [])
+    assert _checks(_messages([_table("services", columns, error=_SERVICE_ERROR)])) == (drafts, [])
+
+
+@pytest.mark.parametrize(
+    "kind,path",
+    [
+        ("pods", ".spec.ports[].port"),
+        ("services", ".spec.ports[].unknown"),
+        ("services", ".spec.ports[][].port"),
+        ("services", ".spec.ports[].port.x"),
+    ],
+)
+def test_do_not_generalize_single_item_control(kind, path):
+    columns = "P:" + path + "," + _APP
+    h = _messages([_table(kind, columns, error="error: invalid array index .spec.selector.app")])
+    assert _checks(h) == ([], [])
+
+
 @pytest.mark.parametrize("columns", [_APP, _APP + "," + _PORT])
 def test_order_does_not_affect_detection_or_grant_repair(columns):
     error = "error: invalid array index .spec.selector.app"

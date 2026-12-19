@@ -22,7 +22,12 @@ _QUOTED = re.compile(r'(?:\.[A-Za-z_][A-Za-z0-9_-]*)+\["[A-Za-z0-9_./-]+"\]')
 _OPTIONAL = dict.fromkeys(("namespace", "label_selector", "field_selector", "filter_pattern"))
 
 
-def _projection(text):
+# kubectl v1.36.1 prints only item zero here. These paths can coexist
+# with a parse failure elsewhere. Never rewrite them as wildcards.
+_PORT_FIRST = {".spec.ports[]" + tail for tail in ("", ".name", ".port", ".protocol", ".targetPort")}
+
+
+def _projection(text, *, kind=None):
     if not isinstance(text, str) or len(text) > 4096:
         return None
     seen, problems = set(), []
@@ -34,7 +39,7 @@ def _projection(text):
         if not sep or alias in seen or not _ALIAS.fullmatch(alias):
             return None
         seen.add(alias)
-        if _ORDINARY.fullmatch(path):
+        if _ORDINARY.fullmatch(path) or (kind == "services" and path in _PORT_FIRST):
             continue
         if _WRAPPED.fullmatch(path):
             reason = "wrapped_path"
@@ -57,7 +62,7 @@ def table_args(req):
 
 
 def _draft(req):
-    if (sent := table_args(req)) and (problems := _projection(sent["columns"])):
+    if (sent := table_args(req)) and (problems := _projection(sent["columns"], kind=sent["kind"])):
         return sent, problems
     return None
 

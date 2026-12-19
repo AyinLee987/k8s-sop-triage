@@ -1902,3 +1902,9 @@ Get-Content -Raw -Encoding utf8 examples/drift-service-selector.json | python -B
 | 通配符 `[*]` | metrics,grpc 9090,50051 | metrics,grpc 9090,50052 |
 
 前一种回包连空白都完全相同。查具名端口时应一起核对名字和数值，也可直接读完整端口列表。这是本机 kubectl v1.36.1 的固定实验。24 份学习记录中有 67 个表格请求，66 个能按表格参数规则读取，只有一列出现空下标且还包了一层中括号，属于直接报错。没有据此新增历史错步或在线提醒。
+
+## 第 849 阶段 · 第 1 列只能读一项，第 2 列却根本读不了
+
+`PORT:.spec.ports[].port,APP:[.spec.selector.app]` 中，第一列是合法的单项取值，第二列才是确定会引发解析错误的位置。原先检查器遇到第一列就放弃整张表，即使错误列放到前面也会漏报。
+
+在同一份双端口模拟数据上，分别用空下标读取整个端口项、name、port、targetPort 和 protocol，再交换两列的位置。运行 `python -B -S experiments/tableprinter/service_tail.py`，固定版 kubectl 的 10 次报错都指向选择器路径。[草稿检查](../triage/decision_columns.py)修复前命中 0/10，修复后 10/10，回执单独核对。不增加自动修复，不替作者把空下标换成星号。[错回执和其他路径对照](../tests/test_decision_columns.py)保留拒绝条件。24 份历史摘要不变。

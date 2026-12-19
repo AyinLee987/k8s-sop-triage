@@ -47,7 +47,23 @@ def _run(server, invoke):
         or changed != baseline.replace("50051", "50052")
     ):
         raise RuntimeError("second-port contrast failed")
+    # A legal single-item lookup cannot hide a malformed second projection.
+    matched = 0
+    for suffix in ("", ".port", ".name", ".protocol", ".targetPort"):
+        good, bad = "P:.spec.ports[]" + suffix, "A:[.spec.selector.app]"
+        for columns in (good + "," + bad, bad + "," + good):
+            server.reads = []
+            result = invoke("get", "services", "-n", "boutique", "-o", "custom-columns=" + columns)
+            if (
+                server.errors
+                or server.reads != [1]
+                or result.returncode != 1
+                or result.stderr.strip() != "error: invalid array index .spec.selector.app"
+            ):
+                raise RuntimeError("unexpected mixed-column response")
+            matched += 1
     return {
+        "mixed_diagnostics": matched,
         "single": only,
         "empty_before_and_after": before,
         "wildcard_before": baseline,
