@@ -1034,20 +1034,32 @@ def _render_verified(compact, report):
     ]
     if "through_turn" in report:
         lines.append(f"只看至第 {report['through_turn']} 轮的草稿，不含这次请求的回包。")
-    if sources := [item for row in compact["records"] for item in row.get("followups", ())]:
+    records = compact["records"]
+    shared = [{} for _ in records]
+    if sources := [item for row in records for item in row.get("followups", ())]:
         from scripts import drift_first_followup
 
         covered = sum(map(drift_first_followup.has_followup, sources))
+        usage = [drift_first_followup.followup_usage(row.get("followups", ())) for row in records]
+        requests = sum(item[0] for item in usage)
+        replies = sum(item[1] for item in usage)
+        shared = [item[2] for item in usage]
         lines.append(
             f"各调查最早出问题的 {len(sources)} 次工具调用中，{covered} 次能核对后续请求变化或回包。"
-            "同一动作只算一次，不能据此推断作者已主动纠正。"
+            f"去重后，关联的后续请求共 {requests} 次，其中 {replies} 次有可核对的回包证据。"
+            "不能据此推断作者已主动纠正。"
         )
-    for brief, record in zip(compact["records"], report["records"], strict=True):
+    for brief, record, common in zip(records, report["records"], shared, strict=True):
         lines.extend(["", "## " + (brief["run"] or "当前调查"), ""])
         if not brief["first_verified"]:
             lines.append("截至当前，没有足够证据定位。")
             continue
         arrivals = {e["issued"]: e["visible_from"] for e in record["errors"]}
+        for number, origins in common.items():
+            text = f"后续 #{number} 同时关联 {_calls(origins)}，只计一次。"
+            if "archive_by_issued" in record:
+                text = drift_positions.label(text, record["archive_by_issued"])
+            lines.append(text)
         later = {r["issued"]: r for r in brief.get("followups", ())}
         for item in brief["first_verified"]:
             if item["verified_by"] == "draft":

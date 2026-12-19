@@ -66,7 +66,10 @@ def test_tied_sources_archive_slots_and_stale_future_pages(monkeypatch):
     for source in (a, b):
         [item] = source["metadata_pages"]
         assert item["issued"] == 3 and item["archive"] == 2 and item["prior_issued"] == source["issued"]
-    assert cli._render_verified(view, report).count("#3（归档 #2）") == 2
+    text = cli._render_verified(view, report)
+    assert text.count("#3（归档 #2） 的 jq 回包") == 2
+    assert text.count("后续 #3（归档 #2） 同时关联 #1（归档 #3）、#2（归档 #1）") == 1
+    assert "后续请求共 1 次，其中 1 次" in text
     record["metadata_pages"][0]["visible_from"] = 4
     with pytest.raises(ValueError):
         cli._check_steps(h, record, followup=True)

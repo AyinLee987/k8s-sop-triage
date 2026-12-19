@@ -41,6 +41,26 @@ def has_followup(source):
     )
 
 
+def followup_usage(sources):
+    """Deduplicate only within one investigation, across both evidence and request changes."""
+    by_call = {}
+    receipts = set()
+    for source in sources:
+        requests = {r["issued"] for r in source.get("changes", ())}
+        pages = set(source.get("single_page", {}).get("issued", ()))
+        for key in _READERS:
+            pages.update(p["issued"] for p in source.get(key, ()))
+        for q in source.get("filter_check", {}).get("later", ()):
+            requests.add(q["issued"])
+            if "page" in q:
+                pages.add(q["issued"])
+        receipts.update(pages)
+        for number in requests | pages:
+            by_call.setdefault(number, set()).add(source["issued"])
+    shared = {n: sorted(ids) for n, ids in sorted(by_call.items()) if len(ids) > 1}
+    return len(by_call), len(receipts), shared
+
+
 def _position(record, row):
     if "archive_by_issued" not in record:
         return row
