@@ -2121,3 +2121,20 @@ FL02-r3 的首次可核实问题从第 16 轮 #28 提前到**第 3 轮 #5 第 6 
 - 同版 IBM ITBench 3 份开发数据里，发出前能标出 7 次后查，随后 7 次都再次因空参数被拒。按第二次提示 2 次，覆盖两段。按第五次仅覆盖其中一段。命令 `python -B -I -S scripts/itbench_repetition.py --fetch pilot`，沿用上一节来源与许可。
 
 **本地不启动这条规则。** 按 `scripts.redecision.histories()` 取 24 份固定学习记录，按调用 ID 校验消息，直接核对 898 个原始函数参数。891 个为非空对象，7 个语法不合法但有内容，空字符串、纯空白和合法空对象均为 0。7 个中 6 个在期待值时报错，1 个在期待分隔符时报错。全部 7 个落在 810 个日志、表格、jq 请求中。[固定版 Holmes](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L972-L992)会把解析失败的参数留为空对象再查重，无法从结果里的空对象反推原串。已有[原参数复核](QUERY_ARGUMENTS.md)继续保留。
+
+## 第 868 阶段 · 等五次才提醒，会错过 55 段中的 35 段
+
+[程序冻结](https://github.com/AyinLee987/k8s-sop-triage/commit/c69790ebcc6d92d888bb12c58b8cfd810b9c9ba2)后，开发组逐项复现。对 [IBM Research 的 ITBench Team 公开 SRE 会话](https://huggingface.co/datasets/ibm-research/ITBench-Trajectories/tree/c3093ee33b4f16a8eed97ade1266d0d7e88b2dec)另 102 份做非商业离线分析，遵循 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)。`python -B -I -S scripts/itbench_repetition.py --fetch all` 只输出计数。
+
+**从之前的拒收回包和本次完整草稿能识别 187 次重复空参数。** 逐次与事后回包对照，187 次都再次遭拒，未出现带整数退出码的反例或未知回包。事后预期的 187 次也都在回包前标出。这检验了同一批数据上是否需要偷看后续事件，前后复用相同的拒收判定，不能当作独立标注的准确率。
+
+| 同一段至少连续两次空参数被拒，计入第一次 | 段数 |
+|---|---:|
+| 共 2 次 | 15 |
+| 共 3 次 | 9 |
+| 共 4 次 | 11 |
+| 共 5 次及以上 | 20 |
+
+- 每段只提醒一次，第二次就提醒会触发 55 次，涉及 48 份会话。第五次才提醒会触发 20 次，涉及 19 份会话。两者相差 35 段，另 20 段能提前三次调用。按段提示比逐次提示少 132 条，没有实际阻止任何请求。
+- 55 段结束后，31 段的下一次 Shell 有退出码，18 次为零、13 次非零。另 17 段到达边界，7 段没有下一条。直接终止排障有可能挡住后续有效操作。
+- 能提示“上一次空参数被拒，这次参数仍空”，不能断言两次原想执行同一命令。当前结果支持保留先前回包坐标、合并连续提醒。不从空串生成替代命令，不停掉排障，不改 Holmes 默认行为。
