@@ -86,7 +86,8 @@ def test_late_tie_is_added_to_the_original_batch_in_issue_order(tmp_path):
         assert compact["verified_actions"] == len(expected)
         assert compact["located"] == 1 and compact["records"][0]["first_verified"] == expected
         text = _demo(tmp_path, *args, data=data)
-        assert ("第 2 轮收到回包后确认" in text) == (t == 2)
+        assert ("第 1 轮发出 #1，第 2 轮选择前已能从回包核实。" in text) == (t == 2)
+        assert "第 2 轮收到回包" not in text
         assert ("#1" in text) == (t == 2)
         assert "#2" in text and "第 2 列的标签键" in text
         assert not any(token in text for token in ("Cannot index", "edge-a", "service-name"))

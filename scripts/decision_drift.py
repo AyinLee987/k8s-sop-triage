@@ -957,7 +957,8 @@ def _render_verified(compact, report):
                 text = _describe(item, arrivals) + "本轮草稿即可核实。"
             else:
                 where = (
-                    f"第 {item['turn']} 轮 #{item['issued']}，第 {item['verified_from']} 轮收到回包后确认。"
+                    f"第 {item['turn']} 轮发出 #{item['issued']}，"
+                    f"第 {item['verified_from']} 轮选择前已能从回包核实。"
                 )
                 issue = (
                     "对地址字符串读取了 .ip，应直接取地址。"
