@@ -5,9 +5,8 @@ from copy import deepcopy
 
 import pytest
 from test_drift_metadata_followup import _DIRECT as LABEL
-from test_drift_metadata_followup import _ENTRY, _first
+from test_drift_metadata_followup import _ENTRY, _first, query
 from test_drift_metadata_rows import _OLD, _ONE, _ROW, _START, _origin, _page, _pick
-from test_endpoint_query import query
 from test_tool_localization_query import _raw
 
 from scripts import drift_followup as replay

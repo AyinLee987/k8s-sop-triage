@@ -7,9 +7,8 @@ from pathlib import Path
 import pytest
 from test_drift_first_followup import _read
 from test_drift_metadata_followup import _DIRECT as LABEL
-from test_drift_metadata_followup import _first
+from test_drift_metadata_followup import _first, query
 from test_drift_metadata_rows import _ROW, _origin, _page
-from test_endpoint_query import query
 from test_tool_localization_query import _raw
 
 from scripts import decision_drift as cli

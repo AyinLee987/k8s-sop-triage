@@ -78,7 +78,7 @@ def trace(messages, checks):
 
 def describe(page):
     counts = page["projection"]
-    field = "发布版本" if page["resource"] == "replicasets" else "切片服务标签"
+    field = "非空的发布版本注解" if page["resource"] == "replicasets" else "切片服务标签"
     names = "带对象名" if counts["named"] else "不带对象名"
     text = (
         f"第 {page['visible_from']} 轮看到 #{page['issued']} 的 jq 回包，"

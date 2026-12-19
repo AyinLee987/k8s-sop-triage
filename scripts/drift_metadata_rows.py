@@ -88,16 +88,8 @@ def _selection(expr, names):
     require(set(paths.values()) <= {_NAME, _CREATED, _MAP, _MAP + "[@]"} | _EXTRAS | _COUNTS)
     if head == ".items[]|":
         return paths, "all", None
-    literals = [json.loads(m[0]) for m in endpoint_query._LITERAL.finditer(expr)]
-    terms = literals[: head.count("@")]
-    if head == ".items[]|select(.metadata.name|test(@))|":
-        branches = endpoint_scope._branches(terms[0])
-        require(all(endpoint_scope._matches(branches, name) for name in names))
-        return paths, "pattern", None
-    require(terms and head == ".items[]|select(" + "or".join([".metadata.name==@"] * len(terms)) + ")|")
-    targets = {endpoint_scope._name(term) for term in terms}
-    require(names <= targets)
-    return paths, "names", targets
+    selection, targets = drift_metadata_followup._selection(expr, names)
+    return paths, selection, targets
 
 
 def _revisions(peer):

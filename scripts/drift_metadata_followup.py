@@ -11,6 +11,7 @@ from triage import (
     decision_columns,
     decision_metadata,
     endpoint_query,
+    endpoint_scope,
     query_preflight,
     query_review,
     tool_coach,
@@ -63,6 +64,21 @@ def _projection(expr, kind):
     return value, fields[value] == base, names[0] if names else None, selected, set(fields)
 
 
+def _selection(expr, names):
+    """After _projection has checked the grammar, compare names without running jq or a supplied regex."""
+    head = endpoint_query._compact(expr).partition("{")[0]
+    literals = [json.loads(m[0]) for m in endpoint_query._LITERAL.finditer(expr)]
+    terms = literals[: head.count("@")]
+    if head == ".items[]|select(.metadata.name|test(@))|":
+        branches = endpoint_scope._branches(terms[0])
+        require(all(endpoint_scope._matches(branches, name) for name in names))
+        return "pattern", None
+    require(terms and head == ".items[]|select(" + "or".join([".metadata.name==@"] * len(terms)) + ")|")
+    targets = {endpoint_scope._name(term) for term in terms}
+    require(names <= targets)
+    return "names", targets
+
+
 def _values(read):
     """Count visible strings, not the correctness of a service association or the provenance of an object."""
     kind = read.args["kind"]
@@ -72,20 +88,35 @@ def _values(read):
     alias, whole, name, selected, keys = shape
     state, body = turn_replay.visible_body(read.args, read.reply, read.name)
     data = query_review._object(body) if state == "verified" else None
-    if query_review._classify("jq", read.args, data) != "nonempty" or data["scope"]["api_version"] != version:
+    # The request must match its own echo before considering a null selector in scope.
+    params = query_review.service_scope_params(read.args, data)
+    if query_review._classify("jq", params, data) != "nonempty" or data["scope"]["api_version"] != version:
         return None
     rows = data["results"]
+    if not selected and len(rows) != data["total_items_processed"]:
+        return None
     if not all(type(row) is dict and row.keys() == keys for row in rows):
         return None
     if name:
-        names = [row[name] for row in rows]
-        if not all(isinstance(n, str) and n.strip() for n in names) or len(names) != len(set(names)):
+        try:
+            names = {endpoint_scope._name(row[name]) for row in rows}
+            if len(names) != len(rows):
+                return None
+            if params.get("namespace") and params.get("field_selector"):
+                required, excluded = endpoint_scope._fields(params, data["total_items_processed"])
+                if names & excluded or (required and names != required):
+                    return None
+            if selected:
+                _selection(read.args["jq_expr"], names)
+        except (ValueError, RecursionError):
             return None
     values = []
     for row in rows:
         val = row[alias]
         if whole:
-            if val is not None and not isinstance(val, dict):
+            if val is not None and (
+                not isinstance(val, dict) or not all(type(v) is str for v in val.values())
+            ):
                 return None
             val = (val or {}).get(key)
         if val is not None and not isinstance(val, str):

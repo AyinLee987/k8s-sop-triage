@@ -6,7 +6,7 @@ import json
 from copy import deepcopy
 
 import pytest
-from test_endpoint_query import query
+from test_endpoint_query import query as _query
 from test_table_columns import _LABEL, _LABEL_ERROR, _NAME, _table
 from test_tool_localization_query import _raw
 
@@ -15,6 +15,16 @@ from scripts import drift_metadata_followup as replay
 _KEY = "kubernetes.io/service-name"
 _DIRECT = '.items[] | {name: .metadata.name, value: .metadata.labels["kubernetes.io/service-name"]}'
 _ENTRY = {"name": "private-slice", "value": "private-web"}
+
+
+def query(expr, rows, **kwargs):
+    """These fixtures project one output row per input unless explicitly testing a conflict."""
+    page = _query(expr, rows, **kwargs)
+    result = page["result"]
+    data = json.loads(result["data"])
+    data["total_items_processed"] = len(rows)
+    result["data"] = json.dumps(data)
+    return page
 
 
 def _first(**kwargs):
@@ -42,7 +52,7 @@ def test_separate_earlier_parallel_and_later_with_reversed_archive():
 
 
 def test_entire_map_requires_the_exact_key_and_counts_missing_separately():
-    expr = '.items[] | select(.metadata.name | test("unused")) | {n:.metadata.name,svc:.metadata.labels}'
+    expr = '.items[] | select(.metadata.name | test("^private-")) | {n:.metadata.name,svc:.metadata.labels}'
     rows = [{"n": "private-a", "svc": {_KEY: "web"}}, {"n": "private-b", "svc": {"other": "not-target"}}]
     issue = _table("endpointslices", _LABEL, error=_LABEL_ERROR, pattern="private-filter")
     row = _audit([issue], [query(expr, rows)])
