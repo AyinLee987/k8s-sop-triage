@@ -8,6 +8,7 @@ from collections import Counter
 from scripts import (
     drift_followup,
     drift_metadata_followup,
+    drift_metadata_projection,
     drift_prefix_metadata,
     redecision,
 )
@@ -44,11 +45,15 @@ def _first(messages, source, receipts):
         item["changed_selectors"] = changes
         if tool == "table":
             item["table_filter"] = bool(args.get("filter_pattern"))
+        else:
+            item["projection"] = drift_metadata_projection.projection(args)
         # Pick the first batch by issue time. Do not skip a missing or malformed reply.
         if arrival := receipts.get(issued):
             read = drift_followup._read(*arrival)
             state = read.state if read and not read.problem else "unverified"
             item.update(visible_from=arrival[0]["visible_from"], state=state)
+            if tool == "jq" and state == "nonempty" and (facts := drift_metadata_followup._values(read)):
+                item["values"] = facts
         peers.append(item)
     return peers
 
@@ -119,6 +124,11 @@ def counts(rows):
         )
         for p in peers:
             total["requests_" + p["state"]] += 1
+            if "projection" in p:
+                target = p["projection"]["target"]
+                total["requests_" + target] += 1
+                if target == "not_projected" and not p["changed_selectors"]:
+                    total["requests_same_selectors_not_projected"] += 1
     return total
 
 

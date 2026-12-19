@@ -56,7 +56,15 @@ def test_no_visible_result_at_issue_time_and_no_replacement_by_a_later_success()
     [sent] = draft["peers"]
     assert sent["issued"] == 2 and "state" not in sent and "visible_from" not in sent
     [received] = _trace(cli._through(h, 3))
-    assert received["peers"] == [{**sent, "state": "nonempty", "visible_from": 3}]
+    assert sent["projection"] == {"target": "key", "selected": False} and "values" not in sent
+    assert received["peers"] == [
+        {
+            **sent,
+            "state": "nonempty",
+            "visible_from": 3,
+            "values": {"mode": "key", "named": True, "selected": False, "rows": 1, "nonblank": 0},
+        }
+    ]
     assert _trace(h) == [received]
     row = _audit(raw)
     assert row["first_values"] == [3]

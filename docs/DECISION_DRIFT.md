@@ -2880,3 +2880,13 @@ python -B -m scripts.inventory_self_check --source <pinned-source> --jq <jq-linu
 7 次首次查询均为 jq，没有并列。6 次返回非空数据，其中 1 次改了选择器。另 1 次收到诊断信息，#29 到 #30 才出现目标值。非空数据仍需检查输出字段。与原有 3/8 取值口径相符，未改首错或打分。
 
 [定向测试](../tests/test_drift_metadata_first.py)连同原有元数据回归共 87 项通过。覆盖发出时无结果、并发反序、已有成功、跨区、改范围、回显冲突和归档被篡改。未调用模型、集群或历史查询。
+
+## 第 915 阶段 · 查到了数据却没有输出发布序号
+
+第 914 阶段有 6 个首次同类 jq 请求返回非空数据。2 个能核实原字段，另 **4 个都没有输出 ReplicaSet 自己的发布序号注解**。后四个中有 3 个保留标签和字段选择器、另按对象名筛选，1 个改了标签选择器。它们可能是在调查别的问题。不能把这 4 个请求直接判为第二次犯错。
+
+- [静态检查](../scripts/drift_metadata_projection.py)识别读取原键、读取整个注解或标签映射，以及能确认仅输出其他路径的受限投影。只看值来自哪里。把创建时间取名为 revision 也不能拿到发布序号。容器镜像、环境字段和 Pod 模板 spec 都无法直接给出 ReplicaSet 顶层的发布序号。
+- 不认识的表达式保留未知。整份 metadata 可能含有对应键，未经检查不能断言没查。未执行原表达式、命令或名称匹配模式。发出时只记投影，回包可见后才记录其状态和核实到的行数及非空数。
+- [kubectl 识别部署的 ReplicaSet](https://github.com/kubernetes/kubectl/blob/v0.36.1/pkg/util/deployment/deployment.go#L129-L155)还要核对控制者。[EndpointSlice 的服务标签和所有权](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/#ownership)也不能互相替代。即便[字段选择器](https://kubernetes.io/docs/concepts/overview/working-with-objects/field-selectors/)相同，原表还可能有[整行筛选](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L243-L291)。查询差异和对象身份分别核实。
+
+沿用第 914 阶段的审计命令。包含[新增反例](../tests/test_drift_metadata_projection.py)的 136 项定向测试通过。四种观察来自开发所用学习集，补全的是对首错后证据的解释。没有新增历史首错，也未测量模型自行纠正的概率。
