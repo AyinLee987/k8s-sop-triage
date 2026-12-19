@@ -158,10 +158,8 @@ def preview_revision_query(history, *, compacted, issued):
         _, indexes = dispatch_review._inventory(history)
         calls = {indexes[c["id"]]: c for c in history[-1]["tool_calls"]}
         _require(issued in calls)
-        for item in decision_drift.verified_actions(step):
-            if item["issued"] == issued and item["turn"] == step["turn"] and item["kind"] == "metadata_path":
-                return revision_projection._plan(history, item, calls[issued])
-        return revision_projection.Proposal("unchanged")
+        proposals = revision_projection._parallel(history, step, indexes)
+        return proposals.get(issued, revision_projection.Proposal("unchanged"))
     except dispatch_review._INVALID:
         return revision_projection.Proposal("invalid")
 
@@ -189,6 +187,7 @@ def _inspect(history):
     regular = dispatch_draft.prepare(history, static_checks=True)
     locations = _preview_positions(history[-1], regular)
     previews = [issued[batch[p - 1]["id"]] for p in locations]
+    proposals = revision_projection._parallel(history, step, issued)
     actions = []
     for item in decision_drift.verified_actions(step):
         if item["turn"] != turn:
@@ -205,7 +204,10 @@ def _inspect(history):
             elif item["kind"] == "invalid_column_path" and _service(history, step, row):
                 check = "confirm_all_ports"
             elif item["kind"] == "metadata_path":
-                check = revision_projection._plan(history, item, batch[positions[number] - 1]).state
+                proposal = proposals[number]
+                check = proposal.state
+                if proposal.same_as_issued is not None:
+                    row["same_as_issued"] = proposal.same_as_issued
         except dispatch_review._INVALID:
             check = "held"
         actions.append({**row, "check": check})

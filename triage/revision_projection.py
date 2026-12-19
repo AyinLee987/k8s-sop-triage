@@ -28,8 +28,11 @@ class Proposal:
     column: int | None = None
     width: int = 0
     params: dict | None = field(default=None, repr=False)
+    same_as_issued: int | None = None
 
     def summary(self):
+        if self.same_as_issued is not None:
+            return {"state": self.state, "same_as_issued": self.same_as_issued}
         if self.params is None:
             return {"state": self.state}
         return {"state": self.state, "tool": _TOOL, "revision_column": self.column, "columns": self.width}
@@ -82,3 +85,28 @@ def _plan(history, row, request):
     if not query_review._valid_query("jq", complete) or _duplicate(history, complete):
         return Proposal("review_projection")
     return Proposal("confirm_revision_query", paths.index(_REV) + 1, len(paths), params)
+
+
+def _parallel(history, step, issued):
+    """One proposed lookup per exact projection in this unsigned batch, in issue order."""
+    rows = {
+        row["issued"]: row
+        for row in decision_drift.verified_actions(step)
+        if row["turn"] == step["turn"] and row["kind"] == "metadata_path"
+    }
+    first = {}
+    proposals = {}
+    for call in history[-1]["tool_calls"]:
+        number = issued[call["id"]]
+        if number not in rows:
+            continue
+        prop = _plan(history, rows[number], call)
+        if prop.params is not None:
+            # Empty or omitted selectors are equivalent for these unfiltered projections.
+            key = tuple(sorted((k, v) for k, v in prop.params.items() if v not in (None, "")))
+            if key in first:
+                prop = Proposal("shared_revision_query", same_as_issued=first[key])
+            else:
+                first[key] = number
+        proposals[number] = prop
+    return proposals

@@ -122,6 +122,54 @@ def test_canned_queries_and_independent_oracle_keep_empty_and_missing_distinct(o
     assert all(len(v) == len(order) for v in expected)
 
 
+def _sibling(n, *paths, **options):
+    req = _table(*paths, **options)
+    req["id"] = f"sibling-{n}"
+    fn = req["function"]
+    fn["arguments"] = fn["arguments"].replace("private-col.", f"X{n}.")
+    return req
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_aliases_keep_all_locations_but_offer_just_one_new_query(reverse):
+    h = _prefix([_service()], [_service()])
+    calls = [_sibling(4), _sibling(2, label_selector=""), _sibling(9, field_selector=None)]
+    if reverse:
+        calls.reverse()
+    calls.insert(1, _request(12, "{}", name="other"))
+    h[-1] = _batch(*calls)
+    actions = drift_repair.inspect(h, compacted=False)["actions"]
+    assert [r["issued"] for r in actions] == [2, 4, 5]
+    assert _check(h, 2).params and actions[0]["check"] == "confirm_revision_query"
+    for i, n in enumerate((4, 5), 1):
+        p = _check(h, n)
+        assert p.params is None and p.summary() == {"state": "shared_revision_query", "same_as_issued": 2}
+        assert actions[i]["check"] == p.state and actions[i]["same_as_issued"] == 2
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        _sibling(3, namespace="other"),
+        _sibling(3, _REV, _NAME, _COUNT, _ALL),
+        _sibling(3, _NAME, _REV, _COUNT, _FIRST),
+        _sibling(3, _NAME, _REV),
+    ],
+)
+def test_different_projection_or_scope_stays_independent(other):
+    h = [_batch(_table(), other)]
+    assert _check(h, 1).params and _check(h, 2).params
+    assert _check(h, 1).params != _check(h, 2).params
+
+
+def test_a_filtered_request_is_not_covered_by_an_unfiltered_proposal():
+    h = [_batch(_table(filter_pattern="sidecar"), _sibling(2))]
+    assert _check(h, 1).state == "review_row_filter" and _check(h, 2).params
+    h[-1]["tool_calls"][1]["id"] = h[-1]["tool_calls"][0]["id"]
+    assert drift_repair.inspect(h, compacted=False) == {"state": "invalid"}
+    assert _check(h, 1).state == "invalid"
+
+
 def test_only_current_unsigned_drafts():
     h = [_batch(_table())]
     assert _check(h, True).state == "invalid"

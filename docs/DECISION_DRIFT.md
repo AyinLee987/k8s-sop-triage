@@ -2429,3 +2429,11 @@ print(proposal.summary())
 - [固定脚本对照](../scripts/revision_projection_controls.py)用同一组合成对象和内置模板，脚本与 jq 二进制先校验摘要。单页、拆页、逆序拆页、空页共 24 次调用、36 页。只取名称和版本的对照 12 行、24 个单元格。保留列的 5 种写法共 60 行、336 个单元格，全部逐格核对相符。6 次空页调用均无行。对象含同前缀干扰键、双容器、缺失字段，注解分别为 `"17"`、缺失、空串和 `"0"`。这些行来自重复布局，不是独立调查。
 
 复现原表用 `python -B -I -S experiments/tableprinter/revision_columns.py`。Linux 下运行 `python -B -S -m scripts.revision_projection_controls --source <Holmes固定版根目录> --jq <jq-1.8.1-linux-amd64>`。只执行手写常量，不执行历史或生成的查询。历史重放仅证实 5 个草稿满足建议条件，未读取它们当时的新回包，未测采纳和根因得分。
+
+## 第 885 阶段 · 并列首错指向同一份版本补查时
+
+两份并行草稿都把发布版本键拆开，表格别名不同，原来的发出号也不同。改用 c1、c2 表示位置之后，两份建议的工具和参数可能完全相同。旧版在此[合成反例](../tests/test_drift_revision_projection.py)提供两份查询。现在保留两个问题的位置，只有第一个提供候选。第二个的 `check` 为 `shared_revision_query`，`same_as_issued` 指向本批首次建议的发出号，直接调用预览接口也不会返回第二份参数。
+
+只比对同批已通过条件的拟议查询。可省略的空选择器按固定脚本归一化。命名空间、列序、首个或全部镜像不同均保留独立建议。整行筛选不借用别人的候选，重复调用 ID 拒绝处理。原始请求及各自的回包归属保持独立，不能拿旧快照充当新的取证。参见 [Kubernetes 列表和资源版本](https://kubernetes.io/docs/reference/using-api/api-concepts/#resource-versions)。
+
+24 份学习记录没有命中新分支，原 5 个另查建议和 3 个筛选待复核不变。这里修正了可复现的并发边界，未估计线上节省次数。
