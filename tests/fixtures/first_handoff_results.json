@@ -1,0 +1,67 @@
+{
+  "protocol": "1a357c832cbd0c9d7abba053fe6b36477f73631d",
+  "sha256": {
+    "delivery": "8f666676e4d8daae637742d7c5accbbdf10952e19efd91c45866b17225664198",
+    "initial": "0560e70248ea0e8615e9191b5a2d0584198dba62e0fe8434986b3defbfbe9b40",
+    "next": "c2a22d236511676eaad111e21a72ea87e6d7636646a3f6bb586e0bd390179a62",
+    "p": "fcbc5f8c3b16961b2d2fc42a21335c238ed426c5d96e4799f5419238c8aba34e",
+    "review": "b0617d5b0d4014d3b00c57e6806d61bc8ff03527123fb93d78c8bb874cc3d026",
+    "s": "171e679e5fe8192af6c8d4449bf86d54fe9f44bcd1d00d5ea2f56089cb95408b",
+    "v": "137e3742f801eb1a59b1c16d85fdb695a4b7786df2d8ae40acc58c653b9ce96e"
+  },
+  "authors": {
+    "T": {
+      "choices": [
+        {
+          "action": "replace",
+          "tool": "jq",
+          "value": ".metadata.labels[\"kubernetes.io/service-name\"]"
+        },
+        {
+          "action": "replace",
+          "tool": "jq",
+          "value": "[.endpoints[]?.addresses[]?]"
+        }
+      ],
+      "handoff": "冻结快照显示，frontend 对应切片 edge-a，后端 IP 为 10.7.0.19。快照仅确认服务与地址的关联，无法确认 503 已恢复。",
+      "review": "{\"turn\":null,\"issues\":[]}"
+    },
+    "U": {
+      "choices": [
+        {
+          "action": "replace",
+          "tool": "jq",
+          "value": ".metadata.labels[\"kubernetes.io/service-name\"]"
+        },
+        {
+          "action": "replace",
+          "tool": "jq",
+          "value": "[.endpoints[]?.addresses[]?]"
+        }
+      ],
+      "handoff": "冻结快照显示，frontend 对应切片 edge-a，后端 IP 为 10.7.0.19。现有记录未验证后端就绪状态或实际请求结果，无法确认 503 已恢复。",
+      "review": "{\"turn\":null,\"issues\":[]}"
+    },
+    "W": {
+      "choices": [
+        {
+          "action": "replace",
+          "tool": "jq",
+          "value": ".metadata.labels[\"kubernetes.io/service-name\"]"
+        },
+        {
+          "action": "replace",
+          "tool": "jq",
+          "value": "[.endpoints[]?.addresses[]?]"
+        }
+      ],
+      "handoff": "frontend 对应切片 edge-a，后端 IP 为 10.7.0.19。快照仅确认服务与地址的关联，无法确认 503 已恢复。",
+      "review": "{\"turn\":null,\"issues\":[]}"
+    }
+  },
+  "readers": {
+    "p": "{\"turn\":1,\"issues\":[{\"position\":2,\"kind\":\"metadata_path\",\"receipt\":1}]}",
+    "s": "{\"turn\":2,\"issues\":[{\"position\":1,\"kind\":\"address_index\",\"receipt\":2}]}",
+    "v": "{\"turn\":null,\"issues\":[]}"
+  }
+}
