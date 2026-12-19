@@ -10,6 +10,7 @@ from triage import (
     decision_drift,
     decision_observer,
     dispatch_response,
+    drift_endpoint_followup,
     drift_prompt,
 )
 
@@ -88,6 +89,16 @@ class DriftObserver(decision_observer.DecisionObserver):
             return {"through_turn": turn, "replies": batch["replies"], "first_verified": first}
 
         return self._completed(history, compacted, read)
+
+    def first_endpoint_followup(self, history, *, compacted):
+        """New single-page observations for earlier first-batch endpoint errors.
+
+        Read after the real replies. None means an unverifiable boundary. An
+        empty pages list does not rule out other ways of reaching a diagnosis.
+        """
+        return self._completed(
+            history, compacted, lambda rows: drift_endpoint_followup._latest(rows, self._first_verified)[0]
+        )
 
     def next_verified_input(self, history, *, compacted, max_added_bytes):
         """Optional one-call copy for this batch only. Never persist it or pass it to choose.

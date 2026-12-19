@@ -128,19 +128,25 @@ def _tool_note(item, *, earlier=False):
     }
 
 
+def _checked_history(history):
+    dispatch_review._require(type(history) is list)
+    turn, issued = dispatch_review._inventory(history, complete=True)
+    dispatch_review._require(_clean(history))
+    for msg in history:
+        if msg["role"] == "tool":
+            dispatch_review._require(msg.keys() <= _REPLY_FIELDS and type(msg.get("content")) is str)
+    return turn, issued
+
+
 def verified_batch(history, *, compacted):
     """Standalone completed-prefix check. Return no user text or message copies.
 
     The caller must supply original uncompressed messages. This does not prove
     that a subsequent choice exists, nor that a provider received a note.
     """
-    dispatch_review._require(compacted is False and type(history) is list)
-    turn, _ = dispatch_review._inventory(history, complete=True)
-    dispatch_review._require(_clean(history))
+    dispatch_review._require(compacted is False)
+    turn, _ = _checked_history(history)
     end = next(i for i in range(len(history) - 1, -1, -1) if history[i]["role"] == "assistant")
-    for msg in history:
-        if msg["role"] == "tool":
-            dispatch_review._require(msg.keys() <= _REPLY_FIELDS and type(msg.get("content")) is str)
     items = decision_drift._completed_actions(history, turn)
     return {
         "turn": turn,
