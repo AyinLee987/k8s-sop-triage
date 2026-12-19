@@ -24,11 +24,14 @@ python -B -I -S -c "import json, pathlib; p=json.loads(pathlib.Path('examples/dr
 
 **发出前就要核对时**，用 [`--jsonl --verified-step` 分时点读取结果](docs/DECISION_DRIFT.md#第-881-阶段--工具发出前先指出草稿问题)。同一轮的 #2 在草稿时就有依据，#1 要等回包。只传回包、希望看到整批问题时仍用 `--verified-batch`。
 
+**后查能避开上一次的报错，原来想看的信息还在吗？** FL04-r3 的第 16 轮 #33 表格列路径有误。第 17 轮 #36 再查 Service，少了应用选择器和服务端口。[只读回放](docs/DECISION_DRIFT.md#第-930-阶段--在下一次选择中回指问题来源)能在 #36 发出前同时显示两个请求号和字段变化。宿主用 `observer.first_request_changes(history, selected, compacted=False)` 读取当前未压缩的已选草稿。只比较首批有具体改法的问题，不自动换工具或改写参数。
+
 接入已有 Holmes 观察器后，按需要读取以下结果。
 
 | 什么时候读 | 需要知道什么 | 接口 |
 | --- | --- | --- |
 | 模型做完选择 | 截至本轮选择，最早能核实哪个动作出错 | [`observer.first_verified`](docs/DECISION_DRIFT.md#第-815-阶段--怎样直接拿到第一个已核实的动作) |
+| 后查选好、尚未发出 | 首次再查同名 Pod 或同种资源时，是否改变了取证条件 | [`observer.first_request_changes`](docs/DECISION_DRIFT.md#第-930-阶段--在下一次选择中回指问题来源) |
 | 本批回包收齐 | 加上刚回来的证据，整场最早的问题在哪 | [`observer.first_verified_after_replies`](docs/DECISION_DRIFT.md#第-830-阶段--工具已返回下一次模型选择还没发生能否读到全程首错) |
 | 独立邀请原作者自查时 | 自报位置、类别和[引用的回包](docs/DECISION_DRIFT.md#第-907-阶段--同时核对请求和它的回包)能否对上，本次是否带提示 | [`observer.begin_self_review`](docs/DECISION_DRIFT.md#第-906-阶段--自报走偏位置怎样和证据对照) |
 | 下一次调用模型之前 | 仅为刚完成的这批生成带提示的输入副本 | [`observer.next_verified_input`](docs/DECISION_DRIFT.md#第-818-阶段--怎样让下一轮看到刚才哪一步有问题) |

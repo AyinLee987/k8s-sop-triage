@@ -78,14 +78,8 @@ class DriftObserver(decision_observer.DecisionObserver):
         self._preview_open = False
         return super()._completed(history, compacted, reader)
 
-    def preview_revision_table(self, history, message, *, issued, compacted):
-        """Read synchronously just after choose, before append. Never send this proposal.
-
-        A caller that never announces the replies can still replay the same
-        input. This local check does not establish an external dispatch time.
-        """
-        from triage import drift_repair
-
+    def _selected_prefix(self, history, message, compacted):
+        """Confirm the exact selected history and SDK message before append."""
         try:
             if (
                 compacted is not False
@@ -95,8 +89,6 @@ class DriftObserver(decision_observer.DecisionObserver):
                 or not self._preview_open
                 or self.current is None
                 or type(history) is not list
-                or type(issued) is not int
-                or issued < 1
             ):
                 return None
             length, expected, cached = self._prefix
@@ -108,6 +100,39 @@ class DriftObserver(decision_observer.DecisionObserver):
             # already covers the selected message as well as its entire history.
             cache = tuple((i, m["token_count"]) for i, m in enumerate(history) if "token_count" in m)
             if cart_stream._digest(prefix) != expected or cache != cached:
+                return None
+            return prefix
+        except Exception:  # noqa: BLE001 - an invalid preview never interrupts delivery
+            return None
+
+    def first_request_changes(self, history, message, *, compacted):
+        """Synchronously compare first same-target follow-ups before dispatch.
+
+        Pass the selected message, before appending it. No match means only
+        that the narrow check has no comparison for this batch. Never use this
+        as authorization or as evidence of intent, execution or recovery.
+        """
+        from triage import drift_scope_changes
+
+        try:
+            prefix = self._selected_prefix(history, message, compacted)
+            if prefix is None:
+                return None
+            return drift_scope_changes._latest(prefix, self._first_verified, self.observed)
+        except Exception:  # noqa: BLE001 - no private input or change to delivery
+            return None
+
+    def preview_revision_table(self, history, message, *, issued, compacted):
+        """Read synchronously just after choose, before append. Never send this proposal.
+
+        A caller that never announces the replies can still replay the same
+        input. This local check does not establish an external dispatch time.
+        """
+        from triage import drift_repair
+
+        try:
+            prefix = self._selected_prefix(history, message, compacted)
+            if prefix is None or type(issued) is not int or issued < 1:
                 return None
             return drift_repair.preview_revision_table(prefix, issued=issued, compacted=False)
         except Exception:  # noqa: BLE001 - an invalid preview never interrupts delivery

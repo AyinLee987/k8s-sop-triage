@@ -13,66 +13,9 @@ from scripts import redecision
 from triage import (
     decision_drift,
     dispatch_review,
-    drift_guidance,
-    drift_repair,
-    drift_revision,
-    holmes_io,
-    query_review,
 )
+from triage.drift_scope_changes import _available, _same
 from triage.redecision import require
-
-
-def _same(fn, other):
-    if fn["name"] != other["name"]:
-        return False
-    left = query_review._object(fn["arguments"])
-    right = query_review._object(other["arguments"])
-    return left is not None and right is not None and holmes_io._same_json(left, right)
-
-
-def _available(prefix):
-    """Check this batch before assessing any later choice. Never continue an edited history."""
-    source = drift_repair._Batch(prefix)
-    available = {}
-    facts = drift_repair._inspect(source, candidates=available)
-    calls = prefix[-1]["tool_calls"]
-    proposals = {}
-    for row in facts["actions"]:
-        label, n, pos = row["check"], row["issued"], row["position"]
-        offers = {}
-        if label == "shared_revision_query":
-            offer = proposals[row["same_as_issued"]]["confirm_revision_query"]
-            offers["confirm_revision_query"] = offer
-        elif n in available:
-            choice = available[n]
-            if label == "confirm_revision_query":
-                offer = {
-                    "name": choice.summary()["tool"],
-                    "arguments": json.dumps(choice.params, allow_nan=False),
-                }
-            else:
-                offer = choice.history[-1]["tool_calls"][pos - 1]["function"]
-            offers[label] = offer
-        if row["kind"] == "metadata_path":
-            table = drift_repair.preview_revision_table(prefix, compacted=False, issued=n)
-            if table.replacement:
-                offers[table.state] = table.replacement
-        for key, fn in offers.items():
-            checked = drift_revision._compare(source, issued=n, replacement=fn)
-            require(checked["state"] == "compared" and checked["position"] == pos)
-            require(checked["before"] == [row["kind"]] and not checked["after"])
-            require(not checked["changes"] and not checked["peers_changed"])
-            require(not _same(calls[pos - 1]["function"], fn))
-            if key in ("confirm_revision_table", "review_row_filter"):
-                require(checked.get("column_edit") == "escape_revision")
-                require(checked["confirm"] == (["row_filter"] if key == "review_row_filter" else []))
-            else:
-                require(checked["confirm"] == drift_guidance._CONFIRM[key])
-                require(checked["tool_changed"] == (key == "confirm_revision_query"))
-                if key == "address":
-                    require(checked.get("verified_edit") == "drop_ip")
-        proposals[n] = offers
-    return facts, proposals
 
 
 def _observe(source, calls, offers):

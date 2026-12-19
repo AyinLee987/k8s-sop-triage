@@ -77,6 +77,7 @@ def stream_audit(source):
     import os
     from importlib.metadata import version
 
+    from scripts import drift_proposal_scope as scope
     from scripts import drift_stream_replay as playback
     from scripts import incident_stream_replay as stream
 
@@ -86,11 +87,15 @@ def stream_audit(source):
             self.numbers = {}
             self.ready = {}
             self.facts = {}
+            self.deltas = []
 
         def choose(self, history, message, *, compacted, tools):
             original = super().choose(history, message, compacted=compacted, tools=tools)
             if not message.tool_calls:
                 return original
+            delta = self.first_request_changes(history, message, compacted=compacted)
+            require(delta and delta["turn"] == self.observed)
+            self.deltas.append(delta)
             wire = stream.loop.dispatch_response._snapshot(message)[0]
             for call in wire["tool_calls"]:
                 self.numbers[call["id"]] = len(self.numbers) + 1
@@ -144,6 +149,20 @@ def stream_audit(source):
             counts[summary["state"]] += 1
         require(holmes_io._same_json(list(after.observer.facts.values()), list(expected.values())))
         require(list(after.observer.facts) == list(expected))
+        expected_deltas = [[] for _ in range(sizes["batches"])]
+        for row in scope.inspect(history):
+            for item in row["peers"]:
+                source_row = {key: row[key] for key in ("turn", "issued", "kind", "target")}
+                expected_deltas[item["turn"] - 1].append({"source": source_row, "current": item})
+        for t, (actual, expected_links) in enumerate(
+            zip(after.observer.deltas, expected_deltas, strict=True), 1
+        ):
+            require(actual["turn"] == t)
+            actual_links = [{"source": v["source"], "current": v["current"]} for v in actual["links"]]
+            require(holmes_io._same_json(actual_links, expected_links))
+            counts["scope_checks"] += 1
+            counts["scope_nonempty"] += int(bool(actual_links))
+            counts["scope_links"] += len(actual_links)
         counts.update(
             {
                 k if k in {"batches", "runs", "tool_replies", "reordered_batches"} else "archived_" + k: v
