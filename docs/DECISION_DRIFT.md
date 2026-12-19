@@ -3846,3 +3846,24 @@ result = finish(first_public_answer, request_id=response_to) if finish is not No
 **取舍。** 保留本地核验，不默认增加模型请求。固定间隔开销较高。若宿主另有复核需求，可优先评估首次核实时点。32,768 到 65,536 的增量没覆盖剩余 7 份，需先检查哪些信息占了上下文。原记录[累计输入缓存命中 94.25%](TRAJECTORY_COST.md)，并且[改变前缀可能打断缓存复用](https://developers.openai.com/api/docs/guides/keep-prefix-unchanged)。测量不代表账单、模型正确率或恢复速度。参考 [Anthropic 上下文工程](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents)和 [EMNLP 2026 的观察遮蔽实验](https://aclanthology.org/2026.emnlp-main.756/)对证据丢失的讨论。
 
 运行 `python -B -I -S scripts/drift_first_budget.py`。定向测试 102 项通过，含并列、逆序、大批无法装入、计数无效、未到周期时结束及终答隔离。
+
+## 第 970 阶段 · 超长调查的历史消息里哪些占得最多
+
+**只在独立的工具自查副本里隐藏可核实的旧日志页，估计能让 7 份超限记录中的 5 份回到 65,536 历史 token 内。** 在同一批 24 份记录上，按第 969 阶段的时点截到首次发现工具问题且回包收齐。无已核实首错的 6 份不触发。其余 18 份共 21 个问题动作，逐项核实发出位置、回包位置及显式引用，先统一选页，再检查与引用是否相交。
+
+| 原始历史 token 合计 | 超限 7 份 | 其余 11 份 |
+| --- | ---: | ---: |
+| 开头的指令和工单 | 48,044 | 75,463 |
+| 早先的助手请求 | 172,717 | 3,699 |
+| 早先的 Pod 日志工具回包 | 347,319 | 0 |
+| 早先的其他工具回包 | 140,251 | 96,469 |
+| 首批问题所在轮的助手请求 | 29,486 | 5,428 |
+| 同轮日志回包 | 6,294 | 1,136 |
+| 同轮其他回包 | 3,811 | 24,410 |
+| 合计 | 747,922 | 206,605 |
+
+- [只读测量](../scripts/drift_first_log_budget.py)中，旧日志占超限组 46.44%。将目标限定在已支持的 boutique 服务、参数回显和调用号可核实、没有显式失败、页脚与显示数相符的非空旧页，且原记录的消息计数超过 256。80 页合计 339,316 token。未按首错答案选择要保留的回包，不执行过滤式。
+- 估算替换后的整条回包分别占 64 或 256 token，超限组的合计历史量分别为 413,726 和 429,086。两种预算都能容纳其中 5 份。全部原始请求和最新一批回包都保留，7 份均未丢掉检查器显式引用。其余 11 份没有旧日志页。此处未实测新输入的分词、缓存、账单和作者表现。
+- 极限对照即使假设所有日志回包全免费，仍只有 6 份能容纳。如果全部旧工具回包都免费，7 份都能容纳。后者可能丢失业务证据。只核对工具请求时的容量不能代表值班交接、诊断或修正建议仍然可靠。
+
+依据 [Anthropic 的占位做法](https://platform.claude.com/docs/en/build-with-claude/context-editing)、[JetBrains 代码代理实验](https://github.com/JetBrains-Research/the-complexity-trap)和[遮蔽导致信息丢失的反例](https://aclanthology.org/2026.emnlp-main.756/)。本阶段没有生成或发送删减副本。复算 `python -B -I -S scripts/drift_first_log_budget.py`。定向测试 154 项通过，包括顺序互换、未核实的页脚、失配的回显和新增依赖与候选相交。
