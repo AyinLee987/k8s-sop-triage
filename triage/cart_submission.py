@@ -226,3 +226,23 @@ def pending(task, history, request, *, counts=None, versions=None, follow_absten
     elif follow_abstentions is True and request.get("mechanism") == "insufficient_evidence":
         out["followup"] = _review(task, history, counts, versions, readd=False)
     return out
+
+
+def needs_versions(task, history, request, *, counts, coverage="anomalies"):
+    """Prioritize an optional version read, after reviewing independently verified counts.
+
+    False says nothing about normality. Keep the result of pending() for
+    unresolved scope or quantity checks and for any unconfirmed reports.
+    """
+    if coverage not in ("anomalies", "claims", "all"):
+        raise ValueError("unknown checkout review coverage")
+    result = pending(task, history, request, counts=counts, follow_abstentions=True)
+    detail = result.get("readd") or result.get("followup")
+    if not detail or detail["next_check"] != "cache_versions":
+        return False
+    return (
+        coverage == "all"
+        or (coverage == "claims" and "readd" in result)
+        or detail["effect"] != "balanced"
+        or detail["state"] == "contradicted"
+    )
