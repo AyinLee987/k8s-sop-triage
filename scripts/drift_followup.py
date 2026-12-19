@@ -328,29 +328,43 @@ _LABELS = {
 }
 
 
-def _outcome(r):
+def _page_result(r, page):
+    if page["issued"] in r["first_narrow"]:
+        return "仅补引号" if r["kind"] == "invalid_arguments" else "只改指定项"
+    if page["relation"] == "drop_columns":
+        return "删掉了原列"
+    if r["predicate"] == "incomplete":
+        return "原值缺失"
+    if page["relation"] == "unchanged":
+        return "参数未变"
+    if not r["predicate"]:
+        return "另改了查询" if page.get("changed") else "改动未核实"
+    if r["predicate"] == "none":
+        return "原请求无文本条件"
+    if not page.get("hits"):
+        return "可核行未命中" if "hits" in page else "条件不可核"
+    tag = {"literal_null": "含 null", "exclude_only": "仅通过排除", "include": "含原词"}[r["predicate"]]
+    return tag + ("，另改参数" if page.get("changed") else "")
+
+
+def _outcome(r, by_id):
     if r["issued"] is None:
         return "已提交"
     if not r["first_query"]:
         return "未见同范围后查" if r["opportunity"] else "只剩提交"
-    peers = [p for p in r["peers"] if p["phase"] == "later"]
     if not r["first_rows"]:
         states = {"empty": "空页", "diagnostic": "错误", "unverified": "不可核"}
-        return "、".join(sorted({states[p["state"]] for p in peers}))
-    if r["first_narrow"]:
-        return "仅补引号" if r["kind"] == "invalid_arguments" else "只改指定项"
-    if any(p["relation"] == "drop_columns" for p in peers if p["issued"] in r["first_rows"]):
-        return "删掉了原列"
-    if not r["predicate"]:
-        return "另改了查询"
-    if r["predicate"] == "incomplete":
-        return "原值缺失"
-    if r["predicate"] == "none":
-        return "原请求无文本条件"
-    if not r["first_text"]:
-        return "可核行未命中" if any("hits" in p for p in peers) else "条件不可核"
-    tag = {"literal_null": "含 null", "exclude_only": "仅通过排除", "include": "含原词"}[r["predicate"]]
-    return tag + "，另改参数"
+        return "、".join(sorted({states[p["state"]] for p in r["peers"] if p["phase"] == "later"}))
+    # Only describe the displayed pages. Different queries can tie on their first visible turn.
+    ids = r["first_rows"]
+    if len(ids) == 1:
+        return _page_result(r, by_id[ids[0]])
+    return "，".join(f"#{n} {_page_result(r, by_id[n])}" for n in ids)
+
+
+def _timed(row, by_id, field, when):
+    ids = row.get(field, [])
+    return _ids(ids) + (f"（{by_id[ids[0]][when]}）" if ids else "")
 
 
 def _ids(numbers):
@@ -374,8 +388,8 @@ def render(report):
             "表格转用 jq 不在同工具统计中，非空表也不保证取到目标字段。"
         ),
         "",
-        "| 调查 | 原动作 | 问题 | 首次后查 | 首次非空 | 核对结果 |",
-        "|---|---|---|---|---|---|",
+        "| 调查 | 原动作 | 问题 | 首次后查 | 首次非空 | 首次非空页核对 | 首次只改指定项且非空 |",
+        "|---|---|---|---|---|---|---|",
     ]
     matched = []
     for label, record in sorted(report["records"].items()):
@@ -384,10 +398,11 @@ def render(report):
             action = (f"#{n}" if n else "提交") + f"（{row['turn']}）"
             by_id = {p["issued"]: p for p in row.get("peers", [])}
             cells = [label, action, _LABELS[row["kind"]]]
-            for field, when in (("first_query", "turn"), ("first_rows", "visible_from")):
-                ids = row.get(field, [])
-                cells.append(_ids(ids) + (f"（{by_id[ids[0]][when]}）" if ids else ""))
-            lines.append("| " + " | ".join([*cells, _outcome(row)]) + " |")
+            cells.append(_timed(row, by_id, "first_query", "turn"))
+            cells.append(_timed(row, by_id, "first_rows", "visible_from"))
+            cells.append(_outcome(row, by_id))
+            cells.append(_timed(row, by_id, "first_narrow", "visible_from"))
+            lines.append("| " + " | ".join(cells) + " |")
             if ids := row.get("first_text"):
                 prior = [p["issued"] for p in by_id.values() if p["phase"] != "later" and p.get("hits")]
                 pages = "、".join(f"#{i} 的 {by_id[i]['hits']}/{by_id[i]['shown']} 行" for i in ids)

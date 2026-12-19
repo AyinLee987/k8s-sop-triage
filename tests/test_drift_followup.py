@@ -128,6 +128,43 @@ def test_table_uses_issue_and_visibility_clocks_and_no_request_text():
     assert not any(token in text for token in (SECRET, FIXED["pod_name"], "private", "tool_call_id"))
 
 
+def _summary_row(raw):
+    record = follow.inspect(raw["messages"])
+    before = deepcopy(record)
+    text = follow.render({"counts": follow.count(record), "records": {"demo": record}})
+    assert record == before
+    [line] = [line for line in text.splitlines() if line.startswith("| demo |")]
+    return line
+
+
+def test_later_narrow_query_is_not_credited_to_the_first_page():
+    raw = _raw(
+        [_service()], [_table("services", _REDUCED, count=2)], [_table("services", _REPAIRED, count=1)]
+    )
+    assert _summary_row(raw).endswith("| #2（2） | #2（3） | 删掉了原列 | #3（4） |")
+    assert _summary_row(example({"limit": 60}, {})).endswith(
+        "| #2（2） | #2（3） | 含原词，另改参数 | #3（4） |"
+    )
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_two_nonempty_pages_in_the_same_batch_have_separate_edits(reverse):
+    raw = _raw([_service()], [_table("services", _REDUCED, count=2), _table("services", _REPAIRED, count=1)])
+    if reverse:
+        raw["messages"][-3:-1] = reversed(raw["messages"][-3:-1])
+    assert _summary_row(raw).endswith("| #2、#3（3） | #2 删掉了原列，#3 只改指定项 | #3（3） |")
+
+
+def test_log_hit_on_another_page_does_not_change_first_page_description():
+    record = follow.inspect(example({"limit": 60}, {})["messages"])
+    (row,) = record["rows"]
+    row["first_text"] = [3]
+    row["peers"][0]["hits"] = 0
+    text = follow.render({"counts": follow.count(record), "records": {"demo": record}})
+    assert "| #2（3） | 可核行未命中 | #3（4） |" in text
+    assert "demo #1 | 包含词 | #3 的 1/1 行" in text
+
+
 def test_exclusion_only_and_literal_null_do_not_count_as_ordinary_inclusion():
     def predicate(include, exclude):
         args = dict(FIXED, filter=include, exclude_filter=exclude)
