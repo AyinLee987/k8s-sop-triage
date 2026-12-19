@@ -42,10 +42,12 @@ class DriftObserver(decision_observer.DecisionObserver):
     An invalid boundary ends observation, leaving the original response untouched.
     """
 
-    def __init__(self, messages, *, compare_windows=False, check_answer=False, **options):
+    def __init__(self, messages, *, compare_windows=False, check_answer=False, check_clocks=False, **options):
         super().__init__(messages, **options)
         self._compare_windows = compare_windows is True
         self._check_answer = check_answer is True
+        self._check_clocks = check_clocks is True
+        self._clock_checks = None
         self._answer_checks = None
         self.current = None
         self._first = []
@@ -76,6 +78,24 @@ class DriftObserver(decision_observer.DecisionObserver):
         never reopens a preview or permits any edits to the selected answer.
         """
         return deepcopy(self._answer_checks)
+
+    def _capture_clocks(self, prefix):
+        try:
+            from triage import decision_clocks
+
+            if drift_prompt._clean(prefix) and drift_prompt._plain_replies(prefix):
+                self._clock_checks = decision_clocks._review(prefix)
+        except Exception:  # noqa: BLE001 - no change to the selected answer or other displays
+            self._clock_checks = None
+
+    @property
+    def clock_checks(self):
+        """With check_clocks=True, read once the selected final answer closes the observer.
+
+        These are candidate log lines by issue order, never evidence of
+        request identity, intent, correctness or permission to edit.
+        """
+        return deepcopy(self._clock_checks)
 
     @property
     def first_verified(self):
@@ -370,6 +390,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         return note["messages"] if note else None
 
     def inspect_choices(self, response):
+        self._clock_checks = None
         self._answer_checks = None
         self._preview_open = False
         self._may_have_feedback = False
@@ -381,6 +402,7 @@ class DriftObserver(decision_observer.DecisionObserver):
             self._first_with_time = []
 
     def choose(self, history, message, *, compacted, tools):
+        self._clock_checks = None
         self._answer_checks = None
         self._preview_open = False
         self._may_have_feedback = False
@@ -421,6 +443,8 @@ class DriftObserver(decision_observer.DecisionObserver):
             self._preview_open = self.active and step is not None and bool(message.tool_calls)
             if self._check_answer and self.latest["state"] == "answer":
                 self._capture_answer(prefix, step)
+            if self._check_clocks and self.latest["state"] == "answer":
+                self._capture_clocks(prefix)
         except Exception:  # noqa: BLE001 - never interrupt delivery or retain a partial finding
             self.active = False
             self.latest = None

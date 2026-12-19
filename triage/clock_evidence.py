@@ -30,7 +30,8 @@ _DAY = 86400 * NS
 _TIME = re.compile(
     r"(?<![0-9:.])(?:(?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2})[T ])?"
     r"(?P<clock>(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\.(?P<frac>[0-9]{3,9}))"
-    r"(?P<zone>Z|[+-][0-9]{2}:[0-9]{2})?(?![0-9Z]|[+-][0-9]{2}:)"
+    # A compact or incomplete offset must never fall back to an unzoned UTC reading.
+    r"(?P<zone>Z|[+-][0-9]{2}:[0-9]{2})?(?![0-9Zz]|[+-][0-9])"
 )
 # Values are fixed labels, never message fragments sourced from the recording.
 _MARKS = {
@@ -110,7 +111,11 @@ def _clocks(text):
 
 
 def _quotes(record):
-    for i, item in enumerate((parse_report(record) or {}).get("root_causes", [])):
+    yield from _report_quotes(parse_report(record) or {})
+
+
+def _report_quotes(report):
+    for i, item in enumerate(report.get("root_causes", [])):
         rows = item.get("evidence")
         if not isinstance(rows, list):
             continue
@@ -187,10 +192,18 @@ def _issued(raw):
 
 
 def _index(raw, events, params, *, canonical=False):
+    source = (
+        (e, rows, footer, counts, multi, params[e["call"]])
+        for e, rows, footer, counts, multi in _pages(raw, events, params)
+    )
+    return _index_pages(source, canonical=canonical)
+
+
+def _index_pages(source, *, canonical=False):
+    """Use the caller's numbering for all ties. Each source validates its own pages."""
     pages, single, mixed = [], {}, {}
     total = 0
-    for e, rows, footer, counts, multiple in _pages(raw, events, params):
-        args = params[e["call"]]
+    for e, rows, footer, counts, multiple, args in source:
         pod = args["pod_name"]
         seen = Counter()
         lines = []

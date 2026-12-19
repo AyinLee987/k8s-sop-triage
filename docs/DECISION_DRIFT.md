@@ -3561,3 +3561,12 @@ print(decision_log_citations.review(h, draft))
 - 24 份固定学习调查中 14 份有可查的 51 处时间引用。13 份的 30 处至少一个展示位置的两种编号不同，含原优先核对 5 处中的 2 处。单容器同精度 86 个展示位置中 27 个不同，另查前后 3 毫秒的 138 个位置中 77 个不同。多容器 1 个和整秒偏差 3 个相同。这里分母按引用下展示的位置计，允许同一行在不同引用下出现。编号差异不能证明使用者查错过。
 - 该例发货是归档和发出 #25 第 9、10 行，支付是归档 #7、发出 #8 第 38、39 行。四行按常见命名检查订单、请求、链路、交易四类键，行顶层及指定的 HTTP、属性、资源和标签对象均未见，未比较任何标识值。未覆盖自定义键、内嵌文本或未取回的链路。参考商城 v0.10.3 的[支付](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/paymentservice/charge.js#L75-L78)在记录处理后生成交易号，[收银](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go#L233-L239)成功后才请求[发货](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/shippingservice/main.go#L124-L135)。版本和时序本身均不能认证这四行来自同一单。
 - [实现](../triage/clock_evidence.py)保留原始去重、候选顺序和截取，补充选中位置的 `issued`。与 `7a35dad5` 对照，去掉新字段后，按原输入顺序、键排序序列化的索引摘要前 12 位仍为 `e2922e2db3f3`。每个编号另用请求清单独立核对。[测试](../tests/test_clock_evidence.py)覆盖同轮重复、异序和跨轮重现，相关 85 项通过。首错仍为 18/24。
+
+## 第 953 阶段 · 交卷时能否直接定位原始日志行
+
+**可选的时间核对已接到终稿选择处。** [DriftObserver](../triage/decision_drift_observer.py) 在创建时加 `check_clocks=True`，在终稿 `choose` 返回后读取 `observer.clock_checks`。默认关闭。独立于 `check_answer`，既不改变选好的回答，也不往首错、评分或后续请求写内容。没有部署到集群。
+
+- [位置](../triage/decision_clocks.py)由 `field` 和从 1 数的 `ordinal` 指向证据内第几次出现的时刻。数组下标从 0 开始。只输出固定类别、精度、差值和位置。按发出顺序的 `issued`、从 1 数的正文 `line`、首次可见轮次可反查原行。时间差为打印时刻减引用时刻，单位纳秒。没给时区按 UTC，没给日期时可能对应别的日期。
+- `matches` 给出差值绝对值小于末位一单位的单容器行。`near` 为其余相距至多 3 毫秒的单容器行。`mixed` 仅列多容器页上明确标记 server 且时间相符的旁证，排除单容器重复。三组各取前 12 个，同时给总数。先按首次可见轮次和发出号为重复行选位置，再按时间差绝对值等排序。肯定、否定、同订单和不同订单都可能返回相同位置，不能据此判定错引或支付结果。
+- `None` 表示未取得核对结果。`not_checked` 给出未查原因。没有可索引页和查到页但没找到相符时刻分开返回。后者仅限 `indexed_pages` 纳入的可见行，`log_requests` 还包括失败、空页和不支持的查询。检查参数回显、状态、完整页脚及可验证的字面筛选，复杂表达式不执行。上限为终稿 131072 字符、128 处引用、日志回包合计 800 万字符、200 万次行与引用的组合。
+- [合成对照](../tests/test_drift_clock_checks.py)还发现时间解析可把紧邻的 `+0800` 忽略后按 UTC 查找。共享解析器现拒绝这类不支持的紧邻偏移，继续换算 `+08:00`。另覆盖错误来源、参数缺省方向、筛选矛盾、相邻边界、重复顺序、异常隔离。新旧时间核对 51 项测试通过。旧学习索引去掉发出号后仍与第 952 阶段一致。
