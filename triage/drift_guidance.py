@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 
-from triage import decision_selectors, drift_repair, drift_revision
+from triage import decision_selectors, drift_prompt, drift_repair, drift_revision
 from triage.dispatch_review import _require
 
-_MARK = "【改稿前核对】"
+_MARK = drift_prompt._GUIDANCE
 _NOTES = {
     "quotes": "仅补已有值的双引号。保留原筛选和取值范围，先核对是否仍需查询。",
     "address": "若重查，只去掉地址上的 .ip，保留原范围和已请求的端口、就绪字段。",

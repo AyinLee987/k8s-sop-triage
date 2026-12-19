@@ -71,6 +71,34 @@ def test_no_old_verified_notice_or_guidance_is_removed_to_make_room_for_counts(m
     assert _read(actor, rows, budget, repair=True) == original
 
 
+def test_pure_cart_copy_is_rejected_as_input_at_every_phase():
+    from test_decision_stream import _BAD
+    from test_drift_batch_stream import _run, _wire
+    from test_drift_step_stream import _line, _serve
+
+    actor, rows, old = _trial()
+    modified = _read(actor, rows)
+    assert (
+        old is None and modified and all(drift_prompt._VERIFIED not in m.get("content", "") for m in modified)
+    )
+    original, replayed, repeated = _run(_wire(rows), _wire(modified), _wire(rows))
+    assert original == repeated and original["state"] == "ready"
+    assert replayed == _BAD
+    draft = deepcopy(rows[2])
+    draft["tool_calls"] = draft["tool_calls"][:1]
+    draft["tool_calls"][0]["id"] = "next"
+    for phase, tail in (
+        ("replies", []),
+        ("tools", [draft]),
+        ("answer", [{"role": "assistant", "content": "finished"}]),
+    ):
+        good = _line(rows + tail, phase)
+        first, invalid, last = _serve(good, _line(modified + tail, phase), good)
+        assert first == last and first["state"] == "ready"
+        assert invalid == _BAD
+    assert _read(actor, rows) == modified
+
+
 def test_old_pair_is_not_shown_on_the_following_input_and_no_partial_pair_is_sent():
     h = create(success(GET, three=True), empty(), success("GET /"))["messages"]
     assert decision_cart_counts.possible(h[:-3]) and not decision_cart_counts.possible(h[:-1])

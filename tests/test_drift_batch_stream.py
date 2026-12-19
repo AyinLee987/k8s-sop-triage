@@ -107,10 +107,7 @@ def test_bad_boundaries_do_not_leak_or_shift_later_results():
         _wire([*h[:-1], {**h[-1], "token_count": True}]),
         _wire([*h[:-1], {**h[-1], "content": [{}]}]),
         _wire([*h[:-1], {**h[-1], "signature": "private"}]),
-        *(
-            _wire([*h[:-1], {**h[-1], "content": m}])
-            for m in (drift_prompt._MARK, drift_prompt._VERIFIED, drift_prompt._SCOPE)
-        ),
+        *(_wire([*h[:-1], {**h[-1], "content": m}]) for m in drift_prompt._TEMPORARY_MARKS),
     ]
     first, *rest, last = _run(good, *invalid, good)
     assert rest == [_BAD] * len(invalid)

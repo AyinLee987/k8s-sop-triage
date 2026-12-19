@@ -18,6 +18,8 @@ _MARK = "【本次日志核对】"
 _VERIFIED = "【本地动作核对】"
 _SCOPE = "【单笔失败与慢请求】"
 _CART = "【购物车计数口径】"
+_GUIDANCE = "【改稿前核对】"
+_TEMPORARY_MARKS = (_MARK, _VERIFIED, _SCOPE, _CART, _GUIDANCE)
 _REPLY_FIELDS = {"role", "name", "tool_call_id", "content", "token_count", "status", "error", "return_code"}
 
 
@@ -121,7 +123,7 @@ def _suffixes(history, issued, mark, notes):
 def _clean(history):
     return holmes_io._same_json(history, history) and all(
         ("token_count" not in m or holmes_io.valid_counter(m["token_count"]))
-        and all(mark not in str(m.get("content", "")) for mark in (_MARK, _VERIFIED, _SCOPE))
+        and all(mark not in str(m.get("content", "")) for mark in _TEMPORARY_MARKS)
         for m in history
     )
 
@@ -285,12 +287,10 @@ def _with_guidance(history, turn, issued, edits, budget):
         from triage import drift_guidance
 
         end = next(i for i in range(len(history) - 1, -1, -1) if history[i]["role"] == "assistant")
-        if any(drift_guidance._MARK in str(m.get("content", "")) for m in history):
-            return edits
         notes = drift_guidance._notes(history[: end + 1], turn)
         if not notes:
             return edits
-        extra = _suffixes(history, issued, drift_guidance._MARK, notes)
+        extra = _suffixes(history, issued, _GUIDANCE, notes)
         combined = dict(edits)
         for index, suffix in extra.items():
             dispatch_review._require(combined[index].startswith("\n\n" + _VERIFIED))
@@ -307,8 +307,6 @@ def _with_cart(history, turn, issued, edits, budget):
     try:
         from triage import decision_cart_counts
 
-        if any(_CART in str(m.get("content", "")) for m in history):
-            return edits
         report = decision_cart_counts.review(history)
         dispatch_review._require(report["through_turn"] == turn)
         notes = {}
