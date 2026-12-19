@@ -15,8 +15,11 @@ from test_trajectory_cost import SECRET
 
 from triage import coach_experiment, coach_feedback, coach_recurrence
 
+# Keep a distinct leak sentinel that can match a stored EndpointSlice.
+_SLICE = PRIVATE.lower().replace("_", "-")
 
-def _bad(expr=FIRST, name=PRIVATE):
+
+def _bad(expr=FIRST, name=_SLICE):
     return query(_filtered(expr, name), err=BAD_IP)
 
 
@@ -33,6 +36,7 @@ def _check(raw, mode=coach_feedback.MODE):
     public = json.dumps(view, ensure_ascii=False, allow_nan=False)
     for token in (
         PRIVATE,
+        _SLICE,
         SECRET,
         "jq_expr",
         "tool_call_id",
@@ -63,7 +67,7 @@ def _check(raw, mode=coach_feedback.MODE):
 
 @pytest.mark.parametrize("mode", coach_feedback.MODES)
 def test_changed_name_returns_to_earlier_filter_without_reassigning_the_predecessor(mode):
-    raw = _tagged([_bad()], [_bad(name=PRIVATE + "-other")], [_bad(SECOND)])
+    raw = _tagged([_bad()], [_bad(name=_SLICE + "-other")], [_bad(SECOND)])
     raw[coach_experiment.MODE] = mode
     view = _check(raw, mode)
     second, third = view["rows"]
@@ -87,7 +91,7 @@ def test_summary_counts_runs_independently_and_separates_selection_from_eligibil
     from triage import coach_endpoint_recurrence
 
     views = [
-        _check(_tagged([_bad()], [_bad(name=PRIVATE + "-other")], [_bad(SECOND)])),
+        _check(_tagged([_bad()], [_bad(name=_SLICE + "-other")], [_bad(SECOND)])),
         _check(_tagged([_bad()], [_bad()])),
         _check(_tagged([_bad()])),
     ]
@@ -108,7 +112,7 @@ def test_parallel_siblings_are_never_each_others_sources_but_can_support_one_lat
 
 
 def test_parallel_other_filter_can_win_the_family_tie_but_not_authorize_an_edit():
-    (row,) = _check(_tagged([_bad(), _bad(name=PRIVATE + "-other")], [_bad(SECOND)]))["rows"]
+    (row,) = _check(_tagged([_bad(), _bad(name=_SLICE + "-other")], [_bad(SECOND)]))["rows"]
     assert (row["source"], row["relation"], row["confirmed"]) == (2, "different_filter", [1])
     assert row["dispatch"]["controls"] == [1]
 
@@ -143,7 +147,7 @@ def test_iteration_diagnostic_needs_a_single_possible_source_on_both_sides(first
 
 
 def test_success_in_between_blocks_the_edit_even_when_the_old_error_later_recurs():
-    success = query(_filtered(FIRST.replace(".ip", ""), PRIVATE), [{"hosts": [PRIVATE]}])
+    success = query(_filtered(FIRST.replace(".ip", ""), _SLICE), [{"hosts": [PRIVATE]}])
     view = _check(_tagged([_bad()], [success], [_bad(SECOND)]))
     (row,) = view["rows"]
     assert (row["source"], row["relation"], row["confirmed"]) == (1, "confirmed", [1])
@@ -165,7 +169,7 @@ def test_exact_repeat_is_confirmed_but_not_an_excuse_to_dispatch_a_duplicate():
 
 def test_advance_offer_is_counted_even_when_the_reply_does_not_confirm_the_error():
     matched = _check(_tagged([_bad()], [_bad(SECOND)]))
-    empty = _check(_tagged([_bad()], [query(_filtered(SECOND, PRIVATE))]))
+    empty = _check(_tagged([_bad()], [query(_filtered(SECOND, _SLICE))]))
     assert matched["counts"]["offers"] == empty["counts"]["offers"] == 1
     assert matched["counts"]["original_address_errors"] == 1
     assert empty["counts"]["original_address_errors"] == 0
