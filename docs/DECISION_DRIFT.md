@@ -2382,3 +2382,29 @@ python -B -I -S -c "import json, pathlib; m=json.loads(pathlib.Path('examples/dr
 **另有 6/8 个时间问题能预览开放终点，首次批为 5/6。** 这要求调用者先确认想查滚动窗口。固定版 [Holmes 日志工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L475-L504)会用当前时间，晚一秒就可能漏掉边界行。这里重新按 8 个可核实草稿问题计算，旧回包实验有 9 次解析错误，分母不同。
 
 用 `python -B -I -S tests/drift_repair_replay.py` 复核固定 24 份。每次只给[复核器](../triage/drift_repair.py)截至草稿的历史。按工具调用标识还原发出号，要求只改一处请求，保留同批其他请求及提醒，重跑整批静态检查和定位，除原问题外逐项相同。[合成反例](../tests/test_drift_repair.py)中补引号才暴露出错误注解路径，复核器保留人工检查。生成候选后才与完整回放对齐，不续接旧回包。没有实调模型和工具，不能推算采纳率、取证率或根因准确率。审批仍由[原宿主](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1664-L1702)处理。
+
+## 第 883 阶段 · 在原请求保留服务的端口和选择器
+
+**FL04-r3 的 #33 在发出前就能预览保留 5 列的写法。** 仍需先确认要看全部端口和 `selector.app`。仅修改两条被误包在方括号里的路径，保留别名、列序和作用域。常规改稿仍为 7/32，首次批为 2/19。另有 1 个需确认全部端口的原位候选，位于首次批。后面 #36 的删列补查不重复计入。
+
+[预览入口](../triage/drift_repair.py)仅接受已核实的完整双列模式、明确命名空间和唯一对象名列。可保留简单的 `metadata.name=` 选择器。整行筛选、额外标签筛选、重复请求、同号残留问题和不明范围不出稿。原本合法的首项访问不扩为全部。数字使用本调查的发出号，勿传批内位置。参数仅供本地查看，任何实际调用仍需新的审批和回包。
+
+~~~python
+from triage.drift_repair import inspect, preview_all_service_ports
+
+result = inspect(prefix, compacted=False)
+# 只有明确需要全部端口时，才按 confirm_all_ports 对应的 issued 查看副本
+draft = preview_all_service_ports(prefix, compacted=False, issued=33)
+print(draft.summary())
+~~~
+
+[固定合成对照](../experiments/tableprinter/service_repair.py)用空凭据、回环模拟 API 和 kubectl v1.36.1，运行 `python -B -I -S experiments/tableprinter/service_repair.py`。预览结果须先与独立常量比对，客户端只执行固定模板。服务的首个端口不动，第二个由 443 改至 8443。每种写法各读 6 次，覆盖有 app、只有 track 和无 selector。
+
+| 写法 | 成功返回行 | 能看出第二个端口变化的组数 |
+|---|---:|---:|
+| 原始包裹路径 | 0/6 | 0/3 |
+| 删两列 | 6/6 | 0/3 |
+| 只看首端口 | 6/6 | 0/3 |
+| `.spec.ports[*].port` 和 `.spec.selector.app` | 6/6 | 3/3 |
+
+**没有 app 值时，仍需核对完整选择器。** 只有 track 和整个 selector 缺失时，两组端口配置的输出都完全相同。不能将 `<none>` 当作服务没有选择器，亦不能拿同名对象标签替代选择器。参见 [Kubernetes Service](https://kubernetes.io/docs/concepts/services-networking/service/#services-without-selectors)、[JSONPath 通配符](https://kubernetes.io/docs/reference/kubectl/jsonpath/)和[固定版 Holmes 的整行筛选语义](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L263-L284)。以上只验证合成对象的可见字段。

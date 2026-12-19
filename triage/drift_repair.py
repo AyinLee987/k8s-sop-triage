@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from triage import (
+    decision_columns,
     decision_drift,
     dispatch_arguments,
     dispatch_draft,
@@ -11,6 +12,7 @@ from triage import (
     endpoint_dispatch,
     endpoint_retry,
     holmes_io,
+    table_columns,
 )
 from triage.dispatch_review import _require
 
@@ -84,6 +86,69 @@ def _moving(history, step, row):
     return True
 
 
+def _unique_table(history, params):
+    # The table tool can treat omitted, null and empty optionals identically.
+    def key(p):
+        return {k: v for k, v in p.items() if v not in (None, "")}
+
+    for msg in history:
+        for call in msg.get("tool_calls") or ():
+            if other := decision_columns.table_args(call):
+                _require(key(params) != key(other))
+
+
+def _service(history, step, row):
+    position = row["position"]
+    request = history[-1]["tool_calls"][position - 1]
+    params = decision_columns.table_args(request)
+    if not params or params.get("kind") != "services" or params.get("filter_pattern"):
+        return None
+    if not (plan := table_columns._columns(params)) or plan[0] != "service_columns":
+        return None
+    if not decision_drift._namespace(params.get("namespace")):
+        return None
+    field = params.get("field_selector")
+    if field and not (
+        field.startswith("metadata.name=") and decision_drift._namespace(field.removeprefix("metadata.name="))
+    ):
+        return None
+    if params.get("label_selector"):
+        return None
+    if sum(c.endswith(":.metadata.name") for c in params["columns"].split(",")) != 1:
+        return None
+    review = dispatch_review.plan(history, address_states=True)
+    _require(review.state == "ready")
+    note = next((v.summary for v in review.items if v.summary["issued"] == row["issued"]), None)
+    # The older preflight requires every optional field and one particular namespace.
+    # The drift detector independently checks omitted fields and other named namespaces.
+    if note is None:
+        note = {"position": position, "issued": row["issued"], "reason": "service_columns"}
+    _require(note["position"] == position and note["reason"] == "service_columns")
+    revised = plan[2]
+    _unique_table(history, revised)
+    preview = dispatch_review.Notice({**note, "action": "preview", "category": "table_columns"}, revised)
+    draft = dispatch_draft._build(history, review, [preview], True, address_states=True)
+    text = dispatch_draft._replace(request["function"]["arguments"], "columns", revised)
+    _recheck(history, step, row, draft, text, ("column_checks",))
+    return draft
+
+
+def preview_all_service_ports(history, *, compacted, issued):
+    """Private proposal for an explicit all-ports and selector.app intent. No dispatch."""
+    try:
+        _require(compacted is False and type(issued) is int and issued > 0)
+        step = _step(history)
+        _, indexes = dispatch_review._inventory(history)
+        positions = {indexes[c["id"]]: i for i, c in enumerate(history[-1]["tool_calls"], 1)}
+        _require(issued in positions)
+        if not any(item["issued"] == issued for item in decision_drift.column_actions(step)):
+            return dispatch_draft.Draft("unchanged")
+        row = {"issued": issued, "position": positions[issued]}
+        return _service(history, step, row) or dispatch_draft.Draft("unchanged")
+    except dispatch_review._INVALID:
+        return dispatch_draft.Draft("held")
+
+
 def _preview_positions(original, draft):
     _require(draft.state in ("ready", "unchanged", "held"))
     if draft.state != "ready":
@@ -120,6 +185,8 @@ def _inspect(history):
                 check = "multiple" if len(previews) > 1 else _regular(history, step, row, regular)
             elif item["kind"] == "literal_log_time" and _moving(history, step, row):
                 check = "confirm_window"
+            elif item["kind"] == "invalid_column_path" and _service(history, step, row):
+                check = "confirm_all_ports"
         except dispatch_review._INVALID:
             check = "held"
         actions.append({**row, "check": check})
