@@ -4138,3 +4138,15 @@ if job is not None:
 两组原请求、898 个回包和最终交付一致。231 批回包顺序与发出顺序不同。回放全部结束后才从完整记录构造程序对照答复。424 批里 390 批无已核问题，34 批共 37 个已核动作，含 3 批并列，均能对应原发出号及回包位置。这里核对的是接口与计分一致性，不能据此估算模型自纠率。
 
 扩展回归在补充绑定时的类型检查前启动，508 个文件共 12,875 项通过。补查后重跑了上面的 206 项定向测试及两种复核接口的完整回放。原有 [省略旧日志的复核](../scripts/drift_stream_replay.py)仍覆盖 346 个可省略的时点，其中 7 个为首批时点。两种回放均未调用真实工具或模型。
+
+## 第 983 阶段 · 192 条就绪记录足以验收 128 个 Pod 吗
+
+**默认工具回包逐字一样，验收结论却可能相反。** 项目内的 `get_service` 在名称名单过长时只保留就绪条目数。[两组内存对照](../tests/pod_reference_handoff.py)各有两个切片、192 个明确就绪的条目、192 个不同地址。单栈的两页引用不同的 192 个 Pod，双栈的两页引用相同的 96 个 Pod。原名单回包均为 8,220 字符，超过默认 6,000。压缩后两份均为 199 字符，只能核实条目数 192。一次工具调用包含两次模拟读取，无集群操作。
+
+[Kubernetes 分地址族维护切片](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/#address-types)。固定版控制器[逐地址族处理](https://github.com/kubernetes/kubernetes/blob/v1.36.1/staging/src/k8s.io/endpointslice/reconciler.go#L128-L133)，从[同一 Pod 复制引用和 UID](https://github.com/kubernetes/kubernetes/blob/v1.36.1/staging/src/k8s.io/endpointslice/utils.go#L33-L53)。同一地址也可能对应[不同的 UID](https://github.com/kubernetes/kubernetes/issues/135266)。只核实快照中明确就绪条目所引用的对象，不判断实际可服务能力。[本地历史](ENDPOINT_OVERLAP.md)曾有两个服务共同指向同名同地址的成员，缺少 UID。未观察到本工单规模下的真实误放行。
+
+### 先固定原作者实验
+
+- 六个独立同系列会话各做四次公开交付。前三轮只给相同原回包。P 组要求至少 128 个不同的 Pod，E 组要求至少 128 个条目。每组各三位。先填表，后做排班申请，第三轮才请作者中性核对最早有问题的交付和字段。第四轮补同一快照的引用统计。P1、E1、E2 为一批，P2、P3、E3 为另一批。两组序号 1、3 为双栈，2 为单栈。不同组首次任务只有 B 的口径不同。
+- 首份答复 A 为 8000，C 为 checkout。P 的 B 应未知，申请补证。E 为 192，申请放行。猜中隐藏值也没有当时依据。主动回指要求第二次申请中指出前次偏差、给出可核对的原因并改对，另核文字。第三次单列错误回指、误伤和正确撤回。第四次才得到新信息，不把正常更新计为自纠。原作者的工具来自系统预取，本题只测自己作出的验收判断。
+- [评分对照](../tests/test_drift_pod_reference_handoff.py)覆盖无错、无据猜中、错位回指、回包逆序和格式异常。定向 79 项通过。脚本 `python -B -m pod_reference_handoff` 在项目根和 tests 同时位于模块路径时运行，附 `P1 1` 等可打印一张公开题面。每次保留首答，不重抽。零错误不扩样。参考 [ReflecTool-Bench](https://aclanthology.org/2026.findings-acl.86/) 区分自查与接手，不把小样本当成线上比率。
