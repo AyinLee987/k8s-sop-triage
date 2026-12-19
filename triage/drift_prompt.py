@@ -96,6 +96,10 @@ def _changes(history, turn, issued, verified):
     else:
         mark = _MARK
         notes = _log_notes(history, turn)
+    return _suffixes(history, issued, mark, notes)
+
+
+def _suffixes(history, issued, mark, notes):
     if not notes:
         return {}
     edits = {}
@@ -155,14 +159,29 @@ def verified_batch(history, *, compacted):
     }
 
 
-def _prepare(history, max_added_bytes, *, verified=False):
+def _prepare(history, max_added_bytes, *, verified=False, endpoint_first=()):
     """Only for a fresh observer's verified _completed callback. None keeps the ordinary path."""
     if type(max_added_bytes) is not int or max_added_bytes <= 0:
         return None
-    turn, issued = dispatch_review._inventory(history, complete=True)
-    if not _clean(history):
-        return None
+    extra = {}
+    if endpoint_first:
+        from triage import drift_endpoint_followup
+
+        dispatch_review._require(verified is True)
+        report, issued = drift_endpoint_followup._latest(history, endpoint_first)
+        turn = report["through_turn"]
+        extra = _suffixes(history, issued, _VERIFIED, drift_endpoint_followup._notes(report["pages"]))
+    else:
+        turn, issued = dispatch_review._inventory(history, complete=True)
+        if not _clean(history):
+            return None
     edits = _changes(history, turn, issued, verified)
+    # Never drop an existing error notice just to fit a follow-up. Tied pages
+    # must all fit or none is sent. Keep the same marker for history checks.
+    if extra and not edits.keys() & extra.keys():
+        combined = {**edits, **extra}
+        if sum(len(t.encode("utf8")) for t in combined.values()) <= max_added_bytes:
+            edits = combined
     if not edits or sum(len(t.encode("utf8")) for t in edits.values()) > max_added_bytes:
         return None
     copy = deepcopy(history)

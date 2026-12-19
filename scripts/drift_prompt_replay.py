@@ -11,7 +11,14 @@ from pathlib import Path
 
 from scripts import drift_stream_replay as replay
 from scripts import incident_stream_replay as stream
-from triage import decision_drift, drift_prompt, holmes_io, log_precision
+from triage import (
+    decision_drift,
+    drift_endpoint_followup,
+    drift_prompt,
+    endpoint_progress,
+    holmes_io,
+    log_precision,
+)
 from triage.redecision import require
 
 
@@ -38,6 +45,60 @@ def _plan(report, *, verified=False):
     return plan
 
 
+def _include_endpoints(plan, history, report):
+    """Check the lab inputs independently of the observer's state and ranking.
+
+    This oracle is intentionally strict: the replay must fit all expected
+    notes. The live reader instead keeps the original errors on overflow.
+    """
+    first = {
+        (v["turn"], v["issued"]): v
+        for v in decision_drift.first_verified(report)
+        if v["kind"] in ("address_index", "nested_port_iteration")
+    }
+    if not first:
+        return
+    decisions = [i for i, msg in enumerate(history) if msg["role"] == "assistant"]
+    require(len(decisions) == report["turns"])
+    for t, index in enumerate(decisions, 1):
+        expected = {}
+        for group in endpoint_progress.at_decision(history[:index]):
+            for e in group["errors"]:
+                v = first.get((e["turn"], e["issued"]))
+                if not v or e["visible_from"] >= t:
+                    continue
+                require(e["visible_from"] == v["verified_from"])
+                eligible = []
+                for p in group["pages"]:
+                    if p["turn"] >= e["visible_from"]:
+                        eligible.append(p)
+                    elif not p["missing"]:
+                        eligible.clear()
+                        break
+                if not eligible:
+                    continue
+                rank = min((len(p["missing"]), p["visible_from"]) for p in eligible)
+                for p in eligible:
+                    if p["visible_from"] != t or (len(p["missing"]), t) != rank:
+                        continue
+                    require(p["turn"] == t - 1 and p["issued"] > e["issued"])
+                    key = (p["issued"], tuple(p["fields"]), tuple(p["missing"]), p["ready_label"])
+                    expected.setdefault(key, []).append({k: v[k] for k in ("turn", "issued", "kind")})
+        for (n, fields, missing, ready), origins in sorted(expected.items()):
+            batch = plan.setdefault(t, {})
+            kind, pages = batch.setdefault(n, ("endpoint_followup", []))
+            require(kind == "endpoint_followup")
+            pages.append(
+                {
+                    "issued": n,
+                    "fields": list(fields),
+                    "missing": list(missing),
+                    "ready_label": ready,
+                    "origins": sorted(origins, key=lambda v: v["issued"]),
+                }
+            )
+
+
 def _verify_input(original, actual, numbers, expected):
     require(len(original) == len(actual))
     notes = []
@@ -52,6 +113,8 @@ def _verify_input(original, actual, numbers, expected):
             require(old["name"] == "fetch_pod_logs")
             text = drift_prompt._origin(page) if kind == "filter" else drift_prompt._status(page)
             suffix = "\n\n" + drift_prompt._MARK + text
+        elif kind == "endpoint_followup":
+            suffix = "\n\n" + drift_prompt._VERIFIED + drift_endpoint_followup._notes(page)[n]
         else:
             require(page["kind"] == kind and page["issued"] == n)
             suffix = "\n\n" + drift_prompt._VERIFIED + drift_prompt._verified_text(page)
@@ -65,9 +128,12 @@ def _verify_input(original, actual, numbers, expected):
 
 
 class _Replay(replay._Replay):
-    def __init__(self, history, archive, expected, *, verified=False):
+    def __init__(self, history, archive, expected, *, verified=False, endpoint_followup=False):
         super().__init__(history, archive)
         self.plan = _plan(expected, verified=verified)
+        if endpoint_followup:
+            require(verified)
+            _include_endpoints(self.plan, history, expected)
         self.numbers = {key: i for i, key in enumerate(self.requests, 1)}
         self.edits = []
 
@@ -81,18 +147,25 @@ class _Replay(replay._Replay):
         return super()._complete(messages=expected, stream=stream, **kwargs)
 
 
-def reproduce(source, *, verified=False):
+def reproduce(source, *, verified=False, endpoint_followup=False):
     require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
     require(all(version(k) == v for k, v in stream.loop._VERSIONS.items()))
     plain = stream.loop._compile(source, False)
-    trial = stream.loop._compile(source, True, shadow=True, log_prompt=not verified, verified_prompt=verified)
+    trial = stream.loop._compile(
+        source,
+        True,
+        shadow=True,
+        log_prompt=not verified,
+        verified_prompt=verified,
+        endpoint_followup=endpoint_followup,
+    )
     same, checks = Counter(), Counter()
     edits = []
     for label, h, a in stream.trial.histories():
         expected = decision_drift.locate(h, compacted=False)
         require(expected and expected["last"] == "answer")
         before = stream._Replay(h, a)
-        after = _Replay(h, a, expected, verified=verified)
+        after = _Replay(h, a, expected, verified=verified, endpoint_followup=endpoint_followup)
         counts = before.drive(plain)
         require(before.observer is None and after.drive(trial) == counts)
         require(after.observer and after.observer.observed == after.calls)
@@ -111,7 +184,7 @@ def reproduce(source, *, verified=False):
         "same_per_arm": same,
         "checked": checks,
         "temporary_inputs": edits,
-        **({"mode": "verified"} if verified else {}),
+        **({"mode": "verified_with_endpoints" if endpoint_followup else "verified"} if verified else {}),
     }
 
 
@@ -119,9 +192,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--verified", action="store_true", help="Only the last batch's verified actions")
+    parser.add_argument(
+        "--endpoint-followup", action="store_true", help="Add endpoint field observations to the verified arm"
+    )
     args = parser.parse_args()
     try:
-        data = reproduce(args.source, verified=args.verified)
+        data = reproduce(
+            args.source,
+            verified=args.verified or args.endpoint_followup,
+            endpoint_followup=args.endpoint_followup,
+        )
     except Exception:  # noqa: BLE001 - never print a raw provider message
         parser.exit(2, "Unable to verify temporary model input.\n")
     print(json.dumps(data, allow_nan=False, sort_keys=True))

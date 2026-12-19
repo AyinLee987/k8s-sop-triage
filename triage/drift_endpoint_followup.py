@@ -43,6 +43,31 @@ def _best(origin, pages, turn):
     ]
 
 
+def _notes(pages):
+    """Fixed vocabulary, one suffix per incoming page. No echo of any tool output."""
+    from triage import endpoint_groups
+
+    descriptions = {
+        "address_index": "把地址字符串当对象读",
+        "nested_port_iteration": "在端点内遍历了空的端口字段",
+    }
+    out = {}
+    for page in pages:
+        n = page["issued"]
+        origins = "、".join(
+            f"第 {row['turn']} 轮 #{row['issued']} {descriptions[row['kind']]}" for row in page["origins"]
+        )
+        fields = "、".join(endpoint_groups._FIELDS[k] for k in page["fields"])
+        missing = "、".join(endpoint_groups._FIELDS[k] for k in page["missing"])
+        text = f"{origins}。后查 #{n} 本页可核实{fields}。"
+        if missing:
+            text += f"仅凭本页无法核实{missing}。"
+        if page["ready_label"]:
+            text += "ready 列名不能证明已筛选就绪端点。"
+        out[n] = out.get(n, "") + text
+    return out
+
+
 def _latest(history, first):
     turn, issued = drift_prompt._checked_history(history)
     sources = _sources(first, turn)

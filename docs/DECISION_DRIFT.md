@@ -2156,3 +2156,21 @@ FL07-r3 的 #24 把地址字符串当对象读。#25 改对地址后正常返回
 - [选择规则](../triage/drift_endpoint_followup.py)只取错误回包可见之后才发出的查询。较早或同批已有完整页时不再提示。选择缺项最少、最早出现的后查页，只在新证据刚到时显示。同批并列展示，已展示的同等级证据在后面几轮不再重复。当前页能核对所有目标字段，也不代表全部对象齐全或故障恢复。
 - [Kubernetes 的 EndpointSlice 说明](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/)指出端口适用于同一切片内的端点。一个 Service 的不同切片可能有不同的端口。不能把两页分别给出的地址和端口拼成实际映射。
 - [合成对照](../tests/test_drift_endpoint_followup.py)检查两页互补、完整页优先、旧页、并发倒序、错误 ID、输入篡改和非首批报错。沿用 [AgentRx](https://arxiv.org/abs/2602.02475) 的逐步证据核对思路，并参考 [ToolSandbox](https://github.com/apple-aiml-research/ToolSandbox) 将中间目标和最终结果分开。本步只加只读入口。下一步单独检验临时提示是否能到达下一次模型输入。
+
+## 第 871 阶段 · 在下一次模型输入看到补查的边界
+
+可选调用 `observer.next_verified_input(history, compacted=False, max_added_bytes=1024, endpoint_followup=True)`。由宿主确认真实上下文余量，仅当次使用副本。默认不附补查。补查说明按原始发出号绑定；同一张回包可对应多个首错。当前批的错误提示优先，同批补查说明不能一起放下时全部略过，历史消息和已保存的工具结果保持原样。
+
+[离线回放](../scripts/drift_prompt_replay.py)使用固定 Holmes 27c623e、LiteLLM 1.103.5、OpenAI Python 2.44.0、Pydantic 2.13.4。运行 `python -B -m scripts.drift_prompt_replay --source "$HOLMES" --verified`，将末项改为 `--endpoint-followup` 对比。两次均先核对无提示输入。另用每个截断前缀中的可核对页独立排序，比较每处插入点及完整消息；页面解析共用同一组规则。
+
+| 24 份固定学习调查，475 次模型输入 | 临时改过的输入数 | FL07-r3 |
+|---|---:|---|
+| 原始回放 | 0 | 无提示 |
+| 当前批已核实问题 | 37 | 第 14 轮看见 #24 的地址错误，增加 146 字节 |
+| 再加首批 EndpointSlice 补查 | 38 | 保留原提示，第 15 轮看见 #25 的补查边界，增加 145 字节 |
+
+新增内容如下，未引用响应正文。
+
+> 【本地动作核对】第 13 轮 #24 把地址字符串当对象读。后查 #25 本页可核实地址。仅凭本页无法核实端口号。
+
+451 批中 231 批回包顺序和发出顺序不同，898 次工具回包与归档一致。复用冻结的回答，没有实际模型或集群调用。这次只验证到达位置、允许出现的内容和原始历史未受污染。不能据此认为模型主动承认错误或减少了后查。

@@ -100,20 +100,29 @@ class DriftObserver(decision_observer.DecisionObserver):
             history, compacted, lambda rows: drift_endpoint_followup._latest(rows, self._first_verified)[0]
         )
 
-    def next_verified_input(self, history, *, compacted, max_added_bytes):
+    def next_verified_input(self, history, *, compacted, max_added_bytes, endpoint_followup=False):
         """Optional one-call copy for this batch only. Never persist it or pass it to choose.
 
         Supply the actual appended history, not a reconstructed dump with nulls
         reinserted. Only use with host-verified model headroom. None keeps the
         original input and does not certify that the batch was error-free.
+        With endpoint_followup=True also show newly observed fields for
+        earlier, confirmed EndpointSlice errors in the first affected batch.
         No tool authorization, replacement or additional model call is implied.
         """
         # This private flag can only suppress work. Never use the mutable
         # public display to authorize a note, even for the same batch.
-        if not self._may_have_feedback:
+        first = ()
+        if endpoint_followup is True and drift_endpoint_followup._sources(
+            self._first_verified, self.observed
+        ):
+            first = self._first_verified
+        if not self._may_have_feedback and not first:
             return None
         note = self._completed(
-            history, compacted, lambda rows: drift_prompt._prepare(rows, max_added_bytes, verified=True)
+            history,
+            compacted,
+            lambda rows: drift_prompt._prepare(rows, max_added_bytes, verified=True, endpoint_first=first),
         )
         return note["messages"] if note else None
 
