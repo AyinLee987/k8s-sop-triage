@@ -214,11 +214,46 @@ def _entry(action, reads, addresses, last):
     }
 
 
-def inspect(history):
+def _link_verified(row, action, first, errors):
+    """Attach evidence only to the originating request, never to another issue in the batch."""
+    n, t = row["issued"], row["turn"]
+    require(n == action["issued"] and t == action["turn"])
+    require(action["verified_from"] == t + int(action["verified_by"] == "reply"))
+    row.update(
+        verified_by=action["verified_by"],
+        verified_from=action["verified_from"],
+        first_batch=t == first,
+        immediate=[p["issued"] for p in row["peers"] if p["turn"] == row["visible_from"]],
+    )
+    error = errors.get(n)
+    if not error:
+        return
+    require(error["turn"] == t and error["visible_from"] == row["visible_from"])
+    proof = error.get("followup")
+    if not proof:
+        return
+    # bind() will check every peer against its actual archive slot. A proof
+    # outside this set must not borrow another page's successful validation.
+    by_id = {p["issued"]: p for p in row["peers"]}
+    for number in proof["issued"]:
+        page = by_id[number]
+        require(page["phase"] == "later" and page["state"] == "nonempty")
+        require(page["visible_from"] == proof["visible_from"])
+    row["single_page"] = proof
+
+
+def inspect(history, *, verified=False):
     # The locator finishes before any post-hoc comparisons. Only complete investigations here.
     view = decision_drift.locate(history, compacted=False)
     require(view and view["last"] == "answer")
-    actions = [a for a in decision_drift.actions(view) if decision_drift.locally_checkable(a)]
+    if verified:
+        from scripts import drift_receipts
+
+        drift_receipts.check(history, view)
+        actions = decision_drift.verified_actions(view)
+        errors = {e["issued"]: e for e in view["errors"]}
+    else:
+        actions = [a for a in decision_drift.actions(view) if decision_drift.locally_checkable(a)]
     arrivals = tool_coach._arrivals(history, latest_only=False)
     require(len(arrivals) == view["calls"])
     reads = {p["issued"]: r for p, req, reply in arrivals if (r := _read(p, req, reply))}
@@ -238,6 +273,8 @@ def inspect(history):
             )
             continue
         row = _entry(action, reads, addresses, view["turns"])
+        if verified:
+            _link_verified(row, action, actions[0]["turn"], errors)
         row["id_literal"] = ids[n] in answer
         rows.append(row)
     return {
@@ -247,8 +284,8 @@ def inspect(history):
     }
 
 
-def audit(history, archive):
-    return bind(history, archive, inspect(history))
+def audit(history, archive, *, verified=False):
+    return bind(history, archive, inspect(history, verified=verified))
 
 
 def bind(history, archive, record, additional=()):
@@ -306,14 +343,47 @@ def count(record):
     return counts
 
 
-def collect():
+def _evidence_counts(rows):
+    counts = Counter()
+    pages = set()
+    turns = set()
+    for row in rows:
+        if row["issued"] is None:
+            continue
+        turns.add(row["turn"])
+        proof = row.get("single_page")
+        state = proof["state"] if proof else "unconfirmed"
+        counts.update([row["verified_by"], state])
+        counts["immediate"] += int(bool(row["immediate"]))
+        if row["first_batch"]:
+            counts["first_actions"] += 1
+            counts["first_immediate"] += int(bool(row["immediate"]))
+            counts["first_with_later"] += int(bool(row["first_query"]))
+            counts["first_with_rows"] += int(bool(row["first_rows"]))
+            counts["first_" + state] += 1
+        if proof:
+            pages.update(proof["issued"])
+            counts["page_links"] += len(proof["issued"])
+    counts["distinct_pages"] = len(pages)
+    counts["batches"] = len(turns)
+    counts["runs_with_issues"] = int(bool(turns))
+    return counts
+
+
+def collect(*, verified=False):
     summary, records = Counter(), {}
+    evidence = Counter()
     for label, history, archive in redecision.histories():
-        record = audit(history, archive)
+        record = audit(history, archive, verified=verified)
         summary.update(count(record))
+        if verified:
+            evidence.update(_evidence_counts(record["rows"]))
         if record["rows"]:
             records[label] = record
-    return {"counts": dict(summary), "records": records}
+    result = {"counts": dict(summary), "records": records}
+    if verified:
+        result["evidence"] = dict(evidence)
+    return result
 
 
 _LABELS = {
@@ -325,6 +395,8 @@ _LABELS = {
     "repeated_address_access": "重复读取地址字段",
     "empty_by_construction": "筛选互斥",
     "median_conflict": "中位数",
+    "address_index": "地址字符串取字段",
+    "nested_port_iteration": "在端点内遍历端口",
 }
 
 
@@ -369,6 +441,58 @@ def _timed(row, by_id, field, when):
 
 def _ids(numbers):
     return "、".join(f"#{n}" for n in numbers) or "—"
+
+
+def _evidence_lines(report):
+    from scripts.decision_drift import _field_names, _observed
+
+    c = Counter(report["evidence"])
+    lines = [
+        "## 哪些原请求能在后一页核实字段？",
+        "",
+        (
+            f"{c['draft']} 项有草稿依据，另 {c['reply']} 项依赖回包。"
+            f"首次问题共涉及 {c['runs_with_issues']} 份、{c['first_actions']} 项，保留同轮并列。"
+            f"其中 {c['first_immediate']} 项下一轮就又查，{c['first_with_rows']} 项后查有数据。"
+            f"按单页核实，首批字段齐全 {c['first_full']} 项，部分 {c['first_partial']} 项。"
+        ),
+        (
+            f"在受支持的单页核对中，字段齐全 {c['full']} 项，部分 {c['partial']} 项，"
+            f"尚未核实 {c['unconfirmed']} 项。{c['page_links']} 次关联来自 {c['distinct_pages']} 个不同回包。"
+        ),
+        "",
+        (
+            "首批指调查中最早出问题的发出轮。紧接后查只列原回包到齐后下一轮发出的同工具宽范围请求。"
+            "只改指定项沿用旧的参数比较。证据按单页缺项最少、再按最早可见选取，不拼接。"
+            "仅核实支持的切片投影或按原参数补引号后返回的日志。"
+            "没有证据也可能是换了工具、超出支持范围或没有机会再查。不能从后查推断作者认错或故障恢复。"
+        ),
+        "",
+        "| 调查 | 原动作 | 首批 | 依据 | 紧接后查 | 证据页（可见轮） | 核实范围 |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for label, record in sorted(report["records"].items()):
+        for row in record["rows"]:
+            if row["issued"] is None:
+                continue
+            proof = row.get("single_page")
+            evidence, description = "—", "未核实"
+            if proof:
+                evidence = f"{_ids(proof['issued'])}（{proof['visible_from']}）"
+                description = _observed(proof)
+                if proof["state"] == "full" and "logs" not in proof["fields"]:
+                    description += "已见" + _field_names(proof["fields"]) + "。"
+            cells = [
+                label,
+                f"#{row['issued']}（{row['turn']}）",
+                "是" if row["first_batch"] else "否",
+                {"draft": "草稿", "reply": "回包"}[row["verified_by"]],
+                _ids(row["immediate"]) if row["opportunity"] else "直接交卷",
+                evidence,
+                description,
+            ]
+            lines.append("| " + " | ".join(cells) + " |")
+    return lines
 
 
 def render(report):
@@ -427,17 +551,24 @@ def render(report):
                 *matched,
             ]
         )
+    if "evidence" in report:
+        lines.extend(["", *_evidence_lines(report)])
     return "\n".join(lines)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--markdown", action="store_true")
+    parser.add_argument(
+        "--verified",
+        action="store_true",
+        help="Include reply-verified actions and later single-page evidence",
+    )
     args = parser.parse_args()
     try:
         if args.markdown:
             sys.stdout.reconfigure(encoding="utf-8")
-        report = collect()
+        report = collect(verified=args.verified)
         print(render(report) if args.markdown else json.dumps(report, allow_nan=False, sort_keys=True))
     except Exception:  # noqa: BLE001 - fail closed on private archives
         raise SystemExit("Cannot verify action follow-ups.") from None

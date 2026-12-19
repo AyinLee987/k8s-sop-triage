@@ -37,6 +37,8 @@
 
 **能从原记录判断作者自己发现了错误吗？** [对照公开正文的位置](DECISION_DRIFT.md#第-833-阶段--能从旧记录里看出作者有没有主动指出首错吗)，18 份出现首错的调查中，16 份在回包之后直到交卷前仍有工具决策，却没有公开文字。仅 2 份有文字可供核对，内容是否涉及首错未知。不能把这 2 份当作主动发现，也不能把其余 16 份算成失败。
 
+[按首批追到后续证据](DECISION_DRIFT.md#第-836-阶段--指出哪一步走偏后能核对哪次后查吗)时，18 份调查最早出问题的一轮共涉及 21 个工具动作。12 个紧接着又查同类资源或同名 Pod，12 个后来拿到非空结果。按现有单页核对，只有 FL07-r3 的 #25 能证实补到部分目标字段，仍缺端口号。另 20 个未核实，其中包括换工具和不在规则覆盖范围的情况。
+
 在离线 Holmes 中，[下一轮输入](DECISION_DRIFT.md#第-818-阶段--怎样让下一轮看到刚才哪一步有问题)能附上刚才哪一轮、哪一个请求、哪个字段有问题。39 个工具动作都在紧接着的 36 次模拟模型输入里定位到，其他 439 次输入不变。另 1 个终稿问题没有下一次自然调用。模型沿用原回答，这一步只核实提示送到哪里，实际采纳和误诊变化仍未知。
 
 ## 为什么没有报错也能查到走偏的位置？
@@ -131,7 +133,7 @@ python -B -I -S scripts/decision_drift.py --run FL04-r3 --through-turn 16 --veri
 python -B -I -S scripts/decision_drift.py --run FL02-r2 --archive-map --verify
 python -B -I -S scripts/decision_drift.py --run FL09-r2 --trace-evidence --archive-map --verify
 python -B -I -S scripts/decision_drift.py --run FL04-r2 --trace-evidence --verify
-python -B -I -S scripts/drift_followup.py --markdown
+python -B -I -S scripts/drift_followup.py --verified --markdown
 python -B -I -S scripts/drift_error_scope.py
 python -B -I -S scripts/drift_answer_evidence.py
 python -B -I -S scripts/drift_relaxed_rows.py --markdown
