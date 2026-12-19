@@ -99,7 +99,7 @@ def _page(sent, request, reply):
     totals = log_funnel._formatted_totals(params, body)
     if not totals or not (lines := displayed(params, body, totals)):
         return None
-    return totals["available"], lines
+    return totals, lines
 
 
 def _evidence(original, lines):
@@ -193,5 +193,6 @@ def trace(messages, checks):
                 sources.append((pos, sent, key))
                 pages.setdefault(key, [])
         elif key in pages and (valid := _page(sent, req, reply)):
-            pages[key].append((pos, sent, *valid))
+            totals, lines = valid
+            pages[key].append((pos, sent, totals["available"], lines))
     return [item for pos, args, key in sources for item in _milestones(pos, args, pages[key])]
