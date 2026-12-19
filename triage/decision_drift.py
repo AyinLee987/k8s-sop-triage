@@ -39,6 +39,7 @@ _require = dispatch_review._require
 
 # A detached first-review placeholder must never serve as an original receipt.
 _OMITTED_LOG = "【自查副本省略旧日志】此处省略了旧日志回包。原请求及回包位置保留。"
+_BATCH_BOUNDARY = "【当批复核副本】较早的工具批次已省略，不能判断此前发生了什么。"
 
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
@@ -401,6 +402,7 @@ def _prefix(messages, compacted):
         elif role == "tool":
             _require(started and msg.get("content") != _OMITTED_LOG)
         else:
+            _require(msg.get("content") != _BATCH_BOUNDARY)
             users += int(role == "user")
             _require(not started and users <= 1 and role in ("user", "system", "developer"))
     _require(messages[-1]["role"] == "assistant")

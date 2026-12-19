@@ -47,6 +47,21 @@ def _measure(rows, cut, count):
     for cap in (8192, 16384, 32768):
         cost[f"current_fits_{cap}"] = int(current <= cap)
     cost.update(meter._prices(full + q, current + q, common, full - current))
+    if first < last:
+        view = drift_batch_review._view(rows, cut)
+        require(holmes_io._same_json(view[:first] + view[first + 1 : -1], compact))
+        marked = sum(count(meter._wire(m)) for m in view)
+        require(marked > current + q and view[-1] == drift_batch_review._question())
+        cost.update(
+            marked_views=1,
+            marked=marked,
+            boundary=marked - current - q,
+            marked_fits=int(marked <= meter._CAP),
+            marked_fits_32768=int(marked <= 32768),
+            marked_fits_16384=int(marked <= 16384),
+        )
+        prices = meter._prices(full + q, marked, common, full - current)
+        cost.update({"marked_" + k: v for k, v in prices.items()})
     return cost
 
 

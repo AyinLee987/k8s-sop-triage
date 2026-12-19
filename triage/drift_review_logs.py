@@ -99,7 +99,20 @@ def _prepare(actor, rows, prior, request_id):
     session = drift_self_review._freeze_first(rows, prior, request_id, through, issued, omitted=slots)
     messages = _view(rows, slots)
     count = len(slots)
-    pending = [(request_id, _digest(messages), session["finish"])]
+
+    def score(body, *, request_id):
+        report = session["finish"](body, request_id=request_id)
+        if report is None:
+            return None
+        return {**report, "input": "older_logs_omitted", "omitted_logs": count}
+
+    bind = _binding(actor, through, request_id, messages, score)
+    return {"through_turn": through, "omitted_logs": count, "messages": messages, "bind": bind}
+
+
+def _binding(actor, through, request_id, messages, callback):
+    """Bind a detached input once, then take only its first answer, even after the host advances."""
+    pending = [(request_id, _digest(messages), callback)]
     owner = ref(actor)
 
     def bind(history, *, compacted, sent, request_id):
@@ -109,6 +122,9 @@ def _prepare(actor, rows, prior, request_id):
             observer = owner()
             _require(observer is not None and observer.active and observer.observed == through)
             _require(compacted is False and _digest(sent) == expected_digest)
+            # Continuity digests alone serialize a tuple like a list. Recheck
+            # the original JSON types as well as the detached copy at binding.
+            _require(type(history) is list and holmes_io._same_json(history, history))
             # Check the same observer and original receipts again at send time.
             # A later choice must never retarget this view.
             ready = observer._completed(history, compacted, lambda _: {"through_turn": through})
@@ -116,12 +132,17 @@ def _prepare(actor, rows, prior, request_id):
         except dispatch_review._INVALID:
             return None
 
+        remaining = [score]
+
         def finish(body, *, request_id):
-            report = score(body, request_id=request_id)
-            if report is None:
+            try:
+                consume = remaining.pop()
+            except IndexError:
                 return None
-            return {**report, "input": "older_logs_omitted", "omitted_logs": count}
+            if type(request_id) is not str or request_id != expected_id:
+                return None
+            return consume(body, request_id=request_id)
 
         return finish
 
-    return {"through_turn": through, "omitted_logs": count, "messages": messages, "bind": bind}
+    return bind

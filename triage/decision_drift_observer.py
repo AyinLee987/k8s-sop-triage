@@ -272,6 +272,19 @@ class DriftObserver(decision_observer.DecisionObserver):
         )
         return result["finish"] if result else None
 
+    def prepare_batch_review(self, history, *, compacted, request_id):
+        """Optional isolated check of this batch only. Never continue the investigation with this copy.
+
+        No cut is offered on the opening batch, with older dependencies or at an
+        invalid boundary. Bind the actual copy before the next decision. No tools,
+        automatic dispatch or conclusion about which batch first went wrong.
+        """
+        from triage import drift_batch_review
+
+        return self._completed(
+            history, compacted, lambda rows: drift_batch_review._prepare(self, rows, request_id)
+        )
+
     def prepare_first_log_review(self, history, *, compacted, request_id):
         """Prepare a separate first-issue review with older verified log pages omitted.
 

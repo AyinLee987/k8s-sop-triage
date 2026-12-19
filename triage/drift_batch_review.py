@@ -6,7 +6,15 @@ the earliest mistake, business intent, or what was known in an omitted batch.
 
 from __future__ import annotations
 
-from triage import decision_drift, drift_prompt, drift_self_review, holmes_io
+from copy import deepcopy
+
+from triage import (
+    decision_drift,
+    drift_prompt,
+    drift_review_logs,
+    drift_self_review,
+    holmes_io,
+)
 from triage.dispatch_review import _require
 
 
@@ -52,3 +60,28 @@ def _check(rows):
     if not holmes_io._same_json(relative, decision_drift._completed_actions(isolated, 1)):
         return actions, "changed", None
     return actions, "equivalent", (first, last)
+
+
+def _view(rows, cut):
+    first, last = cut
+    _require(first < last)
+    boundary = {"role": "user", "content": decision_drift._BATCH_BOUNDARY}
+    return deepcopy([*rows[:first], boundary, *rows[last:], _question()])
+
+
+def _prepare(actor, rows, request_id):
+    _require(type(request_id) is str and request_id.strip())
+    _, _, cut = _check(rows)
+    if cut is None or cut[0] == cut[1]:
+        return None
+    messages = _view(rows, cut)
+    # Score against the original stream, never a renumbered local transcript.
+    session = drift_self_review._begin(rows, None, with_receipts=True)
+    through = session["through_turn"]
+
+    def score(body, *, request_id):
+        report = session["finish"](body)
+        return {**report, "input": "current_batch_only"}
+
+    bind = drift_review_logs._binding(actor, through, request_id, messages, score)
+    return {"through_turn": through, "messages": messages, "bind": bind}
