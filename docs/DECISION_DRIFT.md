@@ -3265,3 +3265,38 @@ Get-Content -Raw -Encoding utf8 examples/drift-name-conflict.json |
 用 `python -B -I -S tests/drift_answer_replay.py` 运行[两个独立进程](../tests/drift_answer_replay.py)。学习集 451 份工具草稿和 451 批回包的输出一致。24 份交卷去掉新字段后也完全一致。20 份可读，其中 19 份符合主诉核对结构，17 份满足严格编辑条件。另 2 份结构损坏且都有候选标点位置，其中 1 份有分项歧义。还有 2 份报告后有正文。多块与尾文等特征可能重叠。
 
 另以第 938 阶段 `59d85c6e` 代码作旧端重跑 926 个时点，仍无旧字段差异。交卷耗时中位数 17.75 → 17.97 毫秒，P95 为 38.04 → 39.44 毫秒，逐对差的 P95 为 6.22 毫秒。只测本地进程通信与核对。106 项定向回归通过。没有向模型发送提示，不增加已定位首错数。
+
+## 第 940 阶段 · 提交前核对路由计数取自哪一步
+
+用第 939 阶段的 `with-checks`，在项目根目录运行[合成样例](../examples/drift-route-counts.json)。
+
+~~~powershell
+Get-Content -Raw -Encoding utf8 examples/drift-route-counts.json |
+  ConvertFrom-Json | ConvertTo-Json -Depth 12 -Compress |
+  python -B -I -S scripts/dispatch_review.py --jsonl --verified-step with-checks |
+  ForEach-Object { ($_ | ConvertFrom-Json).review.answer_checks.routes.fields.note }
+~~~
+
+样例提示商品页的 38 和 10 是两次查询各自的文本命中行数。工具按时间继续筛选后是 29 和 7 行。没有自动改写为 29 次中有 7 次慢。两次读取的输入量不同，过滤也没限制方法。[Holmes 日志工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L698-L779)先匹配文本再过滤时间然后限量展示。[Loki 的计数定义](https://grafana.com/docs/loki/latest/query/metric_queries/)也区分日志条目与抽取的值。业务上要看同一批请求的实际方法和耗时。
+
+### 一次交卷中的六组数字
+
+FL07-r2 第 29 轮 `root_causes.0.evidence.0`。下表每格依次对应普通查询和追加三位数耗时条件。用调用 ID 对齐[原归档号](ROUTE_COUNTS.md)与 Agent 的发出号。可见轮取两次回包都已到达后能做决定的第一轮。
+
+| 报告行 | 发出号 | 归档号 | 可见轮 | 文本命中行 | 时间筛选后行 | 与报告数字吻合 |
+| --- | --- | --- | ---: | --- | --- | --- |
+| GET / | 31、32 | 35、38 | 16 | 249、109 | 204、93 | 筛前 |
+| GET /product | 33、30 | 37、29 | 16 | 1230、111 | 1027、96 | 筛前 |
+| GET /cart | 35、34 | 32、34 | 16 | 775、101 | 641、85 | 筛前 |
+| POST /cart/checkout | 37、36 | 36、33 | 16 | 99、20 | 79、17 | 筛前 |
+| POST /cart | 38、39 | 31、39 | 16 | 273、0 | 222、0 | 筛前 |
+| POST /setCurrency | 66、67 | 66、67 | 29 | 208、0 | 124、0 | 筛后 |
+
+应核对的决策是**第 29 轮将数字写入报告**。第 14、15 轮发出的商品页查询读取 8588 和 8712 行，输入量不同，但两次查询本身都能正常执行。两边输入行数相同也无法保证同一快照。查询与报告的时长都是 12 分钟，不能确认报告具体指的时段、所用来源或全部业务请求。[工具时间与事件时间](LOG_WINDOW_REPRO.md)也有区别。
+
+### 接入和反例
+
+- [逐轮核对](../triage/decision_route_counts.py)只看当前草稿与已见回包。沿用事后核对的[完整字段识别](../triage/count_review.py)，不取评分、题号或归档副本。同一路由同长度先要求只有两种查询各一次，再要求相同 Pod 和绝对时间参数，最后才看计数。只认可 6 类固定查询，不运行输入表达式。零命中页须能验证在包含条件归零。只展示 POST 的路径页不能支撑 GET 数表对照。
+- `review.answer_checks.routes` 中 `recognized` 数识别的数表行，`compared` 数同阶段两数吻合且分母可区分的行，`fields` 只列筛前吻合的核对项，按字段合并。分母相同、两数混用阶段、重复查询、回包冲突会弃权。结构不适用或超过 50 条不出部分结果。字段之外的撤回、引用等限定仍需人读，不能据此断言写错。每个字段可能复用同一对查询。
+- `python -B -I -S tests/drift_route_replay.py` 在内存中给相同历史换上[合成数表](../tests/drift_route_replay.py)。六组全取筛后时无提醒。每次只换一组，6/6 仅该组出现，包括切换货币。8 种能区分阶段的混写均未配对。原稿的日志采集批次复核仍保留。以上只是已知案例的对照。
+- 两个独立 JSONL 进程对照第 938 阶段旧版，926 个时点无原字段变化。24 次交卷里 19 次结构适用，只有 1 份有完整数表，计 1 字段 6 项可比，5 项需核对。交卷中位耗时 17.70 → 18.15 毫秒，逐对差 P95 为 5.74 毫秒。固定版 Holmes 两组回放各 451 批、898 次模拟回包，旧购物车逻辑仍核到原有 2 对。扩展回归 324 个文件 8,672 项通过。补齐边界与演示后 157 项定向检查通过。

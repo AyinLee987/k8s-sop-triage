@@ -34,6 +34,14 @@ def _answer(history, checks, counts):
     counts["multiple"] += value["framing"] == "multiple"
     counts["located"] += "punctuation" in value
     counts["ambiguous"] += value.get("punctuation", {}).get("ambiguous", False)
+    routes = checks["routes"]
+    require((routes["state"] == "checked") is value["scope_supported"])
+    if routes["state"] == "checked":
+        counts["route_reports"] += bool(routes["fields"])
+        counts["route_fields"] += len(routes["fields"])
+        counts["route_rows"] += sum(len(item["rows"]) for item in routes["fields"])
+        counts["recognized"] += routes["recognized"]
+        counts["compared"] += routes["compared"]
 
 
 def run():
@@ -69,6 +77,8 @@ def run():
     require(counts["tools"] == counts["replies"] == 451 and counts["answer"] == 24)
     require(counts["readable"] == 20 and counts["scope_supported"] == 19)
     require(counts["malformed"] == counts["nonfinal"] == 2)
+    require(counts["route_reports"] == counts["route_fields"] == 1)
+    require(counts["recognized"] == counts["compared"] == 6 and counts["route_rows"] == 5)
     return {"prefixes": n, "counts": counts, "answer_ms": {k: _times(v) for k, v in elapsed.items()}}
 
 
