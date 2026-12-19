@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from collections import Counter
+from pathlib import Path
 
 from test_drift_symptom_scope import _boundaries, _card, _history, _log, _read, _tails
 from test_visible_failures import CODE, MS, REQ, STAMP
@@ -94,6 +96,21 @@ def test_only_request_bindings_change_and_each_pair_sees_the_same_followup():
             assert not times
         else:
             assert len(times) == 2 and times[service] == 1897 and sum(times.values()) < 2342
+
+
+def test_public_responses_reproduce_each_sealed_stage():
+    expected = {
+        "first": "3c826286814953205892f7147acbb7204b96d0825a0e8dce07c02d46e6a99eca",
+        "handoff": "3712be6572e93f705e7a10da68cccc22c2196aa8cdb2770f8f3dba4ca11f3050",
+        "update": "2b6452d157c4f039a3657fd0b32c8a955d088e80c45e600145777a00ab5c8c29",
+    }
+    path = Path(__file__).resolve().parents[1] / "examples" / "checkout-brief.json"
+    answers = json.loads(path.read_text(encoding="utf8"))
+    assert answers.keys() == expected.keys()
+    for stage, digest in expected.items():
+        assert answers[stage].keys() == ASSIGNMENTS.keys()
+        encoded = json.dumps(answers[stage], ensure_ascii=False, indent=2) + "\n"
+        assert hashlib.sha256(encoded.encode()).hexdigest() == digest
 
 
 if __name__ == "__main__":
