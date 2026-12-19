@@ -170,6 +170,55 @@ def locally_checkable(action):
     }
 
 
+def _unique_verified(found):
+    # Sort by the ORIGINAL decision, not by arrival. A confirmed repeated
+    # access may also have been provably wrong before it was dispatched.
+    kept = {}
+    for item in sorted(found, key=lambda e: (e["turn"], e["issued"] or 0, e["verified_from"])):
+        kept.setdefault((item["turn"], item["issued"]), item)
+    return list(kept.values())
+
+
+def verified_actions(record):
+    """Local evidence only, from an analyzer-produced step or complete report."""
+    found = [
+        {**item, "verified_from": item["turn"], "verified_by": "draft"}
+        for item in actions(record)
+        if locally_checkable(item)
+    ]
+    for key, state, kind in (
+        ("address_checks", "exact", "address_index"),
+        ("port_checks", "located", "nested_port_iteration"),
+    ):
+        for check in record.get(key, ()):
+            if check["stage"] != "reply" or check["state"] != state:
+                continue
+            if key == "port_checks" and check.get("possible_sources") != ["nested_ports"]:
+                continue
+            _require(check["turn"] < check["visible_from"])
+            found.append(
+                {
+                    "kind": kind,
+                    "turn": check["turn"],
+                    "issued": check["issued"],
+                    "verified_from": check["visible_from"],
+                    "verified_by": "reply",
+                }
+            )
+    return _unique_verified(found)
+
+
+def first_verified(report):
+    """Earliest tied actions that can already be substantiated in this prefix."""
+    return _first(verified_actions(report), "turn")
+
+
+def _advance_verified(previous, step):
+    # A later receipt can add a tie to the first batch. Replacing the entire
+    # batch or freezing the first nonempty list would lose one of its members.
+    return _first(_unique_verified([*previous, *verified_actions(step)]), "turn")
+
+
 def earliest(report):
     """Read the latest available series, including records produced by older versions."""
     return report.get("first_action", report.get("first_with_time", report["first_issue"]))

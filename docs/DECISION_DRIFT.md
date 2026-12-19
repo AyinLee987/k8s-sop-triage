@@ -4,7 +4,9 @@
 
 目标是在 HolmesGPT 选择下一步或提交诊断时，给出可核对的动作、当时看得到的依据和补救办法。只用本机学习记录。工具报错、报告中的自相矛盾、导致最终误诊的关键步骤分别评估。
 
-**当前入口**　用 `python -B -I -S scripts/decision_drift.py --run FL09-r2 --through-turn 2 --verify` 查看两个并发的首步。把 2 改成 3 才能看到回包。24 份学习记录中有 17 份能直接定位，33 个可核验的动作分布在 30 轮，另有两处判断待复核。JSON 读者按 `first_action`、`first_with_time`、`first_issue` 的顺序取第一个存在的字段，保留同一轮的所有动作。Python 可直接调用 `decision_drift.earliest(report)`。遇到要等回包才能核实的地址错误，另查 `address_checks`，新增 1 份调查。旧阶段的数字保留各自的检查范围。分组统计见[第 759 阶段](#第-759-阶段--把待复核判断移出已核验统计)。
+**当前入口**　只想看首个已核实动作时，用 `python -B -I -S scripts/decision_drift.py --run FL07-r3 --first-verified --archive-map --verify`。无学习记录时可试[合成示例](#第-815-阶段--怎样直接拿到第一个已核实的动作)。Python 调用 `decision_drift.first_verified(report)`，现场观察器读 `observer.first_verified`。24 份中有 18 份能定位，合计 40 个已核实动作。
+
+**原有检查范围**　`decision_drift.earliest(report)` 和 `first_action` 系列保留旧含义，记录发出或提交时已有依据的动作及待复核判断。草稿有 33 个可核验的动作，另有两处判断待复核。后续回包的确认单列在 `address_checks`、`port_checks` 等字段。旧阶段数字保留各自的检查范围。
 
 ## 第一轮 · 请求范围发生冲突后，下一步真的用错了吗？
 
@@ -1382,3 +1384,24 @@ python -B -I -S scripts/decision_drift.py --run FL07-r3 --archive-map --verify
 FL02-r2 第 18 轮发出 #34，下一轮看到 12 个端点的端口数组为空。同批 #35 的 12 项 **Service 配置**却和清单相符。两种观察可以同时成立。第 21 轮终稿里三类匹配用语共现，不能确定它声称验证了哪一层。另看 8 份调查的 Service 回包，3 份至少有一项完整端口配置匹配，3 份只有部分字段可比对。未据此推断因果、误诊或节省调用，也不新加终稿告警。
 
 有固定学习记录时运行 `python -B -m scripts.drift_port_usage`。只看公开助手文字和既有工具记录，不执行历史表达式。词表来自同批记录，未覆盖同义改写、数字暗示或跨句指代。
+
+## 第 815 阶段 · 怎样直接拿到第一个已核实的动作？
+
+用 `--first-verified`。在本机有学习记录时可加 `--learn --archive-map --verify`。只用 Python 标准库的[合成对话](../examples/drift-first.json)可直接运行。
+
+~~~powershell
+Get-Content -Raw -Encoding utf8 examples/drift-first.json | python -B -I -S scripts/decision_drift.py --stdin --first-verified --through-turn 1 --verify
+Get-Content -Raw -Encoding utf8 examples/drift-first.json | python -B -I -S scripts/decision_drift.py --stdin --first-verified --verify
+~~~
+
+- 第一轮同时发出两条请求。只有 #2 的标签列能根据草稿确认。#1 尚不确定 API 组，也不知道会不会取到地址元素。
+- 第二轮两条回包已到。#1 的诊断来自固定 Holmes 模板和 jq 1.8.1 对合成对象的实际处理。确认后把 #1 和 #2 并列，按发出号显示，仍标明 #1 到第二轮才确认。
+- 使用 `--json` 时，`first_verified` 中 `turn` 是原始动作轮，`issued` 是发出号（交卷为 null），`verified_from` 是最早有足够证据的轮次，`verified_by` 标明依据来自草稿还是回包。归档号仅在指定 `--archive-map` 时附加。
+
+Python 里可从完整报告调用 `decision_drift.first_verified(report)`，或在原有观察器确认本轮选择后读 `observer.first_verified`。观察失败或开始检查下一轮时不显示旧结果。旧的 `first_action` 等字段保留原有含义，仍可复查未确认的判断。
+
+[RAFFLES 定义 3.2](https://aclanthology.org/2026.eacl-long.359.pdf)区分首个步骤错误与最终失败归因。[AgentRx](https://arxiv.org/html/2602.02475v1)从终局向前找未恢复的关键失败，[微软实现](https://github.com/microsoft/AgentRx)把逐步核验和裁判分开。这里仅依据当前能看到的证据定位，允许后续恢复，没有判断哪一步导致误诊。
+
+**24 份学习记录中，18 份有可核实动作。** 在原有 33 个草稿动作之外，7 个精确地址报错里有 1 个重犯已计入，再加 1 个只有端点内遍历可解释的端口报错，共 40 个去重位置。新增的端口项是 FL10-r3 第 21 轮 #41，到第 22 轮才确认。#40 不能排除另两处遍历，仍不计入。端口报错也检查单对象与分页计数是否冲突。
+
+只看最早一轮，15 份各有一项、3 份各有两项，共 21 项。另 6 份保留空结果。用原 24 份报告独立比对发出号、归档号、动作类别和证据轮。逐轮截断、离线 Holmes 中的 475 个决策点与完整报告一致，898 次调用的时序和原有报告保持不变。只核实读取接口和证据，未测模型是否采纳。

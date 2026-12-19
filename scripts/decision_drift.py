@@ -60,10 +60,16 @@ def _check_steps(messages, report):
     port_checks, time_checks, column_checks, selector_checks = [], [], [], []
     metadata_checks, address_checks = [], []
     address_drafts = {}
+    verified = decision_drift.verified_actions(report)
+    observed_first = []
     for i, msg in enumerate(messages):
         if msg["role"] == "assistant":
             step = decision_drift.pending(messages[: i + 1], compacted=False)
             _require(step is not None)
+            observed_first = decision_drift._advance_verified(observed_first, step)
+            visible = [v for v in verified if v["verified_from"] <= step["turn"]]
+            tied = [v for v in visible if v["turn"] == visible[0]["turn"]]
+            _require(holmes_io._same_json(observed_first, tied))
             for key in ("terminal", "answer_evidence", "exclusion_log_checks"):
                 expected = report.get(key) if i == len(messages) - 1 else None
                 _require(holmes_io._same_json(step.get(key), expected))
@@ -860,6 +866,67 @@ def render(result):
     return "\n".join(lines)
 
 
+def _compact_verified(report):
+    """Separate opt-in view. Keep the old diagnostic series and its first action untouched."""
+    rows = []
+    count = 0
+    for record in report["records"]:
+        verified = decision_drift.verified_actions(record)
+        count += len(verified)
+        first = decision_drift.first_verified(record)
+        if "archive_by_issued" in record:
+            slots = record["archive_by_issued"]
+            for item in first:
+                if item["issued"] is not None:
+                    item["archive"] = slots[item["issued"] - 1]
+        rows.append({"run": record["run"], "turns": record["turns"], "first_verified": first})
+    return {
+        "version": 1,
+        "checked_prefixes": report["checked_prefixes"],
+        "runs": len(rows),
+        "located": sum(bool(row["first_verified"]) for row in rows),
+        "verified_actions": count,
+        "records": rows,
+    }
+
+
+def _render_verified(compact, report):
+    lines = [
+        "# 最早能核实的问题动作",
+        "",
+        (
+            f"{compact['runs']} 份调查中有 {compact['located']} 份能定位，共核实 {compact['verified_actions']} 个动作。"
+            "下方仅列每份最早一轮的已核实动作。"
+        ),
+        "按发出顺序编号，保留同轮并列。局部错误不能直接解释最终误诊。",
+    ]
+    if "through_turn" in report:
+        lines.append(f"只看至第 {report['through_turn']} 轮的草稿，不含这次请求的回包。")
+    for brief, record in zip(compact["records"], report["records"], strict=True):
+        lines.extend(["", "## " + (brief["run"] or "当前调查"), ""])
+        if not brief["first_verified"]:
+            lines.append("截至当前，没有足够证据定位。")
+            continue
+        arrivals = {e["issued"]: e["visible_from"] for e in record["errors"]}
+        for item in brief["first_verified"]:
+            if item["verified_by"] == "draft":
+                text = _describe(item, arrivals) + "本轮草稿即可核实。"
+            else:
+                where = (
+                    f"第 {item['turn']} 轮 #{item['issued']}，第 {item['verified_from']} 轮收到回包后确认。"
+                )
+                issue = (
+                    "对地址字符串读取了 .ip，应直接取地址。"
+                    if item["kind"] == "address_index"
+                    else "在端点内遍历了空的端口字段，应检查所属切片的端口。"
+                )
+                text = where + issue
+            if "archive_by_issued" in record:
+                text = drift_positions.label(text, record["archive_by_issued"])
+            lines.append("- " + text)
+    return "\n".join(lines)
+
+
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     choice = cli.add_mutually_exclusive_group(required=True)
@@ -867,6 +934,11 @@ def main(argv=None):
     choice.add_argument("--learn", action="store_true", help="Only the pinned FL learning cohort")
     choice.add_argument("--stdin", action="store_true", help="UTF-8 object with messages and compacted=false")
     cli.add_argument("--json", action="store_true")
+    cli.add_argument(
+        "--first-verified",
+        action="store_true",
+        help="Only the earliest tied verified actions. Exclude review-only and hypothetical findings.",
+    )
     cli.add_argument(
         "--trace-evidence",
         action="store_true",
@@ -898,7 +970,11 @@ def main(argv=None):
         cli.error("--archive-map needs a pinned investigation via --run or --learn")
     try:
         report = collect(args)
-        result = json.dumps(report, allow_nan=False) if args.json else render(report)
+        if args.first_verified:
+            compact = _compact_verified(report)
+            result = json.dumps(compact, allow_nan=False) if args.json else _render_verified(compact, report)
+        else:
+            result = json.dumps(report, allow_nan=False) if args.json else render(report)
         sys.stdout.buffer.write((result + "\n").encode("utf-8"))
     except Exception:  # noqa: BLE001 - never print partially processed histories or exception details
         cli.exit(2, "Could not verify the complete uncompressed history.\n")

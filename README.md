@@ -2,7 +2,15 @@
 
 ## 当前开发方向 · 排障轨迹自动纠错
 
-[先看一页结论](docs/DRIFT_FINDINGS.md)。24 份学习记录中，17 份在发出请求或提交报告前能直接定位问题，另 1 份等回包后才有依据。合计 39 个去重动作，包含 8 次没有报错却读不到目标字段的查询。只能核实局部问题，还不能确认哪一步导致最终误诊。
+[先看一页结论](docs/DRIFT_FINDINGS.md)。24 份学习记录中，17 份在发出请求或提交报告前能直接定位问题，另 1 份等回包后才有依据。共 40 个去重动作，包含 8 次没有报错却读不到目标字段的查询。这些局部错误是否导致最终误诊，仍需单独验证。
+
+**先看最早一步。** 在项目根目录运行下面的 PowerShell 命令。只用 Python 标准库，读取[合成对话](examples/drift-first.json)。第一轮草稿能核实 #2 的标签列写错。等到第二轮，才能确认同时发出的 #1 也读错了地址。想只看第一轮，在命令末尾加 `--through-turn 1`。
+
+~~~powershell
+Get-Content -Raw -Encoding utf8 examples/drift-first.json | python -B -I -S scripts/decision_drift.py --stdin --first-verified --verify
+~~~
+
+接入已有 Holmes 观察器后，可在每轮选择完成时读取 `observer.first_verified`。用法和证据范围见[首步查询](docs/DECISION_DRIFT.md#第-815-阶段--怎样直接拿到第一个已核实的动作)。
 
 **用两轮合成对话复查。** 在项目根目录用 PowerShell 运行下面两条命令。只用 Python 标准库，输入是[仓库中的合成数据](examples/drift-table.json)，不连接集群或模型。
 

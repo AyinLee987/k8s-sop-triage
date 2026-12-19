@@ -309,14 +309,14 @@ def _possible_iterators(shape):
     return choices
 
 
-def _address_totals(shape, data, category, expr):
+def _check_totals(shape, data, category, expr):
     """Pinned Holmes counts only completed pages before an error, all pages on success."""
     from triage import endpoint_scope
 
     total = data["total_items_processed"]
     if not total:
         return
-    if category == "jq_index":
+    if category in ("jq_index", "jq_iterate"):
         # A failing page must contain at least one more object. In a namespace a
         # field selector for a single name cannot match it and an earlier page.
         if data["scope"]["namespace"]:
@@ -329,8 +329,10 @@ def _address_totals(shape, data, category, expr):
 
 
 def _check(shape, data, category, *, expr=None):
-    if shape.address_index and category in ("jq_index", "empty"):
-        _address_totals(shape, data, category, expr)
+    if (shape.address_index and category in ("jq_index", "empty")) or (
+        shape.port_access == "required" and category == "jq_iterate"
+    ):
+        _check_totals(shape, data, category, expr)
     if category == "jq_index" and shape.address_index:
         _require(
             re.fullmatch(

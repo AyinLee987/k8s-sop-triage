@@ -36,6 +36,7 @@ class _Probe(DriftObserver):
                     "seen_issue": self.first_issue,
                     "seen_with_time": self.first_with_time,
                     "seen_action": self.first_action,
+                    "seen_verified": self.first_verified,
                 },
                 self.first,
             )
@@ -172,7 +173,12 @@ def check(steps, expected):
             updates["time_only"] += 1
         elif expected["first_with_time"][0]["turn"] < expected["first_issue"][0]["turn"]:
             updates["time_earlier"] += 1
+    verified = decision_drift.verified_actions(expected)
     for turn, (current, first) in enumerate(steps, 1):
+        if "seen_verified" in current:
+            known = [v for v in verified if v["verified_from"] <= turn]
+            earliest = [v for v in known if v["turn"] == known[0]["turn"]]
+            require(holmes_io._same_json(current["seen_verified"], earliest))
         require(holmes_io._same_json(current["turn"], turn))
         pages = [p for p in expected.get("status_pages", ()) if p["visible_from"] == turn]
         require(holmes_io._same_json(current.get("status_pages", []), pages))
