@@ -331,6 +331,21 @@ def _selection(choices, rules, single, total, count):
     return labels
 
 
+def _possible_names(choices, single, excluded):
+    # A stored EndpointSlice must have a DNS subdomain name. Keep other
+    # disjuncts viable, including equality with an empty *label* value.
+    # The API checks 253 bytes overall, not 63 for each component here.
+    return {
+        value
+        for path, value in choices
+        if path == ("name",)
+        and value not in excluded
+        and (not single or value in single)
+        and len(value) <= 253
+        and all(re.fullmatch(r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?", part) for part in value.split("."))
+    }
+
+
 def pending_issue(params, shape, *, require_known=False):
     """Could *one* slice survive both filters? Never infer that any slice exists."""
     try:
@@ -348,10 +363,12 @@ def pending_issue(params, shape, *, require_known=False):
         # property error. No count, label or identity enters the evidence.
         if pattern:
             _test_filter(pattern, rules, 1, 1)
-        if choices and not _selection(choices, rules, single, 1, 1):
-            names = {name for path, name in choices if path == ("name",)} - excluded
-            if not names or (single and not names.intersection(single)):
-                return "selector_conflict"
+        if (
+            choices
+            and not _selection(choices, rules, single, 1, 1)
+            and not _possible_names(choices, single, excluded)
+        ):
+            return "selector_conflict"
     except ValueError:
         return "selector_conflict"
     return None
@@ -370,9 +387,7 @@ def projected(expr, data, shape, rows):
     total = data["total_items_processed"]
     viable = _selection(choices, rules, single, total, len(rows))
     terms = _test_filter(pattern, rules, total, len(rows)) if pattern else None
-    names = {v for path, v in choices if path == ("name",)} - excluded
-    if single:
-        names &= single
+    names = _possible_names(choices, single, excluded)
     needed = {}
     seen = set()
     for row in rows:

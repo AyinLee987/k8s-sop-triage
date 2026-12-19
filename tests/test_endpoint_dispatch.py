@@ -56,10 +56,17 @@ def _filtered(expr, name):
 
 def test_literals_are_untouched_even_when_they_look_like_the_same_access():
     name = PRIVATE + ' ".addresses[].ip" {,}'
-    expr = _filtered(SECOND, name)
-    p = _next([_bad(_filtered(FIRST, name))], [query(expr)])
-    assert p.expression == _filtered(CORRECT, name)
-    q = _next([_bad(_filtered(FIRST, name))], [query(_filtered(SECOND, name.replace(" ", "")))])
+    blocked = _next([_bad(_filtered(FIRST, name))], [query(_filtered(SECOND, name))])
+    assert blocked.reason == "selector_conflict" and blocked.expression is None
+
+    def either(expr, literal):
+        # Only the second branch could match a real object. The first must
+        # still survive byte-for-byte, including spaces and .ip in the name.
+        return _filtered(expr, literal).replace(")|", ' or .metadata.name=="edge")|', 1)
+
+    p = _next([_bad(either(FIRST, name))], [query(either(SECOND, name))])
+    assert p.expression == either(CORRECT, name)
+    q = _next([_bad(either(FIRST, name))], [query(either(SECOND, name.replace(" ", "")))])
     assert q.reason == "different_filter"
 
 

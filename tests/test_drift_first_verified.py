@@ -116,6 +116,59 @@ def test_repeat_does_not_duplicate_an_earlier_draft_when_receipt_arrives():
     assert first["verified_from"] == second["verified_from"] == 2 and second["issued"] == 2
 
 
+@pytest.mark.parametrize(
+    ("predicate", "valid"),
+    [
+        ('.metadata.name==""', False),
+        ('.metadata.name=="Edge"', False),
+        ('.metadata.name=="edge..x"', False),
+        ('.metadata.name=="a-"', False),
+        ('.metadata.name=="' + "a" * 254 + '"', False),
+        ('.metadata.name=="' + "a" * 253 + '"', True),
+        ('.metadata.name=="" or .metadata.name=="a-1.zone"', True),
+        ('.metadata.name=="" or .metadata.labels["app"]==""', True),
+        ('.metadata.name=="" or .metadata.name=="X"', False),
+    ],
+)
+def test_only_possible_name_branches_can_explain_address_or_port_errors(predicate, valid):
+    def filtered(expr):
+        return expr.replace(".items[]", f".items[]|select({predicate})")
+
+    calls = [query(filtered(IP), err=BAD_IP), _failure(filtered(GUARDED))]
+    history = _raw([deepcopy(calls[0])], calls)["messages"]
+    report, _, _ = _snapshots(history)
+    actual = [(item["issued"], item["kind"]) for item in drift.verified_actions(report)]
+    assert actual == (
+        [(1, "address_index"), (2, "repeated_address_access"), (3, "nested_port_iteration")]
+        if valid
+        else []
+    )
+
+
+def test_excluded_name_cannot_be_rescued_by_an_impossible_name():
+    expr = IP.replace(".items[]", '.items[]|select(.metadata.name=="" or .metadata.name=="edge")')
+    selector = "metadata.name!=edge"
+    bad = _selector(query(expr, err=BAD_IP), "field_selector", selector, selector)
+    report, _, _ = _snapshots(_raw([bad])["messages"])
+    assert drift.verified_actions(report) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "157ms 指的是用户侧耗时，与该段无关。",
+        "这组数据仅选了最慢的几笔，157ms 按全部订单计算。",
+        "157ms 是误写，已撤回。",
+    ],
+)
+def test_qualifying_evidence_must_block_a_verified_median_conflict(line):
+    entry = root(cause="延迟 138–224ms", explains=EXACT)
+    entry["evidence"].append(line)
+    messages = example()["messages"][:-1] + [_pending(entry)]
+    report = drift.locate(messages, compacted=False)
+    assert report and not any(item["kind"] == "median_conflict" for item in drift.verified_actions(report))
+
+
 def test_only_unique_port_failure_with_coherent_page_counts():
     h = _raw([_failure(PARTIAL)], [_failure(GUARDED)])["messages"]
     report, (first, second, third), _ = _snapshots(h)

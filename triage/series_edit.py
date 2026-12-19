@@ -86,10 +86,12 @@ def _draft(root, item):
     # A separate qualification can revoke the link to the stated sample.
     evidence = root["evidence"]
     rows = [evidence] if isinstance(evidence, str) else evidence
-    if _DISPUTED.search(series._compact(root["cause"])) or any(
-        _DISPUTED.search(_MECHANISM_DENIAL.sub("", series._compact(row))) for row in rows
-    ):
+    if _DISPUTED.search(series._compact(root["cause"])):
         return None
+    for row in rows:
+        text = _MECHANISM_DENIAL.sub("", series._compact(row))
+        if _DISPUTED.search(text) or series._UNCERTAIN.search(text):
+            return None
     claim = item["claim"]
     return {
         "field": f"{claim}.explains",
