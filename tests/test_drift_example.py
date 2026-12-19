@@ -126,3 +126,39 @@ def test_four_drafts_from_one_author_without_results(tmp_path):
     assert "少了末尾 350 毫秒" in result and "起点提前了 550 毫秒" in result
     assert not any(s in result for s in ("#2", "#4", "看到", "次为空页", "**首次**", "2026-", "-blue"))
     assert "整秒版" not in _demo(tmp_path, data=data)
+
+
+def test_silent_wrong_label_is_already_visible_without_either_page(tmp_path):
+    from scripts import drift_metadata_controls as control
+
+    data = json.loads((_ROOT / "examples/drift-metadata.json").read_bytes())
+    messages = data["messages"]
+    table, query = (json.loads(messages[i]["content"].splitlines()[-1]) for i in (2, 4))
+    assert table["stderr"] is None and table["rows"] == ["edge-a   <none>", "edge-b   <none>"]
+    assert json.loads(messages[3]["tool_calls"][0]["function"]["arguments"]) == control._request()
+    assert control._jq_values(query) == {"edge-a": None, "edge-b": "internal"}
+    for limit in (1, 2, 3):
+        args = ["--through-turn", str(limit)]
+        result = json.loads(_demo(tmp_path, "--json", *args, data=data))
+        assert result["summary"]["turns"] == limit and result["summary"]["errors"] == 0
+        row = result["records"][0]
+        assert (
+            row["metadata_checks"]
+            == row["first_action"]
+            == [
+                {
+                    "kind": "metadata_path",
+                    "turn": 1,
+                    "issued": 1,
+                    "prior": [],
+                    "metadata": [{"column": 2, "map": "labels"}],
+                }
+            ]
+        )
+    text = _demo(tmp_path, data={"compacted": False, "messages": messages[:2]})
+    assert "第 1 轮 发出 #1" in text and "第 2 列的标签键" in text
+    assert "kubernetes_jq_query" in text and "保留对象名" in text and "整行筛选" in text
+    assert not any(s in text for s in ("edge-a", "edge-b", "internal", "service-name", "<none>"))
+    # With the correct second request as the first and only draft there is nothing to warn about.
+    clean = {"compacted": False, "messages": [messages[0], messages[3]]}
+    assert "first_action" not in json.loads(_demo(tmp_path, "--json", data=clean))["records"][0]

@@ -460,7 +460,7 @@ def _describe(e, arrivals, source=None):
         names = {"annotations": "注解", "labels": "标签"}
         columns = "、".join(f"第 {p['column']} 列的{names[p['map']]}键" for p in e["metadata"])
         detail = f"{columns}被拆成多层路径。即使首段键存在，值也是字符串，无法继续取字段。"
-        detail += "请按完整键名读取，核对原筛选范围。"
+        detail += "先核对原查询范围和整行筛选。若可用 kubernetes_jq_query，按完整键名读取，并保留对象名。"
         if e["kind"] == "metadata_path":
             return step + "。" + detail
         return _describe({k: v for k, v in e.items() if k != "metadata"}, arrivals, source) + detail
