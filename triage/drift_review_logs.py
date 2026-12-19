@@ -77,6 +77,18 @@ def _digest(messages):
     return sha256(payload.encode("utf-8")).digest()
 
 
+def _view(rows, slots):
+    """For checked old pages only. Measurement and the host must render the same messages."""
+    question = drift_self_review.first_question()
+    question["content"] = _SCOPE + "\n" + question["content"]
+    messages = deepcopy(rows)
+    for index in slots.values():
+        messages[index]["content"] = _PLACEHOLDER
+        del messages[index]["token_count"]
+    messages.append(question)
+    return messages
+
+
 def _prepare(actor, rows, prior, request_id):
     _require(type(request_id) is str and request_id.strip())
     through, issued = drift_prompt._checked_history(rows)
@@ -85,13 +97,7 @@ def _prepare(actor, rows, prior, request_id):
         return None
     # Freeze only the public scoring coordinates from the original prefix.
     session = drift_self_review._freeze_first(rows, prior, request_id, through, issued, omitted=slots)
-    question = drift_self_review.first_question()
-    question["content"] = _SCOPE + "\n" + question["content"]
-    messages = deepcopy(rows)
-    for index in slots.values():
-        messages[index]["content"] = _PLACEHOLDER
-        del messages[index]["token_count"]
-    messages.append(question)
+    messages = _view(rows, slots)
     count = len(slots)
     pending = [(request_id, _digest(messages), session["finish"])]
     owner = ref(actor)
