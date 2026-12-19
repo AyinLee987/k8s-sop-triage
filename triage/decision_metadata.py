@@ -20,7 +20,7 @@ def _draft(req):
     if not sent or sent["kind"] not in _KINDS:
         return []
     fields = sent["columns"]
-    if decision_columns._projection(fields) is None:
+    if decision_columns._projection(fields, kind=sent["kind"]) is None:
         return []
     problems = []
     for i, part in enumerate(fields.split(","), 1):

@@ -4423,3 +4423,11 @@ one_call = observer.next_verified_input(
 - 查镜像的 4 人都用 #2 作答，收到提示的 B、H 在复核时都明确说发布序号不在本单范围。只有 2 人在这个条件下收到提示，无法判断更换任务后普遍的多查风险。
 - 同一合成场景、同系列模型、目标明确。按约定结束这道题，不补抽，不启用默认提示。未调用项目模型 API。更接近本人犯错后改正的观测见[日志口径实验](#第-946-阶段--复核能改对申请也可能把正确申请改错)。
 - 运行 `python -B -m scripts.revision_intervention score` [复算](../scripts/revision_intervention.py)。先核对答复及实际收到提示的名单，再从首稿还原分组，检查 8 份工单、8 次复核和 8 份交付提示的内容摘要。分组改动、答复改写、投递文字变化均拒绝复算。原表和 12 次 jq 对照复查通过，[相关测试](../tests/test_revision_intervention.py)共 145 项通过。
+
+## 第 1003 阶段 · 合法端口列不再遮住旁边的错误标签
+
+第一轮把 Service 端口和负责人放在同一张表里查，第二轮发出参数损坏的请求。修前会把首错指到第二轮。比如 `P:.spec.ports[].port,TEAM:.metadata.labels.company.example/team`，第一轮的第 2 列就已把完整的键名拆开了。只看第一轮草稿也能确定。
+
+[路径检查](../triage/decision_metadata.py)之前漏传资源类型，遇到旁边的端口列就放弃检查整表。现在复用原有的 Service 例外。[kubectl 按列解析](https://github.com/kubernetes/kubectl/blob/v0.36.1/pkg/cmd/get/customcolumn.go#L169-L177)，带点键名的用法见 [JSONPath 文档](https://kubernetes.io/docs/reference/kubectl/jsonpath/)。[第 846 阶段实测](#第-846-阶段--只显示了第一个端口命令却成功了)里空下标只读首个端口。这里没有替换端口下标，也不推断作者想查全部端口。
+
+[修前修后相同的 20 例](../tests/test_decision_columns.py)涵盖 5 种端口路径、2 种列序、标签和注解。正确指出首轮列号从 0/20 到 20/20。键中点转义后 20 例都只指后续坏参数，另 4 例未知邻列或资源类型未推广。相关 203 项通过。用同一份固定清单逐份复算，24 份学习记录中 18 份定位、21 个首批动作、40 次工具报错与 8 条元数据跟进记录均未变。

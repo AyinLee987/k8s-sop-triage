@@ -19,7 +19,7 @@ from test_table_columns import (
 from test_tool_localization_query import _raw
 
 from triage import decision_columns as dc
-from triage import query_preflight
+from triage import decision_drift, query_preflight
 
 _CASES = json.loads(
     (Path(__file__).parents[1] / "experiments/kubequery/column_forms.json").read_text(encoding="utf8")
@@ -186,3 +186,57 @@ def test_receipt_distortion_does_not_change_the_draft_or_confirm_a_second_column
         assert sep
         msg["content"] = p + after + t
     assert _checks(h) == (drafts, [])
+
+
+def _first_columns(kind, columns):
+    """A later malformed request must not hide a provable earlier field mistake."""
+    calls = [_table(kind, columns, count=1)]
+    h = _messages(calls)[:2]
+    later = deepcopy(h[0])
+    later["tool_calls"][0]["id"] = "later"
+    later["tool_calls"][0]["function"]["arguments"] = "{"
+    draft = decision_drift.pending(h[:1], compacted=False)
+    report = decision_drift.locate([*h, later], compacted=False)
+    return decision_drift.first_verified(draft), decision_drift.first_verified(report)
+
+
+@pytest.mark.parametrize("suffix", ["", ".port", ".name", ".protocol", ".targetPort"])
+@pytest.mark.parametrize("index", [1, 2])
+@pytest.mark.parametrize("field", ["labels", "annotations"])
+def test_service_port_never_hides_a_dotted_key_in_another_column(suffix, index, field):
+    team = f"TEAM:.metadata.{field}.company.example/team"
+    columns = ["P:.spec.ports[]" + suffix]
+    columns.insert(index - 1, team)
+    draft, later = _first_columns("services", ",".join(columns))
+    assert (
+        draft
+        == later
+        == [
+            {
+                "kind": "metadata_path",
+                "metadata": [{"column": index, "map": field}],
+                "turn": 1,
+                "issued": 1,
+                "prior": [],
+                "verified_from": 1,
+                "verified_by": "draft",
+            }
+        ]
+    )
+    columns[index - 1] = team.replace("company.", "company\\.")
+    before, after = _first_columns("services", ",".join(columns))
+    assert not before and [(d["turn"], d["kind"]) for d in after] == [(2, "invalid_arguments")]
+
+
+@pytest.mark.parametrize(
+    "kind,path",
+    [
+        ("pods", ".spec.ports[].port"),
+        ("services", ".spec.ports[].unknown"),
+        ("services", ".spec.ports[][].name"),
+        ("services", ".spec.ports[].port.x"),
+    ],
+)
+def test_unverified_port_neighbor_does_not_widen_metadata_grammar(kind, path):
+    draft, later = _first_columns(kind, f"TEAM:.metadata.labels.company.example/team,P:{path}")
+    assert not draft and [d["turn"] for d in later] == [2]
