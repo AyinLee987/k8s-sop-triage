@@ -2111,3 +2111,13 @@ FL02-r3 的首次可核实问题从第 16 轮 #28 提前到**第 3 轮 #5 第 6 
 **适合提醒的时点**是第一次拒收后、同一段又准备提交空参数时。先指出前一次的发出号和拒收证据，再核对新调用所需的参数。不要看见非零就换工具，也不能从空串复原原本想执行的命令。记录没有区分模型输出、协议转换和日志保存各自的责任，没有验证提示能减少多少调用。此处仅衡量公开基准中的协议现象，不能推算 Holmes 线上发生率或作者自纠率。
 
 复算用 `python -B -I -S scripts/itbench_arguments.py --fetch all`。其中 `located` 统计拒收，`distinct_candidates` 统计旧关联的去重后查，`distinct_identical_rejections` 统计后查再次相同且拒收的次数。
+
+## 第 867 阶段 · 能在第二次发出之前提醒吗？
+
+[只读回放](../scripts/itbench_repetition.py)接收此前的事件和一个完整请求，返回当前发出号、前一次空串请求的发出号及其拒收回包位置。要求同一用户段，前次回包后有新上下文，首个后续 Shell 的参数也恰为空字符串。当前请求的回包只在回放结束后用于对照。这个接口模拟提交前已有完整草稿的场景，日志无法证明真实框架提供了拦截时机。
+
+- 不对流式分片、空白字符、合法空对象、同批在途调用和重复 ID 提醒。[流式函数调用](https://developers.openai.com/api/docs/guides/function-calling#streaming)起始时参数可以为空。[Codex Chat 解析器示例](https://github.com/openai/codex/blob/rust-v0.77.0/codex-rs/codex-api/src/sse/chat.rs#L169-L257)也说明只看合并后的字符串不能认定模型输出。未复原 IBM 的具体协议栈。
+- 按连续发生第二次或第五次各提醒一次。第五次取自 [Gemini CLI 的重复阈值](https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/services/loopDetectionService.ts)，这里只比较固定次数，未运行该产品。多个并发来源共用下一条时保留各自坐标，按最长连续路径计次。已发提醒不因未来回包变化而撤销，见[负控测试](../tests/test_itbench_repetition.py)。
+- 同版 IBM ITBench 3 份开发数据里，发出前能标出 7 次后查，随后 7 次都再次因空参数被拒。按第二次提示 2 次，覆盖两段。按第五次仅覆盖其中一段。命令 `python -B -I -S scripts/itbench_repetition.py --fetch pilot`，沿用上一节来源与许可。
+
+**本地不启动这条规则。** 按 `scripts.redecision.histories()` 取 24 份固定学习记录，按调用 ID 校验消息，直接核对 898 个原始函数参数。891 个为非空对象，7 个语法不合法但有内容，空字符串、纯空白和合法空对象均为 0。7 个中 6 个在期待值时报错，1 个在期待分隔符时报错。全部 7 个落在 810 个日志、表格、jq 请求中。[固定版 Holmes](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L972-L992)会把解析失败的参数留为空对象再查重，无法从结果里的空对象反推原串。已有[原参数复核](QUERY_ARGUMENTS.md)继续保留。
