@@ -8,17 +8,23 @@ from triage import (
     endpoint_retry,
     endpoint_scope,
     query_arguments,
-    query_preflight,
     tool_coach,
 )
 
 
-def address_draft(req, action):
+def scoped(action):
+    """Apply the same namespace boundary to current drafts and previous receipts."""
+    namespace = action.params.get("namespace")
+    return bool(namespace and namespace != "null" and endpoint_scope._NAME.fullmatch(namespace))
+
+
+def address_draft(action):
     """The resource group and existence of matching addresses are still unknown."""
+    # This is an observation, independent of permission to preview a repair.
     if (
-        not action.shape
+        not scoped(action)
+        or not action.shape
         or not action.shape.address_index
-        or query_preflight.risk(req, action.call, action.turn) != "address_index"
         or endpoint_scope.pending_issue(action.params, action.shape, require_known=True)
     ):
         return None
@@ -59,7 +65,7 @@ def observations(history, *, latest_only):
                 state = {"address_index": "exact", "untested_address": "untested_address"}.get(
                     obs.get("issue")
                 )
-                if state and address_draft(req, action):
+                if state and address_draft(action):
                     obs["address_state"] = state
         prior.append((action, obs))
     return prior

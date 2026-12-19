@@ -93,9 +93,9 @@ def _endpoint_checks(prefix, turn, issued, prior, port_checks, address_checks, c
     for req in prefix[-1]["tool_calls"]:
         n = issued[req["id"]]
         action = endpoint_retry._request(req, n, turn)
-        if not action or not _namespace(action.params.get("namespace")):
+        if not action or not decision_endpoints.scoped(action):
             continue
-        if address := decision_endpoints.address_draft(req, action):
+        if address := decision_endpoints.address_draft(action):
             address_checks.append(address)
         row = endpoint_retry._decision(action, prior)
         sources = decision_endpoints.controls(action, row, prior)
