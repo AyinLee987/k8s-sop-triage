@@ -93,15 +93,15 @@ def test_competition_or_a_different_projection_is_not_an_exact_switch(variant):
     assert not _changes(h)
 
 
-def _other(kind="services", *, double=False, namespace="boutique"):
-    call = _example("selector")
+def _other(kind="services", *, double=False, namespace="boutique", name=_NAMES[0], projection="selector"):
+    call = _example(projection, name)
     result = call["result"]
     params = result["params"]
     body = json.loads(result["data"])
     params["kind"] = kind
     params["namespace"] = body["scope"]["namespace"] = namespace
     if double:
-        params["field_selector"] = body["scope"]["field_selector"] = "metadata.name==" + _NAMES[0]
+        params["field_selector"] = body["scope"]["field_selector"] = "metadata.name==" + name
     result["data"] = json.dumps(body)
     return call
 
@@ -119,20 +119,72 @@ def test_another_spelling_cannot_be_skipped_when_assigning_an_origin(kind, doubl
 
 
 def test_aliases_can_veto_but_never_create_a_link():
-    retry = _example()
-    retry["result"]["params"]["field_selector"] = "metadata.name==" + _NAMES[0]
+    retry = _other(double=True, projection="label")
     assert not _changes(_raw([_example("original")], [retry])["messages"])
 
 
-@pytest.mark.parametrize(
-    "namespace,visible",
-    [("elsewhere", True), ("boutique", False), (None, False), (" boutique ", False), ("-A", False)],
-)
-def test_omitted_optional_arguments_do_not_hide_an_independent_change(namespace, visible):
-    other = _other(namespace=namespace)
-    del other["result"]["params"]["filter_pattern"]
+@pytest.mark.parametrize("namespace", ["elsewhere", "boutique", None, "", " boutique ", "-A"])
+@pytest.mark.parametrize("omit_filter", [False, True])
+@pytest.mark.parametrize("name", _NAMES)
+def test_only_a_possible_same_object_competitor_blocks_the_change(namespace, omit_filter, name):
+    other = _other(namespace=namespace, name=name)
+    if omit_filter:
+        del other["result"]["params"]["filter_pattern"]
     h = _raw([_example("original")], [other], [_example()])["messages"]
+    visible = namespace == "elsewhere" or name != _NAMES[0]
     assert _changes(h) == ([dict(_item(0), turn=3)] if visible else [])
+
+
+@pytest.mark.parametrize("name", _NAMES)
+def test_omitted_namespace_cannot_rule_out_the_same_object(name):
+    other = _other(namespace=None, name=name)
+    del other["result"]["params"]["namespace"]
+    h = _raw([_example("original")], [other], [_example()])["messages"]
+    assert _changes(h) == ([] if name == _NAMES[0] else [dict(_item(0), turn=3)])
+
+
+@pytest.mark.parametrize("key", ["field_selector", "label_selector", "filter_pattern", "namespace"])
+def test_optional_omissions_never_authorize_a_link(key):
+    first, second = _example("original"), _example()
+    for call in first, second:
+        del call["result"]["params"][key]
+    assert not _changes(_raw([first], [second])["messages"])
+
+
+def _with_label(projection, label):
+    call = _example(projection)
+    result = call["result"]
+    body = json.loads(result["data"])
+    result["params"]["label_selector"] = body["scope"]["label_selector"] = label
+    result["data"] = json.dumps(body)
+    return call
+
+
+@pytest.mark.parametrize(
+    "exact,alias",
+    [
+        ("app=x", "app==x"),
+        ("app=x", " app = x "),
+        ("app == x", "app=x"),
+        ("app=", "app=="),
+        ("app=", " app == "),
+    ],
+)
+def test_equivalent_label_spelling_can_veto_but_never_establish_a_link(exact, alias):
+    bad = _with_label("original", exact)
+    other = _with_label("selector", alias)
+    retry = _with_label("label", exact)
+    assert _changes(_raw([bad], [retry])["messages"]) == [dict(_item(0), issued=2)]
+    assert _changes(_raw([bad], [_with_label("label", alias)])["messages"]) == []
+    assert _changes(_raw([bad], [other], [retry])["messages"]) == []
+    assert _changes(_raw([bad], [retry, other])["messages"]) == []
+
+
+@pytest.mark.parametrize("label", ["app=y", "app=", "track=x", "app!=x", None])
+def test_distinct_label_selectors_do_not_hide_an_exact_link(label):
+    bad, retry = (_with_label(projection, "app=x") for projection in ("original", "label"))
+    h = _raw([bad], [_with_label("selector", label)], [retry])["messages"]
+    assert _changes(h) == [dict(_item(0), turn=3)]
 
 
 def test_swapped_order_and_mismatched_argument_echo():

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -41,8 +40,10 @@ def _scope(params):
     )
 
 
-def _inventory(messages, *, skip_other_namespaces=False):
-    """Validate ordering and identities, keeping only completed prior batches and the pending final batch."""
+def _inventory(messages, *, all_tables=False):
+    """Keep optional arguments verbatim for retrospective competition checks only."""
+    if all_tables:
+        from triage import decision_columns
     tool_coach._arrivals(messages)
     queries = []
     turn = issued = 0
@@ -66,23 +67,11 @@ def _inventory(messages, *, skip_other_namespaces=False):
             if fn["name"] != _TABLE:
                 continue
             args = fn["arguments"]
-            params = query_review._object(args)
-            if skip_other_namespaces and isinstance(args, str):
-                # Opt-in retrospective review only. An otherwise valid table in
-                # a different explicit namespace cannot compete for this retry.
-                from triage import decision_columns
-
-                namespace = params.get("namespace") if params else None
-                if (
-                    isinstance(namespace, str)
-                    and namespace != "boutique"
-                    and re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", namespace)
-                    and decision_columns.table_args(req)
-                ):
-                    continue
+            params = decision_columns.table_args(req) if all_tables else query_review._object(args)
             if (
                 not isinstance(args, str)
-                or not query_review._valid_query("table", params)
+                or not params
+                or (not all_tables and not query_review._valid_query("table", params))
                 or not query_arguments._unambiguous(req, {})
                 or fn.get("type", "function") != "function"
                 or any(
@@ -92,7 +81,7 @@ def _inventory(messages, *, skip_other_namespaces=False):
                 raise ValueError("uncertain competing table")
             entry = _Query(issued, turn, req, params)
             pending[cid] = entry
-            if params["namespace"] == "boutique":
+            if all_tables or params["namespace"] == "boutique":
                 queries.append(entry)
     return turn, queries
 

@@ -4,17 +4,36 @@ from __future__ import annotations
 
 import re
 
-from triage import holmes_io, table_dispatch
+from triage import holmes_io, query_review, table_dispatch
 
 
 def _competition_scope(query):
     """Aliases can veto a match. They never establish one."""
-    kind, namespace, field, label, pattern = query.scope
+    params = query.params
+    kind = params["kind"].lower()
+    namespace = params.get("namespace") or ""
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", namespace):
+        # All-namespaces or uncertain scope might include the reviewed service.
+        namespace = "boutique"
+    field, label, pattern = (
+        params.get(k) or "" for k in ("field_selector", "label_selector", "filter_pattern")
+    )
     if kind in ("service", "svc"):
         kind = "services"
     if m := re.fullmatch(r"metadata\.name==([a-z0-9][a-z0-9.-]*)", field):
         field = "metadata.name=" + m[1]
+    if m := re.fullmatch(r"([a-zA-Z0-9_./-]+)\s*==?\s*([a-zA-Z0-9_.-]*)", label.strip()):
+        label = m[1] + "=" + m[2]
     return kind, namespace, field, label, pattern
+
+
+def _eligible(query):
+    params = query.params
+    return (
+        params.get("namespace") == "boutique"
+        and params["kind"] == "services"
+        and query_review._valid_query("table", params)
+    )
 
 
 def _changed_column(older, current):
@@ -35,16 +54,18 @@ def _changed_column(older, current):
 
 def _at_draft(prefix, receipts):
     try:
-        turn, queries = table_dispatch._inventory(prefix, skip_other_namespaces=True)
+        turn, queries = table_dispatch._inventory(prefix, all_tables=True)
+        groups = {}
+        for query in queries:
+            groups.setdefault(_competition_scope(query), []).append(query)
         for current in queries:
-            if current.turn != turn or current.params["kind"] != "services":
+            if current.turn != turn or not _eligible(current):
                 continue
-            scope = _competition_scope(current)
-            same = [q for q in queries if _competition_scope(q) == scope]
+            same = groups[_competition_scope(current)]
             if sum(q.turn == turn for q in same) != 1 or len(same) < 2:
                 continue
             prior = same[-2]
-            if len(same) >= 3 and same[-3].turn == prior.turn:
+            if not _eligible(prior) or (len(same) >= 3 and same[-3].turn == prior.turn):
                 continue
             source = receipts.get((prior.turn, prior.issued))
             if not source or source["visible_from"] > turn:

@@ -1908,3 +1908,9 @@ Get-Content -Raw -Encoding utf8 examples/drift-service-selector.json | python -B
 `PORT:.spec.ports[].port,APP:[.spec.selector.app]` 中，第一列是合法的单项取值，第二列才是确定会引发解析错误的位置。原先检查器遇到第一列就放弃整张表，即使错误列放到前面也会漏报。
 
 在同一份双端口模拟数据上，分别用空下标读取整个端口项、name、port、targetPort 和 protocol，再交换两列的位置。运行 `python -B -S experiments/tableprinter/service_tail.py`，固定版 kubectl 的 10 次报错都指向选择器路径。[草稿检查](../triage/decision_columns.py)修复前命中 0/10，修复后 10/10，回执单独核对。不增加自动修复，不替作者把空下标换成星号。[错回执和其他路径对照](../tests/test_decision_columns.py)保留拒绝条件。24 份历史摘要不变。
+
+## 第 850 阶段 · 范围不明的重查还能认作别人的请求吗？
+
+[Holmes 表格工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L291-L326)可能查全部命名空间。省略 namespace 时不能排除同名对象。反过来，一条明确查其他对象的请求，即使省略可选参数，也不应遮住后面的关联。
+
+[新对照](../tests/test_drift_table_sources.py)中，第 845 阶段逻辑还有 9 次错挂和 6 次漏报。后查现在保留原参数，在检测竞争时同时考虑不明确的命名空间和单个标签等值条件的两种等号写法。15 个问题均修复。只有明确的既定命名空间、完整参数、原始范围相同和对应报错回执才能建立关联。仍不推断复合筛选的语义或不同查询实际覆盖的对象集合。
