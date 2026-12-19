@@ -2082,3 +2082,14 @@ FL02-r3 的首次可核实问题从第 16 轮 #28 提前到**第 3 轮 #5 第 6 
 - 若同一份调查的两处首错引用同一个后查，报告会在该调查下同时标出来源，只计一次。当前本地首批中没有这种共用，已用同批、归档倒序、不同调查复用相同发出号的[合成反例](../tests/test_drift_followup_usage.py)核对。
 
 统计限于首错检查能具体关联的请求，不能用于推算所有重试成本或作者采纳率。用 `python -B -I -S scripts/decision_drift.py --learn --first-verified --followup --archive-map --verify` 复算。仅新增文字统计，24 份机器输出与第 859 阶段逐字段一致。
+
+## 第 865 阶段 · 工具没有执行，能定位到哪一步？
+
+[参数检查](../scripts/itbench_arguments.py)沿用第 863 阶段同一版 [IBM Research ITBench Team 公开数据](https://huggingface.co/datasets/ibm-research/ITBench-Trajectories/tree/c3093ee33b4f16a8eed97ade1266d0d7e88b2dec)和 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)。只核对 `shell`，不执行调用，不打印参数或回包。命令 `python -B -I -S scripts/itbench_arguments.py --fetch pilot` 只输出汇总。
+
+1. 对全部请求检查原参数，另把旧的“无法比较”关联按前后两端拆开，按会话和后一次发出号去重。
+2. 取同段、唯一对应、晚于请求的回包，全文匹配 [Codex Shell 解析失败模板](https://github.com/openai/codex/blob/rust-v0.77.0/codex-rs/core/src/tools/handlers/shell.rs#L96-L103)和 [serde_json 的固定诊断](https://github.com/serde-rs/json/blob/v1.0.145/src/error.rs#L329-L364)。这是格式参照，实际运行版本未知。原始参数可独立重现同类错误、行及字节列相符才算定位。缺参数字段、缺退出码、普通执行输出中出现相同文字都不够。
+3. 开发用 3 份中，第一版将 Python 的“期待值”和 Rust 的“读到结尾”分开，命中 0 次。参考 [EOF 列号上限](https://github.com/serde-rs/json/blob/v1.0.145/src/read.rs#L537-L541)，仅当期待值的位置恰在串尾、完整诊断也指向值结尾且字节位置一致时合并。空串、只含空白、非空且未写完的值各自统计。修订后 65 次调用中定位 10 次，全部为空串且回包指向第 1 行第 0 字节。其余 55 次有整数退出码。
+4. 这 10 次后面，同段收到回包并进入新上下文后的首个 Shell 有 7 次再次以空串被拒，分布在 2 份会话。另 3 次是可解析对象，2 次零退出、1 次非零。没有参数可以核对原意，不称为主动修复。
+
+单份 `scan` 区分最早发出与最早可知的调用，返回发出号、记录位置、错误类型和后续坐标。重复调用 ID、回包乱序、工作目录改变和多来源共用见[合成对照](../tests/test_itbench_arguments.py)。其余 102 份用本版冻结规则，既有汇总已知，属于探索性分析。

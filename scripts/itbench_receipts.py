@@ -16,6 +16,7 @@ from bisect import bisect_right
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 if not __package__:
@@ -143,7 +144,10 @@ def _next(numbers, line):
 
 def scan(records):
     """Keep issue order. Never skip a missing, parallel or ambiguous successor."""
-    shells, barriers, notices, stats = _events(records)
+    return _scan(*_events(records))
+
+
+def _scan(shells, barriers, notices, stats):
     lines = [c.line for c in shells]
     stats["sessions"] = 1
     stats["shells"] = len(shells)
@@ -219,22 +223,23 @@ def _manifest():
     return selected
 
 
-def _session(entry):
+def _session(entry, *, analyze=scan):
     name, size, oid = entry
     raw = _download(f"https://huggingface.co/datasets/{SOURCE}/resolve/{REV}/{name}", size)
     # Compare the Git blob identifier in the pinned file manifest.
     header = f"blob {size}\0".encode()
     require(len(raw) == size and hashlib.sha1(header + raw, usedforsecurity=False).hexdigest() == oid)
-    return scan(holmes_io.parse_object(line) for line in raw.splitlines() if line.strip())
+    return analyze(holmes_io.parse_object(line) for line in raw.splitlines() if line.strip())
 
 
-def collect(*, pilot):
+def collect(*, pilot, analyze=scan):
     manifest = _manifest()
     groups = {"pilot": Counter(), "remaining": Counter()}
     keys = [k for k in sorted(manifest) if k[0] == 1 or not pilot]
     require(len(keys) == (3 if pilot else 105))
     with ThreadPoolExecutor(max_workers=3) as pool:
-        for k, result in zip(keys, pool.map(_session, [manifest[k] for k in keys]), strict=True):
+        process = partial(_session, analyze=analyze)
+        for k, result in zip(keys, pool.map(process, [manifest[k] for k in keys]), strict=True):
             groups["pilot" if k[0] == 1 else "remaining"].update(result["counts"])
     return {
         "source": SOURCE,
@@ -245,8 +250,8 @@ def collect(*, pilot):
     }
 
 
-def main(argv=None):
-    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+def main(argv=None, *, analyze=scan, description=__doc__):
+    cli = argparse.ArgumentParser(description=description, allow_abbrev=False)
     cli.add_argument(
         "--fetch",
         choices=["pilot", "all"],
@@ -255,7 +260,7 @@ def main(argv=None):
     )
     args = cli.parse_args(argv)
     try:
-        report = collect(pilot=args.fetch == "pilot")
+        report = collect(pilot=args.fetch == "pilot", analyze=analyze)
     except Exception:  # noqa: BLE001 - malformed records and transport errors must not echo input
         cli.exit(2, "Unable to verify complete public session set.\n")
     print(json.dumps(report, sort_keys=True))
