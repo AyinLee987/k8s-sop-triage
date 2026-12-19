@@ -910,7 +910,7 @@ def render(result):
     return "\n".join(lines)
 
 
-def _compact_verified(report):
+def _compact_verified(report, *, followup=False):
     """Separate opt-in view. Keep the old diagnostic series and its first action untouched."""
     rows = []
     count = 0
@@ -923,7 +923,12 @@ def _compact_verified(report):
             for item in first:
                 if item["issued"] is not None:
                     item["archive"] = slots[item["issued"] - 1]
-        rows.append({"run": record["run"], "turns": record["turns"], "first_verified": first})
+        row = {"run": record["run"], "turns": record["turns"], "first_verified": first}
+        if followup:
+            from scripts import drift_first_followup
+
+            row["followups"] = drift_first_followup.project(record, first)
+        rows.append(row)
     return {
         "version": 1,
         "checked_prefixes": report["checked_prefixes"],
@@ -932,6 +937,21 @@ def _compact_verified(report):
         "verified_actions": count,
         "records": rows,
     }
+
+
+def _followup_notes(row):
+    for change in row.get("changes", ()):
+        loss = {change["issued"]: change["loss"]} if "loss" in change else {}
+        yield _gap_note(change, loss).removeprefix("- ")
+    if check := row.get("filter_check"):
+        yield _filter_note(check)
+    if proof := row.get("single_page"):
+        fields = ""
+        if proof["state"] == "full" and proof["fields"] != ["logs"]:
+            fields = f"已见{_field_names(proof['fields'])}。"
+        yield f"第 {proof['visible_from']} 轮从 {_calls(proof['issued'])} {_observed(proof)}{fields}"
+    elif "filter_check" not in row:
+        yield "截至当前，尚未核实后查补到了哪些目标字段。"
 
 
 def _render_verified(compact, report):
@@ -946,12 +966,15 @@ def _render_verified(compact, report):
     ]
     if "through_turn" in report:
         lines.append(f"只看至第 {report['through_turn']} 轮的草稿，不含这次请求的回包。")
+    if any("followups" in row for row in compact["records"]):
+        lines.append("后查仅核对少查的字段、切片取值和部分日志请求。未核实的情况包括换工具和回包未到。")
     for brief, record in zip(compact["records"], report["records"], strict=True):
         lines.extend(["", "## " + (brief["run"] or "当前调查"), ""])
         if not brief["first_verified"]:
             lines.append("截至当前，没有足够证据定位。")
             continue
         arrivals = {e["issued"]: e["visible_from"] for e in record["errors"]}
+        later = {r["issued"]: r for r in brief.get("followups", ())}
         for item in brief["first_verified"]:
             if item["verified_by"] == "draft":
                 text = _describe(item, arrivals) + "本轮草稿即可核实。"
@@ -969,6 +992,11 @@ def _render_verified(compact, report):
             if "archive_by_issued" in record:
                 text = drift_positions.label(text, record["archive_by_issued"])
             lines.append("- " + text)
+            if linked := later.get(item["issued"]):
+                for note in _followup_notes(linked):
+                    if "archive_by_issued" in record:
+                        note = drift_positions.label(note, record["archive_by_issued"])
+                    lines.append("  - " + note)
     return "\n".join(lines)
 
 
@@ -1039,6 +1067,11 @@ def main(argv=None):
         help="Only the earliest tied verified actions. Exclude review-only and hypothetical findings.",
     )
     cli.add_argument(
+        "--followup",
+        action="store_true",
+        help="With --first-verified, include subsequent changes and evidence visible in this prefix.",
+    )
+    cli.add_argument(
         "--trace-evidence",
         action="store_true",
         help="At submission only, withhold cited tool bodies and recheck the same terminal fields",
@@ -1061,6 +1094,8 @@ def main(argv=None):
     )
     cli.add_argument("--verify", action="store_true", help="Recheck each decision from a truncated prefix")
     args = cli.parse_args(argv)
+    if args.followup and not args.first_verified:
+        cli.error("--followup requires --first-verified")
     if args.through_turn is not None and (args.learn or args.archive_map or args.through_turn < 1):
         cli.error(
             "--through-turn requires a positive decision number and --run or --stdin without --archive-map"
@@ -1081,7 +1116,7 @@ def main(argv=None):
             result = _batch_output(args)
         elif args.first_verified:
             report = collect(args)
-            compact = _compact_verified(report)
+            compact = _compact_verified(report, followup=args.followup)
             result = json.dumps(compact, allow_nan=False) if args.json else _render_verified(compact, report)
         else:
             report = collect(args)

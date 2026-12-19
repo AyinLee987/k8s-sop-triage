@@ -41,6 +41,8 @@
 
 [另查换工具的情况](DECISION_DRIFT.md#第-837-阶段--换用-jq-后读到了原来想查的值吗)。首批里有 8 次表格取值问题，后来有 3 次用 jq 在相同选择器下读到目标值，只有 1 次能按原表名称和创建时间对上部分对象。FL07-r1 的 #8 能对应 #5 中的 4 行，另外 13 行仍未知。
 
+现在可[直接查看首错和后续动作](DECISION_DRIFT.md#第-838-阶段--从最早走偏的一步直接看后来补到了什么)。用 `--first-verified --followup` 查看当时能核实的证据。后查草稿和实际回包分开显示。
+
 在离线 Holmes 中，[下一轮输入](DECISION_DRIFT.md#第-818-阶段--怎样让下一轮看到刚才哪一步有问题)能附上刚才哪一轮、哪一个请求、哪个字段有问题。39 个工具动作都在紧接着的 36 次模拟模型输入里定位到，其他 439 次输入不变。另 1 个终稿问题没有下一次自然调用。模型沿用原回答，这一步只核实提示送到哪里，实际采纳和误诊变化仍未知。
 
 ## 为什么没有报错也能查到走偏的位置？
@@ -132,6 +134,7 @@ FL07-r2 第 24 轮的 #59 要查该秒的第 500 至 830 毫秒，整秒版只�
 
 ~~~powershell
 python -B -I -S scripts/decision_drift.py --run FL04-r3 --through-turn 16 --verify
+python -B -I -S scripts/decision_drift.py --run FL07-r3 --first-verified --followup --through-turn 15 --verify
 python -B -I -S scripts/decision_drift.py --run FL02-r2 --archive-map --verify
 python -B -I -S scripts/decision_drift.py --run FL09-r2 --trace-evidence --archive-map --verify
 python -B -I -S scripts/decision_drift.py --run FL04-r2 --trace-evidence --verify
