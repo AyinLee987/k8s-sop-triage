@@ -2912,3 +2912,16 @@ python -B -m scripts.inventory_self_check --source <pinned-source> --jq <jq-linu
 独立复核发现，原读取器在核实回包头后，没有检查每行直接输出的命名空间。例如请求和回包头都是 boutique，其中一行明确显示别的命名空间，之前仍会把这页计作有值。[共享核对逻辑](../scripts/drift_metadata_followup.py)现在按来源路径找出所有直接输出的 `.metadata.namespace` 列。任何一行、任何别名与请求冲突，整页停止取值。仍可报告发出了什么请求、回包有没有数据。没有直接输出命名空间的行，仍需依赖回包范围，不能据此确认对象身份。
 
 [合成冲突测试](../tests/test_drift_metadata_namespace.py)分别使用发布序号、整张注解、具名及匿名切片服务标签。20 组矛盾回包从全部误收到全部拒绝，4 组有效页仍全部保留。上述反例未计入历史命中率。扩展回归 297 个测试文件共 8,092 项通过。
+
+## 第 917 阶段 · 能从工具轮公开说明判断后查的目的吗
+
+[位置核对](../scripts/drift_metadata_context.py)只统计有无公开正文。对第 916 阶段的 7 次首次同类查询，原回包可见到查询发出前均没有工具轮正文，发出当轮只有 1 次有正文，而且同轮并发多条调用。没有检查正文内容，没有使用终稿、隐藏推理或查询后的选择。空白只表示缺少这个观测渠道。
+
+| 24 份学习记录中的首次同类查询 | 请求数 | 同批还有其他调用 | 当轮有正文 | 当轮独自调用且有正文 |
+| --- | ---: | ---: | ---: | ---: |
+| 全部 | 7 | 6 | 1 | 0 |
+| 没输出原字段 | 4 | 3 | 1 | 0 |
+
+[固定 Holmes 循环](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1369-L1379)把模型消息和这批工具请求一并保存，但没有把一句公开说明自动绑定到一条调用。因此，同类后查即使没取原字段，也无法据此给原作者再判一次错。复现用 `python -B -m scripts.drift_metadata_context`。[定向回归](../tests/test_drift_metadata_context.py)共 20 项通过。
+
+下一步借鉴 [IDSS 对任务和事实的分开跟踪](https://aclanthology.org/2026.findings-emnlp.1428/)和 [AgentRx 的约束适用条件](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/)。用两个不同工单对照同一查询，测试能否识别一次明确交付中缺少的字段。无任务约定时保留未知。
