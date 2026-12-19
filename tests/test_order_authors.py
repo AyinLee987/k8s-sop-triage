@@ -107,3 +107,12 @@ def test_correction_wrong_attribution_and_damage_are_separate():
     del b["review"]["tickets"]["P5"]
     with pytest.raises(ValueError):
         study.score(packs)
+
+
+def test_first_submissions_have_no_natural_opportunity_to_repair():
+    path = study.Path(__file__).with_name("fixtures") / "order_author_responses.json"
+    result = study.score(json.loads(path.read_text(encoding="utf8")))
+    assert +result["summary"] == {"draft_ok": 6, "reviewed_ok": 6, "right_given_selection": 6}
+    assert result["used_computation"] == {"select": 0, "median": 3, "review": 2}
+    assert result["authors_with_errors"] == result["net"] == 0
+    assert result["consider_assistance"] is False

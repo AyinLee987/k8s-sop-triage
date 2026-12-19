@@ -1641,3 +1641,17 @@ FL10-r2 的报告曾把 23 笔间隔的中位数 226 毫秒写成 221 毫秒。[
 [ReflecTool-Bench](https://aclanthology.org/2026.findings-acl.86/) 区分复核他人与自查。[TACL 综述](https://aclanthology.org/2024.tacl-1.78/)、[ICLR 2024 研究](https://arxiv.org/abs/2310.01798)和[对提示设计的不同发现](https://arxiv.org/abs/2406.15673)提示需同时看改正与退化。参考 [PAL](https://proceedings.mlr.press/v202/gao23f.html)把计算交给程序。只用确定性程序核对结构化记录，不执行答卷中的代码。要求列依据本身会促进核验，明确要求复核也不能测出无人提醒时的自发行为。
 
 [题面和评分](../tests/order_authors.py)与[合成对照](../tests/test_order_authors.py)先于正式收卷冻结。用 `python tests/order_authors.py --packet A` 查看第一轮，使用 `--prompt median` 或 `--prompt review` 复查追问。没有改动第 723 阶段停用的文字规则、原有基准或线上流程。
+
+## 第 832 阶段 · 三位作者的初稿都正确，无法估计自纠率
+
+按[事先锁定的题目和规则](https://github.com/AyinLee987/k8s-sop-triage/commit/7bd48bc0d9f45a4cdcacccacb39c37eafb6a699c)逐轮收齐三份首答，复核结束前不反馈评分。[逐笔选择、填报与复核原答](../tests/fixtures/order_author_responses.json)均保留。运行 `python tests/order_authors.py --score tests/fixtures/order_author_responses.json` 可复查。
+
+| 首稿与自查 | 单页 | 两页有重叠 |
+| --- | ---: | ---: |
+| 首次引用覆盖全部 23 笔且每笔一次 | 3/3 | 3/3 |
+| 首次中位数与所选样本、目标集合都相符 | 3/3 | 3/3 |
+| 复核后仍然正确 | 3/3 | 3/3 |
+
+初稿没有一处可纠正错误，自查改动 0 题，改坏 0 题。三位作者自报选行时都未用本机计算，报数时三人都用了，复核时两人用了。对照题 P5 即使把四条重复行都算进去也会得到 250 毫秒，实际答卷有正确的逐笔引用，因此这题不是靠数值碰巧一致得分。
+
+**自纠机会为零，自纠率没有分母。** 停止这种任务的扩样，不做提示干预。明确的去重口径、已经对齐的间隔、分步提交和计算工具都可能帮助初稿。未对照关掉工具的表现，也未验证自然语言长报告。不能据此解释原调查的 5 毫秒差异。
