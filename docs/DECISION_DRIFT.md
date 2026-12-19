@@ -2987,3 +2987,18 @@ if check is not None:
 - 同一批封存请求从 **3/5 到 5/5** 能核实草稿要取的字段，15 份合成回包原样复核。新增两次来自同一种有效写法。不能把它们当成两种新能力，也不能据此计算模型纠错收益。
 - [反例](../tests/test_drift_release_escaped.py)包括仅转义一处、双重转义、换到模板注解、相近键、重复别名和混入未转义列，均未认作合规。定向回归 155 项通过。
 - 这一步只认列路径。即使目标字段整体一样，也还不能确认原列位置、别名与其他参数都保留，更不能自动替换。
+
+## 第 922 阶段 · 保留筛选参数也会改变显示的对象吗
+
+**9 组带筛选的对照中，5 组对象集合发生变化。** [Holmes 表格工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L320-L350)打印后再交给 [grep -E](https://www.gnu.org/s/grep/manual/grep.pdf#page=16) 匹配整行。即使筛选条件逐字不动，用真实版本号替换 [kubectl 的缺值占位符](https://github.com/kubernetes/kubectl/blob/v0.36.1/pkg/cmd/get/customcolumn.go#L224-L240)也会改变哪些行被保留。
+
+沿用第 920 阶段的三份合成清单。每份只对比发布序号列的两个点号转义前后。下表数字为显示行数，两个对象的名字已逐行核对。
+
+| 固定筛选 | 原写法 | 修正后 |
+| --- | --- | --- |
+| 不筛选 | 三份均 2 行 | 三份均 2 行 |
+| 名称前缀 | 三份均 1 行 | 三份均 1 行 |
+| 匹配 `<none>` | 三份均 2 行 | 三份均 0 行 |
+| 末尾为 17 | 三份均 0 行 | 两份 1 行，一份 0 行 |
+
+因此，含文字筛选的修复即使只动一列，也应提示核实原取证范围。不能推断所有含筛选的请求都会丢行或变多。对第 920 阶段已有采集文件，使用同样的 Linux 参数将模块改为 [scripts.release_filter_controls](../scripts/release_filter_controls.py)。共 12 对、24 份回包，未执行任何历史筛选。128 项关联回归通过。

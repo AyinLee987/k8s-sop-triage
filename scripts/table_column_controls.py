@@ -59,9 +59,12 @@ def _params(item, pattern=None):
 
 
 def _reply(folder, template, item, *, pattern=None):
-    # Only the twelve fixed cases from _load reach this boundary. The function
-    # reads the two streams from files, without interpolating them in the script.
     _require(pattern is None or any(pattern == rule[0] for rule in _filters(item)))
+    return _fixture_reply(folder, template, item, pattern)
+
+
+def _fixture_reply(folder, template, item, pattern):
+    """Callers supply only fixed columns and patterns. Printer data is read from files."""
     assignments = _params(item, pattern)
     assignments['namespace if namespace is string else ""'] = assignments.pop("namespace")
     script = table._substitute(template, assignments)
@@ -160,7 +163,9 @@ def _evaluate(group):
             row = view["rows"][0]
             expected = {"call": 2, "turn": 2, "visible_from": 3, "relation": mode, "count": 2}
             _require(row["column_review"]["later"] == [expected])
-            _require(row["action"] == ("verify" if mode == "repaired" else ("preview" if service else "manual")))
+            _require(
+                row["action"] == ("verify" if mode == "repaired" else ("preview" if service else "manual"))
+            )
         results[mode] = {"rows": reply["count"], "target_complete": _target(item["kind"], reply)}
     return results
 
