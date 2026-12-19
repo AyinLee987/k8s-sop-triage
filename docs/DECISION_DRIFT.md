@@ -1487,3 +1487,17 @@ Get-Content -Raw -Encoding utf8 examples/drift-first.json | python -B -I -S scri
 [Holmes 工具按完成顺序返回](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1450-L1456)，收到部分回包后有可能取消。[下一轮开始](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1197-L1201)也会检查取消状态。[工具调用流程](https://developers.openai.com/api/docs/guides/function-calling)区分执行工具和再次请求模型。这里不能从本地记录证明后续是否真的调了模型，也无法恢复未保存的内容。
 
 复核时逐批截断 24 份学习记录。分别给出只到该批回包的前缀和整段记录加轮次，451 批、898 个回包得到相同结果。33 批各有 1 个问题，3 批各 2 个，415 批不提示。39 项对照第 818 阶段的发出号、类别和提示字节数全部相符。对 384 个多请求批次各移走最后到达的 1 条回包，全部拒绝处理。这里验证的是回包完整性，不是错误定位准确率。加 `--verify` 会再逐轮复核已有草稿，不能验证日志来源或外部业务事实。
+
+## 第 821 阶段 · 空列之后，点名的对象查齐了吗？
+
+FL07-r1 第 2 轮 #5 把发布版本的键拆错，原表 17 行的版本都显示 `<none>`。第 4 轮 #8 只点了其中 4 个名字，第 5 轮可见的回包里这 4 个都有版本，创建时间也分别对上了。**按这次实际点名计是 4/4，按原表计只覆盖 4/17。** 其余 13 行是否需要补查取决于排查目标。不能把它们算作 13 次失败，也不能断言作者已经意识到早先写错了。
+
+FL10-r2 的先后顺序相反。第 4 轮 #6 已经取到 5 个版本，到第 13 轮 #23 才出现 17 行空列。这 5 个名字和创建时间也能配上。但 #6 按模式过滤，没有列出目标清单，只能记为早先观察。无法据此说 #23 已被纠正，或当时的值仍然有效。
+
+在有原始学习记录的工作区运行 `python -B -m scripts.drift_metadata_rows`。对第 808 阶段的 9 次请求分开处理。
+
+- 7 次查 ReplicaSet，2 次查 EndpointSlice。其中 2 个空表、1 个明确报错均没有原表行可比。其余 6 个 ReplicaSet 表共 95 行。
+- 针对这 6 个表找到 9 个同资源、同命名空间的 jq 候选回包。2 个选择器不同，5 个不能独立核验，只有上面 2 个可以逐行比较。按每次回包分别统计，不跨次拼表。另换查询拿到数据，也不能替空表补造分母。
+- 只读归档绑定的可见回包，核实列型、完整键、投影和有限的名称条件，不执行历史表达式。工具按[整行过滤](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L344-L355)，所以用实际展示的名字。[创建时间](https://github.com/kubernetes/apimachinery/blob/v0.36.1/pkg/apis/meta/v1/types.go#L178-L187)相同也不能替代 [UID](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids)。读到[发布版本](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/controller/deployment/util/deployment_util.go)本身不能证明它导致了故障。
+
+借鉴 [AgentRx](https://arxiv.org/html/2602.02475v1) 对未恢复错误的关注，把工具取数、作者发现错误、最终判断分开核实。这里仅覆盖第一项。
