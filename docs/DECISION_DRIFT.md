@@ -1302,3 +1302,19 @@ python -B -I -S scripts/decision_drift.py --run FL02-r2 --through-turn 21 --veri
 
 - 用 `python -B -m scripts.drift_metadata_authors --jq ./jq-linux-amd64` 核对四种请求及顺序，用固定 jq 1.8.1 执行两个手写白名单对照。未将文件中的表达式传入执行器。
 - 用 `go -C experiments/kubequery test -mod=readonly -count=1 -run TestOrdinaryAuthorColumns` 在 client-go 复核两种普通列。沿用 [ReflecTool-Bench](https://aclanthology.org/2026.findings-acl.86/) 的自查与独立检查区分，并借鉴 [TS-SQL](https://aclanthology.org/2025.findings-emnlp.156/) 用能区分不同取值方式的输入核实结果。
+
+## 第 808 阶段 · 读不到字段后，换工具有用吗？
+
+复核 8 次多层路径错误和另 1 次切片标签列下标错误。只记录原回复可见后发出的 jq 查询，按同命名空间、同资源种类关联。先前读到的和同批读到的另记。对照[固定 Holmes 查询实现](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L157-L227)，逐笔匹配真实展示的字段、回显、API 版本和归档，不运行任何历史表达式。
+
+| 9 个原始请求中至少有一次符合以下条件 | 个数 |
+|---|---:|
+| 后来查了同范围的 jq，至少一次有数据 | 8 |
+| 还保留了字段和标签选择器 | 7 |
+| 能在直接输出或整张映射中核实原键的非空值 | 4 |
+| 同一结果还保留对象名 | 3 |
+| 上述具名结果中，原表格无文本筛选且 jq 也未额外挑选对象 | 0 |
+
+共 11 笔后查。FL09-r1 第 12 轮 #25 读不到服务标签，后来的 #30 展示了 12 个值，没有切片名。FL10-r3 的 #43 能逐个核实 12 个切片名和服务标签，但之前表格有文本筛选。FL05-r1 另查的 #9 给出 17 个版本值，#13 给出 4 个值，属于同一笔原请求。FL07-r1 #8 有 4 个具名值，另加了筛选条件。
+
+[脚本](../scripts/drift_metadata_followup.py)只认一小组顶层投影，不从条件里出现过键名推断查到值。仅能说明后页展示了哪些证据。**没有一笔可以在不核对筛选意图的前提下认定为完整补回。** 即使名字一致，也不能由此推断是同一时刻或同一 [UID](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids)。与同工具后查分开统计，无法判定原作者是否认识到前面的错误。在有固定学习记录的本机运行 `python -B -m scripts.drift_metadata_followup`。
