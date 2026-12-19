@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -40,7 +41,7 @@ def _scope(params):
     )
 
 
-def _inventory(messages):
+def _inventory(messages, *, skip_other_namespaces=False):
     """Validate ordering and identities, keeping only completed prior batches and the pending final batch."""
     tool_coach._arrivals(messages)
     queries = []
@@ -66,12 +67,27 @@ def _inventory(messages):
                 continue
             args = fn["arguments"]
             params = query_review._object(args)
+            if skip_other_namespaces and isinstance(args, str):
+                # Opt-in retrospective review only. An otherwise valid table in
+                # a different explicit namespace cannot compete for this retry.
+                from triage import decision_columns
+
+                namespace = params.get("namespace") if params else None
+                if (
+                    isinstance(namespace, str)
+                    and namespace != "boutique"
+                    and re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", namespace)
+                    and decision_columns.table_args(req)
+                ):
+                    continue
             if (
                 not isinstance(args, str)
                 or not query_review._valid_query("table", params)
                 or not query_arguments._unambiguous(req, {})
                 or fn.get("type", "function") != "function"
-                or any(e.get("data") not in (None, "") or e.get("images") not in (None, []) for e in (req, fn))
+                or any(
+                    e.get("data") not in (None, "") or e.get("images") not in (None, []) for e in (req, fn)
+                )
             ):
                 raise ValueError("uncertain competing table")
             entry = _Query(issued, turn, req, params)

@@ -2,7 +2,19 @@
 
 from __future__ import annotations
 
+import re
+
 from triage import holmes_io, table_dispatch
+
+
+def _competition_scope(query):
+    """Aliases can veto a match. They never establish one."""
+    kind, namespace, field, label, pattern = query.scope
+    if kind in ("service", "svc"):
+        kind = "services"
+    if m := re.fullmatch(r"metadata\.name==([a-z0-9][a-z0-9.-]*)", field):
+        field = "metadata.name=" + m[1]
+    return kind, namespace, field, label, pattern
 
 
 def _changed_column(older, current):
@@ -23,11 +35,12 @@ def _changed_column(older, current):
 
 def _at_draft(prefix, receipts):
     try:
-        turn, queries = table_dispatch._inventory(prefix)
+        turn, queries = table_dispatch._inventory(prefix, skip_other_namespaces=True)
         for current in queries:
             if current.turn != turn or current.params["kind"] != "services":
                 continue
-            same = [q for q in queries if q.scope == current.scope]
+            scope = _competition_scope(current)
+            same = [q for q in queries if _competition_scope(q) == scope]
             if sum(q.turn == turn for q in same) != 1 or len(same) < 2:
                 continue
             prior = same[-2]

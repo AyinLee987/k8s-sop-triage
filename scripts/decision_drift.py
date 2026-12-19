@@ -54,12 +54,15 @@ def _visible_checks(report, turn):
         }
 
 
-def _check_steps(messages, report):
+def _check_steps(messages, report, *, followup=False):
     """Independently truncate the timeline and retain ties including source coordinates."""
     seen, gaps, syntax, status_pages = [], [], [], []
     port_checks, time_checks, column_checks, selector_checks = [], [], [], []
     metadata_checks, address_checks, column_losses, endpoint_changes = [], [], [], []
     address_drafts = {}
+    column_changes = []
+    if followup:
+        from scripts import drift_table_sources
     verified = decision_drift.verified_actions(report)
     observed_first = []
     for i, msg in enumerate(messages):
@@ -94,6 +97,12 @@ def _check_steps(messages, report):
             for check in step.get("column_checks", ()):
                 _require(holmes_io._same_json(check.get("visible_from", check["turn"]), step["turn"]))
                 column_checks.append(check)
+            if followup and any(
+                q["function"]["name"] == "kubernetes_tabular_query" for q in msg.get("tool_calls") or ()
+            ):
+                receipts = {(r["turn"], r["issued"]): r for r in column_checks if r["stage"] == "reply"}
+                if receipts:
+                    column_changes.extend(drift_table_sources._at_draft(messages[: i + 1], receipts))
             for check in step.get("time_checks", ()):
                 _require(holmes_io._same_json(check.get("visible_from", check["turn"]), step["turn"]))
                 time_checks.append(check)
@@ -135,6 +144,8 @@ def _check_steps(messages, report):
     else:
         _require("first_with_time" not in report)
     _require(holmes_io._same_json(column_checks, report.get("column_checks", [])))
+    if followup:
+        _require(holmes_io._same_json(column_changes, report.get("column_changes", [])))
     _require(holmes_io._same_json(column_losses, report.get("column_losses", [])))
     _require(holmes_io._same_json(endpoint_changes, report.get("endpoint_changes", [])))
     _require(holmes_io._same_json(selector_checks, report.get("selector_checks", [])))
@@ -388,8 +399,6 @@ def collect(args):
                 report["window_checks"] = disjoint
             if tails:
                 report["window_tail_checks"] = tails
-        if args.verify:
-            _check_steps(data, report)
         if getattr(args, "trace_evidence", False):
             from scripts import drift_evidence_trace
 
@@ -399,6 +408,8 @@ def collect(args):
 
             if changes := drift_table_sources.changes(data, report):
                 report["column_changes"] = changes
+        if args.verify:
+            _check_steps(data, report, followup=getattr(args, "followup", False))
         if getattr(args, "evidence_history", False):
             from scripts import drift_evidence_history
 

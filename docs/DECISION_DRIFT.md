@@ -1865,3 +1865,13 @@ Get-Content -Raw -Encoding utf8 examples/drift-service-selector.json | python -B
 | 32 处按原目标修复，误报换源 | 0 | 0 |
 
 [逐项对照](../tests/test_drift_table_sources.py)覆盖并列、乱序、截断、换对象、改列名、竞争请求和错误回显。原 24 份学习调查的定位和后查 JSON 未变化。数字只反映支持的合成模板，不能作为模型在真实排障中的准确率。
+
+## 第 845 阶段 · 中间那次成功查询不能跳过
+
+#1 用 `metadata.name=A` 查选择器时出错，#2 换成 `metadata.name==A` 已经查对，#3 再用第一种写法读 Service 的标签。旧版只按原文分组，把 #3 挂回 #1，容易引导人重复查已经得到的信息。两种等号在 [Kubernetes 文档](https://kubernetes.io/docs/concepts/overview/working-with-objects/field-selectors/#supported-operators)和[对应源码](https://github.com/kubernetes/apimachinery/blob/v0.36.1/pkg/fields/selector.go#L374-L428)里等价。
+
+- 离线后查判定竞争时，对单一名称的两种等号和常见 Service 名称写法保守处理。只能取消关联，不能靠别名或改写范围建立关联。仍未覆盖所有复杂筛选或查询工具。
+- 合法表请求明确在其他命名空间时，省略可选筛选参数不再使整段后查失效。默认调度逻辑保持不变。
+- `--followup --verify` 从各轮可见回执逐步复算，检查完整列表中的遗漏、重复、提前或错号。两路共用字段判定规则，不能证明规则本身无误。
+
+[新增对照](../tests/test_drift_table_sources.py)中 9 个错挂和 1 个漏报均已纠正，原有 32 处字段替换仍可定位，32 次正常修复无误报。前后两批的请求顺序也可以互换。24 份历史摘要未变，仍缺同类真实正例。

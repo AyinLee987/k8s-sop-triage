@@ -93,6 +93,75 @@ def test_competition_or_a_different_projection_is_not_an_exact_switch(variant):
     assert not _changes(h)
 
 
+def _other(kind="services", *, double=False, namespace="boutique"):
+    call = _example("selector")
+    result = call["result"]
+    params = result["params"]
+    body = json.loads(result["data"])
+    params["kind"] = kind
+    params["namespace"] = body["scope"]["namespace"] = namespace
+    if double:
+        params["field_selector"] = body["scope"]["field_selector"] = "metadata.name==" + _NAMES[0]
+    result["data"] = json.dumps(body)
+    return call
+
+
+@pytest.mark.parametrize("kind,double", [("services", True), ("Service", False), ("svc", True)])
+@pytest.mark.parametrize("timing", ["before", "between", "after"])
+def test_another_spelling_cannot_be_skipped_when_assigning_an_origin(kind, double, timing):
+    bad, other, retry = _example("original"), _other(kind, double=double), _example()
+    turns = {
+        "before": [[other, bad], [retry]],
+        "between": [[bad], [other], [retry]],
+        "after": [[bad], [retry, other]],
+    }
+    assert _changes(_raw(*turns[timing])["messages"]) == []
+
+
+def test_aliases_can_veto_but_never_create_a_link():
+    retry = _example()
+    retry["result"]["params"]["field_selector"] = "metadata.name==" + _NAMES[0]
+    assert not _changes(_raw([_example("original")], [retry])["messages"])
+
+
+@pytest.mark.parametrize(
+    "namespace,visible",
+    [("elsewhere", True), ("boutique", False), (None, False), (" boutique ", False), ("-A", False)],
+)
+def test_omitted_optional_arguments_do_not_hide_an_independent_change(namespace, visible):
+    other = _other(namespace=namespace)
+    del other["result"]["params"]["filter_pattern"]
+    h = _raw([_example("original")], [other], [_example()])["messages"]
+    assert _changes(h) == ([dict(_item(0), turn=3)] if visible else [])
+
+
+def test_swapped_order_and_mismatched_argument_echo():
+    h = _raw([_example("original", n) for n in _NAMES], [_example("label", n) for n in reversed(_NAMES)])[
+        "messages"
+    ]
+    second, first = dict(_item(0), prior_issued=2), dict(_item(1), prior_issued=1)
+    assert _changes(h) == [second, first]
+    echo = next(m for m in h if m["role"] == "tool" and _NAMES[0] in m["content"])
+    echo["content"] = echo["content"].replace(_NAMES[0], _NAMES[1], 1)
+    assert _changes(h) == [second]
+
+
+@pytest.mark.parametrize("mutation", ["omit", "move", "duplicate", "earlier"])
+def test_verify_cross_checks_links_against_prefixes(monkeypatch, mutation):
+    h = _raw([_example("original")], [_example()])["messages"]
+    monkeypatch.setattr(cli.dispatch_review, "_inputs", lambda _: [("demo", h)])
+    row = dict(_item(0), issued=2)
+    fake = {
+        "omit": [],
+        "move": [dict(row, prior_issued=9)],
+        "duplicate": [row, row],
+        "earlier": [dict(row, turn=1)],
+    }
+    monkeypatch.setattr(observe, "changes", lambda *_: fake[mutation])
+    with pytest.raises(ValueError, match="cannot verify"):
+        cli.collect(Namespace(stdin=False, verify=True, followup=True))
+
+
 def test_wrong_or_absent_diagnostic_never_authorizes_a_link():
     bad = _example("original")
     b = json.loads(bad["result"]["data"])
