@@ -11,11 +11,17 @@ from triage import (
     decision_drift,
     decision_observer,
     dispatch_response,
+    dispatch_review,
     drift_container_followup,
     drift_endpoint_followup,
     drift_log_followup,
     drift_prompt,
+    holmes_io,
 )
+
+
+def _valid_counters(history):
+    return all("token_count" not in m or holmes_io.valid_counter(m["token_count"]) for m in history)
 
 
 def _needs_verification(step):
@@ -47,6 +53,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         self._first_with_time = []
         self._first_action = []
         self._first_verified = []
+        self._read_batch = None
         self._may_have_feedback = False
         self._preview_open = False
 
@@ -95,10 +102,49 @@ class DriftObserver(decision_observer.DecisionObserver):
         """Return all tied events from the first affected turn, isolated from consumers."""
         return deepcopy(self._first) if self.current is not None else []
 
+    def _continuous(self, history):
+        if not super()._continuous(history):
+            return False
+        if self._read_batch is None:
+            return True
+        if not _valid_counters(history):
+            return False
+        digest, cached = self._read_batch
+        # The parent checks the prefix through the chosen request. Retain
+        # the actual receipt order too: a self-review can cite delivery rank.
+        return cart_stream._digest(history[self._prefix[0] :]) == digest and all(
+            history[i].get("token_count") == n for i, n in cached
+        )
+
     def _completed(self, history, compacted, reader):
         # Even a rejected receipt read must not re-open an old choice.
         self._preview_open = False
-        return super()._completed(history, compacted, reader)
+        note = super()._completed(history, compacted, reader)
+        # The two inherited filters hide empty results. In contrast a
+        # first_verified=[] display is meaningful evidence about the batch.
+        if (
+            not note
+            or note.get("state") == "not_checked"
+            or ("matches" in note and not note["matches"])
+            or ("notices" in note and not note["notices"])
+        ):
+            return note
+        try:
+            start = self._prefix[0]
+            if self._read_batch is None:
+                # No partial read or temporary model copy may supply the
+                # reference for future reads. Earlier turns are already sealed.
+                dispatch_review._inventory(history[start - 1 :], complete=True)
+                if not _valid_counters(history) or not drift_prompt._clean(history[start:]):
+                    return None
+                digest = cart_stream._digest(history[start:])
+            else:
+                digest, _ = self._read_batch
+            cached = tuple((i, m["token_count"]) for i, m in enumerate(history) if "token_count" in m)
+            self._read_batch = digest, cached
+        except Exception:  # noqa: BLE001 - refuse this read without resetting a good reference
+            return None
+        return note
 
     def _selected_prefix(self, history, message, compacted):
         """Confirm the exact selected history and SDK message before append."""
@@ -341,6 +387,9 @@ class DriftObserver(decision_observer.DecisionObserver):
         self.current = None
         expected = self._expected
         selected = super().choose(history, message, compacted=compacted, tools=tools)
+        # The parent either sealed the new prefix (including the prior
+        # replies), or stopped observation and passed through the original.
+        self._read_batch = None
         if self.latest is None:
             self._first = []
             self._first_issue = []

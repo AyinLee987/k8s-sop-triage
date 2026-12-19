@@ -19,7 +19,8 @@ _VERIFIED = "【本地动作核对】"
 _SCOPE = "【单笔失败与慢请求】"
 _CART = "【购物车计数口径】"
 _GUIDANCE = "【改稿前核对】"
-_TEMPORARY_MARKS = (_MARK, _VERIFIED, _SCOPE, _CART, _GUIDANCE)
+_ASSERTION = "【可选日志核对】"
+_TEMPORARY_MARKS = (_MARK, _VERIFIED, _SCOPE, _CART, _GUIDANCE, _ASSERTION)
 _REPLY_FIELDS = {"role", "name", "tool_call_id", "content", "token_count", "status", "error", "return_code"}
 
 

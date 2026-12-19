@@ -20,7 +20,7 @@ from triage import (
 )
 from triage.decision_drift_observer import DriftObserver
 
-_MARK = "【可选日志核对】"
+_MARK = drift_prompt._ASSERTION
 
 
 def _label(n):

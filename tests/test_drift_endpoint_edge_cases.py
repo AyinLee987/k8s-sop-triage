@@ -3,11 +3,14 @@
 import json
 
 import pytest
+from test_decision_drift_observer import _choose, _inspect, _model, _tools
 from test_decision_log_time import _time
 from test_drift_endpoint_followup import _bad, _drive, _seen, _temporary
+from test_drift_verified_prompt import _boundaries
 from test_endpoint_port_fields import page
 from test_endpoint_query import ADDRESS, BAD_IP, IP, ITERATE, OK, query
 from test_endpoint_retry import GUARDED
+from test_tool_localization_query import _raw
 
 from triage import endpoint_progress
 
@@ -91,10 +94,36 @@ def test_no_empty_checks_against_non_address_port_fields():
 
 
 def test_new_reader_cannot_disable_verified_error_on_an_unrelated_page():
-    o, h, _ = _at([_bad()], [query(ADDRESS, OK), _time()])
-    i = next(i for i in (-1, -2) if h[i]["name"] != "fetch_pod_logs")
-    h[i]["untrusted"] = True
+    # _boundaries itself reads each batch before yielding it. Include the
+    # unknown field at delivery so this case tests independent readers.
+    history = _raw([_bad()], [query(ADDRESS, OK), _time()])["messages"]
+    i = next(i for i in (-1, -2) if history[i - 1]["name"] != "fetch_pod_logs")
+    history[i - 1]["untrusted"] = True
+    drive = _boundaries(history)
+    next(drive)
+    o, h, initial = next(drive)
+    assert initial and initial[i] == h[i]
     old = _temporary(o, h, enabled=False)
     assert old and old[i] == h[i] and old != h
     assert _seen(o, h) is None
     assert _temporary(o, h) == old
+
+
+@pytest.mark.parametrize("reread", [False, True])
+def test_new_field_added_after_read_cannot_change_the_accepted_batch(reread):
+    history = _raw([_bad()], [query(ADDRESS, OK), _time()])["messages"]
+    drive = _boundaries(history)
+    next(drive)
+    o, h, initial = next(drive)
+    assert initial
+    i = next(i for i in (-1, -2) if h[i]["name"] != "fetch_pod_logs")
+    changed = list(h)
+    changed[i] = {**h[i], "untrusted": True}
+    if reread:
+        assert _temporary(o, changed, enabled=False) is None
+        assert _seen(o, changed) is None and _temporary(o, changed) is None
+        assert _temporary(o, h, enabled=False) == initial
+    answer = _model(history[-1])
+    _inspect(o, answer)
+    _choose(o, changed, answer, tools=_tools())
+    assert o.current is None and o.latest is None and o.observed == 2
