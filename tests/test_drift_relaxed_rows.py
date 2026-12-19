@@ -7,6 +7,7 @@ import pytest
 from test_log_relaxation_followup import pair
 
 from scripts import drift_relaxed_rows as trial
+from triage import log_preview
 
 
 @pytest.mark.parametrize("post", [True, False])
@@ -44,7 +45,7 @@ def test_never_match_the_container_label_or_evaluate_an_untrusted_pattern(condit
     old = {"filter": condition, "exclude_filter": None}
     new = {"filter": None, "exclude_filter": None, "pod_name": "frontend-1"}
     body = "null: a\nnull: B\nnull: xxx"
-    monkeypatch.setattr(trial.log_preview, "split_output", lambda s: (s, "footer"))
+    monkeypatch.setattr(log_preview, "split_output", lambda s: (s, "footer"))
     counts = {"multiple_containers": True, "shown": 3}
     result = trial._removed(old, new, body, counts)
     if condition in ("a.*", "[abc]"):

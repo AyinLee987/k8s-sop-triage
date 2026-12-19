@@ -17,47 +17,18 @@ if not __package__:
 
 from scripts import drift_request_links, log_relaxation_followup, redecision
 from triage import (
-    decision_recovery,
-    log_preview,
-    log_retry_bounds,
-    log_selection,
+    drift_log_followup,
     query_review,
     tool_coach,
 )
 from triage.redecision import require
 
 
-def _rule(params):
-    if any(
-        text and not log_retry_bounds._literals(text) for text in (params["filter"], params["exclude_filter"])
-    ):
-        return None
-    include, exclude = (decision_recovery._literal(params[k]) for k in ("filter", "exclude_filter"))
-
-    def keeps(line):
-        return (not include or include.search(line) is not None) and (
-            not exclude or exclude.search(line) is None
-        )
-
-    return keeps
-
-
 def _removed(before, after, body, actual):
-    old, new = _rule(before), _rule(after)
-    if old is None or new is None:
+    old = drift_log_followup._rule(before)
+    if old is None or not (lines := drift_log_followup.displayed(after, body, actual)):
         return None
-    text, footer = log_preview.split_output(body.replace("\r\n", "\n").lstrip("\n"))
-    lines = text.splitlines()
-    if not footer or len(lines) != actual["shown"] or not lines:
-        return None
-    removed = set()
-    for number, line in enumerate(lines, 1):
-        content = log_selection._content(line, actual["multiple_containers"], after["pod_name"])
-        if content is None or not new(content):
-            return None
-        if not old(content):
-            removed.add(number)
-    return removed
+    return {i for i, content in enumerate(lines, 1) if not old(content)}
 
 
 def _references(row, links, removed):
