@@ -17,6 +17,7 @@ from triage import (
     log_pages,
     log_preview,
     log_stages,
+    log_time,
     query_review,
     tool_coach,
     tool_evidence,
@@ -26,6 +27,20 @@ from triage import (
 
 _TOOL = "fetch_pod_logs"
 _GROUPS = (("matches", "count"), ("near", "near_count"), ("mixed", "mixed_count"))
+
+
+def _service(params):
+    if service := log_stages._scope(params):
+        return service
+    # This lookup only needs visible candidates. A UTC start with an
+    # explicitly empty end is bounded again by the validated footer and
+    # visible_times. Never use that bound as proof of interval coverage.
+    service = log_stages._request_service(params)
+    if service and params["end_time"] in (None, ""):
+        start = params["start_time"]
+        if log_time.timestamp_ns(start) is not None and start.endswith(("Z", "+00:00")):
+            return service
+    return None
 
 
 def _page(pos, request, reply):
@@ -44,7 +59,7 @@ def _page(pos, request, reply):
     params = {"exclude_filter": None, **sent}
     if (
         status != "verified"
-        or not (service := log_stages._scope(params))
+        or not (service := _service(params))
         or not (info := log_funnel._formatted_totals(params, text))
     ):
         return None

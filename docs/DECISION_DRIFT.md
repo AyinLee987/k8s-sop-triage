@@ -3585,3 +3585,12 @@ print(decision_log_citations.review(h, draft))
 回放先按请求 ID 排好归档，再去重和截取，逐行核对发出号、行号、可见轮次、服务、事件类别和时间差。排序和时刻解析复用了相同代码，结果只证明位置和范围可复核。未评测模型会否纠正判断。共 48 次终稿核对，包含无时刻和格式被拒的情况。一次本机运行的中位耗时 6.37 毫秒，第 95 百分位 18.82 毫秒，最长 45.60 毫秒。未计入模型和工具耗时。
 
 复现需具备[同版输入和依赖](../scripts/incident_stream_replay.py)，在仓库根目录运行 `python -B -m scripts.drift_clock_replay --source <固定版本源码根目录>`，设置 `LITELLM_LOCAL_MODEL_COST_MAP=True`。[合成测试](../tests/test_drift_clock_replay.py)覆盖同数换行、不同服务、重复行扣重、正文来源变化和少一处候选。三个时间检索测试文件共 60 项通过。
+
+## 第 955 阶段 · 只写起点时能找回唯一一行吗
+
+**找回了。** 同一批 51 处引用中，仍有 1 处所在终稿有多个答案块，没有选取其中之一。其余 50 处，交卷核对和事后核对完全一致的从 49 处增至 50 处。此次补回的是唯一的同精度候选。这个指标衡量两种接口能否指向相同的日志，不衡量模型能否自己判断哪里走偏。
+
+查到的差异来自显式空串终点。固定版本的 HolmesGPT 在[有起点时执行时间筛选](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L627-L634)，[空终点使用当前秒](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/utils.py#L99-L108)，[页脚显示 now](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L435-L437)。两次取时可能跨秒。现仅在[交卷时间核对](../triage/decision_clocks.py)兼容 UTC 绝对起点加明确空串或 JSON 空值终点。原请求和回显不能互换这两种值。只取在起点与页脚执行时刻之间实际显示的应用行，不能据此证明采集边界、完整性或调用关系。其他查询检查不变。
+
+- [同版回放](../scripts/drift_clock_replay.py)每种顺序仍为 24 份、451 批、898 个回包。两次结果相同。172 个页面，单容器同精度 85 个展示位置，附近 138 个，多容器 1 个，合计 224 个全部可反查。5 处优先回查均保留，原交付结果和首错不变。48 次核对的本地中位耗时 5.79 毫秒，第 95 百分位 16.48 毫秒。两轮单次计时不能用于比较性能。
+- 第 954 阶段扩展回归 9778 项通过。本次变更后定向回归 276 项通过。[反例](../tests/test_drift_clock_checks.py)覆盖起点及执行时刻前后 1 纳秒、回显互换、坏时刻、未来起点、同一行从不同查询重复出现。首错覆盖 18/24，没有将时间相近当成新错。

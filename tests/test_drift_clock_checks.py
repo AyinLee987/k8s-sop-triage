@@ -246,6 +246,83 @@ def test_contradiction_with_any_supported_literal_suppresses_page(include, exclu
     assert decision_clocks._review(h)["reason"] == "no_pages"
 
 
+def _from_start(end="", *, start=_STAMP + "003Z", stamps=None):
+    status, args, text = _log(_SHIP, [("003", _SHIPPED)])
+    args.update(start_time=start, end_time=end)
+    if stamps:
+        row, footer = text.split("\n", 1)
+        text = "\n".join([row.replace(_STAMP + "003Z", stamp) for stamp in stamps] + [footer])
+        args["limit"] = len(stamps)
+        text = text.replace(
+            "Total logs found before filtering: 1", f"Total logs found before filtering: {len(stamps)}"
+        )
+        text = text.replace("Showing all 1 logs", f"Showing all {len(stamps)} logs")
+    text = text.replace(
+        "-60 (UTC) to now (UTC)\n  Started: 1 minute before end time",
+        f"{start} (UTC) to {end or 'now'} (UTC)",
+    )
+    return status, args, text
+
+
+@pytest.mark.parametrize("end", [None, ""])
+@pytest.mark.parametrize("zone", ["Z", "+00:00"])
+def test_open_utc_bounds_use_visible_rows_only_even_if_clocks_cross_a_second(end, zone):
+    stamps = [
+        _STAMP + "002999999Z",
+        _STAMP + "003Z",
+        "2025-12-31T23:59:59.999999999Z",
+        "2026-01-01T00:00:00Z",
+        "2026-01-01T00:00:00.000000001Z",
+    ]
+    page = _from_start(end, start=_STAMP + "003" + zone, stamps=stamps)
+    h = _case(page, claim=_CLOCK + " 00:00:00.000")
+    first, last = _run(h).clock_checks["citations"]
+    assert [x["line"] for x in first["matches"]] == [2]
+    assert [x["line"] for x in last["matches"]] == [4, 3]
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "mismatch_empty",
+        "mismatch_null",
+        "zero",
+        "space",
+        "literal",
+        "absent",
+        "missing_execution",
+        "future",
+        "foreign",
+        "wrong_range",
+    ],
+)
+def test_open_query_does_not_infer_original_arguments_or_recover_a_bad_clock(problem):
+    end = {"zero": "0", "space": " ", "literal": "null", "mismatch_null": None}.get(problem, "")
+    start = {"future": "2026-01-01T00:00:01Z", "foreign": _STAMP + "003+01:00"}.get(problem, _STAMP + "003Z")
+    status, args, text = _from_start(end, start=start)
+    if problem == "missing_execution":
+        text = text.replace("- Query executed at:", "- Unknown:")
+    if problem == "wrong_range":
+        text = text.replace("to now (UTC)", "to 2026-01-01T00:00:00Z (UTC)")
+    if problem == "absent":
+        del args["end_time"]
+    h = _case((status, args, text))
+    if problem.startswith("mismatch"):
+        fn = h[1]["tool_calls"][0]["function"]
+        fn["arguments"] = json.dumps({**args, "end_time": None if end == "" else ""})
+    assert decision_clocks._review(h)["reason"] == "no_pages"
+
+
+def test_open_and_closed_duplicate_use_the_first_issued_page_in_either_order():
+    first = _from_start()
+    second = _from_start(end="2025-12-31T23:59:55Z")
+    for reverse in (True, False):
+        result = _run(_case(first, second, reverse=reverse)).clock_checks
+        assert result["indexed_pages"] == 2
+        [citation] = result["citations"]
+        assert citation["count"] == 1 and citation["matches"][0]["issued"] == 1
+
+
 def test_limits_and_unreadable_or_no_clocks():
     pay = _log(_PAY, [("003", _PAID)])
     assert decision_clocks._review(_case(pay, claim="no clock")) == {
