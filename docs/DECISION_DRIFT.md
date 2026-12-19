@@ -3021,3 +3021,20 @@ if offer.replacement:
 运行 `python -B -m scripts.revision_table_replay`。[逐批核对](../scripts/revision_table_replay.py)覆盖 24 份学习历史、451 批。8 个首批元数据问题中，5 个同时有原 jq 与新表格候选，另 2 个可保留原筛选预览，需核对显示对象。剩余 1 个是另一类资源。7 个原位预览全部通过局部复查。分别篡改别名后 7 个全部拒绝精确标记。未执行历史命令或筛选，没有修改原定位、评分、线上配置或模型输入。
 
 [定向回归](../tests/test_drift_revision_table.py)共 200 项通过。扩展回归 303 个文件、8,196 项通过。
+
+## 第 924 阶段 · 在工具执行前能否定位到原表的一列
+
+**能在选定工具后、模拟执行前给出 7 份预览。** 它们来自原来就能定位的 8 个首批元数据问题。5 个只需复核版本列，2 个还需核实整行筛选对显示对象的影响，另 1 个资源不适用。没有增加首错数，也没有把修正交给模型或工具。
+
+[观察器](../triage/decision_drift_observer.py)须在 [Holmes 合并选择后](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1369-L1379)同步读取。调用方仍使用原消息，只有 `offer.summary()` 可作为定位信息展示。
+
+~~~python
+selected = observer.choose(history, message, compacted=compacted, tools=tools)
+offer = observer.preview_revision_table(history, selected, issued=n, compacted=compacted)
+summary = offer.summary() if offer is not None else None
+~~~
+
+- 核对整段历史、已合并请求、同伴和原发出号。尚未选定、签名或缓存变动、压缩、拼入未来回复等返回 `None`。当前批不适用或错选位置不会给出候选。改写公开显示也不能伪造建议。
+- 接口开发时发现，选择结束会清掉用于合并的临时摘要。改为核对选择时保存的完整历史摘要。另一个旧前缀重放问题也已修复，开始读取回包或检查新选择便关闭原预览。如果宿主没有通知观察器后续活动，仅凭相同输入不能证明尚未派发。预览不能作为授权。
+- [双组回放](../scripts/revision_table_replay.py)使用原版和只读观察版的同一固定 Holmes 循环。每组 24 份学习历史，451 批、898 次模拟调用，231 批回包顺序不同于发出顺序。每次执行前核对本批已完成预览检查。原请求、回包、顺序和最终历史均与存档一致。7 个候选的坐标、改动和筛选提示与只用当时前缀的离线核对一致。存档中的 768 次成功、14 次错误、116 次无数据只描述原始工具结果。
+- 在第 913 阶段的隔离环境中执行 `python -B -m scripts.revision_table_replay --source <固定源码>`。无实发模型或工具请求。[定向测试](../tests/test_drift_revision_table_observer.py)共 233 项通过。扩展回归 304 个文件、8,210 项通过。

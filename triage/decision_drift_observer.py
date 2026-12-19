@@ -46,6 +46,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         self._first_action = []
         self._first_verified = []
         self._may_have_feedback = False
+        self._preview_open = False
 
     @property
     def first_verified(self):
@@ -71,6 +72,46 @@ class DriftObserver(decision_observer.DecisionObserver):
     def first(self):
         """Return all tied events from the first affected turn, isolated from consumers."""
         return deepcopy(self._first) if self.current is not None else []
+
+    def _completed(self, history, compacted, reader):
+        # Even a rejected receipt read must not re-open an old choice.
+        self._preview_open = False
+        return super()._completed(history, compacted, reader)
+
+    def preview_revision_table(self, history, message, *, issued, compacted):
+        """Read synchronously just after choose, before append. Never send this proposal.
+
+        A caller that never announces the replies can still replay the same
+        input. This local check does not establish an external dispatch time.
+        """
+        from triage import drift_repair
+
+        try:
+            if (
+                compacted is not False
+                or not self.active
+                or self._pending is not None
+                or self._prefix is None
+                or not self._preview_open
+                or self.current is None
+                or type(history) is not list
+                or type(issued) is not int
+                or issued < 1
+            ):
+                return None
+            length, expected, cached = self._prefix
+            if len(history) + 1 != length or not cart_stream._eligible(message):
+                return None
+            wire = dispatch_response._snapshot(message)[0]
+            prefix = [*history, wire]
+            # The choice digest is consumed by choose(). The sealed prefix
+            # already covers the selected message as well as its entire history.
+            cache = tuple((i, m["token_count"]) for i, m in enumerate(history) if "token_count" in m)
+            if cart_stream._digest(prefix) != expected or cache != cached:
+                return None
+            return drift_repair.preview_revision_table(prefix, issued=issued, compacted=False)
+        except Exception:  # noqa: BLE001 - an invalid preview never interrupts delivery
+            return None
 
     def begin_self_review(self, history, *, compacted, sent, with_receipts=False):
         """Bind the first public self-report to the current completed batch.
@@ -213,6 +254,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         return note["messages"] if note else None
 
     def inspect_choices(self, response):
+        self._preview_open = False
         self._may_have_feedback = False
         self.current = None
         super().inspect_choices(response)
@@ -222,6 +264,7 @@ class DriftObserver(decision_observer.DecisionObserver):
             self._first_with_time = []
 
     def choose(self, history, message, *, compacted, tools):
+        self._preview_open = False
         self._may_have_feedback = False
         self.current = None
         expected = self._expected
@@ -254,6 +297,7 @@ class DriftObserver(decision_observer.DecisionObserver):
                 decision_columns.container_candidate(req) for req in wire.get("tool_calls") or ()
             )
             self.current = step
+            self._preview_open = self.active and step is not None and bool(message.tool_calls)
         except Exception:  # noqa: BLE001 - never interrupt delivery or retain a partial finding
             self.active = False
             self.latest = None

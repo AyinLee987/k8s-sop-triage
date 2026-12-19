@@ -72,8 +72,97 @@ def collect():
     return totals
 
 
+def stream_audit(source):
+    """Bind each detached preview before the first simulated call in its batch."""
+    import os
+    from importlib.metadata import version
+
+    from scripts import drift_stream_replay as playback
+    from scripts import incident_stream_replay as stream
+
+    class Probe(playback._Probe):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.numbers = {}
+            self.ready = {}
+            self.facts = {}
+
+        def choose(self, history, message, *, compacted, tools):
+            original = super().choose(history, message, compacted=compacted, tools=tools)
+            if not message.tool_calls:
+                return original
+            wire = stream.loop.dispatch_response._snapshot(message)[0]
+            for call in wire["tool_calls"]:
+                self.numbers[call["id"]] = len(self.numbers) + 1
+            for item in self.current.get("metadata_checks", ()):
+                n = item["issued"]
+                require(n not in self.facts and n in {self.numbers[c["id"]] for c in wire["tool_calls"]})
+                offer = self.preview_revision_table(history, message, issued=n, compacted=compacted)
+                require(offer is not None)
+                self.facts[n] = offer.summary()
+                if offer.replacement:
+                    r = drift_revision.compare(
+                        [*history, wire], issued=n, compacted=False, replacement=offer.replacement
+                    )
+                    require(r.get("column_edit") == "escape_revision" and r["position"] == offer.position)
+                    require(bool(r["confirm"]) == (offer.state == "review_row_filter"))
+            for call in wire["tool_calls"]:
+                self.ready[call["id"]] = self.observed
+            return original
+
+    class Run(playback._Replay):
+        def _capture(self, *args, **kwargs):
+            require(self.observer is None)
+            self.observer = Probe(*args, **kwargs)
+            return self.observer
+
+        def _invoke(self, *, tool_to_call, **kwargs):
+            require(self.observer.ready.pop(tool_to_call.id) == self.calls == self.observer.observed)
+            return super()._invoke(tool_to_call=tool_to_call, **kwargs)
+
+    require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
+    require(all(version(k) == v for k, v in stream.loop._VERSIONS.items()))
+    plain = stream.loop._compile(source, False)
+    observed = stream.loop._compile(source, True, shadow=True)
+    counts = Counter()
+    for _, history, archive in redecision.histories():
+        before = stream._Replay(history, archive)
+        after = Run(history, archive)
+        sizes = before.drive(plain)
+        require(before.observer is None and after.drive(observed) == sizes)
+        require(before.issued == after.issued and before.receipts == after.receipts)
+        require(not after.observer.ready and len(after.observer.numbers) == sizes["tool_replies"])
+        report = decision_drift.locate(history, compacted=False)
+        playback.check(after.observer.steps, report)
+        positions = [i for i, m in enumerate(history) if m["role"] == "assistant"]
+        expected = {}
+        for item in report.get("metadata_checks", ()):
+            n = item["issued"]
+            prefix = history[: positions[item["turn"] - 1] + 1]
+            summary = drift_repair.preview_revision_table(prefix, issued=n, compacted=False).summary()
+            expected[n] = summary
+            counts[summary["state"]] += 1
+        require(holmes_io._same_json(list(after.observer.facts.values()), list(expected.values())))
+        require(list(after.observer.facts) == list(expected))
+        counts.update(
+            {
+                k if k in {"batches", "runs", "tool_replies", "reordered_batches"} else "archived_" + k: v
+                for k, v in sizes.items()
+            }
+        )
+    require(counts["runs"] == len(stream.trial.trajectory_cost.FILES))
+    return counts
+
+
 if __name__ == "__main__":
+    import argparse
+    from pathlib import Path
+
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--source", type=Path)
+    opt = cli.parse_args()
     try:
-        print(json.dumps(collect(), sort_keys=True))
+        result = stream_audit(opt.source) if opt.source else collect()
+        print(json.dumps(result, sort_keys=True))
     except Exception:  # noqa: BLE001
         raise SystemExit("Could not verify the release edit comparison.") from None
