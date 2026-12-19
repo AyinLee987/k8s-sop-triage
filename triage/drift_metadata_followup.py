@@ -90,3 +90,94 @@ def latest(history, first):
         key=lambda p: (p["issued"], p["prior_issued"]),
     )
     return result
+
+
+# A second Kubernetes query may already be reading the requested field,
+# including via an alias or table. Allow only explicitly unrelated kinds.
+_OTHER_RESOURCES = frozenset(
+    {
+        "pods",
+        "services",
+        "events",
+        "deployments",
+        "endpointslices",
+        "endpoints",
+        "statefulsets",
+        "daemonsets",
+        "nodes",
+        "jobs",
+        "configmaps",
+        "namespaces",
+    }
+)
+
+
+def _narrow_source(req):
+    # A second column can expose the entire annotation map or the
+    # correctly escaped key. Don't infer anything from mixed attempts.
+    args = decision_columns.table_args(req)
+    if not args or args.get("field_selector"):
+        return False
+    paths = [part.partition(":")[2] for part in args["columns"].split(",")]
+    relevant = [s for s in paths if s == ".metadata" or ".metadata.annotations" in s]
+    return relevant == [".metadata.annotations.deployment.kubernetes.io/revision"]
+
+
+def _only_pair(arrivals, page):
+    prior = page["prior_issued"]
+    current = page["issued"]
+    target = None
+    for pos, req, reply in arrivals:
+        if pos["issued"] == prior:
+            if not _narrow_source(req):
+                return False
+            continue
+        if pos["turn"] < page["prior_turn"]:
+            continue
+        fn = req["function"]
+        if fn["name"] not in query_review.TOOLS:
+            continue
+        args = query_review._object(fn["arguments"])
+        if pos["issued"] != current:
+            if not args or args.get("kind") not in _OTHER_RESOURCES:
+                return False
+            continue
+        target = args, reply, fn["name"]
+    return bool(target and metadata_receipt.other_revision_rows(*target))
+
+
+def note(page):
+    """Only fixed fields and verified issue numbers, never returned values."""
+    text = (
+        f"发出 #{page['issued']} 的 jq 有结果，但未选取 #{page['prior_issued']} 所查的 ReplicaSet 自身的发布序号注解"
+        ' .metadata.annotations["deployment.kubernetes.io/revision"]。'
+    )
+    if page["changed_selectors"]:
+        text += "两次请求的选择器参数不同。"
+    if page["selected"]:
+        text += "本次 jq 另按名称筛选。"
+    if page["original_filter"]:
+        text += "原表有整行筛选。"
+    return text + "若仍需该字段，请先核对对象范围和其他回包。"
+
+
+def revision_notes(history, first):
+    """Return at most one guarded reminder about a specific later query."""
+    sources = [v for v in first if v["kind"] == "metadata_path"]
+    if len(sources) != 1:
+        return {}
+    pages = latest(history, sources)["pages"]
+    if len(pages) != 1:
+        return {}
+    p = pages[0]
+    if (
+        p["resource"] != "replicasets"
+        or not p["first_attempt"]
+        or p["state"] != "nonempty"
+        or p["projection"] != "not_projected"
+        or "field_selector" in p["changed_selectors"]
+    ):
+        return {}
+    if not _only_pair(tool_coach._arrivals(history, latest_only=False), p):
+        return {}
+    return {p["issued"]: note(p)}

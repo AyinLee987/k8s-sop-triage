@@ -4352,3 +4352,25 @@ A 在第 946 阶段的合成输入上，把 #4 的 28 笔未展示候选改成 1
 - 只从候选中删除拒绝时，24 份里有 5 份首次触发没有剩余候选，仍可回看之前的请求。若跳过报错全是权限拒绝的批次，13 份首个可回查时点不变，0 份推迟，3 份失去机会，另 2 份本来就没有机会。同批还有其他报错时继续触发。同批的成功请求不影响这一判断。6 份未定位调查证据不足，不能将其触发算成误报。
 
 [固定版 HolmesGPT](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1038-L1045)按外层状态计工具错误。[Kubernetes 授权](https://kubernetes.io/docs/reference/access-authn-authz/authorization/)对本次请求作出决定。这里评估的是回查机会，不能证明 Agent 会利用机会自行纠正，也没有 [AgentRx](https://arxiv.org/pdf/2602.02475#page=1) 所需的不可恢复关键错误标注。[并发、逆序、首次空候选及丢失机会等对照](../tests/test_drift_trigger_pairs.py)和相关测试 70 项通过。未修改在线策略或历史评分。
+
+## 第 998 阶段 · 一条补查有结果却没选发布序号时如何提醒
+
+[原来宿主能看到的观察](#第-963-阶段--回包刚到时能否确认原字段有值)现在可以选择送到下一轮模型输入。**只指出这条查询没有选哪个字段，不要求重新执行。** 原先可能在看发布版本，现在也可能只关心镜像。工具报错不触发这条补充说明。
+
+~~~python
+one_call = observer.next_verified_input(
+    history, compacted=False, max_added_bytes=1024, metadata_followup=True
+)
+~~~
+
+默认关闭。仅在有足够上下文余量时，用返回的副本替代本次模型输入，返回 `None` 时保持原输入。不要保存副本或把它传给观察器的 `choose`。原来的核实结果和其他可选提示优先。单条补充放不下时保留原有内容。
+
+例如表格 #1 把 ReplicaSet 发布序号注解拆成多层。#2 用 jq 只查了名称，确实有结果。现在能在 #2 的回包副本上看到以下提示。
+
+> 发出 #2 的 jq 有结果，但未选取 #1 所查的 ReplicaSet 自身的发布序号注解 .metadata.annotations["deployment.kubernetes.io/revision"]。若仍需该字段，请先核对对象范围和其他回包。
+
+[判断范围](../triage/drift_metadata_followup.py)限制在最早问题批中唯一的元数据动作，和回包可见后首次同命名空间的 ReplicaSet jq 尝试。原表及后查不得有非空字段选择器。原表另有完整注解、同批或期间还有可能覆盖目标的表格或 jq、别名不明、首次空页或报错、输出来源不明时都不加这条提示。选择器参数变化、按名称选择、整行筛选单列。未验证全部标签表达式，不能推断是同一对象。键来自 [kubectl 的版本读取](https://github.com/kubernetes/kubectl/blob/v0.36.1/pkg/util/deployment/deployment.go#L30-L35)，对照 [jq 对特殊字符键的处理](https://jqlang.org/manual/v1.8/#object-identifier-index)和[固定工具逐页执行的方式](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L191-L210)。
+
+[回包核验](../triage/metadata_receipt.py)核对 API 版本、行键集、直接输出的命名空间和名称、可确定的名称筛选及行数。另修正了原先在匿名回包里可能采信不可能的发布序号或服务标签的问题。名称模式的所有分支都限定完整名称时，去重再扣除排除项，剩余名称数是行数上限。仅凭前缀不能确定这个上限。没有执行历史命令或正则。
+
+[新增 45 项测试](../tests/test_drift_revision_notes.py)，其中 8 个反例在收紧前会误提示，修正后相关 315 项通过。覆盖回包倒序、附注预算、复用临时副本、同批换用表格或别名。未把新提示计入 Agent 自己发现的错误。

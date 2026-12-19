@@ -20,7 +20,8 @@ _SCOPE = "【单笔失败与慢请求】"
 _CART = "【购物车计数口径】"
 _GUIDANCE = "【改稿前核对】"
 _ASSERTION = "【可选日志核对】"
-_TEMPORARY_MARKS = (_MARK, _VERIFIED, _SCOPE, _CART, _GUIDANCE, _ASSERTION)
+_REVISION = "【发布序号补查】"
+_TEMPORARY_MARKS = (_MARK, _VERIFIED, _SCOPE, _CART, _GUIDANCE, _ASSERTION, _REVISION)
 _REPLY_FIELDS = {"role", "name", "tool_call_id", "content", "token_count", "status", "error", "return_code"}
 
 
@@ -348,6 +349,25 @@ def _with_cart(history, turn, issued, edits, budget):
     return edits
 
 
+def _with_revision(history, first, issued, edits, budget):
+    """The extra reminder cannot replace a location or use another reply."""
+    try:
+        from triage import drift_metadata_followup
+
+        notes = drift_metadata_followup.revision_notes(history, first)
+        if notes:
+            extra = _suffixes(history, issued, _REVISION, notes)
+            combined = {**edits, **extra}
+            if (
+                edits.keys().isdisjoint(extra)
+                and sum(len(t.encode("utf8")) for t in combined.values()) <= budget
+            ):
+                return combined
+    except Exception:  # noqa: BLE001 - keep higher priority checks even if an optional reading fails
+        return edits
+    return edits
+
+
 def _prepare(
     history,
     max_added_bytes,
@@ -355,6 +375,7 @@ def _prepare(
     verified=False,
     endpoint_first=(),
     log_first=(),
+    metadata_first=(),
     symptom_scope=False,
     repair_guidance=False,
     cart_counts=False,
@@ -407,6 +428,8 @@ def _prepare(
         edits = _with_guidance(history, turn, issued, edits, max_added_bytes)
     if cart_counts is True and verified is True and _plain_replies(history):
         edits = _with_cart(history, turn, issued, edits, max_added_bytes)
+    if metadata_first and verified is True and _plain_replies(history):
+        edits = _with_revision(history, metadata_first, issued, edits, max_added_bytes)
     if not edits:
         return None
     copy = deepcopy(history)

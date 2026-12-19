@@ -409,6 +409,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         max_added_bytes,
         endpoint_followup=False,
         log_followup=False,
+        metadata_followup=False,
         symptom_scope=False,
         repair_guidance=False,
         cart_counts=False,
@@ -421,6 +422,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         With endpoint_followup=True also show newly observed fields for
         earlier, confirmed EndpointSlice errors in the first affected batch.
         log_followup=True adds newly checked log pages after first-batch time errors.
+        metadata_followup=True flags a nonempty ReplicaSet jq projection that omitted the original revision key.
         symptom_scope=True separates the first confirmed refusal from slow checkouts.
         repair_guidance=True adds field-preservation cautions after rechecking proposals.
         cart_counts=True separates the counters on two /cart reads with no verified shared input.
@@ -438,8 +440,20 @@ class DriftObserver(decision_observer.DecisionObserver):
             row["kind"] == "literal_log_time" and row["turn"] < self.observed for row in self._first_verified
         ):
             logs = self._first_verified
+        metadata = ()
+        if metadata_followup is True and any(
+            row["kind"] == "metadata_path" and row["turn"] < self.observed for row in self._first_verified
+        ):
+            metadata = self._first_verified
         cart = cart_counts is True and decision_cart_counts.possible(history)
-        if not self._may_have_feedback and not first and not logs and symptom_scope is not True and not cart:
+        if (
+            not self._may_have_feedback
+            and not first
+            and not logs
+            and not metadata
+            and symptom_scope is not True
+            and not cart
+        ):
             return None
         note = self._completed(
             history,
@@ -450,6 +464,7 @@ class DriftObserver(decision_observer.DecisionObserver):
                 verified=True,
                 endpoint_first=first,
                 log_first=logs,
+                metadata_first=metadata,
                 symptom_scope=symptom_scope is True,
                 repair_guidance=repair_guidance is True,
                 cart_counts=cart,

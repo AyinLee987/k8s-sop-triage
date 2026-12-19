@@ -101,7 +101,7 @@ def _outside(path, kind):
     return path in _COMMON or kind == "replicasets" and (path in _REPLICA or _container_list(path))
 
 
-def _other(expr, kind):
+def _other_fields(expr, kind):
     text = endpoint_query._compact(expr)
     require(text.startswith(_STREAM))
     head, sep, tail = text[len(_STREAM) :].partition("{")
@@ -109,7 +109,12 @@ def _other(expr, kind):
     fields = endpoint_query._fields("{" + tail)
     for path in fields.values():
         require(_outside(path, kind))
-    return {"target": "not_projected", "selected": bool(head)}
+    return fields, bool(head)
+
+
+def _other(expr, kind):
+    _, selected = _other_fields(expr, kind)
+    return {"target": "not_projected", "selected": selected}
 
 
 def revision_request(args):

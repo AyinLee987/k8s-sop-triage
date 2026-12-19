@@ -26,6 +26,10 @@ def _selection(expr, names):
     if head == ".items[]|select(.metadata.name|test(@))|":
         branches = endpoint_scope._branches(terms[0])
         require(all(endpoint_scope._matches(branches, name) for name in names))
+        # With both anchors every branch admits at most one name, even
+        # when the output row omits it. Repeated alternatives are one name.
+        if all(start and end for start, _, end in branches):
+            return "pattern", {endpoint_scope._name(word) for _, word, _ in branches}
         return "pattern", None
     require(terms and head == ".items[]|select(" + "or".join([".metadata.name==@"] * len(terms)) + ")|")
     targets = {endpoint_scope._name(term) for term in terms}
@@ -33,13 +37,7 @@ def _selection(expr, names):
     return "names", targets
 
 
-def values(args, reply, tool, status):
-    """Count visible strings, not the correctness of a service association or the provenance of an object."""
-    kind = args["kind"]
-    version, _, key = _TARGETS[kind]
-    if status != "nonempty" or not (shape := _projection(args["jq_expr"], kind)):
-        return None
-    alias, whole, name, selected, fields = shape
+def _rows(args, reply, tool, version, fields, name, selected):
     state, body = turn_replay.visible_body(args, reply, tool)
     data = query_review._object(body) if state == "verified" else None
     # The request must match its own echo before considering a null selector in scope.
@@ -84,6 +82,33 @@ def values(args, reply, tool, status):
                 _selection(args["jq_expr"], names)
         except (ValueError, RecursionError):
             return None
+    return rows
+
+
+def other_revision_rows(args, reply, tool):
+    """Check the visible shape of a narrow non-revision request, never infer the author's goal."""
+    if args["kind"] != "replicasets":
+        return False
+    try:
+        fields, selected = metadata_projection._other_fields(args["jq_expr"], args["kind"])
+        names = [k for k, path in fields.items() if path == ".metadata.name"]
+        name = names[0] if names else None
+        rows = _rows(args, reply, tool, _TARGETS["replicasets"][0], fields, name, selected)
+        return bool(rows) and all(row[k] == row[name] for row in rows for k in names[1:])
+    except (TypeError, ValueError, KeyError, RecursionError):
+        return False
+
+
+def values(args, reply, tool, status):
+    """Count visible strings, not the correctness of a service association or the provenance of an object."""
+    kind = args["kind"]
+    version, _, key = _TARGETS[kind]
+    if status != "nonempty" or not (shape := _projection(args["jq_expr"], kind)):
+        return None
+    alias, whole, name, selected, fields = shape
+    rows = _rows(args, reply, tool, version, fields, name, selected)
+    if not rows:
+        return None
     values = []
     for row in rows:
         val = row[alias]
