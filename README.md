@@ -38,6 +38,14 @@ python -B -I -S -c "import json,pathlib; h=json.loads(pathlib.Path('examples/dri
 
 如果后查只让 API 取 cart-blue，jq 又只保留 cart-green，结果会为空。可以用[第二个两轮示例](docs/DECISION_DRIFT.md#第-938-阶段--发出前指出同一请求点名冲突并拒绝不可能的版本行)在发出前查看这两个条件的冲突。
 
+**交卷时再核对数字。** `with-checks` 保留工具阶段的 `links`，并在交卷时另给 `review.answer_checks`。先看 [format](docs/DECISION_DRIFT.md#第-939-阶段--逐轮接口标明终稿可读范围) 是否能读取报告，再看 [routes](docs/DECISION_DRIFT.md#第-940-阶段--提交前核对路由计数取自哪一步) 的数字对应哪一步。下面的合成例子会指出，报告中的 38 和 10 行在时间筛选后还有 29 和 7 行。要确定慢请求数，还需核实两次查询的样本、方法和实际耗时。
+
+~~~powershell
+python -B -I -S -c "import json,pathlib; print(json.dumps(json.loads(pathlib.Path('examples/drift-route-counts.json').read_bytes())))" |
+  python -B -I -S scripts/dispatch_review.py --jsonl --verified-step with-checks |
+  ForEach-Object { ($_ | ConvertFrom-Json).review.answer_checks.routes.fields.note }
+~~~
+
 接入已有 Holmes 观察器后，按需要读取以下结果。
 
 | 什么时候读 | 需要知道什么 | 接口 |
@@ -47,6 +55,7 @@ python -B -I -S -c "import json,pathlib; h=json.loads(pathlib.Path('examples/dri
 | 本批回包收齐 | 加上刚回来的证据，整场最早的问题在哪 | [`observer.first_verified_after_replies`](docs/DECISION_DRIFT.md#第-830-阶段--工具已返回下一次模型选择还没发生能否读到全程首错) |
 | 独立邀请原作者自查时 | 自报位置、类别和[引用的回包](docs/DECISION_DRIFT.md#第-907-阶段--同时核对请求和它的回包)能否对上，本次是否带提示 | [`observer.begin_self_review`](docs/DECISION_DRIFT.md#第-906-阶段--自报走偏位置怎样和证据对照) |
 | 下一次调用模型之前 | 仅为刚完成的这批生成带提示的输入副本 | [`observer.next_verified_input`](docs/DECISION_DRIFT.md#第-818-阶段--怎样让下一轮看到刚才哪一步有问题) |
+| 最终答复已选定 | 启用 `check_answer=True` 后，看交卷格式和路由数字对应的查询 | [`observer.answer_checks`](docs/DECISION_DRIFT.md#第-941-阶段--选定答复后能否及时读取核对结果) |
 
 模型提示默认关闭。[旧记录的可观察范围](docs/DECISION_DRIFT.md#第-833-阶段--能从旧记录里看出作者有没有主动指出首错吗)有限。18 份有首错的调查中，只有 2 份在回包后、交卷前的工具轮写过公开正文，无法据此计算主动认错率。
 

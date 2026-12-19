@@ -49,7 +49,8 @@ def test_pre_time_counts_and_a_time_filtered_control_share_one_field():
     assert review["state"] == "checked" and review["compared"] == 2
     [field] = review["fields"]
     assert field["field"] == FIELD
-    assert any("\u4e00" <= c <= "\u9fff" for c in field["note"])
+    assert "下列各项" in field["note"] and "时间筛选前" in field["note"]
+    assert "未限定请求方法" in field["note"] and CURRENCY not in field["note"]
     [row] = field["rows"]
     assert row["route"] == PRODUCT and row["method_filtered"] is False
     assert row["base"] == {

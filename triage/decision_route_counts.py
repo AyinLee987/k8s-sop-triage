@@ -36,12 +36,12 @@ def _field(path, rows):
             f"{a['matched']}/{b['matched']}，时间筛选后 {a['available']}/{b['available']} 行"
         )
 
-    note = f"{path} 的数字与文本命中行数相符。下列每组依次为普通查询和三位数耗时查询。"
+    note = f"{path} 中下列各项的两个数字与时间筛选前的文本命中行数相符。每组依次为普通查询和三位数耗时查询。"
     note += "。".join(label(r) for r in rows) + "。"
     if any(row["base"]["total"] != row["three"]["total"] for row in rows):
         note += "有查询对的原始输入行数不同。"
     if not all(row["method_filtered"] for row in rows):
-        note += "部分查询只限路径。"
+        note += "有查询按路径筛选，未限定请求方法。"
     note += (
         "查询与报告的窗口长度相同，具体时段与数字来源待核实。三位数耗时会漏掉 1000 毫秒及以上。"
         "请在同一份记录中按方法和实际耗时核对，不能直接把行数当请求数。"

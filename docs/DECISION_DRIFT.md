@@ -3300,3 +3300,23 @@ FL07-r2 第 29 轮 `root_causes.0.evidence.0`。下表每格依次对应普通�
 - `review.answer_checks.routes` 中 `recognized` 数识别的数表行，`compared` 数同阶段两数吻合且分母可区分的行，`fields` 只列筛前吻合的核对项，按字段合并。分母相同、两数混用阶段、重复查询、回包冲突会弃权。结构不适用或超过 50 条不出部分结果。字段之外的撤回、引用等限定仍需人读，不能据此断言写错。每个字段可能复用同一对查询。
 - `python -B -I -S tests/drift_route_replay.py` 在内存中给相同历史换上[合成数表](../tests/drift_route_replay.py)。六组全取筛后时无提醒。每次只换一组，6/6 仅该组出现，包括切换货币。8 种能区分阶段的混写均未配对。原稿的日志采集批次复核仍保留。以上只是已知案例的对照。
 - 两个独立 JSONL 进程对照第 938 阶段旧版，926 个时点无原字段变化。24 次交卷里 19 次结构适用，只有 1 份有完整数表，计 1 字段 6 项可比，5 项需核对。交卷中位耗时 17.70 → 18.15 毫秒，逐对差 P95 为 5.74 毫秒。固定版 Holmes 两组回放各 451 批、898 次模拟回包，旧购物车逻辑仍核到原有 2 对。扩展回归 324 个文件 8,672 项通过。补齐边界与演示后 157 项定向检查通过。
+
+## 第 941 阶段 · 选定答复后能否及时读取核对结果
+
+接入现有 [DriftObserver](../triage/decision_drift_observer.py) 的宿主可在构造时显式给 `check_answer=True`。保持原来的检查、合并和选择顺序。每场调查新建一个观察器，在 `choose` 返回后读取 `observer.answer_checks`。示意如下。
+
+~~~python
+# 沿用当前调查的 observer、原消息和已注册工具
+selected = observer.choose(history, message, compacted=compacted, tools=tools)
+checks = observer.answer_checks
+if checks is not None:
+    format_status = checks["format"]
+    route_status = checks["routes"]
+~~~
+
+- 只接受原始未压缩历史和已检查、正常结束的唯一终稿。结果为独立副本，`None` 表示没有本次结果。关闭选项、未选定、工具阶段、历史改变、未完整结束、再次选择和读取异常时均不能复用旧显示。已关闭的观察器不会重新开放工具预览。
+- [固定版处理顺序](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1483-L1528)为选定答复、写入历史、计数、返回终稿。按[本地接入点](../scripts/cart_stream_source.py)在原答复写入前核对，写入后的第一次计数读取独立结果。这里核实的是这条处理路径，其他客户端若已向用户展示部分文本，不能据此保证拦截。
+- 在已隔离的固定 SDK 环境运行 `python -B -S -m scripts.drift_cart_counts --check-answer --source <固定版目录>`。用[原版和加入观察器两个进程内循环](../scripts/drift_cart_counts.py)对照。两组各 24 份调查、451 批、898 个模拟回包，其中 231 批返回次序与发出次序不同。原请求号、回包次序、历史和最终正文均不变。24 次在终稿返回前取得结果，各项与第 940 阶段的独立前缀核对一致。仍是 20 份可读，1 份的 1 个字段、6 项可比，5 项提示。没有修改外部 Holmes 安装，未调用线上模型或集群。
+- [观察器用例](../tests/test_drift_answer_observer.py)覆盖只读副本、默认关闭、失效选项、历史和候选改变、截断、消费后重复选择、检查异常不影响已核实的中位数问题。扩展回归 325 个文件、8,694 项通过。复核后把提示明确限定为字段中列出的各项，避免误伤同字段的切币对照。随后重跑定向测试 120 项及上述固定循环均通过。
+
+这一步验证了核对信息可供宿主读取，未要求模型另写一版，不能说明原作者会回指或修正该字段。
