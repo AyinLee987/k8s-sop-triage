@@ -12,6 +12,7 @@ from triage import (
     endpoint_dispatch,
     endpoint_retry,
     holmes_io,
+    revision_projection,
     table_columns,
 )
 from triage.dispatch_review import _require
@@ -149,6 +150,22 @@ def preview_all_service_ports(history, *, compacted, issued):
         return dispatch_draft.Draft("held")
 
 
+def preview_revision_query(history, *, compacted, issued):
+    """Review a separate tool's inputs, never a replacement message or approval."""
+    try:
+        _require(compacted is False and type(issued) is int and issued > 0)
+        step = _step(history)
+        _, indexes = dispatch_review._inventory(history)
+        calls = {indexes[c["id"]]: c for c in history[-1]["tool_calls"]}
+        _require(issued in calls)
+        for item in decision_drift.verified_actions(step):
+            if item["issued"] == issued and item["turn"] == step["turn"] and item["kind"] == "metadata_path":
+                return revision_projection._plan(history, item, calls[issued])
+        return revision_projection.Proposal("unchanged")
+    except dispatch_review._INVALID:
+        return revision_projection.Proposal("invalid")
+
+
 def _preview_positions(original, draft):
     _require(draft.state in ("ready", "unchanged", "held"))
     if draft.state != "ready":
@@ -187,6 +204,8 @@ def _inspect(history):
                 check = "confirm_window"
             elif item["kind"] == "invalid_column_path" and _service(history, step, row):
                 check = "confirm_all_ports"
+            elif item["kind"] == "metadata_path":
+                check = revision_projection._plan(history, item, batch[positions[number] - 1]).state
         except dispatch_review._INVALID:
             check = "held"
         actions.append({**row, "check": check})

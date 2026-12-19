@@ -180,8 +180,8 @@ def _run(server, invoke):
     return data
 
 
-def _isolated(render):
-    with TemporaryDirectory() as tmp, HTTPServer(("127.0.0.1", 0), API) as server:
+def _isolated(render, *, handler=API):
+    with TemporaryDirectory() as tmp, HTTPServer(("127.0.0.1", 0), handler) as server:
         server.errors = []
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()

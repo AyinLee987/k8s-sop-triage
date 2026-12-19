@@ -20,6 +20,7 @@ kubectl() {
     case "$1 $2" in
         "api-resources --no-headers")
             echo 'deployments deploy apps/v1 true Deployment'
+            echo 'replicasets rs apps/v1 true ReplicaSet'
             echo 'services svc v1 true Service'
             echo 'endpointslices discovery.k8s.io/v1 true EndpointSlice'
             ;;

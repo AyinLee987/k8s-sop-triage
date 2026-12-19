@@ -2408,3 +2408,24 @@ print(draft.summary())
 | `.spec.ports[*].port` 和 `.spec.selector.app` | 6/6 | 3/3 |
 
 **没有 app 值时，仍需核对完整选择器。** 只有 track 和整个 selector 缺失时，两组端口配置的输出都完全相同。不能将 `<none>` 当作服务没有选择器，亦不能拿同名对象标签替代选择器。参见 [Kubernetes Service](https://kubernetes.io/docs/concepts/services-networking/service/#services-without-selectors)、[JSONPath 通配符](https://kubernetes.io/docs/reference/kubectl/jsonpath/)和[固定版 Holmes 的整行筛选语义](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L263-L284)。以上只验证合成对象的可见字段。
+
+## 第 884 阶段 · 读错发布版本时保留原先要查的其他列
+
+**8 个元数据键拆错的动作都在首次问题批。** 7 个查 ReplicaSet 的发布序号，1 个查 EndpointSlice 的服务标签。[逐个重放](../tests/drift_repair_replay.py)后，5 个可提出另一工具的独立取证方案。余下 3 个有整行文本筛选，换输出格式可能改变命中对象，不能自动去掉筛选。
+
+固定版 Holmes 的[表格说明](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L263-L284)对特殊键有限制。[控制器写入的修订注解](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/controller/deployment/util/deployment_util.go)是完整字符串键。[jq 的字符串索引](https://jqlang.org/manual/v1.7/#object-identifier-index)可以一次读取 `.metadata.annotations["deployment.kubernetes.io/revision"]`。版本号仍需与对象名相配，不能据此推断 Pod 归属或故障原因。
+
+~~~python
+from triage.drift_repair import preview_revision_query
+
+proposal = preview_revision_query(prefix, compacted=False, issued=issued)
+print(proposal.summary())
+~~~
+
+仅在 `confirm_revision_query` 时可在本地查看 `proposal.params`。它没有替换原调用的消息、调用 ID 或审批凭据。需另行确认工具可用、资源类型、权限和成本。新回包要核对范围、页数、对象与列。空字符串、缺少键和没有对象含义不同。
+
+- [列映射](../triage/revision_projection.py)仅支持明确命名空间、无筛选、有对象名的 ReplicaSet 表。按原列次序使用 c1、c2 等固定字段，保留期望副本数、就绪数、创建时间及镜像中原先请求的部分。首个镜像仍是单值，全部镜像按本对象保留数组。不将原列别名拼入查询。遇到未知列就不提供参数。
+- [原表对照](../experiments/tableprinter/revision_columns.py)用 kubectl v1.36.1、回环假 API 和空凭据。5 种列序各读 4 个对象。20 个版本单元格全显示 `<none>`，其中 10 个原本有非空值。其余 92 个单元格与预期一致。
+- [固定脚本对照](../scripts/revision_projection_controls.py)用同一组合成对象和内置模板，脚本与 jq 二进制先校验摘要。单页、拆页、逆序拆页、空页共 24 次调用、36 页。只取名称和版本的对照 12 行、24 个单元格。保留列的 5 种写法共 60 行、336 个单元格，全部逐格核对相符。6 次空页调用均无行。对象含同前缀干扰键、双容器、缺失字段，注解分别为 `"17"`、缺失、空串和 `"0"`。这些行来自重复布局，不是独立调查。
+
+复现原表用 `python -B -I -S experiments/tableprinter/revision_columns.py`。Linux 下运行 `python -B -S -m scripts.revision_projection_controls --source <Holmes固定版根目录> --jq <jq-1.8.1-linux-amd64>`。只执行手写常量，不执行历史或生成的查询。历史重放仅证实 5 个草稿满足建议条件，未读取它们当时的新回包，未测采纳和根因得分。
