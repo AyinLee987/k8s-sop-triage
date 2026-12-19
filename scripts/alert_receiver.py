@@ -309,11 +309,21 @@ def build_prompt(alerts: list[dict], obs: dict, ns: str = NS) -> str:
             f"请排查根因。你只有只读权限；这次只需要定位原因，不需要提出或执行修复。\n\n{CHECK_STEPS}\n\n{FORMAT_V4}")
 
 
+# Only final-block status may supply this local detail. No upstream exception
+# text, report fields, candidate repairs or payload fragments enter the hint.
+_REJECTIONS = {
+    "malformed": "最终诊断结构无法解析。请核对输出格式，尤其是最后一个 JSON 块是否完整。",
+    "nonfinal": "诊断块之后仍有内容。请确认哪个版本是最终答复。",
+    "reported_error": "诊断对象的错误或退出状态字段未通过检查。请核对本次调查是否成功完成。",
+    "incomplete_answer": "诊断对象的结束状态不完整。请核对生成过程是否正常结束。",
+}
+
+
 def parse_answer(text: str, *, strict: bool = False) -> dict | None:
     """Legacy prose has no structured conclusion. Never reuse an earlier draft."""
     answer, status = holmes_io.diagnosis_block(text)
     if strict and status not in ("complete", "unstructured"):
-        raise _BadResponse("invalid final diagnosis")
+        raise _BadResponse("invalid final diagnosis", rejection=status)
     return answer
 
 
@@ -364,10 +374,21 @@ def render_report(rec: dict) -> str:
     if rec.get("record_only"):
         lines.append(f"- 只记录模式：{rec.get('started_at')} 本该开始排查，没有调用 Agent（下面没有结论）")
     else:
-        lines.append(f"- 排查：{rec.get('started_at')} 开始，用时 {rec.get('seconds', '?')} 秒，"
-                     f"工具调用 {len(rec.get('tool_calls') or [])} 次{spent}")
+        records = rec.get("tool_calls")
+        if isinstance(records, list) and (records or rec.get("tool_calls_provided") is True):
+            detail = f"独立工具清单有 {len(records)} 条记录"
+        elif rec.get("tool_calls_provided") is False:
+            detail = "未提供独立工具清单，调用次数未知"
+        else:
+            # Rejected diagnoses omit tool records. Old incidents also
+            # normalized both a missing list and an explicit empty list to [].
+            detail = "工具调用次数未知"
+        lines.append(f"- 排查：{rec.get('started_at')} 开始，用时 {rec.get('seconds', '?')} 秒，{detail}{spent}")
     if rec.get("error"):
         lines += ["", "## 出错", "", f"```\n{rec['error']}\n```"]
+        reason = rec.get("diagnosis_rejection")
+        if isinstance(reason, str) and reason in _REJECTIONS:
+            lines += ["", "本次未发布根因。" + _REJECTIONS[reason]]
     ans = rec.get("answer")
     if ans:
         lines += ["", "## 结论", "", "| 角色 | 对象 | 机制 | 原因 | 把握 |", "| --- | --- | --- | --- | --- |"]
@@ -442,6 +463,10 @@ def _failure(exc: Exception) -> str:
 class _BadResponse(ValueError):
     """Only fixed local descriptions are safe to show in the events feed."""
 
+    def __init__(self, message: str, *, rejection: str | None = None):
+        super().__init__(message)
+        self.rejection = rejection if rejection in _REJECTIONS else None
+
 
 def _diagnosis(resp: dict, counters: dict) -> dict:
     """Stage the entire result before publishing a conclusion or enabling local review."""
@@ -475,6 +500,7 @@ def _diagnosis(resp: dict, counters: dict) -> dict:
         if not isinstance(answer.get("unexplained", []), list):
             raise _BadResponse("malformed unexplained")
     fields = {"analysis": text, "answer": answer, "tool_calls": calls or [], "metadata": meta,
+              "tool_calls_provided": calls is not None,
               "conversation_history": holmes_io.history(resp, chat=True)}
     # An absent counter is optional. A bad declaration must not turn into
     # absence during publication, or a partial transcript could look complete.
@@ -645,6 +671,8 @@ class Receiver:
             rec.update(_diagnosis(resp, rec["usage"]))
         except Exception as exc:   # record and go on: the next incident must still be handled
             rec["error"] = _failure(exc)
+            if isinstance(exc, _BadResponse) and exc.rejection:
+                rec["diagnosis_rejection"] = exc.rejection
         finally:
             try:
                 rec["finished_at"] = utc(self.clock())

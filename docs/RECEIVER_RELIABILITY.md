@@ -35,6 +35,21 @@
 
 结构化结论必须是独立 JSON 对象或回答末尾的完整 JSON 代码块。最后一块截断、自报失败或结尾还有撤回说明时，接收端不采用早先的示例。旧版纯文字回答可在本地报告中查看，`answer` 为空，事件流不列根因。对于成功的结构化报告，新写入的 finish 事件只列出与 Online Boutique 固定服务名完全匹配的对象及已知故障机制。可带 boutique 命名空间和资源类型。动态 Pod 名及任意后缀留在本地报告中。不会重写历史日志。详细说明与工具记录仅保存在本地。
 
+### 为什么没有发布根因
+
+遇到 `HolmesGPT: invalid final diagnosis` 时，打开本地事故目录中的 `report.md` 或查看 `incident.json` 的 `diagnosis_rejection`。接收器沿用终稿解析器当次给出的状态，只在本地补充诊断。公开事件保持上述固定错误。其他错误，例如上游响应失败、模型历史不一致、工具记录类型错误和根因字段不合格，仍有各自的检查。
+
+| 本地状态 | 可以确认的现象 | 排查重点 |
+| --- | --- | --- |
+| `malformed` | 最终结构未能解析 | JSON 和代码块是否完整。不要回退到前面的示例 |
+| `nonfinal` | 诊断块后仍有内容 | 核实最终版本。后文可能还有补充或撤回 |
+| `reported_error` | 诊断对象的错误或退出状态字段未通过检查 | 核对调查是否完成 |
+| `incomplete_answer` | 诊断对象的结束状态未通过校验 | 核对生成过程是否正常结束。外层响应失败另行处理 |
+
+拒绝后不保存该响应的分析正文、工具明细或会话，不根据猜测修正标点，也不重新请求模型。这些状态只能定位交付环节。它们不能证明前面的查询或诊断有错。
+
+通过接收校验时，`tool_calls_provided` 表示响应顶层是否提供了独立的 `tool_calls` 数组。显式空数组表示保留 0 条记录。缺失、`null`、旧版未标来源的空列表和因错误未保留记录时，调用次数未知。会话历史中仍可能有工具消息。独立清单条数本身不能证明实际执行次数。
+
 ## 异常处理
 
 | 现象 | 行为和检查方法 |
@@ -53,7 +68,7 @@
 ## 离线验证
 
 ~~~powershell
-python -m pytest tests/test_alert_receiver.py tests/test_alert_batch.py tests/test_alert_review.py
+python -m pytest tests/test_alert_receiver.py tests/test_alert_diagnosis_rejection.py tests/test_alert_batch.py tests/test_alert_review.py
 ~~~
 
 用临时目录、回环 HTTP 和模拟观察器覆盖并发通知、跨日预留、同秒同名、部分写入、写满磁盘、原子替换失败、线程启动失败、异常响应、截断后保留用量、双向重放、混合转发和旧版日志恢复。仅运行不打开本地端口的用例时加 `-k "not http and not events_endpoint"`。无需访问集群或调用付费模型。
