@@ -2842,3 +2842,13 @@ python -B -m scripts.inventory_self_check --source <pinned-source> --jq <jq-linu
 - 另做非法结构反例，给只有一个容器的对象追加一个空对象，不提交给 Kubernetes。三种写法的回包都与原来完全相同。符合 [jq 的取值实现](https://github.com/jqlang/jq/blob/jq-1.8.1/src/jv_aux.c#L74-L110)，缺字段与越界均可得 null，无法按双空认定这个对象越界。
 
 跑法沿用第 908 阶段的源码、二进制和表格采集文件，将模块换为 `scripts.deployment_followup_controls`。49 项原有定向测试通过。此步只固定量法和现状，不接真实集群或模型。
+
+## 第 912 阶段 · 直接取第二项也能核实补查字段
+
+[补查读取端](../triage/drift_container_followup.py)把原越界列和实际回包绑定，后续请求发出时必须已经看到越界。两端核对请求身份、原始参数回显和结果范围，省略的选择器仅在结果明确为 JSON null 时按空处理。要求显式且相同的命名空间和相同筛选条件，原表格不得有附加文字筛选。
+
+[字段核对](../triage/container_fields.py)只识别 apps/v1 deployments 的单层直接投影。按来源路径检查对象名、普通容器第二项的名称和镜像，允许有限的副本数、命名空间和第一项镜像列。拒绝重复对象、回显冲突、警告、数量矛盾和表达式变形。每份回包单独统计，既不执行原表达式，也不跨页拼接。原有序数组的读取条件保持不变。
+
+- 第 911 阶段的关联从 **0/24 到 24/24**，每组两行有名称和镜像，另一行两项均空，第二个容器是否存在仍未知。同批和异区对照各 0/24 误收。这里测量可核实的字段，不能据此推算自纠率。
+- `scripts/decision_drift.py --learn --first-verified --followup --verify --json` 所用的报告生成路径逐步核对。新旧两版 24 份报告逐项相同，仍为 18 份能定位，首错相关容器补查只有原来那一页。无新增历史覆盖。
+- [定向测试](../tests/test_drift_container_fields.py)和[反例](../tests/test_drift_container_fields_adversarial.py)连同原有容器定位和补查共 120 项通过。扩展回归覆盖 292 个测试文件，7,997 项通过。
