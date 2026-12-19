@@ -208,6 +208,21 @@ def verified_actions(record):
     return _unique_verified(found)
 
 
+def _completed_actions(history, turn):
+    """Only after _inventory(..., complete=True). Do not invent the next choice."""
+    end = next(i for i in range(len(history) - 1, -1, -1) if history[i]["role"] == "assistant")
+    draft = pending(history[: end + 1], compacted=False)
+    _require(draft and draft["turn"] == turn)
+    # The draft may include receipts from the preceding batch. Replace
+    # those observations with just the receipts available since this draft.
+    latest = decision_endpoints.observations(history, latest_only=True)
+    draft["address_checks"] = list(decision_endpoints.address_receipts(latest, turn + 1))
+    draft["port_checks"] = list(decision_endpoints.receipts(latest, turn + 1))
+    items = verified_actions(draft)
+    _require(all(v["turn"] == turn and v["issued"] is not None for v in items))
+    return items
+
+
 def first_verified(report):
     """Earliest tied actions that can already be substantiated in this prefix."""
     return _first(verified_actions(report), "turn")

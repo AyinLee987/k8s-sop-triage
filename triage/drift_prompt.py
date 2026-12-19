@@ -4,9 +4,16 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from triage import decision_filters, decision_status, dispatch_review, holmes_io
+from triage import (
+    decision_drift,
+    decision_filters,
+    decision_status,
+    dispatch_review,
+    holmes_io,
+)
 
 _MARK = "【本次日志核对】"
+_VERIFIED = "【本地动作核对】"
 _REPLY_FIELDS = {"role", "name", "tool_call_id", "content", "token_count", "status", "error", "return_code"}
 
 
@@ -33,7 +40,40 @@ def _status(page):
     )
 
 
-def _changes(history, turn, issued):
+def _verified_text(item):
+    """Use local coordinates, fixed descriptions and recognized fields only."""
+    kind = item["kind"]
+    source = {"draft": "草稿", "reply": "本次回包"}[item["verified_by"]]
+    label = f"第 {item['turn']} 轮发出 #{item['issued']}，依据{source}核实。"
+    if kind == "invalid_arguments":
+        detail = f"参数第 {item['line']} 行第 {item['column']} 列无法按 JSON 解析。"
+        if "field" in item:
+            problem = {"unquoted": "缺少双引号", "missing_value": "缺少值"}[item["problem"]]
+            detail += f"请核对 {item['field']} 是否{problem}。"
+    elif kind == "literal_log_time":
+        detail = "、".join(item["fields"]) + ' 写成了字符串 "null"，无法解析为时间。请核对原时间范围。'
+    elif kind in ("invalid_field_selector", "invalid_column_path", "metadata_path"):
+        detail = "field_selector 缺少比较运算符。" if "selector" in item else ""
+        for p in item.get("problems", ()):
+            detail += f"第 {p['column']} 列的字段路径无法解析。"
+        for p in item.get("metadata", ()):
+            field = {"labels": "标签", "annotations": "注解"}[p["map"]]
+            detail += f"第 {p['column']} 列把{field}键拆成了多层路径，无法取得完整键的值。"
+        if item.get("metadata"):
+            detail += "空列不能证明键不存在。请保留对象名和筛选范围。"
+    elif kind in ("empty_by_construction", "repeated_address_access"):
+        detail = "".join(decision_drift.REASONS[kind])
+    elif kind == "address_index":
+        detail = "对地址字符串读取了 .ip。地址元素本身就是字符串。"
+    elif kind == "nested_port_iteration":
+        detail = "在端点内遍历了空的端口字段。请核对所属切片的端口。"
+    else:
+        raise ValueError("unsupported tool finding")
+    dispatch_review._require(detail)
+    return label + detail
+
+
+def _log_notes(history, turn):
     # Do not accept a caller's diagnosis, a previous display, or the next model choice.
     notes = {}
     for row in decision_filters.latest(history, turn + 1):
@@ -43,6 +83,16 @@ def _changes(history, turn, issued):
         if page["turn"] == turn:
             dispatch_review._require(page["issued"] not in notes)
             notes[page["issued"]] = _status(page)
+    return notes
+
+
+def _changes(history, turn, issued, verified):
+    if verified:
+        mark = _VERIFIED
+        notes = {v["issued"]: _verified_text(v) for v in decision_drift._completed_actions(history, turn)}
+    else:
+        mark = _MARK
+        notes = _log_notes(history, turn)
     if not notes:
         return {}
     edits = {}
@@ -52,13 +102,13 @@ def _changes(history, turn, issued):
             break
         number = issued[msg["tool_call_id"]]
         if number in notes:
-            dispatch_review._require(msg.keys() <= _REPLY_FIELDS)
-            edits[index] = "\n\n" + _MARK + notes.pop(number)
+            dispatch_review._require(msg.keys() <= _REPLY_FIELDS and type(msg.get("content")) is str)
+            edits[index] = "\n\n" + mark + notes.pop(number)
     dispatch_review._require(not notes)
     return edits
 
 
-def _prepare(history, max_added_bytes):
+def _prepare(history, max_added_bytes, *, verified=False):
     """Only for a fresh observer's verified _completed callback. None keeps the ordinary path."""
     if type(max_added_bytes) is not int or max_added_bytes <= 0:
         return None
@@ -67,9 +117,9 @@ def _prepare(history, max_added_bytes):
         "token_count" in m and not holmes_io.valid_counter(m["token_count"]) for m in history
     ):
         return None
-    if any(_MARK in str(m.get("content", "")) for m in history):
+    if any(mark in str(m.get("content", "")) for m in history for mark in (_MARK, _VERIFIED)):
         return None
-    edits = _changes(history, turn, issued)
+    edits = _changes(history, turn, issued, verified)
     if not edits or sum(len(t.encode("utf8")) for t in edits.values()) > max_added_bytes:
         return None
     copy = deepcopy(history)

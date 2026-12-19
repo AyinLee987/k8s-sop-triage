@@ -68,16 +68,18 @@ class _Stats(_Row):
         return self
 
 
-def _compile(source, enabled, *, shadow=False, log_prompt=False):
+def _compile(source, enabled, *, shadow=False, log_prompt=False, verified_prompt=False):
     """Keep the full method including choice folding, terminal handling and approval staging."""
     text = overlay.checked(source, enabled=enabled, shadow=shadow)
-    if log_prompt:
+    if log_prompt or verified_prompt:
+        _require(not (log_prompt and verified_prompt))
+        reader = "next_verified_input" if verified_prompt else "next_log_input"
         # Lab only. Keep the provider's user-tag handling after the temporary edit.
         origin = "messages=parse_messages_tags(messages),"
         _require(enabled and shadow and text.count(origin) == 1)
         text = text.replace(
             origin,
-            "messages=parse_messages_tags(cart_selector.next_log_input(messages, "
+            f"messages=parse_messages_tags(cart_selector.{reader}(messages, "
             "compacted=limit_result.conversation_history_compacted, max_added_bytes=1024) or messages),",
         )
     tree = ast.parse(text)

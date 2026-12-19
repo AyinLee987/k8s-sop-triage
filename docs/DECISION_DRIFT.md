@@ -1414,3 +1414,41 @@ Python 里可从完整报告调用 `decision_drift.first_verified(report)`，或
 
 - 查询仅允许空名或非法名称通过，就不该同时确信已读到某个 EndpointSlice 的地址或端口。按 [Kubernetes 校验入口](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/apis/discovery/validation/validation.go#L50-L56)、[生成名后的要求](https://github.com/kubernetes/apimachinery/blob/v0.36.1/pkg/api/validation/objectmeta.go#L165-L181)和[子域名规则](https://github.com/kubernetes/apimachinery/blob/v0.36.1/pkg/util/validation/validation.go#L169-L188)检查可能命中的名称。其他合法名称或标签条件仍可能成立。保留合法分支的对照中，改地址取值不能改变任何条件原文。
 - 即使数列和中位数看似矛盾，若同一条原因的其他证据明确说明该数指用户耗时、只选了部分订单，或已经撤回了数值，不再建议改写或确认走偏。单独排除服务重启等机制的说明仍可保留。这是有限的措辞检查。
+
+## 第 818 阶段 · 怎样让下一轮看到刚才哪一步有问题？
+
+**FL07-r3 第 13 轮的 #24 首次按对象读取地址。** 这时只知道写法有风险。回包到齐后，系统能在第 14 轮模型调用开始前给出下列说明。此时模型还没有作出第 14 轮选择。
+
+> 【本地动作核对】第 13 轮发出 #24，依据本次回包核实。对地址字符串读取了 .ip。地址元素本身就是字符串。
+
+### 如何使用
+
+- 需要定位一场调查最早的可核实问题时，每次 `choose` 完成后看 `observer.first_verified`。到第 14 轮选择完成后，这个属性才包含 #24。
+- 希望在模型作选择前提醒时，等上一整批回包到齐后调用 `observer.next_verified_input`。只对刚完成的请求发提示。以后发生了另一处问题，也会给出新位置。不会在以后的回合反复提示 #24。
+
+~~~python
+# 仅用于有足够上下文余量、启用了本地观察器的单次调用
+candidate = observer.next_verified_input(
+    messages, compacted=limit_result.conversation_history_compacted, max_added_bytes=1024
+)
+# 仅本次模型调用使用 model_input。后续的 choose、存档和下一轮仍用 messages。
+model_input = messages if candidate is None else candidate
+~~~
+
+原始请求顺序、工具结果正文和消息类型保留。只在对应工具回包的临时副本末尾添加标明来源的核对文本，清除该副本上过期的计数。定位按调用 ID 匹配，允许回包倒序。新一批提示不能与旧日志提示叠加。压缩、签名、缺页、调用不匹配、目标正文为非文本或超出预算时放弃整批修改。宿主仍需核实真实上下文余量，字节数不能替代模型分词。该方法不批准、重试或重选工具。
+
+[固定版 Holmes](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1255-L1374) 先调用模型，再把模型的新选择追加到历史。沿用第 730 阶段的离线接口替身，仅在本次调用前换用临时副本。参照 [AgentRx 的分步核查](https://github.com/microsoft/AgentRx#step-by-step-usage)分开证据与最终归因。参照 [ReflecTool-Bench](https://aclanthology.org/2026.findings-acl.86/)区分外部协助和原作者纠错。
+
+### 送达核验
+
+在原有的离线 Holmes 依赖环境运行 `python -B -m scripts.drift_prompt_replay --source "$HOLMES" --verified`。不传 `--verified` 仍只做原有的两种日志核对。原始输入、日志核对、新的动作核对都保留了 24 份记录中的 475 个决策和 898 个工具回复，451 个批次中有 231 个回包顺序不同于发出顺序。
+
+| 方式 | 临时修改的模型输入 | 有提示的工具回包 | 合计增加的 UTF-8 字节 | 单次输入最多增加 |
+|---|---:|---:|---:|---:|
+| 原始输入 | 0 | 0 | 0 | 0 |
+| 旧日志核对 | 6 | 6 | 1,478 | 251 |
+| 已核实的工具动作 | 36 | 39 | 6,606 | 368 |
+
+新方式中 33 次各提示一项，3 次各两项。其余 439 次输入不变。用之前保存的完整报告逐笔核对 18 份调查中的 39 个工具动作，32 个只看草稿就能确认，另 7 个要等回包。都出现在下一次模拟模型调用，没有提前、错配或漏发。终稿的中位数问题没有下一次自然调用，仍由终稿检查器报告。旧方式中的 HTTP 状态复核不属于已核实的错误，两种提示覆盖面不同。
+
+模型输出固定，工具由离线替身回复。**只验证输入时点和内容，无法据此判断模型会采纳几条，或能否提高最终排障准确率。** 实际部署默认关闭。

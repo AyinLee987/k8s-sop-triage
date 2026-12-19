@@ -55,6 +55,17 @@ class DriftObserver(decision_observer.DecisionObserver):
         """Return all tied events from the first affected turn, isolated from consumers."""
         return deepcopy(self._first) if self.current is not None else []
 
+    def next_verified_input(self, history, *, compacted, max_added_bytes):
+        """Optional one-call copy for this batch only. Never persist it or pass it to choose.
+
+        Only use with host-verified model headroom. None keeps the original input.
+        No tool authorization, replacement or additional model call is implied.
+        """
+        note = self._completed(
+            history, compacted, lambda rows: drift_prompt._prepare(rows, max_added_bytes, verified=True)
+        )
+        return note["messages"] if note else None
+
     def next_log_input(self, history, *, compacted, max_added_bytes):
         """Optional detached prompt for one model call after all replies have arrived.
 
