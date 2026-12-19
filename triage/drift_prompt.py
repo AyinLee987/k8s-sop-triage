@@ -163,20 +163,29 @@ def verified_batch(history, *, compacted):
     }
 
 
-def _prepare(history, max_added_bytes, *, verified=False, endpoint_first=()):
+def _prepare(history, max_added_bytes, *, verified=False, endpoint_first=(), log_first=()):
     """Only for a fresh observer's verified _completed callback. None keeps the ordinary path."""
     if type(max_added_bytes) is not int or max_added_bytes <= 0:
         return None
     extra = {}
     # Extra evidence needs plain replies throughout. Otherwise retain the
     # old independent checks for the actual errors receiving a suffix.
-    if endpoint_first and _plain_replies(history):
-        from triage import drift_endpoint_followup
+    if (endpoint_first or log_first) and _plain_replies(history):
+        from triage import drift_endpoint_followup, drift_log_followup
 
         dispatch_review._require(verified is True)
-        report, issued = drift_endpoint_followup._latest(history, endpoint_first)
-        turn = report["through_turn"]
-        extra = _suffixes(history, issued, _VERIFIED, drift_endpoint_followup._notes(report["pages"]))
+        notes = {}
+        if endpoint_first:
+            report, issued = drift_endpoint_followup._latest(history, endpoint_first)
+            turn = report["through_turn"]
+            notes = drift_endpoint_followup._notes(report["pages"])
+        else:
+            turn, issued = _checked_history(history)
+        if log_first:
+            log_notes = drift_log_followup.notes(drift_log_followup.latest(history, log_first, turn))
+            dispatch_review._require(not notes.keys() & log_notes.keys())
+            notes.update(log_notes)
+        extra = _suffixes(history, issued, _VERIFIED, notes)
     else:
         turn, issued = dispatch_review._inventory(history, complete=True)
         if not _clean(history):

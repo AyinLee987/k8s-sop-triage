@@ -139,6 +139,39 @@ def _milestones(source, sent, pages):
             yield {**p, "first_rows": n in first_rows, "first_text": n in first_hits}
 
 
+def latest(history, first, turn):
+    """Return only new rows or first hits, selected over the complete visible prefix."""
+    sources = [a for a in first if a["kind"] == "literal_log_time" and a["turn"] < turn]
+    if not sources or not any(req["function"]["name"] == _LOG for _, req, _ in tool_coach._arrivals(history)):
+        return []
+    return [p for p in trace(history, sources) if p["visible_from"] == turn + 1 and p["turn"] == turn]
+
+
+def _comparison(p):
+    if p["test"] == "no_condition":
+        return "原请求未设文字筛选。"
+    if p["test"] == "unverified":
+        return "原文字条件未核实。"
+    if p["predicate"] == "exclude_only":
+        return f"按原排除条件可保留 {p['hits']:,} 行。"
+    return f"展示行中 {p['hits']:,} 行符合原文字条件。"
+
+
+def notes(pages):
+    """Group tied origins on the observed page without repeating its counters."""
+    grouped = {}
+    for p in pages:
+        grouped.setdefault(p["issued"], []).append(p)
+    result = {}
+    for n, rows in grouped.items():
+        first = rows[0]
+        text = f"同名 Pod 后查 #{n} 展示 {first['shown']:,}/{first['available']:,} 行。"
+        for p in sorted(rows, key=lambda v: v["prior_issued"]):
+            text += f"第 {p['prior_turn']} 轮 #{p['prior_issued']} 时间参数报错。" + _comparison(p)
+        result[n] = text + "原时间窗无效，无法确认时间覆盖。"
+    return result
+
+
 def trace(messages, checks):
     """The first actual error receipt, not the draft alone, enables comparisons."""
     origins = {(a["turn"], a["issued"]) for a in checks if a.get("kind") == "literal_log_time"}

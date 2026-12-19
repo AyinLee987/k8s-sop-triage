@@ -14,6 +14,7 @@ from scripts import incident_stream_replay as stream
 from triage import (
     decision_drift,
     drift_endpoint_followup,
+    drift_log_followup,
     drift_prompt,
     endpoint_progress,
     holmes_io,
@@ -99,6 +100,17 @@ def _include_endpoints(plan, history, report):
             )
 
 
+def _include_logs(plan, history, report):
+    """Compare incremental observations with the complete, first-batch report."""
+    first = decision_drift.first_verified(report)
+    for p in drift_log_followup.trace(history, first):
+        require(p["prior_turn"] < p["prior_visible_from"] <= p["turn"] < p["visible_from"] <= report["turns"])
+        require(1 <= p["prior_issued"] < p["issued"] <= report["calls"])
+        kind, pages = plan.setdefault(p["visible_from"], {}).setdefault(p["issued"], ("log_followup", []))
+        require(kind == "log_followup")
+        pages.append(p)
+
+
 def _verify_input(original, actual, numbers, expected):
     require(len(original) == len(actual))
     notes = []
@@ -113,6 +125,9 @@ def _verify_input(original, actual, numbers, expected):
             require(old["name"] == "fetch_pod_logs")
             text = drift_prompt._origin(page) if kind == "filter" else drift_prompt._status(page)
             suffix = "\n\n" + drift_prompt._MARK + text
+        elif kind == "log_followup":
+            require(old["name"] == "fetch_pod_logs")
+            suffix = "\n\n" + drift_prompt._VERIFIED + drift_log_followup.notes(page)[n]
         elif kind == "endpoint_followup":
             suffix = "\n\n" + drift_prompt._VERIFIED + drift_endpoint_followup._notes(page)[n]
         else:
@@ -128,12 +143,17 @@ def _verify_input(original, actual, numbers, expected):
 
 
 class _Replay(replay._Replay):
-    def __init__(self, history, archive, expected, *, verified=False, endpoint_followup=False):
+    def __init__(
+        self, history, archive, expected, *, verified=False, endpoint_followup=False, log_followup=False
+    ):
         super().__init__(history, archive)
         self.plan = _plan(expected, verified=verified)
         if endpoint_followup:
             require(verified)
             _include_endpoints(self.plan, history, expected)
+        if log_followup:
+            require(verified)
+            _include_logs(self.plan, history, expected)
         self.numbers = {key: i for i, key in enumerate(self.requests, 1)}
         self.edits = []
 
@@ -147,7 +167,7 @@ class _Replay(replay._Replay):
         return super()._complete(messages=expected, stream=stream, **kwargs)
 
 
-def reproduce(source, *, verified=False, endpoint_followup=False):
+def reproduce(source, *, verified=False, endpoint_followup=False, log_followup=False):
     require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
     require(all(version(k) == v for k, v in stream.loop._VERSIONS.items()))
     plain = stream.loop._compile(source, False)
@@ -158,6 +178,7 @@ def reproduce(source, *, verified=False, endpoint_followup=False):
         log_prompt=not verified,
         verified_prompt=verified,
         endpoint_followup=endpoint_followup,
+        log_followup=log_followup,
     )
     same, checks = Counter(), Counter()
     edits = []
@@ -165,7 +186,9 @@ def reproduce(source, *, verified=False, endpoint_followup=False):
         expected = decision_drift.locate(h, compacted=False)
         require(expected and expected["last"] == "answer")
         before = stream._Replay(h, a)
-        after = _Replay(h, a, expected, verified=verified, endpoint_followup=endpoint_followup)
+        after = _Replay(
+            h, a, expected, verified=verified, endpoint_followup=endpoint_followup, log_followup=log_followup
+        )
         counts = before.drive(plain)
         require(before.observer is None and after.drive(trial) == counts)
         require(after.observer and after.observer.observed == after.calls)
@@ -185,6 +208,7 @@ def reproduce(source, *, verified=False, endpoint_followup=False):
         "checked": checks,
         "temporary_inputs": edits,
         **({"mode": "verified_with_endpoints" if endpoint_followup else "verified"} if verified else {}),
+        **({"log_followup": True} if log_followup else {}),
     }
 
 
@@ -195,11 +219,15 @@ def main():
     parser.add_argument(
         "--endpoint-followup", action="store_true", help="Add endpoint field observations to the verified arm"
     )
+    parser.add_argument(
+        "--log-followup", action="store_true", help="Include displayed evidence for initial log time errors"
+    )
     args = parser.parse_args()
     try:
         data = reproduce(
             args.source,
-            verified=args.verified or args.endpoint_followup,
+            verified=args.verified or args.endpoint_followup or args.log_followup,
+            log_followup=args.log_followup,
             endpoint_followup=args.endpoint_followup,
         )
     except Exception:  # noqa: BLE001 - never print a raw provider message

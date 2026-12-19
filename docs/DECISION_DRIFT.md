@@ -2204,3 +2204,23 @@ FL07-r3 的 #24 把地址字符串当对象读。#25 改对地址后正常返回
 [13 个新增对照](../tests/test_drift_after_time.py)修复前失败 11 项。修改后 120 项相关测试通过，`--first-verified --followup --archive-map --verify --json` 与第 859 阶段的 24 份结果逐字段一致。
 
 [Holmes 固定版日志实现](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L624-L719)先筛选再限制展示。[Kubernetes 日志轮转](https://kubernetes.io/docs/concepts/cluster-administration/logging/#log-rotation)会限制能取得的内容，[同名 Pod 也可能已重建](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/)。这些计数不证明同一实例、全部历史或业务故障原因。
+
+## 第 874 阶段 · 在下一轮指出同名 Pod 的后查只展示了哪些行
+
+[观察器](../triage/decision_drift_observer.py)新增 `first_log_followup(history, compacted=False)`。仅在首批有时间参数错误时检查，需另有相符的解析错误回包。首次核对到有效非空页和首次看到通过原文字条件的行，可能同页也可能分开。只在这批刚收齐时报告，不重复提示旧页。同一页关联多处原错误时逐个核对，计数只展示一次。
+
+给 `next_verified_input` 加 `log_followup=True` 可取临时副本，默认关闭，仍须由宿主核实上下文余量。只给出原请求与新页编号、展示数、原文字条件核对以及时间范围限制。没有使用未展示行，没有要求自动重查。[合成测试](../tests/test_drift_log_followup_prompt.py)覆盖同批并列、命中延后、并发反序、输入被改、同一页关联多次原错和预算不足时优先保留已有提示。
+
+| 调查 | 提示到达的模型轮次 | 后查发出号 | 展示 / 筛选后可展示的行数 | 新增字节 |
+|---|---:|---|---|---:|
+| FL03-r1 | 6 | #10 | 100 / 1,725 | 183 |
+| FL03-r3 | 5 | #7 和 #8 | 80 / 8,248 及 80 / 1,979 | 362 |
+| FL05-r1 | 6 | #10 | 150 / 438 | 195 |
+| FL07-r2 | 6 | #9 | 100 / 2,283 | 182 |
+| FL10-r1 | 12 | #21 | 30 / 71 | 194 |
+
+例如 FL05-r1 收到的新增说明如下。
+
+> 【本地动作核对】同名 Pod 后查 #10 展示 150/438 行。第 4 轮 #8 时间参数报错。展示行中 150 行符合原文字条件。原时间窗无效，无法确认时间覆盖。
+
+固定第 871 阶段的环境，比较 `python -B -m scripts.drift_prompt_replay --source "$HOLMES" --endpoint-followup` 与追加 `--log-followup`。24 份共 475 次输入，临时有提示的输入从 38 次变为 43 次。6 张页集中在 5 轮，共增加 1,116 字节，最多每轮 362 字节。之前的 38 次逐项核对位置和字节数相同，451 批、898 个回包及归档未改变。回放复用冻结响应，没有测量模型是否采纳、是否缩短排障时间。

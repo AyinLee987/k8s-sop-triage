@@ -11,6 +11,7 @@ from triage import (
     decision_observer,
     dispatch_response,
     drift_endpoint_followup,
+    drift_log_followup,
     drift_prompt,
 )
 
@@ -100,7 +101,21 @@ class DriftObserver(decision_observer.DecisionObserver):
             history, compacted, lambda rows: drift_endpoint_followup._latest(rows, self._first_verified)[0]
         )
 
-    def next_verified_input(self, history, *, compacted, max_added_bytes, endpoint_followup=False):
+    def first_log_followup(self, history, *, compacted):
+        """Inspect only newly displayed evidence after initial literal time errors."""
+
+        def read(rows):
+            turn, _ = drift_prompt._checked_history(rows)
+            return {
+                "through_turn": turn,
+                "pages": drift_log_followup.latest(rows, self._first_verified, turn),
+            }
+
+        return self._completed(history, compacted, read)
+
+    def next_verified_input(
+        self, history, *, compacted, max_added_bytes, endpoint_followup=False, log_followup=False
+    ):
         """Optional one-call copy for this batch only. Never persist it or pass it to choose.
 
         Supply the actual appended history, not a reconstructed dump with nulls
@@ -108,6 +123,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         original input and does not certify that the batch was error-free.
         With endpoint_followup=True also show newly observed fields for
         earlier, confirmed EndpointSlice errors in the first affected batch.
+        log_followup=True adds newly checked log pages after first-batch time errors.
         No tool authorization, replacement or additional model call is implied.
         """
         # This private flag can only suppress work. Never use the mutable
@@ -117,12 +133,19 @@ class DriftObserver(decision_observer.DecisionObserver):
             self._first_verified, self.observed
         ):
             first = self._first_verified
-        if not self._may_have_feedback and not first:
+        logs = ()
+        if log_followup is True and any(
+            row["kind"] == "literal_log_time" and row["turn"] < self.observed for row in self._first_verified
+        ):
+            logs = self._first_verified
+        if not self._may_have_feedback and not first and not logs:
             return None
         note = self._completed(
             history,
             compacted,
-            lambda rows: drift_prompt._prepare(rows, max_added_bytes, verified=True, endpoint_first=first),
+            lambda rows: drift_prompt._prepare(
+                rows, max_added_bytes, verified=True, endpoint_first=first, log_first=logs
+            ),
         )
         return note["messages"] if note else None
 
