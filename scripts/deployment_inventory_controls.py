@@ -96,11 +96,11 @@ def table_reply(folder, template, namespace, key, page):
     return data
 
 
-def history(entries):
+def history(entries, *, offset=0):
     """Original batch issue order, reverse arrival. No model-generated argument is evaluated."""
     requests, replies = [], []
     for i, (name, args, data) in enumerate(entries, 1):
-        call_id = f"inventory-{i}"
+        call_id = f"inventory-{offset + i}"
         fn = {"name": name, "arguments": json.dumps(args)}
         requests.append({"type": "function", "id": call_id, "function": fn})
         meta = {"tool_name": name, "tool_call_id": call_id}

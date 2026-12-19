@@ -2832,3 +2832,13 @@ python -B -m scripts.inventory_self_check --source <pinned-source> --jq <jq-linu
 同一组 10 个“命名空间与列组合”中，明确越界的 3 组从定位 1 组变为 **3 组全部定位**。7 组成功对照均未误报。两组新增都在第 5 列，分别是名称和镜像。每组还用仅改变另一对象第二项镜像的版本对照。样本为固定合成清单，未计入历史命中率。
 
 [定向回归](../tests/test_drift_container_pair.py)验证正序与逆序、并发归属、改写归档、漏字段、后查归属、相近报错及下标歧义。扩展回归共 290 个文件、7,926 项通过。关闭和开启新增判据分别回放 24 份学习记录，完整报告逐项相同。仍为 18 份可定位首错，全程 41 个动作。固定版三组各 475 次选择、451 批、898 个工具回包。原有 37 次定位提示不变。没有模型或真实集群调用。
+
+## 第 911 阶段 · 查到原字段后能看出补查了吗
+
+第 909 阶段的三份独立答卷都是首查，不能用来证明作者会自行纠错。[固定对照](../scripts/deployment_followup_controls.py)把这三种写法放在第 908 阶段已复现的表格越界之后，单独问一个问题，程序能否认出随后拿到的证据。
+
+- 固定 [Holmes 工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L159-L227)和 jq 1.8.1，用本地合成 API 单页和[分页](https://kubernetes.io/docs/reference/using-api/api-concepts/#retrieving-large-results-sets-in-chunks)分别取值。另改一个对象第二项镜像，其余值逐格不动。表格参数分别显式填空和省略可选项。3 × 2 × 2 × 2 共 **24 组**，同一题的条件组合。每组另放一个[不同命名空间](https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/)的同名对照，回包逆序。也把查询放回与越界请求同一批，检查有无提前归功。
+- 同范围内三行有两行明确取到了第二项名称和镜像，剩下一行两项均空。旧读取端仅接受特定范围内的有序列表，对上述有效补查 **关联 0/24**。同批与异区各误收 0/24，此时也没有任何正例。
+- 另做非法结构反例，给只有一个容器的对象追加一个空对象，不提交给 Kubernetes。三种写法的回包都与原来完全相同。符合 [jq 的取值实现](https://github.com/jqlang/jq/blob/jq-1.8.1/src/jv_aux.c#L74-L110)，缺字段与越界均可得 null，无法按双空认定这个对象越界。
+
+跑法沿用第 908 阶段的源码、二进制和表格采集文件，将模块换为 `scripts.deployment_followup_controls`。49 项原有定向测试通过。此步只固定量法和现状，不接真实集群或模型。
