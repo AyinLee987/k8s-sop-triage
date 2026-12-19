@@ -4283,3 +4283,23 @@ A 在第 946 阶段的合成输入上，把 #4 的 28 笔未展示候选改成 1
 - 本机 Loki 3.6.20 与固定版 HolmesGPT 27c623e 使用同一批合成文本。四窗共 20 个副本观察值，`total`、`slow`、`three`、`three_slow` 全部与独立结构化计数相符。8 张实际补页的行数、达标数和举证结论全部吻合。分母始终用该副本本时段的全部加购完成行数。证据充足与原工单明确的优先级分别评价。
 - 每窗写入 9,101 行含窗外记录，时间间隔 15 分钟。Loki 流时间整体平移到可写时段，保持相对偏移及正文，窗起点没有恰好压线的记录。截止时刻前最后 2 分钟没有有效行，所以原告警窗口没有分母。独立的 12 分钟加购检查才有这批样本。
 - [打印诊断查询](LOGQL_CHECKS.md#按副本查看慢请求)用 `python -m monitoring.logql.pod_slow --scope cart --query three_slow`。复跑用 `python -m monitoring.logql.pod_slow_cart --loki <本机程序> --source <固定版目录>`，依赖 PyYAML、Pydantic 2 和 python-dateutil。[时间偏移、换源反例与相关测试](../tests/test_logql_pod_cart.py)共 104 项通过。生产日志可能丢失、重复，且工具与 Loki 的时间、保留和过滤口径未必一致。只有满足工单的同一来源、范围与一笔一行前提，才能按此推断补页。
+
+## 第 993 阶段 · 同一时窗和四个相同计数能代表同一批请求吗
+
+**不能。** [原生边界对照](../monitoring/logql/pod_boundaries.py)中查询时段为 12 分钟，起止时刻都在半秒。起点前 250 毫秒和终点前 250 毫秒各有一笔 180 毫秒的加购。固定版 HolmesGPT 只返回前一笔，Loki 只计入后一笔。总量、慢行、三位数行及其中慢行这四个数两边均为 1。
+
+- [Loki 3.6.20 的即时指标查询](https://github.com/grafana/loki/blob/v3.6.20/pkg/logql/evaluator.go#L319-L350)采用左开右闭时间段。[Holmes 的查询端点](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L624-L635)原来截到整秒，按[容器时间的整数毫秒](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/utils.py#L34-L40)做[双端包含](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L699-L708)的判断。项目现有 `fixed-ms-v1` 调整绝对端点精度，仍使用相同的行时间和包含关系。
+- [合成控制](../tests/test_logql_pod_boundaries.py)在整秒和半秒各放 6 类输入。端点探针覆盖起止时刻及其两侧各 1 纳秒、500 微秒和 1 毫秒。向固定版传入九位小数容器前缀，核实工具真实解析结果。Loki 保持相对时差，读回同一评估时刻的逐请求字面匹配，不按请求号分组。
+
+| 12 个刻意放在边界附近的对照 | 与 Loki 请求集合不同 | 其中四个计数都相同 | 严格超过 5% 的判断不同 |
+|---|---:|---:|---:|
+| 固定版 27c623e | 7 | 2 | 4 |
+| 项目毫秒模式 | 6 | 0 | 4 |
+
+三处可以直接复核的差异如下。
+
+1. 在半秒例子中改前一笔为 179 毫秒，再加 19 笔窗内请求，其中一笔慢。两边总数都是 20，候选都是 2。固定版读到 1 笔慢，恰好 5%。Loki 和毫秒模式都是 2 笔慢。
+2. 19 笔其中一笔慢，另放一笔快请求在起点。两种工具模式都把它计入分母，得到 1/20。Loki 得到 1/19。
+3. 同样的快请求放在整秒终点后 500 微秒，仍被工具计入该毫秒，比例同上。移到终点后 1 毫秒，三者都为 1/19。
+
+运行 `python -m monitoring.logql.pod_boundaries --loki <本机程序> --source <固定版目录>`。相关 56 项通过。这里核对固定输入下的读数差异。未实测 Alloy 转发和现场发生率。不能仅凭读数不同就给作者增加一次错误。
