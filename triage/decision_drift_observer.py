@@ -67,6 +67,27 @@ class DriftObserver(decision_observer.DecisionObserver):
         """Return all tied events from the first affected turn, isolated from consumers."""
         return deepcopy(self._first) if self.current is not None else []
 
+    def first_verified_after_replies(self, history, *, compacted):
+        """Read the earliest tied tool findings after all replies, without waiting for another choice.
+
+        None means the boundary could not be verified. An empty first_verified list
+        means no supported finding yet. No changes to choice-time state or messages.
+        """
+
+        def read(rows):
+            batch = drift_prompt.verified_batch(rows, compacted=False)
+            turn = batch["turn"]
+            prior = self._first_verified
+            if prior and prior[0]["turn"] < turn:
+                # The new receipts cannot change an earlier completed turn.
+                first = [{"turn": v["turn"], **drift_prompt._tool_note(v, earlier=True)} for v in prior]
+            else:
+                # A receipt can add a tie. The batch includes its own draft findings.
+                first = [{"turn": turn, **item} for item in batch["actions"]]
+            return {"through_turn": turn, "replies": batch["replies"], "first_verified": first}
+
+        return self._completed(history, compacted, read)
+
     def next_verified_input(self, history, *, compacted, max_added_bytes):
         """Optional one-call copy for this batch only. Never persist it or pass it to choose.
 

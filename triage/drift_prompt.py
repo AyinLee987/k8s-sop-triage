@@ -40,10 +40,10 @@ def _status(page):
     )
 
 
-def _verified_text(item):
+def _verified_text(item, *, earlier=False):
     """Use local coordinates, fixed descriptions and recognized fields only."""
     kind = item["kind"]
-    source = {"draft": "草稿", "reply": "本次回包"}[item["verified_by"]]
+    source = {"draft": "草稿", "reply": "该请求的回包" if earlier else "本次回包"}[item["verified_by"]]
     label = f"第 {item['turn']} 轮发出 #{item['issued']}，依据{source}核实。"
     if kind == "invalid_arguments":
         detail = f"参数第 {item['line']} 行第 {item['column']} 列无法按 JSON 解析。"
@@ -116,6 +116,15 @@ def _clean(history):
     )
 
 
+def _tool_note(item, *, earlier=False):
+    return {
+        "issued": item["issued"],
+        "kind": item["kind"],
+        "verified_by": item["verified_by"],
+        "note": _verified_text(item, earlier=earlier),
+    }
+
+
 def verified_batch(history, *, compacted):
     """Standalone completed-prefix check. Return no user text or message copies.
 
@@ -133,15 +142,7 @@ def verified_batch(history, *, compacted):
     return {
         "turn": turn,
         "replies": len(history) - end - 1,
-        "actions": [
-            {
-                "issued": v["issued"],
-                "kind": v["kind"],
-                "verified_by": v["verified_by"],
-                "note": _verified_text(v),
-            }
-            for v in items
-        ],
+        "actions": [_tool_note(v) for v in items],
     }
 
 

@@ -1604,3 +1604,28 @@ FL07-r3 可以按以下三个时点复查。工具按发出顺序编号。
 例如 L4 的首个请求第 3 列读不到版本，两组却都去查 Pod。因为 #2 已列出两条版本，缺的是哪个对象在控制该 Pod。补回 #4 之后，按控制器 UID 找到的版本是 4，控制器与 Pod 前缀不同。**定位到错误请求，并不要求重做那条请求。**
 
 这是一组有明确取值任务的交接题。原回包里已经有写对的取值范例，要求也明确了对象身份与引用。追问才得到的定位不能算主动报告。四个会话各做五题，不能把十对题当十对独立调查员，也不能从两组满分推断生产效果相同。没接真实集群，没另付模型 API 费用。运行 `python tests/revision_reader.py --score tests/fixtures/revision_reader_answers.json` 复核计数。
+
+## 第 830 阶段 · 工具已返回，下一次模型选择还没发生，能否读到全程首错？
+
+可以。在原始助手请求和整批回包都已追加、尚未检查下一次模型选择时，用同一个[现场观察器](../triage/decision_drift_observer.py)按需读取。若任务在这时取消，宿主仍持有这些消息就能查看，无需补一轮模型回复。
+
+~~~python
+snapshot = observer.first_verified_after_replies(messages, compacted=compacted)
+if snapshot is not None:
+    for action in snapshot["first_verified"]:
+        print(action["note"])
+~~~
+
+- `None` 要清掉旧显示。当前批次无法验证，可能缺页、压缩、历史不匹配或已开始处理下一次选择。完整但没有足够证据会返回空的 `first_verified` 列表。
+- `through_turn` 是已收齐回包的请求轮，`replies` 是本批回包数。各项保留原始 `turn`、发出号 `issued`、类型 `kind`、核实依据 `verified_by` 和本地说明 `note`。同轮多个动作都保留。只读结果不会改变既有 `observer.first_verified`，该属性仍表示作选择时知道什么。
+- 想知道刚结束的**这一批**有哪些问题，用 `drift_prompt.verified_batch` 或原有 `decision_drift.py --after-replies`。要给模型看本批提示，仍使用 `next_verified_input`，不会向模型重复注入早先的错误。参照 [OpenTelemetry 工具执行约定](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/execute-tool.md)区分工具请求关联与结果正文。这里不导出原始调用 ID、参数或回包正文。
+
+在[固定版 Holmes 写入回包](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1657-L1666)后，[下一轮仍可能取消](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1298-L1305)。沿用离线依赖运行 `python -B -m scripts.drift_stream_replay --source "$HOLMES" --after-replies`。在释放下一个冻结选择之前读取，结束后才按完整定位报告逐批复核。
+
+| 24 份调查的 451 批回包 | 批次 |
+| --- | ---: |
+| 尚无可核实的动作 | 221 |
+| 该批首次出现可核实问题 | 18 |
+| 最早问题发生在此前 | 212 |
+
+451 批均与当时能看到的证据一致。18 份首次定位中有 **1 份**从等下一次选择提前到收齐回包时，即 FL07-r3 第 13 轮 #24。其余 17 份在草稿时已有依据。212 批中有 18 批本身也有新问题，仍应返回更早的位置。没有新增同轮并列项，[倒序与中断测试](../tests/test_drift_first_receipts.py)另行覆盖了这一分支。两组 475 个选择、898 次调用及回包顺序一致。只确认首错可见时点，未测实际取消率、恢复率或线上故障诊断准确率。

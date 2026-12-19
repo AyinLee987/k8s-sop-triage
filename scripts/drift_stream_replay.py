@@ -15,7 +15,13 @@ from pathlib import Path
 
 from scripts import drift_receipts
 from scripts import incident_stream_replay as stream
-from triage import decision_drift, decision_windows, holmes_io, log_precision
+from triage import (
+    decision_drift,
+    decision_windows,
+    drift_prompt,
+    holmes_io,
+    log_precision,
+)
 from triage.decision_drift_observer import DriftObserver
 from triage.redecision import require
 
@@ -49,6 +55,58 @@ class _Replay(stream._Replay):
         require(self.observer is None)
         self.observer = _Probe(*args, **kwargs)
         return self.observer
+
+
+class _ReceiptReplay(_Replay):
+    """Read the live boundary before the next frozen model response has been released."""
+
+    def __init__(self, history, archive):
+        super().__init__(history, archive)
+        self.batches = []
+
+    def _complete(self, *, messages, stream, **kwargs):
+        if self.calls:
+            current = self.observer.first_verified_after_replies(messages, compacted=False)
+            require(current is not None)
+            self.batches.append(current)
+        return super()._complete(messages=messages, stream=stream, **kwargs)
+
+
+def check_batches(batches, expected, history):
+    """Use the full report only after the investigation to check each earlier observation."""
+    sizes = [len(m["tool_calls"]) for m in history if m.get("role") == "assistant" and m.get("tool_calls")]
+    require(len(batches) == len(sizes) == expected["turns"] - 1 and expected["last"] == "answer")
+    tools = [v for v in decision_drift.verified_actions(expected) if v["issued"] is not None]
+    for v in tools:
+        require(v["verified_from"] == v["turn"] + int(v["verified_by"] == "reply"))
+    result = Counter()
+    for t, (batch, size) in enumerate(zip(batches, sizes, strict=True), 1):
+        available = [v for v in tools if v["turn"] <= t]
+        first = [v for v in available if v["turn"] == available[0]["turn"]]
+        earlier = bool(first and first[0]["turn"] < t)
+        rows = [
+            {
+                "turn": v["turn"],
+                "issued": v["issued"],
+                "kind": v["kind"],
+                "verified_by": v["verified_by"],
+                "note": drift_prompt._verified_text(v, earlier=earlier),
+            }
+            for v in first
+        ]
+        require(holmes_io._same_json(batch, {"through_turn": t, "replies": size, "first_verified": rows}))
+        result["complete_batches"] += 1
+        if earlier:
+            result["earlier_first"] += 1
+            result["earlier_with_new_issue"] += int(any(v["turn"] == t for v in tools))
+        elif first:
+            newly = sum(v["verified_from"] > t for v in first)
+            result["first_batches"] += 1
+            result["new_first"] += int(newly == len(first))
+            result["new_tie"] += int(0 < newly < len(first))
+        else:
+            result["no_finding_yet"] += 1
+    return result
 
 
 class _WindowReplay(_Replay):
@@ -284,7 +342,8 @@ def check(steps, expected):
     )
 
 
-def reproduce(source, *, compare_windows=False):
+def reproduce(source, *, compare_windows=False, after_replies=False):
+    require(not (compare_windows and after_replies))
     require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
     require(all(version(k) == v for k, v in stream.loop._VERSIONS.items()))
     plain = stream.loop._compile(source, False)
@@ -292,7 +351,8 @@ def reproduce(source, *, compare_windows=False):
     same, checked = Counter(), Counter()
     for _, history, archive in stream.trial.histories():
         before = stream._Replay(history, archive)
-        after = _WindowReplay(history, archive) if compare_windows else _Replay(history, archive)
+        replay = _WindowReplay if compare_windows else _ReceiptReplay if after_replies else _Replay
+        after = replay(history, archive)
         counts = before.drive(plain)
         require(before.observer is None and after.drive(observed) == counts)
         require(after.observer and after.observer.observed == after.calls)
@@ -303,6 +363,8 @@ def reproduce(source, *, compare_windows=False):
         checked.update(check(after.observer.steps, expected))
         if compare_windows:
             checked.update(after.verified())
+        if after_replies:
+            checked.update(check_batches(after.batches, expected, history))
         same.update(counts)
     require(same["runs"] == len(stream.trial.trajectory_cost.FILES))
     return {
@@ -318,14 +380,20 @@ def reproduce(source, *, compare_windows=False):
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--source", type=Path, required=True)
-    cli.add_argument(
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--after-replies", action="store_true", help="Verify earliest findings at every complete tool batch"
+    )
+    mode.add_argument(
         "--compare-windows",
         action="store_true",
         help="Also verify issue-time executor predictions before each simulated invocation",
     )
     args = cli.parse_args(argv)
     try:
-        result = reproduce(args.source, compare_windows=args.compare_windows)
+        result = reproduce(
+            args.source, compare_windows=args.compare_windows, after_replies=args.after_replies
+        )
     except Exception:  # noqa: BLE001 - SDK or input exceptions can contain raw messages
         cli.exit(2, "Could not verify the original and observed investigation loops.\n")
     print(json.dumps(result, allow_nan=False, sort_keys=True))
