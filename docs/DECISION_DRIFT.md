@@ -2759,3 +2759,26 @@ report = finish(public_json) if finish is not None else None
 将正确原因移到对应的回包序号，19 批中 **21 个问题改变位置，仍有 23/40 个位置与类别一致**。17 个移到无据位置，另有 4 个位置移到了同类问题上。只看位置和原因无法区分这 4 次互换。下一步要核对引用的回包。[用例](../tests/test_drift_self_review.py)还覆盖了旧批次、顺序、改写副本、重复键、并列和一处多个原因。
 
 设计参考 [AgentRx 的逐步约束核对](https://arxiv.org/abs/2602.02475)、[TraceElephant 的完整输入对照](https://aclanthology.org/2026.acl-long.912/)、[OpenAI 的调用结果关联](https://developers.openai.com/api/docs/guides/function-calling)和 [Holmes 的并发调用边界](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1533-L1579)。这里只核实局部问题。没有证明哪一步导致最终误诊或已经改对。
+
+## 第 907 阶段 · 同时核对请求和它的回包
+
+同一批并发查询可能以不同顺序返回。两条同类错误互换时，只看请求序号和类别可能看不出来。[自查接口](../triage/drift_self_review.py)可额外核对原作者引用的回包。默认沿用原协议。需要这项对照时，将第 906 阶段的提问和绑定同时改成以下形式。
+
+~~~python
+review_messages = [*deepcopy(history), question(with_receipts=True)]
+# sent 是本次实际提交的自查消息，未记录时传 None。
+finish = observer.begin_self_review(history, compacted=False, sent=sent, with_receipts=True)
+~~~
+
+自报示例为 `{"issues":[{"position":1,"kind":"address_index","receipt":2}]}`。在[合成对话](../examples/drift-first.json)里，本批发出的第 1 次请求对应第 2 个回包。两者均从 1 起。无法识别回包可填 `null`。核对程序用原始调用 ID 建立对应关系，输出不含调用 ID。`citations` 逐项给出实际引用和预期序号。`matched` 仍只核对位置与类别。`paired_matches` 只列三者都对的全局发出号。即使错误从草稿就能看出，也能单独检查引用是否指向同一个调用。
+
+**[模拟对照](../tests/drift_self_replay.py)** 使用同一批 40 个工具问题。没有请求模型。行间只改变自报的位置和引用。由回包顺序给请求编号时，其中 19 个位置刚好没变。
+
+| 自报方式 | 位置和类型一致 | 加上回包仍一致 |
+|---|---:|---:|
+| 按发出顺序编号，引用正确 | 40 | 40 |
+| 按回包顺序误编号，仍引用原回包 | 23 | 19 |
+| 按回包顺序误编号，同时引用新位置对应的回包 | 23 | 23 |
+| 位置和类型正确，回包填空 | 40 | 0 |
+
+**保留原回包时，21 个错配全部能查出。** 其中 4 个原先会碰巧匹配同类错误。如果请求和引用一起移到同类错误，两份自报可能完全相同，此时不能推断作者原意。这里验证了引用对应关系，没有验证作者使用了哪条具体证据或是否自主改正。[定向测试](../tests/test_drift_self_review.py)覆盖重复、乱序、缺失、越界、草稿与回包证据、两种提问混用。

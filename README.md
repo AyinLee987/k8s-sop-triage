@@ -30,7 +30,7 @@ python -B -I -S -c "import json, pathlib; p=json.loads(pathlib.Path('examples/dr
 | --- | --- | --- |
 | 模型做完选择 | 截至本轮选择，最早能核实哪个动作出错 | [`observer.first_verified`](docs/DECISION_DRIFT.md#第-815-阶段--怎样直接拿到第一个已核实的动作) |
 | 本批回包收齐 | 加上刚回来的证据，整场最早的问题在哪 | [`observer.first_verified_after_replies`](docs/DECISION_DRIFT.md#第-830-阶段--工具已返回下一次模型选择还没发生能否读到全程首错) |
-| 独立邀请原作者自查时 | 自报位置和问题类别是否有依据，本次是否带提示 | [`observer.begin_self_review`](docs/DECISION_DRIFT.md#第-906-阶段--自报走偏位置怎样和证据对照) |
+| 独立邀请原作者自查时 | 自报位置、类别和[引用的回包](docs/DECISION_DRIFT.md#第-907-阶段--同时核对请求和它的回包)能否对上，本次是否带提示 | [`observer.begin_self_review`](docs/DECISION_DRIFT.md#第-906-阶段--自报走偏位置怎样和证据对照) |
 | 下一次调用模型之前 | 仅为刚完成的这批生成带提示的输入副本 | [`observer.next_verified_input`](docs/DECISION_DRIFT.md#第-818-阶段--怎样让下一轮看到刚才哪一步有问题) |
 
 模型提示默认关闭。[旧记录的可观察范围](docs/DECISION_DRIFT.md#第-833-阶段--能从旧记录里看出作者有没有主动指出首错吗)有限。18 份有首错的调查中，只有 2 份在回包后、交卷前的工具轮写过公开正文，无法据此计算主动认错率。

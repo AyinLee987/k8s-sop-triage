@@ -132,6 +132,44 @@ def test_only_one_strict_public_answer_can_be_recorded(raw):
     assert finish(_answer()) is None
 
 
+def _citation(actor, rows, *refs):
+    sent = [*deepcopy(rows), check.question(with_receipts=True)]
+    first = actor.begin_self_review(rows, compacted=False, sent=sent, with_receipts=True)
+    assert _begin(actor, rows, sent) is None
+    issues = [
+        {"position": i, "kind": kind, "receipt": ref}
+        for i, (kind, ref) in enumerate(zip(("address_index", "metadata_path"), refs, strict=True), 1)
+    ]
+    return first(json.dumps({"issues": issues}))
+
+
+def test_call_and_receipt_ordinals_are_separate_even_with_ties():
+    actor, rows, _ = _trial()
+    correct = _citation(actor, rows, 2, 1)
+    swapped = _citation(actor, rows, 1, 2)
+    duplicate = _citation(actor, rows, 2, 2)
+    unknown = _citation(actor, rows, None, None)
+    assert correct["matched"] == swapped["matched"] == duplicate["matched"] == unknown["matched"]
+    assert correct["paired_matches"] == [1, 2] and duplicate["paired_matches"] == [1]
+    assert not swapped["paired_matches"] and not unknown["paired_matches"]
+    assert swapped["citations"] == [
+        {"issued": 1, "receipt": 1, "expected_receipt": 2},
+        {"issued": 2, "receipt": 2, "expected_receipt": 1},
+    ]
+    assert all(c["receipt"] is None for c in unknown["citations"])
+    assert not _begin(actor, rows, None)(_answer()).get("with_receipts")
+    assert actor.begin_self_review(rows, compacted=False, sent=_sent(rows), with_receipts=True) is None
+    assert actor.begin_self_review(rows, compacted=False, sent=None, with_receipts=1) is None
+    finish = actor.begin_self_review(rows, compacted=False, sent=None, with_receipts=True)
+    assert finish(_answer((1, "address_index")))["state"] == "invalid"
+
+
+@pytest.mark.parametrize("value", [True, 0, 3, 2.0, "2", []])
+def test_invalid_receipt_position_is_not_a_missing_reference(value):
+    actor, rows, _ = _trial()
+    assert _citation(actor, rows, value, 1)["state"] == "invalid"
+
+
 def test_altered_calls_and_prompts_are_not_treated_as_unannotated():
     actor, rows, noted = _trial()
     invalid = [[], rows, _sent(rows[:-1]), _sent([*rows[:-2], *reversed(rows[-2:])])]

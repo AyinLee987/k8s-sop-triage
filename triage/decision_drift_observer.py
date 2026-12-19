@@ -71,16 +71,19 @@ class DriftObserver(decision_observer.DecisionObserver):
         """Return all tied events from the first affected turn, isolated from consumers."""
         return deepcopy(self._first) if self.current is not None else []
 
-    def begin_self_review(self, history, *, compacted, sent):
+    def begin_self_review(self, history, *, compacted, sent, with_receipts=False):
         """Bind the first public self-report to the current completed batch.
 
         Supply the actual, detached review input including drift_self_review.question(),
         or None if the input was not captured. Returns a one-shot finish(body)
-        callback, or None on an invalid boundary. No model calls or tool actions.
+        callback, or None on an invalid boundary. Match question(with_receipts=True)
+        with the same option here to check the receipt order. No model or tool actions.
         """
         from triage import drift_self_review
 
-        result = self._completed(history, compacted, lambda rows: drift_self_review._begin(rows, sent))
+        result = self._completed(
+            history, compacted, lambda rows: drift_self_review._begin(rows, sent, with_receipts=with_receipts)
+        )
         return result["finish"] if result else None
 
     def cart_count_checks(self, history, *, compacted):

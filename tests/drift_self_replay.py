@@ -14,6 +14,15 @@ from triage import decision_drift, drift_self_review
 from triage.redecision import require
 
 
+def _paired(rows, labels, refs):
+    sent = [*rows, drift_self_review.question(with_receipts=True)]
+    finish = drift_self_review._begin(rows, sent, with_receipts=True)["finish"]
+    claims = [{"position": k, "kind": v, "receipt": refs[k]} for k, v in labels.items()]
+    result = finish(json.dumps({"issues": claims}))
+    require(result["state"] == "checked" and result["with_receipts"] is True)
+    return result
+
+
 def audit(history):
     full = decision_drift.locate(history, compacted=False)
     require(full and full["last"] == "answer")
@@ -65,7 +74,24 @@ def audit(history):
                 {r["issued"] - offset for r in wrong["position_only"]}
                 == (expected.keys() & mistaken.keys()) - agreement.keys()
             )
+            by_pos = dict(enumerate(arrival, 1))
+            good = _paired(rows, exact, by_pos)
+            # When a call is misnumbered as its own arrival index, keep
+            # pointing to the original receipt. Then move both as a control.
+            crossed = _paired(rows, mistaken, {k: k for k in mistaken})
+            moved_both = _paired(rows, mistaken, by_pos)
+            absent = _paired(rows, exact, dict.fromkeys(exact))
+            require(good["paired_matches"] == sorted(offset + k for k in exact))
+            require(not absent["paired_matches"] and absent["matched"] == good["matched"])
+            unchanged = [offset + k for k in sorted(exact) if by_pos[k] == k]
+            require(crossed["paired_matches"] == unchanged)
+            require(moved_both["paired_matches"] == sorted(offset + k for k in agreement))
             totals.update(
+                paired_correct=len(good["paired_matches"]),
+                paired_crossed=len(crossed["paired_matches"]),
+                paired_moved_both=len(moved_both["paired_matches"]),
+                paired_missing=len(absent["paired_matches"]),
+                detected_swaps=sum(c["receipt"] != c["expected_receipt"] for c in crossed["citations"]),
                 actions=len(exact),
                 moved=sum(arrival[k - 1] != k for k in exact),
                 affected_with_movement=int(any(arrival[k - 1] != k for k in exact)),
