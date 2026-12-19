@@ -1846,3 +1846,22 @@ python -B -m pytest tests/test_service_source_pairs.py
 # 仅重建固定输出时需要 kubectl v1.36.1
 python -B -I -S experiments/tableprinter/service_pairs.py
 ~~~
+
+## 第 844 阶段 · 重查时 APP 列从哪里取值？
+
+[独立示例](../examples/drift-service-selector.json)只需要标准库。将 2 改为 1，可以看到最初两次请求的错误，尚无后续改动。省去 `--through-turn 2` 还能读到两张成功表格。两张表中的 APP 都与各自的名称相同。
+
+~~~powershell
+Get-Content -Raw -Encoding utf8 examples/drift-service-selector.json | python -B -I -S scripts/decision_drift.py --stdin --first-verified --followup --through-turn 2 --verify
+~~~
+
+第 1 轮 #1 查配送，#2 查支付。第 2 轮 #3 按原字段修好了配送查询。**#4 保留第 4 列的名字，却把 #2 里的选择器 app 换成了 Service 自身的标签 app。** 在第 2 轮草稿已经可以看出差别。若要核实支付的选择器，请读该对象的 `.spec.selector.app`。仅凭标签没有依据判定选择器是否配错。
+
+[离线复核](../scripts/drift_table_sources.py)只在 `--first-verified --followup` 下启用。按发出号和轮次关联已经核实的报错，要求最新的同范围来源和本次候选唯一、没有整行筛选、其他列和作用范围都与已知修复相符。仅将这一次字段来源的变化记入原动作的 `changes`。不会把它当成新的已核实错误，也不会重发查询或给线上模型加提示。
+
+| 32 条固定合成轨迹 | 旧版删列检查 | 新增来源核对 |
+| --- | ---: | ---: |
+| 32 处同名列改读标签，定位到原号和重查号 | 0 | 32 |
+| 32 处按原目标修复，误报换源 | 0 | 0 |
+
+[逐项对照](../tests/test_drift_table_sources.py)覆盖并列、乱序、截断、换对象、改列名、竞争请求和错误回显。原 24 份学习调查的定位和后查 JSON 未变化。数字只反映支持的合成模板，不能作为模型在真实排障中的准确率。

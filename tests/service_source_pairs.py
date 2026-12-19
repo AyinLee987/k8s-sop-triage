@@ -12,6 +12,7 @@ if __name__ == "__main__":
 from test_table_literals import table
 from test_tool_localization_query import _raw
 
+from scripts import drift_table_sources
 from triage import decision_drift, tool_coach, turn_replay
 
 _NAMES = ("shippingservice", "paymentservice")
@@ -78,7 +79,7 @@ def audit():
             expected=len(missing),
             losses=len(report.get("column_losses", ())),
             gaps=len(report["gaps"]),
-            located=len(report.get("column_changes", ())),
+            located=len(drift_table_sources.changes(h, report)),
         )
         if status == "one":
             [target] = missing

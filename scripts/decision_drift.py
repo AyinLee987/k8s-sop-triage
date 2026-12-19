@@ -394,6 +394,11 @@ def collect(args):
             from scripts import drift_evidence_trace
 
             report["evidence_trace"] = drift_evidence_trace.trace(data, report)
+        if getattr(args, "followup", False):
+            from scripts import drift_table_sources
+
+            if changes := drift_table_sources.changes(data, report):
+                report["column_changes"] = changes
         if getattr(args, "evidence_history", False):
             from scripts import drift_evidence_history
 
@@ -559,7 +564,7 @@ def _describe(e, arrivals, source=None):
             "quoted_key": "把双引号包住的键名当成了下标",
         }
         problems = "，".join(f"第 {p['column']} 列{reasons[p['reason']]}" for p in e["problems"])
-        detail = f"{step}。{problems}。kubectl v0.36.1 无法解析。"
+        detail = f"{step}。{problems}。kubectl 的列解析器（k8s.io/kubectl v0.36.1）无法解析。"
         if any(p["reason"] == "quoted_key" for p in e["problems"]):
             return detail + (
                 "若需带点或斜杠的标签键，Holmes 27c623e 建议用 kubernetes_jq_query。"
@@ -954,6 +959,11 @@ def _compact_verified(report, *, followup=False):
 
 def _followup_notes(row):
     for change in row.get("changes", ()):
+        if change["kind"] == "selector_to_service_label":
+            from scripts import drift_table_sources
+
+            yield drift_table_sources.describe(change)
+            continue
         loss = {change["issued"]: change["loss"]} if "loss" in change else {}
         yield _gap_note(change, loss).removeprefix("- ")
     if check := row.get("filter_check"):
@@ -980,7 +990,9 @@ def _render_verified(compact, report):
     if "through_turn" in report:
         lines.append(f"只看至第 {report['through_turn']} 轮的草稿，不含这次请求的回包。")
     if any("followups" in row for row in compact["records"]):
-        lines.append("后查仅核对少查的字段、切片取值和部分日志请求。未核实的情况包括换工具和回包未到。")
+        lines.append(
+            "后查核对字段删减、列来源变化、切片取值和部分日志请求。未核实的情况包括换工具和回包未到。"
+        )
     for brief, record in zip(compact["records"], report["records"], strict=True):
         lines.extend(["", "## " + (brief["run"] or "当前调查"), ""])
         if not brief["first_verified"]:

@@ -49,6 +49,15 @@ def project(record, first):
             change = {**change, "loss": loss}
         target.setdefault("changes", []).append(change)
 
+    for change in record.get("column_changes", ()):
+        target = sources.get((change["prior_turn"], change["prior_issued"]))
+        if target is not None:
+            require(target["turn"] < change["turn"] <= record["turns"])
+            target.setdefault("changes", []).append(_position(record, change))
+    for target in sources.values():
+        if "changes" in target:
+            target["changes"].sort(key=lambda r: (r["turn"], r["issued"]))
+
     for check in record.get("filter_checks", ()):
         target = sources.get((check["turn"], check["issued"]))
         if target is None:
