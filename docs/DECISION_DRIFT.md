@@ -3212,3 +3212,14 @@ python -B -I -S -c "import json,pathlib; h=json.loads(pathlib.Path('examples/dri
 - [Kubernetes v0.36.1 选择器对照](../experiments/kubequery/named_scope_test.go)对 5 个内存对象各用两种等号，100 对有序组合中 20 对命中同一名称，其余 80 对没有交集。包括名称本身是 null 的情况。[字段选择器文档](https://kubernetes.io/docs/concepts/overview/working-with-objects/field-selectors/#supported-operators)及[固定版 Holmes 的 jq 请求](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L163-L184)和[表格请求](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L316-L318)支持核对这两种等号。未连接 API 服务器。
 - 在 `experiments/kubequery` 运行 `go test -count=1 -mod=readonly -v named_scope_test.go`。本机用 Go 1.26.9 通过，临时工具和模块缓存均已移除。Python 基线 4 个参数组合通过。
 - 另查第 934 阶段四处版本缺列和一处 Service 删列。截止各自后查草稿，排除原问题请求后，5 处均未见同命名空间、同资源类型的其他可严格解码的表格或 jq 回包。范围外工具、资源别名或初始上下文仍可能提供线索。单独复核第 821 阶段 FL10-r2，#23 回包收齐时能从之前的 #6 匹配到 5/17 个同名且创建时间相同的对象。不能用此前读数推断当前对象身份或状态。本轮不据此撤销提示。
+
+## 第 936 阶段 · 同类资源中按明确点名的对象分别追踪
+
+[回指规则](../triage/drift_scope_changes.py)现在把两个明确点名不同对象的查询分开。第 935 阶段的例子中，#2 改查 cart-b，不再把它列为 cart-a 的后查。到 #3 再查 cart-a 时，才回指 #1。若 A 和 B 同轮各有一个错误，分别寻找最早可比较的下一批。同批内重复查询同名对象仍全部保留。
+
+- 先核同一命名空间和同种资源。只在两份**原始**参数均能按工具格式解码、没有非空标签选择器、字段选择器各自是单一的 `metadata.name=名称` 或 `metadata.name==名称`，且受支持的名字确实不同时跳过。覆盖 Service、ReplicaSet、EndpointSlice 的受限名称，不靠生成的修复稿补全对象名。
+- 没写名字、使用复合条件、排除条件、jq 内部筛选或遇到无法确认的名字时，保留原有同类比较规则。后查目标因坏 JSON 无法解码时仍按第 930 阶段处理。同名不能确定同一 UID。这里不判定任务意图或是否修复成功。
+- 取舍是宿主不再把明确改查其他对象显示为原请求的后查。若改查别的对象本身就属于走偏，这一项不能负责判定。离线仍可用 `python -B -m scripts.drift_proposal_scope --same-kind-only` 复查此前的宽口径，去掉参数即为新规则。
+- [同一组对照](../tests/test_drift_name_guard.py)在静态脚本、Holmes 观察器和 JSONL 接口验证。48 组合成草稿的 72 对指定关联全部保留或找回。原先多挂的 56 对、漏挂的 12 对均降至零。交换同轮回包顺序不影响结果。只测点名关系，未测识别任务意图的效果。
+- 24 份学习记录的新旧离线结果相同，且与第 933 阶段保存的摘要逐项相同。仍有 13 对，其中 4 对提示发布序号缺列。两组固定 Holmes 回放各 451 批、898 个模拟回包，231 批收取顺序改变。两个本地进程的 926 个时点对照通过。没有新增历史首错。
+- 定向回归 188 项、扩展回归 319 个测试文件共 8,575 项通过。

@@ -59,7 +59,7 @@ def test_prior_same_kind_rule_is_independent_of_object_assignment(resource, op):
     extra = missing = wrong = expected_count = 0
     for sources, batches, expected in _CASES:
         history = _sample(resource, sources, batches, op)
-        rows = drift_proposal_scope.inspect(history)
+        rows = drift_proposal_scope.inspect(history, same_kind_only=True)
         assert [row["issued"] for row in rows] == list(range(1, len(sources) + 1))
         prior = _pairs(rows)
         assert prior == tuple(

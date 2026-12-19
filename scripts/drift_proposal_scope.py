@@ -6,16 +6,25 @@ do not establish the same goal, time interval, evidence or object identity.
 
 from __future__ import annotations
 
+import argparse
 import json
 from collections import Counter
 
 from scripts import drift_proposal_matches as proposals
 from scripts import redecision
-from triage.drift_scope_changes import _coordinates, _difference, _first, _target
+from triage.drift_scope_changes import (
+    _coordinates,
+    _difference,
+    _explicit_name,
+    _first,
+    _target,
+)
 from triage.redecision import require
 
 
-def inspect(history):
+def inspect(history, *, same_kind_only=False):
+    """Set same_kind_only for the original comparison that ignores even explicit name conflicts."""
+    require(type(same_kind_only) is bool)
     original = proposals.inspect(history, compacted=False)
     require(original)
     calls, ends = _coordinates(history)
@@ -32,7 +41,8 @@ def inspect(history):
         require(len(targets) == 1)
         target = targets.pop()
         require(target)
-        peers = _first(calls, turn, target)
+        named = None if same_kind_only else _explicit_name(calls[n][1])
+        peers = _first(calls, turn, target, named=named)
         comparisons = []
         for t, k, fn in peers:
             data = _difference(prefix, origin, options, fn)
@@ -73,11 +83,11 @@ def summarize(rows):
     return counts
 
 
-def collect():
+def collect(*, same_kind_only=False):
     details = {}
     totals = Counter()
     for run, history, _ in redecision.histories():
-        rows = inspect(history)
+        rows = inspect(history, same_kind_only=same_kind_only)
         if rows:
             details[run] = rows
             totals.update(summarize(rows))
@@ -86,7 +96,14 @@ def collect():
 
 
 if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument(
+        "--same-kind-only",
+        action="store_true",
+        help="use the earlier grouping even for two distinct explicit object names",
+    )
+    args = cli.parse_args()
     try:
-        print(json.dumps(collect(), sort_keys=True))
+        print(json.dumps(collect(same_kind_only=args.same_kind_only), sort_keys=True))
     except Exception:  # noqa: BLE001
         raise SystemExit("Could not verify the first comparable batch.") from None

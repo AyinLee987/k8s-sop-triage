@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from triage import (
     decision_drift,
@@ -10,6 +11,7 @@ from triage import (
     drift_guidance,
     drift_repair,
     drift_revision,
+    endpoint_scope,
     holmes_io,
     metadata_projection,
     query_review,
@@ -85,7 +87,29 @@ def _target(fn):
     return group, args["namespace"], args[key]
 
 
-def _first(calls, turn, target):
+def _explicit_name(fn):
+    """A veto only. Use the actual arguments, never a repaired version or a jq predicate."""
+    if not (query := drift_revision._query(fn, source=False)):
+        return None
+    _, params = query
+    if params.get("label_selector"):
+        return None
+    match = re.fullmatch(r"metadata\.name==?([a-z0-9.-]+)", params.get("field_selector") or "")
+    if not match:
+        return None
+    name = match[1]
+    kind = params["kind"].lower()
+    if kind == "services":
+        return name if name[0].isalpha() and endpoint_scope._NAME.fullmatch(name) else None
+    if kind in ("replicasets", "endpointslices"):
+        try:
+            return endpoint_scope._name(name)
+        except ValueError:
+            return None
+    return None
+
+
+def _first(calls, turn, target, *, named):
     require(target is not None)
     # _coordinates emits in issue order. No later batch can add a tie.
     peers = []
@@ -93,6 +117,10 @@ def _first(calls, turn, target):
         if peers and t > peers[0][0]:
             break
         if t > turn and _target(fn) == target:
+            # A query restricted to another object must not consume this
+            # source's first comparison. An unknown scope still competes.
+            if named is not None and _explicit_name(fn) not in (None, named):
+                continue
             peers.append((t, n, fn))
     return peers
 
@@ -301,9 +329,11 @@ def _latest(prefix, first, turn):
         target = _known_target(calls[n][1])
         if target not in current:
             continue
-        if target not in by_target:
-            by_target[target] = _first(calls, origin, target)
-        peers = by_target[target]
+        named = _explicit_name(calls[n][1])
+        key = (target, named)
+        if key not in by_target:
+            by_target[key] = _first(calls, origin, target, named=named)
+        peers = by_target[key]
         if not peers or peers[0][0] != turn:
             continue
         original = prefix[: ends[origin]]
