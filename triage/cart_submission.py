@@ -22,6 +22,7 @@ class Link:
     cutoff: int
     add: str
     final: str
+    witnesses: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, repr=False)
@@ -44,6 +45,10 @@ class Versions:
 
 def _context(task, history):
     """Only the complete one-order, two-add profile with one explicit intermediate read."""
+    for row in history:
+        reply = row["reply"]
+        if type(reply) is not dict or set(reply) != {"matches"} or type(reply["matches"]) is not list:
+            return None
     f = timeline_review.frontier(task, history)
     session, stop = task["session"], task["as_of"]
     ledger = timeline_review._requested(history, "ledger", session)
@@ -61,6 +66,11 @@ def _context(task, history):
         return None
     start, seed, before, middle, add, last = sorted(activity["events"], key=lambda e: e["tick"])
     events = [start, seed, before, f.read, f.paid, f.clear, middle, add, last]
+    if any(
+        type(e) is not dict or "error" in e or e.get("complete", True) is not True
+        for e in (*events, activity, key)
+    ):
+        return None
     # Optional provenance may narrow an observation. Never let an
     # explicit contradiction be overruled by the enclosing request.
     if any(e.get("session", session) != session for e in (*events, activity, key)):
@@ -71,7 +81,7 @@ def _context(task, history):
     if (
         any(type(t) is not int or t < 1 for t in ticks)
         or sorted(set(ticks)) != ticks
-        or activity["since"] > ticks[0]
+        or not 0 <= activity["since"] <= ticks[0]
         or ticks[-1] > stop
     ):
         return None
@@ -101,7 +111,25 @@ def _context(task, history):
         set(ids)
     ) != len(ids):
         return None
-    return Link(session, order, stop, add["id"], last["id"])
+    # Include the seed and all early reads, even if the draft never cites
+    # them. Query order is irrelevant. Event identity and observation time are not.
+    observed = tuple(f"{e['id']}:{e['tick']}:{e.get('lines', '')}" for e in events)
+    reports = (f"{activity['id']}:{activity['since']}", key["id"])
+    return Link(session, order, stop, add["id"], last["id"], observed + reports)
+
+
+def bind(task, history):
+    """Capture the joined history once, before handing independent receipts to the reviewer.
+
+    Hosts must supply fresh session/order identities across collections. Never
+    call this on the target history to relabel a receipt from another capture.
+    """
+    try:
+        if len(history) != 4:
+            return None
+        return _context(task, history)
+    except (ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError):
+        return None
 
 
 def _matches(link, expected):
@@ -110,7 +138,7 @@ def _matches(link, expected):
 
 def _review(task, history, counts, versions):
     unknown = {"step": 5, "state": "unconfirmed", "next_check": "scope"}
-    expected = _context(task, history)
+    expected = bind(task, history)
     if not expected:
         return unknown
     if counts is None:

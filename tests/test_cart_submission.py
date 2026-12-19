@@ -12,10 +12,9 @@ from triage import cart_submission as guard
 from triage import timeline_review
 
 
-def _make(case="ACDEB", i=0):
-    row = sample(case)
-    task, h, req = lab._episode(row["rpc"], i)
-    return (task, h, req), lab._receipts(row, task, req)
+def _make(case="ACDEB"):
+    joined = lab.capture(sample(case))
+    return joined.incident, (joined.counts(), joined.versions())
 
 
 def _result(episode, counts=None, versions=None):
@@ -52,8 +51,8 @@ def test_legacy_agrees_for_the_same_return_sequence_but_the_evidence_differs(cas
 
 
 def test_same_public_history_interchange_changes_only_identity_and_must_not_join():
-    a, (ca, va) = _make("ACDEB", 0)
-    b, (cb, vb) = _make("CDEAB", 1)
+    a, (ca, va) = _make("ACDEB")
+    b, (cb, vb) = _make("CDEAB")
     for episode, counts, versions, other in [(a, ca, va, vb), (b, cb, vb, va)]:
         assert _result(episode, cb if counts is ca else ca, other)["next_check"] == "scope"
         bad = _result(episode, counts, other)
@@ -139,7 +138,7 @@ def test_no_new_claim_before_submission_or_on_ambiguous_or_different_submission(
     req["latest"] = "f" * 24
     assert guard.pending(task, h, req) == {"original": timeline_review.pending(task, h, req)}
     for mode in ("ABCDE", "CABDE", "ACDBE"):
-        episode, _ = _make(mode)
+        episode = lab.capture(sample(mode)).incident
         assert set(guard.pending(*episode, counts=c, versions=v)) == {"original"}
 
 
@@ -204,3 +203,47 @@ def test_public_k_pair_has_the_same_initial_decision_and_different_version_evide
     assert a["versions"]["mechanism"] == "stale_add_write"
     assert b["versions"]["mechanism"] == "added_to_empty_cart"
     assert "mechanism" not in a["counts"] and "mechanism" not in b["counts"]
+
+
+@pytest.mark.parametrize("case", ["ACDEB", "CDEAB"])
+@pytest.mark.parametrize("change", ["seed", "error", "incomplete", "report", "mixed", "envelope", "unlink"])
+def test_altered_witness_cannot_inherit_receipts(case, change):
+    ep, (c, v) = _make(case)
+    task, h, req = ep
+    reply = h[1]["reply"]
+    activity = reply["matches"][0]
+    if change == "seed":
+        activity["events"][1]["id"] = "a" * 24
+    elif change == "error":
+        reply["error"] = "partial"
+    elif change == "incomplete":
+        activity["complete"] = False
+    elif change == "report":
+        activity["since"] = 0
+    elif change == "mixed":
+        activity["events"][0]["error"] = "partial"
+    elif change == "envelope":
+        h[0]["reply"]["matches"] = tuple(h[0]["reply"]["matches"])
+    else:
+        c = replace(c, link=replace(c.link, witnesses=()))
+    assert timeline_review.pending(task, h, req)["state"] == "clear"
+    assert _result(ep, c, v) == {"step": 5, "state": "unconfirmed", "next_check": "scope"}
+
+
+@pytest.mark.parametrize("where", range(4))
+def test_activity_query_order_does_not_affect_the_link(where):
+    ep, (c, v) = _make()
+    task, h, _ = ep
+    ans = _result(ep, c, v)
+    h.insert(where, h.pop(1))
+    assert guard.bind(task, h) == c.link
+    assert _result(ep, c, v) == ans
+
+
+def test_same_capture_offset_cannot_share_session_or_order_across_batches():
+    a, (ca, va) = _make("ACDEB")
+    b, (cb, vb) = _make("CDEAB")
+    assert ca.link.witnesses == cb.link.witnesses
+    assert ca.link.session != cb.link.session and ca.link.order != cb.link.order
+    for ep, c, v in ((a, cb, vb), (b, ca, va)):
+        assert _result(ep, c, v) == {"step": 5, "state": "unconfirmed", "next_check": "scope"}
