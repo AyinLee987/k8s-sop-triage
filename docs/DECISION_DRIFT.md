@@ -2942,3 +2942,22 @@ python -B -m scripts.inventory_self_check --source <pinned-source> --jq <jq-linu
 8 组请求与工单组合里，4 组可辨，4 组不可辨。若一律要求继续取发布序号，会对只需镜像的任务误报一次、漏报一次。这是假设规则的对照，不能据此估计现场误报率。复现用 `python -B -m scripts.release_goal_controls --source <固定源码> --jq <固定二进制>`。[定向测试](../tests/test_drift_release_goal_controls.py)与关联回归 42 项通过。
 
 后续将交付要求在请求生成前固定，增加声明一致、相反、缺失三种条件，另设没有工单目标的控制组。只检查明示要求本批取得的字段，必须允许后续工作转向新目标。
+
+## 第 919 阶段 · 只对明确交付的这一批检查字段
+
+[本地检查接口](../triage/release_goal.py)用于宿主已明确要求在下一批重新查齐一个命名空间内的全部 ReplicaSet 名称及指定字段时。先绑定已有历史和要求，再产生草稿。普通自由排障不能默认要求每一步都查询发布序号。
+
+~~~python
+from triage import release_goal
+
+check = release_goal.begin(history, namespace="boutique", required="revision", compacted=False)
+if check is not None:
+    verdict = check([*history, draft], compacted=False)
+~~~
+
+- `required` 取 `revision`、`first_image` 或 `None`。可选的公开正文标记 `[[release:revision]]` 和 `[[release:first_image]]` 仅记录声明。工单由宿主独立提供，不能从声明、工具名或用户自由文本猜测。宿主负责保证先后顺序和工单真实性。
+- 只消费一次。历史被改、被压缩或调用时点不对返回 `None`。无目标为 `unassigned`。有合规请求为 `requested`，只表示请求了字段。若没有匹配且存在无法核实的语法、筛选或范围，保留 `unknown`。整批可检查且无人取该字段才报 `missing`，保留同批发出号，不把每个成员各判一次。没有接入默认告警或调度。
+- [上阶段的 8 组对照](#第-918-阶段--同一查询换了工单会得出相反判断吗)分别用声明相同、相反、缺失三个版本，12 个请求目标字段、12 个缺字段，都和独立回包差异一致。8 次声明相反中，若以声明代替工单将有 4 次判反。另 12 次没有工单的对照都未判遗漏。这是程序对照，未据此推断原作者目的。
+- [定向测试](../tests/test_drift_release_goal.py)共 126 项通过，扩展 300 个文件、8,157 项通过。
+
+下一步三位隔离作者各自撰写一条初始查询，工单目标依次为发布序号、首镜像、发布序号。收齐后返还固定合成回包，前两位交接目标互换，最后一位保持原目标。先计各自首选、交接和后查，再分开计原作者自查。没有自然发生的错误就没有自纠率分母。

@@ -12,7 +12,7 @@ from scripts import paged_query_controls as paged
 from scripts import query_argument_controls as queries
 from scripts import revision_projection_controls as fixtures
 from scripts import table_selector_controls as table
-from triage import holmes_io
+from triage import holmes_io, release_goal
 from triage.redecision import require
 
 _GOALS = ("revision", "first_image")
@@ -66,6 +66,37 @@ def _read(folder, template, key, change, *, split):
     return data["results"]
 
 
+def _draft(key, declaration):
+    fn = {"name": "kubernetes_jq_query", "arguments": json.dumps(_args(key))}
+    return {
+        "role": "assistant",
+        "content": "" if declaration is None else f"[[release:{declaration}]]",
+        "tool_calls": [{"id": "synthetic", "type": "function", "function": fn}],
+    }
+
+
+def _compare(key, visible):
+    # The tool body is identical under conflicting tickets and declarations.
+    totals = Counter()
+    for goal in (*_GOALS, None):
+        history = [{"role": "user", "content": "Release check"}]
+        for declaration in (*_GOALS, None):
+            finish = release_goal.begin(history, namespace="boutique", required=goal, compacted=False)
+            row = finish([*history, _draft(key, declaration)], compacted=False)
+            require(row["declared"] == declaration)
+            if goal is None:
+                require(row["state"] == "unassigned")
+                totals["unassigned"] += 1
+                continue
+            expected = "requested" if visible[goal] else "missing"
+            require(row["state"] == expected and row["requested_by"] == ([1] if visible[goal] else []))
+            totals["checks_" + expected] += 1
+            if declaration and declaration != goal:
+                totals["conflicting_declarations"] += 1
+                totals["wrong_if_using_declaration"] += int(visible[goal] != visible[declaration])
+    return totals
+
+
 def run(source, jq):
     template = queries._templates(source)["jq"]
     total = Counter()
@@ -82,6 +113,7 @@ def run(source, jq):
             require(all(show == (key in ("both", g)) for g, show in visible.items()))
             total["takes_both_or_neither"] += int(len(set(visible.values())) == 1)
             total["opposite_outcomes"] += int(len(set(visible.values())) == 2)
+            total.update(_compare(key, visible))
             for shown in visible.values():
                 total["cases"] += 1
                 total["sensitive" if shown else "unchanged"] += 1
