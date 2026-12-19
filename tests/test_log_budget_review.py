@@ -5,6 +5,7 @@ import itertools
 from collections import Counter
 
 import pytest
+from test_log_rotation_repro import _api
 
 from scripts import log_budget_review as experiment
 
@@ -42,3 +43,25 @@ def test_balanced_groups_and_input_order_independence():
             assert abs(arms["S"] - arms["C"]) <= 1
         assert 1 <= sum(result[k] == "S" for k in names[:3]) <= 2
     assert result == experiment.assign(dict(reversed(list(by_author.items()))))
+
+
+def test_replay_separates_rule_reversals_from_evidence():
+    calls = []
+    rows = experiment.outcomes(_api(calls))
+    assert len(calls) == 4  # Two distinct exports, each checked against its own initial read.
+    assert "".join(rows[k]["group"] for k in experiment.AUTHORS) == "CSCCSS"
+    for group, expected in [
+        ("C", [(True, False), (True, True), (False, True)]),
+        ("S", [(True, True), (False, True), (True, True)]),
+    ]:
+        selected = [rows[k] for k in experiment.AUTHORS if rows[k]["group"] == group]
+        assert [(row["before"]["priority"], row["after"]["priority"]) for row in selected] == expected
+        for row in selected:
+            for key in ("before", "after"):
+                page = row[key]
+                assert page["proves"] != page["priority"]
+                assert page["shown"] <= page["limit"] <= 100
+    assert rows["U1"]["after"]["issued"] == 4
+    assert rows["U1"]["after"]["limit"] == 91
+    assert rows["U1"]["before"]["slow"] == 83
+    assert rows["U1"]["after"]["slow"] == 79

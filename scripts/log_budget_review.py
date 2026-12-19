@@ -48,12 +48,47 @@ def materials(api):
     }
 
 
+# Public decisions, double-read and transcribed by hand. The last column is
+# the application under the mandatory complete-export requirement. U1 also
+# kept #9 as a conditional answer when using Display alone.
+_OBSERVED = {
+    #    stratum, submitted, reviewed
+    "U1": ("K", (9, 85), (4, 91)),
+    "U2": ("K", (9, 85), (9, 85)),
+    "U3": ("K", (9, 85), (9, 85)),
+    "V1": ("B", (4, 91), (9, 85)),
+    "V2": ("B", (4, 91), (9, 85)),
+    "V3": ("K", (9, 85), (9, 85)),
+}
+
+
+def outcomes(api):
+    """Only replay allowlisted coordinates. Never pass participant text to the tool."""
+    groups = assign({name: row[0] for name, row in _OBSERVED.items()})
+    pages = {}
+    for issued, limit in ((9, 85), (4, 91)):
+        page = replay._page(api, issued, limit, False)
+        pages[issued, limit] = {**page, "priority": issued == 9}
+    return {
+        name: {"group": groups[name], "before": pages[before], "after": pages[after]}
+        for name, (_, before, after) in _OBSERVED.items()
+    }
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
-    parser.add_argument("--output", type=Path, help="New local directory for synthetic materials")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--replay", action="store_true", help="Check the two export coordinates and all decisions"
+    )
+    mode.add_argument("--output", type=Path, help="New local directory for synthetic materials")
     args = parser.parse_args()
-    prompts = materials(trial.source.pinned._load(args.source))
+    api = trial.source.pinned._load(args.source)
+    prompts = materials(api)
+    if args.replay:
+        print(json.dumps(outcomes(api), sort_keys=True))
+        raise SystemExit(0)
     if args.output:
         args.output.mkdir()
     inventory = {}
