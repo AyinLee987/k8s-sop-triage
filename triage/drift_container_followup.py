@@ -64,6 +64,24 @@ def trace(messages, checks):
     return pages
 
 
+def latest(history, first, turn):
+    """Read only this completed batch, restricted to previously verified first errors."""
+    checks = [
+        {
+            "turn": v["turn"],
+            "issued": v["issued"],
+            "visible_from": v["verified_from"],
+            "column": v["column"],
+            **({"field": v["field"]} if "field" in v else {}),
+        }
+        for v in first
+        if v["kind"] == "container_index" and v["verified_by"] == "reply" and v["verified_from"] <= turn
+    ]
+    if not checks:
+        return []
+    return [p for p in trace(history, checks) if p["turn"] == turn and p["visible_from"] == turn + 1]
+
+
 def describe(page):
     text = (
         f"第 {page['visible_from']} 轮看到 #{page['issued']} 的 jq 回包，共 {page['objects']} 个 Deployment。"

@@ -63,13 +63,40 @@ class _ReceiptReplay(_Replay):
     def __init__(self, history, archive):
         super().__init__(history, archive)
         self.batches = []
+        self.container_batches = []
 
     def _complete(self, *, messages, stream, **kwargs):
         if self.calls:
             current = self.observer.first_verified_after_replies(messages, compacted=False)
             require(current is not None)
             self.batches.append(current)
+            fields = self.observer.first_container_followup(messages, compacted=False)
+            require(fields is not None)
+            self.container_batches.append(fields)
         return super()._complete(messages=messages, stream=stream, **kwargs)
+
+
+def check_container_batches(batches, expected, history):
+    """Check every completed batch against the final CLI projection, including empty batches."""
+    from scripts import drift_first_followup, drift_prefix_containers
+
+    require(len(batches) == expected["turns"] - 1)
+    pages = drift_prefix_containers.trace(history, expected.get("container_checks", ()))
+    record = {**expected, "container_pages": pages}
+    sources = drift_first_followup.project(record, decision_drift.first_verified(record))
+    links = [page for source in sources for page in source.get("container_pages", ())]
+    links.sort(key=lambda p: (p["issued"], p["prior_issued"]))
+    seen = 0
+    for turn, actual in enumerate(batches, 1):
+        now = [p for p in links if p["turn"] == turn]
+        require(holmes_io._same_json(actual, {"through_turn": turn, "pages": now}))
+        seen += len(now)
+    require(seen == len(links))
+    return Counter(
+        container_batches=len(batches),
+        container_links=seen,
+        container_pages=len({p["issued"] for p in links}),
+    )
 
 
 def check_batches(batches, expected, history):
@@ -375,6 +402,7 @@ def reproduce(source, *, compare_windows=False, after_replies=False):
             checked.update(after.verified())
         if after_replies:
             checked.update(check_batches(after.batches, expected, history))
+            checked.update(check_container_batches(after.container_batches, expected, history))
         same.update(counts)
     require(same["runs"] == len(stream.trial.trajectory_cost.FILES))
     return {

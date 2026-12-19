@@ -2852,3 +2852,12 @@ python -B -m scripts.inventory_self_check --source <pinned-source> --jq <jq-linu
 - 第 911 阶段的关联从 **0/24 到 24/24**，每组两行有名称和镜像，另一行两项均空，第二个容器是否存在仍未知。同批和异区对照各 0/24 误收。这里测量可核实的字段，不能据此推算自纠率。
 - `scripts/decision_drift.py --learn --first-verified --followup --verify --json` 所用的报告生成路径逐步核对。新旧两版 24 份报告逐项相同，仍为 18 份能定位，首错相关容器补查只有原来那一页。无新增历史覆盖。
 - [定向测试](../tests/test_drift_container_fields.py)和[反例](../tests/test_drift_container_fields_adversarial.py)连同原有容器定位和补查共 120 项通过。扩展回归覆盖 292 个测试文件，7,997 项通过。
+
+## 第 913 阶段 · 何时能看到首错后的容器补查
+
+[DriftObserver.first_container_followup(history, compacted=False)](../triage/decision_drift_observer.py) 在一批工具全部返回后、下一次选择前调用。它重新核对原回包与列号，只检查最早有证据的问题里已确认的容器下标越界。返回 `through_turn` 和新到的 `pages`，每条列明原请求、后查发出号和各自的可见轮。并列来源独立关联同一页，按回包计数时要去重。
+
+- `None` 表示当前历史边界未核实。空列表表示这批没有符合条件的页。别把上批的页沿用到本轮，也不能从空列表推出 Agent 一定没有补查。
+- 只读接口未改模型输入和原消息，不会重试。后查是另一时刻的观测，不能凭它认定原对象或恢复原因。
+- [固定回放](../scripts/drift_stream_replay.py)使用 `python -m scripts.drift_stream_replay --after-replies --source <fixed-source>`。两组各 24 份历史、475 次选择、451 批工具、898 份回包，231 批重排。观察组在下一次预置回复放出前检查每一批，451/451 与事后首错报告一致。仅一份补查页，关联一个来源。两组请求与回包顺序相同。模型和在线工具调用均为 0。
+- [合成测试](../tests/test_drift_container_observer.py)覆盖同批、跨区、同轮并列、多个来源共用一页、回包逆序、后续才出现的其他越界、回包不足及历史被改写。定向 197 项通过，扩展回归 293 个测试文件共 8,004 项通过。

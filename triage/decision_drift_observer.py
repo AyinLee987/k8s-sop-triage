@@ -11,6 +11,7 @@ from triage import (
     decision_drift,
     decision_observer,
     dispatch_response,
+    drift_container_followup,
     drift_endpoint_followup,
     drift_log_followup,
     drift_prompt,
@@ -108,6 +109,18 @@ class DriftObserver(decision_observer.DecisionObserver):
                 # A receipt can add a tie. The batch includes its own draft findings.
                 first = [{"turn": turn, **item} for item in batch["actions"]]
             return {"through_turn": turn, "replies": batch["replies"], "first_verified": first}
+
+        return self._completed(history, compacted, read)
+
+    def first_container_followup(self, history, *, compacted):
+        """Check new fields after a first-batch container index failure, without retrying."""
+
+        def read(rows):
+            turn, _ = drift_prompt._checked_history(rows)
+            return {
+                "through_turn": turn,
+                "pages": drift_container_followup.latest(rows, self._first_verified, turn),
+            }
 
         return self._completed(history, compacted, read)
 
