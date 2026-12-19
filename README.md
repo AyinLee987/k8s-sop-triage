@@ -12,6 +12,16 @@ Get-Content -Raw -Encoding utf8 examples/drift-first.json | python -B -I -S scri
 
 **只看刚结束的一批。** 将上面命令中的 `--first-verified` 换成 `--after-replies 1`。即使没有下一条模型回复，也能在本机核实[第一轮收齐回包后的两个问题](docs/DECISION_DRIFT.md#第-820-阶段--工具回包齐了还没有下一条模型回复怎么查)。
 
+**逐批接入。** 每批工具回包收齐后，可把完整未压缩历史作为一行 JSON 发给本地常驻进程。默认只查本批。需要从完整历史找最早出问题的那一批时加 `with-first`。这条命令可直接运行，使用合成示例，去掉最后一条模型回答再核对。
+
+~~~powershell
+python -B -I -S -c "import json, pathlib; p=json.loads(pathlib.Path('examples/drift-first.json').read_bytes()); p['messages'].pop(); print(json.dumps(p))" |
+  python -B -I -S scripts/dispatch_review.py --jsonl --verified-batch with-first |
+  ConvertFrom-Json | ForEach-Object { $_.review.first_verified } | Format-Table -Wrap turn,issued,verified_by,note
+~~~
+
+结果保留 #1 的回包证据和 #2 的草稿证据。宿主只应提交截至当前的历史，不要在真实输入中删掉最后一条回包。[输入格式、失败处理和耗时](docs/DECISION_DRIFT.md#第-880-阶段--在本地进程逐批核实工具动作)。
+
 接入已有 Holmes 观察器后，按需要读取以下结果。
 
 | 什么时候读 | 需要知道什么 | 接口 |

@@ -148,21 +148,40 @@ def _checked_history(history):
     return turn, issued
 
 
-def verified_batch(history, *, compacted):
+def _first_completed(history, turn, current):
+    # The caller may never have submitted an earlier prefix. Reconstruct it
+    # from this request only. The full history has already passed _inventory.
+    prior = 0
+    for i, message in enumerate(history):
+        if message["role"] != "assistant":
+            continue
+        if prior:
+            items = decision_drift._completed_actions(history[:i], prior)
+            if items:
+                return [{"turn": prior, **_tool_note(item, earlier=True)} for item in items]
+        prior += 1
+    dispatch_review._require(prior == turn)
+    return [{"turn": turn, **item} for item in current]
+
+
+def verified_batch(history, *, compacted, with_first=False):
     """Standalone completed-prefix check. Return no user text or message copies.
 
     The caller must supply original uncompressed messages. This does not prove
     that a subsequent choice exists, nor that a provider received a note.
     """
-    dispatch_review._require(compacted is False)
+    dispatch_review._require(compacted is False and type(with_first) is bool)
     turn, _ = _checked_history(history)
     end = next(i for i in range(len(history) - 1, -1, -1) if history[i]["role"] == "assistant")
     items = decision_drift._completed_actions(history, turn)
-    return {
+    result = {
         "turn": turn,
         "replies": len(history) - end - 1,
         "actions": [_tool_note(v) for v in items],
     }
+    if with_first:
+        result["first_verified"] = _first_completed(history, turn, result["actions"])
+    return result
 
 
 def _scope_text(note):

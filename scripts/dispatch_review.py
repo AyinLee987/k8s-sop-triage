@@ -152,7 +152,7 @@ def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     inputs = cli.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--stdin", action="store_true", help="read a UTF-8 array of visible messages or a prompt/messages object for --answer-context")
-    inputs.add_argument("--jsonl", action="store_true", help="read and flush one full pending prefix per line")
+    inputs.add_argument("--jsonl", action="store_true", help="read and flush one full prefix per line")
     inputs.add_argument("--run", metavar="FL04-r3", help="one learning run ID")
     inputs.add_argument("--learn", action="store_true", help="the complete FL learning cohort")
     cli.add_argument("--turn", type=int, help="one assistant decision, starting at 1 (single input only)")
@@ -190,6 +190,10 @@ def main(argv=None):
         help="include static checks and warn about unfiltered addresses labeled ready",
     )
     cli.add_argument(
+        "--verified-batch", nargs="?", choices=("current", "with-first"), const="current",
+        help="with --jsonl, verify a completed {messages, compacted:false} prefix, optionally also its earliest affected batch",
+    )
+    cli.add_argument(
         "--incident-scope",
         action="store_true",
         help="with --jsonl, check visible refusals against the user's initial latency complaint",
@@ -217,7 +221,10 @@ def main(argv=None):
     args = cli.parse_args(argv)
     display = render
     try:
-        completed = (args.monitor_scope, args.paired_issues, args.log_selection, args.population_scope, args.incident_scope)
+        completed = (
+            args.monitor_scope, args.paired_issues, args.log_selection, args.population_scope, args.incident_scope,
+            args.verified_batch is not None,
+        )
         if any(completed):
             _require(sum(completed) == 1)
             _require(args.jsonl and not args.address_states and not args.json)
@@ -238,7 +245,7 @@ def main(argv=None):
                 sys.stdin.buffer, sys.stdout.buffer, limit=_LIMIT, address_states=args.address_states,
                 monitor_scope=args.monitor_scope, paired_issues=args.paired_issues,
                 log_selection=args.log_selection, population_scope=args.population_scope,
-                incident_scope=args.incident_scope,
+                incident_scope=args.incident_scope, verified_batch=args.verified_batch,
             )
         if args.answer_format:
             _require(not args.static_checks and not args.compare_replies)
