@@ -62,7 +62,7 @@ def _check_steps(messages, report, *, followup=False):
     address_drafts = {}
     column_changes = []
     if followup:
-        from scripts import drift_table_sources
+        from scripts import drift_prefix_metadata, drift_table_sources
     verified = decision_drift.verified_actions(report)
     observed_first = []
     for i, msg in enumerate(messages):
@@ -91,6 +91,13 @@ def _check_steps(messages, report, *, followup=False):
                     and "page" not in check
                 )
                 metadata_checks.append(check)
+            if followup:
+                pages = report.get("metadata_pages", [])
+                visible_pages = [p for p in pages if p["visible_from"] <= step["turn"]]
+                actual_pages = drift_prefix_metadata.trace(messages[: i + 1], metadata_checks)
+                _require(holmes_io._same_json(actual_pages, visible_pages))
+                if step["turn"] == report["turns"]:
+                    _require(holmes_io._same_json(actual_pages, pages))
             for check in step.get("selector_checks", ()):
                 _require(holmes_io._same_json(check.get("visible_from", check["turn"]), step["turn"]))
                 selector_checks.append(check)
@@ -404,8 +411,10 @@ def collect(args):
 
             report["evidence_trace"] = drift_evidence_trace.trace(data, report)
         if getattr(args, "followup", False):
-            from scripts import drift_table_sources
+            from scripts import drift_prefix_metadata, drift_table_sources
 
+            if pages := drift_prefix_metadata.trace(data, report.get("metadata_checks", ())):
+                report["metadata_pages"] = pages
             if changes := drift_table_sources.changes(data, report):
                 report["column_changes"] = changes
         if args.verify:
@@ -977,6 +986,11 @@ def _followup_notes(row):
             continue
         loss = {change["issued"]: change["loss"]} if "loss" in change else {}
         yield _gap_note(change, loss).removeprefix("- ")
+    if pages := row.get("metadata_pages"):
+        from scripts import drift_prefix_metadata
+
+        for page in pages:
+            yield drift_prefix_metadata.describe(page)
     if check := row.get("filter_check"):
         yield _filter_note(check)
     if proof := row.get("single_page"):
@@ -984,7 +998,7 @@ def _followup_notes(row):
         if proof["state"] == "full" and proof["fields"] != ["logs"]:
             fields = f"已见{_field_names(proof['fields'])}。"
         yield f"第 {proof['visible_from']} 轮从 {_calls(proof['issued'])} {_observed(proof)}{fields}"
-    elif "filter_check" not in row:
+    elif "filter_check" not in row and "metadata_pages" not in row:
         yield "截至当前，尚未核实后查补到了哪些目标字段。"
 
 
@@ -1002,7 +1016,8 @@ def _render_verified(compact, report):
         lines.append(f"只看至第 {report['through_turn']} 轮的草稿，不含这次请求的回包。")
     if any("followups" in row for row in compact["records"]):
         lines.append(
-            "后查核对字段删减、列来源变化、切片取值和部分日志请求。未核实的情况包括换工具和回包未到。"
+            "后查核对字段删减、列来源变化、换用 jq 后读到的元数据、切片取值和部分日志请求。"
+            "仅列已到的证据，不能据此推断作者已主动纠正。"
         )
     for brief, record in zip(compact["records"], report["records"], strict=True):
         lines.extend(["", "## " + (brief["run"] or "当前调查"), ""])

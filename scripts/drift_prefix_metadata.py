@@ -51,9 +51,9 @@ def _page(source, read):
     return item
 
 
-def trace(messages, first):
+def trace(messages, checks):
     """Only a confirmed dotted-key issue and a later, verified receipt qualify."""
-    origins = {(a["turn"], a["issued"]) for a in first if a["kind"] == "metadata_path"}
+    origins = {(a["turn"], a["issued"]) for a in checks if a["kind"] == "metadata_path"}
     if not origins:
         return []
     sources, pages = [], []
@@ -74,3 +74,25 @@ def trace(messages, first):
             if read and not read.problem and read.state == "nonempty":
                 pages.extend(item for source in sources if (item := _page(source, read)))
     return pages
+
+
+def describe(page):
+    counts = page["projection"]
+    field = "发布版本" if page["resource"] == "replicasets" else "切片服务标签"
+    names = "带对象名" if counts["named"] else "不带对象名"
+    text = (
+        f"第 {page['visible_from']} 轮看到 #{page['issued']} 的 jq 回包，"
+        f"{counts['rows']} 行中有 {counts['nonblank']} 行读到{field}，{names}。"
+    )
+    if page["table_filter"]:
+        text += "原表有整行筛选。"
+    if counts["selected"]:
+        text += "jq 另筛了对象。"
+    if comparison := page.get("comparison"):
+        text += (
+            f"原表 {comparison['original_rows']} 行中，{comparison['same_name_and_creation']} 行同名且创建时间相同，"
+            f"其中 {comparison['with_revision']} 行有版本号。未核对 UID。"
+        )
+    else:
+        text += "未核实与原表逐行对应。"
+    return text

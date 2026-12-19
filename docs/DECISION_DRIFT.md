@@ -1738,7 +1738,7 @@ python -B -I -S scripts/decision_drift.py --run FL07-r3 --first-verified --follo
 
 - 也可用 `--stdin` 分析未压缩轨迹。用 `--learn` 查看整批。只在完整的固定调查上可加 `--archive-map`。发出号和归档号分别标注。
 - 加 `--json` 时，`followups` 与 `first_verified` 并列，按本次调查的发出号关联。并列首错各自保留。终稿没有工具发出号，跳过后查。
-- `changes` 只收能唯一对应原请求的字段减少提示。`single_page` 只展示已收到的、可核对目标字段的单页证据。互斥日志筛选的 `filter_check` 分别记录首次同名 Pod 后查、首次看到数据和首次命中原包含词。换工具的检查依赖归档，见上一节。
+- `changes` 只收能唯一对应原请求的字段减少提示。`single_page` 只展示已收到的、可核对目标字段的单页证据。互斥日志筛选的 `filter_check` 分别记录首次同名 Pod 后查、首次看到数据和首次命中原包含词。本阶段换工具的检查依赖归档。第 852 阶段起还可以核对前缀中的元数据回包。
 
 [投影代码](../scripts/drift_first_followup.py)只读取所选轮次内的定位结果。24 份里的 21 个首批动作均保留，其中 2 个可以指出后查少了哪些字段，1 个还能指出已读到的字段。没有改动原有定位和在线动作。去掉新增的 `followups` 后，原首错 JSON 与第 834 阶段一致。[测试](../tests/test_drift_first_followup.py)覆盖并列、回包乱序、截断后内容损坏、归档号不同、分步取值和终稿。
 
@@ -1926,3 +1926,17 @@ Get-Content -Raw -Encoding utf8 examples/drift-service-selector.json | python -B
 | FL09-r1 #25 | 第 16 轮 #30 | 12 个值，未带名称 |
 
 24 份中首批 8 个此类动作，3 个后来能看见值，2 个能看见名称，1 个可核对到原行。四页位置和取值摘要逐项对上第 837 阶段。两路复用了部分回包判断。只核对 [Kubernetes 名称和创建时间](https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/object-meta/)，没有核实 [UID](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids)。[合成对照](../tests/test_drift_prefix_metadata.py)区分先前、并行、缺证、改时间、非目标字段、两头回显不符及缺少名称。
+
+## 第 852 阶段 · 查错后换了工具，当时看得见哪些证据？
+
+[公开样例](../examples/drift-metadata.json)不需要归档、集群或模型。把截止轮次从 2 改成 3，才能看到请求 #2 的回包里有两行带名称，只有一行读到切片服务标签。
+
+~~~powershell
+Get-Content -Raw -Encoding utf8 examples/drift-metadata.json | python -B -I -S scripts/decision_drift.py --stdin --first-verified --followup --through-turn 3 --verify
+~~~
+
+本地有固定记录时，运行 `python -B -I -S scripts/decision_drift.py --run FL07-r1 --first-verified --followup --through-turn 5 --verify`。截止第 4 轮还没有这条证据。第 5 轮才出现 #8 的 4 行版本号。原表 #5 展示的另外 13 行仍未知。
+
+- JSON 把这些页放进对应的 `followups[].metadata_pages`。发出号按原调查编号。`--archive-map` 只附加归档位置，不替代完整归档内容审计。按页显示，不累加不同页或并列动作重复引用的行数。
+- 有实质后续信息的首批动作由 2/21 增到 5/21。新增 3 项来自四个后续页面。删去新增字段后，24 份逐轮验证 JSON 与第 838 阶段完全一致。未覆盖 16 项，不等于没采取补救。
+- [回归测试](../tests/test_drift_prefix_metadata_cli.py)覆盖提前显示、遗漏、重复、换序、计数类型、归档错位和公开样例。原首错定位、归档强校验和线上行为均未改变。

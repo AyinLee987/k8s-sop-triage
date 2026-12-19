@@ -58,6 +58,19 @@ def project(record, first):
         if "changes" in target:
             target["changes"].sort(key=lambda r: (r["turn"], r["issued"]))
 
+    for page in record.get("metadata_pages", ()):
+        target = sources.get((page["prior_turn"], page["prior_issued"]))
+        if target is None:
+            continue
+        require(
+            target["turn"]
+            < page["prior_visible_from"]
+            <= page["turn"]
+            < page["visible_from"]
+            <= record["turns"]
+        )
+        target.setdefault("metadata_pages", []).append(_position(record, page))
+
     for check in record.get("filter_checks", ()):
         target = sources.get((check["turn"], check["issued"]))
         if target is None:
