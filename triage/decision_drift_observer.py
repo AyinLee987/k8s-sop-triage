@@ -13,6 +13,13 @@ from triage import (
 )
 
 
+def _needs_verification(step):
+    # The two supported receipt-only findings always have a draft check
+    # (address_checks or port_checks). Any extra key takes the full path,
+    # including checks a future version might introduce. Gaps are not errors.
+    return bool(step["events"] or step["syntax"] or step.keys() != {"turn", "events", "syntax", "gaps"})
+
+
 class DriftObserver(decision_observer.DecisionObserver):
     """Use one instance per fresh investigation and read current and first after choose.
 
@@ -29,6 +36,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         self._first_with_time = []
         self._first_action = []
         self._first_verified = []
+        self._may_have_feedback = False
 
     @property
     def first_verified(self):
@@ -61,6 +69,10 @@ class DriftObserver(decision_observer.DecisionObserver):
         Only use with host-verified model headroom. None keeps the original input.
         No tool authorization, replacement or additional model call is implied.
         """
+        # This private flag can only suppress work. Never use the mutable
+        # public display to authorize a note, even for the same batch.
+        if not self._may_have_feedback:
+            return None
         note = self._completed(
             history, compacted, lambda rows: drift_prompt._prepare(rows, max_added_bytes, verified=True)
         )
@@ -77,6 +89,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         return note["messages"] if note else None
 
     def inspect_choices(self, response):
+        self._may_have_feedback = False
         self.current = None
         super().inspect_choices(response)
         if not self.active:
@@ -85,6 +98,7 @@ class DriftObserver(decision_observer.DecisionObserver):
             self._first_with_time = []
 
     def choose(self, history, message, *, compacted, tools):
+        self._may_have_feedback = False
         self.current = None
         expected = self._expected
         selected = super().choose(history, message, compacted=compacted, tools=tools)
@@ -112,6 +126,7 @@ class DriftObserver(decision_observer.DecisionObserver):
             if not self._first_action:
                 self._first_action = deepcopy(decision_drift.actions(step))
             self._first_verified = deepcopy(decision_drift._advance_verified(self._first_verified, step))
+            self._may_have_feedback = _needs_verification(step)
             self.current = step
         except Exception:  # noqa: BLE001 - never interrupt delivery or retain a partial finding
             self.active = False
