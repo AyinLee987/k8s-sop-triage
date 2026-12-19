@@ -313,7 +313,8 @@ def _check_totals(shape, data, category, expr):
     """Pinned Holmes counts only completed pages before an error, all pages on success."""
     from triage import endpoint_scope
 
-    total = data["total_items_processed"]
+    total = data.get("total_items_processed")
+    _require(type(total) is int and total >= 0)
     if not total:
         return
     if category in ("jq_index", "jq_iterate"):

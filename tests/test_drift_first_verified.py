@@ -92,6 +92,14 @@ def test_late_tie_is_added_to_the_original_batch_in_issue_order(tmp_path):
         assert not any(token in text for token in ("Cannot index", "edge-a", "service-name"))
 
 
+@pytest.mark.parametrize("index", [0, 1])
+def test_verified_stream_cannot_silently_drop_a_snapshot(index):
+    report, _, steps = _snapshots(_example()["messages"])
+    del steps[index][0]["seen_verified"]
+    with pytest.raises(ValueError):
+        replay.check(steps, report)
+
+
 def test_old_action_and_current_mistake_known_on_same_turn():
     h = _raw([query(IP, err=BAD_IP)], [_bad()])["messages"]
     report, (before, seen, last), _ = _snapshots(h)

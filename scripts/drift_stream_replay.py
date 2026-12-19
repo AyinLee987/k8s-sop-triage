@@ -173,9 +173,13 @@ def check(steps, expected):
             updates["time_only"] += 1
         elif expected["first_with_time"][0]["turn"] < expected["first_issue"][0]["turn"]:
             updates["time_earlier"] += 1
-    verified = decision_drift.verified_actions(expected)
+    # Older captures only include positions, without kinds or the verified
+    # display. Never infer a display there, or accept a hole in a new capture.
+    has_verified = any("seen_verified" in current for current, _ in steps)
+    verified = decision_drift.verified_actions(expected) if has_verified else []
     for turn, (current, first) in enumerate(steps, 1):
-        if "seen_verified" in current:
+        if has_verified:
+            require("seen_verified" in current)
             known = [v for v in verified if v["verified_from"] <= turn]
             earliest = [v for v in known if v["turn"] == known[0]["turn"]]
             require(holmes_io._same_json(current["seen_verified"], earliest))
@@ -282,6 +286,7 @@ def reproduce(source, *, compare_windows=False):
         require(before.issued == after.issued and before.receipts == after.receipts)
         expected = decision_drift.locate(history, compacted=False)
         require(expected and expected["last"] == "answer")
+        require(all("seen_verified" in step for step, _ in after.observer.steps))
         checked.update(check(after.observer.steps, expected))
         if compare_windows:
             checked.update(after.verified())
