@@ -71,11 +71,15 @@ def _first(row):
     return {"adds": row["added"], "lines": row["lines"]}
 
 
-def _case(row):
-    cache = [
+def expand_cache(row):
+    return [
         {"op": op, "action": act, "version": v, "quantity": q, "delta": d, "lines": int(q > 0)}
         for op, act, v, q, d in row["cache"]
     ]
+
+
+def _case(row):
+    cache = expand_cache(row)
     first, extra = row["added"]
     start, middle, final = row["pages"]
     require(start == first and row["lines"] == [0, 1, 1, int(middle > 0), int(final > 0)])

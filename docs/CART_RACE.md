@@ -1,5 +1,7 @@
 # 下单和加购重叠时，怎样核对少件和多件
 
+用 `python -B -m experiments.business.cart_submission --example` 直接比较两笔同样先看见空车、后来又有一行商品的订单。只需仓库内的脱敏摘录。第一笔多 2 件，第二笔相符。详见[第 5 步提交核对](DECISION_DRIFT.md#第-1009-阶段--旧规则准备按正常重新加购结案时怎样拦住多件)。
+
 在 [Online Boutique v0.10.3 购物车实现](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/cartservice/src/cartstore/RedisCartStore.cs#L26-L99) 中，加购先读取整车，再计算新数量并写回。结账服务先读取订单所需商品，扣款发货后才清空购物车。[顺序检查](CART_DELAY.md)能验证每个调用内的读写依赖，单独看调用结束顺序却容易漏掉并发覆盖。
 
 ## 两笔订单对照

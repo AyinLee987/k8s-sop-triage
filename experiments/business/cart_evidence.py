@@ -34,9 +34,8 @@ VIEWS = {
 }
 
 
-def _legacy(rpc):
+def _project(rpc, session, order):
     """Supply exactly the completion sequence and the session/trace associations of one isolated order."""
-    session, order = "a" * 24, "b" * 24
     calls = []
     for tick, event in enumerate(rpc, 1):
         req = order if 4 <= tick <= 7 else f"{tick + 30:024x}"
@@ -70,6 +69,11 @@ def _legacy(rpc):
         turn("key", calls[5]["id"], [{"id": "d" * 24, "session": session}]),
     ]
     task["tools"] = [h["request"]["op"] for h in history]
+    return v1, task, history
+
+
+def _legacy(rpc):
+    v1, task, history = _project(rpc, "a" * 24, "b" * 24)
     original = timeline_review.conclude(task, history)
     location = timeline_review.locate(task, [*history, {"request": original}])
     if location != {"step": 5, "issue": "check_submission"}:
@@ -141,7 +145,9 @@ def audit(batch):
             raise ValueError("duplicate condition")
         seen.add((case, initial))
         view = []
-        for name, value in zip(VIEWS, (row["rpc"], row["http"], row["pages"], row["paid_units"]), strict=True):
+        for name, value in zip(
+            VIEWS, (row["rpc"], row["http"], row["pages"], row["paid_units"]), strict=True
+        ):
             view.append(value)
             groups[name][json.dumps(view, sort_keys=True)].append(finding.effect)
         counts[finding.mechanism] += 1
