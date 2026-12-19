@@ -2730,3 +2730,32 @@ H3 明确指出提示称未核实同源，但 #4 和 #3 均登记为 E27，足�
 [原始输入核对](../triage/drift_prompt.py)现统一识别日志、定位、症状、购物车和改稿五类标记。[回归测试](../tests/test_drift_cart_prompt.py)使用真实生成的临时副本，批量模式以及逐阶段的回包、下一轮草稿、终稿均返回 `invalid`。同一进程前后两条原始输入的结果一致。173 项定向测试通过，三路固定回放各 475 次选择，原 37 次定位投递和第 16 轮两项附注不变。
 
 正文恰好提及这些保留标记也会拒收。未出现标记不能证明原始历史未经改写，尤其不能由此推断模型从未看过临时提示。
+
+## 第 906 阶段 · 自报走偏位置怎样和证据对照
+
+[观察器](../triage/decision_drift_observer.py)增加可选的独立自查核对。适用于整批工具已返回、尚未做出下一步选择的时点。默认不启动，不改主对话。代码不调用模型。宿主如有独立自查请求，可以按以下方式对接。
+
+~~~python
+from copy import deepcopy
+from triage.drift_self_review import question
+
+# 准备独立请求，不带可执行工具。模型只需公开位置和类别。
+review_messages = [*deepcopy(history), question()]
+
+# 由宿主在请求处绑定实际送模的消息快照，未捕获时 sent=None。
+finish = observer.begin_self_review(history, compacted=False, sent=sent)
+# 仅把同一请求的第一份公开完整答复传给这个回调，缺答时传 None。
+report = finish(public_json) if finish is not None else None
+~~~
+
+[合成例](../examples/drift-first.json)中先收到 #2 的回包。若自报 `{"issues":[{"position":1,"kind":"address_index"}]}`，能核实第 1 个请求读错地址，另有第 2 个请求的标签键拆分未报。`position` 从本批 1 开始，按原请求发出次序。输出 `issued` 从整场调查 1 开始。每个位置只报一次，同一请求同时写错选择器和标签键时，指出其中任一有证据的原因都算匹配。
+
+- [核对程序](../triage/drift_self_review.py)用原始完整前缀重新匹配调用号和回包。位置与已核实类别都对记作 `matched`，只对位置记作 `position_only`，未指出的已知问题进入 `missed`，本地无法核实的指认进入 `unverified`。最后一类仍有可能是真问题。
+- 显式空数组能和漏报逐项对照。缺答为 `absent`，格式错误为 `invalid`。每个回调只接收一次，缺答和格式错误也消耗这次机会。未通过历史或输入检查时不给回调。
+- 实际消息与原始前缀加固定提问一致时记为 `question_only`，本批回包带有保留标记的后缀时单列为 `annotated`，缺失输入时为 `unknown`。不验证后缀来源。宿主须确保同一作者、一次请求和对应的首次答复。无法从消息推断模型此前看过什么或供应商最终如何渲染。三种都属于受邀复核，不能据此声称主动认错。
+
+**[离线对照](../tests/drift_self_replay.py)只验证核对方法。** 在持有学习集的本机运行 `python -B -I -S tests/drift_self_replay.py`。24 份调查 451 批中有 231 批回包乱序。37 批涉及 40 个已核实的工具问题，8 个需要回包证据。空答漏掉 40 个，按全程已有核对结果模拟作答匹配 40 个，全部改报其他类型后只匹配位置 40 个。没有用人工模拟的自报结果估算模型能力。
+
+将正确原因移到对应的回包序号，19 批中 **21 个问题改变位置，仍有 23/40 个位置与类别一致**。17 个移到无据位置，另有 4 个位置移到了同类问题上。只看位置和原因无法区分这 4 次互换。下一步要核对引用的回包。[用例](../tests/test_drift_self_review.py)还覆盖了旧批次、顺序、改写副本、重复键、并列和一处多个原因。
+
+设计参考 [AgentRx 的逐步约束核对](https://arxiv.org/abs/2602.02475)、[TraceElephant 的完整输入对照](https://aclanthology.org/2026.acl-long.912/)、[OpenAI 的调用结果关联](https://developers.openai.com/api/docs/guides/function-calling)和 [Holmes 的并发调用边界](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1533-L1579)。这里只核实局部问题。没有证明哪一步导致最终误诊或已经改对。
