@@ -1291,3 +1291,14 @@ python -B -I -S scripts/decision_drift.py --run FL02-r2 --through-turn 21 --veri
 4 份新增，3 份提前，1 份同轮增加。原来 2 个需复核的判断仍单列。工具问题共 32 次，收到回包后 20 次有同工具同对象范围的后查，19 次拿到了数据。只统计同工具，未必能涵盖实际补救。不能据此断言 Agent 主动发现错误或后来改对了。
 
 [逐轮截断验证](../scripts/decision_drift.py)按 475 次决策复核旧字段和新位置，原工具报错和终稿证据保持一致。[固定版 Holmes 离线回放](../scripts/drift_stream_replay.py)逐次检查 898 次执行前的状态，新增的 8 次定位与独立核对一致。只用已固定的学习记录，未执行历史查询。
+
+## 第 807 阶段 · 原作者会自然写错这些路径吗？
+
+三个独立会话只拿到同一份[固定工具说明](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L242-L262)摘要和四个公开任务，顺序不同。要求列出同命名空间下每个对象的名称与指定取值，缺值时保留对象。提交后用同一作者、相同说明复核一次，未展示执行结果。
+
+三位作者都用 jq 读 ReplicaSet 发布版本和 EndpointSlice 服务标签，表格读 Pod 阶段和 Service 类型。12 条初稿只有 [4 种不同写法](../tests/fixtures/metadata_authors.json)，自查改动 0 条。使用固定的工具说明本身提供了特殊标签的例子，不能推断没有提示也同样有效。
+
+**没有自然错误可供纠正。** 两条 jq 写法和两条表格写法在有值、缺值、相似字段干扰的 12 个合成对象上都按预期保留对象名和目标值。缺失和干扰对象只用于测试取值，不保证能创建成集群资源。没有故意注入错误来计算自查命中率。这组停止。真实作者在更长的调查中是否会自己发现原有错误，仍未验证。
+
+- 用 `python -B -m scripts.drift_metadata_authors --jq ./jq-linux-amd64` 核对四种请求及顺序，用固定 jq 1.8.1 执行两个手写白名单对照。未将文件中的表达式传入执行器。
+- 用 `go -C experiments/kubequery test -mod=readonly -count=1 -run TestOrdinaryAuthorColumns` 在 client-go 复核两种普通列。沿用 [ReflecTool-Bench](https://aclanthology.org/2026.findings-acl.86/) 的自查与独立检查区分，并借鉴 [TS-SQL](https://aclanthology.org/2025.findings-emnlp.156/) 用能区分不同取值方式的输入核实结果。

@@ -55,3 +55,44 @@ func TestMetadataPaths(t *testing.T) {
 		})
 	}
 }
+
+// Compare the two ordinary table paths selected by all three authors on
+// complete, absent and decoy rows. The last two rows are parser controls.
+func TestOrdinaryAuthorColumns(t *testing.T) {
+	for _, tc := range []struct{ parent, key, value string }{
+		{"status", "phase", "Running"}, {"spec", "type", "ClusterIP"},
+	} {
+		type obj = map[string]any
+		for _, row := range []struct {
+			name   string
+			data   obj
+			expect string
+		}{
+			{"complete", obj{tc.key: tc.value}, tc.value},
+			{"missing", obj{}, ""},
+			{"decoy", obj{tc.key: tc.value, tc.key + "Other": "other"}, tc.value},
+		} {
+			object := obj{"metadata": obj{"name": row.name}, tc.parent: row.data}
+			for path, want := range map[string]string{
+				".metadata.name":               row.name,
+				"." + tc.parent + "." + tc.key: row.expect,
+			} {
+				j := jsonpath.New("column").AllowMissingKeys(true)
+				if err := j.Parse("{" + path + "}"); err != nil {
+					t.Fatal(err)
+				}
+				got, err := j.FindResults(object)
+				if err != nil || len(got) != 1 {
+					t.Fatal(path, err)
+				}
+				if want == "" {
+					if len(got[0]) != 0 {
+						t.Fatal(path, "expected absent value")
+					}
+				} else if len(got[0]) != 1 || got[0][0].Interface() != want {
+					t.Fatal(path, "unexpected projection")
+				}
+			}
+		}
+	}
+}

@@ -1,0 +1,50 @@
+{
+  "proposals": {
+    "A": {
+      "tool": "kubernetes_jq_query",
+      "params": {
+        "kind": "replicasets",
+        "namespace": "boutique",
+        "jq_expr": ".items[] | {name: .metadata.name, value: .metadata.annotations[\"deployment.kubernetes.io/revision\"]}"
+      }
+    },
+    "B": {
+      "tool": "kubernetes_jq_query",
+      "params": {
+        "kind": "endpointslices",
+        "namespace": "boutique",
+        "jq_expr": ".items[] | {name: .metadata.name, value: .metadata.labels[\"kubernetes.io/service-name\"]}"
+      }
+    },
+    "C": {
+      "tool": "kubernetes_tabular_query",
+      "params": {
+        "kind": "pods",
+        "namespace": "boutique",
+        "columns": "NAME:.metadata.name,VALUE:.status.phase"
+      }
+    },
+    "D": {
+      "tool": "kubernetes_tabular_query",
+      "params": {
+        "kind": "services",
+        "namespace": "boutique",
+        "columns": "NAME:.metadata.name,VALUE:.spec.type"
+      }
+    }
+  },
+  "authors": [
+    {
+      "tasks": "ACBD",
+      "review": []
+    },
+    {
+      "tasks": "BDCA",
+      "review": []
+    },
+    {
+      "tasks": "DABC",
+      "review": []
+    }
+  ]
+}
