@@ -68,7 +68,9 @@ def test_a_sufficient_page_is_independent_of_a_parallel_duplicate():
         }
         h[1:3] = reversed(h[1:3])
     assert not _see(_history(_page(a), _page(b)))
-    assert not _see(_history(_page(a, b), _page(a, b)))
+    repeated = _see(_history(_page(a, b), _page(a, b)))
+    assert repeated["page"]["issued"] == 1 and repeated["overlaps"][0]["same_rows"] == 2
+    assert not _see(_history(_page(a, b), _page(a, _row(3))))
     assert not _see(_history(_page(a, b), _page(a, pod="frontend-other")))
     assert _see(_history(_page(a, b)))["overlaps"] == []
 

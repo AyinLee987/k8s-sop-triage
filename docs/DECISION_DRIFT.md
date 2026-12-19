@@ -1768,3 +1768,19 @@ python -B -I -S scripts/decision_drift.py --learn --evidence-history --trace-evi
 [回看程序](../scripts/drift_evidence_history.py)对照固定字段位置、类型与引用，忽略将终稿临时放到不同轮次引起的轮号差异。JSON 的 `evidence_history` 保留每次变化时的整批、逐页、对照结果。未交卷时为空。若没有足够的独立页，对照为 `null`。[正反例](../tests/test_drift_evidence_history.py)包括两张各自都超过报告计数但内容不同的日志页。分两轮收到时第二页使提示消失，同批收到时从未出现过该提示。提示消失只能说明检查器不再给出这项提示。
 
 参考 [AgentRx 的检查与判断分层](https://github.com/microsoft/AgentRx#step-by-step-usage)、[AgentDebugX 的轨迹检查边界](https://github.com/AgentDebugX/AgentDebugX/blob/main/docs/ARCHITECTURE.md)、[TRIAGE 对归因与修复优先级的区分](https://aclanthology.org/2026.aacl-short.27/)和[固定状态重放的研究](https://arxiv.org/pdf/2611.05650#page=2)。这里实际重算了复核程序，没有重跑原模型。
+
+## 第 840 阶段 · 再查一次完全相同的日志，原来的提示还在吗？
+
+修正一处只在合成对照中复现的问题。报告写日志采集告警 1 次，一页显示 2 个不同批次时，旧版提醒核对统计口径。再收到完全相同的一页，旧版因存在两个可选来源撤掉了提醒。
+
+| [合成对照](../tests/test_drift_shipper_repeats.py) | 修改前 | 修改后 |
+| --- | ---: | ---: |
+| 重复查询后保留单页提示 | 0/10 | 10/10 |
+| 请求或数据不同，继续不作唯一选择 | 8/8 | 8/8 |
+| 只查一次，正常提醒 | 2/2 | 2/2 |
+
+这些是参数化测试组合，包含相同输入的顺逆序复验。另有两项测试分别遮住两张或三张相同页中的主来源，均能找到接替页。固定的 24 份记录中没有发生这项变化。修改前后全量定位、复核时间线、遮挡结果与报告文本逐项相同。
+
+[计数逻辑](../triage/decision_shipper.py)仍要求单独一页就能超过报告中的次数。多张满足条件的页必须来自相同请求参数、全部展示行及顺序相同、筛选和展示计数相同，才选择最早可见的页，同轮取发出号最小者。另一页只记录重复的告警行数。执行时刻可以不同，正常写入行的差异也会阻止合并。不同 Pod、多组不同结果以及统计时段不清的限定语仍按原规则处理。未改写报告。
+
+[Kubernetes 可以复用 Pod 名称](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-lifetime)，这里没有可按 [OpenTelemetry 记录 ID](https://opentelemetry.io/docs/specs/semconv/registry/attributes/log/) 核对的事件身份。仅比较本次能看到的内容，不推断查询间没有重启，也不能跨页把两次数成四次。

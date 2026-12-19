@@ -49,9 +49,21 @@ def test_a_duplicate_footnote_is_not_the_primary_check():
     ]
 
 
-def test_removing_a_conflict_can_reveal_a_new_check():
+def test_repeated_display_can_take_over_without_combining_two_pages():
     repeated = shipper_page(batch(1), batch(2))
     h = _history(repeated, repeated, batch=2)
+    (row,) = _compare([*h, _answer()], [1])
+    assert row["without"] == "new_source" and row["only"] == "other_overlap"
+    assert row["first_support"] == {
+        "original": {"turn": 2, "pages": [1]},
+        "without": {"turn": 2, "pages": [2]},
+    }
+    (both,) = _compare([*h, _answer()], [1, 2])
+    assert both["without"] == "absent" and both["only"] == "same"
+
+
+def test_removing_a_conflict_can_reveal_a_new_check():
+    h = _history(shipper_page(batch(1), batch(2)), shipper_page(batch(1), batch(3)), batch=2)
     (row,) = _compare([*h, _answer()], [1])
     assert row["without"] == row["only"] == "added"
     assert row["first_support"]["original"] is None

@@ -97,7 +97,9 @@ def _page(request, reply, args):
     state, text = turn_replay.visible_body(args, reply, _TOOL)
     if state != "verified":
         return None
-    counts = log_funnel.visible_totals(args, text)
+    # _evidence has validated the request scope. Retain intermediate counts
+    # for comparing displays even when the returned rows match.
+    counts = log_funnel._formatted_totals(args, text, stages=True)
     if not counts or not counts["multiple_containers"]:
         return None
     body, footer = log_preview.split_output(text.replace("\r\n", "\n").lstrip("\n"))
@@ -128,7 +130,7 @@ def _page(request, reply, args):
         previous = (batch, stamp)
         if busy:
             batches[n] = raw
-    return counts, batches
+    return counts, batches, body
 
 
 def _evidence(history, service):
@@ -139,13 +141,14 @@ def _evidence(history, service):
         args = query_review._object(fn["arguments"])
         if log_stages._scope(args) != service or not (observed := _page(req, reply, args)):
             continue
-        counts, batches = observed
+        counts, batches, body = observed
         if batches:
             source = tuple(args[k] for k in ("namespace", "pod_name", "start_time", "end_time"))
             yield (
                 source,
                 {**pos, "shown": counts["shown"], "available": counts["available"], "lines": list(batches)},
                 set(batches.values()),
+                (args, counts, body),
             )
 
 
@@ -160,12 +163,18 @@ def review(history, message):
     index, (service, stated) = claims[0]
     pages = list(_evidence(history, service))
     exceeds = [page for page in pages if len(page[1]["lines"]) > stated]
-    if len(exceeds) != 1 or len({p[0][1] for p in pages}) != 1:
+    if not exceeds or len({p[0][1] for p in pages}) != 1:
         return None
-    source, ref, lines = exceeds[0]
+    # A repeated display cannot make an independently sufficient page
+    # disappear. Never combine pages, infer event identity, or choose among
+    # different qualifying queries, row sequences or filtering counts.
+    source, ref, lines, display = min(exceeds, key=lambda p: (p[1]["visible_from"], p[1]["issued"]))
+    if any(p[3] != display for p in exceeds):
+        return None
     overlaps = [
         {k: other[k] for k in ("issued", "turn", "visible_from")} | {"same_rows": len(lines & rows)}
-        for key, other, rows in pages
+        for key, other, rows, _ in pages
         if key == source and other is not ref and lines & rows
     ]
+    overlaps.sort(key=lambda p: (p["visible_from"], p["issued"]))
     return {"field": f"not_causes.{index}.why", "stated": stated, "page": ref, "overlaps": overlaps}

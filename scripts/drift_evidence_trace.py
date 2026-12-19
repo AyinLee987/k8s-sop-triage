@@ -83,7 +83,8 @@ def trace(messages, report):
             hidden = frozenset({page["issued"]})
             remaining = masked(hidden)[key][1]
             require(set(remaining) <= numbers - hidden)
-            added = sorted(set(remaining) - cited)
+            # A previously overlapping page can now be the primary source.
+            added = sorted(set(remaining) - set(sources))
             page["remaining_sources"] = remaining
             if added:
                 page["replacement"] = [positions[n] for n in added]
