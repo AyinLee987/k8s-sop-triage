@@ -3553,3 +3553,11 @@ print(decision_log_citations.review(h, draft))
 
 - 在仓库根目录运行 `python -B -I -S scripts/alert_rejection_replay.py`。需要已有的固定学习材料。仅打印统计，不保存模型正文或产生告警。回放没有把 CLI 的工具清单、用量、外层状态或会话伪装成真实聊天响应，不能据此推算线上失败率。
 - [回放](../scripts/alert_rejection_replay.py)在修改前以 `00e514bf` 固定原返回值和原错误文本。移除新增标志后，按原顺序对每份结果序列化，SHA-256 前 12 位仍为 `292ca5790762`。两版均为 20 份通过、4 份拒绝。另有[对照测试](../tests/test_alert_rejection_replay.py)保持分类总数不变、只改一份回答内容，摘要验证会失败。57 项定向测试通过。
+
+## 第 952 阶段 · 回查终稿时该打开第几次调用
+
+**FL05-r3 的两条支付记录是归档 #7，也是助手发出的 #8。** [时间索引](CLOCK_EVIDENCE.md)过去仅给前者。按助手顺序打开第七次调用会看错证据。现在每个候选行都标出两个编号和首次可见轮次。归档号按工具清单计，发出号按助手请求出现的顺序计，都从 1 开始，都包含非日志工具。用唯一调用 ID 配对，既不依赖回包先后，也不靠重复的实参猜测。
+
+- 24 份固定学习调查中 14 份有可查的 51 处时间引用。13 份的 30 处至少一个展示位置的两种编号不同，含原优先核对 5 处中的 2 处。单容器同精度 86 个展示位置中 27 个不同，另查前后 3 毫秒的 138 个位置中 77 个不同。多容器 1 个和整秒偏差 3 个相同。这里分母按引用下展示的位置计，允许同一行在不同引用下出现。编号差异不能证明使用者查错过。
+- 该例发货是归档和发出 #25 第 9、10 行，支付是归档 #7、发出 #8 第 38、39 行。四行按常见命名检查订单、请求、链路、交易四类键，行顶层及指定的 HTTP、属性、资源和标签对象均未见，未比较任何标识值。未覆盖自定义键、内嵌文本或未取回的链路。参考商城 v0.10.3 的[支付](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/paymentservice/charge.js#L75-L78)在记录处理后生成交易号，[收银](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go#L233-L239)成功后才请求[发货](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/shippingservice/main.go#L124-L135)。版本和时序本身均不能认证这四行来自同一单。
+- [实现](../triage/clock_evidence.py)保留原始去重、候选顺序和截取，补充选中位置的 `issued`。与 `7a35dad5` 对照，去掉新字段后，按原输入顺序、键排序序列化的索引摘要前 12 位仍为 `e2922e2db3f3`。每个编号另用请求清单独立核对。[测试](../tests/test_clock_evidence.py)覆盖同轮重复、异序和跨轮重现，相关 85 项通过。首错仍为 18/24。

@@ -101,7 +101,9 @@ def test_explicit_date_cannot_wrap_to_the_same_clock_on_another_day():
 
 def test_decimal_epoch_seconds_preserve_adjacent_nanoseconds():
     rows = [_list(f"{EPOCH_MS // 1000}.32000000{i}", A) for i in range(3)]
-    extra = page(*rows, pod_name="recommendationservice-private-pod", start_time=stamp(0), end_time=stamp(500))
+    extra = page(
+        *rows, pod_name="recommendationservice-private-pod", start_time=stamp(0), end_time=stamp(500)
+    )
     (entry,) = inspect(example(home="03:04:05.320000001", order="", extra=[extra]))["citations"]
     assert entry["precision_ns"] == 1
     assert matches(entry) == [("recommendationservice", 4, 2, 2, 0)]
@@ -121,6 +123,30 @@ def test_repeated_lines_use_maximum_multiplicity_and_earliest_visible_occurrence
         (ORDER, 3, 3, 3, 0),
         (ORDER, 4, 1, 2, 0),
     ]
+
+
+def test_report_binds_both_orders_before_showing_the_same_witness():
+    row = logs()[ORDER][1]
+    a, b = visible(ORDER, [row]), visible(ORDER, [row, row])
+    raw = record([a, b], [a])
+    raw["tool_calls"].reverse()
+    raw["result"] = raw["messages"][-1]["content"] = example(home="ShipOrder 03:04:05.317", order="")[
+        "result"
+    ]
+    original = copy.deepcopy(raw)
+    note = inspect(raw)
+    assert raw == original
+    assert [(p["call"], p["issued"]) for p in note["pages"]] == [(1, 3), (2, 2), (3, 1)]
+    # Archive #2 still wins the tie and points to the correct request.
+    assert [(p["call"], p["issued"], p["line"]) for p in note["citations"][0]["matches"]] == [
+        (2, 2, 1),
+        (2, 2, 2),
+    ]
+    raw["tool_calls"] = [raw["tool_calls"][1], raw["tool_calls"][2], raw["tool_calls"][0]]
+    note = inspect(raw)
+    assert "归档 #1（发出 #2） 第2行" in clock_evidence.markdown(note)
+    assert "归档 #1（发出 #2） 第2行" in clock_evidence.batch({"case": ("ticket", note)})
+    assert "internal-call" not in json.dumps(note)
 
 
 def test_only_visible_validated_pages_supply_candidates():
@@ -205,7 +231,7 @@ def test_window_edge_excludes_only_those_lines_not_supported_by_the_query():
     assert not first["matches"]
     assert matches(second) == [(ORDER, 4, 2, 2, 0)]
     assert note["pages"][-1]["outside"] == 1
-    assert "#4 跳过 1 行" in clock_evidence.markdown(note)
+    assert "归档 #4（发出 #4） 跳过 1 行" in clock_evidence.markdown(note)
 
 
 def test_bad_clock_or_conflicting_pod_does_not_contribute():

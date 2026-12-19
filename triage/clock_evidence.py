@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from triage.boutique import SERVICES
 from triage.frontend_events import app_source
-from triage.holmes_io import parse_object
+from triage.holmes_io import evidence_history, parse_object
 from triage.log_pages import (
     mixed_server_lines,
     reviewed_events,
@@ -172,6 +172,20 @@ def _pages(raw, events, params):
         yield e, rows, footer, counts, True
 
 
+def _issued(raw):
+    """After reviewed_events has established a bijection, number ALL requests in assistant order."""
+    requests = (
+        req
+        for msg in evidence_history(raw) or ()
+        if isinstance(msg, dict)
+        and msg.get("role") == "assistant"
+        and isinstance(msg.get("tool_calls"), list)
+        for req in msg["tool_calls"]
+    )
+    order = {req["id"]: i for i, req in enumerate(requests, 1)}
+    return {i: order[entry["tool_call_id"]] for i, entry in enumerate(raw["tool_calls"], 1)}
+
+
 def _index(raw, events, params, *, canonical=False):
     pages, single, mixed = [], {}, {}
     total = 0
@@ -291,6 +305,14 @@ def inspect(raw, trace):
     pages, rows, mixed = table
     if (len(rows) + len(mixed)) * len(quotes) > 2_000_000:
         return None
+    # Preserve legacy archive ordering and deduplication. Annotate the
+    # actual chosen witness, never the first request with the same arguments.
+    issued = _issued(raw)
+    for page in pages:
+        page["issued"] = issued[page["call"]]
+    for pool in (rows, mixed):
+        for _, ref in pool:
+            ref["issued"] = issued[ref["call"]]
     return {
         "report_turn": trace["turns"],
         "pages": pages,
@@ -334,9 +356,14 @@ def _milliseconds(ns):
     return f"{ns / _MS:+.6f}".rstrip("0").rstrip(".") if ns else "0"
 
 
+def _address(ref):
+    sent = f"（发出 #{ref['issued']}）" if "issued" in ref else ""
+    return f"归档 #{ref['call']}{sent}"
+
+
 def _describe(rows, count):
     text = [
-        f"#{r['call']} 第{r['line']}行（第{r['visible_from']}轮）{r['service']} "
+        f"{_address(r)} 第{r['line']}行（第{r['visible_from']}轮）{r['service']} "
         f"{_LABEL[r['kind']]} {_milliseconds(r['delta_ns'])}"
         for r in rows
     ]
@@ -382,6 +409,7 @@ def markdown(note):
         (
             f"第 {note['report_turn']} 轮报告有 {len(quotes)} 处完整时刻。单容器页有 {len(quotes) - many - missing} 处对应一行，"
             f"{many} 处对应多行，{missing} 处没找到。用正文行号定位，时间差为日志减报告，单位毫秒。"
+            "归档号按保存的工具清单计，发出号按助手请求顺序计，均从 1 开始。"
         ),
         "",
         (
@@ -405,7 +433,7 @@ def markdown(note):
     )
     for r in quotes:
         lines.append(f"| {_where(r)} | {r['precision_ns'] / _MS:g} | {_describe(r['matches'], r['count'])} |")
-    partial = [f"#{p['call']} 跳过 {p['outside']} 行" for p in note["pages"] if p["outside"]]
+    partial = [f"{_address(p)} 跳过 {p['outside']} 行" for p in note["pages"] if p["outside"]]
     if partial:
         lines.extend(["", "部分应用时刻落在可核对的查询范围之外。" + "，".join(partial) + "。"])
     return "\n".join([*lines, ""])
