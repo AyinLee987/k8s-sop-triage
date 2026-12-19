@@ -11,10 +11,12 @@ from triage import (
     decision_status,
     dispatch_review,
     holmes_io,
+    incident_scope,
 )
 
 _MARK = "【本次日志核对】"
 _VERIFIED = "【本地动作核对】"
+_SCOPE = "【单笔失败与慢请求】"
 _REPLY_FIELDS = {"role", "name", "tool_call_id", "content", "token_count", "status", "error", "return_code"}
 
 
@@ -118,7 +120,7 @@ def _suffixes(history, issued, mark, notes):
 def _clean(history):
     return holmes_io._same_json(history, history) and all(
         ("token_count" not in m or holmes_io.valid_counter(m["token_count"]))
-        and all(mark not in str(m.get("content", "")) for mark in (_MARK, _VERIFIED))
+        and all(mark not in str(m.get("content", "")) for mark in (_MARK, _VERIFIED, _SCOPE))
         for m in history
     )
 
@@ -163,7 +165,44 @@ def verified_batch(history, *, compacted):
     }
 
 
-def _prepare(history, max_added_bytes, *, verified=False, endpoint_first=(), log_first=()):
+def _scope_text(note):
+    src = note["source"]
+    count = note["measurement"]["slow_checkout_not_failed_min"]
+    return (
+        f"前端日志 #{src['issued']} 第 {src['error_line']}、{src['completion_lines'][0]} 行显示"
+        f"同一笔下单被拒卡并返回 500。摘要中至少 {count} 笔慢下单未计为失败。"
+        "日志与摘要未逐笔对齐。请分别解释失败和变慢，支付链路对耗时的影响仍待核实。"
+    )
+
+
+def _scope_edit(history, turn, issued):
+    for msg in reversed(history):
+        if msg["role"] != "tool":
+            return {}
+        if msg.get("name") == "fetch_pod_logs":
+            break
+    note = incident_scope.review(history, verify_rows=True)
+    if not note or note["source"]["visible_from"] != turn + 1:
+        return {}
+    stats = note["measurement"]
+    if not stats["slow_checkout_not_failed_min"] or not stats["slow_without_http_5xx_min"]:
+        return {}
+    # A newly visible start time can invalidate an older pair while leaving
+    # a different pair intact. Check prior boundaries only on a new candidate.
+    for i, msg in enumerate(history):
+        if (
+            i
+            and msg["role"] == "assistant"
+            and history[i - 1]["role"] == "tool"
+            and incident_scope.review(history[:i], verify_rows=True)
+        ):
+            return {}
+    return _suffixes(history, issued, _SCOPE, {note["source"]["issued"]: _scope_text(note)})
+
+
+def _prepare(
+    history, max_added_bytes, *, verified=False, endpoint_first=(), log_first=(), symptom_scope=False
+):
     """Only for a fresh observer's verified _completed callback. None keeps the ordinary path."""
     if type(max_added_bytes) is not int or max_added_bytes <= 0:
         return None
@@ -197,6 +236,15 @@ def _prepare(history, max_added_bytes, *, verified=False, endpoint_first=(), log
         combined = {**edits, **extra}
         if sum(len(t.encode("utf8")) for t in combined.values()) <= max_added_bytes:
             edits = combined
+    if symptom_scope is True and verified and _plain_replies(history):
+        scope = _scope_edit(history, turn, issued)
+        if scope:
+            # A single log reply can also carry the earlier time-error follow-up.
+            combined = dict(edits)
+            for index, suffix in scope.items():
+                combined[index] = combined.get(index, "") + suffix
+            if sum(len(t.encode("utf8")) for t in combined.values()) <= max_added_bytes:
+                edits = combined
     if not edits or sum(len(t.encode("utf8")) for t in edits.values()) > max_added_bytes:
         return None
     copy = deepcopy(history)

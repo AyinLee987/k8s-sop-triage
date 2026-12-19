@@ -47,9 +47,10 @@ def _changed(before, after):
     )
 
 
-def _rule(params):
+def _rule(params, *, quoted=False):
     if any(
-        text and not log_retry_bounds._literals(text) for text in (params["filter"], params["exclude_filter"])
+        text and not log_retry_bounds._literals(text, quoted=quoted)
+        for text in (params["filter"], params["exclude_filter"])
     ):
         return None
     include, exclude = (decision_recovery._literal(params[k]) for k in ("filter", "exclude_filter"))
@@ -62,9 +63,9 @@ def _rule(params):
     return keeps
 
 
-def displayed(params, body, totals):
+def displayed(params, body, totals, *, quoted=False):
     """Check the new page against its own filters BEFORE considering any earlier ones."""
-    rule = _rule(params)
+    rule = _rule(params, quoted=quoted)
     if rule is None:
         return None
     text, footer = log_preview.split_output(body.replace("\r\n", "\n").lstrip("\n"))

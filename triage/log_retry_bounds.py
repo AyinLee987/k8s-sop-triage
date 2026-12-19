@@ -14,11 +14,13 @@ from triage import log_stages
 from triage.log_time import NS, timestamp_ns
 
 _WORD = re.compile(r"[a-zA-Z0-9 _:/=-]{1,64}")
+_QUOTED_WORD = re.compile(r'[a-zA-Z0-9 _:/="-]{1,64}')
 
 
-def _literals(pattern):
+def _literals(pattern, *, quoted=False):
     parts = pattern.split("|")
-    if len(parts) <= 16 and all(_WORD.fullmatch(s) for s in parts):
+    word = _QUOTED_WORD if quoted else _WORD
+    if len(parts) <= 16 and all(word.fullmatch(s) for s in parts):
         return tuple(s.lower() for s in parts)
     return None
 

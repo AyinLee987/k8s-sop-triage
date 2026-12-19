@@ -77,10 +77,11 @@ def _compile(
     verified_prompt=False,
     endpoint_followup=False,
     log_followup=False,
+    symptom_scope=False,
 ):
     """Keep the full method including choice folding, terminal handling and approval staging."""
     text = overlay.checked(source, enabled=enabled, shadow=shadow)
-    for followup in (endpoint_followup,log_followup):
+    for followup in (endpoint_followup, log_followup, symptom_scope):
         _require(type(followup) is bool and (not followup or verified_prompt is True))
     if log_prompt or verified_prompt:
         _require(not (log_prompt and verified_prompt))
@@ -88,6 +89,8 @@ def _compile(
         option = ", endpoint_followup=True" if endpoint_followup else ""
         if log_followup:
             option += ", log_followup=True"
+        if symptom_scope:
+            option += ", symptom_scope=True"
         # Lab only. Keep the provider's user-tag handling after the temporary edit.
         origin = "messages=parse_messages_tags(messages),"
         _require(enabled and shadow and text.count(origin) == 1)

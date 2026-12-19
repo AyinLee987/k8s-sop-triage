@@ -18,6 +18,7 @@ from triage import (
     drift_prompt,
     endpoint_progress,
     holmes_io,
+    incident_scope,
     log_precision,
 )
 from triage.redecision import require
@@ -111,17 +112,47 @@ def _include_logs(plan, history, report):
         pages.append(p)
 
 
+def _include_scope(plan, history):
+    """Find the first positive prefix independently of the delivery guard."""
+    turns = [i for i, m in enumerate(history) if m["role"] == "assistant"]
+    for t, index in enumerate(turns[1:], 2):
+        rows = history[:index]
+        example = incident_scope.review(rows, verify_rows=True)
+        if not example:
+            continue
+        stats = example["measurement"]
+        if not stats["slow_checkout_not_failed_min"] or not stats["slow_without_http_5xx_min"]:
+            return
+        src = example["source"]
+        require(example["through_turn"] == t - 1 and src["visible_from"] == t)
+        n = src["issued"]
+        batch = plan.setdefault(t, {})
+        batch[n] = ("symptom_scope", (batch.get(n), example))
+        return
+
+
 def _verify_input(original, actual, numbers, expected):
     require(len(original) == len(actual))
     notes = []
+    seen = set()
     for old, new in zip(original, actual, strict=True):
         if holmes_io._same_json(old, new):
             continue
         require(old["role"] == "tool" and type(old.get("content")) is str)
         n = numbers[old["tool_call_id"]]
-        require(n in expected)
+        require(n in expected and n not in seen)
+        seen.add(n)
         kind, page = expected[n]
-        if kind in ("filter", "status"):
+        scope = None
+        if kind == "symptom_scope":
+            require(old["name"] == "fetch_pod_logs")
+            previous, scope = page
+            require(scope["source"]["issued"] == n)
+            kind, page = previous or (None, None)
+        if kind is None:
+            require(scope)
+            suffix = ""
+        elif kind in ("filter", "status"):
             require(old["name"] == "fetch_pod_logs")
             text = drift_prompt._origin(page) if kind == "filter" else drift_prompt._status(page)
             suffix = "\n\n" + drift_prompt._MARK + text
@@ -133,18 +164,31 @@ def _verify_input(original, actual, numbers, expected):
         else:
             require(page["kind"] == kind and page["issued"] == n)
             suffix = "\n\n" + drift_prompt._VERIFIED + drift_prompt._verified_text(page)
+        if suffix:
+            notes.append({"issued": n, "kind": kind, "added_bytes": len(suffix.encode("utf8"))})
+        if scope:
+            text = "\n\n" + drift_prompt._SCOPE + drift_prompt._scope_text(scope)
+            notes.append({"issued": n, "kind": "symptom_scope", "added_bytes": len(text.encode("utf8"))})
+            suffix += text
         target = {k: v for k, v in old.items() if k != "token_count"}
         target["content"] += suffix
         require(holmes_io._same_json(target, new))
-        notes.append({"issued": n, "kind": kind, "added_bytes": len(suffix.encode("utf8"))})
-    require(sorted(r["issued"] for r in notes) == sorted(expected))
+    require(seen == set(expected))
     require(sum(r["added_bytes"] for r in notes) <= 1024)
     return sorted(notes, key=lambda r: r["issued"])
 
 
 class _Replay(replay._Replay):
     def __init__(
-        self, history, archive, expected, *, verified=False, endpoint_followup=False, log_followup=False
+        self,
+        history,
+        archive,
+        expected,
+        *,
+        verified=False,
+        endpoint_followup=False,
+        log_followup=False,
+        symptom_scope=False,
     ):
         super().__init__(history, archive)
         self.plan = _plan(expected, verified=verified)
@@ -154,6 +198,9 @@ class _Replay(replay._Replay):
         if log_followup:
             require(verified)
             _include_logs(self.plan, history, expected)
+        if symptom_scope:
+            require(verified)
+            _include_scope(self.plan, history)
         self.numbers = {key: i for i, key in enumerate(self.requests, 1)}
         self.edits = []
 
@@ -167,7 +214,7 @@ class _Replay(replay._Replay):
         return super()._complete(messages=expected, stream=stream, **kwargs)
 
 
-def reproduce(source, *, verified=False, endpoint_followup=False, log_followup=False):
+def reproduce(source, *, verified=False, endpoint_followup=False, log_followup=False, symptom_scope=False):
     require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
     require(all(version(k) == v for k, v in stream.loop._VERSIONS.items()))
     plain = stream.loop._compile(source, False)
@@ -179,6 +226,7 @@ def reproduce(source, *, verified=False, endpoint_followup=False, log_followup=F
         verified_prompt=verified,
         endpoint_followup=endpoint_followup,
         log_followup=log_followup,
+        symptom_scope=symptom_scope,
     )
     same, checks = Counter(), Counter()
     edits = []
@@ -187,7 +235,13 @@ def reproduce(source, *, verified=False, endpoint_followup=False, log_followup=F
         require(expected and expected["last"] == "answer")
         before = stream._Replay(h, a)
         after = _Replay(
-            h, a, expected, verified=verified, endpoint_followup=endpoint_followup, log_followup=log_followup
+            h,
+            a,
+            expected,
+            verified=verified,
+            endpoint_followup=endpoint_followup,
+            log_followup=log_followup,
+            symptom_scope=symptom_scope,
         )
         counts = before.drive(plain)
         require(before.observer is None and after.drive(trial) == counts)
@@ -209,6 +263,7 @@ def reproduce(source, *, verified=False, endpoint_followup=False, log_followup=F
         "temporary_inputs": edits,
         **({"mode": "verified_with_endpoints" if endpoint_followup else "verified"} if verified else {}),
         **({"log_followup": True} if log_followup else {}),
+        **({"symptom_scope": True} if symptom_scope else {}),
     }
 
 
@@ -222,11 +277,15 @@ def main():
     parser.add_argument(
         "--log-followup", action="store_true", help="Include displayed evidence for initial log time errors"
     )
+    parser.add_argument(
+        "--symptom-scope", action="store_true", help="Separate a checkout refusal from aggregate latency once"
+    )
     args = parser.parse_args()
     try:
         data = reproduce(
             args.source,
-            verified=args.verified or args.endpoint_followup or args.log_followup,
+            verified=args.verified or args.endpoint_followup or args.log_followup or args.symptom_scope,
+            symptom_scope=args.symptom_scope,
             log_followup=args.log_followup,
             endpoint_followup=args.endpoint_followup,
         )

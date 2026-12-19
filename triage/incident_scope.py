@@ -28,7 +28,7 @@ def _bounds(stats):
     return f"初始摘要的 {stats['slow']} 个慢请求中，{limit}。"
 
 
-def review(history, *, compacted=False) -> dict | None:
+def review(history, *, compacted=False, verify_rows=False) -> dict | None:
     """Recompute after each complete, uncompacted batch. None retires any prior notice."""
     if compacted is not False:
         return None
@@ -47,7 +47,7 @@ def review(history, *, compacted=False) -> dict | None:
 
         # Cite one example, even when multiple distinct requests qualify.
         # _observations checks conflicts across the entire visible prefix.
-        events = decision_scope._observations(history)
+        events = decision_scope._observations(history, verify_rows=verify_rows)
         event = next((e for e in events if e["kind"] == "card_rejection"), None)
         if not event:
             return None

@@ -113,7 +113,7 @@ def _gaps(groups, pages):
     return sorted(gaps, key=lambda row: _order(row["completions"][0]))
 
 
-def _read_pages(arrivals, *, fill_log_default=False):
+def _read_pages(arrivals, *, fill_log_default=False, verify_rows=False):
     pages, veto_pages = [], []
     identities, facts, conflicts = {}, {}, set()
     for pos, req, reply in arrivals:
@@ -123,8 +123,16 @@ def _read_pages(arrivals, *, fill_log_default=False):
             continue
         if not source:
             continue
-        params, _, text, counts = source
+        params, body, text, counts = source
         pod = params["pod_name"]
+        if verify_rows:
+            from triage import drift_log_followup
+
+            # Contradictory or opaque filters cannot establish a positive
+            # example. Preserve any identity conflicts with other pages.
+            if not drift_log_followup.displayed(params, body, counts, quoted=True):
+                veto_pages.append((pod, text))
+                continue
         page = vf._collect(text, pod, pod, identities, facts, conflicts, check_start=True)
         pages.append((pos, page, counts))
 

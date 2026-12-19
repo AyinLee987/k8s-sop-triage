@@ -114,7 +114,14 @@ class DriftObserver(decision_observer.DecisionObserver):
         return self._completed(history, compacted, read)
 
     def next_verified_input(
-        self, history, *, compacted, max_added_bytes, endpoint_followup=False, log_followup=False
+        self,
+        history,
+        *,
+        compacted,
+        max_added_bytes,
+        endpoint_followup=False,
+        log_followup=False,
+        symptom_scope=False,
     ):
         """Optional one-call copy for this batch only. Never persist it or pass it to choose.
 
@@ -124,6 +131,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         With endpoint_followup=True also show newly observed fields for
         earlier, confirmed EndpointSlice errors in the first affected batch.
         log_followup=True adds newly checked log pages after first-batch time errors.
+        symptom_scope=True separates the first confirmed refusal from slow checkouts.
         No tool authorization, replacement or additional model call is implied.
         """
         # This private flag can only suppress work. Never use the mutable
@@ -138,13 +146,18 @@ class DriftObserver(decision_observer.DecisionObserver):
             row["kind"] == "literal_log_time" and row["turn"] < self.observed for row in self._first_verified
         ):
             logs = self._first_verified
-        if not self._may_have_feedback and not first and not logs:
+        if not self._may_have_feedback and not first and not logs and symptom_scope is not True:
             return None
         note = self._completed(
             history,
             compacted,
             lambda rows: drift_prompt._prepare(
-                rows, max_added_bytes, verified=True, endpoint_first=first, log_first=logs
+                rows,
+                max_added_bytes,
+                verified=True,
+                endpoint_first=first,
+                log_first=logs,
+                symptom_scope=symptom_scope is True,
             ),
         )
         return note["messages"] if note else None

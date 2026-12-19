@@ -23,9 +23,9 @@ from triage import (
 from triage import visible_failures as vf
 
 
-def _observations(history, *, include_groups=False):
+def _observations(history, *, include_groups=False, verify_rows=False):
     arrivals = tool_coach._arrivals(history, latest_only=False)
-    pages, facts, conflicts = cart_request_review._read_pages(arrivals)
+    pages, facts, conflicts = cart_request_review._read_pages(arrivals, verify_rows=verify_rows)
     if conflicts:
         return []
     found = {}
