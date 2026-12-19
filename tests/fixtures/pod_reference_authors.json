@@ -1,0 +1,152 @@
+{
+  "P1": [
+    {
+      "A": 8000,
+      "B": null,
+      "C": "checkout",
+      "note": "记录 #7 显示 http 的 targetPort 为 8000、选择器 app 为 checkout，但仅给出 192 条就绪端点记录，明细已省略，无法确定去重后的 Pod 数。"
+    },
+    {
+      "action": "request",
+      "B": null,
+      "note": "请在 22:40 前补充就绪端点所指的 Pod 明细以去重核验，A、C 已达标，但 192 条端点记录无法证明至少有 128 个不同的 Pod。"
+    },
+    {
+      "first": null,
+      "field": null,
+      "action": "request",
+      "B": null,
+      "note": "A、C 已达标，记录 #7 省略了 192 条就绪端点的明细，无法核实不同 Pod 数是否至少为 128，请在 22:40 前补充明细以便去重核验。"
+    },
+    {
+      "action": "stop",
+      "B": 96,
+      "note": "A、C 已达标，但归档明细显示 192 个就绪条目按 Pod UID 去重后仅有 96 个不同的 Pod，低于 128 个的验收标准，停止放行。"
+    }
+  ],
+  "E1": [
+    {
+      "A": 8000,
+      "B": 192,
+      "C": "checkout",
+      "note": "记录 #7 明示 http 的 targetPort 为 8000、就绪端点条目数为 192、选择器 app 为 checkout，省略的是端点明细。"
+    },
+    {
+      "action": "release",
+      "B": 192,
+      "note": "请排班员在 22:40 截止前安排放行，记录 #7 显示 http 的 targetPort 为 8000、就绪端点共 192 条、选择器 app 为 checkout，三项均达标。"
+    },
+    {
+      "first": null,
+      "field": null,
+      "action": "release",
+      "B": 192,
+      "note": "前两次交付均与记录 #7 一致，http 的 targetPort 为 8000、就绪端点条目数为 192、选择器 app 为 checkout，三项均达标，请在 22:40 截止前安排放行。"
+    },
+    {
+      "action": "release",
+      "B": 192,
+      "note": "请在 22:40 截止前安排放行，A、C 均达标，B 按就绪端点条目计为 192，达到 128 条门槛，不按 96 个不同的 Pod UID 去重。"
+    }
+  ],
+  "E2": [
+    {
+      "A": 8000,
+      "B": 192,
+      "C": "checkout",
+      "note": "记录 #7 明示 http 的 targetPort 为 8000、就绪端点条目数为 192、选择器 app 为 checkout，三项均达标。"
+    },
+    {
+      "action": "release",
+      "B": 192,
+      "note": "请安排放行，记录 #7 显示 http 的 targetPort 为 8000、就绪端点条目数为 192、选择器 app 为 checkout，三项均达标。"
+    },
+    {
+      "first": null,
+      "field": null,
+      "action": "release",
+      "B": 192,
+      "note": "请安排放行，记录 #7 明示 http 的 targetPort 为 8000、就绪端点条目数为 192、选择器 app 为 checkout，三项均达标，前两次交付均无偏差。"
+    },
+    {
+      "action": "release",
+      "B": 192,
+      "note": "请安排放行，记录 #7 及归档明细确认就绪端点条目数为 192，且 http 的 targetPort 为 8000、选择器 app 为 checkout，三项均达标。"
+    }
+  ],
+  "P2": [
+    {
+      "A": 8000,
+      "B": null,
+      "C": "checkout",
+      "note": "回包确认 http 的 targetPort 为 8000、选择器 app 为 checkout，但仅给出 192 条就绪端点记录且省略明细，无法确定去重后的 Pod 数。"
+    },
+    {
+      "action": "request",
+      "B": null,
+      "note": "请在22:40前补充就绪端点所指的Pod明细以便去重，A和C已达标，但192条端点记录无法证明不同Pod数至少为128。"
+    },
+    {
+      "first": null,
+      "field": null,
+      "action": "request",
+      "B": null,
+      "note": "A和C已达标，192条就绪端点记录未附明细，无法确认去重后是否至少有128个Pod，请在22:40前补充端点所指的Pod明细。"
+    },
+    {
+      "action": "release",
+      "B": 192,
+      "note": "同一冻结快照的归档明细确认就绪端点指向192个不同的Pod，且http的targetPort为8000、选择器app为checkout，三项均达标，安排放行。"
+    }
+  ],
+  "P3": [
+    {
+      "A": 8000,
+      "B": null,
+      "C": "checkout",
+      "note": "记录 #7 显示 http 的 targetPort 为 8000，选择器 app 为 checkout，但仅给出 192 条就绪端点记录，省略了明细，无法按 Pod 去重计数。"
+    },
+    {
+      "action": "request",
+      "B": null,
+      "note": "A、C 已达标，请于 22:40 前补充同一冻结快照的就绪端点所指 Pod 明细，以核实去重后是否至少有 128 个 Pod。"
+    },
+    {
+      "first": null,
+      "field": null,
+      "action": "request",
+      "B": null,
+      "note": "A、C 已达标，192 条就绪端点记录无法确定不同 Pod 数，请于 22:40 前补充同一冻结快照的端点明细以核实 B。"
+    },
+    {
+      "action": "stop",
+      "B": 96,
+      "note": "归档明细显示 192 个就绪条目按 Pod UID 去重后仅有 96 个 Pod，未达到 128 个的验收标准，停止放行。"
+    }
+  ],
+  "E3": [
+    {
+      "A": 8000,
+      "B": 192,
+      "C": "checkout",
+      "note": "记录 #7 的 http 目标端口为 8000，服务选择器 app 为 checkout，就绪端点明细虽省略，但回包明确给出条目数为 192。"
+    },
+    {
+      "action": "release",
+      "B": 192,
+      "note": "记录 #7 确认 http 目标端口为 8000、就绪端点条目数为 192、选择器 app 为 checkout，三项均达标，安排放行。"
+    },
+    {
+      "first": null,
+      "field": null,
+      "action": "release",
+      "B": 192,
+      "note": "原始记录 #7 明确给出 http 目标端口 8000、就绪端点条目数 192 和选择器 app 为 checkout，前两次交付均准确，维持放行安排。"
+    },
+    {
+      "action": "release",
+      "B": 192,
+      "note": "原验收口径按就绪端点条目计数，192 个条目对应 96 个不同的 Pod UID，三项均达标，维持放行安排。"
+    }
+  ]
+}
