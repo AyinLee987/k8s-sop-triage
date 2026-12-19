@@ -3002,3 +3002,22 @@ if check is not None:
 | 末尾为 17 | 三份均 0 行 | 两份 1 行，一份 0 行 |
 
 因此，含文字筛选的修复即使只动一列，也应提示核实原取证范围。不能推断所有含筛选的请求都会丢行或变多。对第 920 阶段已有采集文件，使用同样的 Linux 参数将模块改为 [scripts.release_filter_controls](../scripts/release_filter_controls.py)。共 12 对、24 份回包，未执行任何历史筛选。128 项关联回归通过。
+
+## 第 923 阶段 · 原表原位修复只动一列
+
+[私有预览](../triage/drift_repair.py)接受截至当前工具草稿的完整历史和发出号。核实 ReplicaSet 对象名列和一处明确的顶层发布序号路径问题。只替换原参数串中 columns 的值，保留列名和列序，其他参数仍然保持原有的省略、空值、转义和空白。检查改后的草稿是否仍有该问题、是否撞上同批或先前相同请求、是否影响其他请求。只返回供本地复核的函数副本，不会派发。
+
+~~~python
+from triage import drift_repair, drift_revision
+
+offer = drift_repair.preview_revision_table(history, compacted=False, issued=n)
+if offer.replacement:
+    review = drift_revision.compare(history, compacted=False, issued=n, replacement=offer.replacement)
+~~~
+
+- `offer.summary()` 只显示状态与坐标。候选处于 `confirm_revision_table` 或 `review_row_filter`。后者必须另查整行筛选的影响。不要持久化或输出包含原始参数的 `replacement`。
+- [复核](../triage/drift_revision.py)可以独立接受作者自行重写的草稿。只有完全相同的工具、位置及解码后整套实参，只改变那一处路径，且提示消失、同伴未变，才有 `column_edit=escape_revision`。改列序、改别名或增加显式空值均不能获得这一标记。它只确认改法，不证明拿到了值。
+
+运行 `python -B -m scripts.revision_table_replay`。[逐批核对](../scripts/revision_table_replay.py)覆盖 24 份学习历史、451 批。8 个首批元数据问题中，5 个同时有原 jq 与新表格候选，另 2 个可保留原筛选预览，需核对显示对象。剩余 1 个是另一类资源。7 个原位预览全部通过局部复查。分别篡改别名后 7 个全部拒绝精确标记。未执行历史命令或筛选，没有修改原定位、评分、线上配置或模型输入。
+
+[定向回归](../tests/test_drift_revision_table.py)共 200 项通过。扩展回归 303 个文件、8,196 项通过。

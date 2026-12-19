@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from functools import cached_property
 
 from triage import (
@@ -170,6 +171,77 @@ def preview_all_service_ports(history, *, compacted, issued):
         return dispatch_draft.Draft("unchanged")
     except dispatch_review._INVALID:
         return dispatch_draft.Draft("held")
+
+
+@dataclass(frozen=True)
+class RevisionTable:
+    """Detached, review-only function, not a new assistant message."""
+
+    state: str
+    issued: int | None = None
+    position: int | None = None
+    column: int | None = None
+    replacement: dict | None = field(default=None, repr=False)
+
+    def summary(self):
+        if self.replacement is None:
+            return {"state": self.state}
+        return {"state": self.state, "issued": self.issued, "position": self.position, "column": self.column}
+
+
+def _revision_table(source, issued):
+    from triage import revision_fields
+
+    history = source.history
+    turn, indexes = dispatch_review._inventory(history)
+    calls = history[-1]["tool_calls"]
+    position = issued - (len(indexes) - len(calls))
+    _require(1 <= position <= len(calls))
+    request = calls[position - 1]
+    _require(indexes[request["id"]] == issued and source.step["turn"] == turn)
+    matches = [v for v in source.step.get("metadata_checks", ()) if v["issued"] == issued]
+    if not matches:
+        return RevisionTable("unchanged")
+    (row,) = matches
+    params = decision_columns.table_args(request)
+    _require(params and params["kind"] == "replicasets")
+    _require(decision_drift._namespace(params.get("namespace")) and params["namespace"] != "null")
+    fields = revision_fields.projection("table", params)
+    _require(fields and {"revision", "object_name"} <= fields.keys())
+    (problem,) = row["metadata"]
+    column = problem["column"]
+    cols = params["columns"].split(",")
+    alias, _, path = cols[column - 1].partition(":")
+    _require(problem["map"] == "annotations" and path == revision_projection._REV)
+    cols[column - 1] = alias + ":" + revision_projection.ESCAPED_REV
+    revised = {**params, "columns": ",".join(cols)}
+    # Neither duplicate an earlier valid read nor issue two identical fixes in this batch.
+    _unique_table(history, revised)
+    _unique_table([{"tool_calls": calls[: position - 1] + calls[position:]}], params)
+    _require(not any(n.summary["issued"] == issued for n in source.review.items))
+    notice = dispatch_review.Notice(
+        {"issued": issued, "position": position, "action": "preview", "category": "table_columns"}, revised
+    )
+    draft = dispatch_draft._build(history, source.review, [notice], True, address_states=True)
+    text = dispatch_draft._replace(request["function"]["arguments"], "columns", revised)
+    _recheck(source, {"issued": issued, "position": position}, draft, text, ("metadata_checks",))
+    state = "review_row_filter" if params.get("filter_pattern") else "confirm_revision_table"
+    return RevisionTable(
+        state, issued, position, column, {"name": request["function"]["name"], "arguments": text}
+    )
+
+
+def preview_revision_table(history, *, compacted, issued):
+    """Escape both dots on one fixed ReplicaSet key. Recheck the full visible draft.
+
+    An unchanged row filter may still remove or admit different objects.
+    Never treat this proposal as equivalent data or as a dispatch authorization.
+    """
+    try:
+        _require(compacted is False and type(issued) is int and issued > 0)
+        return _revision_table(_Batch(history), issued)
+    except dispatch_review._INVALID:
+        return RevisionTable("held")
 
 
 def preview_revision_query(history, *, compacted, issued):

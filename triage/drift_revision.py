@@ -207,6 +207,27 @@ def _compare(batch, *, issued, replacement):
         ):
             confirm = []
             result["verified_edit"] = "drop_ip"
+        if (
+            prior == ["metadata_path"]
+            and not now
+            and not result["peers_changed"]
+            and not changes
+            and confirm in ([], ["row_filter"])
+            and previous["name"] == replacement["name"] == "kubernetes_tabular_query"
+        ):
+            try:
+                exact = drift_repair._revision_table(batch, issued)
+            except dispatch_review._INVALID:
+                exact = None
+            if (
+                exact
+                and exact.replacement
+                and holmes_io._same_json(
+                    query_review._object(exact.replacement["arguments"]),
+                    query_review._object(replacement["arguments"]),
+                )
+            ):
+                result["column_edit"] = "escape_revision"
         state = "partial" if "projection" in confirm else "compared"
         result.update(state=state, changes=changes, confirm=confirm)
     return result
