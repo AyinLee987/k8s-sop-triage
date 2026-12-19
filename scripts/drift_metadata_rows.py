@@ -159,7 +159,11 @@ def _match(visible, peer):
 def audit(history, archive):
     # Bind both the original and *all* candidate pages to their archive
     # positions before looking at any names, including the earlier ones.
-    origins = drift_metadata_followup.audit(history, archive)
+    return _compare(history, drift_metadata_followup.audit(history, archive))
+
+
+def _compare(history, origins):
+    """Only use archive-bound origins from drift_metadata_followup.audit."""
     if not origins:
         return []
     reads = {

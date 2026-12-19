@@ -285,7 +285,12 @@ def inspect(history, *, verified=False):
 
 
 def audit(history, archive, *, verified=False):
-    return bind(history, archive, inspect(history, verified=verified))
+    result = bind(history, archive, inspect(history, verified=verified))
+    if verified:
+        from scripts import drift_metadata_links
+
+        drift_metadata_links.attach(history, archive, result["rows"])
+    return result
 
 
 def bind(history, archive, record, additional=()):
@@ -372,17 +377,21 @@ def _evidence_counts(rows):
 
 def collect(*, verified=False):
     summary, records = Counter(), {}
-    evidence = Counter()
+    evidence, cross = Counter(), Counter()
     for label, history, archive in redecision.histories():
         record = audit(history, archive, verified=verified)
         summary.update(count(record))
         if verified:
+            from scripts import drift_metadata_links
+
             evidence.update(_evidence_counts(record["rows"]))
+            cross.update(drift_metadata_links.counts(record["rows"]))
         if record["rows"]:
             records[label] = record
     result = {"counts": dict(summary), "records": records}
     if verified:
         result["evidence"] = dict(evidence)
+        result["cross_tool"] = dict(cross)
     return result
 
 
@@ -553,6 +562,10 @@ def render(report):
         )
     if "evidence" in report:
         lines.extend(["", *_evidence_lines(report)])
+    if report.get("cross_tool"):
+        from scripts import drift_metadata_links
+
+        lines.extend(["", *drift_metadata_links.render(report)])
     return "\n".join(lines)
 
 
