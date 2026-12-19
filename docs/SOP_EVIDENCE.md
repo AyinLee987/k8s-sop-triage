@@ -30,6 +30,23 @@ Redis 副本为零、Service 端口错误、只有客户端连接失败可以出
 
 在可信的项目检出目录运行 `python -B -I -S tests/sop_service_replay.py`。比较旧版本时，切换到对应的独立检出目录，把命令中的脚本改成同一份新版脚本的绝对路径。另可运行 `python -B -m pytest -q tests/test_sop_service_size.py` 验证刚好达到字符上限、超出一字符、重复请求命中缓存和非法标记等情形。
 
+## 就绪端点条目引用了多少个不同的 Pod
+
+`get_service` 的条目数不等于 Pod 数。双栈时两个不同地址可以属于同一个 Pod。若工单要求的是同一份切片结果中的不同 Pod 引用数，在构造[只读工具](../triage/tools.py)时显式开启计数。默认关闭，不能通过模型工具参数开启。
+
+~~~python
+tools = ReadOnlyTools(runner, namespace, budget, count_pod_refs=True)
+result = tools.get_service("checkout")
+count = result.get("ready_endpoint_distinct_pod_uid_count")
+if count is not None:
+    print(count)
+~~~
+
+- [证据要求](../triage/endpoint_readiness.py)包括完整的 `v1/List` 或 `discovery.k8s.io/v1/EndpointSliceList`、每个切片的 Service 控制者 UID 与本次读取一致、同命名空间和明确的就绪标记。只计 `ready=true`、地址族与地址相符、有 Pod 名称与 UID 的目标引用。双向核对同名异 UID 和同 UID 异名。遇到重复切片、冲突或任一就绪目标缺证，整项省略。开启 `publishNotReadyAddresses` 也不提供该计数。
+- 一张有归属的切片上没有任何就绪条目时，可以报告 0。完全缺少切片时保持未知。未出现字段时不能填零，也不能用条目数代替。两个 API 读取不保证原子快照，引用相同不能证明对应 Pod 仍存在、已通过探针或能处理业务。
+- 保留原名单或原压缩摘要，字符还有余量才追加计数，不返回原 UID。启用后缓存和返回对象隔离。重复读取若超限，先去掉新增计数，再缩短缓存说明。若仍放不下，保留原证据，工具轨迹中的 `duplicate` 仍为真。不会为此额外查询。
+- [两组同形回包和原作者交接](DECISION_DRIFT.md#第-983-阶段--192-条就绪记录足以验收-128-个-pod-吗)及[验证结果](DECISION_DRIFT.md#第-985-阶段--在已有回包里保留不同-pod-的引用数)。离线运行 `python -B -m pytest -q tests/test_sop_pod_reference_count.py`。
+
 ## 增加健康副本会改变原故障结论吗
 
 用[规模对照](../tests/sop_overview_replay.py)对八个固定场景分别增加 0、16、30 个健康 worker，更新期望副本、就绪副本和 Pod 记录。每档都用该档相同对象的完整回包作参照，比较规则诊断器在默认 6,000 字符预算下给出的结论。完整对照使用 100,000 字符，所有实际概览都小于 12,000 字符。其它工具、故障和日志不变。

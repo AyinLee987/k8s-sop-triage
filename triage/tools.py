@@ -11,6 +11,7 @@ import re
 import threading
 import time
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass, field
 
 from triage import (
@@ -228,6 +229,35 @@ def _short_overview(overview: dict) -> dict:
 
 
 def _bounded_reply(name: str, result: dict, limit: int) -> tuple[dict, int]:
+    # A supplementary count must never evict the list or force truncation.
+    field_name = endpoint_readiness.POD_UID_COUNT
+    if name != "get_service" or field_name not in result:
+        return _primary_reply(name, result, limit)
+    base = result.copy()
+    count = base.pop(field_name)
+    primary, size = _primary_reply(name, base, limit)
+    if not primary.get("truncated"):
+        richer = {**primary, field_name: count}
+        length = len(json.dumps(richer, ensure_ascii=False))
+        if length <= limit:
+            return richer, length
+    return primary, size
+
+
+def _repeat_service(replay: dict, limit: int) -> dict:
+    """Keep primary fields first. The call trace always records a cache hit."""
+    if len(json.dumps(replay, ensure_ascii=False)) <= limit:
+        return deepcopy(replay)
+    replay.pop(endpoint_readiness.POD_UID_COUNT, None)
+    for note in (replay["note"], "缓存"):
+        replay["note"] = note
+        if len(json.dumps(replay, ensure_ascii=False)) <= limit:
+            return deepcopy(replay)
+    del replay["note"]
+    return deepcopy(replay)
+
+
+def _primary_reply(name: str, result: dict, limit: int) -> tuple[dict, int]:
     """Try a documented smaller representation before marking a reply unreadable."""
     def encode(value):
         return json.dumps(value, ensure_ascii=False)
@@ -267,7 +297,11 @@ class ReadOnlyTools:
     """Tool schemas exposed to the LLM arms live in TOOL_SPECS; method names match."""
 
     def __init__(self, runner, namespace: str, budget: Budget, trace: Trace | None = None,
-                 events_since: str | None = None, max_chars: int = MAX_CHARS):
+                 events_since: str | None = None, max_chars: int = MAX_CHARS, *,
+                 count_pod_refs: bool = False):
+        if type(count_pod_refs) is not bool:
+            raise TypeError("count_pod_refs must be a boolean")
+        self._count_pod_refs = count_pod_refs
         self.runner = runner
         self.namespace = namespace
         self.budget = budget
@@ -355,7 +389,10 @@ class ReadOnlyTools:
             if key in self._cache:
                 self.budget.note_duplicate()
                 self.trace.add(type="tool", name=name, args=args, duplicate=True)
-                return {**self._cache[key], "note": "重复调用：参数与之前完全相同，返回缓存结果"}
+                replay = {**self._cache[key], "note": "重复调用：参数与之前完全相同，返回缓存结果"}
+                if name == "get_service" and self._count_pod_refs:
+                    return _repeat_service(replay, self.max_chars)
+                return replay
             timeout = self.budget.charge_tool()
         started = time.monotonic()
         result = fn(timeout)
@@ -363,7 +400,7 @@ class ReadOnlyTools:
         reductions = {k: result[k] for k in ("truncated", "omitted_earlier_lines", "ready_endpoint_entries",
                                              "omitted_fields") if k in result}
         with self._lock:
-            self._cache[key] = result
+            self._cache[key] = deepcopy(result) if name == "get_service" and self._count_pod_refs else result
             self.trace.add(type="tool", name=name, args=args, ms=round((time.monotonic() - started) * 1000),
                            ok="error" not in result, chars=length, **reductions)
         return result
@@ -471,6 +508,10 @@ class ReadOnlyTools:
             out["endpoints_error"] = {"error": "bad_output", "message": "Cannot verify EndpointSlice reply"}
         else:
             out["ready_endpoints"] = ready
+            if self._count_pod_refs:
+                count = endpoint_readiness.distinct_ready_pod_refs(svc, slices, ns)
+                if count is not None:
+                    out[endpoint_readiness.POD_UID_COUNT] = count
             if name == "api" and self._route_review is not None:
                 self._route_review.service(svc, slices, ns)
         return out
