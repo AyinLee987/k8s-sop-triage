@@ -244,7 +244,8 @@ def load(server, cases):
     # Distinct time windows keep the shipped queries intact. Always confirm ingestion,
     # including quiet cases where missing input could otherwise look like success.
     second = 10**9
-    start = time.time_ns() - ((len(cases) - 1) * 360 + 10) * second
+    now = time.time_ns()
+    start = now - now % 1_000_000 - ((len(cases) - 1) * 360 + 10) * second
     stamps = {}
     for index, (name, rows) in enumerate(cases.items()):
         stamps[name] = stamp = start + 360 * index * second

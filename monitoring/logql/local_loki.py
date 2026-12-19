@@ -9,6 +9,7 @@ import socket
 import subprocess
 import time
 from contextlib import contextmanager
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
@@ -98,16 +99,30 @@ class Local:
 
     def vector(self, expression, stamp):
         """Return samples with their labels for multi-stream controls."""
+        if type(stamp) is not int or stamp % 1_000_000:
+            raise ValueError("expected a millisecond-aligned instant in nanoseconds")
         params = urlencode({"query": expression, "time": str(stamp)})
         status, body = self.http("/loki/api/v1/query?" + params)
         if status != 200:
             raise QueryError(f"{status} {body[:500].decode(errors='replace')}")
-        reply = json.loads(body)
+        # A float conversion here could erase even a real discrepancy.
+        reply = json.loads(body, parse_float=Decimal)
         if reply.get("status") != "success" or reply.get("warnings"):
             raise QueryError("incomplete instant metric response")
         data = reply["data"]
         if data["resultType"] != "vector":
             raise ValueError("expected an instant metric vector")
+        # Instant result clocks are expressed in seconds. Empty vectors
+        # contain no time evidence. Never infer ingestion time from this check.
+        expected = Decimal(stamp).scaleb(-9)
+        if not isinstance(data["result"], list):
+            raise QueryError("invalid instant metric samples")
+        for sample in data["result"]:
+            pair = sample.get("value") if isinstance(sample, dict) else None
+            if not isinstance(pair, list) or len(pair) != 2:
+                raise QueryError("invalid instant metric sample")
+            if type(pair[0]) not in (int, Decimal) or pair[0] != expected:
+                raise QueryError("unexpected evaluation instant")
         return data["result"]
 
 

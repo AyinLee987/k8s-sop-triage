@@ -4313,3 +4313,11 @@ A 在第 946 阶段的合成输入上，把 #4 的 28 笔未展示候选改成 1
 [本机 Loki 3.6.20](../monitoring/logql/pod_edges_repro.py)另做 8 个窗、72 对查询。含 2 分钟前端和 12 分钟加购，终点在整秒后 0、1、500、999 毫秒。每种模式都核实命中、相邻 1 纳秒空窗和错源隔离。合成流还有额外标签、结构化元数据和正文假 Pod 名，匹配样本只保留目标 Pod、时间与固定标记。1 纳秒宽的查询可区分端点与两侧。
 
 运行 `python -m monitoring.logql.pod_edges_repro --loki <本机程序>`，加入 `--source <固定版目录>` 后另做 24 组身份核对。[4,000 组相位、日期与输入边界测试](../tests/test_logql_pod_edges.py)及相关回归 108 项通过。日期从本机 Loki 配置启用的 2024 年到项目现有时间推算支持的 2037 年。标记只反映当前 Loki 输入的时间差异，不计入 Agent 的错误。
+
+## 第 995 阶段 · 即时查询是否真的返回了指定时刻的样本
+
+[本地 Loki 回放器](../monitoring/logql/local_loki.py)原来只确认结果类型。[即时 API](https://grafana.com/docs/loki/latest/reference/loki-http-api/#query-logs-at-a-single-point-in-time)的请求时间用纳秒，向量样本的时间用秒，[固定版范围计算](https://github.com/grafana/loki/blob/v3.6.20/pkg/logql/range_vector.go#L180-L196)输出毫秒精度的评估时间。现在用十进制逐项核实每一个非空样本。混入一个错时样本就拒绝整组。统一[合成输入的起点](../monitoring/logql/check.py)到整毫秒后保持相对时距，拒绝在本地回放中请求无法核实的亚毫秒评估时刻。未限制原始日志的时间精度，也没有改生产 Loki 配置。
+
+[错误注入](../tests/test_logql_instant_clock.py)中 12 个新增反例修复前均未通过，含小数秒偏差 1 纳秒、类型错误、同批第二个样本才出错。修复后连同等值小数和相关用例共 121 项通过。原生回归包括原有 50 窗口 400 次查询、逐副本对照、两种工具时钟和合成边界检查。
+
+**这只验证返回的评估时间。** 空向量无样本时间可验。查询者起先就选错时刻、采集时钟不同或者同一窗口内日志发生变化，都不由该检查识别。

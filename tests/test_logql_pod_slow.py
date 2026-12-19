@@ -78,17 +78,17 @@ def test_vectors_preserve_source_and_fail_loudly(monkeypatch):
         "data": {"resultType": "vector", "result": [{"metric": {"pod": "west"}, "value": [7, "1"]}]},
     }
     monkeypatch.setattr(client, "http", lambda *_: (200, json.dumps(reply).encode()))
-    assert client.query("query", 7) == [1.0]
-    assert repro._vector(client, "query", 7) == {"west": 1}
+    assert client.query("query", 7_000_000_000) == [1.0]
+    assert repro._vector(client, "query", 7_000_000_000) == {"west": 1}
     reply["data"]["result"] *= 2
     with pytest.raises(ValueError):
-        repro._vector(client, "query", 7)
+        repro._vector(client, "query", 7_000_000_000)
     reply["warnings"] = ["partial result"]
     with pytest.raises(QueryError):
-        repro._vector(client, "query", 7)
+        repro._vector(client, "query", 7_000_000_000)
     monkeypatch.setattr(client, "http", lambda *_: (400, b"series_limit"))
     with pytest.raises(QueryError):
-        repro._read(client, 7, "cart")
+        repro._read(client, 7_000_000_000, "cart")
 
 
 @pytest.mark.parametrize(
