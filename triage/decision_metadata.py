@@ -15,19 +15,23 @@ _PATH = re.compile(
 _KINDS = {"replicasets", "deployments", "endpointslices", "services", "pods", "nodes"}
 
 
+def _draft(req):
+    sent = decision_columns.table_args(req)
+    if not sent or sent["kind"] not in _KINDS:
+        return []
+    fields = sent["columns"]
+    if decision_columns._projection(fields) is None:
+        return []
+    problems = []
+    for i, part in enumerate(fields.split(","), 1):
+        if match := _PATH.fullmatch(part.partition(":")[2]):
+            problems.append({"column": i, "map": match[1]})
+    return problems
+
+
 def checks(turn, drafts):
     for issued, req in drafts:
-        sent = decision_columns.table_args(req)
-        if not sent or sent["kind"] not in _KINDS:
-            continue
-        fields = sent["columns"]
-        if decision_columns._projection(fields) is None:
-            continue
-        problems = []
-        for i, part in enumerate(fields.split(","), 1):
-            if match := _PATH.fullmatch(part.partition(":")[2]):
-                problems.append({"column": i, "map": match[1]})
-        if problems:
+        if problems := _draft(req):
             yield {
                 "kind": "metadata_path",
                 "turn": turn,

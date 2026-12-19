@@ -26,7 +26,8 @@ def _review(
                 type(messages) is dict and messages.keys() == {"messages", "compacted", "phase"}
             )
             step = drift_prompt.verified_step(
-                messages["messages"], compacted=messages["compacted"], phase=messages["phase"]
+                messages["messages"], compacted=messages["compacted"], phase=messages["phase"],
+                with_links=verified_step == "with-links",
             )
             return {"version": 1, "state": "ready", **step}
         if verified_batch is not None:
@@ -65,7 +66,8 @@ def serve(
     log_selection=False, population_scope=False, incident_scope=False, verified_batch=None, verified_step=False,
 ):
     """Bound each wire line, including any terminator. Never wait for the next record to flush."""
-    modes = (address_states, monitor_scope, paired_issues, log_selection, population_scope, incident_scope, verified_step)
+    step_mode = True if type(verified_step) is str and verified_step == "with-links" else verified_step
+    modes = (address_states, monitor_scope, paired_issues, log_selection, population_scope, incident_scope, step_mode)
     if verified_batch is not None and (
         type(verified_batch) is not str or verified_batch not in ("current", "with-first") or any(modes)
     ):

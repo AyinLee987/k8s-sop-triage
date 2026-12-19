@@ -24,6 +24,14 @@ python -B -I -S -c "import json, pathlib; p=json.loads(pathlib.Path('examples/dr
 
 **发出前就要核对时**，用 [`--jsonl --verified-step` 分时点读取结果](docs/DECISION_DRIFT.md#第-881-阶段--工具发出前先指出草稿问题)。同一轮的 #2 在草稿时就有依据，#1 要等回包。只传回包、希望看到整批问题时仍用 `--verified-batch`。
 
+**用一条命令看前后两步。** 给 `--verified-step` 加上 `with-links` 即可在工具草稿阶段读取 [`review.links`](docs/DECISION_DRIFT.md#第-934-阶段--一条本地命令核对本轮与首错)。直接运行下面的合成示例，会显示第 1 轮 #1 的列路径问题和第 2 轮 #3 少查的两个字段。
+
+~~~powershell
+python -B -I -S -c "import json,pathlib; h=json.loads(pathlib.Path('examples/drift-table.json').read_bytes()); print(json.dumps(dict(h,phase='tools')))" |
+  python -B -I -S scripts/dispatch_review.py --jsonl --verified-step with-links |
+  ForEach-Object { ($_ | ConvertFrom-Json).review.links.note }
+~~~
+
 **后查能避开上一次的报错，原来想看的信息还在吗？** FL04-r3 的第 16 轮 #33 表格列路径有误。第 17 轮 #36 再查 Service，少了应用选择器和服务端口。[只读回放](docs/DECISION_DRIFT.md#第-930-阶段--在下一次选择中回指问题来源)能在 #36 发出前同时显示两个请求号和字段变化。宿主用 `observer.first_request_changes(history, selected, compacted=False)` 读取当前未压缩的已选草稿。只比较首批有具体改法的问题，不自动换工具或改写参数。
 
 [版本后查示例](docs/DECISION_DRIFT.md#第-933-阶段--换用-jq-时提前指出原来要查的版本列)中，FL06-r2 第 3 轮 #6 把版本列路径写错，第 4 轮 #7 换用 jq。即使无法比较整张表，也能在 #7 发出前提示这条请求没选取 ReplicaSet 顶层发布序号。是否仍需要它，取决于当前任务。

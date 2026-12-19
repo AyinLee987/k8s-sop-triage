@@ -243,6 +243,43 @@ def _known_target(fn):
     return None
 
 
+def _possible(prefix):
+    """Cheap necessary conditions for stateless readers. Never use this as a finding."""
+    from triage import (
+        decision_columns,
+        decision_log_time,
+        decision_metadata,
+        endpoint_retry,
+    )
+
+    targets = {_target(c["function"]) for c in prefix[-1]["tool_calls"]} - {None}
+    if not targets:
+        return False
+    for message in prefix[:-1]:
+        if message["role"] != "assistant":
+            continue
+        for call in message.get("tool_calls") or ():
+            fn = call["function"]
+            target = _target(fn)
+            if not target:
+                # A broken quoted value can still supply a recoverable target.
+                if _known_target(fn) in targets:
+                    return True
+                continue
+            if target not in targets:
+                continue
+            # All remaining supported origins require one of these draft shapes.
+            if target[0] == "log":
+                if decision_log_time._fields(call):
+                    return True
+            elif query_review.TOOLS[fn["name"]] == "jq":
+                if target[2].lower() == endpoint_retry._RESOURCE:
+                    return True
+            elif decision_columns._draft(call) or decision_metadata._draft(call):
+                return True
+    return False
+
+
 def _latest(prefix, first, turn):
     """Only the host-verified prefix and private first set, never a display or future receipt."""
     result = {"turn": turn, "links": []}

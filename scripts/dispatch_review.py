@@ -190,8 +190,8 @@ def main(argv=None):
         help="include static checks and warn about unfiltered addresses labeled ready",
     )
     cli.add_argument(
-        "--verified-step", action="store_true",
-        help="with --jsonl, report only actions first checkable at the specified tools, replies or answer phase",
+        "--verified-step", nargs="?", choices=("current", "with-links"), const="current",
+        help="with --jsonl, check this phase; with-links also compares first follow-ups before tool dispatch",
     )
     cli.add_argument(
         "--verified-batch", nargs="?", choices=("current", "with-first"), const="current",
@@ -227,7 +227,7 @@ def main(argv=None):
     try:
         modes = (
             args.monitor_scope, args.paired_issues, args.log_selection, args.population_scope, args.incident_scope,
-            args.verified_batch is not None, args.verified_step,
+            args.verified_batch is not None, args.verified_step is not None,
         )
         if any(modes):
             _require(sum(modes) == 1)
@@ -249,7 +249,8 @@ def main(argv=None):
                 sys.stdin.buffer, sys.stdout.buffer, limit=_LIMIT, address_states=args.address_states,
                 monitor_scope=args.monitor_scope, paired_issues=args.paired_issues,
                 log_selection=args.log_selection, population_scope=args.population_scope,
-                incident_scope=args.incident_scope, verified_batch=args.verified_batch, verified_step=args.verified_step,
+                incident_scope=args.incident_scope, verified_batch=args.verified_batch,
+                verified_step="with-links" if args.verified_step == "with-links" else args.verified_step is not None,
             )
         if args.answer_format:
             _require(not args.static_checks and not args.compare_replies)

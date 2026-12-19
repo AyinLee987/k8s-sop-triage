@@ -36,7 +36,9 @@ def _unpack(line, number):
 
 @contextmanager
 def worker(mode, *, timeout=45):
-    command = [*STREAM[:-1], "--verified-step"] if mode == "step" else [*STREAM, mode]
+    command = [*STREAM[:-1], "--verified-step"] if mode in ("step", "links") else [*STREAM, mode]
+    if mode == "links":
+        command.append("with-links")
     with subprocess.Popen(
         command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
     ) as proc:

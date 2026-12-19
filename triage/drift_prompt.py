@@ -151,7 +151,7 @@ def _checked_history(history):
     return turn, issued
 
 
-def _first_completed(history, turn, current):
+def _first_prior(history, turn):
     # The caller may never have submitted an earlier prefix. Reconstruct it
     # from this request only. The full history has already passed _inventory.
     prior = 0
@@ -161,9 +161,15 @@ def _first_completed(history, turn, current):
         if prior:
             items = decision_drift._completed_actions(history[:i], prior)
             if items:
-                return [{"turn": prior, **_tool_note(item, earlier=True)} for item in items]
+                return items
         prior += 1
     dispatch_review._require(prior == turn)
+    return []
+
+
+def _first_completed(history, turn, current):
+    if items := _first_prior(history, turn):
+        return [{"turn": item["turn"], **_tool_note(item, earlier=True)} for item in items]
     return [{"turn": turn, **item} for item in current]
 
 
@@ -213,8 +219,9 @@ def _answer_note(v):
     }
 
 
-def verified_step(history, *, phase, compacted):
-    """Classify evidence by original decision phase, independent of delivery or previous reads."""
+def verified_step(history, *, phase, compacted, with_links=False):
+    """Classify by phase. Only a pending tool batch can add first follow-up links."""
+    dispatch_review._require(type(with_links) is bool)
     dispatch_review._require(type(phase) is str and phase in ("tools", "replies", "answer"))
     if phase == "replies":
         batch = verified_batch(history, compacted=compacted)
@@ -238,12 +245,20 @@ def verified_step(history, *, phase, compacted):
     dispatch_review._require(
         all(v["verified_by"] == "draft" and (v["issued"] is not None) == bool(calls) for v in items)
     )
-    return {
+    result = {
         "turn": step["turn"],
         "phase": phase,
         "requests": len(calls),
         "phase_actions": [_tool_note(v) if calls else _answer_note(v) for v in items],
     }
+    if with_links and calls:
+        from triage import drift_scope_changes
+
+        result["links"] = []
+        if step["turn"] > 1 and drift_scope_changes._possible(history):
+            first = _first_prior(history, step["turn"])
+            result["links"] = drift_scope_changes._latest(history, first, step["turn"])["links"]
+    return result
 
 
 def _scope_text(note):

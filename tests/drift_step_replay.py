@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from collections import Counter
@@ -109,8 +110,67 @@ def run():
     return {"counts": totals, "lines": seq, "timings": {k: _times(v) for k, v in timings.items()}}
 
 
+def compare_links():
+    """Two independent processes see the same prefixes. Alternate which one reads first."""
+    from scripts import drift_proposal_scope
+
+    times = {k: [] for k in ("plain", "links", "paired_difference")}
+    counts = Counter()
+    seq = 0
+    with worker("step") as plain, worker("links") as linked:
+        for _, history, _ in redecision.histories():
+            expected = {}
+            for source in drift_proposal_scope.inspect(history):
+                origin = {k: source[k] for k in ("turn", "issued", "kind", "target")}
+                for peer in source["peers"]:
+                    expected.setdefault(peer["turn"], []).append({"source": origin, "current": peer})
+
+            for prefix, phase in _snapshots(history):
+                wire = (
+                    json.dumps(
+                        {"messages": prefix, "phase": phase, "compacted": False},
+                        ensure_ascii=False,
+                        allow_nan=False,
+                        separators=(",", ":"),
+                    ).encode()
+                    + b"\n"
+                )
+                seq += 1
+                # Alternating by line would put almost every tool draft first in one process.
+                if counts["tools"] % 2:
+                    result, ns = linked(wire, seq)
+                    current, base_ns = plain(wire, seq)
+                else:
+                    current, base_ns = plain(wire, seq)
+                    result, ns = linked(wire, seq)
+                require(current["state"] == "ready" and current["phase"] == phase)
+                counts[phase] += 1
+                if phase == "tools":
+                    times["plain"].append(base_ns)
+                    times["links"].append(ns)
+                    times["paired_difference"].append(ns - base_ns)
+                    links = result.pop("links")
+                    checks = []
+                    for link in links:
+                        require(set(link) == {"source", "current", "note"} and link["note"])
+                        checks.append({k: link[k] for k in ("source", "current")})
+                        counts["missing_revision"] += int(
+                            link["current"].get("revision_request", {}).get("target") == "not_projected"
+                        )
+                    require(holmes_io._same_json(checks, expected.pop(current["turn"], [])))
+                    counts["links"] += len(links)
+                    counts["positive"] += bool(links)
+                require(holmes_io._same_json(current, result))
+            require(not expected)
+    require(counts == Counter(tools=451, replies=451, answer=24, links=13, positive=11, missing_revision=4))
+    return {"counts": counts, "lines": seq, "timings": {k: _times(values) for k, values in times.items()}}
+
+
 if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--compare-links", action="store_true")
+    compare = cli.parse_args().compare_links
     try:
-        print(json.dumps(run(), sort_keys=True, allow_nan=False))
+        print(json.dumps(compare_links() if compare else run(), sort_keys=True, allow_nan=False))
     except Exception:  # noqa: BLE001 - do not expose any investigation
         sys.exit("Unable to verify the three decision phases.")
