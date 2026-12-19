@@ -148,6 +148,20 @@ def _address_edit(request):
         return None
 
 
+def _unverified(request, old, observation, latest):
+    if observation["visible_from"] >= latest and endpoint_retry._shadows(request, old):
+        return True
+    return (
+        old.scope == request.scope
+        and old.selection in (None, request.selection)
+        and (
+            old.shape is None
+            or observation["category"] == "unverified"
+            or observation.get("inconsistent", False)
+        )
+    )
+
+
 def _assess(step, requests, replies, keys, uncertain, observations):
     call = step["call"]
     request = requests.get(call)
@@ -165,7 +179,17 @@ def _assess(step, requests, replies, keys, uncertain, observations):
         return decision("review", "character_length")
     if step["ready_label"]:
         return decision("review", "readiness_not_filtered")
+    latest = max(observations[n]["visible_from"] for n in step["controls"])
     if step["dropped"]:
+        # scan() excludes unverifiable replies from its positive controls.
+        # A tied or newer one can still invalidate a comparison with an older
+        # projection. A later verified control supersedes this veto.
+        for n, observation in observations.items():
+            if observation["visible_from"] < latest:
+                continue
+            peer = requests.get(n)
+            if peer is None or _unverified(request, peer, observation, latest):
+                return decision("hold", "unverified_history")
         return decision("review", "field_omitted")
     if not step["risks"]:
         return decision("hold", "no_access_risk")
@@ -180,20 +204,13 @@ def _assess(step, requests, replies, keys, uncertain, observations):
         return decision("hold", "candidate_collision")
     # A mixed parallel batch, a newer nonconfirming result or an unverified
     # reply for the same scope disqualifies an automatic experiment.
-    latest = max(observations[n]["visible_from"] for n in step["controls"])
     # Call numbers can be issued positions or archive slots. Check the
     # whole batch before using any one member to suggest a missing field.
     prior = replies.intersection(requests)
     if any(requests[n] is None for n in prior):
         return decision("hold", "incomplete_history")
     for index in prior:
-        old = requests[index]
-        obs = observations[index]
-        if obs["visible_from"] >= latest and endpoint_retry._shadows(request, old):
-            return decision("hold", "unverified_history")
-        if old.scope != request.scope or old.selection not in (None, request.selection):
-            continue
-        if old.shape is None or obs["category"] == "unverified" or obs.get("inconsistent"):
+        if _unverified(request, requests[index], observations[index], latest):
             return decision("hold", "unverified_history")
     controls = set(step["controls"])
     if not controls <= prior:
