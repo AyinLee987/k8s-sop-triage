@@ -15,9 +15,13 @@ from triage import (
 
 def _needs_verification(step):
     # The two supported receipt-only findings always have a draft check
-    # (address_checks or port_checks). Any extra key takes the full path,
-    # including checks a future version might introduce. Gaps are not errors.
-    return bool(step["events"] or step["syntax"] or step.keys() != {"turn", "events", "syntax", "gaps"})
+    # (address_checks or port_checks). Column losses only describe gaps.
+    # Unknown checks still take the full path.
+    return bool(
+        step["events"]
+        or step["syntax"]
+        or step.keys() - {"column_losses"} != {"turn", "events", "syntax", "gaps"}
+    )
 
 
 class DriftObserver(decision_observer.DecisionObserver):

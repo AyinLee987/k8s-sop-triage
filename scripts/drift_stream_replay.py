@@ -117,7 +117,16 @@ def check(steps, expected):
     """Check every display, including turns with no event and the first tied batch."""
     require(holmes_io._same_json(len(steps), expected["turns"]))
     # Reject invisible records before projecting the supplied timeline by turn.
-    for key in ("events", "gaps", "syntax", "first_issue", "first", "first_with_time", "first_action"):
+    for key in (
+        "events",
+        "gaps",
+        "column_losses",
+        "syntax",
+        "first_issue",
+        "first",
+        "first_with_time",
+        "first_action",
+    ):
         for row in expected.get(key, []):
             require(type(row.get("turn")) is int and 1 <= row["turn"] <= len(steps))
     for page in expected.get("status_pages", ()):
@@ -204,6 +213,8 @@ def check(steps, expected):
         require(holmes_io._same_json(current.get("selector_checks", []), selectors))
         for entry in selectors:
             updates["selector_" + entry["stage"]] += 1
+        losses = [p for p in expected.get("column_losses", ()) if p["turn"] == turn]
+        require(holmes_io._same_json(current.get("column_losses", []), losses))
         metadata = [p for p in expected.get("metadata_checks", ()) if p["turn"] == turn]
         require(holmes_io._same_json(current.get("metadata_checks", []), metadata))
         for entry in metadata:

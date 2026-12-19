@@ -58,7 +58,7 @@ def _check_steps(messages, report):
     """Independently truncate the timeline and retain ties including source coordinates."""
     seen, gaps, syntax, status_pages = [], [], [], []
     port_checks, time_checks, column_checks, selector_checks = [], [], [], []
-    metadata_checks, address_checks = [], []
+    metadata_checks, address_checks, column_losses = [], [], []
     address_drafts = {}
     verified = decision_drift.verified_actions(report)
     observed_first = []
@@ -114,6 +114,7 @@ def _check_steps(messages, report):
                 port_checks.append(record)
             seen.extend(step["events"])
             gaps.extend(step["gaps"])
+            column_losses.extend(step.get("column_losses", ()))
             syntax.extend(step["syntax"])
             observed = decision_filters.collect(messages[: i + 1], seen)
             _require(holmes_io._same_json(observed, list(_visible_checks(report, step["turn"]))))
@@ -133,6 +134,7 @@ def _check_steps(messages, report):
     else:
         _require("first_with_time" not in report)
     _require(holmes_io._same_json(column_checks, report.get("column_checks", [])))
+    _require(holmes_io._same_json(column_losses, report.get("column_losses", [])))
     _require(holmes_io._same_json(selector_checks, report.get("selector_checks", [])))
     _require(holmes_io._same_json(metadata_checks, report.get("metadata_checks", [])))
     if column_checks or selector_checks or metadata_checks:
@@ -438,6 +440,23 @@ def collect(args):
         "issues": issues,
         "records": runs,
     }
+
+
+def _gap_note(gap, losses):
+    note = f"- 第 {gap['turn']} 轮 #{gap['issued']} 相比 {_calls(gap['prior'])} 少查了字段。"
+    loss = losses.get(gap["issued"])
+    if loss and loss["turn"] == gap["turn"] and gap["prior"] == [loss["prior_issued"]]:
+        fields = {
+            "service_columns": ("Service 端口号", "选择器的 app 值"),
+            "service_label": ("切片的服务标签",),
+            "container_index": ("第二个普通容器的镜像",),
+        }[loss["issue"]]
+        omitted = "、".join(f"第 {n} 列（{name}）" for n, name in zip(loss["columns"], fields, strict=True))
+        note += f"本次删去了原表{omitted}。"
+        if loss["text_filter"]:
+            note += "文本筛选作用于整行，删列可能改变匹配的对象。"
+        return note + "若在分步核查，请确认其他查询能否补齐。"
+    return note + "可能在分步核查，仅提示检查是否补齐。"
 
 
 def _calls(numbers):
@@ -830,11 +849,9 @@ def render(result):
             lines.append("- **端口核查**　" + _port_note(record))
         for page in row.get("status_pages", ()):
             lines.append("- **日志命中**　" + _status_note(page))
+        losses = {item["issued"]: item for item in row.get("column_losses", ())}
         for gap in row["gaps"]:
-            lines.append(
-                f"- 第 {gap['turn']} 轮 #{gap['issued']} 相比 {_calls(gap['prior'])} 少查了字段。"
-                "可能在分步核查，仅提示检查是否补齐。"
-            )
+            lines.append(_gap_note(gap, losses))
         linked_table = {
             c["issued"]
             for key in ("selector_checks", "column_checks")

@@ -32,6 +32,7 @@ from triage import (
     log_filter_guard,
     log_stages,
     query_review,
+    table_dispatch,
 )
 
 _require = dispatch_review._require
@@ -239,6 +240,35 @@ def earliest(report):
     return report.get("first_action", report.get("first_with_time", report["first_issue"]))
 
 
+def _column_losses(prefix, notices):
+    """Preserve the original column positions only for an exact pending drop.
+
+    Recheck the dispatch proposal on this prefix. Do not parse rendered advice,
+    expose its private draft, or infer a drop from a repeated container index.
+    """
+    drops = {n["issued"]: n for n in notices if n["category"] == "table_columns"}
+    if not drops:
+        return
+    for proposal in table_dispatch.plan(prefix):
+        row = proposal.summary
+        notice = drops.get(row["issued"])
+        if (
+            notice
+            and not row.get("retry")
+            and notice["reason"] == row["issue"]
+            and notice["prior"] == [row["prior_issued"]]
+        ):
+            yield {
+                "turn": row["turn"],
+                "issued": row["issued"],
+                "prior_issued": row["prior_issued"],
+                "prior_visible_from": row["visible_from"],
+                "issue": row["issue"],
+                "columns": row["columns"],
+                "text_filter": row["text_filter"],
+            }
+
+
 def _classify(prefix, note, *, compare_windows=False):
     """Only inspect a validated current decision. Never accept a caller's finding."""
     turn = note["turn"]
@@ -273,6 +303,8 @@ def _classify(prefix, note, *, compare_windows=False):
 
     events.sort(key=lambda event: event["issued"])
     step = {"turn": turn, "events": events, "gaps": gaps, "syntax": syntax}
+    if losses := list(_column_losses(prefix, note["notices"])):
+        step["column_losses"] = losses
     if address_checks:
         step["address_checks"] = address_checks
     if port_checks:
@@ -372,6 +404,7 @@ def locate(messages, *, compacted):
         events, errors, gaps, syntax = [], [], [], []
         port_checks, address_checks, time_checks, column_checks = [], [], [], []
         first_action, selector_checks, metadata_checks = [], [], []
+        column_losses = []
         first_issue, first_with_time = [], []
         turns = {}
         preview = None
@@ -398,6 +431,7 @@ def locate(messages, *, compacted):
             if not first_with_time:
                 first_with_time = issues_with_time(step)
             gaps.extend(step["gaps"])
+            column_losses.extend(step.get("column_losses", ()))
             for issue in note["reply_issues"]:
                 # A literal filter suspicion does not establish a tool error.
                 if issue["diagnostic"] != "literal_filter":
@@ -442,6 +476,7 @@ def locate(messages, *, compacted):
             **({"port_checks": port_checks} if port_checks else {}),
             **({"address_checks": address_checks} if address_checks else {}),
             **({"column_checks": column_checks} if column_checks else {}),
+            **({"column_losses": column_losses} if column_losses else {}),
             **({"selector_checks": selector_checks} if selector_checks else {}),
             **({"metadata_checks": metadata_checks} if metadata_checks else {}),
             **({"first_action": first_action} if column_checks or selector_checks or metadata_checks else {}),

@@ -51,12 +51,14 @@ def test_shared_example_without_saved_investigations(tmp_path):
     assert full.count("**首次**") == 2 and "**后续**" not in full
     assert "#1 返回的报错指向第 2 列" in full and "#2 返回的报错指向 field_selector" in full
     assert "#3 相比 #1 少查了字段" in full
+    assert "第 2 列（Service 端口号）、第 3 列（选择器的 app 值）" in full
     data = json.loads(_demo(tmp_path, "--json"))
     assert data["action_scope"]["turns"] == 1 and data["action_scope"]["actions"] == 2
     record = data["records"][0]
     assert [e["issued"] for e in record["first_action"]] == [1, 2]
     assert record["gaps"][0]["prior"] == [1]
     assert record["gaps"][0]["issued"] == 3
+    assert record["column_losses"][0]["columns"] == [2, 3]
 
 
 def test_clearing_only_one_problem_leaves_the_other_at_its_original_location(tmp_path):
