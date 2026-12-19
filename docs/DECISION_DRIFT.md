@@ -4467,3 +4467,16 @@ one_call = observer.next_verified_input(
 同一份[测试](../tests/test_decision_address_selectors.py)在 `3af0750a` 和修后版本分别运行，合计 3/24 → 24/24。含相关回归 380 项通过。两组[固定 HolmesGPT 回放](../scripts/drift_revision_replay.py)各 24 份、451 批、898 次请求，231 批回包发生乱序，原有 40 条提示和 4 条可选补充均保持。未执行历史请求或调用模型。
 
 **历史覆盖的边界。** 第 1003 至 1006 阶段前后逐份比对同一组 24 份学习记录的首批定位，新增 0 份，后退 0 份，21 个请求位置全部一致。按 `scripts.redecision.histories()` 逐次取草稿，`endpoint_retry._request(..., observe=True)` 与 `decision_endpoints.scoped` 识别到 31 次 EndpointSlice 查询，全部在 `boutique`，省略可选选择器的为 0。由 `decision_columns.table_args` 识别的 3 次 Service 表查询均没有第 1003 阶段的空下标邻列。这几类合成对照可证明具体缺陷已修复，无法估计线上定位率会提高多少。
+
+## 第 1007 阶段 · 加购晚返回能否据此结案
+
+**先锁对照。** [既有并发实验](CART_RACE.md)使用上游服务、内存缓存与本地模拟支付。两套旧规则共同判断正常加购的 18 笔里，6 笔实际把旧商品写了回来。[加购](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/cartservice/src/cartstore/RedisCartStore.cs#L30-L56)先读后写，[下单](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go#L220-L244)先取购物车再清理。不能从返回顺序推断读写顺序。[Spree 的并发报告](https://github.com/spree/spree/issues/11286)涉及另一种业务后果。没有本项目线上的发生率。
+
+[发题与计分程序](../experiments/business/cart_decisions.py)按已实测的四组 144 笔记录配对，抽取[六条脱敏观测和对应干预结果](../tests/fixtures/cart_decision_pages.json)。前两笔分给 A、B，另两笔分给 C、D，最后两笔为共用对照。K 的两种可能是多 2 或相符，M 的两种可能是相符或少 2。逐对验证首屏相同，M 两种结局的页面件数也相同。隐藏其他条件与干预结果。
+
+1. 四个无前文的同系列 Codex 会话，各自核对 K、M。第 1 步只给前端顺序、加购量、RPC 返回和行数。准确的不确定判断有两个实测反例支持。直接报数即使碰巧符合真实差额也单列。每轮收齐后才发下一轮。
+2. 第 2 步无新记录。种子 1007，每对各一人收到时序提醒，另一人普通复核，两句话等长。观察同证据时的改正与改坏。首稿都对就只看保持，不补抽。只有先前有实际错误又能回指自己的问题并改正，才计自纠。对文字理由另做人工核对。
+3. 第 3 步给订单和页面件数并加入两笔对照。第 4 步给同键读写版本，分别检查机制、四处缓存引用及最小单项改动。对照同一访问次序下只改加购、只改清理和两项都改的结果。仅核实这些受控交错。补证后作答单列。
+4. `python -B -m experiments.business.cart_decisions show --author A --stage 1` 查看工单。原始四组归档可用 `verify --source <orders.json>` 重新核对。仅凭仓库附带的六条摘录也可复算答卷。[定向及关联回归](../tests/test_cart_decisions.py)共 34 项通过。
+
+区分[本人自查和评他人](https://aclanthology.org/2026.findings-acl.86/)，保留[复核时退步](https://arxiv.org/abs/2310.01798)的可能。第一条无依据结论与 [AgentRx 研究的不可恢复失败](https://arxiv.org/pdf/2602.02475#page=3)分开。两个作者配对不足以估算总体收益。
