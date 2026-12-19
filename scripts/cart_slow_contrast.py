@@ -76,6 +76,36 @@ def _packet(pages):
     return "\n\n".join(parts) + "\n"
 
 
+def _swap_methods(early, late):
+    """Change method and matching status only in the evicted prefix, leaving both witnesses intact."""
+    before, after = early.wire.splitlines(), late.wire.splitlines()
+    require(before[307:] == after[:-307])
+    remaining = {"POST": 84, "GET": 84}
+    changed = {}
+    for i, line in enumerate(before[:307]):
+        prefix, stamp, text = line.split(" ", 2)
+        event = json.loads(text)
+        verb = event["http.req.method"]
+        if remaining[verb]:
+            remaining[verb] -= 1
+            event["http.req.method"], event["http.resp.status"] = (
+                ("GET", 200) if verb == "POST" else ("POST", 302)
+            )
+            value = json.dumps(event, sort_keys=True, separators=(",", ":"))
+            before[i] = f"{prefix} {stamp} {value}"
+            changed[text] = value
+    require(len(changed) == 168 and not any(remaining.values()))
+    rows = tuple(source.counts._parse(r.at, changed.get(r.text, r.text)) for r in early.requests)
+    return source._Snapshot("\n".join(before), rows)
+
+
+def _method_counts(snapshot):
+    rows = [
+        r for r in snapshot.requests if 0 <= r.at <= source._END and r.path == "/cart" and 100 <= r.ms <= 999
+    ]
+    return {method: sum(r.method == method for r in rows) for method in ("GET", "POST")}
+
+
 def compare(api):
     fixed, early, late = source._snapshots()
     worlds = {
@@ -97,9 +127,15 @@ def compare(api):
     # Separate retention counterexample. Only the number retained at the later read is known here.
     rolled, retained = source._world(api, early, late)
     require(rolled == original and retained["structured_get"] == 641)
+    mixed = _swap_methods(early, late)
+    alternative, _ = source._world(api, mixed, late)
+    require(alternative == original)
+    split = {"original": _method_counts(early), "alternative": _method_counts(mixed)}
+    require(split == {"original": {"GET": 85, "POST": 0}, "alternative": {"GET": 1, "POST": 84}})
     text = _packet(original)
     return {
         "worlds": details,
+        "three_digit_methods_at_second_read": split,
         "retained_get_in_later_read": retained["structured_get"],
         "same_four_results": True,
         "packet_sha256": hashlib.sha256(text.encode()).hexdigest(),

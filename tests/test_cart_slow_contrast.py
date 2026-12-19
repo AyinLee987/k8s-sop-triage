@@ -12,7 +12,12 @@ from scripts import log_rotation_repro as source
 def test_each_route_can_cross_independently_on_the_same_visible_evidence():
     calls = []
     result, packet = experiment.compare(_api(calls))
-    assert len(calls) == 20
+    assert len(calls) == 25
+    assert result["three_digit_methods_at_second_read"] == {
+        "original": {"GET": 85, "POST": 0},
+        "alternative": {"GET": 1, "POST": 84},
+    }
+    assert calls[17:] and [wire for _, wire in calls[17:20]] == [wire for _, wire in calls[22:25]]
     assert result["same_four_results"] and result["retained_get_in_later_read"] == 641
     for tag, n, m in (("base", 0, 0), ("get", 37, 0), ("post", 0, 34)):
         world = result["worlds"][tag]
@@ -46,7 +51,29 @@ def test_only_unshown_durations_differ(method, n, before, after):
     assert changed == n
 
 
-@pytest.mark.parametrize("index", [6, 12, 19])
+def test_only_the_evicted_prefix_changes_and_both_latest_rows_survive():
+    _, early, late = source._snapshots()
+    mixed = experiment._swap_methods(early, late)
+    differences = 0
+    for i, (a, b) in enumerate(zip(early.wire.splitlines(), mixed.wire.splitlines(), strict=True)):
+        if a == b:
+            continue
+        assert i < 307
+        prefix, stamp, text = a.split(" ", 2)
+        new_prefix, new_stamp, updated = b.split(" ", 2)
+        assert (prefix, stamp) == (new_prefix, new_stamp)
+        old, new = json.loads(text), json.loads(updated)
+        verb = old.pop("http.req.method")
+        assert new.pop("http.req.method") == ("GET" if verb == "POST" else "POST")
+        assert {old.pop("http.resp.status"), new.pop("http.resp.status")} == {200, 302}
+        assert old == new
+        differences += 1
+    assert differences == 168
+    with pytest.raises(ValueError):
+        experiment._swap_methods(early, early)
+
+
+@pytest.mark.parametrize("index", [6, 12, 19, 21, 22])
 def test_any_reply_field_can_break_indistinguishability(index):
     def damage(result, i):
         if i == index:
