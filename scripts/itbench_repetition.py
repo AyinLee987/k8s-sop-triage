@@ -34,7 +34,7 @@ def before_dispatch(prefix, draft):
     strings. Re-use the offline parser over this prefix, which ends at the draft.
     """
     key = _id(draft)
-    if not isinstance(key, str) or not key.strip():
+    if not isinstance(key, str) or not key.strip() or not base._complete(draft):
         return None
     fn = draft["payload"]
     if fn["type"] != "function_call" or fn.get("name") != "shell" or fn.get("arguments") != "":
@@ -71,19 +71,26 @@ def _grade(hints, report, shells):
     }
     targets = {end for _, end in edges}
     counts = Counter(drafts=len(hints), expected=len(targets))
+    warned = {h["issued"] for h in hints}
+    require(len(warned) == len(hints))
     verified = set()
     for hint in hints:
         n = hint["issued"]
         if all((p["issued"], n) in edges for p in hint["prior"]):
             verified.add(n)
+        elif any((p["issued"], n) in edges for p in hint["prior"]):
+            counts["partial_sources"] += 1
         elif resolved[n] in ("zero", "nonzero"):
             counts["conflicting_exit"] += 1
         else:
             counts["unverified"] += 1
     counts["verified"] = len(verified)
-    counts["missed"] = len(targets - verified)
+    counts["missed"] = len(targets - warned)
     counts["sessions_warned"] = int(bool(hints))
-    require(counts["verified"] + counts["conflicting_exit"] + counts["unverified"] == len(hints))
+    require(
+        sum(counts[k] for k in ("verified", "partial_sources", "conflicting_exit", "unverified"))
+        == len(hints)
+    )
     # A single next draft can serve several parallel failures. Measure a run
     # once at its last member, using the longest observable path into a merge.
     depth = {}

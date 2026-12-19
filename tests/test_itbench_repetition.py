@@ -150,6 +150,53 @@ def test_unrelated_shell_starts_a_new_streak():
     assert result["counts"]["warn_at_2"] == result["counts"]["runs_2"] == 2
 
 
+def test_late_ambiguous_source_does_not_make_a_warned_target_a_miss():
+    result = rep.scan(
+        [
+            _user(),
+            _turn(),
+            _call("a", ""),
+            _call("b", ""),
+            _eof("b"),
+            _eof("a"),
+            _turn(),
+            _call("c", ""),
+            _eof("c"),
+            _call("a"),
+        ]
+    )
+    [row] = result["positions"]
+    assert len(row["prior"]) == 2
+    c = result["counts"]
+    assert c["expected"] == c["drafts"] == c["partial_sources"] == 1
+    assert c["missed"] == c["verified"] == 0
+
+
+@pytest.mark.parametrize("status", ["in_progress", "incomplete", "failed", None, False, {}])
+@pytest.mark.parametrize("outer", [True, False])
+@pytest.mark.parametrize("index", [2, 3, 5, 6])
+def test_nonfinal_item_is_not_evidence(status, outer, index):
+    records = [*_prefix(), _call("b", ""), _eof("b")]
+    event = records[index]
+    (event if outer else event["payload"])["status"] = status
+    report = rep.scan(records)
+    c = report["counts"]
+    assert c["expected"] == c["missed"] == c["verified"] == 0
+    assert c["drafts"] == c.get("unverified", 0) == int(index == 6)
+    assert c["located"] == 1
+
+
+def test_final_items_accepted_and_pending_item_blocks_skipping_a_sibling():
+    records = [*_prefix(), _call("b", ""), _eof("b")]
+    for i in (2, 3, 5, 6):
+        records[i]["status"] = records[i]["payload"]["status"] = "completed"
+    assert rep.scan(records)["counts"]["verified"] == 1
+    other = _call("intervening")
+    other["payload"]["status"] = "in_progress"
+    records.insert(5, other)
+    assert not rep.scan(records)["positions"]
+
+
 def test_mock_tree_aggregates_counts_only(monkeypatch):
     _install(monkeypatch)
     result = base.collect(pilot=True, analyze=rep.scan)

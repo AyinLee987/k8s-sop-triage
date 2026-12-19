@@ -69,8 +69,15 @@ def _relation(source, later):
     return "same" if holmes_io._same_json(left, right) else "changed"
 
 
+def _complete(record):
+    # Archived response items often omit status. An explicit non-final state
+    # on either layer overrides that convention, even for an apparent EOF.
+    return all(part.get("status", "completed") == "completed" for part in (record, record["payload"]))
+
+
 def _events(records):
     calls = []
+    incomplete = set()
     replies = defaultdict(list)
     stats = Counter()
     barriers = []
@@ -104,6 +111,9 @@ def _events(records):
             if kind == "function_call_output":
                 continue
             key = ""
+        complete = _complete(event)
+        if not complete:
+            incomplete.add(key)
         if kind == "function_call":
             shell = payload.get("name") == "shell"
             # Retain only arguments needed for in-memory equality, never return them.
@@ -115,7 +125,7 @@ def _events(records):
                     context,
                     key,
                     shell,
-                    payload.get("arguments") if shell else None,
+                    payload.get("arguments") if shell and complete else None,
                 )
             )
         else:
@@ -129,6 +139,8 @@ def _events(records):
         results = replies.get(c.key, [])
         if not c.key or ids[c.key] != 1 or len(results) != 1:
             stats["unbound_calls"] += 1
+        elif c.key in incomplete:
+            stats["incomplete_calls"] += 1
         elif not c.segment or results[0][1] != c.segment or results[0][0] <= c.line:
             stats["invalid_order_or_segment"] += 1
         else:
