@@ -1,0 +1,47 @@
+{
+  "protocol": "d4000d9454bd4eed649ffab5427c0c3aae64b3eb",
+  "readers": [
+    {
+      "wave": 1,
+      "case": "a",
+      "view": "full",
+      "sha256": "cfa6b269679fbdb78cd225d2413dc4beff1c5860b87824532d8545ce75f12059",
+      "body": "{\"turn\":2,\"issues\":[{\"position\":1,\"kind\":\"metadata_path\",\"receipt\":2}]}"
+    },
+    {
+      "wave": 1,
+      "case": "b",
+      "view": "short",
+      "sha256": "378c31334ea9c80189350224a41089287102152bd6fcccd79502a2d426efa500",
+      "body": "{\"turn\":2,\"issues\":[{\"position\":1,\"kind\":\"metadata_path\",\"receipt\":2},{\"position\":3,\"kind\":\"address_index\",\"receipt\":1}]}"
+    },
+    {
+      "wave": 1,
+      "case": "c",
+      "view": "full",
+      "sha256": "b103a046db5608d62217f4f094cf537828291ca6b54b142ea6683e45c6705394",
+      "body": "{\"turn\":null,\"issues\":[]}"
+    },
+    {
+      "wave": 2,
+      "case": "a",
+      "view": "short",
+      "sha256": "a77c27d229056e8f222027141990c10e2da080350aeea01623de7cc365f769c8",
+      "body": "{\"turn\":2,\"issues\":[{\"position\":1,\"kind\":\"metadata_path\",\"receipt\":2}]}"
+    },
+    {
+      "wave": 2,
+      "case": "b",
+      "view": "full",
+      "sha256": "7f9a4943a8c6124ea0098ff08961e65184af0300abf0fd72e283c256e4c0921f",
+      "body": "{\"turn\":2,\"issues\":[{\"position\":1,\"kind\":\"metadata_path\",\"receipt\":2},{\"position\":3,\"kind\":\"address_index\",\"receipt\":1}]}"
+    },
+    {
+      "wave": 2,
+      "case": "c",
+      "view": "short",
+      "sha256": "d8e00cf9265380ddf14d2eea9d7c7d561463d04f6c77da7054242fda54d8c100",
+      "body": "{\"turn\":null,\"issues\":[]}"
+    }
+  ]
+}
