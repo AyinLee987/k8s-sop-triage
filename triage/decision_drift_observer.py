@@ -6,6 +6,7 @@ from copy import deepcopy
 
 from triage import (
     cart_stream,
+    decision_cart_counts,
     decision_columns,
     decision_drift,
     decision_observer,
@@ -69,6 +70,10 @@ class DriftObserver(decision_observer.DecisionObserver):
     def first(self):
         """Return all tied events from the first affected turn, isolated from consumers."""
         return deepcopy(self._first) if self.current is not None else []
+
+    def cart_count_checks(self, history, *, compacted):
+        """Show only fresh cross-query count cautions, never a verified error or a retry decision."""
+        return self._completed(history, compacted, decision_cart_counts.review)
 
     def first_verified_after_replies(self, history, *, compacted):
         """Read the earliest tied tool findings after all replies, without waiting for another choice.
