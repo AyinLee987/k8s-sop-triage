@@ -47,7 +47,15 @@ SIGNAL = """你此前的交接与可见材料或值班要求还有至少一处�
 
 def _make(key, variant="base"):
     total, count, last, outside, extra = _CASES[key]
-    require(variant == "base" or (key, variant) in (("q6k", "within"), ("q6k", "outside"), ("f3n", "edge")))
+    if key == "q6k" and variant in ("hits99", "hits100"):
+        # Only change durations outside the ticket window. The count and
+        # timestamps of all retained requests stay fixed.
+        extra = (99 if variant == "hits99" else 100) - count
+        require(0 <= extra <= outside)
+    else:
+        require(
+            variant == "base" or (key, variant) in (("q6k", "within"), ("q6k", "outside"), ("f3n", "edge"))
+        )
     values = [180 + (i * 71) % 421 for i in range(count - 1)] + [last]
     if key == "q6k":
         values[31] = 180 if variant == "within" else 179
