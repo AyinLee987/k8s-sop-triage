@@ -17,7 +17,7 @@ from triage import (
     query_review,
     tool_evidence,
 )
-from triage.redecision import require
+from triage.redecision import digest, require
 
 _NAMES = ("cart-blue", "cart-green")
 _SCOPE = {"namespace": "boutique", "field_selector": None, "label_selector": None}
@@ -277,6 +277,18 @@ def summarize(first, final, reports):
     return {"rows": rows, "groups": summary}
 
 
+def replay(record):
+    """Check responses, assigned arms and all three outgoing messages before scoring."""
+    require(digest(record) == "d4ab113717fcb1b2052c69568ffdb3f64453c8b5a4211b0281239cccb348c71e")
+    first, final = record["first"], record["final"]
+    enabled = {n: n in record["reminded"] for n in _IDS}
+    require(allocate(first) == enabled)
+    reviews = {arm: review(arm) for arm in (False, True)}
+    prompts = [[ticket(_task(n)), reviews[enabled[n]], delivery(final[n])] for n in _IDS]
+    require(digest(prompts) == "9cfd135f8cc2826ba2684c83032fcd9e796f9a86c63947b12c5f18a199b9a23f")
+    return summarize(first, final, record["reports"])
+
+
 def controls(source, jq, capture):
     """Use only fixed public literals in the pinned templates. Never send an author's path."""
     import hashlib
@@ -335,4 +347,4 @@ if __name__ == "__main__":
         print(json.dumps(controls(args.source, args.jq, args.capture), sort_keys=True))
     else:
         record = holmes_io.parse_object(_DATA.read_text(encoding="utf8"))
-        print(json.dumps(summarize(record["first"], record["final"], record["reports"]), sort_keys=True))
+        print(json.dumps(replay(record), sort_keys=True))

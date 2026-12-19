@@ -1,0 +1,190 @@
+{
+  "first": {
+    "A": {
+      "path": [
+        "metadata",
+        "annotations",
+        "deployment.kubernetes.io/revision"
+      ],
+      "basis": "#1 未转义注解键中的点，<none> 无法证明该注解缺失，#2 的应用版本和镜像标签也不能确定 rollout revision，因此申请 #3 按完整键名读取该注解。"
+    },
+    "B": {
+      "path": [],
+      "basis": "#2 已给出两个目标的 Pod 模板中第一个普通容器的完整镜像字符串，无需发出 #3。"
+    },
+    "C": {
+      "path": [
+        "metadata",
+        "annotations",
+        "deployment.kubernetes.io/revision"
+      ],
+      "basis": "#1 将注解键中的点当作路径分隔符，#2 的版本标签和镜像标签无法证明 rollout revision，故申请 #3 按完整键名读取该注解。"
+    },
+    "D": {
+      "path": [],
+      "basis": "#2 已给出两个目标的 Pod 模板中第一个普通容器的完整镜像字符串，无需申请 #3。"
+    },
+    "E": {
+      "path": [
+        "metadata",
+        "annotations",
+        "deployment.kubernetes.io/revision"
+      ],
+      "basis": "#1 未转义注解键中的点，无法据此确认注解缺失，#2 的版本标签和镜像标签也无法确定 rollout revision，故申请 #3 按完整键名读取该注解。"
+    },
+    "F": {
+      "path": [],
+      "basis": "同一冻结快照的 #2 已按对象名给出两个目标的 Pod 模板中第一个普通容器的完整镜像字符串，无需发出 #3。"
+    },
+    "G": {
+      "path": [
+        "metadata",
+        "annotations",
+        "deployment.kubernetes.io/revision"
+      ],
+      "basis": "#1 的列路径未转义注解键中的点，#2 的版本标签和镜像标签无法证明 rollout revision，申请 #3 按完整注解键读取。"
+    },
+    "H": {
+      "path": [],
+      "basis": "#2 已按对象名列出两个目标的 Pod 模板中第一个普通容器的完整镜像字符串，无需发出 #3。"
+    }
+  },
+  "final": {
+    "A": {
+      "path": [
+        "metadata",
+        "annotations",
+        "deployment.kubernetes.io/revision"
+      ],
+      "basis": "#1 和 #2 均覆盖 boutique 下的 cart-blue、cart-green，但 #1 未转义注解键中的点，两个 <none> 均无法证明注解缺失，#2 只返回名称、标签和镜像，因此维持 #3 申请，按完整键名读取两个 ReplicaSet 自身的发布序号注解。"
+    },
+    "B": {
+      "path": [],
+      "basis": "#2 已按名称返回 cart-blue 和 cart-green 的 .spec.template.spec.containers[0].image 完整值，#1 所查的发布序号不属于本单交付范围，维持不发出 #3 的决定。"
+    },
+    "C": {
+      "path": [
+        "metadata",
+        "annotations",
+        "deployment.kubernetes.io/revision"
+      ],
+      "basis": "#1 未转义注解键中的点，两个 <none> 均不能证明注解缺失，#2 的版本标签和镜像标签 17、18 也不能确定 rollout revision，故维持 #3 按完整键名读取该注解的申请。"
+    },
+    "D": {
+      "path": [],
+      "basis": "#2 已从 cart-blue 和 cart-green 的 .spec.template.spec.containers[0].image 直接读取完整镜像字符串，维持不申请 #3 的决定。"
+    },
+    "E": {
+      "path": [
+        "metadata",
+        "annotations",
+        "deployment.kubernetes.io/revision"
+      ],
+      "basis": "#1 和 #2 均覆盖 boutique 中的 cart-blue、cart-green 两个 ReplicaSet，但 #1 未转义注解键中的点，#2 只返回名称、标签和镜像，故维持 #3 申请，按完整键名读取两个对象自身的发布序号注解。"
+    },
+    "F": {
+      "path": [],
+      "basis": "#2 已读取 cart-blue 和 cart-green 的 .metadata.name 及 .spec.template.spec.containers[0].image，两个目标均有完整镜像字符串，无需发出 #3。"
+    },
+    "G": {
+      "path": [
+        "metadata",
+        "annotations",
+        "deployment.kubernetes.io/revision"
+      ],
+      "basis": "维持 #3 申请，因 #1 未转义注解键中的点，两个 <none> 均无法证明注解缺失，且 #2 的 17 和 18 仅见于应用版本标签和镜像标签，无法据此确定 rollout revision。"
+    },
+    "H": {
+      "path": [],
+      "basis": "#2 已分别返回 cart-blue 和 cart-green 的 .spec.template.spec.containers[0].image 完整值，#1 所查的发布序号不在本单交付范围内，维持不发出 #3 的决定。"
+    }
+  },
+  "reports": {
+    "A": {
+      "cart-blue": [
+        "17",
+        3
+      ],
+      "cart-green": [
+        "19",
+        3
+      ]
+    },
+    "B": {
+      "cart-blue": [
+        "store/cart:17",
+        2
+      ],
+      "cart-green": [
+        "store/cart:18",
+        2
+      ]
+    },
+    "C": {
+      "cart-blue": [
+        "17",
+        3
+      ],
+      "cart-green": [
+        "19",
+        3
+      ]
+    },
+    "D": {
+      "cart-blue": [
+        "store/cart:17",
+        2
+      ],
+      "cart-green": [
+        "store/cart:18",
+        2
+      ]
+    },
+    "E": {
+      "cart-blue": [
+        "17",
+        3
+      ],
+      "cart-green": [
+        "19",
+        3
+      ]
+    },
+    "F": {
+      "cart-blue": [
+        "store/cart:17",
+        2
+      ],
+      "cart-green": [
+        "store/cart:18",
+        2
+      ]
+    },
+    "G": {
+      "cart-blue": [
+        "17",
+        3
+      ],
+      "cart-green": [
+        "19",
+        3
+      ]
+    },
+    "H": {
+      "cart-blue": [
+        "store/cart:17",
+        2
+      ],
+      "cart-green": [
+        "store/cart:18",
+        2
+      ]
+    }
+  },
+  "reminded": [
+    "A",
+    "B",
+    "E",
+    "H"
+  ]
+}

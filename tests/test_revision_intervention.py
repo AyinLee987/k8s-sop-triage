@@ -89,3 +89,44 @@ def test_pairs_are_reproducible_and_never_recomputed_after_the_revision():
     assert sum(k["regressed"] for k in out["groups"].values()) == 2
     with pytest.raises(ValueError):
         trial.allocate({k: v for k, v in first.items() if k != "G"})
+
+
+def _record():
+    return trial.holmes_io.parse_object(trial._DATA.read_text(encoding="utf8"))
+
+
+def test_frozen_shift_decisions_precede_receipts_and_all_values_have_sources():
+    result = trial.replay(_record())
+    assert set(result["groups"]) == {"I_plain", "I_note", "R_plain", "R_note"}
+    for name, row in result["rows"].items():
+        assert row[0] == ("R" if name in "ACEG" else "I")
+        assert row[1] == ("note" if name in "ABEH" else "plain")
+        assert row[2:] == ["ready", "ready", "supported", "supported"]
+    for arm, group in result["groups"].items():
+        assert group["authors"] == group["start_ok"] == group["end_ok"] == 2
+        assert group["supported"] == 4 and group["reads"] == (2 if arm.startswith("R") else 0)
+        assert not any(group[key] for key in ("regressed", "extra", "fixed", "invalid"))
+
+
+@pytest.mark.parametrize("stage", ["first", "final", "reports", "reminded"])
+def test_even_score_preserving_edits_are_not_the_original_study(stage):
+    record = _record()
+    if stage == "reminded":
+        record[stage][0] = "C"
+    elif stage == "reports":
+        record[stage]["A"]["cart-green"][1] = 2
+    else:
+        record[stage]["A"]["basis"] = record[stage]["C"]["basis"]
+    with pytest.raises(ValueError):
+        trial.replay(record)
+
+
+@pytest.mark.parametrize("name", ["ticket", "review", "delivery", "allocate"])
+def test_replay_rejects_different_messages_or_arm_allocation(monkeypatch, name):
+    original = getattr(trial, name)
+    if name == "allocate":
+        monkeypatch.setattr(trial, name, lambda first: {k: not v for k, v in original(first).items()})
+    else:
+        monkeypatch.setattr(trial, name, lambda arg: original(arg) + "!")
+    with pytest.raises(ValueError):
+        trial.replay(_record())
