@@ -1885,3 +1885,9 @@ Get-Content -Raw -Encoding utf8 examples/drift-service-selector.json | python -B
 **实测陷阱**。两项都有值时，`.spec.ports[].name` 在全部 64 行都与 `[0]` 相同。单独打印的一行得到 `metrics` 和 `9090`，换用 `[*]` 才看到 `metrics,grpc` 和 `9090,50051`，两次均无报错。见 [client-go 对空下标的解析](https://github.com/kubernetes/client-go/blob/v0.36.1/util/jsonpath/parser.go#L275-L317)及[执行时如何取区间](https://github.com/kubernetes/client-go/blob/v0.36.1/util/jsonpath/jsonpath.go#L280-L320)。该行为仅适用于这里的 kubectl 表格路径，不外推到 jq。
 
 [评分对照](../tests/test_service_authors.py)按作者引用的请求，查找所有已见列相同、正确结论相反的替代行。无反例也要直接读到目标位置的名称和数值，以及完整选择器或足以否定相等的条件。即使猜对所有值，仅读第一组端口和 app 也只能支持 3/8 项。取全端口、选择器可支持 8/8。只有一个场景，三个顺序。先封存正常交卷，再单列无新证据复核中的纠正和误改。
+
+## 第 847 阶段 · 原作者确实会漏读第二项吗？
+
+[三位隔离作者的公开提交](../tests/fixtures/service_author_responses.json)使用同一个合成快照，三种行序。三人第一次都选了 `.spec.ports` 和 `.spec.selector`，连列名都相同。各查一次，补查 0 次。初次交卷 24/24 项正确且有直接依据，包括 metrics 排第一和 app 相同但另有限制的行。无新增资料复核后 24 项均未改变，误改 0 项。
+
+**自纠率无法估计。** 没有作者在初稿中犯错，三人只覆盖一种取数方法。题面说明可读完整映射和数组，不能据此推断长流程中的选列习惯。停止追加同类提示。前一阶段的空下标行为可以复现，本轮未见作者这样取数。

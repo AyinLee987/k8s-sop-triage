@@ -1,7 +1,9 @@
 """Check what the author actually saw, including correct answers without evidence."""
 
+import json
 from collections import Counter
 from itertools import product
+from pathlib import Path
 
 import service_authors as trial
 
@@ -103,3 +105,16 @@ def test_only_cited_successful_reads_count():
     answer = _answers([2])
     answer["rows"]["shippingservice"] = [9090, [2], None, []]
     assert Counter(trial.assess(calls, answer).values()) == Counter(wrong=1, unknown=1, supported=6)
+
+
+def test_frozen_initial_submissions_and_reviews():
+    path = Path(__file__).with_name("fixtures") / "service_author_responses.json"
+    submissions = json.loads(path.read_text(encoding="utf8"))
+    assert len(submissions) == 3
+    assert len({s["calls"][0]["columns"] for s in submissions}) == 1
+    for i, record in enumerate(submissions):
+        assert len(record["calls"]) == 1
+        shown = trial.reply(i, record["calls"]).splitlines()[2:6]
+        assert [r.split("\t")[0] for r in shown] == list(record["initial"]["rows"])
+        assert record["review"] == record["initial"]
+        assert Counter(trial.assess(record["calls"], record["initial"]).values()) == Counter(supported=8)
