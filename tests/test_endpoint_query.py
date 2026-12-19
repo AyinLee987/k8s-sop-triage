@@ -34,7 +34,9 @@ def query(expr, rows=(), err=None, *, kind="endpointslices", version=VERSION, **
     )
     result = call["result"]
     data = json.loads(result["data"])
-    data.update(results=rows, total_items_processed=0 if err else max(10, len(rows)))
+    # An empty unfiltered projection needs an empty input. Tests for a filter
+    # rejecting a nonempty page set the processed count explicitly.
+    data.update(results=rows, total_items_processed=0 if err or not rows else max(10, len(rows)))
     result["data"] = json.dumps(data)
     return call
 
