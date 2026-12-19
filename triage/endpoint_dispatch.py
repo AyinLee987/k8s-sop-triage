@@ -181,12 +181,13 @@ def _assess(step, requests, replies, keys, uncertain, observations):
     # A mixed parallel batch, a newer nonconfirming result or an unverified
     # reply for the same scope disqualifies an automatic experiment.
     latest = max(observations[n]["visible_from"] for n in step["controls"])
-    for index in replies:
-        if index not in requests:
-            continue
+    # Call numbers can be issued positions or archive slots. Check the
+    # whole batch before using any one member to suggest a missing field.
+    prior = replies.intersection(requests)
+    if any(requests[n] is None for n in prior):
+        return decision("hold", "incomplete_history")
+    for index in prior:
         old = requests[index]
-        if old is None:
-            return decision("hold", "incomplete_history")
         obs = observations[index]
         if obs["visible_from"] >= latest and endpoint_retry._shadows(request, old):
             return decision("hold", "unverified_history")
@@ -194,11 +195,15 @@ def _assess(step, requests, replies, keys, uncertain, observations):
             continue
         if old.shape is None or obs["category"] == "unverified" or obs.get("inconsistent"):
             return decision("hold", "unverified_history")
-        if index in step["controls"]:
-            if index not in step["previous_errors"]:
-                return decision("hold", "conflicting_controls")
-            if endpoint_retry._port_mode(old.shape) != "not_read" and step["ports"] == "not_read":
-                return decision("review", "field_omitted")
+    controls = set(step["controls"])
+    if not controls <= prior:
+        return decision("hold", "incomplete_history")
+    if not controls.issubset(step["previous_errors"]):
+        return decision("hold", "conflicting_controls")
+    if step["ports"] == "not_read" and any(
+        endpoint_retry._port_mode(requests[n].shape) != "not_read" for n in controls
+    ):
+        return decision("review", "field_omitted")
     if request.params.get("namespace") == "boutique" and (
         issue := endpoint_scope.pending_issue(request.params, request.shape, require_known=True)
     ):

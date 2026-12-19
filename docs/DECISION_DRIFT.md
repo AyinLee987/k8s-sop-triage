@@ -321,7 +321,7 @@ python -B -I -S scripts/decision_drift.py --learn --archive-map --verify --json
 
 ## 第 719 阶段 · 哪一轮首次公开了推荐调用的判断？
 
-假如同一判断在排查中途已经写过一次，就可能提前复核。对照证据首次可见、同轮有公开陈述和交稿这三个时间点。[Holmes 的消息处理](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1368-L1416)区分正文与内部推理。只按实际公开的助手正文检查，不能从一条查询反推 Agent 的看法。参考 [AgentRx 第 3 页](https://arxiv.org/pdf/2602.02475#page=3)区分局部问题和关键失败，并借鉴 [AgentDebugX 第 4 页](https://arxiv.org/pdf/2607.18754#page=4)的整段和局部交叉核对。
+假如同一判断在排查中途已经写过一次，就可能提前复核。对照证据首次可见、同轮有公开陈述和交稿这三个时间点。[Holmes 的消息处理](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1533-L1543)区分正文与内部推理。只按实际公开的助手正文检查，不能从一条查询反推 Agent 的看法。参考 [AgentRx 第 3 页](https://arxiv.org/pdf/2602.02475#page=3)区分局部问题和关键失败，并借鉴 [AgentDebugX 第 4 页](https://arxiv.org/pdf/2607.18754#page=4)的整段和局部交叉核对。
 
 运行 `python -B -I -S scripts/drift_public.py`。[脚本](../scripts/drift_public.py)在每轮决定前截断回放，重算[镜像版本、推荐列表和商品页依据](CATALOG_SCOPE.md)。只输出轮次、计数与类别。固定 24 份学习记录共 451 个工具轮，52 轮有非空公开正文。仅两份具备所需证据。
 
@@ -1437,7 +1437,7 @@ model_input = messages if candidate is None else candidate
 
 原始请求顺序、工具结果正文和消息类型保留。只在对应工具回包的临时副本末尾添加标明来源的核对文本，清除该副本上过期的计数。定位按调用 ID 匹配，允许回包倒序。新一批提示不能与旧日志提示叠加。压缩、签名、缺页、调用不匹配、目标正文为非文本或超出预算时放弃整批修改。宿主仍需核实真实上下文余量，字节数不能替代模型分词。该方法不批准、重试或重选工具。
 
-[固定版 Holmes](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1255-L1374) 先调用模型，再把模型的新选择追加到历史。沿用第 730 阶段的离线接口替身，仅在本次调用前换用临时副本。参照 [AgentRx 的分步核查](https://github.com/microsoft/AgentRx#step-by-step-usage)分开证据与最终归因。参照 [ReflecTool-Bench](https://aclanthology.org/2026.findings-acl.86/)区分外部协助和原作者纠错。
+[固定版 Holmes](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1371-L1489) 先调用模型，再把模型的新选择追加到历史。沿用第 730 阶段的离线接口替身，仅在本次调用前换用临时副本。参照 [AgentRx 的分步核查](https://github.com/microsoft/AgentRx#step-by-step-usage)分开证据与最终归因。参照 [ReflecTool-Bench](https://aclanthology.org/2026.findings-acl.86/)区分外部协助和原作者纠错。
 
 ### 送达核验
 
@@ -1484,7 +1484,7 @@ Get-Content -Raw -Encoding utf8 examples/drift-first.json | python -B -I -S scri
 - `--after-replies 1` 只取第一轮的完整工具批次。想自己提供截断的记录，可在标准输入传入 `{"compacted":false,"messages":[...]}`，以完整工具回包结尾，直接用 `--stdin --after-replies`。如需在本机复查第 13 轮的 #24，用 `--run FL07-r3 --after-replies 13`。
 - `--json` 输出本轮编号、回包数和各动作的发出号、类别、核实依据与简短提示。只看本批，不重复列更早的问题。与 `--first-verified` 和 `--through-turn` 分开使用。报告没有问题项只表示本批没有足够依据。缺回包、重复 ID、压缩或输入不受支持时，程序以非零状态退出，不输出部分结论。
 
-[Holmes 工具按完成顺序返回](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1450-L1456)，收到部分回包后有可能取消。[下一轮开始](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1197-L1201)也会检查取消状态。[工具调用流程](https://developers.openai.com/api/docs/guides/function-calling)区分执行工具和再次请求模型。这里不能从本地记录证明后续是否真的调了模型，也无法恢复未保存的内容。
+[Holmes 工具按完成顺序返回](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1572-L1579)，收到部分回包后有可能取消。[下一轮开始](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1299-L1302)也会检查取消状态。[工具调用流程](https://developers.openai.com/api/docs/guides/function-calling)区分执行工具和再次请求模型。这里不能从本地记录证明后续是否真的调了模型，也无法恢复未保存的内容。
 
 复核时逐批截断 24 份学习记录。分别给出只到该批回包的前缀和整段记录加轮次，451 批、898 个回包得到相同结果。33 批各有 1 个问题，3 批各 2 个，415 批不提示。39 项对照第 818 阶段的发出号、类别和提示字节数全部相符。对 384 个多请求批次各移走最后到达的 1 条回包，全部拒绝处理。这里验证的是回包完整性，不是错误定位准确率。加 `--verify` 会再逐轮复核已有草稿，不能验证日志来源或外部业务事实。
 
@@ -1543,3 +1543,20 @@ FL07-r3 可以按以下三个时点复查。工具按发出顺序编号。
 [标准 API](https://github.com/kubernetes/api/blob/v0.36.1/discovery/v1/types.go) 的地址是字符串数组。[端口在切片上](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/#ports)，不能把端点下的原写法补回去。[jq 可选取值](https://jqlang.org/manual/v1.8/)没报错也不能证明有端口数据。需要继续核对时，按所属切片检查。当前请求没查的内容可能由并行或其他查询提供。
 
 保留原来单页核对的字段和缺项，文字报告只在收到回包后才列出哪项可见、哪项未核实。24 份旧报告除新增明细外逐份相同，仍是 40 个已核实的动作。只确认本次查法和回包发生了变化，不能据此判断作者已认识到错误或整个诊断已经恢复。
+
+## 第 825 阶段 · 同一批回包换个次序，定位会变吗？
+
+修复了 EndpointSlice 重查中的一处顺序依赖。上一批有两个相同范围的请求，一个查地址失败且带有端口列，另一个直接读取地址成功。下一条请求又按错误方式取地址，也没带端口。过去，先检查失败记录会提示漏查端口，先检查成功记录则认为依据冲突。现在先核对整批依据。**只确认上一轮那次地址错误，暂缓给下一条请求提供改写。**
+
+[Holmes](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1551-L1579) 按工具完成情况取回结果。请求发出号、回包顺序与归档位置可能不同。[Python 集合](https://docs.python.org/3.12/library/stdtypes.html#set-types-set-frozenset)的遍历次序不能决定证据优先级。修复限于检查是否仍可建议去掉错误的地址索引时，逐一排除不可核实的记录、再检查同批依据是否冲突，最后决定是否需核对端口。
+
+| 7 组合成对照 | 排列数 | 修复前出现的判断 | 修复后各组内判断 |
+|---|---:|---|---|
+| 同时成功与失败，含两路和三路 | 224 | 提醒漏字段 112 次，证据冲突 112 次 | 224 次均保留冲突 |
+| 含未核实的 API 或不支持的写法 | 648 | 漏字段 252 次，冲突 144 次，无法核实 252 次 | 648 次均暂缓，注明历史不可核实 |
+| 两次都证实同一错误，其中一条查端口 | 8 | 提醒核对端口 | 同左 |
+| 两次都证实同一错误，均仅查地址 | 8 | 可预览去除多余的地址索引 | 同左 |
+
+[排列测试](../tests/test_endpoint_dispatch_order.py)分别调换发出顺序、回包顺序和归档号。两条请求有 8 种组合，三条有 216 种。此前 7 组中 5 组判断不一致，修复后 0 组。888 是同批次的变换次数，不能当作 888 份独立调查。运行 `python -B -m pytest -q tests/test_endpoint_dispatch_order.py` 可在合成数据上复核。
+
+24 份学习记录的原始判断没有变化。另在副本里反转同批请求、同批回包或两者，固定每个请求的标识，逐项检查 31 次 EndpointSlice 分派判断，均与原先一致。只反转回包时共涉及 384 批 831 次调用。22 份报告完全一样，另 2 份的 5 个到达序号随之变化，按工具标识核对新位置后，其余内容相同。固定了模型已作出的选择，这个对照只能检验检查器。
