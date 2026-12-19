@@ -64,6 +64,7 @@ class _ReceiptReplay(_Replay):
         super().__init__(history, archive)
         self.batches = []
         self.container_batches = []
+        self.metadata_batches = []
 
     def _complete(self, *, messages, stream, **kwargs):
         if self.calls:
@@ -73,7 +74,85 @@ class _ReceiptReplay(_Replay):
             fields = self.observer.first_container_followup(messages, compacted=False)
             require(fields is not None)
             self.container_batches.append(fields)
+            metadata = self.observer.first_metadata_followup(messages, compacted=False)
+            require(metadata is not None)
+            self.metadata_batches.append(metadata)
         return super()._complete(messages=messages, stream=stream, **kwargs)
+
+
+def check_metadata_batches(batches, expected, history, archive):
+    """Compare each boundary to the independent, archive-bound table-to-jq history."""
+    from scripts import (
+        drift_followup,
+        drift_metadata_followup,
+        drift_metadata_projection,
+    )
+    from triage import tool_coach
+
+    require(len(batches) == expected["turns"] - 1)
+    targets = {
+        (a["turn"], a["issued"])
+        for a in decision_drift.first_verified(expected)
+        if a["kind"] == "metadata_path"
+    }
+    links = []
+    if targets:
+        arrivals = {
+            p["issued"]: (p, req, reply) for p, req, reply in tool_coach._arrivals(history, latest_only=False)
+        }
+        for origin in drift_metadata_followup.audit(history, archive):
+            key = origin["turn"], origin["issued"]
+            if key not in targets or origin["kind"] != "metadata_path":
+                continue
+            original = drift_followup._read(*arrivals[key[1]])
+            require(original is not None)
+            source = original.args
+            if (
+                original.state not in ("nonempty", "empty")
+                or not decision_drift._namespace(source.get("namespace"))
+                or source["namespace"] == "null"
+            ):
+                continue
+            later = [p for p in origin["peers"] if p["phase"] == "later"]
+            values = [p for p in later if p["same_selectors"] and p.get("values", {}).get("nonblank")]
+            for p in later:
+                attempt = p["turn"] == later[0]["turn"]
+                found = bool(values and p in values and p["turn"] == values[0]["turn"])
+                if not (attempt or found):
+                    continue
+                current = drift_followup._read(*arrivals[p["issued"]]).args
+                shape = drift_metadata_projection.projection(current)
+                links.append(
+                    {
+                        **{k: p[k] for k in ("turn", "issued", "visible_from", "state")},
+                        "prior_turn": key[0],
+                        "prior_issued": key[1],
+                        "original_filter": origin["text_filter"],
+                        "resource": source["kind"],
+                        "projection": shape["target"],
+                        **({"selected": shape["selected"]} if "selected" in shape else {}),
+                        "changed_selectors": [
+                            k for k in ("field_selector", "label_selector") if source.get(k) != current.get(k)
+                        ],
+                        "first_attempt": attempt,
+                        "first_value": found,
+                        **({"values": p["values"]} if p["same_selectors"] and "values" in p else {}),
+                    }
+                )
+    links.sort(key=lambda p: (p["issued"], p["prior_issued"]))
+    for turn, batch in enumerate(batches, 1):
+        now = [p for p in links if p["turn"] == turn]
+        require(holmes_io._same_json(batch, {"through_turn": turn, "pages": now}))
+    return Counter(
+        metadata_batches=len(batches),
+        metadata_links=len(links),
+        metadata_pages=len({p["issued"] for p in links}),
+        metadata_attempts=sum(p["first_attempt"] for p in links),
+        metadata_first_values=sum(p["first_value"] for p in links),
+        metadata_later_values=sum(p["first_value"] and not p["first_attempt"] for p in links),
+        metadata_not_projected=sum(p["projection"] == "not_projected" for p in links),
+        metadata_diagnostics=sum(p["state"] == "diagnostic" for p in links),
+    )
 
 
 def check_container_batches(batches, expected, history):
@@ -403,6 +482,7 @@ def reproduce(source, *, compare_windows=False, after_replies=False):
         if after_replies:
             checked.update(check_batches(after.batches, expected, history))
             checked.update(check_container_batches(after.container_batches, expected, history))
+            checked.update(check_metadata_batches(after.metadata_batches, expected, history, archive))
         same.update(counts)
     require(same["runs"] == len(stream.trial.trajectory_cost.FILES))
     return {

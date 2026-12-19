@@ -3693,3 +3693,28 @@ print(decision_log_citations.review(h, draft))
 FL07-r1 #5 在第 2 轮发出，第 3 轮没有可比请求，到第 4 轮才发出 #8，第 5 轮可见值。FL09-r1 #25 发出后的第 13 轮没有同类请求，第 14 轮的 #29 仍返回诊断，第 15 轮的 #30 才在第 16 轮给出值。不能把这两次后来的取值记到第一次决策。
 
 更新[公开文字窗口](#第-833-阶段--能从旧记录里看出作者有没有主动指出首错吗)，全程 37 批共 40 个工具动作。首批后到交卷前，16 份没有公开正文，1 份下一轮有，1 份更晚有。只检验是否存在正文，不能判定作者是否自己指出原错误。借鉴 [ReflecToolBench](https://aclanthology.org/2026.findings-acl.86/) 分开检测和改正，[ParaRecover](https://aclanthology.org/2026.emnlp-main.975/) 区分并发动作和后续计划。124 项定向测试通过，含[乱序、并列及后页不回填](../tests/test_drift_next_decision.py)。
+
+## 第 963 阶段 · 回包刚到时能否确认原字段有值
+
+值班员可以在工具全部返回、下一轮模型选择之前，按需调用 [DriftObserver.first_metadata_followup](../triage/decision_drift_observer.py)。从最早一批已核实的元数据路径问题出发，核对 ReplicaSet 发布序号和 EndpointSlice 服务标签。它保留两次观察机会。
+
+1. 后来首次用 jq 查同一命名空间同种资源，标出原请求、后查、是否要求输出目标字段、选择器变化和回包状态。查了其他字段、未核实和返回空值分开记录。
+2. 同选择器下首次从已核实的回包看到目标值。若恰好是第一次尝试，一条记录同时标记两件事。另按名称筛选或原表整行筛选均单列，不能据此证明属于同一对象或触发过主动纠错。
+
+~~~python
+snapshot = observer.first_metadata_followup(history, compacted=False)
+if snapshot is not None:
+    for page in snapshot["pages"]:
+        count = page.get("values", {}).get("nonblank")
+        print(page["prior_issued"], page["issued"], page["projection"], page["state"], count)
+~~~
+
+`None` 表示当前边界未核实。空的 `pages` 只说明这一批没有新达到上述条件的回包。`count` 缺失时不能当成零。并列的原动作可关联同一页，同一批的多份尝试或多份首次取值也全部保留。只读，不向模型插入提示或执行重试。
+
+[固定版 Holmes 回放](../scripts/drift_stream_replay.py)运行 `python -m scripts.drift_stream_replay --after-replies --source <fixed-source>`。24 份调查的 451 批逐批与按归档核对的离线读法一致，两者共用[单页校验](../triage/metadata_receipt.py)，分别确定首批和出现时点。原组与观察组各 475 次模型选择、898 次工具回包，231 批回包重排，实际传递的请求与回包一致。在线模型和工具调用为 0。
+
+8 个首批元数据问题里，7 个之后有可比 jq 请求。首次尝试有 4 个未输出目标，2 个看到非空值，1 个返回诊断，后一项再查才看到值。与[上一阶段](#第-962-阶段--首错回包后的下一批到底拿到了什么)的分母不同，这里允许隔几轮再查。FL09-r1 的 #25 现在可分别追到 #29 的诊断和 #30 的取值。
+
+[合成对照](../tests/test_drift_metadata_observer.py)发现一种核实漏洞。省略对象名的切片结果之前能绕过按名选择的约束。名称由服务端限定为一个，却返回处理两个对象，或 jq 又把唯一可选的名字排除了，旧逻辑仍会采信。现在核对数量和名称，保留符合条件的匿名取值。原 24 份的观察结果不变。
+
+观察器接入后的扩展回归通过 304 个文件、8170 项。最后收紧匿名对象检查后复跑相关 48 个文件、880 项，并重跑上一阶段统计和完整的固定版 Holmes 对照。

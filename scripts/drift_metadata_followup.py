@@ -6,119 +6,17 @@ import json
 from collections import Counter
 
 from scripts import drift_followup, redecision
-from triage import (
-    decision_columns,
-    decision_metadata,
-    endpoint_query,
-    endpoint_scope,
-    metadata_projection,
-    query_preflight,
-    query_review,
-    tool_coach,
-    turn_replay,
-)
+from triage import metadata_receipt, tool_coach
 from triage.metadata_projection import _TARGETS, _projection
+from triage.metadata_receipt import _selection
+from triage.metadata_receipt import issue as _issue
 from triage.redecision import require
 
-
-def _selection(expr, names):
-    """After _projection has checked the grammar, compare names without running jq or a supplied regex."""
-    head = endpoint_query._compact(expr).partition("{")[0]
-    literals = [json.loads(m[0]) for m in endpoint_query._LITERAL.finditer(expr)]
-    terms = literals[: head.count("@")]
-    if head == ".items[]|select(.metadata.name|test(@))|":
-        branches = endpoint_scope._branches(terms[0])
-        require(all(endpoint_scope._matches(branches, name) for name in names))
-        return "pattern", None
-    require(terms and head == ".items[]|select(" + "or".join([".metadata.name==@"] * len(terms)) + ")|")
-    targets = {endpoint_scope._name(term) for term in terms}
-    require(names <= targets)
-    return "names", targets
+__all__ = ["_TARGETS", "_projection", "_selection", "audit", "collect"]
 
 
 def _values(read):
-    """Count visible strings, not the correctness of a service association or the provenance of an object."""
-    kind = read.args["kind"]
-    version, _, key = _TARGETS[kind]
-    if read.state != "nonempty" or not (shape := _projection(read.args["jq_expr"], kind)):
-        return None
-    alias, whole, name, selected, fields = shape
-    state, body = turn_replay.visible_body(read.args, read.reply, read.name)
-    data = query_review._object(body) if state == "verified" else None
-    # The request must match its own echo before considering a null selector in scope.
-    params = query_review.service_scope_params(read.args, data)
-    if query_review._classify("jq", params, data) != "nonempty" or data["scope"]["api_version"] != version:
-        return None
-    rows = data["results"]
-    if kind == "replicasets" and (single := metadata_projection.single_name(params)):
-        # A single API name cannot supply multiple objects. With no output
-        # name we must still test any selection against the sole possible name.
-        if data["total_items_processed"] != 1 or len(rows) != 1 or metadata_projection.name_conflict(params):
-            return None
-        if selected and not name:
-            try:
-                _selection(read.args["jq_expr"], {single})
-            except (ValueError, RecursionError):
-                return None
-    if not selected and len(rows) != data["total_items_processed"]:
-        return None
-    if not all(type(row) is dict and row.keys() == fields.keys() for row in rows):
-        return None
-    # Scope in the envelope cannot override an explicit contradictory row.
-    # Check every direct projection, including aliases and anonymous results.
-    namespaces = [key for key, path in fields.items() if path == ".metadata.namespace"]
-    if namespaces:
-        namespace = params["namespace"]
-        if not isinstance(namespace, str) or not endpoint_scope._NAME.fullmatch(namespace):
-            return None
-        if any(row[key] != namespace for row in rows for key in namespaces):
-            return None
-    if name:
-        try:
-            names = {endpoint_scope._name(row[name]) for row in rows}
-            if len(names) != len(rows):
-                return None
-            if params.get("namespace") and params.get("field_selector"):
-                required, excluded = endpoint_scope._fields(params, data["total_items_processed"])
-                if names & excluded or (required and names != required):
-                    return None
-            if selected:
-                _selection(read.args["jq_expr"], names)
-        except (ValueError, RecursionError):
-            return None
-    values = []
-    for row in rows:
-        val = row[alias]
-        if whole:
-            if val is not None and (
-                not isinstance(val, dict) or not all(type(v) is str for v in val.values())
-            ):
-                return None
-            val = (val or {}).get(key)
-        if val is not None and not isinstance(val, str):
-            return None
-        values.append(val)
-    return {
-        "mode": "map" if whole else "key",
-        "named": name is not None,
-        "selected": selected,
-        "rows": len(values),
-        "nonblank": sum(bool(v and v.strip()) for v in values),
-    }
-
-
-def _issue(pos, req):
-    args = decision_columns.table_args(req)
-    if not args or (kind := args["kind"]) not in _TARGETS:
-        return None
-    if query_preflight.risk(req, pos["issued"], pos["turn"]) == "service_label":
-        return "quoted_key"
-    if not list(decision_metadata.checks(pos["turn"], [(pos["issued"], req)])):
-        return None
-    _, field, key = _TARGETS[kind]
-    if any(part.partition(":")[2] == ".metadata." + field + "." + key for part in args["columns"].split(",")):
-        return "metadata_path"
-    return None
+    return metadata_receipt.values(read.args, read.reply, read.name, read.state)
 
 
 def audit(history, archive):

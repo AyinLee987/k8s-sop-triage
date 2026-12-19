@@ -15,6 +15,7 @@ from triage import (
     drift_container_followup,
     drift_endpoint_followup,
     drift_log_followup,
+    drift_metadata_followup,
     drift_prompt,
     holmes_io,
 )
@@ -288,6 +289,12 @@ class DriftObserver(decision_observer.DecisionObserver):
             return {"through_turn": turn, "replies": batch["replies"], "first_verified": first}
 
         return self._completed(history, compacted, read)
+
+    def first_metadata_followup(self, history, *, compacted):
+        """Read first jq attempts and first visible target values for the earliest metadata findings."""
+        return self._completed(
+            history, compacted, lambda rows: drift_metadata_followup.latest(rows, self._first_verified)
+        )
 
     def first_container_followup(self, history, *, compacted):
         """Check new fields after a first-batch container index failure, without retrying."""
