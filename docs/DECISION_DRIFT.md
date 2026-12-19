@@ -2480,3 +2480,21 @@ print(proposal.summary())
 - 3.1-A 用了滚动窗口，4.2-A 漏掉排除条件。二者和 1.3 正确请求相同。3.1-B 则擅自填了结束时间，混用相对起点与绝对终点，超出本地窗口校验范围。没有提示不代表调用有效。
 
 [BFCL](https://gorilla.cs.berkeley.edu/blogs/8_berkeley_function_calling_leaderboard.html)区分参数结构和执行结果检查。本地对照提示可以利用旧草稿发现消失的字段或范围，但若意图从未在参数中表达，仍需核对用户提出的目标。
+
+## 第 889 阶段 · 日志改稿删了哪个条件
+
+**4.1 的两个替代方案都能消除 JSON 错误。** A 取消了包含词，B 补好引号并保留已有值。只核对修改后的工具草稿区分不了它们。现在可用[同一位置的草稿差异](../triage/drift_revision.py)复核作者拟议的单项替换。
+
+~~~python
+from triage.drift_revision import compare
+
+review = compare(prefix, compacted=False, issued=issued, replacement=proposed_function)
+~~~
+
+- 由宿主绑定同一份未压缩、未签批的完整草稿前缀、原发出号和拟议函数。只接受 `name`、`arguments` 两个字符串。原槽位只用于内存中重查，不返回可发送的消息、原 ID 或审批。
+- 先看 `state`。输入不可信或编号不属本批返回 `invalid`。无法逐字段对照时是 `unresolved`。`compared` 表示可列出差异。核对 `before`、`after` 的已核实问题和 `peers_changed` 的同批其他动作及提醒变化。
+- `changes` 列出发生变化的字段。原值缺失或时间写成字符串空值时，`confirm` 单列该字段。无差异也不代表时间有效、命中同一组日志或得到授权。
+
+[程序对照](../tests/drift_revision_replay.py)从 5 个日志现稿分别换成 A、B。8 个非目标选择里 4 个改了起点、包含词或排除词，另 4 个需确认缺值或时间终点。2 个目标选择没有改变已知条件，其中的滚动窗口也仍须确认终点。这 10 个对照已用来设计检查，不是独立测试集。
+
+固定 24 份、451 批重新检查 4 个日志补引号副本和 6 个开放终点预览。原问题消失，没有无关字段或同批提醒变化，后 6 个均保留时间意图核对。[回归测试](../tests/test_drift_revision.py)另含原号错绑、同伴撞单、改坏筛选和缺值等情况。
