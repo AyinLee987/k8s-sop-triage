@@ -4056,3 +4056,21 @@ result = observer.log_column_checks(history, compacted=False, draft=draft, contr
 - 同工具同参数比较 JSON 对象，不计键顺序，无法解码时仅比原串。字段比较核对日志时间的具体键、冲突的两项原值、同一地址或端口访问、完整列路径、选择器错误值或 JSON 参数的定位键及问题类型。多因只须一项重合。查询范围另核命名空间和资源、选择器及过滤，日志另核 Pod、原起止和过滤。无效 JSON 不用设想修复后的目标匹配。
 - [成对控制](../tests/test_drift_recurrence.py)保持本次读取第二个容器的请求完全相同，成功回包不记再犯，越界回包才计。地址对照中，上一条同类诊断后插入无关查询，后次仍有草稿证据。若插入可比的成功查询，则后次需再等自身回包。未拿后续证据倒填草稿。相关定向测试 129 项通过。
 - 这是对已有问题的回顾，不能证明作者看过某条提示或导致最终误诊。[先前工具教练的 22 次提示](TOOL_COACH.md)使用另一套错误码，不能直接加减。参照 [Pydantic AI 的循环检测](https://github.com/pydantic/pydantic-ai/blob/main/docs/harness/detect-loops.md)和 [ParaRecover](https://aclanthology.org/2026.emnlp-main.975/)，本次把参数对照放宽到全程任意一次较早调用。没有复现其阈值或模型效果。运行 `python -B -I -S scripts/drift_recurrence.py`，只打印汇总。
+
+## 第 979 阶段 · 换了 Pod 仍沿用必然排空的筛选条件
+
+**4 个可核实的筛选冲突中，有 1 个复用了先前另一批的冲突。** 这次同时改了 Pod 和 `limit`，两项筛选均未改变。包含条件能保留的行仍然都会被排除。新增的是通向前次选择的链接，原来的草稿检查已经能定位当前错误。
+
+[观察器](../triage/decision_drift_observer.py)提供可选读取。在 `choose` 已选出原始消息、宿主尚未追加消息和派发工具时同步调用。不会自动执行、重写请求或向模型发消息。
+
+~~~python
+result = observer.repeated_filter_conflicts(history, selected, compacted=False)
+if result is not None:
+    for link in result["links"]:
+        print(result["turn"], link["issued"], link["earlier_count"], link["earlier"])
+~~~
+
+- [链接条件](../triage/drift_filter_repeats.py)要求两条原始草稿独立通过必然排空核查，包含与排除串各自完全相同。只凭先前回包为空不能建立关系。同批并发不互相引用。每个新动作都返回上次及最早一批的全部并列发出号，总数包括中间批次。字段和请求位置沿用从 1 开始的约定。
+- `changed` 仅列出不同的参数名，区分省略与显式空值。未改变时间参数也不能断言滚动时间范围、日志留存或 Pod 实例相同。独立链接不改写现有 `prior`。只说明复用了冲突条件，不证明原作者理解了前一次回包，亦不评价真实故障原因。空链接表示没找到对应前驱，边界不可信时返回 `None`。
+- 回放第一次把预期写成只有 Pod 变化。第 978 阶段的查询范围对照不比行数上限，不能代替本次完整参数差异核查。独立按发出顺序逐项重读后确认两项都变了。[回归](../tests/test_drift_filter_repeats.py)新增只改 Pod 和同时改上限的对照，并覆盖回包乱序、并列、只改一条筛选、缺页、改稿和跨轮读取。相关定向测试 151 项通过。
+- [固定版回放](../scripts/drift_filter_repeat_replay.py)对照 24 份学习调查的 451 批选择，批次内 231 次出现回包重排。新链接全部与事后独立配对相同。对照两边的原请求、898 个回包及最终交付均保持一致。隔离环境运行 `python -B -S -m scripts.drift_filter_repeat_replay --source <固定版目录>`。没有真实集群或模型调用。此前针对第 977、978 阶段的扩展回归为 504 个文件、12,823 项通过。

@@ -194,6 +194,20 @@ class DriftObserver(decision_observer.DecisionObserver):
         except Exception:  # noqa: BLE001 - an invalid preview never interrupts delivery
             return None
 
+    def repeated_filter_conflicts(self, history, message, *, compacted):
+        """Read after choose and before append. Identical contradictory filters
+        may affect other Pods. No conclusion about the logs or the author's intent.
+        """
+        from triage import drift_filter_repeats
+
+        try:
+            prefix = self._selected_prefix(history, message, compacted)
+            if prefix is None:
+                return None
+            return drift_filter_repeats._latest(prefix, self.observed)
+        except Exception:  # noqa: BLE001 - optional read only
+            return None
+
     def first_request_changes(self, history, message, *, compacted):
         """Synchronously compare first same-target follow-ups before dispatch.
 
