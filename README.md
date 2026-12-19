@@ -26,6 +26,8 @@ python -B -I -S -c "import json, pathlib; p=json.loads(pathlib.Path('examples/dr
 
 **后查能避开上一次的报错，原来想看的信息还在吗？** FL04-r3 的第 16 轮 #33 表格列路径有误。第 17 轮 #36 再查 Service，少了应用选择器和服务端口。[只读回放](docs/DECISION_DRIFT.md#第-930-阶段--在下一次选择中回指问题来源)能在 #36 发出前同时显示两个请求号和字段变化。宿主用 `observer.first_request_changes(history, selected, compacted=False)` 读取当前未压缩的已选草稿。只比较首批有具体改法的问题，不自动换工具或改写参数。
 
+[版本后查示例](docs/DECISION_DRIFT.md#第-933-阶段--换用-jq-时提前指出原来要查的版本列)中，FL06-r2 第 3 轮 #6 把版本列路径写错，第 4 轮 #7 换用 jq。即使无法比较整张表，也能在 #7 发出前提示这条请求没选取 ReplicaSet 顶层发布序号。是否仍需要它，取决于当前任务。
+
 接入已有 Holmes 观察器后，按需要读取以下结果。
 
 | 什么时候读 | 需要知道什么 | 接口 |

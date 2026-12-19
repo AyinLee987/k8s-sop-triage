@@ -11,6 +11,7 @@ from triage import (
     drift_repair,
     drift_revision,
     holmes_io,
+    metadata_projection,
     query_review,
 )
 from triage.dispatch_review import _require as require
@@ -110,6 +111,16 @@ def _difference(prefix, origin, options, fn):
         "changes": [[r["field"], r["change"]] for r in compared.get("changes", [])],
         "confirm": compared.get("confirm", []),
     }
+    # These proposals are issued only for the exact defective ReplicaSet column.
+    # A field can be understood even when a comparison of the entire projection cannot.
+    if (
+        origin["kind"] == "metadata_path"
+        and info["state"] == "partial"
+        and options.keys() & {"confirm_revision_query", "confirm_revision_table", "review_row_filter"}
+        and query_review.TOOLS.get(fn["name"]) == "jq"
+        and (detail := metadata_projection.revision_request(query_review._object(fn["arguments"])))
+    ):
+        info["revision_request"] = detail
     # Full parameter presence is compared against a preview of the SAME tool.
     # Never disclose raw field names outside the supported schemas.
     same = [offer for offer in options.values() if fn["name"] == offer["name"]]
@@ -182,6 +193,13 @@ _FIELDS = {
 _OPERATIONS = {"changed": "改了", "removed": "少了", "added": "新增了"}
 
 
+_REVISION = {
+    "key": "这条查询指定了 ReplicaSet 顶层的发布序号键。是否有值要看回包。",
+    "map": "这条查询选取了 ReplicaSet 顶层的全部注解。请在回包中核对发布序号。",
+    "not_projected": "这条查询没有选取 ReplicaSet 顶层的发布序号。",
+}
+
+
 def _note(row, peer):
     noun = "同名 Pod" if row["target"] == "log" else "同种资源"
     title = _TITLES.get(row["kind"], "工具参数")
@@ -198,7 +216,12 @@ def _note(row, peer):
         text += "放回原位置仍有问题。"
     if peer["peers_changed"]:
         text += "若换回原位置，原批其他请求的提示也会变。"
-    if peer["state"] == "unresolved" or "projection" in peer["confirm"]:
+    if detail := peer.get("revision_request"):
+        text += _REVISION[detail["target"]]
+        if detail["selected"]:
+            text += "查询还按对象名筛选。"
+        text += "其余字段是否保留尚未核实。"
+    elif peer["state"] == "unresolved" or "projection" in peer["confirm"]:
         text += "尚不能确认所需字段是否保留。"
     if "end_time" in peer["confirm"]:
         text += "请核对统计时段。"

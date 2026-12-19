@@ -130,7 +130,9 @@ def stream_audit(source):
     plain = stream.loop._compile(source, False)
     observed = stream.loop._compile(source, True, shadow=True)
     counts = Counter()
-    for _, history, archive in redecision.histories():
+    # Frozen offline coordinates from stage 916, used only after both passes.
+    omissions = set()
+    for run, history, archive in redecision.histories():
         before = stream._Replay(history, archive)
         after = Run(history, archive)
         sizes = before.drive(plain)
@@ -163,6 +165,11 @@ def stream_audit(source):
             counts["scope_checks"] += 1
             counts["scope_nonempty"] += int(bool(actual_links))
             counts["scope_links"] += len(actual_links)
+            for link in actual_links:
+                if detail := link["current"].get("revision_request"):
+                    counts["revision_" + detail["target"]] += 1
+                    if detail["target"] == "not_projected":
+                        omissions.add((run, link["source"]["issued"], link["current"]["issued"]))
         counts.update(
             {
                 k if k in {"batches", "runs", "tool_replies", "reordered_batches"} else "archived_" + k: v
@@ -170,6 +177,7 @@ def stream_audit(source):
             }
         )
     require(counts["runs"] == len(stream.trial.trajectory_cost.FILES))
+    require(omissions == {("FL02-r2", 6, 8), ("FL06-r2", 6, 7), ("FL06-r3", 5, 7), ("FL09-r3", 8, 10)})
     return counts
 
 
