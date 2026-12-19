@@ -1332,3 +1332,20 @@ python -B -I -S scripts/decision_drift.py --run FL02-r2 --through-turn 21 --veri
 打印器对照**不能**当作 Holmes 可用方案。其[表格工具约定](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L242-L262)限制含点和斜杠的标签键。jq 用 `.items[] | {name: .metadata.name, value: .metadata.labels["kubernetes.io/service-name"]}`，必须按名称核对两行。各测单页、两页、反序两页，共 6 次工具调用、10 个 API 数据页、12 行，全部一致。没有把邻居的值算给目标。相同调用数不代表相同的 API 开销。
 
 [复现脚本](../scripts/drift_metadata_controls.py)只使用固定请求和模拟页。在 Linux 上运行 `python -B -m scripts.drift_metadata_controls --source <Holmes源码根目录> --jq <jq-1.8.1绝对路径>`。只验证同一命名空间、无额外筛选时可行。原请求有文本筛选或目标身份无法核实时，先核对意图，不能自动改查整批资源。
+
+## 第 811 阶段 · 地址第一次读错时，能定位到哪一轮？
+
+[排查 Service 后端](https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/)时，[EndpointSlice](https://github.com/kubernetes/api/blob/v0.36.1/discovery/v1/types.go#L50-L93) 的每个地址是字符串，旧版 [Endpoints](https://kubernetes.io/docs/reference/kubernetes-api/core/endpoints-v1/) 的地址对象才有 ip 属性。[固定 Holmes](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L93-L141) 还会在执行时区分同名的资源组。仅凭草稿可以提醒，不能提前宣称出现了[字符串索引错误](https://github.com/jqlang/jq/blob/jq-1.8.1/src/jv_aux.c#L135-L148)。
+
+复用[已有预检](../triage/query_preflight.py)与[精确回包核对](../triage/query_outcome.py)。[FANTASE](https://aclanthology.org/2024.findings-emnlp.359/) 约束生成过程，但 API 参数合规不能保证 jq 字段访问正确。这里沿用现有工具，借鉴 [ctests](https://www.usenix.org/conference/osdi20/presentation/sun) 对实际执行上下文的核验思路。没有为这次实验重新训练或调用模型。
+
+[对照脚本](../scripts/drift_address_audit.py)先固定发出轮，再按调用身份绑定历史回包。24 份学习调查中有 31 次 EndpointSlice jq 查询，现有受限语法解析了 28 次。8 次预检提示中，7 次在 6 份调查中看到了精确报错，另 1 次空页。与定位器原来的 33 个动作比较，有 1 次重犯已计入。6 份中有 1 份新增位置，另 5 份的首个问题都更早。
+
+| 调查 | 发出轮及编号 | 回包可见轮 | 能确认什么 |
+|---|---|---|---|
+| FL07-r3 | 第 13 轮 #24，归档 #23 | 第 14 轮 | 首次有依据定位到地址取值。不能认定端口也执行失败。 |
+| FL04-r3 | 第 16 轮 #34 | 第 17 轮 | 结果为空。无法确认访问过地址元素。 |
+| FL04-r3 | 第 17 轮 #35，归档 #36 | 第 18 轮 | 这次可以确认。不能倒推 #34 同样失败。 |
+| FL07-r2 | 第 16 轮 #41，随后第 23 轮 #57 | 第 17、24 轮 | 原有重犯判断是 #57，不能与同一笔回包重复计数。 |
+
+运行 `python -B -m scripts.drift_address_audit` 需固定学习记录。此次把旧模块的判断和定位器对齐，未发现新的错误类型。
