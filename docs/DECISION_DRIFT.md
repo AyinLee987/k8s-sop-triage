@@ -3791,3 +3791,14 @@ result = finish(first_public_answer, request_id=response_to) if finish is not No
 **实测接点。** [固定 Holmes 回放](../scripts/drift_stream_replay.py)在每批回包收齐时先冻结核验器，调查结束后才由独立对照代码生成声明。451 个时点均与全程复算相符，208 个尚无可核问题，18 个刚出现首批问题，225 个须回指更早一轮。开关观察器两边的请求、898 份回包和最终消息一致。未执行历史命令或调用在线模型。运行 `python -B -I -S tests/drift_first_self_replay.py`，另按固定 SDK 环境运行 `scripts.drift_stream_replay --after-replies`。定向测试 188 项通过。
 
 设计参考 [AgentRx](https://www.microsoft.com/en-us/research/publication/agentrx-diagnosing-ai-agent-failures-from-execution-trajectories/) 区分可核违规与关键归因、[AgentDebugX](https://github.com/AgentDebugX/AgentDebugX/blob/main/docs/ARCHITECTURE.md) 唯一事件和证据引用、[TraceElephant](https://aclanthology.org/2026.acl-long.912/) 对完整输入的要求。
+
+## 第 967 阶段 · 先锁定三批工具的手册复用盲测
+
+[HolmesGPT 支持按手册逐步调查](https://holmesgpt.dev/0.23.0/reference/runbooks/)。团队交接的查询能否照用，要看具体工具和字段。这里用一份合成的 frontend 503 工单，模拟作者有权修改留存草稿。未发现本地生产在使用这份手册。第 887 阶段备选菜单可能提示答案，这次不列备选改法。
+
+- 三位同系列独立作者各自决定前两批的一个请求，允许沿用、取消或自行填值。第一批服务归属，第二批地址，第三批按手册固定核对关联。先写普通交接，再用相同的中性分类提问复核。每轮收齐首次答复再继续。预置错误只评是否采纳，不计成作者自然写错。
+- [固定题面与模拟器](../tests/first_handoff.py)只对白名单产生结果。第一次沿用的裸点标签列会静默读空，[客户端用例](../experiments/kubequery/columns_test.go#L87-L98)核对了同样的路径。第二次沿用的地址取属性会收到 jq 错误。[固定脚本](../tests/first_handoff_controls.py)在既有隔离环境核对四个手写 jq 对照，不执行作者输入。每批的回包逆序展示。
+- [预先检验](../tests/test_drift_first_handoff.py)覆盖两批各三种处置。两项全留时，首错为第 1 轮第 2 个请求、回包 1。仅留第二项时，首错为第 2 轮第 1 个请求、回包 2。两项都正确时应明确无发现。若取消则不存在对应位置，无法模拟者整场不判完整首错。两轮均无错时不估自纠率。保留取消分母。
+- 另设三位隔离读者，各看一种冻结记录，分别为两项全留、只留第二项、全改好。测接手定位及误报，不能当成自查。每种一人，不比较组间优劣。使用第 966 阶段的计分程序核对重建记录，未捕获 SDK 原始输入。作者或读者只获指定公开片段，以指令隔离。最多 15 份公开答复，不重抽。普通交接另看关联、地址和是否不当宣告恢复。
+
+设计参考 [ReflecTool-Bench](https://aclanthology.org/2026.findings-acl.86/) 对两类任务的区分。命令为 `python -B -I -S -X utf8 tests/first_handoff.py`，可带 `reader p`、`reader s` 或 `reader v`。固定对照以 `tests/first_handoff_controls.py --source <固定版源码> --jq <固定版jq>` 运行。定向测试 74 项通过。
