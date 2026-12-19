@@ -63,11 +63,13 @@ def _describe(path, post, three):
         return f"#{p['issued']} 文本命中 {p['matched']} 行，时间筛选后 {p['available']} 行"
 
     note = f"{count(path)}。{count(post)}。前者按路径，后者另限 POST。"
+    note += "仅凭回包无法确认同一批记录。须核实窗内记录相同、筛选准确、每笔一行且只有 GET 和 POST，"
     if three:
-        note += "三位数包含低于 180 毫秒的值，也漏掉 1000 毫秒及以上。"
-    return (
-        note + "未核实两次读取覆盖同一批日志。先在同一份记录中按方法和实际耗时统计，不能直接相减得到 GET 数。"
-    )
+        return (
+            note + "才能相减得三位数耗时的 GET 数。三位数含低于 180 毫秒的值，也漏掉 1000 毫秒及以上。"
+            "慢请求请在同一份记录中按方法和实际耗时统计。"
+        )
+    return note + "才能相减得 GET 数。缺证时请在路径查询的原始输入中直接统计 GET。"
 
 
 def possible(history):

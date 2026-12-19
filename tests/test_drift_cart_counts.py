@@ -51,7 +51,14 @@ def test_path_counts_are_not_get_counts_and_three_digits_are_not_a_slow_threshol
     }
     assert a["post"]["issued"] == 1 and a["post"]["available"] == 222
     assert not a["three_digits"] and b["three_digits"]
-    assert "相减" in a["note"] and "419" not in a["note"]
+    for pair in (a, b):
+        note = pair["note"]
+        assert "仅凭回包" in note and "窗内记录相同" in note and "筛选准确" in note
+        assert "每笔一行且只有 GET 和 POST" in note and "才能相减" in note
+        assert "未核实两次读取" not in note and "不能直接相减" not in note
+    assert "419" not in a["note"] and "路径查询的原始输入" in a["note"]
+    assert "耗时" not in a["note"] and "毫秒" not in a["note"]
+    assert "三位数耗时的 GET 数" in b["note"] and "实际耗时" in b["note"]
     assert "1000" in b["note"] and b["path"]["available"] == 85
     assert b["post"]["shown"] == 0 and b["post"]["issued"] == 4
     assert not any(s in str([a, b]) for s in ("private", "filter", "boutique", "http.req", "/server"))
