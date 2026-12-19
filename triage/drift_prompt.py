@@ -124,6 +124,7 @@ def _suffixes(history, issued, mark, notes):
 def _clean(history):
     return holmes_io._same_json(history, history) and all(
         ("token_count" not in m or holmes_io.valid_counter(m["token_count"]))
+        and not (m.get("role") == "tool" and m.get("content") == decision_drift._OMITTED_LOG)
         and all(mark not in str(m.get("content", "")) for mark in _TEMPORARY_MARKS)
         for m in history
     )

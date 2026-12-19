@@ -19,6 +19,7 @@ from triage import (
     decision_drift,
     decision_windows,
     drift_prompt,
+    drift_review_logs,
     drift_self_review,
     holmes_io,
     log_precision,
@@ -67,6 +68,7 @@ class _ReceiptReplay(_Replay):
         self.container_batches = []
         self.metadata_batches = []
         self.self_reviews = []
+        self.log_reviews = []
 
     def _complete(self, *, messages, stream, **kwargs):
         if self.calls:
@@ -90,7 +92,39 @@ class _ReceiptReplay(_Replay):
             )
             require(callable(finish))
             self.self_reviews.append((key, finish))
+            self.log_reviews.append(_log_review(self.observer, messages, f"older-{self.calls}"))
         return super()._complete(messages=messages, stream=stream, **kwargs)
+
+
+def _log_review(actor, rows, key):
+    """Compare individual message slots while the original boundary is still open."""
+    job = actor.prepare_first_log_review(rows, compacted=False, request_id=key)
+    latest = max(i for i, m in enumerate(rows) if m["role"] == "assistant")
+    requests = {r["id"]: r for m in rows if m["role"] == "assistant" for r in m["tool_calls"]}
+    changed = set()
+    for i, message in enumerate(rows):
+        if (
+            i < latest
+            and message["role"] == "tool"
+            and message.get("token_count", 0) > 256
+            and drift_review_logs._eligible(requests[message["tool_call_id"]], message)
+        ):
+            changed.add(i)
+    if not changed:
+        require(job is None)
+        return None
+    require(job and job["omitted_logs"] == len(changed))
+    copy = job["messages"]
+    require(len(copy) == len(rows) + 1)
+    for i, message in enumerate(rows):
+        expected = message
+        if i in changed:
+            expected = {**message, "content": drift_review_logs._PLACEHOLDER}
+            del expected["token_count"]
+        require(holmes_io._same_json(copy[i], expected))
+    finish = job["bind"](rows, compacted=False, sent=copy, request_id=key)
+    require(callable(finish))
+    return key, finish, len(changed)
 
 
 def self_review_labels(rows, full):
@@ -117,16 +151,30 @@ def self_review_labels(rows, full):
     return dict(labels)
 
 
-def check_first_self_reviews(reviews, expected, history):
+def check_first_self_reviews(reviews, expected, history, *, log_reviews=None):
     """Only feed synthetic controls to the previously frozen local checkers."""
     require(len(reviews) == expected["turns"] - 1 and expected["last"] == "answer")
+    require(log_reviews is None or len(log_reviews) == len(reviews))
     labels = self_review_labels(history[:-1], expected)
     first = min(labels, default=None)
     totals = Counter()
     for t, (key, finish) in enumerate(reviews, 1):
         at = first if first is not None and first <= t else None
         issues = labels.get(at, [])
-        row = finish(json.dumps({"turn": at, "issues": issues}), request_id=key)
+        body = json.dumps({"turn": at, "issues": issues})
+        row = finish(body, request_id=key)
+        if log_reviews is not None and log_reviews[t - 1]:
+            other_key, other_finish, count = log_reviews[t - 1]
+            other = other_finish(body, request_id=other_key)
+            require(
+                holmes_io._same_json(other, {**row, "input": "older_logs_omitted", "omitted_logs": count})
+            )
+            require(other_finish(body, request_id=other_key) is None)
+            totals["log_review_boundaries"] += 1
+            totals["log_review_without_first"] += int(at is None)
+            if at == t:
+                totals["log_review_at_first"] += 1
+                totals["log_review_pages_at_first"] += count
         require(row["through_turn"] == t and row["state"] == "checked" and row["first_turn"] == at)
         require(row["exact_first"] is (True if at else None))
         require(row["first_issued"] == row["paired_matches"] and len(row["first_issued"]) == len(issues))
@@ -538,7 +586,9 @@ def reproduce(source, *, compare_windows=False, after_replies=False):
             checked.update(after.verified())
         if after_replies:
             checked.update(check_batches(after.batches, expected, history))
-            checked.update(check_first_self_reviews(after.self_reviews, expected, history))
+            checked.update(
+                check_first_self_reviews(after.self_reviews, expected, history, log_reviews=after.log_reviews)
+            )
             checked.update(check_container_batches(after.container_batches, expected, history))
             checked.update(check_metadata_batches(after.metadata_batches, expected, history, archive))
         same.update(counts)

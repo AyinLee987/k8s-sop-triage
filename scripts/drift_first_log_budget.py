@@ -11,17 +11,8 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import drift_first_budget, redecision
-from triage import (
-    decision_drift,
-    drift_prompt,
-    log_funnel,
-    log_stages,
-    log_time,
-    query_review,
-    tool_evidence,
-    tool_retry_context,
-    turn_replay,
-)
+from triage import decision_drift, drift_prompt
+from triage.drift_review_logs import candidates
 from triage.redecision import require
 
 _CAP = 65536
@@ -35,47 +26,6 @@ _CATEGORIES = (
     "latest_logs",
     "latest_other",
 )
-
-
-def _eligible(request, reply):
-    fn = request["function"]
-    if (
-        fn["name"] != _LOG
-        or reply.get("name") != _LOG
-        or request["id"] != reply.get("tool_call_id")
-        or not tool_retry_context._plain(request, reply)
-        or not tool_evidence.status_ok(reply, "success")
-    ):
-        return False
-    sent = query_review._object(fn["arguments"])
-    if not sent:
-        return False
-    state, body = turn_replay.visible_body(sent, reply, _LOG)
-    if state != "verified":
-        return False
-    params = {"exclude_filter": None, **sent}
-    if not tool_evidence.parameters_match(_LOG, sent, params) or not log_stages._request_service(params):
-        return False
-    if not log_stages._scope(params) and not (
-        params["end_time"] is None and log_time.timestamp_ns(params["start_time"]) is not None
-    ):
-        return False
-    totals = log_funnel._formatted_totals(params, body)
-    return bool(totals and totals["shown"] > 0)
-
-
-def candidates(rows, issued):
-    """Only after _checked_history. Select without knowing whether any issue was found."""
-    last = max(i for i, m in enumerate(rows) if m["role"] == "assistant")
-    requests = {r["id"]: r for m in rows[:last] if m["role"] == "assistant" for r in m["tool_calls"]}
-    selected = {}
-    for i, m in enumerate(rows[:last]):
-        if m["role"] != "tool" or m["name"] != _LOG or m.get("token_count", 0) <= 256:
-            continue
-        key = m["tool_call_id"]
-        if _eligible(requests[key], m):
-            selected[issued[key]] = i
-    return selected
 
 
 def split(rows):

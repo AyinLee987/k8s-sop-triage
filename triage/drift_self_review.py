@@ -242,6 +242,11 @@ def _begin_first(history, sent, prior, request_id):
     _require(type(request_id) is str and request_id.strip())
     through, issued = drift_prompt._checked_history(history)
     _require(holmes_io._same_json(sent, [*history, first_question()]))
+    return _freeze_first(history, prior, request_id, through, issued)
+
+
+def _freeze_first(history, prior, request_id, through, issued, *, omitted=()):
+    """Requires the original complete checked rows. Never evaluate a modified input here."""
     starts = [i for i, m in enumerate(history) if m["role"] == "assistant"]
     sizes = tuple(len(history[i]["tool_calls"]) for i in starts)
     _require(len(starts) == through and all(sizes))
@@ -258,6 +263,8 @@ def _begin_first(history, sent, prior, request_id):
         replies = history[start + 1 : start + 1 + len(numbers)]
         receipts = {issued[m["tool_call_id"]]: i for i, m in enumerate(replies, 1)}
         _require(receipts.keys() == set(numbers))
+    required = {n for item in actions for n in (item["issued"], *item.get("prior", ()))}
+    _require(required <= set(issued.values()) and required.isdisjoint(omitted))
     expected = _expected(actions, numbers)
     pending = [(request_id, sizes, first, numbers, expected, receipts)]
 

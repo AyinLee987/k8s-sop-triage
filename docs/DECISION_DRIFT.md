@@ -3867,3 +3867,30 @@ result = finish(first_public_answer, request_id=response_to) if finish is not No
 - 极限对照即使假设所有日志回包全免费，仍只有 6 份能容纳。如果全部旧工具回包都免费，7 份都能容纳。后者可能丢失业务证据。只核对工具请求时的容量不能代表值班交接、诊断或修正建议仍然可靠。
 
 依据 [Anthropic 的占位做法](https://platform.claude.com/docs/en/build-with-claude/context-editing)、[JetBrains 代码代理实验](https://github.com/JetBrains-Research/the-complexity-trap)和[遮蔽导致信息丢失的反例](https://aclanthology.org/2026.emnlp-main.756/)。本阶段没有生成或发送删减副本。复算 `python -B -I -S scripts/drift_first_log_budget.py`。定向测试 154 项通过，包括顺序互换、未核实的页脚、失配的回显和新增依赖与候选相交。
+
+## 第 971 阶段 · 原件核验和省略旧日志的独立自查
+
+[观察器](../triage/decision_drift_observer.py)增加可选的 `prepare_first_log_review`。仅用于邀请原作者核对最早的**工具请求**问题。主调查、完整自查和业务报告使用原件。默认不额外请求模型。副本含原工单、请求参数和保留的回包，仍属敏感输入，不能当作已脱敏材料。
+
+[副本生成](../triage/drift_review_logs.py)按第 970 阶段的统一条件选取旧日志，回包原位置显示固定的省略说明，去掉该条缓存计数。保留全部调用、标识、状态和最新一批。原件仍须未压缩、连续且已收齐。没有合格旧页或检查器显式依据与省略位置相交时不给副本。首错核验和独立定位器拒绝将仍带省略占位的副本当成原件。
+
+在下一轮选择前按下面的宿主边界调用。示例使用宿主提供的真实输入记录，不会自行触发任何请求。
+
+~~~python
+from copy import deepcopy
+
+job = observer.prepare_first_log_review(history, compacted=False, request_id=review_id)
+if job is not None:
+    # 在另一个副本上重算完整费用，避免计数器回写到准备发送的消息。
+    for_counting = deepcopy(job["messages"])
+    # 只有预算足够且宿主确实使用 job["messages"] 时，才核对实际发送的输入。
+    finish = job["bind"](history, compacted=False, sent=actual_review_input,
+                         request_id=review_id)
+    if finish is not None:
+        result = finish(first_public_answer, request_id=response_to)
+~~~
+
+- 由宿主管理唯一请求号、作者身份、实际输入、预算和先后顺序。发送确认要求完整原历史仍处于同一观察器的原轮次。核实副本时包括字段类型、消息顺序和计数缓存。若宿主会写入计数，应在另一份副本上计数。任何一步对不上返回 `None`。发送确认和答复回调均只使用一次。
+- 发送前已进入下一轮则拒绝绑定。绑定后迟到的第一份公开自报只核原轮，结果增加 `input="older_logs_omitted"` 和 `omitted_logs`，不能记作看过全部证据。完整自查仍用第 966 阶段的原入口。
+- [固定版循环](../scripts/drift_stream_replay.py)用 `--after-replies` 覆盖 451 个时点，346 个有合格副本，其中 135 个当时尚无已核首错。首次出现已核问题时有 7 份合格，实际替换合计 80 个旧回包。这与第 970 阶段的容量测算一致。对每份相同的程序构造答复，原件和副本核验结果除输入标记及省略数外完全相同。开关观察器两边的请求、898 份回包和最终消息一致。
+- [测试](../tests/test_drift_first_log_review.py)覆盖跨轮、跨请求、缓存回写、改写消息、迟到首答、依赖相交、原件隔离和并列问题。相关定向测试 152 项通过。覆盖决策、轨迹、查询、回包等模块的 313 个测试文件合计 8,374 项通过。未调用模型或真实工具，没有测量删减后作者的定位能力或实际账单。

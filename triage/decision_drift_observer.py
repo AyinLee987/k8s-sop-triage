@@ -258,6 +258,22 @@ class DriftObserver(decision_observer.DecisionObserver):
         )
         return result["finish"] if result else None
 
+    def prepare_first_log_review(self, history, *, compacted, request_id):
+        """Prepare a separate first-issue review with older verified log pages omitted.
+
+        Returns None when unavailable. Use messages only in an independent copy.
+        Measure the budget on a second copy if counting writes token caches.
+        Bind the exact sent copy to the same original history before the next choice.
+        Never feed this view to the investigation or a business diagnosis.
+        """
+        from triage import drift_review_logs
+
+        return self._completed(
+            history,
+            compacted,
+            lambda rows: drift_review_logs._prepare(self, rows, self._first_verified, request_id),
+        )
+
     def cart_count_checks(self, history, *, compacted):
         """Show only fresh cross-query count cautions, never a verified error or a retry decision."""
         return self._completed(history, compacted, decision_cart_counts.review)

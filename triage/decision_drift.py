@@ -37,6 +37,9 @@ from triage import (
 
 _require = dispatch_review._require
 
+# A detached first-review placeholder must never serve as an original receipt.
+_OMITTED_LOG = "【自查副本省略旧日志】此处省略了旧日志回包。原请求及回包位置保留。"
+
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 REASONS = {
@@ -396,7 +399,7 @@ def _prefix(messages, compacted):
             started = True
             _require(msg.get("tool_calls") or i == len(messages) - 1)
         elif role == "tool":
-            _require(started)
+            _require(started and msg.get("content") != _OMITTED_LOG)
         else:
             users += int(role == "user")
             _require(not started and users <= 1 and role in ("user", "system", "developer"))
