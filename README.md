@@ -22,6 +22,8 @@ python -B -I -S -c "import json, pathlib; p=json.loads(pathlib.Path('examples/dr
 
 结果保留 #1 的回包证据和 #2 的草稿证据。宿主只应提交截至当前的历史，不要在真实输入中删掉最后一条回包。[输入格式、失败处理和耗时](docs/DECISION_DRIFT.md#第-880-阶段--在本地进程逐批核实工具动作)。
 
+**发出前就要核对时**，用 [`--jsonl --verified-step` 分时点读取结果](docs/DECISION_DRIFT.md#第-881-阶段--工具发出前先指出草稿问题)。同一轮的 #2 在草稿时就有依据，#1 要等回包。只传回包、希望看到整批问题时仍用 `--verified-batch`。
+
 接入已有 Holmes 观察器后，按需要读取以下结果。
 
 | 什么时候读 | 需要知道什么 | 接口 |

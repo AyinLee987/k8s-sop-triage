@@ -15,10 +15,20 @@ from triage import (
 
 def _review(
     line, *, address_states=False, monitor_scope=False, paired_issues=False, log_selection=False,
-    population_scope=False, incident_scope=False, verified_batch=None,
+    population_scope=False, incident_scope=False, verified_batch=None, verified_step=False,
 ):
     try:
         messages = holmes_io.parse_json(line.decode("utf8"))
+        if verified_step:
+            from triage import drift_prompt
+
+            dispatch_review._require(
+                type(messages) is dict and messages.keys() == {"messages", "compacted", "phase"}
+            )
+            step = drift_prompt.verified_step(
+                messages["messages"], compacted=messages["compacted"], phase=messages["phase"]
+            )
+            return {"version": 1, "state": "ready", **step}
         if verified_batch is not None:
             from triage import drift_prompt
 
@@ -52,10 +62,10 @@ def _review(
 
 def serve(
     source, sink, *, limit, address_states=False, monitor_scope=False, paired_issues=False,
-    log_selection=False, population_scope=False, incident_scope=False, verified_batch=None,
+    log_selection=False, population_scope=False, incident_scope=False, verified_batch=None, verified_step=False,
 ):
     """Bound each wire line, including any terminator. Never wait for the next record to flush."""
-    modes = (address_states, monitor_scope, paired_issues, log_selection, population_scope, incident_scope)
+    modes = (address_states, monitor_scope, paired_issues, log_selection, population_scope, incident_scope, verified_step)
     if verified_batch is not None and (
         type(verified_batch) is not str or verified_batch not in ("current", "with-first") or any(modes)
     ):
@@ -80,7 +90,7 @@ def serve(
             note = _review(
                 line, address_states=address_states, monitor_scope=monitor_scope, paired_issues=paired_issues,
                 log_selection=log_selection, population_scope=population_scope, incident_scope=incident_scope,
-                verified_batch=verified_batch,
+                verified_batch=verified_batch, verified_step=verified_step,
             )
         del line
         packet = json.dumps({"sequence": ordinal, "review": note}, allow_nan=False, separators=(",", ":"))

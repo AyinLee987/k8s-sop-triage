@@ -36,8 +36,9 @@ def _unpack(line, number):
 
 @contextmanager
 def worker(mode, *, timeout=45):
+    command = [*STREAM[:-1], "--verified-step"] if mode == "step" else [*STREAM, mode]
     with subprocess.Popen(
-        [*STREAM, mode], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
     ) as proc:
         requests, responses = Queue(), Queue()
 

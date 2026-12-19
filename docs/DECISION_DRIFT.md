@@ -2336,3 +2336,28 @@ python -B -I -S scripts/decision_drift.py --learn --first-verified --counts-only
 每个常驻模式累计输入 120,484,105 字节。计时从发送已编码输入到读完一行响应，单次模式包括启动和退出。常驻模式不含创建进程，两次首次读分别为 53.12 和 52.02 毫秒。两种常驻模式逐批交替先后，P95 取向上取整的序号。每份中间一批取批数的一半向上取整。已校验外层字段、序号类型和正文。独立复跑结果数量相同。此为本机单次环境下的耗时，未测线上并发或端到端排障时间。查首错要从早期批次算起，长历史中无命中时成本尤其高，宜按需使用。
 
 [合成检查](../tests/test_drift_batch_stream.py)含冷启动、混合并列、乱序回包、跳批、连续不同调查、子进程不刷新、无尾换行、超长行、错误输入后继续读取与拒收额外输出字段。
+
+## 第 881 阶段 · 工具发出前先指出草稿问题
+
+**工具动作中 32 个能在发出前定位，8 个要等回包。** 需要逐步展示时启动一个本地进程 `python -B -I -S scripts/dispatch_review.py --jsonl --verified-step`。输入仍是每行一份完整可见历史、`compacted: false`，额外要求 `phase` 与最后一条记录一致。
+
+| phase | 何时发给核对器 | 送入次数 | 有可核实动作的次数 | 动作数 | 本机中位 / P95 ms |
+|---|---|---:|---:|---:|---:|
+| tools | 合并完成的工具草稿，尚未使用本批回包 | 451 | 29 | 32 | 8.99 / 25.57 |
+| replies | 同一批工具的回包全部收齐 | 451 | 8 | 8 | 9.30 / 25.46 |
+| answer | 即将提交的报告 | 24 | 1 | 1 | 17.62 / 36.15 |
+
+每次须检查 `review.state`。为 `ready` 时读取 `review.turn`、`review.phase` 和 `review.phase_actions`。按动作发生轮和所需证据划分阶段，上一批回包不会算进新草稿。终稿仅提供能核实的中位数矛盾及依据，`issued` 为空。其他需要复核的结论不计入。本接口不评价整份报告是否合格。
+
+**宿主没有发送草稿时**，即使 `replies` 的 `phase_actions` 为空，也要看 `draft_action_count`。漏送时可以用第 880 阶段的 `--verified-batch` 传同一份收齐的历史，去掉 `phase` 即可核对整批。每行不记忆上一行，重复发送会重复返回。宿主应按本次调查、实际草稿版本、动作轮和发出号去重。发出号经实际调用顺序获得，工具回包按调用 ID 对应，切勿按到达顺序对齐。参见 [OpenAI 工具调用的 ID 关联](https://developers.openai.com/api/docs/guides/function-calling/)。接口不授权执行或自动改写。
+
+下列命令从[合成对话](../examples/drift-first.json)依次取三段可见历史。第 1 轮发出前只见 #2 的标签路径问题，收到回包后再核实 #1 的地址问题。第 2 轮终稿没有本接口能核实的问题。
+
+~~~powershell
+python -B -I -S -c "import json, pathlib; m=json.loads(pathlib.Path('examples/drift-first.json').read_bytes())['messages']; [print(json.dumps(dict(phase=k,compacted=False,messages=p))) for k,p in [('tools',m[:2]),('replies',m[:-1]),('answer',m)]]" |
+  python -B -I -S scripts/dispatch_review.py --jsonl --verified-step |
+  ForEach-Object { ($_ | ConvertFrom-Json).review } |
+  Select-Object turn,phase,@{Name='actions';Expression={($_.phase_actions | ForEach-Object { $_.note }) -join ' '}} | Format-Table -Wrap
+~~~
+
+[逐步回放](../tests/drift_step_replay.py)用 `python -B -I -S tests/drift_step_replay.py`。24 份学习记录共 926 行。三类时点合起来与完整回放的 41 个去重动作逐项相符。每批两组工具提示合并后也与原完整批结果相同。当前样本中，同一批同时有草稿项和回包项的次数为 0。[合成测试](../tests/test_drift_step_stream.py)另查混合并列、重复读取地址、请求编号、阶段错配和终稿只需复核等情况。单进程从发出编码后输入到读完一行响应计时，未实调工具或模型。不能据此声称已经避免了调用、主动改对或缩短排障时间。

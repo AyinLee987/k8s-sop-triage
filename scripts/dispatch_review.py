@@ -190,6 +190,10 @@ def main(argv=None):
         help="include static checks and warn about unfiltered addresses labeled ready",
     )
     cli.add_argument(
+        "--verified-step", action="store_true",
+        help="with --jsonl, report only actions first checkable at the specified tools, replies or answer phase",
+    )
+    cli.add_argument(
         "--verified-batch", nargs="?", choices=("current", "with-first"), const="current",
         help="with --jsonl, verify a completed {messages, compacted:false} prefix, optionally also its earliest affected batch",
     )
@@ -221,12 +225,12 @@ def main(argv=None):
     args = cli.parse_args(argv)
     display = render
     try:
-        completed = (
+        modes = (
             args.monitor_scope, args.paired_issues, args.log_selection, args.population_scope, args.incident_scope,
-            args.verified_batch is not None,
+            args.verified_batch is not None, args.verified_step,
         )
-        if any(completed):
-            _require(sum(completed) == 1)
+        if any(modes):
+            _require(sum(modes) == 1)
             _require(args.jsonl and not args.address_states and not args.json)
         if args.address_states:
             _require(
@@ -245,7 +249,7 @@ def main(argv=None):
                 sys.stdin.buffer, sys.stdout.buffer, limit=_LIMIT, address_states=args.address_states,
                 monitor_scope=args.monitor_scope, paired_issues=args.paired_issues,
                 log_selection=args.log_selection, population_scope=args.population_scope,
-                incident_scope=args.incident_scope, verified_batch=args.verified_batch,
+                incident_scope=args.incident_scope, verified_batch=args.verified_batch, verified_step=args.verified_step,
             )
         if args.answer_format:
             _require(not args.static_checks and not args.compare_replies)

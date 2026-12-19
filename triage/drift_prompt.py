@@ -184,6 +184,65 @@ def verified_batch(history, *, compacted, with_first=False):
     return result
 
 
+def _answer_note(v):
+    """Only reader-generated coordinates and the arithmetic, never a replacement answer."""
+    dispatch_review._require(v["kind"] == "median_conflict" and v["issued"] is None)
+    return {
+        **{
+            k: v[k]
+            for k in (
+                "issued",
+                "kind",
+                "verified_by",
+                "field",
+                "basis",
+                "count",
+                "rank",
+                "reported_ms",
+                "median_ms",
+            )
+        },
+        "note": (
+            f"第 {v['turn']} 轮 {v['field']} 写了 {v['reported_ms']} 毫秒。"
+            f"按 {v['basis']} 列出的 {v['count']} 个数排序，第 {v['rank']} 个为 {v['median_ms']} 毫秒。"
+            "请核对中位数和样本范围。"
+        ),
+    }
+
+
+def verified_step(history, *, phase, compacted):
+    """Classify evidence by original decision phase, independent of delivery or previous reads."""
+    dispatch_review._require(type(phase) is str and phase in ("tools", "replies", "answer"))
+    if phase == "replies":
+        batch = verified_batch(history, compacted=compacted)
+        actions = [v for v in batch["actions"] if v["verified_by"] == "reply"]
+        return {
+            "turn": batch["turn"],
+            "phase": phase,
+            "replies": batch["replies"],
+            "draft_action_count": len(batch["actions"]) - len(actions),
+            "phase_actions": actions,
+        }
+    dispatch_review._require(compacted is False and type(history) is list and history)
+    dispatch_review._require(_clean(history) and _plain_replies(history))
+    step = decision_drift.pending(history, compacted=False)
+    dispatch_review._require(step)
+    calls = history[-1].get("tool_calls") or []
+    dispatch_review._require(bool(calls) == (phase == "tools"))
+    # A pending draft can see earlier receipts. Even if verified_from equals
+    # this turn, the original action belongs to the previous batch.
+    items = [v for v in decision_drift.verified_actions(step) if v["turn"] == step["turn"]]
+    dispatch_review._require(
+        all(v["verified_by"] == "draft" and (v["issued"] is not None) == bool(calls) for v in items)
+    )
+    return {
+        "turn": step["turn"],
+        "phase": phase,
+        "requests": len(calls),
+        "phase_actions": [_tool_note(v) if calls else _answer_note(v) for v in items],
+    }
+
+
 def _scope_text(note):
     src = note["source"]
     count = note["measurement"]["slow_checkout_not_failed_min"]
