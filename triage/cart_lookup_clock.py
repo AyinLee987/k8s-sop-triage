@@ -25,7 +25,7 @@ def closed_clock(params, body):
     return timestamp_ns(line.split()[-2]) if line else None
 
 
-def _clock_scope(args):
+def window(args):
     # Spelling differences such as .000Z and Z do not change an instant.
     return (
         args["namespace"],
@@ -51,7 +51,7 @@ def source_clocks(messages, drafts):
         if visible_failures._DONE in markers
     }
     selected = {
-        (by_line[draft.issued, line], _clock_scope(draft.params))
+        (by_line[draft.issued, line], window(draft.params))
         for draft in drafts
         for line in draft.completion_lines
     }
@@ -65,7 +65,7 @@ def source_clocks(messages, drafts):
         if not (matches := candidates.get(pos["issued"])):
             continue
         previous = cart_request_review._page(req, reply, fill_log_default=True)
-        scope = _clock_scope(previous[0])
+        scope = window(previous[0])
         if any((key, scope) in selected for key in matches) and not guard(previous, pos, clocks):
             return None
     return clocks
@@ -80,8 +80,11 @@ def guard(page, pos, clocks):
     stamp = closed_clock(args, body)
     if stamp is None:
         return False
-    scope = _clock_scope(args)
-    timeline = clocks.setdefault(scope, [])
+    return advance(clocks.setdefault(window(args), []), pos, stamp)
+
+
+def advance(timeline, pos, stamp):
+    """Append one verified clock in visibility order unless a prior visible reply rules it out."""
     if any(previous > stamp and visible <= pos["turn"] for visible, previous in timeline):
         return False
     timeline.append((pos["visible_from"], stamp))

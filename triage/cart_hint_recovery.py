@@ -16,6 +16,7 @@ from triage import (
     cart_feedback,
     cart_focus,
     cart_hint_followup,
+    cart_lookup_clock,
     cart_request_review,
     cart_retry_evidence,
     cart_rpc_review,
@@ -56,13 +57,19 @@ def _pages(data, sources):
             continue
         if not query_arguments.receipt_consistent(receipt, req, reply):
             raise ValueError("ambiguous log receipt")
-        if not (page := cart_request_review._page(req, reply)):
-            continue
+        page = cart_request_review._page(req, reply)
+        clock_only = page is None
+        if clock_only:
+            # The original echo must match before filling an omitted exclusion.
+            # Such a page cannot become a hint or supply a positive pair.
+            page = cart_request_review._page(req, reply, fill_log_default=True)
+            if not page:
+                continue
         params, body, text, _ = page
         ref = {"call": call, "turn": pos["turn"], "visible_from": pos["visible_from"]}
-        if call in sources:
+        if call in sources and not clock_only:
             seen.add(call)
-        yield ref, params, text, _clock(params, body)
+        yield ref, params, text, _clock(params, body), clock_only
     if seen != sources:
         raise ValueError("unverified hint source")
 
@@ -70,11 +77,12 @@ def _pages(data, sources):
 def _collect(data, sources):
     # Keep the original single-page anchors even if a later identity
     # contradiction withdraws a previously plausible pair.
-    hints, pairs = defaultdict(list), defaultdict(list)
+    hints, pairs, clocks = defaultdict(list), defaultdict(list), defaultdict(list)
     identities, facts, conflicts = {}, {}, set()
-    for ref, params, text, clock in _pages(data, sources):
+    for ref, params, text, clock, clock_only in _pages(data, sources):
         pod = params["pod_name"]
-        vf._collect(text, pod, pod, identities, facts, conflicts, check_start=True, single_stream=True)
+        if not clock_only:
+            vf._collect(text, pod, pod, identities, facts, conflicts, check_start=True, single_stream=True)
         lines = tuple(s.removeprefix(f"{pod}/server: ") for s in text.splitlines())
         failures = [
             obs
@@ -83,8 +91,12 @@ def _collect(data, sources):
         ]
         targets = tuple(obs.completion_line for obs in failures)
         for obs in failures:
-            done = lines[obs.completion_line - 1]
-            key = holmes_io.parse_object(done)["http.req.id"]
+            done = holmes_io.parse_object(lines[obs.completion_line - 1])
+            key = done["http.req.id"]
+            if clock is not None:
+                clocks[key].append((cart_lookup_clock.window(params), ref, clock, done))
+            if clock_only:
+                continue
             cite = {**ref, "completion_line": obs.completion_line}
             if ref["call"] in sources:
                 hints[key].append(_Hit(cite, params, clock, lines, targets))
@@ -98,7 +110,7 @@ def _collect(data, sources):
             error = timestamp_ns(facts[key, vf._ERROR].get("timestamp"))
             if began is None or error is None or began > error:
                 conflicts.add(key)
-    return hints, pairs, conflicts
+    return hints, pairs, conflicts, clocks
 
 
 def _focused(anchor, pair):
@@ -162,7 +174,24 @@ def _method(anchor, pair):
     return "other"
 
 
-def _result(anchors, candidates, conflict):
+def _consistent(pair, clocks):
+    """Compare only completed observations already visible when this query was issued."""
+    window = cart_lookup_clock.window(pair.params)
+    timeline = []
+    completion = holmes_io.parse_object(pair.completion)
+    for scope, ref, stamp, done in clocks:
+        if ref["visible_from"] > pair.ref["turn"]:
+            break
+        # A clock-only page did not participate in the identity checks.
+        # Request ID alone is insufficient, even on the same Pod.
+        if scope != window or not holmes_io._same_json(completion, done):
+            continue
+        if not cart_lookup_clock.advance(timeline, ref, stamp):
+            return False
+    return cart_lookup_clock.advance(timeline, pair.ref, pair.clock)
+
+
+def _result(anchors, candidates, conflict, clocks):
     if conflict:
         return {"state": "conflict"}
     if not candidates:
@@ -186,9 +215,9 @@ def _result(anchors, candidates, conflict):
         and h.completion == pair.completion
         and all(h.params[k] == pair.params[k] for k in ("pod_name", "namespace", "start_time", "end_time"))
     ]
-    # A matching earlier hint cannot excuse a backwards clock relative
-    # to another same-window hint already visible at issue time.
-    if pair.clock is None or (state == "recovered" and any(h.clock > pair.clock for h in eligible)):
+    # Raw equality is required to award credit, but a re-rendered copy
+    # of the same completion can still contradict the execution order.
+    if pair.clock is None or (state == "recovered" and not _consistent(pair, clocks)):
         return {"state": "unverified"}
     match = None
     for anchor in eligible:
@@ -214,9 +243,9 @@ def followup(data):
         sources = {r["call"] for r in events if r["kind"] == "ping"}
         if not sources:
             return events, []
-        hints, pairs, conflicts = _collect(data, sources)
+        hints, pairs, conflicts, clocks = _collect(data, sources)
         return events, [
-            {"hints": [h.ref for h in anchors], **_result(anchors, pairs[key], key in conflicts)}
+            {"hints": [h.ref for h in anchors], **_result(anchors, pairs[key], key in conflicts, clocks[key])}
             for key, anchors in hints.items()
         ]
     except cart_request_review._INVALID:
