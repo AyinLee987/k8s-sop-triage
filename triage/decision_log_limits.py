@@ -26,7 +26,8 @@ from triage.dispatch_review import _require
 _TOOL = "fetch_pod_logs"
 
 
-def _counts(request, reply):
+def _page_counts(request, reply):
+    """Read verified nonempty pages, including equal counts and untruncated displays."""
     fn = request["function"]
     if (
         fn["name"] != _TOOL
@@ -54,7 +55,7 @@ def _counts(request, reply):
     if (
         not counts
         or counts["multiple_containers"]
-        or not (0 < counts["shown"] < counts["available"] < counts["matched"])
+        or not (0 < counts["shown"] <= counts["available"] <= counts["matched"])
     ):
         return None
     # The shared formatter also supports open windows. Here require a closed
@@ -69,6 +70,13 @@ def _counts(request, reply):
     ):
         return None
     return {k: counts[k] for k in ("matched", "available", "shown")}
+
+
+def _counts(request, reply):
+    counts = _page_counts(request, reply)
+    if counts and counts["shown"] < counts["available"] < counts["matched"]:
+        return counts
+    return None
 
 
 def review(history, *, budget=None):
