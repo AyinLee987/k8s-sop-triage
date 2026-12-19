@@ -190,8 +190,8 @@ def main(argv=None):
         help="include static checks and warn about unfiltered addresses labeled ready",
     )
     cli.add_argument(
-        "--verified-step", nargs="?", choices=("current", "with-links"), const="current",
-        help="with --jsonl, check this phase; with-links also compares first follow-ups before tool dispatch",
+        "--verified-step", nargs="?", choices=("current", "with-links", "with-checks"), const="current",
+        help="with --jsonl, check this phase. with-links includes first follow-ups. with-checks adds answer checks too",
     )
     cli.add_argument(
         "--verified-batch", nargs="?", choices=("current", "with-first"), const="current",
@@ -250,7 +250,7 @@ def main(argv=None):
                 monitor_scope=args.monitor_scope, paired_issues=args.paired_issues,
                 log_selection=args.log_selection, population_scope=args.population_scope,
                 incident_scope=args.incident_scope, verified_batch=args.verified_batch,
-                verified_step="with-links" if args.verified_step == "with-links" else args.verified_step is not None,
+                verified_step=args.verified_step if args.verified_step in ("with-links", "with-checks") else args.verified_step is not None,
             )
         if args.answer_format:
             _require(not args.static_checks and not args.compare_replies)

@@ -219,9 +219,9 @@ def _answer_note(v):
     }
 
 
-def verified_step(history, *, phase, compacted, with_links=False):
-    """Classify by phase. Only a pending tool batch can add first follow-up links."""
-    dispatch_review._require(type(with_links) is bool)
+def verified_step(history, *, phase, compacted, with_links=False, with_checks=False):
+    """Extended checks include first follow-ups for tools and reader status at submission."""
+    dispatch_review._require(type(with_links) is bool and type(with_checks) is bool)
     dispatch_review._require(type(phase) is str and phase in ("tools", "replies", "answer"))
     if phase == "replies":
         batch = verified_batch(history, compacted=compacted)
@@ -251,7 +251,11 @@ def verified_step(history, *, phase, compacted, with_links=False):
         "requests": len(calls),
         "phase_actions": [_tool_note(v) if calls else _answer_note(v) for v in items],
     }
-    if with_links and calls:
+    if with_checks and not calls:
+        from triage import drift_answer
+
+        result["answer_checks"] = drift_answer._checks(history, step)
+    if (with_links or with_checks) and calls:
         from triage import drift_scope_changes
 
         result["links"] = []
