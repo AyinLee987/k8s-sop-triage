@@ -53,6 +53,7 @@ python -B -I -S -c "import json,pathlib; print(json.dumps(json.loads(pathlib.Pat
 | 模型做完选择 | 截至本轮选择，最早能核实哪个动作出错 | [`observer.first_verified`](docs/DECISION_DRIFT.md#第-815-阶段--怎样直接拿到第一个已核实的动作) |
 | 后查选好、尚未发出 | 首次再查同名 Pod 或同种资源时，是否改变了取证条件。会跳过[明确点名不同对象的查询](docs/DECISION_DRIFT.md#第-936-阶段--同类资源中按明确点名的对象分别追踪) | [`observer.first_request_changes`](docs/DECISION_DRIFT.md#第-930-阶段--在下一次选择中回指问题来源) |
 | 本批回包收齐 | 加上刚回来的证据，整场最早的问题在哪 | [`observer.first_verified_after_replies`](docs/DECISION_DRIFT.md#第-830-阶段--工具已返回下一次模型选择还没发生能否读到全程首错) |
+| 本批回包收齐 | 哪些日志页的文本命中数和时间筛选后行数会影响补取预算 | [`observer.log_limit_checks`](docs/DECISION_DRIFT.md#第-944-阶段--预算够不够显示这一次筛选的结果) |
 | 独立邀请原作者自查时 | 自报位置、类别和[引用的回包](docs/DECISION_DRIFT.md#第-907-阶段--同时核对请求和它的回包)能否对上，本次是否带提示 | [`observer.begin_self_review`](docs/DECISION_DRIFT.md#第-906-阶段--自报走偏位置怎样和证据对照) |
 | 下一次调用模型之前 | 仅为刚完成的这批生成带提示的输入副本 | [`observer.next_verified_input`](docs/DECISION_DRIFT.md#第-818-阶段--怎样让下一轮看到刚才哪一步有问题) |
 | 最终答复已选定 | 启用 `check_answer=True` 后，看交卷格式和路由数字对应的查询 | [`observer.answer_checks`](docs/DECISION_DRIFT.md#第-941-阶段--选定答复后能否及时读取核对结果) |

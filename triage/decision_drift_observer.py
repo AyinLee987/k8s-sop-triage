@@ -179,6 +179,18 @@ class DriftObserver(decision_observer.DecisionObserver):
         """Show only fresh cross-query count cautions, never a verified error or a retry decision."""
         return self._completed(history, compacted, decision_cart_counts.review)
 
+    def log_limit_checks(self, history, *, compacted, budget=None):
+        """Compare Matched and Display in this completed batch only.
+
+        With a positive line budget, show only pages where the two counts
+        fall on opposite sides of that cap. Absence does not mean over budget.
+        """
+        from triage import decision_log_limits
+
+        return self._completed(
+            history, compacted, lambda rows: decision_log_limits.review(rows, budget=budget)
+        )
+
     def first_verified_after_replies(self, history, *, compacted):
         """Read the earliest tied tool findings after all replies, without waiting for another choice.
 
