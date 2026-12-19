@@ -76,16 +76,18 @@ def _parse(draft):
     return rows
 
 
-def _sources(history, turn):
-    sources = {}
+def _evidence(history, turn):
     for pos, req, reply in tool_coach._arrivals(history):
         _require(pos["turn"] == turn)
         counts = decision_log_limits._counts(req, reply)
         if counts:
             args = query_review._object(req["function"]["arguments"])
             scope = tuple(args[k] for k in ("pod_name", "namespace", "start_time", "end_time"))
-            sources[pos["issued"]] = scope, counts
-    return sources
+            yield pos["issued"], scope, args["filter"], counts
+
+
+def _sources(history, turn):
+    return {n: (scope, counts) for n, scope, _, counts in _evidence(history, turn)}
 
 
 def _compare(rows, sources):

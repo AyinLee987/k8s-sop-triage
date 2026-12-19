@@ -289,6 +289,18 @@ class DriftObserver(decision_observer.DecisionObserver):
 
         return self._completed(history, compacted, lambda rows: decision_log_citations.review(rows, draft))
 
+    def log_column_checks(self, history, *, compacted, draft, contract):
+        """Compare the supplied first table to explicit per-column ticket requirements.
+
+        The host owns the original draft, the task and their association with
+        this completed batch. No correction or change to first-tool findings.
+        """
+        from triage import decision_log_columns
+
+        return self._completed(
+            history, compacted, lambda rows: decision_log_columns.review(rows, draft, contract)
+        )
+
     def log_limit_checks(self, history, *, compacted, budget=None):
         """Compare Matched and Display in this completed batch only.
 

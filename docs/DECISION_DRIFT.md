@@ -3954,3 +3954,30 @@ if job is not None:
 前两对均未把第 3 批显式时间错误当作开端。最后一对单列为无误报，首错命中字段保持空值。a 和 b 共用一个标签问题。六人同系列，材料短且每版每题仅一人，不能证明两种输入等效。上游名对照已经说明不能从精简材料重做业务归因。维持独立核验、默认不发起复核。没有在原作者、真实长历史或在线集群上测试。
 
 [六份公开首答及输入摘要](../tests/fixtures/first_log_handoff_results.json)可用 `python -m pytest -q tests/test_drift_first_log_handoff_results.py` 重放。含相关定向测试 98 项通过。收答前已锁定的相关模块另跑 316 个测试文件，8,407 项通过。六份首答的新增回放测试另计 4 项，包含在上述 98 项中。
+
+## 第 975 阶段 · 数字可回查但交接没按工单取数
+
+**第 946 阶段的六份首报里，60 格数字全部有出处，其中 40 格来自工单没要求的阶段。** 四位作者在表头明写了 Matched。这里只能确定表里的数没有回答“本时段有多少行”。若改问文本命中数，原来的 40 格都符合。不能单靠交接表断言作者误解了工具。
+
+[列核对](../triage/decision_log_columns.py)把工单的要求和稿件分开。表头只用来对齐列，计数阶段由宿主指定。适用于第 947 阶段的窄表格语法及第 944 阶段的完整回包。只核本批可验证的单容器、单包含条件、起止时间齐全且展示数小于可用数、可用数小于命中数的页。按 Pod、命名空间、原起止字符串和发出号对齐。筛选式只作精确字符串比较。
+
+~~~python
+from triage import route_counts
+
+post = route_counts.ROUTES["POST /cart"]
+contract = {
+    "namespace": "boutique", "start_time": start, "end_time": end,
+    "columns": [
+        {"headers": ["完成"], "filter": post, "stage": "available"},
+        {"headers": ["三位数"], "filter": post + route_counts.THREE, "stage": "available"},
+    ],
+}
+result = observer.log_column_checks(history, compacted=False, draft=draft, contract=contract)
+~~~
+
+- 宿主须按独立任务指定列顺序、可接受表头及 `matched` 或 `available`，保证原稿和当前批次属于同次调查。检查器不解读题意、表后文字、撤回及缺行，也不证明行数就是订单数。第 946 阶段另有不可变输入、每笔一行和过滤条件已核实等前提。
+- 每格保留行列、原文范围和引用号。`as_requested` 符合所问阶段，`other_stage` 引用了另一阶段，`other_value` 与两者均不符，`different_filter` 表示查询不对应，不能拿这页的数字去改稿。作用域不符、Pod 重复或缺证列在 `unverified_rows`。若没有一行能核，返回 `not_checked`。宿主边界不符返回 `None`。不自动发提示或修改工具首错。
+- [离线回放](../scripts/drift_log_column_replay.py)用第 946 阶段的封存首稿，按已见三种表头适配。只看数字是否有出处会漏掉全部 4 份偏差。只搜索表头 Matched 在这组也能分对 6 份。另用仓库可复现的两张同表头合成稿，改动一格时能精确指出 #9 将 85 写成 101。整格连引用互换仍可能处处有依据，列检查可单列筛选不符。回包到达次序反转后结果相同。不能据此推断未知模板或现场准确率。
+- 固定版隔离环境中执行 `python -B -S -m scripts.drift_log_column_replay --source <固定版目录>`，另加 `--drafts <本地转录目录>` 才读两份摘要核实过的转录。176 项定向回归通过，含[单格、混合阶段、歧义、错误目标及跨轮保护](../tests/test_drift_log_columns.py)。
+
+设计参考 [HolmesGPT 的实际筛选顺序](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L717-L779)、[TabFact](https://github.com/wenhuchen/Table-Fact-Checking) 和 [EMNLP Findings 2025 的单元格证据对齐](https://aclanthology.org/2025.findings-emnlp.135/)。
