@@ -354,7 +354,7 @@ python -m pytest -q tests/test_coach_recurrence.py tests/test_coach_recurrence_c
 python -B -m scripts.coach_followup --simulate C:\temp\holmes-source --service-targets --out ./coach-targets.json
 ~~~
 
-先只看与端点错误相关的补查。9 条端点提示里，5 条能关联到获得了至少一种所需字段的补查，合计 5 条关联，对应 3 次不同的工具返回。端点查询的投影不同，按同一目标核对能发现区别。
+先只看与端点错误相关的补查。9 条端点提示里，5 条能关联到获得了至少一种所需字段的补查，合计 5 条关联，对应 3 次不同的工具返回。端点查询的投影不同，按同一目标核对能发现区别。下表沿用归档号。FL07-r3 的 #23 和 #26 分别对应发出 #24 和 #25，见[编号对照](ENDPOINT_RETRIES.md#发出号与归档号对照)。
 
 | 调查与后查 | 对应的原调用 | 返回的字段 | 仍然缺少的依据 |
 | --- | --- | --- | --- |

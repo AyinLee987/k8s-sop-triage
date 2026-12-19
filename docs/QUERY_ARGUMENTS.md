@@ -17,7 +17,7 @@
 python -B -I -S scripts/tool_localization_audit.py --query-arguments --out query-arguments.json
 ```
 
-原有的 `summary` 和 `checks` 仍按原规则计算。新增的 `query_arguments.checks` 列出每条记录的状态、可定位的字段、发出轮和最早可见轮。调用号按归档从 1 开始，匹配使用工具调用 ID。同轮并发请求都早于看到该错误的时点。输出中不包含 ID、参数值、表达式、工具正文或报告。
+原有的 `summary` 和 `checks` 仍按原规则计算。新增的 `query_arguments.checks` 列出每条记录的状态、可定位的字段、发出轮和最早可见轮。调用号按归档从 1 开始，匹配使用工具调用 ID。同轮并发请求都早于看到该错误的时点。输出中不包含 ID、参数值、表达式、工具正文或报告。例如 FL10-r3 的归档 #37 对应发出 #38，见[编号对照](ENDPOINT_RETRIES.md#发出号与归档号对照)。
 
 | 调查 | 发出时最早可确认的参数错误 | 原工具定位首轮 | 后续能确认什么 |
 | --- | --- | --- | --- |
