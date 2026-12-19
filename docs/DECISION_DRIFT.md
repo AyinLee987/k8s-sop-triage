@@ -2782,3 +2782,27 @@ finish = observer.begin_self_review(history, compacted=False, sent=sent, with_re
 | 位置和类型正确，回包填空 | 40 | 0 |
 
 **保留原回包时，21 个错配全部能查出。** 其中 4 个原先会碰巧匹配同类错误。如果请求和引用一起移到同类错误，两份自报可能完全相同，此时不能推断作者原意。这里验证了引用对应关系，没有验证作者使用了哪条具体证据或是否自主改正。[定向测试](../tests/test_drift_self_review.py)覆盖重复、乱序、缺失、越界、草稿与回包证据、两种提问混用。
+
+## 第 908 阶段 · 同一条镜像查询多查一列会漏掉越界吗
+
+FL02-r3 #5 的第二个普通容器镜像读取在回包时才能确认失败。[合成发布清单](../experiments/tableprinter/deployment_inventory.py)在 east 的三个 Deployment 放 2、1、3 个普通容器，west 放 2、2、3 个。两边另有初始化容器。只把 checkout 的第二个普通容器镜像从版本 7 改成 8，保持第一项不变。先用空凭据、临时配置和回环模拟 API 运行 kubectl v1.36.1，取真实输出和退出码，再交给[固定版 Holmes 脚本](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L320-L354)。[复现脚本](../scripts/deployment_inventory_controls.py)仅使用有校验的固定工具和合成数据。
+
+| 查询 | east 回包能看见这个变化吗 | west 回包能看见吗 | 修复前对 east 越界的定位 |
+|---|---|---|---|
+| 表格仅保留第一项 | 否 | 否 | 无越界 |
+| 表格再取第二项镜像 | 否 | 能 | 已定位 |
+| 表格再取第二项名称、镜像 | 否 | 能 | 漏报 |
+| 表格再取第二项镜像、名称 | 否 | 能 | 漏报 |
+| 表格列出完整名称和镜像数组 | 能 | 能 | 无越界 |
+| jq 逐对象取前两项 | 能 | 能 | 无越界，ledger 的第二项字段为 null |
+
+[打印器](https://github.com/kubernetes/kubectl/blob/v0.36.1/pkg/cmd/get/customcolumn.go#L206-L242)在处理 ledger 时[索引越界](https://github.com/kubernetes/client-go/blob/v0.36.1/util/jsonpath/jsonpath.go#L284-L307)。此前已打印的 checkout 行随非零退出码被 Holmes 丢弃，最终表格为零行。单独补取第一项仍不能识别改版。共 20 次本机表格对照和 4 次固定 jq 查询。结果仅对合成清单成立。
+
+~~~text
+python -B -m experiments.tableprinter.deployment_inventory --out <new-directory>
+python -B -m scripts.deployment_inventory_controls --source <pinned-source> --jq <jq-linux-amd64> --capture <new-directory>/table.json
+~~~
+
+第二步用 Linux、固定源码 27c623e 与 jq 1.8.1。[测试](../tests/test_deployment_inventory_controls.py)覆盖实际改动范围、倒序归属与禁止任意 jq。单、双、三容器仅代表不同数据结构，未估计生产发生率。
+
+**原作者试验预先约定。** 三个隔离会话 A9、D4、R5 各读一次同一工单（ticket.txt 的 SHA-256 前 12 位 `45e849e4b266`），各自选择两条查询。允许表格和 jq。封存后仅将审核过的合成清单投影固定为试验常量，无法支持的写法另记。按发出逆序交付回包，不给定位提示，先看交接是否指出原调用和理由，最后使用第 907 阶段提问。只在有补查时核对补查。分别统计自发指出、受邀定位、保留字段及错误改动。若初稿全对，停止扩样。[ReflecTool-Bench](https://aclanthology.org/2026.findings-acl.86/) 区分原作者自查和第三方批改，[AgentRx](https://arxiv.org/abs/2602.02475) 提供逐步检查约束的参考。
