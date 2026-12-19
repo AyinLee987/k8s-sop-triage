@@ -1987,3 +1987,18 @@ FL02-r3 的首次可核实问题从第 16 轮 #28 提前到**第 3 轮 #5 第 6 
 - 依据 [jq 对象构造](https://jqlang.org/manual/v1.8/#object-construction) 中的字段来源核对名称、命名空间、标签和版本。显式投影的标签须符合 [Kubernetes 标签选择器](https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/)。若范围外的对象恰好是唯一一个单容器对象，整页不能当证据。19 个合成检查中，旧版失败 14 个，修复后 19 个都通过。
 - 和第 854 阶段逐条对照，仅这一份首错与后查变更。21 个首批问题动作中，12 个能核对具体后续信息。这里计入了仍缺字段的证据，不能当作修正成功数。仅统计同工具同类的重查会漏掉 #7 这次换工具，按这个窄口径首批紧接重查和后来有行均由 12 变成 11。
 - 复现用 `python -B -I -S scripts/decision_drift.py --run FL02-r3 --first-verified --followup --through-turn 5 --verify`。把 5 改成 4 或 3 可以看到证据依次消失。用 `--learn --archive-map` 代替单份和截断选项可核对 24 份完整记录。3,370 项相关测试通过。
+
+## 第 858 阶段 · 同轮两个选择器报错，后查的两张表怎样对应？
+
+旧[表格对照](TABLE_SELECTORS.md#在已有诊断里核对后续返回)按归档编号，首错按请求发出编号。FL09-r2 的两批都在归档里倒序。按相同序号读两份报告，会把换列和去掉标签条件说反。
+
+| 第 2 轮发出 | 第 3 轮发出 | 第 4 轮可见的对照 |
+|---|---|---|
+| #3（归档 #4） | #5（归档 #6） | 清空字段、标签和文本条件。列未变，15 行中 0 行含小写 null。 |
+| #4（归档 #3） | #6（归档 #5） | 清空字段和文本条件，还换了列。15 行无法按原列对照。 |
+
+[字段选择器](https://kubernetes.io/docs/concepts/overview/working-with-objects/field-selectors/#supported-operators)需要比较运算符，[标签选择器](https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/#set-based-requirement)中的同一个词可以要求对象具有该标签键。[固定的 Holmes 表格工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L313-L347)还会对展示行做文本筛选。0/15 只描述后来的可见行。不能据此还原原页或推断作者意图。
+
+[前缀检查](../scripts/drift_prefix_selectors.py)按发出号和两种轮次重验原始诊断及后页，复用完整归档的固定比较，不执行历史表达式。只对受支持的非空页、同资源同命名空间、清空原字面条件的情形给出对照。漏字段、泛化报错、列无法核实或回显矛盾时不采信。并列来源可共用一页，不加总行数。参考 [ParaRecover](https://arxiv.org/html/2609.12345v1) 区分并发动作和后续行为，这里只核对可见事实。
+
+180 项相关测试通过。核对 24 份、475 个决策前缀，只有上述两组对应。另用完整归档独立绑定 4 个请求和回包，编号及计数与旧清单对应。
