@@ -80,10 +80,18 @@ def _compile(
     symptom_scope=False,
     repair_guidance=False,
     cart_counts=False,
+    metadata_followup=False,
 ):
     """Keep the full method including choice folding, terminal handling and approval staging."""
     text = overlay.checked(source, enabled=enabled, shadow=shadow)
-    for followup in (endpoint_followup, log_followup, symptom_scope, repair_guidance, cart_counts):
+    for followup in (
+        endpoint_followup,
+        log_followup,
+        symptom_scope,
+        repair_guidance,
+        cart_counts,
+        metadata_followup,
+    ):
         _require(type(followup) is bool and (not followup or verified_prompt is True))
     if log_prompt or verified_prompt:
         _require(not (log_prompt and verified_prompt))
@@ -97,6 +105,8 @@ def _compile(
             option += ", repair_guidance=True"
         if cart_counts:
             option += ", cart_counts=True"
+        if metadata_followup:
+            option += ", metadata_followup=True"
         # Lab only. Keep the provider's user-tag handling after the temporary edit.
         origin = "messages=parse_messages_tags(messages),"
         _require(enabled and shadow and text.count(origin) == 1)
@@ -163,7 +173,9 @@ def _response(batch, split, *, other_choice=False):
     if other_choice:
         parts[1]["provider_specific_fields"] = {"signature": "fixture"}
     reason = "tool_calls" if batch.get("tool_calls") else "stop"
-    choices = [{"index": i, "message": deepcopy(part), "finish_reason": reason} for i, part in enumerate(parts)]
+    choices = [
+        {"index": i, "message": deepcopy(part), "finish_reason": reason} for i, part in enumerate(parts)
+    ]
     return ModelResponse(choices=choices)
 
 
@@ -503,7 +515,9 @@ def main(argv=None):
     for field in ("source", "logs-source", "jq", "out"):
         parser.add_argument("--" + field, type=Path, required=True)
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--cache-source", type=Path, help="exercise pinned llm.py token cache and tool indices")
+    modes.add_argument(
+        "--cache-source", type=Path, help="exercise pinned llm.py token cache and tool indices"
+    )
     modes.add_argument(
         "--resume", action="store_true", help="compare layouts and three simulated continuations"
     )
