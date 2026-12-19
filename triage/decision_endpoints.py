@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from triage import (
+    endpoint_port_fields,
     endpoint_query,
     endpoint_retry,
     endpoint_scope,
@@ -107,6 +108,34 @@ def controls(action, decision, prior):
         if obs["visible_from"] >= latest and endpoint_retry._shadows(action, req):
             return []
     return sources
+
+
+def address_change(action, decision, sources):
+    """One earlier address error and an unambiguous request-only comparison."""
+    if (
+        len(sources) != 1
+        or decision["changed"] != ["address"]
+        or decision["dropped"] != ["ports"]
+        or decision["address"] != "strings"
+        or decision["ready_label"]
+        or decision["risks"]
+        or endpoint_scope.pending_issue(action.params, action.shape, require_known=True)
+    ):
+        return None
+    old, observation = sources[0]
+    if observation.get("address_state") != "exact" or not old.shape.port_key or old.shape.slice_key:
+        return None
+    # These are original projection targets, not fields proven to have
+    # been evaluated. The old .ip access itself may have ended execution.
+    wanted = endpoint_port_fields.targets(old.shape, {"addresses", "ports"})
+    return {
+        "turn": action.turn,
+        "issued": action.call,
+        "prior_issued": old.call,
+        "prior_visible_from": observation["visible_from"],
+        "address": "strings",
+        "omitted_nested_ports": [k for k in wanted if k != "addresses"],
+    }
 
 
 def draft(action, sources):

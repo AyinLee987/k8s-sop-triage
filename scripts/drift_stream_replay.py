@@ -121,6 +121,7 @@ def check(steps, expected):
         "events",
         "gaps",
         "column_losses",
+        "endpoint_changes",
         "syntax",
         "first_issue",
         "first",
@@ -213,8 +214,9 @@ def check(steps, expected):
         require(holmes_io._same_json(current.get("selector_checks", []), selectors))
         for entry in selectors:
             updates["selector_" + entry["stage"]] += 1
-        losses = [p for p in expected.get("column_losses", ()) if p["turn"] == turn]
-        require(holmes_io._same_json(current.get("column_losses", []), losses))
+        for key in ("column_losses", "endpoint_changes"):
+            changes = [p for p in expected.get(key, ()) if p["turn"] == turn]
+            require(holmes_io._same_json(current.get(key, []), changes))
         metadata = [p for p in expected.get("metadata_checks", ()) if p["turn"] == turn]
         require(holmes_io._same_json(current.get("metadata_checks", []), metadata))
         for entry in metadata:

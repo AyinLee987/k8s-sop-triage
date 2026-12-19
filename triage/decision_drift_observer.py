@@ -15,12 +15,12 @@ from triage import (
 
 def _needs_verification(step):
     # The two supported receipt-only findings always have a draft check
-    # (address_checks or port_checks). Column losses only describe gaps.
+    # (address_checks or port_checks). Projection changes only describe gaps.
     # Unknown checks still take the full path.
     return bool(
         step["events"]
         or step["syntax"]
-        or step.keys() - {"column_losses"} != {"turn", "events", "syntax", "gaps"}
+        or step.keys() - {"column_losses", "endpoint_changes"} != {"turn", "events", "syntax", "gaps"}
     )
 
 

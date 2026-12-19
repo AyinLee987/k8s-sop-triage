@@ -85,7 +85,7 @@ def _impossible_log(fn):
     )
 
 
-def _endpoint_checks(prefix, turn, issued, prior, port_checks, address_checks):
+def _endpoint_checks(prefix, turn, issued, prior, port_checks, address_checks, changes):
     for req in prefix[-1]["tool_calls"]:
         n = issued[req["id"]]
         action = endpoint_retry._request(req, n, turn)
@@ -97,6 +97,8 @@ def _endpoint_checks(prefix, turn, issued, prior, port_checks, address_checks):
         sources = decision_endpoints.controls(action, row, prior)
         if draft := decision_endpoints.draft(action, sources):
             port_checks.append(draft)
+        if change := decision_endpoints.address_change(action, row, sources):
+            changes[n] = change
         controls = row["controls"]
         if (
             row["risks"] == ["address_index"]
@@ -274,6 +276,7 @@ def _classify(prefix, note, *, compare_windows=False):
     turn = note["turn"]
     pending = prefix[-1]
     events, gaps, syntax = [], [], []
+    changes, endpoint_changes = {}, []
     calls = pending.get("tool_calls")
     has_query = any(c["function"]["name"] == endpoint_retry._TOOL for c in calls or ())
     prior = decision_endpoints.observations(prefix[:-1], latest_only=not has_query)
@@ -294,17 +297,21 @@ def _classify(prefix, note, *, compare_windows=False):
             elif fn["name"] == "fetch_pod_logs" and _impossible_log(fn):
                 events.append(_location(turn, n, "empty_by_construction", sources.get(n, [])))
         if has_query:
-            events.extend(_endpoint_checks(prefix, turn, issued, prior, port_checks, address_checks))
+            events.extend(_endpoint_checks(prefix, turn, issued, prior, port_checks, address_checks, changes))
     for item in note["notices"]:
         category, reason = item["category"], item["reason"]
         number, prior = item["issued"], item["prior"]
         if category == "table_columns" or (category == "endpoint" and reason == "field_omitted"):
             gaps.append(_location(turn, number, "check_fields", prior))
+            if category == "endpoint" and number in changes and prior == [changes[number]["prior_issued"]]:
+                endpoint_changes.append(changes[number])
 
     events.sort(key=lambda event: event["issued"])
     step = {"turn": turn, "events": events, "gaps": gaps, "syntax": syntax}
     if losses := list(_column_losses(prefix, note["notices"])):
         step["column_losses"] = losses
+    if endpoint_changes:
+        step["endpoint_changes"] = endpoint_changes
     if address_checks:
         step["address_checks"] = address_checks
     if port_checks:
@@ -404,7 +411,7 @@ def locate(messages, *, compacted):
         events, errors, gaps, syntax = [], [], [], []
         port_checks, address_checks, time_checks, column_checks = [], [], [], []
         first_action, selector_checks, metadata_checks = [], [], []
-        column_losses = []
+        column_losses, endpoint_changes = [], []
         first_issue, first_with_time = [], []
         turns = {}
         preview = None
@@ -432,6 +439,7 @@ def locate(messages, *, compacted):
                 first_with_time = issues_with_time(step)
             gaps.extend(step["gaps"])
             column_losses.extend(step.get("column_losses", ()))
+            endpoint_changes.extend(step.get("endpoint_changes", ()))
             for issue in note["reply_issues"]:
                 # A literal filter suspicion does not establish a tool error.
                 if issue["diagnostic"] != "literal_filter":
@@ -477,6 +485,7 @@ def locate(messages, *, compacted):
             **({"address_checks": address_checks} if address_checks else {}),
             **({"column_checks": column_checks} if column_checks else {}),
             **({"column_losses": column_losses} if column_losses else {}),
+            **({"endpoint_changes": endpoint_changes} if endpoint_changes else {}),
             **({"selector_checks": selector_checks} if selector_checks else {}),
             **({"metadata_checks": metadata_checks} if metadata_checks else {}),
             **({"first_action": first_action} if column_checks or selector_checks or metadata_checks else {}),

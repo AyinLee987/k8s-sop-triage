@@ -58,7 +58,7 @@ def _check_steps(messages, report):
     """Independently truncate the timeline and retain ties including source coordinates."""
     seen, gaps, syntax, status_pages = [], [], [], []
     port_checks, time_checks, column_checks, selector_checks = [], [], [], []
-    metadata_checks, address_checks, column_losses = [], [], []
+    metadata_checks, address_checks, column_losses, endpoint_changes = [], [], [], []
     address_drafts = {}
     verified = decision_drift.verified_actions(report)
     observed_first = []
@@ -115,6 +115,7 @@ def _check_steps(messages, report):
             seen.extend(step["events"])
             gaps.extend(step["gaps"])
             column_losses.extend(step.get("column_losses", ()))
+            endpoint_changes.extend(step.get("endpoint_changes", ()))
             syntax.extend(step["syntax"])
             observed = decision_filters.collect(messages[: i + 1], seen)
             _require(holmes_io._same_json(observed, list(_visible_checks(report, step["turn"]))))
@@ -135,6 +136,7 @@ def _check_steps(messages, report):
         _require("first_with_time" not in report)
     _require(holmes_io._same_json(column_checks, report.get("column_checks", [])))
     _require(holmes_io._same_json(column_losses, report.get("column_losses", [])))
+    _require(holmes_io._same_json(endpoint_changes, report.get("endpoint_changes", [])))
     _require(holmes_io._same_json(selector_checks, report.get("selector_checks", [])))
     _require(holmes_io._same_json(metadata_checks, report.get("metadata_checks", [])))
     if column_checks or selector_checks or metadata_checks:
@@ -442,10 +444,31 @@ def collect(args):
     }
 
 
+_ENDPOINT_FIELDS = {
+    "addresses": "地址",
+    "port_record": "端口记录",
+    "port_number": "端口号",
+    "port_name": "端口名称",
+    "protocol": "传输协议",
+    "app_protocol": "应用协议",
+}
+
+
+def _field_names(keys):
+    return "、".join(_ENDPOINT_FIELDS[key] for key in keys)
+
+
 def _gap_note(gap, losses):
     note = f"- 第 {gap['turn']} 轮 #{gap['issued']} 相比 {_calls(gap['prior'])} 少查了字段。"
     loss = losses.get(gap["issued"])
     if loss and loss["turn"] == gap["turn"] and gap["prior"] == [loss["prior_issued"]]:
+        if "omitted_nested_ports" in loss:
+            targets = _field_names(loss["omitted_nested_ports"])
+            return (
+                f"- 第 {gap['turn']} 轮 #{gap['issued']} 改为直接读取地址，不再取 .ip。"
+                f"原请求 #{loss['prior_issued']} 在端点下查{targets}，这条请求未查。"
+                "如仍需核对，请查看所属切片的端口。"
+            )
         fields = {
             "service_columns": ("Service 端口号", "选择器的 app 值"),
             "service_label": ("切片的服务标签",),
@@ -583,6 +606,8 @@ def _observed(proof):
             rows.append(f"#{page['issued']} {scope}显示 {page['shown']}/{page['available']} 行")
         return "补回了匹配的日志。" + "，".join(rows) + "。仅核实可见行。"
     fields = "补回了所查字段" if proof["state"] == "full" else "仅补回部分字段"
+    if proof.get("fields") and proof.get("missing"):
+        fields += f"。已见{_field_names(proof['fields'])}，此页仍未核实{_field_names(proof['missing'])}"
     aliases = [p["issued"] for p in proof["pages"] if p["ready_label"]]
     if aliases:
         fields += f"。{_calls(aliases)} 的 ready 别名不能证明端点已就绪"
@@ -849,7 +874,9 @@ def render(result):
             lines.append("- **端口核查**　" + _port_note(record))
         for page in row.get("status_pages", ()):
             lines.append("- **日志命中**　" + _status_note(page))
-        losses = {item["issued"]: item for item in row.get("column_losses", ())}
+        losses = {
+            item["issued"]: item for key in ("column_losses", "endpoint_changes") for item in row.get(key, ())
+        }
         for gap in row["gaps"]:
             lines.append(_gap_note(gap, losses))
         linked_table = {
