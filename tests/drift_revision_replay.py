@@ -71,14 +71,15 @@ def audit():
                     h, compacted=False, issued=row["issued"], replacement=proposed
                 )
                 check = row["check"]
-                require(result["state"] == ("partial" if check == "address" else "compared"))
+                require(result["state"] == "compared")
+                require(result.get("verified_edit") == ("drop_ip" if check == "address" else None))
                 require(not result["changes"] and not result["peers_changed"])
                 require(result["before"] == [row["kind"]] and not result["after"])
                 expected = {
                     "confirm_window": ["end_time"],
                     "confirm_revision_query": ["tool"],
                     "confirm_all_ports": ["service_port"],
-                    "address": ["projection"],
+                    "address": [],
                 }
                 require(result["confirm"] == expected.get(check, []))
                 counts[check] += 1

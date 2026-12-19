@@ -2519,3 +2519,11 @@ review = compare(prefix, compacted=False, issued=issued, replacement=proposed_fu
 - 加上上阶段的 10 个日志候选，19 个非目标选择中 13 个有差异，5 个目标选择中 1 个有差异。未将暂缓 H 算作有查询可检查。另用[反例测试](../tests/test_drift_revision_fields.py)覆盖筛选、取值来源、镜像数组与不支持的表达式。
 
 [历史前缀校验](../tests/drift_revision_replay.py)用 `python -B -S tests/drift_revision_replay.py`。24 份、451 批中的 6 份引号修正、6 份滚动窗口、5 份另查发布版本和 1 份服务双列预览可对照已知字段，未出现额外变化，需确认的条件仍单列。1 份地址改稿只比较范围，专用的第 882 阶段检查仍适用。共 19 份均无新的原位问题或同批其他提示变化。这些是程序候选的回归检查，不是 19 次模型纠错。
+
+## 第 891 阶段 · 地址修正会不会顺手改掉端口或就绪条件
+
+第 890 阶段只核实了最后一份地址改稿的范围。这次[改稿对照](../triage/drift_revision.py)在原前缀重新检查同一发出号。仅当既往回包能核实重复取属性、原提示确实提供移除 `.ip` 的候选、拟议参数与它严格相同、原问题消失、同位置无剩余提示且同批其他受核项目未变时，才返回 `verified_edit=drop_ip`。核对的是外层 JSON 解码后的所有参数，容许外层键顺序或空白差异，保留 jq 文字和原来省略的选择器。
+
+[Kubernetes API](https://kubernetes.io/docs/reference/kubernetes-api/service-resources/endpoint-slice-v1/)将地址列为字符串数组。端口属于切片，[ready 和 serving](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/#conditions)也不能随意替换。[合成反例](../tests/test_drift_revision_address.py)保留了删端口、移除可选访问、改变就绪字段、改筛选字面量、改别名、缺少既往依据、同批撞单等情况。这些改动即使消除了地址报错，也不能取得上述标记。
+
+[历史复核](../tests/drift_revision_replay.py)仍为 24 份、451 批。之前 18 份可逐字段对照的候选不变，另 1 份地址候选也符合限定形式，合计 19 份。它们包括需要确认原意或换工具的方案。这里没有发出它们，也没有证明线上能获得预期证据。

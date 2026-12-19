@@ -126,7 +126,32 @@ def _facts(history, step, issued):
     plan = dispatch_review.plan(history, address_states=True)
     _require(plan.state == "ready")
     notices = [[n.summary, n.params] for n in plan.items if n.summary["issued"] != issued]
-    return own, [peers, notices]
+    target = next((n for n in plan.items if n.summary["issued"] == issued), None)
+    return own, [peers, notices], target
+
+
+def _address_correction(result, source, remaining, replacement):
+    """Compare the actual parameters, not a shape with string literals erased or defaults added."""
+    if (
+        result["before"] != ["repeated_address_access"]
+        or result["after"]
+        or result["peers_changed"]
+        or result["tool_changed"]
+        or replacement["name"] != "kubernetes_jq_query"
+        or not source
+        or remaining
+        or source.params is None
+    ):
+        return False
+    notice = source.summary
+    return (
+        notice["position"] == result["position"]
+        and notice["category"] == "endpoint"
+        and notice["reason"] == "drop_ip"
+        and notice["action"] == "preview"
+        and bool(notice["prior"])
+        and holmes_io._same_json(source.params, query_review._object(replacement["arguments"]))
+    )
 
 
 def compare(history, *, compacted, issued, replacement):
@@ -150,8 +175,8 @@ def compare(history, *, compacted, issued, replacement):
         current = [*history[:-1], {**history[-1], "tool_calls": calls}]
         revised = drift_repair._step(current)
         _require(original["turn"] == revised["turn"] == turn)
-        prior, peers = _facts(history, original, issued)
-        now, other = _facts(current, revised, issued)
+        prior, peers, source = _facts(history, original, issued)
+        now, other, remaining = _facts(current, revised, issued)
         result = {
             "state": "unresolved",
             "turn": turn,
@@ -169,6 +194,13 @@ def compare(history, *, compacted, issued, replacement):
             comparison = _queries(previous, replacement)
         if comparison is not None:
             changes, confirm = comparison
+            if (
+                not changes
+                and confirm == ["projection"]
+                and _address_correction(result, source, remaining, replacement)
+            ):
+                confirm = []
+                result["verified_edit"] = "drop_ip"
             state = "partial" if "projection" in confirm else "compared"
             result.update(state=state, changes=changes, confirm=confirm)
         return result
