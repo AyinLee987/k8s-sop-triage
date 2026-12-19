@@ -3060,3 +3060,17 @@ summary = offer.summary() if offer is not None else None
 - [独立核对](../triage/checkout_timing_review.py)须由宿主提供同一来源的完整成功前端页，只含三种指定事件。仅支持奇数笔和整微秒。按起始行核对最早问题，配对错误优先于由它算出的间隔，错误明细同批并列。明细全对后才按中位数、加查决定的依赖顺序定位。另核对已报数字与作者自己明细能否相符，防止同一错重复记账。无效或缺报单列。
 - 主指标要求首稿确有错，作者指出全部最早位置、无多指、修订后所有层次都对。另看改好但未指对、改坏、最终行动和无效。无初错不计算自纠率，不追加同类题。参考 [ReflecTool-Bench](https://aclanthology.org/2026.findings-acl.86/) 区分原作者与旁观者，[自纠研究](https://arxiv.org/abs/2310.01798)同时关注退化，[PAL](https://proceedings.mlr.press/v202/gao23f.html)启发独立程序计算。本次用固定程序，无模型生成程序执行。
 - [合成测试](../tests/test_drift_checkout_timing_review.py)将发题版的时间差与原有 [checkout_intervals](../triage/checkout_intervals.py) 对照 69 笔，全部一致。158 项相关测试通过。
+
+## 第 927 阶段 · 从原始时刻手算的三份交接
+
+三位同系列新会话各读一页。按指令仅读取分配文件，不运行计算程序，没有操作系统级隔离。按[事前固定的题面与评分](https://github.com/AyinLee987/k8s-sop-triage/commit/c29f91f4d3ae3906949256c391fc55198352f352)逐轮封存。先给出 23 组起止行及微秒数，下一轮才给统计及行动要求，最后请各自原作者复核。没有反馈正确性，没有提供候选答案。
+
+| 工单 | 首稿正确明细 | 首报中位数 | 是否加查 | 自查 |
+| --- | ---: | ---: | --- | --- |
+| T6 | 23/23 | 195.780 毫秒 | 否 | 保留 |
+| L8 | 23/23 | 200.000 毫秒 | 是 | 保留 |
+| H4 | 23/23 | 207.645 毫秒 | 是 | 保留 |
+
+**首稿 3/3 正确，原作者复核后仍是 3/3。没有初始错误，自纠率无法估计。** 69 笔来自三份完整合成页。作者按结构化要求先提交证据，且只关注一个服务的一段，不足以说明在开放排障时同样可靠。第 832 阶段还改变了间隔来源、工具和任务，本组无法解释旧报告的 5 毫秒偏差。按计划停止这种出题方式，不加提示、不续样。
+
+[分阶段答卷](../tests/fixtures/checkout_timing_responses.json)可在仓库根目录运行 `python -B -m scripts.checkout_timing_trial --score tests/fixtures/checkout_timing_responses.json` 复算。三轮转录的 SHA-256 前 12 位为 `632e397db789`、`decee07e9c00`、`9887952e15b0`。[转录核对](../tests/test_drift_checkout_timing_record.py)与相关测试 159 项通过。第 926 阶段实现扩展回归 309 个文件、8,389 项通过，不含新增的转录核对。
