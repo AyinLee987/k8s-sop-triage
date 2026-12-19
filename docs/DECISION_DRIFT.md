@@ -2682,3 +2682,19 @@ copy = observer.next_verified_input(
 **原定位覆盖的 37 次输入保持不变。仅 FL07-r2 的第 16 轮新增两项，共 689 个字节。** #38 收到 #35 与 #38 的核对，#39 收到 #34 与 #39 的核对。原始请求、回包顺序、历史及预置答复不变。[负控](../tests/test_drift_cart_prompt.py)覆盖反序、预算差 1 字节、附注校验失败、保留原错误、错贴、重复使用和后续轮次。
 
 这一步只证明提示能按时送到。没有调用线上模型、实际运行历史查询或更改生产配置。是否能改善原作者的判断仍待检验。
+
+## 第 902 阶段 · 同样的日志回包足以决定是否加查吗
+
+一次真实轨迹中有两对依赖输入一致性的计数。值班人需要判断某个实例是否值得继续加查。跨文件相减可能让人错过排查，完全拒算也会漏掉可用的依据。[Kubernetes 的日志轮转说明](https://kubernetes.io/docs/concepts/cluster-administration/logging/#log-rotation)指出 kubectl logs 只返回最新日志文件的内容。[Holmes 过滤和截取](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L524-L561)和 [OpenTelemetry 记录标识](https://opentelemetry.io/docs/specs/semconv/registry/attributes/log/#logrecorduid)都不能靠末行相同证明前面的记录也一样。
+
+[生成材料](../scripts/cart_source_trial.py)只用合成输入，在固定版上运行 `python -m scripts.cart_source_trial --source <fixed-source> --out <new-directory>`。每题 4 个回包和采集登记号。同号对应同一份只读输入。登记号是实验提供的额外来源证据，正常 Holmes 回包里没有这一项。目标限于路径查询实际读到的文件。每个请求仅一行，筛选准确，只有 GET 和 POST。请求达到 90 次就加查，阈值为实验设定。
+
+| 材料 | 同源文件的 GET | 分开采集时的两个可能值 | 首报材料 SHA-256 前 12 位 | 复核附提示材料前 12 位 |
+|---|---|---|---|---|
+| A | #3 − #1 为 98，达线 | #4 与 #2，73 或 109 | 2359c241cb5b | af2412287520 |
+| B | #4 − #3 为 75，未达线 | #2 与 #1，81 或 106 | 39e16cce3420 | 773553c5a105 |
+| C | #4 − #1 为 90，达线 | #3 与 #2，68 或 117 | 80120297f148 | 851bc8e915f2 |
+
+分开采集有两种可验证的解释。一次只淘汰一行诊断记录，另一次连同窗内的 POST 一起淘汰。两种都只在窗外追加诊断记录，**各题内所有公开请求、登记号和完整回复都相同，决策却相反**。表中是两种见证，无法据此限定取值范围。[负控](../tests/test_cart_source_trial.py)覆盖串号、回包差异、少一项提示及覆盖已有文件。
+
+**首报前锁定。** 每题两位新作者。普通复核 M4、P6、N2，附第 901 阶段原提示 V8、H3、S7。两组均请原作者复核自己，修订时指出原判、推错的步骤和两份来源。提示组两侧都发，不透露哪边可算。按 [ReflecTool-Bench](https://aclanthology.org/2026.findings-acl.86/) 和 [TACL 关于自纠的综述](https://aclanthology.org/2024.tacl-1.78/) 区分普通复核与外部反馈。主指标为两边同时答对。另记无条件断言、条件试算、未知、原错改对且指出哪两次读取不能联用、把正确数撤回。原判全对时纠错率无法计算。共 6 人次各两轮，不追加。这个试验只测有明确来源登记的合成处置，无法推算线上收益。

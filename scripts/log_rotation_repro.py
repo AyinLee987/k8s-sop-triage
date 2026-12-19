@@ -59,14 +59,14 @@ class _Snapshot:
     requests: tuple[counts._Row, ...]
 
 
-def _snapshot(rows):
+def _snapshot(rows, *, pod=POD, total=_TOTAL):
     if (
-        len(rows) != _TOTAL
+        len(rows) != total
         or not 0 < rows[0][0] < rows[-1][0] < _NOW
         or any(a[0] >= b[0] for a, b in pairwise(rows))
     ):
         raise ValueError("unexpected synthetic retention or time order")
-    wire = "\n".join(f"[{POD}/server] {pinned._at(at)} {text}" for at, text in rows)
+    wire = "\n".join(f"[{pod}/server] {pinned._at(at)} {text}" for at, text in rows)
     requests = tuple(counts._parse(at, text) for at, text in rows if text != _OTHER)
     return _Snapshot(wire, requests)
 
@@ -92,17 +92,21 @@ def _snapshots():
     return _snapshot(stable), _snapshot(prefix + retained), _snapshot(retained + appended)
 
 
-def _query(api, snapshot, name):
+def _query(api, snapshot, name, *, pod=POD, end=_END, total=_TOTAL):
     params = api.FetchPodLogsParams(
         namespace="boutique",
-        pod_name=POD,
+        pod_name=pod,
         start_time=pinned._at(0),
-        end_time=pinned._at(_END),
+        end_time=pinned._at(end),
         filter=counts.QUERIES[name],
         limit=1,
     )
 
+    reads = []
+
     def fetch(_params, previous):
+        if not previous:
+            reads.append(_params.model_dump())
         return api._parse_kubectl_logs(None, "" if previous else snapshot.wire)
 
     with patch.dict(api.add_metadata.__globals__, datetime=_Clock):
@@ -119,17 +123,18 @@ def _query(api, snapshot, name):
         and (name.startswith("path") or r.method == "POST")
         and (not name.endswith("_three") or 100 <= r.ms <= 999)
     ]
-    window = [r for r in matched if 0 <= r.at <= _END]
+    window = [r for r in matched if 0 <= r.at <= end]
     display = (
         f"latest 1 of {len(window)} filtered logs ({len(window) - 1} omitted)"
         if window
         else "all 0 filtered logs"
     )
     if (
-        result.params != params.model_dump()
+        reads != [params.model_dump()]
+        or result.params != params.model_dump()
         or result.status != ("success" if window else "no_data")
         or body.splitlines() != [r.text for r in window[-1:]]
-        or re.findall(r"(?m)^Total logs found before filtering: (.*)$", footer) != [f"{_TOTAL:,}"]
+        or re.findall(r"(?m)^Total logs found before filtering: (.*)$", footer) != [f"{total:,}"]
         or re.findall(r"Matched: ([0-9,]+) logs", footer) != [f"{len(matched):,}"]
         or re.findall(r"(?m)^Display: Showing (.*)$", footer) != [display]
     ):
