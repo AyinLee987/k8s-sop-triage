@@ -37,6 +37,28 @@ def _selection(expr, names):
     return "names", targets
 
 
+def _label_paths(expr, fields):
+    """Map direct projections back to labels. The last object follows all selection literals."""
+    literals = list(endpoint_query._LITERAL.finditer(expr))
+    # The checked grammar replaces each literal with one @ or ~. Walk
+    # backwards so predicates and arbitrary sibling strings cannot shift
+    # a key. Aliases contain neither quotes nor placeholders.
+    end = len(literals)
+    paths = {}
+    for alias, path in reversed(fields.items()):
+        end -= path.count("@") + path.count("~")
+        require(end >= 0)
+        if path == ".metadata.labels":
+            paths[alias] = ("labels",)
+        elif path in (".metadata.labels[@]", ".metadata.labels[~]"):
+            paths[alias] = ("label", json.loads(literals[end][0]))
+        elif path.startswith(".metadata.labels."):
+            key = path.removeprefix(".metadata.labels.")
+            if endpoint_query._KEY.fullmatch(key):
+                paths[alias] = ("label", key)
+    return paths
+
+
 def _rows(args, reply, tool, version, fields, name, selected):
     state, body = turn_replay.visible_body(args, reply, tool)
     data = query_review._object(body) if state == "verified" else None
@@ -61,6 +83,13 @@ def _rows(args, reply, tool, version, fields, name, selected):
     if not selected and len(rows) != data["total_items_processed"]:
         return None
     if not all(type(row) is dict and row.keys() == fields.keys() for row in rows):
+        return None
+    try:
+        rules = endpoint_scope._label_constraints(params.get("label_selector"))
+        paths = _label_paths(args["jq_expr"], fields)
+        for row in rows:
+            endpoint_scope._check_labels(endpoint_scope._metadata(row, paths), rules)
+    except (ValueError, RecursionError):
         return None
     # Scope in the envelope cannot override an explicit contradictory row.
     # Check every direct projection, including aliases and anonymous results.

@@ -4431,3 +4431,12 @@ one_call = observer.next_verified_input(
 [路径检查](../triage/decision_metadata.py)之前漏传资源类型，遇到旁边的端口列就放弃检查整表。现在复用原有的 Service 例外。[kubectl 按列解析](https://github.com/kubernetes/kubectl/blob/v0.36.1/pkg/cmd/get/customcolumn.go#L169-L177)，带点键名的用法见 [JSONPath 文档](https://kubernetes.io/docs/reference/kubectl/jsonpath/)。[第 846 阶段实测](#第-846-阶段--只显示了第一个端口命令却成功了)里空下标只读首个端口。这里没有替换端口下标，也不推断作者想查全部端口。
 
 [修前修后相同的 20 例](../tests/test_decision_columns.py)涵盖 5 种端口路径、2 种列序、标签和注解。正确指出首轮列号从 0/20 到 20/20。键中点转义后 20 例都只指后续坏参数，另 4 例未知邻列或资源类型未推广。相关 203 项通过。用同一份固定清单逐份复算，24 份学习记录中 18 份定位、21 个首批动作、40 次工具报错与 8 条元数据跟进记录均未变。
+
+## 第 1004 阶段 · 标签互相矛盾的回包不能占用首次取值
+
+要求 `kubernetes.io/service-name=frontend`，第 2 次查询的回包却写着 `payments`，第 3 次才看到 `frontend`。之前把 #2 记为首次取值，#3 不再显示。现在 #2 仍算首次尝试，#3 才记首次取值。两次查询如果同批而且逆序返回，也按各自的发出号判断。
+
+- [回包复核](../triage/metadata_receipt.py)用请求内的选择器检查每行明示的标签。复用已有的[等式、存在、否定和集合规则](https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/#label-selectors)。同一行对同一标签的多份输出也必须一致。只读一个键时，不凭空推断其他标签是否存在。整张标签表才允许判断未出现的键。[EndpointSlice 的关联键](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/)只用来核对已见的值，不证明服务所有权。
+- 有冲突就整页放弃取证。ReplicaSet 返回的整张标签表若与查询范围冲突，也不能凭此发出“没选发布序号”的提醒。未执行 jq 或输入中的正则，未修改原回包。
+- [37 项合成对照](../tests/test_drift_metadata_label_scope.py)修前 10 项通过，修后 37 项通过。含 27 项冲突或错位检查，相关 611 项通过。冲突是人为构造的错配，不能据此估计 Kubernetes 正常服务的发生率。
+- [固定版本双组回放](../scripts/drift_revision_replay.py)每组 24 份、451 批、898 份回包。原 40 条提示和 4 条可选补充均保留。首批位置、全部已核实动作、查询报错及 8 条元数据跟进记录逐份复算后与修前一致。
