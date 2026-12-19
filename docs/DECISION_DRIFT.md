@@ -1821,3 +1821,28 @@ python -B -I -S scripts/decision_drift.py --learn --evidence-history --trace-evi
 Get-Content -Raw -Encoding utf8 tests/fixtures/repair_priority_answers.json | python -B -I -S tests/repair_priority.py score
 python -B -I -S tests/repair_priority_control.py
 ~~~
+
+## 第 843 阶段 · 两张成功表格一样，能靠表格找到要补的请求吗？
+
+[固定清单](../boutique/kubernetes-manifests-v0.10.3.yaml)里，支付和配送都使用 50051。两个 Service 各自的 `.metadata.labels.app` 和 `.spec.selector.app` 恰好一样。前一个属于 Service 对象，后一个用来[匹配 Pod 的标签](https://kubernetes.io/docs/concepts/services-networking/service/#defining-a-service)。如果重查把来源换成前一个，却沿用表头 APP，看到正常值也不能确认选择器正确。
+
+[用 kubectl v1.36.1 打印](../experiments/tableprinter/service_pairs.py)两项服务的公开合成快照。只启用本机回环模拟 API、临时配置和空凭据，实际按名称筛选。模拟器只提供固定对象，表格和诊断来自 [kubectl 打印器](https://github.com/kubernetes/kubectl/blob/v0.36.1/pkg/cmd/get/customcolumn.go#L148-L240)。[输出](../experiments/tableprinter/service-pairs.json)重复生成两次相同。另把两项对象标签互换，选择器不动，核实这两种读取会给出相反结果。
+
+[32 条合成轨迹](../tests/service_source_pairs.py)来自四个选择器状态、两种服务顺序和两项重查分别选择两种 APP 路径。每条第 1 轮 #1 和 #2 的端口与选择器都用了错误下标。第 2 轮 #3 和 #4 的端口写法都已修正，APP 列可能按原意读取，也可能转读标签。只问两个选择器的 app 是否都与清单相符。每次补查限定为重做一个原范围的投影。
+
+| 目前知道什么 | 轨迹数 | 对合取判断还有什么用 |
+| --- | ---: | --- |
+| 两项都已读取，或至少一项已知偏离 | 16 | 无需补查即可判断 |
+| 尚缺一个选择器，另一个匹配 | 8 | 读缺少的那一项即可判断 |
+| 两个都未查明 | 8 | 读一项若匹配，仍不够判断另一项 |
+
+中间 8 条，固定补第一处或最后一处各自只选对 4 条。按不含参数回显的工具正文分成两组，每组都有必须补 #3 和必须补 #4 的情形。连查询路径一起看，则有 4 对完整观察完全相同、真实配置相反的样例。原先未查到的值必须补读才知道。允许扩大读取范围时，一次列表可查明两项，不受单个原范围的限制。测试构造参考[对照集的成对改变](https://aclanthology.org/2020.findings-emnlp.117/)和[捷径检验](https://aclanthology.org/2024.eacl-long.133/)。
+
+原检查器能识别并列的原错误，但 32 次改源都没有触发删列检查。24 份固定学习记录里可校验的 Service 表格请求只有 3 次，1 次列错误，随后同范围查询 1 次，没有这类标签路径。此处确认的是合成差异，尚无生产发生率。
+
+~~~powershell
+python -B tests/service_source_pairs.py
+python -B -m pytest tests/test_service_source_pairs.py
+# 仅重建固定输出时需要 kubectl v1.36.1
+python -B -I -S experiments/tableprinter/service_pairs.py
+~~~

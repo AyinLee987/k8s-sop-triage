@@ -1,0 +1,180 @@
+{
+  "client": "v1.36.1",
+  "columns": {
+    "original": "NAME:.metadata.name,PORT:[.spec.ports[].port],TYPE:.spec.type,APP:[.spec.selector.app]",
+    "selector": "NAME:.metadata.name,PORT:.spec.ports[*].port,TYPE:.spec.type,APP:.spec.selector.app",
+    "label": "NAME:.metadata.name,PORT:.spec.ports[*].port,TYPE:.spec.type,APP:.metadata.labels.app"
+  },
+  "cases": [
+    {
+      "selectors": [
+        "shippingservice",
+        "paymentservice"
+      ],
+      "pages": {
+        "shippingservice": {
+          "original": {
+            "stdout": "NAME   PORT   TYPE   APP\n",
+            "stderr": "error: invalid array index .spec.ports[\n"
+          },
+          "selector": {
+            "stdout": "NAME              PORT    TYPE        APP\nshippingservice   50051   ClusterIP   shippingservice\n",
+            "stderr": ""
+          },
+          "label": {
+            "stdout": "NAME              PORT    TYPE        APP\nshippingservice   50051   ClusterIP   shippingservice\n",
+            "stderr": ""
+          }
+        },
+        "paymentservice": {
+          "original": {
+            "stdout": "NAME   PORT   TYPE   APP\n",
+            "stderr": "error: invalid array index .spec.ports[\n"
+          },
+          "selector": {
+            "stdout": "NAME             PORT    TYPE        APP\npaymentservice   50051   ClusterIP   paymentservice\n",
+            "stderr": ""
+          },
+          "label": {
+            "stdout": "NAME             PORT    TYPE        APP\npaymentservice   50051   ClusterIP   paymentservice\n",
+            "stderr": ""
+          }
+        }
+      },
+      "both": {
+        "stdout": "NAME              PORT    TYPE        APP\nshippingservice   50051   ClusterIP   shippingservice\npaymentservice    50051   ClusterIP   paymentservice\n",
+        "stderr": ""
+      }
+    },
+    {
+      "selectors": [
+        "shippingservice",
+        "shippingservice"
+      ],
+      "pages": {
+        "shippingservice": {
+          "original": {
+            "stdout": "NAME   PORT   TYPE   APP\n",
+            "stderr": "error: invalid array index .spec.ports[\n"
+          },
+          "selector": {
+            "stdout": "NAME              PORT    TYPE        APP\nshippingservice   50051   ClusterIP   shippingservice\n",
+            "stderr": ""
+          },
+          "label": {
+            "stdout": "NAME              PORT    TYPE        APP\nshippingservice   50051   ClusterIP   shippingservice\n",
+            "stderr": ""
+          }
+        },
+        "paymentservice": {
+          "original": {
+            "stdout": "NAME   PORT   TYPE   APP\n",
+            "stderr": "error: invalid array index .spec.ports[\n"
+          },
+          "selector": {
+            "stdout": "NAME             PORT    TYPE        APP\npaymentservice   50051   ClusterIP   shippingservice\n",
+            "stderr": ""
+          },
+          "label": {
+            "stdout": "NAME             PORT    TYPE        APP\npaymentservice   50051   ClusterIP   paymentservice\n",
+            "stderr": ""
+          }
+        }
+      },
+      "both": {
+        "stdout": "NAME              PORT    TYPE        APP\nshippingservice   50051   ClusterIP   shippingservice\npaymentservice    50051   ClusterIP   shippingservice\n",
+        "stderr": ""
+      }
+    },
+    {
+      "selectors": [
+        "paymentservice",
+        "paymentservice"
+      ],
+      "pages": {
+        "shippingservice": {
+          "original": {
+            "stdout": "NAME   PORT   TYPE   APP\n",
+            "stderr": "error: invalid array index .spec.ports[\n"
+          },
+          "selector": {
+            "stdout": "NAME              PORT    TYPE        APP\nshippingservice   50051   ClusterIP   paymentservice\n",
+            "stderr": ""
+          },
+          "label": {
+            "stdout": "NAME              PORT    TYPE        APP\nshippingservice   50051   ClusterIP   shippingservice\n",
+            "stderr": ""
+          }
+        },
+        "paymentservice": {
+          "original": {
+            "stdout": "NAME   PORT   TYPE   APP\n",
+            "stderr": "error: invalid array index .spec.ports[\n"
+          },
+          "selector": {
+            "stdout": "NAME             PORT    TYPE        APP\npaymentservice   50051   ClusterIP   paymentservice\n",
+            "stderr": ""
+          },
+          "label": {
+            "stdout": "NAME             PORT    TYPE        APP\npaymentservice   50051   ClusterIP   paymentservice\n",
+            "stderr": ""
+          }
+        }
+      },
+      "both": {
+        "stdout": "NAME              PORT    TYPE        APP\nshippingservice   50051   ClusterIP   paymentservice\npaymentservice    50051   ClusterIP   paymentservice\n",
+        "stderr": ""
+      }
+    },
+    {
+      "selectors": [
+        "paymentservice",
+        "shippingservice"
+      ],
+      "pages": {
+        "shippingservice": {
+          "original": {
+            "stdout": "NAME   PORT   TYPE   APP\n",
+            "stderr": "error: invalid array index .spec.ports[\n"
+          },
+          "selector": {
+            "stdout": "NAME              PORT    TYPE        APP\nshippingservice   50051   ClusterIP   paymentservice\n",
+            "stderr": ""
+          },
+          "label": {
+            "stdout": "NAME              PORT    TYPE        APP\nshippingservice   50051   ClusterIP   shippingservice\n",
+            "stderr": ""
+          }
+        },
+        "paymentservice": {
+          "original": {
+            "stdout": "NAME   PORT   TYPE   APP\n",
+            "stderr": "error: invalid array index .spec.ports[\n"
+          },
+          "selector": {
+            "stdout": "NAME             PORT    TYPE        APP\npaymentservice   50051   ClusterIP   shippingservice\n",
+            "stderr": ""
+          },
+          "label": {
+            "stdout": "NAME             PORT    TYPE        APP\npaymentservice   50051   ClusterIP   paymentservice\n",
+            "stderr": ""
+          }
+        }
+      },
+      "both": {
+        "stdout": "NAME              PORT    TYPE        APP\nshippingservice   50051   ClusterIP   paymentservice\npaymentservice    50051   ClusterIP   shippingservice\n",
+        "stderr": ""
+      }
+    }
+  ],
+  "changed_labels": {
+    "label": {
+      "stdout": "NAME              PORT    TYPE        APP\nshippingservice   50051   ClusterIP   paymentservice\npaymentservice    50051   ClusterIP   shippingservice\n",
+      "stderr": ""
+    },
+    "selector": {
+      "stdout": "NAME              PORT    TYPE        APP\nshippingservice   50051   ClusterIP   shippingservice\npaymentservice    50051   ClusterIP   paymentservice\n",
+      "stderr": ""
+    }
+  }
+}
