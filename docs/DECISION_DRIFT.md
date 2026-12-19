@@ -3074,3 +3074,27 @@ summary = offer.summary() if offer is not None else None
 **首稿 3/3 正确，原作者复核后仍是 3/3。没有初始错误，自纠率无法估计。** 69 笔来自三份完整合成页。作者按结构化要求先提交证据，且只关注一个服务的一段，不足以说明在开放排障时同样可靠。第 832 阶段还改变了间隔来源、工具和任务，本组无法解释旧报告的 5 毫秒偏差。按计划停止这种出题方式，不加提示、不续样。
 
 [分阶段答卷](../tests/fixtures/checkout_timing_responses.json)可在仓库根目录运行 `python -B -m scripts.checkout_timing_trial --score tests/fixtures/checkout_timing_responses.json` 复算。三轮转录的 SHA-256 前 12 位为 `632e397db789`、`decee07e9c00`、`9887952e15b0`。[转录核对](../tests/test_drift_checkout_timing_record.py)与相关测试 159 项通过。第 926 阶段实现扩展回归 309 个文件、8,389 项通过，不含新增的转录核对。
+
+## 第 928 阶段 · 后查与当时可生成的候选完全一致吗
+
+[原作者的合成自查](#第-927-阶段--从原始下单时刻手算的三份交接)没有初始错误。这次回到本地实际走偏的 24 份学习记录，按发出顺序核对 451 批、898 个工具请求。把全部原始决策与各自当时的候选比对。没有向作者展示候选。
+
+| 计数对象 | 各调查最早的问题批次 | 全程含最早批次 |
+| --- | ---: | ---: |
+| 已核实问题工具动作 | 21 | 40 |
+| 其中在草稿可核实 | 19 | 32 |
+| 其中能给具体候选的原动作 | 15 | 21 |
+| 候选总数，含不同方案 | 20 | 26 |
+| 有候选且以后还有工具批次的原动作 | 15 | 21 |
+| 有候选且以后再用相同工具 | 12 | 16 |
+| 有候选且以后逐字重发原请求 | 0 | 0 |
+| 有候选且下一批出现唯一对应的相同改法 | **0** | **1** |
+| 更晚才出现独有的相同改法 | 0 | 0 |
+
+这里的 15 包括 2 处补引号、5 处须确认滚动窗口、1 处须确认服务端口、7 处版本列。后 7 处里 5 处另有 jq 方案，2 处需核对行筛选。没有因两种候选多算来源。
+
+唯一吻合的是 **FL10-r2 第 20 轮 #33，第 21 轮 #34**。原作者的下一次请求等于补引号的结果。第 22 轮能核到 42 行中显示 40 行。这是[已知例子](LOG_ARGUMENTS.md)的全量对照。提前替换原请求可能使原后查被拦，不可以把两次都计作收益。第 22 轮提交时另有一个中位数错误，不能据此推断是缺少两行导致。
+
+[复算](../scripts/drift_proposal_matches.py)使用 `python -B -m scripts.drift_proposal_matches`。逐批只用当时前缀生成候选，放回同一位置确认旧问题消失、并列提示不变。全部生成后才比对后续请求。工具名和完整解码参数必须一致，JSON 键序和外部空白无关。省略与空值、真假与数字、表达式中的空格不同均不合并。重复键和坏 JSON 不算有效改法。[Holmes](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L972-L1008) 在真正调用前还会检查重复。先前已有、同批就有或多来源共享同一后查均不能作为独有匹配。仅当原有日志验证器也核实了同一后查，才附上可见轮和展示数。
+
+参考 [AgentRx](https://www.microsoft.com/en-us/research/publication/agentrx-diagnosing-ai-agent-failures-from-execution-trajectories/) 的逐步核验、[原样重试研究预印本](https://arxiv.org/abs/2612.08648) 与 [ReflecTool-Bench](https://aclanthology.org/2026.findings-acl.86/)。动作一致不证明作者主动认错，没吻合也可能是换了等价写法或改查其他目标。[定向测试](../tests/test_drift_proposal_matches.py)共 98 项通过。没有执行历史查询或改变提示和评分。
