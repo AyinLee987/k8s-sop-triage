@@ -122,6 +122,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         endpoint_followup=False,
         log_followup=False,
         symptom_scope=False,
+        repair_guidance=False,
     ):
         """Optional one-call copy for this batch only. Never persist it or pass it to choose.
 
@@ -132,6 +133,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         earlier, confirmed EndpointSlice errors in the first affected batch.
         log_followup=True adds newly checked log pages after first-batch time errors.
         symptom_scope=True separates the first confirmed refusal from slow checkouts.
+        repair_guidance=True adds field-preservation cautions after rechecking proposals.
         No tool authorization, replacement or additional model call is implied.
         """
         # This private flag can only suppress work. Never use the mutable
@@ -158,6 +160,7 @@ class DriftObserver(decision_observer.DecisionObserver):
                 endpoint_first=first,
                 log_first=logs,
                 symptom_scope=symptom_scope is True,
+                repair_guidance=repair_guidance is True,
             ),
         )
         return note["messages"] if note else None

@@ -2527,3 +2527,20 @@ review = compare(prefix, compacted=False, issued=issued, replacement=proposed_fu
 [Kubernetes API](https://kubernetes.io/docs/reference/kubernetes-api/service-resources/endpoint-slice-v1/)将地址列为字符串数组。端口属于切片，[ready 和 serving](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/#conditions)也不能随意替换。[合成反例](../tests/test_drift_revision_address.py)保留了删端口、移除可选访问、改变就绪字段、改筛选字面量、改别名、缺少既往依据、同批撞单等情况。这些改动即使消除了地址报错，也不能取得上述标记。
 
 [历史复核](../tests/drift_revision_replay.py)仍为 24 份、451 批。之前 18 份可逐字段对照的候选不变，另 1 份地址候选也符合限定形式，合计 19 份。它们包括需要确认原意或换工具的方案。这里没有发出它们，也没有证明线上能获得预期证据。
+
+## 第 892 阶段 · 给下一轮补充需要保留的取证条件
+
+[观察器](../triage/decision_drift_observer.py)的 `next_verified_input` 新增可选 `repair_guidance=True`，默认关闭。在回包收齐、即将产生下一次模型输入时调用，宿主需已确认模型上下文余量。位置按发出号核对，回包按调用 ID 绑定，不能按到达顺序拼接。
+
+~~~python
+copy = observer.next_verified_input(
+    history, compacted=False, max_added_bytes=1024, repair_guidance=True
+)
+# copy 只给下一次输入使用。返回 None 时沿用 history。原 history 继续用于观测和持久化。
+~~~
+
+[补充提示](../triage/drift_guidance.py)从截至该次草稿的前缀重建候选，再核对发出号、改动字段、原处及其他动作的提示。只传固定文字，例如开放终点要先确认是否接受滚动时段，另查发布版本要保留对象名和原先要查的其他列。因整行筛选无法提供候选时，提示先核对命中条件。相同的并行建议指向本批首次发出号。
+
+原定位、现有补查证据和单笔失败说明优先。在补充内容不能整批放入字节上限，或候选复验不通过时，保留已有提示。字节限制不能代替分词计数。回包不全、历史改变、压缩等边界沿用原观察器规则。[合成测试](../tests/test_drift_guidance.py)核对反序、并列、旧错、预算和改坏候选。
+
+这是对[已有调用点](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1372)的可选提示。它没有在发出前阻止原请求。不能把已有回包当作候选执行后的结果，提示本身不授权执行。

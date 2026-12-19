@@ -1,0 +1,139 @@
+"""One-call guidance only for the exact verified prompt. All calls and tool receipts are synthetic."""
+
+from copy import deepcopy
+
+import pytest
+from test_decision_log_time import _time
+from test_drift_metadata import _REV
+from test_drift_verified_prompt import _boundaries, _tails
+from test_endpoint_dispatch import SECOND, _bad
+from test_endpoint_query import query
+from test_log_arguments import FIXED, broken
+from test_table_columns import _service, _table
+from test_tool_localization_query import _raw
+
+from triage import drift_guidance as advice
+from triage import drift_prompt, drift_revision
+
+
+def _get(actor, rows, limit=4096, enable=True):
+    before = deepcopy((actor.current, actor.first_verified, rows))
+    result = actor.next_verified_input(rows, compacted=False, max_added_bytes=limit, repair_guidance=enable)
+    assert (actor.current, actor.first_verified, rows) == before
+    return result
+
+
+def _revision(alias="R", **opts):
+    return _table("replicasets", f"N:.metadata.name,{alias}:" + _REV, **opts)
+
+
+def _mixed():
+    h = _raw([_revision(), _service()])["messages"]
+    replies = {m["tool_call_id"]: m for m in h[3:5]}
+    h[3:5] = [replies[c["id"]] for c in reversed(h[2]["tool_calls"])]
+    for i, msg in enumerate(h):
+        msg["token_count"] = i
+    return next(_boundaries(h))
+
+
+def test_reversed_replies_attach_to_the_original_issued_numbers_without_raw_proposals():
+    actor, rows, baseline = _mixed()
+    assert _get(actor, rows, enable=False) == _get(actor, rows, enable=1) == baseline
+    expanded = _get(actor, rows)
+    left, right = _tails(rows, expanded)
+    assert "#2" in left and "全部服务端口" in left
+    assert "#1" in right and "完整键" in right and "其余列" in right
+    assert all(advice._MARK in t and t.count(drift_prompt._VERIFIED) == 1 for t in (left, right))
+    assert not any(
+        w in left + right for w in ("jq_expr", "private", "boutique", "deployment.kubernetes.io", "secret")
+    )
+    assert "token_count" not in expanded[-1] and "token_count" in rows[-1]
+    assert _get(actor, expanded) is None
+    expanded[-1]["content"] = "damaged"
+    assert _get(actor, rows)[-1]["content"] != "damaged"
+
+
+def test_all_tied_additions_fit_or_all_fall_back_to_location_only():
+    actor, rows, baseline = _mixed()
+    expanded = _get(actor, rows)
+    full_size = sum(len(v.encode()) for v in _tails(rows, expanded))
+    minimum = sum(len(v.encode()) for v in _tails(rows, baseline))
+    assert minimum < full_size
+    assert _get(actor, rows, full_size) == expanded
+    for cap in (minimum, full_size - 1):
+        assert _get(actor, rows, cap) == baseline
+    assert _get(actor, rows, minimum - 1) is None
+    assert _get(actor, rows, True) is None
+
+
+@pytest.mark.parametrize(
+    "damage", ["exception", "opposite", "wrong_scope", "held", "new_warning", "wrong_issued"]
+)
+def test_comparison_failure_never_buries_the_original_issue(monkeypatch, damage):
+    actor, rows, baseline = _mixed()
+    original = drift_revision.compare
+
+    def broken_compare(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if kwargs["issued"] == 1:
+            return result
+        if damage == "exception":
+            raise RuntimeError("private")
+        if damage == "held":
+            return {"state": "unresolved"}
+        if damage == "wrong_issued":
+            result["issued"] = 99
+        if damage == "opposite":
+            result["tool_changed"] = True
+        if damage == "wrong_scope":
+            result["changes"] = [{"field": "namespace", "change": "changed"}]
+        if damage == "new_warning":
+            result["after"] = ["metadata_path"]
+        return result
+
+    monkeypatch.setattr(drift_revision, "compare", broken_compare)
+    assert _get(actor, rows) == baseline
+
+
+def test_display_is_not_a_source_and_a_changed_or_compacted_prefix_gets_no_prompt():
+    actor, rows, _ = _mixed()
+    expected = _get(actor, rows)
+    actor.current.clear()
+    actor.latest.clear()
+    assert _get(actor, rows) == expected
+    assert actor.next_verified_input(rows, compacted=True, max_added_bytes=4096, repair_guidance=True) is None
+    assert _get(actor, rows[:-1]) is None
+    rows[2]["tool_calls"].reverse()
+    assert _get(actor, rows) is None
+
+
+def test_previous_receipt_does_not_authorize_a_new_notice_and_current_is_not_persisted():
+    h = _raw([_bad()], [query(SECOND)], [query(SECOND.replace(".ip", ""))])["messages"]
+    notes = []
+    for actor, rows, base in _boundaries(h):
+        result = _get(actor, rows)
+        notes.append(_tails(rows, result) if result else [])
+    assert advice._MARK not in notes[0][0]
+    assert advice._NOTES["address"] in notes[1][0]
+    assert not notes[2]
+
+
+def test_a_shared_lookup_is_not_suggested_twice_and_filter_caution_stays_separate():
+    h = _raw([_revision(), _revision("S"), _revision("T", pattern="SENSITIVE")])["messages"]
+    actor, rows, _ = next(_boundaries(h))
+    texts = _tails(rows, _get(actor, rows))
+    assert sum("另用 jq" in t for t in texts) == 1
+    assert any("发出 #2" in t and "可与 #1" in t for t in texts)
+    assert any("发出 #3" in t and "整行" in t and "SENSITIVE" not in t for t in texts)
+
+
+def test_window_and_missing_quote_are_not_inferred_from_a_future_receipt():
+    h = _raw([_time({**FIXED, "start_time": "-300", "end_time": "null", "filter": None})], [_time()])[
+        "messages"
+    ]
+    h[4]["tool_calls"][0]["function"]["arguments"] = broken()
+    notes = []
+    for actor, rows, base in _boundaries(h):
+        notes.extend(_tails(rows, _get(actor, rows)))
+    assert advice._NOTES["confirm_window"] in notes[0]
+    assert advice._NOTES["quotes"] in notes[1]

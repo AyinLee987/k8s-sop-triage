@@ -278,8 +278,38 @@ def _scope_edit(history, turn, issued):
     return _suffixes(history, issued, _SCOPE, {note["source"]["issued"]: _scope_text(note)})
 
 
+def _with_guidance(history, turn, issued, edits, budget):
+    """An optional check may never displace a verified location or an earlier supplement."""
+    try:
+        from triage import drift_guidance
+
+        end = next(i for i in range(len(history) - 1, -1, -1) if history[i]["role"] == "assistant")
+        if any(drift_guidance._MARK in str(m.get("content", "")) for m in history):
+            return edits
+        notes = drift_guidance._notes(history[: end + 1], turn)
+        if not notes:
+            return edits
+        extra = _suffixes(history, issued, drift_guidance._MARK, notes)
+        combined = dict(edits)
+        for index, suffix in extra.items():
+            dispatch_review._require(combined[index].startswith("\n\n" + _VERIFIED))
+            combined[index] += suffix
+        if sum(len(t.encode("utf8")) for t in combined.values()) <= budget:
+            return combined
+    except Exception:  # noqa: BLE001 - a private comparison failure must not hide existing findings
+        return edits
+    return edits
+
+
 def _prepare(
-    history, max_added_bytes, *, verified=False, endpoint_first=(), log_first=(), symptom_scope=False
+    history,
+    max_added_bytes,
+    *,
+    verified=False,
+    endpoint_first=(),
+    log_first=(),
+    symptom_scope=False,
+    repair_guidance=False,
 ):
     """Only for a fresh observer's verified _completed callback. None keeps the ordinary path."""
     if type(max_added_bytes) is not int or max_added_bytes <= 0:
@@ -325,6 +355,8 @@ def _prepare(
                 edits = combined
     if not edits or sum(len(t.encode("utf8")) for t in edits.values()) > max_added_bytes:
         return None
+    if repair_guidance is True and verified is True and _plain_replies(history):
+        edits = _with_guidance(history, turn, issued, edits, max_added_bytes)
     copy = deepcopy(history)
     for i, suffix in edits.items():
         copy[i]["content"] += suffix
