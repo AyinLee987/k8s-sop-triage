@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from collections import Counter
 
 from scripts import drift_followup, redecision
@@ -17,51 +16,8 @@ from triage import (
     tool_coach,
     turn_replay,
 )
+from triage.metadata_projection import _TARGETS, _projection
 from triage.redecision import require
-
-_TARGETS = {
-    "replicasets": ("apps/v1", "annotations", "deployment.kubernetes.io/revision"),
-    "endpointslices": ("discovery.k8s.io/v1", "labels", "kubernetes.io/service-name"),
-}
-
-
-def _projection(expr, kind):
-    """Bind complete output fields in a final object. String occurrences alone never count."""
-    _, field, key = _TARGETS[kind]
-    if not isinstance(expr, str) or len(expr) > 4096 or "@" in expr or "~" in expr:
-        return None
-
-    def mark(m):
-        return "~" if json.loads(m[0]) == key else "@"
-
-    try:
-        text = endpoint_query._LITERAL.sub(mark, expr)
-        if not re.fullmatch(r"[a-zA-Z0-9_@~.,:{}()|\[\]?!=/ \t\r\n]+", text) or re.search(
-            r"[\w.]\s+\w", text
-        ):
-            return None
-        text = re.sub(r"\s+", "", text)
-        if not text.startswith(".items[]|"):
-            return None
-        tail = text.removeprefix(".items[]|")
-        selected = tail.startswith("select(")
-        if selected:
-            condition, sep, tail = tail.partition(")|")
-            if not sep or not re.fullmatch(
-                r"select\((?:\.metadata\.name\|test\(@\)|\.metadata\.name==@(?:or\.metadata\.name==@)*)",
-                condition,
-            ):
-                return None
-        fields = endpoint_query._fields(tail)
-    except (ValueError, RecursionError):
-        return None
-    base = ".metadata." + field
-    aliases = [name for name, path in fields.items() if path in (base, base + "[~]")]
-    names = [name for name, path in fields.items() if path == ".metadata.name"]
-    if len(aliases) != 1 or len(names) > 1:
-        return None
-    value = aliases[0]
-    return value, fields[value] == base, names[0] if names else None, selected, fields
 
 
 def _selection(expr, names):

@@ -3153,3 +3153,14 @@ notes = [] if review is None else [row["note"] for row in review["links"]]
 - [核查脚本](../scripts/drift_followup_limits.py)运行命令为 `python -B -m scripts.drift_followup_limits`。从 24 份学习调查按第 929 阶段口径先锁定第一批后查，再核原报错、同名 Pod、回包、页脚和实际行数。共 4 份调查 5 对，4 对内容差异未知，1 对可判，0 对缺失。该对照换过筛选，只检查行数计算。
 - [固定版本的过滤顺序](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L633-L721)允许在已展示的末尾对比六类文字信号和同页同 ID 的失败记录共现。但此次所有改过上限的样本都需要额外的前面几行才能比较，不能把未知记作“没有损失”。旧窗口本身无效，也无法据此判断重查时的轮转、字节裁剪或模型实际可见行数。
 - [定向测试](../tests/test_drift_followup_limits.py)等 62 项通过。**停止扩页方向**，保留已有行数变化说明，不自动追加查询。
+
+## 第 932 阶段 · 输出列叫 revision 能证明查过发布序号吗
+
+不能只看列名。按 [Kubernetes 的回滚规则](https://kubernetes.io/zh-cn/docs/reference/labels-annotations-taints/#deployment-kubernetes-io-revision-history)，复用旧 ReplicaSet 时，控制器可以更新它的修订号。创建时间、镜像和 Pod 模板的同名注解不能直接给出该 ReplicaSet 顶层的当前修订号。
+
+[独立对照](../scripts/revision_path_controls.py)在隔离目录内运行已校验的 jq 1.8.1，只使用脚本内固定表达式和合成对象。运行命令为 `python -B -m scripts.revision_path_controls --jq <本地固定版本路径>`。
+
+- 7 种取值写法与 3 种筛选组合。21 个输出都叫 revision。每组用原对象和 4 个只改一处的对象核实依赖关系，分别改顶层发布序号、其他顶层注解、模板同名注解、容器镜像。
+- 6 组直接取键，3 组读取整张顶层注解表，12 组没有输出原字段。只看列名会把后 12 组也算进去。[静态判断](../triage/metadata_projection.py)与 21 组行为一致。3 组对模板注解敏感，9 组对镜像敏感。这里是合成的已知语法，不能用比例估计真实误报率。
+- 再加 2 个空输出对照。按名称选不到对象时，只能说请求指定了该键。另一个同级字段使用 `empty` 时也没有输出，静态判断放弃。共 107 次本地 jq 调用，没有执行历史表达式。
+- [定向测试](../tests/test_drift_revision_paths.py)等共 304 项通过。与旧报告共用解析逻辑，发出前对同级取值再做限制。遇到重名、动态键、改绑输入或不认识的路径就保留未知。
