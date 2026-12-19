@@ -2601,3 +2601,19 @@ FL09-r2 第 2 轮同时发出 #3 和 #4。两个字段选择器都缺少比较�
 另外 18 份共 693 个工具请求，40 个工具动作能定位问题。其中 28 个动作能对应到相同请求上的已核实工具失败。余下 12 个不能靠工具失败状态找到。与 [AgentRx](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/) 的不可恢复步骤定义不同，本文的局部问题可以在后续取证中修复。
 
 目前没有新的证据能把这 6 份中的任何一次受阻直接归为 Agent 走偏。首错统计仍保留空结果。[负控和对照](../tests/test_drift_unlocated.py)包含反序归档、参数中有报错字样、无结果、外层失败和归档损坏。
+
+## 第 897 阶段 · 同样的四份日志回包可以指向不同的慢路径
+
+[历史调查](ROUTE_COUNTS.md)里只展示了一笔加购及一页三位数耗时筛选结果。为了验证这些证据能否支持按路线排除慢请求，用[合成对照](../scripts/cart_slow_contrast.py)在固定版 Holmes 完整运行四次读取。所有查询只针对同一个模拟 Pod，每笔完成请求恰好一行。核实窗口内 641 笔，查看 419 笔、加购 222 笔。[项目规则](../monitoring/loki-rules-boutique.yaml)用 180 毫秒和 5% 两个阈值。这里人为设定 12 分钟的按方法排查线，未复现告警本身。
+
+| 只改变未展示行的耗时 | 查看慢单 | 加购慢单 | 合计慢单 |
+|---|---:|---:|---:|
+| 原始值 | 0 | 0 | 0 |
+| 37 笔查看从 150 改成 190 毫秒 | 37/419，8.83% | 0 | 37/641，5.77% |
+| 34 笔加购从 1 改成 1000 毫秒 | 0 | 34/222，15.32% | 34/641，5.30% |
+
+**每组四份完整返回逐项一致。** #1 查加购，展示时间筛选后 222 行中的最后一行。#2 查路径中三位数耗时，展示 85 行中的最后一行，耗时 150 毫秒。#3 查路径，展示 641 行中的最后一行。#4 查三位数加购，返回空。190 毫秒仍是三位数，1000 毫秒已不匹配。因此三组慢单判断不同。上述三个对照中都不需要假设日志轮转。
+
+另做[保留范围对照](ROUTE_COUNTS.md)，在两组读取之间移走一段旧日志。在留的 #3 输入里实际有 641 条查看，窗内原先共有 726 条查看，均与直接相减所得的 419 不同。四份查询结果仍逐项一致。[Kubernetes 文档](https://kubernetes.io/docs/concepts/cluster-administration/logging/#log-rotation)说明日志可见范围有限，本对照只模拟读取内容不同，没有证明实际轮转过。
+
+使用固定源码执行 `python -m scripts.cart_slow_contrast --source <fixed-source>`，可选 `--packet <新路径>` 只写出不含答案的合成工单。核对[固定工具实现](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L524-L561)的返回状态、所有字段和展示行。[测试](../tests/test_cart_slow_contrast.py)逐行确认只改指定请求耗时，任一返回码改变就拒绝计入。
