@@ -1363,3 +1363,22 @@ python -B -I -S scripts/decision_drift.py --run FL07-r3 --archive-map --verify
 复核[固定分页实现](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L172-L215)后，补上 4 个矛盾计数的反例。出错时只计先前成功处理的对象。若同一命名空间限定唯一对象且已处理 1 个，就不能再把后页失败归给它。成功时，无筛选的逐对象投影、数组包装投影、筛选必中的逐对象投影，在处理过对象后都不应完全没有输出。FL04-r3 的 #34 实际处理了 12 个对象，带筛选的查询结果为空，不能据此说 API 没有返回对象。
 
 `address_checks` 在 `stage=draft` 只有当时的条件提示，`stage=reply` 才能看到 `visible_from` 和核实状态。保留原 `first_action`。在同批 24 份调查中，33 个可直接核实的动作和 7 个由地址报错证实的请求重叠 1 个，去重共 39 个动作，覆盖 18 份。未解释最终误诊。用固定 Holmes 离线回放 475 个决策点、898 次调用，核对 8 条草稿、7 条精确诊断和 1 次未证实的空结果，未改变其他定位和提示。
+
+## 第 814 阶段 · 端点下读出空端口，终稿把它当成配置缺失了吗？
+
+**没有找到能这样定性的案例。** 沿用[端口层级复核](ENDPOINT_QUERIES.md)，8 份调查各有一次非空查询返回空端口字段，31 个为 null，31 个为空数组。仅 FL05-r2 在同一回包的 12 个切片中已有端口号，可以按所属切片在副本上复用。8 份里都没有后续同命名空间、资源字段为 endpointslices 的已解析表格或 jq 请求。未覆盖简写、其他工具或隐含查询。
+
+[端口的适用范围](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/#ports)是同一切片的所有端点。不同切片的数字端口可以不同。[kube-proxy](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/proxy/endpointslicecache.go#L153-L173) 按切片处理端口和成员，[Istio](https://github.com/istio/istio/blob/master/pilot/pkg/serviceregistry/kube/controller/endpointslice.go#L286-L321) 也从成员所在的切片取端口。看到 Service 配置不一定能验证后端端口，看到端口号也不能验证可达性。
+
+借鉴 [AgentDiagnose](https://aclanthology.org/2025.emnlp-demos.15/) 对读取观察与自我核实的区分。[脚本](../scripts/drift_port_usage.py)按当时可见的回包核对位置，再在公开答复中筛选用词。下表按终稿去重，只是标点分隔的短片段中词语共现，否定句也会命中。
+
+| 终稿中的线索 | 有端点空端口的 8 份 | 其他 16 份 |
+|---|---:|---:|
+| 提到端口 | 8 | 15 |
+| 同一片段出现端口和缺失用语 | 1 | 1 |
+| 同一片段出现端口、切片和缺失用语 | 0 | 0 |
+| 同一片段出现端口、切片和匹配用语 | 1 | 5 |
+
+FL02-r2 第 18 轮发出 #34，下一轮看到 12 个端点的端口数组为空。同批 #35 的 12 项 **Service 配置**却和清单相符。两种观察可以同时成立。第 21 轮终稿里三类匹配用语共现，不能确定它声称验证了哪一层。另看 8 份调查的 Service 回包，3 份至少有一项完整端口配置匹配，3 份只有部分字段可比对。未据此推断因果、误诊或节省调用，也不新加终稿告警。
+
+有固定学习记录时运行 `python -B -m scripts.drift_port_usage`。只看公开助手文字和既有工具记录，不执行历史表达式。词表来自同批记录，未覆盖同义改写、数字暗示或跨句指代。
