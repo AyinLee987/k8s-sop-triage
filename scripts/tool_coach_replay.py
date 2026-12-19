@@ -55,7 +55,8 @@ def _requests(messages, saved):
             continue
         turn += 1
         for req in msg.get("tool_calls") or ():
-            call = by_id.pop(req["id"])
+            call = by_id.pop(req["id"], None)
+            _require(call is not None)
             fn = req["function"]
             _require(fn["name"] == saved[call - 1]["tool_name"])
             issued.append((call, turn, fn["name"], query_review._object(fn.get("arguments"))))

@@ -1501,3 +1501,14 @@ FL10-r2 的先后顺序相反。第 4 轮 #6 已经取到 5 个版本，到第 1
 - 只读归档绑定的可见回包，核实列型、完整键、投影和有限的名称条件，不执行历史表达式。工具按[整行过滤](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L344-L355)，所以用实际展示的名字。[创建时间](https://github.com/kubernetes/apimachinery/blob/v0.36.1/pkg/apis/meta/v1/types.go#L178-L187)相同也不能替代 [UID](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids)。读到[发布版本](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/controller/deployment/util/deployment_util.go)本身不能证明它导致了故障。
 
 借鉴 [AgentRx](https://arxiv.org/html/2602.02475v1) 对未恢复错误的关注，把工具取数、作者发现错误、最终判断分开核实。这里仅覆盖第一项。
+
+## 第 822 阶段 · 回答里写的是哪个对象的版本？
+
+**FL07-r1 的两次表面命中都写的是 Pod 全名。** 末答第 43、44 行各有一个长名称，去掉末段后能和第 4 轮 #8 回包中的 ReplicaSet 名称对上，行里的版本数字也相同。但长名称完整出现在 #4 的 Pod 清单中。#4 未选取控制器归属，#8 也没有 ReplicaSet UID。两行在 JSON 之前，JSON 后面还有文字，按项目原规则不能接受该块为终稿。FL10-r2 的末答未检出本次限定的版本字样。
+
+[控制器生成 Pod 名称时可以使用前缀](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/controller/controller_utils.go)，[ReplicaSet 也能接管其他 Pod](https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/)。要确认归属，应在同一命名空间核对 Pod 的[控制器引用和 UID](https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/)。本次不根据名字补出这层关系。
+
+- 用 `python -B -m scripts.drift_revision_mentions` 在同一批 24 份学习记录上复查。6 份末答有 revision、发布版本、版本号、部署版本或修订号之一。按原解析规则有 19 份单一可读报告，其中 3 份在选取的诊断字段里有这些字样。这 3 份均不属于上一步能逐行比对的两份记录。
+- 只查最后一条可见回答。代码块前后文字分开，结构化结果按允许字段解码，逐个字符串逐行检查。多块和格式不明的回答不做配对。汇总以回包与行的组合计，同一行不能跨页相加当成多个独立案例。每页只比较与原表名称、创建时间相符的行。保留长名称作对照，不把它当作完整的短名称。
+- 两次可对照的取数中，没在可读诊断字段内找到同一行明确写出对应 ReplicaSet 全名及版本号的例子。一个缺可读终稿，一个缺字样。不能据此判断作者是否采用了证据，也不能推断作者没发现原来的错误。
+- 用合成记录复现过漏回包、归档错号被当成无目标对照的情况。修复后，即使没有发现候选请求，也须通过完整性检查。错误信息不再回显未对上的调用标识。

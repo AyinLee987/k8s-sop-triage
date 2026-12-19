@@ -123,7 +123,8 @@ def audit(history, archive):
             require(source and source.state in ("nonempty", "empty", "diagnostic"))
             entries.append((kind, source))
     if not entries:
-        return []
+        # Even negative controls must have complete replies and an aligned archive.
+        return drift_followup.bind(history, archive, {"rows": []})["rows"]
     reads = [
         r
         for pos, req, reply in arrivals

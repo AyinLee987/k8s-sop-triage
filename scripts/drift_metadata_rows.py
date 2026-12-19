@@ -38,10 +38,10 @@ _EXTRAS = {
 }
 
 
-def _body(read, kind):
+def _body(read, kind, *, resource=_KIND):
     require(read and not read.problem and read.state == "nonempty")
     params = read.args
-    require(params["kind"] == _KIND and endpoint_scope._NAME.fullmatch(params["namespace"]))
+    require(params["kind"] == resource and endpoint_scope._NAME.fullmatch(params["namespace"]))
     require(not any(params.get(k) for k in ("label_selector", "field_selector")))
     state, text = turn_replay.visible_body(params, read.reply, read.name)
     require(state == "verified")
