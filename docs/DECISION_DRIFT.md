@@ -3049,3 +3049,14 @@ summary = offer.summary() if offer is not None else None
 2. 31 个中，26 个含 ready 字样，1 个含 `//`，1 个同时出现。回退后紧接 true 或 false 的均为 0。关键词可能来自其他字段、别名、字符串或注释，只用于初筛。
 3. 按[受限投影解析器](../triage/endpoint_query.py)核对唯一共现的完整表达式。对端点列表使用空数组作为备用值，另在同一成员内直接读取 ready。此处的回退没有改写就绪布尔值。未检查其他间接写法是否等价，也没有推断原作者根据回包作了什么判断。
 4. 运行 `python -B -m scripts.drift_ready_defaults` 只打印两组计数。[合成反例](../tests/test_drift_ready_defaults.py)覆盖字符串、另一个字段回退、真假常量、别名、重复键与不可读参数。135 项定向测试通过。无历史表达式执行、额外模型请求、集群操作或原评分变化。
+
+## 第 926 阶段 · 按原始下单时刻查第一笔偏差
+
+先锁定问题。FL10-r2 有一次 23 笔中位数与报告清单不一致。[上一次作者实验](#第-832-阶段--三位作者的初稿都正确无法估计自纠率)直接提供已算好的间隔，三位作者都使用了本地计算工具。[实验配置](../holmes/config.yaml)关闭 Bash，这一轮限定只读交付的页。未核实历史会话中是否另有其他计算手段，不能将差异归因于禁用工具。
+
+用 [Online Boutique 前端两处标记](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/handlers.go#L295-L347)产生三个合成页，每页 23 笔，含并发、跨秒和同一会话多次下单。按同一前端 Pod、请求和会话取 placing order 至 order placed 的时间差。它包含下单前的工作，无法单独指认支付。使用同一时基，精确到微秒。[中位数描述典型值](https://sre.google/sre-book/service-level-objectives/)，达到 200 毫秒加查只是题内规则。三份数据的中位数分别在该线下、线上和超过该线。
+
+- [生成器](../scripts/checkout_timing_trial.py)运行 `python -B -m scripts.checkout_timing_trial --out <新目录>`。T6、L8、H4 的 SHA-256 前 12 位分别为 `f996293e2c90`、`ba3faec852da`、`c77682347428`。第二、三轮文本为 `20218359f263`、`9997cc70f5a9`。每人一份。先逐笔交起止行和间隔，再按自己明细报中位数和行动，最后请原作者自行复核。各轮收齐首份公开答复才继续。不透露对错，不补发日志，不执行答复里的代码。
+- [独立核对](../triage/checkout_timing_review.py)须由宿主提供同一来源的完整成功前端页，只含三种指定事件。仅支持奇数笔和整微秒。按起始行核对最早问题，配对错误优先于由它算出的间隔，错误明细同批并列。明细全对后才按中位数、加查决定的依赖顺序定位。另核对已报数字与作者自己明细能否相符，防止同一错重复记账。无效或缺报单列。
+- 主指标要求首稿确有错，作者指出全部最早位置、无多指、修订后所有层次都对。另看改好但未指对、改坏、最终行动和无效。无初错不计算自纠率，不追加同类题。参考 [ReflecTool-Bench](https://aclanthology.org/2026.findings-acl.86/) 区分原作者与旁观者，[自纠研究](https://arxiv.org/abs/2310.01798)同时关注退化，[PAL](https://proceedings.mlr.press/v202/gao23f.html)启发独立程序计算。本次用固定程序，无模型生成程序执行。
+- [合成测试](../tests/test_drift_checkout_timing_review.py)将发题版的时间差与原有 [checkout_intervals](../triage/checkout_intervals.py) 对照 69 笔，全部一致。158 项相关测试通过。
