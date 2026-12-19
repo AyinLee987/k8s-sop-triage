@@ -43,7 +43,7 @@
 
 [另查换工具的情况](DECISION_DRIFT.md#第-837-阶段--换用-jq-后读到了原来想查的值吗)。首批里有 8 次表格注解或标签取值问题，后来有 3 次用 jq 在相同选择器下读到目标值，只有 1 次能按原表名称和创建时间对上部分对象。FL07-r1 的 #8 能对应 #5 中的 4 行，另外 13 行仍未知。
 
-用 `--first-verified --followup` [逐轮看原错和实际回包](DECISION_DRIFT.md#第-854-阶段--两个错误同轮发生日志页分别挂到哪一步)。**21 个首批问题动作中，12 个有可核实的后续信息**。2 个能指出重查漏了哪些字段，3 个能看到换工具后读到了标签或注解，6 个时间报错后能看到同名 Pod 的部分日志，另 1 个能看到补查时普通容器的数量分布。余下 9 个证据不足。
+用 `--first-verified --followup` [逐轮看原错和实际回包](DECISION_DRIFT.md#第-859-阶段--首错之后能逐项核对什么)。**各调查最早出问题的 21 次工具调用中，14 次能核对后续请求变化或回包**。其中 6 次能看到同名 Pod 的部分日志，3 次换工具后读到标签或注解，2 次能指出重查漏了哪些字段，2 次能看出清除了哪些筛选条件，另 1 次能看到补查时普通容器的数量分布。余下 7 次证据不足。
 
 [把同一份终稿逐轮回看](DECISION_DRIFT.md#第-839-阶段--哪一轮的回包改变了终稿复核)发现，12 项提示中 5 项只看报告就能核对，7 项能指出是哪张回包让复核第一次有了依据。FL04-r2 第 8 轮遮住 #12 就无法核对推荐调用方，到第 15 轮又有 #26 可以替代。这项检查发生在交卷后，无法据此断言作者当时已经做了判断。
 
@@ -145,6 +145,8 @@ FL07-r2 第 24 轮的 #59 要查该秒的第 500 至 830 毫秒，整秒版只�
 ~~~powershell
 python -B -I -S scripts/decision_drift.py --run FL04-r3 --through-turn 16 --verify
 python -B -I -S scripts/decision_drift.py --run FL07-r3 --first-verified --followup --through-turn 15 --verify
+python -B -I -S scripts/decision_drift.py --run FL02-r3 --first-verified --followup --through-turn 5 --verify
+python -B -I -S scripts/decision_drift.py --run FL09-r2 --first-verified --followup --archive-map --verify
 python -B -I -S scripts/decision_drift.py --run FL02-r2 --archive-map --verify
 python -B -I -S scripts/decision_drift.py --run FL09-r2 --trace-evidence --archive-map --verify
 python -B -I -S scripts/decision_drift.py --run FL04-r2 --trace-evidence --verify

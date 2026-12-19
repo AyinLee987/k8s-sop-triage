@@ -2,7 +2,43 @@
 
 from __future__ import annotations
 
+from scripts import (
+    drift_prefix_containers,
+    drift_prefix_logs,
+    drift_prefix_metadata,
+    drift_prefix_selectors,
+)
 from triage.redecision import require
+
+# Use one list for extraction, per-prefix checks, projection and display.
+# Each reader rechecks its own source and page within the given prefix.
+_READERS = {
+    "metadata_pages": ("metadata_checks", drift_prefix_metadata),
+    "log_pages": ("time_checks", drift_prefix_logs),
+    "container_pages": ("container_checks", drift_prefix_containers),
+    "selector_pages": ("selector_checks", drift_prefix_selectors),
+}
+
+
+def trace_pages(messages, record):
+    for key, (source, reader) in _READERS.items():
+        yield key, reader.trace(messages, record.get(source, ()))
+
+
+def page_notes(row):
+    for key, (_, reader) in _READERS.items():
+        for page in row.get(key, ()):
+            yield reader.describe(page)
+
+
+def has_followup(source):
+    """Count the original action once, even if several pages or checks point back to it."""
+    return bool(
+        source.get("changes")
+        or source.get("single_page")
+        or source.get("filter_check", {}).get("later")
+        or any(source.get(key) for key in _READERS)
+    )
 
 
 def _position(record, row):
@@ -58,7 +94,7 @@ def project(record, first):
         if "changes" in target:
             target["changes"].sort(key=lambda r: (r["turn"], r["issued"]))
 
-    for key in ("metadata_pages", "log_pages", "container_pages"):
+    for key in _READERS:
         for page in record.get(key, ()):
             target = sources.get((page["prior_turn"], page["prior_issued"]))
             if target is None:
