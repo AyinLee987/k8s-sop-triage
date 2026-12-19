@@ -1,4 +1,4 @@
-"""Optional quantity and write evidence for a proposed 'readded' on a concurrent checkout.
+"""Optional evidence for concurrent checkouts at a serial timeline submission.
 
 The host must establish the same isolated session, SKU, order and cache key
 before exporting either receipt. RPC completion order alone cannot do this.
@@ -8,7 +8,7 @@ No query, response, submission or historical score is modified.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from triage import cart_reconcile, timeline_review
 
@@ -100,10 +100,11 @@ def _context(task, history):
         return None
     if any(e["status"] != "OK" for e in events):
         return None
-    if any(
-        type(e["lines"]) is not int or e["lines"] != lines
-        for e, lines in ((start, 0), (before, 1), (f.read, 1), (middle, 0), (last, 1))
-    ):
+    lines = [e["lines"] for e in (start, before, f.read, middle, last)]
+    if any(type(n) is not int or n not in (0, 1) for n in lines):
+        return None
+    shape = tuple(lines[-2:])
+    if lines[:3] != [0, 1, 1] or shape == (1, 0):
         return None
     ids = [e["id"] for e in (*events, activity, key)]
     order = f.paid["request"]
@@ -115,7 +116,7 @@ def _context(task, history):
     # them. Query order is irrelevant. Event identity and observation time are not.
     observed = tuple(f"{e['id']}:{e['tick']}:{e.get('lines', '')}" for e in events)
     reports = (f"{activity['id']}:{activity['since']}", key["id"])
-    return Link(session, order, stop, add["id"], last["id"], observed + reports)
+    return Link(session, order, stop, add["id"], last["id"], observed + reports), shape
 
 
 def bind(task, history):
@@ -127,7 +128,8 @@ def bind(task, history):
     try:
         if len(history) != 4:
             return None
-        return _context(task, history)
+        context = _context(task, history)
+        return context[0] if context else None
     except (ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError):
         return None
 
@@ -136,22 +138,19 @@ def _matches(link, expected):
     return type(link) is Link and type(link.cutoff) is int and link == expected
 
 
-def _review(task, history, counts, versions):
-    unknown = {"step": 5, "state": "unconfirmed", "next_check": "scope"}
-    expected = bind(task, history)
-    if not expected:
-        return unknown
+def _evidence(context, counts, versions):
+    if not context:
+        return cart_reconcile.Finding(next_check="scope")
+    expected, shape = context
     if counts is None:
-        return {**unknown, "next_check": "quantities"}
+        return cart_reconcile.Finding(next_check="quantities")
     if type(counts) is not Counts or counts.complete is not True or not _matches(counts.link, expected):
-        return unknown
-    if (
-        type(counts.middle) is not int
-        or counts.middle != 0
-        or type(counts.final) is not int
-        or counts.final <= 0
+        return cart_reconcile.Finding(next_check="scope")
+    if any(
+        type(n) is not int or not 0 <= n <= 1_000_000 or int(n > 0) != lines
+        for n, lines in zip((counts.middle, counts.final), shape, strict=True)
     ):
-        return {**unknown, "next_check": "verify_counts"}
+        return cart_reconcile.Finding(next_check="verify_counts")
     args = {
         "complete": True,
         "initial": counts.initial,
@@ -162,20 +161,10 @@ def _review(task, history, counts, versions):
     }
     result = cart_reconcile.inspect(**args)
     if result.balance is None:
-        return {**unknown, "next_check": "verify_counts"}
-    # Under the exact two-add profile, a genuine re-add requires the
-    # checkout to contain the seed and the final cart only the new units.
-    conflict = counts.paid != counts.initial or counts.final != counts.added
-    review = {
-        "step": 5,
-        "state": "contradicted" if conflict else "unconfirmed",
-        "balance": result.balance,
-        "effect": result.effect,
-        "next_check": "cache_versions",
-    }
+        return cart_reconcile.Finding(next_check="verify_counts")
     if versions is None:
-        return review
-    damaged = {**review, "next_check": "verify_cache_scope"}
+        return result
+    damaged = replace(result, next_check="verify_cache_scope")
     if (
         type(versions) is not Versions
         or versions.complete is not True
@@ -186,20 +175,43 @@ def _review(task, history, counts, versions):
         full = cart_reconcile.inspect(**args, cache=versions.rows)
     except (ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError):
         return damaged
-    expected_cause = "stale_add_write" if conflict else "added_to_empty_cart"
-    if full.mechanism != expected_cause:
-        return damaged
-    return {
-        **review,
-        "state": "contradicted" if conflict else "confirmed",
-        "next_check": None,
-        "mechanism": full.mechanism,
-        "cache_events": list(full.cache_events),
-    }
+    return full if full.mechanism else damaged
 
 
-def pending(task, history, request, *, counts=None, versions=None):
-    """Return the original serial review and an independent, opt-in pre-submission check."""
+def _review(task, history, counts, versions, *, readd):
+    # A valid abstention is a point to seek more evidence, never a blame step.
+    review = {"step": 5} if readd else {"submission_step": 5}
+    review.update(state="unconfirmed", next_check="scope")
+    try:
+        context = _context(task, history)
+        if not context or (context[1] == (0, 1)) != readd:
+            return review
+        result = _evidence(context, counts, versions)
+    except (ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError):
+        return review
+    review["next_check"] = result.next_check
+    if result.balance is None:
+        return review
+    review.update(balance=result.balance, effect=result.effect)
+    if readd:
+        conflict = counts.paid != counts.initial or counts.final != counts.added
+        if conflict:
+            review["state"] = "contradicted"
+        if result.mechanism:
+            expected = "stale_add_write" if conflict else "added_to_empty_cart"
+            if result.mechanism != expected:
+                return {**review, "next_check": "verify_cache_scope"}
+            if not conflict:
+                review["state"] = "confirmed"
+    else:
+        review["state"] = "explained" if result.mechanism else "counts_only"
+    if result.mechanism:
+        review.update(mechanism=result.mechanism, cache_events=list(result.cache_events))
+    return review
+
+
+def pending(task, history, request, *, counts=None, versions=None, follow_abstentions=False):
+    """Keep the original review. Optionally follow up on an accepted evidence gap."""
     prior = timeline_review.pending(task, history, request)
     out = {"original": prior}
     if (
@@ -207,11 +219,10 @@ def pending(task, history, request, *, counts=None, versions=None):
         or len(history) != 4
         or not isinstance(request, dict)
         or request.get("op") != "submit"
-        or request.get("mechanism") != "readded"
     ):
         return out
-    try:
-        out["readd"] = _review(task, history, counts, versions)
-    except (ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError):
-        out["readd"] = {"step": 5, "state": "unconfirmed", "next_check": "scope"}
+    if request.get("mechanism") == "readded":
+        out["readd"] = _review(task, history, counts, versions, readd=True)
+    elif follow_abstentions is True and request.get("mechanism") == "insufficient_evidence":
+        out["followup"] = _review(task, history, counts, versions, readd=False)
     return out

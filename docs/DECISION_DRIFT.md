@@ -4543,3 +4543,21 @@ extra = decision.get("readd")
 [回放](../experiments/business/cart_submission.py)每次采集独立生成匿名会话和订单号，从同一行提取两份凭据。局部编号跨批重复的风险与 [W3C Trace Context 对唯一性的说明](https://www.w3.org/TR/trace-context/#uniqueness-of-trace-id)相同。这里沿用本地演示格式。[核对器](../triage/cart_submission.py)在采集时用 `bind(task, history)` 固定事件编号、顺序、读数、时间与报告范围，四种合法查询次序都可保留。旧五字段链接无法再确认订单，不能在待核实一侧重新给旧凭据贴标签。上游仍需保证来源真实，同键、同商品且无别的写入。这里防的是意外混用。
 
 [定向测试](../tests/test_cart_submission.py)及相关检查 131 项通过，固定 36 笔的统计不变。以上 8 项故障注入只衡量输入校验，无法估计线上串单比例。
+
+## 第 1011 阶段 · 证据不足时先查订单件数
+
+原规则在 36 笔中保留了 18 次“证据不足”。四次查询都有效，第 5 步也没有可归责的错误。可在提交时[另附核对](../triage/cart_submission.py)，让值班员知道哪些单值得追查。范围仍限[原始业务回放](CART_RACE.md)里的单商品、两次加购、一笔订单、一次清理和完整同键观测。
+
+| 后两次回读 | 笔数 | 加购、订单和页面件数核对 | 再核对同键读写版本 |
+| --- | ---: | --- | --- |
+| 都是空车 | 9 | 6 笔共少 10 件，3 笔相符 | 6 笔在订单读取后写入又被清掉，3 笔已入单 |
+| 都有一行 | 9 | 6 笔共多 14 件，3 笔相符 | 6 笔旧车写回，3 笔在空车上新加 |
+
+例如原有 1 件又加 2 件，最后两次都读到空车。实际入单 3 件时数量相符，只入单 1 件时少了 2 件。另两笔原有 4 件又加 2 件，都买了 4 件，回读都有一行。但购物车实际剩 2 件和剩 6 件的意义不同。
+
+**两类提交要分开统计。** 先前按正常重加结案的 18 笔中，6 笔能推翻它。这里另外 18 笔合理弃权中，补证找出 12 笔异常。两者合起来，固定组的数量异常覆盖从 6/18 到 18/18。没有新增 12 次首错。例子来自同一组交错，业务层核对不衡量模型的自主取证或改答能力。沿用 [Google SRE 关于症状和原因的区分](https://sre.google/sre-book/monitoring-distributed-systems/)，只拿到件数不报告机制。
+
+- 调用 `cart_submission.pending(task, history, draft, follow_abstentions=True, counts=counts, versions=versions)`。仅在原审为 `clear` 且第 5 步提交 `insufficient_evidence` 时出现 `followup`。其 `submission_step` 仅标识提交位置。原判 `original` 与原来重加的 `readd` 保持原意。
+- 从无补充凭据开始时，优先核对件数。拒绝关联或不能证实的回包不归因。凭据必须绑定同一组事件。坏版本保留有效件数，件数缺失不能单靠版本跳过对账。未对旧任务追加查询或修改得分。
+- [本地示例](../experiments/business/cart_submission.py)运行 `python -B -m experiments.business.cart_submission --example --followup` 查看上述四笔。用 `--source <orders.json> --followup` 重验冻结的 144 笔，再在 36 笔基线按原始提交入组。另去掉 `--followup` 可复算重加组。每组按自身入组数算一次，两个输出中的总数不可相加。
+- [边界测试](../tests/test_cart_abstention.py)覆盖错误凭据、回读不一致、多行、截断和检查器自己无法判定等情况。关联测试 167 项通过。
