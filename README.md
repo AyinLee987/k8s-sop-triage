@@ -4,7 +4,7 @@
 
 [先看一页结论](docs/DRIFT_FINDINGS.md)。24 份学习记录中，17 份在发出请求或提交报告前能直接定位问题，另 1 份等回包后才有依据。共 40 个去重动作，包含 8 次没有报错却读不到目标字段的查询。这些局部错误是否导致最终误诊，仍需单独验证。
 
-**先看最早一步。** 在项目根目录运行下面的 PowerShell 命令。只用 Python 标准库，读取[合成对话](examples/drift-first.json)。第一轮草稿能核实 #2 的标签列写错。等到第二轮，才能确认同时发出的 #1 也读错了地址。想只看第一轮，在命令末尾加 `--through-turn 1`。
+**先看最早一步。** 在项目根目录运行下面的 PowerShell 命令。只用 Python 标准库，读取[合成对话](examples/drift-first.json)。第一轮草稿能核实 #2 的标签列写错。等这批回包到齐，就能确认同时发出的 #1 也读错了地址。想只看第一轮发出前的草稿，在命令末尾加 `--through-turn 1`。
 
 ~~~powershell
 Get-Content -Raw -Encoding utf8 examples/drift-first.json | python -B -I -S scripts/decision_drift.py --stdin --first-verified --verify
@@ -12,7 +12,15 @@ Get-Content -Raw -Encoding utf8 examples/drift-first.json | python -B -I -S scri
 
 **只看刚结束的一批。** 将上面命令中的 `--first-verified` 换成 `--after-replies 1`。即使没有下一条模型回复，也能在本机核实[第一轮收齐回包后的两个问题](docs/DECISION_DRIFT.md#第-820-阶段--工具回包齐了还没有下一条模型回复怎么查)。
 
-接入已有 Holmes 观察器后，每轮选择完成时可读取 `observer.first_verified`，查看[最早出问题的位置](docs/DECISION_DRIFT.md#第-815-阶段--怎样直接拿到第一个已核实的动作)。等本批回包收齐后，还可调用 `observer.next_verified_input`，在[下一次模型调用前提示刚才哪一步有问题](docs/DECISION_DRIFT.md#第-818-阶段--怎样让下一轮看到刚才哪一步有问题)。默认关闭，已验证离线输入，模型是否采纳还未知。
+接入已有 Holmes 观察器后，按需要读取以下结果。
+
+| 什么时候读 | 需要知道什么 | 接口 |
+| --- | --- | --- |
+| 模型做完选择 | 截至本轮选择，最早能核实哪个动作出错 | [`observer.first_verified`](docs/DECISION_DRIFT.md#第-815-阶段--怎样直接拿到第一个已核实的动作) |
+| 本批回包收齐 | 加上刚回来的证据，整场最早的问题在哪 | [`observer.first_verified_after_replies`](docs/DECISION_DRIFT.md#第-830-阶段--工具已返回下一次模型选择还没发生能否读到全程首错) |
+| 下一次调用模型之前 | 仅为刚完成的这批生成带提示的输入副本 | [`observer.next_verified_input`](docs/DECISION_DRIFT.md#第-818-阶段--怎样让下一轮看到刚才哪一步有问题) |
+
+模型提示默认关闭。[旧记录的可观察范围](docs/DECISION_DRIFT.md#第-833-阶段--能从旧记录里看出作者有没有主动指出首错吗)有限。18 份有首错的调查中，只有 2 份在回包后、交卷前的工具轮写过公开正文，无法据此计算主动认错率。
 
 **用两轮合成对话复查。** 在项目根目录用 PowerShell 运行下面两条命令。只用 Python 标准库，输入是[仓库中的合成数据](examples/drift-table.json)，不连接集群或模型。
 
