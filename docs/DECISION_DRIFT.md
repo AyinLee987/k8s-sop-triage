@@ -1318,3 +1318,17 @@ python -B -I -S scripts/decision_drift.py --run FL02-r2 --through-turn 21 --veri
 共 11 笔后查。FL09-r1 第 12 轮 #25 读不到服务标签，后来的 #30 展示了 12 个值，没有切片名。FL10-r3 的 #43 能逐个核实 12 个切片名和服务标签，但之前表格有文本筛选。FL05-r1 另查的 #9 给出 17 个版本值，#13 给出 4 个值，属于同一笔原请求。FL07-r1 #8 有 4 个具名值，另加了筛选条件。
 
 [脚本](../scripts/drift_metadata_followup.py)只认一小组顶层投影，不从条件里出现过键名推断查到值。仅能说明后页展示了哪些证据。**没有一笔可以在不核对筛选意图的前提下认定为完整补回。** 即使名字一致，也不能由此推断是同一时刻或同一 [UID](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids)。与同工具后查分开统计，无法判定原作者是否认识到前面的错误。在有固定学习记录的本机运行 `python -B -m scripts.drift_metadata_followup`。
+
+## 第 809 阶段 · 一次补查能否区分标签缺失和查错对象？
+
+用[同一对合成切片](../experiments/tableprinter/main.go)测试。邻居 edge-b 始终属于 internal。目标 edge-a 一次属于 frontend，另一次没有服务标签。每种方法每次只给一次工具调用。表格从固定打印器输出取行，jq 由[固定 Holmes 模板](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L157-L227)对模拟 API 页逐页运行。
+
+| 方法 | 标签存在 | 标签缺失 |
+|---|---|---|
+| 删除服务列 | 只有对象名 | 只有对象名 |
+| 转义点号，仅核对 kubectl 打印器 | frontend | `<none>` |
+| jq 同时返回名称和完整键的值 | frontend | `null` |
+
+打印器对照**不能**当作 Holmes 可用方案。其[表格工具约定](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L242-L262)限制含点和斜杠的标签键。jq 用 `.items[] | {name: .metadata.name, value: .metadata.labels["kubernetes.io/service-name"]}`，必须按名称核对两行。各测单页、两页、反序两页，共 6 次工具调用、10 个 API 数据页、12 行，全部一致。没有把邻居的值算给目标。相同调用数不代表相同的 API 开销。
+
+[复现脚本](../scripts/drift_metadata_controls.py)只使用固定请求和模拟页。在 Linux 上运行 `python -B -m scripts.drift_metadata_controls --source <Holmes源码根目录> --jq <jq-1.8.1绝对路径>`。只验证同一命名空间、无额外筛选时可行。原请求有文本筛选或目标身份无法核实时，先核对意图，不能自动改查整批资源。
