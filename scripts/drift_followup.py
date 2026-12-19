@@ -411,7 +411,7 @@ _LABELS = {
     "median_conflict": "中位数",
     "address_index": "地址字符串取字段",
     "nested_port_iteration": "在端点内遍历端口",
-    "container_index": "第二个普通容器镜像越界",
+    "container_index": "第二个普通容器下标越界",
 }
 
 

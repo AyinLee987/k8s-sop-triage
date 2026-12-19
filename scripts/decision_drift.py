@@ -909,7 +909,7 @@ def render(result):
         for check in row.get("container_checks", ()):
             lines.append(
                 f"- 第 {check['turn']} 轮发出 #{check['issued']}，第 {check['visible_from']} 轮看到回包。"
-                + decision_columns.describe_container(check["column"])
+                + decision_columns.describe_container(check["column"], check.get("field", "image"))
             )
         for check in times:
             if check["stage"] == "reply":
@@ -1120,7 +1120,7 @@ def _render_verified(compact, report):
                     f"第 {item['verified_from']} 轮选择前已能从回包核实。"
                 )
                 if item["kind"] == "container_index":
-                    issue = decision_columns.describe_container(item["column"])
+                    issue = decision_columns.describe_container(item["column"], item.get("field", "image"))
                 else:
                     issue = {
                         "address_index": "对地址字符串读取了 .ip，应直接取地址。",

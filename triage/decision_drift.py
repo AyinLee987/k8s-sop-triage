@@ -216,6 +216,7 @@ def verified_actions(record):
                 "turn": check["turn"],
                 "issued": check["issued"],
                 "column": check["column"],
+                **({"field": check["field"]} if "field" in check else {}),
                 "verified_from": check["visible_from"],
                 "verified_by": "reply",
             }

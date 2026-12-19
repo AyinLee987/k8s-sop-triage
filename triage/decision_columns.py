@@ -85,32 +85,70 @@ def diagnostic(req, reply, sent, category):
     return data["stderr"]
 
 
-def container_candidate(req):
-    """Keep eligible requests pending without raising a draft warning."""
-    if (sent := table_args(req)) and sent["kind"] == "deployments" and (plan := table_columns._columns(sent)):
-        return sent, plan[1][0]
+_SECOND_NAME = ".spec.template.spec.containers[1].name"
+
+
+def _paired_container_column(columns):
+    """Accept only one name and one image of the same second regular container.
+
+    The printer evaluates columns left to right for each object. Both accesses
+    must fail on the same list, so only the first of them is reached.
+    """
+    if _SECOND_NAME not in columns or _projection(columns) != []:
+        return None
+    targets = []
+    for i, part in enumerate(columns.split(","), 1):
+        path = part.partition(":")[2]
+        if path in (_SECOND_NAME, table_columns._IMAGE):
+            targets.append((i, path))
+        elif path != table_columns._FIRST and not table_columns._SIMPLE.fullmatch(path):
+            return None
+    if len(targets) == 2 and targets[0][1] != targets[1][1]:
+        return targets[0][0]
     return None
 
 
-def container_column(req, reply):
-    """Only one indexed column can explain this exact error on a one-element list."""
+def container_candidate(req):
+    """Keep eligible requests pending without raising a draft warning."""
+    sent = table_args(req)
+    if not sent or sent["kind"] != "deployments":
+        return None
+    if plan := table_columns._columns(sent):
+        return sent, plan[1][0]
+    # This evidence-only extension cannot propose a column deletion or rewrite.
+    if column := _paired_container_column(sent["columns"]):
+        return sent, column
+    return None
+
+
+def container_finding(req, reply):
+    """Bind the reported one-element list to the first offending column."""
     if candidate := container_candidate(req):
         sent, column = candidate
         error = table_columns._ERRORS["deployments"]
         if diagnostic(req, reply, sent, "columns") in (error, error + "\n", error + "\r\n"):
-            return column
+            path = sent["columns"].split(",")[column - 1].partition(":")[2]
+            if path == _SECOND_NAME:
+                return {"column": column, "field": "name"}
+            return {"column": column}
     return None
+
+
+def container_column(req, reply):
+    finding = container_finding(req, reply)
+    return finding["column"] if finding else None
 
 
 def container_receipts(history):
     for pos, req, reply in tool_coach._arrivals(history):
-        if column := container_column(req, reply):
-            yield {**pos, "column": column}
+        if finding := container_finding(req, reply):
+            yield {**pos, **finding}
 
 
-def describe_container(column):
+def describe_container(column, field="image"):
+    label = {"image": "镜像", "name": "名称"}[field]
     return (
-        f"第 {column} 列读取第二个普通容器的镜像时越界，至少一个对象只有一个普通容器。"
+        f"第 {column} 列读取第二个普通容器的{label}时越界，至少一个对象只有一个普通容器。"
         "先按对象核对容器名称和镜像。"
     )
 

@@ -212,8 +212,12 @@ def check(steps, expected):
         else:
             require(p["stage"] == "draft" and "visible_from" not in p)
     for entry in expected.get("container_checks", ()):
-        require(set(entry) == {"turn", "issued", "visible_from", "column"})
-        require(all(type(v) is int and v >= 1 for v in entry.values()))
+        coordinates = {"turn", "issued", "visible_from", "column"}
+        if "field" in entry:
+            require(entry["field"] == "name" and set(entry) == coordinates | {"field"})
+        else:
+            require(set(entry) == coordinates)
+        require(all(type(entry[k]) is int and entry[k] >= 1 for k in coordinates))
         require(entry["turn"] < entry["visible_from"] <= len(steps))
     updates = Counter()
     if checks := expected.get("metadata_checks"):

@@ -70,7 +70,7 @@ def _verified_text(item, *, earlier=False):
     elif kind in ("empty_by_construction", "repeated_address_access"):
         detail = "".join(decision_drift.REASONS[kind])
     elif kind == "container_index":
-        detail = decision_columns.describe_container(item["column"])
+        detail = decision_columns.describe_container(item["column"], item.get("field", "image"))
     elif kind == "address_index":
         detail = "对地址字符串读取了 .ip。地址元素本身就是字符串。"
     elif kind == "nested_port_iteration":

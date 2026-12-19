@@ -17,8 +17,8 @@ def _scope(params):
 
 
 def _source(pos, request, reply, checks):
-    column = decision_columns.container_column(request, reply)
-    if column is None or not any(holmes_io._same_json(c, {**pos, "column": column}) for c in checks):
+    finding = decision_columns.container_finding(request, reply)
+    if not finding or not any(holmes_io._same_json(c, {**pos, **finding}) for c in checks):
         return None
     params = decision_columns.table_args(request)
     if not query_review._valid_query("table", params) or params["filter_pattern"]:
