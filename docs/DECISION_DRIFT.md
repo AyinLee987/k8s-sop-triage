@@ -2361,3 +2361,24 @@ python -B -I -S -c "import json, pathlib; m=json.loads(pathlib.Path('examples/dr
 ~~~
 
 [逐步回放](../tests/drift_step_replay.py)用 `python -B -I -S tests/drift_step_replay.py`。24 份学习记录共 926 行。三类时点合起来与完整回放的 41 个去重动作逐项相符。每批两组工具提示合并后也与原完整批结果相同。当前样本中，同一批同时有草稿项和回包项的次数为 0。[合成测试](../tests/test_drift_step_stream.py)另查混合并列、重复读取地址、请求编号、阶段错配和终稿只需复核等情况。单进程从发出编码后输入到读完一行响应计时，未实调工具或模型。不能据此声称已经避免了调用、主动改对或缩短排障时间。
+
+## 第 882 阶段 · 改稿有没有对准第一次跑偏
+
+**常规改稿在 32 个草稿问题中覆盖 7 个，落在首次问题批的只有 2 个。** 7 个分属 6 份调查，均为当批唯一的已核实草稿问题。16 份首批有草稿问题的调查中，2 份能覆盖该批所有已核实问题。这里的“首次”只相对于现有规则能核实的动作，按发出顺序分批，保留并列。
+
+| 草稿问题 | 全部 | 首次问题批内 | 常规改稿通过复查 | 其中在首次批 |
+|---|---:|---:|---:|---:|
+| 非法 JSON | 7 | 2 | 6 | 2 |
+| 已有报错依据的地址重复取属性 | 1 | 0 | 1 | 0 |
+| 把标签或注解键拆成多层字段 | 8 | 8 | 0 | 0 |
+| 时间边界写成字符串空值 | 8 | 6 | 0 | 0 |
+| 列路径解析错误 | 2 | 1 | 0 | 0 |
+| 字段选择器无效 | 2 | 2 | 0 | 0 |
+| 日志包含和排除条件互斥 | 4 | 0 | 0 | 0 |
+| 合计 | 32 | 19 | 7 | 2 |
+
+[常规预览](DISPATCH_REVIEW.md)在 451 批有 8 个位置能生成副本。FL04-r3 的 #36 可补回丢失的列，但原错在 #33，不能将 #36 的改稿记为修正 #33。其余 7 个位置中，6 个仅给已有值补双引号，1 个按既往依据去掉地址字符串上多余的 `.ip`。参见 [JSON 字符串规则](https://www.rfc-editor.org/rfc/rfc8259#section-7)和 [EndpointSlice 地址结构](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/#example)。缺值不能靠补引号解决。
+
+**另有 6/8 个时间问题能预览开放终点，首次批为 5/6。** 这要求调用者先确认想查滚动窗口。固定版 [Holmes 日志工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L475-L504)会用当前时间，晚一秒就可能漏掉边界行。这里重新按 8 个可核实草稿问题计算，旧回包实验有 9 次解析错误，分母不同。
+
+用 `python -B -I -S tests/drift_repair_replay.py` 复核固定 24 份。每次只给[复核器](../triage/drift_repair.py)截至草稿的历史。按工具调用标识还原发出号，要求只改一处请求，保留同批其他请求及提醒，重跑整批静态检查和定位，除原问题外逐项相同。[合成反例](../tests/test_drift_repair.py)中补引号才暴露出错误注解路径，复核器保留人工检查。生成候选后才与完整回放对齐，不续接旧回包。没有实调模型和工具，不能推算采纳率、取证率或根因准确率。审批仍由[原宿主](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1664-L1702)处理。
