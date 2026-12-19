@@ -4,7 +4,7 @@
 
 目标是在 HolmesGPT 选择下一步或提交诊断时，给出可核对的动作、当时看得到的依据和补救办法。只用本机学习记录。工具报错、报告中的自相矛盾、导致最终误诊的关键步骤分别评估。
 
-**当前入口**　只想看首个已核实动作时，用 `python -B -I -S scripts/decision_drift.py --run FL07-r3 --first-verified --archive-map --verify`。无学习记录时可试[合成示例](#第-815-阶段--怎样直接拿到第一个已核实的动作)。Python 调用 `decision_drift.first_verified(report)`，现场观察器读 `observer.first_verified`。24 份中有 18 份能定位，合计 40 个已核实动作。
+**当前入口**　只想看首个已核实动作时，用 `python -B -I -S scripts/decision_drift.py --run FL07-r3 --first-verified --archive-map --verify`。无学习记录时可试[合成示例](#第-815-阶段--怎样直接拿到第一个已核实的动作)。Python 调用 `decision_drift.first_verified(report)`，现场观察器读 `observer.first_verified`。24 份中有 18 份能定位。各自最早出问题的轮次共 21 个动作，[全程共 41 个](#第-879-阶段--最早一步与全程统计如何复算)。
 
 **原有检查范围**　`decision_drift.earliest(report)` 和 `first_action` 系列保留旧含义，记录发出或提交时已有依据的动作及待复核判断。草稿有 33 个可核验的动作，另有两处判断待复核。后续回包的确认单列在 `address_checks`、`port_checks` 等字段。旧阶段数字保留各自的检查范围。
 
@@ -2297,3 +2297,20 @@ FL09-r2 第 9 轮已看到一笔拒卡和 500。到第 16 轮，报告才出现�
 唯一对应下单 500 的位置是 FL09-r2 第 16 轮 `root_causes.1.evidence.2` 第 1 行。第 9 轮可见的 #13 第 36 行有相应完成记录。这个引用与同一项的 `explains` 写零贡献是两件事。**提到编号不证明回答将其计入摘要，更不能证明请求在样本内。** 因此不增加按请求号判错的规则。要确认归属，项目已有[采集时逐笔核对](../triage/sample_match.py)，仅保留汇总后无法复原映射。[OpenTelemetry 的 exemplar](https://opentelemetry.io/docs/specs/otel/metrics/data-model/#exemplars)与 [Prometheus 查询样例](https://prometheus.io/docs/prometheus/latest/querying/api/#querying-exemplars)提供了保留部分测量与追踪上下文的做法，未命中样例也不能证明请求不存在。
 
 运行 `python -B -I -S scripts/drift_request_references.py`，只输出数字、匹配种类和位置。报告位置同时要求通常路径中编号可见、严格路径核对到相同编号，并在可读字段内匹配。试验不推断肯定、否定或转述。[合成检查](../tests/test_drift_request_references.py)覆盖否定引用、嵌入更长编号、跨调查、冲突记录、转义和同前缀多笔。305 项相关测试通过。
+
+## 第 879 阶段 · 最早一步与全程统计如何复算
+
+首页和本文开头沿用了容器越界检查加入前的动作数。用下列命令按每份调查、动作发生轮和发出号去重并核对证据，终稿无发出号。可加 `--json`，输出不含调查明细。原有 `--first-verified` 和补查 JSON 保持兼容。
+
+~~~powershell
+python -B -I -S scripts/decision_drift.py --learn --first-verified --counts-only --verify
+~~~
+
+| 范围 | 至少一项在草稿能核实的调查 | 只靠回包才能定位的调查 | 依据草稿的工具动作 | 依据回包的工具动作 | 终稿判断 | 动作合计 |
+|---|---:|---:|---:|---:|---:|---:|
+| 各调查最早出问题的轮次 | 16 | 2 | 19 | 2 | 0 | 21 |
+| 全程 | 17 | 1 | 32 | 8 | 1 | 41 |
+
+两行都是同一批 24 份中的 18 份，余下 6 份证据不足。第 1 行保留同轮并列，15 份各有 1 个动作，3 份各有 2 个。同轮有一个动作在草稿就有依据，整份即计入草稿组。第 2 行包含后来的问题，例如 FL02-r3 首个问题需回包核实，后续又有可从草稿发现的问题。40 是全程工具动作数，另有 1 个终稿中位数判断。不能用 41 除以请求数，也不能把 18/24 当成准确率。
+
+[实现](../scripts/decision_drift.py)直接使用已核实动作。逐批对照旧补查 JSON 和存档位置，24 份相同。[合成检查](../tests/test_drift_verified_counts.py)另含首批混合并列、前一轮回包和新草稿同时可核、仅终稿、仅需复核、跨调查相同编号和截断。

@@ -969,6 +969,56 @@ def render(result):
     return "\n".join(lines)
 
 
+def _population(batches):
+    """Count investigations and actions separately. One draft suffices for a mixed tie."""
+    actions = [a for batch in batches for a in batch]
+    return {
+        "runs_with_draft": sum(any(a["verified_by"] == "draft" for a in batch) for batch in batches),
+        "runs_reply_only": sum(
+            bool(batch) and all(a["verified_by"] == "reply" for a in batch) for batch in batches
+        ),
+        "actions": len(actions),
+        "tool_draft": sum(a["issued"] is not None and a["verified_by"] == "draft" for a in actions),
+        "tool_reply": sum(a["issued"] is not None and a["verified_by"] == "reply" for a in actions),
+        "answer": sum(a["issued"] is None for a in actions),
+    }
+
+
+def _verified_counts(report):
+    batches = [decision_drift.verified_actions(row) for row in report["records"]]
+    first = [decision_drift.first_verified(row) for row in report["records"]]
+    return {
+        "version": 1,
+        "checked_prefixes": report["checked_prefixes"],
+        **({"through_turn": report["through_turn"]} if "through_turn" in report else {}),
+        "runs": len(batches),
+        "located": sum(bool(b) for b in first),
+        "tied_first_runs": sum(len(b) > 1 for b in first),
+        "first": _population(first),
+        "all": _population(batches),
+    }
+
+
+def _render_counts(summary):
+    n = summary["runs"]
+    located = summary["located"]
+    lines = []
+    if "through_turn" in summary:
+        lines.append(f"只看到第 {summary['through_turn']} 轮草稿，未使用本轮回包。")
+    lines.append(
+        f"{n} 份调查中有 {located} 份能定位，{n - located} 份证据不足。最早出问题的轮次有并列动作的共 {summary['tied_first_runs']} 份。"
+    )
+    for key, name in (("first", "每份最早的问题轮"), ("all", "全部可见轮次")):
+        row = summary[key]
+        lines.append(
+            f"{name}，{row['runs_with_draft']} 份能在草稿中核实至少一项，{row['runs_reply_only']} 份仅凭回包核实。"
+            f"共 {row['actions']} 个动作，含 {row['tool_draft']} 个可从草稿核实的工具动作、"
+            f"{row['tool_reply']} 个需回包核实的工具动作和 {row['answer']} 个终稿判断。"
+        )
+    lines.append("最早按动作发生轮确定。同轮并列按调查只计一次，按动作分别计数。")
+    return "\n".join(lines)
+
+
 def _compact_verified(report, *, followup=False):
     """Separate opt-in view. Keep the old diagnostic series and its first action untouched."""
     rows = []
@@ -1155,6 +1205,11 @@ def main(argv=None):
         help="Only the earliest tied verified actions. Exclude review-only and hypothetical findings.",
     )
     cli.add_argument(
+        "--counts-only",
+        action="store_true",
+        help="With --first-verified, separate earliest and all verified actions without emitting records",
+    )
+    cli.add_argument(
         "--followup",
         action="store_true",
         help="With --first-verified, include subsequent changes and evidence visible in this prefix.",
@@ -1189,6 +1244,14 @@ def main(argv=None):
     args = cli.parse_args(argv)
     if args.evidence_history and (args.first_verified or args.after_replies is not None):
         cli.error("--evidence-history requires the full decision view")
+    if args.counts_only and (
+        not args.first_verified
+        or args.followup
+        or args.archive_map
+        or args.compare_windows
+        or args.trace_evidence
+    ):
+        cli.error("--counts-only requires --first-verified without additional evidence views")
     if args.followup and not args.first_verified:
         cli.error("--followup requires --first-verified")
     if args.through_turn is not None and (args.learn or args.archive_map or args.through_turn < 1):
@@ -1209,6 +1272,9 @@ def main(argv=None):
     try:
         if args.after_replies is not None:
             result = _batch_output(args)
+        elif args.counts_only:
+            counts = _verified_counts(collect(args))
+            result = json.dumps(counts, allow_nan=False) if args.json else _render_counts(counts)
         elif args.first_verified:
             report = collect(args)
             compact = _compact_verified(report, followup=args.followup)
