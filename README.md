@@ -10,6 +10,8 @@
 Get-Content -Raw -Encoding utf8 examples/drift-first.json | python -B -I -S scripts/decision_drift.py --stdin --first-verified --verify
 ~~~
 
+**只看刚结束的一批。** 将上面命令中的 `--first-verified` 换成 `--after-replies 1`。即使没有下一条模型回复，也能在本机核实[第一轮收齐回包后的两个问题](docs/DECISION_DRIFT.md#第-820-阶段--工具回包齐了还没有下一条模型回复怎么查)。
+
 接入已有 Holmes 观察器后，每轮选择完成时可读取 `observer.first_verified`，查看[最早出问题的位置](docs/DECISION_DRIFT.md#第-815-阶段--怎样直接拿到第一个已核实的动作)。等本批回包收齐后，还可调用 `observer.next_verified_input`，在[下一次模型调用前提示刚才哪一步有问题](docs/DECISION_DRIFT.md#第-818-阶段--怎样让下一轮看到刚才哪一步有问题)。默认关闭，已验证离线输入，模型是否采纳还未知。
 
 **用两轮合成对话复查。** 在项目根目录用 PowerShell 运行下面两条命令。只用 Python 标准库，输入是[仓库中的合成数据](examples/drift-table.json)，不连接集群或模型。

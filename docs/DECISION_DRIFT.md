@@ -1471,3 +1471,19 @@ model_input = messages if candidate is None else candidate
 按总耗时中位数减少 86%，平均每份约省 139 毫秒。不开启临时提示就没有这笔构建工作。计时不包括已有的选择检查、模型生成、网络或工具执行，没有测线上端到端提速。
 
 复现命令为 `python -B -m scripts.drift_prompt_timing --source "$HOLMES"`，沿用第 730 阶段的隔离环境。本次运行在 WSL Ubuntu 24.04 单进程上。计时口径依据 [Python time](https://docs.python.org/3.12/library/time.html#time.perf_counter_ns) 和 [pyperf 预热说明](https://pyperf.readthedocs.io/en/latest/run_benchmark.html#warmups)。这是同机短测，仍受调度和缓存影响。
+
+## 第 820 阶段 · 工具回包齐了，还没有下一条模型回复，怎么查？
+
+如果模型调用在这时中断，只要保留了完整的未压缩消息，就能在本机查看刚才哪条请求有问题。无需补跑模型、工具或补写一条回复。用 Python 标准库，在仓库根目录运行。
+
+~~~powershell
+Get-Content -Raw -Encoding utf8 examples/drift-first.json | python -B -I -S scripts/decision_drift.py --stdin --after-replies 1 --verify
+~~~
+
+- 这份示例按 #1、#2 发出，#2 先返回。第 1 轮草稿已能确认 #2 的标签列写法有误。回包齐后又能核实 #1 对字符串取了 `.ip`。即使删掉最后一条助手答复，仍能看到这两项。
+- `--after-replies 1` 只取第一轮的完整工具批次。想自己提供截断的记录，可在标准输入传入 `{"compacted":false,"messages":[...]}`，以完整工具回包结尾，直接用 `--stdin --after-replies`。如需在本机复查第 13 轮的 #24，用 `--run FL07-r3 --after-replies 13`。
+- `--json` 输出本轮编号、回包数和各动作的发出号、类别、核实依据与简短提示。只看本批，不重复列更早的问题。与 `--first-verified` 和 `--through-turn` 分开使用。报告没有问题项只表示本批没有足够依据。缺回包、重复 ID、压缩或输入不受支持时，程序以非零状态退出，不输出部分结论。
+
+[Holmes 工具按完成顺序返回](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1450-L1456)，收到部分回包后有可能取消。[下一轮开始](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1197-L1201)也会检查取消状态。[工具调用流程](https://developers.openai.com/api/docs/guides/function-calling)区分执行工具和再次请求模型。这里不能从本地记录证明后续是否真的调了模型，也无法恢复未保存的内容。
+
+复核时逐批截断 24 份学习记录。分别给出只到该批回包的前缀和整段记录加轮次，451 批、898 个回包得到相同结果。33 批各有 1 个问题，3 批各 2 个，415 批不提示。39 项对照第 818 阶段的发出号、类别和提示字节数全部相符。对 384 个多请求批次各移走最后到达的 1 条回包，全部拒绝处理。这里验证的是回包完整性，不是错误定位准确率。加 `--verify` 会再逐轮复核已有草稿，不能验证日志来源或外部业务事实。

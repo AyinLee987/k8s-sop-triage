@@ -108,16 +108,49 @@ def _changes(history, turn, issued, verified):
     return edits
 
 
+def _clean(history):
+    return holmes_io._same_json(history, history) and all(
+        ("token_count" not in m or holmes_io.valid_counter(m["token_count"]))
+        and all(mark not in str(m.get("content", "")) for mark in (_MARK, _VERIFIED))
+        for m in history
+    )
+
+
+def verified_batch(history, *, compacted):
+    """Standalone completed-prefix check. Return no user text or message copies.
+
+    The caller must supply original uncompressed messages. This does not prove
+    that a subsequent choice exists, nor that a provider received a note.
+    """
+    dispatch_review._require(compacted is False and type(history) is list)
+    turn, _ = dispatch_review._inventory(history, complete=True)
+    dispatch_review._require(_clean(history))
+    end = next(i for i in range(len(history) - 1, -1, -1) if history[i]["role"] == "assistant")
+    for msg in history:
+        if msg["role"] == "tool":
+            dispatch_review._require(msg.keys() <= _REPLY_FIELDS and type(msg.get("content")) is str)
+    items = decision_drift._completed_actions(history, turn)
+    return {
+        "turn": turn,
+        "replies": len(history) - end - 1,
+        "actions": [
+            {
+                "issued": v["issued"],
+                "kind": v["kind"],
+                "verified_by": v["verified_by"],
+                "note": _verified_text(v),
+            }
+            for v in items
+        ],
+    }
+
+
 def _prepare(history, max_added_bytes, *, verified=False):
     """Only for a fresh observer's verified _completed callback. None keeps the ordinary path."""
     if type(max_added_bytes) is not int or max_added_bytes <= 0:
         return None
     turn, issued = dispatch_review._inventory(history, complete=True)
-    if not holmes_io._same_json(history, history) or any(
-        "token_count" in m and not holmes_io.valid_counter(m["token_count"]) for m in history
-    ):
-        return None
-    if any(mark in str(m.get("content", "")) for m in history for mark in (_MARK, _VERIFIED)):
+    if not _clean(history):
         return None
     edits = _changes(history, turn, issued, verified)
     if not edits or sum(len(t.encode("utf8")) for t in edits.values()) > max_added_bytes:

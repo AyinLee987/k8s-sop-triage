@@ -927,6 +927,53 @@ def _render_verified(compact, report):
     return "\n".join(lines)
 
 
+def _after_replies(messages, number=None, *, verify=False):
+    """Use a complete batch without requiring a model response after the replies."""
+    from triage import drift_prompt
+
+    _require(type(messages) is list)
+    if number is not None:
+        _require(type(number) is int and number > 0)
+        end = len(_through(messages, number))
+        while end < len(messages) and messages[end].get("role") == "tool":
+            end += 1
+        messages = messages[:end]
+    result = drift_prompt.verified_batch(messages, compacted=False)
+    _require(number is None or result["turn"] == number)
+    if verify:
+        draft = messages[: -result["replies"]]
+        report = decision_drift.locate(draft, compacted=False)
+        _require(report and report["turns"] == result["turn"] and report["last"] == "tools")
+        _check_steps(draft, report)
+        direct = [v for v in decision_drift.verified_actions(report) if v["turn"] == result["turn"]]
+        confirmed = [v for v in result["actions"] if v["verified_by"] == "draft"]
+        _require([(v["issued"], v["kind"]) for v in direct] == [(v["issued"], v["kind"]) for v in confirmed])
+    return result
+
+
+def _batch_output(args):
+    number = args.after_replies
+    if number == "last":
+        _require(args.stdin)
+        number = None
+    else:
+        _require(number.isascii() and number.isdecimal())
+        number = int(number)
+    ((_, data),) = dispatch_review._inputs(args)
+    if args.stdin:
+        _require(type(data) is dict and data.keys() == {"messages", "compacted"})
+        _require(data["compacted"] is False)
+        data = data["messages"]
+    row = _after_replies(data, number, verify=args.verify)
+    if args.json:
+        return json.dumps({"version": 1, **row}, allow_nan=False)
+    lines = [f"第 {row['turn']} 轮的 {row['replies']} 个回包已收齐。只核对本批请求。"]
+    lines.extend("- " + item["note"] for item in row["actions"])
+    if not row["actions"]:
+        lines.append("本批没有足够证据定位问题。")
+    return "\n".join(lines)
+
+
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     choice = cli.add_mutually_exclusive_group(required=True)
@@ -934,6 +981,13 @@ def main(argv=None):
     choice.add_argument("--learn", action="store_true", help="Only the pinned FL learning cohort")
     choice.add_argument("--stdin", action="store_true", help="UTF-8 object with messages and compacted=false")
     cli.add_argument("--json", action="store_true")
+    cli.add_argument(
+        "--after-replies",
+        nargs="?",
+        const="last",
+        metavar="N",
+        help="Only the complete tool batch from turn N. Omit N for stdin ending with all tool replies.",
+    )
     cli.add_argument(
         "--first-verified",
         action="store_true",
@@ -968,12 +1022,24 @@ def main(argv=None):
         )
     if args.stdin and args.archive_map:
         cli.error("--archive-map needs a pinned investigation via --run or --learn")
+    if args.after_replies is not None and (
+        args.learn
+        or args.first_verified
+        or args.archive_map
+        or args.compare_windows
+        or args.trace_evidence
+        or args.through_turn is not None
+    ):
+        cli.error("--after-replies is a separate view for --stdin or --run")
     try:
-        report = collect(args)
-        if args.first_verified:
+        if args.after_replies is not None:
+            result = _batch_output(args)
+        elif args.first_verified:
+            report = collect(args)
             compact = _compact_verified(report)
             result = json.dumps(compact, allow_nan=False) if args.json else _render_verified(compact, report)
         else:
+            report = collect(args)
             result = json.dumps(report, allow_nan=False) if args.json else render(report)
         sys.stdout.buffer.write((result + "\n").encode("utf-8"))
     except Exception:  # noqa: BLE001 - never print partially processed histories or exception details
