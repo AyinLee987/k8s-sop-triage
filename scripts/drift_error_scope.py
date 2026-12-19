@@ -85,6 +85,10 @@ def _review_split(report):
 
 
 def audit(history, archive):
+    return _reconcile(history, archive)[1]
+
+
+def _reconcile(history, archive):
     original = decision_drift.locate(history, compacted=False)
     require(original and original["last"] == "answer")
     cli._check_steps(history, original)
@@ -147,7 +151,7 @@ def audit(history, archive):
     require(len(seen) == len(order) and {e["issued"] for e in errors if e["original"]} == set(old))
     columns = _table_drafts(original.get("column_checks", ()), sent, errors, "columns")
     selectors = _table_drafts(original.get("selector_checks", ()), sent, errors, "selector")
-    return {
+    return original, {
         "decisions": original["turns"],
         "calls": len(order),
         "queries": len(queries),
