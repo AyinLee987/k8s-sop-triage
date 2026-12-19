@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from triage import dispatch_draft, drift_repair, drift_revision
+from triage import drift_repair, drift_revision
 from triage.dispatch_review import _require
 
 _MARK = "【改稿前核对】"
@@ -25,26 +25,11 @@ _CONFIRM = {
 }
 
 
-def _candidate(prefix, row):
-    check = row["check"]
-    if check == "confirm_revision_query":
-        plan = drift_repair.preview_revision_query(prefix, issued=row["issued"], compacted=False)
-        _require(plan.state == check and plan.params)
-        return {"name": plan.summary()["tool"], "arguments": json.dumps(plan.params, allow_nan=False)}
-    if check == "confirm_all_ports":
-        draft = drift_repair.preview_all_service_ports(prefix, issued=row["issued"], compacted=False)
-    elif check == "confirm_window":
-        draft = dispatch_draft.preview_open_log_end(prefix, position=row["position"])
-    else:
-        _require(check in ("quotes", "address"))
-        draft = dispatch_draft.prepare(prefix, static_checks=True)
-    _require(draft.state == "ready" and draft.positions == (row["position"],))
-    return draft.message["tool_calls"][row["position"] - 1]["function"]
-
-
 def _notes(prefix, turn):
     # Only the original draft and earlier evidence. New receipts do not justify a proposal.
-    report = drift_repair.inspect(prefix, compacted=False)
+    batch = drift_repair._Batch(prefix)
+    candidates = {}
+    report = drift_repair._inspect(batch, candidates=candidates)
     _require(report["state"] == "ready" and report["turn"] == turn)
     notes = {}
     for row in report["actions"]:
@@ -56,9 +41,16 @@ def _notes(prefix, turn):
         elif check == "review_row_filter":
             notes[number] = _NOTES[check]
         elif check in _CONFIRM:
-            review = drift_revision.compare(
-                prefix, compacted=False, issued=number, replacement=_candidate(prefix, row)
-            )
+            candidate = candidates[number]
+            if check == "confirm_revision_query":
+                _require(candidate.state == check and candidate.params)
+                candidate = {
+                    "name": candidate.summary()["tool"],
+                    "arguments": json.dumps(candidate.params, allow_nan=False),
+                }
+            else:
+                _require(isinstance(candidate, drift_repair._Batch))
+            review = drift_revision._compare(batch, issued=number, replacement=candidate)
             _require(review["state"] == "compared" and review["position"] == row["position"])
             _require(review["turn"] == turn and review["issued"] == number)
             _require(review["before"] == [row["kind"]] and not review["after"])

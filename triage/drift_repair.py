@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import cached_property
+
 from triage import (
     decision_columns,
     decision_drift,
@@ -26,6 +28,24 @@ def _step(history):
     return step
 
 
+class _Batch:
+    """Private checks for one fixed draft during one synchronous inspection only."""
+
+    def __init__(self, history, *, edit=None):
+        self.history = history
+        self.edit = edit
+
+    @cached_property
+    def step(self):
+        return _step(self.history)
+
+    @cached_property
+    def review(self):
+        result = dispatch_review.plan(self.history, address_states=True)
+        _require(result.state == "ready")
+        return result
+
+
 def _remaining(step, number, keys):
     """Remove only the original draft finding(s), keeping all receipts and sibling details."""
     expected = dict(step)
@@ -42,49 +62,49 @@ def _remaining(step, number, keys):
     return expected
 
 
-def _recheck(history, step, row, draft, text, keys):
+def _recheck(source, row, draft, text, keys):
+    history, step = source.history, source.step
     position = row["position"]
     _require(draft.state == "ready" and draft.positions == (position,))
     dispatch_draft._verify_delta(history[-1], draft.message, {position: text})
-    edited = [*history[:-1], draft.message]
+    name = history[-1]["tool_calls"][position - 1]["function"]["name"]
+    edited = _Batch([*history[:-1], draft.message], edit=(row["issued"], position, name, text))
     # The dispatcher checks duplicates, peer notices and every argument. Cross-check
     # the separate detector too: making a value parseable can reveal another fault.
-    after = _step(edited)
+    after = edited.step
     expected = _remaining(step, row["issued"], keys)
     _require(expected != step and holmes_io._same_json(expected, after))
-    original = dispatch_review.plan(history, address_states=True)
-    _require(original.state == "ready")
-    dispatch_draft._check_remaining(original, dispatch_review.plan(edited, address_states=True), {position})
+    dispatch_draft._check_remaining(source.review, edited.review, {position})
+    return edited
 
 
-def _regular(history, step, row, draft):
+def _regular(source, row, draft):
+    history, step = source.history, source.step
     req = history[-1]["tool_calls"][row["position"] - 1]
     fn = req["function"]
     if row["kind"] == "invalid_arguments":
         issue = dispatch_arguments.diagnose(fn)
         _require(issue and issue.quoted and len(issue.quoted) == len(fn["arguments"]) + 2)
-        _recheck(history, step, row, draft, issue.quoted, ("syntax",))
-        return "quotes"
+        return "quotes", _recheck(source, row, draft, issue.quoted, ("syntax",))
     _require(row["kind"] == "repeated_address_access")
     action = endpoint_retry._request(req, row["issued"], step["turn"])
     expr = endpoint_dispatch._address_edit(action)
     _require(expr)
     text = dispatch_draft._replace(fn["arguments"], "jq_expr", {**action.params, "jq_expr": expr})
-    _recheck(history, step, row, draft, text, ("events", "address_checks"))
-    return "address"
+    return "address", _recheck(source, row, draft, text, ("events", "address_checks"))
 
 
-def _moving(history, step, row):
+def _moving(source, row):
+    history = source.history
     # A different intent. Never count this as a regular correction.
     position = row["position"]
     draft = dispatch_draft.preview_open_log_end(history, position=position)
     if draft.state != "ready":
-        return False
+        return None
     raw = history[-1]["tool_calls"][position - 1]["function"]["arguments"]
     params = holmes_io.parse_object(raw)
     text = dispatch_draft._replace(raw, "end_time", {**params, "end_time": None})
-    _recheck(history, step, row, draft, text, ("time_checks",))
-    return True
+    return _recheck(source, row, draft, text, ("time_checks",))
 
 
 def _unique_table(history, params):
@@ -98,7 +118,8 @@ def _unique_table(history, params):
                 _require(key(params) != key(other))
 
 
-def _service(history, step, row):
+def _service(source, row):
+    history = source.history
     position = row["position"]
     request = history[-1]["tool_calls"][position - 1]
     params = decision_columns.table_args(request)
@@ -117,8 +138,7 @@ def _service(history, step, row):
         return None
     if sum(c.endswith(":.metadata.name") for c in params["columns"].split(",")) != 1:
         return None
-    review = dispatch_review.plan(history, address_states=True)
-    _require(review.state == "ready")
+    review = source.review
     note = next((v.summary for v in review.items if v.summary["issued"] == row["issued"]), None)
     # The older preflight requires every optional field and one particular namespace.
     # The drift detector independently checks omitted fields and other named namespaces.
@@ -130,22 +150,24 @@ def _service(history, step, row):
     preview = dispatch_review.Notice({**note, "action": "preview", "category": "table_columns"}, revised)
     draft = dispatch_draft._build(history, review, [preview], True, address_states=True)
     text = dispatch_draft._replace(request["function"]["arguments"], "columns", revised)
-    _recheck(history, step, row, draft, text, ("column_checks",))
-    return draft
+    return _recheck(source, row, draft, text, ("column_checks",))
 
 
 def preview_all_service_ports(history, *, compacted, issued):
     """Private proposal for an explicit all-ports and selector.app intent. No dispatch."""
     try:
         _require(compacted is False and type(issued) is int and issued > 0)
-        step = _step(history)
+        source = _Batch(history)
+        step = source.step
         _, indexes = dispatch_review._inventory(history)
         positions = {indexes[c["id"]]: i for i, c in enumerate(history[-1]["tool_calls"], 1)}
         _require(issued in positions)
         if not any(item["issued"] == issued for item in decision_drift.column_actions(step)):
             return dispatch_draft.Draft("unchanged")
         row = {"issued": issued, "position": positions[issued]}
-        return _service(history, step, row) or dispatch_draft.Draft("unchanged")
+        if edited := _service(source, row):
+            return dispatch_draft.Draft("ready", (row["position"],), edited.history[-1])
+        return dispatch_draft.Draft("unchanged")
     except dispatch_review._INVALID:
         return dispatch_draft.Draft("held")
 
@@ -178,8 +200,8 @@ def _preview_positions(original, draft):
     return draft.positions
 
 
-def _inspect(history):
-    step = _step(history)
+def _inspect(source, *, candidates=None):
+    history, step = source.history, source.step
     turn, issued = dispatch_review._inventory(history)
     _require(turn == step["turn"])
     batch = history[-1]["tool_calls"]
@@ -195,21 +217,29 @@ def _inspect(history):
         number = item["issued"]
         _require(item["verified_by"] == "draft" and number in positions)
         row = {"issued": number, "position": positions[number], "kind": item["kind"]}
-        check = "review"
+        check, candidate = "review", None
         try:
             if number in previews:
-                check = "multiple" if len(previews) > 1 else _regular(history, step, row, regular)
-            elif item["kind"] == "literal_log_time" and _moving(history, step, row):
+                if len(previews) > 1:
+                    check = "multiple"
+                else:
+                    check, candidate = _regular(source, row, regular)
+            elif item["kind"] == "literal_log_time" and (candidate := _moving(source, row)):
                 check = "confirm_window"
-            elif item["kind"] == "invalid_column_path" and _service(history, step, row):
+            elif item["kind"] == "invalid_column_path" and (candidate := _service(source, row)):
                 check = "confirm_all_ports"
             elif item["kind"] == "metadata_path":
                 proposal = proposals[number]
                 check = proposal.state
                 if proposal.same_as_issued is not None:
                     row["same_as_issued"] = proposal.same_as_issued
+                if proposal.params is not None:
+                    candidate = proposal
         except dispatch_review._INVALID:
             check = "held"
+        else:
+            if candidates is not None and candidate is not None:
+                candidates[number] = candidate
         actions.append({**row, "check": check})
     return {"state": "ready", "turn": turn, "previews": previews, "actions": actions}
 
@@ -218,6 +248,6 @@ def inspect(history, *, compacted):
     """Return only coordinates and check outcomes for this original draft. No authorization."""
     try:
         _require(compacted is False)
-        return _inspect(history)
+        return _inspect(_Batch(history))
     except dispatch_review._INVALID:
         return {"state": "invalid"}

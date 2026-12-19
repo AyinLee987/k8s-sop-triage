@@ -13,7 +13,7 @@ from test_table_columns import _service, _table
 from test_tool_localization_query import _raw
 
 from triage import drift_guidance as advice
-from triage import drift_prompt, drift_revision
+from triage import drift_prompt, drift_repair, drift_revision
 
 
 def _get(actor, rows, limit=4096, enable=True):
@@ -71,7 +71,7 @@ def test_all_tied_additions_fit_or_all_fall_back_to_location_only():
 )
 def test_comparison_failure_never_buries_the_original_issue(monkeypatch, damage):
     actor, rows, baseline = _mixed()
-    original = drift_revision.compare
+    original = drift_revision._compare
 
     def broken_compare(*args, **kwargs):
         result = original(*args, **kwargs)
@@ -91,7 +91,7 @@ def test_comparison_failure_never_buries_the_original_issue(monkeypatch, damage)
             result["after"] = ["metadata_path"]
         return result
 
-    monkeypatch.setattr(drift_revision, "compare", broken_compare)
+    monkeypatch.setattr(drift_revision, "_compare", broken_compare)
     assert _get(actor, rows) == baseline
 
 
@@ -137,3 +137,59 @@ def test_window_and_missing_quote_are_not_inferred_from_a_future_receipt():
         notes.extend(_tails(rows, _get(actor, rows)))
     assert advice._NOTES["confirm_window"] in notes[0]
     assert advice._NOTES["quotes"] in notes[1]
+
+
+def test_only_one_check_per_distinct_draft_and_no_reuse_between_inputs(monkeypatch):
+    actor, rows, baseline = _mixed()
+    seen = []
+    original = drift_repair._step
+
+    def record(prefix):
+        seen.append(deepcopy(prefix))
+        return original(prefix)
+
+    monkeypatch.setattr(drift_repair, "_step", record)
+    result = _get(actor, rows)
+    assert result != baseline and len(seen) == 3
+    assert seen[0] == rows[:3] and seen[1] != seen[2]
+    assert _get(actor, rows) == result
+    assert len(seen) == 6 and seen[:3] == seen[3:]
+
+
+def test_wrong_batch_cannot_supply_a_checked_replacement(monkeypatch):
+    actor, rows, baseline = _mixed()
+    inspect = drift_repair._inspect
+
+    def unrelated(batch, *, candidates):
+        result = inspect(batch, candidates=candidates)
+        changed = deepcopy(candidates[2].history)
+        changed[-1]["tool_calls"][0]["id"] = "different-peer"
+        candidates[2] = drift_repair._Batch(changed, edit=candidates[2].edit)
+        return result
+
+    monkeypatch.setattr(drift_repair, "_inspect", unrelated)
+    assert _get(actor, rows) == baseline
+
+
+def test_mutating_the_checked_target_also_invalidates_the_evidence(monkeypatch):
+    h = _raw([_time({**FIXED, "start_time": "-300", "end_time": "null", "filter": None})])["messages"]
+    actor, rows, baseline = next(_boundaries(h))
+    assert _get(actor, rows) != baseline
+    inspect = drift_repair._inspect
+
+    def tamper(batch, *, candidates):
+        result = inspect(batch, candidates=candidates)
+        original = batch.history[-1]["tool_calls"][0]["function"]
+        candidates[1].history[-1]["tool_calls"][0]["function"] = deepcopy(original)
+        return result
+
+    monkeypatch.setattr(drift_repair, "_inspect", tamper)
+    assert _get(actor, rows) == baseline
+
+
+def test_private_check_cannot_be_submitted_as_a_public_function():
+    _, rows, _ = _mixed()
+    prefix = rows[:3]
+    assert drift_revision.compare(
+        prefix, compacted=False, issued=2, replacement=drift_repair._Batch(prefix)
+    ) == {"state": "invalid"}

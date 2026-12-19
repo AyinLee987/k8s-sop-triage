@@ -119,12 +119,11 @@ def _queries(before, after):
     return changes, confirm
 
 
-def _facts(history, step, issued):
+def _facts(batch, issued):
+    step, plan = batch.step, batch.review
     rows = [r for r in decision_drift.verified_actions(step) if r["turn"] == step["turn"]]
     own = [r["kind"] for r in rows if r["issued"] == issued]
     peers = [r for r in rows if r["issued"] != issued]
-    plan = dispatch_review.plan(history, address_states=True)
-    _require(plan.state == "ready")
     notices = [[n.summary, n.params] for n in plan.items if n.summary["issued"] != issued]
     target = next((n for n in plan.items if n.summary["issued"] == issued), None)
     return own, [peers, notices], target
@@ -154,6 +153,65 @@ def _address_correction(result, source, remaining, replacement):
     )
 
 
+def _check_function(replacement):
+    _require(type(replacement) is dict and replacement.keys() == {"name", "arguments"})
+    _require(all(type(v) is str and v for v in replacement.values()))
+
+
+def _compare(batch, *, issued, replacement):
+    """Rebind a locally checked edit to the exact slot or check a fresh replacement."""
+    _require(type(issued) is int and issued > 0)
+    history = batch.history
+    original = batch.step
+    turn, ids = dispatch_review._inventory(history)
+    calls = list(history[-1]["tool_calls"])
+    index = issued - (len(ids) - len(calls)) - 1
+    _require(0 <= index < len(calls) and ids[calls[index]["id"]] == issued)
+    previous = calls[index]["function"]
+    edited = replacement if isinstance(replacement, drift_repair._Batch) else None
+    if edited is not None:
+        replacement = edited.history[-1]["tool_calls"][index]["function"]
+    _check_function(replacement)
+    calls[index] = {**calls[index], "function": replacement}
+    current = [*history[:-1], {**history[-1], "tool_calls": calls}]
+    if edited is None:
+        edited = drift_repair._Batch(current)
+    else:
+        # Including every sibling, receipt, extra key and call ID. Never reuse by ordinal alone.
+        _require(edited.edit == (issued, index + 1, replacement["name"], replacement["arguments"]))
+        _require(holmes_io._same_json(current, edited.history))
+    _require(original["turn"] == edited.step["turn"] == turn)
+    prior, peers, source = _facts(batch, issued)
+    now, other, remaining = _facts(edited, issued)
+    result = {
+        "state": "unresolved",
+        "turn": turn,
+        "issued": issued,
+        "position": index + 1,
+        "before": prior,
+        "after": now,
+        "peers_changed": not holmes_io._same_json(peers, other),
+        "tool_changed": previous["name"] != replacement["name"],
+    }
+    comparison = None
+    if previous["name"] == replacement["name"] == _LOG:
+        comparison = _logs(previous, replacement)
+    elif previous["name"] in query_review.TOOLS:
+        comparison = _queries(previous, replacement)
+    if comparison is not None:
+        changes, confirm = comparison
+        if (
+            not changes
+            and confirm == ["projection"]
+            and _address_correction(result, source, remaining, replacement)
+        ):
+            confirm = []
+            result["verified_edit"] = "drop_ip"
+        state = "partial" if "projection" in confirm else "compared"
+        result.update(state=state, changes=changes, confirm=confirm)
+    return result
+
+
 def compare(history, *, compacted, issued, replacement):
     """Accept one function only. The host binds it to this exact prefix and issue ordinal.
 
@@ -161,48 +219,8 @@ def compare(history, *, compacted, issued, replacement):
     approval or proof of equivalent results, including an empty change list.
     """
     try:
-        _require(compacted is False and type(issued) is int and issued > 0)
-        _require(type(replacement) is dict and replacement.keys() == {"name", "arguments"})
-        _require(all(type(v) is str and v for v in replacement.values()))
-        original = drift_repair._step(history)
-        turn, ids = dispatch_review._inventory(history)
-        calls = list(history[-1]["tool_calls"])
-        index = issued - (len(ids) - len(calls)) - 1
-        _require(0 <= index < len(calls) and ids[calls[index]["id"]] == issued)
-        previous = calls[index]["function"]
-        # Retain the slot and sibling order for a local, hypothetical recheck only.
-        calls[index] = {**calls[index], "function": replacement}
-        current = [*history[:-1], {**history[-1], "tool_calls": calls}]
-        revised = drift_repair._step(current)
-        _require(original["turn"] == revised["turn"] == turn)
-        prior, peers, source = _facts(history, original, issued)
-        now, other, remaining = _facts(current, revised, issued)
-        result = {
-            "state": "unresolved",
-            "turn": turn,
-            "issued": issued,
-            "position": index + 1,
-            "before": prior,
-            "after": now,
-            "peers_changed": not holmes_io._same_json(peers, other),
-            "tool_changed": previous["name"] != replacement["name"],
-        }
-        comparison = None
-        if previous["name"] == replacement["name"] == _LOG:
-            comparison = _logs(previous, replacement)
-        elif previous["name"] in query_review.TOOLS:
-            comparison = _queries(previous, replacement)
-        if comparison is not None:
-            changes, confirm = comparison
-            if (
-                not changes
-                and confirm == ["projection"]
-                and _address_correction(result, source, remaining, replacement)
-            ):
-                confirm = []
-                result["verified_edit"] = "drop_ip"
-            state = "partial" if "projection" in confirm else "compared"
-            result.update(state=state, changes=changes, confirm=confirm)
-        return result
+        _require(compacted is False)
+        _check_function(replacement)
+        return _compare(drift_repair._Batch(history), issued=issued, replacement=replacement)
     except dispatch_review._INVALID:
         return {"state": "invalid"}
