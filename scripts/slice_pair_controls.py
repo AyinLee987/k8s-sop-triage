@@ -11,7 +11,7 @@ from pathlib import Path
 from scripts import paged_query_controls as paged
 from scripts import query_argument_controls as queries
 from scripts import table_selector_controls as table
-from triage import holmes_io, query_review
+from triage import drift_first_notice, holmes_io, query_review, slice_pair
 from triage.redecision import require
 
 _URL = "/apis/discovery.k8s.io/v1/namespaces/boutique/endpointslices?limit=500"
@@ -126,7 +126,24 @@ def _cross_version(folder, template, items, totals):
         )
 
 
+def example():
+    """Cross-check the private preview against a fixed program. Never execute a recorded expression."""
+    path = Path(__file__).resolve().parents[1] / "examples" / "drift-first.json"
+    original = holmes_io.parse_object(path.read_bytes())
+    h = original["messages"][:-1]
+    compacted = original["compacted"]
+    first = drift_first_notice.review(h[:2], compacted=compacted)
+    require(first["state"] == "first" and first["items"] == [{"issued": 2, "kind": "metadata_path"}])
+    require(slice_pair.preview(h[:-1], compacted=compacted).params is None)
+    require(drift_first_notice.review(h, compacted=compacted) == {**first, "state": "prior"})
+    offer = slice_pair.preview(h, compacted=compacted)
+    require(offer.state == "confirm_pair" and (offer.address_issued, offer.label_issued) == (1, 2))
+    require(holmes_io._same_json(offer.params, {**_SCOPE, "jq_expr": _PROGRAMS["joint"]}))
+    return {"draft": first, "after_both": offer.summary()}
+
+
 def reproduce(source, jq):
+    example()
     template = queries._templates(source)["jq"]
     items = _fixtures()
     static, rollout = Counter(), Counter()
@@ -147,7 +164,7 @@ def reproduce(source, jq):
         _cross_version(folder, template, items, rollout)
         params = {**_SCOPE, "jq_expr": _PROGRAMS["joint"]}
         raw, reads = paged._capture(
-            folder, template, params, _URL, [objects[:1], objects[1:]], fail_second=True
+            folder, template, params, _URL, [items["base"][:1], items["base"][1:]], fail_second=True
         )
         bad = holmes_io.parse_object(raw)
         require(reads == 2 and bad["stderr"] and not bad["results"])
@@ -156,7 +173,14 @@ def reproduce(source, jq):
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--source", type=Path, required=True)
-    cli.add_argument("--jq", type=Path, required=True)
+    cli.add_argument("--example", action="store_true")
+    cli.add_argument("--source", type=Path)
+    cli.add_argument("--jq", type=Path)
     args = cli.parse_args()
-    print(json.dumps(reproduce(args.source, args.jq), sort_keys=True))
+    if args.example and not (args.source or args.jq):
+        result = example()
+    elif args.source and args.jq and not args.example:
+        result = reproduce(args.source, args.jq)
+    else:
+        cli.error("choose --example or supply both --source and --jq")
+    print(json.dumps(result, sort_keys=True))

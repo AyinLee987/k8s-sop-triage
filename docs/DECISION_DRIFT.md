@@ -4639,3 +4639,19 @@ extra = decision.get("readd")
 只取首项的每组都含一个多地址切片，共错 12/36 行。一次查齐相对两次查询少 38.1% 输出字节，未测线上费用。两次独立请求无法沿用[同一条分页链的快照约定](https://kubernetes.io/docs/reference/using-api/api-concepts/#retrieving-large-results-sets-in-chunks)。[服务标签](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/)仅用于查找，不能单独证明所有权、就绪、可达或路由。逐切片保留重复地址，不能按行数推断后端个数。
 
 [隔离复算](../scripts/slice_pair_controls.py)使用固定 HolmesGPT 27c623e 的 [jq 模板](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L14-L32)、固定 jq 二进制和模拟 API 页。在 Linux 运行 `python -B -m scripts.slice_pair_controls --source <固定工具模板目录> --jq <固定版jq>`。仅运行四个自写表达式，未执行原始工单或模型代码。第二页超时不接收首屏为完整结果。[重复名称、缺标签和换序等回归](../tests/test_slice_pair_controls.py)及相关测试 102 项通过。
+
+## 第 1016 阶段 · 从同一批两处问题生成一次补查预览
+
+公开例子里，第 1 轮的第 2 个请求在发出前已能定位到标签键。第 1 个请求的地址读法错误需要等回包证实。只在两条证据齐备后，[预览](../triage/slice_pair.py)给出按切片取名称、完整服务标签键和所有地址的 jq 方案。即使两条请求或回包交换顺序，也按原发出号定位。没有给首次提醒追加一项事后才确定的问题。
+
+~~~python
+from triage import slice_pair
+
+offer = slice_pair.preview(history, compacted=False)
+summary = offer.summary()
+~~~
+
+- 只读，只接收截至最新批全部回包的原始完整历史。摘要仅含状态、轮次、两个发出号、工具和字段类别。完整参数留在私有预览中。重新读取反映新时刻的情况，不能拿它填补历史快照。
+- 仅受理同批两条限定查询，表格取名称和服务标签，jq 正在从所有地址读 `.ip`。两者都必须没有额外选择器、行或表达式筛选。看见其他列、已有值、歧义行、先前已发同一候选或无法核实的错误，均不出参数。不能仅凭缺值就把两个任务合并。
+- [演示](../scripts/slice_pair_controls.py)用 `python -B -m scripts.slice_pair_controls --example`。调用参数先逐项比对第 1015 阶段的独立固定表达式，再用固定字面量重跑模板，得到相同的静态和跨版本结果。[定向及关联回归](../tests/test_slice_pair.py)165 项通过。
+- **实用性边界**。对固定 24 份学习历史的全部 451 次整批回齐逐次截断重放，**直接适用 0 次**。436 批不是所需两工具组合，13 批不满足两类证据要求，另有范围和整行筛选各 1 批。这个入口仅保留为特定形状的离线对照，没有接入默认调查。不能用公开示例的效果估计已有历史的改善。
