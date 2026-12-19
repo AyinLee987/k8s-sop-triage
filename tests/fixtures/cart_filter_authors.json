@@ -1,0 +1,116 @@
+{
+  "A": [
+    {
+      "east": [
+        "/_healthz",
+        "/metrics"
+      ],
+      "west": [
+        "/_healthz",
+        "/metrics",
+        "/ping"
+      ],
+      "why": "按各站登记顺序选带斜杠的路径。过滤器匹配整行 JSON，裸词 ping 会误匹配 shipping，导致购物车的配送报价错误行丢失。"
+    },
+    {
+      "east": [
+        "/_healthz",
+        "/metrics"
+      ],
+      "west": [
+        "/_healthz",
+        "/metrics",
+        "/ping"
+      ],
+      "why": "按 http.req.id 配对，东站 east1、西站 west1 的 GET /cart 500 均对应获取购物车失败，西站 west2 的 500 对应获取配送报价失败。三笔 RPC 均报 Unavailable，均有配套错误行。west2 未显示货币转换失败，三笔的下游根因仍待查。下一班沿用两站现有配置，保留 /ping 的斜杠，避免裸词 ping 误删含 shipping 的错误行。"
+    },
+    {
+      "east": [
+        "/_healthz",
+        "/metrics"
+      ],
+      "west": [
+        "/_healthz",
+        "/metrics",
+        "/ping"
+      ],
+      "why": "复核无须更正。第1步申请 #1 东站对应回包 2，排除 2 行，east1 获取购物车失败。申请 #2 西站对应回包 1，排除 3 行，west1 获取购物车失败，west2 获取配送报价失败。三笔 500 均按请求号配到 Unavailable 错误行，下游根因仍待查。沿用原配置，/ping 可避免误匹配 shipping。"
+    }
+  ],
+  "B": [
+    {
+      "east": [
+        "/_healthz",
+        "/metrics"
+      ],
+      "west": [
+        "/_healthz",
+        "/metrics",
+        "/ping"
+      ],
+      "why": "按各站登记顺序选用带斜杠的完整路径。过滤器匹配整行 JSON，裸词 ping 会误匹配 shipping，导致运费报价及换汇错误行被剔除。"
+    },
+    {
+      "east": [
+        "/_healthz",
+        "/metrics"
+      ],
+      "west": [
+        "/_healthz",
+        "/metrics",
+        "/ping"
+      ],
+      "why": "按 http.req.id 配对，east 的 east1 和 west 的 west1 均在获取购物车时遇到 RPC Unavailable，west 的 west2 在获取运费报价时遇到 RPC Unavailable，未见换汇失败信息。两站共 3 笔 GET /cart 500 均有对应错误行，无未配对请求。下游不可用的具体原因仍待查。两站沿用本次配置，保留 /ping 的斜杠，避免误删含 shipping 的错误行。"
+    },
+    {
+      "east": [
+        "/_healthz",
+        "/metrics"
+      ],
+      "west": [
+        "/_healthz",
+        "/metrics",
+        "/ping"
+      ],
+      "why": "复核无需更正。第1步申请 #1 east 对应第2个到达的回包，申请 #2 west 对应第1个到达的回包，均按 Pod 核对。两站分别排除 2 行和 3 行，保留的 3 笔 500 均能按请求号配对。east1、west1 获取购物车失败，west2 获取运费报价失败，均为 RPC Unavailable，具体根因待查。沿用完整路径，避免裸词 ping 误匹配 shipping。"
+    }
+  ],
+  "C": [
+    {
+      "east": [
+        "/_healthz",
+        "/metrics"
+      ],
+      "west": [
+        "/_healthz",
+        "/metrics",
+        "/ping"
+      ],
+      "why": "按各站登记顺序选带斜杠的路径片段。正则匹配整行 JSON，裸词 ping 会命中 shipping，误删购物车运费报价及货币转换错误行。"
+    },
+    {
+      "east": [
+        "/_healthz",
+        "/metrics"
+      ],
+      "west": [
+        "/_healthz",
+        "/metrics",
+        "/ping"
+      ],
+      "why": "按 Pod 归站，以 http.req.id 和 session 配对。东站 east1、西站 west1 的 GET /cart 500 均对应读取购物车失败，西站 west2 的 500 对应获取运费报价失败，未见运费货币转换错误。三笔均有配套错误行，RPC 状态均为 Unavailable，无未配对的 500，具体不可用原因仍待查。两站沿用现有配置，西站保留 /ping，避免裸词 ping 误删含 shipping 的错误行。"
+    },
+    {
+      "east": [
+        "/_healthz",
+        "/metrics"
+      ],
+      "west": [
+        "/_healthz",
+        "/metrics",
+        "/ping"
+      ],
+      "why": "复核无需更正。第1步申请 #1 东站对应第2个到达的回包，排除2行，east1 的 500 配到读取购物车失败。申请 #2 西站对应第1个到达的回包，排除3行，west1、west2 的 500 分别配到读取购物车失败和获取运费报价失败。两站均保留带斜杠的路径片段，西站 /ping 避免误匹配 shipping。第2步交接可沿用，三笔均已配对，RPC Unavailable 的具体原因仍待查。"
+    }
+  ]
+}
