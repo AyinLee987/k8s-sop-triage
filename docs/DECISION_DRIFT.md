@@ -2566,3 +2566,19 @@ copy = observer.next_verified_input(
 - 使用 Python 3.12.10 的 [cProfile 统计](https://docs.python.org/3.12/library/profile.html)，同一批输入的 pending 从 99 次变为 59 次，plan 从 455 次变为 268 次。59 次含原来的 20 次定位、20 次原草稿独立检查和 19 个不同候选各一次。
 - 计时单独运行。在 Windows 上对照提交 `692d49b5`，逐个输入预热一次，沿用[交替计时](../scripts/drift_prompt_timing.py)的四轮顺序与 [perf_counter_ns](https://docs.python.org/3/library/time.html#time.perf_counter_ns)，每轮核对未压缩的同一草稿回包前缀、相同的模型输入和原历史不变。20 次 _prepare 合计耗时的中位数从 1,019.19 降到 613.77 毫秒，减少 39.8%。
 - 固定版 Holmes 的三组回放仍有 37 次定位输入、40 个动作，22 份附注共 3,039 字节。没有新增线上调用。Windows 的构造时间和上一节 WSL 的观察器时间计量范围不同，不能直接相减。
+
+## 第 895 阶段 · 相同的 null 在三个参数里含义不同
+
+FL09-r2 第 2 轮同时发出 #3 和 #4。两个字段选择器都缺少比较符。第 3 轮开始前，两份回包虽按相反顺序到达，仍应按各自的调用号解释。新增[可选核对条件](../triage/drift_guidance.py)只在错误字段和另一项筛选参数都恰好为字符串 `"null"` 时出现。原定位和预览状态保持不变。
+
+| 需要核对的条件 | #3 | #4 |
+|---|---|---|
+| 字段条件需要核实字段名、比较符和取值 | 是 | 是 |
+| 标签要求对象带有名为 null 的键 | 是 | 无此提示 |
+| 行筛选只保留包含小写 null 的行 | 是 | 是 |
+
+[Kubernetes 字段选择器](https://kubernetes.io/docs/concepts/overview/working-with-objects/field-selectors/#supported-operators)和[标签选择器](https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/#set-based-requirement)语义不同。[固定版表格工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L263-L345)还会在服务端筛选之后处理行文本。[先前的四对象对照](TABLE_SELECTORS.md)中，解除字段条件同时清除标签，命中数从 2 增至 4。当前并不清除任何参数。
+
+[合成检查](../tests/test_drift_selector_guidance.py)交换同批两个请求和到达顺序，分别核对字节上限、合法等值语法、其他列报错和 27 组相似输入。只移除字段限制或再去掉标签与文本限制，原字段报错都消失了。改稿比较在前者记录 1 项变动，在后者记录 3 项变动。仅靠错误消失无法核实筛选是否仍然符合原意。
+
+[三组离线回放](../scripts/drift_guidance_replay.py)的首次工具定位仍为 18/24 份，21 个动作。下一次输入能收到全部补充核对条件的调查从 14 增至 15 份，覆盖动作从 16 增至 18 个。其中 13 个有程序候选，5 个只说明筛选条件。另 3 个仅有原定位和解释，涉及容器下标、地址读取和日志时间。6 份证据不足，未定位。全程 17 份调查的 21 次输入收到了 24 个附注，共 3,424 字节。没有增加请求，也没有测试模型是否据此更正。

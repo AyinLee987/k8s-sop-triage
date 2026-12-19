@@ -22,6 +22,7 @@ from triage import (
     drift_repair,
     holmes_io,
     log_precision,
+    query_review,
 )
 from triage.redecision import require
 
@@ -34,6 +35,7 @@ def _expected(history, report):
         if v["issued"] is not None and v["verified_by"] == "draft"
     }
     turns = {v["turn"] for v in originals.values()}
+    calls = [c for m in history if m["role"] == "assistant" for c in m.get("tool_calls") or ()]
     plan = {}
     seen = set()
     turn = 0
@@ -51,6 +53,23 @@ def _expected(history, report):
             seen.add(n)
             if rule in drift_guidance._NOTES:
                 plan.setdefault(turn + 1, {})[n] = (rule, drift_guidance._NOTES[rule])
+            elif rule == "review" and originals[n]["kind"] == "invalid_field_selector":
+                if originals[n]["selector"] == "literal_null":
+                    params = query_review._object(calls[n - 1]["function"]["arguments"])
+                    require(params["field_selector"] == "null")
+                    parts = [
+                        text
+                        for key, text in (
+                            ("label_selector", drift_guidance._LABEL),
+                            ("filter_pattern", drift_guidance._FILTER),
+                        )
+                        if params.get(key) == "null"
+                    ]
+                    if parts:
+                        plan.setdefault(turn + 1, {})[n] = (
+                            "review_selector",
+                            drift_guidance._FIELD + "".join(parts),
+                        )
             elif rule == "shared_revision_query":
                 source = row["same_as_issued"]
                 require(source in plan[turn + 1] and source < n)
