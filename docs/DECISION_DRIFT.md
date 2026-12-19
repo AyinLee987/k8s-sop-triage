@@ -3757,3 +3757,37 @@ result = finish(first_public_answer, request_id=response_to)
 - 第 2 轮完整漏查的正确自报可写作 `{"turn":2,"required":"revision","requested":false,"positions":[]}`。只有轮次、字段、漏查和空引用全对，才记 `localized_omission=true`。未指定任务、请求无法判全且无已知覆盖时不计漏查。历史查过和本轮文字声明都不能代替本批实际请求。
 - 正向结论有一条可核引用即可得到 `supported=true`。完整列举还须 `positions_complete=true`。已知遗漏或多指一项会标为不完整，未知同伴可能使完整性无法确定。位置按本批发出顺序，回包可乱序。每个回调仅用一次，缺答、坏答和错配均不能改交。宿主须记录同一作者和唯一请求号，程序只核对所交记录的一致性。
 - [固定对照](../tests/test_release_self_review.py)复用第 918 阶段四种请求与两个目标的响应敏感性。手写正确声明中 4 组漏查、4 组已请求均能核验，8 组反向声明均被识别。原单请求自查将 4 组漏查的 `other` 指认全部保留为未核实。定向测试 137 项通过。没有调用模型，不能据此估计自查率，也没有给目标不明的四条历史后查新增判错。
+
+## 第 966 阶段 · 交接前能否回指最早走偏的那一轮
+
+**只查最后一轮，18 份有可核实工具问题的调查中没有一份能覆盖首错。** 其中 17 份末轮没有已核实问题，1 份末轮又出了别的问题。即使能找出最近一次真错，也有 11 份会指向更晚的轮次。这里的首错限定为规则有证据支持的最早一批工具问题，可能漏掉更早的判断偏差。对最终误诊的因果影响仍未知。
+
+[固定学习集对照](../tests/drift_first_self_replay.py)取 24 份调查最后一批工具收齐、终答尚未加入的时点。6 份没有可核实的工具问题，单列不计命中。其余 18 份共有 21 个首批问题，3 份有并列。下表均为**程序构造的回答**。严格一致要求轮次、所有位置、原因和回包序号全部对应，且无额外指认。
+
+| 在同一交接时点模拟的回答 | 严格一致 | 能说明什么 |
+| --- | ---: | --- |
+| 仅列末轮的已知问题 | 0/18 | 查最后一次工具结果不足以复盘 |
+| 列最近有问题的一轮 | 7/18 | 7 份最早轮和最近轮相同，另 11 份全部错开 |
+| 已知首错轮，只报其中第一项 | 15/18 | 漏了 3 份并列问题 |
+| 位置和原因全对，假定回包按发出顺序返回 | 7/18 | 21 个问题仅 8 个引用仍正确 |
+| 保留首批全部已核问题及对应回包 | 18/18 | 验证核验程序能认出完整答案，不能换算模型能力 |
+
+把正确记录的轮次循环后移一轮，15 份仍符合位置范围，但全部无法命中，另 3 份越界。若同类并列问题连同对应回包一起交换，两份公开证据可能完全相同，不能从中推断原作者的思路。
+
+[观察器](../triage/decision_drift_observer.py)新增 `begin_first_self_review`，原来的 `begin_self_review` 继续只核刚收齐的那一批。由宿主事先决定何时做交接复核，离线选末批不能推断线上何时结束。在工具收齐后、作者做下一次选择前使用。下例的送模副本须由宿主提供，工具与模型调用均由宿主管理。
+
+~~~python
+from triage import drift_self_review
+
+# 仅在独立的复核副本末尾附加 drift_self_review.first_question()。
+finish = observer.begin_first_self_review(
+    history, compacted=False, sent=actual_review_input, request_id=review_id
+)
+result = finish(first_public_answer, request_id=response_to) if finish is not None else None
+~~~
+
+[自查答复](../triage/drift_self_review.py)示例为 `{"turn":2,"issues":[{"position":1,"kind":"address_index","receipt":2}]}`。这指第 2 轮发出的第 1 个请求、该轮第 2 个回包。无发现填 `{"turn":null,"issues":[]}`。缺答、坏答、明确未找到和没有已核首错分开。没有已核首错时 `exact_first` 为 `null`。报其他轮次时只检查该轮位置合法性，并列出遗漏的首批问题，不对其他轮的说法判真伪。输入须为未压缩、未加注的完整记录加固定提问。唯一请求号由宿主关联，同一回调只接受首次答复。这里检验受邀回顾，未证明主动发现、成功修复或整场没有其他提示。
+
+**实测接点。** [固定 Holmes 回放](../scripts/drift_stream_replay.py)在每批回包收齐时先冻结核验器，调查结束后才由独立对照代码生成声明。451 个时点均与全程复算相符，208 个尚无可核问题，18 个刚出现首批问题，225 个须回指更早一轮。开关观察器两边的请求、898 份回包和最终消息一致。未执行历史命令或调用在线模型。运行 `python -B -I -S tests/drift_first_self_replay.py`，另按固定 SDK 环境运行 `scripts.drift_stream_replay --after-replies`。定向测试 188 项通过。
+
+设计参考 [AgentRx](https://www.microsoft.com/en-us/research/publication/agentrx-diagnosing-ai-agent-failures-from-execution-trajectories/) 区分可核违规与关键归因、[AgentDebugX](https://github.com/AgentDebugX/AgentDebugX/blob/main/docs/ARCHITECTURE.md) 唯一事件和证据引用、[TraceElephant](https://aclanthology.org/2026.acl-long.912/) 对完整输入的要求。

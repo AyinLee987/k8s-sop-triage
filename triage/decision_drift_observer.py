@@ -242,6 +242,22 @@ class DriftObserver(decision_observer.DecisionObserver):
         )
         return result["finish"] if result else None
 
+    def begin_first_self_review(self, history, *, compacted, sent, request_id):
+        """Check one invited report of the earliest tied tool problems, before a new choice.
+
+        Supply the actual unannotated copy with drift_self_review.first_question()
+        appended. Pass the host's unique request_id again on finish(body, request_id=...).
+        No inference about unobserved problems, initiative, causality or repairs.
+        """
+        from triage import drift_self_review
+
+        result = self._completed(
+            history,
+            compacted,
+            lambda rows: drift_self_review._begin_first(rows, sent, self._first_verified, request_id),
+        )
+        return result["finish"] if result else None
+
     def cart_count_checks(self, history, *, compacted):
         """Show only fresh cross-query count cautions, never a verified error or a retry decision."""
         return self._completed(history, compacted, decision_cart_counts.review)

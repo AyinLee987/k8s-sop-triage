@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from collections import Counter
+from collections import Counter, defaultdict
 from importlib.metadata import version
 from pathlib import Path
 
@@ -19,6 +19,7 @@ from triage import (
     decision_drift,
     decision_windows,
     drift_prompt,
+    drift_self_review,
     holmes_io,
     log_precision,
 )
@@ -65,6 +66,7 @@ class _ReceiptReplay(_Replay):
         self.batches = []
         self.container_batches = []
         self.metadata_batches = []
+        self.self_reviews = []
 
     def _complete(self, *, messages, stream, **kwargs):
         if self.calls:
@@ -77,7 +79,62 @@ class _ReceiptReplay(_Replay):
             metadata = self.observer.first_metadata_followup(messages, compacted=False)
             require(metadata is not None)
             self.metadata_batches.append(metadata)
+            # A separate synthetic input copy. Do not send it to Holmes, or
+            # expose the later control writer's answer to this observer.
+            key = f"review-{self.calls}"
+            finish = self.observer.begin_first_self_review(
+                messages,
+                compacted=False,
+                sent=[*messages, drift_self_review.first_question()],
+                request_id=key,
+            )
+            require(callable(finish))
+            self.self_reviews.append((key, finish))
         return super()._complete(messages=messages, stream=stream, **kwargs)
+
+
+def self_review_labels(rows, full):
+    """After replay only. Pair the complete reference with the original issue and arrival ranks."""
+    turn, issued = drift_prompt._checked_history(rows)
+    coordinates = {}
+    t = 0
+    for i, msg in enumerate(rows):
+        if msg["role"] != "assistant":
+            continue
+        t += 1
+        calls = msg["tool_calls"]
+        replies = rows[i + 1 : i + 1 + len(calls)]
+        arrivals = {r["tool_call_id"]: j for j, r in enumerate(replies, 1)}
+        for position, call in enumerate(calls, 1):
+            coordinates[issued[call["id"]]] = (t, position, arrivals[call["id"]])
+    require(t == turn and len(coordinates) == len(issued))
+    labels = defaultdict(list)
+    for item in decision_drift.verified_actions(full):
+        if item["issued"] is not None:
+            t, pos, ref = coordinates[item["issued"]]
+            require(t == item["turn"])
+            labels[t].append({"position": pos, "receipt": ref, "kind": item["kind"]})
+    return dict(labels)
+
+
+def check_first_self_reviews(reviews, expected, history):
+    """Only feed synthetic controls to the previously frozen local checkers."""
+    require(len(reviews) == expected["turns"] - 1 and expected["last"] == "answer")
+    labels = self_review_labels(history[:-1], expected)
+    first = min(labels, default=None)
+    totals = Counter()
+    for t, (key, finish) in enumerate(reviews, 1):
+        at = first if first is not None and first <= t else None
+        issues = labels.get(at, [])
+        row = finish(json.dumps({"turn": at, "issues": issues}), request_id=key)
+        require(row["through_turn"] == t and row["state"] == "checked" and row["first_turn"] == at)
+        require(row["exact_first"] is (True if at else None))
+        require(row["first_issued"] == row["paired_matches"] and len(row["first_issued"]) == len(issues))
+        require(finish(None, request_id=key) is None)
+        totals["first_review_boundaries"] += 1
+        totals["first_review_with_findings"] += int(at is not None)
+        totals["first_review_earlier"] += int(at is not None and at < t)
+    return totals
 
 
 def check_metadata_batches(batches, expected, history, archive):
@@ -481,6 +538,7 @@ def reproduce(source, *, compare_windows=False, after_replies=False):
             checked.update(after.verified())
         if after_replies:
             checked.update(check_batches(after.batches, expected, history))
+            checked.update(check_first_self_reviews(after.self_reviews, expected, history))
             checked.update(check_container_batches(after.container_batches, expected, history))
             checked.update(check_metadata_batches(after.metadata_batches, expected, history, archive))
         same.update(counts)
