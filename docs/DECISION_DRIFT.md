@@ -4176,3 +4176,12 @@ if job is not None:
 - [真实工具入口的内存测试](../tests/test_sop_pod_reference_count.py)覆盖默认和放宽上限、类型化和通用列表、缺失字段、同名换 UID、重复条目、错命名空间、异步控制者变化和缓存修改。6 组缓存说明临界测试曾超出上限。新模式下保留原证据和轨迹中的重复标记，余量不足时缩短或省略文字说明。另两例单段 64、253 字符的 Pod 名曾被误拒，现按 [Kubernetes Pod 名称校验](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/apis/core/validation/validation.go)和[子域全长限制](https://github.com/kubernetes/apimachinery/blob/v0.36.1/pkg/util/validation/validation.go#L169-L189)处理。254 字符仍拒绝。
 - 既有规则诊断器分别测健康、客户端异常和 Redis 端口错误，每种各用单栈和双栈。6 组开启前后诊断对象逐字段、底层读取及工具调用次数一致。原工具健康场景调用 11 次、模拟读取 13 次，另两种各 8 次和 9 次。另在已有四类工具回包、四种状态的 16 组对照中复算原摘要结果，均保持一致。
 - 相关 193 个文件共 9,453 项回归通过。随后补录上述 6 组端到端检查，重跑相关定向测试 228 项通过。两次范围重叠，不相加。
+
+## 第 986 阶段 · 不从自相矛盾的空页推导补查收益
+
+[固定版工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L645-L718)对同一行先包含、再排除，均忽略大小写。因此包含 `error`、排除 `ERROR` 的一行不可能同时记作命中 1、排除 0。手写带时间窗的矛盾回包，原来会答只删时间能找回 1 行。现在[单页核验](../triage/log_suggestions.py)与[归档对照](../scripts/drift_suggestions.py)共用已有的字面量推理，遇到这类矛盾不给答案。不执行用户筛选表达式。
+
+反过来，无时间窗、包含 `err`、排除 `ERROR`，若原来 1 行都没命中，去掉包含就一定能见到该行。原来给 0 至 1 行，现在给 1 行。复杂表达式仍可能无法确定。
+
+- [独立测试](../tests/test_drift_suggestions.py)用合成文本枚举两行、有无时间限制和 36 对条件。新增的 6 项改前全部失败，改后与相关测试共 196 项通过。用[固定工具模拟](../scripts/drift_suggestion_controls.py)对 16 张合成页分别撤掉条件，38 次的筛选后数量与实际展示数都在预计范围内。
+- 24 份学习记录仍有 23 份收到明确建议，116 张空页、54 个可比后查，第 780 阶段的分项数字不变。真实记录未见上述伪造矛盾。修复的是证据校验，未新增作者错误。

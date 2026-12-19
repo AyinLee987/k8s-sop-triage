@@ -82,3 +82,56 @@ def test_every_valid_two_row_truth_table_including_prior_exclusions_and_an_activ
         }.items():
             lo, hi = note[key]["eligible"]
             assert lo <= outcome <= hi and note[key]["shown"] == [min(lo, 1), min(hi, 1)]
+
+
+@pytest.mark.parametrize(
+    "include,exclude", [("error", "ERROR"), ("error|DEAD", "err|dead|timeout"), ("ERROR", "err")]
+)
+def test_contradictory_counters_cannot_recommend_removing_time(include, exclude):
+    # Both filters inspect the same content, ignoring case.
+    assert log_suggestions.assess(*_hinted(1, 1, 0, filter=include, exclude_filter=exclude)) is None
+
+
+def test_recover_all_after_dropping_include_when_exclusion_implies_inclusion():
+    note = log_suggestions.assess(*_hinted(1, 0, 0, filter="err", exclude_filter="ERROR", start_time=None))
+    assert note["clear_include"] == {"eligible": [1, 1], "shown": [1, 1], "category": "all"}
+    opaque = log_suggestions.assess(*_hinted(1, 0, 0, filter="err", exclude_filter="^ERROR", start_time=None))
+    assert opaque["clear_include"]["eligible"] == [0, 1]
+
+
+@pytest.mark.parametrize("window", [False, True])
+def test_two_row_literal_oracle_uses_real_strings(window):
+    # Exhaustive row types for each pair in this small alphabet. Do not call
+    # the production implication test to derive the expected bounds.
+    def hit(pattern, content):
+        return any(term.lower() in content.lower() for term in pattern.split("|"))
+
+    words = ("a", "b", "A", "ab", "a|b", "ab|b")
+    inputs = list(itertools.product(("", "A", "b", "ab", "ba"), (False, True) if window else (True,)))
+    for inc, exc in itertools.product(words, repeat=2):
+        possible = {}
+        for pair in itertools.combinations_with_replacement(inputs, 2):
+            rows = [(hit(inc, s), hit(exc, s), inside) for s, inside in pair]
+            if any(i and not e and w for i, e, w in rows):
+                continue
+            counts = (sum(i for i, e, w in rows), sum(i and e for i, e, w in rows))
+            possible.setdefault(counts, []).append(sum(not e and w for i, e, w in rows))
+        for matched in range(3):
+            for excluded in range(matched + 1):
+                opts = possible.get((matched, excluded))
+                note = log_suggestions.assess(
+                    *_hinted(
+                        2,
+                        matched,
+                        excluded,
+                        filter=inc,
+                        exclude_filter=exc,
+                        start_time="-60" if window else None,
+                        limit=1,
+                    )
+                )
+                if not opts:
+                    assert note is None
+                    continue
+                assert note["clear_include"]["eligible"] == [min(opts), max(opts)]
+                assert note["clear_include"]["shown"] == [min(1, min(opts)), min(1, max(opts))]

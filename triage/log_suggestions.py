@@ -6,7 +6,14 @@ No association is made from a result label when the optional hint is missing.
 
 from __future__ import annotations
 
-from triage import log_pages, log_preview, log_stages, tool_evidence, turn_replay
+from triage import (
+    log_pages,
+    log_preview,
+    log_relaxation,
+    log_stages,
+    tool_evidence,
+    turn_replay,
+)
 
 
 def _range(pair, total, limit):
@@ -45,12 +52,18 @@ def assess(params, body):
     if page["window"]:
         note["clear_time"] = _range(page["bounds"]["without_window"], total, limit)
     if page["include"]:
+        # The generic stage parser treats different predicates as independent.
+        # Here, reject impossible counters and honor known literal implications.
+        try:
+            checks = log_relaxation.compare(
+                params, total=total, matched=page["matched"], excluded=page["excluded"]
+            )
+        except ValueError:
+            return None
+        (removed,) = [p["eligible"] for p in checks["options"] if p["clear"] == ["filter"]]
         note["suggestion"] = "filter"
-        note["clear_include"] = _range(page["bounds"]["without_include"], total, limit)
-        # Unknown times of rows rejected by either text condition. Every
-        # row which got through both conditions already failed the time test.
-        hi = total - page["outside"]
-        note["clear_text"] = _range([0 if page["window"] else total, hi], total, limit)
+        note["clear_include"] = _range(removed, total, limit)
+        note["clear_text"] = _range(checks["without_text"], total, limit)
     else:
         note["suggestion"] = "time"
     return note

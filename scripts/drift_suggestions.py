@@ -47,7 +47,7 @@ def _check_bounds(note, page):
         require(note["clear_text"]["eligible"] == page["without_text"])
         base = note["clear_include"]["eligible"]
         (removed,) = [p["eligible"] for p in page["options"] if p["clear"] == ["filter"]]
-        require(base[0] <= removed[0] <= removed[1] <= base[1])
+        require(base == removed)
     require(all(note[k] == page[k] for k in ("matched", "excluded", "total", "stage", "multiple_containers")))
 
 

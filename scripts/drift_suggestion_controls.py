@@ -17,6 +17,12 @@ def examples():
     yield from (
         ("all_after_clear", demo.Case(((0, "ok"), (500, "ok")), window=False)),
         ("only_cap", demo.Case(((0, "ok"), (500, "ok")), window=False, limit=1)),
+        ("literal_subset", demo.Case(((0, "ok"),), include="err", exclude="ERROR", window=False)),
+        ("literal_superset", demo.Case(((0, "Error"), (500, "ok")), include="error", exclude="ERR")),
+        (
+            "literal_or",
+            demo.Case(((0, "OK"), (500, "Error")), include="err|warn", exclude="ERROR", window=False),
+        ),
         ("some", demo.Case(((-200, "error"), (0, "ok"), (500, "ok")), limit=1)),
         ("two_meanings", demo.Case(((200, "error retry"), (0, "ok")), exclude="retry")),
         ("exclude_with_no_time", demo.Case(((1, "ok"),), include=None, exclude="ok", window=False)),
