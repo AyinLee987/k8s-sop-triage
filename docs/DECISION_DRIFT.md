@@ -1914,3 +1914,15 @@ Get-Content -Raw -Encoding utf8 examples/drift-service-selector.json | python -B
 [Holmes 表格工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L291-L326)可能查全部命名空间。省略 namespace 时不能排除同名对象。反过来，一条明确查其他对象的请求，即使省略可选参数，也不应遮住后面的关联。
 
 [新对照](../tests/test_drift_table_sources.py)中，第 845 阶段逻辑还有 9 次错挂和 6 次漏报。后查现在保留原参数，在检测竞争时同时考虑不明确的命名空间和单个标签等值条件的两种等号写法。15 个问题均修复。只有明确的既定命名空间、完整参数、原始范围相同和对应报错回执才能建立关联。仍不推断复合筛选的语义或不同查询实际覆盖的对象集合。
+
+## 第 851 阶段 · 没有完整归档，能在当时看出换工具后的进展吗？
+
+[前缀提取](../scripts/drift_prefix_metadata.py)只看已到回包。先找最早一轮能核实的表格点路径问题，再核对原回包可见后发出的 jq 请求。限定明确的同一命名空间、资源和两种选择器，回显、结果结构与 API 版本均通过检查，且能核实有非空值才列页。保留原表整行筛选及 jq 对象筛选标记，不能推断对象范围相同。原归档审计仍独立绑定消息和归档。
+
+| 首次错误的来源 | 值到达的轮次与发出号 | 可核实的范围 |
+| --- | --- | --- |
+| FL05-r1 #7 | 第 6 轮 #9、第 8 轮 #13 | 分别 17、4 个值，均带名称。不能相加，也未核实与原行的对应 |
+| FL07-r1 #5 | 第 5 轮 #8 | 4 行有版本，和原 17 行中的 4 行同名且创建时间相同 |
+| FL09-r1 #25 | 第 16 轮 #30 | 12 个值，未带名称 |
+
+24 份中首批 8 个此类动作，3 个后来能看见值，2 个能看见名称，1 个可核对到原行。四页位置和取值摘要逐项对上第 837 阶段。两路复用了部分回包判断。只核对 [Kubernetes 名称和创建时间](https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/object-meta/)，没有核实 [UID](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids)。[合成对照](../tests/test_drift_prefix_metadata.py)区分先前、并行、缺证、改时间、非目标字段、两头回显不符及缺少名称。
