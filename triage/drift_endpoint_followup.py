@@ -73,7 +73,7 @@ def _latest(history, first):
     sources = _sources(first, turn)
     seen = {}
     if sources:
-        for group in endpoint_progress.at_decision(history):
+        for group in endpoint_progress.at_decision(history, observe_counts=True):
             if not group["new_pages"]:
                 continue
             for error in group["errors"]:

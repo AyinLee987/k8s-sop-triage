@@ -132,13 +132,17 @@ def _tool_note(item, *, earlier=False):
     }
 
 
+def _plain_replies(history):
+    return all(
+        m["role"] != "tool" or (m.keys() <= _REPLY_FIELDS and type(m.get("content")) is str) for m in history
+    )
+
+
 def _checked_history(history):
     dispatch_review._require(type(history) is list)
     turn, issued = dispatch_review._inventory(history, complete=True)
     dispatch_review._require(_clean(history))
-    for msg in history:
-        if msg["role"] == "tool":
-            dispatch_review._require(msg.keys() <= _REPLY_FIELDS and type(msg.get("content")) is str)
+    dispatch_review._require(_plain_replies(history))
     return turn, issued
 
 
@@ -164,7 +168,9 @@ def _prepare(history, max_added_bytes, *, verified=False, endpoint_first=()):
     if type(max_added_bytes) is not int or max_added_bytes <= 0:
         return None
     extra = {}
-    if endpoint_first:
+    # Extra evidence needs plain replies throughout. Otherwise retain the
+    # old independent checks for the actual errors receiving a suffix.
+    if endpoint_first and _plain_replies(history):
         from triage import drift_endpoint_followup
 
         dispatch_review._require(verified is True)

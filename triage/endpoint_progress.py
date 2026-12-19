@@ -12,13 +12,14 @@ from triage import (
     endpoint_port_fields,
     endpoint_repair,
     endpoint_retry,
+    endpoint_scope,
     query_arguments,
     tool_coach,
     tool_evidence,
 )
 
 
-def _packet(position, req, reply):
+def _packet(position, req, reply, *, observe_counts=False):
     if (
         req["function"]["name"] != endpoint_retry._TOOL
         or not query_arguments._plain(req, reply)
@@ -44,20 +45,41 @@ def _packet(position, req, reply):
     if category not in ("jq_index", "jq_iterate"):
         return None
     plan = endpoint_repair._candidate(
-        {"call": n, "turn": turn, "visible_from": position["visible_from"], "kind": "jq", "category": category},
+        {
+            "call": n,
+            "turn": turn,
+            "visible_from": position["visible_from"],
+            "kind": "jq",
+            "category": category,
+        },
         action.params,
         data,
     )
+    if (
+        plan is None
+        and observe_counts is True
+        and (
+            action.shape is not None
+            and action.shape.length_key
+            and action.selection is not None
+            and observation.get("issue") in ("address_index", "port_iteration")
+            and not endpoint_scope.pending_issue(action.params, action.shape, require_known=True)
+        )
+    ):
+        # Already verified by the reply reader. No proposed rewrite, hence
+        # no exact edited binding: only an ordinary same-scope page can match.
+        return action, observation, data, None
     if plan is None or plan.summary["issue"] not in ("address_index", "port_iteration"):
         return None
     return action, observation, data, plan
 
 
-def _updates(messages, latest):
+def _updates(messages, latest, *, observe_counts=False):
+    origins = {}
     source, observations, plans, responses, originals = {}, {}, {}, {}, {}
     for pos, req, reply in tool_coach._arrivals(messages, latest_only=False):
         try:
-            packet = _packet(pos, req, reply)
+            packet = _packet(pos, req, reply, observe_counts=observe_counts)
         except tool_coach._INVALID:
             continue
         if not packet:
@@ -65,15 +87,17 @@ def _updates(messages, latest):
         action, observation, data, plan = packet
         n = pos["issued"]
         source[n], observations[n] = action, observation
-        if plan is None:
+        if observation["category"] == "nonempty":
             responses[n] = (action.params, data)
         else:
+            origins[n] = {"call": n, "turn": pos["turn"], "visible_from": pos["visible_from"]}
+        if plan is not None:
             plans[n] = plan
             originals[n] = action.params["jq_expr"]
 
     inputs = (None, observations, plans, responses, originals)
     groups = {}
-    for n, plan in plans.items():
+    for n, origin in origins.items():
         entry = source[n]
         shape = entry.shape
         broad = []
@@ -83,7 +107,7 @@ def _updates(messages, latest):
             broad.append("ports")
         targets = endpoint_port_fields.targets(shape, broad)
         pages = endpoint_groups._pages(n, targets, inputs, source, detailed=True)
-        groups.setdefault((endpoint_groups._scope(entry), targets, pages), []).append(plan.summary)
+        groups.setdefault((endpoint_groups._scope(entry), targets, pages), []).append(origin)
 
     changes = []
     for (_, targets, pages), errors in groups.items():
@@ -99,12 +123,12 @@ def _updates(messages, latest):
     return changes
 
 
-def at_decision(messages):
+def at_decision(messages, *, observe_counts=False):
     """One update per touched group at a decision boundary. Never inspect the next assistant turn."""
     try:
         latest = tool_coach._arrivals(messages)
         if not any(req["function"]["name"] == endpoint_retry._TOOL for _, req, _ in latest):
             return []
-        return _updates(messages, {pos["issued"] for pos, _, _ in latest})
+        return _updates(messages, {pos["issued"] for pos, _, _ in latest}, observe_counts=observe_counts)
     except tool_coach._INVALID:
         return []

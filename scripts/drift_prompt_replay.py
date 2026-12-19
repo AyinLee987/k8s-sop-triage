@@ -62,7 +62,7 @@ def _include_endpoints(plan, history, report):
     require(len(decisions) == report["turns"])
     for t, index in enumerate(decisions, 1):
         expected = {}
-        for group in endpoint_progress.at_decision(history[:index]):
+        for group in endpoint_progress.at_decision(history[:index], observe_counts=True):
             for e in group["errors"]:
                 v = first.get((e["turn"], e["issued"]))
                 if not v or e["visible_from"] >= t:

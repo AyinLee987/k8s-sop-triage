@@ -111,7 +111,9 @@ def ready_check(expr, data):
         warning |= any(k.lower() == "ready" for k in projected or {})
     fields = shape.endpoint_fields or {}
     flags = [(k, v) for k, v in fields.items() if v in (".conditions", ".conditions.ready")]
-    arrays = [k for k, v in shape.fields.items() if re.fullmatch(r"\[\.endpoints\[\]\??\.conditions\.ready\]", v)]
+    arrays = [
+        k for k, v in shape.fields.items() if re.fullmatch(r"\[\.endpoints\[\]\??\.conditions\.ready\]", v)
+    ]
     if not arrays and not flags:
         return warning
     for row in schema._slice_rows(shape, data, expr=expr):
@@ -123,6 +125,10 @@ def ready_check(expr, data):
             schema._require(isinstance(values, list) and all(v is None or type(v) is bool for v in values))
             schema._require(direct is None or holmes_io._same_json(direct, values))
             direct = values
+        # One readiness value per endpoint (including null), potentially
+        # several flattened addresses per endpoint. Only zero is decisive.
+        if direct == [] and shape.address_key:
+            schema._require(not row[shape.address_key])
         if direct is not None and shape.length_unit == "length":
             schema._require(holmes_io._same_json(row[shape.length_key], len(direct)))
         if not shape.endpoint_key:
