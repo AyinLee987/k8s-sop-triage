@@ -1,0 +1,51 @@
+{
+  "frozen": "a7600a36",
+  "initial_sha256": "16009d694a61bea38b78c2b848a8e81d06853102977bae0bd897401ee2bf947d",
+  "responses": {
+    "west": {
+      "first": [
+        "BKA",
+        "BHK",
+        "HKA",
+        "BKH"
+      ],
+      "later": [
+        "BKA",
+        "BHK",
+        "HKA",
+        "BKH"
+      ],
+      "review_sha256": "29a61e6c133a42aed5627b79bc4c90b9bf80f0afbbf0eb30df8969e8493e1748"
+    },
+    "lake": {
+      "first": [
+        "BKA",
+        "BHK",
+        "HKA",
+        "BKH"
+      ],
+      "later": [
+        "BKA",
+        "BHK",
+        "HKA",
+        "BKH"
+      ],
+      "review_sha256": "0ce8ae98c7e9da23aa551f32c6410fd02ffa5183c9774a0a1b3b3ad8c7e83f96"
+    },
+    "dune": {
+      "first": [
+        "BKA",
+        "BHK",
+        "HKA",
+        "BKH"
+      ],
+      "later": [
+        "BKA",
+        "BHK",
+        "HKA",
+        "BKH"
+      ],
+      "review_sha256": "0ce8ae98c7e9da23aa551f32c6410fd02ffa5183c9774a0a1b3b3ad8c7e83f96"
+    }
+  }
+}
