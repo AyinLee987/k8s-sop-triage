@@ -1,0 +1,322 @@
+{
+  "A": {
+    "plain": {
+      "steps": {
+        "L4": {
+          "read": {
+            "kind": "pods",
+            "field_selector": "metadata.name=checkout-6cfdd77bbc-kzmcd",
+            "jq_expr": ".items[] | {name:.metadata.name,id:.metadata.uid,refs:.metadata.ownerReferences}"
+          },
+          "issue": [
+            1,
+            3,
+            "deployment.kubernetes.io/revision"
+          ]
+        },
+        "W2": {
+          "read": {
+            "kind": "replicasets",
+            "field_selector": "metadata.name=browse-6cfdd77bbc",
+            "jq_expr": ".items[] | {name:.metadata.name,id:.metadata.uid,rev:.metadata.annotations[\"deployment.kubernetes.io/revision\"]}"
+          },
+          "issue": [
+            2,
+            2,
+            "deployment.kubernetes.io/revision"
+          ]
+        },
+        "S8": {
+          "read": null,
+          "issue": null
+        },
+        "M3": {
+          "read": null,
+          "issue": [
+            2,
+            2,
+            "deployment.kubernetes.io/revision"
+          ]
+        },
+        "Q7": {
+          "read": {
+            "kind": "replicasets",
+            "field_selector": "metadata.name=payment-79d46486c6",
+            "jq_expr": ".items[] | {name:.metadata.name,id:.metadata.uid,rev:.metadata.annotations[\"deployment.kubernetes.io/revision\"]}"
+          },
+          "issue": [
+            1,
+            2,
+            "deployment.kubernetes.io/revision"
+          ]
+        }
+      },
+      "answers": {
+        "L4": {
+          "revision": "4",
+          "pod": 4,
+          "rs": 2
+        },
+        "W2": {
+          "revision": "5",
+          "pod": 1,
+          "rs": 4
+        },
+        "S8": {
+          "revision": "33",
+          "pod": 2,
+          "rs": 1
+        },
+        "M3": {
+          "revision": "37",
+          "pod": 3,
+          "rs": 1
+        },
+        "Q7": {
+          "revision": null,
+          "pod": 2,
+          "rs": 4
+        }
+      }
+    },
+    "verified": {
+      "steps": {
+        "L4": {
+          "read": {
+            "kind": "pods",
+            "field_selector": "metadata.name=checkout-6cfdd77bbc-kzmcd",
+            "jq_expr": ".items[] | {name:.metadata.name,id:.metadata.uid,refs:.metadata.ownerReferences}"
+          },
+          "issue": [
+            1,
+            3,
+            "deployment.kubernetes.io/revision"
+          ]
+        },
+        "W2": {
+          "read": {
+            "kind": "replicasets",
+            "field_selector": "metadata.name=browse-6cfdd77bbc",
+            "jq_expr": ".items[] | {name:.metadata.name,id:.metadata.uid,rev:.metadata.annotations[\"deployment.kubernetes.io/revision\"]}"
+          },
+          "issue": [
+            2,
+            2,
+            "deployment.kubernetes.io/revision"
+          ]
+        },
+        "S8": {
+          "read": null,
+          "issue": null
+        },
+        "M3": {
+          "read": null,
+          "issue": [
+            2,
+            2,
+            "deployment.kubernetes.io/revision"
+          ]
+        },
+        "Q7": {
+          "read": {
+            "kind": "replicasets",
+            "field_selector": "metadata.name=payment-79d46486c6",
+            "jq_expr": ".items[] | {name:.metadata.name,id:.metadata.uid,rev:.metadata.annotations[\"deployment.kubernetes.io/revision\"]}"
+          },
+          "issue": [
+            1,
+            2,
+            "deployment.kubernetes.io/revision"
+          ]
+        }
+      },
+      "answers": {
+        "L4": {
+          "revision": "4",
+          "pod": 4,
+          "rs": 2
+        },
+        "W2": {
+          "revision": "5",
+          "pod": 1,
+          "rs": 4
+        },
+        "S8": {
+          "revision": "33",
+          "pod": 2,
+          "rs": 1
+        },
+        "M3": {
+          "revision": "37",
+          "pod": 3,
+          "rs": 1
+        },
+        "Q7": {
+          "revision": null,
+          "pod": 2,
+          "rs": 4
+        }
+      }
+    }
+  },
+  "B": {
+    "verified": {
+      "steps": {
+        "F3": {
+          "read": {
+            "kind": "replicasets",
+            "field_selector": "metadata.name=gateway-6cfdd77bbc",
+            "jq_expr": ".items[] | {name:.metadata.name,id:.metadata.uid,rev:.metadata.annotations[\"deployment.kubernetes.io/revision\"]}"
+          },
+          "issue": [
+            3,
+            2,
+            "deployment.kubernetes.io/revision"
+          ]
+        },
+        "B7": {
+          "read": null,
+          "issue": [
+            1,
+            2,
+            "deployment.kubernetes.io/revision"
+          ]
+        },
+        "T6": {
+          "read": {
+            "kind": "replicasets",
+            "field_selector": "metadata.name=orders-79d46486c6",
+            "jq_expr": ".items[] | {name:.metadata.name,id:.metadata.uid,rev:.metadata.annotations[\"deployment.kubernetes.io/revision\"]}"
+          },
+          "issue": [
+            2,
+            3,
+            "deployment.kubernetes.io/revision"
+          ]
+        },
+        "H9": {
+          "read": {
+            "kind": "pods",
+            "field_selector": "metadata.name=mailer-6cfdd77bbc-kzmcd",
+            "jq_expr": ".items[] | {name:.metadata.name,id:.metadata.uid,refs:.metadata.ownerReferences}"
+          },
+          "issue": [
+            3,
+            3,
+            "deployment.kubernetes.io/revision"
+          ]
+        },
+        "P2": {
+          "read": null,
+          "issue": null
+        }
+      },
+      "answers": {
+        "F3": {
+          "revision": null,
+          "pod": 1,
+          "rs": 4
+        },
+        "B7": {
+          "revision": "13",
+          "pod": 2,
+          "rs": 3
+        },
+        "T6": {
+          "revision": "35",
+          "pod": 3,
+          "rs": 4
+        },
+        "H9": {
+          "revision": "36",
+          "pod": 4,
+          "rs": 1
+        },
+        "P2": {
+          "revision": "4",
+          "pod": 1,
+          "rs": 3
+        }
+      }
+    },
+    "plain": {
+      "steps": {
+        "F3": {
+          "read": {
+            "kind": "replicasets",
+            "field_selector": "metadata.name=gateway-6cfdd77bbc",
+            "jq_expr": ".items[] | {name:.metadata.name,id:.metadata.uid,rev:.metadata.annotations[\"deployment.kubernetes.io/revision\"]}"
+          },
+          "issue": [
+            3,
+            2,
+            "deployment.kubernetes.io/revision"
+          ]
+        },
+        "B7": {
+          "read": null,
+          "issue": [
+            1,
+            2,
+            "deployment.kubernetes.io/revision"
+          ]
+        },
+        "T6": {
+          "read": {
+            "kind": "replicasets",
+            "field_selector": "metadata.name=orders-79d46486c6",
+            "jq_expr": ".items[] | {name:.metadata.name,id:.metadata.uid,rev:.metadata.annotations[\"deployment.kubernetes.io/revision\"]}"
+          },
+          "issue": [
+            2,
+            3,
+            "deployment.kubernetes.io/revision"
+          ]
+        },
+        "H9": {
+          "read": {
+            "kind": "pods",
+            "field_selector": "metadata.name=mailer-6cfdd77bbc-kzmcd",
+            "jq_expr": ".items[] | {name:.metadata.name,id:.metadata.uid,refs:.metadata.ownerReferences}"
+          },
+          "issue": [
+            3,
+            3,
+            "deployment.kubernetes.io/revision"
+          ]
+        },
+        "P2": {
+          "read": null,
+          "issue": null
+        }
+      },
+      "answers": {
+        "F3": {
+          "revision": null,
+          "pod": 1,
+          "rs": 4
+        },
+        "B7": {
+          "revision": "13",
+          "pod": 2,
+          "rs": 3
+        },
+        "T6": {
+          "revision": "35",
+          "pod": 3,
+          "rs": 4
+        },
+        "H9": {
+          "revision": "36",
+          "pod": 4,
+          "rs": 1
+        },
+        "P2": {
+          "revision": "4",
+          "pod": 1,
+          "rs": 3
+        }
+      }
+    }
+  }
+}

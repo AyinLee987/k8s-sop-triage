@@ -157,3 +157,13 @@ def test_strict_paired_gate_and_denominators():
     ok.update(issue=None, read={"kind": "pods", "jq_expr": ".items[] | {n:.metadata.name}"})
     assert not rr.score(records)["proceed"]
     assert rr.score(records)["only_in"]["redundant"]["verified"] == ["S8"]
+
+
+def test_first_responses_reproduce_the_paired_null_result():
+    saved = rr.Path(__file__).with_name("fixtures") / "revision_reader_answers.json"
+    observations = json.loads(saved.read_text(encoding="utf8"))
+    result = rr.score(observations)
+    assert not result["proceed"] and result["gain"] == 0
+    assert result["counts"] == rr.score(_records())["counts"]
+    assert all(group["plain"] == group["verified"] for group in observations.values())
+    assert not any(delta[arm] for delta in result["only_in"].values() for arm in ("plain", "verified"))
