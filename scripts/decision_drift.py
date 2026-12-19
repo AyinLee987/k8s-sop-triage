@@ -58,6 +58,7 @@ def _check_steps(messages, report):
     """Independently truncate the timeline and retain ties including source coordinates."""
     seen, gaps, syntax, status_pages = [], [], [], []
     port_checks, time_checks, column_checks, selector_checks = [], [], [], []
+    metadata_checks = []
     for i, msg in enumerate(messages):
         if msg["role"] == "assistant":
             step = decision_drift.pending(messages[: i + 1], compacted=False)
@@ -73,6 +74,13 @@ def _check_steps(messages, report):
             for page in step.get("status_pages", []):
                 _require(holmes_io._same_json(page["visible_from"], step["turn"]))
                 status_pages.append(page)
+            for check in step.get("metadata_checks", ()):
+                _require(
+                    holmes_io._same_json(check["turn"], step["turn"])
+                    and "visible_from" not in check
+                    and "page" not in check
+                )
+                metadata_checks.append(check)
             for check in step.get("selector_checks", ()):
                 _require(holmes_io._same_json(check.get("visible_from", check["turn"]), step["turn"]))
                 selector_checks.append(check)
@@ -107,7 +115,8 @@ def _check_steps(messages, report):
         _require("first_with_time" not in report)
     _require(holmes_io._same_json(column_checks, report.get("column_checks", [])))
     _require(holmes_io._same_json(selector_checks, report.get("selector_checks", [])))
-    if column_checks or selector_checks:
+    _require(holmes_io._same_json(metadata_checks, report.get("metadata_checks", [])))
+    if column_checks or selector_checks or metadata_checks:
         by_call = {}
         for check in column_checks + selector_checks:
             if check["stage"] != "draft":
@@ -118,6 +127,13 @@ def _check_steps(messages, report):
                 by_call[key]["selector"] = check["selector"]
             else:
                 by_call[key] = {k: v for k, v in check.items() if k != "stage"}
+        for check in metadata_checks:
+            key = check["turn"], check["issued"]
+            _require("metadata" not in by_call.get(key, {}))
+            if key in by_call:
+                by_call[key]["metadata"] = check["metadata"]
+            else:
+                by_call[key] = check.copy()
         added = list(by_call.values())
         _require(added)
         order = sorted(
@@ -206,7 +222,7 @@ def _column_summary(runs):
 
 def _action_summary(runs):
     selected = [r for r in runs if r.get("selector_checks")]
-    if not selected:
+    if not selected and not any(r.get("metadata_checks") for r in runs):
         return {}
     counts = Counter()
     for row in selected:
@@ -228,6 +244,31 @@ def _action_summary(runs):
                 k: counts[k]
                 for k in ("selector_drafts", "matching_diagnostics", "additional_runs", "earlier_runs")
             },
+        }
+    }
+
+
+def _metadata_summary(runs):
+    counts = Counter()
+    for row in runs:
+        checks = row.get("metadata_checks", ())
+        if not checks:
+            continue
+        counts["drafts"] += len(checks)
+        counts.update(p["map"] for check in checks for p in check["metadata"])
+        previous = decision_drift.actions({**row, "metadata_checks": []})
+        if not previous:
+            counts["additional_runs"] += 1
+        elif checks[0]["turn"] < previous[0]["turn"]:
+            counts["earlier_runs"] += 1
+        elif checks[0]["turn"] == previous[0]["turn"]:
+            counts["tied_runs"] += 1
+    if not counts:
+        return {}
+    return {
+        "metadata_scope": {
+            k: counts[k]
+            for k in ("drafts", "annotations", "labels", "additional_runs", "earlier_runs", "tied_runs")
         }
     }
 
@@ -351,6 +392,7 @@ def collect(args):
         **_time_summary(runs),
         **_column_summary(runs),
         **_action_summary(runs),
+        **_metadata_summary(runs),
         **_finding_summary(runs),
         **({"window_comparison": _window_summary(runs)} if getattr(args, "compare_windows", False) else {}),
         **({"through_turn": through} if through is not None else {}),
@@ -414,6 +456,14 @@ def _describe(e, arrivals, source=None):
         step += f"提交 {e['field']}"
     else:
         step += f" 发出 #{e['issued']}"
+    if "metadata" in e:
+        names = {"annotations": "注解", "labels": "标签"}
+        columns = "、".join(f"第 {p['column']} 列的{names[p['map']]}键" for p in e["metadata"])
+        detail = f"{columns}被拆成多层路径。即使首段键存在，值也是字符串，无法继续取字段。"
+        detail += "请按完整键名读取，核对原筛选范围。"
+        if e["kind"] == "metadata_path":
+            return step + "。" + detail
+        return _describe({k: v for k, v in e.items() if k != "metadata"}, arrivals, source) + detail
     if "selector" in e:
         field = '"null"' if e["selector"] == "literal_null" else "metadata.name"
         note = f"field_selector 单独写了 {field}，缺少比较运算符。请核对字段和值，保留其他筛选。"
@@ -609,13 +659,24 @@ def _overview(result):
             f"{columns['drafts']} 次表格请求共 {columns['columns']} 列无法解析。"
             f"已看到 {columns['matching_diagnostics']} 次匹配的报错。"
         )
-    if latest:
+    metadata = result.get("metadata_scope")
+    if metadata:
+        yield (
+            f"{metadata['drafts']} 次表格查询按多层路径读取字符串，涉及 {metadata['annotations']} 个注解列、"
+            f"{metadata['labels']} 个标签列。即使没有报错，也无法按该路径读到完整键的值。"
+        )
+    if latest and latest["selector_drafts"]:
         yield (
             f"{latest['selector_drafts']} 次字段选择器缺少运算符，"
             f"已看到 {latest['matching_diagnostics']} 次匹配的报错。"
         )
     if n["runs"] > 1:
-        for name, summary in (("日志时间", times), ("表格列", columns), ("字段选择器", latest)):
+        for name, summary in (
+            ("日志时间", times),
+            ("表格列", columns),
+            ("字段选择器", latest),
+            ("元数据路径", metadata),
+        ):
             if summary and (summary["additional_runs"] or summary["earlier_runs"]):
                 added, earlier = summary["additional_runs"], summary["earlier_runs"]
                 parts = []

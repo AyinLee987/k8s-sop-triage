@@ -15,6 +15,7 @@ from triage import (
     decision_filters,
     decision_log_scope,
     decision_log_time,
+    decision_metadata,
     decision_review,
     decision_scope,
     decision_selectors,
@@ -141,7 +142,11 @@ def column_actions(record):
 def actions(record):
     """Use on either a single step or an investigation. Preserve all ties."""
     tables = decision_selectors.combine(column_actions(record), record.get("selector_checks", ()))
-    found = issues_with_time(record) + tables
+    by_key = {(item["turn"], item["issued"]): item for item in tables}
+    for row in record.get("metadata_checks", ()):
+        key = row["turn"], row["issued"]
+        by_key[key] = {**by_key[key], "metadata": row["metadata"]} if key in by_key else row
+    found = [*issues_with_time(record), *by_key.values()]
     return sorted(found, key=lambda e: (e["turn"], e["issued"] or 0))
 
 
@@ -155,6 +160,7 @@ def locally_checkable(action):
         "invalid_arguments",
         "invalid_field_selector",
         "invalid_column_path",
+        "metadata_path",
         "literal_log_time",
         "empty_by_construction",
         "repeated_address_access",
@@ -214,6 +220,8 @@ def _classify(prefix, note, *, compare_windows=False):
         }
     if columns := list(decision_columns.checks(prefix[:-1], turn, drafts)):
         step["column_checks"] = columns
+    if metadata := list(decision_metadata.checks(turn, drafts)):
+        step["metadata_checks"] = metadata
     if selectors := list(decision_selectors.checks(prefix[:-1], turn, drafts)):
         step["selector_checks"] = selectors
     if times := list(decision_log_time.checks(prefix[:-1], turn, drafts)):
@@ -294,7 +302,7 @@ def locate(messages, *, compacted):
         _prefix(messages, compacted)
         events, errors, gaps, syntax = [], [], [], []
         port_checks, time_checks, column_checks = [], [], []
-        first_action, selector_checks = [], []
+        first_action, selector_checks, metadata_checks = [], [], []
         first_issue, first_with_time = [], []
         turns = {}
         preview = None
@@ -308,6 +316,7 @@ def locate(messages, *, compacted):
             step = _classify(messages[: index + 1], note)
             column_checks.extend(step.get("column_checks", ()))
             selector_checks.extend(step.get("selector_checks", ()))
+            metadata_checks.extend(step.get("metadata_checks", ()))
             if not first_action:
                 first_action = actions(step)
             port_checks.extend(step.get("port_checks", ()))
@@ -363,7 +372,8 @@ def locate(messages, *, compacted):
             **({"port_checks": port_checks} if port_checks else {}),
             **({"column_checks": column_checks} if column_checks else {}),
             **({"selector_checks": selector_checks} if selector_checks else {}),
-            **({"first_action": first_action} if column_checks or selector_checks else {}),
+            **({"metadata_checks": metadata_checks} if metadata_checks else {}),
+            **({"first_action": first_action} if column_checks or selector_checks or metadata_checks else {}),
             **({"time_checks": time_checks, "first_with_time": first_with_time} if time_checks else {}),
             "turns": turn,
             "calls": len(turns),

@@ -157,6 +157,7 @@ def audit(history, archive):
         "time_drafts": [{"issued": n, "turn": order[n - 1][1]} for n in times],
         **({"column_drafts": columns} if columns else {}),
         **({"selector_drafts": selectors} if selectors else {}),
+        **({"metadata_drafts": original["metadata_checks"]} if original.get("metadata_checks") else {}),
         **_review_split(original),
     }
 
@@ -178,8 +179,11 @@ def summarize(records):
         # Count all investigations in the extended series, even without a column draft.
         extended = expanded | {d["turn"] for d in drafts}
         selectors = row.get("selector_drafts", ())
-        table = [*drafts, *selectors]
-        actions = extended | {d["turn"] for d in selectors}
+        metadata = row.get("metadata_drafts", ())
+        if metadata:
+            action_counts["metadata_drafts"] += len(metadata)
+        table = [*drafts, *selectors, *metadata]
+        actions = extended | {d["turn"] for d in table}
         if "review_turns" in row:
             local = set(row["local_turns"])
             require(local | set(row["review_turns"]) == actions)
@@ -237,7 +241,7 @@ def summarize(records):
         ),
         **(
             {"action_scope": {**action_counts, "action_overlap": action_overlap}}
-            if action_counts["selector_drafts"]
+            if action_counts["selector_drafts"] or action_counts["metadata_drafts"]
             else {}
         ),
         **(

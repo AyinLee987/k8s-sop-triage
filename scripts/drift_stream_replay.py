@@ -123,7 +123,11 @@ def check(steps, expected):
         require(type(page.get("visible_from")) is int and 1 <= page["visible_from"] <= len(steps))
     require(bool(expected.get("time_checks")) == bool(expected.get("first_with_time")))
     require(
-        bool(expected.get("column_checks") or expected.get("selector_checks"))
+        bool(
+            expected.get("column_checks")
+            or expected.get("selector_checks")
+            or expected.get("metadata_checks")
+        )
         == bool(expected.get("first_action"))
     )
     for p in (
@@ -138,6 +142,11 @@ def check(steps, expected):
         else:
             require(p["stage"] == "draft" and "visible_from" not in p)
     updates = Counter()
+    if checks := expected.get("metadata_checks"):
+        updates["metadata_runs"] += 1
+        for entry in checks:
+            require(type(entry.get("turn")) is int and 1 <= entry["turn"] <= len(steps))
+            require("visible_from" not in entry and "page" not in entry and entry["kind"] == "metadata_path")
     if expected.get("column_checks"):
         updates["column_runs"] += 1
         prior = expected.get("first_with_time", expected["first_issue"])
@@ -152,7 +161,9 @@ def check(steps, expected):
         )
         if not prior:
             updates["selector_only"] += 1
-        elif expected["first_action"][0]["turn"] < min(e["turn"] for e in prior):
+        elif min(s["turn"] for s in expected["selector_checks"] if s["stage"] == "draft") < min(
+            e["turn"] for e in prior
+        ):
             updates["selector_earlier"] += 1
     if expected.get("time_checks"):
         updates["time_runs"] += 1
@@ -176,6 +187,11 @@ def check(steps, expected):
         require(holmes_io._same_json(current.get("selector_checks", []), selectors))
         for entry in selectors:
             updates["selector_" + entry["stage"]] += 1
+        metadata = [p for p in expected.get("metadata_checks", ()) if p["turn"] == turn]
+        require(holmes_io._same_json(current.get("metadata_checks", []), metadata))
+        for entry in metadata:
+            updates["metadata_drafts"] += 1
+            updates["metadata_columns"] += len(entry["metadata"])
         columns = [p for p in expected.get("column_checks", ()) if p.get("visible_from", p["turn"]) == turn]
         require(holmes_io._same_json(current.get("column_checks", []), columns))
         if "first_action" in expected or "seen_action" in current:

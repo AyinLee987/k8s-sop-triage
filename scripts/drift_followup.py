@@ -320,6 +320,7 @@ _LABELS = {
     "invalid_arguments": "JSON 参数",
     "literal_log_time": "时间参数",
     "invalid_column_path": "表格列",
+    "metadata_path": "标签或注解取值路径",
     "invalid_field_selector": "字段选择器",
     "repeated_address_access": "重复读取地址字段",
     "empty_by_construction": "筛选互斥",
@@ -370,6 +371,7 @@ def render(report):
         (
             "编号按发出顺序。轮次写在括号内，后查按发出轮，非空页按第一次能看到它的轮次。"
             "同范围指同工具、同命名空间内的同名 Pod 或同种资源。先前和并行的查询不算后查。"
+            "表格转用 jq 不在同工具统计中，非空表也不保证取到目标字段。"
         ),
         "",
         "| 调查 | 原动作 | 问题 | 首次后查 | 首次非空 | 核对结果 |",
