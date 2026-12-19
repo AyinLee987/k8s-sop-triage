@@ -63,6 +63,8 @@ kubelet、kube-state-metrics、node-exporter、Prometheus、Alertmanager、Grafa
 
 延迟计算只使用路径、状态和耗时有效的完成行，慢请求比例的分子与分母使用相同过滤条件。损坏的日志不会直接使整窗查询失败。状态有效的 5xx 即使耗时损坏也仍计入错误数。缺数据、下单只返回 422 等情况都可能没有告警，[恢复验收](OBSERVATION.md) 还要核对请求 ID、样本量、成功下单和其他失败等证据。
 
+[逐副本核对慢行数、总量和比例](LOGQL_CHECKS.md#按副本查看慢请求)。用 `python -m monitoring.logql.pod_slow --query ratio` 打印临时诊断查询，另查 `total` 与 `unassigned_total` 核实分母和未分配流。保留全站告警。
+
 触发排障只用这三条用户侧告警。默认规则里的 CPUThrottlingHigh、KubePodNotReady 等只当背景。排障时前端观测只回看 150 秒，比两条五分钟规则的窗口短。收到告警时短窗口正常，也无法据此判断此前五分钟内没有异常。接收端的调用上限、重启和恢复见[接收器可靠性](RECEIVER_RELIABILITY.md)。
 
 ## 4. FL04 验证（不调模型）

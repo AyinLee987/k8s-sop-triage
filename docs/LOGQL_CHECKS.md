@@ -56,3 +56,38 @@ Windows AMD64 和 Linux AMD64 各通过 **50 个合成窗口、400 个表达式�
 - 空窗、只剩无效数据、三次下单 422 都可能没有业务告警。按照 [恢复标准](OBSERVATION.md)，还要核对样本至少 30 条、慢请求占比不超过 2%、至少一次成功下单、有效 5xx 和其他未核销的下单失败清零、下单中位数不超过 200 ms 等条件，保留请求级匹配和数据质量检查。告警安静不能替代这些证据。
 
 旧版文件只保存表达式，不含告警定义。正式规则的名称、阈值、等待时间和路由标签均保留，未增加告警。本次没有向集群部署，实际运行的版本取决于各集群最后应用的配置。
+
+## 按副本查看慢请求
+
+值班时先看有效行数，再看慢行数和比例。在仓库根目录执行以下命令打印 LogQL，使用与告警相同的评估时刻在 Grafana Explore 做即时查询。脚本只读本地 ConfigMap，不访问 Loki。省略 `--query` 打印该范围的所有表达式。
+
+~~~powershell
+python -m monitoring.logql.pod_slow --query total
+python -m monitoring.logql.pod_slow --query slow
+python -m monitoring.logql.pod_slow --query ratio
+python -m monitoring.logql.pod_slow --query unassigned_total
+~~~
+
+| 范围 | 输入 | 用途 |
+|---|---|---|
+| `--scope alert`，默认 | 原慢请求规则最近 2 分钟的有效前端完成行 | 查哪些 Pod 的日志里慢请求比例高，以及各自有多少样本 |
+| `--scope cart` | 最近 12 分钟的 POST /cart | 比较加购工单。另有 `three` 和 `three_slow`，分别统计 100 至 999 和 180 至 999 的三位整数毫秒行 |
+
+- `total` 和 `slow` 分别算有效行、耗时至少 180 毫秒的行。成功返回时，`ratio` 仅对有有效分母的 Pod 补零，值 0.05 表示 5%。若查询失败、出现警告或没有有效分母，不能当作健康。总比例用分子之和除以分母之和。不要平均各 Pod 的比例。
+- 没有来源标签的流单列，用 `unassigned_total` 和 `unassigned_slow`，加购另支持 `unassigned_three` 和 `unassigned_three_slow`。重算全体数量时也要包含这一组。所有查询须核实同一时点与来源，独立请求间可能有日志补入。只数日志行，无请求号去重。
+- [本项目的 Alloy](../monitoring/alloy-values.yaml)已采集 Pod 名。先在流选择器中判断标签是否存在，再解析 JSON。按[同名字段处理规则](https://grafana.com/docs/loki/latest/query/log_queries/)和[聚合语义](https://grafana.com/docs/loki/latest/query/metric_queries/)，保留分组需要的标签。Pod 名也可能有[高基数](https://grafana.com/docs/loki/latest/get-started/labels/cardinality/)，仅用于范围受限的诊断。没有加索引，没有按 UID 区分同名重建，不能据此直接确认根因。
+- [打印工具](../monitoring/logql/pod_slow.py)从当前慢请求表达式派生，对不同分子分母、阈值或窗口结构不匹配会拒绝生成。没有改告警、评估间隔或持续条件。若要核对恢复仍须按原验收规则取证。
+
+### 本机复现
+
+用同一份核验过的 Loki 3.6.20，执行 `python -m monitoring.logql.pod_slow_repro --loki <本机可执行文件>`。[9 组合成窗口](../monitoring/logql/pod_slow_repro.py)分别核对原始写入、分子、分母、比例与原告警即时结果。每组相隔 15 分钟。
+
+| 两个 Pod 的慢行数 / 有效行数 | 全体 | 哪些 Pod 超过 5% |
+|---|---:|---|
+| 3/40 和 1/40 | 4/80 | 第一个 |
+| 2/40 和 2/40 | 4/80 | 都没有 |
+| 1/40 和 3/40 | 4/80 | 第二个 |
+| 1/1 和 0/19 | 1/20 | 第一个 |
+| 1/1 和 0/18 | 1/19 | 第一个 |
+
+最后两行只差一条快请求。全体即时条件从不满足变成满足。两者第一个副本都只有一条记录。另核实仅有健康检查、探测和无效日志时没有有效分母，正文里的 `pod` 不覆盖来源，缺标签流不借用正文归属，501 个不同请求号未造成请求级分组。混合时长、GET 和下单对照中，前端共 11 行、6 行慢，加购 9 行、4 行慢，其中只有 2 行同时是三位整数毫秒。

@@ -94,14 +94,21 @@ class Local:
             raise RuntimeError(f"synthetic push failed ({status}) {data[:200]!r}")
 
     def query(self, expression, stamp):
+        return [float(value["value"][1]) for value in self.vector(expression, stamp)]
+
+    def vector(self, expression, stamp):
+        """Return samples with their labels for multi-stream controls."""
         params = urlencode({"query": expression, "time": str(stamp)})
         status, body = self.http("/loki/api/v1/query?" + params)
         if status != 200:
             raise QueryError(f"{status} {body[:500].decode(errors='replace')}")
-        data = json.loads(body)["data"]
+        reply = json.loads(body)
+        if reply.get("status") != "success" or reply.get("warnings"):
+            raise QueryError("incomplete instant metric response")
+        data = reply["data"]
         if data["resultType"] != "vector":
             raise ValueError("expected an instant metric vector")
-        return [float(value["value"][1]) for value in data["result"]]
+        return data["result"]
 
 
 @contextmanager
