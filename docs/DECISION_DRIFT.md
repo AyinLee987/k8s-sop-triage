@@ -3650,3 +3650,11 @@ print(decision_log_citations.review(h, draft))
 - 24 份固定学习调查中，3 份共 4 个决策点、5 页有待补查提示，按每个决策内去重共 19 个目标。已核验页面里，提示后才发出的查询均未再次显示这些目标的完成行。因此没有可用于比较这两种恢复标准的历史成功样本。
 
 [固定 Holmes 版本](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L87-L131)会合并两次读取。仅凭请求号和相同事件名无法区分采集重放与重复写入。[OpenTelemetry 的日志记录标识](https://opentelemetry.io/docs/specs/semconv/registry/attributes/log/)和请求号用途不同。这里不删日志，也不认定重复行代表两笔事故。
+
+## 第 960 阶段 · 补查的时间比首查还早
+
+**同一个补查回包，原先有三个入口会把时间矛盾当成已经找回。** 把首查执行时间固定在 14:03，观察窗口到 14:02 截止。只改补查执行时间。14:01:30 时窗口还没结束，14:02:59 时前一条更晚的回包已经可见。单笔、合查、分批过去都能配对，现在这 6 个组合均返回无法核实，与多查询计划一致。14:03、14:04 仍然可用。合成输入，不能据此推算历史误判率。
+
+[共用的时钟检查](../triage/cart_lookup_clock.py)只比较同 Pod、同命名空间、起止时刻相同的固定窗口。按[已经可见的先后关系](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/12/Time-Clocks-and-the-Ordering-of-Events-in-a-Distributed-System.pdf)判断。较早完成记录里的同一目标也要查。没有选中的请求不能否决单笔结果，合查明确选中它则必须纳入。相对和未指定窗口仍可核对可见行，不扩展为同窗证明。
+
+[串行与并发对照](../tests/test_cart_link_evidence.py)中，分批先查 A 后查 B，前一批 14:04 已经可见，第二批 14:03:30 则不通过。并发发出时没有这项限制。不能只凭时间倒退就认定 Agent 走错了哪一步。446 项定向测试通过，覆盖 168 个文件的回归共 5362 项通过。[固定工具 1120 次补查和 3 个对照](#第-957-阶段--三笔失败合查六行能配齐吗)结果不变。

@@ -9,14 +9,13 @@ from triage import (
     cart_batches,
     cart_focus,
     cart_gap_coach,
-    cart_hint_recovery,
+    cart_lookup_clock,
     cart_request_review,
     holmes_io,
     query_review,
     tool_coach,
-    visible_failures,
 )
-from triage.log_time import timestamp_ns
+from triage.cart_lookup_clock import source_clocks as _source_clocks
 
 
 @dataclass(frozen=True)
@@ -121,66 +120,6 @@ def preview(messages, *, budget):
         return None
 
 
-def _clock_scope(args):
-    # Spelling differences such as .000Z and Z do not change an instant.
-    return (
-        args["namespace"],
-        args["pod_name"],
-        timestamp_ns(args["start_time"]),
-        timestamp_ns(args["end_time"]),
-    )
-
-
-def _source_clocks(messages, drafts):
-    """Index only verified completions of selected targets in their own windows."""
-    if not drafts:
-        return {}
-    arrivals = tool_coach._arrivals(messages, latest_only=False)
-    pages, _, _ = cart_request_review._read_pages(arrivals, fill_log_default=True)
-    by_line = {
-        (pos["issued"], markers[visible_failures._DONE]): key
-        for pos, page, _ in pages
-        for key, markers in page.items()
-        if visible_failures._DONE in markers
-    }
-    selected = {
-        (by_line[draft.issued, line], _clock_scope(draft.params))
-        for draft in drafts
-        for line in draft.completion_lines
-    }
-    keys = {k for k, _ in selected}
-    candidates = {}
-    for (issued, _), key in by_line.items():
-        if key in keys:
-            candidates.setdefault(issued, set()).add(key)
-    clocks = {}
-    for pos, req, reply in arrivals:
-        if not (matches := candidates.get(pos["issued"])):
-            continue
-        previous = cart_request_review._page(req, reply, fill_log_default=True)
-        scope = _clock_scope(previous[0])
-        if any((key, scope) in selected for key in matches) and not _clock_guard(previous, pos, clocks):
-            return None
-    return clocks
-
-
-def _clock_guard(page, pos, clocks):
-    # For a bounded query the planner must see the same completed
-    # window, and serial lookups cannot predate already visible replies.
-    args, body = page[:2]
-    if args.get("start_time") is None and args.get("end_time") is None:
-        return True
-    stamp = cart_hint_recovery._clock(args, body)
-    if stamp is None:
-        return False
-    scope = _clock_scope(args)
-    timeline = clocks.setdefault(scope, [])
-    if any(previous > stamp and visible <= pos["turn"] for visible, previous in timeline):
-        return False
-    timeline.append((pos["visible_from"], stamp))
-    return True
-
-
 def _completed(messages, extra, limit):
     """Join a completed prefix by call ID. Arrival order need not match issue order."""
     calls, replies = [], set()
@@ -208,7 +147,11 @@ def _pages(messages, extra, plan):
     results = []
     for (pos, req, reply), draft in zip(pages, plan.queries):
         page = cart_request_review._page(req, reply)
-        if not page or not holmes_io._same_json(draft.params, page[0]) or not _clock_guard(page, pos, clocks):
+        if (
+            not page
+            or not holmes_io._same_json(draft.params, page[0])
+            or not cart_lookup_clock.guard(page, pos, clocks)
+        ):
             return None
         if draft.issued not in targets:
             targets[draft.issued] = cart_focus._targets(messages, draft.issued)[1]

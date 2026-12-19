@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from triage import cart_focus as focus
-from triage import cart_request_review, holmes_io
+from triage import cart_lookup_clock, cart_request_review, holmes_io
 
 
 @dataclass(frozen=True)
@@ -77,13 +77,14 @@ def _link(messages, issued, extra, budget, *, require_unique):
     bundle, originals = plan
     if len(extra) > 2 * len(bundle.batches):
         return None
+    clocks = cart_lookup_clock.source_clocks(messages, bundle.batches[: len(extra) // 2])
     prefix = list(messages)
     pages = []
     view = None
     for i in range(0, len(extra), 2):
         action = extra[i : i + 2]
         draft = bundle.batches[i // 2]
-        result = focus._followup(prefix, action, require_unique=require_unique)
+        result = focus._followup(prefix, action, clocks=clocks, require_unique=require_unique)
         if not result:
             return None
         later, params, lines, view, conflicts = result

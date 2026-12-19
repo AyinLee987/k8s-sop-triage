@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from triage import (
     cart_gap_coach,
+    cart_lookup_clock,
     cart_request_review,
     holmes_io,
     tool_coach,
@@ -165,9 +166,10 @@ def _page_conflicts(text, pod):
     return conflicts
 
 
-def _followup(messages, extra, *, require_unique):
+def _followup(messages, extra, *, clocks, require_unique):
     if (
-        not isinstance(extra, (tuple, list))
+        clocks is None
+        or not isinstance(extra, (tuple, list))
         or len(extra) != 2
         or extra[0]["role"] != "assistant"
         or len(extra[0]["tool_calls"]) != 1
@@ -181,6 +183,9 @@ def _followup(messages, extra, *, require_unique):
     if not source:
         return None
     params, _, text, _ = source
+    # For moving or unbounded lookups these APIs only check the visible pair.
+    if cart_lookup_clock.fixed(params) and not cart_lookup_clock.guard(source, pos, clocks):
+        return None
     prefix = params["pod_name"] + "/server: "
     lines = [line.removeprefix(prefix) for line in text.splitlines()]
     conflicts = _page_conflicts(text, params["pod_name"]) if require_unique else set()
@@ -224,7 +229,9 @@ def _link(messages, issued, line, extra, *, require_unique):
     if not selected:
         return None
     old, raw, pattern = selected
-    result = _followup(messages, extra, require_unique=require_unique)
+    target = GroupPreview(issued, (line,), old)
+    clocks = cart_lookup_clock.source_clocks(messages, (target,))
+    result = _followup(messages, extra, clocks=clocks, require_unique=require_unique)
     if not result:
         return None
     later, params, lines, view, conflicts = result
@@ -251,7 +258,8 @@ def link_group(messages, issued, extra, *, limit=None, events_only=False, requir
         plan = group_preview(messages, issued, limit=limit, events_only=events_only)
         if not plan:
             return None
-        result = _followup(messages, extra, require_unique=require_unique)
+        clocks = cart_lookup_clock.source_clocks(messages, (plan,))
+        result = _followup(messages, extra, clocks=clocks, require_unique=require_unique)
         if not result:
             return None
         later, params, lines, view, conflicts = result

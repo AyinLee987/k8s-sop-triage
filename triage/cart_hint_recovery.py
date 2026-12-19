@@ -20,12 +20,11 @@ from triage import (
     cart_retry_evidence,
     cart_rpc_review,
     holmes_io,
-    log_pages,
-    log_preview,
     query_arguments,
     tool_coach,
 )
 from triage import visible_failures as vf
+from triage.cart_lookup_clock import closed_clock as _clock
 from triage.log_time import timestamp_ns
 
 
@@ -40,17 +39,6 @@ class _Hit:
     @property
     def completion(self):
         return self.rows[self.ref["completion_line"] - 1]
-
-
-def _clock(params, body):
-    """Require fixed, closed bounds and the formatter's verified UTC clock."""
-    _, footer = log_preview.split_output(body.replace("\r\n", "\n").lstrip("\n"))
-    if any(
-        timestamp_ns(params.get(k)) is None for k in ("start_time", "end_time")
-    ) or not log_pages._time_bounds(params, footer, require_closed=True):
-        return None
-    line = next((s for s in footer.splitlines() if s.startswith("- Query executed at: ")), None)
-    return timestamp_ns(line.split()[-2]) if line else None
 
 
 def _pages(data, sources):

@@ -7,8 +7,10 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 import pytest
+from cart_clock_replay import OTHER, REGRESS, history
 from test_cart_decision_link import _rows, _step
 from test_cart_gap_coach import STATUS
+from test_cart_recovery_assist import _rows as assist_rows
 
 from triage import cart_batches, cart_decision, cart_focus
 
@@ -100,3 +102,99 @@ def test_the_new_option_never_converts_other_types_to_a_boolean(kind, invalid):
     h = _first()
     extra = _step(_plan(kind, h), 1, _rows(0), clock=_DATE + "04:00Z")
     assert _read(kind, h, extra, require_unique=invalid) is None
+
+
+@pytest.mark.parametrize("kind", _METHODS)
+@pytest.mark.parametrize(
+    "before,after,ok",
+    [
+        ("01:30", "04:00", False),
+        ("03:00", "01:30", False),
+        ("03:00", "02:59", False),
+        ("03:00", "03:00", True),
+        ("03:00", "04:00", True),
+    ],
+)
+def test_fixed_windows_require_closed_and_consistent_source_and_reply(kind, before, after, ok):
+    h = _first(before)
+    extra = _step(_plan(kind, h), 1, _rows(0), clock=_DATE + after + "Z")
+    base = _read(kind, h, extra)
+    assert _found(kind, base) == ok
+    if not ok:
+        assert base is None
+    if kind != "decision":
+        assert base == _read(kind, h, extra, require_unique=True)
+
+
+def test_single_control_uses_the_same_clock_check():
+    h = _first()
+    draft = SimpleNamespace(params={"filter": "request error|request complete", "limit": 6})
+    for stamp in ("02:59", "03:00"):
+        extra = _step(draft, 1, _rows(0)[1:], clock=_DATE + stamp + "Z")
+        result = _read("single", h, extra)
+        if stamp == "02:59":
+            assert result is None
+        else:
+            assert not result["uses_id_filter"]
+
+
+@pytest.mark.parametrize("kind", ["single", "group", "batches"])
+@pytest.mark.parametrize("case", REGRESS + OTHER)
+@pytest.mark.parametrize("omit", [False, True])
+def test_same_window_peers_only_bind_for_the_selected_targets(kind, case, omit):
+    h = history(case, omit)
+    issued = 3 if case == "serial" else 2
+    # The group covers all three IDs. The first batch and the single
+    # lookup cover only ID 0, absent from the "unselected" peer.
+    options = {"limit": 6} if kind == "group" else {}
+    if kind == "group":
+        draft = cart_focus.group_preview(h, issued, events_only=True, **options)
+    else:
+        draft = _plan(kind, h, issued)
+    extra = _step(draft, 10, assist_rows(0), clock=_DATE + "04:00Z")
+    result = _read(kind, h, extra, issued=issued, **options)
+    rejected = case in REGRESS or (kind == "group" and case == "unselected")
+    assert (result is None) == rejected
+    assert _found(kind, result) == (not rejected)
+
+
+@pytest.mark.parametrize("second,ok", [("03:30", False), ("04:00", True), ("05:00", True)])
+def test_batches_share_the_clock_even_across_different_targets(second, ok):
+    h = _first(limit=3, targets=(0, 1, 2))
+    first, later, _ = cart_batches.preview(h, 1, budget=3).batches
+    a = _step(first, 1, _rows(0), clock=_DATE + "04:00Z")
+    b = _step(later, 2, _rows(1), clock=_DATE + second + "Z")
+    assert cart_batches.link(h, 1, a, budget=3)["pending"] == [2, 3]
+    result = cart_batches.link(h, 1, a + b, budget=3)
+    if ok:
+        assert [r["line"] for r in result["recovered"]] == [1, 2]
+        assert result["pending"] == [3]
+    else:
+        assert result is None
+
+
+def _moving(exchange):
+    assistant, reply = exchange
+    fn = assistant["tool_calls"][0]["function"]
+    original = fn["arguments"]
+    fn["arguments"] = json.dumps({**json.loads(fn["arguments"]), "start_time": "-60"})
+    assert original in reply["content"]
+    reply["content"] = reply["content"].replace(original, fn["arguments"], 1)
+    old = "- Log time range: None (fetching logs available via `kubectl logs`)"
+    assert old in reply["content"]
+    reply["content"] = reply["content"].replace(
+        old, "- Log time range: -60 (UTC) to now (UTC)\n  Started: 1 minute before end time"
+    )
+    return exchange
+
+
+@pytest.mark.parametrize("kind", _METHODS)
+@pytest.mark.parametrize("moving", [False, True])
+def test_legacy_lookup_only_matches_rows_without_a_fixed_window(kind, moving):
+    h = _first(None)
+    if moving:
+        h = _moving(h)
+    extra = _step(_plan(kind, h), 1, _rows(0))
+    if moving:
+        extra = _moving(extra)
+    assert _found(kind, _read(kind, h, extra)) == (not moving or kind != "decision")

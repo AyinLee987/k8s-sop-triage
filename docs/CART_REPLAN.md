@@ -410,6 +410,8 @@ python -B -m scripts.trajectory_review results/holmes_batch/v4-learn-S0 --out ca
 
 运行 `python -I -B tests/cart_clock_replay.py`。与 `70afaee` 对照，原先 8 次可计入证据的时间倒退现全部被拦截。6 次可在同步宿主复现，原来交给宿主 18 次请求。现在 4 次在发送前识别到时钟矛盾，另 2 次直到补查回包才暴露矛盾，合计仍收取 2 次日志请求，均未继续查服务。延迟交错的两次只测试离线关联。14 次正常对照仍能核对服务。合成实验不能判断时钟倒退究竟由时间漂移、数据重排还是其他原因造成。
 
+这里的时序检查也用于单笔、合查和串行分批回查。仅实际尝试的目标参与来源时钟比较。分批时，前一批的回包已经可见，即使第二批换了请求标识，同一 Pod、同一固定窗口的补查也不能倒退。单笔的替代查询也要检查。遇到矛盾返回 `None`，不把时间问题归结为 Agent 选错操作。单笔、合查及分批在无固定起止时只核对可见行，不能据此认定两次观察是同一时间片。见[四种补查入口对照](DECISION_DRIFT.md#第-960-阶段--补查的时间比首查还早)。
+
 ## 后续会话能否读到连续补查结果
 
 运行 `python -B -m scripts.cart_recovery_stream --source "$HOLMES" --logs-source "$LOGS" --jq "$JQ" --cache-source "$HOLMES/holmes/core/llm.py" --out cart-recovery-stream.json`。单次实验从首屏到结束使用同一个固定版 `_call_stream` 生成器，在每批工具返回后的计数事件停下。核实消息序号、空拒答字段、历史计数缓存、原样请求和本批回执后，再按已得证据产生下一批。没有安装补丁或覆盖上游方法。仅使用无签名、未压缩、工具可用的初始会话。
