@@ -123,7 +123,12 @@ def preview(messages, *, budget):
 
 def _clock_scope(args):
     # Spelling differences such as .000Z and Z do not change an instant.
-    return args["namespace"], args["pod_name"], timestamp_ns(args["start_time"]), timestamp_ns(args["end_time"])
+    return (
+        args["namespace"],
+        args["pod_name"],
+        timestamp_ns(args["start_time"]),
+        timestamp_ns(args["end_time"]),
+    )
 
 
 def _source_clocks(messages, drafts):
@@ -213,9 +218,7 @@ def _pages(messages, extra, plan):
             return None
         # Multiple identical markers in one reply are ambiguous even
         # though the merged view permits overlaps between separate pages.
-        conflicts = set()
-        pod = page[0]["pod_name"]
-        visible_failures._collect(page[2], pod, pod, {}, {}, conflicts, check_start=True, single_stream=True)
+        conflicts = cart_focus._page_conflicts(page[2], page[0]["pod_name"])
         duplicates = {
             i for i, raw in original.items() if holmes_io.parse_object(raw)["http.req.id"] in conflicts
         }

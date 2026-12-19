@@ -70,7 +70,7 @@ def preview(messages, issued, *, budget):
         return None
 
 
-def _link(messages, issued, extra, budget):
+def _link(messages, issued, extra, budget, *, require_unique):
     plan = _plan(messages, issued, budget)
     if not plan or not isinstance(extra, (list, tuple)) or len(extra) % 2:
         return None
@@ -83,10 +83,10 @@ def _link(messages, issued, extra, budget):
     for i in range(0, len(extra), 2):
         action = extra[i : i + 2]
         draft = bundle.batches[i // 2]
-        result = focus._followup(prefix, action)
+        result = focus._followup(prefix, action, require_unique=require_unique)
         if not result:
             return None
-        later, params, lines, view = result
+        later, params, lines, view, conflicts = result
         rows = {k: originals[k] for k in draft.completion_lines}
         if (
             not view
@@ -94,13 +94,13 @@ def _link(messages, issued, extra, budget):
             or not focus._matches(lines, draft.params["filter"], rows, events_only=True)
         ):
             return None
-        pages.append((later, rows, lines))
+        pages.append((later, rows, lines, conflicts))
         prefix.extend(action)
     # Use the final cross-page identity and conflict check for every citation.
     found = {}
     attempted = set()
-    for later, rows, lines in pages:
-        found.update(focus._pairs(view, issued, rows, later, lines))
+    for later, rows, lines, conflicts in pages:
+        found.update(focus._pairs(view, issued, rows, later, lines, conflicts=conflicts))
         attempted.update(rows)
     return {
         "issued": issued,
@@ -110,9 +110,11 @@ def _link(messages, issued, extra, budget):
     }
 
 
-def link(messages, issued, extra, *, budget):
-    """Verify an exact serial prefix, retaining unqueried positions separately."""
+def link(messages, issued, extra, *, budget, require_unique=False):
+    """Keep unqueried positions separate. Optionally require unique events per follow-up page."""
+    if type(require_unique) is not bool:
+        return None
     try:
-        return _link(messages, issued, extra, budget)
+        return _link(messages, issued, extra, budget, require_unique=require_unique)
     except cart_request_review._INVALID:
         return None

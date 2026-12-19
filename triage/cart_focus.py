@@ -158,7 +158,14 @@ def group_preview(messages, issued, *, limit=None, events_only=False):
     return None
 
 
-def _followup(messages, extra):
+def _page_conflicts(text, pod):
+    """Reject repeated event markers per request on this receipt alone."""
+    conflicts = set()
+    visible_failures._collect(text, pod, pod, {}, {}, conflicts, check_start=True, single_stream=True)
+    return conflicts
+
+
+def _followup(messages, extra, *, require_unique):
     if (
         not isinstance(extra, (tuple, list))
         or len(extra) != 2
@@ -176,16 +183,19 @@ def _followup(messages, extra):
     params, _, text, _ = source
     prefix = params["pod_name"] + "/server: "
     lines = [line.removeprefix(prefix) for line in text.splitlines()]
-    return pos["issued"], params, lines, cart_request_review.review(combined)
+    conflicts = _page_conflicts(text, params["pod_name"]) if require_unique else set()
+    return pos["issued"], params, lines, cart_request_review.review(combined), conflicts
 
 
-def _pairs(view, issued, originals, later, lines):
+def _pairs(view, issued, originals, later, lines, *, conflicts=()):
     pairs = {}
     if not view:
         return pairs
     for row in view["requests"]:
         prior = next((r["completion_line"] for r in row["references"] if r["issued"] == issued), None)
         if prior not in originals:
+            continue
+        if conflicts and holmes_io.parse_object(originals[prior])["http.req.id"] in conflicts:
             continue
         for ref in row["references"]:
             if (
@@ -209,22 +219,22 @@ def _matches(lines, pattern, originals, *, events_only=False):
     return True
 
 
-def _link(messages, issued, line, extra):
+def _link(messages, issued, line, extra, *, require_unique):
     selected = _target(messages, issued, line)
     if not selected:
         return None
     old, raw, pattern = selected
-    result = _followup(messages, extra)
+    result = _followup(messages, extra, require_unique=require_unique)
     if not result:
         return None
-    later, params, lines, view = result
+    later, params, lines, view, conflicts = result
     for k in ("pod_name", "namespace", "start_time", "end_time"):
         if not holmes_io._same_json(old[k], params[k]):
             return None
     same_query = holmes_io._same_json(params, {**old, "filter": pattern, "exclude_filter": None})
     if params["filter"] == pattern and not _matches(lines, pattern, {line: raw}):
         return None
-    if ref := _pairs(view, issued, {line: raw}, later, lines).get(line):
+    if ref := _pairs(view, issued, {line: raw}, later, lines, conflicts=conflicts).get(line):
         return {
             "original": {"issued": issued, "completion_line": line},
             "later": ref,
@@ -233,22 +243,24 @@ def _link(messages, issued, line, extra):
     return None
 
 
-def link_group(messages, issued, extra, *, limit=None, events_only=False):
-    """Report each verified hit and explicitly retain all unmatched line numbers."""
+def link_group(messages, issued, extra, *, limit=None, events_only=False, require_unique=False):
+    """With require_unique, repeated markers on this follow-up leave that target unresolved."""
+    if type(require_unique) is not bool:
+        return None
     try:
         plan = group_preview(messages, issued, limit=limit, events_only=events_only)
         if not plan:
             return None
-        result = _followup(messages, extra)
+        result = _followup(messages, extra, require_unique=require_unique)
         if not result:
             return None
-        later, params, lines, view = result
+        later, params, lines, view, conflicts = result
         if not view or not holmes_io._same_json(plan.params, params):
             return None
         _, originals, _ = _selection(messages, issued)
         if not _matches(lines, plan.params["filter"], originals, events_only=events_only):
             return None
-        pairs = _pairs(view, issued, originals, later, lines)
+        pairs = _pairs(view, issued, originals, later, lines, conflicts=conflicts)
         return {
             "issued": issued,
             "followup": later,
@@ -259,9 +271,11 @@ def link_group(messages, issued, extra, *, limit=None, events_only=False):
         return None
 
 
-def link(messages, issued, completion_line, extra):
-    """Check one later exchange, including controls. A match cannot prove identical backend snapshots."""
+def link(messages, issued, completion_line, extra, *, require_unique=False):
+    """Optionally require unique visible markers. A match cannot prove identical backend snapshots."""
+    if type(require_unique) is not bool:
+        return None
     try:
-        return _link(messages, issued, completion_line, extra)
+        return _link(messages, issued, completion_line, extra, require_unique=require_unique)
     except cart_request_review._INVALID:
         return None

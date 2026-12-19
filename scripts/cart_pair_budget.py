@@ -108,7 +108,9 @@ def _followup(api, rows, order, history, cap, control=None):
     if control == "nested":
         eligible.add(9)
     page = fixture._render_checked(api, rows, (*order, 9), plan.params, eligible)
-    result = cart_focus.link_group(history, 1, _exchange(page, "second"), limit=cap, events_only=True)
+    extra = _exchange(page, "second")
+    result = cart_focus.link_group(history, 1, extra, limit=cap, events_only=True, require_unique=True)
+    require(result == cart_focus.link_group(history, 1, extra, limit=cap, events_only=True))
     if control == "nested":
         require(result is None)
         return None
