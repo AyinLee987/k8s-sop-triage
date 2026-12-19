@@ -54,6 +54,13 @@ def _visible_checks(report, turn):
         }
 
 
+def _followup_pages(messages, metadata_checks, time_checks):
+    from scripts import drift_prefix_logs, drift_prefix_metadata
+
+    yield "metadata_pages", drift_prefix_metadata.trace(messages, metadata_checks)
+    yield "log_pages", drift_prefix_logs.trace(messages, time_checks)
+
+
 def _check_steps(messages, report, *, followup=False):
     """Independently truncate the timeline and retain ties including source coordinates."""
     seen, gaps, syntax, status_pages = [], [], [], []
@@ -62,7 +69,7 @@ def _check_steps(messages, report, *, followup=False):
     address_drafts = {}
     column_changes = []
     if followup:
-        from scripts import drift_prefix_metadata, drift_table_sources
+        from scripts import drift_table_sources
     verified = decision_drift.verified_actions(report)
     observed_first = []
     for i, msg in enumerate(messages):
@@ -91,13 +98,6 @@ def _check_steps(messages, report, *, followup=False):
                     and "page" not in check
                 )
                 metadata_checks.append(check)
-            if followup:
-                pages = report.get("metadata_pages", [])
-                visible_pages = [p for p in pages if p["visible_from"] <= step["turn"]]
-                actual_pages = drift_prefix_metadata.trace(messages[: i + 1], metadata_checks)
-                _require(holmes_io._same_json(actual_pages, visible_pages))
-                if step["turn"] == report["turns"]:
-                    _require(holmes_io._same_json(actual_pages, pages))
             for check in step.get("selector_checks", ()):
                 _require(holmes_io._same_json(check.get("visible_from", check["turn"]), step["turn"]))
                 selector_checks.append(check)
@@ -113,6 +113,13 @@ def _check_steps(messages, report, *, followup=False):
             for check in step.get("time_checks", ()):
                 _require(holmes_io._same_json(check.get("visible_from", check["turn"]), step["turn"]))
                 time_checks.append(check)
+            if followup:
+                for field, actual in _followup_pages(messages[: i + 1], metadata_checks, time_checks):
+                    pages = report.get(field, [])
+                    visible_pages = [p for p in pages if p["visible_from"] <= step["turn"]]
+                    _require(holmes_io._same_json(actual, visible_pages))
+                    if step["turn"] == report["turns"]:
+                        _require(holmes_io._same_json(actual, pages))
             for entry in step.get("address_checks", ()):
                 n = entry["issued"]
                 if entry["stage"] == "draft":
@@ -411,10 +418,13 @@ def collect(args):
 
             report["evidence_trace"] = drift_evidence_trace.trace(data, report)
         if getattr(args, "followup", False):
-            from scripts import drift_prefix_metadata, drift_table_sources
+            from scripts import drift_table_sources
 
-            if pages := drift_prefix_metadata.trace(data, report.get("metadata_checks", ())):
-                report["metadata_pages"] = pages
+            for field, pages in _followup_pages(
+                data, report.get("metadata_checks", ()), report.get("time_checks", ())
+            ):
+                if pages:
+                    report[field] = pages
             if changes := drift_table_sources.changes(data, report):
                 report["column_changes"] = changes
         if args.verify:
@@ -986,6 +996,11 @@ def _followup_notes(row):
             continue
         loss = {change["issued"]: change["loss"]} if "loss" in change else {}
         yield _gap_note(change, loss).removeprefix("- ")
+    if pages := row.get("log_pages"):
+        from scripts import drift_prefix_logs
+
+        for page in pages:
+            yield drift_prefix_logs.describe(page)
     if pages := row.get("metadata_pages"):
         from scripts import drift_prefix_metadata
 
@@ -998,7 +1013,7 @@ def _followup_notes(row):
         if proof["state"] == "full" and proof["fields"] != ["logs"]:
             fields = f"已见{_field_names(proof['fields'])}。"
         yield f"第 {proof['visible_from']} 轮从 {_calls(proof['issued'])} {_observed(proof)}{fields}"
-    elif "filter_check" not in row and "metadata_pages" not in row:
+    elif not any(k in row for k in ("filter_check", "metadata_pages", "log_pages")):
         yield "截至当前，尚未核实后查补到了哪些目标字段。"
 
 

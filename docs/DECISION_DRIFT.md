@@ -1950,3 +1950,13 @@ Get-Content -Raw -Encoding utf8 examples/drift-metadata.json | python -B -I -S s
 [前缀提取](../scripts/drift_prefix_logs.py)只从原时间报错回包可见后开始，按同命名空间和 Pod 名查找。以回包可见轮为准，保留首次有数据和首次看见符合原文字条件的页，包括同轮并列。仅排除条件、无条件和不支持的表达式分别标注。遵照[固定版 Holmes 的过滤与展示顺序](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L625-L717)，只检验能安全核对的文字条件，不执行历史表达式。
 
 [测试](../tests/test_drift_prefix_logs.py)覆盖并发、迟到、首个非空页尚无命中、仅排除、参数省略和回显冲突。24 份学习记录逐项对照原归档统计，8 个位置、回包轮次、变化字段、行数和文字比较均一致。两路复用了相同的页面解析。
+
+## 第 854 阶段 · 两个错误同轮发生，日志页分别挂到哪一步？
+
+~~~powershell
+python -B -I -S scripts/decision_drift.py --run FL03-r3 --first-verified --followup --through-turn 5 --verify
+~~~
+
+第 3 轮 #5 和 #6 都把结束时间写成字符串 `"null"`。第 4 轮看到报错，#7 和 #8 刚发出。截止此时还不能说重查有数据。第 5 轮才看见 #7 对应 #5，展示 80/8,248 行。#8 对应 #6，展示 80/1,979 行。两次重查都改了起止时间和展示上限。不能把展示的 80 行当成整个故障时段的全部记录。
+
+[命令行回归](../tests/test_drift_log_page_cli.py)检查时间先后、归档号、原条件、同名 Pod 和页列表篡改。JSON 的 `followups[].log_pages` 分开记录首次非空和首次符合文字条件。只用当时的工具回包，逐轮复查全部 24 份记录。21 个首批动作里，有后续信息的由 5 个增加到 **11 个**。新增 6 个只证明查到了同名 Pod 的日志，不保证仍是同一个 Pod 实例、同一时间范围或已经改对诊断。仍有 10 个缺少这类后查信息。
