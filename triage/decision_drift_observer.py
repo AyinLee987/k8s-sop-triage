@@ -179,6 +179,17 @@ class DriftObserver(decision_observer.DecisionObserver):
         """Show only fresh cross-query count cautions, never a verified error or a retry decision."""
         return self._completed(history, compacted, decision_cart_counts.review)
 
+    def log_citation_checks(self, history, *, compacted, draft):
+        """Compare an externally supplied Pod table with this completed batch.
+
+        Numeric correspondence only. The host owns the draft and its binding
+        to this investigation and must supply the original replies. Compares
+        the current payload, without authenticating its provenance or the draft.
+        """
+        from triage import decision_log_citations
+
+        return self._completed(history, compacted, lambda rows: decision_log_citations.review(rows, draft))
+
     def log_limit_checks(self, history, *, compacted, budget=None):
         """Compare Matched and Display in this completed batch only.
 

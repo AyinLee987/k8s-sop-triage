@@ -3444,3 +3444,49 @@ python -B -S -c "import json,pathlib; from triage.decision_log_limits import rev
 - 两组各只有一份错误申请。六人用相同模型环境，V 组首轮甚至给出相同表格。不能推断一句说明能避免回退，也不能把加说明后的定位算成无提示发现。保留现有默认流程，停止扩大这道题。没有推送提示到生产或使用项目模型 API。
 - 在[固定版回放](../scripts/log_budget_review.py)中运行 `python -B -S -m scripts.log_budget_review --source <固定版目录> --replay`。只对两种经人工核验的坐标各重放一次。#4 取 91 得到全部 79 笔，其中 79 笔达标，需要 51 笔。#9 取 85 得到 83 笔达标，需要 84 笔。六次申请变化只涉及这两份输入。作者没见过补取结果，不能用它评判事前决定。22 项定向回归通过。
 - 两批前两轮原答封存后，另一位评审独立判定第二轮 K、K、K、B、B、K。锁定分层后才做分配。复核结束后由同一评审复读最终申请及回指位置。转录仅在本地，首报 U、V，申请 U、V，标签，复核 U、V 的 SHA-256 前 12 位依次为 `ccba9751e71a`、`11cb36faf2bd`、`520502577aa6`、`8e91876dc598`、`5e83cc1c540f`、`37573d4ddf90`、`8c3c51194815`。
+
+## 第 947 阶段 · 定位交接表中对应原回包的数字
+
+**可选核对单元格，不自动改稿。** 在上轮的首报中，`1,915（#6）` 引用了原页确有的数字。它对应文本命中，时间筛选后是 1,745 行。工单另有每笔一行、相同留存输入等条件，才足以据此纠正时段请求数。若问题只问文本命中，1,915 是合适的答案。
+
+在回包收齐后、下一轮选择前，宿主可调用[观察器](../triage/decision_drift_observer.py)核对外部草稿。例子中的 `draft` 必须是原始字符串，`history` 使用该调查当前未压缩的完整前缀。
+
+~~~python
+check = observer.log_citation_checks(history, compacted=False, draft=draft)
+if check and check["state"] == "checked":
+    for cell in check["cells"]:
+        number = draft[slice(*cell["number_span"])]
+        reference = draft[slice(*cell["citation_span"])]
+        print(cell["line"], cell["column"], reference, number, cell["stage"])
+~~~
+
+- [接口](../triage/decision_log_citations.py)只读以竖线起始的首张表格，首列名 `Pod`，另有 2 到 8 列。最多 50 个数据行，每格一个十进制整数和一个发出号，允许规范千分位和成对的全角或半角括号。不在代码块、引用、正文内搜表，不解释表头、表外限定或撤稿。发出号不能复用。示例代码仅适合本地查看，核对结果本身不包含整段文字、Pod 名或未命中的输入值。
+- 行和表格列从 1 开始。数字与引用号的范围按 Python 字符从 0 开始，不含终点。保留原始 CRLF 及非 BMP 字符。每行要求同 Pod、命名空间、起止时间与本批发出号，页面须满足[第 944 阶段](#第-944-阶段--预算够不够显示这一次筛选的结果)的窄条件。缺少依据列在 `unverified_rows`，不能当作数字不符。表格不支持时返回 `not_checked`，宿主边界无法核实则为 `None`。
+- `matched` 和 `available` 表示分别匹配时间筛选前和筛选后、限量前的数字。`neither` 仅表示与这两个数均不相同。数字和引用一起对调，或在数字相同的两页间换错引用号，逐格仍可能吻合。宿主负责保证原回包未被替换，稿件和批次属于同次调查。本项没有认证作者、验证列义或确认业务事实，不改变首错或默认提示。
+
+### 在本机只跑一个合成例子
+
+在仓库根目录用 Python 执行下段。把[合成样例](../examples/drift-route-counts.json)的两次独立查询做成同批，故意先交付第二页。此操作仅用于构造示例，实际调查须保留原有批次。
+
+~~~python
+import json
+from pathlib import Path
+from triage import decision_log_citations
+
+m = json.loads(Path("examples/drift-route-counts.json").read_bytes())["messages"]
+h = [{"role": "assistant", "tool_calls": m[0]["tool_calls"] + m[2]["tool_calls"]}, m[3], m[1]]
+draft = """| Pod | 普通 | 三位数 |
+|---|---:|---:|
+| frontend-sample | 38（#1） | 7（#2） |"""
+print(decision_log_citations.review(h, draft))
+~~~
+
+第 3 行第 2 列的 38 与 #1 文本命中相同，时间筛选后为 29。第 3 列的 7 已与 #2 时间筛选后的数值一致。两列使用了不同阶段。不能直接用 7 除以 38。
+
+### 复现与反例
+
+1. [回放脚本](../scripts/drift_log_citation_replay.py)在固定版隔离环境执行 `python -B -S -m scripts.drift_log_citation_replay --source <固定版目录>`。仓库自带两份可重建的合成表格，10 格对应文本命中，10 格对应时间筛选后。另加 `--drafts <本地目录>` 才读取核对 SHA-256 后的两份本地转录文件。
+2. 第 946 阶段六份已知首报共 30 行。逐格复核发出号、数字、阶段、原文位置和列号，40 格与文本命中数相同，20 格与时间筛选后行数相同。将到达顺序反转，结果逐项相同。仅把关联方式改为用返回次序充当发出号，30 行均因无法对齐 Pod 而弃权。该对照只检验关联方式，不代表已经发现 40 个独立错误。
+3. [反例](../tests/test_drift_log_citations.py)包括只改一格、整格交换、只换编号、同数不同号、不同时间范围、伪造 Pod、旧批、截断、压缩、不可见字符、千分位和混合括号。112 项定向回归及 344 个文件中的 8,981 项扩展回归通过。六份材料为已知同题回答。24 份学习调查中有 14 页出现阶段差异，未核实是否存在这种引文格式或同类生产误判。
+
+设计参考 [AIS 的证据要求](https://aclanthology.org/2023.cl-4.2/)、[ALCE 对引用质量与答案正确性的区分](https://aclanthology.org/2023.emnlp-main.398/)、[引用字符范围](https://platform.claude.com/docs/en/build-with-claude/citations)和[衍生数字缺失的反例](https://github.com/citereceipt/citereceipt)。
