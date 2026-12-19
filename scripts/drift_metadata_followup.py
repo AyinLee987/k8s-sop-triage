@@ -11,6 +11,7 @@ from triage import (
     decision_metadata,
     endpoint_query,
     endpoint_scope,
+    metadata_projection,
     query_preflight,
     query_review,
     tool_coach,
@@ -49,6 +50,16 @@ def _values(read):
     if query_review._classify("jq", params, data) != "nonempty" or data["scope"]["api_version"] != version:
         return None
     rows = data["results"]
+    if kind == "replicasets" and (single := metadata_projection.single_name(params)):
+        # A single API name cannot supply multiple objects. With no output
+        # name we must still test any selection against the sole possible name.
+        if data["total_items_processed"] != 1 or len(rows) != 1 or metadata_projection.name_conflict(params):
+            return None
+        if selected and not name:
+            try:
+                _selection(read.args["jq_expr"], {single})
+            except (ValueError, RecursionError):
+                return None
     if not selected and len(rows) != data["total_items_processed"]:
         return None
     if not all(type(row) is dict and row.keys() == fields.keys() for row in rows):

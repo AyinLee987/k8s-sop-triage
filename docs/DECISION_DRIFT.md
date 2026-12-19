@@ -3232,3 +3232,22 @@ python -B -I -S -c "import json,pathlib; h=json.loads(pathlib.Path('examples/dri
 - 两种 API 等号、两种输入、同名或异名、取键或整张注解表、显示名字或省略名字，共 32 次。输入有对象时，同名 8 次各得到 1 行，异名 8 次全为空。输入本来为空时另 16 次均为空。**空页不能单独证明没有对象或没有发布序号。**
 - [合成非空回包](../tests/test_drift_name_controls.py)在第 936 阶段代码上复核。16 份中 8 份同名，原有 8 份都能取值。异名的 8 份中，显示名字的 4 份被拒绝，匿名的 4 份却被采信。另将页脚处理数改成 2，即使单名条件最多选 1 个对象，仍有 8 份匿名回包被采信。这里刻意构造冲突检测校验器，不能说原工具实际返回了这些行。
 - 24 份学习调查的 898 次调用中，197 次为 jq 查询，34 次能解码为 ReplicaSet 请求，均没有非空字段选择器。没有观察到这种冲突。复现模板用 `python -B -m scripts.revision_name_controls --source <固定源码> --jq <固定二进制>`。合成样本和相关回归 29 项通过。
+
+## 第 938 阶段 · 发出前指出同一请求点名冲突并拒绝不可能的版本行
+
+在项目根目录用 PowerShell 运行[合成示例](../examples/drift-name-conflict.json)。只读取到第 2 轮草稿，未提交该轮回包。
+
+~~~powershell
+Get-Content -Raw -Encoding utf8 examples/drift-name-conflict.json |
+  ConvertFrom-Json | ConvertTo-Json -Depth 12 -Compress |
+  python -B -I -S scripts/dispatch_review.py --jsonl --verified-step with-links |
+  ForEach-Object { ($_ | ConvertFrom-Json).review.links.note }
+~~~
+
+第 1 轮 #1 把发布序号的注解键拆成了路径。第 2 轮 #2 换用 jq。两次 API 请求的字段条件从 `metadata.name=cart-blue` 改成 `metadata.name==cart-blue`，指定名称相同。但 #2 的 jq 又只保留 cart-green。单改等号不能解决问题。
+
+- [静态提示](../triage/query_preflight.py)在请求发出之前可独立报告 `replicaset_name_conflict`。若本轮也是版本列的首次可比后查，宿主可从 `current.name_conflict` 得知。两次字段条件只有单名等号写法不同会给出 `current.equivalent_name_selector`。保留参数差异和其他核对条件，不改候选精确比较、不推定应该查哪个对象。
+- [判定范围](../triage/metadata_projection.py)限明确的 ReplicaSet、合法命名空间、无非空标签条件、单个 API 名称等式、受支持的 jq 对象输出和单个名称字面量等式。动态引用、正则、联合条件和未知投影不据此报警。未执行输入中的表达式。
+- [版本证据核对](../scripts/drift_metadata_followup.py)对单个对象的查询要求处理数和候选行数均为 1。即使返回行没有对象名，也要核实选择条件能否接纳唯一可能的名字。第 937 阶段 8 份相容合成回包仍能取值，8 份互斥的均有预警、均不再提供版本值。另 16 份只点了一个名字却称处理了两个对象的回包全部拒绝。空页没有诊断，矛盾的非空页无法核实。两者均不据此新增首错。
+- 24 份学习调查 451 批、898 个调用无新增互斥提示。仍有 13 组后查对照，离线逐项等同于第 933 阶段。两个固定模拟组各 898 个工具回包，231 批顺序改变，未改写请求、回包或历史。旧版元数据统计不变。
+- [回归测试](../tests/test_drift_name_conflict.py)覆盖空页、假非空页、错误归因、筛选语法、字段保留和输出脱敏。扩展回归 321 个文件、8,605 项通过。随后区分了跨两次请求与单次内部的提示文字，补充可运行示例，重跑定向回归 98 项通过。

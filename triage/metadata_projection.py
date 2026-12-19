@@ -5,8 +5,13 @@ from __future__ import annotations
 import json
 import re
 
-from triage import endpoint_query, query_review
-from triage.dispatch_review import _require as require
+from triage import endpoint_query, endpoint_scope, query_review
+from triage.endpoint_query import _require as require
+
+NAME_CONFLICT = (
+    "这条请求中，jq 要求的 ReplicaSet 名称与 API 字段选择器不同，两个条件无法同时命中。"
+    "请核对两个名称，不能据此断定对象或发布序号不存在。"
+)
 
 _TARGETS = {
     "replicasets": ("apps/v1", "annotations", "deployment.kubernetes.io/revision"),
@@ -123,3 +128,45 @@ def revision_request(args):
         return {"target": "map" if whole else "key", "selected": selected}
     except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
         return None
+
+
+def single_name(params):
+    """An optional singleton in a parsed Kubernetes request, never an object ID."""
+    if params.get("label_selector") or not isinstance(params.get("field_selector"), str):
+        return None
+    match = re.fullmatch(r"metadata\.name==?([a-z0-9.-]+)", params.get("field_selector") or "")
+    if not match:
+        return None
+    name = match[1]
+    kind = params["kind"].lower()
+    if kind == "services":
+        return name if name[0].isalpha() and endpoint_scope._NAME.fullmatch(name) else None
+    if kind in ("replicasets", "endpointslices"):
+        try:
+            return endpoint_scope._name(name)
+        except ValueError:
+            return None
+    return None
+
+
+def name_conflict(args):
+    """The API cannot admit this literal jq equality. Never evaluate the jq expression."""
+    try:
+        if not isinstance(args, dict) or args.get("kind") != "replicasets":
+            return False
+        name = single_name(args)
+        if not name or not endpoint_scope._NAME.fullmatch(args["namespace"]) or args["namespace"] == "null":
+            return False
+        shape = revision_request(args)
+        if not shape or not shape["selected"]:
+            return False
+        expr = args["jq_expr"]
+        head = endpoint_query._compact(expr).partition("{")[0]
+        if head != ".items[]|select(.metadata.name==@)|":
+            return False
+        # The one literal before the object constructor is the selected name.
+        # Ignore all aliases and any revision key occurring later in the expression.
+        match = endpoint_query._LITERAL.search(expr)
+        return name != endpoint_scope._name(json.loads(match[0]))
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return False

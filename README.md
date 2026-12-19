@@ -36,6 +36,8 @@ python -B -I -S -c "import json,pathlib; h=json.loads(pathlib.Path('examples/dri
 
 [版本后查示例](docs/DECISION_DRIFT.md#第-933-阶段--换用-jq-时提前指出原来要查的版本列)中，FL06-r2 第 3 轮 #6 把版本列路径写错，第 4 轮 #7 换用 jq。即使无法比较整张表，也能在 #7 发出前提示这条请求没选取 ReplicaSet 顶层发布序号。是否仍需要它，取决于当前任务。
 
+如果后查只让 API 取 cart-blue，jq 又只保留 cart-green，结果会为空。可以用[第二个两轮示例](docs/DECISION_DRIFT.md#第-938-阶段--发出前指出同一请求点名冲突并拒绝不可能的版本行)在发出前查看这两个条件的冲突。
+
 接入已有 Holmes 观察器后，按需要读取以下结果。
 
 | 什么时候读 | 需要知道什么 | 接口 |

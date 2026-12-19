@@ -19,6 +19,7 @@ _CODE = {
     "address_index": "jq_index",
     "literal_field_selector": "selector",
     "selector_conflict": None,
+    "replicaset_name_conflict": None,
     "service_columns": "columns",
     "service_label": "columns",
 }
@@ -71,6 +72,10 @@ def assess(request, reply, client, *, issued, turn, reason):
     category = query_review._classify(kind, params, data)
     if category in ("unknown", "other_stderr", "kind"):
         return "unverified"
+    if reason == "replicaset_name_conflict":
+        # An empty page cannot verify an object's absence. A nonempty one
+        # contradicts the literal name constraints and cannot supply evidence.
+        return "no_diagnostic" if category == "empty" else "unverified"
     if reason == "selector_conflict":
         # A vacuous selection needs no diagnostic. Even a successful empty
         # reply doesn't prove why it is empty or that a Service has no backends.

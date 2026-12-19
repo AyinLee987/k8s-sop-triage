@@ -7,11 +7,13 @@ from triage import (
     endpoint_retry,
     endpoint_scope,
     jq_fallback,
+    metadata_projection,
     query_review,
     table_columns,
 )
 
 ADVICE = {
+    "replicaset_name_conflict": metadata_projection.NAME_CONFLICT,
     "jq_fallback": (
         "请核对 jq 版本。对象字段值直接用 // 时，部分版本可能编译失败。"
         "可给整个默认值表达式加括号。若要区分 false、null 和缺失值，需先核实取值意图。"
@@ -35,6 +37,8 @@ def risk(request, issued, turn):
         return None
     params = query_review._object(fn["arguments"])
     if kind == "jq":
+        if metadata_projection.name_conflict(params):
+            return "replicaset_name_conflict"
         params = endpoint_retry._issue_params(params)
         if (
             params

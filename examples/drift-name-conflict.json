@@ -1,0 +1,44 @@
+{
+  "compacted": false,
+  "phase": "tools",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Check the revision of ReplicaSet cart-blue in boutique."
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "request-a",
+          "type": "function",
+          "function": {
+            "name": "kubernetes_tabular_query",
+            "arguments": "{\"kind\":\"replicasets\",\"namespace\":\"boutique\",\"field_selector\":\"metadata.name=cart-blue\",\"label_selector\":null,\"columns\":\"NAME:.metadata.name,REV:.metadata.annotations.deployment.kubernetes.io/revision\",\"filter_pattern\":null}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "name": "kubernetes_tabular_query",
+      "tool_call_id": "request-a",
+      "content": "Params used for the tool call: {\"kind\":\"replicasets\",\"namespace\":\"boutique\",\"field_selector\":\"metadata.name=cart-blue\",\"label_selector\":null,\"columns\":\"NAME:.metadata.name,REV:.metadata.annotations.deployment.kubernetes.io/revision\",\"filter_pattern\":null}. The tool call output follows on the next line.\ntool_call_metadata={\"tool_name\":\"kubernetes_tabular_query\",\"tool_call_id\":\"request-a\"}\n{\"count\":1,\"header\":\"NAME        REV\",\"rows\":[\"cart-blue   <none>\"],\"stderr\":null,\"scope\":{\"namespace\":\"boutique\",\"field_selector\":\"metadata.name=cart-blue\",\"label_selector\":null},\"notes\":[]}"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "request-b",
+          "type": "function",
+          "function": {
+            "name": "kubernetes_jq_query",
+            "arguments": "{\"kind\":\"replicasets\",\"namespace\":\"boutique\",\"field_selector\":\"metadata.name==cart-blue\",\"label_selector\":null,\"jq_expr\":\".items[] | select(.metadata.name==\\\"cart-green\\\") | {revision:.metadata.annotations[\\\"deployment.kubernetes.io/revision\\\"]}\"}"
+          }
+        }
+      ]
+    }
+  ]
+}

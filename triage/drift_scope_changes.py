@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 
 from triage import (
     decision_drift,
@@ -11,7 +10,6 @@ from triage import (
     drift_guidance,
     drift_repair,
     drift_revision,
-    endpoint_scope,
     holmes_io,
     metadata_projection,
     query_review,
@@ -91,22 +89,7 @@ def _explicit_name(fn):
     """A veto only. Use the actual arguments, never a repaired version or a jq predicate."""
     if not (query := drift_revision._query(fn, source=False)):
         return None
-    _, params = query
-    if params.get("label_selector"):
-        return None
-    match = re.fullmatch(r"metadata\.name==?([a-z0-9.-]+)", params.get("field_selector") or "")
-    if not match:
-        return None
-    name = match[1]
-    kind = params["kind"].lower()
-    if kind == "services":
-        return name if name[0].isalpha() and endpoint_scope._NAME.fullmatch(name) else None
-    if kind in ("replicasets", "endpointslices"):
-        try:
-            return endpoint_scope._name(name)
-        except ValueError:
-            return None
-    return None
+    return metadata_projection.single_name(query[1])
 
 
 def _first(calls, turn, target, *, named):
@@ -139,6 +122,10 @@ def _difference(prefix, origin, options, fn):
         "changes": [[r["field"], r["change"]] for r in compared.get("changes", [])],
         "confirm": compared.get("confirm", []),
     }
+    if ["field_selector", "changed"] in info["changes"] and (named := _explicit_name(fn)):
+        original = prefix[-1]["tool_calls"][compared["position"] - 1]["function"]
+        if _explicit_name(original) == named:
+            info["equivalent_name_selector"] = True
     # These proposals are issued only for the exact defective ReplicaSet column.
     # A field can be understood even when a comparison of the entire projection cannot.
     if (
@@ -146,9 +133,12 @@ def _difference(prefix, origin, options, fn):
         and info["state"] == "partial"
         and options.keys() & {"confirm_revision_query", "confirm_revision_table", "review_row_filter"}
         and query_review.TOOLS.get(fn["name"]) == "jq"
-        and (detail := metadata_projection.revision_request(query_review._object(fn["arguments"])))
+        and (params := query_review._object(fn["arguments"]))
+        and (detail := metadata_projection.revision_request(params))
     ):
         info["revision_request"] = detail
+        if metadata_projection.name_conflict(params):
+            info["name_conflict"] = True
     # Full parameter presence is compared against a preview of the SAME tool.
     # Never disclose raw field names outside the supported schemas.
     same = [offer for offer in options.values() if fn["name"] == offer["name"]]
@@ -236,15 +226,25 @@ def _note(row, peer):
         return text + "无法比较两次请求。"
     if peer["switch"]:
         text += "已换工具。"
+    if peer.get("equivalent_name_selector"):
+        text += "两次 API 字段选择器的等号写法不同，指定的名称相同。"
     for op, label in _OPERATIONS.items():
-        fields = [_FIELDS.get(name, "查询字段") for name, change in peer["changes"] if change == op]
+        fields = [
+            _FIELDS.get(name, "查询字段")
+            for name, change in peer["changes"]
+            if change == op and not (name == "field_selector" and peer.get("equivalent_name_selector"))
+        ]
         if fields:
             text += "与原请求相比，" + label + "、".join(fields) + "。"
     if not peer["cleared"]:
         text += "放回原位置仍有问题。"
     if peer["peers_changed"]:
         text += "若换回原位置，原批其他请求的提示也会变。"
-    if detail := peer.get("revision_request"):
+    if peer.get("name_conflict"):
+        if peer["revision_request"]["target"] == "not_projected":
+            text += _REVISION["not_projected"]
+        text += metadata_projection.NAME_CONFLICT
+    elif detail := peer.get("revision_request"):
         text += _REVISION[detail["target"]]
         if detail["selected"]:
             text += "查询还按对象名筛选。"

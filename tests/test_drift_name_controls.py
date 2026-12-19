@@ -46,3 +46,8 @@ def test_fixed_population_and_scope_of_inputs():
     assert sum(bool(out) for _, _, out, _ in cases) == 8
     assert not any(out for _, _, out, same in cases if not same)
     assert len(list(_probe())) == 16
+
+
+def test_compatible_rows_survive_and_all_singleton_conflicts_are_untrusted():
+    assert _effects() == {"same": 8, "conflict_warning": 8}
+    assert _effects(2) == {"conflict_warning": 8}
