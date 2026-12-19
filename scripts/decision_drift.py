@@ -55,11 +55,16 @@ def _visible_checks(report, turn):
         }
 
 
-def _followup_pages(messages, metadata_checks, time_checks):
-    from scripts import drift_prefix_logs, drift_prefix_metadata
+def _followup_pages(messages, metadata_checks, time_checks, container_checks):
+    from scripts import (
+        drift_prefix_containers,
+        drift_prefix_logs,
+        drift_prefix_metadata,
+    )
 
     yield "metadata_pages", drift_prefix_metadata.trace(messages, metadata_checks)
     yield "log_pages", drift_prefix_logs.trace(messages, time_checks)
+    yield "container_pages", drift_prefix_containers.trace(messages, container_checks)
 
 
 def _check_steps(messages, report, *, followup=False):
@@ -119,7 +124,9 @@ def _check_steps(messages, report, *, followup=False):
                 _require(holmes_io._same_json(check.get("visible_from", check["turn"]), step["turn"]))
                 time_checks.append(check)
             if followup:
-                for field, actual in _followup_pages(messages[: i + 1], metadata_checks, time_checks):
+                for field, actual in _followup_pages(
+                    messages[: i + 1], metadata_checks, time_checks, container_checks
+                ):
                     pages = report.get(field, [])
                     visible_pages = [p for p in pages if p["visible_from"] <= step["turn"]]
                     _require(holmes_io._same_json(actual, visible_pages))
@@ -427,7 +434,10 @@ def collect(args):
             from scripts import drift_table_sources
 
             for field, pages in _followup_pages(
-                data, report.get("metadata_checks", ()), report.get("time_checks", ())
+                data,
+                report.get("metadata_checks", ()),
+                report.get("time_checks", ()),
+                report.get("container_checks", ()),
             ):
                 if pages:
                     report[field] = pages
@@ -1008,6 +1018,11 @@ def _followup_notes(row):
             continue
         loss = {change["issued"]: change["loss"]} if "loss" in change else {}
         yield _gap_note(change, loss).removeprefix("- ")
+    if pages := row.get("container_pages"):
+        from scripts import drift_prefix_containers
+
+        for page in pages:
+            yield drift_prefix_containers.describe(page)
     if pages := row.get("log_pages"):
         from scripts import drift_prefix_logs
 
@@ -1025,7 +1040,7 @@ def _followup_notes(row):
         if proof["state"] == "full" and proof["fields"] != ["logs"]:
             fields = f"已见{_field_names(proof['fields'])}。"
         yield f"第 {proof['visible_from']} 轮从 {_calls(proof['issued'])} {_observed(proof)}{fields}"
-    elif not any(k in row for k in ("filter_check", "metadata_pages", "log_pages")):
+    elif not any(k in row for k in ("filter_check", "metadata_pages", "log_pages", "container_pages")):
         yield "截至当前，尚未核实后查补到了哪些目标字段。"
 
 

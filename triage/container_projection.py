@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-from triage import query_review
+from triage import endpoint_scope, query_review
 
 ORDERED = (
     ".items[] | {deployment:.metadata.name,namespace:.metadata.namespace,"
@@ -79,6 +79,7 @@ def _shape(text):
             "deployment",
             {"deployment", "namespace", "uid", "resourceVersion", "containers"},
             {"name", "image"},
+            {key: (key,) for key in ("namespace", "uid", "resourceVersion")},
         )
     fields = named_fields(text)
     # The stream in the brackets must enumerate ordinary containers exactly once, in order.
@@ -88,7 +89,28 @@ def _shape(text):
     _require(inner.get("name") == ".name" and inner.get("image") == ".image")
     for key in ("uid", "namespace", "resourceVersion"):
         _require(key not in fields or fields[key] == ".metadata." + key)
-    return "name", set(fields), set(inner)
+    # Match the input paths, regardless of the output aliases. Only known
+    # direct projections can contradict a request. Never infer unshown labels.
+    paths = {}
+    for key, expr in fields.items():
+        if not isinstance(expr, str):
+            continue
+        if expr in (
+            ".metadata.name",
+            ".metadata.namespace",
+            ".metadata.uid",
+            ".metadata.resourceVersion",
+            ".metadata.labels",
+        ):
+            paths[key] = (expr.rsplit(".", 1)[1],)
+        elif expr.startswith(".metadata.labels."):
+            label = expr.removeprefix(".metadata.labels.")
+            _require("." not in label)
+            paths[key] = ("label", label)
+        elif expr == ".metadata":
+            # The enclosing metadata object could carry additional scope facts.
+            _require(False)
+    return "name", set(fields), set(inner), paths
 
 
 def _literal(value):
@@ -117,7 +139,10 @@ def _summary(params, data):
     scope = data["scope"]
     _require(scope["api_version"] == "apps/v1" and scope["resource"] == "deployments")
     _require(data["stderr"] is None and data["matches_found"] == data["total_items_processed"])
-    identity, keys, container_keys = _shape(params["jq_expr"])
+    identity, keys, container_keys, paths = _shape(params["jq_expr"])
+    rules = endpoint_scope._label_constraints(params["label_selector"], require_known=True)
+    _require(rules is not None)
+    projected = set(paths.values())
     field = params["field_selector"]
     if field:
         selected = re.fullmatch(r"metadata\.name(==|!=|=)([a-z0-9.-]+)", field)
@@ -130,17 +155,20 @@ def _summary(params, data):
         if field:
             _require((name == selected[2]) == (selected[1] != "!="))
         names.add(name)
-        if "namespace" in keys:
-            _require(row["namespace"] == scope["namespace"])
-        if "uid" in keys:
-            _require(_literal(row["uid"]) and row["uid"] not in uids)
-            uids.add(row["uid"])
-        if "resourceVersion" in keys:
-            _require(_literal(row["resourceVersion"]))
+        values = endpoint_scope._metadata(row, paths)
+        endpoint_scope._check_labels(values, rules)
+        if ("namespace",) in projected:
+            _require(values[("namespace",)] == scope["namespace"])
+        if ("uid",) in projected:
+            uid = values[("uid",)]
+            _require(_literal(uid) and uid not in uids)
+            uids.add(uid)
+        if ("resourceVersion",) in projected:
+            _require(_literal(values[("resourceVersion",)]))
         counts[_state(row["containers"], container_keys, guarded=identity == "deployment")] += 1
     return {
         "objects": len(names),
-        "with_versions": {"uid", "resourceVersion"} <= keys,
+        "with_versions": {("uid",), ("resourceVersion",)} <= projected,
         **{k: counts[k] for k in _FIELDS},
     }
 

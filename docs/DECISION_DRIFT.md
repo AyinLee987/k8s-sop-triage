@@ -1978,3 +1978,12 @@ FL02-r3 的首次可核实问题从第 16 轮 #28 提前到**第 3 轮 #5 第 6 
 - [Holmes 的表格工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L305-L355) 使用 [kubectl 的逐列取值](https://github.com/kubernetes/kubernetes/blob/v1.36.1/staging/src/k8s.io/kubectl/pkg/cmd/get/customcolumn.go#L206-L242)。[JSONPath 的下标检查](https://github.com/kubernetes/client-go/blob/v0.36.1/util/jsonpath/jsonpath.go#L284-L307) 发生在处理对象时。仅接受可解释整张表且只有一个候选列的已知模板、请求回显吻合、无表头和行、明确索引 1 且长度 1 的回包。
 - 只增补回包核实的动作。删列不会变成另一个错误，删完有行也不能证明补查到第二项。原草稿口径的 `first_action` 及已有预览保持原样。用 `python -m scripts.decision_drift --run FL02-r3 --after-replies 3 --verify` 检查本批。相邻两批均没出现这条提示。
 - 24 份学习调查逐轮复核，23 份的首错和后查输出未变。仍有 18 份能定位，首批 16 份能在草稿核实，2 份需要回包。全部 41 个动作中 33 个在草稿、8 个依靠回包。离线 Holmes 核对 451 批，37 次模拟输入承载 40 个工具动作，另 438 次不变。终稿 1 项没有下一次调用。仅回放原答，无线上模型和工具调用，不能计算主动自纠率。
+
+## 第 857 阶段 · 查第二个容器报错，改成取第一个就好吗？
+
+**不能这样推断。** FL02-r3 第 3 轮 #5 越界。第 4 轮看到报错并发出 #7，此时还不知道各对象的结果。第 5 轮才看到 #7 的同范围 jq 回包。15 个 Deployment 中 14 个普通容器不足两项，1 个能读到第二项镜像。改成只查第一项会丢掉这处差异。补查没有同时保留 UID 和资源版本，不能据此确认哪个对象曾让 #5 越界。
+
+- `--first-verified --followup` 只关联原错误已可见后发出的请求。整行筛选、其他查询范围、重排容器、漏行、错误回显和来源不确定的页不纳入。列表未知、列表不足两项、第二项缺镜像、有第二项镜像分别计数。
+- 依据 [jq 对象构造](https://jqlang.org/manual/v1.8/#object-construction) 中的字段来源核对名称、命名空间、标签和版本。显式投影的标签须符合 [Kubernetes 标签选择器](https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/)。若范围外的对象恰好是唯一一个单容器对象，整页不能当证据。19 个合成检查中，旧版失败 14 个，修复后 19 个都通过。
+- 和第 854 阶段逐条对照，仅这一份首错与后查变更。21 个首批问题动作中，12 个能核对具体后续信息。这里计入了仍缺字段的证据，不能当作修正成功数。仅统计同工具同类的重查会漏掉 #7 这次换工具，按这个窄口径首批紧接重查和后来有行均由 12 变成 11。
+- 复现用 `python -B -I -S scripts/decision_drift.py --run FL02-r3 --first-verified --followup --through-turn 5 --verify`。把 5 改成 4 或 3 可以看到证据依次消失。用 `--learn --archive-map` 代替单份和截断选项可核对 24 份完整记录。3,370 项相关测试通过。

@@ -58,7 +58,7 @@ def project(record, first):
         if "changes" in target:
             target["changes"].sort(key=lambda r: (r["turn"], r["issued"]))
 
-    for key in ("metadata_pages", "log_pages"):
+    for key in ("metadata_pages", "log_pages", "container_pages"):
         for page in record.get(key, ()):
             target = sources.get((page["prior_turn"], page["prior_issued"]))
             if target is None:
