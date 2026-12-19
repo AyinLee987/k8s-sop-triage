@@ -2038,3 +2038,14 @@ FL02-r3 的首次可核实问题从第 16 轮 #28 提前到**第 3 轮 #5 第 6 
 例如 M8 的 E417 对应请求 r743。相同操作下 P726 超时、P367 拒卡，两行原先都缺请求号。交接时仍待查，收到 P726 对应 r743 才改为超时。**这是新信息解决了未决项。** 常规交接不改首报同样符合现有证据。没有错误首报，不能评估主动定位或自纠率。工单明确说明了关联字段，所有人都拿到了完整页，不能推广到真实日志缺失、跨服务传播或模型自己选择查询方案的场景。
 
 [答卷](../tests/fixtures/handoff_authors_answers.json)与两次阶段快照及实际发出的合成页逐一比对，另核对了备注里的支付行号。结构化计分不读取备注，也不把首报后的变化倒推成查询错误。[重放检查](../tests/test_handoff_authors_record.py)包括篡改归属和计数的反例。相关 66 项测试通过。可运行 `Get-Content -Raw -Encoding utf8 tests/fixtures/handoff_authors_answers.json | python -B -X utf8 tests/handoff_authors.py --score` 复算。停止加同类模拟题。
+
+## 第 862 阶段 · 列表里紧跟报错的调用，发出时已经看到回包吗？
+
+**开发样本中有 3 次，排在后面的 Shell 命令在前一条报错前就发出了。** 按相邻调用判断“报错后重查”会把它们错配。这里的“报错”特指有明确非零退出码的 Shell 回包。[grep](https://man7.org/linux/man-pages/man1/grep.1.html#EXIT_STATUS) 在无匹配时也可退出 1，不能据此判定 Agent 错了。
+
+来源为 [ITBench Team，IBM Research，ITBench Agent Trajectories](https://huggingface.co/datasets/ibm-research/ITBench-Trajectories/tree/c3093ee33b4f16a8eed97ade1266d0d7e88b2dec)，本节及下一节为按会话结构重新统计的汇总，按原 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) 条件用于非商业研究。只读 GPT-OSS-120B 在 Kubernetes 注入故障环境产生的 SRE 会话。与本地 24 份学习记录、[IBM 与伯克利的 MAST 研究](https://huggingface.co/blog/ibm-research/itbenchandmast)分开。微软 [AgentRx 公开目录](https://huggingface.co/datasets/microsoft/AgentRx/tree/main)未提供 Flash 生产排障会话。
+
+- 固定 Scenario-1 三次运行作开发样本。82 次函数调用均能用 ID 绑定回包。65 次 Shell 调用中，30 次退出码为零、25 次非零、10 次无法核实。21 次非零回包后有同段且跨过新 `turn_context` 的下一条 Shell，12 次零、9 次非零。另 1 次遇到边界，3 次没有下一条。21 次里 20 次参数有变化，另 1 次参数相同且仍非零。
+- [检查程序](../scripts/itbench_receipts.py)先回看整个会话，排除 ID 重复、回包不唯一或跨段的来源。事件行和发出号从 1 开始。仅以 `event_msg.user_message` 开用户段，压缩、中止和任务结束切断比较。按发出顺序取原回包后第一条 Shell。没经过新的上下文标记只记时序不明。首条无可靠退出码也不跳过。完整 JSON 参数比较只在内存中进行。相同参数不代表执行环境相同。
+- 只核结构。开发样本的 9 条 Agent 消息事件与 9 条助手输出一一相符，不能由此推断作者有无公开承认错误。没有把思考记录当作文字证据。未执行任何命令文本，未读评分文件、生成代码或单独终稿文件，未保存或发布原会话。工具只从固定版本的 SRE 目录取 `session.jsonl`，核对 Git 对象和文件长度。
+- 运行 `python -B -I -S scripts/itbench_receipts.py --fetch pilot` 可复核。40 项离线测试包括[并行和回包边界](../tests/test_itbench_receipt_edges.py)及[文件范围和去重](../tests/test_itbench_receipts.py)。先固定实现，再用 `--fetch all` 对比其余 102 份。
