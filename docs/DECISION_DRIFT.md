@@ -1741,3 +1741,30 @@ python -B -I -S scripts/decision_drift.py --run FL07-r3 --first-verified --follo
 - `changes` 只收能唯一对应原请求的字段减少提示。`single_page` 只展示已收到的、可核对目标字段的单页证据。互斥日志筛选的 `filter_check` 分别记录首次同名 Pod 后查、首次看到数据和首次命中原包含词。换工具的检查依赖归档，见上一节。
 
 [投影代码](../scripts/drift_first_followup.py)只读取所选轮次内的定位结果。24 份里的 21 个首批动作均保留，其中 2 个可以指出后查少了哪些字段，1 个还能指出已读到的字段。没有改动原有定位和在线动作。去掉新增的 `followups` 后，原首错 JSON 与第 834 阶段一致。[测试](../tests/test_drift_first_followup.py)覆盖并列、回包乱序、截断后内容损坏、归档号不同、分步取值和终稿。
+
+## 第 839 阶段 · 哪一轮的回包改变了终稿复核？
+
+以往只从交卷时仍有的提示往回查。现在可以固定一份已提交的报告，把每一轮选择前已到齐的回包单独交给检查器。保留中途消失的提示，区分重新出现、主来源替换和重叠说明变化。这个回看只用于复盘，临时放进去的终稿不会送给过去的 Agent，也不据此提前给某个判断定错。
+
+~~~powershell
+Get-Content -Raw -Encoding utf8 examples/drift-evidence.json | python -B -I -S scripts/decision_drift.py --stdin --evidence-history --verify
+python -B -I -S scripts/decision_drift.py --learn --evidence-history --trace-evidence --archive-map --verify --json
+~~~
+
+**24 份学习调查的 475 个位置中，11 份共出现 12 项提示，全部保留到交卷。** 4 项格式和 1 项中位数只看报告就能复核。其余 7 项的出现均能追到一个回包。下表只比较提示和引用的页号，不比较逐字内容。按发出号定位，允许同一轮还有其他来源。
+
+| 调查 | 复核问题 | 首次具备证据的轮次 | 在该轮单独遮住哪一页会失去这项提示 | 交卷轮次 |
+| --- | --- | ---: | --- | ---: |
+| FL02-r2 | 前端日志只展示一部分 | 5 | #7 | 21 |
+| FL04-r2 | 下单日志只展示一部分 | 7 | #11 | 19 |
+| FL04-r2 | 推荐调用方 | 8 | #12 | 19 |
+| FL04-r3 | 商品页推断 | 5 | #7 | 18 |
+| FL07-r2 | 日志采集告警批次 | 13 | #22 | 29 |
+| FL09-r2 | 拒卡与下单失败 | 9 | #13 | 16 |
+| FL10-r3 | 购物车 500 | 26 | #45 | 27 |
+
+遮住刚到的整批回包正文，7 次都回到前一轮的状态。对同样数量的较早非引用页做对照，优先选同种工具，7 次都保持当轮状态。对照页按位置选取，不能估算随机效果。FL04-r2 的 #12 在第 8 轮对核查调用方有用，交卷时还可以用 #26 代替。因此不能把当时唯一所需的页直接称为整场的决定性步骤。
+
+[回看程序](../scripts/drift_evidence_history.py)对照固定字段位置、类型与引用，忽略将终稿临时放到不同轮次引起的轮号差异。JSON 的 `evidence_history` 保留每次变化时的整批、逐页、对照结果。未交卷时为空。若没有足够的独立页，对照为 `null`。[正反例](../tests/test_drift_evidence_history.py)包括两张各自都超过报告计数但内容不同的日志页。分两轮收到时第二页使提示消失，同批收到时从未出现过该提示。提示消失只能说明检查器不再给出这项提示。
+
+参考 [AgentRx 的检查与判断分层](https://github.com/microsoft/AgentRx#step-by-step-usage)、[AgentDebugX 的轨迹检查边界](https://github.com/AgentDebugX/AgentDebugX/blob/main/docs/ARCHITECTURE.md)、[TRIAGE 对归因与修复优先级的区分](https://aclanthology.org/2026.aacl-short.27/)和[固定状态重放的研究](https://arxiv.org/pdf/2611.05650#page=2)。这里实际重算了复核程序，没有重跑原模型。

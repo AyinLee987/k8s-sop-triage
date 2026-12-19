@@ -394,6 +394,10 @@ def collect(args):
             from scripts import drift_evidence_trace
 
             report["evidence_trace"] = drift_evidence_trace.trace(data, report)
+        if getattr(args, "evidence_history", False):
+            from scripts import drift_evidence_history
+
+            report["evidence_history"] = drift_evidence_history.trace(data, report)
         runs.append({"run": label, **report})
         if mapped:
             fingerprints[label] = digest(data)
@@ -827,6 +831,10 @@ def render(result):
             text + "毫秒修正版能保留请求范围。只比较参与时间过滤的容器时刻，缺时刻的行可能绕过筛选。"
             "先核实实际版本，不能据此认定漏行或把它计为 Agent 错误。"
         )
+    if any("evidence_history" in r for r in result["records"]):
+        lines.append(
+            "仅在交卷后，用同一份终稿逐轮复核。下方比较提示是否出现及引用哪些页，不能推断作者何时形成判断。"
+        )
     if any("evidence_trace" in r for r in result["records"]):
         lines.append(
             "证据复核固定提交内容，只遮挡工具回包正文。结果只解释检查器的提示，无法推断原作者会如何改答。"
@@ -900,6 +908,11 @@ def render(result):
             lines.append("- **提交时另查**　" + decision_terminal.describe(row["terminal"]))
         for check in row.get("exclusion_log_checks", ()):
             lines.append("- **排除理由复核**　" + decision_log_scope.describe(check))
+        if row.get("evidence_history"):
+            from scripts import drift_evidence_history
+
+            for item in row["evidence_history"]:
+                lines.append("- **终稿回看**　" + drift_evidence_history.describe(item))
         if row.get("evidence_trace"):
             from scripts import drift_evidence_trace
 
@@ -1077,6 +1090,11 @@ def main(argv=None):
         help="At submission only, withhold cited tool bodies and recheck the same terminal fields",
     )
     cli.add_argument(
+        "--evidence-history",
+        action="store_true",
+        help="After submission, track changes in checks of this same answer across all earlier reply batches",
+    )
+    cli.add_argument(
         "--compare-windows",
         action="store_true",
         help="Separately model disjoint or shortened container time ranges on the pinned upstream vs fixed-ms-v1",
@@ -1094,6 +1112,8 @@ def main(argv=None):
     )
     cli.add_argument("--verify", action="store_true", help="Recheck each decision from a truncated prefix")
     args = cli.parse_args(argv)
+    if args.evidence_history and (args.first_verified or args.after_replies is not None):
+        cli.error("--evidence-history requires the full decision view")
     if args.followup and not args.first_verified:
         cli.error("--followup requires --first-verified")
     if args.through_turn is not None and (args.learn or args.archive_map or args.through_turn < 1):
