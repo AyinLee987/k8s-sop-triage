@@ -3735,3 +3735,25 @@ if snapshot is not None:
 - [复算脚本](../tests/revision_snapshots.py)另将每份首答放回三种补页条件，冻结的未知会在 6 个有 K 的组合中未答，在 3 个只有 G 的组合中仍合理。即使猜测碰巧等于后来读数，在原时点仍无证据。
 
 运行 `python -B -I -S tests/revision_snapshots.py`，另加 `--learn` 可只复查固定 24 份学习资料的窄读法。197 个 jq 调用中有 34 个可解码的 ReplicaSet 请求，17 个能识别顶层序号键或完整注解表，16 份回包有可核实的非空序号。后者同时直接输出名称和 UID 的为 0。未覆盖其他表达式、工具和档案，不能据此断言当时没有证据，也未对原作者新增判错。相关测试 104 项通过。
+
+## 第 965 阶段 · 本轮漏查一个字段该指到哪一步
+
+工单要求本批查全命名空间的 ReplicaSet 名称和发布序号，只查名称和镜像的请求也能正常执行。此时能指出的是**整批漏了发布序号**。如果并行的另一个请求查了名称和发布序号，整批就没有漏查。工具报错不抹去已发出的请求，也不证明拿到了值。
+
+[独立核验](../scripts/release_self_review.py)只用于事先指定单批目标的离线实验。目标可设为 `revision`、`first_image` 或未指定。复用[整批判读](../triage/release_goal.py)，同时核对生成草稿时实际发送的临时工单和复核时实际发送的完整副本。两个副本都须由宿主记录。后者保留原工单、草稿和全部回包，仅在末尾加统一的 `question()`。举例说明各边界的调用，任何一步返回 `None` 都停止核验。
+
+~~~python
+from scripts import release_self_review as check
+
+job = check.prepare(history, namespace="boutique", required="revision", compacted=False)
+# 首次发送的副本为 history + [job["ticket"]]。持久历史不加临时消息。
+review = job["select"]([*history, draft], sent=actual_draft_input, compacted=False)
+# 收齐后发送的副本为 actual_draft_input + [draft] + replies + [check.question()]。
+finish = review([*history, draft, *replies], sent=actual_review_input,
+                request_id=review_id, compacted=False)
+result = finish(first_public_answer, request_id=response_to)
+~~~
+
+- 第 2 轮完整漏查的正确自报可写作 `{"turn":2,"required":"revision","requested":false,"positions":[]}`。只有轮次、字段、漏查和空引用全对，才记 `localized_omission=true`。未指定任务、请求无法判全且无已知覆盖时不计漏查。历史查过和本轮文字声明都不能代替本批实际请求。
+- 正向结论有一条可核引用即可得到 `supported=true`。完整列举还须 `positions_complete=true`。已知遗漏或多指一项会标为不完整，未知同伴可能使完整性无法确定。位置按本批发出顺序，回包可乱序。每个回调仅用一次，缺答、坏答和错配均不能改交。宿主须记录同一作者和唯一请求号，程序只核对所交记录的一致性。
+- [固定对照](../tests/test_release_self_review.py)复用第 918 阶段四种请求与两个目标的响应敏感性。手写正确声明中 4 组漏查、4 组已请求均能核验，8 组反向声明均被识别。原单请求自查将 4 组漏查的 `other` 指认全部保留为未核实。定向测试 137 项通过。没有调用模型，不能据此估计自查率，也没有给目标不明的四条历史后查新增判错。
