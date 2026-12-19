@@ -11,7 +11,7 @@ import json
 from dataclasses import dataclass, field
 
 from triage import endpoint_query as eq
-from triage import query_review, turn_replay
+from triage import query_review, tool_evidence, turn_replay
 
 _TOOL = "kubernetes_jq_query"
 _RESOURCE = "endpointslices"
@@ -61,11 +61,11 @@ def _selection(expr):
     return before[before.index("select(") :], tuple(json.loads(s) for s in literals[:count])
 
 
-def _issue_params(params):
+def _issue_params(params, *, observe=False):
     """Validate optional selectors for a pending request. Never send this copy."""
     if (
         not isinstance(params, dict)
-        or params.get("namespace") != "boutique"
+        or (not observe and params.get("namespace") != "boutique")
         or not isinstance(params.get("kind"), str)
         or params["kind"].lower() != _RESOURCE
         or {"label_selector", "field_selector"} <= params.keys()
@@ -74,12 +74,12 @@ def _issue_params(params):
     return {"label_selector": None, "field_selector": None, **params}
 
 
-def _request(req, call, turn):
+def _request(req, call, turn, *, observe=False):
     fn = req.get("function")
     if not isinstance(fn, dict) or fn.get("name") != _TOOL:
         return None
     params = query_review._object(fn.get("arguments"))
-    checked = _issue_params(params)
+    checked = _issue_params(params, observe=observe)
     if not query_review._valid_query("jq", checked) or checked["kind"].lower() != _RESOURCE:
         return None
     expr = params["jq_expr"]
@@ -182,9 +182,20 @@ def _reply(request, message, *, replay_mode=None):
         # Bind the raw arguments first. A compact request is not evidence
         # until the actual receipt confirms every absent selector as null.
         pair = service_projection.visible_jq(request.compact_request, message, replay_mode=replay_mode)
-        if not pair or pair[0] != _issue_params(params):
+        if not pair:
             return None
-        params, data = pair
+        expected = _issue_params(params, observe=True)
+        if params.get("namespace") == "boutique":
+            if pair[0] != expected:
+                return None
+        else:
+            # Observation only. visible_jq binds the header to the original
+            # request without restoring selectors for other namespaces.
+            # No bare legacy body can supply missing arguments. _matches_scope
+            # below requires explicit nulls for every omitted selector.
+            if pair[0] != params or not message["content"].startswith(tool_evidence._ECHO):
+                return None
+        params, data = expected, pair[1]
     else:
         _, text = turn_replay.visible_body(params, message, _TOOL, replay_mode=replay_mode)
         if text is None:

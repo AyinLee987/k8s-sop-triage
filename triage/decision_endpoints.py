@@ -54,8 +54,8 @@ def observations(history, *, latest_only):
     # never fill in the result of a more recent same-scope attempt.
     prior = []
     for pos, req, reply in tool_coach._arrivals(history, latest_only=latest_only):
-        action = endpoint_retry._request(req, pos["issued"], pos["turn"])
-        if not action:
+        action = endpoint_retry._request(req, pos["issued"], pos["turn"], observe=True)
+        if not action or not scoped(action):
             continue
         obs = {"visible_from": pos["visible_from"]}
         if query_arguments._plain(req, reply):

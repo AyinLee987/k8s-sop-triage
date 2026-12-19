@@ -92,7 +92,7 @@ def _impossible_log(fn):
 def _endpoint_checks(prefix, turn, issued, prior, port_checks, address_checks, changes):
     for req in prefix[-1]["tool_calls"]:
         n = issued[req["id"]]
-        action = endpoint_retry._request(req, n, turn)
+        action = endpoint_retry._request(req, n, turn, observe=True)
         if not action or not decision_endpoints.scoped(action):
             continue
         if address := decision_endpoints.address_draft(action):
