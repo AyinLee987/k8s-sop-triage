@@ -3038,3 +3038,14 @@ summary = offer.summary() if offer is not None else None
 - 接口开发时发现，选择结束会清掉用于合并的临时摘要。改为核对选择时保存的完整历史摘要。另一个旧前缀重放问题也已修复，开始读取回包或检查新选择便关闭原预览。如果宿主没有通知观察器后续活动，仅凭相同输入不能证明尚未派发。预览不能作为授权。
 - [双组回放](../scripts/revision_table_replay.py)使用原版和只读观察版的同一固定 Holmes 循环。每组 24 份学习历史，451 批、898 次模拟调用，231 批回包顺序不同于发出顺序。每次执行前核对本批已完成预览检查。原请求、回包、顺序和最终历史均与存档一致。7 个候选的坐标、改动和筛选提示与只用当时前缀的离线核对一致。存档中的 768 次成功、14 次错误、116 次无数据只描述原始工具结果。
 - 在第 913 阶段的隔离环境中执行 `python -B -m scripts.revision_table_replay --source <固定源码>`。无实发模型或工具请求。[定向测试](../tests/test_drift_revision_table_observer.py)共 233 项通过。扩展回归 304 个文件、8,210 项通过。
+
+## 第 925 阶段 · 真的把未就绪当成就绪了吗
+
+**在可读的历史请求中没有找到这项误用，停止新增告警。** 用关键词同时出现就报警，会把唯一命中的请求误判。
+
+为什么要查？[EndpointSlice API](https://kubernetes.io/docs/reference/kubernetes-api/discovery/endpoint-slice-v1/#EndpointConditions) 以及 [kube-proxy v1.36.1](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/proxy/endpointslicecache.go#L191) 在解释单个 ready 标记时把未设置视为真。但按 [jq 1.8 的回退规则](https://jqlang.org/manual/v1.8/#alternative-operator)，`.conditions.ready // true` 连明确的假也会转成真。[Traefik 迁移反馈](https://github.com/traefik/traefik/issues/12389)提到缺省值会影响排查，没证明是同一条表达式的问题。实际流量还取决于其他状态和服务配置。
+
+1. [只读统计](../scripts/drift_ready_defaults.py)检查 24 份固定学习历史、898 个原始工具请求。197 个 jq 请求中 1 个参数无法解析，保留未知，165 个资源名不匹配，另 31 个符合 EndpointSlice 名称范围，来自 23 份调查。资源名取单复数及其 `.discovery.k8s.io` 完整组名，忽略大小写、首尾空格。
+2. 31 个中，26 个含 ready 字样，1 个含 `//`，1 个同时出现。回退后紧接 true 或 false 的均为 0。关键词可能来自其他字段、别名、字符串或注释，只用于初筛。
+3. 按[受限投影解析器](../triage/endpoint_query.py)核对唯一共现的完整表达式。对端点列表使用空数组作为备用值，另在同一成员内直接读取 ready。此处的回退没有改写就绪布尔值。未检查其他间接写法是否等价，也没有推断原作者根据回包作了什么判断。
+4. 运行 `python -B -m scripts.drift_ready_defaults` 只打印两组计数。[合成反例](../tests/test_drift_ready_defaults.py)覆盖字符串、另一个字段回退、真假常量、别名、重复键与不可读参数。135 项定向测试通过。无历史表达式执行、额外模型请求、集群操作或原评分变化。
