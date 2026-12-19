@@ -73,7 +73,7 @@ def _inputs(src):
 
 def collect(
     src, *, include_audit=False, include_queries=False, include_coach=False,
-    include_dispatch=False, include_progress=False,
+    include_dispatch=False, include_progress=False, include_metadata=False,
 ):
     rows = []
     for file in _inputs(src):
@@ -111,6 +111,10 @@ def collect(
             from scripts import endpoint_progress_replay
 
             row["progress"] = endpoint_progress_replay.project(raw, row)
+        if include_metadata:
+            from scripts import timeline_metadata
+
+            row["metadata"] = timeline_metadata.project(raw, row)
         if not include_queries:
             for event in row["replay"].get("events", ()):
                 for key in (
@@ -148,6 +152,8 @@ def collect(
     result = {"runs": rows, "guide": guide, "audit": include_audit}
     if include_progress:
         result["progress"] = True
+    if include_metadata:
+        result["metadata"] = True
     if include_coach:
         result["coach"] = True
     if include_dispatch:
@@ -180,6 +186,9 @@ def render(data):
     if data.get("progress"):
         script += TEMPLATE.with_name("timeline_fields.js").read_text(encoding="utf-8")
         draw += "  fieldReview.draw();\n"
+    if data.get("metadata"):
+        script += TEMPLATE.with_name("timeline_metadata.js").read_text(encoding="utf-8")
+        draw += "  metadataReview.draw();\n"
     conflicts = data.get("queries") and any(
         event.get(key, {}).get("selector_conflicts")
         for row in data.get("runs", ())
@@ -220,13 +229,14 @@ def render(data):
 
 def build(
     src, out, *, include_audit=False, include_queries=False, include_coach=False,
-    include_dispatch=False, include_progress=False,
+    include_dispatch=False, include_progress=False, include_metadata=False,
 ):
     if out.suffix.lower() != ".html":
         raise ValueError("expected an HTML destination")
     data = collect(
         src, include_audit=include_audit, include_queries=include_queries,
         include_coach=include_coach, include_dispatch=include_dispatch, include_progress=include_progress,
+        include_metadata=include_metadata,
     )
     html = render(data)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -258,10 +268,14 @@ def main():
     parser.add_argument(
         "--endpoint-progress", action="store_true", help="link visible EndpointSlice fields at each change"
     )
+    parser.add_argument(
+        "--metadata-progress", action="store_true", help="link earliest metadata path issues to later jq replies"
+    )
     args = parser.parse_args()
     try:
         summary = build(
             args.source, args.out, include_audit=args.monitor_audit, include_progress=args.endpoint_progress,
+            include_metadata=args.metadata_progress,
             include_queries=args.query_review, include_coach=args.tool_coach, include_dispatch=args.dispatch_review,
         )
         print(json.dumps(summary))
