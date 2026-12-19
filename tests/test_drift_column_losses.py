@@ -42,7 +42,12 @@ def test_show_which_original_columns_without_disclosing_arguments(
     assert "column_losses" not in decision_drift.pending(h[:3], compacted=False)
     partial = decision_drift.pending(h[:5], compacted=False)
     assert partial["column_losses"] == row["column_losses"]
-    assert not decision_drift.verified_actions(partial)
+    # The earlier array bounds receipt can be verified. Dropping the
+    # column in the later request remains only a gap, never a second error.
+    verified = decision_drift.verified_actions(partial)
+    assert [(v["issued"], v["kind"]) for v in verified] == (
+        [(1, "container_index")] if issue == "container_index" else []
+    )
     assert row["gaps"] == [{"issued": 2, "turn": 2, "kind": "check_fields", "prior": [1]}]
     text = cli.render(full)
     assert ("删列可能改变匹配的对象" in text) == filtered

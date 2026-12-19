@@ -14,6 +14,7 @@ if not __package__:
 
 from scripts import dispatch_review, drift_positions, drift_receipts
 from triage import (
+    decision_columns,
     decision_drift,
     decision_filters,
     decision_log_scope,
@@ -66,6 +67,7 @@ def _check_steps(messages, report, *, followup=False):
     seen, gaps, syntax, status_pages = [], [], [], []
     port_checks, time_checks, column_checks, selector_checks = [], [], [], []
     metadata_checks, address_checks, column_losses, endpoint_changes = [], [], [], []
+    container_checks = []
     address_drafts = {}
     column_changes = []
     if followup:
@@ -104,6 +106,9 @@ def _check_steps(messages, report, *, followup=False):
             for check in step.get("column_checks", ()):
                 _require(holmes_io._same_json(check.get("visible_from", check["turn"]), step["turn"]))
                 column_checks.append(check)
+            for check in step.get("container_checks", ()):
+                _require(holmes_io._same_json(check["visible_from"], step["turn"]))
+                container_checks.append(check)
             if followup and any(
                 q["function"]["name"] == "kubernetes_tabular_query" for q in msg.get("tool_calls") or ()
             ):
@@ -158,6 +163,7 @@ def _check_steps(messages, report, *, followup=False):
     else:
         _require("first_with_time" not in report)
     _require(holmes_io._same_json(column_checks, report.get("column_checks", [])))
+    _require(holmes_io._same_json(container_checks, report.get("container_checks", [])))
     if followup:
         _require(holmes_io._same_json(column_changes, report.get("column_changes", [])))
     _require(holmes_io._same_json(column_losses, report.get("column_losses", [])))
@@ -884,7 +890,8 @@ def render(result):
         port_replies = {p["issued"] for p in row.get("port_checks", ()) if p["stage"] == "reply"}
         earliest = decision_drift.earliest(row)
         address_replies = {p["issued"] for p in row.get("address_checks", ()) if p.get("state") == "exact"}
-        if not earliest and not address_replies:
+        container_replies = {p["issued"] for p in row.get("container_checks", ())}
+        if not earliest and not address_replies and not container_replies:
             lines.append("未定位到能证实的参数解析问题或决策矛盾。")
         times = row.get("time_checks", ())
         for event in decision_drift.actions(row):
@@ -900,6 +907,11 @@ def render(result):
                 lines.append(
                     f"- 第 {check['visible_from']} 轮看到 #{check['issued']} 返回的报错指向第 {check['column']} 列。"
                 )
+        for check in row.get("container_checks", ()):
+            lines.append(
+                f"- 第 {check['turn']} 轮发出 #{check['issued']}，第 {check['visible_from']} 轮看到回包。"
+                + decision_columns.describe_container(check["column"])
+            )
         for check in times:
             if check["stage"] == "reply":
                 tail = "两个字段均有问题，单凭回包无法区分报错位置。" if len(check["fields"]) > 1 else ""
@@ -934,7 +946,7 @@ def render(result):
                     f"- #{error['issued']} 的错误在第 {error['visible_from']} 轮可见。"
                     f"第 {proof['visible_from']} 轮从 {_calls(proof['issued'])} {_observed(proof)}"
                 )
-            elif error["issued"] not in port_replies | address_replies | linked_table:
+            elif error["issued"] not in port_replies | address_replies | linked_table | container_replies:
                 lines.append(
                     f"- 第 {error['visible_from']} 轮看到 #{error['issued']} 报错"
                     f"（第 {error['turn']} 轮发出，{_ERROR_NAMES[error['kind']]}），补证状态未知。"
@@ -1049,11 +1061,13 @@ def _render_verified(compact, report):
                     f"第 {item['turn']} 轮发出 #{item['issued']}，"
                     f"第 {item['verified_from']} 轮选择前已能从回包核实。"
                 )
-                issue = (
-                    "对地址字符串读取了 .ip，应直接取地址。"
-                    if item["kind"] == "address_index"
-                    else "在端点内遍历了空的端口字段，应检查所属切片的端口。"
-                )
+                if item["kind"] == "container_index":
+                    issue = decision_columns.describe_container(item["column"])
+                else:
+                    issue = {
+                        "address_index": "对地址字符串读取了 .ip，应直接取地址。",
+                        "nested_port_iteration": "在端点内遍历了空的端口字段，应检查所属切片的端口。",
+                    }[item["kind"]]
                 text = where + issue
             if "archive_by_issued" in record:
                 text = drift_positions.label(text, record["archive_by_issued"])

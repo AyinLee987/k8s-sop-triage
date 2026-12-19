@@ -208,6 +208,18 @@ def verified_actions(record):
                     "verified_by": "reply",
                 }
             )
+    for check in record.get("container_checks", ()):
+        _require(check["turn"] < check["visible_from"])
+        found.append(
+            {
+                "kind": "container_index",
+                "turn": check["turn"],
+                "issued": check["issued"],
+                "column": check["column"],
+                "verified_from": check["visible_from"],
+                "verified_by": "reply",
+            }
+        )
     return _unique_verified(found)
 
 
@@ -221,6 +233,7 @@ def _completed_actions(history, turn):
     latest = decision_endpoints.observations(history, latest_only=True)
     draft["address_checks"] = list(decision_endpoints.address_receipts(latest, turn + 1))
     draft["port_checks"] = list(decision_endpoints.receipts(latest, turn + 1))
+    draft["container_checks"] = list(decision_columns.container_receipts(history))
     items = verified_actions(draft)
     _require(all(v["turn"] == turn and v["issued"] is not None for v in items))
     return items
@@ -328,6 +341,8 @@ def _classify(prefix, note, *, compare_windows=False):
         }
     if columns := list(decision_columns.checks(prefix[:-1], turn, drafts)):
         step["column_checks"] = columns
+    if containers := list(decision_columns.container_receipts(prefix[:-1])):
+        step["container_checks"] = containers
     if metadata := list(decision_metadata.checks(turn, drafts)):
         step["metadata_checks"] = metadata
     if selectors := list(decision_selectors.checks(prefix[:-1], turn, drafts)):
@@ -411,7 +426,7 @@ def locate(messages, *, compacted):
         events, errors, gaps, syntax = [], [], [], []
         port_checks, address_checks, time_checks, column_checks = [], [], [], []
         first_action, selector_checks, metadata_checks = [], [], []
-        column_losses, endpoint_changes = [], []
+        column_losses, endpoint_changes, container_checks = [], [], []
         first_issue, first_with_time = [], []
         turns = {}
         preview = None
@@ -424,6 +439,7 @@ def locate(messages, *, compacted):
             _require(note["state"] in ("tools", "answer") and note["turn"] == turn)
             step = _classify(messages[: index + 1], note)
             column_checks.extend(step.get("column_checks", ()))
+            container_checks.extend(step.get("container_checks", ()))
             selector_checks.extend(step.get("selector_checks", ()))
             metadata_checks.extend(step.get("metadata_checks", ()))
             if not first_action:
@@ -484,6 +500,7 @@ def locate(messages, *, compacted):
             **({"port_checks": port_checks} if port_checks else {}),
             **({"address_checks": address_checks} if address_checks else {}),
             **({"column_checks": column_checks} if column_checks else {}),
+            **({"container_checks": container_checks} if container_checks else {}),
             **({"column_losses": column_losses} if column_losses else {}),
             **({"endpoint_changes": endpoint_changes} if endpoint_changes else {}),
             **({"selector_checks": selector_checks} if selector_checks else {}),

@@ -6,6 +6,7 @@ from copy import deepcopy
 
 from triage import (
     cart_stream,
+    decision_columns,
     decision_drift,
     decision_observer,
     dispatch_response,
@@ -14,8 +15,8 @@ from triage import (
 
 
 def _needs_verification(step):
-    # The two supported receipt-only findings always have a draft check
-    # (address_checks or port_checks). Projection changes only describe gaps.
+    # Endpoint lookups have draft checks. Valid container indices need a
+    # separate check on the outgoing request. Projection changes describe gaps.
     # Unknown checks still take the full path.
     return bool(
         step["events"]
@@ -153,7 +154,9 @@ class DriftObserver(decision_observer.DecisionObserver):
             if not self._first_action:
                 self._first_action = deepcopy(decision_drift.actions(step))
             self._first_verified = deepcopy(decision_drift._advance_verified(self._first_verified, step))
-            self._may_have_feedback = _needs_verification(step)
+            self._may_have_feedback = _needs_verification(step) or any(
+                decision_columns.container_candidate(req) for req in wire.get("tool_calls") or ()
+            )
             self.current = step
         except Exception:  # noqa: BLE001 - never interrupt delivery or retain a partial finding
             self.active = False

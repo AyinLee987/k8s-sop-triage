@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from triage import (
+    decision_columns,
     decision_drift,
     decision_filters,
     decision_status,
@@ -63,6 +64,8 @@ def _verified_text(item, *, earlier=False):
             detail += "空列不能证明键不存在。请保留对象名和筛选范围。"
     elif kind in ("empty_by_construction", "repeated_address_access"):
         detail = "".join(decision_drift.REASONS[kind])
+    elif kind == "container_index":
+        detail = decision_columns.describe_container(item["column"])
     elif kind == "address_index":
         detail = "对地址字符串读取了 .ip。地址元素本身就是字符串。"
     elif kind == "nested_port_iteration":

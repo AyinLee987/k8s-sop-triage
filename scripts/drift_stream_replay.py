@@ -211,6 +211,10 @@ def check(steps, expected):
             require(type(p.get("visible_from")) is int and p["turn"] < p["visible_from"] <= len(steps))
         else:
             require(p["stage"] == "draft" and "visible_from" not in p)
+    for entry in expected.get("container_checks", ()):
+        require(set(entry) == {"turn", "issued", "visible_from", "column"})
+        require(all(type(v) is int and v >= 1 for v in entry.values()))
+        require(entry["turn"] < entry["visible_from"] <= len(steps))
     updates = Counter()
     if checks := expected.get("metadata_checks"):
         updates["metadata_runs"] += 1
@@ -282,6 +286,8 @@ def check(steps, expected):
             updates["metadata_columns"] += len(entry["metadata"])
         columns = [p for p in expected.get("column_checks", ()) if p.get("visible_from", p["turn"]) == turn]
         require(holmes_io._same_json(current.get("column_checks", []), columns))
+        containers = [p for p in expected.get("container_checks", ()) if p["visible_from"] == turn]
+        require(holmes_io._same_json(current.get("container_checks", []), containers))
         if "first_action" in expected or "seen_action" in current:
             seen = [e for e in decision_drift.earliest(expected) if e["turn"] <= turn]
             require(holmes_io._same_json(current.get("seen_action"), seen))

@@ -14,6 +14,7 @@ if not __package__:
 
 from scripts import dispatch_comparison, drift_positions, drift_relaxed_rows, redecision
 from triage import (
+    decision_columns,
     decision_drift,
     decision_filters,
     decision_log_time,
@@ -83,6 +84,10 @@ def _read(pos, request, reply):
         if not query_review._valid_query(kind, dict.fromkeys(query_review._FIELDS[kind]) | args):
             return None
         state = tool_retry_context._response(request, reply, name, args)
+        # A missing optional argument may preclude generic page comparison
+        # while the bound diagnostic still identifies the one indexed column.
+        if state == "unverified" and kind == "table" and decision_columns.container_column(request, reply):
+            state = "diagnostic"
     return Read(pos, name, args, None, state, reply)
 
 
@@ -111,7 +116,7 @@ def _relation(action, source, other, changed, address):
     elif kind == "invalid_field_selector":
         if changed == ["field_selector"] and not other.args.get("field_selector"):
             return "clear_selector_only"
-    elif kind == "invalid_column_path" and (plan := table_columns._columns(source.args)):
+    elif kind in ("invalid_column_path", "container_index") and (plan := table_columns._columns(source.args)):
         if holmes_io._same_json(other.args, plan[2]):
             return "repair_columns_only"
         if holmes_io._same_json(other.args, plan[3]):
@@ -406,6 +411,7 @@ _LABELS = {
     "median_conflict": "中位数",
     "address_index": "地址字符串取字段",
     "nested_port_iteration": "在端点内遍历端口",
+    "container_index": "第二个普通容器镜像越界",
 }
 
 

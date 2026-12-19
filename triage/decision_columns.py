@@ -9,7 +9,13 @@ from __future__ import annotations
 
 import re
 
-from triage import query_review, tool_coach, tool_retry_context, turn_replay
+from triage import (
+    query_review,
+    table_columns,
+    tool_coach,
+    tool_retry_context,
+    turn_replay,
+)
 
 _TOOL = "kubernetes_tabular_query"
 # Restrict the whole projection: no unions, arbitrary filters, braces,
@@ -77,6 +83,36 @@ def diagnostic(req, reply, sent, category):
     if query_review._classify("table", {**_OPTIONAL, **sent}, data) != category or data["header"] is not None:
         return None
     return data["stderr"]
+
+
+def container_candidate(req):
+    """Keep eligible requests pending without raising a draft warning."""
+    if (sent := table_args(req)) and sent["kind"] == "deployments" and (plan := table_columns._columns(sent)):
+        return sent, plan[1][0]
+    return None
+
+
+def container_column(req, reply):
+    """Only one indexed column can explain this exact error on a one-element list."""
+    if candidate := container_candidate(req):
+        sent, column = candidate
+        error = table_columns._ERRORS["deployments"]
+        if diagnostic(req, reply, sent, "columns") in (error, error + "\n", error + "\r\n"):
+            return column
+    return None
+
+
+def container_receipts(history):
+    for pos, req, reply in tool_coach._arrivals(history):
+        if column := container_column(req, reply):
+            yield {**pos, "column": column}
+
+
+def describe_container(column):
+    return (
+        f"第 {column} 列读取第二个普通容器的镜像时越界，至少一个对象只有一个普通容器。"
+        "先按对象核对容器名称和镜像。"
+    )
 
 
 def _first_diagnostic(req, reply, sent, first):

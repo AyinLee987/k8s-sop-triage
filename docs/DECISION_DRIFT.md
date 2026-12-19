@@ -1970,3 +1970,11 @@ python -B -I -S scripts/decision_drift.py --run FL03-r3 --first-verified --follo
 - **非空版本注解与核实到版本号分开。** [Kubernetes 控制器](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/controller/deployment/util/deployment_util.go#L201-L240)按十进制整数读取。这里逐行比对仍只接受更窄的正整数写法，未通过本地比对不代表 Kubernetes 必定拒绝。
 
 [28 个针对性对照](../tests/test_drift_metadata_consistency.py)中，最初 23 个有 15 个未通过，补查服务端筛选后另有 3 个误收，修后全部通过。24 份旧记录中四张元数据页均保留，首错位置和全部后查 JSON 未变。
+
+## 第 856 阶段 · 合法的容器下标，什么时候才能确认越界？
+
+FL02-r3 的首次可核实问题从第 16 轮 #28 提前到**第 3 轮 #5 第 6 列**。请求要读每个 Deployment 的第二个普通容器镜像。多容器时写法合法，第 3 轮发出时没有证据报错。整批返回后、第 4 轮选择前，已核实的报错表明至少一个对象只有一个普通容器。无法从中指认具体对象。#28 的参数问题仍在。
+
+- [Holmes 的表格工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L305-L355) 使用 [kubectl 的逐列取值](https://github.com/kubernetes/kubernetes/blob/v1.36.1/staging/src/k8s.io/kubectl/pkg/cmd/get/customcolumn.go#L206-L242)。[JSONPath 的下标检查](https://github.com/kubernetes/client-go/blob/v0.36.1/util/jsonpath/jsonpath.go#L284-L307) 发生在处理对象时。仅接受可解释整张表且只有一个候选列的已知模板、请求回显吻合、无表头和行、明确索引 1 且长度 1 的回包。
+- 只增补回包核实的动作。删列不会变成另一个错误，删完有行也不能证明补查到第二项。原草稿口径的 `first_action` 及已有预览保持原样。用 `python -m scripts.decision_drift --run FL02-r3 --after-replies 3 --verify` 检查本批。相邻两批均没出现这条提示。
+- 24 份学习调查逐轮复核，23 份的首错和后查输出未变。仍有 18 份能定位，首批 16 份能在草稿核实，2 份需要回包。全部 41 个动作中 33 个在草稿、8 个依靠回包。离线 Holmes 核对 451 批，37 次模拟输入承载 40 个工具动作，另 438 次不变。终稿 1 项没有下一次调用。仅回放原答，无线上模型和工具调用，不能计算主动自纠率。
