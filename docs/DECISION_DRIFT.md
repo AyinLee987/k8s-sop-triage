@@ -2925,3 +2925,20 @@ python -B -m scripts.inventory_self_check --source <pinned-source> --jq <jq-linu
 [固定 Holmes 循环](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1369-L1379)把模型消息和这批工具请求一并保存，但没有把一句公开说明自动绑定到一条调用。因此，同类后查即使没取原字段，也无法据此给原作者再判一次错。复现用 `python -B -m scripts.drift_metadata_context`。[定向回归](../tests/test_drift_metadata_context.py)共 20 项通过。
 
 下一步借鉴 [IDSS 对任务和事实的分开跟踪](https://aclanthology.org/2026.findings-emnlp.1428/)和 [AgentRx 的约束适用条件](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/)。用两个不同工单对照同一查询，测试能否识别一次明确交付中缺少的字段。无任务约定时保留未知。
+
+## 第 918 阶段 · 同一查询换了工单会得出相反判断吗
+
+[配对对照](../scripts/release_goal_controls.py)有两种当前工单。都要对照两个 ReplicaSet 的名称，另外分别要顶层发布序号或第一个普通容器的镜像。[kubectl 读取的发布序号](https://github.com/kubernetes/kubectl/blob/v0.36.1/pkg/util/deployment/deployment.go#L30-L34)来自对象注解。两类字段可能相关，但不能相互替代。
+
+同一清单先取原值，再分别只改第一个对象的发布序号、只改它的首容器镜像。第二个对象不动。用固定 Holmes 模板和 jq 1.8.1 的回包差异判断能否看见该字段的变化。每种读取同时验证底层单页及分页，合计 24 份合成回包。没有重放历史命令。
+
+| 四种固定请求 | 改发布序号时回包变了 | 改镜像时回包变了 |
+| --- | --- | --- |
+| 只取名 | 否 | 否 |
+| 名称及发布序号 | 是 | 否 |
+| 名称及镜像 | 否 | 是 |
+| 三项全取 | 是 | 是 |
+
+8 组请求与工单组合里，4 组可辨，4 组不可辨。若一律要求继续取发布序号，会对只需镜像的任务误报一次、漏报一次。这是假设规则的对照，不能据此估计现场误报率。复现用 `python -B -m scripts.release_goal_controls --source <固定源码> --jq <固定二进制>`。[定向测试](../tests/test_drift_release_goal_controls.py)与关联回归 42 项通过。
+
+后续将交付要求在请求生成前固定，增加声明一致、相反、缺失三种条件，另设没有工单目标的控制组。只检查明示要求本批取得的字段，必须允许后续工作转向新目标。
