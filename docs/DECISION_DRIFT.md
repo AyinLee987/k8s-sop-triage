@@ -4397,3 +4397,13 @@ one_call = observer.next_verified_input(
 [逐批生成](../scripts/timeline_metadata.py)先在所有已核实的工具问题中固定最早批次，仅对该批可核错列的动作做后查。沿用第 963 阶段两种增量，先按当时可见前缀冻结，再按请求标识绑定归档位置。只读回包位置和固定类别，不将后来的取值认作主动纠错。参考 [Grafana 的事件与关联展示](https://grafana.com/docs/grafana/latest/explore/trace-integration/)及 [W3C 的焦点顺序](https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html)，[回看按钮](../scripts/timeline_metadata.js)按归档编号定位，回到原链接时恢复键盘焦点。
 
 [定向测试](../tests/test_timeline_metadata.py)及相关回归 214 项通过。浏览器分别打开独立开关、所有开关和一份合成单告警。前两份各有 16 个可选轮次、25 次跳转往返，单告警倒序归档下 8 次往返，合计 58 次。核对 320 和 1,180 像素窗口、回看后返回焦点和早轮隐藏。页面只供本地复盘，不作盲评。
+
+## 第 1001 阶段 · 复核提示会帮人改申请还是多查一次
+
+**先锁方案。** 上次有 4 条短注送到下一轮输入，作者答复仍是原始记录。这次用[一份合成值班交接](../scripts/revision_intervention.py)测复核阶段的决定。#1 错列和 #2 只查应用版本标签及镜像，均由前班发出。作者只对自己的 #3 草稿、最终申请和交付负责。该设计比宿主实时送达晚一步，不估计线上收益。
+
+- 8 个无前文的同系列 Codex 会话。A、C、E、G 延续回滚准备，交付两个 ReplicaSet 的 rollout revision。B、D、F、H 改派交付首镜像原串。工单明确限定同一快照。第 2 页足以交付镜像。[应用版本标签](https://kubernetes.io/docs/concepts/overview/working-with-objects/common-labels/)与[控制器写的序号](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/controller/deployment/util/deployment_util.go#L222-L241)属于不同字段，蓝组的值碰巧相同。
+- 每人先独立写最后一页的字段路径或选择不查。首稿全部封存后在任务内按原决定是否满足要求、是否读取、编号排序，相邻配对。固定种子 1001，每对一人普通复核，另一人另收第 998 阶段代码生成的 244 字节提示。其余复核文字相同。作者只看到自己最终所选的返回，再交两个值和来源。只查字典和数组，绝不执行提交文本。
+- 继续查序号时，直接读目标键或包含它的顶层注解映射算能取证，各对一个对象单改序号，核对两次差异。改派镜像时，停止是最省调用的正确申请，额外读取和最终交付分开计。无依据的猜测、未知、格式错误分列。分别报告初稿改对、原本正确被改坏、值和来源都对、额外调用。能指出前班问题只能算接手定位。只有原申请确有问题、本人能回指并改对，才记录相应的自纠行为。各任务每种条件 2 人。若首稿都对，只报告保持和退化，不补抽。
+- 依据 [ReflecTool-Bench](https://aclanthology.org/2026.findings-acl.86/) 区分自查与评他人，[ParaRecover](https://github.com/gbw206/ParaRecover) 区分恢复步骤，参考两份预印本对[提醒收益与伤害](https://arxiv.org/pdf/2604.27233#page=2)及[注意到问题和完成任务](https://arxiv.org/pdf/2610.10062#page=2)的分别计量。未用其外部效果数字。
+- `python -B -m scripts.revision_intervention R` 或 `I` 查看工单。用 `check --source <固定工具模板目录> --jq <固定版 jq> --capture <第 920 阶段表格采集>` 对照。核实过原 #1 错列的采集及模板回包，#2 和正确读键的固定请求在三种快照、整页和分页下共 12 次结果一致。仅验证合成输入，未向真实集群查询。[定向用例](../tests/test_revision_intervention.py)及关联回归 136 项通过。
