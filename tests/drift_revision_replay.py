@@ -37,7 +37,13 @@ def _preview(h, row):
     check, position = row["check"], row["position"]
     if check == "confirm_window":
         draft = dispatch_draft.preview_open_log_end(h, position=position)
-    elif check == "quotes":
+    elif check == "confirm_revision_query":
+        proposal = drift_repair.preview_revision_query(h, compacted=False, issued=row["issued"])
+        require(proposal.params and proposal.state == check)
+        return {"name": proposal.summary()["tool"], "arguments": json.dumps(proposal.params)}
+    elif check == "confirm_all_ports":
+        draft = drift_repair.preview_all_service_ports(h, compacted=False, issued=row["issued"])
+    elif check in ("quotes", "address"):
         draft = dispatch_draft.prepare(h, static_checks=True)
     else:
         return None
@@ -58,20 +64,26 @@ def audit():
             counts["batches"] += 1
             for row in report["actions"]:
                 current = msg["tool_calls"][row["position"] - 1]["function"]
-                if current["name"] != "fetch_pod_logs":
-                    continue
                 proposed = _preview(h, row)
                 if proposed is None:
                     continue
                 result = drift_revision.compare(
                     h, compacted=False, issued=row["issued"], replacement=proposed
                 )
-                require(
-                    result["state"] == "compared" and not result["changes"] and not result["peers_changed"]
-                )
+                check = row["check"]
+                require(result["state"] == ("partial" if check == "address" else "compared"))
+                require(not result["changes"] and not result["peers_changed"])
                 require(result["before"] == [row["kind"]] and not result["after"])
-                require(result["confirm"] == (["end_time"] if row["check"] == "confirm_window" else []))
-                counts[row["check"]] += 1
+                expected = {
+                    "confirm_window": ["end_time"],
+                    "confirm_revision_query": ["tool"],
+                    "confirm_all_ports": ["service_port"],
+                    "address": ["projection"],
+                }
+                require(result["confirm"] == expected.get(check, []))
+                counts[check] += 1
+                if check == "quotes" and current["name"] == "fetch_pod_logs":
+                    counts["log_quotes"] += 1
     require(counts["runs"] == 24 and counts["batches"] == 451)
     return counts
 

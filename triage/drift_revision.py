@@ -10,7 +10,9 @@ from triage import (
     log_arguments,
     log_retry,
     log_stages,
+    query_arguments,
     query_review,
+    revision_fields,
 )
 from triage.dispatch_review import _require
 
@@ -63,6 +65,60 @@ def _logs(before, after):
     return changes, confirm
 
 
+def _query(fn, *, source):
+    kind = query_review.TOOLS.get(fn["name"])
+    if not kind:
+        return None
+    raw = fn["arguments"]
+    params = query_review._object(raw)
+    if source and not params and (issue := query_arguments.diagnose(kind, raw)):
+        params = issue.params
+    if not params:
+        return None
+    optional = {"namespace": None, "field_selector": None, "label_selector": None}
+    if kind == "table":
+        optional["filter_pattern"] = None
+    values = {**optional, **params}
+    if not query_review._valid_query(kind, values):
+        return None
+    return kind, values
+
+
+def _queries(before, after):
+    old = _query(before, source=True)
+    new = _query(after, source=False)
+    if not old or not new:
+        return None
+    src, a = old
+    dst, b = new
+    changes, confirm = [], []
+    for key in ("kind", "namespace", "field_selector", "label_selector", "filter_pattern"):
+        changes.extend(_delta(key, a.get(key), b.get(key)))
+    if src != dst:
+        confirm.append("tool")
+    if a["kind"] != b["kind"]:
+        return changes, [*confirm, "projection"]
+    if src == dst and a[query_review._FIELD[src]] == b[query_review._FIELD[dst]]:
+        return changes, confirm
+    if a.get("filter_pattern") or b.get("filter_pattern"):
+        confirm.append("row_filter")
+    fields = revision_fields.projection(src, a)
+    updated = revision_fields.projection(dst, b)
+    if not fields or not updated:
+        return changes, [*confirm, "projection"]
+    for field in sorted(fields.keys() | updated.keys()):
+        old_count, new_count = fields.get(field), updated.get(field)
+        if "unspecified" in (old_count, new_count):
+            confirm.append(field)
+            if old_count and new_count:
+                continue
+        if old_count and new_count and old_count != new_count:
+            changes.append({"field": field, "change": "changed", "from": old_count, "to": new_count})
+        else:
+            changes.extend(_delta(field, old_count, new_count))
+    return changes, confirm
+
+
 def _facts(history, step, issued):
     rows = [r for r in decision_drift.verified_actions(step) if r["turn"] == step["turn"]]
     own = [r["kind"] for r in rows if r["issued"] == issued]
@@ -109,9 +165,12 @@ def compare(history, *, compacted, issued, replacement):
         comparison = None
         if previous["name"] == replacement["name"] == _LOG:
             comparison = _logs(previous, replacement)
+        elif previous["name"] in query_review.TOOLS:
+            comparison = _queries(previous, replacement)
         if comparison is not None:
             changes, confirm = comparison
-            result.update(state="compared", changes=changes, confirm=confirm)
+            state = "partial" if "projection" in confirm else "compared"
+            result.update(state=state, changes=changes, confirm=confirm)
         return result
     except dispatch_review._INVALID:
         return {"state": "invalid"}
