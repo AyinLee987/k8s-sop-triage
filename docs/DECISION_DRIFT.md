@@ -2663,3 +2663,22 @@ FL09-r2 第 2 轮同时发出 #3 和 #4。两个字段选择器都缺少比较�
 [检查器](../triage/decision_cart_counts.py)只识别已知查询形式、同一 Pod 和相同绝对时间窗，要求查询时窗口已经结束。展示上限为 1。重复候选或可见的同一 Pod 同一请求号记录冲突时不配对。两次读取即使输入行数相同，也不能证明读取了同样的完成记录。仅提示用同一份数据按方法和时长重新计数，未将查询本身算作走偏。
 
 [合成负控](../tests/test_drift_cart_counts.py)覆盖错序、提前查询、缺省筛选、同号冲突、改写提示和伪造计数。38/1200 与 39/1200 都显示 3.2%，单页自洽不能代替归档核对。
+
+## 第 901 阶段 · 下一次模型输入能看到跨查询提示吗
+
+[观察器](../triage/decision_drift_observer.py)新增 `cart_counts=True`，默认关闭。宿主确认模型上下文余量、收到完整工具回包后，可在原模型输入点使用以下方式。
+
+~~~python
+copy = observer.next_verified_input(
+    history, compacted=False, max_added_bytes=1024, cart_counts=True
+)
+# 仅下一次输入使用 copy。返回 None 时继续用 history。选择和持久化始终使用原历史。
+~~~
+
+只检查本批可能新出现的配对，再从未改写的原前缀复核。按工具调用身份把说明放在每对发出号较大的那份回包上，并列出两份来源和两个阶段的行数。已核实错误、原有补查证据和改稿建议优先。剩余字节放不下本次所有配对时一条也不加。UTF-8 字节只限制附注大小。它不能保证分词后的上下文余量。
+
+[离线回放](../scripts/drift_cart_prompt.py)使用 `LITELLM_LOCAL_MODEL_COST_MAP=True python -m scripts.drift_cart_prompt --source <fixed-source>`。三组均通过[固定版 Holmes 输入点](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1372)。第一组只读取现场核对结果并用归档复验。第二组只投递原定位，第三组另开购物车计数提示。核对交给模型替身的实际消息。每组 24 份调查、475 次选择、451 批、898 个回包。
+
+**原定位覆盖的 37 次输入保持不变。仅 FL07-r2 的第 16 轮新增两项，共 689 个字节。** #38 收到 #35 与 #38 的核对，#39 收到 #34 与 #39 的核对。原始请求、回包顺序、历史及预置答复不变。[负控](../tests/test_drift_cart_prompt.py)覆盖反序、预算差 1 字节、附注校验失败、保留原错误、错贴、重复使用和后续轮次。
+
+这一步只证明提示能按时送到。没有调用线上模型、实际运行历史查询或更改生产配置。是否能改善原作者的判断仍待检验。

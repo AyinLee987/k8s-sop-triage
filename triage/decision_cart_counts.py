@@ -70,6 +70,21 @@ def _describe(path, post, three):
     )
 
 
+def possible(history):
+    """Cheap suppression only. Positive results still need the entire original prefix."""
+    try:
+        draft = next(m for m in reversed(history) if m["role"] == "assistant")
+        for request in draft.get("tool_calls") or ():
+            fn = request["function"]
+            if fn["name"] == _TOOL:
+                params = query_review._object(fn["arguments"])
+                if params and isinstance(params.get("filter"), str) and params["filter"] in _PATTERNS:
+                    return True
+    except Exception:  # noqa: BLE001 - this optional scan never authorizes a note
+        return False
+    return False
+
+
 def review(history):
     """Only pairs first completed by the latest batch. No inference about the cause of an incident."""
     turn, _ = drift_prompt._checked_history(history)

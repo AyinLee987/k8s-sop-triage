@@ -128,6 +128,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         log_followup=False,
         symptom_scope=False,
         repair_guidance=False,
+        cart_counts=False,
     ):
         """Optional one-call copy for this batch only. Never persist it or pass it to choose.
 
@@ -139,6 +140,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         log_followup=True adds newly checked log pages after first-batch time errors.
         symptom_scope=True separates the first confirmed refusal from slow checkouts.
         repair_guidance=True adds field-preservation cautions after rechecking proposals.
+        cart_counts=True separates the counters on two /cart reads with no verified shared input.
         No tool authorization, replacement or additional model call is implied.
         """
         # This private flag can only suppress work. Never use the mutable
@@ -153,7 +155,8 @@ class DriftObserver(decision_observer.DecisionObserver):
             row["kind"] == "literal_log_time" and row["turn"] < self.observed for row in self._first_verified
         ):
             logs = self._first_verified
-        if not self._may_have_feedback and not first and not logs and symptom_scope is not True:
+        cart = cart_counts is True and decision_cart_counts.possible(history)
+        if not self._may_have_feedback and not first and not logs and symptom_scope is not True and not cart:
             return None
         note = self._completed(
             history,
@@ -166,6 +169,7 @@ class DriftObserver(decision_observer.DecisionObserver):
                 log_first=logs,
                 symptom_scope=symptom_scope is True,
                 repair_guidance=repair_guidance is True,
+                cart_counts=cart,
             ),
         )
         return note["messages"] if note else None

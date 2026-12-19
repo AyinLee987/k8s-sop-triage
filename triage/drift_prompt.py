@@ -17,6 +17,7 @@ from triage import (
 _MARK = "【本次日志核对】"
 _VERIFIED = "【本地动作核对】"
 _SCOPE = "【单笔失败与慢请求】"
+_CART = "【购物车计数口径】"
 _REPLY_FIELDS = {"role", "name", "tool_call_id", "content", "token_count", "status", "error", "return_code"}
 
 
@@ -301,6 +302,32 @@ def _with_guidance(history, turn, issued, edits, budget):
     return edits
 
 
+def _with_cart(history, turn, issued, edits, budget):
+    """Add all fresh pairs after higher-priority notes, or keep the original verified input."""
+    try:
+        from triage import decision_cart_counts
+
+        if any(_CART in str(m.get("content", "")) for m in history):
+            return edits
+        report = decision_cart_counts.review(history)
+        dispatch_review._require(report["through_turn"] == turn)
+        notes = {}
+        for item in report["pairs"]:
+            # Global issue order is stable across completion order. The higher
+            # ordinal always belongs to the batch that completed this pair.
+            anchor = max(item["path"]["issued"], item["post"]["issued"])
+            dispatch_review._require(anchor not in notes)
+            notes[anchor] = item["note"]
+        combined = dict(edits)
+        for i, suffix in _suffixes(history, issued, _CART, notes).items():
+            combined[i] = combined.get(i, "") + suffix
+        if sum(len(v.encode("utf8")) for v in combined.values()) <= budget:
+            return combined
+    except Exception:  # noqa: BLE001 - never suppress a verified error for an optional caution
+        return edits
+    return edits
+
+
 def _prepare(
     history,
     max_added_bytes,
@@ -310,6 +337,7 @@ def _prepare(
     log_first=(),
     symptom_scope=False,
     repair_guidance=False,
+    cart_counts=False,
 ):
     """Only for a fresh observer's verified _completed callback. None keeps the ordinary path."""
     if type(max_added_bytes) is not int or max_added_bytes <= 0:
@@ -353,10 +381,14 @@ def _prepare(
                 combined[index] = combined.get(index, "") + suffix
             if sum(len(t.encode("utf8")) for t in combined.values()) <= max_added_bytes:
                 edits = combined
-    if not edits or sum(len(t.encode("utf8")) for t in edits.values()) > max_added_bytes:
+    if sum(len(t.encode("utf8")) for t in edits.values()) > max_added_bytes:
         return None
-    if repair_guidance is True and verified is True and _plain_replies(history):
+    if edits and repair_guidance is True and verified is True and _plain_replies(history):
         edits = _with_guidance(history, turn, issued, edits, max_added_bytes)
+    if cart_counts is True and verified is True and _plain_replies(history):
+        edits = _with_cart(history, turn, issued, edits, max_added_bytes)
+    if not edits:
+        return None
     copy = deepcopy(history)
     for i, suffix in edits.items():
         copy[i]["content"] += suffix
