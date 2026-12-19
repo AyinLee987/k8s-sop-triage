@@ -14,6 +14,7 @@ _REPLICA = {
     ".status.readyReplicas": ("ready_replicas", "single"),
     ".metadata.creationTimestamp": ("created", "single"),
     revision_projection._REV: ("revision", "single"),
+    revision_projection.ESCAPED_REV: ("revision", "single"),
     revision_projection._FIRST: ("image", "first"),
     revision_projection._ALL: ("image", "all"),
 }

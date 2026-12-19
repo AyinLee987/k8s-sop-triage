@@ -10,6 +10,7 @@ from triage import (
     endpoint_scope,
     query_review,
     revision_fields,
+    revision_projection,
 )
 from triage.redecision import require
 
@@ -34,7 +35,9 @@ def _projection(fn, namespace):
         return None
     # The known table spelling for this dotted annotation is itself faulty.
     # Never use its intended column as proof that a revision was requested correctly.
-    if tool == "table" and "revision" in fields:
+    if tool == "table" and any(
+        col.partition(":")[2] == revision_projection._REV for col in params["columns"].split(",")
+    ):
         return None
     return fields
 

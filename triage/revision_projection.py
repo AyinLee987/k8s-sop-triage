@@ -8,6 +8,7 @@ from triage import decision_columns, decision_drift, query_review
 
 _NAME = ".metadata.name"
 _REV = ".metadata.annotations.deployment.kubernetes.io/revision"
+ESCAPED_REV = r".metadata.annotations.deployment\.kubernetes\.io/revision"
 _FIRST = ".spec.template.spec.containers[0].image"
 _ALL = ".spec.template.spec.containers[*].image"
 _FIELDS = {

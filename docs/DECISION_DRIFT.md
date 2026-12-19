@@ -2979,3 +2979,11 @@ if check is not None:
 5 个请求都能读取当时要求的字段，但第 919 阶段的检查器只有 **3/5** 能确认草稿已请求该字段，另 2 个使用了相同的转义表格列。两处点号都转义时，表格发布序号从 17 变 18，另一行仍是 19。去掉转义后两行一直是 `<none>`。这与 [kubectl 的解析入口](https://github.com/kubernetes/kubectl/blob/v0.36.1/pkg/cmd/get/customcolumn.go#L168-L177)、[client-go 字段解析](https://github.com/kubernetes/client-go/blob/v0.36.1/util/jsonpath/parser.go#L400-L432)和 [Kubernetes 的转义示例](https://kubernetes.io/docs/reference/kubectl/jsonpath/)一致。只验证该固定路径。
 
 复现时先在有固定客户端的环境执行 `python -B -m scripts.release_handoff --capture <新文件>`。再在隔离 Linux 环境运行同一命令，指向该文件并附加 `--source <固定源码> --jq <固定二进制>`。128 项定向测试通过。
+
+## 第 921 阶段 · 识别两个点号都已转义的发布序号列
+
+[字段识别](../triage/revision_fields.py)增加一条经过上一阶段客户端和模板双重核对的路径 `.metadata.annotations.deployment\.kubernetes\.io/revision`。限定 ReplicaSet 顶层注解。工单检查仍拒绝把缺少转义的写法计作已正确请求。改稿比较时可对照原本想查的字段与修改后实际选取的字段，并分别报告两侧的路径错误。整行筛选条件不变时仍需重新核实筛选。
+
+- 同一批封存请求从 **3/5 到 5/5** 能核实草稿要取的字段，15 份合成回包原样复核。新增两次来自同一种有效写法。不能把它们当成两种新能力，也不能据此计算模型纠错收益。
+- [反例](../tests/test_drift_release_escaped.py)包括仅转义一处、双重转义、换到模板注解、相近键、重复别名和混入未转义列，均未认作合规。定向回归 155 项通过。
+- 这一步只认列路径。即使目标字段整体一样，也还不能确认原列位置、别名与其他参数都保留，更不能自动替换。
