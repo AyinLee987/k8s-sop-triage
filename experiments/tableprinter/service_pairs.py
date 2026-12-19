@@ -88,7 +88,7 @@ class API(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def _run(server, folder):
+def _client(server, folder):
     exe = shutil.which("kubectl")
     if not exe:
         raise RuntimeError("kubectl v1.36.1 required")
@@ -144,7 +144,10 @@ def _run(server, folder):
     version = invoke("version", "--client", "-o", "json")
     if version.returncode or json.loads(version.stdout)["clientVersion"]["gitVersion"] != "v1.36.1":
         raise RuntimeError("kubectl v1.36.1 required")
+    return invoke
 
+
+def _run(server, invoke):
     def read(name, kind):
         server.name = name
         server.reads = []
@@ -177,16 +180,20 @@ def _run(server, folder):
     return data
 
 
-def generate():
+def _isolated(render):
     with TemporaryDirectory() as tmp, HTTPServer(("127.0.0.1", 0), API) as server:
         server.errors = []
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            return _run(server, Path(tmp))
+            return render(server, _client(server, Path(tmp)))
         finally:
             server.shutdown()
             worker.join()
+
+
+def generate():
+    return _isolated(_run)
 
 
 if __name__ == "__main__":

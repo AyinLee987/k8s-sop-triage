@@ -1,0 +1,2883 @@
+{
+  "client": "v1.36.1",
+  "paths": [
+    ".metadata.name",
+    ".metadata.labels",
+    ".metadata.labels.app",
+    ".spec.type",
+    ".spec.selector",
+    ".spec.selector.app",
+    ".spec.selector.track",
+    ".spec.ports",
+    ".spec.ports[*]",
+    ".spec.ports[*].name",
+    ".spec.ports[*].port",
+    ".spec.ports[*].targetPort",
+    ".spec.ports[*].protocol",
+    ".spec.ports[0]",
+    ".spec.ports[0].name",
+    ".spec.ports[0].port",
+    ".spec.ports[0].targetPort",
+    ".spec.ports[0].protocol",
+    ".spec.ports[1]",
+    ".spec.ports[1].name",
+    ".spec.ports[1].port",
+    ".spec.ports[1].targetPort",
+    ".spec.ports[1].protocol",
+    ".spec.ports[]",
+    ".spec.ports[].name",
+    ".spec.ports[].port",
+    ".spec.ports[].targetPort",
+    ".spec.ports[].protocol"
+  ],
+  "rows": [
+    {
+      "service": "shippingservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "shippingservice"
+      },
+      "cells": [
+        "shippingservice",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "ClusterIP",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "<none>",
+        "[map[name:grpc port:50051 protocol:TCP targetPort:50051] map[name:metrics port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051],map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "metrics",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "shippingservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "shippingservice",
+        "track": "canary"
+      },
+      "cells": [
+        "shippingservice",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "ClusterIP",
+        "map[app:shippingservice track:canary]",
+        "shippingservice",
+        "canary",
+        "[map[name:grpc port:50051 protocol:TCP targetPort:50051] map[name:metrics port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051],map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "metrics",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "shippingservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "other"
+      },
+      "cells": [
+        "shippingservice",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "ClusterIP",
+        "map[app:other]",
+        "other",
+        "<none>",
+        "[map[name:grpc port:50051 protocol:TCP targetPort:50051] map[name:metrics port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051],map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "metrics",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "shippingservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "other",
+        "track": "canary"
+      },
+      "cells": [
+        "shippingservice",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "ClusterIP",
+        "map[app:other track:canary]",
+        "other",
+        "canary",
+        "[map[name:grpc port:50051 protocol:TCP targetPort:50051] map[name:metrics port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051],map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "metrics",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "shippingservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "shippingservice"
+      },
+      "cells": [
+        "shippingservice",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "ClusterIP",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "<none>",
+        "[map[name:grpc port:9090 protocol:TCP targetPort:50051] map[name:metrics port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051],map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "metrics",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "shippingservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "shippingservice",
+        "track": "canary"
+      },
+      "cells": [
+        "shippingservice",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "ClusterIP",
+        "map[app:shippingservice track:canary]",
+        "shippingservice",
+        "canary",
+        "[map[name:grpc port:9090 protocol:TCP targetPort:50051] map[name:metrics port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051],map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "metrics",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "shippingservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "other"
+      },
+      "cells": [
+        "shippingservice",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "ClusterIP",
+        "map[app:other]",
+        "other",
+        "<none>",
+        "[map[name:grpc port:9090 protocol:TCP targetPort:50051] map[name:metrics port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051],map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "metrics",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "shippingservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "other",
+        "track": "canary"
+      },
+      "cells": [
+        "shippingservice",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "ClusterIP",
+        "map[app:other track:canary]",
+        "other",
+        "canary",
+        "[map[name:grpc port:9090 protocol:TCP targetPort:50051] map[name:metrics port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051],map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "metrics",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "shippingservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "shippingservice"
+      },
+      "cells": [
+        "shippingservice",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "ClusterIP",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "<none>",
+        "[map[name:metrics port:50051 protocol:TCP targetPort:50051] map[name:grpc port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051],map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "grpc",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "shippingservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "shippingservice",
+        "track": "canary"
+      },
+      "cells": [
+        "shippingservice",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "ClusterIP",
+        "map[app:shippingservice track:canary]",
+        "shippingservice",
+        "canary",
+        "[map[name:metrics port:50051 protocol:TCP targetPort:50051] map[name:grpc port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051],map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "grpc",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "shippingservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "other"
+      },
+      "cells": [
+        "shippingservice",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "ClusterIP",
+        "map[app:other]",
+        "other",
+        "<none>",
+        "[map[name:metrics port:50051 protocol:TCP targetPort:50051] map[name:grpc port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051],map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "grpc",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "shippingservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "other",
+        "track": "canary"
+      },
+      "cells": [
+        "shippingservice",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "ClusterIP",
+        "map[app:other track:canary]",
+        "other",
+        "canary",
+        "[map[name:metrics port:50051 protocol:TCP targetPort:50051] map[name:grpc port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051],map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "grpc",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "shippingservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "shippingservice"
+      },
+      "cells": [
+        "shippingservice",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "ClusterIP",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "<none>",
+        "[map[name:metrics port:9090 protocol:TCP targetPort:50051] map[name:grpc port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051],map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "grpc",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "shippingservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "shippingservice",
+        "track": "canary"
+      },
+      "cells": [
+        "shippingservice",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "ClusterIP",
+        "map[app:shippingservice track:canary]",
+        "shippingservice",
+        "canary",
+        "[map[name:metrics port:9090 protocol:TCP targetPort:50051] map[name:grpc port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051],map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "grpc",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "shippingservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "other"
+      },
+      "cells": [
+        "shippingservice",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "ClusterIP",
+        "map[app:other]",
+        "other",
+        "<none>",
+        "[map[name:metrics port:9090 protocol:TCP targetPort:50051] map[name:grpc port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051],map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "grpc",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "shippingservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "other",
+        "track": "canary"
+      },
+      "cells": [
+        "shippingservice",
+        "map[app:shippingservice]",
+        "shippingservice",
+        "ClusterIP",
+        "map[app:other track:canary]",
+        "other",
+        "canary",
+        "[map[name:metrics port:9090 protocol:TCP targetPort:50051] map[name:grpc port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051],map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "grpc",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "paymentservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "paymentservice"
+      },
+      "cells": [
+        "paymentservice",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "ClusterIP",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "<none>",
+        "[map[name:grpc port:50051 protocol:TCP targetPort:50051] map[name:metrics port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051],map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "metrics",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "paymentservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "paymentservice",
+        "track": "canary"
+      },
+      "cells": [
+        "paymentservice",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "ClusterIP",
+        "map[app:paymentservice track:canary]",
+        "paymentservice",
+        "canary",
+        "[map[name:grpc port:50051 protocol:TCP targetPort:50051] map[name:metrics port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051],map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "metrics",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "paymentservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "other"
+      },
+      "cells": [
+        "paymentservice",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "ClusterIP",
+        "map[app:other]",
+        "other",
+        "<none>",
+        "[map[name:grpc port:50051 protocol:TCP targetPort:50051] map[name:metrics port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051],map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "metrics",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "paymentservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "other",
+        "track": "canary"
+      },
+      "cells": [
+        "paymentservice",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "ClusterIP",
+        "map[app:other track:canary]",
+        "other",
+        "canary",
+        "[map[name:grpc port:50051 protocol:TCP targetPort:50051] map[name:metrics port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051],map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "metrics",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "paymentservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "paymentservice"
+      },
+      "cells": [
+        "paymentservice",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "ClusterIP",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "<none>",
+        "[map[name:grpc port:9090 protocol:TCP targetPort:50051] map[name:metrics port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051],map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "metrics",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "paymentservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "paymentservice",
+        "track": "canary"
+      },
+      "cells": [
+        "paymentservice",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "ClusterIP",
+        "map[app:paymentservice track:canary]",
+        "paymentservice",
+        "canary",
+        "[map[name:grpc port:9090 protocol:TCP targetPort:50051] map[name:metrics port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051],map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "metrics",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "paymentservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "other"
+      },
+      "cells": [
+        "paymentservice",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "ClusterIP",
+        "map[app:other]",
+        "other",
+        "<none>",
+        "[map[name:grpc port:9090 protocol:TCP targetPort:50051] map[name:metrics port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051],map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "metrics",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "paymentservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "other",
+        "track": "canary"
+      },
+      "cells": [
+        "paymentservice",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "ClusterIP",
+        "map[app:other track:canary]",
+        "other",
+        "canary",
+        "[map[name:grpc port:9090 protocol:TCP targetPort:50051] map[name:metrics port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051],map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "metrics",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "paymentservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "paymentservice"
+      },
+      "cells": [
+        "paymentservice",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "ClusterIP",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "<none>",
+        "[map[name:metrics port:50051 protocol:TCP targetPort:50051] map[name:grpc port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051],map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "grpc",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "paymentservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "paymentservice",
+        "track": "canary"
+      },
+      "cells": [
+        "paymentservice",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "ClusterIP",
+        "map[app:paymentservice track:canary]",
+        "paymentservice",
+        "canary",
+        "[map[name:metrics port:50051 protocol:TCP targetPort:50051] map[name:grpc port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051],map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "grpc",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "paymentservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "other"
+      },
+      "cells": [
+        "paymentservice",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "ClusterIP",
+        "map[app:other]",
+        "other",
+        "<none>",
+        "[map[name:metrics port:50051 protocol:TCP targetPort:50051] map[name:grpc port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051],map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "grpc",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "paymentservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "other",
+        "track": "canary"
+      },
+      "cells": [
+        "paymentservice",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "ClusterIP",
+        "map[app:other track:canary]",
+        "other",
+        "canary",
+        "[map[name:metrics port:50051 protocol:TCP targetPort:50051] map[name:grpc port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051],map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "grpc",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "paymentservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "paymentservice"
+      },
+      "cells": [
+        "paymentservice",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "ClusterIP",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "<none>",
+        "[map[name:metrics port:9090 protocol:TCP targetPort:50051] map[name:grpc port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051],map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "grpc",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "paymentservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "paymentservice",
+        "track": "canary"
+      },
+      "cells": [
+        "paymentservice",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "ClusterIP",
+        "map[app:paymentservice track:canary]",
+        "paymentservice",
+        "canary",
+        "[map[name:metrics port:9090 protocol:TCP targetPort:50051] map[name:grpc port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051],map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "grpc",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "paymentservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "other"
+      },
+      "cells": [
+        "paymentservice",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "ClusterIP",
+        "map[app:other]",
+        "other",
+        "<none>",
+        "[map[name:metrics port:9090 protocol:TCP targetPort:50051] map[name:grpc port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051],map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "grpc",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "paymentservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "other",
+        "track": "canary"
+      },
+      "cells": [
+        "paymentservice",
+        "map[app:paymentservice]",
+        "paymentservice",
+        "ClusterIP",
+        "map[app:other track:canary]",
+        "other",
+        "canary",
+        "[map[name:metrics port:9090 protocol:TCP targetPort:50051] map[name:grpc port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051],map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "grpc",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "cartservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "cartservice"
+      },
+      "cells": [
+        "cartservice",
+        "map[app:cartservice]",
+        "cartservice",
+        "ClusterIP",
+        "map[app:cartservice]",
+        "cartservice",
+        "<none>",
+        "[map[name:grpc port:50051 protocol:TCP targetPort:50051] map[name:metrics port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051],map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "metrics",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "cartservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "cartservice",
+        "track": "canary"
+      },
+      "cells": [
+        "cartservice",
+        "map[app:cartservice]",
+        "cartservice",
+        "ClusterIP",
+        "map[app:cartservice track:canary]",
+        "cartservice",
+        "canary",
+        "[map[name:grpc port:50051 protocol:TCP targetPort:50051] map[name:metrics port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051],map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "metrics",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "cartservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "other"
+      },
+      "cells": [
+        "cartservice",
+        "map[app:cartservice]",
+        "cartservice",
+        "ClusterIP",
+        "map[app:other]",
+        "other",
+        "<none>",
+        "[map[name:grpc port:50051 protocol:TCP targetPort:50051] map[name:metrics port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051],map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "metrics",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "cartservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "other",
+        "track": "canary"
+      },
+      "cells": [
+        "cartservice",
+        "map[app:cartservice]",
+        "cartservice",
+        "ClusterIP",
+        "map[app:other track:canary]",
+        "other",
+        "canary",
+        "[map[name:grpc port:50051 protocol:TCP targetPort:50051] map[name:metrics port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051],map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "metrics",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "cartservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "cartservice"
+      },
+      "cells": [
+        "cartservice",
+        "map[app:cartservice]",
+        "cartservice",
+        "ClusterIP",
+        "map[app:cartservice]",
+        "cartservice",
+        "<none>",
+        "[map[name:grpc port:9090 protocol:TCP targetPort:50051] map[name:metrics port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051],map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "metrics",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "cartservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "cartservice",
+        "track": "canary"
+      },
+      "cells": [
+        "cartservice",
+        "map[app:cartservice]",
+        "cartservice",
+        "ClusterIP",
+        "map[app:cartservice track:canary]",
+        "cartservice",
+        "canary",
+        "[map[name:grpc port:9090 protocol:TCP targetPort:50051] map[name:metrics port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051],map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "metrics",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "cartservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "other"
+      },
+      "cells": [
+        "cartservice",
+        "map[app:cartservice]",
+        "cartservice",
+        "ClusterIP",
+        "map[app:other]",
+        "other",
+        "<none>",
+        "[map[name:grpc port:9090 protocol:TCP targetPort:50051] map[name:metrics port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051],map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "metrics",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "cartservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "other",
+        "track": "canary"
+      },
+      "cells": [
+        "cartservice",
+        "map[app:cartservice]",
+        "cartservice",
+        "ClusterIP",
+        "map[app:other track:canary]",
+        "other",
+        "canary",
+        "[map[name:grpc port:9090 protocol:TCP targetPort:50051] map[name:metrics port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051],map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "metrics",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "cartservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "cartservice"
+      },
+      "cells": [
+        "cartservice",
+        "map[app:cartservice]",
+        "cartservice",
+        "ClusterIP",
+        "map[app:cartservice]",
+        "cartservice",
+        "<none>",
+        "[map[name:metrics port:50051 protocol:TCP targetPort:50051] map[name:grpc port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051],map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "grpc",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "cartservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "cartservice",
+        "track": "canary"
+      },
+      "cells": [
+        "cartservice",
+        "map[app:cartservice]",
+        "cartservice",
+        "ClusterIP",
+        "map[app:cartservice track:canary]",
+        "cartservice",
+        "canary",
+        "[map[name:metrics port:50051 protocol:TCP targetPort:50051] map[name:grpc port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051],map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "grpc",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "cartservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "other"
+      },
+      "cells": [
+        "cartservice",
+        "map[app:cartservice]",
+        "cartservice",
+        "ClusterIP",
+        "map[app:other]",
+        "other",
+        "<none>",
+        "[map[name:metrics port:50051 protocol:TCP targetPort:50051] map[name:grpc port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051],map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "grpc",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "cartservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "other",
+        "track": "canary"
+      },
+      "cells": [
+        "cartservice",
+        "map[app:cartservice]",
+        "cartservice",
+        "ClusterIP",
+        "map[app:other track:canary]",
+        "other",
+        "canary",
+        "[map[name:metrics port:50051 protocol:TCP targetPort:50051] map[name:grpc port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051],map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "grpc",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "cartservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "cartservice"
+      },
+      "cells": [
+        "cartservice",
+        "map[app:cartservice]",
+        "cartservice",
+        "ClusterIP",
+        "map[app:cartservice]",
+        "cartservice",
+        "<none>",
+        "[map[name:metrics port:9090 protocol:TCP targetPort:50051] map[name:grpc port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051],map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "grpc",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "cartservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "cartservice",
+        "track": "canary"
+      },
+      "cells": [
+        "cartservice",
+        "map[app:cartservice]",
+        "cartservice",
+        "ClusterIP",
+        "map[app:cartservice track:canary]",
+        "cartservice",
+        "canary",
+        "[map[name:metrics port:9090 protocol:TCP targetPort:50051] map[name:grpc port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051],map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "grpc",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "cartservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "other"
+      },
+      "cells": [
+        "cartservice",
+        "map[app:cartservice]",
+        "cartservice",
+        "ClusterIP",
+        "map[app:other]",
+        "other",
+        "<none>",
+        "[map[name:metrics port:9090 protocol:TCP targetPort:50051] map[name:grpc port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051],map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "grpc",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "cartservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "other",
+        "track": "canary"
+      },
+      "cells": [
+        "cartservice",
+        "map[app:cartservice]",
+        "cartservice",
+        "ClusterIP",
+        "map[app:other track:canary]",
+        "other",
+        "canary",
+        "[map[name:metrics port:9090 protocol:TCP targetPort:50051] map[name:grpc port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051],map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "grpc",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "productcatalogservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "productcatalogservice"
+      },
+      "cells": [
+        "productcatalogservice",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "ClusterIP",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "<none>",
+        "[map[name:grpc port:50051 protocol:TCP targetPort:50051] map[name:metrics port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051],map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "metrics",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "productcatalogservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "productcatalogservice",
+        "track": "canary"
+      },
+      "cells": [
+        "productcatalogservice",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "ClusterIP",
+        "map[app:productcatalogservice track:canary]",
+        "productcatalogservice",
+        "canary",
+        "[map[name:grpc port:50051 protocol:TCP targetPort:50051] map[name:metrics port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051],map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "metrics",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "productcatalogservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "other"
+      },
+      "cells": [
+        "productcatalogservice",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "ClusterIP",
+        "map[app:other]",
+        "other",
+        "<none>",
+        "[map[name:grpc port:50051 protocol:TCP targetPort:50051] map[name:metrics port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051],map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "metrics",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "productcatalogservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "other",
+        "track": "canary"
+      },
+      "cells": [
+        "productcatalogservice",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "ClusterIP",
+        "map[app:other track:canary]",
+        "other",
+        "canary",
+        "[map[name:grpc port:50051 protocol:TCP targetPort:50051] map[name:metrics port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051],map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:9090]",
+        "metrics",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:50051]",
+        "grpc",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "productcatalogservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "productcatalogservice"
+      },
+      "cells": [
+        "productcatalogservice",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "ClusterIP",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "<none>",
+        "[map[name:grpc port:9090 protocol:TCP targetPort:50051] map[name:metrics port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051],map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "metrics",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "productcatalogservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "productcatalogservice",
+        "track": "canary"
+      },
+      "cells": [
+        "productcatalogservice",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "ClusterIP",
+        "map[app:productcatalogservice track:canary]",
+        "productcatalogservice",
+        "canary",
+        "[map[name:grpc port:9090 protocol:TCP targetPort:50051] map[name:metrics port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051],map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "metrics",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "productcatalogservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "other"
+      },
+      "cells": [
+        "productcatalogservice",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "ClusterIP",
+        "map[app:other]",
+        "other",
+        "<none>",
+        "[map[name:grpc port:9090 protocol:TCP targetPort:50051] map[name:metrics port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051],map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "metrics",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "productcatalogservice",
+      "names": [
+        "grpc",
+        "metrics"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "other",
+        "track": "canary"
+      },
+      "cells": [
+        "productcatalogservice",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "ClusterIP",
+        "map[app:other track:canary]",
+        "other",
+        "canary",
+        "[map[name:grpc port:9090 protocol:TCP targetPort:50051] map[name:metrics port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051],map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "grpc,metrics",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:9090]",
+        "metrics",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:50051]",
+        "grpc",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "productcatalogservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "productcatalogservice"
+      },
+      "cells": [
+        "productcatalogservice",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "ClusterIP",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "<none>",
+        "[map[name:metrics port:50051 protocol:TCP targetPort:50051] map[name:grpc port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051],map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "grpc",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "productcatalogservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "productcatalogservice",
+        "track": "canary"
+      },
+      "cells": [
+        "productcatalogservice",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "ClusterIP",
+        "map[app:productcatalogservice track:canary]",
+        "productcatalogservice",
+        "canary",
+        "[map[name:metrics port:50051 protocol:TCP targetPort:50051] map[name:grpc port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051],map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "grpc",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "productcatalogservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "other"
+      },
+      "cells": [
+        "productcatalogservice",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "ClusterIP",
+        "map[app:other]",
+        "other",
+        "<none>",
+        "[map[name:metrics port:50051 protocol:TCP targetPort:50051] map[name:grpc port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051],map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "grpc",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "productcatalogservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        50051,
+        9090
+      ],
+      "selector": {
+        "app": "other",
+        "track": "canary"
+      },
+      "cells": [
+        "productcatalogservice",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "ClusterIP",
+        "map[app:other track:canary]",
+        "other",
+        "canary",
+        "[map[name:metrics port:50051 protocol:TCP targetPort:50051] map[name:grpc port:9090 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051],map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "50051,9090",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP",
+        "map[name:grpc port:9090 protocol:TCP targetPort:9090]",
+        "grpc",
+        "9090",
+        "9090",
+        "TCP",
+        "map[name:metrics port:50051 protocol:TCP targetPort:50051]",
+        "metrics",
+        "50051",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "productcatalogservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "productcatalogservice"
+      },
+      "cells": [
+        "productcatalogservice",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "ClusterIP",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "<none>",
+        "[map[name:metrics port:9090 protocol:TCP targetPort:50051] map[name:grpc port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051],map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "grpc",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "productcatalogservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "productcatalogservice",
+        "track": "canary"
+      },
+      "cells": [
+        "productcatalogservice",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "ClusterIP",
+        "map[app:productcatalogservice track:canary]",
+        "productcatalogservice",
+        "canary",
+        "[map[name:metrics port:9090 protocol:TCP targetPort:50051] map[name:grpc port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051],map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "grpc",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "productcatalogservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "other"
+      },
+      "cells": [
+        "productcatalogservice",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "ClusterIP",
+        "map[app:other]",
+        "other",
+        "<none>",
+        "[map[name:metrics port:9090 protocol:TCP targetPort:50051] map[name:grpc port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051],map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "grpc",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    },
+    {
+      "service": "productcatalogservice",
+      "names": [
+        "metrics",
+        "grpc"
+      ],
+      "ports": [
+        9090,
+        50051
+      ],
+      "selector": {
+        "app": "other",
+        "track": "canary"
+      },
+      "cells": [
+        "productcatalogservice",
+        "map[app:productcatalogservice]",
+        "productcatalogservice",
+        "ClusterIP",
+        "map[app:other track:canary]",
+        "other",
+        "canary",
+        "[map[name:metrics port:9090 protocol:TCP targetPort:50051] map[name:grpc port:50051 protocol:TCP targetPort:9090]]",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051],map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "metrics,grpc",
+        "9090,50051",
+        "50051,9090",
+        "TCP,TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP",
+        "map[name:grpc port:50051 protocol:TCP targetPort:9090]",
+        "grpc",
+        "50051",
+        "9090",
+        "TCP",
+        "map[name:metrics port:9090 protocol:TCP targetPort:50051]",
+        "metrics",
+        "9090",
+        "50051",
+        "TCP"
+      ]
+    }
+  ]
+}

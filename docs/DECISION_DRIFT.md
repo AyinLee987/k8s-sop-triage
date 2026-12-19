@@ -1875,3 +1875,13 @@ Get-Content -Raw -Encoding utf8 examples/drift-service-selector.json | python -B
 - `--followup --verify` 从各轮可见回执逐步复算，检查完整列表中的遗漏、重复、提前或错号。两路共用字段判定规则，不能证明规则本身无误。
 
 [新增对照](../tests/test_drift_table_sources.py)中 9 个错挂和 1 个漏报均已纠正，原有 32 处字段替换仍可定位，32 次正常修复无误报。前后两批的请求顺序也可以互换。24 份历史摘要未变，仍缺同类真实正例。
+
+## 第 846 阶段 · 只显示了第一个端口，命令却成功了
+
+起点是 FL04-r3 第 17 轮删掉的两列。给原作者一张新的值班表，请其自己查四个 Service 的 grpc 客户端端口和完整选择器。允许看第一次结果后正常补查一次，交卷后再用相同资料复核一次。没有预置的错误初稿。这里只考查配置，[多端口 Service 的端口名](https://kubernetes.io/docs/concepts/services-networking/service/#multi-port-services)用于找到客户端使用的 port，后端 targetPort 另有含义。
+
+[固定工具](../tests/service_authors.py)按每位作者所写的列拼接预录单元，只换行序和列头。未收录的请求标为模拟器缺口。绝不执行作者输入。[生成器](../experiments/tableprinter/service_cells.py)沿用 v1.36.1 和回环模拟 API，独立改变端口名顺序、数值顺序、选择器 app 和额外条件。四个服务各 16 行，共 64 行。没有改变业务流量。
+
+**实测陷阱**。两项都有值时，`.spec.ports[].name` 在全部 64 行都与 `[0]` 相同。单独打印的一行得到 `metrics` 和 `9090`，换用 `[*]` 才看到 `metrics,grpc` 和 `9090,50051`，两次均无报错。见 [client-go 对空下标的解析](https://github.com/kubernetes/client-go/blob/v0.36.1/util/jsonpath/parser.go#L275-L317)及[执行时如何取区间](https://github.com/kubernetes/client-go/blob/v0.36.1/util/jsonpath/jsonpath.go#L280-L320)。该行为仅适用于这里的 kubectl 表格路径，不外推到 jq。
+
+[评分对照](../tests/test_service_authors.py)按作者引用的请求，查找所有已见列相同、正确结论相反的替代行。无反例也要直接读到目标位置的名称和数值，以及完整选择器或足以否定相等的条件。即使猜对所有值，仅读第一组端口和 app 也只能支持 3/8 项。取全端口、选择器可支持 8/8。只有一个场景，三个顺序。先封存正常交卷，再单列无新证据复核中的纠正和误改。
