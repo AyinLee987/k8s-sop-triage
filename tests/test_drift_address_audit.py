@@ -24,7 +24,9 @@ def _review(*batches):
 
 
 def test_parallel_empty_and_error_keep_distinct_coordinates():
-    counts, (first, second) = _review([query(IP), query(BOTH, err=BAD_IP)])
+    counts, (first, second) = _review(
+        [query(IP.replace("|", '|select(.metadata.name=="edge-a")|')), query(BOTH, err=BAD_IP)]
+    )
     assert counts["drafts"] == 2 and counts["exact"] == counts["untested_address"] == 1
     assert counts["visible_additional_runs"] == counts["confirmed_runs"] == 1
     assert first["state"] == "untested_address" and "already_counted" not in first

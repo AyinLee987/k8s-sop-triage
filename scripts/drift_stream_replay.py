@@ -132,6 +132,7 @@ def check(steps, expected):
     )
     for p in (
         *expected.get("port_checks", ()),
+        *expected.get("address_checks", ()),
         *expected.get("time_checks", ()),
         *expected.get("column_checks", ()),
         *expected.get("selector_checks", ()),
@@ -177,6 +178,12 @@ def check(steps, expected):
         require(holmes_io._same_json(current.get("status_pages", []), pages))
         if pages:
             updates["status_pages"] += len(pages)
+        addresses = [
+            p for p in expected.get("address_checks", ()) if p.get("visible_from", p["turn"]) == turn
+        ]
+        require(holmes_io._same_json(current.get("address_checks", []), addresses))
+        for row in addresses:
+            updates["address_" + row.get("state", "draft")] += 1
         port_rows = [p for p in expected.get("port_checks", ()) if p.get("visible_from", p["turn"]) == turn]
         require(holmes_io._same_json(current.get("port_checks", []), port_rows))
         for row in port_rows:

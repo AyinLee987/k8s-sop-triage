@@ -7,8 +7,39 @@ from triage import (
     endpoint_retry,
     endpoint_scope,
     query_arguments,
+    query_preflight,
     tool_coach,
 )
+
+
+def address_draft(req, action):
+    """The resource group and existence of matching addresses are still unknown."""
+    if (
+        not action.shape
+        or not action.shape.address_index
+        or query_preflight.risk(req, action.call, action.turn) != "address_index"
+        or endpoint_scope.pending_issue(action.params, action.shape, require_known=True)
+    ):
+        return None
+    return {
+        "stage": "draft",
+        "turn": action.turn,
+        "issued": action.call,
+        "access": action.shape.address_index,
+        "nested_ports": bool(action.shape.port_key),
+    }
+
+
+def address_receipts(prior, turn):
+    for action, obs in prior:
+        if obs["visible_from"] == turn and "address_state" in obs:
+            yield {
+                "stage": "reply",
+                "turn": action.turn,
+                "issued": action.call,
+                "visible_from": turn,
+                "state": obs["address_state"],
+            }
 
 
 def observations(history, *, latest_only):
@@ -24,6 +55,11 @@ def observations(history, *, latest_only):
             data = endpoint_retry._observation(action, reply, pos["visible_from"])
             if not data.get("inconsistent"):
                 obs = data
+                state = {"address_index": "exact", "untested_address": "untested_address"}.get(
+                    obs.get("issue")
+                )
+                if state and address_draft(req, action):
+                    obs["address_state"] = state
         prior.append((action, obs))
     return prior
 

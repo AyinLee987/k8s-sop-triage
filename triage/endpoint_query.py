@@ -309,7 +309,28 @@ def _possible_iterators(shape):
     return choices
 
 
+def _address_totals(shape, data, category, expr):
+    """Pinned Holmes counts only completed pages before an error, all pages on success."""
+    from triage import endpoint_scope
+
+    total = data["total_items_processed"]
+    if not total:
+        return
+    if category == "jq_index":
+        # A failing page must contain at least one more object. In a namespace a
+        # field selector for a single name cannot match it and an earlier page.
+        if data["scope"]["namespace"]:
+            endpoint_scope._fields(data["scope"], total + 1)
+    elif category == "empty":
+        # A wrapped expression would emit at least one array. An unfiltered
+        # projection would emit one object per input, even without endpoints.
+        _require(not shape.wrapped and expr is not None and "select(" in _compact(expr).partition("{")[0])
+        endpoint_scope.projected(expr, data, shape, [])
+
+
 def _check(shape, data, category, *, expr=None):
+    if shape.address_index and category in ("jq_index", "empty"):
+        _address_totals(shape, data, category, expr)
     if category == "jq_index" and shape.address_index:
         _require(
             re.fullmatch(

@@ -84,12 +84,14 @@ def _impossible_log(fn):
     )
 
 
-def _endpoint_checks(prefix, turn, issued, prior, port_checks):
+def _endpoint_checks(prefix, turn, issued, prior, port_checks, address_checks):
     for req in prefix[-1]["tool_calls"]:
         n = issued[req["id"]]
         action = endpoint_retry._request(req, n, turn)
         if not action or not _namespace(action.params.get("namespace")):
             continue
+        if address := decision_endpoints.address_draft(req, action):
+            address_checks.append(address)
         row = endpoint_retry._decision(action, prior)
         sources = decision_endpoints.controls(action, row, prior)
         if draft := decision_endpoints.draft(action, sources):
@@ -182,6 +184,7 @@ def _classify(prefix, note, *, compare_windows=False):
     has_query = any(c["function"]["name"] == endpoint_retry._TOOL for c in calls or ())
     prior = decision_endpoints.observations(prefix[:-1], latest_only=not has_query)
     port_checks = list(decision_endpoints.receipts(prior, turn))
+    address_checks = list(decision_endpoints.address_receipts(prior, turn))
     if calls:
         _, issued = dispatch_review._inventory(prefix)
         sources = {
@@ -197,7 +200,7 @@ def _classify(prefix, note, *, compare_windows=False):
             elif fn["name"] == "fetch_pod_logs" and _impossible_log(fn):
                 events.append(_location(turn, n, "empty_by_construction", sources.get(n, [])))
         if has_query:
-            events.extend(_endpoint_checks(prefix, turn, issued, prior, port_checks))
+            events.extend(_endpoint_checks(prefix, turn, issued, prior, port_checks, address_checks))
     for item in note["notices"]:
         category, reason = item["category"], item["reason"]
         number, prior = item["issued"], item["prior"]
@@ -206,6 +209,8 @@ def _classify(prefix, note, *, compare_windows=False):
 
     events.sort(key=lambda event: event["issued"])
     step = {"turn": turn, "events": events, "gaps": gaps, "syntax": syntax}
+    if address_checks:
+        step["address_checks"] = address_checks
     if port_checks:
         step["port_checks"] = port_checks
     drafts = [(issued[c["id"]], c) for c in calls] if calls else []
@@ -301,7 +306,7 @@ def locate(messages, *, compacted):
     try:
         _prefix(messages, compacted)
         events, errors, gaps, syntax = [], [], [], []
-        port_checks, time_checks, column_checks = [], [], []
+        port_checks, address_checks, time_checks, column_checks = [], [], [], []
         first_action, selector_checks, metadata_checks = [], [], []
         first_issue, first_with_time = [], []
         turns = {}
@@ -320,6 +325,7 @@ def locate(messages, *, compacted):
             if not first_action:
                 first_action = actions(step)
             port_checks.extend(step.get("port_checks", ()))
+            address_checks.extend(step.get("address_checks", ()))
             time_checks.extend(step.get("time_checks", ()))
             events.extend(step["events"])
             syntax.extend(step["syntax"])
@@ -370,6 +376,7 @@ def locate(messages, *, compacted):
             **({"filter_checks": filters} if filters else {}),
             **({"status_pages": status_pages} if status_pages else {}),
             **({"port_checks": port_checks} if port_checks else {}),
+            **({"address_checks": address_checks} if address_checks else {}),
             **({"column_checks": column_checks} if column_checks else {}),
             **({"selector_checks": selector_checks} if selector_checks else {}),
             **({"metadata_checks": metadata_checks} if metadata_checks else {}),

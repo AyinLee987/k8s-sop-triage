@@ -58,7 +58,8 @@ def _check_steps(messages, report):
     """Independently truncate the timeline and retain ties including source coordinates."""
     seen, gaps, syntax, status_pages = [], [], [], []
     port_checks, time_checks, column_checks, selector_checks = [], [], [], []
-    metadata_checks = []
+    metadata_checks, address_checks = [], []
+    address_drafts = {}
     for i, msg in enumerate(messages):
         if msg["role"] == "assistant":
             step = decision_drift.pending(messages[: i + 1], compacted=False)
@@ -90,6 +91,18 @@ def _check_steps(messages, report):
             for check in step.get("time_checks", ()):
                 _require(holmes_io._same_json(check.get("visible_from", check["turn"]), step["turn"]))
                 time_checks.append(check)
+            for entry in step.get("address_checks", ()):
+                n = entry["issued"]
+                if entry["stage"] == "draft":
+                    _require(n not in address_drafts and entry["turn"] == step["turn"])
+                    _require("state" not in entry and "visible_from" not in entry)
+                    address_drafts[n] = entry["turn"]
+                else:
+                    _require(entry["stage"] == "reply" and entry["state"] in {"exact", "untested_address"})
+                    _require(
+                        address_drafts.pop(n, None) == entry["turn"] < entry["visible_from"] == step["turn"]
+                    )
+                address_checks.append(entry)
             for record in step.get("port_checks", []):
                 _require(holmes_io._same_json(record.get("visible_from", record["turn"]), step["turn"]))
                 port_checks.append(record)
@@ -148,6 +161,7 @@ def _check_steps(messages, report):
     else:
         _require("first_action" not in report)
     _require(holmes_io._same_json(port_checks, report.get("port_checks", [])))
+    _require(holmes_io._same_json(address_checks, report.get("address_checks", [])))
     _require(holmes_io._same_json(status_pages, report.get("status_pages", [])))
     _require(holmes_io._same_json(observed, report.get("filter_checks", [])))
     drift_receipts.check(messages, report)
@@ -246,6 +260,22 @@ def _action_summary(runs):
             },
         }
     }
+
+
+def _address_summary(runs):
+    counts = Counter(drafts=0, exact=0, untested_address=0, overlap=0, additional_runs=0, confirmed_runs=0)
+    for row in runs:
+        checks = row.get("address_checks", ())
+        if not checks:
+            continue
+        counts.update(item.get("state", "drafts") for item in checks)
+        confirmed = {item["issued"] for item in checks if item.get("state") == "exact"}
+        if confirmed:
+            prior = {e["issued"] for e in decision_drift.actions(row) if decision_drift.locally_checkable(e)}
+            counts["overlap"] += len(confirmed & prior)
+            counts["confirmed_runs"] += 1
+            counts["additional_runs"] += int(not prior)
+    return {"address_scope": dict(counts)} if counts["drafts"] else {}
 
 
 def _metadata_summary(runs):
@@ -393,6 +423,7 @@ def collect(args):
         **_column_summary(runs),
         **_action_summary(runs),
         **_metadata_summary(runs),
+        **_address_summary(runs),
         **_finding_summary(runs),
         **({"window_comparison": _window_summary(runs)} if getattr(args, "compare_windows", False) else {}),
         **({"through_turn": through} if through is not None else {}),
@@ -580,6 +611,21 @@ def _filter_note(check):
     return "".join(notes)
 
 
+def _address_note(check):
+    if check["stage"] == "draft":
+        text = (
+            f"第 {check['turn']} 轮 #{check['issued']}。若查的是 discovery.k8s.io/v1 EndpointSlice，"
+            "地址元素是字符串。取到地址后再读 .ip 会出错，应直接读取地址。"
+        )
+        if check["nested_ports"]:
+            text += "还在端点内读了端口，请核对所属切片的端口。"
+        return text
+    text = f"第 {check['visible_from']} 轮看到 #{check['issued']}"
+    if check["state"] == "exact":
+        return text + f" 报错。第 {check['turn']} 轮发出的请求读取地址的 .ip，触发了字符串索引错误。"
+    return text + " 的查询结果为空，不能确认是否执行到了地址取值。"
+
+
 def _port_note(record):
     number = record["issued"]
     if record["stage"] == "draft":
@@ -640,7 +686,12 @@ def _overview(result):
             phrase = "待复核的判断" if any(e["kind"] == "scope_conflict" for e in first) else "问题动作"
             yield f"共 {n['turns']} 轮决策。最早在第 {first[0]['turn']} 轮发现 {len(first)} 个{phrase}。"
         else:
-            yield f"共 {n['turns']} 轮决策。"
+            text = f"共 {n['turns']} 轮决策。"
+            for item in result["records"][0].get("address_checks", ()):
+                if item.get("state") == "exact":
+                    text += f"第 {item['visible_from']} 轮的回包证实第 {item['turn']} 轮取错了地址字段。"
+                    break
+            yield text
     else:
         intro = f"{n['runs']} 份记录，共 {n['turns']} 轮决策。{located} 份能定位到具体动作。"
         if latest:
@@ -659,6 +710,17 @@ def _overview(result):
             f"{columns['drafts']} 次表格请求共 {columns['columns']} 列无法解析。"
             f"已看到 {columns['matching_diagnostics']} 次匹配的报错。"
         )
+    if n["runs"] > 1 and (address := result.get("address_scope")):
+        text = f"单列 {address['drafts']} 次地址取值风险。"
+        if address["exact"]:
+            text += (
+                f"{address['exact']} 次由对应回包确认，其中 {address['overlap']} 次也在可直接核验的动作中。"
+            )
+        if address["untested_address"]:
+            text += f"{address['untested_address']} 次查询结果为空。"
+        if address["additional_runs"]:
+            text += f"与草稿中可直接核实的动作相比，回包额外覆盖 {address['additional_runs']} 份调查。"
+        yield text
     metadata = result.get("metadata_scope")
     if metadata:
         yield (
@@ -728,7 +790,8 @@ def render(result):
         arrivals = {error["issued"]: error["visible_from"] for error in row["errors"]}
         port_replies = {p["issued"] for p in row.get("port_checks", ()) if p["stage"] == "reply"}
         earliest = decision_drift.earliest(row)
-        if not earliest:
+        address_replies = {p["issued"] for p in row.get("address_checks", ()) if p.get("state") == "exact"}
+        if not earliest and not address_replies:
             lines.append("未定位到能证实的参数解析问题或决策矛盾。")
         times = row.get("time_checks", ())
         for event in decision_drift.actions(row):
@@ -755,6 +818,8 @@ def render(result):
             lines.append("- **工具时间范围**　" + decision_windows.describe(check))
         for check in row.get("filter_checks", ()):
             lines.append("- **后查**　" + _filter_note(check))
+        for check in row.get("address_checks", ()):
+            lines.append("- **地址核查**　" + _address_note(check))
         for record in row.get("port_checks", ()):
             lines.append("- **端口核查**　" + _port_note(record))
         for page in row.get("status_pages", ()):
@@ -776,7 +841,7 @@ def render(result):
                     f"- #{error['issued']} 的错误在第 {error['visible_from']} 轮可见。"
                     f"第 {proof['visible_from']} 轮从 {_calls(proof['issued'])} {_observed(proof)}"
                 )
-            elif error["issued"] not in port_replies and error["issued"] not in linked_table:
+            elif error["issued"] not in port_replies | address_replies | linked_table:
                 lines.append(
                     f"- 第 {error['visible_from']} 轮看到 #{error['issued']} 报错"
                     f"（第 {error['turn']} 轮发出，{_ERROR_NAMES[error['kind']]}），补证状态未知。"

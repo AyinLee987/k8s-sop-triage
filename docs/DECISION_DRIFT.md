@@ -4,7 +4,7 @@
 
 目标是在 HolmesGPT 选择下一步或提交诊断时，给出可核对的动作、当时看得到的依据和补救办法。只用本机学习记录。工具报错、报告中的自相矛盾、导致最终误诊的关键步骤分别评估。
 
-**当前入口**　用 `python -B -I -S scripts/decision_drift.py --run FL09-r2 --through-turn 2 --verify` 查看两个并发的首步。把 2 改成 3 才能看到回包。24 份学习记录中有 13 份能定位，25 个可直接核验的动作分布在 23 轮，另有两处判断待复核。JSON 读者按 `first_action`、`first_with_time`、`first_issue` 的顺序取第一个存在的字段，保留同一轮的所有动作。Python 可直接调用 `decision_drift.earliest(report)`。旧阶段的数字保留各自的检查范围。分组统计见[第 759 阶段](#第-759-阶段--把待复核判断移出已核验统计)。
+**当前入口**　用 `python -B -I -S scripts/decision_drift.py --run FL09-r2 --through-turn 2 --verify` 查看两个并发的首步。把 2 改成 3 才能看到回包。24 份学习记录中有 17 份能直接定位，33 个可核验的动作分布在 30 轮，另有两处判断待复核。JSON 读者按 `first_action`、`first_with_time`、`first_issue` 的顺序取第一个存在的字段，保留同一轮的所有动作。Python 可直接调用 `decision_drift.earliest(report)`。遇到要等回包才能核实的地址错误，另查 `address_checks`，新增 1 份调查。旧阶段的数字保留各自的检查范围。分组统计见[第 759 阶段](#第-759-阶段--把待复核判断移出已核验统计)。
 
 ## 第一轮 · 请求范围发生冲突后，下一步真的用错了吗？
 
@@ -1339,7 +1339,7 @@ python -B -I -S scripts/decision_drift.py --run FL02-r2 --through-turn 21 --veri
 
 复用[已有预检](../triage/query_preflight.py)与[精确回包核对](../triage/query_outcome.py)。[FANTASE](https://aclanthology.org/2024.findings-emnlp.359/) 约束生成过程，但 API 参数合规不能保证 jq 字段访问正确。这里沿用现有工具，借鉴 [ctests](https://www.usenix.org/conference/osdi20/presentation/sun) 对实际执行上下文的核验思路。没有为这次实验重新训练或调用模型。
 
-[对照脚本](../scripts/drift_address_audit.py)先固定发出轮，再按调用身份绑定历史回包。24 份学习调查中有 31 次 EndpointSlice jq 查询，现有受限语法解析了 28 次。8 次预检提示中，7 次在 6 份调查中看到了精确报错，另 1 次空页。与定位器原来的 33 个动作比较，有 1 次重犯已计入。6 份中有 1 份新增位置，另 5 份的首个问题都更早。
+[对照脚本](../scripts/drift_address_audit.py)先固定发出轮，再按调用身份绑定历史回包。24 份学习调查中有 31 次 EndpointSlice jq 查询，现有受限语法解析了 28 次。8 次预检提示中，7 次在 6 份调查中看到了精确报错，另 1 次没有输出。与定位器原来的 33 个动作比较，有 1 次重犯已计入。6 份中有 1 份新增位置，另 5 份的首个问题都更早。
 
 | 调查 | 发出轮及编号 | 回包可见轮 | 能确认什么 |
 |---|---|---|---|
@@ -1349,3 +1349,17 @@ python -B -I -S scripts/decision_drift.py --run FL02-r2 --through-turn 21 --veri
 | FL07-r2 | 第 16 轮 #41，随后第 23 轮 #57 | 第 17、24 轮 | 原有重犯判断是 #57，不能与同一笔回包重复计数。 |
 
 运行 `python -B -m scripts.drift_address_audit` 需固定学习记录。此次把旧模块的判断和定位器对齐，未发现新的错误类型。
+
+## 第 812 阶段 · 在同一份报告中区分风险和确认
+
+**FL07-r3 第 13 轮 #24 把地址当成对象，第 14 轮才能确认。** 发出时可以指出，若是 discovery.k8s.io/v1 下的 EndpointSlice，取到地址元素后继续读 `.ip` 会报错。只有同一请求的回显、选择条件、资源组、返回计数和具体诊断都吻合时，才把错误定位到原请求。该请求还在端点下查了端口，不能直接推断也执行到了那里。
+
+~~~powershell
+python -B -I -S scripts/decision_drift.py --run FL07-r3 --through-turn 13 --verify
+python -B -I -S scripts/decision_drift.py --run FL07-r3 --through-turn 14 --verify
+python -B -I -S scripts/decision_drift.py --run FL07-r3 --archive-map --verify
+~~~
+
+复核[固定分页实现](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L172-L215)后，补上 4 个矛盾计数的反例。出错时只计先前成功处理的对象。若同一命名空间限定唯一对象且已处理 1 个，就不能再把后页失败归给它。成功时，无筛选的逐对象投影、数组包装投影、筛选必中的逐对象投影，在处理过对象后都不应完全没有输出。FL04-r3 的 #34 实际处理了 12 个对象，带筛选的查询结果为空，不能据此说 API 没有返回对象。
+
+`address_checks` 在 `stage=draft` 只有当时的条件提示，`stage=reply` 才能看到 `visible_from` 和核实状态。保留原 `first_action`。在同批 24 份调查中，33 个可直接核实的动作和 7 个由地址报错证实的请求重叠 1 个，去重共 39 个动作，覆盖 18 份。未解释最终误诊。用固定 Holmes 离线回放 475 个决策点、898 次调用，核对 8 条草稿、7 条精确诊断和 1 次未证实的空结果，未改变其他定位和提示。

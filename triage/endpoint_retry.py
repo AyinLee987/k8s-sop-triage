@@ -248,7 +248,9 @@ def _observation(request, message, visible, *, replay_mode=None):
     if not shape:
         return note
     try:
-        finding = eq._check(shape, data, category)
+        finding = eq._check(
+            shape, data, category, expr=request.params["jq_expr"] if shape.address_index else None
+        )
         if category == "nonempty":
             try:
                 rows = eq._slice_rows(shape, data, expr=request.params["jq_expr"])

@@ -163,7 +163,8 @@ def test_multiple_prior_errors_tie_and_one_dispatch_counts_once():
 
 
 def test_repeated_access_may_not_execute_and_does_not_imply_another_exception():
-    item = _review(query(IP, err=BAD_IP), query(IP))
+    filtered = IP.replace("|", '|select(.metadata.name=="edge-a")|')
+    item = _review(query(filtered, err=BAD_IP), query(filtered))
     assert item["counts"]["repeat_warnings"] == 1 and item["counts"].get("repeated_issues", 0) == 0
     assert item["observations"][-1]["issue"] == "untested_address"
     assert item["same_filter_checks"][0]["matched"] is False

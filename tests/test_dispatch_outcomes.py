@@ -121,7 +121,7 @@ def test_same_tool_and_code_never_suffice_to_prove_the_warning(item, code):
 @pytest.mark.parametrize(
     "item,outcome",
     [
-        (query(IP), "untested_address"),
+        (query(IP.replace("|", '|select(.metadata.name=="edge-a")|')), "untested_address"),
         (query(IP, err=BAD_IP, version="other/v1"), "unverified"),
         (query(IP, err=COMPILE), "different_error"),
         (_selector(error=_diagnostic() + "\n" + SELECTOR), "unverified"),
@@ -179,7 +179,9 @@ def test_receipt_drift_invalidates_the_comparison_even_for_empty_replies(alter):
 def test_cohort_comparison_joins_only_after_freezing_and_verifying_each_query(tmp_path, monkeypatch, capsys):
     inputs = {
         "FL01-r1.json": _mixed(),
-        "FL01-r2.json": _raw([query(IP), _selector(), _service()]),
+        "FL01-r2.json": _raw(
+            [query(IP.replace("|", '|select(.metadata.name=="edge-a")|')), _selector(), _service()]
+        ),
     }
     digests = {}
     for name, raw in inputs.items():
