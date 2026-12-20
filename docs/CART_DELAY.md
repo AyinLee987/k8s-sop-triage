@@ -298,7 +298,7 @@ python -B -m pytest tests/test_cart_write_delivery.py
 
 ## 补查时输入变了还能确认哪条记录
 
-[固定版 Holmes](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L85-L139)分别读当前和前一容器再合并。[Kubernetes 日志说明](https://kubernetes.io/docs/concepts/cluster-administration/logging/#log-rotation)指出 kubectl logs 只提供最新日志文件内容。[kubelet 选择实例](https://github.com/kubernetes/kubernetes/blob/v1.33.0/pkg/kubelet/kubelet_pods.go#L1349-L1389)时，previous 指向最近一次终止，不能拿角色当固定的容器身份。这正是[冻结输入的排障评测](https://arxiv.org/html/2603.00468v1#S3.SS2)难以覆盖的问题。[PagerDuty 的复盘](https://www.pagerduty.com/eng/lessons-from-pd-labs-from-experimentation-to-a-production-ready-sre-agent/)也提到调查期间证据会变化。
+[固定版 Holmes](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L89-L143)分别读当前和前一容器再合并。[Kubernetes 日志说明](https://kubernetes.io/docs/concepts/cluster-administration/logging/#log-rotation)指出 kubectl logs 只提供最新日志文件内容。[kubelet 选择实例](https://github.com/kubernetes/kubernetes/blob/v1.33.0/pkg/kubelet/kubelet_pods.go#L1454-L1514)时，previous 指向最近一次终止，不能拿角色当固定的容器身份。这正是[冻结输入的排障评测](https://arxiv.org/html/2603.00468v1#S3.SS2)难以覆盖的问题。[PagerDuty 的复盘](https://www.pagerduty.com/eng/lessons-from-pd-labs-from-experimentation-to-a-production-ready-sre-agent/)也提到调查期间证据会变化。
 
 [双次读取对照](../scripts/cart_changing_logs.py)中，两张首查页都只报告有一条加购完成行、文字命中零条，两张补查页都取到了相同的 302。一组首批隐藏的正是这条。另一组首批只有一条更早的 500，第二次读取时已经换成这条 302。两次调用的客户端结果、发给模型的消息及第 1120 阶段汇总均逐字相同。只看这些信息无法判断那条 500 有没有找回来。
 
@@ -333,7 +333,7 @@ python -B -m pytest tests/test_cart_write_delivery.py
 
 ## 为什么知道补回一条仍可能报错状态
 
-[四组成对反例](../scripts/cart_read_provenance.py)固定首批只识别一条且没展示，补页展示两条，计数提示都说补回一条。例如一边首批是 500，补查多出一条晚于首查时段的 302。另一边首批是 302，补查多出一条早于首查时段的 500。两边补页都按 500、302 排列。[固定版 Holmes 的单容器格式](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L615-L617)只展示正文，缺少前缀里的容器时钟。
+[四组成对反例](../scripts/cart_read_provenance.py)固定首批只识别一条且没展示，补页展示两条，计数提示都说补回一条。例如一边首批是 500，补查多出一条晚于首查时段的 302。另一边首批是 302，补查多出一条早于首查时段的 500。两边补页都按 500、302 排列。[固定版 Holmes 的单容器格式](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L665-L669)只展示正文，缺少前缀里的容器时钟。
 
 四对八份工单中，每对的两张客户端回包、原始工具消息、单次诊断、两次核验计数、固定版主循环各轮输入和保存历史都逐字相同。首批状态却不同，每对恰好一侧为 5xx。固定选首行、尾行、优先选 5xx 各答对 4/8，全部拒答则无错报也无可用答案。实验者按带时钟原文做局部行号映射可答 8/8。后者仅用于确定可达到的上限，尚未把行号交给模型。命令为 `python -B -m scripts.cart_read_provenance --source "$HOLMES_SOURCE"`。
 

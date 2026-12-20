@@ -316,3 +316,13 @@ python -m pytest -q tests/test_log_status_budget.py tests/test_log_status_guide.
 ~~~bash
 python -m pytest -q tests/test_log_guide_conflict.py
 ~~~
+
+## 重启时两次读到同一个容器
+
+当容器处于等待状态且有上次终止记录，或当前终止记录的容器标识为空时，[Kubernetes v1.33.0 的默认查询](https://github.com/kubernetes/kubernetes/blob/v1.33.0/pkg/kubelet/kubelet_pods.go#L1454-L1514)可以回退到上一次终止的实例。带 `--previous` 的查询也会选择它。[固定版 Holmes](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L89-L143)并行读取两份后拼接。两次都成功，不保证是两个实例。
+
+[本地复现](../scripts/kubelet_log_selection.py)从校验哈希后的上游 Go 文件原样提取并编译选择函数，使用最小状态结构、状态查找、标识解析和日志存储替身。7 组状态输入中，等待、当前终止标识为空和两次调用之间重启这 3 组都选到相同的非空容器标识。最后一组是切换两份状态快照。正常运行、正常终止、首次启动与尚无可用日志作为对照。
+
+固定版 Python 工具共 9 次调用。旧实例先有一条加购 500 后有一条 302，显示上限 2。单路显示 500、302。两路指向旧实例时，工具先识别四行，排序后最后两行都是 302。即使没有过滤掉任何错误，原先的 500 也不在展示页。还有三组都显示相同的两条 500，客户端结果、模型消息和原计数提示逐字相同，分别来自同一实例被读两次、两个实例各有一条完全相同的记录、仅一路读到两条相同记录。后两组是刻意构造的碰撞对照。即使知道两路正文相同，也不自动删除任何一条。
+
+复现需要 Go 和已固定的 Holmes 源码，另提供 [v1.33.0 原文件](https://raw.githubusercontent.com/kubernetes/kubernetes/v1.33.0/pkg/kubelet/kubelet_pods.go)。运行 `python -B -m scripts.kubelet_log_selection --source "$HOLMES_SOURCE" --kubelet /path/to/kubelet_pods.go`。未启动 kubelet 或连接集群，未测线上发生率。
