@@ -15,6 +15,7 @@ from triage import (
     claim_subject,
     dispatch_review,
     latency_context,
+    latency_filters,
     population_ranks,
     symptom_scope,
     tool_coach,
@@ -125,6 +126,8 @@ def _match(history, pending, stats, *, context_notice=False):
         if context == "withdrawn":
             if context_notice:
                 return {"version": 1, "state": "check_preamble", "turn": turn}
+            return None
+        if not latency_filters.source(history, ev):
             return None
         # Concurrent tools can arrive in another order. Retain both
         # coordinates without disclosing the underlying provider id.

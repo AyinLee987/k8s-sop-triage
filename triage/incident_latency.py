@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from triage import (
     cart_exclusion_retry,
-    cart_request_review,
     claim_focus,
     decision_review,
     decision_scope,
@@ -13,34 +12,28 @@ from triage import (
     grading_feedback,
     holmes_io,
     incident_payment,
-    tool_coach,
+    latency_filters,
 )
 
 
 def _filter_check(history, ref, note):
     """Require positive evidence for the displayed rows. Never run a saved regex."""
-    matches = [
-        (req, reply)
-        for pos, req, reply in tool_coach._arrivals(history, latest_only=False)
-        if all(pos[k] == ref[k] for k in ("turn", "issued", "visible_from"))
-    ]
-    (pair,) = matches
-    params, body, text, counts = cart_request_review._page(*pair)
+    if not (page := latency_filters.source(history, ref)):
+        return None, None
+    params, body, text, counts = page
     if drift_log_followup.displayed(params, body, counts, quoted=True):
         return text, None
-    # Some older filters mix status digit classes with words. Only the narrower
-    # cart checker has a positive witness for every row in these responses.
-    if note.get("unpaired") != ref["count"]:
-        return None, None
-    plan = cart_exclusion_retry.plan(params, body)
-    if (
-        not plan
-        or plan["action"] != "preview"
-        or plan["unpaired"] != ref["count"]
-        or plan["shown"] != note["shown"]
-    ):
-        return None, None
-    return text, plan["excluded"]
+    # The optional ping warning has stricter prerequisites than the page itself.
+    if note.get("unpaired") == ref["count"]:
+        plan = cart_exclusion_retry.plan(params, body)
+        if (
+            plan
+            and plan["action"] == "preview"
+            and plan["unpaired"] == ref["count"]
+            and plan["shown"] == note["shown"]
+        ):
+            return text, plan["excluded"]
+    return text, None
 
 
 def _location(messages, check, ref):

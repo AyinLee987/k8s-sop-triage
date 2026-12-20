@@ -15,16 +15,19 @@ _BRANCH = re.compile(r'[-A-Za-z0-9_ /:".]+')
 _SITES = ("shippingservice.GetQuote", "currencyservice.Convert")
 
 
+def _masked(value):
+    """Reject unrecognized syntax before using individual alternatives as witnesses."""
+    if not isinstance(value, str) or not value.isascii() or len(value) > 1024:
+        return None
+    branches = _GROUP.sub(".", value).replace("[0-9]", ".").lower().split("|")
+    return branches if all(_BRANCH.fullmatch(part) for part in branches) else None
+
+
 def accepts_both(value):
     """One common literal sufficient to admit both pinned frontend error wrappers."""
-    if value is None:
+    if value is None or value == "":
         return True
-    if not isinstance(value, str) or not value.isascii() or len(value) > 1024:
-        return False
-    if not value:
-        return True
-    branches = _GROUP.sub(".", value).replace("[0-9]", ".").lower().split("|")
-    if not all(_BRANCH.fullmatch(part) for part in branches):
+    if not (branches := _masked(value)):
         return False
     fixed = [prefix + "rpc error: code = " for prefix, rpc in cart_quote._PREFIX.items() if rpc in _SITES]
     return any(
@@ -38,7 +41,7 @@ def _admitted(lines, params):
     value = params["filter"]
     if not value:
         return True
-    # Called only after accepts_both. Mask groups so no inner alternative can
+    # Called only after _masked. Mask groups so no inner alternative can
     # serve as a witness. A literal dot character also satisfies a dot wildcard.
     branches = set(_GROUP.sub("\0", value).lower().split("|"))
     literals = [part for part in branches if "\0" not in part and "[" not in part]

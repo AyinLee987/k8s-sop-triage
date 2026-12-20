@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from triage import decision_scope, dispatch_review, monitor_log_scope, symptom_scope
+from triage import (
+    decision_scope,
+    dispatch_review,
+    latency_filters,
+    monitor_log_scope,
+    symptom_scope,
+)
 
 
 def inspect(history):
@@ -49,7 +55,7 @@ def review(history, *, compacted=False, verify_rows=False) -> dict | None:
         # _observations checks conflicts across the entire visible prefix.
         events = decision_scope._observations(history, verify_rows=verify_rows)
         event = next((e for e in events if e["kind"] == "card_rejection"), None)
-        if not event:
+        if not event or not latency_filters.source(history, event):
             return None
         replies = [issued[m["tool_call_id"]] for m in history if m["role"] == "tool"]
         returned = replies.index(event["issued"]) + 1
