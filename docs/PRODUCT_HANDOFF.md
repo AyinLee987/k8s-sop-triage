@@ -67,4 +67,12 @@ python -IB scripts/product_inspect.py --sandbox --base-url http://127.0.0.1:8080
 - `snapshot` 为 `not_read` 表示页面不可核对，`read_failed` 表示命令失败、超时、超量或产生标准错误，`invalid` 表示格式无效，`read` 表示读到了合规批次。总输出上限 2 MiB，单个 API 请求超时 5 秒，kubectl 启动后总预算 10 秒。任何标准错误含警告都保守拒绝。日志延迟、高流量、权限不足或其他版本都可能无法定位。不得把未知看成接口正常。
 - [默认配置](../boutique/kubernetes-manifests-v0.10.3.yaml)下，[首页处理函数](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/handlers.go#L92-L98)会直接输出一条平台提示。核验前缀后只对这条精确文本保留空行，其他非 JSON 仍拒绝。
 
-**无集群验证**可执行 `python -IB tests/product_inspect_loopback.py --kubectl (Get-Command kubectl -CommandType Application | Select-Object -First 1).Source`。临时无凭据配置只连本机，两个 Pod 的业务容器都在第二位。加入首页文本和后续 12 行，列表与详情仍定位到原第 4 行。错误字段缺失时不派单。跨 Pod 拼接与第二个 Pod 403 均拒绝归因，后者发生时第一个 Pod 的完整记录已经写入 stdout。
+**无集群验证**可在项目测试环境执行 `python -IB tests/product_inspect_loopback.py --kubectl (Get-Command kubectl -CommandType Application | Select-Object -First 1).Source`。临时无凭据配置只连本机，两个 Pod 的业务容器都在第二位。加入首页文本和后续 12 行，列表与详情仍定位到目标行。错误字段缺失时不派单。跨 Pod 拼接与第二个 Pod 403 均拒绝归因，后者发生时第一个 Pod 的完整记录已经写入 stdout。
+
+## 页面和日志指向不同副本
+
+[页脚模板](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/templates/footer.html#L33-L44)会在部署信息就绪后展示[进程主机名](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/deployment_details.go#L34-L51)。[Kubernetes 默认使用 Pod 名](https://kubernetes.io/docs/concepts/workloads/pods/pod-hostname/)。此处限仓库默认部署。自定义 hostname 或 FQDN 可能与 Pod 名不同，不能直接套用。
+
+反例中页面明确写着一个副本，四行日志都来自另一个，旧版仍定位到取列表。现在当日志带 Pod 时，页脚标注的副本与日志不符、标注重复、空白或无法解析都只保留页面判断。页脚还在加载或原始日志没有 Pod 时沿用请求号等校验，不声称已经验证了副本。页面不输出主机名给复核结果。
+
+双副本回环增加上述冲突，共六个场景。另将除权限失败外的五个场景按两种副本返回顺序各跑一次。第一个副本是目标时警告在第 4 行，另一个副本先返回时警告在第 8 行。正常两种调用都找到原行，缺字段不判接口，两种跨副本冲突均不给行号。

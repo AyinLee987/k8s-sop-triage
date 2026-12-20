@@ -48,6 +48,7 @@ class _Node:
     attrs: dict = field(default_factory=dict)
     children: list = field(default_factory=list)
     text: list = field(default_factory=list)
+    tail: list = field(default_factory=list)
 
     def walk(self):
         yield self
@@ -95,7 +96,10 @@ class _Document(HTMLParser):
 
     def handle_data(self, data):
         if data.strip():
-            self.stack[-1].text.append(data)
+            parent = self.stack[-1]
+            parent.text.append(data)
+            if parent.children:
+                parent.children[-1].tail.append(data)
 
     def handle_endtag(self, tag):
         _require(len(self.stack) > 1 and self.stack.pop().tag == tag)
@@ -103,6 +107,25 @@ class _Document(HTMLParser):
 
 def page_cards(text: str, session: str, product: str) -> tuple[str, tuple[str, ...]]:
     """Return private request and product identifiers only to the local caller."""
+    request, cards, _ = _page_details(text, session, product)
+    return request, cards
+
+
+def _footer_pod(social: _Node) -> str | None:
+    """Read only the labeled host in the pinned deployment details, never an arbitrary page string."""
+    labels = [b for b in social.find("b") if " ".join(b.text).strip() == "Pod:"]
+    if not labels:
+        return None
+    (label,) = labels
+    (small,) = [node for node in social.find("small") if label in node.children]
+    _require(small.children[-1] is label and not label.children and not label.attrs)
+    (tail,) = label.tail
+    pod = tail.strip()
+    _require(re.fullmatch(r"[a-z0-9](?:[-a-z0-9.]{0,251}[a-z0-9])?", pod))
+    return pod
+
+
+def _page_details(text: str, session: str, product: str):
     doc = _Document(text).root
     (html,) = doc.children
     _require(html.tag == "html" and html.attrs == {"lang": "en"})
@@ -144,7 +167,7 @@ def page_cards(text: str, session: str, product: str) -> tuple[str, tuple[str, .
     sections = [n for n in body.walk() if n.has("recommendations")]
     if not slot.children:
         _require(not sections)
-        return request, ()
+        return request, (), social
     (section,) = slot.children
     _require(sections == [section])
     _element(section, "section", "recommendations")
@@ -159,7 +182,7 @@ def page_cards(text: str, session: str, product: str) -> tuple[str, tuple[str, .
     _element(recommendations, "div", "row")
     _require(recommendations.children)
     # More than four is itself a count violation, provided every card is intact.
-    return request, tuple(_card_id(card) for card in recommendations.children)
+    return request, tuple(_card_id(card) for card in recommendations.children), social
 
 
 def _element(node, tag, classes=""):

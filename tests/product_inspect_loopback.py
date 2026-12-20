@@ -29,6 +29,7 @@ EXPECTED = {
     "split": "unverified",
     "partial": "unverified",
     "masked": "unrecognized",
+    "other_pod": "unverified",
 }
 
 
@@ -40,13 +41,23 @@ class Trial:
     reads: list = field(default_factory=list)
     rejected: bool = False
 
+    def body(self):
+        html = page(self.session, ())
+        if self.case in ("partial", "split"):
+            # Exercise failures independent of which Pod kubectl visits first.
+            return html.replace(
+                "<b>Pod: </b>frontend-example", "Deployment details are still loading."
+            ).encode()
+        pod = "frontend-foreign" if self.case == "other_pod" else PODS[0]
+        return html.replace("frontend-example", pod).encode()
+
     def request(self, path, query, cookie):
         if path == "/product/" + DEFAULT_PRODUCT:
             check(not self.session and not query, "repeated product request")
             session = SimpleCookie(cookie).get("shop_session-id")
             check(session and session.value.startswith("b05e0001-"), "wrong probe session")
             self.session = session.value
-            return 200, "text/html; charset=utf-8", page(self.session, ()).encode()
+            return 200, "text/html; charset=utf-8", self.body()
         check(not cookie and self.session, "unexpected API request")
         if path == API:
             check(query.get("labelSelector") == ["app=frontend"], "unexpected selector")
@@ -92,7 +103,7 @@ class Trial:
                     }
                 ).encode(),
             )
-        rows = events(page(self.session, ()).encode(), DETAIL if self.case == "detail" else LIST)
+        rows = events(self.body(), DETAIL if self.case == "detail" else LIST)
         for row in rows:
             row["session"] = self.session
         if self.case == "masked":
@@ -100,7 +111,7 @@ class Trial:
         if self.case == "split":
             # Combined output would be a perfectly ordered match if the prefixes were stripped.
             rows = rows[:2] if first else rows[2:]
-        elif first:
+        elif self.case == "partial" or names[0] == PODS[0]:
             # Three later requests push the target out of the usual ten-line selector tail.
             for i in range(3):
                 rows.extend({**e, "http.req.id": f"44444444-1111-4222-8333-{i:012}"} for e in events())
@@ -224,6 +235,7 @@ def attempt(binary, case):
             DEFAULT_PRODUCT,
             *PRODUCTS,
             *PODS,
+            "frontend-foreign",
             "http.req.",
             "2025-03-01",
             "Sample item",
@@ -239,7 +251,9 @@ def attempt(binary, case):
             "page verdict changed",
         )
         check(result["stage"] == EXPECTED[case], "wrong evidence stage")
-        expected_line = None if case in ("split", "partial") else 4
+        expected_line = None
+        if case not in ("split", "partial", "other_pod"):
+            expected_line = 4 if trial.reads[0] == PODS[0] else 8
         check(result["warning_line"] == expected_line, "shifted citation")
         return result["stage"]
 

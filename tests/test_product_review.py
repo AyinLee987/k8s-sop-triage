@@ -361,15 +361,15 @@ def test_conflicting_origin_on_any_matching_line_invalidates_attribution(key, va
     for i in range(4):
         rows = events()
         for row in rows:
-            row.update(pod="frontend-a", app="frontend", namespace="boutique")
+            row.update(pod="frontend-example", app="frontend", namespace="boutique")
         rows[i][key] = value
         unverified(check(rows))
 
 
 def test_optional_pod_aliases_and_valid_other_requests():
     rows = events()
-    rows[0].update(pod_name="frontend-a", app="frontend")
-    rows[2].update(pod="frontend-a", namespace="boutique")
+    rows[0].update(pod_name="frontend-example", app="frontend")
+    rows[2].update(pod="frontend-example", namespace="boutique")
     rows.insert(1, {**rows[2], "http.req.id": OTHER_ID, "pod": "frontend-b", "error": DETAIL})
     result = check(rows)
     assert (result.stage, result.warning_line) == ("list_rpc", 4)
@@ -386,3 +386,30 @@ def test_ambiguous_same_product_warning_is_not_absence(bad):
     unverified(check(rows))
     rows[2]["session"] = OTHER_SESSION
     assert check(rows).stage == "no_warning_observed"
+
+
+@pytest.mark.parametrize(
+    ("details", "stage"),
+    [
+        ("<b>Pod: </b>frontend-example", "list_rpc"),
+        ("<b>Cluster: </b>foo<br/><b>Zone: </b>z1<br/><b>Pod: </b>frontend-example", "list_rpc"),
+        ("Deployment details are still loading. Try refreshing this page.", "list_rpc"),
+        ("<b>Cluster: </b>frontend-b<br/>", "list_rpc"),
+        ("<b>Pod: </b>frontend-b", "unverified"),
+        ("<b>Pod: </b>frontend-example <b>Pod: </b>frontend-example", "unverified"),
+        ("<b>Pod: </b>", "unverified"),
+        ("frontend-example<b>Pod: </b>", "unverified"),
+        ("<b>Pod: </b>frontend-example extra", "unverified"),
+    ],
+)
+def test_page_hostname_is_an_optional_veto_not_a_card_requirement(details, stage):
+    body = BODY.replace(b"<b>Pod: </b>frontend-example", details.encode())
+    rows = events(body)
+    assert check(rows, body=body).stage == "list_rpc"
+    for row in rows:
+        row["pod"] = "frontend-example"
+    r = check(rows, body=body)
+    assert (r.stage, r.status, r.visible_cards) == (stage, "violation", 0)
+    assert "frontend-example" not in json.dumps(r.as_dict())
+    if stage == "unverified":
+        unverified(r)

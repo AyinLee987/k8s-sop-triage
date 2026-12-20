@@ -10,7 +10,7 @@ from test_product_review import DETAIL, LIST, OTHER_ID, PRIVATE, events
 from triage.product_inspect import MAX_LOG_BYTES, inspect_once, normalize
 
 
-def prefixed(rows, pod="frontend-a"):
+def prefixed(rows, pod="frontend-example"):
     return b"".join(f"[pod/{pod}/server] {json.dumps(row)}\n".encode() for row in rows)
 
 
@@ -33,7 +33,7 @@ def run(site, read):
         OTHER_ID,
         "Sample item",
         PRIVATE,
-        "frontend-a",
+        "frontend-example",
     ):
         assert secret not in json.dumps(result)
     return result
@@ -87,7 +87,7 @@ def test_no_assignment_on_damaged_snapshots(store, case):  # noqa: F811
         if case == "partial":
             return raw[:-1]
         if case == "no_prefix":
-            return raw.replace(b"[pod/frontend-a/server] ", b"", 1)
+            return raw.split(b"] ", 1)[1]
         if case == "duplicates":
             return raw.replace(b"{", b'{"message":"private",', 1)
         if case == "container":

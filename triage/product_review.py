@@ -9,7 +9,13 @@ from triage.business_probe import DEFAULT_PRODUCT, MAX_BYTES
 from triage.frontend_events import RPC_CODES, frontend_source
 from triage.frontend_failures import _ns
 from triage.holmes_io import parse_object
-from triage.product_probe import _expected, assess, page_cards, valid_request_id
+from triage.product_probe import (
+    _expected,
+    _footer_pod,
+    _page_details,
+    assess,
+    valid_request_id,
+)
 
 _WARNING = "failed to get product recommendations"
 _RPC = re.compile(
@@ -43,7 +49,7 @@ class ProductReview:
         return {**asdict(self), "advice": _ADVICE[self.stage]}
 
 
-def _matched(logs, request, session, product, size):
+def _matched(logs, request, session, product, size, footer):
     """Use request identity, not a nearest timestamp or a shared session alone."""
     if not isinstance(logs, bytes) or len(logs) > 4 * MAX_BYTES:
         return None
@@ -85,6 +91,8 @@ def _matched(logs, request, session, product, size):
             pod = current
         previous = stamp
         matched.append((line_number, row))
+    if pod is not None and _footer_pod(footer) not in (None, pod):
+        return None
     # These are the exact event shapes emitted by the pinned frontend in this
     # isolated experiment. Missing or competing events invalidate the join.
     markers = [(row.get("severity"), row.get("message")) for _, row in matched]
@@ -136,7 +144,7 @@ def review(
     try:
         if not isinstance(body, bytes) or len(body) > MAX_BYTES:
             raise ValueError("unusable body")
-        request, cards = page_cards(body.decode("utf-8"), session, product_id)
+        request, cards, footer = _page_details(body.decode("utf-8"), session, product_id)
     except (ValueError, AssertionError, RecursionError):
         return ProductReview("unknown", "unrecognized_page", None, "unusable")
     status, reason = assess(cards, product_id, expected_cards)
@@ -145,7 +153,7 @@ def review(
         return ProductReview(status, reason, len(cards), stage, line, code)
 
     try:
-        matched = _matched(logs, request, session, product_id, len(body))
+        matched = _matched(logs, request, session, product_id, len(body), footer)
     except (ValueError, RecursionError, OverflowError):
         matched = None
     if not matched:
