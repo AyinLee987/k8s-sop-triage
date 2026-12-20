@@ -1,0 +1,87 @@
+"""Count observable joint failures at the reply boundary. No historical query is executed."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+
+from scripts import endpoint_joint_controls as fixtures
+from scripts import redecision
+from triage import endpoint_dispatch, endpoint_progress, endpoint_retry, tool_coach
+from triage.redecision import require
+
+
+def _tokens(expression):
+    """Fixture comparison only. Preserve literals, variable names and token boundaries."""
+    return re.findall(r'"(?:\\.|[^"\\])*"|\$?[a-zA-Z_][a-zA-Z_0-9]*|==|!=|\S', expression)
+
+
+def joints(messages):
+    offers = {v.summary["issued"]: v for v in tool_coach.advise(messages)}
+    for item in tool_coach._arrivals(messages):
+        action = endpoint_retry._request(item[1], item[0]["issued"], item[0]["turn"])
+        if not action:
+            continue
+        packet = endpoint_progress._packet(*item)
+        if not packet or packet[1].get("issue") != "address_index":
+            yield "other", None
+            continue
+        action, observation, _, plan = packet
+        require(plan and plan.params and offers[action.call].params == plan.params)
+        if not action.shape.port_key:
+            yield "single", None
+            continue
+        keys = [
+            expr
+            for expr in fixtures.TEMPLATES
+            if endpoint_dispatch._key(fixtures.params(expr)) == endpoint_dispatch._key(action.params)
+        ]
+        (expr,) = keys
+        # Both plans were generated from supported projections. The dispatch parser does
+        # not parse variables, so do not treat matching tokens as authority to reuse a result.
+        require(_tokens(fixtures.bound(expr).params["jq_expr"]) == _tokens(plan.params["jq_expr"]))
+        yield (
+            "joint",
+            {
+                "issued": action.call,
+                "turn": action.turn,
+                "visible": observation["visible_from"],
+                "targets": fixtures.targets(expr),
+            },
+        )
+
+
+def run():
+    totals = Counter()
+    retained = []
+    for _, history, _ in redecision.histories():
+        totals["cases"] += 1
+        positions = [i for i, m in enumerate(history) if m["role"] == "assistant"]
+        originals = []
+        for i in positions:
+            for kind, item in joints(history[:i]):
+                totals[kind] += 1
+                if kind == "joint":
+                    originals.append((i, item))
+        # Separate retrospective pass, deliberately after sealing the origins.
+        for start, item in originals:
+            updates = []
+            for i in positions:
+                if i <= start:
+                    continue
+                for group in endpoint_progress.at_decision(history[:i]):
+                    if item["issued"] not in {row["issued"] for row in group["errors"]}:
+                        continue
+                    require(group["targets"] == list(item["targets"]))
+                    updates.extend(
+                        {"issued": p["issued"], "fields": p["fields"]}
+                        for p in group["pages"]
+                        if p["issued"] in group["new_pages"] and p["turn"] >= item["visible"]
+                    )
+            retained.append({**item, "later": updates})
+    return {"counts": dict(totals), "joint": retained}
+
+
+if __name__ == "__main__":
+    print(json.dumps(run(), sort_keys=True))

@@ -90,3 +90,20 @@ python -I -B -S scripts/endpoint_iteration_controls.py --jq ./jq-windows-amd64.e
 ~~~
 
 输出仅供本地事后复核，不修改实际工具调用、匿名评审、原报告或评分。
+
+## 真实联错与可复现的两个投影
+
+[逐轮核对脚本](../scripts/endpoint_joint_audit.py)在 24 份固定 V4 学习调查每次回答前截断，只用新到回包和可见请求取复核建议，之后再单独核对后查。31 次切片请求中有 7 次地址索引错误，均有本地改稿。2 次还在成员下取端口。程序核对手工模板与两个原请求的字段、目标和筛选，并核对受限规则生成的两种改稿的词元序列。仅用于固定对照，不能据此复用任何回包。
+
+| 发出号 | 地址错误可见时点 | 原目标 | 后续能确认的字段 |
+|---|---|---|---|
+| FL07-r3 #24 | 第 14 轮 | 地址、端口号 | #25 地址 |
+| FL10-r3 #38 | 第 20 轮 | 地址、端口记录 | #43 端口记录 |
+
+端口路径写错可以看原稿确认，但不能说当次 jq 实际运行到了端口。不同时间的非空结果不能合成同一次取证。[AgentRx](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/) 的逐步约束和 [Executable Prefix Values 预印本](https://arxiv.org/abs/2610.17633) 对错误点和失败原因的区分在这里很重要。我们没有历史快照来重新跑原模型，不能推断改动会挽回原调查。
+
+[合成对照](../scripts/endpoint_joint_controls.py)用固定 jq 1.8.1 只执行内置模板。两个查询形状各测两种切片顺序和五种第二切片状态。原版 20 次均报错。只去掉地址的 .ip 后 20 次都能读到地址，但端口均为空数组或空值。原有联合改法能保留各自成员所属切片的端口。4 组完整输入能取齐，另 12 组端口字段缺失、为空值或空列表，不能确认两侧都有具体端口。最后 4 组第二切片仍有端口但无成员，成员级输出直接丢失该信息。
+
+[上游控制器](https://github.com/kubernetes/kubernetes/blob/v1.36.1/staging/src/k8s.io/endpointslice/reconciler.go#L241-L246)创建的占位切片使用空端口列表。无成员且有端口只是边界对照。不能用这 4 组推断生产损失。多成员共享切片端口符合 [Kubernetes 的对象结构](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/)。未更改集群、原始记录或评分。
+
+在本机有相同归档时运行 `python -B -m scripts.endpoint_joint_audit`。独立对照为 `python -B -m scripts.endpoint_joint_controls --jq "$JQ"`，只需[固定二进制](ENDPOINT_QUERIES.md#本地复现)。
