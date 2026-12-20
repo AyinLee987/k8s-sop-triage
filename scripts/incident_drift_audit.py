@@ -166,7 +166,7 @@ def _timings(samples):
     }
 
 
-def _check_additional(raw, entry, first, primary, original, more):
+def _check_additional(raw, entry, first, primary, original, more, *, shown_logs=()):
     """Independently verify every printed coordinate in the fixed learning cohort."""
     history = holmes_io.evidence_history(raw)
     calls, _ = holmes_io.completed_tools(history)
@@ -183,7 +183,8 @@ def _check_additional(raw, entry, first, primary, original, more):
             require(archive[hint["call"] - 1]["tool_call_id"] == ids[hint["issued"] - 1])
             shown.add((hint["turn"], hint["issued"]))
     added = []
-    for line in more.splitlines():
+    warnings, heading, evidence = more.partition(incident_drift._LATER_LOGS)
+    for line in warnings.splitlines():
         if not line.startswith("- "):
             continue
         m = re.fullmatch(r"- 第 (\d+) 轮发出 #(\d+)，.*（归档 #(\d+)）", line)
@@ -193,8 +194,25 @@ def _check_additional(raw, entry, first, primary, original, more):
         require(archive[slot - 1]["tool_call_id"] == ids[issued - 1])
         added.append((turn, issued))
     require(added == sorted(expected - shown))
+    times = [
+        a
+        for a in decision_drift.verified_actions(locator)
+        if a["kind"] == "literal_log_time" and (a["turn"], a["issued"]) in added
+    ]
+    # This cohort fits the existing batch limits. Reconstruct each visible prefix
+    # independently and verify that only first rows, including ties, were published.
+    pages = incident_drift._links(raw, times, first_log_rows_only=True) if times else []
+    if times:
+        _prefix_check(history, times, pages, first_log_rows_only=True)
+    require(heading + evidence == incident_drift._render(pages, earlier=set(shown_logs)))
     return Counter(
-        listed_before=len(shown & expected), listed_after=len(expected), extra_positions=len(added)
+        listed_before=len(shown & expected),
+        listed_after=len(expected),
+        extra_positions=len(added),
+        extra_time_sources=len(times),
+        extra_time_links=len(pages),
+        extra_time_pages=len({p["issued"] for p in pages} - set(shown_logs)),
+        extra_time_hits=sum(bool(p.get("hits")) for p in pages),
     )
 
 
@@ -216,8 +234,9 @@ def bundles(*, followup=False, additional=False):
         later = incident_drift._render(pages)
         extra = later if followup else primary + ("\n" + later if later else "")
         if additional:
-            extra = incident_drift._remaining(raw, remaining, entry, original)
-            totals.update(_check_additional(raw, entry, rows, primary, original, extra))
+            shown = {p["issued"] for p in pages if "shown" in p}
+            extra = incident_drift._remaining(raw, remaining, entry, original, shown=shown)
+            totals.update(_check_additional(raw, entry, rows, primary, original, extra, shown_logs=shown))
         source = trajectory_cost.DEFAULT / (case + ".json")
         require(holmes_io._same_json(raw, holmes_io.read_response(source)))
         with tempfile.TemporaryDirectory(prefix="incident-pair-") as tmp:
@@ -285,7 +304,7 @@ def _counts(sources, pages):
     return counts
 
 
-def _prefix_check(history, sources, pages):
+def _prefix_check(history, sources, pages, *, first_log_rows_only=False):
     from triage import drift_log_followup, drift_metadata_followup
 
     visible = []
@@ -297,7 +316,8 @@ def _prefix_check(history, sources, pages):
         if turn <= sources[0]["turn"] + 1:
             continue
         visible.extend(drift_metadata_followup.latest(history[:i], sources)["pages"])
-        visible.extend(drift_log_followup.latest(history[:i], sources, turn - 1))
+        logs = drift_log_followup.latest(history[:i], sources, turn - 1)
+        visible.extend(p for p in logs if not first_log_rows_only or p["first_rows"])
     expected = sorted(visible, key=lambda p: (p["issued"], p["prior_issued"]))
     actual = [{k: v for k, v in p.items() if k not in {"archive", "other_verified"}} for p in pages]
     require(holmes_io._same_json(expected, actual))

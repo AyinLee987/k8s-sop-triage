@@ -17,6 +17,8 @@ from triage import (
 )
 from triage.dispatch_review import _require
 
+_LATER_LOGS = "### 后续报错对应的日志补查"
+
 
 def _receipts(history, archive, required):
     requests, replies = holmes_io.completed_tools(history)
@@ -93,10 +95,14 @@ def _sources(rows, entry, original):
     ]
 
 
-def _links(raw, sources):
+def _links(raw, sources, *, first_log_rows_only=False):
     """Retrospective pages only. The sources were frozen and bound before this pass."""
     history, archive = holmes_io.history(raw), raw["tool_calls"]
     logs = drift_log_followup.trace(history, sources)
+    if first_log_rows_only:
+        # A later first text match is outside the supplemental handoff.
+        # Bind all first-row ties before rendering any of them.
+        logs = [p for p in logs if p["first_rows"]]
     metadata = drift_metadata_followup.trace(history, sources)
     pages = logs + metadata
     if not pages:
@@ -180,13 +186,15 @@ def _comparison(page):
     return text
 
 
-def _render(pages):
+def _render(pages, *, earlier=None):
     if not pages:
         return ""
     by_page = {}
     for page in pages:
         by_page.setdefault(page["issued"], []).append(page)
-    lines = ["### 后查取到了什么", ""]
+    lines = [_LATER_LOGS if earlier is not None else "### 后查取到了什么", ""]
+    if earlier is not None:
+        lines.extend(["每条时间报错只列最早能核验的非空页，同轮回包并列。", ""])
     for n, group in by_page.items():
         p = group[0]
         heading = f"第 {p['turn']} 轮发出 #{n}（归档 #{p['archive']}，第 {p['visible_from']} 轮可见）"
@@ -196,7 +204,10 @@ def _render(pages):
             # A common page can be comparable to one source but not another.
             # Do not borrow a field count from a different selector comparison.
             detail = ""
-        lines.append(f"- {heading}。{detail}")
+        if earlier is not None and n in earlier:
+            lines.append(f"- 参见上方发出 #{n} 的日志页。")
+        else:
+            lines.append(f"- {heading}。{detail}")
         for source in group:
             result = (_metadata_text(source) if "projection" in source else "") + _comparison(source)
             lines.append(f"  - 对照发出 #{source['prior_issued']} 的原请求。{result}")
@@ -208,12 +219,18 @@ def _render(pages):
     return "\n".join(lines) + "\n"
 
 
-def _followup(raw, rows, entry, original):
+def _followup(raw, rows, entry, original, *, shown=None):
     sources = _sources(rows, entry, original)
-    return _render(_links(raw, sources)) if sources else ""
+    if not sources:
+        return ""
+    pages = _links(raw, sources)
+    text = _render(pages)
+    if shown is not None and text:
+        shown.update(p["issued"] for p in pages if "shown" in p)
+    return text
 
 
-def _remaining(raw, actions, entry, original):
+def _remaining(raw, actions, entry, original, *, shown=None):
     """A separate retrospective list. Preserve every tie and any earlier, independently issued note."""
     covered = {h["issued"] for h in entry["hints"]} if original else set()
     missing = [a for a in actions if a["issued"] not in covered]
@@ -241,6 +258,7 @@ def _remaining(raw, actions, entry, original):
         "只补上前面未列为问题的请求。同轮并列，先后顺序不能说明因果。",
         "",
     ]
+    times = []
     for action, row in zip(batch, rows, strict=True):
         if row["issued"] in covered:
             continue
@@ -248,6 +266,7 @@ def _remaining(raw, actions, entry, original):
         if row["verified_by"] == "reply":
             detail += f"第 {row['verified_from']} 轮才看到依据。"
         if action["kind"] == "literal_log_time":
+            times.append(row)
             detail += "不要直接删掉时间条件，范围可能扩大。"
             if prior := action.get("prior"):
                 for n in prior:
@@ -260,7 +279,14 @@ def _remaining(raw, actions, entry, original):
         lines.append(f"- {detail}（归档 #{row['archive']}）")
     if len(turns) > len(keep):
         lines.extend(["", f"此处仅列前 {len(keep)} 批，另有 {len(turns) - len(keep)} 批未展开。"])
-    return "\n".join(lines) + "\n"
+    warnings = "\n".join(lines) + "\n"
+    if not times:
+        return warnings
+    try:
+        pages = _links(raw, times, first_log_rows_only=True)
+        return warnings + ("\n" + _render(pages, earlier=shown or set()) if pages else "")
+    except Exception:  # noqa: BLE001 - preserve all previously verified warnings
+        return warnings
 
 
 def overview(raw, entry, original):
@@ -273,16 +299,17 @@ def overview(raw, entry, original):
         return original
     if not rows or not (extra or original):
         return original
+    shown = set()
     if extra:
         try:
-            later = _followup(raw, rows, entry, original)
+            later = _followup(raw, rows, entry, original, shown=shown)
         except Exception:  # noqa: BLE001 - a bad later receipt must not withdraw the earlier evidence
             later = ""
         if later:
             extra += "\n" + later
     primary = "\n".join(part for part in (extra, original) if part)
     try:
-        more = _remaining(raw, remaining, entry, original)
+        more = _remaining(raw, remaining, entry, original, shown=shown)
     except Exception:  # noqa: BLE001 - fail closed on the supplemental list alone
         more = ""
     return primary + ("\n" + more if more else "")

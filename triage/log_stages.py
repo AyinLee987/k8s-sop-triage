@@ -380,7 +380,8 @@ def markdown(view):
     groups = {}
     for item in view["rows"]:
         cols = [
-            _range(item["bounds"]["without_" + k]) if item[k] else "—" for k in ("include", "exclude", "window")
+            _range(item["bounds"]["without_" + k]) if item[k] else "—"
+            for k in ("include", "exclude", "window")
         ]
         scope = "（多容器）" if item["multiple_containers"] else ""
         lines.append(

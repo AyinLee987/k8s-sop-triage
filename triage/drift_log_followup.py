@@ -88,7 +88,9 @@ def _page(sent, request, reply):
         return None
     # New omission cases require the full serialized echo. Preserve the
     # established exclusion-only convention. Keep sent for the change list.
-    legacy = params.keys() - sent.keys() <= {"exclude_filter"} and not log_stages.extended_display_window(params)
+    legacy = params.keys() - sent.keys() <= {"exclude_filter"} and not log_stages.extended_display_window(
+        params
+    )
     expected = sent if legacy else params
     state, body = turn_replay.visible_body(expected, reply, _LOG)
     if state != "verified" or reply.get("name") != _LOG:
