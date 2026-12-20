@@ -168,7 +168,8 @@ def _local_review(
     matrix = cross = None
     for name, note in notes.items():
         if note:
-            add(name, note, review_notes.RENDER[name], summarize=name != "scope" or bool(note["separate"]))
+            summarize = name != "scope" or bool(note["separate"] or note.get("qualified"))
+            add(name, note, review_notes.RENDER[name], summarize=summarize)
     preferred = set()
     if cart_followup:
         from triage import cart_decision_review as decisions

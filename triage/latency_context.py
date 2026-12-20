@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from triage import holmes_io
+
 _CONFLICT = re.compile(
     r"独立|复测|对照|干预|核实过|已(?:核验|校验|核对|验证|证实)|贡献|额外等待|排队|造成等待|"
     r"引起.{0,5}延迟|实测影响|因果|撤回|作废|引用|示例|更正|假设|外部证据|时钟偏差|对比实验"
@@ -115,7 +117,56 @@ def _scoped_sentence(normalized):
     )
 
 
+def _sentences(text):
+    return re.split(r"[。;!?\n\r]|\.(?=\s|$)", unicodedata.normalize("NFKC", text))
+
+
 def scoped_comparison(text):
     """Require a comparison within one sentence, without deciding whether it is true."""
-    sentences = re.split(r"[。;!?\n\r]|\.(?=\s|$)", unicodedata.normalize("NFKC", text))
-    return any(_scoped_sentence(sentence) for sentence in sentences if sentence)
+    return any(_scoped_sentence(sentence) for sentence in _sentences(text) if sentence)
+
+
+def _fragments(report, index):
+    parts = [report.get("explanation"), report.get("unexplained"), report.get("not_causes")]
+    parts.extend(item for i, item in enumerate(report["root_causes"]) if i != index)
+    while parts:
+        part = parts.pop()
+        if isinstance(part, dict):
+            parts.extend(part.values())
+        elif isinstance(part, list):
+            parts.extend(part)
+        elif isinstance(part, str):
+            yield part
+
+
+# Only explicit instructions about the current answer. A withdrawn previous
+# draft or an invalid log line alone should not silence the present check.
+_RETRACT = re.compile(
+    r"(?:(?:下(?:面|述|方)|以下|本次|这份|本)(?:的)?(?:诊断|报告|回答|结论|答复|结果)?"
+    r"(?:均|全部|现已|已)?(?:作废|撤回|无效|仅供示例|只是示例|请勿采用)|"
+    r"(?:撤回|请勿采用|不要采用)(?:下述|以下|下面|本次|这份)(?:的)?(?:报告|回答|结论|诊断)|"
+    r"仅供示例|(?:the\s+)?following (?:report|answer|diagnosis) is (?:withdrawn|an example))\s*[:：]?",
+    re.IGNORECASE,
+)
+_LINK = re.compile(
+    r"贡献|该数字|这里的零|这(?:些|笔|一笔|批)(?:记录|请求|订单|失败)|"
+    r"失败(?:请求|记录|样本)|拒卡|/cart\b|"
+    r"\b(?:contribution|failed requests?|these records|card decline)\b",
+    re.IGNORECASE,
+)
+QUALIFIED = (
+    "报告还提到样本比较或统计口径。请核对“零”是否只指统计量的变化。这里没有验证计算结果，也未将它计为走偏。"
+)
+
+
+def context(text, report, index):
+    """A local limitation can preserve a review location without alleging a conflict."""
+    fence = holmes_io.json_fence(text) if isinstance(text, str) else None
+    preamble = text[: fence.body_start].rsplit(chr(96) * 3, 1)[0] if fence and fence.blocks == 1 else ""
+    if any(_RETRACT.fullmatch(s.strip()) for s in _sentences(preamble)):
+        return "withdrawn"
+    for part in (preamble, *_fragments(report, index)):
+        for sentence in _sentences(part):
+            if _LINK.search(sentence) and _scoped_sentence(sentence):
+                return "qualified"
+    return None

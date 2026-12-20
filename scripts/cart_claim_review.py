@@ -84,7 +84,10 @@ def collect(args, inputs):
                 supported += 1
             except (ValueError, RecursionError, OverflowError):
                 continue
-            note = decision_scope.review(prefix, pending) if scope else cart_claim.review(prefix, pending)
+            note = (
+                decision_scope.review(prefix, pending, context_notice=context)
+                if scope else cart_claim.review(prefix, pending)
+            )
         if note and context:
             candidate = decision_text.preview(prefix, pending, prompt=prompt)
             note = {**note, "preview": candidate.summary if candidate else None}

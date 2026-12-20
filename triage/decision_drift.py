@@ -366,7 +366,7 @@ def _classify(prefix, note, *, compare_windows=False):
     if pages := decision_status.collect(prefix[:-1]):
         step["status_pages"] = pages
     if note["state"] == "answer":
-        if check := note.get("symptom_check"):
+        if (check := note.get("symptom_check")) and not check.get("qualified"):
             src = check["source"]
             _require(src["visible_from"] <= turn)
             step["answer_evidence"] = decision_scope.evidence(prefix[:-1], check)

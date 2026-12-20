@@ -129,6 +129,7 @@ def _scope_location(symptom):
         "source": {k: source[k] for k in ("issued", "returned", "visible_from", "completion_lines", "omitted")},
         "error_line": source.get("error_line"),
         "measurement": dict(symptom["measurement"]),
+        **({"qualified": True} if symptom.get("qualified") else {}),
     }
 
 

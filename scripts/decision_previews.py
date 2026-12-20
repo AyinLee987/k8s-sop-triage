@@ -133,6 +133,10 @@ def _why(check):
         ),
         "",
     ]
+    if check.get("qualified"):
+        from triage import latency_context
+
+        return [*lines, latency_context.QUALIFIED, ""]
     if check["kind"] == "card_rejection":
         lines.append(
             "拒卡和下单 500 属于同一条请求。先核对它是否在监控样本中，再查成功下单是否也在等待支付处理名额。等待时间相近不能确定谁占用了名额。"

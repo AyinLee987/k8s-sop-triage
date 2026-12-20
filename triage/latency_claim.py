@@ -65,17 +65,7 @@ def _qualified(record, report, index):
     fence = holmes_io.json_fence(text)
     if fence and latency_context.scoped_comparison(text[: fence.body_start]):
         return True
-    fragments = [report.get("explanation"), report.get("unexplained"), report.get("not_causes")]
-    fragments.extend(item for i, item in enumerate(report["root_causes"]) if i != index)
-    while fragments:
-        part = fragments.pop()
-        if isinstance(part, dict):
-            fragments.extend(part.values())
-        elif isinstance(part, list):
-            fragments.extend(part)
-        elif isinstance(part, str) and latency_context.scoped_comparison(part):
-            return True
-    return False
+    return any(latency_context.scoped_comparison(part) for part in latency_context._fragments(report, index))
 
 
 def identify(record, timing):

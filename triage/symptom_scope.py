@@ -301,7 +301,12 @@ def inspect(record, trace, observations):
         return result
     rest = {**item, "explains": ZERO.sub("", item["explains"])}
     if not latency_context.ambiguous(rest, method, ev["path"]):
-        result["separate"].append({"claim": f"root_causes.{i}", **ev})
+        context = latency_context.context(record.get("result", record.get("analysis")), answer, i)
+        location = {"claim": f"root_causes.{i}", **ev}
+        if context == "qualified":
+            result["qualified"] = location
+        elif context != "withdrawn":
+            result["separate"].append(location)
     return result
 
 
@@ -325,6 +330,16 @@ def markdown(result):
     if m["slow_checkout_not_failed_min"]:
         lines.append(f"- 至少有 {m['slow_checkout_not_failed_min']} 次下单慢且未计为失败。")
     lines.extend(["", "这些下界可能重叠，不能相加。请求计数无法判断不同症状是否有共同原因。"])
+    if reviewed := result.get("qualified"):
+        lines.extend(
+            [
+                "",
+                "### 核对报告中的统计口径",
+                "",
+                f"原报告 {reviewed['claim']}，调用 #{reviewed['call']}，第 {reviewed['visible_from']} 轮起可见。",
+                latency_context.QUALIFIED,
+            ]
+        )
     for ev in result["separate"]:
         signal = (
             "同一请求的拒卡错误和下单 500"

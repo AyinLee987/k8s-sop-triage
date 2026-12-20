@@ -68,18 +68,20 @@ def _observations(history, *, include_groups=False, verify_rows=False, completio
     ]
 
 
-def review(history, pending):
+def review(history, pending, *, context_notice=False):
     """Return only matched line positions and lower bounds, never a deletion or verdict."""
     try:
         record = {"messages": [*history, pending]}
         if symptom_scope._slow_complaint(record):
-            return _match(history, pending, population_ranks.checked_counts(record))
+            return _match(
+                history, pending, population_ranks.checked_counts(record), context_notice=context_notice
+            )
     except cart_request_review._INVALID:
         return None
     return None
 
 
-def _match(history, pending, stats):
+def _match(history, pending, stats, *, context_notice=False):
     """The caller independently verifies either the initial complaint or a receiver observation."""
     try:
         if not history or history[-1]["role"] != "tool":
@@ -108,6 +110,7 @@ def _match(history, pending, stats):
             ev["count"],
         ):
             return None
+        context = latency_context.context(pending["content"], report, index)
         names = trajectory.services(item["object"])
         method = "POST" if ev["kind"] == "card_rejection" else "GET"
         remaining = {**item, "explains": symptom_scope.ZERO.sub("", item["explains"])}
@@ -118,6 +121,10 @@ def _match(history, pending, stats):
             or claim_focus._conflict(report, index, names[0])
             or latency_context.ambiguous(remaining, method, ev["path"])
         ):
+            return None
+        if context == "withdrawn":
+            if context_notice:
+                return {"version": 1, "state": "check_preamble", "turn": turn}
             return None
         # Concurrent tools can arrive in another order. Retain both
         # coordinates without disclosing the underlying provider id.
@@ -142,6 +149,7 @@ def _match(history, pending, stats):
             "reported_service": names[0],
             "source": {**ev, "returned": returned},
             "measurement": limits,
+            **({"qualified": True} if context == "qualified" else {}),
         }
     except cart_request_review._INVALID:
         return None
@@ -183,6 +191,9 @@ def evidence(history, check):
 def markdown(note):
     if not note:
         return ""
+    if note.get("state") == "check_preamble":
+        label = f"{note['run']} · " if "run" in note else ""
+        return f"## {label}核对第 {note['turn']} 轮的答复前言\n\n前言含有撤回或示例说明，未关联失败记录。\n"
     m, src = note["measurement"], note["source"]
     ordinal = int(note["field"].split(".")[1]) + 1
     omitted = f"，另有 {src['omitted']} 行未展示" if src["omitted"] else ""
@@ -215,7 +226,9 @@ def markdown(note):
                 f"至少 {m['slow_checkout_not_failed_min']} 笔慢下单没有计为失败。两个下界可能重叠，不能相加。"
             ),
             "",
-            "还需核对这批日志是否落在监控窗口内，并检查慢请求与失败请求是否有共同依赖。现有材料不能单独证明延迟贡献为零。",
+            latency_context.QUALIFIED
+            if note.get("qualified")
+            else "还需核对这批日志是否落在监控窗口内，并检查慢请求与失败请求是否有共同依赖。现有材料不能单独证明延迟贡献为零。",
             "",
         ]
     )
