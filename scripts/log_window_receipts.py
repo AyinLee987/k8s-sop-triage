@@ -14,7 +14,7 @@ from typing import NamedTuple
 from scripts import log_delivery_repro as delivery
 from scripts import log_page_support as study
 from scripts import log_support_evidence as evidence
-from triage import log_observer
+from triage import log_funnel, log_observer
 from triage.redecision import require
 
 
@@ -71,6 +71,87 @@ def _ambiguous(rows):
     }
 
 
+def _submillisecond(source):
+    """Reproduce the actual parser resolution at the upper endpoint, not nanosecond coverage."""
+    sample = delivery.stages.Case(((830, "error private"),), limit=1)
+    body = delivery.stages._input(sample)
+    require(body.count(".830Z") == 1)
+    pages = []
+    for raw, expected in ((".830999999Z", 1), (".831000001Z", 0)):
+
+        def synthetic_input(_, stamp=raw):
+            return body.replace(".830Z", stamp)
+
+        options = {"synthetic_input": synthetic_input}
+        observed = delivery._harness(source, True, window_bounds=True, **options)
+        corrected = delivery._harness(source, False, precise=True, **options)
+        row = observed(sample, start=500, end=830)
+        pages.append(row.message)
+        require(row.call.result.status.value == "no_data" and row.note["requested_hits"] == expected)
+        require("工具解析的毫秒时间" in log_observer.describe(row.note))
+        result = corrected(sample, start=500, end=830).call.result
+        require(result.status.value == ("success" if expected else "no_data"))
+    require(pages[0] == pages[1])
+    return len(pages)
+
+
+def _empty_pairs(source):
+    """An independent fixed-ms execution checks the projection. Never read twice in the observer."""
+    normal = delivery._harness(source, False)
+    watched = delivery._harness(source, True, window_bounds=True)
+    fixed = delivery._harness(source, False, precise=True)
+    fixed_watched = delivery._harness(source, True, precise=True, window_bounds=True)
+    case = delivery.stages.Case
+    twins = checked = above_cap = 0
+    for end, inside in ((830, (500, 620, 830)), (1350, (1001, 1180, 1350))):
+        for count in (1, 3):
+            pages = []
+            for present in (True, False):
+                times = inside[:count] if present else tuple(end + n + 1 for n in range(count))
+                sample = case(tuple((at, "error private") for at in times), limit=1)
+                kw = {"start": 500, "end": end}
+                old = watched(sample, **kw)
+                delivery._same(normal(sample, **kw), old)
+                require(old.call.result.status.value == "no_data" and old.note)
+                pages.append(old.message)
+                new = fixed_watched(sample, **kw)
+                delivery._same(fixed(sample, **kw), new)
+                if present:
+                    result = new.call.result
+                    require(result.status.value == "success")
+                    totals = log_funnel.visible_totals(result.params, result.data)
+                    require(totals and totals["available"] == count and totals["shown"] == 1)
+                    require((new.note is None) == (count > 1))
+                    actual = totals["available"]
+                    above_cap += int(actual > 1)
+                else:
+                    require(new.call.result.status.value == "no_data" and new.note["requested_hits"] == 0)
+                    actual = 0
+                require(
+                    old.note["requested_hits"] == actual and "private" not in log_observer.describe(old.note)
+                )
+                checked += 1
+            require(pages[0] == pages[1])
+            twins += 1
+    controls = [
+        case(()),
+        case(((510, "ordinary"),)),
+        case(((520, "error"),), exclude="error"),
+        case(((None, "error"),)),
+        case(((530, "error"),), include="e.*r"),
+    ]
+    for sample in controls:
+        before, after = (f(sample, start=500, end=830) for f in (normal, watched))
+        delivery._same(before, after)
+        require(after.receipt is None and after.note is None)
+    return {
+        "same_empty_pairs": twins,
+        "independent_checks": checked,
+        "above_display_cap": above_cap,
+        "abstentions": len(controls),
+    }
+
+
 def run(source):
     cases = [Case(*c) for c in product((False, True), repeat=3)]
     rows = {}
@@ -118,6 +199,8 @@ def run(source):
         "clipping_controls": 2,
         "previous_failure_controls": 1,
         **_ambiguous(rows),
+        "empty": _empty_pairs(source),
+        "parser_precision_checks": _submillisecond(source),
         "live_model_calls": 0,
         "live_tool_calls": 0,
     }

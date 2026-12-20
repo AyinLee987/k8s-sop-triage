@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 from test_log_funnel import INCLUDE, page
 from test_log_observer import fetch_pod_logs, sample
+from test_log_stages import page as empty_page
 
 from triage import log_observer, log_window_delta
 from triage import log_window_capture as capture
@@ -107,6 +108,52 @@ def test_unverified_results_are_silent(problem):
         r = ([], 0, *r[2:])
     with patch.object(capture.log_severity, "_MAX_CHARS", 100), pytest.raises(ValueError):
         capture.measure(logs, p, w, r, reads)
+
+
+@pytest.mark.parametrize("in_window,expected", [(True, 2), (False, 0)])
+def test_zero_display_is_not_zero_matching_rows_in_the_requested_window(in_window, expected):
+    from copy import copy
+
+    (logs, p, window, r, _), _ = _sample()
+    _, requested_end = log_window_delta.requested(p)
+    first = requested_end if in_window else requested_end + 1
+    logs[0].timestamp_ms = first
+    logs.append(copy(logs[0]))
+    reads = [(False, ("read", 2, False, 0)), (True, ("read", 0, False, 0))]
+    selected = ([], 0, *r[2:])
+    data = capture.measure(logs, p, window, selected, reads)
+    _, text = empty_page(total=2, matched=2, excluded=0, **p)
+    info = capture.finish(data, p, text)
+    assert info["requested_hits"] == expected
+    assert f"显示上限前有 {expected} 行" in capture.describe({**info, "previous": "read"})
+    assert "private" not in str(info) and "digest" not in info
+    for change in (text.replace("2 logs (100.0%", "1 logs (50.0%"), "unexpected\n" + text, text[:-16]):
+        with pytest.raises(ValueError):
+            capture.finish(data, p, change)
+
+
+@pytest.mark.parametrize("bad", ["missing", "unrelated", "excluded"])
+def test_do_not_blame_time_when_earlier_stage_already_empty(bad):
+    (logs, p, w, _, reads), _ = _sample()
+    if bad == "missing":
+        logs.clear()
+        reads[0] = (False, ("read", 0, False, 0))
+    if bad == "unrelated":
+        p["filter"] = "other"
+    if bad == "excluded":
+        p["exclude_filter"] = "sequence"
+    with pytest.raises(ValueError):
+        capture.measure(
+            logs, p, w, ([], 0, False, False, int(bad == "unrelated"), int(bad == "excluded")), reads
+        )
+
+
+@pytest.mark.parametrize("start,end,hits", [(0, 0, 1), (-849, 0, 1), (0, -1, True), (0, -1, -1)])
+def test_reject_inconsistent_empty_counter(start, end, hits):
+    with pytest.raises(ValueError):
+        capture.describe(
+            {"start_shift_ms": start, "end_shift_ms": end, "requested_hits": hits, "previous": "read"}
+        )
 
 
 def test_window_note_honors_missing_previous_but_cannot_imply_retention():

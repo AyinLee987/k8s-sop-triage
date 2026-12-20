@@ -5547,3 +5547,13 @@ shippingservice-demo   IPv4          50051   192.0.2.1   3m
 前两行 20 个候选分布在 6 份调查的 12 个批次。非空占 7 批，空页占 6 批，有 1 批重合。实际采用还需检查读取状态、完整时戳、顺序、行数和字符数限制、原始对象同一性与输入预算。整秒查询的 65 个非空候选分布于 13 份调查的 46 批。若只对含非整秒边界的请求给出说明，能避开这 65 页的重复确认，未测是否影响采信整秒证据。
 
 复跑 `python -B -m scripts.log_window_opportunities`，仅显示聚合数。42 项相关测试通过。
+
+## 第 1079 阶段 · 同样的空页能否区分时段里确实没有行和时间筛选漏掉了行
+
+**在 4 对逐字相同的空页中，各有一份按请求时段能找回行，另一份为零。** 可选复核器在同一批已读取记录上重算，无需再请求日志。8/8 与独立启动的毫秒版工具的显示上限前行数一致。其中 2 次上限为 1，重算有 3 行。业务重试次数仍要按事件类型和编号核对。
+
+[固定版空页建议](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L553-L590)无法说明同次读取中到底有几行落在请求时段。[观察器](../triage/log_window_capture.py)只接收能确认文字筛选仍余记录、实际时间筛选后为空、原对象和回包计数都吻合的结果。复用已验证的文字条件与逐行时间比较。无来源记录、文字未命中、全部排除、时间不可用、超出支持的表达式这 5 个对照均无提示。剪裁、跨调用替换和原有来源检查继续生效。
+
+[解析器](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L318-L350)已把时间转换为毫秒。额外测得 .830999999Z 计入 .830Z 终点，.831000001Z 被排除。提示写明仅按工具解析的毫秒值。简写容器前缀在解析后丢失 Pod 名，只能描述受信读取器交来的数据，不能独立核实每行的 Pod 或保证[轮转前日志](https://kubernetes.io/docs/concepts/cluster-administration/logging/#log-rotation)齐全。
+
+复跑 `python -B -m scripts.log_window_receipts --source <固定 Holmes 源码目录>`。两套依赖一致。4,833 项相关回归通过，补充精度文案后重跑 98 项及两套固定调度。仅离线合成，无外部调用。

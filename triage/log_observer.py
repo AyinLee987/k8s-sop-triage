@@ -199,7 +199,9 @@ def _bind(
             "total": data["total"],
         }
         if capture:
-            _require((excluded_events or status == "success") and not page["multiple_containers"])
+            _require(
+                (excluded_events or window_bounds or status == "success") and not page["multiple_containers"]
+            )
             note = capture.finish(data, expected, response.data)
             if current_evidence and previous[0] == "failed":
                 # Never export full-coverage totals or an apparent zero for the missing source.

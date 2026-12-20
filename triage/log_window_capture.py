@@ -29,7 +29,9 @@ def measure(logs, params, window, result, reads):
         and log_control._identified(params["namespace"], params["pod_name"], log_stages._scope(params))
     )
     shown, available, removed, excluded = log_filter_counts._inputs(logs, params, window, result)
-    _require(0 < len(shown) == available <= len(logs) <= log_severity._MAX_ROWS)
+    _require(0 < len(logs) <= log_severity._MAX_ROWS and len(shown) == available)
+    # A source or text-stage empty result supplies no evidence for a time-only correction.
+    _require(len(logs) - removed - excluded > 0)
     # The current read must have succeeded. A failed --previous read is reported separately.
     log_filter_counts._previous_failed(reads, len(logs), combine=True)
     label = logs[0].container
@@ -41,13 +43,15 @@ def measure(logs, params, window, result, reads):
         size += len(row.content)
         _require(size <= log_severity._MAX_CHARS and row.content.splitlines() == [row.content])
     # Also checks the actual ordered row identities, supported literals and valid clock conversions.
-    _require(log_window_delta.observe(logs, params, window, result) is not None)
+    delta = log_window_delta.observe(logs, params, window, result)
+    _require(delta is not None)
     return {
         "total": len(logs),
         "matched": len(logs) - removed,
         "excluded": excluded,
         "shown": available,
         "available": available,
+        "requested_hits": delta["eligible"]["requested_only"],
         "start_shift_ms": window[0] - requested[0],
         "end_shift_ms": window[1] - requested[1],
         "digest": sha256("\n".join(row.content for row in shown).encode()).digest(),
@@ -59,6 +63,17 @@ def finish(data, params, text):
     body, footer = log_preview.split_output(text)
     _require(footer and sha256(body.encode()).digest() == data["digest"])
     _require(log_pages._time_bounds(params, footer, require_closed=True))
+    if data["shown"] == 0:
+        page = log_stages.parse_page(params, text)
+        _require(page and page["stage"] == "time" and not page["multiple_containers"])
+        _require(all(data[k] == page[k] for k in ("total", "matched", "excluded")))
+        _require(data["available"] == 0 and 0 <= data["requested_hits"] <= page["outside"])
+        return {
+            "check": "window",
+            "start_shift_ms": data["start_shift_ms"],
+            "end_shift_ms": data["end_shift_ms"],
+            "requested_hits": data["requested_hits"],
+        }
     counts = (data["total"], data["shown"], data["available"], 0)
     _require(log_funnel._text_counts(params, footer, counts) == (data["matched"], data["excluded"]))
     return {"check": "window", "start_shift_ms": data["start_shift_ms"], "end_shift_ms": data["end_shift_ms"]}
@@ -75,4 +90,13 @@ def describe(info):
         end = f"终点比请求早 {-b} 毫秒" if b else "终点与请求一致"
         timing = f"实际筛选{start}，{end}。"
     prior = "前一容器读取失败。" if info["previous"] == "failed" else ""
+    if "requested_hits" in info:
+        hits = info["requested_hits"]
+        _require(type(hits) is int and 0 <= hits <= log_severity._MAX_ROWS)
+        # With only an earlier start, the observed empty interval contains the request.
+        _require(not hits or b < 0)
+        return (
+            timing + prior + "时间筛选后为空。仅按工具解析的毫秒时间，在本次读到的日志中按请求边界重算，"
+            f"保留原文本条件，显示上限前有 {hits} 行。不能据此判断业务事件次数。"
+        )
     return timing + prior + "仅描述本次读到的日志所用的时间范围。"
