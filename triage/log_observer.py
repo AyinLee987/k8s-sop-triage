@@ -161,7 +161,9 @@ def _bind(
             source = None
         reads.append((previous, source))
         if source_status:
-            groups.append((previous, log_reader_overlap.snapshot(reply, source, expected.get("pod_name"))))
+            groups.append(
+                log_reader_overlap.snapshot(reply, source, expected.get("pod_name"), previous=previous)
+            )
         return reply
 
     def clock(**kwargs):

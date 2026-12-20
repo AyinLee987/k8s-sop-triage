@@ -16,8 +16,8 @@ from triage import log_source_capture as capture
 _BASE = {"check": "sources", "current": "read", "previous": "read"}
 
 
-def saved(rows):
-    return overlap.snapshot(Row(logs=rows), ("read", len(rows), False, 0), POD)
+def saved(rows, flag):
+    return overlap.snapshot(Row(logs=rows), ("read", len(rows), False, 0), POD, previous=flag)
 
 
 def row(stamp=348971, text="private"):
@@ -30,7 +30,7 @@ def test_independent_multisets_before_filter_and_after_limit():
     for left, right in product(samples, repeat=2):
         previous, default = ([row(*values[int(k)]) for k in side] for side in (left, right))
         rows = sorted(previous + default, key=lambda r: r.timestamp_ms)
-        groups = [(False, saved(default)), (True, saved(previous))]
+        groups = [saved(default, False), saved(previous, True)]
         pairs = (Counter(left) & Counter(right)).total()
         for cap in range(len(rows) + 1):
             shown = rows[len(rows) - cap :]
@@ -51,7 +51,7 @@ def test_no_match_claim_without_exact_provenance(bad):
     a, b = row(), row()
     if bad == "alias":
         b = a
-    groups = [(True, saved([a])), (False, saved([b]))]
+    groups = [saved([a], True), saved([b], False)]
     shown = rows = [a, b]
     if bad == "replaced":
         shown = [a, copy(b)]
@@ -66,7 +66,7 @@ def test_no_match_claim_without_exact_provenance(bad):
     if bad == "swap":
         rows = shown = [b, a]
     if bad == "flag":
-        groups[0] = 1, saved([a])
+        groups[0] = saved([a], 1)
     if bad == "missing":
         groups.pop()
     assert overlap.measure(groups, rows, shown) is None

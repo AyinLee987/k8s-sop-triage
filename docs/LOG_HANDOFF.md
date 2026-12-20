@@ -370,3 +370,15 @@ python -m pytest -q tests/test_log_guide_conflict.py
 [四组主循环开关对照](../scripts/log_overlap_stream.py)使用固定日志工具、主循环和未压缩的上下文函数。模型、计数和日志读取使用本地替身。两轮都是同文两行的两份工单，分别只在第一轮或只在第二轮分属两路，原始输入和结果完全一致，接入后仅在对应轮次出现配对说明。另两组覆盖单页限量、前一读取失败、不同毫秒与同毫秒不同正文。
 
 每个分支共 8 次工具调用，每次两路各读一次。接入分支送达 8 条来源说明，含 3 条配对说明。其中一条筛选前 1 对、展示页 0 对。每条仅出现一次，最多增加 334 字节。保存历史、工具结果、计数看到的消息和调用草稿一致。16 次非空历史都由上下文函数重新创建。命令为 `python -B -m scripts.log_overlap_stream --source "$HOLMES_SOURCE" --limiter "$LIMITER_FILE"`，源文件及版本见[上下文对照](CART_DELAY.md#未压缩也会换历史列表)。
+
+## 配对核验的额外内存
+
+把查询方向直接存在单次读取快照，用同一批引用验证稳定排序，去掉排序前为每一行另建的元组。按两路各 25,000 行、展示尾部 120 行，在 Windows Python 3.12.10 对照提交 `a56ac5f2` 和本次实现。先预热，每种情况各计时 10 次，再分别单测一次 [Python 分配峰值](https://docs.python.org/3/library/tracemalloc.html#tracemalloc.get_traced_memory)。
+
+| 两路输入 | 原平均耗时 | 改后平均耗时 | 原峰值 | 改后峰值 |
+|---|---:|---:|---:|---:|
+| 每毫秒可配一对 | 30.08 ms | 26.44 ms | 9.79 MiB | 7.24 MiB |
+| 所有行同毫秒 | 29.32 ms | 26.65 ms | 9.79 MiB | 7.24 MiB |
+| 正文相同、时间全错开 | 28.12 ms | 23.91 ms | 9.79 MiB | 7.24 MiB |
+
+[复测脚本](../scripts/log_reader_overlap_cost.py)兼容两版，在对应源码目录执行 `python -B -m scripts.log_reader_overlap_cost`。只测快照与匹配，不含已有行对象、解析、过滤、工具读取、网络或主循环。这是合成上限输入下的额外分配，无法外推整体服务内存或线上耗时。
