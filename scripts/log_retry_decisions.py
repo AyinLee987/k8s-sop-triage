@@ -82,7 +82,7 @@ def review(queries, *, guided):
     return "\n".join([_REVIEW, *notes, _REPORT + _CHECK])
 
 
-def fixture(source, argument_source, kind, inside, *, precise=False, early=True):
+def snapshot(kind, inside, *, early=True):
     late = 210 if inside else _WINDOWS[kind] + 210
     entries = [
         (-1150, "retry", "c10"),
@@ -100,7 +100,13 @@ def fixture(source, argument_source, kind, inside, *, precise=False, early=True)
             separators=(",", ":"),
         )
         lines.append(f"[{_ARGS['pod_name']}/server] {when} {payload}")
-    return forms.fixture(source, argument_source, container_lines="\n".join(lines), precise=precise)
+    return "\n".join(lines)
+
+
+def fixture(source, argument_source, kind, inside, *, precise=False, early=True):
+    return forms.fixture(
+        source, argument_source, container_lines=snapshot(kind, inside, early=early), precise=precise
+    )
 
 
 def read(api, proposal, number):

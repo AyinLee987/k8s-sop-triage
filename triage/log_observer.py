@@ -97,8 +97,9 @@ def _bind(
     payment_entries=False,
     excluded_events=False,
     current_evidence=False,
+    window_bounds=False,
 ):
-    modes = (omitted_levels, cart_pairs, payment_entries, excluded_events)
+    modes = (omitted_levels, cart_pairs, payment_entries, excluded_events, window_bounds)
     _require(all(type(mode) is bool for mode in modes) and sum(modes) <= 1)
     _require(type(current_evidence) is bool and (not current_evidence or omitted_levels or payment_entries))
     capture = log_level_capture if omitted_levels else None
@@ -114,6 +115,10 @@ def _bind(
         from triage import log_exclusion_capture
 
         capture = log_exclusion_capture
+    if window_bounds:
+        from triage import log_window_capture
+
+        capture = log_window_capture
     measure = capture.measure if capture else _measure
     if current_evidence:
         measure = partial(measure, current_evidence=True)
@@ -224,6 +229,7 @@ def profile(
     payment_entries=False,
     excluded_events=False,
     current_evidence=False,
+    window_bounds=False,
 ):
     """Obtain the very same response plus a private note. Never dispatch twice."""
     try:
@@ -236,6 +242,7 @@ def profile(
             payment_entries=payment_entries,
             excluded_events=excluded_events,
             current_evidence=current_evidence,
+            window_bounds=window_bounds,
         )
     except Exception:  # noqa: BLE001 - unsupported setup must preserve the original call
         return fetch(tool, params), None
@@ -250,6 +257,10 @@ def profile(
 def describe(info):
     if not info:
         return ""
+    if info.get("check") == "window":
+        from triage import log_window_capture
+
+        return log_window_capture.describe(info)
     if info.get("check") == "excluded_events":
         from triage import log_exclusion_capture
 

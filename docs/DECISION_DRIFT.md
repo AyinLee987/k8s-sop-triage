@@ -5478,3 +5478,13 @@ shippingservice-demo   IPv4          50051   192.0.2.1   3m
 [AgentRx 第 5 页](https://aclanthology.org/2026.findings-emnlp.598.pdf#page=5)把证据关联到具体步骤。这里增加离线 `scoring_mask`，同一可见输入出现标签冲突时只停评冲突项。没有冲突只代表这批快照未发现反例。保留前轮原始结果，未修改通用打分器、生产流程或隐藏评估。
 
 复跑 `python -B -m scripts.log_support_evidence --source <固定日志源码目录> --argument-source <固定调度源码目录>`，两套依赖结果一致。无新增模型调用。
+
+## 第 1074 阶段 · 从执行器核实非空日志页的实际筛选范围
+
+**两份完全相同的双页工单，现在能凭本次调用的证据区分窄查询是否覆盖观察段。只拿窄页，仍有 2/4 份无法确定重试数。** 这项证据说明工具筛选了哪些时刻，不能替代缺失日志。
+
+[观察器](../triage/log_observer.py)已有逐次构造的 [TimeFilter](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L620-L709) 回调，原诊断会略过部分正常非空或展示行没有变化的页面。新增独立选项 `log_delivery.observe(fetch, window_bounds=True)`。与 [dispatch 和 Receipt.visible](../triage/log_delivery.py) 配合，核对请求、同一结果对象和最终消息。偏移仅以相对各自请求边界的毫秒数导出，不保存绝对时间、正文或行标识。原版起止提前 849 和 301 毫秒，后者对应观察段末尾 300 毫秒未覆盖。修正版本两个偏移均为 0。
+
+[核对范围](../triage/log_window_capture.py)要求已识别的单容器、绝对毫秒边界、支持的文字筛选、可核实的容器时间、当前读取成功、完整非空显示。前一容器读取失败会明确告知。未通过核对就不出结论。临时观察保持在每个工作线程的[本次调用](https://docs.python.org/3/library/contextvars.html#manual-context-management)内。
+
+[重放](../scripts/log_window_receipts.py)用 `python -B -m scripts.log_window_receipts --source <固定 Holmes 源码目录>`。两套依赖各检查两种实现、早到线索有无、两份快照与两种时段，共 16 组，观察前后客户端及工具消息逐字一致，每次只读两个模拟来源。并发复用同一编号，720 次交换请求或返回对象均拒绝。两次截断对照均无观察结果。合并证据只作离线可区分性检验，没有向模型传递版本标签，尚未自动接入 CLI。3808 项相关测试通过。

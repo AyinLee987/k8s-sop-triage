@@ -94,7 +94,13 @@ def _body(result):
 
 
 def observe(
-    fetch, *, omitted_levels=False, payment_entries=False, excluded_events=False, current_evidence=False
+    fetch,
+    *,
+    omitted_levels=False,
+    payment_entries=False,
+    excluded_events=False,
+    current_evidence=False,
+    window_bounds=False,
 ):
     """Wrap the hash-verified unbound tool method. Outside dispatch, pass straight through."""
 
@@ -111,6 +117,7 @@ def observe(
             payment_entries=payment_entries,
             excluded_events=excluded_events,
             current_evidence=current_evidence,
+            window_bounds=window_bounds,
         )
         try:
             entry = (

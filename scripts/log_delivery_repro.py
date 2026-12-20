@@ -45,6 +45,8 @@ def _harness(
     previous_input=None,
     clock=stages._Clock,
     params_for=trial._params,
+    window_bounds=False,
+    precise=False,
 ):
     # Use only extracted, verified in-memory definitions. The test-only clock
     # makes elapsed times identical across interleaved and sequential runs.
@@ -55,6 +57,10 @@ def _harness(
     runtime["truncate_logs"] = clipping.load(source).truncate
     api = pinned._load(source)
     env = api.fetch_pod_logs.__globals__
+    if precise:
+        from triage import log_precision
+
+        log_precision.install(env)
     env["datetime"] = clock
     env["StructuredToolResult"] = dispatch.structured_type
     env["StructuredToolResultStatus"] = runtime["StructuredToolResultStatus"]
@@ -65,6 +71,7 @@ def _harness(
             payment_entries=payment_entries,
             excluded_events=excluded_events,
             current_evidence=current_evidence,
+            window_bounds=window_bounds,
         )
         if enabled
         else api.fetch_pod_logs
