@@ -40,9 +40,11 @@ def measure(logs, params, window, result, reads):
     omitted = available - len(shown)
     seen = miss = drop = last = chars = 0
     prefix = []
+    label = logs[0].container
+    _require(label in ("server", params["pod_name"] + "/server"))
     for line in logs:
         stamp, text = line.timestamp_ms, line.content
-        _require(type(stamp) is int and 0 < stamp and stamp >= last and line.container == "server")
+        _require(type(stamp) is int and 0 < stamp and stamp >= last and line.container == label)
         last = stamp
         _require(type(text) is str)
         chars += len(text)

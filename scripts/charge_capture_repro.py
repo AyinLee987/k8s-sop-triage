@@ -28,10 +28,7 @@ def _host(source, enabled, *, full_prefix=False):
         text = windows._payment(case[0])
         if not full_prefix:
             return text
-        prefix = f"[{windows._PAY}/server] "
-        lines = text.splitlines()
-        _require(lines and all(row.startswith(prefix) for row in lines))
-        return "\n".join("[pod/" + row[1:] for row in lines)
+        return delivery._kubectl_prefix(text, windows._PAY)
 
     return delivery._harness(
         source,
@@ -118,14 +115,7 @@ def _paired_host(source, enabled):
     short = _host(source, enabled)
     full = _host(source, enabled, full_prefix=True)
 
-    def compare(case, **options):
-        fixture = short(case, **options)
-        actual = full(case, **options)
-        delivery._same(fixture, actual)
-        _require(fixture.note == actual.note)
-        return actual
-
-    return compare
+    return delivery._match_prefixes(short, full)
 
 
 def reproduce(source, *, compare_prefixes=False):

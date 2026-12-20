@@ -42,9 +42,22 @@ def _case(a, b):
     return stages.Case(((100, a), (100, b), (100, _LOW)), include=None, limit=1)
 
 
-def reproduce(source):
-    plain = delivery._harness(source, False, synthetic_input=_wire)
-    observed = delivery._harness(source, True, omitted_levels=True, synthetic_input=_wire)
+def _host(source, enabled, compare_prefixes):
+    short = delivery._harness(source, enabled, omitted_levels=enabled, synthetic_input=_wire)
+    if not compare_prefixes:
+        return short
+    full = delivery._harness(
+        source,
+        enabled,
+        omitted_levels=enabled,
+        synthetic_input=lambda case: delivery._kubectl_prefix(_wire(case), stages.POD),
+    )
+    return delivery._match_prefixes(short, full)
+
+
+def reproduce(source, *, compare_prefixes=False):
+    plain = _host(source, False, compare_prefixes)
+    observed = _host(source, True, compare_prefixes)
     cases = [
         (_case(_HIGH, _HIGH), 2, 0, True),
         (_case(_HIGH, _LOW), 1, 0, True),
@@ -130,9 +143,12 @@ def reproduce(source):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, type=Path)
+    parser.add_argument(
+        "--compare-prefixes", action="store_true", help="Check both prefixes and report one set of counts."
+    )
     args = parser.parse_args(argv)
     try:
-        print(json.dumps(reproduce(args.source), sort_keys=True))
+        print(json.dumps(reproduce(args.source, compare_prefixes=args.compare_prefixes), sort_keys=True))
     except (OSError, TypeError, ValueError, IndexError, KeyError, AttributeError, RuntimeError):
         parser.exit(2, "Cannot verify the pinned local level experiment.\n")
 

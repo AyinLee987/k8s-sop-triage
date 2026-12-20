@@ -77,7 +77,9 @@ def _harness(
             if gate is not None and not previous:
                 gate.wait()
             if previous_only and not previous:
-                return api.LogResult(logs=[], error="unavailable", return_code=1, has_multiple_containers=False)
+                return api.LogResult(
+                    logs=[], error="unavailable", return_code=1, has_multiple_containers=False
+                )
             text = synthetic_input(case) if previous == previous_only else ""
             if previous and not previous_only and previous_input is not None:
                 text = previous_input(case)
@@ -136,6 +138,26 @@ def _same(left, right):
     _require(left.reads == right.reads == 2)
 
 
+def _kubectl_prefix(text, pod):
+    """Match kubectl --prefix on every synthetic row before parsing."""
+    lines = text.splitlines()
+    _require(lines and all(row.startswith(f"[{pod}/server] ") for row in lines))
+    return "\n".join("[pod/" + row[1:] for row in lines)
+
+
+def _match_prefixes(short, full):
+    """Report one set of reads after comparing both independent executions."""
+
+    def compare(case, **options):
+        fixture = short(case, **options)
+        actual = full(case, **options)
+        _same(fixture, actual)
+        _require(holmes_io._same_json(fixture.note, actual.note))
+        return actual
+
+    return compare
+
+
 def reproduce(source):
     original = _harness(source, False)
     observed = _harness(source, True)
@@ -175,7 +197,11 @@ def reproduce(source):
             else:
                 _require(after.note["check"] == "precision")
             controls.append(
-                {"status": after.call.result.status.value, "clipped": bool(cut), "receipt": bool(after.receipt)}
+                {
+                    "status": after.call.result.status.value,
+                    "clipped": bool(cut),
+                    "receipt": bool(after.receipt),
+                }
             )
     return {
         "sha": pinned.SHA,
