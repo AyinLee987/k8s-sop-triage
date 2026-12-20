@@ -71,3 +71,46 @@ def test_frozen_answers_and_followups():
         else:
             assert "7071" in final and "192.0.2.22" in final
     assert reads == {"unchanged": 4, "address_only": 4, "ports_only": 4, "both": 3}
+
+
+def test_protocol_only_counterexample():
+    for match in (True, False):
+        base = trial.snapshot(match)
+        udp = trial.protocol_case(match, "UDP")
+        assert trial.targets(udp) == set()
+        assert (trial.TARGET in trial.targets(base)) == match
+        assert json.dumps(udp) == json.dumps(base).replace('"TCP"', '"UDP"')
+
+
+def test_conflicting_truth_counts_cases_and_not_unique_views():
+    labels = {"a": True, "b": False, "c": False, "d": False}
+    both = {"a": "7070", "b": "7070", "c": "7071", "d": "7071"}
+    assert trial.ambiguous(both, labels) == {"a", "b"}
+    assert trial.ambiguous(dict.fromkeys(labels, "[]"), labels) == labels.keys()
+    assert not trial.ambiguous({**both, "a": "7070 TCP"}, labels)
+    with pytest.raises(ValueError):
+        trial.ambiguous({"a": "7070"}, labels)
+
+
+def test_projection_rejects_taking_protocol_from_first_slice():
+    data = trial.snapshot(True)
+    data["items"][1]["ports"][0]["protocol"] = "UDP"
+    rows = [
+        {
+            "k": f"cart-{i}",
+            "a": [f"192.0.2.{20 + i}"],
+            "p": [7070 if i < 2 else 7071],
+            "r": i % 2 == 0,
+            "protocol": ["TCP" if i < 2 else "UDP"],
+        }
+        for i in range(4)
+    ]
+
+    def check():
+        trial._check_projection(data, json.dumps(rows, separators=(",", ":")).encode(), protocol=True)
+
+    check()
+    for row in rows:
+        row["protocol"] = ["TCP"]
+    with pytest.raises(ValueError):
+        check()

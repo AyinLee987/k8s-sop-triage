@@ -5072,3 +5072,13 @@ python -I -B -S scripts/agentdebugx_baseline.py "$dir/adx.zip" "$dir/ww.zip" --d
 **修正第 1042 阶段的一项预期。** 双修首屏足以区分预制的两份快照，但接手者不知道原始数据都用 TCP。04 看见目标地址只对应 7071，足以排除 7070。05 看见目标地址对应 7070，却未见 [EndpointPort 的协议字段](https://github.com/kubernetes/api/blob/master/discovery/v1/types.go)，需要另行核实 TCP。查询没有输出字段与 API 对象没有设置字段的含义不同。保留 05 的补查，不能算浪费。310 项关联测试通过，固定 jq 重新生成全部 16 页与锁定摘要相符。
 
 这 8 题共用两份合成快照，每格一次。只观察到双修组合少读一页。题面允许读取完整列表，错误初查来自预设，无法估计生产节省、自己发现错误的概率或哪一步造成真实事故。
+
+## 第 1044 阶段 · 有没有两份材料完全一样答案却相反
+
+有。保留客户端问题、地址、端口号、名称和就绪状态，只把两份合成清单中所有切片的 TCP 换成 UDP，各得一个对照。[EndpointSlice API](https://kubernetes.io/docs/reference/kubernetes-api/discovery/endpoint-slice-v1/) 单列了协议，[kube-proxy 建立映射](https://github.com/kubernetes/kubernetes/blob/master/pkg/proxy/endpointslicecache.go)也使用协议。这里仅检查交接材料，不模拟实际转发。
+
+[运行](../scripts/slice_handoff.py) `python -I -B -S scripts/slice_handoff.py --jq <固定版可执行文件> --protocol-audit`。按每种查询实际给出的完整首屏分组。如果有两份相同材料的正确答案相反，那么要求零误判且必须给出结论时，该组每次独立交接都要补读。在四份清单中，原样、只修地址、只修端口均为 4/4。双修但只列端口号为 2/4，再列同一切片的协议为 0/4。
+
+原八份逐项对照，存在反例的 01、02、03、05、06、07、08 正是申请补查的七份。04 仅凭端口号即可排除。此核对在看到 05 的理由后追加，未重跑模型。原八份首屏及补查材料摘要未变。[检查](../tests/test_slice_handoff.py)涵盖错取其他切片协议及同一观察出现多次的情形，关联测试 558 项通过。
+
+只在这四份合成快照内验证。未发现生产默认使用实验查询的依据，不修改默认查询。可迁移的检查方法是，指出某一步丢失字段前，给出一对结论相反、该步却无法区分的输入。补查本身也可能是正确动作。

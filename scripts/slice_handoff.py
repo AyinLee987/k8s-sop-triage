@@ -110,11 +110,91 @@ def materials(binary):
     return {**initial, **{f"{i:02}r": followup(m) for i, (m, _) in enumerate(PLAN, 1)}}
 
 
+def protocol_case(match, protocol):
+    data = snapshot(match)
+    for item in data["items"]:
+        item["ports"][0]["protocol"] = protocol
+    require((TARGET in targets(data)) == (match and protocol == "TCP"))
+    return data
+
+
+def _check_projection(data, result, *, protocol, nested=False):
+    """Check each endpoint within its own slice before comparing the numeric projection."""
+    expected = []
+    for item in data["items"]:
+        for e in item["endpoints"]:
+            row = {
+                "k": e["targetRef"]["name"],
+                "a": e["addresses"],
+                "p": [] if nested else [p["port"] for p in item["ports"]],
+                "r": e["conditions"]["ready"],
+            }
+            if protocol:
+                row["protocol"] = [p["protocol"] for p in item["ports"]]
+            expected.append(row)
+    require(json.dumps(expected, separators=(",", ":")).encode() == result.rstrip(b"\r\n"))
+
+
+def _observations(run, data):
+    queries = jq._QUERIES["joint"]
+    before = queries["both"]
+    require(before.endswith("}]"))
+    extra = before[:-2] + ", protocol:[$slice.ports[]? | .protocol]}]"
+    body = json.dumps(data).encode()
+    seen = {}
+    for arm, query in (*queries.items(), ("with_protocol", extra)):
+        proc = run(query, body)
+        error = jq._diagnostic(proc)
+        if arm in ("unchanged", "ports_only"):
+            require(error == "jq_index")
+            result = proc.stderr.decode().strip()
+        else:
+            require(not error and not proc.stderr)
+            _check_projection(
+                data, proc.stdout, protocol=arm == "with_protocol", nested=arm == "address_only"
+            )
+            result = proc.stdout.decode().strip()
+        seen[arm] = f"{QUESTION}\n\njq\n{query}\n\n返回\n{result}"
+    return seen
+
+
+def ambiguous(pages_by_case, labels):
+    """A shared view with conflicting answers requires a read under zero-error decisions."""
+    require(labels.keys() == pages_by_case.keys())
+    possible = {}
+    for key, view in pages_by_case.items():
+        possible.setdefault(view, set()).add(labels[key])
+    return {key for key, view in pages_by_case.items() if len(possible[view]) > 1}
+
+
+def protocol_audit(run):
+    cases = {(m, p): protocol_case(m, p) for m in (True, False) for p in ("TCP", "UDP")}
+    labels = {key: TARGET in targets(data) for key, data in cases.items()}
+    views = {key: _observations(run, data) for key, data in cases.items()}
+    original = pages(run)
+    for i, (match, idx) in enumerate(PLAN, 1):
+        require(views[match, "TCP"][ARMS[idx]] == original[f"{i:02}"])
+    counts, reads = {}, []
+    for arm in (*ARMS, "with_protocol"):
+        need = ambiguous({key: page[arm] for key, page in views.items()}, labels)
+        counts[arm] = len(need)
+        reads.extend(
+            f"{i:02}" for i, (m, idx) in enumerate(PLAN, 1) if ARMS[idx] == arm and (m, "TCP") in need
+        )
+    return {"cases_per_arm": len(cases), "ambiguous": counts, "original_ambiguous_ids": sorted(reads)}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jq", required=True, type=Path)
-    parser.add_argument("--out", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--out", type=Path)
+    mode.add_argument("--protocol-audit", action="store_true")
     args = parser.parse_args()
+    if args.protocol_audit:
+        with jq._verified_jq(args.jq) as run:
+            print(json.dumps(protocol_audit(run)))
+        raise SystemExit(0)
     texts = materials(args.jq)
     if args.out:
         args.out.mkdir(exist_ok=False)
