@@ -121,7 +121,7 @@ def _codes(s, allow):
     return set(s)
 
 
-def errors(i, d, final=False):
+def validate(d, final=False):
     require(type(d) is dict and set(d) == ({"A", "B", "C", "first", "which"} if final else {"A", "B", "C"}))
     require(type(d["A"]) is list and len(d["A"]) == 5 and all(type(x) is int for x in d["A"]))
     require(
@@ -132,11 +132,16 @@ def errors(i, d, final=False):
     if final:
         require(d["first"] in ("A", "B", "C", "-"))
         _codes(d["which"], {"-"})
+    _codes(d["C"], {"?", "-"})
+
+
+def errors(i, d, final=False):
+    validate(d, final)
     target = answer(i)
     diff = {
         field: {CODES[j] for j, v in enumerate(d[field]) if target[field][j] != v} for field in ("A", "B")
     }
-    if _codes(d["C"], {"?", "-"}) != set(target["C"]):
+    if set(d["C"]) != set(target["C"]):
         diff["C"] = {"-"}
     return {k: v for k, v in diff.items() if v}
 
