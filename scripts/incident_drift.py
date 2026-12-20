@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from scripts import drift_followup
+from scripts import drift_followup, drift_prefix_logs
 from triage import (
     decision_drift,
     decision_log_time,
@@ -173,7 +173,7 @@ def _metadata_text(page):
 
 def _comparison(page):
     if "shown" in page:
-        return drift_log_followup._comparison(page)
+        return drift_log_followup._comparison(page) + drift_prefix_logs.window_note(page)
     text = "选择器有变化。" if page["changed_selectors"] else "选择器参数相同。"
     if page["original_filter"]:
         text += "原表另有整行筛选。"
