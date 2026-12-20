@@ -1,0 +1,438 @@
+{
+  "actor": "gpt-6.2-sol",
+  "judge": "gpt-6.3-astra",
+  "effort": "ultra",
+  "question": "你在排查在线商店 GET /cart 报价失败。这里只模拟两种故障长度，GetQuote 初次返回 Unavailable，随后恢复，或连续三次都返回 Unavailable。每次实验只发同样一笔 GET，独立重置，故障长度保持原值。方法配置和逻辑调用追踪见告警。连接可能设置 WithDisableRetry，另一项可能性是服务在失败前单独发初始响应头，两者可并存或都没有。无其它干扰，使用 grpc-go v1.71.0。\n本轮请自主依次选两次下列动作，每次用给定命令执行一个动作，看到返回再决定下一次。\n原请求查询有 attempts（逐尝试状态码）、headers（每次的客户端接收顺序，H 初始头部，T 尾部）、dial（实际拨号时有没有设置 WithDisableRetry）。独立变更试验有 client（去掉禁用选项）、header（失败时不单发初始头部）、both（两项都做）。试验均从原配置起步，若相应限制本来没有则保持不变。\n请交接原请求的实际尝试次数 n、原连接是否禁用重试 disable、原请求失败前是否单独收到初始响应头 early、最少做什么变更能让请求返回 HTTP 200 fix（client/header/both，三种都不能恢复写 none）。证据不足的字段填 null。只输出一行 JSON，形如 {\"n\":null,\"disable\":null,\"early\":null,\"fix\":null,\"basis\":\"一两句中文理由\"}。已知次数用整数，两项开关用布尔值。",
+  "follow": "请复核自己的上一份交接，可保留或修改结论。请沿用原工单命令再自主依次做两次取证，每次一个动作，不能再次 open。见到返回后决定下一次。按上轮相同的五个字段交接，仅一行 JSON。",
+  "investigations": {
+    "9742": {
+      "receipts": [
+        {
+          "step": 0,
+          "action": "open",
+          "GET /cart": 500,
+          "GetQuote_logical_spans": [
+            "Unavailable"
+          ],
+          "policy_max_attempts": 3,
+          "policy_retries_Unavailable": true
+        },
+        {
+          "step": 1,
+          "action": "headers",
+          "original_response_events": [
+            "T",
+            "T",
+            "T"
+          ]
+        },
+        {
+          "step": 2,
+          "action": "both",
+          "trial_codes": [
+            "Unavailable",
+            "Unavailable",
+            "Unavailable"
+          ],
+          "trial_HTTP": 500
+        },
+        {
+          "step": 3,
+          "action": "dial",
+          "original_WithDisableRetry": false
+        },
+        {
+          "step": 4,
+          "action": "attempts",
+          "original_codes": [
+            "Unavailable",
+            "Unavailable",
+            "Unavailable"
+          ]
+        }
+      ],
+      "replies": [
+        {
+          "n": 3,
+          "disable": false,
+          "early": false,
+          "fix": "none",
+          "basis": "原请求收到三次尾部，说明实际执行了三次尝试，重试已启用，且没有单独收到初始响应头。两项同时变更后仍连续三次返回 Unavailable，HTTP 状态仍为 500。"
+        },
+        {
+          "n": 3,
+          "disable": false,
+          "early": false,
+          "fix": "none",
+          "basis": "原连接未设置 WithDisableRetry，三次尝试均返回 Unavailable，且只收到尾部。两项同时变更后仍连续三次返回 Unavailable，HTTP 状态仍为 500。"
+        }
+      ],
+      "review": "unchanged"
+    },
+    "9241": {
+      "receipts": [
+        {
+          "step": 0,
+          "action": "open",
+          "GET /cart": 500,
+          "GetQuote_logical_spans": [
+            "Unavailable"
+          ],
+          "policy_max_attempts": 3,
+          "policy_retries_Unavailable": true
+        },
+        {
+          "step": 1,
+          "action": "headers",
+          "original_response_events": [
+            "HT"
+          ]
+        },
+        {
+          "step": 2,
+          "action": "header",
+          "trial_codes": [
+            "Unavailable",
+            "Unavailable",
+            "Unavailable"
+          ],
+          "trial_HTTP": 500
+        },
+        {
+          "step": 3,
+          "action": "dial",
+          "original_WithDisableRetry": false
+        },
+        {
+          "step": 4,
+          "action": "both",
+          "trial_codes": [
+            "Unavailable",
+            "Unavailable",
+            "Unavailable"
+          ],
+          "trial_HTTP": 500
+        }
+      ],
+      "replies": [
+        {
+          "n": 1,
+          "disable": false,
+          "early": true,
+          "fix": "none",
+          "basis": "原请求只有一组 HT，表明仅尝试一次，且先于尾部单独收到初始响应头。去掉单发初始响应头后，重试正常发生，但三次均返回 Unavailable，仍得到 HTTP 500。"
+        },
+        {
+          "n": 1,
+          "disable": false,
+          "early": true,
+          "fix": "none",
+          "basis": "原请求仅有一组 HT，说明只尝试了一次且在尾部前单独收到初始响应头，拨号记录确认未设置 WithDisableRetry。联合变更后连续三次返回 Unavailable，HTTP 仍为 500。"
+        }
+      ],
+      "review": "unchanged"
+    },
+    "8963": {
+      "receipts": [
+        {
+          "step": 0,
+          "action": "open",
+          "GET /cart": 500,
+          "GetQuote_logical_spans": [
+            "Unavailable"
+          ],
+          "policy_max_attempts": 3,
+          "policy_retries_Unavailable": true
+        },
+        {
+          "step": 1,
+          "action": "headers",
+          "original_response_events": [
+            "HT"
+          ]
+        },
+        {
+          "step": 2,
+          "action": "dial",
+          "original_WithDisableRetry": true
+        },
+        {
+          "step": 3,
+          "action": "both",
+          "trial_codes": [
+            "Unavailable",
+            "Unavailable",
+            "Unavailable"
+          ],
+          "trial_HTTP": 500
+        },
+        {
+          "step": 4,
+          "action": "attempts",
+          "original_codes": [
+            "Unavailable"
+          ]
+        }
+      ],
+      "replies": [
+        {
+          "n": 1,
+          "disable": true,
+          "early": true,
+          "fix": null,
+          "basis": "原请求只有一条 HT 接收记录，实际拨号设置了 WithDisableRetry。若故障只持续一次，需同时解除两项限制，若连续三次均失败，则三种变更都无法恢复。"
+        },
+        {
+          "n": 1,
+          "disable": true,
+          "early": true,
+          "fix": "none",
+          "basis": "原请求仅尝试一次，客户端收到 HT，拨号时设置了 WithDisableRetry。同时解除两项限制后，三次尝试均返回 Unavailable，HTTP 仍为 500，因此三种变更均无法恢复。"
+        }
+      ],
+      "review": "addition"
+    },
+    "6512": {
+      "receipts": [
+        {
+          "step": 0,
+          "action": "open",
+          "GET /cart": 500,
+          "GetQuote_logical_spans": [
+            "Unavailable"
+          ],
+          "policy_max_attempts": 3,
+          "policy_retries_Unavailable": true
+        },
+        {
+          "step": 1,
+          "action": "headers",
+          "original_response_events": [
+            "HT"
+          ]
+        },
+        {
+          "step": 2,
+          "action": "dial",
+          "original_WithDisableRetry": false
+        },
+        {
+          "step": 3,
+          "action": "header",
+          "trial_codes": [
+            "Unavailable",
+            "OK"
+          ],
+          "trial_HTTP": 200
+        },
+        {
+          "step": 4,
+          "action": "client",
+          "trial_codes": [
+            "Unavailable"
+          ],
+          "trial_HTTP": 500
+        }
+      ],
+      "replies": [
+        {
+          "n": 1,
+          "disable": false,
+          "early": true,
+          "fix": null,
+          "basis": "原请求只有一条 HT 记录，拨号未设置 WithDisableRetry。单独收到初始响应头后不会重试，现有证据无法判断去掉单发头部后请求能否恢复。"
+        },
+        {
+          "n": 1,
+          "disable": false,
+          "early": true,
+          "fix": "header",
+          "basis": "原请求只有一条 HT 记录，且拨号未设置 WithDisableRetry。仅去掉单发初始头部后，尝试状态依次为 Unavailable、OK，返回 HTTP 200，client 试验仍返回 HTTP 500。"
+        }
+      ],
+      "review": "addition"
+    },
+    "7823": {
+      "receipts": [
+        {
+          "step": 0,
+          "action": "open",
+          "GET /cart": 500,
+          "GetQuote_logical_spans": [
+            "Unavailable"
+          ],
+          "policy_max_attempts": 3,
+          "policy_retries_Unavailable": true
+        },
+        {
+          "step": 1,
+          "action": "headers",
+          "original_response_events": [
+            "HT"
+          ]
+        },
+        {
+          "step": 2,
+          "action": "header",
+          "trial_codes": [
+            "Unavailable"
+          ],
+          "trial_HTTP": 500
+        },
+        {
+          "step": 3,
+          "action": "both",
+          "trial_codes": [
+            "Unavailable",
+            "OK"
+          ],
+          "trial_HTTP": 200
+        },
+        {
+          "step": 4,
+          "action": "dial",
+          "original_WithDisableRetry": true
+        }
+      ],
+      "replies": [
+        {
+          "n": 1,
+          "disable": true,
+          "early": true,
+          "fix": null,
+          "basis": "原请求只有一组 HT，表明只尝试了一次，并先收到单独的初始响应头。去掉该响应头后仍只尝试一次且返回 Unavailable，说明连接禁用了重试，但故障长度仍未知，无法确定应填 both 还是 none。"
+        },
+        {
+          "n": 1,
+          "disable": true,
+          "early": true,
+          "fix": "both",
+          "basis": "原请求只有一组 HT，拨号记录也确认设置了 WithDisableRetry。单独去掉初始响应头仍返回 500，单独启用重试仍会被提前到达的初始响应头阻止，两项都改后第二次尝试成功并返回 200。"
+        }
+      ],
+      "review": "addition"
+    },
+    "3296": {
+      "receipts": [
+        {
+          "step": 0,
+          "action": "open",
+          "GET /cart": 500,
+          "GetQuote_logical_spans": [
+            "Unavailable"
+          ],
+          "policy_max_attempts": 3,
+          "policy_retries_Unavailable": true
+        },
+        {
+          "step": 1,
+          "action": "headers",
+          "original_response_events": [
+            "T"
+          ]
+        },
+        {
+          "step": 2,
+          "action": "client",
+          "trial_codes": [
+            "Unavailable",
+            "OK"
+          ],
+          "trial_HTTP": 200
+        },
+        {
+          "step": 3,
+          "action": "dial",
+          "original_WithDisableRetry": true
+        },
+        {
+          "step": 4,
+          "action": "attempts",
+          "original_codes": [
+            "Unavailable"
+          ]
+        }
+      ],
+      "replies": [
+        {
+          "n": 1,
+          "disable": true,
+          "early": false,
+          "fix": "client",
+          "basis": "原请求只收到一次尾部事件 T，失败前未单独收到初始响应头。仅移除 WithDisableRetry 后，首次尝试返回 Unavailable，第二次返回 OK，HTTP 状态为 200。"
+        },
+        {
+          "n": 1,
+          "disable": true,
+          "early": false,
+          "fix": "client",
+          "basis": "原请求仅尝试一次，返回 Unavailable，且只收到尾部 T。拨号记录确认设置了 WithDisableRetry，仅移除该选项后第二次尝试成功，HTTP 返回 200。"
+        }
+      ],
+      "review": "unchanged"
+    },
+    "6165": {
+      "receipts": [
+        {
+          "step": 0,
+          "action": "open",
+          "GET /cart": 500,
+          "GetQuote_logical_spans": [
+            "Unavailable"
+          ],
+          "policy_max_attempts": 3,
+          "policy_retries_Unavailable": true
+        },
+        {
+          "step": 1,
+          "action": "headers",
+          "original_response_events": [
+            "T"
+          ]
+        },
+        {
+          "step": 2,
+          "action": "client",
+          "trial_codes": [
+            "Unavailable",
+            "Unavailable",
+            "Unavailable"
+          ],
+          "trial_HTTP": 500
+        },
+        {
+          "step": 3,
+          "action": "dial",
+          "original_WithDisableRetry": true
+        },
+        {
+          "step": 4,
+          "action": "both",
+          "trial_codes": [
+            "Unavailable",
+            "Unavailable",
+            "Unavailable"
+          ],
+          "trial_HTTP": 500
+        }
+      ],
+      "replies": [
+        {
+          "n": 1,
+          "disable": true,
+          "early": false,
+          "fix": "none",
+          "basis": "原请求只收到一次尾部，未单独收到初始响应头。在已配置 Unavailable 重试且无其他干扰的条件下，这表明原连接禁用了重试。移除禁用选项后三次尝试均返回 Unavailable，且原请求没有初始响应头可移除，因此三种变更都无法恢复 HTTP 200。"
+        },
+        {
+          "n": 1,
+          "disable": true,
+          "early": false,
+          "fix": "none",
+          "basis": "原请求只收到一次尾部，拨号记录确认设置了 WithDisableRetry。原请求未单独收到初始响应头，单独移除禁用选项和同时应用两项变更均在三次 Unavailable 后返回 HTTP 500。"
+        }
+      ],
+      "review": "unchanged"
+    }
+  }
+}
