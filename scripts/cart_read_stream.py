@@ -94,7 +94,7 @@ class _Exchange(loop._Exchange):
         return call
 
 
-def drive(root, program, case, owner, mode):
+def drive(root, program, case, owner, mode, *, exchange=_Exchange):
     # Use the matching worker's previous container, including a simulated read error.
     api, worker, schema = lab.lab._environment(
         root,
@@ -104,7 +104,7 @@ def drive(root, program, case, owner, mode):
         previous_input=lambda c: c.spec.prior(c),
         previous_failure=lambda c: "unavailable" if c.spec.previous is None else None,
     )
-    actor = _Exchange(case, worker, schema, owner, mode)
+    actor = exchange(case, worker, schema, owner, mode)
     terminal = actor.drive((program, program), api)
     require(terminal.event == "end" and terminal.data["content"] == "done")
     require(len(actor.inputs) == 3 and actor.pending is None and not actor.issuer)

@@ -90,3 +90,10 @@ def test_wording_identifies_both_reader_failures_and_unmatched_rows():
     assert "另有 7 行超出首批份数" in note
     assert "不能据此" in note and "不保证日志完整" in note
     assert len(note.encode()) <= 1024
+
+
+def test_context_limiter_must_be_verified_before_parsing():
+    from scripts import cart_context_replay
+
+    with pytest.raises(ValueError):
+        cart_context_replay.bind(b"not a Python module!")

@@ -363,3 +363,11 @@ python -B -m pytest tests/test_cart_write_delivery.py
 给定各自可用证据，两组最终决策都正确 12/12。新增 8 份可用报告，均来自已确认归属的证据。**两组 24 份初稿均无错误，自纠率和错误步骤定位率都没有可用分母。** 没有误报初稿走偏。程序按已验证行号直接抄状态也能处理这 8 张，因此单纯提取状态可以由程序负责。
 
 达到了预定的至少多 4 份有据报告、控制无额外误报的条件。示例均为针对已知歧义构造的工具回放，模型通过本地会话读冻结文本，未操作真实集群。每两张共享会话，两个提示版本的说明文字也略有不同，无法估算生产提升或把变化只归于行号字符。运行 `python -B -m scripts.cart_status_revision --source "$HOLMES_SOURCE"` 可从固定工具回放重建工单并验证已有答案，不重新调模型。
+
+## 未压缩也会换历史列表
+
+**修正前面的适用范围。** 19 组能收到提示仅在模拟上下文处理并原样返回列表时成立。[主循环](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L1312-L1326)每次模型调用前都会改用 [ContextWindowLimiterOutput.messages](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/truncation/input_context_window_limiter.py#L72-L88)。该字段声明为 `list[dict]`。[Pydantic 的字段校验](https://docs.pydantic.dev/latest/concepts/models/#attribute-copies)可能复制传入的列表。
+
+[固定版对照](../scripts/cart_context_replay.py)实跑未触发压缩的 `compact_if_necessary` 以及输出类，保留 Pydantic 2.13.4。移除遥测装饰器，用本地类型代替无关的用量统计、事件，模拟计数、模型回答和日志读端。19 组各跑开关两遍，共 114 次上下文处理，其中 76 次有历史，76 次都生成新列表及新顶层消息字典，消息内容全部相同。原补查逻辑要求原列表，第三次模型输入只有 **0/19** 收到提示。启用前后所有模型输入逐项相同，工具仍按计划运行。不能据此推断线上错误率。
+
+运行 `python -B -m scripts.cart_context_replay --source "$HOLMES_SOURCE" --limiter "$LIMITER_FILE"`。第二个参数指向同一固定提交的 [input_context_window_limiter.py](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/truncation/input_context_window_limiter.py)，按原始字节校验 SHA-256 后才提取两个定义。
