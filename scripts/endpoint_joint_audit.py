@@ -70,7 +70,14 @@ def joints(messages):
 def run():
     totals = Counter()
     retained = []
+    # Count visible markers only. Text matching alone cannot prove why output was dropped.
+    markers = {"messages": 0, "limit_text": 0, "saved_text": 0}
     for _, history, _ in redecision.histories():
+        for pos, req, reply in tool_coach._arrivals(history, latest_only=False):
+            if endpoint_retry._request(req, pos["issued"], pos["turn"]):
+                markers["messages"] += 1
+                markers["limit_text"] += "The tool call result is too large to return:" in reply["content"]
+                markers["saved_text"] += "Saved to:" in reply["content"]
         totals["cases"] += 1
         positions = [i for i, m in enumerate(history) if m["role"] == "assistant"]
         originals = []
@@ -95,7 +102,8 @@ def run():
                         if p["issued"] in group["new_pages"] and p["turn"] >= item["visible"]
                     )
             retained.append({**item, "later": updates})
-    return {"counts": dict(totals), "joint": retained}
+    require(markers["messages"] == sum(totals[k] for k in ("other", "single", "joint")))
+    return {"counts": dict(totals), "joint": retained, "markers": markers}
 
 
 if __name__ == "__main__":

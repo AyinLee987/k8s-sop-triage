@@ -138,3 +138,20 @@ python -I -B -S scripts/endpoint_iteration_controls.py --jq ./jq-windows-amd64.e
 - 16 组规模对照 × 3 次调用。两种联合稿都能取齐。对比序列化后工具消息的 content，合计 349,800 → 161,148 字节，15 组缩小、1 组增大。单成员的 4 组变成 3 小 1 大，原因是消息还含请求回显与缩进，口径与紧凑结果数组不同。
 
 共 128 次调度。这里没有运行模型、摘要、单次回包超限替换或全局历史压缩。可在 Linux、Python 3.12、Pydantic 2.13.4 下运行 `python -B -m scripts.endpoint_joint_dispatch --source "$HOLMES_SRC" --jq "$JQ"`。源码和二进制须匹配固定哈希。
+
+## 节省的上下文有没有改变完整证据
+
+目前没有观察到。按 [HolmesGPT 的两种不同限制](https://holmesgpt.dev/0.28.0/reference/context-management/)单独考察入历史前的单次调用。[本项目配置](../holmes/config.yaml)关闭 Bash，超限主对照是丢弃正文。旧版快速模型摘要默认没有开启，不能把模板里的 10,000 字符当成工具上限。参考[工具输出在模型前丢失的预印本](https://arxiv.org/abs/2610.36114)，同时看工具执行和对话可见证据。本文不考察整段对话压缩。
+
+[离线限制器对照](../scripts/endpoint_joint_limit.py)校验源码哈希后运行固定版 [计数与上限](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/llm.py#L578-L589)和[单次结果处理](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tools_utils/tool_context_window_limiter.py)。固定 200,000 窗口，取 15% 与 25,000 中的较小值。模型名仅用试跑脚本默认别名 `openai/deepseek-flash` 作 LiteLLM 计数，不代表实测服务端费用、过去使用的模型或调用过模型。
+
+| 每片成员 | 原稿的 4 份合计 token | 备选的 4 份合计 token | 两种布局各可核实 |
+|---:|---:|---:|---:|
+| 1 | 1,628 | 1,646 | 4/4 |
+| 8 | 5,619 | 3,386 | 4/4 |
+| 32 | 19,286 | 9,354 | 4/4 |
+| 100 | 58,025 | 26,281 | 4/4 |
+
+16 对完整消息的计数合计 84,558 → 40,667，14 组降低、2 组升高。单条最大 24,122 → 7,132，未跨过阈值。额外 16 次强制边界核验分别用 25,000 和 25,001，关闭存储或用内存替身接住保存的正文。恰好到上限可核实，超出时的拒绝提示和带预览的指针都不能充当完整页。不会读取回包里的文件路径。
+
+历史 24 份学习记录的 31 次相关回包内，超限文本标记和保存路径标记均为零。标记查找只用于筛查。不更改默认布局，不继续调阈值。沿用上一节环境，另固定 LiteLLM 1.103.5 和 tiktoken 0.13.0，在离线环境运行 `LITELLM_LOCAL_MODEL_COST_MAP=True python -B -m scripts.endpoint_joint_limit --source "$HOLMES_SRC" --jq "$JQ"`。
