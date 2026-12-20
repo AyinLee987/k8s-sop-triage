@@ -64,6 +64,7 @@ class Snapshot:
     index: int
     values: tuple[str, str]
     spec: dict = field(repr=False)
+    status: dict = field(repr=False)
 
 
 def _snapshot(response, service):
@@ -92,9 +93,37 @@ def _snapshot(response, service):
         values = _values(containers[index])
         for v in values:
             cpu(v)
-        return Snapshot(m["uid"], m["resourceVersion"], m["generation"], index, values, spec)
+        return Snapshot(
+            m["uid"], m["resourceVersion"], m["generation"], index, values, spec, data.get("status", {})
+        )
     except _BAD:
         raise SweepError("invalid Deployment or missing CPU settings") from None
+
+
+class _Incomplete(SweepError):
+    """An observed but unavailable rollout, distinct from a transport or permission failure."""
+
+
+def _incomplete(snapshot, service, result):
+    status = snapshot.status
+    if result.timed_out or result.code != 1 or not isinstance(status, dict):
+        return False
+    reason = result.stderr.strip()
+    if reason not in (
+        "error: timed out waiting for the condition",
+        f'error: deployment "{service}" exceeded its progress deadline',
+    ):
+        return False
+    observed = status.get("observedGeneration")
+    total = status.get("replicas")
+    updated = status.get("updatedReplicas")
+    available = status.get("availableReplicas", 0)
+    return (
+        all(type(n) is int for n in (observed, total, updated, available))
+        and observed == snapshot.generation
+        and 0 < updated <= total
+        and 0 <= available < total
+    )
 
 
 class Calibration:
@@ -198,7 +227,10 @@ class Calibration:
 
     def _wait(self):
         rolled = self.runner.run(["-n", NS, "rollout", "status", self.target, "--timeout=150s"], 160)
-        _check(rolled.ok and not rolled.timed_out, "rollout did not finish")
+        if not rolled.ok or rolled.timed_out:
+            if _incomplete(self.verify(), self.service, rolled):
+                raise _Incomplete("rollout incomplete")
+            raise SweepError("rollout did not finish")
         self.verify()
 
     def apply(self, limit):
@@ -207,13 +239,28 @@ class Calibration:
         self._change((value, value))
         self._wait()
 
+    def try_level(self, limit):
+        """Skip a known incomplete level only after fully restoring the original settings."""
+        try:
+            self.apply(limit)
+        except _Incomplete:
+            if self.current.values == self.original.values:
+                raise
+            self._cleanup()
+            return False
+        return True
+
     def __enter__(self):
         _check(not self.entered, "calibration already used")
         self.entered = True
         return self
 
     def __exit__(self, *_):
-        self.closed = True
+        if not self.closed:
+            self.closed = True
+            self._cleanup()
+
+    def _cleanup(self):
         if not self.uncertain and self.current.values == self.original.values:
             return
         limit, request = self.original.values
@@ -225,6 +272,7 @@ class Calibration:
                 _check(self.current.values != self.original.values, "unacknowledged write")
             self._restore()
         except (SweepError, KeyboardInterrupt, OSError, UnicodeError):
+            self.closed = True
             raise SweepError(
                 f"{self.service}/{self.name}: restore unconfirmed. Inspect before retry. "
                 f"Original limit={limit} request={request}"

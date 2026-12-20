@@ -92,7 +92,9 @@ def sweep(runner, services, limits, settle):
         with Calibration(runner, name) as job:
             print(name, job.name, "original limit/request", "/".join(job.original.values), flush=True)
             for limit in levels:
-                job.apply(limit)
+                if not job.try_level(limit):
+                    print(name, limit, "excluded incomplete rollout, original settings confirmed", flush=True)
+                    continue
                 start = time.monotonic()
                 time.sleep(settle)
                 before = sample(job)

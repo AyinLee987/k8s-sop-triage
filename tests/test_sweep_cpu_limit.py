@@ -168,3 +168,67 @@ def test_cli_distinguishes_unusable_samples_from_success(lab, monkeypatch, capsy
     assert tool.main(["--services", "cartservice", "--limits", "25m"]) == code
     assert ("no eligible samples" in capsys.readouterr().err) == bool(code)
     assert len(lab.state.patch) == 2
+
+
+class Partial(Local):
+    def __init__(self, cause):
+        super().__init__()
+        self.cause = cause
+        self.probed_at = []
+        self.wait_values = []
+
+    def handle(self, args):
+        if args[:2] == ["get", "--raw"]:
+            self.probed_at.append(self.rolls)
+        if args[2] == "rollout":
+            target = self.state.current()
+            current = target["spec"]["template"]["spec"]["containers"][1]["resources"]
+            self.wait_values.append((current["limits"]["cpu"], current["requests"]["cpu"]))
+            if self.rolls == 0:
+                self.rolls += 1
+                status = target["status"] = {
+                    "observedGeneration": target["metadata"]["generation"],
+                    "replicas": 2,
+                    "updatedReplicas": 1,
+                    "availableReplicas": 1,
+                }
+                reason = "error: timed out waiting for the condition"
+                if self.cause == "stale":
+                    status["observedGeneration"] -= 1
+                elif self.cause == "zero":
+                    status["updatedReplicas"] = 0
+                elif self.cause == "healthy":
+                    status["availableReplicas"] = 2
+                elif self.cause == "permission":
+                    reason = "error: forbidden"
+                elif self.cause == "progress":
+                    reason = 'error: deployment "cartservice" exceeded its progress deadline'
+                return KubeResult(False, "", reason, 1, timed_out=self.cause == "client")
+            if self.rolls == 1 and self.cause == "restore_timeout":
+                self.rolls += 1
+                return KubeResult(False, "", "error: timed out waiting for the condition", 1)
+        return super().handle(args)
+
+
+@pytest.mark.parametrize("cause", ["wait", "progress"])
+def test_incomplete_rollout_can_continue_only_after_a_clean_recovery(cause, monkeypatch, capsys):
+    cluster = Partial(cause)
+    monkeypatch.setattr(tool, "time", cluster)
+    baseline = deepcopy(cluster.state.obj["spec"])
+    assert not tool.sweep(cluster.runner, ["cartservice"], ["5m", "25m"], 1)
+    assert cluster.wait_values == [("5m", "5m"), ("300m", "50m"), ("25m", "25m"), ("300m", "50m")]
+    assert cluster.probed_at == [0] * 5 + [3] * 8 + [4] * 3
+    out = capsys.readouterr().out
+    assert "5m excluded incomplete rollout" in out and "25m measured" in out
+    assert cluster.state.obj["spec"] == baseline
+
+
+@pytest.mark.parametrize("cause", ["stale", "permission", "zero", "healthy", "client", "restore_timeout"])
+def test_uncertain_rollout_or_unconfirmed_restore_blocks_the_next_level(cause, monkeypatch):
+    cluster = Partial(cause)
+    monkeypatch.setattr(tool, "time", cluster)
+    with pytest.raises(SweepError) as exc:
+        tool.sweep(cluster.runner, ["cartservice"], ["5m", "25m"], 1)
+    assert cluster.probed_at == [0] * 5
+    assert cluster.wait_values == [("5m", "5m"), ("300m", "50m")]
+    assert ("restore unconfirmed" in str(exc.value)) == (cause == "restore_timeout")
