@@ -300,21 +300,22 @@ def audit(history, archive, *, verified=False):
     return result
 
 
-def _bind_filter_expansion(req, reply, saved):
-    """Check a time failure or displayed page where Holmes filled an omitted include filter."""
+def _bind_log_expansion(req, reply, saved):
+    """Verify the pinned defaults on a time failure or a displayed follow-up page."""
     params = query_review._object(req["function"]["arguments"])
     result = saved["result"]
     if (
         not params
-        or "filter" in params
         or result.get("status") not in ("success", "error")
         or not isinstance(result.get("params"), dict)
-        or "filter" not in result["params"]
+        # Keep legacy receipts (including the existing exclusion-only exception)
+        # on the original verifier. Other expansions must match all seven fields.
+        or result["params"].keys() - params.keys() <= {"exclude_filter"}
     ):
         return False
     # An expansion must be complete in BOTH channels. Do not relax request
     # equality in repeat detection, or accept an unverified partial echo.
-    effective = log_stages.followup_filters(params)
+    effective = log_stages.log_parameters(params)
     require(query_arguments.receipt_consistent(saved, req, reply))
     require(log_stages._request_service(effective) and holmes_io._same_json(effective, result["params"]))
     issue, body = tool_evidence.unpack(
@@ -360,7 +361,7 @@ def bind(history, archive, record, additional=()):
             if fn["name"] in query_review.TOOLS and query_review._object(fn["arguments"]) is None:
                 require(query_arguments.receipt_consistent(saved, req, reply))
                 require(query_arguments.confirmed(req, reply, saved))
-            elif fn["name"] == _LOG and _bind_filter_expansion(req, reply, saved):
+            elif fn["name"] == _LOG and _bind_log_expansion(req, reply, saved):
                 continue
             else:
                 usual.append(n)

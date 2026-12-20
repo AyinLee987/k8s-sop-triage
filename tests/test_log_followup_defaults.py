@@ -110,6 +110,8 @@ def test_invalid_forms_cannot_gain_rows(fault, kind):
         del sent["limit"]
     elif fault == "no_end":
         del sent["end_time"]
+        # A missing end with a null echo is valid. The response cannot invent a fixed end.
+        full["end_time"] = full["end_time"] or "2026-01-01T00:00:00Z"
     elif fault == "unknown":
         sent["other"] = None
     fn["arguments"] = json.dumps(sent)

@@ -1,0 +1,97 @@
+"""Compare the first visible page against a later fully explicit retry on a local pinned log source."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter
+from itertools import product
+from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts import incident_drift
+from scripts import log_filter_forms as forms
+from triage import decision_drift, drift_log_followup, holmes_io, log_preview
+from triage.redecision import require
+
+_REQUIRED = {key: forms._BASE[key] for key in ("namespace", "pod_name")}
+_DEFAULTS = dict.fromkeys(("filter", "exclude_filter", "start_time", "end_time", "limit"))
+_ALL = [text for _, text in forms._ROWS]
+
+
+def _variants():
+    for supplied, rows in (
+        ({}, _ALL),
+        ({"start_time": "-300", "filter": "null"}, ["C Null"]),
+        ({"start_time": forms._BASE["start_time"], "end_time": forms._BASE["end_time"]}, _ALL[1:4]),
+    ):
+        optional = sorted(_DEFAULTS.keys() - supplied.keys())
+        for mask in product((False, True), repeat=len(optional)):
+            explicit = dict.fromkeys(k for k, keep in zip(optional, mask, strict=True) if keep)
+            yield _REQUIRED | explicit | supplied, rows
+
+
+def _trial(api, origins, params, expected):
+    """The second page is the countercheck. Both calls get the exact same nonempty rows."""
+    full = _DEFAULTS | params
+    follow = []
+    for sent, cid in ((params, "next"), (full, "retry")):
+        draft, msg, result, saved = forms._call(api, sent, cid)
+        require(result.status.value == "success" and holmes_io._same_json(result.params, full))
+        require(log_preview.split_output(result.data)[0].strip().splitlines() == expected)
+        follow.append((draft, msg, saved))
+    require(follow[0][2]["result"]["data"] == follow[1][2]["result"]["data"])
+    counts = Counter(trials=1)
+    for kind, (first, receipt, _, original) in origins.items():
+        history = [
+            first,
+            receipt,
+            *(msg for pair in follow for msg in pair[:2]),
+            {"role": "assistant", "content": "done"},
+        ]
+        raw = {"messages": history, "tool_calls": [follow[1][2], follow[0][2], original], "result": "done"}
+        before = holmes_io.parse_json(json.dumps(raw))
+        report = decision_drift.locate(history, compacted=False)
+        require(report and report["last"] == "answer")
+        if kind == "filters":
+            [check] = report["filter_checks"]
+            counts["query"] += check["first_query"] == [2]
+            counts["filter_rows"] += check["first_rows"] == [2]
+            counts["filter_hits"] += check["first_match"] == [2]
+        else:
+            pages = drift_log_followup.trace(history, report["time_checks"])
+            counts["time_rows"] += len(pages) == 1 and pages[0]["issued"] == 2 and pages[0]["first_rows"]
+            links = incident_drift._links(raw, decision_drift.verified_actions(report))
+            counts["handoff"] += len(links) == 1 and links[0]["issued"] == links[0]["archive"] == 2
+        require(holmes_io._same_json(holmes_io.parse_json(json.dumps(raw)), before))
+    return counts
+
+
+def _origins(api):
+    origins = {
+        "filters": forms._call(api, forms._BASE | forms._PAIR, "first"),
+        "time": forms._call(api, forms._BASE | {"end_time": "null"}, "bad-time"),
+    }
+    require(origins["filters"][2].status.value == "no_data" and origins["time"][2].status.value == "error")
+    return origins
+
+
+def reproduce(source, argument_source=None):
+    api = forms.fixture(source, argument_source)
+    origins = _origins(api)
+    counts = Counter()
+    for params, expected in _variants():
+        counts.update(_trial(api, origins, params, expected))
+    require(len(counts) == 6 and set(counts.values()) == {48})
+    return {"sha": forms.log_window_repro.SHA, "synthetic": True, "first_page": dict(counts)}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--argument-source", type=Path)
+    args = parser.parse_args()
+    print(json.dumps(reproduce(args.source, args.argument_source), sort_keys=True))

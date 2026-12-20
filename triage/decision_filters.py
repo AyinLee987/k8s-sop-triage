@@ -77,7 +77,7 @@ def _index(messages):
                 continue
             # Match the full effective echo on receipt. A pending attempt
             # is not a page and cannot establish that any rows were shown.
-            args = log_stages.followup_filters(query_review._object(fn["arguments"]))
+            args = log_stages.log_parameters(query_review._object(fn["arguments"]))
             if log_stages._scope(args):
                 sent[number] = (turn, args)
     arrived = {

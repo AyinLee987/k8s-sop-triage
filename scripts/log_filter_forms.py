@@ -62,7 +62,7 @@ def _call(api, params, cid):
     return message, call.to_llm_message(), call.result, call.to_client_dict()
 
 
-def reproduce(source, argument_source=None):
+def fixture(source, argument_source=None):
     api = log_arguments_repro.load(argument_source or source)
     logs = log_window_repro._load(source)
     lines = "\n".join(
@@ -74,16 +74,27 @@ def reproduce(source, argument_source=None):
 
     def fetch(params):
         # The invalid time is intentional. Suppress only its traceback in the isolated fixture.
-        with patch.dict(
-            logs.fetch_pod_logs.__globals__,
-            datetime=_Clock,
-            logging=SimpleNamespace(exception=log_arguments_repro._ignore),
+        with (
+            patch.dict(
+                logs.fetch_pod_logs.__globals__,
+                datetime=_Clock,
+                logging=SimpleNamespace(exception=log_arguments_repro._ignore),
+            ),
+            patch.dict(
+                logs.process_timestamps_to_int.__globals__,
+                time=SimpleNamespace(time=lambda: _Clock.now(UTC).timestamp()),
+            ),
         ):
             result = logs.fetch_pod_logs(SimpleNamespace(_fetch_kubectl_logs=read), params)
         return api.structured_type(**vars(result))
 
     # Only replace the local stub backend, not the dispatcher or serializer.
     api.invoke.__self__.tool_executor.get_tool_by_name("fetch_pod_logs")._toolset.fetch_pod_logs = fetch
+    return api
+
+
+def reproduce(source, argument_source=None):
+    api = fixture(source, argument_source)
     start, empty, original, _ = _call(api, _BASE | _PAIR, "first")
     require(original.status.value == "no_data")
     bad_time, error, failure, failure_entry = _call(api, _BASE | {"end_time": "null"}, "bad-time")

@@ -83,12 +83,12 @@ def displayed(params, body, totals, *, quoted=False):
 def _page(sent, request, reply):
     if not tool_retry_context._plain(request, reply) or reply.get("status", "success") != "success":
         return None
-    params = log_stages.followup_filters(sent)
+    params = log_stages.log_parameters(sent)
     if not log_stages._request_service(params):
         return None
     # New omission cases require the full serialized echo. Preserve the
     # established exclusion-only convention. Keep sent for the change list.
-    expected = sent if "filter" in sent else params
+    expected = sent if params.keys() - sent.keys() <= {"exclude_filter"} else params
     state, body = turn_replay.visible_body(expected, reply, _LOG)
     if state != "verified" or reply.get("name") != _LOG:
         return None

@@ -64,15 +64,15 @@ def _request_fields(params):
     return True
 
 
-def followup_filters(sent):
-    """Interpret omitted filters only for follow-up display checks, never for request equality.
+def log_parameters(sent):
+    """Copy the pinned PodLoggingTool's five dict.get defaults for receipt checks.
 
-    The pinned PodLoggingTool uses dict.get on both names. The caller must
-    independently verify the echo and page before counting any displayed row.
+    Never infer the source, discard extra fields, or use this copy to establish
+    request equality. Each caller still has to validate its own echo and page.
     """
     if not isinstance(sent, dict):
         return None
-    return {"filter": None, "exclude_filter": None, **sent}
+    return {**dict.fromkeys(("start_time", "end_time", "filter", "exclude_filter", "limit")), **sent}
 
 
 def _request_service(params):

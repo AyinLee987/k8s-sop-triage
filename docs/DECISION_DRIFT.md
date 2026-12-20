@@ -5308,3 +5308,11 @@ shippingservice-demo   IPv4          50051   192.0.2.1   3m
 [交接测试](../tests/test_incident_log_defaults.py)使用模拟接收器生成本地报告。四种写法能展示证据的从 2/4 到 4/4。同一页回应两次错误，正文只展示一次，分别解释原条件。原请求和补查同时省略两项也可以核实。故意修改结果状态、身份、回显、参数或正文的反例均未被当成新证据。原始错误记录可核实时，补查失败不会遮住原位置。
 
 [固定源码复现](../scripts/log_filter_forms.py)同时取得原始工具消息与客户端归档，以反序归档检查 9 种补查。两套 Pydantic 版本均通过。用 `python -I -B -S scripts/incident_drift_audit.py --evidence` 对 24 份学习记录按每轮可见前缀检查，11 份有后续页，合计 14 条关联。该结果只验证时间顺序及来源，没有新增真实误诊纠正数。
+
+## 第 1061 阶段 · 省略时间和上限也能找回首张补查页
+
+相同日志先后返回两次，真正的定位问题是第几步已经拿到证据。固定 [HolmesGPT 的日志参数定义](https://raw.githubusercontent.com/HolmesGPT/holmesgpt/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/logging_utils/logging_api.py#L29-L36)和[实际组装过程](https://raw.githubusercontent.com/HolmesGPT/holmesgpt/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/logging_utils/logging_api.py#L163-L170)，在副本上把两个筛选、两个时间参数和行数上限的省略值解释为空。原始请求保留，缺 Pod 或命名空间仍拒绝。新增情形要求回包完整对应七项，写入交接还要逐一核对归档。
+
+[离线对照](../scripts/log_followup_forms.py)沿用上一阶段两份固定源码，参数为 `--source` 和 `--argument-source`。同时固定筛选器的系统时间和页脚的时间，分别从互斥筛选和错误时间出发。对未设时间的 32 种写法、相对起点带筛选的 8 种、固定区间的 8 种，第一张补查页允许省略可选项，第二张显式写空。两张工具正文逐字相同。Pydantic 2.11.7、2.13.4 下首查、首张非空页、首次文字命中、时间报错后首张非空页及交接页都由 10/48 到 48/48。用旧版 c3149462 再查，另外 38 组都错指了第二张。两套依赖是重复核对，分母仍为 48。
+
+修改前后 24 条学习记录的定位、日志补查、首批工具和交接页联合摘要相同，14 条交接关联通过按轮复核。1,412 项相关检查通过。上述构造比例不代表生产发生率，也没有测出诊断准确率变化。

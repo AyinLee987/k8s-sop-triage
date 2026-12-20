@@ -33,9 +33,7 @@ def _fields(req):
 
 
 def _expanded(params):
-    # The pinned PodLoggingTool reads these five keys with dict.get. Its Kubernetes
-    # error result serializes all five. Never mutate the request or infer the source.
-    return {**dict.fromkeys((*_FIELDS, "filter", "exclude_filter", "limit")), **params}
+    return log_stages.log_parameters(params)
 
 
 def _supported(req):
