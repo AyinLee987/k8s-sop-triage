@@ -90,6 +90,7 @@ def _closed(owner):
             "_history",
             "_token",
             "_bound",
+            "_limit_step",
         )
     )
 

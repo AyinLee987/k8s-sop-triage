@@ -163,6 +163,7 @@ class Followup:
         "_first",
         "_history",
         "_key",
+        "_limit_step",
         "_lock",
         "_pending",
         "_prefix",
@@ -179,7 +180,7 @@ class Followup:
         self._clear()
 
     def _clear(self):
-        self._history = self._bound = self._token = None
+        self._history = self._bound = self._token = self._limit_step = None
         self._key = self._ticket = self._pending = self._first = self._receipt = self._prefix = None
 
     def __getstate__(self):
@@ -202,6 +203,54 @@ class Followup:
 
     def __exit__(self, *args):
         self.close()
+
+    def wrap_limiter(self, limiter):
+        """Bind the trusted Holmes context function once, before the first draft.
+
+        Only a direct, uncompacted return may replace the host list. The wrapper
+        belongs to this stream. Never take an alleged replacement from a caller.
+        """
+        with self._lock:
+            _require(self._state == "ready" and self._history is None and self._limit_step is None)
+            self._limit_step = -1
+
+        def limited(*, messages, **kwargs):
+            phase = None
+            with self._lock:
+                try:
+                    state = self._state
+                    if self._history is None:
+                        _require(state == "ready")
+                        step = 0
+                    else:
+                        _require(self._history is messages and self._first is not None)
+                        step = {"ready": 1, "waiting": 2}[state]
+                    _require(step > self._limit_step)
+                    stamp = log_window_batch._context_stamp(messages)
+                    self._limit_step = step
+                    self._state = "limiting"
+                    phase = state
+                except Exception:  # noqa: BLE001 - the limiter must run even if the observation ends
+                    self._stop()
+
+            try:
+                result = limiter(messages=messages, **kwargs)
+            except BaseException:
+                self.close()
+                raise
+            if phase is not None:
+                try:
+                    current = log_window_batch._context_output(messages, stamp, result)
+                    with self._lock:
+                        _require(self._state == "limiting" and self._limit_step == step)
+                        if step:
+                            self._history = current
+                        self._state = phase
+                except Exception:  # noqa: BLE001 - preserve the host's exact output
+                    self.close()
+            return result
+
+        return limited
 
     def _collect(self, token, logs, params, targets, shown):
         with self._lock:

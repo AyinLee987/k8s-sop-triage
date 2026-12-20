@@ -371,3 +371,11 @@ python -B -m pytest tests/test_cart_write_delivery.py
 [固定版对照](../scripts/cart_context_replay.py)实跑未触发压缩的 `compact_if_necessary` 以及输出类，保留 Pydantic 2.13.4。移除遥测装饰器，用本地类型代替无关的用量统计、事件，模拟计数、模型回答和日志读端。19 组各跑开关两遍，共 114 次上下文处理，其中 76 次有历史，76 次都生成新列表及新顶层消息字典，消息内容全部相同。原补查逻辑要求原列表，第三次模型输入只有 **0/19** 收到提示。启用前后所有模型输入逐项相同，工具仍按计划运行。不能据此推断线上错误率。
 
 运行 `python -B -m scripts.cart_context_replay --source "$HOLMES_SOURCE" --limiter "$LIMITER_FILE"`。第二个参数指向同一固定提交的 [input_context_window_limiter.py](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/truncation/input_context_window_limiter.py)，按原始字节校验 SHA-256 后才提取两个定义。
+
+## 在上下文处理时移交补查状态
+
+在每份工单的 `with Followup() as pair` 内，首个草稿产生前用 `limit = pair.wrap_limiter(compact_if_necessary)` 绑定已验证的函数。该流原调用处使用 `limit(llm=llm, messages=messages, tools=tools)`，直接使用返回对象，其他工具调用、计数与发送步骤不变。只应传入受信的固定版上下文处理函数，一份包装只用于一条流。调用者不能提交两份已生成的历史要求事后认领。
+
+[交接检查](../triage/cart_read_pair.py)在原对象进入时记住此次内容，允许处理时写入合法的顶层 `token_count`。只有原列表和输出都符合原摘要、二者逐项同值且明确没有压缩才接收新列表。关闭、重入、重复移交、错误或非预期列表均停止补查核验。宿主函数照常调用，返回值与异常原样保留。
+
+同一个 [固定版对照](../scripts/cart_context_replay.py) 保留原来未适配的 0/19。适配后 19/19 在第三次输入收到与模拟处理器逐字相同的提示，工具结果、历史、计数及此前的模型输入保持不变。原处理器返回之后再把第一或第二轮结果换成同文副本，两例均不发。此次验证只覆盖主循环中的实际上下文封装，模型、日志读端和计费仍为模拟。

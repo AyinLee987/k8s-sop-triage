@@ -30,6 +30,23 @@ def _prefix(rows):
     return log_delivery._hash([_bare(row) for row in rows])
 
 
+def _context_stamp(messages):
+    """Only the host's token counter may fill in a cache during the limiter call."""
+    _require(type(messages) is list)
+    for row in messages:
+        _require(type(row) is dict)
+        _require("token_count" not in row or holmes_io.valid_counter(row["token_count"]))
+    return _prefix(messages)
+
+
+def _context_output(messages, stamp, result):
+    _require(result.conversation_history_compacted is False)
+    current = result.messages
+    _require(stamp == _context_stamp(messages) == _context_stamp(current))
+    _require(holmes_io._same_json(messages, current))
+    return current
+
+
 def _fractional(params):
     times = log_window_delta.requested(params)
     return times is not None and any(t % 1000 for t in times)

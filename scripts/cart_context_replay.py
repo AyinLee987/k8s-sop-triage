@@ -64,12 +64,16 @@ def bind(raw):
     return limit
 
 
-def exchange(limit, counts):
+def exchange(limit, counts, *, adapt=False):
     class Exchange(stream._Exchange):
+        def bind(self, env, host):
+            super().bind(env, host)
+            self.apply_limit = self.owner.wrap_limiter(limit) if adapt and self.owner else limit
+
         def compact(self, *, messages, **kw):
             self.compacted = False
             before = deepcopy(messages)
-            result = limit(messages=messages, **kw)
+            result = self.apply_limit(messages=messages, **kw)
             require(result.conversation_history_compacted is False)
             require(holmes_io._same_json(before, messages) and holmes_io._same_json(before, result.messages))
             counts["limits"] += 1
@@ -79,6 +83,9 @@ def exchange(limit, counts):
                 counts["new_dicts"] += int(
                     all(x is not y for x, y in zip(result.messages, messages, strict=True))
                 )
+            # Substitutions after the trusted return must not inherit its authority.
+            if self.mode == f"replace{len(self.inputs)}":
+                result.messages = deepcopy(result.messages)
             return result
 
     return Exchange
@@ -95,7 +102,10 @@ def run(source, limiter):
     require(all(version(k) == v for k, v in stream.loop._VERSIONS.items()))
     program = stream.loop._compile(source, False)
     stats = Counter()
-    actual = exchange(bind(limiter.read_bytes()), stats)
+    limit = bind(limiter.read_bytes())
+    actual = exchange(limit, stats)
+    recovered = Counter()
+    adapted = exchange(limit, recovered, adapt=True)
     for case in stream.lab.CASES.values():
         require(stream.compare(source, program, case) > 0)
         plain = stream.drive(source, program, case, None, "normal")
@@ -105,9 +115,30 @@ def run(source, limiter):
             require(owner._state == "closed")
         check_unchanged(plain, reference)
         check_unchanged(reference, trial)
+        with cart_read_pair.Followup() as owner:
+            expected = stream.drive(source, program, case, owner, "normal")
+        with cart_read_pair.Followup() as owner:
+            result = stream.drive(source, program, case, owner, "normal", exchange=adapted)
+            require(owner._state == "closed")
+        check_unchanged(expected, result)
+        require(holmes_io._same_json(reference.inputs[:2], result.inputs[:2]))
+        require(not holmes_io._same_json(reference.inputs[2], result.inputs[2]))
         stats["cases"] += 1
     require(stats["new_lists"] == stats["new_dicts"] == stats["nonempty"] == 4 * stats["cases"])
-    return {**stats, "fixture_delivered": stats["cases"], "unadapted_delivered": 0, "live_calls": 0}
+    require(recovered["new_lists"] == 2 * stats["cases"])
+    for turn in (1, 2):
+        case = stream.lab.CASES["stable"]
+        with cart_read_pair.Followup() as owner:
+            changed = stream.drive(source, program, case, owner, f"replace{turn}", exchange=adapted)
+        check_unchanged(stream.drive(source, program, case, None, "normal"), changed)
+    return {
+        "baseline": dict(stats),
+        "fixture_delivered": stats["cases"],
+        "unadapted_delivered": 0,
+        "adapted_delivered": stats["cases"],
+        "substitutions_withheld": 2,
+        "live_calls": 0,
+    }
 
 
 if __name__ == "__main__":
