@@ -63,6 +63,7 @@ def test_reverse_archive_and_a_shared_page_do_not_collapse_distinct_intents():
     raw["tool_calls"].reverse()
     hints, text = _notes(raw)
     assert text.count("事后对照　调用 1 ") == 1
+    assert "事后对照　调用 1 在第 2 轮发出（发出序号 4），第 3 轮可见。" in text
     assert "对应原调用 4，有原始端口对象，本页未核实地址" in text
     assert "对应原调用 3，有端口号。" in text and "对应原调用 2，有端口号和传输协议。" in text
     assert all(h["after"]["links"][0]["issued"] == 4 for h in hints)

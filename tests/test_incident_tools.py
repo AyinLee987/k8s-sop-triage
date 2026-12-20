@@ -109,6 +109,9 @@ def test_show_subsequent_batches_without_counting_a_shared_lookup_twice(tmp_path
     assert "先比较目标和范围" in later and "label_selector" in later
     assert "同类报错再次出现" not in later and "同类报错再次出现" in notes
     assert notes.count(f"事后对照　调用 {four} ") == 1
+    assert notes.count("（发出序号 4）") == int(reverse)
+    if not reverse:
+        assert "（发出序号" not in notes
     assert f"对应原调用 {one}、{two}，参数与修正稿一致" in notes
     assert f"调用 {three}，未找到符合条件" in notes
     assert "不能证明问题已解决" in notes

@@ -214,7 +214,8 @@ def notes(hints, snapshots=()):
             groups[n][_comparison(link)].append(source)
     for n in sorted(calls, key=lambda k: calls[k]["issued"]):
         r = calls[n]
-        lines.append(f"- 事后对照　调用 {n} 在第 {r['turn']} 轮发出，第 {r['visible_from']} 轮可见。")
+        sent = f"（发出序号 {r['issued']}）" if r["issued"] != n else ""
+        lines.append(f"- 事后对照　调用 {n} 在第 {r['turn']} 轮发出{sent}，第 {r['visible_from']} 轮可见。")
         for comparison, sources in groups[n].items():
             lines.append(f"  - 对应原调用 {_numbers(sources)}，{comparison}")
     for link in snapshots:

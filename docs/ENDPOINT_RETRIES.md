@@ -163,3 +163,9 @@ python -I -B -S scripts/endpoint_iteration_controls.py --jq ./jq-windows-amd64.e
 借鉴 [Google SRE 的事件状态文档](https://sre.google/sre-book/managing-incidents/)和 [AgentRx 的逐步证据核对](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/)，在原有后查行中逐条核实目标，不再加一份重复清单。只有原本已确认的关联才参与。按原请求、归档回包、发出和可见轮次核对。详细复核不可用时标明原来的数字口径，不能把独立的两页拼成一页。只在本地 queue.json 的事后关联上补充 requested，不改变原有粗口径统计或提示。
 
 固定 24 份学习记录，对照提交 14d8eabc，3 份首页的 5 条关联得到细分。FL10-r3 发出 #43 的回包对应 #38 需要的原始端口对象，也能对照 #40、#41 需要的端口号。三次原请求的地址均无法从该页核实。去掉新增的 requested 后，24 份本地队列条目均与旧版一致。[文件对照](../tests/test_review_queue_ports.py)核实了只有本地首页和队列两种格式改变，未把事后证据写入共享任务。
+
+## 在同一行对上后查的发出号
+
+排查轨迹按发出顺序编号，首页的事后对照按归档清单编号。并行回包可能倒序。两者不一致时，[后查行](../scripts/review_outcomes.py)会加上发出序号，例如 FL07-r3 的调用 26 是第 14 轮发出的第 25 个请求，下一轮才看见结果。它只找回了原先第 24 个请求所查的地址。
+
+24 份材料有 12 条关联，对应 10 个不同的后查请求。3 份材料各有一处编号不同。对照 c690ac2b，逐行核对只增加 3 处发出序号，原有归档号、同一回包的各项对照及顺序均不变。
