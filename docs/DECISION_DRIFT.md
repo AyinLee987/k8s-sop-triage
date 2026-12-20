@@ -4935,3 +4935,28 @@ summary = offer.summary()
 | 07 | 第一行 15/100 | 08 | 待核 |
 
 8 个首答均正确摘录两个计数并保留判断。第二轮真端点组 4/4 选对，缺失组 4/4 待核，无误借新单。两组均按各自证据作答，**这次能补全 4 份判断，自纠机会为 0，自纠率不可估**。到此停止扩跑同题。它说明表尾有助于回答这道时段问题，未测根因、独立事故或多步联合影响。
+
+## 第 1036 阶段 · 最早错误与关键失败相差多远
+
+[AgentRx 定稿](https://aclanthology.org/2026.findings-emnlp.598.pdf#page=3)标出所有观察到的失败，包括后来已经恢复的步骤。关键位置取因果链上最早未恢复的失败。用[微软的公开标注](https://github.com/microsoft/AgentRx/blob/7a18c79708e7671be15124460f4f7296107c2a55/data/ground_truth/magentic_one_ground_truth.json)按每条轨迹内的 ID 关联关键位置，第 8 条引用用十进制字符串表示。复算[表 1](https://aclanthology.org/2026.findings-emnlp.598.pdf#page=5)的 Magentic 一列，原表顺序下为 8、4、0、15、4、0、3、9、1 条，按 44 条折算 9 个百分比均相符。只复算这一列，没有运行 AgentRx 模型。
+
+**另作位置分析。** 共 295 个已标错误位置，14 条只有一个位置。另 30 条各有多个错误位置，下表仅统计这 30 条。假定已知所有标错位置，先按步骤编号去重排序。一个位置有多个标签时只看一次。
+
+| 按时间取位置 | 含关键步骤的轨迹 | 需查看的标注位置合计 |
+|---|---:|---:|
+| 最早 | 13/30 | 30 |
+| 最晚 | 9/30 | 30 |
+| 最早两处 | 25/30 | 60 |
+| 全部，校验关系 | 30/30 | 281 |
+
+第 1 条标错 13、17、33，关键步骤为 33。全体 44 条中有 17 条最早错误在关键位置之前。按时间排，关键位置分别有 27、12、4、0、1 条位于第 1 至第 5 个标错位置。最大间距 20 步。另一遍用排序后按字符串 ID 找位置得到相同分布。
+
+**应用边界。** 原标注每条只指定一个关键错误。不能推断多个错误共同致败，也不能把已知金标的位置覆盖当成自主预测率。保留最早可核实的错误提示，另检验能否改变结果。比较两个修正时须保留原样、各自单改、同时修改以及前一项修正后后一项不再出现的分支。
+
+[复算程序](../scripts/agentrx_positions.py)只接收固定文件，离线校验 SHA-256。合成测试和相邻实验检查共 26 项通过。
+
+~~~powershell
+$gold = Join-Path $env:TEMP ("magentic-" + [guid]::NewGuid() + ".json")
+Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/microsoft/AgentRx/7a18c79708e7671be15124460f4f7296107c2a55/data/ground_truth/magentic_one_ground_truth.json' -OutFile $gold
+python -B -I -S scripts/agentrx_positions.py $gold
+~~~
