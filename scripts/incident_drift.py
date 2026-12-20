@@ -31,10 +31,12 @@ def _receipts(history, archive, required):
     return {n: slots[ids[n - 1]] for n in required}
 
 
-def _bind(history, archive, actions):
+def _bind(history, archive, actions, *, checked_slots=None):
     # Never promote a later action (or only the surviving siblings) on a bad receipt.
     required = {n for item in actions for n in (item["issued"], *item.get("prior", ()))}
     slots = _receipts(history, archive, required)
+    if checked_slots is not None:
+        checked_slots.update(slots)
     return [
         {
             "turn": item["turn"],
@@ -49,7 +51,7 @@ def _bind(history, archive, actions):
     ]
 
 
-def first_tools(raw, entry):
+def first_tools(raw, entry, *, remaining=None):
     """Use only the publisher's freshly computed queue entry. None is not an empty result."""
     if entry["tools"] not in ("verified", "tool_only"):
         return None
@@ -66,7 +68,18 @@ def first_tools(raw, entry):
         actions = [item for item in decision_drift.first_verified(report) if item["issued"] is not None]
         if not actions:
             return []
-        return _bind(history, raw["tool_calls"], actions)
+        rows = _bind(history, raw["tool_calls"], actions)
+        if remaining is not None:
+            try:
+                later = [
+                    item
+                    for item in decision_drift.verified_actions(report)
+                    if item["issued"] is not None and item["turn"] > rows[0]["turn"]
+                ]
+            except Exception:  # noqa: BLE001 - do not lose an already validated earlier location
+                return rows
+            remaining.extend(later)
+        return rows
     except (ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError, RecursionError):
         return None
 
@@ -200,19 +213,76 @@ def _followup(raw, rows, entry, original):
     return _render(_links(raw, sources)) if sources else ""
 
 
+def _remaining(raw, actions, entry, original):
+    """A separate retrospective list. Preserve every tie and any earlier, independently issued note."""
+    covered = {h["issued"] for h in entry["hints"]} if original else set()
+    missing = [a for a in actions if a["issued"] not in covered]
+    if not missing:
+        return ""
+    turns = sorted({a["turn"] for a in missing})
+    keep = set()
+    remaining = 12
+    for turn in turns[:3]:
+        count = sum(a["turn"] == turn for a in missing)
+        if count > remaining:
+            break
+        keep.add(turn)
+        remaining -= count
+    # Validate even the siblings covered elsewhere. Never promote a surviving subset after a bad binding.
+    batch = [a for a in actions if a["turn"] in keep]
+    if not batch:
+        return "## 后续还要核对的工具请求\n\n首个补充批次超过 12 项，未展开。\n"
+    history = holmes_io.history(raw)
+    checked = {}
+    rows = _bind(history, raw["tool_calls"], batch, checked_slots=checked)
+    lines = [
+        "## 后续还要核对的工具请求",
+        "",
+        "只补上前面未列为问题的请求。同轮并列，先后顺序不能说明因果。",
+        "",
+    ]
+    for action, row in zip(batch, rows, strict=True):
+        if row["issued"] in covered:
+            continue
+        detail = row["note"]
+        if row["verified_by"] == "reply":
+            detail += f"第 {row['verified_from']} 轮才看到依据。"
+        if action["kind"] == "literal_log_time":
+            detail += "不要直接删掉时间条件，范围可能扩大。"
+            if prior := action.get("prior"):
+                for n in prior:
+                    result = raw["tool_calls"][checked[n] - 1]["result"]
+                    _require(result["status"] == "error" and result["error"] == decision_log_time._ERROR)
+                refs = "、".join(f"#{n}" for n in prior)
+                detail += (
+                    f"第 {action['prior_visible_from']} 轮已见发出 {refs} 的同字段时间报错。只对照参数格式。"
+                )
+        lines.append(f"- {detail}（归档 #{row['archive']}）")
+    if len(turns) > len(keep):
+        lines.extend(["", f"此处仅列前 {len(keep)} 批，另有 {len(turns) - len(keep)} 批未展开。"])
+    return "\n".join(lines) + "\n"
+
+
 def overview(raw, entry, original):
     """Only enrich the single local overview. A failed check must not suppress it."""
     try:
-        rows = first_tools(raw, entry)
+        remaining = []
+        rows = first_tools(raw, entry, remaining=remaining)
         extra = _addition(rows, entry, original)
     except Exception:  # noqa: BLE001 - this optional local check cannot suppress the existing review
         return original
-    if not extra:
+    if not rows or not (extra or original):
         return original
+    if extra:
+        try:
+            later = _followup(raw, rows, entry, original)
+        except Exception:  # noqa: BLE001 - a bad later receipt must not withdraw the earlier evidence
+            later = ""
+        if later:
+            extra += "\n" + later
+    primary = "\n".join(part for part in (extra, original) if part)
     try:
-        later = _followup(raw, rows, entry, original)
-    except Exception:  # noqa: BLE001 - a bad later receipt must not withdraw the earlier evidence
-        later = ""
-    if later:
-        extra += "\n" + later
-    return extra + ("\n" + original if original else "")
+        more = _remaining(raw, remaining, entry, original)
+    except Exception:  # noqa: BLE001 - fail closed on the supplemental list alone
+        more = ""
+    return primary + ("\n" + more if more else "")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import statistics
 import sys
 import tempfile
@@ -106,12 +107,19 @@ def run():
     return {"coverage": totals, "ms": _timings(elapsed)}
 
 
-def _published(source, directory, old, followup):
+def _without_remaining():
+    first = incident_drift.first_tools
+    return patch.object(incident_drift, "first_tools", lambda raw, entry, remaining=None: first(raw, entry))
+
+
+def _published(source, directory, old, followup, additional=False):
     from scripts import trajectory_review
 
     with patch.object(trajectory_review, "uuid", SimpleNamespace(uuid4=lambda: uuid.UUID(int=1))):
         mode = nullcontext()
-        if old and followup:
+        if old and additional:
+            mode = _without_remaining()
+        elif old and followup:
             mode = patch.object(incident_drift, "_followup", return_value="")
         elif old:
             mode = patch.object(incident_drift, "overview", lambda raw, entry, original: original)
@@ -122,10 +130,10 @@ def _published(source, directory, old, followup):
     return elapsed
 
 
-def _compare_pages(source, directory, extra, reverse, *, followup=False):
+def _compare_pages(source, directory, extra, reverse, *, followup=False, additional=False):
     elapsed = {}
     for side in ("after", "before") if reverse else ("before", "after"):
-        elapsed[side] = _published(source, directory / side, side == "before", followup)
+        elapsed[side] = _published(source, directory / side, side == "before", followup, additional)
     old = directory / "before"
     new = directory / "after"
     paths = {p.relative_to(old) for p in old.rglob("*") if p.is_file()}
@@ -158,7 +166,39 @@ def _timings(samples):
     }
 
 
-def bundles(*, followup=False):
+def _check_additional(raw, entry, first, primary, original, more):
+    """Independently verify every printed coordinate in the fixed learning cohort."""
+    history = holmes_io.evidence_history(raw)
+    calls, _ = holmes_io.completed_tools(history)
+    ids = list(calls)
+    archive = raw["tool_calls"]
+    locator = decision_drift.locate(history, compacted=False)
+    require(locator)
+    expected = {
+        (r["turn"], r["issued"]) for r in decision_drift.verified_actions(locator) if r["issued"] is not None
+    }
+    shown = {(row["turn"], row["issued"]) for row in first} if primary else set()
+    if original:
+        for hint in entry["hints"]:
+            require(archive[hint["call"] - 1]["tool_call_id"] == ids[hint["issued"] - 1])
+            shown.add((hint["turn"], hint["issued"]))
+    added = []
+    for line in more.splitlines():
+        if not line.startswith("- "):
+            continue
+        m = re.fullmatch(r"- 第 (\d+) 轮发出 #(\d+)，.*（归档 #(\d+)）", line)
+        require(m)
+        turn, issued, slot = map(int, m.groups())
+        require(1 <= issued <= len(ids) and 1 <= slot <= len(archive))
+        require(archive[slot - 1]["tool_call_id"] == ids[issued - 1])
+        added.append((turn, issued))
+    require(added == sorted(expected - shown))
+    return Counter(
+        listed_before=len(shown & expected), listed_after=len(expected), extra_positions=len(added)
+    )
+
+
+def bundles(*, followup=False, additional=False):
     """Two disposable real local review directories per record. Alternate which arm runs first."""
     from scripts import trajectory_cost
 
@@ -166,7 +206,8 @@ def bundles(*, followup=False):
     totals = Counter()
     for index, (case, raw) in enumerate(redecision._records()):
         entry = review_queue.local_entry(raw)
-        rows = incident_drift.first_tools(raw, entry)
+        remaining = []
+        rows = incident_drift.first_tools(raw, entry, remaining=remaining)
         require(rows is not None)
         original = review_queue.first_visible(entry)
         primary = incident_drift._addition(rows, entry, original)
@@ -174,10 +215,18 @@ def bundles(*, followup=False):
         pages = incident_drift._links(raw, sources) if sources else []
         later = incident_drift._render(pages)
         extra = later if followup else primary + ("\n" + later if later else "")
+        if additional:
+            extra = incident_drift._remaining(raw, remaining, entry, original)
+            totals.update(_check_additional(raw, entry, rows, primary, original, extra))
         source = trajectory_cost.DEFAULT / (case + ".json")
         require(holmes_io._same_json(raw, holmes_io.read_response(source)))
         with tempfile.TemporaryDirectory(prefix="incident-pair-") as tmp:
-            elapsed, files = _compare_pages(source, Path(tmp), extra, index % 2, followup=followup)
+            # Freeze the two earlier comparisons to their pre-extension output.
+            mode = nullcontext() if additional else _without_remaining()
+            with mode:
+                elapsed, files = _compare_pages(
+                    source, Path(tmp), extra, index % 2, followup=followup, additional=additional
+                )
         require(holmes_io._same_json(raw, holmes_io.read_response(source)))
         for key in elapsed:
             times[key].append(elapsed[key])
@@ -286,9 +335,10 @@ if __name__ == "__main__":
         "--evidence", action="store_true", help="verify later pages against every visible prefix"
     )
     mode.add_argument("--followup", action="store_true", help="compare publication with first pointers alone")
+    mode.add_argument("--additional", action="store_true", help="compare supplemental cross-turn notes only")
     args = parser.parse_args()
-    if args.bundles or args.followup:
-        result = bundles(followup=args.followup)
+    if args.bundles or args.followup or args.additional:
+        result = bundles(followup=args.followup, additional=args.additional)
     else:
         result = evidence() if args.evidence else run()
     print(json.dumps(result, sort_keys=True))
