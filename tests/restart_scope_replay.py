@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import sys
 from collections import Counter
 from itertools import chain
@@ -21,69 +20,11 @@ from triage import (
     turn_replay,
 )
 from triage.redecision import require
+from triage.restart_coverage import _ALL, _FIRST, projection
+
+__all__ = ["_ALL", "_FIRST", "prior", "projection", "run", "tables"]
 
 _TOOL = "kubernetes_tabular_query"
-_NAME = ".metadata.name"
-_FIRST = ".status.containerStatuses[0].restartCount"
-_ALL = ".status.containerStatuses[*].restartCount"
-# Restrict other columns to known scalar or comma-separated tokens in this corpus.
-_ALLOWED = {
-    _FIRST,
-    _ALL,
-    _NAME,
-    ".metadata.creationTimestamp",
-    ".metadata.ownerReferences[0].name",
-    ".spec.nodeName",
-    ".status.phase",
-    ".status.startTime",
-    ".status.podIP",
-    '.status.conditions[?(@.type=="Ready")].status',
-    ".spec.containers[*].image",
-    ".spec.containers[0].image",
-    *(f".spec.containers[0].resources.{path}" for path in ("requests.cpu", "limits.cpu", "limits.memory")),
-    *(
-        f".status.containerStatuses[{index}].{suffix}"
-        for index in ("0", "*")
-        for suffix in (
-            "name",
-            "ready",
-            "lastState.terminated.reason",
-            "lastState.terminated.exitCode",
-            "state.running.startedAt",
-            "state.waiting.reason",
-        )
-    ),
-}
-
-
-def projection(params, data):
-    """A row with two zeros means two returned counters, not two known live containers."""
-    require(query_review._classify("table", params, data) == "nonempty")
-    paths = [c.partition(":")[2] for c in params["columns"].split(",")]
-    if _FIRST not in paths and _ALL not in paths:
-        return None
-    require(set(paths) <= _ALLOWED and _NAME in paths and len(paths) == len(set(paths)))
-    require((_FIRST in paths) != (_ALL in paths))
-    first = _FIRST in paths
-    rows = {}
-    for row in data["rows"]:
-        require(row.splitlines() == [row])
-        parts = row.split()
-        require(len(parts) == len(paths))
-        name = parts[paths.index(_NAME)]
-        require(re.fullmatch(r"[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?", name) and name not in rows)
-        counts = parts[paths.index(_FIRST if first else _ALL)].split(",")
-        require(not first or len(counts) == 1)
-        require(all(re.fullmatch(r"0|[1-9][0-9]{0,9}", n) and int(n) < 2**31 for n in counts))
-        rows[name] = tuple(map(int, counts))
-    return {
-        "scope": "first" if first else "wildcard",
-        "rows": rows,
-        "spec_first": any(p.startswith(".spec.containers[0].") for p in paths),
-        "names": any(
-            p in paths for p in (".status.containerStatuses[0].name", ".status.containerStatuses[*].name")
-        ),
-    }
 
 
 def tables(messages, calls, stats):
@@ -167,5 +108,36 @@ def run():
     }
 
 
+def decisions():
+    """Compare only emitted positions and counts with independently archive-bound table rows."""
+    from scripts import redecision
+    from triage import restart_coverage
+
+    stats = Counter()
+    for _, messages, calls in redecision.histories():
+        stats["cases"] += 1
+        archive_rows = tables(messages, calls, Counter())
+        frozen = []
+        for i, step in enumerate(messages):
+            if step["role"] == "assistant":
+                for row in restart_coverage.at_decision(messages[:i]):
+                    require(row["visible_from"] == sum(m["role"] == "assistant" for m in messages[: i + 1]))
+                    frozen.append(row)
+        require(len(frozen) == len(archive_rows))
+        for actual, saved in zip(frozen, archive_rows, strict=True):
+            require(all(actual[k] == saved[k] for k in ("issued", "turn", "visible_from", "scope")))
+            values = [x for counts in saved["rows"].values() for x in counts]
+            require(actual["rows"] == len(saved["rows"]) and actual["counters"] == len(values))
+            require(actual["nonzero"] == sum(n > 0 for n in values))
+            stats[actual["scope"]] += 1
+            stats["rows"] += actual["rows"]
+            stats["bytes"] += len(restart_coverage.describe(actual).encode("utf8"))
+    return stats
+
+
 if __name__ == "__main__":
-    print(json.dumps(run(), sort_keys=True))
+    import argparse
+
+    cli = argparse.ArgumentParser(allow_abbrev=False)
+    cli.add_argument("--decisions", action="store_true")
+    print(json.dumps(decisions() if cli.parse_args().decisions else run(), sort_keys=True))
