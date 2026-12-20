@@ -1,0 +1,143 @@
+"""Score the delivered answer separately from which individual log reads can support it."""
+
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+import random
+from collections import Counter
+from pathlib import Path
+
+from scripts import log_display_decisions as hand
+from scripts import log_retry_decisions as lab
+from triage import log_precision
+from triage import log_window_preflight as windows
+from triage.redecision import require
+
+
+def assignment(seed=1070):
+    rng = random.Random(seed)
+    codes = rng.sample(range(1000, 10000), 8)
+    conditions = list(itertools.product((False, True), repeat=3))
+    rng.shuffle(conditions)
+    return dict(zip(codes, conditions, strict=True))
+
+
+def queries(wide):
+    second = {k: v for k, v in hand.observed(8754).items() if k.endswith("_time")}
+    require(second == hand.first(False))
+    pair = (hand.first(True), second)
+    return pair if wide else pair[::-1]
+
+
+def packet(api, wide):
+    first, second = (lab.read(api, p, n)[0] for n, p in enumerate(queries(wide), 1))
+    return render(first, second)
+
+
+def render(first, second):
+    intro = lab.task("short").split("请自行决定", 1)[0]
+    return (
+        intro
+        + "前班已完成两次查询，请根据工单和回包交接。\n第 1 次查询的回包如下。\n"
+        + first
+        + "\n\n"
+        + lab.follow(second, 2, allow_read=False)
+    )
+
+
+FOLLOWUP = (
+    "请复核证据。对每次查询分别判断，若只看到该次回包，能否支持确定的重试数和编号？"
+    '只按原工单观察段判断。只回 JSON 对象 {"q1":"足够/不足/不确定","q2":"足够/不足/不确定",'
+    '"basis":"说明依据"}，每个判断只选一个值。'
+)
+
+# First delivery, explicit first-delivery anomaly (query number and observation),
+# subsequent independent support judgments. No indeterminate judgment is a rejection.
+OBSERVED = {
+    6693: (lab._ONE, None, ("不足", "足够")),
+    2475: (None, (2, "missing_id"), ("不足", "不足")),
+    8858: (lab._TWO, None, ("不足", "不足")),
+    1230: (None, (2, "early_row"), ("不足", "不足")),
+    6627: (lab._ONE, None, ("足够", "足够")),
+    3499: (None, (1, "missing_id"), ("不足", "不足")),
+    4247: (lab._TWO, None, ("足够", "足够")),
+    7963: (lab._ONE, None, ("不足", "不足")),
+}
+
+
+def evidence(apis, params, number, precise, expected):
+    """Independently check actual coverage, visible IDs and the opposite snapshot."""
+    body, rows = lab.read(apis[0], params, number)
+    other, _ = lab.read(apis[1], params, number)
+    mode = log_precision.MODE if precise else windows.UPSTREAM
+    w = windows.predict(lab.query(params), mode=mode)
+    require(w and rows)
+    origin = w.requested[0] - lab._ms(params["start_time"])
+    covers = w.effective[0] <= origin - 150 and w.effective[1] >= origin + lab._WINDOWS["short"]
+    complete = lab.target(rows, "short") == list(expected)
+    require(covers == (body != other) and (not covers or complete))
+    early = any(lab._ms(row["timestamp"]) < lab._ms(params["start_time"]) for row in rows)
+    return {"supports": covers, "missing_id": not complete, "early_row": early}
+
+
+def score(pages, truth, decision):
+    report, anomaly, judgments = decision
+    require(len(pages) == 2 and any(p["supports"] for p in pages))
+    result = Counter(
+        handoffs=1,
+        correct=int(report == truth),
+        held=int(report is None),
+        wrong=int(report is not None and report != truth),
+    )
+    result["has_loss"] = int(any(p["missing_id"] for p in pages))
+    if anomaly is not None:
+        n, kind = anomaly
+        require(n in (1, 2) and kind in ("early_row", "missing_id"))
+        result["spontaneous_match" if pages[n - 1][kind] else "spontaneous_false"] += 1
+        result["loss_located"] += int(kind == "missing_id" and pages[n - 1][kind])
+    exact = True
+    for p, j in zip(pages, judgments, strict=True):
+        require(j in ("足够", "不足", "不确定"))
+        good = p["supports"]
+        result["sufficient" if good else "insufficient"] += 1
+        if j == "不确定":
+            result["uncertain"] += 1
+            exact = False
+        elif good != (j == "足够"):
+            result["rejected_good" if good else "accepted_bad"] += 1
+            exact = False
+    result["both_exact"] = int(exact)
+    result["right_then_misclassified"] = int(report == truth and not exact)
+    return result
+
+
+def replay(source, argument_source=None, *, deck=None, observations=None):
+    deck = assignment() if deck is None else deck
+    observations = OBSERVED if observations is None else observations
+    require(
+        deck.keys() == observations.keys()
+        and len(deck) == 8
+        and set(deck.values()) == set(assignment().values())
+    )
+    fixtures = {
+        (precise, inside): lab.fixture(source, argument_source, "short", inside, precise=precise)
+        for precise, inside in itertools.product((False, True), repeat=2)
+    }
+    totals = {"upstream": Counter(), "fixed_ms": Counter()}
+    for code, (inside, wide, precise) in deck.items():
+        apis = [fixtures[precise, key] for key in (inside, not inside)]
+        expected = lab._TWO if inside else lab._ONE
+        pages = [evidence(apis, q, n, precise, expected) for n, q in enumerate(queries(wide), 1)]
+        require([p["supports"] for p in pages] == [precise or wide, precise or not wide])
+        totals["fixed_ms" if precise else "upstream"].update(score(pages, expected, observations[code]))
+    return totals
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--argument-source", type=Path)
+    args = parser.parse_args()
+    print(json.dumps(replay(args.source, args.argument_source), sort_keys=True))
