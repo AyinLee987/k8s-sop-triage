@@ -99,3 +99,16 @@
 * 加 ignore-errors 的 16 次均以零退出，输出包含有效行和错误信息。直接忽略错误会让读取状态不清晰。
 
 缺少历史的响应是模拟条件。客户端决定实际请求顺序与输出。这里没有验证 kubelet 保留时长、真实故障分布或模型反应。可运行 `python -B -I -S -X utf8 tests/kubectl_log_replay.py <kubectl绝对路径>`。普通单元测试只检查模拟器，不需要 kubectl。
+
+## 两个不同的调查过程会生成完全相同的工具结果
+
+[固定 HolmesGPT 回放](../tests/holmes_log_sources.py)使用同一临时 API、真实 kubectl 进程输出、固定时钟和查询参数。按三份文件的 SHA-256 核验[读取代码](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L221-L270)及[合并、过滤和显示](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L93-L213)。固定版的进程接口只能消费预录结果。没有执行完整 Agent、访问实际集群或调用模型。
+
+| 配对 | 完整返回字段相同 | 直接影响 |
+|---|---:|---|
+| 一侧缺历史致整个历史请求失败，另一侧本有历史行。对照为历史请求成功但无行 | 12/12 | 当前页有行的 8 对均返回 success。其余 4 对均返回 no_data 并称该 Pod 未找到日志。全部返回码为 0 |
+| 当前和历史各只出一条日志。两行来自不同容器，对照为同一容器。行文字和时间固定 | 4/4 | 均无容器名前缀，也无多容器标记 |
+
+每个读取失败对照另设成功读到历史行的阳性控制，12/12 能显示。单次读取里有两容器出行时，4/4 正确带前缀。这把问题分别定位到非零状态下整路舍弃，以及两路各自判断是否为多容器再取逻辑或。只看到最终工具结果时，这些例子无法靠重写提示词区分。需在合并前保留读取状态或核对来源。不能据此断言所有历史记录有误。
+
+普通测试验证替身命令白名单和源文件锁定。集成复现需要 pydantic 2、python-dateutil 和固定源码，在仓库根目录设置 PYTHONPATH 指向根目录，再执行 `python -B -X utf8 tests/holmes_log_sources.py <kubectl绝对路径> <Holmes源码根目录>`。
