@@ -166,12 +166,16 @@ def analyze(logs, params, window, result):
     return _summary(*_table(logs, params, window, result))
 
 
-def measure(logs, params, window, result, reads):
+def measure(logs, params, window, result, reads, *, cart_rows=None):
     """Only the parser's full kubectl prefix can bind a row to this specific pod."""
     data = log_source_capture.measure(logs, params, window, result, reads, with_window=False)
     expected = params["pod_name"] + "/server"
     _require(all(row.container == expected for row in logs))
     targets, selections, metrics = _scan(logs, params, window, result)
+    if cart_rows is not None:
+        from triage import cart_read_pair
+
+        cart_read_pair._capture(cart_rows, logs, params, targets, selections[0])
     data["outcome"] = {
         **_summary(targets, selections),
         "stages": metrics,

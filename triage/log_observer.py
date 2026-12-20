@@ -97,6 +97,7 @@ def _bind(
     payment_entries=False,
     excluded_events=False,
     cart_completions=False,
+    cart_rows=None,
     current_evidence=False,
     window_bounds=False,
     source_status=False,
@@ -131,6 +132,9 @@ def _bind(
 
         capture = log_source_capture
     measure = capture.measure if capture else _measure
+    if cart_rows is not None:
+        _require(cart_completions)
+        measure = partial(measure, cart_rows=cart_rows)
     if source_status:
         measure = partial(measure, with_window=window_bounds)
     if current_evidence:
@@ -247,6 +251,7 @@ def profile(
     payment_entries=False,
     excluded_events=False,
     cart_completions=False,
+    cart_rows=None,
     current_evidence=False,
     window_bounds=False,
     source_status=False,
@@ -262,6 +267,7 @@ def profile(
             payment_entries=payment_entries,
             excluded_events=excluded_events,
             cart_completions=cart_completions,
+            cart_rows=cart_rows,
             current_evidence=current_evidence,
             window_bounds=window_bounds,
             source_status=source_status,

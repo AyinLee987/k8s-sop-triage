@@ -112,7 +112,7 @@ def _harness(source, enabled, *, params_for=trial._params, **options):
     dispatch, scenario, api = _environment(source, enabled, **options)
     span = SimpleNamespace(start_span=lambda **kw: nullcontext(SimpleNamespace(log=upstream._ignore)))
 
-    def run(case, *, start=0, end=1000, previous_only=False, budget=50000, gate=None, before=None):
+    def run(case, *, start=0, end=1000, previous_only=False, budget=50000, gate=None, before=None, via=None):
         calls = []
         scenario.data = (case, previous_only, calls, gate)
         scenario.budget = budget
@@ -125,7 +125,8 @@ def _harness(source, enabled, *, params_for=trial._params, **options):
         if before is not None:
             before(request)
         if enabled:
-            call, receipt = log_delivery.dispatch(dispatch.invoke, request, [], trace_span=span)
+            send = log_delivery.dispatch if via is None else via
+            call, receipt = send(dispatch.invoke, request, [], trace_span=span)
         else:
             call, receipt = dispatch.invoke(request, [], trace_span=span), None
         _require(sorted(calls) == [False, True] and not call.result.error)
