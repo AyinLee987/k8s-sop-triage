@@ -36,10 +36,26 @@ def _fail(previous_reader, text):
     return reader
 
 
+def _kubectl_rows(api, args, rows):
+    label = args["pod_name"] + "/server"
+    wire = "\n".join(
+        f"[pod/{label}] {study.pinned._at(2000 + n)} {row.content}" for n, row in enumerate(rows)
+    )
+    parsed = api._parse_kubectl_logs(None, wire)
+    require(not parsed.has_multiple_containers and not parsed.error)
+    require(study.retained._fields(parsed.logs) == tuple((r.timestamp_ms, label, r.content) for r in rows))
+    return parsed.logs
+
+
 def _compare(api, args, rows, split, reader):
     raw, _ = study._fetch(api, args, rows, split, False, reader=reader)
     observed, note = study._fetch(api, args, rows, split, True, reader=reader)
     require(holmes_io._same_json(raw, observed))
+    full = _kubectl_rows(api, args, rows)
+    direct, _ = study._fetch(api, args, full, split, False, reader=reader)
+    checked, current = study._fetch(api, args, full, split, True, reader=reader)
+    require(holmes_io._same_json(direct, raw) and holmes_io._same_json(direct, checked))
+    require(holmes_io._same_json(note, current))
     return raw, note
 
 
@@ -79,9 +95,9 @@ def audit(api):
     return {
         "groups": groups,
         "visible_per_variant": visible,
-        "identical_replies": checks,
+        "identical_replies_per_prefix": checks,
         "previous_failed_pairs": dict(paired),
-        "reads_per_arm": checks * 2,
+        "reads_per_arm_per_prefix": checks * 2,
     }
 
 
@@ -94,9 +110,9 @@ def main():
         == {
             "groups": 64,
             "visible_per_variant": 216,
-            "identical_replies": 640,
+            "identical_replies_per_prefix": 640,
             "previous_failed_pairs": {"all": 216, "one_absent": 152},
-            "reads_per_arm": 1280,
+            "reads_per_arm_per_prefix": 1280,
         }
     )
     print(json.dumps(summary, sort_keys=True))

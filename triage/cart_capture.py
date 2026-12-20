@@ -60,9 +60,13 @@ def _retained(logs, params, window, parts, shown, available, removed):
     source = []
     eligible = set()
     last = chars = matched = 0
+    # The pinned parser strips one prefix component. Short fixtures
+    # rely on the trusted reader, kubectl keeps the requested Pod name.
+    label = logs[0].container
+    _require(label in ("server", params["pod_name"] + "/server"))
     for row in logs:
         stamp, text = row.timestamp_ms, row.content
-        _require(type(stamp) is int and 0 < stamp and last <= stamp and row.container == "server")
+        _require(type(stamp) is int and 0 < stamp and last <= stamp and row.container == label)
         last = stamp
         _require(
             type(text) is str and 0 < len(text) <= log_severity._MAX_LINE and text.splitlines() == [text]

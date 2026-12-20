@@ -5151,3 +5151,16 @@ python -I -B -S scripts/agentdebugx_baseline.py "$dir/adx.zip" "$dir/ww.zip" --d
 [同页对照](../tests/cart_capture_sources.py)用 `python -B tests/cart_capture_sources.py --source <固定工具源码目录>`。使用固定工具和合成读取器，19 行样本组合 8 种顺序、4 种筛选、2 种显示上限。上一来源非零失败时，旧版各组均无本地配对结果。新版当前日志完整时配到 216/216 个展示位置，每组去掉一个目标的错误行后为 152/216。全部错误行都缺、仅上一实例有完整日志或两路混合时均未出配对。失败输出中另放入完整合成日志也不会补足。观察前后 640 组工具回包逐字段一致，每侧底层读取 1280 次。原成功空来源及混合对照另复跑 256 组，结果不变。
 
 这些位置来自重复排列的同一批样本。历史记录没有保留筛选前输入及两路状态，无法判定那 10 笔中能找回几笔。没有新增模型输入，也不推断调用方记录能证明接收端处理过请求。以上夹具使用原有短前缀，完整 kubectl 前缀另验。购物车、日志及支付观察器相关测试 7862 项通过。
+
+## 第 1050 阶段 · 识别带有完整 Pod 名称的日志前缀
+
+[kubectl v0.32.0](https://github.com/kubernetes/kubectl/blob/v0.32.0/pkg/cmd/logs/logs.go) 的 `addPrefixIfNeeded` 可以写出 `[pod/Pod名/server]`。[固定版 HolmesGPT](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L224-L345) 请求前缀，按首个斜线拆分，保留 `Pod名/server`。原夹具使用 `[Pod名/server]`，只留下 `server`。只换前缀，模型看到的文本一样，原有本地观察器却会放弃当前证据。
+
+[购物车](../triage/cart_capture.py)和[支付](../triage/charge_capture.py)现在也接受与请求 Pod 完全相符的容器标识。全批必须用同一种写法，连窗口之外和筛选掉的行也要核实。短格式继续依赖可信读取器，两种都无法证明 Pod UID。未放宽正文中的身份要求。支付仍要求上一容器读取成功且为空，购物车沿用上一阶段的来源声明。默认均关闭。
+
+用 `11ac0b14` 的两个观察器与新版分别跑完整格式。固定原始文本、两个底层读取结果和时钟，实际调用固定版解析器。另将短格式与完整格式逐一比较。
+
+- 购物车 640 组。旧版没有本地配对提示，新版有 256 组，覆盖上一来源读空和读取失败时各自的全量、少一条两种情形。剩余 384 组均未给出配对。两种前缀下每个读取状态的结果、回包和调用数相同。
+- 支付 227 组。旧版没有本地入口统计，新版提供 227 份。其中 219 组有入口，8 组为零。274 条在展示区，290 条在未展示区，65 组只有未展示区能看到入口。两种前缀下客户端与模型消息一致。另 16 次交换对象或消息均被拒绝，改动边界、当前读取失败和输出截短三类仍不提供统计。
+
+复算 `python -B tests/cart_capture_sources.py --source <固定版源码>` 及 `python -B scripts/charge_capture_repro.py --source <固定版源码> --compare-prefixes`。统计按单种前缀列示。两类实验重复使用合成输入，未评估实际集群的前缀分布、生产召回或模型准确率。294 个相关文件共 8113 项测试通过，另有 27 项[来源核对](../tests/test_observer_source_labels.py)通过。

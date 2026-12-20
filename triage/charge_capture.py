@@ -69,9 +69,12 @@ def measure(logs, params, window, result, reads):
         for key in ("hidden", "visible")
     }
     seen = last = chars = 0
+    # One spelling throughout, including rows outside the window.
+    label = logs[0].container
+    _require(label in ("server", params["pod_name"] + "/server"))
     for row in logs:
         stamp, text = row.timestamp_ms, row.content
-        _require(row.container == "server" and type(stamp) is int and 0 < stamp and stamp >= last)
+        _require(row.container == label and type(stamp) is int and 0 < stamp and stamp >= last)
         last = stamp
         _require(type(text) is str)
         chars += len(text)

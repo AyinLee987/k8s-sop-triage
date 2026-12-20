@@ -23,13 +23,22 @@ def _params(api, case, start, end):
     return api.FetchPodLogsParams(**windows._params(windows._PAY, start, end, case[1]))
 
 
-def _host(source, enabled):
+def _host(source, enabled, *, full_prefix=False):
+    def wire(case):
+        text = windows._payment(case[0])
+        if not full_prefix:
+            return text
+        prefix = f"[{windows._PAY}/server] "
+        lines = text.splitlines()
+        _require(lines and all(row.startswith(prefix) for row in lines))
+        return "\n".join("[pod/" + row[1:] for row in lines)
+
     return delivery._harness(
         source,
         enabled,
         payment_entries=True,
         clock=windows._Clock,
-        synthetic_input=lambda case: windows._payment(case[0]),
+        synthetic_input=wire,
         params_for=_params,
     )
 
@@ -40,7 +49,9 @@ def _check(result, kinds, limit):
     _require(note["shown"] == limit and note["omitted"] == len(kinds) + 1 - limit)
     secret = json.dumps(note) + log_observer.describe(note)
     _require(
-        not any(token in secret for token in ("synthetic", "2025-", "server", "digest", "request", "hostname"))
+        not any(
+            token in secret for token in ("synthetic", "2025-", "server", "digest", "request", "hostname")
+        )
     )
     cut = len(kinds) + 1 - limit
     for key, text, endpoint in (("hidden", kinds[:cut], 0), ("visible", kinds[cut:], 1)):
@@ -103,8 +114,23 @@ def _binding(replies):
     return checks
 
 
-def reproduce(source):
-    plain, observed = _host(source, False), _host(source, True)
+def _paired_host(source, enabled):
+    short = _host(source, enabled)
+    full = _host(source, enabled, full_prefix=True)
+
+    def compare(case, **options):
+        fixture = short(case, **options)
+        actual = full(case, **options)
+        delivery._same(fixture, actual)
+        _require(fixture.note == actual.note)
+        return actual
+
+    return compare
+
+
+def reproduce(source, *, compare_prefixes=False):
+    host = _paired_host if compare_prefixes else _host
+    plain, observed = host(source, False), host(source, True)
     small = ["".join(bits[:3]) + "T" + "".join(bits[3:]) for bits in product("NC", repeat=5)]
     grid = []
     for limit in range(1, 8):
@@ -137,9 +163,12 @@ def reproduce(source):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument(
+        "--compare-prefixes", action="store_true", help="Check both prefixes and report one set of counts."
+    )
     args = parser.parse_args(argv)
     try:
-        result = reproduce(args.source)
+        result = reproduce(args.source, compare_prefixes=args.compare_prefixes)
     except (ValueError, OSError, ImportError, TypeError, KeyError):
         parser.exit(2, "Could not verify the pinned log delivery comparison.\n")
     print(json.dumps(result, sort_keys=True, indent=2))

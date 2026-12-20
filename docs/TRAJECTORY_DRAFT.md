@@ -257,8 +257,10 @@ python -B scripts/series_window_repro.py --source <已校验的本地 Holmes 源
 模型所见和客户端所见的序列化结果逐组相同。没有重跑真实模型、恢复逐笔标识或测出最终诊断的变化。[单元测试](../tests/test_charge_capture.py)另覆盖时钟冲突、JSON 转义、伪命中、来源混杂、截断及同值对象替换。
 
 ~~~powershell
-python -B scripts/charge_capture_repro.py --source <已校验的本地 Holmes 源码目录>
+python -B scripts/charge_capture_repro.py --source <已校验的本地 Holmes 源码目录> --compare-prefixes
 ~~~
+
+加 `--compare-prefixes` 会从解析前开始对照 `[pod/Pod名/server]` 和旧的 `[Pod名/server]`，两种格式共用同一组统计。所有解析行的来源必须一致。完整格式要求保留下来的 Pod 名与请求完全相符，旧格式须依赖可信读取器。见[完整 kubectl 前缀核对](DECISION_DRIFT.md#第-1050-阶段--识别带有完整-pod-名称的日志前缀)。
 
 ## 补查能帮终稿做什么判断
 
