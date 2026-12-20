@@ -323,6 +323,8 @@ def _range(limits):
 
 def advice(row):
     if row["identical"]:
+        if row.get("literal_include") and row.get("literal_exclude"):
+            return '包含和排除条件相同，都传了字符串 "null"。命中行会被全部排除，换时间窗仍为空。先核对两项是否本想留空。'
         return "包含和排除条件完全相同，换时间窗仍为空。先核对检索意图。"
     if row["stage"] == "source":
         return "工具输入为空，先核对日志来源。"

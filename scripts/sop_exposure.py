@@ -14,6 +14,7 @@ if not __package__:
 from scripts import drift_followup, incident_drift, redecision
 from triage import (
     decision_drift,
+    decision_filters,
     holmes_io,
     log_control,
     log_stages,
@@ -121,10 +122,29 @@ class _Log:
     outcome: str
 
 
-def _logs(case, history, archive, docs, events, actions, followups):
+def _null_pair(req, reply, saved):
+    """Require the literal pair in the request, exact echo and independently bound archive."""
+    args = query_review._object(req["function"]["arguments"])
+    if not args or args.get("filter") != "null" or args.get("exclude_filter") != "null":
+        return None
+    require(query_arguments.receipt_consistent(saved, req, reply))
+    require(holmes_io._same_json(saved["result"].get("params"), args))
+    issue, _ = tool_evidence.unpack(
+        reply["content"], args, req["id"], "fetch_pod_logs", require_echo=True, exact_echo=True
+    )
+    require(issue is None)
+    page = decision_filters._empty(args, reply)
+    require(page and page["matched"] == page["excluded"])
+    if not page["total"]:
+        return "empty_source"
+    return "all_removed" if page["matched"] else "no_match"
+
+
+def _logs(case, history, archive, docs, events, actions, followups, pairs):
     # A phase is defined by the first identifiable log request for this service.
     # Concurrent siblings stay in the same phase regardless of reply ordering.
     flagged = {a["issued"]: a for a in actions}
+    saved = {item["tool_call_id"]: item for item in archive}
     reads = {}
     first, controls, logs = {}, set(), []
     counts = Counter()
@@ -141,6 +161,8 @@ def _logs(case, history, archive, docs, events, actions, followups):
         outcome = page.state if page else "unverified"
         if pos["issued"] in flagged:
             outcome = "flagged"
+            if flagged[pos["issued"]]["kind"] == "empty_by_construction":
+                pairs[_null_pair(req, reply, saved[req["id"]]) or "other_filter"] += 1
         elif outcome == "nonempty":
             controls.add(pos["issued"])
         counts[outcome] += 1
@@ -187,6 +209,14 @@ def _followups(logs, flagged, reads):
         followups["source_" + action["kind"]] += 1
         test = peer["test"]
         followups[test] += 1
+        if test == "include_only":
+            params = reads[row.issued].args
+            if params.get("filter") == params.get("exclude_filter") == "null":
+                followups["both_literal_null"] += 1
+                followups["both_literal_null_pages"] += len(later)
+                if "hits" in peer:
+                    followups["both_literal_null_checked"] += 1
+                    followups["both_literal_null_first_hit"] += peer["hits"] > 0
         if "hits" in peer:
             followups[test + "_any"] += peer["hits"] > 0
             followups[test + "_all"] += peer["hits"] == peer["shown"]
@@ -235,7 +265,7 @@ def collect():
     counts = Counter()
     per_doc = {name: Counter() for name in docs}
     by_kind = defaultdict(Counter)
-    logs, log_counts, followups = [], Counter(), Counter()
+    logs, log_counts, followups, pairs = [], Counter(), Counter(), Counter()
     for case, (_, raw) in enumerate(redecision._records()):
         history = holmes_io.evidence_history(raw)
         archive = raw["tool_calls"]
@@ -244,7 +274,7 @@ def collect():
         require(report and report["last"] == "answer")
         actions = [a for a in decision_drift.verified_actions(report) if a["issued"] is not None]
         rows = incident_drift._bind(history, archive, actions)
-        sample, totals = _logs(case, history, archive, docs, events, actions, followups)
+        sample, totals = _logs(case, history, archive, docs, events, actions, followups, pairs)
         logs.extend(sample)
         log_counts.update(totals)
         requests = list(holmes_io.completed_tools(history)[0].values())
@@ -286,6 +316,7 @@ def collect():
         "all_log_calls": log_counts,
         "log_comparison": _comparison(logs),
         "without_service_doc": followups,
+        "contradictory_filters": pairs,
     }
 
 

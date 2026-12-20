@@ -114,8 +114,17 @@ def test_same_condition_always_eliminates_every_line(matched):
     row = stages.parse_page(*page(5, matched, matched, filter="null"))
     assert row["stage"] == ("include" if not matched else "exclude")
     assert row["identical"] and "相同" in stages.advice(row)
+    assert '字符串 "null"' in stages.advice(row) and "本想留空" in stages.advice(row)
     assert row["bounds"]["without_window"] == [0, 0]
     assert not stages.parse_page(*page(5, 3, 2, filter="null"))
+
+
+@pytest.mark.parametrize(("include", "exclude"), [(TERM, TERM), ("null", None), (None, "null"), (None, None)])
+def test_only_two_literal_nulls_get_the_placeholder_check(include, exclude):
+    row = stages.parse_page(*page(0, 0, 0, filter=include, exclude_filter=exclude))
+    assert row
+    text = stages.advice(row)
+    assert "本想留空" not in text and TERM not in text
 
 
 def test_zero_source_and_ordinary_filters():

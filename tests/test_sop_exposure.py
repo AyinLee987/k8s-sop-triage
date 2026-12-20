@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -134,21 +135,50 @@ def test_followup_must_come_after_reply_and_may_be_shared(monkeypatch):
     rows.extend([_row(1, 5, 3, first=False), _row(1, 6, 4, first=False)])
 
     def peer(action, source, first, _addresses):
-        assert first == 5 and source in (1, 2)
+        assert first == 5 and source.args["filter"] in ("null", "text")
         return {
             "phase": "later",
             "state": "nonempty",
             "relation": "other",
             "test": "include_only",
-            "hits": int(source == 1),
+            "hits": int(source.args["filter"] == "null"),
             "shown": 2,
         }
 
     monkeypatch.setattr(audit.drift_followup, "_peer", peer)
     flagged = {i: {"kind": "empty_by_construction"} for i in (1, 2)}
-    stats = audit._followups(rows, flagged, {row.issued: row.issued for row in rows})
+    reads = {5: 5, 6: 6}
+    for i, term in enumerate(("null", "text"), 1):
+        reads[i] = SimpleNamespace(args={"filter": term, "exclude_filter": term})
+    stats = audit._followups(rows, flagged, reads)
+    assert stats["both_literal_null"] == stats["both_literal_null_checked"] == 1
+    assert stats["both_literal_null_pages"] == 2
+    assert stats["both_literal_null_first_hit"] == 1
     assert stats["later_nonempty_same_pod"] == 2
     assert stats["later_histories"] == stats["later_distinct_pages"] == 1
     assert stats["include_only"] == 2
     assert stats["include_only_any"] == 1
     assert stats["include_only_all"] == stats["narrow"] == 0
+
+
+@pytest.mark.parametrize(
+    ("total", "hits", "state"), [(5, 3, "all_removed"), (5, 0, "no_match"), (0, 0, "empty_source")]
+)
+def test_null_pair_must_be_present_in_all_channels(total, hits, state):
+    from test_log_stages import page
+
+    params, body = page(total, hits, hits, filter="null")
+    meta = {"tool_name": "fetch_pod_logs", "tool_call_id": "x"}
+    args = json.dumps(params)
+    req = {"id": "x", "function": {"name": meta["tool_name"], "arguments": args}}
+    text = tool_evidence._ECHO + args + tool_evidence._END + tool_evidence._META + json.dumps(meta) + body
+    reply = {"name": meta["tool_name"], "tool_call_id": "x", "content": text}
+    saved = {**meta, "result": {"params": params}}
+    assert audit._null_pair(req, reply, saved) == state
+    with pytest.raises(ValueError):
+        audit._null_pair(req, {**reply, "content": text.replace('"null"', "null", 1)}, saved)
+    saved["result"]["params"] = {**params, "filter": None}
+    with pytest.raises(ValueError):
+        audit._null_pair(req, reply, saved)
+    req["function"]["arguments"] = json.dumps(saved["result"]["params"])
+    assert audit._null_pair(req, reply, saved) is None
