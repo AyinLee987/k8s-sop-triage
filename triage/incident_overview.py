@@ -6,6 +6,10 @@ import re
 
 from triage import (
     cfs_citations,
+    currency_timing,
+    decision_previews,
+    dispatch_review,
+    grading_feedback,
     holmes_io,
     incident_payment,
     reported_series,
@@ -149,6 +153,61 @@ def _coverage(view, numbers):
     return lines
 
 
+def _currency(raw, trace, note, numbers):
+    """Show only the intersection of the verified archive and the visible pending history."""
+    if not note or not numbers:
+        return []
+    try:
+        if (
+            grading_feedback.FIELDS.intersection(raw)
+            or not holmes_io.replay_counts_match(raw, trace["turns"])
+            or not holmes_io._same_json(note, currency_timing.inspect(raw, trace))
+        ):
+            return []
+        messages = holmes_io.history(raw)
+        if not messages or messages[-1].get("content") != raw.get("result", raw.get("analysis")):
+            return []
+        review = decision_previews.inspect(messages, scope="answer", evidence=True)
+        if not review or not (pair := review.get("currency_pair_check")):
+            return []
+        fields = [f"{note['claim']}.evidence.{note[k]}" for k in ("home_evidence", "overlap_evidence")]
+        if (
+            pair["fields"] != fields
+            or pair["turn"] != note["report_turn"]
+            or pair["context_from"] != note["context_from"]
+            or pair["list_line"] != note["home_list_line"]
+            or pair["converted_line"] != note["home_gap_lines"][-1]
+            or pair["pair"]["distance_ns"] / 1e6 != note["order_to_home_ms"]
+        ):
+            return []
+        for key in ("order", "home"):
+            ends = note[key + "_lines"]
+            if pair["pair"][key] != [ends[0], ends[-1]]:
+                return []
+        for key, ref in pair["sources"].items():
+            source = note[key]
+            if (
+                numbers.get(source["call"]) != (ref["issued"], ref["returned"])
+                or ref["visible_from"] != source["visible_from"]
+                or ref["omitted"] != source["omitted"]
+            ):
+                return []
+        fe = note["frontend"]["call"]
+        return [
+            "## 所举的首页和下单没有同时发生",
+            "",
+            (
+                f"第 {pair['turn']} 轮的 `{fields[0]}` 和 `{fields[1]}` 可用第 {pair['context_from']} 轮已收齐的三页核对。"
+                f"按同一前端时钟，{_receipt(fe, numbers)} 第 {note['order_lines'][-1]} 行下单结束，"
+                f"{note['order_to_home_ms']:.3f} 毫秒后，第 {note['home_lines'][0]} 行首页才开始。"
+                "仍可能有未展示的并发首页。跨服务记录无法确定等待位置。[查看三页证据](currency.md)"
+            ),
+            "",
+        ]
+    except dispatch_review._INVALID:
+        return []
+
+
 def markdown(
     raw, trace, draft, notes, *, ticket, matrix=None, conflict=False, tool_note="", saved_sample=False
 ):
@@ -187,6 +246,8 @@ def markdown(
     if tool_note:
         lines += [tool_note.rstrip(), ""]
     numbers = _log_ordinals(raw) if notes["coverage"] or notes.get("assertions") else {}
+    if currency := notes.get("currency"):
+        lines += _currency(raw, trace, currency, numbers or _log_ordinals(raw))
     if draft:
         lines += [wording.markdown(draft).rstrip(), ""]
         calls = {i for edit in draft["edits"] for i in edit.get("calls", [])}

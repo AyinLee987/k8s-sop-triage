@@ -190,3 +190,40 @@ def test_display_limit_is_in_visibility_order_and_repeated_pages_are_marked(tmp_
     assert "参数、可见行和计数与 #4 相同" in text
     assert "其余 1 次调用" in text and "省略 321 行" not in text
     assert "省略 321 行" in (batch / "local/coverage.md").read_text(encoding="utf8")
+
+
+@pytest.mark.parametrize("reverse,call", [(False, 1), (True, 3)])
+def test_currency_pair_links_only_the_verified_home_and_order(tmp_path, reverse, call):
+    from test_currency_draft import bound
+    from test_currency_timing import HOME_ID
+
+    raw = bound(reverse=reverse)
+    orig = deepcopy(raw)
+    _, out, _ = prepare_one(tmp_path, raw)
+    page = _page(out)
+    assert "第 2 轮" in page and "root_causes.0.evidence.1" in page
+    assert f"发出 #1，回包 #3，归档调用 #{call}" in page
+    assert "782.000 毫秒" in page and "未展示的并发首页" in page
+    assert "[查看三页证据](currency.md)" in page
+    assert HOME_ID[:8] not in page and "private" not in page and "03:04:" not in page
+    assert raw == orig
+
+
+def test_currency_pair_requires_agreement_on_all_receipts():
+    from test_currency_draft import bound
+
+    from triage import currency_timing
+
+    raw = bound()
+    trace = trajectory.review(raw)
+    note = currency_timing.inspect(raw, trace)
+    ordinals = incident_overview._log_ordinals(raw)
+    currency = incident_overview._currency
+    assert currency(raw, trace, note, ordinals)
+    for k in ("frontend", "checkout", "currency"):
+        swapped = ordinals.copy()
+        swapped[note[k]["call"]] = (1, 1)
+        assert not currency(raw, trace, note, swapped)
+    assert not currency(raw, trace, dict(note, order_to_home_ms=1), ordinals)
+    assert not currency(dict(raw, num_compactions=1), trace, note, ordinals)
+    assert not currency(dict(raw, result="different"), trace, note, ordinals)
