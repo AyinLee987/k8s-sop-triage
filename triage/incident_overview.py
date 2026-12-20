@@ -6,6 +6,8 @@ import re
 
 from triage import incident_payment, reported_series, reviewer, wording
 
+TOOL_SUMMARY = "**有工具请求需要核对。** 下方的工具提示单独列出，不计入轨迹规则提示数。"
+
 
 def _when(trace, calls):
     parts = []
@@ -75,6 +77,8 @@ def markdown(
     lines = ["# 本次排障复核", ""]
     if trace["state"] == "record_only":
         return "\n".join([*lines, "本次只记录告警，没有运行诊断。", "", details, ""])
+    if tool_note:
+        lines.extend([TOOL_SUMMARY, ""])
     count = 0
     if draft:
         # Re-derive the candidate while private measurements are still available.

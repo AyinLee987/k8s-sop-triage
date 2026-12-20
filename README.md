@@ -4,6 +4,16 @@
 
 [先看一页结论](docs/DRIFT_FINDINGS.md)。24 份学习记录中，18 份能定位到最早有证据的问题。其中 16 份在草稿中就能定位，2 份需要等待回包。全程核实 41 个动作，含 40 次工具请求和 1 个终稿判断。[按调查和动作分别复算](docs/DECISION_DRIFT.md#第-879-阶段--最早一步与全程统计如何复算)。这些局部问题是否导致最终误诊，仍需单独验证。
 
+**从一份告警看哪一步走偏。** 下面用[合成的前端发布调查](examples/incident.json)生成值班人看到的本地复核页。第 1 轮第 3 列把发布序号的注解键拆开了。第 2 轮只查到对象名称，第 3 轮才查到两个非空发布序号。只需 Python 标准库，不连接模型或集群。
+
+~~~powershell
+$out = Join-Path $env:TEMP ("incident-review-" + [guid]::NewGuid())
+python -B -I -S scripts/trajectory_review.py examples/incident.json --out $out
+Get-Content -Encoding utf8 (Join-Path $out 'local/overview.md')
+~~~
+
+实际启用 `--offline-review` 的告警接收器会在诊断结束后生成[单份复核首页](docs/TRAJECTORY_DRAFT.md#最早哪一轮能核对工具问题)。旧结果目录不覆盖。固定的 24 份学习记录中，能在首页工具段定位的调查从 11 份增至 18 份，另有 5 份能往前追 1 至 13 轮。后续查到了字段，也无法据此确认 Agent 主动纠错。
+
 **先看最早一步。** 在项目根目录运行下面的 PowerShell 命令。只用 Python 标准库，读取[合成对话](examples/drift-first.json)。第一轮草稿能核实 #2 的标签列写错。等这批回包到齐，就能确认同时发出的 #1 也读错了地址。想只看第一轮发出前的草稿，在命令末尾加 `--through-turn 1`。
 
 ~~~powershell

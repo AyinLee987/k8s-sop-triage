@@ -138,6 +138,14 @@ def _compare_pages(source, directory, extra, reverse, *, followup=False):
             added = (extra + "\n").encode()
             require(right.count(added) == 1)
             right = right.replace(added, b"", 1)
+            # A page gaining its first tool section gains one explicit header
+            # above the independent base-rule count. Do not normalize other text.
+            from triage.incident_overview import TOOL_SUMMARY
+
+            heading = (TOOL_SUMMARY + "\n\n").encode()
+            if not followup and heading not in left:
+                require(right.count(heading) == 1)
+                right = right.replace(heading, b"", 1)
         require(left == right)
     return elapsed, len(paths)
 

@@ -1,5 +1,10 @@
 """Drive follow-up text through the single-record publisher, separate from the original decision."""
 
+import json
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 from test_decision_log_time import _END, _time
 from test_drift_metadata_rows import _ROW, _origin, _page
@@ -13,6 +18,7 @@ from test_trajectory_draft import prepare_one, save
 from scripts import incident_drift as subject
 from scripts import incident_drift_audit as audit
 from scripts import review_queue
+from triage.incident_overview import TOOL_SUMMARY
 
 _TITLE = "### 后查取到了什么"
 
@@ -74,3 +80,39 @@ def test_pair_with_previous_release_includes_the_same_primary_pointer(tmp_path, 
     assert count > 4
     for side in ("before", "after"):
         assert "先核对第 1 轮" in overview(tmp_path / side)
+
+
+def test_runnable_incident_keeps_the_tool_warning_separate_from_the_score(tmp_path):
+    sample = Path(__file__).resolve().parents[1] / "examples" / "incident.json"
+    target = tmp_path / "review"
+    before = sample.read_bytes()
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-I",
+            "-S",
+            str(sample.parents[1] / "scripts/trajectory_review.py"),
+            str(sample),
+            "--out",
+            str(target),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        check=True,
+    )
+    assert sample.read_bytes() == before
+    report = overview(target)
+    assert report.index(TOOL_SUMMARY) < report.index("轨迹规则提示 0 项")
+    assert report.index("第 1 轮发出 #1") < report.index("没有选取 ReplicaSet 发布序号")
+    assert report.index("归档 #3") < report.index("第 2 轮发出 #2") < report.index("第 3 轮发出 #3")
+    assert "发布序号在 2 行中有 2 行非空" in report
+    summary = json.loads(result.stdout)
+    assert summary["findings"] == {} and summary["states"] == {"no_flags": 1}
+    (packet,) = (target / "packets").glob("*.json")
+    assert TOOL_SUMMARY not in packet.read_text(encoding="utf8")
+
+
+def test_no_tool_pointer_does_not_advertise_a_missing_section(tmp_path):
+    _, batch, _ = prepare_one(tmp_path, _history([_page([_ROW])]))
+    assert TOOL_SUMMARY not in overview(batch)
