@@ -310,3 +310,17 @@ python -B -m pytest tests/test_checkout_components.py
 [匹配](../experiments/business/checkout_join.py)保留两单四次调用的全部合法分配，每条只能用一次。先按各自的时间约束区分商品和运费，再检查所有可能是否给出相同结果。**错开 40 毫秒**时只用完整窗口就能区分。另两种情况下，哪怕看到所有换汇，仍可交换两笔的归属。第一笔的记录能进一步确定第二笔，依赖的是完整采集、正好只有这两单和已核实的调用路径。只有四条可见记录不能证明这些前提。
 
 `python -B -m experiments.business.checkout_join --source C:/path/to/microservices-demo` 可在前述 Go 环境复验。重复运行结果一致。[对照测试](../tests/test_checkout_join.py)检查记录乱序、缺失、复用与不完整采集。此处测量可确定的范围，尚未检验 Agent 会怎样选择查询。
+
+## 哪一次查询后，两次预算就不够了
+
+沿用上面的 12 批。只读 A 或 B 能看到该单的本地计时，W 是全时段的换汇查询。合成两种观测条件，回包里的四个区间完全相同。完整模式可以核实只有两笔且四次全部在内。抽样模式不承诺只含这两笔或已经收全。[采样](https://opentelemetry.io/docs/concepts/sampling/)和[搜索截断](https://grafana.com/docs/tempo/latest/traceql/construct-traceql-queries/)都会影响能看到的记录。这里没有实际运行生产追踪存储。
+
+[反例](../experiments/business/checkout_desk.py)保留已见订单的本地计时，将另一单换成相邻实验里真实测过的相反等待。额外背景单产生与被替换单相同的区间，抽样仅展示已见单和背景单。四行时间以及已读的本地计时全相同，未读单的正确结论却相反。该三单反例由已测单笔重组，未声称实际运行三单并发。
+
+从零到三次查询，允许重复，两种来源各验 480 条路径。借鉴 [Cloud-OpsBench 的多种可接受证据组合](https://arxiv.org/pdf/2603.00468#page=12)，分别算在每次查询后用剩余额度还有没有可能查清两笔。
+
+- 两次内分别查 A 和 B，两种来源 12/12 批都能查清。先查完整 W 再读任一单也是 12/12，其中错时的 4 批只用 W 已经足够。
+- 若 W 是抽样，先查 W 再查任一单，12/12 批早在第一次便已失去两次内查清两单的机会。反过来先查一单再查抽样 W，12/12 批到第二次才失去机会。若范围到回包时才知道，能定位事后的成本，无法据此断言当时明知会失败。
+- 完整 W 查两次，8/12 批到第二次才失去机会。第一张页暂时不能确定时，留着一次查询去读一笔就够。主动早停另记。
+
+执行 `python -B -m experiments.business.checkout_desk --source C:/path/to/microservices-demo` 复算。上述都是可选择的路径，尚不表示真实操作者会怎样查询。
