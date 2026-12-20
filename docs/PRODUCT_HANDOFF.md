@@ -53,3 +53,18 @@
 [单次复查函数](../triage/product_inspect.py)沿用原探针的地址限制、模拟会话、HTTP 长度与模板校验。只发一次 GET，响应连接关闭后才取日志。未识别页面、非 200 和连接失败时不读日志。原始页面、会话和日志只在本次进程内用于核对，不加入常驻监测接口。[Prometheus 指标建议](https://prometheus.io/docs/practices/naming/)提醒避免使用会产生大量时间序列的标签。
 
 [带来源前缀的日志](https://github.com/kubernetes/kubectl/blob/v0.36.1/pkg/cmd/logs/logs.go#L435-L450)必须逐行带有 `[pod/<名称>/server]`，并以换行结束。逐行核对应用来源、Pod 别名与 JSON 唯一键，保留原行号。没有匹配、同一请求分属两个 Pod、日志失败或损坏都保留页面读数，接口为空。看到警告而缺原错误字段时仅保留行号。仅返回固定分类、直接协查方法、错误码、行号及探针原有摘要。
+
+## 在独立沙盒做一次新请求联查
+
+仅当本地端口已经指向同一套沙盒前端，并已有可信的[只读诊断配置](../scripts/make_diag_kubeconfig.py)时使用。调用者应先核对两者确实在同一套环境。使用 [Kubernetes 推荐的可信配置](https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/)和可信绝对路径，命令不生成凭据、不申请权限、不读取默认上下文。不要用管理员配置代替。需要已有的 [boutique 读取权限](../k8s/rbac-diag-boutique.yaml)。
+
+~~~powershell
+python -IB scripts/product_inspect.py --sandbox --base-url http://127.0.0.1:8080 --expected-cards 4 --diag-kubeconfig .local/diag.kubeconfig --kubectl (Get-Command kubectl -CommandType Application | Select-Object -First 1).Source
+~~~
+
+- 这是**一次新的复现请求**，不能由此回填上一轮指标的原因。进程退出码和 `probe` 沿用[页面探针](PRODUCT_PROBE.md)。是否能分派协查另外看 `stage` 和 `method`。只有 `list_rpc` 和 `detail_rpc` 给出方法。该方法表示客户端看到错误的位置。行号指本次临时输出，不保证下次拉取顺序相同。
+- 固定使用 diag 上下文、lab 集群、diag-agent 用户及 boutique 命名空间，选择 app=frontend 的 server 容器。页面核验后等待 350 毫秒，仅查询一次最近 60 秒的当前日志。[kubectl 选择器默认只取最后十行](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/)，故明确使用 `--tail=-1`，保留 Pod 前缀。即便如此，[轮转前的日志也可能无法读取](https://kubernetes.io/docs/concepts/cluster-administration/logging/)。
+- `snapshot` 为 `not_read` 表示页面不可核对，`read_failed` 表示命令失败、超时、超量或产生标准错误，`invalid` 表示格式无效，`read` 表示读到了合规批次。总输出上限 2 MiB，单个 API 请求超时 5 秒，kubectl 启动后总预算 10 秒。任何标准错误含警告都保守拒绝。日志延迟、高流量、权限不足或其他版本都可能无法定位。不得把未知看成接口正常。
+- [默认配置](../boutique/kubernetes-manifests-v0.10.3.yaml)下，[首页处理函数](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/handlers.go#L92-L98)会直接输出一条平台提示。核验前缀后只对这条精确文本保留空行，其他非 JSON 仍拒绝。
+
+**无集群验证**可执行 `python -IB tests/product_inspect_loopback.py --kubectl (Get-Command kubectl -CommandType Application | Select-Object -First 1).Source`。临时无凭据配置只连本机，两个 Pod 的业务容器都在第二位。加入首页文本和后续 12 行，列表与详情仍定位到原第 4 行。错误字段缺失时不派单。跨 Pod 拼接与第二个 Pod 403 均拒绝归因，后者发生时第一个 Pod 的完整记录已经写入 stdout。

@@ -33,6 +33,11 @@ def normalize(snapshot: bytes) -> bytes:
         match = _PREFIX.fullmatch(line.removesuffix(b"\r"))
         if not match:
             raise ValueError("unbound log line")
+        # v0.10.3 homeHandler writes this exact message to stdout independently
+        # of logrus when ENV_PLATFORM is unset. Reserve the original line number.
+        if match[2] == b"env platform is either empty or invalid":
+            out.append(10)
+            continue
         pod = match[1].decode("ascii")
         row = parse_object(match[2].decode("utf8"))
         if not frontend_source(row, namespace="boutique") or any(

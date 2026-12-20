@@ -135,3 +135,12 @@ def test_bound_snapshot_and_normalize_prefix_without_losing_citation():
         with pytest.raises(ValueError):
             normalize(bad)
     assert normalize(b"[pod/a/server] {}\r\n") == b'{"pod":"a"}\n'
+
+
+def test_only_exact_homepage_notice_after_verified_prefix_is_skipped():
+    msg = b"env platform is either empty or invalid"
+    prefix = b"[pod/frontend-a/server] "
+    assert normalize(prefix + msg + b"\n" + prefix + b"{}\n") == b'\n{"pod":"frontend-a"}\n'
+    for line in (msg, prefix + msg + b" ", prefix + msg + b"{}", b"[pod/a/proxy] " + msg):
+        with pytest.raises(ValueError):
+            normalize(line + b"\n")
