@@ -40,6 +40,7 @@ def _environment(
     synthetic_input=stages._input,
     payment_entries=False,
     excluded_events=False,
+    cart_completions=False,
     current_evidence=False,
     previous_failure=None,
     previous_input=None,
@@ -69,6 +70,7 @@ def _environment(
             omitted_levels=omitted_levels,
             payment_entries=payment_entries,
             excluded_events=excluded_events,
+            cart_completions=cart_completions,
             current_evidence=current_evidence,
             window_bounds=window_bounds,
         )

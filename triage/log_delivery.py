@@ -106,6 +106,7 @@ def observe(
     omitted_levels=False,
     payment_entries=False,
     excluded_events=False,
+    cart_completions=False,
     current_evidence=False,
     window_bounds=False,
 ):
@@ -124,6 +125,7 @@ def observe(
             omitted_levels=omitted_levels,
             payment_entries=payment_entries,
             excluded_events=excluded_events,
+            cart_completions=cart_completions,
             current_evidence=current_evidence,
             window_bounds=window_bounds if active.window else False,
             source_status=window_bounds is True and active.sources,

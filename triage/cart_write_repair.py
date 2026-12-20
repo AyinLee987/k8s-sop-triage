@@ -10,7 +10,10 @@ from triage import (
     holmes_io,
     log_control,
     log_filter_counts,
+    log_pages,
+    log_preview,
     log_severity,
+    log_source_capture,
     log_stages,
     log_window_delta,
 )
@@ -25,14 +28,16 @@ def _require(ok):
         raise ValueError("unverified cart completion selection")
 
 
-def _recognized(text):
+def _recognized(text, source=None):
     """Count occurrences, not distinct requests. Never trust a match within nested text."""
-    if not text.lstrip().startswith("{") or log_severity._too_deep(text):
+    if not text.lstrip().startswith("{"):
         return False
-    try:
-        row = holmes_io.parse_object(text)
-    except (ValueError, RecursionError, ArithmeticError):
-        return False
+    _require(not log_severity._too_deep(text))
+    row = holmes_io.parse_object(text)
+    if source is not None:
+        _require(frontend_events.app_source(row))
+        _require(row.get("namespace", "boutique") == "boutique")
+        _require(all(row.get(k, source) == source for k in ("hostname", "pod", "pod_name")))
     status, elapsed = row.get("http.resp.status"), row.get("http.resp.took_ms")
     return (
         frontend_events.app_source(row)
@@ -46,7 +51,7 @@ def _recognized(text):
     )
 
 
-def _table(logs, params, window, result):
+def _table(logs, params, window, result, *, synthetic_pod=False):
     shown, available, removed, excluded = log_filter_counts._inputs(logs, params, window, result)
     desired = log_window_delta.requested(params)
     _require(desired and window in (desired, tuple(t // 1000 * 1000 for t in desired)))
@@ -86,7 +91,9 @@ def _table(logs, params, window, result):
         rejected = bool(exclude and exclude.search(text))
         miss += int(not current)
         drop += int(current and rejected)
-        if desired[0] <= t <= desired[1] and _recognized(text):
+        # Hidden and out-of-window rows must also agree with the reader's target.
+        recognized = _recognized(text, None if synthetic_pod else params["pod_name"])
+        if desired[0] <= t <= desired[1] and recognized:
             targets.add(i)
         if not outer[0] <= t <= outer[1]:
             continue
@@ -142,3 +149,52 @@ def _summary(targets, selections):
 def analyze(logs, params, window, result):
     """Caller supplies the known original input and validated source. Return aggregates only."""
     return _summary(*_table(logs, params, window, result))
+
+
+def measure(logs, params, window, result, reads):
+    """Only the parser's full kubectl prefix can bind a row to this specific pod."""
+    data = log_source_capture.measure(logs, params, window, result, reads, with_window=False)
+    expected = params["pod_name"] + "/server"
+    _require(all(row.container == expected for row in logs))
+    data["outcome"] = analyze(logs, params, window, result)
+    return data
+
+
+def finish(data, params, text):
+    """Validate the unaltered response. Do not propagate digests, timestamps or individual rows."""
+    log_source_capture.finish(data, params, text)
+    _require(log_control._source_labels(text, params["namespace"], params["pod_name"]))
+    _, footer = log_preview.split_output(text)
+    _require(footer and log_pages._time_bounds(params, footer, require_closed=True))
+    return {"check": "cart_completions", **data["outcome"]}
+
+
+_NAMES = {
+    "fields": "将包含条件换为加购字段模板",
+    "clear": "清空排除条件",
+    "outward": "向外取整到秒",
+    "limit120": "上限提高到 120",
+}
+
+
+def describe(info):
+    """Local review only. Never claim a future query will see the same rows."""
+    parts = ["仅核对本次已读行，按原请求窗内的容器时刻识别加购完成行，含失败。"]
+    for name, label in (("current", "当前容器"), ("previous", "前一容器")):
+        if info[name] == "failed":
+            parts.append(label + "读取失败，缺失内容未知。")
+    if info["state"] == "unobserved":
+        parts.append("本批未识别到目标行，无法据此排除加购。")
+    else:
+        parts.append(f"原查询展示 {info['visible']}/{info['recognized']} 行。")
+        if info["state"] == "insufficient":
+            parts.append("限定改法均不能显示全部目标。")
+        if info["plans"]:
+            parts.append("同批重筛可选以下任一组。")
+            for i, plan in enumerate(info["plans"], 1):
+                names = "、".join(_NAMES[k] for k in plan["changes"])
+                parts.append(
+                    f"（{i}）{names}，共显示 {plan['shown']} 行，其他行移出 {plan['other_lost']}、新增 {plan['other_added']}。"
+                )
+    parts.append("行数不代表请求次数或留存完整性。重新查询仍需核对原时段和实际回包。")
+    return "".join(parts)

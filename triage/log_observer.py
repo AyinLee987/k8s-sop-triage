@@ -96,11 +96,12 @@ def _bind(
     cart_pairs=False,
     payment_entries=False,
     excluded_events=False,
+    cart_completions=False,
     current_evidence=False,
     window_bounds=False,
     source_status=False,
 ):
-    modes = (omitted_levels, cart_pairs, payment_entries, excluded_events, window_bounds)
+    modes = (omitted_levels, cart_pairs, payment_entries, excluded_events, cart_completions, window_bounds)
     _require(type(source_status) is bool and not (source_status and any(modes[:-1])))
     _require(all(type(mode) is bool for mode in modes) and sum(modes) <= 1)
     _require(type(current_evidence) is bool and (not current_evidence or omitted_levels or payment_entries))
@@ -117,6 +118,10 @@ def _bind(
         from triage import log_exclusion_capture
 
         capture = log_exclusion_capture
+    if cart_completions:
+        from triage import cart_write_repair
+
+        capture = cart_write_repair
     if window_bounds:
         from triage import log_window_capture
 
@@ -208,11 +213,11 @@ def _bind(
         }
         if capture:
             _require(
-                (excluded_events or window_bounds or source_status or status == "success")
+                (excluded_events or cart_completions or window_bounds or source_status or status == "success")
                 and not page["multiple_containers"]
             )
             note = capture.finish(data, expected, response.data)
-            if source_status:
+            if source_status or cart_completions:
                 return {"current": current[0], "previous": previous[0], **note}
             if current_evidence and previous[0] == "failed":
                 # Never export full-coverage totals or an apparent zero for the missing source.
@@ -241,6 +246,7 @@ def profile(
     cart_pairs=False,
     payment_entries=False,
     excluded_events=False,
+    cart_completions=False,
     current_evidence=False,
     window_bounds=False,
     source_status=False,
@@ -255,6 +261,7 @@ def profile(
             cart_pairs=cart_pairs,
             payment_entries=payment_entries,
             excluded_events=excluded_events,
+            cart_completions=cart_completions,
             current_evidence=current_evidence,
             window_bounds=window_bounds,
             source_status=source_status,
@@ -272,6 +279,10 @@ def profile(
 def describe(info):
     if not info:
         return ""
+    if info.get("check") == "cart_completions":
+        from triage import cart_write_repair
+
+        return cart_write_repair.describe(info)
     if info.get("check") == "sources":
         from triage import log_source_capture
 

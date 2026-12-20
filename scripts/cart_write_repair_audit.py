@@ -37,7 +37,9 @@ def verify(api, timed, start, end, include, exclude, limit):
     ids = {id(row): i for i, row in enumerate(rows)}
     args, initial = _actual(api, rows, start, end, include, exclude, limit, 0)
     window = (BASE + start // 1000 * 1000, BASE + end // 1000 * 1000)
-    targets, table = repair._table(rows, args, window, initial)
+    # Archived rows already passed their source checks. These generated ticks
+    # have a dummy Pod name, unrelated to the source in the archived body.
+    targets, table = repair._table(rows, args, window, initial, synthetic_pod=True)
     require(targets == {i for i, (t, line) in enumerate(timed) if start <= t <= end and audit._target(line)})
     for mask in range(16):
         allowed = not (
