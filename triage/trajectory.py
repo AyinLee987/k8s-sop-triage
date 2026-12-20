@@ -260,13 +260,24 @@ def _busy_sidecar(params, lines, footer):
     return seen
 
 
-def _features(event, params, content, pod_ids):
+def _metric_times(body):
+    """Historical nominal window and current scrape wait. Neither supplies sample timestamps."""
+    if "采集等待" in body or "限流周期采样端点" in body:
+        if body.count("采集等待") != 1 or "窗口 = 最近约" in body:
+            return None, None
+        wait = re.search(r"(?m)^采集等待合计约 ([0-9]{1,5}) 秒。各指标独立刷新，", body)
+        return None, _integer(wait[1], 1, 86400) if wait else None
+    spans = re.findall(r"(?m)^(?:说明：)?窗口 = 最近约 ([0-9]{1,5}) 秒[；。]", body)
+    return (_integer(spans[0], 1, 86400) if len(spans) == 1 else None), None
+
+
+def _features(event, params, content, pod_ids, metric_waits=None):
     if event["tool"] == "boutique_pod_metrics":
         event["requested_window_s"] = _integer(params.get("window_seconds"), 1, 86400)
         if event["status"] == "success":
-            # The command clamps the supplied value and can wait for two extra scrapes.
-            spans = re.findall(r"(?m)^(?:说明：)?窗口 = 最近约 (\d{1,5}) 秒[；。]", _log_body(content))
-            event["window_s"] = _integer(spans[0], 1, 86400) if len(spans) == 1 else None
+            event["window_s"], wait = _metric_times(_log_body(content))
+            if wait is not None and metric_waits is not None:
+                metric_waits[event["call"]] = wait
             event["pod_cpu"] = _metrics(content, pod_ids)
     if event["tool"] == "fetch_pod_logs":
         body = _log_body(content)
@@ -304,15 +315,17 @@ def normalize(record, pod_ids=None):
     return _normalize(record, pod_ids, {}, {})
 
 
-def observation_events(record, *, log_args=None, conflicts=None):
+def observation_events(record, *, log_args=None, conflicts=None, metric_waits=None):
     """Keep linked observations even with a malformed diagnosis, never with a failed run."""
     if not isinstance(record, dict) or record.get("record_only") or _final_report(record)[1] in _RUN_FAILURES:
         return None
-    _, events, linked = _normalize(record, None, log_args if log_args is not None else {}, {}, conflicts=conflicts)
+    _, events, linked = _normalize(
+        record, None, log_args if log_args is not None else {}, {}, conflicts=conflicts, metric_waits=metric_waits
+    )
     return events if linked else None
 
 
-def _normalize(record, pod_ids, log_args, coverage, *, conflicts=None, blocked=None):
+def _normalize(record, pod_ids, log_args, coverage, *, conflicts=None, blocked=None, metric_waits=None):
     """Keep query parameters local to the caller, never in the exported event list."""
     if blocked is None:
         blocked = set()
@@ -379,7 +392,7 @@ def _normalize(record, pod_ids, log_args, coverage, *, conflicts=None, blocked=N
             continue
         event.update(turn=sent, visible_from=returned + 1)
         params = _arguments(request)
-        _features(event, params or {}, msg["content"], pod_ids)
+        _features(event, params or {}, msg["content"], pod_ids, metric_waits)
         if (tool == "fetch_pod_logs" or (conflicts is not None and tool == "boutique_pod_metrics")) and (
             event["status"] in ("success", "no_data")
         ):

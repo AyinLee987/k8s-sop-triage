@@ -76,9 +76,9 @@ def _numbers(event, params, body, services):
             return
         if "window_seconds" in params and "requested_window_s" not in event:
             return
-        spans = re.findall(r"(?m)^(?:说明：)?窗口 = 最近约 ([0-9]{1,5}) 秒[；。]", body)
-        if len(spans) == 1 and 0 < int(spans[0]) <= 86400 and trajectory._metrics(body, {}):
-            event["window_s"] = int(spans[0])
+        window, _ = trajectory._metric_times(body)
+        if window and trajectory._metrics(body, {}):
+            event["window_s"] = window
     elif tool in query_review.TOOLS:
         kind = query_review.TOOLS[tool]
         data = query_review._object(body)

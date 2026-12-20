@@ -26,6 +26,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from datetime import UTC, datetime, timedelta
 
 WANTED = (
     "container_cpu_usage_seconds_total",
@@ -203,16 +204,19 @@ def _cpu_members(row, metric, pod):
         return False
     if metric == USAGE and groups.keys() != set(declared):
         return False
-    if metric == PERIODS and limited is not None and (
-        not isinstance(limited, list)
-        or not all(isinstance(name, str) and name in groups for name in limited)
-        or len(set(limited)) != len(limited)
+    if (
+        metric == PERIODS
+        and limited is not None
+        and (
+            not isinstance(limited, list)
+            or not all(isinstance(name, str) and name in groups for name in limited)
+            or len(set(limited)) != len(limited)
+        )
     ):
         return False
     companion = PERIODS if metric == USAGE else USAGE
     return not any(
-        key and key[0] in groups and key[1] and groups[key[0]] != key[1]
-        for key in _series(row, companion)
+        key and key[0] in groups and key[1] and groups[key[0]] != key[1] for key in _series(row, companion)
     )
 
 
@@ -248,7 +252,28 @@ def _working_set(a, b, expected):
     return b[MEMORY][0]
 
 
-def table(pods: list[dict], first: dict, second: dict, window: float) -> str:
+def _cfs_interval(a, b, totals):
+    """Only call after both counters and member deltas have passed the table checks."""
+    active = [key for key, (delta, _) in totals.items() if delta > 0]
+    if not active or None in totals:
+        return None
+    groups = {key[1] for key in totals}
+    if len(groups) != len(totals) or not all(group.strip() for group in groups):
+        return None
+    # The maximum timestamp of the Pod aggregate may belong to a different series.
+    left, right = _series(a, PERIODS), _series(b, PERIODS)
+    pairs = {(left[k][1], right[k][1]) for k in active}
+    if len(pairs) != 1:
+        return "各计数序列的采样端点不一致"
+    epoch = datetime(1970, 1, 1, tzinfo=UTC)
+    try:
+        times = [epoch + timedelta(milliseconds=stamp) for stamp in pairs.pop()]
+    except OverflowError:
+        return None
+    return " 至 ".join(t.isoformat(timespec="milliseconds").replace("+00:00", "Z") for t in times)
+
+
+def table(pods: list[dict], first: dict, second: dict, window: float, *, legacy_window=False) -> str:
     """One row per pod. A window value is '-' when the kubelet did not refresh that counter between the two readings."""
 
     def val(sample, pod, name):
@@ -279,7 +304,8 @@ def table(pods: list[dict], first: dict, second: dict, window: float) -> str:
         ),
         "|---|---|---|---|---|---|---|---|---|---|",
     ]
-    for p in sorted(pods, key=lambda p: p["name"]):
+    intervals = {}
+    for index, p in enumerate(sorted(pods, key=lambda p: p["name"]), 1):
         pod = p["name"]
         a, b = first.get(pod, {}), second.get(pod, {})
         usage = _changes(a, b, USAGE)
@@ -296,6 +322,8 @@ def table(pods: list[dict], first: dict, second: dict, window: float) -> str:
                 if totals and hits.keys() == totals.keys() and all(hits[k][0] <= totals[k][0] for k in hits):
                     d_thr = sum(n for n, _ in hits.values())
                     d_per = sum(n for n, _ in totals.values())
+                    if not legacy_window and index <= 32 and (span := _cfs_interval(a, b, totals)):
+                        intervals.setdefault(span, []).append(str(index))
         mem = _working_set(a, b, p.get("containers"))
         rx = delta(pod, "container_network_receive_packets_total")
         tx = delta(pod, "container_network_transmit_packets_total")
@@ -310,14 +338,22 @@ def table(pods: list[dict], first: dict, second: dict, window: float) -> str:
             f"{num(g('container_network_receive_packets_dropped_total'))}/{num(g('container_network_transmit_packets_dropped_total'))} | "
             f"{num(g('container_network_receive_errors_total'))}/{num(g('container_network_transmit_errors_total'))} |"
         )
-    notes = (
-        f"\n窗口 = 最近约 {window:.0f} 秒。“-” 表示缺数、未刷新或两次读数不可比。"
+    # Reproduce archived text only for offline comparisons. The CLI always reports the actual wait.
+    if legacy_window:
+        rows.append(f"窗口 = 最近约 {window:.0f} 秒。")
+    else:
+        rows.append(f"采集等待合计约 {window:.0f} 秒。各指标独立刷新，不能从回包时间倒推采样区间。")
+    rows[-1] += (
+        "“-” 表示缺数、未刷新或两次读数不可比。"
         "被限流周期占比按 CFS 计数器计算，窗口一列括号里是“被限流的周期数/统计到的周期数”。"
         "这两个计数不包含每次暂停的时长，不能换算成单次请求的等待时间或上限。"
         "“启动以来”从容器启动算起，包含刚启动的那段时间。"
         "网络计数取自 Pod 自己的网卡（eth0），只统计到达这块网卡或由它发出的包。数据来源：节点 kubelet 的 cAdvisor。"
     )
-    return "\n".join(rows) + notes
+    if intervals:
+        rows.append("限流周期采样端点（UTC，按数据行从 1 起计，仅列前 32 行中可核对的区间，未列出即未知）")
+        rows.extend(f"第 {'、'.join(indices)} 行  {span}" for span, indices in intervals.items())
+    return "\n".join(rows)
 
 
 def stale(pods: list[dict], first: dict, second: dict) -> list[str]:
@@ -352,7 +388,9 @@ def list_pods(namespace: str) -> list[dict]:
         started = (item.get("status") or {}).get("startTime")
         try:
             age_s = (
-                time.time() - calendar.timegm(time.strptime(started, "%Y-%m-%dT%H:%M:%SZ")) if started else None
+                time.time() - calendar.timegm(time.strptime(started, "%Y-%m-%dT%H:%M:%SZ"))
+                if started
+                else None
             )
         except ValueError:
             age_s = None

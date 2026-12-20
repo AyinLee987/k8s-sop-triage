@@ -32,7 +32,8 @@ def metric(hit=9, *, window=15, requested=15, age=3600, namespace="boutique", po
         }}
 
     pods = [{"name": pod, "age_s": age, "cpu_limit_m": 500, "mem_limit_mi": 256}]
-    body = table(pods, sample(10, 2, 1000), sample(20, hit + 2, 1000 + window * 1000), window)
+    # Exercise the previous tool release used by the archived review protocol.
+    body = table(pods, sample(10, 2, 1000), sample(20, hit + 2, 1000 + window * 1000), window, legacy_window=True)
     args = {} if requested is None else {"window_seconds": requested}
     return "boutique_pod_metrics", args, f"命名空间 {namespace} 各 Pod 的资源指标\n\n{body}"
 

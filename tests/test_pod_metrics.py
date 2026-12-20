@@ -91,7 +91,8 @@ def test_end_to_end_with_a_fake_kubelet_never_prints_the_token(monkeypatch, caps
     assert pm.main() == 0
     out = capsys.readouterr().out
     assert "80%（120/150）" in out and "SECRET" not in out and seen == [("172.18.0.2", "SECRET-TOKEN-VALUE")] * 3
-    assert slept == [15.0, 0.0] and "最近约 15 秒" in out          # 0 (nothing or nonsense from the model) means the default window
+    assert slept == [15.0, 0.0] and "采集等待合计约 15 秒" in out
+    assert "窗口 = 最近约" not in out and "限流周期采样端点" in out
     for given, used in (("5", 10.0), ("30", 30.0), ("9999", 45.0), ("-3", 15.0)):
         slept.clear()
         samples = iter([cadvisor(10.0, 1000, 100, 8.0, 5000, 1_000_000), cadvisor(13.0, 1150, 220, 17.5, 5600, 1_015_000)])

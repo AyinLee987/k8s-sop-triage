@@ -58,21 +58,27 @@ def inspect(raw, trace):
     if hit >= total or percent != round(100 * hit / total):
         return None
     conflicts = {}
-    events = trajectory.observation_events(raw, conflicts=conflicts)
+    waits = {}
+    events = trajectory.observation_events(raw, conflicts=conflicts, metric_waits=waits)
     if not events:
         return None
     candidates = []
     for e in events:
-        if e["tool"] != "boutique_pod_metrics" or e.get("window_s") != window:
+        if e["tool"] != "boutique_pod_metrics":
             continue
         rows = [row for row in e.get("pod_cpu", ()) if row["service"] == service]
-        if len(rows) != 1:
-            continue
-        if (rows[0]["throttled_periods"], rows[0]["periods"]) == (hit, total):
+        matching = [row for row in rows if (row["throttled_periods"], row["periods"]) == (hit, total)]
+        if matching:
+            if len(rows) != 1:
+                return None
             candidates.append(e)
     if len(candidates) != 1:
         return None
     event = candidates[0]
+    # Old prose can be checked against the old label. Current waits are never
+    # durations. Match only a globally unique set of counts, not an interval.
+    if event["call"] not in waits and event.get("window_s") != window:
+        return None
     # Review can annotate intervening log calls with follow-ups. Bind the metric itself.
     if (
         event not in trace.get("events", ())
@@ -96,8 +102,9 @@ def inspect(raw, trace):
 
 def observation(note):
     return (
-        f"{note['service']} 在 {note['window_s']} 秒窗口内有 {note['throttled_periods']}/{note['periods']} "
-        f"个周期受到限流，表格显示 {note['percent']}%。"
+        f"{note['service']} 的限流周期数和总周期数与正文相同，"
+        f"为 {note['throttled_periods']}/{note['periods']}，表格显示 {note['percent']}%。"
+        f"正文引用了 {note['window_s']} 秒，仅核对了计数，实际采样时长须另核对端点。"
     )
 
 

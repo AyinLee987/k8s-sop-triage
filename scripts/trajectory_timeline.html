@@ -854,7 +854,8 @@ function explain(){
       const rows = m.pod_cpu.filter(p=>p.service===issue.service);
       const counts = rows.map(p=>p.periods && p.throttled_periods != null ?
         p.throttled_periods+"/"+p.periods : "缺少可比周期").join("、");
-      observation(m,"Pod 受限周期 / 总周期",counts+" · 展示窗口约 "+(m.window_s||"未知")+" 秒");
+      const interval = m.window_s ? "展示窗口约 "+m.window_s+" 秒" : "采样区间请核对原表";
+      observation(m,"Pod 受限周期 / 总周期",counts+" · "+interval);
     }
     detail = "请求时长与实际采样可能不同。先核对容器、实例和时间范围。";
   } else if (issue.code === "literal_log_parameter" || issue.code === "invalid_log_arguments") {

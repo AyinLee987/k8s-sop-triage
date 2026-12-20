@@ -4904,3 +4904,13 @@ summary = offer.summary()
 使用[首页命令](../README.md#当前开发方向--排障轨迹自动纠错)生成单份复核时，原基础规则计数为零，匿名包也没有基础规则提示。这与单独的工具定位可以同时成立。[复核页](../triage/incident_overview.py)现在只要实际列出了工具提示，就在基础计数上方标明另有工具请求需要核对，不把两种计数相加。没有工具段时不呈现这行。该修改也适用于只显示旧工具提示的页面。
 
 [样例回归](../tests/test_incident_drift_later.py)实际执行隔离命令，核对原输入、匿名包、文内链接及发出号与归档号。839 项关联测试通过。 再跑 [两种发布对照](../scripts/incident_drift_audit.py)，基于本次页首样式各比对 476 对文件。开关整套定位时 12 份首页增加证据，逐份耗时差中位约 190 毫秒，P95 约 415 毫秒。只开关后查时 11 份首页增加后查，中位约 15 毫秒。原提示、修订建议和匿名文件均未改变。
+
+## 第 1033 阶段 · 给限流周期标出真实采样端点
+
+[采集命令](../scripts/pod_metrics.py)把两次读数之间要求等待的秒数相加。等待 15 秒不能说明统计区间是回包之前的 15 秒。已有合成反例里的两个容器分别累计 10 秒和 20 秒，合计 40/300 的周期受到限流，无法指定统一起止时间。
+
+[新表](POD_METRICS.md)数值列不变，表下列出限流采样端点。只使用通过成员、身份、时间、分子和分母核验且对周期分母有贡献的序列，按原始数据行号映射。端点不同则标明不一致。不再把等待秒数送入新事件的窗口字段，不能只凭日志回看时长放宽容器归因。旧回包仍能复现旧规则。正文用限流周期占比推断墙钟时间上限时，只按唯一一份同服务、相同计数的回包提示，避免仅靠秒数把重复观测错绑。引用的时长另核对。没有改变工具命令、权限、抓取次数或匿名包字段。
+
+- [cAdvisor 的 CFS 计数](https://github.com/google/cadvisor/blob/v0.52.1/metrics/prometheus.go#L187-L209)使用对应统计样本时间。[输出实现](https://github.com/google/cadvisor/blob/v0.52.1/metrics/prometheus.go#L1940-L1944)保留时间戳。[Prometheus 文本格式](https://prometheus.io/docs/instrumenting/exposition_formats/#text-based-format)的可选时间戳单位为毫秒。引用版本用于说明机制，未识别线上版本。
+- [内核周期统计](https://docs.kernel.org/scheduler/sched-bwc.html#statistics)和[Kubernetes CPU 速率](https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/#cpu)各有口径。这里只取 kubelet 的 cAdvisor 数据，没有借用资源 Metrics API 的窗口。
+- [合成回归](../tests/test_metric_endpoints.py)及关联测试共 157 项通过。另含跨天毫秒、表头错配、重复观测和零增量成员。旧表没有成员端点，不能追溯判定旧故障归属。尚未测根因准确率。
