@@ -159,6 +159,12 @@ class CodeSopAgent(Agent):
                 trace.add(type="sop_step", name="memory_review", action=action)
                 result.notes.append("memory_review:" + action)
                 return result
+            if evidence.get("container_gap") and result.diagnosis.status in ("root_cause_found", "no_fault_found"):
+                result.diagnosis = Diagnosis("undetermined", "other", "多容器异常待核实",
+                                             evidence=ab.reasons[:5], unknowns=[evidence["container_gap"]])
+                trace.add(type="sop_step", name="container_review", action="unbound")
+                result.notes.append("container_review:unbound")
+                return result
             if image:
                 check = pod_images.review(result.diagnosis, image, evidence, namespace, trace.events[since:])
                 if check:

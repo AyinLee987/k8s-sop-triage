@@ -19,7 +19,9 @@ from triage.tools import ReadOnlyTools, summarize_pod
 def test_memory_binding_survives_both_submission_paths(app, case, path):
     result, tools, pod = trial(app, case, path)
     d = result.diagnosis
-    assert tools.budget.tool_calls == len(tools.runner.calls) == 4
+    scoped = case not in ("sidecar_only", "ambiguous")
+    assert tools.budget.tool_calls == len(tools.runner.calls) == (4 if scoped else 3)
+    assert sum("logs" in a for a in tools.runner.calls) == int(scoped)
     assert tools.budget.model_calls == PATHS.index(path)
     if case in GAPS:
         assert d.status == "undetermined" and d.cause_category == "other" and d.unknowns

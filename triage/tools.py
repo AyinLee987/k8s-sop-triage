@@ -61,7 +61,12 @@ def _log_scope(meta: dict, spec: dict, containers: list[dict]) -> dict:
         return {}
     # Do not forward arbitrary annotation text. None explicitly marks an unresolved target.
     matched = app in ("api", "worker", "redis") and declared.count(app) == reported.count(app) == 1
-    return {"log_container": app if matched else None}
+    out = {"log_container": app if matched else None}
+    if (not all(isinstance(n, str) and n for n in declared)
+            or len(set(declared)) != len(declared) or len(declared) != len(reported)
+            or not all(isinstance(n, str) for n in reported) or set(declared) != set(reported)):
+        out["container_status_incomplete"] = True
+    return out
 
 
 def summarize_pod(pod: dict) -> dict:

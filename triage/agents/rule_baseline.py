@@ -159,8 +159,14 @@ class RuleBaselineAgent(Agent):
         if ab.branch == "image":
             return pod_images.diagnosis(ab, ev, namespace)
         containers = (ev.get("workload") or {}).get("containers") or [{}]
-        spec = containers[0]
-        pod_c = ((ev.get("pod") or {}).get("containers") or [{}])[0]
+        statuses = (ev.get("pod") or {}).get("containers") or [{}]
+        matches = [c for c in containers if c.get("name") == ab.name]
+        spec = matches[0] if len(matches) == 1 else {}
+        pod_c = statuses[0] if len(statuses) == 1 and statuses[0].get("name") == ab.name else {}
+        if ev.get("container_gap"):
+            return pod_memory.diagnosis(ab, ev, namespace) or Diagnosis(
+                "undetermined", "other", "多容器异常待核实", evidence=ab.reasons[:5],
+                unknowns=[ev["container_gap"]])
         events_text = "\n".join(e.get("message", "") for e in (ev.get("events") or {}).get("events", []))
         logs_lines = (ev.get("previous_logs") or ev.get("logs") or {}).get("lines", [])
         logs = "\n".join(logs_lines)
@@ -192,7 +198,8 @@ class RuleBaselineAgent(Agent):
         if startup := worker_startup.evidence(ab, ev, namespace):
             return worker_startup.diagnosis(startup, namespace)
         start_text = "\n".join([logs, pod_c.get("waiting_message") or "", events_text])
-        if ab.name != "worker" and COMMAND_ERR.search("\n".join([pod_c.get("waiting_message") or "", events_text])):
+        if (ab.name != "worker" and spec and pod_c and len(containers) == 1
+                and COMMAND_ERR.search("\n".join([pod_c.get("waiting_message") or "", events_text]))):
             line = next(ln for ln in start_text.splitlines() if COMMAND_ERR.search(ln))
             return Diagnosis("root_cause_found", "wrong_command", f"启动命令错误：{spec.get('command')}",
                              obj, [line[:300], f"command={spec.get('command')}"])
@@ -203,7 +210,7 @@ class RuleBaselineAgent(Agent):
             line = next(ln for ln in logs.splitlines() if CONFIG_ERR.search(ln))
             return Diagnosis("root_cause_found", "invalid_config_value", "启动时配置校验失败", obj,
                              [line[:300]], ["需要对照环境变量确认具体配置项"])
-        if ab.name != "worker" and COMMAND_ERR.search(logs):
+        if ab.name != "worker" and spec and COMMAND_ERR.search(logs):
             line = next(ln for ln in logs.splitlines() if COMMAND_ERR.search(ln))
             return Diagnosis("root_cause_found", "wrong_command", f"启动命令错误：{spec.get('command')}",
                              obj, [line[:300], f"command={spec.get('command')}"])

@@ -62,7 +62,8 @@ class Abnormal:
             waiting = any(c.get("waiting_reason") for c in p.get("containers", []))
             # A recovered replica may carry many more historical restarts.
             failing = self.branch == "crash" and p.get("ready") is False
-            return (matches, waiting, failing, p.get("restarts", 0), not p.get("ready"))
+            return (matches, _container_focus(p) != "history", waiting, failing,
+                    p.get("restarts", 0), not p.get("ready"))
         return max(self.pods, key=score)
 
 
@@ -110,18 +111,61 @@ def find_abnormal(overview: dict) -> list[Abnormal]:
             if not p.get("ready"):
                 reasons.append(f"{p['name']} not ready")
             for c in p.get("containers", []):
+                subject = p["name"]
+                if len(p["containers"]) > 1:
+                    subject += f" container={c.get('name')}"
                 if c.get("waiting_reason"):
-                    reasons.append(f"{p['name']} waiting {c['waiting_reason']}")
+                    reasons.append(f"{subject} waiting {c['waiting_reason']}")
                 if c.get("restarts"):
-                    reasons.append(f"{p['name']} restarts {c['restarts']}")
+                    reasons.append(f"{subject} restarts {c['restarts']}")
         if reasons:
             found.append(Abnormal(w["kind"], w["name"], _branch(bad_pods or pods), bad_pods or pods, reasons))
     order = {"image": 0, "scaled_zero": 1, "mount": 2, "crash": 3, "not_ready": 4}
-    return sorted(found, key=lambda a: order.get(a.branch, 9))
+
+    def priority(a):
+        if a.branch == "crash" and a.pods and all(_container_focus(p) == "history" for p in a.pods):
+            return 5
+        return order.get(a.branch, 9)
+
+    return sorted(found, key=priority)
 
 
 def _pod_abnormal(p: dict) -> bool:
     return (not p.get("ready")) or p.get("restarts", 0) > 0 or any(c.get("waiting_reason") for c in p.get("containers", []))
+
+
+def _container_focus(pod: dict) -> str | None:
+    """Separate a live client signal from recovered helpers before deciding which log to read."""
+    rows = pod.get("containers") or []
+    if len(rows) < 2:
+        return "unbound" if "log_container" in pod and not pod["log_container"] else None
+    owner = owner_workload(pod)
+    if owner not in (("Deployment", "api"), ("Deployment", "worker")):
+        return None
+    name = owner[1]
+    if (pod.get("app") != name or pod.get("log_container") != name
+            or sum(c.get("name") == name for c in rows) != 1):
+        return "unbound"
+    client, = (c for c in rows if c.get("name") == name)
+    helpers = [c for c in rows if c is not client]
+    if any(c.get("ready") is not True or c.get("waiting_reason") for c in helpers):
+        return "unbound"
+    if client.get("active_oom") is True:
+        return None
+    if pod.get("container_status_incomplete"):
+        return "unbound"
+    if not any(c.get("restarts") for c in helpers):
+        return None
+    if client.get("waiting_reason") in CRASH_REASONS:
+        return None
+    if client.get("ready") is True:
+        return "history"
+    if (client.get("ready") is False and "running_since" in client and not client.get("waiting_reason")
+            and type(client.get("restarts")) is int and client["restarts"] == 0):
+        return "current"
+    if client.get("restarts", 0) > 0:
+        return None
+    return "unbound"
 
 
 def _branch(pods: list[dict]) -> str:
@@ -130,8 +174,13 @@ def _branch(pods: list[dict]) -> str:
         return "image"
     if any(c.get("waiting_reason") in MOUNT_REASONS for c in containers):
         return "mount"
-    if any(c.get("waiting_reason") in CRASH_REASONS or c.get("restarts", 0) > 0 for c in containers):
+    live = [(p, focus) for p in pods if (focus := _container_focus(p)) != "history"]
+    if pods and not live:
         return "crash"
+    for p, focus in live:
+        if focus != "current" and any(c.get("waiting_reason") in CRASH_REASONS or c.get("restarts", 0) > 0
+                                      for c in p.get("containers", [])):
+            return "crash"
     return "not_ready"
 
 
@@ -214,13 +263,20 @@ def collect_branch_evidence(tools, ab: Abnormal) -> dict:
         "workload": lambda: tools.get_workload(ab.kind.lower(), ab.name),
         "events": lambda: tools.get_events(object_name=pod.get("name") or ab.name),
     }
-    if ab.branch == "crash":
-        jobs["previous_logs"] = lambda: _read_pod_logs(tools, pod, True)
-    elif ab.branch == "not_ready" and pod:
-        jobs["logs"] = lambda: _read_pod_logs(tools, pod, False)
+    focus = _container_focus(pod) if ab.branch in ("crash", "not_ready") else None
+    if focus:
+        tools.trace.add(type="sop_step", name="log_selection", pod=pod["name"], reason=focus,
+                        action="current" if focus == "current" else "hold")
+    # An application stream cannot explain an unrelated helper failure.
+    if pod and ab.branch in ("crash", "not_ready") and focus not in ("unbound", "history"):
+        previous = ab.branch == "crash"
+        jobs["previous_logs" if previous else "logs"] = lambda: _read_pod_logs(tools, pod, previous)
     if ab.name == DEPENDENCY:  # 30-redis.md step 2: the dependency itself is abnormal -> check its config too
         jobs["configmap"] = lambda: tools.get_configmap(f"{DEPENDENCY}-config")
     evidence = {"workload_ref": f"{ab.kind}/{ab.name}", "branch": ab.branch, "pod": pod, "reasons": ab.reasons}
+    if focus in ("unbound", "history"):
+        evidence["container_gap"] = ("容器已就绪，历史重启不能解释当前业务异常" if focus == "history"
+                                     else "无法将当前异常唯一归到业务容器，需逐容器核对状态和日志")
     evidence.update(_parallel(jobs))
     if pod:
         _branch_receipts(evidence, pod["name"], ab.branch == "crash")
