@@ -128,7 +128,7 @@ def _bind(
 
         capture = log_window_capture
     if source_status:
-        from triage import log_reader_overlap, log_source_capture
+        from triage import log_reader_overlap, log_source_capture, log_streams
 
         capture = log_source_capture
     measure = capture.measure if capture else _measure
@@ -149,6 +149,7 @@ def _bind(
     _require(log_stages._scope(expected))
     reads = []
     groups = []
+    streams = []
     observations = []
     windows = []
 
@@ -161,6 +162,7 @@ def _bind(
             source = None
         reads.append((previous, source))
         if source_status:
+            streams.append(log_streams.snapshot(reply, source, previous, expected.get("pod_name")))
             groups.append(
                 log_reader_overlap.snapshot(reply, source, expected.get("pod_name"), previous=previous)
             )
@@ -180,7 +182,8 @@ def _bind(
         result = original_filter(logs, request)
         try:
             _require(request is params and len(windows) == int(bool(expected["start_time"])))
-            data = measure(logs, expected, windows[0] if windows else None, result, reads)
+            options = {"streams": streams} if source_status else {}
+            data = measure(logs, expected, windows[0] if windows else None, result, reads, **options)
             if source_status and (overlap := log_reader_overlap.measure(groups, logs, result[0])):
                 data["overlap"] = overlap
             observations.append(data)
@@ -188,6 +191,7 @@ def _bind(
             observations.append(None)
         finally:
             groups.clear()
+            streams.clear()
         return result
 
     def finish(response):
@@ -228,7 +232,7 @@ def _bind(
         if capture:
             _require(
                 (excluded_events or cart_completions or window_bounds or source_status or status == "success")
-                and not page["multiple_containers"]
+                and (not page["multiple_containers"] or (source_status and data.get("streams") == "partial"))
             )
             note = capture.finish(data, expected, response.data)
             if source_status or cart_completions:
