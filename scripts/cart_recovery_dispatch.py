@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections import Counter
+from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -124,7 +125,8 @@ def _arm(session, views, mode):
     return original, query, result, control._cost(session)
 
 
-def reproduce(source, logs_source, jq):
+@contextmanager
+def _environment(source, logs_source, jq):
     template = cart.capture.queries._templates(source)["jq"]
     api = cart.capture.coach_dispatch._dispatcher(source)
     drive = window.workers.ordered._compile(source, type(api.structured_type(status="success").status))
@@ -135,7 +137,12 @@ def reproduce(source, logs_source, jq):
             pool = window._Pool(drive, reverse=reverse, adopt=False, projections_only=False)
             return window._Session(api, folder, template, pool, None)
 
-        return _compare(logs, api, new_session)
+        yield logs, api, new_session
+
+
+def reproduce(source, logs_source, jq):
+    with _environment(source, logs_source, jq) as env:
+        return _compare(*env)
 
 
 def _score(style, case, mode, result, cost):
