@@ -29,6 +29,10 @@ _NEW = "pb.NewCurrencyServiceClient(cs.currencySvcConn).Convert(ctx,"
 _PROBES = {
     "TestCheckoutProbePhases": ("PROBE_PHASES ", ("checkout_probe_phases_test.go",)),
     "TestCheckoutPaidWait": ("CHECKOUT_PAID_WAIT ", ("checkout_paid_wait_test.go",)),
+    "TestCheckoutJoin": (
+        "CHECKOUT_JOIN ",
+        ("checkout_gap_test.go", "checkout_spans_test.go", "checkout_join_test.go"),
+    ),
     "TestCheckoutComponents": (
         "CHECKOUT_COMPONENTS ",
         ("checkout_gap_test.go", "checkout_spans_test.go", "checkout_components_test.go"),
@@ -85,6 +89,10 @@ def _run(source: Path, forward: bool, name="TestOrderContext"):
     with TemporaryDirectory(prefix="boutique-order-context-") as tmp:
         root = Path(tmp).resolve()
         checkout = _prepare(source, root, forward)
+        if name == "TestCheckoutJoin":
+            if forward:
+                raise ValueError("local timing probe requires detached conversions")
+            upstream._replace(checkout / "main.go", _OLD, _OLD.replace("context.TODO()", "joinLocal(ctx)"))
         overlay = Path(__file__).resolve().with_name("overlay")
         mapping = root / "overlay.json"
         files = {str(checkout / f): str(overlay / f) for f in ("checkout_context_test.go", *extra)}
