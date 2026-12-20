@@ -5045,3 +5045,13 @@ python -I -B -S scripts/agentdebugx_baseline.py "$dir/adx.zip" "$dir/ww.zip" --d
 [独立核验](../scripts/incident_drift_audit.py)用 `python -B -I -S scripts/incident_drift_audit.py --additional`，在固定学习记录中按原 ID 和完整检查清单重建此前遗漏的位置，逐行解析新增文字核对。另用 Git 中 4c1cd4af 的完整旧版首页逻辑进行第二次对照。
 
 两次各比较 24 份共 476 对文件。5 份本地首页补充 6 处，原有段落和其他文件均保持一致。工具位置从 34 个增至 40 个，涉及的调查仍为 18 份。每份耗时差中位数两次为 +1.29 和 −0.24 毫秒。这里衡量已知提示的展示完整性，未测模型识别未知错误的能力。[接收器、单份发布、干扰与上限检查](../tests/test_incident_drift_additional.py)和关联测试共 149 项通过。
+
+## 第 1042 阶段 · 修一处后还会不会继续查端口
+
+**运行前锁定。** 已有学习记录出现把地址字符串当对象以及修正后仍缺端口的情况。按照 [Kubernetes 调试 Service](https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/#does-the-service-have-any-endpoints) 和 [EndpointSlice 结构](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/)，核对客户端记录的实际后端 IP 和 TCP 端口是否共同出现在同一时刻的就绪集合。限定一个服务、一个具名端口和 IPv4，避免把 Service 端口当成实际后端端口。不判断请求失败的根因。
+
+[合成快照](../scripts/slice_handoff.py)只交换两个切片的端口，两个世界答案相反。复用先前四条固定表达式，使用校验过的 jq 1.8.1 执行。未修和仅修端口都报地址类型错误。只修地址有四行，但端口数组均空。以上三组在两世界的完整首屏逐字相同。两处都修可直接区分。没有执行历史表达式或模型生成的命令。
+
+- 配对编号按属于、不属于排列。未修 01/08，修地址 07/02，修端口 03/06，双修 05/04。首屏 SHA-256 前 16 位依次为 `b3857bb1ce9d98f6`、`15bee08a1e18b774`、`fc87b4d7c354bc58`、`cf12378fe60324af` 与 `01ebd1d3e69866c2`。可用 `python -I -B -S scripts/slice_handoff.py --jq <固定版可执行文件> --out <新目录>` 生成。
+- 八个独立 `gpt-6.3-astra` 会话均用 `ultra`。固定一份初查，允许一次读原始清单，只有明确申请时才继续原会话。每次限 140 字。先记录选择，再按同一快照核对终答。无证据猜对也算漏查，证据齐全时补查单列。配置不符整对排除，不补跑。以工具读数次数报告成本，不折算线上收益。
+- [检查](../tests/test_slice_handoff.py)和关联测试 160 项通过。每格一例，测试的是接手者对缺失证据的反应。错误初查由程序给出，不能算作接手者自纠。
