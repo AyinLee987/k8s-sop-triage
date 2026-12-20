@@ -295,3 +295,20 @@ python -B -m pytest tests/test_cart_write_delivery.py
 - 给本地复核者，原有 `state` 和 `plans` 保留单页语义。新增 `supplements` 表示若沿用本次读取、还可以保留原页证据，哪些最小变化能补齐。按同一批行的位置核实。每种给出需保留的原页独有目标行数、补查展示量及其他行的移入移出。两次独立读取不可直接按位置合并。
 
 前节 6 份合成工单的 36 个计数均与实际工具内观察一致。分别按每份工单的 16 个选择核对两类方案，重复动作按对应原选择计算。在单页无解的例子中，两种最小补查都须保留首查的 1 条。换包含并扩时只展示 1 条，扩时并提上限则展示 120 条，其中 119 条与目标无关。复用 `scripts.cart_repair_desk` 和 `scripts.cart_repair_choices` 的命令即可复核。每次读取的来源依然限制解释范围，尤其不能由本次已读行中未识别到目标，直接断言线上业务没有请求。
+
+## 补查时输入变了还能确认哪条记录
+
+[固定版 Holmes](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L85-L139)分别读当前和前一容器再合并。[Kubernetes 日志说明](https://kubernetes.io/docs/concepts/cluster-administration/logging/#log-rotation)指出 kubectl logs 只提供最新日志文件内容。[kubelet 选择实例](https://github.com/kubernetes/kubernetes/blob/v1.33.0/pkg/kubelet/kubelet_pods.go#L1349-L1389)时，previous 指向最近一次终止，不能拿角色当固定的容器身份。这正是[冻结输入的排障评测](https://arxiv.org/html/2603.00468v1#S3.SS2)难以覆盖的问题。[PagerDuty 的复盘](https://www.pagerduty.com/eng/lessons-from-pd-labs-from-experimentation-to-a-production-ready-sre-agent/)也提到调查期间证据会变化。
+
+[双次读取对照](../scripts/cart_changing_logs.py)中，两张首查页都只报告有一条加购完成行、文字命中零条，两张补查页都取到了相同的 302。一组首批隐藏的正是这条。另一组首批只有一条更早的 500，第二次读取时已经换成这条 302。两次调用的客户端结果、发给模型的消息及第 1120 阶段汇总均逐字相同。只看这些信息无法判断那条 500 有没有找回来。
+
+按首次请求范围内的容器毫秒和完整单行内容，逐种核实同一目标 Pod 下的可见份数。首批同一内容有两份，两页各见一份，只确认一份。补页一次能见两份才确认两份。读取时换到前一实例的同一内容仍可核对，不据此认定是同一次请求。只对已经读取的内容做判断。
+
+|补齐判据|误报补齐|漏报补齐|
+|---|---:|---:|
+|两张页的目标行数相加|7|0|
+|按请求号和可见份数|2|0|
+|还要求整批输入不变|0|3|
+|逐行核对可见内容及份数|0|0|
+
+共 19 组合成样例，38 次固定版工具调用。首批无目标、原页已齐各一组不计入分母，余 17 组。每组预先写明应展示的行和已补、仍未展示、后读缺少匹配的份数。核验真实回包后，在构造输入上比较几种判据。运行 `python -B -m scripts.cart_changing_logs --source "$HOLMES_SOURCE"`。这是刻意选取的边界情况，模拟文件变化、来源读取失败和角色变化，未实际触发 kubelet 轮转。该比例不能说明线上发生频率。
