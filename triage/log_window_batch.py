@@ -76,10 +76,12 @@ class WindowBatch:
             _require(request is not None)
             info = receipt.visible(request, call, message)
             _require(info and info["check"] == ("sources" if self._sources else "window"))
-            describe = log_source_capture.describe if self._sources else log_window_capture.describe
+            description, extra = (
+                log_source_capture.parts(info) if self._sources else (log_window_capture.describe(info), "")
+            )
             key = receipt._request_digest
             _require(key not in self._notes)
-            self._notes[key] = (log_delivery._hash(message), describe(info))
+            self._notes[key] = (log_delivery._hash(message), description, extra)
         except Exception:  # noqa: BLE001 - conflicting evidence invalidates this batch
             self._start = None
 
@@ -100,6 +102,7 @@ class WindowBatch:
             calls = {r["id"]: r["function"] for r in history[size - 1]["tool_calls"]}
             budget = max_added_bytes
             edits = {}
+            extra_cost = 0
             for i in range(size, len(history)):
                 row, current = history[i], base[i]
                 _require(row["role"] == "tool")
@@ -121,15 +124,17 @@ class WindowBatch:
                 key = log_delivery._hash([cid, fn["name"], fn["arguments"]])
                 if key not in notes:
                     continue
-                digest, description = notes.pop(key)
+                digest, description, extra = notes.pop(key)
                 _require(digest == log_delivery._hash(_bare(row)))
                 suffix = f"\n\n{self._mark}第 {turn} 轮 #{issued[cid]}。{description}"
                 budget -= len(suffix.encode("utf8"))
-                edits[i] = suffix
+                extra_cost += len(extra.encode("utf8"))
+                edits[i] = suffix, extra
             _require(not notes and budget >= 0)
             result = deepcopy(base)
-            for i, suffix in edits.items():
-                result[i]["content"] += suffix
+            # Never displace a source failure, a time correction or an existing host annotation.
+            for i, (suffix, extra) in edits.items():
+                result[i]["content"] += suffix + (extra if extra_cost <= budget else "")
                 result[i].pop("token_count", None)
             return result
         except Exception:  # noqa: BLE001 - keep the unmodified host input on any mismatch

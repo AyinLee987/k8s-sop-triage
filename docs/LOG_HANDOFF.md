@@ -348,3 +348,11 @@ python -m pytest -q tests/test_log_guide_conflict.py
 [归档核验](../tests/log_source_parity_replay.py)只检查上述必要条件。1,036 张可核实非空页中，按顺序先后排除 531、101、17、150、129 张，合计 928 张。余下 108 张中全显 1 张、限量 107 张。258 张同页同文重复的只剩 45 张未排除。12 张整页相邻成对的也只有 2 张未排除。不能从 108 张中确认任何一张重复读取，也不能排除其余页面存在部分重叠。
 
 127 页含已识别的结构化告警或顶层整数 `http.resp.status` 为 500 至 599 的日志，均未看到这些异常行在同页逐字重复。告警沿用[现有级别白名单](../triage/log_severity.py)，不含靠消息内容猜测的异常。没有据此改变历史诊断或合并日志。执行 `python -B -I -S -X utf8 tests/log_source_parity_replay.py` 可得到不含日志正文的统计。
+
+## 分开记录默认查询和前一容器查询
+
+显式设置 `WindowBatch(history, source_status=True)`，配合 `log_delivery.observe(fetch, window_bounds=True)` 才会把[两路重叠提示](../triage/log_reader_overlap.py)带到下一轮。旧字段 `current` 表示不带 `--previous` 的默认查询。它可能回退到上一个实例。读取成功不能证明两路互不相交。
+
+提示只在两路都成功、非空、单一容器、解析后的标签都等于本次请求的完整 `<pod>/server` 时计算。保留本次读取的行对象引用，核对[合并次序](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L89-L145)、稳定排序和展示子序列。按工具解析的正整数毫秒和完整解析正文配对，每行最多用一次。分别统计筛选前与最终展示页内的配对数，未配到或无法验证时不输出计数。即便两路有相配的行，仍可能来自不同实例。尤其不能把筛选前的配对数当成请求时段内的错误数。
+
+仅发送计数，原回复和历史保留。额外文字会挤掉同批来源、时段或已有附注时，整批省去额外文字。冻结的发货工单仍按旧措辞和旧哈希重建。

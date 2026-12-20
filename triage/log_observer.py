@@ -128,7 +128,7 @@ def _bind(
 
         capture = log_window_capture
     if source_status:
-        from triage import log_source_capture
+        from triage import log_reader_overlap, log_source_capture
 
         capture = log_source_capture
     measure = capture.measure if capture else _measure
@@ -148,6 +148,7 @@ def _bind(
     expected = params.model_dump()
     _require(log_stages._scope(expected))
     reads = []
+    groups = []
     observations = []
     windows = []
 
@@ -159,6 +160,8 @@ def _bind(
         except Exception:  # noqa: BLE001 - never alter a completed backend result
             source = None
         reads.append((previous, source))
+        if source_status:
+            groups.append((previous, log_reader_overlap.snapshot(reply, source, expected.get("pod_name"))))
         return reply
 
     def clock(**kwargs):
@@ -175,9 +178,14 @@ def _bind(
         result = original_filter(logs, request)
         try:
             _require(request is params and len(windows) == int(bool(expected["start_time"])))
-            observations.append(measure(logs, expected, windows[0] if windows else None, result, reads))
+            data = measure(logs, expected, windows[0] if windows else None, result, reads)
+            if source_status and (overlap := log_reader_overlap.measure(groups, logs, result[0])):
+                data["overlap"] = overlap
+            observations.append(data)
         except Exception:  # noqa: BLE001 - diagnostics do not control filtering
             observations.append(None)
+        finally:
+            groups.clear()
         return result
 
     def finish(response):

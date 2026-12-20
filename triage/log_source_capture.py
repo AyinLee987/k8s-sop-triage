@@ -76,24 +76,45 @@ def finish(data, params, text):
     _require(page and not page["multiple_containers"])
     _require(all(page[k] == data[k] for k in ("total", "matched", "excluded")))
     output = {"check": "sources"}
+    if "overlap" in data:
+        output["overlap"] = data["overlap"]
     if "window" in data:
         output["window"] = log_window_capture.finish(data["window"], params, text)
     return output
 
 
-def describe(info):
+def _extra(info):
+    if "overlap" not in info:
+        return ""
+    counts = info["overlap"]
+    _require(info["current"] == info["previous"] == "read")
+    _require(type(counts) is dict and counts.keys() == {"pairs", "shown_pairs"})
+    pairs, shown = counts["pairs"], counts["shown_pairs"]
+    _require(type(pairs) is int and type(shown) is int and 0 < pairs <= log_severity._MAX_ROWS // 2)
+    _require(0 <= shown <= pairs)
+    return (
+        f"两路按解析到的容器毫秒时间和完整正文匹配，筛选前有 {pairs} 对，本页有 {shown} 对。"
+        "可能来自同一实例，不能据此直接去重。"
+    )
+
+
+def parts(info):
     current, previous = info["current"], info["previous"]
     _require(info["check"] == "sources" and current in ("read", "failed") and previous in ("read", "failed"))
     _require("read" in (current, previous))
     if previous == "failed":
-        source = "当前读取成功，前一容器读取失败。"
+        source = "默认查询成功，前一容器读取失败。"
     elif current == "failed":
-        source = "当前容器读取失败，前一容器读取成功。"
+        source = "默认查询失败，前一容器读取成功。"
     else:
-        source = "当前和前一容器均读取成功。"
+        source = "默认及前一容器查询均成功。"
     if "window" not in info:
-        return source + (
-            "读取状态不能证明日志留存完整。" if current == previous else "无法判断失败端有无相关记录。"
-        )
-    _require(current == "read" and info["window"]["check"] == "window")
-    return source + log_window_capture.describe({**info["window"], "previous": previous}, with_sources=True)
+        detail = "读取状态不能证明日志留存完整。" if current == previous else "无法判断失败端有无相关记录。"
+    else:
+        _require(current == "read" and info["window"]["check"] == "window")
+        detail = log_window_capture.describe({**info["window"], "previous": previous}, with_sources=True)
+    return source + detail, _extra(info)
+
+
+def describe(info):
+    return "".join(parts(info))

@@ -31,14 +31,21 @@ def packet(source, code):
     distinct, state, observed = assignment()[code]
     # Grant exactly the same first-step information and actual second window in both arms.
     row = replay.handoff(source, "sources", distinct, state)
+    # Frozen two-file experiment. Reproduce the original prompts, checked by SHA-256 in run().
+    first, second = (
+        note.replace("默认查询成功，前一容器读取失败。", "当前读取成功，前一容器读取失败。").replace(
+            "默认及前一容器查询均成功。", "当前和前一容器均读取成功。"
+        )
+        for note in row.notes
+    )
     one, two = (r["content"] for r in row.history if r["role"] == "tool")
     intro = replay._QUESTION + "\n前班已经完成两次查询。现场确认第二次筛选时间覆盖了整段，查询结果如下。"
-    base = f"{intro}\n\n第一次\n{one}{row.notes[0]}\n\n第二次\n{two}"
-    require(row.notes[1] and row.notes[1].count("#2。") == 1)
-    question = base + (row.notes[1] if observed else "") + "\n\n" + _FORMAT
+    base = f"{intro}\n\n第一次\n{one}{first}\n\n第二次\n{two}"
+    require(second and second.count("#2。") == 1)
+    question = base + (second if observed else "") + "\n\n" + _FORMAT
     follow = (
         "现在收到工具补发的同次调用记录。"
-        + row.notes[1]
+        + second
         + "\n\n请复核你自己的上一份交接，可保留或修改结论。"
         + _FORMAT
     )

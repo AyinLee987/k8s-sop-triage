@@ -11,7 +11,7 @@ from triage import drift_prompt, log_delivery
 from triage import log_window_batch as batch
 
 
-def _fixture(*, accept=True, wrong=False, empty=False):
+def _fixture(*, accept=True, wrong=False, empty=False, sources=False):
     items = []
     for i in range(2):
         req, call, msg = pair()
@@ -40,13 +40,21 @@ def _fixture(*, accept=True, wrong=False, empty=False):
             ],
         },
     ]
-    watch = batch.WindowBatch(history, fractional_only=empty)
+    watch = batch.WindowBatch(history, fractional_only=empty, source_status=sources)
     executor = batch.WindowBatch(history) if wrong else watch
     tickets = []
     for i, (req, call, msg) in enumerate(reversed(items)):
         note = {"check": "window", "start_shift_ms": -i * 849, "end_shift_ms": -i * 301, "previous": "read"}
         if empty:
             note.update(start_shift_ms=-849, end_shift_ms=-301, requested_hits=i)
+        if sources:
+            note = {
+                "check": "sources",
+                "current": "read",
+                "previous": "read",
+                "window": note,
+                "overlap": {"pairs": i + 1, "shown_pairs": 0},
+            }
         with patch.object(log_delivery.log_observer, "profile", return_value=(call.result, note)) as profile:
             fetch = log_delivery.observe(lambda *_, r=call.result: r, window_bounds=True)
 
@@ -215,3 +223,26 @@ def test_bad_dispatch_never_retries_a_failed_backend():
     with pytest.raises(RuntimeError):
         watch.invoke(fail, tool_to_call=req)
     assert len(calls) == 1
+
+
+def test_extra_counts_never_displace_host_source_or_clock_evidence():
+    def run(cap):
+        watch, h, *_ = _fixture(empty=True, sources=True)
+        existing = deepcopy(h)
+        existing[-1]["content"] += "\n\n" + drift_prompt._COUNT_GUIDE
+        out = watch.input(h, existing=existing, compacted=False, max_added_bytes=cap)
+        added = sum(
+            len(row["content"][len(old["content"]) :].encode())
+            for row, old in zip(out[2:], h[2:], strict=True)
+        )
+        assert drift_prompt._COUNT_GUIDE in out[-1]["content"]
+        return out, added
+
+    full, cap = run(1024)
+    assert all(f"筛选前有 {i + 1} 对" in r["content"] for i, r in enumerate(full[2:]))
+    assert run(cap)[0] == full
+    basic, minimum = run(cap - 1)
+    for r in basic[2:]:
+        assert "匹配" not in r["content"] and "默认" in r["content"] and "时间筛选" in r["content"]
+    assert run(minimum)[0] == basic
+    assert all("默认" not in r["content"] for r in run(minimum - 1)[0][2:])
