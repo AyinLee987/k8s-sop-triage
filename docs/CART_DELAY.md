@@ -213,3 +213,11 @@ python -B -m pytest tests/test_cart_write_delivery.py
 最后一种不规定字段顺序，不筛状态码。在另外构造的 121 次完成中，包含 60 次 HTTP 500，均能取到。展示只剩 20 行时仍会丢 101 次完成。嵌套字段可能误中，特殊 Unicode 转义可能漏掉，需要逐条核验。历史统计不覆盖已被工具丢弃的行，无法推算真实召回率，也不能断言 FL03-r1 当时重查就会成功。
 
 安装固定工具所需的 Pydantic 2 和 python-dateutil 后，运行 `python -B -m scripts.cart_write_filter_audit --source "$LOG_SOURCE"`，其中 LOG_SOURCE 是包含 holmes 目录的固定版本源码根目录。只输出汇总。
+
+## 在本地复核中取出筛选字段
+
+运行 `python -B -I -S scripts/decision_previews.py --run FL03-r1 --evidence`。只在已有加购缺证提示下给出命令。`python -B -I -S triage/cart_write_filter.py` 只打印可复制的 JSON 字段，不读取调查、不发送请求。它会将排除条件设为空，先检查是否符合本次意图。目标、时段和上限仍需按工单指定。仅适用于上文的平铺 JSON 和固定 Python 工具。只给出文字候选，按顶层状态分别核对成功和失败，仍需健康窗口。
+
+原有时段核验只接受字面量分支，用这条候选查空、查跨秒和查整秒时，三个样例都没有得到执行时段提示。现在[时间比较](../triage/log_window_delta.py)仅对前端、完全一致的固定候选、无排除条件增加支持。只从代码常量编译。常规计数和历史表达式解析保持原状。开启完整时段提示后这三例均可核实。
+
+[离线分发测试](../scripts/cart_write_filter_delivery.py)对比不追加、追加完整时段、仅对非整秒追加时段并附来源，交叉两种工具精度和前一容器读取成功或失败。7 类情形，28 组、84 次调用，每次两次内存读取，原消息和客户端回包逐组一致。共送达 20 条时段说明，含 4 条空页提示。其余的限行、未命中、改写条件或附带排除不追加时段说明。开启来源状态时，28 次均能核对读取结果。两端读到也不能保证日志留存。复现用 `python -B -m scripts.cart_write_filter_delivery --source "$HOLMES_SOURCE"`，固定源码还需包含 holmes/core。只测证据送达，尚未检验给出候选后能否自行补查。

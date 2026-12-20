@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from triage import log_filter_counts
+import re
+
+from triage import cart_write_filter, log_filter_counts, log_stages
 from triage.log_time import timestamp_ns
 
 
@@ -41,7 +43,18 @@ def _compare(logs, params, window, result):
     shown, available, removed, excluded = log_filter_counts._inputs(logs, params, window, result)
     desired = requested(params)
     _require(desired and window in (desired, tuple(t // 1000 * 1000 for t in desired)))
-    include, exclude = (log_filter_counts._matcher(params[k]) for k in ("filter", "exclude_filter"))
+    value = params["filter"]
+    if (
+        type(value) is str
+        and value == cart_write_filter.COMPLETIONS
+        and params["exclude_filter"] is None
+        and log_stages._scope(params) == "frontend"
+    ):
+        # One reviewed include pattern, compiled from the constant only. No
+        # changes to generic literal handling or to what the original tool ran.
+        include, exclude = re.compile(cart_write_filter.COMPLETIONS, re.IGNORECASE), None
+    else:
+        include, exclude = (log_filter_counts._matcher(params[k]) for k in ("filter", "exclude_filter"))
     limit = params["limit"] or len(logs)
     eligible, displayed = _empty(), _empty()
     old = new = miss = drop = 0

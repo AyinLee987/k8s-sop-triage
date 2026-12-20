@@ -415,7 +415,18 @@ def render(report):
         for check in report["cart_write_checks"]:
             header = f"- {check['run'] or '本次输入'}　第 {check['turn']} 轮。"
             lines.append(header + cart_write_timing.describe(check))
-        lines.append("")
+        lines.extend(
+            [
+                "",
+                (
+                    "仅限 Holmes 27c623e 的 Python 工具和前端单行平铺 JSON。"
+                    "可用 `python -B -I -S triage/cart_write_filter.py` 生成筛选字段，不发查询。"
+                    "先核对前端目标、时段、显示上限及是否可取消原排除条件。"
+                    "按返回行的顶层字段核实方法、路径、完成状态和耗时，失败单列。空页无法证明没有加购。"
+                ),
+                "",
+            ]
+        )
     return "\n".join(lines)
 
 

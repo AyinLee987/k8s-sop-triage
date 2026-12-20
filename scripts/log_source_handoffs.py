@@ -58,10 +58,12 @@ def _options(state):
     }
 
 
-def issued(source, mode, history, previous, sample, span, state):
+def issued(source, mode, history, previous, sample, span, state, *, precise=False):
     """No labels enter the assistant draft. The first page is never edited again."""
     options = _options(state)
-    api, worker, schema = lab._environment(source, mode != "off", window_bounds=True, **options)
+    api, worker, schema = lab._environment(
+        source, mode != "off", window_bounds=True, precise=precise, **options
+    )
     params = lab.trial._params(schema, sample, *span).model_dump()
     key = f"lookup-{len(previous) + 1}"
     fn = {"name": "fetch_pod_logs", "arguments": json.dumps(params)}
