@@ -165,10 +165,13 @@ def _request(work, when):
     return {"late_us": round((sent - when) * 1e6), "duration_us": round(elapsed * 1e6)}
 
 
-def _sample(pool, work, shape, front, shipper):
+def _sample(pool, work, shape, front, shipper, *, target=None):
     proc, side = shipper
+    if target is not None:
+        time.sleep(max(0, target - 0.1 - time.monotonic()))
     before = _stat(front), _stat(side)
-    target = time.monotonic() + 0.1
+    if target is None:
+        target = time.monotonic() + 0.1
     tasks = [
         pool.submit(_request, work, target + (i * _WINDOW / _COUNT if shape == "spaced" else 0))
         for i in range(_COUNT)
@@ -185,7 +188,8 @@ def _sample(pool, work, shape, front, shipper):
     }
 
 
-def _pair(work, quotas, shapes):
+@contextmanager
+def _workers(work, quotas):
     with (
         _worker(work, "Peer"),
         _worker(work, "Frontend", quotas[0]) as (_, front),
@@ -195,6 +199,12 @@ def _pair(work, quotas, shapes):
         _require(front != shipper[1])
         _request(work, time.monotonic())
         time.sleep(0.35)
+        yield pool, front, shipper
+
+
+def _pair(work, quotas, shapes):
+    _require(len(shapes) == 2 and set(shapes) == set(_SHAPES))
+    with _workers(work, quotas) as (pool, front, shipper):
         return {shape: _sample(pool, work, shape, front, shipper) for shape in shapes}
 
 
@@ -204,7 +214,8 @@ def plan():
             yield block, _QUOTAS[pos], _SHAPES if (block + j) % 2 else _SHAPES[::-1]
 
 
-def measure(bundle, *, smoke=False):
+@contextmanager
+def _workspace(bundle):
     _require(sys.platform == "linux" and os.getuid() != 0)
     with tempfile.TemporaryDirectory(prefix="cart-cpu-") as td:
         work = Path(td)
@@ -218,6 +229,11 @@ def measure(bundle, *, smoke=False):
                 _require(upstream.sha256(data).hexdigest() == upstream.LOCK[name])
                 (work / template).parent.mkdir(exist_ok=True)
                 (work / template).write_bytes(data)
+        yield work
+
+
+def measure(bundle, *, smoke=False):
+    with _workspace(bundle) as work:
         for block, pair, shapes in plan():
             samples = _pair(work, pair, shapes)
             yield {"block": block, "frontend_m": pair[0], "shipper_m": pair[1], "samples": samples}

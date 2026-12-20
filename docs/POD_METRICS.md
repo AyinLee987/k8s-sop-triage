@@ -85,3 +85,33 @@ python -B -S -m experiments.business.cart_cpu_results <新文件.jsonl>
 ```
 
 [原始计数和逐笔用时](../tests/fixtures/cart_cpu_requests.jsonl)已去掉进程和路径标识。`--smoke` 只跑第一组用于检查环境，不能当成完整对照。实测用时受机器负载影响。
+
+## 什么都不改时第二次请求能快多少
+
+**同一进程、同一配额也有 7/16 对突发请求的中位耗时下降至少 20 毫秒。** 复查“放宽限额后快了，所以改对了”这一步时，先对照相同批次和原配置下的重复测量。若重复时也有相当的改善，单次前后差只能保留为线索。
+
+本次在同一台 WSL2 上实际跑了 4 轮，每轮 4 种配置。每格起一组独立进程，预热 1 笔，再在原进程连续发两批各 12 笔的突发请求。两批计划起点相隔 5.4 秒，每批保留原有 5.22 秒窗口。这个间隔取 100 毫秒的整数倍，但没有锁定内核配额时钟。每格使用相同的发包模式，首批和次批顺序固定，进程预热、运行时状态、发包偏差和配额相位仍可能影响结果。
+
+下表看每格第一批中位数减第二批中位数，单位毫秒。正值表示第二批更快。列名是前端、模拟边车的 CPU 限额，单位 m。
+
+| 轮次 | 25 / 20 | 25 / 200 | 200 / 20 | 200 / 200 | 原四项判据通过的批次 |
+|---|---:|---:|---:|---:|---|
+| 1 | 101.12 | 99.52 | 0.24 | 2.39 | 无 |
+| 2 | 101.85 | 1.15 | 0.88 | 0.70 | 第二批 |
+| 3 | 101.73 | 100.92 | 0.34 | 0.41 | 两批 |
+| 4 | 148.79 | 142.12 | 0.49 | 0.04 | 无 |
+
+事前要求每轮两批各自满足上次的四项判据，且原配置下四格前后差绝对值均小于 20 毫秒。**0/4 轮满足。** 即使第 3 轮两批都符合旧条件，两个低前端配额组什么都不改也快了约 101 毫秒。事后按前端限额拆开看，25m 时 7/8 对快至少 20 毫秒，200m 时 0/8 对。不能将所有变快都解释成预热或限流。
+
+| 对照方式 | 快至少 20 毫秒 | 慢至少 20 毫秒 | 最大绝对差，毫秒 |
+|---|---:|---:|---:|
+| 同一进程同配置，第一批对第二批 | 7/16 | 0/16 | 148.79 |
+| 不同进程同配置同批次，第 1 对 2 轮和第 3 对 4 轮 | 4/16 | 1/16 | 105.10 |
+| 同轮同批次，仅前端配额不同，25m 对 200m | 15/16 | 0/16 | 191.69 |
+| 同轮同批次，仅边车配额不同，20m 对 200m | 5/16 | 0/16 | 87.14 |
+
+配额对照取低配额减高配额，跨进程和跨轮对照还包含启动和时段差异，未对原进程在线改额。各行共享数据，不能当作独立试验相减来估算净收益。384 笔正式请求均返回 200，23 笔达到 180 毫秒，全部在低前端配额的首批。最慢 247.11 毫秒，最大迟发 10.30 毫秒。没有把 16 笔预热计入分母。未测 Agent 的反应。
+
+设计借用了[微软的相同配置对照](https://www.microsoft.com/en-us/research/articles/treatment-effect-assessment-at-scale-accounting-for-correlated-metrics-and-metric-relevance-in-modern-experimentation/)和 [NIST 的分组设计](https://www.itl.nist.gov/div898/handbook/pri/section3/pri332.htm)。参考 [ASPLOS 关于测量偏差的第 7 节](https://web.eecs.umich.edu/~weimerw/2022-481F/readings/producing-wrong-data.pdf#page=9)及 [Google Benchmark 的交错运行](https://github.com/google/benchmark/blob/main/docs/random_interleaving.md)，这里用固定轮换，让每种配置在各位置各出现一次，轮内每个有序相邻组合各出现一次。未做随机分流或显著性检验。
+
+用 `python -B -S -m experiments.business.cart_cpu_stability` 可复算[逐笔记录](../tests/fixtures/cart_cpu_repeated.jsonl)。重测沿用上面的可信构建，运行 `python -B -S -m experiments.business.cart_cpu_repeat --bundle <构建目录> --out <新文件.jsonl>`，再将文件名作为参数传给 [cart_cpu_stability](../experiments/business/cart_cpu_stability.py)。
