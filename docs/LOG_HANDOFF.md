@@ -382,3 +382,11 @@ python -m pytest -q tests/test_log_guide_conflict.py
 | 正文相同、时间全错开 | 28.12 ms | 23.91 ms | 9.79 MiB | 7.24 MiB |
 
 [复测脚本](../scripts/log_reader_overlap_cost.py)兼容两版，在对应源码目录执行 `python -B -m scripts.log_reader_overlap_cost`。只测快照与匹配，不含已有行对象、解析、过滤、工具读取、网络或主循环。这是合成上限输入下的额外分配，无法外推整体服务内存或线上耗时。
+
+## 隔离进程的日志来源适配器
+
+固定版 [ask](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/main.py#L422) 会经 [call](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/tool_calling_llm.py#L716-L754) 进入主循环。[自定义工具集](https://holmesgpt.dev/latest/data-sources/custom-toolsets/)可以提供独立动作，本次需要的是同一次读取的两路状态，重新读可能碰上别的实例。
+
+[内部启动器](../scripts/holmes_log_status.py)在独立子进程内临时绑定两个方法。执行前核对 10 个固定源码文件，校验加载位置、相关方法代码和上下文函数引用。保留原来的调度与参数，日志入口使用现有观察逻辑，主循环复用[回放的局部修改](../scripts/cart_stream_source.py)，每轮只在下一次模型输入的副本上附加说明。时间检查限含小数的适用请求，与盲测开关相同。不修改安装文件，正常退出和异常退出均解除绑定。这个入口没有增加按名称代查的工具，也没有改变任何授权。
+
+根目录在 PYTHONPATH 内时用 `python -B tests/holmes_log_status_repro.py "$HOLMES_SOURCE"`。需要完整的 27c623e 固定源树、LiteLLM 1.103.5、OpenAI 2.44.0、Pydantic 2.13.4 和 LITELLM_LOCAL_MODEL_COST_MAP=True。这里从编译后的固定源码提取定义并装载方法，使用模拟的模型、计数和日志读端。对比四组同样工具计划，每边 8 次调用。24 次上下文处理，其中 16 次非空历史都改用新列表。工具结果、计数输入、历史、计划和读取次数一致。启用时得到 8 条来源说明、3 条重叠说明，含 1 条仅筛选前配对。每轮最多增加 334 字节。这个验证不覆盖外部 CLI 依赖初始化或真实集群。
