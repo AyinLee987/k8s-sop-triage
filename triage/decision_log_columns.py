@@ -48,12 +48,30 @@ def _columns(contract, draft):
     return columns
 
 
+def _supports_row(row, columns, sources, filters, expected):
+    # Equal totals corroborate a sibling's scope, never the author's
+    # choice of stage. Require an exact value on its specified query.
+    distinct = False
+    for pos, value in row:
+        n = pos["issued"]
+        if n not in sources or sources[n][0] != expected:
+            return False
+        counts = sources[n][1]
+        if counts["matched"] != counts["available"]:
+            distinct = True
+        elif value != counts["available"] or filters[n] != columns[pos["column"] - 2]["filter"]:
+            return False
+    return distinct
+
+
 def review(history, draft, contract):
     """Check cited count stages only. No verdict on omitted Pods or later prose.
 
     Use DriftObserver.log_column_checks for an ongoing investigation. A checked
     table may still have unverified rows. A different filter precludes comparing
     its counts with the requested column, even when the numbers coincide.
+    A 'both' stage matches either requested count numerically. It does
+    not establish which counter the writer consulted.
     """
     turn, _ = drift_prompt._checked_history(history)
     skipped = {"through_turn": turn, "state": "not_checked"}
@@ -66,16 +84,14 @@ def review(history, draft, contract):
 
     sources = {}
     filters = {}
-    for n, scope, pattern, counts in citations._evidence(history, turn):
+    for n, scope, pattern, counts in citations._evidence(history, turn, allow_equal=True):
         sources[n] = scope, counts
         filters[n] = pattern
     requested = tuple(contract[k] for k in ("namespace", "start_time", "end_time"))
     pods = Counter(pod for pod, _ in rows)
     valid, unknown = [], []
     for pod, row in rows:
-        if pods[pod] != 1 or any(
-            pos["issued"] not in sources or sources[pos["issued"]][0] != (pod, *requested) for pos, _ in row
-        ):
+        if pods[pod] != 1 or not _supports_row(row, columns, sources, filters, (pod, *requested)):
             unknown.append(row[0][0]["line"])
         else:
             valid.append((pod, row))
@@ -90,7 +106,7 @@ def review(history, draft, contract):
             check = "different_filter"
         elif cell["stage"] == "neither":
             check = "other_value"
-        elif cell["stage"] == target:
+        elif cell["stage"] in (target, "both"):
             check = "as_requested"
         else:
             check = "other_stage"

@@ -72,9 +72,13 @@ def _page_counts(request, reply):
     return {k: counts[k] for k in ("matched", "available", "shown")}
 
 
-def _counts(request, reply):
+def _counts(request, reply, *, allow_equal=False):
     counts = _page_counts(request, reply)
-    if counts and counts["shown"] < counts["available"] < counts["matched"]:
+    if (
+        counts
+        and counts["shown"] < counts["available"]
+        and (counts["available"] < counts["matched"] or allow_equal is True)
+    ):
         return counts
     return None
 

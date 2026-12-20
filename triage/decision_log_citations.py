@@ -76,10 +76,10 @@ def _parse(draft):
     return rows
 
 
-def _evidence(history, turn):
+def _evidence(history, turn, *, allow_equal=False):
     for pos, req, reply in tool_coach._arrivals(history):
         _require(pos["turn"] == turn)
-        counts = decision_log_limits._counts(req, reply)
+        counts = decision_log_limits._counts(req, reply, allow_equal=allow_equal)
         if counts:
             args = query_review._object(req["function"]["arguments"])
             scope = tuple(args[k] for k in ("pod_name", "namespace", "start_time", "end_time"))
@@ -101,7 +101,10 @@ def _compare(rows, sources):
         for position, number in row:
             counts = sources[position["issued"]][1]
             matched, available = counts["matched"], counts["available"]
-            stage = "matched" if number == matched else "available" if number == available else "neither"
+            if matched == available == number:
+                stage = "both"
+            else:
+                stage = "matched" if number == matched else "available" if number == available else "neither"
             cells.append({**position, "stage": stage, "matched": matched, "available": available})
     return {"cells": cells, "unverified_rows": unverified}
 
