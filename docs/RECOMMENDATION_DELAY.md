@@ -77,3 +77,33 @@ python -B -m pytest tests/test_recommendation_intervals.py tests/test_product_ro
 ~~~
 
 [反例测试](../tests/test_recommendation_intervals.py)核对同时在途的请求、重复与缺失、不同进程、错误的父调用和计时冲突。现有 [OBI 配置](../monitoring/obi-values.yaml)没有导出这些逐笔区间，不将实验观测补到历史题。
+
+## 同一时间有两笔推荐时怎样关联
+
+[本机回环实验](../experiments/business/recommendation_loopback.py)在一个 Python 进程内启动两个独立的 gRPC 服务和两条客户端通道，只监听 127.0.0.1 随机端口。使用原版 `ListRecommendations` 方法，目录端是返回固定商品的替身。消息类型从已校验的 frontend Go 生成文件中的 protobuf 描述符取得。使用[原版服务锁定的包版本](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/recommendationservice/requirements.txt)，[关闭重试](https://grpc.io/docs/guides/retry/)。没有启动 Kubernetes。
+
+预热 2 笔。无额外等待、在目录端等 240 毫秒、在推荐抽样等 240 毫秒、两处各等 120 毫秒。四种条件两两组合，交换提交顺序，得到 12 对。使用相同商品、请求正文、推荐结果和列表日志。入口同步后开始计时。每对共用追踪标识，方法各有自己的跨度标识。两端用独立试验票据核对实际收到的子调用和处理器，未进入配对算法。计时记录单独乱序，反序再验。请求失败或数量不符时整轮报错。
+
+[三种配对](../experiments/business/recommendation_pairs.py)使用相同观测。前两种只看到时间。先限定目录调用必须完全落在本次推荐入口至打印之间。第一种取最晚结束的调用，同刻放弃。第二种联合匹配两笔请求，每次调用只能用一次，有多种方案就放弃。第三种按[直接父子关系](https://opentelemetry.io/docs/specs/otel/trace/api/#determining-the-parent-span-from-a-context)和时间一起校验。每种都独立判定目录调用内和调用外两段等待。打印前总时长减去目录客户端时长得到外段。每段低于 40 毫秒记为短，达到 80 毫秒记为长，中间暂缓。打印之后的耗时单列。阈值只用于本实验。
+
+**高分辨率计时下，唯一时间配对和直接父子关联打平。** Windows Python 3.12.10，三次各 24 笔，36 对入口至打印区间均交叠，却每对都只有一种可行的一一配法。
+
+| 方法 | 错配 | 等待位置组合判错 | 暂缓 | 请求和等待位置都正确 |
+| --- | ---: | ---: | ---: | ---: |
+| 最晚结束 | 11 | 8 | 0 | 61/72 |
+| 时间上一一配对且唯一 | 0 | 0 | 0 | 72/72 |
+| 同一追踪内的直接父调用 | 0 | 0 | 0 | 72/72 |
+
+三轮最晚结束法分别有 4、3、4 对重复认领同一调用，分别错判 3、2、3 笔的等待位置。只看最后的答案会漏掉 3 次错配。三轮打印后的耗时范围分别为 2–9、2–24、2–10 微秒。调度会改变重跑数字。
+
+首次试跑使用 `monotonic_ns()`，本机报告的分辨率为 15.625 毫秒，24 笔打印后的时长全部记成零。12 对中 8 对有两种配法。最晚结束法 14 笔判对位置、6 笔判错、4 笔暂缓，唯一时间配对只回答了 8 笔，父子关联回答了 24 笔且位置全对。换用 `perf_counter_ns()` 后检查单调性、不可调性与分辨率，保留整数微秒。两种时钟分属不同批次，不能将全部差异归因于时钟。
+
+在独立的 Python 3.12 环境中执行以下命令。测试使用本地双桩，无需安装可选依赖。
+
+~~~powershell
+python -m pip install --only-binary=:all: grpcio==1.59.2 protobuf==4.25.0
+python -B -m experiments.business.recommendation_loopback --source <固定源码根目录>
+python -B -m pytest tests/test_recommendation_pairs.py
+~~~
+
+**使用边界**　必须先确认单进程、时钟相同、两条记录均齐全、一次处理恰有一次同步目录调用。实验没有独立探测网络故障，没有对外宣称生产环境能按时间还原调用。单看 OBI 聚合直方图不能执行这三种配对。
