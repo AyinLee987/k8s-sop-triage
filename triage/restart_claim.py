@@ -11,12 +11,13 @@ from triage import (
     query_review,
     restart_coverage,
     tool_coach,
+    turn_replay,
 )
 
 # Counted claims must agree with the number of distinct rows. Don't combine fields.
 _WIDE = re.compile(
     r"(?:^|[，；、。])[ \t]*(?:(?P<count>[1-9][0-9]{0,5})[ \t]*个[ \t]*Pod[ \t]*restartCount[ \t]*全(?:为)?[ \t]*0"
-    r"|(?:(?:所有|全部)[ \t]*Pod|Pod[ \t]*全(?:部)?)[ \t]*(?:(?:Running/)?Ready(?:、|[ \t]*且))?"
+    r"|(?:(?:所有|全部)[ \t]*Pod|Pod[ \t]*全(?:部)?)(?:[ \t]*(?:Running/)?Ready(?:、|[ \t]*且))?"
     r"[ \t]*restartCount[ \t]*(?:=[ \t]*)?0)(?=[ \t]*(?:[，、。；）]|\Z))",
     re.ASCII | re.IGNORECASE,
 )
@@ -24,6 +25,7 @@ _GUARDS = re.compile(
     r"""["'“”‘’「」『』?？\x60\r\n]|无法|不能|并非|不是|不足|不代表|不等于|未核|未必|未确认|未证|不确定|不能排除"""
     r"|可能|是否|假设|如果|即使|引用|原话|转述|声称|据称|猜测|存疑|待查|有误|不成立|不正确|误判|未见"
     r"|不一定|并不|不应|未证明|尚需|待核|尚未|只统计|仅统计|尚不|何以|未查|未验证|未经|限于|引述|假如"
+    r"|不准确|不严谨|未必正确|本列|该列|这一列|表中|表内|表格显示|投影|按列|所示|所列|可见项|有待确认"
     r"|首(?:个|项)|第一|第\s*1|只(?:看|取|读|查|指|展示)|仅(?:看|取|读|查|指|展示|限)|\[\s*0\s*\]|containerStatuses",
     re.IGNORECASE,
 )
@@ -40,6 +42,17 @@ def _fields(report):
             yield f"root_causes.{i}.evidence.{j}", value
 
 
+def _separate_table(params, reply):
+    """A whole status object can include counters even if the query never spells out the key."""
+    state, body = turn_replay.visible_body(params, reply, "kubernetes_tabular_query")
+    if state != "verified" or "restartcount" in body.lower():
+        return False
+    if params["kind"].lower() not in ("pod", "pods"):
+        return True
+    # A known scalar such as phase or ready doesn't project an entire status.
+    return all(col.partition(":")[2] in restart_coverage._ALLOWED for col in params["columns"].split(","))
+
+
 def _source(history, count):
     turns, _ = dispatch_review._inventory(history, complete=True)
     returned = {
@@ -52,8 +65,11 @@ def _source(history, count):
             continue
         if fn["name"] == "kubernetes_jq_query":
             params = query_review._object(fn["arguments"])
-            if not params or any(
-                key in params["jq_expr"].lower() or key in msg["content"].lower()
+            if not params:
+                return None
+            state, body = turn_replay.visible_body(params, msg, fn["name"])
+            if state != "verified" or any(
+                key in params["jq_expr"].lower() or key in body.lower()
                 for key in ("restartcount", "containerstatuses")
             ):
                 return None
@@ -62,6 +78,8 @@ def _source(history, count):
         if not params:
             return None
         if "restartcount" not in params["columns"].lower():
+            if not _separate_table(params, msg):
+                return None
             continue
         if table or any(
             params.get(k) not in (None, "") for k in ("label_selector", "field_selector", "filter_pattern")
@@ -81,10 +99,11 @@ def review(history, pending):
     try:
         if not (report := cart_claim._report(pending)):
             return None
-        hits = [(path, text, m) for path, text in _fields(report) for m in _WIDE.finditer(text)]
-        if len(hits) != 1:
+        hits = ((path, text, m) for path, text in _fields(report) for m in _WIDE.finditer(text))
+        first = next(hits, None)
+        if first is None or next(hits, None) is not None:
             return None
-        field, text, match = hits[0]
+        field, text, match = first
         if _GUARDS.search(text) or not (source := _source(history, match["count"])):
             return None
         turn, table = source

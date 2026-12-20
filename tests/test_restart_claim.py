@@ -84,6 +84,10 @@ def test_earlier_parallel_table_can_be_cross_checked_without_asserting_a_mistake
         WIDE + "？",
         "如果，" + WIDE,
         WIDE + "，不代表全部状态",
+        WIDE + "，限本列",
+        "按当前投影，" + WIDE,
+        WIDE + "，这个说法不准确",
+        "所有 Pod" + " " * 10000 + "1",
         "引用，" + WIDE,
         "“" + WIDE + "”",
         WIDE + "，只查了 [0]",
@@ -159,3 +163,25 @@ def test_no_untrusted_report_slots_multiple_targets_or_pending_tools():
 def test_other_status_query_prevents_a_link(expr):
     rows = _prefix([page("private-1 0")], [entry(expr=expr, rows=1)])
     assert bool(check(rows, draft())) == (expr == ".metadata.name")
+
+
+@pytest.mark.parametrize(
+    "expr", [".status.containerStatuses[*]", ".status.containerStatuses[0]", ".status", ".metadata.name"]
+)
+@pytest.mark.parametrize("data", ["private-1", "map[name:api restartCount:1]"])
+def test_second_table_may_hide_whole_status_in_an_unlabelled_column(expr, data):
+    a, b = page("private-1 0"), table(data, expr=expr)
+    for rows in (_prefix([a, b]), _prefix([b], [a])):
+        assert bool(check(rows, draft())) == (expr == ".metadata.name" and data == "private-1")
+
+
+@pytest.mark.parametrize(
+    "extra", [entry(expr=".metadata.name", rows=1), table("Running", expr=".status.phase")]
+)
+def test_unrelated_page_must_agree_with_its_request(extra):
+    rows = _prefix([page("private-1 0")], [extra])
+    assert check(rows, draft())
+    rows[-1]["content"] = (
+        rows[-1]["content"].replace(".metadata.name", ".status").replace(".status.phase", ".status")
+    )
+    assert check(rows, draft()) is None
