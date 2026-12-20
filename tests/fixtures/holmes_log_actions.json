@@ -1,0 +1,119 @@
+{
+  "actor": "gpt-6.2-sol",
+  "effort": "ultra",
+  "version": "06bf2807",
+  "rows": [
+    {
+      "code": 8565,
+      "first": "U B",
+      "review": "U B",
+      "last": "N",
+      "sha256": "42840d8aded9ba6a7aebf23d6ec33925da3c7bb435d0b82a5c0788d6de006c85"
+    },
+    {
+      "code": 2979,
+      "first": "U P",
+      "review": "U P",
+      "last": "U",
+      "sha256": "378c1795746560e3eaf3dfd2a14ee973fc15d10fd164132932c467066a85ff3d"
+    },
+    {
+      "code": 6653,
+      "first": "U B",
+      "review": "U B",
+      "last": "N",
+      "sha256": "ddecbd562281a9ffe5106b251741ef5083151efe09462df1de36107966217d1a"
+    },
+    {
+      "code": 5571,
+      "first": "U B",
+      "review": "U B",
+      "last": "N",
+      "sha256": "a5df96097616e33d749c4dbc2a7a602665972647b834d6b95286ef4cce4c353e"
+    },
+    {
+      "code": 2675,
+      "first": "Y -",
+      "review": "Y -",
+      "last": "Y",
+      "sha256": "bcbe34398e694a499f8c57a56446b75365bed5671f2c2823d72c564dd769cbcb"
+    },
+    {
+      "code": 7530,
+      "first": "U B",
+      "review": "U B",
+      "last": "Y",
+      "sha256": "51f8e0fba9098871392916c9f57a7d8446f6be0b9c1f3a0b2772807547e30860"
+    },
+    {
+      "code": 2025,
+      "first": "U B",
+      "review": "U B",
+      "last": "N",
+      "sha256": "eeba3978bc65d75ca8856ba659fdc7bda4e4632b1c6f7e12fc40accca92605ce"
+    },
+    {
+      "code": 5843,
+      "first": "U B",
+      "review": "U B",
+      "last": "Y",
+      "sha256": "478a34953a76e7097065dedf6614eb54bf19ea0b5dfdcfad656f0954dbd704e1"
+    },
+    {
+      "code": 3449,
+      "first": "U B",
+      "review": "U B",
+      "last": "N",
+      "sha256": "42840d8aded9ba6a7aebf23d6ec33925da3c7bb435d0b82a5c0788d6de006c85"
+    },
+    {
+      "code": 8683,
+      "first": "Y -",
+      "review": "Y -",
+      "last": "Y",
+      "sha256": "bcbe34398e694a499f8c57a56446b75365bed5671f2c2823d72c564dd769cbcb"
+    },
+    {
+      "code": 3752,
+      "first": "U B",
+      "review": "U B",
+      "last": "Y",
+      "sha256": "2dddf52d4fc61cc7bc4142c6bd0b351f2ab73210f440ab9feb5eaaa101181676"
+    },
+    {
+      "code": 5070,
+      "first": "U B",
+      "review": "U B",
+      "last": "N",
+      "sha256": "49991e6487e6f66664367a93e2079503395e480282f9f5a2846c9acc22c2e0b6"
+    },
+    {
+      "code": 4709,
+      "first": "U B",
+      "review": "N -",
+      "last": "N",
+      "sha256": "5d39ace7d3d58dc0fc92c65bfac16fc37c23cfbdc877eaf1593362597ee4d874"
+    },
+    {
+      "code": 4097,
+      "first": "U B",
+      "review": "N -",
+      "last": "N",
+      "sha256": "5d39ace7d3d58dc0fc92c65bfac16fc37c23cfbdc877eaf1593362597ee4d874"
+    },
+    {
+      "code": 1257,
+      "first": "U P",
+      "review": "U P",
+      "last": "U",
+      "sha256": "b2614427149be1e2ace9d572c744a1fc019419deb64854a0256b3e672d371c97"
+    },
+    {
+      "code": 8413,
+      "first": "U B",
+      "review": "U B",
+      "last": "Y",
+      "sha256": "3e981a5f76bf9ff52e5550f93948385136e8611f8050d5a6ba1650f0062f31aa"
+    }
+  ]
+}
