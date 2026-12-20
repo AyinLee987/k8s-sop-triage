@@ -72,3 +72,16 @@ python -m pytest tests/test_alert_receiver.py tests/test_alert_diagnosis_rejecti
 ~~~
 
 用临时目录、回环 HTTP 和模拟观察器覆盖并发通知、跨日预留、同秒同名、部分写入、写满磁盘、原子替换失败、线程启动失败、异常响应、截断后保留用量、双向重放、混合转发和旧版日志恢复。仅运行不打开本地端口的用例时加 `-k "not http and not events_endpoint"`。无需访问集群或调用付费模型。
+
+## 排查期间并入的告警
+
+如果本地 `report.md` 在结论前出现“接收器补充的告警”，请对照已有结论检查这些症状。比如首批是慢请求增多，后面又收到下单慢，先看原答有没有解释下单路径。初始监控摘要可能已经包含下单耗时。不能仅凭提醒判断 Agent 忽略了信息、告警仍在持续或两个症状同源。
+
+[Alertmanager 分组计时](https://prometheus.io/docs/alerting/latest/configuration/#route)允许新告警在后续通知到达。本项目[每隔 5 分钟检查组内变化](../monitoring/kps-values.yaml#L38-L53)。[FL04 集群练习](ALERTING.md#端到端验证fl04--sop-lab-32026-12-09)确实发生过开查后再并入下单慢。[PagerDuty 的时间分组](https://support.pagerduty.com/main/docs/time-based-alert-grouping)也允许一个事故收到多条事件。[COLA](https://arxiv.org/abs/2403.06485)研究如何判断告警是否关联。本次只核对接收记录和首批清单，保留既有归并规则，不做因果推断。
+
+- [接收器](../scripts/alert_receiver.py)按本次新增键回查原始通知。事件里的 `alerts` 为整组名称去重排序，`keys` 只含本次新增键，不可按下标配对。
+- 计入成功登记开始后、模型调用返回计时完毕且接收器首次持锁取快照之前，已成功记录到 `skip` 的新增键。它可能早在开查前就开始告警。以接收器处理顺序为准，无法从中推断模型实际生成某句话的时刻。
+- 只列出[现有三条规则](../monitoring/loki-rules-boutique.yaml)中首批清单未列出的类型。同类多次只列一次，同批一键多名时忽略该键。仅记录、调用失败、无有效诊断或快照后才入账的情况均不追加。
+- 补充信息只在这次运行的本地报告中。既不重新调查，也不写入首问、`incident.json`、公开事件的新字段或复核包。重启不恢复内存中的临时收集结果，单独用调查 JSON 重建报告不会还原这段提示。
+
+[并发对照](../tests/test_alert_attachments.py)覆盖采样、等待回答、写入调查文件、重复投递、混合恢复、写入失败、重启与下次调查隔离。

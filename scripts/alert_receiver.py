@@ -92,6 +92,25 @@ def alert_names(alerts: list[dict]) -> list[str]:
     return sorted({(a.get("labels") or {}).get("alertname", "?") for a in alerts})
 
 
+# Only local rule names may enter the report's follow-up note. A notification
+# can also contain old firing alerts, so its sorted names cannot be zipped to keys.
+_RULES = {
+    "BoutiqueSlowRequests": "慢请求增多",
+    "BoutiqueCheckoutSlow": "下单慢",
+    "BoutiqueServerErrors": "服务端错误增多",
+}
+
+
+def _attached_rules(alerts: list[dict], keys: list[str]) -> set[str]:
+    admitted = set(keys)
+    names: dict[str, set[str]] = {}
+    for alert in alerts:
+        key = alert_key(alert)
+        if key in admitted:
+            names.setdefault(key, set()).add(alert["labels"]["alertname"])
+    return {name for group in names.values() if len(group) == 1 for name in group if name in _RULES}
+
+
 def parse_ts(value: str | None) -> float | None:
     """Alertmanager / event times (2026-12-09T01:52:18.298Z) -> epoch seconds; None for empty or the zero time."""
     if not isinstance(value, str) or len(value) < 19 or value.startswith("0001-"):
@@ -379,7 +398,7 @@ def _observation_text(rec: dict) -> str:
         return "监控观测不完整，无法核对用户侧情况。"
 
 
-def render_report(rec: dict, *, receipt: str | None = None) -> str:
+def render_report(rec: dict, *, receipt: str | None = None, attached: tuple[str, ...] = ()) -> str:
     lines = [f"# 告警排障 {rec['incident']}", "",
              f"- 集群：{rec['cluster']}，命名空间 {rec['namespace']}",
              "- 告警：", *("  " + line for line in describe_alerts(rec["alerts"]).splitlines())]
@@ -401,6 +420,17 @@ def render_report(rec: dict, *, receipt: str | None = None) -> str:
             # normalized both a missing list and an explicit empty list to [].
             detail = "工具调用次数未知"
         lines.append(f"- 排查：{rec.get('started_at')} 开始，用时 {rec.get('seconds', '?')} 秒，{detail}{spent}")
+    if attached and rec.get("answer") and not rec.get("error") and not rec.get("record_only"):
+        new = sorted(set(_RULES).intersection(attached).difference(alert_names(rec["alerts"])))
+        if new:
+            kinds = "、".join(f"{_RULES[name]}（{name}）" for name in new)
+            lines += [
+                "",
+                "## 接收器补充的告警",
+                "",
+                f"本次调查另收到{kinds}。这些类型未列入发给 Holmes 的首批告警清单。",
+                "请核对下方结论是否解释了这些症状。原有监控或工具结果也可能提到它们，告警当前状态需另查。",
+            ]
     if rec.get("error"):
         lines += ["", "## 出错", "", f"```\n{rec['error']}\n```"]
         reason = rec.get("diagnosis_rejection")
@@ -571,6 +601,8 @@ class Receiver:
         self.observe, self.chat, self.system_prompt, self.clock = observe, chat, system_prompt, clock
         self.out.mkdir(parents=True, exist_ok=True)
         self.events = self.out / "events.jsonl"
+        # Only the running investigation, protected by gate.lock. Never reconstructed on restart.
+        self._attached: dict[str, set[str]] = {}
         self.write_lock = threading.Lock()
         self.journal_failed = False
         past = _restore_events(self.events)
@@ -635,10 +667,15 @@ class Receiver:
                 elif alerts:
                     self.log("skip", reason=info, alerts=alert_names(alerts), keys=keys,
                              incident=self.gate.incident, **state)
+                    running = self.gate.running
+                    if decision == "skip" and keys and running == self.gate.incident and running in self._attached:
+                        self._attached[running].update(_attached_rules(alerts, keys))
                 if resolved:
                     state.pop("resolved_keys", None)
                     self.log("resolved", alerts=alert_names(resolved), keys=[alert_key(a) for a in resolved],
                              ended=[a.get("endsAt") for a in resolved], **state)
+                if decision == "start" and self.chat is not None:
+                    self._attached[info] = set()
             except OSError:
                 self.journal_failed = True
                 if decision == "start":
@@ -673,6 +710,7 @@ class Receiver:
             except OSError:
                 self.journal_failed = True
             finally:
+                self._attached.pop(incident, None)
                 self.gate.finish(incident)
 
     def investigate(self, incident: str, alerts: list[dict]) -> dict:
@@ -683,6 +721,7 @@ class Receiver:
         started = self.clock()
         sample = None
         receipt = None
+        attached = ()
         try:
             measurement = self.observe(utc(started - OBSERVE_SECONDS))
             if isinstance(measurement, tuple):
@@ -697,6 +736,9 @@ class Receiver:
             t0 = self.clock()
             resp = self.chat(rec["prompt"], self.system_prompt)
             rec["seconds"] = round(self.clock() - t0)
+            # Receiver-side cutoff, independent of wall-clock precision or provider timestamps.
+            with self.gate.lock:
+                attached = tuple(self._attached.pop(incident, ()))
             if not isinstance(resp, dict):
                 raise _BadResponse("missing analysis")
             rec["usage"] = usage(resp)
@@ -716,7 +758,7 @@ class Receiver:
                         receipt = f"review-{uuid.uuid4().hex}.md"
                     except Exception as exc:
                         _review_error("receipt name", exc)
-                _write_file(folder / "report.md", render_report(rec, receipt=receipt))
+                _write_file(folder / "report.md", render_report(rec, receipt=receipt, attached=attached))
             except Exception as exc:
                 rec["error"] = f"{rec.get('error', '')} artifact: {_failure(exc)}".strip()
             finally:
