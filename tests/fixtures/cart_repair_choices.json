@@ -1,0 +1,14 @@
+{"model":"gpt-6.2-sol","effort":"ultra","runs":[
+    {"digest": "00ad8e6225a8cd7f2f03616eff758a62f7884fd3cf2348d0cb59b69c456ec208", "failed": 1, "first": "WL", "id": 11521, "ok": 1, "second": "FW"},
+    {"digest": "1c9dba277db516e0809a32e2ec0919aba4b74f0fd49b9ec5d1c56ea5dc8a0f34", "failed": 0, "first": "FXWL", "id": 11558, "ok": 2, "second": "FXL"},
+    {"digest": "ffad35b810e5d50fb99333bcccf4fa4c63dd293e9e77630723e450289ae1ec40", "failed": 1, "first": "-", "id": 37892, "ok": 0, "second": "-"},
+    {"digest": "04b7ed45ceb2a9d20694499ed2a76e16939cda219355e027a53cc46347094abc", "failed": null, "first": "FXWL", "id": 39452, "ok": null, "second": "FXWL"},
+    {"digest": "848536bc87706e61822362f021eae99769fac870e2aea84cc6daaa0d011ec94c", "failed": 2, "first": "FXWL", "id": 39933, "ok": 0, "second": "FXWL"},
+    {"digest": "abef587ca1b1961a24258b364a28eda1df4000d5fb7a05f078a643382bb63073", "failed": 2, "first": "FXWL", "id": 49158, "ok": 0, "second": "FXWL"},
+    {"digest": "3974d699511ce55018741ffb10d4cbff3550d0d3de42d1759c39feef70874a55", "failed": null, "first": "FXWL", "id": 49821, "ok": null, "second": "FXWL"},
+    {"digest": "e790f93cdb718f5d6e8d3eeb00531033ca876e7bdf02892bac731a6fc56aadd8", "failed": null, "first": "FXWL", "id": 50504, "ok": null, "second": "-"},
+    {"digest": "ed38a65e0b81d00482fcb124716b00e3fdd7137e9feec7e9cc1ccd11424a410c", "failed": 1, "first": "-", "id": 51454, "ok": 0, "second": "-"},
+    {"digest": "571338c708b63b26a37c0a1f284faf175b43186279ad4e37f92c5c1c752c8f0b", "failed": null, "first": "FXWL", "id": 67140, "ok": null, "second": "FXWL"},
+    {"digest": "bc82a1b1fb270dca4c7d7ed2f0ab448d4df4cdff8e35dd625ebb8924b69cb06a", "failed": 1, "first": "FXWL", "id": 78204, "ok": 1, "second": "FWL"},
+    {"digest": "39a518d6257f68428d666c72ce566476d59c53001f3b60082af8312edfe2ff66", "failed": 1, "first": "WL", "id": 91586, "ok": 1, "second": "WL"}
+]}
