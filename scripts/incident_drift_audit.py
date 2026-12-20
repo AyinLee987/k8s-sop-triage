@@ -106,15 +106,15 @@ def run():
     return {"coverage": totals, "ms": _timings(elapsed)}
 
 
-def _published(source, directory, old):
+def _published(source, directory, old, followup):
     from scripts import trajectory_review
 
     with patch.object(trajectory_review, "uuid", SimpleNamespace(uuid4=lambda: uuid.UUID(int=1))):
-        mode = (
-            patch.object(incident_drift, "overview", lambda raw, entry, original: original)
-            if old
-            else nullcontext()
-        )
+        mode = nullcontext()
+        if old and followup:
+            mode = patch.object(incident_drift, "_followup", return_value="")
+        elif old:
+            mode = patch.object(incident_drift, "overview", lambda raw, entry, original: original)
         with mode:
             start = time.perf_counter()
             trajectory_review.prepare(source, directory)
@@ -122,10 +122,10 @@ def _published(source, directory, old):
     return elapsed
 
 
-def _compare_pages(source, directory, extra, reverse):
+def _compare_pages(source, directory, extra, reverse, *, followup=False):
     elapsed = {}
     for side in ("after", "before") if reverse else ("before", "after"):
-        elapsed[side] = _published(source, directory / side, side == "before")
+        elapsed[side] = _published(source, directory / side, side == "before", followup)
     old = directory / "before"
     new = directory / "after"
     paths = {p.relative_to(old) for p in old.rglob("*") if p.is_file()}
@@ -150,7 +150,7 @@ def _timings(samples):
     }
 
 
-def bundles():
+def bundles(*, followup=False):
     """Two disposable real local review directories per record. Alternate which arm runs first."""
     from scripts import trajectory_cost
 
@@ -160,16 +160,27 @@ def bundles():
         entry = review_queue.local_entry(raw)
         rows = incident_drift.first_tools(raw, entry)
         require(rows is not None)
-        extra = incident_drift._addition(rows, entry, review_queue.first_visible(entry))
+        original = review_queue.first_visible(entry)
+        primary = incident_drift._addition(rows, entry, original)
+        sources = incident_drift._sources(rows, entry, original) if primary else []
+        pages = incident_drift._links(raw, sources) if sources else []
+        later = incident_drift._render(pages)
+        extra = later if followup else primary + ("\n" + later if later else "")
         source = trajectory_cost.DEFAULT / (case + ".json")
         require(holmes_io._same_json(raw, holmes_io.read_response(source)))
         with tempfile.TemporaryDirectory(prefix="incident-pair-") as tmp:
-            elapsed, files = _compare_pages(source, Path(tmp), extra, index % 2)
+            elapsed, files = _compare_pages(source, Path(tmp), extra, index % 2, followup=followup)
         require(holmes_io._same_json(raw, holmes_io.read_response(source)))
         for key in elapsed:
             times[key].append(elapsed[key])
         times["delta"].append(elapsed["after"] - elapsed["before"])
-        totals.update(runs=1, changed=int(bool(extra)), files=files, shown=len(rows) if extra else 0)
+        totals.update(
+            runs=1,
+            changed=int(bool(extra)),
+            files=files,
+            first_actions=len(rows) if primary else 0,
+            later_pages=len({p["issued"] for p in pages}),
+        )
     return {"publication": totals, "ms": {key: _timings(samples) for key, samples in times.items()}}
 
 
@@ -266,6 +277,10 @@ if __name__ == "__main__":
     mode.add_argument(
         "--evidence", action="store_true", help="verify later pages against every visible prefix"
     )
+    mode.add_argument("--followup", action="store_true", help="compare publication with first pointers alone")
     args = parser.parse_args()
-    check = bundles if args.bundles else evidence if args.evidence else run
-    print(json.dumps(check(), sort_keys=True))
+    if args.bundles or args.followup:
+        result = bundles(followup=args.followup)
+    else:
+        result = evidence() if args.evidence else run()
+    print(json.dumps(result, sort_keys=True))

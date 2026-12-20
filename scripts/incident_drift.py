@@ -137,12 +137,82 @@ def _addition(rows, entry, original):
     return "\n".join(lines) + "\n"
 
 
+def _metadata_text(page):
+    field = {"replicasets": "ReplicaSet 发布序号", "endpointslices": "EndpointSlice 服务标签"}[
+        page["resource"]
+    ]
+    if page["projection"] == "not_projected":
+        text = ("本页有数据。" if page.get("other_verified") else "") + f"查询没有选取 {field}。"
+    elif page["state"] == "diagnostic":
+        text = f"查询报错，未核实 {field}。"
+    elif page["state"] == "empty":
+        text = f"结果为空，未核实 {field}。"
+    elif values := page.get("values"):
+        text = f"{field}在 {values['rows']} 行中有 {values['nonblank']} 行非空。"
+        if not values["named"]:
+            text += "未核实直接输出的对象名。"
+    else:
+        text = f"未核实 {field} 的值。"
+    if page.get("selected"):
+        text += "另按名称筛选。"
+    return text
+
+
+def _comparison(page):
+    if "shown" in page:
+        return drift_log_followup._comparison(page)
+    text = "选择器有变化。" if page["changed_selectors"] else "选择器参数相同。"
+    if page["original_filter"]:
+        text += "原表另有整行筛选。"
+    return text
+
+
+def _render(pages):
+    if not pages:
+        return ""
+    by_page = {}
+    for page in pages:
+        by_page.setdefault(page["issued"], []).append(page)
+    lines = ["### 后查取到了什么", ""]
+    for n, group in by_page.items():
+        p = group[0]
+        heading = f"第 {p['turn']} 轮发出 #{n}（归档 #{p['archive']}，第 {p['visible_from']} 轮可见）"
+        if "shown" in p:
+            detail = f"同名 Pod 日志展示 {p['shown']:,}/{p['available']:,} 行。"
+        else:
+            # A common page can be comparable to one source but not another.
+            # Do not borrow a field count from a different selector comparison.
+            detail = ""
+        lines.append(f"- {heading}。{detail}")
+        for source in group:
+            result = (_metadata_text(source) if "projection" in source else "") + _comparison(source)
+            lines.append(f"  - 对照发出 #{source['prior_issued']} 的原请求。{result}")
+    if any("shown" in p for p in pages):
+        lines.extend(["", "同名不保证是同一实例。原时间窗无效，只核对展示行，无法确认时间覆盖。"])
+    if any("projection" in p for p in pages):
+        lines.extend(["", "这里只对照后续同类 jq 的取值，不能确认前后是同一批对象。"])
+    lines.extend(["", "这些后查不能证明 Agent 主动纠错，未列出后查也不代表没有改过。"])
+    return "\n".join(lines) + "\n"
+
+
+def _followup(raw, rows, entry, original):
+    sources = _sources(rows, entry, original)
+    return _render(_links(raw, sources)) if sources else ""
+
+
 def overview(raw, entry, original):
     """Only enrich the single local overview. A failed check must not suppress it."""
     try:
-        extra = _addition(first_tools(raw, entry), entry, original)
+        rows = first_tools(raw, entry)
+        extra = _addition(rows, entry, original)
     except Exception:  # noqa: BLE001 - this optional local check cannot suppress the existing review
         return original
     if not extra:
         return original
+    try:
+        later = _followup(raw, rows, entry, original)
+    except Exception:  # noqa: BLE001 - a bad later receipt must not withdraw the earlier evidence
+        later = ""
+    if later:
+        extra += "\n" + later
     return extra + ("\n" + original if original else "")
