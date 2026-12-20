@@ -32,7 +32,7 @@ def _require(ok):
         raise ValueError("unexpected tool message comparison")
 
 
-def _harness(
+def _environment(
     source,
     enabled,
     *,
@@ -44,7 +44,6 @@ def _harness(
     previous_failure=None,
     previous_input=None,
     clock=stages._Clock,
-    params_for=trial._params,
     window_bounds=False,
     precise=False,
 ):
@@ -104,6 +103,11 @@ def _harness(
         return backend(SimpleNamespace(_fetch_kubectl_logs=read), params)
 
     tool._toolset.fetch_pod_logs = fetch
+    return dispatch, scenario, api
+
+
+def _harness(source, enabled, *, params_for=trial._params, **options):
+    dispatch, scenario, api = _environment(source, enabled, **options)
     span = SimpleNamespace(start_span=lambda **kw: nullcontext(SimpleNamespace(log=upstream._ignore)))
 
     def run(case, *, start=0, end=1000, previous_only=False, budget=50000, gate=None, before=None):

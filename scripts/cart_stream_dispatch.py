@@ -83,6 +83,7 @@ def _compile(
     metadata_followup=False,
     log_count_guide=False,
     log_display_guide=False,
+    window_bounds=False,
 ):
     """Keep the full method including choice folding, terminal handling and approval staging."""
     text = overlay.checked(source, enabled=enabled, shadow=shadow)
@@ -97,6 +98,8 @@ def _compile(
         log_display_guide,
     ):
         _require(type(followup) is bool and (not followup or verified_prompt is True))
+    _require(type(window_bounds) is bool)
+    wire = "messages"
     if log_prompt or verified_prompt:
         _require(not (log_prompt and verified_prompt))
         reader = "next_verified_input" if verified_prompt else "next_log_input"
@@ -118,11 +121,13 @@ def _compile(
         # Lab only. Keep the provider's user-tag handling after the temporary edit.
         origin = "messages=parse_messages_tags(messages),"
         _require(enabled and shadow and text.count(origin) == 1)
-        text = text.replace(
-            origin,
-            f"messages=parse_messages_tags(cart_selector.{reader}(messages, "
-            f"compacted=limit_result.conversation_history_compacted, max_added_bytes=1024{option}) or messages),",
+        wire = (
+            f"cart_selector.{reader}(messages, "
+            f"compacted=limit_result.conversation_history_compacted, max_added_bytes=1024{option}) or messages"
         )
+        text=text.replace(origin, f"messages=parse_messages_tags({wire}),")
+    if window_bounds:
+        text=overlay.with_windows(text,wire)
     tree = ast.parse(text)
     (merge,) = [v for v in tree.body if getattr(v, "name", None) == "_merge_choices"]
     (cls,) = [v for v in tree.body if getattr(v, "name", None) == "ToolCallingLLM"]

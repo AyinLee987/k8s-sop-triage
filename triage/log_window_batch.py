@@ -1,0 +1,119 @@
+"""One-use, batch-local window feedback for a host with verified log delivery.
+
+Start after appending the assistant draft. Run invoke in each worker, accept on
+the host after serialization, and input once just before the next model call.
+"""
+
+from __future__ import annotations
+
+from copy import deepcopy
+
+from triage import (
+    dispatch_review,
+    drift_prompt,
+    holmes_io,
+    log_delivery,
+    log_window_capture,
+)
+
+_require = dispatch_review._require
+_MARK = drift_prompt._WINDOW_GUIDE
+
+
+def _bare(row):
+    return {k: v for k, v in row.items() if k != "token_count"}
+
+
+def _prefix(rows):
+    return log_delivery._hash([_bare(row) for row in rows])
+
+
+class WindowBatch:
+    def __init__(self, history):
+        self._scope = object()
+        self._notes = {}
+        self._start = None
+        try:
+            if not any(
+                c["function"]["name"] == "fetch_pod_logs" for c in history[-1].get("tool_calls") or []
+            ):
+                return
+            dispatch_review._inventory(history)
+            self._start = (len(history), _prefix(history))
+        except Exception:  # noqa: BLE001 - an unsupported draft cannot affect dispatch
+            return
+
+    def invoke(self, fn, *, tool_to_call, **kwargs):
+        if self._start is None:
+            return fn(tool_to_call=tool_to_call, **kwargs), None
+
+        def run(request):
+            return fn(tool_to_call=request, **kwargs)
+
+        call, receipt = log_delivery.dispatch(run, tool_to_call)
+        return call, (self._scope, receipt) if receipt else None
+
+    def accept(self, call, ticket, message):
+        """Store only fingerprints and the safe note after the host serializes this call."""
+        if ticket is None or self._start is None:
+            return
+        try:
+            owner, receipt = ticket
+            _require(owner is self._scope and type(receipt) is log_delivery.Receipt)
+            request = receipt._request()
+            _require(request is not None)
+            info = receipt.visible(request, call, message)
+            _require(info and info["check"] == "window")
+            key = receipt._request_digest
+            _require(key not in self._notes)
+            self._notes[key] = (log_delivery._hash(message), log_window_capture.describe(info))
+        except Exception:  # noqa: BLE001 - conflicting evidence invalidates this batch
+            self._start = None
+
+    def input(self, history, *, compacted, max_added_bytes=1024, existing=None):
+        """Apply all captured offsets or none. Existing host annotations always have priority."""
+        start, self._start = self._start, None
+        notes, self._notes = self._notes, {}
+        base = history if existing is None else existing
+        if compacted is not False or not start or not notes:
+            return base
+        try:
+            _require(type(max_added_bytes) is int and 0 < max_added_bytes <= 1024)
+            turn, issued = drift_prompt._checked_history(history)
+            size, fingerprint = start
+            _require(len(history) > size and _prefix(history[:size]) == fingerprint)
+            _require(type(base) is list and len(base) == len(history))
+            _require(holmes_io._same_json(history[:size], base[:size]))
+            calls = {r["id"]: r["function"] for r in history[size - 1]["tool_calls"]}
+            budget = max_added_bytes
+            edits = {}
+            for i in range(size, len(history)):
+                row, current = history[i], base[i]
+                _require(row["role"] == "tool")
+                _require(holmes_io._same_json(_bare(row), {**_bare(current), "content": row["content"]}))
+                _require(current["content"].startswith(row["content"]) and _MARK not in current["content"])
+                prior = current["content"][len(row["content"]) :]
+                if prior:
+                    _require(any(prior.startswith("\n\n" + mark) for mark in drift_prompt._TEMPORARY_MARKS))
+                    _require("token_count" not in current)
+                else:
+                    _require(holmes_io._same_json(row, current))
+                budget -= len(prior.encode("utf8"))
+                cid = row["tool_call_id"]
+                fn = calls[cid]
+                key = log_delivery._hash([cid, fn["name"], fn["arguments"]])
+                if key not in notes:
+                    continue
+                digest, description = notes.pop(key)
+                _require(digest == log_delivery._hash(_bare(row)))
+                suffix = f"\n\n{_MARK}第 {turn} 轮 #{issued[cid]}。{description}"
+                budget -= len(suffix.encode("utf8"))
+                edits[i] = suffix
+            _require(not notes and budget >= 0)
+            result = deepcopy(base)
+            for i, suffix in edits.items():
+                result[i]["content"] += suffix
+                result[i].pop("token_count", None)
+            return result
+        except Exception:  # noqa: BLE001 - keep the unmodified host input on any mismatch
+            return base

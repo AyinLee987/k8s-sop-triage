@@ -46,6 +46,63 @@ def checked(source, *, enabled, shadow=False):
     return _edit(original, shadow=shadow) if enabled else original
 
 
+def with_windows(text, existing="messages"):
+    """Local compiled loop only. The host still owns all scheduling and approvals."""
+    marker = "messages=parse_messages_tags(" + existing + "),"
+    send = (
+        "messages=parse_messages_tags(_window_batch.input(messages, "
+        "compacted=limit_result.conversation_history_compacted, existing=" + existing + ") "
+        "if _window_batch is not None else " + existing + "),"
+    )
+    start = (
+        "        from functools import partial as _window_wrap\n"
+        "        from triage.log_window_batch import WindowBatch\n"
+        "        _window_batch = None\n"
+        "        _use_windows = (not tool_decisions and not frontend_tool_results "
+        "and not tool_number_offset and not iteration_offset)\n"
+    )
+    append = "                        messages.append(tool_call_result.to_llm_message())\n"
+    edits = [
+        (_BEFORE, start + _BEFORE),
+        (marker, send),
+        (
+            "                futures = []\n",
+            (
+                "                _window_batch = WindowBatch(messages) if _use_windows else None\n"
+                "                futures = []\n"
+            ),
+        ),
+        (
+            "                        self._invoke_llm_tool_call,\n",
+            (
+                "                        _window_wrap(_window_batch.invoke, self._invoke_llm_tool_call)\n"
+                "                        if _window_batch is not None else self._invoke_llm_tool_call,\n"
+            ),
+        ),
+        (
+            "                    tool_call_result: ToolCallResult = future.result()\n",
+            (
+                "                    if _window_batch is None:\n"
+                "                        tool_call_result = future.result()\n"
+                "                    else:\n"
+                "                        tool_call_result, _window_ticket = future.result()\n"
+            ),
+        ),
+        (
+            append,
+            append + "                        if _window_batch is not None:\n"
+            "                            _window_batch.accept(tool_call_result, _window_ticket, messages[-1])\n",
+        ),
+    ]
+    if any(key in text for key in ("_window_batch", "_use_windows", "_window_wrap", "_window_ticket")):
+        raise ValueError("unexpected window binding")
+    for needle, addition in edits:
+        if text.count(needle) != 1:
+            raise ValueError("unexpected window integration point")
+        text = text.replace(needle, addition)
+    return text
+
+
 def diff(source):
     original = checked(source, enabled=False)
     first, second = [v.splitlines(keepends=True) for v in (original, _edit(original))]
