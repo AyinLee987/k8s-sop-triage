@@ -44,6 +44,26 @@ class Trace:
 
 # ---------- summarizers (pure functions on kubectl JSON; also used by the rule/code arms) ----------
 
+def _log_scope(meta: dict, spec: dict, containers: list[dict]) -> dict:
+    """A Pod may have a different kubectl default, even when only one status has arrived."""
+    app = (meta.get("labels") or {}).get("app")
+    specs = spec.get("containers", [])
+    if not isinstance(specs, list) or not all(isinstance(row, dict) for row in specs):
+        return {"log_container": None}
+    declared = [c.get("name") for c in specs]
+    reported = [c.get("name") for c in containers]
+    annotations = meta.get("annotations") or {}
+    if not isinstance(annotations, dict):
+        return {"log_container": None}
+    default = annotations.get("kubectl.kubernetes.io/default-container")
+    if (len(declared) <= 1 and len(reported) <= 1 and (not default or default == app)
+            and (not declared or declared == [app]) and (not reported or reported == [app])):
+        return {}
+    # Do not forward arbitrary annotation text. None explicitly marks an unresolved target.
+    matched = app in ("api", "worker", "redis") and declared.count(app) == reported.count(app) == 1
+    return {"log_container": app if matched else None}
+
+
 def summarize_pod(pod: dict) -> dict:
     meta, spec, status = pod.get("metadata", {}), pod.get("spec", {}), pod.get("status", {})
     containers = []
@@ -69,6 +89,7 @@ def summarize_pod(pod: dict) -> dict:
         "name": meta.get("name"),
         "app": (meta.get("labels") or {}).get("app"),
         "owner": _owner(meta),
+        **_log_scope(meta, spec, containers),
         **redis_events.pod_fields(meta),
         **pod_events.api_fields(meta),
         **(pod_events.identity(meta) if any(c.get("oom_limit") for c in containers) else {}),
@@ -351,11 +372,17 @@ class ReadOnlyTools:
         return self._call("get_pod", {"name": name, "namespace": ns},
                           lambda t: self._get_json(["pod", name], ns, t, summarize_pod))
 
-    def get_logs(self, pod: str, previous: bool = False, tail: int = 60, namespace: str | None = None) -> dict:
+    def get_logs(self, pod: str, previous: bool = False, tail: int = 60, namespace: str | None = None,
+                 *, container: str | None = None) -> dict:
         ns = namespace or self.namespace
         tail = max(1, min(int(tail), 200))
         args = {"pod": pod, "previous": bool(previous), "tail": tail, "namespace": ns}
-        return self._call("get_logs", args, lambda t: self._logs(pod, bool(previous), tail, ns, t))
+        if container is not None:
+            if (not isinstance(container, str) or len(container) > 63
+                    or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", container)):
+                return {"error": "bad_arguments", "message": "Invalid container name"}
+            args["container"] = container
+        return self._call("get_logs", args, lambda t: self._logs(pod, bool(previous), tail, ns, t, container))
 
     def get_events(self, namespace: str | None = None, object_name: str | None = None) -> dict:
         ns = namespace or self.namespace
@@ -390,6 +417,10 @@ class ReadOnlyTools:
                 self.budget.note_duplicate()
                 self.trace.add(type="tool", name=name, args=args, duplicate=True)
                 replay = {**self._cache[key], "note": "重复调用：参数与之前完全相同，返回缓存结果"}
+                if name == "get_logs" and "container" in args:
+                    if len(json.dumps(replay, ensure_ascii=False)) > self.max_chars:
+                        del replay["note"]
+                    return deepcopy(replay)
                 if name == "get_service" and self._count_pod_refs:
                     return _repeat_service(replay, self.max_chars)
                 return replay
@@ -400,7 +431,8 @@ class ReadOnlyTools:
         reductions = {k: result[k] for k in ("truncated", "omitted_earlier_lines", "ready_endpoint_entries",
                                              "omitted_fields") if k in result}
         with self._lock:
-            self._cache[key] = deepcopy(result) if name == "get_service" and self._count_pod_refs else result
+            isolate = (name == "get_service" and self._count_pod_refs) or (name == "get_logs" and "container" in args)
+            self._cache[key] = deepcopy(result) if isolate else result
             self.trace.add(type="tool", name=name, args=args, ms=round((time.monotonic() - started) * 1000),
                            ok="error" not in result, chars=length, **reductions)
         return result
@@ -470,14 +502,19 @@ class ReadOnlyTools:
                 return richer
         return out
 
-    def _logs(self, pod: str, previous: bool, tail: int, ns: str, timeout: float) -> dict:
+    def _logs(self, pod: str, previous: bool, tail: int, ns: str, timeout: float,
+              container: str | None = None) -> dict:
         args = ["-n", ns, "logs", pod, f"--tail={tail}"]
+        if container is not None:
+            args.extend(["-c", container])
         if previous:
             args.append("--previous")
         res = self.runner.run(args, timeout=timeout)
         if not res.ok:
-            return previous_log.classify(res, pod, previous) or _error(res)
-        return {"pod": pod, "previous": previous, "lines": res.stdout.splitlines()[-tail:]}
+            missing = previous_log.classify(res, pod, previous) if container in (None, "worker") else None
+            return missing or _error(res)
+        return {"pod": pod, "previous": previous, **({"container": container} if container else {}),
+                "lines": res.stdout.splitlines()[-tail:]}
 
     def _events(self, ns: str, object_name: str | None, timeout: float) -> dict:
         data, err = self._run_json(["get", "events"], ns, timeout)

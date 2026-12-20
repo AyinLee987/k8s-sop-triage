@@ -18,7 +18,8 @@ from triage.tools import ReadOnlyTools, summarize_pod
 @pytest.mark.parametrize("case", ["match", *HELD])
 def test_require_spec_and_confident_ownership_even_for_exact_model_citations(state, case, model):
     answer, tools, seen = run(state, case, model)
-    assert tools.budget.tool_calls == len(tools.runner.calls) == 4
+    assert tools.budget.tool_calls == len(tools.runner.calls) == (3 if case == "other_container" else 4)
+    assert sum("logs" in a for a in tools.runner.calls) == int(case != "other_container")
     assert tools.budget.model_calls == len(seen) == int(model)
     assert "private_marker" not in repr((answer, tools._cache, tools.trace.events, seen))
     if case == "match":

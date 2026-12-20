@@ -38,6 +38,7 @@ def review(tools, overview, owner, symptom, sampled, receipts, aggregate):
     delay = workers[0].get("worker_delay_ms")
     if (
         len(workers) != len(seen) + 1
+        or any("log_container" in p for p in workers)
         or not clocks
         or len({p.get("owner") for p in workers}) != 1
         or type(delay) is not int

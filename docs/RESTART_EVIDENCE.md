@@ -51,3 +51,16 @@
 | 只在业务容器 | 24/24 | 24/24 | 24/24 | 24/24 |
 
 [核验函数](../triage/agents/sop_steps.py)按命名空间、Deployment 及唯一同名客户端容器提取直接赋值。模板缺失、截断或身份冲突时标为未知。多容器模板中找不到直接覆盖，也不因此判定 Secret 发生轮换。辅助容器组的规则结果全部为待查，仍需查明业务连接错误的原因。模型侧只查输入摘要，不衡量真实回答。模板也无法证明已运行 Pod 的生效配置。执行 `python -B -m pytest tests/test_sop_container.py`。
+
+## 业务报错能否被默认日志遮住
+
+[kubectl v1.33.0](https://github.com/kubernetes/kubernetes/blob/v1.33.0/staging/src/k8s.io/kubectl/pkg/polymorphichelpers/logsforobject.go) 在未指定容器时可按默认注解或声明顺序选流。[指定 -c](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/) 可以固定目标。[本地对照](../tests/sop_container_logs.py)保留同一业务模板中的 REDIS_HOST 覆盖，只互换正常行和 ConnectionError 的来源。两客户端各自切换声明和状态顺序各两种、注解三种，合计每组 24 个排列。假运行器按命令行分发日志。
+
+| 错误来源 | 规则据此指向客户端，改前 → 改后 | 代码 SOP 送入模型的连接错误，改前 → 改后 |
+|---|---:|---:|
+| 业务容器 | 12 → 24 | 12 → 24 |
+| 辅助容器 | 12 → 0 | 12 → 0 |
+
+这是同一配置下的来源干预。它验证证据有没有串用，不能由此判定配置本身是否生效。每组改后仍只查该 Pod 一次。规则和代码 SOP 固定采样核对已声明和已上报的唯一业务容器、所属工作负载及日志回执。身份不明或裁剪后不可核实时留下缺口。受单容器前提限制的旧副本和第四个 worker 补查在可能选错流时不再取默认日志。
+
+容器字段记录请求选择，不能证明两次请求间 Pod 的 UID 没有更换。这里没有改变文本 Agent 或自由调查的工具声明，没有评估模型回答。执行 `python -B -m pytest tests/test_sop_container_logs.py`。

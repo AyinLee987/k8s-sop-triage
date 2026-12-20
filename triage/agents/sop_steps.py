@@ -136,6 +136,26 @@ def _branch(pods: list[dict]) -> str:
 
 
 # Step 3: branch-specific evidence, collected in parallel --------------------------
+def _read_pod_logs(tools, pod: dict, previous: bool) -> dict:
+    name = pod["name"]
+    rows = pod.get("containers") or []
+    target = pod.get("log_container")
+    missing = {"error": "unverified_logs"}
+    if "log_container" in pod or len(rows) > 1:
+        if (target not in ("api", "worker", "redis") or pod.get("app") != target
+                or owner_workload(pod) != ("StatefulSet" if target == "redis" else "Deployment", target)
+                or sum(row.get("name") == target for row in rows) != 1):
+            return missing
+        log = tools.get_logs(name, previous=previous, tail=60, container=target)
+        if not isinstance(log, dict) or ("error" not in log and log.get("container") != target):
+            return missing
+    else:
+        log = tools.get_logs(name, previous=previous, tail=60)
+    if isinstance(log, dict) and "container" in log and log["container"] != pod.get("app"):
+        return missing
+    return log
+
+
 def _log_lines(log: dict, pod: str, previous: bool) -> list[str] | None:
     if (not isinstance(log, dict) or "error" in log or log.get("truncated")
             or log.get("pod") != pod or log.get("previous") is not previous):
@@ -195,9 +215,9 @@ def collect_branch_evidence(tools, ab: Abnormal) -> dict:
         "events": lambda: tools.get_events(object_name=pod.get("name") or ab.name),
     }
     if ab.branch == "crash":
-        jobs["previous_logs"] = lambda: tools.get_logs(pod["name"], previous=True, tail=60)
+        jobs["previous_logs"] = lambda: _read_pod_logs(tools, pod, True)
     elif ab.branch == "not_ready" and pod:
-        jobs["logs"] = lambda: tools.get_logs(pod["name"], previous=False, tail=60)
+        jobs["logs"] = lambda: _read_pod_logs(tools, pod, False)
     if ab.name == DEPENDENCY:  # 30-redis.md step 2: the dependency itself is abnormal -> check its config too
         jobs["configmap"] = lambda: tools.get_configmap(f"{DEPENDENCY}-config")
     evidence = {"workload_ref": f"{ab.kind}/{ab.name}", "branch": ab.branch, "pod": pod, "reasons": ab.reasons}
@@ -489,14 +509,15 @@ PODS_PER_WORKLOAD = 3
 def collect_app_logs(tools, overview: dict, *, symptom: str = "") -> dict:
     """Step 4. Reads up to PODS_PER_WORKLOAD pods of each workload: errors often sit on only the replica that
     served the failing requests (found on the real cluster, R01: one api pod clean, the other full of errors)."""
-    pods_by_workload: dict[str, list[str]] = {}
+    pods_by_workload: dict[str, list[dict]] = {}
     for pod in overview.get("pods", []):
         key = owner_workload(pod)
         if key:
-            pods_by_workload.setdefault(f"{key[0]}/{key[1]}", []).append(pod["name"])
-    sampled = {ref: names[:PODS_PER_WORKLOAD] for ref, names in pods_by_workload.items()}
-    jobs = {(ref, name): (lambda name=name: tools.get_logs(name, previous=False, tail=60))
-            for ref, names in sampled.items() for name in names}
+            pods_by_workload.setdefault(f"{key[0]}/{key[1]}", []).append(pod)
+    selected = {ref: pods[:PODS_PER_WORKLOAD] for ref, pods in pods_by_workload.items()}
+    sampled = {ref: [p["name"] for p in pods] for ref, pods in selected.items()}
+    jobs = {(ref, p["name"]): (lambda p=p: _read_pod_logs(tools, p, False))
+            for ref, pods in selected.items() for p in pods}
     return worker_sampling.review(tools, overview, owner_workload, symptom, sampled, _parallel(jobs), _app_samples)
 
 

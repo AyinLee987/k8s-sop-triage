@@ -50,6 +50,8 @@ def replicas(overview, namespace):
         if name in seen:
             return {}
         seen.add(name)
+        if "log_container" in pod:  # The peer comparison assumes a single unambiguous stream.
+            continue
         if pod.get("owner") != "ReplicaSet/" + match[1] or not redis_events.current_container(pod, "api"):
             continue
         created = timestamp_ns(pod.get("created"))

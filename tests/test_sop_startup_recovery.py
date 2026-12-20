@@ -19,7 +19,8 @@ def test_only_eligible_rejections_may_change_with_identical_prompt_and_queries(l
     before, first, seen = run(source, reply, False)
     after, second, replay = run(source, reply, True)
     assert replay == seen and sorted(first.runner.calls) == sorted(second.runner.calls)
-    assert first.budget.tool_calls == second.budget.tool_calls == 4
+    assert first.budget.tool_calls == second.budget.tool_calls == (3 if source == "other_container" else 4)
+    assert sum("logs" in a for a in first.runner.calls) == int(source != "other_container")
     assert first.budget.model_calls == second.budget.model_calls == 1
     assert not before.notes
     markers = [e for e in second.trace.events if e.get("name") == "startup_recovery"]
