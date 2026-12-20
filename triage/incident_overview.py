@@ -4,48 +4,130 @@ from __future__ import annotations
 
 import re
 
-from triage import cfs_citations, incident_payment, reported_series, reviewer, wording
+from triage import (
+    cfs_citations,
+    holmes_io,
+    incident_payment,
+    reported_series,
+    reviewer,
+    visible_claims,
+    visible_failures,
+    wording,
+)
 
 TOOL_SUMMARY = "**有工具请求需要核对。** 下方的工具提示单独列出，不计入轨迹规则提示数。"
 
 
-def _when(trace, calls):
+def _when(trace, calls, numbers=None):
     parts = []
     for call in sorted(set(calls)):
         event = trace["events"][call - 1]
         first = event["visible_from"]
         seen = f"第 {first} 轮可见" if first and first <= trace["turns"] else "未确认何时可见"
-        parts.append(f"#{call}（第 {event['turn']} 轮发起，{seen}）")
+        label = _receipt(call, numbers) if numbers and call in numbers else f"归档调用 #{call}"
+        parts.append(f"{label}（第 {event['turn']} 轮发起，{seen}）")
     return "、".join(parts)
 
 
-def _checks(trace):
-    findings = trace["findings"]
+def _log_ordinals(raw):
+    """Map archive position to issue and reply order, never to transcript identifiers."""
+    try:
+        requests, replies = holmes_io.completed_tools(holmes_io.evidence_history(raw))
+        calls = [c["tool_call_id"] for c in raw["tool_calls"]]
+        if len(calls) != len(requests) or set(calls) != requests.keys():
+            return {}
+    except (KeyError, TypeError, ValueError):
+        return {}
+    sent = {key: i for i, key in enumerate(requests, 1)}
+    received = {key: i for i, key in enumerate(replies, 1)}
+    return {n: (sent[key], received[key]) for n, key in enumerate(calls, 1)}
+
+
+def _receipt(call, numbers):
+    if call not in numbers:
+        return f"归档调用 #{call}"
+    sent, received = numbers[call]
+    return f"发出 #{sent}，回包 #{received}，归档调用 #{call}"
+
+
+def _contradictions(notes, trace, numbers, draft):
+    # The publisher collected both views from the same record. Only surface a
+    # witness when the existing finding identifies the same field and call.
+    rows = []
+    for item in (notes.get("coverage") or {}).get("items", []):
+        if fact := item.get("counterexample"):
+            rows.append((item["claim"], fact, "排除理由"))
+    for item in (notes.get("assertions") or {}).get("items", []):
+        if item["state"] == "refuted":
+            rows.append((item["claim"], item, "排除理由末尾的日志标记"))
+    screen = {
+        (f["claim"], tuple(f["calls"])) for f in trace["findings"] if f["code"] == "visible_log_conflict"
+    }
+    shown = {
+        (e["field"].removesuffix(".why"), tuple(e["calls"]))
+        for e in (draft or {}).get("edits", [])
+        if e["code"] == "visible_log_conflict"
+    }
+    groups = {}
+    for claim, fact, kind in rows:
+        call = fact["call"]
+        key = (claim, (call,))
+        if key not in screen or call not in numbers or key in shown:
+            continue
+        event = trace["events"][call - 1]
+        if event["visible_from"] != fact["visible_from"] or not 0 < fact["visible_from"] <= trace["turns"]:
+            continue
+        detail = (
+            f"{_receipt(call, numbers)}。第 {event['turn']} 轮发起，第 {fact['visible_from']} 轮可见。"
+            f"{visible_claims.statement(fact)}。可核对{visible_failures.location(fact)}。"
+        )
+        groups.setdefault((kind, detail), []).append(f"`{claim}.why`")
+        shown.add(key)
+    if not groups:
+        return [], shown
+    lines = ["## 哪些排除理由与已展示的日志矛盾", ""]
+    for (kind, detail), fields in groups.items():
+        lines.append(f"- 第 {trace['turns']} 轮{kind} {'、'.join(fields)}。{detail}")
+    lines.extend(["", "只核对该页的记录。故障时段和服务根因仍需独立验证。", ""])
+    return lines, shown
+
+
+def _checks(trace, shown, numbers):
+    findings = [
+        f
+        for f in trace["findings"]
+        if f["code"] != "visible_log_conflict" or (f["claim"], tuple(f["calls"])) not in shown
+    ]
     if not findings:
         return []
     lines = ["## 仍需核实", ""]
     for item in findings[:3]:
         title, step = reviewer.GUIDE[item["code"]]
         field = f" · `{item['claim']}`" if item["claim"] else ""
-        lines.append(f"- **{title}**{field}。{step}。")
+        lines.append(f"- **{title}**{field}。{step.rstrip('。')}。")
         if item["calls"]:
-            lines.append("  关联调用 " + _when(trace, item["calls"][:3]) + "。")
+            lines.append("  关联调用 " + _when(trace, item["calls"][:3], numbers) + "。")
     if len(findings) > 3:
         lines += ["", f"其余 {len(findings) - 3} 项见完整复核。"]
     return lines + [""]
 
 
-def _coverage(view):
+def _coverage(view, numbers):
     pages = {}
+    fields = {}
     for item in view["items"]:
         for page in item["pages"]:
             pages[page["call"]] = page
+            fields.setdefault(page["call"], []).append(f"`{item['claim']}.why`")
     if not pages:
         return []
     lines = ["## 用来排除服务的日志展示了多少", ""]
     ordered = sorted(pages.items(), key=lambda pair: (pair[1]["visible_from"], pair[0]))
     for call, page in ordered[:3]:
-        prefix = f"- 调用 #{call} 的结果从第 {page['visible_from']} 轮可见。"
+        prefix = (
+            f"- 第 {view['report_turn']} 轮 {'、'.join(fields[call])}。"
+            f"{_receipt(call, numbers)}，第 {page['visible_from']} 轮可见。"
+        )
         if "repeat_of" in page:
             lines.append(prefix + f"参数、可见行和计数与 #{page['repeat_of']} 相同。")
             continue
@@ -104,11 +186,12 @@ def markdown(
         lines += ["没有可单独修订的文字。仍需独立验证诊断结论。", ""]
     if tool_note:
         lines += [tool_note.rstrip(), ""]
+    numbers = _log_ordinals(raw) if notes["coverage"] or notes.get("assertions") else {}
     if draft:
         lines += [wording.markdown(draft).rstrip(), ""]
         calls = {i for edit in draft["edits"] for i in edit.get("calls", [])}
         if calls:
-            lines += ["### 哪一轮能看到这些依据", "", _when(trace, calls) + "。", ""]
+            lines += ["### 哪一轮能看到这些依据", "", _when(trace, calls, numbers) + "。", ""]
         if any(e.get("basis") == "sample.matrix" for e in draft["edits"]):
             if saved_sample:
                 lines += [
@@ -118,14 +201,16 @@ def markdown(
             else:
                 lines += ["上面的交叉计数已在生成本页时用同轮样本复验。", ""]
             lines += ["日后重建草稿需提供同一份采集汇总目录，不能仅凭本页或复核包内的副本。", ""]
+    contradictions, shown = _contradictions(notes, trace, numbers, draft)
+    lines += contradictions
     if notes["coverage"]:
-        lines += _coverage(notes["coverage"])
+        lines += _coverage(notes["coverage"], numbers)
     if notes["series"]:
         lines += [reported_series.markdown(notes["series"]).rstrip(), ""]
     if payment := incident_payment.inspect(raw, trace):
         lines += [incident_payment.markdown(payment).rstrip(), ""]
     if citations := cfs_citations.inspect(raw, trace):
         lines += [cfs_citations.markdown(citations), ""]
-    lines += _checks(trace)
+    lines += _checks(trace, shown, numbers)
     lines += ["原报告未改动。本页只供本地核对，不会发送请求或执行修复。", ""]
     return "\n".join(lines)
