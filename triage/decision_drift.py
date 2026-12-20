@@ -26,7 +26,6 @@ from triage import (
     dispatch_arguments,
     dispatch_review,
     endpoint_retry,
-    endpoint_scope,
     holmes_io,
     log_envelope,
     log_filter_guard,
@@ -103,13 +102,21 @@ def _endpoint_checks(prefix, turn, issued, prior, port_checks, address_checks, c
             port_checks.append(draft)
         if change := decision_endpoints.address_change(action, row, sources):
             changes[n] = change
+        if not sources or not address:
+            continue
         controls = row["controls"]
-        if (
-            row["risks"] == ["address_index"]
-            and sources
-            and set(controls).issubset(row["previous_errors"])
-            and not endpoint_scope.pending_issue(action.params, action.shape, require_known=True)
-        ):
+        if row["risks"] == ["address_index"]:
+            repeated = set(controls).issubset(row["previous_errors"])
+        else:
+            # previous_errors pools different fields. A port failure is not
+            # evidence that the previous access to an address failed.
+            repeated = (
+                address["nested_ports"]
+                and row["risks"] in (["address_index", "port_iteration"], ["address_index", "port_missing"])
+                and {req.call for req, _ in sources} == set(controls)
+                and all(obs.get("address_state") == "exact" for _, obs in sources)
+            )
+        if repeated:
             yield _location(turn, n, "repeated_address_access", controls)
 
 

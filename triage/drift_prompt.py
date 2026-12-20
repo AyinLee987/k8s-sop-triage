@@ -105,7 +105,7 @@ def _changes(history, turn, issued, verified):
         actions = decision_drift._completed_actions(history, turn)
         notes = {v["issued"]: _verified_text(v) for v in actions}
         address_errors = {
-            v["issued"] for v in actions if v["kind"] == "address_index" and v["verified_by"] == "reply"
+            v["issued"] for v in actions if v["kind"] in ("address_index", "repeated_address_access")
         }
     else:
         mark = _MARK

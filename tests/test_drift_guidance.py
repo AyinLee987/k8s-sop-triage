@@ -255,3 +255,26 @@ def test_joint_cautions_share_only_leftover_budget_and_can_fail_independently(mo
 
     monkeypatch.setattr(advice, "_port_notes", broken)
     assert _get(actor, rows) == fallback
+
+
+@pytest.mark.parametrize("current_error", [None, BAD_IP])
+def test_repeated_combined_draft_keeps_port_note_only_on_current_exact_reply(current_error):
+    from scripts import drift_guidance_replay as audit
+    from triage import decision_drift
+
+    h = _raw([query(BOTH, err=BAD_IP)], [query(BOTH, err=current_error)])["messages"]
+    report = decision_drift.locate(h, compacted=False)
+    expected = audit._expected(h, report)
+    assert decision_drift.verified_actions(report)[-1]["kind"] == "repeated_address_access"
+    for i, (actor, rows, base) in enumerate(_boundaries(h), 1):
+        delivered = _get(actor, rows)
+        (tail,) = _tails(rows, delivered)
+        assert tail.count(advice._MARK) == int(i == 1 or current_error is not None)
+        if i == 2:
+            assert "依据草稿" in tail
+            assert advice._NOTES["address"] not in tail
+            assert (advice._NESTED_PORTS in tail) == (current_error is not None)
+            assert (3 in expected) == (current_error is not None)
+            if current_error:
+                assert expected[3] == {2: ("nested_ports", advice._NESTED_PORTS)}
+                assert _get(actor, rows, len(tail.encode()) - 1) == base

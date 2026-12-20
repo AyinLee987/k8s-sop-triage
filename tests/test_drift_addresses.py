@@ -9,7 +9,7 @@ from test_cart_stream import _ARGS
 from test_decision_observer import _choose, _inspect, _tools
 from test_decision_preview_observer import _model
 from test_endpoint_query import ADDRESS, BAD_IP, IP, OK, query
-from test_endpoint_retry import BOTH, ITERATE
+from test_endpoint_retry import BOTH, GUARDED, ITERATE
 from test_tool_localization_query import _raw
 
 from scripts import decision_drift as cli
@@ -175,3 +175,53 @@ def test_counters_must_allow_the_observed_result(monkeypatch, expr, selector, to
         assert outcome == expected
     else:
         assert outcome not in {"exact", "untested_address"}
+
+
+@pytest.mark.parametrize("ports", [".ports", "[.ports[]?|.port]", "[.ports[]|.port]"])
+def test_repeated_address_is_visible_before_dispatch_even_with_another_field_risk(ports):
+    from triage import drift_repair
+
+    mixed = BOTH.replace("p:.ports", "p:" + ports)
+    h = _raw([query(BOTH, err=BAD_IP), query(IP, err=BAD_IP)], [query(mixed, err=BAD_IP)])["messages"]
+    h[3:5] = reversed(h[3:5])
+    end = max(i for i, m in enumerate(h) if m.get("tool_calls"))
+    prefix = h[: end + 1]
+    step = drift.pending(prefix, compacted=False)
+    expected = {
+        "turn": 2,
+        "issued": 3,
+        "prior": [1, 2],
+        "kind": "repeated_address_access",
+        "verified_from": 2,
+        "verified_by": "draft",
+    }
+    assert [v for v in drift.verified_actions(step) if v["turn"] == 2] == [expected]
+    view = drift_repair.inspect(prefix, compacted=False)
+    assert view["state"] == "ready" and not view["previews"]
+    assert view["actions"][0]["check"] == "review"
+    report = drift.locate(h, compacted=False)
+    assert drift.verified_actions(report)[-1] == expected
+    assert [v["issued"] for v in drift.first_verified(report)] == [1, 2]
+    assert len(drift.verified_actions(report)) == 3
+
+
+@pytest.mark.parametrize(
+    "controls",
+    [
+        [[query(GUARDED, err=ITERATE)]],
+        [[query(IP, err=BAD_IP), query(GUARDED, err=ITERATE)]],
+        [[query(IP, err=BAD_IP), query(BOTH)]],
+        [[query(IP, err=BAD_IP)], [query(BOTH)]],
+        [[query(IP, err=BAD_IP)], [query(".items[]|.metadata.name")]],
+        [[query(BOTH, err=BAD_IP, version="wrong/v1")]],
+        [[query(_FILTERED, err=BAD_IP)]],
+    ],
+)
+def test_wrong_or_mixed_error_evidence_cannot_justify_an_address_repeat(controls):
+    mixed = BOTH.replace("p:.ports", "p:[.ports[]|.port]")
+    h = _raw(*controls, [query(mixed, err=BAD_IP)])["messages"]
+    end = max(i for i, m in enumerate(h) if m.get("tool_calls"))
+    step = drift.pending(h[: end + 1], compacted=False)
+    assert step
+    assert not [v for v in drift.verified_actions(step) if v["turn"] == step["turn"]]
+    assert drift.verified_actions(drift.locate(h, compacted=False))[-1]["verified_by"] == "reply"

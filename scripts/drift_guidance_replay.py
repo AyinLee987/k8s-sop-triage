@@ -82,11 +82,13 @@ def _expected(history, report):
         for d in report.get("address_checks", ())
         if d["stage"] == "draft" and d["nested_ports"]
     }
-    for item in decision_drift.verified_actions(report):
+    # A repeated access already visible in the draft wins action deduplication.
+    # Only the independent receipt can show whether this query reached that error.
+    for item in report.get("address_checks", ()):
         n, t = item["issued"], item["turn"]
-        if item["kind"] != "address_index" or (t, n) not in nested:
+        if item["stage"] != "reply" or item["state"] != "exact" or (t, n) not in nested:
             continue
-        require(item["verified_by"] == "reply" and item["verified_from"] == t + 1)
+        require(item["visible_from"] == t + 1)
         request = query_review._object(calls[n - 1]["function"]["arguments"])
         shape = endpoint_query._projection(request["jq_expr"], include_lengths=True)
         require(shape.port_key)
