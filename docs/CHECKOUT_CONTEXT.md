@@ -225,3 +225,30 @@ python -B -m experiments.business.checkout_events --source <本地源码根目�
 ~~~
 
 [测试](../tests/test_checkout_events.py)还在 16 种事件可见组合下分别移动三个时钟的原点。上下界不变。移走事件、顺序冲突以及改动留给计分的读数时也分别测试。
+
+## 多行商品和多个等待同时存在时先查谁
+
+[交接实验](CHECKOUT_INTERVALS.md#收到下单提示后会撤回误排吗)放回了四个待查对象。要选下一处核对，可以先问同样的订单里哪种操作的**累计耗时增加最多**。同时保留并列首位、无新增和客户端计时以外的等待。该问题不判断服务是否故障。
+
+[本地 Go 台架](../experiments/business/overlay/checkout_components_test.go)在 v0.10.3 PlaceOrder 上用内存 gRPC、真实 SDK 与虚拟毫秒。首行数量为 2，一行或三行分别发生 1 或 3 次商品查询、2 或 4 次换汇。[原版循环](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go#L342-L361)按行调用，金额另按件数核验。每种购物车一笔参照和十二笔计分，含同基线、单处等待、跨多行累计、两处同时等待、并列及 SDK 外等待。两版各 26 单、286 次调用，按相反顺序再跑，结果相同。未连接集群或真实支付。
+
+[计算](../experiments/business/checkout_components.py)只拿已核实的商品行数、下单到支付通过的总时间和下单直接子级客户端记录。对照版只改换汇调用的上下文。支付通过前每版应有 208 次调用，原版只关联上 130 次，传上下文后关联上 208 次。同一版本同一购物车用一笔固定参照。SDK 全量记录和注入计划另用于核对。**每格依次为首位集合完全一致、错误、暂缓**，分母均为 24。
+
+| 计算方式 | 原版 | 传上下文 |
+|---|---:|---:|
+| 最长一次客户端调用 | 9 / 15 / 0 | 14 / 10 / 0 |
+| 按方法累计 | 8 / 16 / 0 | 13 / 11 / 0 |
+| 按方法累计后减参照 | 14 / 10 / 0 | 20 / 4 / 0 |
+| 再核对覆盖和未分摊增量 | 14 / 0 / 10 | 24 / 0 / 0 |
+
+商品每行平时 40 毫秒，三行累计 120。仅扣款从 6 增至 66 时，按总量会错选商品。反过来每行商品多 40、扣款多 80 时，按最长一次会错选扣款。还有两对对照把相同 120 毫秒放在运费换汇内部或紧邻的 SDK 外部，另一处商品查询分别多 0 或 60 毫秒。**两种行数下，原版所得的可见起止序列和整段时长都完全一样**。没有证据把空白直接填成换汇。
+
+这里额外假定串行、正常基线精确、每一类耗时均不减少。从总增量扣除两笔都有全数调用的各方法增量。记录全时剩余部分归 SDK 外。记录不全时，未覆盖的方法与 SDK 外共同分摊余量。若余量为正且能达到已知首位，就暂缓。传上下文版在参照完整、计分笔任意保留或遮住客户端记录时，13,056 种组合有 3,364 次给出正确集合，9,692 次暂缓。组合共享 24 笔，不能理解为线上保留率。
+
+**一个限制足以推翻直接使用。** 若两类未见耗时分别增加 80、减少 50 毫秒，可见方法增加 40，余量仅 30。上面的比较会误选可见方法。[反例和缺失测试](../tests/test_checkout_components.py)保留了这一点。实际追踪还需处理并行、未采样、正常波动及重试。[Uber CRISP](https://github.com/uber-research/CRISP)提供剔除不完整子树的选项，[OpenTelemetry](https://opentelemetry.io/docs/specs/semconv/rpc/rpc-spans/)的客户端计时可能覆盖重试。这里的参照和父子数据都不能补填进 FL04-r3。
+
+~~~powershell
+python -B -m experiments.business.checkout_components --source C:/path/to/microservices-demo
+python -B -m experiments.business.checkout_components --source C:/path/to/microservices-demo --reverse
+python -B -m pytest tests/test_checkout_components.py
+~~~

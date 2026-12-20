@@ -29,6 +29,10 @@ _NEW = "pb.NewCurrencyServiceClient(cs.currencySvcConn).Convert(ctx,"
 _PROBES = {
     "TestCheckoutProbePhases": ("PROBE_PHASES ", ("checkout_probe_phases_test.go",)),
     "TestCheckoutPaidWait": ("CHECKOUT_PAID_WAIT ", ("checkout_paid_wait_test.go",)),
+    "TestCheckoutComponents": (
+        "CHECKOUT_COMPONENTS ",
+        ("checkout_gap_test.go", "checkout_spans_test.go", "checkout_components_test.go"),
+    ),
     "TestCheckoutEvents": ("CHECKOUT_GAP ", ("checkout_gap_test.go", "checkout_spans_test.go")),
     "TestCheckoutSpans": ("CHECKOUT_GAP ", ("checkout_gap_test.go", "checkout_spans_test.go")),
     "TestCheckoutBrackets": ("CHECKOUT_GAP ", ("checkout_gap_test.go",)),
