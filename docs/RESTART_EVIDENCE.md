@@ -151,3 +151,15 @@
 第 1149 阶段的多容器检查起初又为普通业务日志单独保存逐行引用。第 1151 阶段改为复用[原配对核验](LOG_HANDOFF.md#配对核验的额外内存)已留存的记录，仅在需要跨容器核对时组合。Windows Python 3.12.10 上，每路 25,000 行，取末尾 120 行。逐毫秒成对、时间全部相同、时间完全错开三种输入的 Python 额外分配峰值均约从 11.06 MiB 降至 7.24 MiB，减少约 35%。三种配对结果不变。
 
 [测量脚本](../scripts/log_reader_overlap_cost.py)分别用 `python -B -m scripts.log_reader_overlap_cost --readers separate` 和 `--readers shared`。同一份脚本保留两种做法，先预热和计时，再各用 tracemalloc 单测一次。只测已构造业务日志上的快照与匹配，不包含真实日志读取、既有正文、其他过滤和模型内存。混合标签页没有做同样的内存测量。
+
+## 盲测设计，能否少做无效读取
+
+[现行 Python 日志工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L227-L270)会同时读所有容器。[旧版命令工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.yaml#L20-L22)支持指定单容器。项目在日志实验里[要求使用 Python 版](../scripts/holmes_pilot.py)，[配置](../holmes/config.yaml)禁用 Bash。[只读角色](../k8s/rbac-diag-boutique.yaml)允许读 Pod 日志。这里不切换上游版本，不新增集群授权，在实验台上提供独立的只读代查。不能据静态配置确认线上实际加载的所有工具。
+
+[8 个合成工单](../tests/holmes_log_actions.py)各由两个隔离会话接手，固定 gpt-6.2-sol ultra。核实相同请求的重试记录是否在重启前后都出现在业务文件里。控制实验中同 Pod 的两个容器同时各切换一次，时间不重叠，成功的查询覆盖该侧全部小文件。辅助容器也可能记录同样文字。这些条件只适用于本实验。
+
+1. 先读同一份合并结果，给出肯定、否定或待查，并提出不查、只查前次、只查当前或两侧都查。
+2. 一组普通复核，另一组附加已核实的来源信息。两组均可改结论或动作。
+3. 只展示所选代查的实际结果，再交卷。用真实 kubectl 对临时回环 API 预采全套响应，核对固定调度和离线复现逐字相同。一次单侧代查计 1，查两侧计 2。统计的是所选动作成本，预采开销单列。
+
+[评分](../tests/holmes_log_action_scores.py)按当时证据排除可能的状态组合，保留不确定性。没提示不能证明同一来源，两个标签不同也不能指认具体哪行来自业务容器。信息增加与有错改对分开。参考 [AgentRx](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/) 的逐步条件核对与 [AgentFaultBench 预印本](https://arxiv.org/abs/2611.20711) 的普通复核对照。主看有依据的确定答案，再看读取成本、无据结论和误伤，另比全查和不查。固定选项由程序精确判分。
