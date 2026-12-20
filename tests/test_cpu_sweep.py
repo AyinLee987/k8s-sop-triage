@@ -145,3 +145,66 @@ def test_normalization_and_context():
     with pytest.raises(SweepError):
         c.apply("25m")
     assert not lab.state.patch
+
+
+class Concurrent(Lab):
+    """Change the live object after the tool reads the version to restore."""
+
+    def __init__(self, mode):
+        super().__init__()
+        self.mode = mode
+        self.attempts = []
+
+    def handle(self, args):
+        if args[2] != "patch" or not self.state.patch:
+            return super().handle(args)
+        ops = json.loads(args[6])
+        self.attempts.append(ops)
+        if len(self.attempts) > 1 and self.mode != "twice":
+            return super().handle(args)
+        if self.mode in ("committed", "decode"):
+            self.state.apply(ops)
+            if self.mode == "decode":
+                raise UnicodeError("private")
+        else:
+            obj = self.state.obj
+            obj["metadata"]["resourceVersion"] = str(int(obj["metadata"]["resourceVersion"]) + 1)
+            if self.mode == "spec":
+                obj["spec"]["replicas"] += 1
+            if self.mode == "uid":
+                obj["metadata"]["uid"] = "other"
+        return KubeResult(False, "", "private")
+
+
+@pytest.mark.parametrize("mode", ["bump", "committed", "decode"])
+def test_recover_only_a_confirmed_restore_or_newer_version_with_identical_config(mode):
+    lab = Concurrent(mode)
+    original = deepcopy(lab.state.obj["spec"])
+    with Calibration(lab.runner, "cartservice") as trial:
+        trial.apply("25m")
+    assert lab.state.obj["spec"] == original and len(lab.state.patch) == 2
+    assert lab.rolls == 2 and len(lab.attempts) == (2 if mode == "bump" else 1)
+    if mode == "bump":
+        assert [ops[1]["value"] for ops in lab.attempts] == ["103", "104"]
+
+
+@pytest.mark.parametrize("mode", ["twice", "spec", "uid"])
+def test_never_loop_or_overwrite_unrelated_changes(mode):
+    lab = Concurrent(mode)
+    with (
+        pytest.raises(SweepError, match="restore unconfirmed") as exc,
+        Calibration(lab.runner, "cartservice") as trial,
+    ):
+        trial.apply("25m")
+    assert "private" not in str(exc.value) and lab.rolls == 1 and len(lab.state.patch) == 1
+    assert len(lab.attempts) == (2 if mode == "twice" else 1)
+
+
+def test_an_already_restored_original_is_checked_but_not_written_again():
+    lab = Lab()
+    original = deepcopy(lab.state.obj["spec"])
+    with Calibration(lab.runner, "cartservice") as trial:
+        trial.apply("25m")
+        lab.state.obj["spec"] = original
+        lab.state._bump()
+    assert lab.rolls == 2 and len(lab.state.patch) == 1 and trial.current.values == ("300m", "50m")

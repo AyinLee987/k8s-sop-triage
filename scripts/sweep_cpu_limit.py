@@ -148,6 +148,9 @@ def main(argv=None):
     except SweepError as exc:
         print(f"Calibration stopped. {exc}", file=sys.stderr)
         return 1
+    except (UnicodeError, OSError):
+        print("Calibration stopped. Could not run kubectl or read its output.", file=sys.stderr)
+        return 1
     return 3 if missing else 0
 
 

@@ -125,7 +125,9 @@ class Calibration:
         return fresh
 
     def _change(self, values):
-        before = self.verify()
+        self._write(self.verify(), values)
+
+    def _write(self, before, values):
         if before.values == values:
             return
         prefix = f"/spec/template/spec/containers/{before.index}"
@@ -166,6 +168,34 @@ class Calibration:
         self.current = after
         self.uncertain = False
 
+    def _restore(self):
+        before = self._read()
+        _check(before.uid == self.current.uid, "Deployment replaced before restore")
+        if before.spec == self.original.spec:
+            self.current = before
+            self.uncertain = False
+            self._wait()
+            return
+        _check(before.spec == self.current.spec, "configuration changed before restore")
+        try:
+            self._write(before, self.original.values)
+        except (SweepError, OSError, UnicodeError):
+            # Only a *restore* can be recovered this way. The desired original
+            # spec was independently observed before we made any changes.
+            fresh = self._read()
+            if fresh.uid != before.uid or fresh.version == before.version:
+                raise
+            if fresh.spec == self.original.spec:
+                self.current = fresh
+                self.uncertain = False
+            elif fresh.spec == before.spec:
+                # A status update can race the patch's resourceVersion check.
+                # Retry once, still testing the entire set of preconditions.
+                self._write(fresh, self.original.values)
+            else:
+                raise
+        self._wait()
+
     def _wait(self):
         rolled = self.runner.run(["-n", NS, "rollout", "status", self.target, "--timeout=150s"], 160)
         _check(rolled.ok and not rolled.timed_out, "rollout did not finish")
@@ -193,9 +223,8 @@ class Calibration:
             if self.uncertain:
                 self.verify()
                 _check(self.current.values != self.original.values, "unacknowledged write")
-            self._change(self.original.values)
-            self._wait()
-        except (SweepError, KeyboardInterrupt, OSError):
+            self._restore()
+        except (SweepError, KeyboardInterrupt, OSError, UnicodeError):
             raise SweepError(
                 f"{self.service}/{self.name}: restore unconfirmed. Inspect before retry. "
                 f"Original limit={limit} request={request}"
