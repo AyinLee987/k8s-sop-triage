@@ -92,9 +92,11 @@ def _environment(
                     logs=[], error="unavailable", return_code=1, has_multiple_containers=False
                 )
             if previous and not previous_only and previous_failure is not None:
-                return api.LogResult(
-                    logs=[], error=previous_failure, return_code=1, has_multiple_containers=False
-                )
+                failure = previous_failure(case) if callable(previous_failure) else previous_failure
+                if failure is not None:
+                    return api.LogResult(
+                        logs=[], error=failure, return_code=1, has_multiple_containers=False
+                    )
             text = synthetic_input(case) if previous == previous_only else ""
             if previous and not previous_only and previous_input is not None:
                 text = previous_input(case)

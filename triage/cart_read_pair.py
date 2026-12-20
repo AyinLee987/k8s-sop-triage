@@ -7,6 +7,7 @@ and accept each after appending its unmodified message. No search for a previous
 from __future__ import annotations
 
 from collections import Counter
+from copy import deepcopy
 from hashlib import blake2b
 from secrets import token_bytes
 from threading import Lock
@@ -90,6 +91,32 @@ def _confirm(history, call, ticket):
     note = ticket.visible(req, call, log_window_batch._bare(message))
     _require(note and note["check"] == "cart_completions")
     return {"turn": turn, "issued": issued[key], "current": note["current"], "previous": note["previous"]}
+
+
+def _notice(info):
+    a, b = info["first"], info["second"]
+    lines = [
+        f"首查 #{a['issued']}，补查 #{b['issued']}。只核对首查请求时段内已读到的加购完成日志（含失败）。"
+    ]
+    for label, read in (("首查", a), ("补查", b)):
+        for key, name in (("current", "当前"), ("previous", "前一")):
+            if read[key] == "failed":
+                lines.append(f"{label}{name}容器读取失败。")
+    if info["targets"]:
+        lines.append(
+            f"首批识别 {info['targets']} 行，原页展示 {info['initial']} 行，补页新增核实 {info['gained']} 行。"
+        )
+        if info["not_shown"]:
+            lines.append(f"补查仍读到但未展示 {info['not_shown']} 行，可核对筛选、时段和展示上限。")
+        if info["not_matched"]:
+            lines.append(f"补查缺少 {info['not_matched']} 行匹配，原因未定，需另查原时段留存。")
+        if info["additional_shown"]:
+            lines.append(f"原时段内补页另有 {info['additional_shown']} 行超出首批份数。")
+        lines.append("按容器毫秒和整行核对，重复展示不累加。只给份数，不能据此把补页的某个状态码归给首批。")
+    else:
+        lines.append("首批已读内容未识别到目标，不能推断没有请求。")
+    lines.append("不保证日志完整。")
+    return "\n\n" + drift_prompt._CART_FOLLOWUP + "".join(lines)
 
 
 def _capture(slot, logs, params, targets, shown):
@@ -225,3 +252,19 @@ class Followup:
             finally:
                 if not keep:
                     self._stop()
+
+    def input(self, history, call, ticket, *, compacted, max_added_bytes=1024):
+        """Consume the second receipt just before one completion, or keep the host input."""
+        try:
+            info = self.accept(history, call, ticket, compacted=compacted)
+            _require(info and type(max_added_bytes) is int and 0 < max_added_bytes <= 1024)
+            suffix = _notice(info)
+            _require(len(suffix.encode("utf8")) <= max_added_bytes)
+            result = deepcopy(history)
+            result[-1]["content"] += suffix
+            result[-1].pop("token_count", None)
+            return result
+        except Exception:  # noqa: BLE001 - a diagnostic must not interrupt the stream
+            return history
+        finally:
+            self.close()
