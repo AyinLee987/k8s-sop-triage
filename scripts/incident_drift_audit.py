@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import argparse
 import json
+import math
 import statistics
 import sys
+import tempfile
 import time
+import uuid
 from collections import Counter
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -96,15 +103,80 @@ def run():
                 )
         totals.update(compare(entry, current))
     require(totals["runs"] == 24)
+    return {"coverage": totals, "ms": _timings(elapsed)}
+
+
+def _published(source, directory, old):
+    from scripts import trajectory_review
+
+    with patch.object(trajectory_review, "uuid", SimpleNamespace(uuid4=lambda: uuid.UUID(int=1))):
+        mode = (
+            patch.object(incident_drift, "overview", lambda raw, entry, original: original)
+            if old
+            else nullcontext()
+        )
+        with mode:
+            start = time.perf_counter()
+            trajectory_review.prepare(source, directory)
+            elapsed = 1000 * (time.perf_counter() - start)
+    return elapsed
+
+
+def _compare_pages(source, directory, extra, reverse):
+    elapsed = {}
+    for side in ("after", "before") if reverse else ("before", "after"):
+        elapsed[side] = _published(source, directory / side, side == "before")
+    old = directory / "before"
+    new = directory / "after"
+    paths = {p.relative_to(old) for p in old.rglob("*") if p.is_file()}
+    require(paths == {p.relative_to(new) for p in new.rglob("*") if p.is_file()})
+    page = Path("local/overview.md")
+    require(page in paths)
+    for path in paths:
+        left, right = (old / path).read_bytes(), (new / path).read_bytes()
+        if path == page and extra:
+            added = (extra + "\n").encode()
+            require(right.count(added) == 1)
+            right = right.replace(added, b"", 1)
+        require(left == right)
+    return elapsed, len(paths)
+
+
+def _timings(samples):
     return {
-        "coverage": totals,
-        "ms": {
-            "median": round(statistics.median(elapsed), 2),
-            "p95": round(sorted(elapsed)[22], 2),
-            "max": round(max(elapsed), 2),
-        },
+        "median": round(statistics.median(samples), 2),
+        "p95": round(sorted(samples)[math.ceil(0.95 * len(samples)) - 1], 2),
+        "max": round(max(samples), 2),
     }
 
 
+def bundles():
+    """Two disposable real local review directories per record. Alternate which arm runs first."""
+    from scripts import trajectory_cost
+
+    times = {"before": [], "after": [], "delta": []}
+    totals = Counter()
+    for index, (case, raw) in enumerate(redecision._records()):
+        entry = review_queue.local_entry(raw)
+        rows = incident_drift.first_tools(raw, entry)
+        require(rows is not None)
+        extra = incident_drift._addition(rows, entry, review_queue.first_visible(entry))
+        source = trajectory_cost.DEFAULT / (case + ".json")
+        require(holmes_io._same_json(raw, holmes_io.read_response(source)))
+        with tempfile.TemporaryDirectory(prefix="incident-pair-") as tmp:
+            elapsed, files = _compare_pages(source, Path(tmp), extra, index % 2)
+        require(holmes_io._same_json(raw, holmes_io.read_response(source)))
+        for key in elapsed:
+            times[key].append(elapsed[key])
+        times["delta"].append(elapsed["after"] - elapsed["before"])
+        totals.update(runs=1, changed=int(bool(extra)), files=files, shown=len(rows) if extra else 0)
+    return {"publication": totals, "ms": {key: _timings(samples) for key, samples in times.items()}}
+
+
 if __name__ == "__main__":
-    print(json.dumps(run(), sort_keys=True))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--bundles", action="store_true", help="also exercise paired single-record publication"
+    )
+    args = parser.parse_args()
+    print(json.dumps(bundles() if args.bundles else run(), sort_keys=True))

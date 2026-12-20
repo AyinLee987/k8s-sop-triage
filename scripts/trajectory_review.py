@@ -304,7 +304,9 @@ def prepare(
             if review_queue:
                 entries.append({"source": f.name, "ticket": ticket, **entry})
             if len(files) == 1:
-                tool_note = queue.first_visible(entry)
+                from scripts import incident_drift
+
+                tool_note = incident_drift.overview(raw, entry, queue.first_visible(entry))
         conflict_digest = _local_review(
             raw, trace, folder, f.name, groups, sample, sample_dir,
             tool_checks=tool_checks, query_arguments=query_arguments, frontend_clock=frontend_clock,

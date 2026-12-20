@@ -4854,3 +4854,20 @@ summary = offer.summary()
 - 21 项中 13 项的发出号与归档位置不同。[固定版 Holmes 的聊天响应](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/docs/reference/http-api.md#L200-L236)有对话和独立工具清单。沿用[工具调用标识](https://opentelemetry.io/blog/2026/agent-harness-genai-instrumentation/#where-human-review-matters)对齐，再核实原始请求、历史回包与归档内容。已给出压缩次数的记录必须为零。首批及其前置依据一起核查，有一处无法核实就不发布这批定位，不能拿下一条替代。
 - [AgentRx](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/)另有关键失败步骤判断，[Who&When](https://proceedings.mlr.press/v267/zhang25cq.html)有决定性步骤标注。本次只核实局部工具问题，未标注不可恢复的步骤，不能把上述覆盖算作定位准确率、主动认错率或线上收益。
 - [复算](../scripts/incident_drift_audit.py)用 `python -B -I -S scripts/incident_drift_audit.py`。只读取固定摘要的 24 份学习输入，保留原记录头。两次结果一致，末次在已生成旧清单后计算新增定位，中位 207 毫秒，P95 539 毫秒，最大 574 毫秒。未包含整页发布。[合成反例](../tests/test_incident_drift.py)及关联测试共 361 项通过。
+
+## 第 1029 阶段 · 告警复核首页直接指出要翻哪一轮
+
+已接入[单份复核入口](../scripts/trajectory_review.py)。在接收器已有的 `--offline-review` 模式下查看 `review/local/overview.md`，离线处理单个文件则看输出目录下的 `local/overview.md`。如果能补出旧提示之前的动作，或同一批还有未列出的并发问题，首页会在旧提示前显示“先核对第几轮的工具请求”。原诊断、派发流程和已有复核目录保持原状。
+
+**24 份各发布两次，12 份首页增加 14 项定位，其余 12 份首页不变。** [配对复算](../scripts/incident_drift_audit.py)使用 `python -B -I -S scripts/incident_drift_audit.py --bundles`，两边固定相同的临时票号，轮换运行顺序，使用本机临时目录，退出时清除。逐一比对 476 对文件，除新增定位段外逐字节相同，包含匿名包、诊断草稿和建议。全程不调用模型或集群。
+
+| 单份离线复核，本机毫秒 | 中位数 | P95 |
+| --- | ---: | ---: |
+| 旧流程 | 390 | 1,001 |
+| 加入首批核对 | 593 | 1,483 |
+| 按同一份逐对相减 | +189 | +388 |
+
+数值取自一次配对，P95 为从小到大第 23 份。接收器已先记录诊断结束并释放门闩，额外时间属于生成本地离线复核，不代表线上请求耗时或模型费用。
+
+- [定位段](../scripts/incident_drift.py)保留同轮并列，原发出号和独立归档号都列出，依赖回包时注明首次可见轮次。旧段按回包分组，仍保留其后查建议。同一批已经全部列过则略去新增段。旧提示更早、证据不足、交错回包不受支持或新增检查异常时，保留旧复核。
+- [接收器测试](../tests/test_incident_drift_overview.py)以合成响应走过接收、存档和单份发布，并覆盖两种历史字段、倒序归档、独立工具核对、迟到回包、冲突正文和多份输入。共 633 项关联测试通过。未更改线上设置。提示只说明该请求当时存在可核实的问题，不能断言后来一直没改。

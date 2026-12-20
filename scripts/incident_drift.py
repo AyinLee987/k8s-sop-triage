@@ -59,3 +59,42 @@ def first_tools(raw, entry):
         return _bind(history, raw["tool_calls"], actions)
     except (ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError, RecursionError):
         return None
+
+
+def _addition(rows, entry, original):
+    if not rows:
+        return ""
+    turn = rows[0]["turn"]
+    if original:
+        # Do not outrank an earlier hint, duplicate an existing batch, or
+        # discard siblings just because one of the ties has an older hint.
+        covered = {h["issued"] for h in entry["hints"] if h["turn"] == turn}
+        if any(h["turn"] < turn for h in entry["hints"]) or all(row["issued"] in covered for row in rows):
+            return ""
+    lines = [
+        f"## 先核对第 {turn} 轮的工具请求",
+        "",
+        "以下按留存记录中的发出轮次定位。同轮请求并列，不能据此认定误诊原因。",
+        "",
+    ]
+    for row in rows:
+        source = f"归档 #{row['archive']}"
+        if row["verified_by"] == "reply":
+            source += f"，第 {row['verified_from']} 轮可见回包"
+        lines.append(f"- {row['note']}（{source}）")
+    if entry["tools"] == "tool_only" and not original:
+        lines.extend(["", "这里只核对工具记录，最终答复仍需人工确认。"])
+    if original:
+        lines.extend(["", "下方的“最早”只比较有工具提示的回包，按结果可见轮次排序。"])
+    return "\n".join(lines) + "\n"
+
+
+def overview(raw, entry, original):
+    """Only enrich the single local overview. A failed check must not suppress it."""
+    try:
+        extra = _addition(first_tools(raw, entry), entry, original)
+    except Exception:  # noqa: BLE001 - this optional local check cannot suppress the existing review
+        return original
+    if not extra:
+        return original
+    return extra + ("\n" + original if original else "")
