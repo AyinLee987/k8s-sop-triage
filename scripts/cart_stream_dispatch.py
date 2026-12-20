@@ -85,6 +85,7 @@ def _compile(
     log_display_guide=False,
     window_bounds=False,
     window_fractional_only=False,
+    window_sources=False,
 ):
     """Keep the full method including choice folding, terminal handling and approval staging."""
     text = overlay.checked(source, enabled=enabled, shadow=shadow)
@@ -100,6 +101,7 @@ def _compile(
     ):
         _require(type(followup) is bool and (not followup or verified_prompt is True))
     _require(type(window_bounds) is bool)
+    _require(type(window_sources) is bool and (not window_sources or window_bounds))
     _require(type(window_fractional_only) is bool and (not window_fractional_only or window_bounds))
     wire = "messages"
     if log_prompt or verified_prompt:
@@ -129,7 +131,9 @@ def _compile(
         )
         text=text.replace(origin, f"messages=parse_messages_tags({wire}),")
     if window_bounds:
-        text=overlay.with_windows(text,wire,fractional_only=window_fractional_only)
+        text = overlay.with_windows(
+            text, wire, fractional_only=window_fractional_only, source_status=window_sources
+        )
     tree = ast.parse(text)
     (merge,) = [v for v in tree.body if getattr(v, "name", None) == "_merge_choices"]
     (cls,) = [v for v in tree.body if getattr(v, "name", None) == "ToolCallingLLM"]

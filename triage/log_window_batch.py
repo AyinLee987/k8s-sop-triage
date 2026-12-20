@@ -52,11 +52,29 @@ def _fractional(params):
     return times is not None and any(t % 1000 for t in times)
 
 
+class _Host:
+    """Hold references only for the lifetime of one batch. Never infer ownership from bytes."""
+
+    def __init__(self, history, size):
+        self.rows = history
+        self.draft = history[size - 1]
+        self.accepted = {}
+        self.limited = False
+
+    def __getstate__(self):
+        raise TypeError("local batch evidence cannot be serialized")
+
+    def positions(self, history, size):
+        _require(history is self.rows and history[size - 1] is self.draft)
+        positions = {id(history[i]): i for i in range(size, len(history))}
+        return {key: positions[id(row)] for key, row in self.accepted.items()}
+
+
 class WindowBatch:
     def __init__(self, history, *, fractional_only=False, source_status=False):
         self._scope = object()
         self._notes = {}
-        self._start = None
+        self._start = self._host = None
         try:
             _require(type(fractional_only) is bool and type(source_status) is bool)
             self._sources = source_status
@@ -68,6 +86,7 @@ class WindowBatch:
                 return
             dispatch_review._inventory(history)
             self._start = (len(history), _prefix(history))
+            self._host = _Host(history, len(history))
         except Exception:  # noqa: BLE001 - an unsupported draft cannot affect dispatch
             return
 
@@ -83,7 +102,7 @@ class WindowBatch:
         return call, (self._scope, receipt) if receipt else None
 
     def accept(self, call, ticket, message):
-        """Store only fingerprints and the safe note after the host serializes this call."""
+        """Bind the serialized tool message until the host consumes the batch."""
         if ticket is None or self._start is None:
             return
         try:
@@ -97,13 +116,42 @@ class WindowBatch:
                 log_source_capture.parts(info) if self._sources else (log_window_capture.describe(info), "")
             )
             key = receipt._request_digest
-            _require(key not in self._notes)
+            _require(key not in self._notes and not self._host.limited)
+            self._host.accepted[key] = message
             self._notes[key] = (log_delivery._hash(message), description, extra)
         except Exception:  # noqa: BLE001 - conflicting evidence invalidates this batch
+            self._start = self._host = None
+
+    def limit(self, limiter, *, messages, **kwargs):
+        """Run the trusted host limiter once. A copy may cross only this boundary."""
+        host, self._host = self._host, None
+        try:
+            _require(self._start and self._notes and host and not host.limited)
+            size = self._start[0]
+            positions = host.positions(messages, size)
+            stamp = _context_stamp(messages)
+        except Exception:  # noqa: BLE001 - preserve context processing
             self._start = None
+            return limiter(messages=messages, **kwargs)
+        try:
+            result = limiter(messages=messages, **kwargs)
+        except BaseException:
+            self._start = None
+            raise
+        try:
+            rows = _context_output(messages, stamp, result)
+            _require(self._start and host.positions(messages, size) == positions)
+            moved = _Host(rows, size)
+            moved.limited = True
+            moved.accepted = {key: rows[i] for key, i in positions.items()}
+            self._host = moved
+        except Exception:  # noqa: BLE001 - omit all feedback on mismatches
+            self._start = None
+        return result
 
     def input(self, history, *, compacted, max_added_bytes=1024, existing=None):
         """Apply all captured offsets or none. Existing host annotations always have priority."""
+        host, self._host = self._host, None
         start, self._start = self._start, None
         notes, self._notes = self._notes, {}
         base = history if existing is None else existing
@@ -113,6 +161,7 @@ class WindowBatch:
             _require(type(max_added_bytes) is int and 0 < max_added_bytes <= 1024)
             turn, issued = drift_prompt._checked_history(history)
             size, fingerprint = start
+            positions = host.positions(history, size)
             _require(len(history) > size and _prefix(history[:size]) == fingerprint)
             _require(type(base) is list and len(base) == len(history))
             _require(holmes_io._same_json(history[:size], base[:size]))
@@ -142,13 +191,15 @@ class WindowBatch:
                 if key not in notes:
                     continue
                 digest, description, extra = notes.pop(key)
-                _require(digest == log_delivery._hash(_bare(row)))
+                _require(positions[key] == i and digest == log_delivery._hash(_bare(row)))
                 suffix = f"\n\n{self._mark}第 {turn} 轮 #{issued[cid]}。{description}"
                 budget -= len(suffix.encode("utf8"))
                 extra_cost += len(extra.encode("utf8"))
                 edits[i] = suffix, extra
             _require(not notes and budget >= 0)
             result = deepcopy(base)
+            _require(result is not base and holmes_io._same_json(base, result))
+            _require(host.positions(history, size) == positions)
             # Never displace a source failure, a time correction or an existing host annotation.
             for i, (suffix, extra) in edits.items():
                 result[i]["content"] += suffix + (extra if extra_cost <= budget else "")
