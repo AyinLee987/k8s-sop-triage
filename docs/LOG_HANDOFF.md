@@ -390,3 +390,9 @@ python -m pytest -q tests/test_log_guide_conflict.py
 [内部启动器](../scripts/holmes_log_status.py)在独立子进程内临时绑定两个方法。执行前核对 10 个固定源码文件，校验加载位置、相关方法代码和上下文函数引用。保留原来的调度与参数，日志入口使用现有观察逻辑，主循环复用[回放的局部修改](../scripts/cart_stream_source.py)，每轮只在下一次模型输入的副本上附加说明。时间检查限含小数的适用请求，与盲测开关相同。不修改安装文件，正常退出和异常退出均解除绑定。这个入口没有增加按名称代查的工具，也没有改变任何授权。
 
 根目录在 PYTHONPATH 内时用 `python -B tests/holmes_log_status_repro.py "$HOLMES_SOURCE"`。需要完整的 27c623e 固定源树、LiteLLM 1.103.5、OpenAI 2.44.0、Pydantic 2.13.4 和 LITELLM_LOCAL_MODEL_COST_MAP=True。这里从编译后的固定源码提取定义并装载方法，使用模拟的模型、计数和日志读端。对比四组同样工具计划，每边 8 次调用。24 次上下文处理，其中 16 次非空历史都改用新列表。工具结果、计数输入、历史、计划和读取次数一致。启用时得到 8 条来源说明、3 条重叠说明，含 1 条仅筛选前配对。每轮最多增加 334 字节。这个验证不覆盖外部 CLI 依赖初始化或真实集群。
+
+## 完整 Python 包的离线命令行核验
+
+[命令行对照程序](../scripts/holmes_status_smoke.py)从 27c623e 的完整包进入 Typer 的 `ask`，执行 ToolCallingLLM.call、真实上下文限制器、ToolExecutor、PodLoggingTool、KubernetesLogsToolset、结果序列化与 JSON 写出前的回调。测试直接组装一个仅含日志的工具集，替换工具健康检查、配置加载、初始消息构造、日志时钟、kubectl 进程返回、模型与计数、交互展示和磁盘输出。不能说明默认配置会发现这个工具集，也未测试真实模型服务。隔离进程关闭网络和子进程，使用独立空 HOME。
+
+LITELLM_LOCAL_MODEL_COST_MAP=True 时用 `python -B -m scripts.holmes_status_smoke`，另需完整固定版 Holmes 依赖。两轮依次出现不同容器与前一读取失败、颠倒顺序、两路同文与只见辅助容器三组。每边调用工具 6 次，各读 12 路。启用后前五次附加 155、125、125、155、275 字节，末次不附加。说明只出现一次，前一轮说明、失败正文都没有进入后续历史。工具回包仅实测 elapsed_seconds 有差异，比较时单独验证非负。最初一次模拟器缺少标准进程常量和计数位置参数，修正后才计数。
