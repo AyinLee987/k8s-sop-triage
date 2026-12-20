@@ -252,3 +252,24 @@ python -B -m experiments.business.checkout_components --source C:/path/to/micros
 python -B -m experiments.business.checkout_components --source C:/path/to/microservices-demo --reverse
 python -B -m pytest tests/test_checkout_components.py
 ~~~
+
+## 两笔订单的等待互相抵消时
+
+若前一笔在换汇里等 120 毫秒，后一笔在发起换汇前等 120 毫秒，原版可见的时间轴可以完全相同。**总时间没变，也不能断言各项都没变。**
+
+[增量复核](../experiments/business/checkout_changes.py)取消上节“各项只能变慢”的假设。在同种购物车的 13 笔中任取不同两笔，前一笔作参照，问后一笔哪种方法的累计时间增加最多。含 SDK 外时间、并列及无增加。共 2 × 13 × 12 个有方向的比较。重新运行上述台架，取同父记录。每格为**正确 / 错误 / 暂缓**。
+
+| 版本及比较范围 | 只减可见耗时 | 上节的非减假设 | 分别核对两笔的空白总量 | 再按顺序限制空白位置 |
+|---|---:|---:|---:|---:|
+| 原版 312 对 | 208 / 104 / 0 | 48 / 18 / 246 | 134 / 0 / 178 | 134 / 0 / 178 |
+| 传上下文版 312 对 | 268 / 44 / 0 | 68 / 0 / 244 | 312 / 0 / 0 | 312 / 0 / 0 |
+| 传上下文后遮一条调用 2,496 种 | 1,923 / 573 / 0 | 378 / 82 / 2,036 | 1,382 / 0 / 1,114 | 1,654 / 0 / 842 |
+| 传上下文后遮一行商品的查询和换汇 624 种 | 451 / 173 / 0 | 52 / 72 / 500 | 271 / 0 / 353 | 359 / 0 / 265 |
+
+原版旧规则错的 18 对全部改为暂缓。旧规则正确的 48 对保留 34 对，另 14 对也暂缓。从原先暂缓的 246 对中补回 100 对。仅原版换汇断链时，按顺序细分没有额外收益。遮挡只发生在比较笔，所有对照都复用了订单。
+
+**顺序何时有用。** 一行商品只遮了商品查询。已见的取购物车与首次换汇之间只有 40 毫秒，最多与参照一样。报价结束到运费换汇开始另有 120 毫秒，中间没有其他应发的 RPC。这段可以归到 SDK 客户端记录之外。仅看 160 毫秒空白总量就无法分开。
+
+按顺序的方法保留每种合法的重复调用匹配。每个空隙可由其间缺失的调用及 SDK 计时以外的工作分摊。先选一种可行分配，再核验所有分配下的首位是否都相同。比较两个类别时，单个空隙对两者之差的最大贡献可由其中一个允许对象独占。对前后两笔分别求界，参照笔交换比较方向。这样的验证只在路径已知、串行、计时准确、行数独立核实的条件下适用。未覆盖并行和重试。
+
+[TraceWeaver](https://research.ibm.com/publications/traceweaver-distributed-request-tracing-for-microservices-without-application-modification)用时间和调用图缩小匹配范围。这里保留不同配法。[独立测试](../tests/test_checkout_changes.py)先枚举两刻度内完整的六次串行调用，再遮挡并核对可行答案。运行 `python -B -m experiments.business.checkout_changes --source C:/path/to/microservices-demo` 复验。
