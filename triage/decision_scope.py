@@ -21,9 +21,10 @@ from triage import (
     trajectory,
 )
 from triage import visible_failures as vf
+from triage.log_time import timestamp_ns
 
 
-def _observations(history, *, include_groups=False, verify_rows=False):
+def _observations(history, *, include_groups=False, verify_rows=False, completion_times=None):
     arrivals = tool_coach._arrivals(history, latest_only=False)
     pages, facts, conflicts = cart_request_review._read_pages(arrivals, verify_rows=verify_rows)
     if conflicts:
@@ -31,6 +32,9 @@ def _observations(history, *, include_groups=False, verify_rows=False):
     found = {}
     for pos, page, counts in pages:
         keys = {v[vf._DONE]: k for k, v in page.items() if vf._DONE in v}
+        if completion_times is not None:
+            for line, key in keys.items():
+                completion_times[pos["issued"], line] = facts[key, vf._DONE].get("timestamp")
         for item in vf._observations(page, facts, conflicts):
             if (item.method, item.path, item.status) != ("POST", "/cart/checkout", 500):
                 continue
@@ -88,7 +92,8 @@ def _match(history, pending, stats):
         claims = report["root_causes"]
         if not any(r.get("role") == "primary" and r["object"].strip() for r in claims):
             return None
-        observations = _observations(history)
+        completion_times = {}
+        observations = _observations(history, completion_times=completion_times)
         hits = [
             (n, item, e)
             for n, item in enumerate(claims)
@@ -97,6 +102,12 @@ def _match(history, pending, stats):
         if len(hits) != 1:
             return None
         index, item, ev = hits[0]
+        if ev["kind"] == "http_500_burst" and not symptom_scope._completion_second(
+            item["explains"],
+            (timestamp_ns(completion_times[ev["issued"], line]) for line in ev["completion_lines"]),
+            ev["count"],
+        ):
+            return None
         names = trajectory.services(item["object"])
         method = "POST" if ev["kind"] == "card_rejection" else "GET"
         remaining = {**item, "explains": symptom_scope.ZERO.sub("", item["explains"])}

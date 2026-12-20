@@ -60,9 +60,9 @@ def test_exact_unchanged_bytes_around_one_private_edit(card, ascii_only, frame, 
         kept = "解释 1 个 HTTP 500。"
     else:
         secondary["explains"] = (
-            "仅说明 12:01:10 的 4 个 /cart 500（在用户 150 秒监控窗口之外）；对延迟贡献为 0%"
+            "仅说明 14:01:00 的 4 个 /cart 500（在用户 150 秒监控窗口之外）；对延迟贡献为 0%"
         )
-        kept = "仅说明 12:01:10 的 4 个 /cart 500"
+        kept = "仅说明 14:01:00 的 4 个 /cart 500"
     decoy = {
         "object": "private",
         "private": [{"explains": secondary["explains"], "nested": ["}", True, None, 1000.0, -0.0]}],

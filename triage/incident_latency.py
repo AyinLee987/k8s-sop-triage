@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import re
-
 from triage import (
-    cart_claim,
     cart_exclusion_retry,
     cart_request_review,
     claim_focus,
@@ -46,31 +43,11 @@ def _filter_check(history, ref, note):
     return text, plan["excluded"]
 
 
-def _clock_matches(messages, note, text):
-    """A quoted second can veto a location. It never proves sample membership."""
-    if note["kind"] != "http_500_burst":
-        return True
-    report = cart_claim._report(decision_review._unsigned_message(messages[-1]))
-    item = report["root_causes"][int(note["field"].split(".")[1])]
-    clocks = re.findall(r"[0-9]{2}:[0-9]{2}:[0-9]{2}", item["explains"])
-    if not clocks:
-        return True
-    (clock,) = clocks
-    lines = text.splitlines()
-    for position in note["completion_lines"]:
-        line = lines[position - 1]
-        row = holmes_io.parse_object(line[line.index("{") :])
-        stamp = row["timestamp"]
-        if not stamp.endswith(("Z", "+00:00")) or stamp[11:19] != clock:
-            return False
-    return True
-
-
 def _location(messages, check, ref):
     history = messages[:-1]
     note = decision_scope.evidence(history, check)
     text, excluded = _filter_check(history, ref, note)
-    if not text or not _clock_matches(messages, note, text):
+    if not text:
         return None, None
     return {
         **note,

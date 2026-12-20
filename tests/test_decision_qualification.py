@@ -40,7 +40,7 @@ def test_change_only_one_field_and_keep_order(card, frame, style):
         secondary["explains"] = (
             "解释用户侧 30 个请求中的 1 个 HTTP 500（3.3%）与 8 笔下单中有 1 笔失败（12.5%）；对延迟贡献为 0"
             if card
-            else "仅说明 12:01:10 的 4 个 /cart 500（在用户 150 秒监控窗口之外）；对延迟贡献为 0"
+            else "仅说明 14:01:00 的 4 个 /cart 500（在用户 150 秒监控窗口之外）；对延迟贡献为 0"
         )
     if style == "checkout":
         secondary["explains"] = secondary["explains"].split("；")[0] + "；对下单延迟贡献为 0"
@@ -56,7 +56,7 @@ def test_change_only_one_field_and_keep_order(card, frame, style):
     if style == "counts" and card:
         assert "3.3%" in new and "12.5%" in new
     if style == "counts" and not card:
-        assert "12:01:10" in new and "4 个 /cart 500" in new
+        assert "14:01:00" in new and "4 个 /cart 500" in new
     if style == "checkout":
         assert "下单延迟" in new
     restored["root_causes"][1]["explains"] = secondary["explains"]

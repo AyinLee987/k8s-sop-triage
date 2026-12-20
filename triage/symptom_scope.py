@@ -9,6 +9,7 @@ from triage import latency_context, traffic_scope
 from triage.boutique import SERVICES
 from triage.frontend_failures import _failure_groups, burst_phrase, mentions_failure
 from triage.holmes_io import history
+from triage.log_time import NS
 from triage.trajectory import object_services, parse_report
 
 # Only the fixed, rendered user-side measurement. Avoid hidden harness times, answer metadata,
@@ -234,6 +235,23 @@ def _classify(item, stats, observations):
     return matches[0] if len(matches) == 1 else None
 
 
+def _completion_second(text, stamps, count):
+    """A named UTC second can veto an already unique burst, never choose among several."""
+    if not re.search(r"\d\s*[:：]\s*\d", text):
+        return True
+    clocks = re.findall(r"(?<![0-9:])([0-9]{2}):([0-9]{2}):([0-9]{2})(?![0-9.:])", text)
+    if len(clocks) != 1 or len(re.findall(r"\d\s*[:：]\s*(?=\d)", text)) != 2:
+        return False
+    h, m, s = map(int, clocks[0])
+    if h >= 24 or m >= 60 or s >= 60:
+        return False
+    stamps = tuple(stamps)
+    if len(stamps) != count or not stamps or any(type(t) is not int for t in stamps):
+        return False
+    second = stamps[0] // NS
+    return second % 86400 == h * 3600 + m * 60 + s and all(t // NS == second for t in stamps)
+
+
 def inspect(record, trace, observations):
     """Suggest a separate display only. Do not change a cause, assign blame or infer a score."""
     from triage import population_ranks
@@ -273,12 +291,14 @@ def inspect(record, trace, observations):
     i, item, ev = candidates[0]
     # The public observation does not contain the HTTP method. Resolve it
     # in the same visible evidence, without adding request IDs to the output.
-    method = None
+    method, stamps = None, ()
     if "tool_calls" in record:
-        methods = [g.method for g in _failure_groups(record, trace["events"]) if g.fact == ev]
-        if len(methods) != 1:
+        groups = [g for g in _failure_groups(record, trace["events"]) if g.fact == ev]
+        if len(groups) != 1:
             return result
-        method = methods[0]
+        method, stamps = groups[0].method, groups[0].members.values()
+    if ev["kind"] == "http_500_burst" and not _completion_second(item["explains"], stamps, ev["count"]):
+        return result
     rest = {**item, "explains": ZERO.sub("", item["explains"])}
     if not latency_context.ambiguous(rest, method, ev["path"]):
         result["separate"].append({"claim": f"root_causes.{i}", **ev})

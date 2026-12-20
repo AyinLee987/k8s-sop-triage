@@ -313,3 +313,15 @@ python -B -I -S scripts/decision_previews.py --stdin --evidence --json
 在 24 份学习答复中，两份通过措辞预览条件。除已列的两个前文位置，另有 3 处措辞，分别来自一项其他根因和两项排除。其中 2 处是另一服务，1 处服务同名、资源未确定。另有 1 项只有服务同名。原有预览范围不变，不会自动改第二处。
 
 [观察器](../triage/decision_preview_observer.py)也可传入 `evidence=True`。读取当轮的 `alert.related`（有符合条件的措辞预览及其他位置时）与 `scope_location`。没有单独核对原始提问时只保留证据位置，不推断改稿及关联文字。每次检查新选择时清除旧值。[端到端测试](../tests/test_decision_related.py)包含无前文、仅名称相关、私有字段、缺少或替换提问和陈旧选择。
+
+## 报告写明完成时刻时如何定位
+
+报告写“某时的 4 笔购物车 500”，日志里也有一组 4 笔，但相差一秒。旧流程会在交卷轮记录一次 `scope_conflict`，把它关联到这组完成行，并在改稿中保留写错的时刻。这个事件还有可能让更晚出现的有效问题排在后面。
+
+现在先找唯一对象，再核对该组所有完成行的应用时间戳。多个批次同样符合时，不能靠某个时刻挑选。只有一个候选时，将有明确时区的原始时间转成 UTC，用整数纳秒取整到秒。要求所有成员在同一个绝对秒，并与原句点名的 UTC 时分秒吻合。跨秒、时刻不明或冲突时保留独立计数，不发该项定位或文字建议。原句没写具体时刻的旧判断保留。原句仅有时分秒，核对通过依然不能证明同一天或同一监控窗口。
+
+[前端中间件](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/middleware.go#L58-L73)在处理完成时写出请求完成记录。[OpenTelemetry 日志模型](https://opentelemetry.io/docs/specs/otel/logs/data-model/)区分事件发生时间和采集方看到它的时间。这里按业务完成记录核对，不用查询页脚、告警时间或[采集命令附加的时间戳](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/)填补。沿用项目原有日志时间解析规则，遇到 [RFC 3339 所称未知本地偏移](https://www.rfc-editor.org/rfc/rfc3339.html#section-4.3)也不放行。
+
+[配对回归](../tests/test_cart_claim_clock.py)保留了两条旧测试中的错误时刻作为反例，正例的断言改为各自日志的真实完成秒。交卷前和事后各 3 组同轨迹对照中，时刻正确的 2 组仍可定位并预览，错配的 4 组从全部误关联降为零。覆盖原值、偏一秒、跨秒、其他时区及同规模的竞争批次。只验证位置约束，不能据此推断诊断正确率。
+
+另用 `python -B -I -S scripts/incident_latency_replay.py` 做[原答副本对照](../scripts/incident_latency_replay.py)。FL10-r3 含多处相同时刻，只修改次因解释中那一处，日志和其他引用均不动。原时刻在第 27 轮触发交卷前事件、交卷前文字预览、事后位置和文字建议。前移或后移 1 秒，四处均停止，摘要仍有 12 个慢请求。原时刻相符也不代表报告给出的占比已经核实。

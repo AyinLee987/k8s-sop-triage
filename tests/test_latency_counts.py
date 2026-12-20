@@ -11,7 +11,7 @@ from triage.trajectory import review
 
 CARD = "说明用户侧 30 个请求中有 1 个 HTTP 500（3.3%）和 8 笔下单中有 1 笔失败（12.5%）；对延迟贡献为 0%"
 CART = (
-    "解释 12:30:04 的 4 个 /cart 500（占全部请求 5.00%，且在用户 150 秒监控窗口之外）；对下单 220 ms 延迟贡献 0"
+    "解释 00:00:00 的 4 个 /cart 500（占全部请求 5.00%，且在用户 150 秒监控窗口之外）；对下单 220 ms 延迟贡献 0"
 )
 
 
@@ -60,7 +60,7 @@ def test_only_unverified_denominator_window_and_contribution_removed():
     assert change["after"].startswith(CART[: CART.index("（")] + "。")
     assert "仅凭这些记录" in change["after"] and "下单延迟" in change["after"]
     assert "5.00%" not in change["after"] and "220 ms" not in change["after"]
-    assert "12:30:04" not in json.dumps(edit, ensure_ascii=False) + md
+    assert "00:00:00" not in json.dumps(edit, ensure_ascii=False) + md
     assert "“。" not in md and "保留前文" in md
 
 
@@ -92,8 +92,8 @@ def test_does_not_drop_evidence_or_repair_unverified_rates(bad):
 @pytest.mark.parametrize(
     "bad",
     [
-        CART.replace("12:30", "24:30"),
-        CART.replace("12:30", "12:60"),
+        CART.replace("00:00", "24:30"),
+        CART.replace("00:00", "12:60"),
         CART.replace("4 个", "8 个"),
         CART.replace("150 秒", "120 秒"),
         CART.replace("5.00%", "101.00%"),

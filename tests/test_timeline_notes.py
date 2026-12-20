@@ -152,7 +152,7 @@ def test_timing_preview_matches_only_the_fresh_plan_and_excludes_private_context
     assert info["evidence_turn"] == edit["visible_from"] == 3
     assert info["calls"] == edit["calls"]
     public = json.dumps(info, ensure_ascii=False)
-    for marker in (CARD, CART, SECRET, "12:30:04", "5.00%", "220 ms", "before_digest", "record_digest"):
+    for marker in (CARD, CART, SECRET, "00:00:00", "5.00%", "220 ms", "before_digest", "record_digest"):
         assert marker not in public
 
 
