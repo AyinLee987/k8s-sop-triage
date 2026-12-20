@@ -128,3 +128,13 @@ python -I -B -S scripts/endpoint_iteration_controls.py --jq ./jq-windows-amd64.e
 | 100 | 88,212 | 39,592 | 4 / 0 / 0 |
 
 16 对合计 124,948 → 57,896，减少 53.7%。请求参数合计 4,608 → 4,464。单成员没有重复端口可以省，补切片名还会增大回包。聚合值受大样本主导，没有按实际集群分布加权。此处不含工具封装、摘要或模型计费。保留默认布局。可用 `python -B -m scripts.endpoint_joint_sizes --jq "$JQ"` 复现。
+
+## 让固定查询脚本和回包复核器连起来
+
+[Linux 对照](../scripts/endpoint_joint_dispatch.py)固定 [HolmesGPT 查询脚本](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L210-L248)、调度、参数转换、消息序列化和 jq 1.8.1。只给隔离 Bash 提供固定的 kubectl 替身。参数和执行程序需逐字核对，历史表达式和生成稿不会送进 shell。执行失败后先封存决策，再分别走同一起点的三个分支。
+
+- 20 组 × 4 次调用。原稿失败后均为零条可用证据。反序的两个空成员边界中，原始 jq 失败前各输出一行，查询脚本按失败处理并丢弃该行。
+- 只删错误后缀、原有联合稿、切片级备选分别在 0、4、8 组取得同一次完整字段。差异 4 组都来自无成员但有端口。12 组缺端口、端口为空值或空数组，三种改法均只确认地址。完整只指请求的地址和端口，不证明服务可用。
+- 16 组规模对照 × 3 次调用。两种联合稿都能取齐。对比序列化后工具消息的 content，合计 349,800 → 161,148 字节，15 组缩小、1 组增大。单成员的 4 组变成 3 小 1 大，原因是消息还含请求回显与缩进，口径与紧凑结果数组不同。
+
+共 128 次调度。这里没有运行模型、摘要、单次回包超限替换或全局历史压缩。可在 Linux、Python 3.12、Pydantic 2.13.4 下运行 `python -B -m scripts.endpoint_joint_dispatch --source "$HOLMES_SRC" --jq "$JQ"`。源码和二进制须匹配固定哈希。
