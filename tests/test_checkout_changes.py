@@ -6,6 +6,7 @@ import pytest
 
 from experiments.business import checkout_changes as changes
 from experiments.business import checkout_components as lab
+from experiments.business import checkout_witness as witness
 
 
 def case(n, i, forward):
@@ -76,6 +77,15 @@ def test_independent_oracle_enumerates_every_timeline_with_two_ticks():
                 )
             expected = next(iter(possibilities)) if len(possibilities) == 1 else None
             assert changes.certify(changes.envelope(ref, True), measured) == expected
+            evidence = witness.alternatives(ref, view)
+            outcomes = set()
+            for completed in evidence:
+                for v, p in zip((ref, view), completed, strict=True):
+                    totals = witness.replay(v, p)
+                    assert tuple(totals[k] for k in keys) in paths[v]
+                outcomes.add(lab._leaders(witness.growth(ref, view, completed)))
+            assert outcomes <= possibilities
+            assert len(evidence) == len(outcomes) == min(2, len(possibilities))
 
 
 @pytest.mark.parametrize("forward", [False, True])
