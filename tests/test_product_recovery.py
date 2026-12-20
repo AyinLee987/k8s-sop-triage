@@ -282,3 +282,11 @@ def test_after_disagreement_only_depends_on_verified_current_page():
     result = _unknown(before, after)
     assert result["after_disagreement"] is True and result["http"] == HTTP
     assert "synthetic-user" not in repr(after) and OTHER_SESSION not in repr(after)
+
+
+def test_same_probe_cannot_be_sewn_together_from_two_frontend_pods():
+    after = window(True, "list")
+    rows = _rows(after)
+    rows[-3]["pod"] = "frontend-a"
+    rows[-2]["pod_name"] = "frontend-b"
+    _unknown(window(False), replace(after, logs=log_bytes(rows)))

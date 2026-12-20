@@ -41,3 +41,9 @@
 六人均先查全部摘要、第二轮打开 L7，再搜源码。表里的查询数统计的是初稿前的动作，提示在这之后才发。45 次查询时都未正式派单，只有 6 份初稿与 6 份复核作答。可判的 4 份初稿正确，缺字段的 2 份没有强猜。复核改对、改坏、无错误报各 0。首错定位率与纠错率没有分母，不能声称提示有效或无效。
 
 这组材料只有同一模板下的三个观察条件，请求编号、搜索工具和允许暂缓都已给出。开场有会话询问本地脚本运行授权，已向所有会话说明用途和范围，其中一名另获准核对脚本末尾的读写范围，未向其提供答案或判分信息。不能外推为真实长调查或线上派单准确率。按计划停止这个模板，优先解决现场材料能否正确关联。
+
+## 日志来源冲突
+
+同一请求的事件必须来自同一前端进程。之前将四行中的任一行改成别的应用、命名空间或 Pod，12 个变体都仍得出取列表失败。修补后 12 个全部为 `unverified`，页面仍显示预期四张、实测零张的违规。另有尾空格、截断和假请求号三例，原先都显示未见警告，现在保留未知。相同用户对同一商品的另一次正常请求仍不干扰判断。
+
+[前端中间件](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/middleware.go#L55-L72)为每次请求生成 [v4 UUID](https://pkg.go.dev/github.com/google/uuid#NewRandom)。复核器只接受规范的异号将同会话同路径的竞争警告排除，不修剪或更正编号。[日志采集清单](../monitoring/alloy-values.yaml)中的标签在 [Loki 流](https://grafana.com/docs/loki/latest/reference/loki-http-api/#query-logs-within-a-range-of-time)上，原始 JSON 内可以没有。若显式提供 app、namespace、container 或 container_name，必须对应 boutique 的 frontend、server。目标行出现的 pod 和 pod_name 必须一致。原始无标签数据仍须调用者确认采集范围，不能靠日志正文证明来源。

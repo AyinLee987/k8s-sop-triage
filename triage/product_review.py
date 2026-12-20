@@ -6,10 +6,10 @@ import re
 from dataclasses import asdict, dataclass
 
 from triage.business_probe import DEFAULT_PRODUCT, MAX_BYTES
-from triage.frontend_events import RPC_CODES
+from triage.frontend_events import RPC_CODES, frontend_source
 from triage.frontend_failures import _ns
 from triage.holmes_io import parse_object
-from triage.product_probe import _expected, assess, page_cards
+from triage.product_probe import _expected, assess, page_cards, valid_request_id
 
 _WARNING = "failed to get product recommendations"
 _RPC = re.compile(
@@ -49,6 +49,7 @@ def _matched(logs, request, session, product, size):
         return None
     matched = []
     previous = None
+    pod = None
     for line_number, line in enumerate(logs.decode("utf-8").split("\n"), 1):
         if not line.strip():
             continue
@@ -59,7 +60,7 @@ def _matched(logs, request, session, product, size):
                 row.get("session") == session
                 and row.get("http.req.path") == "/product/" + product
                 and row.get("message") == _WARNING
-                and (not isinstance(event_id, str) or not event_id.strip())
+                and not valid_request_id(event_id)
             ):
                 return None
             continue
@@ -70,9 +71,18 @@ def _matched(logs, request, session, product, size):
             or row.get("http.req.method") != "GET"
             or stamp is None
             or (previous is not None and stamp < previous)
-            or any(row.get(key, "server") != "server" for key in ("container", "container_name"))
+            or not frontend_source(row, namespace="boutique")
         ):
             return None
+        for key in ("pod", "pod_name"):
+            if key not in row:
+                continue
+            current = row[key]
+            if not isinstance(current, str) or not current or current.strip() != current:
+                return None
+            if pod is not None and pod != current:
+                return None
+            pod = current
         previous = stamp
         matched.append((line_number, row))
     # These are the exact event shapes emitted by the pinned frontend in this

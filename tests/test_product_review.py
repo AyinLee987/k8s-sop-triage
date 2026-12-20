@@ -340,3 +340,49 @@ def test_exports_only_categories_counts_citations_and_fixed_advice(capsys, caplo
         "/product/",
     ):
         assert secret not in text
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("app", "cartservice"),
+        ("namespace", "wrong"),
+        ("app", None),
+        ("namespace", ""),
+        ("pod", "frontend-b"),
+        ("pod_name", "frontend-b"),
+        ("pod", []),
+        ("pod_name", None),
+        ("pod", "frontend-a "),
+        ("pod_name", ""),
+    ],
+)
+def test_conflicting_origin_on_any_matching_line_invalidates_attribution(key, value):
+    for i in range(4):
+        rows = events()
+        for row in rows:
+            row.update(pod="frontend-a", app="frontend", namespace="boutique")
+        rows[i][key] = value
+        unverified(check(rows))
+
+
+def test_optional_pod_aliases_and_valid_other_requests():
+    rows = events()
+    rows[0].update(pod_name="frontend-a", app="frontend")
+    rows[2].update(pod="frontend-a", namespace="boutique")
+    rows.insert(1, {**rows[2], "http.req.id": OTHER_ID, "pod": "frontend-b", "error": DETAIL})
+    result = check(rows)
+    assert (result.stage, result.warning_line) == ("list_rpc", 4)
+    rows[-1].update(pod_name="frontend-b")
+    unverified(check(rows))
+
+
+@pytest.mark.parametrize(
+    "bad", [REQUEST + " ", REQUEST[:-1], "broken", OTHER_ID.replace("4333", "1333"), {}, 4]
+)
+def test_ambiguous_same_product_warning_is_not_absence(bad):
+    rows = events()
+    rows[2]["http.req.id"] = bad
+    unverified(check(rows))
+    rows[2]["session"] = OTHER_SESSION
+    assert check(rows).stage == "no_warning_observed"

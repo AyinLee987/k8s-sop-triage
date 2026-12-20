@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from triage import observation_stats, remediate, traffic_scope
 from triage.business_probe import DEFAULT_PRODUCT, MAX_BYTES
-from triage.frontend_events import app_source
+from triage.frontend_events import frontend_source
 from triage.holmes_io import parse_object
 from triage.log_time import timestamp_ns
 from triage.product_review import ProductReview, review
@@ -61,9 +61,7 @@ def _request_ids(window, text):
         if (
             stamp is None
             or not window.start_ns <= stamp < window.stop_ns
-            or not app_source(row)
-            or row.get("namespace", window.scope) != window.scope
-            or row.get("app", "frontend") != "frontend"
+            or not frontend_source(row, namespace=window.scope)
             or not all(isinstance(v, str) and v and v.strip() == v for v in (key, session, method, path))
         ):
             raise ValueError("unbound frontend event")

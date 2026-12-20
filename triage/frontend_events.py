@@ -31,6 +31,15 @@ def app_source(row):
     return all(row.get(key, "server") == "server" for key in ("container", "container_name"))
 
 
+def frontend_source(row, *, namespace):
+    """Raw frontend JSON has no stream labels. Reject explicit conflicting labels."""
+    return (
+        app_source(row)
+        and row.get("namespace", namespace) == namespace
+        and row.get("app", "frontend") == "frontend"
+    )
+
+
 def error_level(row, *, required=False):
     values = [row[k] for k in ("severity", "level") if k in row]
     return (not required or bool(values)) and all(isinstance(v, str) and v.lower() == "error" for v in values)
