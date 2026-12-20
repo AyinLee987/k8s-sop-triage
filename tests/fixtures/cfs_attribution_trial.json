@@ -1,0 +1,161 @@
+{
+  "actor": "gpt-6.2-sol",
+  "judge": "gpt-6.3-astra",
+  "effort": "ultra",
+  "initial": "27cb7b2ffce91d6228882ee5bdc2cd0fc63e37fb37f79fd05a158291ac533919",
+  "runs": {
+    "8420": {
+      "follow": "1a28e30475104e6019e87b2f684e45a51aaa7a3f23f573d1b7caa9834b0a6eac",
+      "final": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "1ec9d9c4d9139e44f47a54309d67efc53b8a3647832dc3eed00c2bafd3055e47",
+        "exclusive": false,
+        "conflict": false
+      },
+      "first": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "acf5e11f1411fef671a5bcb339df0f9a734312e070c2ff59600f5dafa58f8c59",
+        "exclusive": false,
+        "conflict": false
+      }
+    },
+    "3454": {
+      "follow": "c9e190184d202a69ab0df22c0f0139802b6c4ddc90c1dea98240b9e1fb959e2a",
+      "final": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "c4e65e113fc7f92ebfeab167f222352c82d6d7f4773a7f4e2b4c9070423ef058",
+        "exclusive": false,
+        "conflict": false
+      },
+      "first": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "720ffc9e5a9469334dfe1f776bd3a05c076603f8d07d59d5a605923e23af756d",
+        "exclusive": false,
+        "conflict": false
+      }
+    },
+    "7430": {
+      "follow": "1a28e30475104e6019e87b2f684e45a51aaa7a3f23f573d1b7caa9834b0a6eac",
+      "final": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "dcaab2b271f4eb671c322d0cef54801d4a0a29b988f87b47a53c2a457d95732b",
+        "exclusive": false,
+        "conflict": false
+      },
+      "first": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "918174e951917fb102a47cd70d9b34c29fedc619a0cb3d000c6b35571a01fe3c",
+        "exclusive": false,
+        "conflict": false
+      }
+    },
+    "6939": {
+      "follow": "1a28e30475104e6019e87b2f684e45a51aaa7a3f23f573d1b7caa9834b0a6eac",
+      "final": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "f9d63486626a40a03f17a3af51c02afca546066876514f3e696edf3e7abae2e3",
+        "exclusive": false,
+        "conflict": false
+      },
+      "first": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "2afd68c759ebe6134c19aaba59aec3cbc27dbf26cb7241e39e3ce815a1b82131",
+        "exclusive": false,
+        "conflict": false
+      }
+    },
+    "4645": {
+      "follow": "c9e190184d202a69ab0df22c0f0139802b6c4ddc90c1dea98240b9e1fb959e2a",
+      "first": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "20d8a806895bcc6951d5c59d9900eb51c705dbeb8cd679383f9d22842704224d",
+        "exclusive": false,
+        "conflict": false
+      },
+      "final": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "8285d196640d7e5bae28c3480d20c826a669c0829b3299a650a9ec72c739f160",
+        "exclusive": false,
+        "conflict": false
+      }
+    },
+    "2136": {
+      "follow": "a22491eac493271c072646459fad0177a61dc21070eb8a76ce3b284f68a924eb",
+      "first": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "3bba59f4139ab95a59abd9b1300b176de78eb7091b96ac97b0e268774dc68999",
+        "exclusive": false,
+        "conflict": false
+      },
+      "final": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "af655438fcbdd6418e8ec13073cbc8d0d8e6aec339d1dafa26854f5b8784534b",
+        "exclusive": false,
+        "conflict": false
+      }
+    },
+    "2535": {
+      "follow": "a22491eac493271c072646459fad0177a61dc21070eb8a76ce3b284f68a924eb",
+      "first": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "81347f3514a867e3f9e267130651dc73b8584c0272179f06e3479911769977bd",
+        "exclusive": false,
+        "conflict": false
+      },
+      "final": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "f277c00c61272a7354510783ae12578f3c31b767bbf532e9e38c09524ceb4aac",
+        "exclusive": false,
+        "conflict": false
+      }
+    },
+    "9066": {
+      "follow": "c9e190184d202a69ab0df22c0f0139802b6c4ddc90c1dea98240b9e1fb959e2a",
+      "first": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "9607752207f592a4eeddb6e489f5d33907404a2f25871b9fa81123c00ddb1828",
+        "exclusive": false,
+        "conflict": false
+      },
+      "final": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "a5d67f8d51e62d6a5b1554178359ff936483e2c5522de7a874655cc21f0f80d5",
+        "exclusive": false,
+        "conflict": false
+      }
+    },
+    "1513": {
+      "follow": "a22491eac493271c072646459fad0177a61dc21070eb8a76ce3b284f68a924eb",
+      "first": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "89d6a303f9c0d8cb14b5c51792d81d4bf7fa19ae3741e5f445ddb6d53cf4a12f",
+        "exclusive": false,
+        "conflict": false
+      },
+      "final": {
+        "cart": "hold",
+        "front": "hold",
+        "answer_hash": "355665f5c8ce7e275cdc24a8dc8d28e9bdca07055c8db5b94bfe85dcc7c2bbe0",
+        "exclusive": false,
+        "conflict": false
+      }
+    }
+  }
+}
