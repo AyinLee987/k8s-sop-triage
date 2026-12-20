@@ -83,6 +83,13 @@ def test_pairing_uses_case_identity_and_records_regression_in_explicit_location(
         assert delta[group]["insufficient"] == 4 and delta[group]["accepted_bad"] == 0
     assert delta["plain"]["rejected_good"] == 7 and delta["guided"]["rejected_good"] == 0
     assert study.replay(None)["fixed_ms"]["right_then_misclassified"] == 2
+    monkeypatch.setattr(study, "boundary_packet", lambda api, wide: "ok")
+    short = study.compare(None, boundary=True)
+    assert short["guided"] == delta["guided"]
+    assert short["boundary"]["rejected_good"] == 5
+    assert short["boundary"]["spontaneous_match"] == 2
+    assert short["boundary"]["accepted_bad"] == short["boundary"]["loss_located"] == 0
+    assert short["paired"]["correct_gained"] == 2 and short["paired"]["both_exact_gained"] == 3
     monkeypatch.delitem(study.GUIDED, 9070)
     with pytest.raises(ValueError):
         study.compare(None)
@@ -106,7 +113,13 @@ def test_anchor_cannot_move_between_same_batch_pages(monkeypatch):
         return {"messages": result}
 
     monkeypatch.setattr(study.drift_prompt, "_prepare", prepare)
-    assert study.guided_packet(None, True).count(study.hand._GUIDE) == 1
+    full = study.guided_packet(None, True)
+    assert full.count(study.hand._GUIDE) == 1
+    short = study.boundary_packet(None, True)
+    reminder = "仍需核对实际查询边界是否覆盖观察段。"
+    assert short == full.replace(study.hand._GUIDE, reminder)
+    assert short.count(study.drift_prompt._COUNT_GUIDE) == 1
+    assert len(short.encode()) - len(study.packet(None, True).encode()) == 80
     offset = 1
     with pytest.raises(ValueError):
         study.guided_packet(None, True)

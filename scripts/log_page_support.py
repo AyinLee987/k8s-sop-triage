@@ -55,6 +55,14 @@ def guided_packet(api, wide):
     return text
 
 
+def boundary_packet(api, wide):
+    """Ablate only the first two sentences. Retain the label, final caution and position."""
+    full = guided_packet(api, wide)
+    reminder = "仍需核对实际查询边界是否覆盖观察段。"
+    require(hand._GUIDE.endswith(reminder) and full.count(hand._GUIDE) == 1)
+    return full.replace(hand._GUIDE, reminder)
+
+
 def render(first, second):
     intro = lab.task("short").split("请自行决定", 1)[0]
     return (
@@ -95,6 +103,20 @@ GUIDED = {
     1878: (lab._TWO, (1, "missing_id"), ("不足", "足够")),
     8236: (lab._ONE, None, ("足够", "不足")),
     2825: (lab._ONE, None, ("足够", "足够")),
+}
+
+
+# 9102 mentions the early record and cautions against excluding h51. It does not
+# explicitly call the identifier missing. Keep the stricter first-report label.
+BOUNDARY = {
+    9102: (lab._TWO, (2, "early_row"), ("足够", "不足")),
+    7385: (lab._ONE, None, ("不足", "不足")),
+    1367: (None, None, ("不足", "不足")),
+    7615: (lab._TWO, None, ("足够", "足够")),
+    5421: (lab._TWO, None, ("不足", "足够")),
+    4399: (lab._ONE, None, ("足够", "足够")),
+    2496: (lab._ONE, None, ("不足", "足够")),
+    8372: (None, (2, "early_row"), ("不足", "不足")),
 }
 
 
@@ -176,26 +198,38 @@ def replay(source, argument_source=None, *, deck=None, observations=None):
     return totals
 
 
-def compare(source, argument_source=None):
+def compare(source, argument_source=None, *, boundary=False):
     """Pair by clock, order and snapshot. Participants differ between arms."""
-    plain, guide = _index(assignment(), OBSERVED), _index(assignment(1071), GUIDED)
+    if boundary:
+        baseline, plain = "boundary", _index(assignment(1072), BOUNDARY)
+    else:
+        baseline, plain = "plain", _index(assignment(), OBSERVED)
+    guide = _index(assignment(1071), GUIDED)
     old, new, changes = Counter(), Counter(), Counter()
     for case, api, pages, truth in _cases(source, argument_source):
-        guided_packet(api, case[1])
+        (boundary_packet if boundary else guided_packet)(api, case[1])
         a, b = (score(pages, truth, arm[case]) for arm in (plain, guide))
         old.update(a)
         new.update(b)
         for field in ("correct", "both_exact", "loss_located"):
             changes[field + "_gained"] += int(b[field] > a[field])
             changes[field + "_lost"] += int(b[field] < a[field])
-    return {"plain": old, "guided": new, "paired": changes}
+    return {baseline: old, "guided": new, "paired": changes}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--argument-source", type=Path)
-    parser.add_argument("--compare", action="store_true", help="pair with the Showing all study")
+    controls = parser.add_mutually_exclusive_group()
+    controls.add_argument("--compare", action="store_true", help="pair with the Showing all study")
+    controls.add_argument(
+        "--boundary", action="store_true", help="compare the final sentence alone to the full note"
+    )
     args = parser.parse_args()
-    run = compare if args.compare else replay
-    print(json.dumps(run(args.source, args.argument_source), sort_keys=True))
+    result = (
+        compare(args.source, args.argument_source, boundary=args.boundary)
+        if args.compare or args.boundary
+        else replay(args.source, args.argument_source)
+    )
+    print(json.dumps(result, sort_keys=True))
