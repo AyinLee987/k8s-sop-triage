@@ -8,7 +8,13 @@ from collections import Counter
 
 from scripts import endpoint_joint_controls as fixtures
 from scripts import redecision
-from triage import endpoint_dispatch, endpoint_progress, endpoint_retry, tool_coach
+from triage import (
+    endpoint_dispatch,
+    endpoint_progress,
+    endpoint_retry,
+    endpoint_slice_preview,
+    tool_coach,
+)
 from triage.redecision import require
 
 
@@ -19,6 +25,7 @@ def _tokens(expression):
 
 def joints(messages):
     offers = {v.summary["issued"]: v for v in tool_coach.advise(messages)}
+    previews = list(endpoint_slice_preview.joint_at_decision(messages))
     for item in tool_coach._arrivals(messages):
         action = endpoint_retry._request(item[1], item[0]["issued"], item[0]["turn"])
         if not action:
@@ -41,6 +48,12 @@ def joints(messages):
         # Both plans were generated from supported projections. The dispatch parser does
         # not parse variables, so do not treat matching tokens as authority to reuse a result.
         require(_tokens(fixtures.bound(expr).params["jq_expr"]) == _tokens(plan.params["jq_expr"]))
+        choice = previews.pop(0)
+        require(choice.summary["issued"] == action.call and choice.summary["turn"] == action.turn)
+        require(choice.summary["visible_from"] == observation["visible_from"])
+        if choice.params:
+            require(fixtures.targets(choice.params["jq_expr"]) == fixtures.targets(expr))
+            require({**choice.params, "jq_expr": expr} == fixtures.params(expr))
         yield (
             "joint",
             {
@@ -48,8 +61,10 @@ def joints(messages):
                 "turn": action.turn,
                 "visible": observation["visible_from"],
                 "targets": fixtures.targets(expr),
+                "alternative": choice.summary["decision"],
             },
         )
+    require(not previews)
 
 
 def run():

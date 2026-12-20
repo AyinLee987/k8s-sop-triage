@@ -107,3 +107,11 @@ python -I -B -S scripts/endpoint_iteration_controls.py --jq ./jq-windows-amd64.e
 [上游控制器](https://github.com/kubernetes/kubernetes/blob/v1.36.1/staging/src/k8s.io/endpointslice/reconciler.go#L241-L246)创建的占位切片使用空端口列表。无成员且有端口只是边界对照。不能用这 4 组推断生产损失。多成员共享切片端口符合 [Kubernetes 的对象结构](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/)。未更改集群、原始记录或评分。
 
 在本机有相同归档时运行 `python -B -m scripts.endpoint_joint_audit`。独立对照为 `python -B -m scripts.endpoint_joint_controls --jq "$JQ"`，只需[固定二进制](ENDPOINT_QUERIES.md#本地复现)。
+
+## 在地址报错后预览同一片的端口
+
+[可选入口](../triage/endpoint_slice_preview.py)为 `joint_at_decision(messages)`。只给当前收到且请求、回包、范围都能核实的地址错误提供另一份未执行稿。地址从成员读，端口移到所属切片，必要时补切片名。保留原有别名、过滤、成员顺序和其余字段。数字列表在遍历前先判空。预览会改变输出层级，依赖旧结构的调用方继续使用原稿。
+
+仅支持两类受限写法。范围不明、别名冲突、同批竞争、已发过新稿或常见的无保护遍历变体时不展示可用参数。旧稿含变量，只在本入口用词元比较拦截排版变体，不放宽回包证明，也不判断换列顺序等一般 jq 等价性。输出仅可展示 `summary`。参数留在本地，不会发送。
+
+同一份历史审计中，两个目标时点均可预览，其他 29 次请求没有新增预览。第 14 和 20 轮的判断都不读取后续动作。未证明模型会采纳。
