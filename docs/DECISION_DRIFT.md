@@ -5198,3 +5198,11 @@ python -I -B -S scripts/agentdebugx_baseline.py "$dir/adx.zip" "$dir/ww.zip" --d
 17 个日志问题动作中，严格要求请求结构、时间窗和唯一服务都能验证，4 个可映射到目标文档，其中 1 个事先获取、3 个全程未取。追加检查只放开时间窗有效性，另有 8 个可辨认来源，其中 3 个在先、5 个全程未取。合计 4/12 在先，8/12 全程未取。其余 5 个参数无法解析，不猜目标。这里按动作计，同一调查可能贡献多个动作。
 
 这批记录中配送 SOP 调用为零，不能拿它解释这批错误。冻结库也没有写出 fetch_pod_logs 的时间参数格式。后续应分别验证工具提示、文档入口和具体步骤，不从这些回包推断规则被忽略、错因或修复率。
+
+## 第 1054 阶段 · 配送文档能否支持端点判断
+
+[配送原文](../holmes/skills/svc-sop-v0-metrics/boutique-shippingservice/SKILL.md#L54)要求据宽表读 ready，接着把端点就绪写成通路正常。Kubernetes [表格列](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/printers/internalversion/printers.go#L532-L540)和[打印函数](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/printers/internalversion/printers.go#L1638-L1644)只有名称、地址类型、端口、地址和年龄。[就绪状态](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/#ready)有发布未就绪地址的例外，[双向放行条件](https://kubernetes.io/docs/concepts/services-networking/network-policies/#the-two-sorts-of-pod-isolation)还会影响连接。以上证据不足以判定调用路径或责任方。
+
+用 `python -I -B -S scripts/sop_candidate.py --arm both` 查看[候选差异](../scripts/sop_candidate.py)。original 保留原文，read 只改第 54 行取证，judge 只改第 20、57、70、71、79 行的就绪分支和结论，both 合并。核对整页版本，变更后重用会拒绝。三个非空差异均通过 git apply --check，未执行写入。其余 11 份文档不动，其中[支付服务](../holmes/skills/svc-sop-v0-metrics/boutique-paymentservice/SKILL.md#L36)同为 50051，只写未发现证据，保留原文。现有 reflect 只维护经验条目，补充一条可能与正文冲突。
+
+[单元对照](../tests/test_sop_candidate.py)固定同一片、同一地址、同一端口，仅翻转 ready。另用本机 kubectl v1.36.1、独立空配置和回环模拟 API 各运行两次，根据 [Accept 协商](https://kubernetes.io/docs/reference/using-api/api-concepts/#receiving-resources-as-tables)分别返回按上游五列构造的表或完整对象。宽表两次逐字相同，YAML 两次都能读到相应状态。模拟未运行真正的 API Server。Holmes 禁用 shell，实际应通过授权的 Kubernetes 只读工具取字段。候选只处理就绪成功分支，未审定未就绪、重启等其他归因。未改冻结库、未上线、未测误诊率。
