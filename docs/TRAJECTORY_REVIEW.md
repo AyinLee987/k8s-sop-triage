@@ -333,3 +333,20 @@ FL03-r2 的两对正文引号修正后能读出 1 条根因，FL04-r1 的解释�
 [Google SRE](https://sre.google/sre-book/monitoring-distributed-systems/)建议分开看成功和失败请求的延迟。[前端下单处理代码](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/handlers.go#L230-L290)中同一路径有多种失败出口。先按前端请求号配对错误和完成行，再查是否计入这次监控。即使计入，单笔失败也解释不了其余慢请求。页面不显示原始请求号，不运行存档正则，不改原报告。
 
 在含固定学习记录的本地仓库运行 `python -B -I -S scripts/incident_latency_replay.py`。脚本检查 24 份首页的合并摘要，比较时统一随机票号并只移除上述新增段落。使用过的学习记录只用于开发回归。
+
+## 从单条慢告警核对次因断言
+
+接收器带 `-OfflineReview` 时，从主报告的回执进入复核首页。如果报告把拒卡或一批购物车 500 对延迟的贡献写成零，先看主报告末尾“Agent 的完整回答”里的对应字段。再核对工具发出、回包、归档和可见轮次，最后查看事后逐笔核对。不会替换主诊断、更新评分或请求模型重试。
+
+[提示条件](../triage/alert_latency.py)限于接收器存下的单条全站慢告警、当前观测版本、已核对的原始问题和完整交卷记录。仅在当次内存样本可用时发布。混合告警、其他规则、只记录模式和只保存了汇总的旧调查都不能据此重建提示。时间定位按显示的 UTC 完成秒核对，报告点名某秒时，所有相关完成记录必须能核对到该秒。未核对的时刻不会在首页连接到一批具体行。
+
+| 事后逐笔核对 | 含义 |
+| --- | --- |
+| 一致 | 请求号、会话、方法、路径、状态、耗时和完成时刻均一致 |
+| 未收录 | 样本有完整的请求号索引，其中没有这个号 |
+| 同号但内容不同 | 有同号记录，可比字段不一致 |
+| 无法核对 | 样本缺少足够的请求标识或对应记录无法核实 |
+
+按照[采集核对](MONITOR_SAMPLE.md)在内存中检查目标失败行。页面只增加合计。全页命中一条成功请求不能给同页的失败作证。即使完成记录一致，也不能据此证明失败引发了其他请求变慢。
+
+[Alertmanager 可以合并通知](https://prometheus.io/docs/alerting/latest/alertmanager/)，[开始时间](https://prometheus.io/docs/alerting/latest/notifications/)不能代表采集窗口。[全站慢规则](../monitoring/loki-rules-boutique.yaml)按 [Loki 区间日志条数](https://grafana.com/docs/loki/latest/query/metric_queries/)计算最近 2 分钟占比。接收器回看 150 秒后再等待采集。首条触发、接收器样本和工具日志可能覆盖三段不同时间。未收录不代表一定在窗口外。

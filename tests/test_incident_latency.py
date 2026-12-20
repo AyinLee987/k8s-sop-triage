@@ -147,3 +147,12 @@ def test_new_detail_only_on_private_overview(is_card, tmp_path):
     (packet,) = (out / "packets").glob("*.json")
     assert "复核次因" not in packet.read_text(encoding="utf8")
     assert raw == json.loads(src.read_bytes())
+
+
+@pytest.mark.parametrize("clock", ["00:00:00", "15:32:00", "00:00:01"])
+def test_do_not_pin_a_different_named_second_to_the_only_burst(clock):
+    raw = sample(False)
+    report = json.loads(raw["result"])
+    report["root_causes"][1]["explains"] = f"解释 {clock} 那 4 个 /cart 500（监控窗口之外）；对下单延迟贡献 0"
+    raw["result"] = raw["messages"][-1]["content"] = json.dumps(report, ensure_ascii=False)
+    assert bool(check(raw)[0]) == (clock == "00:00:00")

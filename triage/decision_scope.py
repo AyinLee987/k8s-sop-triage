@@ -67,14 +67,23 @@ def _observations(history, *, include_groups=False, verify_rows=False):
 def review(history, pending):
     """Return only matched line positions and lower bounds, never a deletion or verdict."""
     try:
+        record = {"messages": [*history, pending]}
+        if symptom_scope._slow_complaint(record):
+            return _match(history, pending, population_ranks.checked_counts(record))
+    except cart_request_review._INVALID:
+        return None
+    return None
+
+
+def _match(history, pending, stats):
+    """The caller independently verifies either the initial complaint or a receiver observation."""
+    try:
         if not history or history[-1]["role"] != "tool":
             return None
         messages = [*history, pending]
         turn, _ = dispatch_review._inventory(messages)
         report = cart_claim._report(pending)
-        record = {"messages": messages}
-        stats = population_ranks.checked_counts(record)
-        if not report or not stats or not symptom_scope._slow_complaint(record):
+        if not report or not stats:
             return None
         claims = report["root_causes"]
         if not any(r.get("role") == "primary" and r["object"].strip() for r in claims):

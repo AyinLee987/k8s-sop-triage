@@ -271,7 +271,8 @@ def _restart(raw, trace):
 
 
 def markdown(
-    raw, trace, draft, notes, *, ticket, matrix=None, conflict=False, tool_note="", saved_sample=False
+    raw, trace, draft, notes, *, ticket, matrix=None, conflict=False, tool_note="", saved_sample=False,
+    alert_note="",
 ):
     """Build inside the publisher, with the same transient sample as the draft."""
     if type(ticket) is not str or not re.fullmatch(r"[0-9a-f]{32}", ticket):
@@ -327,6 +328,8 @@ def markdown(
             else:
                 lines += ["上面的交叉计数已在生成本页时用同轮样本复验。", ""]
             lines += ["日后重建草稿需提供同一份采集汇总目录，不能仅凭本页或复核包内的副本。", ""]
+    if alert_note and not conflict and not saved_sample:
+        lines += [alert_note, ""]
     contradictions, shown = _contradictions(notes, trace, numbers, draft)
     lines += contradictions
     if notes["coverage"]:

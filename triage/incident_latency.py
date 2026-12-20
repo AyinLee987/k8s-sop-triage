@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import re
+
 from triage import (
+    cart_claim,
     cart_exclusion_retry,
     cart_request_review,
     claim_focus,
@@ -25,13 +28,13 @@ def _filter_check(history, ref, note):
         if all(pos[k] == ref[k] for k in ("turn", "issued", "visible_from"))
     ]
     (pair,) = matches
-    params, body, _, counts = cart_request_review._page(*pair)
+    params, body, text, counts = cart_request_review._page(*pair)
     if drift_log_followup.displayed(params, body, counts, quoted=True):
-        return True, None
+        return text, None
     # Some older filters mix status digit classes with words. Only the narrower
     # cart checker has a positive witness for every row in these responses.
     if note.get("unpaired") != ref["count"]:
-        return False, None
+        return None, None
     plan = cart_exclusion_retry.plan(params, body)
     if (
         not plan
@@ -39,8 +42,44 @@ def _filter_check(history, ref, note):
         or plan["unpaired"] != ref["count"]
         or plan["shown"] != note["shown"]
     ):
-        return False, None
-    return True, plan["excluded"]
+        return None, None
+    return text, plan["excluded"]
+
+
+def _clock_matches(messages, note, text):
+    """A quoted second can veto a location. It never proves sample membership."""
+    if note["kind"] != "http_500_burst":
+        return True
+    report = cart_claim._report(decision_review._unsigned_message(messages[-1]))
+    item = report["root_causes"][int(note["field"].split(".")[1])]
+    clocks = re.findall(r"[0-9]{2}:[0-9]{2}:[0-9]{2}", item["explains"])
+    if not clocks:
+        return True
+    (clock,) = clocks
+    lines = text.splitlines()
+    for position in note["completion_lines"]:
+        line = lines[position - 1]
+        row = holmes_io.parse_object(line[line.index("{") :])
+        stamp = row["timestamp"]
+        if not stamp.endswith(("Z", "+00:00")) or stamp[11:19] != clock:
+            return False
+    return True
+
+
+def _location(messages, check, ref):
+    history = messages[:-1]
+    note = decision_scope.evidence(history, check)
+    text, excluded = _filter_check(history, ref, note)
+    if not text or not _clock_matches(messages, note, text):
+        return None, None
+    return {
+        **note,
+        "archive": ref["call"],
+        "issued_turn": ref["turn"],
+        "returned": ref["returned"],
+        "excluded": excluded,
+        "slow_checkout_not_failed_min": check["measurement"]["slow_checkout_not_failed_min"],
+    }, text
 
 
 def inspect(raw, trace, draft):
@@ -86,19 +125,7 @@ def inspect(raw, trace, draft):
         ref = bind(check["source"])
         if any(ref[k] != failure[k] for k in ("call", "visible_from", "count", "kind", "path")):
             return None
-        history = messages[:-1]
-        note = decision_scope.evidence(history, check)
-        verified, excluded = _filter_check(history, ref, note)
-        if not verified:
-            return None
-        return {
-            **note,
-            "archive": ref["call"],
-            "issued_turn": ref["turn"],
-            "returned": ref["returned"],
-            "excluded": excluded,
-            "slow_checkout_not_failed_min": stats["slow_checkout_not_failed_min"],
-        }
+        return _location(messages, check, ref)[0]
     except dispatch_review._INVALID:
         return None
 
@@ -110,6 +137,8 @@ def markdown(note):
     if note["kind"] == "card_rejection":
         failure = f"拒卡错误在第 {note['error_line']} 行，第 {rows[0]} 行是同一请求的下单 500。"
         action = "先按请求核对拒卡和监控失败是否对应，再查成功下单的耗时。"
+        if note.get("poll", {}).get("matched"):
+            action = "这笔下单失败与样本中的完成记录一致，仍需另查成功下单的耗时。"
     else:
         positions = (
             f"{rows[0]} 至 {rows[-1]}" if rows[-1] - rows[0] + 1 == len(rows) else "、".join(map(str, rows))
