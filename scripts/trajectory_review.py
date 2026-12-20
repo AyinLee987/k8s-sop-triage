@@ -327,6 +327,10 @@ def prepare(
         }
         if conflict_digest:
             index[ticket]["route_conflict_digest"] = conflict_digest
+        if len(files) == 1 and f.name == "incident.json":
+            from triage.incident_receipt import pages_digest
+
+            index[ticket]["pages_digest"] = pages_digest(private, ticket, index[ticket])
     if review_queue:
         plan = queue.build(entries)
         write(private / "queue.json", plan)
