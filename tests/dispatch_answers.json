@@ -1,0 +1,242 @@
+{
+  "5836": [
+    {
+      "at": "a5d9acbcc675fdcb5417e728838f394740f98b8ecf3d77623bd2c4de3b97c993",
+      "cmd": "1 - LOGS *"
+    },
+    {
+      "at": "87f8cb7c96dedeec4497f380a97d0050abd38ba74bf276e6fdfc9fbbf18a423e",
+      "cmd": "2 - FIELDS L7"
+    },
+    {
+      "at": "972aad8976b48855644f97eae092ed52ba2693c93eedc33ad9bd0a41713de4ac",
+      "cmd": "3 - CODE failed to get recommended product info"
+    },
+    {
+      "at": "378b5c55fa52ce328df1ebbf5f6dd30598cf88c97be5e8c70bcf3066c68cd4c1",
+      "cmd": "4 - READ rpc.go 82 114"
+    },
+    {
+      "at": "9157e1ee398deeccc95ea94dcca2b39e832684eb449e40e6be168d5c070b0d15",
+      "cmd": "5 - CODE func (fe *frontendServer) getProduct("
+    },
+    {
+      "at": "3719469562a986345d0a76d349d43c0f284244a74d1dd1f45312931bf1c0d24c",
+      "cmd": "6 - READ rpc.go 46 62"
+    },
+    {
+      "at": "53238d16783a4da9839a09eefd3ad6726ae1a9085851a8babb168026f5f297e4",
+      "cmd": "7 frontend/ProductCatalogService/GetProduct@L7 END"
+    },
+    {
+      "at": "37a9256d4f84f9b59d5bb111ea984b41ec3b48900a09a5f7afade90aa352d3e7",
+      "cmd": "8 frontend/ProductCatalogService/GetProduct@L7 FINAL 0 - -"
+    }
+  ],
+  "2714": [
+    {
+      "at": "a5d9acbcc675fdcb5417e728838f394740f98b8ecf3d77623bd2c4de3b97c993",
+      "cmd": "1 - LOGS *"
+    },
+    {
+      "at": "87f8cb7c96dedeec4497f380a97d0050abd38ba74bf276e6fdfc9fbbf18a423e",
+      "cmd": "2 - FIELDS L7"
+    },
+    {
+      "at": "eedeef847a20f42fa58c4c431e11a59f415b1afc31e95ed4f4e92386e6e1a415",
+      "cmd": "3 - CODE failed to get product recommendations"
+    },
+    {
+      "at": "b700a9778ee206719a7fda3b9d57ccad8734cc78123eb4ec4370c402df30be31",
+      "cmd": "4 - READ handlers.go 149 183"
+    },
+    {
+      "at": "5b20887326314553cfb1074c348049c9700b141cad8c27e47634e74935f30e53",
+      "cmd": "5 - CODE getRecommendations"
+    },
+    {
+      "at": "b6aed287f075f6d92100a50ec08851f5c63a210a46e394b5edd10d26c381b37e",
+      "cmd": "6 - READ rpc.go 99 133"
+    },
+    {
+      "at": "4a4d557a4b391bb4ac0b9a0949706a5e7f16b558c0ea097dce19cf9c19c998ef",
+      "cmd": "7 - FIELDS L6"
+    },
+    {
+      "at": "99cd991fdb8fa9e292bfc293a53646f724cf76f58d3dcd0f6a8ab9740d8a0b59",
+      "cmd": "8 - FIELDS L5"
+    },
+    {
+      "at": "5651fb904589e89be4545218652f883c74ed37b9cfb408e9873597bfe886f28d",
+      "cmd": "9 - FIELDS L8"
+    },
+    {
+      "at": "12cee22bd9a18397064fe0765b0edde456fc215d4ed30acca3cb34e900af63d8",
+      "cmd": "10 - END"
+    },
+    {
+      "at": "8c6243d504e35572a69b68f67bb2f521635cc9118230e8255c63ca57478b9d39",
+      "cmd": "11 - FINAL 0 - -"
+    }
+  ],
+  "8149": [
+    {
+      "at": "a5d9acbcc675fdcb5417e728838f394740f98b8ecf3d77623bd2c4de3b97c993",
+      "cmd": "1 - LOGS *"
+    },
+    {
+      "at": "87f8cb7c96dedeec4497f380a97d0050abd38ba74bf276e6fdfc9fbbf18a423e",
+      "cmd": "2 - FIELDS L7"
+    },
+    {
+      "at": "8775dfb2de1289935219a0d61077f9c26e33ca8338532523895a8cdb6a7512be",
+      "cmd": "3 - CODE failed to get product recommendations"
+    },
+    {
+      "at": "b700a9778ee206719a7fda3b9d57ccad8734cc78123eb4ec4370c402df30be31",
+      "cmd": "4 - READ handlers.go 150 184"
+    },
+    {
+      "at": "49debac2999b36c5120287da5315fc766d19d0b275628e6074944ab083bae260",
+      "cmd": "5 - CODE func (fe *frontendServer) getRecommendations"
+    },
+    {
+      "at": "a57b9194ae98fb586d2df61240647cf080d74cef055cfc64d75b231b8ef23394",
+      "cmd": "6 - READ rpc.go 85 119"
+    },
+    {
+      "at": "dcddefe74d4120928ad537db1f68b6acdfccbf050727580f59c68a0d041a5fde",
+      "cmd": "7 frontend/RecommendationService/ListRecommendations@L7 END"
+    },
+    {
+      "at": "37a9256d4f84f9b59d5bb111ea984b41ec3b48900a09a5f7afade90aa352d3e7",
+      "cmd": "8 frontend/RecommendationService/ListRecommendations@L7 FINAL 0 - -"
+    }
+  ],
+  "4637": [
+    {
+      "at": "a5d9acbcc675fdcb5417e728838f394740f98b8ecf3d77623bd2c4de3b97c993",
+      "cmd": "1 - LOGS *"
+    },
+    {
+      "at": "87f8cb7c96dedeec4497f380a97d0050abd38ba74bf276e6fdfc9fbbf18a423e",
+      "cmd": "2 - FIELDS L7"
+    },
+    {
+      "at": "8775dfb2de1289935219a0d61077f9c26e33ca8338532523895a8cdb6a7512be",
+      "cmd": "3 - CODE failed to get product recommendations"
+    },
+    {
+      "at": "b700a9778ee206719a7fda3b9d57ccad8734cc78123eb4ec4370c402df30be31",
+      "cmd": "4 - READ handlers.go 239 273"
+    },
+    {
+      "at": "cb61d3773b9426a345878ea589a2840ab7fff2c142865422cfe198fbbaa4f482",
+      "cmd": "5 - READ handlers.go 147 181"
+    },
+    {
+      "at": "e678b1a36c1246b0127baefed086488a54f585d457cb79fb49ef36e955b9f6b0",
+      "cmd": "6 - CODE func (fe *frontendServer) getRecommendations"
+    },
+    {
+      "at": "278ab0fffd0588115b93e03afe5f91dfe71ab872acc8e58980caf4ea3edd7a3e",
+      "cmd": "7 - READ rpc.go 95 128"
+    },
+    {
+      "at": "748aeb158d8ce402be6732b27962db9e95f3f6d2bbb35dba6e12a6054416c79e",
+      "cmd": "8 frontend/RecommendationService/ListRecommendations@L7 END"
+    },
+    {
+      "at": "05d297c371b9567d7a0cabb20a79eb3fb4ff1f4de98c2750c774ca9440ac38eb",
+      "cmd": "9 frontend/RecommendationService/ListRecommendations@L7 FINAL 0 - -"
+    }
+  ],
+  "9521": [
+    {
+      "at": "a5d9acbcc675fdcb5417e728838f394740f98b8ecf3d77623bd2c4de3b97c993",
+      "cmd": "1 - LOGS *"
+    },
+    {
+      "at": "87f8cb7c96dedeec4497f380a97d0050abd38ba74bf276e6fdfc9fbbf18a423e",
+      "cmd": "2 - FIELDS L7"
+    },
+    {
+      "at": "eedeef847a20f42fa58c4c431e11a59f415b1afc31e95ed4f4e92386e6e1a415",
+      "cmd": "3 - CODE failed to get product recommendations"
+    },
+    {
+      "at": "b700a9778ee206719a7fda3b9d57ccad8734cc78123eb4ec4370c402df30be31",
+      "cmd": "4 - READ handlers.go 151 185"
+    },
+    {
+      "at": "740129bd8836150b87afcf169c04186019dbac4386cc564b30ec2f1e2535cae4",
+      "cmd": "5 - CODE getRecommendations"
+    },
+    {
+      "at": "b6aed287f075f6d92100a50ec08851f5c63a210a46e394b5edd10d26c381b37e",
+      "cmd": "6 - READ rpc.go 92 126"
+    },
+    {
+      "at": "a45686a266c708775a6edbb5462baf0b90a057c1e45f0418bd2765a6f07e89ff",
+      "cmd": "7 - FIELDS L6"
+    },
+    {
+      "at": "99cd991fdb8fa9e292bfc293a53646f724cf76f58d3dcd0f6a8ab9740d8a0b59",
+      "cmd": "8 - FIELDS L8"
+    },
+    {
+      "at": "eba367a92a359d4a8ed42c9151e2ddf043722fb318abf0be81363ee6ce35b849",
+      "cmd": "9 - FIELDS L5"
+    },
+    {
+      "at": "5c7861658414ba6c5ac1aca781a448d0cb52c23b045610144143069309817db7",
+      "cmd": "10 - CODE func (fe *frontendServer) getProduct"
+    },
+    {
+      "at": "3e22b7c7c9d998caa204a9e979601b78f4cf5d8a9e0db6c5c045a217c032a33d",
+      "cmd": "11 - READ rpc.go 45 58"
+    },
+    {
+      "at": "81ffb52d234274fb74ec7e70981b3594c118f7c4b2c54f69751937182e37e1f5",
+      "cmd": "12 - END"
+    },
+    {
+      "at": "6cc213ca6d07db10b4970e28a5da5cd3a64fe9398cfdf1e2c32f5b5bded4f5f3",
+      "cmd": "13 - FINAL 0 - -"
+    }
+  ],
+  "3672": [
+    {
+      "at": "a5d9acbcc675fdcb5417e728838f394740f98b8ecf3d77623bd2c4de3b97c993",
+      "cmd": "1 - LOGS *"
+    },
+    {
+      "at": "87f8cb7c96dedeec4497f380a97d0050abd38ba74bf276e6fdfc9fbbf18a423e",
+      "cmd": "2 - FIELDS L7"
+    },
+    {
+      "at": "972aad8976b48855644f97eae092ed52ba2693c93eedc33ad9bd0a41713de4ac",
+      "cmd": "3 - CODE failed to get recommended product info"
+    },
+    {
+      "at": "378b5c55fa52ce328df1ebbf5f6dd30598cf88c97be5e8c70bcf3066c68cd4c1",
+      "cmd": "4 - READ rpc.go 82 116"
+    },
+    {
+      "at": "4cac27df30bfe40ff0545d74863d54852b99b7bc49336bc2d486266a89c35110",
+      "cmd": "5 - CODE func (fe *frontendServer) getProduct"
+    },
+    {
+      "at": "3d19194458f4bef61fbae613186ddc16ced90a81a69b74b12d36c48cc82b2c16",
+      "cmd": "6 - READ rpc.go 45 57"
+    },
+    {
+      "at": "5e3883d2241729cdb2928bb8d5434267efe89ecd3a2f8c2ae9360c4145eeadce",
+      "cmd": "7 frontend/ProductCatalogService/GetProduct@L7 END"
+    },
+    {
+      "at": "ac8bba1d7a309446a8b1b043d3c5f40ac428b55a8323e9ef74e4d94e00787501",
+      "cmd": "8 frontend/ProductCatalogService/GetProduct@L7 FINAL 0 - -"
+    }
+  ]
+}
