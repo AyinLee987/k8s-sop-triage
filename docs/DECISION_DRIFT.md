@@ -4672,3 +4672,25 @@ summary = offer.summary()
 3 个有值请求涉及 3 份不同回包。两份原表有整行筛选，一份后查另按名称筛选。仅有一份能按同名且创建时间相符的记录核实至少一个原对象的发布序号。[Kubernetes 对象名称与 UID](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids)有不同的识别能力，没有证明两次读取来自同一对象实例或同一时点。
 
 [复算](../scripts/drift_field_retention.py)运行 `python -B -I -S scripts/drift_field_retention.py`。保留与其他问题共用发出号的元数据检查。只计有值的首个批次，保留所有并列请求，并分别计数来源与独立回包。两条来源可以共用一页。命名仅指明确选取 `.metadata.name`，不推断其他字段的辨识能力。[回归测试](../tests/test_drift_field_retention.py)和相关测试共 97 项通过，未改历史评分。
+
+## 第 1018 阶段 · 未明确标真就等于未就绪吗
+
+**把 `ready != true` 的结果当成明确标假，会把未设置的状态也算进去。** 这与[第 925 阶段的回退运算符](#第-925-阶段--真的把未就绪当成就绪了吗)是两个问题。这里一对选择器分别判断 `== true` 和 `!= true`。当后一组有 N 个地址时，原回包支持的明确假值数范围是 0 到 N，除非另有证据。
+
+**历史核查**。24 份学习记录里有 31 次可辨识的 EndpointSlice 查询，其中两份调查各有一次符合受限结构。一次按地址计数，一次按端点列出地址。两次各 12 行、12 个显式为真的地址、0 个落入另一组。两次不能相加当成 24 个独立地址。其余 29 次未按这条规则解释。没有证据表明这两次把缺省值误算成了未就绪，未新增首错或开启默认告警。
+
+**隔离反例**。同一切片的首个端点有 1 个地址，显式标真。另一个端点有 2 个地址，只改变这个端点的就绪标记。下表只列这一张切片的结果。
+
+| 标记 | 原分组的真 / 其他 | 分开保留真 / 假 / 未设置 | 按 API 单标记解释为真 / 假 |
+| --- | --- | --- | --- |
+| false | 1 / 2 | 1 / 2 / 0 | 1 / 2 |
+| null、缺少 ready 或没有 conditions | 1 / 2 | 1 / 0 / 2 | 3 / 0 |
+| true | 3 / 0 | 3 / 0 / 0 | 3 / 0 |
+
+在同一批数据里另放了一个显式为假的端点和一个空切片。固定版 HolmesGPT 脚本读取单页、逆序分页两种输入。3 种缺省写法分别与 false 配对，共 6 对。原计数和地址列表输出各有 6/6 对完全相同。保留三种状态和按默认值解释的两种输出各有 0/6 对相同。另两组把 false 改为 true 的对照，四种输出都随之改变。合计 40 次模板执行、60 次模拟读页，不含模型和集群请求。
+
+[EndpointSlice API](https://kubernetes.io/docs/reference/kubernetes-api/discovery/endpoint-slice-v1/#EndpointConditions) 和 [kube-proxy v1.36.1 源码](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/proxy/endpointslicecache.go#L191)都将未设置的 ready 标记按真解释。保留原始状态有助于复盘。这里没有模拟流量转发、终止状态或服务策略，也没有给缺省状态补写观测值。
+
+- [历史对照](../scripts/drift_ready_groups.py)用 `python -B -I -S scripts/drift_ready_groups.py`。先核对可见参数回显、请求身份、范围和完整回包，再按发出号核对归档。
+- [固定模板](../scripts/ready_group_controls.py)在 Linux 中用 `python -B -m scripts.ready_group_controls --source <固定模板目录> --jq <固定版jq>`。只执行四个预先定义的查询，直接读取合成对象算期望值。
+- [可选只读检查](../triage/readiness_groups.py)的 `inspect(request, reply)` 仅接收完整服务标签和同层配对的这两类输出。按地址出现次数累计，组内有两个地址要计两次。未支持的表达式或证据不完整返回 `None`，不可记作零。[相关测试](../tests/test_readiness_groups.py)共 223 项通过。
