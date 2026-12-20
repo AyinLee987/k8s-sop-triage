@@ -308,14 +308,21 @@ def _bind_log_expansion(req, reply, saved):
         not params
         or result.get("status") not in ("success", "error")
         or not isinstance(result.get("params"), dict)
-        # Keep legacy receipts (including the existing exclusion-only exception)
-        # on the original verifier. Other expansions must match all seven fields.
-        or result["params"].keys() - params.keys() <= {"exclude_filter"}
+    ):
+        return False
+    effective = log_stages.log_parameters(params)
+    legacy = result["params"].keys() - params.keys() <= {"exclude_filter"}
+    # A general audit also binds peers with e.g. unsupported regexes.
+    # Only a newly usable page needs the stricter expansion on this path.
+    if legacy and (
+        result["status"] != "success"
+        or params.keys() == effective.keys()
+        or not log_stages.extended_display_window(effective)
+        or not drift_log_followup._page(params, req, reply)
     ):
         return False
     # An expansion must be complete in BOTH channels. Do not relax request
     # equality in repeat detection, or accept an unverified partial echo.
-    effective = log_stages.log_parameters(params)
     require(query_arguments.receipt_consistent(saved, req, reply))
     require(log_stages._request_service(effective) and holmes_io._same_json(effective, result["params"]))
     issue, body = tool_evidence.unpack(
@@ -328,7 +335,8 @@ def _bind_log_expansion(req, reply, saved):
         require(result.get("error") == error and result.get("data") in (None, ""))
         require(all(tool_evidence.agrees_with_error(entry, error) for entry in (saved, result, reply)))
         return True
-    require(drift_log_followup._page(params, req, reply))
+    if not legacy:
+        require(drift_log_followup._page(params, req, reply))
     require(not tool_evidence.result_problem(saved, effective, message=reply))
     require(isinstance(result.get("data"), str))
     require(body == result["data"].replace("\r\n", "\n"))

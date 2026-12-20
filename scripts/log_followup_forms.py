@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 from itertools import product
 from pathlib import Path
 
@@ -34,16 +35,17 @@ def _variants():
             yield _REQUIRED | explicit | supplied, rows
 
 
-def _trial(api, origins, params, expected):
+def _trial(api, origins, params, expected, *, retry=None):
     """The second page is the countercheck. Both calls get the exact same nonempty rows."""
     full = _DEFAULTS | params
     follow = []
-    for sent, cid in ((params, "next"), (full, "retry")):
+    for sent, cid in ((params, "next"), (retry or full, "retry")):
         draft, msg, result, saved = forms._call(api, sent, cid)
-        require(result.status.value == "success" and holmes_io._same_json(result.params, full))
+        require(result.status.value == "success" and holmes_io._same_json(result.params, _DEFAULTS | sent))
         require(log_preview.split_output(result.data)[0].strip().splitlines() == expected)
         follow.append((draft, msg, saved))
-    require(follow[0][2]["result"]["data"] == follow[1][2]["result"]["data"])
+    if retry is None:
+        require(follow[0][2]["result"]["data"] == follow[1][2]["result"]["data"])
     counts = Counter(trials=1)
     for kind, (first, receipt, _, original) in origins.items():
         history = [
@@ -79,6 +81,28 @@ def _origins(api):
     return origins
 
 
+def _clocks(api, origins):
+    fixed = _DEFAULTS | forms._BASE
+    counts = Counter()
+    for hours in (0, 8, -5):
+        zone = timezone(timedelta(hours=hours))
+        shifted = {
+            k: datetime.fromisoformat(fixed[k]).astimezone(zone).isoformat() if hours else fixed[k]
+            for k in ("start_time", "end_time")
+        }
+        # Same instants, different footer spelling. A UTC retry must not displace the first page.
+        counts.update(_trial(api, origins, fixed | shifted, _ALL[1:4], retry=fixed))
+    for seconds in (86400, 86401, 604800):
+        args = fixed | {"start_time": str(-seconds), "end_time": None}
+        counts.update(_trial(api, origins, args, _ALL))
+    require(len(counts) == 6 and set(counts.values()) == {6})
+    # The tool's advertised week is a default, not a maximum duration.
+    for seconds in (604801, 999999999):
+        args = fixed | {"start_time": str(-seconds), "end_time": None}
+        require(set(_trial(api, origins, args, _ALL).values()) == {1})
+    return dict(counts)
+
+
 def reproduce(source, argument_source=None):
     api = forms.fixture(source, argument_source)
     origins = _origins(api)
@@ -86,7 +110,12 @@ def reproduce(source, argument_source=None):
     for params, expected in _variants():
         counts.update(_trial(api, origins, params, expected))
     require(len(counts) == 6 and set(counts.values()) == {48})
-    return {"sha": forms.log_window_repro.SHA, "synthetic": True, "first_page": dict(counts)}
+    return {
+        "sha": forms.log_window_repro.SHA,
+        "synthetic": True,
+        "first_page": dict(counts),
+        "clock_cases": _clocks(api, origins),
+    }
 
 
 if __name__ == "__main__":

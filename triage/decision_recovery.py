@@ -82,7 +82,11 @@ def _visible_rows(params, reply, *, original=None):
     if reply.get("name") != name or reply.get("status", "success") != "success":
         return None
     state, text = turn_replay.visible_body(params, reply, name)
-    if state != "verified" or not (totals := log_funnel.visible_totals(params, text)):
+    # Only the contradictory-filter follow-up supplies the original predicate.
+    # Keep independent argument repair checks on the ordinary clock rules.
+    if state != "verified" or not (
+        totals := log_funnel.visible_totals(params, text, followup=original is not None)
+    ):
         return None
     body, _ = log_preview.split_output(text.replace("\r\n", "\n").lstrip("\n"))
     include, exclude = _literal(params["filter"]), _literal(params["exclude_filter"])

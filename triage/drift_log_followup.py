@@ -88,7 +88,8 @@ def _page(sent, request, reply):
         return None
     # New omission cases require the full serialized echo. Preserve the
     # established exclusion-only convention. Keep sent for the change list.
-    expected = sent if params.keys() - sent.keys() <= {"exclude_filter"} else params
+    legacy = params.keys() - sent.keys() <= {"exclude_filter"} and not log_stages.extended_display_window(params)
+    expected = sent if legacy else params
     state, body = turn_replay.visible_body(expected, reply, _LOG)
     if state != "verified" or reply.get("name") != _LOG:
         return None
@@ -96,7 +97,7 @@ def _page(sent, request, reply):
         params["end_time"] is None and log_time.timestamp_ns(params["start_time"]) is not None
     ):
         return None
-    totals = log_funnel._formatted_totals(params, body)
+    totals = log_funnel._formatted_totals(params, body, followup=True)
     if not totals or not (lines := displayed(params, body, totals)):
         return None
     return totals, lines

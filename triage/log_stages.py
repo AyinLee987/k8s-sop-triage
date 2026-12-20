@@ -93,6 +93,23 @@ def _valid_window(params):
     return True
 
 
+def extended_display_window(params):
+    """Recognize two pinned page formats outside the citation clock's scope.
+
+    Only for row checks on follow-ups. Do not treat the seven-day tool
+    default as an upper bound on the existing relative request syntax.
+    """
+    start, end = params.get("start_time"), params.get("end_time")
+    if not end and isinstance(start, str) and re.fullmatch(r"-[1-9][0-9]{0,8}", start):
+        return int(start) < -86400
+    left, right = _ns(start), _ns(end)
+    return (
+        left is not None
+        and (end is None or (right is not None and left < right))
+        and any(v and not v.endswith(("Z", "+00:00")) for v in (start, end))
+    )
+
+
 def _scope(params):
     if (service := _request_service(params)) and _valid_window(params):
         return service

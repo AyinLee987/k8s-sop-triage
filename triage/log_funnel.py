@@ -19,7 +19,7 @@ from triage.log_pages import (
     validated_pages,
 )
 from triage.log_preview import TRUNCATION_PREFIX, split_output
-from triage.log_stages import _COUNT, _FIELDS, _count, _scope
+from triage.log_stages import _COUNT, _FIELDS, _count, _scope, extended_display_window
 from triage.log_time import timestamp_ns
 
 _BAR = "=" * 80
@@ -32,7 +32,7 @@ _HINTS = [
 ]
 
 
-def _header(params, lines):
+def _header(params, lines, *, followup=False):
     """Require the source, clock and time selection in their original positions."""
     if (
         params.keys() != _FIELDS
@@ -65,15 +65,24 @@ def _header(params, lines):
     if not re.fullmatch(re.escape(span) + r"(?: \([a-z0-9 ,]+\))?", lines[9]):
         return None
     if not _time_bounds(params, "\n".join(lines), require_closed=False):
-        return None
+        # The formatter copies the submitted offsets under a fixed UTC label.
+        # The exact span above can corroborate a display, never an event clock.
+        if not followup or not extended_display_window(params):
+            return None
+        if not start.startswith("-"):
+            executed = timestamp_ns(stamp[1])
+            if timestamp_ns(start) >= executed or (end and timestamp_ns(end) > executed):
+                return None
     if re.fullmatch(r"  Started: [a-z0-9 ]+(?: \| Ended: [a-z0-9 ]+)?", lines[10]):
         return lines[11:]
     return lines[10:]
 
 
-def _text_counts(params, footer, counts):
+def _text_counts(params, footer, counts, *, followup=False):
     total, shown, available, omitted = counts
-    if len(footer) > 65536 or not (lines := _header(params, [s for s in footer.splitlines() if s])):
+    if len(footer) > 65536 or not (
+        lines := _header(params, [s for s in footer.splitlines() if s], followup=followup)
+    ):
         return None
     cursor = iter(lines)
     take = cursor.__next__
@@ -187,14 +196,14 @@ def clipped_display(params, text):
     }
 
 
-def visible_totals(params, text) -> dict | None:
+def visible_totals(params, text, *, followup=False) -> dict | None:
     """Count a linked, nonempty reply. These totals do not establish full time or container coverage."""
     if not _scope(params) or not isinstance(text, str):
         return None
-    return _formatted_totals(params, text)
+    return _formatted_totals(params, text, followup=followup)
 
 
-def _formatted_totals(params, text, *, stages=False):
+def _formatted_totals(params, text, *, stages=False, followup=False):
     """Parse the seven formatter fields after the caller has selected its supported scope."""
     # The message envelope can leave a newline before the first actual log line.
     body, footer = split_output(text.replace("\r\n", "\n").lstrip("\n"))
@@ -218,7 +227,7 @@ def _formatted_totals(params, text, *, stages=False):
         footer = "\n".join(lines)
     try:
         counts = _counts(params, body, footer)
-        if not counts or not (selection := _text_counts(params, footer, counts)):
+        if not counts or not (selection := _text_counts(params, footer, counts, followup=followup)):
             return None
     except (ValueError, StopIteration):
         return None
