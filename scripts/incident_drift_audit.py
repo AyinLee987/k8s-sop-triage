@@ -173,10 +173,99 @@ def bundles():
     return {"publication": totals, "ms": {key: _timings(samples) for key, samples in times.items()}}
 
 
+def _counts(sources, pages):
+    meta = [p for p in pages if "projection" in p]
+    logs = [p for p in pages if "shown" in p]
+    require(len(meta) + len(logs) == len(pages))
+    counts = Counter(
+        sources=len(sources),
+        represented=len({p["prior_issued"] for p in pages}),
+        links=len(pages),
+        pages=len({p["issued"] for p in pages}),
+        with_pages=int(bool(pages)),
+        metadata_sources=sum(s["kind"] == "metadata_path" for s in sources),
+        time_sources=sum(s["kind"] == "literal_log_time" for s in sources),
+        log_pages_omitted=len({p["issued"] for p in logs if p["shown"] < p["available"]}),
+    )
+    for group, rows, checks in [
+        (
+            "meta",
+            meta,
+            {
+                "attempt": lambda p: p["first_attempt"],
+                "other_path": lambda p: p["first_attempt"] and p["projection"] == "not_projected",
+                "other_nonempty": lambda p: p.get("other_verified"),
+                "value": lambda p: p["first_value"],
+                "value_later": lambda p: p["first_value"] and not p["first_attempt"],
+                "value_named": lambda p: p["first_value"] and p["values"]["named"],
+            },
+        ),
+        (
+            "log",
+            logs,
+            {
+                "rows": lambda p: p["first_rows"],
+                "hits": lambda p: p["first_text"],
+                "no_condition": lambda p: p["test"] == "no_condition",
+                "not_checked": lambda p: p["test"] == "unverified",
+                "miss": lambda p: p["first_rows"] and p.get("hits") == 0,
+            },
+        ),
+    ]:
+        for key, test in checks.items():
+            counts[group + "_" + key] = len({p["prior_issued"] for p in rows if test(p)})
+    return counts
+
+
+def _prefix_check(history, sources, pages):
+    from triage import drift_log_followup, drift_metadata_followup
+
+    visible = []
+    turn = 0
+    for i, msg in enumerate(history):
+        if msg["role"] != "assistant":
+            continue
+        turn += 1
+        if turn <= sources[0]["turn"] + 1:
+            continue
+        visible.extend(drift_metadata_followup.latest(history[:i], sources)["pages"])
+        visible.extend(drift_log_followup.latest(history[:i], sources, turn - 1))
+    expected = sorted(visible, key=lambda p: (p["issued"], p["prior_issued"]))
+    actual = [{k: v for k, v in p.items() if k not in {"archive", "other_verified"}} for p in pages]
+    require(holmes_io._same_json(expected, actual))
+
+
+def evidence():
+    counts, times = Counter(), []
+    for _, raw in redecision._records():
+        before = digest(raw)
+        entry = review_queue.local_entry(raw)
+        old = review_queue.first_visible(entry)
+        rows = incident_drift.first_tools(raw, entry)
+        require(rows is not None)
+        counts["runs"] += 1
+        if not incident_drift._addition(rows, entry, old):
+            continue
+        counts["added"] += 1
+        sources = incident_drift._sources(rows, entry, old)
+        if not sources:
+            continue
+        start = time.perf_counter()
+        pages = incident_drift._links(raw, sources)
+        times.append(1000 * (time.perf_counter() - start))
+        _prefix_check(holmes_io.history(raw), sources, pages)
+        counts.update(_counts(sources, pages))
+        require(before == digest(raw))
+    return {"followup": counts, "ms": _timings(times) if times else None}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--bundles", action="store_true", help="also exercise paired single-record publication"
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--bundles", action="store_true", help="exercise paired single-record publication")
+    mode.add_argument(
+        "--evidence", action="store_true", help="verify later pages against every visible prefix"
     )
     args = parser.parse_args()
-    print(json.dumps(bundles() if args.bundles else run(), sort_keys=True))
+    check = bundles if args.bundles else evidence if args.evidence else run
+    print(json.dumps(check(), sort_keys=True))

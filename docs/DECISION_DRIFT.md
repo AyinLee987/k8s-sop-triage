@@ -4871,3 +4871,18 @@ summary = offer.summary()
 
 - [定位段](../scripts/incident_drift.py)保留同轮并列，原发出号和独立归档号都列出，依赖回包时注明首次可见轮次。旧段按回包分组，仍保留其后查建议。同一批已经全部列过则略去新增段。旧提示更早、证据不足、交错回包不受支持或新增检查异常时，保留旧复核。
 - [接收器测试](../tests/test_incident_drift_overview.py)以合成响应走过接收、存档和单份发布，并覆盖两种历史字段、倒序归档、独立工具核对、迟到回包、冲突正文和多份输入。共 633 项关联测试通过。未更改线上设置。提示只说明该请求当时存在可核实的问题，不能断言后来一直没改。
+
+## 第 1030 阶段 · 回到第一处偏差后还要看哪次补查
+
+**新增定位涉及的 14 个原请求中，13 个能找到可核对的后页。** 来自 12 份调查中的 11 份，共 14 张后页。一项曾先遇到工具诊断，后来才看到目标字段。这里按原请求计数，不能把 13 次后查解读为 13 次自纠。
+
+| 早期问题 | 本次留存结果 | 尚不能确认 |
+| --- | --- | --- |
+| 8 项表格路径 | 7 项后来用 jq 查同类资源。首次同类查询中，4 项有返回行但没有选取原字段。全程 3 项在相同选择器参数下能见到目标非空值，其中 2 项能直接核实对象名 | 对象及采集范围是否完全相同，是否因此改了诊断 |
+| 6 项日志时间 | 6 项都有同命名空间同名 Pod 的可核非空后页，且都只展示部分行。2 项看到了符合原文字筛选的行，4 项原本无文字筛选 | 原时间范围无效，未展示的行和原始时间覆盖均无法判断 |
+
+[元数据核对](../triage/drift_metadata_followup.py)只取指定的 [ReplicaSet 顶层发布序号](https://github.com/kubernetes/kubectl/blob/v0.36.1/pkg/util/deployment/deployment.go#L32-L33)或 [EndpointSlice 服务标签](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/#ownership)。首次同类 jq 和首次见到非空目标值分别保留同轮并列。字段缺失靠静态查询路径判断，声称确有其他数据时再检查 API 版本、返回行形状和对象条件。原始选择器不同的值不作同口径取值。即使名称相同，[对象也可能已被重建](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids)。
+
+[后页核对](../scripts/incident_drift.py)只接在已冻结的新增首批动作之后。由归档独立复核 ID、请求、正文、状态。若日志正文非空而归档状态为 `no_data`，不能作为成功后页。[展示数与筛选后总数](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L535-L553)分开。命中原文字条件不保证时间正确。未运行原始表达式。
+
+[复算](../scripts/incident_drift_audit.py)用 `python -B -I -S scripts/incident_drift_audit.py --evidence`。固定 24 份学习记录，逐轮只交付当时可见的前缀，所得位置、计数和筛选变化与一次性提取一致。两条路径共享字段检查规则，不能当作独立正确率。[新增反例](../tests/test_incident_drift_evidence.py)及关联测试共 815 项通过。

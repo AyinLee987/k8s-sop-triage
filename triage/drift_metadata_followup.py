@@ -54,7 +54,10 @@ def _latest(origin, source, attempts, turn):
         has_value = bool(not changed and values and values["nonblank"])
         if has_value:
             first_value = first_value or page["turn"]
-        if page["turn"] != turn or (first_attempt != turn and not (has_value and first_value == turn)):
+        at = page["turn"]
+        if turn is not None and at != turn:
+            continue
+        if first_attempt != at and not (has_value and first_value == at):
             continue
         yield {
             **page,
@@ -63,8 +66,8 @@ def _latest(origin, source, attempts, turn):
             "resource": source["kind"],
             "original_filter": bool(source.get("filter_pattern")),
             "changed_selectors": changed,
-            "first_attempt": first_attempt == turn,
-            "first_value": has_value and first_value == turn,
+            "first_attempt": first_attempt == at,
+            "first_value": has_value and first_value == at,
             **({"values": values} if not changed and values else {}),
         }
 
@@ -78,6 +81,17 @@ def latest(history, first):
         query_review.TOOLS.get(req["function"]["name"]) == "jq" for _, req, _ in tool_coach._arrivals(history)
     ):
         return result
+    result["pages"] = _trace(history, targets, turn)
+    return result
+
+
+def trace(history, first):
+    """All tied milestones for a complete, checked history in one pass over the arrivals."""
+    targets = {(v["turn"], v["issued"]) for v in first if v["kind"] == "metadata_path"}
+    return _trace(history, targets, None) if targets else []
+
+
+def _trace(history, targets, turn):
     origins, attempts = [], []
     for pos, req, reply in tool_coach._arrivals(history, latest_only=False):
         if (pos["turn"], pos["issued"]) in targets:
@@ -85,11 +99,10 @@ def latest(history, first):
                 origins.append((pos, source))
         elif origins and (candidate := _attempt(pos, req, reply)):
             attempts.append(candidate)
-    result["pages"] = sorted(
+    return sorted(
         (p for origin, source in origins for p in _latest(origin, source, attempts, turn)),
         key=lambda p: (p["issued"], p["prior_issued"]),
     )
-    return result
 
 
 # A second Kubernetes query may already be reading the requested field,
