@@ -144,6 +144,19 @@ def test_same_content_via_link_is_not_the_publication(published, tmp_path, secti
     assert LINK not in markdown(tmp_path, rec, "published")
 
 
+def test_standalone_batch_named_incident_does_not_issue_a_publication_receipt(tmp_path):
+    from scripts.trajectory_review import prepare
+
+    rec = dict(response(), finished_at="now")
+    incident = tmp_path / "incident.json"
+    write(incident, rec)
+    prepare(incident, tmp_path / "review")
+    index = json.loads((tmp_path / "review/local/index.json").read_bytes())
+    (entry,) = index.values()
+    assert "pages_digest" not in entry
+    assert LINK not in markdown(tmp_path, rec, "published")
+
+
 def test_substituting_consistent_status_files_does_not_replace_the_publication(published, tmp_path):
     rec, local, index, ticket = published
     index[ticket]["state"] = "abstain"

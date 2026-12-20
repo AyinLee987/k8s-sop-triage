@@ -251,7 +251,7 @@ def _note_indexes(private, groups, *, query_arguments=False):
 
 def prepare(
     src, out, *, sample=None, sample_dir=None, tool_checks=False, query_arguments=False, review_queue=False,
-    frontend_clock=False, log_handoff=False, cart_followup=False, log_guide=False,
+    frontend_clock=False, log_handoff=False, cart_followup=False, log_guide=False, _publication=False,
 ):
     if type(cart_followup) is not bool:
         raise TypeError("expected cart_followup flag")
@@ -327,7 +327,8 @@ def prepare(
         }
         if conflict_digest:
             index[ticket]["route_conflict_digest"] = conflict_digest
-        if len(files) == 1 and f.name == "incident.json":
+        # Optional CLI annotations can change the local pages, never the reconciliation index.
+        if _publication and len(files) == 1 and f.name == "incident.json":
             from triage.incident_receipt import pages_digest
 
             index[ticket]["pages_digest"] = pages_digest(private, ticket, index[ticket])
@@ -412,7 +413,7 @@ def publish_incident(folder, *, sample=None):
         return "skipped"
     with tempfile.TemporaryDirectory(dir=folder, prefix=".review-") as tmp:
         staged = Path(tmp) / "batch"
-        prepare(incident, staged, sample=sample)
+        prepare(incident, staged, sample=sample, _publication=True)
         try:
             staged.rename(dest)
         except OSError:

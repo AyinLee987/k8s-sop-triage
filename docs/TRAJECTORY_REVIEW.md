@@ -322,6 +322,6 @@ FL03-r2 的两对正文引号修正后能读出 1 条根因，FL04-r1 的解释�
 
 值班人需要知道复核做到哪一步、依据是哪份调查。[Google SRE 交接实践](https://sre.google/sre-book/managing-incidents/)强调保留可更新的处置记录。HolmesGPT 用户也曾[报告追踪系统缺少调查结果](https://github.com/HolmesGPT/holmesgpt/issues/2281)，发生在另一套集成。本项目的缺口是接收器完成主诊断后才离线复核，结果状态只在后台函数返回值中，接班人需要自己检查文件。没有真实漏看率或节省时长。
 
-[本地回执](../triage/incident_receipt.py)借用[按版本确认状态](https://kubernetes.io/docs/reference/kubernetes-api/definitions/condition-v1-meta/)的思路。单份 incident 的私有索引增加 `pages_digest`，串联原记录摘要、票号、复核状态、首页与详情正文。发放入口前重新核对原件、单票索引、汇总次数和状态、两个页面及其相对链接。临时监控样本仍不写到回执。摘要用于发现错配，无法防止整套材料同时被替换，也不监控发布后的编辑。
+[本地回执](../triage/incident_receipt.py)借用[按版本确认状态](https://kubernetes.io/docs/reference/kubernetes-api/definitions/condition-v1-meta/)的思路。仅在接收器发布单份 incident 时向私有索引写入 `pages_digest`，串联原记录摘要、票号、复核状态、首页与详情正文。发放入口前重新核对原件、单票索引、汇总次数和状态、两个页面及其相对链接。独立复核命令仍使用原有索引格式，同名文件不会获得接收器回执。临时监控样本仍不写到回执。摘要用于发现错配，无法防止整套材料同时被替换，也不监控发布后的编辑。
 
 仅新生成并核实的材料可链接。已存在目录、跳过、失败或无法核对的状态只给固定说明。旧材料不补发回执。复核弃权仍允许查看页面，未命中轨迹规则时也可能存在独立工具提示。均不能据此判定原诊断通过。
