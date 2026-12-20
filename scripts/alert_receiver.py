@@ -40,6 +40,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -364,10 +365,12 @@ def _observation_text(rec: dict) -> str:
         return "监控观测不完整，无法核对用户侧情况。"
 
 
-def render_report(rec: dict) -> str:
+def render_report(rec: dict, *, receipt: str | None = None) -> str:
     lines = [f"# 告警排障 {rec['incident']}", "",
              f"- 集群：{rec['cluster']}，命名空间 {rec['namespace']}",
              "- 告警：", *("  " + line for line in describe_alerts(rec["alerts"]).splitlines())]
+    if receipt is not None and re.fullmatch(r"review-[0-9a-f]{32}\.md", receipt):
+        lines[2:2] = [f"已请求离线复核。[查看本次回执]({receipt})。若回执尚未生成，复核状态未确认。", ""]
     lines.append(f"- **排查前的用户侧情况**　{_observation_text(rec)}")
     u = rec.get("usage") or {}
     spent = (f"，token {u['total_tokens']:,}（约 {u['cny_estimate']} 元）" if u.get("total_tokens") else "")
@@ -450,6 +453,13 @@ def _restore_events(path: Path) -> list[dict]:
                 source.flush()
                 os.fsync(source.fileno())
     return rows
+
+
+def _review_error(step: str, exc: Exception) -> None:
+    try:
+        print(f"offline {step} failed ({type(exc).__name__})", file=sys.stderr)
+    except (OSError, ValueError):
+        pass
 
 
 def _failure(exc: Exception) -> str:
@@ -651,6 +661,7 @@ class Receiver:
             rec["record_only"] = True
         started = self.clock()
         sample = None
+        receipt = None
         try:
             measurement = self.observe(utc(started - OBSERVE_SECONDS))
             if isinstance(measurement, tuple):
@@ -679,7 +690,12 @@ class Receiver:
                 folder = self.out / incident
                 folder.mkdir(parents=True, exist_ok=True)
                 _write_file(folder / "incident.json", json.dumps(rec, ensure_ascii=False, indent=1))
-                _write_file(folder / "report.md", render_report(rec))
+                if self.offline_review and not rec.get("error") and not rec.get("record_only"):
+                    try:
+                        receipt = f"review-{uuid.uuid4().hex}.md"
+                    except Exception as exc:
+                        _review_error("receipt name", exc)
+                _write_file(folder / "report.md", render_report(rec, receipt=receipt))
             except Exception as exc:
                 rec["error"] = f"{rec.get('error', '')} artifact: {_failure(exc)}".strip()
             finally:
@@ -690,12 +706,18 @@ class Receiver:
             try:
                 from scripts.trajectory_review import publish_incident
 
-                rec["review_status"] = (
-                    publish_incident(folder, sample=sample) if sample is not None else publish_incident(folder)
-                )
+                outcome = publish_incident(folder, sample=sample) if sample is not None else publish_incident(folder)
             except Exception as exc:
-                rec["review_status"] = "failed"
-                print(f"offline evidence export failed ({type(exc).__name__})", file=sys.stderr)
+                outcome = "failed"
+                _review_error("evidence export", exc)
+            if receipt is not None:
+                try:
+                    from triage.incident_receipt import markdown
+
+                    _write_file(folder / receipt, markdown(folder, rec, outcome))
+                except Exception as exc:
+                    _review_error("receipt export", exc)
+            rec["review_status"] = outcome
         return rec
 
 
