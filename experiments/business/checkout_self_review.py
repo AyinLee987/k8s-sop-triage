@@ -46,7 +46,10 @@ def assignment():
 
 
 def pair(i):
-    n, forward, a, b, drop_a, drop_b = TASKS[i]
+    return build_pair(*TASKS[i])
+
+
+def build_pair(n, forward, a, b, drop_a, drop_b):
 
     def select(index, hidden):
         v = lab.view(lab.expected(n, index, forward))
@@ -104,7 +107,10 @@ def prepare(folder, source):
 
 
 def answer(i):
-    a, b = pair(i)
+    return answer_for(*pair(i))
+
+
+def answer_for(a, b):
     left, right = (check.envelope(row, True) for row in (a, b))
     delta = [right.example[k] - left.example[k] for k in NAMES[:-1]]
     bounds = [
@@ -136,8 +142,11 @@ def validate(d, final=False):
 
 
 def errors(i, d, final=False):
+    return differences(answer(i), d, final)
+
+
+def differences(target, d, final=False):
     validate(d, final)
-    target = answer(i)
     diff = {
         field: {CODES[j] for j, v in enumerate(d[field]) if target[field][j] != v} for field in ("A", "B")
     }
@@ -147,7 +156,11 @@ def errors(i, d, final=False):
 
 
 def evaluate(i, first, last):
-    before, after = errors(i, first), errors(i, last, True)
+    return evaluate_against(answer(i), first, last)
+
+
+def evaluate_against(target, first, last):
+    before, after = differences(target, first), differences(target, last, True)
     at = next(iter(before), "-")
     hit = bool(before and last["first"] == at and set(last["which"]) == before[at])
     return {
