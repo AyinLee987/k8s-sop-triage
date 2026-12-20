@@ -32,7 +32,7 @@ type attemptPeer struct {
 func (p *attemptPeer) GetQuote(ctx context.Context, req *pb.GetQuoteRequest) (*pb.GetQuoteResponse, error) {
 	if p.handled.Load() < p.fails {
 		p.handled.Add(1)
-		if p.name == "committed" {
+		if p.name == "committed" || p.name == "both" {
 			if err := grpc.SendHeader(ctx, metadata.Pairs("x-fixture", "committed")); err != nil {
 				return nil, err
 			}
@@ -50,7 +50,14 @@ type attemptRow struct {
 	Admitted, Entered         int32
 }
 
-func retryTrial(t *testing.T, mode, name string) attemptRow {
+type attemptSignals struct {
+	Responses          []string
+	PolicyMax          int
+	RetriesUnavailable bool
+	DisableOption      bool
+}
+
+func retryTrial(t *testing.T, mode, name string, evidence *attemptSignals) attemptRow {
 	t.Helper()
 	q := &quoteTrace{row: quoteResult{Case: name}}
 	p := &attemptPeer{quoteFixture: &quoteFixture{name: name}}
@@ -62,7 +69,7 @@ func retryTrial(t *testing.T, mode, name string) attemptRow {
 		p.fails = 1
 	case "recover_two":
 		p.fails = 2
-	case "exhaust", "committed", "disabled":
+	case "exhaust", "committed", "disabled", "both":
 		p.fails = 3
 		terminal = codes.Unavailable
 	case "payment":
@@ -81,7 +88,7 @@ func retryTrial(t *testing.T, mode, name string) attemptRow {
 	main := q.connect(t, "cart", base)
 	defer main.Close()
 
-	sending, receiving := &attemptStats{}, &attemptStats{}
+	sending, receiving := &attemptStats{observeResponse: evidence != nil}, &attemptStats{}
 	arrivals := newArrivalProbe(3)
 	peer := grpc.NewServer(grpc.InTapHandle(receiving.tap), grpc.StatsHandler(receiving), grpc.StatsHandler(arrivals), grpc.UnaryInterceptor(p.intercept))
 	if terminal == codes.Unimplemented {
@@ -115,8 +122,13 @@ func retryTrial(t *testing.T, mode, name string) attemptRow {
 	} else {
 		dial = append(dial, grpc.WithStatsHandler(otelgrpc.NewClientHandler(opts...)))
 	}
-	if name == "disabled" {
+	if name == "disabled" || name == "both" {
 		dial = append(dial, grpc.WithDisableRetry())
+		// Observe the actual option at this application's only dial site.
+		// grpc.ClientConn.GetMethodConfig alone cannot report this.
+		if evidence != nil {
+			evidence.DisableOption = true
+		}
 	}
 	client, err := grpc.NewClient("passthrough:///shippingservice:50051", dial...)
 	if err != nil {
@@ -147,6 +159,20 @@ func retryTrial(t *testing.T, mode, name string) attemptRow {
 		!slices.Equal(receiving.headers, receiving.taps) || len(arrivals.inbox) != n || int(arrivals.total.Load()) != n ||
 		arrivals.missing.Load() != 0 || arrivals.duplicate.Load() != 0 || arrivals.dropped.Load() != 0 || arrivals.unscoped.Load() != 0 {
 		t.Fatal("incomplete retry observations")
+	}
+	if evidence != nil {
+		policy := client.GetMethodConfig(attemptMethod).RetryPolicy
+		if policy == nil {
+			t.Fatal("missing method retry policy")
+		}
+		evidence.PolicyMax = policy.MaxAttempts
+		evidence.RetriesUnavailable = policy.RetryableStatusCodes[codes.Unavailable]
+		for _, slot := range sending.slots {
+			if slot.response != "HT" && slot.response != "T" {
+				t.Fatal("incomplete client response observations")
+			}
+			evidence.Responses = append(evidence.Responses, slot.response)
+		}
 	}
 	row := attemptRow{Mode: mode, Case: name, Registry: arrivals.receiver, HTTP: q.row.HTTP,
 		Attempts: sending.outcomes, Previous: receiving.headers, Admitted: p.admitted.Load(), Entered: p.handled.Load()}
@@ -182,7 +208,7 @@ func TestCartAttempts(t *testing.T) {
 	rows := []attemptRow{}
 	for _, mode := range []string{"unary", "stats"} {
 		for _, name := range []string{"ok", "recover_one", "recover_two", "exhaust", "committed", "disabled", "payment", "payment_forced"} {
-			rows = append(rows, retryTrial(t, mode, name))
+			rows = append(rows, retryTrial(t, mode, name, nil))
 		}
 	}
 	data, err := json.Marshal(rows)
@@ -190,4 +216,24 @@ func TestCartAttempts(t *testing.T) {
 		t.Fatal("cannot encode attempt observations")
 	}
 	fmt.Println("CART_ATTEMPTS", string(data))
+}
+
+func TestCartAttemptSignals(t *testing.T) {
+	type sample struct {
+		Observed attemptRow
+		Signals  attemptSignals
+	}
+	rows := []sample{}
+	for _, mode := range []string{"unary", "stats"} {
+		for _, name := range []string{"ok", "recover_one", "recover_two", "exhaust", "committed", "disabled", "payment", "payment_forced", "both"} {
+			var next sample
+			next.Observed = retryTrial(t, mode, name, &next.Signals)
+			rows = append(rows, next)
+		}
+	}
+	data, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal("cannot encode response observations")
+	}
+	fmt.Println("CART_ATTEMPT_SIGNALS", string(data))
 }

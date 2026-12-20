@@ -27,13 +27,18 @@ func attemptPrevious(md metadata.MD) string {
 }
 
 type attemptKey struct{}
-type attemptSlot struct{ started, ended bool }
+type attemptSlot struct {
+	started, ended bool
+	// Client-side initial header (H) and trailer (T), without the metadata itself.
+	response string
+}
 type attemptStats struct {
 	mu                      sync.Mutex
 	slots                   []*attemptSlot
 	outcomes, headers, taps []string
 	conns                   int
 	invalid                 bool
+	observeResponse         bool
 }
 
 func (*attemptStats) TagConn(ctx context.Context, _ *stats.ConnTagInfo) context.Context { return ctx }
@@ -75,12 +80,27 @@ func (s *attemptStats) HandleRPC(ctx context.Context, e stats.RPCStats) {
 			s.outcomes = append(s.outcomes, status.Code(msg.Error).String())
 		}
 	case *stats.InHeader:
-		if !msg.Client {
+		if msg.Client {
+			if !s.observeResponse {
+				return
+			}
+			if !slot.started || slot.ended || slot.response != "" {
+				s.invalid = true
+			}
+			slot.response = "H"
+		} else {
 			if msg.FullMethod != attemptMethod || slot.started {
 				s.invalid = true
 			}
 			slot.started = true
 			s.headers = append(s.headers, attemptPrevious(msg.Header))
+		}
+	case *stats.InTrailer:
+		if msg.Client && s.observeResponse {
+			if !slot.started || slot.ended || (slot.response != "" && slot.response != "H") {
+				s.invalid = true
+			}
+			slot.response += "T"
 		}
 	}
 }

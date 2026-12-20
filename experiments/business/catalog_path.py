@@ -47,6 +47,7 @@ def _run_fixture(source: Path, name: str):
             "go loadDeploymentDetails()",
             "deploymentDetailsMap = map[string]string{}",
         )
+        fixture = "TestCartAttempts" if name == "TestCartAttemptSignals" else name
         filename = {
             "TestCatalogPath": "catalog_path_test.go",
             "TestProductRoute": "product_route_test.go",
@@ -66,27 +67,27 @@ def _run_fixture(source: Path, name: str):
             "TestCartAttempts": "cart_attempt_test.go",
             "TestCartLogFilter": "cart_filter_test.go",
             "TestCartChallenges": "cart_boundary_test.go",
-        }[name]
+        }[fixture]
         test = Path(__file__).resolve().with_name("overlay") / filename
         overlay = root / "overlay.json"
         files = [test]
-        if name in (
+        if fixture in (
             "TestQuoteReturns", "TestQuoteRelay", "TestQuoteLinked", "TestQuoteRecovery",
             "TestQuoteBatch", "TestCartAttempts",
         ):
             files.append(test.with_name("quote_stats_test.go"))
-        if name == "TestCartAttempts":
+        if fixture == "TestCartAttempts":
             files.append(test.with_name("cart_arrival_test.go"))
-        if name in ("TestCartArrival", "TestCartAttempts"):
+        if fixture in ("TestCartArrival", "TestCartAttempts"):
             files.append(test.with_name("cart_span_test.go"))
-        if name in (
+        if fixture in (
             "TestCartConnectionRoute", "TestCartSpan", "TestCartArrival", "TestCartAttempts",
             "TestCartLogFilter", "TestQuoteReturns", "TestQuoteRelay",
         ):
             files.append(test.with_name("cart_quote_test.go"))
-        if name == "TestQuoteRelay":
+        if fixture == "TestQuoteRelay":
             files.append(test.with_name("quote_returns_test.go"))
-        if name in ("TestQuoteLinked", "TestQuoteRecovery", "TestQuoteBatch"):
+        if fixture in ("TestQuoteLinked", "TestQuoteRecovery", "TestQuoteBatch"):
             files.extend(
                 test.with_name(extra)
                 for extra in ("cart_quote_test.go", "cart_filter_test.go", "quote_returns_test.go")

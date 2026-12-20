@@ -634,3 +634,22 @@ python -m pytest -q tests/test_quote_linked.py tests/test_cart_attempt.py tests/
 | 两份可核实的选择器不同，保留版本冲突 | 4 | 4 | 4 |
 
 组合包含流式与外层数组、先后与并行查询以及乱序回复。上述是针对已知边界设计的测试。24 份历史学习材料中的 475 个决策点仍得到原有的 3 次配置检查、5 次接收端核对及 10 处证据位置，没有新增或删去历史提示。
+
+## 一次失败就停止的两种条件能否同时存在
+
+**同一次报价最终返回 Unavailable，客户端只尝试了一次，有三种不同的现场条件。** 单读方法配置得到的都是最多尝试 3 次，且此错误可重试。单独增加响应头观测，仍分不清客户端是否同时关闭了策略重试。单独看客户端开关，也分不清服务端是否先发了响应头。
+
+| 客户端显式禁用策略重试 | 先发初始响应头再失败 | 实际尝试 | 各次客户端收到的事件 |
+|---|---|---:|---|
+| 否 | 否 | 3 | T、T、T |
+| 否 | 是 | 1 | HT |
+| 是 | 否 | 1 | T |
+| 是 | 是 | 1 | HT |
+
+[在线商店前端固定版本](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/go.mod)运行真实 `/cart` 处理器，测试服务通过进程内 HTTP/2 通道响应。保留两种客户端采集方式、原先 8 项条件，增加两种限制同时存在的对照。每轮 18 笔请求，32 次客户端尝试，连续三轮一致。原 16 项的响应、尝试、接收、方法进入和追踪等字段与改动前的重跑完全一致。三轮是可复现性检查。
+
+[接收回调](../experiments/business/overlay/quote_stats_test.go)只记客户端初始响应头 H 和尾部 T 的顺序，不取元数据内容。T 表示直接收到尾部。[报价实验](../experiments/business/overlay/cart_attempt_test.go)另在该应用唯一构造连接的位置记录是否实际追加 `WithDisableRetry`，并读取该连接上的方法配置。后者无法独立给出前者。参考 [gRPC 重试提案](https://github.com/grpc/proposal/blob/master/A6-client-retries.md#when-retries-are-valid)、[grpc-go v1.71.0 的重试判断](https://github.com/grpc/grpc-go/blob/v1.71.0/stream.go#L634-L675)和[客户端回调](https://github.com/grpc/grpc-go/blob/v1.71.0/internal/transport/http2_client.go#L1568-L1590)。
+
+对每种采集方式分别比较三笔单次失败。原字段完全相同的有 3/3，加方法配置仍为 3/3。加响应事件或加连接开关各为 2/3，加两项后为 0/3。两者并存时，只去掉其中一个仍只有一次尝试。观测到两个限制不能推出某一个是唯一原因。结果仅适用于本次顺序重试对照，未测集群故障分布。
+
+[校验程序](../experiments/business/cart_attempt_signals.py)使用 `python -B -S -m experiments.business.cart_attempt_signals --source <本地固定版本目录> --repeats 3`。本轮用 Windows Go 1.27.5、grpc-go v1.71.0 和 otelgrpc v0.60.0。先核实 24 个上游文件与依赖，实验阶段关闭模块下载。931 项相关回归通过。
