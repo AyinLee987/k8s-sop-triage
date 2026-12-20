@@ -71,17 +71,40 @@ def test_two_independent_violations_in_one_batch_remain_tied():
 
 
 @pytest.mark.parametrize("matched", [0, 2])
-def test_draft_proof_is_not_authority_for_new_reply_annotations(matched):
+@pytest.mark.parametrize("echo", ["null", "absent", "value", "boolean", "wrong_id", "bad_count"])
+def test_omitted_limit_requires_an_independent_complete_receipt(matched, echo):
     history = _messages(_origin(matched, limit=None))
-    assert drift_prompt._prepare(history[:-1], 4096) is not None
+    baseline = drift_prompt._prepare(history[:-1], 4096)
+    assert baseline is not None
     fn = history[0]["tool_calls"][0]["function"]
     params = json.loads(fn["arguments"])
     assert params.pop("limit") is None
     fn["arguments"] = json.dumps(params)
+    # Omission in the request is supported only with the pinned tool's
+    # seven-field effective echo, a bound response and consistent counts.
+    if echo != "null":
+        old, new = {
+            "absent": (', "limit": null', ""),
+            "value": ('"limit": null', '"limit": 1'),
+            "boolean": ('"limit": null', '"limit": false'),
+            "wrong_id": ('"tool_call_id": "0"', '"tool_call_id": "other"'),
+            "bad_count": (f"Matched: {matched}", "Matched: 9"),
+        }[echo]
+        assert old in history[1]["content"]
+        history[1]["content"] = history[1]["content"].replace(old, new, 1)
     original = deepcopy(history)
     report = decision_drift.locate(history, compacted=False)
     cli._check_steps(history, report)
     assert report["first_issue"][0]["turn"] == 1
-    assert "filter_checks" not in report
-    assert drift_prompt._prepare(history[:-1], 4096) is None
+    proposal = drift_prompt._prepare(history[:-1], 4096)
+    if echo == "null":
+        (check,) = report["filter_checks"]
+        assert (check["issued"], check["visible_from"]) == (1, 2)
+        assert check["matched"] == check["excluded"] == matched
+        assert not check["later"]
+        assert proposal and proposal["messages"][0] == original[0]
+        assert proposal["messages"][1] == baseline["messages"][1]
+    else:
+        assert "filter_checks" not in report
+        assert proposal is None
     assert history == original
