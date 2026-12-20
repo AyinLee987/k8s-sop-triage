@@ -7,7 +7,8 @@ from test_decision_log_time import _time
 from test_drift_metadata import _REV
 from test_drift_verified_prompt import _boundaries, _tails
 from test_endpoint_dispatch import SECOND, _bad
-from test_endpoint_query import query
+from test_endpoint_query import BAD_IP, IP, query
+from test_endpoint_retry import BOTH
 from test_log_arguments import FIXED, broken
 from test_table_columns import _service, _table
 from test_tool_localization_query import _raw
@@ -193,3 +194,64 @@ def test_private_check_cannot_be_submitted_as_a_public_function():
     assert drift_revision.compare(
         prefix, compacted=False, issued=2, replacement=drift_repair._Batch(prefix)
     ) == {"state": "invalid"}
+
+
+def test_only_nested_ports_on_the_exact_address_error_in_reversed_batch():
+    from scripts import drift_guidance_replay as audit
+    from triage import decision_drift
+
+    numeric = BOTH.replace("p:.ports", "secretName:[.ports[]?|.port]")
+    h = _raw([query(IP, err=BAD_IP), query(numeric, err=BAD_IP)])["messages"]
+    calls = h[2]["tool_calls"]
+    by_id = {m["tool_call_id"]: m for m in h[3:5]}
+    h[3:5] = [by_id[c["id"]] for c in reversed(calls)]
+    actor, rows, base = next(_boundaries(h))
+    assert _get(actor, rows, enable=False) == _get(actor, rows, enable=1) == base
+    result = _get(actor, rows)
+    left, right = _tails(rows, result)
+    assert "#2" in left and left.endswith(advice._NESTED_PORTS)
+    assert "若仍需端口" in left and "协议" in left
+    assert "#1" in right and advice._MARK not in right
+    assert not any(w in left for w in ("secretName", "jq_expr", "boutique", "Cannot index"))
+    assert _get(actor, result) is None
+    report = decision_drift.locate(h, compacted=False)
+    plan = audit._expected(h, report)
+    assert plan == {2: {2: ("nested_ports", advice._NESTED_PORTS)}}
+    stripped, _, _ = audit._strip(rows, result, {c["id"]: i for i, c in enumerate(calls, 1)}, plan[2])
+    assert stripped == base
+
+
+@pytest.mark.parametrize("parent", ["ports", "x:.ports", "x:[.ports[]?|.port]"])
+def test_no_nudge_if_slice_already_has_a_port_projection(parent):
+    expr = BOTH.replace("{members:", "{" + parent + ",members:")
+    actor, rows, base = next(_boundaries(_raw([query(expr, err=BAD_IP)])["messages"]))
+    assert base and _get(actor, rows) == base
+
+
+def test_empty_then_exact_then_address_only_repeat_has_one_port_note():
+    h = _raw([query(BOTH)], [query(BOTH, err=BAD_IP)], [query(SECOND, err=BAD_IP)])["messages"]
+    results = []
+    for actor, rows, base in _boundaries(h):
+        result = _get(actor, rows)
+        results.append(any(advice._NESTED_PORTS in v for v in _tails(rows, result or rows)))
+    assert results == [False, True, False]
+    assert "依据草稿" in _tails(rows, result)[0]
+
+
+def test_joint_cautions_share_only_leftover_budget_and_can_fail_independently(monkeypatch):
+    batch = [_service(), query(BOTH, err=BAD_IP), query(BOTH.replace("members", "endpoints"), err=BAD_IP)]
+    actor, rows, _ = next(_boundaries(_raw(batch)["messages"]))
+    expanded = _get(actor, rows)
+    tails = _tails(rows, expanded)
+    assert sum(advice._NESTED_PORTS in t for t in tails) == 2
+    total = sum(len(t.encode()) for t in tails)
+    assert _get(actor, rows, total) == expanded
+    fallback = _get(actor, rows, total - 1)
+    assert advice._NOTES["confirm_all_ports"] in "".join(_tails(rows, fallback))
+    assert advice._NESTED_PORTS not in "".join(_tails(rows, fallback))
+
+    def broken(*a, **kw):
+        raise ValueError("private")
+
+    monkeypatch.setattr(advice, "_port_notes", broken)
+    assert _get(actor, rows) == fallback

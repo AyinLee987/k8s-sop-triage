@@ -20,6 +20,7 @@ from triage import (
     drift_guidance,
     drift_prompt,
     drift_repair,
+    endpoint_query,
     holmes_io,
     log_precision,
     query_review,
@@ -75,6 +76,23 @@ def _expected(history, report):
                 require(source in plan[turn + 1] and source < n)
                 plan[turn + 1][n] = (rule, f"可与 #{source} 核对同一份拟议查询，勿重复发出。")
     require(seen == set(originals))
+    # Cross-check the incremental path with the original draft and full offline report.
+    nested = {
+        (d["turn"], d["issued"])
+        for d in report.get("address_checks", ())
+        if d["stage"] == "draft" and d["nested_ports"]
+    }
+    for item in decision_drift.verified_actions(report):
+        n, t = item["issued"], item["turn"]
+        if item["kind"] != "address_index" or (t, n) not in nested:
+            continue
+        require(item["verified_by"] == "reply" and item["verified_from"] == t + 1)
+        request = query_review._object(calls[n - 1]["function"]["arguments"])
+        shape = endpoint_query._projection(request["jq_expr"], include_lengths=True)
+        require(shape.port_key)
+        if shape.slice_key is None:
+            require(n not in plan.setdefault(t + 1, {}))
+            plan[t + 1][n] = ("nested_ports", drift_guidance._NESTED_PORTS)
     return plan
 
 

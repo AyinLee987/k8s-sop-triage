@@ -99,13 +99,18 @@ def _log_notes(history, turn):
 
 
 def _changes(history, turn, issued, verified):
+    address_errors = set()
     if verified:
         mark = _VERIFIED
-        notes = {v["issued"]: _verified_text(v) for v in decision_drift._completed_actions(history, turn)}
+        actions = decision_drift._completed_actions(history, turn)
+        notes = {v["issued"]: _verified_text(v) for v in actions}
+        address_errors = {
+            v["issued"] for v in actions if v["kind"] == "address_index" and v["verified_by"] == "reply"
+        }
     else:
         mark = _MARK
         notes = _log_notes(history, turn)
-    return _suffixes(history, issued, mark, notes)
+    return _suffixes(history, issued, mark, notes), address_errors
 
 
 def _suffixes(history, issued, mark, notes):
@@ -306,19 +311,23 @@ def _scope_edit(history, turn, issued):
     return _suffixes(history, issued, _SCOPE, {note["source"]["issued"]: _scope_text(note)})
 
 
-def _with_guidance(history, turn, issued, edits, budget):
+def _with_guidance(history, turn, issued, edits, budget, *, address_errors=None):
     """An optional check may never displace a verified location or an earlier supplement."""
     try:
         from triage import drift_guidance
 
-        end = next(i for i in range(len(history) - 1, -1, -1) if history[i]["role"] == "assistant")
-        notes = drift_guidance._notes(history[: end + 1], turn)
+        if address_errors is None:
+            end = next(i for i in range(len(history) - 1, -1, -1) if history[i]["role"] == "assistant")
+            notes = drift_guidance._notes(history[: end + 1], turn)
+        else:
+            notes = drift_guidance._port_notes(history, turn, address_errors)
         if not notes:
             return edits
         extra = _suffixes(history, issued, _GUIDANCE, notes)
         combined = dict(edits)
         for index, suffix in extra.items():
             dispatch_review._require(combined[index].startswith("\n\n" + _VERIFIED))
+            dispatch_review._require(_GUIDANCE not in combined[index])
             combined[index] += suffix
         if sum(len(t.encode("utf8")) for t in combined.values()) <= budget:
             return combined
@@ -441,7 +450,7 @@ def _prepare(
         turn, issued = dispatch_review._inventory(history, complete=True)
         if not _clean(history):
             return None
-    edits = _changes(history, turn, issued, verified)
+    edits, address_errors = _changes(history, turn, issued, verified)
     # Never drop an existing error notice just to fit a follow-up. Tied pages
     # must all fit or none is sent. Keep the same marker for history checks.
     if extra and not edits.keys() & extra.keys():
@@ -459,7 +468,8 @@ def _prepare(
                 edits = combined
     if sum(len(t.encode("utf8")) for t in edits.values()) > max_added_bytes:
         return None
-    if edits and repair_guidance is True and verified is True and _plain_replies(history):
+    guided = edits and repair_guidance is True and verified is True and _plain_replies(history)
+    if guided:
         edits = _with_guidance(history, turn, issued, edits, max_added_bytes)
     if cart_counts is True and verified is True and _plain_replies(history):
         edits = _with_cart(history, turn, issued, edits, max_added_bytes)
@@ -467,6 +477,9 @@ def _prepare(
         edits = _with_revision(history, metadata_first, issued, edits, max_added_bytes)
     if log_count_guide is True and verified is True and _plain_replies(history):
         edits = _with_count_guide(history, turn, issued, edits, max_added_bytes)
+    # A possible second field concern must not displace any existing supplement.
+    if guided and address_errors:
+        edits = _with_guidance(history, turn, issued, edits, max_added_bytes, address_errors=address_errors)
     if not edits:
         return None
     copy = deepcopy(history)

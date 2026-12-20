@@ -4,10 +4,17 @@ from __future__ import annotations
 
 import json
 
-from triage import decision_selectors, drift_prompt, drift_repair, drift_revision
+from triage import (
+    decision_endpoints,
+    decision_selectors,
+    drift_prompt,
+    drift_repair,
+    drift_revision,
+)
 from triage.dispatch_review import _require
 
 _MARK = drift_prompt._GUIDANCE
+_NESTED_PORTS = "原查询还把 .ports 写在端点下。若仍需端口，请从各端点所属的切片核对。仅凭端口号不能确认协议。"
 _NOTES = {
     "quotes": "仅补已有值的双引号。保留原筛选和取值范围，先核对是否仍需查询。",
     "address": "若重查，只去掉地址上的 .ip，保留原范围和已请求的端口、就绪字段。",
@@ -38,6 +45,25 @@ def _selector(request):
     if params.get("filter_pattern") == "null":
         extra += _FILTER
     return _FIELD + extra if extra else None
+
+
+def _port_notes(history, turn, address_errors):
+    """A field in the original request need not have been reached before the address error."""
+    notes = {}
+    for request, observation in decision_endpoints.observations(history, latest_only=True):
+        shape = request.shape
+        if (
+            request.call in address_errors
+            and request.turn == turn
+            and observation.get("visible_from") == turn + 1
+            and observation.get("address_state") == "exact"
+            and shape
+            and shape.port_key
+            and shape.slice_key is None
+        ):
+            _require(request.call not in notes)
+            notes[request.call] = _NESTED_PORTS
+    return notes
 
 
 def _notes(prefix, turn):
