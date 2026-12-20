@@ -96,7 +96,9 @@ def describe(info):
         # With only an earlier start, the observed empty interval contains the request.
         _require(not hits or b < 0)
         return (
-            timing + prior + "时间筛选后为空。仅按工具解析的毫秒时间，在本次读到的日志中按请求边界重算，"
-            f"保留原文本条件，显示上限前有 {hits} 行。不能据此判断业务事件次数。"
+            timing
+            + prior
+            + "时间筛选后为空。仅用本次已读日志，按工具解析的毫秒时间、原文本条件和请求边界重算，"
+            f"显示上限前有 {hits} 行。不能据此判断业务事件次数。"
         )
     return timing + prior + "仅描述本次读到的日志所用的时间范围。"

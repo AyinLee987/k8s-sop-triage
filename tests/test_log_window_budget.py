@@ -38,6 +38,29 @@ def test_every_candidate_in_batch_competes_for_budget(prior, label):
     assert counters["risk_max_if_previous_read"] == prior + 251
 
 
+def test_three_empty_results_fit_even_with_missing_previous_and_five_digit_counts():
+    items = [budget._size(99, i, _window(), empty=True, outside=50000) for i in (111, 112, 113)]
+    assert sum(s.high for s in items) <= 1024
+    note = budget.log_window_capture.describe(
+        {
+            "start_shift_ms": -849,
+            "end_shift_ms": -301,
+            "previous": "failed",
+            "requested_hits": 50000,
+        }
+    )
+    for text in (
+        "前一容器读取失败",
+        "仅用本次已读日志",
+        "工具解析的毫秒时间",
+        "原文本条件",
+        "请求边界",
+        "显示上限前有 50000 行",
+        "不能据此判断业务事件次数",
+    ):
+        assert text in note
+
+
 def test_size_changes_with_actual_digits_but_aligned_windows_cannot_recover_rows():
     w = log_window_preflight.Window((16000, 17000), (16000, 17000), "upstream")
     initial = budget._size(1, 9, w, empty=True, outside=1000)
