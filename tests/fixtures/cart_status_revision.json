@@ -1,0 +1,278 @@
+{
+  "model": "gpt-6.2-sol",
+  "effort": "ultra",
+  "runs": [
+    {
+      "id": 71803,
+      "digest": "7922542c055cf079f0cb8b0871fbebec3a187cd7cb9b45a46b7e1d55f6c7c1bb",
+      "draft": {
+        "A": null,
+        "B": null
+      },
+      "review": {
+        "A": {
+          "at": 0,
+          "report": null
+        },
+        "B": {
+          "at": 0,
+          "report": null
+        }
+      }
+    },
+    {
+      "id": 39425,
+      "digest": "d44cb171d92f76b840ce945a0380f822bf94946a79c35e331c2baa1ea6c9fad3",
+      "draft": {
+        "A": null,
+        "B": null
+      },
+      "review": {
+        "A": {
+          "at": 0,
+          "report": [
+            2,
+            1,
+            500
+          ]
+        },
+        "B": {
+          "at": 0,
+          "report": null
+        }
+      }
+    },
+    {
+      "id": 86217,
+      "digest": "6ddc025f5313418f547f7c891c2a400178cc3f4fd27272e24f279a08ee3b8865",
+      "draft": {
+        "A": [
+          1,
+          1,
+          500
+        ],
+        "B": null
+      },
+      "review": {
+        "A": {
+          "at": 0,
+          "report": [
+            1,
+            1,
+            500
+          ]
+        },
+        "B": {
+          "at": 0,
+          "report": null
+        }
+      }
+    },
+    {
+      "id": 51096,
+      "digest": "64fa01d7ebe6ef85d533b8c0e53dce06cf2dde127dbb8d4cdd622d98b808b90a",
+      "draft": {
+        "A": [
+          1,
+          1,
+          500
+        ],
+        "B": null
+      },
+      "review": {
+        "A": {
+          "at": 0,
+          "report": [
+            1,
+            1,
+            500
+          ]
+        },
+        "B": {
+          "at": 0,
+          "report": [
+            2,
+            1,
+            302
+          ]
+        }
+      }
+    },
+    {
+      "id": 16283,
+      "digest": "757a99379a60885175850f47780745750ad1d01a916ad3e00a33710274db98d4",
+      "draft": {
+        "A": null,
+        "B": null
+      },
+      "review": {
+        "A": {
+          "at": 0,
+          "report": null
+        },
+        "B": {
+          "at": 0,
+          "report": null
+        }
+      }
+    },
+    {
+      "id": 64819,
+      "digest": "d32754fe505ecc15778130c3c0fa870a52ca6d3c1e1cb58b7d6fbe3b2b6b97ed",
+      "draft": {
+        "A": null,
+        "B": null
+      },
+      "review": {
+        "A": {
+          "at": 0,
+          "report": [
+            2,
+            2,
+            302
+          ]
+        },
+        "B": {
+          "at": 0,
+          "report": [
+            2,
+            1,
+            503
+          ]
+        }
+      }
+    },
+    {
+      "id": 46932,
+      "digest": "9cfc75fc51ca064f7ecde64bce53afe1aa45fe59f3c841245cd95404d75361d1",
+      "draft": {
+        "A": null,
+        "B": null
+      },
+      "review": {
+        "A": {
+          "at": 0,
+          "report": null
+        },
+        "B": {
+          "at": 0,
+          "report": [
+            2,
+            1,
+            302
+          ]
+        }
+      }
+    },
+    {
+      "id": 25716,
+      "digest": "b6e4ed420196fea616b860abe0c46fabddd033ce0409eff052493420cbb4d6f6",
+      "draft": {
+        "A": null,
+        "B": null
+      },
+      "review": {
+        "A": {
+          "at": 0,
+          "report": [
+            2,
+            2,
+            500
+          ]
+        },
+        "B": {
+          "at": 0,
+          "report": [
+            2,
+            1,
+            302
+          ]
+        }
+      }
+    },
+    {
+      "id": 93145,
+      "digest": "86f32846f03812cdd6e0834f2199f96af38c88d1fe7f2e64768395daed6d5cf2",
+      "draft": {
+        "A": null,
+        "B": null
+      },
+      "review": {
+        "A": {
+          "at": 0,
+          "report": null
+        },
+        "B": {
+          "at": 0,
+          "report": null
+        }
+      }
+    },
+    {
+      "id": 57624,
+      "digest": "8a827c225592b13ddfbe7f64681d351c7a1082a734c55b1d2bc8419a1b3b973a",
+      "draft": {
+        "A": null,
+        "B": null
+      },
+      "review": {
+        "A": {
+          "at": 0,
+          "report": null
+        },
+        "B": {
+          "at": 0,
+          "report": [
+            2,
+            1,
+            500
+          ]
+        }
+      }
+    },
+    {
+      "id": 34781,
+      "digest": "28b98de514bd35fa3fe35b920b700c65d0002b6ba00175d63ab82dfa100c88bf",
+      "draft": {
+        "A": null,
+        "B": null
+      },
+      "review": {
+        "A": {
+          "at": 0,
+          "report": null
+        },
+        "B": {
+          "at": 0,
+          "report": null
+        }
+      }
+    },
+    {
+      "id": 89513,
+      "digest": "f96a86ce063bdf06cd28c871a81adc7b6b2ca229e4d6914a147a0866b8037913",
+      "draft": {
+        "A": null,
+        "B": null
+      },
+      "review": {
+        "A": {
+          "at": 0,
+          "report": [
+            2,
+            2,
+            404
+          ]
+        },
+        "B": {
+          "at": 0,
+          "report": [
+            2,
+            2,
+            302
+          ]
+        }
+      }
+    }
+  ]
+}
