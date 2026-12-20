@@ -1,0 +1,506 @@
+{
+  "trial-01": [
+    {
+      "prompt": "4512d360bdb93e70be6660eea15c2b313c5f01fa341bfe00ebe254916b50a2d1",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "span_id": "e2",
+        "step_index": 2,
+        "agent_name": "ProblemSolving_Expert",
+        "confidence": 0.98
+      }
+    },
+    {
+      "prompt": "d44ace691a54bdc1238353720e234dca50bb34152253bbd4e2f0bff2f75b10a5",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "half": "upper",
+        "confidence": 0.99
+      }
+    },
+    {
+      "prompt": "9c430c7e25bc80b137542aacd7a15281952c0cc0c6aca1bf53733cddfe26c66f",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "event_id": "2",
+        "agent": "ProblemSolving_Expert",
+        "step": 2,
+        "confidence": 0.99
+      }
+    }
+  ],
+  "trial-02": [
+    {
+      "prompt": "8b6a59a7a2b8c82ae7da2dffdddf171066a26b1610066ce12ae7b815dd2d0142",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "span_id": "e3",
+        "step_index": 3,
+        "agent_name": "Literature_Expert",
+        "confidence": 0.96
+      }
+    },
+    {
+      "prompt": "89a66ad51a46b23962c317886a69f84e4201295fdab0a639f5844d61e11ab036",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "half": "upper",
+        "confidence": 0.98
+      }
+    },
+    {
+      "prompt": "336e5d905c8af49a77a72ecdf41c2983505cb71426e005577046605baab70bba",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "event_id": "3",
+        "agent": "Literature_Expert",
+        "step": 3,
+        "confidence": 0.89
+      }
+    }
+  ],
+  "trial-03": [
+    {
+      "prompt": "e665761a64140cf909de546c55c2ad9fb1054b62742a3dee3c2025518d4a02ff",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "span_id": "e1",
+        "step_index": 1,
+        "agent_name": "Debugging_Expert",
+        "confidence": 0.94
+      }
+    },
+    {
+      "prompt": "2ff08678cc47ec5944fbc335dc7b89269cbe01cd455f507f8945997a56301154",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "half": "upper",
+        "confidence": 0.98
+      }
+    },
+    {
+      "prompt": "3f3b5f6003455e66e98ff1e9de895ddf48708ef5d08e8d4d6c9894cd1ae38759",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "event_id": "0",
+        "agent": "JSON_Expert",
+        "step": 0,
+        "confidence": 0.93
+      }
+    },
+    {
+      "prompt": "6524e6d2ef0c70b856e29ff36f2fe349c20c12cf2bb58ab990210e4393e12908",
+      "model": "gpt-6.3-astra",
+      "effort": "ultra",
+      "reply": {
+        "candidate": "B",
+        "event_id": "e0"
+      }
+    },
+    {
+      "prompt": "c0580b0ec4cdeec662938d67f27b6ee943aa97cf652efd620fe1e765d7177bc5",
+      "model": "gpt-6.3-astra",
+      "effort": "ultra",
+      "reply": {
+        "candidate": "A",
+        "event_id": "e0"
+      }
+    }
+  ],
+  "trial-04": [
+    {
+      "prompt": "e3ea51ca1a7698e8e3c5bf59aff9f512284734414d2eb8d4a9f91f052a51084a",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "span_id": "e4",
+        "step_index": 4,
+        "agent_name": "VerificationExpert",
+        "confidence": 0.98
+      }
+    },
+    {
+      "prompt": "b819f5ff8897e2326fc8f45c549b64e452b4953e9fa361f21e648841fd38fa18",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "half": "upper",
+        "confidence": 0.99
+      }
+    },
+    {
+      "prompt": "2e80e433c8d9b5d76c40cb355af2262d223615f1eb50a2a87b380882db36f906",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "event_id": "2",
+        "agent": "VerificationExpert",
+        "step": 2,
+        "confidence": 0.93
+      }
+    },
+    {
+      "prompt": "c3eed2b13619bc85b4c1e6cee00897620c62e5e76ffe9aaab4d92b0fe51c45e8",
+      "model": "gpt-6.3-astra",
+      "effort": "ultra",
+      "reply": {
+        "candidate": "B",
+        "event_id": "e2"
+      }
+    },
+    {
+      "prompt": "533550eb54e8207440c04c228af92362e0decf677c7608b8eea8dd81bd333beb",
+      "model": "gpt-6.3-astra",
+      "effort": "ultra",
+      "reply": {
+        "candidate": "A",
+        "event_id": "e2"
+      }
+    }
+  ],
+  "trial-05": [
+    {
+      "prompt": "9b82d0b018766e4e816e2d4d4480cba7abba59b2753914d0ac7da97c394d3601",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "span_id": "e1",
+        "step_index": 1,
+        "agent_name": "Filmography_Expert",
+        "confidence": 0.99
+      }
+    },
+    {
+      "prompt": "98ccfd15055cae05d83726378b74241cd9824c6cefd9b0b1af3433372ef841e7",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "half": "upper",
+        "confidence": 0.98
+      }
+    },
+    {
+      "prompt": "8dc9ddf5ab97d205dc78acc142e51361f7fb3e859810977c5a98aebb12aed228",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "event_id": "1",
+        "agent": "Filmography_Expert",
+        "step": 1,
+        "confidence": 0.98
+      }
+    }
+  ],
+  "trial-06": [
+    {
+      "prompt": "7e6c91e97941fdeb385bd179026fe17826231d7531111fad1203ff1cacfb02a6",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "span_id": "e3",
+        "step_index": 3,
+        "agent_name": "MarioKart8Deluxe_Expert",
+        "confidence": 0.99
+      }
+    },
+    {
+      "prompt": "c68e0144d6de7aaee15999fc3a64c43f17689a441927eea726837689084cdf25",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "half": "upper",
+        "confidence": 0.96
+      }
+    },
+    {
+      "prompt": "ab6f6aa58775a6b3b5e7b9bf8d966f42c6a5e1ffb26731423bcdfced0be0a50b",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "event_id": "1",
+        "agent": "DataVerification_Expert",
+        "step": 1,
+        "confidence": 0.94
+      }
+    },
+    {
+      "prompt": "c291d1a348987e974f123bed8ba19112a551173ac42f81a9349f18f0556fcb50",
+      "model": "gpt-6.3-astra",
+      "effort": "ultra",
+      "reply": {
+        "candidate": "A",
+        "event_id": "e3"
+      }
+    },
+    {
+      "prompt": "cf7ead8334d9c96f4731fc6bba487554937d21585497c9eca46bc02e60ebcb60",
+      "model": "gpt-6.3-astra",
+      "effort": "ultra",
+      "reply": {
+        "candidate": "B",
+        "event_id": "e3"
+      }
+    }
+  ],
+  "trial-07": [
+    {
+      "prompt": "dfe62d4f6a46450db46e44228dfb5154fb22d303044434622dc6372b35758a1e",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "span_id": "e8",
+        "step_index": 8,
+        "agent_name": "Verification_Expert",
+        "confidence": 0.95
+      }
+    },
+    {
+      "prompt": "9ac3a7087809974125b1d51a3ce93f0eea6f7eb27e00a2a34dc770b856c8b93f",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "half": "upper",
+        "confidence": 0.99
+      }
+    },
+    {
+      "prompt": "3c94ed13a42a9caecd09774a1f493ea6e2142fb19b7b410cd284e2c6bc7d3d31",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "event_id": "3",
+        "agent": "NYC_Local_Expert",
+        "step": 3,
+        "confidence": 0.98
+      }
+    },
+    {
+      "prompt": "efcc55600af1cda53f20a5013d1a4fd6be2c79cbe13dec64109312367667804e",
+      "model": "gpt-6.3-astra",
+      "effort": "ultra",
+      "reply": {
+        "candidate": "B",
+        "event_id": "e3"
+      }
+    },
+    {
+      "prompt": "c659af11cef5cd408e106077208cea78532010f4128398ab306fb679fb34e8e5",
+      "model": "gpt-6.3-astra",
+      "effort": "ultra",
+      "reply": {
+        "candidate": "A",
+        "event_id": "e3"
+      }
+    }
+  ],
+  "trial-08": [
+    {
+      "prompt": "ac38bd766a255eb5d6f448a6e7ece7acd8fd493a34e2c9e8644d864350f411d7",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "span_id": "e8",
+        "step_index": 8,
+        "agent_name": "API_Expert",
+        "confidence": 0.99
+      }
+    },
+    {
+      "prompt": "5cb1200235819e50d168ec4ecd6386a090474170edcb513ab8bc33271b96be77",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "half": "upper",
+        "confidence": 0.99
+      }
+    },
+    {
+      "prompt": "fe2e20fd1f6ffbb09150878e244a6771013cdf2aa38f581f4d9077c41c6db934",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "event_id": "0",
+        "agent": "API_Expert",
+        "step": 0,
+        "confidence": 0.9
+      }
+    },
+    {
+      "prompt": "e15ec7a54bcd214fe3ae6f7328966dcbf64e10af93eb7381c12b31cc99c441af",
+      "model": "gpt-6.3-astra",
+      "effort": "ultra",
+      "reply": {
+        "candidate": "A",
+        "event_id": "e8"
+      }
+    },
+    {
+      "prompt": "2490a12f7e475c5afab2057ba889aea821542774397234eff807d583f259e71a",
+      "model": "gpt-6.3-astra",
+      "effort": "ultra",
+      "reply": {
+        "candidate": "B",
+        "event_id": "e8"
+      }
+    }
+  ],
+  "trial-09": [
+    {
+      "prompt": "2479ee46d278b39242d6e02579c138ae45425f2206489b93c61e028d6b56e1b1",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "span_id": "e2",
+        "step_index": 2,
+        "agent_name": "HawaiiRealEstate_Expert",
+        "confidence": 0.98
+      }
+    },
+    {
+      "prompt": "d52358a59af3604ee94b1aeeea08abe9d4d6e5c60fb8e87b9b18ffc3313fc211",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "half": "upper",
+        "confidence": 0.98
+      }
+    },
+    {
+      "prompt": "96d099cb1165a5cf1e895694d5429317ad2921f8f0364078b2a0ac8950e0973a",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "event_id": "2",
+        "agent": "HawaiiRealEstate_Expert",
+        "step": 2,
+        "confidence": 0.97
+      }
+    }
+  ],
+  "trial-10": [
+    {
+      "prompt": "645180f2150b68ea63d1be8f9841782825834d358b168da8f7ab13e75738c9b0",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "span_id": "e8",
+        "step_index": 8,
+        "agent_name": "Verification_Expert",
+        "confidence": 0.98
+      }
+    },
+    {
+      "prompt": "a66a28e86a07e4cda15bdd577eb5549e77813729dcd0cb54972fc6c091ca192f",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "half": "upper",
+        "confidence": 0.96
+      }
+    },
+    {
+      "prompt": "86ea98ce17063efd68c09ff5a8481cf4b9419d304961e453fccc42aaf96eb00a",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "event_id": "1",
+        "agent": "MerriamWebsterWordOfTheDay_Historian_Expert",
+        "step": 1,
+        "confidence": 0.84
+      }
+    },
+    {
+      "prompt": "58319b4c0dcb0bb5ec6c6faea22515d45dfa2aa9a3dc004a64663994422b641b",
+      "model": "gpt-6.3-astra",
+      "effort": "ultra",
+      "reply": {
+        "candidate": "A",
+        "event_id": "e8"
+      }
+    },
+    {
+      "prompt": "da155d030ae957f4eef360e4f18690c9ffb9def5482c163bfa3780ca21f1b47e",
+      "model": "gpt-6.3-astra",
+      "effort": "ultra",
+      "reply": {
+        "candidate": "B",
+        "event_id": "e8"
+      }
+    }
+  ],
+  "trial-11": [
+    {
+      "prompt": "9072ff0e3a0fac71219be6f9bcffdb7d39f676ea6f2bac4ac6b2bc50cc3b96c0",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "span_id": "e1",
+        "step_index": 1,
+        "agent_name": "Probability_Expert",
+        "confidence": 1.0
+      }
+    },
+    {
+      "prompt": "c6bc2e2d02878a84df380d30a1a88e10c05dee7b305e19a6093242681ae68f15",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "half": "upper",
+        "confidence": 0.97
+      }
+    },
+    {
+      "prompt": "6032f94d9addc9f05a58c649ff54f9ee03b38a71785bdb0957324cfb6c0b2919",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "event_id": "1",
+        "agent": "Probability_Expert",
+        "step": 1,
+        "confidence": 0.94
+      }
+    }
+  ],
+  "trial-12": [
+    {
+      "prompt": "132dd3e42cc84eb8384fce37aa84395492ff5ea24ec9678a6343113c0f6e886e",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "span_id": "e0",
+        "step_index": 0,
+        "agent_name": "Debugging_Problem_Solving_Expert",
+        "confidence": 0.95
+      }
+    },
+    {
+      "prompt": "a965132fbbfd32a0a96ddd72114c0003a61db997a87b3e145f252e43f6521d30",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "half": "upper",
+        "confidence": 0.99
+      }
+    },
+    {
+      "prompt": "c5e4970a826591187fe05e31db2314af242c5810276475d0ba0875a6a8275e33",
+      "model": "gpt-6.2-sol",
+      "effort": "ultra",
+      "reply": {
+        "event_id": "c12",
+        "agent": "Debugging_Problem_Solving_Expert",
+        "step": 0,
+        "confidence": 0.98
+      }
+    }
+  ]
+}
