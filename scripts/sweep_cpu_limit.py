@@ -1,21 +1,16 @@
-"""Find a CPU limit that makes a Boutique service slow without making its pod unready (tuning for the cpu scenarios).
+"""Tune Boutique CPU fault limits in an isolated lab with admin credentials.
 
-  python scripts/sweep_cpu_limit.py [--limits 40m,20m,10m,5m,3m] [--services productcatalogservice,redis-cart,...]
+    python scripts/sweep_cpu_limit.py --limits 40m,20m,10m --services cartservice
 
-For each service and limit: set limit=request, wait for the rollout, let it settle, load a page that calls the
-service 8 times through the API-server proxy, record the timings and the pod's ready/restart state. The page is the
-home page, except for services the home page does not call (recommendationservice: a product page). The "slow/all"
-column counts, in the frontend's own log over the settle and probe time, the requests that took >= 110 ms: the measure
-the scenarios' confirm check uses, and the only one that sees services called from the cart or checkout pages.
-Pick, per service, the largest limit at which the page is clearly slower than the baseline in most of the 8 loads
-while the rollout finished, the pod is ready and has not restarted; put it into CPU_LIMIT in
-boutique/make_hard_scenarios.py and regenerate. The baseline values are put
-back at the end (and after an interruption). No agent runs; nothing is deleted.
+Consider only measured rows with a healthy stable application, successful probes and
+a usable baseline. The frontend log ratio is contextual and may include concurrent
+traffic. No scenario is rewritten. See docs/CPU_SWEEP.md for recovery limits.
 """
+
 from __future__ import annotations
 
 import argparse
-import re
+import math
 import statistics
 import sys
 import time
@@ -23,72 +18,137 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
-from triage.kube import KubectlRunner  # noqa: E402
-from triage.runner import cfg, load_dotenv, path_cfg  # noqa: E402
+from triage.cpu_sample import sample, verify_window
+from triage.cpu_sweep import NS, Calibration, SweepError, cpu, main_container
+from triage.holmes_io import parse_object
+from triage.kube import KubectlRunner
+from triage.runner import cfg, load_dotenv, path_cfg
 
-NS = "boutique"
-import yaml  # noqa: E402
-
-BASE = {d["metadata"]["name"]: (r["limits"]["cpu"], r["requests"]["cpu"])
-        for d in yaml.safe_load_all((REPO / "boutique" / "kubernetes-manifests-v0.10.3.yaml").read_text(encoding="utf-8")) if d and d["kind"] == "Deployment"
-        for r in [d["spec"]["template"]["spec"]["containers"][0]["resources"]]}
 HOME = f"/api/v1/namespaces/{NS}/services/frontend:80/proxy/"
-PAGE = {"recommendationservice": HOME + "product/OLJCESPC7Z"}   # services the home page does not call
+PAGE = {"recommendationservice": HOME + "product/OLJCESPC7Z"}
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
+def probe(runner, n=8, page=HOME):
+    times = []
+    for _ in range(n):
+        start = time.monotonic()
+        res = runner.run(["get", "--raw", page], 40)
+        times.append(round(time.monotonic() - start, 2) if res.ok and not res.timed_out else -1.0)
+        time.sleep(2)
+    return times
+
+
+def slow_share(runner, start):
+    seconds = max(1, math.ceil(time.monotonic() - start))
+    # With a selector, kubectl defaults to ten lines per pod without --tail=-1.
+    res = runner.run(
+        ["-n", NS, "logs", "-l", "app=frontend", "-c", "server", "--tail=-1", f"--since={seconds}s"], 40
+    )
+    if not res.ok or res.timed_out:
+        return "unknown"
+    values = []
+    for line in res.stdout.splitlines():
+        try:
+            event = parse_object(line)
+        except (ValueError, RecursionError, OverflowError):
+            if "http.resp.took_ms" in line or "request complete" in line:
+                return "unknown"
+            continue
+        if event.get("message") != "request complete":
+            continue
+        duration = event.get("http.resp.took_ms")
+        if type(duration) not in (int, float) or not 0 <= duration < math.inf:
+            return "unknown"
+        values.append(duration)
+    return f"{sum(ms >= 110 for ms in values)}/{len(values)}" if values else "unknown"
+
+
+def _baseline(runner, page, n, title):
+    start = time.monotonic()
+    times = probe(runner, n, page)
+    print(title, times, "frontend slow/all", slow_share(runner, start), flush=True)
+    if any(t < 0 for t in times):
+        raise SweepError("failed baseline or recovery probe")
+
+
+def sweep(runner, services, limits, settle):
+    if (
+        not services
+        or len(set(services)) != len(services)
+        or not limits
+        or not math.isfinite(settle)
+        or settle < 0
+    ):
+        raise SweepError("expected distinct services, limits and a finite nonnegative settle time")
+    for name in services:
+        main_container(name)
+    levels = [cpu(limit) for limit in limits]
+    _baseline(runner, HOME, 5, "baseline home page:")
+    if "recommendationservice" in services:
+        _baseline(runner, PAGE["recommendationservice"], 5, "baseline product page:")
+    missing = []
+    for name in services:
+        valid = 0
+        with Calibration(runner, name) as job:
+            print(name, job.name, "original limit/request", "/".join(job.original.values), flush=True)
+            for limit in levels:
+                job.apply(limit)
+                start = time.monotonic()
+                time.sleep(settle)
+                before = sample(job)
+                if not before.eligible():
+                    print(name, limit, "excluded before probes", before.describe(), flush=True)
+                    continue
+                times = probe(runner, page=PAGE.get(name, HOME))
+                after = sample(job)
+                stable = verify_window(before, after)
+                failed = sum(t < 0 for t in times)
+                share = slow_share(runner, start)
+                usable = stable and not failed
+                valid += int(usable)
+                print(
+                    name,
+                    limit,
+                    "measured" if usable else "excluded",
+                    after.describe(),
+                    "failed",
+                    f"{failed}/{len(times)}",
+                    "median_s",
+                    statistics.median(times) if usable else "unknown",
+                    "frontend slow/all",
+                    share,
+                    "timings_s",
+                    times,
+                    flush=True,
+                )
+        print(name, "original CPU settings confirmed", flush=True)
+        if not valid:
+            missing.append(name)
+            print(name, "no eligible samples", file=sys.stderr, flush=True)
+    _baseline(runner, HOME, 3, "after reset:")
+    return missing
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--limits", default="40m,20m,10m,5m,3m")
-    ap.add_argument("--services", default="productcatalogservice,currencyservice,cartservice,recommendationservice,redis-cart")
+    ap.add_argument(
+        "--services",
+        default="productcatalogservice,currencyservice,cartservice,recommendationservice,redis-cart",
+    )
     ap.add_argument("--settle", type=float, default=30)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     load_dotenv()
-    k = KubectlRunner(kubeconfig=path_cfg("ADMIN_KUBECONFIG"), context=cfg("ADMIN_CONTEXT"))
-
-    def set_cpu(dep: str, limit: str, request: str) -> bool:
-        k.run(["-n", NS, "set", "resources", f"deployment/{dep}", f"--limits=cpu={limit}", f"--requests=cpu={request}"], 30)
-        return k.run(["-n", NS, "rollout", "status", f"deployment/{dep}", "--timeout=150s"], 160).ok
-
-    def probe(n: int = 8, page: str = HOME) -> list[float]:
-        out = []
-        for _ in range(n):
-            t = time.monotonic()
-            ok = k.run(["get", "--raw", page], 40).ok
-            out.append(round(time.monotonic() - t, 2) if ok else -1.0)
-            time.sleep(2)
-        return out
-
-    def pod_state(dep: str) -> str:
-        res = k.run(["-n", NS, "get", "pods", "-l", f"app={dep}", "-o",
-                     "jsonpath={range .items[*]}{.status.containerStatuses[0].ready}/{.status.containerStatuses[0].restartCount} {end}"], 20)
-        return res.stdout.strip() or res.stderr.strip()[:60]
-
-    def slow_share(since: int, min_ms: float = 110) -> str:
-        """Requests in the frontend's own log over the last `since` seconds that took >= min_ms, as "slow/total".
-        This is what the scenarios' confirm check counts; it also sees pages the probe does not load (cart, checkout)."""
-        res = k.run(["-n", NS, "logs", "deployment/frontend", f"--since={since}s"], 40)
-        took = [float(m) for m in re.findall(r'"http\.resp\.took_ms":\s*([0-9.]+)', res.stdout)]
-        return f"{sum(t >= min_ms for t in took)}/{len(took)}"
-
-    print("baseline home page:", probe(5), flush=True)
-    print("baseline slow requests in the frontend log (>=110 ms, last 60 s):", slow_share(60), flush=True)
-    print("baseline product page:", probe(5, PAGE["recommendationservice"]), flush=True)
-    print(f"{'service':24} {'limit':>6} {'rollout':>8} {'ready/restarts':>15}  median  {'slow/all':>9}  timings (s; -1 = error)", flush=True)
+    context = cfg("ADMIN_CONTEXT")
+    if not context.strip():
+        ap.error("missing ADMIN_CONTEXT")
+    runner = KubectlRunner(kubeconfig=path_cfg("ADMIN_KUBECONFIG"), context=context)
     try:
-        for dep in args.services.split(","):
-            for lim in args.limits.split(","):
-                rolled = set_cpu(dep, lim, lim)
-                time.sleep(args.settle)
-                times = probe(page=PAGE.get(dep, HOME))
-                good = [t for t in times if t >= 0]
-                print(f"{dep:24} {lim:>6} {'ok' if rolled else 'TIMEOUT':>8} {pod_state(dep):>15}  "
-                      f"{statistics.median(good) if good else -1:>6}  {slow_share(int(args.settle) + 30):>9}  {times}", flush=True)
-            print(f"{dep}: back to baseline ->", "ok" if set_cpu(dep, *BASE[dep]) else "ROLLOUT NOT FINISHED", flush=True)
-    finally:
-        for dep in args.services.split(","):
-            set_cpu(dep, *BASE[dep])
-    print("after reset:", probe(3))
-    return 0
+        missing = sweep(runner, args.services.split(","), args.limits.split(","), args.settle)
+    except SweepError as exc:
+        print(f"Calibration stopped. {exc}", file=sys.stderr)
+        return 1
+    return 3 if missing else 0
 
 
 if __name__ == "__main__":

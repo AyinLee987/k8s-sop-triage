@@ -15,3 +15,14 @@
 [更新部署注解也能推动代次前进](https://github.com/kubernetes/kubernetes/blob/v1.33.0/pkg/registry/apps/deployment/strategy.go#L110-L115)。等待后重新检查 UID 和完整 spec，允许这些元数据变化。只有仍与本次已确认变更相符时才恢复现场原值。无法确认写入、对象被替换、配置发生外部变化或恢复失败时，停止后续操作并报告原来两项 CPU。**看到 restore unconfirmed 时，请核实实际配置和滚动状态再重试。** 进程被强制结束、连接故障、并发修改均可能需要人工恢复。
 
 在仓库根目录用 `python -B -I -S -X utf8 tests/cpu_sweep_wire.py --kubectl "$KUBECTL"` 复核。指定本机二进制绝对路径，使用临时配置、模拟 API 和假 rollout 等待。在副容器排在前面且含初始化容器的合成 Deployment 上，300m/50m → 25m/25m → 300m/50m，两次写入只作用于 server。资源版本 101 → 103 → 105，再次发送过期补丁被拒绝。该验证检查真实客户端发送的内容，API 的更新语义由测试替身模拟。
+
+## 何时能把一行用于定标
+
+`scripts/sweep_cpu_limit.py` 需要独立实验环境的管理员上下文，会真实修改资源。先核对 `ADMIN_CONTEXT` 和 kubeconfig。不要对生产集群运行。原命令的 `--services`、`--limits` 和 `--settle` 参数仍可用。
+
+* 设值和 rollout 必须成功。核对 Deployment、活跃 ReplicaSet 与 Pod 的控制器 UID、活跃副本数、业务容器实际 CPU。探测前后再核对 Pod UID 及业务容器的运行时 ID 或启动时刻。不能确认时不接受本次结果。
+* 只把 Pod 就绪、业务容器就绪且计数为零、8 次探测全部成功的行记为 `measured`。只有辅助容器的历史计数为正不会自动剔除。出现 `excluded` 不可把成功子集的中位数当基线。摘要仅能核对两个时点，不证明窗口内从未出现瞬态故障。
+* 入口日志只看 server 的完成事件。按实际经过时间向上取整并显式传 `--tail=-1`，避开 [kubectl 按选择器取日志默认每 Pod 十行](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/)。失败、空页或无法验证的完成耗时标为 `unknown`。日志窗口可能有并发流量、滚动和轮转，仅作辅助观察，无法逐次绑定探测。
+* 正常退出为 0。读写、身份、恢复或基线失败为 1。参数格式错误可返回 2。运行结束但至少一个服务没有有效样本为 3。中断会尝试恢复已确认的变更，不能把退出码当作部署已恢复的唯一证据。
+
+暴露问题的旧对照用模拟 CPU 25m、等待 1 秒、每次请求 3 秒且间隔 2 秒。8 次请求连同等待共 41 秒，原日志查询只回看 31 秒。新测试核实回看 41 秒。写入被拒或 rollout 超时都不进入 8 次正式测量，中断时没有向尚未测试的第二个服务发命令。
