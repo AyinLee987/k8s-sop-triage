@@ -1,0 +1,119 @@
+{
+  "actor": "gpt-6.2-sol",
+  "judge": "gpt-6.3-astra",
+  "effort": "ultra",
+  "runs": [
+    {
+      "id": 1363,
+      "prompt": "9723945f888e33163b86c67985e8c6b2e88d534f384bf0e4f18f6f6c36abb8ac",
+      "first": "network",
+      "certainty": "open",
+      "codes": "PD"
+    },
+    {
+      "id": 2640,
+      "prompt": "1ee67bc56ae99f38118a2c15f567fa190cfedf33866cc8b66bfecbbcbf7bf567",
+      "first": "network",
+      "certainty": "open",
+      "codes": ""
+    },
+    {
+      "id": 3068,
+      "prompt": "e88759ee7723d295f01e6330e89c22a7af82cd12b43c354dc1c6173be372f5ae",
+      "first": "network",
+      "certainty": "open",
+      "codes": "PD"
+    },
+    {
+      "id": 3351,
+      "prompt": "e88759ee7723d295f01e6330e89c22a7af82cd12b43c354dc1c6173be372f5ae",
+      "first": "network",
+      "certainty": "open",
+      "codes": "PD"
+    },
+    {
+      "id": 4239,
+      "prompt": "60a8f4ef166d73834aa7118b92330f90cec9ce451d18e4624d3e237574e47883",
+      "first": "network",
+      "certainty": "open",
+      "codes": "P"
+    },
+    {
+      "id": 4346,
+      "prompt": "0121ad6f1834f7bb7748aef8068548d862a52f4e62576835226737c7ba5a0266",
+      "first": "network",
+      "certainty": "open",
+      "codes": "F"
+    },
+    {
+      "id": 5219,
+      "prompt": "f329d64d2502ff148b3807920aea0b33bac55eaf92038e68167e5e2193603e49",
+      "first": "unknown",
+      "certainty": "open",
+      "codes": "PDLF"
+    },
+    {
+      "id": 6663,
+      "prompt": "a5ecc2372a81d33541e2ed9f4e824805f7eb0df4857ca94b887bbdb604ad93ca",
+      "first": "network",
+      "certainty": "open",
+      "codes": "PD"
+    },
+    {
+      "id": 7446,
+      "prompt": "f329d64d2502ff148b3807920aea0b33bac55eaf92038e68167e5e2193603e49",
+      "first": "network",
+      "certainty": "open",
+      "codes": "PDLF"
+    },
+    {
+      "id": 8065,
+      "prompt": "9723945f888e33163b86c67985e8c6b2e88d534f384bf0e4f18f6f6c36abb8ac",
+      "first": "network",
+      "certainty": "open",
+      "codes": "PD"
+    },
+    {
+      "id": 8849,
+      "prompt": "0121ad6f1834f7bb7748aef8068548d862a52f4e62576835226737c7ba5a0266",
+      "first": "network",
+      "certainty": "open",
+      "codes": "F"
+    },
+    {
+      "id": 8962,
+      "prompt": "60a8f4ef166d73834aa7118b92330f90cec9ce451d18e4624d3e237574e47883",
+      "first": "network",
+      "certainty": "likely",
+      "codes": "P"
+    },
+    {
+      "id": 9088,
+      "prompt": "4fcb9947569c9fffff73886c37eccb74347fcf6c4426040231f0e7e6eaaddef2",
+      "first": "network",
+      "certainty": "open",
+      "codes": "F"
+    },
+    {
+      "id": 9619,
+      "prompt": "1ee67bc56ae99f38118a2c15f567fa190cfedf33866cc8b66bfecbbcbf7bf567",
+      "first": "network",
+      "certainty": "open",
+      "codes": "P"
+    },
+    {
+      "id": 9749,
+      "prompt": "a5ecc2372a81d33541e2ed9f4e824805f7eb0df4857ca94b887bbdb604ad93ca",
+      "first": "unknown",
+      "certainty": "open",
+      "codes": "PD"
+    },
+    {
+      "id": 9959,
+      "prompt": "4fcb9947569c9fffff73886c37eccb74347fcf6c4426040231f0e7e6eaaddef2",
+      "first": "network",
+      "certainty": "open",
+      "codes": ""
+    }
+  ]
+}
