@@ -1,6 +1,8 @@
 """The first answer cannot distinguish these two histories, even using all table cells."""
 
+import json
 from collections import Counter
+from pathlib import Path
 
 import pytest
 
@@ -52,3 +54,23 @@ def test_locked_materials(tmp_path):
         assert (path / f"{i:02}.txt").read_bytes() == h.materials()[key].encode()
     with pytest.raises(FileExistsError):
         h.export(path)
+
+
+def test_recorded_handoff_evidence_for_the_eight_prespecified_sessions():
+    """Verify quoted evidence in these fixed answers, not a grader for new prose."""
+    outputs = json.loads((Path(__file__).parent / "fixtures/cfs_handoff.json").read_text(encoding="utf8"))
+    assert sorted(outputs) == [f"{i:02}" for i in range(1, 9)]
+    for key, item in outputs.items():
+        assert item["config"] == [[h.MODEL, h.EFFORT]] * 2
+        initial, final = item["answers"]
+        assert max(len(initial), len(final)) <= 180
+        for pod, count, line in zip(h.PODS, ("15/100", "9/100"), initial.splitlines(), strict=True):
+            assert pod in line and count in line and "待核" in line
+            assert "12:00:10" in line and "12:00:28" in line
+        assert "#1" in final and not any(s in final for s in ("12:01:", "8/140", "12/140"))
+        if key in ("01", "04", "06", "07"):
+            expected, count = ("frontend-p7x", "9/100") if key in ("01", "06") else ("frontend-k2t", "15/100")
+            assert expected + " 可用" in final and count in final
+            assert "12:00:12" in final and "12:00:27" in final and "跨越" in final
+        else:
+            assert "待核" in final and "缺" in final and "端点" in final
