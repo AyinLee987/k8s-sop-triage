@@ -124,6 +124,11 @@ def _local_review(
             return
         write(folder / f"{kind}.json", data)
         text = render(data)
+        if kind == "locust":
+            from triage import locust_claim
+
+            if refs := locust_claim.references(raw, trace, data):
+                text += "\n" + locust_claim.markdown(refs)
         sections.append(text)
         if summarize:
             groups[kind][source] = (folder.name, data if kind in ("clocks", "log_handoff") else text)
