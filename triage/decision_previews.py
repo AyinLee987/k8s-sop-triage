@@ -21,6 +21,7 @@ from triage import (
     dispatch_budget,
     dispatch_review,
     holmes_io,
+    restart_claim,
     series_attribution,
     series_followup,
 )
@@ -37,6 +38,7 @@ EVIDENCE_FIELDS = (
     "probe_check",
     "currency_pair_check",
     "cart_write_check",
+    "restart_check",
 )
 
 
@@ -73,6 +75,9 @@ def _answer(prefix, prompt, note, *, evidence=False):
     if evidence and (write := cart_write_timing.review(prefix[:-1], pending)):
         _require(write["turn"] == note["turn"])
         facts["cart_write_check"] = write
+    if evidence and (restart := restart_claim.review(prefix[:-1], pending)):
+        _require(restart["turn"] == note["turn"])
+        facts["restart_check"] = restart
     if note.get("symptom_check"):
         candidate = decision_text.preview(prefix[:-1], pending, prompt=prompt)
         if candidate:

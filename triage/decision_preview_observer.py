@@ -30,6 +30,7 @@ class PreviewObserver(decision_observer.DecisionObserver):
         self.probe_check = None
         self.currency_pair_check = None
         self.cart_write_check = None
+        self.restart_check = None
         self.alert = None
         self.wording_hint_only = False
 
@@ -68,6 +69,7 @@ class PreviewObserver(decision_observer.DecisionObserver):
                 self.probe_check = facts.get("probe_check")
                 self.currency_pair_check = facts.get("currency_pair_check")
                 self.cart_write_check = facts.get("cart_write_check")
+                self.restart_check = facts.get("restart_check")
                 symptom = note.get("symptom_check")
                 self.wording_hint_only = bool(symptom and self.alert is None)
                 if symptom and (self._evidence or self.wording_hint_only):

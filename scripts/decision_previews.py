@@ -18,6 +18,7 @@ from triage import (
     currency_pair,
     currency_probe,
     decision_previews,
+    restart_claim,
 )
 
 _TOOLS = {
@@ -401,6 +402,13 @@ def render(report):
             header = f"- {check['run'] or '本次输入'}　第 {check['turn']} 轮。"
             lines.append(header + currency_pair.describe(check))
         lines.append("")
+    if report.get("restart_checks"):
+        if lines[-1]:
+            lines.append("")
+        lines.extend(["## 重启计数覆盖了哪些容器", ""])
+        for check in report["restart_checks"]:
+            lines.append(f"- {check['run'] or '本次输入'}　" + restart_claim.describe(check))
+        lines.append("")
     if report.get("cart_write_checks"):
         if lines[-1]:
             lines.append("")
@@ -440,7 +448,7 @@ def main(argv=None):
     cli.add_argument(
         "--evidence",
         action="store_true",
-        help="include scope evidence, related wording, sample, window, attribution, recommendation, checkout, probe, HTTP pair and cart write checks",
+        help="include scope evidence, related wording, sample, window, attribution, recommendation, checkout, probe, HTTP pair, restart and cart write checks",
     )
     cli.add_argument("--json", action="store_true")
     cli.set_defaults(answer_context=True)
