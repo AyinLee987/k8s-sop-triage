@@ -12,6 +12,7 @@ from types import SimpleNamespace as Box
 from unittest.mock import patch
 
 from scripts import holmes_log_status as cli
+from scripts import holmes_pilot as pilot
 from triage import drift_prompt, log_status_run
 from triage.redecision import require
 
@@ -24,6 +25,7 @@ def run():
     from holmes.core.tool_calling_llm import ToolCallingLLM
     from holmes.core.tools import ToolsetStatusEnum
     from holmes.core.tools_utils.tool_executor import ToolExecutor
+    from holmes.plugins import prompts
     from litellm.types.utils import ModelResponse
 
     from scripts.holmes_log_ms import load_logs
@@ -83,6 +85,15 @@ def run():
                 ],
             )
 
+    options_env, extra_args = pilot.holmes_overrides("v4")
+    prompt = pilot.build_prompt(
+        {"symptom": "部分购物车请求失败。"},
+        "boutique",
+        "prod",
+        {"observation_error": "unavailable"},
+        "v4",
+    )
+
     def exercise(active, sequence):
         model = Model()
         reads = []
@@ -122,7 +133,8 @@ def run():
         options = [
             "holmes",
             "ask",
-            "local case",
+            prompt,
+            *extra_args,
             "--model",
             model.model,
             "--no-interactive",
@@ -131,16 +143,15 @@ def run():
             "synthetic.json",
         ]
         with (
+            patch.dict(os.environ, options_env),
             patch.object(sys, "argv", options),
             patch.object(sys, "stdin", io.StringIO()),
             patch.object(entry.Config, "load_from_file", return_value=cfg),
             patch.object(entry, "enable_disk_token_store"),
             patch.object(entry, "init_logging", return_value=Box(print=lambda *a, **k: None)),
-            patch.object(
-                entry, "build_initial_ask_messages", return_value=[{"role": "user", "content": "local case"}]
-            ),
             patch.object(entry, "handle_result"),
             patch.object(entry, "write_json_file", side_effect=lambda _, data: saved.append(data)),
+            patch.object(prompts, "datetime", Clock),
             patch.object(logs, "datetime", Clock),
             patch.object(logs.KubernetesLogsToolset, "health_check", return_value=(True, "")),
             patch.object(
@@ -157,6 +168,10 @@ def run():
         require(len(saved) == 1 and len(model.inputs) == 3 and len(saved[0]["tool_calls"]) == 2)
         require("private diagnostic string" not in json.dumps([saved, model.inputs]))
         require(saved[0]["result"] == "done" and marker not in json.dumps(saved, ensure_ascii=False))
+        system, user = model.inputs[0]
+        require(system["role"] == "system" and extra_args[1].strip() in system["content"])
+        require(user["role"] == "user" and prompt in user["content"] and pilot.FORMAT_V4 in prompt)
+        require("2025-01-01 00:02:00+00:00" in user["content"])
         return model.inputs, saved[0]
 
     details = {

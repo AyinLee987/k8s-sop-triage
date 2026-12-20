@@ -410,3 +410,11 @@ LITELLM_LOCAL_MODEL_COST_MAP=True 时用 `python -B -m scripts.holmes_status_smo
 只检查依赖时用 `python -I -B scripts/holmes_log_status.py --preflight`。成功返回 0，没有调查请求。需要同一解释器在隔离模式下能找到固定 Python 包、依赖和对应文件原始字节。仅设置 PYTHONPATH 不够。pilot 在注入前执行相同检查，不传入模型 API 密钥和诊断配置环境变量。检查不保证实际的身份权限、工具发现或模型收到提示。
 
 父进程写入 `log_source_status_mode`，取值为 `reader-status-fractional-v1`。子进程只报告上节的计数。缺计数、来源模式冲突或计数超过调用上限则记录失败并保留用量。普通批次、旧答卷收编及评分包不接收任一字段，即使为空。这里没有启用盲测的单容器代查能力。
+
+## 用项目 V4 和固定模板复跑
+
+第 1155 阶段固定了一条简化用户消息。当前[命令行对照](../scripts/holmes_status_smoke.py)改用 pilot 的 V4 用户提示、项目的 system-v3.md 和完整的上游模板。合成症状为部分购物车请求失败，初始监控标记为不可用。验证模型实际收到的第一组消息中既有系统规则也有第四版格式要求。工具发现、模型回答、日志进程仍用测试配置。
+
+第一次逐字核对失败。[用户模板](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/prompts/base_user_prompt.jinja2#L45)会渲染 UTC 时间，[渲染器](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/prompts/__init__.py#L46-L54)动态取当前时间。第一次出现差异的一对相差 49 毫秒。现在仅在试验程序里让日志和模板都使用 2025-01-01 00:02:00 UTC。保留全量比较，不删时间字段，实际 pilot 取时不变。
+
+三组开关各两轮的初始消息和保存历史完全一致。工具结果除实测耗时外一致。启用仍有 5 条附注，新增字节数与简化输入相同。这里验证了提示是否传到模型调用处，没有测真实回答、token 费用或诊断准确率。
