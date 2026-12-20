@@ -1,5 +1,6 @@
 """Only the original live invocation may supply time evidence for a completed batch."""
 
+import json
 from copy import deepcopy
 from unittest.mock import patch
 
@@ -10,13 +11,25 @@ from triage import drift_prompt, log_delivery
 from triage import log_window_batch as batch
 
 
-def _fixture(*, accept=True, wrong=False):
+def _fixture(*, accept=True, wrong=False, empty=False):
     items = []
     for i in range(2):
         req, call, msg = pair()
         prior = req.id
         req.id = call.tool_call_id = msg["tool_call_id"] = f"call-{i}"
         msg["content"] = msg["content"].replace(prior, req.id)
+        if empty:
+            call.result.status = "no_data"
+            call.result.params.update(
+                start_time="2026-02-01T12:07:16.849Z", end_time="2026-02-01T12:07:17.301Z"
+            )
+            msg["content"] = (
+                msg["content"]
+                .replace(req.function.arguments, json.dumps(call.result.params))
+                .replace("private row", "empty page")
+            )
+            req.function.arguments = json.dumps(call.result.params)
+            call.result.data = "empty page"
         items.append((req, call, msg))
     history = [
         {"role": "user", "content": "ticket"},
@@ -27,11 +40,13 @@ def _fixture(*, accept=True, wrong=False):
             ],
         },
     ]
-    watch = batch.WindowBatch(history)
+    watch = batch.WindowBatch(history, fractional_only=empty)
     executor = batch.WindowBatch(history) if wrong else watch
     tickets = []
     for i, (req, call, msg) in enumerate(reversed(items)):
         note = {"check": "window", "start_shift_ms": -i * 849, "end_shift_ms": -i * 301, "previous": "read"}
+        if empty:
+            note.update(start_shift_ms=-849, end_shift_ms=-301, requested_hits=i)
         with patch.object(log_delivery.log_observer, "profile", return_value=(call.result, note)) as profile:
             fetch = log_delivery.observe(lambda *_, r=call.result: r, window_bounds=True)
 
@@ -46,6 +61,62 @@ def _fixture(*, accept=True, wrong=False):
         tickets.append((actual, ticket, msg))
         history.append(msg)
     return watch, history, tickets, items
+
+
+def test_identical_empty_results_received_in_reverse_bind_different_counts():
+    watch, history, *_ = _fixture(empty=True)
+    assert history[-1]["content"].replace("call-0", "call-1") == history[-2]["content"]
+    annotated = watch.input(history, compacted=False)
+    for i, count in enumerate((0, 1)):
+        text = annotated[2 + i]["content"]
+        assert f"#{2 - i}。" in text and f"显示上限前有 {count} 行" in text
+
+
+@pytest.mark.parametrize(
+    "start,end,expected",
+    [
+        ("16.000", "17", False),
+        ("16", "17.002", True),
+        ("16.001", "17.000", True),
+        ("16.001", "17.001", True),
+        ("16.000001", "17", False),
+        ("17", "16.001", False),
+        ("17", None, False),
+    ],
+)
+def test_fractional_only_checks_either_requested_endpoint_before_observing(start, end, expected):
+    req, call, _ = pair()
+    prefix = "2026-02-01T12:07:"
+    params = call.result.params
+    params.update(start_time=prefix + start + "Z", end_time=prefix + end + "Z" if end else None)
+    req.function.arguments = json.dumps(params)
+    history = [
+        {
+            "role": "assistant",
+            "tool_calls": [{"id": req.id, "type": "function", "function": vars(req.function)}],
+        }
+    ]
+    watch = batch.WindowBatch(history, fractional_only=True)
+    calls = []
+    fetch = log_delivery.observe(lambda *_: call.result, window_bounds=True)
+
+    def invoke(*, tool_to_call):
+        calls.append(tool_to_call)
+        assert fetch(None, tool_to_call) is call.result
+        return call
+
+    outer = []
+    token = log_delivery._ACTIVE.set(outer)
+    try:
+        with patch.object(
+            log_delivery.log_observer, "profile", return_value=(call.result, {"check": "window"})
+        ) as probe:
+            result, ticket = watch.invoke(invoke, tool_to_call=req)
+        assert result is call and calls == [req] and (ticket is not None) == expected
+        assert probe.call_count == int(expected)
+        assert log_delivery._ACTIVE.get() is outer and not outer
+    finally:
+        log_delivery._ACTIVE.reset(token)
 
 
 def test_reverse_arrival_retains_issued_numbers_without_carryover():

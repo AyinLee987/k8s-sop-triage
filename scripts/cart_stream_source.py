@@ -46,8 +46,10 @@ def checked(source, *, enabled, shadow=False):
     return _edit(original, shadow=shadow) if enabled else original
 
 
-def with_windows(text, existing="messages"):
+def with_windows(text, existing="messages", *, fractional_only=False):
     """Local compiled loop only. The host still owns all scheduling and approvals."""
+    if type(fractional_only) is not bool:
+        raise ValueError("invalid window scope")
     marker = "messages=parse_messages_tags(" + existing + "),"
     send = (
         "messages=parse_messages_tags(_window_batch.input(messages, "
@@ -68,7 +70,7 @@ def with_windows(text, existing="messages"):
         (
             "                futures = []\n",
             (
-                "                _window_batch = WindowBatch(messages) if _use_windows else None\n"
+                f"                _window_batch = WindowBatch(messages, fractional_only={fractional_only}) if _use_windows else None\n"
                 "                futures = []\n"
             ),
         ),

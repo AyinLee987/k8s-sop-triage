@@ -174,9 +174,14 @@ class Receipt:
 
 def dispatch(invoke, request, *args, **kwargs):
     """Invoke the bound dispatcher once. Never rewrite the result or call a serializer here."""
+    return dispatch_if(None, invoke, request, *args, **kwargs)
+
+
+def dispatch_if(predicate, invoke, request, /, *args, **kwargs):
+    """An unobserved call still isolates any outer observation in this context."""
     try:
         before, params = _read(request)
-        entries = []
+        entries = [] if predicate is None or predicate(params.copy()) is True else None
     except Exception:  # noqa: BLE001 - unsupported requests keep the original behavior
         entries = None
     token = _ACTIVE.set(entries)

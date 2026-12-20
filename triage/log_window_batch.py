@@ -14,6 +14,7 @@ from triage import (
     holmes_io,
     log_delivery,
     log_window_capture,
+    log_window_delta,
 )
 
 _require = dispatch_review._require
@@ -28,12 +29,19 @@ def _prefix(rows):
     return log_delivery._hash([_bare(row) for row in rows])
 
 
+def _fractional(params):
+    times = log_window_delta.requested(params)
+    return times is not None and any(t % 1000 for t in times)
+
+
 class WindowBatch:
-    def __init__(self, history):
+    def __init__(self, history, *, fractional_only=False):
         self._scope = object()
         self._notes = {}
         self._start = None
         try:
+            _require(type(fractional_only) is bool)
+            self._predicate = _fractional if fractional_only else None
             if not any(
                 c["function"]["name"] == "fetch_pod_logs" for c in history[-1].get("tool_calls") or []
             ):
@@ -50,7 +58,7 @@ class WindowBatch:
         def run(request):
             return fn(tool_to_call=request, **kwargs)
 
-        call, receipt = log_delivery.dispatch(run, tool_to_call)
+        call, receipt = log_delivery.dispatch_if(self._predicate, run, tool_to_call)
         return call, (self._scope, receipt) if receipt else None
 
     def accept(self, call, ticket, message):

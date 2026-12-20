@@ -75,14 +75,26 @@ class _Exchange(loop._Exchange):
         return api.invoke(tool_to_call, previous_tool_calls, **kw)
 
 
-def _drive(source, programs, enabled, case, reverse, precise, combined, compacted):
+def _snapshot(case, sparse):
+    lab = trial.study.lab
+    rows = lab.snapshot("short", case.inside, early=case.early)
+    if sparse:
+        require(not case.early)
+        # Move only b27. Preserve sort order and timestamps in both metadata and body.
+        for old, new in ((-122, -1030), (-54, -1020)):
+            require(rows.count(lab._stamp(old)) == 2)
+            rows = rows.replace(lab._stamp(old), lab._stamp(new))
+    return rows
+
+
+def _drive(source, programs, enabled, case, reverse, precise, combined, compacted, *, sparse=False):
     lab = trial.study.lab
     api, worker, _ = trial.delivery._environment(
         source,
         enabled,
         window_bounds=True,
         precise=precise,
-        synthetic_input=lambda c: lab.snapshot("short", c.inside, early=c.early),
+        synthetic_input=lambda c: _snapshot(c, sparse),
         clock=lab.forms._Clock,
     )
     actor = _Exchange(enabled, case, reverse, combined, compacted, worker)
@@ -94,7 +106,7 @@ def _drive(source, programs, enabled, case, reverse, precise, combined, compacte
     return actor
 
 
-def _check(before, after, precise, combined, compacted):
+def _check(before, after, precise, combined, compacted, *, sparse=False, fractional=False):
     require(before.reads == after.reads)
     # Each isolated dispatcher defines its own status enum. Compare exact client wire bytes.
     require(json.dumps(before.results, allow_nan=False) == json.dumps(after.results, allow_nan=False))
@@ -104,7 +116,9 @@ def _check(before, after, precise, combined, compacted):
         (before.outputs, after.outputs),
     ):
         require(holmes_io._same_json(original, received))
-    total = 0
+    stats = Counter()
+    target = "right" if after.case.wide else "left"
+    missing = sparse and not (precise and after.case.inside)
     for i, (plain, new) in enumerate(zip(before.inputs, after.inputs, strict=True)):
         require(len(plain) == len(new))
         for j, (p, n) in enumerate(zip(plain, new, strict=True)):
@@ -112,6 +126,9 @@ def _check(before, after, precise, combined, compacted):
                 require(holmes_io._same_json(p, n))
                 continue
             key = p["tool_call_id"]
+            if fractional and key != target:
+                require(holmes_io._same_json(p, n))
+                continue
             number = ["entry", "left", "right"].index(key) + 1
             require(
                 p["content"] in n["content"]
@@ -119,7 +136,18 @@ def _check(before, after, precise, combined, compacted):
             )
             suffix = n["content"][len(p["content"]) :]
             require(f"第 {i} 轮 #{number}。" in suffix and suffix.count(drift_prompt._WINDOW_GUIDE) == 1)
-            shifted = key == ("right" if after.case.wide else "left") and not precise
+            shifted = key == target and not precise
+            empty = missing and key == target
+            require(("时间筛选后为空" in suffix) == empty)
+            if empty:
+                require(f"显示上限前有 {int(after.case.inside)} 行" in suffix)
+            stats.update(
+                delivered=1,
+                added_bytes=len(suffix.encode()),
+                time_empty=empty,
+                recoverable=empty and after.case.inside,
+                fractional_aligned=key == target and precise,
+            )
             require(
                 ("终点比请求早 301 毫秒" in suffix) == shifted
                 and ("起止时间均与请求一致" in suffix) != shifted
@@ -128,17 +156,16 @@ def _check(before, after, precise, combined, compacted):
                 {k: v for k, v in p.items() if k not in ("content", "token_count")}
                 == {k: v for k, v in n.items() if k != "content"}
             )
-            total += 1
         if i == 2 and combined and not compacted:
             require(sum(drift_prompt._COUNT_GUIDE in m.get("content", "") for m in new) == 1)
-    require(total == (1 if compacted else 3))
-    return total
+    require(stats["delivered"] == (int(not compacted) if fractional else (1 if compacted else 3)))
+    return stats
 
 
-def run(source):
+def run(source, *, compare_scope=False):
     require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
     require(all(version(k) == v for k, v in loop._VERSIONS.items()))
-    stats = Counter()
+    common, full, selected = Counter(), Counter(), Counter()
     for combined in (False, True):
         programs = [
             loop._compile(
@@ -148,32 +175,52 @@ def run(source):
                 verified_prompt=combined,
                 log_display_guide=combined,
                 window_bounds=flag,
+                window_fractional_only=fractional,
             )
-            for flag in (False, True)
+            for flag, fractional in [(False, False), (True, False), (True, True)][: 3 if compare_scope else 2]
         ]
         cases = [
             (trial.Case(inside, False, wide), rev, precise, False)
             for inside, wide, rev, precise in product((False, True), repeat=4)
         ]
         cases.append((trial.Case(False, True, True), True, False, True))
-        for case, rev, precise, compacted in cases:
-            before, after = (
-                _drive(source, programs, flag, case, rev, precise, combined, compacted)
-                for flag in (False, True)
-            )
-            total = _check(before, after, precise, combined, compacted)
-            stats.update(
-                pairs=1,
-                reversed_pairs=rev,
-                compacted_pairs=compacted,
-                delivered=total,
-                original_guides=combined and not compacted,
-                calls_each_arm=len(before.results),
-            )
-    return {**stats, "live_model_calls": 0, "live_tool_calls": 0}
+        for sparse in (False, True) if compare_scope else (False,):
+            for case, rev, precise, compacted in cases:
+                if sparse and compacted:
+                    case = case._replace(early=False)
+                args = case, rev, precise, combined, compacted
+                before = _drive(source, programs, False, *args, sparse=sparse)
+                for index, stats in enumerate((full, selected) if compare_scope else (full,), 1):
+                    after = _drive(source, (programs[0], programs[index]), True, *args, sparse=sparse)
+                    stats.update(
+                        _check(
+                            before, after, precise, combined, compacted, sparse=sparse, fractional=index == 2
+                        )
+                    )
+                    if index == 1:
+                        reference = after
+                    else:
+                        target = "right" if case.wide else "left"
+                        for a, b in zip(reference.inputs[-1], after.inputs[-1], strict=True):
+                            if a.get("tool_call_id") == target:
+                                require(holmes_io._same_json(a, b))
+                common.update(
+                    pairs=1,
+                    reversed_pairs=rev,
+                    compacted_pairs=compacted,
+                    original_guides=combined and not compacted,
+                    calls_each_arm=len(before.results),
+                )
+    result = {**common, "live_model_calls": 0, "live_tool_calls": 0}
+    if compare_scope:
+        require(selected["added_bytes"] < full["added_bytes"])
+        return {**result, "all": full, "fractional": selected}
+    return {**result, "delivered": full["delivered"]}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
-    print(json.dumps(run(parser.parse_args().source), sort_keys=True))
+    parser.add_argument("--compare-scope", action="store_true")
+    args = parser.parse_args()
+    print(json.dumps(run(args.source, compare_scope=args.compare_scope), sort_keys=True))
