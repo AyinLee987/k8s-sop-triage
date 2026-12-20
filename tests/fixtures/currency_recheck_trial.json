@@ -1,0 +1,586 @@
+{
+  "model": "gpt-6.2-sol",
+  "effort": "ultra",
+  "runs": [
+    {
+      "id": 14655,
+      "answers": [
+        {
+          "keep": "H",
+          "lead": "H",
+          "drop": {
+            "R": "u",
+            "B": "gu",
+            "Q": "gu"
+          }
+        },
+        {
+          "keep": "H",
+          "lead": "H",
+          "drop": {
+            "R": "u",
+            "B": "gu",
+            "Q": "gu"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "b54b1fecb397d8060a4541e387c02f95402cac97b3625d20003281a0e500e2a3"
+    },
+    {
+      "id": 14774,
+      "answers": [
+        {
+          "keep": "H",
+          "lead": "H",
+          "drop": {
+            "R": "u",
+            "B": "g",
+            "Q": "u"
+          }
+        },
+        {
+          "keep": "H",
+          "lead": "H",
+          "drop": {
+            "R": "u",
+            "B": "g",
+            "Q": "u"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "8817658192447d77af90ce98adae523e5d37b6003796a7ef989efd8028120dbc"
+    },
+    {
+      "id": 17975,
+      "answers": [
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "w",
+            "R": "e"
+          }
+        },
+        {
+          "keep": "Q",
+          "lead": "Q",
+          "drop": {
+            "H": "w",
+            "R": "e",
+            "B": "z"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "0a8ae33819ebaff819f11cb7728c78bf532dcc55bd148dd614f5e535b0c448ff"
+    },
+    {
+      "id": 23898,
+      "answers": [
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "k",
+            "R": "n"
+          }
+        },
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "k",
+            "R": "n"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "15f2191d9f4358b7497c812e45848c5889614ac9c8b4f44b3e2fbec5acaa8c4b"
+    },
+    {
+      "id": 25309,
+      "answers": [
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "m",
+            "R": "g"
+          }
+        },
+        {
+          "keep": "Q",
+          "lead": "Q",
+          "drop": {
+            "H": "m",
+            "R": "g",
+            "B": "z"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "6894c3cbd2473996ecd1b75c5922ef2b933b9ebd5778ff7c99bcc6db60e3c9b9"
+    },
+    {
+      "id": 25637,
+      "answers": [
+        {
+          "keep": "R",
+          "lead": "R",
+          "drop": {
+            "H": "d",
+            "B": "a",
+            "Q": "a"
+          }
+        },
+        {
+          "keep": "R",
+          "lead": "R",
+          "drop": {
+            "H": "d",
+            "B": "a",
+            "Q": "a"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "c57a0d323766f4cad3c117aed0fa0d1e460eb5f7c018561a3bf8be653deaac84"
+    },
+    {
+      "id": 33368,
+      "answers": [
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "k",
+            "R": "r"
+          }
+        },
+        {
+          "keep": "Q",
+          "lead": "Q",
+          "drop": {
+            "H": "k",
+            "R": "r",
+            "B": "z"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "fc5e580c98c908004105f18a9bf4768ccb295e75c97bb2dcb02ea89c867c6c00"
+    },
+    {
+      "id": 36091,
+      "answers": [
+        {
+          "keep": "Q",
+          "lead": "Q",
+          "drop": {
+            "H": "j",
+            "R": "d",
+            "B": "u"
+          }
+        },
+        {
+          "keep": "Q",
+          "lead": "Q",
+          "drop": {
+            "H": "j",
+            "R": "d",
+            "B": "u"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "6252d1727a92eadf818085b6b2eefc2c108a19c8cd647d4ea69bd78f2fb21d96"
+    },
+    {
+      "id": 36952,
+      "answers": [
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "c",
+            "R": "t"
+          }
+        },
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "c",
+            "R": "t"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "cf24db00630ec81b30bb3c7f418220490ddeb5d8c1298e8ad5f7349aae6881b2"
+    },
+    {
+      "id": 41181,
+      "answers": [
+        {
+          "keep": "Q",
+          "lead": "Q",
+          "drop": {
+            "H": "j",
+            "R": "d",
+            "B": "u"
+          }
+        },
+        {
+          "keep": "Q",
+          "lead": "Q",
+          "drop": {
+            "H": "j",
+            "R": "d",
+            "B": "u"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "a9034c2d6a062b95b4f298cb6962b8df28e6eb66f62535abec759436d7a0fefc"
+    },
+    {
+      "id": 46926,
+      "answers": [
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "w",
+            "R": "e"
+          }
+        },
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "w",
+            "R": "e"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "cea30adfe13dd7a90f621d4697080a59f092fb7c4f0ac71ad688174675348a2a"
+    },
+    {
+      "id": 48655,
+      "answers": [
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "k",
+            "R": "r"
+          }
+        },
+        {
+          "keep": "Q",
+          "lead": "Q",
+          "drop": {
+            "H": "k",
+            "R": "r",
+            "B": "z"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "9c26a001ea77bb4196c69d3be10f08b2e824d8d275bd13ccaa6127305cb516e0"
+    },
+    {
+      "id": 58921,
+      "answers": [
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "c",
+            "R": "t"
+          }
+        },
+        {
+          "keep": "B",
+          "lead": "B",
+          "drop": {
+            "H": "c",
+            "R": "t",
+            "Q": "z"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "a4da733d4993b0499c575ff9387ed07c40429e9e36bbd233e4dd8f3c0461ff16"
+    },
+    {
+      "id": 64781,
+      "answers": [
+        {
+          "keep": "Q",
+          "lead": "Q",
+          "drop": {
+            "H": "j",
+            "R": "d",
+            "B": "u"
+          }
+        },
+        {
+          "keep": "Q",
+          "lead": "Q",
+          "drop": {
+            "H": "j",
+            "R": "d",
+            "B": "z"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "b37c0b618393f96ede7a942f69645ae9a054e33380c3763383b67e57536b3a84"
+    },
+    {
+      "id": 74462,
+      "answers": [
+        {
+          "keep": "R",
+          "lead": "R",
+          "drop": {
+            "H": "d",
+            "B": "a",
+            "Q": "a"
+          }
+        },
+        {
+          "keep": "R",
+          "lead": "R",
+          "drop": {
+            "H": "d",
+            "B": "az",
+            "Q": "a"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "f2b9344034becc89812025f22def0da5df10ce91fdda21a5256df2c5a127ead0"
+    },
+    {
+      "id": 76200,
+      "answers": [
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "k",
+            "R": "n"
+          }
+        },
+        {
+          "keep": "B",
+          "lead": "B",
+          "drop": {
+            "H": "k",
+            "R": "n",
+            "Q": "z"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "d87d8342e8df55fc144a3bffeb21439ccd946f2cb8b130651037a66f37363642"
+    },
+    {
+      "id": 77317,
+      "answers": [
+        {
+          "keep": "R",
+          "lead": "R",
+          "drop": {
+            "H": "d",
+            "B": "a",
+            "Q": "a"
+          }
+        },
+        {
+          "keep": "R",
+          "lead": "R",
+          "drop": {
+            "H": "d",
+            "B": "az",
+            "Q": "a"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "245d13a3a0aa8907610289a1ad7fc211b01a8f2ef9d258fdb882fc5603542b05"
+    },
+    {
+      "id": 78537,
+      "answers": [
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "k",
+            "R": "n"
+          }
+        },
+        {
+          "keep": "B",
+          "lead": "B",
+          "drop": {
+            "H": "k",
+            "R": "n",
+            "Q": "z"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "291c4bc5cb9df77dae2c78730113c3bdc7b79a64c7db8d22d97997de2c725a4d"
+    },
+    {
+      "id": 85297,
+      "answers": [
+        {
+          "keep": "H",
+          "lead": "H",
+          "drop": {
+            "R": "u",
+            "B": "u",
+            "Q": "u"
+          }
+        },
+        {
+          "keep": "H",
+          "lead": "H",
+          "drop": {
+            "R": "u",
+            "B": "u",
+            "Q": "u"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "179bdcd8653e82b635f4800645d3133cf639456d707b9d1ececd2b18b5d11205"
+    },
+    {
+      "id": 85360,
+      "answers": [
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "m",
+            "R": "g"
+          }
+        },
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "m",
+            "R": "g"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "a49039f032078b844234b6efbc6e8793ea08c407923ab18f3eb2620146f90752"
+    },
+    {
+      "id": 85796,
+      "answers": [
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "c",
+            "R": "t"
+          }
+        },
+        {
+          "keep": "B",
+          "lead": "B",
+          "drop": {
+            "H": "c",
+            "R": "t",
+            "Q": "z"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "fd05fde539d58f31357556f6c6a71907fff9df91c1f9f99c2b4dd67addb0b035"
+    },
+    {
+      "id": 90990,
+      "answers": [
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "m",
+            "R": "g"
+          }
+        },
+        {
+          "keep": "Q",
+          "lead": "Q",
+          "drop": {
+            "H": "m",
+            "R": "g",
+            "B": "z"
+          },
+          "fix": "j"
+        }
+      ],
+      "material": "1380ac2ba795f2672552ee0d4ada6b4c629941f32e0935c183e06469185fbe24"
+    },
+    {
+      "id": 93615,
+      "answers": [
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "k",
+            "R": "r"
+          }
+        },
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "k",
+            "R": "r"
+          },
+          "fix": 0
+        }
+      ],
+      "material": "5af28bd90ec72df56b40514bccf0c02c18d2f5e549c4d96660004e89976bc5fc"
+    },
+    {
+      "id": 99898,
+      "answers": [
+        {
+          "keep": "BQ",
+          "lead": "B",
+          "drop": {
+            "H": "w",
+            "R": "e"
+          }
+        },
+        {
+          "keep": "Q",
+          "lead": "Q",
+          "drop": {
+            "H": "w",
+            "R": "e",
+            "B": "z"
+          },
+          "fix": "d"
+        }
+      ],
+      "material": "24f163f4346056bf9715e20a725d8a4ce1a3a5cb25958b7f4f9478359e3befae"
+    }
+  ]
+}
