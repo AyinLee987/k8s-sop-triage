@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -23,6 +24,7 @@ from triage import (  # noqa: E402
     holmes_io,
     lifecycle,
     log_precision,
+    log_status_run,
     pilot_status,
     prompt_frame,
     remediate,
@@ -186,12 +188,32 @@ def _inputs_match(expected, sc, noises):
         return False
 
 
+def _status_launcher(env):
+    if HOLMES != "holmes" or env.get("USE_LEGACY_KUBERNETES_LOGS", "false").strip().lower() not in ("false", "0"):
+        sys.exit("--log-source-status requires the standard CLI and Python Kubernetes log tool")
+    command = [sys.executable, "-I", "-B", str(REPO / "scripts" / "holmes_log_status.py")]
+    # Probe the same isolated import path before fault injection. Do not pass the pilot API key.
+    keys = {"PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "HOME",
+            "USERPROFILE", "LOCALAPPDATA", "APPDATA", "LANG", "LC_ALL", "USE_LEGACY_KUBERNETES_LOGS"}
+    probe = {k: v for k, v in env.items() if k.upper() in keys}
+    probe.update(LITELLM_LOCAL_MODEL_COST_MAP="True", LITELLM_TELEMETRY="False",
+                 AWS_EC2_METADATA_DISABLED="true", OTEL_SDK_DISABLED="true", DO_NOT_TRACK="1")
+    try:
+        subprocess.run([*command, "--preflight"], env=probe, timeout=90, check=True,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        sys.exit("--log-source-status requires the pinned Holmes CLI and reader bindings in the isolated interpreter")
+    return command
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("scenario")
     ap.add_argument("--model", default=None)
     ap.add_argument("--log-window-ms", action="store_true", help="opt in to the pinned absolute-time log experiment")
     feedback = ap.add_mutually_exclusive_group()
+    feedback.add_argument("--log-source-status", action="store_true",
+                          help="opt in to next-turn log reader notes for one V4 Boutique learning case")
     feedback.add_argument("--log-feedback", action="store_true", help="opt in to hints for invalid log arguments")
     feedback.add_argument("--endpoint-feedback", action="store_true", help="opt in to EndpointSlice hints on V4 learning runs")
     feedback.add_argument("--cart-feedback", action="store_true", help="opt in to cart log hints on V4 learning runs")
@@ -227,6 +249,10 @@ def main() -> int:
         delay = traffic_scope.investigation_delay(sc)
     except ValueError as error:
         ap.error(str(error))
+    if args.log_source_status:
+        _require_learning_prompt(sc, args.prompt, "--log-source-status")
+        if args.log_window_ms:
+            ap.error("--log-source-status cannot be combined with --log-window-ms")
     if args.endpoint_feedback:
         require_endpoint_feedback(sc, args.prompt)
         from triage import endpoint_feedback
@@ -297,7 +323,9 @@ def main() -> int:
             env.pop("CUSTOM_SKILL_PATHS", None)
     launcher = [HOLMES]
     with_feedback = args.log_feedback or args.endpoint_feedback or args.cart_feedback or bool(args.coach_mode)
-    if args.log_window_ms or with_feedback:
+    if args.log_source_status:
+        launcher = _status_launcher(env)
+    elif args.log_window_ms or with_feedback:
         option = "--log-feedback" if args.log_feedback else "--log-window-ms"
         if args.cart_feedback:
             option = "--cart-feedback"
@@ -398,6 +426,10 @@ def main() -> int:
             data["cart_feedback_mode"] = cart_feedback.MODE
         # The parent assigns the mode. A child cannot supply its own receipt.
         child_declared = coach_experiment.MODE in data
+        bad_status = log_status_run.MODE in data or (log_status_run.SUMMARY in data) != args.log_source_status
+        if args.log_source_status:
+            data[log_status_run.MODE] = log_status_run.VALUE
+            bad_status = bad_status or not log_status_run.valid(data)
         if args.coach_mode:
             data[coach_experiment.MODE] = args.coach_mode
         if args.log_feedback:
@@ -421,6 +453,8 @@ def main() -> int:
         error, _ = coach_experiment.check(data, args.coach_mode)
         if child_declared:
             error = "unexpected_coach_feedback_mode"
+        if bad_status:
+            error = "unexpected_log_source_status"
         bare = prompt_frame.expected(args.frame, version)
         if prompt_frame.RECEIPT in data:
             error = "unexpected_prompt_frame"
@@ -438,7 +472,8 @@ def main() -> int:
             data["error"] = error
         holmes_io.write_atomic(json_out, json.dumps(data, ensure_ascii=False, indent=1, allow_nan=False))
         if data.get("error"):
-            label = {"unexpected_prompt_frame": "prompt frame", "unexpected_v4_inputs": "V4 inputs"}.get(
+            label = {"unexpected_prompt_frame": "prompt frame", "unexpected_v4_inputs": "V4 inputs",
+                     "unexpected_log_source_status": "log source status"}.get(
                 error, "coach feedback"
             )
             print(f"Cannot verify {label}. Check the saved attempt before retrying.", file=sys.stderr)

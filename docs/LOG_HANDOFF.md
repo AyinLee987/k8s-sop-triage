@@ -402,3 +402,11 @@ LITELLM_LOCAL_MODEL_COST_MAP=True 时用 `python -B -m scripts.holmes_status_smo
 [计数](../triage/log_status_run.py)只在来源模式成功准备下一轮输入副本时增加。JSON 顶层的 `log_source_status_counts` 含 turns、notes、bytes 三个非负整数，分别为带附注的轮次、附注条数、附注 UTF-8 字节数。两份并行结果可在同一轮附加两条说明。压缩、身份不符、预算不足而跳过的不计，正文即使含相同标记也不计。原消息和工具结果保持不变。这里无法验证提供商最终收到什么或模型是否采纳。
 
 完整 CLI 三组的计数与逐次检查输入的结果一致，分别为 2 轮 2 条 280 字节、2 轮 2 条 280 字节和 1 轮 1 条 275 字节。普通分支无新增字段。
+
+## 单次学习场景入口
+
+[holmes_pilot.py](../scripts/holmes_pilot.py) 的 `--log-source-status` 默认关闭。仅限 Boutique 第四版学习集和 V4 提示词。在已配置的隔离实验集群上，给原先的单次 pilot 命令增加该参数，保持模型、初始提示、噪声和步数相同。执行 pilot 会注入场景、调用模型并复位。不能同时使用 `--log-window-ms` 或其他反馈适配器。移去该参数恢复原入口。未接入批跑和告警服务。
+
+只检查依赖时用 `python -I -B scripts/holmes_log_status.py --preflight`。成功返回 0，没有调查请求。需要同一解释器在隔离模式下能找到固定 Python 包、依赖和对应文件原始字节。仅设置 PYTHONPATH 不够。pilot 在注入前执行相同检查，不传入模型 API 密钥和诊断配置环境变量。检查不保证实际的身份权限、工具发现或模型收到提示。
+
+父进程写入 `log_source_status_mode`，取值为 `reader-status-fractional-v1`。子进程只报告上节的计数。缺计数、来源模式冲突或计数超过调用上限则记录失败并保留用量。普通批次、旧答卷收编及评分包不接收任一字段，即使为空。这里没有启用盲测的单容器代查能力。

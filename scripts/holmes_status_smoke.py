@@ -29,6 +29,8 @@ def run():
     from scripts.holmes_log_ms import load_logs
 
     logs = load_logs(root)
+    with patch.object(sys, "argv", ["holmes", "--preflight"]), patch.object(entry, "app") as execute:
+        require(cli.main() == 0 and not execute.called)
     pods = ("frontend-synthetic-a", "frontend-synthetic-b")
     marker = drift_prompt._READER_GUIDE
 

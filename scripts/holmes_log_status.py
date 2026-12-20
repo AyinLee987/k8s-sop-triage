@@ -112,7 +112,8 @@ def _bind(root, entry, stream, logs, limiter):
 
 
 def main():
-    if sys.argv[1:2] != ["ask"]:
+    preflight = sys.argv[1:] == ["--preflight"]
+    if not preflight and sys.argv[1:2] != ["ask"]:
         raise SystemExit("expected the pilot ask command")
     root = installed_root()
     sys.argv[0] = "holmes"
@@ -133,6 +134,8 @@ def main():
         filename = module.__name__.rsplit(".", 1)[-1] + ".py"
         _check(Path(module.__file__).resolve() == root / "holmes/core" / filename)
     with _bind(root, entry, tool_calling_llm, load_logs(root), limiter), log_status_run.record(entry):
+        if preflight:
+            return 0
         return entry.run()
 
 
