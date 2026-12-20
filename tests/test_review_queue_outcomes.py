@@ -60,8 +60,9 @@ def test_never_join_two_partial_results():
     raw = _raw([query(BOTH, err=BAD_IP)], [query(ADDRESS, OK), query(FINAL, PORTS)])
     hints, text = _notes(raw)
     assert len(hints) == 1 and "1 条关联到 2 次不同的后续请求" in text
-    assert "有地址，仍缺端口" in text and "有端口，仍缺地址" in text
-    assert "有地址和端口" not in text
+    assert "有地址，本页未核实原始端口对象" in text
+    assert "有原始端口对象，本页未核实地址" in text
+    assert "有地址和端口" not in text and "有地址和原始端口对象" not in text
 
 
 def test_same_target_recurrence_and_changed_projection_are_not_exact_retries():

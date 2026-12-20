@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from triage import container_evidence, tool_outcome
+from triage import container_evidence, endpoint_groups, tool_outcome
 
 _RESULT = {
     "diagnostic": "出现工具诊断",
@@ -20,11 +20,53 @@ def _key(item):
     return tuple(item[k] for k in ("call", "issued", "turn", "visible_from", "code"))
 
 
+def _requested(raw, rows):
+    """Refine only existing later links. Never add a link or pool independent pages."""
+    candidates = [
+        (row, link)
+        for row in rows
+        for link in row["links"]
+        if link["evidence"].startswith("endpoint_") and "ports" in link["fields"] + link["missing"]
+    ]
+    if not candidates:
+        return {}
+    view = endpoint_groups.inspect(raw, detailed=True)
+    if view["state"] != "ready":
+        return {}
+
+    def position(item):
+        return item["call"], item["turn"], item["visible_from"]
+
+    details = {}
+    for row, link in candidates:
+        groups = [g for g in view["groups"] for e in g["errors"] if position(e) == position(row)]
+        if len(groups) != 1:
+            continue
+        (group,) = groups
+        pages = [p for p in group["pages"] if p["call"] == link["call"]]
+        if not pages:
+            # A numeric witness can be irrelevant to every requested attribute.
+            # Absence of proof never implies that the attribute is unset.
+            fields, missing = [], group["targets"]
+        else:
+            if len(pages) != 1:
+                continue
+            (page,) = pages
+            if position(page) != position(link) or page["ready_label"] != link["ready_label"]:
+                continue
+            if {"error": row["call"], "relation": "later"} not in page["timing"]:
+                continue
+            fields, missing = page["fields"], page["missing"]
+        details[row["call"], link["call"]] = {"fields": fields, "missing": missing}
+    return details
+
+
 def attach(raw, hints):
     """Only attach to matching, independently confirmed rows. Keep earlier decisions untouched."""
     view = tool_outcome.review(raw)
     index = {_key(row): row for row in view["rows"]} if view else {}
     active = {h["call"] for h in hints if h["confirmed"] and _key(h) in index}
+    details = _requested(raw, (r for r in index.values() if r["call"] in active))
     for hint in hints:
         if not hint["confirmed"]:
             continue
@@ -32,7 +74,10 @@ def attach(raw, hints):
         if not row:
             hint["after"] = {"evidence_state": "unavailable", "links": []}
             continue
-        after = {k: row[k] for k in ("evidence_state", "links")}
+        after = {"evidence_state": row["evidence_state"], "links": []}
+        for link in row["links"]:
+            values = details.get((row["call"], link["call"]))
+            after["links"].append({**link, "requested": values} if values else link)
         if (again := row.get("recurrence")) and again["source"] in active:
             after["recurrence"] = again
         hint["after"] = after
@@ -102,9 +147,17 @@ def _comparison(item):
         facts.append(_RESULT[item["reply"]])
     evidence = item["evidence"]
     if evidence.startswith("endpoint_"):
-        facts.append("有" + _fields(item["fields"]))
-        if item["missing"]:
-            facts.append("仍缺" + _fields(item["missing"]))
+        if requested := item.get("requested"):
+            if requested["fields"]:
+                facts.append("有" + endpoint_groups._names(requested["fields"]))
+            if requested["missing"]:
+                facts.append("本页未核实" + endpoint_groups._names(requested["missing"]))
+        else:
+            facts.append("有" + _fields(item["fields"]))
+            if item["missing"]:
+                facts.append("仍缺" + _fields(item["missing"]))
+            if "ports" in item["fields"] + item["missing"]:
+                facts.append("仅按端口号对照，具体字段未复核")
         if item["ready_label"]:
             facts.append("字段名不能证明端点就绪")
     elif evidence == "columns_repaired":

@@ -155,3 +155,11 @@ python -I -B -S scripts/endpoint_iteration_controls.py --jq ./jq-windows-amd64.e
 16 对完整消息的计数合计 84,558 → 40,667，14 组降低、2 组升高。单条最大 24,122 → 7,132，未跨过阈值。额外 16 次强制边界核验分别用 25,000 和 25,001，关闭存储或用内存替身接住保存的正文。恰好到上限可核实，超出时的拒绝提示和带预览的指针都不能充当完整页。不会读取回包里的文件路径。
 
 历史 24 份学习记录的 31 次相关回包内，超限文本标记和保存路径标记均为零。标记查找只用于筛查。不更改默认布局，不继续调阈值。沿用上一节环境，另固定 LiteLLM 1.103.5 和 tiktoken 0.13.0，在离线环境运行 `LITELLM_LOCAL_MODEL_COST_MAP=True python -B -m scripts.endpoint_joint_limit --source "$HOLMES_SRC" --jq "$JQ"`。
+
+## 首页如何区分端口号和协议
+
+[本地首页和复核队列](../scripts/review_outcomes.py)原本按地址和数值端口核对。只给端口号与同时给端口号和协议，两种情况下都可能显示“有端口”。当原请求需要协议时，前者目前会显示“有端口号，本页未核实传输协议”。只请求原始端口对象时，见到对象不表示核实了对象的所有属性。
+
+借鉴 [Google SRE 的事件状态文档](https://sre.google/sre-book/managing-incidents/)和 [AgentRx 的逐步证据核对](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/)，在原有后查行中逐条核实目标，不再加一份重复清单。只有原本已确认的关联才参与。按原请求、归档回包、发出和可见轮次核对。详细复核不可用时标明原来的数字口径，不能把独立的两页拼成一页。只在本地 queue.json 的事后关联上补充 requested，不改变原有粗口径统计或提示。
+
+固定 24 份学习记录，对照提交 14d8eabc，3 份首页的 5 条关联得到细分。FL10-r3 发出 #43 的回包对应 #38 需要的原始端口对象，也能对照 #40、#41 需要的端口号。三次原请求的地址均无法从该页核实。去掉新增的 requested 后，24 份本地队列条目均与旧版一致。[文件对照](../tests/test_review_queue_ports.py)核实了只有本地首页和队列两种格式改变，未把事后证据写入共享任务。
