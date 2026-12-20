@@ -196,3 +196,20 @@ python -B -m pytest tests/test_cart_write_context.py tests/test_cart_write_quali
 LITELLM_LOCAL_MODEL_COST_MAP=True python -B -m scripts.cart_write_delivery --source "$HOLMES_SOURCE" --logs-source "$LOG_SOURCE" --cache-source "$LLM_SOURCE" --out cart-delivery.json
 python -B -m pytest tests/test_cart_write_delivery.py
 ~~~
+
+## 补查加购时应该搜哪些字段
+
+[前端中间件](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/middleware.go#L58-L78)将方法和路径存成两个字段。开始和完成都有这两个字段。[Holmes Python 日志工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L677-L791)先筛文字再取尾部。
+
+[重放](../scripts/cart_write_filter_audit.py)从 24 份学习调查的 546 次日志调用中取到 104 张能核对归档的单来源前端页，其中 80 张原本就只展示部分内容。只在可见的 5,242 行内逐页重筛，不重放当时的表达式，不移动窗口。按顶层字段独立核实加购完成行，按调查和请求号去重。共 22 份调查、43 张有目标的页、278 条完成行、268 个不同请求，均为 302。
+
+|文字筛选|不再限行时展示行数|不再限行时不同加购请求|每页留 120 行的不同请求|每页留 20 行的不同请求|留 20 行时拿全目标的页|
+|---|---:|---:|---:|---:|---:|
+|`POST /cart`|0|0|0|0|0/43|
+|`/cart`|2,441|268|267|145|20/43|
+|`POST.*/cart`|1,425|268|268|206|34/43|
+|[按方法、路径、完成字段](../triage/cart_write_filter.py)|278|268|268|228|39/43|
+
+最后一种不规定字段顺序，不筛状态码。在另外构造的 121 次完成中，包含 60 次 HTTP 500，均能取到。展示只剩 20 行时仍会丢 101 次完成。嵌套字段可能误中，特殊 Unicode 转义可能漏掉，需要逐条核验。历史统计不覆盖已被工具丢弃的行，无法推算真实召回率，也不能断言 FL03-r1 当时重查就会成功。
+
+安装固定工具所需的 Pydantic 2 和 python-dateutil 后，运行 `python -B -m scripts.cart_write_filter_audit --source "$LOG_SOURCE"`，其中 LOG_SOURCE 是包含 holmes 目录的固定版本源码根目录。只输出汇总。
