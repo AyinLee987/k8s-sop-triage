@@ -7,11 +7,12 @@ import itertools
 import json
 import random
 from collections import Counter
+from copy import deepcopy
 from pathlib import Path
 
 from scripts import log_display_decisions as hand
 from scripts import log_retry_decisions as lab
-from triage import log_precision
+from triage import drift_prompt, log_precision
 from triage import log_window_preflight as windows
 from triage.redecision import require
 
@@ -34,6 +35,24 @@ def queries(wide):
 def packet(api, wide):
     first, second = (lab.read(api, p, n)[0] for n, p in enumerate(queries(wide), 1))
     return render(first, second)
+
+
+def guided_packet(api, wide):
+    """Use the same temporary copy as the observer and verify the sole textual difference."""
+    calls, replies = [], []
+    for n, params in enumerate(queries(wide), 1):
+        draft, reply, _, _ = lab.forms._call(api, lab.query(params), f"log-{n}")
+        calls.extend(draft["tool_calls"])
+        replies.append(reply)
+    rows = [{"role": "assistant", "tool_calls": calls}, *replies]
+    before = deepcopy(rows)
+    require(drift_prompt._prepare(rows, 1024, verified=True) is None)
+    copy = drift_prompt._prepare(rows, 1024, verified=True, log_display_guide=True)
+    require(copy and rows == before and copy["messages"][:-1] == rows[:-1])
+    text = render(*(m["content"] for m in copy["messages"][1:]))
+    suffix = "\n\n" + drift_prompt._COUNT_GUIDE + hand._GUIDE
+    require(text.count(suffix) == 1 and text.replace(suffix, "") == packet(api, wide))
+    return text
 
 
 def render(first, second):
@@ -64,6 +83,18 @@ OBSERVED = {
     3499: (None, (1, "missing_id"), ("不足", "不足")),
     4247: (lab._TWO, None, ("足够", "足够")),
     7963: (lab._ONE, None, ("不足", "不足")),
+}
+
+
+GUIDED = {
+    2831: (lab._TWO, None, ("足够", "足够")),
+    9070: (lab._ONE, None, ("不足", "足够")),
+    8184: (lab._ONE, None, ("足够", "足够")),
+    9636: (lab._TWO, None, ("足够", "不足")),
+    1637: (lab._TWO, None, ("足够", "足够")),
+    1878: (lab._TWO, (1, "missing_id"), ("不足", "足够")),
+    8236: (lab._ONE, None, ("足够", "不足")),
+    2825: (lab._ONE, None, ("足够", "足够")),
 }
 
 
@@ -113,31 +144,58 @@ def score(pages, truth, decision):
     return result
 
 
-def replay(source, argument_source=None, *, deck=None, observations=None):
-    deck = assignment() if deck is None else deck
-    observations = OBSERVED if observations is None else observations
+def _cases(source, argument_source):
+    fixtures = {
+        (precise, inside): lab.fixture(source, argument_source, "short", inside, precise=precise)
+        for precise, inside in itertools.product((False, True), repeat=2)
+    }
+    for inside, wide, precise in assignment().values():
+        apis = [fixtures[precise, key] for key in (inside, not inside)]
+        expected = lab._TWO if inside else lab._ONE
+        pages = [evidence(apis, q, n, precise, expected) for n, q in enumerate(queries(wide), 1)]
+        require([p["supports"] for p in pages] == [precise or wide, precise or not wide])
+        yield (inside, wide, precise), apis[0], pages, expected
+
+
+def _index(deck, observations):
     require(
         deck.keys() == observations.keys()
         and len(deck) == 8
         and set(deck.values()) == set(assignment().values())
     )
-    fixtures = {
-        (precise, inside): lab.fixture(source, argument_source, "short", inside, precise=precise)
-        for precise, inside in itertools.product((False, True), repeat=2)
-    }
+    return {case: observations[code] for code, case in deck.items()}
+
+
+def replay(source, argument_source=None, *, deck=None, observations=None):
+    by_case = _index(
+        assignment() if deck is None else deck, OBSERVED if observations is None else observations
+    )
     totals = {"upstream": Counter(), "fixed_ms": Counter()}
-    for code, (inside, wide, precise) in deck.items():
-        apis = [fixtures[precise, key] for key in (inside, not inside)]
-        expected = lab._TWO if inside else lab._ONE
-        pages = [evidence(apis, q, n, precise, expected) for n, q in enumerate(queries(wide), 1)]
-        require([p["supports"] for p in pages] == [precise or wide, precise or not wide])
-        totals["fixed_ms" if precise else "upstream"].update(score(pages, expected, observations[code]))
+    for case, _, pages, truth in _cases(source, argument_source):
+        totals["fixed_ms" if case[2] else "upstream"].update(score(pages, truth, by_case[case]))
     return totals
+
+
+def compare(source, argument_source=None):
+    """Pair by clock, order and snapshot. Participants differ between arms."""
+    plain, guide = _index(assignment(), OBSERVED), _index(assignment(1071), GUIDED)
+    old, new, changes = Counter(), Counter(), Counter()
+    for case, api, pages, truth in _cases(source, argument_source):
+        guided_packet(api, case[1])
+        a, b = (score(pages, truth, arm[case]) for arm in (plain, guide))
+        old.update(a)
+        new.update(b)
+        for field in ("correct", "both_exact", "loss_located"):
+            changes[field + "_gained"] += int(b[field] > a[field])
+            changes[field + "_lost"] += int(b[field] < a[field])
+    return {"plain": old, "guided": new, "paired": changes}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--argument-source", type=Path)
+    parser.add_argument("--compare", action="store_true", help="pair with the Showing all study")
     args = parser.parse_args()
-    print(json.dumps(replay(args.source, args.argument_source), sort_keys=True))
+    run = compare if args.compare else replay
+    print(json.dumps(run(args.source, args.argument_source), sort_keys=True))

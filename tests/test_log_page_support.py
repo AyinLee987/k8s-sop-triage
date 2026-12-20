@@ -59,3 +59,54 @@ def test_one_matching_id_cannot_substitute_for_discrimination(monkeypatch, preci
     monkeypatch.setattr(lab, "read", lambda mode, *a: read(False, *a))
     with pytest.raises(ValueError):
         study.evidence((False, True), study.hand.first(True), 1, precise, lab._ONE)
+
+
+def test_pairing_uses_case_identity_and_records_regression_in_explicit_location(monkeypatch):
+    def cases(*_):
+        for inside, wide, precise in reversed(list(study.assignment().values())):
+            narrow = _GOOD if precise else {**_LOSS, "missing_id": inside}
+            pages = (_GOOD, narrow) if wide else (narrow, _GOOD)
+            yield (inside, wide, precise), None, pages, study.lab._TWO if inside else study.lab._ONE
+
+    monkeypatch.setattr(study, "_cases", cases)
+    monkeypatch.setattr(study, "guided_packet", lambda api, wide: "ok")
+    delta = study.compare(None)
+    assert delta["paired"] == {
+        "correct_gained": 3,
+        "correct_lost": 0,
+        "both_exact_gained": 5,
+        "both_exact_lost": 0,
+        "loss_located_lost": 1,
+        "loss_located_gained": 0,
+    }
+    for group in ("plain", "guided"):
+        assert delta[group]["insufficient"] == 4 and delta[group]["accepted_bad"] == 0
+    assert delta["plain"]["rejected_good"] == 7 and delta["guided"]["rejected_good"] == 0
+    assert study.replay(None)["fixed_ms"]["right_then_misclassified"] == 2
+    monkeypatch.delitem(study.GUIDED, 9070)
+    with pytest.raises(ValueError):
+        study.compare(None)
+
+
+def test_anchor_cannot_move_between_same_batch_pages(monkeypatch):
+    def call(api, params, cid):
+        return {"tool_calls": [{"id": cid}]}, {"content": cid}, None, None
+
+    monkeypatch.setattr(study.lab.forms, "_call", call)
+    monkeypatch.setattr(study.lab, "read", lambda api, p, n: (f"log-{n}", []))
+    offset = -1
+
+    def prepare(rows, cap, **flags):
+        if not flags.get("log_display_guide"):
+            return None
+        result = list(rows)
+        result[offset] = {
+            "content": rows[offset]["content"] + "\n\n" + study.drift_prompt._COUNT_GUIDE + study.hand._GUIDE
+        }
+        return {"messages": result}
+
+    monkeypatch.setattr(study.drift_prompt, "_prepare", prepare)
+    assert study.guided_packet(None, True).count(study.hand._GUIDE) == 1
+    offset = 1
+    with pytest.raises(ValueError):
+        study.guided_packet(None, True)
