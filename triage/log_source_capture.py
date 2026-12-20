@@ -35,7 +35,7 @@ def _readers(reads, total, *, allow_multi=False):
     _require(count == total and any(v[0] == "read" for v in sources.values()))
 
 
-def measure(logs, params, window, result, reads, *, with_window, streams=None):
+def measure(logs, params, window, result, reads, *, with_window, streams=None, server_groups=()):
     """Bind counts and body to this filter even when text, a cap or the input rules out a time claim."""
     _require(log_control._identified(params["namespace"], params["pod_name"], log_stages._scope(params)))
     shown, available, removed, excluded = log_filter_counts._inputs(logs, params, window, result)
@@ -45,7 +45,7 @@ def measure(logs, params, window, result, reads, *, with_window, streams=None):
     kind = None
     prefixed = False
     if log_streams.includes_helper(streams, logs, params["pod_name"]):
-        kind, prefixed = log_streams.verify(streams, reads, logs, shown)
+        kind, prefixed = log_streams.verify(streams, reads, logs, shown, server_groups=server_groups)
     else:
         label = logs[0].container if logs else "server"
         _require(label in ("server", params["pod_name"] + "/server"))

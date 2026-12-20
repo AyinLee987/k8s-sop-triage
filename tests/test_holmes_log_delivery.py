@@ -143,3 +143,39 @@ def test_same_label_and_multilabel_success_are_not_implicit_switches():
         streams, reads, rows = fixture(*args)
         with pytest.raises(ValueError):
             log_streams.verify(streams, reads, rows, rows)
+
+
+def test_server_records_are_saved_once_and_kept_usable_for_mixed_comparisons(monkeypatch):
+    original = log_streams.snapshot
+    called = []
+
+    def counted(reply, source, previous, pod):
+        called.append(previous)
+        return original(reply, source, previous, pod)
+
+    _, reads, rows = fixture()
+    monkeypatch.setattr(log_streams, "snapshot", counted)
+    ordinary = SimpleNamespace(logs=rows[1:])
+    group, stream = log_streams.capture(ordinary, reads[0][1], False, POD)
+    assert group and stream is None and not called
+    other, stream = log_streams.capture(SimpleNamespace(logs=rows[:1]), reads[1][1], True, POD)
+    assert other is None and stream and called == [True]
+    groups = [group, other]
+    assert log_streams.verify([stream], reads, rows, rows, server_groups=groups) == ("different", False)
+    assert not log_streams.includes_helper([], ordinary.logs, POD)
+    rows[1].container = POD + "/other"
+    with pytest.raises(ValueError):
+        log_streams.verify([stream], reads, rows, rows, server_groups=groups)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_two_normal_sources_keep_overlap_without_storing_a_second_snapshot(reverse):
+    _, reads, rows = fixture("server", "server")
+    groups = []
+    for previous, source in reads[:: (-1 if reverse else 1)]:
+        group, stream = log_streams.capture(
+            SimpleNamespace(logs=[rows[0 if previous else 1]]), source, previous, POD
+        )
+        assert group is not None and stream is None
+        groups.append(group)
+    assert log_streams.log_reader_overlap.measure(groups, rows, rows) == {"pairs": 1, "shown_pairs": 1}

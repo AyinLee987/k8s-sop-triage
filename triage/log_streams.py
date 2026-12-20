@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from operator import itemgetter
 
-from triage import log_severity
+from triage import log_reader_overlap, log_severity
 
 
 def _check(value):
@@ -40,6 +40,12 @@ def snapshot(reply, source, previous, pod):
         return None
 
 
+def capture(reply, source, previous, pod):
+    """An intact server-only group already contains all fields needed for a later comparison."""
+    group = log_reader_overlap.snapshot(reply, source, pod, previous=previous)
+    return (group, None) if group is not None else (None, snapshot(reply, source, previous, pod))
+
+
 def includes_helper(streams, logs, pod):
     if not streams:
         return False
@@ -49,8 +55,17 @@ def includes_helper(streams, logs, pod):
     )
 
 
-def verify(streams, reads, logs, shown):
+def verify(streams, reads, logs, shown, *, server_groups=()):
     """Certify only two warnings. Do not infer which stream failed from a process error."""
+    # Only a proven helper label requires bringing in a single-stream peer.
+    streams = list(streams)
+    for group in server_groups:
+        if group is None:
+            continue
+        previous, label, saved = group
+        _check(all(flag is previous and row.container == label for row, _, _, flag in saved))
+        rows = tuple((row, stamp, row.container, content) for row, stamp, content, _ in saved)
+        streams.append((previous, ("read", len(rows), False, 0), rows))
     _check(len(streams) == 2 and len(reads) == 2 and all(streams))
     groups = {prior: rows for prior, _, rows in streams}
     _check(groups.keys() == {True, False})

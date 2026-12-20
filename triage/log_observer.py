@@ -162,10 +162,10 @@ def _bind(
             source = None
         reads.append((previous, source))
         if source_status:
-            streams.append(log_streams.snapshot(reply, source, previous, expected.get("pod_name")))
-            groups.append(
-                log_reader_overlap.snapshot(reply, source, expected.get("pod_name"), previous=previous)
-            )
+            group, stream = log_streams.capture(reply, source, previous, expected.get("pod_name"))
+            groups.append(group)
+            if group is None:
+                streams.append(stream)
         return reply
 
     def clock(**kwargs):
@@ -182,7 +182,7 @@ def _bind(
         result = original_filter(logs, request)
         try:
             _require(request is params and len(windows) == int(bool(expected["start_time"])))
-            options = {"streams": streams} if source_status else {}
+            options = {"streams": streams, "server_groups": groups} if source_status else {}
             data = measure(logs, expected, windows[0] if windows else None, result, reads, **options)
             if source_status and (overlap := log_reader_overlap.measure(groups, logs, result[0])):
                 data["overlap"] = overlap

@@ -1,5 +1,12 @@
 # 重启证据能覆盖哪些容器
 
+## 一分钟结论
+
+* **最早走偏可能在选查询时。** 历史记录中 62 张带重启计数的表有 53 张只查第一项。多容器 Pod 可以把辅助容器排在第一项。看见 0 后仍需确认对应容器，现有记录不足以证明漏掉了实际重启。
+* **已修复本地 SOP 的三处误取。** Redis 环境变量和日志按业务容器核对。决定看当前还是上次运行时，区分业务当前未就绪与辅助容器过去的重启。规则、代码 SOP、文本工具循环分别有对照。
+* **在 HolmesGPT 合并日志之前保留来源信息。** 真实 kubectl 连接本机模拟 API 时，一侧缺历史可以令整次历史查询失败。固定版工具合并后，12 对读取失败和读空的返回字段完全一样。项目的可选来源核验会向下一轮补充已核实的失败或容器差异提示。没有恢复丢掉的日志行。
+* **证据边界。** 表格覆盖来自已核验的历史记录。命中率、提示送达和内存数据来自受控实验。还不知道真实故障诊断准确率或恢复时间会提高多少。
+
 ## 只取第一项的表格查询
 
 [Pod API](https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/)把 `restartCount` 定义在单个容器状态上。节点重启等情况可让计数重置。普通容器和初始化容器的状态分列。[固定版 kubelet](https://github.com/kubernetes/kubernetes/blob/v1.33.0/pkg/kubelet/kubelet_pods.go#L2350-L2361)对普通容器状态按[名称排序](https://github.com/kubernetes/kubernetes/blob/v1.33.0/pkg/kubelet/types/types.go)。若 Pod 的普通容器依次声明为 `server` 和 `log-shipper`，返回状态时后者可以排在前面。同一行的 `spec.containers[0].image` 和 `status.containerStatuses[0].restartCount` 可能对应不同容器。
@@ -138,3 +145,9 @@
 | 同四类提示，只有 571 字节 | 全部撤掉 | 保留原有失败提示，125 字节 |
 
 顺序互换结论一致。压缩上下文或 8 条纯跨容器提示超过上限时不加注。并发旧例 3 条失败提示合计 966 字节，仍全部送达，4 条超限仍全部暂缓。
+
+## 复用单容器核验记录
+
+第 1149 阶段的多容器检查起初又为普通业务日志单独保存逐行引用。第 1151 阶段改为复用[原配对核验](LOG_HANDOFF.md#配对核验的额外内存)已留存的记录，仅在需要跨容器核对时组合。Windows Python 3.12.10 上，每路 25,000 行，取末尾 120 行。逐毫秒成对、时间全部相同、时间完全错开三种输入的 Python 额外分配峰值均约从 11.06 MiB 降至 7.24 MiB，减少约 35%。三种配对结果不变。
+
+[测量脚本](../scripts/log_reader_overlap_cost.py)分别用 `python -B -m scripts.log_reader_overlap_cost --readers separate` 和 `--readers shared`。同一份脚本保留两种做法，先预热和计时，再各用 tracemalloc 单测一次。只测已构造业务日志上的快照与匹配，不包含真实日志读取、既有正文、其他过滤和模型内存。混合标签页没有做同样的内存测量。
