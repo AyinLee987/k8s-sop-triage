@@ -4960,3 +4960,36 @@ $gold = Join-Path $env:TEMP ("magentic-" + [guid]::NewGuid() + ".json")
 Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/microsoft/AgentRx/7a18c79708e7671be15124460f4f7296107c2a55/data/ground_truth/magentic_one_ground_truth.json' -OutFile $gold
 python -B -I -S scripts/agentrx_positions.py $gold
 ~~~
+
+## 第 1037 阶段 · 复跑 AgentDebugX 规则基线
+
+[论文表 2](https://arxiv.org/pdf/2607.18754#page=6) 的 Rule heuristic 一行在全部 184 条 Who&When 上复现。弃权保留在分母，五项都计未中。本次没有调用 DeepDebug 或任何 LLM。
+
+| 数据 | 轨迹 | 无候选 | 责任方 | 精确步骤 | 步骤 ±1 | 联合精确 | 联合 ±1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 自动构造 | 126 | 100 | 8 | 3 | 9 | 3 | 3 |
+| 人工构造 | 58 | 0 | 18 | 0 | 3 | 0 | 2 |
+| 合计 | 184 | 100 | 26 | 3 | 12 | 3 | 5 |
+| 折算百分比 | | | 14.1 | 1.6 | 6.5 | 1.6 | 2.7 |
+| 与论文相差的百分点 | | | 0 | 0 | 0 | 0 | 0 |
+
+使用[投稿时期的公开实现](https://github.com/AgentDebugX/AgentDebugX/tree/27e55234bb617ef968f44800901c18e0fc55087f)。原版 `DiagnosePipeline.local_default()` 先检测再选最早的候选。用[原版评分](https://github.com/AgentDebugX/AgentDebugX/blob/27e55234bb617ef968f44800901c18e0fc55087f/src/agentdebug/diagnose/attribute/attribution.py#L1004-L1034)核对第一项。未找到论文确切提交和原始预测，不能保证逐条和作者一致。
+
+[本地适配](../scripts/agentdebugx_baseline.py)按 [Who&When](https://proceedings.mlr.press/v267/zhang25cq.html) 的原始 history 从零计数，保留人类消息和全部 4,092 个位置。每条消息为 agent.step，优先使用 name，缺省取 role，正文放 output。题目放 goal，按附录 C 提供参考答案，单独存为轨迹的 ground_truth。预测不传 mistake 字段或文件名，先冻结再联接金标。20 条标在第零步，8 条在末步，全部在界内。按官方名称规则检查，5 条责任方与对应发言者不匹配，保留原标注，其中 3 条弃权，五项都没命中。
+
+**对项目的意义。** 58 条人工构造记录全给出了候选，精确步骤仍为 0/58。候选覆盖和关键步骤命中必须分开。不能把这个跨任务结果与项目的 18/24 工具定位覆盖直接比较。
+
+### 离线复算规则基线
+
+准备阶段获取两个公开快照和独立依赖。使用 Python 3.12，从项目根目录运行。按路径和内容校验两个固定目录，临时展开上游代码，数据只读 JSON。每次按原序和逆序预测，逐条一致才汇总。
+
+~~~powershell
+$dir = Join-Path $env:TEMP ("agentdebugx-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $dir | Out-Null
+Invoke-WebRequest -Uri 'https://codeload.github.com/AgentDebugX/AgentDebugX/zip/27e55234bb617ef968f44800901c18e0fc55087f' -OutFile "$dir/adx.zip"
+Invoke-WebRequest -Uri 'https://codeload.github.com/ag2ai/Agents_Failure_Attribution/zip/1bcbbd96ba563400cededae6189833b8ea59dcae' -OutFile "$dir/ww.zip"
+python -I -B -m pip --isolated install --target "$dir/deps" --only-binary=:all: --no-compile pydantic==2.11.7 httpx==0.28.1
+python -I -B -S scripts/agentdebugx_baseline.py "$dir/adx.zip" "$dir/ww.zip" --deps "$dir/deps"
+~~~
+
+两次进程得到相同预测摘要 `e0dd2939da4454b6dc04cdce35e190ec323d0d36f37d6030ba24e37de3719caf`。[适配检查](../tests/test_agentdebugx_baseline.py)及关联测试 179 项通过。
