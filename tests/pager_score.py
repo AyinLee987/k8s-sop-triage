@@ -173,7 +173,7 @@ if __name__ == "__main__":
         data = json.loads(FIXTURE.read_text(encoding="utf8"))
     summary = report(data)
     if args.out:
-        with args.out.open("x", encoding="utf8") as dest:
+        with args.out.open("x", encoding="utf8", newline="\n") as dest:
             json.dump(data, dest, indent=2)
             dest.write("\n")
     print(json.dumps(summary, sort_keys=True))
