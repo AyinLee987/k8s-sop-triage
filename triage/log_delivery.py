@@ -93,6 +93,13 @@ def _body(result):
     )
 
 
+@dataclass
+class _Observation:
+    entries: list
+    sources: bool
+    window: bool
+
+
 def observe(
     fetch,
     *,
@@ -106,9 +113,10 @@ def observe(
 
     @wraps(fetch)
     def wrapped(self, params):
-        entries = _ACTIVE.get()
-        if entries is None:
+        active = _ACTIVE.get()
+        if active is None:
             return fetch(self, params)
+        entries = active.entries
         response, note = log_observer.profile(
             fetch,
             self,
@@ -117,7 +125,8 @@ def observe(
             payment_entries=payment_entries,
             excluded_events=excluded_events,
             current_evidence=current_evidence,
-            window_bounds=window_bounds,
+            window_bounds=window_bounds if active.window else False,
+            source_status=window_bounds is True and active.sources,
         )
         try:
             entry = (
@@ -179,12 +188,23 @@ def dispatch(invoke, request, *args, **kwargs):
 
 def dispatch_if(predicate, invoke, request, /, *args, **kwargs):
     """An unobserved call still isolates any outer observation in this context."""
+    return _dispatch(False, predicate, invoke, request, args, kwargs)
+
+
+def dispatch_sources(predicate, invoke, request):
+    """Capture both reader outcomes. A predicate may narrow only the time check."""
+    return _dispatch(True, predicate, invoke, request, (), {})
+
+
+def _dispatch(sources, predicate, invoke, request, args, kwargs):
+    entries = []
     try:
         before, params = _read(request)
-        entries = [] if predicate is None or predicate(params.copy()) is True else None
+        selected = predicate is None or predicate(params.copy()) is True
+        active = _Observation(entries, sources, selected) if selected or sources else None
     except Exception:  # noqa: BLE001 - unsupported requests keep the original behavior
-        entries = None
-    token = _ACTIVE.set(entries)
+        active = None
+    token = _ACTIVE.set(active)
     try:
         call = invoke(request, *args, **kwargs)
     finally:

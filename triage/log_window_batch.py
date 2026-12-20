@@ -13,6 +13,7 @@ from triage import (
     drift_prompt,
     holmes_io,
     log_delivery,
+    log_source_capture,
     log_window_capture,
     log_window_delta,
 )
@@ -35,12 +36,14 @@ def _fractional(params):
 
 
 class WindowBatch:
-    def __init__(self, history, *, fractional_only=False):
+    def __init__(self, history, *, fractional_only=False, source_status=False):
         self._scope = object()
         self._notes = {}
         self._start = None
         try:
-            _require(type(fractional_only) is bool)
+            _require(type(fractional_only) is bool and type(source_status) is bool)
+            self._sources = source_status
+            self._mark = drift_prompt._READER_GUIDE if source_status else _MARK
             self._predicate = _fractional if fractional_only else None
             if not any(
                 c["function"]["name"] == "fetch_pod_logs" for c in history[-1].get("tool_calls") or []
@@ -58,7 +61,8 @@ class WindowBatch:
         def run(request):
             return fn(tool_to_call=request, **kwargs)
 
-        call, receipt = log_delivery.dispatch_if(self._predicate, run, tool_to_call)
+        dispatch = log_delivery.dispatch_sources if self._sources else log_delivery.dispatch_if
+        call, receipt = dispatch(self._predicate, run, tool_to_call)
         return call, (self._scope, receipt) if receipt else None
 
     def accept(self, call, ticket, message):
@@ -71,10 +75,11 @@ class WindowBatch:
             request = receipt._request()
             _require(request is not None)
             info = receipt.visible(request, call, message)
-            _require(info and info["check"] == "window")
+            _require(info and info["check"] == ("sources" if self._sources else "window"))
+            describe = log_source_capture.describe if self._sources else log_window_capture.describe
             key = receipt._request_digest
             _require(key not in self._notes)
-            self._notes[key] = (log_delivery._hash(message), log_window_capture.describe(info))
+            self._notes[key] = (log_delivery._hash(message), describe(info))
         except Exception:  # noqa: BLE001 - conflicting evidence invalidates this batch
             self._start = None
 
@@ -99,7 +104,11 @@ class WindowBatch:
                 row, current = history[i], base[i]
                 _require(row["role"] == "tool")
                 _require(holmes_io._same_json(_bare(row), {**_bare(current), "content": row["content"]}))
-                _require(current["content"].startswith(row["content"]) and _MARK not in current["content"])
+                _require(
+                    current["content"].startswith(row["content"])
+                    and _MARK not in current["content"]
+                    and drift_prompt._READER_GUIDE not in current["content"]
+                )
                 prior = current["content"][len(row["content"]) :]
                 if prior:
                     _require(any(prior.startswith("\n\n" + mark) for mark in drift_prompt._TEMPORARY_MARKS))
@@ -114,7 +123,7 @@ class WindowBatch:
                     continue
                 digest, description = notes.pop(key)
                 _require(digest == log_delivery._hash(_bare(row)))
-                suffix = f"\n\n{_MARK}第 {turn} 轮 #{issued[cid]}。{description}"
+                suffix = f"\n\n{self._mark}第 {turn} 轮 #{issued[cid]}。{description}"
                 budget -= len(suffix.encode("utf8"))
                 edits[i] = suffix
             _require(not notes and budget >= 0)

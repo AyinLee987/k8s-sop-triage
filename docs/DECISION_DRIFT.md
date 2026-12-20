@@ -5618,3 +5618,13 @@ shippingservice-demo   IPv4          50051   192.0.2.1   3m
 全量模式的读空情形也未明确提示读取成功。另测 6 种整秒补查页，上一实例均读失败。全量仅在显示完整或时间筛空两种有提示，当前无行、包含词未中、全部排除、显示受限均无提示。两笔不能互相继承来源状态。按 [AgentRx 的逐步证据思路](https://aclanthology.org/2026.findings-emnlp.598.pdf#page=1)定位可知信息缺口，同文冲突不能直接归责给模型。也不能从非零退出推断此前一定有日志，[没有上一实例](https://github.com/kubernetes/kubernetes/blob/v1.33.0/pkg/kubelet/kubelet_pods.go#L1350-L1373)就可能触发。
 
 [固定调度复跑](../scripts/log_source_handoffs.py)用 `python -B -m scripts.log_source_handoffs --source <固定 Holmes 源码目录>`。Pydantic 2.11.7 和 2.13.4 一致，95 项相关测试通过。均为合成读取，无线上数据、外部模型调用或评分变化。
+
+## 第 1084 阶段 · 把日志来源读取状态与筛选时段分别核实
+
+**跨重启工单启用来源状态后，整秒补查的前一实例失败提示由 0/2 恢复为 2/2。** 两对相同输入却要求不同答案的工单从 4/4 降到 0/4。另 6 类整秒页现在都能保留来源失败，含无来源行、未命中、全排除和显示受限。这里测量提示送达，尚未评分模型答复。
+
+在已绑定 `log_delivery.observe(fetch, window_bounds=True)` 的实验入口使用 [WindowBatch](../triage/log_window_batch.py) 的 `fractional_only=True, source_status=True`。前者只筛选时间说明，后者独立记录同次两个读取的状态。仅建议在确实需要跨实例判断时测试。原来的三种模式和线上默认值均不变。
+
+[来源复核](../triage/log_source_capture.py)检查当前及上一实例各读取一次、状态码和错误一致、同一次合并后原消息和行数相符。超时需要有明确失败状态。通过检查后只在下一轮输入给出读取状态以及另行核实的时间说明。没有消息不能推断成功。[Thanos 对部分响应的说明](https://thanos.io/tip/components/query.md/#partial-response)也区分读取失败与确实少了数据。[Kubernetes 日志轮转](https://kubernetes.io/docs/concepts/cluster-administration/logging/#log-rotation)限制了读取范围。读成功也不能证明历史保留完整。
+
+固定调度两套依赖复跑第 1083 阶段及 `python -B -m scripts.log_window_parallel --sources --source <固定 Holmes 源码目录>`。三张空页的前源均读失败时共需 966 字节，三条都送达。四张需 1,288 字节，继续整批跳过。135 项直接测试、4,870 项相关回归通过，无新增日志请求。

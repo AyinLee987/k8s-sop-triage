@@ -98,8 +98,10 @@ def _bind(
     excluded_events=False,
     current_evidence=False,
     window_bounds=False,
+    source_status=False,
 ):
     modes = (omitted_levels, cart_pairs, payment_entries, excluded_events, window_bounds)
+    _require(type(source_status) is bool and not (source_status and any(modes[:-1])))
     _require(all(type(mode) is bool for mode in modes) and sum(modes) <= 1)
     _require(type(current_evidence) is bool and (not current_evidence or omitted_levels or payment_entries))
     capture = log_level_capture if omitted_levels else None
@@ -119,7 +121,13 @@ def _bind(
         from triage import log_window_capture
 
         capture = log_window_capture
+    if source_status:
+        from triage import log_source_capture
+
+        capture = log_source_capture
     measure = capture.measure if capture else _measure
+    if source_status:
+        measure = partial(measure, with_window=window_bounds)
     if current_evidence:
         measure = partial(measure, current_evidence=True)
     env = original.__globals__
@@ -200,9 +208,12 @@ def _bind(
         }
         if capture:
             _require(
-                (excluded_events or window_bounds or status == "success") and not page["multiple_containers"]
+                (excluded_events or window_bounds or source_status or status == "success")
+                and not page["multiple_containers"]
             )
             note = capture.finish(data, expected, response.data)
+            if source_status:
+                return {"current": current[0], "previous": previous[0], **note}
             if current_evidence and previous[0] == "failed":
                 # Never export full-coverage totals or an apparent zero for the missing source.
                 _require(note["previous"] == "failed")
@@ -232,6 +243,7 @@ def profile(
     excluded_events=False,
     current_evidence=False,
     window_bounds=False,
+    source_status=False,
 ):
     """Obtain the very same response plus a private note. Never dispatch twice."""
     try:
@@ -245,6 +257,7 @@ def profile(
             excluded_events=excluded_events,
             current_evidence=current_evidence,
             window_bounds=window_bounds,
+            source_status=source_status,
         )
     except Exception:  # noqa: BLE001 - unsupported setup must preserve the original call
         return fetch(tool, params), None
@@ -259,6 +272,10 @@ def profile(
 def describe(info):
     if not info:
         return ""
+    if info.get("check") == "sources":
+        from triage import log_source_capture
+
+        return log_source_capture.describe(info)
     if info.get("check") == "window":
         from triage import log_window_capture
 

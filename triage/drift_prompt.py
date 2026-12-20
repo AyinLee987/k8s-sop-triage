@@ -25,7 +25,8 @@ _COUNT_GUIDE = "【日志计数说明】"
 _COUNT_TEXT = "本版 fetch_pod_logs 的 Matched 统计文本包含条件的命中数，Display 里 of 后的数字统计工具按时间筛选后、执行 limit 前的行数。"
 _DISPLAY_TEXT = "Matched 是时间筛选前的文本命中数。Showing all 表示时间筛选后留下的行都已展示，差额不是 limit 截断。仍需核对实际查询边界是否覆盖观察段。"
 _WINDOW_GUIDE = "【日志执行时段】"
-_TEMPORARY_MARKS = (_COUNT_GUIDE, _MARK, _VERIFIED, _SCOPE, _CART, _GUIDANCE, _ASSERTION, _REVISION, _WINDOW_GUIDE)
+_READER_GUIDE = "【日志读取】"
+_TEMPORARY_MARKS = (_COUNT_GUIDE, _MARK, _VERIFIED, _SCOPE, _CART, _GUIDANCE, _ASSERTION, _REVISION, _WINDOW_GUIDE, _READER_GUIDE)
 _REPLY_FIELDS = {"role", "name", "tool_call_id", "content", "token_count", "status", "error", "return_code"}
 
 

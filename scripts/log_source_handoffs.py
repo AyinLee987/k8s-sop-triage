@@ -14,7 +14,7 @@ from scripts import log_delivery_repro as lab
 from triage import drift_prompt, holmes_io, log_preview, log_window_batch
 from triage.redecision import require
 
-_MODES = ("off", "all", "fractional")
+_MODES = ("off", "all", "fractional", "sources")
 _ORDER = "parcel-913"
 _QUESTION = """前端发货请求 parcel-913 在 2025-01-01T00:00:00.500Z 到 00:00:00.830Z（含两端）经历一次容器重启。
 请交接该段内发货重试次数及 attempt_id。只计 event=retry，同一编号多条记录算一次。
@@ -67,7 +67,9 @@ def issued(source, mode, history, previous, sample, span, state):
     fn = {"name": "fetch_pod_logs", "arguments": json.dumps(params)}
     request = lab._Request(id=key, function=SimpleNamespace(**fn))
     h = [*history, {"role": "assistant", "tool_calls": [{"id": key, "type": "function", "function": fn}]}]
-    watch = log_window_batch.WindowBatch(h, fractional_only=mode == "fractional")
+    watch = log_window_batch.WindowBatch(
+        h, fractional_only=mode in ("fractional", "sources"), source_status=mode == "sources"
+    )
     reads = []
     worker.data = (sample, False, reads, None)
     worker.budget = 50000
@@ -96,7 +98,7 @@ def handoff(source, mode, distinct, state):
         h, clients, visible, note = issued(source, mode, h, clients, sample, bounds, prior)
         inputs.append(visible)
         notes.append(note)
-    require(all(drift_prompt._WINDOW_GUIDE not in row.get("content", "") for row in h))
+    require(drift_prompt._clean(h))
     expected = {"t54"} | ({"r18"} if distinct else set()) | ({"n73"} if state == "row" else set())
     require(clients[0]["result"]["status"] == "no_data")
     body, footer = log_preview.split_output(clients[-1]["result"]["data"])
@@ -140,7 +142,7 @@ def _controls(source, mode):
         raw, base, _, _ = issued(source, "off", [], [], sample, _PAIR[1], "failed")
         require(holmes_io._same_json(h, raw) and json.dumps(clients) == json.dumps(base))
         require(note == "" or received[-1]["content"].endswith(note))
-        outcomes[name] = bool(note)
+        outcomes[name] = "前一容器读取失败" in note
     return outcomes
 
 
@@ -172,6 +174,9 @@ def run(source):
             "conflicting_inputs": _collisions(pairs),
             "followup_notes": _controls(source, mode),
         }
+    require(stats["sources"]["followup_failure_visible"] == 2 and stats["sources"]["conflicting_inputs"] == 0)
+    require(all(stats["sources"]["followup_notes"].values()))
+    require(stats["fractional"]["conflicting_inputs"] == stats["off"]["conflicting_inputs"] == 4)
     return stats
 
 

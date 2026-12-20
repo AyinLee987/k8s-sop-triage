@@ -79,7 +79,7 @@ def finish(data, params, text):
     return {"check": "window", "start_shift_ms": data["start_shift_ms"], "end_shift_ms": data["end_shift_ms"]}
 
 
-def describe(info):
+def describe(info, *, with_sources=False):
     """Explain only the observed bounds, never how many unseen business events occurred."""
     a, b = info["start_shift_ms"], info["end_shift_ms"]
     _require(all(type(x) is int and -999 <= x <= 0 for x in (a, b)))
@@ -89,7 +89,13 @@ def describe(info):
         start = f"起点比请求早 {-a} 毫秒" if a else "起点与请求一致"
         end = f"终点比请求早 {-b} 毫秒" if b else "终点与请求一致"
         timing = f"实际筛选{start}，{end}。"
-    prior = "前一容器读取失败。" if info["previous"] == "failed" else ""
+    if with_sources and a and b:
+        timing = f"筛选起止比请求分别早 {-a}、{-b} 毫秒。"
+    elif with_sources and a:
+        timing = f"筛选起点比请求早 {-a} 毫秒，终点一致。"
+    elif with_sources and b:
+        timing = f"筛选终点比请求早 {-b} 毫秒，起点一致。"
+    prior = "前一容器读取失败。" if not with_sources and info["previous"] == "failed" else ""
     if "requested_hits" in info:
         hits = info["requested_hits"]
         _require(type(hits) is int and 0 <= hits <= log_severity._MAX_ROWS)
