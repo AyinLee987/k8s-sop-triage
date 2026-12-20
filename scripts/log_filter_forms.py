@@ -14,7 +14,7 @@ from unittest.mock import patch
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts import log_arguments_repro, log_window_repro
+from scripts import incident_drift, log_arguments_repro, log_window_repro
 from triage import decision_drift, drift_log_followup, holmes_io, log_preview
 from triage.redecision import require
 
@@ -59,7 +59,7 @@ def _call(api, params, cid):
     # Each branch is independent. No claim about repeated-call equivalence.
     call = api.invoke(req, [], trace_span=span)
     message = {"role": "assistant", "tool_calls": [{"id": cid, "function": fn}]}
-    return message, call.to_llm_message(), call.result
+    return message, call.to_llm_message(), call.result, call.to_client_dict()
 
 
 def reproduce(source, argument_source=None):
@@ -84,16 +84,16 @@ def reproduce(source, argument_source=None):
 
     # Only replace the local stub backend, not the dispatcher or serializer.
     api.invoke.__self__.tool_executor.get_tool_by_name("fetch_pod_logs")._toolset.fetch_pod_logs = fetch
-    start, empty, original = _call(api, _BASE | _PAIR, "first")
+    start, empty, original, _ = _call(api, _BASE | _PAIR, "first")
     require(original.status.value == "no_data")
-    bad_time, error, failure = _call(api, _BASE | {"end_time": "null"}, "bad-time")
+    bad_time, error, failure, failure_entry = _call(api, _BASE | {"end_time": "null"}, "bad-time")
     require(
         failure.status.value == "error"
         and failure.error == "Error fetching logs: Unknown string format: null"
     )
     forms = {}
     for form, target, params, expected in _forms():
-        draft, reply, result = _call(api, params, "next")
+        draft, reply, result, saved = _call(api, params, "next")
         require(result.status.value == "success")
         require(holmes_io._same_json(result.params, dict.fromkeys(_PAIR) | params))
         raw = log_preview.split_output(result.data)[0].strip().splitlines()
@@ -115,6 +115,10 @@ def reproduce(source, argument_source=None):
                 [page] = drift_log_followup.trace(history, report["time_checks"])
                 require(page["issued"] == 2 and page["first_rows"] and page["shown"] == len(expected))
                 require(page["test"] == "no_condition" and not page["first_text"] and "hits" not in page)
+                # The public handoff additionally needs both independent client receipts.
+                record = {"messages": history, "tool_calls": [saved, failure_entry], "result": "done"}
+                links = incident_drift._links(record, decision_drift.verified_actions(report))
+                require(holmes_io._same_json(links, [{**page, "archive": 1}]))
             require(holmes_io._same_json(history, before))
         forms.setdefault(form, {})[target] = len(expected)
     return {"sha": log_window_repro.SHA, "synthetic": True, "verified_rows": forms}

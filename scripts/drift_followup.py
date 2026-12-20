@@ -20,6 +20,7 @@ from triage import (
     decision_log_time,
     decision_recovery,
     dispatch_arguments,
+    drift_log_followup,
     holmes_io,
     log_funnel,
     log_stages,
@@ -27,6 +28,7 @@ from triage import (
     query_review,
     table_columns,
     tool_coach,
+    tool_evidence,
     tool_retry_context,
     trajectory,
     turn_replay,
@@ -298,6 +300,40 @@ def audit(history, archive, *, verified=False):
     return result
 
 
+def _bind_filter_expansion(req, reply, saved):
+    """Check a time failure or displayed page where Holmes filled an omitted include filter."""
+    params = query_review._object(req["function"]["arguments"])
+    result = saved["result"]
+    if (
+        not params
+        or "filter" in params
+        or result.get("status") not in ("success", "error")
+        or not isinstance(result.get("params"), dict)
+        or "filter" not in result["params"]
+    ):
+        return False
+    # An expansion must be complete in BOTH channels. Do not relax request
+    # equality in repeat detection, or accept an unverified partial echo.
+    effective = log_stages.followup_filters(params)
+    require(query_arguments.receipt_consistent(saved, req, reply))
+    require(log_stages._request_service(effective) and holmes_io._same_json(effective, result["params"]))
+    issue, body = tool_evidence.unpack(
+        reply.get("content"), effective, req["id"], _LOG, require_echo=True, exact_echo=True
+    )
+    require(not issue)
+    if result["status"] == "error":
+        error = decision_log_time._ERROR
+        require(decision_log_time._matches(req, reply))
+        require(result.get("error") == error and result.get("data") in (None, ""))
+        require(all(tool_evidence.agrees_with_error(entry, error) for entry in (saved, result, reply)))
+        return True
+    require(drift_log_followup._page(params, req, reply))
+    require(not tool_evidence.result_problem(saved, effective, message=reply))
+    require(isinstance(result.get("data"), str))
+    require(body == result["data"].replace("\r\n", "\n"))
+    return True
+
+
 def bind(history, archive, record, additional=()):
     """Verify all original and comparison receipts before interpreting observations."""
     slots, _ = drift_positions.positions(history, archive)
@@ -324,6 +360,8 @@ def bind(history, archive, record, additional=()):
             if fn["name"] in query_review.TOOLS and query_review._object(fn["arguments"]) is None:
                 require(query_arguments.receipt_consistent(saved, req, reply))
                 require(query_arguments.confirmed(req, reply, saved))
+            elif fn["name"] == _LOG and _bind_filter_expansion(req, reply, saved):
+                continue
             else:
                 usual.append(n)
         dispatch_comparison._check_originals(
