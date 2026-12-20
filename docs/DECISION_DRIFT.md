@@ -5384,3 +5384,17 @@ shippingservice-demo   IPv4          50051   192.0.2.1   3m
 - 常规复核增加 3 次读取，合计 19 次。毫秒模式只在离线重放相同申请时启用，未重新询问模型。沿用[第 799 阶段](#第-799-阶段--原作者看到实际执行范围后会改对哪一笔)的工具对照，借鉴 [ToolSandbox](https://arxiv.org/html/2408.04682v1) 分步验证与 [AgentRx](https://www.microsoft.com/en-us/research/publication/agentrx-diagnosing-ai-agent-failures-from-execution-trajectories/) 的证据定位，不推断真实集群中是否能消除误诊。[实际日志可能轮转](https://kubernetes.io/docs/concepts/cluster-administration/logging/)。
 
 复跑 `python -B scripts/log_retry_decisions.py --source <固定日志源码目录> --argument-source <固定调度源码目录>`。两套依赖结果相同。91 项相关测试通过。
+
+## 第 1068 阶段 · 解释命中和展示的差额会让该查的请求停下吗
+
+**四个交接场景中，直接看工具回包时又查 4 次，追加一句说明时又查 2 次。两组都在需要区分两种答案的 2 个场景中查到了足够证据。** 每格一次，已知合成题，不能把差值外推成生产节省率。
+
+[工单与回放](../scripts/log_display_decisions.py)取上轮 450 毫秒观察段的一对快照。按整秒宽查，返回的记录足以区分两种答案。按两端各多取 1 毫秒的窄窗查询，两份回包逐字相同。每种情形各一对新会话接手。8 个会话均核实为 `gpt-6.3-astra`、`ultra`，种子 1068。逐对去掉说明后工单相同。旧版的 [of 说明](#第-1025-阶段--在模型读日志时说明计数含义)不适用，本轮[固定工具的页脚](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L522-L551)使用 Showing all。
+
+> Matched 是时间筛选前的文本命中数。Showing all 表示时间筛选后留下的行都已展示，差额不是 limit 截断。仍需核对实际查询边界是否覆盖观察段。
+
+- 原回包组在宽查后仍然要求再查两次。其中一人缩窄时间后，新页反而不能区分两种答案。原页仍然可用。
+- 解释组在宽查后两次都直接交付，重试数和编号全部正确。窄查后两次都申请覆盖完整时段的新读取，没有提前给出确切结论。
+- 分别在两份快照上执行每一笔补查，核对回包差异与目标编号。没有再问作者拿到新页后的最终答案，不能说补查组一定会交付正确。参考[工具反馈设计](https://www.anthropic.com/research/writing-tools-for-agents)和 [ToolSandbox](https://arxiv.org/html/2408.04682v1) 分开核对动作与调用次数。
+
+用 `python -B -m scripts.log_display_decisions --source <固定日志源码目录> --argument-source <固定调度源码目录>` 重放已记录选择。两套依赖一致，75 项相关测试通过。值得用独立开关试接，不改默认行为。
