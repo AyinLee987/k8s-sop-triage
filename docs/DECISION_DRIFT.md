@@ -5139,3 +5139,15 @@ python -I -B -S scripts/agentdebugx_baseline.py "$dir/adx.zip" "$dir/ww.zip" --d
 - 两种时间分开算。普通日志页可能比首次能提示的筛选页更早显示缺口，这里 19 笔均在首次可见时就符合提示条件。按回包可见顺序判断，不据此断言故障先后、服务端根因或同属一次事故。
 
 因此不能把 19 笔都算作最初漏查，不增加常规提示。三个范围一致也不能说明所有场景都覆盖完整。[复算脚本](../scripts/cart_route_scope.py)在有指定学习记录的项目根目录运行 `python -B -I -S scripts/cart_route_scope.py`。仅输出聚合，按单次调查内的 Pod 与请求标识去重，核对证据行、工具归档及本地报告位置。未执行历史请求或调用模型。[合成测试](../tests/test_cart_route_scope.py)包含先看到后提示、先缺后补、同批反序、后续冲突、缩小范围与归档不一致。135 个购物车相关测试文件共 4409 项通过。
+
+## 第 1049 阶段 · 上一容器日志读取失败时保留当前证据
+
+这是新采集的本地复核改动。第 1048 阶段中在选出服务后才看到的 10 笔分布在三次不能确认已结束固定时窗的筛选中。重新取数无法保证取回同一批日志。已有可选观察器能在本次读取内核对完成行与被包含条件挡掉的错误，但原先要求上一实例读取成功且为空。
+
+[固定版 HolmesGPT](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L93-L176) 分两路读取，当前这一路成功时仍可能有正文。另一路[非零退出](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L236-L271)会把输出交给错误字段。[kubectl logs 的上一实例](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/)也未必存在。从失败本身无法判断原因。
+
+[本地观察器](../triage/cart_capture.py)现在允许上一实例失败且退出码为非零整数、没有行参与合并时，仍核对完全来自当前成功读取的 server 日志。保留 `previous="failed"` 并明示历史未知。混合来源、超时无退出码、当前失败、缺一路或状态矛盾都不出配对。只在已有的 [`cart_pairs=True`](CART_QUOTE.md#能否用一次读取识别被包含条件挡住的调用) 下生效。无需重查，默认仍关闭。
+
+[同页对照](../tests/cart_capture_sources.py)用 `python -B tests/cart_capture_sources.py --source <固定工具源码目录>`。使用固定工具和合成读取器，19 行样本组合 8 种顺序、4 种筛选、2 种显示上限。上一来源非零失败时，旧版各组均无本地配对结果。新版当前日志完整时配到 216/216 个展示位置，每组去掉一个目标的错误行后为 152/216。全部错误行都缺、仅上一实例有完整日志或两路混合时均未出配对。失败输出中另放入完整合成日志也不会补足。观察前后 640 组工具回包逐字段一致，每侧底层读取 1280 次。原成功空来源及混合对照另复跑 256 组，结果不变。
+
+这些位置来自重复排列的同一批样本。历史记录没有保留筛选前输入及两路状态，无法判定那 10 笔中能找回几笔。没有新增模型输入，也不推断调用方记录能证明接收端处理过请求。以上夹具使用原有短前缀，完整 kubectl 前缀另验。购物车、日志及支付观察器相关测试 7862 项通过。

@@ -69,15 +69,54 @@ def test_omitted_completion_is_not_a_target_and_partial_match_is_not_full():
     [
         ("read", 1, False, 0),
         ("unknown", 0, False, None),
-        ("failed", 0, False, 1),
+        ("failed", 0, False, None),
+        ("failed", 0, False, 0),
+        ("failed", 0, False, True),
+        ("failed", 1, False, 1),
+        ("failed", 0, True, 1),
+        ("unknown", 0, False, 1),
+        ("read", 0, False, 1),
         ("read", 0, True, 0),
         ("read", False, False, 0),
         ("read", 0, False, False),
     ],
 )
-def test_requires_one_successful_empty_previous_reader(read):
+def test_requires_an_unambiguous_empty_previous_result(read):
     case, _ = _case(*_pair())
     case[-1][0] = (True, read)
+    with pytest.raises(ValueError):
+        capture.measure(*case)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("code", [1, 2, -9])
+def test_explicit_previous_failure_does_not_discard_verified_current_evidence(code, reverse):
+    case, text = _case(*_pair())
+    case[-1][0] = (True, ("failed", 0, False, code))
+    if reverse:
+        case[-1].reverse()
+    note = capture.finish(capture.measure(*case), case[1], text)
+    assert note == {"check": "cart_pairs", "targets": 1, "paired": {CALLS[0]: 1}, "previous": "failed"}
+    warning = log_observer.describe(note)
+    assert "当前容器" in warning and "读取失败" in warning and "无法确认" in warning
+    assert PRIVATE not in warning and "不存在" not in warning
+
+
+@pytest.mark.parametrize("damage", ["repeat_previous", "repeat_current", "short", "failed", "mixed"])
+def test_unknown_or_incomplete_current_read_cannot_use_the_previous_failure_path(damage):
+    case, _ = _case(*_pair())
+    reads = case[-1]
+    reads[0] = (True, ("failed", 0, False, 1))
+    if damage == "repeat_previous":
+        reads[1] = reads[0]
+    elif damage == "repeat_current":
+        reads[0] = reads[1]
+    elif damage == "short":
+        reads[1] = (False, ("read", 1, False, 0))
+    elif damage == "failed":
+        reads[1] = (False, ("failed", 2, False, 1))
+    else:
+        reads[1] = (False, ("read", 2, True, 0))
     with pytest.raises(ValueError):
         capture.measure(*case)
 

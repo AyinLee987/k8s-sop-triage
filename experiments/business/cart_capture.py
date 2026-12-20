@@ -38,10 +38,10 @@ def _reader(api, rows, split, reads):
     return SimpleNamespace(_fetch_kubectl_logs=read)
 
 
-def _fetch(api, args, rows, split, observe):
+def _fetch(api, args, rows, split, observe, *, reader=_reader):
     reads = []
     params = api.FetchPodLogsParams(**args)
-    tool = _reader(api, rows, split, reads)
+    tool = reader(api, rows, split, reads)
     before = retained._fields(rows)
     with patch.dict(api.add_metadata.__globals__, datetime=_Clock):
         if observe:
@@ -61,7 +61,7 @@ def _rows(api, lines, order, remove):
     return retained._parse(api, f._wire(cleaned, order), f._POD)
 
 
-def _case(api, lines, order, selector, limit):
+def _variants(api, lines, order, selector, limit):
     original = _rows(api, lines, order, ())
     args, rendered, wanted = f._render(api, original, order, selector, limit)
     targets = [i for i in wanted if i != 18]
@@ -74,6 +74,11 @@ def _case(api, lines, order, selector, limit):
         "absent": (_rows(api, lines, order, (2, 6, 10, 14)), 0, []),
         "split": (original, order.index(omitted) + 1, []),
     }
+    return args, rendered, len(targets), variants
+
+
+def _case(api, lines, order, selector, limit):
+    args, rendered, count, variants = _variants(api, lines, order, selector, limit)
     results = {}
     for key, (rows, split, kept) in variants.items():
         plain, _ = _fetch(api, args, rows, split, False)
@@ -92,7 +97,7 @@ def _case(api, lines, order, selector, limit):
                         "multiple_containers": False,
                         "total": 19,
                         "check": "cart_pairs",
-                        "targets": len(targets),
+                        "targets": count,
                         "paired": expected,
                     },
                 )
@@ -100,7 +105,7 @@ def _case(api, lines, order, selector, limit):
         else:
             f._require(note is None)
         results[key] = sum(note["paired"].values()) if note else 0
-    return len(targets), results
+    return count, results
 
 
 def experiment(api, lines):

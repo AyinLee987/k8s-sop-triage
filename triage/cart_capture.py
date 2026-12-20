@@ -39,17 +39,20 @@ def _inputs(logs, params, window, result, reads):
     )
     _require(len(reads) == 2 and all(type(k) is bool for k, _ in reads))
     sources = dict(reads)
+    _require(sources.keys() == {True, False})
     for previous, expected in ((True, 0), (False, len(logs))):
         status, count, multi, code = sources[previous]
-        _require(status == "read" and type(count) is int and count == expected)
-        _require(multi is False and type(code) is int and code == 0)
+        _require(type(count) is int and count == expected and multi is False and type(code) is int)
+        # A failed --previous command supplies no rows. This says nothing
+        # about the previous instance, but all usable rows are current.
+        _require((status == "read" and code == 0) or (previous and status == "failed" and code != 0))
     _require(not params["exclude_filter"] and excluded == 0 and 0 < len(logs) <= log_severity._MAX_ROWS)
     _require(shown and len(shown) == min(available, params["limit"] or available))
     if params["end_time"]:
         _require(window == log_window_delta.requested(params))
     elif params["start_time"]:
         _require(window[0] > 0 and window[1] - window[0] == -int(params["start_time"]) * 1000)
-    return shown, available, removed
+    return shown, available, removed, sources[True][0] == "failed"
 
 
 def _retained(logs, params, window, parts, shown, available, removed):
@@ -61,7 +64,9 @@ def _retained(logs, params, window, parts, shown, available, removed):
         stamp, text = row.timestamp_ms, row.content
         _require(type(stamp) is int and 0 < stamp and last <= stamp and row.container == "server")
         last = stamp
-        _require(type(text) is str and 0 < len(text) <= log_severity._MAX_LINE and text.splitlines() == [text])
+        _require(
+            type(text) is str and 0 < len(text) <= log_severity._MAX_LINE and text.splitlines() == [text]
+        )
         chars += len(text)
         _require(chars <= log_severity._MAX_CHARS and not log_severity._too_deep(text))
         source.append(text)
@@ -129,7 +134,7 @@ def _counts(params, source, eligible, displayed, window):
 
 
 def measure(logs, params, window, result, reads):
-    shown, available, removed = _inputs(logs, params, window, result, reads)
+    shown, available, removed, previous_failed = _inputs(logs, params, window, result, reads)
     parts = cart_gap_coach._terms(params["filter"])
     _require(parts)
     source, eligible, displayed = _retained(logs, params, window, parts, shown, available, removed)
@@ -138,6 +143,7 @@ def measure(logs, params, window, result, reads):
         return None
     body = "\n".join(row.content for row in shown)
     return {
+        **({"previous_failed": True} if previous_failed else {}),
         "total": len(logs),
         "available": available,
         "matched": len(logs) - removed,
@@ -154,13 +160,21 @@ def finish(data, params, text):
     _require(sha256(body.encode()).digest() == data["digest"])
     counts = log_funnel.filtering(params, text)
     _require(counts and all(counts[k] == data[k] for k in counts))
-    return {"check": "cart_pairs", "targets": data["targets"], "paired": data["paired"]}
+    note = {"check": "cart_pairs", "targets": data["targets"], "paired": data["paired"]}
+    if data.get("previous_failed"):
+        note["previous"] = "failed"
+    return note
 
 
 def describe(info):
     pairs = "、".join(f"{site} {n} 笔" for site, n in info["paired"].items())
+    scope = (
+        "仅复核本次读到的当前容器日志。上一容器实例的日志读取失败，无法确认其历史记录。"
+        if info.get("previous") == "failed"
+        else "仅复核本次同容器读取的记录。"
+    )
     return (
-        f"仅复核本次同容器读取的记录。有时间窗时，容器和应用时刻均须在窗内。页面中可核实的 {info['targets']} 笔购物车 500 里，"
+        f"{scope}有时间窗时，容器和应用时刻均须在窗内。页面中可核实的 {info['targets']} 笔购物车 500 里，"
         f"以下调用的错误行被包含条件滤掉，按请求配对得到 {pairs}。"
         "这些是调用方错误，无法证明接收端身份或业务方法执行次数。"
     )
