@@ -26,25 +26,25 @@ def _require(ok):
         raise ValueError("inconsistent GetQuote signals")
 
 
+def check_sample(entry, mode, name, outcomes):
+    _require(type(entry) is dict and entry.keys() == {"Observed", "Signals"})
+    cart_attempt._check(entry["Observed"], mode, name, outcomes)
+    expected = {
+        "PolicyMax": 3,
+        "RetriesUnavailable": name != "payment_forced",
+        "DisableOption": name in ("disabled", "both"),
+        "Responses": ["HT" if code == "OK" or name in ("committed", "both") else "T" for code in outcomes],
+    }
+    _require(_same_json(entry["Signals"], expected))
+
+
 def validate(rows):
     """Reject partial panels, injection metadata and mismatched per-attempt counts before use."""
     _require(type(rows) is list and len(rows) == 2 * len(_CONDITIONS))
     it = iter(rows)
     for mode in ("unary", "stats"):
         for name in _CONDITIONS:
-            entry = next(it)
-            _require(type(entry) is dict and entry.keys() == {"Observed", "Signals"})
-            outcomes = cart_attempt._TRIALS.get(name, ["Unavailable"])
-            cart_attempt._check(entry["Observed"], mode, name, outcomes)
-            expected = {
-                "PolicyMax": 3,
-                "RetriesUnavailable": name != "payment_forced",
-                "DisableOption": name in ("disabled", "both"),
-                "Responses": [
-                    "HT" if code == "OK" or name in ("committed", "both") else "T" for code in outcomes
-                ],
-            }
-            _require(_same_json(entry["Signals"], expected))
+            check_sample(next(it), mode, name, cart_attempt._TRIALS.get(name, ["Unavailable"]))
 
 
 def _ambiguous(rows, fields):

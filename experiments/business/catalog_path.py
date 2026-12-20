@@ -29,8 +29,17 @@ def _read_result(proc, name, prefix):
 
 
 @contextmanager
-def _run_fixture(source: Path, name: str):
+def _run_fixture(source: Path, name: str, *, retry_probe: str | None = None):
     """Copy only locked frontend files. No upstream download or module resolution over the network."""
+    if name == "TestCartRetryProbe":
+        if type(retry_probe) is not str or retry_probe not in {
+            f"{duration}.{case}"
+            for duration in ("once", "three")
+            for case in ("open", "committed", "disabled", "both")
+        }:
+            raise ValueError("invalid retry probe")
+    elif retry_probe is not None:
+        raise ValueError("unexpected retry probe")
     source = source.resolve()
     if source.name == "src":
         source = source.parent
@@ -47,7 +56,7 @@ def _run_fixture(source: Path, name: str):
             "go loadDeploymentDetails()",
             "deploymentDetailsMap = map[string]string{}",
         )
-        fixture = "TestCartAttempts" if name == "TestCartAttemptSignals" else name
+        fixture = "TestCartAttempts" if name in ("TestCartAttemptSignals", "TestCartRetryProbe") else name
         filename = {
             "TestCatalogPath": "catalog_path_test.go",
             "TestProductRoute": "product_route_test.go",
@@ -112,6 +121,8 @@ def _run_fixture(source: Path, name: str):
             "CGO_ENABLED",
         }
         env = {k: os.environ[k] for k in allowed if k in os.environ}
+        if retry_probe is not None:
+            env["CART_LAB_PROBE"] = retry_probe
         env.update(
             GOPROXY="off", GOSUMDB="off", GOWORK="off", GOENV="off", GOTOOLCHAIN="local", GOTELEMETRY="off"
         )

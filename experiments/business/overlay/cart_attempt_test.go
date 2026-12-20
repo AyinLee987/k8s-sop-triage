@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -57,7 +59,7 @@ type attemptSignals struct {
 	DisableOption      bool
 }
 
-func retryTrial(t *testing.T, mode, name string, evidence *attemptSignals) attemptRow {
+func retryTrial(t *testing.T, mode, name string, evidence *attemptSignals, once bool) attemptRow {
 	t.Helper()
 	q := &quoteTrace{row: quoteResult{Case: name}}
 	p := &attemptPeer{quoteFixture: &quoteFixture{name: name}}
@@ -69,9 +71,15 @@ func retryTrial(t *testing.T, mode, name string, evidence *attemptSignals) attem
 		p.fails = 1
 	case "recover_two":
 		p.fails = 2
-	case "exhaust", "committed", "disabled", "both":
+	case "open", "exhaust", "committed", "disabled", "both":
 		p.fails = 3
 		terminal = codes.Unavailable
+		if once {
+			p.fails = 1
+			if name == "open" {
+				terminal = codes.OK
+			}
+		}
 	case "payment":
 		terminal = codes.Unimplemented
 	case "payment_forced":
@@ -208,7 +216,7 @@ func TestCartAttempts(t *testing.T) {
 	rows := []attemptRow{}
 	for _, mode := range []string{"unary", "stats"} {
 		for _, name := range []string{"ok", "recover_one", "recover_two", "exhaust", "committed", "disabled", "payment", "payment_forced"} {
-			rows = append(rows, retryTrial(t, mode, name, nil))
+			rows = append(rows, retryTrial(t, mode, name, nil, false))
 		}
 	}
 	data, err := json.Marshal(rows)
@@ -227,7 +235,7 @@ func TestCartAttemptSignals(t *testing.T) {
 	for _, mode := range []string{"unary", "stats"} {
 		for _, name := range []string{"ok", "recover_one", "recover_two", "exhaust", "committed", "disabled", "payment", "payment_forced", "both"} {
 			var next sample
-			next.Observed = retryTrial(t, mode, name, &next.Signals)
+			next.Observed = retryTrial(t, mode, name, &next.Signals, false)
 			rows = append(rows, next)
 		}
 	}
@@ -236,4 +244,27 @@ func TestCartAttemptSignals(t *testing.T) {
 		t.Fatal("cannot encode response observations")
 	}
 	fmt.Println("CART_ATTEMPT_SIGNALS", string(data))
+}
+
+// One fresh /cart request. The selection stays private to the fixture runner.
+func TestCartRetryProbe(t *testing.T) {
+	selection, ok := os.LookupEnv("CART_LAB_PROBE")
+	if !ok {
+		t.Skip("run via cart_retry_probe")
+	}
+	duration, name, found := strings.Cut(selection, ".")
+	if !found || (duration != "once" && duration != "three") ||
+		!slices.Contains([]string{"open", "committed", "disabled", "both"}, name) {
+		t.Fatal("invalid probe")
+	}
+	var sample struct {
+		Observed attemptRow
+		Signals  attemptSignals
+	}
+	sample.Observed = retryTrial(t, "unary", name, &sample.Signals, duration == "once")
+	data, err := json.Marshal(sample)
+	if err != nil {
+		t.Fatal("cannot encode probe")
+	}
+	fmt.Println("CART_RETRY_PROBE", string(data))
 }

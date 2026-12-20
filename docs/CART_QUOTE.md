@@ -653,3 +653,16 @@ python -m pytest -q tests/test_quote_linked.py tests/test_cart_attempt.py tests/
 对每种采集方式分别比较三笔单次失败。原字段完全相同的有 3/3，加方法配置仍为 3/3。加响应事件或加连接开关各为 2/3，加两项后为 0/3。两者并存时，只去掉其中一个仍只有一次尝试。观测到两个限制不能推出某一个是唯一原因。结果仅适用于本次顺序重试对照，未测集群故障分布。
 
 [校验程序](../experiments/business/cart_attempt_signals.py)使用 `python -B -S -m experiments.business.cart_attempt_signals --source <本地固定版本目录> --repeats 3`。本轮用 Windows Go 1.27.5、grpc-go v1.71.0 和 otelgrpc v0.60.0。先核实 24 个上游文件与依赖，实验阶段关闭模块下载。931 项相关回归通过。
+
+## 恢复重试能让用户重新打开购物车吗
+
+从两项限制同时存在出发，每格都单独执行一次新的 `GET /cart`，服务端从同一故障序列的起点开始。单元格是实际报价尝试次数和用户 HTTP 状态。前端保持相同的重试策略和单个逻辑调用追踪。
+
+| 刚开始有多少次报价失败 | 保留两项 | 只解除连接禁用 | 只取消提前回头部 | 两项都解除 |
+|---|---:|---:|---:|---:|
+| 1 次 | 1 / 500 | 1 / 500 | 1 / 500 | 2 / 200 |
+| 3 次 | 1 / 500 | 1 / 500 | 1 / 500 | 3 / 500 |
+
+只看到第一笔失败时，两行无法区分。两项都解除后，第二行多执行了两次方法，用户依旧看到错误。这验证了在给定策略下要分开记录重试与恢复。没有测量额外开销或过载。[AWS 的实践](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/)讨论短暂错误与重试负载，[Google SRE](https://sre.google/sre-book/addressing-cascading-failures/)建议控制重试预算。此实验只请求只读测试接口。
+
+[独立请求入口](../experiments/business/cart_retry_probe.py)可用 `python -B -S -m experiments.business.cart_retry_probe --source <本地固定版本目录> --repeats 2` 复验。两轮共 16 笔，逐格相同。每次都在新的 Go 测试进程里核实实际响应、服务端方法进入、尝试与追踪的对应、配置和回调。故障长度是合成设置，线上无法据此识别未发生的第二次请求会得到什么。
