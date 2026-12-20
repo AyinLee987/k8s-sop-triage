@@ -325,3 +325,11 @@ FL03-r2 的两对正文引号修正后能读出 1 条根因，FL04-r1 的解释�
 [本地回执](../triage/incident_receipt.py)借用[按版本确认状态](https://kubernetes.io/docs/reference/kubernetes-api/definitions/condition-v1-meta/)的思路。仅在接收器发布单份 incident 时向私有索引写入 `pages_digest`，串联原记录摘要、票号、复核状态、首页与详情正文。发放入口前重新核对原件、单票索引、汇总次数和状态、两个页面及其相对链接。独立复核命令仍使用原有索引格式，同名文件不会获得接收器回执。临时监控样本仍不写到回执。摘要用于发现错配，无法防止整套材料同时被替换，也不监控发布后的编辑。
 
 仅新生成并核实的材料可链接。已存在目录、跳过、失败或无法核对的状态只给固定说明。旧材料不补发回执。复核弃权仍允许查看页面，未命中轨迹规则时也可能存在独立工具提示。均不能据此判定原诊断通过。
+
+## 从报告中的零贡献断言查到失败日志
+
+单份复核的 `local/overview.md` 在满足条件时增加“复核次因对延迟的贡献”。按交卷轮次和字段回看原话，按发出、返回和归档序号查同一调用。并行工具的三个序号可能不同。行号从工具实际展示的日志首行算起。[检查器](../triage/incident_latency.py)要求交卷前的可见证据和交卷后的文字建议指向同一断言、同一组失败、同一份监控统计。批次不唯一、回包与归档不一致或筛选条件无法核实时跳过。
+
+[Google SRE](https://sre.google/sre-book/monitoring-distributed-systems/)建议分开看成功和失败请求的延迟。[前端下单处理代码](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/handlers.go#L230-L290)中同一路径有多种失败出口。先按前端请求号配对错误和完成行，再查是否计入这次监控。即使计入，单笔失败也解释不了其余慢请求。页面不显示原始请求号，不运行存档正则，不改原报告。
+
+在含固定学习记录的本地仓库运行 `python -B -I -S scripts/incident_latency_replay.py`。脚本检查 24 份首页的合并摘要，比较时统一随机票号并只移除上述新增段落。使用过的学习记录只用于开发回归。

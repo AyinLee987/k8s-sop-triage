@@ -12,6 +12,7 @@ from triage import (
     dispatch_review,
     grading_feedback,
     holmes_io,
+    incident_latency,
     incident_payment,
     log_pages,
     reported_series,
@@ -315,6 +316,8 @@ def markdown(
         calls = {i for edit in draft["edits"] for i in edit.get("calls", [])}
         if calls:
             lines += ["### 哪一轮能看到这些依据", "", _when(trace, calls, numbers) + "。", ""]
+        if not conflict and (scope := incident_latency.inspect(raw, trace, draft)):
+            lines += [incident_latency.markdown(scope), ""]
         if any(e.get("basis") == "sample.matrix" for e in draft["edits"]):
             if saved_sample:
                 lines += [
