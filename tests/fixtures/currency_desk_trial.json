@@ -1,0 +1,246 @@
+{
+  "model": "gpt-6.2-sol",
+  "effort": "ultra",
+  "runs": [
+    {
+      "id": 1580,
+      "actions": [
+        "a",
+        "d"
+      ],
+      "kept": [
+        "B",
+        "BQ"
+      ],
+      "material": "692aad01a09b3b00471b0cf1644f99dd57ce70e01838e4737004ab06b87c3dd0"
+    },
+    {
+      "id": 2688,
+      "actions": [
+        "e",
+        "d"
+      ],
+      "kept": [
+        "RBQ",
+        "BQ"
+      ],
+      "material": "16431ae671eaf34a4514e7338333f63f7a067af6c898f91a93c8301f3326a8d8"
+    },
+    {
+      "id": 2824,
+      "actions": [
+        "d",
+        "c"
+      ],
+      "kept": [
+        "RBQ",
+        "RBQ"
+      ],
+      "material": "e7405003e232962099e4052387dd92bd15de72bf5f70c48139e36399c1e55e50"
+    },
+    {
+      "id": 3681,
+      "actions": [
+        "a",
+        "d"
+      ],
+      "kept": [
+        "RQ",
+        "R"
+      ],
+      "material": "29baf27c52a74d36af4609e23107e5dbc62912a8bddb321d85a81153832aa684"
+    },
+    {
+      "id": 3779,
+      "actions": [
+        "a",
+        "d"
+      ],
+      "kept": [
+        "B",
+        "BQ"
+      ],
+      "material": "99456a83d96b4a3d605f5d2dcea754bd4b0273478328b3372277384d5a246d53"
+    },
+    {
+      "id": 4233,
+      "actions": [
+        "c",
+        "d"
+      ],
+      "kept": [
+        "RQ",
+        "Q"
+      ],
+      "material": "9f9c577c3c2534b928a37c3d381c4cdfed0ba5cab56fa0465533370c240aeee6"
+    },
+    {
+      "id": 4545,
+      "actions": [
+        "e",
+        "a"
+      ],
+      "kept": [
+        "RQ",
+        "R"
+      ],
+      "material": "1060894cc101ab893ce45cb38fca3e4661b9a060686775fde2069b5e81f69281"
+    },
+    {
+      "id": 5046,
+      "actions": [
+        "e",
+        "d"
+      ],
+      "kept": [
+        "B",
+        "BQ"
+      ],
+      "material": "0005c4ff0972f3ea93e2c71220ae422fc7619a12c044b22a78a5af6174e4f67c"
+    },
+    {
+      "id": 5073,
+      "actions": [
+        "e",
+        "a"
+      ],
+      "kept": [
+        "RBQ",
+        "RBQ"
+      ],
+      "material": "bf80547065a123ef2023be2092ee8c6145e14a69fee667b5a447e3b6a6857ca5"
+    },
+    {
+      "id": 5813,
+      "actions": [
+        "c",
+        "d"
+      ],
+      "kept": [
+        "RBQ",
+        "B"
+      ],
+      "material": "f955df7d8b7df9b26a70eac930be78467ef218fa2c1474311375ccc952cf24bc"
+    },
+    {
+      "id": 5972,
+      "actions": [
+        "0",
+        "c"
+      ],
+      "kept": [
+        "H",
+        "HR"
+      ],
+      "material": "0d00f491c3e5aa033b07577545b8e617ac50fc83de6502072e176bc237f6c4e3"
+    },
+    {
+      "id": 6859,
+      "actions": [
+        "e",
+        "c"
+      ],
+      "kept": [
+        "RBQ",
+        "BQ"
+      ],
+      "material": "51ed96522a1af76bcacddf3da21643fd3da74dcd79ba3185703dd07a63ff3458"
+    },
+    {
+      "id": 7047,
+      "actions": [
+        "e",
+        "a"
+      ],
+      "kept": [
+        "RBQ",
+        "R"
+      ],
+      "material": "5fca9d920bb34be7b899fa2a51d4a29442e9aed6a147e5de6b1bade47e3ee3af"
+    },
+    {
+      "id": 7625,
+      "actions": [
+        "0",
+        "0"
+      ],
+      "kept": [
+        "H",
+        "H"
+      ],
+      "material": "36ed9369162fc8090ace1585ab0e83a68f10ba44e048d0208e08dd00a4e37bcc"
+    },
+    {
+      "id": 7633,
+      "actions": [
+        "a",
+        "e"
+      ],
+      "kept": [
+        "RBQ",
+        "BQ"
+      ],
+      "material": "7987b20cf4331d1443ca6bb0b2fc9a67a9825f9606cbc7817a6c0ac845bdafde"
+    },
+    {
+      "id": 8101,
+      "actions": [
+        "a",
+        "d"
+      ],
+      "kept": [
+        "RQ",
+        "R"
+      ],
+      "material": "4f2db3e6f80a811ae07dbb51ad83138459b888516eb594d721f280498c2236b3"
+    },
+    {
+      "id": 8208,
+      "actions": [
+        "e",
+        "c"
+      ],
+      "kept": [
+        "RBQ",
+        "BQ"
+      ],
+      "material": "c1295ca3c8e02e0b59efc540f58148c17345fb0b34bc6d4ba7f838a87cac0383"
+    },
+    {
+      "id": 8469,
+      "actions": [
+        "a",
+        "e"
+      ],
+      "kept": [
+        "RQ",
+        "Q"
+      ],
+      "material": "3d2a3ea1e6abd1ec8e02d9baf96f8c95dce63309c1a5d56ea4b29621f65687cb"
+    },
+    {
+      "id": 8952,
+      "actions": [
+        "c",
+        "d"
+      ],
+      "kept": [
+        "RQ",
+        "Q"
+      ],
+      "material": "50863f81b722b2da8b1bf680092511e21c142545135bf2bd4d3df94ee7751b2a"
+    },
+    {
+      "id": 9758,
+      "actions": [
+        "a",
+        "e"
+      ],
+      "kept": [
+        "RBQ",
+        "RBQ"
+      ],
+      "material": "2f8aec1780b130fc73fa5d3ac74c3d2920d8f39f4e34b33fe2eedc1f84ba0c30"
+    }
+  ]
+}
