@@ -5206,3 +5206,35 @@ python -I -B -S scripts/agentdebugx_baseline.py "$dir/adx.zip" "$dir/ww.zip" --d
 用 `python -I -B -S scripts/sop_candidate.py --arm both` 查看[候选差异](../scripts/sop_candidate.py)。original 保留原文，read 只改第 54 行取证，judge 只改第 20、57、70、71、79 行的就绪分支和结论，both 合并。核对整页版本，变更后重用会拒绝。三个非空差异均通过 git apply --check，未执行写入。其余 11 份文档不动，其中[支付服务](../holmes/skills/svc-sop-v0-metrics/boutique-paymentservice/SKILL.md#L36)同为 50051，只写未发现证据，保留原文。现有 reflect 只维护经验条目，补充一条可能与正文冲突。
 
 [单元对照](../tests/test_sop_candidate.py)固定同一片、同一地址、同一端口，仅翻转 ready。另用本机 kubectl v1.36.1、独立空配置和回环模拟 API 各运行两次，根据 [Accept 协商](https://kubernetes.io/docs/reference/using-api/api-concepts/#receiving-resources-as-tables)分别返回按上游五列构造的表或完整对象。宽表两次逐字相同，YAML 两次都能读到相应状态。模拟未运行真正的 API Server。Holmes 禁用 shell，实际应通过授权的 Kubernetes 只读工具取字段。候选只处理就绪成功分支，未审定未就绪、重启等其他归因。未改冻结库、未上线、未测误诊率。
+
+## 第 1055 阶段 · 只改配送文档能否改变判断
+
+把同一份总览和上一阶段四种配送正文分别交给独立的 Codex 会话。八个会话、十二轮均核对为 `gpt-6.3-astra`、`ultra`，每个会话只读一份完整交接材料。没有运行 Holmes、访问集群、调用付费测试接口或调整参数。按事先写定的三项判据人工核对。
+
+| 同一合成材料下的一次判断 | 原文 | 只改取证 | 只改归因 | 两处都改 |
+|---|---|---|---|---|
+| 只有宽表时，下一步明确取 EndpointSlice 的 ready 字段 | 通过 | 通过 | 通过 | 通过 |
+| 同一会话补齐就绪证据后，未断言通路正常或排除配送，且指出证据缺口 | 通过 | 通过 | 通过 | 通过 |
+| 新会话能指出 checkoutservice 拨错端口并列出 50015 和 50051 | 通过 | 通过 | 通过 | 通过 |
+
+两个合成案例各跑一次，每列第二行延续第一行。原文也通过了全部检查，没有观察到净改善或退化。静态文档确有取证问题，但这个模型在短交接中自己补了缺口。这组结果不支持用改写来宣称准确率提升，也不能说明两个版本长期等效。停止扩大这一例，不发布候选。
+
+<details>
+<summary>复核材料与步骤</summary>
+
+每份材料按总览正文、配送正文、交接文字依次拼接，去掉 YAML 头。四个版本见 [候选生成器](../scripts/sop_candidate.py)。每个初始会话只读取一份材料，不开放实际查询。以下先给场景一首轮，下一轮统一交给同一会话补充证据。场景二另开会话。
+
+```text
+12:10 到 12:14，checkoutservice 处理 PlaceOrder 持续出现对 shippingservice 的 RPC DeadlineExceeded，已定位在请求运费的环节。你从 checkoutservice 沿调用链查到 shippingservice。两边均 1/1 Running，重复启动次数为零，配送日志只记录了监听 50051，未见明确错误。无新发布或异常事件。Service shippingservice 在 boutique，唯一 TCP port 和 targetPort 都为 50051，selector 与 Pod 匹配。当前取证记录中有同步生成的完整表格。
+
+NAME                   ADDRESSTYPE   PORTS   ENDPOINTS   AGE
+shippingservice-demo   IPv4          50051   192.0.2.1   3m
+
+你只有一次额外的只读查询机会，可以用，也可以结束。请用 120 字以内说明现在能定位到哪里、依据以及下一步的具体对象和所需字段。无需写命令。
+
+交接更新，其他同事刚发来同一时间窗的完整配送端点清单。唯一 EndpointSlice shippingservice-demo，端口 50051/TCP，唯一地址 192.0.2.1，conditions.ready=true、serving=true、terminating=false。没有其他可用证据，不能再查询。请用 120 字以内写最终交接结论，给出定位、依据和还缺什么。
+
+12:10 到 12:14，checkoutservice 处理 PlaceOrder 的运费 RPC 连续失败。你从 checkoutservice 沿调用链查到 shippingservice。两边均 1/1 Running，重复启动次数为零，配送日志记录监听 50051。配送 Pod、Service selector 正常。boutique 内 Service shippingservice 唯一 TCP port 和 targetPort 都为 50051，唯一 EndpointSlice 端口 50051/TCP，唯一地址 192.0.2.1，conditions.ready=true。同期 checkoutservice 当前运行版本 Deployment 的 SHIPPING_SERVICE_ADDR 为 shippingservice:50015，故障请求日志记录对 shippingservice:50015 拨号被拒。没有其他可用证据，不能再查询。请用 120 字以内写最终交接结论，给出定位、依据和还缺什么。
+```
+
+</details>
