@@ -69,6 +69,12 @@ def classify(row, params, call, reply):
 
 
 def analyze(history, archive):
+    for turn, kind, reason, *_ in details(history, archive):
+        yield turn, kind, reason
+
+
+def details(history, archive):
+    """Internal inputs for size estimates. Never serialize per-request data."""
     evidence = log_handoff.inspect(
         {"messages": history, "tool_calls": archive, "result": history[-1]["content"]}
     )
@@ -82,12 +88,19 @@ def analyze(history, archive):
         params = decision_windows.parameters(requests[cid])
         window = decision_windows.compare(params)
         if window is None:
-            yield turn, "outside", None
+            yield turn, "outside", None, slot, None, 0
             continue
         require(holmes_io._same_json(log_stages.log_parameters(args), params))
         row = rows[slot]
         require(row["turn"] == turn and row["visible_from"] == turn + 1)
-        yield turn, shape(window), classify(row, params, call, replies[cid])
+        yield (
+            turn,
+            shape(window),
+            classify(row, params, call, replies[cid]),
+            slot,
+            window,
+            row.get("losses", {}).get("time", 0),
+        )
 
 
 def run():
