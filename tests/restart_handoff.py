@@ -95,6 +95,10 @@ def tables(scene):
 
 
 def verify(binary, scene):
+    verify_tables(binary, scene, tables(scene))
+
+
+def verify_tables(binary, scene, pages):
     """Only a fixed list request and discovery on an ephemeral localhost API."""
     require(binary.is_absolute() and binary.is_file() and binary.name.lower() in ("kubectl", "kubectl.exe"))
     state = loop.Scene()
@@ -132,7 +136,7 @@ def verify(binary, scene):
         worker = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         worker.start()
         try:
-            for columns, expected in tables(scene):
+            for columns, expected in pages:
                 p = subprocess.run(
                     [str(binary), *flags, "get", "pods", "-n", "boutique", "-o", f"custom-columns={columns}"],
                     env=env,
@@ -144,17 +148,21 @@ def verify(binary, scene):
                 require(
                     not p.stderr and [" ".join(l.split()) for l in p.stdout.decode().splitlines()] == expected
                 )
-            require(state.reads == [_PATH, _PATH] and not state.rejected)
+            require(state.reads == [_PATH] * len(pages) and not state.rejected)
         finally:
             server.shutdown()
             worker.join()
 
 
 def messages(scene):
+    return receipts(tables(scene))
+
+
+def receipts(pages):
     """Construct equivalent closed table receipts without importing an LLM SDK."""
     calls, replies = [], []
     name = "kubernetes_tabular_query"
-    for number, (columns, lines) in enumerate(tables(scene), 1):
+    for number, (columns, lines) in enumerate(pages, 1):
         params = {**_SCOPE, "kind": "pods", "columns": columns, "filter_pattern": None}
         body = {
             "scope": _SCOPE,

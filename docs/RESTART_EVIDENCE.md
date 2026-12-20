@@ -243,3 +243,9 @@
 ## 其他回包可能还有重启计数
 
 另一张表直接取整个 `.status` 或 `.status.containerStatuses[*]`，即使参数里没出现 `restartCount`，回包也可能带另一项非零计数。新增检查会核验其他查询的回显和正文，对未知的 Pod 表格列、整组状态或明确限定“本列”的句子放弃关联。用 3 组双表和 3 组限定、否定句复现原本会给出多余提示的情况，修复后 6 组均跳过。正常的名称列和阶段列仍可通过。这些是合成边界样例，无法给出线上误报率。
+
+## 先检查直接按容器名取数的办法
+
+[私有候选](../triage/restart_names.py)将 `containerStatuses[0].restartCount` 一列换成同一数组的 `[*].name` 和 `[*].restartCount` 两列，名称与计数同页按位置匹配。原过滤器和其他字段保持不动。有文本筛选、未知列或表头冲突就不提供候选。目标缺失、重名、项数不符、回显冲突时返回未知。这只是一条可选查询建议，不发送、不更新原请求，不把新快照绑定到旧实例。可参考 [Dynatrace 的逐容器核对](https://github.com/Dynatrace/dynatrace-for-ai/blob/main/skills/dt-obs-kubernetes/references/pod-debugging.md#L260-L269)。
+
+`python -B -I -S -X utf8 tests/restart_named_replay.py --archive --kubectl "$KUBECTL"` 中的 `KUBECTL` 为二进制绝对路径。24 条学习档的 19 张首项表都能生成候选，列参数总共增加 1026 字节。只检查适用性，未执行任何历史查询。另用三种合成状态和隔离回环实际运行 6 次 kubectl。按名后业务与辅助计数分别为 3 和 0、0 和 0、0 和 2，均与底图相符。没有测试线上时延或认定重启造成了业务报错。
