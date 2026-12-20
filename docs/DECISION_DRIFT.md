@@ -4993,3 +4993,13 @@ python -I -B -S scripts/agentdebugx_baseline.py "$dir/adx.zip" "$dir/ww.zip" --d
 ~~~
 
 两次进程得到相同预测摘要 `e0dd2939da4454b6dc04cdce35e190ec323d0d36f37d6030ba24e37de3719caf`。[适配检查](../tests/test_agentdebugx_baseline.py)及关联测试 179 项通过。
+
+## 第 1038 阶段 · 本地调查里有几处工具问题
+
+只在校验过版本的 24 条未压缩学习记录中复算。按发出顺序绑定工具和归档，逐轮截断核对草稿提示。保留全部 41 个问题动作，包括 40 次工具请求和 1 个终稿判断。没有读取测试题答案、执行历史命令或改变后续结果。
+
+- 18/24 有可核实问题。12/24 有多个工具问题，11/24 分布在多轮，3/24 同一轮就有多项。这两种情况有 2 条重叠。
+- 10/24 涉及两类或以上问题，4/24 重复出现同类问题。按工具名和参数原文严格比较，0 条有完全相同的问题请求。语义相同、写法不同的请求不在此计数内。
+- 三对同批问题均可在发出前分别核对。两次字段选择器错误、两次日志时间错误、一次时间错误配一次元数据路径错误，各占一对。没有显式引用前置请求，不能据此推断根因独立。
+
+[复算](../scripts/drift_joint_candidates.py)用 `python -B -I -S scripts/drift_joint_candidates.py`。按无序对、去重动作和调查分别计数。[合成检查](../tests/test_drift_joint_candidates.py)和关联测试 186 项通过。先从同批两个日志请求做[双因素四组对照](https://www.itl.nist.gov/div898/handbook/pri/section3/pri333.htm)，观察可取到的证据。跨轮修复会改变后续决策，须区分[错误依赖](https://arxiv.org/abs/2610.01256)与[局部干预](https://arxiv.org/abs/2605.25338)，不能保留已失效的后续回包。
