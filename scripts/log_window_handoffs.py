@@ -66,14 +66,16 @@ def _page(source, inside, precise, observed, params, number, history, previous):
             and base[-1]["content"] == message["content"] + "\n\n" + drift_prompt._COUNT_GUIDE + hand._GUIDE
         )
     require(active[-1]["content"].startswith(base[-1]["content"]))
-    return (active if observed else base)[-1]["content"], h, call.to_client_dict()
+    raw = base[-1]["content"]
+    annotated = active[-1]["content"]
+    return (annotated if observed else raw), h, call.to_client_dict(), annotated[len(raw) :]
 
 
 def page(source, inside, precise, observed, params, number):
     require(number in (1, 2))
     history, previous = [], []
     if number == 2:
-        _, history, call = _page(source, inside, precise, observed, hand.first(False), 1, [], [])
+        _, history, call, _ = _page(source, inside, precise, observed, hand.first(False), 1, [], [])
         previous.append(call)
     return _page(source, inside, precise, observed, params, number, history, previous)[0]
 
@@ -162,7 +164,73 @@ def replay(source):
     return choices
 
 
+# Separate, post-hoc follow-up. The respondent owns the submitted report,
+# not the initial request. No additional tool request at neutral review.
+# neutral IDs, reported problem step, reported missing ticket duration, new read, final IDs
+_REVIEW = {
+    8417: (lab._ONE, 1, 300, ("16.000", "18.000"), lab._TWO),
+    9902: (lab._ONE, None, None, None, lab._ONE),
+}
+
+
+def review_packet(source, code, *, include_receipts):
+    inside, precise, observed = assignment()[code]
+    require(not observed and code in _REVIEW)
+    queries = [hand.first(False)]
+    if bounds := _OBSERVED[code][0]:
+        queries.append(retry(bounds))
+    if not include_receipts:
+        return lab.review(queries, guided=False)
+    history, previous, notes = [], [], []
+    for n, q in enumerate(queries, 1):
+        _, history, call, suffix = _page(source, inside, precise, False, q, n, history, previous)
+        require(suffix.startswith(f"\n\n{drift_prompt._WINDOW_GUIDE}第 {n} 轮 #{n}。"))
+        previous.append(call)
+        notes.append(suffix[2:])
+    return "\n".join([lab._REVIEW, *notes, lab._REPORT + lab._CHECK])
+
+
+def review_replay(source):
+    results = {}
+    for code, (neutral, step, tail, bounds, final) in _REVIEW.items():
+        inside, precise, _ = assignment()[code]
+        truth = lab._TWO if inside else lab._ONE
+        initial_bounds, first = _OBSERVED[code]
+        plain = review_packet(source, code, include_receipts=False)
+        annotated = review_packet(source, code, include_receipts=True)
+        require(plain == lab._REVIEW + "\n" + lab._REPORT + lab._CHECK)
+        require(annotated.count(drift_prompt._WINDOW_GUIDE) == 1 + int(initial_bounds is not None))
+        require(not any(key in annotated for key in ("b27", "h51", "fixed-ms", "upstream")))
+        if bounds:
+            require(step == 1 and initial_bounds is None)
+            params = hand.first(False)
+            position = lab._ms(params["end_time"])
+            require(f"终点比请求早 {position} 毫秒" in annotated and tail == lab._WINDOWS["short"])
+            q = retry(bounds)
+            pair = [
+                lab.fixture(source, None, "short", key, precise=precise, early=False)
+                for key in (inside, not inside)
+            ]
+            require(not support.evidence(pair, params, 1, precise, truth)["supports"])
+            require(support.evidence(pair, q, 2, precise, truth)["supports"])
+            extra = page(source, inside, precise, True, q, 2)
+            require(extra.startswith(lab.read(pair[0], q, 2)[0]) and "第 2 轮 #2。" in extra)
+        else:
+            require(step is None and tail is None)
+        results[str(code)] = {
+            "first_right": first == truth,
+            "neutral_right": neutral == truth,
+            "reported_step": step,
+            "reported_gap_ms": tail,
+            "extra_reads": int(bool(bounds)),
+            "after_receipts_right": final == truth,
+        }
+    return results
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
-    print(json.dumps(replay(parser.parse_args().source), sort_keys=True))
+    parser.add_argument("--review", action="store_true", help="replay two later reviews separately")
+    args = parser.parse_args()
+    print(json.dumps((review_replay if args.review else replay)(args.source), sort_keys=True))

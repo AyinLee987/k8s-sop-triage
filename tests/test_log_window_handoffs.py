@@ -43,3 +43,24 @@ def test_first_handoffs_remain_frozen_when_a_followup_finds_an_extra_id():
     assert study.assignment()[8417] == (True, False, False)
     assert study._OBSERVED[8417] == (None, study.lab._ONE)
     assert study._OBSERVED[1763] == (("16.000", "18.000"), study.lab._TWO)
+    assert study._REVIEW[8417] == (study.lab._ONE, 1, 300, ("16.000", "18.000"), study.lab._TWO)
+
+
+def test_neutral_review_contains_no_tool_information_or_identifiers():
+    a, b = (study.review_packet(None, i, include_receipts=False) for i in (8417, 9902))
+    assert a == b == study.lab._REVIEW + "\n" + study.lab._REPORT + study.lab._CHECK
+    with pytest.raises(ValueError):
+        study.review_packet(None, 1763, include_receipts=False)
+
+
+@pytest.mark.parametrize("i,count", [(8417, 1), (9902, 2)])
+def test_only_visible_steps_contribute_receipt_notes(monkeypatch, i, count):
+    def page(src, inside, precise, observed, q, n, history, previous):
+        assert len(history) == len(previous) == n - 1
+        message = f"\n\n{study.drift_prompt._WINDOW_GUIDE}第 {n} 轮 #{n}。test"
+        return "private", history + [{}], {}, message
+
+    monkeypatch.setattr(study, "_page", page)
+    text = study.review_packet(None, i, include_receipts=True)
+    assert text.count(study.drift_prompt._WINDOW_GUIDE) == count
+    assert all(term not in text for term in ("private", "b27", "h51", "retry", "checkout-74"))
