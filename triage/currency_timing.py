@@ -48,8 +48,12 @@ def _fits(value, clock):
 
 
 def _claim(record):
+    return _citations(parse_report(record))
+
+
+def _citations(report):
     found = []
-    causes = (parse_report(record) or {}).get("root_causes", [])
+    causes = (report or {}).get("root_causes", [])
     for i, item in enumerate(causes):
         if (
             item.get("role") != "primary"

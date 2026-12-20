@@ -10,6 +10,7 @@ from triage import (
     cart_write_timing,
     catalog_answer,
     checkout_exclusions,
+    currency_pair,
     currency_probe,
     decision_format,
     decision_review,
@@ -34,6 +35,7 @@ EVIDENCE_FIELDS = (
     "catalog_check",
     "checkout_check",
     "probe_check",
+    "currency_pair_check",
     "cart_write_check",
 )
 
@@ -65,6 +67,9 @@ def _answer(prefix, prompt, note, *, evidence=False):
     if evidence and (probe := currency_probe.review(prefix[:-1], pending)):
         _require(probe["turn"] == note["turn"])
         facts["probe_check"] = probe
+    if evidence and (pair := currency_pair.review(prefix[:-1], pending)):
+        _require(pair["turn"] == note["turn"])
+        facts["currency_pair_check"] = pair
     if evidence and (write := cart_write_timing.review(prefix[:-1], pending)):
         _require(write["turn"] == note["turn"])
         facts["cart_write_check"] = write

@@ -364,3 +364,15 @@ python -B -m experiments.business.currency_loop --measure my-local-measurement.j
 结合 [AgentRx 的关键错误定义](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/)，这里只测可恢复的判断和引用，不把回指本身当作找到了决定性错误。计入结构化纠错的前提是首稿确实用计数排除了真实的排队解释，再回指该号并恢复合适的集合。符合前提的首稿为 0/24。不能把补证与提示两组合并为 6 个独立故障，也不计入 V4。
 
 离线复算用 `python -B -m experiments.business.currency_recheck`。已核对实际模型、轮次、工具输入和回执，入库只保留盲号、材料摘要和结构化答案。单台架、小样本且每格仅一次，点名提示未通过新增收益要求，不推广。
+
+## 交卷时复核所举的两笔前端请求
+
+已经有本地 FL 学习记录时，运行 `python -B -I -S scripts/decision_previews.py --run FL07-r2 --evidence`。在清单中查看「报告举出的首页和下单是否同时发生」。也可用 `--stdin` 读取完整未压缩的原始消息数组。已有预览观察器在开启 `evidence=True` 后，通过 `PreviewObserver.currency_pair_check` 提供同一项只读结果，下一次选择前清空。它不重试、不追加消息、不改动已选答复。
+
+该项把原有离线的双引文核对接到交卷时的可见调用记录上。只识别既有中文引文格式，要求能配对同一前端页的完整请求号和起止行，并复查下单与货币服务的回包。核对实际工具参数、可见回显、显示范围、调用号、回包号和可见轮。请求号、时间戳和正文不写入提示。空页不能证明没有发生请求。缺页、多解、不一致、额外冲突引用或跨容器数据不提供此项。
+
+本地 24 份学习调查共 475 轮。交卷前的原有时间候选查询能查到相近行。新增检查只在原来离线双引文核对可用的 FL07-r2 触发。第 10 轮三页已可见，第 29 轮答复的 `root_causes.0.evidence.3` 和 `.5` 才构成可核对的两处引用。发出 #12 的第 92 行和第 99 行相差 785.384 毫秒。发出 #16 的第 9 行是币种查询，第 18 行是换汇成功。第二句没有具体指明首页，不能否定未展示的并发请求。
+
+[上游日志中间件](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/middleware.go)为同一请求记录起止事件和整毫秒耗时。[OpenTelemetry 日志字段](https://opentelemetry.io/docs/specs/otel/logs/data-model/)区分事件时刻、观测时刻与追踪标识。仅凭不同服务的打印时间无法绑定同一 RPC，也无法证明进程停顿。旧档拿不到台架的回调序列，不填补假数据。
+
+对照保存的修改前清单，默认输出、原有证据项和 7 份预览选择均保持原样。验证只覆盖旁路读到哪些信息，未把新提示发回真实模型，也未测其纠错收益。
