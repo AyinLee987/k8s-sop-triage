@@ -32,29 +32,40 @@ def _load(root):
     return compile(ast.Module(body=[method], type_ignores=[]), str(SOURCE), "exec")
 
 
-def _trial(code, catalog, seeds):
+def _trial(code, catalog, seeds, *, tick=None):
     events = []
     lines = []
     available = list(set(catalog) - set(seeds))
 
     def lookup(_):
         events.append("list")
-        return SimpleNamespace(products=[SimpleNamespace(id=x) for x in catalog])
+        if tick:
+            tick("client_start")
+        result = SimpleNamespace(products=[SimpleNamespace(id=x) for x in catalog])
+        if tick:
+            tick("client_end")
+        return result
 
     def sample(population, count):
         # The pinned method samples indices from a list made from a set. Choose
         # a legal order deterministically even if PYTHONHASHSEED differs.
         events.append("sample")
+        if tick:
+            tick("selection")
         if list(population) != list(range(len(available))) or count != min(5, len(available)):
             raise ValueError("unexpected sampling domain")
         return sorted(population, key=available.__getitem__)[:count]
 
     def log(line):
         events.append("log")
+        if tick:
+            tick("marker")
         lines.append(line)
 
     def response():
         events.append("response")
+        if tick:
+            tick("response")
         return SimpleNamespace(product_ids=[])
 
     namespace = {
@@ -64,7 +75,12 @@ def _trial(code, catalog, seeds):
         "logger": SimpleNamespace(info=log),
     }
     exec(code, namespace)  # noqa: S102 - one method from the SHA-256 pinned file only
-    result = namespace["ListRecommendations"](None, SimpleNamespace(product_ids=list(seeds)), None)
+    request = SimpleNamespace(product_ids=list(seeds))
+    if tick:
+        tick("start")
+    result = namespace["ListRecommendations"](None, request, None)
+    if tick:
+        tick("end")
     returned = result.product_ids
     if (
         events != ["list", "sample", "log", "response"]

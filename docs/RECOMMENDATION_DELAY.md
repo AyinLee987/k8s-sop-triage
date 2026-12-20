@@ -50,3 +50,30 @@ python -m pytest tests/test_recommendation_review.py tests/test_recommendation_d
 ~~~
 
 汇总在 `local/recommendation.md`，另列 180 和 500 毫秒的下界。各票号目录里的 `recommendation.json` 仅保存数值和来源位置。所有通过条件的页对都列出，不按下界大小或原答是否提到推荐筛选。不向匿名包追加诊断、商品编号或请求标识，不改原答案及评分。独立测试用微型样本穷举每个纳秒和所有配法，另含同刻多行、只在单个偏移可解、缺失、无解和资源超限。
+
+## 打印列表以前的耗时能分开吗
+
+[固定版本的推荐服务](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/recommendationservice/recommendation_server.py#L61-L77)先同步调用商品目录的 `ListProducts`，再抽样、记录推荐列表、构造返回对象。之前的商品页对照从打印之后开始。现在用[同一方法的执行记录](../experiments/business/recommendation_intervals.py)检查打印之前的三种等待。
+
+固定 9 件商品、同一输入、相同的合法选择和返回顺序。校验原文件摘要，只执行原版 Python 方法。依赖用内存桩，计时用一个进程的虚拟单调时钟。无额外等待时方法共 3 毫秒，打印在第 2.68 毫秒，目录调用占 1.8 毫秒。这些基础值和额外等待均为实验设定。
+
+| 额外等待位置 | 方法总计 ms | 何时打印 ms | 同次目录调用 ms |
+| --- | ---: | ---: | ---: |
+| 无 | 3 | 2.68 | 1.8 |
+| 目录客户端调用期间 | 203 | 202.68 | 201.8 |
+| 推荐抽样期间 | 203 | 202.68 | 1.8 |
+| 两处各半 | 203 | 202.68 | 101.8 |
+| 打印后构造返回对象 | 203 | 2.68 | 1.8 |
+
+把等待改为 400 毫秒再做同样四组。9 组的日志内容和返回结果完全相同。方法总计加打印位置可区分 5 组观测，加入同一请求的目录调用区间后可区分 9 组。5 个哈希种子输出一致。入口和打印时刻本就需要额外观测，这里给基线多提供了信息。
+
+两笔请求分别多等 200 和 400 毫秒。甲组目录调用多等 200 和 0 毫秒，乙组多等 0 和 200 毫秒。两边各自的完整耗时分布相同，连打印时刻都一样。第一笔的等待位置却完全相反。因此，即使能看到[两侧的直方图](RPC_MEDIANS.md)，仍需按同一请求核实。
+
+[CRISP](https://www.usenix.org/conference/atc22/presentation/zhang-zhizhou)研究按请求关键路径查耗时。此处仅检查一条同步调用，用相同进程、同一条追踪和直接父子关系关联。客户端计时包含不同阶段的等待，[gRPC 也区分调用与尝试](https://grpc.io/docs/guides/opentelemetry-metrics/)。区间长时应补查调用内部的尝试和服务端计时，短时应查调用前后还有哪些工作。不能把前者全部判为网络或目录故障，也不能把后者判为推荐代码用掉的 CPU 时间。返回时刻止于 Python 方法退出。
+
+~~~powershell
+python -B -m experiments.business.recommendation_intervals --source <固定源码根目录>
+python -B -m pytest tests/test_recommendation_intervals.py tests/test_product_route.py
+~~~
+
+[反例测试](../tests/test_recommendation_intervals.py)核对同时在途的请求、重复与缺失、不同进程、错误的父调用和计时冲突。现有 [OBI 配置](../monitoring/obi-values.yaml)没有导出这些逐笔区间，不将实验观测补到历史题。
