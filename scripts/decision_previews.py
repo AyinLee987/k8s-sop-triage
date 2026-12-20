@@ -18,6 +18,7 @@ from triage import (
     currency_pair,
     currency_probe,
     decision_previews,
+    locust_claim,
     restart_claim,
 )
 
@@ -412,6 +413,13 @@ def render(report):
         lines.extend(["## 重启计数覆盖了哪些容器", ""])
         for check in report["restart_checks"]:
             lines.append(f"- {check['run'] or '本次输入'}　" + restart_claim.describe(check))
+        lines.append("")
+    if report.get("locust_checks"):
+        if lines[-1]:
+            lines.append("")
+        lines.extend(["## Locust 累计失败率能否算得通", ""])
+        for check in report["locust_checks"]:
+            lines.append(f"- {check['run'] or '本次输入'}　" + locust_claim.describe(check))
         lines.append("")
     if report.get("cart_write_checks"):
         if lines[-1]:

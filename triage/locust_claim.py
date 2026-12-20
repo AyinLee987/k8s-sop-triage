@@ -55,6 +55,37 @@ def _statement(pending):
     return hits[0] if len(hits) == 1 else None
 
 
+def arithmetic(pending, turn):
+    """Check only internal consistency, without selecting a source or proposing a correction."""
+    try:
+        if type(turn) is not int or turn < 1 or not (claim := _statement(pending)):
+            return None
+        n, failures = claim["n"], claim["failures"]
+        hundredths = int(claim["percent"].replace(".", ""))
+        if failures > n:
+            reason = "count"
+        elif hundredths > 10_000 or 2 * abs(10_000 * failures - hundredths * n) > n:
+            # Halfway between two hundredths, accept either display, including binary float ties.
+            reason = "rate"
+        else:
+            return None
+        return {"turn": turn, "line": claim["line"], "reason": reason}
+    except dispatch_review._INVALID:
+        return None
+
+
+def describe(check):
+    issue = (
+        "失败数超过请求数"
+        if check["reason"] == "count"
+        else "按失败数除以请求数计算，保留两位小数的百分比与报告不符"
+    )
+    return (
+        f"第 {check['turn']} 轮完整答复第 {check['line']} 行，{issue}。"
+        "请对照同一张累计表核实三个数字。仅凭算式无法确定哪项填错。"
+    )
+
+
 def references(raw, trace, view):
     """Show every numerically matching complete table. Never identify an operation or a time window."""
     try:
