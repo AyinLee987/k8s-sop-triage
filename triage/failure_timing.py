@@ -206,7 +206,13 @@ def inspect(record, trace, scope_view) -> dict | None:
     fact = selection.fact
     if not (data := _collect(record, events, selection)):
         return None
+    from triage import latency_filters
+
     failures, samples, pages, exclusions = data
+    # Do not silently drop a conflicting comparison page or choose a different failure.
+    calls = {fact["call"], *(p["call"] for p in pages)}
+    if not latency_filters.archived(record, events, calls):
+        return None
     checkout = _compare(failures, samples, pages)
     checkout["conflict_pages"] = exclusions
     view = {

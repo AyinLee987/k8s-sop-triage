@@ -293,8 +293,10 @@ def inspect(record, trace, observations):
     # in the same visible evidence, without adding request IDs to the output.
     method, stamps = None, ()
     if "tool_calls" in record:
+        from triage import latency_filters
+
         groups = [g for g in _failure_groups(record, trace["events"]) if g.fact == ev]
-        if len(groups) != 1:
+        if len(groups) != 1 or not latency_filters.archived(record, trace["events"], {ev["call"]}):
             return result
         method, stamps = groups[0].method, groups[0].members.values()
     if ev["kind"] == "http_500_burst" and not _completion_second(item["explains"], stamps, ev["count"]):
