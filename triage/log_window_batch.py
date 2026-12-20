@@ -118,7 +118,8 @@ class WindowBatch:
             key = receipt._request_digest
             _require(key not in self._notes and not self._host.limited)
             self._host.accepted[key] = message
-            self._notes[key] = (log_delivery._hash(message), description, extra)
+            stream = self._sources and "streams" in info
+            self._notes[key] = (log_delivery._hash(message), description, extra, stream)
         except Exception:  # noqa: BLE001 - conflicting evidence invalidates this batch
             self._start = self._host = None
 
@@ -150,7 +151,7 @@ class WindowBatch:
         return result
 
     def input(self, history, *, compacted, max_added_bytes=1024, existing=None):
-        """Apply all captured offsets or none. Existing host annotations always have priority."""
+        """Preserve host text and existing offsets before adding the entire new stream-warning group."""
         host, self._host = self._host, None
         start, self._start = self._start, None
         notes, self._notes = self._notes, {}
@@ -168,7 +169,8 @@ class WindowBatch:
             calls = {r["id"]: r["function"] for r in history[size - 1]["tool_calls"]}
             budget = max_added_bytes
             edits = {}
-            extra_cost = 0
+            stream_edits = {}
+            stream_cost = extra_cost = 0
             for i in range(size, len(history)):
                 row, current = history[i], base[i]
                 _require(row["role"] == "tool")
@@ -190,13 +192,25 @@ class WindowBatch:
                 key = log_delivery._hash([cid, fn["name"], fn["arguments"]])
                 if key not in notes:
                     continue
-                digest, description, extra = notes.pop(key)
+                digest, description, extra, stream = notes.pop(key)
                 _require(positions[key] == i and digest == log_delivery._hash(_bare(row)))
                 suffix = f"\n\n{self._mark}第 {turn} 轮 #{issued[cid]}。{description}"
-                budget -= len(suffix.encode("utf8"))
-                extra_cost += len(extra.encode("utf8"))
-                edits[i] = suffix, extra
+                cost = len(suffix.encode("utf8"))
+                if stream:
+                    # Never leave a success claim without its cross-container qualification.
+                    _require(not extra)
+                    stream_cost += cost
+                    stream_edits[i] = suffix, ""
+                else:
+                    budget -= cost
+                    extra_cost += len(extra.encode("utf8"))
+                    edits[i] = suffix, extra
             _require(not notes and budget >= 0)
+            if stream_cost <= budget:
+                budget -= stream_cost
+                edits.update(stream_edits)
+            if not edits:
+                return base
             result = deepcopy(base)
             _require(result is not base and holmes_io._same_json(base, result))
             _require(host.positions(history, size) == positions)

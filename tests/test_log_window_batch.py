@@ -11,7 +11,7 @@ from triage import drift_prompt, log_delivery
 from triage import log_window_batch as batch
 
 
-def _fixture(*, accept=True, wrong=False, empty=False, sources=False):
+def _fixture(*, accept=True, wrong=False, empty=False, sources=False, streams=()):
     items = []
     for i in range(2):
         req, call, msg = pair()
@@ -55,6 +55,8 @@ def _fixture(*, accept=True, wrong=False, empty=False, sources=False):
                 "window": note,
                 "overlap": {"pairs": i + 1, "shown_pairs": 0},
             }
+        if i in streams:
+            note = {"check": "sources", "current": "read", "previous": "read", "streams": "different"}
         with patch.object(log_delivery.log_observer, "profile", return_value=(call.result, note)) as profile:
             fetch = log_delivery.observe(lambda *_, r=call.result: r, window_bounds=True)
 
@@ -246,3 +248,44 @@ def test_extra_counts_never_displace_host_source_or_clock_evidence():
         assert "匹配" not in r["content"] and "默认" in r["content"] and "时间筛选" in r["content"]
     assert run(minimum)[0] == basic
     assert all("默认" not in r["content"] for r in run(minimum - 1)[0][2:])
+
+
+@pytest.mark.parametrize("position", [0, 1])
+def test_stream_group_never_displaces_a_time_warning_or_host_text(position):
+    marker = "\n\n" + drift_prompt._COUNT_GUIDE
+
+    def invoke(cap):
+        watch, h, *_ = _fixture(empty=True, sources=True, streams=(position,))
+        host = deepcopy(h)
+        host[2]["content"] += marker
+        before = deepcopy(host)
+        result = watch.input(h, existing=host, compacted=False, max_added_bytes=cap)
+        assert host == before and result[2]["content"].startswith(host[2]["content"])
+        assert watch.input(h, existing=host, compacted=False) is host
+        return [r["content"][len(base["content"]) :] for r, base in zip(result[2:], host[2:], strict=True)]
+
+    full = invoke(1024)
+    assert "容器标签不同" in full[position]
+    assert "时间筛选" in full[1 - position] and "匹配" in full[1 - position]
+    base = invoke(len((marker + "".join(full)).encode()) - 1)
+    assert "容器标签不同" in base[position] and "匹配" not in base[1 - position]
+    minimum = len((marker + "".join(base)).encode())
+    assert invoke(minimum) == base
+    fallback = invoke(minimum - 1)
+    assert not fallback[position] and "时间筛选" in fallback[1 - position]
+    old_cost = len((marker + base[1 - position]).encode())
+    assert invoke(old_cost)[1 - position] == base[1 - position]
+    assert not any(invoke(old_cost - 1))
+
+
+def test_pure_stream_batch_never_keeps_only_the_first_warning():
+    def invoke(cap):
+        watch, h, *_ = _fixture(empty=True, sources=True, streams=(0, 1))
+        result = watch.input(h, compacted=False, max_added_bytes=cap)
+        return [r["content"][len(base["content"]) :] for r, base in zip(result[2:], h[2:], strict=True)]
+
+    full = invoke(1024)
+    assert all("容器标签不同" in s for s in full)
+    cost = len("".join(full).encode())
+    assert invoke(cost) == full
+    assert invoke(cost - 1) == ["", ""]

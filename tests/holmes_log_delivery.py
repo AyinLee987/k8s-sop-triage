@@ -117,8 +117,20 @@ def report(source):
     cost = sum(len(note.encode("utf-8")) for note in notices)
     require(0 < cost < 1024)
     require(deliver(observed, batch, cap=cost) == (original, notices))
-    for kwargs in ({"cap": cost - 1}, {"compacted": True}):
-        require(deliver(observed, batch, **kwargs) == (original, [""] * len(batch)))
+    require(deliver(observed, batch, compacted=True) == (original, [""] * len(batch)))
+    kept = ["", "", notices[2], ""]
+    require(deliver(observed, batch, cap=cost - 1) == (original, kept))
+    base_cost = len(notices[2].encode("utf-8"))
+    require(deliver(observed, batch, cap=base_cost) == (original, kept))
+    require(deliver(observed, batch, cap=base_cost - 1) == (original, [""] * len(batch)))
+    for n, first in product((5, 6), (False, True)):
+        mixed = [((SERVER,), (HELPER,))] * n
+        mixed.insert(0 if first else n, ((SERVER,), None))
+        pair, group = deliver(observed, mixed)
+        require(pair == deliver(baseline, mixed)[0])
+        require("前一容器读取失败" in group[0 if first else n])
+        require(sum("容器标签不同" in s for s in group) == (n if n == 5 else 0))
+        stats[f"mixed_{n}_bytes"] = len("".join(group).encode("utf-8"))
     for case in [((SERVER,), ("unknown",)), (("other/server",), None)]:
         require(not compare(case)[1])
     require(not any(deliver(observed, [((SERVER,), (HELPER,))] * 8)[1]))
