@@ -157,18 +157,38 @@ def markdown(note):
         ),
         "",
         (
-            "以下为可见的完整累计表，按原显示顺序列出。每格为失败数/总数，随后是平均/最小/最大/中位耗时（毫秒）。"
-            "同页可能有重叠快照。不可相加，也不能当作当次告警窗口的统计。"
+            "以下为可见的完整累计表，按原显示顺序列出。各接口列为失败数/总数和平均/最小/最大/中位耗时（毫秒）。"
+            "总计覆盖全部 14 个请求系列。快照可能重复或来自不同运行，不可相加，也不能当作当次告警窗口的统计。"
         ),
         "",
-        "| 工具调用与表格行号 | 可见轮次 | GET /cart | POST /cart | POST /cart/checkout |",
-        "|---|---:|---|---|---|",
+        "| 归档调用与表格行号 | 可见轮次 | 累计失败数/总请求数（失败率） | GET /cart | POST /cart | POST /cart/checkout |",
+        "|---|---:|---|---|---|---|",
     ]
+    denominators = {}
     for table in note["tables"]:
+        total = table["total"]
+        failures, count = total["failures"], total["n"]
+        # Match the order of operations in Locust 2.33.2 and the page validator.
+        percent = f"{failures / count * 100:.2f}%"
+        if failures:
+            denominators.setdefault((failures, percent), set()).add(count)
         lines.append(
             f"| #{table['call']} 第 {table['first']}–{table['last']} 行 | {table['visible_from']} | "
+            f"第 {total['line']} 行 · {failures}/{count}（{percent}） | "
             f"{_stats(table['get'])} | {_stats(table['post'])} | {_stats(table['checkout'])} |"
         )
+    for (failures, percent), counts in denominators.items():
+        if len(counts) > 1:
+            options = "、".join(map(str, sorted(counts)))
+            lines.extend(
+                [
+                    "",
+                    (
+                        f"累计失败 {failures} 次、失败率显示为 {percent} 的总计行，分母有 {options}。"
+                        "仅凭失败次数和显示比例不能确定报告引用的是哪一行，请核对总请求数。"
+                    ),
+                ]
+            )
     if note["tests"]:
         lines.extend(["", *_test_lines(note)])
     lines.extend(
