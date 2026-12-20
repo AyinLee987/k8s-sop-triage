@@ -109,3 +109,46 @@ def test_window_independent_scope_and_ambiguous_names():
 
 def test_frozen_version():
     assert len(audit.library()) == 12
+
+
+def _row(case, issued, turn, *, pod="p", target=KEY, first=True, status="never", problem=False):
+    return audit._Log(
+        case, target, pod, turn, turn + 1, issued, first, status, "flagged" if problem else "nonempty"
+    )
+
+
+def test_control_needs_another_history_and_same_service_and_stage():
+    issue = _row(1, 1, 3, problem=True)
+    rows = [issue, _row(1, 2, 3), _row(2, 1, 1, target="other"), _row(3, 1, 4, first=False)]
+    stats = audit._comparison(rows)["matched_never"]
+    assert stats["any_peer"] == 0
+    rows += [_row(4, 2, 2, status="before"), _row(5, 1, 7)]
+    stats = audit._comparison(rows)["matched_never"]
+    assert stats["peer_before"] == stats["peer_never"] == stats["both_in_distinct_cases"] == 1
+
+
+def test_followup_must_come_after_reply_and_may_be_shared(monkeypatch):
+    issues = [_row(1, i, 1, problem=True) for i in (1, 2)]
+    rows = issues + [_row(1, 3, 1), _row(1, 4, 2, pod="other"), _row(2, 3, 2)]
+    assert all(not audit._after(row, rows) for row in issues)
+    rows.extend([_row(1, 5, 3, first=False), _row(1, 6, 4, first=False)])
+
+    def peer(action, source, first, _addresses):
+        assert first == 5 and source in (1, 2)
+        return {
+            "phase": "later",
+            "state": "nonempty",
+            "relation": "other",
+            "test": "include_only",
+            "hits": int(source == 1),
+            "shown": 2,
+        }
+
+    monkeypatch.setattr(audit.drift_followup, "_peer", peer)
+    flagged = {i: {"kind": "empty_by_construction"} for i in (1, 2)}
+    stats = audit._followups(rows, flagged, {row.issued: row.issued for row in rows})
+    assert stats["later_nonempty_same_pod"] == 2
+    assert stats["later_histories"] == stats["later_distinct_pages"] == 1
+    assert stats["include_only"] == 2
+    assert stats["include_only_any"] == 1
+    assert stats["include_only_all"] == stats["narrow"] == 0

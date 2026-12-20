@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import sys
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts import incident_drift, redecision
+from scripts import drift_followup, incident_drift, redecision
 from triage import (
     decision_drift,
     holmes_io,
@@ -107,12 +108,135 @@ def _target(req, docs, *, check_window=True):
     return None
 
 
+@dataclass(frozen=True, repr=False)
+class _Log:
+    case: int
+    target: str
+    pod: str
+    turn: int
+    visible_from: int
+    issued: int
+    first: bool
+    exposure: str
+    outcome: str
+
+
+def _logs(case, history, archive, docs, events, actions, followups):
+    # A phase is defined by the first identifiable log request for this service.
+    # Concurrent siblings stay in the same phase regardless of reply ordering.
+    flagged = {a["issued"]: a for a in actions}
+    reads = {}
+    first, controls, logs = {}, set(), []
+    counts = Counter()
+    for pos, req, reply in tool_coach._arrivals(history, latest_only=False):
+        if req["function"]["name"] != "fetch_pod_logs":
+            continue
+        target = _target(req, docs, check_window=False)
+        if not target:
+            counts["unmapped"] += 1
+            continue
+        turn = pos["turn"]
+        initial = first.setdefault(target, turn) == turn
+        page = drift_followup._read(pos, req, reply)
+        outcome = page.state if page else "unverified"
+        if pos["issued"] in flagged:
+            outcome = "flagged"
+        elif outcome == "nonempty":
+            controls.add(pos["issued"])
+        counts[outcome] += 1
+        if outcome in ("nonempty", "flagged"):
+            require(page is not None)
+            reads[pos["issued"]] = page
+            status = timing(events.get(target, ()), turn)
+            params = query_review._object(req["function"]["arguments"])
+            logs.append(
+                _Log(
+                    case,
+                    target,
+                    params["pod_name"],
+                    turn,
+                    pos["visible_from"],
+                    pos["issued"],
+                    initial,
+                    status,
+                    outcome,
+                )
+            )
+    if controls:
+        incident_drift._receipts(history, archive, controls)
+    followups.update(_followups(logs, flagged, reads))
+    return logs, counts
+
+
+def _followups(logs, flagged, reads):
+    followups = Counter()
+    first_pages = set()
+    for row in logs:
+        if row.outcome != "flagged" or row.exposure != "never":
+            continue
+        later = _after(row, logs)
+        if not later:
+            continue
+        first = min(later, key=lambda r: (r.visible_from, r.issued))
+        first_pages.add(first.issued)
+        action = flagged[row.issued]
+        peer = drift_followup._peer(action, reads[row.issued], reads[first.issued], set())
+        require(peer["phase"] == "later" and peer["state"] == "nonempty")
+        followups["later_nonempty_same_pod"] += 1
+        followups["narrow"] += peer["relation"] in drift_followup._NARROW
+        followups["source_" + action["kind"]] += 1
+        test = peer["test"]
+        followups[test] += 1
+        if "hits" in peer:
+            followups[test + "_any"] += peer["hits"] > 0
+            followups[test + "_all"] += peer["hits"] == peer["shown"]
+    followups.update(later_histories=int(bool(first_pages)), later_distinct_pages=len(first_pages))
+    return followups
+
+
+def _after(row, logs):
+    return [
+        r
+        for r in logs
+        if r.outcome == "nonempty"
+        and r.case == row.case
+        and r.pod == row.pod
+        and r.target == row.target
+        and r.turn >= row.visible_from
+        and r.exposure == "never"
+    ]
+
+
+def _comparison(logs):
+    """Report overlap with other investigations, never count reused peers as independent trials."""
+    controls = [r for r in logs if r.outcome == "nonempty"]
+    stats = defaultdict(Counter)
+    for row in logs:
+        group = stats[row.outcome]
+        group[row.exposure] += 1
+        if row.outcome != "flagged":
+            continue
+        peers = [
+            r for r in controls if r.case != row.case and r.target == row.target and r.first == row.first
+        ]
+        before = {r.case for r in peers if r.exposure == "before"}
+        never = {r.case for r in peers if r.exposure == "never"}
+        strata = stats["matched_" + row.exposure]
+        strata["actions"] += 1
+        strata["any_peer"] += bool(peers)
+        strata["peer_before"] += bool(before)
+        strata["peer_never"] += bool(never)
+        strata["both_in_distinct_cases"] += bool(before and never and len(before | never) > 1)
+    return dict(stats)
+
+
 def collect():
     docs = library()
     counts = Counter()
     per_doc = {name: Counter() for name in docs}
     by_kind = defaultdict(Counter)
-    for _, raw in redecision._records():
+    logs, log_counts, followups = [], Counter(), Counter()
+    for case, (_, raw) in enumerate(redecision._records()):
         history = holmes_io.evidence_history(raw)
         archive = raw["tool_calls"]
         events = receipts(history, archive, docs)
@@ -120,6 +244,9 @@ def collect():
         require(report and report["last"] == "answer")
         actions = [a for a in decision_drift.verified_actions(report) if a["issued"] is not None]
         rows = incident_drift._bind(history, archive, actions)
+        sample, totals = _logs(case, history, archive, docs, events, actions, followups)
+        logs.extend(sample)
+        log_counts.update(totals)
         requests = list(holmes_io.completed_tools(history)[0].values())
         counts["histories"] += 1
         counts["actions"] += len(rows)
@@ -152,7 +279,14 @@ def collect():
                 if source and not target:
                     counts["window_relaxed_extra_" + timing(events.get(source, ()), row["turn"])] += 1
     require(counts["histories"] == 24 and counts["actions"] == 40)
-    return {"totals": counts, "histories_by_document": per_doc, "actions_by_kind": by_kind}
+    return {
+        "totals": counts,
+        "histories_by_document": per_doc,
+        "actions_by_kind": by_kind,
+        "all_log_calls": log_counts,
+        "log_comparison": _comparison(logs),
+        "without_service_doc": followups,
+    }
 
 
 if __name__ == "__main__":
