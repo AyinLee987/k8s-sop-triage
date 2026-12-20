@@ -241,15 +241,36 @@ def has_dependency_error(text: str) -> bool:
     return bool(DEP_ERROR.search(text or ""))
 
 
-def client_redis_overrides(workload: dict) -> list[str]:
-    """REDIS_* variables written directly into the workload (a literal value), instead of coming from
-    app-config / the redis-auth Secret. Per the SOP these point at a client-side root cause."""
+def client_redis_overrides(workload: dict, *, client: str | None = None,
+                           namespace: str | None = None) -> list[str] | None:
+    """Literal assignments on the named client only. None means the template could not be checked."""
+    if not isinstance(workload, dict) or "error" in workload or workload.get("truncated"):
+        return None
+    containers = workload.get("containers")
+    if not isinstance(containers, list) or not all(isinstance(c, dict) for c in containers):
+        return None
+    if client is not None:
+        if (client not in ("worker", "api") or not namespace or workload.get("namespace") != namespace
+                or workload.get("kind") != "Deployment" or workload.get("name") != client):
+            return None
+        containers = [c for c in containers if c.get("name") == client]
+    if len(containers) != 1:
+        return None
+    env = containers[0].get("env")
+    if not isinstance(env, list) or not all(isinstance(e, str) for e in env):
+        return None
     out = []
-    for c in (workload or {}).get("containers", []):
-        for e in c.get("env", []):
-            name, sep, value = e.partition("=")
-            if sep and name in ("REDIS_HOST", "REDIS_PORT", "REDIS_PASSWORD"):
-                out.append(f"{name}={config_privacy.literal(name, value)}")
+    seen = set()
+    for entry in env:
+        name, sep, value = entry.partition("=")
+        key = name.partition(" <- ")[0]
+        if key not in ("REDIS_HOST", "REDIS_PORT", "REDIS_PASSWORD"):
+            continue
+        if key in seen:
+            return None
+        seen.add(key)
+        if sep and name == key:
+            out.append(f"{key}={config_privacy.literal(key, value)}")
     return out
 
 

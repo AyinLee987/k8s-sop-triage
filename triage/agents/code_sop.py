@@ -113,7 +113,7 @@ class CodeSopAgent(Agent):
             elif sop_steps.has_dependency_error(logs):
                 if redis_auth_review.branch(ab, evidence, namespace) in ("api", "worker"):
                     selected = (ab.representative["name"],)
-                bundle.update(self._dependency_bundle(tools, overview, evidence.get("workload") or {}, selected))
+                bundle.update(self._dependency_bundle(tools, overview, evidence.get("workload") or {}, ab.name, selected))
             image = pod_images.diagnosis(ab, evidence, namespace) if ab.branch == "image" else None
             if image and image.status == "root_cause_found":
                 bundle = {"镜像核对（归因时请逐条引用 evidence，按 object 指明故障对象）":
@@ -188,7 +188,7 @@ class CodeSopAgent(Agent):
             if ref in app["dependency_lines"]:
                 bundle["触发依赖检查的日志"] = app["dependency_lines"][ref][-1]
                 selected = {pod for client, pod in redis_auth_review.affected(app, overview) if client == name}
-                bundle.update(self._dependency_bundle(tools, overview, workload, selected))
+                bundle.update(self._dependency_bundle(tools, overview, workload, name, selected))
             if app["log_gaps"]:
                 bundle["日志缺口"] = app["log_gaps"]
             if "worker_delay_check" in app and app["slow_lines"]:
@@ -314,11 +314,15 @@ class CodeSopAgent(Agent):
         return AgentResult(Diagnosis("no_fault_found", "no_fault", "按 SOP 检查未发现故障", None,
                                      ["工作负载就绪情况：" + "; ".join(checked), "各工作负载最近日志无错误"], []))
 
-    def _dependency_bundle(self, tools, overview, client_workload: dict, clients=()) -> dict:
+    def _dependency_bundle(self, tools, overview, client_workload: dict, name: str, clients=()) -> dict:
         """Jump rule from 00-index / step 5: client overrides first, then the dependency (30-redis) — collected by code."""
         tools.trace.add(type="sop_step", name="follow_dependency")
-        overrides = sop_steps.client_redis_overrides(client_workload)
+        overrides = sop_steps.client_redis_overrides(client_workload, client=name, namespace=overview.get("namespace"))
         result = {}
+        if overrides is None:
+            overrides = "无法核实客户端容器的配置来源，不能推断是否直接赋值"
+        elif len(client_workload["containers"]) > 1:
+            result["客户端容器"] = f"只核对 {name} 容器。其他容器的变量不能证明该客户端覆盖了配置或密码发生轮换。"
         if clients:
             changes = {p["name"]: p[redis_source.SOURCE_FIELD] for p in overview["pods"]
                        if p.get("name") in clients and redis_source.SOURCE_FIELD in p}

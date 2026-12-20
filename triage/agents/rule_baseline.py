@@ -97,7 +97,8 @@ class RuleBaselineAgent(Agent):
     # ---- dependency errors: 10-api / 20-worker, then 30-redis ----
     def _dependency(self, kind, name, workload, text, lines, namespace, tools, overview) -> Diagnosis:
         client = {"kind": kind, "name": name, "namespace": namespace}
-        overrides = sop_steps.client_redis_overrides(workload)
+        checked = sop_steps.client_redis_overrides(workload, client=name, namespace=namespace)
+        overrides = checked or []
         host_port = [o for o in overrides if o.startswith(("REDIS_HOST", "REDIS_PORT"))]
         password = [o for o in overrides if o.startswith("REDIS_PASSWORD")]
         if host_port and UNREACHABLE.search(text):
@@ -107,11 +108,14 @@ class RuleBaselineAgent(Agent):
             return Diagnosis("root_cause_found", "dependency_auth_failed", f"{kind}/{name} 的 Redis 密码被覆盖为字面值",
                              client, [lines[-1][:300], *password])
         dep = sop_steps.follow_dependency(tools, overview)
-        return self._decide_dependency(dep, lines, namespace) or Diagnosis(
+        # A helper's literal says nothing about the password the client actually loaded.
+        single = checked is not None and len(workload["containers"]) == 1
+        return self._decide_dependency(dep, lines, namespace, allow_rotation=single) or Diagnosis(
             "undetermined", "other", f"{kind}/{name} 报依赖错误，现有证据无法定位根因", client,
             [lines[-1][:300]], ["依赖错误的根因未确定", *dep.get("service_unknowns", [])])
 
-    def _decide_dependency(self, dep: dict, client_lines: list[str], namespace: str) -> Diagnosis | None:
+    def _decide_dependency(self, dep: dict, client_lines: list[str], namespace: str, *,
+                           allow_rotation: bool = True) -> Diagnosis | None:
         """30-redis.md steps 1-8, in order."""
         redis = {"kind": "StatefulSet", "name": sop_steps.DEPENDENCY, "namespace": namespace}
         client_text = "\n".join(client_lines)
@@ -135,7 +139,7 @@ class RuleBaselineAgent(Agent):
                              redis, [f"redis-config: maxmemory {diff['maxmemory']}", client_ev])
         if diff.get("auth_override") or dep.get("probe_auth_failures"):
             return redis_auth_review.file_diagnosis(dep, namespace)
-        if AUTH.search(client_text) and (dep.get("ready_replicas") or 0) >= 1:  # step 6: only some clients fail
+        if allow_rotation and AUTH.search(client_text) and (dep.get("ready_replicas") or 0) >= 1:  # step 6
             return Diagnosis("root_cause_found", "dependency_auth_failed",
                              "Secret redis-auth 的密码被轮换，新起的 Pod 用新密码，Redis 仍用旧密码",
                              {"kind": "Secret", "name": "redis-auth", "namespace": namespace},
