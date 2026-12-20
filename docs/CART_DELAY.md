@@ -330,3 +330,11 @@ python -B -m pytest tests/test_cart_write_delivery.py
 [本地成本](../scripts/cart_read_pair_cost.py)以每次读取 1000、10000、40000 条各不相同的已识别完成日志计，两页摘要构建与覆盖核算每对平均 CPU 约 2.4、23.9、99.6 毫秒，Python 分配峰值约 0.33、2.80、11.78 MiB。Windows / Python 3.12.10，分别跑 320、32、8 对，内存另测一对。未含输入构造、解析、筛选、历史核验与复制、回执、模型和工具延时。仅建议有针对性地启用。
 
 复现使用固定依赖 LiteLLM 1.103.5、OpenAI Python 2.44.0、Pydantic 2.13.4，本地价格表及内存日志。执行 `python -B -m scripts.cart_read_stream --source "$HOLMES_SOURCE"` 和 `python -B -m scripts.cart_read_pair_cost`。
+
+## 为什么知道补回一条仍可能报错状态
+
+[四组成对反例](../scripts/cart_read_provenance.py)固定首批只识别一条且没展示，补页展示两条，计数提示都说补回一条。例如一边首批是 500，补查多出一条晚于首查时段的 302。另一边首批是 302，补查多出一条早于首查时段的 500。两边补页都按 500、302 排列。[固定版 Holmes 的单容器格式](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L615-L617)只展示正文，缺少前缀里的容器时钟。
+
+四对八份工单中，每对的两张客户端回包、原始工具消息、单次诊断、两次核验计数、固定版主循环各轮输入和保存历史都逐字相同。首批状态却不同，每对恰好一侧为 5xx。固定选首行、尾行、优先选 5xx 各答对 4/8，全部拒答则无错报也无可用答案。实验者按带时钟原文做局部行号映射可答 8/8。后者仅用于确定可达到的上限，尚未把行号交给模型。命令为 `python -B -m scripts.cart_read_provenance --source "$HOLMES_SOURCE"`。
+
+[OpenTelemetry 的 log.record.uid](https://opentelemetry.io/docs/specs/semconv/registry/attributes/log/) 和 [CloudWatch 的 eventId](https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_FilteredLogEvent.html) 提供了可借鉴的事件标识。当前输入并无这种保证。借鉴 [AgentRx](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/) 记录每一步可核验证据的做法，以及[局部引用编号研究](https://arxiv.org/abs/2612.17422)，下一步只给已展示的日志做页内引用。另有[引用粒度研究](https://arxiv.org/abs/2604.01432)提示更细的引用未必改善回答。两篇预印本的任务均不同，仍需单独测模型是否用对。
