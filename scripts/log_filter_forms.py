@@ -62,11 +62,19 @@ def _call(api, params, cid):
     return message, call.to_llm_message(), call.result, call.to_client_dict()
 
 
-def fixture(source, argument_source=None, *, rows=_ROWS, clock=_Clock):
+def fixture(source, argument_source=None, *, rows=_ROWS, clock=_Clock, container_lines=None, precise=False):
     api = log_arguments_repro.load(argument_source or source)
     logs = log_window_repro._load(source)
-    lines = "\n".join(
-        f"[{_BASE['pod_name']}/server] 2026-02-01T12:{minute:02d}:06Z {msg}" for minute, msg in rows
+    if precise:
+        from triage import log_precision
+
+        log_precision.install(logs.filter_logs.__globals__)
+    lines = (
+        container_lines
+        if container_lines is not None
+        else "\n".join(
+            f"[{_BASE['pod_name']}/server] 2026-02-01T12:{minute:02d}:06Z {msg}" for minute, msg in rows
+        )
     )
 
     def read(_params, previous):
