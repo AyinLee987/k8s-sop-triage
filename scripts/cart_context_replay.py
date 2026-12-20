@@ -23,7 +23,7 @@ from triage.redecision import require
 _DIGEST = "19a0d543e25372015a6c8a8eddb16e5c9721b8f5976d66cab9db337f3102de8f"
 
 
-def bind(raw):
+def bind(raw, *, usage_type=None):
     """Use the original fields and constructor. No telemetry, summarizer, or live token accounting."""
     require(sha256(raw).hexdigest() == _DIGEST)
     from pydantic import BaseModel
@@ -39,7 +39,7 @@ def bind(raw):
     env = {
         "BaseModel": BaseModel,
         "RequestStats": Stats,
-        "ContextWindowUsage": Stats,
+        "ContextWindowUsage": Stats if usage_type is None else usage_type,
         "StreamMessage": Any,
         "LLM": Any,
         "Optional": Optional,
@@ -59,7 +59,8 @@ def bind(raw):
     )
 
     def limit(*, messages, tools, **kw):
-        return env["compact_if_necessary"](llm=model, messages=messages, tools=tools)
+        current = model if usage_type is None else kw["llm"]
+        return env["compact_if_necessary"](llm=current, messages=messages, tools=tools)
 
     return limit
 

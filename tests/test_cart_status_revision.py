@@ -79,3 +79,16 @@ def test_frozen_numeric_fields_and_integrity(monkeypatch):
             changed[edit] = "other"
         with pytest.raises(ValueError):
             study.summarize({}, changed)
+
+
+def test_pinned_model_sources_checked_before_execution(monkeypatch):
+    from hashlib import sha256
+
+    from scripts import cart_model_boundary as pinned
+
+    blob = b"invalid input"
+    with pytest.raises(ValueError):
+        pinned._load(blob, blob)
+    monkeypatch.setattr(pinned, "_LLM", sha256(blob).hexdigest())
+    with pytest.raises(ValueError):
+        pinned._load(blob, blob)

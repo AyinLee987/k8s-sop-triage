@@ -379,3 +379,11 @@ python -B -m pytest tests/test_cart_write_delivery.py
 [交接检查](../triage/cart_read_pair.py)在原对象进入时记住此次内容，允许处理时写入合法的顶层 `token_count`。只有原列表和输出都符合原摘要、二者逐项同值且明确没有压缩才接收新列表。关闭、重入、重复移交、错误或非预期列表均停止补查核验。宿主函数照常调用，返回值与异常原样保留。
 
 同一个 [固定版对照](../scripts/cart_context_replay.py) 保留原来未适配的 0/19。适配后 19/19 在第三次输入收到与模拟处理器逐字相同的提示，工具结果、历史、计数及此前的模型输入保持不变。原处理器返回之后再把第一或第二轮结果换成同文副本，两例均不发。此次验证只覆盖主循环中的实际上下文封装，模型、日志读端和计费仍为模拟。
+
+## 在交给 LiteLLM 前复核既有行号实验
+
+[离线回放](../scripts/cart_model_boundary.py)沿用已核验的上下文交接，再执行固定版 [标签格式化](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/utils/tags.py)、[消息计数](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/llm.py#L782-L870)、[发送前去除内部字段](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/core/llm.py#L958-L1026)。每份工单各跑计数和行号两种提示。底层分词用确定性长度代替，费用和模型回复用本地替身。请求在 Holmes 调用 LiteLLM 的位置截获，不估算实际 token 或费用。
+
+24 条流经过 120 次计数事件，48 次非空列表重建。72 次本地截获均无内部计数字段，只有每条流的第三次输入得到补查提示。按原分组重建的 12 份双工单会话全部通过原有初稿与复核材料的哈希校验。原有结果可以按同一材料复验，没有新增独立模型样本或实际部署。
+
+运行 `python -B -m scripts.cart_model_boundary --source "$HOLMES_SOURCE" --limiter "$LIMITER_FILE" --llm "$LLM_FILE" --tags "$TAGS_FILE"`。最后两项是上面链接的同一固定提交原文件，执行前按原字节校验。

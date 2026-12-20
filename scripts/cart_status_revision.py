@@ -36,7 +36,7 @@ def assignment():
     return {key: (i, arm) for i, ids in enumerate(IDS) for key, arm in zip(ids, ARMS, strict=True)}
 
 
-def pages(source):
+def pages(source, *, exchange=audit.study.stream._Exchange):
     stream = audit.study.stream
     require(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP") == "True")
     require(all(version(k) == v for k, v in stream.loop._VERSIONS.items()))
@@ -49,7 +49,7 @@ def pages(source):
             require(audit.lab._keys(case.first.inputs()).total() == 1)
             for arm in ARMS:
                 with cart_read_pair.Followup(cite=arm == "references") as owner:
-                    actor = stream.drive(source, program, case, owner, "normal")
+                    actor = stream.drive(source, program, case, owner, "normal", exchange=exchange)
                 history = actor.inputs[-1]
                 left, right = history[1]["content"], history[3]["content"]
                 end, split, note = right.partition("\n\n" + drift_prompt._CART_FOLLOWUP)
