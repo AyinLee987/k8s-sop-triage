@@ -192,13 +192,19 @@ def test_worker_interruption_after_finish_survives_restart_without_reinvestigati
 def test_reused_folder_never_claims_an_old_review_or_receipt(tmp_path):
     rx = receiver(tmp_path, [])
     folder = send(rx)
-    first = locator(folder)
-    original = first.read_bytes()
-    assert LINK in original.decode("utf8")
-    second = receiver(tmp_path / "replacement", [])
-    # Simulate an operator retaining the incident folder after replacing the journal.
-    second.out = tmp_path
-    assert send(second) == folder
-    current = locator(folder)
-    assert current != first and first.read_bytes() == original
-    assert "已有" in current.read_text(encoding="utf8") and LINK not in current.read_text(encoding="utf8")
+
+    def contents():
+        return {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+    original = contents()
+    assert LINK in locator(folder).read_text(encoding="utf8")
+    # Simulate a retained folder after a journal rotation, with another occupied suffix.
+    rx.events.rename(tmp_path / "previous.jsonl")
+    old_file = folder.with_name(folder.name + "-2")
+    old_file.write_bytes(b"existing")
+    second = receiver(tmp_path, [])
+    current = send(second)
+    assert current.name == folder.name + "-3" and contents() == original
+    assert old_file.read_bytes() == b"existing"
+    assert LINK in locator(current).read_text(encoding="utf8")
+    assert second.events_since()[-1]["incident"] == current.name

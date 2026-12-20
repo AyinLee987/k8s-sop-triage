@@ -174,9 +174,11 @@ class Gate:
                 return True
         return False
 
-    def offer(self, alerts: list[dict], resolved: list[dict] | None = None) -> tuple[str, str, list[str]]:
+    def offer(self, alerts: list[dict], resolved: list[dict] | None = None, *,
+              reserve: Callable[[str], None] | None = None) -> tuple[str, str, list[str]]:
         """alerts: the notification's firing Boutique alerts; resolved: its resolved ones.
-        Returns ("start", incident id, keys) or ("skip", reason, new keys attached to the open incident)."""
+        A failed directory reservation returns unavailable without consuming new keys or budget.
+        Other decisions are ("start", incident id, keys) or ("skip", reason, attached keys)."""
         with self.lock:
             now = self.clock()
             self._count_day(now)
@@ -209,7 +211,19 @@ class Gate:
                 base = time.strftime("%Y%m%d-%H%M%S", time.gmtime(now)) + "-" + slug
                 incident = base
                 suffix = 1
-                while incident in self.seen.values():  # two incidents in a second with --quiet 0
+                # The journal need not contain every older folder. Reserve on the filesystem
+                # before logging a start or admitting a paid investigation.
+                taken = set(self.seen.values())
+                while True:
+                    if incident not in taken:
+                        try:
+                            if reserve is not None:
+                                reserve(incident)
+                            break
+                        except FileExistsError:
+                            pass
+                        except OSError:
+                            return "unavailable", "incident directory unavailable", []
                     suffix += 1
                     incident = f"{base}-{suffix}"
                 self.seen.update(dict.fromkeys(new, incident))
@@ -591,6 +605,9 @@ class Receiver:
         except (OSError, ValueError):
             pass  # stdout is not part of the journal
 
+    def _reserve(self, incident: str) -> None:
+        (self.out / incident).mkdir(mode=0o700, exist_ok=False)
+
     def handle(self, payload: dict, inline: bool = False) -> tuple[str, str]:
         _validate_payload(payload)
         resolved = [a for a in boutique_alerts(payload) if a.get("status") == "resolved"]
@@ -602,7 +619,7 @@ class Receiver:
         with self.gate.lock:
             if self.journal_failed:
                 raise OSError("receiver journal unavailable")
-            decision, info, keys = self.gate.offer(alerts, resolved)
+            decision, info, keys = self.gate.offer(alerts, resolved, reserve=self._reserve)
             state = {"firing": sorted(self.gate.firing), "last_resolved": self.gate.last_resolved}
             # A crash can leave only the first row of a mixed notification. Persist the ended
             # identities next to its firing snapshot before emitting the human-readable detail.
@@ -627,6 +644,10 @@ class Receiver:
                 if decision == "start":
                     self.gate.finish(info)
                 raise
+        if decision == "unavailable":
+            # The journal recorded any simultaneous recoveries. A transient directory
+            # problem must not disable journal writes or suppress a later retry.
+            raise OSError(info)
         if decision == "start":
             if inline:
                 self.investigate(info, alerts)
@@ -688,7 +709,7 @@ class Receiver:
             try:
                 rec["finished_at"] = utc(self.clock())
                 folder = self.out / incident
-                folder.mkdir(parents=True, exist_ok=True)
+                # This directory was exclusively created at admission, before the start event.
                 _write_file(folder / "incident.json", json.dumps(rec, ensure_ascii=False, indent=1))
                 if self.offline_review and not rec.get("error") and not rec.get("record_only"):
                     try:
