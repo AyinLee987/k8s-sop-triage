@@ -77,6 +77,33 @@ def _controls(history, message, note):
     check(_without(history, note["pages"]), message)
 
 
+def _numeric_controls(history, message, note):
+    """Distinguish a necessary numeric page from an adjacent limited display."""
+    hits = {hit["issued"] for hit in note["numeric"]}
+    numeric = [page for page in note["pages"] if page["issued"] in hits]
+    others = [page for page in note["pages"] if page["issued"] not in hits]
+    require(len(hits) == len(numeric) > 0)
+    if not others:
+        return 0
+
+    def remaining(mask):
+        revised = _without(history, mask)
+        step = decision_drift.pending([*revised, message], compacted=False)
+        require(step is not None)
+        return [
+            r
+            for r in step.get("exclusion_log_checks", [])
+            if r["field"] == note["field"] and r["kind"] == note["kind"]
+        ]
+
+    require(not remaining(numeric))
+    kept = remaining(others)
+    require(len(kept) == 1 and kept[0].get("clauses") == note["clauses"])
+    # Removing one page renumbers later calls. Compare visible fields, not ordinals.
+    require([x["fields"] for x in kept[0]["numeric"]] == [x["fields"] for x in note["numeric"]])
+    return 2
+
+
 def audit(history, archive):
     decision_drift._prefix(history, False)
     require(not history[-1].get("tool_calls"))
@@ -91,6 +118,8 @@ def audit(history, archive):
         if note["kind"] == "partial_display":
             _controls(prefix, pending, note)
             counts["controls"] += 2
+            if note.get("numeric"):
+                counts["numeric_controls"] += _numeric_controls(prefix, pending, note)
 
     raw = {"messages": history, "tool_calls": archive, "result": pending["content"]}
     old = log_coverage.inspect(raw, trajectory.review(raw))

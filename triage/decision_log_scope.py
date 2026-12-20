@@ -6,10 +6,13 @@ not a finding of missed errors. No archive, model reasoning or edits are used.
 
 from __future__ import annotations
 
+import re
+
 from triage import (
     cart_claim,
     cart_request_review,
     decision_format,
+    decision_status,
     dispatch_review,
     log_coverage,
     log_funnel,
@@ -24,6 +27,37 @@ from triage import (
 )
 
 _LOG = "fetch_pod_logs"
+_COMBINED = re.compile(
+    r"(?:^|(?<=[，,；;。]))[ \t]*"
+    r"(?P<both>(?P<errors>日志(?:中)?(?:无|没有)(?:错误|报错))"
+    r"[ \t]*[、，,][ \t]*(?P<status>(?:无|没有)[ \t]*(?:HTTP[ \t]*)?500(?:[ \t]*(?:错误|响应|记录))?))"
+    r"(?=[ \t]*(?:[，,；;。.]|$))",
+    re.ASCII | re.IGNORECASE,
+)
+
+
+def _combined(item):
+    """Locate two independent observations without offering either as a standalone edit."""
+    text = item.get("why")
+    if type(text) is not str or len(text) > 600 or text.count("日志") != 1:
+        return None
+    match = _COMBINED.search(text)
+    if not match:
+        return None
+    scope = log_coverage._claim(item)
+    # The conservative qualifier guard treats 时 followed by a space as a time
+    # boundary. Preserve character offsets for an isolated numeric duration.
+    context = re.sub(
+        r"(^|[，,、；;。])[ \t]*耗时(?=[ \t]+[0-9]+(?:\.[0-9]+)?[ \t]*(?:ms|毫秒)[ \t]*(?:[，,、；;。.]|$))",
+        lambda m: m[0][:-2] + "延迟",
+        text,
+    )
+    if not scope or scope[0] != "frontend" or not wording._observations(context, *match.span("both")):
+        return None
+    return scope[1], {
+        "span": list(match.span("both")),
+        "clauses": {"errors": list(match.span("errors")), "http_500": list(match.span("status"))},
+    }
 
 
 def _partial_claim(item):
@@ -89,16 +123,96 @@ def _pairs(arrivals):
             yield pod, {**pos, "error_line": item.error_line, "completion_line": item.completion_line}
 
 
+def _combined_notes(base, pod, detail, pairs, partials, hits):
+    # A positive witness takes precedence over a partial page. Never assume that
+    # a literal match for 500 in a timestamp is a response code.
+    witnesses = [p for name, p in pairs if not pod or name == pod]
+    if witnesses:
+        return [
+            {
+                **base,
+                **detail,
+                "kind": "visible_pair",
+                "service": "frontend",
+                "measure": "errors_and_http_500",
+                "pages": [min(witnesses, key=_order)],
+            }
+        ]
+    pages = sorted(
+        (
+            p
+            for s, name, p in partials
+            if s == "frontend" and (not pod or pod == name) and not p["multiple_containers"]
+        ),
+        key=_order,
+    )
+    if not pages:
+        return []
+    by_issue = {p["issued"]: p for p in pages}
+    numeric = []
+    for hit in hits:
+        page = by_issue.get(hit["issued"])
+        if page and all(page[k] == hit[k] for k in ("turn", "visible_from", "shown", "available")):
+            numeric.append({"issued": hit["issued"], "fields": hit["fields"]})
+    if not numeric:
+        return []
+    return [
+        {
+            **base,
+            **detail,
+            "kind": "partial_display",
+            "service": "frontend",
+            "pages": pages,
+            "numeric": numeric,
+        }
+    ]
+
+
+def _numeric(note):
+    names = {
+        "timestamp": "时间戳",
+        "request_id": "请求编号",
+        "duration": "耗时",
+        "multiple": "多处非状态字段",
+    }
+    pages = {p["issued"]: p for p in note["pages"]}
+    parts = []
+    for match in note["numeric"]:
+        page = pages[match["issued"]]
+        fields = "、".join(
+            f"{name} {match['fields'][k]} 行" for k, name in names.items() if k in match["fields"]
+        )
+        parts.append(
+            f"发出 #{page['issued']}，第 {page['visible_from']} 轮可见。"
+            f"显示 {page['shown']}/{page['available']} 行。所示行中的数字 500 仅出现在非状态字段（{fields}）。"
+        )
+    other = len(pages) - len(note["numeric"])
+    if other:
+        parts.append(f"另有 {other} 页未显示全部，范围可能重叠。")
+    return "".join(parts) + "未展示的行仍未知。请分别核实错误日志和 HTTP 500 的范围。"
+
+
 def describe(note):
     """Show field-relative character positions and public source coordinates only."""
     left, right = note["span"]
     head = (
         f"第 {note['turn']} 轮提交的 {note['field']} 第 {left + 1} 至 {right} 个字符涉及 {note['service']}。"
     )
+    if "clauses" in note:
+        a, b = note["clauses"]["errors"]
+        c, d = note["clauses"]["http_500"]
+        head += f"错误日志判断在第 {a + 1} 至 {b} 个字符，HTTP 500 判断在第 {c + 1} 至 {d} 个字符。"
+        if "numeric" in note:
+            return head + _numeric(note)
     page = note["pages"][0]
     where = f"#{page['issued']} 从第 {page['visible_from']} 轮可见。"
     if note["kind"] == "visible_pair":
-        claim = {"paired_errors": "错误", "http_500": "500", "http_5xx": "5xx"}[note["measure"]]
+        claim = {
+            "paired_errors": "错误",
+            "http_500": "500",
+            "http_5xx": "5xx",
+            "errors_and_http_500": "错误日志和 HTTP 500",
+        }[note["measure"]]
         return (
             head
             + where
@@ -130,10 +244,20 @@ def review(history, pending):
             return []
         turn, _ = dispatch_review._inventory([*history, pending])
         arrivals = list(tool_coach._arrivals(history, latest_only=False))
-        parts = pairs = None
+        parts = pairs = hits = None
         found = []
         for index, item in enumerate(report.get("not_causes", [])):
             base = {"turn": turn, "field": f"not_causes.{index}.why"}
+            if combo := _combined(item):
+                pod, detail = combo
+                if parts is None:
+                    parts = list(_partials(arrivals))
+                if pairs is None:
+                    pairs = list(_pairs(arrivals))
+                if hits is None:
+                    hits = decision_status.collect(history, latest_only=False)
+                found.extend(_combined_notes(base, pod, detail, pairs, parts, hits))
+                continue
             if claim := _partial_claim(item):
                 service, pod, span = claim
                 if parts is None:
