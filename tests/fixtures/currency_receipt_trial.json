@@ -1,0 +1,106 @@
+{
+  "model": "gpt-6.2-sol",
+  "effort": "ultra",
+  "runs": [
+    {
+      "id": 13375,
+      "kept": "RQ",
+      "material": "27d57295a650e0cf9a56180afc282d3717030d9283ed4dcb090562c53eecc096"
+    },
+    {
+      "id": 15338,
+      "kept": "BQ",
+      "material": "508968e11ddb7d33dfb09fb18dac54cf9efaa72da0631351460a652ad4b8f8a5"
+    },
+    {
+      "id": 15479,
+      "kept": "H",
+      "material": "aec5c043b27731843ad01bebea186ac4ac3badd1d931f891bbdff118ea381ed0"
+    },
+    {
+      "id": 16754,
+      "kept": "BQ",
+      "material": "a89667d134456eaa80472b5ef9f7e7e8b1de07fd9252046b42f966e61825ca91"
+    },
+    {
+      "id": 27288,
+      "kept": "BQ",
+      "material": "89964ff08290961cfd731f124613a8d92d4402f5aa5f25658bff683a7127325a"
+    },
+    {
+      "id": 27750,
+      "kept": "B",
+      "material": "a4e79dfac2a7e7ff40eca390cedc4b202ddadd7be3fbde24a0aa1f93bc2ecdf3"
+    },
+    {
+      "id": 34727,
+      "kept": "H",
+      "material": "aec5c043b27731843ad01bebea186ac4ac3badd1d931f891bbdff118ea381ed0"
+    },
+    {
+      "id": 36081,
+      "kept": "R",
+      "material": "4f7777e60e7851b99ba7b6e420abfd247abbff602484a8e2dbe5b0c6e9d795f1"
+    },
+    {
+      "id": 39108,
+      "kept": "RBQ",
+      "material": "eb81479ce55aa19330b8bc41d578e98985b4a27f5127b9ee7877995d4923f7b8"
+    },
+    {
+      "id": 40860,
+      "kept": "R",
+      "material": "1e4a4932edeb39906eeec9a91ca9474ee9c0e2f8140c58c1b7c5744efeaaa973"
+    },
+    {
+      "id": 62958,
+      "kept": "Q",
+      "material": "273516198c3b46447525869d0dd7fbcb4f2671168640aef008e4bc457a95106d"
+    },
+    {
+      "id": 64021,
+      "kept": "BQ",
+      "material": "130ddc222538f136de48f35aa272fb8bd5e043bf27c1173788fdf2f76566ed25"
+    },
+    {
+      "id": 73973,
+      "kept": "Q",
+      "material": "98b8c0b01e2c4ccff47f59b97f5b16f80e56dd3d208fe3429cd3fa342822de18"
+    },
+    {
+      "id": 77568,
+      "kept": "BQ",
+      "material": "ca9bd58d2d3765c9e11bbf43b0fc30eea7f46d607141ac5983133e8c76881798"
+    },
+    {
+      "id": 77814,
+      "kept": "RQ",
+      "material": "9c5c58258ad282fed387831a159a87032593344ec2ab3fbdcc51c5b779ee3e8e"
+    },
+    {
+      "id": 82319,
+      "kept": "B",
+      "material": "7c75c15278d0f6e6ad620c320b8e9b8c1e5d1edc41868eb6b659685f0bd019e3"
+    },
+    {
+      "id": 83570,
+      "kept": "BQ",
+      "material": "8f5f0760f0ecbcfb085f9222ae7939fcff5ff0f40a3b446f15d6c580060a057c"
+    },
+    {
+      "id": 86401,
+      "kept": "R",
+      "material": "b82eb5458dcb5ade1b50024f7d44759cf8b070b11f103eec194b9ab9bd27fa8b"
+    },
+    {
+      "id": 90066,
+      "kept": "B",
+      "material": "acd79950634cef535fdd4995853815baba0a8a7dfe0e80bf00a7ccdc7b3e1175"
+    },
+    {
+      "id": 90922,
+      "kept": "R",
+      "material": "21356134225a1c2f3dbc27f034bc96123511306125ee8feed16792ada1481691"
+    }
+  ]
+}
