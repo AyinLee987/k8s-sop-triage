@@ -101,3 +101,69 @@ def test_other_modes_remain_exclusive_and_do_not_result_in_extra_reads(extra):
     result, note = log_observer.profile(fetch_pod_logs, tool, p, cart_completions=True, **{extra: True})
     assert note is None and result is p.result
     assert p.calls == 1 and tool._fetch_kubectl_logs.call_count == 2
+
+
+def test_count_note_is_independent_of_solutions_and_statuses():
+    outcome = capture.measure(*_hidden())["outcome"]
+    view = {"current": "read", "previous": "failed", **outcome}
+    text = capture.stage_note(view)
+    assert "前一容器读取失败" in text and "筛选前识别 2 行" in text
+    assert "上限提高" not in text and "方案" not in text and "302" not in text and "500" not in text
+    assert text == capture.stage_note({**view, "state": None, "plans": None, "supplements": None})
+    assert view["stages"] == {
+        "included": 2,
+        "blocked": 0,
+        "late": 0,
+        "template": 2,
+        "later_template": 0,
+        "later_blocked": 0,
+    }
+
+
+def test_counts_are_independent_not_a_sequential_funnel():
+    rows, args, window, _, reads = _hidden()
+    params = {
+        **args,
+        "filter": "POST /cart",
+        "exclude_filter": "POST",
+        "end_time": "2025-01-01T00:00:01.500Z",
+    }
+    rows[0].timestamp_ms = BASE + 1250
+    rows[1].timestamp_ms = BASE + 1601
+    data = capture.measure(rows, params, window, ([], 0, False, False, 2, 0), reads)["outcome"]
+    assert data["stages"] == {
+        "included": 0,
+        "blocked": 1,
+        "late": 1,
+        "template": 1,
+        "later_template": 1,
+        "later_blocked": 1,
+    }
+    assert data["recognized"] == 1 and data["visible"] == 0
+
+
+def test_first_page_and_second_page_can_be_complementary():
+    first = {0: [0], 1: [], 4: [2], 5: [1]}
+    assert capture._summary({0, 1}, first)["state"] == "insufficient"
+    supplement = capture._summary({0, 1}, first, keep_first=True)
+    assert supplement["plans"] == [
+        {
+            "changes": ["fields", "outward"],
+            "kept_from_first": 1,
+            "shown": 1,
+            "other_lost": 0,
+            "other_added": 0,
+        }
+    ]
+    text = capture.describe(
+        {
+            "current": "read",
+            "previous": "read",
+            "state": "insufficient",
+            "recognized": 2,
+            "visible": 1,
+            "plans": [],
+            "supplements": supplement["plans"],
+        }
+    )
+    assert "仅靠新页" in text and "保留首查独有的 1 条" in text

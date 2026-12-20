@@ -51,7 +51,7 @@ def _recognized(text, source=None):
     )
 
 
-def _table(logs, params, window, result, *, synthetic_pod=False):
+def _scan(logs, params, window, result, *, synthetic_pod=False):
     shown, available, removed, excluded = log_filter_counts._inputs(logs, params, window, result)
     desired = log_window_delta.requested(params)
     _require(desired and window in (desired, tuple(t // 1000 * 1000 for t in desired)))
@@ -72,6 +72,7 @@ def _table(logs, params, window, result, *, synthetic_pod=False):
         | (OUTWARD if window[1] < desired[1] else 0)
         | (RAISE if limit and limit < 120 else 0)
     )
+    metrics = dict.fromkeys(("included", "blocked", "late", "template", "later_template", "later_blocked"), 0)
     targets = set()
     rows = []
     chars = last = miss = drop = 0
@@ -93,13 +94,20 @@ def _table(logs, params, window, result, *, synthetic_pod=False):
         drop += int(current and rejected)
         # Hidden and out-of-window rows must also agree with the reader's target.
         recognized = _recognized(text, None if synthetic_pod else params["pod_name"])
-        if desired[0] <= t <= desired[1] and recognized:
-            targets.add(i)
         if not outer[0] <= t <= outer[1]:
             continue
         # Template matching can remove *and* add rows. Retain every matching
         # non-target for tail competition, including rows outside the intent.
         field_hit = bool(_PATTERN.search(text))
+        if desired[0] <= t <= desired[1] and recognized:
+            targets.add(i)
+            metrics["included"] += int(current)
+            metrics["blocked"] += int(rejected)
+            metrics["late"] += int(t > window[1])
+            metrics["template"] += int(field_hit)
+        if t > desired[1] and field_hit:
+            metrics["later_template"] += 1
+            metrics["later_blocked"] += int(rejected)
         if current or field_hit:
             needed = (
                 (0 if current else FIELDS) | (CLEAR if rejected else 0) | (OUTWARD if t > window[1] else 0)
@@ -118,10 +126,15 @@ def _table(logs, params, window, result, *, synthetic_pod=False):
             _require(len(eligible) == available and len(shown) == len(suffix))
             _require(all(logs[i] is item for i, item in zip(suffix, shown, strict=True)))
         selections[mask] = suffix
+    return targets, selections, metrics
+
+
+def _table(logs, params, window, result, *, synthetic_pod=False):
+    targets, selections, _ = _scan(logs, params, window, result, synthetic_pod=synthetic_pod)
     return targets, selections
 
 
-def _summary(targets, selections):
+def _summary(targets, selections, *, keep_first=False):
     baseline = set(selections[0])
     plans = []
     if not targets:
@@ -129,7 +142,8 @@ def _summary(targets, selections):
     elif targets <= baseline:
         state = "covered"
     else:
-        successful = [k for k, v in selections.items() if targets.issubset(v)]
+        needed = targets - baseline if keep_first else targets
+        successful = [k for k, v in selections.items() if needed.issubset(v)]
         state = "recoverable" if successful else "insufficient"
         for mask in sorted(successful, key=lambda m: (m.bit_count(), m)):
             if any(other != mask and other & mask == other for other in successful):
@@ -139,7 +153,8 @@ def _summary(targets, selections):
                 {
                     "changes": [label for bit, label in ALLOWED if bit & mask],
                     "shown": len(after),
-                    "other_lost": len(baseline - after),
+                    "other_lost": len(baseline - after - targets),
+                    **({"kept_from_first": len((baseline - after) & targets)} if keep_first else {}),
                     "other_added": len(after - baseline - targets),
                 }
             )
@@ -156,7 +171,12 @@ def measure(logs, params, window, result, reads):
     data = log_source_capture.measure(logs, params, window, result, reads, with_window=False)
     expected = params["pod_name"] + "/server"
     _require(all(row.container == expected for row in logs))
-    data["outcome"] = analyze(logs, params, window, result)
+    targets, selections, metrics = _scan(logs, params, window, result)
+    data["outcome"] = {
+        **_summary(targets, selections),
+        "stages": metrics,
+        "supplements": _summary(targets, selections, keep_first=True)["plans"],
+    }
     return data
 
 
@@ -188,13 +208,39 @@ def describe(info):
     else:
         parts.append(f"原查询展示 {info['visible']}/{info['recognized']} 行。")
         if info["state"] == "insufficient":
-            parts.append("限定改法均不能显示全部目标。")
+            parts.append("仅靠新页时，限定改法均不能显示全部目标。")
         if info["plans"]:
-            parts.append("同批重筛可选以下任一组。")
+            parts.append("同批重筛、单页取全可选以下任一组。")
             for i, plan in enumerate(info["plans"], 1):
                 names = "、".join(_NAMES[k] for k in plan["changes"])
                 parts.append(
                     f"（{i}）{names}，共显示 {plan['shown']} 行，其他行移出 {plan['other_lost']}、新增 {plan['other_added']}。"
                 )
+        for plan in info.get("supplements", ()):
+            if not plan["kept_from_first"]:
+                continue  # Already covered above by a complete replacement page.
+            names = "、".join(_NAMES[k] for k in plan["changes"])
+            parts.append(
+                f"同批保留首查独有的 {plan['kept_from_first']} 条目标行，还可选{names}。"
+                f"新页展示 {plan['shown']} 行，其他行移出 {plan['other_lost']}、新增 {plan['other_added']}。"
+            )
     parts.append("行数不代表请求次数或留存完整性。重新查询仍需核对原时段和实际回包。")
+    return "".join(parts)
+
+
+def stage_note(info):
+    """Show independent predicate counts without the query matrix, plans, statuses or IDs."""
+    c = info["stages"]
+    parts = ["仅限本次读到的日志。按原请求时段和容器时刻核对加购完成行。"]
+    for name, label in (("current", "当前容器"), ("previous", "前一容器")):
+        if info[name] == "failed":
+            parts.append(label + "读取失败，缺失内容未知。")
+    parts.append(
+        f"筛选前识别 {info['recognized']} 行，原页展示 {info['visible']} 行。"
+        f"分别检查这些目标，{c['included']} 行通过原包含条件，{c['blocked']} 行命中排除，"
+        f"{c['late']} 行晚于实际筛选终点，{c['template']} 行匹配加购字段模板。各数可重叠。"
+        f"原请求结束后至向上取整秒的边界，另有 {c['later_template']} 行匹配模板，"
+        f"其中 {c['later_blocked']} 行命中原排除。"
+        "行数不能证明请求次数或日志留存完整。"
+    )
     return "".join(parts)

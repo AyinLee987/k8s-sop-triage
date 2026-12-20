@@ -36,7 +36,7 @@ def assignment():
     return dict(zip(rng.sample(range(10000, 100000), len(tasks)), tasks, strict=True))
 
 
-def _counts(i):
+def _values(i):
     # Marginal counts on the fixed input only. Do not consult the query
     # matrix, materialized plans, response codes or any participant choice.
     case = desk.inputs(i)
@@ -59,7 +59,11 @@ def _counts(i):
         elif 1500 < t <= 2000 and hit:
             counts[4] += 1
             counts[5] += int(blocked)
-    inc, blocked, tail, match, extra, drop = counts
+    return counts
+
+
+def _counts(i):
+    inc, blocked, tail, match, extra, drop = _values(i)
     return (
         f"同批工具计数。对原窗全部目标行分别单独检查，有 {inc} 行符合原包含条件，"
         f"{blocked} 行会命中原排除条件，{tail} 行时刻晚于第 1000 毫秒，{match} 行符合字段模板。"
@@ -165,4 +169,7 @@ if __name__ == "__main__":
     parser.add_argument("--source", required=True, type=Path)
     js = desk.build(parser.parse_args().source)
     desk.summary(js)
+    fields = ("included", "blocked", "late", "template", "later_template", "later_blocked")
+    for i, job in enumerate(js):
+        require(job.receipt["stages"] == dict(zip(fields, _values(i), strict=True)))
     print(json.dumps(summarize(js, holmes_io.parse_object(SAMPLE.read_bytes())), sort_keys=True))

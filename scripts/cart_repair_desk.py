@@ -133,7 +133,29 @@ def replay(run, i):
         if mask == 0:
             first = out.note
             require(first["recognized"] == len(expected) and first["visible"] == len(hits))
-    return Job(len(expected), pages, expected, first)
+    job = Job(len(expected), pages, expected, first)
+    verify_plans(job)
+    return job
+
+
+def verify_plans(job):
+    # Independently score the receipts against the actual texts of all replays.
+    bits = {"fields": 1, "clear": 2, "outward": 4, "limit120": 8}
+    for name in ("plans", "supplements"):
+        winners = [
+            k
+            for k, p in job.pages.items()
+            if (job.complete(k) if name == "supplements" else p.hits == job.expected)
+        ]
+        minimal = {k for k in winners if k and not any(x != k and x & k == x for x in winners)}
+        supplied = job.receipt[name]
+        require(len(supplied) == len(minimal))
+        for plan in supplied:
+            key = sum(bits[flag] for flag in plan["changes"])
+            require(key in minimal and plan["shown"] == job.pages[key].rows)
+            minimal.remove(key)
+            if name == "supplements":
+                require(plan["kept_from_first"] == len(job.pages[0].hits.keys() - job.pages[key].hits.keys()))
 
 
 def build(root):
