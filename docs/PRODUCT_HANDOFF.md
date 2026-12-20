@@ -47,3 +47,9 @@
 同一请求的事件必须来自同一前端进程。之前将四行中的任一行改成别的应用、命名空间或 Pod，12 个变体都仍得出取列表失败。修补后 12 个全部为 `unverified`，页面仍显示预期四张、实测零张的违规。另有尾空格、截断和假请求号三例，原先都显示未见警告，现在保留未知。相同用户对同一商品的另一次正常请求仍不干扰判断。
 
 [前端中间件](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/middleware.go#L55-L72)为每次请求生成 [v4 UUID](https://pkg.go.dev/github.com/google/uuid#NewRandom)。复核器只接受规范的异号将同会话同路径的竞争警告排除，不修剪或更正编号。[日志采集清单](../monitoring/alloy-values.yaml)中的标签在 [Loki 流](https://grafana.com/docs/loki/latest/reference/loki-http-api/#query-logs-within-a-range-of-time)上，原始 JSON 内可以没有。若显式提供 app、namespace、container 或 container_name，必须对应 boutique 的 frontend、server。目标行出现的 pod 和 pod_name 必须一致。原始无标签数据仍须调用者确认采集范围，不能靠日志正文证明来源。
+
+## 单次复查的输入边界
+
+[单次复查函数](../triage/product_inspect.py)沿用原探针的地址限制、模拟会话、HTTP 长度与模板校验。只发一次 GET，响应连接关闭后才取日志。未识别页面、非 200 和连接失败时不读日志。原始页面、会话和日志只在本次进程内用于核对，不加入常驻监测接口。[Prometheus 指标建议](https://prometheus.io/docs/practices/naming/)提醒避免使用会产生大量时间序列的标签。
+
+[带来源前缀的日志](https://github.com/kubernetes/kubectl/blob/v0.36.1/pkg/cmd/logs/logs.go#L435-L450)必须逐行带有 `[pod/<名称>/server]`，并以换行结束。逐行核对应用来源、Pod 别名与 JSON 唯一键，保留原行号。没有匹配、同一请求分属两个 Pod、日志失败或损坏都保留页面读数，接口为空。看到警告而缺原错误字段时仅保留行号。仅返回固定分类、直接协查方法、错误码、行号及探针原有摘要。

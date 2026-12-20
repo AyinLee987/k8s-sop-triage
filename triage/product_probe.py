@@ -255,6 +255,21 @@ def run_once(
     timeout: float = 5.0,
 ) -> ProductResult:
     """A single GET with a fresh synthetic session. Do not follow redirects or probe linked items."""
+    return _observe(
+        base_url, expected_cards=expected_cards, sandbox=sandbox, product_id=product_id, timeout=timeout
+    )
+
+
+def _observe(
+    base_url: str,
+    *,
+    expected_cards: int,
+    sandbox: bool,
+    product_id: str,
+    timeout: float,
+    capture=None,
+) -> ProductResult:
+    """Only a local one-shot inspection can retain a recognized response until review."""
     host, port, expected = validate_settings(
         base_url, expected_cards=expected_cards, sandbox=sandbox, product_id=product_id, timeout=timeout
     )
@@ -298,6 +313,8 @@ def run_once(
             return result("unknown", "invalid_size")
         _, cards = page_cards(body.decode("utf-8"), session, product_id)
         status, reason = assess(cards, product_id, expected)
+        if capture is not None:
+            capture.update(session=session, body=body)
         return result(status, reason, len(cards))
     except _RejectedLength as exc:
         code = exc.status
