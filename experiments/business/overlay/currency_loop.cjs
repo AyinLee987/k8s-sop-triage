@@ -19,6 +19,8 @@ const ip = '127.0.0.1';
 const now = () => Number(process.hrtime.bigint()) / 1e6;
 const ms = x => Math.round(x * 1000) / 1000;
 const HOLD = 210;
+const SIDE = 380;
+const unrelatedPause = 300;
 
 assert.equal(local('@grpc/grpc-js/package.json').version, '1.13.1');
 assert.equal(local('@grpc/proto-loader/package.json').version, '0.7.13');
@@ -54,7 +56,13 @@ async function serve() {
   lag.enable();
   const early = monitorEventLoopDelay({resolution: 5});
   early.enable();
-  let baseline;
+  let baseline, timer, adjacent;
+  const callbacks = [];
+  function pause() {
+    const a = now();
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,unrelatedPause);
+    adjacent = [a,now()];
+  }
   let mode = 'ok', start = 0, seen = {};
   const connections = new Map();
   function wrap(method) {
@@ -88,10 +96,21 @@ async function serve() {
     parentPort.postMessage({port});
   });
   parentPort.on('message', async msg => {
-    if (msg === 'end') {
+    if (msg === 'after') {
+      pause();
+    } else if (msg === 'end') {
+      const timing = {};
+      if (timer) {
+        clearInterval(timer);
+        timer = undefined;
+        const relative = x => ms(x-start);
+        timing.recorded = callbacks.length;
+        timing.callbacks = callbacks.map(relative);
+        timing.adjacent = adjacent && adjacent.map(relative);
+      }
       assert.equal(new Set(connections.values()).size,4);
       parentPort.postMessage({seen, lag:ms(lag.max/1e6), samples:lag.count,
-        early:ms(early.max/1e6), ticks:early.count, baseline});
+        early:ms(early.max/1e6), ticks:early.count, baseline, ...timing});
     } else if (msg === 'quit') {
       lag.disable();
       early.disable();
@@ -99,16 +118,28 @@ async function serve() {
       parentPort.close();
     } else {
       seen = {};
-      mode = msg;
+      mode = typeof msg === 'string' ? msg : msg.mode;
+      const zone = msg.zone;
+      if (zone) {
+        adjacent = null;
+        callbacks.length = 0;
+        timer = setInterval(() => callbacks.push(now()),5);
+      }
       early.reset();
       for (let i=0; i<16 && !early.count; i++) await sleep(10);
       assert.ok(early.count > 0);
+      if (zone) {
+        assert.ok(callbacks.length > 0);
+        const anchor = now();
+        if (zone === 'before') pause();
+        await sleep(Math.max(0,anchor+SIDE-now()));
+      }
       baseline = {ticks:early.count, max:ms(early.max/1e6)};
       // Deliberately reproduce a collection blind spot alongside the warmed histogram.
       lag.reset();
       start = now();
       parentPort.postMessage({start});
-      if (msg === 'block') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,HOLD);
+      if (mode === 'block') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,HOLD);
     }
   });
 }
@@ -176,9 +207,9 @@ async function run() {
     await Promise.all(Object.keys(clients).map(call));
     assert.equal(sockets.size,6);
     const rows=[];
-    for (const [mode,probe] of order) {
+    for (const [mode,probe,zone] of order) {
       await sleep(32);
-      worker.postMessage(mode);
+      worker.postMessage(zone ? {mode,zone} : mode);
       origin = (await receive()).start;
       chunks=[];
       release = mode === 'relay' ? origin + HOLD : 0;
@@ -188,10 +219,14 @@ async function run() {
       const [pair,check] = await Promise.all([first,extra]);
       // Read after a full common observation window and multiple recovered ticks.
       await sleep(Math.max(0,origin+HOLD+42-now()));
+      if (zone) {
+        if (zone === 'after') worker.postMessage('after');
+        await sleep(Math.max(0,origin+HOLD+42+SIDE-now()));
+      }
       worker.postMessage('end');
       const result = await receive();
       assert.equal(sockets.size,6);
-      rows.push({mode,probe,pair,check,...result,chunks});
+      rows.push({mode,probe,zone,pair,check,...result,chunks});
     }
     console.log(JSON.stringify({node:process.version,rows}));
   } finally {

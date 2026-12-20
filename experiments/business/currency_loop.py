@@ -76,14 +76,14 @@ def schedule():
     return [case for _ in range(5) for case in rng.sample(cases, len(cases))]
 
 
-def run(folder):
+def run(folder, *, order=None):
     node = shutil.which("node")
     if not node:
         raise RuntimeError("Node.js 26 is required")
     env = {k: os.environ[k] for k in ("SYSTEMROOT", "WINDIR") if k in os.environ}
     proc = subprocess.run(
         [node, str(RUNNER)],
-        input=json.dumps(schedule()).encode(),
+        input=json.dumps(schedule() if order is None else order).encode(),
         cwd=folder,
         env=env,
         stdout=subprocess.PIPE,
@@ -98,9 +98,13 @@ def _time(x):
 
 
 def verify(record):
+    _verify_rows(record, schedule())
+
+
+def _verify_rows(record, order):
     _check(set(record) == {"node", "rows"} and record["node"].startswith("v26."))
-    _check(len(record["rows"]) == len(schedule()))
-    for row, (mode, path) in zip(record["rows"], schedule(), strict=True):
+    _check(len(record["rows"]) == len(order))
+    for row, (mode, path) in zip(record["rows"], order, strict=True):
         _check(row["mode"] == mode and row["probe"] == path)
         _check(all(_time(row[k]) for k in ("lag", "early")))
         before = row["baseline"]
