@@ -7,13 +7,17 @@ import re
 from triage import (
     cfs_citations,
     currency_timing,
+    decision_columns,
     decision_previews,
     dispatch_review,
     grading_feedback,
     holmes_io,
     incident_payment,
+    log_pages,
     reported_series,
+    restart_claim,
     reviewer,
+    tool_followup,
     visible_claims,
     visible_failures,
     wording,
@@ -208,6 +212,63 @@ def _currency(raw, trace, note, numbers):
         return []
 
 
+def _restart(raw, trace):
+    """Bind the possible source to the archive without changing the diagnostic or its draft."""
+    try:
+        if (
+            trace["state"] not in ("review", "no_flags")
+            or grading_feedback.FIELDS.intersection(raw)
+            or grading_feedback.FIELDS.intersection(raw.get("metadata") or {})
+            or not holmes_io.supported_tool_prompt(raw)
+            or not holmes_io.replay_counts_match(raw, trace["turns"])
+        ):
+            return []
+        messages = holmes_io.history(raw)
+        if not messages or messages[-1].get("content") != raw.get("result", raw.get("analysis")):
+            return []
+        # The common negative case should not need another full decision replay.
+        pending = {k: v for k, v in messages[-1].items() if k != "token_count"}
+        note = restart_claim.review(messages[:-1], pending)
+        if not note or note["turn"] != trace["turns"] or holmes_io.tool_history_problem(raw):
+            return []
+        review = decision_previews.inspect(messages, scope="answer", evidence=True)
+        if (
+            not review
+            or review["last"] != "answer"
+            or review["turns"] != note["turn"]
+            or not holmes_io._same_json(review.get("restart_check"), note)
+        ):
+            return []
+        row = note["table"]
+        numbers = _log_ordinals(raw)
+        (call,) = [k for k, v in numbers.items() if v == (row["issued"], row["returned"])]
+        events = log_pages.reviewed_events(raw, trace, {})
+        if not events:
+            return []
+        event = events[call - 1]
+        if (
+            event["tool"] != "kubernetes_tabular_query"
+            or event["status"] != "success"
+            or event["turn"] != row["turn"]
+            or event["visible_from"] != row["visible_from"]
+            or row["visible_from"] > note["turn"]
+        ):
+            return []
+        requests, replies = holmes_io.completed_tools(messages)
+        cid = raw["tool_calls"][call - 1]["tool_call_id"]
+        params = decision_columns.table_args(requests[cid])
+        if not params or not tool_followup._verified(raw, requests, replies, call, params):
+            return []
+        return [
+            "## 重启计数覆盖了哪些容器",
+            "",
+            restart_claim.describe(note) + f"对应归档调用 #{call}。",
+            "",
+        ]
+    except dispatch_review._INVALID:
+        return []
+
+
 def markdown(
     raw, trace, draft, notes, *, ticket, matrix=None, conflict=False, tool_note="", saved_sample=False
 ):
@@ -248,6 +309,7 @@ def markdown(
     numbers = _log_ordinals(raw) if notes["coverage"] or notes.get("assertions") else {}
     if currency := notes.get("currency"):
         lines += _currency(raw, trace, currency, numbers or _log_ordinals(raw))
+    lines += _restart(raw, trace)
     if draft:
         lines += [wording.markdown(draft).rstrip(), ""]
         calls = {i for edit in draft["edits"] for i in edit.get("calls", [])}

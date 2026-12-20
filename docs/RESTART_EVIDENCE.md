@@ -226,3 +226,16 @@
 ## 如何查看
 
 通过 `python -B -X utf8 scripts/decision_previews.py --run FL04-r3 --evidence` 可核对第 18 轮 `root_causes.0.evidence.5` 和第 2 轮发出 #4、回包 #3、第 3 轮可见的表。第 3 列 15 行首项均为 0。只有这一列无法确认每个普通容器的计数。也支持 `--stdin --evidence` 与 `--learn --evidence --json`。单条检查只在 `restart_checks` 中列出，不计入修订建议。实时接入可用 `PreviewObserver(..., evidence=True)`，在 `choose` 后读 `restart_check`，下一轮清空。不会触发重试或回写。
+
+## 单案回查索引
+
+运行 `python -B -X utf8 scripts/trajectory_review.py 单份记录.json --out 新目录`，在本地 `local/overview.md` 查看核对项。先在可见消息中独立找位置，再根据调用 ID 绑定归档并核对参数、状态、正文、交卷与可见轮次。任一处不一致均隐藏这一项。6 份都通过本地单案发布，3 份的请求序号和回包序号不一致。逐份对照原始 `reviewer.packet`，盲审包没有变化。以下为固定学习档，字段下标从 0 开始，表列和工具编号从 1 开始。
+
+| 学习档 | 首次可见轮 → 交卷轮 | 交卷字段 | 请求 / 回包 / 归档 | 重启列 |
+|---|---|---|---|---:|
+| FL02-r2 | 3 → 21 | `not_causes.7.why` | 3 / 3 / 3 | 3 |
+| FL03-r3 | 3 → 22 | `not_causes.8.why` | 3 / 3 / 3 | 4 |
+| FL04-r3 | 3 → 18 | `root_causes.0.evidence.5` | 4 / 3 / 3 | 3 |
+| FL05-r1 | 3 → 17 | `not_causes.7.why` | 3 / 4 / 4 | 3 |
+| FL06-r2 | 2 → 18 | `not_causes.8.why` | 2 / 1 / 1 | 3 |
+| FL07-r3 | 3 → 15 | `not_causes.7.why` | 3 / 3 / 3 | 5 |

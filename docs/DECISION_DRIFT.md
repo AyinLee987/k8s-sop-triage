@@ -6158,3 +6158,7 @@ shippingservice-demo   IPv4          50051   192.0.2.1   3m
 通过 `python -B -X utf8 scripts/decision_previews.py --run FL04-r3 --evidence` 可核对第 18 轮 `root_causes.0.evidence.5` 和第 2 轮发出 #4、回包 #3、第 3 轮可见的表。第 3 列 15 行首项均为 0。只有这一列无法确认每个普通容器的计数。也支持 `--stdin --evidence` 与 `--learn --evidence --json`。单条检查只在 `restart_checks` 中列出，不计入修订建议。实时接入可用 `PreviewObserver(..., evidence=True)`，在 `choose` 后读 `restart_check`，下一轮清空。不会触发重试或回写。
 
 对照接入前 `0e438e2b` 的本地结果，24 份共 475 轮，默认预览和开启证据后扣除新项的预览，分别核对排序 JSON 与渲染文本的 SHA-256，四组均一致。新增 6 项不改变原有数量。重启、预览、单案、首页下单和加购相关测试 1197 项通过。
+
+## 第 1173 阶段 · 区分请求回包和归档的实际位置
+
+6 份案例的三种工具编号已列入[单案回查索引](RESTART_EVIDENCE.md#单案回查索引)。通过一次性本地目录实际生成 6 页和 6 份独立盲审包，核对单页只展示一次、盲审包与原函数输出完全一致。并行倒序及 16 种归档、时序和输入异常另有合成测试。关联测试 1802 项通过。

@@ -13,7 +13,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[i]) for i in (0, 1)]
 import restart_report_replay as reports
 
 from scripts import redecision
-from triage import holmes_io, restart_claim, trajectory
+from triage import holmes_io, incident_overview, restart_claim, trajectory
 from triage.redecision import require
 
 
@@ -49,7 +49,10 @@ def audit():
         messages = holmes_io.evidence_history(raw)
         pending = {k: v for k, v in messages[-1].items() if k != "token_count"}
         note = restart_claim.review(messages[:-1], pending)
-        if trajectory.review(raw)["state"] not in ("review", "no_flags"):
+        trace = trajectory.review(raw)
+        section_text = "\n".join(incident_overview._restart(raw, trace))
+        require(bool(note) == bool(section_text))
+        if trace["state"] not in ("review", "no_flags"):
             require(not note)
             continue
         stats["readable"] += 1
@@ -63,6 +66,12 @@ def audit():
             sections[section] += reports.broad(report.get(section, []))
         if note:
             _audit(raw, messages, report, note)
+            row = note["table"]
+            cid = [m["tool_call_id"] for m in messages if m["role"] == "tool"][row["returned"] - 1]
+            (call,) = [i for i, c in enumerate(raw["tool_calls"], 1) if c["tool_call_id"] == cid]
+            require(note["field"] in section_text and f"归档调用 #{call}。" in section_text)
+            stats["overview"] += 1
+            stats["out_of_order"] += row["issued"] != row["returned"]
             stats["verified"] += 1
             selected[note["field"].split(".")[0]] += 1
             lag.append(note["turn"] - note["table"]["visible_from"])
