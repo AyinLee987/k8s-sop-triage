@@ -30,11 +30,21 @@ _METHODS = {
     "productcatalogservice": "GetProduct",
     "currencyservice": "Convert",
     "shippingservice": "GetQuote",
+    "paymentservice": "Charge",
 }
 _MS = 1_000_000
 _EDGE = re.compile(trajectory._PAYMENT_EDGE, re.IGNORECASE | re.ASCII)
 _RANGE = re.compile(
     r"(?<![\d.+−-])([1-9][0-9]{0,5})\s*[-–~至]\s*([1-9][0-9]{0,5})\s*(?:ms\b|毫秒)",
+    re.IGNORECASE | re.ASCII,
+)
+# The legacy payment shorthand can also mean the *start* of payment.
+# Only extend a review to Charge on a literal success marker immediately
+# followed by the duration. Don't borrow an endpoint from another clause.
+_THROUGH_CHARGE = re.compile(
+    r"checkoutservice\s*[:：]?\s*(?:内部\s*)?(?:prepare\s*阶段\s*)?[(（]?\s*"
+    r"(?:PlaceOrder|\[PlaceOrder\])\s*(?:→|->|至|到)\s*payment went through\s*[)）]?\s*"
+    r"(?:耗时|时长|间隔|等待|延迟|时延)\s*[:：]?\s*(?:约\s*)?",
     re.IGNORECASE | re.ASCII,
 )
 _UNSUITABLE = re.compile(
@@ -87,6 +97,14 @@ def _objects(name):
     return names if len(names) == len(set(names)) else []
 
 
+def _paid_endpoint(report):
+    gaps = [item for item in report.get("unexplained", []) if _interval(item)]
+    if len(gaps) != 1:
+        return False
+    text = gaps[0].strip()
+    return bool((duration := _RANGE.search(text)) and _THROUGH_CHARGE.fullmatch(text[: duration.start()]))
+
+
 def _questions(report):
     # An exclusion can name several services. Keep one question per field,
     # even when several dependencies share that field. Do not duplicate a root.
@@ -95,6 +113,7 @@ def _questions(report):
     }
     items = report.get("not_causes", [])
     claims = [trajectory.object_services(item["object"]) for item in items]
+    paid = _paid_endpoint(report)
     for i, item in enumerate(items):
         reason = item.get("why")
         names = _objects(item["object"])
@@ -112,9 +131,19 @@ def _questions(report):
             )
         ):
             continue
+        # Extra evidence and claims limited to errors are outside this check.
+        dependencies = trajectory.PRE_PAYMENT
+        if (
+            paid
+            and set(item) == {"object", "why"}
+            and not re.search(
+                r"仅|只|限于|不含|除外|无法|时刻|时间戳|计时|历时|用时|用去|较慢|慢调用", reason
+            )
+        ):
+            dependencies = (*dependencies, "paymentservice")
         relevant = [
             name
-            for name in trajectory.PRE_PAYMENT
+            for name in dependencies
             if name in names and name not in roots and sum(name in c for c in claims) == 1
         ]
         if relevant:
@@ -250,8 +279,10 @@ def describe(note):
         methods = question.get("methods") or [_METHODS[k] for k in question["review"]]
         conversion |= "Convert" in methods
         deps = "、".join(methods)
-        lines.append(f"请复核 {question['field']}（共 {question['objects']} 个对象）中涉及 {deps} 的排除依据。")
+        lines.append(
+            f"请复核 {question['field']}（共 {question['objects']} 个对象）中涉及 {deps} 的排除依据。"
+        )
     lines.append("无报错也可能有等待。先核对同一订单发起 Charge 的时刻，再看各次下游调用的起止。")
     if conversion:
-        lines.append("请分别核实商品和运费两次换汇。")
+        lines.append("请分开核实每行商品的换汇和运费换汇。")
     return "".join(lines)

@@ -76,7 +76,7 @@ def test_two_questions_from_one_cli_input_do_not_inflate_preview_counts():
     assert old == new and new["runs"] == 1 and new["selected"] == 0
     assert a["run"] == b["run"] is None and a["turn"] == b["turn"]
     text = _run(raw, "--evidence").stdout.decode()
-    assert "下单的等待" in text and "推荐列表" in text and "两次换汇" in text
+    assert "下单的等待" in text and "推荐列表" in text and "每行商品的换汇和运费换汇" in text
     assert "private" not in text + str(b) and "2026-01" not in text + str(b)
     assert "下单的等待" not in _run(raw).stdout.decode()
     assert b["questions"][0]["methods"] == ["GetProduct", "Convert", "GetQuote"]

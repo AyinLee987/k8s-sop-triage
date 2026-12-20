@@ -127,3 +127,9 @@ python -B -m pytest tests/test_checkout_paid_wait.py tests/test_checkout_exclusi
 `python -B -I -S scripts/decision_previews.py --learn --evidence` 在清单末尾单列下单区间与排除项。用 `--stdin --evidence --json` 检查一份未提交的完整消息时，查看 `checkout_checks`。流式宿主开启 `PreviewObserver(..., evidence=True)` 后在正常停止时立即读取 `checkout_check`。仅返回固定的调用方法、原文位置和计数。未开启时沿用原清单。
 
 原始 475 次决策中有一份同时需要核实推荐调用频率和下单区间。两项各自保留来源，不覆盖工具草稿和答复预览。若只缺失其中一项依赖的回包，另一项仍可独立显示。[组合测试](../tests/test_checkout_preview.py)检验了不同筛选范围、去除排除项、遮住单次回包和两条提示并存。
+
+## 复核清单里为什么有扣款
+
+旧清单列出查商品、换汇和询价，却漏了同一条排除理由中的支付服务。[原版下单代码](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go#L251-L255)先等扣款成功再记录支付通过。现在只有同一行明确写出 `PlaceOrder → payment went through` 并紧跟相容耗时，才把原稿中仅凭日志等薄弱依据排除的支付服务一并列入核查。简称 `payment` 仍只看准备阶段。额外证据字段、只排除报错、同一服务被多次提及或已列为根因时，不新增扣款问题。规则只覆盖有限措辞。
+
+将旧版和新版的 24 份学习数据回放结果逐项对照，默认清单完全相同。开启证据检查的 JSON 仅 FL04-r3 第 18 轮的 `not_causes.5.why` 多一个 `Charge`，四项仍合并为一个复核问题。重跑上述 20 笔和 180 次调用，六个等待位置都能拉长支付通过前的区间，后三个位置只能拉长后段。原始七个对象里没有购物车服务，故不主动添加 GetCart。换汇提示区分[每行商品](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go#L342-L347)和[运费](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go#L301)，不限定共两次。未替原作者撤回任何判断。

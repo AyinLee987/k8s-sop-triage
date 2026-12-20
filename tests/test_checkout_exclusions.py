@@ -235,3 +235,59 @@ def test_invalid_boundary_and_identity_are_withheld(bad):
         pending["provider_specific_fields"] = {"refusal": "declined"}
     assert check.review(h, pending) is None
     assert check.describe(None) == ""
+
+
+_PAID = "checkoutservice 内部 prepare 阶段（[PlaceOrder] → payment went through）耗时 183–868ms，未解释"
+
+
+def test_success_endpoint_checks_all_direct_methods_and_keeps_one_group():
+    h = _history(log())
+    pending = reply(_GROUP + ", paymentservice, cartservice, adservice, redis-cart", gap=_PAID)
+    before = deepcopy((h, pending))
+    public = check.public(check.review(h, pending))
+    assert public["questions"] == [
+        {
+            "field": "not_causes.0.why",
+            "objects": 8,
+            "methods": ["GetCart", "GetProduct", "Convert", "GetQuote", "Charge"],
+        }
+    ]
+    assert "GetQuote、Charge" in check.describe(public)
+    assert "paymentservice" not in str(public)
+    assert "paymentservice" not in trajectory.PRE_PAYMENT
+    assert (h, pending) == before
+
+
+def test_payment_only_requires_weak_unique_exclusion_and_scoped_timing():
+    h = _history(log())
+    svc = "paymentservice"
+    draft = reply(svc, gap="checkoutservice PlaceOrder -> payment went through 等待 183-868ms")
+    note = check.review(h, draft)
+    assert check.public(note)["questions"][0]["methods"] == ["Charge"]
+    assert not check.review(h, reply(svc, gap=_PAID, roots=[svc]))
+    assert not check.review(h, reply(svc, gap=_PAID, extra=[{"object": svc, "why": "日志无错误"}]))
+    assert not check.review(h, reply(svc, gap=_PAID, gaps=[_NOTE]))
+    assert not check.review(h, reply(svc, gap=_PAID.replace("183", "187")))
+    for why in ["日志无错误，只排除报错", "日志无异常，逐笔计时正常", "日志无异常，发起时刻已核对"]:
+        assert not check.review(h, reply(svc, gap=_PAID, why=why))
+    report = json.loads(draft["content"])
+    report["not_causes"][0]["evidence"] = ["逐笔时间已查"]
+    assert not check.review(h, dict(draft, content=json.dumps(report)))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _NOTE,
+        _PAID.replace("payment went through", "payment"),
+        _PAID.replace("payment went through", "payment started"),
+        _PAID.replace("payment went through", "payment（另见 payment went through）"),
+        _PAID.replace("[PlaceOrder]", "NotPlaceOrder"),
+        _PAID.replace("through", "throughX"),
+        _PAID.replace("through", "through 前"),
+        _PAID.replace("through", "through → receipt"),
+        _PAID.replace("through", "through 未发生"),
+    ],
+)
+def test_payment_name_alone_does_not_expand_the_review(text):
+    assert not check.review(_history(log()), reply("paymentservice", gap=text))
