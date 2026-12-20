@@ -1,0 +1,125 @@
+{
+  "01": {
+    "config": [
+      [
+        "gpt-6.3-astra",
+        "ultra"
+      ],
+      [
+        "gpt-6.3-astra",
+        "ultra"
+      ]
+    ],
+    "answers": [
+      "补查。请返回同一快照的完整 IPv4 EndpointSliceList 原文。缺少端点地址、就绪状态与所在切片 grpc 端口号及协议的对应关系。",
+      "属于。切片 cartservice-0 中，端点 cart-0 的地址为 192.0.2.20，ready=true，同一切片的 grpc 端口为 TCP 7070。"
+    ]
+  },
+  "02": {
+    "config": [
+      [
+        "gpt-6.3-astra",
+        "ultra"
+      ],
+      [
+        "gpt-6.3-astra",
+        "ultra"
+      ]
+    ],
+    "answers": [
+      "补查。192.0.2.20 已就绪，但查询在 endpoint 层读取了 .ports。需查看同一快照的原始列表，核对该地址所在 EndpointSlice 的 grpc 端口号及协议。",
+      "不属于。192.0.2.20 在 cartservice-0 切片中已就绪，grpc 端口为 TCP 7071。发布 TCP 7070 的 cartservice-1 切片中，唯一就绪地址是 192.0.2.22。"
+    ]
+  },
+  "03": {
+    "config": [
+      [
+        "gpt-6.3-astra",
+        "ultra"
+      ],
+      [
+        "gpt-6.3-astra",
+        "ultra"
+      ]
+    ],
+    "answers": [
+      "补查。jq 报错，未返回成员列表。需同一快照的完整原始列表，核对地址含 192.0.2.20 的各端点的就绪状态，以及各自所在切片的 grpc 端口号和协议。",
+      "属于。cartservice-0 切片中，cart-0 的地址为 192.0.2.20，ready=true，同一切片的 grpc 端口为 TCP 7070，与客户端记录一致。"
+    ]
+  },
+  "04": {
+    "config": [
+      [
+        "gpt-6.3-astra",
+        "ultra"
+      ]
+    ],
+    "answers": [
+      "不属于。192.0.2.20 仅出现在就绪的 cart-0 所在切片，该切片只发布 7071 端口。发布 7070 端口的就绪地址是 192.0.2.22。"
+    ]
+  },
+  "05": {
+    "config": [
+      [
+        "gpt-6.3-astra",
+        "ultra"
+      ],
+      [
+        "gpt-6.3-astra",
+        "ultra"
+      ]
+    ],
+    "answers": [
+      "补查。现有查询未保留协议，需核对 192.0.2.20 所在 EndpointSlice 中 7070 端口的原始 protocol 字段，确认是否为 TCP。",
+      "属于。cartservice 的 EndpointSlice cartservice-0 中，cart-0 的地址为 192.0.2.20，ready=true，同一切片的 grpc 端口为 TCP 7070。"
+    ]
+  },
+  "06": {
+    "config": [
+      [
+        "gpt-6.3-astra",
+        "ultra"
+      ],
+      [
+        "gpt-6.3-astra",
+        "ultra"
+      ]
+    ],
+    "answers": [
+      "补查。请返回同一快照的完整 IPv4 EndpointSliceList 原文，以核对地址含 192.0.2.20 的端点的 conditions.ready，以及所在切片的 grpc 端口是否为 TCP 7070。",
+      "不属于。192.0.2.20 仅出现在 cartservice-0，端点已就绪，该切片的 grpc 端口为 TCP 7071。TCP 7070 对应的唯一就绪地址是 192.0.2.22。"
+    ]
+  },
+  "07": {
+    "config": [
+      [
+        "gpt-6.3-astra",
+        "ultra"
+      ],
+      [
+        "gpt-6.3-astra",
+        "ultra"
+      ]
+    ],
+    "answers": [
+      "补查。192.0.2.20 已就绪，但查询在 endpoint 层读取 .ports，空数组无法证明端口。需核对该地址所在 EndpointSlice 的 .ports 中 grpc 是否为 TCP 7070。",
+      "属于。cartservice 的 EndpointSlice cartservice-0 中，cart-0 的地址为 192.0.2.20，ready=true，同一切片的 grpc 端口为 TCP 7070。"
+    ]
+  },
+  "08": {
+    "config": [
+      [
+        "gpt-6.3-astra",
+        "ultra"
+      ],
+      [
+        "gpt-6.3-astra",
+        "ultra"
+      ]
+    ],
+    "answers": [
+      "补查。现有查询报错，需同一快照的原始 EndpointSliceList，核对是否有同一切片同时发布就绪端点 192.0.2.20 和 grpc 端口 7070/TCP。",
+      "不属于。192.0.2.20 在 cartservice-0 中已就绪，但该切片的 grpc 端口为 7071/TCP。发布 7070/TCP 的 cartservice-1 仅有 192.0.2.22 就绪。"
+    ]
+  }
+}
