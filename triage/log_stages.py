@@ -64,6 +64,17 @@ def _request_fields(params):
     return True
 
 
+def followup_filters(sent):
+    """Interpret omitted filters only for follow-up display checks, never for request equality.
+
+    The pinned PodLoggingTool uses dict.get on both names. The caller must
+    independently verify the echo and page before counting any displayed row.
+    """
+    if not isinstance(sent, dict):
+        return None
+    return {"filter": None, "exclude_filter": None, **sent}
+
+
 def _request_service(params):
     """Verify the seven-field schema and source. The caller still needs a supported time window."""
     if not _request_fields(params) or params["namespace"] != "boutique":

@@ -15,7 +15,6 @@ from triage import (
     log_time,
     query_review,
     tool_coach,
-    tool_evidence,
     tool_retry_context,
     turn_replay,
 )
@@ -84,13 +83,14 @@ def displayed(params, body, totals, *, quoted=False):
 def _page(sent, request, reply):
     if not tool_retry_context._plain(request, reply) or reply.get("status", "success") != "success":
         return None
-    # Only the observed serializer convention can fill a missing exclusion.
-    # Compare the raw arguments to the echo first, then parse the display.
-    state, body = turn_replay.visible_body(sent, reply, _LOG)
-    if state != "verified" or reply.get("name") != _LOG:
+    params = log_stages.followup_filters(sent)
+    if not log_stages._request_service(params):
         return None
-    params = {"exclude_filter": None, **sent}
-    if not tool_evidence.parameters_match(_LOG, sent, params) or not log_stages._request_service(params):
+    # New omission cases require the full serialized echo. Preserve the
+    # established exclusion-only convention. Keep sent for the change list.
+    expected = sent if "filter" in sent else params
+    state, body = turn_replay.visible_body(expected, reply, _LOG)
+    if state != "verified" or reply.get("name") != _LOG:
         return None
     if not log_stages._scope(params) and not (
         params["end_time"] is None and log_time.timestamp_ns(params["start_time"]) is not None

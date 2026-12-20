@@ -75,7 +75,9 @@ def _index(messages):
             fn = req["function"]
             if fn["name"] != _TOOL:
                 continue
-            args = query_review._object(fn["arguments"])
+            # Match the full effective echo on receipt. A pending attempt
+            # is not a page and cannot establish that any rows were shown.
+            args = log_stages.followup_filters(query_review._object(fn["arguments"]))
             if log_stages._scope(args):
                 sent[number] = (turn, args)
     arrived = {
