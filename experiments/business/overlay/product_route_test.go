@@ -39,6 +39,7 @@ type productRouteObservation struct {
 	SeedMatches bool     `json:"seed_matches,omitempty"`
 	Warning     bool     `json:"recommendation_warning"`
 	Order       []string `json:"rpc_order"`
+	Failed      []string `json:"observed_failure,omitempty"`
 }
 
 type productRouteFixture struct {
@@ -50,6 +51,7 @@ type productRouteFixture struct {
 	sku, user, miss string
 	ids             []string
 	listError       bool
+	neutral         bool
 	mu              sync.Mutex
 	row             productRouteObservation
 	request         string
@@ -80,6 +82,9 @@ func (f *productRouteFixture) trace(ctx context.Context, method string, req, rep
 	f.mu.Unlock()
 	err := invoke(ctx, method, req, reply, cc, opts...)
 	f.mu.Lock()
+	if f.neutral && err != nil {
+		f.row.Failed = append(f.row.Failed, method+" "+status.Code(err).String())
+	}
 	f.active = false
 	f.mu.Unlock()
 	return err
@@ -90,6 +95,9 @@ func (f *productRouteFixture) GetProduct(_ context.Context, r *pb.GetProductRequ
 	defer f.mu.Unlock()
 	f.row.Calls++
 	if f.miss != "" && r.Id == f.miss {
+		if f.neutral {
+			return nil, status.Error(codes.Unavailable, "upstream unavailable")
+		}
 		return nil, status.Error(codes.NotFound, "synthetic catalog miss")
 	}
 	id := r.Id
@@ -120,6 +128,9 @@ func (f *productRouteFixture) ListRecommendations(_ context.Context, r *pb.ListR
 	f.row.List++
 	f.row.SeedMatches = r.UserId == f.user && slices.Equal(r.ProductIds, []string{f.sku})
 	if f.listError {
+		if f.neutral {
+			return nil, status.Error(codes.Unavailable, "upstream unavailable")
+		}
 		return nil, status.Error(codes.Unavailable, "synthetic recommendation failure")
 	}
 	f.row.Recommended = len(f.ids)
@@ -154,7 +165,8 @@ func productRouteTrial(t *testing.T, name string, count, failAt int, captureDir,
 		user:      user,
 		ids:       []string{"K7", "B2", "U4", "A9", "X8"}[:count],
 		row:       productRouteObservation{Case: name},
-		listError: name == "recommendation_error",
+		listError: name == "recommendation_error" || name == "another_list",
+		neutral:   t.Name() == "TestProductBoundary",
 	}
 	if captureDir != "" {
 		f.sku = "OLJCESPC7Z"
@@ -322,6 +334,34 @@ func captureProductBatch(t *testing.T, dir, user string) int {
 
 func TestProductCapture(t *testing.T) {
 	fmt.Println("PRODUCT_CAPTURE", captureProductBatch(t, "product-capture", productCaptureSession))
+}
+
+// Use indistinguishable upstream errors. The pinned frontend alone adds any context.
+func TestProductBoundary(t *testing.T) {
+	if isPackagingServiceConfigured() {
+		t.Fatal("optional HTTP dependency must be disabled")
+	}
+	const dir = "product-capture"
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	rows := []productRouteObservation{
+		productRouteTrial(t, "detail_3_error", 5, 3, dir, productCaptureSession),
+		productRouteTrial(t, "recommendation_error", 0, 0, dir, productCaptureSession),
+		productRouteTrial(t, "detail_5_error", 5, 5, dir, productCaptureSession),
+		productRouteTrial(t, "another_list", 0, 0, dir, productCaptureSession),
+	}
+	for _, row := range rows {
+		if len(row.Failed) != 1 {
+			t.Fatal("expected one failed client RPC")
+		}
+	}
+	data, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeProductCapture(t, dir, "index.json", data)
+	fmt.Println("PRODUCT_CAPTURE", len(rows))
 }
 
 func TestProductRecovery(t *testing.T) {

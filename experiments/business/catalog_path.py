@@ -61,6 +61,7 @@ def _run_fixture(source: Path, name: str, *, retry_probe: str | None = None):
             "TestCatalogPath": "catalog_path_test.go",
             "TestProductRoute": "product_route_test.go",
             "TestProductCapture": "product_route_test.go",
+            "TestProductBoundary": "product_route_test.go",
             "TestProductRecovery": "product_route_test.go",
             "TestCartBoundary": "cart_boundary_test.go",
             "TestCartQuote": "cart_quote_test.go",
@@ -149,9 +150,9 @@ def _run_fixture(source: Path, name: str, *, retry_probe: str | None = None):
 
 
 @contextmanager
-def product_capture(source: Path):
+def product_capture(source: Path, *, neutral: bool = False):
     """Keep raw responses only during local validation of synthetic observations."""
-    name = "TestProductCapture"
+    name = "TestProductBoundary" if neutral else "TestProductCapture"
     with _run_fixture(source, name) as (frontend, proc):
         count = _read_result(proc, name, "PRODUCT_CAPTURE ")
         directory = frontend / "product-capture"
