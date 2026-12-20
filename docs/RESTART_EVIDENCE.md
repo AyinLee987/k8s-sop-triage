@@ -89,3 +89,13 @@
 修正只使用先前已返回的同命名空间概览，按唯一 Pod、角色、控制器与状态核对。工具调度记录 log_target 和实际参数，原始意图不变。改前共 96 次该 Pod 日志读取，改后 80 次。16 次转交重查当前页命中已验证缓存，仍按重复调用计数。上次实例从不复用当前页。两种原先依赖单容器的复核器排除不同来源的回执。
 
 无适用概览时仍沿用默认行为，已知多容器却有冲突时报告缺口。脚本使用 FakeLLM 和本地假运行器，不能据此推算真实请求分布、回答准确率或集群开销。执行 `python -B -m pytest tests/test_sop_log_dispatch.py`。
+
+## 用真实 kubectl 检查模拟假设
+
+[本机客户端集成对照](../tests/kubectl_log_replay.py)用 kubectl v1.36.1 Windows 版，临时空配置和目录，固定回环 API 地址，检查实际 GET 的目标及参数。没有访问现有集群。对应源码为[容器选择](https://github.com/kubernetes/kubernetes/blob/v1.36.1/staging/src/k8s.io/kubectl/pkg/polymorphichelpers/logsforobject.go#L83-L118)和[按流读取](https://github.com/kubernetes/kubernetes/blob/v1.36.1/staging/src/k8s.io/kubectl/pkg/cmd/logs/logs.go#L396-L414)。
+
+* 单独查询时切换两种声明顺序、两种状态顺序、四种注解、当前或上次实例。32 个默认查询各有 16 个读到业务或辅助。另 32 个指定 worker 的查询均只读到 worker。
+* 模拟[项目固定的 HolmesGPT 读取命令](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L227-L270)，使用全部容器、时间戳、前缀和合并输出通道。全部流可用时 4/4 成功。一侧历史请求固定返回 BadRequest，另一侧有效。单独指定有效侧 4/4 成功，合并读取 16/16 非零退出。其中 9 次已输出有效侧，7 次在读取它之前失败。各组交换容器顺序与故障侧，每组重复 4 次。遍历顺序没有保证，9 与 7 是一次观测，不能写成固定期望。
+* 加 ignore-errors 的 16 次均以零退出，输出包含有效行和错误信息。直接忽略错误会让读取状态不清晰。
+
+缺少历史的响应是模拟条件。客户端决定实际请求顺序与输出。这里没有验证 kubelet 保留时长、真实故障分布或模型反应。可运行 `python -B -I -S -X utf8 tests/kubectl_log_replay.py <kubectl绝对路径>`。普通单元测试只检查模拟器，不需要 kubectl。
