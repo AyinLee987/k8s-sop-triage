@@ -338,3 +338,11 @@ python -B -m pytest tests/test_cart_write_delivery.py
 四对八份工单中，每对的两张客户端回包、原始工具消息、单次诊断、两次核验计数、固定版主循环各轮输入和保存历史都逐字相同。首批状态却不同，每对恰好一侧为 5xx。固定选首行、尾行、优先选 5xx 各答对 4/8，全部拒答则无错报也无可用答案。实验者按带时钟原文做局部行号映射可答 8/8。后者仅用于确定可达到的上限，尚未把行号交给模型。命令为 `python -B -m scripts.cart_read_provenance --source "$HOLMES_SOURCE"`。
 
 [OpenTelemetry 的 log.record.uid](https://opentelemetry.io/docs/specs/semconv/registry/attributes/log/) 和 [CloudWatch 的 eventId](https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_FilteredLogEvent.html) 提供了可借鉴的事件标识。当前输入并无这种保证。借鉴 [AgentRx](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/) 记录每一步可核验证据的做法，以及[局部引用编号研究](https://arxiv.org/abs/2612.17422)，下一步只给已展示的日志做页内引用。另有[引用粒度研究](https://arxiv.org/abs/2604.01432)提示更细的引用未必改善回答。两篇预印本的任务均不同，仍需单独测模型是否用对。
+
+## 把状态核对到两张工具页的具体行
+
+只在明确开启 `Followup(cite=True)` 时，从已核验的正文中提取页内行号。每页第一条日志从工具元数据的右大括号之后紧接着算起，非目标行也占位置。分别列出首查已见、补查新增核实。两页同内容只按最大可见份数确认。例如首查已见一份，补查同时出现两份相同内容，能增加一份覆盖，但不能判定新的是哪一行。这时退回整组计数。任一页超过 120 行、需要引用超过 12 行、头部有歧义或行号塞不进预算，也不发送部分行号。预算连计数都放不下就跳过。
+
+[引用核验](../scripts/cart_read_references.py)实测 19 份已有样例、8 份成对反例和 7 份边界样例。34 份中，24 份给出 26 个正确位置，7 份没有核实到可引用的行，另 3 份因重复或过长保留计数。首查和补查页各从最终送模型的消息中独立解析，再计算引用行的状态分布，逐项对照手标位置与原始输入。程序对四对原先无法区分的样例核对状态 8/8 正确。额外 5 组压缩、历史替换对照均跳过。最长 634 字节，工具输出和保存历史不变。
+
+这些引用只能证明可见正文内容相符。不能据此计算独立请求数，或从 302 判断业务成功。对只问状态分布的任务，程序可直接汇总这些可见行。模型能否在自己的报告中修正错误需要独立测试。运行 `python -B -m scripts.cart_read_references --source "$HOLMES_SOURCE"`。

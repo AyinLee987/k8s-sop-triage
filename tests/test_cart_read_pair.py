@@ -32,8 +32,12 @@ def _invoke(
     changes=None,
     duplicate=False,
     hook=None,
+    body=None,
 ):
     req, call, msg = double()
+    if body is not None:
+        msg["content"] = msg["content"].removesuffix(call.result.data) + body
+        call.result.data = body
     cid = f"read-{index}"
     msg["content"] = msg["content"].replace('"synthetic"', json.dumps(cid))
     req.id = call.tool_call_id = msg["tool_call_id"] = cid
