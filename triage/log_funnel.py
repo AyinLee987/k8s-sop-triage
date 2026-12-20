@@ -19,7 +19,15 @@ from triage.log_pages import (
     validated_pages,
 )
 from triage.log_preview import TRUNCATION_PREFIX, split_output
-from triage.log_stages import _COUNT, _FIELDS, _count, _scope, extended_display_window
+from triage.log_stages import (
+    _COUNT,
+    _FIELDS,
+    _count,
+    _scope,
+    extended_display_window,
+    fixed_lookback,
+    followup_service,
+)
 from triage.log_time import timestamp_ns
 
 _BAR = "=" * 80
@@ -64,7 +72,12 @@ def _header(params, lines, *, followup=False):
     span = f"- Log time range: {start or 'beginning'} (UTC) to {end or 'now'} (UTC)"
     if not re.fullmatch(re.escape(span) + r"(?: \([a-z0-9 ,]+\))?", lines[9]):
         return None
-    if not _time_bounds(params, "\n".join(lines), require_closed=False):
+    if followup and fixed_lookback(params):
+        # An explicit anchor may not be clipped to execution time. Never fall
+        # through to display-only rules if the paired clock check fails.
+        if not _time_bounds(params, "\n".join(lines), require_closed=True):
+            return None
+    elif not _time_bounds(params, "\n".join(lines), require_closed=False):
         # The formatter copies the submitted offsets under a fixed UTC label.
         # The exact span above can corroborate a display, never an event clock.
         if not followup or not extended_display_window(params):
@@ -198,7 +211,8 @@ def clipped_display(params, text):
 
 def visible_totals(params, text, *, followup=False) -> dict | None:
     """Count a linked, nonempty reply. These totals do not establish full time or container coverage."""
-    if not _scope(params) or not isinstance(text, str):
+    scope = followup_service if followup else _scope
+    if not scope(params) or not isinstance(text, str):
         return None
     return _formatted_totals(params, text, followup=followup)
 

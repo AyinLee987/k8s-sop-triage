@@ -96,7 +96,7 @@ def test_time_label_and_counters_must_still_match_exactly(before, after):
     assert not _trace(_raw([_time()], [item])["messages"])
 
 
-@pytest.mark.parametrize("start,end", [(_LEFT, _RIGHT), ("-604800", None)])
+@pytest.mark.parametrize("start,end", [(_LEFT, _RIGHT), ("-604800", None), ("-300", _RIGHT)])
 @pytest.mark.parametrize("fault", ["none", "archive", "echo"])
 def test_new_times_never_accept_the_short_exclusion_echo(tmp_path, start, end, fault):
     raw = _history([_time()], [_window(start, end)])
@@ -114,7 +114,9 @@ def test_new_times_never_accept_the_short_exclusion_echo(tmp_path, start, end, f
     assert "先核对第 1 轮" in text
 
 
-@pytest.mark.parametrize("start,end", [(_LEFT, _RIGHT), ("-86401", None), ("-604800", None)])
+@pytest.mark.parametrize(
+    "start,end", [(_LEFT, _RIGHT), ("-86401", None), ("-604800", None), ("-300", _RIGHT)]
+)
 def test_contradiction_keeps_the_first_visible_rows_and_independent_echo_check(start, end):
     status, (params, body) = _later()
     params.update(start_time=start, end_time=end)

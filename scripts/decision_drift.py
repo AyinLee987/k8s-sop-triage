@@ -696,7 +696,7 @@ def _filter_note(check):
             how = {"cleared": "取消了文本筛选", "impossible": "筛选仍互斥", "other": "另查同名 Pod"}[
                 action["filters"]
             ]
-            how += {"removed": "，取消了时间限制", "changed": "，更改了查询时段"}.get(action["window"], "")
+            how += {"removed": "，取消了时间限制", "changed": "，更改了时间参数"}.get(action["window"], "")
             notes.append(f"第 {action['turn']} 轮 #{q} {how}。")
         if not page:
             continue

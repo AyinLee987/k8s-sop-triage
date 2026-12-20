@@ -95,7 +95,7 @@ def _page(sent, request, reply):
     state, body = turn_replay.visible_body(expected, reply, _LOG)
     if state != "verified" or reply.get("name") != _LOG:
         return None
-    if not log_stages._scope(params) and not (
+    if not log_stages.followup_service(params) and not (
         params["end_time"] is None and log_time.timestamp_ns(params["start_time"]) is not None
     ):
         return None

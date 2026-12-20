@@ -78,7 +78,7 @@ def _index(messages):
             # Match the full effective echo on receipt. A pending attempt
             # is not a page and cannot establish that any rows were shown.
             args = log_stages.log_parameters(query_review._object(fn["arguments"]))
-            if log_stages._scope(args):
+            if log_stages.followup_service(args):
                 sent[number] = (turn, args)
     arrived = {
         pos["issued"]: (pos["visible_from"], reply)
@@ -123,7 +123,7 @@ def latest(history, turn):
         return []
     updates = []
     for n, (issued_at, original) in sent.items():
-        # _scope already requires a single DNS label in the supported namespace.
+        # The index already checked the supported namespace and service.
         if (
             n not in arrived
             or len(original["pod_name"]) > 63

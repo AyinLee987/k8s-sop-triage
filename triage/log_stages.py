@@ -7,6 +7,7 @@ import re
 from triage.boutique import SERVICES
 from triage.holmes_io import evidence_history
 from triage.log_preview import split_output
+from triage.log_time import NS
 from triage.log_time import timestamp_ns as _ns
 from triage.tool_evidence import result_problem, status_ok, unpack
 
@@ -93,8 +94,23 @@ def _valid_window(params):
     return True
 
 
+def fixed_lookback(params):
+    """Candidate only. A follow-up must still verify the closed window against the actual footer."""
+    start, end = params.get("start_time"), _ns(params.get("end_time"))
+    if not isinstance(start, str) or not re.fullmatch(r"-[1-9][0-9]{0,4}", start):
+        return False
+    seconds = -int(start)
+    return seconds <= 86400 and end is not None and end % NS == 0 and end > seconds * NS
+
+
+def followup_service(params):
+    """Allow an anchored lookback for displayed follow-ups, never for general retry/citation checks."""
+    service = _request_service(params)
+    return service if service and (_valid_window(params) or fixed_lookback(params)) else None
+
+
 def extended_display_window(params):
-    """Recognize two pinned page formats outside the citation clock's scope.
+    """Recognize pinned page formats requiring a full echo on the follow-up path.
 
     Only for row checks on follow-ups. Do not treat the seven-day tool
     default as an upper bound on the existing relative request syntax.
@@ -102,6 +118,8 @@ def extended_display_window(params):
     start, end = params.get("start_time"), params.get("end_time")
     if not end and isinstance(start, str) and re.fullmatch(r"-[1-9][0-9]{0,8}", start):
         return int(start) < -86400
+    if fixed_lookback(params):
+        return True
     left, right = _ns(start), _ns(end)
     return (
         left is not None

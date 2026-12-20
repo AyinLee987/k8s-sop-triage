@@ -13,7 +13,7 @@ def window_note(page):
     if bounds["start_time"] == "absolute":
         window = "指定了绝对起止时间" if bounds["end_time"] == "absolute" else "指定了绝对起点，未指定终点"
     elif bounds["start_time"] == "relative":
-        window = "采用相对起点"
+        window = "从指定终点向前回看" if bounds["end_time"] == "absolute" else "采用相对起点"
     else:
         window = "未指定起止时间"
     text = f"后查{window}。"
@@ -28,7 +28,7 @@ def window_note(page):
         changed = field in page["changed"]
         if old == "relative":
             duration = "更改了回看时长" if changed else "沿用原回看时长"
-            return text + duration + "，起点随查询时间移动。"
+            return text + duration + ("。" if bounds["end_time"] == "absolute" else "，起点随查询时间移动。")
         if changed:
             return text + f"原{label}的写法有变化。"
         return text + f"保留了原{label}。"

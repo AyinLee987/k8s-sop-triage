@@ -103,6 +103,25 @@ def _clocks(api, origins):
     return dict(counts)
 
 
+def _anchored(api, origins):
+    fixed = _DEFAULTS | forms._BASE
+    counts = Counter()
+    for duration, end, expected in (
+        ("-300", fixed["end_time"], _ALL[1:4]),
+        ("-300", "2026-02-01T20:12:00+08:00", _ALL[1:4]),
+        ("-300", "2026-02-01T12:15:00Z", _ALL[-2:]),
+        ("-86400", fixed["end_time"], _ALL[:4]),
+    ):
+        args = fixed | {"start_time": duration, "end_time": end}
+        counts.update(_trial(api, origins, args, expected))
+    require(len(counts) == 6 and set(counts.values()) == {4})
+    # This synthetic request returns one row but its end has not arrived yet.
+    future = fixed | {"start_time": "-300", "end_time": "2026-02-01T12:16:00Z"}
+    rejected = _trial(api, origins, future, _ALL[-1:])
+    require(rejected == Counter(trials=1, query=1))
+    return dict(counts)
+
+
 def reproduce(source, argument_source=None):
     api = forms.fixture(source, argument_source)
     origins = _origins(api)
@@ -115,6 +134,7 @@ def reproduce(source, argument_source=None):
         "synthetic": True,
         "first_page": dict(counts),
         "clock_cases": _clocks(api, origins),
+        "anchored_cases": _anchored(api, origins),
     }
 
 

@@ -202,6 +202,7 @@ def run(source, argument_source, answers):
     # Countercheck against a different way of expressing the same incident window.
     paired = {"decision": "query", "params": _BASE | {"end_time": _END}}
     counter = [replay(api, "incident", paired, i) for i, api in enumerate(clocks)]
+    require(all(page["linked"] for page in counter))
     return {
         "pinned": forms.log_window_repro.SHA,
         "synthetic": True,
