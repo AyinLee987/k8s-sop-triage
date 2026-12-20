@@ -5003,3 +5003,27 @@ python -I -B -S scripts/agentdebugx_baseline.py "$dir/adx.zip" "$dir/ww.zip" --d
 - 三对同批问题均可在发出前分别核对。两次字段选择器错误、两次日志时间错误、一次时间错误配一次元数据路径错误，各占一对。没有显式引用前置请求，不能据此推断根因独立。
 
 [复算](../scripts/drift_joint_candidates.py)用 `python -B -I -S scripts/drift_joint_candidates.py`。按无序对、去重动作和调查分别计数。[合成检查](../tests/test_drift_joint_candidates.py)和关联测试 186 项通过。先从同批两个日志请求做[双因素四组对照](https://www.itl.nist.gov/div898/handbook/pri/section3/pri333.htm)，观察可取到的证据。跨轮修复会改变后续决策，须区分[错误依赖](https://arxiv.org/abs/2610.01256)与[局部干预](https://arxiv.org/abs/2605.25338)，不能保留已失效的后续回包。
+
+## 第 1039 阶段 · 两处查询都修好才取得完整证据吗
+
+选同批两处日志时间有问题的情形。模拟 A 查询前端 HTTP 500、B 查询 checkout RPC 失败。每条查询的 start_time 均为字符串 `"null"`。分别改成告警给出的明确 UTC 起点，固定结束时间和其他参数。每组重新开始，既有证据按场景固定。使用[校验过源码的 HolmesGPT](LOG_WINDOW_REPRO.md) 解析、筛选、格式化合成的容器日志，未执行历史命令。颠倒场景和干预顺序重跑，36 个组合逐项一致。
+
+以[同一 trace 的直接父子关系](https://opentelemetry.io/docs/specs/otel/trace/api/#determining-the-parent-span-from-a-context)构造合成日志。评估只看此前已知的记录与这次真实工具逻辑返回的正文，不看改了几处。下表为能关联的不同 span 对数，恰好一对才能唯一指向本例中的下游失败。
+
+| 合成场景 | 原样 | 只修 A | 只修 B | 两处都修 |
+|---|---:|---:|---:|---:|
+| 此前没有两侧证据 | 0 | 0 | 0 | 1 |
+| 已有前端 A | 0 | 0 | 1 | 1 |
+| 已有下游 B | 0 | 1 | 0 | 1 |
+| 已有双方 | 1 | 1 | 1 | 1 |
+| 不同 trace | 0 | 0 | 0 | 0 |
+| 同一 trace，父 span 不符 | 0 | 0 | 0 | 0 |
+| 下游事件在左端点前 1 毫秒 | 0 | 0 | 0 | 0 |
+| 分别恰好在两个端点上 | 0 | 0 | 0 | 1 |
+| 同一上游有两个匹配的下游失败 | 0 | 0 | 0 | 2 |
+
+**为什么要核对原窗口。** 给同一条窗外日志时，字符串 `"null"` 使上游解析器报错。换成 JSON 空值或直接省略起点，工具成功但带回了这条窗外记录。指定原始起点则返回无数据。重试是否有用要看能否取回所需范围的证据。
+
+[四组回放](../scripts/joint_log_replay.py)用 `python -B scripts/joint_log_replay.py --source <固定版Holmes源码根目录> --full`，参数和依赖见[复算说明](LOG_WINDOW_REPRO.md)。Python 3.12.10、python-dateutil 2.9.0.post0，Pydantic 2.13.4 与 2.11.7 的完整输出相同。[合成检查](../tests/test_joint_log_replay.py)及关联测试 193 项通过。
+
+**结论范围。** 证据不足可以由两个错误共同造成。已有一边时修另一边就够。不同 trace 或有多个可能的下游事件时，即使两边都取回日志也没有唯一答案。这里指定了父子关系字段和查询范围，不能假设每条真实[日志](https://opentelemetry.io/docs/specs/otel/logs/data-model/)都有这些信息。尚未证明原始告警误诊由两步共同造成，更未测到根因准确率增益。
