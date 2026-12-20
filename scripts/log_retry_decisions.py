@@ -82,11 +82,11 @@ def review(queries, *, guided):
     return "\n".join([_REVIEW, *notes, _REPORT + _CHECK])
 
 
-def fixture(source, argument_source, kind, inside, *, precise=False):
+def fixture(source, argument_source, kind, inside, *, precise=False, early=True):
     late = 210 if inside else _WINDOWS[kind] + 210
     entries = [
         (-1150, "retry", "c10"),
-        (-420, "retry", "d93"),
+        (-420 if early else -1050, "retry", "d93"),
         (-122, "retry", "b27"),
         (-54, "failed", "b27"),
         (late, "retry", "h51"),
