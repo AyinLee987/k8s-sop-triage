@@ -14,6 +14,7 @@ from triage import (
     holmes_io,
     log_delivery,
     log_source_capture,
+    log_status_run,
     log_window_capture,
     log_window_delta,
 )
@@ -218,6 +219,11 @@ class WindowBatch:
             for i, (suffix, extra) in edits.items():
                 result[i]["content"] += suffix + (extra if extra_cost <= budget else "")
                 result[i].pop("token_count", None)
+            if self._sources:
+                added = sum(
+                    len(result[i]["content"][len(base[i]["content"]) :].encode("utf8")) for i in edits
+                )
+                log_status_run.prepared(len(edits), added)
             return result
         except Exception:  # noqa: BLE001 - keep the unmodified host input on any mismatch
             return base

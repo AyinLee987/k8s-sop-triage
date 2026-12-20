@@ -12,7 +12,7 @@ from types import SimpleNamespace as Box
 from unittest.mock import patch
 
 from scripts import holmes_log_status as cli
-from triage import drift_prompt
+from triage import drift_prompt, log_status_run
 from triage.redecision import require
 
 
@@ -165,6 +165,7 @@ def run():
     }
     sizes = []
     for sequence in (("split", "failed"), ("failed", "split"), ("overlap", "helper")):
+        start = len(sizes)
         before, plain = exercise(False, sequence)
         after, observed = exercise(True, sequence)
         require(before[0] == after[0] and plain["messages"] == observed["messages"])
@@ -187,6 +188,13 @@ def run():
             require(shown.startswith(original) and shown.count(marker) == 1 and details[case] in shown)
             require(f"第 {turn} 轮 #{turn}。" in shown)
             sizes.append(len(shown[len(original) :].encode()))
+        require(not log_status_run.FIELDS.intersection(plain))
+        require(log_status_run.valid(observed))
+        added = sizes[start:]
+        require(
+            observed[log_status_run.SUMMARY]
+            == {"notes": len(added), "turns": len(added), "bytes": sum(added)}
+        )
     return {"tool_calls_per_arm": 6, "reads_per_arm": 12, "added_bytes": sizes, "live_calls": 0}
 
 

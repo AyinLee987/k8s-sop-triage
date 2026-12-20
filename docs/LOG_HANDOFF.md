@@ -396,3 +396,9 @@ python -m pytest -q tests/test_log_guide_conflict.py
 [命令行对照程序](../scripts/holmes_status_smoke.py)从 27c623e 的完整包进入 Typer 的 `ask`，执行 ToolCallingLLM.call、真实上下文限制器、ToolExecutor、PodLoggingTool、KubernetesLogsToolset、结果序列化与 JSON 写出前的回调。测试直接组装一个仅含日志的工具集，替换工具健康检查、配置加载、初始消息构造、日志时钟、kubectl 进程返回、模型与计数、交互展示和磁盘输出。不能说明默认配置会发现这个工具集，也未测试真实模型服务。隔离进程关闭网络和子进程，使用独立空 HOME。
 
 LITELLM_LOCAL_MODEL_COST_MAP=True 时用 `python -B -m scripts.holmes_status_smoke`，另需完整固定版 Holmes 依赖。两轮依次出现不同容器与前一读取失败、颠倒顺序、两路同文与只见辅助容器三组。每边调用工具 6 次，各读 12 路。启用后前五次附加 155、125、125、155、275 字节，末次不附加。说明只出现一次，前一轮说明、失败正文都没有进入后续历史。工具回包仅实测 elapsed_seconds 有差异，比较时单独验证非负。最初一次模拟器缺少标准进程常量和计数位置参数，修正后才计数。
+
+## 提示次数的含义
+
+[计数](../triage/log_status_run.py)只在来源模式成功准备下一轮输入副本时增加。JSON 顶层的 `log_source_status_counts` 含 turns、notes、bytes 三个非负整数，分别为带附注的轮次、附注条数、附注 UTF-8 字节数。两份并行结果可在同一轮附加两条说明。压缩、身份不符、预算不足而跳过的不计，正文即使含相同标记也不计。原消息和工具结果保持不变。这里无法验证提供商最终收到什么或模型是否采纳。
+
+完整 CLI 三组的计数与逐次检查输入的结果一致，分别为 2 轮 2 条 280 字节、2 轮 2 条 280 字节和 1 轮 1 条 275 字节。普通分支无新增字段。

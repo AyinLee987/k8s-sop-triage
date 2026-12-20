@@ -13,7 +13,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import cart_stream_source
-from triage import log_delivery, log_feedback, log_precision
+from triage import log_delivery, log_feedback, log_precision, log_status_run
 
 _MAIN = "main.py"
 _LIMIT = "core/truncation/input_context_window_limiter.py"
@@ -132,7 +132,7 @@ def main():
     for module in (json_schema_coerce, models, safeguards, tools):
         filename = module.__name__.rsplit(".", 1)[-1] + ".py"
         _check(Path(module.__file__).resolve() == root / "holmes/core" / filename)
-    with _bind(root, entry, tool_calling_llm, load_logs(root), limiter):
+    with _bind(root, entry, tool_calling_llm, load_logs(root), limiter), log_status_run.record(entry):
         return entry.run()
 
 
