@@ -40,6 +40,8 @@ def _harness(
     synthetic_input=stages._input,
     payment_entries=False,
     excluded_events=False,
+    current_evidence=False,
+    previous_failure=None,
     previous_input=None,
     clock=stages._Clock,
     params_for=trial._params,
@@ -62,6 +64,7 @@ def _harness(
             omitted_levels=omitted_levels,
             payment_entries=payment_entries,
             excluded_events=excluded_events,
+            current_evidence=current_evidence,
         )
         if enabled
         else api.fetch_pod_logs
@@ -79,6 +82,10 @@ def _harness(
             if previous_only and not previous:
                 return api.LogResult(
                     logs=[], error="unavailable", return_code=1, has_multiple_containers=False
+                )
+            if previous and not previous_only and previous_failure is not None:
+                return api.LogResult(
+                    logs=[], error=previous_failure, return_code=1, has_multiple_containers=False
                 )
             text = synthetic_input(case) if previous == previous_only else ""
             if previous and not previous_only and previous_input is not None:

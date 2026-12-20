@@ -13,6 +13,21 @@ def _require(ok):
         raise ValueError("inconsistent log filter observation")
 
 
+def _previous_failed(reads, total, *, combine=False):
+    """Validate both readers. Nonzero --previous exits cannot prove absence."""
+    _require(len(reads) == 2 and all(type(flag) is bool and src for flag, src in reads))
+    sources = dict(reads)
+    _require(sources.keys() == {True, False})
+    for previous, (status, count, multi, code) in sources.items():
+        _require(type(count) is int and count >= 0 and multi is False and type(code) is int)
+        _require(
+            (status == "read" and code == 0) or (previous and status == "failed" and count == 0 and code != 0)
+        )
+    _require(combine or sources[True][1] == 0)
+    _require(sources[True][1] + sources[False][1] == total)
+    return sources[True][0] == "failed"
+
+
 def _matcher(value):
     if not value:
         return None

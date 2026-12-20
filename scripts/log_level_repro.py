@@ -55,10 +55,8 @@ def _host(source, enabled, compare_prefixes):
     return delivery._match_prefixes(short, full)
 
 
-def reproduce(source, *, compare_prefixes=False):
-    plain = _host(source, False, compare_prefixes)
-    observed = _host(source, True, compare_prefixes)
-    cases = [
+def _cases():
+    return [
         (_case(_HIGH, _HIGH), 2, 0, True),
         (_case(_HIGH, _LOW), 1, 0, True),
         (_case(_LOW, _LOW), 0, 0, False),
@@ -66,6 +64,40 @@ def reproduce(source, *, compare_prefixes=False):
         (_case(_UNKNOWN, _UNKNOWN), 0, 2, None),
         (_case(_HIGH, _UNKNOWN), 1, 1, True),
     ]
+
+
+def _controls(budget):
+    filtered = stages.Case(
+        (
+            (-1, _HIGH),
+            (0, _LOW),
+            (200, _HIGH.replace("keep", "skip")),
+            (300, _HIGH.replace("keep", "keep drop")),
+            (400, _HIGH),
+            (1000, _LOW),
+            (1001, _HIGH),
+        ),
+        include="keep",
+        exclude="drop",
+        limit=1,
+    )
+    base = _case(_HIGH, _LOW)
+    return [
+        ("text_and_clock", filtered, {}, True),
+        ("unbounded", replace(base, window=False), {}, True),
+        ("zero_omitted", replace(base, limit=3), {}, False),
+        ("opaque", replace(base, include="ke.*p"), {}, False),
+        ("previous_only", base, {"previous_only": True}, False),
+        ("missing_clock", replace(base, rows=((None, _HIGH), (100, _LOW))), {}, False),
+        ("window_changed", base, {"start": 50, "end": 900}, False),
+        ("clipped", base, {"budget": budget}, False),
+    ]
+
+
+def reproduce(source, *, compare_prefixes=False):
+    plain = _host(source, False, compare_prefixes)
+    observed = _host(source, True, compare_prefixes)
+    cases = _cases()
     first = [plain(case) for case, *_ in cases]
     gate = Barrier(len(cases), timeout=20)
     with ThreadPoolExecutor(max_workers=len(cases)) as pool:
@@ -89,31 +121,7 @@ def reproduce(source, *, compare_prefixes=False):
             _require(now.receipt.visible(other.request, now.call, now.message) is None)
             swaps += 3
 
-    filtered = stages.Case(
-        (
-            (-1, _HIGH),
-            (0, _LOW),
-            (200, _HIGH.replace("keep", "skip")),
-            (300, _HIGH.replace("keep", "keep drop")),
-            (400, _HIGH),
-            (1000, _LOW),
-            (1001, _HIGH),
-        ),
-        include="keep",
-        exclude="drop",
-        limit=1,
-    )
-    base = _case(_HIGH, _LOW)
-    controls = [
-        ("text_and_clock", filtered, {}, True),
-        ("unbounded", replace(base, window=False), {}, True),
-        ("zero_omitted", replace(base, limit=3), {}, False),
-        ("opaque", replace(base, include="ke.*p"), {}, False),
-        ("previous_only", base, {"previous_only": True}, False),
-        ("missing_clock", replace(base, rows=((None, _HIGH), (100, _LOW))), {}, False),
-        ("window_changed", base, {"start": 50, "end": 900}, False),
-        ("clipped", base, {"budget": len(first[0].call.result.data) - 1}, False),
-    ]
+    controls = _controls(len(first[0].call.result.data) - 1)
     receipts = {}
     for name, case, kwargs, expected in controls:
         before = plain(case, **kwargs)

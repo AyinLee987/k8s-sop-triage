@@ -24,13 +24,13 @@ def _require(condition):
         raise ValueError("inconsistent omitted level observation")
 
 
-def measure(logs, params, window, result, reads):
+def measure(logs, params, window, result, reads, *, current_evidence=False):
     """Validate the bounded literal predicates and exact ordered suffix in the original filter."""
     shown, available, removed, excluded = log_filter_counts._inputs(logs, params, window, result)
     _require(0 < len(shown) < available and len(shown) == params["limit"])
     _require(log_control._identified(params["namespace"], params["pod_name"], log_stages._scope(params)))
-    _require(len(reads) == 2 and {k for k, _ in reads} == {False, True})
-    _require(all(src and src[0] == "read" and not src[2] for _, src in reads))
+    failed = log_filter_counts._previous_failed(reads, len(logs), combine=True)
+    _require(not failed or current_evidence is True)
     _require(0 < len(logs) <= log_severity._MAX_ROWS)
     if params["end_time"]:
         _require(window == log_window_delta.requested(params))
@@ -65,6 +65,8 @@ def measure(logs, params, window, result, reads):
     _require((seen, miss, drop) == (available, removed, excluded))
     levels = log_severity.summarize(prefix)
     _require(levels and sum(levels[k] for k in ("alert", "other", "unknown")) == omitted)
+    if failed and not levels["alert"]:
+        return None
     return {
         "check": "levels",
         "total": len(logs),
@@ -72,7 +74,7 @@ def measure(logs, params, window, result, reads):
         "shown": len(shown),
         "matched": len(logs) - removed,
         "excluded": excluded,
-        "levels": levels,
+        **({"current_hits": levels["alert"]} if failed else {"levels": levels}),
         "digest": sha256("\n".join(line.content for line in shown).encode()).digest(),
     }
 
@@ -84,6 +86,8 @@ def finish(data, params, text):
     omitted = data["available"] - data["shown"]
     counts = (data["total"], data["shown"], data["available"], omitted)
     _require(log_funnel._text_counts(params, footer, counts) == (data["matched"], data["excluded"]))
+    if "current_hits" in data:
+        return {"check": "current_alerts", "previous": "failed", "hidden_alerts": data["current_hits"]}
     return {
         "check": "levels",
         "available": data["available"],

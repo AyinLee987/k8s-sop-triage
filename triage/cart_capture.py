@@ -37,22 +37,14 @@ def _inputs(logs, params, window, result, reads):
         log_stages._scope(params) == "frontend"
         and log_control._identified("boutique", params["pod_name"], "frontend")
     )
-    _require(len(reads) == 2 and all(type(k) is bool for k, _ in reads))
-    sources = dict(reads)
-    _require(sources.keys() == {True, False})
-    for previous, expected in ((True, 0), (False, len(logs))):
-        status, count, multi, code = sources[previous]
-        _require(type(count) is int and count == expected and multi is False and type(code) is int)
-        # A failed --previous command supplies no rows. This says nothing
-        # about the previous instance, but all usable rows are current.
-        _require((status == "read" and code == 0) or (previous and status == "failed" and code != 0))
+    previous_failed = log_filter_counts._previous_failed(reads, len(logs))
     _require(not params["exclude_filter"] and excluded == 0 and 0 < len(logs) <= log_severity._MAX_ROWS)
     _require(shown and len(shown) == min(available, params["limit"] or available))
     if params["end_time"]:
         _require(window == log_window_delta.requested(params))
     elif params["start_time"]:
         _require(window[0] > 0 and window[1] - window[0] == -int(params["start_time"]) * 1000)
-    return shown, available, removed, sources[True][0] == "failed"
+    return shown, available, removed, previous_failed
 
 
 def _retained(logs, params, window, parts, shown, available, removed):

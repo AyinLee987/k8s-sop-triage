@@ -262,6 +262,14 @@ python -B scripts/charge_capture_repro.py --source <已校验的本地 Holmes �
 
 加 `--compare-prefixes` 会从解析前开始对照 `[pod/Pod名/server]` 和旧的 `[Pod名/server]`，两种格式共用同一组统计。所有解析行的来源必须一致。完整格式要求保留下来的 Pod 名与请求完全相符，旧格式须依赖可信读取器。见[完整 kubectl 前缀核对](DECISION_DRIFT.md#第-1050-阶段--识别带有完整-pod-名称的日志前缀)。
 
+### 上一容器实例读取失败时的本地提示
+
+[完整核对与局部证据](DECISION_DRIFT.md#第-1052-阶段--上一实例读取失败时只提示未展示的正向证据)使用不同的本地回执。 默认行为不变。在已有的可信进程里，允许值班人查看本次隐藏的入口时，可以显式使用 `log_delivery.observe(fetch, payment_entries=True, current_evidence=True)`，仍通过 `dispatch` 及 `receipt.visible` 核验。
+
+- 两路都成功时，按原条件返回 `payment_entries` 或无结果。
+- 上一实例明确非零退出且无可用行时，只从当前读取里核实未展示的窗内入口。只有正数才给出 `check="current_payment_entries"`、`previous="failed"` 和 `hidden_entries`。该计数描述日志出现次数。用 `log_observer.describe` 展示。不要据此断言订单数或延迟，`series_receipt` 不采纳这种回执。
+- 没有回执时，无法推断有没有入口。不要用空结果或 0 替换，也无需因此重发请求。
+
 ## 补查能帮终稿做什么判断
 
 一份答复列了 7 笔间隔。补查展示的 80 行里没有窗内支付入口，另有 9 行被省略。即使展示页相同，省略部分也可能含有 6、7 或 8 条入口。如果只有 6 条，即使每条都与某一笔正确配对，本次读取仍至少缺一条。若有 7 条或更多，应该核对订单标识、排除重复记录和其他订单。两个分支都不认可尚未核实的延迟归因。

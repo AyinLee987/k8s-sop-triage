@@ -7,6 +7,7 @@ in a test. Never retry a call after the fetch path has begun.
 
 from __future__ import annotations
 
+from functools import partial
 from types import FunctionType, SimpleNamespace
 
 from triage import (
@@ -87,10 +88,19 @@ def _measure(logs, params, window, result, reads):
 
 
 def _bind(
-    original, tool, params, *, omitted_levels=False, cart_pairs=False, payment_entries=False, excluded_events=False
+    original,
+    tool,
+    params,
+    *,
+    omitted_levels=False,
+    cart_pairs=False,
+    payment_entries=False,
+    excluded_events=False,
+    current_evidence=False,
 ):
     modes = (omitted_levels, cart_pairs, payment_entries, excluded_events)
     _require(all(type(mode) is bool for mode in modes) and sum(modes) <= 1)
+    _require(type(current_evidence) is bool and (not current_evidence or omitted_levels or payment_entries))
     capture = log_level_capture if omitted_levels else None
     if cart_pairs:
         from triage import cart_capture
@@ -105,6 +115,8 @@ def _bind(
 
         capture = log_exclusion_capture
     measure = capture.measure if capture else _measure
+    if current_evidence:
+        measure = partial(measure, current_evidence=True)
     env = original.__globals__
     base = env["filter_logs"]
     window_type = env["TimeFilter"]
@@ -183,7 +195,12 @@ def _bind(
         }
         if capture:
             _require((excluded_events or status == "success") and not page["multiple_containers"])
-            return {**result, **capture.finish(data, expected, response.data)}
+            note = capture.finish(data, expected, response.data)
+            if current_evidence and previous[0] == "failed":
+                # Never export full-coverage totals or an apparent zero for the missing source.
+                _require(note["previous"] == "failed")
+                return note
+            return {**result, **note}
         # Only describe the rows actually retrieved. The previous container
         # may not exist. Do not treat a failure to read it as proof of absence.
         if data.get("check") == "source":
@@ -198,7 +215,15 @@ def _bind(
 
 
 def profile(
-    fetch, tool, params, *, omitted_levels=False, cart_pairs=False, payment_entries=False, excluded_events=False
+    fetch,
+    tool,
+    params,
+    *,
+    omitted_levels=False,
+    cart_pairs=False,
+    payment_entries=False,
+    excluded_events=False,
+    current_evidence=False,
 ):
     """Obtain the very same response plus a private note. Never dispatch twice."""
     try:
@@ -210,6 +235,7 @@ def profile(
             cart_pairs=cart_pairs,
             payment_entries=payment_entries,
             excluded_events=excluded_events,
+            current_evidence=current_evidence,
         )
     except Exception:  # noqa: BLE001 - unsupported setup must preserve the original call
         return fetch(tool, params), None
@@ -228,7 +254,7 @@ def describe(info):
         from triage import log_exclusion_capture
 
         return log_exclusion_capture.describe(info)
-    if info.get("check") == "payment_entries":
+    if info.get("check") in ("payment_entries", "current_payment_entries"):
         from triage import charge_capture
 
         return charge_capture.describe(info)
@@ -236,6 +262,11 @@ def describe(info):
         from triage import cart_capture
 
         return cart_capture.describe(info)
+    if info.get("check") == "current_alerts":
+        return (
+            f"当前容器因展示上限省略的行中，核实到 {info['hidden_alerts']} 行警告或更高级别的日志。"
+            "上一容器实例读取失败，历史未知。无法据此判断业务是否失败。"
+        )
     if info.get("check") == "levels":
         levels = info["levels"]
         return (

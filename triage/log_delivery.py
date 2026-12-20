@@ -45,7 +45,9 @@ def _fields(obj):
 def _checked_result(call, cid):
     outer = _fields(call)
     inner = _fields(call.result)
-    _require(outer.get("result") is call.result and query_arguments._single_receipt({**outer, "result": inner}))
+    _require(
+        outer.get("result") is call.result and query_arguments._single_receipt({**outer, "result": inner})
+    )
     _require(call.tool_call_id == cid and call.tool_name == _TOOL)
     _require(not outer.keys() & {"data", "status", "error", "return_code", "images"})
     for layer in (outer, inner):
@@ -91,7 +93,9 @@ def _body(result):
     )
 
 
-def observe(fetch, *, omitted_levels=False, payment_entries=False, excluded_events=False):
+def observe(
+    fetch, *, omitted_levels=False, payment_entries=False, excluded_events=False, current_evidence=False
+):
     """Wrap the hash-verified unbound tool method. Outside dispatch, pass straight through."""
 
     @wraps(fetch)
@@ -106,6 +110,7 @@ def observe(fetch, *, omitted_levels=False, payment_entries=False, excluded_even
             omitted_levels=omitted_levels,
             payment_entries=payment_entries,
             excluded_events=excluded_events,
+            current_evidence=current_evidence,
         )
         try:
             entry = (
@@ -135,10 +140,14 @@ class Receipt:
         try:
             _require(self._request() is request and self._call() is call and self._result() is call.result)
             _checked_result(call, request.id)
-            _require(self._request_digest == _read(request)[0] and self._response_digest == _body(call.result))
+            _require(
+                self._request_digest == _read(request)[0] and self._response_digest == _body(call.result)
+            )
             _require(type(message) is dict and message.keys() == {"tool_call_id", "role", "name", "content"})
             _require(
-                message["tool_call_id"] == request.id and message["role"] == "tool" and message["name"] == _TOOL
+                message["tool_call_id"] == request.id
+                and message["role"] == "tool"
+                and message["name"] == _TOOL
             )
             metadata = {"tool_name": _TOOL, "tool_call_id": request.id}
             header = (

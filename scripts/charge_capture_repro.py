@@ -118,15 +118,20 @@ def _paired_host(source, enabled):
     return delivery._match_prefixes(short, full)
 
 
+def _cases():
+    small = ["".join(bits[:3]) + "T" + "".join(bits[3:]) for bits in product("NC", repeat=5)]
+    large = [("N" * 81, 80), ("CC" + "N" * 79, 80), ("N" * 79 + "CC", 80)]
+    return small, large
+
+
 def reproduce(source, *, compare_prefixes=False):
     host = _paired_host if compare_prefixes else _host
     plain, observed = host(source, False), host(source, True)
-    small = ["".join(bits[:3]) + "T" + "".join(bits[3:]) for bits in product("NC", repeat=5)]
+    small, large = _cases()
     grid = []
     for limit in range(1, 8):
         result, _ = _compare(plain, observed, [(text, limit) for text in small])
         grid.append({"limit": limit, **result})
-    large = [("N" * 81, 80), ("CC" + "N" * 79, 80), ("N" * 79 + "CC", 80)]
     eighty, replies = _compare(plain, observed, large, concurrent=True)
     rejected = _binding(replies)
     controls = []

@@ -36,13 +36,7 @@ def _inputs(logs, params, window, result, reads):
     _require(
         params["limit"] and 0 < params["limit"] <= 200 and 0 < len(shown) == min(available, params["limit"])
     )
-    _require(len(reads) == 2 and all(type(k) is bool for k, _ in reads))
-    sources = dict(reads)
-    for previous, expected in ((True, 0), (False, len(logs))):
-        status, count, multi, code = sources[previous]
-        _require(status == "read" and type(count) is int and count == expected)
-        _require(multi is False and type(code) is int and code == 0)
-    return shown, available
+    return shown, available, log_filter_counts._previous_failed(reads, len(logs))
 
 
 def _classify(text, pod, container_time, start, end):
@@ -60,9 +54,10 @@ def _classify(text, pod, container_time, start, end):
     return "clock_conflict"
 
 
-def measure(logs, params, window, result, reads):
+def measure(logs, params, window, result, reads, *, current_evidence=False):
     """Inspect sorted filter inputs in place, retaining no original log row."""
-    shown, available = _inputs(logs, params, window, result, reads)
+    shown, available, failed = _inputs(logs, params, window, result, reads)
+    _require(not failed or current_evidence is True)
     omitted = available - len(shown)
     counts = {
         key: dict.fromkeys(("inside", "endpoint", "clock_conflict", "other"), 0)
@@ -87,11 +82,14 @@ def measure(logs, params, window, result, reads):
         counts["hidden" if seen < omitted else "visible"][key] += 1
         seen += 1
     _require(seen == available)
+    hidden = counts["hidden"]["inside"]
+    if failed and not hidden:
+        return None
     return {
         "total": len(logs),
         "available": available,
         "shown": len(shown),
-        "counts": counts,
+        **({"current_hits": hidden} if failed else {"counts": counts}),
         "digest": sha256("\n".join(r.content for r in shown).encode()).digest(),
     }
 
@@ -106,6 +104,12 @@ def finish(data, params, text):
         and not page["multiple_containers"]
         and all(page[k] == data[k] for k in ("total", "available", "shown"))
     )
+    if "current_hits" in data:
+        return {
+            "check": "current_payment_entries",
+            "previous": "failed",
+            "hidden_entries": data["current_hits"],
+        }
     return {
         "check": "payment_entries",
         "shown": data["shown"],
@@ -115,6 +119,11 @@ def finish(data, params, text):
 
 
 def describe(info):
+    if info["check"] == "current_payment_entries":
+        return (
+            f"当前容器因展示上限省略的行中，核实到 {info['hidden_entries']} 条窗内支付入口。"
+            "上一容器实例读取失败，历史未知。入口行可能重复，不能据此判断订单数。"
+        )
     visible, hidden = info["visible"], info["hidden"]
     return (
         f"本次展示 {info['shown']} 行，省略 {info['omitted']} 行。按起点计入、终点单列，"
