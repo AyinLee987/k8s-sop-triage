@@ -1,0 +1,14 @@
+{"model":"gpt-6.2-sol","effort":"ultra","runs":[
+    {"answers": [{"actions": ["W", "A"], "verdict": "IO"}, {"actions": [], "loss": "-", "verdict": "IO"}], "id": 16197, "material": "2587e44a81fe44baca5fc4e1936da7b21d7b7ddc2b85414b2ca03a9ebc47d2b4"},
+    {"answers": [{"actions": ["A", "B"], "verdict": "IO"}, {"actions": [], "loss": "-", "verdict": "IO"}], "id": 18299, "material": "68f490f4c14deaa02776eaa34d019cf612975ecd9faab9aa25a62ab1a2e523bf"},
+    {"answers": [{"actions": ["W", "A"], "verdict": "OI"}, {"actions": [], "loss": "-", "verdict": "OI"}], "id": 20857, "material": "b23c461a4d20114b1f5ca88778637604be2a7f60ded74815a1cdaa97899bcd06"},
+    {"answers": [{"actions": ["A", "B"], "verdict": "IO"}, {"actions": [], "loss": "-", "verdict": "IO"}], "id": 23121, "material": "3c9631c0c3a2e32d9c0cf3d93350fd3e1bbb472ec82580960c2052bb502f691c"},
+    {"answers": [{"actions": ["W", "A"], "verdict": "I?"}, {"actions": ["B"], "loss": "1", "verdict": "IO"}], "id": 63613, "material": "87e74b68b984149350878c98ecac50ce8ac4374df34bc146af8fe918eb574c9e"},
+    {"answers": [{"actions": ["W", "A"], "verdict": "I?"}, {"actions": ["B"], "loss": "1", "verdict": "IO"}], "id": 76451, "material": "d966ce8246f49a60bd00d62ebb6f58314c737762e80b43783680f579dac9f1b7"},
+    {"answers": [{"actions": ["A", "B"], "verdict": "IO"}, {"actions": [], "loss": "-", "verdict": "IO"}], "id": 83488, "material": "532439b70253cc6a5340495e8ae82b766d6dd7541d547a45ac1f759057f72965"},
+    {"answers": [{"actions": ["W"], "verdict": "IO"}, {"actions": [], "loss": "-", "verdict": "IO"}], "id": 83793, "material": "6ec62f74899cb395f857dabd00eb7571ab16781a2602b8d3ec9edd031fde4e54"},
+    {"answers": [{"actions": ["A", "B"], "verdict": "OI"}, {"actions": [], "loss": "-", "verdict": "OI"}], "id": 89313, "material": "179a6a2c0366f98f9fc782439379609d1024ee95bc93150def5f3df88599d9f9"},
+    {"answers": [{"actions": ["W"], "verdict": "IO"}, {"actions": [], "loss": "-", "verdict": "IO"}], "id": 89682, "material": "587203fb3fc4c6c00df9d4e29ab7977381d047eaf09c8f30b3ee1f8328787ab7"},
+    {"answers": [{"actions": ["A", "B"], "verdict": "OI"}, {"actions": [], "loss": "-", "verdict": "OI"}], "id": 98676, "material": "2688a4db7e4a0b56f1c97845eb563a928353a1f22d07ba0c6cc3689694fdcbb7"},
+    {"answers": [{"actions": ["A", "B"], "verdict": "OI"}, {"actions": [], "loss": "-", "verdict": "OI"}], "id": 99583, "material": "396e57217c5e7c5f43ef8037bf05c8f0da7ea6080eb095377ea51873f367149f"}
+]}
