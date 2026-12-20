@@ -4836,3 +4836,21 @@ summary = offer.summary()
 本轮严格沿用[预先固定的分配和问题](#第-1026-阶段--解释计数的时机能提前到首次读回包吗)。八个独立的同模型 Codex 会话，各自只读本题，每对收齐第一答才发送第二问。没有补抽或第三问。复用四张合成工单，每题仅一对，格子也非独立样本。第二问仍有第一问文件的上下文。未测真实 Holmes 下一轮撤回提示的效果、线上误报率或处理时长。此处只观察首报歧义减少。[同题的另一次研究](#第-1023-阶段--读懂两种计数后原作者能改对吗)里，要求复核前主动回指旧值仍为 0/8。两次研究的会话编号各自独立，不能合并计算自纠率。
 
 [答复转录](../tests/fixtures/slow_early_answers.json)经逐份判读和独立盲核对，分类一致。用 `python -B -m scripts.slow_early_outcomes` [复算](../scripts/slow_early_outcomes.py)。脚本校验整份转录摘要、Pod、发出号、数字及跨阈值方向，结论措辞按本次答复单独判读。[定向测试](../tests/test_slow_early_outcomes.py)与相关回归共 359 项通过。未调用项目模型 API 或集群，计数说明仍默认关闭。
+
+## 第 1028 阶段 · 单份告警复核能往前追几轮
+
+**24 份学习记录，7 份能补上原来没有的工具定位，另 5 份能回到更早的请求。** 后者按原发出轮比较，各早 1、4、7、11、13 轮，中位数 7 轮。这是离线复核能回溯的距离，未在当时拦截，不代表实际少查 7 轮。
+
+| 同一调查中两种工具定位的关系 | 份数 |
+| --- | ---: |
+| 旧工具提示段未显示，新检查可核实 | 7 |
+| 新检查找到更早的一批 | 5 |
+| 首批动作完全相同 | 6 |
+| 只有旧检查显示 | 0 |
+| 两者均未找到 | 6 |
+
+[旧工具提示](../scripts/review_queue.py)有 11 份、22 条，其中按回包最早可见分组共 12 条。[首批核对](../scripts/incident_drift.py)按发出轮次保留并列，在 18 份中找到 21 项，草稿可核 19 项、依赖回包 2 项。先各自选定，再按同一调查、发出轮次和调用标识对齐。双方首批共有 7 个动作。旧首批另 5 个动作仍值得保留，仅仅时间较晚。比对全部 22 条旧提示，新首批仍有 14 项未覆盖，其中 8 项把标签或注解键拆成了多层路径，6 项把字符串 `"null"` 当作时间。即便把旧清单算过的补查列和筛选冲突全部展示，仍补不上这 14 项。这里只比较该页的工具提示位置，不代表其他明细里毫无线索。
+
+- 21 项中 13 项的发出号与归档位置不同。[固定版 Holmes 的聊天响应](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/docs/reference/http-api.md#L200-L236)有对话和独立工具清单。沿用[工具调用标识](https://opentelemetry.io/blog/2026/agent-harness-genai-instrumentation/#where-human-review-matters)对齐，再核实原始请求、历史回包与归档内容。已给出压缩次数的记录必须为零。首批及其前置依据一起核查，有一处无法核实就不发布这批定位，不能拿下一条替代。
+- [AgentRx](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/)另有关键失败步骤判断，[Who&When](https://proceedings.mlr.press/v267/zhang25cq.html)有决定性步骤标注。本次只核实局部工具问题，未标注不可恢复的步骤，不能把上述覆盖算作定位准确率、主动认错率或线上收益。
+- [复算](../scripts/incident_drift_audit.py)用 `python -B -I -S scripts/incident_drift_audit.py`。只读取固定摘要的 24 份学习输入，保留原记录头。两次结果一致，末次在已生成旧清单后计算新增定位，中位 207 毫秒，P95 539 毫秒，最大 574 毫秒。未包含整页发布。[合成反例](../tests/test_incident_drift.py)及关联测试共 361 项通过。

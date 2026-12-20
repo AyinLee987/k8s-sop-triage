@@ -25,7 +25,7 @@ _MANIFEST = "4ebab05c9129670974d5d1110ae572407a82b6673f5ee91bb0afbefc96338aab"
 _ARMS = ("plain", "coached")
 
 
-def histories():
+def _records():
     """Hash ordered training inputs. Do not scan or open evaluation banks."""
     paths = trajectory_cost.sources(trajectory_cost.DEFAULT)
     require(tuple(path.name for path in paths) == trajectory_cost.FILES)
@@ -36,8 +36,12 @@ def histories():
         require(hashlib.sha256(body).digest() == expected)
         raw = holmes_io.parse_object(body)
         require(type(raw["num_compactions"]) is int and raw["num_compactions"] == 0)
-        history = holmes_io.evidence_history(raw)
-        yield path.stem, history, raw["tool_calls"]
+        yield path.stem, raw
+
+
+def histories():
+    for case, raw in _records():
+        yield case, holmes_io.evidence_history(raw), raw["tool_calls"]
 
 
 def cohort():
