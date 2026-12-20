@@ -240,6 +240,28 @@ def summarize_events(items: list[dict], since: str | None = None, object_name: s
 
 # ---------- the tool layer ----------
 
+def _observed_container(matches: list[dict], detail: dict | None) -> str | None:
+    if len(matches) != 1:
+        return None
+    pod = matches[0]
+    app = pod.get("log_container")
+    if app not in ("api", "worker", "redis") or pod.get("app") != app or pod.get("container_status_incomplete"):
+        return None
+    name, owner = pod["name"], pod.get("owner")
+    if app == "redis":
+        if owner != "StatefulSet/redis" or not re.fullmatch(r"redis-[0-9]+", name):
+            return None
+    elif (not re.fullmatch(rf"{app}-[a-z0-9]+-[a-z0-9]+", name)
+          or owner != "ReplicaSet/" + name.rsplit("-", 1)[0]):
+        return None
+    if detail is not None and not holmes_io._same_json(detail, pod):
+        return None
+    if any(c.get("name") != app and (c.get("ready") is not True or c.get("waiting_reason"))
+           for c in pod["containers"]):
+        return None
+    return app
+
+
 def _short_overview(overview: dict) -> dict:
     """Keep every object and branch input. Disclose omitted display fields."""
     pods = []
@@ -412,7 +434,33 @@ class ReadOnlyTools:
             # A rejected intent spends model budget, but is not a tool read.
             self.trace.add(type="tool_rejected", name=name, reason="bad_arguments", field=issue[0])
             return {"error": "bad_arguments", "message": issue[1]}
+        if name == "get_logs":
+            return self._dispatch_logs(args)
         return getattr(self, name)(**args)
+
+    def _dispatch_logs(self, args: dict) -> dict:
+        """Use only a previously returned inventory. No implicit cluster reads or change to the user's intent."""
+        ns = args.get("namespace", self.namespace)
+        name = args["pod"]
+        inventory_key = json.dumps(["overview", {"namespace": ns}], sort_keys=True, ensure_ascii=False)
+        pod_key = json.dumps(["get_pod", {"name": name, "namespace": ns}], sort_keys=True, ensure_ascii=False)
+        with self._lock:
+            overview = self._cache.get(inventory_key, {})
+            detail = self._cache.get(pod_key)
+        matches = [p for p in overview.get("pods", []) if p.get("name") == name]
+        if not any("log_container" in p for p in matches):
+            return self.get_logs(**args)
+        target = _observed_container(matches, detail) if overview.get("namespace") == ns else None
+        if not target:
+            self.trace.add(type="tool_rejected", name="get_logs", reason="unverified_container", field="pod")
+            return {"error": "unverified_container", "message": "无法唯一核实多容器 Pod 的业务日志来源"}
+        self.trace.add(type="sop_step", name="log_target", action="select", pod=name, container=target,
+                       namespace=ns, source="overview")
+        response = self.get_logs(**args, container=target)
+        if ("error" not in response and (response.get("container") != target or response.get("pod") != name
+                or response.get("previous") is not args.get("previous", False) or response.get("truncated"))):
+            return {"error": "unverified_logs", "message": "容器日志回执不完整或与所查目标不符"}
+        return response
 
     # Internals ---------------------------------------------------------------
     def _call(self, name: str, args: dict, fn) -> dict:
@@ -422,6 +470,8 @@ class ReadOnlyTools:
                 self.budget.note_duplicate()
                 self.trace.add(type="tool", name=name, args=args, duplicate=True)
                 replay = {**self._cache[key], "note": "重复调用：参数与之前完全相同，返回缓存结果"}
+                if name in ("overview", "get_pod"):
+                    return deepcopy(replay)
                 if name == "get_logs" and "container" in args:
                     if len(json.dumps(replay, ensure_ascii=False)) > self.max_chars:
                         del replay["note"]
@@ -436,7 +486,8 @@ class ReadOnlyTools:
         reductions = {k: result[k] for k in ("truncated", "omitted_earlier_lines", "ready_endpoint_entries",
                                              "omitted_fields") if k in result}
         with self._lock:
-            isolate = (name == "get_service" and self._count_pod_refs) or (name == "get_logs" and "container" in args)
+            isolate = (name in ("overview", "get_pod") or (name == "get_service" and self._count_pod_refs)
+                       or (name == "get_logs" and "container" in args))
             self._cache[key] = deepcopy(result) if isolate else result
             self.trace.add(type="tool", name=name, args=args, ms=round((time.monotonic() - started) * 1000),
                            ok="error" not in result, chars=length, **reductions)

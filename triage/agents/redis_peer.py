@@ -185,7 +185,8 @@ class ReceivedPeers:
         ):
             return
         lines = sop_steps._log_lines(response, name, False)
-        if not lines or len(lines) > 60 or response.get("namespace", self.namespace) != self.namespace:
+        if (not lines or len(lines) > 60 or "container" in response
+                or response.get("namespace", self.namespace) != self.namespace):
             self.received[name] = None
             return
         times = failures(self.peers[name], lines)

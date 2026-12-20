@@ -185,6 +185,8 @@ class LogWindows:
         tail = args.get("tail", 60)
         if (
             not self.delay
+            or "container" in args
+            or "container" in reply
             or not isinstance(name, str)
             or not self.rows.get(name)
             or (args.get("namespace") or self.namespace) != self.namespace
@@ -225,6 +227,7 @@ def _new_worker_read(events, namespace, windows):
         if tool == "get_logs" and str(args.get("pod")).startswith("worker-"):
             if (
                 not event.get("ok")
+                or "container" in args
                 or args.get("previous") is not False
                 or not windows
                 or (args["pod"], args.get("tail")) not in windows.verified
