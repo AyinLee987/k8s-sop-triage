@@ -4914,3 +4914,11 @@ summary = offer.summary()
 - [cAdvisor 的 CFS 计数](https://github.com/google/cadvisor/blob/v0.52.1/metrics/prometheus.go#L187-L209)使用对应统计样本时间。[输出实现](https://github.com/google/cadvisor/blob/v0.52.1/metrics/prometheus.go#L1940-L1944)保留时间戳。[Prometheus 文本格式](https://prometheus.io/docs/instrumenting/exposition_formats/#text-based-format)的可选时间戳单位为毫秒。引用版本用于说明机制，未识别线上版本。
 - [内核周期统计](https://docs.kernel.org/scheduler/sched-bwc.html#statistics)和[Kubernetes CPU 速率](https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/#cpu)各有口径。这里只取 kubelet 的 cAdvisor 数据，没有借用资源 Metrics API 的窗口。
 - [合成回归](../tests/test_metric_endpoints.py)及关联测试共 157 项通过。另含跨天毫秒、表头错配、重复观测和零增量成员。旧表没有成员端点，不能追溯判定旧故障归属。尚未测根因准确率。
+
+## 第 1034 阶段 · 锁定同一模型的发布值班对照
+
+**实验前记录。** [材料生成器](../scripts/cfs_handoff.py)用 `python -B -I -S scripts/cfs_handoff.py --out <新目录>` 导出 9 个文件。[回归](../tests/test_cfs_handoff.py)检查散列和逐行差分，相关 159 项通过。只用合成计数。两份旧表逐字相同。变更在 12:00:10，第一行和第二行的真实计数区间分别为 00 至 15 秒、12 至 27 秒，另一种排列相反。首答没有端点，两行均应待核。
+
+第二轮两组均获相同新采样和原采样的补充单。每对只改原单上两行端点的值，对照写“未提供”。两种排列各两对，给出端点的编号为 1、4、6、7。提供端点后须且只须选对完整落在变更后的行，交付正确的分子分母和依据。没有端点时应暂缓。误借新单须有明确文字或独有时间、数值证据。只在原单组 4 份都交对、对照无误借时确认这道题可以用。缺失标记本身会提示谨慎，无法单独估计新单的干扰效应。
+
+统一使用 `gpt-6.3-astra` 与 `ultra`，8 个独立上下文，固定每轮只读指定文件，回答上限 180 字，按对先收齐首答再给第二问。核对逐轮配置，异常整对排除且不补抽。无随机种子控制。参照[原作者复核和外部纠正的区别](https://aclanthology.org/2026.findings-acl.86/)，首答确有无据断言才计入回溯机会。只有给出旧判断位置、错误推断、反证及正确更新，才记为明确回溯。仅待核后补全单列。不同上下文首答可能不同，四对是同一题的重复观察，不能推断根因诊断或生产效果。
