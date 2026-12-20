@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from triage import incident_payment, reported_series, reviewer, wording
+from triage import cfs_citations, incident_payment, reported_series, reviewer, wording
 
 TOOL_SUMMARY = "**有工具请求需要核对。** 下方的工具提示单独列出，不计入轨迹规则提示数。"
 
@@ -124,6 +124,8 @@ def markdown(
         lines += [reported_series.markdown(notes["series"]).rstrip(), ""]
     if payment := incident_payment.inspect(raw, trace):
         lines += [incident_payment.markdown(payment).rstrip(), ""]
+    if citations := cfs_citations.inspect(raw, trace):
+        lines += [cfs_citations.markdown(citations), ""]
     lines += _checks(trace)
     lines += ["原报告未改动。本页只供本地核对，不会发送请求或执行修复。", ""]
     return "\n".join(lines)

@@ -5678,3 +5678,19 @@ shippingservice-demo   IPv4          50051   192.0.2.1   3m
 **停止扩量。** 任务已给出候选因素，响应事件又同时揭示尝试次数和头部顺序。这种小题更适合检验工具证据。每次固定两项取证，不能用来估算自然查询成本或复核提示的独立收益。没有启动集群、部署变更或调用项目付费 API。
 
 复算使用 `python -B -S -m experiments.business.cart_retry_decisions --source <本地固定版本目录>`。按冻结的 7 份选择复验 8 个条件，保留原始模型回答，复算过程不调用模型。1,166 项相关测试通过。
+
+## 第 1089 阶段 · 把限流归因对回原表和另一条解释
+
+**FL04-r2 第 19 轮的第 2 个根因同时给了两个判断。** 第 2 条证据把购物车 Pod 的限流唯一归给边车。第 1 条备选解释又指出 Pod 合计无法区分边车和业务容器。发出和归档均为 #33 的同一张表在第 18 轮就可见，第 6 行确有 81/226 个周期被限流。可以指出终稿中这两处需要对照，无法断言第 18 轮已采信了错误解释。
+
+| 原答位置（数组从零起） | 发出 / 归档 | 可见轮次 / 正文行 | 计数 | 跨字段提示 |
+|---|---|---|---|---|
+| FL04-r2 · 第 19 轮 `root_causes.1.evidence.1` | 33 / 33 | 18 / 6 | 81/226 | 对照同一根因的 `alternatives.0.why_not_ruled_out` |
+| FL04-r2 · 第 19 轮 `root_causes.2.evidence.1` | 33 / 33 | 18 / 11 | 46/353 | 无 |
+| FL04-r3 · 第 18 轮 `root_causes.0.evidence.1` | 28 / 29 | 15 / 11 | 10/89 | 无 |
+
+[本机告警复核首页](../triage/incident_overview.py)现在显示这些坐标。[定位器](../triage/cfs_citations.py)只匹配 CPU 条目里明确的服务、限流比例和周期数，检查对应回包、可见时点与行号，多个调用都匹配时保留未知。并列提示还要求文本同时出现边车唯一归因和归属区分困难的表述。限定词表会漏报，不能凭提示认定归因错误。没有改原报告、匿名包、V4 评分或模型输入。
+
+[历史复算](../scripts/cfs_citations.py)用 `python -B -I -S scripts/cfs_citations.py`。先定位再核实旧标签和 27 文件快照。24 份学习调查，20 份可读，24 个根因。全部次因 4 项中 3 项与多报同名。3 项 CPU 计数全部定位，1 项与多报同名。新旧边车检查都只选中这 1 项，**没有新增检出**。同份调查里的前端也列为次因，原评确认前端确实受影响。即使处理了这次多报，商品目录的机制仍失分。1,044 项相关测试通过。
+
+[内核统计](https://docs.kernel.org/scheduler/sched-bwc.html#statistics)记录限流次数，[cAdvisor 的两个计数器](https://github.com/google/cadvisor/blob/master/docs/storage/prometheus.md)区分总周期与受限周期。历史 Pod 表没有逐容器分量，也没有把哪次限流和用户请求绑定。要复核响应时间还需请求路径的证据，可参考 [CRISP 的端点分析](https://www.usenix.org/conference/atc22/presentation/zhang-zhizhou)。
