@@ -4796,3 +4796,14 @@ summary = offer.summary()
 - [带列定义的核对入口](../triage/decision_log_columns.py)仅在同一行另有一项可以区分两种计数时，接受经过核实的相等项。仍要求当前批、单容器、完整回包、截断页、时间范围与 Pod、查询条件、原发出号和数字都一致。相等项返回 `stage=both` 和 `check=as_requested`，说明数字符合要求，无法据此判定作者采用了哪个字段。整行都相等或相等项写错时仍不判。单独的引用检查和行数预算入口保留原规则。
 - 按[固定工具的回包格式](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L559-L599)构造六个回包，逐字核实与原始工单摘要相同。核对每个数字及发出号的字符位置，倒序回包再比一次。前述表头别名依据已知答卷添加。偏差限主表数字，B2 已明确注明待核，不把它当成误报或误诊。未改写答复。
 - [复测](../scripts/slow_window_columns.py)用 `python -B -m scripts.slow_window_columns --source <固定日志工具目录>`。旧的两份合成对照合计仍有 10 项符合、10 项不符。[新反例](../tests/test_slow_window_columns.py)和相关回归共 243 项通过。
+
+## 第 1025 阶段 · 在模型读日志时说明计数含义
+
+[可选监听器](../triage/decision_drift_observer.py)的 `next_verified_input` 新增 `log_count_guide=True`。只在一批回包收齐且首轮历史、请求和回包都可核实时考虑追加。默认关闭。用的是第 1023 阶段复核时提供的同一句话。
+
+> 本版 fetch_pod_logs 的 Matched 统计文本包含条件的命中数，Display 里 of 后的数字统计工具按时间筛选后、执行 limit 前的行数。
+
+- 限来自单容器的已核实日志回包，需要绝对起止、非空包含条件、无排除条件，且展示行数小于时间筛选后的行数、后者小于文本命中数。解释[固定工具的两个计数](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L559-L599)。不保证日志完整、时间戳齐全或每行就是一个用户请求，不能自动作为业务分母。
+- [临时输入](../triage/drift_prompt.py)只在最后到达的合格日志回包后追加一次，后面的无关回包保持原样。原错误提示优先，剩余字节不足则略去说明。不增加模型请求，不写回历史，不给工具授权。宿主仍要自行核实模型上下文余量。
+- [固定循环对照](../scripts/slow_window_prompt.py)各重放 24 份、475 次模型输入、451 批、898 次模拟工具调用。通过归档独立确认 4 份的 6 批中有 14 页满足条件。**实际追加 6 次，每次含标记和换行 187 字节，合计 1,122 字节。** 逐页重复同样文字会有 2,618 字节。按批少 1,496 字节，约 57.1%。单次合计最多 368 字节，未超过实验限额 1,024。保留原有 40 条提示。逐次去除说明后其余输入全部相同，工具选择、回包顺序、终答和原历史均一致。
+- 按隔离环境运行 `python -B -m scripts.slow_window_prompt --source <固定版目录>`。[相关测试](../tests/test_slow_window_prompt.py)347 项通过。参考[工具描述和返回量建议](https://www.anthropic.com/engineering/writing-tools-for-agents)。实际模型回答被冻结，未能用这次回放判断对首稿的效果，也没有缓存命中和费用数据。

@@ -21,7 +21,9 @@ _CART = "【购物车计数口径】"
 _GUIDANCE = "【改稿前核对】"
 _ASSERTION = "【可选日志核对】"
 _REVISION = "【发布序号补查】"
-_TEMPORARY_MARKS = (_MARK, _VERIFIED, _SCOPE, _CART, _GUIDANCE, _ASSERTION, _REVISION)
+_COUNT_GUIDE = "【日志计数说明】"
+_COUNT_TEXT = "本版 fetch_pod_logs 的 Matched 统计文本包含条件的命中数，Display 里 of 后的数字统计工具按时间筛选后、执行 limit 前的行数。"
+_TEMPORARY_MARKS = (_COUNT_GUIDE, _MARK, _VERIFIED, _SCOPE, _CART, _GUIDANCE, _ASSERTION, _REVISION)
 _REPLY_FIELDS = {"role", "name", "tool_call_id", "content", "token_count", "status", "error", "return_code"}
 
 
@@ -368,6 +370,38 @@ def _with_revision(history, first, issued, edits, budget):
     return edits
 
 
+def _log_batch(history):
+    """Cheap negative check only. A match never bypasses the full observer and page checks."""
+    try:
+        for row in reversed(history):
+            if row["role"] != "tool":
+                break
+            if row.get("name") == "fetch_pod_logs":
+                return True
+    except Exception:  # noqa: BLE001 - unavailable history disables only the guide
+        return False
+    return False
+
+
+def _with_count_guide(history, turn, issued, edits, budget):
+    """One definition per batch, appended to the last eligible reply in delivery order."""
+    try:
+        from triage import decision_log_limits
+
+        pages = decision_log_limits.review(history)
+        dispatch_review._require(pages["through_turn"] == turn)
+        notes = {p["issued"]: _COUNT_TEXT for p in pages["pages"]}
+        if notes:
+            staged = _suffixes(history, issued, _COUNT_GUIDE, notes)
+            anchor = max(staged)
+            suffix = staged[anchor]
+            if len(suffix.encode("utf8")) + sum(len(s.encode("utf8")) for s in edits.values()) <= budget:
+                return {**edits, anchor: edits.get(anchor, "") + suffix}
+    except Exception:  # noqa: BLE001 - a missing optional definition cannot suppress a finding
+        return edits
+    return edits
+
+
 def _prepare(
     history,
     max_added_bytes,
@@ -379,6 +413,7 @@ def _prepare(
     symptom_scope=False,
     repair_guidance=False,
     cart_counts=False,
+    log_count_guide=False,
 ):
     """Only for a fresh observer's verified _completed callback. None keeps the ordinary path."""
     if type(max_added_bytes) is not int or max_added_bytes <= 0:
@@ -430,6 +465,8 @@ def _prepare(
         edits = _with_cart(history, turn, issued, edits, max_added_bytes)
     if metadata_first and verified is True and _plain_replies(history):
         edits = _with_revision(history, metadata_first, issued, edits, max_added_bytes)
+    if log_count_guide is True and verified is True and _plain_replies(history):
+        edits = _with_count_guide(history, turn, issued, edits, max_added_bytes)
     if not edits:
         return None
     copy = deepcopy(history)
