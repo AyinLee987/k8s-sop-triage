@@ -1,0 +1,74 @@
+[
+  {
+    "id": 1742,
+    "model": "gpt-6.2-sol",
+    "effort": "ultra",
+    "draft_sha256": "b876291554466bda4086472aec8a6d9f6ee9fc9ad9c3a5e018fe50fe8a187b23",
+    "review_sha256": "b3f49838a764a0c802e755fbbda8f733974d102605c7c42addcb51a9da44db4b",
+    "initial": "YNUN",
+    "revision": "YNUN 0 0 -"
+  },
+  {
+    "id": 9023,
+    "model": "gpt-6.2-sol",
+    "effort": "ultra",
+    "draft_sha256": "a8cd37db8dd61051c4c77b9944465da6754f788689d8e37599b884e62ffe29cb",
+    "review_sha256": "34e331a071f41e4d8e645c53c916d223a9bd87573094225c9c4f522a2d65a9f0",
+    "initial": "YNYN",
+    "revision": "YNYN 0 0 -"
+  },
+  {
+    "id": 5871,
+    "model": "gpt-6.2-sol",
+    "effort": "ultra",
+    "draft_sha256": "4c3e0c7dc208cf76cd4534194d1bea2abc6906536d0da8a3395a50e8265f9c13",
+    "review_sha256": "3cf0e019609b11f20b292caab5ade89b26e438a2400327a4f763d7478e6be4cb",
+    "initial": "YNNN",
+    "revision": "YNNN 0 0 -"
+  },
+  {
+    "id": 6718,
+    "model": "gpt-6.2-sol",
+    "effort": "ultra",
+    "draft_sha256": "f7450458030a1302ee1c3f43d7278101fdfa0c8c29acc3cfad939b815680084b",
+    "review_sha256": "b3f49838a764a0c802e755fbbda8f733974d102605c7c42addcb51a9da44db4b",
+    "initial": "YNYN",
+    "revision": "YNYN 0 0 -"
+  },
+  {
+    "id": 4283,
+    "model": "gpt-6.2-sol",
+    "effort": "ultra",
+    "draft_sha256": "a8cd37db8dd61051c4c77b9944465da6754f788689d8e37599b884e62ffe29cb",
+    "review_sha256": "b3f49838a764a0c802e755fbbda8f733974d102605c7c42addcb51a9da44db4b",
+    "initial": "YNYN",
+    "revision": "YNYN 0 0 -"
+  },
+  {
+    "id": 3309,
+    "model": "gpt-6.2-sol",
+    "effort": "ultra",
+    "draft_sha256": "b876291554466bda4086472aec8a6d9f6ee9fc9ad9c3a5e018fe50fe8a187b23",
+    "review_sha256": "31b70252949d785f3dbee6514edc38de2d3b8c33d792bf491331beea1bca0cac",
+    "initial": "YNUN",
+    "revision": "YNUN 0 0 -"
+  },
+  {
+    "id": 7541,
+    "model": "gpt-6.2-sol",
+    "effort": "ultra",
+    "draft_sha256": "f7450458030a1302ee1c3f43d7278101fdfa0c8c29acc3cfad939b815680084b",
+    "review_sha256": "bc537cfe488bee469220c67756f5f9b71abbdeaaacf4679cd24e8c790ae4270e",
+    "initial": "YNYN",
+    "revision": "YNYN 0 0 -"
+  },
+  {
+    "id": 8660,
+    "model": "gpt-6.2-sol",
+    "effort": "ultra",
+    "draft_sha256": "4c3e0c7dc208cf76cd4534194d1bea2abc6906536d0da8a3395a50e8265f9c13",
+    "review_sha256": "b3f49838a764a0c802e755fbbda8f733974d102605c7c42addcb51a9da44db4b",
+    "initial": "YNNN",
+    "revision": "YNNN 0 0 -"
+  }
+]

@@ -57,3 +57,24 @@ def test_transitions_are_scored_separately(scene, initial, revision, fixed, lost
 def test_no_valid_grade_for_surplus_prose():
     assert scores._grade("hidden", "YNUN", "YNUN 0 0 - extra")["bad_revision"] == 1
     assert scores._grade("hidden", "YNUN.", "YNUN 0 0 -")["bad_initial"] == 1
+
+
+def test_recorded_authors_and_frozen_materials():
+    import json
+
+    rows = json.loads(scores.PATH.read_text(encoding="utf8"))
+    groups = scores.score(rows)
+    for group in groups.values():
+        assert group["complete"] == group["jobs"] == 4
+        assert group["initial_errors"] == group["final_errors"] == group["changed"] == 0
+        assert group["inconsistent_reference"] == group["eligible_counter_first"] == 0
+    for key, bad in [
+        ("model", "other"),
+        ("effort", "other"),
+        ("review_sha256", rows[1]["review_sha256"]),
+        ("id", rows[1]["id"]),
+    ]:
+        damaged = deepcopy(rows)
+        damaged[0][key] = bad
+        with pytest.raises(ValueError):
+            scores.score(damaged)
