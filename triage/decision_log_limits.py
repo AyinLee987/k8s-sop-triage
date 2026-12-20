@@ -26,7 +26,7 @@ from triage.dispatch_review import _require
 _TOOL = "fetch_pod_logs"
 
 
-def _page_counts(request, reply):
+def _page_counts(request, reply, *, verify_lines=False):
     """Read verified nonempty pages, including equal counts and untruncated displays."""
     fn = request["function"]
     if (
@@ -65,11 +65,23 @@ def _page_counts(request, reply):
         return None
     # Only verify supported literal alternatives. Other patterns remain
     # formatter counts, without trying to evaluate the supplied expression.
-    if log_retry_bounds._literals(params["filter"]) and not drift_log_followup.displayed(
+    if (verify_lines or log_retry_bounds._literals(params["filter"])) and not drift_log_followup.displayed(
         params, text, counts
     ):
         return None
     return {k: counts[k] for k in ("matched", "available", "shown")}
+
+
+def _full_displays(history):
+    """Only use pages where the complete display and its literal matches can be checked."""
+    turn, _ = drift_prompt._checked_history(history)
+    pages = []
+    for pos, req, reply in tool_coach._arrivals(history):
+        _require(pos["turn"] == turn)
+        counts = _page_counts(req, reply, verify_lines=True)
+        if counts and counts["matched"] > counts["available"] == counts["shown"]:
+            pages.append({**pos, **counts})
+    return {"through_turn": turn, "pages": pages}
 
 
 def _counts(request, reply, *, allow_equal=False):

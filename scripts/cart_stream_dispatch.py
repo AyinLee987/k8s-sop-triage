@@ -82,6 +82,7 @@ def _compile(
     cart_counts=False,
     metadata_followup=False,
     log_count_guide=False,
+    log_display_guide=False,
 ):
     """Keep the full method including choice folding, terminal handling and approval staging."""
     text = overlay.checked(source, enabled=enabled, shadow=shadow)
@@ -93,6 +94,7 @@ def _compile(
         cart_counts,
         metadata_followup,
         log_count_guide,
+        log_display_guide,
     ):
         _require(type(followup) is bool and (not followup or verified_prompt is True))
     if log_prompt or verified_prompt:
@@ -111,6 +113,8 @@ def _compile(
             option += ", metadata_followup=True"
         if log_count_guide:
             option += ", log_count_guide=True"
+        if log_display_guide:
+            option += ", log_display_guide=True"
         # Lab only. Keep the provider's user-tag handling after the temporary edit.
         origin = "messages=parse_messages_tags(messages),"
         _require(enabled and shadow and text.count(origin) == 1)

@@ -5398,3 +5398,13 @@ shippingservice-demo   IPv4          50051   192.0.2.1   3m
 - 分别在两份快照上执行每一笔补查，核对回包差异与目标编号。没有再问作者拿到新页后的最终答案，不能说补查组一定会交付正确。参考[工具反馈设计](https://www.anthropic.com/research/writing-tools-for-agents)和 [ToolSandbox](https://arxiv.org/html/2408.04682v1) 分开核对动作与调用次数。
 
 用 `python -B -m scripts.log_display_decisions --source <固定日志源码目录> --argument-source <固定调度源码目录>` 重放已记录选择。两套依赖一致，75 项相关测试通过。值得用独立开关试接，不改默认行为。
+
+## 第 1069 阶段 · 只在展示完整且能逐行核实时解释计数差额
+
+**24 条学习轨迹中，7 条的 8 个批次符合条件。覆盖 10 页，只送了 8 次说明。原来的 40 条提示全部保留。** 固定下一步动作回放能验证提示送达，不能估计值班者是否少查或答对。
+
+[观察器](../triage/decision_drift_observer.py)的 `next_verified_input(..., log_display_guide=True)` 只改下一次输入的临时副本，默认关闭。沿用[上轮文字](#第-1068-阶段--解释命中和展示的差额会让该查的请求停下吗)，要求绝对闭区间、单容器、无排除、可信回包，支持逐行核对的正向文字筛选，且 [0 < shown = available < matched](../triage/decision_log_limits.py)。满足计数条件的另 1 页无法核实筛选表达式，跳过。显示完整只说明时间筛选后未被 limit 截断，仍需核对实际覆盖时段。
+
+同批只在最后送达的合格页上追加一次。旧报错和补充说明先占用 1024 字节额度，余额不足跳过。4 份合成交接用实际工具返回的页面经过新入口，与上轮实验文字逐字一致。
+
+[固定循环](../scripts/slow_window_prompt.py)用 `python -B -m scripts.slow_window_prompt --source <固定循环源码目录> --displayed` 回放。另从归档读取页脚和实际行数预测投递位置。两组各 451 个批次、898 份回包，231 批乱序。扣除新增说明后所有输入、原提示、调用和最终报告一致。新增 1720 字节，单次所有提示最多 368 字节。去掉 `--displayed` 回归原截断说明，仍为 4 条、6 批、14 页。3282 项相关测试通过。没有实时模型或集群调用。

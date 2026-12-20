@@ -414,6 +414,7 @@ class DriftObserver(decision_observer.DecisionObserver):
         repair_guidance=False,
         cart_counts=False,
         log_count_guide=False,
+        log_display_guide=False,
     ):
         """Optional one-call copy for this batch only. Never persist it or pass it to choose.
 
@@ -427,7 +428,8 @@ class DriftObserver(decision_observer.DecisionObserver):
         symptom_scope=True separates the first confirmed refusal from slow checkouts.
         repair_guidance=True adds field-preservation cautions after rechecking proposals.
         cart_counts=True separates the counters on two /cart reads with no verified shared input.
-        log_count_guide=True defines Matched and Display once on eligible log batches.
+        log_count_guide=True defines Matched and Display on truncated pages.
+        log_display_guide=True explains Showing all on verified complete displays.
         No tool authorization, replacement or additional model call is implied.
         """
         # This private flag can only suppress work. Never use the mutable
@@ -449,6 +451,7 @@ class DriftObserver(decision_observer.DecisionObserver):
             metadata = self._first_verified
         cart = cart_counts is True and decision_cart_counts.possible(history)
         guide = log_count_guide is True and drift_prompt._log_batch(history)
+        display = log_display_guide is True and drift_prompt._log_batch(history)
         if (
             not self._may_have_feedback
             and not first
@@ -457,6 +460,7 @@ class DriftObserver(decision_observer.DecisionObserver):
             and symptom_scope is not True
             and not cart
             and not guide
+            and not display
         ):
             return None
         note = self._completed(
@@ -473,6 +477,7 @@ class DriftObserver(decision_observer.DecisionObserver):
                 repair_guidance=repair_guidance is True,
                 cart_counts=cart,
                 log_count_guide=guide,
+                log_display_guide=display,
             ),
         )
         return note["messages"] if note else None

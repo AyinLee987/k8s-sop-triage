@@ -14,7 +14,13 @@ from scripts import drift_stream_replay as playback
 from scripts import incident_stream_replay as stream
 from scripts import log_budget_handoff as lab
 from scripts import tool_coach_replay
-from triage import decision_log_limits, holmes_io, log_handoff, log_time
+from triage import (
+    decision_log_limits,
+    holmes_io,
+    log_handoff,
+    log_retry_bounds,
+    log_time,
+)
 from triage.redecision import require
 
 _TOOL = "fetch_pod_logs"
@@ -69,12 +75,17 @@ def synthetic(api):
     return {"tickets": 2, "queries_each": 10, "boundary_queries": 30, "at_100": _CAPS[100]}
 
 
-def _independent(data, page):
+def _independent(data, page, *, displayed=False):
     # A separate reading of the raw archive. Do not use formatter helpers or
     # infer the number of selected lines from the requested limit.
     body, mark, tail = data.replace("\r\n", "\n").rpartition("=" * 80 + "\nLOG QUERY METADATA\n")
     require(mark and len(body.strip().splitlines()) == page["shown"])
     [hits] = re.findall(r"(?m)^ +→ Matched: ([0-9,]+) logs ", tail)
+    if displayed:
+        [count] = re.findall(r"(?m)^Display: Showing all ([0-9,]+) filtered logs$", tail)
+        require(int(count.replace(",", "")) == page["shown"] == page["available"] > 0)
+        require(int(hits.replace(",", "")) == page["matched"] and page["omitted"] == 0)
+        return
     [sizes] = re.findall(
         r"(?m)^Display: Showing latest ([0-9,]+) of ([0-9,]+) filtered logs \(([0-9,]+) omitted\)$", tail
     )
@@ -96,16 +107,19 @@ def _closed(data, args):
     return None not in (start, end, at) and start < end <= at
 
 
-def _expected(h, archive):
+def _expected(h, archive, *, displayed=False):
+    state = "displayed" if displayed else "omitted"
     raw = {"messages": h, "tool_calls": archive, "result": h[-1]["content"]}
     report = log_handoff.inspect(raw)
     rows = {r["call"]: r for r in report["rows"]} if report else {}
     expected = []
     for issued, (slot, turn, name, args) in enumerate(tool_coach_replay._requests(h, archive), 1):
         row = rows.get(slot)
-        if name != _TOOL or not row or row["state"] != "omitted" or row["multiple_containers"]:
+        if name != _TOOL or not row or row["state"] != state or row["multiple_containers"]:
             continue
         if not args or not (args.get("filter") or "").strip() or args.get("exclude_filter") is not None:
+            continue
+        if displayed and not log_retry_bounds._literals(args["filter"]):
             continue
         data = archive[slot - 1]["result"]["data"]
         if not _closed(data, args):
@@ -119,7 +133,7 @@ def _expected(h, archive):
             "matched": matched,
             **{k: row[k] for k in ("shown", "available", "omitted", "visible_from")},
         }
-        _independent(data, page)
+        _independent(data, page, displayed=displayed)
         expected.append(page)
     return expected
 

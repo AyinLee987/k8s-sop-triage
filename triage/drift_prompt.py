@@ -23,6 +23,7 @@ _ASSERTION = "【可选日志核对】"
 _REVISION = "【发布序号补查】"
 _COUNT_GUIDE = "【日志计数说明】"
 _COUNT_TEXT = "本版 fetch_pod_logs 的 Matched 统计文本包含条件的命中数，Display 里 of 后的数字统计工具按时间筛选后、执行 limit 前的行数。"
+_DISPLAY_TEXT = "Matched 是时间筛选前的文本命中数。Showing all 表示时间筛选后留下的行都已展示，差额不是 limit 截断。仍需核对实际查询边界是否覆盖观察段。"
 _TEMPORARY_MARKS = (_COUNT_GUIDE, _MARK, _VERIFIED, _SCOPE, _CART, _GUIDANCE, _ASSERTION, _REVISION)
 _REPLY_FIELDS = {"role", "name", "tool_call_id", "content", "token_count", "status", "error", "return_code"}
 
@@ -392,14 +393,15 @@ def _log_batch(history):
     return False
 
 
-def _with_count_guide(history, turn, issued, edits, budget):
+def _with_count_guide(history, turn, issued, edits, budget, *, displayed=False):
     """One definition per batch, appended to the last eligible reply in delivery order."""
     try:
         from triage import decision_log_limits
 
-        pages = decision_log_limits.review(history)
+        pages = decision_log_limits._full_displays(history) if displayed else decision_log_limits.review(history)
+        text = _DISPLAY_TEXT if displayed else _COUNT_TEXT
         dispatch_review._require(pages["through_turn"] == turn)
-        notes = {p["issued"]: _COUNT_TEXT for p in pages["pages"]}
+        notes = {p["issued"]: text for p in pages["pages"]}
         if notes:
             staged = _suffixes(history, issued, _COUNT_GUIDE, notes)
             anchor = max(staged)
@@ -423,6 +425,7 @@ def _prepare(
     repair_guidance=False,
     cart_counts=False,
     log_count_guide=False,
+    log_display_guide=False,
 ):
     """Only for a fresh observer's verified _completed callback. None keeps the ordinary path."""
     if type(max_added_bytes) is not int or max_added_bytes <= 0:
@@ -480,6 +483,8 @@ def _prepare(
     # A possible second field concern must not displace any existing supplement.
     if guided and address_errors:
         edits = _with_guidance(history, turn, issued, edits, max_added_bytes, address_errors=address_errors)
+    if log_display_guide is True and verified is True and _plain_replies(history):
+        edits = _with_count_guide(history, turn, issued, edits, max_added_bytes, displayed=True)
     if not edits:
         return None
     copy = deepcopy(history)
