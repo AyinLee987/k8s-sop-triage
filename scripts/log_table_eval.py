@@ -20,7 +20,7 @@ TOKENIZER_SHA = "8f9f37ca37fdc4f5fd36d5cf4d3b0e8392edb4e894fd10cc0d70b4957c8633c
 MODES = ("all", "protected")
 
 
-def local_tokenizer(path):
+def local_ids(path):
     """One pinned vocabulary file. No pretrained code, weights, HTTP calls or tokenizer cache."""
     if path.is_symlink() or not path.is_file() or path.stat().st_size != 6367146:
         raise ValueError("unexpected tokenizer")
@@ -34,7 +34,12 @@ def local_tokenizer(path):
     codec = tokenizers.Tokenizer.from_str(data.decode("utf8"))
     codec.no_truncation()
     codec.no_padding()
-    return lambda text: len(codec.encode(text, add_special_tokens=False).ids)
+    return lambda text: codec.encode(text, add_special_tokens=False).ids
+
+
+def local_tokenizer(path):
+    encode = local_ids(path)
+    return lambda text: len(encode(text))
 
 
 def _count(text):
