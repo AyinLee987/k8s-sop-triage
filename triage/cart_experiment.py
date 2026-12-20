@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 
 from triage import cart_feedback as feedback
-from triage import holmes_io, query_review, tool_evidence, trajectory
+from triage import holmes_io, log_status_run, query_review, tool_evidence, trajectory
 
 MODE = "cart_feedback_mode"
 COUNT = "cart_hint_count"
 _OTHER = {
+    *log_status_run.FIELDS,
     "log_feedback_mode",
     "endpoint_feedback_mode",
     "endpoint_hint_count",

@@ -7,6 +7,7 @@ from triage import (
     endpoint_experiment,
     holmes_io,
     log_arguments,
+    log_status_run,
     query_arguments,
     query_review,
     tool_coach,
@@ -18,6 +19,7 @@ from triage import coach_feedback as feedback
 MODE = "coach_feedback_mode"
 COUNT = "coach_hint_count"
 _OTHER = {
+    *log_status_run.FIELDS,
     "log_feedback_mode",
     cart_experiment.MODE,
     cart_experiment.COUNT,

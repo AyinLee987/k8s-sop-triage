@@ -8,6 +8,7 @@ from triage import (
     endpoint_experiment,
     holmes_io,
     log_arguments,
+    log_status_run,
     prompt_frame,
 )
 
@@ -22,10 +23,12 @@ _MODES = {
     LOG: (log_arguments.HINT_MODE,),
 }
 _COUNTS = {p.MODE: p.COUNT for p in POLICIES}
-FIELDS = frozenset((*_MODES, *_COUNTS.values()))
+FIELDS = frozenset((*_MODES, *_COUNTS.values(), *log_status_run.FIELDS))
 
 
 def _mode(record):
+    if log_status_run.FIELDS.intersection(record):
+        raise ValueError("single-run log status is not a batch assignment")
     modes = _MODES.keys() & record.keys()
     if not modes:
         return None

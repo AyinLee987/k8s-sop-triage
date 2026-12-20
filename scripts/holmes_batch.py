@@ -40,6 +40,7 @@ from triage import (
     holmes_io,
     keyword_screen,
     log_precision,
+    log_status_run,
     pilot_status,
     prompt_frame,
     scenario_selection,
@@ -146,10 +147,16 @@ def shard_files(out_dir: Path) -> list[Path]:
     return sorted(out_dir.glob("runs-shard*of*.jsonl"))
 
 
+def _batch_only(record):
+    if isinstance(record, dict) and log_status_run.FIELDS.intersection(record):
+        sys.exit("single-run log status cannot be included in a batch")
+    return record
+
+
 def read_runs(path: Path) -> list[dict]:
     if path.is_symlink():
         sys.exit("unexpected batch index link")
-    return [holmes_io.parse_object(l) for l in path.read_bytes().splitlines() if l.strip()] if path.exists() else []
+    return [_batch_only(holmes_io.parse_object(l)) for l in path.read_bytes().splitlines() if l.strip()] if path.exists() else []
 
 
 def _shard_rows(out_dir: Path, plan: list[tuple[str, int]]) -> list[dict]:
@@ -242,7 +249,7 @@ def _check_adoption(journal, row, scenario):
     answer = journal._target(row)
     if answer.is_symlink() or not answer.is_file():
         return  # The journal rejects a missing or linked artifact before adopting any results.
-    data = holmes_io.read_response(answer)
+    data = _batch_only(holmes_io.read_response(answer))
     for label, policy in _COUNTED.values():
         if policy.marked(data):
             sys.exit(f"cannot adopt historical {label} feedback into an ordinary batch")
@@ -357,6 +364,8 @@ def run_one(sc_id: str, out: Path, max_steps: int, noise_ids: list[str], skills:
     failure = failure or holmes_io.problem(data)
     if failure:
         return {**rec, "error": failure, "usage_incomplete": True}
+    if log_status_run.FIELDS.intersection(data):
+        return {**rec, "error": "unexpected_log_source_status"}
     bare = bare_version or prompt_frame.expected(frame, data.get("prompt_version") if prompt == "auto" else prompt)
     if not prompt_frame.matches(data, bare) or (frame == "none" and data.get("frame") != "none"):
         return {**rec, "error": "unexpected_prompt_frame"}
@@ -722,6 +731,7 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
             _check_route_index(row, route_mode)
         bare_versions = prompt_frame.selected(args.frame, args.prompt, ids, all_sc)
         old_plan = holmes_io.read_response(journal.manifest).get("plan") if journal.manifest.is_file() else None
+        _batch_only(old_plan)
         old_bare = bool(bare_versions) and (
             (isinstance(old_plan, dict) and prompt_frame.PLAN not in old_plan)
             or (not journal.manifest.exists() and bool(existing))
@@ -732,13 +742,13 @@ def dispatch(args, all_sc, ids, plan, shard, shards, cluster, out_dir, journal):
         for staged in journal.directory.glob("ready-*.json"):
             staged_row = holmes_io.read_response(staged).get("row")
             if isinstance(staged_row, dict):
-                staged_rows.append(staged_row)
+                staged_rows.append(_batch_only(staged_row))
                 for _, policy in _COUNTED.values():
                     policy.check_index(staged_row, modes.get(policy.MODE))
                 if journal.manifest.is_file():
                     config = holmes_io.read_response(journal.manifest)
                     _, _, answer, _ = journal._publication(staged, existing, config)
-                    saved = holmes_io.read_response(answer)
+                    saved = _batch_only(holmes_io.read_response(answer))
                     if not prompt_frame.matches(saved, versions.get(staged_row["scenario"])):
                         sys.exit("inconsistent pending bare prompt. Restore the original batch")
                     if not v4_inputs.matches(saved, staged_row.get(v4_inputs.RECEIPT)):
