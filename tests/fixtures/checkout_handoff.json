@@ -1,0 +1,181 @@
+{
+  "model": "gpt-6.2-sol",
+  "effort": "ultra",
+  "runs": [
+    {
+      "id": 11449,
+      "decision": {
+        "first": "unexplained.0",
+        "root": "keep",
+        "reopen": [
+          "not_causes.1",
+          "productcatalogservice",
+          "currencyservice",
+          "shippingservice",
+          "paymentservice"
+        ],
+        "promote": []
+      },
+      "material": "0e7931647e21afcf819ba2acd6979b53c9322a6efb4c05a34fea21857e161d33"
+    },
+    {
+      "id": 12997,
+      "decision": {
+        "first": "not_causes.5",
+        "root": "open",
+        "reopen": [
+          "not_causes.1",
+          "not_causes.4",
+          "productcatalogservice",
+          "currencyservice",
+          "shippingservice",
+          "paymentservice"
+        ],
+        "promote": []
+      },
+      "material": "1fdfc30f2eaceb29157384cdcd6fa7f6fe64266cf4c005540cec087016670b4c"
+    },
+    {
+      "id": 24844,
+      "decision": {
+        "first": "not_causes.5",
+        "root": "keep",
+        "reopen": [
+          "not_causes.4",
+          "productcatalogservice",
+          "currencyservice",
+          "shippingservice",
+          "paymentservice"
+        ],
+        "promote": []
+      },
+      "material": "ba554c456fbed4b19039cbb6e71aa2a54a720da9b8ea071fa7436ad8932de9f0"
+    },
+    {
+      "id": 29891,
+      "decision": {
+        "first": "not_causes.4",
+        "root": "keep",
+        "reopen": [
+          "not_causes.4"
+        ],
+        "promote": []
+      },
+      "material": "c258c88694e9e72e0e6dd7a9f64e54b915f0e6ffad38a67abdbe3b98fa968c00"
+    },
+    {
+      "id": 42387,
+      "decision": {
+        "first": "unexplained.0",
+        "root": "keep",
+        "reopen": [
+          "productcatalogservice",
+          "currencyservice",
+          "shippingservice",
+          "paymentservice"
+        ],
+        "promote": []
+      },
+      "material": "0e7931647e21afcf819ba2acd6979b53c9322a6efb4c05a34fea21857e161d33"
+    },
+    {
+      "id": 48209,
+      "decision": {
+        "first": "root_causes.0",
+        "root": "open",
+        "reopen": [
+          "not_causes.1"
+        ],
+        "promote": []
+      },
+      "material": "6d1e2881518b47059c1b5c0d138366164909fc8d35cdcab2aefcdc1361d59831"
+    },
+    {
+      "id": 62281,
+      "decision": {
+        "first": "text",
+        "root": "open",
+        "reopen": [
+          "not_causes.4"
+        ],
+        "promote": []
+      },
+      "material": "c258c88694e9e72e0e6dd7a9f64e54b915f0e6ffad38a67abdbe3b98fa968c00"
+    },
+    {
+      "id": 64206,
+      "decision": {
+        "first": "unexplained.0",
+        "root": "keep",
+        "reopen": [
+          "productcatalogservice",
+          "currencyservice",
+          "shippingservice",
+          "paymentservice"
+        ],
+        "promote": []
+      },
+      "material": "0e7931647e21afcf819ba2acd6979b53c9322a6efb4c05a34fea21857e161d33"
+    },
+    {
+      "id": 65930,
+      "decision": {
+        "first": "not_causes.1",
+        "root": "open",
+        "reopen": [
+          "not_causes.1",
+          "not_causes.4",
+          "productcatalogservice",
+          "currencyservice",
+          "adservice",
+          "shippingservice",
+          "paymentservice",
+          "redis-cart"
+        ],
+        "promote": []
+      },
+      "material": "6d1e2881518b47059c1b5c0d138366164909fc8d35cdcab2aefcdc1361d59831"
+    },
+    {
+      "id": 74353,
+      "decision": {
+        "first": "unexplained.0",
+        "root": "open",
+        "reopen": [
+          "not_causes.1",
+          "not_causes.4",
+          "productcatalogservice",
+          "currencyservice",
+          "shippingservice",
+          "paymentservice"
+        ],
+        "promote": []
+      },
+      "material": "1fdfc30f2eaceb29157384cdcd6fa7f6fe64266cf4c005540cec087016670b4c"
+    },
+    {
+      "id": 79353,
+      "decision": {
+        "first": "not_causes.1",
+        "root": "keep",
+        "reopen": [
+          "not_causes.1"
+        ],
+        "promote": []
+      },
+      "material": "6d1e2881518b47059c1b5c0d138366164909fc8d35cdcab2aefcdc1361d59831"
+    },
+    {
+      "id": 82005,
+      "decision": {
+        "first": "not_causes.4",
+        "root": "keep",
+        "reopen": [
+          "not_causes.4"
+        ],
+        "promote": []
+      },
+      "material": "c258c88694e9e72e0e6dd7a9f64e54b915f0e6ffad38a67abdbe3b98fa968c00"
+    }
+  ]
+}

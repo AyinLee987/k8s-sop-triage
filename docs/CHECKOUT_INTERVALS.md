@@ -133,3 +133,22 @@ python -B -m pytest tests/test_checkout_paid_wait.py tests/test_checkout_exclusi
 旧清单列出查商品、换汇和询价，却漏了同一条排除理由中的支付服务。[原版下单代码](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go#L251-L255)先等扣款成功再记录支付通过。现在只有同一行明确写出 `PlaceOrder → payment went through` 并紧跟相容耗时，才把原稿中仅凭日志等薄弱依据排除的支付服务一并列入核查。简称 `payment` 仍只看准备阶段。额外证据字段、只排除报错、同一服务被多次提及或已列为根因时，不新增扣款问题。规则只覆盖有限措辞。
 
 将旧版和新版的 24 份学习数据回放结果逐项对照，默认清单完全相同。开启证据检查的 JSON 仅 FL04-r3 第 18 轮的 `not_causes.5.why` 多一个 `Charge`，四项仍合并为一个复核问题。重跑上述 20 笔和 180 次调用，六个等待位置都能拉长支付通过前的区间，后三个位置只能拉长后段。原始七个对象里没有购物车服务，故不主动添加 GetCart。换汇提示区分[每行商品](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go#L342-L347)和[运费](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go#L301)，不限定共两次。未替原作者撤回任何判断。
+
+## 收到下单提示后会撤回误排吗
+
+只看 FL04-r3。当时原稿在第 18 轮将商品目录等七个对象写到同一条排除理由中。按[学习题原评](V4.md)，前端 CPU 与商品目录位置都应保留。缺少逐跳耗时，不能从本页确认具体网络机制。
+
+把同一份 Holmes 完整答复交给 12 个独立的 gpt-6.2-sol ultra 会话。各接手一次，按固定种子打乱派发，均未提供原始工具历史和评语。四组相差的是已生成的两段复核文字。双提示组两次先展示商品页，一次先展示下单。每次先写最想改的一个字段，再在同一个回答里给出完整调整清单。第一选择反映优先级，无法还原作者先思考的步骤。
+
+| 每组 3 次 | 首选修改七项排除 | 商品目录改待查 | 同时保住前端主因且不新增确诊 | 同组额外待查对象合计 | 将推荐改待查 |
+|---|---:|---:|---:|---:|---:|
+| 普通重读 | 0 | 1 | 0 | 5 | 1 |
+| 只给商品页提示 | 0 | 0 | 0 | 0 | 3 |
+| 只给下单提示 | 0 | 3 | 3 | 9 | 0 |
+| 两项都给 | 2 | 3 | 1 | 9 | 3 |
+
+- 六次收到下单提示都把商品目录、换汇、配送、支付这四项一起放回。每次多三个同组排查对象。该数字不含其他字段，不能据此认定三次误报。没有整组七项全撤或把候选直接确诊的情况。
+- 只看下单提示的三次都把 `unexplained.0` 列为修改首选。双提示下有两次首选 `not_causes.5`，其中一次保留前端主因。两项都给时合计两次把前端主因降为候选。前端确实参与故障，但原文具体贡献比例仍欠依据。保留主因不代表接受这个比例。
+- 附注给出字段号、方法和额外证据，无法区分点名、补证与篇幅的效果。这是已知一题上的交接测试，结论限于撤回排除，不能报告首错定位、原作者自纠或 V4 得分提升。保留可选复核，停止同题扩跑。下一步需要能缩小待查范围的观测。
+
+[分组与计数](../experiments/business/checkout_handoff.py)参考 [AgentRx 对约束和证据的区分](https://www.microsoft.com/en-us/research/publication/agentrx-diagnosing-ai-agent-failures-from-execution-trajectories/)和[无外部反馈时可能退化的研究](https://arxiv.org/abs/2310.01798)。逐份校验会话的模型、推理配置、原材料读取和唯一终答，按字段计数，不给自由文字打分。仓库仅保存[材料摘要和决定](../tests/fixtures/checkout_handoff.json)。执行 `python -B -m experiments.business.checkout_handoff` 可复算。持有原始学习材料时，可将原文件字节传给 `original`，用所得结果作 `summarize` 的第二个参数，重新校验各组输入。
