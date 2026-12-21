@@ -13,7 +13,6 @@ if not __package__:
 
 from scripts import redecision as trial
 from triage import (
-    decision_scope,
     holmes_io,
     incident_scope,
     monitor_log_scope,
@@ -38,10 +37,7 @@ def _sample():
             and stats["card_refusals"] > 0
             and stats["slow_without_http_5xx_min"] > 0
             and stats["slow_checkout_not_failed_min"] > 0
-            and any(
-                row["kind"] == "card_rejection"
-                for row in decision_scope._observations(prefix)
-            )
+            and incident_scope.review(prefix)
         ):
             selected[case] = (redecision.evidence(prefix), prefix)
     require(len(selected) == 3)

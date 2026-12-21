@@ -25,7 +25,8 @@ from triage import visible_failures as vf
 from triage.log_time import timestamp_ns
 
 
-def _observations(history, *, include_groups=False, verify_rows=False, completion_times=None):
+def _observations(history, *, include_groups=False, verify_rows=False, completion_times=None,
+                  one_card_per_page=False):
     arrivals = tool_coach._arrivals(history, latest_only=False)
     pages, facts, conflicts = cart_request_review._read_pages(arrivals, verify_rows=verify_rows)
     if conflicts:
@@ -45,8 +46,11 @@ def _observations(history, *, include_groups=False, verify_rows=False, completio
                 or not card_refusal.reason_matches(item.reason)
             ):
                 continue
+            # A running incident needs a usable page, not a unique count.
+            # Keep one example per page until its original selection is checked.
+            # Submission still groups by request across overlapping pages.
             found.setdefault(
-                keys[item.completion_line],
+                pos["issued"] if one_card_per_page else keys[item.completion_line],
                 {
                     **pos,
                     "kind": "card_rejection",
@@ -58,6 +62,8 @@ def _observations(history, *, include_groups=False, verify_rows=False, completio
                     "completion_lines": [item.completion_line],
                 },
             )
+    if one_card_per_page:
+        return list(found.values())
     bursts = cart_burst._groups(pages, facts, conflicts) or []
     return [
         *found.values(),

@@ -115,16 +115,26 @@ def _filtered(include, exclude=None):
 
 
 @pytest.mark.parametrize(
-    "include,exclude",
-    [("visa_electron", None), ("request", "error"), ("request.*", None), ('"absent":|visa_electron', None)],
+    "include,exclude,ordinary_first",
+    [
+        ("visa_electron", None, False),
+        ("request", "error", False),
+        ('"absent":|visa_electron', None, False),
+        # The optional prompt only accepts the smaller literal-only filter set.
+        ("request.*", None, True),
+    ],
 )
-def test_bad_text_condition_cannot_own_first_or_suppress_later_valid_page(include, exclude):
+def test_bad_text_condition_cannot_own_first_or_suppress_later_valid_page(include, exclude, ordinary_first):
     rows = _history([_filtered(include, exclude)], [_filtered('"message":')])
     drive = _boundaries(rows)
     actor, h, _ = next(drive)
-    assert incident_scope.review(h)
+    assert bool(incident_scope.review(h)) is ordinary_first
+    assert incident_scope.review(h, verify_rows=True) is None
     assert _read(actor, h) is None
     actor, h, _ = next(drive)
+    current = incident_scope.review(h)
+    assert current and current["source"]["issued"] == (1 if ordinary_first else 2)
+    assert incident_scope.review(h, verify_rows=True)["source"]["issued"] == 2
     [note] = _tails(h, _read(actor, h))
     assert "#2" in note
     plan = {}
@@ -167,3 +177,28 @@ def test_same_reply_can_show_log_and_scope_evidence_without_displacing_either():
     for wrong in (log, scope, h):
         with pytest.raises(ValueError):
             lab._verify_input(h, wrong, numbers, plan[3])
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("strict", [False, True])
+def test_same_request_can_reappear_in_a_valid_parallel_reply(reverse, strict):
+    user, first, x, y, _ = _history([_filtered("visa_electron"), _filtered('"message":')])
+    replies = {r["tool_call_id"]: r for r in (x, y)}
+    a, b = [replies[req["id"]] for req in first["tool_calls"]]
+    history = [user, first, *([b, a] if reverse else [a, b])]
+    assert incident_scope.review(history[:-1], verify_rows=strict) is None
+    source = incident_scope.review(history, verify_rows=strict)["source"]
+    assert source["issued"] == 2 and source["returned"] == (1 if reverse else 2)
+    assert source["visible_from"] == 2
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("strict", [False, True])
+def test_rejecting_a_filter_cannot_hide_contradictions(reverse, strict):
+    bad = _filtered("visa_electron")
+    key = '"http.resp.status": 500'
+    assert key in bad["result"]["data"]
+    bad["result"]["data"] = bad["result"]["data"].replace(key, '"http.resp.status": 200')
+    good = _filtered('"message":')
+    rows = _history([good], [bad]) if reverse else _history([bad], [good])
+    assert incident_scope.review(_history([good])[:-1], verify_rows=strict)
+    assert incident_scope.review(rows[:-1], verify_rows=strict) is None

@@ -53,9 +53,9 @@ def review(history, *, compacted=False, verify_rows=False) -> dict | None:
 
         # Cite one example, even when multiple distinct requests qualify.
         # _observations checks conflicts across the entire visible prefix.
-        events = decision_scope._observations(history, verify_rows=verify_rows)
-        event = next((e for e in events if e["kind"] == "card_rejection"), None)
-        if not event or not latency_filters.source(history, event):
+        events = decision_scope._observations(history, verify_rows=verify_rows, one_card_per_page=True)
+        event = next((e for e in events if latency_filters.source(history, e)), None)
+        if not event:
             return None
         replies = [issued[m["tool_call_id"]] for m in history if m["role"] == "tool"]
         returned = replies.index(event["issued"]) + 1
