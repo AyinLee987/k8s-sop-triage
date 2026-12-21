@@ -714,13 +714,19 @@ def review(record):
     def related(kind, text):
         # A generic connection-refused line elsewhere in a log page cannot establish
         # a rollout or account for a reported burst. Cite only the observed symptom.
+        from triage import latency_filters
         from triage.frontend_failures import mentions_failure
 
         nonlocal failures
         if failures is None:
             failures = frontend_evidence(record, visible) if linked else []
         matches = [e for e in failures if mentions_failure(kind, text, e)]
-        return [events[matches[0]["call"] - 1]] if len(matches) == 1 else []
+        # The report alone warrants a check. Cite a call only if the symptom
+        # is unique before filtering and that page obeys its own query.
+        if len(matches) != 1:
+            return []
+        call = matches[0]["call"]
+        return [events[call - 1]] if latency_filters.archived(record, visible, {call}) else []
 
     logs = defaultdict(list)
     for e in visible:
