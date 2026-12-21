@@ -157,6 +157,25 @@ func (*productRouteFixture) GetAds(context.Context, *pb.AdRequest) (*pb.AdRespon
 	return &pb.AdResponse{Ads: []*pb.Ad{{RedirectUrl: "/cart", Text: "Synthetic ad"}}}, nil
 }
 
+func productLogger(logs *bytes.Buffer, capture bool) *logrus.Logger {
+	log := logrus.New()
+	log.SetOutput(logs)
+	if capture {
+		// Match the pinned frontend's main.go, including debug-level start,
+		// handler entry and completion events from the same request.
+		log.SetLevel(logrus.DebugLevel)
+		log.SetFormatter(&logrus.JSONFormatter{
+			FieldMap: logrus.FieldMap{
+				logrus.FieldKeyTime:  "timestamp",
+				logrus.FieldKeyLevel: "severity",
+				logrus.FieldKeyMsg:   "message",
+			},
+			TimestampFormat: time.RFC3339Nano,
+		})
+	}
+	return log
+}
+
 func productRouteTrial(t *testing.T, name string, count, failAt int, captureDir, user string) productRouteObservation {
 	t.Helper()
 	f := &productRouteFixture{
@@ -199,21 +218,7 @@ func productRouteTrial(t *testing.T, name string, count, failAt int, captureDir,
 	router := mux.NewRouter()
 	router.HandleFunc("/product/{id}", fe.productHandler).Methods(http.MethodGet)
 	var logs bytes.Buffer
-	log := logrus.New()
-	log.SetOutput(&logs)
-	if captureDir != "" {
-		// Match the pinned frontend's main.go, including debug-level start,
-		// handler entry and completion events from the same request.
-		log.SetLevel(logrus.DebugLevel)
-		log.SetFormatter(&logrus.JSONFormatter{
-			FieldMap: logrus.FieldMap{
-				logrus.FieldKeyTime:  "timestamp",
-				logrus.FieldKeyLevel: "severity",
-				logrus.FieldKeyMsg:   "message",
-			},
-			TimestampFormat: time.RFC3339Nano,
-		})
-	}
+	log := productLogger(&logs, captureDir != "")
 	handler := ensureSessionID(&logHandler{log: log, next: router})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

@@ -59,7 +59,7 @@ def _controls(batches, tickets, plain, checked):
             _check(before == after)
 
 
-def _swap(batches, tickets, keys, plain):
+def _exchange(batches, keys):
     # Exchange just the external edges of two same-sized HTTP 200 failures.
     changed = deepcopy(batches)
     swap = {keys[1]: keys[2], keys[2]: keys[1]}
@@ -67,6 +67,11 @@ def _swap(batches, tickets, keys, plain):
         for row in batch:
             if row["method"] == "GET /product":
                 row["parent"] = swap.get(row["parent"], row["parent"])
+    return changed
+
+
+def _swap(batches, tickets, keys, plain):
+    changed = _exchange(batches, keys)
     by_edge = review(changed, keys)
     _check(by_edge == [plain[0], plain[2], plain[1]])
     audited = review(changed, keys, receipts=tickets)

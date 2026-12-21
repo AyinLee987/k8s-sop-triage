@@ -82,3 +82,26 @@ python -IB scripts/product_inspect.py --sandbox --base-url http://127.0.0.1:8080
 默认部署中，若日志显式带有 `hostname`，归档和一次查询都要求它与已有 Pod 信息相容。与 kubectl 前缀、其他行或页脚冲突时保留页面异常，不给 RPC 归属。旧版会忽略此字段。没有该字段时沿用原有核验。这里沿用默认 Pod 主机名的约定，自定义主机名环境需先确认映射。
 
 [推荐服务调用方提示](../triage/catalog_answer.py)已补充接手动作。按同一笔商品页分开检查当前商品、请求推荐列表、返回后逐件取详情的起止和状态。没有逐笔依据时只能安排新复现。可参照[前端追踪对照](RECOMMENDATION_DELAY.md#前端现有追踪能否分段)。
+
+## 日志和追踪互相矛盾时
+
+**先保留同一请求的两份证据，冲突时暂缓交接。** [固定前端](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/middleware.go#L55-L72)的请求号与 [OpenTelemetry 日志可选的追踪字段](https://opentelemetry.io/docs/specs/otel/logs/data-model/#field-spanid)不同。本机客户端在收到页面时读取与响应配套的原请求，保存发出的上游编号。然后从页面取请求号，定位混排的 11 行日志中的本次记录。日志和页面只在临时副本内处理。不能用请求相近、会话相同或日志顺序补这个对应关系。
+
+[离线复核](../triage/product_crosscheck.py)保留日志结论、证据行和可见的失败方法与状态。两路相符记 `compatible`，方法或状态矛盾记 `conflict`。若日志显示详情失败，追踪虽未见报错，但能证明已拿到列表，记 `detail_log_only`，仍可据日志请目录查询方协查。若只见错误日志且无法确认进度，记 `error_not_seen`，保留候选，暂不分派。不据此断言丢失原因、服务根因或出错的商品序号。此规则只用于新复核实验，未改变上面的只读脚本。
+
+[当前处理函数](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/handlers.go#L134-L177)只先取一次主商品。看到列表成功或两个不同的逻辑 GetProduct 即可确认列表已返回。本版本的 [otelgrpc 拦截器](https://github.com/open-telemetry/opentelemetry-go-contrib/blob/instrumentation/google.golang.org/grpc/otelgrpc/v0.60.0/instrumentation/google.golang.org/grpc/otelgrpc/interceptor.go#L81-L96)在一次 [调用](https://github.com/grpc/grpc-go/blob/v1.71.0/call.go#L28-L36)外围记录，内部[重试](https://github.com/grpc/grpc-go/blob/v1.71.0/stream.go#L716-L744)不额外计次。只计同一 HTTP 的不同直接子编号。按尝试逐次记录的采集方式不能套用。
+
+每格依次为交接正确、错误、暂缓的笔数。每行两笔失败，各有同批一笔正常请求，四种方法均未给正常请求误派。只看追踪这列在恰好看到一个失败时按其方法和状态派单。只有独立服务端记录用于判分，复核器看不到该记录。
+
+| 条件 | 同请求日志 | 只看追踪 | 强制两路一致 | 分开核对 |
+|---|---|---|---|---|
+| 完整 | 2/0/0 | 2/0/0 | 2/0/0 | 2/0/0 |
+| 实际拒收第 5 次详情失败跨度 | 2/0/0 | 1/0/1 | 1/0/1 | 2/0/0 |
+| 只交换两笔 HTTP 的上游 | 2/0/0 | 0/2/0 | 0/0/2 | 0/0/2 |
+| 只交换两条警告的 error | 0/2/0 | 2/0/0 | 0/0/2 | 0/0/2 |
+| 只删详情警告的 error | 1/0/1 | 2/0/0 | 1/0/1 | 1/0/1 |
+| 只剥详情错误的包装前缀 | 1/1/0 | 2/0/0 | 1/0/1 | 1/0/1 |
+
+另跑第 1 件详情失败。仅遮住失败详情仍可交接 2/2。接着把两笔失败的列表调用也遮住，并剥掉详情错误的包装。去掉时间、行号和标识后，两笔的 HTTP 状态、长度、可见 RPC 方法及状态、日志候选和错误码均相同。最初只要没有矛盾就信日志，此时会一对一错。现在两笔均暂缓，少一次错派，也损失一次正确交接。**未证明冲突时能自动改对。**
+
+本地运行 `python -B -m experiments.business.product_crosscheck --source <源码根目录>`。三个进程各三笔合成请求，正常导出 31 条、拒收组 31 条实收 30 条、首项组 27 条。其余是同组离线变体，不合计为新增样本。复用[批量导出实验](RECOMMENDATION_DELAY.md#真实导出后能否找到失败调用)的限制。

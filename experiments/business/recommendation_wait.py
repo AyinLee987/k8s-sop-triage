@@ -89,7 +89,13 @@ def _check(rows: list[dict]) -> None:
 
 
 def _run_overlay(
-    source: Path, name: str, overlays: tuple[str, ...], prefix: str, *, collector: bool = False
+    source: Path,
+    name: str,
+    overlays: tuple[str, ...],
+    prefix: str,
+    *,
+    collector: bool = False,
+    capture_pages: bool = False,
 ) -> list[dict] | dict:
     source = source.resolve()
     if source.name == "src":
@@ -157,7 +163,13 @@ def _run_overlay(
             stdout=subprocess.PIPE,
             timeout=300,
         )
-        return _read_result(proc, name, prefix)
+        result = _read_result(proc, name, prefix)
+        if capture_pages:
+            local = frontend / "product_pages.local.json"
+            if not isinstance(result, dict) or not collector or local.stat().st_size > 1 << 20:
+                raise ValueError("unexpected local page capture")
+            result["browser"] = json.loads(local.read_bytes())
+        return result
 
 
 def run(source: Path) -> dict:

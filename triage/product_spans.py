@@ -40,6 +40,8 @@ def _rpc(row):
 
 
 def _group(batches, parents):
+    _require(type(parents) is list and 1 <= len(parents) <= 128 and all(_integer(p) for p in parents))
+    _require(len(set(parents)) == len(parents))
     _require(type(batches) is list and 1 <= len(batches) <= 512)
     unique = {}
     for batch in batches:
@@ -132,8 +134,6 @@ def _verify(page, calls, receipt):
 
 def review(batches, parents, *, receipts=None):
     """Return observations in caller order. Failure to establish coverage stays explicit."""
-    _require(type(parents) is list and 1 <= len(parents) <= 128 and all(_integer(p) for p in parents))
-    _require(len(set(parents)) == len(parents))
     groups = _group(batches, parents)
     tickets = {}
     if receipts is not None:

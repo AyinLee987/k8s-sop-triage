@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,6 +23,7 @@ import (
 	"time"
 
 	pb "github.com/GoogleCloudPlatform/microservices-demo/src/frontend/genproto"
+	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -195,13 +198,15 @@ func serveWire(t *testing.T, server *grpc.Server) string {
 
 // Route by test session, never by the trace or its parent. Each fixture has
 // its own listener and independent request log. Compare the propagated RPC ID.
-func wireRoute(t *testing.T, ctx context.Context, sink *pageSink, user, mode string, partial bool, ticket *pageReceipt) http.Handler {
+func wireRoute(t *testing.T, ctx context.Context, sink *pageSink, user, mode string, partial bool, ticket *pageReceipt, log *logrus.Logger) http.Handler {
 	f := &productRouteFixture{
 		sku: "OLJCESPC7Z", user: user, ids: []string{"66VCHSJNUP", "1YMWWN1N4O", "L9ECAV7KIM", "2ZYFJ3GM2N", "0PUK6V6EV0"},
 		neutral: true, listError: mode == "list",
 	}
 	if mode == "detail" {
 		f.miss = f.ids[4]
+	} else if mode == "first" {
+		f.miss = f.ids[0]
 	}
 	receive := func(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 		md, _ := metadata.FromIncomingContext(ctx)
@@ -244,8 +249,6 @@ func wireRoute(t *testing.T, ctx context.Context, sink *pageSink, user, mode str
 	fe := frontendServer{productCatalogSvcConn: conn, cartSvcConn: conn, currencySvcConn: conn, recommendationSvcConn: conn, adSvcConn: conn}
 	router := mux.NewRouter()
 	router.HandleFunc("/product/{id}", fe.productHandler).Methods(http.MethodGet)
-	log := logrus.New()
-	log.SetOutput(io.Discard)
 	return ensureSessionID(&logHandler{log: log, next: router})
 }
 
@@ -265,7 +268,20 @@ func checkWireFields(t *testing.T) {
 	}
 }
 
-func collectWire(t *testing.T, partial bool) {
+// Only used in disposable checkouts. Never print response bodies or log fields.
+type browserPage struct {
+	Parent  int    `json:"parent"`
+	HTTP    int    `json:"http"`
+	Body    []byte `json:"body"`
+	Session string `json:"session"`
+}
+
+type wireConditions struct {
+	partial, capture, first bool
+}
+
+func collectWire(t *testing.T, opts wireConditions) {
+	partial, capture := opts.partial, opts.capture
 	checkWireFields(t)
 	if isPackagingServiceConfigured() {
 		t.Fatal("optional HTTP service enabled")
@@ -289,7 +305,20 @@ func collectWire(t *testing.T, partial bool) {
 	}
 	defer app.collectorConn.Close()
 	users := []string{"visitor-a", "visitor-b", "visitor-c"}
+	var logs bytes.Buffer
+	log := productLogger(&logs, capture)
+	pages := make([]browserPage, len(users))
+	if capture {
+		for i := range users {
+			users[i] = "b05e0001" + uuid.NewString()[8:]
+		}
+	} else {
+		log.SetOutput(io.Discard)
+	}
 	outcomes := []string{"ok", "list", "detail"}
+	if opts.first {
+		outcomes[2] = "first"
+	}
 	tickets := make([]pageReceipt, 3)
 	handlers := map[string]http.Handler{}
 	outgoing := make([]string, 3)
@@ -297,7 +326,7 @@ func collectWire(t *testing.T, partial bool) {
 		parent := trace.SpanID{0xa1, byte(i)}
 		tickets[i].Parent = sink.index(parent)
 		outgoing[i] = "00-" + sink.target.String() + "-" + parent.String() + "-01"
-		handlers[user] = wireRoute(t, ctx, sink, user, outcomes[i], partial, &tickets[i])
+		handlers[user] = wireRoute(t, ctx, sink, user, outcomes[i], partial, &tickets[i], log)
 	}
 	arrived, release := make(chan struct{}, 3), make(chan struct{})
 	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -340,6 +369,20 @@ func collectWire(t *testing.T, partial bool) {
 				t.Error("incomplete page")
 				return
 			}
+			if capture {
+				// Read the request paired by the HTTP client with this response,
+				// independent of the service interceptor or the expected ticket.
+				carrier := propagation.HeaderCarrier(resp.Request.Header)
+				sc := trace.SpanContextFromContext(propagation.TraceContext{}.Extract(ctx, carrier))
+				cookie, err := resp.Request.Cookie(cookieSessionID)
+				if err != nil || cookie.Value != user || !sc.IsValid() || sc.TraceID() != sink.target || resp.Request != req {
+					t.Error("missing browser link")
+					return
+				}
+				sink.Lock()
+				pages[i] = browserPage{sink.index(sc.SpanID()), resp.StatusCode, body, cookie.Value}
+				sink.Unlock()
+			}
 			tickets[i].Status = resp.StatusCode
 			tickets[i].Bytes = len(body)
 			tickets[i].Cards = len(regexp.MustCompile(`href="/product/([^"]+)"`).FindAll(body, -1))
@@ -364,6 +407,13 @@ func collectWire(t *testing.T, partial bool) {
 	defer sink.Unlock()
 	result := map[string]any{"batches": sink.batches, "tickets": tickets, "offered": sink.arrivals, "rejected": sink.rejected,
 		"sdk_errors": faults.Load(), "flushed": flushed, "stopped": stopped}
+	if capture {
+		slices.Reverse(pages)
+		local, err := json.Marshal(map[string]any{"pages": pages, "logs": logs.Bytes()})
+		if err != nil || os.WriteFile("product_pages.local.json", local, 0600) != nil {
+			t.Fatal("could not preserve temporary client observations")
+		}
+	}
 	data, err := json.Marshal(result)
 	if err != nil {
 		t.Fatal("cannot encode observations")
@@ -371,5 +421,12 @@ func collectWire(t *testing.T, partial bool) {
 	fmt.Println("PRODUCT_WIRE", string(data))
 }
 
-func TestProductWire(t *testing.T)     { collectWire(t, false) }
-func TestProductWireLoss(t *testing.T) { collectWire(t, true) }
+func TestProductWire(t *testing.T)       { collectWire(t, wireConditions{}) }
+func TestProductWireLoss(t *testing.T)   { collectWire(t, wireConditions{partial: true}) }
+func TestProductCrossCheck(t *testing.T) { collectWire(t, wireConditions{capture: true}) }
+func TestProductCrossCheckLoss(t *testing.T) {
+	collectWire(t, wireConditions{capture: true, partial: true})
+}
+func TestProductCrossCheckFirst(t *testing.T) {
+	collectWire(t, wireConditions{capture: true, first: true})
+}
