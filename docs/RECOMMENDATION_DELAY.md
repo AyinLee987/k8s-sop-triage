@@ -152,3 +152,21 @@ python -B -m pytest tests/test_recommendation_trace.py tests/test_recommendation
 **一条缺失的记录就能改变结论。** 在校验后的数据里遮住第五次详情，比较第五次内部等待与调用前等待。两次都显示四件，响应长度同为 7072 字节，剩余每次 RPC 的方法、起止和状态全相同。第 18 到 1020 毫秒的 1002 毫秒只能列作未知。另一次第五项失败后做相同遮挡，剩余 RPC 也相同，页面却没有推荐卡片且只有 5480 字节。可结合[页面和同请求日志](PRODUCT_HANDOFF.md)追查。页面长度本身无法判定原因。
 
 这里模拟记录缺失，没有实测采集链丢包。只研究已知为商品页的同步请求和整数毫秒，不能从未知流量反推路由。此次未使用 OTLP 导出、真实时钟或集群，没有给 Holmes 增加权限，也不能据此判历史 FL04 的等待来源。
+
+## 真实导出后能否找到失败调用
+
+在本机运行 [Go 前端和回环接收器](../experiments/business/overlay/product_wire_test.go)，走固定版本原有的商品处理、追踪、批量导出和 gRPC。仅在临时副本隔离采集器连接并关闭启动时的云元数据查询。下游为业务桩。三笔并发请求看同一商品，共用一条 trace，各有不同的[上游调用编号](https://www.w3.org/TR/trace-context/#parent-id)。测试按会话路由，各自独立记录服务端收到的调用与顺序，用来核对归属。
+
+| 首轮整批接收 | HTTP | 卡片 | 可见 RPC | 可见失败 | 独立核对后 |
+|---|---|---|---|---|---|
+| 正常 | 200 | 4 | 11 | 无 | 收齐 |
+| 列表失败 | 200 | 0 | 6 | ListRecommendations，14 | 收齐 |
+| 详情失败 | 200 | 0 | 11 | GetProduct，14 | 收齐，推荐详情第 5 次 |
+
+每批最多 4 条，共 8 批，3 笔都有子调用先于页面分批到达。[归属检查](../triage/product_spans.py)按外部上游、HTTP、直接子调用串联。复投、打乱、随机重编号和把所有时间改为同刻均不改变归属。Windows 首轮 28 条 RPC 有 17 条起止相同。即使使用[纳秒字段](https://opentelemetry.io/docs/specs/otel/trace/api/#time)也不能解释为没有耗时。重跑时同刻数量会变。
+
+两笔失败的响应都为 5527 字节。离线只交换这两笔 HTTP 的上游指向，两条子树仍自洽，按连接关系会把两种错误都派反。保留服务端独立记录后两笔都报冲突，正常的一笔仍可核对。时钟与回执次序相反时另报时钟冲突。**只拿到追踪时，看得到某方法报错，仍不确认第几次、是否收齐。**
+
+另开进程整组重跑，接收器在 [OTLP 部分成功响应](https://opentelemetry.io/docs/specs/otlp/#partial-success)中明确拒收第 5 次详情失败的记录。31 条收到 30 条，[SDK 错误回调](https://github.com/open-telemetry/opentelemetry-go/blob/v1.35.0/exporters/otlp/otlptrace/otlptracegrpc/client.go#L177-L187)触发一次，刷新和关闭仍均成功。详情失败的页面仅剩 10 条成功 RPC。独立回执能查出该页缺记录，另两笔仍一致。批级拒收数本身无法指明是哪笔。默认部署没有这些独立回执，可另查[同请求的前端日志](PRODUCT_HANDOFF.md)。本次未测集群、自然丢失率或模型判断。
+
+在已有固定源码及 Go 模块缓存的环境执行 `python -B -m experiments.business.product_wire --source <源码根目录>`。无需 Go 的复核可运行 `python -B -m pytest -q tests/test_product_spans.py`，使用[首轮去标识样本](../tests/fixtures/product_wire_windows.json)，仅合成流量，编号限定在各自采集内部。

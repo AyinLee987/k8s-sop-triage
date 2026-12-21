@@ -1,0 +1,221 @@
+[
+  {
+    "batches": [
+      [
+        {"id":6,"parent":19,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":4147400,"end_ns":4669400,"code":0},
+        {"id":5,"parent":20,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":4147400,"end_ns":4669400,"code":0},
+        {"id":4,"parent":21,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":4147400,"end_ns":4669400,"code":0},
+        {"id":7,"parent":21,"method":"hipstershop.CurrencyService/GetSupportedCurrencies","start_ns":4669400,"end_ns":4669400,"code":0}
+      ],
+      [
+        {"id":8,"parent":20,"method":"hipstershop.CurrencyService/GetSupportedCurrencies","start_ns":4669400,"end_ns":4669400,"code":0},
+        {"id":9,"parent":19,"method":"hipstershop.CurrencyService/GetSupportedCurrencies","start_ns":4669400,"end_ns":4669400,"code":0},
+        {"id":11,"parent":20,"method":"hipstershop.CartService/GetCart","start_ns":4669400,"end_ns":5187900,"code":0},
+        {"id":12,"parent":19,"method":"hipstershop.CartService/GetCart","start_ns":4669400,"end_ns":5187900,"code":0}
+      ],
+      [
+        {"id":10,"parent":21,"method":"hipstershop.CartService/GetCart","start_ns":4669400,"end_ns":5187900,"code":0},
+        {"id":13,"parent":20,"method":"hipstershop.CurrencyService/Convert","start_ns":5187900,"end_ns":5187900,"code":0},
+        {"id":14,"parent":21,"method":"hipstershop.CurrencyService/Convert","start_ns":5187900,"end_ns":5710800,"code":0},
+        {"id":15,"parent":19,"method":"hipstershop.CurrencyService/Convert","start_ns":5187900,"end_ns":5710800,"code":0}
+      ],
+      [
+        {"id":16,"parent":21,"method":"hipstershop.RecommendationService/ListRecommendations","start_ns":5710800,"end_ns":5710800,"code":0},
+        {"id":17,"parent":19,"method":"hipstershop.RecommendationService/ListRecommendations","start_ns":5710800,"end_ns":5710800,"code":0},
+        {"id":18,"parent":20,"method":"hipstershop.RecommendationService/ListRecommendations","start_ns":5187900,"end_ns":5710800,"code":14},
+        {"id":22,"parent":21,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":5710800,"end_ns":5710800,"code":0}
+      ],
+      [
+        {"id":23,"parent":19,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":5710800,"end_ns":5710800,"code":0},
+        {"id":25,"parent":19,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":5710800,"end_ns":5710800,"code":0},
+        {"id":24,"parent":21,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":5710800,"end_ns":5710800,"code":0},
+        {"id":26,"parent":21,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":5710800,"end_ns":5710800,"code":0}
+      ],
+      [
+        {"id":27,"parent":19,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":5710800,"end_ns":5710800,"code":0},
+        {"id":28,"parent":19,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":5710800,"end_ns":6227900,"code":0},
+        {"id":29,"parent":21,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":5710800,"end_ns":6227900,"code":0},
+        {"id":30,"parent":21,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":6227900,"end_ns":6227900,"code":0}
+      ],
+      [
+        {"id":31,"parent":19,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":6227900,"end_ns":6227900,"code":14},
+        {"id":32,"parent":21,"method":"hipstershop.AdService/GetAds","start_ns":6227900,"end_ns":6227900,"code":0},
+        {"id":34,"parent":20,"method":"hipstershop.AdService/GetAds","start_ns":20087000,"end_ns":20087000,"code":0},
+        {"id":33,"parent":19,"method":"hipstershop.AdService/GetAds","start_ns":20087000,"end_ns":20087000,"code":0}
+      ],
+      [
+        {"id":20,"parent":2,"method":"GET /product","start_ns":3620200,"end_ns":20604100,"code":200,"bytes":5527},
+        {"id":19,"parent":3,"method":"GET /product","start_ns":3620200,"end_ns":20604100,"code":200,"bytes":5527},
+        {"id":21,"parent":1,"method":"GET /product","start_ns":4147400,"end_ns":20604100,"code":200,"bytes":7287}
+      ]
+    ],
+    "flushed": true,
+    "offered": 31,
+    "rejected": 0,
+    "sdk_errors": 0,
+    "stopped": true,
+    "tickets": [
+      {
+        "parent": 1,
+        "http": 200,
+        "cards": 4,
+        "bytes": 7287,
+        "received": [
+          {"id":4,"method":"hipstershop.ProductCatalogService/GetProduct","code":0},
+          {"id":7,"method":"hipstershop.CurrencyService/GetSupportedCurrencies","code":0},
+          {"id":10,"method":"hipstershop.CartService/GetCart","code":0},
+          {"id":14,"method":"hipstershop.CurrencyService/Convert","code":0},
+          {"id":16,"method":"hipstershop.RecommendationService/ListRecommendations","code":0},
+          {"id":22,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":1},
+          {"id":24,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":2},
+          {"id":26,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":3},
+          {"id":29,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":4},
+          {"id":30,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":5},
+          {"id":32,"method":"hipstershop.AdService/GetAds","code":0}
+        ]
+      },
+      {
+        "parent": 2,
+        "http": 200,
+        "cards": 0,
+        "bytes": 5527,
+        "received": [
+          {"id":5,"method":"hipstershop.ProductCatalogService/GetProduct","code":0},
+          {"id":8,"method":"hipstershop.CurrencyService/GetSupportedCurrencies","code":0},
+          {"id":11,"method":"hipstershop.CartService/GetCart","code":0},
+          {"id":13,"method":"hipstershop.CurrencyService/Convert","code":0},
+          {"id":18,"method":"hipstershop.RecommendationService/ListRecommendations","code":14},
+          {"id":34,"method":"hipstershop.AdService/GetAds","code":0}
+        ]
+      },
+      {
+        "parent": 3,
+        "http": 200,
+        "cards": 0,
+        "bytes": 5527,
+        "received": [
+          {"id":6,"method":"hipstershop.ProductCatalogService/GetProduct","code":0},
+          {"id":9,"method":"hipstershop.CurrencyService/GetSupportedCurrencies","code":0},
+          {"id":12,"method":"hipstershop.CartService/GetCart","code":0},
+          {"id":15,"method":"hipstershop.CurrencyService/Convert","code":0},
+          {"id":17,"method":"hipstershop.RecommendationService/ListRecommendations","code":0},
+          {"id":23,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":1},
+          {"id":25,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":2},
+          {"id":27,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":3},
+          {"id":28,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":4},
+          {"id":31,"method":"hipstershop.ProductCatalogService/GetProduct","code":14,"detail":5},
+          {"id":33,"method":"hipstershop.AdService/GetAds","code":0}
+        ]
+      }
+    ]
+  },
+  {
+    "batches": [
+      [
+        {"id":4,"parent":18,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":4164900,"end_ns":4679800,"code":0},
+        {"id":6,"parent":19,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":4164900,"end_ns":4679800,"code":0},
+        {"id":5,"parent":20,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":4164900,"end_ns":4679800,"code":0},
+        {"id":8,"parent":19,"method":"hipstershop.CurrencyService/GetSupportedCurrencies","start_ns":4679800,"end_ns":4679800,"code":0}
+      ],
+      [
+        {"id":7,"parent":18,"method":"hipstershop.CurrencyService/GetSupportedCurrencies","start_ns":4679800,"end_ns":4679800,"code":0},
+        {"id":9,"parent":20,"method":"hipstershop.CurrencyService/GetSupportedCurrencies","start_ns":4679800,"end_ns":4679800,"code":0},
+        {"id":12,"parent":19,"method":"hipstershop.CartService/GetCart","start_ns":4679800,"end_ns":5197400,"code":0},
+        {"id":10,"parent":20,"method":"hipstershop.CartService/GetCart","start_ns":4679800,"end_ns":5197400,"code":0}
+      ],
+      [
+        {"id":11,"parent":18,"method":"hipstershop.CartService/GetCart","start_ns":4679800,"end_ns":5197400,"code":0},
+        {"id":13,"parent":20,"method":"hipstershop.CurrencyService/Convert","start_ns":5197400,"end_ns":5197400,"code":0},
+        {"id":14,"parent":19,"method":"hipstershop.CurrencyService/Convert","start_ns":5197400,"end_ns":5197400,"code":0},
+        {"id":15,"parent":18,"method":"hipstershop.CurrencyService/Convert","start_ns":5197400,"end_ns":5715200,"code":0}
+      ],
+      [
+        {"id":16,"parent":20,"method":"hipstershop.RecommendationService/ListRecommendations","start_ns":5197400,"end_ns":6233300,"code":0},
+        {"id":17,"parent":19,"method":"hipstershop.RecommendationService/ListRecommendations","start_ns":5715200,"end_ns":6233300,"code":0},
+        {"id":21,"parent":18,"method":"hipstershop.RecommendationService/ListRecommendations","start_ns":5715200,"end_ns":6233300,"code":14},
+        {"id":22,"parent":20,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":6233300,"end_ns":6233300,"code":0}
+      ],
+      [
+        {"id":23,"parent":19,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":6233300,"end_ns":6233300,"code":0},
+        {"id":24,"parent":19,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":6233300,"end_ns":6233300,"code":0},
+        {"id":25,"parent":20,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":6233300,"end_ns":6233300,"code":0},
+        {"id":26,"parent":19,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":6233300,"end_ns":6233300,"code":0}
+      ],
+      [
+        {"id":27,"parent":20,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":6233300,"end_ns":6233300,"code":0},
+        {"id":28,"parent":19,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":6233300,"end_ns":6233300,"code":0},
+        {"id":30,"parent":20,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":6233300,"end_ns":6233300,"code":0}
+      ],
+      [
+        {"id":31,"parent":20,"method":"hipstershop.ProductCatalogService/GetProduct","start_ns":6233300,"end_ns":6750400,"code":0},
+        {"id":32,"parent":20,"method":"hipstershop.AdService/GetAds","start_ns":6750400,"end_ns":6750400,"code":0},
+        {"id":33,"parent":19,"method":"hipstershop.AdService/GetAds","start_ns":20621100,"end_ns":20621100,"code":0},
+        {"id":34,"parent":18,"method":"hipstershop.AdService/GetAds","start_ns":20621100,"end_ns":20621100,"code":0}
+      ],
+      [
+        {"id":19,"parent":3,"method":"GET /product","start_ns":3636700,"end_ns":20621100,"code":200,"bytes":5527},
+        {"id":20,"parent":1,"method":"GET /product","start_ns":3636700,"end_ns":20621100,"code":200,"bytes":7287},
+        {"id":18,"parent":2,"method":"GET /product","start_ns":3636700,"end_ns":21155700,"code":200,"bytes":5527}
+      ]
+    ],
+    "flushed": true,
+    "offered": 31,
+    "rejected": 1,
+    "sdk_errors": 1,
+    "stopped": true,
+    "tickets": [
+      {
+        "parent": 1,
+        "http": 200,
+        "cards": 4,
+        "bytes": 7287,
+        "received": [
+          {"id":5,"method":"hipstershop.ProductCatalogService/GetProduct","code":0},
+          {"id":9,"method":"hipstershop.CurrencyService/GetSupportedCurrencies","code":0},
+          {"id":10,"method":"hipstershop.CartService/GetCart","code":0},
+          {"id":13,"method":"hipstershop.CurrencyService/Convert","code":0},
+          {"id":16,"method":"hipstershop.RecommendationService/ListRecommendations","code":0},
+          {"id":22,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":1},
+          {"id":25,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":2},
+          {"id":27,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":3},
+          {"id":30,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":4},
+          {"id":31,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":5},
+          {"id":32,"method":"hipstershop.AdService/GetAds","code":0}
+        ]
+      },
+      {
+        "parent": 2,
+        "http": 200,
+        "cards": 0,
+        "bytes": 5527,
+        "received": [
+          {"id":4,"method":"hipstershop.ProductCatalogService/GetProduct","code":0},
+          {"id":7,"method":"hipstershop.CurrencyService/GetSupportedCurrencies","code":0},
+          {"id":11,"method":"hipstershop.CartService/GetCart","code":0},
+          {"id":15,"method":"hipstershop.CurrencyService/Convert","code":0},
+          {"id":21,"method":"hipstershop.RecommendationService/ListRecommendations","code":14},
+          {"id":34,"method":"hipstershop.AdService/GetAds","code":0}
+        ]
+      },
+      {
+        "parent": 3,
+        "http": 200,
+        "cards": 0,
+        "bytes": 5527,
+        "received": [
+          {"id":6,"method":"hipstershop.ProductCatalogService/GetProduct","code":0},
+          {"id":8,"method":"hipstershop.CurrencyService/GetSupportedCurrencies","code":0},
+          {"id":12,"method":"hipstershop.CartService/GetCart","code":0},
+          {"id":14,"method":"hipstershop.CurrencyService/Convert","code":0},
+          {"id":17,"method":"hipstershop.RecommendationService/ListRecommendations","code":0},
+          {"id":23,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":1},
+          {"id":24,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":2},
+          {"id":26,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":3},
+          {"id":28,"method":"hipstershop.ProductCatalogService/GetProduct","code":0,"detail":4},
+          {"id":29,"method":"hipstershop.ProductCatalogService/GetProduct","code":14,"detail":5},
+          {"id":33,"method":"hipstershop.AdService/GetAds","code":0}
+        ]
+      }
+    ]
+  }
+]

@@ -88,7 +88,9 @@ def _check(rows: list[dict]) -> None:
         )
 
 
-def _run_overlay(source: Path, name: str, overlays: tuple[str, ...], prefix: str) -> list[dict]:
+def _run_overlay(
+    source: Path, name: str, overlays: tuple[str, ...], prefix: str, *, collector: bool = False
+) -> list[dict] | dict:
     source = source.resolve()
     if source.name == "src":
         source = source.parent
@@ -104,6 +106,8 @@ def _run_overlay(source: Path, name: str, overlays: tuple[str, ...], prefix: str
             "go loadDeploymentDetails()",
             "deploymentDetailsMap = map[string]string{}",
         )
+        if collector:
+            upstream.separate_collector(frontend)
         # Share the product-route synthetic dependencies without running its tests.
         overlay = Path(__file__).resolve().with_name("overlay")
         files = {str(frontend / file): str(overlay / file) for file in overlays}
