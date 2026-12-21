@@ -270,7 +270,7 @@ def main():
     with TemporaryDirectory(prefix="boutique-timing-") as tmp:
         root = Path(tmp).resolve() / "lab"
         prepare(root, args.source)
-        build(root, timed=True)
+        build(root, timed=True, trace_timing=args.trace)
         if args.test_overlay:
             from .timing_overlay import run_tests
 
@@ -279,7 +279,6 @@ def main():
         if args.trace:
             from . import rpc_capture
 
-            rpc_capture.build_sink(root, args.test_overlay)
             capture = rpc_capture.Capture(root)
         with services(
             root, root / "probe.control", root / "events.jsonl", timed=True, traced=args.trace

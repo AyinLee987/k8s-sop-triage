@@ -35,6 +35,19 @@ def _replace(path: Path, old: str, new: str):
     path.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
 
 
+def separate_collector(folder: Path):
+    """Use an uninstrumented collector connection in a disposable module only."""
+    if folder.name not in {FRONTEND.name, CHECKOUT.name}:
+        raise ValueError("expected a temporary Go module")
+    prefix = "svc." if folder.name == "frontend" else ""
+    call = f"mustConnGRPC(ctx, &{prefix}collectorConn, {prefix}collectorAddr)"
+    dest = folder / "collector_conn.go"
+    if dest.exists():
+        raise ValueError("already installed")
+    _replace(folder / "main.go", call, call.replace("mustConnGRPC", "mustConnCollector"))
+    shutil.copyfile(HERE / "overlay" / dest.name, dest)
+
+
 def copy_sources(out: Path, source: Path | None):
     """Either fetch from the immutable revision or copy only hash-checked, allowlisted files."""
     out.mkdir(parents=True, exist_ok=False)

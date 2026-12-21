@@ -49,6 +49,26 @@ Get-Content "$root/report/report.md" -Encoding UTF8
 
 [本地接收器](../experiments/business/overlay/rpc_sink.go)只接收回环流量，在进程内为追踪与跨度编号生成带密钥的摘要。落盘只含允许的服务、方法、角色、耗时、状态枚举和摘要。冲突会使整次试验失效。回放数据不包含原始属性、凭据或追踪编号。每次只运行一笔探针，等链条完整再开始下一笔。分段计时与自带追踪的对应依赖这一隔离条件，不能将这种配对方法直接用于并发流量。
 
+### 为什么单独连接追踪收集器
+
+一次请求已经结束，追踪上报却仍一批接一批。本机在固定 v0.10.3 的[前端](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/main.go#L176-L190)和[结账服务](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go#L152-L174)都复现了这个问题。业务 RPC 和发往收集器的连接共用了相同的追踪拦截器。即使先创建连接，[Go 全局追踪器](https://github.com/open-telemetry/opentelemetry-go/blob/v1.35.0/internal/global/trace.go#L46-L66)在首次配置后仍能接管先前获得的追踪器。于是 [Export](https://github.com/open-telemetry/opentelemetry-go/blob/v1.35.0/exporters/otlp/otlptrace/otlptracegrpc/client.go#L177) 结束时会为本次上报新建一条记录，进入[下一批](https://github.com/open-telemetry/opentelemetry-go/blob/v1.35.0/sdk/trace/batch_span_processor.go#L127-L137)。业务过滤器会丢掉这些额外记录，所以仅核对落盘的业务条数看不出来。
+
+[回环对照](../experiments/business/export_feedback.py)使用本机 Go 1.27.5、固定原始源码和已有模块缓存。每组单独启动一个 Go 测试进程。空刷为零后，只向回环服务发一笔 gRPC 健康检查。接收端在过滤之前逐次核对收到的 RPC 方法、跟踪和跨度标识、传输头及 SDK 记录，排除旧批次重发。程序只打印计数，不打印原始追踪或请求头。
+
+~~~powershell
+python -B -m experiments.business.export_feedback --source <固定源码根目录>
+python -B -m experiments.business.export_feedback --source <固定源码根目录> --timer
+~~~
+
+| 每个服务独立运行 | 四次强制刷新后累计批数 | 另跑 480 毫秒定时窗内批数 | 定时窗后关闭时另发 |
+|---|---|---:|---:|
+| 原连接 | 1、2、3、4 | 5 | 1 |
+| 收集器连接不插桩 | 1、1、1、1 | 1 | 0 |
+
+两服务各复测一次，结果一致。首批都包含健康检查。原版其余批次各只有一条新产生的 Export。定时窗使用本地沙盒的 80 毫秒间隔，具体批数随调度变化。程序要求原版至少出现两个后继批次，修复后业务送达且无后继。另列关停，接收上限 16 批。上述数据无法估算生产 CPU、计费或延迟收益。
+
+[构建入口](../experiments/business/runtime.py)仅在启用支付或购物流程追踪时修改两个服务的临时副本，保留业务连接插桩。修复后 22 种组合的 66 笔模拟订单和原计时入口 7 种条件的 21 笔全部完成业务追踪配对。购物流程另跑四个对照和九项并发，确认 19 条记录。未修改上游源码、镜像或集群。较早一批实验没有这项修复，涉及负载和计时的比较应重新跑基线。
+
 ## 查询策略的对照
 
 初始可见最外层总耗时和支付处理函数耗时，后者依赖额外计时。每次补查可读调用端或服务端三个分段。每一步只用已显示的档位筛掉不相容位置。恰有一种相容解释时停止，读数不完整、自相矛盾或预算不足时暂不定位。两种题库都保留七种可能，避免使用“本轮没出这种题”来猜答案。

@@ -27,6 +27,9 @@ def build(root: Path, *, timed=False, post_order=False, receipts=False, cart_tri
         raise ValueError("HTTP observation requires the unmodified checkout variant")
     if trace_journey or trace_timing:
         from .rpc_capture import build_sink
+        from .upstream import separate_collector
+        for module in (FRONTEND, CHECKOUT):
+            separate_collector(root / module)
         build_sink(root, test=True)
     if journey:
         from .journey import install
