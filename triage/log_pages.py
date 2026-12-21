@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 
+from triage.frontend_events import BOUTIQUE_POD_FIELDS, frontend_source
 from triage.frontend_failures import visible_log_pages
 from triage.holmes_io import evidence_history, parse_object
 from triage.log_preview import clipped
@@ -240,15 +241,10 @@ def _frontend_scope(body, params, footer=""):
             continue
         if row.get("message") not in ("request complete", "request error"):
             continue
-        for key, value in (
-            ("pod", pod),
-            ("pod_name", pod),
-            ("namespace", params["namespace"]),
-            ("container", "server"),
-            ("container_name", "server"),
+        if not frontend_source(row, namespace=params["namespace"]) or any(
+            row.get(key, pod) != pod for key in BOUTIQUE_POD_FIELDS
         ):
-            if row.get(key, value) != value:
-                return False
+            return False
         if start is None and end is None:
             continue
         when = timestamp_ns(row.get("timestamp"))
