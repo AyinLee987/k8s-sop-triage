@@ -117,6 +117,23 @@ OBI（OpenTelemetry eBPF Instrumentation，原 Grafana Beyla）在每个节点�
 | `db_client_operation_duration_seconds` | cartservice 访问 redis（HMGET、HMSET…） |
 | `http_client_request_duration_seconds` | loadgenerator 和 v4 背景负载发出的请求 |
 
+### 离线核对商品目录与推荐调用
+
+遇到商品页慢、推荐服务也慢，先查推荐服务发出的 ListProducts，再分别看前端和结账服务的 GetProduct。时间相近的调用可能属于不同请求。[两端中位数](RPC_MEDIANS.md)只能帮助选择下一条要查的路径。
+
+```powershell
+python -B -X utf8 -I -S scripts/obi_rpc_review.py --query
+# 示例假定原查询指定 time=1800000000，文件仅保存在本地
+python -B -X utf8 -I -S scripts/obi_rpc_review.py --at 1800000000 --file C:\temp\rpc.json
+```
+
+第一条打印固定表达式。有监控读取权限的值班人员可用 [Prometheus 瞬时查询](https://prometheus.io/docs/prometheus/latest/querying/api/#instant-queries) `/api/v1/query`，传入该表达式和明确的 Unix 秒数 `time`，保留原始 JSON。选本次事件内的两分钟，避开上轮演练。第二条读取原始矩阵，可用 `--stdin` 代替文件，加 `--json` 输出结构化结果。勿使用按步长重采样的 `query_range`。工具不联网，也无法从响应认证查询者、时间参数或来源。原始标签可能敏感，勿提交导出文件。
+
+- 使用 [OBI 1.0 的 RPC 标签](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/blob/v1.0.0/pkg/export/attributes/attr_defs.go#L421-L442)，必须能识别 boutique 的业务 deployment 与 pod。按观测端和完整标签分组，保留副本、采集器、方法和状态的区别。编号指向原响应的第几条序列。未解析的方法和状态单列，不并入已知方法或成功调用。
+- 每行只算首末采样之间的增量，保留相对时间。不用会在窗口两端外推的 [increase](https://prometheus.io/docs/prometheus/latest/querying/functions/#increase)。[ServiceMonitor 默认每 15 秒抓取](https://github.com/open-telemetry/opentelemetry-helm-charts/blob/opentelemetry-ebpf-instrumentation-0.16.7/charts/opentelemetry-ebpf-instrumentation/values.yaml)。相邻采样超过 22.5 秒、点位不齐、缺桶、可见重置或计数冲突时不给数量。两次采样间重启且计数已追平仍可能漏检。
+- [前端告警](../monitoring/loki-rules-boutique.yaml#L21-L59)按 HTTP 请求耗时 ≥180 毫秒计算。这里仅在 RPC 上沿用这个时间阈值作参照。[默认桶](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/blob/v1.0.0/pkg/export/bucket.go#L24)在 100 和 250 毫秒之间没有分界。用总增量分别减去 ≤250 和 ≤100 毫秒的增量，得到下限和上限。7 次全为 110 毫秒和 7 次全为 220 毫秒都会得到 0 至 7 次。不能换算成受影响用户数。
+- 没有序列、没有新增调用、方法不明都不支持排除故障。不同采集点的时间和人群可能不同。要区分同一次请求中等待发生在哪里，需补[同一次调用的父子关联](RECOMMENDATION_DELAY.md#同一时间有两笔推荐时怎样关联)。[本地回环检查](PROMETHEUS_CHECKS.md#商品目录与推荐调用)只验证查询和计算。
+
 ### sop-lab-3 上的试验（2026-12-08）
 
 | 检查 | 结果 |

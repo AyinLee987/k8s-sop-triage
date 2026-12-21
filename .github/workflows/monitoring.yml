@@ -13,6 +13,12 @@ name: Synthetic monitoring
       - "tests/test_product_page.py"
       - "tests/test_product_probe.py"
       - "monitoring/kps-values.yaml"
+      - "monitoring/obi-values.yaml"
+      - "triage/obi_rpc.py"
+      - "scripts/obi_rpc_review.py"
+      - "tests/test_obi_rpc.py"
+      - "tests/obi_rpc_loopback.py"
+      - "triage/holmes_io.py"
       - "scripts/business_probe.py"
       - "triage/business_probe.py"
       - "triage/amount_monitor.py"
@@ -60,6 +66,7 @@ jobs:
             --retry 2 --connect-timeout 15 --max-time 100 --output "$archive" \
             "https://github.com/prometheus/prometheus/releases/download/v${PROM_VERSION}/$bundle.tar.gz"
           printf '%s  %s\n' "$PROM_SHA256" "$archive" | sha256sum --check --strict -
-          tar --extract --gzip --file="$archive" --directory="$work" --strip-components=1 "$bundle/promtool"
+          tar --extract --gzip --file="$archive" --directory="$work" --strip-components=1 "$bundle/promtool" "$bundle/prometheus"
           python monitoring/business-probe/check_rules.py --promtool "$work/promtool"
           python monitoring/product-probe/check_rules.py --promtool "$work/promtool"
+          python -B -I -S tests/obi_rpc_loopback.py --promtool "$work/promtool" --prometheus "$work/prometheus"

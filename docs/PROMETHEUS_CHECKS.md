@@ -13,6 +13,17 @@ python -m pytest tests/test_business_probe.py tests/test_amount_monitor.py
 855e5b8faef5b332da9ee49dd18cb14eaa8e215cdccf0a7e54c3f24cec39f3d9
 ```
 
+## 商品目录与推荐调用
+
+复核已有导出的步骤见[告警说明](ALERTING.md#离线核对商品目录与推荐调用)。验证查询链路时，从上述已校验的同一包另取 prometheus.exe，运行下列命令。
+
+```powershell
+python -B -I -S tests/obi_rpc_loopback.py --promtool C:\tools\prometheus\promtool.exe --prometheus C:\tools\prometheus\prometheus.exe
+python -m pytest tests/test_obi_rpc.py tests/test_monitoring_ci.py
+```
+
+脚本用 promtool 将合成计数写进临时库，启动仅监听 127.0.0.1 且不抓取任何目标的 Prometheus。执行工具打印的原始查询，核对 32 条序列、8 组结果、每组 8 次采样和 7 次新增调用。查完关闭进程并清除临时目录。未运行 OBI 采集器，也没有读取集群数据。
+
 ## 覆盖范围
 
 脚本从 [monitor.yaml](../monitoring/business-probe/monitor.yaml) 和 [amount-rules.yaml](../monitoring/business-probe/amount-rules.yaml) 直接读取 `PrometheusRule.spec.groups`，在临时目录中调用 [promtool check rules](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/) 和 [promtool test rules](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/)。测试使用 15 秒求值间隔。[输入夹具](../monitoring/business-probe/fixtures/alerts.yaml) 每个时点只列期望触发的告警和标签，脚本自动为其余规则补齐空结果，确保额外告警也会使测试失败。
@@ -55,6 +66,6 @@ python -m pytest tests/test_business_probe.py tests/test_amount_monitor.py
 
 [独立工作流](../.github/workflows/monitoring.yml)对推送到 `main` 的提交和拉取请求采用同一份[路径过滤](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore)清单。规则样例、探针、指标导出、检查脚本、相关测试或工作流本身发生变化时才触发。也可手动运行。只改说明文档或实验结果不会触发这项检查。由于有路径过滤，合并时不宜将该工作流设为每个拉取请求都必需的检查。
 
-工作流使用 Ubuntu 24.04、Python 3.13 和 PyYAML 6.0.3。checkout 与 setup-python 按提交哈希固定。仓库权限只读，不持久化检出凭据，不需要实验密钥、模型、容器或 Kubernetes。下载步骤只从 GitHub 的 [Prometheus 3.17.0 官方发行版](https://github.com/prometheus/prometheus/releases/tag/v3.17.0) 获取 Linux amd64 包，在临时目录先核验 SHA-256，再解出 promtool。三种原生检查共用本页开头的脚本。
+工作流使用 Ubuntu 24.04、Python 3.13 和 PyYAML 6.0.3。checkout 与 setup-python 按提交哈希固定。仓库权限只读，不持久化检出凭据，不需要实验密钥、模型、容器或 Kubernetes。下载步骤只从 GitHub 的 [Prometheus 3.17.0 官方发行版](https://github.com/prometheus/prometheus/releases/tag/v3.17.0) 获取 Linux amd64 包，在临时目录先核验 SHA-256，再解出 promtool 和 prometheus。依次运行下单与金额、商品页、RPC 回环三项检查。
 
 升级工具时，请同时更新工作流里的 `PROM_VERSION` 和 `PROM_SHA256`。从[官方下载页](https://prometheus.io/download/)或相应发行版的 `sha256sums.txt` 核对 Linux amd64 归档的校验和。Windows ZIP 的校验和不能用于 Linux 包。可运行 `python -m pytest tests/test_monitoring_ci.py` 离线检查路径、权限、哈希固定及执行顺序。

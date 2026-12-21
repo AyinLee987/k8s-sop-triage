@@ -1,8 +1,8 @@
 """Offline contract for the manual/path-filtered Prometheus job. Never fetch release assets here."""
 
+import re
 from fnmatch import fnmatchcase
 from pathlib import Path
-import re
 
 import yaml
 
@@ -23,6 +23,12 @@ def test_monitoring_events_are_narrow_and_manual():
     for path in (
         WORKFLOW,
         "monitoring/kps-values.yaml",
+        "monitoring/obi-values.yaml",
+        "triage/obi_rpc.py",
+        "scripts/obi_rpc_review.py",
+        "tests/test_obi_rpc.py",
+        "tests/obi_rpc_loopback.py",
+        "triage/holmes_io.py",
         "monitoring/business-probe/fixtures/alerts.yaml",
         "monitoring/business-probe/check_rules.py",
         "monitoring/business-probe/monitor.yaml",
@@ -77,7 +83,11 @@ def test_promtool_job_read_only_and_release_is_checked_before_extraction():
     assert (
         script.index("sha256sum") < script.index("tar --extract") < script.index("check_rules.py --promtool")
     )
-    assert '"$bundle/promtool"' in script
+    extraction = next(line for line in script.splitlines() if line.startswith("tar --extract"))
+    assert '"$bundle/promtool"' in extraction and '"$bundle/prometheus"' in extraction
+    loopback = 'python -B -I -S tests/obi_rpc_loopback.py --promtool "$work/promtool" --prometheus "$work/prometheus"'
+    assert script.splitlines().count(loopback) == 1
+    assert script.index(loopback) > script.index("tar --extract")
     for directory in ("business-probe", "product-probe"):
         cmd = f'python monitoring/{directory}/check_rules.py --promtool "$work/promtool"'
         assert script.splitlines().count(cmd) == 1
