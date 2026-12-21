@@ -88,7 +88,17 @@ def test_no_witness_from_conflicting_or_partial_pairs(change):
         "earlier_conflict": [other, good],
         "alone": [_page(d)],
     }
-    assert not _decision(*_scenario(True, *pages[change]), why="日志无 500")
+    scenario = _scenario(True, *pages[change])
+    if change != "503":
+        assert not _decision(*scenario, why="日志无错误")
+    hits = _decision(*scenario, why="日志无 500")
+    if change in ("reverse", "split", "request", "alone"):
+        # An isolated completion may refute the precise status denial.
+        # Do not assert that we also saw a matching error in order.
+        assert [h["kind"] for h in hits] == ["visible_status"]
+        assert "error_line" not in hits[0]["pages"][0]
+    else:
+        assert not hits
 
 
 @pytest.mark.parametrize(

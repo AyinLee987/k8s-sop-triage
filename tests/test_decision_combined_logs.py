@@ -50,7 +50,13 @@ def test_unusable_or_unrelated_text_cannot_locate_the_pair(mode):
         "conflict": [_page(_card()[0]), _page(_card()[1])],
         "out-of-scope": [_page(_card()[0], {**_card()[1], CODE: 503})],
     }
-    assert not _decision(*_scenario(True, *opts[mode]), why=BOTH)
+    hits = _decision(*_scenario(True, *opts[mode]), why=BOTH)
+    if mode in ("conflict", "out-of-scope"):
+        (hit,) = hits
+        assert BOTH[slice(*hit["span"])] == ("无 500" if mode == "conflict" else "日志无错误")
+        assert "clauses" not in hit
+    else:
+        assert not hits
 
 
 @pytest.mark.parametrize(

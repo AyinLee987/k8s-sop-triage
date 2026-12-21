@@ -111,7 +111,7 @@ def _partials(arrivals):
             continue
 
 
-def _pairs(arrivals):
+def _witnesses(arrivals):
     # Inspect the full visible prefix for conflicts, but never pair across pages.
     pages, facts, conflicts = cart_request_review._read_pages(arrivals)
     by_issue = {pos["issued"]: (req, reply) for pos, req, reply in arrivals}
@@ -123,26 +123,55 @@ def _pairs(arrivals):
             continue
         pod = source[0]["pod_name"]
         for item in visible_failures._observations(page, facts, conflicts):
-            if item.status != 500 or item.error_line is None or item.error_line >= item.completion_line:
+            if not 500 <= item.status <= 599:
                 continue
-            yield pod, {**pos, "error_line": item.error_line, "completion_line": item.completion_line}
+            location = {**pos, "completion_line": item.completion_line}
+            if item.error_line is not None and item.error_line < item.completion_line:
+                location["error_line"] = item.error_line
+            yield pod, item.status, location
 
 
-def _combined_notes(base, pod, detail, pairs, partials, hits):
-    # A positive witness takes precedence over a partial page. Never assume that
-    # a literal match for 500 in a timestamp is a response code.
-    witnesses = [p for name, p in pairs if not pod or name == pod]
-    if witnesses:
-        return [
-            {
-                **base,
-                **detail,
-                "kind": "visible_pair",
-                "service": "frontend",
-                "measure": "errors_and_http_500",
-                "pages": [min(witnesses, key=_order)],
-            }
-        ]
+def _first(observations, pod, measure):
+    def matches(name, status, ref):
+        if pod and pod != name:
+            return False
+        if measure == "paired_errors":
+            return "error_line" in ref
+        return measure == "http_5xx" or (measure == "http_500" and status == 500)
+
+    return min(
+        ((status, ref) for name, status, ref in observations if matches(name, status, ref)),
+        key=lambda x: (*_order(x[1]), x[1]["completion_line"]),
+        default=None,
+    )
+
+
+def _note(base, detail, measure, witness):
+    status, ref = witness
+    return {
+        **base,
+        **detail,
+        "kind": "visible_pair" if "error_line" in ref else "visible_status",
+        "service": "frontend",
+        "measure": measure,
+        "status": status,
+        "pages": [ref],
+    }
+
+
+def _combined_notes(base, pod, detail, observations, partials, hits):
+    # A paired 503 contradicts the first clause only. A 500 completion
+    # without the preceding error line contradicts only the second.
+    error = _first(observations, pod, "paired_errors")
+    status = _first(observations, pod, "http_500")
+    if error and error == status:
+        return [_note(base, detail, "errors_and_http_500", error)]
+    notes = []
+    for witness, clause, measure in ((error, "errors", "paired_errors"), (status, "http_500", "http_500")):
+        if witness:
+            notes.append(_note(base, {"span": detail["clauses"][clause]}, measure, witness))
+    if notes:
+        return notes
     pages = sorted(
         (
             p
@@ -211,17 +240,16 @@ def describe(note):
             return head + _numeric(note)
     page = note["pages"][0]
     where = f"#{page['issued']} 从第 {page['visible_from']} 轮可见。"
-    if note["kind"] == "visible_pair":
+    if note["kind"] in ("visible_pair", "visible_status"):
         claim = {
             "paired_errors": "错误",
             "http_500": "500",
             "http_5xx": "5xx",
             "errors_and_http_500": "错误日志和 HTTP 500",
         }[note["measure"]]
+        paired = f"第 {page['error_line']} 行报错，同一请求在" if "error_line" in page else ""
         return (
-            head
-            + where
-            + f"第 {page['error_line']} 行报错，同一请求在第 {page['completion_line']} 行返回 500。"
+            head + where + paired + f"第 {page['completion_line']} 行返回 {note.get('status', 500)}。"
             f"请核对否认{claim}的说法与时段。不能据此判定根因。"
         )
     extra = f"另有 {len(note['pages']) - 1} 页也未显示全部，可能重叠。" if len(note["pages"]) > 1 else ""
@@ -249,7 +277,7 @@ def review(history, pending):
             return []
         turn, _ = dispatch_review._inventory([*history, pending])
         arrivals = list(tool_coach._arrivals(history, latest_only=False))
-        parts = pairs = hits = None
+        parts = observations = hits = None
         found = []
         for index, item in enumerate(report.get("not_causes", [])):
             base = {"turn": turn, "field": f"not_causes.{index}.why"}
@@ -257,11 +285,11 @@ def review(history, pending):
                 pod, detail = combo
                 if parts is None:
                     parts = list(_partials(arrivals))
-                if pairs is None:
-                    pairs = list(_pairs(arrivals))
+                if observations is None:
+                    observations = list(_witnesses(arrivals))
                 if hits is None:
                     hits = decision_status.collect(history, latest_only=False)
-                found.extend(_combined_notes(base, pod, detail, pairs, parts, hits))
+                found.extend(_combined_notes(base, pod, detail, observations, parts, hits))
                 continue
             if claim := _partial_claim(item):
                 service, pod, span = claim
@@ -281,20 +309,12 @@ def review(history, pending):
             target = visible_claims.frontend_target(item["object"])
             if not target or not (denial := visible_claims.denial(item.get("why"))):
                 continue
-            if pairs is None:
-                pairs = list(_pairs(arrivals))
-            candidates = [p for name, p in pairs if not target["pod"] or name == target["pod"].lower()]
-            if candidates:
-                found.append(
-                    {
-                        **base,
-                        "kind": "visible_pair",
-                        "service": "frontend",
-                        "measure": denial["measure"],
-                        "span": [denial["start"], denial["end"]],
-                        "pages": [min(candidates, key=_order)],
-                    }
-                )
+            if observations is None:
+                observations = list(_witnesses(arrivals))
+            pod = target["pod"].lower() if target["pod"] else None
+            if witness := _first(observations, pod, denial["measure"]):
+                detail = {"span": [denial["start"], denial["end"]]}
+                found.append(_note(base, detail, denial["measure"], witness))
         dispatch_review._require(
             all(0 < p["turn"] < p["visible_from"] <= turn for r in found for p in r["pages"])
         )
