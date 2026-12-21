@@ -195,7 +195,7 @@ def _schedule():
     return pairs + [pair[::-1] for pair in reversed(pairs)]
 
 
-def run(source: Path):
+def run(source: Path, *, precision=False):
     import google.protobuf
     import grpc
 
@@ -245,6 +245,10 @@ def run(source: Path):
     result = summarize(captures)
     if result != summarize([Capture(c.handlers[::-1], c.clients[::-1], c.truth) for c in reversed(captures)]):
         raise ValueError("order-sensitive assignment")
+    if precision:
+        from .recommendation_precision import compare
+
+        result["precision"] = compare(captures)
     return {
         "revision": upstream.REVISION,
         "grpcio": grpc.__version__,
@@ -259,7 +263,11 @@ def run(source: Path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
-    print(json.dumps(run(parser.parse_args().source), separators=(",", ":")))
+    parser.add_argument(
+        "--precision", action="store_true", help="replay the same observations on coarser clocks"
+    )
+    args = parser.parse_args()
+    print(json.dumps(run(args.source, precision=args.precision), separators=(",", ":")))
 
 
 if __name__ == "__main__":
