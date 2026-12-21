@@ -351,6 +351,9 @@ def test_exports_only_categories_counts_citations_and_fixed_advice(capsys, caplo
         ("namespace", ""),
         ("pod", "frontend-b"),
         ("pod_name", "frontend-b"),
+        ("hostname", "frontend-b"),
+        ("hostname", None),
+        ("hostname", "frontend-example "),
         ("pod", []),
         ("pod_name", None),
         ("pod", "frontend-a "),
@@ -368,7 +371,7 @@ def test_conflicting_origin_on_any_matching_line_invalidates_attribution(key, va
 
 def test_optional_pod_aliases_and_valid_other_requests():
     rows = events()
-    rows[0].update(pod_name="frontend-example", app="frontend")
+    rows[0].update(pod_name="frontend-example", app="frontend", hostname="frontend-example")
     rows[2].update(pod="frontend-example", namespace="boutique")
     rows.insert(1, {**rows[2], "http.req.id": OTHER_ID, "pod": "frontend-b", "error": DETAIL})
     result = check(rows)
@@ -413,3 +416,11 @@ def test_page_hostname_is_an_optional_veto_not_a_card_requirement(details, stage
     assert "frontend-example" not in json.dumps(r.as_dict())
     if stage == "unverified":
         unverified(r)
+
+@pytest.mark.parametrize("name,expected", [("frontend-example", "list_rpc"), ("frontend-b", "unverified")])
+def test_hostname_alone_must_agree_with_the_default_deployment_footer(name, expected):
+    rows = events()
+    rows[2]["hostname"] = name
+    result = check(rows)
+    assert (result.stage, result.visible_cards, result.status) == (expected, 0, "violation")
+    assert name not in json.dumps(result.as_dict())

@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable
 
 from triage.business_probe import DEFAULT_PRODUCT, MAX_BYTES
-from triage.frontend_events import frontend_source
+from triage.frontend_events import BOUTIQUE_POD_FIELDS, frontend_source
 from triage.holmes_io import parse_object
 from triage.product_probe import _observe
 from triage.product_review import review
@@ -41,7 +41,7 @@ def normalize(snapshot: bytes) -> bytes:
         pod = match[1].decode("ascii")
         row = parse_object(match[2].decode("utf8"))
         if not frontend_source(row, namespace="boutique") or any(
-            row.get(k, pod) != pod for k in ("pod", "pod_name")
+            row.get(k, pod) != pod for k in BOUTIQUE_POD_FIELDS
         ):
             raise ValueError("conflicting source")
         row["pod"] = pod

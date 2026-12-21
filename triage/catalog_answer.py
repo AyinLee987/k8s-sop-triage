@@ -124,6 +124,8 @@ def describe(note):
             f"请核对 {note['field']} 中逐件查详情的调用方，并复查 {note['related']}。"
             f"{version}推荐服务查 ListProducts，frontend 收到推荐编号后才逐件查 GetProduct。"
             f"推荐日志{rec}每条显示 {note['items']} 个编号，不能据此确认 RPC 次数或拆分耗时。"
+            "请按同一商品页请求核对前端 ListRecommendations 和返回后各次 GetProduct 的起止及状态，"
+            "单列最初查询当前商品的 GetProduct。没有逐笔记录时需另行复现，原请求的分段耗时仍未知。"
         )
     follow = (
         f"，并复查 {note['related']}。" if note["related"] else "。这条提示只涉及正文，不判断应否排除服务。"

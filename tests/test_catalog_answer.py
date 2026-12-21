@@ -50,6 +50,7 @@ def test_check_owner_only_when_specific_message_source_and_pod_agree(phrase, exc
     assert note["lists"]["issued"] == 2 and "frontend" not in note
     text = answer.describe(note)
     assert "frontend" in text and "GetProduct" in text and "ListProducts" in text and "若" in text
+    assert all(part in text for part in ("同一商品页请求", "ListRecommendations", "当前商品", "起止", "状态", "复现"))
     assert answer.review(h[:2], pending) is None
     assert answer.review(h[:4], pending) == dict(note, turn=3)
     assert [h, pending] == untouched

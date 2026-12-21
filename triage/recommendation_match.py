@@ -11,7 +11,7 @@ import re
 from collections import Counter, defaultdict
 from decimal import Decimal
 
-from triage.frontend_events import app_source
+from triage.frontend_events import BOUTIQUE_POD_FIELDS, app_source
 from triage.frontend_failures import _ns
 from triage.holmes_io import json_fence, parse_object
 
@@ -39,7 +39,7 @@ def page_body(body, pod, service, *, timing=False, allow_prefix=False):
             not app_source(row)
             or row.get("namespace", "boutique") != "boutique"
             or row.get("app", service) != service
-            or any(row.get(key, pod) != pod for key in ("pod", "pod_name", "hostname"))
+            or any(row.get(key, pod) != pod for key in BOUTIQUE_POD_FIELDS)
             or (timing and (row.get("message") == "request error" or "time" in row))
         ):
             return ""

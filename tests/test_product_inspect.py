@@ -144,3 +144,20 @@ def test_only_exact_homepage_notice_after_verified_prefix_is_skipped():
     for line in (msg, prefix + msg + b" ", prefix + msg + b"{}", b"[pod/a/proxy] " + msg):
         with pytest.raises(ValueError):
             normalize(line + b"\n")
+
+@pytest.mark.parametrize("name, valid", [("frontend-example", True), ("frontend-b", False), (None, False)])
+def test_log_hostname_disagrees_with_the_kubectl_prefix(store, name, valid):  # noqa: F811
+    store.ids = ()
+
+    def read():
+        rows = snapshot(store, DETAIL)
+        rows[2]["hostname"] = name
+        return prefixed(rows)
+
+    result = run(store, read)
+    assert result["probe"]["status"] == "violation"
+    if valid:
+        assert result["stage"] == "detail_rpc" and result["snapshot"] == "read"
+    else:
+        assert result["stage"] == "unverified" and result["snapshot"] == "invalid"
+        assert result["method"] is result["warning_line"] is result["rpc_code"] is None

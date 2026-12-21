@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 
+# In the default Boutique manifests the Pod name is also the container hostname.
+BOUTIQUE_POD_FIELDS = ("pod", "pod_name", "hostname")
+
 # Non-OK codes printed at the frontend by the pinned Go gRPC clients.
 RPC_CODES = (
     "Canceled|Unknown|InvalidArgument|DeadlineExceeded|NotFound|AlreadyExists|PermissionDenied|"

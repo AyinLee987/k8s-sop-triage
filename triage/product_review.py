@@ -6,7 +6,7 @@ import re
 from dataclasses import asdict, dataclass
 
 from triage.business_probe import DEFAULT_PRODUCT, MAX_BYTES
-from triage.frontend_events import RPC_CODES, frontend_source
+from triage.frontend_events import BOUTIQUE_POD_FIELDS, RPC_CODES, frontend_source
 from triage.frontend_failures import _ns
 from triage.holmes_io import parse_object
 from triage.product_probe import (
@@ -80,7 +80,7 @@ def _matched(logs, request, session, product, size, footer):
             or not frontend_source(row, namespace="boutique")
         ):
             return None
-        for key in ("pod", "pod_name"):
+        for key in BOUTIQUE_POD_FIELDS:
             if key not in row:
                 continue
             current = row[key]
