@@ -16,14 +16,18 @@ _LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz
 
 
 def _ordered(value, params, text):
-    """One optional gap between fixed fragments on the same row, in the supplied order."""
+    """One optional gap and at least one fixed fragment on the same row."""
     branches = value.split("|")
     if not value.isascii() or len(value) > 1024 or len(branches) > 16:
         return False
     terms = []
     for branch in branches:
         left, gap, right = branch.lower().partition(".*")
-        if not _PART.fullmatch(left) or (gap and not _PART.fullmatch(right)):
+        # At either end, .* can match the empty string. A bare wildcard,
+        # empty alternative or second gap still supplies no accepted rule.
+        if gap and not left:
+            left, right = right, ""
+        if not _PART.fullmatch(left) or (right and not _PART.fullmatch(right)):
             return False
         terms.append((left, right))
     for raw in text.splitlines():

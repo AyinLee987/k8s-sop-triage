@@ -12,7 +12,12 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from triage import log_control
-from triage.frontend_events import ambiguous_ids, app_source, error_level
+from triage.frontend_events import (
+    BOUTIQUE_POD_FIELDS,
+    ambiguous_ids,
+    error_level,
+    frontend_source,
+)
 from triage.frontend_failures import _ROUTES
 from triage.holmes_io import parse_object
 from triage.log_pages import archived_output, linked_pages, reviewed_events
@@ -53,9 +58,8 @@ def _collect(body, pod, target, identities, facts, conflicts, *, check_start=Fal
         except (ValueError, RecursionError):
             same = False
         if (
-            not app_source(row)
-            or any(row.get(k, pod) != pod for k in ("hostname", "pod", "pod_name"))
-            or row.get("namespace", "boutique") != "boutique"
+            not frontend_source(row, namespace="boutique")
+            or any(row.get(k, pod) != pod for k in BOUTIQUE_POD_FIELDS)
             or identities.setdefault(req, identity) != identity
             or not same
         ):

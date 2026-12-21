@@ -14,6 +14,7 @@ from triage import (
     decision_format,
     decision_status,
     dispatch_review,
+    latency_filters,
     log_coverage,
     log_funnel,
     log_stages,
@@ -113,13 +114,17 @@ def _partials(arrivals):
 def _pairs(arrivals):
     # Inspect the full visible prefix for conflicts, but never pair across pages.
     pages, facts, conflicts = cart_request_review._read_pages(arrivals)
-    by_issue = {pos["issued"]: req for pos, req, _ in arrivals}
+    by_issue = {pos["issued"]: (req, reply) for pos, req, reply in arrivals}
     for pos, page, _ in pages:
+        # Collect cross-page conflicts before checking the original filter.
+        # An impossible display can veto a reused ID but never support a claim.
+        source = cart_request_review._page(*by_issue[pos["issued"]])
+        if not source or not latency_filters.admitted(source[0], source[2]):
+            continue
+        pod = source[0]["pod_name"]
         for item in visible_failures._observations(page, facts, conflicts):
             if item.status != 500 or item.error_line is None or item.error_line >= item.completion_line:
                 continue
-            req = by_issue[pos["issued"]]
-            pod = query_review._object(req["function"]["arguments"])["pod_name"]
             yield pod, {**pos, "error_line": item.error_line, "completion_line": item.completion_line}
 
 
