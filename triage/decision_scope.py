@@ -7,7 +7,6 @@ example can motivate a question, never establish a monitoring-window match.
 from __future__ import annotations
 
 from triage import (
-    card_refusal,
     cart_burst,
     cart_claim,
     cart_request_review,
@@ -17,11 +16,11 @@ from triage import (
     latency_context,
     latency_filters,
     population_ranks,
+    refusal_pages,
     symptom_scope,
     tool_coach,
     trajectory,
 )
-from triage import visible_failures as vf
 from triage.log_time import timestamp_ns
 
 
@@ -31,37 +30,9 @@ def _observations(history, *, include_groups=False, verify_rows=False, completio
     pages, facts, conflicts = cart_request_review._read_pages(arrivals, verify_rows=verify_rows)
     if conflicts:
         return []
-    found = {}
-    for pos, page, counts in pages:
-        keys = {v[vf._DONE]: k for k, v in page.items() if vf._DONE in v}
-        if completion_times is not None:
-            for line, key in keys.items():
-                completion_times[pos["issued"], line] = facts[key, vf._DONE].get("timestamp")
-        for item in vf._observations(page, facts, conflicts):
-            if (item.method, item.path, item.status) != ("POST", "/cart/checkout", 500):
-                continue
-            if (
-                item.error_line is None
-                or item.error_line >= item.completion_line
-                or not card_refusal.reason_matches(item.reason)
-            ):
-                continue
-            # A running incident needs a usable page, not a unique count.
-            # Keep one example per page until its original selection is checked.
-            # Submission still groups by request across overlapping pages.
-            found.setdefault(
-                pos["issued"] if one_card_per_page else keys[item.completion_line],
-                {
-                    **pos,
-                    "kind": "card_rejection",
-                    "path": item.path,
-                    "count": 1,
-                    "shown": counts["shown"],
-                    "omitted": counts["available"] - counts["shown"],
-                    "error_line": item.error_line,
-                    "completion_lines": [item.completion_line],
-                },
-            )
+    found = refusal_pages.examples(
+        arrivals, pages, facts, conflicts, per_page=one_card_per_page, completion_times=completion_times
+    )
     if one_card_per_page:
         return list(found.values())
     bursts = cart_burst._groups(pages, facts, conflicts) or []

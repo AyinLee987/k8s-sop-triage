@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -161,9 +162,19 @@ def _observations(record, events):
                 continue
             identity = (event["target"], session, route)
             key = req, row["message"]
-            signature = (
-                row.get("timestamp"), str(row.get("http.resp.status")), row.get("http.resp.took_ms"), row.get("error"),
-            )
+            if route == _CHECKOUT:
+                # A repeated checkout may replace the original citation.
+                # Compare the entire typed event, just as the live reader does.
+                try:
+                    signature = json.dumps(row, sort_keys=True, allow_nan=False)
+                except (ValueError, RecursionError):
+                    conflicts.add(req)
+                    continue
+            else:
+                signature = (
+                    row.get("timestamp"), str(row.get("http.resp.status")),
+                    row.get("http.resp.took_ms"), row.get("error"),
+                )
             if identities.setdefault(req, identity) != identity or signatures.setdefault(key, signature) != signature:
                 conflicts.add(req)
                 continue
@@ -198,13 +209,17 @@ class _FailureGroup:
 
 def _failure_groups(record, events):
     """Select each disjoint cluster once, before projecting away its membership."""
+    from triage.refusal_pages import archived_choices
+
+    observations = list(_observations(record, events))
+    chosen = archived_choices(record, observations)
     rejected, clustered = set(), set()
-    for event, failed in _observations(record, events):
+    for event, failed in observations:
         ref = {"call": event["call"], "visible_from": event["visible_from"]}
         page_ids = frozenset(failed)
         groups = defaultdict(list)
         for req, (route, stamp, card) in failed.items():
-            if card and req not in rejected:
+            if card and req not in rejected and event["call"] == chosen.get(req, event["call"]):
                 fact = {**ref, "kind": "card_rejection", "path": _CHECKOUT[1], "count": 1, "span_ms": 0}
                 rejected.add(req)
                 yield _FailureGroup(fact, event["target"], route[0], {req: stamp}, page_ids)
