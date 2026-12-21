@@ -277,13 +277,16 @@ def _matches(tool, params, reply, body, footer):
     return _source(footer, params) and linked_output(tool, params, reply, body + footer, "fetch_pod_logs")
 
 
+def failure_linked(tool, params, reply, body, footer):
+    """A linked reply may still be unsuitable as a positive observation."""
+    return (not footer or _counts(params, body, footer) is not None) and _matches(
+        tool, params, reply, body, footer
+    )
+
+
 def failure_source(tool, params, reply, body, footer):
     """Older bare frontend pages can supply individual facts, never coverage counts."""
-    return (
-        (not footer or _counts(params, body, footer) is not None)
-        and _matches(tool, params, reply, body, footer)
-        and _frontend_scope(body, params, footer)
-    )
+    return failure_linked(tool, params, reply, body, footer) and _frontend_scope(body, params, footer)
 
 
 def _page_inputs(record, events, arguments, services):

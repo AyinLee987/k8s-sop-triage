@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from triage import tool_evidence
 from triage.card_refusal import reason_matches, within_request
-from triage.frontend_events import ambiguous_ids, app_source, error_level
+from triage.frontend_events import ambiguous_ids, boutique_row, error_level
 from triage.holmes_io import evidence_history, parse_object
 from triage.log_preview import FOOTER, split_output
 from triage.log_time import timestamp_ns as _ns
@@ -23,13 +23,16 @@ _MS = 1_000_000
 
 def _pages(record, events):
     """Use the same source checks and exact pod prefix for the failure and its controls."""
-    from triage.log_pages import failure_source
+    from triage.log_pages import _frontend_scope, failure_linked
 
     for event, body, footer, params, reply in _sources(record, events, ("frontend",)):
         tool = record["tool_calls"][event["call"] - 1]
-        if failure_source(tool, params, reply, body, footer):
-            prefix = f"{params['pod_name']}/server: "
-            yield event, [line.removeprefix(prefix) for line in body.splitlines()]
+        if failure_linked(tool, params, reply, body, footer):
+            # Keep linked but out-of-scope pages solely for conflict checks.
+            pod = params["pod_name"]
+            prefix = f"{pod}/server: "
+            lines = [line.removeprefix(prefix) for line in body.splitlines()]
+            yield event, lines, pod, _frontend_scope(body, params, footer)
 
 
 def visible_log_pages(record, events, services):
@@ -134,7 +137,7 @@ def _observations(record, events):
 
     identities, signatures, conflicts = {}, {}, set()
     pages = []
-    for event, lines in _pages(record, events):
+    for event, lines, pod, in_scope in _pages(record, events):
         page = defaultdict(dict)
         for line in lines:
             try:
@@ -152,7 +155,7 @@ def _observations(record, events):
             if (
                 not session or session.strip() != session or session.lower() in _AMBIENT
                 or session.lower().startswith("b05e0001-") or is_health(route[1], session) or route not in _ROUTES
-                or not app_source(row) or (row["message"] == "request error" and not error_level(row))
+                or not boutique_row(row, pod) or (row["message"] == "request error" and not error_level(row))
             ):
                 conflicts.add(req)
                 continue
@@ -165,7 +168,8 @@ def _observations(record, events):
                 conflicts.add(req)
                 continue
             page[req][row["message"]] = row
-        pages.append((event, page))
+        if in_scope:
+            pages.append((event, page))
     for event, page in sorted(pages, key=lambda pair: (pair[0]["visible_from"], pair[0]["call"])):
         failed = {}
         for req, rows in page.items():

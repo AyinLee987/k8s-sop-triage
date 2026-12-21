@@ -10,7 +10,7 @@ import re
 from collections import defaultdict
 
 from triage import latency_claim, symptom_scope
-from triage.frontend_events import ambiguous_ids, app_source
+from triage.frontend_events import ambiguous_ids, boutique_row
 from triage.frontend_failures import (
     _AMBIENT,
     _CHECKOUT,
@@ -62,8 +62,9 @@ def _collect(record, events, selection):
     conflicts, errors = set(), set()
     sources = defaultdict(set)
     pages = {}
-    for event, lines in sorted(_pages(record, events), key=lambda p: (p[0]["visible_from"], p[0]["call"])):
-        local = event["target"] == selection.target
+    ordered = sorted(_pages(record, events), key=lambda p: (p[0]["visible_from"], p[0]["call"]))
+    for event, lines, pod, in_scope in ordered:
+        local = in_scope and event["target"] == selection.target
         reference = event["visible_from"], event["call"]
         if local:
             page = {
@@ -92,7 +93,7 @@ def _collect(record, events, selection):
             if _identifier(req):
                 sources[req].add(reference)
             if (
-                not app_source(row)
+                not boutique_row(row, pod)
                 or is_health(route[1], session)
                 or isinstance(session, str)
                 and (session.lower() in _AMBIENT or session.lower().startswith("b05e0001-"))

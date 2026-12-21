@@ -43,6 +43,13 @@ def frontend_source(row, *, namespace):
     )
 
 
+def boutique_row(row, pod):
+    """A pre-scoped frontend row may lack labels, but cannot contradict its source."""
+    return frontend_source(row, namespace="boutique") and all(
+        row.get(key, pod) == pod for key in BOUTIQUE_POD_FIELDS
+    )
+
+
 def error_level(row, *, required=False):
     values = [row[k] for k in ("severity", "level") if k in row]
     return (not required or bool(values)) and all(isinstance(v, str) and v.lower() == "error" for v in values)
