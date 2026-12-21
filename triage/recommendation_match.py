@@ -11,6 +11,7 @@ import re
 from collections import Counter, defaultdict
 from decimal import Decimal
 
+from triage.frontend_events import app_source
 from triage.frontend_failures import _ns
 from triage.holmes_io import json_fence, parse_object
 
@@ -21,6 +22,29 @@ _CLAIM = re.compile(
     re.IGNORECASE,
 )
 _MS = 1_000_000
+
+
+def page_body(body, pod, service, *, timing=False, allow_prefix=False):
+    """A contradictory source on even one row disqualifies the whole page."""
+    lines = []
+    if len(body) > 1_000_000:
+        return ""
+    for line in body.splitlines():
+        if allow_prefix:
+            line = line.removeprefix(f"{pod}/server: ")
+        if not line.strip() or (service == "frontend" and line == "env platform is either empty or invalid"):
+            continue
+        row = parse_object(line)
+        if (
+            not app_source(row)
+            or row.get("namespace", "boutique") != "boutique"
+            or row.get("app", service) != service
+            or any(row.get(key, pod) != pod for key in ("pod", "pod_name", "hostname"))
+            or (timing and (row.get("message") == "request error" or "time" in row))
+        ):
+            return ""
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def claim_line(text):

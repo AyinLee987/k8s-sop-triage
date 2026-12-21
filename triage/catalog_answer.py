@@ -13,17 +13,11 @@ from triage import (
     catalog_coach,
     catalog_scope,
     claim_subject,
-    recommendation_match,
     trajectory,
 )
 
 _REC = catalog_scope._REC
-_RETRACTION = re.compile(
-    r"撤回|错误|纠正|有误|不能这么说|无此依据|没有依据|并非|更正|不成立|不正确|不对|反例|旧说|"
-    r"误以为|误解|不应|否认|假设|仅为示例|引用|前文所述|此前认为|说法不|误区|不是|说反|原说|"
-    r"若|假如|实际由|实际上由|实为|上(?:述|面)(?:是|的)?(?:误|错)|[“”「」『』]"
-)
-_QUOTED = re.compile(r"^\s*(?:>|[‘'\"＂]|~{2})|(?:^|[。！？])\s*(?:原文|引文|例子|误判|旧结论)")
+_premise = catalog_scope._premise
 
 
 def _related(report, pod):
@@ -43,46 +37,6 @@ def _related(report, pod):
     if set(named) - {pod}:
         return None
     return field, bool(named)
-
-
-def _assertions(report):
-    for i, text in enumerate(report.get("unexplained", ())):
-        yield f"unexplained.{i}", text
-    for section, key in (("root_causes", "cause"), ("not_causes", "why")):
-        for i, item in enumerate(report.get(section, ())):
-            yield f"{section}.{i}.{key}", item.get(key)
-
-
-def _premise(report, content):
-    hits = []
-    for field, text in _assertions(report):
-        if not isinstance(text, str):
-            continue
-        value = text.strip()
-        match = catalog_scope._ATTRIBUTION.match(value) or catalog_scope._DIRECT.fullmatch(value)
-        if not match:
-            continue
-        if (
-            len(value) > 400
-            or not value.isprintable()
-            or _RETRACTION.search(value)
-            or (value[match.end() :] and value[match.end()] not in "，,、?？。；;（(")
-        ):
-            return None
-        hits.append({"kind": "caller", "field": field, "items": int(match[1])})
-    if line := recommendation_match.claim_line(content):
-        rows = content.splitlines()
-        row = rows[line - 1]
-        if (
-            len(row) > 512
-            or _QUOTED.search(row)
-            or _RETRACTION.search(row)
-            or re.search(r"没说|不认为|不可|不能|说过|原先|推翻|质疑|反驳|曾以为|未必|猜测", row)
-            or any(_RETRACTION.search(x) or _QUOTED.search(x) for x in rows[max(0, line - 2) : line + 1])
-        ):
-            return None
-        hits.append({"kind": "product_route", "field": "preamble", "line": line})
-    return hits[0] if len(hits) == 1 else None
 
 
 def _source(claim, related, named, table, pages):
@@ -109,7 +63,7 @@ def _standalone(report, owner):
         return False
     return not any(
         isinstance(text, str) and re.search(r"撤回|说反|更正|推翻|误以为|前述.{0,8}不成立", text)
-        for _, text in _assertions(report)
+        for _, text in catalog_scope._assertions(report)
     )
 
 

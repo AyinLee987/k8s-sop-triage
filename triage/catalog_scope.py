@@ -27,6 +27,54 @@ _DIRECT = re.compile(
 )
 
 
+_RETRACTION = re.compile(
+    r"撤回|错误|纠正|有误|不能这么说|无此依据|没有依据|并非|更正|不成立|不正确|不对|反例|旧说|"
+    r"误以为|误解|不应|否认|假设|仅为示例|引用|前文所述|此前认为|说法不|误区|不是|说反|原说|"
+    r"若|假如|实际由|实际上由|实为|上(?:述|面)(?:是|的)?(?:误|错)|[“”「」『』]"
+)
+_QUOTED = re.compile(r"^\s*(?:>|[‘'\"＂]|~{2})|(?:^|[。！？])\s*(?:原文|引文|例子|误判|旧结论)")
+
+
+def _assertions(report):
+    for i, text in enumerate(report.get("unexplained", ())):
+        yield f"unexplained.{i}", text
+    for section, key in (("root_causes", "cause"), ("not_causes", "why")):
+        for i, item in enumerate(report.get(section, ())):
+            yield f"{section}.{i}.{key}", item.get(key)
+
+
+def _premise(report, content):
+    hits = []
+    for field, text in _assertions(report):
+        if not isinstance(text, str):
+            continue
+        value = text.strip()
+        match = _ATTRIBUTION.match(value) or _DIRECT.fullmatch(value)
+        if not match:
+            continue
+        if (
+            len(value) > 400
+            or not value.isprintable()
+            or _RETRACTION.search(value)
+            or (value[match.end() :] and value[match.end()] not in "，,、?？。；;（(")
+        ):
+            return None
+        hits.append({"kind": "caller", "field": field, "items": int(match[1])})
+    if line := recommendation_match.claim_line(content):
+        rows = content.splitlines()
+        row = rows[line - 1]
+        if (
+            len(row) > 512
+            or _QUOTED.search(row)
+            or _RETRACTION.search(row)
+            or re.search(r"没说|不认为|不可|不能|说过|原先|推翻|质疑|反驳|曾以为|未必|猜测", row)
+            or any(_RETRACTION.search(x) or _QUOTED.search(x) for x in rows[max(0, line - 2) : line + 1])
+        ):
+            return None
+        hits.append({"kind": "product_route", "field": "preamble", "line": line})
+    return hits[0] if len(hits) == 1 else None
+
+
 def _version_rows(args, body, *, aliases=False):
     """Read only pod tables with a direct image field and no ambiguous targets."""
     if (
@@ -128,18 +176,10 @@ def inspect(record, trace):
     report = parse_report(record)
     if not report:
         return None
-    claims = []
-    items = [(f"unexplained.{i}", x) for i, x in enumerate(report.get("unexplained", []))]
-    for field, attr in (("root_causes", "cause"), ("not_causes", "why")):
-        items.extend((f"{field}.{i}", x.get(attr)) for i, x in enumerate(report.get(field, [])))
-    for key, sentence in items:
-        if isinstance(sentence, str) and (
-            m := _ATTRIBUTION.match(sentence.strip()) or _DIRECT.fullmatch(sentence.strip())
-        ):
-            claims.append((key, int(m[1])))
-    line = recommendation_match.claim_line(record.get("result", record.get("analysis")))
-    if len(claims) + int(line is not None) != 1:
+    claim = _premise(report, record.get("result", record.get("analysis")))
+    if not claim:
         return None
+    line = claim.get("line")
     mentions = [c for c in trace["claims"] if c["services"] == [_REC]]
     if len(mentions) != 1:
         return None
@@ -150,16 +190,25 @@ def inspect(record, trace):
     if not image:
         return None
     pods, version = image
-    pages = [
-        (event, body)
-        for event, body, footer in visible_log_pages(record, trace["events"], pods)
-        if footer and f"- Pod: {pods[event['service']]}" in footer.splitlines()
-    ]
+    pages = []
+    for event, body, footer in visible_log_pages(record, trace["events"], pods):
+        service = event["service"]
+        pod = pods[service]
+        if not footer or f"- Pod: {pod}" not in footer.splitlines():
+            continue
+        try:
+            clean = recommendation_match.page_body(body, pod, service)
+        except (ValueError, RecursionError):
+            continue
+        if clean:
+            pages.append((event, clean))
     if line is not None:
         if section != "not_causes":
             return None
         return recommendation_match.note(pages, line, related, trace["turns"], version, _VERSION)
-    field, n = claims[0]
+    field, n = claim["field"], claim["items"]
+    if not field.startswith(("unexplained.", related + ".")):
+        return None
     if not re.search(
         r"(?<![a-z0-9-])" + re.escape(pods[_REC]) + r"(?![a-z0-9-])", object_claim["object"]
     ):

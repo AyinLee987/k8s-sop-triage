@@ -11,7 +11,6 @@ from itertools import product
 from triage import (
     catalog_scope,
     dispatch_review,
-    holmes_io,
     log_funnel,
     log_pages,
     log_preview,
@@ -76,10 +75,6 @@ def _page(req, reply, pods):
         return None
     text, footer = log_preview.split_output(body.replace("\r\n", "\n").lstrip("\n"))
     pod = pods[service]
-    for raw in text.splitlines():
-        line = raw.removeprefix(pod + "/server: ")
-        if line.lstrip().startswith("{") and holmes_io.parse_object(line).get("hostname", pod) != pod:
-            return None
     rows = recommendation_review._read(text, pod, service)
     if not rows:
         return None

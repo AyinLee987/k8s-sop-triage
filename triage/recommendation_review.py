@@ -5,8 +5,6 @@ from __future__ import annotations
 from itertools import product
 
 from triage import catalog_scope, recommendation_match
-from triage.frontend_events import app_source
-from triage.holmes_io import parse_object
 from triage.log_pages import reviewed_events, times_fit, validated_pages
 from triage.recommendation_delay import WorkLimit, bound, interior
 
@@ -20,24 +18,9 @@ _OTHER = ("view user cart", "order placed")
 
 def _read(body, pod, service):
     """Allow only exact source prefixes and unambiguous current page records."""
-    lines = []
-    if len(body) > 1_000_000:
+    body = recommendation_match.page_body(body, pod, service, timing=True, allow_prefix=True)
+    if not body:
         return []
-    for line in body.splitlines():
-        line = line.removeprefix(f"{pod}/server: ")
-        if not line.strip() or (service == "frontend" and line == "env platform is either empty or invalid"):
-            continue
-        row = parse_object(line)
-        if (
-            not app_source(row)
-            or row.get("namespace", "boutique") != "boutique"
-            or any(row.get(key, pod) != pod for key in ("pod", "pod_name"))
-            or row.get("message") == "request error"
-            or "time" in row
-        ):
-            return []
-        lines.append(line)
-    body = "\n".join(lines)
     if service == "frontend":
         return recommendation_match._front(body, include_other=True)
     return recommendation_match._recommend(body)
