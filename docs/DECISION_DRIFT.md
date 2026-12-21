@@ -6418,3 +6418,13 @@ FL04 学习集和告警演练都出现过将推荐服务本身列为主因。既
 | FL10-r2 #33 | #34 | 与当时能生成的改法一致。事后另核见 40/42 行 |
 
 5 份调查的 5 个可比后查互不重复，其中 4 个就在下一批。5 个原提示均消失，4 个还改了其他条件。截在后查草稿处逐项复核一致。按同名筛选与早期仅看资源种类的两种统计相同。[Kubernetes 名称允许复用](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/)，无法解码的目标也不能排除。[Holmes 的重试度量提案](https://github.com/HolmesGPT/holmesgpt/issues/2419)提供了按工具和目标比较的思路，单凭相似度无法断言任务意图相同。这里沿用 [AgentRx 的有条件逐步核验](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/)，只报告差异，不认定原目标已达成或改动是失误。
+
+## 第 1221 阶段 · 时间筛空的提示到了下一轮吗
+
+**19 份学习调查中有 49 批、56 张页面通过文字条件后被时间条件筛空。开启全部八项可选复核后，这 56 张没有一张收到直接附注。** 54 张所在的整批都未改动，另 2 张只有其他回包收到附注。这里检查的是下一次调用前的临时消息。模型仍可读到原始计数，[事后复盘](../scripts/decision_drift.py)也能说明筛空环节。
+
+[固定 Holmes 的处理顺序](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L670-L719)依次为文本、时间、行数上限。[空页结果文案](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L553-L589)在 37 张指向 Pod 没找到日志，19 张指向条件未匹配。统计结果行，未假定所有提示建议都保留。这些计数无法证明目标时段本来有没有事件。另见[执行回执](#第-1079-阶段--同样的空页能否区分时段里确实没有行和时间筛选漏掉了行)，本批旧记录没有此类回执。
+
+[离线复算](../scripts/time_empty_replay.py)用 `python -B -m scripts.time_empty_replay --source <固定 Holmes 源码目录>`。24 份、451 批、898 次调用，231 批返回顺序有变化。546 次日志查询中 116 张空页按调用标识与归档逐张对齐，共用同一套计数解析。59 张没有通过包含词，1 张全被排除，56 张时间筛空。开启全部选项仍使用每批 1,024 字节，实际改动 62 批的 68 张回包。对照与干预的发出、返回和原对话一致。固定作者回答、固定回包，无在线调用。
+
+4 个互斥原请求的首批可核对同名后查里，3 个有行，只有 FL03-r1 从互斥变为时间筛空。第 12 轮 #25 原有 9,519 行，包含词命中 0。第 13 轮 #27 去掉两个文字条件也改了时段，本次 9,557 行都被时间筛空。发出号对应归档 #26 和 #28，第 14 轮模型输入整批未改。没有把两次查询当作同一份日志，后面 #29 和 #30 也不作为独立的纠错样本。
