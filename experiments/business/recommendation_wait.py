@@ -88,7 +88,7 @@ def _check(rows: list[dict]) -> None:
         )
 
 
-def run(source: Path) -> dict:
+def _run_overlay(source: Path, name: str, overlays: tuple[str, ...], prefix: str) -> list[dict]:
     source = source.resolve()
     if source.name == "src":
         source = source.parent
@@ -106,7 +106,7 @@ def run(source: Path) -> dict:
         )
         # Share the product-route synthetic dependencies without running its tests.
         overlay = Path(__file__).resolve().with_name("overlay")
-        files = {str(frontend / name): str(overlay / name) for name in _OVERLAYS}
+        files = {str(frontend / file): str(overlay / file) for file in overlays}
         mapping = root / "overlay.json"
         mapping.write_text(json.dumps({"Replace": files}), encoding="utf-8")
         allowed = [
@@ -144,7 +144,7 @@ def run(source: Path) -> dict:
                 f"-overlay={mapping}",
                 "-count=1",
                 "-timeout=45s",
-                f"-run=^{_TEST}$",
+                f"-run=^{name}$",
                 ".",
             ],
             check=False,
@@ -153,7 +153,11 @@ def run(source: Path) -> dict:
             stdout=subprocess.PIPE,
             timeout=300,
         )
-        rows = _read_result(proc, _TEST, "RECOMMENDATION_WAIT ")
+        return _read_result(proc, name, prefix)
+
+
+def run(source: Path) -> dict:
+    rows = _run_overlay(source, _TEST, _OVERLAYS, "RECOMMENDATION_WAIT ")
     _check(rows)
     return {"revision": upstream.REVISION, "clock": "testing/synctest", "cases": rows}
 

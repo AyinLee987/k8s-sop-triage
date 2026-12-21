@@ -121,3 +121,34 @@ python -B -m pytest tests/test_recommendation_pairs.py
 统一向下取整保留先后弱序，因此原来成立的每种配法都仍成立。新出现的时间相等会增加候选。只接受唯一配法时没有错配，但在毫秒级至少 10 笔无法按时间定位。按直接父调用核对，同一批 24 笔的等待区间分类未发生变化。这只是固定等待档位下的结果，[灰区反例](../tests/test_recommendation_precision.py)显示接近阈值时可能改变分类。
 
 复现时在上述回环命令后加 `--precision`。每次重新采集一批，再在批内对比。检查[时钟实际分辨率](https://docs.python.org/3.12/library/time.html#time.get_clock_info)和[记录时间精度](https://opentelemetry.io/docs/specs/otel/trace/api/#time)。实验借鉴 [TraceWeaver](https://pbg.cs.illinois.edu/papers/ashok24traceweaver.pdf) 用时序约束筛选候选和联合分配的做法，只对两个同步请求检查可行性，未复现其统计打分。没有模拟时钟漂移、网络传输或跨进程关联。
+
+## 前端现有追踪能否分段
+
+[六份交接](CATALOG_SCOPE.md#同一份交接多给字段位置有帮助吗)都建议在前端补逐笔计时。若准备在独立沙盒复现，先看现成的客户端追踪能否提供数据。[固定版本前端](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/main.go#L101-L118)有条件启用追踪，HTTP 中间件包裹整次请求，[otelgrpc v0.60.0](https://github.com/open-telemetry/opentelemetry-go-contrib/blob/instrumentation/google.golang.org/grpc/otelgrpc/v0.60.0/instrumentation/google.golang.org/grpc/otelgrpc/interceptor.go#L47-L107)包裹一元调用并记录 gRPC 状态。应用日志里的请求 UUID 和追踪 ID 各自生成，不要直接相等匹配。
+
+~~~powershell
+python -B -m experiments.business.recommendation_trace --source <本地固定版源码根目录>
+python -B -m pytest tests/test_recommendation_trace.py tests/test_recommendation_wait.py
+~~~
+
+[Go 测试](../experiments/business/overlay/recommendation_trace_test.go)使用校验过的商品页处理器、日志和会话中间件、模板、原生 HTTP 与 gRPC 追踪组件。显式使用同一个 SDK 记录器，依赖在进程内通过 bufconn 提供服务。服务端独立记录实际收到的方法、起止和状态。前端读者只接收同一条追踪下直接隶属于 HTTP 的客户端调用。按起止时间排序，反序再验。已验证身份后再去掉标识，时间从本次 HTTP 入口量起。拒绝无效父子关系、时间重叠、零宽区间和缺失状态。
+
+本机 Go 1.27.5，synctest 虚拟时间，每次 RPC 基础时间 2 毫秒。9 笔请求共 94 次客户端 RPC，与接收方相符。下表单位均为毫秒。每次另有四个 RPC 共 8 毫秒，均已扣除。所有页面返回 HTTP 200。
+
+| 额外等待 | HTTP | 当前商品 | 推荐列表 | 后续详情合计 | 未覆盖 | 卡片数 |
+|---|---:|---:|---:|---:|---:|---:|
+| 无 | 22 | 2 | 2 | 10 | 0 | 4 |
+| 当前商品 | 1022 | 1002 | 2 | 10 | 0 | 4 |
+| 推荐列表 | 1022 | 2 | 1002 | 10 | 0 | 4 |
+| 五次详情均分 | 1022 | 2 | 2 | 1010 | 0 | 4 |
+| 第五次详情内 | 1022 | 2 | 2 | 1010 | 0 | 4 |
+| 第五次详情调用前 | 1022 | 2 | 2 | 10 | 1000 | 4 |
+| 首次写出 | 1022 | 2 | 2 | 10 | 1000 | 4 |
+| 第五次详情等完失败 | 1022 | 2 | 2 | 1010 | 0 | 0 |
+| 推荐列表等完失败 | 1012 | 2 | 1002 | 0 | 0 | 0 |
+
+[分段结果](../experiments/business/recommendation_trace.py)保留逐项时长和没有直接调用覆盖的区间。按总计看不出五次各 202 和前四次各 2、末次 1002 的区别。第五次调用前等待的空白在第 18 到 1018 毫秒，写出等待的空白在第 22 到 1022 毫秒。没有直接调用覆盖，仍需补查该区间发生了什么。
+
+**一条缺失的记录就能改变结论。** 在校验后的数据里遮住第五次详情，比较第五次内部等待与调用前等待。两次都显示四件，响应长度同为 7072 字节，剩余每次 RPC 的方法、起止和状态全相同。第 18 到 1020 毫秒的 1002 毫秒只能列作未知。另一次第五项失败后做相同遮挡，剩余 RPC 也相同，页面却没有推荐卡片且只有 5480 字节。可结合[页面和同请求日志](PRODUCT_HANDOFF.md)追查。页面长度本身无法判定原因。
+
+这里模拟记录缺失，没有实测采集链丢包。只研究已知为商品页的同步请求和整数毫秒，不能从未知流量反推路由。此次未使用 OTLP 导出、真实时钟或集群，没有给 Holmes 增加权限，也不能据此判历史 FL04 的等待来源。
