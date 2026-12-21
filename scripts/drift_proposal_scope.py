@@ -22,15 +22,19 @@ from triage.drift_scope_changes import (
 from triage.redecision import require
 
 
-def inspect(history, *, same_kind_only=False):
-    """Set same_kind_only for the original comparison that ignores even explicit name conflicts."""
-    require(type(same_kind_only) is bool)
+def inspect(history, *, same_kind_only=False, later=False):
+    """Select the original issue cohort only. Always take the earliest comparable later batch.
+
+    same_kind_only restores the older comparison that ignores explicit name conflicts.
+    same_tool_later describes the whole history and never selects the comparison.
+    """
+    require(type(same_kind_only) is bool and type(later) is bool)
     original = proposals.inspect(history, compacted=False)
     require(original)
     calls, ends = _coordinates(history)
     summary = []
     for origin in original["rows"]:
-        if not origin["first"] or not origin["options"]:
+        if origin["first"] == later or not origin["options"]:
             continue
         turn, n = origin["turn"], origin["issued"]
         prefix = history[: ends[turn]]
@@ -57,7 +61,9 @@ def inspect(history, *, same_kind_only=False):
                 "peers": comparisons,
             }
         )
-    require(len(summary) == proposals.counts(original, first=True)["with_proposal"])
+    first = proposals.counts(original, first=True)["with_proposal"]
+    expected = proposals.counts(original, first=False)["with_proposal"] - first if later else first
+    require(len(summary) == expected)
     return summary
 
 
@@ -83,15 +89,18 @@ def summarize(rows):
     return counts
 
 
-def collect(*, same_kind_only=False):
+def collect(*, same_kind_only=False, later=False):
     details = {}
     totals = Counter()
     for run, history, _ in redecision.histories():
-        rows = inspect(history, same_kind_only=same_kind_only)
+        rows = inspect(history, same_kind_only=same_kind_only, later=later)
         if rows:
             details[run] = rows
             totals.update(summarize(rows))
-    require(totals["origins"] == 15 and totals["same_tool_later"] == 12 and not totals["candidate_exact"])
+    if later:
+        require(totals["origins"] == 6 and totals["same_tool_later"] == 4 and totals["candidate_exact"] == 1)
+    else:
+        require(totals["origins"] == 15 and totals["same_tool_later"] == 12 and not totals["candidate_exact"])
     return {"counts": totals, "cases": details}
 
 
@@ -102,8 +111,13 @@ if __name__ == "__main__":
         action="store_true",
         help="use the earlier grouping even for two distinct explicit object names",
     )
+    cli.add_argument(
+        "--later",
+        action="store_true",
+        help="only origins after the first verified issue batch, keeping all ties in the first follow-up",
+    )
     args = cli.parse_args()
     try:
-        print(json.dumps(collect(same_kind_only=args.same_kind_only), sort_keys=True))
+        print(json.dumps(collect(same_kind_only=args.same_kind_only, later=args.later), sort_keys=True))
     except Exception:  # noqa: BLE001
         raise SystemExit("Could not verify the first comparable batch.") from None

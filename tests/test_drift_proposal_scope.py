@@ -91,3 +91,29 @@ def test_origin_cannot_cross_a_missing_receipt():
     h = _log([_fixed()])
     with pytest.raises(ValueError):
         scope.inspect(h[:3] + h[4:])
+
+
+def test_later_is_about_the_origin_and_keeps_all_first_comparable_peers():
+    h = _log([_fixed()], [_fixed(), result(params=FIXED | {"limit": 9})], [_fixed()])
+    h[4]["tool_calls"][0]["function"]["arguments"] = h[2]["tool_calls"][0]["function"]["arguments"]
+    before = deepcopy(h)
+    assert scope.inspect(h[:3], later=True) == []
+    assert scope.inspect(h[:5], later=True)[0]["peers"] == []
+    (first,) = scope.inspect(h)
+    (later,) = scope.inspect(h, later=True)
+    assert later == scope.inspect(h[:7], later=True)[0]
+    assert first["issued"] == 1 and later["issued"] == 2
+    assert [(p["issued"], p["candidate"]) for p in later["peers"]] == [(3, "exact"), (4, "different")]
+    assert scope.summarize([later])["distinct_requests"] == 2
+    assert h == before and SECRET not in repr(later)
+
+
+def test_a_later_origin_without_a_comparable_target_is_not_dropped():
+    h = _log([_fixed()], [result(params=FIXED | {"pod_name": "unrelated"})])
+    h[4]["tool_calls"][0]["function"]["arguments"] = h[2]["tool_calls"][0]["function"]["arguments"]
+    (row,) = scope.inspect(h, later=True)
+    assert row["issued"] == 2 and row["same_tool_later"] and not row["peers"]
+    with pytest.raises(ValueError):
+        scope.inspect(h, later=1)
+    with pytest.raises(ValueError):
+        scope.inspect(h[:3] + h[4:], later=True)
