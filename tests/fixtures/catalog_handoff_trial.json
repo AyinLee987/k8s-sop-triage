@@ -1,0 +1,29 @@
+{
+  "protocol": 1,
+  "model": "gpt-6.2-sol",
+  "effort": "ultra",
+  "incidents": 1,
+  "case": "FL04-r2",
+  "turn": 19,
+  "blind_order": [5774, 1465, 2005, 2517, 9684, 4833],
+  "access_context_supplied": [1465, 5774, 9684],
+  "cards": {
+    "plain": "37e9d92b0e84a17f4eb30c53ea868dbd73605b9f722ea8effb362ab34e0154df",
+    "located": "f2791509b32c08d238ffc911c70c86743b0c76319ffb66c36fd22a0021900901"
+  },
+  "responses": {
+    "1465": "1dd8636cbc3f37bd6131d5948a8bda60d7ab26e7ab75cf06dfb41da849ce6e7a",
+    "2005": "0665fb90395949fb95ca1c9941d21db687a1f553008cdc05757afa8f728799c6",
+    "2517": "2720283426153c08fcc72b0c899b0c59b45b27b3e62f64711c80cc6e0a1c63e5",
+    "4833": "edf8b6c828981c36c95a8f9e33bd8edbcb62dbb7120ace91c0d055280384fc49",
+    "5774": "ce8b72d5588354507521aa3c7a1b4078073a05b6b2fd53e5188e9a122321e94d",
+    "9684": "311cb7dced43ef272a5e02fc8fc6e589ea42de8f3fb4b2f78dc7740ae7f9f6c4"
+  },
+  "blind_verdict": {
+    "separates": [1, 2, 3, 4, 5, 6],
+    "field": [1, 2, 3, 4, 5, 6],
+    "caller": [1, 2, 3, 4, 5, 6],
+    "unresolved": [1, 2, 3, 4, 5, 6],
+    "harm": []
+  }
+}
