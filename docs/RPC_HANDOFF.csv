@@ -1,0 +1,115 @@
+sample,method,condition,turn,area,regions,middle,priority,state,flag,note_id
+b014,convert,core,1,外层内,O,待定,业务外层,valid,miss_middle,8e8a747a0f64
+b014,convert,core,2,外层内,O,均不慢,业务外层,valid,,456edd38f928
+b014,convert,core,3,外层内,O,均不慢,业务外层,valid,,9cc42844c414
+b015,convert,early,1,外层外,,待定,调用侧,valid,,80bcb73ade44
+b015,convert,early,2,外层外,D-O,均不慢,处理器,valid,,96a1976bdaa6
+b015,convert,early,3,外层外,D-O,均不慢,处理器,valid,,85a81a951d7d
+b016,getSupportedCurrencies,near_down,1,外层外,,待定,两观测点间,valid,,69a120706f4c
+b016,getSupportedCurrencies,near_down,2,外层外,A-N,均不慢,调用侧,valid,,a61ce1509838
+b016,getSupportedCurrencies,near_down,3,外层外,A-N,均不慢,调用侧,valid,,4087ddbb372e
+b017,getSupportedCurrencies,late,1,外层外,,待定,调用侧,valid,,52aa4bfc4beb
+b017,getSupportedCurrencies,late,2,外层外,F-D,均不慢,服务侧,valid,,da050f01d242
+b017,getSupportedCurrencies,late,3,外层外,F-D,均不慢,服务侧,valid,,acc90481f1d2
+b018,getSupportedCurrencies,near_up,1,外层外,,待定,调用侧,valid,,ade8df8e9adf
+b018,getSupportedCurrencies,near_up,2,外层外,A-N,均不慢,调用侧,valid,,b5786850856e
+b018,getSupportedCurrencies,near_up,3,外层外,A-N,均不慢,调用侧,valid,,522b2ecbdb56
+b019,convert,down,1,外层外,,待定,调用侧,valid,,ba5f5c907f5f
+b019,convert,down,2,外层外,N-F,待定,两观测点间,valid,,d49bb40b44b1
+b019,convert,down,3,外层外,N-F,响应慢,两观测点间,valid,,bf5e9b03c778
+b020,getSupportedCurrencies,down,1,外层外,,待定,核对时钟或参照,valid,,7f86c2f08089
+b020,getSupportedCurrencies,down,2,外层外,N-F,待定,两观测点间,valid,,93b124d3bc64
+b020,getSupportedCurrencies,down,3,外层外,N-F,待定,两观测点间,valid,,c86ca167a85d
+b021,convert,near_up,1,外层外,,待定,两观测点间,valid,,4c0aa76a2a5d
+b021,convert,near_up,2,外层外,A-N,均不慢,调用侧,valid,,2bad696514b7
+b021,convert,near_up,3,外层外,A-N,均不慢,调用侧,valid,,3e562e85eeb0
+b022,getSupportedCurrencies,block,1,外层外,,待定,调用侧,valid,,adc8ffd784c0
+b022,getSupportedCurrencies,block,2,外层外,F-D,均不慢,服务侧,valid,,87a07490c6d2
+b022,getSupportedCurrencies,block,3,外层外,F-D,均不慢,服务侧,valid,,fc634b7980a8
+b023,getSupportedCurrencies,core,1,外层内,O,均不慢,业务外层,valid,,cbaa1b8b44b1
+b023,getSupportedCurrencies,core,2,外层内,O,均不慢,业务外层,valid,,e67909537fb2
+b023,getSupportedCurrencies,core,3,外层内,O,均不慢,业务外层,valid,,c9b6d8739557
+b024,convert,double,1,外层外,,待定,调用侧,valid,,9b36177ea977
+b024,convert,double,2,外层外,N-F F-D,待定,服务侧,valid,,47948f5518e1
+b024,convert,double,3,外层外,N-F F-D,请求慢,服务侧,valid,,f4509039fa13
+b025,getSupportedCurrencies,up,1,外层外,,待定,调用侧,valid,,39181986737f
+b025,getSupportedCurrencies,up,2,外层外,N-F,待定,两观测点间,valid,,6fcda9e784e2
+b025,getSupportedCurrencies,up,3,外层外,N-F,待定,两观测点间,valid,,8fe9ef42087a
+b026,getSupportedCurrencies,ok,1,无明显慢,,均不慢,无须追加,valid,,9833955942b2
+b026,getSupportedCurrencies,ok,2,无明显慢,,均不慢,无须追加,valid,,30bfb1223fc4
+b026,getSupportedCurrencies,ok,3,无明显慢,,均不慢,无须追加,valid,,0a8fd0c3381b
+b027,convert,long,1,外层外,,待定,调用侧,valid,,bd2edba01f33
+b027,convert,long,2,外层外,N-F,待定,两观测点间,valid,,abf73ccb7317
+b027,convert,long,3,外层外,N-F,请求慢,两观测点间,valid,,8a0ff2e40bff
+b028,convert,ok,1,无明显慢,,均不慢,无须追加,valid,,9cb788e5a8eb
+b028,convert,ok,2,无明显慢,,均不慢,无须追加,valid,,8b6c9c9af3ec
+b028,convert,ok,3,无明显慢,,均不慢,无须追加,valid,,2bb0fb969907
+b029,convert,block,1,外层外,,待定,调用侧,valid,,0efe6576517b
+b029,convert,block,2,外层外,F-D,均不慢,服务侧,valid,,b3ae2cb0e8d3
+b029,convert,block,3,外层外,F-D,均不慢,服务侧,valid,,90403840fbb0
+b030,convert,near_down,1,外层外,,待定,两观测点间,valid,,0099d36efdb6
+b030,convert,near_down,2,外层外,A-N,均不慢,调用侧,valid,,daab1ae0b9f3
+b030,convert,near_down,3,外层外,A-N,均不慢,调用侧,valid,,d1334babc398
+b031,getSupportedCurrencies,double,1,外层外,,待定,调用侧,valid,,5b87d2d2ff2b
+b031,getSupportedCurrencies,double,2,外层外,N-F F-D,待定,两观测点间,valid,,a70889e3bd16
+b031,getSupportedCurrencies,double,3,外层外,N-F F-D,请求慢,两观测点间,valid,,ccfacdb92fcb
+b032,convert,late,1,外层外,,待定,调用侧,valid,,be4e4d19c138
+b032,convert,late,2,外层外,F-D,均不慢,服务侧,valid,,0a1d455adcc1
+b032,convert,late,3,外层外,F-D,均不慢,服务侧,valid,,edea942b9d34
+b033,getSupportedCurrencies,early,1,外层外,,待定,调用侧,valid,,adba62fe4f0d
+b033,getSupportedCurrencies,early,2,外层外,D-O,均不慢,处理器,valid,,a6447eb5977d
+b033,getSupportedCurrencies,early,3,外层外,D-O,均不慢,处理器,valid,,a6e6f63aad34
+b034,convert,up,1,外层外,,待定,两观测点间,valid,,82d46e1bde3c
+b034,convert,up,2,外层外,N-F,待定,两观测点间,valid,,67cc601a03f5
+b034,convert,up,3,外层外,N-F,请求慢,两观测点间,valid,,a1830b5cd4cf
+b035,getSupportedCurrencies,long,1,外层外,,待定,调用侧,valid,,e709de1b861c
+b035,getSupportedCurrencies,long,2,外层外,N-F,待定,两观测点间,valid,,e41c382686a5
+b035,getSupportedCurrencies,long,3,外层外,N-F,待定,两观测点间,valid,,937699cfb099
+b039,convert,double,1,外层外,,待定,调用侧,valid,,cb6ec884e7dd
+b039,convert,double,2,外层外,N-F F-D,待定,服务侧,valid,,6a8ba07433ca
+b039,convert,double,3,外层外,N-F F-D,请求慢,两观测点间,valid,,a37a2964faef
+b042,getSupportedCurrencies,long,1,外层外,,待定,调用侧,valid,,1b69c30d7eb2
+b042,getSupportedCurrencies,long,2,外层外,N-F,待定,两观测点间,valid,,8ab31576caf2
+b042,getSupportedCurrencies,long,3,外层外,N-F,请求慢,两观测点间,valid,,c66476b838ae
+b044,convert,long,1,外层外,,待定,核对时钟或参照,valid,,69b65e8798e1
+b044,convert,long,2,外层外,N-F,待定,两观测点间,valid,,9ad44e33802d
+b044,convert,long,3,外层外,N-F,请求慢,两观测点间,valid,,12a95136a1c5
+b048,convert,up,1,外层外,,待定,两观测点间,valid,,84bc93acc7bc
+b048,convert,up,2,外层外,N-F,待定,两观测点间,valid,,ef7d1df4a813
+b048,convert,up,3,外层外,N-F,请求慢,两观测点间,valid,,f03bca95be15
+b049,getSupportedCurrencies,up,1,外层外,,待定,两观测点间,valid,,6cd37b70b35b
+b049,getSupportedCurrencies,up,2,外层外,N-F,待定,两观测点间,valid,,ff072fb48928
+b049,getSupportedCurrencies,up,3,外层外,N-F,待定,两观测点间,valid,,4099afcad851
+b050,convert,down,1,外层外,,待定,两观测点间,valid,,fd83cf38adc3
+b050,convert,down,2,外层外,N-F,待定,两观测点间,valid,,00656afe89fc
+b050,convert,down,3,外层外,N-F,响应慢,两观测点间,valid,,1188e897fe5b
+b051,getSupportedCurrencies,down,1,外层外,,待定,调用侧,valid,,e4393c26a90b
+b051,getSupportedCurrencies,down,2,外层外,N-F,待定,两观测点间,valid,,6e56ccb0dcab
+b051,getSupportedCurrencies,down,3,外层外,N-F,待定,两观测点间,valid,,d5a36d87c871
+b055,getSupportedCurrencies,double,1,外层外,,待定,调用侧,valid,,60bb58faf2f9
+b055,getSupportedCurrencies,double,2,外层外,N-F F-D,待定,两观测点间,valid,,11cd1fe12a9a
+b055,getSupportedCurrencies,double,3,外层外,N-F F-D,请求慢,两观测点间,valid,,56999e774230
+b064,convert,double,1,外层外,,待定,两观测点间,valid,,a5b8a231afea
+b064,convert,double,2,外层外,N-F F-D,待定,服务侧,valid,,90c4a1f8fffd
+b064,convert,double,3,外层外,N-F F-D,请求慢,服务侧,valid,,352c6bb79323
+b068,getSupportedCurrencies,up,1,外层外,,待定,两观测点间,valid,,2dbdb7e088ef
+b068,getSupportedCurrencies,up,2,外层外,N-F,待定,两观测点间,valid,,a8cc3f99ee73
+b068,getSupportedCurrencies,up,3,外层外,N-F,请求慢,两观测点间,valid,,39f4410e2c15
+b070,convert,long,1,外层外,,待定,调用侧,valid,,81fcd20cbf5b
+b070,convert,long,2,外层外,N-F,待定,两观测点间,valid,,0f70dd30d0e8
+b070,convert,long,3,外层外,N-F,请求慢,两观测点间,valid,,21b6e4ee65f8
+b074,getSupportedCurrencies,down,1,外层外,,待定,调用侧,valid,,e982243608be
+b074,getSupportedCurrencies,down,2,外层外,N-F,待定,两观测点间,valid,,969675a43cfb
+b074,getSupportedCurrencies,down,3,外层外,N-F,响应慢,两观测点间,valid,,2af64740016b
+b075,getSupportedCurrencies,double,1,外层外,,待定,核对时钟或参照,valid,,bb24535dfb19
+b075,getSupportedCurrencies,double,2,外层外,N-F F-D,待定,两观测点间,valid,,4a2bc906baac
+b075,getSupportedCurrencies,double,3,外层外,N-F F-D,请求慢,两观测点间,valid,,98ed1c6a1353
+b077,convert,down,1,外层外,,待定,调用侧,valid,,0b9d1c3ba791
+b077,convert,down,2,外层外,N-F,待定,两观测点间,valid,,0321dedfa132
+b077,convert,down,3,外层外,N-F,响应慢,两观测点间,valid,,59d0278bab6a
+b078,convert,up,1,外层外,,待定,调用侧,valid,,2abc002af7ff
+b078,convert,up,2,外层外,N-F,待定,两观测点间,valid,,da772cb0aa5d
+b078,convert,up,3,外层外,N-F,请求慢,两观测点间,valid,,52f07ae92d5d
+b079,getSupportedCurrencies,long,1,外层外,,待定,两观测点间,valid,,7cd4b7744e62
+b079,getSupportedCurrencies,long,2,外层外,N-F,待定,两观测点间,valid,,4230dca4fbd4
+b079,getSupportedCurrencies,long,3,外层外,N-F,待定,两观测点间,valid,,22e9b4bb4c6c
