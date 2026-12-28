@@ -164,6 +164,16 @@ def check(folder, source, request, numbers, marks, raw, code):
     return row
 
 
+def new_mark():
+    # A purely random hexadecimal tag may look like a payment identifier.
+    # Keep the exact same screening rule for both unmarked and marked pages.
+    for _ in range(100):
+        tag = secrets.token_hex(12)
+        if not re.search(r"\d{13,}", tag):
+            return tag
+    raise ValueError("no eligible tag")
+
+
 def start(corpus, home):
     source = study.alias_objects(h.get(corpus))
     study.validate(source)
@@ -176,7 +186,7 @@ def start(corpus, home):
         folder = home / key
         folder.mkdir()
         (folder / "workspace").mkdir()
-        marks = [secrets.token_hex(12) for _ in range(3)]
+        marks = [new_mark() for _ in range(3)]
         require(not unique.intersection(marks))
         unique.update(marks)
         evidence, prompt, args, cmd, numbers, signature = prepare(

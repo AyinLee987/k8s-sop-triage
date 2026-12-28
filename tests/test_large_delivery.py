@@ -121,6 +121,12 @@ def test_invalid(invalid):
     assert lab.exact(invalid, [1, 2, 3], MARKS) == "???"
 
 
+def test_avoid_artificial_identifier(monkeypatch):
+    values = iter(["1" * 24, "b" * 24])
+    monkeypatch.setattr(lab.secrets, "token_hex", lambda _: next(values))
+    assert lab.new_mark() == "b" * 24
+
+
 def test_reject_collision():
     for page in (PAGE + lab.MARK, PAGE + MARKS[0]):
         with pytest.raises(ValueError):
