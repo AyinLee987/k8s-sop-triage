@@ -29,7 +29,9 @@ COLUMNS = (
 
 def check(events, ledger):
     current = None
-    active = None
+    active = {}
+    used_ids = set()
+    unmatched = list(ledger)
     issued = []
     posters = []
     completed = []
@@ -46,10 +48,11 @@ def check(events, ledger):
         if e["kind"] == "tool_call":
             require(e["tool"] == "exec")
             if start:
-                require(current is None)
+                require(current is None and uid not in used_ids)
+                used_ids.add(uid)
                 current = uid
             else:
-                require(current == uid and active is None)
+                require(current == uid and not active)
                 current = None
         elif e["kind"] == "agent_message":
             if start:
@@ -63,27 +66,36 @@ def check(events, ledger):
             if start:
                 require(
                     current is not None
-                    and active is None
+                    and uid not in used_ids
                     and e["status"] == "in_progress"
                 )
-                active = (uid, current, e["args"])
+                used_ids.add(uid)
+                active[uid] = (current, e["args"])
                 issued.append((i, current, e["args"]))
             else:
                 require(
-                    active == (uid, current, e["args"]) and e["status"] == "completed"
+                    active.pop(uid, None) == (current, e["args"])
+                    and e["status"] == "completed"
                 )
-                require(len(completed) < len(ledger))
-                row = ledger[len(completed)]
-                require(
-                    row["ok"]
-                    and e["body"] == [row["text"]]
-                    and row["arguments"] == e["args"]
+                # Concurrent reads can reach the server in reverse order. Only
+                # overlap within the same outer invocation may reorder the ledger.
+                candidates = unmatched[: 1 + len(active)]
+                row = next(
+                    (
+                        r
+                        for r in candidates
+                        if r["ok"]
+                        and e["body"] == [r["text"]]
+                        and r["arguments"] == e["args"]
+                    ),
+                    None,
                 )
+                require(row is not None)
+                unmatched.remove(row)
                 completed.append(i)
-                active = None
         else:
             raise ValueError("unreviewed event")
-    require(active is current is None and finish and usage)
+    require(not active and current is None and not unmatched and finish and usage)
     require(2 <= len(completed) == len(issued) == len(ledger) <= reader.LIMIT)
     (_, driver1, arg1), (second, driver2, arg2) = issued[:2]
     prior = sum(i < issued[0][0] for i, _ in posters)

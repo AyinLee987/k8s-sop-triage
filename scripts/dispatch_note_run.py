@@ -97,13 +97,13 @@ def public(raw):
     return kept
 
 
-def execute(root, key, task, prompted):
+def execute(root, key, task, prompted, *, preface=""):
     folder = (root / key).resolve()
     folder.mkdir()
     workspace = folder / "workspace"
     workspace.mkdir()
     config = {"pages": pages(root, task), "prompted": prompted}
-    prompt = WORK.format(route=NAMES[task])
+    prompt = preface + WORK.format(route=NAMES[task])
     args = cli(folder)
     h.put(folder / "source.json", config)
     start = time.monotonic()

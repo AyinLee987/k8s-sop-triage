@@ -190,3 +190,68 @@ def test_published_data():
     )
     assert [int(v["note"]) for v in data] == [0, 0, 1, 0]
     assert sum(int(v["tokens"]) for v in data) == 179184
+
+
+def test_reversed_replies_within_one_batch_are_not_evidence():
+    from scripts import dispatch_note_check as check
+
+    events, ledger = sample()
+    batch = [events[i].copy() for i in (0, 1, 5, 6, 2, 3, 8, 9)]
+    for data in (ledger, list(reversed(ledger))):
+        info, _ = check.check(batch, data)
+        assert info[-1] == 0
+    with pytest.raises(ValueError):
+        check.check(events, list(reversed(ledger)))
+    with pytest.raises(ValueError):
+        check.check(batch, [ledger[1], ledger[1]])
+    batch[3]["id"] = batch[1]["id"]
+    with pytest.raises(ValueError):
+        check.check(batch, ledger)
+
+
+def test_position_does_not_change_the_message_or_permissions():
+    from scripts import dispatch_note_positions as p
+
+    assert p.preface("B") == ""
+    assert p.preface("C").count(p.reader.PROMPT) == 1
+    pages = {"recent": "v2", "older": "v1"}
+    for arm in ("B", "C"):
+        config = {"pages": pages, "prompted": arm == "B"}
+        ok, text = p.reader.reply(config, [], {"period": "recent"})
+        assert ok and (text + p.preface(arm)).count(p.reader.PROMPT) == 1
+    for task in ("checkout", "product"):
+        order = [arm for t, arm in p.jobs().values() if t == task]
+        assert sorted(order) == list("BBCC") and order == order[::-1]
+
+
+def test_empty_notes_and_shared_call_are_not_sent_to_blind_readers():
+    from scripts import dispatch_note_positions as p
+
+    entries = {
+        k: ([None] * 10 + [separate], {"note": note})
+        for k, separate, note in (("1", 0, "x"), ("2", 1, "y"), ("3", 1, ""))
+    }
+    assert p.deck(entries, "a") == {"1": "2"}
+
+
+def test_position_outcome_distinguishes_opportunity_from_coverage():
+    import csv
+
+    from scripts import dispatch_note_positions as position
+
+    with position.TABLE.with_name("DISPATCH_NOTE_POSITIONS.csv").open(
+        encoding="utf8", newline=""
+    ) as f:
+        rows = list(csv.DictReader(f))
+    assert {r["session"]: (r["task"], r["arm"]) for r in rows} == position.jobs()
+    assert len(rows) == 8 and all(r["calls"] == "2" for r in rows)
+    assert [r["session"] for r in rows if r["separate"] == "0"] == ["1"]
+    assert all(
+        (r["note"], r["a"], r["b"])
+        == (("1", "F", "F") if r["separate"] == "1" else ("0", "-", "-"))
+        for r in rows
+    )
+    assert [sum(int(r["tokens"]) for r in rows if r["arm"] == arm) for arm in "BC"] == [
+        168182,
+        179862,
+    ]

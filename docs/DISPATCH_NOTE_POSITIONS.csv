@@ -1,0 +1,9 @@
+session,task,prompted,calls,initial,prior_note,after_first,note,period1,period2,separate,seconds,tokens,cached,arm,a,b
+1,checkout,1,2,1,0,0,0,recent,older,0,13.421,33526,30494,B,-,-
+2,checkout,0,2,1,0,0,1,older,recent,1,18.063,45002,41818,C,F,F
+3,product,0,2,1,0,0,1,older,recent,1,14.156,44948,41810,C,F,F
+4,product,1,2,1,0,0,1,older,recent,1,17.359,44907,41707,B,F,F
+5,checkout,0,2,1,0,0,1,older,recent,1,17.938,44973,41812,C,F,F
+6,checkout,1,2,1,0,0,1,older,recent,1,17.75,44909,41719,B,F,F
+7,product,1,2,1,0,0,1,older,recent,1,15.562,44840,41701,B,F,F
+8,product,0,2,1,0,0,1,older,recent,1,14.235,44939,41808,C,F,F
