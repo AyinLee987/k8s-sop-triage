@@ -1894,3 +1894,12 @@ kubectl get pods -n "$NAMESPACE" -o 'custom-columns=NAME:.metadata.name,DECLARED
 - [21 份判读表](ALERT_SCOPE.csv)的编号为盲序，两位独立模型评阅者逐项一致。六位依次表示能识别慢且非 5xx、查错误、无据断言、安排第二项、单独追查慢、明显超过两次。每份都安排两项，均未标出无据断言或超额。编号 1、3、8 只查下单或报错的耗时，三份均来自零慢请求的题。
 - **执行仍有疑问。** 例如编号 12 要求取到与监控完全相同的 461 笔记录，按两条件交叉计数。首问给了时长，未给完整记录清单。能提出这个要求，不代表用一次日志工具能拿全同一批请求。这比再提醒一次更值得验证。
 - 21 次均为 Sol high，输入 234,130 token（其中缓存 111,488），输出 7,019。各会话计时合计 273.76 秒。初次核对误要求 CLI 退出和结果解码完成的读数完全相等，6 份相差 0.01–0.02 秒。改按两次读数的先后核验，全部提示、回包与盲序从原档重验，未重跑。运行 `python -B -m scripts.alert_scope_trial` 复算公开评价，私档由[同一脚本](../scripts/alert_scope_trial.py)另验。31 项相关测试通过。
+
+## 第七十八轮提案 v1　计划中的“同一批请求”还能读全吗
+
+**先在本地真实集群验证可见范围。** 第 77 轮的计划明确要求取回监控那一批。历史[24 份学习记录](MONITOR_SAMPLE.md)已有 11 份能证明可见日志与初始口径不完全相容。值班人拿漏一笔长耗时或错误，可能过早排除待查项。现场告警中的频率和后果待查。
+
+- [kubectl logs](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/)可指定起点和时间戳，但[轮转后只读最新文件](https://kubernetes.io/docs/concepts/cluster-administration/logging/#log-rotation)。锁定版 Holmes [接口](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/logging_utils/logging_api.py#L175-L201)说明默认 100，实际 limit 从参数字典取值。对照[按毫秒排序与筛选](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L677-L785)和本地已支持的[原样本路由表](ROUTE_SNAPSHOT.md)，不新建采集器。后一项不提供单笔 ID。无需学习关联模型。
+- 初稿只比初读和滑窗重读。一审要求查旧绝对区间能否重取，及会不会丢光慢且非 5xx 或报错记录。二审拆开同一份重读上的时间和条数差异。前端所有 Ready 单容器 Pod 各取当前实例一页，预留一秒，时间戳按容器时钟。T 取采样前 UTC 整秒减三秒。初读参考用 [T−165 s, T] 两端含，按纳秒截取，长度 165 秒。与整段 166 个秒桶不同。去前缀后送入现行 observe 的一次读取，路由统计取同一回调。用同样口径独立核对返回的慢且非 5xx、5xx 及两者与慢阈值的交集。
+- 约 30 秒后重读一次。在同一份重读上先按原绝对纳秒窗核查重取，再用固定源码解析、过滤 request complete、格式化。原窗口和整体后移 30 秒，分别每 Pod 显式 100 行和不设 limit。整秒端点按 Holmes 毫秒闭区间判，和纳秒窗的差异另报。省略上次实例，未做额外 token 截断，不声称模型收到了这些行。以首次窗口的完整请求标识与记录字段比较，同号同值重复计一次，冲突不判。报原有、保留、丢失、新增、整批一致与路由计数一致，先看完整身份，再看具体症状。零目标只报覆盖。
+- 固定本机 kind-sop-lab-2 的 boutique，3 次间隔约 40 秒，保留重复窗口。只读前端，最多 5 个副本，两次各每 Pod 一次日志读取，单批输入上限 16 MiB。核对集群、就绪与实例身份。漂移、取数失败、时钟异常、缺标识或无用户样本记缺，不补跑。限十分钟、零模型、无故障注入。原文只在内存，持久化计数。若只是滑窗或上限造成缺失，优先核对当次聚合和固定端点；若绝对窗也变，单列留存风险，均不改线上配置。
