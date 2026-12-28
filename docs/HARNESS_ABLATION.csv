@@ -1,0 +1,7 @@
+case,rep,expected,base,rule,direct,empty_generic,empty_split,lib_generic,lib_split,picked,rerun
+FL04-r2,1,2,3,0,0,3,3,3,3,3,3
+FL04-r2,2,2,3,0,0,3,3,2,2,3,3
+FL10-r3,1,2,2,2,0,2,2,2,2,2,2
+FL10-r3,2,2,2,2,0,2,2,0,2,2,2
+FL10-r1,1,0,0,0,0,0,0,0,0,0,0
+FL10-r1,2,0,0,0,0,0,0,0,0,0,0
