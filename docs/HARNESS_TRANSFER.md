@@ -2366,3 +2366,17 @@ FL10-r2 按争议处理。FL09-r3 的排因取解释抖动为何不成立的句�
 - 第三稿还没有被要求找错。两臂各 7 份第二稿明确写错，补接口清单后 0/7 明确改对，给方向表后 1/7，余下 13 份均未再明确断言旧归属，也没写清正确发起方。最后问调用关系，严格定位分别为 2/7、3/7。清单组有一份终稿又明确写错，另一份两审分歧。两臂各有 3/7、1/7 提出核实前端或调用归属的行动。唯一完整命中的第 20 个会话写明标准版由前端取详情，建议核实慢请求实际调用方，未执行追踪。两臂均提示现场版本限制，资料分别为 254 和 357 字，不能把弱化主张归给方向表。
 - **保护组也丢了信息。** 第二稿 8/8 明确写对，第三稿和终稿均为 0/8 明确写对、0/8 明确写反。终稿仍有 6/8 建议核实前端或发起方。4/8 要撤回对实际执行路径的假设，这可能是合理谨慎，不能按误改 4 次处理。无指向的表述不代表模型不懂。终稿有 1 份超长，来自保护组。
 - [分组与延迟供给](../scripts/shift_caller.py)、[登记](../triage/shift_receipt.py)、[回执审计](../scripts/shift_session.py)和[乱序判读](../scripts/shift_localization.py)保留三稿、终稿与单独引文的独立判定。110 段去重原文两组均读，未向读者提供组别。24 次输入输出共 1,568,816 token，其中缓存输入 1,345,699、输出 24,552。213 项相关测试通过。上轮提交 `99cdca85` 全量回归 47,085 项通过，用时 511.04 秒。暂不把调用表加入 SOP。先核实别的原报告是否也常写错调用方。
+
+## 第九十七轮提案 v1　还有哪些题明确写错了 RPC 的发起方
+
+**可执行跨题筛查。** 上轮只有 FL04 一题，先验证需求。[Grafana Tempo](https://grafana.com/docs/tempo/latest/metrics-from-traces/service_graphs/)区分发起端和接收端，能否配对依赖跨度。没有完整现场链，故选更小的核查范围。[镜像标签](https://kubernetes.io/docs/concepts/containers/images/)不能保证二进制与参考源码相同。下表只适用于标准版三种发起服务的常规业务代码，同一方法允许多种调用方。未标明方法、间接经过和缺少记录均不据此判错。
+
+| 服务 | 本轮七种方法中，源码有直接调用的 |
+|---|---|
+| [前端](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/rpc.go) | GetProduct、ListProducts、GetCart、Convert、GetQuote、ListRecommendations |
+| [结账](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go) | GetProduct、GetCart、Convert、GetQuote、Charge |
+| [推荐](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/recommendationservice/recommendation_server.py) | ListProducts |
+
+- 一审后固定 24 份 Holmes 学习记录最后一次公开答复和 20 份 Codex 学习答卷。只读已经锁定的 FL，不要求 JSON 能解析，缺稿保留。按稿内发起方和方法去重，方法对应的目录、购物车、货币、运费、推荐或支付端由标准接口确定。FL04 作为已知对照，按题号去重分开报新题，不比较作者强弱。
+- 二审后固定只识别原文出现的英文方法名，大小写不敏感，不能从页面名或症状补出方法。对照为发起方别名与方法名在同句内同现。两遍独立 Sol high 看相同匿名稿，不给源码，各选作者明确采信的直接关系及逐字原句，可跨相邻句。引用、待核假设、否定、只说经过均不算。引文原文匹配且含方法，双方同意同一关系才算主要检出。单方和规则提示的条件冲突逐一复看，另按种子 2026122997 抽查至多三份三路均无检出的稿。没有检出不能当成通过。
+- 报候选、可判报告和题号覆盖、与参考版冲突的关系和对行动的影响。最多 88 次，两个并发，单次 300 秒，128 MiB 内，乱序独立运行，技术失败不补。若有两道新题明确冲突，或一题明确把下一步派给错误发起方，才继续做跨题调用方干预。否则停止扩展这条规则。
