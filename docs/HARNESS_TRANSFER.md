@@ -2419,3 +2419,11 @@ FL10-r2 按争议处理。FL09-r3 的排因取解释抖动为何不成立的句�
 - lab2 上前端、结账和货币三个普通容器的两页预检均能按实例取差，等待 25.078 秒。新建[四个双容器 Pod](../experiments/business/cfs_probe_pod.py)，两次采集间等待 30.063 秒。四行与同批分容器增量相加的结果一致，对调容器所占计数不会改变比例。没有一行具备完全相同的两个时间端点。空闲侧四个成员也都未达到 50 周期。不能把窗口长度视作采集等待时间。
 - [进程读取](../experiments/business/cfs_local_worker.py)确认各自 cgroup 为私有根且配额为 5000/100000 微秒。1,062 个进程观测点中，8 个容器各有三次相邻时间戳倒退，最大倒退 2,200 ms，计数没有下降。保留[读出顺序与相对毫秒](CFS_LIVE.json)。[双端校验](../scripts/cfs_crossread.py)拒绝倒退序列，[离线核验](../scripts/cfs_live.py)用 `python -B -m scripts.cfs_live`。此次只读了系统时间，不能确定调整来源或推算以往业务日志受影响的次数。先验证时钟对事件排序的影响。
 - 临时命名空间已回收，原业务 15 个 Pod 全部就绪。未改告警工具或评测环境。相关测试 387 项通过。
+
+## 第九十九轮提案 v1　同一笔请求的日志能否按时间还原顺序
+
+**可执行时序核验。** 上轮缺单调时钟、容器日志前缀和因果标识，不能评估排序影响。[Linux](https://man7.org/linux/man-pages/man2/clock_gettime.2.html)说明系统时间允许跳动，[Python](https://docs.python.org/3/library/time.html#time.monotonic_ns)提供单调钟。[Jaeger](https://www.jaegertracing.io/docs/1.76/deployment/#clock-skew-adjustment)利用调用先后关系识别偏差。先检查按时间排序是否真的影响同一笔调用，不修正主机时钟。
+
+- 一审后改成已知先后关系的四个事件。本地 lab2 自建一个受限双容器 Pod，用上轮缓存镜像和安全配置，仅回环。串行 300 笔，每笔服务端按单调时长等待至少 200 ms。按编号记录发出前、收到后、回复前、收到回复后，每次立刻单行写出。收齐两个容器带时间戳的完整日志再判，核验 UID、镜像和零重启。分开报应用时间与日志前缀对 1,199 个相邻因果关系的反转及相等次数、受影响请求。前缀还受采集时机影响，不能用前缀逆序证明主机调钟。
+- 二审后增核每个进程相邻事件的系统时间增量与单调增量，报差值绝对值至少 50 ms 的次数、方向和极值。分别计算服务端等待和客户端往返中的负耗时与偏差。不跨进程相减单调值。用第 100 笔发出前的原始日志前缀分别向两容器执行 [kubectl logs](https://v1-36.docs.kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/) 的 since-time 选项。若前缀首次反转，另取反转前一行的前缀作诊断性边界。实际返回与因果顺序从边界起、原始前缀不早于边界、按请求参数过滤的三组逐一比较。核实[客户端格式化](https://github.com/kubernetes/apimachinery/blob/v0.36.1/pkg/apis/meta/v1/time.go#L189-L196)和[服务端过滤](https://github.com/kubernetes/cri-client/blob/v0.36.4/pkg/logs/logs.go#L219)的精度，保留参数值，不存完整调试日志。
+- 单批观察，CPU 总上限 0.2 核，Pod 最多 180 秒。仅采集代码故障可补一批，合计 15 分钟、32 MiB 内，不调用模型。缺事件不填补，不为捕获倒退重跑。无反转只报本轮未复现。两次拉取都只读自己的日志，结束回收自建资源。
