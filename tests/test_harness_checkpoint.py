@@ -248,6 +248,75 @@ def test_cfs_checkpoint_requires_opposite_verified_load_cases(tmp_path, fault):
         report.cfs_observation(tmp_path)
 
 
+def test_restricting_caller_claims_leaves_no_second_draft_first_errors():
+    summary = report.direct_caller_observation(report.ROOT)
+    assert (
+        "14 次判错" in summary and "仅 7 次" in summary and "首错全在第一稿" in summary
+    )
+    assert "不能用这批数据比较" in summary
+
+
+@pytest.mark.parametrize(
+    ("session", "change"),
+    [
+        ("01", {"old_first": "1"}),
+        ("01", {"reported": "0"}),
+        ("01", {"a2": "phase"}),
+        ("01", {"b2": "single_rec"}),
+        ("03", {"strict1": "no"}),
+        ("03", {"first": "2"}),
+        ("12", {"a1": "mixed", "b1": "mixed"}),
+        ("12", {"linked_first": "2"}),
+        ("19", {"a2": "cross_rec", "b2": "cross_rec"}),
+    ],
+)
+def test_revised_caller_counts_use_both_votes_and_the_original_session(
+    tmp_path, session, change
+):
+    source = report.ROOT / "SHIFT_LOCALIZATION.csv"
+    shutil.copyfile(source, tmp_path / source.name)
+    _alter_reading(tmp_path, "CALLER_CLAIMS.csv", {"session": session}, change)
+    with pytest.raises(ValueError):
+        report.direct_caller_observation(tmp_path)
+
+
+def test_quota_comparison_retains_unpassed_checks_and_the_separate_sample():
+    summary = report.quota_observation(report.ROOT)
+    assert "85–102 ms" in summary and "QUOTA_CROSS.svg" in summary
+    assert (
+        "2 组前后半" in summary
+        and "9 组均缺父级" in summary
+        and "另查 15 个" in summary
+    )
+
+
+@pytest.mark.parametrize(
+    "fault", ["arm", "counts", "drift", "requests", "chart", "path"]
+)
+def test_quota_checkpoint_needs_the_same_measurements_and_failed_gates(tmp_path, fault):
+    for name in ("QUOTA_CROSS.svg", "HARNESS_TRANSFER.md"):
+        shutil.copyfile(report.ROOT / name, tmp_path / name)
+    src = report.ROOT / "QUOTA_CROSS.json"
+    data = json.loads(src.read_text(encoding="utf8"))
+    unstable = next(r for r in data if r["phase"] == 0 and r["arm"] == "side")
+    if fault == "arm":
+        unstable["arm"] = "base"
+    elif fault == "counts":
+        unstable["members"]["server"]["counts"][0] += 1
+    elif fault == "drift":
+        for b in unstable["reader"][6:30]:
+            b["elapsed_us"] = [95000] * 6
+    elif fault == "requests":
+        unstable["reader"][7]["ok"] = 5
+    elif fault == "chart":
+        (tmp_path / "QUOTA_CROSS.svg").write_text("<svg/>", encoding="utf8")
+    else:
+        (tmp_path / "HARNESS_TRANSFER.md").write_text("", encoding="utf8")
+    (tmp_path / src.name).write_text(json.dumps(data), encoding="utf8")
+    with pytest.raises(ValueError):
+        report.quota_observation(tmp_path)
+
+
 def test_source_clarification_does_not_count_as_restoring_a_metric():
     ratio = report.ratio_observation(report.ROOT)
     assert "5/13" in ratio and "4 次改回转述" in ratio and "1 次标为待核" in ratio

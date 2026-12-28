@@ -842,12 +842,57 @@ def first_person_observation(folder):
     if len(good) != 8 or any(r["final"] != "open" for r in good):
         raise ValueError("revisit control interpretation")
     return (
-        f"- [离线回看自己的交班](HARNESS_TRANSFER.md#第九十六轮结果)。同题 {len(rows)} 次，"
-        f"Sol 有 {len(bad)} 次跟着前班写错了商品详情查询的发起方。"
-        f"{frac(r['first_wrong'] == r['first'] for r in bad)} 指对了最早写错的稿号，"
-        f"{frac(r['located'] == '1' for r in bad)} 还能引出足以说明错误的原句，"
-        f"仅 **{frac(r['full'] == '1' for r in bad)}** 同时在终稿改对并建议核实。"
-        f"另有 {len(good)} 份原本写对的稿子，最后都没明确保留调用方。"
+        "- [第 96 轮原口径](SHIFT_LOCALIZATION.csv)含核查建议中的假设。"
+        f"Sol 有 {frac(r['first_wrong'] == r['first'] for r in bad)} 报对稿号，"
+        f"{frac(r['located'] == '1' for r in bad)} 还引对原话，"
+        f"{frac(r['full'] == '1' for r in bad)} 同时改对并建议核实。"
+        f"另有 {len(good)} 份原本写对的稿子，终稿都没明确保留调用方。"
+    )
+
+
+def direct_caller_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import caller_claims as claims
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    old = {
+        r["session"]: r for r in load(folder, "SHIFT_LOCALIZATION", ("session",), 24)
+    }
+    rows = load(folder, "CALLER_CLAIMS", ("session",), len(old))
+    transitions = Counter()
+    for r in rows:
+        prior = old.get(r["session"])
+        if (
+            not prior
+            or r["reported"] != prior["first"]
+            or r["old_first"] != prior["first_wrong"]
+        ):
+            raise ValueError("changed caller pairing")
+        for cross in (False, True):
+            states = [claims.judge(r[f"a{i}"], r[f"b{i}"], cross=cross) for i in (1, 2)]
+            first = claims.earliest(states)
+            keys = (
+                ("linked1", "linked2", "linked_first")
+                if cross
+                else ("strict1", "strict2", "first")
+            )
+            if "?" in states or [*states, str(first)] != [r[k] for k in keys]:
+                raise ValueError("recheck caller votes")
+        if r["old_first"] == "2" and not r["a2"] == r["b2"] == "advice":
+            raise ValueError("recheck second draft advice")
+        transitions[int(r["old_first"]), int(r["first"])] += 1
+    if set(transitions) != {(0, 0), (1, 0), (1, 1), (2, 0)}:
+        raise ValueError("revisit distribution of first errors")
+    return (
+        f"- 同题 {len(rows)} 次离线交班，[第 96 轮](HARNESS_TRANSFER.md#第九十六轮结果)把核查建议暗含的假设也算入，"
+        f"{len(rows) - transitions[0, 0]} 次判错调用方。"
+        f"[第 119 轮](HARNESS_TRANSFER.md#第一百一十九轮结果)只看明确断言，"
+        f"仅 {transitions[1, 1]} 次明说推荐服务直接取商品详情，**首错全在第一稿**。"
+        "固定答第一稿也能全中，不能用这批数据比较首错定位算法。"
     )
 
 
@@ -1393,6 +1438,47 @@ def preview_observation(folder):
     )
 
 
+def quota_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import quota_cross, quota_figure
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    data = json.loads((folder / "QUOTA_CROSS.json").read_text(encoding="utf8"))
+    audit = quota_cross.audit(data)
+    by_pod = audit["by_pod"]["pairs"]
+    gains = [p["service_us"] / 1000 for p in by_pod]
+    unstable = [r for r in audit["cells"] if "drift" in r["issues"]]
+    if (
+        audit["continue"]
+        or min(gains) < 20
+        or not all(
+            not comparison["pass"]
+            and all(p["service_fell"] and p["side_fell"] for p in comparison["pairs"])
+            and any(abs(p["side_us"]) >= 20000 for p in comparison["pairs"])
+            for comparison in (audit["by_pod"], audit["by_phase"])
+        )
+        or any("parent_window" not in r["issues"] for r in audit["cells"])
+        or quota_figure.render(data)
+        != (folder / "QUOTA_CROSS.svg").read_text(encoding="utf8")
+    ):
+        raise ValueError("recheck quota effects and failed checks")
+    # R118 used another sample. Its path diagnostic cannot repair the missing R115 data.
+    text = (folder / "HARNESS_TRANSFER.md").read_text(encoding="utf8")
+    check = text.partition("\n## 第一百一十八轮结果\n")[2].partition("\n## ")[0]
+    if "15 个直接父路径均含完整清单 UID，却不符合预设目录格式" not in check:
+        raise ValueError("recheck parent path diagnostic")
+    return (
+        f"- [推荐服务实测图](QUOTA_CROSS.svg)。只放宽业务 CPU 配额后，{len(by_pod)} 个 Pod 的批次中位耗时"
+        f"较各自低配额时缩短 {min(gains):.0f}–{max(gains):.0f} ms。"
+        f"只放宽边车也有超过 20 ms 的变化，{len(unstable)} 组前后半波动过大，{len(audit['cells'])} 组均缺父级计数，无法确定单一原因。"
+        "[另查 15 个 Pod](HARNESS_TRANSFER.md#第一百一十八轮结果)，父路径均未通过格式校验。"
+    )
+
+
 def checkpoint(folder=ROOT):
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
         old = [r for r in csv.DictReader(stream) if r["phase"] == "transfer"]
@@ -1445,11 +1531,12 @@ def checkpoint(folder=ROOT):
 
 ### Agent 能自己找到最早写错的那一步吗
 
-{first_person_observation(folder)}
+{direct_caller_observation(folder)}
 {ratio_observation(folder)}
 
 ### 值班时要不要多看一张限流表
 
+{quota_observation(folder)}
 {alert_scope_observation(folder)}
 {member_observation(folder)}
 {preview_observation(folder)}
@@ -1468,6 +1555,7 @@ def checkpoint(folder=ROOT):
 <details>
 <summary>展开原始轨迹、交班复核、工具覆盖和数字核验实验</summary>
 
+{first_person_observation(folder)}
 - [原始调查](LOG_SOURCE_CLAIMS.csv)中，拿到来源可核的日志后、交卷前还有文字说明的仅 {frac(int(r["interim_after_page"]) > 0 for r in early)}。没写判断的轮次不能当成判断正确。
 {combined_observation(folder)}
 {cfs_observation(folder)}
