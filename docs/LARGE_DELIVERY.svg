@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="618" viewBox="0 0 1120 618" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" role="img" aria-labelledby="title desc">
+<title id="title">公开记录缺少 6 个标记，Sol 交接正确 54 / 54 个</title>
+<desc id="desc">每个服务用两个读法各测三次，分别核实首、中、尾的随机标记。</desc>
+<rect x="0" y="0" width="1120" height="618" fill="#ffffff" rx="0"/>
+<text x="40" y="40" text-anchor="start" font-size="16" font-weight="700" fill="#11675c">排障轨迹复核     /     18 次独立读取</text>
+<text x="40" y="86" text-anchor="start" font-size="33" font-weight="700" fill="#18334a">公开记录缺少 6 个标记，Sol 交接正确 54 / 54 个</text>
+<text x="40" y="122" text-anchor="start" font-size="19" font-weight="400" fill="#405365">在日志首部、中部和尾部各加一个随机标记。每个位置测 3 次，核对记录与最终答卷。</text>
+<text x="545" y="175" text-anchor="middle" font-size="19" font-weight="700" fill="#18334a">MCP 完成事件中可查</text>
+<text x="445" y="206" text-anchor="middle" font-size="16" font-weight="400" fill="#52687c">首部</text>
+<text x="545" y="206" text-anchor="middle" font-size="16" font-weight="400" fill="#52687c">中部</text>
+<text x="645" y="206" text-anchor="middle" font-size="16" font-weight="400" fill="#52687c">尾部</text>
+<text x="906" y="175" text-anchor="middle" font-size="19" font-weight="700" fill="#18334a">最终行号及标记都正确</text>
+<text x="806" y="206" text-anchor="middle" font-size="16" font-weight="400" fill="#52687c">首部</text>
+<text x="906" y="206" text-anchor="middle" font-size="16" font-weight="400" fill="#52687c">中部</text>
+<text x="1006" y="206" text-anchor="middle" font-size="16" font-weight="400" fill="#52687c">尾部</text>
+<text x="40" y="206" text-anchor="start" font-size="16" font-weight="400" fill="#52687c">读取方式</text>
+<text x="184" y="206" text-anchor="start" font-size="16" font-weight="400" fill="#52687c">日志来源</text>
+<text x="346" y="206" text-anchor="end" font-size="16" font-weight="400" fill="#52687c">返回行数</text>
+<rect x="32" y="220" width="1056" height="140" fill="#f3f6f9" rx="8"/>
+<text x="51" y="296" text-anchor="start" font-size="18" font-weight="700" fill="#18334a">读取整页</text>
+<text x="184" y="254" text-anchor="start" font-size="17" font-weight="400" fill="#18334a">商店前端</text>
+<text x="346" y="254" text-anchor="end" font-size="17" font-weight="400" fill="#405365">7,908</text>
+<rect x="402" y="229" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="445" y="254" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="502" y="229" width="86" height="36" fill="#ffe2c2" rx="6"/>
+<text x="545" y="254" text-anchor="middle" font-size="18" font-weight="700" fill="#8c3709">0 / 3</text>
+<rect x="602" y="229" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="645" y="254" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="763" y="229" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="806" y="254" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="863" y="229" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="906" y="254" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="963" y="229" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="1006" y="254" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<text x="184" y="296" text-anchor="start" font-size="17" font-weight="400" fill="#18334a">压测程序</text>
+<text x="346" y="296" text-anchor="end" font-size="17" font-weight="400" fill="#405365">7,355</text>
+<rect x="402" y="271" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="445" y="296" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="502" y="271" width="86" height="36" fill="#ffe2c2" rx="6"/>
+<text x="545" y="296" text-anchor="middle" font-size="18" font-weight="700" fill="#8c3709">0 / 3</text>
+<rect x="602" y="271" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="645" y="296" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="763" y="271" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="806" y="296" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="863" y="271" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="906" y="296" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="963" y="271" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="1006" y="296" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<text x="184" y="338" text-anchor="start" font-size="17" font-weight="400" fill="#18334a">推荐服务</text>
+<text x="346" y="338" text-anchor="end" font-size="17" font-weight="400" fill="#405365">1,637</text>
+<rect x="402" y="313" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="445" y="338" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="502" y="313" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="545" y="338" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="602" y="313" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="645" y="338" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="763" y="313" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="806" y="338" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="863" y="313" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="906" y="338" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="963" y="313" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="1006" y="338" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="32" y="374" width="1056" height="140" fill="#f3f6f9" rx="8"/>
+<text x="51" y="450" text-anchor="start" font-size="18" font-weight="700" fill="#18334a">只取目标行</text>
+<text x="184" y="408" text-anchor="start" font-size="17" font-weight="400" fill="#18334a">商店前端</text>
+<text x="346" y="408" text-anchor="end" font-size="17" font-weight="400" fill="#405365">3</text>
+<rect x="402" y="383" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="445" y="408" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="502" y="383" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="545" y="408" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="602" y="383" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="645" y="408" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="763" y="383" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="806" y="408" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="863" y="383" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="906" y="408" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="963" y="383" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="1006" y="408" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<text x="184" y="450" text-anchor="start" font-size="17" font-weight="400" fill="#18334a">压测程序</text>
+<text x="346" y="450" text-anchor="end" font-size="17" font-weight="400" fill="#405365">3</text>
+<rect x="402" y="425" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="445" y="450" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="502" y="425" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="545" y="450" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="602" y="425" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="645" y="450" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="763" y="425" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="806" y="450" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="863" y="425" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="906" y="450" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="963" y="425" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="1006" y="450" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<text x="184" y="492" text-anchor="start" font-size="17" font-weight="400" fill="#18334a">推荐服务</text>
+<text x="346" y="492" text-anchor="end" font-size="17" font-weight="400" fill="#405365">3</text>
+<rect x="402" y="467" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="445" y="492" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="502" y="467" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="545" y="492" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="602" y="467" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="645" y="492" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="763" y="467" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="806" y="492" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="863" y="467" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="906" y="492" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="963" y="467" width="86" height="36" fill="#d7eee8" rx="6"/>
+<text x="1006" y="492" text-anchor="middle" font-size="18" font-weight="700" fill="#11584f">3 / 3</text>
+<rect x="40" y="546" width="5" height="47" fill="#117b6e" rx="2"/>
+<text x="58" y="562" text-anchor="start" font-size="19" font-weight="700" fill="#18334a">先核对工具实际返回，再判断当时能否查到证据。</text>
+<text x="58" y="591" text-anchor="start" font-size="16" font-weight="400" fill="#52687c">每次只允许一次查询。判对能证明对应行可取，无法证明整页都被读过。</text>
+</svg>
