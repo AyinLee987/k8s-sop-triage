@@ -1668,3 +1668,12 @@ FL08 两份现场报告都提到推荐服务有 5 次就绪检查超时，Astra 
 ```sh
 kubectl get pods -n "$NAMESPACE" -o 'custom-columns=NAME:.metadata.name,DECLARED:.spec.containers[*].name,STATUS:.status.containerStatuses[*].name,RESTARTS:.status.containerStatuses[*].restartCount'
 ```
+
+## 第六十八轮提案 v1　业务恢复后，上一次退出日志还能到达排障者吗
+
+第 67 轮的失败批次曾同时显示零重启和创建或退避错误，当时没有采集前一次退出的日志，不能作归因。按 [v1.36.4 kubelet](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/kubelet_pods.go#L1433-L1461)，等待状态和最近一次退出标识同时存在时，默认和 previous 可能读同一实例。重启以后默认读新实例。另一容器没有历史时，[全容器读取可能失败](https://github.com/kubernetes/kubernetes/issues/97530)。[固定 Holmes 工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L221-L249)遇非零退出舍弃整路。[旧实验](LOG_HANDOFF.md#重启时两次读到同一个容器)只复现选择逻辑，1,036 张历史页不能确认哪张发生过这种重复。
+
+- **一审改动。** 先只做一个双容器 Pod，server 在前、log-shipper 持续运行。业务进程前两次打印不同退出标记并退出 17，第三次打印运行标记后保持。关注第二次退出。若恢复时单独指定 server 的 previous 仍有这条日志、Holmes 输出却没有，才加单容器和辅助在前对照。若没有反例停止，不扩大样本。若只有单路，无权推断是工具导致丢失。
+- **二审改动。** 区分 Waiting 和 Terminated。核第二次退出后等待重启与恢复后稳定两个时点，错过窗口保留缺测。同窗两侧 JSON 的 UID 和资源版本不变，跨窗核最近退出标识、退出码、业务标志和日志时间戳。显式指定 server 对照，另查辅助历史。按固定命令带前缀、时间戳和全容器，当前与上次并行，合流按原版，退出状态与失败时已收到的行单列。另用分流调用核实 stderr，不能假定两次遍历顺序一致。
+- **判据。** 原始 kubectl 进程、经核验的固定版 Python 解析及合并、最终工具显示分开。先数一条退出标志在各层的次数，分日志缺失、整路失败、非零后舍弃、裁剪与重复。显示上限 20，覆盖整个实验时段，不叠加筛选。请求和时间窗固定。当前与旧日志同文不能据此去重。现场只向本机 API 读取，Python 离线消费进程记录。成功标准为指定容器取回而全容器漏给，且能定位差异在哪一层。未测 Agent 是否误诊。
+- **可执行。** 沿用临时受限 Pod、缓存镜像和单容器独占内存标记。限三个独立命名空间，各 180 秒，30 分钟、15 MB，无模型。采集或程序技术错误可修复后完整复验，不因没有观察到异常而重抽。仅回收自己的资源。另在第 66 轮修复后的提交 `9f1ec87e` 全量通过 45,946 项，耗时 496.56 秒。第 46 轮和 66 轮分别保存 [旧表](CART_HANDOFF.csv)与[新表](CART_TRACE_HANDOFF.csv)。
