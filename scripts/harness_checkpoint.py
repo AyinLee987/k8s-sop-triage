@@ -1,0 +1,113 @@
+"""Render the core Harness transfer decisions from checked-in outcomes, without model calls."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import sys
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1] / "docs"
+
+
+def load(folder, name, unique, size):
+    with (folder / f"{name}.csv").open(encoding="utf8", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    if len(rows) != size or len({tuple(r[k] for k in unique) for r in rows}) != size:
+        raise ValueError(f"check row identity: {name}")
+    return rows
+
+
+def frac(flags):
+    hits = list(flags)
+    if not hits:
+        raise ValueError("empty comparison")
+    return f"{sum(hits)}/{len(hits)}"
+
+
+def checkpoint(folder=ROOT):
+    with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
+        old = [r for r in csv.DictReader(stream) if r["phase"] == "transfer"]
+    keys = {(r["report"], r["rep"], r["arm"]) for r in old}
+    if (
+        len(keys) != 12
+        or len(old) != 12
+        or {k[-1] for k in keys} != {"base", "candidate"}
+    ):
+        raise ValueError("missing transfer rows")
+    edits = load(folder, "HARNESS_ABLATION", ("case", "rep"), 6)
+    for row in edits:
+        if not all((row["case"], row["rep"], a) in keys for a in ("base", "candidate")):
+            raise ValueError("transfer cases unpaired")
+    steps = load(folder, "P0_STEPS", ("case", "arm"), 16)
+    by_case = {}
+    for r in steps:
+        by_case.setdefault(r["case"], {})[r["arm"]] = r
+    if len(by_case) != 4 or any(set(row) != set("ABCD") for row in by_case.values()):
+        raise ValueError("missing step comparison")
+    paired = [arms for arms in by_case.values() if arms["D"]["hint"]]
+    veto = load(folder, "FV_REMOVAL_VETO", ("case", "author", "slot"), 9)
+    seats = load(folder, "P0_QUERY_BUDGET", ("sample", "free", "first", "second"), 117)
+    judged = load(folder, "CATALOG_RECHECK", ("case", "arm", "pass"), 48)
+    early = load(folder, "LOG_SOURCE_CLAIMS", ("case",), 24)
+    retrieved = load(folder, "HANDOFF_EVIDENCE", ("case", "arm"), 32)
+
+    def matches(a):
+        return frac(r["exact"] == "1" for r in old if r["arm"] == a)
+
+    def experiment(a):
+        return frac(r[a] == r["expected"] for r in edits)
+
+    def exits(label):
+        return frac(
+            r[a] == "1" for r in veto if r["label"] == label for a in ("path1", "path2")
+        )
+
+    def recall(a):
+        return frac(r["both"] == "1" for r in retrieved if r["arm"] == a)
+
+    true_delete = Counter(
+        (r["case"], r["lib_split"]) for r in edits if r["lib_split"] != r["expected"]
+    )
+    if true_delete != Counter({("FL04-r2", "3"): 1}):
+        raise ValueError("recheck the true frontend deletion before rendering")
+    return f"""# 排障 Agent 自纠进度
+
+**目前保留原 SOP。** 自动改写仍可能删掉一个真实故障。下表复算本项目对 [Harness²](https://github.com/google-research/harness2) 工作流的适配，原论文任务和模型训练不在范围内。
+
+| 试过的做法 | 观察到的结果 | 决定 |
+|---|---|---|
+| 对照轨迹，提示重看某一步 | [三份有配对的调查](P0_STEPS.csv)中，按提示首查 {frac(r["C"]["first"] == "1" for r in paired)}，四组最终动作相同 {frac(len({r[a]["move"] for a in "ABCD"}) == 1 for r in paired)} | 查证顺序改变不能算改对 |
+| 通用编辑与专项编辑合稿 | [换到其他稿](HARNESS_DECISIONS.csv)后，普通复核动作正确 {matches("base")}，候选流程 {matches("candidate")} | 这版不采用 |
+| 存反思，允许下次按需查阅 | [分工加经验库](HARNESS_ABLATION.csv)动作正确 {experiment("lib_split")}，普通 {experiment("base")}。仍有一次移走真实前端限流 | 保留候选，不发布 |
+| 用旧案检查回退 | [核对独立异常源](FV_REMOVAL_VETO.csv)移走多报 {exits("extra")}，误移真因 {exits("cause")}，也移走了 {exits("unknown")} 个归属未定的条目 | 待查线索必须另存 |
+
+### 能找到哪一步出问题吗
+
+- [受控两次取证](P0_QUERY_BUDGET.md)里，自主选择时 {frac(r["actual"] == "none" for r in seats if r["free"] == "1")} 没有出现可定位的失败。指定首查后有 {sum(r["actual"] == "submit" for r in seats)} 次错误能定位到交卷，一次重新引入已排除的解释，一次没用上新反证。只能据此区分错误类型。
+- [原始调查](LOG_SOURCE_CLAIMS.csv)中，拿到来源可核的日志后、交卷前还有文字说明的仅 {frac(int(r["interim_after_page"]) > 0 for r in early)}。没写判断的轮次不能当成判断正确。
+- [重新交班](CATALOG_RECHECK.csv)只给两页日志时，{frac(r["valid"] == "1" and r["confirmed"] == "-" for r in judged)} 次没有确认任何根因。[两页检索](HANDOFF_EVIDENCE.md)改用原稿关键词加来源区分，能找到配置和运行表现的稿子从 {recall("B")} 变成 {recall("D")}，仍缺少将两页可靠关联的依据。
+
+各行分母包括同题重复。动作、证据覆盖和整题得分不能相加。上表是公开账表复算，不能代替核对私有证据。[分轮方法和限制](HARNESS_TRANSFER.md)保留了样本选择及未达标结果。
+
+在仓库根目录运行 `python -B -I -S scripts/harness_checkpoint.py --check` 即可离线核对本页，不需要集群、模型或原始日志。
+"""
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--check", action="store_true")
+    args = cli.parse_args()
+    text = checkpoint()
+    if args.check:
+        if text != (ROOT / "HARNESS_CHECKPOINT.md").read_text(encoding="utf8"):
+            cli.error("stale checkpoint")
+        print("OK")
+    else:
+        sys.stdout.reconfigure(encoding="utf8")
+        print(text, end="")
+
+
+if __name__ == "__main__":
+    main()

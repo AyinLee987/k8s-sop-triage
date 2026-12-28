@@ -2,6 +2,8 @@
 
 ## 当前开发方向 · 排障轨迹自动纠错
 
+[四个方向的结果与取舍](docs/HARNESS_CHECKPOINT.md)可在本地用 `python -B -I -S scripts/harness_checkpoint.py --check` 复算，不需要集群或模型。
+
 [从失败轨迹学习一次修改](docs/HARNESS_TRANSFER.md#一分钟看完)记录了 Harness² 四种做法在本项目上的实验。现有方法仍会删掉真实次因，保留原 SOP。[交叉调用实测](docs/HARNESS_TRANSFER.md#第二十六轮结果)显示，能定位慢边也可能分不清网络与进程内等待。运行 `python -m scripts.cross_probe_eval` 可用公开数据核对 [Sol 的 27 个决策](docs/HARNESS_TRANSFER.md#第二十七轮结果)，无需模型和集群。
 
 [先看一页结论](docs/DRIFT_FINDINGS.md)。24 份学习记录中，18 份能定位到最早有证据的问题。其中 16 份在草稿中就能定位，2 份需要等待回包。全程核实 41 个动作，含 40 次工具请求和 1 个终稿判断。[按调查和动作分别复算](docs/DECISION_DRIFT.md#第-879-阶段--最早一步与全程统计如何复算)。这些局部问题是否导致最终误诊，仍需单独验证。
