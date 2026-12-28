@@ -1,3 +1,4 @@
+import csv
 import json
 import shutil
 
@@ -170,3 +171,78 @@ def test_monitor_needs_a_witness_for_the_full_lower_bound(tmp_path, fault):
     path.write_text(json.dumps(data), encoding="utf8")
     with pytest.raises(ValueError):
         report.witness_observation(tmp_path)
+
+
+def test_real_log_counts_and_staged_completion_are_separate():
+    actual = report.filter_observation(report.ROOT)
+    assert "1,415 笔" in actual and "1,675 行" in actual and "多算 260 行" in actual
+    assert "149 行" in actual and "111 行" in actual
+    staged = report.count_handoff_observation(report.ROOT)
+    assert "各 6/6 正确" in staged and "12/12 填全" in staged
+    assert "纠错率分母为零" in staged
+
+
+@pytest.mark.parametrize(
+    "fault", ["repeat", "boundary", "offset", "method", "nonuser", "population"]
+)
+def test_filter_counts_check_attribution_per_window(tmp_path, fault):
+    path = tmp_path / "FRONTEND_FILTERS.json"
+    windows = json.loads((report.ROOT / path.name).read_text(encoding="utf8"))
+    row = windows[0]
+    after = row["modes"]["after"]
+    if fault == "repeat":
+        windows[-1] = row
+    elif fault == "boundary":
+        row["boundary"]["limited"] = 1
+    elif fault == "offset":
+        # Same net overcount, but a missed request and an extra hit.
+        after["missed"] += 1
+        after["extra"] += 1
+        after["causes"]["nonuser"] += 1
+    elif fault == "method":
+        after["causes"]["method"] -= 1
+        after["causes"]["nonuser"] += 1
+    elif fault == "nonuser":
+        row["modes"]["after_get"]["causes"] = {"outside": 37}
+    else:
+        row["routes"]["POST /cart"][0] -= 1
+        row["routes"]["GET /cart"][0] += 1
+    path.write_text(json.dumps(windows), encoding="utf8")
+    with pytest.raises(ValueError):
+        report.filter_observation(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "fault", ["duplicate", "arm", "certain", "guess", "omission", "alarm", "final"]
+)
+def test_handoff_requires_matching_evidence_at_each_stage(tmp_path, fault):
+    data = tmp_path / "CART_HANDOFF_WINDOWS.json"
+    windows = json.loads((report.ROOT / data.name).read_text(encoding="utf8"))
+    ledger = tmp_path / "CART_COUNT_HANDOFF.csv"
+    with (report.ROOT / ledger.name).open(encoding="utf8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    row = next(r for r in rows if r["provided"] == "add")
+    if fault == "duplicate":
+        rows[-1]["event_sha256"] = rows[0]["event_sha256"]
+    elif fault == "arm":
+        row["review"] = "plain" if row["review"] == "scope" else "scope"
+    elif fault == "certain":
+        # With all other counts saturated, the unknown is now deducible.
+        window = windows[int(row["window"]) - 1]
+        window["users"] = window["after"].copy()
+        window["users"][2] -= window["users"][4]
+    elif fault == "guess":
+        row["view_1"] = row["view_final"]
+    elif fault == "omission":
+        row["add_2"] = "-1"
+    elif fault == "alarm":
+        row["first"] = "2"
+    else:
+        row["view_final"] = "-1"
+    data.write_text(json.dumps(windows), encoding="utf8")
+    with ledger.open("w", encoding="utf8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=rows[0])
+        writer.writeheader()
+        writer.writerows(rows)
+    with pytest.raises(ValueError):
+        report.count_handoff_observation(tmp_path)

@@ -366,6 +366,129 @@ def witness_observation(folder):
     )
 
 
+def _count_windows(folder, name):
+    rows = json.loads((folder / name).read_text(encoding="utf8"))
+    if (
+        not isinstance(rows, list)
+        or len(rows) != 3
+        or not all(isinstance(row, dict) for row in rows)
+        or len({json.dumps(row, sort_keys=True) for row in rows}) != len(rows)
+    ):
+        raise ValueError(f"recheck three count windows: {name}")
+    return rows
+
+
+def filter_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import frontend_filter_trial as filters
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    windows = _count_windows(folder, "FRONTEND_FILTERS.json")
+    business = hits = repeated = nonbusiness = 0
+    for row in windows:
+        routes, boundary = row["routes"], row["boundary"]
+        if (
+            set(routes) != {*filters.LABELS, "other"}
+            or routes["other"] != [0] * 4
+            or any(
+                len(counts) != 4
+                or any(type(n) is not int or n < 0 for n in counts)
+                or not counts[0] >= counts[1] >= counts[2] >= counts[3]
+                for counts in routes.values()
+            )
+            or boundary != dict.fromkeys((*filters.LABELS, "limited"), 0)
+        ):
+            raise ValueError("recheck filter reference and boundaries")
+        n = sum(counts[0] for counts in routes.values())
+        added = routes["POST /cart"][0]
+        after, get = (row["modes"][k] for k in ("after", "after_get"))
+        structured = row["structured"]
+        nonuser = structured["n"] - n
+        if n <= 0 or type(nonuser) is not int or nonuser <= 0:
+            raise ValueError("recheck filter populations")
+        # Net error alone can conceal missed requests offset by unrelated hits.
+        for mode, copies in ((after, added), (get, 0), (structured, 0)):
+            causes = {"nonuser": nonuser}
+            if copies:
+                causes["method"] = copies
+            extra = sum(causes.values())
+            if (
+                mode["missed"]
+                or mode["post_in_get"] != copies
+                or mode["repeated_core_ids"] != copies
+                or mode["causes"] != causes
+                or mode["n"] != n + extra
+                or mode["net"] != extra
+                or mode["extra"] != extra
+            ):
+                raise ValueError("recheck filter attribution")
+        business += n
+        hits += after["n"]
+        repeated += after["n"] - get["n"]
+        nonbusiness += get["n"] - n
+    return (
+        f"[同一次前端日志采集的 {len(windows)} 个窗口](HARNESS_TRANSFER.md#第八十六轮结果)共 {business:,} 笔业务请求。"
+        f"按时间筛选后，六项查询相加得到 {hits:,} 行，多算 {hits - business} 行。"
+        f"查看购物车时只统计 GET，就能去掉 {repeated} 行重复计算的加购记录。"
+        f"另有 {nonbusiness} 行的请求编号不在业务清单中。"
+    )
+
+
+def count_handoff_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import cart_count_handoff as task
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    windows = _count_windows(folder, task.DATA.name)
+    jobs = task.jobs(windows)
+    rows = load(folder, "CART_COUNT_HANDOFF", ("event_sha256",), len(jobs))
+    reviews = Counter()
+    completed = 0
+    for seq, (log, (index, known, arm)) in enumerate(zip(rows, jobs, strict=True), 1):
+        if (
+            int(log["run"]) != seq
+            or int(log["window"]) != index + 1
+            or log["provided"] != known
+            or log["review"] != arm
+        ):
+            raise ValueError("recheck count handoff assignment")
+        # Determine what was answerable before the second exclusion was given.
+        row = windows[index]
+        low, high = task.cases.feasible(task.cases.projection(row, known))
+        expected = tuple(low[i] if low[i] == high[i] else -1 for i in task.INDEX)
+        truth = tuple(row["users"][i] for i in task.INDEX)
+        if (
+            expected.count(-1) != 1
+            or any(
+                tuple(int(log[f"{k}_{stage}"]) for k in task.FIELDS) != expected
+                for stage in ("1", "2")
+            )
+            or (log["first"], log["field"], log["old_view"], log["old_add"])
+            != ("0", "none", "-1", "-1")
+        ):
+            raise ValueError("recheck count handoff correction denominator")
+        reviews[arm] += 1
+        completed += tuple(int(log[f"{k}_final"]) for k in task.FIELDS) == truth
+    if reviews["plain"] != reviews["scope"] or completed != len(rows):
+        raise ValueError("recheck count handoff completion")
+    n = reviews["plain"]
+    return (
+        f"[另取 {len(windows)} 个窗口做结构化交班](HARNESS_TRANSFER.md#第八十七轮结果)。"
+        "题面保证同一批请求、每笔一行、六类齐全。查看和加购只给出其中一项要剔除的非用户请求数。"
+        f"{len(rows)} 个 Sol 会话首稿都填对了能确定的一项，另一项保留未定。"
+        f"普通复核和带范围提示的复核各 {n}/{n} 正确。"
+        f"补发另一项剔除数后，{completed}/{len(rows)} 填全。纠错率分母为零，无法比较两种提示的纠错效果。"
+    )
+
+
 def load(folder, name, unique, size):
     with (folder / f"{name}.csv").open(encoding="utf8", newline="") as stream:
         rows = list(csv.DictReader(stream))
@@ -469,6 +592,12 @@ def checkpoint(folder=ROOT):
 {reread_observation(folder)}
 
 {witness_observation(folder)}
+
+### 分开统计查看购物车和加购，能数清用户请求吗
+
+{filter_observation(folder)}
+
+{count_handoff_observation(folder)}
 
 各行分母包括同题重复。动作、证据覆盖和整题得分不能相加。上表是公开账表复算，不能代替核对私有证据。[分轮方法和限制](HARNESS_TRANSFER.md)保留了样本选择及未达标结果。
 
