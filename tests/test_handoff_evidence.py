@@ -95,3 +95,25 @@ def test_visibility_dedupes_after_clipping_and_checks_receipt():
     archive[2]["result"]["data"] = "disagrees"
     pages, missing = ev.extract(history, archive)
     assert len(pages) == missing == 1
+
+
+def test_public_outcomes_are_recoverable_from_fixed_pairs():
+    import csv
+
+    from scripts import handoff_evidence_eval as review
+
+    with review.DOC.open(encoding="utf8", newline="") as stream:
+        data = list(csv.DictReader(stream))
+    totals = review.aggregate(data)
+    assert [s["both"] for s in totals.values()] == [0, 2, 4, 6]
+    assert [s["named"] for s in totals.values()] == [0, 0, 0, 1]
+    assert all(s["strict"] == 0 and s["ceiling"] == 8 for s in totals.values())
+    assert review.score("FL09-r2", (47, 84)) == (1, 1, 1, 1, 0)
+    assert review.score("FL06-r2", (16, 135)) == (1, 1, 1, 0, 0)
+    with pytest.raises(ValueError):
+        review.score("FL05-r2", (3, 3))
+    with pytest.raises(ValueError):
+        review.aggregate(data[:-1])
+    data[0]["both"] = "1"
+    with pytest.raises(ValueError):
+        review.aggregate(data)
