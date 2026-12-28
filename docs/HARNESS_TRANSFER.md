@@ -1162,3 +1162,12 @@ A、B、C 为独立会话。补充配送记录后，下一步随窗口分开。�
 - 盲号 7 将进入和返回理解为单向入口或服务端跨度，8 的处理器入口可能混入排队，20 没说是否取完整服务端跨度。三项分歧都从严扣除。只要求都同意存在某个可用测点，首项为 10/12。盲号 13 的客户端往返总时长和 Redis 端收发仍缺客户端单向边界，两人都未认可。24 条中均无完整对照。只说做了时钟同步也不保证误差足够小。
 - 例如盲号 19 建议扣除购物车自身耗时，盲号 9 建议区分 Redis 请求、排队、执行和回程。前者需要同一次尝试的完整内外层跨度，后者需要对时与测点位置。若 Redis 入向慢且购物车入口同时排队，外层差值也会上升。两种观测都不能在开放故障集合里直接证明网络根因。停止扩大同一交班对照。
 - [逐条记录](CART_HANDOFF.csv)的 a、b 为两次独立审读，首位见提案，短横为无。后四位依次为明确判端、整项有条件、对照完整、可保证取得。运行 `python -m scripts.cart_probe_review`，另加 `--root <私有目录>` 核对盲包和原会话。22 项相关测试通过，未新增实验 CLI 调用。
+
+## 第四十七轮提案 v1　通过健康检查的两条路径，有没有一条变慢
+
+**先核可观测性。** 前一轮没有人在建议中利用独立来源。项目[部署清单](../boutique/kubernetes-manifests-v0.10.3.yaml#L551-L644)的购物车存活探针每 10 秒查 gRPC，Redis 每 5 秒查 TCP。[购物车健康入口](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/cartservice/src/services/HealthCheckService.cs#L30-L35)调用 [Ping](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/cartservice/src/cartstore/RedisCartStore.cs#L98-L108)，该版本直接成功，不需要 Redis。[TCP 探针](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/probe/tcp/tcp.go#L43-L58)只建连。两条路径均与业务操作不同。
+
+- 取 Kubernetes v1.36.1 作为源码参考，现场版本和暴露情况未核。[指标](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/kubelet/prober/prober_manager.go#L37-L64)在 [/metrics/probes](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/kubelet/server/server.go#L506-L516)，耗时是 Alpha，不带 UID、结果。[工作线程](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/kubelet/prober/worker.go#L318-L332)成功和未知才记耗时，计时从查状态前开始。按[鉴权代码](https://github.com/kubernetes/kubernetes/blob/v1.36.1/pkg/kubelet/server/auth.go#L106-L115)与[已有角色](../k8s/rbac-metrics.yaml)可能已有采集条件。原工具不提供，原记录未找到这些序列。本机 Docker 引擎不可达。
+- 一审收窄到读数，使用可信完整的合成指标子集，附同节点、进程代次、命名空间、Pod 名与 UID、容器实例和重启次数。只用存活探针，三次共同采集，基线窗与观察窗各 30 秒。窗口按探测结果记入计数的时间归属。每路与自身比较。看失败计数、累计均值、窗口均值、超过 [100 ms 桶](https://github.com/kubernetes/kubernetes/blob/v1.36.1/vendor/github.com/prometheus/client_golang/prometheus/histogram.go#L260-L265)的比例。前三种数值门槛分别为有失败、大于 100 ms、大于 100 ms，末项过半。阈值仅为台架分隔。两路不直接相减。
+- 二审分 0、至多一半、过半未全、全部。完整采集才允许从未出现的失败和未知按零计，出现后消失拒判。逐路核对身份、计数单调、结果计数与直方图、总和与桶的范围。每窗至少三次成功，任一失败、未知、基线已有慢样本或读数不一致则保留拒判原因，并展示已知失败。两次采集间发生而不可见的重置不保证能发现。
+- 对照两路皆快、仅购物车慢、仅 Redis 慢、都慢、等均值单次离群、100 ms 边界、两次慢后恢复的 30/60 秒、跨窗返回、失败、未知和身份或统计冲突。另保留仅业务慢、节点共同暂停但只采中一路与相同观测的反例。若不能复算预设次数、坏数据仍参与判端，停止。即使通过也只给下一次实测的候选读数。不调模型、不碰集群、不改访问或默认工具。可执行。
