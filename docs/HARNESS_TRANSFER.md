@@ -1832,3 +1832,9 @@ kubectl get pods -n "$NAMESPACE" -o 'custom-columns=NAME:.metadata.name,DECLARED
 - 第二屏两份分桶答复的复核说明都能给出剩余时长的正确数量范围。查列表 6 至 12 笔，查详情 12 至 18 笔。两次登记和最终复核各有 12 项动作，均与当时证据相符。没有提前停查、仍需核实却确定转交、已可判却继续查、转错方向、误指或改坏。没有可用于估算首错定位或纠错率的错误。
 - 只测了两个已知集合。明确给出阈值、计时包含、覆盖条件和动作规则，补查页由程序指定。不能据此预测自由调查、采样缺失或 V4 整题成绩。没有理由增加复核提示。
 - [逐次结果](CATALOG_MAJORITY.json)首位服务端、次位剩余耗时，Y 转交、N 不转、? 续查。运行 `python -B -m scripts.catalog_majority`，持有回执可用 `python -B -m scripts.catalog_majority_trial <目录> --emit` 复查。6 个 Sol high 会话均有效，输入输出共 315,622 token，含缓存输入 237,443、输出 2,834。会话计时合计 129.094 秒。80 项相关测试通过。
+
+## 第七十五轮提案 v1　现有监控的总耗时能否缩小慢调用数量范围
+
+**可执行。** [现有只读查询](../triage/obi_rpc.py)用 ≤100、≤250 ms 两个有限桶给 ≥180 ms 的次数界。[OBI 1.0.0 的默认桶](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/blob/v1.0.0/pkg/export/bucket.go#L21)还包含 5、75 ms 等边界。[RPC 导出](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/blob/v1.0.0/pkg/export/prom/prom.go#L1240-L1307)按秒观察。[Prometheus 经典直方图](https://prometheus.io/docs/practices/histograms/)另有总时长，且[上界含等号](https://prometheus.io/docs/concepts/metric_types/#histogram)。每个标签组合多查询一条已有总和序列，与给共享时长配置新增一条桶的成本不同。
+- **首审改动。** 暂不增加配置。第 72 轮每个 Pod、每个业务方法、每个观测端各算六笔，合计 24 组。把实测时长投影成理想同窗计数。比较原查询、全部默认桶、分别补总时长和额外读一个已有 ≤5 ms 桶。另比假设已有 ≤180 ms 桶但不看总时长。每组核实真实计数入界、界宽、能否判有慢笔及慢笔是否严格过半。若只缩界未新增可判项，不推进。另对同一方法同一端拼六批，检查慢快混合是否削弱结果。
+- **二审改动。** 总时长先用整数纳秒，再对整个窗口的和分别放宽 ±1 ms、±10 ms。用每档可行最小、最大时长求界，覆盖正好阈值和上下各 1 ns。[实际客户端按浮点累加](https://github.com/prometheus/client_golang/blob/v1.24.1/prometheus/histogram.go#L594-L634)，敏感性不是误差上限证明。不用桶插值，不跨端配对。固定六笔不代表真实抓取窗口，实际监控可能混流、重置、漏点或采样边界不齐。这里没有读取 OBI 导出，先不接告警。离线 20 分钟、10 MB，无模型调用。
