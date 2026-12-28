@@ -220,7 +220,7 @@ class Pair(loop._Pair):
         return {**self.step, "clients": calls, "flows": flows}
 
 
-def run(source, target):
+def run(source, target, *, audit=None):
     import google.protobuf
     import grpc
 
@@ -284,9 +284,13 @@ def run(source, target):
         stack.callback(lambda: server.stop(0).wait(timeout=loop._TIMEOUT))
         n, f = Observer(), Observer()
         far = stack.enter_context(Relay(port, f))
-        middle = stack.enter_context(Relay(far.local))
+        middle = stack.enter_context(
+            Relay(far.local) if audit is None else audit.relay(far.local, "middle")
+        )
         near = stack.enter_context(Relay(middle.local, n))
-        local = stack.enter_context(Relay(near.local))
+        local = stack.enter_context(
+            Relay(near.local) if audit is None else audit.relay(near.local, "local")
+        )
         hops = (local, near, middle, far)
         channel = stack.enter_context(
             grpc.insecure_channel(f"{IP}:{local.local}", options=loop._OPTIONS)
@@ -308,8 +312,11 @@ def run(source, target):
         pool = stack.enter_context(ThreadPoolExecutor(max_workers=2))
         for pair in pairs:
             try:
-                local.delay = pair.local
-                middle.delay = pair.middle
+                if audit is None:
+                    local.delay = pair.local
+                    middle.delay = pair.middle
+                else:
+                    audit.begin(pair)
                 keys = list(pair.tickets)
                 jobs = [pool.submit(send, keys[j]) for j in pair.step["order"]]
                 for job in jobs:
@@ -324,6 +331,8 @@ def run(source, target):
                             for r in row["clients"]
                         )
                     )
+                if audit is not None:
+                    audit.finish(pair)
                 store(row)
             except Exception:
                 store({"failure": pair.step["id"]})
