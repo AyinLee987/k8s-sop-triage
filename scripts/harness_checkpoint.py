@@ -263,6 +263,109 @@ def catalog_observation(folder):
     )
 
 
+def reread_observation(folder):
+    windows = json.loads((folder / "FRONTEND_REREAD.json").read_text(encoding="utf8"))
+    if not isinstance(windows, list) or len(windows) != 3:
+        raise ValueError("expected three reread windows")
+    sizes, retained = [], []
+    categories = ("all", "slow_not_5xx", "errors", "slow_errors")
+    for row in windows:
+        n, slow, errors, both = row["reference"]
+        if (
+            any(type(x) is not int for x in row["reference"])
+            or n <= 100
+            or (slow, errors, both) != (0, 1, 0)
+            or row["pods"] != 1
+            or row["duplicates"]
+            or not 29 <= row["gap"] <= 34
+        ):
+            raise ValueError("recheck reread sample")
+        sizes.append(n)
+        for mode in ("reread", "fixed", "fixed100"):
+            counts = row[mode]["counts"]
+            if row[mode]["duplicates"] or set(counts) != set(categories):
+                raise ValueError("recheck reread counts")
+            for key, original in zip(categories, row["reference"], strict=True):
+                kept, lost, added = counts[key]
+                if (
+                    any(type(x) is not int or x < 0 for x in counts[key])
+                    or kept + lost != original
+                    or added
+                    or (mode != "fixed100" and lost)
+                ):
+                    raise ValueError("recheck fixed window")
+        limited = row["fixed100"]["counts"]
+        if limited["errors"][0] or not 0 < limited["all"][0] <= 100:
+            raise ValueError("recheck capped display")
+        retained.append(limited["all"][0])
+    if len({json.dumps(w, sort_keys=True) for w in windows}) != len(windows):
+        raise ValueError("duplicate reread sample")
+    return (
+        f"[本机前端的 {len(windows)} 个重叠窗口](HARNESS_TRANSFER.md#第七十八轮结果)各有 "
+        f"{min(sizes)}–{max(sizes)} 笔业务请求。固定起止时间重读，不限行时都能取全。"
+        f"只显示最后 100 行时，各窗仅剩 {min(retained)}–{max(retained)} 笔业务请求，"
+        "均漏掉窗内唯一的 5xx，可能是同一笔。样本中没有慢请求。"
+    )
+
+
+def witness_observation(folder):
+    cases = json.loads((folder / "MONITOR_WITNESSES.json").read_text(encoding="utf8"))
+    expected = {f"FL{i:02d}-r{j}" for i in (2, 3, 4, 5, 6, 7, 9, 10) for j in (1, 2, 3)}
+    if not isinstance(cases, dict) or cases.keys() != expected:
+        raise ValueError("unexpected monitor cohort")
+    hits = missed = reduced = cited = needed = 0
+    for row in cases.values():
+        if row == {"state": "no_trigger"}:
+            continue
+        if row.get("state") != "checked" or row["rejected"] != []:
+            raise ValueError("unchecked monitor evidence")
+        pages, latest = row["pages"], row["latest"]
+        bound, current = row["minimum"], row["latest_bound"]
+        if (
+            not 1 <= len(pages) <= 10
+            or pages != sorted(set(pages))
+            or any(type(p) is not int or p < 1 for p in pages)
+            or row["references"] != pages
+            or not latest
+            or pages[-len(latest) :] != latest
+            or any(type(x) is not int for x in (bound, current, row["visible"]))
+            or not 0 < bound <= row["visible"]
+            or not 0 <= current <= bound
+        ):
+            raise ValueError("recheck monitor bounds")
+        # In these recordings each goal has one inclusion-minimal witness.
+        # Do not infer the cost of maintaining the bound from a weaker goal.
+        for goal, target in (("any_positive", 1), ("preserved", bound)):
+            proof = row[goal]
+            group = proof["intersection"]
+            if (
+                not group
+                or group != sorted(set(group))
+                or not set(group) <= set(pages)
+                or proof["smallest"] != [group]
+                or proof["minimal"] != [group]
+                or proof["single_loss"] != group
+                or proof["sufficient"] != 2 ** (len(pages) - len(group))
+                or proof["latest"] is not (current >= target)
+                or proof["latest"] is not (set(group) <= set(latest))
+            ):
+                raise ValueError("recheck monitor witnesses")
+        if not set(row["any_positive"]["intersection"]) <= set(
+            row["preserved"]["intersection"]
+        ):
+            raise ValueError("inconsistent monitor goals")
+        hits += 1
+        missed += current == 0
+        reduced += 0 < current < bound
+        cited += len(row["references"])
+        needed += len(row["preserved"]["smallest"][0])
+    return (
+        f"[{len(cases)} 份旧调查](HARNESS_TRANSFER.md#第八十二轮结果)中，{hits} 份有日志记录无法同时计入监控摘要。"
+        f"首次发现冲突时若只看最新一批，{missed} 份看不出冲突，另 {reduced} 份只能证明较低的下限。"
+        f"要证明各案原来的数量下限，最少需回看 {needed} 页，原先共引用 {cited} 页。未测阅读时间。"
+    )
+
+
 def load(folder, name, unique, size):
     with (folder / f"{name}.csv").open(encoding="utf8", newline="") as stream:
         rows = list(csv.DictReader(stream))
@@ -360,6 +463,12 @@ def checkpoint(folder=ROOT):
 {recovery_observation(folder)}
 
 {restart_observation(folder)}
+
+### 重读日志，哪些证据容易漏掉
+
+{reread_observation(folder)}
+
+{witness_observation(folder)}
 
 各行分母包括同题重复。动作、证据覆盖和整题得分不能相加。上表是公开账表复算，不能代替核对私有证据。[分轮方法和限制](HARNESS_TRANSFER.md)保留了样本选择及未达标结果。
 

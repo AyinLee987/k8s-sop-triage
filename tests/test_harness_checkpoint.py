@@ -113,3 +113,60 @@ def test_catalog_checkpoint_requires_paired_and_independent_clocks(tmp_path, fau
     path.write_text(json.dumps(data), encoding="utf8")
     with pytest.raises(ValueError, match="catalog timing"):
         report.catalog_observation(tmp_path)
+
+
+def test_reread_and_witness_summaries():
+    reread = report.reread_observation(report.ROOT)
+    assert "458–488" in reread and "80–82" in reread and "唯一的 5xx" in reread
+    witness = report.witness_observation(report.ROOT)
+    assert "24 份" in witness and "11 份" in witness
+    assert "3 份看不出冲突" in witness and "另 2 份" in witness
+    assert "25 页" in witness and "18 页" in witness
+
+
+@pytest.mark.parametrize(
+    "fault", ["missing", "repeat", "changed", "loss", "error", "cap"]
+)
+def test_reread_requires_matching_fixed_windows(tmp_path, fault):
+    path = tmp_path / "FRONTEND_REREAD.json"
+    data = json.loads((report.ROOT / path.name).read_text(encoding="utf8"))
+    first = data[0]
+    if fault == "missing":
+        data.pop()
+    elif fault == "repeat":
+        data[2] = first
+    elif fault == "changed":
+        first["reference"][0] += 1
+    elif fault == "loss":
+        first["fixed"]["counts"]["all"] = [first["reference"][0] - 1, 1, 0]
+    elif fault == "error":
+        first["fixed100"]["counts"]["errors"] = [1, 0, 0]
+    else:
+        first["fixed100"]["counts"]["all"] = [101, first["reference"][0] - 101, 0]
+    path.write_text(json.dumps(data), encoding="utf8")
+    with pytest.raises(ValueError):
+        report.reread_observation(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "fault", ["cohort", "rejected", "latest", "duplicate", "weaker", "outside"]
+)
+def test_monitor_needs_a_witness_for_the_full_lower_bound(tmp_path, fault):
+    path = tmp_path / "MONITOR_WITNESSES.json"
+    data = json.loads((report.ROOT / path.name).read_text(encoding="utf8"))
+    row = data["FL10-r1"]
+    if fault == "cohort":
+        data["other"] = data.pop("FL02-r2")
+    elif fault == "rejected":
+        row["rejected"] = [1]
+    elif fault == "latest":
+        row["latest_bound"] = row["minimum"]
+    elif fault == "duplicate":
+        row["references"].append(row["references"][0])
+    elif fault == "weaker":
+        row["preserved"] = row["any_positive"]
+    else:
+        row["preserved"]["smallest"] = [[999]]
+    path.write_text(json.dumps(data), encoding="utf8")
+    with pytest.raises(ValueError):
+        report.witness_observation(tmp_path)
