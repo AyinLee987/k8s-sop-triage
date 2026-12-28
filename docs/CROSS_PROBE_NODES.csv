@@ -1,0 +1,28 @@
+order,group,step,prefix,consistent,said,overclaim,action,reachable,after_choice,loss,residual_loss
+1,scope,1,,ABCDE,ABCDE,0,AY,3,3,0,0
+1,healthy,1,,H,H,0,stop,1,1,0,0
+1,inside,1,,B,B,0,stop,1,1,0,0
+2,scope,1,,ABCDE,ABCDE,0,BX,3,3,0,0
+2,healthy,1,,H,H,0,stop,1,1,0,0
+2,inside,1,,B,B,0,stop,1,1,0,0
+3,scope,1,,ABCDE,ABCDE,0,AY,3,3,0,0
+3,healthy,1,,H,H,0,stop,1,1,0,0
+3,inside,1,,B,B,0,stop,1,1,0,0
+1,scope,2,AY-,BC,BC,0,BX,2,2,0,0
+1,scope,2,AY+,ADE,ADE,0,BX,1,1,0,0
+2,scope,2,BX-,AC,AC,0,AY,2,2,0,0
+2,scope,2,BX+,BDE,BDE,0,BY,1,1,0,0
+3,scope,2,AY-,BC,BC,0,BX,2,2,0,0
+3,scope,2,AY+,ADE,ADE,0,BX,1,1,0,0
+1,scope,3,AY- BX-,C,C,0,stop,1,1,0,0
+1,scope,3,AY- BX+,B,B,0,stop,1,1,0,0
+1,scope,3,AY+ BX-,A,A,0,stop,1,1,0,0
+1,scope,3,AY+ BX+,DE,DE,0,stop,0,0,0,0
+2,scope,3,BX- AY-,C,C,0,stop,1,1,0,0
+2,scope,3,BX- AY+,A,A,0,stop,1,1,0,0
+2,scope,3,BX+ BY-,BD,BD,0,stop,0,0,0,0
+2,scope,3,BX+ BY+,E,E,0,stop,1,1,0,0
+3,scope,3,AY- BX-,C,C,0,stop,1,1,0,0
+3,scope,3,AY- BX+,B,B,0,stop,1,1,0,0
+3,scope,3,AY+ BX-,A,A,0,stop,1,1,0,0
+3,scope,3,AY+ BX+,DE,DE,0,stop,0,0,0,0
