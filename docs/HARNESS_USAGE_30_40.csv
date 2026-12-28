@@ -1,0 +1,4 @@
+phase,model,calls,invalid,input_tokens,cached_input_tokens,output_tokens
+32,gpt-6.2-sol,80,0,948972,574464,9884
+36,gpt-6.2-sol,114,0,1316926,887040,19702
+40,gpt-6.2-sol,48,0,1625292,330752,22573

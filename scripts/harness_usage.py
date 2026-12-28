@@ -35,6 +35,11 @@ PHASES = {
     "report-network": ("28", 24),
     "network-field": ("29", 72),
 }
+LATER = {
+    "restart32": ("32", 80),
+    "handoff36": ("36", 114),
+    "catalog40": ("40", 48),
+}
 COUNTERS = ("input_tokens", "cached_input_tokens", "output_tokens")
 FIELDS = ("phase", "model", "calls", "invalid", *COUNTERS)
 
@@ -120,13 +125,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, nargs="?")
     parser.add_argument("--csv", action="store_true")
+    parser.add_argument(
+        "--through",
+        choices=("29", "40"),
+        default="29",
+        help="last round to include in the study ledger (default 29)",
+    )
     args = parser.parse_args()
+    recent = args.through == "40"
     if args.root:
-        rows = aggregate(args.root)
+        rows = aggregate(args.root, PHASES | LATER if recent else PHASES)
     else:
-        public = Path(__file__).resolve().parents[1] / "docs" / "HARNESS_USAGE.csv"
-        with public.open(encoding="utf8", newline="") as stream:
-            rows = list(csv.DictReader(stream))
+        public = Path(__file__).resolve().parents[1] / "docs"
+        names = ["HARNESS_USAGE.csv"]
+        if recent:
+            names.append("HARNESS_USAGE_30_40.csv")
+        rows = []
+        for name in names:
+            with (public / name).open(encoding="utf8", newline="") as stream:
+                rows.extend(csv.DictReader(stream))
     if args.csv:
         writer = csv.DictWriter(sys.stdout, fieldnames=FIELDS, lineterminator="\n")
         writer.writeheader()
