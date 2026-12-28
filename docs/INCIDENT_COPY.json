@@ -1,0 +1,60 @@
+{
+  "case": "FL05",
+  "source": "isolated V4 learning replay",
+  "baseline_s": 120,
+  "settle_before_first_check_s": 25,
+  "delay_after_confirmation_s": 600,
+  "measurement_s": 150,
+  "log_cut_after_measurement_s": 23,
+  "available_log_limit_s": 1000,
+  "first_success_stop": true,
+  "controls": {
+    "before": {
+      "success": 15,
+      "failed": 0,
+      "orders": 15,
+      "products": 167
+    },
+    "confirm": {
+      "success": 0,
+      "failed": 3,
+      "orders": 3,
+      "products": 42,
+      "failure": 3
+    },
+    "observed": {
+      "orders": 16,
+      "success": 0,
+      "failed": 16,
+      "products": 227,
+      "failed_order_message": 16,
+      "charge_error": 16,
+      "method_unknown": 16
+    },
+    "after": {
+      "success": 1,
+      "failed": 0,
+      "orders": 1,
+      "products": 25
+    }
+  },
+  "user_window": {
+    "requests": 413,
+    "http_500": 16,
+    "checkout_attempts": 16,
+    "checkout_failed": 16,
+    "checkout_5xx": 16,
+    "card_rejected": 0
+  },
+  "resources": {
+    "pods": 15,
+    "deployments": 15,
+    "replicasets": 17,
+    "services": 11,
+    "endpointslices": 11,
+    "endpoints": 11,
+    "events": 120
+  },
+  "log_streams": 16,
+  "log_lines": 29376
+}
