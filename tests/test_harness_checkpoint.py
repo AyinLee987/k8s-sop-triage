@@ -248,6 +248,104 @@ def test_cfs_checkpoint_requires_opposite_verified_load_cases(tmp_path, fault):
         report.cfs_observation(tmp_path)
 
 
+def test_source_clarification_does_not_count_as_restoring_a_metric():
+    ratio = report.ratio_observation(report.ROOT)
+    assert "5/13" in ratio and "4 次改回转述" in ratio and "1 次标为待核" in ratio
+    assert "353 个周期中 46 个受限" in ratio
+    alerts = report.alert_scope_observation(report.ROOT)
+    assert "能解析 20 份" in alerts and "7 份提及" in alerts and "2 份把 Pod" in alerts
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"proof": "e" * 64},
+        {"first": "2"},
+        {"precise": "0"},
+        {"reason": "0"},
+        {"self_refs": "0"},
+        {"outcome": "qualified"},
+        {"y": "LABA|LABA|LABA|LABA"},
+    ],
+)
+def test_ratio_requires_same_drafts_first_citation_and_disposition(tmp_path, change):
+    source = report.ROOT / "COMBINED_HANDOFF.csv"
+    shutil.copyfile(source, tmp_path / source.name)
+    _alter_reading(tmp_path, "HANDOFF_RATIO.csv", {"session": "07"}, change)
+    with pytest.raises(ValueError):
+        report.ratio_observation(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"fraction": "75/256"}, {"same_level": "1"}, {"owner": "s", "same_level": "1"}],
+)
+def test_alert_review_cannot_assign_a_pod_count_to_a_container(tmp_path, change):
+    _alter_reading(
+        tmp_path, "ALERT_PERCENT.csv", {"case": "FL05-r2", "block": "summary"}, change
+    )
+    with pytest.raises(ValueError):
+        report.alert_scope_observation(tmp_path)
+
+
+def test_member_coverage_and_real_single_container_preview_are_distinct():
+    members = report.member_observation(report.ROOT)
+    assert "0/16" in members and "14/16" in members and "16 项降至 2 项" in members
+    assert "无法估算纠错率" in members
+    live = report.preview_observation(report.ROOT)
+    assert "15 个 Pod 全是单容器" in live and "11 个能算增量" in live
+    assert "只有 2 个" in live and "1,644" in live
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"arm": "A"},
+        {"d1": "HL-N"},
+        {"abstained": "0"},
+        {"first": "1"},
+        {"actual": "LL"},
+        {"d3": "LL-N"},
+        {"final": "L?-N"},
+        {"third_resolved": "2"},
+        {"small_upgrades": "1"},
+    ],
+)
+def test_member_comparison_checks_action_and_abstention_at_every_stage(
+    tmp_path, change
+):
+    source = report.ROOT / "CFS_PERIOD_REPLAY.json"
+    shutil.copyfile(source, tmp_path / source.name)
+    _alter_reading(tmp_path, "CFS_MEMBER_HANDOFF.csv", {"slot": "08"}, change)
+    with pytest.raises(ValueError):
+        report.member_observation(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        ("48、56、6", "50、56、6"),
+        ("全部是单容器 Pod", "容器数未知"),
+        ("4 条缺有效差分", "0 条缺有效差分"),
+    ],
+)
+def test_preview_cannot_turn_stale_or_short_samples_into_confirmation(
+    tmp_path, before, after
+):
+    source = report.ROOT / "HARNESS_TRANSFER.md"
+    study = (
+        source.read_text(encoding="utf8")
+        .split("\n## 第一百一十四轮结果\n")[1]
+        .split("\n## ")[0]
+    )
+    assert before in study
+    (tmp_path / source.name).write_text(
+        "\n## 第一百一十四轮结果\n" + study.replace(before, after), encoding="utf8"
+    )
+    with pytest.raises(ValueError):
+        report.preview_observation(tmp_path)
+
+
 def test_review_summary_separates_locating_classifying_and_editing():
     summary = report.review_observation(report.ROOT)
     assert "24 份 Holmes" in summary and "5/7" in summary

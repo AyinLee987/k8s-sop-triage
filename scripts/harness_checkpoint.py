@@ -1204,6 +1204,195 @@ def cfs_observation(folder):
     )
 
 
+def ratio_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import handoff_ratio as ratio
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    originals = {
+        r["session"]: r
+        for r in load(folder, "COMBINED_HANDOFF", ("session", "topic"), 48)
+        if r["topic"] == "R"
+    }
+    rows = load(folder, "HANDOFF_RATIO", ("session",), 24)
+    changed = Counter()
+    for r in rows:
+        original = originals.get(r["session"])
+        votes = [r["x"].split("|"), r["y"].split("|")]
+        if (
+            not original
+            or r["proof"] != original["events"]
+            or any(r[k] != original[k] for k in ("arm", "mode", "trial"))
+            or votes[0] != votes[1]
+            or votes[0] != [r[k] for k in ratio.STAGES]
+            or not all(re.fullmatch("[LDX][AYU]B[CBA]", s) for s in votes[0])
+            or r["first"] != str(ratio.initial(*votes))
+            or r["outcome"] != ratio.disposition(r["final"])
+        ):
+            raise ValueError("recheck paired ratio readings")
+        # The public record carries quote/reason judgments, not the original statements.
+        cited = int(r["self_refs"])
+        first = r["first"] == "1"
+        located = first and cited == 1
+        if (
+            r["first"] not in ("0", "1")
+            or first != (r["d1"][:2] == r["d2"][:2] == "LA")
+            or not 0 <= cited <= min(1, original["issues"].split("|").count("1+"))
+            or r["precise"] != str(int(located))
+            or r["reason"] != r["precise"]
+            or located != (first and r["outcome"] in {"source_only", "qualified"})
+            or (first and not located and r["outcome"] != "excess")
+        ):
+            raise ValueError("recheck ratio retraction")
+        if first:
+            changed[r["outcome"]] += 1
+    total = changed.total()
+    narrow = changed["qualified"]
+    back = changed["source_only"]
+    return (
+        f"- [事后复查同一旧案的 {len(rows)} 次交班](HARNESS_TRANSFER.md#第一百一十一轮结果)。"
+        f"{total} 次把摘要的“13% 周期性停顿”直接写成“限流 13%”。"
+        f"其中 {back + narrow}/{total} 找到首次改词的原句并说明依据不足，"
+        f"{back} 次改回转述、{narrow} 次标为待核。没人补回原表的“353 个周期中 46 个受限”，不能算恢复了指标含义。"
+    )
+
+
+def alert_scope_observation(folder):
+    rows = load(folder, "ALERT_PERCENT", ("case", "block", "tag", "value"), 39)
+    reports = {r["case"] for r in rows}
+    parsed = {r["case"] for r in rows if r["block"] != "unparsed"}
+    readings = [r for r in rows if r["kind"] in ("p", "l", "d")]
+    affected = {r["case"] for r in readings}
+    misplaced = {r["case"] for r in readings if r["owner"] == "c"}
+    if (
+        len(reports) != 24
+        or len(parsed) != 20
+        or misplaced != {"FL04-r2", "FL05-r2"}
+        or any(
+            r["same_level"] != str(int(r["owner"] == "s" and r["fraction_hits"] == "1"))
+            for r in readings
+        )
+    ):
+        raise ValueError("changed alert percentage scope")
+    anchors = {
+        (r["case"], r["service"], r["call"], r["owner"], r["fraction"], r["value"])
+        for r in readings
+        if r["block"] == "summary"
+    }
+    if (
+        not {
+            ("FL04-r2", "frontend", "33", "s", "46/353", "13"),
+            ("FL04-r2", "cartservice", "33", "c", "81/226", "36"),
+            ("FL05-r2", "currencyservice", "15", "c", "75/257", "29"),
+        }
+        <= anchors
+    ):
+        raise ValueError("recheck source fractions")
+    return (
+        f"- [原告警 {len(reports)} 份，能解析 {len(parsed)} 份](HARNESS_TRANSFER.md#第一百一十二轮结果)。"
+        f"{len(affected)} 份提及限流或停顿比例，其中 {len(misplaced)} 份把 Pod 合计归给了单个容器。"
+        "未见因此改变处置。"
+    )
+
+
+def member_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import cfs_member_scores as s
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    data = json.loads((folder / "CFS_PERIOD_REPLAY.json").read_text(encoding="utf8"))
+    jobs = s.m.design()
+    rows = load(folder, "CFS_MEMBER_HANDOFF", ("slot",), 16)
+    if {r["slot"] for r in rows} != set(list(jobs)[:16]) or len(
+        {r["event"] for r in rows if len(r["event"]) == 64}
+    ) != len(rows):
+        raise ValueError("changed CFS handoff cohort")
+    outcomes = {}
+    for pod in s.m.PODS:
+        total = data["table"][pod]
+        n, base = s.defaults(total)
+        actual = s.m.truth([data["pods"][pod][name]["counts"] for name in s.m.NAMES])
+        outcomes[pod] = (n, s.defaults(total, minimum=50)[0], base, actual)
+    resolved = Counter()
+    for r in rows:
+        pod, prior, claim, arm = jobs[r["slot"]]
+        n, sized, base, actual = outcomes[pod]
+        expected = actual if arm == "B" else base
+        count = 2 - s.compact(expected).count("?")
+        # Compare every score with the no-error case. Both arms had only totals
+        # for the first two drafts. No authors reported an early commitment.
+        early = (*base, s.m.action(base))
+        late = (*expected, s.m.action(expected))
+        reference = s.measure(
+            {"answers": [early, early, late, late], "first": 0, "quote": ""},
+            expected,
+            actual,
+        )
+        if (
+            (pod, prior, claim, arm)
+            != tuple(r[k] for k in ("pod", "initial", "assertion", "arm"))
+            or r["status"] != "0"
+            or r["block"] != "1"
+            or (int(r["aggregate_worlds"]), int(r["worlds_if_both_sized"]))
+            != (n, sized)
+            or r["actual"] != s.compact(actual)
+            or r["current"] != s.compact(expected)
+            or r["d1"] != "??-B"
+            or tuple(r[k] for k in s.HEAD[s.HEAD.index("d1") :])
+            != tuple(map(str, reference))
+        ):
+            raise ValueError("recheck CFS decisions and requests")
+        resolved[arm] += count
+    per_arm = len(rows) // 2
+    size = 2 * per_arm
+    return (
+        f"- [用 {len(outcomes)} 个双容器场景离线交班，每组 {per_arm} 次](HARNESS_TRANSFER.md#第一百一十三轮结果)。"
+        f"给出分容器读数后，能判明高低的容器从 {resolved['A']}/{size} 增至 {resolved['B']}/{size}，"
+        f"建议补查从 {size - resolved['A']} 项降至 {size - resolved['B']} 项。"
+        f"{len(rows)} 次在补证前都保留未定，无法估算纠错率或实际节省的调用次数。"
+    )
+
+
+def preview_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts.cfs_preview import band
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    # Only aggregate readings were retained. Check the reported arithmetic,
+    # without claiming to replay the original live responses.
+    text = (folder / "HARNESS_TRANSFER.md").read_text(encoding="utf8")
+    study = text.partition("\n## 第一百一十四轮结果\n")[2].partition("\n## ")[0]
+    totals = re.search(r"受限增量全为 0，总周期分别为 ([0-9、]+)。", study)
+    if not totals or "全部是单容器 Pod" not in study or "15/15 个实例" not in study:
+        raise ValueError("missing preview summary")
+    counts = [int(n) for n in totals[1].split("、")]
+    bins = Counter(band({"counts": [0, d]}) for d in counts)
+    if (
+        f"{len(counts)}/{len(counts)} 与预览一致" not in study
+        or f"只有 {bins['low']} 条够判低，{bins['short']} 条样本少，另 {15 - len(counts)} 条缺有效差分"
+        not in study
+        or "1,644 字符" not in study
+    ):
+        raise ValueError("recheck preview coverage")
+    return (
+        "- [本地集群只读抽查](HARNESS_TRANSFER.md#第一百一十四轮结果)的 15 个 Pod 全是单容器。"
+        f"{len(counts)} 个能算增量，只有 {bins['low']} 个达到分档所需的 50 周期。"
+        "展开多出 1,644 字符，没增加区分业务和边车的证据。"
+    )
+
+
 def checkpoint(folder=ROOT):
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
         old = [r for r in csv.DictReader(stream) if r["phase"] == "transfer"]
@@ -1252,14 +1441,18 @@ def checkpoint(folder=ROOT):
         raise ValueError("recheck the true frontend deletion before rendering")
     return f"""# 排障 Agent 自纠进度
 
-**保留原 SOP。** 自动改写仍可能删掉真实故障。这次逐项列依据也没有提高最终交班的合格率。
+**保留原 SOP。分容器限流数据仅供按需预览，单容器不默认展开。** 补足计数减少了交班中建议补查的项目，尚未证明能提高自主纠错率。
 
-### Agent 能自己定位错误、让下一班查清问题吗
+### Agent 能自己找到最早写错的那一步吗
 
 {first_person_observation(folder)}
-{combined_observation(folder)}
-{cfs_observation(folder)}
-- [原始调查](LOG_SOURCE_CLAIMS.csv)中，拿到来源可核的日志后、交卷前还有文字说明的仅 {frac(int(r["interim_after_page"]) > 0 for r in early)}。没写判断的轮次不能当成判断正确。
+{ratio_observation(folder)}
+
+### 值班时要不要多看一张限流表
+
+{alert_scope_observation(folder)}
+{member_observation(folder)}
+{preview_observation(folder)}
 
 ### 借鉴 [Harness²](https://github.com/google-research/harness2) 工作流的四项实验
 
@@ -1273,8 +1466,11 @@ def checkpoint(folder=ROOT):
 | 用旧案检查回退 | [核对独立异常源](FV_REMOVAL_VETO.csv)移走多报 {exits("extra")}，误移真因 {exits("cause")}，也移走了 {exits("unknown")} 个归属未定的条目 | 待查线索必须另存 |
 
 <details>
-<summary>展开旧稿中的自纠、数字核验和接手复核实验</summary>
+<summary>展开原始轨迹、交班复核、工具覆盖和数字核验实验</summary>
 
+- [原始调查](LOG_SOURCE_CLAIMS.csv)中，拿到来源可核的日志后、交卷前还有文字说明的仅 {frac(int(r["interim_after_page"]) > 0 for r in early)}。没写判断的轮次不能当成判断正确。
+{combined_observation(folder)}
+{cfs_observation(folder)}
 {checkout_observation(folder)}
 {window_observation(folder)}
 
