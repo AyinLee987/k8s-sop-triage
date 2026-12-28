@@ -135,6 +135,62 @@ def cart_priority(folder):
     )
 
 
+def recovery_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import cart_handoff_results as handoff
+        from scripts import recovery_routes as routes
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    sessions = load(folder, "CART_TRACE_HANDOFF", ("request", "mode"), 20)
+    paired = handoff.summarize(sessions)
+    count = paired["pairs"]["first_equal"]
+    gain = paired["pairs"]["review_resolved_delta"]
+    if (
+        count * 2 != len(sessions)
+        or paired["all"]["with_error"]
+        or paired["pairs"]["review_both"] != count
+        or gain != paired["complete"]["clean_completion"]
+    ):
+        raise ValueError("recheck self-correction denominator")
+    report = routes.recovered.get(folder / "RECOVERY_ROUTES.json")
+    scores = routes.summary(report)["delivery"]
+    baseline, selected = scores["all"], scores["preselect"]
+    n = len(report["delivery"])
+    if (
+        set(report["two_lines"]) != set(report["delivery"])
+        or baseline["delivered"] != n
+        or selected["delivered"] != n
+        or selected["current_retained"] != n
+        or selected["lost"]
+    ):
+        raise ValueError("recheck log delivery")
+    displaced = 0
+    for case, tight in report["two_lines"].items():
+        row = tight["preselect"]
+        if (
+            row["delivered"] is not True
+            or row["selected"] != report["delivery"][case]["preselect"]["selected"]
+            or row["shown"] != report["delivery"][case]["preselect"]["shown"]
+            or row["current_retained"] is not (row["action"] != "would_displace")
+        ):
+            raise ValueError("recheck two-line display")
+        displaced += not row["current_retained"]
+    return (
+        f"[{count} 笔加购的配对复核](HARNESS_TRANSFER.md#第六十六轮结果)中，给出另一段计时后，"
+        f"Sol 比原样重看多判清 {gain} 笔。{len(sessions)} 个会话都没有可回指的首错，无法估计自主纠错率。\n\n"
+        "### 日志工具显示成功，能排除重启前的异常吗\n\n"
+        f"[真实集群的 {n} 个受控 Pod](HARNESS_TRANSFER.md#第六十八轮结果)都留下了业务退出记录。"
+        f"固定版 Holmes 合查全部容器时只显示 {baseline['shown']}/{n} 份退出标志。"
+        f"[按重启状态选容器](HARNESS_TRANSFER.md#第六十九轮结果)多查 {selected['state_calls']} 次状态，"
+        f"在 20 行上限下显示 {selected['shown']}/{n} 份。缩到 2 行时，{displaced}/{n} 页各挤掉一条当前记录。"
+        "暂不自动合并。[旧调查](HARNESS_TRANSFER.md#第七十轮结果)缺少可据以选容器的完整快照，无法估计实际漏报率。"
+    )
+
+
 def load(folder, name, unique, size):
     with (folder / f"{name}.csv").open(encoding="utf8", newline="") as stream:
         rows = list(csv.DictReader(stream))
@@ -226,6 +282,8 @@ def checkpoint(folder=ROOT):
 ### 慢加购应该先查商品目录还是购物车
 
 {cart_priority(folder)}
+
+{recovery_observation(folder)}
 
 各行分母包括同题重复。动作、证据覆盖和整题得分不能相加。上表是公开账表复算，不能代替核对私有证据。[分轮方法和限制](HARNESS_TRANSFER.md)保留了样本选择及未达标结果。
 

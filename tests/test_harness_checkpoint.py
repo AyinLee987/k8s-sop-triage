@@ -62,3 +62,16 @@ def test_cart_checkpoint_checks_timing_agreement(tmp_path):
     ledger.write_text(json.dumps(data), encoding="utf8")
     with pytest.raises(ValueError, match="recheck client"):
         report.cart_priority(tmp_path)
+
+
+def test_recovery_checkpoint_requires_intact_comparisons(tmp_path):
+    for filename in ("CART_TRACE_HANDOFF.csv", "RECOVERY_ROUTES.json"):
+        shutil.copyfile(report.ROOT / filename, tmp_path / filename)
+    summary = report.recovery_observation(tmp_path)
+    assert "20 个会话" in summary and "1/3" in summary and "2/3" in summary
+    ledger = tmp_path / "RECOVERY_ROUTES.json"
+    data = json.loads(ledger.read_text(encoding="utf8"))
+    data["two_lines"]["main"]["preselect"]["current_retained"] = True
+    ledger.write_text(json.dumps(data), encoding="utf8")
+    with pytest.raises(ValueError, match="two-line"):
+        report.recovery_observation(tmp_path)
