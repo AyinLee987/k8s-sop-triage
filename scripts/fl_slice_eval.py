@@ -166,6 +166,8 @@ def publish(rows, stream):
     writer = csv.DictWriter(stream, fieldnames=list(rows[0]), lineterminator="\n")
     writer.writeheader()
     for r in sorted(rows, key=lambda r: (r["run"], r["issued"], r["arm"], r["rep"])):
+        if r["arm"] in ("errors", "static", "feedback"):
+            r = {**r, "status_ok": None, "reply_ok": None}
         writer.writerow(
             {
                 k: int(v)
