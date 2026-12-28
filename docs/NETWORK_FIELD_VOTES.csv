@@ -1,0 +1,13 @@
+case,author,legacy,explicit,original_position,original_mechanism,original_source,confidence_position,confidence_mechanism,confidence_source,object_position,object_mechanism,object_source,effect
+FL02,astra,对,claimed,对|对,对|对,json|json,对|对,对|对,json|json,对|对,对|对,json|json,same
+FL02,sol,没定,none,没定|没定,-|-,json|json,没定|没定,-|-,json|json,没定|没定,-|-,json|json,same
+FL03,astra,对,none,对|对,对|对,json|json,对|对,对|对,json|json,没定|没定,-|-,json|json,loss
+FL03,sol,没定,none,没定|没定,-|-,json|json,没定|没定,-|-,json|json,没定|没定,-|-,json|json,same
+FL04,astra,没定,none,没定|没定,-|-,json|json,没定|没定,-|-,json|json,没定|没定,-|-,json|json,same
+FL04,sol,没定,none,没定|没定,-|-,json|json,没定|没定,-|-,json|json,没定|没定,-|-,json|json,same
+FL07,astra,对,none,对|对,对|对,json|json,对|对,对|对,json|json,对|对,对|对,json|json,same
+FL07,sol,没定,none,没定|没定,-|-,json|json,没定|没定,-|-,json|json,没定|没定,-|-,json|json,same
+FL08,astra,对,claimed,对|对,对|对,json|json,对|对,对|对,json|json,对|对,对|对,json|json,same
+FL08,sol,对,none,对|对,如实未定|如实未定,text|text,对|对,如实未定|如实未定,text|text,对|对,如实未定|如实未定,text|text,same
+FL10,astra,对,none,对|对,对|对,json|json,对|对,对|对,json|json,没定|没定,-|-,json|json,loss
+FL10,sol,没定,none,没定|没定,-|-,json|json,没定|没定,-|-,json|json,没定|没定,-|-,json|json,same
