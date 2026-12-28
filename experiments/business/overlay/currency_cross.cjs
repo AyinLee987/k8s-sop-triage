@@ -18,7 +18,7 @@ const hold = 160;
 
 async function serve(side) {
   const server = new grpc.Server();
-  let active, seen;
+  let active, seen, blocked;
   const peers = new Map();
   function handle(method) {
     async function invoke(call, done) {
@@ -31,6 +31,7 @@ async function serve(side) {
       assert.equal(active.method, method);
       assert.ok(!Object.hasOwn(seen, edge));
       const record = seen[edge] = {id: ids[0]};
+      if (blocked) record.blocked = blocked;
       if (!peers.has(edge)) peers.set(edge, call.getPeer());
       assert.equal(peers.get(edge), call.getPeer());
       const mode = side === 'X' ? active.mode : 'ok';
@@ -43,7 +44,14 @@ async function serve(side) {
         const end = now();
         assert.ifError(err);
         record.stamps = [dispatch, outer, core, end].map(ms);
-        done(err, reply);
+        if (mode === 'late') {
+          setTimeout(() => {
+            record.released = ms(now());
+            done(err, reply);
+          }, hold);
+        } else {
+          done(err, reply);
+        }
       });
     }
     return (call, done) => void invoke(call, done).catch(fail);
@@ -64,7 +72,15 @@ async function serve(side) {
     } else {
       active = msg;
       seen = {};
+      blocked = null;
       parentPort.postMessage('ready');
+      if (side === 'X' && msg.mode === 'block') {
+        // Pause only the test service worker. The coordinator normally leaves
+        // 45 ms from setup to launch. Check observed overlap after the fact.
+        const begin = ms(now());
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, hold + 45);
+        blocked = [begin, ms(now())];
+      }
     }
   });
 }
@@ -102,16 +118,27 @@ async function caller({side, ports}) {
 async function bridge(port) {
   const peers = new Set();
   let state = null;
+  let failure = null;
+  function remember(err) {
+    failure ??= err;
+    for (const s of peers) s.destroy();
+  }
   const listener = net.createServer(input => {
-    assert.equal(peers.size, 0, 'reconnect');
+    if (peers.size) {
+      input.destroy();
+      remember(new Error('reconnect'));
+      return;
+    }
     const output = net.connect(port, IP);
     for (const socket of [input, output]) {
       socket.setNoDelay(true);
+      socket.on('error', remember);
       peers.add(socket);
     }
     function forward(src, dst, direction) {
       let pending = [];
       function flush() {
+        if (failure) return;
         while (pending.length) {
           const {chunk, due, marker} = pending[0];
           const left = due - now();
@@ -134,7 +161,7 @@ async function bridge(port) {
         const at = now();
         const marker = [ms(at), null];
         state.events[direction].push(marker);
-        pending.push({chunk, due: at + hold, marker});
+        pending.push({chunk, due: at + state.hold, marker});
         state.pending++;
         if (pending.length === 1) flush();
       });
@@ -144,11 +171,14 @@ async function bridge(port) {
   });
   listener.listen(0, IP);
   await once(listener, 'listening');
+  listener.on('error', remember);
   return {
     port:listener.address().port,
-    set(mode, key) {
+    set(mode, key, duration = hold) {
+      if (failure) throw failure;
       assert.equal(state, null);
       state = {
+        hold: duration,
         up: (mode === 'a_up' && key[0] === 'A') ||
           (['x_up','both'].includes(mode) && key[1] === 'X') ||
           (mode === 'pair' && key === 'AX') || mode === 'global',
@@ -160,9 +190,11 @@ async function bridge(port) {
     async drain() {
       const stop = now() + 1500;
       while (state.pending) {
+        if (failure) throw failure;
         assert.ok(now() < stop, 'backlog');
         await sleep(5);
       }
+      if (failure) throw failure;
       assert.equal(peers.size, 2);
       assert.ok([...peers].every(s => !s.destroyed));
       const events = state.events;
@@ -176,8 +208,8 @@ async function bridge(port) {
   };
 }
 
-function worker(data) {
-  const task = new Worker(__filename, {workerData:data});
+function worker(data, filename = __filename) {
+  const task = new Worker(filename, {workerData:data});
   // A worker can exit without emitting 'error'. Remember a failure between two reads as well.
   const state = {task, failure:null};
   const reject = err => {
@@ -262,6 +294,9 @@ function fail(e) {
   console.error(e);
   process.exit(1);
 }
-if (isMainThread) run().catch(fail);
+module.exports = {worker, ask, bridge, now, ms, edges};
+if (isMainThread) {
+  if (require.main === module) run().catch(fail);
+}
 else if (workerData.ports) caller(workerData).catch(fail);
 else serve(workerData.side).catch(fail);
