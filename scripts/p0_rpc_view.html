@@ -1,0 +1,118 @@
+<div id="rpc-choices">
+<style>
+#rpc-choices{display:grid;gap:1.15em}
+#rpc-choices .rc-head{display:grid;gap:.14em;padding-inline-end:4em}
+#rpc-choices .rc-cap{letter-spacing:.045em;font-weight:500;color:var(--viz-series-1)}
+#rpc-choices .rc-line{display:flex;flex-wrap:wrap;gap:.35em 1em;justify-content:space-between;align-items:baseline}
+#rpc-choices .rc-seq{list-style:none;padding:0;margin:0;display:grid;gap:0}
+#rpc-choices .rc-seq li{position:relative;display:grid;gap:.18em;padding:0 0 1.45em 2.65em}
+#rpc-choices .rc-seq li:last-child{padding-bottom:.35em}
+#rpc-choices .rc-seq li:not(:last-child)::before{content:"";position:absolute;left:.9em;top:1.75em;bottom:0;border-inline-start:1px solid var(--border)}
+#rpc-choices .rc-num{position:absolute;top:.09em;left:0;width:1.85em;height:1.85em;display:grid;place-items:center;font-weight:500;border-radius:50%;background:color-mix(in srgb,var(--viz-series-1) 12%,transparent);color:var(--viz-series-1)}
+#rpc-choices .rc-result{font-weight:500;color:var(--viz-series-1)}
+#rpc-choices .rc-lost{color:var(--red)}
+#rpc-choices details{border-top:1px solid var(--border);padding-top:.95em}
+#rpc-choices summary{font-weight:500;line-height:2}
+#rpc-choices .rc-grid{display:grid;gap:.65em;margin:.85em 0 .25em}
+#rpc-choices .rc-check{display:grid;grid-template-columns:6.8em minmax(0,1fr);gap:.5em}
+#rpc-choices .rc-label{color:var(--muted-foreground)}
+#rpc-choices .rc-check strong{font-weight:500}
+@media(max-width:420px){#rpc-choices .rc-check{grid-template-columns:1fr;gap:.05em}#rpc-choices .rc-head{padding-right:0}}
+</style>
+<div class="rc-head">
+  <span class="rc-cap text-small">gRPC 实测回放 · 36 个现场</span>
+  <h2>两次查询能查清吗？</h2>
+</div>
+<div class="viz-controls">
+  <label class="form-label">现场<select class="form-select" id="rc-case"></select></label>
+  <label class="form-label">首查方式<select class="form-select" id="rc-action"></select></label>
+</div>
+<div aria-live="polite" class="tabular-nums">
+  <ol class="rc-seq" id="rc-steps"></ol>
+</div>
+<details id="rc-details">
+  <summary class="cursor-interaction">事后核验与错误定位</summary>
+  <div class="rc-grid" id="rc-review" aria-live="polite"></div>
+</details>
+<script type="application/json" id="rc-dataset">%%REPLAY%%</script>
+<script>
+(()=>{
+const root=document.getElementById('rpc-choices')
+const find=id=>root.querySelector('#rc-'+id)
+const rows=JSON.parse(find('dataset').textContent)
+const pick=find('case'), first=find('action'), detail=find('details')
+const method={stop:'直接交卷',direct:'直达旁路',callbacks:'定时器回调',peak:'累计峰值'}
+const cause={R:'转发等待',B:'同步停顿',Q:'异步排队',H:'健康'}
+const where={none:'未丢失机会，提交正确',first:'第一次查询',second:'第二次查询',submit:'提交判断',unknown:'现有材料无法唯一定位',unreachable:'起点就无法查明'}
+const side={before:'请求前另有停顿',after:'请求后另有停顿',clean:'没有额外停顿'}
+const describe=letters=>Array.from(letters,x=>cause[x]).join(' / ')
+const ms=x=>x==null?'不可用':x.toFixed(3)+' ms'
+const no=i=>String(i+1).padStart(2,'0')
+const text=(tag,s,cls='')=>{const n=document.createElement(tag);n.textContent=s;n.className=cls;return n}
+const defaultCase=rows.findIndex(r=>r.branches[r.free].actual!=='none')
+const compare=rows.findIndex(r=>r.branches[r.free].actual==='none' && Object.values(r.branches).some(b=>b.actual==='first'))
+const start=defaultCase>=0 ? defaultCase : Math.max(0,compare)
+rows.forEach((r,i)=>pick.add(new Option('现场 '+no(i)+' · '+r.branches[r.free].allowed[0].length+' 种初始解释',i)))
+function options(){
+  const r=rows[Number(pick.value)]
+  first.replaceChildren()
+  first.add(new Option('模型自选 · '+method[r.free],'free'))
+  for(const k of ['direct','callbacks','peak']) if(k!==r.free) first.add(new Option('指定 · '+method[k],k))
+}
+function paint(){
+  const i=Number(pick.value),r=rows[i],k=first.value==='free'?r.free:first.value
+  const b=r.branches[k]
+  const seq=find('steps'), panel=find('review')
+  seq.replaceChildren()
+  panel.replaceChildren()
+  function add(n,name,info,summary,flag=false){
+    const li=document.createElement('li')
+    const line=text('div','','rc-line')
+    line.append(text('h3',name),text('span',summary,flag?'rc-lost':'rc-result'))
+    li.append(text('span',n,'rc-num'),line,text('div',info,'text-small text-muted'))
+    seq.append(li)
+  }
+  add('始','两笔请求',r.elapsed.map(ms).join(' 和 ')+' · '+(r.long?'有新增长间隔':'无新增长间隔'),describe(b.allowed[0]))
+  const cue={callbacks:'共同在途时段内最长回调空档',direct:'绕过转发器的单次耗时',peak:'宽窗口内累计最高值'}
+  b.reads.forEach((card,n)=>{
+    const duration=ms(r.duration[card])
+    add(String(n+1),method[card],cue[card]+' '+duration+' · 还可查 '+(1-n)+' 次',describe(b.allowed[n+1]))
+  })
+  const allowed=b.allowed[b.allowed.length-1]
+  const matched=allowed===b.keep
+  add('交','模型提交',matched?(allowed.length===1?'与证据唯一支持的结果一致':'保留了证据允许的全部解释'):'与当时证据允许的解释不一致',describe(b.keep),!matched)
+  function check(label,value,warning=false){
+    const row=text('div','','rc-check')
+    row.append(text('span',label,'rc-label'),text('strong',value,warning?'rc-lost':''))
+    panel.append(row)
+  }
+  check('实测情形',cause[r.mode]+' · '+side[r.zone])
+  check('模型定位',where[b.prediction],b.prediction!==b.visible)
+  check('仅凭已读材料',b.visible==='unknown'?'无法区分'+b.possible.map(x=>where[x]).join('与'):where[b.visible])
+  check('穷举未读资料',where[b.actual],b.actual!=='none')
+  check('剩余机会',b.reachable.map((x,n)=>(n?'第 '+n+' 次后':'起点')+(x?'可查明':'已不足')).join(' → '))
+  if(first.value!=='free') check('首查来源','实验指定，后续由模型选择')
+}
+function save(){
+  const i=Number(pick.value)
+  window.openai?.setWidgetState?.({modelContent:{sample:i+1,first:first.value},privateContent:{reveal:detail.open}})?.catch(()=>{})
+}
+function restore(state){
+  const m=state?.modelContent
+  const i=Number.isInteger(m?.sample)&&rows[m.sample-1]?m.sample-1:start
+  pick.value=String(i)
+  options()
+  if(Array.from(first.options).some(o=>o.value===m?.first))first.value=m.first
+  detail.open=state?.privateContent?.reveal===true
+  paint()
+}
+pick.addEventListener('change',()=>{options();paint();save()})
+first.addEventListener('change',()=>{paint();save()})
+detail.querySelector('summary').addEventListener('click',()=>setTimeout(save,0))
+window.addEventListener('openai:set_globals',event=>{
+  if(event.detail?.globals && 'widgetState' in event.detail.globals)restore(event.detail.globals.widgetState)
+})
+restore(window.openai?.widgetState)
+})()
+</script>
+</div>
