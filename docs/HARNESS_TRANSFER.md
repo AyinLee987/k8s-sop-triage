@@ -1444,3 +1444,13 @@ FL08 两份现场报告都提到推荐服务有 5 次就绪检查超时，Astra 
 - 两个 10 笔窗口各有一条 `Readiness probe failed: timeout: health rpc did not complete within 1s` 的聚合事件计数增量，和探测计数分开读取。前一张窗内快照就已有一次健康超时，未计入表中。CPU 是更宽的 cAdvisor 取样，间隔分别约 17、31、35、31 秒。第二批首个 CPU 样点只有一个活动周期，无法将随后 22 次限流对到某一笔请求。不能据此认定唯一等待机制或 CPU 完全没影响。
 - **对 FL08 的含义。** 健康检查绕开推荐逻辑，仍与业务共享工作线程。该超时文字不能独自证明网络故障。没有推翻原题的网络注入、其余时序证据或两份报告的整套判断。还不知道原题当时能否同时占住十个线程。
 - 运行 `python -m scripts.worker_readiness` 复核[采样](WORKER_READINESS.json)。[入口](../experiments/business/worker_readiness_pod.py)只生成测试清单，采集只用本机实验管理员权限，未增加 Agent 权限。83 项相关测试通过。独立工作树在第 56 轮提交 `3adf7f38` 全量 45,478 项通过，504.95 秒，不含此后改动。
+
+## 第五十九轮提案 v1　历史 FL08 能否检验十个线程一起等目录
+
+**先验证。** 现场报告提到过健康超时。若把第 58 轮的特例直接写入纠错器，值班人可能从正确的网络路径转去查线程。先拿该现场已经留下的证据检验能否作此区分。真实生产频率和误转派成本未知。
+
+- [Google SRE 的线程耗尽和取消传播](https://sre.google/sre-book/addressing-cascading-failures/)解释健康失败的一个来源。[DAGOR §4.1](https://www1.cs.columbia.edu/~junfeng/papers/dagor-socc18.pdf)在微信服务中看本地排队耗时，不能把那里的阈值移到 HTTP 总时长。[gRPC 取消说明](https://grpc.io/docs/guides/cancellation/)及[固定版推荐代码](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/recommendationservice/recommendation_server.py#L61-L76)提示，调用端离开后服务端仍可能等待，尚未在本镜像检验。
+- [模拟用户](../boutique/kubernetes-manifests-v0.10.3.yaml#L738-L745)有十个。[商品爬虫](../boutique/ambient-v4.yaml#L91-L101)也可能进入推荐路径，但[用户统计](../triage/remediate.py#L170-L173)排除它。均为设计信息。不能按用户数或均值确定现场最大并发。
+- **对照和判定。** 固定 12 月 21 日启动的 V4 对比实验中一个已知学习现场 FL08。以维持两份原诊断为基线。核对同工单、同采集窗、去重口径、事件边界和工具留痕。只有同副本探测与十个持续执行中的处理函数同时可见，或能完整覆盖并排除该条件，才算能判断第 58 轮特例。未同步、缺证或冲突记未知。即便看到占满也不自动改根因。
+- **两轮修订。** 首审否决从慢完成条数反推并发，排队轮换、多次调用、取消遗留和跨界都会失配。改为附带检验仅对已计入的用户 HTTP 完成记录，能否容纳十条各自耗时至少 1000 ms。复审要求先核实算法和同一分母。按原程序排序位置 `i=min(N−1,int(N*0.99))`，若取整后 P99 小于 1000，则最多 `N−1−i` 条，否则仅给可证边界。聚合事件首末不当作持续时段，两作者只计一次现场。
+- **可执行。** 只读一份场景归档、两个已签收报告及其查询摘要，最多 15 分钟，新增本地文件不超过 2 MB，无集群操作，无模型调用。不借历史其他场次补记录。无证据就停止重建，不改评分、工具或 SOP。仅提交汇总和可复核计算。
