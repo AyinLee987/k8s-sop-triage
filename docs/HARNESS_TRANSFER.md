@@ -3041,3 +3041,11 @@ FL03-r3 报两段合计，FL10-r2 写支付后区间含清车，都不计这种�
 - 要进一步排除“乙用早邮件”，还要有两单各一次且两封刚好齐全的依据。允许漏行和第三单同时存在，甲可在 800 ms 收件但漏记，乙用早邮件，晚邮件给第三单。这样无需改动两条可见邮件记录。只看到乙的窗口就不能照搬两单结论。
 
 [复算程序](../scripts/checkout_overlap_audit.py)按同一请求的发出、返回及 HTTP 成功标记核对既有结果。wide 沿用原来的宽口径，overlap 是同页两笔均有完整标记，earlier 是前单返回早于目标发出，both_markers 还见到前单发出。contains 仅数能容纳两端的窗口。反例和相关回归 131 项通过，导出复算一致。未达两道独立题的门槛。
+
+## 第一百二十六轮提案 v1　能在第二次查证前拿到一条可核对的判断吗
+
+**做四次采集验证。** 旧实机驱动只存查询和终稿，旧 Holmes 记录也很少在取证后交卷前写判断。需要一条当时交给值班人的结论，光看取数动作无法确定立场。[AgentRx](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/)分步检查有证据的违规。[Codex 主线实现](https://github.com/openai/codex/blob/main/codex-rs/exec/src/event_processor_with_jsonl_output.rs)的公开消息带阶段字段，[历史问题](https://github.com/openai/codex/issues/30190)提示不能假设各版本都如此。[OpenTelemetry 的工具标识](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/model/gen-ai/spans.yaml)可连调用和返回，不能证明作者的判断。未查到这种短附记对本项目诊断正确率的部署证据。
+
+- 一审缩为本机 lab2 的下单与商品页两个交接问题，比较相邻两个已结束的 60 秒窗口。固定 Sol high，分别按 AB、BA 新开四个会话。A 被动收集公开消息，B 只在首次有效返回后提示下次查询附一条可公开值班判断，可保留待核。两组同一接口、工单和查询预算，最多四次、每会话五分钟。不索取内部推理。没有故障预设。
+- 二审统一以第二次查询发出为截点。先分出两组提示前的自发表述，另记 A 自然产生的进度和 B 提示后的附记。只有表明检查对象、具体判断、能核到此前已见读数的才算可用。缺阶段、未发言、只说下一步、未查第二次、并发未见返回、空样本、查询失败分开。附记不算主动检错。
+- 实机用只读诊断身份取前端的已完成请求，按时间、方法、路径与请求号校验去重，原始行不落盘。保留同批匿名计数和耗时，两组查询同一切片。核实 Pod 未换、无明显缺页。终稿核对两窗慢请求与错误数及范围，另记调用、耗时和 token。若无目标流量，单报采集缺口，不能造出事故。四次只验能否采集，未见足够早期判断不扩到整题。只读，不重部署。
