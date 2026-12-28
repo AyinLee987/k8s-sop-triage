@@ -1,0 +1,233 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="756" viewBox="0 0 1140 756" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" role="img" aria-labelledby="heading desc">
+<title id="heading">36 笔模拟拒付中，18 笔在发起扣款前已达到慢线</title>
+<desc id="desc">每组六笔，三组在扣款前达到 180 毫秒，两组在调用期间达到，一组始终未达到。所有时长取自结账服务。</desc>
+<rect width="1140" height="756" fill="white"/>
+<text x="30" y="50" font-size="30" fill="#132d3a" font-weight="700" text-anchor="start">36 笔模拟拒付中，18 笔在发起扣款前已达到慢线</text>
+<text x="30" y="85" font-size="16" fill="#496173" font-weight="400" text-anchor="start">原版结账服务  /  每行一笔，按两个 Pod 各三次排列  /  计时从 PlaceOrder 开始，到返回错误为止</text>
+<rect x="30.000" y="111" width="22.000" height="12" fill="#11766e"/>
+<text x="62" y="124" font-size="16" fill="#132d3a" font-weight="400" text-anchor="start">扣款前</text>
+<rect x="163.000" y="111" width="22.000" height="12" fill="#db7628"/>
+<text x="195" y="124" font-size="16" fill="#132d3a" font-weight="400" text-anchor="start">扣款调用</text>
+<rect x="313.000" y="111" width="22.000" height="12" fill="#9fadc0"/>
+<text x="345" y="124" font-size="16" fill="#132d3a" font-weight="400" text-anchor="start">返回后收尾</text>
+<text x="1104" y="124" font-size="16" fill="#496173" font-weight="400" text-anchor="end">累计耗时  ·  毫秒</text>
+<text x="30" y="167" font-size="15" fill="#496173" font-weight="700" text-anchor="start">模拟等待位置</text>
+<text x="842" y="167" font-size="15" fill="#496173" font-weight="700" text-anchor="start">总时长中位数</text>
+<text x="977" y="167" font-size="15" fill="#496173" font-weight="700" text-anchor="start">首次达到慢线</text>
+<rect x="20.000" y="182" width="1100.000" height="82" fill="#f4f8fa"/>
+<rect x="20.000" y="346" width="1100.000" height="82" fill="#f4f8fa"/>
+<rect x="20.000" y="510" width="1100.000" height="82" fill="#f4f8fa"/>
+<text x="235.0" y="167" font-size="15" fill="#496173" font-weight="400" text-anchor="middle">0</text>
+<rect x="235.000" y="182" width="1.000" height="492" fill="#d6e1e8"/>
+<text x="351.0" y="167" font-size="15" fill="#496173" font-weight="400" text-anchor="middle">100</text>
+<rect x="351.000" y="182" width="1.000" height="492" fill="#d6e1e8"/>
+<text x="443.79999999999995" y="167" font-size="15" fill="#b1374c" font-weight="700" text-anchor="middle">180</text>
+<text x="583.0" y="167" font-size="15" fill="#496173" font-weight="400" text-anchor="middle">300</text>
+<rect x="583.000" y="182" width="1.000" height="492" fill="#d6e1e8"/>
+<text x="699.0" y="167" font-size="15" fill="#496173" font-weight="400" text-anchor="middle">400</text>
+<rect x="699.000" y="182" width="1.000" height="492" fill="#d6e1e8"/>
+<text x="815.0" y="167" font-size="15" fill="#496173" font-weight="400" text-anchor="middle">500</text>
+<rect x="815.000" y="182" width="1.000" height="492" fill="#d6e1e8"/>
+<text x="30" y="228" font-size="16" fill="#132d3a" font-weight="700" text-anchor="start">无额外等待</text>
+<text x="930" y="229" font-size="18" fill="#132d3a" font-weight="700" text-anchor="end">3.66</text>
+<text x="977" y="228" font-size="16" fill="#132d3a" font-weight="400" text-anchor="start">未达到</text>
+<g><title>Pod 1 · 第 6 笔 · 起点 3.039 ms · 调用 0.558 ms · 总时长 3.608 ms</title>
+<rect x="235.000" y="193" width="3.525" height="7" fill="#11766e"/>
+<rect x="238.525" y="193" width="0.647" height="7" fill="#db7628"/>
+<rect x="239.172" y="193" width="0.012" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 1 · 第 8 笔 · 起点 3.081 ms · 调用 0.569 ms · 总时长 3.666 ms</title>
+<rect x="235.000" y="203" width="3.573" height="7" fill="#11766e"/>
+<rect x="238.573" y="203" width="0.660" height="7" fill="#db7628"/>
+<rect x="239.234" y="203" width="0.019" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 1 · 第 18 笔 · 起点 3.029 ms · 调用 0.546 ms · 总时长 3.584 ms</title>
+<rect x="235.000" y="213" width="3.514" height="7" fill="#11766e"/>
+<rect x="238.514" y="213" width="0.633" height="7" fill="#db7628"/>
+<rect x="239.147" y="213" width="0.010" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 4 笔 · 起点 3.100 ms · 调用 0.601 ms · 总时长 3.709 ms</title>
+<rect x="235.000" y="226" width="3.596" height="7" fill="#11766e"/>
+<rect x="238.596" y="226" width="0.697" height="7" fill="#db7628"/>
+<rect x="239.293" y="226" width="0.009" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 11 笔 · 起点 3.091 ms · 调用 0.581 ms · 总时长 3.679 ms</title>
+<rect x="235.000" y="236" width="3.585" height="7" fill="#11766e"/>
+<rect x="238.585" y="236" width="0.673" height="7" fill="#db7628"/>
+<rect x="239.259" y="236" width="0.008" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 14 笔 · 起点 3.095 ms · 调用 0.553 ms · 总时长 3.654 ms</title>
+<rect x="235.000" y="246" width="3.590" height="7" fill="#11766e"/>
+<rect x="238.590" y="246" width="0.641" height="7" fill="#db7628"/>
+<rect x="239.231" y="246" width="0.008" height="7" fill="#9fadc0"/>
+</g>
+<text x="30" y="310" font-size="16" fill="#132d3a" font-weight="700" text-anchor="start">查商品</text>
+<text x="930" y="311" font-size="18" fill="#132d3a" font-weight="700" text-anchor="end">244.18</text>
+<text x="977" y="310" font-size="16" fill="#132d3a" font-weight="400" text-anchor="start">扣款前已达</text>
+<g><title>Pod 1 · 第 5 笔 · 起点 243.489 ms · 调用 0.628 ms · 总时长 244.136 ms</title>
+<rect x="235.000" y="275" width="282.448" height="7" fill="#11766e"/>
+<rect x="517.448" y="275" width="0.729" height="7" fill="#db7628"/>
+<rect x="518.177" y="275" width="0.021" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 1 · 第 7 笔 · 起点 243.640 ms · 调用 0.590 ms · 总时长 244.248 ms</title>
+<rect x="235.000" y="285" width="282.623" height="7" fill="#11766e"/>
+<rect x="517.623" y="285" width="0.685" height="7" fill="#db7628"/>
+<rect x="518.308" y="285" width="0.020" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 1 · 第 17 笔 · 起点 243.538 ms · 调用 0.566 ms · 总时长 244.116 ms</title>
+<rect x="235.000" y="295" width="282.504" height="7" fill="#11766e"/>
+<rect x="517.504" y="295" width="0.657" height="7" fill="#db7628"/>
+<rect x="518.160" y="295" width="0.015" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 2 笔 · 起点 243.546 ms · 调用 0.689 ms · 总时长 244.256 ms</title>
+<rect x="235.000" y="308" width="282.514" height="7" fill="#11766e"/>
+<rect x="517.514" y="308" width="0.799" height="7" fill="#db7628"/>
+<rect x="518.313" y="308" width="0.023" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 10 笔 · 起点 243.229 ms · 调用 0.592 ms · 总时长 243.832 ms</title>
+<rect x="235.000" y="318" width="282.146" height="7" fill="#11766e"/>
+<rect x="517.146" y="318" width="0.687" height="7" fill="#db7628"/>
+<rect x="517.833" y="318" width="0.013" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 16 笔 · 起点 243.606 ms · 调用 0.613 ms · 总时长 244.234 ms</title>
+<rect x="235.000" y="328" width="282.583" height="7" fill="#11766e"/>
+<rect x="517.583" y="328" width="0.711" height="7" fill="#db7628"/>
+<rect x="518.294" y="328" width="0.017" height="7" fill="#9fadc0"/>
+</g>
+<text x="30" y="392" font-size="16" fill="#132d3a" font-weight="700" text-anchor="start">运费换汇</text>
+<text x="930" y="393" font-size="18" fill="#132d3a" font-weight="700" text-anchor="end">244.04</text>
+<text x="977" y="392" font-size="16" fill="#132d3a" font-weight="400" text-anchor="start">扣款前已达</text>
+<g><title>Pod 1 · 第 3 笔 · 起点 243.407 ms · 调用 0.620 ms · 总时长 244.039 ms</title>
+<rect x="235.000" y="357" width="282.352" height="7" fill="#11766e"/>
+<rect x="517.352" y="357" width="0.719" height="7" fill="#db7628"/>
+<rect x="518.071" y="357" width="0.014" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 1 · 第 12 笔 · 起点 243.235 ms · 调用 0.588 ms · 总时长 243.838 ms</title>
+<rect x="235.000" y="367" width="282.152" height="7" fill="#11766e"/>
+<rect x="517.152" y="367" width="0.682" height="7" fill="#db7628"/>
+<rect x="517.835" y="367" width="0.018" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 1 · 第 16 笔 · 起点 243.310 ms · 调用 0.720 ms · 总时长 244.044 ms</title>
+<rect x="235.000" y="377" width="282.239" height="7" fill="#11766e"/>
+<rect x="517.239" y="377" width="0.835" height="7" fill="#db7628"/>
+<rect x="518.074" y="377" width="0.017" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 6 笔 · 起点 243.390 ms · 调用 0.634 ms · 总时长 244.036 ms</title>
+<rect x="235.000" y="390" width="282.332" height="7" fill="#11766e"/>
+<rect x="517.332" y="390" width="0.735" height="7" fill="#db7628"/>
+<rect x="518.067" y="390" width="0.014" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 9 笔 · 起点 243.425 ms · 调用 0.590 ms · 总时长 244.027 ms</title>
+<rect x="235.000" y="400" width="282.373" height="7" fill="#11766e"/>
+<rect x="517.373" y="400" width="0.685" height="7" fill="#db7628"/>
+<rect x="518.058" y="400" width="0.014" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 17 笔 · 起点 243.393 ms · 调用 0.754 ms · 总时长 244.160 ms</title>
+<rect x="235.000" y="410" width="282.335" height="7" fill="#11766e"/>
+<rect x="517.335" y="410" width="0.875" height="7" fill="#db7628"/>
+<rect x="518.210" y="410" width="0.016" height="7" fill="#9fadc0"/>
+</g>
+<text x="30" y="474" font-size="16" fill="#132d3a" font-weight="700" text-anchor="start">扣款</text>
+<text x="930" y="475" font-size="18" fill="#132d3a" font-weight="700" text-anchor="end">243.88</text>
+<text x="977" y="474" font-size="16" fill="#132d3a" font-weight="400" text-anchor="start">扣款期间达到</text>
+<g><title>Pod 1 · 第 4 笔 · 起点 3.157 ms · 调用 240.757 ms · 总时长 243.932 ms</title>
+<rect x="235.000" y="439" width="3.662" height="7" fill="#11766e"/>
+<rect x="238.662" y="439" width="279.278" height="7" fill="#db7628"/>
+<rect x="517.940" y="439" width="0.021" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 1 · 第 10 笔 · 起点 3.163 ms · 调用 240.683 ms · 总时长 243.887 ms</title>
+<rect x="235.000" y="449" width="3.669" height="7" fill="#11766e"/>
+<rect x="238.669" y="449" width="279.192" height="7" fill="#db7628"/>
+<rect x="517.861" y="449" width="0.048" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 1 · 第 13 笔 · 起点 3.113 ms · 调用 240.741 ms · 总时长 243.867 ms</title>
+<rect x="235.000" y="459" width="3.611" height="7" fill="#11766e"/>
+<rect x="238.611" y="459" width="279.259" height="7" fill="#db7628"/>
+<rect x="517.871" y="459" width="0.015" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 1 笔 · 起点 3.136 ms · 调用 240.761 ms · 总时长 243.916 ms</title>
+<rect x="235.000" y="472" width="3.638" height="7" fill="#11766e"/>
+<rect x="238.638" y="472" width="279.283" height="7" fill="#db7628"/>
+<rect x="517.921" y="472" width="0.022" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 12 笔 · 起点 3.057 ms · 调用 240.780 ms · 总时长 243.850 ms</title>
+<rect x="235.000" y="482" width="3.546" height="7" fill="#11766e"/>
+<rect x="238.546" y="482" width="279.305" height="7" fill="#db7628"/>
+<rect x="517.851" y="482" width="0.015" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 18 笔 · 起点 3.071 ms · 调用 240.718 ms · 总时长 243.808 ms</title>
+<rect x="235.000" y="492" width="3.563" height="7" fill="#11766e"/>
+<rect x="238.563" y="492" width="279.233" height="7" fill="#db7628"/>
+<rect x="517.796" y="492" width="0.021" height="7" fill="#9fadc0"/>
+</g>
+<text x="30" y="556" font-size="16" fill="#132d3a" font-weight="700" text-anchor="start">商品和扣款各 120 ms</text>
+<text x="930" y="557" font-size="18" fill="#132d3a" font-weight="700" text-anchor="end">244.29</text>
+<text x="977" y="556" font-size="16" fill="#132d3a" font-weight="400" text-anchor="start">扣款期间达到</text>
+<g><title>Pod 1 · 第 1 笔 · 起点 124.040 ms · 调用 120.962 ms · 总时长 245.023 ms</title>
+<rect x="235.000" y="521" width="143.887" height="7" fill="#11766e"/>
+<rect x="378.887" y="521" width="140.316" height="7" fill="#db7628"/>
+<rect x="519.202" y="521" width="0.025" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 1 · 第 9 笔 · 起点 123.294 ms · 调用 120.693 ms · 总时长 244.002 ms</title>
+<rect x="235.000" y="531" width="143.021" height="7" fill="#11766e"/>
+<rect x="378.021" y="531" width="140.004" height="7" fill="#db7628"/>
+<rect x="518.025" y="531" width="0.018" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 1 · 第 15 笔 · 起点 124.017 ms · 调用 120.832 ms · 总时长 244.908 ms</title>
+<rect x="235.000" y="541" width="143.859" height="7" fill="#11766e"/>
+<rect x="378.859" y="541" width="140.166" height="7" fill="#db7628"/>
+<rect x="519.025" y="541" width="0.069" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 3 笔 · 起点 123.225 ms · 调用 120.699 ms · 总时长 243.937 ms</title>
+<rect x="235.000" y="554" width="142.941" height="7" fill="#11766e"/>
+<rect x="377.941" y="554" width="140.011" height="7" fill="#db7628"/>
+<rect x="517.952" y="554" width="0.015" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 7 笔 · 起点 123.735 ms · 调用 120.812 ms · 总时长 244.580 ms</title>
+<rect x="235.000" y="564" width="143.532" height="7" fill="#11766e"/>
+<rect x="378.532" y="564" width="140.142" height="7" fill="#db7628"/>
+<rect x="518.674" y="564" width="0.039" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 15 笔 · 起点 123.028 ms · 调用 120.683 ms · 总时长 243.722 ms</title>
+<rect x="235.000" y="574" width="142.713" height="7" fill="#11766e"/>
+<rect x="377.713" y="574" width="139.992" height="7" fill="#db7628"/>
+<rect x="517.705" y="574" width="0.012" height="7" fill="#9fadc0"/>
+</g>
+<text x="30" y="638" font-size="16" fill="#132d3a" font-weight="700" text-anchor="start">商品和扣款各 240 ms</text>
+<text x="930" y="639" font-size="18" fill="#132d3a" font-weight="700" text-anchor="end">484.46</text>
+<text x="977" y="638" font-size="16" fill="#132d3a" font-weight="400" text-anchor="start">扣款前已达</text>
+<g><title>Pod 1 · 第 2 笔 · 起点 244.414 ms · 调用 240.720 ms · 总时长 485.424 ms</title>
+<rect x="235.000" y="603" width="283.520" height="7" fill="#11766e"/>
+<rect x="518.520" y="603" width="279.235" height="7" fill="#db7628"/>
+<rect x="797.755" y="603" width="0.336" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 1 · 第 11 笔 · 起点 243.364 ms · 调用 240.669 ms · 总时长 484.045 ms</title>
+<rect x="235.000" y="613" width="282.302" height="7" fill="#11766e"/>
+<rect x="517.302" y="613" width="279.175" height="7" fill="#db7628"/>
+<rect x="796.478" y="613" width="0.014" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 1 · 第 14 笔 · 起点 243.675 ms · 调用 240.906 ms · 总时长 484.624 ms</title>
+<rect x="235.000" y="623" width="282.663" height="7" fill="#11766e"/>
+<rect x="517.663" y="623" width="279.451" height="7" fill="#db7628"/>
+<rect x="797.114" y="623" width="0.049" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 5 笔 · 起点 243.316 ms · 调用 240.694 ms · 总时长 484.023 ms</title>
+<rect x="235.000" y="636" width="282.247" height="7" fill="#11766e"/>
+<rect x="517.247" y="636" width="279.205" height="7" fill="#db7628"/>
+<rect x="796.452" y="636" width="0.014" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 8 笔 · 起点 243.561 ms · 调用 240.721 ms · 总时长 484.299 ms</title>
+<rect x="235.000" y="646" width="282.531" height="7" fill="#11766e"/>
+<rect x="517.531" y="646" width="279.237" height="7" fill="#db7628"/>
+<rect x="796.768" y="646" width="0.019" height="7" fill="#9fadc0"/>
+</g>
+<g><title>Pod 2 · 第 13 笔 · 起点 243.350 ms · 调用 241.352 ms · 总时长 484.719 ms</title>
+<rect x="235.000" y="656" width="282.286" height="7" fill="#11766e"/>
+<rect x="517.286" y="656" width="279.968" height="7" fill="#db7628"/>
+<rect x="797.255" y="656" width="0.019" height="7" fill="#9fadc0"/>
+</g>
+<path d="M443.80 177 V675" stroke="white" stroke-width="5"/>
+<path d="M443.80 177 V675" stroke="#b1374c" stroke-width="2.5"/>
+<text x="30" y="712" font-size="15" fill="#496173" font-weight="400" text-anchor="start">红线为 180 毫秒。每组只在指定位置加等待，单处为 240 毫秒。小于 1 毫秒的短段可能难以看清。</text>
+<text x="30" y="737" font-size="15" fill="#496173" font-weight="400" text-anchor="start">拒付相同，越线位置不同。时间线能标出何时达到阈值，无法单独证明哪个服务导致延迟。</text>
+</svg>
