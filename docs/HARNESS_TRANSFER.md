@@ -1211,3 +1211,12 @@ A、B、C 为独立会话。补充配送记录后，下一步随窗口分开。�
 - 本机 sop-lab-2 现有单节点 Kubernetes v1.36.4，两个容器就绪，各累计重启 2 次。首张 [/metrics/probes 投影](LIVENESS_SAMPLES.csv)读页用时 63 ms。购物车 2 次成功，其中 1 次超过 100 ms，合计 591.18 ms。Redis 8 次成功均在 100 ms 以内，合计 3.24 ms。两路失败、未知序列都未出现。只有启动以来的累计值，不能据此判断持续慢。
 - 第二轮采集器只报 `identity check`。它同时检查了节点、就绪、目标数量、实例、探针配置、进程时刻和采集时钟，无法追溯具体条件。停下后两者均就绪且重启数仍为 2，不排除检查当时的变化。未证实 kubelet 重启、网络故障或录入错误。
 - [复算](../scripts/liveness_projection.py)运行 `python -B -m scripts.liveness_projection`，本批必为 incomplete。仅复算已脱敏计数和拒判，不重新访问集群。首张匿名标记由单次随机密钥生成，不可跨采集关联。判定依据是操作者的已有权限，不代表诊断 Agent 能自行读取。75 项相关测试通过。
+
+## 第四十九轮提案 v1　把身份校验失败定位到具体一步
+
+第 48 轮无法知道监控读数在哪一步失去了连续性。误接两次不同进程的累计计数会产生错误增量，无解释地丢弃同一进程的观测又会让补查一直无法完成。先让拒判可复核，不降低判据。
+
+- [v1.36.4 的普通指标注册表](https://github.com/kubernetes/kubernetes/blob/v1.36.4/staging/src/k8s.io/component-base/metrics/legacyregistry/registry.go#L47-L58)使用[进程收集器](https://github.com/kubernetes/kubernetes/blob/v1.36.4/vendor/github.com/prometheus/client_golang/prometheus/process_collector_procfsenabled.go#L26-L45)。[procfs 的计算](https://github.com/kubernetes/kubernetes/blob/v1.36.4/vendor/github.com/prometheus/procfs/proc_stat.go#L214-L220)包括系统启动时间与进程起始计数。[探针页](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/server/server.go#L506-L514)另行[注册启动时刻](https://github.com/kubernetes/kubernetes/blob/v1.36.4/staging/src/k8s.io/component-base/metrics/processstarttime.go#L30-L45)，失败时可能取注册时的当前时间。不能预期两者必然相同。
+- 一审增加合成单字段、组合变化、时间边界、重复和缺失标志对照。要求原检查和分项检查在相同材料上的接受与否完全一致，并能指出触发的字段和阶段。未满足就先修脚本，不取现场数据。评估正常结构内的判定，结构损坏和读取失败单列。
+- 二审保留第 48 轮三次只读访问的次序与约 60 秒间隔，仍在原测试节点。节点、Pod、原进程时刻的校验逐项输出。补查探针页只提取进程启动标志，不统计该页业务探测结果。按浮点秒精确比较，列同轮前后、相对首读及两来源偏差。新标志仅旁证，恒定差异、个别变化或缺失不改原判。检查失败不再形成连贯的观测窗。若仅时刻不一致，继续单列独立时刻读数；目标或节点变更、访问失败立即停止。
+- 只保留匿名投影、时间差、检查项与错误类别。三次稳定则记未复现，任何变化都不能填补上轮历史。无额外模型调用、故障注入或权限变更。可执行。
