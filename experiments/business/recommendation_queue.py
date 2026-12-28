@@ -111,13 +111,14 @@ class LoggedRelay(rig.Relay):
 
 class Plan:
     def __init__(self, group, reference=None):
-        check(group in GROUPS)
+        check(group in (*GROUPS, "reset"))
         check((group == "pause") == bool(reference))
         self.lock = threading.Lock()
         self.hops = {}
         self.group = group
         self.reference = reference
         self.timeline = []
+        self.cuts = []
 
     def relay(self, port, side):
         check(side in SIDES and side not in self.hops)
@@ -135,9 +136,16 @@ class Plan:
         frame = self.timeline[-1]
         with self.lock:
             frame.append(_now())
+            if self.group in ("barrier", "reset"):
+                self.cuts.append({k: len(h.blocks) for k, h in self.hops.items()})
+                if self.group == "reset":
+                    # A previous reader may have received bytes before this
+                    # boundary. Only the locked enqueue selects their policy.
+                    for h in self.hops.values():
+                        h.delay = 0
             signals = (
                 [h.marker() for h in self.hops.values()]
-                if self.group == "barrier"
+                if self.group in ("barrier", "reset")
                 else []
             )
         if self.group == "pause":
@@ -150,6 +158,7 @@ class Plan:
     def summary(self):
         return {
             "group": self.group,
+            **({"cuts": self.cuts} if self.cuts else {}),
             "timeline": self.timeline,
             "hops": {
                 k: {"frames": h.marks.frames, "blocks": h.blocks}
@@ -207,7 +216,7 @@ def in_block(frames, start, stop):
     return included if left == stop else []
 
 
-def waits(blocks, frames, timeline, side, rows):
+def waits(blocks, frames, timeline, side, rows, *, cuts=None, reset=False):
     end_for = trailers(frames)
     attached = {}
     left = 0
@@ -226,10 +235,16 @@ def waits(blocks, frames, timeline, side, rows):
             and taken >= finished
             and end > left
         )
-        check(
-            at + 1000 * rig.settings(rows[batch]["mode"])[2 if side == "local" else 3]
-            == due
-        )
+        planned = rig.settings(rows[batch]["mode"])[2 if side == "local" else 3]
+        if cuts is not None:
+            before = index < cuts[batch][side]
+            if before:
+                check(entered <= marker and done <= _resume)
+            else:
+                check(entered >= marker)
+                if reset:
+                    planned = 0
+        check(at + 1000 * planned == due)
         check(sent + 5 >= due)
         finished = done
         if entered > marker:
@@ -255,6 +270,8 @@ def waits(blocks, frames, timeline, side, rows):
             _a, b, _ = calls[sid]
             lo, hi = (n1, b) if side == "local" else (f1, n1)
             check(lo <= at <= sent <= hi and policy == batch)
+            if cuts is not None:
+                check(idx < cuts[batch][side])
             candidates = []
             intervals = []
             for j, (types, prior) in enumerate(timings[:idx]):
@@ -312,7 +329,19 @@ def verify(archive):
     from . import recommendation_route_eval as ev
 
     plan, rows = archive["plan"], archive["rows"]
-    check(plan["group"] in GROUPS and len(plan["timeline"]) == len(rows))
+    check(plan["group"] in (*GROUPS, "reset") and len(plan["timeline"]) == len(rows))
+    cuts = plan.get("cuts")
+    if plan["group"] == "reset":
+        check(cuts is not None)
+    if cuts is not None:
+        check(len(cuts) == len(rows) and plan["group"] in ("reset", "barrier"))
+        for side in SIDES:
+            sizes = [c[side] for c in cuts]
+            check(
+                all(type(v) is int for v in sizes)
+                and sizes == sorted(set(sizes))
+                and 0 < sizes[0] <= sizes[-1] <= len(plan["hops"][side]["blocks"])
+            )
     for i, (start, marker, end) in enumerate(plan["timeline"]):
         if i:
             check(plan["timeline"][i - 1][-1] <= start)
@@ -326,7 +355,13 @@ def verify(archive):
     for side in SIDES:
         h = plan["hops"][side]
         found, count, extra = waits(
-            h["blocks"], h["frames"], plan["timeline"], side, rows
+            h["blocks"],
+            h["frames"],
+            plan["timeline"],
+            side,
+            rows,
+            cuts=cuts,
+            reset=plan["group"] == "reset",
         )
         impacts.extend(found)
         chained.extend(extra)
