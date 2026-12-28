@@ -13,6 +13,87 @@ def test_generated_checkpoint_matches_checked_in_copy():
     )
 
 
+def test_recent_outcomes_distinguish_visibility_from_wrong_decisions():
+    orders = report.order_pair_observation(report.ROOT)
+    assert "444 毫秒" in orders and "1/16" in orders and "四稿都没改" in orders
+    notes = report.note_position_observation(report.ROOT)
+    assert "一次并行" in notes and "7/7" in notes
+    cases = report.symptom_arrival_observation(report.ROOT)
+    assert "3 份摘要" in cases and "两名读者均未见" in cases
+
+
+@pytest.mark.parametrize(
+    ("session", "changes"),
+    [
+        ("01", {"first_extra": "2"}),
+        ("01", {"extra": "1110"}),
+        ("01", {"issues": "1"}),
+        ("06", {"correct": "0011"}),
+        ("06", {"shown": "1"}),
+    ],
+)
+def test_order_trajectory_must_identify_the_same_unresolved_mistake(
+    tmp_path, session, changes
+):
+    name = "EMPTY_CART_INTERVAL.csv"
+    shutil.copyfile(report.ROOT / name, tmp_path / name)
+    _alter_reading(tmp_path, "ORDER_HANDOFF.csv", {"session": session}, changes)
+    with pytest.raises(ValueError):
+        report.order_pair_observation(tmp_path)
+
+
+def test_order_interval_requires_the_currency_match(tmp_path):
+    _alter_reading(
+        tmp_path,
+        "EMPTY_CART_INTERVAL.csv",
+        {"run": "FL02-r1"},
+        {"with_currency": "90418581"},
+    )
+    with pytest.raises(ValueError, match="original order"):
+        report.order_pair_observation(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("session", "changes"),
+    [
+        ("1", {"note": "1"}),
+        ("2", {"separate": "0"}),
+        ("4", {"a": "D"}),
+        ("5", {"a": "D", "b": "D"}),
+    ],
+)
+def test_note_needs_separate_reads_and_both_raters(tmp_path, session, changes):
+    _alter_reading(
+        tmp_path, "DISPATCH_NOTE_POSITIONS.csv", {"session": session}, changes
+    )
+    with pytest.raises(ValueError, match="note"):
+        report.note_position_observation(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"primary": "0"},
+        {"errors": "0"},
+        {"first_5xx": "3"},
+        {"last_5xx": "1"},
+        {"end_5xx": "0"},
+    ],
+)
+def test_symptoms_need_both_classes_and_earlier_batches(tmp_path, changes):
+    _alter_reading(tmp_path, "SYMPTOM_ARRIVALS.csv", {"case": "FL09-r2"}, changes)
+    with pytest.raises(ValueError, match="symptom"):
+        report.symptom_arrival_observation(tmp_path)
+
+
+def test_symptom_decisions_cannot_be_inferred_from_observations_alone(tmp_path):
+    name = "SYMPTOM_ARRIVALS.csv"
+    shutil.copyfile(report.ROOT / name, tmp_path / name)
+    (tmp_path / "HARNESS_TRANSFER.md").write_text("", encoding="utf8")
+    with pytest.raises(ValueError, match="decision review"):
+        report.symptom_arrival_observation(tmp_path)
+
+
 @pytest.mark.parametrize(
     ("target", "field", "value"),
     [

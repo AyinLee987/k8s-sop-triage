@@ -1596,6 +1596,101 @@ def quota_observation(folder):
     )
 
 
+def order_pair_observation(folder):
+    timings = load(folder, "EMPTY_CART_INTERVAL", ("run",), 24)
+    sample = next(r for r in timings if r["run"] == "FL02-r1")
+    if (
+        sample["reading"] != "whole"
+        or sample["choices"] != "90418581|444265603"
+        or sample["delta_ns"] != sample["with_currency"]
+        or sample["delta_ns"] != "444265603"
+    ):
+        raise ValueError("recheck the original order interval")
+    rows = load(folder, "ORDER_HANDOFF", ("block", "shown"), 16)
+    pairs = {(str(i), flag) for i in range(1, 9) for flag in "01"}
+    if {(r["block"], r["shown"]) for r in rows} != pairs or {
+        r["session"] for r in rows
+    } != {f"{n:02}" for n in range(1, 17)}:
+        raise ValueError("recheck order sessions")
+    for r in rows:
+        disclosed = r["shown"] == "1"
+        miss = r["session"] == "01"
+        if (
+            r["target"] != ("A" if int(r["block"]) % 2 else "B")
+            or (miss and (disclosed or r["block"] != "6"))
+            or r["state"] != ("MUUU" if disclosed else "MMMM")
+            or r["correct"] != ("0000" if miss else "1111")
+            or r["extra"] != ("1111" if miss else "0000")
+            or r["first_extra"] != str(int(miss))
+            or r["issues"] != "0"
+        ):
+            raise ValueError("recheck order alternatives and self-report")
+    return (
+        f"- [按币种区分两笔订单](HARNESS_TRANSFER.md#第一百二十三轮结果)后，一单从发货到邮件收件约 {int(sample['delta_ns']) / 1e6:.0f} 毫秒，清空购物车耗时仍未知。"
+        f"[同案交班](HARNESS_TRANSFER.md#第一百二十四轮结果)中，{frac(r['first_extra'] == '1' for r in rows)} 次从首稿起多留两种不可能的配对，四稿都没改，也没主动指出。"
+    )
+
+
+def note_position_observation(folder):
+    rows = load(folder, "DISPATCH_NOTE_POSITIONS", ("session",), 8)
+    if Counter((r["arm"], r["task"]) for r in rows) != {
+        (arm, task): 2 for arm in "BC" for task in ("checkout", "product")
+    }:
+        raise ValueError("recheck note comparison")
+    for r in rows:
+        parallel = r["session"] == "1"
+        if (
+            r["calls"] != "2"
+            or r["prompted"] != str(int(r["arm"] == "B"))
+            or {r["period1"], r["period2"]} != {"recent", "older"}
+            or (parallel and r["arm"] != "B")
+            or r["note"] != r["separate"]
+            or r["separate"] != str(int(not parallel))
+            or r["a"] != r["b"]
+            or r["a"] != ("-" if parallel else "F")
+        ):
+            raise ValueError("recheck note opportunities and votes")
+    notes = [r for r in rows if r["note"] == "1"]
+    if len(notes) != 7:
+        raise ValueError("recheck parallel count")
+    return (
+        f"- [提醒写进度的 {len(rows)} 次测试](HARNESS_TRANSFER.md#第一百二十七轮结果)，一次并行查询。"
+        f"分开查询时，{frac(r['a'] == r['b'] == 'F' for r in notes)} 条附记只复述事实，没说明能排除什么或下一步如何区分原因。两题均无慢请求或报错。"
+    )
+
+
+def symptom_arrival_observation(folder):
+    rows = load(folder, "SYMPTOM_ARRIVALS", ("case",), 24)
+    primary = {r["case"] for r in rows if int(r["slow"]) > int(r["errors"]) > 0}
+    if (
+        primary != {"FL03-r1", "FL09-r2", "FL10-r1"}
+        or primary != {r["case"] for r in rows if r["primary"] == "1"}
+        or sum(int(r["batches"]) for r in rows) != 451
+    ):
+        raise ValueError("recheck symptom selection")
+    for r in rows:
+        if r["case"] in primary and not (
+            0
+            < int(r["first_slow_non5"])
+            < int(r["first_5xx"])
+            == int(r["first_both"])
+            < int(r["batches"])
+            and r["last_slow_non5"] == r["last_5xx"] == "0"
+            and r["lost_slow_non5"] == r["lost_5xx"] == "0"
+            and min(int(r["end_slow_non5"]), int(r["end_5xx"])) > 0
+        ):
+            raise ValueError("recheck symptom visibility")
+    # Evidence availability is tabulated. The readers' decision is in the report.
+    text = (folder / "HARNESS_TRANSFER.md").read_text(encoding="utf8")
+    result = text.partition("\n## 第一百二十八轮结果\n")[2].partition("\n## ")[0]
+    if "更未发现因此关掉慢请求调查的决定" not in result:
+        raise ValueError("recheck symptom decision review")
+    return (
+        f"- [复查 {len(rows)} 份旧调查](HARNESS_TRANSFER.md#第一百二十八轮结果)，{len(primary)} 份摘要同时确认有未报 5xx 的慢请求和 5xx。"
+        "三份都先查到前者，末批回包两类都没有。两名读者均未见因查到 5xx 而停查慢请求的明确决定。"
+    )
+
+
 def checkpoint(folder=ROOT):
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
         old = [r for r in csv.DictReader(stream) if r["phase"] == "transfer"]
@@ -1644,16 +1739,19 @@ def checkpoint(folder=ROOT):
         raise ValueError("recheck the true frontend deletion before rendering")
     return f"""# 排障 Agent 自纠进度
 
-**保留原 SOP。分容器限流数据仅供按需预览，单容器不默认展开。** 补足计数减少了交班中建议补查的项目，尚未证明能提高自主纠错率。
+**保留原 SOP。** Sol 复核时能指出个别错误原句，尚未证明能稳定找准首次跑偏的位置。
 
 ### Agent 能自己找到最早写错的那一步吗
 
 {checkout_retraction_observation(folder)}
 {request_link_observation(folder)}
-{direct_caller_observation(folder)}
-{ratio_observation(folder)}
+{order_pair_observation(folder)}
+{note_position_observation(folder)}
+{symptom_arrival_observation(folder)}
 
 ### 值班时要不要多看一张限流表
+
+分容器限流数据仅供按需预览，单容器不默认展开。
 
 {quota_observation(folder)}
 {alert_scope_observation(folder)}
@@ -1674,6 +1772,8 @@ def checkpoint(folder=ROOT):
 <details>
 <summary>展开原始轨迹、交班复核、工具覆盖和数字核验实验</summary>
 
+{direct_caller_observation(folder)}
+{ratio_observation(folder)}
 {first_person_observation(folder)}
 - [原始调查](LOG_SOURCE_CLAIMS.csv)中，拿到来源可核的日志后、交卷前还有文字说明的仅 {frac(int(r["interim_after_page"]) > 0 for r in early)}。没写判断的轮次不能当成判断正确。
 {combined_observation(folder)}
