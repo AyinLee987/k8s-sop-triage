@@ -1189,3 +1189,12 @@ A、B、C 为独立会话。补充配送记录后，下一步随窗口分开。�
 - 累计值受 600 个历史快样本影响，窗口均值分不开首两行，桶能保留频数差异。观察长度改变会使过半判定翻转。恰好 100 ms 记入快桶。若只盯成功均值，最后一行仍显示 2 ms。
 - **无法区分的四对。** 仅业务操作变慢与一切正常。共享暂停恰好只影响购物车探测与短暂的购物车路径等待。仅 Redis 探测线程受阻与直连路径等待。跨窗口完成与窗内开始后完成。每对都可构造完全相同的输入，不能凭一侧快就排除该侧业务故障，也不能把等待定到某个 Pod 入向。
 - [复算](../scripts/liveness_windows.py)运行 `python -B -I -S scripts/liveness_windows.py`。输入要求完整且无重名冲突，身份与进程代次须由外部核验。未提供采集器。33 项相关测试通过。另对第 45 轮提交 0fb0e7a9 做了隔离的全量复验，44,938 项通过。
+
+## 第四十八轮提案 v1　在原测试集群实际能否取得两路读数
+
+[项目专用 kind 配置](PARALLEL.md)记录 Kubernetes v1.36.4。该版的[登记](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/server/server.go#L506-L516)和[记录条件](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/prober/worker.go#L318-L332)与上一轮一致。[官方说明](https://kubernetes.io/docs/concepts/cluster-administration/system-metrics/)指出探测端点与常规指标的生命周期不同。此处只验证测试操作者实际能否读到，不推断诊断账号的能力。
+
+- 一审缩小为一套现有测试集群。按本机 [Docker Desktop 启动方式](https://docs.docker.com/reference/cli/docker/desktop/start/)正常启动。既有容器可能自动恢复。先选 sop-lab-2，仅在其节点未自动恢复时看 sop-lab-3。不手动部署或更改集群。不改权限、不重新发令牌、不执行容器内命令。先核本机回环地址、独立上下文、项目节点和两个目标。版本和采样前状态另记。
+- 原容器内指标工具读取 cAdvisor，当前条件下改走测试操作者已有的本地 kubectl 配置。固定只读节点和两项 Pod 元数据以及该节点的 /metrics、/metrics/probes。只做这几项读取。[节点代理权限](https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/)本身权限很大，不得下放给 Agent。不保留整页、凭据、其他业务数据或原始身份。
+- 二审增加每轮采样前后的目标 Pod 和 kubelet 进程代次校验。启动就绪后在共同边界取三页，间隔约 60 秒，保留起止时间。从每一页同时取两路存活探测，按第 47 轮的字段和条件复算。前后都是观察窗，不假定已恢复健康。样本缺失、权限拒绝、版本或标签不符、身份变化或计数冲突保留失败，不为改善指标换环境或重取。
+- 只要能绑定并核对两路两窗，就确认有条件做这种采集。与合成对照分列。计数可用但第一窗已有慢样本时不做正常基线比较。没有注入，不估检出率，不能判断哪个服务出了故障。零新增实验模型调用。可执行。
