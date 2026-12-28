@@ -1788,3 +1788,9 @@ kubectl get pods -n "$NAMESPACE" -o 'custom-columns=NAME:.metadata.name,DECLARED
 - 72 笔业务均匹配唯一有效服务端记录，内长外短 12 笔，内短外长 18 笔，两段都长 12 笔，两段都短 30 笔。与等待安排及独立计时分档均一致，未见错判或待核。另 6 条不属于已登记请求的追踪未参与。外层时长差比中继记录的回包后等待多 1.07 至 1.73 ms，还包括通信和调用开销。相同分档不代表原始分布相等。
 - 这六批只有六个独立 Pod。各组均为回环链路、单笔串行、主动开启追踪，未模拟真实链路抖动、前端限流或真实服务队列。可在取得同笔追踪时复核等待范围，不用健康结果排除慢业务，也不将差值归为网络。未改旧题结论。
 - 首次启动时操作者脚本把缺省的卷列表当作必填项，读取前报错，保留失败记录并清理后修正。随后六组完成，所有临时空间已回收，原商城 15/15 就绪。未调用模型。[工作负载](../experiments/business/catalog_boundary_pod.py)、[采集器](../experiments/business/catalog_boundary_worker.py)、[去标识计时](CATALOG_BOUNDARY.json)可用 `python -B -m scripts.catalog_boundary` 离线复算，有私有记录时另加 `--source <目录>` 核对容器身份、启动配置和原观测。61 项相关测试通过。
+
+## 第七十三轮提案 v1　筛出的慢记录能代表多少慢请求
+
+**可执行。** 值班时按耗时找案例很有用，但选中的请求可能不能代表整体。[Hindsight，NSDI 2023](https://www.usenix.org/conference/nsdi23/presentation/zhang-lei)针对症状保留个案。[Tempo](https://grafana.com/docs/tempo/latest/traceql/construct-traceql-queries/)能按 span 或 trace 耗时筛选，[OpenTelemetry 延迟策略](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/tailsamplingprocessor/README.md)看整条追踪的首尾。[概率采样规范](https://opentelemetry.io/docs/specs/otel/trace/tracestate-probability-sampling/)没有给非概率样本定义调整计数。[Grafana 配置示例](https://grafana.com/docs/opentelemetry/collector/sampling/tail/)先生成指标再抽样。本轮只回放选择条件，不复现采集器。
+- **首审改动。** 按方法合并第 72 轮六组正式数据，各 36 笔。是故意配比的两个离线集合，不当作同一个现场。每笔客户端时间均可见，≥180 ms 为慢。对慢请求分别问目录服务端是否至少 80 ms、客户端耗时减去服务端时长是否至少 80 ms，各自严格过半才答是，两项可以重叠。不评主因或网络。A 看全部客户端慢笔对应的服务端记录。B 只展示服务端达到 180 ms 的记录，另分能否保证过阈全收。C 从客户端慢笔中等量均匀不放回，按组合数算全分布。比较样本直接投票与对缺失值求上下界。
+- **二审改动。** 若采样前能做同笔关联，直接计数即可。只拿到整种方法的服务端分桶时才试 D。各桶为不超过 40 ms、大于 40 且小于 80、至少 80 且小于 180、至少 180。D 单独及与 B 合用均核对快笔也占桶。假设同一批、完整一一对应、每笔服务端耗时不大于客户端。按整数纳秒找所有相容分配的极值。若缺少配对或分母保证，不把这些界带到生产。对四个问题列答对、答错、待核。只有分桶比可见个案多解决至少一问且无越界才保留用法，否则停止。旧数据探索性复算，20 分钟、10 MB，无集群和模型请求，不改评分。
