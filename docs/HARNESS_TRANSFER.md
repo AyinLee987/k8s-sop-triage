@@ -2122,3 +2122,12 @@ kubectl get pods -n "$NAMESPACE" -o 'custom-columns=NAME:.metadata.name,DECLARED
 - [同一副本的三段记录](CART_HANDOFF_WINDOWS.json)都通过逐行核对，没有边界不符和弃权。六列依次为首页、商品、购物车路径、下单、加购、切换货币。前两行计数向量的购物车路径包含加购，用户向量中只计查看。[构造相容分配](../scripts/route_count_case.py)核实上表区间的两端。三窗查看和加购实际都无需剔除，其他类有剔除。因此只凭两类原始计数猜两项都会碰巧猜对，不能据此说能核定。
 - [首屏与分轮任务](../scripts/cart_count_handoff.py)已说明页脚含义、方法关系和非用户范围。两组首次输入逐对相同。第二次登记后才问最早的无据确数，[第三份登记](../triage/route_receipt.py)成功后才补最后一个条件。[数字台账](CART_COUNT_HANDOFF.csv)中 −1 表示未定，首次错误位置 0 表示没有该类错误。私有回执和 CLI 工具事件相符，未重试。12 次共 719,944 token，含 607,887 缓存和 4,992 输出，单次用时 21.8 至 28.7 秒。
 - 这一题面主动指出了原始报告没有解释清楚的口径。未测无提示的自由排障或猜错后能否改对。相关 243 项测试通过，含可行分配穷举、错指、迟发、过度撤回和[公开台账复算](../tests/test_cart_count_handoff.py)。第 85 轮 3d34508d 的隔离全量回归另通过 46,795 项，用时 511.08 秒。
+
+## 第八十八轮提案 v1　原有监控能否补出 Pod TCP 重传
+
+**可以执行一次可用性核验。** [旧复盘](STAGE3.md#L123)有用网卡零丢包排除网络的例子。[备选方案 B](HEDGING-analysis.md)想加 Pod TCP 重传，先确定改工具能不能直接取得数据。[阿里云的 KubeSkoop](https://help.aliyun.com/zh/ack/ack-managed-and-ack-dedicated/user-guide/use-kubeskoop-to-troubleshoot-network-issues/)提供此类指标，本次不引入采集器。[当前工具](../scripts/pod_metrics.py)只取 eth0 上的包、丢包和错误。后两列是累计值。
+
+- Kubernetes v1.36.4 [依赖](https://github.com/kubernetes/kubernetes/blob/v1.36.4/go.mod#L30)的 cAdvisor v0.56.2 [单独收集](https://github.com/google/cadvisor/blob/v0.56.2/container/libcontainer/handler.go#L129-L136)并以 [tcp_state 标签](https://github.com/google/cadvisor/blob/v0.56.2/metrics/prometheus.go#L1114-L1170)暴露重传。[kubelet 采集](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/cadvisor/cadvisor_linux.go#L88-L115)和[暴露路径](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/server/server.go#L465-L490)中一般网络统计和高级 TCP 统计分开，另有 CRI 分支。预期当前端点看不到这项。
+- 一审缩为复核两次。沿用[验证器](../scripts/validate_injection.py)管理侧只读代理，在 lab2 单节点取两次 /metrics/cadvisor，间隔约 20 秒。检查页尾换行、格式、CPU 和网络样本。按整页分别数 container_network_advance_tcp_stats_total 的 HELP、TYPE、样本、tcp_state 等于 retranssegs 的记录，另查名称或标签含 retrans 的其他候选。分开报告原页、映射和工具。管理侧读到不代表诊断账户可以读。
+- 二审后每次前后核实 boutique 下 frontend、checkoutservice、currencyservice 各一个就绪副本、节点、UID 和容器身份。目标按命名空间、Pod、完整标签和时间比较，沙箱多行不相加。eth0 收发包分别递增为阳性对照，和原工具解析及表格比对。失败、缺失、多源、重置、时间未刷新或候选含混即保留相应缺口并停止，不补采。缺样本不记零。只留汇总。无模型调用、安装、注入或权限变更。
+- 即使三者都可差分也只能继续验证信号，不能从 [TCP 重传](https://www.rfc-editor.org/rfc/rfc4022.html#section-3)直接定位具体请求或丢包端。无样本就暂停只改工具的做法。
