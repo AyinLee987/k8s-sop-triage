@@ -1,3 +1,4 @@
+import json
 import shutil
 
 import pytest
@@ -9,6 +10,19 @@ def test_generated_checkpoint_matches_checked_in_copy():
     assert report.checkpoint() == (report.ROOT / "HARNESS_CHECKPOINT.md").read_text(
         encoding="utf8"
     )
+
+
+def test_cluster_summary_needs_both_probe_and_client_evidence(tmp_path):
+    path = tmp_path / "CART_LIVENESS.json"
+    for key in ("calls", "samples"):
+        data = json.loads((report.ROOT / path.name).read_text(encoding="utf8"))
+        if key == "calls":
+            data[key][72]["reads"] = 0
+        else:
+            data[key][1]["ordinary_ok"] = False
+        path.write_text(json.dumps(data), encoding="utf8")
+        with pytest.raises(ValueError):
+            report.cluster_observation(tmp_path)
 
 
 def test_corrupted_duplicate_cannot_silently_inflate_a_score(tmp_path):

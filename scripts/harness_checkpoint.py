@@ -4,11 +4,36 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import sys
 from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / "docs"
+
+
+def cluster_observation(folder):
+    # The standalone -I -S invocation needs the in-tree, stdlib-only assessor.
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts.cart_liveness_trial import evaluate
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    evidence = json.loads((folder / "CART_LIVENESS.json").read_text(encoding="utf8"))
+    result = evaluate(evidence)
+    if not result["supported"] or any(
+        p["extra"] or p["multiple_reads"] for p in result["calls"]["phases"]
+    ):
+        raise ValueError("check business and probe evidence before rendering")
+    probes = sum(x["observed"] for x in result["probes"]["windows"])
+    a, b, c = result["calls"]["phases"]
+    return (
+        f"真实集群里，延后购物车读取 Redis 的回包，GetCart 中位耗时从 {a['median']:.2f} ms "
+        f"升到 {b['median']:.2f} ms，撤销后回到 {c['median']:.2f} ms。每段 {a['n']} 次。"
+        f"购物车和 Redis 的 {probes} 次直连存活探测均成功且未超过 100 ms。"
+    )
 
 
 def load(folder, name, unique, size):
@@ -88,6 +113,10 @@ def checkpoint(folder=ROOT):
 - [受控两次取证](P0_QUERY_BUDGET.md)里，自主选择时 {frac(r["actual"] == "none" for r in seats if r["free"] == "1")} 没有出现可定位的失败。指定首查后有 {sum(r["actual"] == "submit" for r in seats)} 次错误能定位到交卷，一次重新引入已排除的解释，一次没用上新反证。只能据此区分错误类型。
 - [原始调查](LOG_SOURCE_CLAIMS.csv)中，拿到来源可核的日志后、交卷前还有文字说明的仅 {frac(int(r["interim_after_page"]) > 0 for r in early)}。没写判断的轮次不能当成判断正确。
 - [重新交班](CATALOG_RECHECK.csv)只给两页日志时，{frac(r["valid"] == "1" and r["confirmed"] == "-" for r in judged)} 次没有确认任何根因。[两页检索](HANDOFF_EVIDENCE.md)改用原稿关键词加来源区分，能找到配置和运行表现的稿子从 {recall("B")} 变成 {recall("D")}，仍缺少将两页可靠关联的依据。
+
+### 探针正常，能排除业务变慢吗
+
+{cluster_observation(folder)}两路探测都绕过了增加等待的位置。这个[单 Pod 实验](HARNESS_TRANSFER.md#第五十一轮结果)说明排障时还需核实实际调用，未测试 V4 原有网络故障的端点识别率。
 
 各行分母包括同题重复。动作、证据覆盖和整题得分不能相加。上表是公开账表复算，不能代替核对私有证据。[分轮方法和限制](HARNESS_TRANSFER.md)保留了样本选择及未达标结果。
 
