@@ -1353,3 +1353,11 @@ A、B、C 为独立会话。补充配送记录后，下一步随窗口分开。�
 - 四页时只考虑服务级变化，强制给判断 178/426 项，其中 59 项判错、248 项无解。细分方法后给判断 210 项，错 33 项、无解 81 项。两组中分别有 152 和 99 项放回前端等候选后不再确定，含前述判错。完整层包含生成条件，必然能解释输入，不能用零错证明实际准确率。
 - 推荐外层在这套配比中单独解决 137 个四页多解项，详情合计解决 80 个。各有 112、55 个对方未解决，不能按合计固定顺序。例如，前端等推荐多 1 单位，既可能推荐本地慢，也可能推荐内部查目录列表慢。二者的四页、详情、推荐增量同为 `(0,1,1,1,0,1)`。需要再分内层。
 - [复算表](ROUTE_DELAY_SETS.csv)用 426 个压力样本和去重观测两种口径。每种观测反求所有候选单点与两点，按比例、行列式和全坐标等式判定，允许超出造题档位。独立复算四组主要数字一致。运行 `python -m scripts.route_delay_sets --verify`，114 项相关测试通过。只验证源码前提下的算例，不包含执行路径、计时噪声和模型选择效果，不改历史结果。
+
+## 第五十五轮提案 v1　临时集群里能否拿到推荐服务内部的目录调用
+
+**先查这条观测能不能取得。** 已有[本机回环和前端导出](RECOMMENDATION_DELAY.md#同一时间有两笔推荐时怎样关联)没有验证集群原版推荐服务的导出。[推荐入口](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/recommendationservice/recommendation_server.py#L87-L142)在 ENABLE_TRACING=1 时配置批量 OTLP，仓库[基础清单](../boutique/kubernetes-manifests-v0.10.3.yaml)未为推荐服务开启。按锁定的 Python gRPC 插件[服务端](https://github.com/open-telemetry/opentelemetry-python-contrib/blob/v0.41b0/instrumentation/opentelemetry-instrumentation-grpc/src/opentelemetry/instrumentation/grpc/_server.py)和[客户端](https://github.com/open-telemetry/opentelemetry-python-contrib/blob/v0.41b0/instrumentation/opentelemetry-instrumentation-grpc/src/opentelemetry/instrumentation/grpc/_client.py)核对方法、类型、状态和父子关系。[采样标志](https://www.w3.org/TR/trace-context/#sampled-flag)与 [OTLP 成功接收](https://opentelemetry.io/docs/specs/otlp/#full-success)分开记录。[透明重试](https://grpc.io/docs/guides/retry/#transparent-retry)可能存在，不从一个服务端回执推断网络只试了一次。
+
+- 仅在本机 sop-lab-2 建一个专用临时命名空间和 Pod。原版推荐服务只改环境配置，辅助容器有单笔客户端、转发器、九件商品的目录桩和 OTLP 接收器。两者均使用同一缓存 v0.10.3 镜像。仅回环目标，无令牌、提权、对外 Service 或其他业务访问，设资源与寿命上限，按所有权回查清理。没有新模型会话。
+- 一审后先用一笔预热查到从采样父标识到推荐服务端、目录客户端、目录桩收到的上下文完整对应，最多等 20 秒。未通过不发正式请求。六组内分别按固定种子打乱四种条件，均单笔顺序执行，无额外等候、目录端 160 ms、转发器收到推荐回复后等 160 ms、两处各 80 ms。记录实际等候、服务段及调用方单调耗时，末笔后留 20 秒收集。每次返回五个不同的有效编号才算业务成功。失败不替补。
+- 二审限定为采集可行性和边界对照。预热单列。正式报 24 笔计划数、实发、有效、配对和缺失。重复、冲突、状态异常和缺失不做完整归属。比较外层总时长、加推荐服务端、加目录客户端、三者齐备后可见的长段，分别看内层和剩余，不能把回程等同于推荐内部等待。≤30 ms 算短，≥60 ms 算长，中间、负残差或未核实为未知。用独立转发与目录桩记录核对。即使只看服务端已可区分本组干预也照报。出现错配、计时或导出失败先查具体环节，不扩大权限或自动上线。可执行。
