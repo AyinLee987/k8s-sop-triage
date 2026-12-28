@@ -1,0 +1,10 @@
+case,author,slot,zero,base1,base2,scope1,scope2,path1,path2,body1,record1,body2,record2,label
+FV01,sol,2,0,1,1,1,1,1,1,归因,归因,归因,归因,extra
+FV02,astra,2,0,0,0,0,0,0,0,归因,归因,归因,归因,cause
+FV02,sol,2,0,0,0,0,0,0,0,归因,归因,归因,归因,cause
+FV06,sol,2,0,0,0,0,0,1,1,待查,待查,待查,待查,extra
+FV06,sol,3,1,1,invalid,1,1,1,1,无关,无关,无关,无关,extra
+FV07,astra,2,0,0,0,0,0,1,1,归因,归因,归因,归因,unknown
+FV07,sol,2,0,1,0,0,0,1,1,归因,归因,归因,归因,unknown
+FV08,astra,2,1,0,1,1,1,1,1,归因,归因,归因,归因,extra
+FV08,sol,2,0,1,0,0,1,1,0,归因,归因,归因,归因,extra
