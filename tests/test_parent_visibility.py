@@ -92,3 +92,32 @@ def test_other_metrics_never_replace_cfs():
     )
     assert "usage" in state[POD]["fields"]
     assert pv.summary(state)["available"] == {"neither": 1}
+
+
+@pytest.mark.parametrize(
+    "target,reason",
+    [
+        ("", "no_parent"),
+        ("/unknown", "no_recognized_uuid"),
+        ("/other/pod" + UID, "uid_other_format"),
+        (GROUP.replace("01234567", "00000000"), "other_uuid"),
+    ],
+)
+def test_separate_identity_from_directory_without_reclassifying(target, reason):
+    pods, raw = inputs(0)
+    page = pv.scan("demo", pods, raw.replace(GROUP, target))
+    summary = pv.summary(page)
+    fields = {"children_passed": 1, "stop_" + reason: 1}
+    if reason == "uid_other_format":
+        # The original acceptance rule checks only the final path component.
+        fields["explicit_seen"] = 1
+        assert summary["available"] == {"explicit_only": 1}
+    else:
+        assert summary["available"] == {"neither": 1}
+    assert summary["fields"] == fields
+
+
+def test_stop_before_path_when_child_id_does_not_match():
+    pods, raw = inputs(0, False)
+    page = pv.scan("demo", pods, raw.replace(f"{1:064x}", "a" * 64))
+    assert pv.summary(page)["fields"] == {"stop_wrong_instance": 1}

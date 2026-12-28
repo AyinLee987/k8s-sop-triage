@@ -28,14 +28,28 @@ def canonical(path, uid):
     return False
 
 
-def _directory(index, pod):
+def _mismatch(paths, uid):
+    if len(paths) != 1:
+        return "different_parents"
+    path = next(iter(paths))
+    if not path or path == "/":
+        return "no_parent"
+    if uid in path.replace("_", "-") or uid.replace("-", "") in path:
+        return "uid_other_format"
+    if re.search(r"[0-9a-f]{8}(?:[-_][0-9a-f]{4}){3}[-_][0-9a-f]{12}", path):
+        return "other_uuid"
+    return "no_recognized_uuid"
+
+
+def _directory(index, pod, flags):
     paths = set()
     for name in pod["containers"]:
         _, sample = paired._read(index, pod["name"], name)
         group = next(iter(sample.members[pm.PERIODS]))[1]
-        paths.add(group.rsplit("/", 1)[0])
+        paths.add(group.rpartition("/")[0])
+    flags.add("children_passed")
     if len(paths) != 1 or not canonical(next(iter(paths)), pod["uid"]):
-        raise counters._Unmeasured("parent_path")
+        raise counters._Unmeasured(_mismatch(paths, pod["uid"]))
     return paths.pop()
 
 
@@ -84,6 +98,7 @@ def scan(ns, pods, raw):
             "fields": set(),
         }
         if not uid:
+            state["fields"].add("stop_no_uid")
             continue
         old = [
             entry
@@ -99,13 +114,15 @@ def scan(ns, pods, raw):
             state["fields"].add("explicit_seen")
             state["explicit"] = _metrics(old)
         try:
-            path = _directory(index, pod)
-        except counters._Unmeasured:
+            path = _directory(index, pod, state["fields"])
+        except counters._Unmeasured as exc:
+            state["fields"].add("stop_" + str(exc))
             continue
         flags = state["fields"]
         flags.add("child_link")
         items = groups.get(path, [])
         if not items:
+            flags.add("stop_parent_absent")
             continue
         flags.add("direct_seen")
         if any(
@@ -131,6 +148,8 @@ def scan(ns, pods, raw):
         ):
             flags.add("labels_incomplete")
         state["direct"] = _metrics(items)
+        if not state["direct"]:
+            flags.add("stop_invalid_pair" if CPU <= kinds else "stop_missing_pair")
     return out
 
 
