@@ -46,3 +46,19 @@ def test_nested_times_need_an_independent_wait_marker(tmp_path):
     dest.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError):
         report.recommendation_observation(tmp_path)
+
+
+def test_cart_checkpoint_checks_timing_agreement(tmp_path):
+    for filename in (
+        "PAIRED_CART_PRIORITY.json",
+        "CART_PRIORITY_TRIAL.json",
+        "CART_TRACE_TRIAL.json",
+    ):
+        shutil.copyfile(report.ROOT / filename, tmp_path / filename)
+    assert "18/30" in report.cart_priority(tmp_path)
+    ledger = tmp_path / "CART_TRACE_TRIAL.json"
+    data = json.loads(ledger.read_text(encoding="utf8"))
+    data[0]["rows"][1][2][-2] = 400_000_000
+    ledger.write_text(json.dumps(data), encoding="utf8")
+    with pytest.raises(ValueError, match="recheck client"):
+        report.cart_priority(tmp_path)

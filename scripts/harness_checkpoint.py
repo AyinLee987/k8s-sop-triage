@@ -87,6 +87,54 @@ def nested_choices(folder):
     )
 
 
+def cart_priority(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import cart_priority_trial as priority
+        from scripts import cart_trace_trial as clocks
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    def read(name):
+        return json.loads((folder / name).read_text(encoding="utf8"))
+
+    history = read("PAIRED_CART_PRIORITY.json")
+    results = priority.hist.evaluate(history)
+    historical = results["totals"]["independent"]
+    n = sum(historical[:3])
+    measured = priority.compare(read("CART_PRIORITY_TRIAL.json"))
+    linked = clocks.audit(read("CART_TRACE_TRIAL.json"))
+    records = linked["totals"]
+    scores = measured["totals"]
+    judgments = linked["scores"]
+    if (
+        n != 11
+        or measured["near"] != 4
+        or records["complete"] != records["planned"]
+        or records["inside"] != records["upload"]
+        or records["timing_disagreement"]
+        or records["fixture_disagreement"]
+        or any(x["wrong_calls"] for x in judgments.values())
+        or judgments["bound_add"]["both"] != judgments["bound_get"]["both"]
+    ):
+        raise ValueError("recheck client and fixture evidence")
+    points = records["complete"]
+    groups = sum(v for k, v in scores["ratio"].items() if k != "false_alarm")
+    return (
+        f"[四道旧题的 {n} 份慢加购调查](HARNESS_TRANSFER.md#第六十三轮结果)里，"
+        f"比较商品页与加购的中位耗时，{historical[0]} 份选对先查的调用，{historical[2]} 份没选。"
+        f"换到[原版前端的受控对照](HARNESS_TRANSFER.md#第六十四轮结果)，"
+        f"看两者比值只选对 {scores['ratio']['aligned']}/{groups} 组。"
+        "商品页约 1.2 秒、加购约 0.2 秒，既可能是查商品慢，也可能是写车慢叠加商品页推荐慢。\n\n"
+        f"[临时开启前端追踪](HARNESS_TRANSFER.md#第六十五轮结果)后，"
+        f"{points} 笔加购都能取得查商品和写车的客户端计时。"
+        f"已知两段串行时，只给总耗时和其中一段，仍有 {points - judgments['bound_get']['both']}/{points} 笔"
+        "无法判断另一段是否达到 180 ms。建议在有追踪权限时核对同笔两段。原商城未开这项导出。"
+    )
+
+
 def load(folder, name, unique, size):
     with (folder / f"{name}.csv").open(encoding="utf8", newline="") as stream:
         rows = list(csv.DictReader(stream))
@@ -174,6 +222,10 @@ def checkpoint(folder=ROOT):
 {recommendation_observation(folder)}
 
 {nested_choices(folder)}
+
+### 慢加购应该先查商品目录还是购物车
+
+{cart_priority(folder)}
 
 各行分母包括同题重复。动作、证据覆盖和整题得分不能相加。上表是公开账表复算，不能代替核对私有证据。[分轮方法和限制](HARNESS_TRANSFER.md)保留了样本选择及未达标结果。
 
