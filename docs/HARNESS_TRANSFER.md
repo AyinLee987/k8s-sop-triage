@@ -1377,3 +1377,11 @@ A、B、C 为独立会话。补充配送记录后，下一步随窗口分开。�
 - 完整性核实后分别遮挡计时。只按总时长的短、长档位判断，能确定两处都短的 6 笔，余 18 笔无法分配。加推荐服务端后，用服务段和外层差值对应两处加时，24/24 匹配。改为加目录客户端也是 24/24。加齐后再分推荐服务内部、目录调用之外的时间，24/24 都短。所有组的分段与独立实测加时相符。非注入时间可能包含调度、序列化和传输。
 - **仍有混淆。** 没有在推荐服务内部另加等待，服务段长恰好对应目录慢。不能声称增加目录计时能再纠正本组误判。默认 Agent 无此逐次观测。本批没有运行前端、完整下单链或模型。只在隔离测试用运维权限启用导出。
 - [私有回环 Pod 生成器](../experiments/business/recommendation_probe_pod.py)与[辅助进程](../experiments/business/recommendation_probe_worker.py)不包含集群操作。重放[相对纳秒与匿名序号](RECOMMENDATION_PROBE.json)使用 `python -m scripts.recommendation_probe`，不需要管理员权限。93 项相关测试通过。
+
+## 第五十六轮提案 v1　同样卡在推荐服务内部，能否发现误归目录
+
+[AWS 客户问题与复现](https://aws.amazon.com/blogs/containers/choosing-container-logging-options-to-avoid-backpressure/)记录过日志写入阻塞应用。[固定版日志配置](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/recommendationservice/logger.py)同步写标准输出。[应用取完列表后才记日志](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/recommendationservice/recommendation_server.py#L61-L77)。本项目未发现该日志的真实阻塞事故。要验证的风险是拿推荐服务端长耗时直接指认目录。只在第 55 轮同等隔离条件下，用实验启动入口在指定记录的 [Python 过滤器](https://docs.python.org/3.12/library/logging.html#filter-objects)内等候，保留原方法和正常输出。没有堵塞实际日志管道。
+
+- 一审后分两批建临时 Pod。每批独立预热并核验完整导出。先做不等候、只在目录等待 240 ms、只在记录列表时等待 240 ms。须前两层在两次慢例中均长、内层仅目录组长且所有分段正确，才开第二批。第二批预热后另设一笔零等待，控制失败即停。三个位置为目录桩、推荐内部记录列表处、转发回复。正式四组各随机一次遍历全部八种组合，共 32 笔。额外等待总量为零或 240 ms，各活动点等分。
+- 二审要求同一请求只触发一次，零等待也记时。用单调时钟核对各点实际等候，另在服务端跨度上记[核验事件](https://opentelemetry.io/docs/specs/otel/trace/api/#add-events)，验证完整落在目录客户端结束后、推荐服务端结束前。核验与服务端计时共用导出链。正式结果缺失、计时不符和冲突均保留，不替补。
+- 判读只用外层加允许看到的计时。先求同笔同步调用的区间差，再分 ≤30 ms 短、≥60 ms 长，其他未知。禁用总量、强度反推组合，隐藏标记、触发点、顺序与配置。合并段短仅说明子段都短，合并段长不分配。对照外层、再给推荐服务端、改给目录客户端、两处全给。另对照把推荐服务端长直接判给目录的简化规则。报三段完整匹配、误判、未知和目录一项的结果。不得从残差确认日志或网络机制。仅合成请求，两批各一次，无模型调用，不改项目默认设置。可执行。
