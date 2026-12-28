@@ -1,0 +1,348 @@
+[
+  {
+    "client": "v1.36.1",
+    "end": "2026-12-28T10:53:54Z",
+    "mode": "main",
+    "records": {
+      "recovered": {
+        "after": [
+          2,
+          "running",
+          null,
+          true,
+          17
+        ],
+        "before": [
+          2,
+          "running",
+          null,
+          true,
+          17
+        ],
+        "display": {
+          "code": 0,
+          "current": 0,
+          "previous": 0,
+          "shown": 0,
+          "status": "success"
+        },
+        "pages": {
+          "business": {
+            "code": 0,
+            "err": "",
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:53:51.234084820Z BUSINESS_RECOVERED\n"
+          },
+          "current": {
+            "code": 0,
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:53:51.234084820Z BUSINESS_RECOVERED\n[pod/receipt-sample/log-shipper] 2026-12-28T10:53:36.595588646Z HELPER_RUNNING\n"
+          },
+          "helper": {
+            "code": 1,
+            "err": "Error from server (BadRequest): previous terminated container \"log-shipper\" in pod \"receipt-sample\" not found\n",
+            "out": ""
+          },
+          "history": {
+            "code": 0,
+            "err": "",
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:53:39.199819367Z BUSINESS_EXIT_2\n"
+          },
+          "previous": {
+            "code": 1,
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:53:39.199819367Z BUSINESS_EXIT_2\nError from server (BadRequest): previous terminated container \"log-shipper\" in pod \"receipt-sample\" not found\n"
+          },
+          "split": {
+            "code": 1,
+            "err": "Error from server (BadRequest): previous terminated container \"log-shipper\" in pod \"receipt-sample\" not found\n",
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:53:39.199819367Z BUSINESS_EXIT_2\n"
+          }
+        },
+        "stable": true
+      },
+      "waiting": {
+        "after": [
+          2,
+          "running",
+          null,
+          true,
+          17
+        ],
+        "before": [
+          1,
+          "waiting",
+          "CrashLoopBackOff",
+          false,
+          17
+        ],
+        "display": {
+          "code": 0,
+          "current": 0,
+          "previous": 0,
+          "shown": 0,
+          "status": "success"
+        },
+        "pages": {
+          "business": {
+            "code": 0,
+            "err": "",
+            "out": ""
+          },
+          "current": {
+            "code": 0,
+            "out": "[pod/receipt-sample/log-shipper] 2026-12-28T10:53:36.595588646Z HELPER_RUNNING\n"
+          },
+          "helper": {
+            "code": 1,
+            "err": "Error from server (BadRequest): previous terminated container \"log-shipper\" in pod \"receipt-sample\" not found\n",
+            "out": ""
+          },
+          "history": {
+            "code": 0,
+            "err": "",
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:53:39.199819367Z BUSINESS_EXIT_2\n"
+          },
+          "previous": {
+            "code": 1,
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:53:39.199819367Z BUSINESS_EXIT_2\nError from server (BadRequest): previous terminated container \"log-shipper\" in pod \"receipt-sample\" not found\n"
+          },
+          "split": {
+            "code": 1,
+            "err": "Error from server (BadRequest): previous terminated container \"log-shipper\" in pod \"receipt-sample\" not found\n",
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:53:39.199819367Z BUSINESS_EXIT_2\n"
+          }
+        },
+        "stable": false
+      }
+    },
+    "same_exit": true,
+    "start": "2026-12-28T10:53:36Z",
+    "states": [
+      [
+        0,
+        "waiting",
+        "ContainerCreating",
+        null
+      ],
+      [
+        0,
+        "running",
+        null,
+        null
+      ],
+      [
+        1,
+        "running",
+        null,
+        17
+      ],
+      [
+        1,
+        "terminated",
+        null,
+        17
+      ],
+      [
+        1,
+        "waiting",
+        "CrashLoopBackOff",
+        17
+      ],
+      [
+        2,
+        "running",
+        null,
+        17
+      ]
+    ]
+  },
+  {
+    "client": "v1.36.1",
+    "end": "2026-12-28T10:54:33Z",
+    "mode": "single",
+    "records": {
+      "recovered": {
+        "after": [
+          2,
+          "running",
+          null,
+          true,
+          17
+        ],
+        "before": [
+          2,
+          "running",
+          null,
+          true,
+          17
+        ],
+        "display": {
+          "code": 0,
+          "current": 0,
+          "previous": 1,
+          "shown": 1,
+          "status": "success"
+        },
+        "pages": {
+          "business": {
+            "code": 0,
+            "err": "",
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:54:31.439917945Z BUSINESS_RECOVERED\n"
+          },
+          "current": {
+            "code": 0,
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:54:31.439917945Z BUSINESS_RECOVERED\n"
+          },
+          "history": {
+            "code": 0,
+            "err": "",
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:54:17.611481176Z BUSINESS_EXIT_2\n"
+          },
+          "previous": {
+            "code": 0,
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:54:17.611481176Z BUSINESS_EXIT_2\n"
+          },
+          "split": {
+            "code": 0,
+            "err": "",
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:54:17.611481176Z BUSINESS_EXIT_2\n"
+          }
+        },
+        "stable": true
+      }
+    },
+    "same_exit": true,
+    "start": "2026-12-28T10:54:14Z",
+    "states": [
+      [
+        0,
+        "waiting",
+        "ContainerCreating",
+        null
+      ],
+      [
+        0,
+        "running",
+        null,
+        null
+      ],
+      [
+        1,
+        "running",
+        null,
+        17
+      ],
+      [
+        1,
+        "terminated",
+        null,
+        17
+      ],
+      [
+        2,
+        "running",
+        null,
+        17
+      ]
+    ]
+  },
+  {
+    "client": "v1.36.1",
+    "end": "2026-12-28T10:55:02Z",
+    "mode": "reverse",
+    "records": {
+      "recovered": {
+        "after": [
+          2,
+          "running",
+          null,
+          true,
+          17
+        ],
+        "before": [
+          2,
+          "running",
+          null,
+          true,
+          17
+        ],
+        "display": {
+          "code": 0,
+          "current": 0,
+          "previous": 0,
+          "shown": 0,
+          "status": "success"
+        },
+        "pages": {
+          "business": {
+            "code": 0,
+            "err": "",
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:55:00.690487810Z BUSINESS_RECOVERED\n"
+          },
+          "current": {
+            "code": 0,
+            "out": "[pod/receipt-sample/log-shipper] 2026-12-28T10:54:45.094505382Z HELPER_RUNNING\n[pod/receipt-sample/server] 2026-12-28T10:55:00.690487810Z BUSINESS_RECOVERED\n"
+          },
+          "helper": {
+            "code": 1,
+            "err": "Error from server (BadRequest): previous terminated container \"log-shipper\" in pod \"receipt-sample\" not found\n",
+            "out": ""
+          },
+          "history": {
+            "code": 0,
+            "err": "",
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:54:47.941642748Z BUSINESS_EXIT_2\n"
+          },
+          "previous": {
+            "code": 1,
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:54:47.941642748Z BUSINESS_EXIT_2\nError from server (BadRequest): previous terminated container \"log-shipper\" in pod \"receipt-sample\" not found\n"
+          },
+          "split": {
+            "code": 1,
+            "err": "Error from server (BadRequest): previous terminated container \"log-shipper\" in pod \"receipt-sample\" not found\n",
+            "out": "[pod/receipt-sample/server] 2026-12-28T10:54:47.941642748Z BUSINESS_EXIT_2\n"
+          }
+        },
+        "stable": true
+      }
+    },
+    "same_exit": true,
+    "start": "2026-12-28T10:54:44Z",
+    "states": [
+      [
+        0,
+        "waiting",
+        "ContainerCreating",
+        null
+      ],
+      [
+        0,
+        "running",
+        null,
+        null
+      ],
+      [
+        0,
+        "terminated",
+        null,
+        null
+      ],
+      [
+        1,
+        "running",
+        null,
+        17
+      ],
+      [
+        1,
+        "terminated",
+        null,
+        17
+      ],
+      [
+        2,
+        "running",
+        null,
+        17
+      ]
+    ]
+  }
+]
