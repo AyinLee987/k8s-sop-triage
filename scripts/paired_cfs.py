@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
-from scripts import validate_injection as vi
+from scripts import cfs_counters as counters
+from scripts import pod_metrics as pm
 
 
 def _index(observation, namespace):
@@ -38,10 +39,12 @@ def _index(observation, namespace):
     samples = defaultdict(dict)
     claims = defaultdict(set)
     for host, raw in texts.items():
-        for key, row in vi.parse(raw, namespace, by_container=True).items():
+        for key, row in pm.parse(
+            raw, namespace, by_container=True, exact_cfs=True
+        ).items():
             pod, container = key.split("/")
             samples[pod, container][host] = row
-            for metric in (vi.PERIODS, vi.THROTTLED, vi.USAGE):
+            for metric in (pm.PERIODS, pm.THROTTLED, pm.USAGE):
                 for _, group, *_ in row.members.get(metric, {}):
                     if group:
                         claims[host, group].add(key)
@@ -51,7 +54,7 @@ def _index(observation, namespace):
 def _read(index, pod, name):
     inventory, samples, claims, owners, hosts = index
     if pod not in inventory or name not in inventory[pod][2]:
-        raise vi._Unmeasured("not_declared")
+        raise counters._Unmeasured("not_declared")
     host, uid, _, limited, instances = inventory[pod]
     cid, restarts = instances.get(name, (None, None))
     if not (
@@ -61,22 +64,24 @@ def _read(index, pod, name):
         and restarts >= 0
         and re.fullmatch(r"(containerd|cri-o|docker)://[0-9a-f]{64}", cid or "")
     ):
-        raise vi._Unmeasured("unknown_instance")
+        raise counters._Unmeasured("unknown_instance")
     if host not in hosts:
-        raise vi._Unmeasured("host_unavailable")
+        raise counters._Unmeasured("host_unavailable")
     if len(owners[host, cid]) != 1:
-        raise vi._Unmeasured("ambiguous_series")
+        raise counters._Unmeasured("ambiguous_series")
     incoming = samples.get((pod, name), {})
     if incoming and set(incoming) != {host}:
-        raise vi._Unmeasured("wrong_source")
+        raise counters._Unmeasured("wrong_source")
     row = incoming.get(host, {})
-    if not row.keys() & {vi.PERIODS, vi.THROTTLED} and not getattr(row, "invalid", ()):
-        raise vi._Unmeasured("missing_metric" if name in limited else "no_quota_sample")
+    if not row.keys() & {pm.PERIODS, pm.THROTTLED} and not getattr(row, "invalid", ()):
+        raise counters._Unmeasured(
+            "missing_metric" if name in limited else "no_quota_sample"
+        )
     groups = set()
-    for metric in (vi.PERIODS, vi.THROTTLED):
-        members = vi._members(row, metric)
+    for metric in (pm.PERIODS, pm.THROTTLED):
+        members = counters._members(row, metric)
         if len(members) != 1:
-            raise vi._Unmeasured("ambiguous_series")
+            raise counters._Unmeasured("ambiguous_series")
         ((owner, group, cpu, interface),) = members
         if (
             owner != name
@@ -85,7 +90,7 @@ def _read(index, pod, name):
             or interface
             or len(claims[host, group]) != 1
         ):
-            raise vi._Unmeasured("ambiguous_series")
+            raise counters._Unmeasured("ambiguous_series")
         groups.add(group)
     runtime, token = cid.split("://")
     prefix = {"docker": "docker", "cri-o": "crio", "containerd": "cri-containerd"}[
@@ -93,11 +98,11 @@ def _read(index, pod, name):
     ]
     valid_leaf = {token, f"{prefix}-{token}.scope"}
     if len(groups) != 1 or next(iter(groups)).split("/")[-1] not in valid_leaf:
-        raise vi._Unmeasured("wrong_instance")
-    if vi.USAGE in row.invalid or any(
-        k[1] not in groups for k in row.members.get(vi.USAGE, {})
+        raise counters._Unmeasured("wrong_instance")
+    if pm.USAGE in row.invalid or any(
+        k[1] not in groups for k in row.members.get(pm.USAGE, {})
     ):
-        raise vi._Unmeasured("conflicting_cpu")
+        raise counters._Unmeasured("conflicting_cpu")
     return (host, uid, cid, restarts, name in limited), row
 
 
@@ -105,14 +110,14 @@ def _member(before, after, pod, name):
     a, left = _read(before, pod, name)
     b, right = _read(after, pod, name)
     if a != b:
-        raise vi._Unmeasured("identity_changed")
-    n, d = vi._period_counts(left, right)
-    p0, p1, t0, t1 = next(iter(vi._pairs(left, right, vi.PERIODS).values()))
-    h0, h1, *_ = next(iter(vi._pairs(left, right, vi.THROTTLED).values()))
+        raise counters._Unmeasured("identity_changed")
+    n, d = counters._period_counts(left, right)
+    p0, p1, t0, t1 = next(iter(counters._pairs(left, right, pm.PERIODS).values()))
+    h0, h1, *_ = next(iter(counters._pairs(left, right, pm.THROTTLED).values()))
     if max(p1, h1) >= 2**53:
-        raise vi._Unmeasured("unsafe_integer")
+        raise counters._Unmeasured("unsafe_integer")
     if not 946684800000 <= t0 < t1 < 4102444800000:
-        raise vi._Unmeasured("bad_time_unit")
+        raise counters._Unmeasured("bad_time_unit")
     return {
         "first": [t0, int(h0), int(p0)],
         "last": [t1, int(h1), int(p1)],
@@ -134,7 +139,7 @@ def paired(namespace, first, last):
         for name in sorted(names):
             try:
                 rows[name] = _member(before, after, pod, name)
-            except vi._Unmeasured as exc:
+            except counters._Unmeasured as exc:
                 rows[name] = {"status": str(exc)}
         current = out[pod] = {"members": rows, "status": "incomplete"}
         if any(p == pod and c not in names for i in (before, after) for p, c in i[1]):

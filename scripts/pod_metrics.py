@@ -27,6 +27,7 @@ import sys
 import time
 import urllib.request
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 
 WANTED = (
     "container_cpu_usage_seconds_total",
@@ -130,10 +131,11 @@ def _cfs(row):
     )
 
 
-def parse(text: str, namespace: str, by_container: bool = False) -> dict:
+def parse(text: str, namespace: str, by_container: bool = False, *, exact_cfs: bool = False) -> dict:
     """{pod: {metric: (value, timestamp_ms)}} summed over the pod's containers (network series are per pod, eth0 only).
-    by_container: keys are "pod/container" and the network series are left out. Only the validation script asks for this
-    (to see which container of a pod is throttled); the agent's table stays per pod, like a pod-level dashboard."""
+    by_container: keys are "pod/container" and the network series are left out.
+    exact_cfs: reject CFS numbers changed by conversion to float in the offline paired reader.
+    The default agent table stays per Pod."""
     out: dict = {}
     for line in text.splitlines():
         if not line.startswith("container_"):
@@ -152,10 +154,13 @@ def parse(text: str, namespace: str, by_container: bool = False) -> dict:
             continue
         try:
             value = float(m.group(3))
+            if (exact_cfs and name in (PERIODS, THROTTLED)
+                    and (not math.isfinite(value) or Decimal(m.group(3)) != value)):
+                raise ValueError("inexact CFS count")
             ts = int(m.group(4)) if m.group(4) else 0
             if ts > 2**63 - 1:
                 raise ValueError("bad timestamp")
-        except ValueError:
+        except (ValueError, InvalidOperation):
             value, ts = math.nan, 0
         key = f"{labels['pod']}/{labels['container']}" if by_container else labels["pod"]
         out.setdefault(key, Metrics()).add(name, labels, value, ts)
