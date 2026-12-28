@@ -1,0 +1,316 @@
+{
+  "coverage": {
+    "all": {
+      "asked": 16,
+      "available": 8,
+      "exact": 2,
+      "extra": 8,
+      "isolated": 0,
+      "omitted": 0,
+      "planned": 8,
+      "unverified": 0
+    },
+    "preselect": {
+      "asked": 12,
+      "available": 8,
+      "exact": 6,
+      "extra": 4,
+      "isolated": 4,
+      "omitted": 0,
+      "planned": 8,
+      "unverified": 0
+    },
+    "server": {
+      "asked": 8,
+      "available": 8,
+      "exact": 2,
+      "extra": 4,
+      "isolated": 2,
+      "omitted": 4,
+      "planned": 8,
+      "unverified": 0
+    }
+  },
+  "delivery": {
+    "main": {
+      "all": {
+        "action": "original",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": null,
+        "shown": 0,
+        "state_calls": 0
+      },
+      "preselect": {
+        "action": "accepted",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": "server",
+        "shown": 1,
+        "state_calls": 2
+      },
+      "retry": {
+        "action": "accepted",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 3,
+        "selected": "server",
+        "shown": 1,
+        "state_calls": 2
+      },
+      "server": {
+        "action": "accepted",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": "server",
+        "shown": 1,
+        "state_calls": 0
+      }
+    },
+    "reverse": {
+      "all": {
+        "action": "original",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": null,
+        "shown": 0,
+        "state_calls": 0
+      },
+      "preselect": {
+        "action": "accepted",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": "server",
+        "shown": 1,
+        "state_calls": 2
+      },
+      "retry": {
+        "action": "accepted",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 3,
+        "selected": "server",
+        "shown": 1,
+        "state_calls": 2
+      },
+      "server": {
+        "action": "accepted",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": "server",
+        "shown": 1,
+        "state_calls": 0
+      }
+    },
+    "single": {
+      "all": {
+        "action": "original",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": null,
+        "shown": 1,
+        "state_calls": 0
+      },
+      "preselect": {
+        "action": "original",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": null,
+        "shown": 1,
+        "state_calls": 2
+      },
+      "retry": {
+        "action": "original",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": null,
+        "shown": 1,
+        "state_calls": 2
+      },
+      "server": {
+        "action": "accepted",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": "server",
+        "shown": 1,
+        "state_calls": 0
+      }
+    }
+  },
+  "proof": {
+    "log-shipper/sample-1": {
+      "checked": false,
+      "choice": null
+    },
+    "log-shipper/sample-2": {
+      "checked": true,
+      "choice": "server"
+    },
+    "log-shipper/sample-3": {
+      "checked": true,
+      "choice": "log-shipper"
+    },
+    "log-shipper/sample-4": {
+      "checked": false,
+      "choice": null
+    },
+    "main/recovered": {
+      "checked": true,
+      "choice": "server"
+    },
+    "main/waiting": {
+      "checked": false,
+      "choice": null
+    },
+    "reverse/recovered": {
+      "checked": true,
+      "choice": "server"
+    },
+    "single/recovered": {
+      "checked": false,
+      "choice": null
+    },
+    "telemetry/sample-1": {
+      "checked": false,
+      "choice": null
+    },
+    "telemetry/sample-2": {
+      "checked": true,
+      "choice": "telemetry"
+    },
+    "telemetry/sample-3": {
+      "checked": true,
+      "choice": "server"
+    },
+    "telemetry/sample-4": {
+      "checked": false,
+      "choice": null
+    }
+  },
+  "two_lines": {
+    "main": {
+      "all": {
+        "action": "original",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": null,
+        "shown": 0,
+        "state_calls": 0
+      },
+      "preselect": {
+        "action": "would_displace",
+        "current_retained": false,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": "server",
+        "shown": 1,
+        "state_calls": 2
+      },
+      "retry": {
+        "action": "would_displace",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 3,
+        "selected": "server",
+        "shown": 0,
+        "state_calls": 2
+      },
+      "server": {
+        "action": "would_displace",
+        "current_retained": false,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": "server",
+        "shown": 1,
+        "state_calls": 0
+      }
+    },
+    "reverse": {
+      "all": {
+        "action": "original",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": null,
+        "shown": 0,
+        "state_calls": 0
+      },
+      "preselect": {
+        "action": "would_displace",
+        "current_retained": false,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": "server",
+        "shown": 1,
+        "state_calls": 2
+      },
+      "retry": {
+        "action": "would_displace",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 3,
+        "selected": "server",
+        "shown": 0,
+        "state_calls": 2
+      },
+      "server": {
+        "action": "would_displace",
+        "current_retained": false,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": "server",
+        "shown": 1,
+        "state_calls": 0
+      }
+    },
+    "single": {
+      "all": {
+        "action": "original",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": null,
+        "shown": 1,
+        "state_calls": 0
+      },
+      "preselect": {
+        "action": "original",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": null,
+        "shown": 1,
+        "state_calls": 2
+      },
+      "retry": {
+        "action": "original",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": null,
+        "shown": 1,
+        "state_calls": 2
+      },
+      "server": {
+        "action": "accepted",
+        "current_retained": true,
+        "delivered": true,
+        "log_calls": 2,
+        "selected": "server",
+        "shown": 1,
+        "state_calls": 0
+      }
+    }
+  }
+}

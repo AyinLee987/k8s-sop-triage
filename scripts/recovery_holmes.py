@@ -82,6 +82,16 @@ def _fetch(source, api, process):
 
 def replay(source: Path, current: dict, previous: dict, start: str, end: str) -> dict:
     """Count the exit marker before filtering each stream and after merged display."""
+    summary, _ = replay_display(source, current, previous, start, end)
+    return summary
+
+
+def replay_display(
+    source: Path, current: dict, previous: dict, start: str, end: str, *, limit=20
+):
+    """Return the rendered text as well, for offline checks of lost current evidence."""
+    if type(limit) is not int or not 1 <= limit <= 20:
+        raise ValueError("unsupported display limit")
     for page in (current, previous):
         if (
             type(page) is not dict
@@ -109,7 +119,7 @@ def replay(source: Path, current: dict, previous: dict, start: str, end: str) ->
         pod_name="receipt-sample",
         start_time=start,
         end_time=end,
-        limit=20,
+        limit=limit,
     )
     tools = SimpleNamespace(
         _parse_kubectl_logs=lambda logs: api._parse_kubectl_logs(None, logs)
@@ -128,10 +138,11 @@ def replay(source: Path, current: dict, previous: dict, start: str, end: str) ->
     # The upstream merger catches reader exceptions. Verify both reads here too.
     if pending or counts.keys() != pages.keys():
         raise ValueError("incomplete replay")
+    displayed = getattr(result, "data", "") or ""
     return {
         "status": result.status,
         "code": getattr(result, "return_code", None),
         "current": counts[False],
         "previous": counts[True],
-        "shown": getattr(result, "data", "").count(_MARK),
-    }
+        "shown": displayed.count(_MARK),
+    }, displayed
