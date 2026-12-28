@@ -16,7 +16,7 @@ WORKER = Path(__file__).with_name("cfs_local_worker.py")
 PROJECT = "cfs-window-check"
 
 
-def manifests(namespace):
+def manifests(namespace, *, wake_light=False):
     if not re.fullmatch(r"cfs-probe-[a-f0-9]{12}", namespace):
         raise ValueError("unexpected temporary namespace")
     labels = {"app.kubernetes.io/name": PROJECT, "experiment": namespace}
@@ -46,7 +46,7 @@ def manifests(namespace):
                         "-u",
                         "-c",
                         code,
-                        "active" if busy else "rest",
+                        "active" if busy else ("light" if wake_light else "rest"),
                     ],
                     "resources": {
                         "requests": {"cpu": "50m", "memory": "64Mi"},

@@ -18,8 +18,9 @@ MODES = {
 MEMBERS = ("server", "shipper")
 
 
-def test_render_four_restricted_pairs():
-    ns, pods = manifests(NAMESPACE)
+@pytest.mark.parametrize("light", [False, True])
+def test_render_four_restricted_pairs(light):
+    ns, pods = manifests(NAMESPACE, wake_light=light)
     assert ns["kind"] == "Namespace" and ns["metadata"]["name"] == NAMESPACE
     assert (
         ns["metadata"]["labels"]["pod-security.kubernetes.io/enforce"] == "restricted"
@@ -41,9 +42,9 @@ def test_render_four_restricted_pairs():
         assert security["seccompProfile"] == {"type": "RuntimeDefault"}
         containers = spec["containers"]
         assert tuple(c["name"] for c in containers) == MEMBERS
-        assert (
-            tuple(c["command"][-1] for c in containers)
-            == MODES[pod["metadata"]["name"]]
+        assert tuple(c["command"][-1] for c in containers) == tuple(
+            "light" if light and mode == "rest" else mode
+            for mode in MODES[pod["metadata"]["name"]]
         )
         for c in containers:
             assert c["imagePullPolicy"] == "Never"

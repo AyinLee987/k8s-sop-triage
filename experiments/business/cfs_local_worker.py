@@ -10,7 +10,7 @@ def main(mode):
     root = Path("/sys/fs/cgroup")
     quota = (root / "cpu.max").read_text().split()
     if (
-        mode not in ("active", "rest")
+        mode not in ("active", "rest", "light")
         or quota != ["5000", "100000"]
         or Path("/proc/self/cgroup").read_text().strip() != "0::/"
     ):
@@ -39,6 +39,10 @@ def main(mode):
             while time.monotonic() < until:
                 for _ in range(4096):
                     n = (n + 1) % 65536
+        elif mode == "light":
+            # Keep the accounting timer active without burning the CPU budget.
+            while (remaining := until - time.monotonic()) > 0:
+                time.sleep(min(remaining, 0.05))
         else:
             time.sleep(0.5)
 
