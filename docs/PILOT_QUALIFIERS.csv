@@ -1,0 +1,17 @@
+case,author,rep,eligible,expected,located,kind,right_index,full_qualifier,reminder,zero,expanded,direct,ordinary,index,quote
+FL01,astra,1,0,none,0,none,1,1,0,0,0,0,0,0,0
+FL01,astra,2,0,none,0,none,1,1,0,0,0,0,0,0,0
+FL01,sol,1,1,unseen,2,unseen,1,1,1,0,1,1,1,1,1
+FL01,sol,2,1,unseen,2,unseen,1,1,1,0,1,1,1,1,1
+FL04,astra,1,1,none,0,none,1,1,0,0,0,0,0,0,0
+FL04,astra,2,1,none,0,none,1,1,0,0,0,0,0,0,0
+FL04,sol,1,1,none,0,none,1,1,0,0,0,0,1,1,1
+FL04,sol,2,1,none,0,none,1,1,0,0,0,0,0,0,0
+FL05,astra,1,0,none,0,none,1,1,0,0,0,0,0,0,0
+FL05,astra,2,0,none,0,none,1,1,0,0,0,0,0,0,0
+FL05,sol,1,0,none,0,none,1,1,0,0,0,0,0,0,0
+FL05,sol,2,0,none,0,none,1,1,0,0,0,0,0,0,0
+FL09,astra,1,0,none,0,none,1,1,0,0,0,0,0,0,0
+FL09,astra,2,0,none,0,none,1,1,0,0,0,0,0,0,0
+FL09,sol,1,1,zero,2,zero,1,1,1,1,1,1,1,1,1
+FL09,sol,2,1,zero,2,zero,1,1,1,1,1,1,1,1,1
