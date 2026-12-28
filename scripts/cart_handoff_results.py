@@ -10,7 +10,7 @@ from pathlib import Path
 
 from scripts import cart_handoff as task
 
-LEDGER = Path(__file__).resolve().parents[1] / "docs" / "CART_HANDOFF.csv"
+LEDGER = Path(__file__).resolve().parents[1] / "docs" / "CART_TRACE_HANDOFF.csv"
 STEPS = ("first", "second", "review")
 FLAGS = ("opposite", "guess_right", "guess_wrong")
 
