@@ -1309,3 +1309,11 @@ A、B、C 为独立会话。补充配送记录后，下一步随窗口分开。�
 - **另一个证据范围问题。** 盲号 6 的一行表格仅用 60 次健康页用时来排除前端 CPU、节点调度和 DNS。稿内其他位置还有资源与探针证据。固定版本的[健康路由](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/main.go#L138-L154)直接写回 ok，没有调用[货币转换](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/rpc.go#L70-L78)。它不能单独核实相应下游的解析过程，也不能推出慢请求一定遇到了 DNS 问题。
 - 两处分歧均来自 FL10。9 号把端点正常等连到一整类配置排除，范围是否包含业务慢存在分歧。16 号讨论合成流量是否增加负担。保留并集，不并入主结果。18 号排除的是前端限流解释主要延迟，仍列为次要原因。9 份不等于 9 份整题错误。
 - [两份评分](HEALTH_EXCLUSIONS.csv)按 0 无信号、1 陈述或排除不可用、2 降权、3 排除慢因编码。P、T、E、R、H 分别指探针通过、快计时、未见失败或异常事件、就绪或明确健康、健康页正常。start 为该轮解码后按字符从零起算的位置。运行 `python -m scripts.health_exclusions`，带 `--root <私有判读目录> --csv` 校验回执。48 条均回指到原稿，28 项相关测试通过。未追加实验 CLI 会话。下一步优先验证可证伪的断言，不推广一律追查所有健康服务的提示。
+
+## 第五十三轮提案 v1　能直接指出 CPU 配额算错在哪一句吗
+
+复核第 52 轮时看到 FL04-r1 把 25m 换算成每 100 ms 有 25 ms CPU 配额。这样的数字可能影响后续对限流量级的判断。[Kubernetes CPU 单位](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#meaning-of-cpu)与 [Linux kubelet 换算实现](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/cm/helpers_linux.go#L44-L80)支持直接验算。[执行配额有开关](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/kuberuntime/kuberuntime_container_linux.go#L278-L301)，[内核带宽控制](https://docs.kernel.org/scheduler/sched-bwc.html)和[同表不同时序](TRAJECTORY_REVIEW.md#限流周期占比与请求耗时)说明名义预算不能推出某一请求的等待。
+
+- 一审把算术和因果判断分开。沿用 24 稿的 76 段公开文字，先独立查找明写 CPU 限额、周期和预算的式子，含表格、跨句、不同单位、正文及清单。另宽筛周期、配额、毫秒等，补查候选。按稿内同一对象和换算去重，保留每个出现位置、首次错误、后续撤回和交卷状态。已见 25m 的错式与同题另稿的正确换算列为已知，不估泛化。只有原文用该预算支持进一步推断才考虑复核影响。
+- 二审要求只有同一容器、明确正值限额和明确的 100 ms 周期才能发定位提示。只检查整数毫核。每 m 折算 100 微秒，kubelet 至少给 1 ms，低于 10m 的算式若未区分理论值和实施值则退出。请求量、实际用量、Pod 合计、近似、假设、引述、撤回、请求时间、限流比例和单位不明均不自动判错。
+- 对照正确式、错式、9/10/11m 临界点、250m、相邻数字及混淆表达。每条提醒要能指回轮次和字符范围。报已知与新发现、漏检和误报。没有新增真实错稿或误报正确式就停在离线。绝不从一个错式直接改根因、成绩或正式 SOP。不触碰集群，不追加 CLI 会话。可执行。
