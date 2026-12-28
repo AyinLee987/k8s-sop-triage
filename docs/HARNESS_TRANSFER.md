@@ -1692,3 +1692,12 @@ kubectl get pods -n "$NAMESPACE" -o 'custom-columns=NAME:.metadata.name,DECLARED
 - 三组稳定窗口前后 Pod 和资源版本未变。状态指向业务上次退出码 17，已重启两次。单查与合并中的业务行含完整相同的容器前缀、时间戳及退出代号。分开收标准输出和错误的独立调用里，业务行三次都在标准输出，两个错误均指向辅助无历史。这里未把任何失败进程的文本当作可以直接交付的补证。
 - **没有测成退避到恢复的同例比较。** 两次只见终止后进入运行，未采到等待窗口。另一次在并行查询之间已经从等待进入运行，故不参加阶段对比。不能说恢复使日志消失。合并时容器遍历顺序不保证，同名输出也不能直接去重。每组一个受控 Pod，未测生产发生率、诊断或修复时长。
 - 使用本机 kubectl v1.36.1 读取 v1.36.4 集群的临时 Pod。三个命名空间均已回收。只把记录的进程返回交给已校验三个源文件的 [Holmes 离线回放](../scripts/recovery_holmes.py)，替换命名空间为 fixture，显示上限 20。[实测进程记录](RECOVERY_LOGS_TRIAL.json)与私有状态核对相同。复算用 `python -B -m scripts.recovery_logs_trial`，有固定上游源码和 pydantic、dateutil 时另加 `--holmes <源目录>`，另有私有现场可再加 `--source <采集目录>`。61 项相关测试通过。未改工具默认行为。
+
+## 第六十九轮提案 v1　预先选中有历史的容器，还是漏掉后再补读
+
+第 68 轮两笔已知漏证可以在语言模型读到之前定位。[旧文档的工具清单](https://holmesgpt.dev/0.38.1/data-sources/builtin-toolsets/kubernetes/#logs)中有指定容器的命令。核对[项目固定源码](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes_logs.py#L221-L249)、[上游 0.50.0](https://github.com/HolmesGPT/holmesgpt/blob/72ab2fa7795859a5b7f615f4bf2027d0762e5dac/holmes/plugins/toolsets/kubernetes_logs.py#L224-L271)和[本次 master 提交](https://github.com/HolmesGPT/holmesgpt/blob/be14f56765d895b470b44fc639db0dfce803792f/holmes/plugins/toolsets/kubernetes_logs.py)后，这条 Python 读取路径仍为全容器。既有 [source_status](../triage/log_observer.py)是额外提示，限特定请求，未给临时 Pod 增加代查能力。[指定容器](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/)可以取上一份，但 [PodLogOptions](https://github.com/kubernetes/kubernetes/blob/v1.36.4/staging/src/k8s.io/api/core/v1/types.go#L6771-L6781)未提供按容器实例 ID 锁定的参数。前后同 [UID](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids)是必要核验，仍非原子读。
+
+- **首审修改。** 不假设重试必要。A 按原工具查两路。B 当前不变，历史固定查 server。C 当前不变，按查前快照在两个普通容器里选唯一有历史者，否则沿用全容器。D 全容器历史失败且有同样的唯一候选才补读一次。比较命令数，另计前后两次状态查询。D 有额外代价且交付无增益则不进下一步。B 会遗漏辅助的历史也照报。
+- **二审修改。** 必须稳定运行，状态齐全，当前和上次 ID、计数与 lastState 相符，另一容器显式为零且无历史。查前决定目标，查后再核对 Pod 身份、资源版本和容器状态。换代、权限失败、流不全、有错误输出或无效前缀均不交付新行。不从失败命令中摘行。补读无效时保留原结果和缺口。只比较相同时间窗与显示上限下的单独成功输出。不得拿模拟成功填缺测。
+- **固定对照。** 第 67 轮 8 个稳定双容器快照的原始记录只核对 A/B/C 的目标覆盖和额外目标数，无带前缀的合并输出，不推断 D 或工具效果。第 68 轮三个稳定恢复窗口按实际录制重用同笔指定 server 的成功输出，用原版过滤、解析、合并和显示，比较业务退出标志和原有当前行。另报一个跨状态窗口的拒判。两路录制并发，D 仅作结果可复用时的推算。模拟换代、读失败、同名错源和挤掉当前行作为防误伤测试。
+- **可执行。** 使用已校验的历史记录和已有本地依赖。只做离线可行性。若不能取回两笔或误交任何新增行、损失原有可见行，停止直接合并。若成功，只进入实机验证的候选。限定 30 分钟、10 MB，不调用模型，不改现场或原始判分。
