@@ -1856,3 +1856,12 @@ kubectl get pods -n "$NAMESPACE" -o 'custom-columns=NAME:.metadata.name,DECLARED
 - 分方法合并后，追加 ≤5 ms 桶及总和，列表调用端为 6–18 笔，详情调用端为 9–24 笔，两处服务端均为 0–8 笔。完整原值是 18、24、6、6。按是否过半，除假设另有 ≤180 ms 桶可判 4 组，其余均只能判 3 组。所有真值入界。没有取两端差值。
 - 原查询每组读 4 条序列，另读总时长和 ≤5 ms 桶为 6 条，均为已有指标。加一个新桶则每个使用该配置的经典直方图标签组合都要多维护一条序列。无实际开销数据。原始输入是实测 RPC 计时的分桶投影，同窗、同标签和总和可信度尚未在监控中核实。未部署新配置，未修改原查询。
 - [区间算法](../triage/histogram_counts.py)使用整数纳秒，对跨阈值桶逐次计算增加一个慢调用会使最小、最大总和各增加多少。运行 `python -B -m scripts.catalog_histogram` 复算，[测试](../tests/test_catalog_histogram.py)含独立小规模穷举。95 项相关测试通过。
+
+## 第七十六轮提案 v1　第二批下单告警能多提醒几份调查
+
+**先查需求。** [FL04 真正开查后](ALERTING.md#端到端验证fl04--sop-lab-32026-12-09)五分钟才收到下单慢，首问已有下单耗时。[现接收器](RECEIVER_RELIABILITY.md#排查期间并入的告警)在报告提醒新类型，运行中的模型没拿到这封通知。现有数据能检验值班人员有没有理由多看一次下单路径。线上频率、首次错误时点及漏诊后果还未知。
+
+- [Alertmanager 分组](https://prometheus.io/docs/alerting/latest/configuration/#route)分开首次等候和后续变化。[Azure SRE Agent](https://learn.microsoft.com/en-us/azure/sre-agent/azure-monitor-alerts)把相同规则重响并入同一调查，[Datadog](https://docs.datadoghq.com/bits_ai/bits_investigation/investigate_issues/)根据新证据继续判断。[HolmesGPT 接口](https://github.com/HolmesGPT/holmesgpt/blob/master/FEATURES.md)支持传入初始告警。[COLA §4](https://arxiv.org/pdf/2403.06485)评估告警对是否相关。这些资料均不能说明本项目补发另一条规则会改善诊断。
+- 初稿想在新告警送达时自动追问。一审指出初始监控可能已有症状。改为固定[历史 cov1](../results/alert_batch/cov1) 18 道学习及验证题每题一次，保留 FL10 与未触发下单慢的对照。只取 fault 至 hold_end 内首次 start。以首批有下单慢为 A，另取首问明确列出且下单中位数 >200 ms 为 B，最后 C 再并入后续通知首次出现下单慢。按题报 A、B、C 累计及净增，B 独有也记额外复核量。无提醒不能判正常。历史[规则](https://github.com/AyinLee987/k8s-sop-triage/blob/a1113941/monitoring/loki-rules-boutique.yaml)为五分钟窗且需维持两分钟，首问的短窗、取整上中位数与之不同。
+- 二审改用首问生成后的 started_at 作为 B 可用时点。C 看首问之后、hold_end 以内的接收器记账，区分另开与跳过。按 start 后 300 秒、476 秒和 hold_end 三个截止点算，前者来自分组间隔，后者借 FL04 模型耗时作敏感性检查，均按 UTC 记录秒及 ≤ 比较，单列压线，不能声称是在调查内到达。分列 AM 最早 startsAt。旧 AM 轮询没存指纹，skip 只有整组类型和新增键，不能按顺序配对。只判通知中是否首次见到该类型，另报新增键的时间是否与轮询记录匹配，不声称恢复每个键的类型。
+- 用原 start 和 incident 互核提示、首批键和类型，核对接收器日志，顺序或采样不明记缺，保留原分母。零模型、无集群操作，最多 18 份题档及对应已存首问，十分钟内离线复算、独立核对、测试、入库。不改归并、评分或自动调用。C 未多覆盖就停掉自动追问方向。若有新增只复盘差异和时效，不把事后交付信息倒用于首错。
