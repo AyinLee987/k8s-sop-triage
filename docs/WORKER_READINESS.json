@@ -1,0 +1,42 @@
+[
+  {
+    "node": "a0174611f593c2e247934e8c",
+    "pod": "cb52e71f2ef1eb87a54fe063",
+    "containers": "96c5a2b5a224bf72fb21747f",
+    "image": "us-central1-docker.pkg.dev/google-samples/microservices-demo/recommendationservice@sha256:2f3eae327b743160033cec8662362e2190f9aa9a04a1ace1bd05f19106ed4bd3",
+    "order": "9,10",
+    "releases": [
+      {"stage":"release1","active":9,"earliest_release_ns":11046928001,"last_arrival_ns":-46564,"held_ns":11046557082,"spread_ns":7325032,"ok":9,"drained":true},
+      {"stage":"release2","active":10,"earliest_release_ns":11024687108,"last_arrival_ns":-43240,"held_ns":11024301329,"spread_ns":7521427,"ok":10,"drained":true}
+    ],
+    "samples": [
+      {"stage":"pre","lo":12028,"hi":12228,"start":16343,"end":16543,"cost":47,"probe":"98ffc3d47f8fd48a6f242349","counts":{"failed":2,"unknown":null,"success":3},"event":{"health":0,"connect":2,"other":0},"exact":0,"cpu":{"cycles":48,"limited":24,"timestamp":0}},
+      {"stage":"held1","lo":1204,"hi":1606,"start":22172,"end":22574,"cost":47,"probe":"98ffc3d47f8fd48a6f242349","counts":{"failed":2,"unknown":null,"success":4},"event":{"health":0,"connect":2,"other":0},"exact":0},
+      {"stage":"held1","lo":9640,"hi":9840,"start":30608,"end":30808,"cost":47,"probe":"98ffc3d47f8fd48a6f242349","counts":{"failed":2,"unknown":null,"success":5},"event":{"health":0,"connect":2,"other":0},"exact":0},
+      {"stage":"recovered1","lo":12624,"hi":13025,"start":44648,"end":45049,"cost":47,"probe":"98ffc3d47f8fd48a6f242349","counts":{"failed":2,"unknown":null,"success":8},"event":{"health":0,"connect":2,"other":0},"exact":0,"cpu":{"cycles":102,"limited":24,"timestamp":17245}},
+      {"stage":"held2","lo":1201,"hi":1602,"start":51872,"end":52273,"cost":62,"probe":"98ffc3d47f8fd48a6f242349","counts":{"failed":3,"unknown":null,"success":9},"event":{"health":1,"connect":2,"other":0},"exact":1},
+      {"stage":"held2","lo":9421,"hi":9822,"start":60092,"end":60493,"cost":47,"probe":"98ffc3d47f8fd48a6f242349","counts":{"failed":4,"unknown":null,"success":9},"event":{"health":2,"connect":2,"other":0},"exact":1},
+      {"stage":"recovered2","lo":12631,"hi":12831,"start":74336,"end":74536,"cost":47,"probe":"98ffc3d47f8fd48a6f242349","counts":{"failed":4,"unknown":null,"success":12},"event":{"health":2,"connect":2,"other":0},"exact":1,"cpu":{"cycles":180,"limited":24,"timestamp":47880}}
+    ]
+  },
+  {
+    "node": "6dcc609eb218304800f0dd9d",
+    "pod": "61abe7279d3958b97075a5c6",
+    "containers": "9cb9894c0374744917ebc4cf",
+    "image": "us-central1-docker.pkg.dev/google-samples/microservices-demo/recommendationservice@sha256:2f3eae327b743160033cec8662362e2190f9aa9a04a1ace1bd05f19106ed4bd3",
+    "order": "10,9",
+    "releases": [
+      {"stage":"release1","active":10,"earliest_release_ns":11046885560,"last_arrival_ns":-46205,"held_ns":11046408735,"spread_ns":8493716,"ok":10,"drained":true},
+      {"stage":"release2","active":9,"earliest_release_ns":11032602975,"last_arrival_ns":-38843,"held_ns":11032235987,"spread_ns":5581086,"ok":9,"drained":true}
+    ],
+    "samples": [
+      {"stage":"pre","lo":12045,"hi":12246,"start":16106,"end":16307,"cost":47,"probe":"27fab70ee19d8f9c5d7cc92c","counts":{"failed":2,"unknown":null,"success":3},"event":{"health":0,"connect":2,"other":0},"exact":0,"cpu":{"cycles":1,"limited":1,"timestamp":0}},
+      {"stage":"held1","lo":1201,"hi":1602,"start":21940,"end":22341,"cost":47,"probe":"27fab70ee19d8f9c5d7cc92c","counts":{"failed":3,"unknown":null,"success":3},"event":{"health":1,"connect":2,"other":0},"exact":1},
+      {"stage":"held1","lo":9643,"hi":9844,"start":30382,"end":30582,"cost":47,"probe":"27fab70ee19d8f9c5d7cc92c","counts":{"failed":4,"unknown":null,"success":3},"event":{"health":2,"connect":2,"other":0},"exact":1},
+      {"stage":"recovered1","lo":12654,"hi":13058,"start":44451,"end":44855,"cost":47,"probe":"27fab70ee19d8f9c5d7cc92c","counts":{"failed":4,"unknown":null,"success":6},"event":{"health":2,"connect":2,"other":0},"exact":1,"cpu":{"cycles":117,"limited":23,"timestamp":35383}},
+      {"stage":"held2","lo":1201,"hi":1602,"start":51679,"end":52080,"cost":47,"probe":"27fab70ee19d8f9c5d7cc92c","counts":{"failed":4,"unknown":null,"success":8},"event":{"health":2,"connect":2,"other":0},"exact":1},
+      {"stage":"held2","lo":9426,"hi":9827,"start":59904,"end":60305,"cost":47,"probe":"27fab70ee19d8f9c5d7cc92c","counts":{"failed":4,"unknown":null,"success":9},"event":{"health":2,"connect":2,"other":0},"exact":1},
+      {"stage":"recovered2","lo":12633,"hi":13035,"start":74152,"end":74554,"cost":46,"probe":"27fab70ee19d8f9c5d7cc92c","counts":{"failed":4,"unknown":null,"success":12},"event":{"health":2,"connect":2,"other":0},"exact":1,"cpu":{"cycles":194,"limited":23,"timestamp":66374}}
+    ]
+  }
+]
