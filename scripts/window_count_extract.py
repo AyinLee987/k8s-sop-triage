@@ -65,7 +65,17 @@ def batch(folder):
 
 
 def run(root, *, execute=False, resume=False):
-    inputs = batch(root.parent)
+    return fixed_sessions(
+        root, batch(root.parent), ASK, FORM, execute=execute, resume=resume
+    )
+
+
+def fixed_sessions(root, inputs, instruction, schema, *, execute=False, resume=False):
+    """The same Sol and receipt checks for fixed-input reading and editing."""
+    if set(inputs) != {f"{i:02}" for i in range(1, len(inputs) + 1)} or len(
+        {x[0] for x in inputs.values()}
+    ) != len(inputs):
+        raise ValueError("ambiguous session slots")
     if h.EXECUTOR != "gpt-6.2-sol":
         raise ValueError("different worker")
     if resume and (not execute or not root.is_dir()):
@@ -75,7 +85,7 @@ def run(root, *, execute=False, resume=False):
 
     def one(item):
         slot, (key, text) = item
-        prompt = ASK + text
+        prompt = instruction + text
         folder = root / slot
         if execute and not folder.exists():
             if (
@@ -84,18 +94,18 @@ def run(root, *, execute=False, resume=False):
             ):
                 raise ValueError("volume cap")
             try:
-                h.call(folder, prompt, FORM, fixed_read=True)
+                h.call(folder, prompt, schema, fixed_read=True)
                 print(slot, "recorded", file=sys.stderr, flush=True)
             except (RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
                 if not folder.is_dir():
                     raise
                 h.put(folder / "incomplete.json", {"status": type(exc).__name__})
                 print(slot, "incomplete", file=sys.stderr, flush=True)
-        digest = h.digest([h.EXECUTOR, prompt, FORM, None])
+        digest = h.digest([h.EXECUTOR, prompt, schema, None])
         if (
             h.get(folder / "input.json")
             != {"prompt": prompt, "model": h.EXECUTOR, "input_hash": digest}
-            or h.get(folder / "schema.json") != FORM
+            or h.get(folder / "schema.json") != schema
         ):
             raise ValueError("different task")
         raw = (folder / "events.jsonl").read_bytes()
