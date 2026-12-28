@@ -1638,3 +1638,12 @@ FL08 两份现场报告都提到推荐服务有 5 次就绪检查超时，Astra 
 - 第一屏各有 6 笔的未展示调用与剩余工作均不能定，各 12 项未定。其中两笔查商品和写车都慢，两笔都快却另有耗时，两笔只在没展示的一侧慢。新证据组正确补齐 12 项，重复组 12 项仍未定。两组逐项判断都合格。没有发现要给这项任务追加纠错提示的理由。
 - **停止这条对照。** 把真实计时重新分屏，任务已明示串行和计数条件，排查者未选择查询，未复现后端丢失。本轮没有测自由调查、额外查询开销或线上误诊率。原商城未提供同笔追踪，不能直接部署。
 - [逐笔核验](CART_TRACE_HANDOFF.csv)中每组三位依次是查商品、写车、HTTP 内其他时间，L 达到 180 ms，S 未达到，问号为未定。view1、view2 是可见证据决定的判据，truth 来自双段记录，first、second、review 为三次答案。运行 `python -B -m scripts.cart_handoff_results`，另有私有回执时用 `python -B -m scripts.cart_handoff_trial <目录>`。20 次均有效，输入输出共 920,187 token，其中缓存输入 792,652，输出 5,455。调用耗时之和 381.4 秒。126 项相关测试通过。另在第 65 轮总结提交 `e8b482d1` 的独立工作树跑完 45,820 项，全部通过，用时 493.97 秒。
+
+## 第六十七轮提案 v1　先查到的零重启到底属于哪个容器
+
+[62 张非空表](RESTART_EVIDENCE.md)中 53 张只看首项，另 9 张没给状态名。第 32 轮有 6/20 份明确把零写到整体。未知当时有无真实漏诊。[固定版 Holmes](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L286-L320)通过自定义列取表。v1.36.4 [kubelet](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/kubelet_pods.go#L2564-L2577)对普通容器状态[按名排序](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/types/types.go#L59-L66)，[默认表](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/printers/internalversion/printers.go#L922-L934)会累加，且[计数有重置可能](https://github.com/kubernetes/kubernetes/blob/v1.36.4/staging/src/k8s.io/api/core/v1/types.go#L3155-L3159)。[Istio 辅助容器案例](https://github.com/kubernetes/kubernetes/issues/107713)涉及退出状态显示，并未证明本地漏报重启。[kube-state-metrics](https://github.com/kubernetes/kube-state-metrics/blob/main/docs/metrics/workload/pod-metrics.md)也按容器名和 Pod UID 区分，本轮不部署采集器。
+
+- **首审。** 先用固定输入检查不同排序与残缺列。实机只验证排序、一次表格的有效范围及旧日志可读性。限定同一 Pod 代次的两个普通容器，不含初始化容器。对比 A 声明首名与状态首项数，B 原生 RESTARTS，C 声明名全集、状态名全集和同序重启数全集。附 D 去掉状态名仅保留完整计数。A 强行代表整体或业务的误判只作风险举例。无据不能确认，原生总数为零时允许确认两项均零。D 所有值一致时也可分配。其余报弃权。不给判定器排序先验或干预标签。
+- **二审。** 缩为仅第二项重启会漏掉首项重启但业务没重启的反例。两批均声明 server 在前，各配 log-shipper、telemetry。每批四个新 Pod，依次覆盖无人、仅业务、仅辅助、两者都重启一次，第二批反序。进程用分容器的内存空卷留一次标记，受控第一次退出 17。健康或第二次启动保持运行。稳定后前后两次 JSON 同 UID 和资源版本夹住读表，校验名称集合、计数、上一实例退出状态与当前日志。另查两端 previous，读取失败不能用于证明没重启。计输出字节。空项、重名、缺列和不稳定行弃权，不按计划补数。
+- **判据。** 分母为八个 Pod。各报有无重启、业务是否重启、要查上次日志的容器集合三项，分可判、错和未知，另报实际读回。若 C 无误且覆盖全部、强于默认总数和去名计数，则仅建议改查询示例，不加模型。异常单列，技术性采集失败可保留后修复重取，禁止择样。实测仅支持当前 API 状态和取证路径，不推定旧稿漏诊或自纠成功。
+- **可执行。** 仅本机既有 sop-lab-2，两批短期隔离命名空间，缓存镜像以无权限 Python 进程模拟两个角色，禁主机挂载、API 凭据及外部访问。不改商城。单 Pod 上限 180 秒，总计 25 分钟、10 MB，无模型。按标识核对并回收自建资源。
