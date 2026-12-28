@@ -160,3 +160,44 @@ def test_parent_must_match_uid_and_empty_container():
         b.replace(" 11 ", " 11.0000000000000001 "),
     ]:
         assert "counts" not in q.parent("tmp", "east", "ab-cd", a, bad)
+
+
+def test_replay_public_experiment_preserves_failure_gate():
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "docs/QUOTA_CROSS.json"
+    analysis = q.audit(json.loads(path.read_text(encoding="utf8")))
+    cells = analysis["cells"]
+    assert sum(c["ok"] for c in cells) == sum(c["requests"] for c in cells) == 1296
+    assert (
+        sum(c["observed_ok"] for c in cells)
+        == sum(c["observed"] for c in cells)
+        == 2946
+    )
+    assert all("parent_window" in c["issues"] for c in cells)
+    assert [(c["phase"], c["pod"]) for c in cells if "drift" in c["issues"]] == [
+        (0, "south"),
+        (2, "east"),
+    ]
+    assert [p["service_us"] for p in analysis["by_pod"]["pairs"]] == [
+        85447.5,
+        102212.25,
+        91627.5,
+    ]
+    assert [p["side_us"] for p in analysis["by_phase"]["pairs"]] == [
+        -20274.75,
+        -21858,
+        47497,
+    ]
+    assert not analysis["continue"]
+    # Observed dashboard ratios include the load generator. Compare, never merge windows.
+    for phase in range(3):
+        rows = {c["arm"]: c for c in cells if c["phase"] == phase}
+
+        def ratio(c):
+            hits, total = map(sum, zip(*(c["counts"][k] for k in q.NAMES), strict=True))
+            return hits / total
+
+        assert ratio(rows["side"]) < ratio(rows["service"])
+        assert rows["side"]["median_us"] > rows["service"]["median_us"]
