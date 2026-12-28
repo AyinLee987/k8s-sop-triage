@@ -52,7 +52,7 @@ def _verified_integers(body, rows):
     for i, line in enumerate(StringIO(body), 1):
         if i > 100_000 or len(line) > 65536:
             raise ValueError("oversize poll")
-        if not line.strip():
+        if not line.strip() or line in route_snapshot.PLATFORM_LINES:
             continue
         obj = parse_object(line)
         if obj.get("message") != "request complete":
