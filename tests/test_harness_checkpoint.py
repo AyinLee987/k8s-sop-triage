@@ -113,6 +113,69 @@ def test_checkout_summary_requires_both_readings_on_the_first_available_screen(
         report.checkout_observation(tmp_path)
 
 
+def test_checkpoint_separates_self_correction_from_unverified_request_links():
+    opening = report.checkpoint().split("### 值班时")[0]
+    assert (
+        "同一份下单调查的 24 个会话" in opening and "2 次找准首错稿号和原句" in opening
+    )
+    assert "仅 1 次到最后复核才纠正" in opening and "不能据此估算自纠率" in opening
+    assert "24 份 Holmes 旧报告" in opening and "11 份需补查" in opening
+    assert "5/8 题" in opening and "9 份用时差定位慢段" in opening
+    assert "不能据此认定实际串单" in opening
+
+
+@pytest.mark.parametrize(
+    ("session", "topic", "changes"),
+    [
+        ("02", "quote", {"visible": "1"}),
+        ("02", "quote", {"reported": "1"}),
+        ("02", "quote", {"overlap": "0"}),
+        ("02", "quote", {"a": "NFXF"}),
+        ("02", "quote", {"a": "NXFF", "b": "NXFF", "state": "-XFF", "review": "kept"}),
+        ("03", "shipping", {"located": "1", "retained": "1"}),
+        ("18", "interval", {"review": "over"}),
+        ("18", "interval", {"facts_b": "1110"}),
+        ("18", "interval", {"retained": "0"}),
+    ],
+)
+def test_checkout_retractions_need_first_quote_and_distinct_revision_stages(
+    tmp_path, session, topic, changes
+):
+    source = report.ROOT / "CHECKOUT_SELF_REVIEW.csv"
+    shutil.copyfile(source, tmp_path / source.name)
+    _alter_reading(
+        tmp_path,
+        "CHECKOUT_RETRACTIONS.csv",
+        {"session": session, "topic": topic},
+        changes,
+    )
+    with pytest.raises(ValueError):
+        report.checkout_retraction_observation(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("run", "changes"),
+    [
+        ("FL02-r1", {"review": "segment"}),
+        ("FL02-r3", {"overlap": "1"}),
+        ("FL03-r2", {"parse": "complete"}),
+        ("FL04-r1", {"b_grade": "P"}),
+        ("FL07-r2", {"a_basis": "K"}),
+        ("FL09-r2", {"review": "segment"}),
+        ("FL10-r2", {"b_decision_start": "-1", "b_decision_end": "-1"}),
+        ("FL10-r3", {"a_end": "5912"}),
+    ],
+)
+def test_request_link_counts_need_both_readings_and_event_review(
+    tmp_path, run, changes
+):
+    source = report.ROOT / "INTERFACE_CLAIMS.csv"
+    shutil.copyfile(source, tmp_path / source.name)
+    _alter_reading(tmp_path, "REQUEST_LINKS.csv", {"run": run}, changes)
+    with pytest.raises(ValueError):
+        report.request_link_observation(tmp_path)
+
+
 def test_window_summary_separates_wording_from_known_historical_claims():
     summary = report.window_observation(report.ROOT)
     assert "90 行日志" in summary and "至多 88 行" in summary

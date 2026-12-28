@@ -564,9 +564,13 @@ def frac(flags):
     return f"{sum(hits)}/{len(hits)}"
 
 
-def _interface_review(folder, reviewer):
+def _interface_finals(folder):
     claims = load(folder, "INTERFACE_CLAIMS", ("run", "turn"), 96)
-    finals = {r["run"]: r for r in claims if r["terminal"] == "1" and r["turn"] != "0"}
+    return {r["run"]: r for r in claims if r["terminal"] == "1" and r["turn"] != "0"}
+
+
+def _interface_review(folder, reviewer):
+    finals = _interface_finals(folder)
     agreed = {k for k, r in finals.items() if r["a_label"] == r["b_label"] == "E"}
     if (
         len(finals) != 24
@@ -888,11 +892,124 @@ def direct_caller_observation(folder):
     if set(transitions) != {(0, 0), (1, 0), (1, 1), (2, 0)}:
         raise ValueError("revisit distribution of first errors")
     return (
-        f"- 同题 {len(rows)} 次离线交班，[第 96 轮](HARNESS_TRANSFER.md#第九十六轮结果)把核查建议暗含的假设也算入，"
+        f"- 同题 {len(rows)} 次离线交班，[第 96 轮](HARNESS_TRANSFER.md#第九十六轮结果)计入核查建议中的假设，"
         f"{len(rows) - transitions[0, 0]} 次判错调用方。"
         f"[第 119 轮](HARNESS_TRANSFER.md#第一百一十九轮结果)只看明确断言，"
         f"仅 {transitions[1, 1]} 次明说推荐服务直接取商品详情，**首错全在第一稿**。"
-        "固定答第一稿也能全中，不能用这批数据比较首错定位算法。"
+        "固定答第一稿也能全中，不能用这批数据比较定位算法。"
+    )
+
+
+def checkout_retraction_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import checkout_retractions as audit
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    originals = {
+        r["session"]: r
+        for r in load(folder, "CHECKOUT_SELF_REVIEW", ("session", "topic"), 48)
+        if r["topic"] == "gap"
+    }
+    rows = load(folder, "CHECKOUT_RETRACTIONS", ("session", "topic"), 72)
+    if {(r["session"], r["topic"]) for r in rows} != {
+        (s, t) for s in originals for t in audit.TOPICS
+    }:
+        raise ValueError("changed checkout retraction cohort")
+    repairs = Counter()
+    for r in rows:
+        prior = originals[r["session"]]
+        topic, step, _ = audit.SELF.get(r["session"], ("", 0, ""))
+        reported = step if topic == r["topic"] else 0
+        if (
+            r["visible"] != prior["known_from"]
+            or bool(prior["issues"]) != bool(step)
+            or (step and not prior["issues"].startswith(f"s{step}e1"))
+            or r["overlap"] not in {"0", "1"}
+            or (not reported and r["overlap"] == "1")
+            or any(not re.fullmatch("[XAHFN]{4}", r[k]) for k in ("a", "b"))
+            or any(not re.fullmatch("[01]{4}", r[k]) for k in ("facts_a", "facts_b"))
+        ):
+            raise ValueError("changed checkout evidence or self-report")
+        state = "".join(
+            "-" if i < int(r["visible"]) else a if a == b else "?"
+            for i, (a, b) in enumerate(zip(r["a"], r["b"], strict=True), 1)
+        )
+        first = audit.earliest(state)
+        located = reported > 0 and reported == first and r["overlap"] == "1"
+        review, final = (
+            audit.revision(r["a"][i], r["b"][i], r["facts_a"][i], r["facts_b"][i])
+            for i in (2, 3)
+        )
+        if (
+            r["state"] != state
+            or r["first"] != str(first)
+            or r["reported"] != str(reported)
+            or r["located"] != str(int(located))
+            or (r["review"], r["final"]) != (review, final)
+            or r["retained"] != str(int(located and final == "kept"))
+        ):
+            raise ValueError("recheck checkout location and revision")
+        if located and final == "kept":
+            repairs[r["topic"], review] += 1
+    if repairs != {("quote", "over"): 1, ("interval", "kept"): 1}:
+        raise ValueError("revisit timing of checkout corrections")
+    return (
+        f"- [事后复查同一份下单调查的 {len(originals)} 个会话](HARNESS_TRANSFER.md#第一百二十一轮结果)，"
+        f"Sol 有 {repairs.total()} 次找准首错稿号和原句。**仅 {repairs['quote', 'over']} 次到最后复核才纠正**，"
+        "撤回了报价晚于换汇的断言。另一次到第三稿已不再用跨服务时差认定本单慢段。不能据此估算自纠率。"
+    )
+
+
+def request_link_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import request_links as links
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    def span(row, prefix):
+        start, end = int(row[prefix + "start"]), int(row[prefix + "end"])
+        if not 0 <= start < end <= start + 180:
+            raise ValueError("missing request or decision quote")
+        return start, end
+
+    originals = {
+        key: "complete" if r["structured"] in {"hit", "miss"} else r["structured"]
+        for key, r in _interface_finals(folder).items()
+    }
+    rows = load(folder, "REQUEST_LINKS", ("run",), 24)
+    if {r["run"]: r["parse"] for r in rows} != originals:
+        raise ValueError("changed request linkage reports")
+    flagged = []
+    for r in rows:
+        tag = r["review"]
+        recorded = links.REVIEW.get(r["run"], ("other", ""))
+        agreed = r["a_grade"] == r["b_grade"] == "X"
+        if (tag, r["clock_field"]) != recorded or (tag != "other") != agreed:
+            raise ValueError("recheck request linkage judgments")
+        if tag not in {"segment", "claimed_key", "spacing"}:
+            continue
+        # Two readers may cite the same event in different parts of a report.
+        for who in "ab":
+            span(r, who + "_decision_")
+        overlap = links.overlaps(span(r, "a_"), span(r, "b_"))
+        timed = r["a_basis"] == r["b_basis"] == "T"
+        if r["overlap"] != str(int(overlap)) or not timed:
+            raise ValueError("recheck request linkage evidence")
+        flagged.append(r)
+    topics = {r["run"][:4] for r in flagged}
+    total = len({r["run"][:4] for r in rows})
+    slow = sum(r["review"] == "segment" for r in flagged)
+    return (
+        f"- [另查 {len(rows)} 份 Holmes 旧报告](HARNESS_TRANSFER.md#第一百二十二轮结果)，"
+        f"{len(flagged)} 份需补查用于定位或排因的跨服务记录是否属于同一请求，涉及 {len(topics)}/{total} 题。"
+        f"其中 {slow} 份用时差定位慢段。文内证据不足，不能据此认定实际串单。"
     )
 
 
@@ -1531,6 +1648,8 @@ def checkpoint(folder=ROOT):
 
 ### Agent 能自己找到最早写错的那一步吗
 
+{checkout_retraction_observation(folder)}
+{request_link_observation(folder)}
 {direct_caller_observation(folder)}
 {ratio_observation(folder)}
 
