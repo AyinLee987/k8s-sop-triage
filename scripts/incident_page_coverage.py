@@ -154,3 +154,108 @@ def audit(source, pairs):
         else:
             raise ValueError("unknown incident tool")
     return result
+
+
+def export_table(corpus, actors, out):
+    """Export counts only. Never open self-reviews, include identifiers or print a draft."""
+    import csv
+
+    from scripts import harness_session as h
+    from scripts import incident_blind as blind
+    from scripts import incident_run as study
+
+    source = study.alias_objects(h.get(corpus))
+    study.validate(source)
+    actors = actors.resolve()
+    keys = [
+        "queries",
+        "success",
+        "covered_lines",
+        "total_lines",
+        "full_streams",
+        "total_streams",
+        "paged",
+        "continued",
+        "changed_filter",
+        "incomplete",
+    ]
+    columns = [
+        "label",
+        "stage",
+        "eligible",
+        "elapsed_ms",
+        *keys,
+        "same_range_only",
+        "repeat_lines",
+        "mcp_batches",
+        "max_bytes",
+        "last_query_ms",
+        "tokens_total",
+        "cached",
+    ]
+    rows = []
+    for label, key in blind.mapping().items():
+        folder = actors / key
+        pub = h.get(folder / "public.json")
+        if pub["assessment"]["issues"]:
+            rows.append([label, "excluded", 0, pub["ms"]] + [""] * (len(columns) - 4))
+            continue
+        pairs = blind.checked(folder, source, paged=True)
+        fills = audit(source, pairs)
+        usage = pub["events"]["usage"]
+        spent = (
+            usage["input_tokens"] + usage["output_tokens"]
+            if {"input_tokens", "output_tokens"} <= usage.keys()
+            else ""
+        )
+        for row, _, _ in pairs:
+            if row["tool"] != "handoff" or not row["ok"]:
+                continue
+            stage = row["arguments"]["stage"]
+            snapshot = fills[stage]
+            reads = [
+                (r, g)
+                for r, _, g in pairs
+                if r["tool"] == "inspect" and r["issued"] < row["issued"]
+            ]
+            queries = [q for q in fills["queries"] if q["issued"] < row["issued"]]
+            study.require(len(reads) == snapshot["queries"] == len(queries))
+            extras = sum(
+                bool(k["same_range"] and not k["exact"]) for k in snapshot["pages"]
+            )
+            duplicates = sum(q["log_lines"] - q["new_lines"] for q in queries)
+            study.require(
+                sum(q["new_lines"] for q in queries) == snapshot["covered_lines"]
+            )
+            rows.append(
+                [
+                    label,
+                    stage,
+                    1,
+                    row["ms"],
+                    *[snapshot[k] for k in keys],
+                    extras,
+                    duplicates,
+                    len({g for _, g in reads}),
+                    max((r["size"] for r, _ in reads), default=0),
+                    max((r["ms"] for r, _ in reads), default=0),
+                    spent if stage == "report" else "",
+                    usage.get("cached_input_tokens", "") if stage == "report" else "",
+                ]
+            )
+    if any(type(x) is not int or x < 0 for row in rows for x in row[2:] if x != ""):
+        raise ValueError("invalid numeric fields")
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerows([columns, *rows])
+
+
+if __name__ == "__main__":
+    import argparse
+    import sys
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("corpus", type=Path)
+    parser.add_argument("actors", type=Path)
+    opts = parser.parse_args()
+    export_table(opts.corpus, opts.actors, sys.stdout)

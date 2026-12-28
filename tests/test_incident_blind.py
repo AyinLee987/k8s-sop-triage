@@ -31,7 +31,10 @@ def fixture(root, monkeypatch):
         folder = name / k
         folder.mkdir()
         if label != "M":
-            put(folder / "public.json", {"assessment": {"issues": ["timeout"]}})
+            put(
+                folder / "public.json",
+                {"assessment": {"issues": ["timeout"]}, "ms": 720001},
+            )
             continue
         put(folder / "source.json", SOURCE)
         rows = []
@@ -145,3 +148,31 @@ def test_session_must_match(tmp_path, monkeypatch, target):
     path.write_text(json.dumps(obj))
     with pytest.raises(ValueError):
         blind.export(home, corpus, name, "findings")
+
+
+def test_public_coverage_export(tmp_path, monkeypatch):
+    import csv
+    import io
+
+    from scripts.incident_page_coverage import export_table
+
+    _, corpus, name = fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr(runner, "cli", lambda folder, paged: ["stub"])
+    monkeypatch.setattr(runner, "PAGE_HELP", "不传可获得原始结果。")
+    secret = name / blind.mapping()["M"] / "retrospective.json"
+    secret.write_text("sealed unreadable data")
+    out = io.StringIO()
+    export_table(corpus, name, out)
+    table = out.getvalue()
+    data = list(csv.DictReader(table.splitlines()))
+    assert [(x["stage"], x["queries"]) for x in data if x["eligible"] == "1"] == [
+        ("findings", "1"),
+        ("report", "2"),
+    ]
+    assert len(data) == 5 and all(
+        None not in row and None not in row.values() for row in data
+    )
+    assert all(
+        x not in table
+        for x in ("first handoff", "last handoff", "sealed", "pods", "demo", "after")
+    )
