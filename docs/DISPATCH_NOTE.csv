@@ -1,0 +1,5 @@
+session,task,prompted,calls,initial,prior_note,after_first,note,period1,period2,separate,seconds,tokens,cached
+1,checkout,0,2,1,0,0,0,older,recent,1,19.438,44770,41683
+2,checkout,1,2,1,0,0,0,older,recent,1,13.296,44766,41705
+3,product,1,2,1,0,0,1,older,recent,1,17.719,44916,41735
+4,product,0,2,1,0,0,0,older,recent,1,15.125,44732,41671
