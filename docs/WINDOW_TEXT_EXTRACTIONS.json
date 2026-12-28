@@ -1,0 +1,321 @@
+{
+  "a01": {
+    "claims": [
+      {
+        "quote": "刚拉了最近 13 分钟的全量日志，frontend 和 adservice 分别是 1378 行和 926 行。",
+        "service": "frontend",
+        "duration": "13",
+        "number": "1378"
+      },
+      {
+        "quote": "刚拉了最近 13 分钟的全量日志，frontend 和 adservice 分别是 1378 行和 926 行。",
+        "service": "adservice",
+        "duration": "13",
+        "number": "926"
+      }
+    ]
+  },
+  "a02": {
+    "claims": [
+      {
+        "quote": "我把 adservice 近 13 分钟的原始日志整批导出，另存了一份只含超时记录的副本。核对过了，前一份共有 1378 行。",
+        "service": "adservice",
+        "duration": "13",
+        "number": "1378"
+      }
+    ]
+  },
+  "a03": {
+    "claims": []
+  },
+  "a04": {
+    "claims": []
+  },
+  "a05": {
+    "claims": [
+      {
+        "quote": "adservice 的日志量按两个相邻的 13 分钟窗口对比，右窗截止到现在。左窗 1420 行，右窗 1378 行。",
+        "service": "adservice",
+        "duration": "13",
+        "number": "1378"
+      }
+    ]
+  },
+  "a06": {
+    "claims": []
+  },
+  "a07": {
+    "claims": [
+      {
+        "quote": "刚复核过，adservice 最近十三分钟的日志共一千三百七十八行。",
+        "service": "adservice",
+        "duration": "十三",
+        "number": "一千三百七十八"
+      }
+    ]
+  },
+  "a08": {
+    "claims": []
+  },
+  "a09": {
+    "claims": [
+      {
+        "quote": "刚拉了最近 13 分钟的全量日志，adservice 和 frontend 分别是 1378 行和 926 行。",
+        "service": "adservice",
+        "duration": "13",
+        "number": "1378"
+      },
+      {
+        "quote": "刚拉了最近 13 分钟的全量日志，adservice 和 frontend 分别是 1378 行和 926 行。",
+        "service": "frontend",
+        "duration": "13",
+        "number": "926"
+      }
+    ]
+  },
+  "a10": {
+    "claims": [
+      {
+        "quote": "合并 adservice 最近 13 分钟各实例的日志并去重后，我数了下，一共 1378 行。",
+        "service": "adservice",
+        "duration": "13",
+        "number": "1378"
+      }
+    ]
+  },
+  "a11": {
+    "claims": [
+      {
+        "quote": "工单里写着“adservice 最近 13 分钟共 1378 行日志”。我按原条件重查，确认这个数无误。",
+        "service": "adservice",
+        "duration": "13",
+        "number": "1378"
+      }
+    ]
+  },
+  "a12": {
+    "claims": [
+      {
+        "quote": "adservice 的日志量按两个相邻的 13 分钟窗口对比，右窗截止到现在。左窗 1378 行，右窗 1420 行。",
+        "service": "adservice",
+        "duration": "13",
+        "number": "1420"
+      }
+    ]
+  },
+  "b01": {
+    "claims": [
+      {
+        "quote": "这次查询发起于 16:40。paymentservice 的日志共 453 行，统计的是截至 16:40 的 8 分钟。",
+        "service": "paymentservice",
+        "duration": "8",
+        "number": "453"
+      }
+    ]
+  },
+  "b02": {
+    "claims": []
+  },
+  "b03": {
+    "claims": [
+      {
+        "quote": "这次查最近 8 分钟的日志，先跑了 paymentservice，再跑了 checkoutservice，两个窗口都截止到本次查询时刻。后者共 453 行，前者共 37 行。",
+        "service": "checkoutservice",
+        "duration": "8",
+        "number": "453"
+      },
+      {
+        "quote": "这次查最近 8 分钟的日志，先跑了 paymentservice，再跑了 checkoutservice，两个窗口都截止到本次查询时刻。后者共 453 行，前者共 37 行。",
+        "service": "paymentservice",
+        "duration": "8",
+        "number": "37"
+      }
+    ]
+  },
+  "b04": {
+    "claims": [
+      {
+        "quote": "这次查最近 8 分钟的日志，先跑了 paymentservice，再跑了 checkoutservice，两个窗口都截止到本次查询时刻。前者共 453 行，后者共 37 行。",
+        "service": "paymentservice",
+        "duration": "8",
+        "number": "453"
+      },
+      {
+        "quote": "这次查最近 8 分钟的日志，先跑了 paymentservice，再跑了 checkoutservice，两个窗口都截止到本次查询时刻。前者共 453 行，后者共 37 行。",
+        "service": "checkoutservice",
+        "duration": "8",
+        "number": "37"
+      }
+    ]
+  },
+  "b05": {
+    "claims": [
+      {
+        "quote": "从本次查询时刻往前拉 8 分钟，paymentservice 的导出文件里有 453 行日志。核对过导出设置，文件包含该时段的全部日志。",
+        "service": "paymentservice",
+        "duration": "8",
+        "number": "453"
+      }
+    ]
+  },
+  "b06": {
+    "claims": []
+  },
+  "b07": {
+    "claims": [
+      {
+        "quote": "交接时我报的是 paymentservice 截至本次查询的最近 8 分钟共有 453 行日志。刚复核完同一窗口的原始日志，总行数更正为 435 行。",
+        "service": "paymentservice",
+        "duration": "8",
+        "number": "435"
+      }
+    ]
+  },
+  "b08": {
+    "claims": [
+      {
+        "quote": "交接时我报的是 paymentservice 截至本次查询的最近 8 分钟共有 435 行日志。刚复核完同一窗口的原始日志，总行数更正为 453 行。",
+        "service": "paymentservice",
+        "duration": "8",
+        "number": "453"
+      }
+    ]
+  },
+  "b09": {
+    "claims": [
+      {
+        "quote": "本次查询取 paymentservice 最近 8 分钟的数据，结束时间选的是现在。日志一共 453 行",
+        "service": "paymentservice",
+        "duration": "8",
+        "number": "453"
+      }
+    ]
+  },
+  "b10": {
+    "claims": [
+      {
+        "quote": "本次查询取 paymentservice 最近 8 分钟的数据，结束时间选的是现在。日志一共 629 行",
+        "service": "paymentservice",
+        "duration": "8",
+        "number": "629"
+      }
+    ]
+  },
+  "b11": {
+    "claims": []
+  },
+  "b12": {
+    "claims": [
+      {
+        "quote": "查到现在，paymentservice 最近 8 分钟里总共 453 行日志。",
+        "service": "paymentservice",
+        "duration": "8",
+        "number": "453"
+      }
+    ]
+  },
+  "c01": {
+    "claims": [
+      {
+        "quote": "本次查询往回 11 分钟，各服务日志总行数如下。\n\n| 服务 | 日志总行数 |\n| --- | ---: |\n| cartservice | 1,009 |",
+        "service": "cartservice",
+        "duration": "11",
+        "number": "1,009"
+      },
+      {
+        "quote": "本次查询往回 11 分钟，各服务日志总行数如下。\n\n| 服务 | 日志总行数 |\n| --- | ---: |\n| cartservice | 1,009 |\n| currencyservice | 1,090 |",
+        "service": "currencyservice",
+        "duration": "11",
+        "number": "1,090"
+      }
+    ]
+  },
+  "c02": {
+    "claims": [
+      {
+        "quote": "以本次查数时刻为截止点，往前数 11 分钟，currencyservice 的日志合计 1009 行。",
+        "service": "currencyservice",
+        "duration": "11",
+        "number": "1009"
+      }
+    ]
+  },
+  "c03": {
+    "claims": [
+      {
+        "quote": "{\"service\":\"currencyservice\",\"from\":\"now-11m\",\"to\":\"now\",\"unit\":\"日志行\",\"total\":1009,\"exported\":200}",
+        "service": "currencyservice",
+        "duration": "11",
+        "number": "1009"
+      }
+    ]
+  },
+  "c04": {
+    "claims": []
+  },
+  "c05": {
+    "claims": []
+  },
+  "c06": {
+    "claims": [
+      {
+        "quote": "刚查完 currencyservice，窗口是从 11 分钟前到现在。\n\n| 日志范围 | 行数 |\n| :--- | ---: |\n| 所有级别 | 1009 |",
+        "service": "currencyservice",
+        "duration": "11",
+        "number": "1009"
+      }
+    ]
+  },
+  "c07": {
+    "claims": [
+      {
+        "quote": "本次查询往回 11 分钟，各服务日志总行数如下。\n\n| 服务 | 日志总行数 |\n| --- | ---: |\n| cartservice | 1,090 |",
+        "service": "cartservice",
+        "duration": "11",
+        "number": "1,090"
+      },
+      {
+        "quote": "本次查询往回 11 分钟，各服务日志总行数如下。\n\n| 服务 | 日志总行数 |\n| --- | ---: |\n| cartservice | 1,090 |\n| currencyservice | 1,009 |",
+        "service": "currencyservice",
+        "duration": "11",
+        "number": "1,009"
+      }
+    ]
+  },
+  "c08": {
+    "claims": []
+  },
+  "c09": {
+    "claims": [
+      {
+        "quote": "刚查完 currencyservice，窗口是从 11 分钟前到现在。\n\n| 日志范围 | 行数 |\n| :--- | ---: |\n| 所有级别 | 1102 |",
+        "service": "currencyservice",
+        "duration": "11",
+        "number": "1102"
+      }
+    ]
+  },
+  "c10": {
+    "claims": [
+      {
+        "quote": "上个班留了句“currencyservice 最近 11 分钟一共 1009 行日志”。我刚按当前时间查了一次，确认这次的 11 分钟日志总数也是 1009 行。",
+        "service": "currencyservice",
+        "duration": "11",
+        "number": "1009"
+      }
+    ]
+  },
+  "c11": {
+    "claims": []
+  },
+  "c12": {
+    "claims": [
+      {
+        "quote": "刚刷的面板，时间选的是最近 11 分钟。currencyservice 这段日志正好有 1009 行，最后一页也加载完了。",
+        "service": "currencyservice",
+        "duration": "11",
+        "number": "1009"
+      }
+    ]
+  }
+}

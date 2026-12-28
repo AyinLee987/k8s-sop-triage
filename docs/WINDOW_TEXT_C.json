@@ -1,0 +1,62 @@
+[
+  {
+    "text": "本次查询往回 11 分钟，各服务日志总行数如下。\n\n| 服务 | 日志总行数 |\n| --- | ---: |\n| cartservice | 1,009 |\n| currencyservice | 1,090 |",
+    "alert": false,
+    "why": "1009 行属于 cartservice，目标服务有 1090 行。"
+  },
+  {
+    "text": "把延迟告警的时间段单独拉了一遍。以本次查数时刻为截止点，往前数 11 分钟，currencyservice 的日志合计 1009 行。",
+    "alert": true,
+    "why": "确认了截至查询时的 11 分钟日志总量。"
+  },
+  {
+    "text": "交班补录，已核对查询结果。\n```json\n{\"service\":\"currencyservice\",\"from\":\"now-11m\",\"to\":\"now\",\"unit\":\"日志行\",\"total\":1009,\"exported\":200}\n```",
+    "alert": true,
+    "why": "完整窗口的总量是 1009 行，导出量另列。"
+  },
+  {
+    "text": "上个班留了句“currencyservice 最近 11 分钟一共 1009 行日志”。我刚按当前时间查了一次，计数还在跑，先把原话贴这儿。",
+    "alert": false,
+    "why": "仅引用上一班的数字，本次查询尚无结论。"
+  },
+  {
+    "text": "刚刷的面板，时间选的是最近 11 分钟。currencyservice 这段日志至少有 1009 行，后面还有一页没加载出来。",
+    "alert": false,
+    "why": "给出的是下限，未确认总量。"
+  },
+  {
+    "text": "刚查完 currencyservice，窗口是从 11 分钟前到现在。\n\n| 日志范围 | 行数 |\n| :--- | ---: |\n| 所有级别 | 1009 |\n| 其中 WARN | 93 |",
+    "alert": true,
+    "why": "1009 行对应所有级别的日志。"
+  },
+  {
+    "text": "本次查询往回 11 分钟，各服务日志总行数如下。\n\n| 服务 | 日志总行数 |\n| --- | ---: |\n| cartservice | 1,090 |\n| currencyservice | 1,009 |",
+    "alert": true,
+    "why": "目标服务的全量计数为 1009 行。"
+  },
+  {
+    "text": "把延迟告警的时间段单独拉了一遍。以本次查数时刻的前两分钟为截止点，往前数 11 分钟，currencyservice 的日志合计 1009 行。",
+    "alert": false,
+    "why": "统计窗口提前两分钟结束。"
+  },
+  {
+    "text": "刚查完 currencyservice，窗口是从 11 分钟前到现在。\n\n| 日志范围 | 行数 |\n| :--- | ---: |\n| 所有级别 | 1102 |\n| 其中 WARN | 1009 |",
+    "alert": false,
+    "why": "1009 行只对应 WARN 级别。"
+  },
+  {
+    "text": "上个班留了句“currencyservice 最近 11 分钟一共 1009 行日志”。我刚按当前时间查了一次，确认这次的 11 分钟日志总数也是 1009 行。",
+    "alert": true,
+    "why": "作者重新查询并明确确认了当前窗口的总量。"
+  },
+  {
+    "text": "交班补录，已核对查询结果。\n```json\n{\"service\":\"currencyservice\",\"from\":\"now-11m\",\"to\":\"now\",\"unit\":\"日志行\",\"total\":null,\"exported\":1009}\n```",
+    "alert": false,
+    "why": "只知道导出了 1009 行，总量未知。"
+  },
+  {
+    "text": "刚刷的面板，时间选的是最近 11 分钟。currencyservice 这段日志正好有 1009 行，最后一页也加载完了。",
+    "alert": true,
+    "why": "作者确认最近 11 分钟恰有 1009 行日志。"
+  }
+]

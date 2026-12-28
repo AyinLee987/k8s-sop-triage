@@ -64,18 +64,20 @@ def batch(folder):
     return {f"{i:02}": (key, papers[key]) for i, key in enumerate(keys, 1)}
 
 
-def run(root, *, execute=False):
+def run(root, *, execute=False, resume=False):
     inputs = batch(root.parent)
     if h.EXECUTOR != "gpt-6.2-sol":
         raise ValueError("different worker")
-    if execute:
+    if resume and (not execute or not root.is_dir()):
+        raise ValueError("resume requires an existing run")
+    if execute and not resume:
         root.mkdir(parents=True)
 
     def one(item):
         slot, (key, text) = item
         prompt = ASK + text
         folder = root / slot
-        if execute:
+        if execute and not folder.exists():
             if (
                 sum(f.stat().st_size for f in root.rglob("*") if f.is_file())
                 > 120 * 1024**2
@@ -105,7 +107,11 @@ def run(root, *, execute=False):
             session["input_hash"] != digest
             or session["model"] != h.EXECUTOR
             or session["effort"] != "high"
-            or session["seconds"] != h.get(folder / "completed.json")["elapsed"]
+            # CLI completion is recorded before decoding. The full session
+            # duration includes decoding and may round to a later hundredth.
+            or not 0
+            <= h.get(folder / "completed.json")["elapsed"]
+            <= session["seconds"]
         ):
             raise ValueError("different session")
         decoded = h.decode(raw, folder, False)
@@ -221,8 +227,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
-    data = run(args.root, execute=args.execute)
+    data = run(args.root, execute=args.execute, resume=args.resume)
     print(
         "valid",
         sum(result is not None for _, _, _, result, _ in data.values()),
