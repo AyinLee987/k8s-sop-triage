@@ -217,3 +217,15 @@ def test_audit(tmp_path, change):
         given, proof = run.verify(tmp_path, prompt, replies)
         assert (given is not None) == (change == "none")
         assert proof["usage"]["tokens"] == 36
+
+
+def test_public_sample_resolution_is_not_correction():
+    observed = o.summarize(o.read())
+    result = observed["all"]
+    assert result["planned"] == result["valid"] == 16
+    assert result["clean"] == result["first_exact"] == result["second_exact"] == 16
+    assert result["review_exact"] == 16 and not result["false_alarm"]
+    assert result["corrected"] == result["regressed"] == 0
+    assert result["distinct_error_requests"] == 0
+    assert observed["bound"]["clean_resolution"] == 6
+    assert observed["unbound"].get("newly_resolvable", 0) == 0

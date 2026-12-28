@@ -62,6 +62,31 @@ def recommendation_observation(folder):
     )
 
 
+def nested_choices(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts.nested_outcomes import summarize
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    rows = load(folder, "NESTED_DECISIONS", ("request", "link"), 16)
+    all_rows = summarize(rows)["all"]
+    if (
+        all_rows["clean"] != len(rows)
+        or all_rows["second_exact"] != len(rows)
+        or all_rows["regressed"]
+        or all_rows["false_alarm"]
+    ):
+        raise ValueError("recheck self-review before rendering")
+    return (
+        f"[Sol 两次交卷](HARNESS_TRANSFER.md#第五十七轮结果)用其中 8 笔做配对。"
+        f"有新证据可定的 {all_rows['newly_resolvable']} 笔中，"
+        f"{all_rows['clean_resolution']} 笔从未定补到正确。"
+        f"{len(rows)} 个会话都未观察到明确错判，无法估算自主纠错率。"
+    )
+
+
 def load(folder, name, unique, size):
     with (folder / f"{name}.csv").open(encoding="utf8", newline="") as stream:
         rows = list(csv.DictReader(stream))
@@ -147,6 +172,8 @@ def checkpoint(folder=ROOT):
 ### 推荐服务响应慢，能直接归给商品目录吗
 
 {recommendation_observation(folder)}
+
+{nested_choices(folder)}
 
 各行分母包括同题重复。动作、证据覆盖和整题得分不能相加。上表是公开账表复算，不能代替核对私有证据。[分轮方法和限制](HARNESS_TRANSFER.md)保留了样本选择及未达标结果。
 
