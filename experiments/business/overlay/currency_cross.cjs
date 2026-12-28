@@ -178,23 +178,42 @@ async function bridge(port) {
 
 function worker(data) {
   const task = new Worker(__filename, {workerData:data});
-  task.on('error', fail);
-  return {task, first:once(task,'message').then(([x]) => x)};
+  // A worker can exit without emitting 'error'. Remember a failure between two reads as well.
+  const state = {task, failure:null};
+  const reject = err => {
+    state.failure = err;
+    state.pending?.(err);
+  };
+  task.on('error', reject);
+  task.once('exit', code => reject(new Error(data.side + ' worker exited with code ' + code)));
+  return state;
 }
-async function ask(task, request) {
-  const result = once(task, 'message');
-  task.postMessage(request);
-  return (await result)[0];
+async function ask(state, request) {
+  if (state.failure) throw state.failure;
+  assert.ok(!state.pending);
+  let receive;
+  try {
+    return await new Promise((resolve, reject) => {
+      state.pending = reject;
+      receive = resolve;
+      state.task.once('message', receive);
+      if (request !== undefined) state.task.postMessage(request);
+    });
+  } finally {
+    state.task.off('message', receive);
+    state.pending = null;
+  }
 }
 async function run() {
   const schedule = JSON.parse(fs.readFileSync(0,'utf8'));
   const servers = ['X','Y'].map(side => worker({side}));
-  const ports = Object.fromEntries([['X',await servers[0].first],['Y',await servers[1].first]]);
+  const [X,Y] = await Promise.all(servers.map(w => ask(w)));
+  const ports = {X,Y};
   const links = {};
   for (const key of edges) links[key] = await bridge(ports[key[1]]);
   const listen = Object.fromEntries(edges.map(k => [k,links[k].port]));
   const callers = ['A','B'].map(side => worker({side,ports:listen}));
-  await Promise.all(callers.map(c => c.first));
+  await Promise.all(callers.map(w => ask(w)));
   const rows = [];
   let failure = null;
   const origin = Math.floor(now());
@@ -202,13 +221,13 @@ async function run() {
   try {
     for (const entry of schedule) {
       const {id, method, launch, mode, phase} = entry;
-      await Promise.all(servers.map(w => ask(w.task,{id,method,mode})));
+      await Promise.all(servers.map(w => ask(w,{id,method,mode})));
       await sleep(15);
       for (const key of edges) links[key].set(mode,key);
       const start = now() + 30;
       const result = Object.assign({},...await Promise.all(callers.map(w =>
-        ask(w.task, {id,method,launch,start}))));
-      const serviceRows = Object.assign({}, ...await Promise.all(servers.map(w => ask(w.task,'read'))));
+        ask(w, {id,method,launch,start}))));
+      const serviceRows = Object.assign({}, ...await Promise.all(servers.map(w => ask(w,'read'))));
       const delayed = await Promise.all(edges.map(k => links[k].drain()));
       const measurements = {};
       for (const [i,key] of edges.entries()) {
@@ -228,11 +247,15 @@ async function run() {
         break;
       }
     }
-    console.log(JSON.stringify({node:process.version,failure,rows}));
+  } catch (error) {
+    failure = schedule[rows.length]?.id ?? 'unknown';
+    console.error('Incomplete batch',failure,error.message);
   } finally {
     await Promise.all([...servers,...callers].map(w => w.task.terminate()));
     Object.values(links).forEach(x => x.close());
   }
+  // Persist completed measurements on failure. Python rejects archives with a failed ID.
+  console.log(JSON.stringify({node:process.version,failure,rows}));
 }
 
 function fail(e) {

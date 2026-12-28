@@ -211,7 +211,11 @@ def defects(row):
 
 
 def evaluate(archive):
-    _check(archive["node"].startswith("v26.") and archive["failure"] is None)
+    if archive["failure"] is not None:
+        raise ValueError(
+            f"collection stopped at {archive['failure']}, partial measurements cannot be scored"
+        )
+    _check(archive["node"].startswith("v26."))
     trials = []
     for row, assignment in zip(archive["rows"], schedule(), strict=True):
         _check({k: row[k] for k in assignment} == assignment)

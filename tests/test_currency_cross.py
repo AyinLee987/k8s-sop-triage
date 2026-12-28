@@ -139,3 +139,14 @@ def test_save_once(tmp_path):
     assert s.load(dest) == s.load()
     with pytest.raises(FileExistsError):
         s.save(s.load(), dest)
+
+
+def test_failed_worker_keeps_raw_rows_but_never_scores_partial_data(tmp_path):
+    raw = s.load()
+    raw["failure"] = raw["rows"][2]["id"]
+    raw["rows"] = raw["rows"][:2]
+    dest = tmp_path / "partial.jsonl"
+    s.save(raw, dest)
+    assert s.load(dest) == raw
+    with pytest.raises(ValueError, match=raw["failure"]):
+        s.evaluate(s.load(dest))
