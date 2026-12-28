@@ -13,6 +13,37 @@ def test_generated_checkpoint_matches_checked_in_copy():
     )
 
 
+@pytest.mark.parametrize(
+    ("target", "field", "value"),
+    [
+        ("CONTRARY_DISPLAY", "field", "unseen"),
+        ("SHIFT_ACCESS", "event", "7" * 64),
+        ("SHIFT_ACCESS", "both", "1"),
+        ("SHIFT_ACCESS", "full", "1"),
+        ("SHIFT_ACCESS", "prior", "0"),
+        ("SHIFT_HANDOFF", "trial", "2"),
+    ],
+)
+def test_shift_readings_join_by_actual_event(tmp_path, target, field, value):
+    summary = report.handoff_observation(report.ROOT)
+    assert "7/12" in summary and "0/7" in summary
+    for name in ("CONTRARY_EDIT", "CONTRARY_DISPLAY", "SHIFT_HANDOFF", "SHIFT_ACCESS"):
+        path = tmp_path / f"{name}.csv"
+        if name != target:
+            shutil.copyfile(report.ROOT / path.name, path)
+            continue
+        with (report.ROOT / path.name).open(newline="", encoding="utf8") as fp:
+            rows = list(csv.DictReader(fp))
+        assert rows[0][field] != value
+        rows[0][field] = value
+        with path.open("w", encoding="utf8", newline="") as fp:
+            w = csv.DictWriter(fp, fieldnames=list(rows[0]))
+            w.writeheader()
+            w.writerows(rows)
+    with pytest.raises(ValueError):
+        report.handoff_observation(tmp_path)
+
+
 def test_review_summary_separates_locating_classifying_and_editing():
     summary = report.review_observation(report.ROOT)
     assert "24 份 Holmes" in summary and "5/7" in summary

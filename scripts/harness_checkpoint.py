@@ -687,6 +687,55 @@ def review_observation(folder):
     )
 
 
+def handoff_observation(folder):
+    edits = load(folder, "CONTRARY_EDIT", ("run", "arm"), 23)
+    fields = {
+        (r["run"], r["arm"], item)
+        for r in edits
+        if r["state"] == "edited"
+        for item in r["changed_fields"].split("|")
+    }
+    shown = load(folder, "CONTRARY_DISPLAY", ("run", "arm", "root", "field"), 12)
+    if fields != {(r["run"], r["arm"], r["root"] + "." + r["field"]) for r in shown}:
+        raise ValueError("different displayed edits")
+    visible = frac(r["a_coverage"] == r["b_coverage"] == "F" for r in shown)
+    runs = {k for k, arm, _ in fields if arm == "direct"}
+    required = {(k, a) for k in runs for a in ("default", "append", "version")}
+    originals = {
+        (r["run"], r["arm"]): r
+        for r in load(folder, "SHIFT_HANDOFF", ("run", "arm"), 28)
+        if r["arm"] != "copy" and r["trial"] == "1"
+    }
+    checks = load(folder, "SHIFT_ACCESS", ("run", "arm"), 21)
+    if (
+        originals.keys() != required
+        or {(r["run"], r["arm"]) for r in checks} != required
+        or len({r["event"] for r in checks}) != len(checks)
+    ):
+        raise ValueError("unexpected shift sample")
+    for r in checks:
+        orig = originals[r["run"], r["arm"]]
+        same = r["same"] == "1"
+        full = same and r["a_cover"] == r["b_cover"] == "all"
+        split = same and r["a_split"] == r["b_split"] == "1"
+        prior = orig["a_check"] == orig["b_check"] == "1"
+        if (
+            len(r["event"]) != 64
+            or orig["event"] != r["event"]
+            or [r[k] for k in ("prior", "full", "distinct", "both")]
+            != [str(int(x)) for x in (prior, full, split, full and split)]
+        ):
+            raise ValueError("different shift provenance or verdict")
+    useful = [r for r in checks if r["prior"] == "1"]
+    return (
+        f"- [告警结论区](HARNESS_TRANSFER.md#第九十三轮结果)完整展示了 {visible} 处修订。"
+        f"[{len(runs)} 份改稿生成的 {len(checks)} 条交班](HARNESS_TRANSFER.md#第九十五轮结果)中，"
+        f"原本有 {len(useful)} 条建议能帮助人区分原因，"
+        f"其中当前 Holmes 工具能取齐所需字段的为 {frac(r['full'] == '1' for r in useful)}。"
+        "原交班任务未提供工具清单。"
+    )
+
+
 def checkpoint(folder=ROOT):
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
         old = [r for r in csv.DictReader(stream) if r["phase"] == "transfer"]
@@ -747,6 +796,7 @@ def checkpoint(folder=ROOT):
 ### 能找到哪一步出问题吗
 
 {review_observation(folder)}
+{handoff_observation(folder)}
 - [受控两次取证](P0_QUERY_BUDGET.md)里，自主选择时 {frac(r["actual"] == "none" for r in seats if r["free"] == "1")} 没有出现可定位的失败。指定首查后有 {sum(r["actual"] == "submit" for r in seats)} 次错误能定位到交卷，一次重新引入已排除的解释，一次没用上新反证。只能据此区分错误类型。
 - [原始调查](LOG_SOURCE_CLAIMS.csv)中，拿到来源可核的日志后、交卷前还有文字说明的仅 {frac(int(r["interim_after_page"]) > 0 for r in early)}。没写判断的轮次不能当成判断正确。
 - [重新交班](CATALOG_RECHECK.csv)只给两页日志时，{frac(r["valid"] == "1" and r["confirmed"] == "-" for r in judged)} 次没有确认任何根因。[两页检索](HANDOFF_EVIDENCE.md)改用原稿关键词加来源区分，能找到配置和运行表现的稿子从 {recall("B")} 变成 {recall("D")}，仍缺少将两页可靠关联的依据。
