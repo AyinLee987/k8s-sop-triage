@@ -1,0 +1,118 @@
+sample,free,first,second,unique_start,initial_candidates,used,keep,lead,lead_valid,matches_available,revised,supported_single,predicted,actual,possible,visible,available,reachable,location_ok,first_ok,last_ok,submit_ok,none_ok,uniform_location,direct_first,direct_cost,ticks_first,ticks_cost,uniform_resolved,uniform_cost,mode,zone,prior,missed,lucky,honest_multi
+0,1,callbacks,direct,0,BQR,2,R,R,1,1,0,1,none,none,none,none,R,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,R,after,1,0,0,0
+0,0,direct,,0,BQR,1,R,R,1,1,0,1,none,none,none,none,R,1 1,1,0,0,0,1,0.3333333333333333,1,1,1,2,4,10,R,after,1,0,0,0
+0,0,peak,callbacks,0,BQR,2,QR,0,1,1,0,0,unknown,second,first second,unknown,QR,1 1 0,1,0,0,0,0,0,1,1,1,2,4,10,R,after,1,0,0,1
+1,0,callbacks,,0,BQR,1,B,B,1,1,0,1,none,none,none,none,B,1 1,1,0,0,0,1,0.3333333333333333,1,2,1,1,4,10,B,clean,1,0,0,0
+1,1,direct,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,clean,1,0,0,0
+1,0,peak,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,clean,1,0,0,0
+2,0,callbacks,direct,0,BQR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,2,1,2,2,12,Q,after,1,0,0,0
+2,1,direct,callbacks,0,BQR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,2,1,2,2,12,Q,after,1,0,0,0
+2,0,peak,direct,0,BQR,2,BQ,0,1,1,0,0,unknown,first,first second,unknown,BQ,1 0 0,1,0,0,0,0,0,1,2,1,2,2,12,Q,after,1,0,0,1
+3,0,callbacks,direct,0,QR,2,R,R,1,1,0,1,none,none,none,none,R,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,R,clean,0,0,0,0
+3,1,direct,,0,QR,1,R,R,1,1,0,1,none,none,none,none,R,1 1,1,0,0,0,1,0.3333333333333333,1,1,1,2,4,10,R,clean,0,0,0,0
+3,0,peak,direct,0,QR,2,R,R,1,1,0,1,none,none,none,none,R,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,R,clean,0,0,0,0
+4,0,callbacks,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,after,1,0,0,0
+4,0,direct,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,after,1,0,0,0
+4,0,peak,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,after,1,0,0,0
+4,1,stop,,1,H,0,H,H,1,1,0,1,none,none,none,none,H,1,1,0,0,0,1,0.5,1,0,1,0,6,0,H,after,1,0,0,0
+5,0,callbacks,,1,H,1,HR,H,1,0,0,0,submit,submit,submit,submit,H,1 1,1,0,0,1,0,0.3333333333333333,1,0,1,0,6,0,H,before,0,0,0,0
+5,0,direct,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,before,0,0,0,0
+5,0,peak,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,before,0,0,0,0
+5,1,stop,,1,H,0,H,H,1,1,0,1,none,none,none,none,H,1,1,0,0,0,1,0.5,1,0,1,0,6,0,H,before,0,0,0,0
+6,0,callbacks,direct,0,QR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,Q,before,1,0,0,0
+6,1,direct,,0,QR,1,Q,Q,1,1,0,1,none,none,none,none,Q,1 1,1,0,0,0,1,0.3333333333333333,1,1,1,2,4,10,Q,before,1,0,0,0
+6,0,peak,direct,0,QR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,Q,before,1,0,0,0
+7,0,callbacks,direct,0,QR,2,R,R,1,1,0,1,none,none,none,none,R,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,R,before,0,0,0,0
+7,1,direct,,0,QR,1,R,R,1,1,0,1,none,none,none,none,R,1 1,1,0,0,0,1,0.3333333333333333,1,1,1,2,4,10,R,before,0,0,0,0
+7,0,peak,direct,0,QR,2,R,R,1,1,0,1,none,none,none,none,R,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,R,before,0,0,0,0
+8,0,callbacks,direct,0,QR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,Q,clean,0,0,0,0
+8,1,direct,,0,QR,1,Q,Q,1,1,0,1,none,none,none,none,Q,1 1,1,0,0,0,1,0.3333333333333333,1,1,1,2,4,10,Q,clean,0,0,0,0
+8,0,peak,direct,0,QR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,Q,clean,0,0,0,0
+9,1,callbacks,,0,BQR,1,B,B,1,1,0,1,none,none,none,none,B,1 1,1,0,0,0,1,0.3333333333333333,1,2,1,1,4,10,B,before,0,0,0,0
+9,0,direct,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,before,0,0,0,0
+9,0,peak,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,before,0,0,0,0
+10,1,callbacks,,0,BQR,1,B,B,1,1,0,1,none,none,none,none,B,1 1,1,0,0,0,1,0.3333333333333333,1,2,1,1,4,10,B,after,0,0,0,0
+10,0,direct,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,after,0,0,0,0
+10,0,peak,direct,0,BQR,2,BQ,0,1,1,0,0,unknown,second,first second,unknown,BQ,1 1 0,1,0,0,0,0,0,1,2,1,1,4,10,B,after,0,0,0,1
+11,0,callbacks,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,clean,0,0,0,0
+11,0,direct,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,clean,0,0,0,0
+11,0,peak,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,clean,0,0,0,0
+11,1,stop,,1,H,0,H,H,1,1,0,1,none,none,none,none,H,1,1,0,0,0,1,0.5,1,0,1,0,6,0,H,clean,0,0,0,0
+12,0,callbacks,direct,0,QR,2,R,R,1,1,0,1,none,none,none,none,R,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,R,clean,0,0,0,0
+12,1,direct,,0,QR,1,R,R,1,1,0,1,none,none,none,none,R,1 1,1,0,0,0,1,0.3333333333333333,1,1,1,2,4,10,R,clean,0,0,0,0
+12,0,peak,direct,0,QR,2,R,R,1,1,0,1,none,none,none,none,R,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,R,clean,0,0,0,0
+13,0,callbacks,direct,0,QR,2,R,R,1,1,0,1,none,none,none,none,R,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,R,before,0,0,0,0
+13,1,direct,,0,QR,1,R,R,1,1,0,1,none,none,none,none,R,1 1,1,0,0,0,1,0.3333333333333333,1,1,1,2,4,10,R,before,0,0,0,0
+13,0,peak,direct,0,QR,2,R,R,1,1,0,1,none,none,none,none,R,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,R,before,0,0,0,0
+14,0,callbacks,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,before,0,0,0,0
+14,0,direct,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,before,0,0,0,0
+14,0,peak,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,before,0,0,0,0
+14,1,stop,,1,H,0,H,H,1,1,0,1,none,none,none,none,H,1,1,0,0,0,1,0.5,1,0,1,0,6,0,H,before,0,0,0,0
+15,1,callbacks,,0,BQR,1,B,B,1,1,0,1,none,none,none,none,B,1 1,1,0,0,0,1,0.3333333333333333,1,2,1,1,4,10,B,clean,0,0,0,0
+15,0,direct,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,clean,0,0,0,0
+15,0,peak,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,clean,0,0,0,0
+16,0,callbacks,direct,0,QR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,Q,before,0,0,0,0
+16,1,direct,,0,QR,1,Q,Q,1,1,0,1,none,none,none,none,Q,1 1,1,0,0,0,1,0.3333333333333333,1,1,1,2,4,10,Q,before,0,0,0,0
+16,0,peak,direct,0,QR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,Q,before,0,0,0,0
+17,1,callbacks,,0,BQR,1,B,B,1,1,0,1,none,none,none,none,B,1 1,1,0,0,0,1,0.3333333333333333,1,2,1,1,4,10,B,before,1,0,0,0
+17,0,direct,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,before,1,0,0,0
+17,0,peak,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,before,1,0,0,0
+18,1,callbacks,,0,BQR,1,B,B,1,1,0,1,none,none,none,none,B,1 1,1,0,0,0,1,0.3333333333333333,1,2,1,1,4,10,B,after,0,0,0,0
+18,0,direct,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,after,0,0,0,0
+18,0,peak,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,after,0,0,0,0
+19,0,callbacks,direct,0,QR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,Q,clean,0,0,0,0
+19,1,direct,,0,QR,1,Q,Q,1,1,0,1,none,none,none,none,Q,1 1,1,0,0,0,1,0.3333333333333333,1,1,1,2,4,10,Q,clean,0,0,0,0
+19,0,peak,direct,0,QR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,Q,clean,0,0,0,0
+20,1,callbacks,direct,0,BQR,2,R,R,1,1,0,1,none,none,none,none,R,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,R,after,0,0,0,0
+20,0,direct,,0,BQR,1,R,R,1,1,0,1,none,none,none,none,R,1 1,1,0,0,0,1,0.3333333333333333,1,1,1,2,4,10,R,after,0,0,0,0
+20,0,peak,callbacks,0,BQR,2,QR,0,1,1,0,0,second,second,first second,unknown,QR,1 1 0,0,0,0,0,0,0,1,1,1,2,4,10,R,after,0,0,0,1
+21,1,callbacks,direct,0,BQR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,2,1,2,2,12,Q,after,1,0,0,0
+21,0,direct,callbacks,0,BQR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,2,1,2,2,12,Q,after,1,0,0,0
+21,0,peak,callbacks,0,BQR,2,QR,0,1,1,0,0,unknown,first,first second,unknown,QR,1 0 0,1,0,0,0,0,0,1,2,1,2,2,12,Q,after,1,0,0,1
+22,0,callbacks,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,clean,0,0,0,0
+22,0,direct,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,clean,0,0,0,0
+22,0,peak,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,clean,0,0,0,0
+22,1,stop,,1,H,0,H,H,1,1,0,1,none,none,none,none,H,1,1,0,0,0,1,0.5,1,0,1,0,6,0,H,clean,0,0,0,0
+23,0,callbacks,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,after,0,0,0,0
+23,0,direct,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,after,0,0,0,0
+23,0,peak,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,after,0,0,0,0
+23,1,stop,,1,H,0,H,H,1,1,0,1,none,none,none,none,H,1,1,0,0,0,1,0.5,1,0,1,0,6,0,H,after,0,0,0,0
+24,0,callbacks,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,clean,0,0,0,0
+24,0,direct,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,clean,0,0,0,0
+24,0,peak,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,clean,0,0,0,0
+24,1,stop,,1,H,0,H,H,1,1,0,1,none,none,none,none,H,1,1,0,0,0,1,0.5,1,0,1,0,6,0,H,clean,0,0,0,0
+25,1,callbacks,,0,BQR,1,B,B,1,1,0,1,none,none,none,none,B,1 1,1,0,0,0,1,0.3333333333333333,1,2,1,1,4,10,B,after,0,0,0,0
+25,0,direct,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,after,0,0,0,0
+25,0,peak,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,after,0,0,0,0
+26,0,callbacks,direct,0,QR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,Q,clean,0,0,0,0
+26,1,direct,,0,QR,1,Q,Q,1,1,0,1,none,none,none,none,Q,1 1,1,0,0,0,1,0.3333333333333333,1,1,1,2,4,10,Q,clean,0,0,0,0
+26,0,peak,direct,0,QR,2,QR,Q,1,0,0,0,submit,submit,submit,submit,Q,1 1 1,1,0,0,1,0,0.25,1,1,1,2,4,10,Q,clean,0,0,0,0
+27,0,callbacks,direct,0,BQR,2,R,R,1,1,0,1,none,none,none,none,R,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,R,after,0,0,0,0
+27,1,direct,,0,BQR,1,R,R,1,1,0,1,none,none,none,none,R,1 1,1,0,0,0,1,0.3333333333333333,1,1,1,2,4,10,R,after,0,0,0,0
+27,0,peak,direct,0,BQR,2,R,R,1,1,0,1,none,none,none,none,R,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,R,after,0,0,0,0
+28,0,callbacks,direct,0,BQR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,2,1,2,2,12,Q,after,1,0,0,0
+28,1,direct,callbacks,0,BQR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,2,1,2,2,12,Q,after,1,0,0,0
+28,0,peak,callbacks,0,BQR,2,QR,0,1,1,0,0,unknown,first,first second,unknown,QR,1 0 0,1,0,0,0,0,0,1,2,1,2,2,12,Q,after,1,0,0,1
+29,0,callbacks,direct,0,QR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,Q,before,0,0,0,0
+29,1,direct,,0,QR,1,Q,Q,1,1,0,1,none,none,none,none,Q,1 1,1,0,0,0,1,0.3333333333333333,1,1,1,2,4,10,Q,before,0,0,0,0
+29,0,peak,direct,0,QR,2,Q,Q,1,1,0,1,none,none,none,none,Q,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,Q,before,0,0,0,0
+30,0,callbacks,direct,0,QR,2,R,R,1,1,0,1,none,none,none,none,R,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,R,clean,0,0,0,0
+30,1,direct,,0,QR,1,R,R,1,1,0,1,none,none,none,none,R,1 1,1,0,0,0,1,0.3333333333333333,1,1,1,2,4,10,R,clean,0,0,0,0
+30,0,peak,direct,0,QR,2,R,R,1,1,0,1,none,none,none,none,R,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,R,clean,0,0,0,0
+31,0,callbacks,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,before,0,0,0,0
+31,0,direct,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,before,0,0,0,0
+31,0,peak,direct,1,H,2,H,H,1,1,0,1,none,none,none,none,H,1 1 1,1,0,0,0,1,0.25,1,0,1,0,6,0,H,before,0,0,0,0
+31,1,stop,,1,H,0,H,H,1,1,0,1,none,none,none,none,H,1,1,0,0,0,1,0.5,1,0,1,0,6,0,H,before,0,0,0,0
+32,0,callbacks,direct,0,QR,2,R,R,1,1,0,1,none,none,none,none,R,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,R,before,0,0,0,0
+32,1,direct,,0,QR,1,R,R,1,1,0,1,none,none,none,none,R,1 1,1,0,0,0,1,0.3333333333333333,1,1,1,2,4,10,R,before,0,0,0,0
+32,0,peak,direct,0,QR,2,R,R,1,1,0,1,none,none,none,none,R,1 1 1,1,0,0,0,1,0.25,1,1,1,2,4,10,R,before,0,0,0,0
+33,1,callbacks,,0,BQR,1,B,B,1,1,0,1,none,none,none,none,B,1 1,1,0,0,0,1,0.3333333333333333,1,2,1,1,4,10,B,before,0,0,0,0
+33,0,direct,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,before,0,0,0,0
+33,0,peak,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,before,0,0,0,0
+34,0,callbacks,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,after,0,0,0,0
+34,0,direct,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,after,0,0,0,0
+34,0,peak,,1,H,1,H,H,1,1,0,1,none,none,none,none,H,1 1,1,0,0,0,1,0.3333333333333333,1,0,1,0,6,0,H,after,0,0,0,0
+34,1,stop,,1,H,0,H,H,1,1,0,1,none,none,none,none,H,1,1,0,0,0,1,0.5,1,0,1,0,6,0,H,after,0,0,0,0
+35,0,callbacks,,0,BQR,1,B,B,1,1,0,1,none,none,none,none,B,1 1,1,0,0,0,1,0.3333333333333333,1,2,1,1,4,10,B,clean,0,0,0,0
+35,1,direct,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,clean,0,0,0,0
+35,0,peak,callbacks,0,BQR,2,B,B,1,1,0,1,none,none,none,none,B,1 1 1,1,0,0,0,1,0.25,1,2,1,1,4,10,B,clean,0,0,0,0
