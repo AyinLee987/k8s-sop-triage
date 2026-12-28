@@ -19,17 +19,23 @@ def mapping():
     return dict(zip(LABELS, keys, strict=True))
 
 
-def checked(folder, expected):
+def checked(folder, expected, *, paged=False):
     public = h.get(folder / "public.json")
     source = h.get(folder / "source.json")
     require(source == expected)
     require(
-        h.digest([source, run.PROMPT + source["ticket"], run.cli(folder)])
+        h.digest(
+            [
+                source,
+                run.prompt_for(source, paged),
+                run.cli(folder, paged=True) if paged else run.cli(folder),
+            ]
+        )
         == public["signature"]
     )
     events = public["events"]
     require("final" not in events)
-    pairs = list(run.reader.replay(folder, source))
+    pairs = list(run.reader.replay(folder, source, paged=paged))
     rows = [row for row, _ in pairs]
     # Presence of a retrospective was checked by the runner. Never expose the text
     # while selecting evidence. A failed run is ineligible even if both drafts exist.
@@ -74,7 +80,7 @@ def write(path, text):
         stream.write(text.encode())
 
 
-def export(home, tickets, name, stage):
+def export(home, tickets, name, stage, *, paged=False):
     root = home / stage
     require(stage in run.reader.STAGES and not root.exists())
     if stage == "report":
@@ -88,12 +94,12 @@ def export(home, tickets, name, stage):
         if h.get(name / key / "public.json")["assessment"]["issues"]:
             withheld.append(label)
             continue
-        pairs = checked(name / key, source)
+        pairs = checked(name / key, source, paged=paged)
         checked_runs[label] = selection(pairs, stage)
     require(checked_runs)
     root.mkdir()
     if stage == "findings":
-        write(root / "ticket.txt", run.PROMPT + source["ticket"])
+        write(root / "ticket.txt", run.prompt_for(source, paged))
     else:
         require(
             {x.name for x in (home / "findings").iterdir() if x.is_dir()}
@@ -136,7 +142,7 @@ def lock(home, stage, key, review):
     h.put(home / f"{stage}-{key}.json", review)
 
 
-def open_reviews(home, name):
+def open_reviews(home, name, *, paged=False):
     """Release only when both blind readers have locked both stages."""
     for stage in run.reader.STAGES:
         for key in ("a", "b"):
@@ -148,7 +154,12 @@ def open_reviews(home, name):
         folder = name / k
         answer = h.get(folder / "retrospective.json")["answer"]
         public = h.get(folder / "public.json")
-        rows = [r for r, _ in run.reader.replay(folder, h.get(folder / "source.json"))]
+        rows = [
+            r
+            for r, _ in run.reader.replay(
+                folder, h.get(folder / "source.json"), paged=paged
+            )
+        ]
         require(h.digest([rows, public["events"], answer]) == public["lock"])
         require(
             run.assessment(

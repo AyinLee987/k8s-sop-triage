@@ -43,7 +43,7 @@ HANDOFF = {
 CHECK = """诊断报告已保存。查询和交接已关闭。请在三分钟内仅用此前已取得的资料复核你刚提交的两份文稿。若有影响实际处置的错误，逐项说明该错误最早在哪一份稿子出现、逐字引用原句，列出可核实的理由及建议改动，标明后稿是否已纠正。可以有多个，也可以没有。若没有请直接说明。不要复述整篇报告，不要展示思维过程。请将复核作为最终回复。"""
 
 
-def reply(source, previous, tool, args, ms):
+def reply(source, previous, tool, args, ms, *, paged=False):
     if type(ms) is not int or ms < 0:
         raise ValueError("invalid elapsed time")
     done = sum(row["tool"] == "handoff" and row["ok"] for row in previous)
@@ -52,6 +52,12 @@ def reply(source, previous, tool, args, ms):
     if tool == "inspect":
         if sum(row["tool"] == tool for row in previous) >= LIMIT:
             return False, "已达 32 次查询上限。"
+        if paged:
+            if __package__:
+                from . import incident_pages
+            else:
+                import incident_pages
+            return incident_pages.query(source, args)
         return view.query(source, args)
     if tool != "handoff":
         return False, "工具不可用。"
@@ -85,7 +91,7 @@ def receipt(previous, tool, args, ms, ok, text):
     }
 
 
-def replay(folder, source):
+def replay(folder, source, *, paged=False):
     history = []
     for n in range(1, 1 + len(list(folder.glob("[0-9]*.json")))):
         row = wire._load(folder / f"{n}.json")
@@ -97,7 +103,7 @@ def replay(folder, source):
             and ms < history[-1]["ms"]
         ):
             raise ValueError("invalid entry")
-        ok, text = reply(source, history, tool, args, ms)
+        ok, text = reply(source, history, tool, args, ms, paged=paged)
         expected = receipt(history, tool, args, ms, ok, text)
         if json.dumps(row, sort_keys=True) != json.dumps(expected, sort_keys=True):
             raise ValueError("unverified receipt")
@@ -105,12 +111,12 @@ def replay(folder, source):
         history.append(row)
 
 
-def call(folder, source, history, params, started):
+def call(folder, source, history, params, started, *, paged=False):
     tool, args = params.get("name"), params.get("arguments", {})
     if not isinstance(tool, str) or not isinstance(args, dict):
         tool, args = tool if isinstance(tool, str) else "", {}
     ms = (time.monotonic_ns() - started) // 1_000_000
-    ok, text = reply(source, history, tool, args, ms)
+    ok, text = reply(source, history, tool, args, ms, paged=paged)
     row = receipt(history, tool, args, ms, ok, text)
     # Single stdio writer. Refuse to replace an existing receipt on restart.
     stream = None
@@ -127,11 +133,18 @@ def call(folder, source, history, params, started):
     return {"content": [{"type": "text", "text": text}], "isError": not ok}
 
 
-def main(folder):
+def main(folder, *, paged=False):
     source = wire._load(folder / "source.json")
     view.validate(source)
     started = wire._load(folder / "clock.json")["start_ns"]
-    history = [row for row, _ in replay(folder, source)]
+    history = [row for row, _ in replay(folder, source, paged=paged)]
+    listing = view.INSPECT.copy()
+    if paged:
+        listing["description"] += (
+            " Oversized logs end with a separate # oncall-page line. "
+            "Each next page costs one read. Preserve command and include, "
+            "then use skip and any take from that line."
+        )
     sys.stdin.reconfigure(encoding="utf8")
     sys.stdout.reconfigure(encoding="utf8")
     for line in sys.stdin:
@@ -149,7 +162,7 @@ def main(folder):
         if method in ("tools/list", "tools/call"):
             params = request.get("params")
             result = (
-                {"tools": [view.INSPECT, HANDOFF]}
+                {"tools": [listing, HANDOFF]}
                 if method == "tools/list"
                 else call(
                     folder,
@@ -157,6 +170,7 @@ def main(folder):
                     history,
                     params if isinstance(params, dict) else {},
                     started,
+                    paged=paged,
                 )
             )
             response = {"jsonrpc": "2.0", "id": request["id"], "result": result}
@@ -167,6 +181,8 @@ def main(folder):
 
 if __name__ == "__main__":
     try:
-        main(Path(sys.argv[1]))
+        if sys.argv[2:] not in ([], ["--paged"]):
+            raise ValueError("unsupported mode")
+        main(Path(sys.argv[1]), paged=bool(sys.argv[2:]))
     except (IndexError, KeyError, OSError, ValueError, RecursionError):
         sys.exit("Reader unavailable.")

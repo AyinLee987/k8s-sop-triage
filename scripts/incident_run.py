@@ -29,7 +29,17 @@ def require(condition):
         raise ValueError("unexpected incident session state")
 
 
-def cli(folder):
+PAGE_HELP = """日志按完整行分页，上限 480,000 个 UTF-8 字节。只有返回最后一行以 # oncall-page 开头才需翻页。该行是续页信息，不是日志。保留原 command 及 include，使用尾注的 skip 和其中列出的 take 继续。remaining 是本次请求剩余可取行数。每次翻页也计一次查询。"""
+
+
+def prompt_for(source, paged):
+    prefix = PROMPT
+    if paged:
+        prefix = prefix.replace("不传可获得原始结果。", PAGE_HELP)
+    return prefix + source["ticket"]
+
+
+def cli(folder, *, paged=False):
     cmd = h.arguments(folder, h.EXECUTOR, False)
     require(cmd[-3] == "--output-schema" and h.EXECUTOR == "gpt-6.2-sol")
     return cmd[:-3] + [
@@ -45,6 +55,7 @@ def cli(folder):
                 Path(reader.__file__).resolve().as_posix(),
                 folder.as_posix(),
             ]
+            + (["--paged"] if paged else [])
         ),
         "-",
     ]
@@ -125,7 +136,7 @@ def assessment(rows, public, ms, code):
     }
 
 
-def execute(folder, prompt, cmd, signature):
+def execute(folder, prompt, cmd, signature, paged=False):
     start = time.monotonic_ns()
     h.put(folder / "clock.json", {"start_ns": start})
 
@@ -164,7 +175,7 @@ def execute(folder, prompt, cmd, signature):
     record = events.compact(raw)
     source = h.get(folder / "source.json")
     require(signature == h.digest([source, prompt, cmd]))
-    rows = [row for row, _ in reader.replay(folder, source)]
+    rows = [row for row, _ in reader.replay(folder, source, paged=paged)]
     counts = assessment(rows, record, ms, code)
     final = record.pop("final")
     h.put(folder / "retrospective.json", {"answer": final})
@@ -182,11 +193,11 @@ def execute(folder, prompt, cmd, signature):
     print(folder.name, ms, code, counts, file=sys.stderr, flush=True)
 
 
-def start(source, root):
+def start(source, root, *, paged=False):
     root = root.resolve()
     source = alias_objects(source)
     validate(source)
-    prompt = PROMPT + source["ticket"]
+    prompt = prompt_for(source, paged)
     h.safe(prompt)
     require(reader.CHECK not in prompt)
     root.mkdir()
@@ -196,8 +207,8 @@ def start(source, root):
         folder.mkdir()
         (folder / "workspace").mkdir()
         h.put(folder / "source.json", source)
-        cmd = cli(folder)
-        tasks.append((folder, prompt, cmd, h.digest([source, prompt, cmd])))
+        cmd = cli(folder, paged=True) if paged else cli(folder)
+        tasks.append((folder, prompt, cmd, h.digest([source, prompt, cmd]), paged))
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(lambda args: execute(*args), tasks))
 
