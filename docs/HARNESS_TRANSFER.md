@@ -1595,3 +1595,11 @@ FL08 两份现场报告都提到推荐服务有 5 次就绪检查超时，Astra 
 - 十个有等待的组次中，1 秒线 4 对 6 反，比值法 6 对 4 反，读取加购中两个桩端处理时长 10 对 0 反，两个健康组次都未误触。**这是记录到预设桩内停顿的结果。** 客户端到桩之间的等待未进入桩计时，也没有测实际 Redis，不能当作 Agent 自纠或现场诊断准确率。停止单靠比值给出服务优先级。
 - 两批共 36 对正式、12 对预热，核对每次独立会话的前端日志、200 和 302 状态、RPC 顺序和返回编号数。正式请求共 438 笔 RPC。首轮启动时辅助脚本的函数名覆盖 HTTP 模块，发请求前退出，改名并加测后按原顺序运行。三次临时命名空间均已核实删除，未改原商城、Agent 权限或题库。
 - [实测记录](CART_PRIORITY_TRIAL.json)每行含条件、组内编号（0 为预热）、P 和 A 毫秒数、桩处理微秒数组，末两项为加购时的 GetProduct 与 AddItem。[入口](../experiments/business/cart_priority_pod.py)只生成临时清单。[客户端与桩](../experiments/business/cart_priority_worker.py)只使用回环。运行 `python -B -m scripts.cart_priority_trial`，另有两批原始记录时用 `--source` 指定所在目录。73 项相关测试通过。
+
+## 第六十五轮提案 v1　原版前端能否给出每笔加购的两个客户端耗时
+
+**先验证。** 第 64 轮的测试桩能看到自己的停顿，普通排障工具不能。若已有客户端追踪足够，先明确所需访问范围，再考虑是否值得做复核。开启[固定版前端的现有导出](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/main.go#L99-L109)。[拦截器](https://github.com/open-telemetry/opentelemetry-go-contrib/blob/instrumentation/google.golang.org/grpc/otelgrpc/v0.60.0/instrumentation/google.golang.org/grpc/otelgrpc/interceptor.go#L51-L107)包住客户端调用。[批量导出默认间隔](https://github.com/open-telemetry/opentelemetry-go/blob/v1.35.0/sdk/trace/batch_span_processor.go#L18-L28)为五秒，[同项目已见导出产生额外记录](CHARGE_TIMING.md)。不启用原商城追踪，不增加 Agent 权限。
+- **首审修改。** 沿用临时 Pod 和原镜像，只发同一商品的成功加购，先热身一次。固定顺序 T、G、H、B、A 和反序，各组三次。G 仅详情等待 400 ms，A 仅写车等待 400 ms，B 各等 200 ms，H 两者无等待，T 在回环客户端送出请求头及前半表单后等 400 ms 再发余下部分。禁跟跳转、缓冲上传和 Expect。单列 T 的 HTTP 服务端跨度与两次调用前的时间，核实是否覆盖至少 350 ms，不能把差额全算给上传。
+- **二审修改。** 每笔唯一抽样追踪头，校验独立会话、HTTP 302、原日志、父子身份、RPC 名与状态、桩端所见头和两次调用顺序。只比同一前端进程生成的三段，要求父包含子、串行无重叠，桩端计时仅核干预。统计导出批次、导出自身、其他追踪、重复、丢失、错序及跨门槛分歧。末笔后等至少两个默认周期。技术性启动或采集错误可修后按原安排重跑，运行期异常不能选择性重取。
+- **决策。** 30 笔为总分母，同时报可读子集。完整客户端计时本身是两个 ≥180 ms 问题的标签。依次只见 HTTP、再见 GetProduct 或 AddItem、再见双段，算法只接收相应纳秒时长。主口径只判可见的段。另按成功路径和同钟前提，父时长减已知串行子段若不足门槛可判另一段短，单列为理想上限。不得从余量大推另一段慢。记两段都能判、误判和未知。若仅靠一段即可覆盖全部则停加第二段。完整组是自校验，不计独立诊断得分。无直接同笔绑定不作结论。
+- **可执行。** 两批独立 namespace，Pod 内回环接收 OTLP，只保留临时所需信息，导出与关联身份不入库。单 Pod 限时 200 秒，总限 30 分钟、15 MB，无外部服务或模型。清理限本次 UID。业务缺证、默认关闭或权限不足均不得作为已部署效果。
