@@ -143,10 +143,12 @@ def decode(raw, folder, reader):
     return {"result": json.loads(final), "usage": usage[0], "reads": logs}
 
 
-def call(folder, prompt, shape, replies=None):
+def call(folder, prompt, shape, replies=None, *, fixed_read=False):
     folder = folder.resolve()
     reader = replies is not None
-    model = EXECUTOR if reader else EDITOR
+    if reader and fixed_read:
+        raise ValueError("cannot open tools in a fixed-evidence session")
+    model = EXECUTOR if reader or fixed_read else EDITOR
     safe(prompt)
     if reader:
         safe(encode(replies))

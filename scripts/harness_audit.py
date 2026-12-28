@@ -12,9 +12,9 @@ from scripts import harness_transfer as flow
 from triage.harness_reader import clip
 
 
-def verify_session(folder, prompt, shape, replies=None):
+def verify_session(folder, prompt, shape, replies=None, *, fixed_read=False):
     reader = replies is not None
-    model = session.EXECUTOR if reader else session.EDITOR
+    model = session.EXECUTOR if reader or fixed_read else session.EDITOR
     expected = session.digest([model, prompt, shape, replies])
     data = session.get(folder / "session.json")
     request = session.get(folder / "input.json")
@@ -68,5 +68,36 @@ def audit_run(root):
     }
 
 
+def audit_fixed(root):
+    from scripts import harness_fixed as fixed
+
+    audit_run(root)
+    stage = root / "fixed"
+    for name in (
+        "schedule",
+        "block1",
+        "block2",
+        "actions",
+        "support",
+        "score",
+        *(c + "_map" for c in fixed.DESIGN),
+    ):
+        if not (stage / (name + ".json")).is_file():
+            raise ValueError("need completed fixed trial")
+    fail = RuntimeError("cannot create files during audit")
+    with (
+        patch.object(fixed, "call", side_effect=verify_session) as calls,
+        patch.object(fixed, "put", side_effect=fail),
+        patch.object(flow, "put", side_effect=fail),
+    ):
+        fixed.execute(root)
+        fixed.judge(root)
+        report = fixed.summarize_fixed(root)
+        if calls.call_count != 26:
+            raise ValueError("incomplete fixed trial")
+    return {"sessions": calls.call_count, "score_hash": session.digest(report)}
+
+
 if __name__ == "__main__":
-    print(session.encode(audit_run(Path(sys.argv[1]).resolve())))
+    audit = audit_fixed if "--fixed" in sys.argv[2:] else audit_run
+    print(session.encode(audit(Path(sys.argv[1]).resolve())))
