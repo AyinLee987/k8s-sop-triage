@@ -47,6 +47,8 @@ def test_unsupported_level_or_passage(changes):
 def test_nonunique_citation():
     with pytest.raises(ValueError):
         m.locate(BODY + BODY, verdict())
+    with pytest.raises(ValueError):
+        m.anchor("零零零", "零零", True)
 
 
 def test_blind_mapping_is_stable():

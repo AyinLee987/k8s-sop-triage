@@ -73,7 +73,11 @@ def anchor(body, quote, required):
         if quote != "":
             raise ValueError("unexpected citation")
         return -1, 0
-    if not quote.strip() or body.count(quote) != 1:
+    if (
+        not quote.strip()
+        or body.find(quote) < 0
+        or body.find(quote) != body.rfind(quote)
+    ):
         raise ValueError("citation missing or ambiguous")
     return body.index(quote), len(quote)
 
