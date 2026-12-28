@@ -1419,3 +1419,11 @@ A、B、C 为独立会话。补充配送记录后，下一步随窗口分开。�
 - 首屏有 6 笔只能确定外层扣除服务端后的剩余部分。第二屏给到可关联的目录客户端记录时 6/6 全部补对，只改父标识时 6/6 保持内两段未定。另外两笔服务端本身就短，四个会话都保留有依据的结论。首屏和第二屏均无明确错误或漏答，首错轮次、任一或全部错字段回指没有可用分母。自查误报 0/16，改对和改坏各 0。
 - 停止同题提醒对照。该任务已明确单次同步调用、时间边界、直接子调用要求和三段交卷格式，模型无需自行提出这些检查或调用集群工具。不同父标识是有意构造的干扰。不能代表开放排障时同样可靠。16 个会话合计输入输出 773,426 token，含输出 5,012，计入缓存和工具调用的上下文。各会话用时合计 573.3 秒，有并发。
 - [逐次决策](NESTED_DECISIONS.csv)按目录、服务其余、外层其余排列，L/S/? 指长、短、未定。view1/2 为可见证据的判据，first/second/review 分别为首屏、交卷、自查。early/fields 为可见首错及字段，stage/marked 为自查结果。0 和短横代表无错。运行 `python -m scripts.nested_outcomes` 复算公表，`python -m scripts.nested_session <原私有目录>` 回查收发记录，不加 `--run` 不调用模型。100 项关联测试通过。
+
+## 第五十八轮提案 v1　健康 RPC 超时能否排除业务工作线程都在等下游
+
+FL08 两份现场报告都提到推荐服务有 5 次就绪检查超时，Astra 结合多项证据倾向网络，Sol 保留共享调度排队。原题确有网络故障。这里只检验其中一个信号的证明力。固定版本 [推荐服务](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/recommendationservice/recommendation_server.py#L60-L136)同步取商品列表，把业务与健康方法注册到同一个 10 线程服务。[gRPC Python 一元方法](https://github.com/grpc/grpc/blob/v1.59.2/src/python/grpcio/grpc/_server.py#L770-L810)默认向该执行器提交任务。[Kubernetes v1.36.4](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/probe/grpc/grpc.go#L48-L100)拨号和 Check 共用截止时间，分开报告错误。[就绪探针](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)失败阈值与[单次事件](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/prober/prober.go#L94-L115)分开。未找到能直接给出该版本该应用在生产中发生率的研究。
+
+- 一审后采用真实 kubelet，不叠加其他 Check。仍在 sop-lab-2 临时非特权 Pod。缓存原推荐镜像与入口，不开追踪。保留原 5 秒周期、1 秒超时、3 次失败阈值的就绪探针。去掉存活探针，避免重启干扰。辅助容器仅回环业务请求和目录桩，目录桩 32 个线程。客户端预热后并发发 9 或 10 笔推荐。所有目录处理都在等候才开始，至少保持 8 秒再一起放行，独立核实并发、取消、有效结果和排空。各窗之间留正常探测期。没有网络注入、线上流量或新模型会话。
+- 二审改成两个独立临时 Pod，分别先 9 后 10 和先 10 后 9，不按第一对结果筛第二对。按 UID、容器、就绪类型核对 kubelet 探测计数与事件变化。保留探针页进程标记。只计完成时刻能约束在等待期内的样本，再按 1 秒截止时间收紧起点作核对。取窗前、等待中、释放后的计数与事件，释放后须重新成功。另尽量核实 CPU 限流，缺测说明，不能仅凭并发反推唯一机制。
+- 主结果为 9 笔时窗内确有成功且没有失败、10 笔时失败且有对应健康 RPC 截止事件，分开报拨号和其他事件。事件聚合数不代替失败次数。身份不连续、过早取消、未到齐、证据不全或计时边界不清记未定。只问网络未注入时能否出现该类超时，不重现原负载、原探针次数、全部症状或改题目判据。核对清理所有权。可执行。
