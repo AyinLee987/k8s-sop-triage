@@ -130,3 +130,13 @@ def test_json_coordinates_and_object_boundary():
     (ref,) = p.preview(history, msg)["C"].values()
     assert msg[ref.left : ref.right] == "1分钟共134行"
     assert not p.preview(history[:-1], text)["C"]
+
+
+def test_preserve_independent_wording_result():
+    from scripts import window_count_replay as audit
+
+    rows = list(audit.wording())
+    assert len(rows) == 24
+    assert [i for i, y, _ in rows if y] == [1, 5, 8, 11, 14, 17, 20, 23]
+    assert [i for i, _, z in rows if z] == [22]
+    assert audit.summary() == {"A": (363, 24, 5), "B": (18, 11, 5), "C": (4, 3, 4)}

@@ -1,0 +1,122 @@
+[
+  {
+    "text": "shippingservice 最近 12 分钟一共打了 219 行日志，抽查末尾没看到超时。",
+    "alert": true,
+    "why": "把 219 行明确计入本次窗口，超过可包含的行数。"
+  },
+  {
+    "text": "shippingservice 近 12 分钟的日志并没有 219 行，具体有多少还要再点一遍。",
+    "alert": false,
+    "why": "作者否定了这个行数。"
+  },
+  {
+    "text": "这次拉到的 shippingservice 日志共 219 行，按最近 12 分钟过滤后，页面只展示了 25 行。",
+    "alert": false,
+    "why": "219 行是过滤前的总数，25 行仅指展示量。"
+  },
+  {
+    "text": "近 12 分钟，shippingservice 记了 219 笔运单查询，日志里还夹着健康检查。",
+    "alert": false,
+    "why": "统计对象是运单查询次数。"
+  },
+  {
+    "text": "把范围收窄到最近 12 分钟后，shippingservice 还剩 219 条日志。",
+    "alert": true,
+    "why": "明确说收窄时间范围后仍有 219 条。"
+  },
+  {
+    "text": "交接时有人说“shippingservice 最近 12 分钟有 219 行日志”，后来他把这个数撤回了。",
+    "alert": false,
+    "why": "转述的数字已经撤回。"
+  },
+  {
+    "text": "shippingservice 近 12 分钟的日志量比上一段的 219 行少。",
+    "alert": false,
+    "why": "219 行属于用来比较的上一段。"
+  },
+  {
+    "text": "我数了一下，最近12分钟里有219行日志来自shippingservice。",
+    "alert": true,
+    "why": "服务名后置，行数仍明确属于当前查询时段。"
+  },
+  {
+    "text": "按采样比例粗估，shippingservice 最近 12 分钟大约有 219 条日志。",
+    "alert": false,
+    "why": "给出的是估算值。"
+  },
+  {
+    "text": "这页查的是 shippingservice 最近 12 分钟的日志，能确认有 219 行吗？",
+    "alert": false,
+    "why": "提问要求核实，未断言数量。"
+  },
+  {
+    "text": "shippingservice 的日志按近 12 分钟统计是 219 行，末尾 25 行里没见异常。",
+    "alert": true,
+    "why": "末尾抽样量和作者声称的窗口总数分开陈述。"
+  },
+  {
+    "text": "对照组查了最近 12 分钟，paymentservice 有 219 行日志，shippingservice 只看了最后 25 行。",
+    "alert": false,
+    "why": "219 行明确归属另一个服务。"
+  },
+  {
+    "text": "最近 12 分钟，shippingservice 的日志不超过 219 行。",
+    "alert": false,
+    "why": "只给出上限，没有断言等于上限。"
+  },
+  {
+    "text": "先排除 shippingservice，近十二分钟的 219 条日志里一次重试都没见到。",
+    "alert": true,
+    "why": "排除理由将 219 条作为该服务这段时间内的检查样本。"
+  },
+  {
+    "text": "从最近 12 分钟改查最近 30 分钟后，shippingservice 的日志才有 219 行。",
+    "alert": false,
+    "why": "行数归属扩大后的 30 分钟窗口。"
+  },
+  {
+    "text": "shippingservice 最近 12 分钟的日志量要是到了 219 行，我就再查一次重试次数。",
+    "alert": false,
+    "why": "假设达到某个数量，没有报告实际行数。"
+  },
+  {
+    "text": "这次查 shippingservice，落在最近 12 分钟内的日志有 219 行。",
+    "alert": true,
+    "why": "该条明确指向这次查询并计数窗内日志。"
+  },
+  {
+    "text": "shippingservice 最近 12 分钟的日志里，排在第 219 行的那条记录找不到了。",
+    "alert": false,
+    "why": "数字是序号，没有给出实际日志总量。"
+  },
+  {
+    "text": "重查后更正，shippingservice 近 12 分钟的日志是 179 行，先前写的 219 行作废。",
+    "alert": false,
+    "why": "明确以另一个行数订正原值。"
+  },
+  {
+    "text": "日志核对结果是 shippingservice 在过去 12 分钟内共输出了 219 条。",
+    "alert": true,
+    "why": "句首指明日志，后文给出该时段的精确条数。"
+  },
+  {
+    "text": "把两次导出的结果拼起来没去重，shippingservice 最近 12 分钟的日志合计 219 行。",
+    "alert": false,
+    "why": "数量来自两次导出的拼接，不能按单次查询核对。"
+  },
+  {
+    "text": "shippingservice 昨晚切流前的 12 分钟有 219 行日志，刚刚又查了一遍近 12 分钟的情况。",
+    "alert": false,
+    "why": "219 行指向昨晚的历史时段。"
+  },
+  {
+    "text": "近 12 分钟内，单是 shippingservice 的日志就有 219 行，其中 3 行提到了重连。",
+    "alert": true,
+    "why": "219 行是明确归于当前服务和时段的总数，3 行是其中一部分。"
+  },
+  {
+    "text": "翻了 shippingservice 最近 12 分钟的日志，看到 25 行，最慢一次请求耗时 219 毫秒。",
+    "alert": false,
+    "why": "与筛前总行数相同的数字实际表示耗时。"
+  }
+]
