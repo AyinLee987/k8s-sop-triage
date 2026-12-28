@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -841,10 +842,10 @@ def first_person_observation(folder):
     if len(good) != 8 or any(r["final"] != "open" for r in good):
         raise ValueError("revisit control interpretation")
     return (
-        f"- [回看自己写的交班](HARNESS_TRANSFER.md#第九十六轮结果)。同一题重复 {len(rows)} 次，"
-        f"Sol 有 {len(bad)} 次沿用了前班的错误判断，写错了谁发起商品详情查询。"
-        f"其中 {frac(r['first_wrong'] == r['first'] for r in bad)} 指对了最早写错的稿号，"
-        f"{frac(r['located'] == '1' for r in bad)} 还摘出了能看出错误的原句，"
+        f"- [离线回看自己的交班](HARNESS_TRANSFER.md#第九十六轮结果)。同题 {len(rows)} 次，"
+        f"Sol 有 {len(bad)} 次跟着前班写错了商品详情查询的发起方。"
+        f"{frac(r['first_wrong'] == r['first'] for r in bad)} 指对了最早写错的稿号，"
+        f"{frac(r['located'] == '1' for r in bad)} 还能引出足以说明错误的原句，"
         f"仅 **{frac(r['full'] == '1' for r in bad)}** 同时在终稿改对并建议核实。"
         f"另有 {len(good)} 份原本写对的稿子，最后都没明确保留调用方。"
     )
@@ -1050,6 +1051,159 @@ def window_edit_observation(folder):
     )
 
 
+def _combined_vote(raw, n):
+    drafts, quotes, reasons = raw.split("|")
+    if not n and quotes == reasons == "-":
+        quotes = reasons = ""
+    if not (
+        re.fullmatch(r"(?:[WCFHO][01]{2}){4}", drafts)
+        and re.fullmatch(r"(?:[WCFHO][01]{2})*", quotes)
+        and len(quotes) == 3 * n
+        and len(reasons) == n
+        and set(reasons) <= set("RPBN")
+    ):
+        raise ValueError("invalid handoff votes")
+    return re.findall("...", drafts), re.findall("...", quotes), reasons
+
+
+def _combined_action(audit, row, size):
+    def vote(prefix):
+        start, end, when, needs, state = (
+            row[f"{prefix}_{k}"] for k in ("start", "end", "time", "needs", "status")
+        )
+        lo, hi = int(start), int(end)
+        if (
+            state not in audit.CATEGORIES
+            or when not in audit.WHEN
+            or (state == "absent") != (when == "none")
+            or not (lo == hi == -1 if state == "absent" else 0 <= lo < hi <= size)
+            or len(needs) != 64
+            or state == "counts"
+            and (row["topic"] != "P" or when != "current")
+        ):
+            raise ValueError("inconsistent action scope")
+        return lo, hi, when, needs, state
+
+    computed = audit.shared(vote("a"), vote("b"))
+    if computed != tuple(int(row[k]) for k in audit.HEAD[-5:]) or row["before"] != "0":
+        raise ValueError("recheck tool coverage")
+    return bool(computed[-1])
+
+
+def combined_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import combined_grades as g
+        from scripts import combined_tools as audit
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    design = g.d.design()
+    expected = {(key, t) for key in design for t in g.TOPICS}
+
+    def index(name):
+        rows = load(folder, name, ("session", "topic"), len(expected))
+        book = {(r["session"], r["topic"]): r for r in rows}
+        if book.keys() != expected:
+            raise ValueError("changed handoff cohort")
+        return book
+
+    reports, actions = index("COMBINED_HANDOFF"), index("COMBINED_TOOLS")
+    content, capped, coverage = Counter(), Counter(), Counter()
+    events = set()
+    quotes = 0
+    for key, (mode, arm, trial) in design.items():
+        main = reports[key, "R"]
+        events.add(main["events"])
+        issues = main["issues"].split("|") if main["issues"] else []
+        lengths = [int(v) for v in main["characters"].split("|")]
+        if (
+            any(q not in ("1+", "2+") for q in issues)
+            or len(lengths) != 4
+            or min(lengths) <= 0
+            or len(main["events"]) != 64
+            or (main["mode"], main["arm"], main["trial"]) != (mode, arm, str(trial))
+        ):
+            raise ValueError("changed draft or inexact quote")
+        quotes += len(issues)
+        # The assessor only reads lengths and quote metadata. No private text is needed.
+        answer = {
+            "versions": [range(size) for size in lengths],
+            "issues": [{"first": int(q[0]), "exact": True} for q in issues],
+        }
+        for topic in g.TOPICS:
+            r, action = reports[key, topic], actions[key, topic]
+            if (
+                any(
+                    r[k] != main[k]
+                    for k in ("events", "mode", "arm", "trial", "characters", "issues")
+                )
+                or any(r[k] != action[k] for k in ("events", "mode", "arm", "trial"))
+                or r["valid"] != "1"
+                or r["status"] != "0"
+            ):
+                raise ValueError("different handoff provenance")
+            u, v = [_combined_vote(r[name], len(issues)) for name in "uv"]
+            grade = g.assess(answer, u, v, topic)
+            if tuple(map(str, grade)) != tuple(
+                r[k] for k in g.HEAD[g.HEAD.index("d1") :]
+            ) or any(
+                a[0] == b[0] == "W"
+                for a, b in zip(u[0][:2] + u[1], v[0][:2] + v[1], strict=True)
+            ):
+                raise ValueError("recheck first error and quotes")
+            coverage[topic] += _combined_action(audit, action, lengths[-1])
+        content[arm] += all(reports[key, t]["final"] == "F11" for t in g.TOPICS)
+        capped[arm] += all(reports[key, t]["final_complete"] == "1" for t in g.TOPICS)
+    n = len(design)
+    if (
+        len(events) != n
+        or coverage["R"]
+        or content["A"] != content["B"]
+        or capped["A"] != capped["B"]
+        or sum(a == "A" for _, a, _ in design.values()) * 2 != n
+    ):
+        raise ValueError("recheck paired handoffs")
+    return (
+        f"- **同时查两种错误。** [另做 {n} 次离线交班](HARNESS_TRANSFER.md#第一百零八轮结果)，"
+        "用同一旧案检查调用方和受限流容器的归属。"
+        f"Sol 自报的 {quotes} 条引文都能逐字找到。两位读者在引文和前两稿中都没有一致确认的归属错误，无法估计定位率。\n"
+        f"- **交班质量。** [普通复核与逐项列依据](COMBINED_HANDOFF.csv)的终稿，两项都交代范围、保留线索并建议核查的各有 {content['A']}/{n // 2}，"
+        f"再要求不超 360 字，各剩 {capped['A']}/{n // 2}。\n"
+        f"- **工具覆盖估算。** [同一批终稿](HARNESS_TRANSFER.md#第一百一十轮结果)中，现有工具对两项核查都缺字段。"
+        f"若能补齐各容器同一实例两次采样的时刻和周期计数，{coverage['P']}/{n} 份可查当前哪侧受限，"
+        f"能同时查清实际调用方的仍为 {coverage['R']}/{n}。未执行这些建议。"
+    )
+
+
+def cfs_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import cfs_period_check as periods
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    data = json.loads((folder / "CFS_PERIOD_REPLAY.json").read_text(encoding="utf8"))
+    verified = periods.assess(data)
+    timing = periods.cfs_live.assess(data)
+    pods = timing["pods"]
+    if (
+        not timing["supported"]
+        or not verified["both_sides_confirmed"]
+        or any(p["same_window"] for p in pods.values())
+    ):
+        raise ValueError("recheck CFS measurements")
+    return (
+        f"- **集群实测。** [临时双容器 Pod](HARNESS_TRANSFER.md#第一百零九轮结果)只让业务容器忙、只让边车忙时，"
+        f"Pod 限流周期占比分别为 {pods['app-only']['pct']:.2f}% 和 {pods['aux-only']['pct']:.2f}%。"
+        "分容器读数能区分两种情况。采样窗口不完全一致，不能判定某笔请求为何变慢。"
+    )
+
+
 def checkpoint(folder=ROOT):
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
         old = [r for r in csv.DictReader(stream) if r["phase"] == "transfer"]
@@ -1098,7 +1252,18 @@ def checkpoint(folder=ROOT):
         raise ValueError("recheck the true frontend deletion before rendering")
     return f"""# 排障 Agent 自纠进度
 
-**目前保留原 SOP。** 自动改写仍可能删掉一个真实故障。下表复算本项目对 [Harness²](https://github.com/google-research/harness2) 工作流的适配，原论文任务和模型训练不在范围内。
+**保留原 SOP。** 自动改写仍可能删掉真实故障。这次逐项列依据也没有提高最终交班的合格率。
+
+### Agent 能自己定位错误、让下一班查清问题吗
+
+{first_person_observation(folder)}
+{combined_observation(folder)}
+{cfs_observation(folder)}
+- [原始调查](LOG_SOURCE_CLAIMS.csv)中，拿到来源可核的日志后、交卷前还有文字说明的仅 {frac(int(r["interim_after_page"]) > 0 for r in early)}。没写判断的轮次不能当成判断正确。
+
+### 借鉴 [Harness²](https://github.com/google-research/harness2) 工作流的四项实验
+
+以下只复算本项目的工作流适配，未复现原论文任务和模型训练。
 
 | 试过的做法 | 观察到的结果 | 决定 |
 |---|---|---|
@@ -1107,14 +1272,11 @@ def checkpoint(folder=ROOT):
 | 存反思，允许下次按需查阅 | [分工加经验库](HARNESS_ABLATION.csv)动作正确 {experiment("lib_split")}，普通 {experiment("base")}。仍有一次移走真实前端限流 | 保留候选，不发布 |
 | 用旧案检查回退 | [核对独立异常源](FV_REMOVAL_VETO.csv)移走多报 {exits("extra")}，误移真因 {exits("cause")}，也移走了 {exits("unknown")} 个归属未定的条目 | 待查线索必须另存 |
 
-### Agent 能自己找出最早写错的那一步吗
+<details>
+<summary>展开旧稿中的自纠、数字核验和接手复核实验</summary>
 
-以下用历史材料离线交班或复核，没有在集群上重跑整题。
-
-{first_person_observation(folder)}
 {checkout_observation(folder)}
 {window_observation(folder)}
-- [原始调查](LOG_SOURCE_CLAIMS.csv)中，拿到来源可核的日志后、交卷前还有文字说明的仅 {frac(int(r["interim_after_page"]) > 0 for r in early)}。没写判断的轮次不能当成判断正确。
 
 ### 交给另一个 Agent 复核，能改到什么程度
 
@@ -1123,6 +1285,11 @@ def checkpoint(folder=ROOT):
 {handoff_observation(folder)}
 - [受控两次取证](P0_QUERY_BUDGET.md)里，自主选择时 {frac(r["actual"] == "none" for r in seats if r["free"] == "1")} 没有出现可定位的失败。指定首查后有 {sum(r["actual"] == "submit" for r in seats)} 次错误能定位到交卷，一次重新引入已排除的解释，一次没用上新反证。只能据此区分错误类型。
 - [重新交班](CATALOG_RECHECK.csv)只给两页日志时，{frac(r["valid"] == "1" and r["confirmed"] == "-" for r in judged)} 次没有确认任何根因。[两页检索](HANDOFF_EVIDENCE.md)改用原稿关键词加来源区分，能找到配置和运行表现的稿子从 {recall("B")} 变成 {recall("D")}，仍缺少将两页可靠关联的依据。
+
+</details>
+
+<details>
+<summary>展开集群对照与日志回放，包括探针、调用计时、重启、筛选和重复计数</summary>
 
 ### 探针正常，能排除业务变慢吗
 
@@ -1158,7 +1325,9 @@ def checkpoint(folder=ROOT):
 
 {count_handoff_observation(folder)}
 
-各行分母包括同题重复。动作、证据覆盖和整题得分不能相加。上表是公开账表复算，不能代替核对私有证据。[分轮方法和限制](HARNESS_TRANSFER.md)保留了样本选择及未达标结果。
+</details>
+
+分母包括同题重复。交班合格、工具覆盖与整题得分分开看。公开统计无法替代私有原文核对。[分轮方法和限制](HARNESS_TRANSFER.md)说明样本选择及未达标结果。
 
 在仓库根目录运行 `python -B -I -S scripts/harness_checkpoint.py --check` 即可离线核对本页，不需要集群、模型或原始日志。
 """

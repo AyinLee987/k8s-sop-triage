@@ -191,6 +191,63 @@ def test_edit_summary_requires_both_readers_and_all_lines_at_each_trial(
         report.window_edit_observation(tmp_path)
 
 
+def test_joint_review_separates_exact_quotes_final_quality_and_tool_scope():
+    summary = report.combined_observation(report.ROOT)
+    assert "43 条引文" in summary and "无法估计定位率" in summary
+    assert "10/12" in summary and "360 字" in summary and "6/12" in summary
+    assert "15/24" in summary and "0/24" in summary and "未执行" in summary
+
+
+@pytest.mark.parametrize(
+    ("ledger", "session", "topic", "change"),
+    [
+        ("HANDOFF", "01", "R", {"issues": "2-"}),
+        ("HANDOFF", "02", "P", {"final_complete": "1"}),
+        ("HANDOFF", "03", "P", {"characters": "358|358|358|365"}),
+        ("HANDOFF", "07", "R", {"first": "1"}),
+        ("HANDOFF", "01", "P", {"u": "F11F10F10F10|W00|R", "v": "F11F10F10F10|W00|R"}),
+        ("HANDOFF", "01", "P", {"u": "F11F10F10F10|-|R"}),
+        ("TOOLS", "01", "P", {"events": "2" * 64}),
+        ("TOOLS", "02", "P", {"a_status": "counts"}),
+        ("TOOLS", "03", "R", {"a_status": "counts", "a_time": "current"}),
+        ("TOOLS", "05", "P", {"b_time": "matched"}),
+        ("TOOLS", "05", "P", {"b_end": "360"}),
+        ("TOOLS", "05", "P", {"before": "1"}),
+        ("TOOLS", "05", "P", {"added": "0"}),
+        ("TOOLS", "05", "P", {"overlap": "0"}),
+    ],
+)
+def test_joint_review_requires_paired_evidence_and_same_action(
+    tmp_path, ledger, session, topic, change
+):
+    other = "TOOLS" if ledger == "HANDOFF" else "HANDOFF"
+    path = report.ROOT / f"COMBINED_{other}.csv"
+    shutil.copyfile(path, tmp_path / path.name)
+    _alter_reading(
+        tmp_path, f"COMBINED_{ledger}.csv", {"session": session, "topic": topic}, change
+    )
+    with pytest.raises(ValueError):
+        report.combined_observation(tmp_path)
+
+
+@pytest.mark.parametrize("fault", ["aggregate", "identity", "range"])
+def test_cfs_checkpoint_requires_opposite_verified_load_cases(tmp_path, fault):
+    name = "CFS_PERIOD_REPLAY.json"
+    summary = report.cfs_observation(report.ROOT)
+    assert "80.56%" in summary and "76.27%" in summary and "采样窗口" in summary
+    data = json.loads((report.ROOT / name).read_text(encoding="utf8"))
+    pair = data["pods"]["app-only"]
+    if fault == "aggregate":
+        data["table"]["app-only"][0] -= 1
+    elif fault == "identity":
+        pair["server"], pair["shipper"] = pair["shipper"], pair["server"]
+    else:
+        pair["server"]["process"] = pair["server"]["process"][:3]
+    (tmp_path / name).write_text(json.dumps(data), encoding="utf8")
+    with pytest.raises(ValueError):
+        report.cfs_observation(tmp_path)
+
+
 def test_review_summary_separates_locating_classifying_and_editing():
     summary = report.review_observation(report.ROOT)
     assert "24 份 Holmes" in summary and "5/7" in summary
