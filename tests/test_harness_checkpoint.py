@@ -44,6 +44,33 @@ def test_shift_readings_join_by_actual_event(tmp_path, target, field, value):
         report.handoff_observation(tmp_path)
 
 
+@pytest.mark.parametrize(
+    ("field", "replacement"),
+    [
+        ("events", ""),
+        ("first_wrong", "2"),
+        ("located", "0"),
+        ("quote", "open"),
+        ("full", "0"),
+        ("len4", "300"),
+    ],
+)
+def test_caller_recall_needs_more_than_a_matching_fragment(
+    tmp_path, field, replacement
+):
+    name = "SHIFT_LOCALIZATION.csv"
+    with (report.ROOT / name).open(encoding="utf8", newline="") as fp:
+        rows = list(csv.DictReader(fp))
+    (hit,) = (r for r in rows if r["full"] == "1")
+    hit[field] = rows[0]["events"] if field == "events" else replacement
+    with (tmp_path / name).open("w", encoding="utf8", newline="") as fp:
+        w = csv.DictWriter(fp, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    with pytest.raises(ValueError):
+        report.first_person_observation(tmp_path)
+
+
 def test_review_summary_separates_locating_classifying_and_editing():
     summary = report.review_observation(report.ROOT)
     assert "24 份 Holmes" in summary and "5/7" in summary

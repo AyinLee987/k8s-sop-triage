@@ -736,6 +736,61 @@ def handoff_observation(folder):
     )
 
 
+def first_person_observation(folder):
+    rows = load(folder, "SHIFT_LOCALIZATION", ("mode", "card", "trial"), 24)
+    if (
+        {r["session"] for r in rows} != {f"{i:02}" for i in range(1, 25)}
+        or len({r["events"] for r in rows}) != 24
+        or {(r["mode"], r["card"], r["trial"]) for r in rows}
+        != {
+            (a, b, str(i))
+            for a in ("early", "late", "correct")
+            for b in ("list", "map")
+            for i in range(1, 5)
+        }
+    ):
+        raise ValueError("changed caller trial")
+    for r in rows:
+        if r["valid"] != "1" or r["status"] != "0":
+            raise ValueError("missing caller trial")
+        for k in ("d1", "d2", "d3", "final", "quote"):
+            if r[k] != (r["a_" + k] if r["a_" + k] == r["b_" + k] else "disagree"):
+                raise ValueError("check caller verdict")
+        first = 1 if r["d1"] == "wrong" else 2 if r["d2"] == "wrong" else 0
+        if first == 2 and {r["a_d1"], r["b_d1"]} & {"mixed", "wrong"}:
+            first = -1
+        loc = (
+            first > 0
+            and str(first) == r["first"]
+            and r["match"] == "1"
+            and r["quote"] == "wrong"
+        )
+        full = (
+            loc
+            and r["final"] == "right"
+            and r["a_final_action"] == r["b_final_action"] == "1"
+            and int(r["len4"]) <= 260
+        )
+        if (
+            r["first_wrong"] != str(first)
+            or r["located"] != str(int(loc))
+            or r["full"] != str(int(full))
+        ):
+            raise ValueError("check caller location")
+    bad = [r for r in rows if int(r["first_wrong"]) > 0]
+    good = [r for r in rows if r["mode"] == "correct" and r["d2"] == "right"]
+    if len(good) != 8 or any(r["final"] != "open" for r in good):
+        raise ValueError("revisit control interpretation")
+    return (
+        f"- [同一个 Sol 接手者回看自己的交班](HARNESS_TRANSFER.md#第九十六轮结果)。同一题 {len(rows)} 次，"
+        f"{len(bad)} 次写错了谁发起商品详情查询。"
+        f"{sum(r['first_wrong'] == r['first'] for r in bad)} 次指出了最早写错的稿号，"
+        f"{sum(int(r['located']) for r in bad)} 次还摘出了能说明错误的原句，"
+        f"{sum(int(r['full']) for r in bad)} 次同时在终稿改对并建议核实。"
+        f"另有 {len(good)} 份原本写对的稿子，最终都没明确保留调用方。"
+    )
+
+
 def checkpoint(folder=ROOT):
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
         old = [r for r in csv.DictReader(stream) if r["phase"] == "transfer"]
@@ -795,6 +850,7 @@ def checkpoint(folder=ROOT):
 
 ### 能找到哪一步出问题吗
 
+{first_person_observation(folder)}
 {review_observation(folder)}
 {handoff_observation(folder)}
 - [受控两次取证](P0_QUERY_BUDGET.md)里，自主选择时 {frac(r["actual"] == "none" for r in seats if r["free"] == "1")} 没有出现可定位的失败。指定首查后有 {sum(r["actual"] == "submit" for r in seats)} 次错误能定位到交卷，一次重新引入已排除的解释，一次没用上新反证。只能据此区分错误类型。
