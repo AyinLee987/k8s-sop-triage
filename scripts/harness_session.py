@@ -96,7 +96,7 @@ def arguments(folder, model, reader):
     return args + ["-"]
 
 
-def decode(raw, folder, reader):
+def decode(raw, folder, reader, *, library=False):
     """Audit tool identities and the reader's independent ledger, including failed calls."""
     final, issues, usage, queries, bad = "", [], [], [], []
     for line in raw.splitlines():
@@ -133,7 +133,7 @@ def decode(raw, folder, reader):
     if reader:
         ids = [e["issued"] for e in logs]
         if not (
-            1 <= len(ids) <= 2
+            ((0 <= len(ids) <= 1) if library else (1 <= len(ids) <= 2))
             and all(x["ok"] for x in logs)
             and sorted(ids) == sorted(queries)
         ):
@@ -143,12 +143,14 @@ def decode(raw, folder, reader):
     return {"result": json.loads(final), "usage": usage[0], "reads": logs}
 
 
-def call(folder, prompt, shape, replies=None, *, fixed_read=False):
+def call(folder, prompt, shape, replies=None, *, fixed_read=False, library=False):
     folder = folder.resolve()
     reader = replies is not None
+    if library and (not reader or len(replies) != 1):
+        raise ValueError("expected one private library slot")
     if reader and fixed_read:
         raise ValueError("cannot open tools in a fixed-evidence session")
-    model = EXECUTOR if reader or fixed_read else EDITOR
+    model = EXECUTOR if (reader and not library) or fixed_read else EDITOR
     safe(prompt)
     if reader:
         safe(encode(replies))
@@ -160,10 +162,35 @@ def call(folder, prompt, shape, replies=None, *, fixed_read=False):
         if old["input_hash"] != ident:
             raise ValueError("refuse changed inputs")
         return old
+    if (folder / "completed.json").is_file():
+        # A clean CLI exit was persisted but the decoder did not finish.
+        # Never launch a replacement turn just because this folder exists.
+        request = get(folder / "input.json")
+        if (
+            request != {"prompt": prompt, "model": model, "input_hash": ident}
+            or shape != get(folder / "schema.json")
+            or (folder / "library.json").is_file() != library
+            or reader
+            and get(folder / "replies.json") != replies
+        ):
+            raise ValueError("cannot recover from different inputs")
+        data = decode(
+            (folder / "events.jsonl").read_bytes(), folder, reader, library=library
+        )
+        data.update(
+            model=model,
+            effort="high",
+            input_hash=ident,
+            seconds=get(folder / "completed.json")["elapsed"],
+        )
+        put(folder / "session.json", data)
+        return data
     folder.mkdir(parents=True, exist_ok=False)
     (folder / "workspace").mkdir()
     put(folder / "schema.json", shape)
     put(folder / "input.json", {"prompt": prompt, "model": model, "input_hash": ident})
+    if library:
+        put(folder / "library.json", {"read_limit": 1})
     if reader:
         put(folder / "replies.json", replies)
     start = time.monotonic()
@@ -184,7 +211,9 @@ def call(folder, prompt, shape, replies=None, *, fixed_read=False):
     if run.returncode:
         raise RuntimeError(f"Codex exited {run.returncode}, inspect private logs")
     put(folder / "completed.json", {"elapsed": round(time.monotonic() - start, 2)})
-    data = decode((folder / "events.jsonl").read_bytes(), folder, reader)
+    data = decode(
+        (folder / "events.jsonl").read_bytes(), folder, reader, library=library
+    )
     data.update(
         model=model,
         effort="high",

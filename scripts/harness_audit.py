@@ -1,5 +1,6 @@
 """Reconcile a finished local trial with raw CLI events, stored lookups and original inputs."""
 
+import json
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -12,9 +13,15 @@ from scripts import harness_transfer as flow
 from triage.harness_reader import clip
 
 
-def verify_session(folder, prompt, shape, replies=None, *, fixed_read=False):
+def verify_session(
+    folder, prompt, shape, replies=None, *, fixed_read=False, library=False
+):
     reader = replies is not None
-    model = session.EXECUTOR if reader or fixed_read else session.EDITOR
+    model = (
+        session.EXECUTOR if (reader and not library) or fixed_read else session.EDITOR
+    )
+    if library != (folder / "library.json").is_file():
+        raise ValueError("reader mode changed")
     expected = session.digest([model, prompt, shape, replies])
     data = session.get(folder / "session.json")
     request = session.get(folder / "input.json")
@@ -26,12 +33,31 @@ def verify_session(folder, prompt, shape, replies=None, *, fixed_read=False):
         or session.get(folder / "schema.json") != shape
     ):
         raise ValueError("request does not match frozen inputs")
-    raw = session.decode((folder / "events.jsonl").read_bytes(), folder, reader)
+    events = (folder / "events.jsonl").read_bytes()
+    raw = session.decode(events, folder, reader, library=library)
     if any(data[k] != v for k, v in raw.items()):
         raise ValueError("session disagrees with CLI or tool records")
     if reader:
         if session.get(folder / "replies.json") != replies:
             raise ValueError("changed evidence")
+        delivered = []
+        for line in events.splitlines():
+            event = json.loads(line)
+            item = event.get("item", {})
+            if (
+                event["type"] == "item.completed"
+                and item.get("type") == "mcp_tool_call"
+            ):
+                delivered.append(
+                    (item["arguments"]["issued"], item["result"]["content"])
+                )
+        expected_messages = [
+            (e["issued"], [{"type": "text", "text": e["text"]}]) for e in raw["reads"]
+        ]
+        if sorted(delivered, key=lambda x: x[0]) != sorted(
+            expected_messages, key=lambda x: x[0]
+        ):
+            raise ValueError("CLI tool output differs from the receipt ledger")
         for entry in raw["reads"]:
             n = entry["issued"]
             if (

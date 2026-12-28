@@ -69,11 +69,18 @@ def audit(result, reads, count):
     return ids
 
 
-def run_probe(folder: Path, data, patch=BASE):
+def run_probe(folder: Path, data, patch=BASE, *, mark_invalid=False):
     view, replies = data
     extra = "\n核查指令：" + check_patch(patch) if patch else ""
     session = call(folder, TASK + extra + "\n历史资料：\n" + encode(view), ACT, replies)
-    audit(session["result"], session["reads"], len(view["report"]["root_causes"]))
+    try:
+        audit(session["result"], session["reads"], len(view["report"]["root_causes"]))
+    except ValueError:
+        if not mark_invalid:
+            raise
+        # Keep the original answer in the raw session, without showing an
+        # unsupported action as a valid reference to the next stage.
+        return {**session, "result": {"move": None, "invalid": True}}
     return session
 
 
