@@ -1,0 +1,4 @@
+sample,node0_start,node0_end,pods0_start,pods0_end,ordinary0_start,ordinary0_end,aux_start,aux_end,ordinary1_start,ordinary1_end,pods1_start,pods1_end,node1_start,node1_end,wall_from_start,before,after,within,aux_case,aux_cross,aux_since,verdict,issues
+1,0,63,63,141,141,250,250,313,313,406,406,469,469,531,0.24808192253112793,0.0,0.0,0.0,ok,18.0,0.0,True,
+2,60000,60063,60063,60125,60125,60235,60235,60281,60281,60391,60391,60453,60453,60500,60.23070168495178,-3.0,-3.0,0.0,ok,21.0,0.0,False,since.started
+3,120000,120094,120094,120156,120156,120266,120266,120328,120328,120422,120422,120485,120485,120547,120.26898741722107,-6.0,-6.0,0.0,ok,24.0,0.0,False,since.started
