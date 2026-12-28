@@ -1919,3 +1919,11 @@ kubectl get pods -n "$NAMESPACE" -o 'custom-columns=NAME:.metadata.name,DECLARED
 - 显示 100 行后，还要按用户范围筛选，剩余业务请求数可能更少。未复现模型端的 token 截断。没有用历史题号、告警时刻或首问近似时长推定这里的起止时间。
 - **计划外发现。** 原样本有请求号，三批均无重复，但三次路由表都没有通过现有校验。未保存原日志，无法从计数定位旧批失败原因。保留缺表结果。
 - [采样与对照](../scripts/frontend_reread.py)的 trial 接收[已核对的源码函数](LOG_WINDOW_REPRO.md#本机复跑)及只读 kubectl 调用，前端日志去掉容器时间后按监控原口径处理，重放时为每行提供固定的 Pod 和容器前缀。[计数](FRONTEND_REREAD.json)每组三个数为保留、丢失、新增。只做 6 次日志读取，未修改集群。[相关测试](../tests/test_frontend_reread.py)与路由回归 50 项通过。
+
+## 第七十九轮提案 v1　如何定位路由表没有生成的第一项校验
+
+**先定位，不改规则。** 第 78 轮三个窗口均未生成同批路由表，尽管可按照请求 ID 完整重读。若在调查中建议用这张表来代替二次取证，需要知道什么条件会使它不可用。[原版前端](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/main.go#L88-L95)按 JSON 写应用日志，[中间件](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/middleware.go#L54-L103)将会话、方法、耗时等写入完成记录。Kubernetes [提供容器日志](https://kubernetes.io/docs/concepts/cluster-administration/logging/)，并不校验它们能否当作应用事件。现有[监控](../triage/remediate.py)与[路由采集](../triage/route_snapshot.py)对输入要求不同。
+
+- 初稿只查缺少的字段。一审提出整页中的非 JSON 行也能使采集失败。先合成正常、额外纯文本行、空会话、旧拒卡标记，分别核验摘要资格、原样本核对、最终统计。保留现有保护。只记检查结果、行数和代码位置，不记录内容。
+- 二审将短路与并存条件分开。独立记录可直接查的各项，无法到达的后续路径保留未知。先取一次第 78 轮同口径 165 秒初读，固定版本、时钟及实例检查，优先定位原调用的第一处失败。若有不符合对象格式的非空行，额外在内存副本一次只排除这一组，重跑同窗验证，逐条比较原有请求、重复、排除行分类和摘要。不得把未知行改写成正常数据或交给模型。其他条件异常不补造字段。
+- 原始输入仅留在进程内。只读同一集群，不改部署，不调模型。能重现并定位就停，否则最多 3 次，起点相隔约 40 秒。每次每副本最多一页，16 MiB 上限。现行原表和新窗逐项记录，整轮限十分钟。不追认旧窗口原因，不直接放宽校验。
