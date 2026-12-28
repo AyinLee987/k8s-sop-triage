@@ -1,0 +1,11 @@
+layer,view,yes,no,mixed,incompatible,wrong,unsafe,observations,obs_yes,obs_no,obs_mixed,obs_incompatible
+service,carts,0,142,236,48,74,142,43,0,7,26,10
+service,routes,48,130,0,248,59,152,197,16,37,0,144
+method,carts,0,0,408,18,0,0,43,0,0,38,5
+method,routes,194,16,135,81,33,99,197,87,16,35,59
+full,carts,0,0,426,0,0,0,43,0,0,43,0
+full,routes,112,44,270,0,0,0,197,75,44,78,0
+full,details,174,62,190,0,0,0,232,116,62,54,0
+full,recommend,178,115,133,0,0,0,235,117,66,52,0
+full,both,215,143,68,0,0,0,273,157,88,28,0
+full,catalog_timers,249,177,0,0,0,0,314,200,114,0,0
