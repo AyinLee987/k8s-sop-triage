@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="666" viewBox="0 0 1080 666" font-family="system-ui, Microsoft YaHei, PingFang SC, sans-serif" role="img" aria-labelledby="heading description">
+<title id="heading">只升业务时请求更快，只升边车时 Pod 受限周期占比更低</title>
+<desc id="description">三个时段分别比较推荐服务与边车的 CPU 配额。只升边车时两组波动超过阈值，仅比较本次配置。</desc>
+<rect width="1080" height="666" fill="#FFFFFF" rx="12"/>
+<text x="31" y="41" fill="#172F45" font-size="27" font-weight="700" text-anchor="start">只升业务时请求更快，只升边车时 Pod 受限周期占比更低</text>
+<text x="1049" y="40" fill="#435E73" font-size="16" font-weight="600" text-anchor="end">R115  ·  本地集群</text>
+<text x="32" y="74" fill="#40586B" font-size="17" font-weight="400" text-anchor="start">3 个 Pod 轮换配置。双低时业务和边车各限 25m，单独调高时升至 250m。仅比较本次配置，不能判定单一慢因。</text>
+<text x="32" y="113" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">时段</text>
+<text x="108" y="113" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">CPU 配额</text>
+<text x="224" y="113" fill="#172F45" font-size="19" font-weight="700" text-anchor="start">推荐请求耗时</text>
+<text x="735" y="113" fill="#172F45" font-size="19" font-weight="700" text-anchor="start">Pod 受限周期占比</text>
+<rect x="16" y="287" width="1048" height="132" fill="#F3F7FA"/>
+<line x1="224" y1="154" x2="224" y2="551" stroke="#B7C7D3"/>
+<text x="224" y="144" fill="#526A7C" font-size="14" font-weight="400" text-anchor="middle">0 ms</text>
+<line x1="314" y1="154" x2="314" y2="551" stroke="#DDE6ED"/>
+<text x="314" y="144" fill="#526A7C" font-size="14" font-weight="400" text-anchor="middle">30 ms</text>
+<line x1="404" y1="154" x2="404" y2="551" stroke="#DDE6ED"/>
+<text x="404" y="144" fill="#526A7C" font-size="14" font-weight="400" text-anchor="middle">60 ms</text>
+<line x1="494" y1="154" x2="494" y2="551" stroke="#DDE6ED"/>
+<text x="494" y="144" fill="#526A7C" font-size="14" font-weight="400" text-anchor="middle">90 ms</text>
+<line x1="584" y1="154" x2="584" y2="551" stroke="#DDE6ED"/>
+<text x="584" y="144" fill="#526A7C" font-size="14" font-weight="400" text-anchor="middle">120 ms</text>
+<line x1="735" y1="154" x2="735" y2="551" stroke="#B7C7D3"/>
+<text x="735" y="144" fill="#526A7C" font-size="14" font-weight="400" text-anchor="middle">0%</text>
+<line x1="789" y1="154" x2="789" y2="551" stroke="#DDE6ED"/>
+<text x="789" y="144" fill="#526A7C" font-size="14" font-weight="400" text-anchor="middle">10%</text>
+<line x1="843" y1="154" x2="843" y2="551" stroke="#DDE6ED"/>
+<text x="843" y="144" fill="#526A7C" font-size="14" font-weight="400" text-anchor="middle">20%</text>
+<line x1="897" y1="154" x2="897" y2="551" stroke="#DDE6ED"/>
+<text x="897" y="144" fill="#526A7C" font-size="14" font-weight="400" text-anchor="middle">30%</text>
+<line x1="951" y1="154" x2="951" y2="551" stroke="#DDE6ED"/>
+<text x="951" y="144" fill="#526A7C" font-size="14" font-weight="400" text-anchor="middle">40%</text>
+<line x1="1005" y1="154" x2="1005" y2="551" stroke="#DDE6ED"/>
+<text x="1005" y="144" fill="#526A7C" font-size="14" font-weight="400" text-anchor="middle">50%</text>
+<line x1="20" y1="155" x2="1060" y2="155" stroke="#D9E2E9"/>
+<text x="48" y="229" fill="#172F45" font-size="24" font-weight="700" text-anchor="middle">1</text>
+<text x="108" y="188" fill="#172F45" font-size="17" font-weight="500" text-anchor="start">双低</text>
+<rect x="224" y="174" width="293.35" height="16" rx="3" fill="#65778C"/>
+<text x="527" y="188" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">97.78 ms</text>
+<rect x="735" y="174" width="211.03" height="16" rx="3" fill="#65778C"/>
+<text x="956" y="188" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">39.1%</text>
+<text x="108" y="227" fill="#172F45" font-size="17" font-weight="500" text-anchor="start">只升业务</text>
+<rect x="224" y="213" width="18.08" height="16" rx="3" fill="#007C72"/>
+<text x="252" y="227" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">6.03 ms</text>
+<rect x="735" y="213" width="176.67" height="16" rx="3" fill="#007C72"/>
+<text x="922" y="227" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">32.7%</text>
+<text x="108" y="266" fill="#172F45" font-size="17" font-weight="500" text-anchor="start">只升边车</text>
+<rect x="224" y="252" width="354.17" height="16" rx="3" fill="#BF581B"/>
+<text x="588" y="266" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">118.06 ms *</text>
+<rect x="735" y="252" width="79.25" height="16" rx="3" fill="#BF581B"/>
+<text x="824" y="266" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">14.7%</text>
+<line x1="20" y1="287" x2="1060" y2="287" stroke="#D9E2E9"/>
+<text x="48" y="361" fill="#172F45" font-size="24" font-weight="700" text-anchor="middle">2</text>
+<text x="108" y="320" fill="#172F45" font-size="17" font-weight="500" text-anchor="start">双低</text>
+<rect x="224" y="306" width="274.43" height="16" rx="3" fill="#65778C"/>
+<text x="508" y="320" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">91.48 ms</text>
+<rect x="735" y="306" width="225.00" height="16" rx="3" fill="#65778C"/>
+<text x="970" y="320" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">41.7%</text>
+<text x="108" y="359" fill="#172F45" font-size="17" font-weight="500" text-anchor="start">只升业务</text>
+<rect x="224" y="345" width="18.74" height="16" rx="3" fill="#007C72"/>
+<text x="253" y="359" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">6.25 ms</text>
+<rect x="735" y="345" width="147.41" height="16" rx="3" fill="#007C72"/>
+<text x="892" y="359" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">27.3%</text>
+<text x="108" y="398" fill="#172F45" font-size="17" font-weight="500" text-anchor="start">只升边车</text>
+<rect x="224" y="384" width="340.00" height="16" rx="3" fill="#BF581B"/>
+<text x="574" y="398" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">113.33 ms</text>
+<rect x="735" y="384" width="70.76" height="16" rx="3" fill="#BF581B"/>
+<text x="816" y="398" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">13.1%</text>
+<line x1="20" y1="419" x2="1060" y2="419" stroke="#D9E2E9"/>
+<text x="48" y="493" fill="#172F45" font-size="24" font-weight="700" text-anchor="middle">3</text>
+<text x="108" y="452" fill="#172F45" font-size="17" font-weight="500" text-anchor="start">双低</text>
+<rect x="224" y="438" width="325.37" height="16" rx="3" fill="#65778C"/>
+<text x="559" y="452" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">108.46 ms</text>
+<rect x="735" y="438" width="235.75" height="16" rx="3" fill="#65778C"/>
+<text x="981" y="452" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">43.7%</text>
+<text x="108" y="491" fill="#172F45" font-size="17" font-weight="500" text-anchor="start">只升业务</text>
+<rect x="224" y="477" width="18.47" height="16" rx="3" fill="#007C72"/>
+<text x="252" y="491" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">6.16 ms</text>
+<rect x="735" y="477" width="103.26" height="16" rx="3" fill="#007C72"/>
+<text x="848" y="491" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">19.1%</text>
+<text x="108" y="530" fill="#172F45" font-size="17" font-weight="500" text-anchor="start">只升边车</text>
+<rect x="224" y="516" width="182.88" height="16" rx="3" fill="#BF581B"/>
+<text x="417" y="530" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">60.96 ms *</text>
+<rect x="735" y="516" width="99.26" height="16" rx="3" fill="#BF581B"/>
+<text x="844" y="530" fill="#172F45" font-size="17" font-weight="600" text-anchor="start">18.4%</text>
+<line x1="20" y1="551" x2="1060" y2="551" stroke="#D9E2E9"/>
+<text x="32" y="582" fill="#923F14" font-size="16" font-weight="600" text-anchor="start">* 只升边车，后 12 批与前 12 批相比，时段 1 下降 46.87 ms，时段 3 上升 46.79 ms。两处均超过 20 ms 阈值。</text>
+<text x="32" y="614" fill="#40586B" font-size="16" font-weight="400" text-anchor="start">耗时取第 7 至 30 批，每批 6 笔先取中位数，再取 24 个批中位数的中位数。推荐服务为真实镜像，目录为回环桩。</text>
+<text x="32" y="644" fill="#40586B" font-size="16" font-weight="400" text-anchor="start">占比按业务、边车和发压助手的受限周期数之和除以总周期数之和。三个容器的采样窗口不同，未取得父级计数。</text>
+</svg>
