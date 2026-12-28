@@ -25,6 +25,12 @@ GET /cart | 1 180 180 0 1 1 0 0 0 0 1 1
 
 无可靠样本、缺少请求号、计数冲突、无法确认原始完成记录或超过处理限制时，表不可用，提示明确说明缺失。限制为 16 MiB、50,000 笔请求、100,000 行、每行 65,536 字符。限制仅适用于可选统计。原监控仍会多次执行带 `--tail=-1` 的查询。扩展没有新增日志读取、工具、集群权限或编排层模型调用。
 
+### 为什么前端有日志却没有表
+
+[商城 v0.10.3 的首页](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/handlers.go#L84-L98)在平台变量为空或不符合要求时，会向标准输出写一行 `env platform is either empty or invalid`。可选路由统计仅在整行与这句话完全相同、以 LF 或 CRLF 结束时跳过它。字节和行数限制仍包括该行。末行被截断、混有其他普通文本或损坏的 JSON 时仍不出表。原始日志不改动。
+
+[一次真实集群对照](HARNESS_TRANSFER.md#第八十轮结果)在同一页识别了 59 条这样的提示，恢复了 491 笔请求的路由统计。表没有增加采样，也不包含这批请求的逐笔明细。用 `python -B -m pytest tests/test_route_notice.py` 检查边界。
+
 ## 使用范围和归档
 
 `scripts/holmes_pilot.py` 与 `scripts/holmes_batch.py` 的 `--route-counts` 默认关闭。只允许第 4 题库 Boutique 学习题，排除 holdout，提示必须是 v4 或自动选到 v4。笔记本入口使用 `-RouteCounts`，可与 `-SampleSummary`、`-LogAssertions` 等已有实验组合。批次需用新标签，不能接纳旧结果。组合实验的解释要同时考虑各开关。真实运行会发起模型请求，可能改变模型后续的工具选择和费用。

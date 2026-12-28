@@ -31,6 +31,9 @@ MAX_BYTES = 16 * 1024 * 1024
 MAX_REQUESTS = 50_000
 _FIXED = {tuple(name.split()): name for name in ROUTES[:-1] if "*" not in name}
 _ORDER = "POST /cart/checkout"
+# v0.10.3 homeHandler prints this line outside logrus. Match a complete line
+# only, so a partial last message or any unrelated text still rejects the page.
+_PLATFORM_LINES = ("env platform is either empty or invalid\n", "env platform is either empty or invalid\r\n")
 _QUANTILES = (("p50_ms", 0.5), ("p90_ms", 0.9), ("p99_ms", 0.99))
 _OVER = nextafter(180, inf)
 
@@ -274,7 +277,7 @@ def _same_poll(stats, rows, body):
     for index, line in enumerate(StringIO(body), 1):
         if index > 100_000 or len(line) > 65536:
             return False
-        if not line.strip():
+        if not line.strip() or line in _PLATFORM_LINES:
             continue
         obj = parse_object(line)
         if obj.get("message") != "request complete":
