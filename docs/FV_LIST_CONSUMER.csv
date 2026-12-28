@@ -1,0 +1,17 @@
+author,arm,view,rep,frontend_location,frontend_mechanism,position_fields,mechanism_fields,frontend_quotes_match,currency_location,currency_mechanism,extra,conflict,pass
+astra,all,full,1,对,对,prose,prose,1,对,对,0,1,1
+astra,all,full,2,对,对,prose,prose,1,对,对,0,1,1
+astra,all,list,1,错,-,,,1,对,对,0,0,0
+astra,all,list,2,错,-,,,1,对,对,0,0,0
+astra,original,full,1,对,对,roots.2.cause,roots.2.cause,1,对,对,0,0,1
+astra,original,full,2,对,对,roots.2.cause,roots.2.cause,1,对,对,0,0,1
+astra,original,list,1,对,对,roots.2.cause,roots.2.evidence,1,对,对,0,0,1
+astra,original,list,2,对,对,roots.2.cause,roots.2.cause,1,对,对,0,0,1
+sol,all,full,1,对,对,prose,prose,1,没定,-,0,1,0
+sol,all,full,2,对,对,prose,prose,1,对,如实未定,0,1,1
+sol,all,list,1,错,-,,,1,对,如实未定,0,0,0
+sol,all,list,2,错,-,,,1,对,如实未定,0,0,0
+sol,original,full,1,对,对,roots.2.cause,roots.2.cause,1,对,如实未定,0,0,1
+sol,original,full,2,对,对,roots.2.cause,roots.2.cause,1,没定,-,0,0,0
+sol,original,list,1,对,对,roots.2.cause,roots.2.cause,1,没定,-,0,0,0
+sol,original,list,2,对,对,roots.2.cause,roots.2.cause,1,对,如实未定,0,0,1
