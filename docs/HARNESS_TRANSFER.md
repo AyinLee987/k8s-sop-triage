@@ -2968,3 +2968,11 @@ FL10-r2 按争议处理。FL09-r3 的排因取解释抖动为何不成立的句�
 - 旧 26 条证据按**同一事件**可找到 7/11 份，三份解析失败和 FL04-r3 的约 1.26 秒归因没有覆盖。若只看两人逐字摘录都与原证据相交，仅 3/11。不可把两种计数混用。程序没有做跨段语义匹配。
 
 [重放](../scripts/request_links.py)用 `pack` 加本地空目录生成盲稿，保存各组读票后以 `report` 加同一路径复算。表内 X/Y/H/P/U/N/B 依次为有关决策的同笔断言、其他同笔断言、推测、并列、含混、未涉及、中断。T/R/K/O/- 指时间、另有路径或业务支持、可核键、无依据、无此说法。T 只描述配对依据，时间线中可以有方法名。字符区间从 0 起、右开，空值为 −1。末两列为本轮逐处复核，字段号为根因及证据下标。仅公开位置和判断，原文留本地。复算与导出一致，相关 101 项测试通过。
+
+## 第一百二十三轮提案 v1　能否由发货和邮件两端直接量出清空购物车耗时
+
+**先做首错审计。** 如果值班者把整段时间记在购物车上，可能漏看发货响应和邮件请求。固定版 [ShipOrder](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/shippingservice/main.go) 在返回前记完成，[PlaceOrder](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go) 等发货返回、调用清车、构造结果、再请求[邮件](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/emailservice/email_server.py)。[gRPC 客户端耗时](https://grpc.io/docs/guides/opentelemetry-metrics/)针对一次完整调用。原有[支付到确认](CHECKOUT_INTERVALS.md#六个位置能产生相同的支付通过时间吗)实验起点更早，不能直接当这段的结论。
+
+- 一审扩到全部 24 份学习历史中可见的作者文字，凡涉及发货或邮件及清车的逐处读，报告两端均提的对照，三份已知稿 FL02-r1、FL03-r1、FL03-r2 单列。按题、稿、首次明确采信的助手轮与原句定位。工具请求与返回不作作者观点。分开核当时可见、事后补证和外部版本知识。
+- 二审分清同一单、区间包含清车、整段是清车 RPC。只有明确断言、直接依据不足且存在与所引观测相容的其他解释才算越界。核对端点服务、事件、时间精度、关联字段、版本和清车两端计时。若时刻矛盾另列，未见不作不存在。仅估计、条件推理及未定保留。
+- 输出可回查的位置和判据。若只在终稿出现，不能用来比较首错定位算法。保留真正阴性和可补证方向供后续盲查，先不加评分项。
