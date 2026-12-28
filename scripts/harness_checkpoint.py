@@ -36,6 +36,32 @@ def cluster_observation(folder):
     )
 
 
+def recommendation_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts.nested_probe import analyze
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    raw = json.loads((folder / "NESTED_PROBE.json").read_text(encoding="utf8"))
+    result = analyze(raw)
+    n = result["planned"]
+    scores = result["scores"]
+    if result["valid"] != n or scores["both"]["all_matched"] != n:
+        raise ValueError("recheck linked timings before rendering")
+    a, b = result["contrast_ms"]
+    return (
+        f"两笔推荐请求在服务端分别耗时 {a[1]:.1f} 和 {b[1]:.1f} ms。"
+        f"其中查目录分别用去 {a[2]:.1f} 和 {b[2]:.1f} ms。"
+        "第二笔的等待发生在目录返回后。\n\n"
+        f"[另 {n} 笔集群对照](HARNESS_TRANSFER.md#第五十六轮结果)中，"
+        f"把推荐服务端长耗时直接归给目录会多报 {scores['proxy']['false_positive']} 笔。"
+        f"按同一笔请求的三处计时，规则能分清 {scores['both']['all_matched']}/{n} 笔的等待区间。"
+        "实验使用临时追踪和受控等待，不能据此确认现场故障机制。"
+    )
+
+
 def load(folder, name, unique, size):
     with (folder / f"{name}.csv").open(encoding="utf8", newline="") as stream:
         rows = list(csv.DictReader(stream))
@@ -117,6 +143,10 @@ def checkpoint(folder=ROOT):
 ### 探针正常，能排除业务变慢吗
 
 {cluster_observation(folder)}两路探测都绕过了增加等待的位置。这个[单 Pod 实验](HARNESS_TRANSFER.md#第五十一轮结果)说明排障时还需核实实际调用，未测试 V4 原有网络故障的端点识别率。
+
+### 推荐服务响应慢，能直接归给商品目录吗
+
+{recommendation_observation(folder)}
 
 各行分母包括同题重复。动作、证据覆盖和整题得分不能相加。上表是公开账表复算，不能代替核对私有证据。[分轮方法和限制](HARNESS_TRANSFER.md)保留了样本选择及未达标结果。
 

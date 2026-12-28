@@ -33,3 +33,16 @@ def test_corrupted_duplicate_cannot_silently_inflate_a_score(tmp_path):
     path.write_text("\n".join(rows), encoding="utf8")
     with pytest.raises(ValueError, match="identity"):
         report.load(tmp_path, "HARNESS_ABLATION", ("case", "rep"), 6)
+
+
+def test_nested_times_need_an_independent_wait_marker(tmp_path):
+    source = report.ROOT / "NESTED_PROBE.json"
+    data = json.loads(source.read_text(encoding="utf-8"))
+    dest = tmp_path / source.name
+    dest.write_text(json.dumps(data), encoding="utf-8")
+    summary = report.recommendation_observation(tmp_path)
+    assert "32/32" in summary and "241.6" in summary
+    data["batch"]["data"][5]["marks"].clear()
+    dest.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError):
+        report.recommendation_observation(tmp_path)

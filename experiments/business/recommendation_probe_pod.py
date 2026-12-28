@@ -6,8 +6,6 @@ import copy
 import re
 from pathlib import Path
 
-import yaml
-
 BASE = (
     Path(__file__).resolve().parents[2]
     / "boutique"
@@ -22,6 +20,9 @@ IMAGE = (
 
 
 def _server():
+    # Reading the archived spans does not require the manifest renderer.
+    import yaml
+
     deployments = [
         obj["spec"]["template"]["spec"]["containers"]
         for obj in yaml.safe_load_all(BASE.read_text(encoding="utf8"))
