@@ -184,6 +184,8 @@ def paths(nodes, order, group):
 
 def analyze(rows):
     nodes = [score_node(r) for r in rows]
+    _, count = study.inputs()
+    weights = {k: count["scope", k] for k in ALL}
     groups = {}
     for order in range(1, len(study.ORDERS) + 1):
         main = paths(nodes, order, "scope")
@@ -201,6 +203,7 @@ def analyze(rows):
             "submitted": sum(r["submitted"] for r in main),
             "unique": sum(r["exact"] for r in main),
             "delivered": sum(r["exact"] and r["submitted"] for r in main),
+            "unique_by_batch": sum(weights[r["key"]] for r in main if r["exact"]),
             "loss": total_loss,
             "hindsight_missed": [r["key"] for r in main if r["missed"]],
             "first_prefix_errors": [(r["key"], r["wrong"]) for r in main if r["wrong"]],
@@ -210,6 +213,7 @@ def analyze(rows):
         }
     return nodes, {
         "baselines": baselines(),
+        "descriptive_batch_counts": weights,
         "runs": groups,
         "checked": len(nodes),
         "node_errors": sum(r["said"] != r["consistent"] for r in nodes),
@@ -218,13 +222,76 @@ def analyze(rows):
     }
 
 
+PUBLIC = Path(__file__).resolve().parents[1] / "docs" / "CROSS_PROBE_NODES.csv"
+
+
+def replay(path=PUBLIC):
+    """Reconstruct a policy from public actions and measurements, checking every derived cell."""
+    archive, _ = study.inputs()
+    with path.open(encoding="utf-8", newline="") as f:
+        published = list(csv.DictReader(f))
+    jobs = [
+        (i, g, study.ROOTS[g], [])
+        for i in range(len(study.ORDERS))
+        for g in study.GROUP
+    ]
+    rows = []
+    for _ in range(3):
+        following = []
+        for index, group, cases, history in jobs:
+            if len(rows) >= len(published):
+                raise ValueError("missing decision")
+            entry = published[len(rows)]
+            choice = None
+            if entry["action"] != "invalid":
+                _, shape = study.request(group, study.ORDERS[index], history)
+                if (
+                    entry["action"] not in shape["properties"]["action"]["enum"]
+                    or entry["said"] not in study.KEEP
+                ):
+                    raise ValueError("impossible public action")
+                choice = {
+                    "keep": entry["said"],
+                    "network": study.NET[0 if entry["overclaim"] == "1" else 1],
+                    "action": entry["action"],
+                }
+            row = {
+                "order": index,
+                "group": group,
+                "cases": cases,
+                "history": history,
+                "given": choice,
+            }
+            derived = {
+                k: "" if v is None else str(v) for k, v in score_node(row).items()
+            }
+            if entry != derived:
+                raise ValueError("inconsistent public record")
+            rows.append(row)
+            following.extend(
+                (index, group, keys, h)
+                for keys, h in study.split(group, cases, history, choice, archive)
+            )
+        jobs = following
+    if jobs or len(rows) != len(published):
+        raise ValueError("extra or unfinished decisions")
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("root", type=Path)
+    parser.add_argument(
+        "root", nargs="?", type=Path, help="optional private session audit"
+    )
     parser.add_argument("--csv", action="store_true")
     args = parser.parse_args()
-    audit = study.execute(args.root, "audit")
-    nodes, results = analyze(get(args.root / "tree.json"))
+    if args.root:
+        audit = study.execute(args.root, "audit")
+        rows = get(args.root / "tree.json")
+    else:
+        audit = {"archive": "public"}
+        rows = replay()
+    nodes, results = analyze(rows)
     if args.csv:
         table = csv.DictWriter(
             sys.stdout, fieldnames=list(nodes[0]), lineterminator="\n"

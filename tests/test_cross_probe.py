@@ -106,6 +106,23 @@ def test_check_public_nodes_against_prior_information():
         assert not any(r["loss"] for r in main)
 
 
+def test_public_replay_and_descriptive_weights(tmp_path):
+    _, summary = ev.analyze(ev.replay())
+    assert sum(summary["descriptive_batch_counts"].values()) == 54
+    assert [r["unique_by_batch"] for r in summary["runs"].values()] == [42, 24, 42]
+    assert [r["delivered"] for r in summary["runs"].values()] == [3, 3, 3]
+    lines = ev.PUBLIC.read_text(encoding="utf8").splitlines()
+    for bad in (
+        lines[:-1],
+        lines + [lines[-1]],
+        [*lines[:1], lines[2], lines[1], *lines[3:]],
+    ):
+        path = tmp_path / "public.csv"
+        path.write_text("\n".join(bad), encoding="utf8")
+        with pytest.raises(ValueError):
+            ev.replay(path)
+
+
 def test_genuine_submission_error_preserved():
     node = ev.score_node(
         {
