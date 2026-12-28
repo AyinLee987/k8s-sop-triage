@@ -191,6 +191,78 @@ def recovery_observation(folder):
     )
 
 
+def restart_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import restart_selfcheck as review
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    # summarize checks both projections against the public Pod status ledger.
+    rows = review.trial.load(folder / review.LEDGER.name)
+    scores = review.summarize(rows)
+    first, named = scores["first"], scores["named"]
+    n = first["planned"]
+    pods = len({(row["batch"], row["pod"]) for row in rows})
+    if (
+        named["planned"] != n
+        or first["named_chosen"] != n
+        or named["skip_chosen"] != n
+        or scores["first/first"]["unknown"] != 2 * n
+        or scores["named/first"]["supported"] != n
+        or any(
+            scores[group]["clean"] != n
+            or scores[group]["false_alarm"]
+            or scores[group + "/second"]["supported"] != n
+            or scores[group + "/review"]["supported"] != n
+            for group in ("first", "named")
+        )
+    ):
+        raise ValueError("recheck restart handoffs")
+    return (
+        f"[用 {pods} 个双容器 Pod 重复测试](HARNESS_TRANSFER.md#第七十一轮结果)时，"
+        f"只给声明首名和状态首项计数，Sol 在 {n} 次交班前都补查了具名表。"
+        f"首屏就列出状态中的容器名和对应重启数，展示的表格从 {first['table_reads']} 张减至 {named['table_reads']} 张。"
+        f"两组交班时都完整选对了要查历史日志的容器（各 {n}/{n}）。"
+        "没有可供纠正的误选，未实际读取历史日志。"
+    )
+
+
+def catalog_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import catalog_boundary as catalog
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    data = catalog.read(folder / catalog.LEDGER.name)
+    report = catalog.evaluate(data)
+    counts, groups = report["totals"], report["groups"]
+    n = counts["business"]
+    if (
+        not report["same_histograms"]
+        or counts["check_short"] != counts["check"]
+        or counts["tcp_short"] != counts["tcp"]
+        or any(
+            counts[k] != n for k in ("matched", "correct", "marker_agrees", "agreed")
+        )
+    ):
+        raise ValueError("recheck catalog timing evidence")
+    inside, relay = (groups[k]["ms"] for k in ("internal", "relay"))
+    return (
+        f"[目录服务的 {len(groups)} 个回环对照](HARNESS_TRANSFER.md#第七十二轮结果)中，"
+        f"{counts['check']} 次健康检查都不超过 40 ms，业务调用却有 {counts['over_180']}/{n} 笔达到 180 ms。"
+        f"把等待放在目录内部或中继收到回包后，查列表的中位耗时分别为 "
+        f"{inside['ListProducts'][1]:.1f} 和 {relay['ListProducts'][1]:.1f} ms。"
+        f"补看同笔服务端追踪后，{counts['agreed']}/{n} 笔的内外耗时分档与独立计时一致。"
+        "客户端与服务端的时长差还包括中继等待和调用开销，不能直接归为网络延迟。"
+    )
+
+
 def load(folder, name, unique, size):
     with (folder / f"{name}.csv").open(encoding="utf8", newline="") as stream:
         rows = list(csv.DictReader(stream))
@@ -273,6 +345,8 @@ def checkpoint(folder=ROOT):
 
 {cluster_observation(folder)}两路探测都绕过了增加等待的位置。这个[单 Pod 实验](HARNESS_TRANSFER.md#第五十一轮结果)说明排障时还需核实实际调用，未测试 V4 原有网络故障的端点识别率。
 
+{catalog_observation(folder)}
+
 ### 推荐服务响应慢，能直接归给商品目录吗
 
 {recommendation_observation(folder)}
@@ -284,6 +358,8 @@ def checkpoint(folder=ROOT):
 {cart_priority(folder)}
 
 {recovery_observation(folder)}
+
+{restart_observation(folder)}
 
 各行分母包括同题重复。动作、证据覆盖和整题得分不能相加。上表是公开账表复算，不能代替核对私有证据。[分轮方法和限制](HARNESS_TRANSFER.md)保留了样本选择及未达标结果。
 

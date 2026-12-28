@@ -75,3 +75,41 @@ def test_recovery_checkpoint_requires_intact_comparisons(tmp_path):
     ledger.write_text(json.dumps(data), encoding="utf8")
     with pytest.raises(ValueError, match="two-line"):
         report.recovery_observation(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"), [("choice", "native"), ("first", "YY"), ("review", "??")]
+)
+def test_restart_checkpoint_checks_selection_and_review(tmp_path, field, value):
+    path = tmp_path / "RESTART_SELFCHECK.json"
+    shutil.copyfile(report.ROOT / path.name, path)
+    summary = report.restart_observation(tmp_path)
+    assert "8 个双容器 Pod" in summary and "各 16/16" in summary
+    assert "32 张减至 16 张" in summary
+    rows = json.loads(path.read_text(encoding="utf8"))
+    row = next(r for r in rows if r["start"] == "first")
+    row[field] = value
+    path.write_text(json.dumps(rows), encoding="utf8")
+    with pytest.raises(ValueError, match="restart handoffs"):
+        report.restart_observation(tmp_path)
+
+
+@pytest.mark.parametrize("fault", ["probe", "link", "marker"])
+def test_catalog_checkpoint_requires_paired_and_independent_clocks(tmp_path, fault):
+    path = tmp_path / "CATALOG_BOUNDARY.json"
+    shutil.copyfile(report.ROOT / path.name, path)
+    summary = report.catalog_observation(tmp_path)
+    assert "36 次健康检查" in summary and "42/72" in summary and "72/72" in summary
+    data = json.loads(path.read_text(encoding="utf8"))
+    group = next(g for g in data["groups"] if g["mode"] == "relay")
+    method = "Check" if fault == "probe" else "ListProducts"
+    row = next(r for r in group["rows"] if r["group"] and r["method"] == method)
+    if fault == "probe":
+        row["elapsed"] = 80_000_000
+    elif fault == "link":
+        row["spans"][0]["parent"] += 1
+    else:
+        row["post"] = 0
+    path.write_text(json.dumps(data), encoding="utf8")
+    with pytest.raises(ValueError, match="catalog timing"):
+        report.catalog_observation(tmp_path)
