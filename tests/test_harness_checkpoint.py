@@ -13,6 +13,77 @@ def test_generated_checkpoint_matches_checked_in_copy():
     )
 
 
+def test_review_summary_separates_locating_classifying_and_editing():
+    summary = report.review_observation(report.ROOT)
+    assert "24 份 Holmes" in summary and "5/7" in summary
+    assert "2 份终稿" in summary and "3 对" in summary and "2/3" in summary
+    assert "原作者自纠" in summary and "局部冲突" in summary and "摘要" in summary
+    assert all(f"{n:,}" in summary for n in (328653, 380165, 380892))
+    assert "都多约 16%" in summary
+
+
+def _review_fixture(folder, ledger, edit):
+    for name in (
+        "INTERFACE_CLAIMS",
+        "INTERFACE_REVIEW",
+        "CONTRARY_CLAIMS",
+        "CONTRARY_REVIEW",
+        "CONTRARY_EDIT",
+    ):
+        path = folder / f"{name}.csv"
+        if name != ledger:
+            shutil.copyfile(report.ROOT / path.name, path)
+            continue
+        with (report.ROOT / path.name).open(encoding="utf8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        edit(rows)
+        with path.open("w", encoding="utf8", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=rows[0])
+            writer.writeheader()
+            writer.writerows(rows)
+
+
+@pytest.mark.parametrize(
+    ("ledger", "where", "change"),
+    [
+        ("INTERFACE_CLAIMS", {"terminal": "1"}, {"a_support": "only"}),
+        ("INTERFACE_CLAIMS", {"terminal": "1"}, {"a_size": "45"}),
+        ("INTERFACE_REVIEW", {"arm": "plain"}, {"read_stop": "7147"}),
+        ("CONTRARY_CLAIMS", {"reference": "A"}, {"a_field": "explains"}),
+        ("CONTRARY_REVIEW", {"index": "1"}, {"end": "70"}),
+        ("CONTRARY_REVIEW", {"index": "2"}, {"label": "A"}),
+        ("CONTRARY_REVIEW", {"index": "2"}, {"tokens": "18001"}),
+        ("CONTRARY_EDIT", {"arm": "direct"}, {"screened": "0"}),
+        ("CONTRARY_EDIT", {"arm": "direct"}, {"harm_a": "1"}),
+        ("CONTRARY_EDIT", {"arm": "linked"}, {"reader_b": "FL"}),
+        ("CONTRARY_EDIT", {"arm": "linked"}, {"changed_fields": "0.cause|1.cause"}),
+    ],
+)
+def test_review_requires_same_pair_and_confirmed_fix(tmp_path, ledger, where, change):
+    def alter(rows):
+        row = next(
+            r
+            for r in rows
+            if r["run"] == "FL04-r2" and all(r[k] == v for k, v in where.items())
+        )
+        row.update(change)
+
+    _review_fixture(tmp_path, ledger, alter)
+    with pytest.raises(ValueError):
+        report.review_observation(tmp_path)
+
+
+def test_screening_cost_counted_once_per_report_only_in_screened_arms(tmp_path):
+    def alter(rows):
+        for r in rows:
+            if r["run"] == "FL04-r2":
+                r["tokens"] = str(int(r["tokens"]) + 100)
+
+    _review_fixture(tmp_path, "CONTRARY_REVIEW", alter)
+    summary = report.review_observation(tmp_path)
+    assert all(f"{n:,}" in summary for n in (328653, 380265, 380992))
+
+
 def test_cluster_summary_needs_both_probe_and_client_evidence(tmp_path):
     path = tmp_path / "CART_LIVENESS.json"
     for key in ("calls", "samples"):

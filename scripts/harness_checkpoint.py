@@ -504,6 +504,189 @@ def frac(flags):
     return f"{sum(hits)}/{len(hits)}"
 
 
+def _interface_review(folder, reviewer):
+    claims = load(folder, "INTERFACE_CLAIMS", ("run", "turn"), 96)
+    finals = {r["run"]: r for r in claims if r["terminal"] == "1" and r["turn"] != "0"}
+    agreed = {k for k, r in finals.items() if r["a_label"] == r["b_label"] == "E"}
+    if (
+        len(finals) != 24
+        or agreed != reviewer.ANCHORS.keys()
+        or any(finals[k][p + "_support"] != "mixed" for k in agreed for p in "ab")
+    ):
+        raise ValueError("recheck interface exclusions")
+    for key, anchors in reviewer.ANCHORS.items():
+        row = finals[key]
+        for (lo, hi), (offset, size) in zip(
+            anchors, (("start", "size"), ("decision", "length")), strict=True
+        ):
+            for p in ("a_", "b_"):
+                start = int(row[p + offset])
+                if not 0 <= start <= lo < hi <= start + int(row[p + size]):
+                    raise ValueError("recheck shared interface anchors")
+    rows = load(folder, "INTERFACE_REVIEW", ("run", "arm"), 72)
+    plain = {r["run"]: r for r in rows if r["arm"] == "plain"}
+    if plain.keys() != finals.keys():
+        raise ValueError("recheck targeted review cohort")
+    both = 0
+    for key, row in plain.items():
+        spans = [
+            (int(row[p + "_start"]), int(row[p + "_stop"])) for p in ("read", "exclude")
+        ]
+        score = reviewer.score(key, row["use"], *spans)
+        if (
+            score != row["score"]
+            or row["use"] != ("yes" if key in agreed else "no")
+            or any(b - a > 150 for a, b in spans)
+        ):
+            raise ValueError("recheck targeted review positions")
+        both += score == "both"
+    parsed = {k for k, r in finals.items() if r["structured"] in ("hit", "miss")}
+    return parsed, (
+        f"[{len(finals)} 份 Holmes 终稿](HARNESS_TRANSFER.md#第八十九轮结果)中，"
+        f"两次模型盲审一致认定有 {len(agreed)} 份用网卡零读数和其他证据排除某类网络问题。"
+        f"[指定核对这一点](HARNESS_TRANSFER.md#第九十轮结果)时，Sol 全部标出，"
+        f"其中 {both}/{len(agreed)} 同时找准了读数和排因原句。"
+    )
+
+
+def _conflict_review(folder, runs, shared):
+    def citation(row, prefix=""):
+        return (
+            row[prefix + "label"],
+            row[prefix + "field"],
+            *(int(row[prefix + k]) for k in ("left", "right", "begin", "end")),
+        )
+
+    refs = {}
+    claims = load(folder, "CONTRARY_CLAIMS", ("run", "root", "alt"), 36)
+    for row in claims:
+        if row["alt"] == "-1" and row["reference"] == "absent":
+            continue
+        ref = shared(citation(row, "a_"), citation(row, "b_"))
+        if ref[0] != row["reference"]:
+            raise ValueError("recheck joint reading")
+        refs[row["run"], row["root"], row["alt"]] = ref
+    if len(refs) != 32 or len(runs) != 20 or {r["run"] for r in claims} != runs:
+        raise ValueError("recheck conflict cohort")
+    expected = {k for k, ref in refs.items() if ref[0] in ("A", "B")}
+    sessions, located, screened = {}, set(), set()
+    strict = 0
+    for row in load(folder, "CONTRARY_REVIEW", ("run", "index"), 21):
+        run = row["run"]
+        # Several pairs can share a single review and its entire token bill.
+        event = row["event_sha256"], int(row["tokens"])
+        if sessions.setdefault(run, event) != event or not event[0] or event[1] <= 0:
+            raise ValueError("inconsistent review cost")
+        if row["index"] == "0" and row["score"] == "empty":
+            continue
+        if not 1 <= int(row["index"]) <= 3:
+            raise ValueError("recheck review index")
+        screened.add(run)
+        key = run, row["root"], row["alt"]
+        ref = refs.get(key)
+        if ref and ref[0] == "U" and row["score"] == "unsettled":
+            continue
+        pair = citation(row)
+        if (
+            key not in expected
+            or key in located
+            or pair[0] not in ("A", "B")
+            or pair[1] != ref[1]
+            or any(
+                not 0 <= pair[i] <= ref[i] < ref[i + 1] <= pair[i + 1] <= pair[i] + 180
+                for i in (2, 4)
+            )
+            or row["score"] != ("both" if pair[0] == ref[0] else "different")
+        ):
+            raise ValueError("recheck conflict positions and type")
+        located.add(key)
+        strict += pair[0] == ref[0]
+    targets = {(k[0], f"{k[1]}.{refs[k][1]}") for k in located}
+    if (
+        sessions.keys() != runs
+        or len({e for e, _ in sessions.values()}) != len(runs)
+        or located != expected
+        or len(targets) != len(expected)
+    ):
+        raise ValueError("recheck conflict coverage")
+    return targets, strict, screened, sum(n for _, n in sessions.values())
+
+
+def _revision_costs(folder, runs, targets, screened, screening_cost):
+    rows = load(folder, "CONTRARY_EDIT", ("run", "arm"), 23)
+    direct = [r for r in rows if r["arm"] == "direct"]
+    linked = [r for r in rows if r["arm"] == "linked"]
+    if (
+        {r["run"] for r in direct} != runs
+        or {r["run"] for r in linked} != screened
+        or len(rows) != len(direct) + len(linked)
+        or len({r["event_sha256"] for r in rows}) != len(rows)
+        or any(r["screened"] != str(int(r["run"] in screened)) for r in rows)
+    ):
+        raise ValueError("recheck screened reports")
+
+    def cost(group, base):
+        resolved = set()
+        for row in group:
+            if not row["event_sha256"] or int(row["tokens"]) <= 0:
+                raise ValueError("recheck edit cost")
+            base += int(row["tokens"])
+            if row["state"] == "empty" and row["count"] == "0":
+                continue
+            fields = row["changed_fields"].split("|")
+            if (
+                row["state"] != "edited"
+                or not row["harm_a"] == row["harm_b"] == "0"
+                or not 1 <= len(set(fields)) == len(fields) == int(row["count"]) <= 3
+            ):
+                raise ValueError("recheck revision audit")
+            for field, a, b in zip(
+                fields, row["reader_a"], row["reader_b"], strict=True
+            ):
+                if not {a, b} <= {"F", "L", "R", "U"}:
+                    raise ValueError("recheck revision ratings")
+                if a == b == "F":
+                    resolved.add((row["run"], field))
+        if not targets <= resolved:
+            raise ValueError("recheck confirmed local revisions")
+        return base
+
+    # The screened arm without quotations reuses the same direct edits.
+    selected = [r for r in direct if r["run"] in screened]
+    return cost(direct, 0), cost(selected, screening_cost), cost(linked, screening_cost)
+
+
+def review_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import contrary_claims, interface_reviewer
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    runs, targeted = _interface_review(folder, interface_reviewer)
+    targets, strict, screened, fee = _conflict_review(
+        folder, runs, contrary_claims.shared
+    )
+    direct, reuse, linked = _revision_costs(folder, runs, targets, screened, fee)
+    premium = round((reuse / direct - 1) * 100)
+    if premium <= 0 or premium != round((linked / direct - 1) * 100):
+        raise ValueError("recheck screening overhead")
+    n = len(targets)
+    papers = len({run for run, _ in targets})
+    return (
+        f"- {targeted}\n"
+        f"- [不点名服务或故障](HARNESS_TRANSFER.md#第九十一轮结果)时，Sol 接手复核其中 {len(runs)} 份可解析稿，"
+        f"在 {papers} 份终稿中找到了 {n} 对相互矛盾的原句。要求冲突类别也一致时，命中 {strict}/{n}。"
+        "只能定位到交卷，不能算原作者自纠。\n"
+        f"- [三种修订](HARNESS_TRANSFER.md#第九十二轮结果)都消除了这 {n} 处局部冲突。"
+        f"直接送审 {len(runs)} 份用 {direct:,} token。筛出 {len(screened)} 份再改，"
+        f"含筛查共用 {reuse:,} token（复用原改法）或 {linked:,} token（附原句和理由），都多约 {premium}%。"
+        "顶层摘要仍可能保留旧判断，不能据此认定整题已改对。"
+    )
+
+
 def checkpoint(folder=ROOT):
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
         old = [r for r in csv.DictReader(stream) if r["phase"] == "transfer"]
@@ -563,6 +746,7 @@ def checkpoint(folder=ROOT):
 
 ### 能找到哪一步出问题吗
 
+{review_observation(folder)}
 - [受控两次取证](P0_QUERY_BUDGET.md)里，自主选择时 {frac(r["actual"] == "none" for r in seats if r["free"] == "1")} 没有出现可定位的失败。指定首查后有 {sum(r["actual"] == "submit" for r in seats)} 次错误能定位到交卷，一次重新引入已排除的解释，一次没用上新反证。只能据此区分错误类型。
 - [原始调查](LOG_SOURCE_CLAIMS.csv)中，拿到来源可核的日志后、交卷前还有文字说明的仅 {frac(int(r["interim_after_page"]) > 0 for r in early)}。没写判断的轮次不能当成判断正确。
 - [重新交班](CATALOG_RECHECK.csv)只给两页日志时，{frac(r["valid"] == "1" and r["confirmed"] == "-" for r in judged)} 次没有确认任何根因。[两页检索](HANDOFF_EVIDENCE.md)改用原稿关键词加来源区分，能找到配置和运行表现的稿子从 {recall("B")} 变成 {recall("D")}，仍缺少将两页可靠关联的依据。
