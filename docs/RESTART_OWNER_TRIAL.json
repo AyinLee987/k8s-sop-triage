@@ -1,0 +1,162 @@
+[
+  {
+    "aux": "log-shipper",
+    "image": "us-central1-docker.pkg.dev/google-samples/microservices-demo/recommendationservice@sha256:2f3eae327b743160033cec8662362e2190f9aa9a04a1ace1bd05f19106ed4bd3",
+    "pods": {
+      "sample-1": {
+        "stable": true,
+        "states": [
+          [
+            "log-shipper",
+            0,
+            null,
+            "missing"
+          ],
+          [
+            "server",
+            0,
+            null,
+            "missing"
+          ]
+        ]
+      },
+      "sample-2": {
+        "stable": true,
+        "states": [
+          [
+            "log-shipper",
+            0,
+            null,
+            "missing"
+          ],
+          [
+            "server",
+            1,
+            17,
+            "exit"
+          ]
+        ]
+      },
+      "sample-3": {
+        "stable": true,
+        "states": [
+          [
+            "log-shipper",
+            1,
+            17,
+            "exit"
+          ],
+          [
+            "server",
+            0,
+            null,
+            "missing"
+          ]
+        ]
+      },
+      "sample-4": {
+        "stable": true,
+        "states": [
+          [
+            "log-shipper",
+            1,
+            17,
+            "exit"
+          ],
+          [
+            "server",
+            1,
+            17,
+            "exit"
+          ]
+        ]
+      }
+    },
+    "tables": {
+      "first": "NAME       FIRST    RESTARTS\nsample-1   server   0\nsample-2   server   0\nsample-3   server   1\nsample-4   server   1\n",
+      "named": "NAME       DECLARED             STATUS               RESTARTS\nsample-1   server,log-shipper   log-shipper,server   0,0\nsample-2   server,log-shipper   log-shipper,server   0,1\nsample-3   server,log-shipper   log-shipper,server   1,0\nsample-4   server,log-shipper   log-shipper,server   1,1\n",
+      "native": "NAME       READY   STATUS    RESTARTS     AGE\nsample-1   2/2     Running   0            7s\nsample-2   2/2     Running   1 (6s ago)   7s\nsample-3   2/2     Running   1 (6s ago)   7s\nsample-4   2/2     Running   2 (6s ago)   6s\n",
+      "unnamed": "NAME       DECLARED             RESTARTS\nsample-1   server,log-shipper   0,0\nsample-2   server,log-shipper   0,1\nsample-3   server,log-shipper   1,0\nsample-4   server,log-shipper   1,1\n"
+    }
+  },
+  {
+    "aux": "telemetry",
+    "image": "us-central1-docker.pkg.dev/google-samples/microservices-demo/recommendationservice@sha256:2f3eae327b743160033cec8662362e2190f9aa9a04a1ace1bd05f19106ed4bd3",
+    "pods": {
+      "sample-1": {
+        "stable": true,
+        "states": [
+          [
+            "server",
+            1,
+            17,
+            "exit"
+          ],
+          [
+            "telemetry",
+            1,
+            17,
+            "exit"
+          ]
+        ]
+      },
+      "sample-2": {
+        "stable": true,
+        "states": [
+          [
+            "server",
+            0,
+            null,
+            "missing"
+          ],
+          [
+            "telemetry",
+            1,
+            17,
+            "exit"
+          ]
+        ]
+      },
+      "sample-3": {
+        "stable": true,
+        "states": [
+          [
+            "server",
+            1,
+            17,
+            "exit"
+          ],
+          [
+            "telemetry",
+            0,
+            null,
+            "missing"
+          ]
+        ]
+      },
+      "sample-4": {
+        "stable": true,
+        "states": [
+          [
+            "server",
+            0,
+            null,
+            "missing"
+          ],
+          [
+            "telemetry",
+            0,
+            null,
+            "missing"
+          ]
+        ]
+      }
+    },
+    "tables": {
+      "first": "NAME       FIRST    RESTARTS\nsample-1   server   1\nsample-2   server   0\nsample-3   server   1\nsample-4   server   0\n",
+      "named": "NAME       DECLARED           STATUS             RESTARTS\nsample-1   server,telemetry   server,telemetry   1,1\nsample-2   server,telemetry   server,telemetry   0,1\nsample-3   server,telemetry   server,telemetry   1,0\nsample-4   server,telemetry   server,telemetry   0,0\n",
+      "native": "NAME       READY   STATUS    RESTARTS      AGE\nsample-1   2/2     Running   2 (16s ago)   17s\nsample-2   2/2     Running   1 (14s ago)   15s\nsample-3   2/2     Running   1 (10s ago)   10s\nsample-4   2/2     Running   0             6s\n",
+      "unnamed": "NAME       DECLARED           RESTARTS\nsample-1   server,telemetry   1,1\nsample-2   server,telemetry   0,1\nsample-3   server,telemetry   1,0\nsample-4   server,telemetry   0,0\n"
+    }
+  }
+]
