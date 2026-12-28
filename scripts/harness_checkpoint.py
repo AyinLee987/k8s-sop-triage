@@ -366,6 +366,65 @@ def witness_observation(folder):
     )
 
 
+def request_lookup_observation(folder, claims):
+    # The replay verifier also imports log_window_repro, which prepends the repo.
+    original_path = sys.path.copy()
+    try:
+        if not __package__:
+            sys.path.insert(0, str(ROOT.parent))
+        from scripts.causal_log_replay import summary
+    finally:
+        sys.path[:] = original_path
+
+    replay = summary(folder)
+    recovered = len(replay["lost"])
+    seen = replay["ordering"]["client"]["A"]["received"]
+    n = seen + recovered
+    if not recovered or any(
+        arms["A"]["received"] != seen or arms["B"]["received"] != n
+        for arms in replay["ordering"].values()
+    ):
+        raise ValueError("recheck request replay across merge orders")
+
+    originals = {r["case"]: r for r in claims}
+    rows = load(folder, "REQUEST_LOOKUP_DEMAND", ("case",), len(originals))
+    totals = Counter()
+    triggers = {}
+    for row in rows:
+        case = row["case"]
+        source = originals.get(case)
+        counts = {k: int(v) for k, v in row.items() if k != "case"}
+        included = counts["include"]
+        requests = counts["request_filters"]
+        timed = counts["time_request"]
+        if (
+            not source
+            or row["calls"] != source["log_calls"]
+            or row["error"] != source["failed"]
+            or counts["unread"]
+            or not 0 <= timed <= counts["time_in_gap"] <= counts["gap"] <= included
+            or not timed <= requests == counts["prior_complete"] <= included
+            or not counts["time_in_gap"] <= counts["time_any"] <= int(source["equal"])
+            or included > int(source["equal"])
+        ):
+            raise ValueError("recheck request lookup counts")
+        totals.update(counts)
+        if timed:
+            triggers[case] = (timed, requests)
+    # Only this case has a documented follow-up in the round 101 review.
+    if triggers != {"FL07-r2": (1, 2)}:
+        raise ValueError("recheck request lookup follow-up")
+    return (
+        f"[{n} 笔成功请求的受控回放](CAUSAL_LOG_REPLAY.csv)中，按请求号和时间查到 {seen} 笔回复，"
+        f"去掉时间条件补回 {recovered} 笔。[{len(rows)} 份实际学习轨迹](REQUEST_LOOKUP_DEMAND.csv)中，"
+        f"{totals['calls']} 次日志查询有 {totals['include']} 次带包含条件且计数可核。"
+        f"其中 {totals['gap']} 次命中多于显示，{totals['time_in_gap']} 次受时间筛选影响。"
+        f"按请求号查的 {totals['request_filters']} 次中，只有 {totals['time_request']} 次因时间筛选返回空页。"
+        "[作者已见过完成行，下一轮放宽时间窗又补齐了该请求的三行日志](HARNESS_TRANSFER.md#第一百零一轮结果)。"
+        "不能凭空页判定请求失败。"
+    )
+
+
 def _count_windows(folder, name):
     rows = json.loads((folder / name).read_text(encoding="utf8"))
     if (
@@ -882,6 +941,8 @@ def checkpoint(folder=ROOT):
 {reread_observation(folder)}
 
 {witness_observation(folder)}
+
+{request_lookup_observation(folder, early)}
 
 ### 分开统计查看购物车和加购，能数清用户请求吗
 

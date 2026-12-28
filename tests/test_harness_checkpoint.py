@@ -302,6 +302,53 @@ def test_monitor_needs_a_witness_for_the_full_lower_bound(tmp_path, fault):
         report.witness_observation(tmp_path)
 
 
+def test_request_lookup_counts_each_replayed_request_once():
+    claims = report.load(report.ROOT, "LOG_SOURCE_CLAIMS", ("case",), 24)
+    summary = report.request_lookup_observation(report.ROOT, claims)
+    assert (
+        "300 笔成功请求" in summary
+        and "298 笔回复" in summary
+        and "补回 2 笔" in summary
+    )
+    assert "24 份实际学习轨迹" in summary and "546 次日志查询有 253 次" in summary
+    assert "150 次命中多于显示" in summary and "127 次受时间筛选影响" in summary
+    assert "4 次中，只有 1 次" in summary and "下一轮放宽时间窗" in summary
+
+
+@pytest.mark.parametrize(
+    ("ledger", "where", "change"),
+    [
+        ("CAUSAL_LOG_REPLAY", {"request": "63", "order": "server"}, {"A_view": "103"}),
+        ("REQUEST_LOOKUP_DEMAND", {"case": "FL07-r2"}, {"calls": "56"}),
+        ("REQUEST_LOOKUP_DEMAND", {"case": "FL07-r2"}, {"gap": "19"}),
+        ("REQUEST_LOOKUP_DEMAND", {"case": "FL07-r2"}, {"prior_complete": "1"}),
+        ("REQUEST_LOOKUP_DEMAND", {"case": "FL07-r2"}, {"time_request": "0"}),
+        ("REQUEST_LOOKUP_DEMAND", {"case": "FL07-r1"}, {"time_request": "1"}),
+    ],
+)
+def test_lookup_checks_both_merge_orders_and_documented_retry(
+    tmp_path, ledger, where, change
+):
+    claims = report.load(report.ROOT, "LOG_SOURCE_CLAIMS", ("case",), 24)
+    for name in (
+        "CAUSAL_LOG.json",
+        "CAUSAL_LOG_REPLAY.csv",
+        "REQUEST_LOOKUP_DEMAND.csv",
+    ):
+        shutil.copyfile(report.ROOT / name, tmp_path / name)
+    path = tmp_path / f"{ledger}.csv"
+    with path.open(encoding="utf8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    row = next(r for r in rows if where.items() <= r.items())
+    row.update(change)
+    with path.open("w", encoding="utf8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=rows[0])
+        writer.writeheader()
+        writer.writerows(rows)
+    with pytest.raises(ValueError):
+        report.request_lookup_observation(tmp_path, claims)
+
+
 def test_real_log_counts_and_staged_completion_are_separate():
     actual = report.filter_observation(report.ROOT)
     assert "1,415 笔" in actual and "1,675 行" in actual and "多算 260 行" in actual
