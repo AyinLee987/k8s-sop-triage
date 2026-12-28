@@ -1,0 +1,193 @@
+"""One private, ephemeral Codex session. No access to benchmark labels or cluster tools."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+EXECUTOR = "gpt-6.2-sol"
+EDITOR = "gpt-6.3-astra"
+READER = Path(__file__).resolve().parents[1] / "triage" / "harness_reader.py"
+
+
+def encode(obj):
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def digest(obj):
+    return hashlib.sha256(encode(obj).encode()).hexdigest()
+
+
+def put(path, obj):
+    with path.open("x", encoding="utf-8") as fp:
+        fp.write(encode(obj))
+
+
+def get(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def schema(**fields):
+    props = {}
+    for key, value in fields.items():
+        if isinstance(value, str):
+            props[key] = {"type": value}
+        elif isinstance(value, list):
+            props[key] = {"type": "string", "enum": value}
+        else:
+            props[key] = value
+    return {
+        "type": "object",
+        "properties": props,
+        "additionalProperties": False,
+        "required": list(props),
+    }
+
+
+def safe(text):
+    if re.search(
+        r"BEGIN [A-Z ]*PRIVATE KEY|Bearer [a-zA-Z0-9._-]{12,}|sk-[a-zA-Z0-9_-]{24,}|"
+        r"\bF[TLV]\d\d-r\d\b|grades_final|kubeconfig\s*[:=]\s*\S",
+        text,
+        re.IGNORECASE,
+    ):
+        raise ValueError("blocked private or labelled input")
+
+
+def arguments(folder, model, reader):
+    args = [
+        shutil.which("codex"),
+        "exec",
+        "-m",
+        model,
+        "-c",
+        'model_reasoning_effort="high"',
+        "--no-subagents",
+        "--skip-git-repo-check",
+        "--ephemeral",
+        "--json",
+        "-s",
+        "read-only",
+        "--ignore-user-config",
+        "--disable",
+        "shell_tool",
+        "--disable",
+        "plugins",
+        "-c",
+        'web_search="disabled"',
+        "--output-schema",
+        str(folder / "schema.json"),
+    ]
+    if reader:
+        args += [
+            "-c",
+            "mcp_servers.archive.command="
+            + json.dumps(Path(sys.executable).as_posix()),
+            "-c",
+            "mcp_servers.archive.args="
+            + json.dumps(["-I", "-B", "-S", READER.as_posix(), folder.as_posix()]),
+        ]
+    return args + ["-"]
+
+
+def decode(raw, folder, reader):
+    """Audit tool identities and the reader's independent ledger, including failed calls."""
+    final, issues, usage, queries, bad = "", [], [], [], []
+    for line in raw.splitlines():
+        ev = json.loads(line)
+        kind = ev.get("type")
+        if kind == "item.completed":
+            item = ev["item"]
+            name = item["type"]
+            if name == "agent_message" and item.get("phase") in (None, "final_answer"):
+                final = item["text"]
+            elif (
+                name == "mcp_tool_call"
+                and reader
+                and (item["server"], item["tool"]) == ("archive", "receipt")
+            ):
+                queries.append(item["arguments"]["issued"])
+                if item.get("error") or (item.get("result") or {}).get("isError"):
+                    bad.append("receipt")
+            elif name == "tool_call" and item.get("tool") == "exec" and reader:
+                # CLI transport for MCP discovery/invocation. Actual nested calls
+                # emit separate typed events, audited against the receipt ledger.
+                continue
+            elif name not in ("agent_message", "reasoning", "todo_list"):
+                bad.append(name)
+        elif kind == "turn.completed":
+            usage.append(ev["usage"])
+        elif kind in ("turn.failed", "error"):
+            issues.append(str(ev.get("error", ev.get("message", "")))[:420])
+    logs = [
+        get(f) for f in sorted(folder.glob("[0-9]*.json"), key=lambda p: int(p.stem))
+    ]
+    if not (len(usage) == 1 and final and not issues and not bad):
+        raise ValueError("incomplete, unexpected tool or failed session " + str(bad))
+    if reader:
+        ids = [e["issued"] for e in logs]
+        if not (
+            1 <= len(ids) <= 2
+            and all(x["ok"] for x in logs)
+            and sorted(ids) == sorted(queries)
+        ):
+            raise ValueError("receipt audit failed")
+    elif logs or queries:
+        raise ValueError("editor has tool calls")
+    return {"result": json.loads(final), "usage": usage[0], "reads": logs}
+
+
+def call(folder, prompt, shape, replies=None):
+    folder = folder.resolve()
+    reader = replies is not None
+    model = EXECUTOR if reader else EDITOR
+    safe(prompt)
+    if reader:
+        safe(encode(replies))
+        if not READER.is_file():
+            raise FileNotFoundError(READER)
+    ident = digest([model, prompt, shape, replies])
+    if (folder / "session.json").is_file():
+        old = get(folder / "session.json")
+        if old["input_hash"] != ident:
+            raise ValueError("refuse changed inputs")
+        return old
+    folder.mkdir(parents=True, exist_ok=False)
+    (folder / "workspace").mkdir()
+    put(folder / "schema.json", shape)
+    put(folder / "input.json", {"prompt": prompt, "model": model, "input_hash": ident})
+    if reader:
+        put(folder / "replies.json", replies)
+    start = time.monotonic()
+    args = arguments(folder, model, reader)
+    with (
+        (folder / "events.jsonl").open("xb") as out,
+        (folder / "err.log").open("xb") as err,
+    ):
+        run = subprocess.run(
+            args,
+            input=prompt.encode(),
+            cwd=folder / "workspace",
+            stdout=out,
+            stderr=err,
+            timeout=300,
+            check=False,
+        )
+    if run.returncode:
+        raise RuntimeError(f"Codex exited {run.returncode}, inspect private logs")
+    put(folder / "completed.json", {"elapsed": round(time.monotonic() - start, 2)})
+    data = decode((folder / "events.jsonl").read_bytes(), folder, reader)
+    data.update(
+        model=model,
+        effort="high",
+        input_hash=ident,
+        seconds=round(time.monotonic() - start, 2),
+    )
+    put(folder / "session.json", data)
+    return data
