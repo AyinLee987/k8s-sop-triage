@@ -1,0 +1,5 @@
+session,query_count,query_match,small_min_bytes,small_max_bytes,mismatch_count,frontend_large,loadgen_large,currency_large,mismatch_min_bytes,mismatch_max_bytes,handoff_match,findings_ms,report_ms,duration_ms,input_tokens,cached_input_tokens,output_tokens,eligibility
+01,23,20,697,385280,3,1,1,1,1349756,2045098,2,176531,391000,417609,1843338,1781676,16036,receipt_mismatch
+02,24,20,697,385280,4,1,1,2,1349756,2045098,2,169203,372047,410500,1686654,1627211,15639,receipt_mismatch
+03,23,20,697,385280,3,1,1,1,1349756,2045098,2,213891,418969,439125,2268054,2194917,16138,receipt_mismatch
+04,23,20,697,385280,3,1,1,1,1349756,2045098,2,174921,391250,396156,1722893,1662376,16396,receipt_mismatch
