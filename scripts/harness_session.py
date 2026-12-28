@@ -96,8 +96,12 @@ def arguments(folder, model, reader):
     return args + ["-"]
 
 
-def decode(raw, folder, reader, *, library=False):
+def decode(raw, folder, reader, *, library=False, receipt_count=None):
     """Audit tool identities and the reader's independent ledger, including failed calls."""
+    if receipt_count is not None and (
+        not reader or library or type(receipt_count) is not int or receipt_count < 1
+    ):
+        raise ValueError("invalid fixed receipt count")
     final, issues, usage, queries, bad = "", [], [], [], []
     for line in raw.splitlines():
         ev = json.loads(line)
@@ -132,10 +136,11 @@ def decode(raw, folder, reader, *, library=False):
         raise ValueError("incomplete, unexpected tool or failed session " + str(bad))
     if reader:
         ids = [e["issued"] for e in logs]
+        size_ok = 0 <= len(ids) <= 1 if library else 1 <= len(ids) <= 2
+        if receipt_count is not None:
+            size_ok = len(ids) == receipt_count
         if not (
-            ((0 <= len(ids) <= 1) if library else (1 <= len(ids) <= 2))
-            and all(x["ok"] for x in logs)
-            and sorted(ids) == sorted(queries)
+            size_ok and all(x["ok"] for x in logs) and sorted(ids) == sorted(queries)
         ):
             raise ValueError("receipt audit failed")
     elif logs or queries:

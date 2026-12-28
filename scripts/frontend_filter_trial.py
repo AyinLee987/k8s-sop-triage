@@ -200,7 +200,7 @@ def evaluate(api, pod, lines, end):
     }
 
 
-def trial(api, run):
+def read_windows(run):
     pods = source.snapshot(run)
     need(len(pods) == 1, "single pod")
     pod = next(iter(pods))
@@ -224,4 +224,9 @@ def trial(api, run):
         stamps and min(stamps) <= (end - 525) * S and max(stamps) >= (end + 30) * S,
         "coverage",
     )
-    return [evaluate(api, pod, lines, end - delay) for delay in (330, 165, 0)]
+    return pod, lines, (end - 330, end - 165, end)
+
+
+def trial(api, run):
+    pod, lines, ends = read_windows(run)
+    return [evaluate(api, pod, lines, end) for end in ends]

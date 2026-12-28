@@ -1,4 +1,4 @@
-"""Run or audit one isolated pair of majority handoffs, without grading its contents."""
+"""Run or audit isolated majority or route handoffs, without grading decisions."""
 
 from __future__ import annotations
 
@@ -11,15 +11,16 @@ from pathlib import Path
 
 from scripts import harness_session as h
 from scripts.harness_probe import cost
-from triage import majority_receipt
+from triage import majority_receipt, route_receipt
 
 READER = Path(majority_receipt.__file__).resolve()
 _MALFORMED = (ValueError, KeyError, TypeError, AttributeError, RecursionError)
 
 
-def args_for(folder):
+def args_for(folder, *, route=False):
     cmd = h.arguments(folder, h.EXECUTOR, True)
-    old, new = (json.dumps(path.as_posix()) for path in (h.READER, READER))
+    target = Path(route_receipt.__file__).resolve() if route else READER
+    old, new = (json.dumps(path.as_posix()) for path in (h.READER, target))
     slots = [
         i
         for i, arg in enumerate(cmd)
@@ -63,12 +64,16 @@ def _run(folder, inputs, cmd):
     )
 
 
-def _received(folder, raw, events, replies):
-    decoded = h.decode(raw, folder, True)
+def _received(folder, raw, events, replies, *, route=False):
+    count = 3 if route else 2
+    protocol = route_receipt if route else majority_receipt
+    decoded = h.decode(raw, folder, True, receipt_count=count)
     reads = decoded["reads"]
-    if len(reads) != 2 or not isinstance(decoded["result"], dict):
+    if len(reads) != count or not isinstance(decoded["result"], dict):
         return None
-    if {f.name for f in folder.glob("[0-9]*.json")} != {"1.json", "2.json"}:
+    if {f.name for f in folder.glob("[0-9]*.json")} != {
+        f"{i}.json" for i in range(1, count + 1)
+    }:
         return None
     calls = []
     finished = False
@@ -86,7 +91,7 @@ def _received(folder, raw, events, replies):
             None,
             "final_answer",
         ):
-            if finished or len(calls) != 2:
+            if finished or len(calls) != count:
                 return None
             finished = True
     if not finished:
@@ -95,25 +100,28 @@ def _received(folder, raw, events, replies):
         args = call["arguments"]
         text = reply["text"]
         if (
-            not majority_receipt.validate(args, reply["ticket"], n)
-            or not majority_receipt.validate(log["arguments"], reply["ticket"], n)
+            not protocol.validate(args, reply["ticket"], n)
+            or not protocol.validate(log["arguments"], reply["ticket"], n)
             or type(log["issued"]) is not int
             or log["ok"] is not True
             or log != {"issued": n, "ok": True, "arguments": args, "text": text}
             or call["result"]["content"] != [{"type": "text", "text": text}]
         ):
             return None
-    return reads[0]["arguments"], reads[1]["arguments"], decoded["result"]
+    return (*[log["arguments"] for log in reads], decoded["result"])
 
 
-def one(folder: Path, prompt: str, replies: list, shape: dict, *, audit: bool):
+def one(
+    folder: Path, prompt: str, replies: list, shape: dict, *, audit: bool, route=False
+):
     """Return registrations, final object and proof. Never replace an existing attempt."""
     if (
         type(audit) is not bool
+        or type(route) is not bool
         or not isinstance(prompt, str)
         or not isinstance(shape, dict)
         or not isinstance(replies, list)
-        or len(replies) != 2
+        or len(replies) != (3 if route else 2)
         or not all(
             isinstance(row, dict)
             and set(row) == {"ticket", "text"}
@@ -123,7 +131,8 @@ def one(folder: Path, prompt: str, replies: list, shape: dict, *, audit: bool):
             and row["text"]
             for row in replies
         )
-        or replies[0]["ticket"] == replies[1]["ticket"]
+        or len({reply["ticket"] for reply in replies}) != len(replies)
+        or (route and not route_receipt.valid_replies(replies))
     ):
         raise ValueError("invalid session inputs")
     folder = folder.resolve()
@@ -135,7 +144,7 @@ def one(folder: Path, prompt: str, replies: list, shape: dict, *, audit: bool):
     h.safe(prompt)
     h.safe(h.encode(replies))
     h.safe(h.encode(shape))
-    cmd = args_for(folder)
+    cmd = args_for(folder, route=route)
     if not audit and not folder.exists():
         _run(folder, inputs, cmd)
     log = h.get(folder / "exit.json")
@@ -166,6 +175,11 @@ def one(folder: Path, prompt: str, replies: list, shape: dict, *, audit: bool):
         ):
             return None, proof
         proof["usage"] = cost({"usage": used, "seconds": log["elapsed"]})
-        return (_received(folder, raw, events, replies) if status == 0 else None), proof
+        received = (
+            _received(folder, raw, events, replies, route=route)
+            if status == 0
+            else None
+        )
+        return received, proof
     except _MALFORMED:
         return None, proof
