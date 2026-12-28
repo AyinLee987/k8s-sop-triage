@@ -697,3 +697,12 @@ A、B、C 为独立会话。补充配送记录后，下一步随窗口分开。�
 - 三组模型都没提过移除 FV02 真因，保护能力未测。压力测试里两种方法均拦住同案两位作者的误删。普通第 2 遍 FV06 第 3 项原动作无效，未算作提议。
 - 两遍都提议移出才通过，各组按并集到交集只算一次。普通 5 项放过 1 项明确多报，4 稿需复看。限症状 4 项放过 3 项明确多报，1 稿需复看。核独立源 7 项放过 4 项明确多报及 FV07 两项未定，1 稿需复看。重复一致不能解决证据缺失。
 - [公开回放](../scripts/fv_removal_veto.py)运行 `python -m scripts.fv_removal_veto` 即可核算。带 `--verify LAB VALIDATION HANDOFF --export` 可从原会话核对 CSV。复用 16 次盲审，新增模型调用为零。75 项相关测试通过。免费正则也可能误解范围，保留为复核对照，不自动移出。
+
+## 第二十六轮提案 v1　四条调用能分清哪一侧慢吗
+
+**可执行。** [v4 全量对照](CODEX_LIVE_V4_FULL.md)里 Sol 有 12 题没定到具体位置。派给网络组前，先确认能否分清慢在同一发起侧、同一接收侧或仅一条边。Docker 引擎不可达，复用本机 [Currency](../experiments/business/currency_loop.py) 实现，在回环连接测可区分性。没有 Kubernetes 注入，不估计生产发生率，不改工具权限。
+
+- [微软 Pingmesh](https://www.microsoft.com/en-us/research/publication/pingmesh-large-scale-system-data-center-network-latency-measurement-analysis/)对比多对主机的时延。[NetBouncer](https://www.usenix.org/conference/nsdi19/presentation/tan)主动指定探测路径。此处没有路径控制，先做交叉观测。[NSDI 2022 端系统研究](https://www.usenix.org/conference/nsdi22/presentation/haecki)指出用户态和内核栈都可能增加时延。[OpenTelemetry 的 RPC 规范](https://opentelemetry.io/docs/specs/semconv/rpc/rpc-spans/)建议覆盖完整生命周期。这里外层只覆盖一部分，外层之外仍能发生进程内等待。对照已有[支付实验](CHARGE_TIMING.md)，不用两个时长差直接认定网络。
+- 初稿只测 A 响应慢和 X 请求慢。首审加入两个镜像方向。固定 [Currency 两个方法](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/currencyservice/server.js)，每种方法单独跑完整的两调用方、两服务副本，四条独立预热连接，一批四笔同发。独立 worker，关闭重试。每个方法先测 5 批健康，任一往返超过 40 ms 则停查环境。实验顺序按种子 2026122826 随机，11 种条件各 3 遍，共 66 批。额外预热及校准不入分母。
+- 二审后逐方向按字节到达时间推迟约 160 ms，保序、排空，叠加时核实两次等待。进程内逐请求异步等。11 种为健康、A 请求或响应、X 请求或响应、X 服务外层前或外层内业务前或业务段内、仅 AX 请求、A 响应叠加 X 请求、全局同慢。另列未注入的同形解释，A 本地等待、X 外层后等待、仅 AX 的计时外应用等待、两行分别慢和两列分别慢。并发起点相差不超 20 ms。双笔人为等待须重叠，调用 ID、连接、业务回包或生效核对失败单列，禁挑成功批替换。
+- 对照全列、AX 的调用与业务时长、四边同样两段、四边再加服务外层。快为不超过 40 ms，慢为至少 100 ms，中间不定。另报已知单等待固定时的原始 AX 强度参照，超过 250 ms 才考虑双等待。先按签名列出相容候选，后核对安排。空集和灰区不能强选。按方法报安排保留、唯一正确与错误、平均候选数、慢边形状命中和错断。形状分健康、A 行、X 列、AX、行列并集、全慢。形状不等于源头或方向。两方法均稳定改善且没有错误唯一判断，才考虑下一步让 Agent 自选补查。零模型调用。
