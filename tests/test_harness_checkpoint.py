@@ -71,6 +71,126 @@ def test_caller_recall_needs_more_than_a_matching_fragment(
         report.first_person_observation(tmp_path)
 
 
+def test_self_localization_distinguishes_initial_reading_from_later_repair():
+    caller = report.first_person_observation(report.ROOT)
+    assert all(k in caller for k in ("9/14", "5/14", "1/14", "8 份原本写对"))
+    summary = report.checkout_observation(report.ROOT)
+    assert "24 次交班" in summary and summary.count("16/16") == 2
+    assert "无法比较" in summary
+
+
+def _alter_reading(folder, name, where, changes):
+    with (report.ROOT / name).open(encoding="utf8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    row = next(r for r in rows if where.items() <= r.items())
+    assert not changes.items() <= row.items()
+    row.update(changes)
+    with (folder / name).open("w", encoding="utf8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=rows[0])
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"early": "gap"},
+        {"known_from": "1"},
+        {"events": "0" * 64},
+        {"valid": "0"},
+        {"a_d2": "W", "agreed_d2": "?"},
+        {"a_d2": "U", "b_d2": "U", "agreed_d2": "U"},
+        {"corrected": "1"},
+    ],
+)
+def test_checkout_summary_requires_both_readings_on_the_first_available_screen(
+    tmp_path, changes
+):
+    _alter_reading(
+        tmp_path, "CHECKOUT_SELF_REVIEW.csv", {"session": "02", "topic": "gap"}, changes
+    )
+    with pytest.raises(ValueError):
+        report.checkout_observation(tmp_path)
+
+
+def test_window_summary_separates_wording_from_known_historical_claims():
+    summary = report.window_observation(report.ROOT)
+    assert "90 行日志" in summary and "至多 88 行" in summary
+    assert "4/5" in summary and "5/5" in summary and "1 份无效" in summary
+    assert "0/18" in summary and "16/18" in summary and "误报 1/18" in summary
+
+
+@pytest.mark.parametrize(
+    ("ledger", "where", "change"),
+    [
+        ("COUNT_CLAIMS", {"case": "FL04-r2", "call": "35"}, {"available": "1"}),
+        ("COUNT_CLAIMS", {"case": "FL09-r1", "call": "20"}, {"max_in_window": "7046"}),
+        ("TEXT_REVIEW", {"case": "FL05-r2"}, {"valid": "1"}),
+        ("TEXT_REVIEW", {"case": "FL04-r2"}, {"model_pages": "35|35"}),
+        ("TEXT_REVIEW", {"case": "FL04-r2"}, {"quotes": "1"}),
+        ("TEXT_REVIEW", {"case": "FL09-r1"}, {"rule_aligned": "20"}),
+        ("TEXT_REVIEW", {"case": "a10"}, {"model_pages": "0"}),
+        ("TEXT_REVIEW", {"case": "a06"}, {"target": "0"}),
+    ],
+)
+def test_window_summary_checks_source_pages_and_replays_new_wording(
+    tmp_path, ledger, where, change
+):
+    target = f"WINDOW_{ledger}.csv"
+    for name in (
+        "TEXT_A.json",
+        "TEXT_B.json",
+        "TEXT_C.json",
+        "TEXT_EXTRACTIONS.json",
+        "COUNT_CLAIMS.csv",
+        "TEXT_REVIEW.csv",
+    ):
+        file = "WINDOW_" + name
+        if file != target:
+            shutil.copyfile(report.ROOT / file, tmp_path / file)
+    _alter_reading(tmp_path, target, where, change)
+    with pytest.raises(ValueError):
+        report.window_observation(tmp_path)
+
+
+def test_edit_checkpoint_counts_paired_repeats_and_collapses_repeated_claims():
+    summary = report.window_edit_observation(report.ROOT)
+    assert summary.count("8/8") == 2 and "4 份旧稿" in summary
+    assert "5 条说法" in summary and "8 处" in summary
+    assert "事后另查" in summary and "4 份改稿" in summary
+
+
+@pytest.mark.parametrize(
+    ("case", "change"),
+    [
+        ("FL04-r1", {"repeat": "3"}),
+        ("FL04-r1", {"proof": "missing"}),
+        ("FL04-r1", {"marked": "9|45"}),
+        ("FL04-r1", {"positions": "9|45", "lines_changed": "9|45", "changes": "2"}),
+        ("FL04-r1", {"u": "CCU-100"}),
+        ("FL04-r1", {"v": "CCC-110"}),
+        ("FL10-r3", {"lines_changed": "37"}),
+        ("FL10-r3", {"unmarked_ok": "0"}),
+        ("FL04-r2", {"claims_ok": "1"}),
+        ("FL03-r2", {"arm": "B"}),
+        ("FL03-r2", {"status": "edited"}),
+    ],
+)
+def test_edit_summary_requires_both_readers_and_all_lines_at_each_trial(
+    tmp_path, case, change
+):
+    source = report.ROOT / "WINDOW_TEXT_REVIEW.csv"
+    shutil.copyfile(source, tmp_path / source.name)
+    _alter_reading(
+        tmp_path,
+        "WINDOW_COUNT_EDITS.csv",
+        {"case": case, "arm": "A", "repeat": "1"},
+        change,
+    )
+    with pytest.raises(ValueError):
+        report.window_edit_observation(tmp_path)
+
+
 def test_review_summary_separates_locating_classifying_and_editing():
     summary = report.review_observation(report.ROOT)
     assert "24 份 Holmes" in summary and "5/7" in summary

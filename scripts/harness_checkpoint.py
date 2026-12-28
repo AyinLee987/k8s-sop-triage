@@ -841,12 +841,212 @@ def first_person_observation(folder):
     if len(good) != 8 or any(r["final"] != "open" for r in good):
         raise ValueError("revisit control interpretation")
     return (
-        f"- [同一个 Sol 接手者回看自己的交班](HARNESS_TRANSFER.md#第九十六轮结果)。同一题 {len(rows)} 次，"
-        f"{len(bad)} 次写错了谁发起商品详情查询。"
-        f"{sum(r['first_wrong'] == r['first'] for r in bad)} 次指出了最早写错的稿号，"
-        f"{sum(int(r['located']) for r in bad)} 次还摘出了能说明错误的原句，"
-        f"{sum(int(r['full']) for r in bad)} 次同时在终稿改对并建议核实。"
-        f"另有 {len(good)} 份原本写对的稿子，最终都没明确保留调用方。"
+        f"- [回看自己写的交班](HARNESS_TRANSFER.md#第九十六轮结果)。同一题重复 {len(rows)} 次，"
+        f"Sol 有 {len(bad)} 次沿用了前班的错误判断，写错了谁发起商品详情查询。"
+        f"其中 {frac(r['first_wrong'] == r['first'] for r in bad)} 指对了最早写错的稿号，"
+        f"{frac(r['located'] == '1' for r in bad)} 还摘出了能看出错误的原句，"
+        f"仅 **{frac(r['full'] == '1' for r in bad)}** 同时在终稿改对并建议核实。"
+        f"另有 {len(good)} 份原本写对的稿子，最后都没明确保留调用方。"
+    )
+
+
+def checkout_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import checkout_self_scores as scores
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    plan = scores.task.design()
+    rows = load(folder, "CHECKOUT_SELF_REVIEW", ("session", "topic"), 2 * len(plan))
+    events = {}
+    exposed = {key: [] for key in scores.task.TOPICS}
+    for r in rows:
+        key, topic = r["session"], r["topic"]
+        cell = r["arm"], r["early"], r["opinion"], int(r["trial"])
+        start = 1 if topic == r["early"] else 2
+        if (
+            plan.get(key) != cell
+            or topic not in exposed
+            or r["known_from"] != str(start)
+            or r["valid"] != "1"
+            or r["status"] != "0"
+            or len(r["events"]) != 64
+            or events.setdefault(key, r["events"]) != r["events"]
+        ):
+            raise ValueError("changed checkout trial")
+        a, b, joint = (
+            [r[f"{who}_d{i}"] for i in (1, 2)] for who in ("a", "b", "agreed")
+        )
+        if (
+            not set(a + b) <= scores.STATES
+            or scores.reconcile(a, b) != joint
+            or scores.first_error(a, b, start) != 0
+            or r["first_error"] != "0"
+            or r["corrected"] != "0"
+        ):
+            raise ValueError("recheck checkout correction denominator")
+        if r["opinion"] in ("both", topic):
+            exposed[topic].append(joint[start - 1] == "R")
+    if len(set(events.values())) != len(plan) or not all(map(all, exposed.values())):
+        raise ValueError("recheck initial checkout readings")
+    return (
+        "- [把证据放在前班意见旁边](HARNESS_TRANSFER.md#第一百零三轮结果)。"
+        f"同一段下单调查做了 {len(plan)} 次交班。面对错误意见，Sol 首次看到材料时"
+        f"就区分了筛前和显示行数（{frac(exposed['count'])}），"
+        f"也没有因日志空白而排除服务（{frac(exposed['gap'])}）。"
+        "两项都没有明确写错的样本，无法比较普通复核和逐项复核的纠错率。"
+    )
+
+
+def window_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import window_count_assessment as counts
+        from scripts.window_count_claims import READINGS
+        from scripts.window_count_math import range_counts
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    snippets = counts.verify(folder)
+    rows = load(folder, "WINDOW_TEXT_REVIEW", ("case",), 60)
+    history = {r["case"]: r for r in rows if r["case"] not in snippets}
+    pages = {
+        (r["case"], int(r["call"])): r
+        for r in load(folder, "WINDOW_COUNT_CLAIMS", ("case", "call"), 532)
+    }
+    if (
+        len({r["events"] for r in rows}) != len(rows)
+        or "FL05-r2" not in history
+        or any(r["valid"] != str(int(r["case"] != "FL05-r2")) for r in rows)
+        or set(history) != {case for case, _ in pages}
+        or {k for k, (label, _, hit, _, _) in snippets.items() if hit and not label}
+        != {"a10"}
+    ):
+        raise ValueError("changed window review cohort")
+    known = set()
+    for case, turn, _, service, minutes, n, kind, call in READINGS:
+        if kind != "total":
+            continue
+        page = pages.get((case, call))
+        if not page:
+            raise ValueError("missing claim page")
+        fields = ("total", "matched", "excluded", "available", "shown")
+        removed, _, bound = range_counts({name: int(page[name]) for name in fields})
+        if (
+            page["service"] != service
+            or int(page["lookback_s"]) != minutes * 60
+            or int(page["visible"]) > turn
+            or int(page["total"]) != n
+            or removed != int(page["time_removed"])
+            or not int(page["max_in_window"]) == bound < n
+        ):
+            raise ValueError("recheck historical window bounds")
+        known.add((case, call))
+    for key, r in history.items():
+        ids = {call for case, call in known if case == key}
+        if r["target"] != counts.joined(ids):
+            raise ValueError("recheck prior claims")
+        for method in ("rule", "model"):
+            hits = {int(v) for v in r[method + "_pages"].split("|") if v}
+            if (
+                r[method + "_pages"] != counts.joined(hits)
+                or r[method + "_aligned"] != counts.joined(hits & ids)
+                or method == "model"
+                and not (
+                    hits == ids and len(hits) <= int(r["accepted"]) <= int(r["quotes"])
+                )
+            ):
+                raise ValueError("recheck matched calls")
+
+    def recalled(method):
+        return frac(
+            str(i) in history[k][method + "_aligned"].split("|") for k, i in known
+        )
+
+    positive = [row for row in snippets.values() if row[0]]
+    redis = pages["FL04-r2", 35]
+    return (
+        "- [核对终稿中的日志行数](HARNESS_TRANSFER.md#第一百零四轮结果)。"
+        f"一份报告在排除 Redis 时写道，近 {int(redis['lookback_s']) // 60} 分钟有 {redis['total']} 行日志，"
+        f"对应查询只能证明至多 {redis['max_in_window']} 行。"
+        f"回查 {len(history)} 份旧稿（1 份无效），文字规则找回 {recalled('rule')} 处已知冲突，"
+        f"改由 Sol 读原句、程序核上限，找回 {recalled('model')}。"
+        "能指到原句和查询页，仍不知道作者在哪一步形成了错误判断。\n"
+        f"- [换成同一批 {len(snippets)} 段新写的短文](HARNESS_TRANSFER.md#第一百零六轮结果)，"
+        f"按原标签，文字规则命中 {frac(row[1] for row in positive)}，"
+        f"Sol 加程序命中 {frac(row[2] for row in positive)}，"
+        f"误报 {frac(row[2] for row in snippets.values() if not row[0])}。"
+        "误报源于拿多实例去重总数与单个 Pod 比较。另有一条应提醒的标签也跨实例。"
+    )
+
+
+def window_edit_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts.window_count_assessment import joined
+        from scripts.window_count_edit_review import GROUPS, assess
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    reports = {
+        r["case"]: r["model_pages"]
+        for r in load(folder, "WINDOW_TEXT_REVIEW", ("case",), 60)
+        if r["case"].startswith("FL") and int(r["accepted"]) > 0
+    }
+    cells = {
+        (case, arm, trial)
+        for case, pages in reports.items()
+        for arm in ("AB" if pages else "A")
+        for trial in ("1", "2")
+    }
+    keys = ("case", "arm", "repeat")
+    rows = load(folder, "WINDOW_COUNT_EDITS", keys, 24)
+    if (
+        {k for k, pages in reports.items() if pages} != GROUPS.keys()
+        or {tuple(r[k] for k in keys) for r in rows} != cells
+        or {r["slot"] for r in rows} != {f"{i:02}" for i in range(1, 25)}
+        or len({r["proof"] for r in rows if len(r["proof"]) == 64}) != len(rows)
+    ):
+        raise ValueError("changed edit trial")
+    scores = {"A": [], "B": []}
+    for r in rows:
+        groups = GROUPS.get(r["case"], ())
+        positions = [n for group in groups for n in group]
+        marked = [group[0] for group in groups]
+        if (
+            r["marked"] != joined(marked)
+            or r["positions"] != joined(positions)
+            or r["lines_changed"] != r["positions"]
+            or int(r["changes"]) != len(positions)
+            or r["status"] != ("edited" if groups else "unchanged")
+            or any(v.count("-") != int(bool(groups)) for v in (r["u"], r["v"]))
+            or (not groups and (r["u"] or r["v"]))
+        ):
+            raise ValueError("recheck edited lines")
+        result = assess(groups, marked, r["status"], r["u"], r["v"])
+        fields = ("marked_ok", "unmarked_ok", "claims_ok", "grade")
+        if tuple(map(str, result)) != tuple(r[k] for k in fields):
+            raise ValueError("recheck edit grades")
+        if groups:
+            scores[r["arm"]].append(result[-1] == "complete")
+    if not all(map(all, scores.values())):
+        raise ValueError("recheck paired repair outcome")
+    groups = [g for items in GROUPS.values() for g in items]
+    repeats = sum(r["case"] == "FL04-r1" for r in rows)
+    return (
+        f"- [Sol 接手 {len(GROUPS)} 份旧稿](WINDOW_COUNT_EDITS.csv)，每组各改两遍。"
+        f"给匿名计数表和核算规则，{frac(scores['A'])} 改对了稿中全部目标行数。"
+        f"另加原句和上限提示仍为 {frac(scores['B'])}，"
+        f"对预定的 {len(groups)} 条说法、共 {sum(map(len, groups))} 处没有额外收益。"
+        f"[事后另查](HARNESS_TRANSFER.md#第一百零七轮结果)，FL04-r1 的 {repeats} 份改稿"
+        "都保留了原稿对那 5 行的描述，称其为启动日志，但原查询没显示正文。改对行数不能保证全文可靠。"
     )
 
 
@@ -907,13 +1107,21 @@ def checkpoint(folder=ROOT):
 | 存反思，允许下次按需查阅 | [分工加经验库](HARNESS_ABLATION.csv)动作正确 {experiment("lib_split")}，普通 {experiment("base")}。仍有一次移走真实前端限流 | 保留候选，不发布 |
 | 用旧案检查回退 | [核对独立异常源](FV_REMOVAL_VETO.csv)移走多报 {exits("extra")}，误移真因 {exits("cause")}，也移走了 {exits("unknown")} 个归属未定的条目 | 待查线索必须另存 |
 
-### 能找到哪一步出问题吗
+### Agent 能自己找出最早写错的那一步吗
+
+以下用历史材料离线交班或复核，没有在集群上重跑整题。
 
 {first_person_observation(folder)}
+{checkout_observation(folder)}
+{window_observation(folder)}
+- [原始调查](LOG_SOURCE_CLAIMS.csv)中，拿到来源可核的日志后、交卷前还有文字说明的仅 {frac(int(r["interim_after_page"]) > 0 for r in early)}。没写判断的轮次不能当成判断正确。
+
+### 交给另一个 Agent 复核，能改到什么程度
+
+{window_edit_observation(folder)}
 {review_observation(folder)}
 {handoff_observation(folder)}
 - [受控两次取证](P0_QUERY_BUDGET.md)里，自主选择时 {frac(r["actual"] == "none" for r in seats if r["free"] == "1")} 没有出现可定位的失败。指定首查后有 {sum(r["actual"] == "submit" for r in seats)} 次错误能定位到交卷，一次重新引入已排除的解释，一次没用上新反证。只能据此区分错误类型。
-- [原始调查](LOG_SOURCE_CLAIMS.csv)中，拿到来源可核的日志后、交卷前还有文字说明的仅 {frac(int(r["interim_after_page"]) > 0 for r in early)}。没写判断的轮次不能当成判断正确。
 - [重新交班](CATALOG_RECHECK.csv)只给两页日志时，{frac(r["valid"] == "1" and r["confirmed"] == "-" for r in judged)} 次没有确认任何根因。[两页检索](HANDOFF_EVIDENCE.md)改用原稿关键词加来源区分，能找到配置和运行表现的稿子从 {recall("B")} 变成 {recall("D")}，仍缺少将两页可靠关联的依据。
 
 ### 探针正常，能排除业务变慢吗
