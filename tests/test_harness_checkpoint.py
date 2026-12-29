@@ -22,6 +22,58 @@ def test_latest_results_distinguish_the_target_and_the_probe_duration():
     assert "27/27" in probes and "0/90" in probes and "不能据此证明网络故障" in probes
 
 
+def test_extra_reading_and_checkout_lookup_are_separate():
+    text = report.exclusion_lookup_observation(report.ROOT)
+    assert len(text) <= 140
+    assert "最多列 3 处" in text and "各多读 30 条" in text
+    assert "24 份中的 1 份触发" in text and "首行就找回了原句" in text
+    assert "遮住结算日志后提醒消失，改遮推荐日志后仍在" in text
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["overlap", "target", "rank", "alert", "name", "position", "basis", "control"],
+)
+def test_checkout_lookup_requires_the_same_skipped_passage_and_controls(
+    tmp_path, fault
+):
+    scope = "HEALTH_SCOPE_LOCATIONS.csv"
+    lookup = "EXCLUSION_LOOKUP.json"
+    alerts = "EXCLUSION_TRIGGERS.json"
+    for name in (scope, lookup, alerts):
+        shutil.copyfile(report.ROOT / name, tmp_path / name)
+    if fault in ("overlap", "target", "rank"):
+        changes = {
+            "overlap": {"start": "6924", "valid": "0", "size": "250"},
+            "target": {"same_target": "1"},
+            "rank": {"rank": "4"},
+        }
+        _alter_reading(
+            tmp_path, scope, {"id": "12", "arm": "B", "rank": "2"}, changes[fault]
+        )
+    elif fault in ("name", "position"):
+        path = tmp_path / lookup
+        data = json.loads(path.read_text(encoding="utf8"))
+        ranked = data[11]["groups"][5]["C"]
+        if fault == "name":
+            ranked[0][3].remove("productcatalogservice")
+        else:
+            ranked[0], ranked[1] = ranked[1], ranked[0]
+        path.write_text(json.dumps(data), encoding="utf8")
+    else:
+        path = tmp_path / alerts
+        data = json.loads(path.read_text(encoding="utf8"))
+        if fault == "alert":
+            data[11]["groups"] = [5]
+        elif fault == "basis":
+            data[11]["test"]["basis"]["groups"] = [6]
+        else:
+            data[11]["test"]["control"]["same"] = False
+        path.write_text(json.dumps(data), encoding="utf8")
+    with pytest.raises(ValueError):
+        report.exclusion_lookup_observation(tmp_path)
+
+
 @pytest.mark.parametrize(
     ("paper", "changes"),
     [

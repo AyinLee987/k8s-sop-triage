@@ -1949,6 +1949,73 @@ def health_location_observation(folder):
     )
 
 
+def exclusion_lookup_observation(folder):
+    """Count all prompts read, then follow only the archived checkout alert."""
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import exclusion_trigger_eval as trigger
+        from scripts import health_scope_eval as scope
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    rows = load(folder, "HEALTH_SCOPE_LOCATIONS", ("id", "arm", "rank"), 108)
+    for row in rows:
+        row["seconds"] = float(row["seconds"])
+        for key in row.keys() - {"arm", "claim", "receipt", "a", "b", "seconds"}:
+            row[key] = int(row[key])
+    groups = scope.split(rows)
+    extra = Counter()
+    refs = scope.old.annotations()[12]
+    for (paper, arm), items in groups.items():
+        # Count the work even for overlength quotes. Check the raw locations.
+        extra[arm] += sum(r["rank"] > 1 for r in items)
+        if paper == 12 and (
+            len(items) != 3
+            or any(
+                r["same_target"]
+                or r["turn"] != int(ref["turn"])
+                or scope.old.intersects(r["start"], r["size"], ref)
+                for r in items
+                for ref in refs
+            )
+        ):
+            raise ValueError("recheck the skipped catalog exclusion")
+    if extra != {"A": 30, "B": 30}:
+        raise ValueError("recheck the extra reading load")
+
+    records = json.loads(
+        (folder / "EXCLUSION_TRIGGERS.json").read_text(encoding="utf8")
+    )
+    lookup = json.loads((folder / "EXCLUSION_LOOKUP.json").read_text(encoding="utf8"))
+    summary = trigger.summarize(records, lookup)
+    if (
+        not summary["case_check"]
+        or summary["alerted"] != 1
+        or summary["askedC1"]["hits"] != [12]
+        or summary["askedC1"]["lines"] != 1
+        or records[11]["groups"] != [6]
+    ):
+        raise ValueError("recheck the checkout alert and first ranked line")
+    # R146 identifies these two masked pages by issued query and visible line count.
+    test = records[11]["test"]
+    basis, control = test["basis"], test["control"]
+    if (
+        (basis["issued"], basis["shown"], basis["groups"]) != (14, 24, [])
+        or (control["issued"], control["shown"], control["groups"]) != (30, 5, [6])
+        or basis["same"] is not False
+        or control["same"] is not True
+    ):
+        raise ValueError("recheck checkout and recommendation log controls")
+    return (
+        f"每稿最多列 3 处，两种方法各多读 {extra['A']} 条，仍漏掉误排商品目录的那句话。"
+        f"[原有下单检查](HARNESS_TRANSFER.md#第一百四十六轮结果)只在 {len(records)} 份中的 "
+        f"{summary['alerted']} 份触发。按组内服务名和排除理由排序，首行就找回了原句。"
+        "遮住结算日志后提醒消失，改遮推荐日志后仍在。"
+    )
+
+
 def catalog_live_observation(folder):
     # The full client module imports the YAML manifest renderer, unavailable with -S.
     if not __package__:
@@ -2058,6 +2125,8 @@ def checkpoint(folder=ROOT):
 **保留原 SOP。** Sol 复核时能指出个别错误原句，尚未证明能稳定找准首次跑偏的位置。
 
 {health_location_observation(folder)}
+
+{exclusion_lookup_observation(folder)}
 
 {catalog_live_observation(folder)}
 
