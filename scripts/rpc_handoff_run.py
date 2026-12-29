@@ -1,4 +1,4 @@
-"""Run private R177 sessions and separately reveal only already-seen observations."""
+"""Run sealed three-screen RPC sessions. R177 remains the default protocol."""
 
 import secrets
 from concurrent.futures import ThreadPoolExecutor
@@ -16,53 +16,54 @@ def material():
     return rows
 
 
-def enroll(path):
+def enroll(path, trial=t):
     rows = material()
     path.mkdir(parents=True, exist_ok=False)
-    tokens = {slot: [secrets.token_hex(8) for _ in range(3)] for slot in t.design()}
-    require(len({x for line in tokens.values() for x in line}) == 90)
+    tokens = {slot: [secrets.token_hex(8) for _ in range(3)] for slot in trial.design()}
+    require(len({x for line in tokens.values() for x in line}) == 3 * len(tokens))
     h.put(path / "tickets.json", tokens)
-    h.put(path / "frozen.json", fingerprints(rows, tokens))
+    h.put(path / "frozen.json", fingerprints(rows, tokens, trial))
 
 
-def fingerprints(rows, tokens):
+def fingerprints(rows, tokens, trial=t):
+    require(tokens.keys() == trial.design().keys())
     return {
         slot: h.digest(
             [
-                t.request(rows[spec[0] - 1], spec, tokens[slot]),
+                trial.request(rows[spec[0] - 1], spec, tokens[slot]),
                 protocol.FORM,
                 h.EXECUTOR,
                 "high",
             ]
         )
-        for slot, spec in t.design().items()
+        for slot, spec in trial.design().items()
     }
 
 
-def inputs(path):
+def inputs(path, trial=t):
     rows = material()
     tokens = h.get(path / "tickets.json")
-    require(fingerprints(rows, tokens) == h.get(path / "frozen.json"))
+    require(fingerprints(rows, tokens, trial) == h.get(path / "frozen.json"))
     return rows, tokens
 
 
-def perform(path, mode):
+def perform(path, mode, trial=t):
     require(mode in ("pilot", "rest", "audit", "audit_one"))
     if mode == "pilot":
-        enroll(path)
-    rows, tokens = inputs(path)
+        enroll(path, trial)
+    rows, tokens = inputs(path, trial)
     audit = mode.startswith("audit")
-    slots = list(t.design())
+    slots = list(trial.design())
     if mode in ("pilot", "audit_one"):
         slots = slots[:1]
     if mode == "rest":
-        requirements = perform(path, "audit_one")
+        requirements = perform(path, "audit_one", trial)
         require(requirements["01"]["answer"] is not None)
         slots = slots[1:]
 
     def one(slot):
-        spec = t.design()[slot]
-        msg, replies = t.request(rows[spec[0] - 1], spec, tokens[slot])
+        spec = trial.design()[slot]
+        msg, replies = trial.request(rows[spec[0] - 1], spec, tokens[slot])
         raw, proof = protocol.shift_session.one(
             path / slot, msg, replies, protocol.FORM, audit=audit
         )
