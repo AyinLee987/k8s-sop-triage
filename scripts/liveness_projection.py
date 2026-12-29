@@ -45,10 +45,10 @@ def parse(line):
     return name, labels, Decimal(number)
 
 
-def project(page, *, pod, container, uid):
+def project(page, *, pod, container, uid, namespace="boutique"):
     """One complete Prometheus text response for the studied version, no merging across pages."""
     target = {
-        "namespace": "boutique",
+        "namespace": namespace,
         "pod": pod,
         "container": container,
         "probe_type": "Liveness",
