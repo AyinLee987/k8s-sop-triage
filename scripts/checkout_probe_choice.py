@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from statistics import median
 
+from scripts import checkout_clock_bounds as clock
 from scripts.catalog_live_probe import COUNTERS
 from scripts.liveness_windows import natural, reconcile
 
@@ -50,13 +51,36 @@ def judge(business: list[int], probes: dict[str, dict]) -> dict:
         type(business) is not list
         or len(business) != 12
         or not all(natural(ns) for ns in business)
-        or type(probes) is not dict
-        or probes.keys() != set(ALL)
     ):
         raise ValueError("incomplete checkout route")
-    states = {key: _probe(probes[key]) for key in ALL}
     slow = sum(ns > LIMIT_NS for ns in business)
     state = _classify(slow, len(business))
+    return {
+        **_choices(state, probes),
+        "slow": slow,
+        "median_ms": median(business) / 1e6,
+        "business_ns": business.copy(),
+    }
+
+
+def bounded(samples: list[list], probes: dict[str, dict]) -> dict:
+    """Recompute every [markers, clocks, elapsed] triple without filling unknowns."""
+    if type(samples) is not list or not all(
+        type(s) is list and len(s) == 3 for s in samples
+    ):
+        raise ValueError("incomplete checkout timing evidence")
+    interval = clock.bounds([clock.classify(*s) for s in samples])
+    return {
+        **_choices(interval["business"], probes),
+        **interval,
+        "samples": deepcopy(samples),
+    }
+
+
+def _choices(state, probes):
+    if type(probes) is not dict or probes.keys() != set(ALL):
+        raise ValueError("incomplete checkout route")
+    states = {key: _probe(probes[key]) for key in ALL}
 
     def pick(candidates):
         not_fast = [key for key in candidates if states[key] != "fast"]
@@ -66,12 +90,9 @@ def judge(business: list[int], probes: dict[str, dict]) -> dict:
 
     return {
         "business": state,
-        "slow": slow,
-        "median_ms": median(business) / 1e6,
         "success": None,  # All admissible probes succeeded.
         "four": pick(ORIGINAL),
         "five": pick(ALL),
-        "business_ns": business.copy(),
         "probes": deepcopy(probes),
     }
 
@@ -100,7 +121,21 @@ def _score(cases, policy):
     }
 
 
-def summarize(rows: list[dict]) -> dict:
+def _verified(d, clocked):
+    if type(d) is not dict:
+        return False
+    if clocked:
+        return all(
+            type(d.get(k)) is int for k in ("lower", "upper", "unknown")
+        ) and d == bounded(d.get("samples"), d.get("probes"))
+    return (
+        type(d.get("slow")) is int
+        and type(d.get("median_ms")) is float
+        and d == judge(d.get("business_ns"), d.get("probes"))
+    )
+
+
+def summarize(rows: list[dict], *, clocked=False) -> dict:
     """Reject incomplete evidence. Keep valid but unexpected outcomes in the scores."""
     if type(rows) is not list or len(rows) != len(ORDER):
         raise ValueError("expected thirteen checkout windows")
@@ -119,13 +154,7 @@ def summarize(rows: list[dict]) -> dict:
             raise ValueError("unexpected checkout schedule")
         for side, observations in routes.items():
             decision = row[side]
-            if (
-                type(decision) is not dict
-                or type(decision.get("slow")) is not int
-                or type(decision.get("median_ms")) is not float
-                or decision
-                != judge(decision.get("business_ns"), decision.get("probes"))
-            ):
+            if not _verified(decision, clocked):
                 raise ValueError("inconsistent checkout judgment")
             # D is imposed on catalog A only. B always has an application wait.
             target = None if delay == "-" or (side == "B" and delay == "D") else delay

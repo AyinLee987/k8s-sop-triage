@@ -65,7 +65,8 @@ def span_ns(payload):
     return setup + last
 
 
-def measure(item, i, previous, prior_sent):
+def window_probes(item, i, previous, *, clocked=False):
+    """Verify the window and the six physical probes before mapping them to lanes."""
     require(
         type(item) is dict
         and item.keys()
@@ -78,6 +79,7 @@ def measure(item, i, previous, prior_sent):
             "after",
             "payload",
             "markers",
+            *({"clocks"} if clocked else set()),
         }
     )
     code = choice.ORDER[i - 1]
@@ -103,8 +105,6 @@ def measure(item, i, previous, prior_sent):
         require(a["at"] == 0)
     else:
         require(a["at"] >= page(previous) + 20)
-    lag, parsed = calls(item, i)
-    require(prior_sent < item["markers"][0][0])
     require(b["at"] > start and (b["at"] - start) * 1e9 >= span_ns(item["payload"]))
     physical = {}
     for side in SIDES:
@@ -113,6 +113,14 @@ def measure(item, i, previous, prior_sent):
             a["values"][side], b["values"][side], previous=baseline
         )
         require(physical[side]["valid"])
+    return physical
+
+
+def measure(item, i, previous, prior_sent):
+    require(type(item) is dict and {"payload", "markers"} <= item.keys())
+    lag, parsed = calls(item, i)
+    require(prior_sent < item["markers"][0][0])
+    physical = window_probes(item, i, previous)
     row = {"stage": i, "delay": item["delay"]}
     for lane in "AB":
         times = [
@@ -146,6 +154,12 @@ def replay(data):
 
 
 def main():
+    if not SOURCE.exists():
+        print(
+            "R149 stopped at window 4. See scripts.checkout_clock_stop for the "
+            "partial record or scripts.checkout_clock_trial for R151."
+        )
+        return 2
     try:
         data = json.loads(
             SOURCE.read_text(encoding="utf-8"), object_pairs_hook=marks.fields

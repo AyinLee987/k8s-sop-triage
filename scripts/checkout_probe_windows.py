@@ -1,21 +1,29 @@
-"""Check availability at 45 s, 60 s and the final 15 s within seven R149 windows.
+"""Replay the R150 nested probe plan on R151 or legacy R149 checkout data.
 
 These are overlapping samples. Agreement does not imply an independent validation.
 """
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from itertools import pairwise
 from pathlib import Path
 
 from scripts import catalog_live_probe as probe
 from scripts import checkout_probe_replay as study
+from scripts.checkout_probe_marks import fields
 from scripts.checkout_probe_replay import SIDES, require
-from scripts.harness_session import encode, get
+from scripts.harness_session import encode
 
 FILE = Path(__file__).resolve().parents[1] / "docs" / "CHECKOUT_PROBE_WINDOWS.json"
+OFFSETS = (28, 73, 88)
 BOUNDARIES = {45: (0, 1), 60: (0, 2), 15: (1, 2)}
+# The original 1.05 s interval check allowed 1 s of scheduling lag and
+# 50 ms of clock/read skew. Use that same skew after accounting for lag.
+# Four published times rounded to microseconds cost at most another 2 us.
+CLOCK_SKEW_S = 0.05
+ROUNDING_S = 0.000002
 
 
 def points(extra, base):
@@ -43,8 +51,13 @@ def points(extra, base):
         require(p["took"] <= 2 and p["at"] > last and end < after["at"])
         for j, prev in enumerate(published):
             if prev is not None:
-                seconds = (0, 45, 60)[i] - (0, 45, 60)[j]
-                require(abs(p["at"] - prev["at"] - seconds) <= 1.05)
+                # at uses monotonic time and lag uses the host wall clock.
+                # Only their differences can be compared across pages.
+                seconds = OFFSETS[i] - OFFSETS[j]
+                delta = p["at"] - prev["at"] - seconds
+                lag_delta = item["lag"] - rows[j]["lag"]
+                require(abs(delta) <= 1 + CLOCK_SKEW_S)
+                require(abs(delta - lag_delta) <= CLOCK_SKEW_S + ROUNDING_S)
         published.append(p)
         last = end
     return published
@@ -94,8 +107,18 @@ def window(extra, base):
     return out
 
 
+def _clock_trial():
+    from scripts import checkout_clock_trial
+
+    return checkout_clock_trial
+
+
 def assess(extra, data):
-    study.replay(data)
+    check = data.get("check") if type(data) is dict else None
+    if type(check) is dict and "clocks" in check:
+        _clock_trial().replay(data)
+    else:
+        study.replay(data)
     require(type(extra) is list and len(extra) == 7)
     records = [window(x, y) for x, y in zip(extra, data["windows"][6:], strict=True)]
     summary = {}
@@ -118,5 +141,12 @@ def assess(extra, data):
     return summary
 
 
+def main():
+    def read(path):
+        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=fields)
+
+    print(encode(assess(read(FILE), read(_clock_trial().SOURCE))))
+
+
 if __name__ == "__main__":
-    print(encode(assess(get(FILE), get(study.SOURCE))))
+    main()

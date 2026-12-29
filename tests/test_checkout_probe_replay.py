@@ -3,6 +3,7 @@ from copy import deepcopy
 
 import pytest
 
+from scripts import checkout_clock_trial as dual_trial
 from scripts import checkout_probe_replay as trial
 
 MS = 1_000_000
@@ -116,3 +117,138 @@ def test_failed_contrast_is_not_an_invalid_record(data, monkeypatch, tmp_path):
     data["windows"][0]["completed"] = False
     path.write_text(json.dumps(data))
     assert trial.main() == 2
+
+
+@pytest.fixture
+def dual(data):
+    for item in [data["check"], *data["windows"]]:
+        item["clocks"] = []
+        for t, row in zip(item["markers"], item["payload"][2], strict=True):
+            start, end = t[0], t[0] + row[4]
+            item["clocks"].append([0, start, start, end, end, 0])
+    return data
+
+
+def test_dual_probes_count_physical_once_and_do_not_mutate(dual):
+    original = deepcopy(dual)
+    rows, calls, summary = dual_trial.replay(dual)
+    assert dual == original
+    assert summary["passed"] and summary["timed"] == 312
+    assert summary["states"] == {"fast": 36, "slow": 276}
+    assert summary["legacy_valid_stages"] == list(range(1, 14))
+    assert summary["same_as_whole_rpc"] == 26 and not summary["reasons"]
+    assert summary["probe_count"] == 6 * 13 * 7
+    assert len(calls) == 13 and rows[1]["B"]["five"] is None
+    assert rows[2]["A"]["four"] is None and rows[2]["A"]["five"] == "T"
+    with pytest.raises(ValueError):
+        trial.replay(dual)
+
+
+@pytest.mark.parametrize("count", [1, 2, 3])
+def test_clock_jumps_are_unknown_and_stay_in_the_denominator(dual, count):
+    item = dual["windows"][1]
+    for seq in range(3, 3 + 2 * count, 2):
+        assert item["payload"][2][seq][1] == "A"
+        item["clocks"][seq][4] -= 800 * MS
+        item["markers"][seq][1] -= 800 * MS
+        item["markers"][seq][2] -= 800 * MS
+    rows, _, result = dual_trial.replay(dual)
+    d = rows[1]["A"]
+    assert (d["lower"], d["upper"], d["unknown"]) == (12 - count, 12, count)
+    assert d["five"] == ("D" if count <= 2 else None)
+    assert result["passed"] == (count <= 2)
+    assert result["same_as_whole_rpc"] == (26 if count <= 2 else 25)
+    assert result["timed"] == 312 and result["states"]["unknown"] == count
+    assert result["reasons"] == {
+        "clock_shift": count,
+        "marker_order": count,
+        "outside_wall": count,
+    }
+    assert 2 not in result["legacy_valid_stages"]
+
+
+def test_valid_whole_rpc_does_not_establish_pre_payment_delay(dual):
+    for mark in dual["windows"][2]["markers"]:
+        mark[1] = mark[0] + MS
+    rows, _, s = dual_trial.replay(dual)
+    assert rows[2]["A"]["five"] is None
+    assert s["same_as_whole_rpc"] == 24 and not s["passed"] and not s["reasons"]
+
+
+def test_cross_order_clock_reversal_is_reported_separately(dual):
+    w = dual["windows"][1]
+    for i in (1, 4):
+        w["clocks"][2][i] -= 3000 * MS
+    w["markers"][2] = [v - 3000 * MS for v in w["markers"][2]]
+    _, _, s = dual_trial.replay(dual)
+    assert s["passed"] and s["cross_order_nonincreasing"] == 1
+    assert 2 not in s["legacy_valid_stages"]
+    assert "unknown" not in s["states"]
+
+
+def test_warmups_audited_but_not_scored(dual):
+    dual["windows"][4]["markers"][0][1] = 0
+    _, _, s = dual_trial.replay(dual)
+    assert s["passed"] and s["timed"] == 312 and not s["reasons"]
+    assert 5 not in s["legacy_valid_stages"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda w: w.pop("clocks"),
+        lambda w: w["clocks"].pop(),
+        lambda w: w["clocks"][3].__setitem__(2, 25),
+        lambda w: w["clocks"][2].__setitem__(5, 3_000 * MS),
+        lambda w: w["markers"][1].append(0),
+        lambda w: w["payload"][2][2].__setitem__(2, 101 * MS),
+        lambda w: w["payload"][2][3].__setitem__(5, False),
+        lambda w: w["after"]["values"]["X"].update(uid="B"),
+        lambda w: w["before"].update(at=75),
+        lambda w: w["after"].update(at=160),
+        lambda w: w.update(completed=False),
+        lambda w: w.update(delay="Q"),
+    ],
+)
+def test_dual_bad_archives_are_rejected(dual, change):
+    change(dual["windows"][1])
+    with pytest.raises(ValueError):
+        dual_trial.replay(dual)
+
+
+def test_one_monotonic_schedule_required_across_timed_orders(dual):
+    # Last AddItem cannot start earlier than the end of the prior RPC.
+    for index in (2, 3):
+        dual["windows"][0]["clocks"][4][index] += 2600 * MS
+    with pytest.raises(ValueError):
+        dual_trial.replay(dual)
+
+
+@pytest.mark.parametrize(
+    "attribute,value",
+    [
+        ("lower", 10),
+        ("unknown", False),
+        ("four", "X"),
+        ("business", "fast"),
+        ("samples", []),
+    ],
+)
+def test_recheck_interval_and_choice_from_evidence(dual, attribute, value):
+    rows, _, _ = dual_trial.replay(dual)
+    rows[2]["A"][attribute] = value
+    with pytest.raises(ValueError):
+        trial.choice.summarize(rows, clocked=True)
+
+
+def test_dual_exit_codes_and_duplicate_keys(dual, tmp_path, monkeypatch):
+    path = tmp_path / "record"
+    monkeypatch.setattr(dual_trial, "SOURCE", path)
+    path.write_text(json.dumps(dual))
+    assert dual_trial.main() == 0
+    for mark in dual["windows"][3]["markers"]:
+        mark[1] = mark[0] + MS
+    path.write_text(json.dumps(dual))
+    assert dual_trial.main() == 1
+    path.write_text('{"check":null,' + json.dumps(dual)[1:])
+    assert dual_trial.main() == 2
