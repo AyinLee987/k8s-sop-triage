@@ -35,7 +35,7 @@ def direction(stage, seq):
     return "BA"[(stage + seq) % 2]
 
 
-def _worker(ips, stage, period_ns):
+def _worker(ips, stage, period_ns, *, clocked=False):
     import json
     import time
     from contextlib import ExitStack
@@ -65,6 +65,7 @@ def _worker(ips, stage, period_ns):
     orders = set()
     ready = [None, None, None]
     rows = []
+    clocks = []
     errors = (grpc.RpcError, grpc.FutureTimeoutError, DecodeError, OSError, ValueError)
 
     def visit(seq, due):
@@ -92,10 +93,21 @@ def _worker(ips, stage, period_ns):
         add_ns = time.monotonic_ns() - start
         elapsed, ok = None, False
         if added:
-            begin = time.monotonic_ns()
+            invoke = place[side]
             try:
-                raw = place[side](order, timeout=6, wait_for_ready=False)
-                elapsed = time.monotonic_ns() - begin
+                if clocked:
+                    m0 = time.monotonic_ns()
+                    w0 = time.time_ns()
+                m1 = time.monotonic_ns()
+                try:
+                    raw = invoke(order, timeout=6, wait_for_ready=False)
+                finally:
+                    m2 = time.monotonic_ns()
+                    if clocked:
+                        w1 = time.time_ns()
+                        m3 = time.monotonic_ns()
+                        clocks.append([m1 - m0, w0, m1, m2, w1, m3 - m2])
+                    elapsed = m2 - m1
                 result = pb.PlaceOrderResponse.FromString(raw).order
                 ok = bool(
                     result.order_id.strip()
@@ -107,8 +119,8 @@ def _worker(ips, stage, period_ns):
                 if ok:
                     orders.add(result.order_id)
             except errors:
-                if elapsed is None:
-                    elapsed = time.monotonic_ns() - begin
+                # A partial sample or RPC failure stops this phase at this order.
+                pass
         rows.append([seq, side, 0 if due is None else start - due, add_ns, elapsed, ok])
         return ok
 
@@ -136,14 +148,19 @@ def _worker(ips, stage, period_ns):
     except errors:
         # RPC errors can contain customer or endpoint data. Only emit the partial record.
         pass
-    print(json.dumps([stage, ready, rows], separators=(",", ":")), flush=True)
+    payload = [stage, ready, rows]
+    output = {"payload": payload, "clocks": clocks} if clocked else payload
+    print(json.dumps(output, separators=(",", ":")), flush=True)
 
 
-def pod(ns: str, stage: int, ips: tuple[str, str, str]) -> dict:
-    """Caller verifies ownership and mock-only routing of the cart, checkout A and B."""
+def pod(
+    ns: str, stage: int, ips: tuple[str, str, str], *, clocked: bool = False
+) -> dict:
+    """Verify ownership and mock-only routing before use. Clocked output is host-only."""
     _check(stage, 0)
     if (
-        type(ips) is not tuple
+        type(clocked) is not bool
+        or type(ips) is not tuple
         or len(ips) != 3
         or any(type(ip) is not str for ip in ips)
         or len(set(ips)) != 3
@@ -159,7 +176,8 @@ def pod(ns: str, stage: int, ips: tuple[str, str, str]) -> dict:
     script = "\n".join(
         inspect.getsource(fn) for fn in (_check, user, direction, _worker)
     )
-    script += f"\n_worker({ips!r}, {stage}, {PERIOD_NS})\n"
+    mode = ", clocked=True" if clocked else ""
+    script += f"\n_worker({ips!r}, {stage}, {PERIOD_NS}{mode})\n"
     spec["spec"]["containers"][0]["command"][-1] = script
     return spec
 

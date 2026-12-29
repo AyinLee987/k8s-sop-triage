@@ -62,3 +62,17 @@ def test_reject_overlap_and_clock_inversion():
         bind(lane(0, 1), lane(1, 0))
     with pytest.raises(ValueError):
         bind(lane(0, 1), lane(1, 1))
+
+
+def test_new_bind_keeps_signed_gaps_and_requires_confirmation_owner():
+    a = lane(0, 0).replace("00.020Z", "00.008Z").replace("x@", "lab-check-00-00@")
+    b = lane(1, 1).replace("x@", "lab-check-00-01@")
+    schedule = [("B", "lab-check-00-00", 11000000), ("A", "lab-check-00-01", 11000000)]
+    with pytest.raises(ValueError, match="application clock"):
+        marks.bind({"A": b, "B": a}, schedule)
+    raw = marks.bind({"A": b, "B": a}, schedule, wall_origin=0)
+    assert raw[0][1] - raw[0][0] == -2_000_000
+    with pytest.raises(ValueError, match="confirmation"):
+        marks.bind({"A": lane(1, 1), "B": a}, schedule, wall_origin=0)
+    with pytest.raises(ValueError, match="origin"):
+        marks.bind({"A": b, "B": a}, schedule, wall_origin=True)

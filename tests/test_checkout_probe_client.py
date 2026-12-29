@@ -13,6 +13,7 @@ from experiments.business import checkout_probe_client as client
 
 NS = "sop-copy-01234567abcd"
 IPS = ("10.244.0.17", "10.244.0.18", "10.244.0.19")
+WALL_ORIGIN = 1_800_000_000_000_000_000
 
 
 @pytest.mark.parametrize("stage", range(14))
@@ -33,6 +34,16 @@ def test_restricted_template(stage):
     )
     assert command[-1] == script + f"\n_worker({IPS!r}, {stage}, 2600000000)\n"
     compile(command[-1], "<lab-check>", "exec")
+
+
+def test_clocked_is_opt_in():
+    default = client.pod(NS, 1, IPS)
+    assert default == client.pod(NS, 1, IPS, clocked=False)
+    command = client.pod(NS, 1, IPS, clocked=True)["spec"]["containers"][0]["command"]
+    assert command[-1].endswith(f"\n_worker({IPS!r}, 1, 2600000000, clocked=True)\n")
+    compile(command[-1], "<clocked-lab-check>", "exec")
+    with pytest.raises(ValueError):
+        client.pod(NS, 1, IPS, clocked=1)
 
 
 @pytest.mark.parametrize(
@@ -72,7 +83,7 @@ def test_visit_identity_and_order():
     assert len(users) == 13 * 26 + 2
 
 
-def run(monkeypatch, stage=1, issue=None):
+def run(monkeypatch, stage=1, issue=None, *, clocked=False):
     clock = 0
     replies = []
     added = []
@@ -88,6 +99,18 @@ def run(monkeypatch, stage=1, issue=None):
     def advance(ns):
         nonlocal clock
         clock += ns
+
+    def wall():
+        assert clocked
+        before = len(added) > len(placed)
+        if len(added) == 5 and issue == ("before_clock" if before else "after_clock"):
+            raise OSError("private clock failure")
+        offset = WALL_ORIGIN
+        if issue == "backwards" and not before:
+            offset -= 1_000_000_000
+        value = offset + clock + (3 if before else 5)
+        advance(11 if before else 23)
+        return value
 
     def sleep(seconds):
         assert seconds > 0
@@ -193,10 +216,11 @@ def run(monkeypatch, stage=1, issue=None):
         )
         patch.setattr(time, "sleep", sleep)
         patch.setattr(time, "monotonic_ns", lambda: clock)
+        patch.setattr(time, "time_ns", wall)
         patch.setattr(
             client, "print", lambda line, flush: replies.append(line), raising=False
         )
-        client._worker(IPS, stage, client.PERIOD_NS)
+        client._worker(IPS, stage, client.PERIOD_NS, clocked=clocked)
     (line,) = replies
     assert len(line.splitlines()) == 1
     assert not any(
@@ -213,9 +237,46 @@ def run(monkeypatch, stage=1, issue=None):
         )
     )
     assert closed == (["A", "cart"] if issue == "connect" else ["B", "A", "cart"])
-    parsed = client.parse("2026-12-30T12:34:56.789123456Z " + line)
+    data = json.loads(line)
+    payload = json.dumps(data["payload"]) if clocked else line
+    parsed = client.parse("2026-12-30T12:34:56.789123456Z " + payload)
     assert json.loads(json.dumps(parsed, allow_nan=False)) == parsed
-    return parsed, added, placed, json.loads(line)
+    return parsed, added, placed, data
+
+
+@pytest.mark.parametrize("stage", [0, 1, 2, 13])
+@pytest.mark.parametrize("issue", [None, "backwards"])
+def test_clock_brackets_and_unchanged_payload(monkeypatch, stage, issue):
+    *_, baseline = run(monkeypatch, stage)
+    result, added, placed, data = run(monkeypatch, stage, issue, clocked=True)
+    assert data.keys() == {"payload", "clocks"}
+    assert data["payload"] == baseline and result["valid"]
+    assert len(data["clocks"]) == len(placed) == (26 if stage else 2)
+    for i, (left, w0, m1, m2, w1, right) in enumerate(data["clocks"]):
+        assert (left, right) == (11, 23)
+        assert m1 == placed[i] == added[i] + 205_000_000 + left
+        assert m2 - m1 == baseline[2][i][4]
+        assert w0 == WALL_ORIGIN + m1 - left + 3
+        assert w1 == WALL_ORIGIN + m2 + 5 - (1_000_000_000 if issue else 0)
+
+
+@pytest.mark.parametrize(
+    "issue,adds,calls,clocks",
+    [
+        ("connect", 0, 0, 0),
+        ("add", 5, 4, 4),
+        ("before_clock", 5, 4, 4),
+        ("after_clock", 5, 5, 4),
+        ("rpc", 5, 5, 5),
+        ("duplicate", 5, 5, 5),
+    ],
+)
+def test_clocked_failure_no_more_orders(monkeypatch, issue, adds, calls, clocks):
+    result, added, placed, data = run(monkeypatch, issue=issue, clocked=True)
+    assert not result["valid"]
+    assert (len(added), len(placed), len(data["clocks"])) == (adds, calls, clocks)
+    for i, (_, _, m1, m2, _, _) in enumerate(data["clocks"]):
+        assert m1 == placed[i] and m2 - m1 == data["payload"][2][i][4]
 
 
 @pytest.mark.parametrize("stage", [0, 1, 2, 13])

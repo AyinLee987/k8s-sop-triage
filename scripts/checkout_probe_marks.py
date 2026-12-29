@@ -34,7 +34,7 @@ def fields(items):
     return dict(items)
 
 
-def decode(page):
+def decode(page, *, strict_clock=True):
     need(isinstance(page, str) and 0 < len(page) <= 1_500_000, "no checkout log")
     lines = []
     old = -1
@@ -47,7 +47,7 @@ def decode(page):
             "unexpected checkout row",
         )
         at = timestamp_ns(row.get("timestamp"))
-        need(at is not None and at > old, "application clock")
+        need(at is not None and (not strict_clock or at > old), "application clock")
         lines.append((at, row["message"]))
         old = at
     return lines
@@ -80,12 +80,18 @@ def verify(readings, elapsed):
     return result
 
 
-def bind(texts, expected):
+def bind(texts, expected, *, wall_origin=None):
     """Consume both complete streams in global schedule order; keep only relative times."""
     need(
         type(texts) is dict and set(texts) == {"A", "B"} and bool(expected), "two lanes"
     )
-    streams = {lane: iter(decode(text)) for lane, text in texts.items()}
+    # R151 binds by the predeclared serial schedule even on a clock jump.
+    # Its caller checks each marker against the bracketing clocks of that RPC.
+    strict = wall_origin is None
+    need(strict or type(wall_origin) is int, "wall origin")
+    streams = {
+        lane: iter(decode(text, strict_clock=strict)) for lane, text in texts.items()
+    }
     people = set()
     charges = set()
     times = []
@@ -103,10 +109,16 @@ def bind(texts, expected):
             "unexpected checkout sequence",
         )
         charges.add(tx[1])
+        if not strict:
+            need(
+                f == f'order confirmation email sent to "{user}@example.invalid"',
+                "unexpected confirmation",
+            )
         times.append([start, paid, sent])
         elapsed.append(rpc)
     need(all(next(it, None) is None for it in streams.values()), "extra order")
-    origin = times[0][0]
+    origin = times[0][0] if strict else wall_origin
     relative = [[v - origin for v in triplet] for triplet in times]
-    verify(relative, elapsed)
+    if strict:
+        verify(relative, elapsed)
     return relative
