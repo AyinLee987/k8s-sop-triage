@@ -305,3 +305,18 @@ def test_direct_catalog_error_does_not_explain_unrelated_500():
 def test_same_count_different_quantiles_is_mismatch():
     out = summary([event(11, "x", ms=47)], [event(11, "x", ms=48)])
     assert out["alignment"]["status"] == "counter_mismatch"
+
+
+def test_restore_log_order_without_sorting():
+    a = event(15, "a", ms=321)
+    b = event(13, "b", ms=5)
+    raw = "\n".join([event("09", "p"), event("08", "q"), a, b])
+    out = replay.summarize(raw, START, END, observe([a]), allow_inversions=True)
+    assert out["alignment"]["inversions"] == 2
+    assert out["alignment"]["max_drop_ns"] == 2 * 10**9
+    assert out["alignment"]["pre_lines"] == 2
+    assert out["sample"]["slow_180ms"] == 1 and out["tail"]["slow_180ms"] == 0
+    with pytest.raises(ValueError, match="noncontiguous"):
+        replay.summarize(
+            a + "\n" + event("09", "p"), START, END, observe([a]), allow_inversions=True
+        )

@@ -17,6 +17,7 @@ import re
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from itertools import pairwise
 
 from triage import card_refusal, remediate, traffic_scope
 from triage.frontend_events import RPC_CODES, ambiguous_ids, frontend_source
@@ -237,7 +238,9 @@ def _period(lines, linked, start, *, preceding=()):
     }
 
 
-def summarize(raw: str, since: str, until: str, obs: dict) -> dict:
+def summarize(
+    raw: str, since: str, until: str, obs: dict, *, allow_inversions=False
+) -> dict:
     """Return only counts and fixed labels. No identifiers, raw text or wall times.
 
     before/sample/tail group by the completion line in CRI order. If several
@@ -263,11 +266,17 @@ def summarize(raw: str, since: str, until: str, obs: dict) -> dict:
     for row in raw.splitlines():
         stamp, space, text = row.partition(" ")
         at = timestamp_ns(stamp)
-        if not space or at is None or at > end or (stamps and at < stamps[-1]):
+        if not space or at is None or at > end:
             raise ValueError("invalid frontend capture order or bounds")
         stamps.append(at)
         lines.append(text)
-    left = bisect_left(stamps, start)
+    drops = [a - b for a, b in pairwise(stamps) if a > b]
+    if drops and not allow_inversions:
+        raise ValueError("invalid frontend capture order or bounds")
+    # Never reorder entries. The since-time filter must still select a suffix.
+    left = next((i for i, at in enumerate(stamps) if at >= start), len(stamps))
+    if any(at < start for at in stamps[left:]):
+        raise ValueError("noncontiguous sample window")
     cuts, reason = _cuts(lines[left:], obs)
     low, high = (left + min(cuts), left + max(cuts)) if cuts else (left, len(lines))
     linked, unmatched, opaque = _links(lines)
@@ -278,6 +287,10 @@ def summarize(raw: str, since: str, until: str, obs: dict) -> dict:
     return {
         "alignment": {
             "status": reason,
+            "inversions": len(drops),
+            "max_drop_ns": max(drops, default=0),
+            "lines": len(stamps),
+            "pre_lines": left,
             "cuts": len(cuts),
             "sample_requests": obs["requests"],
             "compatible_requests": [obs["requests"]] * 2

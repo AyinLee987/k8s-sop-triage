@@ -161,6 +161,7 @@ def live_pair(lab, row):
         since,
         until,
         h.get(scene / "obs.json"),
+        allow_inversions=True,
     )
     return {
         "workers": pairs,
