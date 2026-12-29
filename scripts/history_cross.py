@@ -89,6 +89,40 @@ def paper_text(paper, move):
     return text
 
 
+def preflight(papers, actions):
+    """Keep the whole original when a copy would lose its last cause or JSON fence."""
+    effective = {}
+    skipped = {}
+    for s, arms in actions.items():
+        effective[s] = {}
+        paper = papers[s]
+        for a, move in arms.items():
+            effective[s][a] = move
+            if not move:
+                continue
+            text = paper["answer"].strip()
+            obj, status = task.io.diagnosis_block(text)
+            reason = None
+            if status != "complete" or edit.json_fence(text) is None:
+                reason = "format"
+            else:
+                require(obj["root_causes"] == paper["list"])
+                edit.inspect(edit.secondaries(paper), {"move": move})
+                span = edit.json_fence(text)
+                marker = text.rfind("```", 0, span.body_start)
+                if (
+                    marker <= 0
+                    or text[marker : span.body_start].strip().lower() != "```json"
+                ):
+                    reason = "format"
+                elif len(move) == len(paper["list"]):
+                    reason = "empty"
+            if reason:
+                skipped[s, a] = reason
+                effective[s][a] = []
+    return effective, skipped
+
+
 def prepare(prior, lab=task.archive_check.ROOT):
     """Bind reports and public cues to private receipts. Fail closed on mismatch."""
     edit.audit.verify(lab, prior, 196)
@@ -118,6 +152,9 @@ def prepare(prior, lab=task.archive_check.ROOT):
                 ]
             )
     require(papers.keys() == actions.keys())
+    actions, skipped = preflight(papers, actions)
+    # Frozen batch. Incompatible originals were already excluded from editing.
+    require(not skipped)
     jobs = plan(actions)
     prompts = {}
     for k, (s, move, _) in jobs.items():

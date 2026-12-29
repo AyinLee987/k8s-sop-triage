@@ -2692,6 +2692,21 @@ def fresh_pair_observation(folder):
     )
 
 
+def history_cross_observation(folder):
+    # Standalone display checks the ledger used by history_cross_score with V4 YAML.
+    raw = (folder / "HOLMES_REVISIONS.json").read_text(encoding="utf-8")
+    if (
+        hashlib.sha256(raw.encode()).hexdigest()
+        != "ac26dd4d0e2ba69617ee01d6044602c8f7dac9ec8296b7006870358d788460ba"
+    ):
+        raise ValueError("recompute paired HolmesGPT readings")
+    return (
+        "**[照提醒修改 HolmesGPT 副本](HARNESS_TRANSFER.md#第二百零三轮结果)，正式组两遍均为 13/24 → 13/24。** "
+        "旧文字规则 14/24。历史定稿 16/24 与本轮原稿重判的差距来自三份网络端点判断。"
+        "试跑组两遍均为 9/18 → 13/18，增益集中在两题。两次提醒取交集仍移走一条真实限流，暂停自动改稿。"
+    )
+
+
 def history_revision_observation(folder):
     # The independent regrader uses the V4 YAML. Pin its assessed ledger for -I -S.
     raw = (folder / "HISTORY_REVISIONS.json").read_text(encoding="utf-8")
@@ -3057,6 +3072,8 @@ def checkpoint(folder=ROOT):
 {fresh_pair_observation(folder)}
 
 {history_transfer_observation(folder)}
+
+{history_cross_observation(folder)}
 
 **为什么还要保留原证据？** [一次真实的版本归属争议](HARNESS_TRANSFER.md#第一百九十八轮结果)中，第 2 步收到停止事件，第 24、25 步拿到订单日志。第 27 步终稿写三单走了旧版，复核器又断定旧实例已退出。两边都缺能确认实际承接实例的证据。[回看 42 份稿](HARNESS_TRANSFER.md#第一百九十九轮结果)，没再发现一份同样的矛盾。
 

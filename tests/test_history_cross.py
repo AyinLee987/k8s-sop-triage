@@ -53,6 +53,25 @@ def test_notes_and_no_edit():
         x.paper_text(paper, [1])
 
 
+def test_source_or_empty_list_keeps_the_original_and_records_why():
+    rows = [{"role": "secondary", "object": "a"}]
+    payload = x.h.encode({"root_causes": rows})
+    papers = {
+        "empty": {"answer": "body\n```json\n" + payload + "\n```", "list": rows},
+        "bare": {"answer": payload, "list": rows},
+        "unsupported": {"answer": "plain", "list": rows},
+    }
+    original = {k: {"O": [], "E": [1]} for k in papers}
+    actions, skipped = x.preflight(papers, original)
+    assert all(not arms["E"] for arms in actions.values())
+    assert all(arms["E"] == [1] for arms in original.values())
+    assert skipped == {
+        ("empty", "E"): "empty",
+        ("bare", "E"): "format",
+        ("unsupported", "E"): "format",
+    }
+
+
 def test_metadata():
     history = score.legacy()
     assert len(history) == 42
@@ -103,6 +122,40 @@ def test_pairs_do_not_drop_missing_or_count_as_gain():
     assert outcome["reads"][0]["arms"]["E"]["success"]["n"] == 17
     assert outcome["reads"][0]["arms"]["O"]["success"]["n"] == 18
     assert outcome["stable"]["I"]["loss_either"] == ["FL08-r3"]
+
+
+def test_changed_actions_same_size(monkeypatch):
+    rows = trial()
+    routes = x.routes()
+    routes["FL08-r1"]["I"] = []
+    monkeypatch.setattr(x, "routes", lambda: routes)
+    assert len(x.plan(routes)) == len(rows)
+    with pytest.raises(ValueError):
+        score.summarize(rows)
+
+
+def test_cross_workflow_ledger():
+    rows = x.h.get(x.ROOT / "HOLMES_REVISIONS.json")
+    result = score.summarize(rows)
+    assert result["cost"]["valid"] == 102
+    for part, baseline, now, strict, old in [
+        ("formal", 13, 13, 13, 14),
+        ("pilot", 9, 13, 11, 11),
+    ]:
+        a, b = result[part]["reads"]
+        assert a == b
+        assert a["arms"]["E"] == a["arms"]["I"]
+        assert a["arms"]["E"]["success"]["base"] == baseline
+        assert a["arms"]["E"]["success"]["now"] == now
+        assert a["arms"]["E"]["strict"]["now"] == strict
+        assert a["arms"]["B"]["success"]["now"] == old
+        assert not result[part]["stable"]["E"]["loss_either"]
+    assert result["formal"]["reads"][0]["legacy"]["success"]["loss"] == [
+        "FL02-r2",
+        "FL03-r3",
+        "FL10-r1",
+    ]
+    assert result["pilot"]["stable"]["E"]["sites"] == ["FV01", "FV08"]
 
 
 def test_reject_missing_job_or_tampered_result():

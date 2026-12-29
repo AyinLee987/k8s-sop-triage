@@ -92,6 +92,10 @@ def compare(read, group, original, actions, rep):
 def summarize(rows):
     actions = task.routes()
     jobs = task.plan(actions)
+    require(
+        h.digest([actions, jobs])
+        == "7d6af29c0a4322e6019cfd225ae2c1ff97c257799a67801f4cbf7a47777c2871"
+    )
     original = legacy()
     require(rows.keys() == jobs.keys())
     cost = prior.cost(rows)
