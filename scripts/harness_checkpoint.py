@@ -2590,6 +2590,47 @@ def currency_observation(folder):
     )
 
 
+def checkout_ceiling_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import checkout_ceiling as trial
+
+        batches = trial.analyze(folder)
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    scores = [trial_data["score"] for trial_data in batches.values()]
+    calls = sum((s["windows"] + 1) * trial.N * 2 for s in scores)
+    target = sum(s["positive"] for s in scores)
+    ceiling = sum(s["missed_at_ceiling"] for s in scores)
+    shared = sum(sum(s["policy"]["own"]["1"]["180"]["shared"]) for s in scores)
+
+    def observed(mode, rule):
+        return [s["policy"][mode]["1"][rule] for s in scores]
+
+    def hits(key):
+        return sum(x["hits"] for x in observed("own", key))
+
+    base, dual, typical = map(hits, ("180", "either", "median"))
+    missing = sum(x["shared"][2] for x in observed("relative", "median"))
+    if (
+        calls != 840
+        or ceiling != target - base
+        or dual != typical
+        or typical != target
+        or any(x["extra"] for method in trial.POLICIES for x in observed("own", method))
+        or any(s["missed"] != s["saturated"] for s in scores)
+    ):
+        raise ValueError("check path coverage and counts at the 180 ms limit")
+    return (
+        f"[{calls} 笔模拟订单](CHECKOUT_CEILING.svg)中，只看 ≥180 毫秒的占比增加，命中 {base}/{target} 个受干预路径观测。"
+        f"漏掉的 {ceiling} 个此前就已全部超线。加看 >250 毫秒一档或同路中位数变化，都命中 {typical}/{target}。"
+        f"[再扣掉另一路的中位数变化](HARNESS_TRANSFER.md#第一百八十六轮结果)，{shared} 次共享干预中有 {missing} 次两路都没报。"
+        "这是强干预下的指标回放。"
+    )
+
+
 def ad_handoff_observation(folder):
     if not __package__:
         sys.path.insert(0, str(ROOT.parent))
@@ -2739,6 +2780,8 @@ def checkpoint(folder=ROOT):
     return f"""# 排障 Agent 自纠进度
 
 **保留原 SOP。** Sol 复核时能指出个别错误原句，尚未证明能稳定找准首次跑偏的位置。
+
+{checkout_ceiling_observation(folder)}
 
 {ads_observation(folder)}
 
