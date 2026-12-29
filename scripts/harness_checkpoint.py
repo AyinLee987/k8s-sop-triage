@@ -2721,6 +2721,25 @@ def history_quota_observation(folder):
     )
 
 
+def scope_review_observation(folder):
+    for name, digest in (
+        ("HANDOFF_SCOPE.json", "f155307fadc7aa7c9566d3037c8ff34012b7e3c120b943f543192f93a959cba2"),
+        ("HANDOFF_SCOPE.svg", "48ceef52bbd97967bc905be2d6e14fc85cfe7b6ecd38cf9cd53de677627c9837"),
+        ("HANDOFF_RECOMMENDATION.json", "7ee04f96eea9cc6decd4ca459a92283b7a48ebc1826845b2207e54e4bc11d688"),
+    ):
+        if hashlib.sha256((folder / name).read_text(encoding="utf8").encode()).hexdigest() != digest:
+            raise ValueError("recheck the scope comparison and historical user counts")
+    return (
+        "**[固定清单后，只补采样范围](HARNESS_TRANSFER.md#第二百五十三轮结果)**，27 份有标签旧稿中，"
+        "两遍复读把已知项都处理对的稿数从 17、20 升到 24、22。再要求主动找错，两遍都降到 19。"
+        "[逐项对照](HANDOFF_SCOPE.svg)显示范围复读仍两次都移错了同一条购物车限流。"
+        "全移次因也能命中首个错项 10/11，却丢掉 14/14 个真次因。未测整题或自动转派效果。\n\n"
+        "**[为什么把旧影响单列](HARNESS_TRANSFER.md#第二百五十四轮结果)**？"
+        "FV01 的 10 笔推荐告警均在采样前，9 笔用户侧请求共 141.317 秒，另 1 笔后台请求 11.383 秒，"
+        "全都返回 200。页面总耗时不能当作推荐调用耗时。"
+    )
+
+
 def live_handoff_observation(folder):
     for name, digest in (
         ("HANDOFF_LIVE.json", "e95f22cd2cc1346453f435543a7f257a467dae46a6723eb9cf3cb2e7991c8448"),
@@ -3466,6 +3485,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{scope_review_observation(folder)}
 
 {live_handoff_observation(folder)}
 
