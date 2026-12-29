@@ -72,6 +72,12 @@ def run(root, *, execute=False, resume=False):
 
 def fixed_sessions(root, inputs, instruction, schema, *, execute=False, resume=False):
     """The same Sol and receipt checks for fixed-input reading and editing."""
+    tasks = {slot: (*entry, instruction, schema) for slot, entry in inputs.items()}
+    return fixed_jobs(root, tasks, execute=execute, resume=resume)
+
+
+def fixed_jobs(root, inputs, *, execute=False, resume=False):
+    """Allow independently specified instructions and schemas in one shuffled batch."""
     if set(inputs) != {f"{i:02}" for i in range(1, len(inputs) + 1)} or len(
         {x[0] for x in inputs.values()}
     ) != len(inputs):
@@ -84,7 +90,7 @@ def fixed_sessions(root, inputs, instruction, schema, *, execute=False, resume=F
         root.mkdir(parents=True)
 
     def one(item):
-        slot, (key, text) = item
+        slot, (key, text, instruction, schema) = item
         prompt = instruction + text
         folder = root / slot
         if execute and not folder.exists():
