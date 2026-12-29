@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="780" viewBox="0 0 1140 780" role="img" aria-labelledby="title desc" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<title id="title">20 道题中，换用另一路作对照，12 道判定改变，含 6 道方向相反</title>
+<desc id="desc">上表按同路前窗和同窗另一路交叉列出任务数。下方展示两道题。相同路本次的支付前后耗时，分别减去两组不同参照。</desc>
+<rect x="0" y="0" width="1140" height="780" fill="#ffffff"/>
+<text x="38" y="52" fill="#102f43" font-size="29" text-anchor="start" font-weight="700">20 道题中，换用另一路作对照，12 道判定改变，含 6 道方向相反</text>
+<text x="39" y="90" fill="#465e6b" font-size="19" text-anchor="start" font-weight="400">工单问这一路比以前慢在哪一段。另一条路即使同时采样，也可能一直有不同的等待时间。</text>
+<text x="41" y="147" fill="#465e6b" font-size="16" text-anchor="start" font-weight="400">单位为题数</text>
+<text x="226" y="147" fill="#102f43" font-size="17" text-anchor="start" font-weight="700">各列表示和同窗另一路比较的结果</text>
+<text x="276" y="180" fill="#465e6b" font-size="17" text-anchor="middle" font-weight="400">支付前</text>
+<text x="40" y="221" fill="#465e6b" font-size="15" text-anchor="start" font-weight="400">与自身历史比</text>
+<text x="205" y="221" fill="#102f43" font-size="17" text-anchor="end" font-weight="700">支付前</text>
+<rect x="221" y="192" width="110" height="44" fill="#e2f3ee"/>
+<text x="276" y="222" fill="#006853" font-size="21" text-anchor="middle" font-weight="700">4</text>
+<rect x="334" y="192" width="110" height="44" fill="#ffe1c8"/>
+<text x="389" y="222" fill="#9a410f" font-size="21" text-anchor="middle" font-weight="700">4</text>
+<rect x="447" y="192" width="110" height="44" fill="#eef2f5"/>
+<text x="502" y="222" fill="#102f43" font-size="21" text-anchor="middle" font-weight="700">0</text>
+<text x="389" y="180" fill="#465e6b" font-size="17" text-anchor="middle" font-weight="400">支付后</text>
+<text x="40" y="268" fill="#465e6b" font-size="15" text-anchor="start" font-weight="400">与自身历史比</text>
+<text x="205" y="268" fill="#102f43" font-size="17" text-anchor="end" font-weight="700">支付后</text>
+<rect x="221" y="239" width="110" height="44" fill="#ffe1c8"/>
+<text x="276" y="269" fill="#9a410f" font-size="21" text-anchor="middle" font-weight="700">2</text>
+<rect x="334" y="239" width="110" height="44" fill="#e2f3ee"/>
+<text x="389" y="269" fill="#006853" font-size="21" text-anchor="middle" font-weight="700">0</text>
+<rect x="447" y="239" width="110" height="44" fill="#eef2f5"/>
+<text x="502" y="269" fill="#102f43" font-size="21" text-anchor="middle" font-weight="700">2</text>
+<text x="502" y="180" fill="#465e6b" font-size="17" text-anchor="middle" font-weight="400">待定</text>
+<text x="40" y="315" fill="#465e6b" font-size="15" text-anchor="start" font-weight="400">与自身历史比</text>
+<text x="205" y="315" fill="#102f43" font-size="17" text-anchor="end" font-weight="700">待定</text>
+<rect x="221" y="286" width="110" height="44" fill="#eef2f5"/>
+<text x="276" y="316" fill="#102f43" font-size="21" text-anchor="middle" font-weight="700">4</text>
+<rect x="334" y="286" width="110" height="44" fill="#eef2f5"/>
+<text x="389" y="316" fill="#102f43" font-size="21" text-anchor="middle" font-weight="700">0</text>
+<rect x="447" y="286" width="110" height="44" fill="#e2f3ee"/>
+<text x="502" y="316" fill="#006853" font-size="21" text-anchor="middle" font-weight="700">4</text>
+<text x="610" y="147" fill="#102f43" font-size="19" text-anchor="start" font-weight="700">如果直接把两路差距当成同路变化</text>
+<text x="612" y="192" fill="#9a410f" font-size="20" text-anchor="start" font-weight="700">6 题</text>
+<text x="690" y="192" fill="#9a410f" font-size="18" text-anchor="start" font-weight="400">支付前、支付后的方向颠倒</text>
+<text x="612" y="235" fill="#102f43" font-size="20" text-anchor="start" font-weight="700">4 题</text>
+<text x="690" y="235" fill="#102f43" font-size="18" text-anchor="start" font-weight="400">本来证据不足，却给出了方向</text>
+<text x="612" y="278" fill="#102f43" font-size="20" text-anchor="start" font-weight="700">2 题</text>
+<text x="690" y="278" fill="#102f43" font-size="18" text-anchor="start" font-weight="400">原本能定方向，改判为待定</text>
+<text x="612" y="321" fill="#006853" font-size="20" text-anchor="start" font-weight="700">8 题</text>
+<text x="690" y="321" fill="#006853" font-size="18" text-anchor="start" font-weight="400">判定一致，仍需核对参照来源</text>
+<rect x="38" y="362" width="1064" height="1" fill="#cbd7dd"/>
+<text x="38" y="403" fill="#102f43" font-size="23" text-anchor="start" font-weight="700">同一批订单，换一个参照就可能得到相反的结论</text>
+<text x="39" y="436" fill="#465e6b" font-size="17" text-anchor="start" font-weight="400">各段中位数之差（本次减参照，毫秒）。线段为可能范围，竖线为零。正数表示本次更慢。</text>
+<rect x="31" y="456" width="1078" height="38" fill="#edf3f7"/>
+<text x="42" y="482" fill="#102f43" font-size="17" text-anchor="start" font-weight="700">本次</text>
+<text x="162" y="482" fill="#102f43" font-size="17" text-anchor="start" font-weight="700">参照</text>
+<text x="286" y="482" fill="#102f43" font-size="17" text-anchor="start" font-weight="700">支付前增量</text>
+<text x="625" y="482" fill="#102f43" font-size="17" text-anchor="start" font-weight="700">支付后增量</text>
+<text x="987" y="482" fill="#102f43" font-size="17" text-anchor="start" font-weight="700">增幅较大¹</text>
+<text x="42" y="524" fill="#102f43" font-size="17" text-anchor="start" font-weight="700">R169 · A</text>
+<text x="42" y="561" fill="#465e6b" font-size="16" text-anchor="start" font-weight="400">第 2 窗</text>
+<text x="162" y="524" fill="#102f43" font-size="17" text-anchor="start" font-weight="400">A 路此前</text>
+<rect x="286" y="518" width="212" height="2" fill="#d5dfe6"/>
+<rect x="346" y="507" width="1.5" height="24" fill="#465e6b"/>
+<rect x="423.05" y="515" width="34.17" height="8" fill="#006853"/>
+<text x="508" y="524" fill="#006853" font-size="16" text-anchor="start" font-weight="700">+115 至 +166</text>
+<rect x="625" y="518" width="212" height="2" fill="#d5dfe6"/>
+<rect x="685" y="507" width="1.5" height="24" fill="#465e6b"/>
+<rect x="711.13" y="515" width="34.17" height="8" fill="#465e6b"/>
+<text x="847" y="524" fill="#465e6b" font-size="16" text-anchor="start" font-weight="700">+39 至 +90</text>
+<text x="988" y="524" fill="#006853" font-size="18" text-anchor="start" font-weight="700">支付前</text>
+<text x="162" y="565" fill="#102f43" font-size="17" text-anchor="start" font-weight="400">B 路当时</text>
+<rect x="286" y="559" width="212" height="2" fill="#d5dfe6"/>
+<rect x="346" y="548" width="1.5" height="24" fill="#465e6b"/>
+<rect x="298.43" y="556" width="44.220000000000006" height="8" fill="#465e6b"/>
+<text x="508" y="565" fill="#465e6b" font-size="16" text-anchor="start" font-weight="700">−71 至 −5</text>
+<rect x="625" y="559" width="212" height="2" fill="#d5dfe6"/>
+<rect x="685" y="548" width="1.5" height="24" fill="#465e6b"/>
+<rect x="702.42" y="556" width="42.88" height="8" fill="#9a410f"/>
+<text x="847" y="565" fill="#9a410f" font-size="16" text-anchor="start" font-weight="700">+26 至 +90</text>
+<text x="988" y="565" fill="#9a410f" font-size="18" text-anchor="start" font-weight="700">支付后</text>
+<rect x="31" y="587" width="1078" height="90" fill="#f6f9fb"/>
+<text x="42" y="616" fill="#102f43" font-size="17" text-anchor="start" font-weight="700">R172 · B</text>
+<text x="42" y="653" fill="#465e6b" font-size="16" text-anchor="start" font-weight="400">第 4 窗</text>
+<text x="162" y="616" fill="#102f43" font-size="17" text-anchor="start" font-weight="400">B 路此前</text>
+<rect x="286" y="610" width="212" height="2" fill="#d5dfe6"/>
+<rect x="346" y="599" width="1.5" height="24" fill="#465e6b"/>
+<rect x="329.25" y="607" width="44.220000000000006" height="8" fill="#465e6b"/>
+<text x="508" y="616" fill="#465e6b" font-size="16" text-anchor="start" font-weight="700">−25 至 +41</text>
+<rect x="625" y="610" width="212" height="2" fill="#d5dfe6"/>
+<rect x="685" y="599" width="1.5" height="24" fill="#465e6b"/>
+<rect x="779.47" y="607" width="42.88" height="8" fill="#006853"/>
+<text x="847" y="616" fill="#006853" font-size="16" text-anchor="start" font-weight="700">+141 至 +205</text>
+<text x="988" y="616" fill="#006853" font-size="18" text-anchor="start" font-weight="700">支付后</text>
+<text x="162" y="657" fill="#102f43" font-size="17" text-anchor="start" font-weight="400">A 路当时</text>
+<rect x="286" y="651" width="212" height="2" fill="#d5dfe6"/>
+<rect x="346" y="640" width="1.5" height="24" fill="#465e6b"/>
+<rect x="443.15" y="648" width="45.56" height="8" fill="#9a410f"/>
+<text x="508" y="657" fill="#9a410f" font-size="16" text-anchor="start" font-weight="700">+145 至 +213</text>
+<rect x="625" y="651" width="212" height="2" fill="#d5dfe6"/>
+<rect x="685" y="640" width="1.5" height="24" fill="#465e6b"/>
+<rect x="661.55" y="648" width="46.230000000000004" height="8" fill="#465e6b"/>
+<text x="847" y="657" fill="#465e6b" font-size="16" text-anchor="start" font-weight="700">−35 至 +34</text>
+<text x="988" y="657" fill="#9a410f" font-size="18" text-anchor="start" font-weight="700">支付前</text>
+<text x="38" y="710" fill="#465e6b" font-size="15" text-anchor="start" font-weight="400">¹ 仅当某段增量下界大于零且严格超过另一段的上界，才判为该段。每段计入 20 毫秒误差，并按题面向外取整。</text>
+<text x="38" y="741" fill="#465e6b" font-size="15" text-anchor="start" font-weight="400">本地 Kubernetes 模拟订单，每路每窗 12 笔。20 题来自 14 个窗口，使用同一规则计算，未计入任何模型作答。</text>
+</svg>
