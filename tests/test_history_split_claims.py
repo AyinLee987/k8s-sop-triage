@@ -42,6 +42,20 @@ def simulated():
     return data
 
 
+def test_archived_positions_and_cost():
+    result = sc.summarize(sc.h.get(sc.ROOT / "HOLMES_SPLIT_REVIEW.json"))
+    assert result["cost"]["J"]["valid"] == 12
+    assert result["cost"]["S"]["valid"] == 24
+    for group in ("JM", "JV", "SM", "SV"):
+        for i, row in enumerate(result[group]):
+            assert row["selected"]["FV02-r3"] == []
+            assert row["selected"]["FL04-r2"] == [2]
+            assert row["selected"]["FV08-r2"] == (
+                [2] if group == "JV" and i == 1 else [2, 3]
+            )
+            assert not (row["wrong"] or row["issues"])
+
+
 def test_all_six_items():
     result = sc.summarize(simulated())
     for group in ("JM", "JV", "SM", "SV"):
