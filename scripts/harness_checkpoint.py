@@ -2721,6 +2721,23 @@ def history_quota_observation(folder):
     )
 
 
+def joint_observation(folder):
+    for name, digest in (
+        ("SYMPTOM_JOINT.json", "3b312adec163fc7657a56a490a7fbf2dbd6f061b0988e4cc5fbdae2262903b6d"),
+        ("SYMPTOM_JOINT.svg", "ab3d073ccee0c0a7978a57162730518f8a7113ae4ce72e9ae085e2af0f437b76"),
+    ):
+        raw = (folder / name).read_text(encoding="utf8")
+        if hashlib.sha256(raw.encode()).hexdigest() != digest:
+            raise ValueError("recheck the paired secondary withdrawals")
+    return (
+        "**[只改一条会漏掉什么](HARNESS_TRANSFER.md#第二百四十六轮结果)**？"
+        "[10 份双次因报告](SYMPTOM_JOINT.svg)中，5 份只在两条一起撤下时通过，两遍一致，"
+        "其中 3 份出自同一个现场。另 1 份单撤可过，再撤真因反而掉分。"
+        "逐项单撤 14 条已知真因，12 条对应服务和机制评分两遍均未变。"
+        "交接清单是否还保留真因需要单独检查。"
+    )
+
+
 def self_review_observation(folder):
     for name, digest in (
         ("SYMPTOM_SELF_REVIEW.json", "090acebf639407a020131aa8a62a928a18ed1baacee1a3be0d6cde3dcfd3ac1a"),
@@ -3427,6 +3444,8 @@ def checkpoint(folder=ROOT):
 | 用旧案检查回退 | [核对独立异常源](FV_REMOVAL_VETO.csv)移走多报 {exits("extra")}，误移真因 {exits("cause")}，也移走了 {exits("unknown")} 个归属未定的条目 | 待查线索必须另存 |
 
 ### Agent 能自己指出哪一步出了问题吗？
+
+{joint_observation(folder)}
 
 {self_review_observation(folder)}
 
