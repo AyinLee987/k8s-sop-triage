@@ -1,0 +1,56 @@
+{
+  "case": "FL04",
+  "source": "isolated V4 learning replay",
+  "baseline_s": 120,
+  "before_confirmation_s": 25,
+  "settle_s": 600,
+  "measurement_s": 150,
+  "log_cut_after_measurement_s": 22,
+  "log_limit_s": 1000,
+  "initial_check_slow_ms": 110,
+  "all_frontend_completions": {
+    "before": {
+      "total": 411,
+      "products": 177,
+      "slow": 0,
+      "failed": 0
+    },
+    "confirmation": {
+      "total": 19,
+      "products": 13,
+      "slow": 18,
+      "failed": 0
+    }
+  },
+  "user_window": {
+    "requests": 305,
+    "checkout_attempts": 12,
+    "checkout_failed": 0,
+    "checkout_5xx": 0,
+    "card_rejected": 0,
+    "products": 147,
+    "slow_180ms": 293,
+    "http_5xx": 0,
+    "quantiles_ms": {
+      "p50": 1501,
+      "p90": 1855,
+      "p99": 2606
+    }
+  },
+  "frontend_cpu_sample": {
+    "frontend_throttled_periods": 8,
+    "frontend_periods": 97
+  },
+  "resources": {
+    "pods": 15,
+    "deployments": 15,
+    "replicasets": 19,
+    "services": 11,
+    "endpointslices": 11,
+    "endpoints": 11,
+    "events": 141
+  },
+  "streams": 16,
+  "lines": 25700,
+  "pages": 24
+}
