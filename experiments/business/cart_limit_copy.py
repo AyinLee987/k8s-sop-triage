@@ -6,8 +6,6 @@ import hashlib
 import json
 import re
 
-import yaml
-
 from experiments.business import incident_copy
 from experiments.business.incident_copy import ROOT, require
 
@@ -19,6 +17,8 @@ LIMITS = ("30m", "300m")
 
 def render(ns):
     """Return the restricted base, three ordered strategic patches and public symptom."""
+    import yaml
+
     namespace, items, _, _, _ = incident_copy.render(ns)
     bank = (ROOT / "scenarios/boutique_v4.yaml").read_text(encoding="utf8")
     (case,) = re.findall(r"(?ms)^- id: FL08\n.*?(?=^- id: |\Z)", bank)

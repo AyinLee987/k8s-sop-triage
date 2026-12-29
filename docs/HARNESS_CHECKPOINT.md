@@ -174,4 +174,4 @@
 
 分母包括同题重复。交班合格、工具覆盖与整题得分分开看。公开统计无法替代私有原文核对。[分轮方法和限制](HARNESS_TRANSFER.md)说明样本选择及未达标结果。
 
-在仓库根目录运行 `python -B -I -S scripts/harness_checkpoint.py --check` 即可离线核对本页，不需要集群、模型或原始日志。
+在仓库根目录运行 `python -B -I -S scripts/harness_checkpoint.py --check` 可离线核对公开数据与本页是否一致。涉及原句的判断沿用已记录的复核结果，独立复判仍需私有原文。

@@ -2590,6 +2590,23 @@ def currency_observation(folder):
     )
 
 
+def recent_observations(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import checkpoint_review, checkpoint_rpc
+
+        reviews = checkpoint_review.render(folder).split("\n\n")
+        rpc = checkpoint_rpc.render(folder).split("\n\n")
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    if len(reviews) != 5 or len(rpc) != 4:
+        raise ValueError("check order of recent handoff and cluster observations")
+    # Give the incident archive's coverage before interpreting the bucket study.
+    return "\n\n".join([*reviews[:3], rpc[0], *reviews[3:], *rpc[1:]])
+
+
 def checkpoint(folder=ROOT):
     same_reports, recovery_notes = followup_observations(folder)
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
@@ -2640,6 +2657,8 @@ def checkpoint(folder=ROOT):
     return f"""# 排障 Agent 自纠进度
 
 **保留原 SOP。** Sol 复核时能指出个别错误原句，尚未证明能稳定找准首次跑偏的位置。
+
+{recent_observations(folder)}
 
 {receiver_observation(folder)}
 
@@ -2765,7 +2784,7 @@ def checkpoint(folder=ROOT):
 
 分母包括同题重复。交班合格、工具覆盖与整题得分分开看。公开统计无法替代私有原文核对。[分轮方法和限制](HARNESS_TRANSFER.md)说明样本选择及未达标结果。
 
-在仓库根目录运行 `python -B -I -S scripts/harness_checkpoint.py --check` 即可离线核对本页，不需要集群、模型或原始日志。
+在仓库根目录运行 `python -B -I -S scripts/harness_checkpoint.py --check` 可离线核对公开数据与本页是否一致。涉及原句的判断沿用已记录的复核结果，独立复判仍需私有原文。
 """
 
 
