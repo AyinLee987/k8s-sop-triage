@@ -86,11 +86,11 @@ def design(items, seed):
     return slots, packets, h.digest([slots, packets, reader.protocol().TOOL])
 
 
-def command(folder):
+def command(folder, reader_path=None):
     cmd = h.arguments(folder, h.EXECUTOR, True)
     old, new = [
         json.dumps(path.as_posix())
-        for path in (h.READER, Path(reader.__file__).resolve())
+        for path in (h.READER, reader_path or Path(reader.__file__).resolve())
     ]
     places = [
         i
@@ -140,13 +140,17 @@ def checked_answer(value):
 
 
 def session(folder, packet, *, audit):
+    return execute(folder, packet, audit=audit, reader_path=None, verify=receipts)
+
+
+def execute(folder, packet, *, audit, reader_path, verify):
     require(
         packet["input"]["model"] == h.EXECUTOR == "gpt-6.2-sol"
         and packet["input"]["effort"] == "high"
     )
     require(type(audit) is bool and packet["schema"] == SHAPE)
     folder = folder.resolve()
-    cmd = command(folder)
+    cmd = command(folder, reader_path)
     if not audit:
         require(not folder.exists())
         sessions._run(folder, packet, cmd)
@@ -178,7 +182,7 @@ def session(folder, packet, *, audit):
         result["usage"] = sessions._usage(events, log["elapsed"])
         calls, final = sessions._turn(events)
         result["issue"] = "receipts"
-        result["calls"] = receipts(folder, calls, packet["replies"])
+        result["calls"] = verify(folder, calls, packet["replies"])
         if len(calls) > 2:
             result["issue"] = "budget"
             return result
