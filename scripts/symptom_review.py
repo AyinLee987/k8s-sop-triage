@@ -125,8 +125,8 @@ def evaluate(paper, arm, answer):
     return {"move": t.edit.inspect(t.edit.secondaries(paper), answer), "quotes": []}
 
 
-def plan(eligible):
-    rng = Random(SEED)
+def plan(eligible, *, seed=SEED):
+    rng = Random(seed)
     jobs = []
     for rep in (1, 2):
         keys = sorted(k for k, v in eligible.items() if v)
@@ -140,6 +140,10 @@ def setup(papers):
     eligible = {s: t.edit.secondaries(p) for s, p in papers.items()}
     jobs = plan(eligible)
     need(len(eligible) == 42 and len(jobs) == 108)
+    return packets(papers, jobs)
+
+
+def packets(papers, jobs):
     prompts = {key: packet(papers[s], arm) for key, (s, arm, _) in jobs.items()}
     shapes = {a: MAPPED if a == "C" else t.edit.SHAPE for a in ARMS}
     seal = h.digest([jobs, prompts, shapes, h.EXECUTOR, "high"])
@@ -148,8 +152,12 @@ def setup(papers):
 
 def execute(lab, fresh, base, *, run=False):
     papers = sources(lab, fresh)
-    jobs, prompts, shapes, seal = setup(papers)
-    need(seal == SIGN and h.EXECUTOR == "gpt-6.2-sol")
+    return batch_reviews(papers, setup(papers), base, SIGN, evaluate, 256, run=run)
+
+
+def batch_reviews(papers, batch, base, sign, decode, cap_mib, *, run=False):
+    jobs, prompts, shapes, seal = batch
+    need(seal == sign and h.EXECUTOR == "gpt-6.2-sol")
     base = base.resolve()
     if run:
         base.mkdir()
@@ -169,13 +177,13 @@ def execute(lab, fresh, base, *, run=False):
             }
             sessions.cli._run(d, payload, h.arguments(d, h.EXECUTOR, False))
         return sessions.audit.session(
-            d, h.EXECUTOR, schema, msg, lambda x: evaluate(papers[s], a, x)
+            d, h.EXECUTOR, schema, msg, lambda x: decode(papers[s], a, x)
         )
 
     def budget():
         need(
             sum(p.stat().st_size for p in base.rglob("*") if p.is_file())
-            < 256 * 1024**2
+            < cap_mib * 1024**2
         )
 
     keys = list(jobs)
