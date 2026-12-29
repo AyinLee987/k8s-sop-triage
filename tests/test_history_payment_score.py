@@ -12,6 +12,26 @@ def test_exact():
     assert a.exact(text, [i - 1, i + 12])
 
 
+def test_published_arms_and_distinct_missing_controls():
+    summary, rows = a.evaluate(a.h.get(a.DOC))
+    assert summary["valid"] == 32
+    assert sum(row["quotes"] for row in rows.values()) == 407
+    assert all(
+        not row["uncited"] and row["root"]["payment"] == {"verify": 3}
+        for row in rows.values()
+    )
+    assert [rows[arm, rep]["hit"] for arm in "NUP" for rep in (1, 2)] == [
+        False,
+        None,
+        False,
+        None,
+        True,
+        True,
+    ]
+    assert [rows["P", r]["root"]["target"] for r in (1, 2)] == [{"withdraw": 1}] * 2
+    assert len(a.paired(a.h.get(a.DOC)["results"])) == 9
+
+
 @pytest.fixture(scope="module")
 def papers():
     return a.t.x.task.archive()

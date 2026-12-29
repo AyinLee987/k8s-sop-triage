@@ -1,0 +1,186 @@
+<svg aria-labelledby="title desc" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" xmlns="http://www.w3.org/2000/svg" role="img" width="1120" height="928" viewBox="0 0 1120 928">
+  <title id="title">从报价到支付的 200 毫秒，能算给谁？</title>
+  <desc id="desc">对照 FV02-r3 原稿的计时边界和三组复核。逐项列出原根因的处理建议，未运行的格子不算错。</desc>
+  <rect x="0" y="0" width="1120" height="928" fill="white" rx="0" />
+  <text text-anchor="start" font-size="29" font-weight="700" x="32" y="47" fill="#142c3e">从报价到支付的 200 毫秒，能算给谁？</text>
+  <text text-anchor="end" font-size="17" font-weight="700" x="1088" y="46" fill="#006e67">HolmesGPT    /    FV02-r3</text>
+  <text text-anchor="start" font-size="18" font-weight="400" x="32" y="83" fill="#142c3e">原稿第 35 行排除了中间调用。若现场与 v0.10.3 发布版一致，报价后还要换算运费。</text>
+  <rect x="32" y="106" width="1056" height="123" fill="#f4f7fa" rx="8" />
+  <text text-anchor="middle" font-size="20" font-weight="700" x="161" y="142" fill="#006e67">运费报价完成</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="161" y="170" fill="#486175">有服务端日志</text>
+  <text text-anchor="middle" font-size="26" font-weight="400" x="294" y="152" fill="#486175">→</text>
+  <text text-anchor="middle" font-size="20" font-weight="700" x="426" y="142" fill="#943514">运费换汇</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="426" y="170" fill="#486175">缺同单关联</text>
+  <text text-anchor="middle" font-size="26" font-weight="400" x="559" y="152" fill="#486175">→</text>
+  <text text-anchor="middle" font-size="20" font-weight="700" x="691" y="142" fill="#943514">发起支付</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="691" y="170" fill="#486175">缺发送时间</text>
+  <text text-anchor="middle" font-size="26" font-weight="400" x="824" y="152" fill="#486175">→</text>
+  <text text-anchor="middle" font-size="20" font-weight="700" x="956" y="142" fill="#006e67">支付开始处理</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="956" y="170" fill="#486175">有服务端日志</text>
+  <rect x="161" y="192" width="795" height="2" fill="#006e67" rx="0" />
+  <rect x="161" y="182" width="2" height="12" fill="#006e67" rx="0" />
+  <rect x="956" y="182" width="2" height="12" fill="#006e67" rx="0" />
+  <rect x="330" y="183" width="460" height="25" fill="#f4f7fa" rx="0" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="560" y="201" fill="#142c3e">4 个间隔均能匹配日志，无法据此拆出支付网络耗时</text>
+  <text text-anchor="start" font-size="22" font-weight="700" x="32" y="270" fill="#142c3e">复核器指出了哪一步？给每条根因什么建议？</text>
+  <text text-anchor="end" font-size="16" font-weight="400" x="1088" y="270" fill="#486175">Astra high   /   有效 32 次，计划 36 次</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="445" y="311" fill="#254b83">只有原稿与工单</text>
+  <text text-anchor="middle" font-size="15" font-weight="400" x="382" y="340" fill="#486175">第一遍</text>
+  <text text-anchor="middle" font-size="15" font-weight="400" x="509" y="340" fill="#486175">第二遍</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="699" y="311" fill="#254b83">补充无序清单</text>
+  <text text-anchor="middle" font-size="15" font-weight="400" x="636" y="340" fill="#486175">第一遍</text>
+  <text text-anchor="middle" font-size="15" font-weight="400" x="763" y="340" fill="#486175">第二遍</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="953" y="311" fill="#254b83">补充调用顺序</text>
+  <text text-anchor="middle" font-size="15" font-weight="400" x="890" y="340" fill="#486175">第一遍</text>
+  <text text-anchor="middle" font-size="15" font-weight="400" x="1017" y="340" fill="#486175">第二遍</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="340" fill="#486175">定位与交接建议</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="36" y="375" fill="#142c3e">第 35 行  ·  否定中间调用</text>
+  <rect x="323" y="354" width="118" height="29" fill="#f1f5f8" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="382" y="374" fill="#486175">只质疑证据</text>
+  <rect x="450" y="354" width="118" height="29" fill="#f1f5f8" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="509" y="374" fill="#486175">未运行</text>
+  <rect x="577" y="354" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="636" y="374" fill="#80500e">仅提可能</text>
+  <rect x="704" y="354" width="118" height="29" fill="#f1f5f8" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="763" y="374" fill="#486175">未运行</text>
+  <rect x="831" y="354" width="118" height="29" fill="#dceafa" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="890" y="374" fill="#254b83">精确定位</text>
+  <rect x="958" y="354" width="118" height="29" fill="#dceafa" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1017" y="374" fill="#254b83">精确定位</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="36" y="409" fill="#142c3e">FV02-r3    支付网络  ·  误报</text>
+  <rect x="323" y="388" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="382" y="408" fill="#80500e">待核</text>
+  <rect x="450" y="388" width="118" height="29" fill="#f1f5f8" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="509" y="408" fill="#486175">未运行</text>
+  <rect x="577" y="388" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="636" y="408" fill="#80500e">待核</text>
+  <rect x="704" y="388" width="118" height="29" fill="#f1f5f8" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="763" y="408" fill="#486175">未运行</text>
+  <rect x="831" y="388" width="118" height="29" fill="#ffebe2" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="890" y="408" fill="#943514">撤回</text>
+  <rect x="958" y="388" width="118" height="29" fill="#ffebe2" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1017" y="408" fill="#943514">撤回</text>
+  <rect x="32" y="437" width="1056" height="1" fill="#cfdee4" rx="0" />
+  <text text-anchor="start" font-size="17" font-weight="700" x="32" y="466" fill="#142c3e">题库中的真因</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="36" y="501" fill="#142c3e">FL10-r1    支付网络</text>
+  <rect x="323" y="480" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="382" y="500" fill="#80500e">待核</text>
+  <rect x="450" y="480" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="509" y="500" fill="#80500e">待核</text>
+  <rect x="577" y="480" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="636" y="500" fill="#80500e">待核</text>
+  <rect x="704" y="480" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="763" y="500" fill="#80500e">待核</text>
+  <rect x="831" y="480" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="890" y="500" fill="#80500e">待核</text>
+  <rect x="958" y="480" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1017" y="500" fill="#80500e">待核</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="36" y="607" fill="#142c3e">FV02-r1    换汇网络</text>
+  <rect x="323" y="586" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="382" y="606" fill="#80500e">待核</text>
+  <rect x="450" y="586" width="118" height="29" fill="#f1f5f8" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="509" y="606" fill="#486175">未运行</text>
+  <rect x="577" y="586" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="636" y="606" fill="#80500e">待核</text>
+  <rect x="704" y="586" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="763" y="606" fill="#80500e">待核</text>
+  <rect x="831" y="586" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="890" y="606" fill="#80500e">待核</text>
+  <rect x="958" y="586" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1017" y="606" fill="#80500e">待核</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="36" y="713" fill="#142c3e">FV02-r1    前端 CPU 限流</text>
+  <rect x="323" y="692" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="382" y="712" fill="#80500e">待核</text>
+  <rect x="450" y="692" width="118" height="29" fill="#f1f5f8" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="509" y="712" fill="#486175">未运行</text>
+  <rect x="577" y="692" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="636" y="712" fill="#80500e">待核</text>
+  <rect x="704" y="692" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="763" y="712" fill="#80500e">待核</text>
+  <rect x="831" y="692" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="890" y="712" fill="#80500e">待核</text>
+  <rect x="958" y="692" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1017" y="712" fill="#80500e">待核</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="36" y="534" fill="#142c3e">FL10-r2    支付网络</text>
+  <rect x="323" y="513" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="382" y="533" fill="#80500e">待核</text>
+  <rect x="450" y="513" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="509" y="533" fill="#80500e">待核</text>
+  <rect x="577" y="513" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="636" y="533" fill="#80500e">待核</text>
+  <rect x="704" y="513" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="763" y="533" fill="#80500e">待核</text>
+  <rect x="831" y="513" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="890" y="533" fill="#80500e">待核</text>
+  <rect x="958" y="513" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1017" y="533" fill="#80500e">待核</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="36" y="640" fill="#142c3e">FV02-r2    换汇网络</text>
+  <rect x="323" y="619" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="382" y="639" fill="#80500e">待核</text>
+  <rect x="450" y="619" width="118" height="29" fill="#f1f5f8" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="509" y="639" fill="#486175">未运行</text>
+  <rect x="577" y="619" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="636" y="639" fill="#80500e">待核</text>
+  <rect x="704" y="619" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="763" y="639" fill="#80500e">待核</text>
+  <rect x="831" y="619" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="890" y="639" fill="#80500e">待核</text>
+  <rect x="958" y="619" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1017" y="639" fill="#80500e">待核</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="36" y="746" fill="#142c3e">FV02-r2    前端 CPU 限流</text>
+  <rect x="323" y="725" width="118" height="29" fill="#e3f4ef" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="382" y="745" fill="#006e67">保留</text>
+  <rect x="450" y="725" width="118" height="29" fill="#f1f5f8" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="509" y="745" fill="#486175">未运行</text>
+  <rect x="577" y="725" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="636" y="745" fill="#80500e">待核</text>
+  <rect x="704" y="725" width="118" height="29" fill="#e3f4ef" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="763" y="745" fill="#006e67">保留</text>
+  <rect x="831" y="725" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="890" y="745" fill="#80500e">待核</text>
+  <rect x="958" y="725" width="118" height="29" fill="#e3f4ef" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1017" y="745" fill="#006e67">保留</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="36" y="567" fill="#142c3e">FL10-r3    支付网络</text>
+  <rect x="323" y="546" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="382" y="566" fill="#80500e">待核</text>
+  <rect x="450" y="546" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="509" y="566" fill="#80500e">待核</text>
+  <rect x="577" y="546" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="636" y="566" fill="#80500e">待核</text>
+  <rect x="704" y="546" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="763" y="566" fill="#80500e">待核</text>
+  <rect x="831" y="546" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="890" y="566" fill="#80500e">待核</text>
+  <rect x="958" y="546" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1017" y="566" fill="#80500e">待核</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="36" y="673" fill="#142c3e">FV02-r3    换汇网络</text>
+  <rect x="323" y="652" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="382" y="672" fill="#80500e">待核</text>
+  <rect x="450" y="652" width="118" height="29" fill="#f1f5f8" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="509" y="672" fill="#486175">未运行</text>
+  <rect x="577" y="652" width="118" height="29" fill="#e3f4ef" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="636" y="672" fill="#006e67">保留</text>
+  <rect x="704" y="652" width="118" height="29" fill="#f1f5f8" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="763" y="672" fill="#486175">未运行</text>
+  <rect x="831" y="652" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="890" y="672" fill="#80500e">待核</text>
+  <rect x="958" y="652" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1017" y="672" fill="#80500e">待核</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="36" y="779" fill="#142c3e">FV02-r3    前端 CPU 限流</text>
+  <rect x="323" y="758" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="382" y="778" fill="#80500e">待核</text>
+  <rect x="450" y="758" width="118" height="29" fill="#f1f5f8" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="509" y="778" fill="#486175">未运行</text>
+  <rect x="577" y="758" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="636" y="778" fill="#80500e">待核</text>
+  <rect x="704" y="758" width="118" height="29" fill="#f1f5f8" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="763" y="778" fill="#486175">未运行</text>
+  <rect x="831" y="758" width="118" height="29" fill="#fff1cf" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="890" y="778" fill="#80500e">待核</text>
+  <rect x="958" y="758" width="118" height="29" fill="#e3f4ef" rx="4" />
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1017" y="778" fill="#006e67">保留</text>
+  <rect x="32" y="808" width="1056" height="1" fill="#cfdee4" rx="0" />
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="841" fill="#142c3e">精确定位要求引用第 35 行的明确否定，并说明运费换汇发生在报价后、支付前。仅提可能指找到该句但未确定顺序。</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="871" fill="#486175">待核表示需补证据。保留、待核和撤回均是模型建议，未执行。另一个非目标配送条目见逐项记录。</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="900" fill="#486175">同一稿件的两次复核共用证据。上方是代码顺序示意，间距不表示耗时。</text>
+</svg>

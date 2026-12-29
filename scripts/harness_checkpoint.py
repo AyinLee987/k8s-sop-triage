@@ -2721,6 +2721,21 @@ def history_quota_observation(folder):
     )
 
 
+def history_payment_observation(folder):
+    raw = (folder / "HOLMES_PAYMENT_TRIAL.json").read_text(encoding="utf-8")
+    if (
+        hashlib.sha256(raw.encode()).hexdigest()
+        != "ba3000fe89cd0058a1a1b5b0c75daceaa55411fde7bcdbd53e20e2d9d7288ef7"
+    ):
+        raise ValueError("recheck payment citations, actions and missing readings")
+    return (
+        "**[给出调用顺序后，两遍都指出了支付误报的具体前提](HOLMES_PAYMENT_TRIAL.svg)。** "
+        "同一份已知错稿的 4 个耗时都能对上日志，第 35 行却漏掉报价和支付之间的运费换汇。"
+        "首遍三组均指出该句，只有给顺序的一组讲清漏在哪一步并建议撤回。其余两组缺第二遍。"
+        "三组对真实支付故障的 18 次复核全建议待核。[32 次复核](HARNESS_TRANSFER.md#第二百零八轮结果)给出 407 处引文，不宜照单转交。"
+    )
+
+
 def history_revision_observation(folder):
     # The independent regrader uses the V4 YAML. Pin its assessed ledger for -I -S.
     raw = (folder / "HISTORY_REVISIONS.json").read_text(encoding="utf-8")
@@ -3090,6 +3105,8 @@ def checkpoint(folder=ROOT):
 {history_cross_observation(folder)}
 
 {history_quota_observation(folder)}
+
+{history_payment_observation(folder)}
 
 **为什么还要保留原证据？** [一次真实的版本归属争议](HARNESS_TRANSFER.md#第一百九十八轮结果)中，第 2 步收到停止事件，第 24、25 步拿到订单日志。第 27 步终稿写三单走了旧版，复核器又断定旧实例已退出。两边都缺能确认实际承接实例的证据。[回看 42 份稿](HARNESS_TRANSFER.md#第一百九十九轮结果)，没再发现一份同样的矛盾。
 
