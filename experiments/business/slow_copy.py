@@ -54,7 +54,7 @@ def render(ns):
 
 
 def state(pod: dict, target: str) -> bool:
-    """Require a live copy frontend with the requested and applied CPU in agreement."""
+    """Match the frontend Pod spec to reported resources, without inferring cpu.max."""
     try:
         meta, status = pod["metadata"], pod["status"]
         tags = incident_copy.labels(meta["namespace"])
