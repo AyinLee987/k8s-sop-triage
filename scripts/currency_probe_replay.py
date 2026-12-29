@@ -37,8 +37,12 @@ def step(batch, row, previous):
     """CPU pre/post reads must enclose both probe pages and the complete business load."""
     require(type(batch) is int and batch in pair.QUOTAS)
     require(
-        row.keys() == {"stage", "delay", "queue", "cpu", "before", "after", "traffic"}
+        row.keys()
+        == {"stage", "delay", "queue", "cpu", "before", "after", "traffic", "quotas"}
     )
+    require(row["quotas"].keys() == set("AB"))
+    for side in "AB":
+        require(h.encode(row["quotas"][side]) == h.encode(cpu.levels(batch, side)))
     i = row["stage"]
     require(
         type(i) is int

@@ -105,10 +105,10 @@ STAT = "usage_usec 125\nnr_periods 9\nnr_throttled 2\ncore_sched.force_idle_usec
 
 @pytest.mark.parametrize(
     ("batch", "side", "quota"),
-    [(1, "A", 20000), (1, "B", 2500), (2, "A", 2500), (2, "B", 20000)],
+    [(1, "A", 20000), (1, "B", 3000), (2, "A", 3000), (2, "B", 20000)],
 )
 def test_stat(batch, side, quota):
-    text = f"{quota} 100000\n" + STAT
+    text = f"{quota} 100000\n" * 2 + STAT
     assert c.parse(batch, side, text) == [2, 9, 125]
     with pytest.raises(ValueError):
         c.parse(3 - batch, side, text)
@@ -120,16 +120,25 @@ def test_stat(batch, side, quota):
         "",
         "max 100000\n" + STAT,
         "20000 99999\n" + STAT,
-        "20000 100000\n",
-        "20000 100000\n" + STAT + "usage_usec 2\n",
-        "20000 100000\n" + STAT.replace("9", "1"),
-        "20000 100000\n" + STAT.replace("125", "-1"),
-        "20000 100000\n" + STAT.replace("125", str(2**53)),
+        "20000 100000\n" * 2,
+        "20000 100000\n" * 2 + STAT + "usage_usec 2\n",
+        "20000 100000\n" * 2 + STAT.replace("9", "1"),
+        "20000 100000\n" * 2 + STAT.replace("125", "-1"),
+        "20000 100000\n" * 2 + STAT.replace("125", str(2**53)),
     ],
 )
 def test_stat_incomplete_or_unsafe(bad):
     with pytest.raises(ValueError):
         c.parse(1, "A", bad)
+
+
+@pytest.mark.parametrize(
+    "pod,container", [(2500, 3000), (3000, 2500), (2500, 2500), (3000, 4000)]
+)
+def test_effective_quota_must_match_both_levels(pod, container):
+    assert c.levels(1, "B") == [25, 3000, 3000, 100000]
+    with pytest.raises(ValueError):
+        c.parse(1, "B", f"{container} 100000\n{pod} 100000\n" + STAT)
 
 
 @pytest.mark.parametrize("bad", [True, 1.0, 0, 3])

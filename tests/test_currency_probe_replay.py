@@ -27,7 +27,7 @@ def readings(side, n):
     }
 
 
-def panel():
+def panel(batch=1):
     rows = []
     for i, code in enumerate(replay.ORDER, 1):
         origin = (i - 1) * 110 * SEC
@@ -56,6 +56,7 @@ def panel():
             )
         item = {
             "cpu": raw,
+            "quotas": {k: replay.cpu.levels(batch, k) for k in "AB"},
             "stage": i,
             "delay": None if code == "-" else code,
             "traffic": data,
@@ -78,7 +79,9 @@ def test_replay():
     assert raw == src
     assert out["stop"] and not out["excluded"]
     assert out["windows"][0]["B"]["quota_m"] == 25
-    assert replay.replay(2, src)["windows"][0]["A"]["quota_m"] == 25
+    assert replay.replay(2, panel(2))["windows"][0]["A"]["quota_m"] == 25
+    with pytest.raises(ValueError):
+        replay.replay(2, src)
     src[2]["traffic"][4][-1] = False
     assert replay.replay(1, src)["excluded"][0]["stage"] == 3
     for item in src[3:]:

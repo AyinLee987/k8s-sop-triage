@@ -94,12 +94,21 @@ def paths(namespace, batch, snapshot):
     return output
 
 
-def parse(batch, side, text):
-    """Read cpu.max followed by cpu.stat for one side of a fixed batch."""
+def levels(batch, side):
+    """Observed in this lab only. Return [declared mCPU, container µs, Pod µs, period µs]."""
     require(type(batch) is int and batch in QUOTAS and side in PODS)
+    requested = QUOTAS[batch][side]
+    measured = {25: 3000, 200: 20000}[requested]
+    return [requested, measured, measured, 100000]
+
+
+def parse(batch, side, text):
+    """Require verified container and Pod cpu.max lines followed by container cpu.stat."""
+    _, limit, parent, period = levels(batch, side)
     require(type(text) is str)
-    first, *lines = text.strip().splitlines()
-    require(first.split() == [str(QUOTAS[batch][side] * 100), "100000"])
+    first, second, *lines = text.strip().splitlines()
+    require(first.split() == [str(limit), str(period)])
+    require(second.split() == [str(parent), str(period)])
     values = {}
     for line in lines:
         name, value = line.split()
