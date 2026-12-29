@@ -6,12 +6,17 @@ grades are reused without exposing them to the reviewer or counting them twice.
 
 from __future__ import annotations
 
+import argparse
+from pathlib import Path
 from random import Random
 
 from scripts import log_retry_grade as base
+from scripts import log_retry_live as source
 from triage.holmes_io import diagnosis_block
 
 h, need, t, sessions = base.h, base.require, base.live, base.sessions
+DOC = source.DOC.with_name("LOG_RETRY_REVISE.json")
+DIGEST = "66b7f99313e0db6fcb94550fc55341fce0a7866aed4f8ae72af7577b2cd6201b"
 
 
 def intake(lab):
@@ -157,3 +162,22 @@ def summarize(original, data):
         "comparisons": comparisons,
         "changed_drafts": len(jobs) // 2,
     }
+
+
+def check():
+    original, data = h.get(source.DOC), h.get(DOC)
+    need(h.digest(original) == source.DIGEST and h.digest(data) == DIGEST)
+    source.summarize(original)
+    return summarize(original["judgment"], data)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for option in ("lab", "original", "runs"):
+        parser.add_argument("--" + option, type=Path)
+    args = parser.parse_args()
+    if any(vars(args).values()):
+        need(all(vars(args).values()))
+        need(source.recover(args.lab, args.original) == h.get(source.DOC))
+        need(run_all(args.lab, args.runs) == h.get(DOC))
+    print(h.encode(check()))

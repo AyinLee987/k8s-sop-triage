@@ -2721,6 +2721,23 @@ def history_quota_observation(folder):
     )
 
 
+def retry_observation(folder):
+    for name, digest in (
+        ("LOG_RETRY_LIVE.json","0f544908389684efc6c745523d2409e5e1df14264c58b6c66719183cf7cdfece"),
+        ("LOG_RETRY_REVISE.json","9284dfbd61f3ab43a0dc458597dfc0716431d15cdcf3db958d7a1661471c7847"),
+    ):
+        raw=(folder/name).read_text(encoding="utf8")
+        if hashlib.sha256(raw.encode()).hexdigest()!=digest:
+            raise ValueError("recheck live retries and assignment edits")
+    return (
+        "**[真实集群再开 FV08 和 FL06](HARNESS_TRANSFER.md#第二百三十三轮结果)**，"
+        "同题三组均用 Sol high。主因的位置和机制全部正确，整题只过 3/6。"
+        "19 次查不到 Pod，均未再查同名缺失对象。原提示下同样没有重试，无法证明改报错有用。"
+        "[复用旧纠错流程](HARNESS_TRANSFER.md#第二百三十四轮结果)，两遍仍为 3/6。"
+        "三份 FV08 都把广告异常和一次拒卡列为页面慢的次因。复核器只定位到其中一份的拒卡，移走后仍多报广告。"
+    )
+
+
 def monitor_blind_observation(folder):
     for name, expected in (
         (
@@ -3339,6 +3356,8 @@ def checkpoint(folder=ROOT):
 | 用旧案检查回退 | [核对独立异常源](FV_REMOVAL_VETO.csv)移走多报 {exits("extra")}，误移真因 {exits("cause")}，也移走了 {exits("unknown")} 个归属未定的条目 | 待查线索必须另存 |
 
 ### Agent 能自己指出哪一步出了问题吗？
+
+{retry_observation(folder)}
 
 **可以在终稿中定位首次明确归类，还不能稳定定位首次错误操作。** [逐稿对照](HISTORY_FIRST.svg)中，7 个目标来自 6 个已见现场。3 处在正文，4 处到清单才首次列为次因。
 

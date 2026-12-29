@@ -71,3 +71,15 @@ def test_side_effect_is_counted_when_one_gain_cancels_a_loss():
     report = r.compare({"1": None, "2": ok, "3": None}, {"1": ok, "2": None, "3": None})
     assert report["base"] == report["now"] == 1
     assert report["loss"] == ["2"] and report["gain"] == ["1"]
+
+
+def test_frozen_transfer_retains_all_six_and_one_materialized_change():
+    result = r.check()
+    assert result["changed_drafts"] == 1
+    assert result["routes"]["002"] == {"O": [], "A": [], "D": [3], "E": [3]}
+    assert all(
+        read["now"] == 3 and not read["unscored"]
+        for report in result["comparisons"]
+        for metric in report.values()
+        for read in metric.values()
+    )
