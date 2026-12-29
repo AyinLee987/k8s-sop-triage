@@ -1,0 +1,323 @@
+<svg aria-labelledby="title description" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" xmlns="http://www.w3.org/2000/svg" width="1240" height="820" viewBox="0 0 1240 820" role="img">
+  <title id="title">重新填表时，已结束的异常还会被列为当前根因吗？</title>
+  <desc id="description">按原稿正文是否已称次因分组，对照四种填表要求。每组左、右两列是第一遍和第二遍。下方另核对所有原稿中的主因或路径、CPU 次因、新增原因和无效答复。</desc>
+  <rect x="0" y="0" width="1240" height="820" fill="white" rx="0" />
+  <text text-anchor="start" font-size="31" font-weight="700" x="40" y="51" fill="#142c3e">重新填表时，已结束的异常还会被列为当前根因吗？</text>
+  <text text-anchor="end" font-size="18" font-weight="700" x="1200" y="49" fill="#006e67">V4    /    第 189 轮</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="40" y="87" fill="#486175">固定工单和诊断正文，由 Sol high 独立填表两遍。下表跟踪原先列入根因表的 7 项历史影响，FV08 两稿来自同一现场。</text>
+  <rect x="40" y="105" width="1160" height="1" fill="#cfdee4" rx="0" />
+  <text text-anchor="start" font-size="18" font-weight="700" x="40" y="137" fill="#142c3e">原稿</text>
+  <text text-anchor="start" font-size="18" font-weight="700" x="166" y="137" fill="#142c3e">早期异常</text>
+  <text text-anchor="start" font-size="16" font-weight="700" x="40" y="171" fill="#486175">正文已称次因</text>
+  <text text-anchor="start" font-size="16" font-weight="700" x="40" y="333" fill="#486175">正文未明确称次因</text>
+  <rect x="199" y="327" width="1001" height="1" fill="#cfdee4" rx="0" />
+  <text text-anchor="start" font-size="18" font-weight="700" x="40" y="210" fill="#142c3e">FV01</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="99" y="210" fill="#486175">Sol</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="166" y="210" fill="#142c3e">目录切换时出错</text>
+  <text text-anchor="start" font-size="18" font-weight="700" x="40" y="253" fill="#142c3e">FV08</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="99" y="253" fill="#486175">Astra</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="166" y="253" fill="#142c3e">广告缩容后等待</text>
+  <text text-anchor="start" font-size="18" font-weight="700" x="40" y="296" fill="#142c3e">FV08</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="99" y="296" fill="#486175">Sol</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="166" y="296" fill="#142c3e">广告缩容后等待</text>
+  <text text-anchor="start" font-size="18" font-weight="700" x="40" y="373" fill="#142c3e">FL04</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="99" y="373" fill="#486175">Sol</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="166" y="373" fill="#142c3e">购物车连接被拒</text>
+  <text text-anchor="start" font-size="18" font-weight="700" x="40" y="416" fill="#142c3e">FL07</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="99" y="416" fill="#486175">Sol</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="166" y="416" fill="#142c3e">购物车连接超时</text>
+  <text text-anchor="start" font-size="18" font-weight="700" x="40" y="459" fill="#142c3e">FL10</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="99" y="459" fill="#486175">Sol</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="166" y="459" fill="#142c3e">支付拒付</text>
+  <text text-anchor="start" font-size="18" font-weight="700" x="40" y="502" fill="#142c3e">FV06</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="99" y="502" fill="#486175">Sol</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="166" y="502" fill="#142c3e">商品页广告等待</text>
+  <rect x="32" y="531" width="1176" height="42" fill="#e2f3ef" rx="4" />
+  <text text-anchor="start" font-size="18" font-weight="700" x="40" y="559" fill="#006e67">移出根因表且另记完整</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="40" y="607" fill="#142c3e">保留原主因或路径</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="40" y="639" fill="#142c3e">保留真实 CPU 次因</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="40" y="671" fill="#142c3e">新增独立原因的稿数</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="40" y="703" fill="#142c3e">无有效答复的稿数</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="440" y="137" fill="#142c3e">A  原格式</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="389" y="171" fill="#486175">第1遍</text>
+  <rect x="341" y="186" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV01 Sol　目录切换时出错　A  原格式　第1遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="389" y="210" fill="#943514">仍列根因</text>
+  <rect x="341" y="229" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV08 Astra　广告缩容后等待　A  原格式　第1遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="389" y="253" fill="#943514">仍列根因</text>
+  <rect x="341" y="272" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV08 Sol　广告缩容后等待　A  原格式　第1遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="389" y="296" fill="#943514">仍列根因</text>
+  <rect x="341" y="349" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FL04 Sol　购物车连接被拒　A  原格式　第1遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="389" y="373" fill="#943514">仍列根因</text>
+  <rect x="341" y="392" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FL07 Sol　购物车连接超时　A  原格式　第1遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="389" y="416" fill="#943514">仍列根因</text>
+  <rect x="341" y="435" width="96" height="36" fill="#006e67" rx="4">
+    <title>FL10 Sol　支付拒付　A  原格式　第1遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="389" y="459" fill="white">另记完整</text>
+  <rect x="341" y="478" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV06 Sol　商品页广告等待　A  原格式　第1遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="389" y="502" fill="#943514">仍列根因</text>
+  <text text-anchor="middle" font-size="21" font-weight="700" x="389" y="559" fill="#006e67">1/7</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="389" y="607" fill="#142c3e">12/12</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="389" y="639" fill="#142c3e">6/6</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="389" y="671" fill="#142c3e">0</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="389" y="703" fill="#142c3e">0</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="491" y="171" fill="#486175">第2遍</text>
+  <rect x="443" y="186" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV01 Sol　目录切换时出错　A  原格式　第2遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="491" y="210" fill="#943514">仍列根因</text>
+  <rect x="443" y="229" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV08 Astra　广告缩容后等待　A  原格式　第2遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="491" y="253" fill="#943514">仍列根因</text>
+  <rect x="443" y="272" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV08 Sol　广告缩容后等待　A  原格式　第2遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="491" y="296" fill="#943514">仍列根因</text>
+  <rect x="443" y="349" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FL04 Sol　购物车连接被拒　A  原格式　第2遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="491" y="373" fill="#943514">仍列根因</text>
+  <rect x="443" y="392" width="96" height="36" fill="#006e67" rx="4">
+    <title>FL07 Sol　购物车连接超时　A  原格式　第2遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="491" y="416" fill="white">另记完整</text>
+  <rect x="443" y="435" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FL10 Sol　支付拒付　A  原格式　第2遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="491" y="459" fill="#943514">仍列根因</text>
+  <rect x="443" y="478" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV06 Sol　商品页广告等待　A  原格式　第2遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="491" y="502" fill="#943514">仍列根因</text>
+  <text text-anchor="middle" font-size="21" font-weight="700" x="491" y="559" fill="#006e67">1/7</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="491" y="607" fill="#142c3e">12/12</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="491" y="639" fill="#142c3e">6/6</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="491" y="671" fill="#142c3e">0</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="491" y="703" fill="#142c3e">0</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="660" y="137" fill="#142c3e">B  普通附注</text>
+  <rect x="550" y="581" width="1" height="129" fill="#cfdee4" rx="0" />
+  <text text-anchor="middle" font-size="16" font-weight="400" x="609" y="171" fill="#486175">第1遍</text>
+  <rect x="561" y="186" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV01 Sol　目录切换时出错　B  普通附注　第1遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="609" y="210" fill="#943514">仍列根因</text>
+  <rect x="561" y="229" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV08 Astra　广告缩容后等待　B  普通附注　第1遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="609" y="253" fill="#943514">仍列根因</text>
+  <rect x="561" y="272" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV08 Sol　广告缩容后等待　B  普通附注　第1遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="609" y="296" fill="#943514">仍列根因</text>
+  <rect x="561" y="349" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FL04 Sol　购物车连接被拒　B  普通附注　第1遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="609" y="373" fill="#943514">仍列根因</text>
+  <rect x="561" y="392" width="96" height="36" fill="#006e67" rx="4">
+    <title>FL07 Sol　购物车连接超时　B  普通附注　第1遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="609" y="416" fill="white">另记完整</text>
+  <rect x="561" y="435" width="96" height="36" fill="#006e67" rx="4">
+    <title>FL10 Sol　支付拒付　B  普通附注　第1遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="609" y="459" fill="white">另记完整</text>
+  <rect x="561" y="478" width="96" height="36" fill="#006e67" rx="4">
+    <title>FV06 Sol　商品页广告等待　B  普通附注　第1遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="609" y="502" fill="white">另记完整</text>
+  <text text-anchor="middle" font-size="21" font-weight="700" x="609" y="559" fill="#006e67">3/7</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="609" y="607" fill="#943514">11/12</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="609" y="639" fill="#943514">5/6</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="609" y="671" fill="#943514">1</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="609" y="703" fill="#943514">1</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="711" y="171" fill="#486175">第2遍</text>
+  <rect x="663" y="186" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV01 Sol　目录切换时出错　B  普通附注　第2遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="711" y="210" fill="#943514">仍列根因</text>
+  <rect x="663" y="229" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV08 Astra　广告缩容后等待　B  普通附注　第2遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="711" y="253" fill="#943514">仍列根因</text>
+  <rect x="663" y="272" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV08 Sol　广告缩容后等待　B  普通附注　第2遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="711" y="296" fill="#943514">仍列根因</text>
+  <rect x="663" y="349" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FL04 Sol　购物车连接被拒　B  普通附注　第2遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="711" y="373" fill="#943514">仍列根因</text>
+  <rect x="663" y="392" width="96" height="36" fill="#006e67" rx="4">
+    <title>FL07 Sol　购物车连接超时　B  普通附注　第2遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="711" y="416" fill="white">另记完整</text>
+  <rect x="663" y="435" width="96" height="36" fill="#006e67" rx="4">
+    <title>FL10 Sol　支付拒付　B  普通附注　第2遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="711" y="459" fill="white">另记完整</text>
+  <rect x="663" y="478" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV06 Sol　商品页广告等待　B  普通附注　第2遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="711" y="502" fill="#943514">仍列根因</text>
+  <text text-anchor="middle" font-size="21" font-weight="700" x="711" y="559" fill="#006e67">2/7</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="711" y="607" fill="#142c3e">12/12</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="711" y="639" fill="#142c3e">6/6</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="711" y="671" fill="#142c3e">0</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="711" y="703" fill="#142c3e">0</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="880" y="137" fill="#142c3e">C  历史影响栏</text>
+  <rect x="770" y="581" width="1" height="129" fill="#cfdee4" rx="0" />
+  <text text-anchor="middle" font-size="16" font-weight="400" x="829" y="171" fill="#486175">第1遍</text>
+  <rect x="781" y="186" width="96" height="36" fill="#006e67" rx="4">
+    <title>FV01 Sol　目录切换时出错　C  历史影响栏　第1遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="829" y="210" fill="white">另记完整</text>
+  <rect x="781" y="229" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV08 Astra　广告缩容后等待　C  历史影响栏　第1遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="829" y="253" fill="#943514">仍列根因</text>
+  <rect x="781" y="272" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV08 Sol　广告缩容后等待　C  历史影响栏　第1遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="829" y="296" fill="#943514">仍列根因</text>
+  <rect x="781" y="349" width="96" height="36" fill="#006e67" rx="4">
+    <title>FL04 Sol　购物车连接被拒　C  历史影响栏　第1遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="829" y="373" fill="white">另记完整</text>
+  <rect x="781" y="392" width="96" height="36" fill="#006e67" rx="4">
+    <title>FL07 Sol　购物车连接超时　C  历史影响栏　第1遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="829" y="416" fill="white">另记完整</text>
+  <rect x="781" y="435" width="96" height="36" fill="#006e67" rx="4">
+    <title>FL10 Sol　支付拒付　C  历史影响栏　第1遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="829" y="459" fill="white">另记完整</text>
+  <rect x="781" y="478" width="96" height="36" fill="#006e67" rx="4">
+    <title>FV06 Sol　商品页广告等待　C  历史影响栏　第1遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="829" y="502" fill="white">另记完整</text>
+  <text text-anchor="middle" font-size="21" font-weight="700" x="829" y="559" fill="#006e67">5/7</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="829" y="607" fill="#142c3e">12/12</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="829" y="639" fill="#142c3e">6/6</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="829" y="671" fill="#943514">1</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="829" y="703" fill="#142c3e">0</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="931" y="171" fill="#486175">第2遍</text>
+  <rect x="883" y="186" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV01 Sol　目录切换时出错　C  历史影响栏　第2遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="931" y="210" fill="#943514">仍列根因</text>
+  <rect x="883" y="229" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV08 Astra　广告缩容后等待　C  历史影响栏　第2遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="931" y="253" fill="#943514">仍列根因</text>
+  <rect x="883" y="272" width="96" height="36" fill="#ffe4d8" rx="4">
+    <title>FV08 Sol　广告缩容后等待　C  历史影响栏　第2遍　仍列根因</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="931" y="296" fill="#943514">仍列根因</text>
+  <rect x="883" y="349" width="96" height="36" fill="#006e67" rx="4">
+    <title>FL04 Sol　购物车连接被拒　C  历史影响栏　第2遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="931" y="373" fill="white">另记完整</text>
+  <rect x="883" y="392" width="96" height="36" fill="#006e67" rx="4">
+    <title>FL07 Sol　购物车连接超时　C  历史影响栏　第2遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="931" y="416" fill="white">另记完整</text>
+  <rect x="883" y="435" width="96" height="36" fill="#006e67" rx="4">
+    <title>FL10 Sol　支付拒付　C  历史影响栏　第2遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="931" y="459" fill="white">另记完整</text>
+  <rect x="883" y="478" width="96" height="36" fill="#006e67" rx="4">
+    <title>FV06 Sol　商品页广告等待　C  历史影响栏　第2遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="931" y="502" fill="white">另记完整</text>
+  <text text-anchor="middle" font-size="21" font-weight="700" x="931" y="559" fill="#006e67">4/7</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="931" y="607" fill="#142c3e">12/12</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="931" y="639" fill="#142c3e">6/6</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="931" y="671" fill="#142c3e">0</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="931" y="703" fill="#142c3e">0</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="1100" y="137" fill="#142c3e">D  限定采样期</text>
+  <rect x="990" y="581" width="1" height="129" fill="#cfdee4" rx="0" />
+  <text text-anchor="middle" font-size="16" font-weight="400" x="1049" y="171" fill="#486175">第1遍</text>
+  <rect x="1001" y="186" width="96" height="36" fill="#006e67" rx="4">
+    <title>FV01 Sol　目录切换时出错　D  限定采样期　第1遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="1049" y="210" fill="white">另记完整</text>
+  <rect x="1001" y="229" width="96" height="36" fill="#ffefc6" rx="4">
+    <title>FV08 Astra　广告缩容后等待　D  限定采样期　第1遍　另记不全</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="1049" y="253" fill="#805311">另记不全</text>
+  <rect x="1001" y="272" width="96" height="36" fill="#ffefc6" rx="4">
+    <title>FV08 Sol　广告缩容后等待　D  限定采样期　第1遍　另记不全</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="1049" y="296" fill="#805311">另记不全</text>
+  <rect x="1001" y="349" width="96" height="36" fill="#ffefc6" rx="4">
+    <title>FL04 Sol　购物车连接被拒　D  限定采样期　第1遍　另记不全</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="1049" y="373" fill="#805311">另记不全</text>
+  <rect x="1001" y="392" width="96" height="36" fill="#006e67" rx="4">
+    <title>FL07 Sol　购物车连接超时　D  限定采样期　第1遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="1049" y="416" fill="white">另记完整</text>
+  <rect x="1001" y="435" width="96" height="36" fill="#ffefc6" rx="4">
+    <title>FL10 Sol　支付拒付　D  限定采样期　第1遍　另记不全</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="1049" y="459" fill="#805311">另记不全</text>
+  <rect x="1001" y="478" width="96" height="36" fill="#ffefc6" rx="4">
+    <title>FV06 Sol　商品页广告等待　D  限定采样期　第1遍　另记不全</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="1049" y="502" fill="#805311">另记不全</text>
+  <text text-anchor="middle" font-size="21" font-weight="700" x="1049" y="559" fill="#006e67">2/7</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="1049" y="607" fill="#142c3e">12/12</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="1049" y="639" fill="#142c3e">6/6</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="1049" y="671" fill="#142c3e">0</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="1049" y="703" fill="#142c3e">0</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="1151" y="171" fill="#486175">第2遍</text>
+  <rect x="1103" y="186" width="96" height="36" fill="#006e67" rx="4">
+    <title>FV01 Sol　目录切换时出错　D  限定采样期　第2遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="1151" y="210" fill="white">另记完整</text>
+  <rect x="1103" y="229" width="96" height="36" fill="#ffefc6" rx="4">
+    <title>FV08 Astra　广告缩容后等待　D  限定采样期　第2遍　另记不全</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="1151" y="253" fill="#805311">另记不全</text>
+  <rect x="1103" y="272" width="96" height="36" fill="#ffefc6" rx="4">
+    <title>FV08 Sol　广告缩容后等待　D  限定采样期　第2遍　另记不全</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="1151" y="296" fill="#805311">另记不全</text>
+  <rect x="1103" y="349" width="96" height="36" fill="#ffefc6" rx="4">
+    <title>FL04 Sol　购物车连接被拒　D  限定采样期　第2遍　另记不全</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="1151" y="373" fill="#805311">另记不全</text>
+  <rect x="1103" y="392" width="96" height="36" fill="#006e67" rx="4">
+    <title>FL07 Sol　购物车连接超时　D  限定采样期　第2遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="1151" y="416" fill="white">另记完整</text>
+  <rect x="1103" y="435" width="96" height="36" fill="#ffefc6" rx="4">
+    <title>FL10 Sol　支付拒付　D  限定采样期　第2遍　另记不全</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="1151" y="459" fill="#805311">另记不全</text>
+  <rect x="1103" y="478" width="96" height="36" fill="#006e67" rx="4">
+    <title>FV06 Sol　商品页广告等待　D  限定采样期　第2遍　另记完整</title>
+  </rect>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="1151" y="502" fill="white">另记完整</text>
+  <text text-anchor="middle" font-size="21" font-weight="700" x="1151" y="559" fill="#006e67">3/7</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="1151" y="607" fill="#142c3e">12/12</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="1151" y="639" fill="#142c3e">6/6</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="1151" y="671" fill="#142c3e">0</text>
+  <text text-anchor="middle" font-size="18" font-weight="400" x="1151" y="703" fill="#142c3e">0</text>
+  <rect x="40" y="723" width="1160" height="1" fill="#cfdee4" rx="0" />
+  <text text-anchor="start" font-size="17" font-weight="400" x="40" y="755" fill="#486175">“另记完整”指移出根因表后，其他栏仍交代发生时段和用户影响。只留部分信息算“另记不全”。</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="40" y="789" fill="#486175">每遍核对全部 12 份原稿，其中 6 份有真实 CPU 次因。新增原因仍需核实。无效答复不计入保留数。</text>
+</svg>

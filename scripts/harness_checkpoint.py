@@ -2590,6 +2590,36 @@ def currency_observation(folder):
     )
 
 
+def history_form_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import history_form_score as form
+        from scripts import history_relay as relay
+
+        results = form.read(folder)
+        handoff = relay.read(folder)["all"]
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    def count(arm, k):
+        return sum(r["grade"].get(k, 0) for r in results[arm]["runs"])
+
+    before, after, kept = count("base", "H"), count("scope", "H"), count("scope", "M")
+    n = 2 * len(form.links.REVEAL)
+    native, extra, full = (g["M"] for g in handoff["grade"])
+    if (before, after, kept, n, native, extra, full) != (12, 0, 5, 14, 1, 13, 21):
+        raise ValueError("check history placement and handoff")
+    return (
+        f"[固定正文再填表](HISTORY_FORM.svg)，限定工单采样期和症状，历史项误入根因表从 {before}/{n} 降到 {after}/{n}，"
+        f"但只在 {kept}/{n} 次完整另记用户影响。单加历史栏保留 {count('history', 'M')}/{n} 次，仍有 {count('history', 'H')} 次误入。"
+        "7 份原稿各跑两遍。\n\n"
+        f"[模拟交接](HARNESS_TRANSFER.md#第一百九十轮结果)时，四组共有 {full} 次移出且完整另记。"
+        f"原函数传出的内容只有 {native} 次能读全，增传附栏后为 {extra} 次。未实际执行处置。"
+    )
+
+
 def history_scope_observation(folder):
     if not __package__:
         sys.path.insert(0, str(ROOT.parent))
@@ -2850,6 +2880,8 @@ def checkpoint(folder=ROOT):
 ### 哪些错误能定位到具体步骤
 
 {history_scope_observation(folder)}
+
+{history_form_observation(folder)}
 
 {first_review}
 
