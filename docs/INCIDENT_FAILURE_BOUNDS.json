@@ -1,0 +1,66 @@
+{
+  "read_numbers": [
+    9,
+    32,
+    33
+  ],
+  "batches": [
+    3,
+    38,
+    42
+  ],
+  "rows": [
+    387,
+    389
+  ],
+  "previous": [
+    [
+      34,
+      19
+    ],
+    [
+      640,
+      19
+    ]
+  ],
+  "latest": [
+    [
+      74,
+      59
+    ],
+    [
+      1739,
+      59
+    ]
+  ],
+  "printed_delta_ns": 416835,
+  "last_table_checked": true,
+  "arms": [
+    {
+      "checkout": false,
+      "aggregate": false,
+      "other_failure_bounds": null
+    },
+    {
+      "checkout": true,
+      "aggregate": false,
+      "other_failure_bounds": null
+    },
+    {
+      "checkout": false,
+      "aggregate": true,
+      "other_failure_bounds": [
+        0,
+        40
+      ]
+    },
+    {
+      "checkout": true,
+      "aggregate": true,
+      "other_failure_bounds": [
+        0,
+        0
+      ]
+    }
+  ]
+}
