@@ -84,3 +84,23 @@ def test_uniform_origin_removal_preserves_deltas(observations):
     out = replay.relative(v, v["stable"], v["first"])
     assert out["stable"] == 0
     assert replay.direct.validate(v) == replay.direct.validate(out)
+
+
+@pytest.mark.parametrize("stage", [6, 11])
+def test_adjacent_bookkeeping_marks_only_before_controls(observations, stage):
+    before = replay.overview(observations)
+    previous = observations["resources"][stage - 2]
+    current = observations["resources"][stage - 1]
+    previous["finish"] = current["stable"]
+    assert replay.overview(observations) == dict(before, tied_control_start=[stage])
+    previous["finish"] += 1
+    with pytest.raises(ValueError):
+        replay.analyze(observations)
+
+
+def test_control_must_still_follow_last_direct_read(observations):
+    previous, current = observations["resources"][4:6]
+    previous["finish"] = current["stable"]
+    previous["last"][replay.WATCH[-1]][1] = previous["finish"]
+    with pytest.raises(ValueError):
+        replay.analyze(observations)

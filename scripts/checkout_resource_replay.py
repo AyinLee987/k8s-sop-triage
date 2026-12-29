@@ -41,7 +41,13 @@ def verify(host, window, previous):
         require(host["stable"] == 0)
         require(all(v[2:] == [0, 0, 0] for v in host["first"].values()))
     else:
-        require(previous["finish"] < host["stable"])
+        # Adjacent bookkeeping marks may share a tick when the next
+        # control has no command to run. Actual reads stay strictly apart.
+        require(previous["finish"] <= host["stable"])
+        if previous["finish"] == host["stable"]:
+            require(window["delay"] is None and window["queue"] is None)
+        require(previous["last"][WATCH[-1]][1] < host["stable"])
+        require(previous["finish"] < host["first"][WATCH[0]][0])
         for k in WATCH:
             _, _, a, b, c = previous["last"][k]
             _, _, x, y, z = host["first"][k]
@@ -157,6 +163,11 @@ def overview(data, *, partial=False):
         ],
         "drift_ms": [round(x / MS, 2) for x in result["clock_ns"]],
         "v1": sum(result["v1"]),
+        "tied_control_start": [
+            b["stage"]
+            for a, b in zip(data["resources"][:-1], data["resources"][1:], strict=True)
+            if a["finish"] == b["stable"]
+        ],
         "decisions": {}
         if partial
         else {k: result["rule"][k]["correct"] for k in replica.choice.POLICIES},
