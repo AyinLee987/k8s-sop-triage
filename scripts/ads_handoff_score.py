@@ -211,9 +211,10 @@ def _pairs(cells, axis, before, after):
     ]
 
 
-def summarize(rows):
+def summarize(rows, *, material=None):
     validate(rows)
-    material = t.load_material()
+    if material is None:
+        material = t.load_material()
     require(len(material) == 8)
     items = []
     paired = {}

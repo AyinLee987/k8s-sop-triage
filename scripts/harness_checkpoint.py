@@ -2590,6 +2590,39 @@ def currency_observation(folder):
     )
 
 
+def ad_handoff_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import ads_handoff_score as scores
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    material = scores.t.material(scores.h.get(folder / scores.t.replay.FILE.name))
+    records = scores.h.get(folder / scores.FILE.name)
+    result = scores.summarize(records, material=material)
+    total = result["all"]
+    n = total["sessions"]
+    registered = total["stages"][:3]
+    decisions = sum(s["claims"].get("correct", 0) for s in registered)
+    pending = sum(s["opportunities"].get("unknown", 0) for s in registered)
+    if (
+        n != 32
+        or decisions != 9 * n
+        or pending != 112
+        or total["review"] != {"both_correct": n}
+        or result["drafts_by_claim"]["extra"]["yes"]
+        or total["citations"] != 3
+    ):
+        raise ValueError("recheck staged ad evidence and self-citations")
+    return (
+        f"[同场材料分批交接](HARNESS_TRANSFER.md#第一百八十五轮结果)，"
+        f"Sol 在 {n} 条会话的 {3 * n} 份登记稿里，{decisions} 项选择都符合当时证据，"
+        f"其中 {pending} 项保留未定。额外慢没有阳性样本。"
+        "自查回指了 3 处措辞，三项判定均未改动，无法估计自纠率。"
+    )
+
+
 def ads_observation(folder):
     if not __package__:
         sys.path.insert(0, str(ROOT.parent))
@@ -2708,6 +2741,8 @@ def checkpoint(folder=ROOT):
 **保留原 SOP。** Sol 复核时能指出个别错误原句，尚未证明能稳定找准首次跑偏的位置。
 
 {ads_observation(folder)}
+
+{ad_handoff_observation(folder)}
 
 {recent_observations(folder)}
 
