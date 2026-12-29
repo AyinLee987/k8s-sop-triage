@@ -2721,6 +2721,26 @@ def history_quota_observation(folder):
     )
 
 
+def live_handoff_observation(folder):
+    for name, digest in (
+        ("HANDOFF_LIVE.json", "e95f22cd2cc1346453f435543a7f257a467dae46a6723eb9cf3cb2e7991c8448"),
+        ("HANDOFF_AD_TIME.json", "998ca7e43b4a44002b2f9173efd4420fb77ce0ddc748c098ff40b3fe6f8837e1"),
+        ("HANDOFF_AD_TIMEOUT.json", "b17467830b50f60afecf6b7246479ce4449ca33bab3a987f37d71e0b466c2353"),
+        ("HISTORY_PROGRESS.json", "e247db32ad41702832f84172456d166ee7ad96a50ddad03d6562570e2fcbb343"),
+    ):
+        if hashlib.sha256((folder / name).read_text(encoding="utf8").encode()).hexdigest() != digest:
+            raise ValueError("verify the sealed live handoff and timing summaries")
+    return (
+        "**[新开两题，第一次看到交卷前的具体错项](HARNESS_TRANSFER.md#第二百五十轮结果)**。"
+        "直接作答、普通复读、主动找错各过 1/2。6 份主因和机制全部正确。FV01 的两份初稿都在第 2 项把已经结束的目录故障列作次因，"
+        "两组均未改。按 V4 算多报，作者都已说明当期未复现或影响约零。只能定位到首次可见的归类，不能判更早哪次查询出错。"
+        "[此前只看公开进度](HARNESS_TRANSFER.md#第二百四十九轮结果)未找到明确误归。\n\n"
+        "**同一请求报错能否解释越线？** 在日志完整和时差恒定等条件下，"
+        "[190 ms 商品页](HANDOFF_AD_TIME.svg)的直接广告等待上限约 5.25 ms，不足以解释越线的 10 ms。"
+        "[另一笔 300 ms 商品页](HARNESS_TRANSFER.md#第二百五十二轮结果)仍无法排除，不应自动撤掉线索。"
+    )
+
+
 def joint_observation(folder):
     for name, digest in (
         ("SYMPTOM_JOINT.json", "3b312adec163fc7657a56a490a7fbf2dbd6f061b0988e4cc5fbdae2262903b6d"),
@@ -3446,6 +3466,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{live_handoff_observation(folder)}
 
 {joint_observation(folder)}
 
