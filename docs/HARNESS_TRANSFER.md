@@ -4428,3 +4428,20 @@ FL03-r3 报两段合计，FL10-r2 写支付后区间含清车，都不计这种�
 - 运行 `python -m scripts.currency_probe_replay` 核方案门槛，`python -m scripts.currency_probe_summary` 比较三种排序并复算补充的慢请求批数，`python -m scripts.currency_probe_plot --check` 检查图。两批均已用 `--verify-private` 与本机原件核对。相关测试 142 项通过。
 
 **一项暂缓的想法。** [内核](https://docs.kernel.org/scheduler/sched-bwc.html#statistics)、[cAdvisor](https://github.com/google/cadvisor/blob/master/docs/storage/prometheus.md)和 [Kubernetes mixin](https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/master/alerts/resource_alerts.libsonnet#L248-L267)区分计数与时长。[NSDI 2024 的 Autothrottle](https://www.usenix.org/conference/nsdi24/presentation/wang-zibo)也分开处理服务限流与端到端体验。第 111 轮同案 96 段旧交接没有一条明确把周期比例当用户受影响比例。保留现有核查，不扩充通用百分比提醒。第 139 轮“实际配额”的用语已据当时的采集程序更正。
+
+## 第一百七十四轮预案
+
+**FL08 被排除的购物车 CPU 值得追查吗？** 推荐服务仍慢时，修购物车能让同一操作快多少，会影响下一次查什么。[原 V4 记录](V4.md)中 HolmesGPT 三次有两次认为它没有可测影响。第十四轮复核也把它降为待查。题库的确认条件是 15 个前端请求至少 110 ms 并确认延迟已注入，没要求单独修购物车会变快。主答案解释里“网络没有问题”也容易与另列的推荐故障混读。先核实影响，暂不判断旧稿对错。
+
+**取舍与两次修订**
+
+1. 初稿从原车流看加购是否更快。[前端加购和展示处理](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/handlers.go#L194-L248)表明，先取商品和写入，重定向后才读购物车和推荐。推荐出错也能继续显示。改为同会话两段，量完页面响应，分段辅助解释。核对[购物车明细](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/templates/cart.html#L34-L69)和[推荐区](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/templates/recommendations.html#L14-L31)，避免把少展示内容算作改善。
+2. 再审发现额外请求会制造争用，重建 Pod 和整秒定时也会混淆配额效果。改成同进程只动上限，交错反序测量，另取每窗无额外请求的自然流量作参照。核对内核实值。只问另一处延迟尚在时的条件效果，不能证明恢复两个故障后的收益或每笔的原因。单独的限流计数、整题恢复都不能回答这个问题。
+
+[SREGym 预印本](https://arxiv.org/pdf/2605.07161#page=8)和[贡献检查](https://github.com/SREGym/SREGym/blob/main/CONTRIBUTING.md)启发了对照故障中和恢复后的业务条件。[Sage 的漏诊分析](https://www.csl.cornell.edu/~delimitrou/papers/2021.asplos.sage.pdf#page=11)涉及独立并发故障及与服务质量无关的相关性。[Google SRE](https://sre.google/workbook/canarying-releases/)提醒注意共享故障域。这里是本地开发题的顺序对照，仍有共享节点噪声。没找到这些资料中可直接搬用的购物车影响阈值。
+
+**锁定后可执行**
+
+- 一份临时副本，原 15 个工作负载和镜像，背景 10 个模拟用户，速率参数 1。健康期 120 秒，按 FL08 顺序发布三项改动，域名仅指向副本。25 秒后在节点通向副本推荐 Pod 的唯一接口加 285 ± 86 ms，核对慢请求和队列。保持到结束。这里检验业务后果，省去等工单和模型进场的十分钟。无公网业务或付费 API。预计约半小时，故障修复后可重试，保留失败记录。
+- 购物车请求量固定 30m。A 上限 30m，B 为 300m，顺序 ABBA BAAB。相邻两窗成对。每窗核对容器与 Pod 的 cpu.max、周期和限流、队列收发与丢包、实例身份、探针事件。设置稳定后先等 10 秒，再单取约 40 秒原流量，另测 32 次，每 3.737 秒固定起发一笔，避免正好与配额周期同相。每笔全新会话，同一商品 1 件，POST 302 后仅取本地 /cart 页面。记录段耗时、总耗时、实际迟发、失败和推荐缺失。
+- 主指标为低上限减高上限的整次响应中位数。至少 3/4 对各省 25 ms 且没有反向，才值得另批复验。25 ms 仅用于筛选，非线上 SLO。报每对结果、分段及 P95 和原流量。四对不能当 256 个独立实验。CPU 限流占比只解释机制。背景 Locust 整体请求速率每对较小值须至少为较大值的 70%，单报失败。任何正式请求失败、商品或推荐缺失、迟发超 100 ms、计数不可核、队列丢包或背景不达标均不作正结论。身份或配额异常、重启即停。清理自有队列和临时副本，复核原环境。过不了门槛只记尚未辨明。保留原评分和 SOP。
