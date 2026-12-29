@@ -4,7 +4,6 @@ from random import Random
 
 from scripts import history_links
 from scripts import history_screen as screen
-from scripts.holmes_pilot import FORMAT_V4
 from triage.holmes_io import diagnosis_block
 
 h, require = screen.h, screen.require
@@ -42,6 +41,8 @@ def design():
 
 
 def variant(arm):
+    from scripts.holmes_pilot import FORMAT_V4
+
     require(arm in ARMS)
     if arm in EXTRA:
         marker = ' "unexplained": ['
@@ -51,6 +52,8 @@ def variant(arm):
 
 
 def prompt(paper, arm):
+    from scripts.holmes_pilot import FORMAT_V4
+
     ticket = paper["ticket"]
     require(ticket.count(FORMAT_V4) == 1)
     task = ticket.replace(FORMAT_V4, variant(arm))

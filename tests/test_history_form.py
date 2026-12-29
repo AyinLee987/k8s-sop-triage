@@ -4,10 +4,11 @@ from collections import Counter
 import pytest
 
 from scripts import history_form as t
+from scripts.holmes_pilot import FORMAT_V4
 
 
 def test_only_one_format_in_each_condition():
-    paper = {"ticket": "ticket " + t.FORMAT_V4 + " end", "body": "source"}
+    paper = {"ticket": "ticket " + FORMAT_V4 + " end", "body": "source"}
     for arm in t.ARMS:
         msg = t.prompt(paper, arm)
         record = json.loads(msg.splitlines()[-1])
@@ -20,12 +21,12 @@ def test_only_one_format_in_each_condition():
         assert (t.RULE in ticket) == (arm == "scope")
         assert ticket.replace(t.RULE, "") == paper["ticket"]
     with pytest.raises(ValueError):
-        t.prompt(dict(paper, ticket=t.FORMAT_V4 * 2), "notes")
+        t.prompt(dict(paper, ticket=FORMAT_V4 * 2), "notes")
 
 
 def test_paired_repeats_and_scope():
     roles = {
-        (c, a): {"ticket": t.FORMAT_V4, "body": "test"}
+        (c, a): {"ticket": FORMAT_V4, "body": "test"}
         for c in t.screen.CASES
         for a in t.screen.old.AUTHORS.values()
     }
