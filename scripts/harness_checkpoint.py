@@ -2721,6 +2721,30 @@ def history_quota_observation(folder):
     )
 
 
+def monitor_preview_observation(folder):
+    for name, expected in (
+        (
+            "MONITOR_MASKING.json",
+            "023af7e4113628698d28d2f78bd276443bea64bc0595d5c601568db1676c8971",
+        ),
+        (
+            "MONITOR_PREVIEW.json",
+            "74f50e62be36c3013028d4881704beee2f86dd79744bbdd20c4c8b4978e95e86",
+        ),
+    ):
+        content = (folder / name).read_text(encoding="utf-8")
+        if hashlib.sha256(content.encode()).hexdigest() != expected:
+            raise ValueError("recheck scope warnings and restoration costs")
+    return (
+        "**[保住 5xx 仍会漏掉监控范围提醒](HARNESS_TRANSFER.md#第二百二十一轮结果)。** "
+        "24 份 HolmesGPT 轨迹中，按原文有 11 份应提醒。两种 20 行预览分别错过 9 份和 3 份的首次提醒。"
+        "发现计数或分位数下限变化时按需补页，两组都恢复全部 130 个提醒时点，"
+        "保留原压缩量的 74.5% 和 84.9%。"
+        "[整页遮蔽对照](HARNESS_TRANSFER.md#第二百二十轮结果)能定位到第 15 回合删掉的第 30 次调用，"
+        "第 19 回合才漏报。原调查均未触发压缩。重放结果仅覆盖这项检查，未测模型答题和实际费用。"
+    )
+
+
 def readiness_priority_observation(folder):
     for name, expected in (
         (
@@ -3207,6 +3231,8 @@ def checkpoint(folder=ROOT):
 {deadline_observation(folder)}
 
 {readiness_priority_observation(folder)}
+
+{monitor_preview_observation(folder)}
 
 **为什么还要保留原证据？** [一次真实的版本归属争议](HARNESS_TRANSFER.md#第一百九十八轮结果)中，第 2 步收到停止事件，第 24、25 步拿到订单日志。第 27 步终稿写三单走了旧版，复核器又断定旧实例已退出。两边都缺能确认实际承接实例的证据。[回看 42 份稿](HARNESS_TRANSFER.md#第一百九十九轮结果)，没再发现一份同样的矛盾。
 
