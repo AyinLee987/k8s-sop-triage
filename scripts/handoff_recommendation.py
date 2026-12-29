@@ -29,11 +29,13 @@ def kind(event):
     return "unclassified"
 
 
-def join(rows, pod):
-    by_kind = {k: [(i, v) for i, v in rows if v.get("message") == k] for k in KINDS}
+def join(rows, pod, *, signal=front._REC):
+    need(signal in (front._REC, front._AD, front._ERR))
+    kinds = (START, signal, front._DONE)
+    by_kind = {k: [(i, v) for i, v in rows if v.get("message") == k] for k in kinds}
     if any(len(v) != 1 for v in by_kind.values()):
         return "cardinality", None
-    (a, begin), (b, notice), (c, done) = [by_kind[k][0] for k in KINDS]
+    (a, begin), (b, notice), (c, done) = [by_kind[k][0] for k in kinds]
     if not a < b < c:
         return "order", None
     if any(not boutique_row(v, pod) for _, v in rows):
