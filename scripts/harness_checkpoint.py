@@ -2721,6 +2721,30 @@ def history_quota_observation(folder):
     )
 
 
+def monitor_blind_observation(folder):
+    for name, expected in (
+        (
+            "MONITOR_LOCALIZE.json",
+            "9e0b838f1da353b396e69d34ee916e63ec4551e6079dd91789596e713b554e1f",
+        ),
+        (
+            "MONITOR_QUOTA.json",
+            "9c505cea30454b645feb842c64533c55c2169c79dec84c16794f5a6d3f1cc978",
+        ),
+    ):
+        raw = (folder / name).read_text(encoding="utf-8")
+        if hashlib.sha256(raw.encode()).hexdigest() != expected:
+            raise ValueError("recheck the blind localization and quota review")
+    return (
+        "**[不提示目标，Astra 能指出这份稿的问题吗？](HARNESS_TRANSFER.md#第二百二十九轮结果)** "
+        "同一稿 6 次均写出慢下单超过工单慢请求总数，5 次在前三条指出相应主张，1 次排在首条。"
+        "补充逐笔证据的 2 次都追到原查询。两处措辞修正后，6 次都没再报这两行。"
+        "另在[两份试跑稿](HARNESS_TRANSFER.md#第二百三十轮结果)发现把 25m 算成每 100 毫秒配额 25 毫秒，"
+        "正确值为 2.5 毫秒。两次首错的上限都在标题，算式在下一段。"
+        "旧规则漏掉两份，仍有独立的限流观测。"
+    )
+
+
 def monitor_claim_observation(folder):
     raw = (folder / "MONITOR_CLAIMS.json").read_text(encoding="utf-8")
     if (
@@ -3341,6 +3365,8 @@ def checkpoint(folder=ROOT):
 {monitor_first_gap_observation(folder)}
 
 {monitor_claim_observation(folder)}
+
+{monitor_blind_observation(folder)}
 
 **为什么还要保留原证据？** [一次真实的版本归属争议](HARNESS_TRANSFER.md#第一百九十八轮结果)中，第 2 步收到停止事件，第 24、25 步拿到订单日志。第 27 步终稿写三单走了旧版，复核器又断定旧实例已退出。两边都缺能确认实际承接实例的证据。[回看 42 份稿](HARNESS_TRANSFER.md#第一百九十九轮结果)，没再发现一份同样的矛盾。
 
