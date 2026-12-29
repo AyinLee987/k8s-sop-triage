@@ -1,0 +1,4 @@
+{
+"read":{"00d8d4d14415b70d":"rpc","0fa30085955cbed3":"fraction","12c6be6c4bd5840c":"fraction","15241f626d4efd85":"fraction","1cbf33c53a7a59ff":"rpc","3d0090f544aea964":"fraction","43af9c5fa3fa19cd":"endpoint","4774ce56a1d2cd94":"endpoint","6ab3e319a0827a86":"endpoint","79c2ccfee08ad0e9":"endpoint","8a9005a89f8a5c91":"rpc","9148baa7be3bafa5":"rpc","a25330b73583701a":"fraction","e1b78a043785bb87":"endpoint","e3f94b0a8af20d94":"endpoint","f8f2b9eef83fe3e1":"fraction","f9d283df36a2a2e7":"rpc","ff1b58f06481038d":"rpc"},
+"keys":{"001":["e3f94b0a8af20d94","1cbf33c53a7a59ff","12c6be6c4bd5840c"],"012":["79c2ccfee08ad0e9","00d8d4d14415b70d","15241f626d4efd85"],"018":["6ab3e319a0827a86","8a9005a89f8a5c91","3d0090f544aea964"],"021":["43af9c5fa3fa19cd","ff1b58f06481038d","0fa30085955cbed3"],"022":["4774ce56a1d2cd94","9148baa7be3bafa5","a25330b73583701a"],"028":["e1b78a043785bb87","f9d283df36a2a2e7","f8f2b9eef83fe3e1"]}
+}
