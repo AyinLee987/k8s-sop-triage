@@ -28,6 +28,24 @@ def test_render():
     assert not p["spec"]["automountServiceAccountToken"]
     code = server["command"][-1]
     compile(code, "staged", "exec")
+    # inspect.getsource sends just this function. Module imports are not carried over.
+    import symtable
+
+    def globals_in(table):
+        names = {
+            s.get_name()
+            for s in table.get_symbols()
+            if s.is_global() and s.is_referenced()
+        }
+        for child in table.get_children():
+            names.update(globals_in(child))
+        return names
+
+    import builtins
+
+    assert globals_in(symtable.symtable(code, "staged", "exec")) - set(
+        dir(builtins)
+    ) == {"_worker"}
     assert "7000" in code and "3550" not in code
     assert "ProductCatalog" not in code
     assert "CurrencyService/Convert" in code

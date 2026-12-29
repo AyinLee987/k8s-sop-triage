@@ -19,6 +19,7 @@ NAME = "currency-check"
 
 
 def _worker(ips, count, fanout, period):
+    import json
     import socket
     import threading
     import time
