@@ -2831,21 +2831,44 @@ def checkpoint(folder=ROOT):
     )
     if true_delete != Counter({("FL04-r2", "3"): 1}):
         raise ValueError("recheck the true frontend deletion before rendering")
+    first_review, more_reviews = recent_observations(folder).split("\n\n", 1)
     return f"""# 排障 Agent 自纠进度
 
-**保留原 SOP。** Sol 复核时能指出个别错误原句，尚未证明能稳定找准首次跑偏的位置。
+**建议保留原 SOP，优先用可复算的证据提醒值班人员。** 个别错误已经能定位到报告中的一句话。现有实验还没有证明 Agent 能在新故障中稳定地自己找出最早跑偏的一步。下列结果不改变[原始 V4 全题基线](CODEX_LIVE_V4_FULL.md)。
 
-{checkout_ceiling_observation(folder)}
+### 借鉴 [Harness²](https://github.com/google-research/harness2) 工作流的四项实验
+
+以下只复算本项目的工作流适配，未复现原论文任务和模型训练。
+
+| 试过的做法 | 观察到的结果 | 决定 |
+|---|---|---|
+| 对照轨迹，提示重看某一步 | [三份有配对的调查](P0_STEPS.csv)中，按提示首查 {frac(r["C"]["first"] == "1" for r in paired)}，四组最终动作相同 {frac(len({r[a]["move"] for a in "ABCD"}) == 1 for r in paired)} | 查证顺序改变不能算改对 |
+| 通用编辑与专项编辑合稿 | [换到其他稿](HARNESS_DECISIONS.csv)后，普通复核动作正确 {matches("base")}，候选流程 {matches("candidate")} | 这版不采用 |
+| 存反思，允许下次按需查阅 | [分工加经验库](HARNESS_ABLATION.csv)动作正确 {experiment("lib_split")}，普通 {experiment("base")}。仍有一次移走真实前端限流 | 保留候选，不发布 |
+| 用旧案检查回退 | [核对独立异常源](FV_REMOVAL_VETO.csv)移走多报 {exits("extra")}，误移真因 {exits("cause")}，也移走了 {exits("unknown")} 个归属未定的条目 | 待查线索必须另存 |
+
+### 哪些错误能定位到具体步骤
+
+{history_scope_observation(folder)}
+
+{first_review}
+
+{checkout_retraction_observation(folder).removeprefix("- ")}
+
+### 少查一页，交接会更准吗
 
 {scope_handoff_observation(folder)}
 
-{history_scope_observation(folder)}
+<details>
+<summary>展开订单指标、广告降级、RPC 证据、首次误判和限流复核</summary>
+
+{checkout_ceiling_observation(folder)}
 
 {ads_observation(folder)}
 
 {ad_handoff_observation(folder)}
 
-{recent_observations(folder)}
+{more_reviews}
 
 {receiver_observation(folder)}
 
@@ -2882,7 +2905,6 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己找到最早写错的那一步吗
 
 {paged_observation(folder)}
-{checkout_retraction_observation(folder)}
 {request_link_observation(folder)}
 {order_pair_observation(folder)}
 {note_position_observation(folder)}
@@ -2897,16 +2919,7 @@ def checkpoint(folder=ROOT):
 {member_observation(folder)}
 {preview_observation(folder)}
 
-### 借鉴 [Harness²](https://github.com/google-research/harness2) 工作流的四项实验
-
-以下只复算本项目的工作流适配，未复现原论文任务和模型训练。
-
-| 试过的做法 | 观察到的结果 | 决定 |
-|---|---|---|
-| 对照轨迹，提示重看某一步 | [三份有配对的调查](P0_STEPS.csv)中，按提示首查 {frac(r["C"]["first"] == "1" for r in paired)}，四组最终动作相同 {frac(len({r[a]["move"] for a in "ABCD"}) == 1 for r in paired)} | 查证顺序改变不能算改对 |
-| 通用编辑与专项编辑合稿 | [换到其他稿](HARNESS_DECISIONS.csv)后，普通复核动作正确 {matches("base")}，候选流程 {matches("candidate")} | 这版不采用 |
-| 存反思，允许下次按需查阅 | [分工加经验库](HARNESS_ABLATION.csv)动作正确 {experiment("lib_split")}，普通 {experiment("base")}。仍有一次移走真实前端限流 | 保留候选，不发布 |
-| 用旧案检查回退 | [核对独立异常源](FV_REMOVAL_VETO.csv)移走多报 {exits("extra")}，误移真因 {exits("cause")}，也移走了 {exits("unknown")} 个归属未定的条目 | 待查线索必须另存 |
+</details>
 
 <details>
 <summary>展开原始轨迹、交班复核、工具覆盖和数字核验实验</summary>
