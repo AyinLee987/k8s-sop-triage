@@ -1,10 +1,11 @@
 import pytest
 
 from scripts import history_holmes as hm
+from scripts.holmes_pilot import FORMAT_V4
 
 
 def fixture():
-    p = "监控看到的用户侧情况：最近 120 秒" + hm.FORMAT_V4
+    p = "监控看到的用户侧情况：最近 120 秒" + FORMAT_V4
     return {
         "prompt": p,
         "result": "结果",

@@ -2590,6 +2590,31 @@ def currency_observation(folder):
     )
 
 
+def history_transfer_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import history_transfer_score as checks
+
+        data = checks.read(folder)
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    formal, pilot = data["formal"], data["pilot"]
+    found = len(formal["stable"]) + len(pilot["stable"])
+    number = sum(len(p["targets"]) for p in (formal, pilot))
+    warnings = [
+        sum(p["runs"][r]["counts"]["alerts"] for p in (formal, pilot)) for r in (0, 1)
+    ]
+    if (found, number, warnings) != (4, 4, [20, 22]):
+        raise ValueError("verify HolmesGPT review totals")
+    return (
+        f"[用同一通用复核查 HolmesGPT](HARNESS_TRANSFER.md#第一百九十六轮结果)，42 份存档中有 37 份能拆开。"
+        f"两遍均找到 {found}/{number} 项历史影响，正式基线 1 项，试跑 3 项。"
+        f"每遍还有 {warnings[0] - found}、{warnings[1] - found} 条正文重复或其他提醒，不能当作已确认的错误。"
+    )
+
+
 def history_specific_observation(folder):
     if not __package__:
         sys.path.insert(0, str(ROOT.parent))
@@ -2960,6 +2985,8 @@ def checkpoint(folder=ROOT):
 {history_specific_observation(folder)}
 
 {history_projection_observation(folder)}
+
+{history_transfer_observation(folder)}
 
 {history_form_observation(folder)}
 

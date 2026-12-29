@@ -7,7 +7,6 @@ from pathlib import Path
 
 from scripts import history_first as first
 from scripts import secondary_audit
-from scripts.holmes_pilot import FORMAT_V4
 from triage import holmes_io as io
 
 ROOT = Path(__file__).resolve().parents[1] / "results" / "holmes_batch"
@@ -22,6 +21,8 @@ require = first.require
 
 
 def timing(data, messages):
+    from scripts.holmes_pilot import FORMAT_V4
+
     question = data["prompt"]
     users = [m["content"] for m in messages if m["role"] == "user"]
     require(len(users) == 1 and users[0].startswith(question))

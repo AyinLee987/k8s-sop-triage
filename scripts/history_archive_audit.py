@@ -1,4 +1,4 @@
-"""Read-only local check of the archived R191/R192 trials against the public coordinates."""
+"""Read-only check of archived V4 attribution reviews against the public coordinates."""
 
 import argparse
 import hashlib
@@ -9,12 +9,15 @@ from scripts import history_first as first
 from scripts import history_first_score as score
 from scripts import history_specific as specific
 from scripts import history_specific_score as specific_score
+from scripts import history_transfer as transfer
+from scripts import history_transfer_score as transfer_score
 
 h, require = first.h, first.require
 # These digests bind the job order to the actual worker inputs, not the reference labels.
 LOCKS = {
     191: "4303e61ccb8e7717d89b46a00517c55b0e0f034251f585f7abdbbfdf3d33a2cc",
     192: "ec0904a17c9e33008bec95ffd8d7e4bd6ca52e3e6aa7a106f08a650cb374fe02",
+    196: "e8b486b5ee21ba9c064eecee851103060f8a5047efa79785f354b479b152bada",
 }
 
 
@@ -66,12 +69,14 @@ def verify(lab, runs, round_id, public=score.ROOT):
     require(round_id in LOCKS and h.EDITOR == "gpt-6.3-astra")
     if round_id == 191:
         task, ledger = first, "HISTORY_FIRST.json"
-    else:
+    elif round_id == 192:
         task, ledger = specific, "HISTORY_SPECIFIC.json"
+    else:
+        task, ledger = transfer, "HOLMES_TRANSFER.json"
     data = h.get(public / ledger)
     runs = runs.resolve()
     jobs = task.design()
-    papers = task.archive(lab)
+    papers = task.archive(lab.resolve())
     prompts = {k: task.prompt(papers[s], a) for k, (s, a, _) in jobs.items()}
     require(h.digest([jobs, prompts]) == LOCKS[round_id])
     require(
@@ -91,8 +96,17 @@ def verify(lab, runs, round_id, public=score.ROOT):
             h.get(runs / "body.json")
             == {k: audit[k] for k, v in jobs.items() if v[1] == "body"}
         )
-    else:
+    elif round_id == 192:
         specific_score.summarize(data, public)
+    else:
+        transfer_score.summarize(data, public)
+        observed = {
+            (s, i)
+            for s, p in papers.items()
+            for i, row in enumerate(p["list"], 1)
+            if row["role"] == "secondary"
+        }
+        require(observed == transfer_score.reference(public).keys())
     issues = Counter()
     positions = 0
     for key, (slot, arm, _) in jobs.items():
