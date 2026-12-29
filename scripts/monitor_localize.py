@@ -257,9 +257,13 @@ def recover(folder):
 
 def run(folder):
     """One new batch, no overwrites or replacement of failed trials."""
+    return run_fresh(sealed(), folder)
+
+
+def run_fresh(stage, folder):
+    """Run a frozen stage with a one-session preflight and the same budget."""
     from concurrent.futures import ThreadPoolExecutor
 
-    stage = sealed()
     folder = folder.resolve()
     folder.mkdir()
     h.put(folder / "freeze.json", stage.seal())
