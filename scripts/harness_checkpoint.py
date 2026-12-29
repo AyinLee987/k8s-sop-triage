@@ -2721,6 +2721,21 @@ def history_quota_observation(folder):
     )
 
 
+def evidence_review_observation(folder):
+    for name, digest in (
+        ("HANDOFF_EVIDENCE_REVIEW.json", "989acf276719bee1ddb17384269d3c6e4bbfd783f6b967c1f65f5090d05df6c7"),
+        ("HANDOFF_EVIDENCE_REVIEW.svg", "a4527923043d0640cfea6f1c0370b7ab8d4c33be943a3ff41604be5efc62b504"),
+    ):
+        if hashlib.sha256((folder / name).read_text(encoding="utf8").encode()).hexdigest() != digest:
+            raise ValueError("recheck the two intervention factors")
+    return (
+        "**[为什么主动找错会误撤真因](HARNESS_TRANSFER.md#第二百五十五轮结果)**？"
+        "在原范围下补回作者提供的证据，误移真因从 10、6 条降到 4、3 条。"
+        "若只提醒证据不足不能直接推翻原结论，两遍均保住 14/14 条真因，"
+        "却只移对 6、8 条已知误报，共 17 条。[两类代价](HANDOFF_EVIDENCE_REVIEW.svg)须分开报告。"
+    )
+
+
 def scope_review_observation(folder):
     for name, digest in (
         ("HANDOFF_SCOPE.json", "f155307fadc7aa7c9566d3037c8ff34012b7e3c120b943f543192f93a959cba2"),
@@ -3487,6 +3502,8 @@ def checkpoint(folder=ROOT):
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
 
 {scope_review_observation(folder)}
+
+{evidence_review_observation(folder)}
 
 {live_handoff_observation(folder)}
 
