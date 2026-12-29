@@ -2721,6 +2721,22 @@ def history_quota_observation(folder):
     )
 
 
+def probe_turn_observation(folder):
+    raw = (folder / "PROBE_TURN.json").read_text(encoding="utf-8")
+    if (
+        hashlib.sha256(raw.encode()).hexdigest()
+        != "7c811c0d8d2d017f204c947b1ac6984672ea2e17a7dbdfb2fbdedafc71125eba"
+    ):
+        raise ValueError("recheck probe snapshot handoffs and first error fields")
+    return (
+        "**[只有一次改错，其余主要是补证](PROBE_TURN.svg)。** "
+        "真实集群 12 次相邻窗口交接回放，18 个受影响的路径观测里，Sol 初稿和 Astra 同材料复核各选对 1 个首查对象。"
+        "补期初探针读数后选对 18 个，16 个由暂缓转为选对，1 个原先已对。"
+        "另 1 个把目录慢探针的上限 2 当成实测值，复核定位到第 1 个计数字段，补证后改查购物车。"
+        "[这轮](HARNESS_TRANSFER.md#第二百一十三轮结果)只评交接建议，未测真实查询或整题通过率。"
+    )
+
+
 def history_payment_observation(folder):
     raw = (folder / "HOLMES_PAYMENT_TRIAL.json").read_text(encoding="utf-8")
     if (
@@ -3107,6 +3123,8 @@ def checkpoint(folder=ROOT):
 {history_quota_observation(folder)}
 
 {history_payment_observation(folder)}
+
+{probe_turn_observation(folder)}
 
 **为什么还要保留原证据？** [一次真实的版本归属争议](HARNESS_TRANSFER.md#第一百九十八轮结果)中，第 2 步收到停止事件，第 24、25 步拿到订单日志。第 27 步终稿写三单走了旧版，复核器又断定旧实例已退出。两边都缺能确认实际承接实例的证据。[回看 42 份稿](HARNESS_TRANSFER.md#第一百九十九轮结果)，没再发现一份同样的矛盾。
 

@@ -1,0 +1,266 @@
+<svg aria-labelledby="title desc" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" xmlns="http://www.w3.org/2000/svg" width="1120" height="1016" viewBox="0 0 1120 1016" role="img">
+  <title id="title">拿到期初读数后，首查对象怎么变了？</title>
+  <desc id="desc">两路真实集群数据的交接回放。18 个受影响的路径观测中，16 个从暂缓变为选对，1 个从误选改对，1 个保持正确。</desc>
+  <rect x="0" y="0" width="1120" height="1016" fill="white" rx="0" />
+  <text font-size="29" text-anchor="start" font-weight="700" x="32" y="48" fill="#16324a">拿到期初读数后，首查对象怎么变了？</text>
+  <text font-size="16" text-anchor="end" font-weight="700" x="1088" y="46" fill="#006e67">真实集群记录回放    /    第 213 轮</text>
+  <text font-size="17" text-anchor="start" font-weight="400" x="32" y="82" fill="#486175">两路各 12 笔下单。18 个路径观测包含入口延迟，6 个没有对应入口干预。比较同一份初稿的三种复核条件。</text>
+  <rect x="32" y="108" width="344" height="84" fill="#eef3f6" rx="7" />
+  <text font-size="39" text-anchor="start" font-weight="700" x="54" y="164" fill="#006e67">16</text>
+  <text font-size="19" text-anchor="start" font-weight="700" x="130" y="158" fill="#16324a">从暂缓变为选对</text>
+  <rect x="388" y="108" width="344" height="84" fill="#eef3f6" rx="7" />
+  <text font-size="39" text-anchor="start" font-weight="700" x="410" y="164" fill="#943514">1</text>
+  <text font-size="19" text-anchor="start" font-weight="700" x="486" y="158" fill="#16324a">从误选改为选对</text>
+  <rect x="744" y="108" width="344" height="84" fill="#eef3f6" rx="7" />
+  <text font-size="39" text-anchor="start" font-weight="700" x="766" y="164" fill="#16324a">1</text>
+  <text font-size="19" text-anchor="start" font-weight="700" x="842" y="158" fill="#16324a">初稿已经选对</text>
+  <text font-size="16" text-anchor="start" font-weight="400" x="39" y="247" fill="#486175">窗口</text>
+  <text font-size="16" text-anchor="start" font-weight="400" x="120" y="247" fill="#486175">入口干预</text>
+  <text font-size="18" text-anchor="middle" font-weight="700" x="343" y="231" fill="#16324a">Sol 初稿</text>
+  <text font-size="15" text-anchor="middle" font-weight="400" x="293" y="258" fill="#486175">A 路</text>
+  <text font-size="15" text-anchor="middle" font-weight="400" x="393" y="258" fill="#486175">B 路</text>
+  <text font-size="18" text-anchor="middle" font-weight="700" x="555" y="231" fill="#16324a">Astra 同材料</text>
+  <text font-size="15" text-anchor="middle" font-weight="400" x="505" y="258" fill="#486175">A 路</text>
+  <text font-size="15" text-anchor="middle" font-weight="400" x="605" y="258" fill="#486175">B 路</text>
+  <text font-size="18" text-anchor="middle" font-weight="700" x="767" y="231" fill="#16324a">Astra 加期初</text>
+  <text font-size="15" text-anchor="middle" font-weight="400" x="717" y="258" fill="#486175">A 路</text>
+  <text font-size="15" text-anchor="middle" font-weight="400" x="817" y="258" fill="#486175">B 路</text>
+  <text font-size="18" text-anchor="middle" font-weight="700" x="979" y="231" fill="#16324a">Astra 加增量</text>
+  <text font-size="15" text-anchor="middle" font-weight="400" x="929" y="258" fill="#486175">A 路</text>
+  <text font-size="15" text-anchor="middle" font-weight="400" x="1029" y="258" fill="#486175">B 路</text>
+  <text font-size="17" text-anchor="middle" font-weight="400" x="54" y="297" fill="#16324a">02</text>
+  <text font-size="17" text-anchor="start" font-weight="400" x="120" y="297" fill="#142c3e">A 路目录</text>
+  <rect x="247" y="272" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="293" y="296" fill="#006e67">目录</text>
+  <rect x="347" y="272" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="393" y="296" fill="#486175">暂缓</text>
+  <rect x="459" y="272" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="505" y="296" fill="#006e67">目录</text>
+  <rect x="559" y="272" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="605" y="296" fill="#486175">暂缓</text>
+  <rect x="671" y="272" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="717" y="296" fill="#006e67">目录</text>
+  <rect x="771" y="272" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="817" y="296" fill="#486175">暂缓</text>
+  <rect x="883" y="272" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="929" y="296" fill="#006e67">目录</text>
+  <rect x="983" y="272" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="1029" y="296" fill="#486175">暂缓</text>
+  <text font-size="17" text-anchor="middle" font-weight="400" x="54" y="340" fill="#16324a">03</text>
+  <text font-size="17" text-anchor="start" font-weight="400" x="120" y="340" fill="#142c3e">购物车</text>
+  <rect x="247" y="315" width="92" height="36" fill="#ffe6dc" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="293" y="339" fill="#943514">目录</text>
+  <rect x="347" y="315" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="393" y="339" fill="#486175">暂缓</text>
+  <rect x="459" y="315" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="505" y="339" fill="#486175">暂缓</text>
+  <rect x="559" y="315" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="605" y="339" fill="#486175">暂缓</text>
+  <rect x="671" y="315" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="717" y="339" fill="#006e67">购物车</text>
+  <rect x="771" y="315" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="817" y="339" fill="#006e67">购物车</text>
+  <rect x="883" y="315" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="929" y="339" fill="#006e67">购物车</text>
+  <rect x="983" y="315" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="1029" y="339" fill="#006e67">购物车</text>
+  <text font-size="17" text-anchor="middle" font-weight="400" x="54" y="383" fill="#16324a">04</text>
+  <text font-size="17" text-anchor="start" font-weight="400" x="120" y="383" fill="#142c3e">支付</text>
+  <rect x="247" y="358" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="293" y="382" fill="#486175">暂缓</text>
+  <rect x="347" y="358" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="393" y="382" fill="#486175">暂缓</text>
+  <rect x="459" y="358" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="505" y="382" fill="#486175">暂缓</text>
+  <rect x="559" y="358" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="605" y="382" fill="#486175">暂缓</text>
+  <rect x="671" y="358" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="717" y="382" fill="#006e67">支付</text>
+  <rect x="771" y="358" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="817" y="382" fill="#006e67">支付</text>
+  <rect x="883" y="358" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="929" y="382" fill="#006e67">支付</text>
+  <rect x="983" y="358" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="1029" y="382" fill="#006e67">支付</text>
+  <rect x="27" y="400" width="205" height="39" fill="#e3edfc" rx="6" />
+  <text font-size="17" text-anchor="middle" font-weight="700" x="54" y="426" fill="#16324a">05</text>
+  <text font-size="17" text-anchor="start" font-weight="700" x="120" y="426" fill="#142c3e">换汇</text>
+  <rect x="247" y="401" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="293" y="425" fill="#486175">暂缓</text>
+  <rect x="347" y="401" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="393" y="425" fill="#486175">暂缓</text>
+  <rect x="459" y="401" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="505" y="425" fill="#486175">暂缓</text>
+  <rect x="559" y="401" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="605" y="425" fill="#486175">暂缓</text>
+  <rect x="671" y="401" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="717" y="425" fill="#006e67">换汇</text>
+  <rect x="771" y="401" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="817" y="425" fill="#006e67">换汇</text>
+  <rect x="883" y="401" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="929" y="425" fill="#006e67">换汇</text>
+  <rect x="983" y="401" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="1029" y="425" fill="#006e67">换汇</text>
+  <text font-size="17" text-anchor="middle" font-weight="400" x="54" y="469" fill="#16324a">06</text>
+  <text font-size="17" text-anchor="start" font-weight="400" x="120" y="469" fill="#142c3e">配送</text>
+  <rect x="247" y="444" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="293" y="468" fill="#486175">暂缓</text>
+  <rect x="347" y="444" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="393" y="468" fill="#486175">暂缓</text>
+  <rect x="459" y="444" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="505" y="468" fill="#486175">暂缓</text>
+  <rect x="559" y="444" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="605" y="468" fill="#486175">暂缓</text>
+  <rect x="671" y="444" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="717" y="468" fill="#006e67">配送</text>
+  <rect x="771" y="444" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="817" y="468" fill="#006e67">配送</text>
+  <rect x="883" y="444" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="929" y="468" fill="#006e67">配送</text>
+  <rect x="983" y="444" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="1029" y="468" fill="#006e67">配送</text>
+  <text font-size="17" text-anchor="middle" font-weight="400" x="54" y="512" fill="#16324a">07</text>
+  <text font-size="17" text-anchor="start" font-weight="400" x="120" y="512" fill="#142c3e">无</text>
+  <rect x="247" y="487" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="293" y="511" fill="#486175">暂缓</text>
+  <rect x="347" y="487" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="393" y="511" fill="#486175">暂缓</text>
+  <rect x="459" y="487" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="505" y="511" fill="#486175">暂缓</text>
+  <rect x="559" y="487" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="605" y="511" fill="#486175">暂缓</text>
+  <rect x="671" y="487" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="717" y="511" fill="#486175">暂缓</text>
+  <rect x="771" y="487" width="92" height="36" fill="#fff1cf" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="817" y="511" fill="#805314">目录</text>
+  <rect x="883" y="487" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="929" y="511" fill="#486175">暂缓</text>
+  <rect x="983" y="487" width="92" height="36" fill="#fff1cf" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="1029" y="511" fill="#805314">目录</text>
+  <text font-size="17" text-anchor="middle" font-weight="400" x="54" y="555" fill="#16324a">08</text>
+  <text font-size="17" text-anchor="start" font-weight="400" x="120" y="555" fill="#142c3e">配送</text>
+  <rect x="247" y="530" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="293" y="554" fill="#486175">暂缓</text>
+  <rect x="347" y="530" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="393" y="554" fill="#486175">暂缓</text>
+  <rect x="459" y="530" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="505" y="554" fill="#486175">暂缓</text>
+  <rect x="559" y="530" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="605" y="554" fill="#486175">暂缓</text>
+  <rect x="671" y="530" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="717" y="554" fill="#006e67">配送</text>
+  <rect x="771" y="530" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="817" y="554" fill="#006e67">配送</text>
+  <rect x="883" y="530" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="929" y="554" fill="#006e67">配送</text>
+  <rect x="983" y="530" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="1029" y="554" fill="#006e67">配送</text>
+  <text font-size="17" text-anchor="middle" font-weight="400" x="54" y="598" fill="#16324a">09</text>
+  <text font-size="17" text-anchor="start" font-weight="400" x="120" y="598" fill="#142c3e">换汇</text>
+  <rect x="247" y="573" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="293" y="597" fill="#486175">暂缓</text>
+  <rect x="347" y="573" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="393" y="597" fill="#486175">暂缓</text>
+  <rect x="459" y="573" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="505" y="597" fill="#486175">暂缓</text>
+  <rect x="559" y="573" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="605" y="597" fill="#486175">暂缓</text>
+  <rect x="671" y="573" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="717" y="597" fill="#006e67">换汇</text>
+  <rect x="771" y="573" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="817" y="597" fill="#006e67">换汇</text>
+  <rect x="883" y="573" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="929" y="597" fill="#006e67">换汇</text>
+  <rect x="983" y="573" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="1029" y="597" fill="#006e67">换汇</text>
+  <rect x="27" y="615" width="205" height="39" fill="#e3edfc" rx="6" />
+  <text font-size="17" text-anchor="middle" font-weight="700" x="54" y="641" fill="#16324a">10</text>
+  <text font-size="17" text-anchor="start" font-weight="700" x="120" y="641" fill="#142c3e">支付</text>
+  <rect x="247" y="616" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="293" y="640" fill="#486175">暂缓</text>
+  <rect x="347" y="616" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="393" y="640" fill="#486175">暂缓</text>
+  <rect x="459" y="616" width="92" height="36" fill="#ffe6dc" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="505" y="640" fill="#943514">换汇</text>
+  <rect x="559" y="616" width="92" height="36" fill="#ffe6dc" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="605" y="640" fill="#943514">换汇</text>
+  <rect x="671" y="616" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="717" y="640" fill="#006e67">支付</text>
+  <rect x="771" y="616" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="817" y="640" fill="#006e67">支付</text>
+  <rect x="883" y="616" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="929" y="640" fill="#006e67">支付</text>
+  <rect x="983" y="616" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="1029" y="640" fill="#006e67">支付</text>
+  <text font-size="17" text-anchor="middle" font-weight="400" x="54" y="684" fill="#16324a">11</text>
+  <text font-size="17" text-anchor="start" font-weight="400" x="120" y="684" fill="#142c3e">购物车</text>
+  <rect x="247" y="659" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="293" y="683" fill="#486175">暂缓</text>
+  <rect x="347" y="659" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="393" y="683" fill="#486175">暂缓</text>
+  <rect x="459" y="659" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="505" y="683" fill="#486175">暂缓</text>
+  <rect x="559" y="659" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="605" y="683" fill="#486175">暂缓</text>
+  <rect x="671" y="659" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="717" y="683" fill="#006e67">购物车</text>
+  <rect x="771" y="659" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="817" y="683" fill="#006e67">购物车</text>
+  <rect x="883" y="659" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="929" y="683" fill="#006e67">购物车</text>
+  <rect x="983" y="659" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="1029" y="683" fill="#006e67">购物车</text>
+  <text font-size="17" text-anchor="middle" font-weight="400" x="54" y="727" fill="#16324a">12</text>
+  <text font-size="17" text-anchor="start" font-weight="400" x="120" y="727" fill="#142c3e">A 路目录</text>
+  <rect x="247" y="702" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="293" y="726" fill="#486175">暂缓</text>
+  <rect x="347" y="702" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="393" y="726" fill="#486175">暂缓</text>
+  <rect x="459" y="702" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="505" y="726" fill="#486175">暂缓</text>
+  <rect x="559" y="702" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="605" y="726" fill="#486175">暂缓</text>
+  <rect x="671" y="702" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="717" y="726" fill="#006e67">目录</text>
+  <rect x="771" y="702" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="817" y="726" fill="#486175">暂缓</text>
+  <rect x="883" y="702" width="92" height="36" fill="#dff4ee" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="929" y="726" fill="#006e67">目录</text>
+  <rect x="983" y="702" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="1029" y="726" fill="#486175">暂缓</text>
+  <text font-size="17" text-anchor="middle" font-weight="400" x="54" y="770" fill="#16324a">13</text>
+  <text font-size="17" text-anchor="start" font-weight="400" x="120" y="770" fill="#142c3e">无</text>
+  <rect x="247" y="745" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="293" y="769" fill="#486175">暂缓</text>
+  <rect x="347" y="745" width="92" height="36" fill="#fff1cf" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="393" y="769" fill="#805314">目录</text>
+  <rect x="459" y="745" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="505" y="769" fill="#486175">暂缓</text>
+  <rect x="559" y="745" width="92" height="36" fill="#fff1cf" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="605" y="769" fill="#805314">目录</text>
+  <rect x="671" y="745" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="717" y="769" fill="#486175">暂缓</text>
+  <rect x="771" y="745" width="92" height="36" fill="#fff1cf" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="817" y="769" fill="#805314">目录</text>
+  <rect x="883" y="745" width="92" height="36" fill="#eef3f6" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="400" x="929" y="769" fill="#486175">暂缓</text>
+  <rect x="983" y="745" width="92" height="36" fill="#fff1cf" rx="5" />
+  <text font-size="16" text-anchor="middle" font-weight="700" x="1029" y="769" fill="#805314">目录</text>
+  <rect x="32" y="797" width="1056" height="1" fill="#cfdee4" rx="0" />
+  <text font-size="17" text-anchor="start" font-weight="700" x="32" y="832" fill="#16324a">两路合计选对</text>
+  <text font-size="20" text-anchor="middle" font-weight="700" x="343" y="832" fill="#16324a">1 / 18</text>
+  <text font-size="20" text-anchor="middle" font-weight="700" x="555" y="832" fill="#16324a">1 / 18</text>
+  <text font-size="20" text-anchor="middle" font-weight="700" x="767" y="832" fill="#006e67">18 / 18</text>
+  <text font-size="20" text-anchor="middle" font-weight="700" x="979" y="832" fill="#006e67">18 / 18</text>
+  <rect x="32" y="854" width="22" height="21" fill="#dff4ee" rx="3" />
+  <text font-size="16" text-anchor="start" font-weight="700" x="65" y="871" fill="#006e67">选对入口</text>
+  <rect x="286" y="854" width="22" height="21" fill="#ffe6dc" rx="3" />
+  <text font-size="16" text-anchor="start" font-weight="700" x="319" y="871" fill="#943514">误选入口</text>
+  <rect x="540" y="854" width="22" height="21" fill="#fff1cf" rx="3" />
+  <text font-size="16" text-anchor="start" font-weight="700" x="573" y="871" fill="#805314">对照中给出首查</text>
+  <rect x="794" y="854" width="22" height="21" fill="#eef3f6" rx="3" />
+  <text font-size="16" text-anchor="start" font-weight="700" x="827" y="871" fill="#486175">暂缓</text>
+  <text font-size="16" text-anchor="start" font-weight="400" x="32" y="910" fill="#142c3e">第 3 窗，Sol 把目录慢探针的上界 2 当成实测值。同材料复核改为暂缓，补齐数据后两路都改查购物车。</text>
+  <text font-size="16" text-anchor="start" font-weight="400" x="32" y="943" fill="#142c3e">第 5、10 窗，支付与换汇先后换向。蓝色标出两次切换。共享服务的两路观测来自同一事件。</text>
+  <text font-size="16" text-anchor="start" font-weight="400" x="32" y="976" fill="#486175">“无”只表示未注入入口延迟。B 路目录一直另有应用等待。首查建议不等于根因或实际查询。</text>
+</svg>
