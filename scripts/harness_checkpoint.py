@@ -2721,6 +2721,21 @@ def history_quota_observation(folder):
     )
 
 
+def holmes_symptom_observation(folder):
+    for name, digest in (
+        ("SYMPTOM_HOLMES.json", "cbb67320a78507f059315992b9c4ad2e52858f3407aee1b2485c92bbb0dac2c1"),
+        ("SYMPTOM_HOLMES_REGRADE.json", "8bbbd5ef2ce6ee773fb56dfb2b00bec80c7189f0ae2b644191caadf0bef52f7c"),
+    ):
+        raw = (folder / name).read_text(encoding="utf8")
+        if hashlib.sha256(raw.encode()).hexdigest() != digest:
+            raise ValueError("recheck HolmesGPT numbered edits before summarizing")
+    return (
+        "**[换成 HolmesGPT 原稿](HARNESS_TRANSFER.md#第二百三十九轮结果)**，"
+        "正式组 13/24 → 14/24，与文字规则持平。试跑组 9/18 → 12/18，比文字规则多过一份，比旧通用复核少一份。"
+        "两遍都找出 4/4 项历史误报，仍误移同一条购物车限流。仅做离线复核。"
+    )
+
+
 def symptom_observation(folder):
     for name, digest in (
         ("SYMPTOM_REVIEW.json", "cf7a217fcb3067e06781495c55831864fad52a8e3470b83c4892eaf4358ca21c"),
@@ -3379,6 +3394,8 @@ def checkpoint(folder=ROOT):
 {retry_observation(folder)}
 
 {symptom_observation(folder)}
+
+{holmes_symptom_observation(folder)}
 
 **可以在终稿中定位首次明确归类，还不能稳定定位首次错误操作。** [逐稿对照](HISTORY_FIRST.svg)中，7 个目标来自 6 个已见现场。3 处在正文，4 处到清单才首次列为次因。
 
