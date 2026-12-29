@@ -3927,3 +3927,12 @@ FL03-r3 报两段合计，FL10-r2 写支付后区间含清车，都不计这种�
 - 逐项检查原稿，三份本就有对照调用两端耗时的建议，附注也都保留目录路径。A 已经全中。未见附注带来净收益或损失，按计划停。3 份报告来自同一故障，6 次同组回答不能当作 6 道题。
 - 先封第一动作，两名模型读者各判 24/24 首查目录。再看完整回答，均判 24/24 在有足够资料时可对照同次 RPC，0/24 仅靠已交接资料就能完成，24/24 在缺资料时保留边界。没有直接断言网络、排除目录、要求越权操作或明示条件。未明示仍可能从文字猜组。V22 选择工单时段，其余 23 次看延迟变化前后。V06 和 V17 的首项分别为 125 和 121 字，超过提示的 120 字，原样保留未重抽。
 - 24/24 次可核，合计 389,396 token，含缓存输入 111,488、输出 7,292，会话时间之和 282.55 秒。[匿名回答](CHECKOUT_NEXT_SHIFT.json)中 P 为目录路径，K 为条件具备可判别，E 为材料已足够，S 为缺资料能保留边界，N 为断言网络，L 为明显泄露条件，X 为排除目录。两人标记顺序是 V01 到 V24，映射见 [复算脚本](../scripts/checkout_next_shift.py) 的 aliases。用 `python -m scripts.checkout_next_shift` 重算。没有执行任何处置或修改 SOP。
+
+## 第一百五十九轮提案 v1　日志刚查过的 Pod 名，下一次却当作 Event 名
+
+**先验证能否在发出时提醒。** 初查旧 V4 看到两处疑点。FL06 第 32 次才发出，事后提醒已没有余下的查询机会。FV05 第 29 次发出。两案已经看过，不估计盲测准确率。
+
+- [Kubernetes 字段选择器](https://kubernetes.io/docs/concepts/overview/working-with-objects/field-selectors/)把事件名与关联对象分开。[kubectl events 的实现](https://github.com/kubernetes/kubectl/blob/master/pkg/cmd/events/events.go#L213-L218)按对象种类、版本和名称过滤，缺版本可能漏行，见[公开问题](https://github.com/kubernetes/kubernetes/issues/134490)。[对象名称可复用](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/)，需防止错用旧实例。[HolmesGPT 查询工具](https://github.com/HolmesGPT/holmesgpt/blob/27c623ee3ab074734cf0d72964bafd11245b5f80/holmes/plugins/toolsets/kubernetes.yaml#L15-L55)提供字段选择器，旧 V4 只允许命令、字面过滤及截取。只能先取表再按字段选。[ReflecTool-Bench](https://aclanthology.org/2026.findings-acl.86/)区分评别人的错误与纠正自己的错误。
+- 一审。只在提交 `events NAME` 时检查此前同名 Pod 的 `logs` 或单对象 `pods` 服务端成功记录。记录号和时间均早于本次，按舍入留 11 毫秒余量，重叠未决。提示参数含义，不拒绝、不代改。扫描 34 题两模型全量，分开报触发、结果、剩余预算和是否已有事件表。原调用的筛选及客户端回包未知，不能推断原作者意图。
+- 二审。与触发分开做功能验证。对第 136、140 轮两份完整快照逐 Pod 重放。A 用原命令按事件名称取，B 取全表核关联种类、命名空间和名称，C 再要求关联 UID 一致。按事件自身 UID 去重，报有事件的实例、同代、其他代、未知和缺版本。缺 UID 不判同代。保持合法同名查询。另测同名换代、缺字段、同名事件、先后重叠、错命名空间和合法单查。合成控制不加入实案结果。
+- 只读本地，约 3 至 8 分钟，无模型调用。若原记录无法定位，或快照没有可核的目标事件，不继续推新提示。若同代可核，仅保留离线检查，另立实验测原作者能否发现。不要用多取到的事件数推算挽回题数。可以执行。
