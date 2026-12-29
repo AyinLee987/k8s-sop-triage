@@ -98,7 +98,7 @@ def observe(prefix):
     return frame(batch, baseline, rows, estimate(prefix))
 
 
-def collect():
+def collect(observer=observe):
     result = {}
     for batch, cases in source.BATCHES.items():
         for case in cases:
@@ -113,7 +113,7 @@ def collect():
                     messages[-1]["role"] == "assistant"
                     and not messages[-1].get("tool_calls")
                 )
-                snapshots = [observe(prefix) for prefix in completed(messages[:-1])]
+                snapshots = [observer(prefix) for prefix in completed(messages[:-1])]
                 need(key not in result and snapshots)
                 result[key] = (path, snapshots)
     need(len(result) == 42)
