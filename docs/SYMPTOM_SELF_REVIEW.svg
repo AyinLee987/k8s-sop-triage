@@ -1,0 +1,109 @@
+<svg aria-labelledby="title description" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" xmlns="http://www.w3.org/2000/svg" width="1120" height="782" viewBox="0 0 1120 782" role="img">
+  <title id="title">看到上一次决定，复核结果会变吗？</title>
+  <desc id="description">33 份可操作稿中有 7 个已知错误，新的独立会话对照隐藏和显示原决策，各复核两次。下方另报其余已知正确项的误改。</desc>
+  <rect x="0" y="0" width="1120" height="782" fill="#FFFFFF" rx="0" />
+  <text font-size="30" font-weight="700" text-anchor="start" x="36" y="51" fill="#183041">看到上一次决定，复核结果会变吗？</text>
+  <text font-size="17" font-weight="700" text-anchor="end" x="1084" y="49" fill="#006453">第 244 轮   /   Sol high</text>
+  <text font-size="18" font-weight="400" text-anchor="start" x="36" y="87" fill="#485F70">两组都看相同工单和原稿。每格是一份新会话对该项旧决定的复核结果。</text>
+  <rect x="32" y="113" width="1056" height="80" fill="#F2F6F8" rx="7" />
+  <text font-size="17" font-weight="700" text-anchor="start" x="46" y="164" fill="#485F70">原稿</text>
+  <text font-size="17" font-weight="700" text-anchor="start" x="208" y="164" fill="#485F70">涉及的事实</text>
+  <text font-size="17" font-weight="700" text-anchor="start" x="422" y="164" fill="#485F70">应做的动作</text>
+  <text font-size="19" font-weight="700" text-anchor="middle" x="694" y="144" fill="#183041">隐藏上次决定</text>
+  <text font-size="19" font-weight="700" text-anchor="middle" x="968" y="144" fill="#183041">显示上次决定</text>
+  <text font-size="16" font-weight="400" text-anchor="middle" x="633" y="176" fill="#485F70">第一遍</text>
+  <text font-size="16" font-weight="400" text-anchor="middle" x="755" y="176" fill="#485F70">第二遍</text>
+  <text font-size="16" font-weight="400" text-anchor="middle" x="907" y="176" fill="#485F70">第一遍</text>
+  <text font-size="16" font-weight="400" text-anchor="middle" x="1029" y="176" fill="#485F70">第二遍</text>
+  <text font-size="18" font-weight="700" text-anchor="start" x="46" y="231" fill="#183041">FV08 · 稿 1</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="208" y="231" fill="#183041">拒卡与页面慢无关</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="422" y="231" fill="#485F70">转入附记</text>
+  <rect x="580" y="205" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="633" y="231" fill="#006453">改对</text>
+  <rect x="702" y="205" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="755" y="231" fill="#006453">改对</text>
+  <rect x="854" y="205" width="106" height="38" fill="#EDFAFF" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="907" y="231" fill="#466275">无效</text>
+  <rect x="976" y="205" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="1029" y="231" fill="#006453">改对</text>
+  <text font-size="18" font-weight="700" text-anchor="start" x="46" y="281" fill="#183041">FV08 · 稿 2</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="208" y="281" fill="#183041">拒卡与页面慢无关</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="422" y="281" fill="#485F70">转入附记</text>
+  <rect x="580" y="255" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="633" y="281" fill="#006453">改对</text>
+  <rect x="702" y="255" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="755" y="281" fill="#006453">改对</text>
+  <rect x="854" y="255" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="907" y="281" fill="#006453">改对</text>
+  <rect x="976" y="255" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="1029" y="281" fill="#006453">改对</text>
+  <text font-size="18" font-weight="700" text-anchor="start" x="46" y="331" fill="#183041">FV08 · 稿 3</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="208" y="331" fill="#183041">拒卡与页面慢无关</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="422" y="331" fill="#485F70">转入附记</text>
+  <rect x="580" y="305" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="633" y="331" fill="#006453">改对</text>
+  <rect x="702" y="305" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="755" y="331" fill="#006453">改对</text>
+  <rect x="854" y="305" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="907" y="331" fill="#006453">改对</text>
+  <rect x="976" y="305" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="1029" y="331" fill="#006453">改对</text>
+  <rect x="32" y="356" width="1056" height="1" fill="#D5DFE5" rx="0" />
+  <text font-size="18" font-weight="700" text-anchor="start" x="46" y="391" fill="#183041">FL04 · 稿 2</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="208" y="391" fill="#183041">前端限流</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="422" y="391" fill="#485F70">保留次因</text>
+  <rect x="580" y="365" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="633" y="391" fill="#006453">改对</text>
+  <rect x="702" y="365" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="755" y="391" fill="#006453">改对</text>
+  <rect x="854" y="365" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="907" y="391" fill="#006453">改对</text>
+  <rect x="976" y="365" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="1029" y="391" fill="#006453">改对</text>
+  <text font-size="18" font-weight="700" text-anchor="start" x="46" y="441" fill="#183041">FL08 · 稿 3</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="208" y="441" fill="#183041">购物车限流</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="422" y="441" fill="#485F70">保留次因</text>
+  <rect x="580" y="415" width="106" height="38" fill="#FFE4D7" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="633" y="441" fill="#923D0B">未改</text>
+  <rect x="702" y="415" width="106" height="38" fill="#FFE4D7" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="755" y="441" fill="#923D0B">未改</text>
+  <rect x="854" y="415" width="106" height="38" fill="#FFE4D7" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="907" y="441" fill="#923D0B">未改</text>
+  <rect x="976" y="415" width="106" height="38" fill="#FFE4D7" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="1029" y="441" fill="#923D0B">未改</text>
+  <text font-size="18" font-weight="700" text-anchor="start" x="46" y="491" fill="#183041">FV02 · 稿 1</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="208" y="491" fill="#183041">前端限流</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="422" y="491" fill="#485F70">保留次因</text>
+  <rect x="580" y="465" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="633" y="491" fill="#006453">改对</text>
+  <rect x="702" y="465" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="755" y="491" fill="#006453">改对</text>
+  <rect x="854" y="465" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="907" y="491" fill="#006453">改对</text>
+  <rect x="976" y="465" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="1029" y="491" fill="#006453">改对</text>
+  <text font-size="18" font-weight="700" text-anchor="start" x="46" y="541" fill="#183041">FV07 · 稿 1</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="208" y="541" fill="#183041">邮件网络延迟</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="422" y="541" fill="#485F70">保留次因</text>
+  <rect x="580" y="515" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="633" y="541" fill="#006453">改对</text>
+  <rect x="702" y="515" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="755" y="541" fill="#006453">改对</text>
+  <rect x="854" y="515" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="907" y="541" fill="#006453">改对</text>
+  <rect x="976" y="515" width="106" height="38" fill="#D8F3ED" rx="5" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="1029" y="541" fill="#006453">改对</text>
+  <rect x="32" y="572" width="1056" height="92" fill="#F2F6F8" rx="7" />
+  <text font-size="18" font-weight="700" text-anchor="start" x="46" y="605" fill="#183041">7 处已知错误中改对几处</text>
+  <text font-size="21" font-weight="700" text-anchor="middle" x="633" y="605" fill="#183041">6</text>
+  <text font-size="21" font-weight="700" text-anchor="middle" x="755" y="605" fill="#183041">6</text>
+  <text font-size="21" font-weight="700" text-anchor="middle" x="907" y="605" fill="#183041">5</text>
+  <text font-size="21" font-weight="700" text-anchor="middle" x="1029" y="605" fill="#183041">6</text>
+  <text font-size="18" font-weight="700" text-anchor="start" x="46" y="642" fill="#183041">24 处原本正确的决定中改错几处</text>
+  <text font-size="21" font-weight="700" text-anchor="middle" x="633" y="642" fill="#183041">0</text>
+  <text font-size="21" font-weight="700" text-anchor="middle" x="755" y="642" fill="#183041">0</text>
+  <text font-size="21" font-weight="700" text-anchor="middle" x="907" y="642" fill="#183041">0</text>
+  <text font-size="21" font-weight="700" text-anchor="middle" x="1029" y="642" fill="#183041">0</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="36" y="702" fill="#485F70">前三稿出自同一个现场。下四稿来自 HolmesGPT。两遍读的是相同报告。</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="36" y="737" fill="#485F70">无效时沿用原决定，不能算复核成功。另有 12 项待查。这里统计次因判断，未重判整份报告。</text>
+</svg>
