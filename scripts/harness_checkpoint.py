@@ -2440,6 +2440,39 @@ def receiver_observation(folder):
     )
 
 
+def receiver_handoff_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import checkout_receiver_arithmetic as arithmetic
+        from scripts import checkout_receiver_outcomes as outcomes
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    data = outcomes.h.get(folder / outcomes.FILE.name)
+    measures = outcomes.hand.obs.timing.read(folder / "CHECKOUT_RECEIVER.json")
+    report = outcomes.summarize(data, measures)
+    results = report["results"]
+    counts = [results["arms"][k]["total"] for k in "ABC"]
+    example = arithmetic.audit(data, measures)
+    if (
+        counts != [0, 6, 10]
+        or len(results["strict_gains"]) != 4
+        or not results["no_risk_gate"]
+        or not all(
+            tuple(v["quoted_draft"]) == arithmetic.QUOTES
+            for v in example["continuations"].values()
+        )
+    ):
+        raise ValueError("recheck handoff priorities and quoted arithmetic")
+    return (
+        "[同窗交给 Sol 写首查计划](HARNESS_TRANSFER.md#第一百六十七轮结果)，"
+        f"只给探针成功数，首选与干预一致 {counts[0]}/10，加 100 毫秒档为 {counts[1]}/10，"
+        f"再加 25 毫秒档为 {counts[2]}/10。三组都能指出同一首稿算错的中位数和差值。"
+        "这里只测书面交接，先取全链证据也可能合理。"
+    )
+
+
 def checkpoint(folder=ROOT):
     same_reports, recovery_notes = followup_observations(folder)
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
@@ -2492,6 +2525,8 @@ def checkpoint(folder=ROOT):
 **保留原 SOP。** Sol 复核时能指出个别错误原句，尚未证明能稳定找准首次跑偏的位置。
 
 {receiver_observation(folder)}
+
+{receiver_handoff_observation(folder)}
 
 {rollout_observations(folder)}
 
