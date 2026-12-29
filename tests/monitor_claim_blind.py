@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import sys
 from pathlib import Path
 from random import Random
@@ -15,32 +14,10 @@ from scripts import cfs_pilot_visibility as pilot
 from scripts import harness_session as h
 from scripts import monitor_first_gap as gap
 from scripts import scope_claim_timeline as historical
+from scripts.monitor_review_text import redact
 
 need = gap.need
 MANIFEST = "625b8ec2400a087e15082dd0c2d90d70bddf497d33c27f729b269edd1bc1005c"
-
-MASK = re.compile(
-    r"https?://[A-Za-z0-9./_?:%&=\-]+|[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}|"
-    r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b|"
-    r"\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b|"
-    r"\b[a-f0-9]{16,}\b|\b(?:sop-copy|sop-lab|lab-check)[a-z0-9._-]*|"
-    r"\bF[TLV][0-9]{2}(?:-r[0-9])?\b|(?<=-)[a-z0-9]{8,11}-[a-z0-9]{5}\b",
-    flags=re.IGNORECASE | re.ASCII,
-)
-
-
-def redact(text):
-    aliases = {}
-
-    def token(m):
-        return aliases.setdefault(m[0], f"[ID{len(aliases) + 1}]")
-
-    result = MASK.sub(token, text)
-    h.safe(result)
-    return (
-        "\n".join(f"{i:03} {line}" for i, line in enumerate(result.splitlines(), 1))
-        + "\n"
-    )
 
 
 def corpus():
