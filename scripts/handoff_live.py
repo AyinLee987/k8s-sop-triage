@@ -5,10 +5,12 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+from collections import Counter
 from pathlib import Path
 
 from scripts import handoff_checkpoint as gate
 from scripts import handoff_draft_grade as draft
+from scripts import handoff_restart as restart
 from scripts import log_retry_receipts as r
 
 h, need, grade = r.h, r.need, r.grade
@@ -17,7 +19,7 @@ ROSTER = "515e5167af1858c8674e65f7303ac45e3c5162b73dd4a8a64a1a39d73c56f835"
 RUNNER = "88e2160950c8690e94f0dc362e19781cd8ceb348b455ec61a957764084b3e1ae"
 PROBE = "c351dc43ae20babc40fcae4c31bc20d35e21b050b1f9544d55a1938dd5de2ced"
 PROMPT = "335d6d93a0fe4eefb2cea636d883a32993277501ee2236041256513b2700f647"
-CLOSED = {"recovered": 2, "original_unchanged": 15, "temporary_nodes": 0}
+CLOSED = restart.END
 
 
 def seal(lab):
@@ -193,18 +195,36 @@ def refusal(capture, obs, front):
     return out
 
 
+def delivery(wires):
+    """Compare command plus delivered bytes, preserving duplicate and failed calls."""
+    need(set(wires) == set(grade.ARMS))
+    streams = [
+        [(tuple(w["command"]), w["sha"], w["error"]) for w in wires[arm]]
+        for arm in grade.ARMS
+    ]
+    a, b, c = map(Counter, streams)
+    return {
+        "common": sum((a & b & c).values()),
+        "equal_bag": a == b == c,
+        "equal_order": streams[0] == streams[1] == streams[2],
+        "same_number": sum(len(set(v)) == 1 for v in zip(*streams, strict=False)),
+    }
+
+
 def scene_data(lab, row):
     scene = lab / row["slot"]
     info = h.get(scene / "complete.json")
     need(info["case"] == row["case"])
-    timing = r.protocol(scene)
+    timing = restart.verify(lab, scene) if row["case"] == "FV08" else r.protocol(scene)
     capture = (scene / "front.txt").read_text(encoding="utf8")
     ticket = grade.live.old.read_ticket(scene)
     views = {}
+    wires = {}
     workers = {}
     starts = []
     for arm, seat in row["seats"].items():
         folder = lab / "seats" / seat
+        wires[arm] = r.read_numbered(folder / "transport")
         need(
             h.get(folder / "scope.json")
             == {"cfg": "config", "slot": row["slot"], "arm": arm}
@@ -238,6 +258,7 @@ def scene_data(lab, row):
         **timing,
         "workers": workers,
         "common": common,
+        "delivery": delivery(wires),
         "same": same,
         "skew_ms": round(skew * 1000),
         "requests": obs["requests"],
