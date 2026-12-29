@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from scripts import harness_session as h
+from scripts import incident_boundaries
 from scripts import incident_events as events
 from triage import incident_reader as reader
 
@@ -136,6 +137,18 @@ def assessment(rows, public, ms, code):
     }
 
 
+def save_extra_boundaries(folder, raw, rows, record):
+    """Optional diagnostic file. Never use it to qualify an incomplete investigation."""
+    if "invalid_event" not in record["issues"]:
+        return
+    order = incident_boundaries.project(raw, rows)
+    if order and any(step["extra"] for step in order):
+        try:
+            h.put(folder / "boundaries.json", order)
+        except OSError:
+            print("supplemental order unavailable", file=sys.stderr, flush=True)
+
+
 def execute(folder, prompt, cmd, signature, paged=False):
     start = time.monotonic_ns()
     h.put(folder / "clock.json", {"start_ns": start})
@@ -190,6 +203,7 @@ def execute(folder, prompt, cmd, signature, paged=False):
             "assessment": counts,
         },
     )
+    save_extra_boundaries(folder, raw, rows, record)
     print(folder.name, ms, code, counts, file=sys.stderr, flush=True)
 
 
