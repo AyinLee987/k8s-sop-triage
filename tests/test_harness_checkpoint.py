@@ -13,6 +13,13 @@ def test_generated_checkpoint_matches_checked_in_copy():
     )
 
 
+def test_missing_self_review_does_not_erase_the_registered_drafts():
+    observed = report.phase_observation(report.ROOT)
+    assert "6/20 题" in observed
+    assert "120 份登记稿" in observed and "39 份终稿" in observed
+    assert "11/20 次" in observed and "另一次超时" in observed
+
+
 def test_optional_service_query_is_distinct_from_diagnosis():
     observed = report.resource_observation(report.ROOT)
     assert "规则再次从 6/10 到 10/10" in observed

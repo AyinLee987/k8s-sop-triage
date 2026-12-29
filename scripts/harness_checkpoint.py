@@ -2520,6 +2520,45 @@ def resource_observation(folder):
     )
 
 
+def phase_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import checkout_phase_receipts as audit
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    task = audit.task
+    read = task.phase.receiver.timing.read
+    cases = task.examples(task.archives(folder=folder))
+    votes = read(folder / audit.score.FILE.name)
+    drafts = audit.verify(cases, read(folder / audit.FILE.name), votes)
+    finals = audit.score.analyze(cases, votes)
+    contrary = sum(
+        {task.direction(v), task.direction(v, "peer")} == {"pre", "post"}
+        for v in cases.values()
+    )
+    peer = drafts["stages"]["peer"]
+    history = drafts["stages"]["history"]
+    right = sum(v["final_correct"] for v in finals["stages"].values())
+    if not (
+        contrary == 6
+        and right == 39
+        and drafts["without_verified_final"] == ["40"]
+        and all(x["correct"] == [20, 20, 20] for x in (peer, history))
+        and peer["changes_after_history"] == 12
+    ):
+        raise ValueError("recheck the three handoffs and the missing self-review")
+    return (
+        f"[把另一路当作自身历史](CHECKOUT_PHASES.svg)，{contrary}/20 题会把支付前后判反。"
+        "[实际给 Sol 分屏交接](HARNESS_TRANSFER.md#第一百七十二轮结果)，"
+        "120 份登记稿的核定均符合当屏材料。"
+        f"先看另一路时，补历史后 {peer['plan_changes'][0]}/20 次改了首查建议。"
+        f"先看历史时，补另一路后 {history['plan_changes'][0]}/20 次改了建议。"
+        f"{right} 份终稿的核定正确，另一次超时。没有首错可用于验证自纠。"
+    )
+
+
 def checkpoint(folder=ROOT):
     same_reports, recovery_notes = followup_observations(folder)
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
@@ -2576,6 +2615,8 @@ def checkpoint(folder=ROOT):
 {receiver_handoff_observation(folder)}
 
 {resource_observation(folder)}
+
+{phase_observation(folder)}
 
 {rollout_observations(folder)}
 

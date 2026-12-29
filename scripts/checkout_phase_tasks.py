@@ -56,8 +56,12 @@ def source(orders):
     ]
 
 
-def archives(*, preflight=False):
-    read = phase.receiver.timing.read
+def archives(*, preflight=False, folder=None):
+    def read(path):
+        return phase.receiver.timing.read(
+            path if folder is None else folder / path.name
+        )
+
     old = read(phase.receiver.timing.SOURCE)
     first = read(phase.receiver.FILE)
     later = read(phase.capture.FILE)
