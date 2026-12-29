@@ -48,6 +48,19 @@ def test_paged_evidence_cannot_conflate_matched_quotes_and_real_errors(
         report.paged_observation(tmp_path)
 
 
+@pytest.mark.parametrize(
+    "field,change",
+    [("elapsed_ns", "9999999999"), ("late_ns", "100000001"), ("arm", "C")],
+)
+def test_recheck_repair_chart(tmp_path, field, change):
+    shutil.copyfile(report.ROOT / "SLOW_PHASES.csv", tmp_path / "SLOW_PHASES.csv")
+    _alter_reading(
+        tmp_path, "SLOW_READS.csv", {"stage": "1", "seq": "1"}, {field: change}
+    )
+    with pytest.raises(ValueError, match="product timings"):
+        report.slow_observation(tmp_path)
+
+
 def test_missing_witness_is_not_a_failed_answer(tmp_path):
     for name in (
         "INCIDENT_COPY.json",

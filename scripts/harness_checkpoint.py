@@ -1839,6 +1839,61 @@ def paged_observation(folder):
 - [其中一次交接](HARNESS_TRANSFER.md#第一百三十七轮结果)补查两次才有足够的压测证据。只补最新总表，非下单失败还有 0–40 次的可能。再结合下单表，连续累计前提下只有 0 次。不能因终稿没换主因就判定补查无效。"""
 
 
+def slow_observation(folder):
+    """Recover both repair contrasts directly from individual client times."""
+    from decimal import Decimal
+    from statistics import median
+
+    timings = load(folder, "SLOW_READS", ("stage", "seq"), 192)
+    phases = load(folder, "SLOW_PHASES", ("stage",), 8)
+    medians = {}
+    for n, arm in enumerate("ABDCCDBA", 1):
+        phase = phases[n - 1]
+        rows = [r for r in timings if r["stage"] == str(n)]
+        values = [int(r["elapsed_ns"]) for r in rows]
+        if (
+            (phase["stage"], phase["arm"]) != (str(n), arm)
+            or phase["valid"] != "True"
+            or phase["verified"] != "True"
+            or phase["delay_on"] != str(int(arm in "CD"))
+            or phase["limit_m"] != ("25" if arm in "BD" else "200")
+            or [r["seq"] for r in rows] != list(map(str, range(1, 25)))
+            or not all(
+                r["arm"] == arm
+                and r["status"] == "200"
+                and not r["error"]
+                and 0 <= int(r["late_ns"]) <= 100_000_000
+                for r in rows
+            )
+            or min(values) <= 0
+            or Decimal(phase["median_ms"]) * 1_000_000 != median(values)
+            or int(phase["slow"]) != sum(v >= 180_000_000 for v in values)
+        ):
+            raise ValueError("recheck product timings and actual treatment")
+        medians[n > 4, arm] = Decimal(phase["median_ms"])
+    link, cpu = [], []
+    for reverse in (False, True):
+        both = medians[reverse, "D"]
+        link.append(both - medians[reverse, "B"])
+        cpu.append(both - medians[reverse, "C"])
+    if not (min(link) > 500 and 0 < min(cpu) and max(cpu) < 50):
+        raise ValueError("recheck the joint repair decision")
+    retries = load(folder, "SLOW_RETRY", ("rejected",), 8)
+    if not all(
+        int(row["rejected"]) == i
+        and row["outcome"] == "same"
+        and i < int(row["exact"]) <= 23
+        and row["page_lines"] == row["later"]
+        for i, row in enumerate(retries, 7)
+    ):
+        raise ValueError("recheck rejected read matches")
+    return f"""### 先修哪处最影响等待
+
+[同一商品页的 192 次真实集群请求](SLOW_REPAIR.svg)里，两处同时变慢时，先恢复目录链路，中位耗时两遍分别少 {link[0]:,.0f}、{link[1]:,.0f} 毫秒。先放宽前端 CPU 上限，分别少 {cpu[0]:.0f}、{cpu[1]:.0f} 毫秒，未过双因判据。[同一批对照](HARNESS_TRANSFER.md#第一百三十九轮结果)中，目录恢复后再提额仍有收益。这些结果只适用于这次负载和商品。
+
+[一次调查连续 8 次传了多余参数](HARNESS_TRANSFER.md#第一百四十一轮结果)。第 7 次首先被拒，到第 23 次，8 张日志首页都已补回。该会话最终超时，现有证据不能把超时归因于这些错误。"""
+
+
 def checkpoint(folder=ROOT):
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
         old = [r for r in csv.DictReader(stream) if r["phase"] == "transfer"]
@@ -1888,6 +1943,8 @@ def checkpoint(folder=ROOT):
     return f"""# 排障 Agent 自纠进度
 
 **保留原 SOP。** Sol 复核时能指出个别错误原句，尚未证明能稳定找准首次跑偏的位置。
+
+{slow_observation(folder)}
 
 {replay_observation(folder)}
 
