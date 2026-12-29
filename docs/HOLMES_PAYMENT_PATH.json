@@ -1,0 +1,8 @@
+[
+{"tag":[3,3,"pods"],"runtime":[[21,34,"pods"]],"caller_pages":2,"charge_terms":0,"fx_repeat_included":84,"slot":"FL10-r1","turns":23,"progress":[1,2],"lines":[11,44,64,80],"payment":[1],"counts":[47,30,77,43]},
+{"tag":[4,5,"deployments"],"runtime":[],"caller_pages":4,"charge_terms":0,"fx_repeat_included":57,"slot":"FL10-r2","turns":22,"progress":[1],"lines":[40,41,56],"payment":[1],"counts":[125,41,57,99]},
+{"tag":[3,3,"pods"],"runtime":[],"caller_pages":1,"charge_terms":0,"fx_repeat_included":53,"slot":"FL10-r3","turns":27,"progress":[1,2],"lines":[10,38,64,66,67],"payment":[1],"counts":[78,40,53,64]},
+{"tag":[3,4,"pods"],"runtime":[],"fx_repeat_included":27,"caller_pages":3,"charge_terms":0,"slot":"FV02-r1","turns":20,"progress":[1,2],"lines":[23,37,58],"payment":[],"counts":[58,22,27,36]},
+{"tag":[2,2,"pods"],"runtime":[],"caller_pages":2,"charge_terms":0,"fx_repeat_included":106,"slot":"FV02-r2","turns":29,"progress":[1],"lines":[25,67],"payment":[],"counts":[9,11,97,20]},
+{"tag":[4,5,"deployments"],"runtime":[],"caller_pages":1,"charge_terms":0,"fx_repeat_included":36,"slot":"FV02-r3","turns":18,"progress":[1,2],"lines":[23,35,56,77,79,104],"payment":[2],"counts":[16,15,33,20],"gaps":{"0":{"candidates":[0,0,0,0],"distinct":0},"1":{"candidates":[1,1,1,1],"distinct":4,"matches":[{"ms":199,"ns":198961415,"endpoints":[[37,4,17],[35,5,16]],"fx_inside":0,"nearest_fx_ms":61985},{"ms":205,"ns":205073960,"endpoints":[[36,4,17],[35,3,16]],"fx_inside":0,"nearest_fx_ms":71838},{"ms":215,"ns":215019752,"endpoints":[[36,10,17],[35,4,16]],"fx_inside":0,"nearest_fx_ms":70094},{"ms":180,"ns":180173330,"endpoints":[[20,12,9],[19,1,9]],"fx_inside":3,"nearest_fx_ms":0}]},"10":{"candidates":[2,2,2,1],"distinct":4}}}
+]
