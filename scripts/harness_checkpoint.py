@@ -2721,6 +2721,35 @@ def history_quota_observation(folder):
     )
 
 
+def monitor_choice_observation(folder):
+    for name, expected in (
+        (
+            "MONITOR_RESTORE.json",
+            "8805948c79ac247166e7d744194b93563594d39947ab8ebf5ebb0225925d2061",
+        ),
+        (
+            "MONITOR_PILOT_RESTORE.json",
+            "1b6eff893b8e437b3b894587fd100cf1b5338d76deef972beebd6bb82f919cdd",
+        ),
+        (
+            "MONITOR_RESTORE_STEPS.json",
+            "78393dcabfc465dbf8bae5061719847b367ef8a045b881f05807a9985dd7cd76",
+        ),
+    ):
+        raw = (folder / name).read_text(encoding="utf-8")
+        if hashlib.sha256(raw.encode()).hexdigest() != expected:
+            raise ValueError("recheck the two-read retrieval and counterfactual comparison")
+    return (
+        "**[一份交接能定位到第二次选错](HARNESS_TRANSFER.md#第二百二十四轮结果)。** "
+        "42 份归档各做两次 Sol 交接。FV07-r3 首次补回第 17 次调用后，8 张候选里只有第 53 次能恢复两项下限。"
+        "两个会话都选了第 18 次。只换第二步已通过工具重放核验。另有 4 份从一开始就至少要 3 页。"
+        "指定核查项并限查两页时，[首批](HARNESS_TRANSFER.md#第二百二十二轮结果)和"
+        "[试跑主组](HARNESS_TRANSFER.md#第二百二十三轮结果)两组均恢复 7/9、5/6。"
+        "本地原件校验只反馈是否一致，含扩展组回查总数从 65 降至 28。"
+        "首次归因仅在可枚举的工具菜单上核验。"
+    )
+
+
 def monitor_preview_observation(folder):
     for name, expected in (
         (
@@ -3233,6 +3262,8 @@ def checkpoint(folder=ROOT):
 {readiness_priority_observation(folder)}
 
 {monitor_preview_observation(folder)}
+
+{monitor_choice_observation(folder)}
 
 **为什么还要保留原证据？** [一次真实的版本归属争议](HARNESS_TRANSFER.md#第一百九十八轮结果)中，第 2 步收到停止事件，第 24、25 步拿到订单日志。第 27 步终稿写三单走了旧版，复核器又断定旧实例已退出。两边都缺能确认实际承接实例的证据。[回看 42 份稿](HARNESS_TRANSFER.md#第一百九十九轮结果)，没再发现一份同样的矛盾。
 
