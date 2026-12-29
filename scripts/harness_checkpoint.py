@@ -2725,6 +2725,7 @@ def symptom_observation(folder):
     for name, digest in (
         ("SYMPTOM_REVIEW.json", "cf7a217fcb3067e06781495c55831864fad52a8e3470b83c4892eaf4358ca21c"),
         ("SYMPTOM_REGRADE.json", "2cdd1acf642204dcd1ecddd01492fbdf5a47eba01fdcf1ef22d72113417e2781"),
+        ("SYMPTOM_NUMBERING.json", "411e32ce9bc8eac5be82dbc165de22ebb0767c3f5200669f7a3c89e8ff7a41c8"),
     ):
         raw = (folder / name).read_text(encoding="utf8")
         if hashlib.sha256(raw.encode()).hexdigest() != digest:
@@ -2735,6 +2736,7 @@ def symptom_observation(folder):
         "只加采样范围句仍过 3 份，漏掉一次拒卡与页面慢无关。"
         "改对的都是同一现场。旧 36 稿中，逐条核对通过 22–25 份，简短提示 23–25 份。"
         "[逐项记录](HARNESS_TRANSFER.md#第二百三十五轮结果)显示模型有 6 次把次因编号从 1 开始，整份回退。"
+        "[另按唯一原文核对编号](HARNESS_TRANSFER.md#第二百三十七轮结果)，事后恢复 6 次输出，两遍均保住 6/6 项真次因，新稿均过 6/6。尚未换现场。"
     )
 
 
