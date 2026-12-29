@@ -7,8 +7,6 @@ import json
 import re
 from pathlib import Path
 
-import yaml
-
 ROOT = Path(__file__).resolve().parents[2]
 BASE = {
     "kubernetes-manifests-v0.10.3.yaml": "681b58e962f9fb1fa49854483f98ac52b01f53bae6fad7868dc758abcff86354",
@@ -28,6 +26,8 @@ def require(ok):
 
 
 def lesson():
+    import yaml
+
     with (ROOT / "scenarios/boutique_v4.yaml").open(encoding="utf8") as f:
         for line in f:
             if line.startswith("- id: FL05\n"):
@@ -59,6 +59,8 @@ def labels(ns):
 
 
 def render(ns):
+    import yaml
+
     tags = labels(ns)
     namespace = {
         "apiVersion": "v1",

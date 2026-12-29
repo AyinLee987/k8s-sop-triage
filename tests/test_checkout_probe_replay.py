@@ -136,6 +136,7 @@ def test_dual_probes_count_physical_once_and_do_not_mutate(dual):
     assert summary["passed"] and summary["timed"] == 312
     assert summary["states"] == {"fast": 36, "slow": 276}
     assert summary["legacy_valid_stages"] == list(range(1, 14))
+    assert summary["legacy_prefix_windows"] == 13
     assert summary["same_as_whole_rpc"] == 26 and not summary["reasons"]
     assert summary["probe_count"] == 6 * 13 * 7
     assert len(calls) == 13 and rows[1]["B"]["five"] is None
@@ -165,6 +166,8 @@ def test_clock_jumps_are_unknown_and_stay_in_the_denominator(dual, count):
         "outside_wall": count,
     }
     assert 2 not in result["legacy_valid_stages"]
+    assert result["legacy_prefix_windows"] == 1
+    assert len(result["legacy_valid_stages"]) == 12
 
 
 def test_valid_whole_rpc_does_not_establish_pre_payment_delay(dual):

@@ -1156,3 +1156,31 @@ def test_handoff_requires_matching_evidence_at_each_stage(tmp_path, fault):
         writer.writerows(rows)
     with pytest.raises(ValueError):
         report.count_handoff_observation(tmp_path)
+
+
+def test_probe_comparison_is_about_review_order():
+    text = report.checkout_probe_observation(report.ROOT)
+    assert "312 笔模拟订单" in text and "14/18" in text and "18/18" in text
+    assert "10 次注入" in text and "未测 Agent 整题得分" in text
+
+
+@pytest.mark.parametrize("target", ["missing", "extra", "clocks", "late", "restarted"])
+def test_probe_summary_needs_both_nested_and_full_data(tmp_path, target):
+    main = tmp_path / "CHECKOUT_CLOCK_TRIAL.json"
+    side = tmp_path / "CHECKOUT_PROBE_WINDOWS.json"
+    data = json.loads((report.ROOT / main.name).read_text(encoding="utf8"))
+    pages = json.loads((report.ROOT / side.name).read_text(encoding="utf8"))
+    if target == "missing":
+        pages[0]["pages"][1] = {"miss": "inactive"}
+    elif target == "extra":
+        pages[1]["pages"].append(pages[1]["pages"][0])
+    elif target == "clocks":
+        data["windows"][0]["clocks"][2][3] += 1
+    elif target == "late":
+        pages[0]["pages"][0]["lag"] = 2
+    elif target == "restarted":
+        data["windows"][0]["after"]["values"]["A"]["epoch"] = "other"
+    main.write_text(json.dumps(data), encoding="utf8")
+    side.write_text(json.dumps(pages), encoding="utf8")
+    with pytest.raises(ValueError):
+        report.checkout_probe_observation(tmp_path)

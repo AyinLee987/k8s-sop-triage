@@ -80,6 +80,7 @@ def replay(data):
     require(type(check) is dict and check.keys() == TIMES)
     require(type(windows) is list and len(windows) == len(choice.ORDER))
     _, smoke, last = measurements(check, 0, None)
+    smoke_ok, _ = audit(smoke, None)
     previous = None
     prior_sent = smoke[-1][0][2]
     old_ok = []
@@ -116,12 +117,18 @@ def replay(data):
         previous = item["after"]
         prior_sent = samples[-1][0][2]
     result = choice.summarize(decisions, clocked=True)
+    # A live R149 run would have stopped, whereas the independent count
+    # below still evaluates every subsequent window on its own merits.
+    legacy_prefix = next(
+        (i - 1 for i in range(1, len(windows) + 1) if i not in old_ok), len(windows)
+    )
     result.update(
         {
             "timed": sum(states.values()),
             "states": dict(states),
             "reasons": dict(reasons),
             "legacy_valid_stages": old_ok,
+            "legacy_prefix_windows": legacy_prefix if smoke_ok else 0,
             "cross_order_nonincreasing": backwards,
             "same_as_whole_rpc": same,
             "max_late_ms": max(t["max_late_ms"] for t in timings),

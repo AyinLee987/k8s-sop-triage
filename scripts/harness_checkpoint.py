@@ -2230,6 +2230,43 @@ def cart_live_observation(folder):
     )
 
 
+def checkout_probe_observation(folder):
+    """Use the same de-identified counters and interval checks as the detailed report."""
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import checkout_clock_trial as trial
+        from scripts import checkout_probe_windows as nested
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    main = trial.read(folder / trial.SOURCE.name)
+    extra = trial.read(folder / nested.FILE.name)
+    _, _, scores = trial.replay(main)
+    windows = nested.assess(extra, main)
+    eligible = scores["five"]["correct"] + scores["five"]["missed"]
+    if not (
+        scores["passed"]
+        and eligible == 18
+        and all(c["all_probes_fast"] for c in scores["controls"])
+        and scores["success"]["unselected"] == 26
+        and all(windows[k]["matching"] == 7 for k in (45, 60))
+        and windows[15]["available"] == 7
+        and not windows[15]["all_usable"]
+    ):
+        raise ValueError("revisit checkout coverage and timing before publication")
+    return (
+        f"[真实集群的 {scores['timed']} 笔模拟订单](HARNESS_TRANSFER.md#第一百五十一轮结果)中，"
+        f"{scores['probe_count']} 次存活检查全部成功。只看成败无法给服务排序。"
+        f"按耗时排查，四个候选服务覆盖了 {scores['four']['correct']}/{eligible} 个受入口延迟影响的路径观测，"
+        f"加上购物车后为 {scores['five']['correct']}/{eligible}。"
+        "其余 8 个观测均未指定先查哪项，其中 5 个业务仍慢。"
+        "两条路径共用部分探针，这些观测来自 10 次注入。\n\n"
+        "后 7 组里，等 15 秒没有一组凑齐六路所需样本，"
+        "等 45 秒全部凑齐，快慢判断均与 75 秒一致。仅验证补查顺序，未测 Agent 整题得分。"
+    )
+
+
 def checkpoint(folder=ROOT):
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
         old = [r for r in csv.DictReader(stream) if r["phase"] == "transfer"]
@@ -2287,6 +2324,8 @@ def checkpoint(folder=ROOT):
 {catalog_live_observation(folder)}
 
 {cart_live_observation(folder)}
+
+{checkout_probe_observation(folder)}
 
 {slow_observation(folder)}
 
