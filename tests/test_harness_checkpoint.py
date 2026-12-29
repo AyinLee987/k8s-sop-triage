@@ -13,6 +13,14 @@ def test_generated_checkpoint_matches_checked_in_copy():
     )
 
 
+def test_receiver_distinguishes_probe_success_from_location():
+    paragraph = report.receiver_observation(report.ROOT)
+    assert "264 笔模拟订单" in paragraph
+    assert "没有一次超过 100 毫秒" in paragraph
+    assert "6/10 到 10/10" in paragraph and "12 个对照中未误指" in paragraph
+    assert "只验证了这批数据" in paragraph
+
+
 def test_rollout_counts_do_not_turn_missing_records_into_model_errors():
     text = report.rollout_observations(report.ROOT)
     assert "1,334 次" in text and "209 次未留下成功摘要" in text

@@ -1,0 +1,196 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="832" viewBox="0 0 1180 832" role="img" aria-labelledby="title desc" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<title id="title">纳入结算探针后，100 ms 阈值命中结算入口 0/4 次，25 ms 命中 4/4 次</title>
+<desc id="desc">标题比较纳入本路结算探针后的两种阈值。每窗给出两路整单耗时中位数和干预对象的探针耗时超过阈值的次数。下表对比四种规则。每次购物车干预都影响两条路径。</desc>
+<rect x="0.00" y="0" width="1180.00" height="832" fill="#ffffff"/>
+<text x="36" y="35" fill="#007568" font-size="16" font-weight="700" text-anchor="start">R166   /   本地 Kubernetes 隔离副本    ·    264 笔模拟订单    ·    679 次存活探测全部成功</text>
+<text x="36" y="80" fill="#142f48" font-size="30" font-weight="700" text-anchor="start">纳入结算探针后，100 ms 阈值命中结算入口 0/4 次，25 ms 命中 4/4 次</text>
+<text x="36" y="113" fill="#486277" font-size="16" font-weight="400" text-anchor="start">每窗每路 12 笔。B 路目录固定多等 185 ms。干预时，结算入口另加 22 ± 3 ms，目录或购物车入口另加 185 ± 25 ms。</text>
+<text x="36" y="174" fill="#486277" font-size="15" font-weight="700" text-anchor="start">窗口</text>
+<text x="102" y="174" fill="#486277" font-size="15" font-weight="700" text-anchor="start">加延迟的入口</text>
+<text x="224" y="148" fill="#142f48" font-size="16" font-weight="700" text-anchor="start">整单耗时中位数（ms）</text>
+<text x="456" y="148" fill="#486277" font-size="15" font-weight="400" text-anchor="start">虚线为整单 100 ms 分界</text>
+<text x="778" y="174" fill="#007568" font-size="16" font-weight="700" text-anchor="middle">●  A 路</text>
+<text x="873" y="174" fill="#b64a19" font-size="16" font-weight="700" text-anchor="middle">■  B 路</text>
+<text x="1035" y="148" fill="#142f48" font-size="15" font-weight="700" text-anchor="middle">该入口探针超过阈值次数 / 总数</text>
+<text x="980" y="174" fill="#486277" font-size="15" font-weight="400" text-anchor="middle">&gt; 100 ms</text>
+<text x="1090" y="174" fill="#486277" font-size="15" font-weight="400" text-anchor="middle">&gt; 25 ms</text>
+<rect x="26.00" y="220" width="1128.00" height="34" fill="#e9f6f3"/>
+<rect x="26.00" y="254" width="1128.00" height="34" fill="#e9f6f3"/>
+<rect x="26.00" y="288" width="1128.00" height="34" fill="#f3f6f9"/>
+<rect x="26.00" y="322" width="1128.00" height="34" fill="#f3f6f9"/>
+<rect x="26.00" y="390" width="1128.00" height="34" fill="#f3f6f9"/>
+<rect x="26.00" y="424" width="1128.00" height="34" fill="#f3f6f9"/>
+<rect x="26.00" y="458" width="1128.00" height="34" fill="#e9f6f3"/>
+<rect x="26.00" y="492" width="1128.00" height="34" fill="#e9f6f3"/>
+<rect x="224.00" y="186" width="1.00" height="374" fill="#d3dfe7"/>
+<text x="224" y="174" fill="#486277" font-size="14" font-weight="400" text-anchor="middle">0</text>
+<rect x="463.00" y="186" width="1.00" height="374" fill="#d3dfe7"/>
+<text x="463" y="174" fill="#486277" font-size="14" font-weight="400" text-anchor="middle">500</text>
+<rect x="702.00" y="186" width="1.00" height="374" fill="#d3dfe7"/>
+<text x="702" y="174" fill="#486277" font-size="14" font-weight="400" text-anchor="middle">1000</text>
+<path d="M271.80 186 v374" stroke="#486277" stroke-dasharray="4 4"/>
+<g id="window-1">
+<text x="51" y="209" fill="#486277" font-size="15" font-weight="400" text-anchor="middle">01</text>
+<text x="102" y="209" fill="#142f48" font-size="16" font-weight="400" text-anchor="start">无</text>
+<rect x="224.00" y="196" width="4.58" height="4" fill="#007568"/>
+<circle cx="228.58" cy="198" r="4" fill="#007568"/>
+<text x="778" y="209" fill="#007568" font-size="16" font-weight="700" text-anchor="middle">9.6</text>
+<rect x="224.00" y="206" width="93.58" height="4" fill="#b64a19"/>
+<rect x="313.58" y="204" width="8.00" height="8" fill="#b64a19"/>
+<text x="873" y="209" fill="#b64a19" font-size="16" font-weight="700" text-anchor="middle">195.8</text>
+<text x="980" y="209" fill="#142f48" font-size="16" font-weight="400" text-anchor="middle">—</text>
+<text x="1090" y="209" fill="#142f48" font-size="16" font-weight="400" text-anchor="middle">—</text>
+</g>
+<g id="window-2">
+<text x="51" y="243" fill="#486277" font-size="15" font-weight="400" text-anchor="middle">02</text>
+<text x="102" y="243" fill="#142f48" font-size="16" font-weight="700" text-anchor="start">A 路结算</text>
+<rect x="224.00" y="230" width="114.19" height="4" fill="#007568"/>
+<circle cx="338.19" cy="232" r="4" fill="#007568"/>
+<text x="778" y="243" fill="#007568" font-size="16" font-weight="700" text-anchor="middle">238.9</text>
+<rect x="224.00" y="240" width="93.60" height="4" fill="#b64a19"/>
+<rect x="313.60" y="238" width="8.00" height="8" fill="#b64a19"/>
+<text x="873" y="243" fill="#b64a19" font-size="16" font-weight="700" text-anchor="middle">195.8</text>
+<text x="980" y="243" fill="#142f48" font-size="16" font-weight="700" text-anchor="middle">0/8</text>
+<text x="1090" y="243" fill="#142f48" font-size="16" font-weight="700" text-anchor="middle">8/8</text>
+</g>
+<g id="window-3">
+<text x="51" y="277" fill="#486277" font-size="15" font-weight="400" text-anchor="middle">03</text>
+<text x="102" y="277" fill="#142f48" font-size="16" font-weight="700" text-anchor="start">B 路结算</text>
+<rect x="224.00" y="264" width="5.11" height="4" fill="#007568"/>
+<circle cx="229.11" cy="266" r="4" fill="#007568"/>
+<text x="778" y="277" fill="#007568" font-size="16" font-weight="700" text-anchor="middle">10.7</text>
+<rect x="224.00" y="274" width="202.44" height="4" fill="#b64a19"/>
+<rect x="422.44" y="272" width="8.00" height="8" fill="#b64a19"/>
+<text x="873" y="277" fill="#b64a19" font-size="16" font-weight="700" text-anchor="middle">423.5</text>
+<text x="980" y="277" fill="#142f48" font-size="16" font-weight="700" text-anchor="middle">0/8</text>
+<text x="1090" y="277" fill="#142f48" font-size="16" font-weight="700" text-anchor="middle">8/8</text>
+</g>
+<g id="window-4">
+<text x="51" y="311" fill="#486277" font-size="15" font-weight="400" text-anchor="middle">04</text>
+<text x="102" y="311" fill="#142f48" font-size="16" font-weight="400" text-anchor="start">共享购物车</text>
+<rect x="224.00" y="298" width="354.02" height="4" fill="#007568"/>
+<circle cx="578.02" cy="300" r="4" fill="#007568"/>
+<text x="778" y="311" fill="#007568" font-size="16" font-weight="700" text-anchor="middle">740.6</text>
+<rect x="224.00" y="308" width="443.75" height="4" fill="#b64a19"/>
+<rect x="663.75" y="306" width="8.00" height="8" fill="#b64a19"/>
+<text x="873" y="311" fill="#b64a19" font-size="16" font-weight="700" text-anchor="middle">928.3</text>
+<text x="980" y="311" fill="#142f48" font-size="16" font-weight="400" text-anchor="middle">7/7</text>
+<text x="1090" y="311" fill="#142f48" font-size="16" font-weight="400" text-anchor="middle">7/7</text>
+</g>
+<g id="window-5">
+<text x="51" y="345" fill="#486277" font-size="15" font-weight="400" text-anchor="middle">05</text>
+<text x="102" y="345" fill="#142f48" font-size="16" font-weight="400" text-anchor="start">A 路目录</text>
+<rect x="224.00" y="332" width="95.40" height="4" fill="#007568"/>
+<circle cx="319.40" cy="334" r="4" fill="#007568"/>
+<text x="778" y="345" fill="#007568" font-size="16" font-weight="700" text-anchor="middle">199.6</text>
+<rect x="224.00" y="342" width="93.26" height="4" fill="#b64a19"/>
+<rect x="313.26" y="340" width="8.00" height="8" fill="#b64a19"/>
+<text x="873" y="345" fill="#b64a19" font-size="16" font-weight="700" text-anchor="middle">195.1</text>
+<text x="980" y="345" fill="#142f48" font-size="16" font-weight="400" text-anchor="middle">7/7</text>
+<text x="1090" y="345" fill="#142f48" font-size="16" font-weight="400" text-anchor="middle">7/7</text>
+</g>
+<g id="window-6">
+<text x="51" y="379" fill="#486277" font-size="15" font-weight="400" text-anchor="middle">06</text>
+<text x="102" y="379" fill="#142f48" font-size="16" font-weight="400" text-anchor="start">无</text>
+<rect x="224.00" y="366" width="4.04" height="4" fill="#007568"/>
+<circle cx="228.04" cy="368" r="4" fill="#007568"/>
+<text x="778" y="379" fill="#007568" font-size="16" font-weight="700" text-anchor="middle">8.5</text>
+<rect x="224.00" y="376" width="93.23" height="4" fill="#b64a19"/>
+<rect x="313.23" y="374" width="8.00" height="8" fill="#b64a19"/>
+<text x="873" y="379" fill="#b64a19" font-size="16" font-weight="700" text-anchor="middle">195.0</text>
+<text x="980" y="379" fill="#142f48" font-size="16" font-weight="400" text-anchor="middle">—</text>
+<text x="1090" y="379" fill="#142f48" font-size="16" font-weight="400" text-anchor="middle">—</text>
+</g>
+<g id="window-7">
+<text x="51" y="413" fill="#486277" font-size="15" font-weight="400" text-anchor="middle">07</text>
+<text x="102" y="413" fill="#142f48" font-size="16" font-weight="400" text-anchor="start">A 路目录</text>
+<rect x="224.00" y="400" width="94.17" height="4" fill="#007568"/>
+<circle cx="318.17" cy="402" r="4" fill="#007568"/>
+<text x="778" y="413" fill="#007568" font-size="16" font-weight="700" text-anchor="middle">197.0</text>
+<rect x="224.00" y="410" width="92.96" height="4" fill="#b64a19"/>
+<rect x="312.96" y="408" width="8.00" height="8" fill="#b64a19"/>
+<text x="873" y="413" fill="#b64a19" font-size="16" font-weight="700" text-anchor="middle">194.5</text>
+<text x="980" y="413" fill="#142f48" font-size="16" font-weight="400" text-anchor="middle">7/7</text>
+<text x="1090" y="413" fill="#142f48" font-size="16" font-weight="400" text-anchor="middle">7/7</text>
+</g>
+<g id="window-8">
+<text x="51" y="447" fill="#486277" font-size="15" font-weight="400" text-anchor="middle">08</text>
+<text x="102" y="447" fill="#142f48" font-size="16" font-weight="400" text-anchor="start">共享购物车</text>
+<rect x="224.00" y="434" width="349.50" height="4" fill="#007568"/>
+<circle cx="573.50" cy="436" r="4" fill="#007568"/>
+<text x="778" y="447" fill="#007568" font-size="16" font-weight="700" text-anchor="middle">731.2</text>
+<rect x="224.00" y="444" width="448.23" height="4" fill="#b64a19"/>
+<rect x="668.23" y="442" width="8.00" height="8" fill="#b64a19"/>
+<text x="873" y="447" fill="#b64a19" font-size="16" font-weight="700" text-anchor="middle">937.7</text>
+<text x="980" y="447" fill="#142f48" font-size="16" font-weight="400" text-anchor="middle">8/8</text>
+<text x="1090" y="447" fill="#142f48" font-size="16" font-weight="400" text-anchor="middle">8/8</text>
+</g>
+<g id="window-9">
+<text x="51" y="481" fill="#486277" font-size="15" font-weight="400" text-anchor="middle">09</text>
+<text x="102" y="481" fill="#142f48" font-size="16" font-weight="700" text-anchor="start">B 路结算</text>
+<rect x="224.00" y="468" width="4.25" height="4" fill="#007568"/>
+<circle cx="228.25" cy="470" r="4" fill="#007568"/>
+<text x="778" y="481" fill="#007568" font-size="16" font-weight="700" text-anchor="middle">8.9</text>
+<rect x="224.00" y="478" width="200.38" height="4" fill="#b64a19"/>
+<rect x="420.38" y="476" width="8.00" height="8" fill="#b64a19"/>
+<text x="873" y="481" fill="#b64a19" font-size="16" font-weight="700" text-anchor="middle">419.2</text>
+<text x="980" y="481" fill="#142f48" font-size="16" font-weight="700" text-anchor="middle">0/8</text>
+<text x="1090" y="481" fill="#142f48" font-size="16" font-weight="700" text-anchor="middle">8/8</text>
+</g>
+<g id="window-10">
+<text x="51" y="515" fill="#486277" font-size="15" font-weight="400" text-anchor="middle">10</text>
+<text x="102" y="515" fill="#142f48" font-size="16" font-weight="700" text-anchor="start">A 路结算</text>
+<rect x="224.00" y="502" width="113.32" height="4" fill="#007568"/>
+<circle cx="337.32" cy="504" r="4" fill="#007568"/>
+<text x="778" y="515" fill="#007568" font-size="16" font-weight="700" text-anchor="middle">237.1</text>
+<rect x="224.00" y="512" width="93.15" height="4" fill="#b64a19"/>
+<rect x="313.15" y="510" width="8.00" height="8" fill="#b64a19"/>
+<text x="873" y="515" fill="#b64a19" font-size="16" font-weight="700" text-anchor="middle">194.9</text>
+<text x="980" y="515" fill="#142f48" font-size="16" font-weight="700" text-anchor="middle">0/8</text>
+<text x="1090" y="515" fill="#142f48" font-size="16" font-weight="700" text-anchor="middle">8/8</text>
+</g>
+<g id="window-11">
+<text x="51" y="549" fill="#486277" font-size="15" font-weight="400" text-anchor="middle">11</text>
+<text x="102" y="549" fill="#142f48" font-size="16" font-weight="400" text-anchor="start">无</text>
+<rect x="224.00" y="536" width="4.29" height="4" fill="#007568"/>
+<circle cx="228.29" cy="538" r="4" fill="#007568"/>
+<text x="778" y="549" fill="#007568" font-size="16" font-weight="700" text-anchor="middle">9.0</text>
+<rect x="224.00" y="546" width="93.44" height="4" fill="#b64a19"/>
+<rect x="313.44" y="544" width="8.00" height="8" fill="#b64a19"/>
+<text x="873" y="549" fill="#b64a19" font-size="16" font-weight="700" text-anchor="middle">195.5</text>
+<text x="980" y="549" fill="#142f48" font-size="16" font-weight="400" text-anchor="middle">—</text>
+<text x="1090" y="549" fill="#142f48" font-size="16" font-weight="400" text-anchor="middle">—</text>
+</g>
+<rect x="26.00" y="577" width="1128.00" height="153" fill="#f3f6f9"/>
+<text x="42" y="605" fill="#142f48" font-size="17" font-weight="700" text-anchor="start">程序按路径判读</text>
+<text x="42" y="640" fill="#142f48" font-size="16" font-weight="700" text-anchor="start">命中受干预入口</text>
+<text x="42" y="674" fill="#142f48" font-size="16" font-weight="400" text-anchor="start">其中命中结算入口</text>
+<text x="42" y="708" fill="#142f48" font-size="16" font-weight="400" text-anchor="start">对照中误指或多报</text>
+<g id="five_100">
+<text x="353" y="605" fill="#142f48" font-size="16" font-weight="700" text-anchor="middle">五个下游 · 100 ms</text>
+<text x="353" y="640" fill="#007568" font-size="22" font-weight="700" text-anchor="middle">6/10</text>
+<text x="353" y="674" fill="#142f48" font-size="17" font-weight="400" text-anchor="middle">0/4</text>
+<text x="353" y="708" fill="#142f48" font-size="17" font-weight="400" text-anchor="middle">0/12</text>
+</g>
+<g id="six_100">
+<text x="575" y="605" fill="#142f48" font-size="16" font-weight="700" text-anchor="middle">再加结算 · 100 ms</text>
+<text x="575" y="640" fill="#007568" font-size="22" font-weight="700" text-anchor="middle">6/10</text>
+<text x="575" y="674" fill="#142f48" font-size="17" font-weight="400" text-anchor="middle">0/4</text>
+<text x="575" y="708" fill="#142f48" font-size="17" font-weight="400" text-anchor="middle">0/12</text>
+</g>
+<g id="five_25">
+<text x="797" y="605" fill="#142f48" font-size="16" font-weight="700" text-anchor="middle">五个下游 · 25 ms</text>
+<text x="797" y="640" fill="#007568" font-size="22" font-weight="700" text-anchor="middle">6/10</text>
+<text x="797" y="674" fill="#142f48" font-size="17" font-weight="400" text-anchor="middle">0/4</text>
+<text x="797" y="708" fill="#142f48" font-size="17" font-weight="400" text-anchor="middle">0/12</text>
+</g>
+<g id="six_25">
+<text x="1019" y="605" fill="#142f48" font-size="16" font-weight="700" text-anchor="middle">再加结算 · 25 ms</text>
+<text x="1019" y="640" fill="#007568" font-size="22" font-weight="700" text-anchor="middle">10/10</text>
+<text x="1019" y="674" fill="#142f48" font-size="17" font-weight="400" text-anchor="middle">4/4</text>
+<text x="1019" y="708" fill="#142f48" font-size="17" font-weight="400" text-anchor="middle">0/12</text>
+</g>
+<text x="36" y="758" fill="#486277" font-size="16" font-weight="400" text-anchor="start">每窗 A、B 两路各计一次。共享购物车每次影响两路，8 次干预对应 10 次受影响观测，其余 12 次为对照。</text>
+<text x="36" y="787" fill="#486277" font-size="16" font-weight="400" text-anchor="start">每路至少 10 单超过 100 ms，且仅一项探针超过阈值的比例达到 80%、其余均不超过 20%，程序才指向该项。</text>
+<text x="36" y="816" fill="#486277" font-size="16" font-weight="400" text-anchor="start">25 ms 是已知延迟范围后选的探索阈值。命中只表示优先核查位置与干预一致，尚未验证根因或 Agent 表现。</text>
+</svg>

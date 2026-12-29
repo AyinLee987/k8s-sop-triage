@@ -2401,6 +2401,45 @@ def rollout_observations(folder):
     )
 
 
+def receiver_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import checkout_receiver_replay as receiver
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    data = receiver.timing.read(folder / "CHECKOUT_RECEIVER.json")
+    _, views, summary = receiver.replay(data)
+    total = sum(t["count"] for v in views for t in v["physical"].values())
+    acted = [
+        v["physical"][code]
+        for v, code in zip(views, receiver.choice.ORDER, strict=True)
+        if code in ("L", "M")
+    ]
+    over25 = sum(t["count"] - t["le25"] for t in acted)
+    over100 = sum(t["slow"] for t in acted)
+    n = sum(t["count"] for t in acted)
+    old = summary["six_100"]
+    new = summary["six_25"]
+    if not (
+        summary["passed"]
+        and n == over25
+        and not over100
+        and old["correct"] == 6
+        and old["by_target"]["L"]["correct"] == 0
+        and new["correct"] == 10
+    ):
+        raise ValueError("recheck the receiver probe and the timing control")
+    return (
+        f"[本地真实集群的 264 笔模拟订单](HARNESS_TRANSFER.md#第一百六十六轮结果)中，"
+        f"{total} 次存活检查全部成功。四次结算入口加延迟时，相关探针 {n} 次均超过 25 毫秒，"
+        "没有一次超过 100 毫秒。同看六项探针，"
+        f"[程序首查命中](CHECKOUT_RECEIVER.svg)从 {old['correct']}/10 到 {new['correct']}/10，"
+        "新规则在 12 个对照中未误指。25 毫秒按已知延迟范围选取，只验证了这批数据。"
+    )
+
+
 def checkpoint(folder=ROOT):
     same_reports, recovery_notes = followup_observations(folder)
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
@@ -2451,6 +2490,8 @@ def checkpoint(folder=ROOT):
     return f"""# 排障 Agent 自纠进度
 
 **保留原 SOP。** Sol 复核时能指出个别错误原句，尚未证明能稳定找准首次跑偏的位置。
+
+{receiver_observation(folder)}
 
 {rollout_observations(folder)}
 

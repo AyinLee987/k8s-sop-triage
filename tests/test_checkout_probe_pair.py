@@ -6,6 +6,7 @@ import pytest
 
 from experiments.business import checkout_probe_pair as pair
 from experiments.business import incident_copy, slow_control
+from scripts import checkout_receiver_probe as receiver
 
 NS = "sop-copy-0123456789ab"
 IPS = {s: f"10.244.0.{i}" for i, s in enumerate("ABTRPXQELM", 40)}
@@ -280,6 +281,21 @@ def test_untrusted_target_rejected(live, path, value):
     obj[field] = value
     with pytest.raises(ValueError):
         pair.validate(NS, *live)
+
+
+@pytest.mark.parametrize("side", list("ATLM"))
+def test_receiver_destinations_keep_identity_and_address_guards(live, side):
+    pods = live[0]
+    pod = next(p for p in pods if p["metadata"]["name"] == pair.PODS[side])
+    uid = pod["metadata"]["uid"]
+    assert receiver.destination(NS, pod, iter(pods), uid, side) == IPS[side]
+    with pytest.raises(ValueError):
+        receiver.destination(NS, pod, pods, "replaced", side)
+    shadow = {"metadata": {"uid": "different"}, "status": {"podIP": IPS[side]}}
+    with pytest.raises(ValueError):
+        receiver.destination(NS, pod, [*pods, shadow], uid, side)
+    with pytest.raises(ValueError):
+        receiver.destination(NS, pod, pods, uid, "L" if side != "L" else "M")
 
 
 @pytest.mark.parametrize("side", list("ATPXQ"))
