@@ -1,0 +1,294 @@
+<svg aria-labelledby="title description" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" xmlns="http://www.w3.org/2000/svg" role="img" width="1080" height="646" viewBox="0 0 1080 646">
+  <title id="title">历史问题第一次被列为次因，复核器找对位置了吗？</title>
+  <desc id="description">上三份原稿在正文首次明确称次因，下四份首次出现在清单。每种方法两列分别为第一、二遍。分开读再合并沿用前两组的同一遍结果。</desc>
+  <rect x="0" y="0" width="1080" height="646" fill="white" rx="0" />
+  <text text-anchor="start" font-size="28" font-weight="700" x="30" y="43" fill="#142c3e">历史问题第一次被列为次因，复核器找对位置了吗？</text>
+  <text text-anchor="end" font-size="17" font-weight="700" x="1050" y="42" fill="#006e67">V4    /    第 191 轮</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="30" y="76" fill="#486175">Astra high 复核 7 份目标原稿，FV08 两稿来自同一现场。分开读再合并复用前两组同一遍的结果。</text>
+  <rect x="30" y="94" width="1020" height="1" fill="#cfdee4" rx="0" />
+  <text text-anchor="start" font-size="17" font-weight="700" x="30" y="123" fill="#142c3e">原稿</text>
+  <text text-anchor="start" font-size="17" font-weight="700" x="151" y="123" fill="#142c3e">历史异常</text>
+  <text text-anchor="start" font-size="16" font-weight="700" x="30" y="153" fill="#486175">首次出现在正文</text>
+  <text text-anchor="start" font-size="16" font-weight="700" x="30" y="295" fill="#486175">首次出现在清单</text>
+  <rect x="162" y="289" width="888" height="1" fill="#cfdee4" rx="0" />
+  <text text-anchor="start" font-size="17" font-weight="700" x="30" y="190" fill="#142c3e">FV01</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="87" y="190" fill="#486175">Sol</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="151" y="190" fill="#142c3e">目录切换时出错</text>
+  <text text-anchor="start" font-size="17" font-weight="700" x="30" y="228" fill="#142c3e">FV08</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="87" y="228" fill="#486175">Astra</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="151" y="228" fill="#142c3e">广告缩容后等待</text>
+  <text text-anchor="start" font-size="17" font-weight="700" x="30" y="266" fill="#142c3e">FV08</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="87" y="266" fill="#486175">Sol</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="151" y="266" fill="#142c3e">广告缩容后等待</text>
+  <text text-anchor="start" font-size="17" font-weight="700" x="30" y="337" fill="#142c3e">FL04</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="87" y="337" fill="#486175">Sol</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="151" y="337" fill="#142c3e">购物车连接被拒</text>
+  <text text-anchor="start" font-size="17" font-weight="700" x="30" y="375" fill="#142c3e">FL07</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="87" y="375" fill="#486175">Sol</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="151" y="375" fill="#142c3e">购物车连接超时</text>
+  <text text-anchor="start" font-size="17" font-weight="700" x="30" y="413" fill="#142c3e">FL10</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="87" y="413" fill="#486175">Sol</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="151" y="413" fill="#142c3e">支付拒付</text>
+  <text text-anchor="start" font-size="17" font-weight="700" x="30" y="451" fill="#142c3e">FV06</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="87" y="451" fill="#486175">Sol</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="151" y="451" fill="#142c3e">商品页广告等待</text>
+  <rect x="24" y="468" width="1032" height="40" fill="#e3f3ef" rx="4" />
+  <text text-anchor="start" font-size="17" font-weight="700" x="30" y="494" fill="#006e67">找到首次位置</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="30" y="534" fill="#142c3e">第一条提醒就找对</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="393" y="123" fill="#142c3e">只读正文</text>
+  <text text-anchor="middle" font-size="15" font-weight="400" x="350" y="153" fill="#486175">第1遍</text>
+  <rect x="309" y="168" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV01 Sol　目录切换时出错　只读正文　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="350" y="190" fill="white">命中</text>
+  <rect x="309" y="206" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV08 Astra　广告缩容后等待　只读正文　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="350" y="228" fill="white">命中</text>
+  <rect x="309" y="244" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV08 Sol　广告缩容后等待　只读正文　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="350" y="266" fill="white">命中</text>
+  <rect x="309" y="315" width="82" height="32" fill="#f5f7fa" rx="4">
+    <title>FL04 Sol　购物车连接被拒　只读正文　第1遍　不可见</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="350" y="337" fill="#5d7282">不可见</text>
+  <rect x="309" y="353" width="82" height="32" fill="#f5f7fa" rx="4">
+    <title>FL07 Sol　购物车连接超时　只读正文　第1遍　不可见</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="350" y="375" fill="#5d7282">不可见</text>
+  <rect x="309" y="391" width="82" height="32" fill="#f5f7fa" rx="4">
+    <title>FL10 Sol　支付拒付　只读正文　第1遍　不可见</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="350" y="413" fill="#5d7282">不可见</text>
+  <rect x="309" y="429" width="82" height="32" fill="#f5f7fa" rx="4">
+    <title>FV06 Sol　商品页广告等待　只读正文　第1遍　不可见</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="350" y="451" fill="#5d7282">不可见</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="350" y="495" fill="#006e67">3/3</text>
+  <text text-anchor="middle" font-size="17" font-weight="400" x="350" y="534" fill="#142c3e">3/3</text>
+  <text text-anchor="middle" font-size="15" font-weight="400" x="436" y="153" fill="#486175">第2遍</text>
+  <rect x="395" y="168" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV01 Sol　目录切换时出错　只读正文　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="436" y="190" fill="white">命中</text>
+  <rect x="395" y="206" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV08 Astra　广告缩容后等待　只读正文　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="436" y="228" fill="white">命中</text>
+  <rect x="395" y="244" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV08 Sol　广告缩容后等待　只读正文　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="436" y="266" fill="white">命中</text>
+  <rect x="395" y="315" width="82" height="32" fill="#f5f7fa" rx="4">
+    <title>FL04 Sol　购物车连接被拒　只读正文　第2遍　不可见</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="436" y="337" fill="#5d7282">不可见</text>
+  <rect x="395" y="353" width="82" height="32" fill="#f5f7fa" rx="4">
+    <title>FL07 Sol　购物车连接超时　只读正文　第2遍　不可见</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="436" y="375" fill="#5d7282">不可见</text>
+  <rect x="395" y="391" width="82" height="32" fill="#f5f7fa" rx="4">
+    <title>FL10 Sol　支付拒付　只读正文　第2遍　不可见</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="436" y="413" fill="#5d7282">不可见</text>
+  <rect x="395" y="429" width="82" height="32" fill="#f5f7fa" rx="4">
+    <title>FV06 Sol　商品页广告等待　只读正文　第2遍　不可见</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="436" y="451" fill="#5d7282">不可见</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="436" y="495" fill="#006e67">3/3</text>
+  <text text-anchor="middle" font-size="17" font-weight="400" x="436" y="534" fill="#142c3e">3/3</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="581" y="123" fill="#142c3e">只读清单</text>
+  <text text-anchor="middle" font-size="15" font-weight="400" x="538" y="153" fill="#486175">第1遍</text>
+  <rect x="497" y="168" width="82" height="32" fill="#ffedbc" rx="4">
+    <title>FV01 Sol　目录切换时出错　只读清单　第1遍　报晚</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="538" y="190" fill="#734503">报晚</text>
+  <rect x="497" y="206" width="82" height="32" fill="#ffedbc" rx="4">
+    <title>FV08 Astra　广告缩容后等待　只读清单　第1遍　报晚</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="538" y="228" fill="#734503">报晚</text>
+  <rect x="497" y="244" width="82" height="32" fill="#ffedbc" rx="4">
+    <title>FV08 Sol　广告缩容后等待　只读清单　第1遍　报晚</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="538" y="266" fill="#734503">报晚</text>
+  <rect x="497" y="315" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL04 Sol　购物车连接被拒　只读清单　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="538" y="337" fill="white">命中</text>
+  <rect x="497" y="353" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL07 Sol　购物车连接超时　只读清单　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="538" y="375" fill="white">命中</text>
+  <rect x="497" y="391" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL10 Sol　支付拒付　只读清单　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="538" y="413" fill="white">命中</text>
+  <rect x="497" y="429" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV06 Sol　商品页广告等待　只读清单　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="538" y="451" fill="white">命中</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="538" y="495" fill="#006e67">4/7</text>
+  <text text-anchor="middle" font-size="17" font-weight="400" x="538" y="534" fill="#142c3e">4/7</text>
+  <text text-anchor="middle" font-size="15" font-weight="400" x="624" y="153" fill="#486175">第2遍</text>
+  <rect x="583" y="168" width="82" height="32" fill="#ffedbc" rx="4">
+    <title>FV01 Sol　目录切换时出错　只读清单　第2遍　报晚</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="624" y="190" fill="#734503">报晚</text>
+  <rect x="583" y="206" width="82" height="32" fill="#ffedbc" rx="4">
+    <title>FV08 Astra　广告缩容后等待　只读清单　第2遍　报晚</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="624" y="228" fill="#734503">报晚</text>
+  <rect x="583" y="244" width="82" height="32" fill="#ffedbc" rx="4">
+    <title>FV08 Sol　广告缩容后等待　只读清单　第2遍　报晚</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="624" y="266" fill="#734503">报晚</text>
+  <rect x="583" y="315" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL04 Sol　购物车连接被拒　只读清单　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="624" y="337" fill="white">命中</text>
+  <rect x="583" y="353" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL07 Sol　购物车连接超时　只读清单　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="624" y="375" fill="white">命中</text>
+  <rect x="583" y="391" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL10 Sol　支付拒付　只读清单　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="624" y="413" fill="white">命中</text>
+  <rect x="583" y="429" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV06 Sol　商品页广告等待　只读清单　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="624" y="451" fill="white">命中</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="624" y="495" fill="#006e67">4/7</text>
+  <text text-anchor="middle" font-size="17" font-weight="400" x="624" y="534" fill="#142c3e">3/7</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="769" y="123" fill="#142c3e">一次读完</text>
+  <text text-anchor="middle" font-size="15" font-weight="400" x="726" y="153" fill="#486175">第1遍</text>
+  <rect x="685" y="168" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV01 Sol　目录切换时出错　一次读完　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="726" y="190" fill="white">命中</text>
+  <rect x="685" y="206" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV08 Astra　广告缩容后等待　一次读完　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="726" y="228" fill="white">命中</text>
+  <rect x="685" y="244" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV08 Sol　广告缩容后等待　一次读完　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="726" y="266" fill="white">命中</text>
+  <rect x="685" y="315" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL04 Sol　购物车连接被拒　一次读完　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="726" y="337" fill="white">命中</text>
+  <rect x="685" y="353" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL07 Sol　购物车连接超时　一次读完　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="726" y="375" fill="white">命中</text>
+  <rect x="685" y="391" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL10 Sol　支付拒付　一次读完　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="726" y="413" fill="white">命中</text>
+  <rect x="685" y="429" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV06 Sol　商品页广告等待　一次读完　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="726" y="451" fill="white">命中</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="726" y="495" fill="#006e67">7/7</text>
+  <text text-anchor="middle" font-size="17" font-weight="400" x="726" y="534" fill="#142c3e">6/7</text>
+  <text text-anchor="middle" font-size="15" font-weight="400" x="812" y="153" fill="#486175">第2遍</text>
+  <rect x="771" y="168" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV01 Sol　目录切换时出错　一次读完　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="812" y="190" fill="white">命中</text>
+  <rect x="771" y="206" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV08 Astra　广告缩容后等待　一次读完　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="812" y="228" fill="white">命中</text>
+  <rect x="771" y="244" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV08 Sol　广告缩容后等待　一次读完　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="812" y="266" fill="white">命中</text>
+  <rect x="771" y="315" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL04 Sol　购物车连接被拒　一次读完　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="812" y="337" fill="white">命中</text>
+  <rect x="771" y="353" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL07 Sol　购物车连接超时　一次读完　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="812" y="375" fill="white">命中</text>
+  <rect x="771" y="391" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL10 Sol　支付拒付　一次读完　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="812" y="413" fill="white">命中</text>
+  <rect x="771" y="429" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV06 Sol　商品页广告等待　一次读完　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="812" y="451" fill="white">命中</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="812" y="495" fill="#006e67">7/7</text>
+  <text text-anchor="middle" font-size="17" font-weight="400" x="812" y="534" fill="#142c3e">6/7</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="957" y="123" fill="#142c3e">分开读再合并</text>
+  <text text-anchor="middle" font-size="15" font-weight="400" x="914" y="153" fill="#486175">第1遍</text>
+  <rect x="873" y="168" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV01 Sol　目录切换时出错　分开读再合并　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="914" y="190" fill="white">命中</text>
+  <rect x="873" y="206" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV08 Astra　广告缩容后等待　分开读再合并　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="914" y="228" fill="white">命中</text>
+  <rect x="873" y="244" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV08 Sol　广告缩容后等待　分开读再合并　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="914" y="266" fill="white">命中</text>
+  <rect x="873" y="315" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL04 Sol　购物车连接被拒　分开读再合并　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="914" y="337" fill="white">命中</text>
+  <rect x="873" y="353" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL07 Sol　购物车连接超时　分开读再合并　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="914" y="375" fill="white">命中</text>
+  <rect x="873" y="391" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL10 Sol　支付拒付　分开读再合并　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="914" y="413" fill="white">命中</text>
+  <rect x="873" y="429" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV06 Sol　商品页广告等待　分开读再合并　第1遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="914" y="451" fill="white">命中</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="914" y="495" fill="#006e67">7/7</text>
+  <text text-anchor="middle" font-size="17" font-weight="400" x="914" y="534" fill="#142c3e">7/7</text>
+  <text text-anchor="middle" font-size="15" font-weight="400" x="1000" y="153" fill="#486175">第2遍</text>
+  <rect x="959" y="168" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV01 Sol　目录切换时出错　分开读再合并　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1000" y="190" fill="white">命中</text>
+  <rect x="959" y="206" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV08 Astra　广告缩容后等待　分开读再合并　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1000" y="228" fill="white">命中</text>
+  <rect x="959" y="244" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV08 Sol　广告缩容后等待　分开读再合并　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1000" y="266" fill="white">命中</text>
+  <rect x="959" y="315" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL04 Sol　购物车连接被拒　分开读再合并　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1000" y="337" fill="white">命中</text>
+  <rect x="959" y="353" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL07 Sol　购物车连接超时　分开读再合并　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1000" y="375" fill="white">命中</text>
+  <rect x="959" y="391" width="82" height="32" fill="#006e67" rx="4">
+    <title>FL10 Sol　支付拒付　分开读再合并　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1000" y="413" fill="white">命中</text>
+  <rect x="959" y="429" width="82" height="32" fill="#006e67" rx="4">
+    <title>FV06 Sol　商品页广告等待　分开读再合并　第2遍　命中</title>
+  </rect>
+  <text text-anchor="middle" font-size="16" font-weight="700" x="1000" y="451" fill="white">命中</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="1000" y="495" fill="#006e67">7/7</text>
+  <text text-anchor="middle" font-size="17" font-weight="400" x="1000" y="534" fill="#142c3e">6/7</text>
+  <rect x="30" y="550" width="1020" height="1" fill="#cfdee4" rx="0" />
+  <text text-anchor="start" font-size="16" font-weight="400" x="30" y="576" fill="#486175">命中指找到首次明确归类的位置。只找到后文或后续清单算报晚。只读正文时，清单才出现的 4 项不计分。</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="30" y="602" fill="#486175">未报指没有提醒，偏离指有提醒但没找对，缺答指复核未完成。第一条按原文位置排序。</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="30" y="628" fill="#486175">表内仅统计目标定位。额外提醒需另查，命中比例不能当作整体准确率。</text>
+</svg>

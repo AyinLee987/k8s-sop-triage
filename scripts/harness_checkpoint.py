@@ -2590,6 +2590,31 @@ def currency_observation(folder):
     )
 
 
+def history_first_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import history_first_score as first
+
+        result = first.read(folder)
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    n = len(first.TARGET)
+    full = [len(r["first"]) for r in result["both"]]
+    top = [len(r["top"]) for r in result["both"]]
+    alone = [len(r["first"]) for r in result["list"]]
+    hidden = [len(r["first"]) for r in result["body"]]
+    if (n, full, top, alone, hidden) != (7, [7, 7], [6, 6], [4, 4], [3, 3]):
+        raise ValueError("check first historical placements")
+    return (
+        f"**[指定要查历史误归类](HISTORY_FIRST.svg)**，Astra 读完正文和清单，两遍各找到 {full[0]}/{n} 个首次位置。"
+        f"按原文顺序，第一条就命中各 {top[0]}/{n}，另有一份先报了待核实的运费等待。"
+        f"只读清单，首次位置各命中 {alone[0]}/{n}。遮住清单，正文里的 {hidden[0]} 处仍全部找到。"
+        "[36 稿来自 18 个已知现场](HARNESS_TRANSFER.md#第一百九十一轮结果)。"
+    )
+
+
 def history_form_observation(folder):
     if not __package__:
         sys.path.insert(0, str(ROOT.parent))
@@ -2880,6 +2905,8 @@ def checkpoint(folder=ROOT):
 ### 哪些错误能定位到具体步骤
 
 {history_scope_observation(folder)}
+
+{history_first_observation(folder)}
 
 {history_form_observation(folder)}
 
