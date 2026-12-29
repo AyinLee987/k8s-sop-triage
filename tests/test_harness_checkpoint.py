@@ -13,6 +13,41 @@ def test_generated_checkpoint_matches_checked_in_copy():
     )
 
 
+@pytest.mark.parametrize(
+    "column", ["exact_at_stage", "a_material", "unchanged_cause", "bound", "coverage"]
+)
+def test_paged_evidence_cannot_conflate_matched_quotes_and_real_errors(
+    tmp_path, column
+):
+    for name in (
+        "PAGED_HANDOFF.csv",
+        "PAGED_HANDOFF_REVIEW.csv",
+        "INCIDENT_FAILURE_BOUNDS.json",
+    ):
+        shutil.copyfile(report.ROOT / name, tmp_path / name)
+    if column == "bound":
+        path = tmp_path / "INCIDENT_FAILURE_BOUNDS.json"
+        data = json.loads(path.read_text(encoding="utf8"))
+        data["arms"][2]["other_failure_bounds"] = [0, 0]
+        path.write_text(json.dumps(data), encoding="utf8")
+    elif column == "coverage":
+        _alter_reading(
+            tmp_path,
+            "PAGED_HANDOFF.csv",
+            {"label": "M", "stage": "report"},
+            {"covered_lines": "1"},
+        )
+    else:
+        _alter_reading(
+            tmp_path,
+            "PAGED_HANDOFF_REVIEW.csv",
+            {"draft": "R", "stage": "report"},
+            {column: "1" if column == "a_material" else "0"},
+        )
+    with pytest.raises(ValueError):
+        report.paged_observation(tmp_path)
+
+
 def test_missing_witness_is_not_a_failed_answer(tmp_path):
     for name in (
         "INCIDENT_COPY.json",

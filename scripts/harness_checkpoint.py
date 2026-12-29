@@ -1779,6 +1779,66 @@ def replay_observation(folder):
 | 失败订单慢到告警线，先查扣款多久还是何时开始 | [36 笔拒付实验](REJECTED_ORDER.svg)只给总时长能定位 6 笔，补扣款时长能定位 12 笔，改补开始时刻能定位 24 笔。另做[交接验证](HARNESS_TRANSFER.md#第一百三十轮结果)，先补开始时刻判清 8/12，先补时长判清 4/12。 |"""
 
 
+def paged_observation(folder):
+    """Keep delivery, retrospective suggestions and actionable errors separate."""
+    stages = {(k, s) for k in "JMRY" for s in ("findings", "report")}
+    reads = {
+        (r["label"], r["stage"]): r
+        for r in load(folder, "PAGED_HANDOFF", ("label", "stage"), 8)
+    }
+    notes = {
+        (r["draft"], r["stage"]): r
+        for r in load(folder, "PAGED_HANDOFF_REVIEW", ("draft", "stage"), 8)
+    }
+    if reads.keys() != stages or notes.keys() != stages:
+        raise ValueError("recheck handoff identity")
+    suggestions = 0
+    count = 0
+    for pair in stages:
+        stage = pair[1]
+        first = reads[pair[0], "findings"]
+        read, note = reads[pair], notes[pair]
+        edits = int(note["self_quotes"])
+        if (
+            read["eligible"] != "1"
+            or read["queries"] != read["success"]
+            or int(first["queries"]) > int(read["queries"])
+            or not 0
+            < int(first["covered_lines"])
+            <= int(read["covered_lines"])
+            <= int(read["total_lines"])
+            or note["a_material"] != "0"
+            or note["b_material"] != "0"
+            or note["unchanged_cause"] != ("1" if stage == "report" else "")
+            or edits != int(note["exact_at_stage"])
+            or not 0 <= int(note["both_matched"]) + int(note["one_matched"]) <= edits
+        ):
+            raise ValueError("recheck paged handoff evidence")
+        suggestions += edits
+        if stage == "report":
+            count += int(read["queries"])
+    stats = json.loads(
+        (folder / "INCIDENT_FAILURE_BOUNDS.json").read_text(encoding="utf8")
+    )
+    if (
+        (count, suggestions) != (125, 3)
+        or not stats["last_table_checked"]
+        or [
+            (x["checkout"], x["aggregate"], x["other_failure_bounds"])
+            for x in stats["arms"]
+        ]
+        != [
+            (False, False, None),
+            (True, False, None),
+            (False, True, [0, 40]),
+            (True, True, [0, 0]),
+        ]
+    ):
+        raise ValueError("recheck handoff counts and failure bounds")
+    return f"""- [分页重做同一个现场](HARNESS_TRANSFER.md#第一百三十六轮结果)，{count} 次查询的完整回包均可核对。4 份终稿都找对了支付地址，两位独立模型评审均未见影响处置的首错。Sol 自查所指的 {suggestions} 处原句能找到，但都没有改变处置，不能当作改对了 {suggestions} 次。
+- [其中一次交接](HARNESS_TRANSFER.md#第一百三十七轮结果)补查两次才有足够的压测证据。只补最新总表，非下单失败还有 0–40 次的可能。再结合下单表，连续累计前提下只有 0 次。不能因终稿没换主因就判定补查无效。"""
+
+
 def checkpoint(folder=ROOT):
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
         old = [r for r in csv.DictReader(stream) if r["phase"] == "transfer"]
@@ -1833,6 +1893,7 @@ def checkpoint(folder=ROOT):
 
 ### Agent 能自己找到最早写错的那一步吗
 
+{paged_observation(folder)}
 {checkout_retraction_observation(folder)}
 {request_link_observation(folder)}
 {order_pair_observation(folder)}
