@@ -1,4 +1,4 @@
-"""R251. Conditional bounds on direct ad waiting in the new FV08 sample.
+"""R251–252. Conditional bounds on direct ad waiting in two live samples.
 
 A feasible result is a time bound under stated coverage and ordering assumptions.
 No user or product identifiers are output. Missing data never give a zero wait.
@@ -120,7 +120,7 @@ def analyze(pages, recommendations):
     }
 
 
-def page_for(row, events):
+def page_for(row, events, *, use_end=False):
     product = rec._PRODUCT.fullmatch(row.path)[1]
 
     def one(kind):
@@ -130,7 +130,6 @@ def page_for(row, events):
 
     first = one("request started")
     entry = one("serving product page")
-    failure = one(front._AD)
     last = one("request complete")
     need(entry.get("id") == product)
     need(not any(x["message"] == front._REC for x in events))
@@ -142,17 +141,17 @@ def page_for(row, events):
             for x in events
         )
     )
-    ordered = [first, entry, failure, last]
+    ordered = [first, entry, last] if use_end else [first, entry, one(front._AD), last]
     need(ordered == [x for x in events if x in ordered])
     stamps = [front.timestamp_ns(x.get("timestamp")) for x in ordered]
     need(None not in stamps and stamps == sorted(stamps))
-    start, enter, ad, end = stamps
+    start, enter, ad, end = [*stamps, stamps[-1]] if use_end else stamps
     need(end == row.end_ns and int(row.took_ms) == row.took_ms)
     need(row.took_ms * MS <= end - start < (row.took_ms + 1) * MS)
     return Page(product, enter, ad, end, int(row.took_ms))
 
 
-def extract(capture, pod, obs):
+def extract(capture, pod, obs, *, fast_controls=False):
     since = front.timestamp_ns(obs["since"])
     rows = capture.splitlines()
     lines = [line.partition(" ")[2] for line in rows]
@@ -198,17 +197,24 @@ def extract(capture, pod, obs):
             or not rec._PRODUCT.fullmatch(row.path)
         ):
             continue
-        if not any(
+        if fast_controls:
+            if row.took_ms >= 180:
+                continue
+        elif not any(
             kind.startswith("ad_") for _, kind in linked.get(row.request_id, ())
         ):
             continue
         total += 1
         try:
             need(row.request_id not in veto)
-            accepted.append(page_for(row, events[row.request_id]))
+            accepted.append(
+                page_for(row, events[row.request_id], use_end=fast_controls)
+            )
         except (ValueError, KeyError, TypeError):
             excluded += 1
             slow_excluded += int(row.took_ms >= 180)
+    if fast_controls:
+        return accepted, {"fast": total, "excluded_fast": excluded}
     return accepted, {
         "product_with_ad_error": total,
         "excluded": excluded,
@@ -216,18 +222,40 @@ def extract(capture, pod, obs):
     }
 
 
+def single_servers(raw):
+    servers = set()
+    for row in raw.splitlines():
+        obj = front.parse_object(row)
+        meta = obj.get("metadata", {})
+        containers = obj.get("spec", {}).get("containers", [])
+        if (
+            obj.get("kind") == "Pod"
+            and meta.get("namespace") == "boutique"
+            and [v.get("name") for v in containers] == ["server"]
+        ):
+            servers.add(meta["name"])
+    return servers
+
+
 def source(folder):
     items = {}
+    single = set()
     for row in live.r.read_numbered(folder / "observed"):
         args = row["args"]
         if set(args) != {"command"}:
             continue
         cmd = args["command"].split()
+        if cmd == ["pods"]:
+            need(row["sha"] == live.r.live.checksum(row["data"]))
+            single = single_servers(row["data"])
+            continue
         if len(cmd) < 2 or cmd[0] != "logs":
             continue
         if cmd[1].startswith("frontend-") and len(cmd) == 2:
             key = "front"
-        elif cmd[1].startswith("recommendationservice-") and cmd[2:] == ["server"]:
+        elif cmd[1].startswith("recommendationservice-") and (
+            cmd[2:] == ["server"] or (len(cmd) == 2 and cmd[1] in single)
+        ):
             key = "rec"
         else:
             continue
@@ -281,6 +309,69 @@ def recover(lab, *, timing_only=False):
     }
 
 
+def catalog_errors(raw, since):
+    """Count interleaved stack markers separately. They are not request IDs."""
+    offsets = []
+    counts = {"tracebacks": 0, "list_products": 0, "unavailable": 0}
+    for row in raw.splitlines():
+        stamp, _, line = row.partition(" ")
+        if "[Recv ListRecommendations]" in line:
+            continue
+        stamp = front.timestamp_ns(stamp)
+        need(stamp is not None and stamp < since)
+        if line.strip() == "Traceback (most recent call last):":
+            counts["tracebacks"] += 1
+        elif "product_catalog_stub.ListProducts(" in line:
+            counts["list_products"] += 1
+        elif line.strip() == "status = StatusCode.UNAVAILABLE":
+            counts["unavailable"] += 1
+        else:
+            continue
+        offsets.append(stamp - since)
+    return {
+        **counts,
+        "first_ns": min(offsets, default=None),
+        "last_ns": max(offsets, default=None),
+    }
+
+
+def recover_timeout(lab):
+    row = live.seal(lab)[1]
+    need(row["case"] == "FV01")
+    scene = lab / row["slot"]
+    readers = {arm: source(lab / "seats" / s) for arm, s in row["seats"].items()}
+    pages = readers["A"]
+    pod, capture = pages["front"]
+    need(capture.rstrip() == (scene / "front.txt").read_text(encoding="utf8").rstrip())
+    obs = h.get(scene / "obs.json")
+    original, account = extract(capture, pod, obs)
+    expanded, fast = extract(capture, pod, obs, fast_controls=True)
+    targets = [p for p in original if p.ms >= 180]
+    parsed, skipped = recommended(*pages["rec"])
+    return {
+        **account,
+        **fast,
+        "same_views": sum(view == pages for view in readers.values()),
+        "recommendations": len(parsed),
+        "other_lines": skipped,
+        "catalog_stacks": catalog_errors(
+            pages["rec"][1], front.timestamp_ns(obs["since"])
+        ),
+        "strict": analyze(original, parsed),
+        "wide": analyze(expanded + targets, parsed),
+        "time_only": analyze(expanded + targets, [(s, ()) for s, _ in parsed]),
+    }
+
+
+def check_timeout():
+    data = h.get(DOC.with_name("HANDOFF_AD_TIMEOUT.json"))
+    need(
+        h.digest(data)
+        == "7c7cdf9134d02a5f966050ca407a03a4658eb41dadf28b9abb3ce7ad223971b6"
+    )
+    return data
+
+
 def check():
     data = h.get(DOC)
     need(h.digest(data) == DIGEST)
@@ -290,8 +381,15 @@ def check():
 if __name__ == "__main__":
     p = ArgumentParser(description=__doc__)
     p.add_argument("--lab", type=Path)
-    p.add_argument("--timing-only", action="store_true")
+    modes = p.add_mutually_exclusive_group()
+    modes.add_argument("--timing-only", action="store_true")
+    modes.add_argument("--timeout", action="store_true")
     opts = p.parse_args()
+    if opts.timeout:
+        if opts.lab:
+            need(recover_timeout(opts.lab.resolve()) == check_timeout())
+        print(h.encode(check_timeout()))
+        raise SystemExit
     if opts.timing_only:
         if not opts.lab:
             p.error("timing-only replay requires the archived lab")

@@ -76,3 +76,72 @@ def test_public_sensitivity_keeps_the_negative_result():
     assert target["adjusted"]["ceiling_ns"] == 5253846
     assert target["sensitivity"]["5"]["below_excess"]
     assert not target["sensitivity"]["10"]["below_excess"]
+
+
+@pytest.mark.parametrize(
+    "ns,n,earlier,found",
+    [
+        ("boutique", 1, True, True),
+        ("other", 1, True, False),
+        ("boutique", 2, True, False),
+        ("boutique", 1, False, False),
+    ],
+)
+def test_implicit_container_requires_earlier_unique_server(
+    monkeypatch, ns, n, earlier, found
+):
+    name = "recommendationservice-test"
+    raw = m.h.encode(
+        {
+            "kind": "Pod",
+            "metadata": {"name": name, "namespace": ns},
+            "spec": {"containers": [{"name": "server"}] * n},
+        }
+    )
+
+    def event(cmd, data):
+        return {
+            "args": {"command": cmd},
+            "data": data,
+            "sha": m.live.r.live.checksum(data),
+        }
+
+    events = [event("pods", raw), event("logs " + name, "data")]
+    monkeypatch.setattr(
+        m.live.r, "read_numbered", lambda _: events if earlier else events[::-1]
+    )
+    assert ("rec" in m.source(m.DOC.parent)) == found
+
+
+def test_interleaved_stack_lines_do_not_count_users():
+    at = "2026-12-30T00:00:00Z"
+    start = m.front.timestamp_ns(at)
+    rows = ["Traceback (most recent call last):"] * 2 + [
+        "product_catalog_stub.ListProducts(thing)",
+        "status = StatusCode.UNAVAILABLE",
+    ]
+    raw = "\n".join(at + " " + s for s in rows)
+    assert m.catalog_errors(raw, start + 1) == {
+        "tracebacks": 2,
+        "list_products": 1,
+        "unavailable": 1,
+        "first_ns": -1,
+        "last_ns": -1,
+    }
+    with pytest.raises(ValueError):
+        m.catalog_errors(raw, start)
+
+
+def test_second_case_does_not_prove_an_ad_cause():
+    result = m.check_timeout()
+    assert result["same_views"] == 3 and result["excluded_fast"] == 1
+    assert (
+        result["strict"]["controls"] == 0
+        and result["strict"]["targets"][0]["adjusted"] is None
+    )
+    for kind in ("wide", "time_only"):
+        assert result[kind]["controls"] == 151
+        (target,) = result[kind]["targets"]
+        assert not target["adjusted"]["below_excess"]
+        assert not any(x["below_excess"] for x in target["sensitivity"].values())
+    assert result["wide"]["targets"][0]["adjusted"]["ceiling_ns"] == 300131420
