@@ -2721,6 +2721,38 @@ def history_quota_observation(folder):
     )
 
 
+def monitor_revision_observation(folder):
+    for name, expected in (
+        (
+            "MONITOR_REVISION.json",
+            "23e2d77bd2d3732be9c013fa4f3144ea6435802255dec1dceb86f49c90d38385",
+        ),
+        (
+            "MONITOR_RESTORE_INDEX.json",
+            "73100030709ce176cee833c34a6a226b8bb2dea7b89a2703a12f7ee8e319894e",
+        ),
+        (
+            "MONITOR_PAIR_CACHE.json",
+            "fa7475387138d1958ca02ccf77a18f96bccd99c945569663ea864ed95cb6f8ef",
+        ),
+        (
+            "MONITOR_REVISION.svg",
+            "22c45ea4388e0b57424c5c51ad1de57327b2fd06ed0d78cec772f48d0777035b",
+        ),
+    ):
+        raw = (folder / name).read_text(encoding="utf-8")
+        if hashlib.sha256(raw.encode()).hexdigest() != expected:
+            raise ValueError("recheck the second-choice intervention and pair replay")
+    return (
+        "**[看到每页能新增几条记录，Sol 能在执行前改选吗？](MONITOR_REVISION.svg)** "
+        "FV07-r3 的普通复核仍选第 18 次，给出新增条数后改选第 53 次，倒序也一样。"
+        "[5 份调查的 6 个可补救位置](HARNESS_TRANSFER.md#第二百二十五轮结果)中，"
+        "提示组从初选 3/6 到终选 6/6，普通复核从 5/6 到 5/6。两组初选有差异，终选只差一处。"
+        "[原件核验](HARNESS_TRANSFER.md#第二百二十六轮结果)发现，直接相加会算错 9/159 组下限。"
+        "合并或复用完整请求并重算后，159 组与逐次重放一致，42 份调查的完整重建从 326 次降到 175 次。"
+    )
+
+
 def monitor_choice_observation(folder):
     for name, expected in (
         (
@@ -3264,6 +3296,8 @@ def checkpoint(folder=ROOT):
 {monitor_preview_observation(folder)}
 
 {monitor_choice_observation(folder)}
+
+{monitor_revision_observation(folder)}
 
 **为什么还要保留原证据？** [一次真实的版本归属争议](HARNESS_TRANSFER.md#第一百九十八轮结果)中，第 2 步收到停止事件，第 24、25 步拿到订单日志。第 27 步终稿写三单走了旧版，复核器又断定旧实例已退出。两边都缺能确认实际承接实例的证据。[回看 42 份稿](HARNESS_TRANSFER.md#第一百九十九轮结果)，没再发现一份同样的矛盾。
 
