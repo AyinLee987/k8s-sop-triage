@@ -2721,6 +2721,29 @@ def history_quota_observation(folder):
     )
 
 
+def monitor_first_gap_observation(folder):
+    for name, expected in (
+        (
+            "MONITOR_FIRST_GAP.json",
+            "88d1addcc4261a5902018cc1bd1f791179d79ef6c090cd38b2cdb078530ed484",
+        ),
+        (
+            "MONITOR_BRANCH.json",
+            "feaac1684fe4ecb3957465f6a07898efe4dcbeaa2717c6960212008025ee7c21",
+        ),
+    ):
+        raw = (folder / name).read_text(encoding="utf-8")
+        if hashlib.sha256(raw.encode()).hexdigest() != expected:
+            raise ValueError("recheck the shared-draft first-divergence experiment")
+    return (
+        "**[让 Sol 从第一次缺证时自己选，新增条数提示没有多救一份。](HARNESS_TRANSFER.md#第二百二十七轮结果)** "
+        "42 份归档中 17 份曾被预览低估，有 6 份首次低估时至少三页可选。"
+        "用同一份首查和第二步草案，普通复核和新增数提示都恢复 4/6。"
+        "1 份必须查三页。另 1 份 FL03-r2 中，提示让 Sol 从第 11 次改选第 31 次，仍漏报。"
+        "该选的是第 30 次，新增请求少一条，却补进 17 条超过工单 P90 的请求。"
+    )
+
+
 def monitor_revision_observation(folder):
     for name, expected in (
         (
@@ -3298,6 +3321,8 @@ def checkpoint(folder=ROOT):
 {monitor_choice_observation(folder)}
 
 {monitor_revision_observation(folder)}
+
+{monitor_first_gap_observation(folder)}
 
 **为什么还要保留原证据？** [一次真实的版本归属争议](HARNESS_TRANSFER.md#第一百九十八轮结果)中，第 2 步收到停止事件，第 24、25 步拿到订单日志。第 27 步终稿写三单走了旧版，复核器又断定旧实例已退出。两边都缺能确认实际承接实例的证据。[回看 42 份稿](HARNESS_TRANSFER.md#第一百九十九轮结果)，没再发现一份同样的矛盾。
 

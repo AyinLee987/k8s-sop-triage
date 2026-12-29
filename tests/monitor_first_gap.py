@@ -87,7 +87,35 @@ def trace(batches, plans, outside):
     return {"observations": observations, "gap": triggered}
 
 
-def audit(tokenizer):
+def explain(prefix, visible, excluded, case, first, second_ids):
+    """Inspect a nominated path after the trial. Never add these facts to a packet."""
+    views, states, _, _ = cache.evaluate(prefix, visible, excluded, cache=False)
+    ids = [r[0] for r in case["pages"]]
+    base = 1 << ids.index(first)
+    ranks = p.population_ranks.read({"messages": prefix})
+    limit = ranks["p90_ms"]
+    report = []
+    for second in [None, *second_ids]:
+        mask = base if second is None else base | 1 << ids.index(second)
+        need(
+            case["states"][mask] == states[mask]
+            and cache.subset(views[base], views[mask])
+        )
+        rows = [(g.startswith("order_"), ms) for g, ms, _ in views[mask].values()]
+        bound = p.population_ranks.bound(ranks, rows)
+        need(bound["unmatched_min"] == states[mask][2])
+        report.append(
+            {
+                "second": second,
+                "state": states[mask],
+                "rounded_above_p90": sum(round(ms) > limit for _, ms in rows),
+                "witness": bound["witness"],
+            }
+        )
+    return report
+
+
+def audit(tokenizer, *, explain_fl03=False):
     count = p.old.log_table_eval.local_tokenizer(tokenizer)
     sources = {**a.trial.archive(), **a.transfer.archive()}
     out = {}
@@ -105,13 +133,27 @@ def audit(tokenizer):
             )
         else:
             need(initial["gap"]["ticket"] == last["ticket"])
+        if explain_fl03 and name == "FL03-r2":
+            at = initial["observations"][-1][0]
+            prefix = next(v for turn, v in batches if turn == at)
+            print(
+                h.encode(
+                    explain(
+                        prefix,
+                        *available(now, outside, at),
+                        initial["gap"],
+                        15,
+                        [11, 30, 31, 36],
+                    )
+                )
+            )
         out[name] = initial
     need(out.keys() == sources.keys())
     return out
 
 
 if __name__ == "__main__":
-    need(len(sys.argv) == 2)
-    data = audit(Path(sys.argv[1]))
+    need(len(sys.argv) >= 2 and sys.argv[2:] in ([], ["--explain-fl03"]))
+    data = audit(Path(sys.argv[1]), explain_fl03=bool(sys.argv[2:]))
     need(data == h.get(DOC))
     print(h.digest(data))
