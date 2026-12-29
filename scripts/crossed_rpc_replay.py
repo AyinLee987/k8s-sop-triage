@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from fractions import Fraction
 from pathlib import Path
 
 from scripts import crossed_rpc_timings as rpc
@@ -138,8 +139,27 @@ def audit(row):
     else:
         require(queue is None)
     result = rpc.check(row["index"], row["rows"])
+    result["probes_sampled"] = all(
+        sum(counts) > 0
+        for values in row["health"].values()
+        for counts in values.values()
+    )
+    result["eligible"] &= result["probes_sampled"]
     result["eligible"] &= queue is None or queue["packets"] > 0 and queue["drops"] == 0
     return result
+
+
+def verify_span(records, common, last):
+    # The end marker uses the server's clock. Only compare across processes
+    # when they share one verified monotonic clock.
+    for client in "AB":
+        rows = records[client]
+        (done,) = (r[-1] for r in rows if r[0] == "done")
+        require(
+            type(done) is int and done >= max(r[-2] for r in rows if r[0] == "client")
+        )
+        if common:
+            require(last >= done)
 
 
 def export(folder, index):
@@ -163,6 +183,7 @@ def export(folder, index):
     )
     first, last = h.get(path / "begin.json"), h.get(path / "end.json")
     require(origin - first["at"] >= 2_000_000_000 and last["at"] > origin)
+    verify_span(data, rows[0][8] is not None, last["at"])
     row = {"index": index, "rows": rows, **compare(index, first, last)}
     audit(row)
     return row
@@ -178,7 +199,7 @@ def combination(items, results, path):
         n, d = record["cpu"][edge[1]]["server"][2:4]
         pair[config["kind"]] = (
             measured["eligible"] and d > 0,
-            n / d if d else None,
+            Fraction(n, d) if d else None,
             measured["metrics"][edge]["local"][1],
         )
     entry, joint = pair["receiver"], pair["joint"]
@@ -186,9 +207,9 @@ def combination(items, results, path):
     growth = joint[1] - entry[1] if valid else None
     shift = joint[2] - entry[2]
     return {
-        "throttle_increase": growth,
+        "throttle_increase": float(growth) if valid else None,
         "local_p95_increase_ns": shift,
-        "covered": bool(valid and growth >= 0.05 and shift >= 25 * rpc.MS),
+        "covered": bool(valid and growth >= Fraction(1, 20) and shift >= 25 * rpc.MS),
     }
 
 

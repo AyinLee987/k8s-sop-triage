@@ -94,3 +94,30 @@ def test_counter_decrease():
     assert r.delta([1, 0, 0], [2, 3, 0], 3) == [1, 3, 0]
     with pytest.raises(ValueError):
         r.delta([10, 1, 1], [9, 1, 1], 3)
+
+
+def test_missing_probe_interval_is_not_success():
+    row = case(1)
+    row["health"]["X"]["Liveness"] = [0] * 3
+    result = r.audit(row)
+    assert not result["eligible"] and not result["probes_sampled"]
+
+
+def test_exact_five_percentage_points():
+    src = case(7)
+    src["cpu"]["X"]["server"][2] = 10
+    dst = case(9)
+    dst["cpu"]["X"]["server"][2] = 15
+    result = r.combination([src, dst], [r.audit(src), r.audit(dst)], "currency")
+    assert result["covered"] and result["throttle_increase"] == 0.05
+
+
+def test_entire_measurement_and_both_clients_are_observed():
+    records = {k: [["client", k, 0, 0, 0, 0, 14, True], ["done", k, 15]] for k in "AB"}
+    r.verify_span(records, True, 15)
+    r.verify_span(records, False, 14)
+    with pytest.raises(ValueError):
+        r.verify_span(records, True, 14)
+    records["B"][0][-2] = 16
+    with pytest.raises(ValueError):
+        r.verify_span(records, False, 17)
