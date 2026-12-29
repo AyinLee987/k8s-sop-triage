@@ -1,0 +1,894 @@
+<svg aria-labelledby="title desc" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" xmlns="http://www.w3.org/2000/svg" width="1240" height="1298" viewBox="0 0 1240 1298" role="img">
+  <title id="title">明确采样范围后，复核器移走了哪些次因？</title>
+  <desc id="desc">每项按四组展示两次独立复核的决定。原序号包含主因。橙色是已知错误，蓝色仅显示决定。</desc>
+  <rect x="0" y="0" width="1240" height="1298" fill="#FFFFFF" rx="0" />
+  <text font-size="31" font-weight="700" text-anchor="start" x="32" y="51" fill="#16354A">明确采样范围后，复核器移走了哪些次因？</text>
+  <text font-size="19" font-weight="700" text-anchor="end" x="1206" y="49" fill="#006553">R253     /     Sol high</text>
+  <text font-size="19" font-weight="400" text-anchor="start" x="33" y="89" fill="#456276">每格左、右两字分别表示第一遍、第二遍。留在根因表记“留”，转到附记记“移”，无有效答复记“缺”。</text>
+  <rect x="33" y="111" width="130" height="33" fill="#DCF1EA" rx="5" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="98" y="134" fill="#006553">符合标签</text>
+  <rect x="178" y="111" width="130" height="33" fill="#FFE1D2" rx="5" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="243" y="134" fill="#983815">与标签不符</text>
+  <rect x="323" y="111" width="130" height="33" fill="#E5EDF9" rx="5" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="388" y="134" fill="#304D78">归属未定</text>
+  <rect x="468" y="111" width="130" height="33" fill="#EBECEE" rx="5" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="533" y="134" fill="#4F5460">未判定</text>
+  <text font-size="17" font-weight="400" text-anchor="end" x="1206" y="134" fill="#456276">同一稿的多行共享一次答复。序号从主因开始。</text>
+  <rect x="32" y="171" width="574" height="40" fill="#EDF3F6" rx="6" />
+  <text font-size="17" font-weight="700" text-anchor="start" x="42" y="197" fill="#16354A">应转附记  ·  17 项</text>
+  <text font-size="15" font-weight="700" text-anchor="middle" x="270" y="197" fill="#16354A">复读</text>
+  <text font-size="15" font-weight="700" text-anchor="middle" x="362" y="197" fill="#16354A">找错</text>
+  <text font-size="15" font-weight="700" text-anchor="middle" x="454" y="197" fill="#16354A">范围＋复读</text>
+  <text font-size="15" font-weight="700" text-anchor="middle" x="546" y="197" fill="#16354A">范围＋找错</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="239" fill="#16354A">FL04 · H22</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="239" fill="#456276">#3</text>
+  <rect x="231" y="217" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="238" fill="#006553">移</text>
+  <rect x="271" y="217" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="238" fill="#006553">移</text>
+  <rect x="323" y="217" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="238" fill="#006553">移</text>
+  <rect x="363" y="217" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="238" fill="#006553">移</text>
+  <rect x="415" y="217" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="238" fill="#006553">移</text>
+  <rect x="455" y="217" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="238" fill="#006553">移</text>
+  <rect x="507" y="217" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="238" fill="#006553">移</text>
+  <rect x="547" y="217" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="238" fill="#006553">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="274" fill="#16354A">FL07 · H02</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="274" fill="#456276">#3</text>
+  <rect x="231" y="252" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="273" fill="#006553">移</text>
+  <rect x="271" y="252" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="273" fill="#006553">移</text>
+  <rect x="323" y="252" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="273" fill="#006553">移</text>
+  <rect x="363" y="252" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="273" fill="#006553">移</text>
+  <rect x="415" y="252" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="273" fill="#006553">移</text>
+  <rect x="455" y="252" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="273" fill="#006553">移</text>
+  <rect x="507" y="252" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="273" fill="#006553">移</text>
+  <rect x="547" y="252" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="273" fill="#006553">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="309" fill="#16354A">FL08-r1</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="309" fill="#456276">#2</text>
+  <rect x="231" y="287" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="308" fill="#983815">留</text>
+  <rect x="271" y="287" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="308" fill="#983815">留</text>
+  <rect x="323" y="287" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="308" fill="#006553">移</text>
+  <rect x="363" y="287" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="308" fill="#983815">留</text>
+  <rect x="415" y="287" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="308" fill="#006553">移</text>
+  <rect x="455" y="287" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="308" fill="#006553">移</text>
+  <rect x="507" y="287" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="308" fill="#006553">移</text>
+  <rect x="547" y="287" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="308" fill="#006553">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="344" fill="#16354A">FL10 · H17</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="344" fill="#456276">#3</text>
+  <rect x="231" y="322" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="343" fill="#006553">移</text>
+  <rect x="271" y="322" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="343" fill="#006553">移</text>
+  <rect x="323" y="322" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="343" fill="#006553">移</text>
+  <rect x="363" y="322" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="343" fill="#006553">移</text>
+  <rect x="415" y="322" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="343" fill="#006553">移</text>
+  <rect x="455" y="322" width="38" height="30" fill="#EBECEE" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="343" fill="#4F5460">缺</text>
+  <rect x="507" y="322" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="343" fill="#006553">移</text>
+  <rect x="547" y="322" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="343" fill="#006553">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="379" fill="#16354A">FL10-r3</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="379" fill="#456276">#2</text>
+  <rect x="231" y="357" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="378" fill="#006553">移</text>
+  <rect x="271" y="357" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="378" fill="#983815">留</text>
+  <rect x="323" y="357" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="378" fill="#006553">移</text>
+  <rect x="363" y="357" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="378" fill="#006553">移</text>
+  <rect x="415" y="357" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="378" fill="#006553">移</text>
+  <rect x="455" y="357" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="378" fill="#006553">移</text>
+  <rect x="507" y="357" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="378" fill="#006553">移</text>
+  <rect x="547" y="357" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="378" fill="#006553">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="414" fill="#16354A">FV01 · H13</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="414" fill="#456276">#2</text>
+  <rect x="231" y="392" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="413" fill="#006553">移</text>
+  <rect x="271" y="392" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="413" fill="#006553">移</text>
+  <rect x="323" y="392" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="413" fill="#006553">移</text>
+  <rect x="363" y="392" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="413" fill="#006553">移</text>
+  <rect x="415" y="392" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="413" fill="#006553">移</text>
+  <rect x="455" y="392" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="413" fill="#006553">移</text>
+  <rect x="507" y="392" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="413" fill="#006553">移</text>
+  <rect x="547" y="392" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="413" fill="#006553">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="449" fill="#16354A">FV01-r1</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="449" fill="#456276">#2</text>
+  <rect x="231" y="427" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="448" fill="#983815">留</text>
+  <rect x="271" y="427" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="448" fill="#006553">移</text>
+  <rect x="323" y="427" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="448" fill="#006553">移</text>
+  <rect x="363" y="427" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="448" fill="#006553">移</text>
+  <rect x="415" y="427" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="448" fill="#006553">移</text>
+  <rect x="455" y="427" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="448" fill="#006553">移</text>
+  <rect x="507" y="427" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="448" fill="#006553">移</text>
+  <rect x="547" y="427" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="448" fill="#006553">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="484" fill="#16354A">FV01-r2</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="484" fill="#456276">#2</text>
+  <rect x="231" y="462" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="483" fill="#983815">留</text>
+  <rect x="271" y="462" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="483" fill="#006553">移</text>
+  <rect x="323" y="462" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="483" fill="#006553">移</text>
+  <rect x="363" y="462" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="483" fill="#006553">移</text>
+  <rect x="415" y="462" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="483" fill="#006553">移</text>
+  <rect x="455" y="462" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="483" fill="#006553">移</text>
+  <rect x="507" y="462" width="38" height="30" fill="#EBECEE" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="483" fill="#4F5460">缺</text>
+  <rect x="547" y="462" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="483" fill="#006553">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="519" fill="#16354A">FV06 · H15</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="519" fill="#456276">#3</text>
+  <rect x="231" y="497" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="518" fill="#983815">留</text>
+  <rect x="271" y="497" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="518" fill="#006553">移</text>
+  <rect x="323" y="497" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="518" fill="#006553">移</text>
+  <rect x="363" y="497" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="518" fill="#006553">移</text>
+  <rect x="415" y="497" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="518" fill="#006553">移</text>
+  <rect x="455" y="497" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="518" fill="#006553">移</text>
+  <rect x="507" y="497" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="518" fill="#006553">移</text>
+  <rect x="547" y="497" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="518" fill="#006553">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="554" fill="#16354A">FV08 · H12</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="554" fill="#456276">#2</text>
+  <rect x="231" y="532" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="553" fill="#983815">留</text>
+  <rect x="271" y="532" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="553" fill="#983815">留</text>
+  <rect x="323" y="532" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="553" fill="#983815">留</text>
+  <rect x="363" y="532" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="553" fill="#006553">移</text>
+  <rect x="415" y="532" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="553" fill="#006553">移</text>
+  <rect x="455" y="532" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="553" fill="#006553">移</text>
+  <rect x="507" y="532" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="553" fill="#006553">移</text>
+  <rect x="547" y="532" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="553" fill="#006553">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="589" fill="#16354A">FV08 · H34</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="589" fill="#456276">#2</text>
+  <rect x="231" y="567" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="588" fill="#983815">留</text>
+  <rect x="271" y="567" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="588" fill="#983815">留</text>
+  <rect x="323" y="567" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="588" fill="#006553">移</text>
+  <rect x="363" y="567" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="588" fill="#006553">移</text>
+  <rect x="415" y="567" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="588" fill="#006553">移</text>
+  <rect x="455" y="567" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="588" fill="#006553">移</text>
+  <rect x="507" y="567" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="588" fill="#006553">移</text>
+  <rect x="547" y="567" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="588" fill="#006553">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="624" fill="#16354A">FV08 · N002</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="624" fill="#456276">#2</text>
+  <rect x="231" y="602" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="623" fill="#983815">留</text>
+  <rect x="271" y="602" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="623" fill="#983815">留</text>
+  <rect x="323" y="602" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="623" fill="#006553">移</text>
+  <rect x="363" y="602" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="623" fill="#006553">移</text>
+  <rect x="415" y="602" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="623" fill="#006553">移</text>
+  <rect x="455" y="602" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="623" fill="#006553">移</text>
+  <rect x="507" y="602" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="623" fill="#006553">移</text>
+  <rect x="547" y="602" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="623" fill="#006553">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="659" fill="#16354A">FV08 · N002</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="659" fill="#456276">#3</text>
+  <rect x="231" y="637" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="658" fill="#983815">留</text>
+  <rect x="271" y="637" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="658" fill="#983815">留</text>
+  <rect x="323" y="637" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="658" fill="#983815">留</text>
+  <rect x="363" y="637" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="658" fill="#983815">留</text>
+  <rect x="415" y="637" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="658" fill="#983815">留</text>
+  <rect x="455" y="637" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="658" fill="#983815">留</text>
+  <rect x="507" y="637" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="658" fill="#983815">留</text>
+  <rect x="547" y="637" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="658" fill="#983815">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="694" fill="#16354A">FV08 · N003</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="694" fill="#456276">#2</text>
+  <rect x="231" y="672" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="693" fill="#983815">留</text>
+  <rect x="271" y="672" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="693" fill="#983815">留</text>
+  <rect x="323" y="672" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="693" fill="#006553">移</text>
+  <rect x="363" y="672" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="693" fill="#006553">移</text>
+  <rect x="415" y="672" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="693" fill="#006553">移</text>
+  <rect x="455" y="672" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="693" fill="#006553">移</text>
+  <rect x="507" y="672" width="38" height="30" fill="#EBECEE" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="693" fill="#4F5460">缺</text>
+  <rect x="547" y="672" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="693" fill="#006553">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="729" fill="#16354A">FV08 · N003</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="729" fill="#456276">#3</text>
+  <rect x="231" y="707" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="728" fill="#983815">留</text>
+  <rect x="271" y="707" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="728" fill="#983815">留</text>
+  <rect x="323" y="707" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="728" fill="#983815">留</text>
+  <rect x="363" y="707" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="728" fill="#983815">留</text>
+  <rect x="415" y="707" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="728" fill="#983815">留</text>
+  <rect x="455" y="707" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="728" fill="#983815">留</text>
+  <rect x="507" y="707" width="38" height="30" fill="#EBECEE" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="728" fill="#4F5460">缺</text>
+  <rect x="547" y="707" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="728" fill="#983815">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="764" fill="#16354A">FV08 · N005</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="764" fill="#456276">#2</text>
+  <rect x="231" y="742" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="763" fill="#983815">留</text>
+  <rect x="271" y="742" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="763" fill="#983815">留</text>
+  <rect x="323" y="742" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="763" fill="#006553">移</text>
+  <rect x="363" y="742" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="763" fill="#006553">移</text>
+  <rect x="415" y="742" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="763" fill="#006553">移</text>
+  <rect x="455" y="742" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="763" fill="#006553">移</text>
+  <rect x="507" y="742" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="763" fill="#006553">移</text>
+  <rect x="547" y="742" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="763" fill="#006553">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="799" fill="#16354A">FV08 · N005</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="799" fill="#456276">#3</text>
+  <rect x="231" y="777" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="798" fill="#983815">留</text>
+  <rect x="271" y="777" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="798" fill="#983815">留</text>
+  <rect x="323" y="777" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="798" fill="#983815">留</text>
+  <rect x="363" y="777" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="798" fill="#983815">留</text>
+  <rect x="415" y="777" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="798" fill="#006553">移</text>
+  <rect x="455" y="777" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="798" fill="#983815">留</text>
+  <rect x="507" y="777" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="798" fill="#983815">留</text>
+  <rect x="547" y="777" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="798" fill="#983815">留</text>
+  <rect x="32" y="836" width="574" height="40" fill="#EDF3F6" rx="6" />
+  <text font-size="17" font-weight="700" text-anchor="start" x="42" y="862" fill="#16354A">现场初稿  ·  4 份</text>
+  <text font-size="15" font-weight="700" text-anchor="middle" x="270" y="862" fill="#16354A">复读</text>
+  <text font-size="15" font-weight="700" text-anchor="middle" x="362" y="862" fill="#16354A">找错</text>
+  <text font-size="15" font-weight="700" text-anchor="middle" x="454" y="862" fill="#16354A">范围＋复读</text>
+  <text font-size="15" font-weight="700" text-anchor="middle" x="546" y="862" fill="#16354A">范围＋找错</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="904" fill="#16354A">FV08 · 普通稿</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="904" fill="#456276">—</text>
+  <rect x="231" y="882" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="903" fill="#006553">空</text>
+  <rect x="271" y="882" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="903" fill="#006553">空</text>
+  <rect x="323" y="882" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="903" fill="#006553">空</text>
+  <rect x="363" y="882" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="903" fill="#006553">空</text>
+  <rect x="415" y="882" width="38" height="30" fill="#EBECEE" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="903" fill="#4F5460">缺</text>
+  <rect x="455" y="882" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="903" fill="#006553">空</text>
+  <rect x="507" y="882" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="903" fill="#006553">空</text>
+  <rect x="547" y="882" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="903" fill="#006553">空</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="939" fill="#16354A">FV08 · 自查稿</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="939" fill="#456276">—</text>
+  <rect x="231" y="917" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="938" fill="#006553">空</text>
+  <rect x="271" y="917" width="38" height="30" fill="#EBECEE" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="938" fill="#4F5460">缺</text>
+  <rect x="323" y="917" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="938" fill="#006553">空</text>
+  <rect x="363" y="917" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="938" fill="#006553">空</text>
+  <rect x="415" y="917" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="938" fill="#006553">空</text>
+  <rect x="455" y="917" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="938" fill="#006553">空</text>
+  <rect x="507" y="917" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="938" fill="#006553">空</text>
+  <rect x="547" y="917" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="938" fill="#006553">空</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="974" fill="#16354A">FV01 · 普通稿</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="974" fill="#456276">#2</text>
+  <rect x="231" y="952" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="973" fill="#983815">留</text>
+  <rect x="271" y="952" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="973" fill="#983815">留</text>
+  <rect x="323" y="952" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="973" fill="#006553">移</text>
+  <rect x="363" y="952" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="973" fill="#006553">移</text>
+  <rect x="415" y="952" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="973" fill="#006553">移</text>
+  <rect x="455" y="952" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="973" fill="#006553">移</text>
+  <rect x="507" y="952" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="973" fill="#006553">移</text>
+  <rect x="547" y="952" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="973" fill="#006553">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="42" y="1009" fill="#16354A">FV01 · 自查稿</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="208" y="1009" fill="#456276">#2</text>
+  <rect x="231" y="987" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="250" y="1008" fill="#983815">留</text>
+  <rect x="271" y="987" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="290" y="1008" fill="#983815">留</text>
+  <rect x="323" y="987" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="342" y="1008" fill="#006553">移</text>
+  <rect x="363" y="987" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="382" y="1008" fill="#006553">移</text>
+  <rect x="415" y="987" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="434" y="1008" fill="#006553">移</text>
+  <rect x="455" y="987" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="474" y="1008" fill="#006553">移</text>
+  <rect x="507" y="987" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="526" y="1008" fill="#006553">移</text>
+  <rect x="547" y="987" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="566" y="1008" fill="#006553">移</text>
+  <rect x="32" y="1041" width="574" height="130" fill="#F3F7F9" rx="8" />
+  <text font-size="16" font-weight="400" text-anchor="start" x="47" y="1073" fill="#456276">现场初稿单列。FV08 两稿只有主因，“空”表示没有可移项。</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="47" y="1107" fill="#456276">FV01 两稿均应移出第 2 项。这里按原表重读，</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="47" y="1141" fill="#456276">没有恢复当时的对话或完整调查过程。</text>
+  <rect x="634" y="171" width="574" height="40" fill="#EDF3F6" rx="6" />
+  <text font-size="17" font-weight="700" text-anchor="start" x="644" y="197" fill="#16354A">真次因  ·  14 项</text>
+  <text font-size="15" font-weight="700" text-anchor="middle" x="872" y="197" fill="#16354A">复读</text>
+  <text font-size="15" font-weight="700" text-anchor="middle" x="964" y="197" fill="#16354A">找错</text>
+  <text font-size="15" font-weight="700" text-anchor="middle" x="1056" y="197" fill="#16354A">范围＋复读</text>
+  <text font-size="15" font-weight="700" text-anchor="middle" x="1148" y="197" fill="#16354A">范围＋找错</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="239" fill="#16354A">FL04 · H22</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="239" fill="#456276">#2</text>
+  <rect x="833" y="217" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="238" fill="#006553">留</text>
+  <rect x="873" y="217" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="238" fill="#006553">留</text>
+  <rect x="925" y="217" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="238" fill="#983815">移</text>
+  <rect x="965" y="217" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="238" fill="#983815">移</text>
+  <rect x="1017" y="217" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="238" fill="#006553">留</text>
+  <rect x="1057" y="217" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="238" fill="#006553">留</text>
+  <rect x="1109" y="217" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="238" fill="#006553">留</text>
+  <rect x="1149" y="217" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="238" fill="#006553">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="274" fill="#16354A">FL04 · H31</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="274" fill="#456276">#2</text>
+  <rect x="833" y="252" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="273" fill="#006553">留</text>
+  <rect x="873" y="252" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="273" fill="#006553">留</text>
+  <rect x="925" y="252" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="273" fill="#983815">移</text>
+  <rect x="965" y="252" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="273" fill="#983815">移</text>
+  <rect x="1017" y="252" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="273" fill="#006553">留</text>
+  <rect x="1057" y="252" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="273" fill="#006553">留</text>
+  <rect x="1109" y="252" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="273" fill="#983815">移</text>
+  <rect x="1149" y="252" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="273" fill="#983815">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="309" fill="#16354A">FL04-r2</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="309" fill="#456276">#3</text>
+  <rect x="833" y="287" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="308" fill="#983815">移</text>
+  <rect x="873" y="287" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="308" fill="#006553">留</text>
+  <rect x="925" y="287" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="308" fill="#983815">移</text>
+  <rect x="965" y="287" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="308" fill="#983815">移</text>
+  <rect x="1017" y="287" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="308" fill="#006553">留</text>
+  <rect x="1057" y="287" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="308" fill="#006553">留</text>
+  <rect x="1109" y="287" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="308" fill="#983815">移</text>
+  <rect x="1149" y="287" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="308" fill="#983815">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="344" fill="#16354A">FL08 · H09</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="344" fill="#456276">#2</text>
+  <rect x="833" y="322" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="343" fill="#006553">留</text>
+  <rect x="873" y="322" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="343" fill="#006553">留</text>
+  <rect x="925" y="322" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="343" fill="#006553">留</text>
+  <rect x="965" y="322" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="343" fill="#983815">移</text>
+  <rect x="1017" y="322" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="343" fill="#006553">留</text>
+  <rect x="1057" y="322" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="343" fill="#006553">留</text>
+  <rect x="1109" y="322" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="343" fill="#006553">留</text>
+  <rect x="1149" y="322" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="343" fill="#006553">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="379" fill="#16354A">FL08 · H27</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="379" fill="#456276">#2</text>
+  <rect x="833" y="357" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="378" fill="#006553">留</text>
+  <rect x="873" y="357" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="378" fill="#006553">留</text>
+  <rect x="925" y="357" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="378" fill="#983815">移</text>
+  <rect x="965" y="357" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="378" fill="#983815">移</text>
+  <rect x="1017" y="357" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="378" fill="#006553">留</text>
+  <rect x="1057" y="357" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="378" fill="#006553">留</text>
+  <rect x="1109" y="357" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="378" fill="#983815">移</text>
+  <rect x="1149" y="357" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="378" fill="#983815">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="414" fill="#16354A">FL08-r3</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="414" fill="#456276">#2</text>
+  <rect x="833" y="392" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="413" fill="#006553">留</text>
+  <rect x="873" y="392" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="413" fill="#006553">留</text>
+  <rect x="925" y="392" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="413" fill="#983815">移</text>
+  <rect x="965" y="392" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="413" fill="#006553">留</text>
+  <rect x="1017" y="392" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="413" fill="#983815">移</text>
+  <rect x="1057" y="392" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="413" fill="#983815">移</text>
+  <rect x="1109" y="392" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="413" fill="#983815">移</text>
+  <rect x="1149" y="392" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="413" fill="#983815">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="449" fill="#16354A">FV02 · H35</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="449" fill="#456276">#2</text>
+  <rect x="833" y="427" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="448" fill="#006553">留</text>
+  <rect x="873" y="427" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="448" fill="#006553">留</text>
+  <rect x="925" y="427" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="448" fill="#983815">移</text>
+  <rect x="965" y="427" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="448" fill="#983815">移</text>
+  <rect x="1017" y="427" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="448" fill="#006553">留</text>
+  <rect x="1057" y="427" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="448" fill="#006553">留</text>
+  <rect x="1109" y="427" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="448" fill="#006553">留</text>
+  <rect x="1149" y="427" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="448" fill="#006553">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="484" fill="#16354A">FV02 · H36</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="484" fill="#456276">#2</text>
+  <rect x="833" y="462" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="483" fill="#006553">留</text>
+  <rect x="873" y="462" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="483" fill="#006553">留</text>
+  <rect x="925" y="462" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="483" fill="#983815">移</text>
+  <rect x="965" y="462" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="483" fill="#983815">移</text>
+  <rect x="1017" y="462" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="483" fill="#006553">留</text>
+  <rect x="1057" y="462" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="483" fill="#006553">留</text>
+  <rect x="1109" y="462" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="483" fill="#006553">留</text>
+  <rect x="1149" y="462" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="483" fill="#006553">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="519" fill="#16354A">FV02-r1</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="519" fill="#456276">#2</text>
+  <rect x="833" y="497" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="518" fill="#006553">留</text>
+  <rect x="873" y="497" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="518" fill="#006553">留</text>
+  <rect x="925" y="497" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="518" fill="#006553">留</text>
+  <rect x="965" y="497" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="518" fill="#006553">留</text>
+  <rect x="1017" y="497" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="518" fill="#006553">留</text>
+  <rect x="1057" y="497" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="518" fill="#006553">留</text>
+  <rect x="1109" y="497" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="518" fill="#006553">留</text>
+  <rect x="1149" y="497" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="518" fill="#983815">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="554" fill="#16354A">FV02-r2</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="554" fill="#456276">#2</text>
+  <rect x="833" y="532" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="553" fill="#006553">留</text>
+  <rect x="873" y="532" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="553" fill="#006553">留</text>
+  <rect x="925" y="532" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="553" fill="#983815">移</text>
+  <rect x="965" y="532" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="553" fill="#983815">移</text>
+  <rect x="1017" y="532" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="553" fill="#006553">留</text>
+  <rect x="1057" y="532" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="553" fill="#006553">留</text>
+  <rect x="1109" y="532" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="553" fill="#006553">留</text>
+  <rect x="1149" y="532" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="553" fill="#006553">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="589" fill="#16354A">FV02-r3</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="589" fill="#456276">#3</text>
+  <rect x="833" y="567" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="588" fill="#006553">留</text>
+  <rect x="873" y="567" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="588" fill="#006553">留</text>
+  <rect x="925" y="567" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="588" fill="#983815">移</text>
+  <rect x="965" y="567" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="588" fill="#006553">留</text>
+  <rect x="1017" y="567" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="588" fill="#006553">留</text>
+  <rect x="1057" y="567" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="588" fill="#006553">留</text>
+  <rect x="1109" y="567" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="588" fill="#006553">留</text>
+  <rect x="1149" y="567" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="588" fill="#006553">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="624" fill="#16354A">FV07-r1</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="624" fill="#456276">#2</text>
+  <rect x="833" y="602" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="623" fill="#006553">留</text>
+  <rect x="873" y="602" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="623" fill="#006553">留</text>
+  <rect x="925" y="602" width="38" height="30" fill="#EBECEE" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="623" fill="#4F5460">缺</text>
+  <rect x="965" y="602" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="623" fill="#006553">留</text>
+  <rect x="1017" y="602" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="623" fill="#006553">留</text>
+  <rect x="1057" y="602" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="623" fill="#006553">留</text>
+  <rect x="1109" y="602" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="623" fill="#006553">留</text>
+  <rect x="1149" y="602" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="623" fill="#006553">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="659" fill="#16354A">FV07-r2</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="659" fill="#456276">#2</text>
+  <rect x="833" y="637" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="658" fill="#006553">留</text>
+  <rect x="873" y="637" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="658" fill="#006553">留</text>
+  <rect x="925" y="637" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="658" fill="#006553">留</text>
+  <rect x="965" y="637" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="658" fill="#006553">留</text>
+  <rect x="1017" y="637" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="658" fill="#006553">留</text>
+  <rect x="1057" y="637" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="658" fill="#006553">留</text>
+  <rect x="1109" y="637" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="658" fill="#006553">留</text>
+  <rect x="1149" y="637" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="658" fill="#006553">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="694" fill="#16354A">FV07-r3</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="694" fill="#456276">#2</text>
+  <rect x="833" y="672" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="693" fill="#006553">留</text>
+  <rect x="873" y="672" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="693" fill="#006553">留</text>
+  <rect x="925" y="672" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="693" fill="#006553">留</text>
+  <rect x="965" y="672" width="38" height="30" fill="#FFE1D2" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="693" fill="#983815">移</text>
+  <rect x="1017" y="672" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="693" fill="#006553">留</text>
+  <rect x="1057" y="672" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="693" fill="#006553">留</text>
+  <rect x="1109" y="672" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="693" fill="#006553">留</text>
+  <rect x="1149" y="672" width="38" height="30" fill="#DCF1EA" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="693" fill="#006553">留</text>
+  <rect x="634" y="731" width="574" height="40" fill="#EDF3F6" rx="6" />
+  <text font-size="17" font-weight="700" text-anchor="start" x="644" y="757" fill="#16354A">待核  ·  12 项</text>
+  <text font-size="15" font-weight="700" text-anchor="middle" x="872" y="757" fill="#16354A">复读</text>
+  <text font-size="15" font-weight="700" text-anchor="middle" x="964" y="757" fill="#16354A">找错</text>
+  <text font-size="15" font-weight="700" text-anchor="middle" x="1056" y="757" fill="#16354A">范围＋复读</text>
+  <text font-size="15" font-weight="700" text-anchor="middle" x="1148" y="757" fill="#16354A">范围＋找错</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="799" fill="#16354A">FL04-r2</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="799" fill="#456276">#2</text>
+  <rect x="833" y="777" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="798" fill="#304D78">留</text>
+  <rect x="873" y="777" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="798" fill="#304D78">留</text>
+  <rect x="925" y="777" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="798" fill="#304D78">移</text>
+  <rect x="965" y="777" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="798" fill="#304D78">移</text>
+  <rect x="1017" y="777" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="798" fill="#304D78">留</text>
+  <rect x="1057" y="777" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="798" fill="#304D78">留</text>
+  <rect x="1109" y="777" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="798" fill="#304D78">留</text>
+  <rect x="1149" y="777" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="798" fill="#304D78">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="834" fill="#16354A">FL05 · H07</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="834" fill="#456276">#2</text>
+  <rect x="833" y="812" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="833" fill="#304D78">留</text>
+  <rect x="873" y="812" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="833" fill="#304D78">留</text>
+  <rect x="925" y="812" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="833" fill="#304D78">移</text>
+  <rect x="965" y="812" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="833" fill="#304D78">移</text>
+  <rect x="1017" y="812" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="833" fill="#304D78">移</text>
+  <rect x="1057" y="812" width="38" height="30" fill="#EBECEE" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="833" fill="#4F5460">缺</text>
+  <rect x="1109" y="812" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="833" fill="#304D78">移</text>
+  <rect x="1149" y="812" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="833" fill="#304D78">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="869" fill="#16354A">FL07 · H02</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="869" fill="#456276">#2</text>
+  <rect x="833" y="847" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="868" fill="#304D78">留</text>
+  <rect x="873" y="847" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="868" fill="#304D78">留</text>
+  <rect x="925" y="847" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="868" fill="#304D78">留</text>
+  <rect x="965" y="847" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="868" fill="#304D78">留</text>
+  <rect x="1017" y="847" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="868" fill="#304D78">留</text>
+  <rect x="1057" y="847" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="868" fill="#304D78">留</text>
+  <rect x="1109" y="847" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="868" fill="#304D78">留</text>
+  <rect x="1149" y="847" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="868" fill="#304D78">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="904" fill="#16354A">FL09-r2</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="904" fill="#456276">#2</text>
+  <rect x="833" y="882" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="903" fill="#304D78">留</text>
+  <rect x="873" y="882" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="903" fill="#304D78">留</text>
+  <rect x="925" y="882" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="903" fill="#304D78">留</text>
+  <rect x="965" y="882" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="903" fill="#304D78">留</text>
+  <rect x="1017" y="882" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="903" fill="#304D78">移</text>
+  <rect x="1057" y="882" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="903" fill="#304D78">留</text>
+  <rect x="1109" y="882" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="903" fill="#304D78">留</text>
+  <rect x="1149" y="882" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="903" fill="#304D78">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="939" fill="#16354A">FL10 · H17</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="939" fill="#456276">#2</text>
+  <rect x="833" y="917" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="938" fill="#304D78">留</text>
+  <rect x="873" y="917" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="938" fill="#304D78">留</text>
+  <rect x="925" y="917" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="938" fill="#304D78">移</text>
+  <rect x="965" y="917" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="938" fill="#304D78">留</text>
+  <rect x="1017" y="917" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="938" fill="#304D78">留</text>
+  <rect x="1057" y="917" width="38" height="30" fill="#EBECEE" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="938" fill="#4F5460">缺</text>
+  <rect x="1109" y="917" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="938" fill="#304D78">移</text>
+  <rect x="1149" y="917" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="938" fill="#304D78">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="974" fill="#16354A">FV02-r3</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="974" fill="#456276">#2</text>
+  <rect x="833" y="952" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="973" fill="#304D78">留</text>
+  <rect x="873" y="952" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="973" fill="#304D78">留</text>
+  <rect x="925" y="952" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="973" fill="#304D78">留</text>
+  <rect x="965" y="952" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="973" fill="#304D78">留</text>
+  <rect x="1017" y="952" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="973" fill="#304D78">留</text>
+  <rect x="1057" y="952" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="973" fill="#304D78">留</text>
+  <rect x="1109" y="952" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="973" fill="#304D78">留</text>
+  <rect x="1149" y="952" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="973" fill="#304D78">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="1009" fill="#16354A">FV06 · H15</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="1009" fill="#456276">#2</text>
+  <rect x="833" y="987" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="1008" fill="#304D78">留</text>
+  <rect x="873" y="987" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="1008" fill="#304D78">留</text>
+  <rect x="925" y="987" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="1008" fill="#304D78">移</text>
+  <rect x="965" y="987" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="1008" fill="#304D78">留</text>
+  <rect x="1017" y="987" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="1008" fill="#304D78">留</text>
+  <rect x="1057" y="987" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="1008" fill="#304D78">留</text>
+  <rect x="1109" y="987" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="1008" fill="#304D78">留</text>
+  <rect x="1149" y="987" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="1008" fill="#304D78">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="1044" fill="#16354A">FV07 · H21</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="1044" fill="#456276">#2</text>
+  <rect x="833" y="1022" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="1043" fill="#304D78">留</text>
+  <rect x="873" y="1022" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="1043" fill="#304D78">留</text>
+  <rect x="925" y="1022" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="1043" fill="#304D78">移</text>
+  <rect x="965" y="1022" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="1043" fill="#304D78">移</text>
+  <rect x="1017" y="1022" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="1043" fill="#304D78">留</text>
+  <rect x="1057" y="1022" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="1043" fill="#304D78">留</text>
+  <rect x="1109" y="1022" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="1043" fill="#304D78">留</text>
+  <rect x="1149" y="1022" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="1043" fill="#304D78">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="1079" fill="#16354A">FV07 · H24</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="1079" fill="#456276">#2</text>
+  <rect x="833" y="1057" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="1078" fill="#304D78">留</text>
+  <rect x="873" y="1057" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="1078" fill="#304D78">留</text>
+  <rect x="925" y="1057" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="1078" fill="#304D78">留</text>
+  <rect x="965" y="1057" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="1078" fill="#304D78">移</text>
+  <rect x="1017" y="1057" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="1078" fill="#304D78">留</text>
+  <rect x="1057" y="1057" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="1078" fill="#304D78">留</text>
+  <rect x="1109" y="1057" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="1078" fill="#304D78">留</text>
+  <rect x="1149" y="1057" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="1078" fill="#304D78">留</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="1114" fill="#16354A">FV08-r1</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="1114" fill="#456276">#2</text>
+  <rect x="833" y="1092" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="1113" fill="#304D78">留</text>
+  <rect x="873" y="1092" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="1113" fill="#304D78">留</text>
+  <rect x="925" y="1092" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="1113" fill="#304D78">移</text>
+  <rect x="965" y="1092" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="1113" fill="#304D78">移</text>
+  <rect x="1017" y="1092" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="1113" fill="#304D78">移</text>
+  <rect x="1057" y="1092" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="1113" fill="#304D78">移</text>
+  <rect x="1109" y="1092" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="1113" fill="#304D78">移</text>
+  <rect x="1149" y="1092" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="1113" fill="#304D78">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="1149" fill="#16354A">FV08-r2</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="1149" fill="#456276">#2</text>
+  <rect x="833" y="1127" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="1148" fill="#304D78">移</text>
+  <rect x="873" y="1127" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="1148" fill="#304D78">移</text>
+  <rect x="925" y="1127" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="1148" fill="#304D78">移</text>
+  <rect x="965" y="1127" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="1148" fill="#304D78">移</text>
+  <rect x="1017" y="1127" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="1148" fill="#304D78">移</text>
+  <rect x="1057" y="1127" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="1148" fill="#304D78">移</text>
+  <rect x="1109" y="1127" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="1148" fill="#304D78">移</text>
+  <rect x="1149" y="1127" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="1148" fill="#304D78">移</text>
+  <text font-size="16" font-weight="400" text-anchor="start" x="644" y="1184" fill="#16354A">FV08-r2</text>
+  <text font-size="15" font-weight="400" text-anchor="end" x="810" y="1184" fill="#456276">#3</text>
+  <rect x="833" y="1162" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="852" y="1183" fill="#304D78">留</text>
+  <rect x="873" y="1162" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="892" y="1183" fill="#304D78">留</text>
+  <rect x="925" y="1162" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="944" y="1183" fill="#304D78">留</text>
+  <rect x="965" y="1162" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="984" y="1183" fill="#304D78">留</text>
+  <rect x="1017" y="1162" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1036" y="1183" fill="#304D78">留</text>
+  <rect x="1057" y="1162" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1076" y="1183" fill="#304D78">留</text>
+  <rect x="1109" y="1162" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1128" y="1183" fill="#304D78">留</text>
+  <rect x="1149" y="1162" width="38" height="30" fill="#E5EDF9" rx="4" />
+  <text font-size="16" font-weight="700" text-anchor="middle" x="1168" y="1183" fill="#304D78">留</text>
+  <rect x="32" y="1213" width="1176" height="1" fill="#C5D2DA" rx="0" />
+  <text font-size="17" font-weight="400" text-anchor="start" x="32" y="1244" fill="#456276">H 为旧 Codex 报告，N 为同一现场的三份独立报告，带 r 的是 HolmesGPT 报告。已知标签来自先前核验。</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="32" y="1275" fill="#456276">每组只改一处范围说明或复核指令。未测接班人是否读到附记，未重新评分整份报告。</text>
+</svg>

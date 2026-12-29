@@ -14,7 +14,7 @@ from scripts import handoff_scope as trial
 h, need = trial.h, trial.need
 cost = trial.live.grade.prior.cost
 DOC = trial.live.grade.prior.ROOT / "HANDOFF_SCOPE.json"
-DIGEST = "pending"
+DIGEST = "4cae4ec0221eb88295606b71b0b2e603eed3d07f7ec41d670b33c3d6d4ba4675"
 LABELS = "4265161aa23d03e1b929cdd8c78f8228c57d96df6e4072ee329a62d98537377f"
 ARMS = ("unchanged", "all", *trial.ARMS)
 PAIRS = (("R", "F"), ("S", "SF"), ("R", "S"), ("F", "SF"))
@@ -137,6 +137,22 @@ def compare(group, base, after, metric):
 def score(rows):
     truth, groups = labels()
     jobs = trial.design()
+    return evaluate(rows, jobs, truth, groups, ARMS, PAIRS, ("old", "new"))
+
+
+def evaluate(rows, jobs, truth, groups, arms, contrasts, paired_groups):
+    """Use exactly the same outcome definitions for subsequent crossed trials."""
+    need(
+        {tuple(v) for v in jobs.values()}
+        == {
+            (s, a, rep)
+            for s in truth
+            for a in arms
+            if a not in ("unchanged", "all")
+            for rep in (1, 2)
+        }
+    )
+    need(len(jobs) == len({tuple(v) for v in jobs.values()}))
     need(rows.keys() == jobs.keys())
     usage = cost(rows)
     choices = {
@@ -146,7 +162,7 @@ def score(rows):
     analyses = []
     for rep in (1, 2):
         by_arm = {}
-        for arm in ARMS:
+        for arm in arms:
             by_arm[arm] = {}
             for s, t in truth.items():
                 move = {"unchanged": [], "all": list(t)}.get(
@@ -163,9 +179,9 @@ def score(rows):
                     key: compare(groups[g], by_arm[a], by_arm[b], key)
                     for key in ("first", "known", "full")
                 }
-                for a, b in PAIRS
+                for a, b in contrasts
             }
-            for g in ("old", "new")
+            for g in paired_groups
         }
         analyses.append({"results": by_arm, "totals": totals, "paired": pairs})
     return {"cost": usage, "reads": analyses}

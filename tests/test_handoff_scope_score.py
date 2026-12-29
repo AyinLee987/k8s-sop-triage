@@ -62,3 +62,24 @@ def test_failed_not_treated_as_protecting_real_cause():
 def test_corrupt_reference(first, quote):
     with pytest.raises(ValueError):
         s.decode({2: False, 3: None}, {"first": first, "quotes": [quote]})
+
+
+def test_agrees_with_public_pair_table_and_plot():
+    from scripts import handoff_scope_plot as fig
+
+    result = s.check()
+    assert result["cost"]["valid"] == 289
+    assert fig.chart(s.h.get(s.DOC)) == fig.FILE.read_text(encoding="utf8")
+    for read, known, pair_invalid in zip(
+        result["reads"], ([17, 13, 24, 19], [20, 14, 22, 19]), (2, 1), strict=True
+    ):
+        old = read["totals"]["old"]
+        assert [old[a]["known"][0] for a in s.trial.ARMS] == known
+        assert old["S"]["first"] == [11, 11] and old["S"]["lost"] == 1
+        assert old["F"]["lost"] == 9
+        pair = read["paired"]["old"]["S-SF"]["known"]
+        assert (
+            pair["gain"] == []
+            and len(pair["regression"]) == 4
+            and len(pair["invalid"]) == pair_invalid
+        )
