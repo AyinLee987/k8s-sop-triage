@@ -13,7 +13,7 @@ GRID = trial.ROOT / "MONITOR_PILOT_GRID.json"
 DOC = trial.ROOT / "MONITOR_PILOT_RESTORE.json"
 SEED = 2026123223
 LOCK = "3c2034b87530f25b0943cb74dea36b0a7903898731f07285f2e9e48a1d7f8fbe"
-DIGEST = ""
+DIGEST = "02992c26b4a9243071ee6a5fa5ead4f24b3e9778c7b3ab0ade180c359997410b"
 
 
 def archive():
@@ -65,6 +65,12 @@ def split(cases, jobs, rows):
             groups[name][part].update(
                 score.describe(d, mask, None, simulated=True), uses=int(bool(mask))
             )
+    # A single matching case would otherwise serialize some Counter values as booleans.
+    for group in groups.values():
+        for stats in group.values():
+            for key, value in stats.items():
+                if type(value) is bool:
+                    stats[key] = int(value)
     return report
 
 

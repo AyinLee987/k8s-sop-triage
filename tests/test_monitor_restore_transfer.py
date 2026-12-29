@@ -45,3 +45,33 @@ def test_tie_keeps_issue_order():
     assert t.alternative(d) == 5
     assert t.alternative(d, checkout=True) == 3
     assert t.alternative(d, feedback=True) == 0
+
+
+def test_pilot_results_keep_budget_and_failures_separate():
+    rows = t.h.get(t.DOC)
+    assert t.h.digest(rows) == t.DIGEST
+    out = t.summary(rows)
+    assert len(out["primary"]["details"]) == 16
+    assert len(out["strict"]["details"]) == 14
+    for name, wins in [
+        ("FL", 2),
+        ("FV", 3),
+        ("primary", 5),
+        ("strict", 4),
+        ("extended", 0),
+    ]:
+        sub = out[name]
+        for a in ("N", "G"):
+            assert sub["groups"][a]["damaged"]["exact"] == wins
+        assert sub["groups"]["G"]["unchanged"]["calls"] == 0
+    for arm, total in (("N", 24), ("G", 9)):
+        primary = out["primary"]["groups"][arm]
+        assert sum(v["calls"] for v in primary.values()) == total
+        assert sum(v["current"] for v in primary.values()) == 16
+    assert out["primary"]["groups"]["checkout"]["damaged"]["exact"] == 5
+    assert out["primary"]["groups"]["large_feedback"]["damaged"]["exact"] == 4
+    extra = out["extended"]["details"]
+    assert not extra["FL01-r2"]["reachable"] and extra["FV07-r3"]["reachable"]
+    assert (
+        extra["FV07-r3"]["G"]["issued"] == extra["FV07-r3"]["N"]["issued"] == [17, 18]
+    )
