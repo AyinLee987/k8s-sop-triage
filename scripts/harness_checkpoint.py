@@ -2590,6 +2590,31 @@ def currency_observation(folder):
     )
 
 
+def history_specific_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import history_specific_score as checks
+
+        results = checks.read(folder)
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    a, b, c = (
+        [len(r["first"]) for r in results[arm]["runs"]] for arm in checks.task.ARMS
+    )
+    top = [len(r["top"]) for r in results["open"]["runs"]]
+    n = len(checks.first.TARGET)
+    if (a, b, c, top, n) != ([7, 7], [7, 6], [7, 7], [6, 6], 7):
+        raise ValueError("recheck effect of explicit error type")
+    return (
+        f"**[不点明历史问题](HARNESS_TRANSFER.md#第一百九十二轮结果)**，只要求复核根因归类，"
+        f"Astra 两遍仍各找准 {a[0]}/{n}，第一条提醒各 {top[0]}/{n}。"
+        f"再强调 V4 原规则时分别是 {b[0]}/{n} 和 {b[1]}/{n}，有一份对照超时。"
+        "复核器能读到终稿，尚未验证自主发现其他错误或实时拦截。"
+    )
+
+
 def history_projection_observation(folder):
     if not __package__:
         sys.path.insert(0, str(ROOT.parent))
@@ -2931,6 +2956,8 @@ def checkpoint(folder=ROOT):
 {history_scope_observation(folder)}
 
 {history_first_observation(folder)}
+
+{history_specific_observation(folder)}
 
 {history_projection_observation(folder)}
 
