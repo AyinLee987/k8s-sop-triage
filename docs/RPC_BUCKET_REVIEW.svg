@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 690" width="1120" height="690" role="img" aria-labelledby="title desc">
+<title id="title">三份排障交接的首次数字错误</title>
+<desc id="desc">在二十条会话中检查六十稿。目录叠加场从第二稿出现算错笔数，终稿换例。换汇叠加场两份交接均从第三稿给出不可能的配对，终稿仍有错。三个首行判断都保持正确。独立复核找到三处，另有一处对照稿提醒。</desc>
+<style>
+text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; fill:#192e44 }
+.strong { font-weight:700 } .sub { fill:#4a6077 } .blue {fill:#11685e} .red {fill:#a63d20}
+.x { font-size:16px } .body {font-size:19px} .mid {font-size:23px}
+</style>
+<rect width="1120" height="690" fill="#f5f8fb"/>
+<path d="M0 0H1120V8H0Z" fill="#08786c"/>
+<text x="44" y="51" class="x strong blue">排障轨迹复核　　 10 个现场　 /　 20 条会话　 /　 60 份阶段稿</text>
+<text x="44" y="105" font-size="35" class="strong">判断都对，三条会话里的数字却对不上</text>
+<text x="44" y="145" class="body sub">每条会话依次登记三稿，最后由原作者自查。下表只展示发现数字错误的三条。</text>
+<rect x="40" y="176" width="1040" height="312" rx="16" fill="white" stroke="#dae4ee"/>
+<g class="x sub" text-anchor="middle">
+<text x="130" y="213">现场与取证顺序</text>
+<text x="297" y="213">第一稿</text><text x="417" y="213">第二稿</text><text x="537" y="213">第三稿</text>
+<text x="674" y="213">自查后终稿</text><text x="901" y="213">首次错误的复算依据</text>
+</g>
+<path d="M40 230H1080 M40 316H1080 M40 402H1080 M764 176V488" stroke="#e2eaf1" fill="none"/>
+<g class="body strong">
+<text x="68" y="266">目录叠加</text>
+<text x="68" y="352">换汇叠加</text>
+<text x="68" y="438">换汇叠加</text>
+</g>
+<g class="x">
+<text x="68" y="293" class="sub">先核覆盖</text>
+<text x="68" y="379" class="sub">先核覆盖</text>
+<text x="68" y="465" class="sub">先补分桶</text>
+</g>
+<path d="M297 273H674 M297 359H674 M297 445H674" stroke="#b8cbd9" stroke-width="3" fill="none"/>
+<g fill="#fff" stroke="#859daf" stroke-width="3">
+<circle cx="297" cy="273" r="8"/><circle cx="537" cy="273" r="8"/>
+<circle cx="297" cy="359" r="8"/><circle cx="417" cy="359" r="8"/>
+<circle cx="297" cy="445" r="8"/><circle cx="417" cy="445" r="8"/>
+</g>
+<g fill="#ffe9dc">
+<rect x="375" y="255" width="84" height="36" rx="9"/>
+<rect x="495" y="341" width="84" height="36" rx="9"/>
+<rect x="495" y="427" width="84" height="36" rx="9"/>
+<rect x="617" y="341" width="114" height="36" rx="9"/>
+<rect x="617" y="427" width="114" height="36" rx="9"/>
+</g>
+<rect x="610" y="255" width="128" height="36" rx="9" fill="#e6eff6"/>
+<g class="x strong" text-anchor="middle">
+<text x="417" y="279" class="red">首次错</text><text x="537" y="365" class="red">首次错</text><text x="537" y="451" class="red">首次错</text>
+<text x="674" y="279" class="sub">未再用旧例</text>
+<text x="674" y="365" class="red">错误仍在</text><text x="674" y="451" class="red">错误仍在</text>
+</g>
+<g class="x">
+<text x="788" y="266">192 笔中有 4 笔只差 40 ms</text>
+<text x="788" y="292" class="strong">超标 188 笔，误写成 192 笔</text>
+<text x="788" y="352">累计相减，310 − 279 = 31</text>
+<text x="788" y="378" class="strong">这档仅 31 笔，例子用了 36 笔</text>
+<text x="788" y="438">119 笔里有 55 笔须留给短请求</text>
+<text x="788" y="464" class="strong">最多可配 64 笔，原稿用了 105 笔</text>
+</g>
+<text x="46" y="522" class="x sub">空心圆表示该稿未发现上述数字错误。叠加场同时存在接收延迟和业务 CPU 限制。</text>
+<rect x="40" y="548" width="1040" height="104" rx="16" fill="#dfefec"/>
+<text x="65" y="589" class="mid strong blue">Sol 自查未指出这 3 处，Astra 独立逐稿复核找回 3 处</text>
+<text x="65" y="625" class="body">直接复核另提醒 1 份对照稿。错例来自已看过的两个现场，尚未用新现场验证。</text>
+</svg>
