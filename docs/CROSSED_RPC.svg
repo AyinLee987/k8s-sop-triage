@@ -1,0 +1,272 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1140" viewBox="0 0 1240 1140" role="img">
+<title>两条业务路径下，四组调用的耗时分布及目标调用的分段计时</title>
+<desc>每场两个调用方分别访问两个副本。每个小方阵左上角是目标。右侧显示四段独立的中位数，去程和回程含运行时与调度。</desc>
+<g font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1240" height="1140" fill="#f6f8fc" rx="0" />
+<rect x="34" y="31" width="5" height="67" fill="#007466" rx="2" />
+<text x="55" y="55" font-size="29" font-weight="700" fill="#172844" text-anchor="start">调用耗时接近，等待发生在哪一段？</text>
+<text x="55" y="92" font-size="17" font-weight="400" fill="#485e79" text-anchor="start">2 个调用方 × 2 个服务副本　 /　 10 场独立采集　 /　 每条路径每场 192 笔　 /　 中位数，毫秒</text>
+<text x="42" y="140" font-size="17" font-weight="700" fill="#172844" text-anchor="start">业务与干预</text>
+<text x="318" y="140" font-size="17" font-weight="700" fill="#172844" text-anchor="middle">四组全程</text>
+<text x="318" y="166" font-size="14" font-weight="400" fill="#485e79" text-anchor="middle">行按调用方，列按副本</text>
+<text x="462" y="140" font-size="17" font-weight="700" fill="#172844" text-anchor="middle">目标全程</text>
+<text x="462" y="166" font-size="14" font-weight="400" fill="#485e79" text-anchor="middle">方阵左上</text>
+<text x="611" y="140" font-size="17" font-weight="700" fill="#172844" text-anchor="middle">去程</text>
+<text x="536" y="166" font-size="12" font-weight="400" fill="#485e79" text-anchor="middle">0</text>
+<text x="586" y="166" font-size="12" font-weight="400" fill="#485e79" text-anchor="middle">100</text>
+<text x="636" y="166" font-size="12" font-weight="400" fill="#485e79" text-anchor="middle">200</text>
+<text x="686" y="166" font-size="12" font-weight="400" fill="#485e79" text-anchor="middle">300</text>
+<text x="779" y="140" font-size="17" font-weight="700" fill="#172844" text-anchor="middle">转发扣除回环</text>
+<text x="704" y="166" font-size="12" font-weight="400" fill="#485e79" text-anchor="middle">0</text>
+<text x="754" y="166" font-size="12" font-weight="400" fill="#485e79" text-anchor="middle">100</text>
+<text x="804" y="166" font-size="12" font-weight="400" fill="#485e79" text-anchor="middle">200</text>
+<text x="854" y="166" font-size="12" font-weight="400" fill="#485e79" text-anchor="middle">300</text>
+<text x="947" y="140" font-size="17" font-weight="700" fill="#172844" text-anchor="middle">原业务回环</text>
+<text x="872" y="166" font-size="12" font-weight="400" fill="#485e79" text-anchor="middle">0</text>
+<text x="922" y="166" font-size="12" font-weight="400" fill="#485e79" text-anchor="middle">100</text>
+<text x="972" y="166" font-size="12" font-weight="400" fill="#485e79" text-anchor="middle">200</text>
+<text x="1022" y="166" font-size="12" font-weight="400" fill="#485e79" text-anchor="middle">300</text>
+<text x="1115" y="140" font-size="17" font-weight="700" fill="#172844" text-anchor="middle">回程</text>
+<text x="1040" y="166" font-size="12" font-weight="400" fill="#485e79" text-anchor="middle">0</text>
+<text x="1090" y="166" font-size="12" font-weight="400" fill="#485e79" text-anchor="middle">100</text>
+<text x="1140" y="166" font-size="12" font-weight="400" fill="#485e79" text-anchor="middle">200</text>
+<text x="1190" y="166" font-size="12" font-weight="400" fill="#485e79" text-anchor="middle">300</text>
+<rect x="28" y="180" width="1184" height="426" fill="#ffffff" rx="10" />
+<text x="45" y="204" font-size="16" font-weight="700" fill="#007466" text-anchor="start">换汇    Convert</text>
+<rect x="44" y="213" width="1150" height="1" fill="#d7e1ec" rx="0" />
+<text x="45" y="258" font-size="16" font-weight="700" fill="#172844" text-anchor="start">健康对照</text>
+<rect x="246" y="222" width="70" height="28" fill="#e0f2ef" rx="4" stroke="#172844" stroke-width="2" />
+<text x="281" y="242" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">13.3</text>
+<text x="462" y="259" font-size="20" font-weight="700" fill="#172844" text-anchor="middle">13.3</text>
+<rect x="320" y="222" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="242" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">13.6</text>
+<rect x="246" y="254" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="281" y="274" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">13.7</text>
+<rect x="320" y="254" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="274" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">13.9</text>
+<rect x="536" y="256" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="536" y="256" width="1.905" height="9" fill="#007466" rx="3" />
+<text x="536" y="247" font-size="16" font-weight="400" fill="#172844" text-anchor="start">3.8</text>
+<rect x="704" y="256" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="704" y="256" width="0.019" height="9" fill="#007466" rx="3" />
+<text x="704" y="247" font-size="16" font-weight="400" fill="#172844" text-anchor="start">&lt;0.1</text>
+<rect x="872" y="256" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="872" y="256" width="3.426" height="9" fill="#007466" rx="3" />
+<text x="872" y="247" font-size="16" font-weight="400" fill="#172844" text-anchor="start">6.9</text>
+<rect x="1040" y="256" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="1040" y="256" width="0.403" height="9" fill="#007466" rx="3" />
+<text x="1040" y="247" font-size="16" font-weight="400" fill="#172844" text-anchor="start">0.8</text>
+<rect x="44" y="292" width="1150" height="1" fill="#d7e1ec" rx="0" />
+<text x="45" y="337" font-size="16" font-weight="700" fill="#172844" text-anchor="start">转发函数内等待</text>
+<rect x="246" y="301" width="70" height="28" fill="#fae8d8" rx="4" stroke="#172844" stroke-width="2" />
+<text x="281" y="321" font-size="15" font-weight="700" fill="#a7441b" text-anchor="middle">167.0</text>
+<text x="462" y="338" font-size="20" font-weight="700" fill="#172844" text-anchor="middle">167.0</text>
+<rect x="320" y="301" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="321" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">14.4</text>
+<rect x="246" y="333" width="70" height="28" fill="#fae8d8" rx="4" />
+<text x="281" y="353" font-size="15" font-weight="700" fill="#a7441b" text-anchor="middle">167.1</text>
+<rect x="320" y="333" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="353" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">14.4</text>
+<rect x="536" y="335" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="536" y="335" width="1.152" height="9" fill="#007466" rx="3" />
+<text x="536" y="326" font-size="16" font-weight="400" fill="#172844" text-anchor="start">2.3</text>
+<rect x="704" y="335" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="704" y="335" width="78.632" height="9" fill="#a7441b" rx="3" />
+<text x="704" y="326" font-size="16" font-weight="700" fill="#a7441b" text-anchor="start">157.3</text>
+<rect x="872" y="335" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="872" y="335" width="2.864" height="9" fill="#007466" rx="3" />
+<text x="872" y="326" font-size="16" font-weight="400" fill="#172844" text-anchor="start">5.7</text>
+<rect x="1040" y="335" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="1040" y="335" width="0.465" height="9" fill="#007466" rx="3" />
+<text x="1040" y="326" font-size="16" font-weight="400" fill="#172844" text-anchor="start">0.9</text>
+<rect x="44" y="371" width="1150" height="1" fill="#d7e1ec" rx="0" />
+<text x="45" y="416" font-size="16" font-weight="700" fill="#172844" text-anchor="start">调用方入站延迟</text>
+<rect x="246" y="380" width="70" height="28" fill="#fae8d8" rx="4" stroke="#172844" stroke-width="2" />
+<text x="281" y="400" font-size="15" font-weight="700" fill="#a7441b" text-anchor="middle">171.1</text>
+<text x="462" y="417" font-size="20" font-weight="700" fill="#172844" text-anchor="middle">171.1</text>
+<rect x="320" y="380" width="70" height="28" fill="#fae8d8" rx="4" />
+<text x="355" y="400" font-size="15" font-weight="700" fill="#a7441b" text-anchor="middle">171.1</text>
+<rect x="246" y="412" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="281" y="432" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">14.1</text>
+<rect x="320" y="412" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="432" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">13.6</text>
+<rect x="536" y="414" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="536" y="414" width="2.48" height="9" fill="#007466" rx="3" />
+<text x="536" y="405" font-size="16" font-weight="400" fill="#172844" text-anchor="start">5.0</text>
+<rect x="704" y="414" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="704" y="414" width="0.021" height="9" fill="#007466" rx="3" />
+<text x="704" y="405" font-size="16" font-weight="400" fill="#172844" text-anchor="start">&lt;0.1</text>
+<rect x="872" y="414" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="872" y="414" width="3.606" height="9" fill="#007466" rx="3" />
+<text x="872" y="405" font-size="16" font-weight="400" fill="#172844" text-anchor="start">7.2</text>
+<rect x="1040" y="414" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="1040" y="414" width="78.908" height="9" fill="#a7441b" rx="3" />
+<text x="1040" y="405" font-size="16" font-weight="700" fill="#a7441b" text-anchor="start">157.8</text>
+<rect x="44" y="450" width="1150" height="1" fill="#d7e1ec" rx="0" />
+<text x="45" y="495" font-size="16" font-weight="700" fill="#172844" text-anchor="start">服务方入站延迟</text>
+<rect x="246" y="459" width="70" height="28" fill="#fae8d8" rx="4" stroke="#172844" stroke-width="2" />
+<text x="281" y="479" font-size="15" font-weight="700" fill="#a7441b" text-anchor="middle">171.4</text>
+<text x="462" y="496" font-size="20" font-weight="700" fill="#172844" text-anchor="middle">171.4</text>
+<rect x="320" y="459" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="479" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">14.4</text>
+<rect x="246" y="491" width="70" height="28" fill="#fae8d8" rx="4" />
+<text x="281" y="511" font-size="15" font-weight="700" fill="#a7441b" text-anchor="middle">171.4</text>
+<rect x="320" y="491" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="511" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">14.9</text>
+<rect x="536" y="493" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="536" y="493" width="81.172" height="9" fill="#a7441b" rx="3" />
+<text x="536" y="484" font-size="16" font-weight="700" fill="#a7441b" text-anchor="start">162.3</text>
+<rect x="704" y="493" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="704" y="493" width="0.018" height="9" fill="#007466" rx="3" />
+<text x="704" y="484" font-size="16" font-weight="400" fill="#172844" text-anchor="start">&lt;0.1</text>
+<rect x="872" y="493" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="872" y="493" width="2.719" height="9" fill="#007466" rx="3" />
+<text x="872" y="484" font-size="16" font-weight="400" fill="#172844" text-anchor="start">5.4</text>
+<rect x="1040" y="493" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="1040" y="493" width="0.46" height="9" fill="#007466" rx="3" />
+<text x="1040" y="484" font-size="16" font-weight="400" fill="#172844" text-anchor="start">0.9</text>
+<rect x="44" y="529" width="1150" height="1" fill="#d7e1ec" rx="0" />
+<text x="45" y="574" font-size="16" font-weight="700" fill="#172844" text-anchor="start">服务入站 + 低配额</text>
+<text x="45" y="595" font-size="13" font-weight="700" fill="#a7441b" text-anchor="start">超出匹配范围，单列</text>
+<rect x="246" y="538" width="70" height="28" fill="#fae8d8" rx="4" stroke="#172844" stroke-width="2" />
+<text x="281" y="558" font-size="15" font-weight="700" fill="#a7441b" text-anchor="middle">441.3</text>
+<text x="462" y="575" font-size="20" font-weight="700" fill="#172844" text-anchor="middle">441.3</text>
+<rect x="320" y="538" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="558" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">14.4</text>
+<rect x="246" y="570" width="70" height="28" fill="#fae8d8" rx="4" />
+<text x="281" y="590" font-size="15" font-weight="700" fill="#a7441b" text-anchor="middle">441.8</text>
+<rect x="320" y="570" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="590" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">14.4</text>
+<rect x="536" y="572" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="536" y="572" width="80.71" height="9" fill="#a7441b" rx="3" />
+<text x="536" y="563" font-size="16" font-weight="700" fill="#a7441b" text-anchor="start">161.4</text>
+<rect x="704" y="572" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="704" y="572" width="0.018" height="9" fill="#007466" rx="3" />
+<text x="704" y="563" font-size="16" font-weight="400" fill="#172844" text-anchor="start">&lt;0.1</text>
+<rect x="872" y="572" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="872" y="572" width="138.46" height="9" fill="#a7441b" rx="3" />
+<text x="872" y="563" font-size="16" font-weight="700" fill="#a7441b" text-anchor="start">276.9</text>
+<rect x="1040" y="572" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="1040" y="572" width="0.829" height="9" fill="#007466" rx="3" />
+<text x="1040" y="563" font-size="16" font-weight="400" fill="#172844" text-anchor="start">1.7</text>
+<rect x="28" y="613" width="1184" height="426" fill="#ffffff" rx="10" />
+<text x="45" y="637" font-size="16" font-weight="700" fill="#007466" text-anchor="start">商品目录    ListProducts</text>
+<rect x="44" y="646" width="1150" height="1" fill="#d7e1ec" rx="0" />
+<text x="45" y="691" font-size="16" font-weight="700" fill="#172844" text-anchor="start">健康对照</text>
+<rect x="246" y="655" width="70" height="28" fill="#e0f2ef" rx="4" stroke="#172844" stroke-width="2" />
+<text x="281" y="675" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">15.0</text>
+<text x="462" y="692" font-size="20" font-weight="700" fill="#172844" text-anchor="middle">15.0</text>
+<rect x="320" y="655" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="675" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">15.2</text>
+<rect x="246" y="687" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="281" y="707" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">15.8</text>
+<rect x="320" y="687" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="707" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">15.6</text>
+<rect x="536" y="689" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="536" y="689" width="3.096" height="9" fill="#007466" rx="3" />
+<text x="536" y="680" font-size="16" font-weight="400" fill="#172844" text-anchor="start">6.2</text>
+<rect x="704" y="689" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="704" y="689" width="0.115" height="9" fill="#007466" rx="3" />
+<text x="704" y="680" font-size="16" font-weight="400" fill="#172844" text-anchor="start">0.2</text>
+<rect x="872" y="689" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="872" y="689" width="2.387" height="9" fill="#007466" rx="3" />
+<text x="872" y="680" font-size="16" font-weight="400" fill="#172844" text-anchor="start">4.8</text>
+<rect x="1040" y="689" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="1040" y="689" width="0.707" height="9" fill="#007466" rx="3" />
+<text x="1040" y="680" font-size="16" font-weight="400" fill="#172844" text-anchor="start">1.4</text>
+<rect x="44" y="725" width="1150" height="1" fill="#d7e1ec" rx="0" />
+<text x="45" y="770" font-size="16" font-weight="700" fill="#172844" text-anchor="start">转发函数内等待</text>
+<rect x="246" y="734" width="70" height="28" fill="#fae8d8" rx="4" stroke="#172844" stroke-width="2" />
+<text x="281" y="754" font-size="15" font-weight="700" fill="#a7441b" text-anchor="middle">191.4</text>
+<text x="462" y="771" font-size="20" font-weight="700" fill="#172844" text-anchor="middle">191.4</text>
+<rect x="320" y="734" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="754" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">15.2</text>
+<rect x="246" y="766" width="70" height="28" fill="#fae8d8" rx="4" />
+<text x="281" y="786" font-size="15" font-weight="700" fill="#a7441b" text-anchor="middle">190.6</text>
+<rect x="320" y="766" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="786" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">14.9</text>
+<rect x="536" y="768" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="536" y="768" width="1.137" height="9" fill="#007466" rx="3" />
+<text x="536" y="759" font-size="16" font-weight="400" fill="#172844" text-anchor="start">2.3</text>
+<rect x="704" y="768" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="704" y="768" width="90.793" height="9" fill="#a7441b" rx="3" />
+<text x="704" y="759" font-size="16" font-weight="700" fill="#a7441b" text-anchor="start">181.6</text>
+<rect x="872" y="768" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="872" y="768" width="2.9" height="9" fill="#007466" rx="3" />
+<text x="872" y="759" font-size="16" font-weight="400" fill="#172844" text-anchor="start">5.8</text>
+<rect x="1040" y="768" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="1040" y="768" width="0.532" height="9" fill="#007466" rx="3" />
+<text x="1040" y="759" font-size="16" font-weight="400" fill="#172844" text-anchor="start">1.1</text>
+<rect x="44" y="804" width="1150" height="1" fill="#d7e1ec" rx="0" />
+<text x="45" y="849" font-size="16" font-weight="700" fill="#172844" text-anchor="start">调用方入站延迟</text>
+<rect x="246" y="813" width="70" height="28" fill="#fae8d8" rx="4" stroke="#172844" stroke-width="2" />
+<text x="281" y="833" font-size="15" font-weight="700" fill="#a7441b" text-anchor="middle">197.0</text>
+<text x="462" y="850" font-size="20" font-weight="700" fill="#172844" text-anchor="middle">197.0</text>
+<rect x="320" y="813" width="70" height="28" fill="#fae8d8" rx="4" />
+<text x="355" y="833" font-size="15" font-weight="700" fill="#a7441b" text-anchor="middle">196.3</text>
+<rect x="246" y="845" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="281" y="865" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">16.5</text>
+<rect x="320" y="845" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="865" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">14.8</text>
+<rect x="536" y="847" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="536" y="847" width="2.663" height="9" fill="#007466" rx="3" />
+<text x="536" y="838" font-size="16" font-weight="400" fill="#172844" text-anchor="start">5.3</text>
+<rect x="704" y="847" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="704" y="847" width="0.102" height="9" fill="#007466" rx="3" />
+<text x="704" y="838" font-size="16" font-weight="400" fill="#172844" text-anchor="start">0.2</text>
+<rect x="872" y="847" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="872" y="847" width="2.869" height="9" fill="#007466" rx="3" />
+<text x="872" y="838" font-size="16" font-weight="400" fill="#172844" text-anchor="start">5.7</text>
+<rect x="1040" y="847" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="1040" y="847" width="91.164" height="9" fill="#a7441b" rx="3" />
+<text x="1040" y="838" font-size="16" font-weight="700" fill="#a7441b" text-anchor="start">182.3</text>
+<rect x="44" y="883" width="1150" height="1" fill="#d7e1ec" rx="0" />
+<text x="45" y="928" font-size="16" font-weight="700" fill="#172844" text-anchor="start">服务方入站延迟</text>
+<rect x="246" y="892" width="70" height="28" fill="#fae8d8" rx="4" stroke="#172844" stroke-width="2" />
+<text x="281" y="912" font-size="15" font-weight="700" fill="#a7441b" text-anchor="middle">194.4</text>
+<text x="462" y="929" font-size="20" font-weight="700" fill="#172844" text-anchor="middle">194.4</text>
+<rect x="320" y="892" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="912" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">14.6</text>
+<rect x="246" y="924" width="70" height="28" fill="#fae8d8" rx="4" />
+<text x="281" y="944" font-size="15" font-weight="700" fill="#a7441b" text-anchor="middle">194.3</text>
+<rect x="320" y="924" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="944" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">14.8</text>
+<rect x="536" y="926" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="536" y="926" width="94.176" height="9" fill="#a7441b" rx="3" />
+<text x="536" y="917" font-size="16" font-weight="700" fill="#a7441b" text-anchor="start">188.4</text>
+<rect x="704" y="926" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="704" y="926" width="0.09" height="9" fill="#007466" rx="3" />
+<text x="704" y="917" font-size="16" font-weight="400" fill="#172844" text-anchor="start">0.2</text>
+<rect x="872" y="926" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="872" y="926" width="1.342" height="9" fill="#007466" rx="3" />
+<text x="872" y="917" font-size="16" font-weight="400" fill="#172844" text-anchor="start">2.7</text>
+<rect x="1040" y="926" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="1040" y="926" width="0.589" height="9" fill="#007466" rx="3" />
+<text x="1040" y="917" font-size="16" font-weight="400" fill="#172844" text-anchor="start">1.2</text>
+<rect x="44" y="962" width="1150" height="1" fill="#d7e1ec" rx="0" />
+<text x="45" y="1007" font-size="16" font-weight="700" fill="#172844" text-anchor="start">服务入站 + 低配额</text>
+<rect x="246" y="971" width="70" height="28" fill="#fae8d8" rx="4" stroke="#172844" stroke-width="2" />
+<text x="281" y="991" font-size="15" font-weight="700" fill="#a7441b" text-anchor="middle">195.9</text>
+<text x="462" y="1008" font-size="20" font-weight="700" fill="#172844" text-anchor="middle">195.9</text>
+<rect x="320" y="971" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="991" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">14.4</text>
+<rect x="246" y="1003" width="70" height="28" fill="#fae8d8" rx="4" />
+<text x="281" y="1023" font-size="15" font-weight="700" fill="#a7441b" text-anchor="middle">195.6</text>
+<rect x="320" y="1003" width="70" height="28" fill="#e0f2ef" rx="4" />
+<text x="355" y="1023" font-size="15" font-weight="700" fill="#007466" text-anchor="middle">15.6</text>
+<rect x="536" y="1005" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="536" y="1005" width="93.828" height="9" fill="#a7441b" rx="3" />
+<text x="536" y="996" font-size="16" font-weight="700" fill="#a7441b" text-anchor="start">187.7</text>
+<rect x="704" y="1005" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="704" y="1005" width="0.091" height="9" fill="#007466" rx="3" />
+<text x="704" y="996" font-size="16" font-weight="400" fill="#172844" text-anchor="start">0.2</text>
+<rect x="872" y="1005" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="872" y="1005" width="2.235" height="9" fill="#007466" rx="3" />
+<text x="872" y="996" font-size="16" font-weight="400" fill="#172844" text-anchor="start">4.5</text>
+<rect x="1040" y="1005" width="150" height="9" fill="#e8eef6" rx="3" />
+<rect x="1040" y="1005" width="0.627" height="9" fill="#007466" rx="3" />
+<text x="1040" y="996" font-size="16" font-weight="400" fill="#172844" text-anchor="start">1.3</text>
+<text x="42" y="1075" font-size="15" font-weight="400" fill="#485e79" text-anchor="start">每段先逐笔计算再取中位数，各段中位数不可相加。去、回程取序列化回调至对端反序列化回调，包含调度和传输。</text>
+<text x="42" y="1104" font-size="15" font-weight="400" fill="#485e79" text-anchor="start">橙色表示至少 100 毫秒。各场仅展示本批数据，未计预热。低配额是否影响尾部等待需另外检查回环 P95 和受限周期。</text>
+</g>
+</svg>
