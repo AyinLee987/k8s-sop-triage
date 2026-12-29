@@ -50,8 +50,21 @@ def verify_history(folder, papers, ids, routes):
     jobs, inputs = prior.variants.generate(
         {s: papers["H" + s] for s in cases}, routes, cases
     )
+    for k, (s, move, _) in jobs.items():
+        p = review.revised(papers["H" + s], move)
+        need(t.grade.prompt(cases[s], p) == inputs[k])
+    verify_ledger(
+        folder,
+        cases,
+        jobs,
+        inputs,
+        sessions.audit.GRADE,
+        h.get(prior.ROOT / "HISTORY_REVISIONS.json")["grade"],
+    )
+
+
+def verify_ledger(folder, cases, jobs, inputs, grade, public):
     shape = t.grade.SHAPE
-    grade = sessions.audit.GRADE
     need(h.digest([jobs, inputs]) == grade)
     need(
         h.get(folder / "freeze.json")
@@ -63,15 +76,9 @@ def verify_history(folder, papers, ids, routes):
         }
     )
     ledger = h.get(folder / "summary.json")
-    need(
-        ledger.keys() == jobs.keys()
-        and sessions.project(ledger)
-        == h.get(prior.ROOT / "HISTORY_REVISIONS.json")["grade"]
-    )
-    for k, (s, move, _) in jobs.items():
+    need(ledger.keys() == jobs.keys() and sessions.project(ledger) == public)
+    for k, (s, _, _) in jobs.items():
         d = folder / k
-        p = review.revised(papers["H" + s], move)
-        need(t.grade.prompt(cases[s], p) == inputs[k])
         need(
             h.get(d / "input.json")
             == {"prompt": inputs[k], "model": h.EDITOR, "effort": "high"}
@@ -105,8 +112,8 @@ def plans():
     }
 
 
-def design(plans, marks):
-    rng = Random(SEED)
+def design(plans, marks, *, seed=SEED):
+    rng = Random(seed)
     jobs = []
     for rep in (1, 2):
         rows = [
