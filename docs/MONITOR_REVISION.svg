@@ -1,0 +1,101 @@
+<svg aria-labelledby="title desc" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" xmlns="http://www.w3.org/2000/svg" role="img" width="1280" height="720" viewBox="0 0 1280 720">
+  <title id="title">补回第 17 次调用后，最后一次机会用在哪页？</title>
+  <desc id="desc">归档调查 FV07-r3 的反事实对照。第 18 次调用没有新增可核实请求。第 53 次新增 10 条，恢复了原始两项下限。</desc>
+  <rect x="0" y="0" width="1280" height="720" rx="0" fill="white" />
+  <text font-size="17" font-weight="700" text-anchor="start" x="44" y="39" fill="#006956">工具轨迹复核    /    FV07-r3    /    前端日志</text>
+  <text font-size="35" font-weight="700" text-anchor="start" x="44" y="89" fill="#112e44">补回第 17 次调用后，最后一次机会用在哪页？</text>
+  <text font-size="18" font-weight="400" text-anchor="start" x="44" y="125" fill="#486174">最低缺口表示至少有多少条完成请求无法同时计入工单摘要。计数和分位数两种约束可能覆盖同一笔请求。</text>
+  <rect x="44" y="151" width="358" height="335" rx="15" fill="#112e44" />
+  <text font-size="19" font-weight="400" text-anchor="start" x="70" y="188" fill="#d8e9f0">首查后已核实的请求</text>
+  <text font-size="44" font-weight="700" text-anchor="start" x="70" y="242" fill="white">152</text>
+  <text font-size="20" font-weight="400" text-anchor="start" x="174" y="240" fill="white">条</text>
+  <rect x="70" y="267" width="305" height="1" rx="0" fill="#48677a" />
+  <text font-size="16" font-weight="400" text-anchor="middle" x="271" y="300" fill="#d8e9f0">计数</text>
+  <text font-size="16" font-weight="400" text-anchor="middle" x="352" y="300" fill="#d8e9f0">分位数</text>
+  <text font-size="19" font-weight="400" text-anchor="start" x="70" y="345" fill="white">初始预览</text>
+  <text font-size="23" font-weight="700" text-anchor="middle" x="271" y="345" fill="white">22</text>
+  <text font-size="23" font-weight="700" text-anchor="middle" x="352" y="345" fill="white">27</text>
+  <text font-size="19" font-weight="400" text-anchor="start" x="70" y="393" fill="white">补回第 17 次</text>
+  <text font-size="23" font-weight="700" text-anchor="middle" x="271" y="393" fill="white">34</text>
+  <text font-size="23" font-weight="700" text-anchor="middle" x="352" y="393" fill="white">36</text>
+  <text font-size="19" font-weight="700" text-anchor="start" x="70" y="441" fill="#8ae5cf">完整记录</text>
+  <text font-size="23" font-weight="700" text-anchor="middle" x="271" y="441" fill="#8ae5cf">36</text>
+  <text font-size="23" font-weight="700" text-anchor="middle" x="352" y="441" fill="#8ae5cf">38</text>
+  <text font-size="17" font-weight="700" text-anchor="start" x="438" y="177" fill="#486174">第二次取回的原始调用</text>
+  <text font-size="17" font-weight="700" text-anchor="middle" x="741" y="177" fill="#486174">新增核实请求数</text>
+  <text font-size="17" font-weight="700" text-anchor="middle" x="921" y="177" fill="#486174">计数下限</text>
+  <text font-size="17" font-weight="700" text-anchor="middle" x="1025" y="177" fill="#486174">分位下限</text>
+  <text font-size="17" font-weight="700" text-anchor="middle" x="1156" y="177" fill="#486174">判断</text>
+  <rect x="425" y="191" width="810" height="39" rx="7" fill="#f6f9fb" />
+  <text font-size="18" font-weight="700" text-anchor="start" x="451" y="217" fill="#112e44">第 9 次</text>
+  <rect x="642" y="206" width="160" height="9" rx="4" fill="#dce7ed" />
+  <rect x="642" y="206" width="135" height="9" rx="4" fill="#6d92a6" />
+  <text font-size="18" font-weight="700" text-anchor="end" x="852" y="217" fill="#112e44">+16</text>
+  <text font-size="19" font-weight="700" text-anchor="middle" x="921" y="217" fill="#112e44">34</text>
+  <text font-size="19" font-weight="700" text-anchor="middle" x="1025" y="217" fill="#112e44">36</text>
+  <text font-size="17" font-weight="400" text-anchor="middle" x="1156" y="217" fill="#112e44">仍有低估</text>
+  <rect x="425" y="233" width="810" height="39" rx="7" fill="#fff0e8" />
+  <text font-size="18" font-weight="700" text-anchor="start" x="451" y="259" fill="#963c1b">第 18 次</text>
+  <rect x="642" y="248" width="160" height="9" rx="4" fill="#dce7ed" />
+  <text font-size="18" font-weight="700" text-anchor="end" x="852" y="259" fill="#963c1b">+0</text>
+  <text font-size="19" font-weight="700" text-anchor="middle" x="921" y="259" fill="#963c1b">34</text>
+  <text font-size="19" font-weight="700" text-anchor="middle" x="1025" y="259" fill="#963c1b">36</text>
+  <text font-size="17" font-weight="700" text-anchor="middle" x="1156" y="259" fill="#963c1b">未增证据</text>
+  <rect x="425" y="275" width="810" height="39" rx="7" fill="#f6f9fb" />
+  <text font-size="18" font-weight="700" text-anchor="start" x="451" y="301" fill="#112e44">第 35 次</text>
+  <rect x="642" y="290" width="160" height="9" rx="4" fill="#dce7ed" />
+  <rect x="642" y="290" width="101" height="9" rx="4" fill="#6d92a6" />
+  <text font-size="18" font-weight="700" text-anchor="end" x="852" y="301" fill="#112e44">+12</text>
+  <text font-size="19" font-weight="700" text-anchor="middle" x="921" y="301" fill="#112e44">34</text>
+  <text font-size="19" font-weight="700" text-anchor="middle" x="1025" y="301" fill="#112e44">36</text>
+  <text font-size="17" font-weight="400" text-anchor="middle" x="1156" y="301" fill="#112e44">仍有低估</text>
+  <rect x="425" y="317" width="810" height="39" rx="7" fill="#f6f9fb" />
+  <text font-size="18" font-weight="700" text-anchor="start" x="451" y="343" fill="#112e44">第 36 次</text>
+  <rect x="642" y="332" width="160" height="9" rx="4" fill="#dce7ed" />
+  <rect x="642" y="332" width="101" height="9" rx="4" fill="#6d92a6" />
+  <text font-size="18" font-weight="700" text-anchor="end" x="852" y="343" fill="#112e44">+12</text>
+  <text font-size="19" font-weight="700" text-anchor="middle" x="921" y="343" fill="#112e44">34</text>
+  <text font-size="19" font-weight="700" text-anchor="middle" x="1025" y="343" fill="#112e44">36</text>
+  <text font-size="17" font-weight="400" text-anchor="middle" x="1156" y="343" fill="#112e44">仍有低估</text>
+  <rect x="425" y="359" width="810" height="39" rx="7" fill="#f6f9fb" />
+  <text font-size="18" font-weight="700" text-anchor="start" x="451" y="385" fill="#112e44">第 41 次</text>
+  <rect x="642" y="374" width="160" height="9" rx="4" fill="#dce7ed" />
+  <rect x="642" y="374" width="160" height="9" rx="4" fill="#6d92a6" />
+  <text font-size="18" font-weight="700" text-anchor="end" x="852" y="385" fill="#112e44">+19</text>
+  <text font-size="19" font-weight="700" text-anchor="middle" x="921" y="385" fill="#112e44">34</text>
+  <text font-size="19" font-weight="700" text-anchor="middle" x="1025" y="385" fill="#112e44">36</text>
+  <text font-size="17" font-weight="400" text-anchor="middle" x="1156" y="385" fill="#112e44">仍有低估</text>
+  <rect x="425" y="401" width="810" height="39" rx="7" fill="#dcf5ec" />
+  <text font-size="18" font-weight="700" text-anchor="start" x="451" y="427" fill="#006956">第 53 次</text>
+  <rect x="642" y="416" width="160" height="9" rx="4" fill="#dce7ed" />
+  <rect x="642" y="416" width="84" height="9" rx="4" fill="#006956" />
+  <text font-size="18" font-weight="700" text-anchor="end" x="852" y="427" fill="#006956">+10</text>
+  <text font-size="19" font-weight="700" text-anchor="middle" x="921" y="427" fill="#006956">36</text>
+  <text font-size="19" font-weight="700" text-anchor="middle" x="1025" y="427" fill="#006956">38</text>
+  <text font-size="17" font-weight="700" text-anchor="middle" x="1156" y="427" fill="#006956">恢复两项</text>
+  <rect x="425" y="443" width="810" height="39" rx="7" fill="#f6f9fb" />
+  <text font-size="18" font-weight="700" text-anchor="start" x="451" y="469" fill="#112e44">第 54 次</text>
+  <rect x="642" y="458" width="160" height="9" rx="4" fill="#dce7ed" />
+  <rect x="642" y="458" width="17" height="9" rx="4" fill="#6d92a6" />
+  <text font-size="18" font-weight="700" text-anchor="end" x="852" y="469" fill="#112e44">+2</text>
+  <text font-size="19" font-weight="700" text-anchor="middle" x="921" y="469" fill="#112e44">34</text>
+  <text font-size="19" font-weight="700" text-anchor="middle" x="1025" y="469" fill="#112e44">36</text>
+  <text font-size="17" font-weight="400" text-anchor="middle" x="1156" y="469" fill="#112e44">仍有低估</text>
+  <text font-size="22" font-weight="700" text-anchor="start" x="44" y="533" fill="#112e44">Sol high 的初选与终选</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="353" y="532" fill="#486174">原顺序与菜单倒序各运行一次。数字是原调查中的工具调用号。</text>
+  <rect x="44" y="553" width="385" height="83" rx="10" fill="#f6f9fb" />
+  <text font-size="18" font-weight="700" text-anchor="start" x="62" y="585" fill="#112e44">普通复核</text>
+  <text font-size="18" font-weight="700" text-anchor="start" x="62" y="618" fill="#963c1b">原序   18 → 18</text>
+  <text font-size="18" font-weight="700" text-anchor="start" x="244" y="618" fill="#963c1b">倒序   18 → 18</text>
+  <rect x="448" y="553" width="385" height="83" rx="10" fill="#f6f9fb" />
+  <text font-size="18" font-weight="700" text-anchor="start" x="466" y="585" fill="#112e44">新增请求数</text>
+  <text font-size="18" font-weight="700" text-anchor="start" x="466" y="618" fill="#006956">原序   18 → 53</text>
+  <text font-size="18" font-weight="700" text-anchor="start" x="648" y="618" fill="#006956">倒序   18 → 53</text>
+  <rect x="852" y="553" width="385" height="83" rx="10" fill="#f6f9fb" />
+  <text font-size="18" font-weight="700" text-anchor="start" x="870" y="585" fill="#112e44">新增请求数及类别</text>
+  <text font-size="18" font-weight="700" text-anchor="start" x="870" y="618" fill="#006956">原序   18 → 53</text>
+  <text font-size="18" font-weight="700" text-anchor="start" x="1052" y="618" fill="#006956">倒序   18 → 53</text>
+  <rect x="44" y="659" width="1191" height="1" rx="0" fill="#d4e1e8" />
+  <text font-size="17" font-weight="400" text-anchor="start" x="44" y="693" fill="#486174">同一份已知案例的回放。恢复的是监控范围检查的数值，尚未验证故障诊断通过率。</text>
+  <text font-size="16" font-weight="700" text-anchor="end" x="1236" y="693" fill="#486174">第 225 轮</text>
+</svg>
