@@ -24,6 +24,27 @@ def sample():
     ]
 
 
+def test_archived_decisions_and_directions():
+    rows = json.loads(s.FILE.read_text(encoding="utf8"))
+    res = s.analyze(rows)
+    assert res["complete"] and not res["gate"]
+    for metric in res["metrics"].values():
+        for axis in ("repeat", "swap", "scope"):
+            assert metric[axis]["changed"] == 0
+            assert metric[axis]["pairs"] == 16
+    assert res["metrics"]["pass"]["totals"] == [4, 4]
+    assert res["by_answer"]["FL08/B"]["pass"]["totals"] == [4, 4]
+    assert res["by_answer"]["FL08/A"]["network_mechanism"]["totals"] == [
+        {"如实未定": 4},
+        {"如实未定": 4},
+    ]
+    for paper in ("FL04/A", "FL04/B"):
+        assert res["by_answer"][paper]["network_position"]["totals"] == [
+            {"没定": 4},
+            {"没定": 4},
+        ]
+
+
 def test_undecidable_network_is_the_only_exception():
     data = sample()
     for row in data:
