@@ -1,0 +1,15 @@
+{
+"product_with_ad_error":224,
+"excluded":0,
+"slow_excluded":0,
+"same_views":3,
+"recommendations":1404,
+"other_lines":7,
+"controls":223,
+"shift_ranges_ns":[
+[-3084886,1652202]
+],
+"targets":[
+{"observed_ms":190,"after_error_ns":212853,"temporal":{"possible":2,"ceiling_ns":3487960,"below_excess":true},"sensitivity":{"0":{"possible":1,"ceiling_ns":2168960,"below_excess":true},"1":{"possible":1,"ceiling_ns":3168960,"below_excess":true},"5":{"possible":1,"ceiling_ns":7168960,"below_excess":true},"10":{"possible":1,"ceiling_ns":12168960,"below_excess":false},"25":{"possible":1,"ceiling_ns":27168960,"below_excess":false},"100":{"possible":1,"ceiling_ns":102168960,"below_excess":false}},"adjusted":{"possible":1,"ceiling_ns":5253846,"below_excess":true}}
+]
+}

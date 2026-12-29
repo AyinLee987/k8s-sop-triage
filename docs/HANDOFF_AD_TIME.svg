@@ -1,0 +1,38 @@
+<svg aria-labelledby="title description" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" xmlns="http://www.w3.org/2000/svg" width="1060" height="654" viewBox="0 0 1060 654" role="img">
+  <title id="title">190 毫秒的慢请求，能归因于广告调用吗？</title>
+  <desc id="description">本次 FV08 中，直接广告等待的条件上限约为 5.25 毫秒，若容许时差达到 10 毫秒则不能排除越线。</desc>
+  <rect x="0" y="0" width="1060" height="654" fill="#FFFFFF" rx="0" />
+  <text font-size="30" font-weight="700" text-anchor="start" x="36" y="51" fill="#183041">190 毫秒的慢请求，能归因于广告调用吗？</text>
+  <text font-size="17" font-weight="700" text-anchor="end" x="1024" y="49" fill="#006453">FV08   /   商品页</text>
+  <text font-size="19" font-weight="400" text-anchor="start" x="36" y="96" fill="#485F70">页面用时比慢请求线多 10 毫秒。按这版代码，广告要等推荐返回后才会调用。</text>
+  <rect x="36" y="124" width="988" height="1" fill="#D5DFE5" rx="0" />
+  <text font-size="17" font-weight="700" text-anchor="start" x="36" y="168" fill="#485F70">两服务的时钟条件</text>
+  <text font-size="17" font-weight="700" text-anchor="start" x="279" y="168" fill="#485F70">从推荐记录到广告报错的最长间隔</text>
+  <text font-size="17" font-weight="700" text-anchor="end" x="1024" y="168" fill="#485F70">单靠广告等待</text>
+  <text font-size="18" font-weight="400" text-anchor="start" x="36" y="226" fill="#183041">两端时钟一致</text>
+  <rect x="279" y="204" width="91.09632" height="27" fill="#006453" rx="3" />
+  <text font-size="17" font-weight="700" text-anchor="start" x="380.09632" y="225" fill="#006453">2.17 ms</text>
+  <text font-size="17" font-weight="700" text-anchor="end" x="1024" y="226" fill="#006453">不足以越线</text>
+  <text font-size="18" font-weight="400" text-anchor="start" x="36" y="285" fill="#183041">相差不超过 1 ms</text>
+  <rect x="279" y="263" width="133.09632000000002" height="27" fill="#006453" rx="3" />
+  <text font-size="17" font-weight="700" text-anchor="start" x="422.09632" y="284" fill="#006453">3.17 ms</text>
+  <text font-size="17" font-weight="700" text-anchor="end" x="1024" y="285" fill="#006453">不足以越线</text>
+  <rect x="28" y="310" width="1004" height="54" fill="#F0F6F7" rx="5" />
+  <text font-size="18" font-weight="700" text-anchor="start" x="36" y="344" fill="#183041">用另 223 笔约束时差</text>
+  <rect x="279" y="322" width="220.66153200000002" height="27" fill="#006453" rx="3" />
+  <text font-size="17" font-weight="700" text-anchor="start" x="509.661532" y="343" fill="#006453">5.25 ms</text>
+  <text font-size="17" font-weight="700" text-anchor="end" x="1024" y="344" fill="#006453">不足以越线</text>
+  <text font-size="18" font-weight="400" text-anchor="start" x="36" y="403" fill="#183041">相差不超过 5 ms</text>
+  <rect x="279" y="381" width="301.09632" height="27" fill="#006453" rx="3" />
+  <text font-size="17" font-weight="700" text-anchor="start" x="590.09632" y="402" fill="#006453">7.17 ms</text>
+  <text font-size="17" font-weight="700" text-anchor="end" x="1024" y="403" fill="#006453">不足以越线</text>
+  <text font-size="18" font-weight="400" text-anchor="start" x="36" y="462" fill="#183041">相差不超过 10 ms</text>
+  <rect x="279" y="440" width="511.09632" height="27" fill="#9E460B" rx="3" />
+  <text font-size="17" font-weight="700" text-anchor="start" x="800.09632" y="461" fill="#9E460B">12.17 ms</text>
+  <text font-size="17" font-weight="700" text-anchor="end" x="1024" y="462" fill="#9E460B">无法排除</text>
+  <line stroke-dasharray="5 4" stroke-width="2" x1="699" x2="699" y1="182" y2="480" stroke="#183041" />
+  <text font-size="17" font-weight="700" text-anchor="middle" x="699" y="506" fill="#183041">超出慢请求线 10 ms</text>
+  <rect x="36" y="531" width="988" height="1" fill="#D5DFE5" rx="0" />
+  <text font-size="18" font-weight="700" text-anchor="start" x="36" y="574" fill="#183041">上限包含推荐返回和前端处理时间。5.25 ms 依赖日志完整、版本吻合和采样期间时差恒定。</text>
+  <text font-size="17" font-weight="400" text-anchor="start" x="36" y="614" fill="#485F70">仅一笔慢请求。实际没有移除广告故障，无法据此量出它的真实贡献。</text>
+</svg>
