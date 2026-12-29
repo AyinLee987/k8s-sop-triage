@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="795" viewBox="0 0 1160 795" role="img" aria-labelledby="title desc" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<title id="title">换汇请求变慢时，健康检查也会慢吗？</title>
+<desc id="desc">本地 Kubernetes 有效窗口共 4,800 笔换汇。业务、存活检查和独立 TCP 建连分别统计，慢指超过 25 毫秒。 上半部分按资源设置和入口延迟分组，下半部分逐窗对比三种排序策略的首选。</desc>
+<rect x="0" y="0" width="1160" height="795" fill="white"/>
+<text x="38" y="50" fill="#142e44" font-size="31" text-anchor="start" font-weight="700">换汇请求变慢时，健康检查也会慢吗？</text>
+<text x="40" y="88" fill="#465e71" font-size="18" text-anchor="start" font-weight="400">本地 Kubernetes 有效窗口共 4,800 笔换汇。业务、存活检查和独立 TCP 建连分别统计，慢指超过 25 毫秒。</text>
+<rect x="30" y="112" width="1100" height="44" fill="#e9f1f4"/>
+<text x="44" y="141" fill="#142e44" font-size="17" text-anchor="start" font-weight="700">该路设置</text>
+<text x="240" y="141" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">有效 / 总数</text>
+<text x="380" y="141" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">P95 范围（毫秒）</text>
+<text x="569" y="141" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">慢换汇</text>
+<text x="726" y="141" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">慢探针</text>
+<text x="880" y="141" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">慢建连</text>
+<text x="1043" y="141" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">限流周期</text>
+<text x="44" y="189" fill="#142e44" font-size="17" text-anchor="start" font-weight="700">常规资源</text>
+<text x="240" y="189" fill="#465e71" font-size="17" text-anchor="middle" font-weight="400">8/8</text>
+<text x="380" y="189" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">5.1 至 8.3</text>
+<text x="569" y="189" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">0/1920</text>
+<rect x="505" y="198" width="128" height="6" fill="#e0e8ed"/>
+<text x="726" y="189" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">0/61</text>
+<rect x="662" y="198" width="128" height="6" fill="#e0e8ed"/>
+<text x="880" y="189" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">0/240</text>
+<rect x="816" y="198" width="128" height="6" fill="#e0e8ed"/>
+<text x="1043" y="189" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">4/816</text>
+<rect x="979" y="198" width="128" height="6" fill="#e0e8ed"/>
+<rect x="979" y="198" width="0.6274509803921569" height="6" fill="#246492"/>
+<rect x="30" y="214" width="1100" height="53" fill="#f5f8fa"/>
+<text x="44" y="242" fill="#142e44" font-size="17" text-anchor="start" font-weight="700">低配额</text>
+<text x="240" y="242" fill="#465e71" font-size="17" text-anchor="middle" font-weight="400">8/8</text>
+<text x="380" y="242" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">157.4 至 318.5</text>
+<text x="569" y="242" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">944/1920</text>
+<rect x="505" y="251" width="128" height="6" fill="#e0e8ed"/>
+<rect x="505" y="251" width="62.93333333333333" height="6" fill="#246492"/>
+<text x="726" y="242" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">5/61</text>
+<rect x="662" y="251" width="128" height="6" fill="#e0e8ed"/>
+<rect x="662" y="251" width="10.491803278688524" height="6" fill="#246492"/>
+<text x="880" y="242" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">0/240</text>
+<rect x="816" y="251" width="128" height="6" fill="#e0e8ed"/>
+<text x="1043" y="242" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">546/1431</text>
+<rect x="979" y="251" width="128" height="6" fill="#e0e8ed"/>
+<rect x="979" y="251" width="48.83857442348008" height="6" fill="#246492"/>
+<text x="44" y="295" fill="#142e44" font-size="17" text-anchor="start" font-weight="700">入口等待</text>
+<text x="240" y="295" fill="#465e71" font-size="17" text-anchor="middle" font-weight="400">2/2</text>
+<text x="380" y="295" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">212.4 至 212.9</text>
+<text x="569" y="295" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">480/480</text>
+<rect x="505" y="304" width="128" height="6" fill="#e0e8ed"/>
+<rect x="505" y="304" width="128.0" height="6" fill="#9c4311"/>
+<text x="726" y="295" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">16/16</text>
+<rect x="662" y="304" width="128" height="6" fill="#e0e8ed"/>
+<rect x="662" y="304" width="128.0" height="6" fill="#9c4311"/>
+<text x="880" y="295" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">60/60</text>
+<rect x="816" y="304" width="128" height="6" fill="#e0e8ed"/>
+<rect x="816" y="304" width="128.0" height="6" fill="#9c4311"/>
+<text x="1043" y="295" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">0/292</text>
+<rect x="979" y="304" width="128" height="6" fill="#e0e8ed"/>
+<rect x="30" y="320" width="1100" height="53" fill="#f5f8fa"/>
+<text x="44" y="348" fill="#142e44" font-size="17" text-anchor="start" font-weight="700">低配额和入口等待</text>
+<text x="240" y="348" fill="#465e71" font-size="17" text-anchor="middle" font-weight="400">2/2</text>
+<text x="380" y="348" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">432.6 至 452.1</text>
+<text x="569" y="348" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">480/480</text>
+<rect x="505" y="357" width="128" height="6" fill="#e0e8ed"/>
+<rect x="505" y="357" width="128.0" height="6" fill="#9c4311"/>
+<text x="726" y="348" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">15/15</text>
+<rect x="662" y="357" width="128" height="6" fill="#e0e8ed"/>
+<rect x="662" y="357" width="128.0" height="6" fill="#9c4311"/>
+<text x="880" y="348" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">60/60</text>
+<rect x="816" y="357" width="128" height="6" fill="#e0e8ed"/>
+<rect x="816" y="357" width="128.0" height="6" fill="#9c4311"/>
+<text x="1043" y="348" fill="#142e44" font-size="17" text-anchor="middle" font-weight="400">119/408</text>
+<rect x="979" y="357" width="128" height="6" fill="#e0e8ed"/>
+<rect x="979" y="357" width="37.333333333333336" height="6" fill="#246492"/>
+<text x="40" y="409" fill="#465e71" font-size="16" text-anchor="start" font-weight="400">仅低配额时，240 批请求中有 197 批至少一笔慢。P95 按每路每窗 240 笔计算，表内显示最小值到最大值。</text>
+<text x="38" y="459" fill="#142e44" font-size="23" text-anchor="start" font-weight="700">先查哪个入口？</text>
+<text x="238" y="458" fill="#465e71" font-size="16" text-anchor="start" font-weight="400">每列一窗。仅指向受干预的一路才记命中。保留两种可能、只查 CPU 和暂缓均记为未指。</text>
+<text x="307.15" y="501" fill="#465e71" font-size="16" text-anchor="middle" font-weight="400">1 · 1</text>
+<text x="307.15" y="530" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">无</text>
+<text x="377.45" y="501" fill="#465e71" font-size="16" text-anchor="middle" font-weight="400">1 · 2</text>
+<text x="377.45" y="530" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">A</text>
+<text x="447.75" y="501" fill="#465e71" font-size="16" text-anchor="middle" font-weight="400">1 · 3</text>
+<text x="447.75" y="530" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">无</text>
+<text x="518.05" y="501" fill="#465e71" font-size="16" text-anchor="middle" font-weight="400">1 · 4</text>
+<text x="518.05" y="530" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">B</text>
+<text x="588.3499999999999" y="501" fill="#465e71" font-size="16" text-anchor="middle" font-weight="400">1 · 5</text>
+<text x="588.3499999999999" y="530" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">无</text>
+<text x="658.65" y="501" fill="#465e71" font-size="16" text-anchor="middle" font-weight="400">2 · 1</text>
+<text x="658.65" y="530" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">无</text>
+<text x="728.95" y="501" fill="#465e71" font-size="16" text-anchor="middle" font-weight="400">2 · 2</text>
+<text x="728.95" y="530" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">A</text>
+<text x="799.25" y="501" fill="#465e71" font-size="16" text-anchor="middle" font-weight="400">2 · 3</text>
+<text x="799.25" y="530" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">无</text>
+<text x="869.55" y="501" fill="#465e71" font-size="16" text-anchor="middle" font-weight="400">2 · 4</text>
+<text x="869.55" y="530" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">B</text>
+<text x="939.85" y="501" fill="#465e71" font-size="16" text-anchor="middle" font-weight="400">2 · 5</text>
+<text x="939.85" y="530" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">无</text>
+<text x="47" y="501" fill="#465e71" font-size="16" text-anchor="start" font-weight="400">批次 · 窗口</text>
+<text x="47" y="530" fill="#142e44" font-size="16" text-anchor="start" font-weight="700">额外等待所在入口</text>
+<text x="1059" y="530" fill="#142e44" font-size="16" text-anchor="middle" font-weight="700">命中 / 误指次数</text>
+<text x="47" y="565" fill="#142e44" font-size="17" text-anchor="start" font-weight="700">业务与探针</text>
+<rect x="274.0" y="542" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="307.15" y="566" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="344.3" y="542" width="66.3" height="35" fill="#dff4ec"/>
+<text x="377.45" y="566" fill="#00725c" font-size="15" text-anchor="middle" font-weight="700">命中</text>
+<rect x="414.6" y="542" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="447.75" y="566" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="484.9" y="542" width="66.3" height="35" fill="#dff4ec"/>
+<text x="518.05" y="566" fill="#00725c" font-size="15" text-anchor="middle" font-weight="700">命中</text>
+<rect x="555.2" y="542" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="588.35" y="566" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="625.5" y="542" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="658.65" y="566" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="695.8" y="542" width="66.3" height="35" fill="#dff4ec"/>
+<text x="728.9499999999999" y="566" fill="#00725c" font-size="15" text-anchor="middle" font-weight="700">命中</text>
+<rect x="766.0999999999999" y="542" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="799.2499999999999" y="566" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="836.4" y="542" width="66.3" height="35" fill="#dff4ec"/>
+<text x="869.55" y="566" fill="#00725c" font-size="15" text-anchor="middle" font-weight="700">命中</text>
+<rect x="906.6999999999999" y="542" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="939.8499999999999" y="566" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<text x="1059" y="565" fill="#142e44" font-size="18" text-anchor="middle" font-weight="700">4 / 0</text>
+<text x="47" y="604" fill="#142e44" font-size="17" text-anchor="start" font-weight="700">再看容器限流</text>
+<rect x="274.0" y="581" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="307.15" y="605" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="344.3" y="581" width="66.3" height="35" fill="#dff4ec"/>
+<text x="377.45" y="605" fill="#00725c" font-size="15" text-anchor="middle" font-weight="700">命中</text>
+<rect x="414.6" y="581" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="447.75" y="605" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="484.9" y="581" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="518.05" y="605" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="555.2" y="581" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="588.35" y="605" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="625.5" y="581" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="658.65" y="605" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="695.8" y="581" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="728.9499999999999" y="605" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="766.0999999999999" y="581" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="799.2499999999999" y="605" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="836.4" y="581" width="66.3" height="35" fill="#dff4ec"/>
+<text x="869.55" y="605" fill="#00725c" font-size="15" text-anchor="middle" font-weight="700">命中</text>
+<rect x="906.6999999999999" y="581" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="939.8499999999999" y="605" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<text x="1059" y="604" fill="#142e44" font-size="18" text-anchor="middle" font-weight="700">2 / 0</text>
+<text x="47" y="643" fill="#142e44" font-size="17" text-anchor="start" font-weight="700">再看独立建连</text>
+<rect x="274.0" y="620" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="307.15" y="644" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="344.3" y="620" width="66.3" height="35" fill="#dff4ec"/>
+<text x="377.45" y="644" fill="#00725c" font-size="15" text-anchor="middle" font-weight="700">命中</text>
+<rect x="414.6" y="620" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="447.75" y="644" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="484.9" y="620" width="66.3" height="35" fill="#dff4ec"/>
+<text x="518.05" y="644" fill="#00725c" font-size="15" text-anchor="middle" font-weight="700">命中</text>
+<rect x="555.2" y="620" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="588.35" y="644" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="625.5" y="620" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="658.65" y="644" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="695.8" y="620" width="66.3" height="35" fill="#dff4ec"/>
+<text x="728.9499999999999" y="644" fill="#00725c" font-size="15" text-anchor="middle" font-weight="700">命中</text>
+<rect x="766.0999999999999" y="620" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="799.2499999999999" y="644" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<rect x="836.4" y="620" width="66.3" height="35" fill="#dff4ec"/>
+<text x="869.55" y="644" fill="#00725c" font-size="15" text-anchor="middle" font-weight="700">命中</text>
+<rect x="906.6999999999999" y="620" width="66.3" height="35" fill="#ecf1f4"/>
+<text x="939.8499999999999" y="644" fill="#465e71" font-size="15" text-anchor="middle" font-weight="700">未指</text>
+<text x="1059" y="643" fill="#142e44" font-size="18" text-anchor="middle" font-weight="700">4 / 0</text>
+<text x="39" y="695" fill="#465e71" font-size="15" text-anchor="start" font-weight="400">每窗同时观测两路。低配额声明 25m，容器和 Pod 均实测 30m，常规为 200m。入口等待为 185 ± 25 毫秒。</text>
+<text x="39" y="726" fill="#465e71" font-size="15" text-anchor="start" font-weight="400">仅当业务 P95 超过 25 毫秒，且慢探针至少占 80%，才优先查入口。加限流信息后，遇到任何限流周期先保留两种可能。</text>
+<text x="39" y="757" fill="#465e71" font-size="15" text-anchor="start" font-weight="400">最后仅在保留两种可能时用建连排序。独立连接与业务请求分开采集，不能用相减法测服务时间。未测试 Agent 的实际动作。</text>
+</svg>
