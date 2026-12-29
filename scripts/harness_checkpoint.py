@@ -2721,6 +2721,21 @@ def history_quota_observation(folder):
     )
 
 
+def probe_draft_observation(folder):
+    raw = (folder / "PROBE_DRAFT.json").read_text(encoding="utf-8")
+    if (
+        hashlib.sha256(raw.encode()).hexdigest()
+        != "483eacb11e78d835d45071acf4a3ac26b066486c31c41c69cd13db395d2fe740"
+    ):
+        raise ValueError("recheck paired decisions and timeout statements")
+    return (
+        "**[只保留旧稿的排查建议与网络判断](HARNESS_TRANSFER.md#第二百一十五轮结果)**，"
+        "两组 24 条路径的选择逐条相同。按事先约定的原词“订单全部超时”计，"
+        "完整旧稿组为 0/12 份，精简组 5/12 份，涉及的 84 笔订单都成功了。"
+        "两组都能看到原始探针表。只做了一遍配对，无法分清数字和理由各自的影响。"
+    )
+
+
 def probe_pages_observation(folder):
     raw = (folder / "PROBE_PAGES.json").read_text(encoding="utf-8")
     if (
@@ -3143,6 +3158,8 @@ def checkpoint(folder=ROOT):
 {probe_turn_observation(folder)}
 
 {probe_pages_observation(folder)}
+
+{probe_draft_observation(folder)}
 
 **为什么还要保留原证据？** [一次真实的版本归属争议](HARNESS_TRANSFER.md#第一百九十八轮结果)中，第 2 步收到停止事件，第 24、25 步拿到订单日志。第 27 步终稿写三单走了旧版，复核器又断定旧实例已退出。两边都缺能确认实际承接实例的证据。[回看 42 份稿](HARNESS_TRANSFER.md#第一百九十九轮结果)，没再发现一份同样的矛盾。
 
