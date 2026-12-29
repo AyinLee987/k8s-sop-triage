@@ -2721,6 +2721,23 @@ def history_quota_observation(folder):
     )
 
 
+def self_review_observation(folder):
+    for name, digest in (
+        ("SYMPTOM_SELF_REVIEW.json", "090acebf639407a020131aa8a62a928a18ed1baacee1a3be0d6cde3dcfd3ac1a"),
+        ("SYMPTOM_SELF_REVIEW.svg", "d504817a190ddffd0117fdedda6a3af48407eb92888fc11adc92119747d9bacb"),
+    ):
+        raw = (folder / name).read_text(encoding="utf8")
+        if hashlib.sha256(raw.encode()).hexdigest() != digest:
+            raise ValueError("recheck the two passes of self-review")
+    return (
+        "**[把同一模型上次的决定再交给它](HARNESS_TRANSFER.md#第二百四十四轮结果)**，"
+        "两遍明确改对 5/7、6/7。独立重读均改对 6/7。原先正确的 24 项未见改错。"
+        "[逐项图](SYMPTOM_SELF_REVIEW.svg)里 3 个错误来自同一现场。"
+        "[再看整题](HARNESS_TRANSFER.md#第二百四十五轮结果)，HolmesGPT 试跑相对简短提示救回一份，"
+        "但另两份因待查项回退，13/18 降为 12/18。"
+    )
+
+
 def review_difference_observation(folder):
     for name, digest in (
         ("QUOTA_WINDOW_HANDOFF.json", "22de1f19fdbfe626d7104d52fa6bbe178bc266b694309b43f27146cb080a8732"),
@@ -3410,6 +3427,8 @@ def checkpoint(folder=ROOT):
 | 用旧案检查回退 | [核对独立异常源](FV_REMOVAL_VETO.csv)移走多报 {exits("extra")}，误移真因 {exits("cause")}，也移走了 {exits("unknown")} 个归属未定的条目 | 待查线索必须另存 |
 
 ### Agent 能自己指出哪一步出了问题吗？
+
+{self_review_observation(folder)}
 
 {review_difference_observation(folder)}
 
