@@ -2590,6 +2590,37 @@ def currency_observation(folder):
     )
 
 
+def scope_handoff_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import checkout_scope_score as scope
+
+        observed = scope.read(folder)
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    a, b = (observed["complete"][arm] for arm in scope.task.ARMS)
+    lost = sum(len(p.get("missing", [])) for p in observed["paired"].values())
+    n = a["n"]
+    mismatch = observed["mismatch"]
+    if (
+        not n == a["ok"] == b["n"] == b["ok"] == 18
+        or lost != 2
+        or set(mismatch) != {"15", "20", "22"}
+        or any(scope.task.design()[s][2] != "base" for s in mismatch)
+        or a["queries"] != 36
+        or b["queries"] != 19
+    ):
+        raise ValueError("check paired query counts and checkout claims")
+    return (
+        f"[复用同一批订单做交接](HARNESS_TRANSFER.md#第一百八十七轮结果)，{n} 对有效对照的决定两组都对，"
+        f"另 {lost} 对各缺一次答复。首屏增加分路中位数后，查询从 {a['queries']} 次降到 {b['queries']} 次。"
+        f"[普通组有 {len(mismatch)} 份算错中位数](CHECKOUT_SCOPE.json)，摘要组未见。两组各有一份写错探针计数。"
+        "这是少查了工具，未观察到自纠。"
+    )
+
+
 def checkout_ceiling_observation(folder):
     if not __package__:
         sys.path.insert(0, str(ROOT.parent))
@@ -2782,6 +2813,8 @@ def checkpoint(folder=ROOT):
 **保留原 SOP。** Sol 复核时能指出个别错误原句，尚未证明能稳定找准首次跑偏的位置。
 
 {checkout_ceiling_observation(folder)}
+
+{scope_handoff_observation(folder)}
 
 {ads_observation(folder)}
 
