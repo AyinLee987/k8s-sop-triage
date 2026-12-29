@@ -4197,3 +4197,12 @@ FL03-r3 报两段合计，FL10-r2 写支付后区间含清车，都不计这种�
 - 07 号保留了前端实际受 CPU 配额限制，未估算具体增量。其余 11 份确诊栏为空。另按首句核对，11 份先比较前端 CPU 上限，05 号先查同一笔订单的逐跳耗时。前端没有被忘记，确认程度变了。未看到新增无据确诊。
 - 原文条件已经没有整项误排，无法据此验证消除误排的因果链。固定记录省略了原始工具回包，接班人可能合理保留意见。两组内容差别还包括是否有原 JSON 中的其他依据。只在同一 JSON 条件内比修订，不能把差别归因给上游 HolmesGPT。
 - [匿名判读和材料摘要](EXCLUSION_SENTENCE.json)可用 `python -m scripts.exclusion_sentence_results` 重算。12 次 Sol high 均有效，合计 198,098 token，含缓存 34,816、输出 9,590，累计 252.58 秒。旧稿和具体回答保留在本地。持有原始归档与本轮会话时，可用 `python -m scripts.exclusion_sentence_trial <会话目录>` 逐个核对输入、记录和匿名包指纹。
+
+## 第一百六十九轮提案 v1　补一列探针后，Agent 的第一条查询会查哪个服务
+
+**先采新现场，再看实际工具参数。** 第 167 轮四个新增命中都是计划。原存档能按服务补查的只有同批探针的均值，重复读探针未必合理。线上排查还可以进到资源页，核实服务有没有受 CPU 配额限制。这里只验证是否去查那个位置。没有生产发生率。
+
+- 一审。参考 [HolmesGPT 指标查询](https://holmesgpt.dev/latest/data-sources/builtin-toolsets/prometheus/)和 [Azure SRE Agent 行动审计](https://learn.microsoft.com/en-us/azure/sre-agent/audit-agent-actions)。沿用 R166 同样的 11 窗、8 次干预和 264 笔模拟订单，重新在 lab-2 创建独立副本。额外为八个服务分别采 [cAdvisor 容器限流与总周期](https://github.com/google/cadvisor/blob/master/docs/storage/prometheus.md)，不改业务程序、不注入 CPU 故障。按 [Google SRE](https://sre.google/sre-book/monitoring-distributed-systems/) 分开记录成功与耗时。暂不从少量窗口拟合告警线，[Grafana 方案](https://github.com/grafana/promql-anomaly-detection)通常要约一天的数据，[同类比较](https://www.usenix.org/publications/loginonline/detecting-fail-slow-failures-large-scale-cloud-storage-systems)也受负载和参数影响。
+- 二审。用同一节点的容器采样时间及订单墙钟，不把抓取时刻当指标时刻。就绪后每窗稳定 20 秒，业务窗前取一次，75 秒结束立即撤销，再给采集滞后留约 18 秒。各自展示配额、分子分母、实际区间，额外背景时长另列。核实容器身份和总周期，要求覆盖 24 笔正式下单，起点不早于本窗干预完成，终点在下一次干预前。墙钟与单调计时偏差超过 20 ms、无周期、起止越界均保留缺口。不能从周期占比推导排队时长。若任一服务页不完整、两组菜单不一致或临时环境未恢复，暂停正式比较。首个窗口先验采集，无法持续测量则撤销留证。规则判读未命中不得删窗或回调阈值。
+- 先锁定两种显示顺序。每窗交换甲乙称呼，菜单顺序配对反转。同一方向的两组都给同批业务观察、成功数、≤100 ms 数，C 多 ≤25 ms 数。不给上轮的计划、干预或窗号。可不查，或用本地只读 MCP 最多取两页，任选单服务 CPU 或单路逐笔时间明细。加购不计入下单。每页来自同一新现场，模型不能直连集群。两组最终都写交接。未调用、查订单、无效、并发首批分别报。对照 [ToolSandbox](https://github.com/apple-aiml-research/ToolSandbox) 分开检查首发参数、首次有效回包、两次内取得目标和最终计划，不能规定唯一正确顺序。
+- 每窗只计一个受干预对象，共结算四窗、目录两窗、购物车两窗。三窗不加入口等待但 B 路仍有应用等待。两套别名分报，同一窗均出现 C 独有首查才算稳定新增。至少两次稳定新增、无 B 独有稳定损失和新增无据确诊才继续。结算少于两窗稳定新增则停止考虑接入。44 次 gpt-6.2-sol high，各 300 秒，至多两路，失败留档。只评价取证偏好，不宣称确证网络、修好系统或改进整库分数。预计集群 25 分钟，模型 10 至 20 分钟。可以执行。
