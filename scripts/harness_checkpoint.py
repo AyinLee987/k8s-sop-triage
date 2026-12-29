@@ -2721,6 +2721,23 @@ def history_quota_observation(folder):
     )
 
 
+def symptom_observation(folder):
+    for name, digest in (
+        ("SYMPTOM_REVIEW.json", "cf7a217fcb3067e06781495c55831864fad52a8e3470b83c4892eaf4358ca21c"),
+        ("SYMPTOM_REGRADE.json", "2cdd1acf642204dcd1ecddd01492fbdf5a47eba01fdcf1ef22d72113417e2781"),
+    ):
+        raw = (folder / name).read_text(encoding="utf8")
+        if hashlib.sha256(raw.encode()).hexdigest() != digest:
+            raise ValueError("recheck symptom edits and independent V4 grades")
+    return (
+        "**[逐条核对每项解释的症状](HARNESS_TRANSFER.md#第二百三十六轮结果)**，"
+        "上述 6 份新稿由 3 份通过升到 6、5 份，两次独立评分一致。"
+        "只加采样范围句仍过 3 份，漏掉一次拒卡与页面慢无关。"
+        "改对的都是同一现场。旧 36 稿中，逐条核对通过 22–25 份，简短提示 23–25 份。"
+        "[逐项记录](HARNESS_TRANSFER.md#第二百三十五轮结果)显示模型有 6 次把次因编号从 1 开始，整份回退。"
+    )
+
+
 def retry_observation(folder):
     for name, digest in (
         ("LOG_RETRY_LIVE.json","0f544908389684efc6c745523d2409e5e1df14264c58b6c66719183cf7cdfece"),
@@ -3358,6 +3375,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 {retry_observation(folder)}
+
+{symptom_observation(folder)}
 
 **可以在终稿中定位首次明确归类，还不能稳定定位首次错误操作。** [逐稿对照](HISTORY_FIRST.svg)中，7 个目标来自 6 个已见现场。3 处在正文，4 处到清单才首次列为次因。
 
