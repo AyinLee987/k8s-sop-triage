@@ -86,7 +86,7 @@ def validate_answer(paper, res):
     return (start if unique else -1), valid
 
 
-def read(folder, paper, arm):
+def read(folder, paper, arm, *, trial=trial):
     key = h.digest([h.EXECUTOR, trial.prompt(paper, arm), trial.SHAPE, None])
     sess = h.get(folder / "session.json")
     decoded = h.decode((folder / "events.jsonl").read_bytes(), folder, False)
