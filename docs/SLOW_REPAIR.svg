@@ -1,0 +1,263 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="716" viewBox="0 0 1160 716" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" role="img" aria-labelledby="title desc">
+<title id="title">同一商品页的四组处理，前后两遍复测</title>
+<desc id="desc">每组每遍24次请求。逐笔耗时用点标出，右列给出中位耗时和慢请求数。下方比较先修目录与先升前端上限的收益。</desc>
+<rect x="0" y="0" width="1160" height="716" fill="#ffffff" rx="0"/>
+<text x="36" y="34" fill="#007568" font-size="16" font-weight="700" text-anchor="start">V4    /    FL04     ·     隔离副本     ·     192 次商品页请求</text>
+<text x="36" y="78" fill="#142f48" font-size="32" font-weight="700" text-anchor="start">目录链路仍慢时，只提高前端 CPU 上限能恢复吗？</text>
+<text x="36" y="111" fill="#4b6478" font-size="16" font-weight="400" text-anchor="start">每个点代表一次完整的 HTTP 200 响应。竖线是中位数。两遍采用相反顺序，每组各测 24 次。</text>
+<circle cx="870.00" cy="72.0" r="3.1" opacity=".72" fill="#007568"/>
+<text x="882" y="78" fill="#007568" font-size="16" font-weight="700" text-anchor="start">第一遍</text>
+<circle cx="977.00" cy="72.0" r="3.1" opacity=".72" fill="#bd5422"/>
+<text x="989" y="78" fill="#bd5422" font-size="16" font-weight="700" text-anchor="start">反向复测</text>
+<text x="38" y="158" fill="#4b6478" font-size="15" font-weight="700" text-anchor="start">保留的问题</text>
+<text x="955" y="158" fill="#4b6478" font-size="15" font-weight="700" text-anchor="end">中位耗时 / ms</text>
+<text x="1122" y="158" fill="#4b6478" font-size="15" font-weight="700" text-anchor="end">慢请求数</text>
+<rect x="27" y="175" width="1106" height="85" fill="#f4f8fa" rx="5"/>
+<rect x="27" y="347" width="1106" height="85" fill="#f4f8fa" rx="5"/>
+<rect x="258.0" y="178" width="1" height="342" fill="#dbe4e9" rx="0"/>
+<text x="258.0" y="158" fill="#4b6478" font-size="14" font-weight="400" text-anchor="middle">0</text>
+<rect x="398.0" y="178" width="1" height="342" fill="#dbe4e9" rx="0"/>
+<text x="398.0" y="158" fill="#4b6478" font-size="14" font-weight="400" text-anchor="middle">500</text>
+<rect x="538.0" y="178" width="1" height="342" fill="#dbe4e9" rx="0"/>
+<text x="538.0" y="158" fill="#4b6478" font-size="14" font-weight="400" text-anchor="middle">1000</text>
+<rect x="678.0" y="178" width="1" height="342" fill="#dbe4e9" rx="0"/>
+<text x="678.0" y="158" fill="#4b6478" font-size="14" font-weight="400" text-anchor="middle">1500</text>
+<rect x="818.0" y="178" width="1" height="342" fill="#dbe4e9" rx="0"/>
+<text x="818.0" y="158" fill="#4b6478" font-size="14" font-weight="400" text-anchor="middle">2000</text>
+<path stroke="#993453" stroke-dasharray="4 4" d="M308.4 175V519"/>
+<text x="313.4" y="156" fill="#993453" font-size="13" font-weight="700" text-anchor="start">180 ms</text>
+<text x="38" y="225" fill="#4b6478" font-size="18" font-weight="700" text-anchor="start">D</text>
+<text x="70" y="225" fill="#142f48" font-size="18" font-weight="700" text-anchor="start">两处都慢</text>
+<circle cx="716.55" cy="190.7" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="694.89" cy="197.2" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="722.44" cy="203.8" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="648.06" cy="210.4" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="693.95" cy="195.4" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="702.94" cy="201.9" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="705.15" cy="208.5" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="722.27" cy="193.5" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="672.24" cy="200.1" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="659.60" cy="206.6" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="659.33" cy="191.6" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="653.57" cy="198.2" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="623.78" cy="204.8" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="694.13" cy="211.3" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="653.90" cy="196.3" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="690.46" cy="202.9" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="684.85" cy="209.5" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="656.26" cy="194.4" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="707.26" cy="201.0" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="664.18" cy="207.6" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="605.64" cy="192.5" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="706.96" cy="199.1" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="659.38" cy="205.7" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="698.66" cy="190.7" r="3.1" opacity=".72" fill="#007568"/>
+<rect x="686.4" y="187" width="2.5" height="28" fill="#142f48" rx="0"/>
+<text x="955" y="206" fill="#007568" font-size="17" font-weight="700" text-anchor="end">1,534.47</text>
+<text x="1122" y="206" fill="#007568" font-size="17" font-weight="700" text-anchor="end">24 / 24</text>
+<circle cx="699.37" cy="224.7" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="690.98" cy="231.2" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="699.12" cy="237.8" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="680.99" cy="244.4" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="685.70" cy="229.4" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="742.94" cy="235.9" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="672.38" cy="242.5" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="720.14" cy="227.5" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="709.78" cy="234.1" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="736.11" cy="240.6" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="677.02" cy="225.6" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="737.44" cy="232.2" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="714.38" cy="238.8" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="656.75" cy="245.3" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="674.75" cy="230.3" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="715.16" cy="236.9" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="706.28" cy="243.5" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="665.54" cy="228.4" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="697.33" cy="235.0" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="707.72" cy="241.6" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="663.84" cy="226.5" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="683.90" cy="233.1" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="638.46" cy="239.7" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="702.47" cy="224.7" r="3.1" opacity=".72" fill="#bd5422"/>
+<rect x="697.0" y="221" width="2.5" height="28" fill="#142f48" rx="0"/>
+<text x="955" y="240" fill="#bd5422" font-size="17" font-weight="700" text-anchor="end">1,572.22</text>
+<text x="1122" y="240" fill="#bd5422" font-size="17" font-weight="700" text-anchor="end">24 / 24</text>
+<text x="38" y="311" fill="#4b6478" font-size="18" font-weight="700" text-anchor="start">C</text>
+<text x="70" y="311" fill="#142f48" font-size="18" font-weight="700" text-anchor="start">仅目录链路慢</text>
+<circle cx="695.79" cy="276.7" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="703.47" cy="283.2" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="662.67" cy="289.8" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="640.08" cy="296.4" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="662.47" cy="281.4" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="623.64" cy="287.9" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="682.37" cy="294.5" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="643.18" cy="279.5" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="676.11" cy="286.1" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="652.36" cy="292.6" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="684.94" cy="277.6" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="672.02" cy="284.2" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="720.63" cy="290.8" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="722.21" cy="297.3" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="710.01" cy="282.3" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="700.18" cy="288.9" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="630.58" cy="295.5" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="678.82" cy="280.4" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="688.26" cy="287.0" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="718.76" cy="293.6" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="712.03" cy="278.5" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="667.58" cy="285.1" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="656.73" cy="291.7" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="691.80" cy="276.7" r="3.1" opacity=".72" fill="#007568"/>
+<rect x="679.3" y="273" width="2.5" height="28" fill="#142f48" rx="0"/>
+<text x="955" y="292" fill="#007568" font-size="17" font-weight="700" text-anchor="end">1,509.28</text>
+<text x="1122" y="292" fill="#007568" font-size="17" font-weight="700" text-anchor="end">24 / 24</text>
+<circle cx="698.84" cy="310.7" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="676.49" cy="317.2" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="650.30" cy="323.8" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="687.09" cy="330.4" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="651.57" cy="315.4" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="704.10" cy="321.9" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="669.36" cy="328.5" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="691.69" cy="313.5" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="720.98" cy="320.1" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="631.56" cy="326.6" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="703.88" cy="311.6" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="694.91" cy="318.2" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="698.78" cy="324.8" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="682.08" cy="331.3" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="670.22" cy="316.3" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="702.24" cy="322.9" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="694.82" cy="329.5" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="678.19" cy="314.4" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="635.52" cy="321.0" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="683.34" cy="327.6" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="717.01" cy="312.5" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="607.51" cy="319.1" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="702.84" cy="325.7" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="679.50" cy="310.7" r="3.1" opacity=".72" fill="#bd5422"/>
+<rect x="684.0" y="307" width="2.5" height="28" fill="#142f48" rx="0"/>
+<text x="955" y="326" fill="#bd5422" font-size="17" font-weight="700" text-anchor="end">1,525.77</text>
+<text x="1122" y="326" fill="#bd5422" font-size="17" font-weight="700" text-anchor="end">24 / 24</text>
+<text x="38" y="397" fill="#4b6478" font-size="18" font-weight="700" text-anchor="start">B</text>
+<text x="70" y="397" fill="#142f48" font-size="18" font-weight="700" text-anchor="start">仅前端上限低</text>
+<circle cx="281.97" cy="362.7" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="312.13" cy="369.2" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.68" cy="375.8" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="284.07" cy="382.4" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.19" cy="367.4" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="323.44" cy="373.9" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.14" cy="380.5" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="290.82" cy="365.5" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="310.60" cy="372.1" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="272.86" cy="378.6" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="320.49" cy="363.6" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.34" cy="370.2" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="320.77" cy="376.8" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="284.56" cy="383.3" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.41" cy="368.3" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.16" cy="374.9" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="270.83" cy="381.5" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="262.13" cy="366.4" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.27" cy="373.0" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.26" cy="379.6" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="320.47" cy="364.5" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="284.26" cy="371.1" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="303.86" cy="377.7" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="296.37" cy="362.7" r="3.1" opacity=".72" fill="#007568"/>
+<rect x="281.8" y="359" width="2.5" height="28" fill="#142f48" rx="0"/>
+<text x="955" y="378" fill="#007568" font-size="17" font-weight="700" text-anchor="end">89.35</text>
+<text x="1122" y="378" fill="#007568" font-size="17" font-weight="700" text-anchor="end">6 / 24</text>
+<circle cx="354.06" cy="396.7" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="306.07" cy="403.2" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="280.85" cy="409.8" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="300.48" cy="416.4" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.04" cy="401.4" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="284.19" cy="407.9" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="264.08" cy="414.5" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="284.30" cy="399.5" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="286.74" cy="406.1" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="278.15" cy="412.6" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="259.96" cy="397.6" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="289.90" cy="404.2" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="270.02" cy="410.8" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.64" cy="417.3" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="309.18" cy="402.3" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.20" cy="408.9" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="264.65" cy="415.5" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.20" cy="400.4" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.34" cy="407.0" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="278.05" cy="413.6" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="298.09" cy="398.5" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="362.12" cy="405.1" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.12" cy="411.7" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="300.74" cy="396.7" r="3.1" opacity=".72" fill="#bd5422"/>
+<rect x="278.3" y="393" width="2.5" height="28" fill="#142f48" rx="0"/>
+<text x="955" y="412" fill="#bd5422" font-size="17" font-weight="700" text-anchor="end">76.79</text>
+<text x="1122" y="412" fill="#bd5422" font-size="17" font-weight="700" text-anchor="end">3 / 24</text>
+<text x="38" y="483" fill="#4b6478" font-size="18" font-weight="700" text-anchor="start">A</text>
+<text x="70" y="483" fill="#142f48" font-size="18" font-weight="700" text-anchor="start">两处均恢复</text>
+<circle cx="261.15" cy="448.7" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.29" cy="455.2" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.60" cy="461.8" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.39" cy="468.4" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="259.94" cy="453.4" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="259.98" cy="459.9" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.16" cy="466.5" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.20" cy="451.5" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.78" cy="458.1" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.73" cy="464.6" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.47" cy="449.6" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="261.16" cy="456.2" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.45" cy="462.8" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.02" cy="469.3" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.17" cy="454.3" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.19" cy="460.9" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.28" cy="467.5" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="259.88" cy="452.4" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="259.93" cy="459.0" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.24" cy="465.6" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.46" cy="450.5" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.50" cy="457.1" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.28" cy="463.7" r="3.1" opacity=".72" fill="#007568"/>
+<circle cx="260.25" cy="448.7" r="3.1" opacity=".72" fill="#007568"/>
+<rect x="259.0" y="445" width="2.5" height="28" fill="#142f48" rx="0"/>
+<text x="955" y="464" fill="#007568" font-size="17" font-weight="700" text-anchor="end">8.13</text>
+<text x="1122" y="464" fill="#007568" font-size="17" font-weight="700" text-anchor="end">0 / 24</text>
+<circle cx="261.42" cy="482.7" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.40" cy="489.2" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.31" cy="495.8" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.09" cy="502.4" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.24" cy="487.4" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.40" cy="493.9" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.17" cy="500.5" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="259.92" cy="485.5" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.41" cy="492.1" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.10" cy="498.6" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.31" cy="483.6" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.43" cy="490.2" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.29" cy="496.8" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.21" cy="503.3" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.05" cy="488.3" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.04" cy="494.9" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="259.95" cy="501.5" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.20" cy="486.4" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.03" cy="493.0" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.06" cy="499.6" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.43" cy="484.5" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.53" cy="491.1" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="259.85" cy="497.7" r="3.1" opacity=".72" fill="#bd5422"/>
+<circle cx="260.24" cy="482.7" r="3.1" opacity=".72" fill="#bd5422"/>
+<rect x="259.0" y="479" width="2.5" height="28" fill="#142f48" rx="0"/>
+<text x="955" y="498" fill="#bd5422" font-size="17" font-weight="700" text-anchor="end">7.95</text>
+<text x="1122" y="498" fill="#bd5422" font-size="17" font-weight="700" text-anchor="end">0 / 24</text>
+<rect x="27" y="537" width="1106" height="106" fill="#eaf3f5" rx="9"/>
+<text x="47" y="570" fill="#142f48" font-size="18" font-weight="700" text-anchor="start">先恢复目录链路  D − B</text>
+<text x="47" y="616" fill="#007568" font-size="27" font-weight="700" text-anchor="start">1,445.12 ms</text>
+<text x="279" y="616" fill="#bd5422" font-size="27" font-weight="700" text-anchor="start">1,495.42 ms</text>
+<text x="592" y="570" fill="#142f48" font-size="18" font-weight="700" text-anchor="start">先提升前端 CPU  D − C</text>
+<text x="592" y="616" fill="#007568" font-size="27" font-weight="700" text-anchor="start">25.20 ms</text>
+<text x="824" y="616" fill="#bd5422" font-size="27" font-weight="700" text-anchor="start">46.45 ms</text>
+<rect x="572" y="555" width="1" height="69" fill="#ccdcde" rx="0"/>
+<text x="36" y="674" fill="#4b6478" font-size="15" font-weight="400" text-anchor="start">A、C 前端 CPU 上限 200m，B、D 为 25m。C、D 的目录入口增加 205 ± 62 ms 模拟延迟。慢请求耗时 ≥180 ms。</text>
+<text x="36" y="699" fill="#4b6478" font-size="15" font-weight="400" text-anchor="start">下方列出两种状态的中位数差。原有背景流量随响应速度变化。结果只适用于本次负载和商品，不能拆解单次请求耗时。</text>
+</svg>
