@@ -51,7 +51,7 @@ def reply(source, previous, tool, args, ms, *, paged=False):
         return False, "查询和交接已关闭。"
     if tool == "inspect":
         if sum(row["tool"] == tool for row in previous) >= LIMIT:
-            return False, "已达 32 次查询上限。"
+            return False, f"已达 {LIMIT} 次查询上限。"
         if paged:
             if __package__:
                 from . import incident_pages
