@@ -2267,6 +2267,38 @@ def checkout_probe_observation(folder):
     )
 
 
+def multi_error_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import handoff_multi_review as review
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    ledger = json.loads((folder / review.FILE.name).read_text(encoding="utf8"))
+    result = review.summarize(ledger)
+    together, split = result["B"], result["C"]
+    paper = ledger["FL04-r2"]
+    joint = review.select(paper, "B")[0]
+    single = review.select(paper, "C")[0]
+    if not (
+        together["valid"] == split["valid"] == 20
+        and together["mixed_covered"] == 0
+        and split["mixed_covered"] == 1
+        and [r[0] for r in joint["n"]] == [35]
+        and [r[0] for r in single["n"]] == [13, 35]
+        and paper["steps"]["terminal"] == 19
+    ):
+        raise ValueError("recheck multi-error review outcomes")
+    saved = 1 - together["tokens"] / split["tokens"]
+    return (
+        f"[同一批 20 篇旧报告](HARNESS_TRANSFER.md#第一百五十二轮结果)中，"
+        f"让 Sol 一次核对日志计数和归因，比拆开核对少用 {saved:.0%} 的 token，"
+        "却漏了第 19 轮的目录日志错误。两份同时出现两类错误的报告，合查找全 0/2，"
+        "分查找全 1/2。只验证了复核他人旧稿的能力。"
+    )
+
+
 def checkpoint(folder=ROOT):
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
         old = [r for r in csv.DictReader(stream) if r["phase"] == "transfer"]
@@ -2316,6 +2348,8 @@ def checkpoint(folder=ROOT):
     return f"""# 排障 Agent 自纠进度
 
 **保留原 SOP。** Sol 复核时能指出个别错误原句，尚未证明能稳定找准首次跑偏的位置。
+
+{multi_error_observation(folder)}
 
 {health_location_observation(folder)}
 

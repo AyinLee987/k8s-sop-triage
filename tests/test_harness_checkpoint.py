@@ -1158,6 +1158,18 @@ def test_handoff_requires_matching_evidence_at_each_stage(tmp_path, fault):
         report.count_handoff_observation(tmp_path)
 
 
+def test_multi_error_summary_requires_the_same_cited_calls(tmp_path):
+    text = report.multi_error_observation(report.ROOT)
+    assert "0/2" in text and "1/2" in text and "48%" in text
+    file = tmp_path / "HANDOFF_MULTI_REVIEW.json"
+    data = json.loads((report.ROOT / file.name).read_text(encoding="utf8"))
+    case = data["FL04-r2"]["sessions"]
+    case["np"]["n"] = case["n"]["n"]
+    file.write_text(json.dumps(data), encoding="utf8")
+    with pytest.raises(ValueError):
+        report.multi_error_observation(tmp_path)
+
+
 def test_probe_comparison_is_about_review_order():
     text = report.checkout_probe_observation(report.ROOT)
     assert "312 笔模拟订单" in text and "14/18" in text and "18/18" in text
