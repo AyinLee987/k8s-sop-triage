@@ -70,6 +70,24 @@ def shared(left, right):
     }
 
 
+def exact_delivery(d, capture):
+    """Find complete foreground log responses, including failures in the numbering."""
+    calls = [
+        h.get(p) for p in sorted(d.glob("??.json")) if re.fullmatch(r"[0-9]{2}", p.stem)
+    ]
+    raw = [c for c in calls if "digest" in c]
+    visible = [h.get(p) for p in sorted((d / "observed").glob("[0-9][0-9].json"))]
+    digest = checksum(capture)
+    require(bool(capture) and len(raw) == len(visible))
+    return [
+        c["n"]
+        for c, r in zip(raw, visible, strict=True)
+        if c["op"].startswith("logs frontend-")
+        and c["digest"] == digest == r["sha"]
+        and r["data"] == capture
+    ]
+
+
 def live_pair(lab, row):
     """Check the lifecycle, call counts and ticket identity without exposing names."""
     case = row["case"]
@@ -100,6 +118,7 @@ def live_pair(lab, row):
     ).total_seconds()
     require(lag >= 600)
     ticket = t.old.read_ticket(scene)
+    capture = (scene / "front.txt").read_text(encoding="utf-8")
     seen = []
     starts = []
     pairs = {}
@@ -140,6 +159,7 @@ def live_pair(lab, row):
         notes = d / "visible.jsonl"
         pairs[t.old.AUTHORS[m]] = {
             **counts,
+            "exact_frontend_at": exact_delivery(d, capture),
             "seconds": old["elapsed"],
             "submitted": cli["submitted"],
             "attempts": cli["queries"],
@@ -157,7 +177,7 @@ def live_pair(lab, row):
     require(round(max(starts) - min(starts), 2) == summary["start_diff"])
     since, until = [(scene / key).read_text().strip() for key in ("since", "until")]
     view = front.summarize(
-        (scene / "front.txt").read_text(encoding="utf-8"),
+        capture,
         since,
         until,
         h.get(scene / "obs.json"),

@@ -52,6 +52,15 @@ def test_reject(tmp_path, op, n):
         r.check_calls(tmp_path)
 
 
+def test_full_delivery_not_merely_queried(tmp_path):
+    record(tmp_path, 1, "logs frontend-abc", "one\ntwo", include="two")
+    r.h.put(tmp_path / "02.json", {"n": 2, "op": "invalid"})
+    record(tmp_path, 3, "logs frontend-abc", "one\ntwo")
+    record(tmp_path, 4, "logs other", "one\ntwo")
+    assert r.exact_delivery(tmp_path, "one\ntwo") == [3]
+    assert r.exact_delivery(tmp_path, "two") == []
+
+
 def test_reject_nondelivery(tmp_path):
     r.h.put(
         tmp_path / "01.json",
