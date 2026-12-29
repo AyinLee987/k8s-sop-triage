@@ -2731,6 +2731,10 @@ def monitor_blind_observation(folder):
             "MONITOR_QUOTA.json",
             "9c505cea30454b645feb842c64533c55c2169c79dec84c16794f5a6d3f1cc978",
         ),
+        (
+            "MONITOR_QUOTA_EDIT.json",
+            "22e79b56a2deb32cdd759b4a46d90b4a60d43abe03988cf52881daa8412f4a16",
+        ),
     ):
         raw = (folder / name).read_text(encoding="utf-8")
         if hashlib.sha256(raw.encode()).hexdigest() != expected:
@@ -2742,6 +2746,10 @@ def monitor_blind_observation(folder):
         "另在[两份试跑稿](HARNESS_TRANSFER.md#第二百三十轮结果)发现把 25m 算成每 100 毫秒配额 25 毫秒，"
         "正确值为 2.5 毫秒。两次首错的上限都在标题，算式在下一段。"
         "旧规则漏掉两份，仍有独立的限流观测。"
+        "\n\n**[只改预算数字](HARNESS_TRANSFER.md#第二百三十一轮结果)**，"
+        "在 3 份已知错稿上，Sol high 两遍均改对 5/5 处，含两处重复。"
+        "18 份其它终稿和 3 份修好后的副本均未动。模型自算与程序复算结果相同。"
+        "换汇稿中每次页面请求必然被挂起的推断仍然缺证。保留提醒，暂不自动改稿。"
     )
 
 
