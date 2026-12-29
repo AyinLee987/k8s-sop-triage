@@ -2559,6 +2559,37 @@ def phase_observation(folder):
     )
 
 
+def currency_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import currency_probe_summary as summary
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    result = summary.summarize(summary.h.get(folder / summary.replay.FILE.name))
+    quota = result["groups"]["quota"]
+    policy = result["policies"]["25"]
+    probe, guarded, tcp = (policy[k] for k in ("probe", "cfs", "tcp"))
+    if not (
+        sum(g["rpc"]["n"] for g in result["groups"].values()) == 4800
+        and quota["included"] == 8
+        and len(probe["hits"]) == 4
+        and len(guarded["hits"]) == 2
+        and probe == tcp
+        and not probe["false"]
+        and len(probe["none"]) == 6
+    ):
+        raise ValueError("recheck the currency entry and co-occurring CPU cases")
+    return (
+        "[两批 4,800 笔换汇](CURRENCY_PROBE.svg)中，只收紧 CPU 时，超过 25 毫秒的业务请求"
+        f"有 {quota['rpc_slow']:,}/{quota['rpc']['n']:,}，存活检查有 "
+        f"{quota['probe']['slow25']}/{quota['probe']['n']}。"
+        "[业务和探针合看](HARNESS_TRANSFER.md#第一百七十三轮结果)已找对 4/4 个入口延迟窗口。"
+        "一遇限流就暂缓判断，降为 2/4。补查 TCP 回到 4/4，相对最简单的规则净增 0。"
+    )
+
+
 def checkpoint(folder=ROOT):
     same_reports, recovery_notes = followup_observations(folder)
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
@@ -2617,6 +2648,8 @@ def checkpoint(folder=ROOT):
 {resource_observation(folder)}
 
 {phase_observation(folder)}
+
+{currency_observation(folder)}
 
 {rollout_observations(folder)}
 

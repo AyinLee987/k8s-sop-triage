@@ -13,6 +13,12 @@ def test_generated_checkpoint_matches_checked_in_copy():
     )
 
 
+def test_currency_recovery_is_not_a_gain_over_the_simple_rule():
+    observed = report.currency_observation(report.ROOT)
+    assert "944/1,920" in observed and "5/61" in observed
+    assert "降为 2/4" in observed and "净增 0" in observed
+
+
 def test_missing_self_review_does_not_erase_the_registered_drafts():
     observed = report.phase_observation(report.ROOT)
     assert "6/20 题" in observed
