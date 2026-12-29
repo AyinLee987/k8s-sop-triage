@@ -2346,6 +2346,61 @@ def followup_observations(folder):
     )
 
 
+def rollout_observations(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import rollout_log_replay as review
+        from scripts import v4_log_subject_history as history
+        from scripts import v4_query_outcomes as old
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    archive = json.loads((folder / old.FILE.name).read_text(encoding="utf8"))
+    stats = old.summarize(archive)
+    combined = stats["astra"] + stats["sol"]
+    objects = history.summarize(
+        json.loads((folder / history.FILE.name).read_text(encoding="utf8"))
+    )
+    paired = json.loads((folder / review.FILE.name).read_text(encoding="utf8"))
+    checks = review.summarize(paired)["counts"]
+    if not (
+        len(archive) == 34
+        and combined["calls"] == 1835
+        and combined["relation_outside"] == 209
+        and combined["nonempty_listed"] == 1125
+        and combined["alternative_prior"] == 197
+        and sum(
+            1
+            for case in archive.values()
+            for worker in case.values()
+            for r in worker
+            if r[1] == "logs"
+        )
+        == 1334
+        and objects["v4"]["objects"] == 107
+        and sum(row["absent"] for row in objects["snapshots"].values()) == 6
+        and checks["queries"] == 32
+        and checks["logs"] == checks["current"] == 21
+        and checks["gap_noted"] == 8
+        and checks["errors"] == checks["substitutions"] == 0
+        and paired["02"]["review"]["quoted_at"] == "findings"
+        and paired["02"]["review"]["secondary"] == "event_vs_exit"
+    ):
+        raise ValueError("check V4 log targets and staged rollout evidence")
+    return (
+        "[原 V4 的 34 题、两个模型](HARNESS_TRANSFER.md#第一百六十一轮结果)共查日志 1,334 次。"
+        "209 次未留下成功摘要，目标全在工单的 Pod 表外。"
+        "其中 197 次在此前已取得同服务其他实例的非空日志。"
+        "[两份独立快照](HARNESS_TRANSFER.md#第一百六十二轮结果)里，事件保留了 6 个表外名字。"
+        "旧记录没留回包原文，不能说 209 次都是编造或都可以省掉。\n\n"
+        "[明示可读范围后另做 4 次独立调查](HARNESS_TRANSFER.md#第一百六十三轮结果)，"
+        "32 次查询均成功，21 次查日志均选中当前实例，8 份交接都注明旧日志缺口。"
+        "没有可比较的重复失败或新旧证据混用。一次自查指出把终止事件概括为停删有歧义，"
+        "准确引到第一稿，第二稿仍沿用。"
+    )
+
+
 def checkpoint(folder=ROOT):
     same_reports, recovery_notes = followup_observations(folder)
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
@@ -2396,6 +2451,8 @@ def checkpoint(folder=ROOT):
     return f"""# 排障 Agent 自纠进度
 
 **保留原 SOP。** Sol 复核时能指出个别错误原句，尚未证明能稳定找准首次跑偏的位置。
+
+{rollout_observations(folder)}
 
 {multi_error_observation(folder)}
 

@@ -13,6 +13,14 @@ def test_generated_checkpoint_matches_checked_in_copy():
     )
 
 
+def test_rollout_counts_do_not_turn_missing_records_into_model_errors():
+    text = report.rollout_observations(report.ROOT)
+    assert "1,334 次" in text and "209 次未留下成功摘要" in text
+    assert "197 次" in text and "不能说 209 次都是编造" in text
+    assert "32 次查询" in text and "21 次查日志" in text
+    assert "第二稿仍沿用" in text
+
+
 def test_latest_results_distinguish_the_target_and_the_probe_duration():
     claims = report.health_location_observation(report.ROOT)
     assert "24 份旧稿" in claims and "直接问命中 8/9，逐轮核对命中 7/9" in claims
