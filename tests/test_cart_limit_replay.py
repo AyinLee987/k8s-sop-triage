@@ -197,3 +197,18 @@ def test_bad_private_export_cannot_be_replayed(case):
         row["health"] = False
     with pytest.raises(ValueError):
         r.replay(data)
+
+
+def test_export_requires_completed_measurement_queue_removal_and_cleanup():
+    end = [
+        "log finished",
+        "log delay False qdisc noqueue 0: root refcnt 2",
+        "log removed replica",
+        "log original identity intact",
+    ]
+    r.validate_cleanup(end)
+    for i in range(4):
+        with pytest.raises(ValueError):
+            r.validate_cleanup(["log collecting"] + end[:i] + end[i + 1 :])
+    with pytest.raises(ValueError):
+        r.validate_cleanup([end[0], "log delay False qdisc netem", *end[2:]])

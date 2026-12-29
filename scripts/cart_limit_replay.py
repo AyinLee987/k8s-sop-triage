@@ -242,13 +242,18 @@ def read_window(folder, i):
     return row
 
 
-def export(folder):
-    progress = (folder / "progress").read_text(encoding="utf8").splitlines()
+def validate_cleanup(progress):
     require(
-        progress[-3].endswith(" finished")
+        len(progress) >= 4
+        and progress[-4].endswith(" finished")
+        and progress[-3].endswith(" delay False qdisc noqueue 0: root refcnt 2")
         and " removed " in progress[-2]
         and progress[-1].endswith(" original identity intact")
     )
+
+
+def export(folder):
+    validate_cleanup((folder / "progress").read_text(encoding="utf8").splitlines())
     controls = h.get(folder / "controls.json")
     require(controls["before"]["products"] > 0 and controls["confirm"]["slow"] >= 15)
     rows = []
