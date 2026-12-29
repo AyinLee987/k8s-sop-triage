@@ -4362,3 +4362,18 @@ FL03-r3 报两段合计，FL10-r2 写支付后区间含清车，都不计这种�
 单位毫秒。整单按客户端观测，后两列按结算进程的两条日志。每窗每路 12 笔。B 路目录本身有 185 毫秒等待。120 笔的标记和时钟检查均过。按每段 20 毫秒误差假设，仍有 35 笔短单的两段范围都覆盖整单。第 2、4 窗支付前增量上界 A 均为 27、B 均为 41。加上这四题后共有支付前 8、支付后 4、待定 8，达到 v2 发题要求。
 
 运行 `python -m scripts.checkout_mail_replay` 核对公开读数和回执总数，`python -m scripts.checkout_phase_tasks --preflight` 重现 v1 停测，去掉参数重算 v2。用 `python -m scripts.checkout_phase_plot --check` 复核图。原始标识、执行记录和清理回执只存本地。
+
+## 第一百七十三轮提案　换汇服务慢，是否还要查连接
+
+**先验证要不要多查一次。** 原 V4 的 20 个网络根因里，Sol 明确判对位置和机制 5 个，Astra 17 个。FL07 的一次旧交接把换汇等待判成了应用停顿，另一次正确答卷也把探针超时说成丢包的独有证据。[本地证据](CURRENCY_PAUSE.md)已能反驳后者。若把探针慢直接解释成网络，值班人员可能找错团队。如果业务和容器数据已经足够排优先级，不值得加工具。
+
+- [阿里云 ACK 案例四](https://www.alibabacloud.com/help/en/ack/ack-managed-and-ack-dedicated/user-guide/use-kubeskoop-to-troubleshoot-network-issues)从健康检查和 TCP 异常查到 CPU 限流。[Google SRE](https://sre.google/sre-book/addressing-cascading-failures/)也记录资源饱和对健康检查的影响。题库同样存在限流，线上发生率未知。
+- [Google Fathom，SIGCOMM 2023](https://research.google/pubs/fathom-understanding-datacenter-application-network-performance/)在同一 RPC 拆主机和网络开销。[UCSB 和 Uber 的 CRISP，ATC 2022](https://www.usenix.org/conference/atc22/presentation/zhang-zhizhou)用追踪检查关键路径。本地没有线上同笔埋点。本轮先仿照 [Prometheus Blackbox Exporter 的 TCP 检查](https://github.com/prometheus/blackbox_exporter/blob/master/prober/tcp.go)只记建连，代价是另一条连接，不能相减或认定慢在哪一端。
+- 本机 Kubernetes v1.36.4 [gRPC 探针](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/probe/grpc/grpc.go#L48-L94)的建连和健康检查共用时限。[失败不进入耗时直方图](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/prober/worker.go#L323-L332)，未知结果却会进入。[换汇和健康检查](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/currencyservice/server.js#L125-L175)共用服务端。故分别报成功、未知、失败，不能仅凭成功样本的时长断言原因。
+
+**一审后收窄。** 只用相同换汇镜像和端口。原配额 200m 与 FL01 的 25m 同窗各一份，单独或叠加 FV02 同量级的模拟入口等待。把两种干预叠在一个容器属于组合测试。没有复跑整题或真实用户流量。两份新临时副本为一批，两批互换配额，均按无附加、A 入口、无附加、B 入口、无附加。这样每种配额各有一次先加、一次后加。每次 185±25 ms，前后都撤。无外部服务。只用隔离实验集群、存量镜像和独占接口，核实例、计数、时钟、清理。
+**二审后固定比较。** 每窗 75 秒，每路一条预热的 gRPC 通道，每 2 秒一批，每批 8 个换汇请求，合计 30 批。按单调钟定时发出，不等上一批。建连检查每批一次，和请求同客户端、同副本、同端口，按计划发出，独立计时。总计两批现场最多 4,800 笔正式换汇、600 次建连，每路每窗另做一次预热。另取同一窗口业务容器的配额、限流周期数、总周期和探针读数。报告迟发、失败、p50、最近秩 p95。各窗只算一次，两路和相邻窗口都有关联。
+
+1. 先检查现实前提。无入口等待时，低配额业务 p95 比同窗原配额高至少 25 ms，且低配额限流周期占比更高，才算出现要研究的 CPU 慢现象。两批现场各需至少两次。首批三次对照都未出现则停。未触发只报未覆盖，不声称已排除误判。身份、重启、时间、计数、施加或撤回检查失败就停。业务或连接失败、客户端迟发超过 100 ms 的窗单列，不以成功子集替代全窗。探针少于 5 次、有失败或未知均单列。
+2. 保留 25 和 100 ms 两档，主判用 25 ms。各项按超过该值的比例至少 80% 为慢、不超过 20% 为快，其他未定。先看探针慢是否也出现在未加网络等待的 CPU 慢窗。按业务 p95 超过 25 ms 且探针慢排查入口，记录命中和误指。再看同一容器限流，出现限流则保留两者、暂不单指入口。最后检查补充 TCP 建连能否在这些因限流未定的窗恢复入口优先，或将其排到 CPU 之后。建连慢时优先入口，快时优先 CPU，其余仍未定。保留所有基线和未覆盖项。即使优先入口也保留实际观察到的限流。
+3. 两批都出现上述 CPU 慢现象，且各至少一窗因补建连查回入口、无新增误指，才值得设计 Agent 对照。若前两种资料已经够用，或慢象、探针和连接没有可比的有效数据，停止扩样。仅测能否正确安排下一步，不能由此判定 CPU 是唯一原因、证明生产收益或重评旧案。预计集群采集约 18 至 25 分钟，分批清理，不调用外部模型。可以执行。
