@@ -2663,6 +2663,24 @@ def history_specific_observation(folder):
     )
 
 
+def history_revision_observation(folder):
+    # The independent regrader uses the V4 YAML. Pin its assessed ledger for -I -S.
+    raw = (folder / "HISTORY_REVISIONS.json").read_text(encoding="utf-8")
+    if (
+        hashlib.sha256(raw.encode()).hexdigest()
+        != "c219fc0e5588153a026e68ac5f5be311564e89386cc2d108ae6d6f5ee911e35f"
+    ):
+        raise ValueError("recompute V4 regrades and verify the checkpoint summary")
+    return (
+        "**[把提醒用到报告副本并重判](HARNESS_TRANSFER.md#第二百轮结果)**，36 份原稿两遍均通过 20 份。"
+        "按 Astra 通用提醒的原编号直接转附记，通过 25、24 份，4 份两遍都多通过，涉及 3 个现场。"
+        "其中 3 份处理了历史影响，另 1 份保留换汇等待待查。严格通过均为 24 份。"
+        "\n\n[逐项对照](HISTORY_REVISIONS.svg)里，Sol 看完提醒再决定只能通过 23、22 份，没超过普通复核。"
+        "只有 3 稿另有正文提醒，6 对决定都没变。无提醒的一稿首遍误移真实购物车限流，整题分数没体现。"
+        "已见稿的修订结果不能替代新现场验证。"
+    )
+
+
 def history_projection_observation(folder):
     if not __package__:
         sys.path.insert(0, str(ROOT.parent))
@@ -3005,7 +3023,7 @@ def checkpoint(folder=ROOT):
 
 {history_specific_observation(folder)}
 
-{history_projection_observation(folder)}
+{history_revision_observation(folder)}
 
 {history_transfer_observation(folder)}
 
@@ -3015,6 +3033,8 @@ def checkpoint(folder=ROOT):
 <summary>展开首次归类、填表、交接和时间复算的证据</summary>
 
 {history_scope_observation(folder)}
+
+{history_projection_observation(folder)}
 
 {history_first_observation(folder)}
 
