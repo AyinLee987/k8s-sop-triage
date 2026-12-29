@@ -1,0 +1,8 @@
+label,stage,eligible,elapsed_ms,queries,success,covered_lines,total_lines,full_streams,total_streams,paged,continued,changed_filter,incomplete,same_range_only,repeat_lines,mcp_batches,max_bytes,last_query_ms,tokens_total,cached
+J,findings,1,308984,30,30,25700,25700,16,16,8,5,0,0,3,0,11,479985,167031,,
+J,report,1,653656,30,30,25700,25700,16,16,8,5,0,0,3,0,11,479985,167031,3868827,3742360
+M,excluded,0,720016,,,,,,,,,,,,,,,,,
+R,findings,1,288375,31,31,25700,25700,16,16,8,5,0,0,3,0,5,479985,47359,,
+R,report,1,606547,31,31,25700,25700,16,16,8,5,0,0,3,0,5,479985,47359,3013768,2905550
+Y,findings,1,313812,31,31,25700,25700,16,16,9,5,3,0,3,1586,7,479985,55562,,
+Y,report,1,560547,31,31,25700,25700,16,16,9,5,3,0,3,1586,7,479985,55562,3160380,3049487
