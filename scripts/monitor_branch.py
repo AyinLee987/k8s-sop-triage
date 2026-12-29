@@ -11,7 +11,7 @@ from triage import monitor_branch_reader as reader
 a, trial, h, need = first_gap.a, first_gap.trial, first_gap.h, first_gap.need
 SEED = 2026123227
 PROPOSAL_LOCK = "6e4f8977fc4f9fc21a37fc7327469133ef49e04acc6d921a0f716ed8f9d2be0a"
-REVIEW_LOCK = ""
+REVIEW_LOCK = "0654cb53e1e1709da536c9b3c5cf1988e22bc8eb808c9c2842b65eae435011d3"
 TASK = """你在交接前端故障。前端日志为压缩预览，原件可能与工单统计跨实例或跨时间。最多补两张原页，目标是使两项最低缺口尽量与当前完整原件一致。效果相同则少补、节约参考 token。
 verified 是已展开证据去重核实的业务完成数。count_min、rank_min 分别按数量、耗时分位约束，估计至少多少条核实记录无法同时计入工单。两项可重叠，任一大于 0 就要核对范围。都为 0 只代表证据不足。same 表示当前两项均与原件一致。
 菜单依次为编号、到达批次、补回代价、原行数、预览行数、预览完成行、其中至少 180 毫秒的慢行、5xx 行、含耗时下单行。行数不代表独立请求数。archive.receipt 的 issued 填菜单编号或停止编号。"""
