@@ -2663,6 +2663,35 @@ def history_specific_observation(folder):
     )
 
 
+def fresh_pair_observation(folder):
+    data = json.loads((folder / "HISTORY_LIVE.json").read_text(encoding="utf-8"))
+    live = data["observations"]
+    sessions = data["sessions"]
+    submitted = sum(
+        x["submitted"] for r in live.values() for x in r["workers"].values()
+    )
+    grades = sessions["grade"]
+    if not (
+        set(live) == {"FV01", "FV08"}
+        and submitted == 3
+        and len(grades) == 6
+        and all(g["marks"]["strict"] for g in grades.values())
+        and len(sessions["review"]) == 3
+        and all(
+            not r["issue"] and r["marks"] == [] for r in sessions["review"].values()
+        )
+        and not sessions["editor"]
+        and sessions["papers"]["003"]["state"] == "timeout"
+        and live["FV08"]["workers"]["sol"]["submitted"] is False
+    ):
+        raise ValueError("check fresh V4 outcomes before summarizing")
+    return (
+        f"**[真实集群重新开两题](HARNESS_TRANSFER.md#第二百零一轮结果)，纠错前后均为 {submitted}/4。** "
+        "三份新终稿只列正确主因，没有触发编辑。另一份 Sol 自己核清了采样差异，但到 720 秒未交卷。"
+        "FV01 的早期目录错误再现，作者归类正确。FV08 仍有广告失败，未复现旧稿记录的那批超时。"
+    )
+
+
 def history_revision_observation(folder):
     # The independent regrader uses the V4 YAML. Pin its assessed ledger for -I -S.
     raw = (folder / "HISTORY_REVISIONS.json").read_text(encoding="utf-8")
@@ -3024,6 +3053,8 @@ def checkpoint(folder=ROOT):
 {history_specific_observation(folder)}
 
 {history_revision_observation(folder)}
+
+{fresh_pair_observation(folder)}
 
 {history_transfer_observation(folder)}
 

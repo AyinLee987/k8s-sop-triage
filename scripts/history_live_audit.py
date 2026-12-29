@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 
+from scripts import history_live_cut as cutoff
 from scripts import history_live_receipts as receipts
 from scripts import history_live_score as score
 from scripts import history_live_sessions as sessions
@@ -27,6 +28,23 @@ def main():
     args = p.parse_args()
     data = recover(args.lab, args.runs)
     require(data == h.get(score.ROOT / "HISTORY_LIVE.json"))
+    require(
+        cutoff.verify(args.lab.resolve())
+        == {
+            "whole": {
+                "offset_ms": 166000,
+                "requests": 468,
+                "orders": 16,
+                "different": ["cart_get_2xx", "requests"],
+            },
+            "reported": {
+                "offset_ms": 165900,
+                "requests": 466,
+                "orders": 16,
+                "different": [],
+            },
+        }
+    )
     print(h.encode(score.summarize(data["sessions"])["cost"]))
 
 
