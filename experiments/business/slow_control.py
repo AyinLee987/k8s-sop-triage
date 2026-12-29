@@ -1,6 +1,7 @@
 """Read-only safety checks and per-block comparisons for the local FL04 replica."""
 
 import re
+from decimal import Decimal
 from ipaddress import IPv4Address, IPv4Network
 
 from experiments.business import incident_copy
@@ -91,7 +92,7 @@ def contrasts(rows):
         changes.append(
             {
                 x + "-" + y: (
-                    by_arm[x] - by_arm[y]
+                    float(Decimal(str(by_arm[x])) - Decimal(str(by_arm[y])))
                     if by_arm[x] is not None and by_arm[y] is not None
                     else None
                 )
