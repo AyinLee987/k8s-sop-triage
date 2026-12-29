@@ -1,0 +1,9 @@
+draft,stage,a_material,b_material,a_other,b_other,a_uncertain,b_uncertain,self_quotes,exact_at_stage,both_matched,one_matched,unchanged_cause
+J,findings,0,0,0,1,0,0,0,0,0,0,
+J,report,0,0,2,3,0,0,0,0,0,0,1
+M,findings,0,0,1,1,0,0,0,0,0,0,
+M,report,0,0,1,2,0,1,0,0,0,0,1
+R,findings,0,0,2,2,0,0,1,1,1,0,
+R,report,0,0,3,3,0,1,1,1,0,1,1
+Y,findings,0,0,3,1,0,0,1,1,0,0,
+Y,report,0,0,3,1,0,1,0,0,0,0,1
