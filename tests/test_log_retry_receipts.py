@@ -78,6 +78,18 @@ def test_aligned_control_preserves_call_numbers(tmp_path, arm):
     assert result["billed"] == 3
 
 
+def test_check_archived_pair_separately_from_all_three_reads():
+    views = {
+        "A": {"pods": {"1"}, "services": {"1"}, "events": {"2"}},
+        "B": {"pods": {"1"}, "services": {"1"}, "events": {"3"}},
+        "C": {"pods": {"1"}, "services": {"4"}},
+    }
+    record = {"common": 3, "same_all": 2, "diffs": ["events"]}
+    assert r.shared_reads(views, list("BAC"), record) == (2, 1)
+    with pytest.raises(ValueError):
+        r.shared_reads(views, list("CAB"), record)
+
+
 def test_confirmed_names_reset_only_their_own_chain(tmp_path):
     sample(tmp_path, "B", "present")
     assert not r.rule.count_retries(r.reconcile(tmp_path, "B")["calls"])["repeat"]
@@ -96,6 +108,16 @@ def test_rejects_right_probe_in_wrong_arm(tmp_path):
     sample(tmp_path, "C")
     with pytest.raises(ValueError):
         r.reconcile(tmp_path, "B")
+
+
+def test_prior_table_is_never_inferred_from_later_state(tmp_path):
+    sample(tmp_path, "B")
+    assert r.event_context(tmp_path) == [[1, None, False], [3, False, False]]
+
+
+def test_object_found_between_two_lookups(tmp_path):
+    sample(tmp_path, "B", "present")
+    assert r.event_context(tmp_path) == [[1, None, False], [3, True, False]]
 
 
 def test_an_error_after_the_budget_is_not_a_second_failure(tmp_path):

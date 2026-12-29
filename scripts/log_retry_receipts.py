@@ -185,6 +185,41 @@ def protocol(scene):
     return {"wait": wait, "collections": 1 + trail.count("retry collection")}
 
 
+def event_context(folder):
+    """Describe prior deliveries only. A Killing event alone does not establish absence."""
+    observed = iter(read_numbered(folder / "observed"))
+    table = None
+    stopping = set()
+    findings = []
+    for call in read_numbered(folder):
+        if "digest" in call:
+            rec = next(observed)
+            if call["op"] not in ("events", "pods") or rec["args"] != {
+                "command": call["op"]
+            }:
+                continue
+            objects = [
+                json.loads(s) for s in rec["data"].splitlines() if s != "(no rows)"
+            ]
+            if call["op"] == "pods":
+                table = {x["metadata"]["name"] for x in objects}
+            else:
+                for x in objects:
+                    obj = x.get("involvedObject") or {}
+                    if (
+                        x.get("reason") == "Killing"
+                        and obj.get("kind") == "Pod"
+                        and obj.get("uid")
+                    ):
+                        stopping.add(obj["name"])
+        elif call.get("absent"):
+            pod = call["op"].split()[1]
+            findings.append(
+                [call["n"], None if table is None else pod in table, pod in stopping]
+            )
+    return findings
+
+
 def from_folder(d, arm, submitted, capture, ticket):
     need(h.get(d / "prompt-lock.json") == {"sha": PROMPT})
     grade.live.old.verify_bytes(ticket.encode(), d / "ticket.sha")
@@ -208,6 +243,11 @@ def from_folder(d, arm, submitted, capture, ticket):
         u = cli["usages"][0]
         usage = [u["input_tokens"], u["output_tokens"], u.get("cached_input_tokens", 0)]
     info = reconcile(d, arm)
+    info["preceding"] = event_context(d)
+    need(
+        [x[0] for x in info["preceding"]]
+        == rule.count_retries(info["calls"])["missing"]
+    )
     info.update(
         frontend=live.exact_delivery(d, capture),
         seconds=submitted["elapsed"],
@@ -216,6 +256,26 @@ def from_folder(d, arm, submitted, capture, ticket):
         usage=usage,
     )
     return info, seen, start
+
+
+def shared_reads(views, order, archived):
+    """The historical driver saved a pair check in launch order. Rebuild the triad."""
+    need(len(order) == 3 and set(order) == views.keys())
+    a, b = (views[key] for key in order[:2])
+    pair = live.shared(a, b)
+    need(
+        pair["shared"] == archived["common"]
+        and pair["identical"] == archived["same_all"]
+    )
+    need(
+        archived["diffs"]
+        == sorted(op for op in a.keys() & b.keys() if len(a[op] | b[op]) != 1)
+    )
+    commands = set.intersection(*(set(v) for v in views.values()))
+    same = sum(
+        len(set.union(*(v[key] for v in views.values()))) == 1 for key in commands
+    )
+    return len(commands), same
 
 
 def observe(lab, row):
@@ -240,9 +300,7 @@ def observe(lab, row):
         need(rec["seat"] == name)
         workers[arm], views[arm], start = from_folder(seat, arm, rec, capture, ticket)
         times.append(start)
-    cmds = set.intersection(*(set(v) for v in views.values()))
-    same = sum(len(set.union(*(v[key] for v in views.values()))) == 1 for key in cmds)
-    need(len(cmds) == summary["common"] and same == summary["same_all"])
+    common, same = shared_reads(views, list(row["seats"]), summary)
     need(round(max(times) - min(times), 2) == summary["start_diff"])
     since, until = [(scene / f).read_text().strip() for f in ("since", "until")]
     obs = h.get(scene / "obs.json")
@@ -251,7 +309,7 @@ def observe(lab, row):
         **timing,
         "workers": workers,
         "skew_ms": round(1000 * (max(times) - min(times)), 2),
-        "common": len(cmds),
+        "common": common,
         "same": same,
         "frontend": front,
         "requests": obs["requests"],
