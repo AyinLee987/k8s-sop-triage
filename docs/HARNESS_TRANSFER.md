@@ -6623,3 +6623,10 @@ FV08 的 3 个 Sol high 全部交卷。A 第 25–28 次，B 第 23–26 次，�
 - 第 195 轮有事件级旧标记。4 个历史事件支持其中 2 个，合计 15 笔可核。FL10 第 3 稿第 5 行另有一笔，不能并入这 9 笔。第 45 次调用在第 25 轮发出，第 26 轮还发出 46、47 两次调用，确实还剩 1 批机会。正式 5/24、试跑 3/18 提醒。按各稿内去重，见过 190 条 5xx，事后对照监控起点，46 条所标完成时间都早于起点，另有 15 条更近的旧记录未标。
 - 42 份中只有 6 份在第 3 轮至交卷前有公开的助手文字。15 份可读且列出次因的稿件中为 0 份。工具选择和证据出现都不能代表明确采纳了某个次因。缺少完成行的前端报错值得单独验证，但不能计成 5xx 或判定当期影响已结束。
 - [逐批复算](../scripts/history_failure_scope.py)和[边界测试](../tests/test_history_failure_scope.py)只读旧记录，无新增模型调用。保留已有总量提醒。逐行标记仅供核对。
+
+## 第二百四十八轮提案 v1
+
+**日志只查到报错时，能否更早提醒核对它属于哪段时间？** 原值班人可能只搜 error，拿不到用户响应。第 247 轮漏掉两份。候选做法在相应原行旁注明「这条报错较早，尚未见同请求完成记录」。不增加 5xx 计数，不判定用户已受影响，不自动移项。
+- [Online Boutique v0.10.3 前端](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/handlers.go#L495-L501)先记 request error 再写状态码，[中间件](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/middleware.go#L54-L76)按请求编号另记 request complete。[OpenTelemetry](https://opentelemetry.io/docs/specs/otel/logs/data-model/#field-timestamp)区分事件与采集时间，[Google SRE](https://sre.google/sre-book/monitoring-distributed-systems/)区分内部信号和外部症状。源码只作解释，没有验证每份旧镜像的构建。
+- **一审**不用所有包含 error 的行，保留第 247 轮 B 作对照。C 在 B 之外只标同一前端来源可核、常规业务路由、有有效请求与会话编号、明确错误级别和原因的 request error。沿用首问估计和 60 秒余量。按请求去重，遇冲突撤回，后见同请求完成行便取消缺完成提示。单列重复行与未知，不根据最终答案筛选。
+- **二审**再做完全相同的 42 份逐批回放，复核 4 个历史事件和 1 条当期拒卡。统计多提醒的稿数、可读轮和撤销。事后比对原始起点，核查新增提示有无落错时间。只有两个漏项都在末批前可见、当期拒卡未标、额外需要打开的稿件不超过 4 份才继续做模型对照。额外稿数按复核两个目标最多另看两稿的探索性成本设定。零新调用，20 分钟。可执行。
