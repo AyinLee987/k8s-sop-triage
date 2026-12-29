@@ -335,3 +335,33 @@ def test_whole_second_window_is_a_separate_readout():
     assert obs["requests"] == 1
     with pytest.raises(ValueError):
         replay.nominal_window("malformed", obs)
+
+
+@pytest.mark.parametrize(
+    "ms,conflict,expected", [(30, False, 1), (180, False, 1), (180, True, 0)]
+)
+def test_refusal_is_not_automatically_a_slow_order(ms, conflict, expected):
+    from scripts import handoff_live as live
+
+    order = {"http.req.method": "POST", "http.req.path": "/cart/checkout"}
+    reason = "rpc error: code = Code(400) desc = Sorry, we cannot process visa_electron credit cards. Only VISA or MasterCard is accepted."
+    poll = [event("20.001", "one", "request error", error=reason, **order)]
+    if conflict:
+        poll.append(
+            event("20.002", "one", "request error", error="other error", **order)
+        )
+    poll.append(event("20.015", "one", status=500, ms=ms, **order))
+    data = live.refusal("\n".join(poll), observe(poll), summary(poll))
+    assert data["observed"] == expected
+    assert data["slow_180ms"] == int(ms >= 180 and expected)
+
+
+def test_unmatched_capture_does_not_imply_no_refusals():
+    from scripts import handoff_live as live
+
+    assert (
+        live.refusal(
+            "", {"card_rejected": 1, "legacy_card_rejected": 0}, {"sample": None}
+        )["observed"]
+        is None
+    )

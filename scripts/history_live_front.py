@@ -121,7 +121,7 @@ def _user(row):
     )
 
 
-def _links(lines):
+def _links(lines, *, classify=_signal):
     """Veto reused IDs, missing context or inconsistent clocks across all cuts."""
     done, blocked, notices = {}, set(), defaultdict(list)
     opaque = 0
@@ -143,7 +143,7 @@ def _links(lines):
             if key in done:
                 blocked.add(key)
             done[key] = (i, event)
-        elif sig := _signal(event):
+        elif sig := classify(event):
             # A failed recommendation-detail lookup and a failed ad lookup
             # can belong to the same page. Competing ad records cannot.
             notices[key, event["message"]].append((i, sig, event))

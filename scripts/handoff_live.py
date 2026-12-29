@@ -146,6 +146,53 @@ def probes(lab):
     return results
 
 
+def card_signal(event):
+    if event.get("message") != "request error":
+        return None
+    if (
+        event.get("http.req.method") == "POST"
+        and event.get("http.req.path") == "/cart/checkout"
+        and r.live.front.card_refusal.reason_matches(event.get("error"))
+    ):
+        return "refusal"
+    return "other"
+
+
+def refusal(capture, obs, front):
+    """Separate a failed order from its latency. Competing errors veto the pair."""
+    api = r.live.front
+    out = {
+        "reported": obs["card_rejected"],
+        "legacy": obs["legacy_card_rejected"],
+        "observed": None,
+    }
+    if front["sample"] is None:
+        return out
+    lines = [line.partition(" ")[2] for line in capture.splitlines()]
+    left = front["alignment"]["pre_lines"]
+    linked, _, _ = api._links(lines, classify=card_signal)
+    cuts, _ = api._cuts(lines[left:], obs)
+    need(cuts and len(cuts) == front["alignment"]["cuts"])
+
+    def matches(stop):
+        seen = api.remediate._window("\n".join(lines[left : left + stop]))[0]
+        need(len(seen) == obs["requests"])
+        return {
+            row.request_id: row.took_ms
+            for row in seen
+            if row.status == 500
+            and any(
+                offset >= left and kind == "refusal"
+                for offset, kind in linked.get(row.request_id, ())
+            )
+        }
+
+    rows = matches(min(cuts))
+    need(rows == matches(max(cuts)))
+    out.update(observed=len(rows), slow_180ms=sum(ms >= 180 for ms in rows.values()))
+    return out
+
+
 def scene_data(lab, row):
     scene = lab / row["slot"]
     info = h.get(scene / "complete.json")
@@ -195,6 +242,7 @@ def scene_data(lab, row):
         "skew_ms": round(skew * 1000),
         "requests": obs["requests"],
         "frontend": front,
+        "refusal": refusal(capture, obs, front),
     }
 
 
