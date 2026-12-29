@@ -2721,6 +2721,22 @@ def history_quota_observation(folder):
     )
 
 
+def probe_pages_observation(folder):
+    raw = (folder / "PROBE_PAGES.json").read_text(encoding="utf-8")
+    if (
+        hashlib.sha256(raw.encode()).hexdigest()
+        != "27ca238d8588ae2a92060c2ab6d68435d1e99c1e741311d202ea07681f9f92f0"
+    ):
+        raise ValueError("recheck tool receipt order and handoff claims")
+    return (
+        "**[允许接手者自己查资料](HARNESS_TRANSFER.md#第二百一十四轮结果)**，"
+        "Astra 在同一批 12 窗的 48 次交接中都先取到期初计数。交换页码或取消填数要求后，"
+        "四组各选对 18/18 条受影响路径的首查服务。旧稿两路理由都提到探针。"
+        "4 份写了“订单全部超时”，涉及 72 笔实际成功的订单。100 毫秒只是慢单分界。"
+        "只读两页归档，尚未验证自由查询时的表现。"
+    )
+
+
 def probe_turn_observation(folder):
     raw = (folder / "PROBE_TURN.json").read_text(encoding="utf-8")
     if (
@@ -3125,6 +3141,8 @@ def checkpoint(folder=ROOT):
 {history_payment_observation(folder)}
 
 {probe_turn_observation(folder)}
+
+{probe_pages_observation(folder)}
 
 **为什么还要保留原证据？** [一次真实的版本归属争议](HARNESS_TRANSFER.md#第一百九十八轮结果)中，第 2 步收到停止事件，第 24、25 步拿到订单日志。第 27 步终稿写三单走了旧版，复核器又断定旧实例已退出。两边都缺能确认实际承接实例的证据。[回看 42 份稿](HARNESS_TRANSFER.md#第一百九十九轮结果)，没再发现一份同样的矛盾。
 
