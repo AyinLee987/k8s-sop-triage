@@ -2725,6 +2725,7 @@ def holmes_symptom_observation(folder):
     for name, digest in (
         ("SYMPTOM_HOLMES.json", "cbb67320a78507f059315992b9c4ad2e52858f3407aee1b2485c92bbb0dac2c1"),
         ("SYMPTOM_HOLMES_REGRADE.json", "8bbbd5ef2ce6ee773fb56dfb2b00bec80c7189f0ae2b644191caadf0bef52f7c"),
+        ("SYMPTOM_HOLDS.json", "8fe800fff417f8cff61a93bc22db520db8872678004225bf130ba02b8bd4f9fe"),
     ):
         raw = (folder / name).read_text(encoding="utf8")
         if hashlib.sha256(raw.encode()).hexdigest() != digest:
@@ -2733,6 +2734,7 @@ def holmes_symptom_observation(folder):
         "**[换成 HolmesGPT 原稿](HARNESS_TRANSFER.md#第二百三十九轮结果)**，"
         "正式组 13/24 → 14/24，与文字规则持平。试跑组 9/18 → 12/18，比文字规则多过一份，比旧通用复核少一份。"
         "两遍都找出 4/4 项历史误报，仍误移同一条购物车限流。仅做离线复核。"
+        "[撤回前核对业务容器是否降配](HARNESS_TRANSFER.md#第二百四十轮结果)，两遍各拦下这一项待查，整题分不变。尚未排除降配与症状无关的情况。"
     )
 
 
