@@ -220,8 +220,8 @@ def event_context(folder):
     return findings
 
 
-def from_folder(d, arm, submitted, capture, ticket):
-    need(h.get(d / "prompt-lock.json") == {"sha": PROMPT})
+def from_folder(d, arm, submitted, capture, ticket, *, expected_prompt=PROMPT):
+    need(h.get(d / "prompt-lock.json") == {"sha": expected_prompt})
     grade.live.old.verify_bytes(ticket.encode(), d / "ticket.sha")
     counts, seen = live.check_calls(d)
     cli = h.get(d / "cli.json")

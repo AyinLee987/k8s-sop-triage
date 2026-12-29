@@ -20,9 +20,10 @@ CASES = ("FV08", "FL06")
 ARMS = ("A", "B", "C")
 
 
-def identities():
-    names = [[case, arm] for case in CASES for arm in ARMS]
-    Random(SEED).shuffle(names)
+def identities(cases=CASES, seed=SEED):
+    require(len(cases) == 2 and len(set(cases)) == 2)
+    names = [[case, arm] for case in cases for arm in ARMS]
+    Random(seed).shuffle(names)
     return live.numbered(names)
 
 
@@ -54,11 +55,11 @@ def read_seat(folder, ticket, case):
     return "complete", answer
 
 
-def intake(lab):
+def intake(lab, *, cases=CASES, seed=SEED):
     roster = h.get(lab / "roster.json")
-    require([r["case"] for r in roster] == list(CASES))
-    require(len({r["slot"] for r in roster}) == len(CASES))
-    names = identities()
+    require([r["case"] for r in roster] == list(cases))
+    require(len({r["slot"] for r in roster}) == len(cases))
+    names = identities(cases, seed)
     seen = set()
     states, answers = {}, {}
     for row in roster:
@@ -84,11 +85,11 @@ def intake(lab):
     return states, answers
 
 
-def jobs(states):
-    require(states.keys() == identities().keys())
+def jobs(states, *, cases=CASES, seed=SEED):
+    require(states.keys() == identities(cases, seed).keys())
     require(all(v in ("complete", "timeout", "invalid") for v in states.values()))
     valid = sorted(k for k, v in states.items() if v == "complete")
-    rng = Random(SEED)
+    rng = Random(seed)
     schedule = []
     for rep in (1, 2):
         order = valid.copy()
@@ -97,9 +98,9 @@ def jobs(states):
     return live.numbered(schedule)
 
 
-def _stage(states, answers):
-    names = identities()
-    schedule = jobs(states)
+def _stage(states, answers, *, cases=CASES, seed=SEED):
+    names = identities(cases, seed)
+    schedule = jobs(states, cases=cases, seed=seed)
     prompts = {
         k: live.grade.prompt(names[s][0], answers[s]) for k, (s, _) in schedule.items()
     }
@@ -110,15 +111,15 @@ def _stage(states, answers):
     return live.Stage(h.EDITOR, live.grade.SHAPE, schedule, prompts, decode)
 
 
-def prepare(lab: Path) -> live.Stage:
+def prepare(lab: Path, *, cases=CASES, seed=SEED) -> live.Stage:
     """Blind single-report prompts. Neither worker identity nor tool receipts are added."""
-    return _stage(*intake(lab))
+    return _stage(*intake(lab, cases=cases, seed=seed), cases=cases, seed=seed)
 
 
-def audit(lab: Path, folder: Path):
+def audit(lab: Path, folder: Path, *, cases=CASES, seed=SEED):
     """Recreate both passes from private files and return only the scored labels."""
-    states, answers = intake(lab)
-    stage = _stage(states, answers)
+    states, answers = intake(lab, cases=cases, seed=seed)
+    stage = _stage(states, answers, cases=cases, seed=seed)
     require({d.name for d in folder.iterdir() if d.is_dir()} == stage.jobs.keys())
     records = sessions.execute(stage, folder, run=False)
     data = {
@@ -127,15 +128,15 @@ def audit(lab: Path, folder: Path):
         "grade_timeout": [k for k, x in records.items() if x["status"] == "timeout"],
         "grade_ms": sum(round(x["time"] * 1000) for x in records.values()),
     }
-    summarize(data)
+    summarize(data, cases=cases, seed=seed)
     return data
 
 
-def summarize(data):
+def summarize(data, *, cases=CASES, seed=SEED):
     """Keep all six workers in each denominator. Unscored causes remain unknown."""
     states, grades = data["papers"], data["grade"]
-    names = identities()
-    schedule = jobs(states)
+    names = identities(cases, seed)
+    schedule = jobs(states, cases=cases, seed=seed)
     require(grades.keys() == schedule.keys())
     usage = prior.cost(grades)
     timeouts = data["grade_timeout"]
