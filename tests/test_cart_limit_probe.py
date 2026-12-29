@@ -181,6 +181,40 @@ def test_client_timing_errors_and_content(run_probe):
     assert all(r["item"] and r["recommendations"] for r in rows[13:])
 
 
+def test_wall_reversal_is_recorded_only_in_monotonic_mode(run_probe):
+    expected = probe.parse("\n".join(run_probe))["rows"]
+    row = json.loads(run_probe[28])
+    row["start_utc"], row["end_utc"] = row["end_utc"], row["start_utc"]
+    run_probe[28] = json.dumps(row)
+    raw = "\n".join(reversed(run_probe))
+    with pytest.raises(ValueError):
+        probe._row(run_probe[28])
+    with pytest.raises(ValueError):
+        probe.parse(raw)
+    assert probe.parse_monotonic(raw) == {
+        "rows": expected,
+        "duration_ns": 116_157_000_000,
+        "wall_reversals": 1,
+    }
+
+
+def test_monotonic_span_uses_earliest_start_and_latest_finish(run_probe):
+    # Sequence 2 starts first and sequence 31 finishes last.
+    first = json.loads(run_probe[0])
+    first["late_ns"] = 5_000_000_000
+    run_probe[0] = json.dumps(first)
+    slow = json.loads(run_probe[30])
+    slow["get_ns"] += 5_000_000_000
+    slow["elapsed_ns"] += 5_000_000_000
+    run_probe[30] = json.dumps(slow)
+    result = probe.parse_monotonic("\n".join(run_probe))
+    assert result["duration_ns"] == (30 * 3_737_000_000 + 5_310_000_000) - (
+        3_737_000_000 + 100_000_001
+    )
+    assert result["wall_reversals"] == 0
+
+
+@pytest.mark.parametrize("parse", [probe.parse, probe.parse_monotonic])
 @pytest.mark.parametrize(
     "change",
     [
@@ -192,19 +226,21 @@ def test_client_timing_errors_and_content(run_probe):
         {"item": 1},
         {"late_ns": -1},
         {"start_utc": "yesterday"},
+        {"end_utc": "2026-02-30T12:00:00.000000Z"},
         {"error": "private"},
         {"extra": "private"},
     ],
 )
-def test_reject_malformed_rows(run_probe, change):
+def test_reject_malformed_rows(run_probe, change, parse):
     run_probe[0] = json.dumps({**json.loads(run_probe[0]), **change})
     with pytest.raises(ValueError) as exc:
-        probe.parse("\n".join(run_probe))
+        parse("\n".join(run_probe))
     assert "private" not in str(exc.value)
 
 
-def test_missing_rows_and_unexpected_logs(run_probe):
+@pytest.mark.parametrize("parse", [probe.parse, probe.parse_monotonic])
+def test_missing_rows_and_unexpected_logs(run_probe, parse):
     for bad in [run_probe[:-1], run_probe + ["private"], []]:
         with pytest.raises(ValueError) as exc:
-            probe.parse("\n".join(bad))
+            parse("\n".join(bad))
         assert "private" not in str(exc.value)

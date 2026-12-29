@@ -8,10 +8,10 @@ from pathlib import Path
 from statistics import median
 
 from experiments.business import cart_limit_probe as client
-from experiments.business import slow_control
 from scripts import cart_limit_counts as c
+from scripts import cart_limit_timing as timing
 from scripts import harness_session as h
-from triage.log_time import NS, timestamp_ns
+from triage.log_time import NS
 
 FILE = Path(__file__).resolve().parents[1] / "docs" / "CART_LIMIT.json"
 require = c.require
@@ -131,6 +131,7 @@ def window(raw, i):
             "readings",
             "rows",
             "duration_ns",
+            "wall_reversals",
         }
     )
     arm = c.ORDER[i - 1]
@@ -149,17 +150,14 @@ def window(raw, i):
     observed = natural(raw["natural"])
     stats = client_summary(raw["rows"])
     duration = raw["duration_ns"]
-    require(integer(duration) and duration < test["span_ns"])
-    bg = raw["background"]
-    if bg is not None:
-        require(
-            bg.keys() == {"count", "failed", "span_ns"}
-            and all(map(integer, bg.values()))
-        )
-        require(
-            0 <= bg["failed"] <= bg["count"]
-            and 0 < bg["span_ns"] < duration < bg["span_ns"] + 10 * NS
-        )
+    starts = [(r["seq"] - 1) * client.PERIOD_NS + r["late_ns"] for r in raw["rows"]]
+    last = max(t + r["elapsed_ns"] for t, r in zip(starts, raw["rows"], strict=True))
+    require(integer(duration) and duration == last - min(starts))
+    require(integer(raw["wall_reversals"]) and raw["wall_reversals"] <= client.COUNT)
+    bg = None
+    if raw["background"] is not None:
+        first, last_read = raw["background"]
+        bg = timing.inside(first, last_read)
     valid = (
         bg is not None
         and bg["count"] > 0
@@ -186,6 +184,7 @@ def window(raw, i):
         "idle": idle,
         "test": test,
         "client": stats,
+        "wall_reversals": raw["wall_reversals"],
     }
 
 
@@ -234,14 +233,13 @@ def replay(raw):
 def read_window(folder, i):
     row = h.get(folder / f"stage-{i}.json")
     client_log = (folder / f"raw-{i}.txt").read_text(encoding="utf8")
-    original = client.parse(client_log)
+    original = client.parse_monotonic(client_log)
     require(all(row[k] == v for k, v in original.items()))
-    first, last = row.pop("start_utc"), row.pop("end_utc")
-    row["duration_ns"] = timestamp_ns(last) - timestamp_ns(first)
-    aggregates = "\n".join(h.get(folder / f"aggregate-{i}.json"))
+    aggregates = h.get(folder / f"aggregate-{i}.json")
     if row["background"] is not None:
-        require(row["background"] == slow_control.background(aggregates, first, last))
-    return row, timestamp_ns(first), timestamp_ns(last)
+        for point, lines in zip(row["background"], aggregates, strict=True):
+            require(point["totals"] == timing.counters(lines))
+    return row
 
 
 def export(folder):
@@ -253,13 +251,10 @@ def export(folder):
     )
     controls = h.get(folder / "controls.json")
     require(controls["before"]["products"] > 0 and controls["confirm"]["slow"] >= 15)
-    end = 0
     rows = []
     epochs = set()
     for i in range(1, len(c.ORDER) + 1):
-        row, start, last = read_window(folder, i)
-        require(end < start < last)
-        end = last
+        row = read_window(folder, i)
         for obs in row["readings"]:
             epochs.add(obs["health"].pop("epoch"))
         rows.append(row)

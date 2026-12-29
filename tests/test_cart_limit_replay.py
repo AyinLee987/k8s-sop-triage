@@ -27,7 +27,21 @@ def example(i):
         "stage": i,
         "limit": limit,
         "duration_ns": r.SCHEDULE + elapsed,
-        "background": {"count": 100, "failed": 0, "span_ns": 112 * r.NS},
+        "wall_reversals": 1,
+        "background": [
+            {
+                "start": 8 * r.NS,
+                "end": 9 * r.NS,
+                "seen": 2,
+                "totals": [[4, 0], [10, 0]],
+            },
+            {
+                "start": 99 * r.NS,
+                "end": 100 * r.NS,
+                "seen": 28,
+                "totals": [[74, 0], [110, 0]],
+            },
+        ],
         "readings": [observation(t) for t in (0, 45, 170)],
         "natural": {
             "total": 12,
@@ -91,6 +105,7 @@ def test_median_and_nearest_rank():
 def test_comparison_uses_complete_journey(effects, ok):
     rows = examples()
     for step, delta in zip([1, 4, 6, 7], effects, strict=True):
+        rows[step - 1]["duration_ns"] = r.SCHEDULE + (300 + delta) * MS
         for row in rows[step - 1]["rows"]:
             row["post_ns"] = 40 * MS
             row["elapsed_ns"] = (300 + delta) * MS
@@ -125,10 +140,11 @@ def test_no_claim_with_weak_or_incomplete_controls(case):
         first.update(error="timeout", get=None, item=False, recommendations=False)
     elif case == "lag":
         first["late_ns"] = r.LATE + 1
+        x["duration_ns"] -= first["late_ns"]
     elif case == "traffic":
         x["background"] = None
     elif case == "ratio":
-        x["background"]["count"] = 69
+        x["background"][1]["totals"][1][0] = 79
     elif case == "loss":
         x["readings"][-1]["queue"]["drops"] = 1
     elif case == "probe":

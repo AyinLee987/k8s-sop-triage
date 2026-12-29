@@ -153,7 +153,7 @@ def _outcome(row):
     )
 
 
-def _row(line):
+def _row(line, *, allow_reversal=False):
     line = re.sub(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z\s+", "", line)
     try:
         row = json.loads(line)
@@ -177,7 +177,7 @@ def _row(line):
         and 1 <= row["seq"] <= COUNT
         and slow_probe._utc(row["start_utc"])
         and slow_probe._utc(row["end_utc"])
-        and row["start_utc"] <= row["end_utc"]
+        and (allow_reversal or row["start_utc"] <= row["end_utc"])
         and all(
             type(row[key]) is int and 0 <= row[key] <= 150_000_000_000 for key in times
         )
@@ -189,14 +189,38 @@ def _row(line):
     return row
 
 
-def parse(raw):
-    """Require all 32 scheduled observations, preserving failures and late starts."""
-    rows = [_row(line.strip()) for line in raw.splitlines() if line.strip()]
+def _rows(raw, *, allow_reversal=False):
+    rows = [
+        _row(line.strip(), allow_reversal=allow_reversal)
+        for line in raw.splitlines()
+        if line.strip()
+    ]
     rows.sort(key=lambda r: r["seq"])
     if [r["seq"] for r in rows] != list(range(1, COUNT + 1)):
         raise ValueError("incomplete or duplicate cart observations")
+    return rows
+
+
+def parse(raw):
+    """Require all 32 scheduled observations, preserving failures and late starts."""
+    rows = _rows(raw)
     return {
         "start_utc": min(row.pop("start_utc") for row in rows),
         "end_utc": max(row.pop("end_utc") for row in rows),
         "rows": rows,
+    }
+
+
+def parse_monotonic(raw):
+    """Measure the action span on the worker's clock, flagging any UTC reversals."""
+    rows = _rows(raw, allow_reversal=True)
+    starts = [(row["seq"] - 1) * PERIOD_NS + row["late_ns"] for row in rows]
+    last = max(
+        start + row["elapsed_ns"] for start, row in zip(starts, rows, strict=True)
+    )
+    reversals = sum(row.pop("start_utc") > row.pop("end_utc") for row in rows)
+    return {
+        "rows": rows,
+        "duration_ns": last - min(starts),
+        "wall_reversals": reversals,
     }
