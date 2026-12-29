@@ -2721,6 +2721,22 @@ def history_quota_observation(folder):
     )
 
 
+def monitor_claim_observation(folder):
+    raw = (folder / "MONITOR_CLAIMS.json").read_text(encoding="utf-8")
+    if (
+        hashlib.sha256(raw.encode()).hexdigest()
+        != "65a6b9efd019a8761c9a225a34c4b8373e84daa293bb9ecfcedb94ef5805856c"
+    ):
+        raise ValueError("recheck the terminal claims and cited checkout sample")
+    return (
+        "**[42 份旧稿里追到 1 份具体的交叉验证错误。](HARNESS_TRANSFER.md#第二百二十八轮结果)** "
+        "FL01-r3 第 12 轮已有核对依据，直到第 21 轮终稿才把两组下单记录并列在 165 秒内。"
+        "同一前端的 11 笔可核实记录首尾相隔 213.31 秒，任意 165 秒最多包含 8 笔。"
+        "整批日志在预览中仍有提醒，只看报告列出的下单，原件可证至少 2 笔与摘要不相容，预览证据不足。"
+        "只补第 21 次调用即可恢复这一证据。建议提醒作者核对时间范围，保留换汇限流的独立证据。"
+    )
+
+
 def monitor_first_gap_observation(folder):
     for name, expected in (
         (
@@ -3323,6 +3339,8 @@ def checkpoint(folder=ROOT):
 {monitor_revision_observation(folder)}
 
 {monitor_first_gap_observation(folder)}
+
+{monitor_claim_observation(folder)}
 
 **为什么还要保留原证据？** [一次真实的版本归属争议](HARNESS_TRANSFER.md#第一百九十八轮结果)中，第 2 步收到停止事件，第 24、25 步拿到订单日志。第 27 步终稿写三单走了旧版，复核器又断定旧实例已退出。两边都缺能确认实际承接实例的证据。[回看 42 份稿](HARNESS_TRANSFER.md#第一百九十九轮结果)，没再发现一份同样的矛盾。
 
