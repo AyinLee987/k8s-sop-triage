@@ -5430,3 +5430,11 @@ FV01 已完成采样，尚未读两份答卷。约千秒范围内实际收到 6,
 **核查与成本。** 5 份无法拆开的存档保留原样。B 转走 4 份的 4 项，E 转走 8 份的 9 项，3 份动作相同，未触发其他格式回退。74 份旧提醒回执逐份核实，采用有连续引文的原清单编号，不用事后理由标签。新启动 102 次本机 Astra high 盲判，全部有效，约 469 秒，输入 1,778,038 token，含缓存 110,592，输出 25,348。判分模型和提出提醒的模型相同，读者能看到更正痕迹。样本已见，历史调用缺逐次模型记录，不作模型能力比较。
 
 [脱敏结果](HOLMES_REVISIONS.json)按[匿名顺序](../scripts/history_cross.py)排列，运行 `python -B -m scripts.history_cross_score` [复算](../scripts/history_cross_score.py)。另有本地私档可传 `--runs <会话总目录>` 重新核对输入和回执。
+
+## 第二百零四轮提案 v1
+
+**能否用原调查时已经收到的证据，保护弱次因？** 第 203 轮两种按提醒改稿的选择均涉及一条购物车 CPU 限流。原作者只给很小的页面影响，评审质疑未能对上那笔加购。题库按是否认出注入计，值班人还要知道该症状的贡献，不能把两者合成一步。先核实证据是否存在，等第 203 轮封卷后独立执行，不改变当轮动作或判分。
+
+- [Google SRE 监控](https://sre.google/sre-book/monitoring-distributed-systems/#symptoms-versus-causes)区分症状和原因。[Uber 的生产案例](https://www.uber.com/gb/en/blog/avoiding-cpu-throttling-in-a-containerized-environment/)记录多线程提前用完配额时的长尾。[NSDI 2024 Autothrottle](https://www.usenix.org/conference/nsdi24/presentation/wang-zibo)分开服务资源与应用目标，[微软开源控制器](https://github.com/microsoft/autothrottle/blob/main/worker-daemon.py#L111-L164)用相邻计数变化。它有连续采样，本地未必有。对照 [Kubernetes 上限](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/)、[Deployment 修订](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-back-a-deployment)和 [Linux cgroup 计数](https://docs.kernel.org/admin-guide/cgroup-v2.html#cpu)，不能把请求值当上限、模板当运行实测、Pod 合计当业务容器、限流周期当请求时延。
+- 一审。先检查已见 HolmesGPT 的 18 条次因，按原序号核对对象及 CPU 主张，其他机制也保留作负对照。仅取公开工单和有调用对应的原工具输出，报告只选被查对象和主张。不以是否含 cpu 字段筛样。对比仅看末稿、加已收到的同服务业务容器新旧限额、再加同名 Pod 的非零窗口限流。只凭作者写法没有独立证明力。若主张只涉及边车单列。核对对象和内容后才对照第 203 轮八个匹配及两种提醒。
+- 二审。先审原回包格式能支持哪些字段。记录最早收齐的调用批及下一次可用轮，工具参数不代替输出。旧新必须能按修订号或明确顺序区分，同一工作负载业务容器名一致。Pod 名、活动版本或容器归属无法核实时降级，覆盖时段不全另计。分开报告模板降配、Pod 计数、具体容器、具体请求关联。最多说明在撤回前值得保留查证，不能证明因果、模型看到或最早跑偏。若无法对已知误移给出独立证据或同样信号也保护了无匹配项，停止本版自动化。零模型和集群调用，不改变动作、评分和 SOP。可执行。
