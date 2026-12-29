@@ -121,6 +121,81 @@ def test_catalog_live_requires_paired_calls_and_probe_counts(tmp_path, fault):
         report.catalog_live_observation(tmp_path)
 
 
+def test_cart_handoff_has_no_observed_self_correction():
+    text = report.cart_live_observation(report.ROOT)
+    assert len(text) <= 170
+    assert "216 次业务读取和 183 次存活检查均成功" in text
+    assert "42/42" in text and "0/141" in text
+    assert "去重后 17 份材料" in text and "12 份缺" in text
+    assert "未猜测两端快慢" in text and "不能算自纠成功" in text
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "call",
+        "reads",
+        "coverage",
+        "probe",
+        "bucket",
+        "delay",
+        "mask",
+        "swap",
+        "missing",
+        "duplicate",
+        "guess",
+        "network",
+        "review",
+        "wording",
+        "follow",
+    ],
+)
+def test_cart_handoff_requires_valid_windows_masks_and_first_drafts(tmp_path, fault):
+    shutil.copyfile(report.ROOT / "CART_LIVENESS.json", tmp_path / "CART_LIVENESS.json")
+    live = "CART_LIVE_PAIR.json"
+    handoff = "CART_PROBE_HANDOFF.json"
+    windows = json.loads((report.ROOT / live).read_text(encoding="utf8"))
+    drafts = json.loads((report.ROOT / handoff).read_text(encoding="utf8"))
+    w = windows[1]
+    probe = w["after"]["values"]["C"]
+    masked = drafts[2]
+    if fault == "call":
+        w["payload"][-1][3][-1] = False
+    elif fault == "reads":
+        w["payload"][-2][3] -= 1
+    elif fault == "coverage":
+        w["completed"] = False
+    elif fault == "probe":
+        probe["failed"] = 1
+    elif fault == "bucket":
+        probe["le"] += 1
+    elif fault == "delay":
+        w["delay"] = "R"
+    elif fault == "mask":
+        masked["source"][0][1] = "R"
+    elif fault == "swap":
+        # Both answers are "unknown", but they were reviewed against opposite masks.
+        masked["source"], drafts[8]["source"] = drafts[8]["source"], masked["source"]
+    elif fault == "missing":
+        masked["source"].pop()
+    elif fault == "duplicate":
+        masked["A"]["input"] = drafts[0]["A"]["input"]
+    elif fault == "guess":
+        masked["A"]["answer"]["comparison"] = "redis_only"
+    elif fault == "network":
+        drafts[4]["A"]["answer"]["network"] = "redis"
+    elif fault == "review":
+        masked["A"]["contradiction"] = True
+    elif fault == "wording":
+        masked["A"]["answer"]["reason"] = "可以排除购物车路径。"
+    else:
+        masked["C"] = masked["A"]
+    (tmp_path / live).write_text(json.dumps(windows), encoding="utf8")
+    (tmp_path / handoff).write_text(json.dumps(drafts), encoding="utf8")
+    with pytest.raises(ValueError):
+        report.cart_live_observation(tmp_path)
+
+
 @pytest.mark.parametrize(
     "column", ["exact_at_stage", "a_material", "unchanged_cause", "bound", "coverage"]
 )

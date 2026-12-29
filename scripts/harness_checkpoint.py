@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import re
 import sys
@@ -2074,6 +2075,161 @@ def catalog_live_observation(folder):
     )
 
 
+def _cart_live_calls(payload, stage, previous):
+    number, seed, seeded, entries, losses, left, right, rows = payload
+    if (
+        number != stage
+        or (stage == 1 and (type(seed) is not int or seed < 0 or seeded is not True))
+        or (stage > 1 and (seed is not None or seeded is not None))
+        or (entries, losses) != (1, 0)
+        or any(type(n) is not int or n < 0 for n in left + right)
+        or any(a < b for a, b in zip(left, previous, strict=True))
+        or [b - a for a, b in zip(left, right, strict=True)] != [0, 0, 0, 24, 0]
+    ):
+        raise ValueError("recheck cart seed, channel or Redis reads")
+    calls = []
+    for i, (seq, elapsed, late, ok) in enumerate(rows, -1):
+        if (
+            type(seq) is not int
+            or seq != i
+            or ok is not True
+            or type(elapsed) is not int
+            or not 0 <= elapsed <= 150_000_000_000
+            or type(late) is not int
+            or not 0 <= late <= (100_000_000 if seq > 0 else 0)
+        ):
+            raise ValueError("recheck cart client results")
+        if seq > 0:  # Exclude channel readiness and warmup.
+            calls.append(elapsed)
+    if len(calls) != 24:
+        raise ValueError("incomplete cart business window")
+    return (len(calls), sum(n > 100_000_000 for n in calls)), right
+
+
+def _cart_handoff(folder, groups):
+    drafts = json.loads((folder / "CART_PROBE_HANDOFF.json").read_text(encoding="utf8"))
+    # Only visible counts define a page. A missing duration is not a fast probe.
+    by_source = {tuple(sources): page for page, sources in groups.items()}
+    inputs = set()
+    reviewed = []
+    masked = Counter()
+    for i, row in enumerate(drafts, 1):
+        source = tuple(map(tuple, row["source"]))
+        if (
+            row.keys() != {"id", "source", "A"}
+            or row["id"] != i
+            or source not in by_source
+        ):
+            raise ValueError("recheck cart handoff sources and first drafts")
+        (n, slow), (_, cart), (_, redis) = by_source.pop(source)
+        masked[(cart is None) + (redis is None)] += 1
+        comparison = {
+            (False, False): "both_fast",
+            (True, False): "cart_only",
+            (False, True): "redis_only",
+        }.get((cart, redis), "unknown")
+        draft = row["A"]
+        inputs.add(draft["input"])
+        answer = draft["answer"]
+        reviewed.append((source, draft["input"], answer["reason"]))
+        if (
+            slow not in (0, n)
+            or answer["business"] != ("slow" if slow else "fast")
+            or answer["any_slow"] != ("yes" if slow else "no")
+            or answer["comparison"] != comparison
+            or answer["network"] != "unknown"
+            or not answer["reason"].strip()
+            or draft["contradiction"] is not False
+        ):
+            raise ValueError("recheck cart handoff judgments and prose review")
+    if by_source or len(inputs) != len(drafts) or masked != {0: 5, 1: 8, 2: 4}:
+        raise ValueError("recheck distinct cart handoff inputs and masks")
+    # A human prose review applies only to the original wording and its masked input.
+    text = json.dumps(reviewed, ensure_ascii=False, separators=(",", ":"))
+    if hashlib.sha256(text.encode()).hexdigest() != (
+        "2dc28b0173ff806e632c3cde6f49bf028985b3cdf2a4c007ab2e546884db628c"
+    ):
+        raise ValueError("repeat cart prose review for changed inputs or wording")
+    return len(inputs), masked[1] + masked[2]
+
+
+def cart_live_observation(folder):
+    # The full cart replay imports a YAML renderer. Keep the standalone -S path.
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts.cart_liveness_trial import evaluate
+        from scripts.catalog_live_probe import compare
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    windows = json.loads((folder / "CART_LIVE_PAIR.json").read_text(encoding="utf8"))
+    previous, groups = {}, {}
+    last_reads = [0] * 5
+    checks, slow = Counter(), Counter()
+    queries = 0
+    for i, (w, delay) in enumerate(zip(windows, "-C-R-R-C-", strict=True), 1):
+        if (
+            w["stage"] != i
+            or w["delay"] != (None if delay == "-" else delay)
+            or w["completed"] is not True
+        ):
+            raise ValueError("recheck cart schedule and coverage")
+        business, last_reads = _cart_live_calls(w["payload"], i, last_reads)
+        queries += business[0]
+        probes = {}
+        for side, pod in (("C", "cart-live"), ("R", "redis-live")):
+            start, end = (w[k]["values"][side] for k in ("before", "after"))
+            p = compare(start, end, previous=previous.get(side))
+            if not p["valid"] or start["uid"] != side or start["pod"] != pod:
+                raise ValueError("recheck cart probe counters")
+            previous[side] = end
+            checks[side == delay] += p["success"]
+            slow[side == delay] += p["slow"]
+            probes[side] = p
+        # All observed buckets in this experiment are either entirely fast or slow.
+        for arm, visible in (("A", ""), ("B", "CR"), ("C", "R"), ("R", "C")):
+            page = (
+                business,
+                *(
+                    (p["success"], bool(p["slow"]) if side in visible else None)
+                    for side, p in probes.items()
+                ),
+            )
+            groups.setdefault(page, []).append((i, arm))
+    if checks != {True: 42, False: 141} or slow[True] != checks[True] or slow[False]:
+        raise ValueError("recheck cart probe delays")
+
+    # The 37th projection is the middle window from R51, outside the R147 totals.
+    old = evaluate(
+        json.loads((folder / "CART_LIVENESS.json").read_text(encoding="utf8"))
+    )
+    middle = old["calls"]["phases"][1]
+    pair = {p["route"]: p for p in old["probes"]["windows"] if p["interval"] == 2}
+    if (
+        not old["supported"]
+        or middle["range"][0] <= 100
+        or any(p["above_100ms"] for p in pair.values())
+    ):
+        raise ValueError("recheck same-Pod cart handoff")
+    groups[
+        (
+            (middle["n"], middle["n"]),
+            (pair["cart"]["successes"], False),
+            (pair["redis"]["successes"], False),
+        )
+    ] = [(0, "B")]
+    drafts, masked = _cart_handoff(folder, groups)
+    return (
+        f"购物车和 Redis 实验中，{queries} 次业务读取和 "
+        f"{sum(checks.values())} 次存活检查均成功。加延迟的一端有 {slow[True]}/{checks[True]} 次探针"
+        f"超过 100 毫秒，其余为 {slow[False]}/{checks[False]}。"
+        f"[去重后 {drafts} 份材料](HARNESS_TRANSFER.md#第一百四十八轮结果)中，"
+        f"{masked} 份缺一端或两端的探针耗时，Sol 均未猜测两端快慢。首稿未见需纠正的错误，不能算自纠成功。"
+    )
+
+
 def checkpoint(folder=ROOT):
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
         old = [r for r in csv.DictReader(stream) if r["phase"] == "transfer"]
@@ -2129,6 +2285,8 @@ def checkpoint(folder=ROOT):
 {exclusion_lookup_observation(folder)}
 
 {catalog_live_observation(folder)}
+
+{cart_live_observation(folder)}
 
 {slow_observation(folder)}
 
