@@ -3608,3 +3608,12 @@ FL03-r3 报两段合计，FL10-r2 写支付后区间含清车，都不计这种�
 - 原预览只指出字段，没有正文坐标。开启证据检查后唯一点名的是第 6 项的排除理由，涉及查商品、换汇、询价和扣款。按 C 排序，第一行从第 18 轮偏移 6,922 起，包含旧标的商品目录。其他 8 份未触发，未进入排序。C 只将已有提醒连到原文，不能独自判定哪个机制成立。个案通过，没有满足替代条件。
 - 遮蔽时只将可见日志行的 message 值改成等长下划线，保留记录数、时间、请求、回包状态和其余内容。遮掉第 14 次查询的 24 条结算消息，预览正常完成、原问题消失。另遮第 30 次查询的 5 条推荐消息，预览正常完成、原问题完整保留。第 30 次查询是第 32 个返回的工具结果，之后发出的第 31、32 次查询均没有日志正文。两项检查能支持这条提示依赖这一页，不证明作者因它改变了想法。
 - [回执摘要](EXCLUSION_TRIGGERS.json)和[离线复算](../scripts/exclusion_trigger_eval.py)保留触发与未触发调查，未保存日志。运行 `python -m scripts.exclusion_trigger_eval --replay` 用固定学习集复核签名和选择过程。去掉参数只读已汇总结果。阅读量只统计被指向的正文去重行，不含工具处理和清单内容。只保留为补充候选，不自动发提醒、不改生产配置。
+
+## 第一百四十七轮提案 v1　慢在购物车入口还是 Redis 入口
+
+**先固定有商品的购物车，检查已有探针能否指引下一次补查。** FL02 与 FL03 原 Sol 都认出了慢路径，未答对故障端。R142 只测了两个独立目录实例。这里有上下游关系，购物车 Pod 入口等待还会同时作用于 Redis 回包。不能拿读取时间减探针时间，也不能假定一次业务只经过一次等待。
+
+- [该版购物车的 Check](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/cartservice/src/services/HealthCheckService.cs#L30-L35) 调用了 [返回 true 的 Ping](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/cartservice/src/cartstore/RedisCartStore.cs#L77-L105)，GetCart 则读存储。Redis 存活探针只做 [TCP 建连](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/probe/tcp/tcp.go#L46-L56)。微软 [Pingmesh](https://www.microsoft.com/en-us/research/publication/pingmesh-large-scale-system-data-center-network-latency-measurement-analysis/) 用多对端测量延迟与丢包，不能把本试验的同节点两种探针推广到任意网络。支付探针是[固定健康应答](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/paymentservice/server.js#L46-L49)，汇率服务[同样直接答复](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/currencyservice/server.js#L157-L160)。FL07 的丢包需另核失败计数，[失败不进入耗时分布](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/prober/worker.go#L323-L332)。这两种业务不混入购物车实验。
+- 一审。仅在 lab-2 新建受限副本，原购物车与 Redis 两个 Pod、仅命中本次 Redis 的 Service。保留原探针和缓存镜像。每次只改变一个经过身份核验的副本入口，采用 FL02 的 195 ± 58 ms 和 FL03 的 305 ± 92 ms。无、购物车、无、Redis、无，再反向 Redis、无、购物车、无。每窗稳定 20 秒，前后抓取相隔约 65 秒。用同一阈值对比各自基线，先只看成功与否，再加慢桶。只复用等待参数，不重建原题流量与其他变更。
+- 二审。一次性写入固定商品，验证隔离库中只此一项。每窗单独建 gRPC 通道，禁代理和配置重试，预热后按 2.3 秒间隔读同一购物车 24 次。逐次核返回，连接与预热单列。另查 Redis 命令统计的读操作增量，采样放在预热之后、正式读取前后。只认 GET、MGET、HGET、HMGET、HGETALL 累计增量恰为 24，无退出重启或回退。命令计数仅支持整体一致性，不证明逐笔绑定。
+- 全部沿用第 142 轮采集检查，包括同进程与容器、每侧至少 4 笔成功、无失败或未知，业务完整、无失败和迟发超过 100 ms。大于 100 ms 占比至少 80% 判慢、不超过 20% 判快。要求四个注入窗业务慢、仅对应端探针慢，五个无等待窗均恢复，任何混合或无效窗都不推广。核对实际时长、通道重连信号和资源清理。不改答题权限。约 15 分钟，不用模型答题。可以执行。
