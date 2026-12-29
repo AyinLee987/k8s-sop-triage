@@ -2721,6 +2721,24 @@ def history_quota_observation(folder):
     )
 
 
+def review_difference_observation(folder):
+    for name, digest in (
+        ("QUOTA_WINDOW_HANDOFF.json", "22de1f19fdbfe626d7104d52fa6bbe178bc266b694309b43f27146cb080a8732"),
+        ("CART_LIMIT.json", "3f91d8aa6986734b7200722221de6264889d4421c5118e3a66bde67f7ccb0ee1"),
+    ):
+        raw = (folder / name).read_text(encoding="utf8")
+        if hashlib.sha256(raw.encode()).hexdigest() != digest:
+            raise ValueError("recheck quota source and handoff evidence")
+    return (
+        "**[用不同复核方法找出有争议的步骤](HARNESS_TRANSFER.md#第二百四十三轮结果)**，"
+        "84 份已见稿中有 33 份列次因，43 项中有 31 项可核。简短提示每遍错 7 项，重复它本身靠分歧找出 0 项，"
+        "与逐项核对比较能找出 6 项。反过来，逐项核对唯一的错误双方一致，仍找不到。"
+        "两遍分别需看 11、10 项，其中 5、4 项缺明确标签。\n\n"
+        "[复查时段](HARNESS_TRANSFER.md#第二百四十二轮结果)也有负结果。"
+        "原地调整限额，直接套用后查值会错 5/7 对。明确列时间和证据来源时，Sol 53 次有效答复均正确，另 3 次重连报错。"
+    )
+
+
 def holmes_symptom_observation(folder):
     for name, digest in (
         ("SYMPTOM_HOLMES.json", "cbb67320a78507f059315992b9c4ad2e52858f3407aee1b2485c92bbb0dac2c1"),
@@ -3392,6 +3410,8 @@ def checkpoint(folder=ROOT):
 | 用旧案检查回退 | [核对独立异常源](FV_REMOVAL_VETO.csv)移走多报 {exits("extra")}，误移真因 {exits("cause")}，也移走了 {exits("unknown")} 个归属未定的条目 | 待查线索必须另存 |
 
 ### Agent 能自己指出哪一步出了问题吗？
+
+{review_difference_observation(folder)}
 
 {retry_observation(folder)}
 
