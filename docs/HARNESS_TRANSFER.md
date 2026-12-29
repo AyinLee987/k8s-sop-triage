@@ -3348,3 +3348,10 @@ FL03-r3 报两段合计，FL10-r2 写支付后区间含清车，都不计这种�
 - 本次压测容器未重启，首行显示 Locust 2.33.2，总数从零起，所见计数未回退。[该版记账实现](https://github.com/locustio/locust/blob/2.33.2/locust/stats.py#L204-L217)同一失败会记到全站与对应方法和名称。末次下单行先出现，稍后总表也只有 59 次失败。在同一轮连续记账且输出保持顺序时，这 59 次已用尽全站的失败数。若反过来先出总表，直接相减可能误判。外层记录相差 416,835 纳秒，不能解释为请求耗时。
 - 操作者另核未过滤原文的最后一张完整表，14 个操作行均能和汇总对账。调查者并未收到这张未过滤的完整表。打印时间不等于计数发生时间，仅从日志不能保证排除所有未记载的清零、重启或并发错位。这个结论限于操作类型，不代表一一匹配了 59 个前端请求，也不是工单 150 秒里的失败率。
 - 这次重放只测公开证据是否充分。报告实际引用了这两个末值，首稿没有据此作出排除。未对未公开的模型状态做回滚，未将两页的价值算成自纠成效。
+## 第一百三十八轮提案 v1　同一批记录为什么能数出 0 和 9
+
+**只复查两处两位评审都提到的时间歧义。** M 首稿说首页换算也见 0，J 终稿把 74.6 毫秒间隔放在前两次换算之间。值班时这会影响是否去查漏调或卡在哪一次。两处均未用于错排服务。已见评审批注和预期数字，属解释性复算，不是盲测。
+
+- 依据 [OpenTelemetry 的两种时间含义](https://opentelemetry.io/docs/specs/otel/logs/data-model/#field-observedtimestamp)、[kubectl 日志前缀](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/)和[实验节点 containerd 版本的实现](https://github.com/containerd/containerd/blob/db8809540e1a7a9da5d518876894933ff55692ab/internal/cri/io/logger.go)，区分应用日志时间和容器记录时间。这里没有假设现场部署了 OpenTelemetry。商城 [首页逐商品换算](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/handlers.go#L75-L82)，[对应源码未启用同币种跳过](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/rpc.go#L25)，[服务端在回调前打日志](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/currencyservice/server.js#L147-L148)。源码仅作解释，不能证明单笔执行。
+- 一审缩减。只取原先已交付的两段。对 23:25:21 UTC 的首页，按前端请求标识配对起止，前端和汇率各选内外时间，交叉计数。对 23:25:07 的购物车复核同一组换算记录相邻间隔。核查并发和父子调用标识，缺跨服务标识不作逐笔归因。
+- 二审修订。保留日志原顺序。每个时间按字段分辨率展开到下一个可表示刻度，给出半开窗口内候选数及边界不确定数。跨时钟偏移未知，不视为精度内已同步。重叠或时间矛盾单列。只核两处原说法和是否改变处置，若无决定受影响结束该方向。用本地冻结数据，无额外模型和集群运行。可以执行。
