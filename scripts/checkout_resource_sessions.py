@@ -139,10 +139,10 @@ def _turn(events):
     return calls, final
 
 
-def _receipt(call, log, replies, attempt):
+def _receipt(call, log, replies, attempt, budget=2):
     row, args, item = call
     page = row["issued"]
-    if attempt > 2:
+    if attempt > budget:
         ok, text = False, "Receipt budget exhausted."
     elif page is None or not 1 <= page <= len(replies) or set(args) != {"issued"}:
         ok, text = False, "Invalid receipt request."
@@ -164,7 +164,9 @@ def _receipt(call, log, replies, attempt):
     return True
 
 
-def _verify(folder, calls, replies):
+def _verify(folder, calls, replies, *, budget=2):
+    if type(budget) is not int or budget not in (1, 2):
+        raise ValueError("invalid receipt budget")
     if {p.name for p in folder.glob("[0-9]*.json")} != {
         f"{i + 1}.json" for i in range(len(calls))
     }:
@@ -176,7 +178,7 @@ def _verify(folder, calls, replies):
         log = h.get(folder / f"{n}.json")
         first_end = min(row["end"] for row, _, _ in pending)
         for i, call in enumerate(pending):
-            if call[0]["start"] < first_end and _receipt(call, log, replies, n):
+            if call[0]["start"] < first_end and _receipt(call, log, replies, n, budget):
                 pending.pop(i)
                 break
         else:
