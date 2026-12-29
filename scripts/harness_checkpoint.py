@@ -2590,6 +2590,55 @@ def currency_observation(folder):
     )
 
 
+def ads_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import ads_replay as ads
+        from scripts import ads_switch as switch
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    data = ads.h.get(folder / ads.FILE.name)
+    rows = ads.replay(data)
+    switches = switch.summarize(data, ads.h.get(folder / switch.FILE.name))
+    product = [arm["late"]["product"] for arm in rows["rounds"]]
+    total = sum(w["pairs"] for w in product)
+    missing = sum(w["pairs"] - w["target"]["ads"] for w in product)
+    shown = sum(w["control"]["ads"] for w in product)
+    changes = [
+        arm["effects"]["late"]["product"]["frontend_shift_ms"] for arm in rows["rounds"]
+    ]
+    if any(len(s[s["target"]]) < 2 for s in switches):
+        raise ValueError("missing ad status transition")
+    timeouts = [s[s["target"]][1] for s in switches]
+    if (
+        total != missing
+        or shown != total
+        or changes != [-3, 0]
+        or any(s["code"] != "DeadlineExceeded" for s in timeouts)
+        or any(
+            s["first"] != arm["clock"]["before"] + 1
+            for s, arm in zip(timeouts, data, strict=True)
+        )
+        or [s["count"] for s in timeouts] != [20, 1]
+        or any(
+            s[gate]
+            for s in rows["gates"].values()
+            for gate in ("median_ge25", "slow_ge4pp")
+        )
+    ):
+        raise ValueError("check paired latency, warnings and ad coverage")
+    return (
+        f"[轮流停掉一侧广告服务](ADS_PAIRED.svg)，两轮轻载实验里，端点清空至少 10 分钟后，"
+        f"缩容侧 {missing}/{total} 次商品页都返回 200 且缺广告，对照侧 {shown}/{total} 次都有广告。"
+        f"相对健康期，两轮商品页前端配对差中位数分别变化 {changes[0]:g}、{changes[1]:g} 毫秒。"
+        "[切换后最初连续超时](HARNESS_TRANSFER.md#第一百八十四轮结果)"
+        f"分别为 {timeouts[0]['count']} 次和 {timeouts[1]['count']} 次。仅凭警告不能断定广告服务导致持续变慢。"
+    )
+
+
 def recent_observations(folder):
     if not __package__:
         sys.path.insert(0, str(ROOT.parent))
@@ -2657,6 +2706,8 @@ def checkpoint(folder=ROOT):
     return f"""# 排障 Agent 自纠进度
 
 **保留原 SOP。** Sol 复核时能指出个别错误原句，尚未证明能稳定找准首次跑偏的位置。
+
+{ads_observation(folder)}
 
 {recent_observations(folder)}
 

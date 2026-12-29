@@ -1,0 +1,150 @@
+<svg aria-labelledby="title description" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" xmlns="http://www.w3.org/2000/svg" width="1240" height="802" viewBox="0 0 1240 802" role="img">
+  <title id="title">广告服务缩至零副本，页面内容和耗时怎么变？</title>
+  <desc id="description">两轮依次缩容 A、B 侧，每轮分首页和商品页。每行上方为实验侧，下方为同步对照。广告按 HTML 同时有链接和文字计。前端 P95 共用比例尺，右列单独计算配对差中位数的变化。</desc>
+  <rect x="0" y="0" width="1240" height="802" fill="white" />
+  <text text-anchor="start" font-size="30" font-weight="700" x="38" y="50" fill="#142c3e">广告服务缩至零副本，页面内容和耗时怎么变？</text>
+  <text text-anchor="end" font-size="20" font-weight="700" x="1200" y="48" fill="#006e67">1,400/1,400 次 HTTP 200 且主内容标记齐全</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="40" y="91" fill="#466175">轻载对照　·　每轮每页在健康期、早期、晚期分别测 60、32、83 对</text>
+  <rect x="774" y="78" width="25" height="11" fill="#ae4718" />
+  <text text-anchor="start" font-size="17" font-weight="700" x="809" y="91" fill="#ae4718">上行　实验侧（当轮缩容）</text>
+  <rect x="1030" y="78" width="25" height="11" fill="#006e67" />
+  <text text-anchor="start" font-size="17" font-weight="700" x="1065" y="91" fill="#006e67">下行　同步对照侧</text>
+  <rect x="28" y="117" width="1184" height="82" fill="#eaf1f4" />
+  <text text-anchor="middle" font-size="18" font-weight="700" x="115" y="166" fill="#142c3e">实验侧与页面</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="323" y="149" fill="#142c3e">含广告的响应</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="323" y="181" fill="#466175">健康期   →   晚期</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="737" y="149" fill="#142c3e">两侧各自的前端 P95（毫秒）</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="545" y="181" fill="#466175">健康期</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="735" y="181" fill="#466175">早期</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="925" y="181" fill="#466175">晚期</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="1119" y="149" fill="#142c3e">配对差中位数变化</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="1119" y="181" fill="#466175">晚期减健康期，毫秒</text>
+  <rect x="28" y="391" width="1184" height="192" fill="#f5f8fa" />
+  <text text-anchor="middle" font-size="26" font-weight="700" x="78" y="285" fill="#142c3e">A</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="78" y="314" fill="#466175">第 1 轮</text>
+  <rect x="122" y="295" width="1090" height="1" fill="#d4e1e7" />
+  <text text-anchor="middle" font-size="19" font-weight="700" x="158" y="254" fill="#142c3e">首页</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="263" y="237" fill="#ae4718">0/60</text>
+  <text text-anchor="middle" font-size="17" font-weight="400" x="323" y="237" fill="#466175">→</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="383" y="237" fill="#ae4718">0/83</text>
+  <rect x="465" y="225" width="106" height="12" fill="#e6edf1" />
+  <rect x="465" y="225" width="17.959" height="12" fill="#ae4718" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="626" y="237" fill="#ae4718">41</text>
+  <rect x="655" y="225" width="106" height="12" fill="#e6edf1" />
+  <rect x="655" y="225" width="104.686" height="12" fill="#ae4718" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="816" y="237" fill="#ae4718">239</text>
+  <rect x="845" y="225" width="106" height="12" fill="#e6edf1" />
+  <rect x="845" y="225" width="15.331" height="12" fill="#ae4718" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="1006" y="237" fill="#ae4718">35</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="263" y="269" fill="#006e67">0/60</text>
+  <text text-anchor="middle" font-size="17" font-weight="400" x="323" y="269" fill="#466175">→</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="383" y="269" fill="#006e67">0/83</text>
+  <rect x="465" y="257" width="106" height="12" fill="#e6edf1" />
+  <rect x="465" y="257" width="17.521" height="12" fill="#006e67" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="626" y="269" fill="#006e67">40</text>
+  <rect x="655" y="257" width="106" height="12" fill="#e6edf1" />
+  <rect x="655" y="257" width="106.0" height="12" fill="#006e67" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="816" y="269" fill="#006e67">242</text>
+  <rect x="845" y="257" width="106" height="12" fill="#e6edf1" />
+  <rect x="845" y="257" width="16.207" height="12" fill="#006e67" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="1006" y="269" fill="#006e67">37</text>
+  <text text-anchor="middle" font-size="24" font-weight="700" x="1119" y="255" fill="#142c3e">-3</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="158" y="350" fill="#142c3e">商品页</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="263" y="333" fill="#ae4718">60/60</text>
+  <text text-anchor="middle" font-size="17" font-weight="400" x="323" y="333" fill="#466175">→</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="383" y="333" fill="#ae4718">0/83</text>
+  <rect x="465" y="321" width="106" height="12" fill="#e6edf1" />
+  <rect x="465" y="321" width="6.57" height="12" fill="#ae4718" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="626" y="333" fill="#ae4718">15</text>
+  <rect x="655" y="321" width="106" height="12" fill="#e6edf1" />
+  <rect x="655" y="321" width="99.868" height="12" fill="#ae4718" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="816" y="333" fill="#ae4718">228</text>
+  <rect x="845" y="321" width="106" height="12" fill="#e6edf1" />
+  <rect x="845" y="321" width="4.818" height="12" fill="#ae4718" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="1006" y="333" fill="#ae4718">11</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="263" y="365" fill="#006e67">60/60</text>
+  <text text-anchor="middle" font-size="17" font-weight="400" x="323" y="365" fill="#466175">→</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="383" y="365" fill="#006e67">83/83</text>
+  <rect x="465" y="353" width="106" height="12" fill="#e6edf1" />
+  <rect x="465" y="353" width="6.132" height="12" fill="#006e67" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="626" y="365" fill="#006e67">14</text>
+  <rect x="655" y="353" width="106" height="12" fill="#e6edf1" />
+  <rect x="655" y="353" width="100.744" height="12" fill="#006e67" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="816" y="365" fill="#006e67">230</text>
+  <rect x="845" y="353" width="106" height="12" fill="#e6edf1" />
+  <rect x="845" y="353" width="5.694" height="12" fill="#006e67" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="1006" y="365" fill="#006e67">13</text>
+  <text text-anchor="middle" font-size="24" font-weight="700" x="1119" y="351" fill="#142c3e">-3</text>
+  <rect x="28" y="391" width="1184" height="1" fill="#d4e1e7" />
+  <text text-anchor="middle" font-size="26" font-weight="700" x="78" y="477" fill="#142c3e">B</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="78" y="506" fill="#466175">第 2 轮</text>
+  <rect x="122" y="487" width="1090" height="1" fill="#d4e1e7" />
+  <text text-anchor="middle" font-size="19" font-weight="700" x="158" y="446" fill="#142c3e">首页</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="263" y="429" fill="#ae4718">0/60</text>
+  <text text-anchor="middle" font-size="17" font-weight="400" x="323" y="429" fill="#466175">→</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="383" y="429" fill="#ae4718">0/83</text>
+  <rect x="465" y="417" width="106" height="12" fill="#e6edf1" />
+  <rect x="465" y="417" width="14.017" height="12" fill="#ae4718" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="626" y="429" fill="#ae4718">32</text>
+  <rect x="655" y="417" width="106" height="12" fill="#e6edf1" />
+  <rect x="655" y="417" width="14.017" height="12" fill="#ae4718" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="816" y="429" fill="#ae4718">32</text>
+  <rect x="845" y="417" width="106" height="12" fill="#e6edf1" />
+  <rect x="845" y="417" width="16.207" height="12" fill="#ae4718" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="1006" y="429" fill="#ae4718">37</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="263" y="461" fill="#006e67">0/60</text>
+  <text text-anchor="middle" font-size="17" font-weight="400" x="323" y="461" fill="#466175">→</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="383" y="461" fill="#006e67">0/83</text>
+  <rect x="465" y="449" width="106" height="12" fill="#e6edf1" />
+  <rect x="465" y="449" width="14.893" height="12" fill="#006e67" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="626" y="461" fill="#006e67">34</text>
+  <rect x="655" y="449" width="106" height="12" fill="#e6edf1" />
+  <rect x="655" y="449" width="14.893" height="12" fill="#006e67" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="816" y="461" fill="#006e67">34</text>
+  <rect x="845" y="449" width="106" height="12" fill="#e6edf1" />
+  <rect x="845" y="449" width="16.645" height="12" fill="#006e67" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="1006" y="461" fill="#006e67">38</text>
+  <text text-anchor="middle" font-size="24" font-weight="700" x="1119" y="447" fill="#142c3e">-1</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="158" y="542" fill="#142c3e">商品页</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="263" y="525" fill="#ae4718">60/60</text>
+  <text text-anchor="middle" font-size="17" font-weight="400" x="323" y="525" fill="#466175">→</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="383" y="525" fill="#ae4718">0/83</text>
+  <rect x="465" y="513" width="106" height="12" fill="#e6edf1" />
+  <rect x="465" y="513" width="5.256" height="12" fill="#ae4718" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="626" y="525" fill="#ae4718">12</text>
+  <rect x="655" y="513" width="106" height="12" fill="#e6edf1" />
+  <rect x="655" y="513" width="4.38" height="12" fill="#ae4718" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="816" y="525" fill="#ae4718">10</text>
+  <rect x="845" y="513" width="106" height="12" fill="#e6edf1" />
+  <rect x="845" y="513" width="4.38" height="12" fill="#ae4718" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="1006" y="525" fill="#ae4718">10</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="263" y="557" fill="#006e67">60/60</text>
+  <text text-anchor="middle" font-size="17" font-weight="400" x="323" y="557" fill="#466175">→</text>
+  <text text-anchor="middle" font-size="18" font-weight="700" x="383" y="557" fill="#006e67">83/83</text>
+  <rect x="465" y="545" width="106" height="12" fill="#e6edf1" />
+  <rect x="465" y="545" width="5.694" height="12" fill="#006e67" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="626" y="557" fill="#006e67">13</text>
+  <rect x="655" y="545" width="106" height="12" fill="#e6edf1" />
+  <rect x="655" y="545" width="5.256" height="12" fill="#006e67" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="816" y="557" fill="#006e67">12</text>
+  <rect x="845" y="545" width="106" height="12" fill="#e6edf1" />
+  <rect x="845" y="545" width="4.818" height="12" fill="#006e67" />
+  <text text-anchor="end" font-size="17" font-weight="700" x="1006" y="557" fill="#006e67">11</text>
+  <text text-anchor="middle" font-size="24" font-weight="700" x="1119" y="543" fill="#142c3e">0</text>
+  <rect x="28" y="583" width="1184" height="1" fill="#d4e1e7" />
+  <rect x="211" y="117" width="1" height="466" fill="#d4e1e7" />
+  <rect x="436" y="117" width="1" height="466" fill="#d4e1e7" />
+  <rect x="1027" y="117" width="1" height="466" fill="#d4e1e7" />
+  <rect x="28" y="603" width="1184" height="83" fill="#ebf5f4" />
+  <text text-anchor="middle" font-size="16" font-weight="400" x="227" y="634" fill="#466175">商品页广告出现率比对照低至少 90 个百分点</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="227" y="669" fill="#142c3e">两轮均达到</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="620" y="634" fill="#466175">配对差中位数增加至少 25 毫秒</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="620" y="669" fill="#142c3e">没有页面在两轮都达到</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="1012" y="634" fill="#466175">慢请求占比差增加至少 4 个百分点</text>
+  <text text-anchor="middle" font-size="19" font-weight="700" x="1012" y="669" fill="#142c3e">没有页面在两轮都达到</text>
+  <rect x="427" y="614" width="1" height="61" fill="#d4e1e7" />
+  <rect x="813" y="614" width="1" height="61" fill="#d4e1e7" />
+  <text text-anchor="start" font-size="16" font-weight="400" x="38" y="720" fill="#466175">早期、晚期分别在服务端点清空至少 2、10 分钟后开始。广告计数要求 HTML 同时包含链接与文字。</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="38" y="750" fill="#466175">每对前端耗时先算实验侧减对照侧，再取中位数。慢请求为至少 180 毫秒，占比差也按晚期减健康期计算。</text>
+  <text text-anchor="start" font-size="16" font-weight="700" x="38" y="780" fill="#142c3e">两侧共用部分服务。即使配对差变化接近零，两侧仍可能一起变慢，不能据此排除共同影响。</text>
+</svg>
