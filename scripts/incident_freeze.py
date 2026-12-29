@@ -153,7 +153,7 @@ def bindings(kind, rows):
     return {}
 
 
-def frozen_resources(ns, call, cutoff):
+def projected_resources(ns, call, cutoff):
     result = {}
     for kind in KINDS:
         obj = json.loads(call("get", kind, "-n", ns, "-o", "json"))
@@ -163,6 +163,11 @@ def frozen_resources(ns, call, cutoff):
         names = [row["metadata"]["name"] for row in view]
         require(len(names) == len(set(names)))
         result[kind] = view
+    return result
+
+
+def frozen_resources(ns, call, cutoff):
+    result = projected_resources(ns, call, cutoff)
     validate_endpoints(ns, result)
     return result
 
@@ -326,8 +331,8 @@ def window_measurement(front, since, cut):
     return _window(front, cut, cut - since)
 
 
-def capture(ns, current, call, logs, symptom, out):
-    """Run once after the confirmation delay. Never persist a raw credential or customer field."""
+def sample_window(ns, current, call, logs):
+    """Read the same 150-second frontend window and parallel CPU pair for both incidents."""
     plan.labels(ns)
     require(
         len(current) == 15
@@ -341,8 +346,14 @@ def capture(ns, current, call, logs, symptom, out):
         seconds = 150
         first = logs(front, "server", stamp(moment - seconds), True)
         initial = window_measurement(first, moment - seconds, moment)
-        observed = validity(initial)
         metrics = task.result()
+    return front, moment, seconds, initial, metrics
+
+
+def capture(ns, current, call, logs, symptom, out):
+    """Run once after the confirmation delay. Never persist a raw credential or customer field."""
+    front, moment, seconds, initial, metrics = sample_window(ns, current, call, logs)
+    observed = validity(initial)
     summary = measures.observation(initial, seconds)
     require(
         summary["checkout_attempts"] == observed["orders"]
@@ -365,6 +376,20 @@ def capture(ns, current, call, logs, symptom, out):
             for k in ("FL05", "Unimplemented", "Method not found", plan.TARGET)
         )
     )
+    evidence, control = package(
+        ns, snapshot, pages, cut, ticket, observed, summary, moment, seconds
+    )
+    controls_only = Path(out) / "host.json"
+    h.put(controls_only, control)
+    require(
+        observed["orders"] == observed["failed"] == observed["method_unknown"] > 0
+        and observed["products"] > 0
+    )
+    h.put(Path(out) / "corpus.json", evidence)
+    return control
+
+
+def package(ns, snapshot, pages, cut, ticket, observed, summary, moment, seconds):
     require(not EMAIL.search(ticket) and not IDS.search(ticket))
     evidence = {
         "namespace": ns,
@@ -396,11 +421,4 @@ def capture(ns, current, call, logs, symptom, out):
         "log_lines": sum(len(x.splitlines()) for x in pages.values()),
         "fingerprint": h.digest(evidence),
     }
-    controls_only = Path(out) / "host.json"
-    h.put(controls_only, control)
-    require(
-        observed["orders"] == observed["failed"] == observed["method_unknown"] > 0
-        and observed["products"] > 0
-    )
-    h.put(Path(out) / "corpus.json", evidence)
-    return control
+    return evidence, control
