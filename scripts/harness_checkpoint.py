@@ -2299,7 +2299,55 @@ def multi_error_observation(folder):
     )
 
 
+def followup_observations(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import checkout_recovery_notes as recovery
+        from scripts import handoff_disagreement as review
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    ledger = json.loads((folder / review.FILE.name).read_text(encoding="utf8"))
+    scores = review.summarize(ledger)["full"]
+    observed = review.resolve(ledger["FL04-r2"], "A")[0]
+    if not (
+        observed == {13, 35}
+        and scores["C"]["calls"] == 21
+        and all(
+            r["n_found"] == r["n_reference"] == 4
+            and r["p_found"] == 2
+            and r["p_reference"] == 3
+            and r["valid"] == 20
+            for r in scores.values()
+        )
+    ):
+        raise ValueError("check gated handoff comparison")
+    responses = json.loads(
+        (folder / "CHECKOUT_RECOVERY_NOTES.json").read_text(encoding="utf8")
+    )
+    results = recovery.summarize(responses)
+    if not (
+        results["reports"] == results["disagreements"] == 0
+        and all(results[f"page{i}_aligned"] == 8 for i in (1, 2, 3))
+        and results["sessions"] == results["final_aligned"] == 4
+    ):
+        raise ValueError("check staged recovery review")
+    return (
+        (
+            "[换顺序再读同一批旧报告](HARNESS_TRANSFER.md#第一百五十六轮结果)，"
+            "合查直接找全 4/4 处计数，按分歧加读没有额外补漏。四组归因按既有分类均为 2/3。"
+        ),
+        (
+            "[两次相邻的调整前后记录](HARNESS_TRANSFER.md#第一百五十七轮结果)各交换一次路径称呼。"
+            "只见探针变快时，Sol 4/4 次选择等业务数据。拿到新数据后，4/4 次均能指出哪一路恢复、哪一路仍慢。"
+            "自查均为空，不能证明找回首错。"
+        ),
+    )
+
+
 def checkpoint(folder=ROOT):
+    same_reports, recovery_notes = followup_observations(folder)
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
         old = [r for r in csv.DictReader(stream) if r["phase"] == "transfer"]
     keys = {(r["report"], r["rep"], r["arm"]) for r in old}
@@ -2351,6 +2399,8 @@ def checkpoint(folder=ROOT):
 
 {multi_error_observation(folder)}
 
+{same_reports}
+
 {health_location_observation(folder)}
 
 {exclusion_lookup_observation(folder)}
@@ -2360,6 +2410,8 @@ def checkpoint(folder=ROOT):
 {cart_live_observation(folder)}
 
 {checkout_probe_observation(folder)}
+
+{recovery_notes}
 
 {slow_observation(folder)}
 
