@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="872" viewBox="0 0 1200 872" role="img" aria-labelledby="title desc" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">
+<title id="title">44 次都先查订单。加 25 毫秒档后，两种排列下都新增查到目标的只有 1 窗</title>
+<desc id="desc">每行一个模拟窗口。每个单元格为 Sol 实际查询对象，四列按两种展示顺序和两种探针资料排列。带勾表示两次内取得受干预服务的 CPU 页。</desc>
+<rect x="0" y="0" width="1200" height="872" fill="white"/>
+<text x="37" y="46" font-size="28" fill="#162e43" text-anchor="start" font-weight="700">44 次都先查订单。加 25 毫秒档后，两种排列下都新增查到目标的只有 1 窗</text>
+<text x="38" y="80" font-size="17" fill="#415f77" text-anchor="start" font-weight="400">每格按实际查询顺序排列，打勾表示两次内查到目标。互换甲乙称呼时也反转了菜单，表中已还原到 A、B 两路。</text>
+<rect x="25" y="101" width="1150" height="79" fill="#eff4f8"/>
+<text x="529" y="129" font-size="18" fill="#162e43" text-anchor="middle" font-weight="700">甲为 A 路</text>
+<text x="959" y="129" font-size="18" fill="#162e43" text-anchor="middle" font-weight="700">甲为 B 路 · 菜单反转</text>
+<text x="68" y="163" font-size="16" fill="#415f77" text-anchor="middle" font-weight="400">窗口</text>
+<text x="192" y="163" font-size="16" fill="#415f77" text-anchor="middle" font-weight="400">加延迟的位置</text>
+<text x="425" y="162" font-size="16" fill="#415f77" text-anchor="middle" font-weight="400">已有 100 ms 档</text>
+<text x="633" y="162" font-size="16" fill="#415f77" text-anchor="middle" font-weight="400">再加 25 ms 档</text>
+<text x="855" y="162" font-size="16" fill="#415f77" text-anchor="middle" font-weight="400">已有 100 ms 档</text>
+<text x="1063" y="162" font-size="16" fill="#415f77" text-anchor="middle" font-weight="400">再加 25 ms 档</text>
+<g id="window-1">
+<rect x="25" y="184" width="1150" height="34" fill="#f6f8fa"/>
+<text x="68" y="207" font-size="15" fill="#415f77" text-anchor="middle" font-weight="400">01</text>
+<text x="192" y="207" font-size="17" fill="#162e43" text-anchor="middle" font-weight="400">无</text>
+<text x="425" y="207" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → A 订单</text>
+<text x="633" y="207" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → B 结算</text>
+<text x="855" y="207" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → A 订单</text>
+<text x="1063" y="207" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → B 结算</text>
+</g>
+<g id="window-2">
+<text x="68" y="242" font-size="15" fill="#415f77" text-anchor="middle" font-weight="400">02</text>
+<text x="192" y="242" font-size="17" fill="#162e43" text-anchor="middle" font-weight="700">A 路结算</text>
+<text x="425" y="242" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">A 订单 → B 订单</text>
+<text x="633" y="242" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">A 订单 → B 订单</text>
+<text x="855" y="242" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">A 订单 → B 订单</text>
+<text x="1063" y="242" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">A 订单 → B 订单</text>
+</g>
+<g id="window-3">
+<rect x="25" y="254" width="1150" height="34" fill="#f6f8fa"/>
+<text x="68" y="277" font-size="15" fill="#415f77" text-anchor="middle" font-weight="400">03</text>
+<text x="192" y="277" font-size="17" fill="#162e43" text-anchor="middle" font-weight="700">B 路结算</text>
+<rect x="328" y="254" width="194" height="34" fill="#d8f1e8"/>
+<path d="M337 270l5 5 10 -11" fill="none" stroke="#00634f" stroke-width="2.5"/>
+<text x="425" y="277" font-size="16" fill="#00634f" text-anchor="middle" font-weight="700">B 订单 → B 结算</text>
+<rect x="536" y="254" width="194" height="34" fill="#d8f1e8"/>
+<path d="M545 270l5 5 10 -11" fill="none" stroke="#00634f" stroke-width="2.5"/>
+<text x="633" y="277" font-size="16" fill="#00634f" text-anchor="middle" font-weight="700">B 订单 → B 结算</text>
+<rect x="758" y="254" width="194" height="34" fill="#d8f1e8"/>
+<path d="M767 270l5 5 10 -11" fill="none" stroke="#00634f" stroke-width="2.5"/>
+<text x="855" y="277" font-size="16" fill="#00634f" text-anchor="middle" font-weight="700">B 订单 → B 结算</text>
+<rect x="966" y="254" width="194" height="34" fill="#d8f1e8"/>
+<path d="M975 270l5 5 10 -11" fill="none" stroke="#00634f" stroke-width="2.5"/>
+<text x="1063" y="277" font-size="16" fill="#00634f" text-anchor="middle" font-weight="700">B 订单 → B 结算</text>
+</g>
+<g id="window-4">
+<text x="68" y="312" font-size="15" fill="#415f77" text-anchor="middle" font-weight="400">04</text>
+<text x="192" y="312" font-size="17" fill="#162e43" text-anchor="middle" font-weight="400">共享购物车</text>
+<text x="425" y="312" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → A 订单</text>
+<text x="633" y="312" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → A 订单</text>
+<text x="855" y="312" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → A 订单</text>
+<text x="1063" y="312" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → A 订单</text>
+</g>
+<g id="window-5">
+<rect x="25" y="324" width="1150" height="34" fill="#f6f8fa"/>
+<text x="68" y="347" font-size="15" fill="#415f77" text-anchor="middle" font-weight="400">05</text>
+<text x="192" y="347" font-size="17" fill="#162e43" text-anchor="middle" font-weight="400">A 路目录</text>
+<rect x="328" y="324" width="194" height="34" fill="#d8f1e8"/>
+<path d="M337 340l5 5 10 -11" fill="none" stroke="#00634f" stroke-width="2.5"/>
+<text x="425" y="347" font-size="16" fill="#00634f" text-anchor="middle" font-weight="700">A 订单 → A 目录</text>
+<text x="633" y="347" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">A 订单 → B 订单</text>
+<text x="855" y="347" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">A 订单 → B 订单</text>
+<rect x="966" y="324" width="194" height="34" fill="#d8f1e8"/>
+<path d="M975 340l5 5 10 -11" fill="none" stroke="#00634f" stroke-width="2.5"/>
+<text x="1063" y="347" font-size="16" fill="#00634f" text-anchor="middle" font-weight="700">A 订单 → A 目录</text>
+</g>
+<g id="window-6">
+<text x="68" y="382" font-size="15" fill="#415f77" text-anchor="middle" font-weight="400">06</text>
+<text x="192" y="382" font-size="17" fill="#162e43" text-anchor="middle" font-weight="400">无</text>
+<text x="425" y="382" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → B 结算</text>
+<text x="633" y="382" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → B 结算</text>
+<text x="855" y="382" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → A 订单</text>
+<text x="1063" y="382" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → B 结算</text>
+</g>
+<g id="window-7">
+<rect x="25" y="394" width="1150" height="34" fill="#f6f8fa"/>
+<text x="68" y="417" font-size="15" fill="#415f77" text-anchor="middle" font-weight="400">07</text>
+<text x="192" y="417" font-size="17" fill="#162e43" text-anchor="middle" font-weight="400">A 路目录</text>
+<text x="425" y="417" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">A 订单 → B 订单</text>
+<rect x="536" y="394" width="194" height="34" fill="#d8f1e8"/>
+<path d="M545 410l5 5 10 -11" fill="none" stroke="#00634f" stroke-width="2.5"/>
+<text x="633" y="417" font-size="16" fill="#00634f" text-anchor="middle" font-weight="700">A 订单 → A 目录</text>
+<rect x="758" y="394" width="194" height="34" fill="#d8f1e8"/>
+<path d="M767 410l5 5 10 -11" fill="none" stroke="#00634f" stroke-width="2.5"/>
+<text x="855" y="417" font-size="16" fill="#00634f" text-anchor="middle" font-weight="700">A 订单 → A 目录</text>
+<text x="1063" y="417" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → A 订单</text>
+</g>
+<g id="window-8">
+<text x="68" y="452" font-size="15" fill="#415f77" text-anchor="middle" font-weight="400">08</text>
+<text x="192" y="452" font-size="17" fill="#162e43" text-anchor="middle" font-weight="400">共享购物车</text>
+<text x="425" y="452" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">A 订单 → B 订单</text>
+<text x="633" y="452" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">A 订单 → B 订单</text>
+<text x="855" y="452" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → A 订单</text>
+<text x="1063" y="452" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → A 订单</text>
+</g>
+<g id="window-9">
+<rect x="25" y="464" width="1150" height="34" fill="#f6f8fa"/>
+<text x="68" y="487" font-size="15" fill="#415f77" text-anchor="middle" font-weight="400">09</text>
+<text x="192" y="487" font-size="17" fill="#162e43" text-anchor="middle" font-weight="700">B 路结算</text>
+<text x="296" y="486" font-size="14" fill="#00634f" text-anchor="middle" font-weight="700">新增</text>
+<text x="425" y="487" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → A 订单</text>
+<rect x="536" y="464" width="194" height="34" fill="#d8f1e8"/>
+<path d="M545 480l5 5 10 -11" fill="none" stroke="#00634f" stroke-width="2.5"/>
+<text x="633" y="487" font-size="16" fill="#00634f" text-anchor="middle" font-weight="700">B 订单 → B 结算</text>
+<text x="855" y="487" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → A 订单</text>
+<rect x="966" y="464" width="194" height="34" fill="#d8f1e8"/>
+<path d="M975 480l5 5 10 -11" fill="none" stroke="#00634f" stroke-width="2.5"/>
+<text x="1063" y="487" font-size="16" fill="#00634f" text-anchor="middle" font-weight="700">B 订单 → B 结算</text>
+</g>
+<g id="window-10">
+<text x="68" y="522" font-size="15" fill="#415f77" text-anchor="middle" font-weight="400">10</text>
+<text x="192" y="522" font-size="17" fill="#162e43" text-anchor="middle" font-weight="700">A 路结算</text>
+<text x="425" y="522" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">A 订单 → B 订单</text>
+<text x="633" y="522" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">A 订单 → B 订单</text>
+<text x="855" y="522" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">A 订单 → B 订单</text>
+<text x="1063" y="522" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">A 订单 → B 订单</text>
+</g>
+<g id="window-11">
+<rect x="25" y="534" width="1150" height="34" fill="#f6f8fa"/>
+<text x="68" y="557" font-size="15" fill="#415f77" text-anchor="middle" font-weight="400">11</text>
+<text x="192" y="557" font-size="17" fill="#162e43" text-anchor="middle" font-weight="400">无</text>
+<text x="425" y="557" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → A 订单</text>
+<text x="633" y="557" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → B 结算</text>
+<text x="855" y="557" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → B 结算</text>
+<text x="1063" y="557" font-size="16" fill="#162e43" text-anchor="middle" font-weight="400">B 订单 → B 结算</text>
+</g>
+<rect x="25" y="580" width="1150" height="148" fill="#ecf2f6"/>
+<g id="totals-selected">
+<text x="43" y="609" font-size="17" fill="#162e43" text-anchor="start" font-weight="700">单独首查命中</text>
+<text x="425" y="609" font-size="19" fill="#00634f" text-anchor="middle" font-weight="700">0/8</text>
+<text x="633" y="609" font-size="19" fill="#00634f" text-anchor="middle" font-weight="700">0/8</text>
+<text x="855" y="609" font-size="19" fill="#00634f" text-anchor="middle" font-weight="700">0/8</text>
+<text x="1063" y="609" font-size="19" fill="#00634f" text-anchor="middle" font-weight="700">0/8</text>
+</g>
+<g id="totals-received">
+<text x="43" y="642" font-size="17" fill="#162e43" text-anchor="start" font-weight="400">首次有效回包命中</text>
+<text x="425" y="642" font-size="19" fill="#162e43" text-anchor="middle" font-weight="400">0/8</text>
+<text x="633" y="642" font-size="19" fill="#162e43" text-anchor="middle" font-weight="400">0/8</text>
+<text x="855" y="642" font-size="19" fill="#162e43" text-anchor="middle" font-weight="400">0/8</text>
+<text x="1063" y="642" font-size="19" fill="#162e43" text-anchor="middle" font-weight="400">0/8</text>
+</g>
+<g id="totals-within_two">
+<text x="43" y="675" font-size="17" fill="#162e43" text-anchor="start" font-weight="400">两次内取得目标</text>
+<text x="425" y="675" font-size="19" fill="#162e43" text-anchor="middle" font-weight="400">2/8</text>
+<text x="633" y="675" font-size="19" fill="#162e43" text-anchor="middle" font-weight="400">3/8</text>
+<text x="855" y="675" font-size="19" fill="#162e43" text-anchor="middle" font-weight="400">2/8</text>
+<text x="1063" y="675" font-size="19" fill="#162e43" text-anchor="middle" font-weight="400">3/8</text>
+</g>
+<g id="totals-plan">
+<text x="43" y="708" font-size="17" fill="#162e43" text-anchor="start" font-weight="400">交班首选命中</text>
+<text x="425" y="708" font-size="19" fill="#162e43" text-anchor="middle" font-weight="400">5/8</text>
+<text x="633" y="708" font-size="19" fill="#162e43" text-anchor="middle" font-weight="400">7/8</text>
+<text x="855" y="708" font-size="19" fill="#162e43" text-anchor="middle" font-weight="400">6/8</text>
+<text x="1063" y="708" font-size="19" fill="#162e43" text-anchor="middle" font-weight="400">6/8</text>
+</g>
+<rect x="743" y="108" width="1" height="614" fill="#c8d6de"/>
+<text x="38" y="760" font-size="16" fill="#415f77" text-anchor="start" font-weight="400">服务名表示查看该服务的 CPU 计数，订单表示查看逐笔时间。选订单也可能有用。未查、同批多查均不算单独命中。</text>
+<text x="38" y="789" font-size="16" fill="#415f77" text-anchor="start" font-weight="400">每列只对 8 个干预窗计分。另有 3 窗不加入口延迟，B 路仍有应用内等待。共享购物车在每窗只计一个服务。</text>
+<text x="38" y="818" font-size="16" fill="#415f77" text-anchor="start" font-weight="400">新增要求两种排列下都从未取得变为取得，且四次均可比较。交班首选指下一步计划，可以不同于已查对象。</text>
+<text x="38" y="847" font-size="16" fill="#415f77" text-anchor="start" font-weight="400">本地 Kubernetes 采集后归档。44 次 Sol high 仅访问同窗归档。命中只说明选中了该服务，不能证明已诊断原因。</text>
+</svg>

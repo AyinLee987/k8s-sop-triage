@@ -13,6 +13,13 @@ def test_generated_checkpoint_matches_checked_in_copy():
     )
 
 
+def test_optional_service_query_is_distinct_from_diagnosis():
+    observed = report.resource_observation(report.ROOT)
+    assert "规则再次从 6/10 到 10/10" in observed
+    assert "交换称呼并反转菜单" in observed
+    assert "命中服务不代表查明原因" in observed
+
+
 def test_receiver_distinguishes_probe_success_from_location():
     paragraph = report.receiver_observation(report.ROOT)
     assert "264 笔模拟订单" in paragraph

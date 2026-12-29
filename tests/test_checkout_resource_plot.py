@@ -35,6 +35,10 @@ def test_swapped_names_disjoint_metrics(trial, observations):
 
 
 def test_joint_not_summed_as_single():
+    assert (
+        chart.name({"kind": "order", "requested": ["ordersA", "M"]})
+        == "A 订单 → B 结算"
+    )
     assert chart.name({"kind": "joint", "requested": ["A", "ordersA"]}) == "联合查询"
 
 

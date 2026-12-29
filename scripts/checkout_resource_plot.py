@@ -36,7 +36,9 @@ COLUMNS = [(d, a) for d in task.ORDERS for a in task.ARMS]
 
 def name(row):
     kind = row["kind"]
-    return OTHER[kind] if kind in OTHER else NAMES[row["requested"][0]]
+    if kind in OTHER:
+        return OTHER[kind]
+    return " → ".join(NAMES.get(v, "无效") for v in row["requested"])
 
 
 def render(data, observations):
@@ -48,10 +50,13 @@ def render(data, observations):
     require(len(cells) == 44)
     gains = result["checkout_gains"]
     title = f"补上 25 毫秒档后，4 次结算延迟中有 {len(gains)} 次在两种排列下都改为先查对应结算"
+    if all(r["kind"] == "order" and len(r["requested"]) == 2 for r in records.values()):
+        changed = result["paired"]["within_two"]["C_only"]
+        title = f"44 次都先查订单。加 25 毫秒档后，两种排列下都新增查到目标的只有 {len(changed)} 窗"
     lines = [
         '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="872" viewBox="0 0 1200 872" role="img" aria-labelledby="title desc" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif">',
         f'<title id="title">{title}</title>',
-        '<desc id="desc">每行一个模拟窗口。每个单元格为 Sol 实际首批查询对象，四列按两种展示顺序和两种探针资料排列。带勾表示单独首查受干预服务的 CPU 页。</desc>',
+        '<desc id="desc">每行一个模拟窗口。每个单元格为 Sol 实际查询对象，四列按两种展示顺序和两种探针资料排列。带勾表示两次内取得受干预服务的 CPU 页。</desc>',
     ]
     add = lines.append
 
@@ -68,7 +73,7 @@ def render(data, observations):
     label(
         38,
         80,
-        "每格记录第一次实际查询。每窗独立运行四次，交换甲乙称呼时同时反转菜单。下表已还原到 A、B 两路。",
+        "每格按实际查询顺序排列，打勾表示两次内查到目标。互换甲乙称呼时也反转了菜单，表中已还原到 A、B 两路。",
         17,
         MUTED,
         "start",
@@ -88,18 +93,18 @@ def render(data, observations):
             box(25, y, 1150, 34, "#f6f8fa")
         label(68, y + 23, f"{stage:02}", 15, MUTED)
         label(192, y + 23, base.TARGET[code], 17, INK, heavy=code in "LM")
-        if stage in result["paired"]["selected"]["C_only"]:
+        if stage in result["paired"]["within_two"]["C_only"]:
             label(296, y + 22, "新增", 14, TEAL, heavy=True)
         for x, (d, a) in zip(xs, COLUMNS, strict=True):
             r = cells[stage, d, a]
-            hit = r["selected"]
+            hit = r["within_two"]
             if hit:
                 box(x - 97, y, 194, 34, "#d8f1e8")
                 add(
-                    f'<path d="M{x - 59} {y + 16}l5 5 10 -11" fill="none" stroke="{TEAL}" stroke-width="2.5"/>'
+                    f'<path d="M{x - 88} {y + 16}l5 5 10 -11" fill="none" stroke="{TEAL}" stroke-width="2.5"/>'
                 )
             color = TEAL if hit else GOLD if r["issue"] else INK
-            label(x, y + 23, name(r), 17, color, heavy=hit)
+            label(x, y + 23, name(r), 16, color, heavy=hit)
         add("</g>")
     box(25, 580, 1150, 148, "#ecf2f6")
     fields = [
@@ -124,7 +129,7 @@ def render(data, observations):
     foot = [
         "服务名表示查看该服务的 CPU 计数，订单表示查看逐笔时间。选订单也可能有用。未查、同批多查均不算单独命中。",
         "每列只对 8 个干预窗计分。另有 3 窗不加入口延迟，B 路仍有应用内等待。共享购物车在每窗只计一个服务。",
-        "新增要求两种排列下都从未命中变为单独命中，且四次均可比较。交班首选指下一步计划，可以不同于已查对象。",
+        "新增要求两种排列下都从未取得变为取得，且四次均可比较。交班首选指下一步计划，可以不同于已查对象。",
         "本地 Kubernetes 采集后归档。44 次 Sol high 仅访问同窗归档。命中只说明选中了该服务，不能证明已诊断原因。",
     ]
     for i, t in enumerate(foot):

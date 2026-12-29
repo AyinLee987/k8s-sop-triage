@@ -2473,6 +2473,53 @@ def receiver_handoff_observation(folder):
     )
 
 
+def resource_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import checkout_resource_votes as results
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    study = results.task.study
+    read = study.replica.timing.read
+    measurements = read(folder / study.FILE.name)
+    raw = study.overview(measurements)
+    report = results.analyze(read(folder / results.FILE.name), measurements)
+    cells = report["calls"]
+    if not (
+        raw["n"] == 11
+        and raw["valid"] == 88
+        and raw["decisions"]
+        == {"five_100": 6, "six_100": 6, "five_25": 6, "six_25": 10}
+        and report["usage"]["verified"] == 44
+    ):
+        raise ValueError("recheck the resource page and paired choices")
+
+    if not (
+        all(c["first"] == {"order": 11} for c in cells.values())
+        and not report["passed"]
+        and report["paired"]["within_two"]["C_only"] == [9]
+        and all(
+            sum(
+                cells[order + arm][p]["within_two"]
+                for p in results.score.POSITIONS[:-1]
+            )
+            == expected
+            for order in results.task.ORDERS
+            for arm, expected in (("B", 2), ("C", 3))
+        )
+    ):
+        raise ValueError("recheck service choices before publication")
+    return (
+        "[另建副本重跑 264 笔](HARNESS_TRANSFER.md#第一百六十九轮结果)，"
+        "规则再次从 6/10 到 10/10。[Sol 的 44 次实际首查](CHECKOUT_RESOURCE_ACTIONS.svg)"
+        "全部选了逐笔订单。加 25 毫秒档，交换称呼并反转菜单前后，"
+        "两次内查到受干预服务 CPU 的次数均从 2/8 到 3/8。"
+        "首查没有改善，不接入 SOP。先查订单也可能合理，命中服务不代表查明原因。"
+    )
+
+
 def checkpoint(folder=ROOT):
     same_reports, recovery_notes = followup_observations(folder)
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
@@ -2527,6 +2574,8 @@ def checkpoint(folder=ROOT):
 {receiver_observation(folder)}
 
 {receiver_handoff_observation(folder)}
+
+{resource_observation(folder)}
 
 {rollout_observations(folder)}
 
