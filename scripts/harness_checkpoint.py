@@ -2721,6 +2721,22 @@ def history_quota_observation(folder):
     )
 
 
+def deadline_observation(folder):
+    raw = (folder / "DEADLINE_REVIEW.json").read_text(encoding="utf-8")
+    if (
+        hashlib.sha256(raw.encode()).hexdigest()
+        != "8b5b698e95787aad940fe03760272d17a1af4089493bde22f7e35899cedb71e0"
+    ):
+        raise ValueError("recheck deadline review and retained true deadlines")
+    return (
+        "**[通用复核能纠正超时说法吗](HARNESS_TRANSFER.md#第二百一十六轮结果)？** "
+        "Astra 复核刚才的 24 份交接。用原证据改对 5/7 处，加客户端截止和回包记录后改对 7/7 处。"
+        "两组都改动过全部 5 份目标稿，但前一组只完整修正了 4 份。"
+        "多改对的两处来自同一份稿。两条有实际广告调用超时码的测试句都保留了。"
+        "这些原话已经见过，按原词检索也能圈出 7 处。"
+    )
+
+
 def probe_draft_observation(folder):
     raw = (folder / "PROBE_DRAFT.json").read_text(encoding="utf-8")
     if (
@@ -3160,6 +3176,8 @@ def checkpoint(folder=ROOT):
 {probe_pages_observation(folder)}
 
 {probe_draft_observation(folder)}
+
+{deadline_observation(folder)}
 
 **为什么还要保留原证据？** [一次真实的版本归属争议](HARNESS_TRANSFER.md#第一百九十八轮结果)中，第 2 步收到停止事件，第 24、25 步拿到订单日志。第 27 步终稿写三单走了旧版，复核器又断定旧实例已退出。两边都缺能确认实际承接实例的证据。[回看 42 份稿](HARNESS_TRANSFER.md#第一百九十九轮结果)，没再发现一份同样的矛盾。
 
