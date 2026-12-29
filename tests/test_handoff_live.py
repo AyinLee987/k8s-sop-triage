@@ -46,6 +46,25 @@ def synthetic(path: Path):
     )
 
 
+def test_only_verified_first_scene_allows_source_restart(tmp_path, monkeypatch):
+    scene = tmp_path / "scene"
+    scene.mkdir()
+    (scene / "status").write_text("T failed")
+    monkeypatch.setattr(live, "seal", lambda lab: [{"case": "FV08", "slot": "scene"}])
+    confirm = live.grade.confirmed_restore
+    with pytest.raises(ValueError):
+        confirm(tmp_path, scene, "FV08", live.grade.CASES, live.grade.SEED)
+    with pytest.raises(ValueError):
+        confirm(tmp_path, scene, "FV01", **live.CHECKS)
+    monkeypatch.setattr(live.restart, "verify", lambda *args: {"postcheck": "other"})
+    with pytest.raises(ValueError):
+        confirm(tmp_path, scene, "FV08", **live.CHECKS)
+    monkeypatch.setattr(
+        live.restart, "verify", lambda *args: {"postcheck": "source_changed"}
+    )
+    confirm(tmp_path, scene, "FV08", **live.CHECKS)
+
+
 def test_complete(tmp_path):
     synthetic(tmp_path)
     info = live.handoff(tmp_path, "B")

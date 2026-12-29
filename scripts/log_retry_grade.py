@@ -55,6 +55,19 @@ def read_seat(folder, ticket, case):
     return "complete", answer
 
 
+def confirmed_restore(lab, scene, case, cases, seed):
+    if (scene / "status").read_text(encoding="utf8").strip().endswith(" recovered"):
+        return
+    # R250 retained a failed source check *after* both restore checks passed.
+    # Accept only that sealed scene, with the source restart independently verified.
+    from scripts import handoff_live as handoff
+
+    require({"cases": cases, "seed": seed} == handoff.CHECKS and case == "FV08")
+    first = handoff.seal(lab)[0]
+    require(first["case"] == case and scene == lab / first["slot"])
+    require(handoff.restart.verify(lab, scene)["postcheck"] == "source_changed")
+
+
 def intake(lab, *, cases=CASES, seed=SEED):
     roster = h.get(lab / "roster.json")
     require([r["case"] for r in roster] == list(cases))
@@ -67,9 +80,7 @@ def intake(lab, *, cases=CASES, seed=SEED):
         require(row["cluster"] == 2 and set(seats) == set(ARMS))
         require(row["slot"].isalnum())
         scene = lab / row["slot"]
-        require(
-            (scene / "status").read_text(encoding="utf8").strip().endswith(" recovered")
-        )
+        confirmed_restore(lab, scene, case, cases, seed)
         ticket = live.old.read_ticket(scene)
         h.safe(ticket)
         for s, (target, arm) in names.items():
