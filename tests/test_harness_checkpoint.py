@@ -13,6 +13,21 @@ def test_generated_checkpoint_matches_checked_in_copy():
     )
 
 
+def test_missing_witness_is_not_a_failed_answer(tmp_path):
+    for name in (
+        "INCIDENT_COPY.json",
+        "PROBE_REFERENCE.json",
+        "INCIDENT_HANDOFFS.csv",
+        "ROW_DELIVERY.csv",
+        "REJECTED_ORDER.csv",
+        "REJECTION_HANDOFF.csv",
+    ):
+        shutil.copyfile(report.ROOT / name, tmp_path / name)
+    _alter_reading(tmp_path, "LARGE_DELIVERY.csv", {"session": "03"}, {"exact": "101"})
+    with pytest.raises(ValueError, match="witnesses"):
+        report.replay_observation(tmp_path)
+
+
 def test_recent_outcomes_distinguish_visibility_from_wrong_decisions():
     orders = report.order_pair_observation(report.ROOT)
     assert "444 毫秒" in orders and "1/16" in orders and "四稿都没改" in orders

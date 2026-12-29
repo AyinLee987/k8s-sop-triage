@@ -1691,6 +1691,94 @@ def symptom_arrival_observation(folder):
     )
 
 
+def replay_observation(folder):
+    """Check the stored evidence before including the replay findings."""
+    control = json.loads((folder / "INCIDENT_COPY.json").read_text(encoding="utf8"))[
+        "controls"
+    ]
+    probes = json.loads((folder / "PROBE_REFERENCE.json").read_text(encoding="utf8"))[
+        "tolerance_ms"
+    ]
+    sessions = load(folder, "INCIDENT_HANDOFFS", ("session",), 4)
+    marked = load(folder, "LARGE_DELIVERY", ("stream", "arm", "set"), 18)
+    small = load(folder, "ROW_DELIVERY", ("session",), 9)
+    orders = load(folder, "REJECTED_ORDER", ("pod", "trial"), 36)
+    desk = load(folder, "REJECTION_HANDOFF", ("session",), 24)
+    if (
+        [
+            (control[n]["orders"], control[n]["success"], control[n]["failed"])
+            for n in ("before", "observed", "after")
+        ]
+        != [(15, 15, 0), (16, 0, 16), (1, 1, 0)]
+        or not all(
+            r["eligibility"] == "receipt_mismatch"
+            and r["handoff_match"] == "2"
+            and int(r["report_ms"]) <= 720000
+            and int(r["query_match"]) == 20
+            for r in sessions
+        )
+        or sum(int(r["query_count"]) for r in sessions) != 93
+        or sum(int(r["mismatch_count"]) for r in sessions) != 13
+        or not all(r["same"] == "1" and "0" not in r["exact"] for r in small)
+    ):
+        raise ValueError("recheck incident controls and delivery totals")
+    expected = {
+        (stream, arm, str(i))
+        for stream in ("frontend", "loadgenerator", "recommendationservice")
+        for arm in ("full", "selected")
+        for i in (1, 2, 3)
+    }
+    for r in marked:
+        hidden = r["arm"] == "full" and r["stream"] in ("frontend", "loadgenerator")
+        if (
+            r["status"] != "0"
+            or r["issues"]
+            or r["actions"] != "1"
+            or r["receipts"] != "1"
+            or r["exact"] != "111"
+            or r["mcp_marks"] != ("101" if hidden else "111")
+            or (r["stream"], r["arm"], r["set"]) not in expected
+        ):
+            raise ValueError("recheck large page witnesses")
+    for ms in ("10", "50", "100"):
+        p = probes[ms]
+        if (
+            p["unresolved"]
+            or p["removed_per_window"] != [10, 12]
+            or not all(3000 <= abs(x) < 5500 for x in p["all"]["shift_ms"])
+            or max(abs(x) for x in p["ordered_clean"]["shift_ms"]) >= 1
+            or max(abs(x) for pair in p["fixed"]["shifts_ms"] for x in pair) >= 1
+        ):
+            raise ValueError("recheck fixed probe alignment")
+    if (
+        [
+            sum(r[k] == r["reference"] for r in orders)
+            for k in ("total_only", "add_duration", "add_start", "both_fields")
+        ]
+        != [6, 12, 24, 36]
+        or Counter((r["first"], r["paired"][1]) for r in desk)
+        != Counter(
+            {
+                ("start", "C"): 8,
+                ("start", "U"): 4,
+                ("duration", "C"): 4,
+                ("duration", "U"): 8,
+            }
+        )
+        or not all(r["valid"] == "1" for r in desk)
+    ):
+        raise ValueError("recheck timing handoffs")
+    return """### 真实集群回放中容易误判的三件事
+
+**轨迹中缺了一行，不能直接说 Agent 没拿到。** 在[隔离副本](HARNESS_TRANSFER.md#第一百三十二轮结果)中，健康期下单 15 次成功，改错支付目标后观测窗 16 次下单全失败，保留其他改动、恢复支付地址后首笔成功。[4 次独立诊断](HARNESS_TRANSFER.md#第一百三十三轮结果)均按时交了两稿，有 13/93 次查询的公开完成记录和服务端原文不一致。按原计划全部排除，没有用来估算首错率。
+
+| 排障时的判断 | 实测与建议 |
+|---|---|
+| 轨迹没显示中间这行，当时就读不到吗 | [小页实验](HARNESS_TRANSFER.md#第一百三十一轮结果)未复现缺行。[大页实验](HARNESS_TRANSFER.md#第一百三十五轮结果)有 6 次记录里找不到中间标记，但 6 次都准确交接了该行号和独立随机串。先核工具端实际返回。 |
+| 两组探针都晚了，可以认定网络有问题吗 | [按日志顺序硬配](HARNESS_TRANSFER.md#第一百三十四轮结果)会把外部轮询算进来，产生 3–5 秒偏移。清除已核轮询后不到 1 毫秒。先核同一来源和周期，尚未复现旧案的 600 毫秒偏移。 |
+| 失败订单慢到告警线，先查扣款多久还是何时开始 | [36 笔拒付实验](REJECTED_ORDER.svg)只给总时长能定位 6 笔，补扣款时长能定位 12 笔，改补开始时刻能定位 24 笔。另做[交接验证](HARNESS_TRANSFER.md#第一百三十轮结果)，先补开始时刻判清 8/12，先补时长判清 4/12。 |"""
+
+
 def checkpoint(folder=ROOT):
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
         old = [r for r in csv.DictReader(stream) if r["phase"] == "transfer"]
@@ -1740,6 +1828,8 @@ def checkpoint(folder=ROOT):
     return f"""# 排障 Agent 自纠进度
 
 **保留原 SOP。** Sol 复核时能指出个别错误原句，尚未证明能稳定找准首次跑偏的位置。
+
+{replay_observation(folder)}
 
 ### Agent 能自己找到最早写错的那一步吗
 
