@@ -2590,6 +2590,29 @@ def currency_observation(folder):
     )
 
 
+def history_risks_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import history_review_pairs as pairs
+
+        results = pairs.read(folder)["196"]
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    original, shown, wrong, unsure = (
+        sum(r["linked"][k] for r in results)
+        for k in ("original", "shown", "wrong", "unsure")
+    )
+    if (original, shown, wrong, unsure) != (42, 28, 2, 2):
+        raise ValueError("verify HolmesGPT grouped evidence")
+    return (
+        f"[合并正文与清单的重复提醒](HARNESS_TRANSFER.md#第一百九十七轮结果)时，即便要求共同服务名或时间，"
+        f"HolmesGPT 两遍共 {original} 条会压到 {shown} 组，仍错并 {wrong} 对，另有 {unsure} 对未决。"
+        "同一服务上，版本时序和容器限流可能要分别核查。"
+    )
+
+
 def history_transfer_observation(folder):
     if not __package__:
         sys.path.insert(0, str(ROOT.parent))
@@ -2976,11 +2999,9 @@ def checkpoint(folder=ROOT):
 | 存反思，允许下次按需查阅 | [分工加经验库](HARNESS_ABLATION.csv)动作正确 {experiment("lib_split")}，普通 {experiment("base")}。仍有一次移走真实前端限流 | 保留候选，不发布 |
 | 用旧案检查回退 | [核对独立异常源](FV_REMOVAL_VETO.csv)移走多报 {exits("extra")}，误移真因 {exits("cause")}，也移走了 {exits("unknown")} 个归属未定的条目 | 待查线索必须另存 |
 
-### 哪些错误能定位到具体步骤
+### Agent 能自己指出哪一步出了问题吗？
 
-{history_scope_observation(folder)}
-
-{history_first_observation(folder)}
+**可以在终稿中定位首次明确归类，还不能稳定定位首次错误操作。** [逐稿对照](HISTORY_FIRST.svg)中，7 个目标来自 6 个已见现场。3 处在正文，4 处到清单才首次列为次因。
 
 {history_specific_observation(folder)}
 
@@ -2988,7 +3009,18 @@ def checkpoint(folder=ROOT):
 
 {history_transfer_observation(folder)}
 
+**为什么还要保留原证据？** [一次真实的版本归属争议](HARNESS_TRANSFER.md#第一百九十八轮结果)中，第 2 步收到停止事件，第 24、25 步拿到订单日志。第 27 步终稿写三单走了旧版，复核器又断定旧实例已退出。两边都缺能确认实际承接实例的证据。[回看 42 份稿](HARNESS_TRANSFER.md#第一百九十九轮结果)，没再发现一份同样的矛盾。
+
+<details>
+<summary>展开首次归类、填表、交接和时间复算的证据</summary>
+
+{history_scope_observation(folder)}
+
+{history_first_observation(folder)}
+
 {history_form_observation(folder)}
+
+{history_risks_observation(folder)}
 
 {first_review}
 
@@ -2997,6 +3029,8 @@ def checkpoint(folder=ROOT):
 ### 少查一页，交接会更准吗
 
 {scope_handoff_observation(folder)}
+
+</details>
 
 <details>
 <summary>展开订单指标、广告降级、RPC 证据、首次误判和限流复核</summary>
