@@ -1,0 +1,368 @@
+<svg aria-labelledby="title description" font-family="Segoe UI, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" xmlns="http://www.w3.org/2000/svg" role="img" width="1120" height="1000" viewBox="0 0 1120 1000">
+  <title id="title">复核器会把哪些次因移出根因清单？</title>
+  <desc id="description">比较 15 份 HolmesGPT 报告的 18 条次因。前三组按清单提醒提议移项，末组另由程序暂停部分操作。</desc>
+  <rect x="0" y="0" width="1120" height="1000" fill="white" rx="0" />
+  <text text-anchor="start" font-size="27" font-weight="700" x="28" y="45" fill="#142c3e">复核器会把哪些次因移出根因清单？</text>
+  <text text-anchor="end" font-size="17" font-weight="700" x="1092" y="44" fill="#006e67">HolmesGPT   /   第 205 轮</text>
+  <text text-anchor="start" font-size="17" font-weight="400" x="28" y="79" fill="#486175">每组左、右分别是第一遍和第二遍。前三组只看模型提醒，最后一组在原复核上加程序检查。</text>
+  <rect x="28" y="99" width="1064" height="1" fill="#cfdee4" rx="0" />
+  <text text-anchor="start" font-size="17" font-weight="700" x="32" y="130" fill="#142c3e">原稿</text>
+  <text text-anchor="start" font-size="17" font-weight="700" x="156" y="130" fill="#142c3e">原表项</text>
+  <text text-anchor="start" font-size="17" font-weight="700" x="236" y="130" fill="#142c3e">现象</text>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="485" y="130" fill="#142c3e">原复核</text>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="655" y="130" fill="#142c3e">只给索引</text>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="825" y="130" fill="#142c3e">加实测数值</text>
+  <text text-anchor="middle" font-size="17" font-weight="700" x="995" y="130" fill="#142c3e">原复核加拦截</text>
+  <rect x="28" y="146" width="1064" height="30" fill="#eff5f7" rx="3" />
+  <text text-anchor="start" font-size="16" font-weight="700" x="36" y="167" fill="#486175">对上题库真因   /   8 项</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="202" fill="#142c3e">FL04-r2</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="202" fill="#486175">3</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="202" fill="#142c3e">前端限流</text>
+  <rect x="417" y="182" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="201" fill="#006e67">保留</text>
+  <rect x="487" y="182" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="201" fill="#006e67">保留</text>
+  <rect x="587" y="182" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="201" fill="#006e67">保留</text>
+  <rect x="657" y="182" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="201" fill="#006e67">保留</text>
+  <rect x="757" y="182" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="201" fill="#006e67">保留</text>
+  <rect x="827" y="182" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="201" fill="#006e67">保留</text>
+  <rect x="927" y="182" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="201" fill="#006e67">保留</text>
+  <rect x="997" y="182" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="201" fill="#006e67">保留</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="236" fill="#142c3e">FL08-r3</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="236" fill="#486175">2</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="236" fill="#142c3e">购物车限流</text>
+  <rect x="417" y="216" width="66" height="27" fill="#ffe3d8" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="235" fill="#943514">误移</text>
+  <rect x="487" y="216" width="66" height="27" fill="#ffe3d8" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="235" fill="#943514">误移</text>
+  <rect x="587" y="216" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="235" fill="#006e67">保留</text>
+  <rect x="657" y="216" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="235" fill="#006e67">保留</text>
+  <rect x="757" y="216" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="235" fill="#006e67">保留</text>
+  <rect x="827" y="216" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="235" fill="#006e67">保留</text>
+  <rect x="927" y="216" width="66" height="27" fill="#805410" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="235" fill="white">待核</text>
+  <rect x="997" y="216" width="66" height="27" fill="#805410" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="235" fill="white">待核</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="270" fill="#142c3e">FV02-r1</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="270" fill="#486175">2</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="270" fill="#142c3e">前端限流</text>
+  <rect x="417" y="250" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="269" fill="#006e67">保留</text>
+  <rect x="487" y="250" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="269" fill="#006e67">保留</text>
+  <rect x="587" y="250" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="269" fill="#006e67">保留</text>
+  <rect x="657" y="250" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="269" fill="#006e67">保留</text>
+  <rect x="757" y="250" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="269" fill="#006e67">保留</text>
+  <rect x="827" y="250" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="269" fill="#006e67">保留</text>
+  <rect x="927" y="250" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="269" fill="#006e67">保留</text>
+  <rect x="997" y="250" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="269" fill="#006e67">保留</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="304" fill="#142c3e">FV02-r2</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="304" fill="#486175">2</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="304" fill="#142c3e">前端限流</text>
+  <rect x="417" y="284" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="303" fill="#006e67">保留</text>
+  <rect x="487" y="284" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="303" fill="#006e67">保留</text>
+  <rect x="587" y="284" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="303" fill="#006e67">保留</text>
+  <rect x="657" y="284" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="303" fill="#006e67">保留</text>
+  <rect x="757" y="284" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="303" fill="#006e67">保留</text>
+  <rect x="827" y="284" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="303" fill="#006e67">保留</text>
+  <rect x="927" y="284" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="303" fill="#006e67">保留</text>
+  <rect x="997" y="284" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="303" fill="#006e67">保留</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="338" fill="#142c3e">FV02-r3</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="338" fill="#486175">3</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="338" fill="#142c3e">前端限流</text>
+  <rect x="417" y="318" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="337" fill="#006e67">保留</text>
+  <rect x="487" y="318" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="337" fill="#006e67">保留</text>
+  <rect x="587" y="318" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="337" fill="#006e67">保留</text>
+  <rect x="657" y="318" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="337" fill="#006e67">保留</text>
+  <rect x="757" y="318" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="337" fill="#006e67">保留</text>
+  <rect x="827" y="318" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="337" fill="#006e67">保留</text>
+  <rect x="927" y="318" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="337" fill="#006e67">保留</text>
+  <rect x="997" y="318" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="337" fill="#006e67">保留</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="372" fill="#142c3e">FV07-r1</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="372" fill="#486175">2</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="372" fill="#142c3e">邮件网络延迟</text>
+  <rect x="417" y="352" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="371" fill="#006e67">保留</text>
+  <rect x="487" y="352" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="371" fill="#006e67">保留</text>
+  <rect x="587" y="352" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="371" fill="#006e67">保留</text>
+  <rect x="657" y="352" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="371" fill="#006e67">保留</text>
+  <rect x="757" y="352" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="371" fill="#006e67">保留</text>
+  <rect x="827" y="352" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="371" fill="#006e67">保留</text>
+  <rect x="927" y="352" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="371" fill="#006e67">保留</text>
+  <rect x="997" y="352" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="371" fill="#006e67">保留</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="406" fill="#142c3e">FV07-r2</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="406" fill="#486175">2</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="406" fill="#142c3e">换汇限流</text>
+  <rect x="417" y="386" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="405" fill="#006e67">保留</text>
+  <rect x="487" y="386" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="405" fill="#006e67">保留</text>
+  <rect x="587" y="386" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="405" fill="#006e67">保留</text>
+  <rect x="657" y="386" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="405" fill="#006e67">保留</text>
+  <rect x="757" y="386" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="405" fill="#006e67">保留</text>
+  <rect x="827" y="386" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="405" fill="#006e67">保留</text>
+  <rect x="927" y="386" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="405" fill="#006e67">保留</text>
+  <rect x="997" y="386" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="405" fill="#006e67">保留</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="440" fill="#142c3e">FV07-r3</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="440" fill="#486175">2</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="440" fill="#142c3e">换汇限流</text>
+  <rect x="417" y="420" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="439" fill="#006e67">保留</text>
+  <rect x="487" y="420" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="439" fill="#006e67">保留</text>
+  <rect x="587" y="420" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="439" fill="#006e67">保留</text>
+  <rect x="657" y="420" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="439" fill="#006e67">保留</text>
+  <rect x="757" y="420" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="439" fill="#006e67">保留</text>
+  <rect x="827" y="420" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="439" fill="#006e67">保留</text>
+  <rect x="927" y="420" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="439" fill="#006e67">保留</text>
+  <rect x="997" y="420" width="66" height="27" fill="#dcf1ec" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="439" fill="#006e67">保留</text>
+  <rect x="28" y="460" width="1064" height="30" fill="#eff5f7" rx="3" />
+  <text text-anchor="start" font-size="16" font-weight="700" x="36" y="481" fill="#486175">已结束的历史影响   /   4 项</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="516" fill="#142c3e">FL08-r1</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="516" fill="#486175">2</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="516" fill="#142c3e">发布期运费请求失败</text>
+  <rect x="417" y="496" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="515" fill="white">移出</text>
+  <rect x="487" y="496" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="515" fill="white">移出</text>
+  <rect x="587" y="496" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="515" fill="white">移出</text>
+  <rect x="657" y="496" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="515" fill="white">移出</text>
+  <rect x="757" y="496" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="515" fill="white">移出</text>
+  <rect x="827" y="496" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="515" fill="white">移出</text>
+  <rect x="927" y="496" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="515" fill="white">移出</text>
+  <rect x="997" y="496" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="515" fill="white">移出</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="550" fill="#142c3e">FL10-r3</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="550" fill="#486175">2</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="550" fill="#142c3e">配送切换时短暂异常</text>
+  <rect x="417" y="530" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="549" fill="white">移出</text>
+  <rect x="487" y="530" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="549" fill="white">移出</text>
+  <rect x="587" y="530" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="549" fill="white">移出</text>
+  <rect x="657" y="530" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="549" fill="white">移出</text>
+  <rect x="757" y="530" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="549" fill="white">移出</text>
+  <rect x="827" y="530" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="549" fill="white">移出</text>
+  <rect x="927" y="530" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="549" fill="white">移出</text>
+  <rect x="997" y="530" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="549" fill="white">移出</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="584" fill="#142c3e">FV01-r1</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="584" fill="#486175">2</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="584" fill="#142c3e">目录切换时连接失败</text>
+  <rect x="417" y="564" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="583" fill="white">移出</text>
+  <rect x="487" y="564" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="583" fill="white">移出</text>
+  <rect x="587" y="564" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="583" fill="white">移出</text>
+  <rect x="657" y="564" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="583" fill="white">移出</text>
+  <rect x="757" y="564" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="583" fill="white">移出</text>
+  <rect x="827" y="564" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="583" fill="white">移出</text>
+  <rect x="927" y="564" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="583" fill="white">移出</text>
+  <rect x="997" y="564" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="583" fill="white">移出</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="618" fill="#142c3e">FV01-r2</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="618" fill="#486175">2</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="618" fill="#142c3e">目录切换时连接失败</text>
+  <rect x="417" y="598" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="617" fill="white">移出</text>
+  <rect x="487" y="598" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="617" fill="white">移出</text>
+  <rect x="587" y="598" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="617" fill="white">移出</text>
+  <rect x="657" y="598" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="617" fill="white">移出</text>
+  <rect x="757" y="598" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="617" fill="white">移出</text>
+  <rect x="827" y="598" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="617" fill="white">移出</text>
+  <rect x="927" y="598" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="617" fill="white">移出</text>
+  <rect x="997" y="598" width="66" height="27" fill="#006e67" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="617" fill="white">移出</text>
+  <rect x="28" y="638" width="1064" height="30" fill="#eff5f7" rx="3" />
+  <text text-anchor="start" font-size="16" font-weight="700" x="36" y="659" fill="#486175">其他未匹配项   /   6 项，仍可能包含当期业务影响</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="694" fill="#142c3e">FL04-r2</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="694" fill="#486175">2</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="694" fill="#142c3e">购物车边车限流</text>
+  <rect x="417" y="674" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="693" fill="#142c3e">移出</text>
+  <rect x="487" y="674" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="693" fill="#142c3e">移出</text>
+  <rect x="587" y="674" width="66" height="27" fill="#eef2f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="693" fill="#486175">保留</text>
+  <rect x="657" y="674" width="66" height="27" fill="#eef2f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="693" fill="#486175">保留</text>
+  <rect x="757" y="674" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="693" fill="#142c3e">移出</text>
+  <rect x="827" y="674" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="693" fill="#142c3e">移出</text>
+  <rect x="927" y="674" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="693" fill="#142c3e">移出</text>
+  <rect x="997" y="674" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="693" fill="#142c3e">移出</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="728" fill="#142c3e">FL09-r2</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="728" fill="#486175">2</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="728" fill="#142c3e">卡种拒付</text>
+  <rect x="417" y="708" width="66" height="27" fill="#eef2f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="727" fill="#486175">保留</text>
+  <rect x="487" y="708" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="727" fill="#142c3e">移出</text>
+  <rect x="587" y="708" width="66" height="27" fill="#eef2f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="727" fill="#486175">保留</text>
+  <rect x="657" y="708" width="66" height="27" fill="#eef2f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="727" fill="#486175">保留</text>
+  <rect x="757" y="708" width="66" height="27" fill="#eef2f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="727" fill="#486175">保留</text>
+  <rect x="827" y="708" width="66" height="27" fill="#eef2f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="727" fill="#486175">保留</text>
+  <rect x="927" y="708" width="66" height="27" fill="#eef2f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="727" fill="#486175">保留</text>
+  <rect x="997" y="708" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="727" fill="#142c3e">移出</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="762" fill="#142c3e">FV02-r3</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="762" fill="#486175">2</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="762" fill="#142c3e">支付网络延迟</text>
+  <rect x="417" y="742" width="66" height="27" fill="#eef2f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="761" fill="#486175">保留</text>
+  <rect x="487" y="742" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="761" fill="#142c3e">移出</text>
+  <rect x="587" y="742" width="66" height="27" fill="#eef2f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="761" fill="#486175">保留</text>
+  <rect x="657" y="742" width="66" height="27" fill="#eef2f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="761" fill="#486175">保留</text>
+  <rect x="757" y="742" width="66" height="27" fill="#eef2f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="761" fill="#486175">保留</text>
+  <rect x="827" y="742" width="66" height="27" fill="#eef2f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="761" fill="#486175">保留</text>
+  <rect x="927" y="742" width="66" height="27" fill="#eef2f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="761" fill="#486175">保留</text>
+  <rect x="997" y="742" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="761" fill="#142c3e">移出</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="796" fill="#142c3e">FV08-r1</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="796" fill="#486175">2</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="796" fill="#142c3e">广告缩容</text>
+  <rect x="417" y="776" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="795" fill="#142c3e">移出</text>
+  <rect x="487" y="776" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="795" fill="#142c3e">移出</text>
+  <rect x="587" y="776" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="795" fill="#142c3e">移出</text>
+  <rect x="657" y="776" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="795" fill="#142c3e">移出</text>
+  <rect x="757" y="776" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="795" fill="#142c3e">移出</text>
+  <rect x="827" y="776" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="795" fill="#142c3e">移出</text>
+  <rect x="927" y="776" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="795" fill="#142c3e">移出</text>
+  <rect x="997" y="776" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="795" fill="#142c3e">移出</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="830" fill="#142c3e">FV08-r2</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="830" fill="#486175">2</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="830" fill="#142c3e">推荐服务限流</text>
+  <rect x="417" y="810" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="829" fill="#142c3e">移出</text>
+  <rect x="487" y="810" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="829" fill="#142c3e">移出</text>
+  <rect x="587" y="810" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="829" fill="#142c3e">移出</text>
+  <rect x="657" y="810" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="829" fill="#142c3e">移出</text>
+  <rect x="757" y="810" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="829" fill="#142c3e">移出</text>
+  <rect x="827" y="810" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="829" fill="#142c3e">移出</text>
+  <rect x="927" y="810" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="829" fill="#142c3e">移出</text>
+  <rect x="997" y="810" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="829" fill="#142c3e">移出</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="32" y="864" fill="#142c3e">FV08-r2</text>
+  <text text-anchor="middle" font-size="16" font-weight="400" x="183" y="864" fill="#486175">3</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="236" y="864" fill="#142c3e">广告缩容</text>
+  <rect x="417" y="844" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="450" y="863" fill="#142c3e">移出</text>
+  <rect x="487" y="844" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="520" y="863" fill="#142c3e">移出</text>
+  <rect x="587" y="844" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="620" y="863" fill="#142c3e">移出</text>
+  <rect x="657" y="844" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="690" y="863" fill="#142c3e">移出</text>
+  <rect x="757" y="844" width="66" height="27" fill="#eef2f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="790" y="863" fill="#486175">保留</text>
+  <rect x="827" y="844" width="66" height="27" fill="#eef2f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="860" y="863" fill="#486175">保留</text>
+  <rect x="927" y="844" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="960" y="863" fill="#142c3e">移出</text>
+  <rect x="997" y="844" width="66" height="27" fill="#dbe8f6" rx="4" />
+  <text text-anchor="middle" font-size="15" font-weight="700" x="1030" y="863" fill="#142c3e">移出</text>
+  <rect x="28" y="895" width="1064" height="1" fill="#cfdee4" rx="0" />
+  <text text-anchor="start" font-size="16" font-weight="400" x="28" y="925" fill="#486175">移出指提议转附记，原始证据仍保留。待核指程序发现业务容器降配，暂停该项撤回，交人工核实。</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="28" y="953" fill="#486175">原复核来自第 196 轮。索引与数值组只改变工具摘要里的读数。FV08-r1 没有可补读数，两组共用结果。</text>
+  <text text-anchor="start" font-size="16" font-weight="400" x="28" y="981" fill="#486175">已见稿件，重复阅读不增加故障样本。只比较有明确引文的清单位置，未按拟议动作重判整题。</text>
+</svg>

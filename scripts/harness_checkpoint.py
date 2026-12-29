@@ -2707,6 +2707,20 @@ def history_cross_observation(folder):
     )
 
 
+def history_quota_observation(folder):
+    raw = (folder / "HOLMES_QUOTA_REVIEW.json").read_text(encoding="utf-8")
+    if (
+        hashlib.sha256(raw.encode()).hexdigest()
+        != "0b2b8a91e27151637221576cfd2fedbf08cf3d3397997bb5061cf54297ed9eb6"
+    ):
+        raise ValueError("recheck secondary warnings and manual holds")
+    return (
+        "[回查限流证据](HARNESS_TRANSFER.md#第二百零四轮结果)，第 5 轮已能核对购物车降配，无法锁定具体慢请求。"
+        "[18 条次因逐项对照](HOLMES_QUOTA_REVIEW.svg)中，给证据索引或再给数值，两遍均保住 8 条真因，找到 4 条历史误报。"
+        "补数字后新增一条边车提醒，也少了一条广告提醒。未重判整题。"
+    )
+
+
 def history_revision_observation(folder):
     # The independent regrader uses the V4 YAML. Pin its assessed ledger for -I -S.
     raw = (folder / "HISTORY_REVISIONS.json").read_text(encoding="utf-8")
@@ -3074,6 +3088,8 @@ def checkpoint(folder=ROOT):
 {history_transfer_observation(folder)}
 
 {history_cross_observation(folder)}
+
+{history_quota_observation(folder)}
 
 **为什么还要保留原证据？** [一次真实的版本归属争议](HARNESS_TRANSFER.md#第一百九十八轮结果)中，第 2 步收到停止事件，第 24、25 步拿到订单日志。第 27 步终稿写三单走了旧版，复核器又断定旧实例已退出。两边都缺能确认实际承接实例的证据。[回看 42 份稿](HARNESS_TRANSFER.md#第一百九十九轮结果)，没再发现一份同样的矛盾。
 
