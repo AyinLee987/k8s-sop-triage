@@ -4659,3 +4659,12 @@ FL03-r3 报两段合计，FL10-r2 写支付后区间含清车，都不计这种�
 - **自查。** 30 份终稿均未指出当时就已存在的错误，三项结构化判断均与各自第三稿一致。那句把未命中关键词简写为日志无错的表述没在自查中指出，终稿未沿用。没有获得可计分的自主回指案例，也不能从未定转选对推出自纠有效。
 - **成本。** 30 次 gpt-6.2-sol high，90 次登记与 30 次终稿全部通过回执核验。输入含工具协议、历史和缓存。两条组比一条组多约 2.6% 输入，但都没有证明比上轮单次交付更省。会话结构、证据格式与缓存不同，不推算费用。两条组满足后续查询的筛选门槛，优先检查对照可得性和错误归因反例，无需据此训练模型。
 - **复算。** `python -m scripts.rpc_handoff_score` 重算。四个阶段依次为三次登记和最终交接。每项为首查、另查、具体成因是否证实。用量三列依次为输入输出合计、缓存输入、输出。原句及凭据只保留在本地。一个场景每组仅一次，分母是场景数，不能当成 90 次独立故障。
+
+## 第一百七十八轮提案 v1
+
+**旧 V4 能直接做两条对照吗？** 前两轮用两个等价副本和两个调用方。若工单只有一个实例，或没有按实例关联的同窗调用，这种方法在原工具中可能根本拿不到输入。把它写成必查项会白耗查询。先审可得性，暂不新增采集器。
+
+- 生产初判。单个部署可能没有等价副本，滚动更新也会同时出现新旧版本。原 [V4 记录](V4.md)提到单副本更新。[Deployment API](https://kubernetes.io/docs/reference/kubernetes-api/apps/deployment-v1/#DeploymentSpec)未指定副本数时默认为 1。[EndpointSlice 的状态说明](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/#conditions)区分服务中、终止中和就绪，光数名字不能确定同时服务。
+- 一审。只数清单会漏滚动更新，改按 34 份原工单里同一基础服务出现多少个 Pod 名分组，并对两个模型各自的工单摘要和查询回执计数核验。另报同修订名与不同修订名。沿用历史归组，名称不是 UID。按题目答案列出的每个网络对象作事后核查，不用题目标签替代证据。单列全部题目、涉及网络的题目和网络对象。没有双行只能说明表中没有，不把表当完整实例清单。
+- 二审。即使有双行，也须有调用方、服务副本、方法、时间窗与尝试对应关系。[OBI 1.0 RPC 指标](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/blob/v1.0.0/pkg/export/attributes/attr_defs.go#L425-L441)和[当前导出说明](https://opentelemetry.io/docs/zero-code/obi/configure/export-data/)与[项目配置](../monitoring/obi-values.yaml)分开核对。[Grafana 服务图](https://grafana.com/docs/tempo/latest/metrics-from-traces/service_graphs/)要等待另一端记录，[实现](https://github.com/grafana/tempo/blob/main/modules/generator/processor/servicegraphs/servicegraphs.go#L418-L438)仍将两端时长写成两个直方图。参考[本项目换序反例](RPC_MEDIANS.md)。不能把两端直方图之差当成逐笔差值的分布。这里不假定实验时启用了当前的监控部署。
+- 锁定。优先核对 34 份原始工单表、68 次诊断存下的请求类别、已记录工具的公开范围及项目部署模板。读取原件后只导出匿名计数。程序区分无同服务第二名称、有第二名称但修订不一、同修订多名称。另计是否查询过 Endpoints、EndpointSlice、日志。查询回执只有摘要时，内容一律记未知，不称为查到。只有能直接核实两种对照及配对耗时才报可回放；没有即可停止向旧题移植，说明缺少的最小证据。约 5–10 分钟，仅读本地存档，不改集群，不调用模型。可执行。
