@@ -3659,3 +3659,14 @@ FL03-r3 报两段合计，FL10-r2 写支付后区间含清车，都不计这种�
 - 程序和 Sol 的查证顺序相符 15/17。差异在 3、16 号，业务慢且可见的那路探针慢，程序会先查它，Sol 希望保留两路不排序。仅凭这一点无法断言哪种顺序会更快恢复。各窗口共享同一次实验条件。Redis 成功次数在两个慢例中恰有 13 次与 14 次的差别，首稿没有拿次数猜位置。这里没有测模型会不会主动去取这张表。
 - [逐份首稿和窗口映射](CART_PROBE_HANDOFF.json)将 37 份投影按完整输入合并。source 内 0 指第 51 轮，A 隐去两桶，B 都给，C、R 分别隐去购物车和 Redis。外层 A 指首稿。17 次独立 Sol high、无工具，CLI 用时合计 156.58 秒，输入 191,488 tokens，其中缓存 69,632，输出 1,945。校验时发现 CLI 结束与本地解码完成时间相差 0–0.02 秒，已分开核对，未重跑会话。
 - 运行 `python -B -m scripts.cart_probe_handoff_eval` 复算。[读取规则](../scripts/cart_probe_handoff.py)仅使用页面可见内容。加 `--private <会话目录>` 可逐项核验输入、结构、实际回执和工具记录。公开版可核首稿，不能代替原始会话。
+
+## 第一百四十九轮提案 v1　下单有段等待没解释清，四个方法先查谁
+
+**先验证能改变补查顺序的读数，暂不重写旧报告。** 已有[交班实验](CHECKOUT_INTERVALS.md#复核清单里为什么有扣款)六次收到提示都把四项放回，两次双提示还降级了前端主因。第 40 轮仅补词表未保住主因。第 146 轮连起字段与原句，但把配对成功当作修好会高估效果。旧稿不重抽，原来已确认的事项保持原样。这里仅核实能否少查几处，不给旧案补造观测。
+
+- [AgentRx](https://aclanthology.org/2026.findings-emnlp.598/)把违反条件与支持证据放在一起，[AgentDebugX](https://arxiv.org/html/2607.18754v1#S5)再验证重跑结果。[REFLECT 预印本](https://arxiv.org/pdf/2606.09071#page=4)保留出错前缀并定向干预。本轮测试后续调查所需的条件，不回推旧模型如何出错。线上风险参考[微软 Azure 和密歇根大学的灰色故障案例](https://www.usenix.org/conference/srecon24americas/presentation/li)。没有本商城的生产命中率。
+- 该版 [PlaceOrder 到支付成功](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go#L213-L344)会读车、查商品、换汇、询价、扣款。发货、清车、邮件在该标记后。只用原[模拟扣款](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/paymentservice/charge.js#L52-L80)和[假邮件](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/emailservice/email_server.py#L98-L115)、合成身份和演示数据。探针按第 142、147 轮的 [gRPC 检查](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/probe/grpc/grpc.go#L48-L83)与[有效性校验](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/prober/worker.go#L323-L332)。
+- 一审增加两个反例。lab-2 新建受限副本，两个结算实例分别指向原版目录 A 和额外业务等待 185 ms 的目录 B，共用其他依赖。除无入口等待的对照外，每窗只给独占副本之一入口加 185 ± 25 ms。D 目录 A、T 购物车、P 支付、X 汇率、Q 配送。顺序 `-DTPXQ-QXPTD-`，短横线是三次对照。切换先撤旧等待，每窗稳定 20 秒再观测约 75 秒。T 不在原四项里，B 让探针全快时仍有业务等待，也能检查只处理一个慢端会不会漏事。
+- 二审按路径分开。每窗两路各预热 1 单，再每 2.6 秒一次，交错串行各 12 单，逐窗换先手。每单独立合成用户，先加一件指定商品，核成功回执、订单号唯一、商品及数量。逐路核同容器下单开始与支付通过标记严格交替、用户顺序、唯一交易号、客户端单调计时。没有公共交易键，依赖独占流量、一次一单和顺序。预热与加购不计入所测区间。缺单、错序、时间倒退、日志区间超过整次 RPC 20 ms 以上、迟发超过 100 ms、时钟或身份异常即不判。业务和每路存活检查按超过 100 ms 的比例至少 80% 判慢、不超过 20% 判快。探针每窗每路至少 4 次成功，失败、未知、换代或不齐不判。共用探针每窗只计一次。
+- 同一张表对照只看成功、原四候选耗时、再纳入购物车。仅当业务慢、恰有一条路径内探针慢且其余快时先核这条，其余保留。每路只看本路目录。严判要求 13 窗均有效。A 在三个对照快，其余十窗慢。B 全慢。四候选须识别路径内 D、P、X、Q 的全部 14 个观测且无误指，五候选再找回 T 的 4 个，不把另一条路径的 D 或只有应用等待判成目标。另报四项不变时的缺口、恢复和误伤。不能从此确定机制、整单恢复或估计节省的工时。
+- 先做无注入的两单连通性检查。仅缓存镜像和集群内地址，无凭证、真实交易、外发或模型调用。原商城不变。复用前两轮的现场核验和清理。约 25–35 分钟，若身份、目标、数据不可核，保留失败及已完成记录，回收本次资源。可以执行。
