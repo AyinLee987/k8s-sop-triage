@@ -73,8 +73,11 @@ def prompt_input(case, arm):
 
 
 def prepare():
-    items = archive()
-    rng = Random(SEED)
+    return design(archive(), SEED)
+
+
+def design(items, seed):
+    rng = Random(seed)
     order = list(items)
     rng.shuffle(order)
     jobs = [(k, arm) for k in order for arm in rng.sample(["N", "G"], 2)]

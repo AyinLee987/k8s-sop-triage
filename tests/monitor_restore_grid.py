@@ -15,9 +15,18 @@ from triage import log_preview
 m, h, need = p.m, p.h, p.need
 
 
-def grid(prefix, plans):
+def grid(prefix, plans, *, outside=frozenset()):
     arrivals = m.tool_coach._arrivals(prefix, latest_only=False)
     mapping = {pos["issued"]: req["id"] for pos, req, _ in arrivals}
+    need(set(outside) <= {i for i, v in plans.items() if v[2]})
+    for pos, req, reply in arrivals:
+        if pos["issued"] in outside:
+            peers = []
+            need(
+                p.cart._page(req, reply, fill_log_default=True, veto_pages=peers)
+                is None
+                and not peers
+            )
     record = {"messages": prefix}
     stats, checkout = p.symptom_scope.monitor_bounds(record)
     ranks = p.population_ranks.read(record)
@@ -63,7 +72,7 @@ def grid(prefix, plans):
         hidden = {
             mapping[i]: (page.body, shown)
             for i, (page, shown, cost) in plans.items()
-            if cost and i not in restored
+            if cost and i not in restored and i not in outside
         }
         facts = p.project(arrivals, hidden)
         need(

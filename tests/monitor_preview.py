@@ -24,7 +24,7 @@ MODES = ("guarded", "details")
 RESULT = m.DOC / "MONITOR_PREVIEW.json"
 
 
-def plan(data, count):
+def plan(data, count, *, modes=MODES, outside=None):
     """Use the original eligibility checks. Translate archive slots into issue numbers."""
     args = {}
     events = old.trajectory.observation_events(data, log_args=args)
@@ -40,7 +40,7 @@ def plan(data, count):
         req["id"]: (pos, req, reply)
         for pos, req, reply in m.tool_coach._arrivals(batches[-1][1], latest_only=False)
     }
-    plans = {mode: {} for mode in MODES}
+    plans = {mode: {} for mode in modes}
     rows = []
     for event, body, footer, _ in old.log_pages.validated_pages(
         data, events, args, {"frontend"}
@@ -61,7 +61,7 @@ def plan(data, count):
         )
         before = count(msg)
         entry = [issue, at, int(issue != call)]
-        for mode in MODES:
+        for mode in modes:
             page, saved, _ = old._plan(
                 msg, body, footer, params, 20, mode, count, before, editable
             )
@@ -70,8 +70,16 @@ def plan(data, count):
             )
             shown, _ = history._split(full)
             if saved:
-                verified = cart._page(req, reply, fill_log_default=True)
-                need(verified and verified[2] == body)
+                veto = []
+                verified = cart._page(
+                    req, reply, fill_log_default=True, veto_pages=veto
+                )
+                if not verified and outside is not None:
+                    # A rejected reply cannot supply evidence or be a veto-only peer.
+                    need(not veto)
+                    outside.add(issue)
+                else:
+                    need(verified and verified[2] == body)
             need(issue not in plans[mode] and (shown != body) == bool(saved))
             plans[mode][issue] = (full, shown, saved)
             entry.append(saved)

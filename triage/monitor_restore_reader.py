@@ -10,7 +10,7 @@ DESCRIPTION = "补回一张已压缩的前端日志页。issued 填菜单编号�
 
 def options(replies, mask):
     n = len(replies).bit_length() - 1
-    if not (0 <= n <= 7 and len(replies) == 1 << n and 0 <= mask < len(replies)):
+    if not (0 <= n <= 8 and len(replies) == 1 << n and 0 <= mask < len(replies)):
         raise ValueError("invalid receipt grid")
     return [replies[mask | (1 << i)] for i in range(n)]
 

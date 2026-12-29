@@ -119,6 +119,15 @@ def summarize(rows):
     cases = trial.archive()
     jobs, _, lock = trial.prepare()
     require(lock == trial.LOCK and jobs.keys() == rows.keys())
+    return paired(cases, jobs, rows)
+
+
+def paired(cases, jobs, rows):
+    require(rows.keys() == jobs.keys() and len(jobs) == 2 * len(cases))
+    require(
+        {tuple(pair) for pair in jobs.values()}
+        == {(case, a) for case in cases for a in ("N", "G")}
+    )
     usage = Counter()
     groups = {
         name: {part: Counter() for part in ("damaged", "unchanged")}
