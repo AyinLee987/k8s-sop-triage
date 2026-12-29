@@ -88,7 +88,7 @@ def render(data, observations):
             box(25, y, 1150, 34, "#f6f8fa")
         label(68, y + 23, f"{stage:02}", 15, MUTED)
         label(192, y + 23, base.TARGET[code], 17, INK, heavy=code in "LM")
-        if stage in gains:
+        if stage in result["paired"]["selected"]["C_only"]:
             label(296, y + 22, "新增", 14, TEAL, heavy=True)
         for x, (d, a) in zip(xs, COLUMNS, strict=True):
             r = cells[stage, d, a]

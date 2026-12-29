@@ -150,6 +150,7 @@ def analyze(data, recorded):
         "votes": review,
         "calls": score.summarize(rows),
         "paired": schedule,
+        "paired_with_queries_only": score.stable(rows, require_action=True),
         "plans": plan,
         "checkout_gains": gains,
         "passed": passed,

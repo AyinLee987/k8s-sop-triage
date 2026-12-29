@@ -106,6 +106,20 @@ def test_delivery_order_parallel_and_wrapper_batches():
     assert not r["comparable"]
 
 
+def test_voluntary_silence_sensitivity_and_invalid_delivery(examples):
+    entries, reports = examples
+    for k, c in task.design().items():
+        if c[0] == 3 and c[2] == "B":
+            reports[k]["proof"]["calls"] = []
+        if c[0] == 9 and c[2] == "B":
+            reports[k]["proof"]["calls"] = [request(c, None)]
+    rows = outcome.replay(entries, reports)
+    assert outcome.stable(rows)["C_only"] == [2, 3, 10]
+    assert outcome.stable(rows, require_action=True)["C_only"] == [2, 10]
+    for metric in outcome.KEYS:
+        assert outcome.stable(rows, metric)["unclear"] == [9]
+
+
 def test_rejection_is_not_a_clean_miss_and_repetition_is_a_real_call():
     cell = (3, "AB", "C", task.OPTIONS)
     r = outcome.trace(cell, report(request(cell, None), request(cell, "M", 5)))

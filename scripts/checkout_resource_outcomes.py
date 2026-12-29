@@ -181,7 +181,7 @@ def summarize(rows):
     return out
 
 
-def stable(rows, metric="selected"):
+def stable(rows, metric="selected", *, require_action=False):
     """Four measurements on one window, never four independent interventions."""
     require(metric in KEYS)
     by_cell = {(r["stage"], r["order"], r["arm"]): r for r in rows.values()}
@@ -200,8 +200,10 @@ def stable(rows, metric="selected"):
         pairs = [
             [by_cell[stage, order, arm] for arm in task.ARMS] for order in task.ORDERS
         ]
+        # A declined or joint first batch can still return a useful page,
+        # but cannot show stable adoption instead of an ambiguous alternative.
         if not all(
-            r["comparable"] if metric == "selected" else not r["issue"]
+            r["comparable"] and (not require_action or r["kind"] != "no_call")
             for p in pairs
             for r in p
         ):
