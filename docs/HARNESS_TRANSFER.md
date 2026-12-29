@@ -6831,3 +6831,10 @@ FV08 的 3 份答卷全部按时提交，故障已复位，临时集群健康检
 - **核验。** 33 份旧稿 76 条根因共有 352 条证据，均来自同一条原始记录。第 250 轮初稿不含证据字段，不回填。264 次 Sol high 有效，输入 3,638,228、缓存 2,289,152、输出 33,411 tokens，新增私档约 2.84 MiB。仅统计次因清单修改，不等于 V4 过题率。没有改动集群、生产 SOP 和基准评分。[输入与签收](../scripts/handoff_evidence_review.py)、[脱敏决定](HANDOFF_EVIDENCE_REVIEW.json)与[复算](../scripts/handoff_evidence_score.py)。
 
 两批均已从私档重放，结果与脱敏文件一致。第 255 轮结束后，交接、历史证据、复核和进度汇总等相关测试 1,442 项通过。
+
+## 第二百五十六轮提案 v1
+
+**FV08 的具体判断从哪一句开始超出证据？** 第 255 轮五稿中，广告和拒卡都可能解释了别的症状。第 233 轮同一现场，一份清单说切换期超时 28 次，另两份写有 24 笔用户请求。另有一条把当前 268 次拒连与页面缺失并列。先找能够复查的具体数字与范围，再决定哪些位置需要提醒。不能把 8 条 V4 多报都预设成事实错误。
+- [Google SRE 工作簿](https://sre.google/workbook/implementing-slos/#critical-user-journeys)用用户旅程区分服务目标，[OpenTelemetry](https://opentelemetry.io/docs/specs/semconv/general/recording-errors/)按操作目的定义错误。[支付规则](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/paymentservice/charge.js#L58-L69)和[前端状态](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/handlers.go#L326-L345)允许一笔卡种拒收返回 500。广告获取失败仍可返回 200。[商品页模板](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/templates/product.html#L76)与[首页模板](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/frontend/templates/home.html)使用广告的方式不同，[第 184 轮](#第一百八十四轮结果)已有首页对照反例。
+- **一审**不以告警行数估算用户体验。只复用第 201、233、250 轮 FV08 已交付的前端日志和采样统计。先按原收集器区分用户和后台，广告告警、拒卡根据相同请求标识、方法、路径、会话、源、时序与完成行匹配。按完成行划分采样前、采样内和余段。核对所有可复原切点。分开报告首页和商品页、HTTP 状态、≥180 ms 与拒卡的交集，不能判成广告直接耗时或已证实的内容缺失。
+- **二审**第 233 轮有时间倒序。保持原行序和已有配对规则，再对已配对记录加唯一开始行与起止差复核。缺行、时钟不合和漏配单列，不用更严口径替换原计数。对第 233 轮三份已知清单核查数值出处，追到工具回包，不猜错误首先发生在哪次查询。第一批 H12/H34 缺同等交付凭据，不能借别场日志填补。只作离线核验，零模型、零新增查询，限 20 分钟。可执行。
