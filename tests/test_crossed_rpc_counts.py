@@ -187,6 +187,28 @@ def test_probe_separation():
     }
 
 
+@pytest.mark.parametrize("reader", [c.groups, c.health])
+def test_disposable_node_must_match_the_entire_inventory(reader):
+    pods, metrics, _ = scene()
+    page = metrics if reader is c.groups else probe_page(pods)
+    expected = reader(NS, pods, page)
+    node = "sop-rpc-0123456789ab-control-plane"
+    for pod in pods.values():
+        pod["spec"]["nodeName"] = node
+    assert reader(NS, pods, page, node=node) == expected
+    with pytest.raises(ValueError):
+        reader(NS, pods, page)
+    for pod in pods.values():
+        pod["spec"]["nodeName"] = "sop-rpc-abcdef012345-control-plane"
+        with pytest.raises(ValueError):
+            reader(NS, pods, page, node=node)
+        pod["spec"]["nodeName"] = node
+    for pod in pods.values():
+        pod["spec"]["nodeName"] = "foreign"
+    with pytest.raises(ValueError):
+        reader(NS, pods, page, node="foreign")
+
+
 def test_probe_rejects_stale_or_malformed_data():
     pods, _, _ = scene()
     page = probe_page(pods)

@@ -235,6 +235,43 @@ def test_admission_defaults_and_reordered_statuses(role):
     )
 
 
+def test_disposable_node_is_explicit_and_must_match_both_reads():
+    node = "sop-rpc-0123456789ab-control-plane"
+    desired = wanted("X")
+    live = reply(desired)
+    live["spec"]["nodeName"] = node
+    member = deepcopy(live)
+    uid = live["metadata"]["uid"]
+    assert rpc.verify(NS, desired, live, [member], uid, node=node) == IPS[0]
+    with pytest.raises(ValueError):
+        rpc.verify(NS, desired, live, [member], uid)
+    member["spec"]["nodeName"] = "sop-rpc-abcdef012345-control-plane"
+    for pod, other in ((live, member), (member, live)):
+        with pytest.raises(ValueError):
+            rpc.verify(NS, desired, pod, [other], uid, node=node)
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        None,
+        "other",
+        "sop-rpc-0123456789a-control-plane",
+        "sop-rpc-0123456789abc-control-plane",
+        "sop-rpc-0123456789AB-control-plane",
+        "sop-rpc-0123456789ag-control-plane",
+        "sop-rpc-0123456789ab-control-plane\n",
+        "sop-rpc-0123456789ab-worker",
+    ],
+)
+def test_matching_untrusted_node_does_not_bypass_validation(node):
+    desired = wanted("A")
+    live = reply(desired)
+    live["spec"]["nodeName"] = node
+    with pytest.raises(ValueError):
+        rpc.verify(NS, desired, live, [live], "instance-A", node=node)
+
+
 @pytest.mark.parametrize(
     "key,value",
     [

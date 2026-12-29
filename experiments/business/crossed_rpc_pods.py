@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+import re
 from copy import deepcopy
 from functools import lru_cache
 from ipaddress import IPv4Address
@@ -23,6 +24,19 @@ PATHS = {
 }
 PROBES = {"livenessProbe", "readinessProbe", "startupProbe"}
 WORKER_PORT = 17070
+
+
+def matches_node(actual, *, node=slow_control.NODE):
+    """Accept only the pinned lab or one explicitly selected disposable RPC node."""
+    return (
+        type(node) is str
+        and type(actual) is str
+        and actual == node
+        and (
+            node == slow_control.NODE
+            or re.fullmatch(r"sop-rpc-[0-9a-f]{12}-control-plane", node) is not None
+        )
+    )
 
 
 @lru_cache(maxsize=2)
@@ -209,7 +223,7 @@ def _container(actual, wanted, current):
     return current["containerID"], current["imageID"]
 
 
-def _validate(pod, wanted, uid):
+def _validate(pod, wanted, uid, *, node=slow_control.NODE):
     meta, spec, status = pod["metadata"], pod["spec"], pod["status"]
     md, original = wanted["metadata"], wanted["spec"]
     require(
@@ -221,7 +235,7 @@ def _validate(pod, wanted, uid):
         and md["labels"].items() <= meta["labels"].items()
         and not meta.get("deletionTimestamp")
         and not meta.get("ownerReferences")
-        and spec["nodeName"] == slow_control.NODE
+        and matches_node(spec["nodeName"], node=node)
         and spec["enableServiceLinks"] is False
         and spec["automountServiceAccountToken"] is False
         and spec.get("serviceAccountName", "default")
@@ -267,15 +281,15 @@ def _validate(pod, wanted, uid):
     return ip, identities
 
 
-def verify(ns, desired, pod, visible, uid):
+def verify(ns, desired, pod, visible, uid, *, node=slow_control.NODE):
     """Require the same named, running instances on both reads and one unique lab IP."""
     try:
         require(type(uid) is str and uid and uid.strip() == uid)
         expected = _reference(ns, desired)
         inventory = tuple(visible)
         (member,) = (p for p in inventory if p["metadata"]["uid"] == uid)
-        ip, instances = _validate(pod, expected, uid)
-        require(_validate(member, expected, uid) == (ip, instances))
+        ip, instances = _validate(pod, expected, uid, node=node)
+        require(_validate(member, expected, uid, node=node) == (ip, instances))
         for other in inventory:
             if other["metadata"]["uid"] == uid:
                 continue

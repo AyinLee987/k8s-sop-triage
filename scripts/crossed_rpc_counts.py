@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from experiments.business import incident_copy
 from experiments.business import slow_control as ctrl
+from experiments.business.crossed_rpc_pods import matches_node
 from scripts import liveness_projection as probes
 from scripts import paired_cfs as pairs
 from scripts import pod_metrics as metrics
@@ -24,7 +25,7 @@ def require(ok):
         raise ValueError("unverified crossed RPC observation")
 
 
-def _inventory(ns, pods):
+def _inventory(ns, pods, *, node=ctrl.NODE):
     """Keep both container names and full runtime identities, independent of their order."""
     labels = incident_copy.labels(ns)
     require(pods.keys() == set(ROLES))
@@ -36,7 +37,10 @@ def _inventory(ns, pods):
         require(md["namespace"] == ns and md["name"] == "rpc-" + role.lower())
         require({**labels, "route": role}.items() <= md["labels"].items())
         require(re.fullmatch("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", md["uid"]))
-        require(not md.get("deletionTimestamp") and spec["nodeName"] == ctrl.NODE)
+        require(
+            not md.get("deletionTimestamp")
+            and matches_node(spec["nodeName"], node=node)
+        )
         require(not spec.get("hostNetwork") and status["phase"] == "Running")
         names = ["client"] if role in "AB" else ["server", "relay"]
         declared = spec["containers"]
@@ -81,9 +85,9 @@ def _inventory(ns, pods):
     return rows, limits
 
 
-def groups(ns, pods, page):
+def groups(ns, pods, page, *, node=ctrl.NODE):
     """Derive container and Pod directories from verified IDs. Never trust a page as a path."""
-    rows, limits = _inventory(ns, pods)
+    rows, limits = _inventory(ns, pods, node=node)
     host = rows["A"]["host"]
     index = pairs._index((list(rows.values()), {host: page}), ns)
     paths = {}
@@ -126,9 +130,9 @@ def counters(raw, quota_m):
     return [quota_m * 100, 100000, *(values[name] for name in COUNTERS)]
 
 
-def health(ns, pods, page):
+def health(ns, pods, page, *, node=ctrl.NODE):
     """Read only the original service probe outcomes. Keep the kubelet process marker."""
-    rows, _ = _inventory(ns, pods)
+    rows, _ = _inventory(ns, pods, node=node)
     roles = {rows[r]["name"]: r for r in "XY"}
     (marker,) = [
         line
