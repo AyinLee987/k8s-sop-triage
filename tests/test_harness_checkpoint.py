@@ -13,6 +13,62 @@ def test_generated_checkpoint_matches_checked_in_copy():
     )
 
 
+def test_latest_results_distinguish_the_target_and_the_probe_duration():
+    claims = report.health_location_observation(report.ROOT)
+    assert "24 份旧稿" in claims and "直接问命中 8/9，逐轮核对命中 7/9" in claims
+    assert "上限后均为 8/9" in claims and "第 18 轮，却都选错了复查对象" in claims
+    probes = report.catalog_live_observation(report.ROOT)
+    assert "432 次商品查询和 117 次存活检查全部成功" in probes
+    assert "27/27" in probes and "0/90" in probes and "不能据此证明网络故障" in probes
+
+
+@pytest.mark.parametrize(
+    ("paper", "changes"),
+    [
+        ("12", {"turn": "19"}),
+        ("12", {"same_target": "1"}),
+        ("12", {"action": "keep"}),
+        ("5", {"size": "240"}),
+        ("5", {"start": "0"}),
+        ("19", {"same_target": "0"}),
+    ],
+)
+def test_health_location_requires_the_original_position_and_target(
+    tmp_path, paper, changes
+):
+    refs = "HEALTH_EXCLUSIONS.csv"
+    shutil.copyfile(report.ROOT / refs, tmp_path / refs)
+    _alter_reading(tmp_path, "HEALTH_LOCATIONS.csv", {"id": paper, "arm": "B"}, changes)
+    with pytest.raises(ValueError):
+        report.health_location_observation(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "fault", ["duplicate", "failure", "late", "probe", "bucket", "arm"]
+)
+def test_catalog_live_requires_paired_calls_and_probe_counts(tmp_path, fault):
+    name = "CATALOG_LIVE.json"
+    data = json.loads((report.ROOT / name).read_text(encoding="utf8"))
+    window = data[1]
+    row = next(r for r in window["rows"] if r[:2] == ["A", 1])
+    probe = window["after"]["values"]["A"]
+    if fault == "duplicate":
+        row[1] = 2
+    elif fault == "failure":
+        row[4] = False
+    elif fault == "late":
+        row[3] = 100_000_001
+    elif fault == "probe":
+        probe["failed"] = 1
+    elif fault == "bucket":
+        probe["le"] += 1
+    else:
+        window["delay"] = "B"
+    (tmp_path / name).write_text(json.dumps(data), encoding="utf8")
+    with pytest.raises(ValueError):
+        report.catalog_live_observation(tmp_path)
+
+
 @pytest.mark.parametrize(
     "column", ["exact_at_stage", "a_material", "unchanged_cause", "bound", "coverage"]
 )

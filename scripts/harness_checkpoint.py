@@ -1894,6 +1894,119 @@ def slow_observation(folder):
 [一次调查连续 8 次传了多余参数](HARNESS_TRANSFER.md#第一百四十一轮结果)。第 7 次首先被拒，到第 23 次，8 张日志首页都已补回。该会话最终超时，现有证据不能把超时归因于这些错误。"""
 
 
+def health_location_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import health_locator_eval as locator
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    refs = load(folder, "HEALTH_EXCLUSIONS", ("id", "reader"), 48)
+    if locator.hx.summary(refs)["readable"] != 24:
+        raise ValueError("recheck the original health annotations")
+    pairs = {i: [r for r in refs if int(r["id"]) == i] for i in range(1, 25)}
+    expected = {
+        (i, arm): order
+        for i, a, b in locator.trial.batch()
+        for order, arm in enumerate((a, b), 1)
+    }
+    hits, relaxed = Counter(), Counter()
+    for row in load(folder, "HEALTH_LOCATIONS", ("id", "arm"), 48):
+        for key in ("id", "found", "valid", "turn", "start", "size", "same_target"):
+            row[key] = int(row[key])
+        i, arm = row["id"], row["arm"]
+        if (
+            expected.pop((i, arm), None) != int(row["order"])
+            or row["group"] != locator.kind(pairs[i])
+            or any(row[k] not in (0, 1) for k in ("found", "valid", "same_target"))
+            or row["valid"] != (row["size"] <= 240)
+            or (row["found"] and (row["start"] < 0 or row["size"] < 1))
+        ):
+            raise ValueError("recheck paired health locations")
+        if row["group"] != "positive":
+            continue
+        result = locator.position(row, pairs[i])
+        hits[arm] += result == "hit"
+        relaxed[arm] += locator.position({**row, "valid": 1}, pairs[i]) == "hit"
+        if i == 12 and (
+            result != "other_span"
+            or row["turn"] != 18
+            or row["same_target"]
+            or row["action"] != "check"
+        ):
+            raise ValueError("recheck the catalog exclusion and target")
+    n = sum(locator.kind(pair) == "positive" for pair in pairs.values())
+    if n != 9 or hits != {"A": 8, "B": 7} or relaxed != {"A": 8, "B": 8}:
+        raise ValueError("recheck strict and length-relaxed health locations")
+    return (
+        f"两位读者在 [{len(pairs)} 份旧稿](HARNESS_TRANSFER.md#第一百四十三轮结果)中"
+        f"共同标出 {n} 份借健康信号排除慢因的报告。按原句和对象一起算，"
+        f"直接问命中 {hits['A']}/{n}，逐轮核对命中 {hits['B']}/{n}。"
+        f"放宽摘录的 240 字上限后均为 {relaxed['A']}/{n}。"
+        "两种方法都找到了第 18 轮，却都选错了复查对象，漏掉了商品目录。"
+    )
+
+
+def catalog_live_observation(folder):
+    # The full client module imports the YAML manifest renderer, unavailable with -S.
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts.catalog_live_probe import compare
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+
+    windows = json.loads((folder / "CATALOG_LIVE.json").read_text(encoding="utf8"))
+    expected = {(s, seq) for s in "AB" for seq in range(-1, 25)}
+    previous = {}
+    checks, slow = Counter(), Counter()
+    queries = 0
+    for i, (w, delay) in enumerate(zip(windows, "-A-B-B-A-", strict=True), 1):
+        if (
+            w["stage"] != i
+            or w["delay"] != (None if delay == "-" else delay)
+            or w["completed"] is not True
+        ):
+            raise ValueError("recheck catalog schedule and coverage")
+        rows = w["rows"]
+        if len(rows) != len(expected) or {(r[0], r[1]) for r in rows} != expected:
+            raise ValueError("recheck paired catalog requests")
+        for _, seq, elapsed, late, ok in rows:
+            if (
+                ok is not True
+                or type(seq) is not int
+                or type(elapsed) is not int
+                or not 0 <= elapsed <= 150_000_000_000
+                or type(late) is not int
+                or not 0 <= late <= (100_000_000 if seq > 0 else 0)
+            ):
+                raise ValueError("recheck catalog client results")
+            queries += seq > 0
+        for side in "AB":
+            start, end = (w[k]["values"][side] for k in ("before", "after"))
+            p = compare(start, end, previous=previous.get(side))
+            if (
+                not p["valid"]
+                or start["uid"] != side
+                or start["pod"] != f"catalog-{side.lower()}"
+            ):
+                raise ValueError("recheck catalog probe counters")
+            previous[side] = end
+            checks[side == delay] += p["success"]
+            slow[side == delay] += p["slow"]
+    if checks != {True: 27, False: 90} or slow[True] != checks[True] or slow[False]:
+        raise ValueError("recheck catalog probe delays")
+    return (
+        f"[商品目录实验](HARNESS_TRANSFER.md#第一百四十二轮结果)中，"
+        f"{queries} 次商品查询和 {sum(checks.values())} 次存活检查全部成功。"
+        f"有入口延迟时，{slow[True]}/{checks[True]} 次探针耗时超过 100 毫秒，"
+        f"无入口延迟时为 {slow[False]}/{checks[False]}。不能据此证明网络故障。"
+    )
+
+
 def checkpoint(folder=ROOT):
     with (folder / "HARNESS_DECISIONS.csv").open(encoding="utf8", newline="") as stream:
         old = [r for r in csv.DictReader(stream) if r["phase"] == "transfer"]
@@ -1943,6 +2056,10 @@ def checkpoint(folder=ROOT):
     return f"""# 排障 Agent 自纠进度
 
 **保留原 SOP。** Sol 复核时能指出个别错误原句，尚未证明能稳定找准首次跑偏的位置。
+
+{health_location_observation(folder)}
+
+{catalog_live_observation(folder)}
 
 {slow_observation(folder)}
 
