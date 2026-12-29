@@ -52,8 +52,8 @@ def ranges(case, order):
     return limits
 
 
-def assess(case, order, mark):
-    t.validate(mark, not order)
+def assess(case, order, mark, *, initial=None):
+    t.validate(mark, not order if initial is None else initial)
     grades = {}
     for key, (lo, hi) in ranges(case, order).items():
         n = mark[key]

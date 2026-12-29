@@ -2721,6 +2721,33 @@ def history_quota_observation(folder):
     )
 
 
+def readiness_priority_observation(folder):
+    for name, expected in (
+        (
+            "READINESS_TRACE.json",
+            "b5f8ada745c83593a96e203165bf8b2454121728398ee9cd56c42a74c7709721",
+        ),
+        (
+            "READINESS_PRIORITY.json",
+            "379fe88a3b0068b5725e9d071677e429483afd37ee1d11a6d8464c0098ec302d",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf-8").encode()
+            ).hexdigest()
+            != expected
+        ):
+            raise ValueError("recheck the interrupted handoff and receipt priorities")
+    return (
+        "**[只够取一页时，明确谁在等答复会改变选页](HARNESS_TRANSFER.md#第二百一十八轮结果)。** "
+        "[4 个推荐服务窗口](HARNESS_TRANSFER.md#第二百一十七轮结果)的分步交接里，120 个数字都符合当时证据。"
+        "随后用同一批 8 份初稿实际调用只读工具。Sol 普通交接只在 1/8 份答清业务超时数，客服优先时为 8/8。"
+        "代价是能同时答清两类就绪告警的从 7/8 降至 0/8。运维优先时则为 8/8。"
+        "此次没有可定位的取证错误。"
+    )
+
+
 def deadline_observation(folder):
     raw = (folder / "DEADLINE_REVIEW.json").read_text(encoding="utf-8")
     if (
@@ -3178,6 +3205,8 @@ def checkpoint(folder=ROOT):
 {probe_draft_observation(folder)}
 
 {deadline_observation(folder)}
+
+{readiness_priority_observation(folder)}
 
 **为什么还要保留原证据？** [一次真实的版本归属争议](HARNESS_TRANSFER.md#第一百九十八轮结果)中，第 2 步收到停止事件，第 24、25 步拿到订单日志。第 27 步终稿写三单走了旧版，复核器又断定旧实例已退出。两边都缺能确认实际承接实例的证据。[回看 42 份稿](HARNESS_TRANSFER.md#第一百九十九轮结果)，没再发现一份同样的矛盾。
 

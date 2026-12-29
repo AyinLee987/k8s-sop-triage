@@ -25,7 +25,8 @@ def recover(folder):
     return rows
 
 
-def check(record, arm):
+def check(record, arm, *, budget=2, validate=trial.validate):
+    require(type(budget) is int and budget in (1, 2))
     require(set(record) == {"events", "size", "calls", "issue", "usage", "answer"})
     require(re.fullmatch("[a-f0-9]{64}", record["events"]))
     require(type(record["size"]) is int and record["size"] >= 0)
@@ -34,7 +35,7 @@ def check(record, arm):
     if issue:
         require(record["answer"] is None)
     else:
-        trial.validate(record["answer"], arm)
+        validate(record["answer"], arm)
     u = record["usage"]
     if u is None:
         require(issue in {"events", "timeout", "exit"})
@@ -50,7 +51,8 @@ def check(record, arm):
             and u["seconds"] >= 0
         )
     calls = record["calls"]
-    require(type(calls) is list and (len(calls) > 2) == (issue == "budget"))
+    require(type(calls) is list and (len(calls) > budget) == (issue == "budget"))
+    require(sum(bool(c.get("ok")) for c in calls) <= budget)
     used = set()
     last = 1
     for row in calls:
