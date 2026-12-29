@@ -56,6 +56,61 @@ def test_strict_review_scoring(study):
         e.summarize(study)
 
 
+def test_published_handoffs_obey_stopping_rule():
+    rows = e.h.get(e.FILE)
+    summary = e.summarize(rows)
+    assert summary["prompts"] == summary["sessions"] == 17
+    assert summary["initial_errors"] == 0
+    assert summary["action_agreement"] == 15
+    assert summary["seconds"] == 156.58
+
+
+def test_audit_separates_cli_and_decode_and_binds_the_actual_answer(tmp_path):
+    p = page(True)
+    prompt, shape, key = e.identity(p)
+    answer = {**t.rule(p), "reason": "Redis 侧探针较慢"}
+    events = [
+        {
+            "type": "item.completed",
+            "item": {"type": "agent_message", "text": e.h.encode(answer)},
+        },
+        {"type": "turn.completed", "usage": {"input_tokens": 12}},
+    ]
+    (tmp_path / "events.jsonl").write_text(
+        "\n".join(map(e.h.encode, events)), encoding="utf-8"
+    )
+    e.h.put(
+        tmp_path / "input.json",
+        {"prompt": prompt, "model": e.h.EXECUTOR, "input_hash": key},
+    )
+    e.h.put(tmp_path / "schema.json", shape)
+    e.h.put(tmp_path / "completed.json", {"elapsed": 1.0})
+    entry = {
+        "result": answer,
+        "usage": {"input_tokens": 12},
+        "reads": [],
+        "model": e.h.EXECUTOR,
+        "input_hash": key,
+        "effort": "high",
+        "seconds": 1.02,
+    }
+
+    def write():
+        (tmp_path / "session.json").write_text(e.h.encode(entry), encoding="utf-8")
+
+    write()
+    assert e.read_one(tmp_path, p)["seconds"] == 1.0
+    entry["seconds"] = 0.9
+    write()
+    with pytest.raises(ValueError, match="clock"):
+        e.read_one(tmp_path, p)
+    entry["seconds"] = 1.02
+    entry["result"]["comparison"] = "unknown"
+    write()
+    with pytest.raises(ValueError, match="changed session"):
+        e.read_one(tmp_path, p)
+
+
 def test_stop_after_clean_drafts(study):
     initial = [
         {k: v for k, v in row.items() if k not in "BC"} for row in deepcopy(study)

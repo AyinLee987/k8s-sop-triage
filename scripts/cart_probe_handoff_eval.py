@@ -25,12 +25,21 @@ def read_one(folder, page, draft=None):
     args = {"prompt": prompt, "model": h.EXECUTOR, "input_hash": key}
     receipt = h.decode((folder / "events.jsonl").read_bytes(), folder, False)
     elapsed = h.get(folder / "completed.json")["elapsed"]
+    # The CLI exit and the end of local event decoding are timed separately.
+    # Report only the former, as it is persisted before the events are decoded.
+    decoded = entry.get("seconds")
+    if (
+        type(elapsed) not in (int, float)
+        or type(decoded) not in (int, float)
+        or not 0 < elapsed <= decoded <= 300
+    ):
+        raise ValueError("invalid session clock order")
     expected = {
         **receipt,
         "model": h.EXECUTOR,
         "effort": "high",
         "input_hash": key,
-        "seconds": elapsed,
+        "seconds": decoded,
     }
     if (
         args != h.get(folder / "input.json")
