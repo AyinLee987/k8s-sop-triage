@@ -1,4 +1,4 @@
-"""Run sealed three-screen RPC sessions. R177 remains the default protocol."""
+"""Run sealed three-screen sessions. R177 remains the default protocol."""
 
 import secrets
 from concurrent.futures import ThreadPoolExecutor
@@ -9,15 +9,17 @@ from scripts import rpc_handoffs as t
 require, h = t.require, t.h
 
 
-def material():
+def material(trial=t):
     require(h.EXECUTOR == "gpt-6.2-sol")
+    if hasattr(trial, "load_material"):
+        return trial.load_material()
     rows = h.get(t.v.replay.FILE)
     t.sessions.release(rows)
     return rows
 
 
 def enroll(path, trial=t):
-    rows = material()
+    rows = material(trial)
     path.mkdir(parents=True, exist_ok=False)
     tokens = {slot: [secrets.token_hex(8) for _ in range(3)] for slot in trial.design()}
     require(len({x for line in tokens.values() for x in line}) == 3 * len(tokens))
@@ -41,7 +43,7 @@ def fingerprints(rows, tokens, trial=t):
 
 
 def inputs(path, trial=t):
-    rows = material()
+    rows = material(trial)
     tokens = h.get(path / "tickets.json")
     require(fingerprints(rows, tokens, trial) == h.get(path / "frozen.json"))
     return rows, tokens
