@@ -185,6 +185,7 @@ def live_pair(lab, row):
     )
     return {
         "workers": pairs,
+        "nominal": front.nominal_window(capture, h.get(scene / "obs.json")),
         "wait": lag,
         "collections": 1 + trail.count("retry collection"),
         "skew_ms": round(1000 * (max(starts) - min(starts)), 2),

@@ -320,3 +320,18 @@ def test_restore_log_order_without_sorting():
         replay.summarize(
             a + "\n" + event("09", "p"), START, END, observe([a]), allow_inversions=True
         )
+
+
+def test_whole_second_window_is_a_separate_readout():
+    before, ok, extra, at_end = (
+        event("09", "a"),
+        event(11, "b"),
+        event(24, "c", ms=199),
+        event(25, "d"),
+    )
+    obs = observe([ok])
+    counted = replay.nominal_window(f"{before}\n{ok}\n{at_end}\n{extra}", obs)
+    assert counted["requests"] == 2 and counted["slow_180ms"] == 1
+    assert obs["requests"] == 1
+    with pytest.raises(ValueError):
+        replay.nominal_window("malformed", obs)

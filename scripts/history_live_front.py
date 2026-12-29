@@ -313,3 +313,32 @@ def summarize(
             "tail_max": missed(low, len(lines)),
         },
     }
+
+
+def nominal_window(raw, obs):
+    """Post hoc check of a worker's stated whole-second interval. Not a replacement poll."""
+    import statistics
+
+    start = timestamp_ns(obs["since"])
+    valid = type(obs["seconds"]) is int and obs["seconds"] > 0 and start is not None
+    if not valid:
+        raise ValueError("bad nominal bounds")
+    limit = start + obs["seconds"] * 10**9
+    retained = []
+    for line in raw.splitlines():
+        stamp, space, value = line.partition(" ")
+        when = timestamp_ns(stamp)
+        if not space or when is None:
+            raise ValueError("missing capture time")
+        if start <= when < limit:
+            retained.append(value)
+    rows = remediate._window("\n".join(retained))[0]
+    orders = [q.took_ms for q in rows if q.path == remediate.CHECKOUT]
+    return {
+        "seconds": obs["seconds"],
+        "requests": len(rows),
+        "slow_180ms": sum(x.took_ms >= 180 for x in rows),
+        "http_5xx": sum(x.status >= 500 for x in rows),
+        "checkout": len(orders),
+        "checkout_p50_ms": statistics.median(orders) if orders else None,
+    }
