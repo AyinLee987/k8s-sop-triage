@@ -2590,6 +2590,30 @@ def currency_observation(folder):
     )
 
 
+def history_projection_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import history_projection as projection
+
+        results = projection.read(folder)
+        n = len(projection.load(folder)[1])
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    totals = [
+        sum(results[arm]["after"].values())
+        for arm in ("base", "literal", "list_twice", "both_twice")
+    ]
+    if n != 36 or totals != [20, 21, 23, 23]:
+        raise ValueError("check historical issue projection")
+    return (
+        f"[按原评分条件估算](HARNESS_TRANSFER.md#第一百九十三轮结果)，这 {n} 份原稿原判通过 {totals[0]} 份。"
+        f"假定移出旧文字规则选中的次因可到 {totals[1]} 份，按专项提醒可到 {totals[2]} 份。"
+        "只读清单与读完整稿的估算一致。未重跑诊断或改分。"
+    )
+
+
 def history_first_observation(folder):
     if not __package__:
         sys.path.insert(0, str(ROOT.parent))
@@ -2907,6 +2931,8 @@ def checkpoint(folder=ROOT):
 {history_scope_observation(folder)}
 
 {history_first_observation(folder)}
+
+{history_projection_observation(folder)}
 
 {history_form_observation(folder)}
 
