@@ -118,3 +118,56 @@ def count(rows):
         "drafts": len(keep),
         "scenes": len({rows[s]["case"] for s in keep}),
     }
+
+
+# Context review after freezing the citation table. Coordinates are one-based.
+# Check the same phenomenon, not just the service (e.g. FL10 payment).
+REVEAL = {
+    "02": ("cart_error", 3),
+    "12": ("ad_slow", 2),
+    "13": ("catalog_error", 2),
+    "15": ("ad_slow", 3),
+    "17": ("payment", 3),
+    "22": ("cart_error", 3),
+    "34": ("ad_slow", 2),
+}
+
+
+def compare(rows, routes):
+    import csv
+
+    result = count(rows)
+    old = {}
+    with routes.open(encoding="utf-8-sig", newline="") as stream:
+        for row in csv.DictReader(stream):
+            key = (row["case"], row["author"], int(row["item"]))
+            require(old.setdefault(key, row["reference"]) == row["reference"])
+    history = {k for k, v in old.items() if v == "history"}
+    keys = set()
+    breakdown = Counter()
+    for slot, (phenomenon, index) in REVEAL.items():
+        row = rows[slot]
+        checks = [
+            tag for k, tag, _, _ in row["match"] if k == phenomenon and tag in VALID
+        ]
+        require(len(checks) == 1)
+        breakdown[checks[0]] += 1
+        keys.add((row["case"], row["author"], index))
+    require(keys <= history)
+    return {
+        **result,
+        "listed": breakdown,
+        "listed_scenes": len({k[0] for k in keys}),
+        "earlier": len(history),
+        "outside": sorted(history - keys),
+    }
+
+
+def read(folder):
+    return compare(h.get(folder / "HISTORY_SCREEN.json"), folder / "HANDOFF_ROUTES.csv")
+
+
+if __name__ == "__main__":
+    from pathlib import Path
+
+    print(h.encode(read(Path(__file__).resolve().parents[1] / "docs")))

@@ -5,7 +5,6 @@ from random import Random
 
 from scripts import harness_session as h
 from scripts import secondary_review as old
-from scripts.holmes_pilot import FORMAT_V4
 from triage.boutique import SERVICES
 from triage.holmes_io import diagnosis_block, json_fence
 
@@ -51,6 +50,8 @@ def strip_decision(answer):
 
 
 def archive(lab):
+    from scripts.holmes_pilot import FORMAT_V4
+
     papers = {}
     for row in h.get(lab / "roster.json"):
         case = row["case"]
@@ -77,6 +78,8 @@ def archive(lab):
 
 
 def prompt(paper):
+    from scripts.holmes_pilot import FORMAT_V4
+
     require(paper["ticket"].count(FORMAT_V4) == 1)
     return (
         REQUEST

@@ -3,6 +3,7 @@ from collections import Counter
 import pytest
 
 from scripts import history_screen as s
+from scripts.holmes_pilot import FORMAT_V4
 
 
 def report():
@@ -12,7 +13,7 @@ def report():
 def test_blind_input_drops_only_final_block_and_empty_template():
     body = s.strip_decision(report())
     assert body == "上个时段有过短暂影响。\n```text\nreadout\n```"
-    msg = s.prompt({"ticket": "工单" + s.FORMAT_V4 + "表格", "body": body})
+    msg = s.prompt({"ticket": "工单" + FORMAT_V4 + "表格", "body": body})
     assert "root_causes" not in msg and "工单表格" in msg
     assert "readout" in msg
 

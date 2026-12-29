@@ -2590,6 +2590,29 @@ def currency_observation(folder):
     )
 
 
+def history_scope_observation(folder):
+    if not __package__:
+        sys.path.insert(0, str(ROOT.parent))
+    try:
+        from scripts import history_links as history
+
+        result = history.read(folder)
+    finally:
+        if not __package__:
+            sys.path.pop(0)
+    earlier = result["listed"]["secondary"]
+    later = result["listed"]["prior"]
+    total = sum(result["tags"][k] for k in history.VALID)
+    if (earlier, later, total, result["listed_scenes"]) != (3, 4, 26, 6):
+        raise ValueError("check historical impact matches")
+    return (
+        f"[V4 工单与报告正文](HARNESS_TRANSFER.md#第一百八十八轮结果)中有 {total} 项早期用户影响通过两遍核查。"
+        f"原根因清单收进了 {earlier + later} 项，来自 {result['listed_scenes']} 个现场。"
+        f"{earlier} 项在正文已明确称为次因，{later} 项到清单才明确标为次因。"
+        "这只能定位到文字中的首次明确归类。"
+    )
+
+
 def scope_handoff_observation(folder):
     if not __package__:
         sys.path.insert(0, str(ROOT.parent))
@@ -2815,6 +2838,8 @@ def checkpoint(folder=ROOT):
 {checkout_ceiling_observation(folder)}
 
 {scope_handoff_observation(folder)}
+
+{history_scope_observation(folder)}
 
 {ads_observation(folder)}
 

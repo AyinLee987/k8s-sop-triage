@@ -46,3 +46,15 @@ def test_both_authors_share_one_scene():
     ledger["02"]["case"] = "FT01"
     with pytest.raises(ValueError):
         links.count(ledger)
+
+
+def test_new_screen_is_not_a_relabeling_of_route_results():
+    from pathlib import Path
+
+    result = links.read(Path(__file__).resolve().parents[1] / "docs")
+    assert result["drafts"] == 19 and result["scenes"] == 12
+    assert result["listed"] == {"secondary": 3, "prior": 4}
+    assert result["listed_scenes"] == 6
+    assert result["outside"] == [("FL10", "sol", 2)]
+    assert result["mapped"] == [40, 40]
+    assert [v["invalid_quote"] for v in result["reads"]] == [0, 0]
