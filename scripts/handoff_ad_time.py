@@ -258,7 +258,7 @@ def recommended(pod, raw):
     return parsed, other
 
 
-def recover(lab):
+def recover(lab, *, timing_only=False):
     roster = live.seal(lab)
     row = roster[0]
     need(row["case"] == "FV08")
@@ -270,6 +270,8 @@ def recover(lab):
     need(capture.rstrip() == (scene / "front.txt").read_text(encoding="utf8").rstrip())
     accepted, account = extract(capture, pod, h.get(scene / "obs.json"))
     parsed, skipped = recommended(*pages["rec"])
+    if timing_only:
+        parsed = [(stamp, ()) for stamp, _ in parsed]
     return {
         **account,
         "same_views": same,
@@ -288,7 +290,18 @@ def check():
 if __name__ == "__main__":
     p = ArgumentParser(description=__doc__)
     p.add_argument("--lab", type=Path)
+    p.add_argument("--timing-only", action="store_true")
     opts = p.parse_args()
+    if opts.timing_only:
+        if not opts.lab:
+            p.error("timing-only replay requires the archived lab")
+        plain = recover(opts.lab.resolve(), timing_only=True)
+        need(
+            h.digest(plain)
+            == "4da0a93bc4d87f5283164391bb9368f35e723a45932dbaa2dd72e428a0afd1c8"
+        )
+        print(h.encode(plain))
+        raise SystemExit
     if opts.lab:
         need(recover(opts.lab.resolve()) == check())
     print(h.encode(check()))
