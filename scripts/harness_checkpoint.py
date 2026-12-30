@@ -2736,6 +2736,27 @@ def evidence_review_observation(folder):
     )
 
 
+def pilot_batch_result(folder):
+    for name, digest in (
+        (
+            "PILOT_BATCH_CHOICES.json",
+            "4a4458aaf2d8f3f4af273f31cefcce85f8aa0c06930d87561aa5c924205acf46",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for pilot_batch_result")
+    return (
+        "**[把第一次提醒留给日志参数错误，发出前点全从 6/17 到 12/17](HARNESS_TRANSFER.md#第三百零四轮结果)。** "
+        "只看当前参数也找到了相同的 31 次日志错误。若整批退回，会拖住 16 次普通返回和 8 次空结果。"
+        "同批逐项提醒值得保留。方法在看过这些旧记录后选定，尚无最终诊断提升证据。"
+    )
+
+
 def pilot_notice_result(folder):
     for name, digest in (
         (
@@ -4180,6 +4201,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{pilot_batch_result(folder)}
 
 {pilot_notice_result(folder)}
 
