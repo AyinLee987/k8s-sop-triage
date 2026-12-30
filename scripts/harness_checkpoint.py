@@ -2736,6 +2736,30 @@ def evidence_review_observation(folder):
     )
 
 
+def nearby_result(folder):
+    for name, digest in (
+        (
+            "NEARBY_INPUT.json",
+            "7ad7fa3205d6679bacdf1a0476f33e5ec79a3fda12c490eeb2bd399bb70deb8c",
+        ),
+        (
+            "NEARBY.json",
+            "9daed1e295c9db41ee639ccc6c6735a01dace56e49cc00ca4227d7a1808417ee",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for nearby_result")
+    return (
+        "**[回看前一句，已知五份冲突稿也能点准 5/5](HARNESS_TRANSFER.md#第三百二十一轮结果)。** "
+        "这五份已由清单筛出。换成目录网络，未明确选择网络的 44 份中也有 33 份会命中。用它定位和用它判断是否误诊要分开。"
+    )
+
+
 def routing_result(folder):
     for name, digest in (
         (
@@ -4584,6 +4608,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{nearby_result(folder)}
 
 {routing_result(folder)}
 
