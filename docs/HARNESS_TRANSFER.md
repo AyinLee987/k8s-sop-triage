@@ -8797,3 +8797,12 @@ H03 验收摘要 `526285c5334a45230d9cacc017378039701434c8263919aef5f662d5fb2ad8
 - **只变一处的有限信号。** 只在原稿可解析且服务增加、消失或机制变化合计一处时追加，A、B 均只救回 FL07-r2，无原整题退步、无真因损失或新增多报。A 两种先后各从 12 份中再选 4、3 份，等量随机平均都过 4 份。B 再选 3、5 份，平均过 4.25、4.42 份。能追平 5 份的选法依次有 120/495、45/220、55/220、330/792。随机池含清单无法解析的 4 份，只变一处的规则自动跳过它们。变化规模和可解析性不能分开归功。知道汇率稿已可修，结果只支持换样本复查。
 - **四份保留的原因。** FL03-r2、FL07-r1、FV08-r3 没提取到原稿清单，FL03-r3 一项含两个服务。既定规则对这些原稿均保留。若直接重写，原本过题的 FV08-r3 两组都会新增广告多报。触发保留来自格式。按需 27 次中含对这四份无效的第二次请求。调用量为历史数据模拟，每个先后顺序独立算成本。稳定过要求两种先后顺序都选到双判通过的整篇。严格过数相同。与第 322 轮使用不同原作者、不同证据和不同调查，不能当作模型能力对比。
 - [决定](../scripts/second_handoff.py)在 2662d4cd 固定。[汇总与逐题穷举](../scripts/second_handoff_score.py)重用 R311 的 75 份答卷与 R315 的清单。执行 `python -m scripts.second_handoff_score` 核验[匿名结果](SECOND_HANDOFF.json)。861 项相关测试通过。未新发模型请求。
+
+## 第三百二十四轮提案 v1
+
+**能否在 HolmesGPT 交卷前指出值得核对的 CPU 降配？** 有 9 份原稿和带查询表的两次重写都没过，继续选稿受限。旧 FL08-r3 第 5 轮能核到购物车降配，但这是沿终稿次因回查。在线值班需要在未知终稿时决定要不要抽一轮查容器限额或限流。错指边车会浪费查询甚至诱导错误扩容。先核可观测性，不自动归因、改配置或评分。
+
+- [Kubernetes 资源限制](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/)和 [Deployment 的模板哈希](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#pod-template-hash-label)支持分开看容器上限和版本。核过 [cAdvisor 的累计周期字段](https://github.com/google/cadvisor/blob/v0.49.1/metrics/prometheus.go#L175-L210)、[Prometheus 计数器](https://prometheus.io/docs/concepts/metric_types/#counter)与 [AWS 的限流示例](https://aws.amazon.com/blogs/containers/using-prometheus-to-avoid-disasters-with-kubernetes-cpu-limits/)。只用原表给出的窗口计数，周期比例不能换算请求时间。[微软 Aegis，ICSE SEIP](https://www.microsoft.com/en-us/research/publication/aegis-attribution-of-control-plane-change-impact-across-layers-and-components-for-cloud-systems/)将变更与健康信号关联。这里只比较线索能否提前指向服务。项目第 115 轮的[同 Pod 调额对照](#第一百一十五轮结果)已观察到边车限流更低而业务更慢。
+- **一审。** 不按报告或真因找目标。沿 R309 的 42 份 14 题全调查，按工具回包首次可见轮次重放全部服务。A 首张指标同批内以 Pod 正限流周期占比唯一最高为候选。B 两版同名业务容器 server 上限下降。C 再需名称匹配新版的 Pod 有正计数。沿 R204 的两条副本从 0 到 1 的记录与版本顺序，分列相邻修订和仅创建时间，另算只认相邻修订。已知 R204 六条命中分列。只作名称关联，不能证明 Pod 身份、容器归属或与工单请求同窗。
+- **二审。** 每组每次调查只取第一个非空候选批，整批并列即弃权。C 必须两条信息均可见，不能用后来版本倒填。仅接受可校验工具响应与明确业务容器的毫核上限。记录缺失、格式不解、冲突、零分母，比例按整数分数。附 B、C 提示时点相同的已见限流最高与等量随机服务对照，列出服务池、提示量、周期分母与交卷前剩余轮。缺指标单列，不能假装零。先锁提示再合并历史判分。核查有无随后同名日志请求，不能据此断言核对了 CPU 或采纳了提示。
+- **可执行。** 不采集新现场、无模型调用。主看 C 命中 V4 业务 CPU 目标，分别列原定位或机制漏分、原已答对、没有 CPU 真因时的误指，以及 R311 重判和 R323 未解组是否有提前核查机会。提前至少留一轮能发请求。除已知六条外若不能在至少两道不同题上提前命中原漏项，或相比简单 B 无额外价值或误指非 CPU 场，不推进自动提醒。未调取到读数不等于原先没有故障。
