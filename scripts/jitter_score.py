@@ -11,7 +11,7 @@ from scripts import probe_timing_score as prior
 audit, h, need = trial.audit, trial.h, trial.need
 LOCK = prior.DOC.with_name("JITTER_INPUT.json")
 DOC = LOCK.with_name("JITTER.json")
-INPUT = None
+INPUT = "66d639666554d54404e5b953d04deb9da99672c82f94a16dc2a7397aab6e2aee"
 DIGEST = None
 CASES = trial.CASES
 
