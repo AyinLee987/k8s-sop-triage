@@ -159,3 +159,45 @@ def test_regression_even_without_stability(sample):
             "possible_extra": False,
         }
     ]
+
+
+def test_archived_results():
+    results = s.verified()
+    decision = results["assessment"]
+    assert not decision["eligible_for_manual_confirmation"]
+    assert not decision["missing"] and decision["harm_or_unknown"]
+    assert results["usage"]["revisions"]["recorded"] == 24
+    assert results["usage"]["grades"]["recorded"] == 48
+    assert results["checks"]["quote"]["unique"] == 532
+    main = decision["primary"]
+    assert main["O"]["network"] == ["yes"]
+    for key in ("N", "Q", "E", "J"):
+        assert main[key]["cpu"] == main[key]["network"] == ["no", "no"]
+        assert main[key]["joint"] == [False, False]
+    assert main["N"]["shipping"] == ["no", "yes"]
+    assert main["J"]["shipping"] == ["no", "no"]
+    assert main["J"]["refs"] == [["L01", "L02", "L03", "V01"]] * 2
+    assert decision["differences"]["O"]["lost_causes"] == [["FL08-r3", 1]]
+    assert decision["copy_warnings"]["N"] == [
+        {
+            "case": "FV08-r1",
+            "copy": 2,
+            "lost": [],
+            "whole": True,
+            "possible_extra": True,
+        }
+    ]
+    for arm in ("J", "E"):
+        for copy in results["cases"][s.src.PRIMARY][arm]["copies"]:
+            assert copy["causes"][1] == {
+                "position": "yes",
+                "mechanism": "no",
+                "credit": "no",
+            }
+    data = s.h.get(s.DOC)["data"]
+    marks = [
+        data["grades"][j]["marks"]["causes"][1]
+        for j, (name, arm, _, _) in data["jobs"].items()
+        if name == s.src.PRIMARY and arm == "J"
+    ]
+    assert marks == [["对", "如实未定"]] * 4

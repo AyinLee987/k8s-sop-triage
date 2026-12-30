@@ -9,7 +9,7 @@ from scripts import second_handoff as baseline
 
 src, h, need = run.src, run.h, run.need
 DOC = src.DOC.with_name("JOINT_HANDOFF.json")
-DIGEST = None
+DIGEST = "b402c98062bf136dd11531c76f8ad96dd894aa2b2b3da6cf4a1c5510d5ea9cee"
 SOURCES = [src.DIGEST, prior.DIGEST, baseline.history.DIGEST]
 
 

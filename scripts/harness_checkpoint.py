@@ -2736,6 +2736,35 @@ def evidence_review_observation(folder):
     )
 
 
+def joint_handoff_result(folder):
+    for name, digest in (
+        (
+            "JOINT_HANDOFF_INPUT.json",
+            "0c0f8c11352d450546185272df0c637534f51a0c85bd06178021a19b1f3932bc",
+        ),
+        (
+            "JOINT_HANDOFF.json",
+            "54ef19289330e2ec87074be26f242d4adc127ff24c2412976a5eb3f4fa08b9a6",
+        ),
+        (
+            "JOINT_HANDOFF.html",
+            "4bf021ef8bbc171611e5133441921abbeeee448a3560f0bc96357ad882747199",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for joint_handoff_result")
+    return (
+        "**[同一错稿重写 8 次，7 次撤掉运费多报，0 次补回购物车 CPU](HARNESS_TRANSFER.md#第三百二十六轮结果)。** "
+        "8 次都丢了原稿答对的推荐网络机制。两类记录都补时，4 判都认位置正确、机制如实未定，按 V4 不得分。"
+        "[查看六份交接对照](JOINT_HANDOFF.html)。"
+    )
+
+
 def quota_roster_result(folder):
     for name, digest in (
         (
@@ -4700,6 +4729,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{joint_handoff_result(folder)}
 
 {quota_roster_result(folder)}
 

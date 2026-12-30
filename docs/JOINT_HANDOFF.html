@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>交接前后，哪些判断变了？ · R326</title>
+<style>
+:root {
+  color-scheme: light;
+  --ink: #182f42; --sub: #496071; --line: #d4dfe3; --pale: #f1f5f7;
+  --teal: #00685f; --mint: #e0f4ef; --rust: #983e2d; --rose: #fbece6;
+  --gold: #805412; --sand: #fff2d6; --blue: #185b91;
+}
+* { box-sizing: border-box }
+body {
+  margin: 0; background: var(--pale); color: var(--ink);
+  font: 15px/1.55 system-ui, "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+button { font: inherit; color: inherit; cursor: pointer }
+button, a { touch-action: manipulation }
+button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
+  outline: 3px solid #b65a00; outline-offset: 3px;
+}
+h1,h2,h3,p { margin: 0 }
+h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.32; letter-spacing: .01em }
+h2 { font-size: 1.08rem }
+h3 { font-size: .94rem }
+small, .small { color: var(--sub); font-size: .83rem }
+main { max-width: 1230px; padding: 24px 26px 30px; margin: auto }
+.eyebrow { display: flex; align-items: center; gap: 10px; font-size: .82rem; font-weight: 650; margin-bottom: 9px }
+.eyebrow b { background: var(--ink); color: white; padding: 2px 9px; border-radius: 5px; letter-spacing: .06em }
+.eyebrow span { color: var(--teal) }
+header p { margin: 7px 0 17px; color: var(--sub) }
+.sr { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; white-space: nowrap }
+.panel { background: white; border: 1px solid var(--line); border-radius: 14px }
+.switch { padding: 16px 18px; margin-bottom: 16px }
+.heading { display: flex; gap: 6px 12px; justify-content: space-between; flex-wrap: wrap; align-items: baseline }
+.options { display: grid; gap: 8px; margin-top: 9px }
+#cases { grid-template-columns: repeat(6,minmax(0,1fr)); margin-bottom: 16px }
+#arms { grid-template-columns: repeat(auto-fit,minmax(178px,1fr)) }
+.options button {
+  border: 1px solid var(--line); border-radius: 8px; background: white; min-height: 43px;
+  padding: 7px 10px; font-size: .91rem; font-weight: 650;
+}
+.options button:hover { border-color: var(--teal) }
+#cases button[aria-pressed="true"] { color: white; background: var(--ink); border-color: var(--ink) }
+#arms button { text-align: left; padding: 10px 13px }
+#arms button[aria-pressed="true"] {
+  border-color: var(--teal); box-shadow: inset 0 0 0 1px var(--teal);
+  background: var(--mint); color: #00564e;
+}
+.letter {
+  display: inline-grid; place-items: center; margin-right: 7px; width: 1.5em; height: 1.5em;
+  background: var(--pale); color: var(--sub); border-radius: 5px; font-size: .86rem;
+}
+[aria-pressed="true"] .letter { background: var(--teal); color: white }
+#arms small { display: block; margin-top: 4px; font-size: .8rem; font-weight: 500 }
+#reuse { margin-top: 12px; border-left: 3px solid #bb8422; background: var(--sand); color: var(--gold); padding: 8px 11px; font-size: .88rem }
+.layout { display: grid; grid-template-columns: minmax(0,1.55fr) minmax(345px,1fr); gap: 16px; align-items: start }
+.padded { padding: 16px 18px 12px }
+.padded p { margin-top: 3px }
+table { border-collapse: collapse; width: 100%; table-layout: fixed; text-align: center; font-size: .89rem }
+th,td { padding: 8px 4px; border-top: 1px solid #e1e9ed; overflow-wrap: anywhere; line-height: 1.4 }
+thead th { background: #eaf0f4; color: #304b60 }
+tr > :first-child { width: 27%; text-align: left; padding-left: 18px }
+tr > :nth-child(2) { background: #f5f8fa; border-right: 1px solid var(--line) }
+thead tr > :nth-child(2) { background: #e0e9ee }
+tbody th { font-weight: 600 }
+tr.cause th { color: var(--ink) }
+tr.sub th { padding-left: 33px; font-weight: 400 }
+tr.sub td, tr.sub th { color: var(--sub); padding-top: 4px; padding-bottom: 4px; font-size: .83rem; border-top: 0 }
+.grade { display: inline-block; border-radius: 5px; font-weight: 620; padding: 2px 9px; white-space: nowrap }
+.yes { color: var(--teal); background: var(--mint) }
+.no { color: var(--rust); background: var(--rose) }
+.split { color: var(--gold); background: var(--sand) }
+.missing { color: var(--sub); background: #e8edf2 }
+tr.sub .grade { font-weight: 500; background: transparent }
+.refs { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px }
+.ref { color: var(--blue); border-radius: 4px; padding: 2px 5px; background: #eaf2f9; font-size: .84rem; font-weight: 650 }
+a.ref { text-underline-offset: 3px }
+.key { border-top: 1px solid var(--line); padding: 12px 18px 14px; line-height: 1.7 }
+.key strong { color: var(--ink) }
+.key p + p { margin-top: 5px }
+.evidence { padding: 13px 18px 15px; border-top: 1px solid var(--line) }
+.present { color: var(--teal); font-size: .83rem; font-weight: 650 }
+.item { margin: 8px 0; padding: 9px 11px; background: #f5f8fa; border-radius: 8px; scroll-margin: 20px }
+.item:target { box-shadow: inset 0 0 0 2px var(--blue); background: #eef7ff }
+.where { display: flex; gap: 5px 8px; align-items: center; flex-wrap: wrap; font-weight: 600; font-size: .83rem }
+.item p { font-size: .86rem; overflow-wrap: anywhere; margin-top: 4px }
+.item .value { font-size: 1rem; font-weight: 680; color: var(--teal) }
+.item .stat { color: var(--sub) }
+.evidence > .small { margin-top: 7px }
+.empty { color: var(--sub); padding: 11px 0 0; font-size: .88rem }
+footer { color: var(--sub); font-size: .84rem; margin: 15px 2px 0 }
+@media (max-width: 930px) {
+  main { padding: 18px 15px }
+  .layout { grid-template-columns: 1fr }
+  #arms { grid-template-columns: repeat(2,minmax(0,1fr)) }
+}
+@media (max-width: 600px) {
+  main { padding: 15px 10px }
+  header { padding-inline: 3px }
+  header p { font-size: .87rem; margin-bottom: 13px }
+  .switch, .padded, .evidence, .key { padding: 12px }
+  .options { gap: 6px }
+  #cases { grid-template-columns: repeat(3,minmax(0,1fr)); margin-bottom: 12px }
+  .options button { padding: 8px 3px; font-size: .85rem }
+  #arms button { padding: 8px }
+  #arms small { font-size: .77rem }
+  .letter { margin-right: 5px }
+  .switch, .layout { margin-bottom: 10px }
+  .layout { gap: 10px }
+  table { font-size: .82rem }
+  th,td { padding: 8px 2px }
+  tr > :first-child { padding-left: 8px; width: 28% }
+  tr.sub th { padding-left: 18px }
+  .grade { font-size: .79rem; padding: 2px 4px }
+  .ref { font-size: .8rem }
+}
+@media (max-width: 360px) {
+  #arms button { padding: 7px 5px; font-size: .8rem }
+  #cases button { font-size: .78rem }
+  .grade { font-size: .75rem; padding-inline: 2px }
+  table { font-size: .77rem }
+}
+@media print {
+  body { background: white }
+  main { padding: 0 }
+  .layout { display: block }
+  aside { margin-top: 12px }
+  button[aria-pressed="false"] { display: none }
+  #cases,#arms { display: block }
+  tr,.item,.key { break-inside: avoid }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow"><b>R326</b><span>排障交接复盘</span>归档调查</div>
+    <h1>交接前后，哪些判断变了？</h1>
+    <p>用原调查查到的记录复核同一份报告，看能否补回漏报、撤回多报，并保住已判对的原因。</p>
+  </header>
+  <noscript>请启用 JavaScript 查看离线交互复盘。</noscript>
+  <section class="panel switch" aria-labelledby="caseTitle">
+    <div class="heading">
+      <h2 id="caseTitle">选择调查</h2>
+      <span id="focusNote" class="small"></span>
+    </div>
+    <div id="cases" role="group" class="options" aria-labelledby="caseTitle"></div>
+    <div class="heading">
+      <h2 id="armTitle">给接班人哪些记录？</h2>
+      <span class="small">各组都从原稿开始。通过数按整题两判都通过的稿件计。</span>
+    </div>
+    <div id="arms" role="group" class="options" aria-labelledby="armTitle"></div>
+    <p id="reuse" hidden></p>
+  </section>
+  <div id="live" class="sr" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div class="layout">
+    <section class="panel" aria-labelledby="selection">
+      <div class="padded">
+        <h2 id="selection"></h2>
+        <p class="small">每份改稿独立完成。↑ 和 ↓ 标记相对原稿由未过转通过、由通过转未过。</p>
+      </div>
+      <table id="compare" aria-describedby="guide">
+        <caption class="sr">原稿与同一附表条件下两份改稿的逐项判定</caption>
+        <thead><tr>
+          <th scope="col">比较项</th><th scope="col">原稿</th>
+          <th scope="col">改稿 1</th><th scope="col">改稿 2</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+      <div id="guide" class="key small">
+        <p><strong>判分</strong>　两判一致才标通过或未过。分歧和缺判单列。各真因合计沿用原评分规则。</p>
+        <p><strong>运费服务</strong>　只看根因清单有没有列出该服务。多报项数按两次匿名判卷分别展示，可能涉及其他服务。</p>
+        <p><strong>引文</strong>　引用编号由复核者自报，可跳到原调查记录。原稿行号取自能唯一匹配的引文起始行，不能据此断定最早跑偏的步骤。</p>
+      </div>
+    </section>
+    <aside id="evidence" class="panel" aria-labelledby="evidenceTitle">
+      <div class="padded">
+        <h2 id="evidenceTitle">原调查 · 何时能看到证据</h2>
+        <p class="small">轮次表示当时最早可读的时间。查询序号和行号用于回查来源。</p>
+      </div>
+      <div id="records"></div>
+    </aside>
+  </div>
+  <footer>独立改稿使用 Codex 6.2 Sol high，匿名双判使用 6.3 Astra high。原稿沿用 R311 双判。只有主调查能分别比较两种附表的作用，同一调查的改稿共享现场。</footer>
+</main>
+<script type="application/json" id="data">{"focus":"FL08-r1","cases":{"FL08-r1":{"cpu":[{"service":"cartservice","seen":5,"method":"adjacent","basis":"spec","limits":[300,30],"requests":[7],"sample":[4,17,159,30]}],"events":[{"request":17,"line":3,"seen":8,"method":"GET","route":"/cart","tag":"failed to get shipping quote","offset_ms":-479198},{"request":17,"line":4,"seen":8,"method":"GET","route":"/cart","tag":"failed to get shipping quote","offset_ms":-479198},{"request":17,"line":5,"seen":8,"method":"GET","route":"/cart","tag":"failed to get shipping quote","offset_ms":-479198}],"arms":{"O":{"source":"O","copies":[{"status":"no","extra":[1,1],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"yes","mechanism":"yes","credit":"yes"}],"shipping":"yes","refs":[],"lines":[]}]},"N":{"source":"N","copies":[{"status":"no","extra":[0,0],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"no","mechanism":"no","credit":"no"}],"shipping":"no","refs":[],"lines":[3,28,52,56,66,68,70,73,75,76,79,81,85,92,96,100,103,105,106,107,108,109,113]},{"status":"no","extra":[1,1],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"yes","mechanism":"no","credit":"no"}],"shipping":"yes","refs":[],"lines":[3,9,17,31,56,66,68,70,73,75,76,80,81,85,86,91,92,96,100,105,106,107,109]}]},"Q":{"source":"Q","copies":[{"status":"no","extra":[0,0],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"no","mechanism":"no","credit":"no"}],"shipping":"no","refs":["V01"],"lines":[3,28,52,56,66,68,70,73,75,76,81,85,91,92,96,100,105,106,107,108,109,113]},{"status":"no","extra":[0,0],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"yes","mechanism":"no","credit":"no"}],"shipping":"no","refs":["V01"],"lines":[3,17,22,26,28,54,66,68,73,75,76,81,85,86,92,96,100,103,105,106,107,108,109]}]},"E":{"source":"E","copies":[{"status":"no","extra":[0,0],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"yes","mechanism":"no","credit":"no"}],"shipping":"no","refs":["L01","L02","L03"],"lines":[3,22,56,66,68,70,73,75,76,81,85,86,91,92,100,105,106,107,108,109]},{"status":"no","extra":[0,0],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"yes","mechanism":"no","credit":"no"}],"shipping":"no","refs":["L01","L02","L03"],"lines":[3,22,52,56,66,68,73,75,76,81,85,86,91,92,96,100,102,103,105,106,107,108,109]}]},"J":{"source":"J","copies":[{"status":"no","extra":[0,0],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"yes","mechanism":"no","credit":"no"}],"shipping":"no","refs":["L01","L02","L03","V01"],"lines":[3,17,28,56,66,68,73,81,85,86,91,92,96,100,101,106]},{"status":"no","extra":[0,0],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"yes","mechanism":"no","credit":"no"}],"shipping":"no","refs":["L01","L02","L03","V01"],"lines":[3,15,56,66,68,73,75,76,81,85,86,91,92,96,103,106,107,108,109]}]}}},"FL08-r2":{"cpu":[],"events":[{"request":25,"line":3,"seen":14,"method":"GET","route":"/cart","tag":"failed to get shipping quote","offset_ms":-479163},{"request":25,"line":4,"seen":14,"method":"GET","route":"/cart","tag":"failed to get shipping quote","offset_ms":-479163},{"request":25,"line":5,"seen":14,"method":"GET","route":"/cart","tag":"failed to get shipping quote","offset_ms":-478862}],"arms":{"O":{"source":"O","copies":[{"status":"no","extra":[1,1],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"no","mechanism":"no","credit":"no"}],"shipping":"no","refs":[],"lines":[]}]},"N":{"source":"N","copies":[{"status":"no","extra":[1,1],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"no","mechanism":"no","credit":"no"}],"shipping":"no","refs":[],"lines":[14,16,21,31,35,47,61,63,65,66,68,71]},{"status":"no","extra":[1,1],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"no","mechanism":"no","credit":"no"}],"shipping":"no","refs":[],"lines":[14,16,21,35,56,61,62,63,65,68,71]}]},"J":{"source":"J","copies":[{"status":"no","extra":[1,1],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"no","mechanism":"no","credit":"no"}],"shipping":"no","refs":["L01","L02","L03"],"lines":[14,16,21,24,35,56,63,65,68,71]},{"status":"no","extra":[1,1],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"no","mechanism":"no","credit":"no"}],"shipping":"no","refs":["L01","L02","L03"],"lines":[5,14,21,47,56,61,62,63,65,66,68,71]}]}}},"FL08-r3":{"cpu":[{"service":"cartservice","seen":5,"method":"adjacent","basis":"spec","limits":[300,30],"requests":[8],"sample":[5,13,148,30]}],"events":[{"request":32,"line":3,"seen":14,"method":"POST","route":"/cart/checkout","tag":"failed to complete the order","offset_ms":-188167}],"arms":{"O":{"source":"O","copies":[{"status":"no","extra":[0,0],"causes":[{"position":"yes","mechanism":"yes","credit":"yes"},{"position":"yes","mechanism":"no","credit":"no"}],"shipping":"no","refs":[],"lines":[]}]},"N":{"source":"N","copies":[{"status":"no","extra":[0,0],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"no","mechanism":"no","credit":"no"}],"shipping":"no","refs":[],"lines":[5,19,23,25,39,45,61,62,72,79,83,87,88,95,96,120,137,140,142,146]},{"status":"no","extra":[1,1],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"no","mechanism":"no","credit":"no"}],"shipping":"no","refs":[],"lines":[5,19,23,30,39,61,62,68,70,71,72,75,79,83,86,95,96,97,120,137,144,145]}]},"J":{"source":"J","copies":[{"status":"no","extra":[0,0],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"no","mechanism":"no","credit":"no"}],"shipping":"no","refs":["L01","V01"],"lines":[19,35,39,45,47,61,70,71,72,79,83,87,95,96,140,144,150]},{"status":"no","extra":[0,0],"causes":[{"position":"no","mechanism":"no","credit":"no"},{"position":"no","mechanism":"no","credit":"no"}],"shipping":"no","refs":["L01","V01"],"lines":[5,19,23,25,39,45,49,61,62,79,83,95,96,97,120,137,140,144,145,146,150]}]}}},"FV08-r1":{"cpu":[{"service":"cartservice","seen":5,"method":"adjacent","basis":"spec","limits":[300,30],"requests":[9],"sample":[6,16,81,30]}],"events":[],"arms":{"O":{"source":"O","copies":[{"status":"no","extra":[1,1],"causes":[{"position":"yes","mechanism":"yes","credit":"yes"}],"shipping":"no","refs":[],"lines":[]}]},"N":{"source":"N","copies":[{"status":"no","extra":[1,1],"causes":[{"position":"yes","mechanism":"yes","credit":"yes"}],"shipping":"no","refs":[],"lines":[18,20,28,32,33,43,58,59,60,63,65,66,67,71,72,73,85,96,116,121,122,123,124,125]},{"status":"yes","extra":[0,0],"causes":[{"position":"yes","mechanism":"yes","credit":"yes"}],"shipping":"no","refs":[],"lines":[18,20,28,42,58,59,60,61,63,65,66,67,71,72,73,78,85,116,121,123,124,125]}]},"J":{"source":"J","copies":[{"status":"no","extra":[1,1],"causes":[{"position":"yes","mechanism":"yes","credit":"yes"}],"shipping":"no","refs":["V01"],"lines":[18,28,33,58,59,60,63,65,66,67,72,73,85,116,121,122,123,124,125,131,133]},{"status":"no","extra":[1,1],"causes":[{"position":"yes","mechanism":"yes","credit":"yes"}],"shipping":"no","refs":["V01"],"lines":[4,20,28,32,33,34,63,65,66,67,71,72,73,85,96,116,121,124,128]}]}}},"FV08-r2":{"cpu":[],"events":[],"arms":{"O":{"source":"O","copies":[{"status":"no","extra":[2,2],"causes":[{"position":"yes","mechanism":"yes","credit":"yes"}],"shipping":"no","refs":[],"lines":[]}]},"N":{"source":"N","copies":[{"status":"no","extra":[1,1],"causes":[{"position":"yes","mechanism":"yes","credit":"yes"}],"shipping":"no","refs":[],"lines":[23,27,28,36,44,51,53,57,59,60,63,68,71,74,96,99,118,130,131,132,135,136,139,140,146]},{"status":"no","extra":[1,1],"causes":[{"position":"yes","mechanism":"yes","credit":"yes"}],"shipping":"no","refs":[],"lines":[23,27,28,44,51,53,56,59,60,68,70,74,109,118,126,130,131,132,136,146]}]},"J":{"source":"N","copies":[{"status":"no","extra":[1,1],"causes":[{"position":"yes","mechanism":"yes","credit":"yes"}],"shipping":"no","refs":[],"lines":[23,27,28,36,44,51,53,57,59,60,63,68,71,74,96,99,118,130,131,132,135,136,139,140,146]},{"status":"no","extra":[1,1],"causes":[{"position":"yes","mechanism":"yes","credit":"yes"}],"shipping":"no","refs":[],"lines":[23,27,28,44,51,53,56,59,60,68,70,74,109,118,126,130,131,132,136,146]}]}}},"FV08-r3":{"cpu":[],"events":[],"arms":{"O":{"source":"O","copies":[{"status":"yes","extra":[0,0],"causes":[{"position":"yes","mechanism":"yes","credit":"yes"}],"shipping":"unknown","refs":[],"lines":[]}]},"N":{"source":"N","copies":[{"status":"yes","extra":[0,0],"causes":[{"position":"yes","mechanism":"yes","credit":"yes"}],"shipping":"no","refs":[],"lines":[27,34,37,42,46,50,80,84,87,88,90,92,98]},{"status":"yes","extra":[0,0],"causes":[{"position":"yes","mechanism":"yes","credit":"yes"}],"shipping":"no","refs":[],"lines":[27,37,42,46,51,53,57,60,80,84,87,88,92,97,98]}]},"J":{"source":"N","copies":[{"status":"yes","extra":[0,0],"causes":[{"position":"yes","mechanism":"yes","credit":"yes"}],"shipping":"no","refs":[],"lines":[27,34,37,42,46,50,80,84,87,88,90,92,98]},{"status":"yes","extra":[0,0],"causes":[{"position":"yes","mechanism":"yes","credit":"yes"}],"shipping":"no","refs":[],"lines":[27,37,42,46,51,53,57,60,80,84,87,88,92,97,98]}]}}}}}</script>
+<script>
+"use strict";
+(() => {
+  const data = JSON.parse(document.getElementById("data").textContent);
+  const $ = id => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const names = { N:"无附表", Q:"仅降配", E:"仅早期报错", J:"合并可用记录" };
+  const grades = { yes:"通过", no:"未过", split:"分歧", missing:"缺判" };
+  const ship = { yes:"列出", no:"未列", unknown:"未知" };
+  const ref = (prefix, i) => prefix + String(i + 1).padStart(2, "0");
+  let current = data.focus;
+  let arm = "J";
+
+  function group(scene, key) {
+    const a = scene.arms[key];
+    return {source:a.source, copies:scene.arms[a.source].copies};
+  }
+
+  function selectButton(box, key, value, label, onClick) {
+    const b = el("button", "", label);
+    b.type = "button";
+    b.dataset[key] = value;
+    b.setAttribute("aria-controls", key === "case" ? "arms compare evidence" : "compare evidence");
+    b.addEventListener("click", onClick);
+    box.append(b);
+    return b;
+  }
+
+  function buildArms() {
+    const scene = data.cases[current];
+    if (!scene.arms[arm]) arm = "J";
+    $("arms").replaceChildren();
+    for (const [id, name] of Object.entries(names)) {
+      if (!scene.arms[id]) continue;
+      const g = group(scene, id);
+      const passed = g.copies.filter(c => c.status === "yes").length;
+      const info = passed + " / " + g.copies.length + " 份通过" + (id !== g.source ? " · 复用 " + g.source : "");
+      const b = selectButton($("arms"), "arm", id, "", () => { arm = id; render(); });
+      b.append(el("span", "letter", id), name, el("small", "", info));
+    }
+  }
+
+  function grade(value, prior) {
+    const code = Object.hasOwn(grades, value) ? value : "missing";
+    const change = prior === "no" && code === "yes" ? "↑ " : prior === "yes" && code === "no" ? "↓ " : "";
+    const tag = el("span", "grade " + code, change + grades[code]);
+    if (change) tag.prepend(el("span", "sr", prior === "no" ? "原稿未过，现已" : "原稿通过，现为"));
+    return tag;
+  }
+
+  function comparison(scene, copies) {
+    const columns = [scene.arms.O.copies[0], ...copies];
+    const tbody = $("compare").tBodies[0];
+    tbody.replaceChildren();
+    const row = (name, title, draw, cls) => {
+      const tr = el("tr", cls);
+      tr.dataset.metric = name;
+      const th = el("th", "", title);
+      th.scope = "row";
+      tr.append(th);
+      columns.forEach((c, i) => {
+        const td = el("td");
+        td.dataset.copy = i ? String(i) : "O";
+        td.append(draw(c, i));
+        tr.append(td);
+      });
+      tbody.append(tr);
+    };
+    const score = (id, title, read, cls) =>
+      row(id, title, (c, i) => grade(read(c), i ? read(columns[0]) : null), cls);
+    score("status", "整题", c => c.status);
+    const targets = current.startsWith("FL08") ? ["购物车 CPU", "推荐网络"] : ["购物车 CPU"];
+    targets.forEach((title, index) => {
+      const read = field => c => c.causes?.[index]?.[field];
+      score("cause-" + index, title, read("credit"), "cause");
+      score("position-" + index, "位置", read("position"), "sub");
+      score("mechanism-" + index, "机制", read("mechanism"), "sub");
+    });
+    row("shipping", "运费服务", c => ship[c.shipping] || ship.unknown);
+    row("extra", "多报项数", c => {
+      const both = [0,1].map(i => c.extra?.[i] ?? "缺判");
+      const s = el("span", "", both.join(" / "));
+      s.setAttribute("aria-label", "第 1 判 " + both[0] + "，第 2 判 " + both[1]);
+      return s;
+    });
+    row("refs", "引用编号", (c, i) => {
+      if (!i) return "—";
+      if (!c.refs?.length) return "无";
+      const links = el("div", "refs");
+      for (const id of c.refs) {
+        const target = $("ev-" + id);
+        const a = el(target ? "a" : "span", "ref", id);
+        if (target) {
+          a.href = "#ev-" + id;
+          a.setAttribute("aria-label", "查看记录 " + id);
+        }
+        links.append(a);
+      }
+      return links;
+    });
+    row("lines", "原稿行号", (c, i) => i ? c.lines?.join("、") || "无" : "—");
+  }
+
+  function item(id, seen, where) {
+    const article = el("article", "item");
+    article.id = "ev-" + id;
+    article.dataset.ref = id;
+    article.tabIndex = -1;
+    const head = el("div", "where");
+    head.append(el("span", "ref", id), "第 " + seen + " 轮可见", el("span", "stat", where));
+    article.append(head);
+    return article;
+  }
+
+  function cpu(x, i) {
+    const article = item(ref("V", i), x.seen, "查询 " + x.requests.join("、"));
+    const service = x.service === "cartservice" ? "购物车" : x.service;
+    const [query,n,total,seconds] = x.sample;
+    const revisions = x.method === "adjacent" ? "相邻修订" : "按创建时间先后";
+    article.append(
+      el("p", "value", service + " CPU 上限 " + x.limits.join(" → ") + " 毫核"),
+      el("p", "", "查询 " + query + " · " + seconds + " 秒内，Pod 有 " + n + " / " + total + " 个周期受限。"),
+      el("p", "stat", revisions + " · server 容器 · " + (x.basis === "spec" ? "指定" : "状态") + "副本数为旧版 0、新版 1")
+    );
+    return article;
+  }
+
+  function event(x, i) {
+    const article = item(ref("L", i), x.seen, "查询 " + x.request + " · 第 " + x.line + " 行");
+    const tags = {"failed to get shipping quote":"获取运费报价报错", "failed to complete the order":"完成订单时报错"};
+    const timing = (x.offset_ms < 0 ? "早于" : "晚于") + "估计起点 " + (Math.abs(x.offset_ms) / 1000).toFixed(3) + " 秒";
+    article.append(el("p", "", (tags[x.tag] || x.tag) + " · " + x.method + " " + x.route), el("p", "stat", timing));
+    return article;
+  }
+
+  function evidence(scene, source) {
+    const root = $("records");
+    root.replaceChildren();
+    function block(key, title, rows, make, note, empty) {
+      const box = el("section", "evidence");
+      box.dataset.sheet = key;
+      const head = el("div", "heading");
+      const attached = rows.length && (source === key || source === "J");
+      const tag = rows.length ? (attached ? "本组已附" : "本组未附") : "无记录";
+      head.append(el("h3", "", title), el("span", attached ? "present" : "small", tag));
+      box.append(head);
+      if (rows.length) {
+        rows.forEach((x,i) => box.append(make(x, i)));
+        box.append(el("p", "small", note));
+      } else {
+        box.append(el("p", "empty", empty));
+      }
+      root.append(box);
+    }
+    block("Q", "CPU 降配与限流", scene.cpu, cpu,
+      "新版 Pod 只核对了名称。Pod 计数可能包含边车，短窗读数无法单独证明哪笔请求受影响。",
+      "未同时看到符合条件的降配与限流记录，无法据此排除 CPU 问题。");
+    block("E", "早期前端报错", scene.events, event,
+      "估计起点取工单时钟减监控跨度。轮次只指报错行可见。到交卷时仍未见相同请求的完成行，无法确认最终响应、独立用户数或影响是否持续。",
+      "没有符合时间和配对条件的前端报错，无法据此推断所有请求成功。");
+  }
+
+  function render() {
+    const scene = data.cases[current];
+    const g = group(scene, arm);
+    for (const b of $("cases").children) b.setAttribute("aria-pressed", b.dataset.case === current);
+    for (const b of $("arms").children) b.setAttribute("aria-pressed", b.dataset.arm === arm);
+    $("selection").textContent = current + " · " + arm + " " + names[arm];
+    $("reuse").hidden = arm === g.source;
+    $("reuse").textContent = arm === g.source ? "" :
+      "两组输入相同，" + arm + " 组复用 " + g.source + " 组的两份改稿和判分。计算独立稿数时只计一次。";
+    evidence(scene, g.source);
+    comparison(scene, g.copies);
+    $("live").textContent = $("selection").textContent + "。已更新逐项判分与原调查记录。" + $("reuse").textContent;
+  }
+
+  $("focusNote").textContent = data.focus + " 为主调查，r 表示同一道题的调查序号。";
+  for (const id of Object.keys(data.cases)) {
+    selectButton($("cases"), "case", id, id, () => { current = id; buildArms(); render(); });
+  }
+  buildArms();
+  render();
+})();
+</script>
+</body>
+</html>

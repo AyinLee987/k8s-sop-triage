@@ -52,3 +52,9 @@ def test_template_no_external_requests():
     for element in ("compare", "evidence", "cases", "arms", "reuse", "selection"):
         assert f'id="{element}"' in text
     assert all(x not in text for x in ("https://", "http://", "fetch(", ".innerHTML"))
+
+
+def test_published_page():
+    frames = view.frames()
+    assert len(frames["cases"]) == 6
+    assert view.PAGE.read_text(encoding="utf8") == view.render(frames)
