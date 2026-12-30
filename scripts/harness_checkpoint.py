@@ -2736,6 +2736,32 @@ def evidence_review_observation(folder):
     )
 
 
+def cue_result(folder):
+    for name, digest in (
+        (
+            "ENDPOINT_CUE.json",
+            "89c703220dfc66699aa94e91037fd35c4f31a3ab0293ea0fcfa04bd409a8c1db",
+        ),
+        (
+            "ENDPOINT_CUE_SUPPORT.json",
+            "30649eaea107264399273ec08182e539b365284822d1ec606472694d55cf1291",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for cue_result")
+    return (
+        "**[加一句提示不能代替探针耗时](HARNESS_TRANSFER.md#第二百九十轮结果)。** "
+        "同五题重新复核。只加提示，三道网络题仍只稳定定位购物车。补耗时后，不加或加提示都能定位 3/3。"
+        "另要求两份答卷都写清异常端和可核依据时，两组分别达到 2/3、3/3。"
+        "差别在一份只写明共同路径的目录报告。另有一稿把对照次数加错。尚未看到明确错指后改对的实例。"
+    )
+
+
 def candidate_result(folder):
     for name, digest in (
         (
@@ -3889,6 +3915,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{cue_result(folder)}
 
 {candidate_result(folder)}
 
