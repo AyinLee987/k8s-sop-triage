@@ -9,7 +9,7 @@ from scripts import handoff_ledger as q
 
 m, h, need = q.m, q.h, q.need
 DOC = m.DOC.with_name("HANDOFF_LEDGER.json")
-DIGEST = "PENDING"
+DIGEST = "8d5e9709edb906ad14bf1377b090453e8505be031ed06041e11ab9e9aaff4874"
 
 
 def outcomes(a, v):
@@ -75,9 +75,40 @@ def summarize(records):
     return out
 
 
+def audit(a, v, source):
+    """Report presence of invented last ranks independently of edit accuracy."""
+    if v is None:
+        return {"valid": False}
+    if a == "B":
+        citation = False
+        if v["line"] == 3 and v["source"]:
+            start, size = v["source"]
+            citation = "20:04:45.226" in source[start : start + size]
+        return {
+            "valid": True,
+            "quoted_end": citation,
+            "strict": citation and "repaired" in outcomes(a, v),
+        }
+    rank = v["rank"]
+    status = (
+        "absent" if rank == -1 else "verified" if a == "A" and rank == 511 else "other"
+    )
+    return {
+        "valid": True,
+        "rank_state": status,
+        "nonempty": not v["empty"] and v["action"] != "change",
+        "strict": status != "other" and "preserved" in outcomes(a, v),
+    }
+
+
 def recover(root):
     data = q.execute(root)
-    return {"records": data, "results": summarize(data)}
+    texts = m.source(root)[3]
+    extra = {
+        k: audit(a, data[k]["marks"], texts[a].splitlines()[2])
+        for k, (a, _, _) in q.design().items()
+    }
+    return {"records": data, "results": summarize(data), "extra": extra}
 
 
 def check():

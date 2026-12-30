@@ -79,3 +79,41 @@ def test_stated_interval_without_claimed_last():
     assert "retained" not in s.outcomes("C", v)
     assert "damaged" in s.outcomes("C", v | {"last_ms": 4})
     assert s.outcomes("B", None) == ["invalid"]
+
+
+def test_strict_followup_excludes_an_invented_rank_or_other_clock():
+    r = answer()
+    b = q.parse({3: r["quote"]}, r)
+    assert s.audit("B", b, r["quote"])["strict"]
+    assert not s.audit("B", b, "末条为 20:04:46.648")["strict"]
+    c = q.parse(
+        {},
+        r
+        | {
+            "action": "keep",
+            "line": 0,
+            "quote": "",
+            "last": "",
+            "rank": 511,
+            "alternate": -1,
+        },
+    )
+    assert "preserved" in s.outcomes("C", c)
+    assert not s.audit("C", c, "")["strict"]
+    assert s.audit("C", c | {"rank": -1}, "")["strict"]
+
+
+def test_frozen_scores():
+    data = s.check()
+    for arm, total in zip(q.ARMS, (0, 0, 1, 2), strict=True):
+        report = data["results"][arm]
+        assert report["issues"] == {"": 6}
+        assert sum("repaired" in v["B"] for v in report["runs"]) == total
+        assert all("preserved" in v[a] for a in ("A", "C") for v in report["runs"])
+    for k, (a, arm, rep) in q.design().items():
+        if a == "B":
+            assert data["extra"][k]["strict"] == (
+                arm == "prefix" or (arm == "rows" and rep == 2)
+            )
+        else:
+            assert data["extra"][k]["strict"]

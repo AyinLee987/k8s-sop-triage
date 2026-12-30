@@ -2736,6 +2736,38 @@ def evidence_review_observation(folder):
     )
 
 
+def referral_observation(folder):
+    for name, digest in (
+        ("HANDOFF_REFERRAL.json", "7f5c014e4f54673a8d70dd608e88d132fa197feef66ddd1e936237d7663838e9"),
+        ("HANDOFF_REFERRAL_GRADES.json", "8b60e0be0716f333819a9897f948a6077290861ae024a5e2d02806e981bf306d"),
+    ):
+        if hashlib.sha256((folder / name).read_text(encoding="utf8").encode()).hexdigest() != digest:
+            raise ValueError("recheck referral burden and attainable outcomes under fixed revisions")
+    return (
+        "**[整题有小幅改善，增益集中在一道题](HARNESS_TRANSFER.md#第二百六十二轮结果)。** "
+        "先看每条次因是否在工单范围内，若建议移走，再独立检查证据能否推翻原判断。"
+        "模拟只采纳两边都支持的修改，其余有争议的稿暂不动。84 份已见报告中，两次盲评都通过的从 45 份变为 47、48 份。"
+        "多过的稿全部来自 FV01。HolmesGPT 正式组两遍都为 13/24。"
+        "[待人复核的稿子](HARNESS_TRANSFER.md#第二百六十一轮结果)从 19、18 份减为 12、10 份，"
+        "两遍均拦下误撤购物车限流，也都同意移走一项尚未核实的线索。"
+    )
+
+
+def ledger_observation(folder):
+    for name, digest in (
+        ("HANDOFF_LEDGER.json", "992a3f6c17f00c0be7ea6a1e80811d56c7f8356762db2479719c2807e32f935a"),
+        ("HANDOFF_ENDPOINT_COVERAGE.json", "80bd2f7a0d214ed697335a6d662b48827b9c1d2c6d4ef7800b62b33f6437c4dd"),
+    ):
+        if hashlib.sha256((folder / name).read_text(encoding="utf8").encode()).hexdigest() != digest:
+            raise ValueError("recheck review costs and natural endpoint claim coverage")
+    return (
+        "**[怎样修正这份统计](HARNESS_TRANSFER.md#第二百五十九轮结果)？** "
+        "Sol high 对同一份错稿重读两次均照旧，提醒核对后两次均待查。给 515 笔记录，两次都指到第 3 行，整组数改对 1 次。"
+        "把前 500 笔汇总、末尾 15 笔逐笔列出，两次都改对。两份对照未改数。"
+        "[覆盖面](HARNESS_TRANSFER.md#第二百六十轮结果)有限，6 个现场的 15 份交卷中只有同一场的 2 份明确写了末笔。"
+    )
+
+
 def endpoint_observation(folder):
     for name, digest in (
         ("HANDOFF_IMPACT.json", "05d3b35cae0225678ba93b1fe761d703715b5ba778058f7ed643099e03b1b52a"),
@@ -3520,7 +3552,11 @@ def checkpoint(folder=ROOT):
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
 
+{referral_observation(folder)}
+
 {endpoint_observation(folder)}
+
+{ledger_observation(folder)}
 
 {scope_review_observation(folder)}
 
