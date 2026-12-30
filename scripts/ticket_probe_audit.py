@@ -7,6 +7,7 @@ import re
 from datetime import datetime, timedelta
 
 from scripts import handoff_live as prior
+from scripts import handoff_restart as restart
 from scripts import history_live_receipts as log
 from scripts import ticket_probe_window as probe
 from triage import remediate
@@ -17,6 +18,18 @@ RUNNER = "0dd6be85a98d66496137c1ff1594c633f521aa96e03326a0a9e9eaea35dfec2d"
 
 
 def receipt(folder):
+    event = h.get(folder / "source-transition-01.json")
+    need(
+        h.digest(event)
+        == "8005cbe4ec57541388e248ea1420c12b06248671dc8974d633a68fe8411d1807"
+    )
+    need(h.get(folder / "before.json") == event["prior"])
+    restart.check(
+        h.get(folder / "source-check-01.json"),
+        event["prior"],
+        window=event["window"],
+        expected=event["current"],
+    )
     codes = h.get(folder / "codes.json")
     need(
         h.digest(codes) == RUNNER
@@ -137,7 +150,12 @@ def release(folder):
 def complete(folder):
     need(
         h.get(folder / "closed.json")
-        == {"recovered": 5, "original_unchanged": 15, "temporary_nodes": 0}
+        == {
+            "recovered": 5,
+            "original_ready": 15,
+            "temporary_nodes": 0,
+            "preflight_restarts": 1,
+        }
     )
     need(h.get(folder / "first-audit-ok.json") == release(folder))
     return {k: intake(folder, i) for i, k in enumerate(CASES)}
