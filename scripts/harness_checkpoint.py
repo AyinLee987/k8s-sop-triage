@@ -2736,6 +2736,27 @@ def evidence_review_observation(folder):
     )
 
 
+def priority_target_result(folder):
+    for name, digest in (
+        (
+            "PRIORITY_TARGET.json",
+            "af49cfa4d1d3e348bbc805707cfbc274f9b1aff09548baa0eb2bb278f3104ac4",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for priority_target_result")
+    return (
+        "**[失败请求指向的服务，0/8 是最终没答对的服务](HARNESS_TRANSFER.md#第三百零八轮结果)。** "
+        "14 份定位请求错误但原判没过，5 份仅多报。另 9 份位置或机制答错，其中 8 份能读出失败日志的服务名，全部错开。"
+        "能识别无效请求，不能直接据此决定该查哪个服务。"
+    )
+
+
 def priority_recovery_result(folder):
     for name, digest in (
         (
@@ -4271,6 +4292,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{priority_target_result(folder)}
 
 {priority_recovery_result(folder)}
 
