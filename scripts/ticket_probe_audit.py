@@ -1,0 +1,143 @@
+"""R287. Check a single, recovered, unassisted V4 investigation and its measurement window."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from datetime import datetime, timedelta
+
+from scripts import handoff_live as prior
+from scripts import history_live_receipts as log
+from scripts import ticket_probe_window as probe
+from triage import remediate
+
+h, need = prior.h, prior.need
+CASES = ("FL04", "FL09", "FL02", "FL03", "FL01")
+RUNNER = "0dd6be85a98d66496137c1ff1594c633f521aa96e03326a0a9e9eaea35dfec2d"
+
+
+def receipt(folder):
+    codes = h.get(folder / "codes.json")
+    need(
+        h.digest(codes) == RUNNER
+        and codes
+        == {
+            p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in folder.glob("*.py")
+        }
+    )
+    need(
+        h.get(folder / "probe.json")["check"]
+        and h.get(folder / "echo.json")["verified"]
+    )
+    roster = h.get(folder / "roster.json")
+    need([r["case"] for r in roster] == list(CASES))
+    for row in roster:
+        need(row["cluster"] == 2 and re.fullmatch("x[0-9a-f]{10}", row["slot"]))
+        need(
+            list(row["seats"]) == ["A"]
+            and re.fullmatch("[0-9a-f]{12}", row["seats"]["A"])
+        )
+    need(
+        len({r["seats"]["A"] for r in roster}) == len({r["slot"] for r in roster}) == 5
+    )
+    return roster
+
+
+def verify_pair(raw, uid, since, until):
+    a, b = raw["start"], raw["end"]
+    need(a["uid"] == b["uid"] == uid and uid)
+    end = raw["observed"]
+    need(a["start"] <= a["end"] < end <= b["start"] <= b["end"] < until + 1)
+    need(since < end and a["data"]["node"] == b["data"]["node"])
+    rows = probe.compare(a["data"], b["data"])
+    need(rows and rows == raw["projection"])
+    for r in rows:
+        need((r["status"] == "ok") == (r["slow"] is not None))
+        if r["status"] == "ok":
+            need(0 <= r["slow"] <= r["success"] and r["failed"] == r["unknown"] == 0)
+    offsets = [
+        [round(x[point] - base, 3) for point in ("start", "end")]
+        for x, base in ((a, since), (b, end))
+    ]
+    return {"offsets": offsets, "interval_s": round(end - since, 3), "rows": rows}
+
+
+def intake(folder, index):
+    row = receipt(folder)[index]
+    scene = folder / row["slot"]
+    status = (scene / "status").read_text().splitlines()
+    need(
+        status[-1].endswith(" recovered")
+        and sum(t.endswith(" ready") for t in status) == 1
+    )
+    uid = h.get(folder / "binding.json")["uid"]
+    since, until = [(scene / n).read_text().strip() for n in ("since", "until")]
+    times = [datetime.fromisoformat(t).timestamp() for t in (since, until)]
+    readings = verify_pair(h.get(scene / "measure.json"), uid, *times)
+    need(remediate.reliable_observation(h.get(scene / "obs.json")))
+    seat = row["seats"]["A"]
+    d = folder / "seats" / seat
+    need(h.get(d / "scope.json") == {"cfg": "config", "slot": row["slot"], "arm": "A"})
+    record = h.get(scene / "complete.json")
+    info = record["record"]
+    need(record["case"] == row["case"] and info["seat"] == seat)
+    args = h.get(d / "cli.json")
+    calls, _ = log.check_calls(d)
+    need(args["model"] == h.EXECUTOR and args["effort"] == "high")
+    need(calls["calls"] == info["queries"] and args["submitted"] == info["submitted"])
+    need(not [a for a in args["other"] if a[1] == "completed" or a[2] == 0])
+    need(h.get(d / "prompt-lock.json")["sha"] == prior.r.PROMPT)
+    begin = (datetime.fromisoformat(until) - timedelta(seconds=1000)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+    ticket = (
+        (scene / "ticket.txt").read_text(encoding="utf8")
+        + f"\n工单用户采样的起点 {since}，跨度见工单。可查询的日志时段 {begin} 至 {until}，UTC。"
+    )
+    need(log.checksum(ticket) == (d / "ticket.sha").read_text())
+    answer = None
+    if info["submitted"]:
+        need(
+            0
+            <= float((d / "end").read_text()) - float((d / "opened").read_text())
+            <= 720
+        )
+        f = d / "answer.md"
+        need(hashlib.sha256(f.read_bytes()).hexdigest() == (d / "receipt").read_text())
+        answer = f.read_text(encoding="utf8")
+    h.safe(ticket)
+    if answer:
+        h.safe(answer)
+    return {
+        "case": row["case"],
+        "ticket": ticket,
+        "answer": answer,
+        "probe": readings,
+        "observed": {
+            "queries": calls,
+            "elapsed": info["elapsed"],
+            "passed_to_grader": bool(answer),
+            "timeout": args["timeout"],
+            "usage": args["usages"],
+        },
+    }
+
+
+def release(folder):
+    data = intake(folder, 0)
+    need(data["case"] == CASES[0])
+    return {
+        "case": CASES[0],
+        "seal": h.digest(data),
+        "offsets": data["probe"]["offsets"],
+    }
+
+
+def complete(folder):
+    need(
+        h.get(folder / "closed.json")
+        == {"recovered": 5, "original_unchanged": 15, "temporary_nodes": 0}
+    )
+    need(h.get(folder / "first-audit-ok.json") == release(folder))
+    return {k: intake(folder, i) for i, k in enumerate(CASES)}
