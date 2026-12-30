@@ -10,7 +10,7 @@ from scripts import probe_timing_sessions as trial
 audit, h, need = trial.audit, trial.h, trial.need
 LOCK = vote.DOC.with_name("PROBE_TIMING_INPUT.json")
 DOC = vote.DOC.with_name("PROBE_TIMING.json")
-INPUT = None
+INPUT = "29ac4e010ebc5a766734903d3d4ddca99a5b910c083c35f0ebbc9a597088fde8"
 DIGEST = None
 PAIRINGS = (("C", "D"), ("E", "F"), ("F", "G"))
 
