@@ -2736,6 +2736,26 @@ def evidence_review_observation(folder):
     )
 
 
+def coverage_observation(folder):
+    for name, digest in (
+        ("GRADE_VISIBILITY.json", "0c04bc02c9df1e5490b78505261eef596c268b489c4e76320ceda8ba0dea99ee"),
+        ("GRADE_COVERAGE.json", "bd775c1608656d0a6418a7d027f6f0e0d587574635c3661b6d48dccaee991eef"),
+        ("SUMMARY_REFERRAL.json", "792808351b086517a22651a08f827fa1ce27e138e220af88979a889d872611fa"),
+    ):
+        if hashlib.sha256((folder / name).read_text(encoding="utf8").encode()).hexdigest() != digest:
+            raise ValueError("recheck grading visibility and summary referral")
+    return (
+        "**[整稿能判对，清单仍可能缺服务](HARNESS_TRANSFER.md#第二百七十轮结果)。** "
+        "把 14 个真实次因分别移出根因清单后，12 个服务和机制仍获两遍正确。"
+        "这 24 次评阅有 23 次引用末尾说明。"
+        "[增加清单核对](HARNESS_TRANSFER.md#第二百七十一轮结果)后，要求整题两遍都过且每个真因服务单列，"
+        "交叉复核从 41/84 到 43、44。收益仍来自 FV01。还要单看漏掉几项真因，因为原本就不过的稿也会受伤。\n\n"
+        "**[用末尾说明挑出需要复核的建议](HARNESS_TRANSFER.md#第二百七十二轮结果)。** "
+        "用服务名和中文别名筛选后，两遍额外复核从 19、16 份降到 15、13 份，"
+        "额外输入合计少 97,004 tokens。原先放行的未核项仍在，只有同一份已知误撤可测，不能直接上线。"
+    )
+
+
 def context_observation(folder):
     for name, digest in (
         ("NIC_CONTEXT.json", "19d5b8719c25962e88bb2e803d4fe1cc1fbcdbfafddc1405b24841fd40cb7305"),
@@ -3591,6 +3611,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{coverage_observation(folder)}
 
 {context_observation(folder)}
 
