@@ -2736,6 +2736,32 @@ def evidence_review_observation(folder):
     )
 
 
+def phase_result(folder):
+    for name, digest in (
+        (
+            "MAIL_PHASES.json",
+            "d6412ea6d46cb8e9433ba0f21660e31aecc8333cd432c1dae04c60e572c6bc1c",
+        ),
+        (
+            "MAIL_PHASES.svg",
+            "cf35cee9032cc2fe51feaacbd6ce34e1101f406c4a8b66bbd737723e7779c070",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for phase_result")
+    return (
+        "**[真实集群的误派反例](HARNESS_TRANSFER.md#第二百九十五轮结果)。** 只给邮件接收前加等待，付款到确认中位 190.63 ms，接收至确认 0.96 ms。"
+        "按原稿的推断规则 12/12 会错指购物车。六种条件共 72 笔，补清车和发信两段计时，50 ms 门槛下完整定位由 36 增至 71，1 笔墙钟回拨未定。"
+        "门槛升到 100 ms 后掉到 48，两处各慢约 93 ms 的 24 笔都未定。仅为受控规则对照，不能据此反推旧订单或 Agent 得分。\n\n"
+        "![日志与同单转发计时对比](MAIL_PHASES.svg)"
+    )
+
+
 def mail_result(folder):
     for name, digest in (
         (
@@ -3936,6 +3962,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{phase_result(folder)}
 
 {mail_result(folder)}
 

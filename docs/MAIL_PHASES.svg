@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1096 608" role="img" aria-labelledby="title desc">
+<title id="title">同样约 190 毫秒，两种等待位置</title>
+<desc id="desc">六种条件各十二单。清车和邮件接收前等待时，两组收件到确认都不到两毫秒。加同单计时以后两组都可以区分。阈值从五十升至一百毫秒，两处等待的二十四单不再能完整定位。</desc>
+<rect width="1096" height="608" rx="16" fill="#f7fafc"/>
+<g font-family="Segoe UI,Microsoft YaHei,sans-serif" style="font-variant-numeric:tabular-nums">
+<text x="32" y="43" font-size="27" fill="#102d42" font-weight="700" text-anchor="start">两种等待位置，付款到确认都约 190 毫秒</text>
+<text x="32" y="75" font-size="16" fill="#435f71" font-weight="400" text-anchor="start">隔离集群  ·  每组 12 笔  ·  四列均为同组中位数，单位毫秒  ·  各列同尺度，条长上限 200 毫秒</text>
+<rect x="24" y="99" width="192.00" height="60" rx="5" fill="#e8eff3"/>
+<text x="40" y="136" font-size="17" fill="#102d42" font-weight="700" text-anchor="start">额外等待放在哪里</text>
+<rect x="224" y="99" width="319.00" height="60" rx="5" fill="#e3edf8"/>
+<text x="383" y="122" font-size="16" fill="#102d42" font-weight="700" text-anchor="middle">原有日志差值</text>
+<rect x="551" y="99" width="319.00" height="60" rx="5" fill="#d8f2ea"/>
+<text x="710" y="122" font-size="16" fill="#102d42" font-weight="700" text-anchor="middle">补采的转发耗时</text>
+<rect x="878" y="99" width="194.00" height="60" rx="5" fill="#ebe7fa"/>
+<text x="975" y="122" font-size="16" fill="#102d42" font-weight="700" text-anchor="middle">补采后完整定位</text>
+<text x="304" y="147" font-size="15" fill="#435f71" font-weight="400" text-anchor="middle">付款到确认</text>
+<text x="463" y="147" font-size="15" fill="#435f71" font-weight="400" text-anchor="middle">收件至确认</text>
+<text x="631" y="147" font-size="15" fill="#435f71" font-weight="400" text-anchor="middle">清车</text>
+<text x="790" y="147" font-size="15" fill="#435f71" font-weight="400" text-anchor="middle">发信</text>
+<text x="927" y="147" font-size="15" fill="#435f71" font-weight="400" text-anchor="middle">50 ms</text>
+<text x="1023" y="147" font-size="15" fill="#435f71" font-weight="400" text-anchor="middle">100 ms</text>
+<rect x="24" y="167" width="1048.00" height="52" rx="5" fill="#ffffff"/>
+<text x="40" y="199" font-size="16" fill="#102d42" font-weight="400" text-anchor="start">未加等待</text>
+<text x="304" y="190" font-size="17" fill="#102d42" font-weight="400" text-anchor="middle">4.80</text>
+<rect x="240" y="199" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="240" y="199" width="3.07" height="7" rx="2" fill="#30699b"/>
+<text x="463" y="190" font-size="17" fill="#102d42" font-weight="400" text-anchor="middle">0.75</text>
+<rect x="399" y="199" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="399" y="199" width="0.48" height="7" rx="2" fill="#30699b"/>
+<text x="631" y="190" font-size="17" fill="#102d42" font-weight="400" text-anchor="middle">1.14</text>
+<rect x="567" y="199" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="567" y="199" width="0.73" height="7" rx="2" fill="#077b6b"/>
+<text x="790" y="190" font-size="17" fill="#102d42" font-weight="400" text-anchor="middle">1.47</text>
+<rect x="726" y="199" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="726" y="199" width="0.94" height="7" rx="2" fill="#077b6b"/>
+<text x="927" y="199" font-size="16" fill="#1d665e" font-weight="700" text-anchor="middle">12 / 12</text>
+<text x="1023" y="199" font-size="16" fill="#1d665e" font-weight="700" text-anchor="middle">12 / 12</text>
+<rect x="24" y="223" width="1048.00" height="52" rx="5" fill="#fff2dc"/>
+<rect x="24" y="223" width="5.00" height="52" rx="2" fill="#c5750e"/>
+<text x="40" y="255" font-size="16" fill="#102d42" font-weight="700" text-anchor="start">清车</text>
+<text x="304" y="246" font-size="17" fill="#102d42" font-weight="700" text-anchor="middle">190.55</text>
+<rect x="240" y="255" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="240" y="255" width="121.95" height="7" rx="2" fill="#30699b"/>
+<text x="463" y="246" font-size="17" fill="#102d42" font-weight="700" text-anchor="middle">0.72</text>
+<rect x="399" y="255" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="399" y="255" width="0.46" height="7" rx="2" fill="#30699b"/>
+<text x="631" y="246" font-size="17" fill="#102d42" font-weight="700" text-anchor="middle">186.61</text>
+<rect x="567" y="255" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="567" y="255" width="119.43" height="7" rx="2" fill="#077b6b"/>
+<text x="790" y="246" font-size="17" fill="#102d42" font-weight="700" text-anchor="middle">1.43</text>
+<rect x="726" y="255" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="726" y="255" width="0.92" height="7" rx="2" fill="#077b6b"/>
+<text x="927" y="255" font-size="16" fill="#1d665e" font-weight="700" text-anchor="middle">12 / 12</text>
+<text x="1023" y="255" font-size="16" fill="#1d665e" font-weight="700" text-anchor="middle">12 / 12</text>
+<rect x="24" y="279" width="1048.00" height="52" rx="5" fill="#fff2dc"/>
+<rect x="24" y="279" width="5.00" height="52" rx="2" fill="#c5750e"/>
+<text x="40" y="311" font-size="16" fill="#102d42" font-weight="700" text-anchor="start">邮件接收前</text>
+<text x="304" y="302" font-size="17" fill="#102d42" font-weight="700" text-anchor="middle">190.63</text>
+<rect x="240" y="311" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="240" y="311" width="122.00" height="7" rx="2" fill="#30699b"/>
+<text x="463" y="302" font-size="17" fill="#102d42" font-weight="700" text-anchor="middle">0.96</text>
+<rect x="399" y="311" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="399" y="311" width="0.61" height="7" rx="2" fill="#30699b"/>
+<text x="631" y="302" font-size="17" fill="#102d42" font-weight="700" text-anchor="middle">1.10</text>
+<rect x="567" y="311" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="567" y="311" width="0.70" height="7" rx="2" fill="#077b6b"/>
+<text x="790" y="302" font-size="17" fill="#102d42" font-weight="700" text-anchor="middle">186.91</text>
+<rect x="726" y="311" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="726" y="311" width="119.62" height="7" rx="2" fill="#077b6b"/>
+<text x="927" y="311" font-size="16" fill="#1d665e" font-weight="700" text-anchor="middle">12 / 12</text>
+<text x="1023" y="311" font-size="16" fill="#1d665e" font-weight="700" text-anchor="middle">12 / 12</text>
+<rect x="24" y="335" width="1048.00" height="52" rx="5" fill="#ffffff"/>
+<text x="40" y="367" font-size="16" fill="#102d42" font-weight="400" text-anchor="start">邮件返回时</text>
+<text x="304" y="358" font-size="17" fill="#102d42" font-weight="400" text-anchor="middle">190.52</text>
+<rect x="240" y="367" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="240" y="367" width="121.94" height="7" rx="2" fill="#30699b"/>
+<text x="463" y="358" font-size="17" fill="#102d42" font-weight="400" text-anchor="middle">186.16</text>
+<rect x="399" y="367" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="399" y="367" width="119.14" height="7" rx="2" fill="#30699b"/>
+<text x="631" y="358" font-size="17" fill="#102d42" font-weight="400" text-anchor="middle">1.11</text>
+<rect x="567" y="367" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="567" y="367" width="0.71" height="7" rx="2" fill="#077b6b"/>
+<text x="790" y="358" font-size="17" fill="#102d42" font-weight="400" text-anchor="middle">186.56</text>
+<rect x="726" y="367" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="726" y="367" width="119.40" height="7" rx="2" fill="#077b6b"/>
+<text x="927" y="367" font-size="16" fill="#1d665e" font-weight="700" text-anchor="middle">12 / 12</text>
+<text x="1023" y="367" font-size="16" fill="#1d665e" font-weight="700" text-anchor="middle">12 / 12</text>
+<rect x="24" y="391" width="1048.00" height="52" rx="5" fill="#ffffff"/>
+<text x="40" y="423" font-size="16" fill="#102d42" font-weight="400" text-anchor="start">清车 ＋ 邮件接收前</text>
+<text x="304" y="414" font-size="17" fill="#102d42" font-weight="400" text-anchor="middle">190.81</text>
+<rect x="240" y="423" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="240" y="423" width="122.12" height="7" rx="2" fill="#30699b"/>
+<text x="463" y="414" font-size="17" fill="#102d42" font-weight="400" text-anchor="middle">0.85</text>
+<rect x="399" y="423" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="399" y="423" width="0.55" height="7" rx="2" fill="#30699b"/>
+<text x="631" y="414" font-size="17" fill="#102d42" font-weight="400" text-anchor="middle">93.44</text>
+<rect x="567" y="423" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="567" y="423" width="59.80" height="7" rx="2" fill="#077b6b"/>
+<text x="790" y="414" font-size="17" fill="#102d42" font-weight="400" text-anchor="middle">94.84</text>
+<rect x="726" y="423" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="726" y="423" width="60.70" height="7" rx="2" fill="#077b6b"/>
+<text x="927" y="423" font-size="16" fill="#1d665e" font-weight="700" text-anchor="middle">12 / 12</text>
+<text x="1023" y="423" font-size="16" fill="#98460a" font-weight="700" text-anchor="middle">0 / 12</text>
+<rect x="24" y="447" width="1048.00" height="52" rx="5" fill="#ffffff"/>
+<text x="40" y="479" font-size="16" fill="#102d42" font-weight="400" text-anchor="start">清车 ＋ 邮件返回时</text>
+<text x="304" y="470" font-size="17" fill="#102d42" font-weight="400" text-anchor="middle">190.69</text>
+<rect x="240" y="479" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="240" y="479" width="122.04" height="7" rx="2" fill="#30699b"/>
+<text x="463" y="470" font-size="17" fill="#102d42" font-weight="400" text-anchor="middle">94.15</text>
+<rect x="399" y="479" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="399" y="479" width="60.25" height="7" rx="2" fill="#30699b"/>
+<text x="631" y="470" font-size="17" fill="#102d42" font-weight="400" text-anchor="middle">93.49</text>
+<rect x="567" y="479" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="567" y="479" width="59.83" height="7" rx="2" fill="#077b6b"/>
+<text x="790" y="470" font-size="17" fill="#102d42" font-weight="400" text-anchor="middle">94.72</text>
+<rect x="726" y="479" width="128.00" height="7" rx="3" fill="#e1e9ee"/>
+<rect x="726" y="479" width="60.62" height="7" rx="2" fill="#077b6b"/>
+<text x="927" y="479" font-size="16" fill="#98460a" font-weight="700" text-anchor="middle">11 / 12</text>
+<text x="1023" y="479" font-size="16" fill="#98460a" font-weight="700" text-anchor="middle">0 / 12</text>
+<text x="32" y="538" font-size="17" fill="#102d42" font-weight="700" text-anchor="start">把收到后很快当成整个邮件调用都快，会把邮件接收前的 12 笔等待全部错派给购物车。</text>
+<text x="32" y="568" font-size="16" fill="#435f71" font-weight="400" text-anchor="start">双处各加 92、93 毫秒。升到 100 毫秒门槛后，24 笔双处等待均未定。</text>
+<text x="32" y="591" font-size="15" fill="#435f71" font-weight="400" text-anchor="start">保留 1 笔墙钟回拨，所有方法均记未定。这里比较规则的定位结果，未计入 Agent 分数。</text>
+</g>
+</svg>

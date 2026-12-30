@@ -110,3 +110,23 @@ def test_negative_app_interval_keeps_its_slot_and_must_match_clock_jump():
     assert a.rows(src)[0]["paid_ns"] == -77_000_000
     for method in ("A", "A_prime", "B"):
         assert result["thresholds"]["50"]["overall"][method]["unknown"] >= 1
+
+
+def test_sealed_replica():
+    from scripts import mail_phase_plot as figure
+
+    data = a.check()
+    assert figure.render() == figure.FILE.read_text(encoding="utf8")
+    assert data["summary"]["negative_paid"] == 1
+    (failed,) = [r for r in data["entries"] if r["paid_ns"] < 0]
+    assert (failed["stage"], failed["seq"]) == (3, 9)
+    assert a.clock_check(failed)["shift_max"] == -1184833116
+    tables = data["summary"]["thresholds"]
+    assert tables["50"]["gate"]["passed"]
+    assert [tables["50"]["overall"][k]["exact"] for k in ("A", "A_prime", "B")] == [
+        36,
+        24,
+        71,
+    ]
+    assert tables["100"]["overall"]["B"]["unknown"] == 24
+    assert tables["50"]["arms"]["E"]["A"]["wrong"] == 12

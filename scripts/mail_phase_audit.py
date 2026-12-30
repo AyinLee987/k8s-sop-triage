@@ -31,7 +31,7 @@ from scripts import (
 
 client, mail, need = cap.client, cap.mail, cap.need
 DOC = Path(__file__).resolve().parents[1] / "docs" / "MAIL_PHASES.json"
-DIGEST = None
+DIGEST = "81271a19920d9c9f4ff7fdcce4a0543b3d73449f2a4d96a1991f37932a530375"
 METHODS = ("GetCart", "EmptyCart", "SendOrderConfirmation")
 SLEEPS = {
     "N": [0, 0, 0],
