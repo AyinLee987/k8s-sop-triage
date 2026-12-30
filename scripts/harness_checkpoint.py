@@ -2736,6 +2736,31 @@ def evidence_review_observation(folder):
     )
 
 
+def preflight_group_result(folder):
+    for name, digest in (
+        (
+            "PREFLIGHT_PRIORITY.json",
+            "8a0c6feec446bca969d4aca9e85e5fec73ffc9e193c8df615174b3340df999d6",
+        ),
+        (
+            "PREFLIGHT_COHORTS.json",
+            "eff00fa91b10fd0c5b065b7322b1c2de3093d7699ca2cdb3c61e487e0c6595bd",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for preflight_group_result")
+    return (
+        "**[只提醒日志错误，换一组题从 8/13 降到 7/13](HARNESS_TRANSFER.md#第三百零五轮结果)。** "
+        "一起查 JSON 语法、时间、表格列路径和选择器后，两组提前点全分别为 12/17、11/13，原先为 6/17、8/13。"
+        "42 份中有 30 份出现明确拒绝。只定位技术错误，学习记录参与过规则开发。"
+    )
+
+
 def pilot_batch_result(folder):
     for name, digest in (
         (
@@ -4201,6 +4226,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{preflight_group_result(folder)}
 
 {pilot_batch_result(folder)}
 

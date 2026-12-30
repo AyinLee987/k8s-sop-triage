@@ -28,7 +28,7 @@ def _bind(name, source, saved):
     try:
         sent = io.parse_object(source)
     except json.JSONDecodeError:
-        require(saved == {} and name == LOG)
+        require(saved == {} and name in (LOG, JQ, TABLE))
         return "unparsed"
     except ValueError:
         # A duplicate key cannot prove which expression was intended. Keep that
@@ -62,7 +62,7 @@ def _bind(name, source, saved):
     return "same_nested"
 
 
-def _query(name, data):
+def _query(name, data, *, unparsed=False):
     doc = io.parse_object(data)
     values, count = ("results", "matches_found") if name == JQ else ("rows", "count")
     require(
@@ -72,6 +72,23 @@ def _query(name, data):
     )
     require(isinstance(doc["notes"], list))
     err = doc["stderr"]
+    if unparsed:
+        require(not doc[count] and not doc["notes"] and isinstance(err, str))
+        if name == JQ:
+            require(
+                type(doc["total_items_processed"]) is int
+                and doc["total_items_processed"] == 0
+            )
+            require(
+                err.strip()
+                in ("Unable to find resource kind", "Unable to find resource kind ''.")
+            )
+        else:
+            require(
+                doc["header"] is None
+                and err.strip() == 'error: the server doesn\'t have a resource type ""'
+            )
+        return "missing_parameter"
     if err is None or err == "":
         return "empty" if not doc[count] else "returned"
     require(isinstance(err, str))
@@ -81,6 +98,8 @@ def _query(name, data):
     if _DENIED.fullmatch(text):
         return "permission"
     if name == JQ:
+        if text.startswith("Unable to find resource kind "):
+            return "unresolved_resource"
         if _RUNTIME.fullmatch(text):
             return "jq_runtime"
         if text.startswith("jq expression failed. jq: error: syntax error,"):
@@ -92,9 +111,11 @@ def _query(name, data):
             re.IGNORECASE,
         ):
             return "column"
+        # Do not recognize an apparent error inside a quoted selector value.
+        masked = re.sub(r'"(?:[^"\\]|\\.)*"', "X", text)
         if re.fullmatch(
             r"Error from server \(BadRequest\): (?:[^\"'\n]*: )?invalid selector(?::.*)?",
-            text,
+            masked,
             re.IGNORECASE,
         ):
             return "selector"
@@ -140,13 +161,15 @@ def receipt(call, req, reply):
     if status == "error":
         outcome = _outer_failure(call, req, reply, body, link)
     else:
-        require(link != "unparsed" and not t.result_problem(call, saved, message=reply))
+        require(not t.result_problem(call, saved, message=reply))
+        if link == "unparsed":
+            require(name in (JQ, TABLE) and status == "success")
         require(
             isinstance(result["data"], str)
             and body == result["data"].replace("\r\n", "\n")
         )
         if name in (JQ, TABLE):
-            outcome = _query(name, body)
+            outcome = _query(name, body, unparsed=link == "unparsed")
         else:
             outcome = "no_data" if status == "no_data" else "returned"
     return {"status": status, "outcome": outcome, "link": link}
