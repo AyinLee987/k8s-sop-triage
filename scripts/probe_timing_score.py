@@ -199,6 +199,37 @@ def separate(cases, observations):
     return primary, supplemental
 
 
+def pair_coverage(cases, meta, x, y):
+    """List all four attempts. Compare totals only within complete distinct pairs."""
+    status = {}
+    for k, panels in cases.items():
+        item = meta["observations"][k]
+        if not item["observed"]["passed_to_grader"]:
+            reason = "no_submission"
+        elif item["access"]["leak"]:
+            reason = "leak"
+        elif y == "G" and item["clock"]["type"] != "primary":
+            reason = "tcp_" + item["clock"]["type"]
+        elif meta["mapping"][k][x] == meta["mapping"][k][y]:
+            reason = "same_input"
+        elif panels[x]["missing"] or panels[y]["missing"]:
+            reason = "incomplete_votes"
+        else:
+            reason = "paired"
+        status[k] = reason
+    groups = {}
+    for kind in ("app", "network"):
+        keys = [
+            k for k, v in status.items() if v == "paired" and audit.fx.CASES[k] == kind
+        ]
+        groups[kind] = {
+            "cases": keys,
+            x: totals([cases[k][x] for k in keys]),
+            y: totals([cases[k][y] for k in keys]),
+        }
+    return {"coverage": status, "matched": groups}
+
+
 def score(meta, data):
     validate(meta)
     cases, supplemental = separate(panels(meta, data), meta["observations"])
@@ -208,6 +239,7 @@ def score(meta, data):
         "cases": cases,
         "supplement_only": supplemental,
         "comparisons": deltas,
+        "paired_only": {x + y: pair_coverage(cases, meta, x, y) for x, y in PAIRINGS},
         "decision": verdict(cases, deltas["FG"]),
         "by_intervention": {
             kind: {
