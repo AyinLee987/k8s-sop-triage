@@ -2787,6 +2787,26 @@ def phase_result(folder):
     )
 
 
+def mail_request(folder):
+    for name, digest in (
+        (
+            "MAIL_HANDOFF.json",
+            "85a305593ee7b07558626324c98943427e3684201dd4a86c53e074d84512131e",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for mail_request")
+    return (
+        "**[把两段原话单独列给接班人](HARNESS_TRANSFER.md#第二百九十四轮结果)。** FV07 第 3 稿只读原稿，首项申请能区分清车和邮件等待为 1/3。"
+        "把版本、邮件计时摘要并列就有 3/3。再纠正其中一处或两处都为 3/3，未观察到联改增益。只看申请，未验证新证据到手后的动作。"
+    )
+
+
 def denial_result(folder):
     for name, digest in (
         (
@@ -4012,6 +4032,8 @@ def checkpoint(folder=ROOT):
 {bounds_result(folder)}
 
 {phase_result(folder)}
+
+{mail_request(folder)}
 
 {denial_result(folder)}
 

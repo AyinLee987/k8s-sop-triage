@@ -136,3 +136,27 @@ def test_trial_needs_concurrent_control():
     assert s.conclusion(results) == "not_joint_only"
     results["summary"]["clock"]["action"] = {"missing": 3}
     assert s.conclusion(results) == "incomplete"
+
+
+def test_blind_readings_and_real_controls():
+    result = s.check()
+    assert result["pilot_summary"]["summary"]["raw"]["action"] == {"no": 3}
+    assert result["gate"] == "continue"
+    assert result["conclusion"] == "not_joint_only"
+    trial = result["trial_summary"]["summary"]
+    assert [trial[k]["first"] for k in m.ARMS] == [1, 3, 3, 3, 3]
+    assert [trial[k]["retained"] for k in m.ARMS] == [1, 3, 3, 2, 3]
+    assert trial["clock"]["fx"]["split_vote"] == 1
+    for part in ("pilot", "trial"):
+        for k in ("request", "read"):
+            assert not any(row["issue"] for row in result[part][k]["rows"].values())
+        for row in result[part]["read"]["rows"].values():
+            marks = row["marks"]
+            for kind, source, pos in marks["checks"]:
+                assert isinstance(pos, list)
+                if kind == "split":
+                    assert source == "conditional"
+            assert all(
+                marks[key][0] == "unclear" or isinstance(marks[key][2], list)
+                for key in m.TOPICS
+            )

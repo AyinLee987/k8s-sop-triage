@@ -11,7 +11,7 @@ from scripts import mail_handoff as m
 
 need, h = m.need, m.h
 DOC = Path(__file__).resolve().parents[1] / "docs" / "MAIL_HANDOFF.json"
-DIGEST = None
+DIGEST = "520b846f9cb97e2a76c5184d19983cbabceba06ee608deadca47552ed62f063b"
 
 
 def validate(reply, rating):
