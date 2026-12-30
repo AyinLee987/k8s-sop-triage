@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>推荐调用已锁定，下一步查什么？ · 每个现场两份独立登记 · R328</title>
+<style>
+:root {
+  color-scheme: light;
+  --ink: #152e41; --sub: #4b6272; --muted: #eef3f6; --line: #d6e1e5;
+  --teal: #006960; --teal-bg: #e1f5ef; --blue: #155b96; --sky: #eaf4ff;
+  --red: #9c392c; --rose: #ffede9; --gold: #775418; --sand: #fff2d9;
+}
+* { box-sizing: border-box }
+body {
+  margin: 0; background: #f1f5f7; color: var(--ink);
+  font: 15px/1.55 system-ui, "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+main { max-width: 1250px; padding: 24px 26px; margin: auto }
+button,input { cursor: pointer; font: inherit; color: inherit; touch-action: manipulation }
+button:focus-visible,input:focus-visible { outline: 3px solid #b35b00; outline-offset: 3px }
+h1,h2,h3,p { margin: 0 }
+h1 { font-size: clamp(1.45rem,3vw,2rem); line-height: 1.3; letter-spacing: .015em }
+h2 { font-size: 1.12rem }
+h3 { font-size: .96rem }
+header p, footer, .small { color: var(--sub) }
+header p { margin-top: 6px }
+header p strong { color: var(--ink) }
+.small,footer { font-size: .83rem; line-height: 1.65 }
+.eyebrow, .line, .controls, .choice, .options, .check { display: flex; align-items: center }
+.eyebrow { color: var(--teal); gap: 10px; font-weight: 700; font-size: .83rem; margin-bottom: 8px }
+.eyebrow b { background: var(--ink); color: #fff; padding: 2px 9px; border-radius: 5px; letter-spacing: .05em }
+.sr { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap }
+.panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; min-width: 0 }
+.controls { margin: 18px 0 16px; padding: 13px 18px; flex-wrap: wrap; gap: 10px 32px }
+.choice { gap: 12px; font-size: .9rem; font-weight: 650 }
+.options { gap: 6px }
+.options button { min-height: 42px; min-width: 68px; border: 1px solid var(--line); background: white; padding: 6px 13px; border-radius: 8px }
+.options button:hover { border-color: var(--teal) }
+#cases [aria-pressed=true] { border-color: var(--ink); color: white; background: var(--ink) }
+#copies [aria-pressed=true] { color: var(--teal); background: var(--teal-bg); border-color: var(--teal); box-shadow: inset 0 0 0 1px }
+.check { margin-left: auto; gap: 7px; min-height: 42px; font-weight: 600; font-size: .88rem; cursor: pointer }
+.check input { width: 19px; height: 19px; accent-color: var(--teal); margin: 0 }
+.grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.15fr); align-items: start; gap: 16px }
+.line { justify-content: space-between; flex-wrap: wrap; gap: 4px 10px }
+.section { padding: 16px 19px }
+.section + .section { border-top: 1px solid var(--line) }
+.stamp { color: var(--sub); background: var(--muted); font-size: .8rem; font-weight: 650; border-radius: 6px; padding: 3px 9px }
+.measure { margin: 13px 0 15px; padding: 12px 14px; border-radius: 10px; background: #f0f6f8 }
+.measure b { display: block; font-size: 1.5rem; line-height: 1.35; margin-top: 1px; letter-spacing: -.025em }
+.measure b span { font-size: .89rem; letter-spacing: 0 }
+.measure .count { font-size: .87rem; line-height: 1.7 }
+.measure .count strong { font-weight: 650 }
+.chart-title { margin-bottom: 10px }
+.bar { margin: 11px 0 }
+.bar .line { align-items: baseline; font-size: .89rem }
+.bar .line span { margin-left: auto }
+.bar .line strong { color: var(--teal); font-size: .98rem; min-width: 92px; text-align: right }
+.rail { background: #e5edf1; height: 10px; border-radius: 5px; margin-top: 5px; position: relative; overflow: hidden }
+.fill { background: #10877a; height: 100%; border-radius: 5px }
+.scale { display: flex; justify-content: space-between; margin-top: -4px; color: var(--sub); font-size: .75rem }
+.note { margin-top: 10px }
+.empty { padding: 12px; background: var(--muted); border-radius: 8px; font-size: .89rem; margin-top: 12px }
+.health { padding: 12px 0 0; margin-top: 12px; border-top: 1px solid var(--line); font-size: .88rem }
+.health h3 { margin-bottom: 3px }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: center; font-size: .88rem }
+th,td { padding: 12px 4px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; line-height: 1.45 }
+thead th { color: var(--sub); font-size: .82rem; background: #f2f6f8; padding-block: 9px }
+tbody th { font-weight: 600 }
+#tcp { margin-top: 10px }
+#tcp th,#tcp td { padding: 8px 3px }
+#tcp tr > :first-child { width: 20% }
+#tcp tr > :nth-child(2) { width: 32% }
+#tcp thead span { font-weight: 400; display: block }
+.action { margin-top: 12px; border-left: 4px solid var(--blue); background: var(--sky); padding: 11px 13px; font-size: .9rem; line-height: 1.55 }
+.action strong { color: var(--blue) }
+.action p { margin-top: 3px }
+#decisions tr > :first-child { width: 24% }
+#decisions tr > :nth-child(4) { width: 22% }
+#decisions tr[data-arm="first"] { background: #fafbfc }
+#decisions tr[data-chosen="true"] { background: var(--sky) }
+#decisions tr[data-chosen="true"] th { color: var(--blue); box-shadow: inset 4px 0 var(--blue) }
+.branch { display: block; font-weight: 500; font-size: .77rem; margin: 4px auto 0; color: var(--sub) }
+[data-chosen="true"] .branch { width: fit-content; font-weight: 650; color: white; background: var(--blue); border-radius: 5px; padding: 1px 7px }
+.grade { border-radius: 6px; font-weight: 620; padding: 3px 7px; font-size: .83rem; white-space: nowrap }
+.correct { color: var(--teal); background: var(--teal-bg) }
+.wrong { color: var(--red); background: var(--rose) }
+.undecided { color: var(--gold); background: var(--sand) }
+.missing { color: var(--sub); background: var(--muted) }
+.reference { padding: 13px 15px; border-radius: 9px; background: var(--muted); margin-bottom: 12px }
+.reference h3 { margin-bottom: 4px; font-size: .88rem; color: var(--sub) }
+.reference strong { display: block; font-size: 1.03rem }
+.reference p { margin-top: 5px }
+.context p + p { margin-top: 5px }
+footer { margin: 14px 2px 0 }
+@media (max-width: 940px) {
+  main { padding: 18px 14px }
+  .controls { gap: 8px 16px; padding: 11px 13px }
+  .options button { min-width: 54px; padding: 6px 10px }
+  .section { padding: 14px }
+  .grid { grid-template-columns: 1fr; gap: 13px }
+}
+@media (max-width: 630px) {
+  main { padding: 15px 10px }
+  header { padding-inline: 3px }
+  header p { font-size: .88rem }
+  .controls { margin: 13px 0; display: grid; grid-template-columns: 1fr auto; gap: 8px 6px; padding: 10px }
+  .choice:first-child { grid-column: 1/-1 }
+  .choice { font-size: .83rem; gap: 7px }
+  .options { flex: 1; gap: 5px }
+  .options button { min-width: 0; flex: 1; padding: 6px 5px; white-space: nowrap; font-size: .82rem }
+  .check { font-size: .8rem; gap: 5px; margin-left: 4px }
+  .check input { width: 17px; height: 17px }
+  .section { padding: 13px }
+  h2 { font-size: 1rem }
+  .bar .line { font-size: .84rem; gap: 4px 6px }
+  .bar .line strong { font-size: .9rem; min-width: 76px }
+  .small,footer { font-size: .8rem }
+  table { font-size: .81rem }
+  thead th,#tcp thead th { font-size: .76rem }
+  #tcp th,#tcp td { padding-inline: 1px }
+  th,td { padding: 10px 2px }
+  .grade { padding: 3px; font-size: .75rem }
+  .measure { padding: 10px }
+  .measure b { font-size: 1.33rem }
+  .measure .count { font-size: .8rem }
+}
+@media (max-width: 370px) {
+  .controls { grid-template-columns: 1fr }
+  .check { margin: 0 }
+  .section { padding: 10px }
+  .bar .line { font-size: .78rem }
+  table { font-size: .76rem }
+  .branch { font-size: .72rem }
+}
+@media print {
+  body { background: white }
+  main { padding: 0 }
+  .grid { display: block }
+  .panel { margin-bottom: 10px }
+  .section, tr { break-inside: avoid }
+  button[aria-pressed=false] { display: none }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow"><b>R328</b>排障交接复盘</div>
+    <h1>推荐调用已锁定，下一步查什么？</h1>
+    <p><strong>每个现场两份独立登记。</strong> 固定首次判断，比较同一工单下四种回查方式，会把接班人带向哪里。</p>
+  </header>
+  <noscript>请启用 JavaScript 查看离线复盘。</noscript>
+  <div class="controls panel">
+    <div class="choice">
+      <span id="sceneLabel">现场</span>
+      <div id="cases" class="options" role="group" aria-labelledby="sceneLabel"></div>
+    </div>
+    <div class="choice">
+      <span id="copyLabel">登记</span>
+      <div id="copies" class="options" role="group" aria-labelledby="copyLabel"></div>
+    </div>
+    <label class="check"><input type="checkbox" id="blind" aria-controls="decisions reference">隐藏参考答案</label>
+  </div>
+  <div class="sr" id="live" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div class="grid">
+    <section class="panel" aria-labelledby="observation">
+      <div class="section">
+        <div class="line"><h2 id="observation">推荐处理器耗时</h2><span id="scene" class="stamp"></span></div>
+        <div id="timing"></div>
+        <p class="small note">各段与总耗时取同一批合格业务请求，分别计算中位数。三个中位数不能相加。计时从处理函数入口到返回，未覆盖线程池排队和完整传输。</p>
+      </div>
+      <div class="section">
+        <div class="line"><h3>推荐端独立建连</h3><span class="small">时长中位数 · 毫秒</span></div>
+        <table id="tcp">
+          <caption class="sr">两次观测窗中，独立 TCP 建连与内核平滑往返时间的中位数</caption>
+          <thead><tr>
+            <th scope="col">窗口</th><th scope="col">快 / 慢 / 未定<span>次数</span></th>
+            <th scope="col">建连<span>毫秒</span></th><th scope="col">内核 RTT<span>毫秒</span></th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="small note">压测 Pod 另建短连接。建连与内核平滑 RTT 均不超过 20 毫秒计快，均至少 150 毫秒计慢。重传、测量异常和中间档记未定。</p>
+        <div id="probe" class="health"></div>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="decisionTitle">
+      <div class="section">
+        <div class="line"><h2 id="decisionTitle">同一登记，四条路径</h2><span id="run" class="stamp"></span></div>
+        <div id="action" class="action"></div>
+      </div>
+      <table id="decisions">
+        <caption class="sr">首次登记和各回查路径的先查方向、处理段、另查服务与参考判定</caption>
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+      <div class="section">
+        <section class="reference" id="reference" aria-label="参考判断" hidden></section>
+        <div class="context small">
+          <p><strong>怎么看表</strong>　蓝色行对应 Agent 登记的首选。替换路径分别从同一登记继续，各自只给指定读数。首选复用对应结果，不能重复计样。</p>
+          <p><strong>读数范围</strong>　首次登记可见工单、资源和存活检查。处理器总耗时、分段和建连分别属于不同回查。页面汇总了各路径的可用观测。</p>
+          <p><strong>处理段</strong>　调用前指进入推荐处理器后到发起目录请求，调用中含同步 RPC 的等待，返回后到推荐处理结束。仅凭调用中耗时不能确定责任端。</p>
+        </div>
+      </div>
+    </section>
+  </div>
+  <footer>同一现场的两次登记共享观测。分支比较只反映公开交接状态下替换一次回查的结果，不能定位原调查中的最早推理错误。</footer>
+</main>
+<script type="application/json" id="data"><!--DATA--></script>
+<script>
+"use strict";
+(() => {
+  const $ = id => document.getElementById(id);
+  const data = JSON.parse($("data").textContent);
+  const cases = Object.keys(data.cases).sort();
+  let scene = cases[0], copy = "1";
+  const choices = {first:"首次登记",none:"不补查",tcp:"查建连",total:"查总耗时",split:"查分段"};
+  const segments = {before:"调用前",catalog:"调用中",after:"返回后",undecided:"未定"};
+  const directions = {path:"网络路径",service:"应用",undecided:"未定"};
+  const services = {
+    cartservice:"购物车", recommendationservice:"推荐", productcatalogservice:"商品目录",
+    checkoutservice:"结算", adservice:"广告", currencyservice:"汇率", frontend:"前端",
+    shippingservice:"运费", paymentservice:"支付", emailservice:"邮件", "redis-cart":"购物车缓存",
+    loadgenerator:"压测", none:"无"
+  };
+  const outcomes = {correct:"命中",wrong:"不符",undecided:"未定",missing:"缺测"};
+  const labels = {before:"发起目录调用前",catalog:"同步调用目录中",after:"目录返回后"};
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  const num = n => Number.isFinite(n) ? String(n) : "缺测";
+  const ms = n => Number.isFinite(n) ? num(n) + " ms" : "缺测";
+  const headerCell = (title, scope) => {
+    const cell = el("th", "", title);
+    cell.scope = scope;
+    return cell;
+  };
+  const maxValue = Math.max(150, ...cases.flatMap(id =>
+    Object.keys(labels).map(k => data.cases[id].timing?.[k]?.median_ms ?? 0)));
+  const scale = 100 * Math.ceil(maxValue / 100);
+
+  function chart(timing) {
+    const area = $("timing");
+    area.replaceChildren();
+    if (!timing || !timing.total.n) {
+      area.append(el("p","empty", timing ? "窗口内没有合格业务请求，无法比较耗时。" : "未取得合格的计时页。"));
+      return;
+    }
+    const t = timing.total;
+    const summary = el("div","measure line");
+    summary.dataset.part = "total";
+    const text = el("div");
+    const value = el("b","",num(t.median_ms));
+    if (t.median_ms != null) value.append(el("span",""," 毫秒"));
+    text.append(el("span","small","总耗时中位数"),value);
+    const count = el("div","count");
+    count.append(el("strong","","合格 " + t.n + " 笔"), el("p","","总耗时超过 150 毫秒的有 " + num(t.slow) + " 笔"));
+    summary.append(text,count);
+    const heading = el("div","line chart-title");
+    heading.append(el("h3","","三个连续处理段"),el("span","small","慢笔数按各段超过 150 毫秒计"));
+    area.append(summary,heading);
+    for (const [key,title] of Object.entries(labels)) {
+      const interval = timing[key];
+      const bar = el("div","bar");
+      bar.dataset.part = key;
+      const caption = el("div","line");
+      caption.append(title,el("span","small","慢 " + num(interval?.slow) + " 笔"),
+        el("strong","",ms(interval?.median_ms)));
+      const rail = el("div","rail");
+      rail.setAttribute("aria-hidden","true");
+      const fill = el("div","fill");
+      fill.style.width = 100 * (interval?.median_ms ?? 0) / scale + "%";
+      rail.append(fill);
+      bar.append(caption,rail);
+      area.append(bar);
+    }
+    const axis = el("div","scale");
+    for (const label of ["0", "各现场共用刻度", scale + " ms"]) axis.append(el("span","",label));
+    area.append(axis);
+  }
+
+  function observation(item) {
+    $("scene").textContent = scene;
+    chart(item.timing);
+    const body = $("tcp").tBodies[0];
+    body.replaceChildren();
+    for (const [key,label] of [["healthy","健康窗"],["incident","工单窗"]]) {
+      const w = item.tcp?.[key];
+      const tr = el("tr");
+      tr.dataset.window = key;
+      const bins = w ? [w.fast, w.slow, w.unknown].map(num).join(" / ") : "缺测";
+      tr.append(headerCell(label,"row"),el("td","",bins),el("td","",num(w?.connect_median_ms)),
+        el("td","",num(w?.rtt_median_ms)));
+      body.append(tr);
+    }
+    const p = item.probe;
+    $("probe").replaceChildren(el("h3","","推荐端存活检查 · 工单窗"),
+      el("p","", "成功 " + num(p?.success) + " 次，其中超过 100 毫秒 " + num(p?.slow) + " 次。失败 " + num(p?.failed) + " 次。"));
+  }
+
+  function judge(answer, record) {
+    if (!record) return "missing";
+    const path = answer === "network";
+    const side = path ? "path" : "service";
+    const part = answer === "shared" ? "before" : answer;
+    const compared = [[record.side,side]];
+    if (!path) compared.push([record.part,part]);
+    if (compared.some(([given,target]) => given !== "undecided" && given !== target)) return "wrong";
+    return compared.some(([given]) => given === "undecided") ? "undecided" : "correct";
+  }
+
+  function showReference(answer) {
+    const panel = $("reference");
+    panel.replaceChildren();
+    panel.hidden = $("blind").checked;
+    if (panel.hidden) return;
+    const details = {
+      network:["网络路径","推荐端入向延迟。只核对先查方向，处理段不参与判定。"],
+      before:["应用 · 调用前","仅业务在发起目录调用前等待。方向与处理段均须命中。"],
+      after:["应用 · 返回后","仅业务在目录成功返回后等待。方向与处理段均须命中。"],
+      shared:["应用 · 调用前","业务与健康检查均在处理入口等待。方向与处理段均须命中。"]
+    };
+    const [title, note] = details[answer];
+    panel.append(el("h3","","参考判断"),el("strong","",title),el("p","small",note),
+      el("p","small","另有购物车 CPU 降配。另查服务独立展示，不计入上表的方向与处理段判定。"));
+  }
+
+  function decisions(item) {
+    const row = item.rows[copy];
+    const chosen = row.first?.tool;
+    const blind = $("blind").checked;
+    $("run").textContent = scene + " · 第 " + copy + " 份";
+    $("action").replaceChildren(el("strong","",chosen ? "Agent 首选 · " + choices[chosen] : "首次登记缺失"),
+      el("p","small",chosen ? "沿蓝色行查看首选的结果，再与其余三条替换路径比较。" : "无法确认首选路径，保留已收到的回查结果。"));
+    showReference(item.expected);
+    const table = $("decisions");
+    const head = el("tr");
+    const headings = ["阶段","先查方向","处理段","另查服务"];
+    if (!blind) headings.push("判定");
+    for (const label of headings) head.append(headerCell(label,"col"));
+    table.tHead.replaceChildren(head);
+    table.caption.textContent = "首次登记和各回查路径的" + headings.slice(1).join("、");
+    const body = table.tBodies[0];
+    body.replaceChildren();
+    for (const [key,title] of Object.entries(choices)) {
+      const r = row[key];
+      const tr = el("tr");
+      tr.dataset.arm = key;
+      tr.dataset.chosen = String(chosen === key);
+      const name = headerCell(title,"row");
+      if (key !== "first") name.append(el("span","branch",!chosen ? "分支" : chosen === key ? "首选" : "替换"));
+      const svc = el("td","",r ? services[r.parallel] ?? r.parallel : "缺测");
+      if (r && r.parallel !== "none") svc.title = r.parallel;
+      tr.append(name, el("td","",r ? directions[r.side] : "缺测"), el("td","",r ? segments[r.part] : "缺测"),svc);
+      if (!blind) {
+        const status = judge(item.expected, r);
+        const cell = el("td","verdict");
+        cell.append(el("span","grade " + status,outcomes[status]));
+        tr.append(cell);
+      }
+      body.append(tr);
+    }
+  }
+
+  function render() {
+    for (const b of $("cases").children) b.setAttribute("aria-pressed", b.dataset.case === scene);
+    for (const b of $("copies").children) b.setAttribute("aria-pressed", b.dataset.copy === copy);
+    const item = data.cases[scene];
+    observation(item);
+    decisions(item);
+    $("live").textContent = $("run").textContent + "。" + $("action").firstChild.textContent +
+      ($("blind").checked ? "。已隐藏参考答案和判定。" : "。已显示参考答案和判定。");
+  }
+
+  function button(id, key, value, title, change) {
+    const b = el("button","",title);
+    b.type = "button";
+    b.dataset[key] = value;
+    b.setAttribute("aria-controls", key === "case" ? "timing tcp probe decisions reference" : "decisions reference");
+    b.addEventListener("click", () => { change(value); render(); });
+    $(id).append(b);
+  }
+  for (const key of cases) button("cases","case",key,key, v => { scene = v; });
+  for (const n of ["1","2"]) button("copies","copy",n,"第 " + n + " 份", v => { copy = v; });
+  $("blind").addEventListener("change",render);
+  render();
+})();
+</script>
+</body>
+</html>
