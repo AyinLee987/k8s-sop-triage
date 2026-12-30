@@ -162,3 +162,36 @@ def test_complete_pairs_only_count_observed_distinct_arms():
         "H03": "same_input",
         "H04": "same_input",
     }
+
+
+def test_locked_four_trials_have_no_direct_rescues_or_primary_tcp_pairs():
+    r = t.verified()
+    data = t.h.get(t.DOC)["data"]
+    assert len(data["labels"]) == 34
+    assert len(data["reviews"]) == 30 and len(data["grades"]) == 68
+    assert all(
+        not v["issue"] and v["marks"] == judgment() for v in data["grades"].values()
+    )
+    assert all(panel["original"]["stable"] == "yes" for panel in r["cases"].values())
+    for pair in ("CD", "EF"):
+        matched = r["paired_only"][pair]["matched"]
+        assert matched["network"]["cases"] == []
+        assert matched["app"]["cases"] == ["H02", "H03"]
+        for arm in pair:
+            x = matched["app"][arm]
+            assert x["passes"] == x["copies"] == 4 and not x["network"]
+        assert not r["comparisons"][pair]["rescues"]
+    assert r["paired_only"]["FG"]["coverage"] == {
+        "H01": "tcp_missing",
+        "H02": "tcp_supplement",
+        "H03": "tcp_supplement",
+        "H04": "tcp_supplement",
+    }
+    assert all("G" not in panels for panels in r["cases"].values())
+    assert {k: v["transition"] for k, v in r["supplement_only"].items()} == {
+        "H02": "yes_yes",
+        "H03": "yes_yes",
+        "H04": "yes_yes",
+    }
+    assert not r["decision"]["eligible"]
+    assert r["decision"]["incomplete"] == list(t.trial.CASES)
