@@ -11,7 +11,7 @@ CASES = v.CASES
 ARMS = ("A", "A+", "B", "B+", "C", "C+")
 CUE = "涉及调用路径时，请明确现有证据支持异常在哪一端，说明依据。无法区分时保留未定。"
 REVIEW = "64cf63f00c31ecc824cbe72a2c57e2fbde707235b3b7de87b6fcb8a50d8efc76"
-GRADE = None
+GRADE = "fda4a48ac5d33afc87b0659eadf274992479bfc3ba8bfef60f6dcec99c700fe9"
 SEED = 2026123290
 
 
