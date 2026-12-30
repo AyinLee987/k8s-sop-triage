@@ -14,7 +14,7 @@ from triage.redecision import require
 
 trial, h = prev.trial, prev.h
 DOC = prev.DOC.with_name("PRIORITY_CLAIMS.json")
-DIGEST = None
+DIGEST = "0c821c99bedcf9533aa38a4a2302bd05fd890f99bb013a7ad33451700154214a"
 BLIND = "abe24a72f8614547e4e9abb52bc57344adf0aef5bbb8baf573f44ae47b062df7"
 TAGS = {v: k for k, v in {**trial.STATES, **trial.ERRORS}.items()}
 FIND = re.compile("|".join(map(re.escape, TAGS)))

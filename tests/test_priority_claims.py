@@ -83,3 +83,23 @@ def test_subset_convolution_matches_exhaustive_draws():
                 assert c.chance(population, set(target), take) == Fraction(
                     actual, len(draws)
                 )
+
+
+def test_archived_claims_recover_entire_service_histories_no_selective_gain():
+    x = c.verified()
+    assert x["read"] == {"ambiguous": 4, "none": 22, "stated": 4}
+    assert x["all"]["covered"] == x["all"]["certain"] == 4
+    assert x["all"]["same"] == "4" and x["all"]["uniform"] == "168982/451269"
+    assert x["both"] == [] and x["later_data"] == 1 and not x["eligible_for_follow_up"]
+    assert x["match"] == 2 and len(x["miss"]) == 6 and x["extra"] == []
+    data = c.h.get(c.DOC)["data"]
+    groups = 0
+    for r in data["details"].values():
+        if isinstance(r["read"], list):
+            for s in {s for s, v in r["read"]}:
+                groups += 1
+                ids = {
+                    k for k, (_, t, _) in data["tables"][r["episode"]].items() if t == s
+                }
+                assert ids and ids <= set(r["refs"])
+    assert groups == 5
