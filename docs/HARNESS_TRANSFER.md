@@ -8332,3 +8332,12 @@ FV08 的 3 份答卷全部按时提交，故障已复位，临时集群健康检
 - **其他四题。** FL07 汇率仅 1/18 慢，未触发，原稿和全部改稿都已指向汇率端网络。两次 C 都提到这次慢检查。三道非网络题均过，复核未新增网络根因。健康窗口和工单窗口检查了不同时间的实例，不按同一 Pod 解释。
 - **只送异常稿。** 只按失败送 FL08 给 C，稳定过 4/6。再看耗时则多送 FL10，选两题交 A、B、C 分别过 4、4、5。将 C 的结果代入全部 15 种等量选法，4 种过四题、7 种过五题、4 种过六题，平均过五题。选中两题的策略和全送 C、不送审、同数随机期望都是五题。选择送审只能在这个回放中少做 8/12 次 C 复核，输入 241,232 → 81,566，输出 68,450 → 23,120 tokens。实际实验仍完整做了全组对照。没有证据说明按此规则送审能提高正确率。
 - **核验。** 6 次原调查、36 次独立改稿均指定 6.2 Sol high。42 份答卷由 6.3 Astra high 单独乱序各判两遍，无缺测，逐因与多报数均无双判分歧，严格过题同表。原稿为双判，各组改稿须两稿四判全过。仅六道已见题，存在原稿本来就对、可改善题目只有一道的上限。126 次正式会话输入 12,382,191，其中缓存 10,159,444，输出 331,070 tokens，不含连接试读。私档约 67.2 MiB。546 项相关测试通过。[观测与分组](SELECTIVE_PROBE_INPUT.json)和[逐因判分与等量穷举](SELECTIVE_PROBE.json)可用 `python -m scripts.selective_probe_score` 复算。
+
+## 第三百一十四轮提案 v1
+
+**一次失败是否让交接表漏掉其余成功检查的耗时，进而使正确判断被改为未定？** R291 因送审对象不变，没有恢复这一列。R313 出现了真实的工作流反例，FL08 推荐端检查失败一次，34 次成功的慢数未展示，原稿两判通过，带表改稿却有分歧。现在查它会不会改变已经送审的结论。只有一份原稿，尚无线上收益证据。
+
+- **依据。** [Kubernetes v1.36.4](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/prober/worker.go#L318-L332)给成功与未知记录耗时，失败只计次数。直方图[标签](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/prober/prober_manager.go#L52-L63)没有 UID 和结果。[Prometheus 累计桶](https://prometheus.io/docs/practices/histograms/#apdex-score)含上界，按 [Google SRE](https://sre.google/sre-book/monitoring-distributed-systems/#the-four-golden-signals)分开呈现成败与耗时。此处 [gRPC 健康检查](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/probe/grpc/grpc.go#L79)也经过服务处理。[SIGCOMM 2024 R-Pingmesh 第 2 节](https://www-cs.stanford.edu/~keithw/sigcomm2024/sigcomm24-final858-acmpaginated.pdf#page=3)区分网络与端侧处理，我们没有这样的分段时钟，不能把慢次数等同于网络故障。
+- **一审**最便宜是保留原稿。先沿用 R313 已核的两次读表、时间范围、节点、进程、容器、Pod 和重启记录。仅处理非零失败、成功至少四次、未知增量为零、直方图计数与无穷桶增量均等于成功次数且所有校验通过的行。慢数等于计数增量减去 100 ms 桶增量。另核对所有已显示值。不更改旧表、送审规则或旧成绩。有歧义则停止，不补零。
+- **二审**按[上下文充分性研究](https://research.google/pubs/sufficient-context-a-new-lens-on-retrieval-augmented-generation-systems-2/)区分缺证和拿到材料后仍不用。固定这份工单与原稿，C 沿用原表，D 只恢复数字，E 原表加一条通用失败行说明，F 数字与说明都有。每轮四组随机交错，共六轮。6.2 Sol high 独立改稿，6.3 Astra high 对原稿和每份改稿各匿名双判。与 R313 同模型、同规则，旧判不并入。先锁定数字与改稿安排，再跑 24 次复核、最多 50 次判卷。三路并行，每次最多 300 秒，新增私档 128 MiB。不重启集群，不调其他 API，不读留出题。
+- **判据**每份两判均过才算过，分歧与缺失另列，不补跑。主比较 D 对 C 的通过数，次看 F 对 E，单列 E 对 C。报两项真因的位置、机制、未定和多报，原稿另列。D 至少过 5/6、比 C 多过至少 2 份、F 严格优于 E，且两种补值组均完整交卷、不丢购物车真因、无多报，才转新现场。列出单份变化是否足以翻转决策。门槛只用于决定下一次试验。同一轮也不是同一个采样随机种子，不能把两份独立改稿当作同一次错误被纠正。可执行。
