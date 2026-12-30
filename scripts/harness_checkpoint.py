@@ -2736,6 +2736,31 @@ def evidence_review_observation(folder):
     )
 
 
+def selective_probe_result(folder):
+    for name, digest in (
+        (
+            "SELECTIVE_PROBE_INPUT.json",
+            "38109f34596cd3e2edfc1b08aa15f1a32324a2ba221b416cac72344df2cbb2c4",
+        ),
+        (
+            "SELECTIVE_PROBE.json",
+            "cd027389a2316282b0775fe3a2456b1368619ee8916ef24448b0194d2f388be4",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for selective_probe_result")
+    return (
+        "**[六道新现场，支付端找回一题，双故障一题改成分歧](HARNESS_TRANSFER.md#第三百一十三轮结果)。** "
+        "只看成败稳定过 4/6，加耗时过 5/6。支付检查成功却 18/18 次慢，帮助确定具体故障端。"
+        "原稿、全送耗时复核、只送两题与随机送两题的平均值均为 5/6。"
+    )
+
+
 def priority_review_result(folder):
     for name, digest in (
         (
@@ -4377,6 +4402,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{selective_probe_result(folder)}
 
 {priority_review_result(folder)}
 

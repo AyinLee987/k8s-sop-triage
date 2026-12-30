@@ -16,7 +16,7 @@ NETWORK = {"FL10": 0, "FL08": 1, "FL07": 0}
 DOC = paired.DOC.with_name("SELECTIVE_PROBE.json")
 LOCK = paired.DOC.with_name("SELECTIVE_PROBE_INPUT.json")
 LOCK_DIGEST = "c20bfa5d74db070fd1b1a3a05efbe6d632ea434f9c158918d1eb8348a578d73b"
-DIGEST = None
+DIGEST = "f82cb3267fd74404c9c3c88a5ebddd8250968d9c1ed165c53813b49af6dea536"
 
 
 def load_inputs():

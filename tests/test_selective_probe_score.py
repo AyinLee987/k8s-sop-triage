@@ -91,6 +91,38 @@ def test_controls_keep_unavailable_rows_separate_from_no_new_network_claims():
     assert s.risk({"reports": reports})["new_network_labels"] == []
 
 
+def test_six_completed_scenes_match_the_pre_grade_seal_and_unchanged_control_rows():
+    d = s.h.get(s.DOC)["data"]
+    assert (
+        s.h.digest(d["reviews"])
+        == "dc74551d5c4a7577e0e6a7aed71b8e34b7a6c7f88cf97158c1afe1f0b6c8b32e"
+    )
+    assert (
+        d["seal"] == "b66d643e5ef7a43ec285b8e2d174533d0345beae938e26eff99a5fa8595d775c"
+    )
+    assert len(d["reports"]) == 42 and len(d["grades"]) == 84
+    assert len(d["reviews"]) == 36
+    z = s.verified()
+    assert z["stable_network_rescues"] == ["FL10"]
+    assert z["endpoints"]["B"]["FL10"] == ["没定", "对"]
+    assert z["all"]["C"]["vs_original"]["no_longer_stable"] == ["FL08"]
+    assert z["all"]["C"]["vs_original"]["uncertain_causes"] == [["FL08", 2]]
+    assert not any(z["control_checks"].values())
+    assert [z["all"][arm]["total"]["v4"]["yes"] for arm in s.ARMS] == [5, 4, 4, 5]
+    for arm in s.ARMS:
+        v = z["all"][arm]["total"]
+        assert (
+            v["strict"] == v["v4"] and not v["missing"] and not v["judge_disagreements"]
+        )
+    gate = z["routing"]["slow"]
+    assert gate["baseline"] == [] and gate["selected"] == ["FL08", "FL10"]
+    assert gate["arms"]["C"]["same_volume"]["v4"] == [[4, 4], [5, 7], [6, 4]]
+    assert not z["selective_counts_met"]
+    assert z["cost"]["review"]["C"]["slow"]["calls"] == 4
+    assert z["cost"]["review"]["C"]["all"]["calls"] == 12
+    assert z["routing"]["failed"]["selected"] == ["FL08"]
+
+
 def test_full_six_job_design_can_be_scored_and_rejects_edited_routes():
     outputs = schedule()
     plain = [
