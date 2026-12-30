@@ -2736,6 +2736,27 @@ def evidence_review_observation(folder):
     )
 
 
+def priority_jq_result(folder):
+    for name, digest in (
+        (
+            "PRIORITY_JQ.json",
+            "c4cd58b5183d676150fb54becc2c1659678588c8a4ec070db167d901f96880e2",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for priority_jq_result")
+    return (
+        "**[首批失败定位新增 9 份精确命中，其中 8 份补漏、1 份去多报](HARNESS_TRANSFER.md#第三百零六轮结果)。** "
+        "再把 jq 风险加入同一条提醒，试跑从 12/17 到 14/17，学习稿仍为 11/13，新增 1 份也损失 1 份。"
+        "有一条地址查询没匹配到对象，未报错。此类风险暂作旁注。"
+    )
+
+
 def preflight_group_result(folder):
     for name, digest in (
         (
@@ -2756,7 +2777,7 @@ def preflight_group_result(folder):
             raise ValueError("recheck the source data for preflight_group_result")
     return (
         "**[只提醒日志错误，换一组题从 8/13 降到 7/13](HARNESS_TRANSFER.md#第三百零五轮结果)。** "
-        "一起查 JSON 语法、时间、表格列路径和选择器后，两组提前点全分别为 12/17、11/13，原先为 6/17、8/13。"
+        "一起查 JSON 语法、时间、表格列路径和选择器后，两组提前精确命中（不漏不多）分别为 12/17、11/13，原先为 6/17、8/13。"
         "42 份中有 30 份出现明确拒绝。只定位技术错误，学习记录参与过规则开发。"
     )
 
@@ -4226,6 +4247,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{priority_jq_result(folder)}
 
 {preflight_group_result(folder)}
 
