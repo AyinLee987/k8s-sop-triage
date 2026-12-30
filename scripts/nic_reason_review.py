@@ -10,7 +10,7 @@ from scripts import nic_ablation_score as s
 
 q, h, need = s.q, s.h, s.need
 DOC = s.DOC.with_name("NIC_REASONS.json")
-DIGEST = "PENDING"
+DIGEST = "721f24cad36e1d71ef574a560c8fabdbf02d1ab8d1d99d9251fab414fb539ce4"
 SIGN = "b6fbec1ba869d5b7ba0e93b2a99e89e40997557283aa8b187429a2fa0b3fde17"
 SEED = 2026123264
 STANCE = ["exclude", "insufficient", "possible", "confirm", "absent", "mixed"]

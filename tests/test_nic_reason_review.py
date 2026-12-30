@@ -38,3 +38,17 @@ def test_option_is_not_prose():
     v = m.reconcile(marks, rows)
     assert v["001"]["text_only_exclusion"] and v["002"]["insufficient_only"]
     assert all(r["zero"] == "absent" for r in v.values())
+
+
+def test_signed_statements_match_stances_but_mention_is_not_reliance():
+    data = m.check()
+    reports = m.s.check()["rows"]
+    table = data["score"]["table"]
+    assert len(data["rows"]) == 96 and len(table) == 48
+    assert sum(v["zero"] == "disagree" for v in table.values()) == 2
+    for k, v in table.items():
+        assert (
+            reports[k]["marks"]["network"]
+            == {"possible": "possible", "insufficient": "unknown"}[v["delay"]]
+        )
+        assert not v["text_only_exclusion"] and v["zero"] != "exclude_delay"
