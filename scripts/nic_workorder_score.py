@@ -9,7 +9,7 @@ from scripts import nic_workorder_grade as r
 
 h, need, w = r.h, r.need, r.w
 DOC = Path(__file__).resolve().parents[1] / "docs" / "NIC_WORKORDER.json"
-DIGEST = "PENDING"
+DIGEST = "627866e1998607f2f4e08415d4f7462b88101d30de6c863f7b104f5b7409401f"
 PAIRS = (
     ("short", "original"),
     ("short_prompted", "prompted"),

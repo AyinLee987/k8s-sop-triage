@@ -44,3 +44,24 @@ def test_missing_and_split_are_not_gains():
     assert s.paired(miss, win, "passed") == "missing"
     assert "pass_disputed" in split
     assert s.paired(win, split, "passed") == "loss"
+
+
+def test_archived_scores_and_output_volume():
+    packet = s.check()
+    stats = packet["summary"]["bycase"]
+    for a in s.w.ARMS:
+        network = stats["FL04"]["arms"][a]
+        assert network["frontend_correct"] == network["catalog_open"] == 6
+        assert "passed" not in network and s.ENDPOINT not in network
+        control = stats["FL09"]["arms"][a]
+        assert (
+            control["app_correct"] == 6
+            and control["passed"] == 4
+            and control["extra"] == 2
+        )
+    costs = [0, 0]
+    for j, (_, a, _) in s.w.design().items():
+        costs[int(a in ("short", "short_prompted"))] += packet["trial"]["authors"][j][
+            "usage"
+        ][1]
+    assert costs == [191977, 97829]
