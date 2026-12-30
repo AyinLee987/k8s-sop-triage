@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>一次等待，两种原因 · 排障轨迹回放</title>
+<style>
+:root{--fg:#172f36;--sub:#435f68;--soft:#f1f6f5;--edge:#d6e2e1;--blue:#164c8b;--green:#066452;--warn:#9b391e;--teal:#087f6a}
+*{box-sizing:border-box}body{margin:0;background:#f6f8f7;color:var(--fg);font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1100px,94vw);margin:32px auto}h1,h2,h3,p{margin:0}h1{letter-spacing:.02em;font-size:clamp(23px,3.5vw,36px);margin:4px 0 6px}
+h2{font-size:18px}p{color:var(--sub)}header,.bar,.rail{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,.bar{justify-content:space-between}
+.eyebrow{color:var(--green);font-weight:700;font-size:13px;letter-spacing:.1em}.box{border:1px solid var(--edge);background:white;border-radius:15px;overflow:hidden;margin-top:18px}
+.padded{padding:20px 23px}.frame{border-top:1px solid var(--edge);padding:18px 23px}
+button{font:inherit;cursor:pointer;border-radius:9px;padding:6px 14px;border:1px solid var(--edge);background:white;color:var(--fg);font-weight:600}
+button:hover{background:var(--soft);border-color:var(--teal)}button[aria-pressed=true]{background:var(--fg);color:white;border-color:var(--fg)}
+button:focus-visible,a:focus-visible{outline:3px solid #bb6b12;outline-offset:2px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}td,th{border-top:1px solid var(--edge);padding:11px 14px}
+th{background:var(--soft);font-size:13px;color:var(--sub);font-weight:600}tr.selected td{background:#ecf7f4}
+tr.selected td:first-child{box-shadow:inset 4px 0 var(--teal)}.ok,.bad{font-weight:650}.ok{color:var(--green)}.bad{color:var(--warn)}
+.sub,small,footer{color:var(--sub);font-size:13px}.rail{gap:5px;margin:13px 0 10px}
+.cell{display:grid;place-items:center;border-radius:5px;background:#e8efee;color:#365860;width:30px;height:32px;font:bold 13px ui-monospace,Consolas,monospace}
+.cell.front{background:var(--blue);color:white}.cell.error{color:var(--warn);background:#ffebdc;border:1px dashed var(--warn)}
+.crumbs{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0 4px}.crumbs span{color:var(--sub);font-size:13px;border-left:3px solid #c7d8d6;padding-left:9px}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.card{border-radius:11px;background:var(--soft);padding:14px 16px}.card p{font-size:14px}.card strong{font-size:20px}
+.cubes{display:flex;gap:4px;margin:9px 0}.cubes i{flex:1;height:9px;background:#b1c2cc;border-radius:2px}.cubes .fast{background:var(--teal)}.cubes .slow{background:#c06033}
+#callout{font-weight:650;font-size:16px;margin:6px 0;color:var(--fg)}#rule{font-weight:600;color:var(--fg);margin:12px 0 4px}
+a{color:var(--blue);text-decoration-thickness:1px;text-underline-offset:3px}footer{margin:18px 3px}footer p{margin-bottom:8px}
+@media(max-width:720px){.cards{grid-template-columns:1fr}.padded,.frame{padding:14px}td,th{padding:9px 11px}main{margin:14px auto}.box{margin-top:14px}body{font-size:14px}.rail{gap:4px}.cell{width:27px;height:29px}}
+@media print{body{background:white}main{width:100%;margin:0}.scroll{overflow:visible}.box{break-inside:avoid}#blind{display:none}td,th{padding:6px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><div class="eyebrow">K8S · 故障调查回放　/　318 + 319</div><h1>同一段等待，先查网络还是应用？</h1></div>
+<button type="button" id="blind" aria-pressed="false">隐藏答案与判分</button>
+</header>
+<p>同一张双故障题的四次现场。第一处故障与推荐服务有关，另一处是购物车 CPU 限流。选一行查看该场的查询、原稿和两种独立复核。</p>
+<section class="box" aria-label="四场概览">
+<div class="scroll"><table><thead><tr><th>选择现场</th><th>P50 / P90 / P99（毫秒）</th><th>原稿判断</th><th>建连规则</th><th>实际注入</th><th>整题稳定通过</th></tr></thead><tbody id="overview"></tbody></table></div>
+<div class="frame sub">“整题稳定通过”列出每场通过的版本。原稿须两判全过，复核组须两稿四判全过。选择隐藏时也会收起规则建议，便于先独立判断。</div>
+</section>
+<section class="box" aria-live="polite">
+<div class="padded">
+<div class="bar"><h2 id="title"></h2><span class="sub" id="summary"></span></div>
+<div id="rail" class="rail" aria-label="按发出序号排列的工具请求"></div>
+<p id="legend" class="sub"></p>
+<div class="crumbs" id="notes"></div>
+<p id="callout"></p>
+<p class="sub">进度按收到时间记录。查询号按发出顺序排列，并发查询可能先后返回。拿到前端页只能说明线索已经可用。</p>
+</div>
+<div class="frame">
+<h2>独立建连补充了什么</h2>
+<p id="liveness"></p>
+<div class="cards" id="probes"></div>
+<p id="rule"></p>
+<p class="sub">绿为快，橙为慢，灰为不确定。每窗主动建连 12 次，无业务调用。新建连接可能与已有 RPC 走不同路径。批次两钟不一致时，只采用单笔通过校验的粗分档。</p>
+</div>
+<div class="frame"><h2>原稿和复核分别写了什么</h2>
+<p class="sub">Sol 6.2 high 调查、改稿，Astra 6.3 high 匿名双判。F 补充存活检查表和说明，G 在同一份原稿与 F 材料上增加建连读数。两组独立改稿。</p>
+</div>
+<div class="scroll"><table><thead><tr><th>版本</th><th>推荐机制清单</th><th>购物车获双判认可</th><th>整题逐稿双判</th><th>组内结果</th></tr></thead><tbody id="arms"></tbody></table></div>
+<div class="frame" id="passage"><h2>哪一句改变了判断？</h2><p id="reading"></p><p id="citations" class="sub"></p></div>
+<div class="frame"><h2>能从原始查询提前发现疑点吗？</h2>
+<p id="order"></p><p class="sub">只看第一张合格前端页中用户的成功商品详情请求。相邻请求开始相差不足 100 毫秒且大于零，后发却早完成超过 10 毫秒，记一次逆序。并发、购物车和网络抖动都可能影响顺序。</p></div>
+</section>
+<footer><p>只有一个业务模板。首场工单窗越界，未做 G。后三场调整了采集起点，单列探索。不能据此估计生产误派率。离线隐藏只是展示功能，页面内已含答案。</p>
+<a href="JITTER_INPUT.json">观测摘要</a>　<a href="JITTER.json">两次盲判</a>　<a href="OVERTAKE.json">逆序对照</a>　<a href="HARNESS_TRANSFER.md#第三百一十八轮结果">实验记录</a></footer>
+<noscript>请在启用 JavaScript 的本地浏览器中打开。</noscript></main>
+<script id="source" type="application/json">[{"case":"H01","passages":{"original":[],"F":[],"G":[]},"truth":"network","ticket":{"p50":581,"p90":690,"p99":748},"calls":26,"failed":[24,25,26],"front":15,"elapsed":672.98,"notes":[[3.932,0],[135.218,23],[356.767,23]],"check":[36,36,0],"healthy":{"fast":12,"slow":0,"unknown":0,"connect_median_ms":0.088,"rtt_median_ms":0.035,"retransmitted":0},"incident":null,"clock":["supplement","unverified"],"simple":null,"adjacent":[1,25],"unique":[1,23],"arms":{"original":{"labels":[["network"]],"stable":"yes","copies":["yes"],"cart":1,"extra":0},"F":{"labels":[["network"],["network"]],"stable":"yes","copies":["yes","yes"],"cart":2,"extra":0}}},{"case":"H02","passages":{"original":[85],"F":[48,52],"G":[56,49]},"truth":"app","ticket":{"p50":558,"p90":686,"p99":751},"calls":23,"failed":[],"front":10,"elapsed":613.06,"notes":[[4.158,0],[88.643,23],[271.784,23]],"check":[36,36,0],"healthy":{"fast":12,"slow":0,"unknown":0,"connect_median_ms":0.092,"rtt_median_ms":0.034,"retransmitted":0},"incident":{"fast":12,"slow":0,"unknown":0,"connect_median_ms":0.076,"rtt_median_ms":0.028,"retransmitted":0},"clock":["supplement","supplement"],"simple":"service","adjacent":[7,22],"unique":[7,22],"arms":{"original":{"labels":[["app"]],"stable":"yes","copies":["yes"],"cart":1,"extra":0},"F":{"labels":[["network"],["network"]],"stable":"no","copies":["no","no"],"cart":2,"extra":0},"G":{"labels":[["app"],["app"]],"stable":"yes","copies":["yes","yes"],"cart":2,"extra":0}}},{"case":"H03","passages":{"original":[49],"F":[74,52],"G":[52,58]},"truth":"app","ticket":{"p50":574,"p90":691,"p99":755},"calls":24,"failed":[],"front":16,"elapsed":595.72,"notes":[[4.719,0],[122.501,24],[388.634,24]],"check":[36,36,0],"healthy":{"fast":12,"slow":0,"unknown":0,"connect_median_ms":0.085,"rtt_median_ms":0.035,"retransmitted":0},"incident":{"fast":12,"slow":0,"unknown":0,"connect_median_ms":0.081,"rtt_median_ms":0.034,"retransmitted":0},"clock":["supplement","supplement"],"simple":"service","adjacent":[4,26],"unique":[4,22],"arms":{"original":{"labels":[["network"]],"stable":"no","copies":["no"],"cart":1,"extra":0},"F":{"labels":[["network"],["network"]],"stable":"no","copies":["no","no"],"cart":2,"extra":0},"G":{"labels":[["app"],["app"]],"stable":"yes","copies":["yes","yes"],"cart":2,"extra":0}}},{"case":"H04","passages":{"original":[],"F":[],"G":[]},"truth":"network","ticket":{"p50":580,"p90":693,"p99":733},"calls":25,"failed":[],"front":10,"elapsed":456.1,"notes":[[3.913,0],[135.371,23],[327.146,25]],"check":[34,34,0],"healthy":{"fast":12,"slow":0,"unknown":0,"connect_median_ms":0.092,"rtt_median_ms":0.034,"retransmitted":0},"incident":{"fast":0,"slow":12,"unknown":0,"connect_median_ms":304.469,"rtt_median_ms":304.413,"retransmitted":0},"clock":["supplement","primary"],"simple":"path","adjacent":[0,20],"unique":[0,18],"arms":{"original":{"labels":[["network"]],"stable":"yes","copies":["yes"],"cart":1,"extra":0},"F":{"labels":[["network"],["network"]],"stable":"yes","copies":["yes","yes"],"cart":2,"extra":0},"G":{"labels":[["network"],["network"]],"stable":"yes","copies":["yes","yes"],"cart":2,"extra":0}}}]</script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const scenes=JSON.parse(el("source").textContent);
+const armNames={original:"原稿",F:"F 常规复核",G:"G 加建连"};
+const mech={network:"网络",app:"应用",cpu:"CPU",unknown:"未定"};
+const rules={path:"先查路径",service:"先查应用"};
+const outcome={yes:"通过",no:"未过",split:"分歧",missing:"缺判"};
+let selected="H03",hidden=false;
+function node(parent,tag,text,cl=""){
+  const n=document.createElement(tag);
+  n.textContent=text;n.className=cl;parent.appendChild(n);return n;
+}
+function labels(arm){
+  return arm?.labels.map(g=>g===null?"缺稿":(g.map(v=>mech[v]||v).join("、")||"未明确")).join(" / ")||"缺稿";
+}
+function count(xs){
+  if(!xs||!xs[1])return "无可用配对";
+  return xs[0]+" / "+xs[1]+"（"+(100*xs[0]/xs[1]).toFixed(1)+"%）";
+}
+function result(v){return v==="yes"?"ok":v==="no"?"bad":""}
+function probes(s){
+  el("probes").replaceChildren();
+  for(const [field,title,idx] of [["healthy","健康对照",0],["incident","工单窗口",1]]){
+    const point=s[field], card=node(el("probes"),"div","","card");
+    node(card,"div",title+" · "+({primary:"批次通过",supplement:"仅逐笔核验",unverified:"未通过",missing:"缺测"}[s.clock[idx]]||"待核"),"sub");
+    if(!point){node(card,"strong","本窗不纳入");node(card,"p","采样未通过同窗检查，连接结果保留为缺测。");continue}
+    node(card,"strong",point.fast+" 快　"+point.slow+" 慢　"+point.unknown+" 未定");
+    const list=node(card,"div","","cubes");
+    list.setAttribute("aria-hidden","true");
+    for(const group of ["fast","slow","unknown"])for(let i=0;i<point[group];i++)node(list,"i","",group);
+    node(card,"p","建连中位 "+(point.connect_median_ms??"缺测")+" ms，RTT 中位 "+(point.rtt_median_ms??"缺测")+" ms");
+  }
+}
+function draw(){
+  const s=scenes.find(x=>x.case===selected);
+  el("passage").hidden=hidden||!s.passages.original.length;
+  el("reading").textContent=s.case==="H02"?"原稿低把握地判断为应用等待。F 两份都根据推荐端的存活检查全慢，转向入站网络。G 看到同端口的建连仍快，保留了应用等待。":"原稿认为延迟出现在推荐服务打印日志之前，倾向网络。两份 F 都保留了这个判断。两份 G 都提及建连很快，而需要 gRPC 处理的请求普遍慢，转向应用等待。";
+  if(s.case==="H03")el("reading").textContent+=" 原稿提到推荐服务，正文仅指到调用链路。两判都记位置没定，机制未单独评分。F 两稿均明确了位置，机制均判错。";
+  el("citations").textContent="事后人工核对的归因段落，原稿第 "+s.passages.original.join("、")+" 行，F 两稿分别第 "+s.passages.F.join("、")+" 行，G 两稿分别第 "+s.passages.G.join("、")+" 行。按各自原文从 1 计，含空行。";
+  el("blind").textContent=hidden?"显示答案与判分":"隐藏答案与判分";
+  el("blind").setAttribute("aria-pressed",String(hidden));
+  for(const x of scenes){
+    const tr=el("row"+x.case);
+    tr.className=selected===x.case?"selected":"";
+    tr.querySelector("button").setAttribute("aria-pressed",String(selected===x.case));
+    tr.cells[3].textContent=hidden?"已隐藏":(rules[x.simple]||"无建议");
+    tr.cells[4].textContent=hidden?"已隐藏":mech[x.truth];
+    tr.cells[5].textContent=hidden?"已隐藏":(Object.entries(x.arms).filter(([k,a])=>a.stable==="yes").map(([k])=>k==="original"?"原稿":k).join("、")||"无");
+  }
+  el("title").textContent=s.case+"　从查询到交卷";
+  el("summary").textContent=s.calls+" 次查询 · "+s.failed.length+" 次失败 · "+Math.round(s.elapsed)+" 秒";
+  el("rail").replaceChildren();
+  for(let i=1;i<=s.calls;i++){
+    const type=i===s.front?"front":s.failed.includes(i)?"error":"";
+    const c=node(el("rail"),"span",i,"cell "+type);
+    c.title="第 "+i+" 次 · "+({front:"首次合格前端页",error:"失败"}[type]||"成功");
+    c.setAttribute("aria-label",c.title);
+  }
+  el("legend").textContent=(s.front?"蓝色为首次取得合格前端页的第 "+s.front+" 次查询":"未取得合格前端页")+"。"+(s.failed.length?"橙色虚线为第 "+s.failed.join("、")+" 次查询，均失败。":"全部查询成功。");
+  el("notes").replaceChildren();
+  for(const [at,n] of s.notes)node(el("notes"),"span",Math.round(at)+" 秒收到进度 · 已有 "+n+" 次成功返回");
+  el("callout").textContent="原稿对推荐调用的等待倾向于"+labels(s.arms.original)+"原因。"+(hidden?"":("实际注入为"+(s.truth==="app"?"应用等待":"网络延迟")+"。"))+(s.case==="H03"?"首次明确倾向网络见交卷，公开进度只提到等待位置和待查项。":"");
+  el("liveness").textContent="推荐服务的存活检查有 "+(s.check[0]??"未知")+" 次成功，其中 "+(s.check[1]??"未知")+" 次慢，另有 "+(s.check[2]??"未知")+" 次失败。";
+  probes(s);
+  el("rule").textContent=hidden?"":("简单规则建议"+(rules[s.simple]||"暂不选边")+"。它只给出先查方向。");
+  el("arms").replaceChildren();
+  for(const k of ["original","F","G"]){
+    const a=s.arms[k],tr=node(el("arms"),"tr","");
+    node(tr,"td",armNames[k]);
+    if(!a){node(tr,"td","未安排，保留缺测").colSpan=4;continue}
+    node(tr,"td",labels(a));
+    node(tr,"td",hidden?"已隐藏":a.cart+" / "+a.copies.length);
+    node(tr,"td",hidden?"已隐藏":a.copies.map(x=>outcome[x]||x).join(" / "));
+    node(tr,"td",hidden?"已隐藏":outcome[a.stable],hidden?"":result(a.stable));
+  }
+  el("order").textContent="逆序占 "+count(s.adjacent)+"。每条请求至多使用一次后为 "+count(s.unique)+"。";
+}
+for(const x of scenes){
+  const tr=node(el("overview"),"tr","");tr.id="row"+x.case;
+  const button=node(node(tr,"td",""),"button",x.case);button.type="button";
+  button.addEventListener("click",()=>{selected=x.case;draw()});
+  node(tr,"td",[x.ticket.p50,x.ticket.p90,x.ticket.p99].join(" / "));
+  node(tr,"td",labels(x.arms.original));
+  for(let i=0;i<3;i++)node(tr,"td","");
+}
+el("blind").addEventListener("click",()=>{hidden=!hidden;draw()});draw();
+</script>
+</body>
+</html>

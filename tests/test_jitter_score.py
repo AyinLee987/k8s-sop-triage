@@ -98,3 +98,40 @@ def test_reuse_cadence_with_no_assumed_front_and_ambiguous_route():
         "correct",
     ]
     assert "p99" in r["separating"]
+
+
+def test_release_keeps_initial_location_undecided_and_a_lost_correct_report_separate():
+    r = s.verified()
+    d = r["decision"]
+    assert r["paired"] == ["H02", "H03", "H04"]
+    assert d["missing"] == ["H01"] and not d["meets_pair_gate"] and not d["expand"]
+    assert d["originally_wrong"] == ["H03"] and d["prevented"] == ["H02"]
+    assert d["rule_also_correct"] == d["direct"] == ["H02", "H03"]
+    assert not d["lost_stability"] and not any(d["unsafe"].values())
+    assert r["measurements"]["separating"] == ["p50", "p99", "spread"]
+    assert all(
+        m["start"]["state"] == "insufficient"
+        for m in r["measurements"]["cadence"].values()
+    )
+    original = r["cases"]["H03"]["original"]
+    assert original["recommendation"] == [["network"]]
+    assert original["details"][1]["position"] == {"没定": 1}
+    assert original["details"][1]["mechanism"] == {"-": 1}
+    for k in ["H02", "H03"]:
+        assert r["cases"][k]["F"]["details"][1]["mechanism"] == {"错": 2}
+        assert r["cases"][k]["G"]["details"][1]["mechanism"] == {"对": 2}
+    reports = [arm for c in r["cases"].values() for arm in c.values()]
+    assert sum(len(arm["copies"]) for arm in reports) == 18
+    assert sum(arm["details"][0]["credited"] for arm in reports) == 18
+    assert not any(
+        arm["extra"]
+        or arm["missing"]
+        or arm["disagreements"]
+        or arm["stable"] != arm["strict"]
+        for arm in reports
+    )
+    assert [r["matched_totals"][k]["passes"] for k in ("original", "F", "G")] == [
+        2,
+        2,
+        6,
+    ]

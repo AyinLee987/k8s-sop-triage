@@ -12,7 +12,7 @@ audit, h, need = trial.audit, trial.h, trial.need
 LOCK = prior.DOC.with_name("JITTER_INPUT.json")
 DOC = LOCK.with_name("JITTER.json")
 INPUT = "66d639666554d54404e5b953d04deb9da99672c82f94a16dc2a7397aab6e2aee"
-DIGEST = None
+DIGEST = "4466a25b6414c27dfab71817619385639a984302d37393c5dbf0b8c2255f4e89"
 CASES = trial.CASES
 
 

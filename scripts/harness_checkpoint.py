@@ -2760,6 +2760,35 @@ def overtake_result(folder):
     )
 
 
+def jitter_result(folder):
+    for name, digest in (
+        (
+            "JITTER_INPUT.json",
+            "b8aeaa70c0a802d05fd143aafdba51a0f70cb51fe333734898ae93da1dac7a6b",
+        ),
+        (
+            "JITTER.json",
+            "d9bcddcee0b0569f5fafa153814da5d849bfecbd04c5867dbaabfe2a0eee4b6f",
+        ),
+        (
+            "JITTER_TRACE.html",
+            "263208ab3724982cf323b41f59a34fab1c6174ec072a0361248463f94f9365cb",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for jitter_result")
+    return (
+        "**[建连读数救回一次误判，也防住一次改坏](HARNESS_TRANSFER.md#第三百一十八轮结果)。** "
+        "三个配对现场整题稳定通过数，原稿 2、常规复核 1、加建连 3。简单规则也能选对三个先查方向。首场缺测，四场主验收未过。"
+        "打开[四场回放](JITTER_TRACE.html)查看首稿、进度和改动原文行号。这些位置经事后人工核对。"
+    )
+
+
 def cadence_result(folder):
     for name, digest in (
         (
@@ -4533,6 +4562,8 @@ def checkpoint(folder=ROOT):
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
 
 {overtake_result(folder)}
+
+{jitter_result(folder)}
 
 {cadence_result(folder)}
 
