@@ -95,7 +95,29 @@ def test_missing_responses_and_unavailable_sources():
     assert x["usage"]["support"]["calls"] == 30
     assert x["support"]["free"]["support"]["missing"] == 2
     assert x["support"]["total"]["support"]["missing"] == 3
+    assert x["reviews"]["H01"]["1"]["first"] is None
+    assert x["reviews"]["H01"]["2"]["tcp"] is None
+    assert x["reviews"]["H03"]["2"]["split"] is None
     assert x["results"]["arms"]["free"]["joint"]["missing"] == 2
+
+
+def test_support_follows_exact_shuffled_pair_without_changing_score():
+    pages, raw = sample()
+    original = scoring.build(pages, raw)
+    votes = raw["support"]
+    (idx,) = [j for j, job in votes["jobs"].items() if job == ["H02", "2", "split"]]
+    votes["records"][idx]["marks"] = s.inspect_review(
+        {"support": "unsupported", "conflict": "yes", "note": "交接与判定冲突"}
+    )
+    result = scoring.build(pages, raw)
+    assert result["results"] == original["results"]
+    assert result["reviews"]["H02"]["2"]["split"] == {
+        "support": "unsupported",
+        "conflict": "yes",
+    }
+    assert result["reviews"]["H02"]["1"]["split"]["conflict"] == "no"
+    assert result["reviews"]["H02"]["2"]["total"]["conflict"] == "no"
+    assert "交接与判定冲突" not in s.h.encode(result)
 
 
 @pytest.mark.parametrize("phase", ["first", "last", "support"])

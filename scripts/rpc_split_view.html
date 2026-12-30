@@ -88,6 +88,8 @@ tbody th { font-weight: 600 }
 .wrong { color: var(--red); background: var(--rose) }
 .undecided { color: var(--gold); background: var(--sand) }
 .missing { color: var(--sub); background: var(--muted) }
+.review { display: block; margin-top: 5px; font-size: .77rem; color: var(--sub) }
+.review[data-flag="true"] { color: var(--red); font-weight: 600 }
 .reference { padding: 13px 15px; border-radius: 9px; background: var(--muted); margin-bottom: 12px }
 .reference h3 { margin-bottom: 4px; font-size: .88rem; color: var(--sub) }
 .reference strong { display: block; font-size: 1.03rem }
@@ -199,6 +201,7 @@ footer { margin: 14px 2px 0 }
         <section class="reference" id="reference" aria-label="参考判断" hidden></section>
         <div class="context small">
           <p><strong>怎么看表</strong>　蓝色行对应 Agent 登记的首选。替换路径分别从同一登记继续，各自只给指定读数。首选复用对应结果，不能重复计样。</p>
+          <p><strong>证据复核</strong>　判定下方显示 Astra 对简答依据的单次复核。复核时能看到对应读数，看不到故障标签。方向未定也可能有充分依据。复核不改变判定。</p>
           <p><strong>读数范围</strong>　首次登记可见工单、资源和存活检查。处理器总耗时、分段和建连分别属于不同回查。页面汇总了各路径的可用观测。</p>
           <p><strong>处理段</strong>　调用前指进入推荐处理器后到发起目录请求，调用中含同步 RPC 的等待，返回后到推荐处理结束。仅凭调用中耗时不能确定责任端。</p>
         </div>
@@ -225,6 +228,7 @@ footer { margin: 14px 2px 0 }
     loadgenerator:"压测", none:"无"
   };
   const outcomes = {correct:"命中",wrong:"不符",undecided:"未定",missing:"缺测"};
+  const supports = {supported:"有依据",partial:"部分有据",unsupported:"缺依据",unclear:"待核实"};
   const labels = {before:"发起目录调用前",catalog:"同步调用目录中",after:"目录返回后"};
   const el = (tag, cls, text) => {
     const n = document.createElement(tag);
@@ -360,6 +364,14 @@ footer { margin: 14px 2px 0 }
         const status = judge(item.expected, r);
         const cell = el("td","verdict");
         cell.append(el("span","grade " + status,outcomes[status]));
+        if (r) {
+          const review = item.reviews[copy][key];
+          const note = el("span","review",review ? supports[review.support] : "未复核");
+          if (review?.conflict === "yes") note.append(el("br"),"文意矛盾");
+          if (review?.conflict === "unclear") note.append(el("br"),"一致性未定");
+          note.dataset.flag = String(review?.conflict === "yes" || review?.support === "unsupported");
+          cell.append(note);
+        }
         tr.append(cell);
       }
       body.append(tr);

@@ -36,6 +36,7 @@ def frames():
             "probe": probe,
             "tcp": tcp,
             "rows": result["rows"][k],
+            "reviews": result["reviews"][k],
         }
     return {"cases": cases}
 

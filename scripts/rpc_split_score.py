@@ -67,10 +67,14 @@ def build(pages, data):
     continued = unpack(data["last"], pending, 1)
     reports = {(k, i, "first"): rec for (k, i), rec in registered.items()} | continued
     reviews = unpack(data["support"], reports, 2)
-    rows = {
-        k: {i: {t: reports.get((k, i, t)) for t in s.ORDER} for i in s.COPIES}
-        for k in pages
-    }
+
+    def by_slot(records):
+        return {
+            k: {i: {t: records.get((k, i, t)) for t in s.ORDER} for i in s.COPIES}
+            for k in pages
+        }
+
+    rows = by_slot(reports)
     counts = {}
     for arm in (*s.ORDER, "free"):
         grades = []
@@ -86,6 +90,7 @@ def build(pages, data):
         }
     return {
         "rows": rows,
+        "reviews": by_slot(reviews),
         "results": choice.score(rows, pages, s.audit.fixture.CASES),
         "support": counts,
         "usage": {

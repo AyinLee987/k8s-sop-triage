@@ -31,7 +31,7 @@ def test_template_reject_multiple_slots(tmp_path, monkeypatch):
 def sample():
     bench = view.s.audit.fixture.CASES
     pages = {}
-    verdicts = {"rows": {}, "results": {"cases": {}}}
+    verdicts = {"rows": {}, "reviews": {}, "results": {"cases": {}}}
     for j, (case, expected) in enumerate(bench.items()):
         slot = {
             "service": view.s.TARGET,
@@ -76,6 +76,15 @@ def sample():
             "total": {**sample, "side": "path", "parallel": "productcatalogservice"},
         }
         verdicts["rows"][case] = {"1": row, "2": {**row, "first": None}}
+        verdicts["reviews"][case] = {
+            n: {
+                k: {"support": "partial", "conflict": "yes" if k == "total" else "no"}
+                if r and k != "none"
+                else None
+                for k, r in rows.items()
+            }
+            for n, rows in verdicts["rows"][case].items()
+        }
     return pages, verdicts
 
 
@@ -87,6 +96,8 @@ def test_frames(monkeypatch):
     assert len(data["cases"]) == 4
     assert data["cases"]["H04"]["tcp"]["incident"] is None
     assert data["cases"]["H03"]["timing"] is None
+    assert data["cases"]["H01"]["reviews"]["1"]["total"]["conflict"] == "yes"
+    assert data["cases"]["H01"]["reviews"]["2"]["first"] is None
     assert "not public" not in view.render(data)
     scores["results"]["cases"]["H02"]["expected"] = "network"
     with pytest.raises(ValueError):
