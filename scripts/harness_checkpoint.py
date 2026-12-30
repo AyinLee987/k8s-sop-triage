@@ -2736,6 +2736,24 @@ def evidence_review_observation(folder):
     )
 
 
+def context_observation(folder):
+    for name, digest in (
+        ("NIC_CONTEXT.json", "19d5b8719c25962e88bb2e803d4fe1cc1fbcdbfafddc1405b24841fd40cb7305"),
+        ("RETURN_REVIEW.json", "0d2715c36c61a305b92765901779596aa175e2b74aee5868dd46c1ef4ee11838"),
+    ):
+        if hashlib.sha256((folder / name).read_text(encoding="utf8").encode()).hexdigest() != digest:
+            raise ValueError("recheck restored evidence and secondary review changes")
+    return (
+        "**[能指出复核改坏的项](HARNESS_TRANSFER.md#第二百六十九轮结果)。** "
+        "33 份可改稿里，复核放回旧原因让两份失分。一份有时必须同时撤回两项才能恢复。"
+        "若一律拦下放回，每遍会挡住三份真实原因的恢复，其中两份整题分不变。"
+        "能定位交接时的变动，不能据此认定最早查错了哪一步。\n\n"
+        "**[补回日志和 SOP 没有新增定位](HARNESS_TRANSFER.md#第二百六十七轮结果)。** "
+        "六份旧调查里，Sol high 回答同一组指定问题，输入量增加 63%。"
+        "补齐后目录网络端和前端 CPU 贡献仍然都未确诊，另一题的目录应用等待依然答对 6/6。"
+    )
+
+
 def network_redecision_observation(folder):
     for name, digest in (
         ("NIC_ABLATION.json", "804b34e48ff092f616cc4973a5b06479f7f3b145718f982da7ddd206bbdeeb05"),
@@ -3573,6 +3591,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{context_observation(folder)}
 
 {network_redecision_observation(folder)}
 
