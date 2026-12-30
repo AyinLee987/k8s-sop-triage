@@ -2763,6 +2763,27 @@ def probe_result(folder):
     )
 
 
+def zero_window_result(folder):
+    for name, digest in (
+        (
+            "REPORT_WINDOW_ZERO.json",
+            "2e488cfb6cdc0335f650fab003b53029c0ae876f3a54b0ea7a4f2f9e22984f1d",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for zero_window_result")
+    return (
+        "**[写着当窗零贡献，仍列入根因](HARNESS_TRANSFER.md#第二百八十九轮结果)。** "
+        "用原稿次因里的总请求数核对工单，在同一现场 7 稿中命中 5 稿。只改格式 0/5 通过，转附记后 5/5 通过。"
+        "另 2 份未触发，按每次复核都过仍只有 4/5 题。换到此前的 84 份稿，这条规则一次都没有命中。"
+    )
+
+
 def incident_weight_result(folder):
     for name, digest in (
         (
@@ -3848,6 +3869,8 @@ def checkpoint(folder=ROOT):
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
 
 {probe_result(folder)}
+
+{zero_window_result(folder)}
 
 {incident_weight_result(folder)}
 
