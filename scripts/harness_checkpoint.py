@@ -2736,6 +2736,52 @@ def evidence_review_observation(folder):
     )
 
 
+def impact_observation(folder):
+    for name, digest in (
+        (
+            "NIC_WORKORDER.json",
+            "7ed9fee4e0d1a8060e31f8778c79e9d5b436dc5b287c1662284f948d83470f7e",
+        ),
+        (
+            "SUMMARY_TRANSFER.json",
+            "8aefd3926b20dad49d543bb00f76319cc21c3a0e117adb5f86771839327c042d",
+        ),
+        (
+            "ORDER_RECOMMENDATION.json",
+            "4278e706f08ba5a526c6d6f01438a8f59fe75fdfabe4a6a238fad2f08d4a8412",
+        ),
+        (
+            "IMPACT_SPLIT.json",
+            "28915cde9dc760d1b85fba7e39415d8ccfe88a750db7d4a0f3da0c87912f95ef",
+        ),
+        (
+            "IMPACT_MAPPING.json",
+            "62495de2278b6248f6da5df9bdce659558bac25c5f1c62e60199e93345776751",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the scope and latency transfer results")
+    return (
+        "**[当前任务的范围应写在哪里](HARNESS_TRANSFER.md#第二百七十六轮结果)？** "
+        "用户只问慢，监控另有一笔结账失败。同一句接班要求从历史工单挪到当前复核要求，"
+        "两种提示下能连续两遍按范围切换决定的稿数分别从 5/8 到 8/8、从 0/8 到 7/8。"
+        "[只加一句影响提醒](HARNESS_TRANSFER.md#第二百七十五轮结果)反而漏掉新增目标。"
+        "8 份报告来自同一笔拒卡。把原句简化成有无影响，还会丢掉只针对成功订单等条件。\n\n"
+        "**[重答原工单](HARNESS_TRANSFER.md#第二百六十八轮结果)。** "
+        "在两题的六份旧调查上，逐条解释症状令输出量变成 1.96 倍，四组仍各过 4/12。"
+        "目录的应用等待答对 24/24，目录网络具体在哪一端仍为 0/24。"
+        "[加中文别名](HARNESS_TRANSFER.md#第二百七十三轮结果)能识别末尾说明里的 23/23 个前端服务，但都是同类限流。"
+        "\n\n**[下单后等推荐有多久](HARNESS_TRANSFER.md#第二百七十四轮结果)？** "
+        "允许时钟偏移 ±100 毫秒时，两份调查都不能保证有哪一笔从下单到推荐列表打印等了超过 180 毫秒。"
+        "不宜仅凭这段时间认定推荐服务超时。"
+    )
+
+
 def coverage_observation(folder):
     for name, digest in (
         ("GRADE_VISIBILITY.json", "0c04bc02c9df1e5490b78505261eef596c268b489c4e76320ceda8ba0dea99ee"),
@@ -3611,6 +3657,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{impact_observation(folder)}
 
 {coverage_observation(folder)}
 
