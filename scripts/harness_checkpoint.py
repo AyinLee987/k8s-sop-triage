@@ -2736,6 +2736,30 @@ def evidence_review_observation(folder):
     )
 
 
+def shipping_order_result(folder):
+    for name, digest in (
+        (
+            "REVIEW_SHIPPING_ORDER.json",
+            "5587da830590c2fca13b49e3dfd5abe40615ac93715351ef08f3eb153eb88995",
+        ),
+        (
+            "MIXED_EXCLUSION.json",
+            "b0588f381e06940dc4df8da540fc91bf66f55130f9897927392aa0ecc681b6dc",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for shipping_order_result")
+    return (
+        "**[复核自己添了一处错误](HARNESS_TRANSFER.md#第二百九十九轮结果)。** 一条已通过盲读的建议要求用发货解释付款成功之前的慢。参考版本先付款后发货。原稿列出调用次数，复核才明确写成先后顺序。"
+        "173 条旧建议中只确认这 1 条与参考顺序冲突。去掉发货仍可查同一服务的报价。保留反例，不增加复核环节。"
+    )
+
+
 def mixed_result(folder):
     for name, digest in (
         (
@@ -4077,6 +4101,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{shipping_order_result(folder)}
 
 {mixed_result(folder)}
 
