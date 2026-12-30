@@ -2736,6 +2736,30 @@ def evidence_review_observation(folder):
     )
 
 
+def mixed_result(folder):
+    for name, digest in (
+        (
+            "MIXED_EXCLUSION.json",
+            "b0588f381e06940dc4df8da540fc91bf66f55130f9897927392aa0ecc681b6dc",
+        ),
+        (
+            "UNPROMPTED_EXCLUSION.json",
+            "00a4b1d2a830ac40ba9151b550d0dc90816c22f605aefb668f356d7dea8fd68a",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for mixed_result")
+    return (
+        "**[逐个核查也没有选中邮件](HARNESS_TRANSFER.md#第二百九十八轮结果)。** 指定合并排除的原行，直接选和逐项核查两组都只有 19/30 条建议通过两位模型读者的材料区分度检查。"
+        "邮件案例两组各两遍都选了其他服务。一遍明确写出接收前缺证据，最终申请却去查首页商品列表。逐项核查的输出约翻倍，暂不采用。"
+    )
+
+
 def unprompted_result(folder):
     for name, digest in (
         (
@@ -4053,6 +4077,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{mixed_result(folder)}
 
 {unprompted_result(folder)}
 
