@@ -2736,6 +2736,44 @@ def evidence_review_observation(folder):
     )
 
 
+def scope_results(folder):
+    for name, digest in (
+        (
+            "IMPACT_REGISTER.json",
+            "b80a361c6894eac30adb076e9895b113fa16cf11598cd864d8fa591c7677a583",
+        ),
+        (
+            "IMPACT_WHOLE.json",
+            "fa5d5969bf097d455663732c5495a6e05a5f325d1ec7582b047d16d362fd5fb1",
+        ),
+        (
+            "AD_PAGE_IMPACT.json",
+            "66405d96a2b19075ca256e57a55a607490423467594f9f6ad8d246f900e7a4f1",
+        ),
+        (
+            "MONITOR_WITNESS.json",
+            "02a6cfa778ee3395426f942efaaa1fb1894097148bf43837d7d2ab3edde2df33",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for scope_results")
+    return (
+        "**[真能指出第二步选错的有几条？](HARNESS_TRANSFER.md#第二百八十五轮结果)** 96 条归档工具交接里，82 条已达标，10 条预算内无解。只有 4 条换掉第二步就能补齐，来自两次调查。"
+        "每条只验证三种替代，按大页优先能证实 2 条，剩下 12 条失败记录都只能待查。工具菜单固定，不能推及开放式排障。\n\n"
+        "**[按工单范围核对整稿](HARNESS_TRANSFER.md#第二百八十二轮结果)。** 确认用户只问慢，两遍都同意才把拒卡移入附记，整题两遍通过从 16/48 到 21/48，24 个真次因都保住了。"
+        "增益全来自同一次拒卡。另一个多报广告和拒卡的现场仍为 0/3。"
+        "如果把所有次因都转出，能到 24/48，但会误移全部 24 个真次因，评分器仍按说明文字给了其中 23 份前端机制分。"
+        "[工单登记](HARNESS_TRANSFER.md#第二百八十一轮结果)在 18 次核对中都正确，后续分栏仍有疑问。\n\n"
+        "**[不能把 268 次广告告警当作 268 次展示损失](HARNESS_TRANSFER.md#第二百八十三轮结果)。** 报告第 108 行的计数含 48 次首页告警。"
+        "另一次配对核查中，166 个首页都报了警，页面广告却和对照相同。166 个商品页都与对照有差异。原现场缺少页面对照，不能直接报实际损失。"
+    )
+
+
 def feedback_observation(folder):
     for name, digest in (
         (
@@ -3715,6 +3753,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{scope_results(folder)}
 
 {feedback_observation(folder)}
 
