@@ -2736,6 +2736,34 @@ def evidence_review_observation(folder):
     )
 
 
+def feedback_observation(folder):
+    for name, digest in (
+        (
+            "IMPACT_CONTEXT.json",
+            "bf15d7a4191a841223e51f4a16d5601850d1bd1dbec47835e92363d2ae687b9b",
+        ),
+        (
+            "IMPACT_FEEDBACK.json",
+            "195bab17e7a2901029315b5d1905ecb932fec953027aa6323e4d05596f4b88c0",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for feedback_observation")
+    return (
+        "**[同一句证据会被分到不同症状](HARNESS_TRANSFER.md#第二百七十九轮结果)。** "
+        "两个现场共 11 份稿，用户只说慢。仅在复核副本遮住失败统计和说明，"
+        "拒卡被归到用户症状的从 11 份降为 0，仍有 3 份待审。两份稿前后引用同一句话，归类完全相反。"
+        "[保留监控并指定用户反馈为目标来源](HARNESS_TRANSFER.md#第二百八十轮结果)后，"
+        "同稿两遍都能随用户是否也报告下单失败而切换的从 0/11 到 6/11。"
+        "还误移了一次真实限流。这只测试分栏，未验证原排障时刻。"
+    )
+
+
 def remainder_observation(folder):
     for name, digest in (
         (
@@ -3687,6 +3715,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{feedback_observation(folder)}
 
 {remainder_observation(folder)}
 
