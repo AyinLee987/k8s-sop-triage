@@ -16,9 +16,33 @@ h, need, s = prev.h, prev.need, prev.s
 FOLDER = "isolated318"
 RUNNER = "155ba97c41488fb94ccd8a2501baa9008f3003cf133d87d571e0756fe84e0028"
 ORIGINAL = "ad6797e23f8d322033d1582537b50b2da292233523cd7684e96433e42413e4f2"
-OPERATOR = "53007ffabaf83bfac094598b133297176bce4f6b30c6963e0a7158b95bc1eb32"
+LEAD = "53007ffabaf83bfac094598b133297176bce4f6b30c6963e0a7158b95bc1eb32"
+OPERATOR = "a5deae72a446f5947f34fb113d86071b162c27827b210dc1d7cb5bb136128b13"
+INTERRUPTION = "e93c1c4f02da7061ad429404ae9f6c89c8f743ad0f3126d72e6ad5c2b324d744"
+HISTORY = "10858ff1699b6ecc2594db71377272c476479bd5510689a82ff56f78838b92e3"
 CASES = tuple(fx.CASES)
 WINDOWS = ("healthy", "incident")
+
+
+def interruption(folder):
+    from scripts import handoff_restart
+
+    event = h.get(folder / "source-transition-01.json")
+    pods = h.get(folder / "source-check-01.json")
+    need(h.digest(event) == INTERRUPTION and h.digest(pods) == HISTORY)
+    need(event["case"] == "H02" and event["app"] == "currencyservice")
+    need(h.get(folder / "before.json") == event["prior"])
+    times = prev.interruption_window(
+        folder / "interrupted-01", event["files"], control=True
+    )
+    need(times == event["window"])
+    return handoff_restart.check(
+        pods,
+        event["prior"],
+        window=times,
+        expected=event["current"],
+        service=event["app"],
+    )
 
 
 def receipt(folder):
@@ -37,6 +61,12 @@ def receipt(folder):
         )
     }
     need(h.digest(scripts) == OPERATOR)
+    interruption(folder)
+    for stem in ("origin", "dispose"):
+        scripts[stem] = hashlib.sha256(
+            (folder.parent / (stem + "318v1.py")).read_bytes()
+        ).hexdigest()
+    need(h.digest(scripts) == LEAD)
     original = (folder.parent / "services318v1.py").read_bytes()
     need(
         h.digest({**scripts, "services": hashlib.sha256(original).hexdigest()})
@@ -266,7 +296,7 @@ def complete(folder):
             "recovered": 4,
             "original_ready": 15,
             "temporary_nodes": 0,
-            "preflight_restarts": 0,
+            "preflight_restarts": 1,
         }
     )
     need(h.get(folder / "first-audit-ok.json") == release(folder))

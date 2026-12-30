@@ -138,6 +138,13 @@ def test_interrupted_attempt_must_precede_delivery(tmp_path, change):
     if change == "ok":
         begin, end = a.interruption_window(tmp_path, files)
         assert end - begin == 452
+        with pytest.raises(ValueError):
+            a.interruption_window(tmp_path, files, control=True)
+        (tmp_path / "control.json").write_bytes(b"{}")
+        files["control.json"] = a.hashlib.sha256(b"{}").hexdigest()
+        with pytest.raises(ValueError):
+            a.interruption_window(tmp_path, files)
+        assert a.interruption_window(tmp_path, files, control=True) == [begin, end]
     else:
         with pytest.raises(ValueError):
             a.interruption_window(tmp_path, files)
