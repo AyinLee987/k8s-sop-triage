@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime
 
 from scripts import probe_candidates as route
@@ -11,6 +12,38 @@ h, need = audit.h, audit.need
 CASES = ("FL10", "FL05", "FL08", "FV08", "FL07", "FL06")
 RUNNER = "677e02bdec437e88a09e5237edebbe90a3c484444efe54270d7d93da142cce3f"
 TRANSITION = "f71800c5433ef1af69fc9dcdc2de7a6d23f10dfa0ceb0a0592268450489aeedf"
+INTERRUPTION = "73bc2bea16635c62cc4eefcd6ceb71efe2dda3d09fb3022e1eeec739dbcc5e6c"
+
+
+def interrupted(folder, previous):
+    case = folder / "FV08-before-ticket-01"
+    data = h.get(folder / "source-transition-02.json")
+    need(h.digest(data) == INTERRUPTION and data["case"] == "FV08")
+    need(data["prior"] == previous and data["app"] == "paymentservice")
+    need(
+        {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in case.iterdir()}
+        == data["files"]
+    )
+    lines = (case / "status").read_text(encoding="utf8").splitlines()
+    events = [line.split(" ", 1)[1] for line in lines]
+    need(
+        events[-1] == "failed"
+        and "verify_recovered ok" in events
+        and "ready" not in events
+    )
+    times = [
+        datetime.fromisoformat(row.split(" ", 1)[0]).timestamp()
+        for row in lines
+        if row.split(" ", 1)[1] in ("confirmed, waiting 600s", "restoring")
+    ]
+    need(times == data["window"])
+    return audit.restart.check(
+        h.get(folder / "source-check-02.json"),
+        previous,
+        window=times,
+        expected=data["current"],
+        service=data["app"],
+    )
 
 
 def receipt(folder):
@@ -24,6 +57,7 @@ def receipt(folder):
         expected=event["current"],
         service=event["app"],
     )
+    interrupted(folder, event["current"])
     return audit.sealed_roster(folder, CASES, RUNNER)
 
 
