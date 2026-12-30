@@ -2736,6 +2736,36 @@ def evidence_review_observation(folder):
     )
 
 
+def remainder_observation(folder):
+    for name, digest in (
+        (
+            "IMPACT_PERIOD.json",
+            "c79947199f79a6705e0c35cff22924ed65f4ba544eee9ece90275bc61ab5fc9d",
+        ),
+        (
+            "INCIDENT_REMAINDER.json",
+            "a45d736bdc2da2d1d8e1627c3fd1afc4c52cec45a405a2097aeda8b2a32b828b",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the transfer and read budget results")
+    return (
+        "**[首次报错后仍然能把关键两路查完](HARNESS_TRANSFER.md#第二百七十八轮结果)。** "
+        "同一条 32 次查询的记录，第 7 次被拒。第 10 次后，即使重新安排后续查询，也取不全所有日志。"
+        "但前端和目录的 5,641 行到第 32 次已取全。"
+        "可以指出何时损失全量取证能力，没法据此认定第 7 次就查偏。\n\n"
+        "**[按原句拦住误撤](HARNESS_TRANSFER.md#第二百七十七轮结果)。** "
+        "换 9 道旧题，只在拟移时检查是否仍有贡献。两遍均处理对全部已知项的从 19/24 稿到 21/24 稿。"
+        "11 个真次因都保住了，16 个应移项中仍有 3 个把下单失败错当作页面慢的证据，来自同一笔拒卡。"
+        "还有 2 个未定项两遍都移走，暂不自动改稿。"
+    )
+
+
 def impact_observation(folder):
     for name, digest in (
         (
@@ -3657,6 +3687,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{remainder_observation(folder)}
 
 {impact_observation(folder)}
 
