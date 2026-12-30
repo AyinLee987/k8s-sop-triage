@@ -2736,6 +2736,28 @@ def evidence_review_observation(folder):
     )
 
 
+def network_redecision_observation(folder):
+    for name, digest in (
+        ("NIC_ABLATION.json", "804b34e48ff092f616cc4973a5b06479f7f3b145718f982da7ddd206bbdeeb05"),
+        ("NIC_REASONS.json", "4aa45a9529f04355584ccd6e88cb337e935cca0d78ef672d207aa2e69704b035"),
+        ("COMPLETION_PHASE.json", "da56f4415296323be51a041ed1191920f4f979ba3ce4df898adeb6072444c4d3"),
+        ("FRONTEND_ENTRY.json", "231dd28ef7db103fedf21cd3069096ec1fc5aead9db2e0bdb077f024c16b571b"),
+    ):
+        if hashlib.sha256((folder / name).read_text(encoding="utf8").encode()).hexdigest() != digest:
+            raise ValueError("recheck the NIC ablation, independent explanations and frontend intervals")
+    return (
+        "**[遮掉零丢包没解决网络定位](HARNESS_TRANSFER.md#第二百六十三轮结果)。** "
+        "用同一服务两种故障的 HolmesGPT 旧回包给 Sol high 重答。目录应用等待判对 24/24 次，"
+        "目录网络延迟定位 0/24 次，后者的另一真因前端 CPU 限流也都只列成候选。"
+        "[逐段复核](HARNESS_TRANSFER.md#第二百六十四轮结果)没重现旧稿里明确排除网络的错误。"
+        "每题只有三份历史调查。\n\n"
+        "**[只看完成时间会找错服务](HARNESS_TRANSFER.md#第二百六十五轮结果)。** "
+        "两个前端限流场都没有预期的周期现象，最强信号出现在购物车限流时。"
+        "[2,187 笔可核的 GET](HARNESS_TRANSFER.md#第二百六十六轮结果)中，仅 2 笔在业务调用前有约 100 毫秒停顿，"
+        "扣去后仍慢。不能凭这两种信号确认前端限流贡献。"
+    )
+
+
 def referral_observation(folder):
     for name, digest in (
         ("HANDOFF_REFERRAL.json", "7f5c014e4f54673a8d70dd608e88d132fa197feef66ddd1e936237d7663838e9"),
@@ -3551,6 +3573,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{network_redecision_observation(folder)}
 
 {referral_observation(folder)}
 
