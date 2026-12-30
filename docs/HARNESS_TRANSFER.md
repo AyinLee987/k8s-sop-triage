@@ -7898,3 +7898,10 @@ FV08 的 3 份答卷全部按时提交，故障已复位，临时集群健康检
 - **选对了还差什么。** 目录直接组明确说健康不能排除慢调用，只查服务端。逐项组申请比较调用双方，理由只说首页和商品页的方法不同。读者只见最终三栏，不用逐项笔记替它补完。其余 13 稿的 26 对里，13 对两边都可区分，其中 4 对换了对象。逐项版新增 5 次、损失 4 次、两边都未通过 4 次。57 条非空申请里 56 条两位读者两项打分一致，1 条分歧按未通过。
 - **判读的盲点。** FL04 直接组第二遍获两票通过，却把 ShipOrder 和 GetQuote 都放在支付成功前。[v0.10.3 的 PlaceOrder](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/checkoutservice/main.go#L220-L255)先取报价，支付通过后才发货。[本地分段等待对照](CHECKOUT_INTERVALS.md#183-到-868-毫秒能排除哪些服务)也能区分。报价仍值得查，不能把整份建议按事实通过，更不能用参考代码证明旧单版本。这是复核建议的内容，应与原报告分开核对。保留原票。
 - [生成](../scripts/mixed_exclusion.py)、[复算](../scripts/mixed_exclusion_score.py)。运行 `python -B -m scripts.mixed_exclusion_score`。Sol high 60 次均有效，给定顺序和条数全部符合，输入 1,019,102，缓存 391,680，输出 16,994 tokens，未计两名模型读者。1,166 项相关回归测试通过。未动集群、评分或 SOP，不再对这两题重复抽样。
+
+## 第二百九十九轮提案 v1
+
+**复核会不会新添一条不可能的查法？** 合并排除既有报价也有发货，两个方法都属于配送。R298 在一条盲读通过的建议中把两者都算到支付通过前，会让值班人查错半段。只找这一类明确的前后颠倒，先核频次和对行动的影响。
+- [NSDI 的 Pip §3](https://static.usenix.org/events/nsdi06/tech/full_papers/reynolds/reynolds_html/index.html)用预期检验事件顺序，也要求容纳合法的不同路径。[Uber 的 CRISP](https://www.uber.com/us/en/blog/crisp-critical-path-analysis-for-microservice-architectures/)展示时间偏差怎样把串行误读成重叠，[OpenTelemetry 事件顺序](https://opentelemetry.io/docs/specs/otel/trace/api/#add-events)也允许自填时间戳与记录次序不一致。只用[固定提交的成功路径](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/checkoutservice/main.go#L220-L255)和[同版受控实验](CHECKOUT_INTERVALS.md#183-到-868-毫秒能排除哪些服务)。尚未核实旧现场镜像与代码的构建关系。
+- **一审**仅查 R298 全部 57 条非空建议太容易重找已知例，另列生成更早的 R297 全部 116 条。共用旧稿，按报告去重。只看 gap 与 request，不把建议抄录的原稿引文算进作者新主张。A 按 GetQuote、ShipOrder、运费报价、发货等明确词与支付、扣款或 Charge 共现筛。B 两人分别盲读随机混排的 173 条，逐方法记录在成功付款之前、之后、两者均有、仅提及或未提及。条件性建议、仅相邻、跨笔、泛称配送、未指明阶段不算明确断言。将首个定位到的明确矛盾与原稿对照，看原话是否也作同样断言。对照版本不明时只报条件矛盾。
+- **二审**保留全部分歧，复看 A、B 任一有信号的候选。对照 R298 的旧票，单报建议可区分但前提不符的次数，不回改票。逐项标示去掉倒序方法后剩余申请能否继续核查同一对象，不能据此断定执行过或改变了处置。至少两个不同旧稿出现明确矛盾才能考虑新的模型干预，否则只存反例。复用档案，无新 Sol 作答、无集群和 FT，两名盲读者，预计合计阅读 8 万 tokens 以内，私档 2 MiB。可执行。
