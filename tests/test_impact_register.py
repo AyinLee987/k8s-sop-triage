@@ -52,4 +52,4 @@ def test_same_ticket_uses_one_registered_bit_per_repetition():
         }
     )
     jobs = q.design(slots, q.ARMS, q.SEED + 1)
-    assert len(jobs) == 162 and len(set(tuple(v) for v in jobs.values())) == 162
+    assert len(jobs) == 162 and len({tuple(v) for v in jobs.values()}) == 162
