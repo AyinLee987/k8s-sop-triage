@@ -50,6 +50,11 @@ def validate(meta):
 
 
 def panels(meta, data):
+    return scheduled_panels(meta, data, trial.grade_order)
+
+
+def scheduled_panels(meta, data, grade_order):
+    """Use the frozen order from the corresponding experiment."""
     mapping = meta["mapping"]
     expected = {(k, "original", 1) for k, m in mapping.items() if m}
     need(meta["order"].keys() == data["reviews"].keys())
@@ -59,7 +64,7 @@ def panels(meta, data):
             expected.add(tuple(meta["order"][j]))
     labels = {tuple(z["job"]): z["roots"] for z in data["labels"]}
     need(expected == labels.keys() and len(labels) == len(data["labels"]))
-    jobs = trial.grade_order(expected)
+    jobs = grade_order(expected)
     need(data["jobs"] == jobs and data["grades"].keys() == jobs.keys())
     double = {k: [None, None] for k in expected}
     for j, (k, a, i, pos) in jobs.items():
