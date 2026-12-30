@@ -30,9 +30,13 @@ def receipt(folder):
         window=event["window"],
         expected=event["current"],
     )
+    return sealed_roster(folder, CASES, RUNNER)
+
+
+def sealed_roster(folder, cases, runner):
     codes = h.get(folder / "codes.json")
     need(
-        h.digest(codes) == RUNNER
+        h.digest(codes) == runner
         and codes
         == {
             p.name: hashlib.sha256(p.read_bytes()).hexdigest()
@@ -44,7 +48,7 @@ def receipt(folder):
         and h.get(folder / "echo.json")["verified"]
     )
     roster = h.get(folder / "roster.json")
-    need([r["case"] for r in roster] == list(CASES))
+    need([r["case"] for r in roster] == list(cases))
     for row in roster:
         need(row["cluster"] == 2 and re.fullmatch("x[0-9a-f]{10}", row["slot"]))
         need(
@@ -52,7 +56,9 @@ def receipt(folder):
             and re.fullmatch("[0-9a-f]{12}", row["seats"]["A"])
         )
     need(
-        len({r["seats"]["A"] for r in roster}) == len({r["slot"] for r in roster}) == 5
+        len({r["seats"]["A"] for r in roster})
+        == len({r["slot"] for r in roster})
+        == len(cases)
     )
     return roster
 
@@ -76,13 +82,14 @@ def verify_pair(raw, uid, since, until):
     return {"offsets": offsets, "interval_s": round(end - since, 3), "rows": rows}
 
 
-def link(obs, since, readings):
+def link(obs, since, readings, *, absent=frozenset()):
     """Compare the ticket span and probe span without selecting on latency."""
     need(obs["since"] == since and obs["seconds_basis"] == "since")
     need(type(obs["seconds"]) is int and obs["seconds"] > 0)
     # The user observation rounds wall time before the ticket is rendered.
     need(abs(obs["seconds"] - readings["interval_s"]) <= 1)
-    need({r["service"] for r in readings["rows"]} == probe.SERVICES)
+    need(absent <= probe.SERVICES)
+    need({r["service"] for r in readings["rows"]} == probe.SERVICES - absent)
     need(
         len({(r["service"], r["container"]) for r in readings["rows"]})
         == len(readings["rows"])
@@ -92,7 +99,10 @@ def link(obs, since, readings):
 
 
 def intake(folder, index):
-    row = receipt(folder)[index]
+    return read_seat(folder, receipt(folder)[index])
+
+
+def read_seat(folder, row, *, absent=frozenset()):
     scene = folder / row["slot"]
     status = (scene / "status").read_text().splitlines()
     need(
@@ -105,7 +115,7 @@ def intake(folder, index):
     readings = verify_pair(h.get(scene / "measure.json"), uid, *times)
     obs = h.get(scene / "obs.json")
     need(remediate.reliable_observation(obs))
-    link(obs, since, readings)
+    link(obs, since, readings, absent=absent)
     seat = row["seats"]["A"]
     d = folder / "seats" / seat
     need(h.get(d / "scope.json") == {"cfg": "config", "slot": row["slot"], "arm": "A"})

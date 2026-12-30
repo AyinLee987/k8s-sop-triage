@@ -33,7 +33,8 @@ def identity(pods):
     )
 
 
-def check(pods, before, *, window, expected=None):
+def check(pods, before, *, window, expected=None, service="paymentservice"):
+    need(service in {"paymentservice", "currencyservice"})
     need(
         len(pods) == 15
         and all(
@@ -46,9 +47,7 @@ def check(pods, before, *, window, expected=None):
     current = h.digest(identity(pods))
     need(current != before and (expected is None or current == expected))
     prior = deepcopy(pods)
-    (changed,) = [
-        p for p in prior if p["metadata"]["labels"].get("app") == "paymentservice"
-    ]
+    (changed,) = [p for p in prior if p["metadata"]["labels"].get("app") == service]
     (status,) = changed["status"]["containerStatuses"]
     old = status["lastState"]["terminated"]
     need(old["reason"] == "OOMKilled" and old["exitCode"] == 137)

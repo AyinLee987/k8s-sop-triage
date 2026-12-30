@@ -90,6 +90,19 @@ def test_not_a_blanket_exception(issue):
         restart.check(pods, prior, window=window, expected=expected)
 
 
+def test_currency_restart_must_be_selected_explicitly_and_recover_original_identity():
+    pods, before = sample()
+    pods[0]["metadata"]["labels"]["app"] = "currencyservice"
+    with pytest.raises(ValueError):
+        restart.check(pods, before, window=(105, 150))
+    assert restart.check(
+        pods, before, window=(105, 150), service="currencyservice"
+    ) == restart.h.digest(restart.identity(pods))
+    pods[-1]["metadata"]["uid"] = "changed"
+    with pytest.raises(ValueError):
+        restart.check(pods, before, window=(105, 150), service="currencyservice")
+
+
 def test_same_delivery_different_order():
     x = {"command": ["pods"], "sha": "a", "error": False}
     y = {"command": ["events"], "sha": "b", "error": False}
