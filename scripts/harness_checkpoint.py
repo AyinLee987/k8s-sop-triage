@@ -2736,6 +2736,31 @@ def evidence_review_observation(folder):
     )
 
 
+def pilot_notice_result(folder):
+    for name, digest in (
+        (
+            "PILOT_FIRST_NOTICE.json",
+            "4843f23c3f70e06783343e6a1b679ae8f80cff41127c6e189c2b831bcc2016a6",
+        ),
+        (
+            "PILOT_NOTICE_SCORE.json",
+            "4936ba3ca9240efd59a48eabb9bbc7d492e0ff73ed628853a1b52794f94347b3",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for pilot_notice_result")
+    return (
+        "**[第一条提醒只在 6/17 份调查里提前点全了首批失败请求](HARNESS_TRANSFER.md#第三百零三轮结果)。** "
+        "另 1 份只点中同批两项之一，2 份靠回包才点对。7 份把首次提醒用在了更早的字段或筛选风险。"
+        "18 份旧调查共 711 次调用。36 次参数或表达式失败中有 5 次外层显示成功。尚不能归因为误诊。"
+    )
+
+
 def page_superset_result(folder):
     for name, digest in (
         (
@@ -4155,6 +4180,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{pilot_notice_result(folder)}
 
 {page_superset_result(folder)}
 
