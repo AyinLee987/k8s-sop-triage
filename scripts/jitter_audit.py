@@ -15,7 +15,8 @@ from scripts import probe_timing_audit as prev
 h, need, s = prev.h, prev.need, prev.s
 FOLDER = "isolated318"
 RUNNER = "155ba97c41488fb94ccd8a2501baa9008f3003cf133d87d571e0756fe84e0028"
-OPERATOR = "ad6797e23f8d322033d1582537b50b2da292233523cd7684e96433e42413e4f2"
+ORIGINAL = "ad6797e23f8d322033d1582537b50b2da292233523cd7684e96433e42413e4f2"
+OPERATOR = "53007ffabaf83bfac094598b133297176bce4f6b30c6963e0a7158b95bc1eb32"
 CASES = tuple(fx.CASES)
 WINDOWS = ("healthy", "incident")
 
@@ -36,6 +37,11 @@ def receipt(folder):
         )
     }
     need(h.digest(scripts) == OPERATOR)
+    original = (folder.parent / "services318v1.py").read_bytes()
+    need(
+        h.digest({**scripts, "services": hashlib.sha256(original).hexdigest()})
+        == ORIGINAL
+    )
     need(
         sum(z.stat().st_size for z in folder.rglob("*") if z.is_file()) < 512 * 1024**2
     )
@@ -43,18 +49,37 @@ def receipt(folder):
     return s.audit.audit.sealed_roster(folder, CASES, RUNNER)
 
 
-def sample(proof, begin, end):
+def margins(cp, begin, end):
+    need(0 <= cp["verification_s"] <= cp["lead_s"] and cp["lead_s"] >= 5)
+    need(begin <= cp["entry_wall"] <= cp["before"])
+    ticks = cp["batch"]["ticks"]
+    return {
+        k: round(t, 6)
+        for k, t in {
+            "entry": cp["entry_wall"] - begin,
+            "verification": cp["verification_s"],
+            "lead": cp["lead_s"],
+            "host_left": cp["before"] - begin,
+            "host_right": end - cp["after"],
+            "guest_left": min(min(v) for v in ticks) / 1e9 - begin,
+            "guest_right": end - max(max(v) for v in ticks) / 1e9,
+        }.items()
+    }
+
+
+def sample(proof, begin, end, *, case="H01"):
     need(proof["begin"] == begin and proof["end"] == end and begin < end)
     need(proof["initial"] == proof["final"] and len(proof["initial"]) == 64)
     cp = proof["connections"]
     if "missing" in cp:
         return None, {"type": "missing"}
-    need(cp["version"] == 3)
+    need(case in CASES and cp["version"] == (3 if case == "H01" else 4))
+    details = {} if case == "H01" else {"margins": margins(cp, begin, end)}
     try:
         report = meter.diagnostics(cp, begin, end)
     except ValueError:
-        return None, {"type": "unverified"}
-    return report.pop("bins"), report
+        return None, {"type": "unverified", **details}
+    return report.pop("bins"), {**report, **details}
 
 
 def instrument(case, baseline, raw, control, timing):
@@ -62,8 +87,10 @@ def instrument(case, baseline, raw, control, timing):
     modes = fx.activity(timing["events"], start, end, case, jitter_delays.verified())
     need(modes == timing["modes"])
     window = prev.coverage(timing["events"], start, end, fx.CASES[case])
-    healthy = sample(control, baseline["start"]["end"], baseline["end"]["start"])
-    incident = sample(timing, start, end)
+    healthy = sample(
+        control, baseline["start"]["end"], baseline["end"]["start"], case=case
+    )
+    incident = sample(timing, start, end, case=case)
     return {
         "modes": modes,
         "scope": window,

@@ -78,3 +78,30 @@ def test_no_return_fabricated_when_instrumentation_visible(tmp_path):
     access, cues = a.evidence(tmp_path, row)
     assert access["leak"] and cues["front"] is None
     assert "note" not in str(access)
+
+
+def test_later_operator_wait_is_separate_from_window_acceptance():
+    cp = {
+        "verification_s": 0.31,
+        "lead_s": 5.05,
+        "entry_wall": 10.25,
+        "before": 15.3,
+        "after": 144,
+        "batch": {"ticks": [[14 * 10**9, 16 * 10**9], [141 * 10**9, 139 * 10**9]]},
+    }
+    record = a.margins(cp, 10, 170)
+    assert (record["host_left"], record["host_right"]) == (5.3, 26)
+    assert (record["guest_left"], record["guest_right"]) == (4, 29)
+    for delta in ({"verification_s": 6}, {"lead_s": 4.99}, {"entry_wall": 8}):
+        with pytest.raises(ValueError):
+            a.margins({**cp, **delta}, 10, 170)
+    # A late batch still cannot be substituted for the original capture.
+    data = {
+        "initial": "0" * 64,
+        "final": "0" * 64,
+        "begin": 10,
+        "end": 170,
+        "connections": {"version": 4, **cp},
+    }
+    with pytest.raises(ValueError):
+        a.sample(data, 10, 170, case="H01")
