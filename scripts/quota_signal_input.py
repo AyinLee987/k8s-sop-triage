@@ -79,7 +79,10 @@ def blinded(raw):
             "finish_reason",
         )
     } | {
-        "messages": [*history[:-1], {"role": "assistant", "content": "withheld"}],
+        "messages": [
+            row if row["role"] == "tool" else {**row, "content": "withheld"}
+            for row in history
+        ],
         "result": "withheld",
     }
 

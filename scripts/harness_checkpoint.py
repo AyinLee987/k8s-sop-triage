@@ -2736,6 +2736,34 @@ def evidence_review_observation(folder):
     )
 
 
+def quota_signal_result(folder):
+    for name, digest in (
+        (
+            "QUOTA_SIGNAL_INPUT.json",
+            "eabf563db0407f2ed4055ff0602f1fe1222c05d76a6f5cf5c97bc911d64d965e",
+        ),
+        (
+            "QUOTA_SIGNAL.json",
+            "bcc8c4ae2d780b14b49fd56ce34bdb335744877ba290c753bc4658ed193c1fe9",
+        ),
+        (
+            "QUOTA_SIGNAL_SCORE.json",
+            "63ca50928e76052be5928f9b8827bdc7b7dafbc0b47fbcde0d056fb5ef64a98c",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for quota_signal_result")
+    return (
+        "**[42 份原调查里，降配和限流能提前指到 14/21 个 CPU 目标](HARNESS_TRANSFER.md#第三百二十四轮结果)。** "
+        "其中 13 个原来就答对该项。仅有的一次漏项，原稿已写出降配，最终判断它没有可测贡献，还多报了运费服务。"
+    )
+
+
 def second_handoff_result(folder):
     for name, digest in (
         (
@@ -4648,6 +4676,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{quota_signal_result(folder)}
 
 {second_handoff_result(folder)}
 
