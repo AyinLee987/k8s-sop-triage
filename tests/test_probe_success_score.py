@@ -148,3 +148,36 @@ def test_secondary_tie_or_main_gain_of_one_stops():
     d = data()
     assert not t.score(d)["decision"]["advance"]
     assert t.score(d)["decision"]["one_count_changes_decision"] == []
+
+
+def test_release_one_incident_and_no_inferred_switches():
+    stats = t.verified()
+    assert stats["original"]["success"] == {"yes": 1}
+    assert stats["decision"]["advance"]
+    assert stats["decision"]["passes"] == {"C": 2, "D": 6, "E": 5, "F": 6}
+    assert stats["decision"]["one_count_changes_decision"] == [["E", 1], ["F", -1]]
+    for arm, g in stats["arms"].items():
+        assert g["label_disagreement"] == g["any_extra"] == 0
+        assert g["causes"][0]["credited"] == g["citations"]["focus_cited"] == 6
+        assert g["causes"][1]["position"] == {"对": 6}
+        assert g["causes"][1]["mechanism"].get("如实未定", 0) == {"C": 4, "E": 1}.get(
+            arm, 0
+        )
+    rows = p.prior.load_inputs()["observations"][p.CASE]["probe"]["rows"]
+    other = [
+        r
+        for r in rows
+        if r["service"] != "recommendationservice" and r["mode"] == "grpc"
+    ]
+    assert len(other) == len({r["service"] for r in other}) == 8
+    assert sum(r["success"] for r in other) == 149 and all(
+        r["failed"] == 0 for r in other
+    )
+
+
+def test_misaligned_review_or_grade_digest_cannot_replace_the_release():
+    for key in ("grade_digest", "reviews"):
+        d = t.h.get(t.DOC)["data"]
+        d[key] = "different"
+        with pytest.raises(ValueError):
+            t.frozen(d)

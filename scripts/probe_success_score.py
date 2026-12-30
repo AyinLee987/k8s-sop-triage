@@ -9,7 +9,7 @@ from scripts import probe_success as p
 
 h, need, paired = p.h, p.need, p.prior.paired
 DOC = p.DOC.with_name("PROBE_SUCCESS.json")
-DIGEST = None
+DIGEST = "3fd0019c9725ca98ea62483e32198370174316aef4b4ac5a36b350ef06948ffd"
 REVIEW = "e709258f1ae5eefa1311c124b7dc8d5172b693d51c6ae23b4d6ff3ce7722ebbc"
 GRADING = "e198275fbdfc39cc2f5a8c6eefba5fc8fdb93cbc3113b11ccad3394a57a3add4"
 ORIGINAL = ("original", 1)
