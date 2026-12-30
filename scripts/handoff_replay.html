@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>交接核查 · 126 份改稿</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f2;color:#172e34;font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;--teal:#07655d;--red:#a44520;--dim:#506870;--line:#dce3de}
+main{max-width:1096px;margin:auto;padding:30px 28px 48px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,4vw,36px);line-height:1.3;letter-spacing:-.03em;margin:7px 0}
+h2{font-size:18px}h3{font-size:15px}small,.quiet{color:var(--dim);font-size:13px}b{font-weight:650}header,nav,.bar,.alert,.cell,.counter{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.kicker{font:700 12px/1.6 Consolas,monospace;color:var(--teal);letter-spacing:2px}
+header{align-items:flex-end;padding:3px 0 21px;border-bottom:2px solid #19393e}
+.stats{display:flex;gap:23px}.stat strong{font:650 26px/1.3 Consolas,monospace;display:block;color:var(--teal)}.stat:nth-child(2) strong{color:var(--red)}
+button,select{font:inherit;max-width:100%;font-size:14px;background:#fff;color:inherit;border:1px solid #bccdc7;border-radius:7px;padding:8px 12px;cursor:pointer}
+button:hover,select:hover{border-color:var(--teal)}:focus-visible{outline:3px solid #268f9c;outline-offset:3px}button[aria-pressed=true]{background:#133b42;color:white;border-color:#133b42}
+nav{justify-content:flex-start;padding:18px 0 12px;gap:8px}
+.bar{gap:8px}select{flex:1}button:disabled{opacity:.48;cursor:default}.counter{font-variant-numeric:tabular-nums;gap:8px}
+section{padding:20px 22px;background:white;border:1px solid var(--line);border-radius:12px;margin:14px 0}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:14px 0}
+.list{background:#f6f8f7;border-radius:8px;padding:12px;min-width:0}.list h3{padding:0 3px 8px}
+.cell{justify-content:flex-start;gap:9px;background:#fff;border:1px solid var(--line);border-radius:6px;margin:4px 0;padding:10px 11px}
+.cell span:last-child{margin-left:auto}.num{font:13px/1.4 Consolas,monospace;color:var(--dim)}code{font:600 14px/1.5 Consolas,monospace;overflow-wrap:anywhere}
+.mark{background:#fff3e4;border-color:#ebc99f}.chip{display:inline-block;padding:3px 9px;border-radius:5px;color:var(--teal);background:#e4f3ee;font-size:13px}
+.loss{color:var(--red);background:#ffeddf}.absent,.split,.missing{background:#edf1f2;color:#465961}.alert{justify-content:flex-start;gap:8px;margin:8px 0}.alert .chip{margin-left:auto}
+.grid{display:grid;grid-template-columns:minmax(0,1.65fr) repeat(3,minmax(0,1fr));gap:8px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.grid:first-child{padding-bottom:7px}.grid:last-child{margin-bottom:12px}.grid .chip{justify-self:start}.grid small{display:block}
+footer{margin-top:18px}footer p{margin:5px 0}summary{cursor:pointer;font-weight:600;color:var(--teal)}
+@media(max-width:720px){main{padding:18px 13px 28px}.cols{grid-template-columns:1fr;gap:7px}.stats{gap:16px}.stat strong{font-size:23px}section{padding:15px 12px}nav{gap:6px}button{padding:7px 9px}select{flex-basis:100%;width:100%}.bar{justify-content:flex-start}.counter{width:100%;justify-content:space-between}.grid{grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr));gap:4px}.grid .chip{padding:3px 5px}.grid code{font-size:12px}.cell{padding:9px 6px;gap:5px}.list{padding:9px}.alert .chip{margin-left:0}.cell code{font-size:13px}}
+@media(max-width:440px){
+ .stats{width:100%;display:grid;grid-template-columns:1fr .9fr 1.12fr;gap:8px}
+ .stat strong{white-space:nowrap;font-size:21px}
+ .stat small{font-size:12px}
+ .stat small span{display:none}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div><div class="kicker">SRE / V4　·　315</div><h1>交接后，哪条诊断变了？</h1><p class="quiet">11 道已见题 · 26 份原稿 · 126 份改稿 · 可离线查看</p></div>
+ <div class="stats"><div class="stat"><strong>9 / 10</strong><small>真因丢失检出率</small></div><div class="stat"><strong>9 / 44</strong><small>提醒命中率</small></div><div class="stat"><strong>5.96</strong><small><span>同量</span>抽查期望命中</small></div></div>
+</header>
+<nav id="tabs" aria-label="按改稿筛选"></nav>
+<div class="bar">
+ <select id="pick" aria-label="选择改稿"></select>
+ <div class="counter"><button id="prev">← 上一份</button><span id="page" class="quiet"></span><button id="next">下一份 →</button></div>
+</div>
+<div id="detail" aria-live="polite"></div>
+<footer class="quiet">
+<details><summary>怎么看这份结果</summary>
+<p>主因与次因取报告最后的结构化清单。序号从 1 开始。原有服务和确定机制的组合消失就提醒，清单无法解析或服务不唯一时跳过。颜色只标出提醒涉及的条目，不能代表对错。</p>
+<p>只有同一真因在原稿两判都给分，改稿两判都不给分，且提醒指中服务和机制，才算命中。部分题允许如实未定。逐因得分、多报和整题判分分别核对。</p>
+<p>筛选按钮按改稿计数，可重叠。一份改稿可能触发多条提醒。同量随机对照在每份原稿内，从可比的原组合与改稿配对里抽同样多项。程序实际命中比期望高的部分都来自 FL08。</p>
+</details>
+<p>这里只能定位到交接前后的变化。没有展示私有报告、工具输出或内部推理。首次跑偏的调查步骤仍需另行验证。</p>
+</footer>
+</main>
+<script>
+const rows=<!--DATA-->;
+const el = id => document.getElementById(id);
+const kinds={network:"网络",cpu:"CPU",config:"配置",app:"应用",unknown:"未定"};
+const roles={primary:"主因",secondary:"次因"};
+const status={kept:"保留",gain:"改对",loss:"丢失",absent:"均未过",split:"分歧",missing:"缺判"};
+const outcome={kept:"两稿均通过",gain:"整题改对",loss:"整题改坏",absent:"两稿均未过",split:"有分歧",missing:"有缺判"};
+const extra={gain:"新增多报",loss:"消除多报",absent:"两稿都无多报",kept:"两稿都有多报",split:"对是否多报有分歧",missing:"多报项缺判"};
+const alertText={removed:"移出清单",unknown:"改为未定",different:"更换机制"};
+const target={loss:"指中真因丢失",kept:"真因仍得分",absent:"该真因两稿均未得分",unmatched:"与参考真因不匹配",split:"判分分歧",missing:"缺判",gain:"真因新增得分"};
+const noCompare={object:"有条目无法对应唯一服务",missing:"至少一侧未能提取完整清单",mechanism:"机制字段无法识别"};
+const hit=r=>r.cards.some(c=>c[3]==="loss");
+const filters=[
+ ["全部",()=>true],["有提醒",r=>r.cards.length],["指中",hit],["有提醒但没指中",r=>r.cards.length&&!hit(r)],
+ ["漏报",r=>r.labels.filter(v=>v[4]==="loss").length>r.cards.filter(v=>v[3]==="loss").length],
+ ["触发却改对",r=>r.cards.length&&r.whole==="gain"],["不可比",r=>r.skip]
+];
+let group=[], index=0;
+const badge=(text,tone="")=>'<span class="chip '+tone+'">'+text+'</span>';
+const title=r=>{
+ const [source,name,arm,rep]=r.job;
+ const branch=arm==="A"?"仅重读":source==="311"?"加日志简表":arm==="B"?"加检查成败":"加检查耗时";
+ return 'R'+source+' · '+name+' · '+arm+' '+branch+' · 第 '+rep+' 稿';
+};
+function list(r,side){
+ const left=side==="old";
+ const marks=r.cards.flatMap(c=>c[left?0:1]);
+ const lines=r[side];
+ const label=left?("原稿 · "+(r.job[0]==="311"?"HolmesGPT":"Sol")):"改稿 · Sol";
+ const content=lines&&lines.length?lines.map(([names,role,kind],j)=>
+   '<div class="cell '+(marks.includes(j+1)?"mark":"")+'"><span class="num">#'+(j+1)+'</span><code>'+(names.join(" / ")||"服务未对齐")+'</code><small>'+(roles[role]||"角色未标")+'</small><span>'+(kinds[kind]||"无法解析")+'</span></div>'
+ ).join(""):'<p class="quiet">'+(lines?"清单无条目":"缺少可提取的完整清单，仍可按正文判分。")+'</p>';
+ return '<div class="list"><h3>'+label+'</h3>'+content+'</div>';
+}
+function render(){
+ const r=group[index];
+ el("pick").selectedIndex=index;
+ el("page").textContent=(index+1)+" / "+group.length;
+ el("prev").disabled=index===0;
+ el("next").disabled=index===group.length-1;
+ const alertList=r.cards.map(([left,right,kind,result])=>{
+  const ref=idxs=>idxs.map(i=>"#"+i).join("、");
+  return '<div class="alert"><code>'+r.old[left[0]-1][0][0]+'</code><span>原稿 '+ref(left)+' → '+(right.length?'改稿 '+ref(right):'无同服务条目')+'</span><b>'+alertText[kind]+'</b>'+badge(target[result],result==="loss"?"":"absent")+'</div>';
+ }).join("");
+ const fields=r.labels.map(([name,kind,loc,mech,credit,can])=>'<div class="grid"><div><code>'+name+'</code><small>'+kinds[kind]+(can?'':' · 可如实未定')+'</small></div>'+[loc,mech,credit].map(v=>badge(status[v],v)).join("")+'</div>').join("");
+ el("detail").innerHTML='<section><div class="bar"><h2>交接清单</h2>'+badge(outcome[r.whole],r.whole)+'</div><div class="cols">'+list(r,"old")+list(r,"now")+'</div>'+
+  (alertList||'<p class="quiet">'+(r.skip?'本份跳过比对。'+noCompare[r.skip]+'。':'未触发提醒。原稿中没有消失的确定组合。')+'</p>')+
+  '</section><section><div class="bar"><h2>对照两次匿名判分</h2><span class="quiet">'+extra[r.extra]+'</span></div><div><div class="grid quiet"><span>参考真因</span><span>位置</span><span>机制</span><span>得分</span></div>'+fields+'</div>'+
+  '<p class="quiet">各列比较原稿与改稿。位置和机制都正确时得分，允许如实未定的题目另按 V4 规则计分。整题还要求没有多报。</p></section>';
+}
+function filter(i,start){
+ group=rows.filter(filters[i][1]);
+ index=Math.max(0,start?group.findIndex(r=>r.job.join("/")==="313/FL08/C/1"):0);
+ el("pick").replaceChildren(...group.map((r,j)=>new Option(title(r),String(j))));
+ Array.from(el("tabs").children).forEach((b,j)=>b.setAttribute("aria-pressed",String(i===j)));
+ render();
+}
+filters.forEach(([name,fn],i)=>{
+ const b=document.createElement("button");
+ const n=rows.filter(fn).length;
+ b.textContent=name+" "+n;
+ b.disabled=!n;
+ b.onclick=()=>filter(i,false);
+ el("tabs").append(b);
+});
+el("pick").onchange=e=>{index=e.target.selectedIndex;render()};
+el("prev").onclick=()=>{index--;render()};
+el("next").onclick=()=>{index++;render()};
+filter(0,true);
+</script>
+</body>
+</html>

@@ -2746,6 +2746,10 @@ def handoff_change_result(folder):
             "HANDOFF_CHANGE_SCORE.json",
             "24d33d2a3811a3fbc55ac75b95b0697fdc0e0a3949d164bd88e74e7c853855b4",
         ),
+        (
+            "HANDOFF_REPLAY.html",
+            "88be12f2b81288505cd87c4785f2100aa88f6eb090f687e4b14d9521c568524e",
+        ),
     ):
         if (
             hashlib.sha256(
@@ -2758,6 +2762,7 @@ def handoff_change_result(folder):
         "**[复核丢失真因，10 次中能指出 9 次](HARNESS_TRANSFER.md#第三百一十五轮结果)。** "
         "126 份改稿触发 44 条提醒，命中率 20.5%，只在两题命中。与任一变化即提示相比，需打开的改稿从 48 份降至 40 份。"
         "其中 5 份把整题改对了，不能自动回退。"
+        "在本地打开[逐条回放](HANDOFF_REPLAY.html)，可筛选指中、误提醒和漏报。"
     )
 
 
