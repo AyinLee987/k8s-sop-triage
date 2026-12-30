@@ -64,3 +64,19 @@ def test_empty_window_and_fabricated_process():
     with pytest.raises(ValueError):
         t.verify_pair(raw(), "another", 100, 275)
     assert list(t.CASES) == ["FL04", "FL09", "FL02", "FL03", "FL01"]
+
+
+def test_match_user_window_and_inventory():
+    view = t.verify_pair(raw(), "uid", 100, 275)
+    view["rows"] += [
+        {"service": x, "container": "server"} for x in t.probe.SERVICES - {"frontend"}
+    ] + [{"service": "frontend", "container": "log-shipper"}]
+    obs = {"seconds_basis": "since", "since": "start", "seconds": 170}
+    t.link(obs, "start", view)
+    for bad in [{"seconds_basis": "poll_wait"}, {"since": "other"}, {"seconds": 172}]:
+        with pytest.raises(ValueError):
+            t.link({**obs, **bad}, "start", view)
+    with pytest.raises(ValueError):
+        t.link(obs, "start", {**view, "rows": view["rows"] + [view["rows"][0]]})
+    with pytest.raises(ValueError):
+        t.link(obs, "start", {**view, "rows": view["rows"][2:]})

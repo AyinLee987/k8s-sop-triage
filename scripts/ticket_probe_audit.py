@@ -76,6 +76,21 @@ def verify_pair(raw, uid, since, until):
     return {"offsets": offsets, "interval_s": round(end - since, 3), "rows": rows}
 
 
+def link(obs, since, readings):
+    """Compare the ticket span and probe span without selecting on latency."""
+    need(obs["since"] == since and obs["seconds_basis"] == "since")
+    need(type(obs["seconds"]) is int and obs["seconds"] > 0)
+    # The user observation rounds wall time before the ticket is rendered.
+    need(abs(obs["seconds"] - readings["interval_s"]) <= 1)
+    need({r["service"] for r in readings["rows"]} == probe.SERVICES)
+    need(
+        len({(r["service"], r["container"]) for r in readings["rows"]})
+        == len(readings["rows"])
+    )
+    first, last = readings["offsets"]
+    need(first[1] < readings["interval_s"] and last[0] >= 0)
+
+
 def intake(folder, index):
     row = receipt(folder)[index]
     scene = folder / row["slot"]
@@ -88,7 +103,9 @@ def intake(folder, index):
     since, until = [(scene / n).read_text().strip() for n in ("since", "until")]
     times = [datetime.fromisoformat(t).timestamp() for t in (since, until)]
     readings = verify_pair(h.get(scene / "measure.json"), uid, *times)
-    need(remediate.reliable_observation(h.get(scene / "obs.json")))
+    obs = h.get(scene / "obs.json")
+    need(remediate.reliable_observation(obs))
+    link(obs, since, readings)
     seat = row["seats"]["A"]
     d = folder / "seats" / seat
     need(h.get(d / "scope.json") == {"cfg": "config", "slot": row["slot"], "arm": "A"})
@@ -104,8 +121,10 @@ def intake(folder, index):
     begin = (datetime.fromisoformat(until) - timedelta(seconds=1000)).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
+    text = (scene / "ticket.txt").read_text(encoding="utf8")
+    need("监控看到的用户侧情况：" + remediate.describe(obs, checkout=True) in text)
     ticket = (
-        (scene / "ticket.txt").read_text(encoding="utf8")
+        text
         + f"\n工单用户采样的起点 {since}，跨度见工单。可查询的日志时段 {begin} 至 {until}，UTC。"
     )
     need(log.checksum(ticket) == (d / "ticket.sha").read_text())
