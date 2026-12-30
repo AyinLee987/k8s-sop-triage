@@ -7051,3 +7051,10 @@ FV08 的 3 份答卷全部按时提交，故障已复位，临时集群健康检
 - **如何读。** 集中度靠近 1 表示在周期内相近位置出现。投影为负表示后半段偏向相反的方向。起止都来自应用时间戳，起点不能用同一请求编号、接口、会话和整数耗时核实时，用完成减耗时估计。仅按全部请求或至少 180 毫秒筛选，所有满足样本要求的场次都未触发。
 - **旧稿摘录。** FL04 三页可评，各有 48、63、50 笔，100 毫秒完成集中度依次 0.183、0.137、0.118，均未触发。第二页全部起点为估算，另有一条疑似完成记录无法解析被排除。FL09 只有第一页达到样本要求，31 笔，未触发。其余两页不能计入正确排除。没观测到实际配额何时补充，不能由弱信号排除限流。
 - [逐场各阈值、起点与缺失记录](COMPLETION_PHASE.json)及[重算](../scripts/completion_phase.py)。9 项测试通过，核对 12 组源记录一致。未增加集群或模型调用。
+
+## 第二百六十六轮提案 v1
+
+**最强的周期现象出现在下游限流时。能直接看到业务调用前的停顿吗？** 先只核同一请求里的时间。沿用第 265 轮 12 组，不改周期阈值，放弃用全程推测故障端。
+- 以 [Online Boutique 对应提交的路由](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/main.go#L139-L155)、[中间件](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/middleware.go#L68-L77)和[各接口](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/handlers.go#L53-L108)为解释前提，不保证运行二进制相同。首页两条平台信息之间还会做 DNS 查询。下单成功后仍查推荐和汇率，都不能整段当作本地计算。
+- **一审**主看 GET 首页、商品页、购物车。从请求开始日志到各自处理函数第一条日志时，源码尚未发起该请求的业务 RPC。另记下单、加购、切币入口，POST 可能包含请求体读取。用[切币 302 全程](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/handlers.go#L461-L484)和首页、商品页广告失败到完成另列，后者包括模板、响应写出。不能当作 CPU 独占时间。
+- **二审**要求唯一请求、起止、对应标记，接口、会话和应用时钟一致，起止差符合整毫秒耗时。缺失不补零。报告各段达 25、50、100 毫秒的数量、最大值、对应慢笔数、慢线 180 毫秒以上且扣去该段后低于线的笔数。主比较 GET 入口达到 50 毫秒的占比，先看六份完整采样，至少 30 笔。若两场前端都出现且均高于可评的其他场次，只作值班检查候选，否则停止。再看旧页，不能改善主结论。零新调用，限 15 分钟。可执行。
