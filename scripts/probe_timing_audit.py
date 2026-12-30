@@ -13,8 +13,61 @@ s, h, need = prev.s, prev.h, prev.need
 FOLDER = "isolated316"
 RUNNER = "9af8d7d3ea2da66b6ec87c04c19b05d5df4c2a423bf0be54c9a477ab6f3035ac"
 FIRST_OPERATOR = "60c13501c6f24196db65b8bb1e1a2dc5ea56c3ac2a9de0724470060b0359d056"
-OPERATOR = "6908fba6ef3486531d8f694bc56d046a01fbe673650df83a261c5f687ea49b77"
+SECOND_OPERATOR = "6908fba6ef3486531d8f694bc56d046a01fbe673650df83a261c5f687ea49b77"
+OPERATOR = "1a775026091dc05440692eaa9d6d95515dd01237c8ff944c571990b6230ac984"
+INTERRUPTION = "cc2b3fed808c405943d3fe85f2419b391b7846b34fbbb4ed7f21d20a23e063da"
+HISTORY = "d7060d90fe8db239ccda53c5cb34122eade1e85ecb504270a580c49da75c4be9"
 CASES = tuple(fx.CASES)
+
+
+def interruption_window(scene, files):
+    need(
+        {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in scene.iterdir()}
+        == files
+    )
+    need(set(files) == {"baseline.json", "fault.txt", "finish", "status"})
+    lines = (scene / "status").read_text(encoding="utf8").splitlines()
+    events = [line.split(" ", 1)[1] for line in lines]
+    need(not {"ready", "collect", "first probe read"}.intersection(events))
+    need(
+        events[-5:]
+        == [
+            "verify_recovered ok",
+            "home_latency ok",
+            "verify_healthy ok",
+            "home_latency ok",
+            "failed",
+        ]
+    )
+    error = (scene / "fault.txt").read_text(encoding="utf8")
+    need(error.strip().endswith("ValueError: source workload changed"))
+    marks = ("confirmed, waiting 600s", "restoring")
+    need(tuple(e for e in events if e in marks) == marks)
+    times = [
+        datetime.fromisoformat(lines[events.index(e)].split(" ", 1)[0]).timestamp()
+        for e in marks
+    ]
+    need(450 <= times[1] - times[0] < 600)
+    return times
+
+
+def interruption(folder):
+    from scripts import handoff_restart
+
+    event = h.get(folder / "source-transition-01.json")
+    pods = h.get(folder / "source-check-01.json")
+    need(h.digest(event) == INTERRUPTION and h.digest(pods) == HISTORY)
+    need(event["case"] == "H04" and event["app"] == "paymentservice")
+    need(h.get(folder / "before.json") == event["prior"])
+    times = interruption_window(folder / "interrupted-01", event["files"])
+    need(times == event["window"])
+    return handoff_restart.check(
+        pods,
+        event["prior"],
+        window=times,
+        expected=event["current"],
+        service=event["app"],
+    )
 
 
 def receipt(folder):
@@ -33,6 +86,12 @@ def receipt(folder):
         )
     }
     need(h.digest(scripts) == OPERATOR)
+    for name in ("origin", "dispose"):
+        scripts[name] = hashlib.sha256(
+            (folder.parent / (name + "316v1.py")).read_bytes()
+        ).hexdigest()
+    need(h.digest(scripts) == SECOND_OPERATOR)
+    interruption(folder)
     saved = (folder.parent / "services316v1.py").read_bytes()
     need(
         h.digest({**scripts, "services": hashlib.sha256(saved).hexdigest()})
@@ -243,7 +302,7 @@ def complete(folder):
             "recovered": 4,
             "original_ready": 15,
             "temporary_nodes": 0,
-            "preflight_restarts": 0,
+            "preflight_restarts": 1,
         }
     )
     need(h.get(folder / "first-audit-ok.json") == release(folder))

@@ -102,3 +102,42 @@ def test_visibility_check_distinguishes_fixture_command_from_setting(tmp_path):
             "entry_visible": True,
             "leak": i == 2,
         }
+
+
+@pytest.mark.parametrize(
+    "change", ["ok", "ready", "collect", "bad-reset", "unrelated", "late", "tamper"]
+)
+def test_interrupted_attempt_must_precede_delivery(tmp_path, change):
+    marks = [
+        "confirmed, waiting 600s",
+        "restoring",
+        "verify_recovered ok",
+        "home_latency ok",
+        "verify_healthy ok",
+        "home_latency ok",
+        "failed",
+    ]
+    if change in ("ready", "collect"):
+        marks.insert(1, change)
+    if change == "bad-reset":
+        marks[-3] = "failure"
+    err = "different" if change == "unrelated" else "source workload changed"
+    delay = "10:02" if change == "late" else "07:32"
+    rows = [
+        f"2026-12-30T17:{delay if i else '00:00'}Z {s}" for i, s in enumerate(marks)
+    ]
+    (tmp_path / "status").write_text("\n".join(rows))
+    (tmp_path / "finish").touch()
+    (tmp_path / "baseline.json").write_text("{}")
+    (tmp_path / "fault.txt").write_text(f"ValueError: {err}")
+    files = {
+        p.name: a.hashlib.sha256(p.read_bytes()).hexdigest() for p in tmp_path.iterdir()
+    }
+    if change == "tamper":
+        (tmp_path / "baseline.json").write_text("[]")
+    if change == "ok":
+        begin, end = a.interruption_window(tmp_path, files)
+        assert end - begin == 452
+    else:
+        with pytest.raises(ValueError):
+            a.interruption_window(tmp_path, files)
