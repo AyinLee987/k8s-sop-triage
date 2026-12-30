@@ -2736,6 +2736,25 @@ def evidence_review_observation(folder):
     )
 
 
+def endpoint_observation(folder):
+    for name, digest in (
+        ("HANDOFF_IMPACT.json", "05d3b35cae0225678ba93b1fe761d703715b5ba778058f7ed643099e03b1b52a"),
+        ("HANDOFF_WINDOW_MATCH.json", "5a5b2102454343e94812c42e659a60f15ec5534f0780bc219c2ddd5de6d723b4"),
+        ("HANDOFF_ENDPOINT.json", "25a7cbecb21e281ea130126d57676ce4e4bc2ec21d3111769b05795377114700"),
+    ):
+        if hashlib.sha256((folder / name).read_text(encoding="utf8").encode()).hexdigest() != digest:
+            raise ValueError("recheck the endpoint, clock precision and the scope of user impact")
+    return (
+        "**[能提前提醒，但直到终稿才有确证](HARNESS_TRANSFER.md#第二百五十八轮结果)。** "
+        "FV08 的一名作者在第 22 次查询后已指出 P90 算出 59 毫秒，工单为 63，之后还有 4 次查询。"
+        "终稿第 3 行写了前 511 笔的末笔时刻，按两种时钟、两种排序和两种取整核对，届时最多只有 506 笔。"
+        "[唯一匹配的连续窗口](HARNESS_TRANSFER.md#第二百五十七轮结果)早了 5 笔。"
+        "广告拒连从 268 变成 269，3 笔慢和 1 笔拒卡没变。"
+        "[拒卡订单](HARNESS_TRANSFER.md#第二百五十六轮结果)返回 500，仅耗时 9 毫秒。"
+        "这次取样差异不足以解释整题失分。"
+    )
+
+
 def scope_review_observation(folder):
     for name, digest in (
         ("HANDOFF_SCOPE.json", "f155307fadc7aa7c9566d3037c8ff34012b7e3c120b943f543192f93a959cba2"),
@@ -3500,6 +3519,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{endpoint_observation(folder)}
 
 {scope_review_observation(folder)}
 
