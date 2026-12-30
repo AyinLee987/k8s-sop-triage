@@ -2736,6 +2736,26 @@ def evidence_review_observation(folder):
     )
 
 
+def second_handoff_result(folder):
+    for name, digest in (
+        (
+            "SECOND_HANDOFF.json",
+            "c3adecb9529a869c580507dcc18caf3b098cac1654434f8ed13de74406e1273c",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for second_handoff_result")
+    return (
+        "**[HolmesGPT 旧稿未过的 11 份中，10 份两次重写都没过](HARNESS_TRANSFER.md#第三百二十三轮结果)。** "
+        "另给日志请求表仍有 9 份。只在清单变动一处时追加一稿，稳定通过从 4/15 到 5/15，只救回同一份汇率题。"
+    )
+
+
 def acceptance_result(folder):
     for name, digest in (
         (
@@ -4628,6 +4648,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{second_handoff_result(folder)}
 
 {acceptance_result(folder)}
 
