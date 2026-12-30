@@ -1,0 +1,50 @@
+"""The standalone viewer must show only allowlisted categorical event data."""
+
+import json
+
+import pytest
+
+from scripts import priority_trace_view as v
+
+
+def test_embedded_records_and_filter_counts():
+    rows = v.frames()
+    page = v.PAGE.read_text(encoding="utf8")
+    assert page == v.render(rows)
+    data = json.loads(page.split("const rows=")[1].split(";")[0])
+    assert rows == data
+    assert len(data) == 42
+    assert sum(len(r["batches"]) - 1 for r in data) == 784
+    assert sum(len(b) for r in data for b in r["batches"]) == 1609
+    assert sum(r["exact"] and not r["passed"] for r in data) == 14
+    assert sum(r["empty"] for r in data) == 5
+    assert sum(r["exact"] for r in data) == 23
+    assert sum(bool(r["first"]) for r in data) == 30
+    assert sum(not r["passed"] for r in data) == 18
+    for r in data:
+        assert r["exact"] == bool(r["alert"] and r["alert"] == r["first"])
+        assert not r["batches"][-1]
+        if r["trigger"]:
+            assert set(r["alert"]) <= {e[0] for e in r["batches"][r["trigger"] - 1]}
+        for c in r["causes"]:
+            for name in ("metric", "data"):
+                if point := c[name]:
+                    assert point[1] in {e[0] for e in r["batches"][point[0] - 2]}
+        for i, (n, tool, svc, outcome) in enumerate(
+            (e for b in r["batches"] for e in b), 1
+        ):
+            assert n == i
+            assert tool in v.TOOLS.values() and (
+                svc is None or svc in v.boutique.SERVICES
+            )
+            assert outcome in v.CATEGORIES | {"data", "unknown"}
+    assert "sop-lab-" not in page and "tool_call_id" not in page
+    assert not any(x in page for x in ("http://", "https://", "<script src=", "fetch("))
+
+
+def test_template_never_terminates_script_from_an_input():
+    with pytest.raises(ValueError):
+        v.render([])
+    page = v.render([{"name": "</script>"}])
+    assert page.count("</script>") == 1 and v.DELIMITER not in page
+    assert "default-src 'none'" in page

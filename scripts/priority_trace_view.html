@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>从工具报错到最终诊断 · HolmesGPT 轨迹回放</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f5;color:#193135;font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+:root{--ink:#183a3c;--teal:#006a63;--rule:#d6e0dd;--rust:#ae3d23}
+main{max-width:1160px;margin:auto;padding:30px clamp(14px,3.8vw,46px)}header,.flex,.between,.ctrl,.nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.between{justify-content:space-between}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,4vw,34px);letter-spacing:-.5px;margin:.18em 0}h2{font-size:19px}h3{font-size:15px;overflow-wrap:anywhere}small,.small,footer,p{font-size:13px;color:#51676a}header small{color:var(--teal);font-weight:700;letter-spacing:1.8px}.large{font:700 27px/1.3 "Segoe UI",sans-serif}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);margin:22px 0 20px;background:var(--ink);color:white;border-radius:14px;padding:20px 0}
+.stat{padding:0 22px}.stat+.stat{border-left:1px solid #486668}.stat p{color:#e1efed}.stat b{font-size:26px;line-height:1.2;margin-right:7px}
+select,button,input{font:inherit;color:inherit;accent-color:var(--teal);max-width:100%}button,select{background:white;padding:7px 12px;border:1px solid #c6d4d0;border-radius:7px;cursor:pointer}button:hover:enabled,select:hover{background:#ebf4f1;border-color:var(--teal)}button:disabled{color:#839492;cursor:default;opacity:.65}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #197a9b;outline-offset:2px}label{cursor:pointer}input[type=checkbox]{width:17px;height:17px;vertical-align:middle}
+article,aside,.controls{background:white;border:1px solid var(--rule);border-radius:14px;padding:20px;min-width:0}.controls{margin-top:15px}
+.grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:16px;margin:16px 0} .stage{color:var(--teal);font-weight:700}
+#seek{width:100%;margin:6px 0 16px;display:block;cursor:pointer}
+#strip{display:grid;gap:3px;height:57px;align-items:end;margin-top:16px}
+#strip button{padding:0;border:none;display:block;background:#d5e1dd;width:100%;min-height:8px;border-radius:3px;position:relative}
+#strip button.alert{background:#dd9848}#strip button.bad{background:var(--rust)}#strip button.both{background:linear-gradient(90deg,#dd9848 0 50%,var(--rust) 50% 100%)}
+#strip button.focus{outline:2px solid var(--teal);outline-offset:1px}#strip button:hover{background:#439a96}
+.dot{width:9px;height:9px;display:inline-block;margin:0 4px;border-radius:2px}
+#calls,#past{margin-top:10px}.call{padding:12px 0;border-top:1px solid var(--rule)}.call strong{font-size:15px;overflow-wrap:anywhere}.code{font:600 13px Consolas,monospace;display:inline-block;color:#51676a;min-width:42px}
+.tag{font-size:12px;font-weight:600;display:inline-block;background:#edf1ef;border-radius:6px;padding:3px 7px}
+.red{color:#942d18;background:#fff0ec}.orange{color:#854a07;background:#fff4df}.green{color:#005e56;background:#e2f5ee}
+.summary{border-left:3px solid #148273;padding:6px 12px;color:var(--ink);background:#f1f8f6;margin:12px 0}
+.target{border-top:1px solid var(--rule);padding:14px 0}.target p{margin:.35em 0}.ctrl{gap:7px;font-size:13px}.nav label{font-size:13px}
+footer{margin:18px 0 12px}.link{border:0;text-decoration:underline;color:#00675f;padding:1px 4px;background:transparent;font-size:13px}
+details{padding:8px 0}summary{cursor:pointer;font-weight:600;font-size:14px}details p{margin:8px 0}#past{max-height:360px;overflow:auto}#past button{display:block;width:100%;text-align:left;font-size:13px;border:0;border-radius:0;border-top:1px solid var(--rule);padding:8px 0}
+[hidden]{display:none!important}
+@media(max-width:820px){.grid{grid-template-columns:1fr}.stat{padding:0 12px}.stat b{display:block}.stats p{font-size:12px}article,aside,.controls{padding:15px}.stats{margin:14px 0}.nav{gap:6px}.ctrl button{padding:6px 9px}}
+@media(max-width:460px){.stat b{font-size:23px}.stat{padding:0 8px}.stats{padding:16px 0}#strip{gap:2px}main{padding-top:18px}.stats .tag{display:none}.nav button{font-size:13px}#filter{width:100%}}
+</style>
+<main>
+<header><div><small>HOLMESGPT　/　V4  历史调查</small><h1>从工具报错到最终诊断</h1><p>逐轮看当时能读到的材料，再与交卷结果对照。所有序号来自原请求，未重放隐藏思考。</p></div></header>
+<section class="stats" aria-label="全部 42 份调查统计">
+<div class="stat"><b>23 / 30</b><p>提前点准首批失败的全部请求</p></div>
+<div class="stat"><b>14 / 23</b><p>首批点准，原答卷仍未通过</p></div>
+<div class="stat"><b>0 / 8</b><p>出错的日志查询命中漏诊服务</p></div>
+</section>
+<div class="between">
+<div class="nav"><select id="filter" aria-label="筛选调查"><option value="all">全部调查</option><option value="hit">点准但未通过</option><option value="miss">错判位置或机制</option><option value="empty">反复查空</option><option value="strict">只修问题字段且有数据</option></select>
+<button id="prev" aria-label="上一份">‹</button><select id="case" aria-label="调查编号"></select><button id="next" aria-label="下一份">›</button><span id="counter" class="small"></span></div>
+<label class="small"><input id="reveal" type="checkbox" checked> 显示事后判分</label>
+</div>
+<section class="controls">
+<div class="between"><h2 id="time" aria-live="polite"></h2><div class="small"><i class="dot" style="background:#dd9848"></i>四类检查提醒　<i class="dot" style="background:#ae3d23"></i>首批明确失败　柱高为请求数</div></div>
+<div id="strip" aria-label="整份调查导航"></div>
+<input aria-label="回放到哪一步" id="seek" type="range" min="0" step="1">
+<div class="between">
+<div class="ctrl"><button id="back">上一步</button><button id="forward">下一步</button></div>
+<div class="ctrl"><button id="alert">发出前提醒</button><button id="first">首批失败回包</button><button id="end">交卷</button></div></div>
+</section>
+<div class="grid">
+<article><div class="between"><h2 id="heading"></h2><span class="small" id="status"></span></div>
+<p class="summary" id="explain"></p>
+<div id="calls"></div>
+<details id="history"><summary id="pastLabel"></summary><div id="past"></div></details></article>
+<aside>
+<div class="between"><h2>交卷后核对</h2><span class="tag" id="grade"></span></div>
+<div id="answer"></div>
+</aside>
+</div>
+<footer><details><summary>如何理解这些数字</summary>
+<p>14 道题，每题 3 份原稿。试跑 18 份，学习稿 24 份。原判通过 24 份。复核卡是离线计算的位置，未实际发给当时的 Agent。导航采用完整归档，当前批次的回包只在接收后展示。</p>
+<p>30 份发生过明确请求失败。优先检查 JSON 语法、日志时间、表格列路径和选择器，首条提醒有 23 份与首批失败集合完全相等。权限、重复拦截、找不到 Pod 和无数据另计。旧检查同时提醒字段含义和筛选风险。</p>
+<p>精确命中但原判未过的 14 份中，5 份仅多报。另 9 份有位置或机制错误，8 份能恢复失败日志对应的服务，均没直接命中最终答错的服务。跨服务仍有可能互相影响。日志行与 Pod 计数不一定覆盖工单时段，无法单独证明根因。</p>
+<p>仅展示脱敏序号、工作负载与判定。已见题，历史模型和规则均未重新训练。无在线请求。研究记录 R303–R310。</p>
+</details></footer>
+</main>
+<script>
+"use strict";
+const rows=<!--TRACE_DATA-->;
+const $=id=>document.getElementById(id);
+const tool={skill:"读取技能",notes:"任务记录",count:"资源计数",log:"Pod 日志",jq:"jq 查询",table:"资源表",metrics:"Pod 指标"};
+const labels={returned:"普通返回",empty:"空列表",no_data:"查空",data:"可核日志行",unknown:"日志页未核实",permission:"权限拒绝",missing_pod:"未找到 Pod",repeat:"重复拦截",unresolved_resource:"资源类型未定",bad_time:"时间格式错误",missing_parameter:"参数未解析",selector:"无效选择器",column:"表格列错误",jq_syntax:"jq 语法错误",jq_runtime:"jq 求值失败"};
+const issue={correct:"位置与机制达标",location:"位置错或未定",mechanism:"机制未答对"};
+const bad=new Set(["bad_time","missing_parameter","selector","column","jq_syntax","jq_runtime"]);
+const tags=(text,kind="")=>'<span class="tag '+kind+'">'+text+'</span>';
+const code=n=>"#"+String(n).padStart(3,"0");
+const nums=a=>a.length?a.map(code).join("、"):"无";
+const matches={all:()=>true,hit:r=>r.exact&&!r.passed,miss:r=>r.causes.some(c=>c.issue!=="correct"),empty:r=>r.empty,strict:r=>r.alert.length&&r.alert.every(i=>r.peers[i].some(p=>p[1]))};
+let list=rows,cur=0,s=0;
+function select(index){
+ cur=index;
+ const r=list[cur];
+ $("case").value=r.case;
+ $("counter").textContent=(cur+1)+" / "+list.length;
+ $("prev").disabled=cur===0;
+ $("next").disabled=cur===list.length-1;
+ $("seek").max=2*(r.batches.length-1);
+ $("seek").value=r.trigger?2*r.trigger-1:r.reference?2*r.reference-1:+$("seek").max;
+ $("history").open=false;
+ draw();
+}
+function filter(name){
+ list=rows.filter(matches[$("filter").value]);
+ $("case").innerHTML=list.map(r=>'<option>'+r.case+'</option>').join("");
+ select(Math.max(0,list.findIndex(r=>r.case===name)));
+}
+function jump(x){$("seek").value=Math.min(+$("seek").max,Math.max(0,x));draw()}
+function at(step,text){return '<button class="link" data-step="'+step+'">'+text+'</button>'}
+function detail(point,last){
+ if(!point)return "交卷前未核实";
+ const [t,n]=point;
+ if(t>last)return "此时尚不可见";
+ return at(2*t-3,"第 "+t+" 轮可读 · "+code(n));
+}
+function nameFor(x){return tool[x[1]]+(x[2]?" · "+x[2]:"")}
+function draw(){
+ const r=list[cur],end=r.batches.length;
+ s=+$("seek").value;
+ const t=1+Math.floor(s/2),done=t===end,reply=s%2===1,known=t+Number(reply),batch=r.batches[t-1],show=$("reveal").checked;
+ $("time").textContent="第 "+t+" / "+end+" 轮 · "+(done?"交卷":reply?"整批回包":"发出前");
+ $("alert").disabled=!r.trigger;$("first").disabled=!r.reference;
+ $("back").disabled=!s;$("forward").disabled=done;
+ const peak=Math.max(...r.batches.map(b=>b.length));
+ $("strip").style.gridTemplateColumns="repeat("+end+", minmax(0,1fr))";
+ $("strip").innerHTML=r.batches.map((b,i)=>{
+  const n=i+1,desc="第 "+n+" 轮"+(n===end?"交卷":"，"+b.length+" 条请求");
+  const color=n===r.trigger?(n===r.reference?"both":"alert"):n===r.reference?"bad":"";
+  return '<button class="'+color+(n===t?" focus":"")+'" title="'+desc+'" aria-label="'+desc+'" data-step="'+2*i+'" style="height:'+(10+41*b.length/peak)+'px"></button>';
+ }).join("");
+ $("heading").textContent=done?"调查结束":"第 "+t+" 轮请求";
+ $("status").textContent=done?"无新增请求":batch.length+" 条"+(reply?"已返回":"待发");
+ const current=batch.filter(x=>r.alert.includes(x[0])).map(x=>x[0]);
+ $("explain").textContent=done?"原稿在本轮提交。可回到前面的任一轮核对实际请求。":current.length?"四类检查点名 "+nums(current)+"。"+(reply?"下方显示原始回包状态。":"当时还没有这一批的执行结果。"):r.trigger&&r.trigger<t?"唯一一次提醒已在第 "+r.trigger+" 轮使用。":"截至这一步，四类检查还没有触发。";
+ $("calls").innerHTML=batch.map(x=>{
+   const [i,k,n,z]=x;
+   return '<div class="call"><div class="between"><strong><span class="code">'+code(i)+'</span> '+nameFor(x)+'</strong>'+tags(reply?labels[z]:"等待执行",reply?(bad.has(z)?"red":["data","returned"].includes(z)?"green":""):"")+'</div><div class="flex">'+(r.alert.includes(i)?tags("四类检查","orange"):"")+(r.old.includes(i)?tags("原提醒器"):"")+(reply&&r.first.includes(i)?tags("首批失败","red"):"")+'</div></div>';
+ }).join("");
+ const history=r.batches.slice(0,t-1).flatMap((b,i)=>b.map(x=>[i+1,x]));
+ $("pastLabel").textContent="此前已返回的 "+history.length+" 条请求";
+ $("past").innerHTML=history.reverse().map(([i,x])=>'<button data-step="'+(i*2-1)+'">第 '+i+' 轮　'+code(x[0])+'　'+nameFor(x)+'　'+labels[x[3]]+'</button>').join("");
+ $("grade").hidden=!show;
+ $("grade").className="tag "+(r.passed?"green":"red");
+ $("grade").textContent=r.passed?"通过":"未通过";
+ if(!show){$("answer").innerHTML='<p class="summary">已隐藏本份调查的原判和目标服务。时间轴仍保留首条提醒和实际失败的事后位置。</p>';return}
+ const eligible=r.trigger&&r.trigger<=t;
+ let msg=r.exact?"提醒和首批失败完全一致":!r.first.length?"无明确请求失败":r.alert.length?"提醒未精确命中首批":"未提前提示";
+ if(r.first.length&&known<=r.reference)msg="首批失败回包此时还不可见";
+ $("answer").innerHTML='<div class="summary"><b>'+msg+'</b><p>四类提醒　'+(eligible?nums(r.alert):"尚无")+'</p><p>首批失败　'+(r.reference&&known>r.reference?nums(r.first):"尚无")+'</p></div>'
+ +(!r.passed&&r.causes.every(c=>c.issue==="correct")?'<p>真实原因均已答对，原判因多报未通过。</p>':"")
+ +r.causes.map(c=>'<div class="target"><div class="between"><h3>'+c.name+'</h3>'+tags(issue[c.issue],c.issue==="correct"?"green":"red")+'</div><p>首次 Pod 限流计数　'+detail(c.metric,known)+'</p><p>首次可核日志行　'+detail(c.data,known)+'</p></div>').join("")
+ +(done&&r.alert.length?'<h3>报错后再次查到数据</h3>'+r.alert.map(i=>'<p>'+code(i)+'　'+(r.peers[i].map(([id,same])=>code(id)+(same?" 仅改问题字段":" 同目标")).join("、")||"未核实")+'</p>').join(""):"")
+ +'<p>可见轮次按下一次判断计。位置和机制取自历史判卷，不是当时 Agent 已知的信息。</p>';
+}
+$("seek").oninput=draw;$("reveal").onchange=draw;
+$("filter").onchange=()=>filter(list[cur].case);
+$("case").onchange=()=>select(list.findIndex(r=>r.case===$("case").value));
+$("prev").onclick=()=>select(Math.max(0,cur-1));$("next").onclick=()=>select(Math.min(list.length-1,cur+1));
+$("back").onclick=()=>jump(s-1);$("forward").onclick=()=>jump(s+1);
+$("end").onclick=()=>jump(+$("seek").max);
+$("alert").onclick=()=>jump(2*list[cur].trigger-2);
+$("first").onclick=()=>jump(2*list[cur].reference-1);
+document.addEventListener("click",e=>{const b=e.target.closest("button[data-step]");if(b)jump(+b.dataset.step)});
+filter("FL08-r2");
+</script>
+</html>
