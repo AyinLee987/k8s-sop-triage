@@ -2736,6 +2736,27 @@ def evidence_review_observation(folder):
     )
 
 
+def mail_result(folder):
+    for name, digest in (
+        (
+            "MAIL_RECEIPT_BOUNDARY.json",
+            "1b2b15c0202b661960a429ae0a866cbfdf68cf7daafc3867b8a36c115fc4d988",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for mail_result")
+    return (
+        "**[邮件调用的计时缺口](HARNESS_TRANSFER.md#第二百九十三轮结果)。** FV07 第 3 稿第 27 轮把约 0.4 ms 写成邮件 RPC 本身。"
+        "22 对候选的收件到发送确认差值中位数确为 0.407 ms，但全在后段。前段列的六个时间点均没有收件记录。"
+        "缺少客户端发起和清车完成时刻，无法独占归给清车。这里只定位了交卷时的证据缺口。"
+    )
+
+
 def cue_result(folder):
     for name, digest in (
         (
@@ -3915,6 +3936,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{mail_result(folder)}
 
 {cue_result(folder)}
 
