@@ -8936,3 +8936,6 @@ H03 验收摘要 `526285c5334a45230d9cacc017378039701434c8263919aef5f662d5fb2ad8
 已核对 [Proto 中的方法名](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/protos/demo.proto#L15-L57)，同进程包装生成的同步目录客户端。 [计时入口](../experiments/business/rpc_split_entry.py)仅记时刻、段落、成功标记及独立验收所需的序号，不记请求内容。[校验](../experiments/business/rpc_split_fixture.py)另算计划等待是否确实落在指定段内。业务处理函数正常返回、恰一次有序成功子调用的请求才能入表。分母为两端在窗内、墙钟未倒退的全部已结束业务处理。客户端仍连接单列，不代表前端已成功。每场干预前核推荐 Pod 已刷新，每方法分开重放抽样。103 项相关测试通过。
 
 - 临时节点的 13 个基础镜像与专用实验镜像已逐个核对，58 个临时层的 486,046,861 字节缓存已校验清除。入口摘要 `96a583438f0d0926daa42a106d39f7f760d9dd8609648e33598a979fc962ee0d`，现场脚本 `1371815997637d8f4ed08aa8bb85bf7be04d74b07f8d86b2cbfe8fee9a654ee2`，本地操作程序 `cecb2ef79e5ffcf2a6bd4b34e84636a20bbb3f1002c925eb8385262b0b9308a1`。原集群只读。
+### 第三百二十八轮预检
+
+第一次只读检查发现控制端打包漏了 `gate.py`，当时未注入、未发卷。补回原来验过的文件后，[现场摘要核验](../scripts/rpc_split_audit.py)固定脚本签名 `40465beb24a35b7f211f8c7a650562bcd2138c4ecffa4f819cf236d141cf8b43`、操作程序 `cf6c52853e4fcf5a070c71b2f306d88f5bf15cf8db02accc2af8e1171fee7907`。计时入口未变。15 个临时工作负载全部就绪，健康预检有 19 条带同步子调用的业务处理和 17 条健康处理。只读身份权限与接口检查通过，短窗有 10 个可判、4 个无探针、1 个样本少。
