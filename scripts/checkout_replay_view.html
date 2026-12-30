@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-Hans"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>下一步查什么 · 订单排障回放</title>
+<style>
+*{box-sizing:border-box} body{font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;color:#172f3f;background:#f4f7f8;margin:0;font-variant-numeric:tabular-nums}
+main{max-width:1120px;margin:auto;padding:30px 26px} header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+small,.muted,footer{color:#50677a;font-size:14px}header small{color:#086757;font-weight:700;letter-spacing:1px}
+h1{font-size:30px;margin:3px 0 6px;letter-spacing:-.6px}h2{font-size:20px;margin:0}p{margin:8px 0}
+button,select{font:inherit;font-weight:600;color:inherit;cursor:pointer;border:1px solid #c2cfd6;background:white;border-radius:8px;padding:7px 14px}
+button:focus-visible,select:focus-visible{outline:3px solid #a74f05;outline-offset:2px}
+button[aria-pressed=true]{background:#16485e;border-color:#16485e;color:#fff}button:not([aria-pressed=true]):hover{background:#ecf4fa}
+nav,#options{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+nav button{font-size:14px} nav b{padding-left:10px;font-size:18px}
+article{background:white;border:1px solid #dce4e7;border-radius:15px;padding:21px 25px}
+.group{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.metrics{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 8px}
+.metrics div{background:#f0f4f6;padding:10px 15px;flex:1 1 195px;border-radius:9px}
+.metrics strong{display:block;font-size:20px}.metrics .plan{background:#e0f1ee;color:#095a53}
+#conclusion{font-size:17px;font-weight:700;margin:12px 0 4px}
+#options button{flex:1 1 170px;text-align:left;padding:9px 14px;font-size:16px}
+#options{margin-bottom:12px}#options span{font-size:13px;display:block;opacity:.94;font-weight:400}
+table{border-collapse:collapse;width:100%;font-size:15px;text-align:left}th{color:#526877;font-size:13px;font-weight:600;padding:8px}
+td{border-top:1px solid #dfe6e9;padding:11px 8px;font-weight:600}td:last-child{font-size:14px}
+.badge{display:inline-block;text-align:center;background:#e9eef1;border-radius:5px;padding:1px 8px;font-size:14px;white-space:nowrap;color:#485967}
+.hot{color:#913409;background:#fceada}.safe{background:#dbf2eb;color:#07584e}.warn{color:#942c21}
+#verdict{padding:11px 16px;background:#eff5fa;border-left:4px solid #2e6892;margin-top:10px}
+footer{padding:12px 2px}details p{margin:4px 0}summary{cursor:pointer;font-weight:600}
+@media(max-width:700px){main{padding:15px 10px}article{padding:14px 10px}h1{font-size:23px}nav{margin:12px 0}nav button{padding:4px 8px;flex:1 0 42%}#options button{flex:1 1 100px;font-size:14px;padding:6px 8px}
+.metrics div{flex:1 1 135px;padding:7px}.metrics strong{font-size:16px}.metrics small{font-size:12px}
+table,th,td,td:last-child{font-size:12px;padding:7px 3px}.badge{font-size:12px;padding:1px 4px}header h2{font-size:17px}#conclusion{font-size:15px}
+}
+</style>
+<main>
+<header><div><small>CHECKOUT　/　轨迹复盘</small><h1>只查一项，能定位哪一段慢？</h1></div><span class="muted">Sol high　·　隔离集群实测值　·　离线回放</span></header>
+<p id="summary"></p>
+<nav id="filter" aria-label="按结果筛选"></nav>
+<article>
+<header><h2 id="case"></h2><div class="group"><button id="prev" aria-label="上一笔">←</button><select id="which" aria-label="选择订单"></select><button id="next" aria-label="下一笔">→</button></div></header>
+<section class="metrics">
+<div><small>付款成功 → 发送确认</small><strong id="paid"></strong></div>
+<div><small>邮件收到 → 发送确认</small><strong id="tail"></strong></div>
+<div class="plan"><small>Agent 最初申请</small><strong id="ask"></strong></div>
+</section>
+<p id="conclusion"></p><div id="prospect" class="muted"></div>
+<div id="options" role="group" aria-label="切换复核时实际返回的明细"></div>
+<table><thead><tr><th>耗时段</th><th>初判</th><th>复核</th><th>可判</th><th>可行范围 · ms</th></tr></thead><tbody id="matrix"></tbody></table>
+<div id="verdict" aria-live="polite"></div>
+</article>
+<footer><details><summary>怎么看这张表</summary>
+<p>每笔订单保留同一份初判和申请。三个分支分别独立作答，模型只见本分支的明细。切换时不会发起网络请求。判断门槛为 50 ms，日志差各允许偏离 20 ms，转发计时使用单调钟。范围按纳秒判定，页面显示至 0.001 ms。</p>
+<p>付款后还可能有配送和调用间隙，收件到确认还可能含发信转发结束后的空档。可行范围来自所有相容的非负分配。收到前和收到后均在发信转发内。两端日志不可用的订单保留在总数中。</p>
+<p>完整判对要求三段都可确定且答对。未定有时是唯一有依据的回答。另查一项定位成功只证明事后存在可用查询。缺测不补写。该回放未测线上故障率或整题得分。</p>
+</details></footer>
+</main>
+<script>
+"use strict";
+const rows=<!--REPLAYS-->;
+const el=id=>document.getElementById(id);
+const titles={logs:"只重读",C:"查清车",M:"查发信"};
+const labels={success:"首选已查清",choice:"换查可判全",limited:"一项不够",reading:"明细够用但未判对",missing:"缺测"};
+const cat=r=>r.status.endsWith("missing")?"missing":r.status;
+const num=f=>rows.filter(f).length;
+const groups=[["all","全部",r=>true],...Object.entries(labels).map(([k,title])=>[k,title,r=>cat(r)===k])];
+const fmt=n=>(n/1e6).toFixed(3);
+const value=n=>n==null?"不可用":fmt(n)+" ms";
+const text=(id,v)=>{el(id).textContent=v};
+const badge=s=>s==="+"?'<span class="badge hot">慢</span>':s==="-"?'<span class="badge safe">快</span>':s==="?"?'<span class="badge">未定</span>':"缺测";
+const verdict={success:"所选查询足以判断三段，复核也答对了。",choice:"另一个查询可以判全，原申请仍有未定项。",limited:"即使换查询，也无法只靠一项明细判断全部三段。",reading:"所选明细已经够用，复核没有给出完整正确的判断。",missing:"这条交接没有收齐作答，缺失部分没有补跑。"};
+let pool=[],at=0;
+text("summary",rows.length+" 笔订单中，按申请完整判对 "+num(r=>r.status==="success")+" 笔。另有 "+num(r=>r.rescued)+" 笔换查询后实际判全。");
+function press(id,value){for(const b of el(id).children)b.setAttribute("aria-pressed",String(b.dataset.key===value))}
+function openGroup(k){
+  pool=rows.filter(groups.find(g=>g[0]===k)[2]);press("filter",k);
+  el("which").replaceChildren(...pool.map((r,i)=>new Option("订单 "+String(r.index).padStart(2,"0"),String(i))));
+  move(0);
+}
+function move(i){
+  at=(i+pool.length)%pool.length;const r=pool[at];el("which").selectedIndex=at;
+  text("case","第 "+r.batch+" 批　/　"+labels[cat(r)]+"　"+(at+1)+" / "+pool.length);
+  text("paid",value(r.p));text("tail",value(r.t));text("ask",r.plan==="logs"?"不查":titles[r.plan]||"缺测");
+  text("conclusion",r.rescued?"改查另一项后，三段都判对了。":verdict[cat(r)]);
+  text("prospect",r.opposite?"仅凭这两条日志，既可能必须查清车，也可能必须查发信。事前无法唯一选择。":r.prefer==="M"?"查发信能保住查清车可确定的每一段，有时还能多判断一段。":r.prefer==="tie"?"两种查询能确定的段相同。":"两种查询各有局限，事前无法保证改选后保住原有信息。");
+  el("options").replaceChildren();
+  for(const [key,title] of Object.entries(titles)){
+    const b=document.createElement("button"),v=r.paths[key];
+    b.dataset.key=key;b.innerHTML=title+(r.plan===key?" · 原选":"")+"<span>"+(v.detail==null?"没有新增明细":value(v.detail))+"</span>";
+    b.onclick=()=>show(key);el("options").appendChild(b);
+  }
+  show(r.plan||"logs");
+}
+function show(key){
+  press("options",key);const r=pool[at],v=r.paths[key];
+  el("matrix").innerHTML=["清空购物车","发信至收件","收件后至转发结束"].map((name,i)=>{
+    const [lo,hi]=v.intervals[i],a=v.answer?.[i],ok=a===v.can[i];
+    return "<tr><td>"+name+"</td><td>"+badge(r.prior?.[i])+"</td><td>"+badge(a)+(a&&!ok?' <span class="warn">≠</span>':"")+"</td><td>"+badge(v.can[i])+"</td><td>"+(hi===lo?fmt(lo):fmt(lo)+" – "+(hi==null?"无上限":fmt(hi)))+"</td></tr>";
+  }).join("");
+  const n=v.can.replaceAll("?","").length;
+  text("verdict",!v.answer?"本分支缺测，仅展示可行范围。":v.answer!==v.can?"有判断与可见证据不符，请核对标有 ≠ 的行。":n===3?"三段都能确定，答卷逐项一致。":"证据能确定 "+n+" 段。复核把其余 "+(3-n)+" 段保留为未定，符合证据。");
+}
+for(const [k,title,f] of groups){
+ const n=num(f);if(!n)continue;
+ const b=document.createElement("button");b.dataset.key=k;b.innerHTML=title+"<b>"+n+"</b>";b.onclick=()=>openGroup(k);el("filter").appendChild(b);
+}
+el("prev").onclick=()=>move(at-1);el("next").onclick=()=>move(at+1);el("which").onchange=()=>move(el("which").selectedIndex);
+openGroup(rows.some(r=>r.status==="choice")?"choice":"all");
+</script>
+</html>

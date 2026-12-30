@@ -2756,6 +2756,40 @@ def page_superset_result(folder):
     )
 
 
+def checkout_handoff_result(folder):
+    for name, digest in (
+        (
+            "CHECKOUT_HANDOFF_REPLAY.json",
+            "5eb8e384161e8dd67ea7b771fde9d6da96d42957815589a1222cf1c47a76bf13",
+        ),
+        (
+            "CHECKOUT_QUERY_ORDER.json",
+            "b146e1bdccb74519753ba0b7a75336029e2d443b59ce9217caa1933b3eff7a12",
+        ),
+        (
+            "CHECKOUT_QUERY_REPLAY.json",
+            "6ebde6eabe524efea2c2c5469ffae9c2b459304f7bf9a6b12f91e9dae79aafff",
+        ),
+        (
+            "CHECKOUT_REPLAY.html",
+            "0d089f928608c77a262277b9f74f1f2280bb9c9e94a562dd9d44683c60d96557",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for checkout_handoff_result")
+    return (
+        "**[换查询救回 8 笔，事前都无法保证该换](HARNESS_TRANSFER.md#第三百轮结果)。** 72 笔中 70 笔有效，Sol high 申请一项以内，完整判对 37，固定发信 34，只重读 11。"
+        "有 2 笔拿到足够信息后仍判错或漏判。另 23 笔单查不够。"
+        "[查询前核对](HARNESS_TRANSFER.md#第三百零一轮结果)只省 2 次读取，仍判对 37 笔。"
+        "[逐单切换三份答卷](CHECKOUT_REPLAY.html)需在本地浏览器打开。以上为按计时约束复核旧订单。"
+    )
+
+
 def shipping_order_result(folder):
     for name, digest in (
         (
@@ -4123,6 +4157,8 @@ def checkpoint(folder=ROOT):
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
 
 {page_superset_result(folder)}
+
+{checkout_handoff_result(folder)}
 
 {shipping_order_result(folder)}
 
