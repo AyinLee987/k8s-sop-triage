@@ -9,7 +9,7 @@ from scripts import nic_ablation as q
 
 h, need, m = q.h, q.need, q.m
 DOC = Path(__file__).resolve().parents[1] / "docs" / "NIC_ABLATION.json"
-DIGEST = "PENDING"
+DIGEST = "744ae088f1d41193a34b3229480f0503bd7eb21fe95e5197e04d0b64e1386e75"
 
 
 def ranges(history, pages, case):
