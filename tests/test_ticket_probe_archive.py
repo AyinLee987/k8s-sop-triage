@@ -34,6 +34,33 @@ def test_claim_projection():
     assert a.labels("no code") is None
 
 
+def test_display_generated_pod_names_without_disclosing_the_suffix():
+    def show(name):
+        report = a.h.encode(
+            {
+                "root_causes": [
+                    {
+                        "object": "shop/Pod/" + name,
+                        "role": "primary",
+                        "mechanism": "network",
+                    }
+                ]
+            }
+        )
+        return a.labels(report)
+
+    for service in ("redis-cart", "cartservice"):
+        value = show(service + "-68dc87ddd9-87zvt")
+        assert value == [[[service], "primary", "network"]]
+        assert "87zvt" not in a.h.encode(value)
+        for invalid in (
+            service + "-proxy",
+            "not-" + service,
+            service + "-68dc87ddd9-87zvt-extra",
+        ):
+            assert show(invalid) == [[[], "primary", "network"]]
+
+
 def paper():
     return {
         "answer": "unpublished",

@@ -33,7 +33,10 @@ def labels(report):
         targets = sorted(
             k
             for k in SERVICES
-            if re.search(rf"(?<![a-z0-9-]){re.escape(k)}(?![a-z0-9-])", name)
+            if re.search(
+                rf"(?<![a-z0-9-]){re.escape(k)}(?:-[a-z0-9]{{8,10}}-[a-z0-9]{{5}})?(?![a-z0-9-])",
+                name,
+            )
         )
         role = row.get("role")
         kind = row.get("mechanism")
