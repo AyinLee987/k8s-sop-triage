@@ -179,3 +179,19 @@ def test_digest_and_recomputation_both_required(archive, monkeypatch):
     monkeypatch.setattr(a, "DIGEST", a.h.digest(archive))
     with pytest.raises(ValueError):
         a.check()
+
+
+def test_frozen_review_and_grading_coverage():
+    d = a.check()
+    t = d["summary"]
+    assert len(d["claims"]) == 59 and len(d["grade"]) == 118
+    assert sum(bool(r["issue"]) for r in d["grade"].values()) == 1
+    assert t["cases"]["FL09"]["C+"]["v4"] == "missing"
+    assert t["cases"]["FL04"]["A"]["v4"] == "missing"
+    assert t["cases"]["FL04"]["B"]["v4"] == "split"
+    assert t["cases"]["FL04"]["C+"]["strict"] == "split"
+    assert t["comparisons"]["A+ vs C"]["v4"]["harm"] == ["FL04", "FL03"]
+    assert t["comparisons"]["C+ vs C"]["v4"]["harm"] == []
+    assert t["comparisons"]["C+ vs B+"]["v4"]["rescue"] == ["FL04", "FL03"]
+    assert [t["totals"][arm]["v4"] for arm in q.ARMS] == [2, 2, 2, 2, 4, 3]
+    assert [t["totals"][arm]["strict"] for arm in q.ARMS] == [2, 2, 2, 2, 4, 2]

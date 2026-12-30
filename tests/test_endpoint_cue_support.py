@@ -196,3 +196,16 @@ def test_named_service_and_combined_peers_are_recomputed_from_the_actual_panel()
             project(caption.replace("0/165", bad), counts)
     with pytest.raises(ValueError):
         project(caption, counts[1:])
+
+
+def test_frozen_support_requires_a_claim_and_observation_in_both_drafts():
+    d = s.check()
+    assert len(d["records"]) == 35
+    t = d["summary"]["totals"]
+    assert [len(t[a]["both"]) for a in s.q.ARMS] == [0, 1, 0, 1, 2, 3]
+    assert t["A+"]["both"] == ["FL02"]
+    assert t["C"]["both"] == ["FL02", "FL03"]
+    assert t["C"]["without_support"] == ["FL04"]
+    assert not any(x["different_site"] or x["conflict"] for x in t.values())
+    assert d["summary"]["cells"]["FL04"]["A"][1] is None
+    assert not d["summary"]["cells"]["FL04"]["C+"][0]["listed"]

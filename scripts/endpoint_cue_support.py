@@ -15,7 +15,7 @@ from scripts import endpoint_cue_score as score
 
 h, need = q.h, q.need
 DOC = Path(__file__).resolve().parents[1] / "docs" / "ENDPOINT_CUE_SUPPORT.json"
-DIGEST = None
+DIGEST = "60b7426227fc7ef0d7508134d003fad9a3686a490990ba1a3d82ada173a8e206"
 RECORDS = "5d589a2b56b56aa1731775839ece9bb80bdd6373a4f3211d97d92a5b23a1b7f5"
 SITES = ("path", "conflict", "other")
 TYPES = ("probe", "draft", "none")

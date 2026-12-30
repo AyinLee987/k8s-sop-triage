@@ -10,7 +10,7 @@ from scripts import endpoint_cue_score as score
 
 h, need = q.h, q.need
 DOC = Path(__file__).resolve().parents[1] / "docs" / "ENDPOINT_CUE.json"
-DIGEST = None
+DIGEST = "792281fefdc5f85f4079d6abf43c5d8588a7dd7d283808ae73d92d590e9dcf9d"
 
 
 def _claims(records, delivered):
