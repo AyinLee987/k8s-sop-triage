@@ -50,9 +50,7 @@ def labels(report):
     return out
 
 
-def projection(paper):
-    observed = paper["observed"]
-    rows = paper["probe"]["rows"]
+def check_rows(rows):
     for r in rows:
         need(
             set(r)
@@ -84,6 +82,11 @@ def projection(paper):
                 and r["success"] >= 4
                 and r["failed"] == r["unknown"] == 0
             )
+
+
+def projection(paper):
+    observed = paper["observed"]
+    check_rows(paper["probe"]["rows"])
     totals = [
         sum(u.get(k, 0) for u in observed["usage"])
         for k in ("input_tokens", "output_tokens", "cached_input_tokens")

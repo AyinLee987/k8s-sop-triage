@@ -109,10 +109,10 @@ def inspect(data, arm, result):
     }
 
 
-def reviews(papers):
-    need(set(papers) == set(CASES))
-    keys = [k for k in CASES if papers[k]["answer"] is not None]
-    rng = Random(SEED)
+def reviews(papers, *, cases=CASES, seed=SEED):
+    need(set(papers) == set(cases) and len(cases) == len(papers))
+    keys = [k for k in cases if papers[k]["answer"] is not None]
+    rng = Random(seed)
     jobs = []
     for rep in (1, 2):
         turns = {k: rng.sample(ARMS, len(ARMS)) for k in keys}
@@ -129,20 +129,20 @@ def reviews(papers):
     return t.Stage(h.EXECUTOR, SHAPE, jobs, texts, decode)
 
 
-def grades(answers):
+def grades(answers, *, cases=CASES, seed=SEED):
     keys = sorted(answers)
     need(
         all(
-            k in CASES and ((a in ARMS and i in (1, 2)) or (a == "original" and i == 1))
+            k in cases and ((a in ARMS and i in (1, 2)) or (a == "original" and i == 1))
             for k, a, i in keys
         )
     )
-    rng = Random(SEED + 1)
+    rng = Random(seed + 1)
     jobs = t.numbered(
         [[*key, r] for r in (1, 2) for key in rng.sample(keys, len(keys))]
     )
     texts = {j: grade.prompt(k, answers[k, a, i]) for j, (k, a, i, _) in jobs.items()}
-    need(len(jobs) == len(keys) * 2 <= 70)
+    need(len(jobs) == len(keys) * 2 <= 14 * len(cases))
     return t.Stage(
         h.EDITOR,
         grade.SHAPE,
@@ -152,11 +152,11 @@ def grades(answers):
     )
 
 
-def grid(jobs, rows):
+def grid(jobs, rows, *, cases=CASES):
     need(jobs.keys() == rows.keys())
     planned = {
         (k, a, i, r)
-        for k in CASES
+        for k in cases
         for a in ("original", *ARMS)
         for i in ((1,) if a == "original" else (1, 2))
         for r in (1, 2)
@@ -168,7 +168,7 @@ def grid(jobs, rows):
             a: [[None, None] for _ in range(1 if a == "original" else 2)]
             for a in ("original", *ARMS)
         }
-        for k in CASES
+        for k in cases
     }
     for j, (k, a, i, r) in jobs.items():
         need(bool(rows[j]["issue"]) == (rows[j]["marks"] is None))

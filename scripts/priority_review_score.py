@@ -35,7 +35,15 @@ def verdict(values):
 
 
 def aggregate(name, arm, reads):
-    require(len(reads) == len(keys(arm)) and all(len(pair) == 2 for pair in reads))
+    return paired_verdicts(name, reads, copies=len(keys(arm)))
+
+
+def paired_verdicts(name, reads, *, copies):
+    require(
+        copies in (1, 2)
+        and len(reads) == copies
+        and all(len(pair) == 2 for pair in reads)
+    )
     values = [grade_check.judge(name[:4], grade) for pair in reads for grade in pair]
     result = {m: verdict([g[m] if g else None for g in values]) for m in METRICS}
     result["missing"] = values.count(None)
