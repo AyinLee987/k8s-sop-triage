@@ -145,7 +145,7 @@ def test_control_false_alarm_and_wrong_phase_counts():
         {"arm": "C"},
         {"arm": "ER"},
         {"cart_ns": 0.1},
-        {"paid_ns": -1},
+        {"paid_ns": -1.0},
         {"tail_ns": False},
         {"cart_ns": -1},
         {"mail_ns": -1},

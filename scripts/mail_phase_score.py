@@ -16,7 +16,7 @@ MS = 1_000_000
 
 
 def log_only(paid_ns, tail_ns, threshold_ns):
-    if tail_ns < 0:
+    if min(paid_ns, tail_ns) < 0:
         return None
     if paid_ns < threshold_ns:
         return "N"
@@ -29,7 +29,7 @@ def cautious(paid_ns, tail_ns, threshold_ns):
 
 
 def measured(paid_ns, tail_ns, cart_ns, mail_ns, threshold_ns):
-    if tail_ns < 0:
+    if min(paid_ns, tail_ns) < 0:
         return None
     phases = "C" if cart_ns >= threshold_ns else ""
     if mail_ns >= threshold_ns:
@@ -50,8 +50,8 @@ def _validate(rows):
             raise ValueError("unexpected fields")
         if not all(type(row[k]) is int for k in ("stage", "seq", *TIMES)):
             raise ValueError("expected integer identifiers and intervals")
-        if any(row[k] < 0 for k in ("paid_ns", "cart_ns", "mail_ns")):
-            raise ValueError("negative same-clock interval")
+        if any(row[k] < 0 for k in ("cart_ns", "mail_ns")):
+            raise ValueError("negative monotonic interval")
         stage, seq = row["stage"], row["seq"]
         if stage not in range(1, 4) or seq not in range(2, 26) or (stage, seq) in slots:
             raise ValueError("invalid or duplicate stage/seq")
@@ -120,6 +120,7 @@ def _group(cases, threshold_ns):
         "n": len(cases),
         "controls": sum(r["arm"] == "N" for r, _ in cases),
         "negative_tail": sum(t < 0 for t in tail),
+        "negative_paid": sum(t < 0 for t in paid),
         "paid_ns": _distribution(paid),
         "tail_ns": _distribution(tail),
         "slow_fast": sum(
@@ -181,6 +182,7 @@ def summarize(rows):
     return {
         "n": len(rows),
         "negative_tail": sum(row["tail_ns"] < 0 for row in rows),
+        "negative_paid": sum(row["paid_ns"] < 0 for row in rows),
         "primary_ms": 50,
         "thresholds": {str(ms): _at_threshold(rows, ms) for ms in (50, 100)},
     }
