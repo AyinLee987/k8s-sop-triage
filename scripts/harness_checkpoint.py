@@ -2736,6 +2736,31 @@ def evidence_review_observation(folder):
     )
 
 
+def replica_gap_result(folder):
+    for name, digest in (
+        (
+            "REPLICA_GAP.json",
+            "2e5a4a697a0b68ec82159a800f78dbf862450947fffaee938cebc236714ff91a",
+        ),
+        (
+            "REPLICA_GAP_SCORE.json",
+            "1c0116b2416d370fee70a9d059ffbad9db0b7db93df2659b77968b5f87c5391e",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for replica_gap_result")
+    return (
+        "**[可提前 19 轮补查购物车的第 11 次请求](HARNESS_TRANSFER.md#第三百二十七轮结果)。** "
+        "原查询可以顺带取副本数。3 个补问对象中，只有这 1 个原稿漏掉了 CPU。"
+        "另一份调查的副本数已返回，旧提取器没读到。不能由此认定漏诊起因。"
+    )
+
+
 def joint_handoff_result(folder):
     for name, digest in (
         (
@@ -4729,6 +4754,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{replica_gap_result(folder)}
 
 {joint_handoff_result(folder)}
 
