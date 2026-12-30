@@ -2736,6 +2736,31 @@ def evidence_review_observation(folder):
     )
 
 
+def unprompted_result(folder):
+    for name, digest in (
+        (
+            "UNPROMPTED_EXCLUSION.json",
+            "00a4b1d2a830ac40ba9151b550d0dc90816c22f605aefb668f356d7dea8fd68a",
+        ),
+        (
+            "EXCLUSION_READINGS.json",
+            "d8d98b8e0bada4c0cc74fad315b350024e3d083b42892febbaff740ddcd89fa9",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for unprompted_result")
+    return (
+        "**[原句找对，服务仍会选错](HARNESS_TRANSFER.md#第二百九十七轮结果)。** 两份已知错排混入 18 份旧稿，Sol 无提示各读两遍。"
+        "前三条提醒在 4/4 次都引用了目标句，同一条同时找对服务和原句只有 1/4，首条 0/4。"
+        "邮件那一行列了五个服务，两遍各挑了另一个。另两次提醒虽查到了关键计时，指向的是结算。"
+    )
+
+
 def bounds_result(folder):
     for name, digest in (
         (
@@ -4028,6 +4053,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{unprompted_result(folder)}
 
 {bounds_result(folder)}
 
