@@ -2736,6 +2736,28 @@ def evidence_review_observation(folder):
     )
 
 
+def candidate_result(folder):
+    for name, digest in (
+        (
+            "PROBE_CANDIDATES.json",
+            "e9b4d42c30a7c2ce83b5ab9d00f5dcca6ac30c9ee648230dc1088c6d6388d9a8",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for candidate_result")
+    return (
+        "**[只圈出先查服务，简单规则也能命中三题](HARNESS_TRANSFER.md#第二百九十一轮结果)。** "
+        "同五题只看存活检查，至少 4 次成功且超过 100 毫秒的占八成，就列入候选。"
+        "三题各只指向正确服务，两道对照均未报。"
+        "换到另一批结算路径，100 毫秒档却漏了 4/10。没有验证能靠它找到首个错误判断。"
+    )
+
+
 def probe_result(folder):
     for name, digest in (
         (
@@ -3867,6 +3889,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{candidate_result(folder)}
 
 {probe_result(folder)}
 
