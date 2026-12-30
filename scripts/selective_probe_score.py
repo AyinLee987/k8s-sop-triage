@@ -15,7 +15,7 @@ ARMS = ("original", *sessions.base.ARMS)
 NETWORK = {"FL10": 0, "FL08": 1, "FL07": 0}
 DOC = paired.DOC.with_name("SELECTIVE_PROBE.json")
 LOCK = paired.DOC.with_name("SELECTIVE_PROBE_INPUT.json")
-LOCK_DIGEST = None
+LOCK_DIGEST = "c20bfa5d74db070fd1b1a3a05efbe6d632ea434f9c158918d1eb8348a578d73b"
 DIGEST = None
 
 
