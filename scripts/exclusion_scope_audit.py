@@ -16,7 +16,7 @@ from scripts import impact_split_score as usage
 
 h, need = q.h, q.need
 DOC = Path(__file__).resolve().parents[1] / "docs" / "EXCLUSION_READINGS.json"
-DIGEST = None
+DIGEST = "ee1c2a5d114a3d9ff353bf278069793ad9e47a7000f252b5d6a76ff5c2f97d10"
 
 
 def binding():

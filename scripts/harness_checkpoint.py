@@ -2787,6 +2787,27 @@ def phase_result(folder):
     )
 
 
+def denial_result(folder):
+    for name, digest in (
+        (
+            "EXCLUSION_READINGS.json",
+            "d8d98b8e0bada4c0cc74fad315b350024e3d083b42892febbaff740ddcd89fa9",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for denial_result")
+    return (
+        "**[整项排除的两份反例](HARNESS_TRANSFER.md#第二百九十二轮结果)。** 84 份旧稿逐份匿名读两遍。104 个报告与干预对象组合中两遍都打到 4 个，"
+        "两份购物车限流影响有争议，单列。其余在 FL04 第 18 轮、FV07 第 27 轮，用正常指标或局部计时排除了有入向延迟的对象。"
+        "都能质疑排除，两题的网络机制当时均未必可判。"
+    )
+
+
 def mail_result(folder):
     for name, digest in (
         (
@@ -3991,6 +4012,8 @@ def checkpoint(folder=ROOT):
 {bounds_result(folder)}
 
 {phase_result(folder)}
+
+{denial_result(folder)}
 
 {mail_result(folder)}
 
