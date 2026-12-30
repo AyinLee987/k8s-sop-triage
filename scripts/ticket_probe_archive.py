@@ -12,7 +12,7 @@ from triage.holmes_io import diagnosis_block
 
 h, need = q.h, q.need
 DOC = Path(__file__).resolve().parents[1] / "docs" / "TICKET_PROBE.json"
-DIGEST = None
+DIGEST = "8c5da8c0fa849ba59bc125da5449f5f3357509db5145e5fa539b9b14c2268f26"
 KINDS = ("cpu", "app", "network", "config", "unknown")
 SERVICES = q.audit.probe.SERVICES
 

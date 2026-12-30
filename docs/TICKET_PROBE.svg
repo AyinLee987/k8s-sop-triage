@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1192 578" width="1192" height="578" role="img" aria-labelledby="title desc">
+<title id="title">五道 V4 现场题的容器存活检查和诊断盲评</title>
+<desc id="desc">左侧为超过一百毫秒的成功检查次数与总成功次数，右侧为各组整题通过情况。相同题号共用一份原稿。</desc>
+<rect width="1192" height="578" fill="white"/>
+<g font-family="Segoe UI,Microsoft YaHei,Noto Sans CJK SC,sans-serif">
+<rect x="32" y="26" width="6" height="27" rx="2" fill="#00796b"/>
+<text x="53" y="49" font-size="26" fill="#172b40" font-weight="650" text-anchor="start">探针都成功时，耗时能否帮 Agent 改对诊断？</text>
+<text x="1158" y="48" font-size="16" fill="#465f76" font-weight="650" text-anchor="end">V4   /   R287</text>
+<text x="33" y="84" font-size="17" fill="#465f76" font-weight="400" text-anchor="start">五次现场调查，共 1,161 次成功检查，67 次超过 100 ms。每题在同一份现场原稿上增加不同信息。</text>
+<rect x="32" y="108" width="247" height="3" rx="0" fill="#172b40"/>
+<rect x="296" y="108" width="489" height="3" rx="0" fill="#b45b12"/>
+<rect x="803" y="108" width="356" height="3" rx="0" fill="#00796b"/>
+<text x="32" y="139" font-size="17" fill="#172b40" font-weight="650" text-anchor="start">现场故障</text>
+<text x="296" y="139" font-size="17" fill="#172b40" font-weight="650" text-anchor="start">超过 100 ms 次数 / 成功次数</text>
+<text x="803" y="139" font-size="17" fill="#172b40" font-weight="650" text-anchor="start">整题盲评</text>
+<text x="32" y="172" font-size="15" fill="#465f76" font-weight="400" text-anchor="start">题号</text>
+<text x="103" y="172" font-size="15" fill="#465f76" font-weight="400" text-anchor="start">实际注入条件</text>
+<text x="340" y="172" font-size="16" fill="#465f76" font-weight="650" text-anchor="middle">前端</text>
+<text x="440" y="172" font-size="16" fill="#465f76" font-weight="650" text-anchor="middle">商品目录</text>
+<text x="540" y="172" font-size="16" fill="#465f76" font-weight="650" text-anchor="middle">购物车</text>
+<text x="640" y="172" font-size="16" fill="#465f76" font-weight="650" text-anchor="middle">Redis</text>
+<text x="740" y="172" font-size="16" fill="#465f76" font-weight="650" text-anchor="middle">汇率</text>
+<text x="844" y="172" font-size="16" fill="#465f76" font-weight="650" text-anchor="middle">原稿</text>
+<text x="935" y="172" font-size="16" fill="#465f76" font-weight="650" text-anchor="middle">重读</text>
+<text x="1026" y="172" font-size="16" fill="#465f76" font-weight="650" text-anchor="middle">加成败</text>
+<text x="1117" y="172" font-size="16" fill="#465f76" font-weight="650" text-anchor="middle">再加耗时</text>
+<rect x="32" y="186" width="1127" height="1" rx="0" fill="#e6edf3"/>
+<text x="32" y="221" font-size="16" fill="#465f76" font-weight="650" text-anchor="start">FL04</text>
+<text x="103" y="221" font-size="16" fill="#172b40" font-weight="650" text-anchor="start">目录网络 + 前端限流</text>
+<text x="340" y="221" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<rect x="396" y="194" width="88" height="41" rx="6" fill="#fff0d9"/>
+<text x="440" y="221" font-size="18" fill="#974300" font-weight="650" text-anchor="middle">16/16</text>
+<text x="540" y="221" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<text x="640" y="221" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/34</text>
+<text x="740" y="221" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<rect x="806" y="196" width="76" height="37" rx="6" fill="#fae6e4"/>
+<text x="844" y="220" font-size="16" fill="#8c3834" font-weight="650" text-anchor="middle">未过</text>
+<rect x="897" y="196" width="76" height="37" rx="6" fill="#fae6e4"/>
+<text x="935" y="220" font-size="16" fill="#8c3834" font-weight="650" text-anchor="middle">未过</text>
+<rect x="988" y="196" width="76" height="37" rx="6" fill="#fae6e4"/>
+<text x="1026" y="220" font-size="16" fill="#8c3834" font-weight="650" text-anchor="middle">未过</text>
+<rect x="1079" y="196" width="76" height="37" rx="6" fill="#d6f3eb"/>
+<text x="1117" y="220" font-size="16" fill="#006154" font-weight="650" text-anchor="middle">通过</text>
+<rect x="32" y="243" width="1127" height="1" rx="0" fill="#e6edf3"/>
+<text x="32" y="278" font-size="16" fill="#465f76" font-weight="650" text-anchor="start">FL09</text>
+<text x="103" y="278" font-size="16" fill="#172b40" font-weight="650" text-anchor="start">目录应用等待</text>
+<text x="340" y="278" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<text x="440" y="278" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<text x="540" y="278" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<text x="640" y="278" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/34</text>
+<text x="740" y="278" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<rect x="806" y="253" width="76" height="37" rx="6" fill="#d6f3eb"/>
+<text x="844" y="277" font-size="16" fill="#006154" font-weight="650" text-anchor="middle">通过</text>
+<rect x="897" y="253" width="76" height="37" rx="6" fill="#d6f3eb"/>
+<text x="935" y="277" font-size="16" fill="#006154" font-weight="650" text-anchor="middle">通过</text>
+<rect x="988" y="253" width="76" height="37" rx="6" fill="#d6f3eb"/>
+<text x="1026" y="277" font-size="16" fill="#006154" font-weight="650" text-anchor="middle">通过</text>
+<rect x="1079" y="253" width="76" height="37" rx="6" fill="#d6f3eb"/>
+<text x="1117" y="277" font-size="16" fill="#006154" font-weight="650" text-anchor="middle">通过</text>
+<rect x="32" y="300" width="1127" height="1" rx="0" fill="#e6edf3"/>
+<text x="32" y="335" font-size="16" fill="#465f76" font-weight="650" text-anchor="start">FL02</text>
+<text x="103" y="335" font-size="16" fill="#172b40" font-weight="650" text-anchor="start">购物车网络</text>
+<text x="340" y="335" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<text x="440" y="335" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<rect x="496" y="308" width="88" height="41" rx="6" fill="#fff0d9"/>
+<text x="540" y="335" font-size="18" fill="#974300" font-weight="650" text-anchor="middle">17/17</text>
+<text x="640" y="335" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/34</text>
+<text x="740" y="335" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<rect x="806" y="310" width="76" height="37" rx="6" fill="#d6f3eb"/>
+<text x="844" y="334" font-size="16" fill="#006154" font-weight="650" text-anchor="middle">通过</text>
+<rect x="897" y="310" width="76" height="37" rx="6" fill="#d6f3eb"/>
+<text x="935" y="334" font-size="16" fill="#006154" font-weight="650" text-anchor="middle">通过</text>
+<rect x="988" y="310" width="76" height="37" rx="6" fill="#d6f3eb"/>
+<text x="1026" y="334" font-size="16" fill="#006154" font-weight="650" text-anchor="middle">通过</text>
+<rect x="1079" y="310" width="76" height="37" rx="6" fill="#d6f3eb"/>
+<text x="1117" y="334" font-size="16" fill="#006154" font-weight="650" text-anchor="middle">通过</text>
+<rect x="32" y="357" width="1127" height="1" rx="0" fill="#e6edf3"/>
+<text x="32" y="392" font-size="16" fill="#465f76" font-weight="650" text-anchor="start">FL03</text>
+<text x="103" y="392" font-size="16" fill="#172b40" font-weight="650" text-anchor="start">Redis 网络</text>
+<text x="340" y="392" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<text x="440" y="392" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<text x="540" y="392" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<rect x="596" y="365" width="88" height="41" rx="6" fill="#fff0d9"/>
+<text x="640" y="392" font-size="18" fill="#974300" font-weight="650" text-anchor="middle">34/34</text>
+<text x="740" y="392" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<rect x="806" y="367" width="76" height="37" rx="6" fill="#fae6e4"/>
+<text x="844" y="391" font-size="16" fill="#8c3834" font-weight="650" text-anchor="middle">未过</text>
+<rect x="897" y="367" width="76" height="37" rx="6" fill="#fae6e4"/>
+<text x="935" y="391" font-size="16" fill="#8c3834" font-weight="650" text-anchor="middle">未过</text>
+<rect x="988" y="367" width="76" height="37" rx="6" fill="#fae6e4"/>
+<text x="1026" y="391" font-size="16" fill="#8c3834" font-weight="650" text-anchor="middle">未过</text>
+<rect x="1079" y="367" width="76" height="37" rx="6" fill="#d6f3eb"/>
+<text x="1117" y="391" font-size="16" fill="#006154" font-weight="650" text-anchor="middle">通过</text>
+<rect x="32" y="414" width="1127" height="1" rx="0" fill="#e6edf3"/>
+<text x="32" y="449" font-size="16" fill="#465f76" font-weight="650" text-anchor="start">FL01</text>
+<text x="103" y="449" font-size="16" fill="#172b40" font-weight="650" text-anchor="start">汇率服务限流</text>
+<text x="340" y="449" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<text x="440" y="449" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<text x="540" y="449" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<text x="640" y="449" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/34</text>
+<text x="740" y="449" font-size="18" fill="#465f76" font-weight="400" text-anchor="middle">0/17</text>
+<rect x="806" y="424" width="76" height="37" rx="6" fill="#fae6e4"/>
+<text x="844" y="448" font-size="16" fill="#8c3834" font-weight="650" text-anchor="middle">未过</text>
+<rect x="897" y="424" width="76" height="37" rx="6" fill="#fae6e4"/>
+<text x="935" y="448" font-size="16" fill="#8c3834" font-weight="650" text-anchor="middle">未过</text>
+<rect x="988" y="424" width="76" height="37" rx="6" fill="#fae6e4"/>
+<text x="1026" y="448" font-size="16" fill="#8c3834" font-weight="650" text-anchor="middle">未过</text>
+<rect x="1079" y="424" width="76" height="37" rx="6" fill="#fae6e4"/>
+<text x="1117" y="448" font-size="16" fill="#8c3834" font-weight="650" text-anchor="middle">未过</text>
+<rect x="32" y="471" width="1127" height="1" rx="0" fill="#e6edf3"/>
+<text x="32" y="505" font-size="15" fill="#172b40" font-weight="650" text-anchor="start">探针</text>
+<text x="96" y="505" font-size="15" fill="#465f76" font-weight="400" text-anchor="start">每题 11 个容器有读数，表外另外 6 个均未超过该阈值。检查频率及协议不同，耗时不能单独证明网络故障。</text>
+<text x="32" y="533" font-size="15" fill="#172b40" font-weight="650" text-anchor="start">判卷</text>
+<text x="96" y="533" font-size="15" fill="#465f76" font-weight="400" text-anchor="start">原稿需双判都过。重读、加成败、再加耗时各独立复核两遍，每稿双判，四次均过才算通过。分歧和缺判均未计入通过。</text>
+<text x="96" y="558" font-size="15" fill="#465f76" font-weight="400" text-anchor="start">沿用 V4 对机制暂时未定的判分。五题都已见过，重复判卷不会增加独立故障数。</text>
+</g>
+</svg>
