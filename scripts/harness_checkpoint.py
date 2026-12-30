@@ -2736,6 +2736,31 @@ def evidence_review_observation(folder):
     )
 
 
+def bounds_result(folder):
+    for name, digest in (
+        (
+            "MAIL_PHASE_BOUNDS.json",
+            "416ba46879e481312793e06acece78cd83fc3ae59aa21ed096bb4f893ef99421",
+        ),
+        (
+            "MAIL_PHASES.json",
+            "d6412ea6d46cb8e9433ba0f21660e31aecc8333cd432c1dae04c60e572c6bc1c",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for bounds_result")
+    return (
+        "**[只有一次查明细的机会](HARNESS_TRANSFER.md#第二百九十六轮结果)。** 每个日志差允许偏离 20 ms 时，单看发信计时完整判对 36/72，单看清车为 24/72。"
+        "先发信、仍未定再取清车，读 108 项和读全 144 项结论逐单一致。误差放宽到 50 ms 后两种顺序都要读全。"
+        "此处只少看记录，尚未证明能省埋点。"
+    )
+
+
 def phase_result(folder):
     for name, digest in (
         (
@@ -3962,6 +3987,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{bounds_result(folder)}
 
 {phase_result(folder)}
 
