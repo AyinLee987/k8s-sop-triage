@@ -2736,6 +2736,27 @@ def evidence_review_observation(folder):
     )
 
 
+def remaining_errors(folder):
+    for name, digest in (
+        (
+            "MONITOR_SURVIVORS.json",
+            "71acd4f07abe6dc8ad0d6aeee99020fdad133bdb39798cccda8b94cd0b2d35d6",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for remaining_errors")
+    return (
+        "**[会算，仍没找到写错的那行](HARNESS_TRANSFER.md#第二百八十四轮结果)。** 旧稿前半段改好以后，8 次复核都写出了正确的 CPU 配额，"
+        "却没有一次直接指出根因表或总结里仍写错的那一句。主稿 11 种未修完的版本中，前三条提醒连续两遍都能指到最早未修的已知错误，"
+        "普通复核为 6/11，加样本和单位提醒为 4/11。只取首条两组均 0/11，很多首条提醒指出了其他问题。"
+    )
+
+
 def scope_results(folder):
     for name, digest in (
         (
@@ -3753,6 +3774,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{remaining_errors(folder)}
 
 {scope_results(folder)}
 
