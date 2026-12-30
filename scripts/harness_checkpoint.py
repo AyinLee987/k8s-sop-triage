@@ -2736,6 +2736,33 @@ def evidence_review_observation(folder):
     )
 
 
+def probe_result(folder):
+    for name, digest in (
+        (
+            "TICKET_PROBE.json",
+            "9f56a996fc76eacc64596feb1bda3b8fe0c79c17295b732132019b24be4268ef",
+        ),
+        (
+            "TICKET_PROBE.svg",
+            "dfed64930e9d64a9ef23d912c91c912eb777635f65b044dfc6fd2b177fa24f0b",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for probe_result")
+    return (
+        "**[五道真实集群旧题，补充探针耗时后稳定通过 2/5 → 4/5](HARNESS_TRANSFER.md#第二百八十七轮结果)。** "
+        "重读和只给检查成败都过 2 题。只增加成功检查中超过 100 毫秒的次数，商品目录和 Redis 两题都由调用路径缩小到具体故障端。"
+        "每题一份现场原稿，各条件复核两遍并逐稿双判。两题原稿均未定端点，尚未验证能否纠正明确错指另一端的判断。"
+        "纯 CPU 限流题仍把已知在采样前结束的广告故障列作次因，暂不自动改稿。"
+        "\n\n![按题核对慢探针和盲评结果](TICKET_PROBE.svg)"
+    )
+
+
 def incident_weight_result(folder):
     for name, digest in (
         (
@@ -2754,7 +2781,7 @@ def incident_weight_result(folder):
         "**[独立复核的收益集中在两题](HARNESS_TRANSFER.md#第二百八十八轮结果)。** "
         "把没有次因的 51 份也算上，要求整题双判通过且列齐真因，原稿 41/84，独立复核 52/84。"
         "去掉两道题，剩余 16 题从 39/71 到 41/71，两份新增通过都依赖移出未定线索。"
-        "另一人再查是否有证据推翻原判断，这批没有误移真因或未定项，但稳定新增通过的两份都来自 FV01。每遍还需人审 13、11 份。"
+        "再用独立会话查是否有证据推翻原判断，这批没有误移真因或未定项，但稳定新增通过的两份都来自 FV01。每遍还需人审 13、11 份。"
     )
 
 
@@ -3819,6 +3846,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{probe_result(folder)}
 
 {incident_weight_result(folder)}
 
