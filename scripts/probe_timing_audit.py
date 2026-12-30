@@ -12,7 +12,8 @@ from scripts import probe_success as prev
 s, h, need = prev.s, prev.h, prev.need
 FOLDER = "isolated316"
 RUNNER = "9af8d7d3ea2da66b6ec87c04c19b05d5df4c2a423bf0be54c9a477ab6f3035ac"
-OPERATOR = "60c13501c6f24196db65b8bb1e1a2dc5ea56c3ac2a9de0724470060b0359d056"
+FIRST_OPERATOR = "60c13501c6f24196db65b8bb1e1a2dc5ea56c3ac2a9de0724470060b0359d056"
+OPERATOR = "6908fba6ef3486531d8f694bc56d046a01fbe673650df83a261c5f687ea49b77"
 CASES = tuple(fx.CASES)
 
 
@@ -32,6 +33,11 @@ def receipt(folder):
         )
     }
     need(h.digest(scripts) == OPERATOR)
+    saved = (folder.parent / "services316v1.py").read_bytes()
+    need(
+        h.digest({**scripts, "services": hashlib.sha256(saved).hexdigest()})
+        == FIRST_OPERATOR
+    )
     need(
         sum(p.stat().st_size for p in folder.rglob("*") if p.is_file()) < 512 * 1024**2
     )
@@ -96,6 +102,26 @@ def instrumentation(timing, raw, case):
     view = {"modes": timing["modes"], "scope": coverage(events, first, last, group)}
     if "missing" in cp:
         return {**view, "tcp": None, "window": None}
+    if cp.get("version") == 2:
+        from experiments.business import probe_timing_clocks as clocks
+
+        need(case != CASES[0])
+        try:
+            diagnostic = clocks.diagnostics(cp, first, last)
+        except ValueError:
+            return {
+                **view,
+                "tcp": None,
+                "window": None,
+                "clock": {"type": "unverified"},
+            }
+        tcp = diagnostic.pop("tcp")
+        return {
+            **view,
+            "tcp": tcp,
+            "window": diagnostic.pop("window"),
+            "clock": diagnostic,
+        }
     summary = meter.summarize(cp["batch"])
     need(summary == cp["endpoints"])
     a, b = cp["batch"]["start"], cp["batch"]["end"]
@@ -128,6 +154,8 @@ def route(selected, tcp):
     if len(selected) != 1 or not tcp or selected[0] not in tcp:
         return None
     item = tcp[selected[0]]
+    if item.get("clock_uncertain"):
+        return None
     n, k = item["success"], item["slow"]
     if n < 10:
         return None
@@ -179,6 +207,9 @@ def intake(folder, index):
 def project(paper):
     return {
         **s.project(paper),
+        "clock": paper.get(
+            "clock", {"type": "missing" if not paper["tcp"] else "primary"}
+        ),
         **{
             k: paper[k]
             for k in (

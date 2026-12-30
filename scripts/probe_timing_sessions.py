@@ -15,6 +15,8 @@ SEED = 202612316
 TCP_NOTE = "同一采样时段内，另从压测 Pod 向配置了 gRPC 存活检查的 Pod 的该端口做独立 TCP 建连。每端 12 次，间隔约 12 秒，每次超时 1 秒。只建连，不发 RPC。成功中位数的单位为毫秒，慢次数只含成功中超过 100 毫秒的连接。此起点与节点探针不同，也没有复用实际业务连接，不能逐笔相减。"
 APP_REASON = "投入的是推荐服务端应用处理前的等待，业务与健康检查均经过，未在网络注入延迟。服务端在业务接收日志之前的处理、拦截、分派或应用排队均属应用侧。仅说发生在入口之前而不区分路径和进程，不能当作已经指明机制。"
 FOLDER = "timing316"
+CLOCK_NOTE = "单次连接耗时按容器单调钟计，clock_uncertain 为连接期间两钟增量相差超过 10 毫秒的笔数，有此类样本的端口不能定论。"
+SUPPLEMENT = "本批墙钟与单调计时核对未通过，仅有同窗执行边界与各轮单调计时可核，连接数据只能作补充观察。"
 
 
 def reference(case):
@@ -51,7 +53,16 @@ def grade_prompt(case, report):
 def rules():
     need(s.rule() == s.RULE)
     return h.digest(
-        [s.RULE, p.NOTE, TCP_NOTE, ARMS, SEED, [reference(k) for k in CASES]]
+        [
+            s.RULE,
+            p.NOTE,
+            TCP_NOTE,
+            CLOCK_NOTE,
+            SUPPLEMENT,
+            ARMS,
+            SEED,
+            [reference(k) for k in CASES],
+        ]
     )
 
 
@@ -80,6 +91,10 @@ def prompt(paper, arm):
         obj = json.loads(text.removeprefix(q.REQUEST))
         table = obj["附表"]
         table["说明"] += TCP_NOTE
+        if paper.get("clock", {}).get("type") in ("primary", "supplement"):
+            table["说明"] += CLOCK_NOTE
+            if paper["clock"]["type"] == "supplement":
+                table["说明"] += SUPPLEMENT
         measured = paper["tcp"]
         need(measured and measured.keys() == audit.fx.PORTS.keys())
         found = []

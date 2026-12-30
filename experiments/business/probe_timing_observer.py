@@ -67,6 +67,12 @@ def summarize(batch):
     start, end = batch["start"], batch["end"]
     rows = batch["rows"]
     require(131 < end - start < 151 and len(rows) == N * len(fixture.PORTS))
+    require(abs(end - start - rows[-1][-1]) < 1.5)
+    return readings(rows)
+
+
+def readings(rows):
+    require(len(rows) == N * len(fixture.PORTS))
     results = {}
     for idx, (turn, service, ok, duration, offset) in enumerate(rows):
         k, i = divmod(idx, len(fixture.PORTS))
@@ -76,7 +82,6 @@ def summarize(batch):
             PERIOD * turn <= offset < PERIOD * (turn + 1)
             and (not idx or offset >= rows[idx - 1][-1])
         )
-        require(abs(end - start - rows[-1][-1]) < 1.5)
         series = results.setdefault(service, [])
         if ok:
             series.append(duration)
