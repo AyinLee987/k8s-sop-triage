@@ -130,10 +130,10 @@ def receipts(messages):
     return meta, rows
 
 
-def sources():
+def sources(*, controls=CONTROLS):
     cases = {**gap.trial.archive(), **gap.a.transfer.archive()}
     papers = {}
-    for name in (FOCUS, *CONTROLS):
+    for name in (FOCUS, *controls):
         index = next(
             k for k, v in transfer.archive_check.BATCHES.items() if name[:4] in v
         )
