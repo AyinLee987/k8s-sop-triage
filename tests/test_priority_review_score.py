@@ -104,3 +104,57 @@ def test_empty_missing_grid_does_not_manufacture_negative_grades():
     assert x["all"]["counts"]["O"]["v4"] == {"missing": 15}
     assert x["no_report"] == 60 and x["judge_unavailable"] == 30
     assert not x["all"]["AB"]["gain"] and not x["all"]["AB"]["loss"]
+
+
+def test_completed_crossover_matches_the_sealed_reviews_and_all_judge_slots():
+    from scripts import priority_claims as c
+
+    result = s.verified()
+    d = s.h.get(s.DOC)["data"]
+    assert (
+        s.h.digest([d["assignments"], d["reviews"], d["references"]])
+        == "5fafae0353b48ffaf4efb748d9dba11d9d53a275d927419992bf0e8706ffa48e"
+    )
+    assert (
+        d["grade_digest"]
+        == "e83114e3f7994201374f206943e32926b31cf24b4644b4299567395fcb07fc8e"
+    )
+    assert len(d["reviews"]) == 60 and len(d["grades"]) == 150
+    assert result["no_report"] == result["judge_unavailable"] == 0
+    assert (
+        result["references"]["B"]["found"] == result["references"]["B"]["cited"] == 267
+    )
+    assert c.verified()
+    for row in c.h.get(c.DOC)["data"]["details"].values():
+        j = row["job"]
+        assert d["assignments"][j] == [row["episode"], "B", row["rep"]]
+        assert d["reviews"][j]["marks"]["refs"] == row["refs"]
+    for a in "OAB":
+        answer_rows = [
+            d["grades"][j]["marks"] for j, v in d["judge_jobs"].items() if v[1] == a
+        ]
+        assert len(answer_rows) == (30 if a == "O" else 60)
+        assert sum(r["success"] for r in answer_rows) == {"O": 8, "A": 10, "B": 14}[a]
+
+
+def test_report_level_stability_does_not_hide_a_lost_cause_in_a_failed_case():
+    z = s.verified()
+    counts = z["all"]["counts"]
+    assert [counts[a]["v4"]["yes"] for a in "OAB"] == [4, 2, 3]
+    assert [counts[a]["position"] for a in "OAB"] == [10, 10, 8]
+    assert [counts[a]["credit"] for a in "OAB"] == [8, 8, 7]
+    assert all(counts[a]["v4"] == counts[a]["strict"] for a in "OAB")
+    assert sum(counts[a]["judge_disagreements"] for a in "OAB") == 0
+    assert z["all"]["AB"]["table"] == {
+        "no_no": 11,
+        "no_split": 1,
+        "split_yes": 1,
+        "yes_yes": 2,
+    }
+    assert z["all"]["AB"]["lost_causes"] == [["FL08-r2", 1]]
+    assert z["all"]["AB"]["uncertain_causes"] == [["FL08-r1", 2]]
+    assert z["flagged"]["AB"]["table"] == {"no_no": 4, "yes_yes": 1}
+    for key in ("OA", "OB"):
+        assert z["all"][key]["gain"] == ["FL07-r2"]
+        assert z["all"][key]["loss"] == ["FL10-r2", "FV08-r3"]
+    assert not z["all"]["AB"]["questions"] and not z["all"]["AB"]["loss"]

@@ -11,7 +11,7 @@ from triage.redecision import require
 
 h = trial.h
 DOC = trial.routing.DOC.with_name("PRIORITY_REVIEW.json")
-DIGEST = None
+DIGEST = "d4ea2f025ff63ec7d48c263905a3025a135f2e7ef8ad35ad8164c4e462fa4914"
 ARMS = ("O", *trial.ARMS)
 METRICS = ("success", "strict")
 
