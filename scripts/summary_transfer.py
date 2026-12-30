@@ -11,7 +11,7 @@ from scripts import summary_referral as rule
 
 h, need, v, w = old.h, old.need, rule.v, old.w
 DOC = rule.DOC.with_name("SUMMARY_TRANSFER.json")
-DIGEST = "PENDING"
+DIGEST = "08005c62271cb56d9d59bc897af95cde960fbe909d2611843fd96bb1fcc18da8"
 
 
 def ranges(text, items):

@@ -51,3 +51,17 @@ def test_same_report_has_other_trigger():
     summary = s.analyze({"t": sample})
     assert summary["joint"] == [0, 1] and summary["covered"] == [0, 0]
     assert summary["strict"] == 1 and summary["strict_covered"] == [0, 0]
+
+
+def test_locked_transfer_is_one_positive_service():
+    obj = s.check()
+    earlier = obj["score"]["previous"]
+    assert earlier["states"] == {"non_target": 3}
+    study = obj["score"]["workorders"]
+    assert study["states"] == {"matched": 23, "duplicated": 1, "non_target": 8}
+    assert study["strict_covered"] == study["covered"] == study["joint"] == [0, 23]
+    assert {
+        r["meta"][0]
+        for r in obj["rows"]["new"].values()
+        if any(i["state"] == "matched" for i in r["secondary"])
+    } == {"FL04"}
