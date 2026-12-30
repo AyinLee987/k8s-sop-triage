@@ -16,6 +16,7 @@ from scripts import endpoint_cue_score as score
 h, need = q.h, q.need
 DOC = Path(__file__).resolve().parents[1] / "docs" / "ENDPOINT_CUE_SUPPORT.json"
 DIGEST = None
+RECORDS = "5d589a2b56b56aa1731775839ece9bb80bdd6373a4f3211d97d92a5b23a1b7f5"
 SITES = ("path", "conflict", "other")
 TYPES = ("probe", "draft", "none")
 
@@ -136,9 +137,32 @@ def project(annotation, draft, paper):
     if annotation["counts"]:
         need(quote and draft["panel"] is not None)
         numbers = {int(x) for x in re.findall(r"(?<!\d)\d+(?!\d)", quote)}
-        for ref, num, total in annotation["counts"]:
-            need(ref in draft["panel"]["rows"])
-            need({num, total} <= numbers)
+        rows = draft["panel"]["rows"]
+        counts = annotation["counts"]
+        for ref, num, total in counts:
+            need(ref in rows)
+            row = rows[ref]
+            need([row["成功中超过100ms次数"], row["success"]] == [num, total])
+        if not all({num, total} <= numbers for _, num, total in counts):
+            # Some drafts cite a target and the combined count of *all*
+            # other gRPC checks. Rebuild that denominator from visible rows.
+            target = [
+                (ref, num, n)
+                for ref, num, n in counts
+                if rows[ref]["service"] == annotation["site"]
+            ]
+            need(len(target) == 1 and "合计" in quote and "gRPC" in quote)
+            ref, num, n = target[0]
+            need(rows[ref]["mode"] == "grpc" and {num, n} <= numbers)
+            peers = {
+                k
+                for k, r in rows.items()
+                if k != ref and r["mode"] == "grpc" and r["status"] == "ok"
+            }
+            need(peers and peers | {ref} == {x[0] for x in counts})
+            slow = sum(rows[k]["成功中超过100ms次数"] for k in peers)
+            total = sum(rows[k]["success"] for k in peers)
+            need({len(peers), slow, total} <= numbers and f"{len(peers)} 个" in quote)
     return {
         **annotation,
         "claim": span(text, annotation["claim"]),
@@ -198,13 +222,45 @@ def derive(archive, records):
     return {"cells": cells, "totals": totals}
 
 
+def check_controls(bundle):
+    """Verify the two repeated control observations against the private drafts."""
+    for case in score.CONTROLS:
+        for draft in bundle[case]["drafts"].values():
+            text = draft["report"]
+            obj, state = q.old.diagnosis_block(text)
+            need(state == "complete")
+            causes = obj["root_causes"]
+            if case == "FL09":
+                need(
+                    q.old.labels(text)
+                    == [[["productcatalogservice"], "primary", "config"]]
+                )
+                need("EXTRA_LATENCY=290ms" in causes[0]["cause"])
+            else:
+                need(
+                    case == "FL01"
+                    and q.old.labels(text)
+                    == [
+                        [["currencyservice"], "primary", "cpu"],
+                        [["adservice"], "secondary", "network"],
+                    ]
+                )
+                line = causes[1]["explains"]
+                need(
+                    "424" in line
+                    and re.search(r"贡献(?:均)?(?:为)?\s*0(?![\d.])", line)
+                )
+
+
 def recover(root, notes, archive):
     bundle = private_inputs(root)
+    check_controls(bundle)
     need(set(notes) == index(archive).keys())
     records = {}
     for k in score.NETWORK:
         for key, draft in bundle[k]["drafts"].items():
             records[key] = project(notes[key], draft, bundle[k])
+    need(h.digest(records) == RECORDS)
     return {"records": records, "summary": derive(archive, records)}
 
 
@@ -213,5 +269,6 @@ def check():
 
     archive = endpoint_cue_archive.check()
     obj = h.get(DOC)
+    need(h.digest(obj["records"]) == RECORDS)
     need(h.digest(obj) == DIGEST and derive(archive, obj["records"]) == obj["summary"])
     return obj

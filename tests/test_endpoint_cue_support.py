@@ -1,5 +1,7 @@
 """Bind the endpoint audit to anonymized drafts, independently of vote labels."""
 
+import json
+
 import pytest
 
 from scripts import endpoint_cue_support as s
@@ -132,3 +134,65 @@ def test_private_view_hides_arm_and_identifiers():
     p = s.packets(papers, reports)["FL03"]
     assert p["original"] == "redis-cart… … 34/34"
     assert list(p["drafts"].values()) == [{"report": p["original"], "panel": None}]
+
+
+def test_control_observations_do_not_accept_nonzero_contribution():
+    def record(name, role, mechanism, **rest):
+        return {"object": name, "role": role, "mechanism": mechanism, **rest}
+
+    def pack(*claims):
+        text = s.h.encode({"root_causes": list(claims)})
+        return {"drafts": {"id": {"report": text}}}
+
+    fixture = {
+        "FL01": pack(
+            record("currencyservice", "primary", "cpu"),
+            record(
+                "adservice",
+                "secondary",
+                "network",
+                explains="对 424 笔请求贡献均为 0 ms。",
+            ),
+        ),
+        "FL09": pack(
+            record(
+                "productcatalogservice",
+                "primary",
+                "config",
+                cause="EXTRA_LATENCY=290ms",
+            )
+        ),
+    }
+    s.check_controls(fixture)
+    for invalid in ("1", "0.1", "02"):
+        raw = s.h.encode(fixture).replace(" 0 ms", " " + invalid + " ms")
+        with pytest.raises(ValueError):
+            s.check_controls(json.loads(raw))
+
+
+def test_named_service_and_combined_peers_are_recomputed_from_the_actual_panel():
+    panel = s.q.v.panel(s.q.old.check()["cases"]["FL02"]["probe"], "C")
+    counts = [
+        [k, r["成功中超过100ms次数"], r["success"]]
+        for k, r in panel["rows"].items()
+        if r["mode"] == "grpc" and r["status"] == "ok"
+    ]
+
+    def project(caption, items):
+        claim = "购物车一侧出现了异常。"
+        n = {
+            **note(),
+            "site": "cartservice",
+            "claim": claim,
+            "evidence": caption,
+            "counts": items,
+        }
+        return s.project(n, {"panel": panel, "report": claim + caption}, {})
+
+    caption = "购物车 17/17，其他 8 个 gRPC 服务合计 0/165 次慢。"
+    project(caption, counts)
+    for bad in ("0/181", "1/165", "0/153"):
+        with pytest.raises(ValueError):
+            project(caption.replace("0/165", bad), counts)
+    with pytest.raises(ValueError):
+        project(caption, counts[1:])
