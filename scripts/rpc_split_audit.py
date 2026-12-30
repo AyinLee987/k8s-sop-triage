@@ -105,3 +105,164 @@ def sealed(scene):
     )
     need(tuple(s for s in events if s in order) == order)
     return h.digest(meta)
+
+
+ticket = previous.s.audit.audit
+
+
+def resources(text):
+    """Retain the CPU columns shown on the ticket. Strip Pod suffixes and relative ages."""
+    intro = "以下是本次实时测得的 Pod 汇总指标。"
+    need(text.count(intro) == 1)
+    rows = [s for s in text.split(intro)[1].splitlines() if s.startswith("|")]
+    need(
+        [x.strip() for x in rows[0].split("|")[3:6]]
+        == ["CPU 用量(m, 窗口)", "CPU 上限(m)", "被限流周期占比(窗口)"]
+    )
+    result = {}
+    for line in rows[2:]:
+        cells = [x.strip() for x in line.split("|")]
+        need(len(cells) == 12)
+        match = re.fullmatch(r"([a-z0-9-]+)-[a-z0-9]{8,10}-[a-z0-9]{5}", cells[1])
+        need(match and match[1] not in result)
+        need(all(re.fullmatch(r"[0-9.%（）()/ -]+", v) for v in cells[3:6]))
+        result[match[1]] = dict(
+            zip(("used_m", "limit_m", "throttle"), cells[3:6], strict=True)
+        )
+    need(set(result) == ticket.probe.SERVICES)
+    return dict(sorted(result.items()))
+
+
+def connection(proof, begin, end):
+    need(proof["begin"] == begin and proof["end"] == end and begin < end)
+    need(
+        proof["initial"] == proof["final"]
+        and re.fullmatch("[a-f0-9]{64}", proof["initial"])
+    )
+    cp = proof["connections"]
+    if "missing" in cp:
+        return None, {"status": "missing"}
+    need(cp["version"] == 4)
+    margins = previous.margins(cp, begin, end)
+    try:
+        checked = previous.meter.diagnostics(cp, begin, end)
+    except ValueError:
+        return None, {"status": "unverified", "margins": margins}
+    return checked["bins"], {"status": checked["type"], "margins": margins}
+
+
+def business(record, case):
+    events = record["events"]
+    begin, end = record["begin"], record["end"]
+    summary = fixture.activity(
+        events, begin, end, case, previous.jitter_delays.verified()
+    )
+    need(summary == record["modes"])
+    observed = fixture.page(events, begin, end)
+    need(all(v["n"] == summary["business"]["eligible_n"] for v in observed.values()))
+    return summary, observed if summary["eligible"] else None
+
+
+def panel(raw, probe):
+    from copy import deepcopy
+
+    from scripts import probe_success
+
+    rows = deepcopy(probe)
+    for r in previous.prev.recovered(raw):
+        entry = rows["rows"][r["index"] - 1]
+        need(entry["service"] == r["service"] and entry["slow"] is None)
+        entry["slow"] = r["counter"]["slow"]
+    visible = probe_success.q.panel(rows, "C")
+    visible["说明"] += probe_success.NOTE
+    return visible
+
+
+def report(scene, case, uid):
+    from datetime import datetime
+
+    digest = sealed(scene)
+    lines = (scene / "status").read_text("utf8").splitlines()
+
+    def stamp(label):
+        (point,) = [x.split(" ", 1)[0] for x in lines if x.split(" ", 1)[1] == label]
+        return datetime.fromisoformat(point).timestamp()
+
+    pre, ready = stamp("healthy comparison"), stamp("confirmed, waiting 600s")
+    need(pre + 165 <= stamp("settle ok") <= stamp("confirm ok") <= ready)
+    need(
+        ready + 600
+        <= stamp("collect")
+        <= stamp("ready")
+        <= stamp("restoring")
+        <= stamp("recovered")
+    )
+    since, until = [(scene / key).read_text().strip() for key in ("since", "until")]
+    times = [datetime.fromisoformat(x).timestamp() for x in (since, until)]
+    baseline, raw, ctrl, timing, obs = [
+        h.get(scene / (k + ".json"))
+        for k in ("baseline", "measure", "control", "timing", "obs")
+    ]
+    need(
+        raw["start"]["start"] >= ready + 450
+        and raw["start"]["data"]["node"] == baseline["end"]["data"]["node"]
+    )
+    first = previous.s.audit.pre_window(baseline, uid, pre, ready)
+    probe = ticket.verify_pair(raw, uid, *times)
+    need(ticket.remediate.reliable_observation(obs))
+    ticket.link(obs, since, probe)
+    description = ticket.remediate.describe(obs, checkout=True)
+    original = (scene / "ticket.txt").read_text("utf8")
+    need("监控看到的用户侧情况：" + description in original)
+    start, stop = raw["start"]["end"], raw["observed"]
+    results = {
+        "healthy": connection(ctrl, baseline["start"]["end"], baseline["end"]["start"]),
+        "incident": connection(timing, start, stop),
+    }
+    views = {w: r[0] for w, r in results.items()}
+    modes, measure = business(timing, case)
+    selected = previous.s.audit.choose(probe)["slow"]
+    initial = {
+        "工单": description,
+        "资源": resources(original),
+        "存活检查": panel(raw, probe),
+    }
+    return {
+        "digest": digest,
+        "initial": initial,
+        "control_s": first["interval_s"],
+        "sampling_s": round(stop - start, 3),
+        "clocks": {w: r[1] for w, r in results.items()},
+        "tcp": views,
+        "modes": modes,
+        "timing": measure,
+        "slow": selected,
+        "route": previous.route(selected, views),
+    }
+
+
+def intake(folder, index):
+    row = validate(folder)[index]
+    return report(
+        folder / row["slot"], row["case"], h.get(folder / "binding.json")["uid"]
+    )
+
+
+def release(folder):
+    data = intake(folder, 0)
+    return {"case": CASES[0], "seal": h.digest(data), "digest": data["digest"]}
+
+
+def collect(folder, *, closed=True):
+    rows = validate(folder)
+    need(h.get(folder / "first-audit-ok.json") == release(folder))
+    if closed:
+        proof = h.get(folder / "closed.json")
+        need(
+            proof["recovered"] == 4
+            and proof["temporary_nodes"] == 0
+            and proof["original_ready"] == 15
+        )
+    instances = [h.get(folder / r["slot"] / "instances.json")[1] for r in rows]
+    need(len(set(instances)) == len(rows))
+    return {r["case"]: intake(folder, i) for i, r in enumerate(rows)}
