@@ -10,7 +10,7 @@ from scripts import nic_workorder as w
 
 q, need, h = w.q, w.need, w.h
 SEED = 20261232681
-SIGN = "PENDING"
+SIGN = "c9d5c6acb15dddd481b2d774431e3b0891a2f9c575a737d2655cae6f3b881f53"
 STANCE = ["endpoint", "path", "possible", "uncertain", "exclude", "mixed", "absent"]
 EXT = h.schema(stance=STANCE, statement="string")
 SHAPE = h.schema(v4=grade.SHAPE, scope=EXT)
