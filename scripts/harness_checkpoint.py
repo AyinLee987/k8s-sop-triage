@@ -2736,6 +2736,29 @@ def evidence_review_observation(folder):
     )
 
 
+def fork_results(folder):
+    for name, digest in (
+        (
+            "HANDOFF_FORKS.json",
+            "c0befaa6a66bdf6af6e6b8902208d479fa4452f8052b7c0d4f8a488e0666bcda",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for fork_results")
+    return (
+        "**[不看初审也能改对相同的 6 项](HARNESS_TRANSFER.md#第二百八十六轮结果)。** "
+        "33 份含次因的稿件来自 11 道旧题。要求整题双判通过且清单列齐真因，原稿 5 份、直接采纳初审 11 份、复核 16 份。"
+        "复核比初审救回 7 份、改坏 2 份。两遍中看到或没看到初审的动作逐份一样。"
+        "逐项改动初审后，31 个有标签的决定都没跟着翻转，含 1 个即使给对初审仍误撤的真因。"
+        "另有 6 次分支缺测。收益来自重新读稿的可能性更大，没找到先改初审再续跑的额外收益。"
+    )
+
+
 def remaining_errors(folder):
     for name, digest in (
         (
@@ -3774,6 +3797,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{fork_results(folder)}
 
 {remaining_errors(folder)}
 
