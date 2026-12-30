@@ -115,3 +115,23 @@ def test_all_criteria_must_hold(issue):
     else:
         a["main"]["near"] = [1, 9]
     assert not s.decide(data)["consider_validation"]
+
+
+def test_released_trials_filter_clocks_and_keep_the_simple_counterexample():
+    batch = s.load_inputs()
+    outcome = s.verified()
+    assert outcome["checks"]["spread"] == "lower"
+    assert all(v == "higher" for k, v in outcome["checks"].items() if k != "spread")
+    assert not outcome["consider_validation"]
+    assert batch["R318-H03"]["step"] == 16
+    assert batch["R318-H03"]["clock_drop"] == 2
+    cases = [outcome["scenes"][k] for k in s.CASES[-4:]]
+    assert [r["main"]["adjacent"] for r in cases] == [
+        [1, 25],
+        [7, 22],
+        [4, 26],
+        [0, 20],
+    ]
+    assert [r["spread"] for r in cases] == [194, 177, 183, 185]
+    assert [r["short"]["on_logged_ms"] for r in cases] == [1, 7, 4, 0]
+    assert [r["short"]["exchangeable"] for r in cases] == [208, 203, 201, 194]

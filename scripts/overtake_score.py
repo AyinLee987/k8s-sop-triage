@@ -12,8 +12,8 @@ from scripts import jitter_score as trial
 h, need = trial.h, trial.need
 LOCK = trial.DOC.with_name("OVERTAKE_INPUT.json")
 DOC = trial.DOC.with_name("OVERTAKE.json")
-INPUT = None
-DIGEST = None
+INPUT = "c29df606a5c2fb11f8abd15825daa1d957af64bab9028f5ad4b2546f2a884f07"
+DIGEST = "3515b6fb81a8d122161972988a94b1b762e0cd36c29ab8001fa1dda3a88067e7"
 SEED = 202612319
 REPS = 999
 MS = 1_000_000

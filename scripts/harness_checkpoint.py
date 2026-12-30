@@ -2736,6 +2736,30 @@ def evidence_review_observation(folder):
     )
 
 
+def overtake_result(folder):
+    for name, digest in (
+        (
+            "OVERTAKE_INPUT.json",
+            "62dc6866fc15d31f051e50b73e50aa17b27fa1c1f6131a92a907dc671bdb8901",
+        ),
+        (
+            "OVERTAKE.json",
+            "79ad104f592eebed9f94a685213d4a0b80b4548c8505d050e4ff58ff0ba4baf5",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for overtake_result")
+    return (
+        "**[第三场的第 16 次查询已经能看出 4/26 对请求晚发先完成](HARNESS_TRANSFER.md#第三百一十九轮结果)。** "
+        "两场网络为 1/25、0/20。只用商品耗时的 P90 减 P10 也能划开新四场，但这条线用到三场旧网络时方向相反。逆序不作为自动派单依据。"
+    )
+
+
 def cadence_result(folder):
     for name, digest in (
         (
@@ -4507,6 +4531,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{overtake_result(folder)}
 
 {cadence_result(folder)}
 
