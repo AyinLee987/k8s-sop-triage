@@ -2736,6 +2736,30 @@ def evidence_review_observation(folder):
     )
 
 
+def priority_recovery_result(folder):
+    for name, digest in (
+        (
+            "PRIORITY_RECOVERY.json",
+            "51c96c86fcf83e48a1481207d36845cf151b0d79c00288e1811087226ea35741",
+        ),
+        (
+            "PRIORITY_OUTCOMES.json",
+            "9e303bc3cccc56fc8fa7d9742dd223c100aee6b8da1a560c9c15f233ec8e930c",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for priority_recovery_result")
+    return (
+        "**[提前点准 23 份，原 Agent 仍有 14 份没过](HARNESS_TRANSFER.md#第三百零七轮结果)。** "
+        "16 份后来同目标查到了数据，只有 1 份能确认只修问题字段。14 份未过涉及 10 道题，仍不能据此断言首次报错导致误诊。"
+    )
+
+
 def priority_jq_result(folder):
     for name, digest in (
         (
@@ -4247,6 +4271,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{priority_recovery_result(folder)}
 
 {priority_jq_result(folder)}
 
