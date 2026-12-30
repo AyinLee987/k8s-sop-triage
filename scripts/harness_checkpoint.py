@@ -2736,6 +2736,26 @@ def evidence_review_observation(folder):
     )
 
 
+def page_superset_result(folder):
+    for name, digest in (
+        (
+            "MONITOR_PAGE_SUPERSETS.json",
+            "a0ea931dbc518fe8fa757f49b16ae475495eca95adce97fd383f30c735a940f1",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for page_superset_result")
+    return (
+        "**[日志多了，证据也可能丢了](HARNESS_TRANSFER.md#第三百零二轮结果)。** 交接第二次补页只按新增数换，一份从 61 条增至 65 条，却丢 8 条已有记录，两项下限都下降。"
+        "要求保住记录并限制单页代价后，84 条交接补齐两项的从 74 增至 76，没改坏。两次救回来自同一份旧稿。更早的 12 条仍为 8 条补齐，暂不自动换页。"
+    )
+
+
 def shipping_order_result(folder):
     for name, digest in (
         (
@@ -4101,6 +4121,8 @@ def checkpoint(folder=ROOT):
 ### Agent 能自己指出哪一步出了问题吗？
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{page_superset_result(folder)}
 
 {shipping_order_result(folder)}
 
