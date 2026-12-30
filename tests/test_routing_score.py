@@ -79,3 +79,44 @@ def test_locked_input_counts_do_not_credit_missing_windows():
     assert len(old) == 34 and not any(r.direction(v) for v in old)
     assert len(new) == 18 and sum(r.direction(v) is not None for v in new) == 15
     assert sum(r.trigger(v) for v in new) == 5
+
+
+def test_released_matches_and_public_location_references():
+    from scripts import jitter_trace as old
+
+    data = r.verified()
+    records = r.s.load_inputs()["records"]
+    assert data["decision"]["consider_validation"]
+    assert data["decision"]["stable_hits"] == 5 and data["decision"]["best_simple"] == 4
+    assert data["orders"] == {"network": 12, "app": 4, "missing": 2}
+    assert data["cost"]["reference"]["issues"] == 2
+    assert data["cost"]["locator"]["issues"] == 4
+    assert data["cost"]["triggered_only"]["with_usage"] == 10
+    assert data["old"]["coverage"] == {
+        "service": 34,
+        "term": 34,
+        "both": 32,
+        "stance": 18,
+    }
+    for k in data["decision"]["triggered"]:
+        v = data["reports"][k]
+        _, case, arm, i = k.split("-")
+        assert v["target_location"] == [0, old.PASSAGES[(case, arm, int(i))][0]]
+        assert v["pointers"]["agreement"]["location"] == v["target_location"]
+    early = "318-H02-G-1"
+    assert r.at(records[early], data["reports"][early]["reference"]["app"]) == [0, 54]
+    assert old.PASSAGES[("H02", "G", 1)][0] == 56
+    control = [v for v in data["reports"].values() if v["signal"] and not v["alert"]]
+    assert len(control) == 10 and sum(v["text_alert"] is False for v in control) == 8
+    assert sum(v["text_alert"] is True for v in control) == 0
+    assert (
+        sum(
+            v["reference_conflict"] is False and v["text_alert"] is False
+            for v in control
+        )
+        == 6
+    )
+    assert data["reports"]["318-H03-original-1"]["pointers"]["both"]["location"] == [
+        0,
+        68,
+    ]

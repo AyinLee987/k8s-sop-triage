@@ -9,7 +9,7 @@ from scripts import routing_sessions as s
 
 h, need = s.h, s.need
 DOC = s.LOCK.with_name("ROUTING.json")
-DIGEST = None
+DIGEST = "ace326afdda3bf18c210bcdb2ee4ef60d7e6020908654217740de1fbc095703d"
 METHODS = ("service", "term", "both", "stance")
 PICKS = ("first_run", "second_run", "agreement")
 
