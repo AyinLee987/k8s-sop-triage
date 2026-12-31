@@ -2736,6 +2736,44 @@ def evidence_review_observation(folder):
     )
 
 
+def ticket_follow_observation(folder):
+    for name, digest in (
+        (
+            "TICKET_TRACE.json",
+            "bc9801b8feff2214564c89ab003b4101096f26d852ddba21903444bfe7249746",
+        ),
+        (
+            "TICKET_FOLLOW.json",
+            "7c6651e380816e0c13e1d63d19675a707714c25821516c5e5ac06faea5227e16",
+        ),
+        (
+            "TICKET_FOLLOW_RUN.json",
+            "dd6447f69684e0921d08deabd21b5479e062d01a4893ad16dc91f8531906f8fc",
+        ),
+        (
+            "TICKET_FOLLOW_RESULT.json",
+            "21e7888bdd491601587ca9f783c7708702242a04a325b73a678273cf7d03dc4f",
+        ),
+        (
+            "TICKET_FOLLOW.html",
+            "849e674f987cbdec14928381af8de6c4b5332ec3b59252cfdfc9ee46bee280f1",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for ticket_follow_observation")
+    return (
+        "**[补追踪会在哪一步改错？](HARNESS_TRANSFER.md#第四百零五轮复测结果)** "
+        "重读指标对 65/77，补追踪且隐藏原判对 64/77，改对 5 张、改坏 6 张。"
+        "13 张错选里 12 张选了同名数据库。[t046](TICKET_FOLLOW.html#t046) 三份追踪答卷都把正确的列车服务改成列车数据库。"
+        "题库没有数据库真故障，不能直接按名字改回来。"
+    )
+
+
 def ticket_first_observation(folder):
     for name, digest in (
         (
@@ -6916,6 +6954,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{ticket_follow_observation(folder)}
 
 {ticket_first_observation(folder)}
 
