@@ -4,7 +4,7 @@ from scripts import leading_name_result as prior
 
 h, need, t = prior.h, prior.need, prior.t
 DOC = t.DOC.with_name("LEADING_REPEAT_RUN.json")
-DIGEST = None
+DIGEST = "112f4246e4ddef8de557aaec670306abc63087d957f7ce36c56247d94c58d337"
 
 
 def collect(root):
