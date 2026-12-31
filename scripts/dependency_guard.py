@@ -6,7 +6,7 @@ from scripts import dependency_windows as graph
 base = graph.base
 h, need = base.h, base.need
 DOC = base.DOC.with_name("DEPENDENCY_GUARD.json")
-DIGEST = None
+DIGEST = "fb8755590773bfd877bf184e04726201226ca0bb85a7a964dab9e0672af8aa9d"
 
 
 def replay(progress=None, check=None):
