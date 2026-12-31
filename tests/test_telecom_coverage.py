@@ -49,3 +49,9 @@ def test_duplicate_metric_timestamps_never_increase_coverage():
     assert n == 2 and obs == {"db_004": {("d", 0): {999}}}
     with pytest.raises(ValueError):
         r.metrics(iter([r.COLUMNS.split(","), line]), "pod", bounds)
+
+
+def test_skip_empty_physical_records_and_keep_missing_fields(monkeypatch):
+    source = r.Source()
+    monkeypatch.setattr(source, "blocks", lambda key: [b"a,b\n\nc,\n\n"])
+    assert list(source.rows("events")) == [["a", "b"], ["c", ""]]

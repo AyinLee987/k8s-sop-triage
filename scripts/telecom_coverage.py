@@ -96,7 +96,7 @@ class Source:
         need(dig.hexdigest() == expected)
 
     def rows(self, key):
-        return csv.reader(lines(self.blocks(key)))
+        return (row for row in csv.reader(lines(self.blocks(key))) if row)
 
 
 def lines(blocks):
