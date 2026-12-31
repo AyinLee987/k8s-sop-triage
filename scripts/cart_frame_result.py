@@ -9,7 +9,7 @@ from scripts import harness_session as h
 from scripts.cart_frame_audit import require
 
 DOC = Path(__file__).resolve().parents[1] / "docs" / "CART_FRAMES.json"
-DIGEST = None
+DIGEST = "02ffee71d787b3a61667fa5aa5add47797147c341a3dd1e2f3b49657c0b87be4"
 OPTIONAL = (
     "client_rst_ms",
     "server_rst_ms",
