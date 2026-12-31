@@ -204,6 +204,9 @@ def collect(wheel, folder, formal=False):
                 "exec", "-i", client, "python", "-u", "-", payload=worker, timeout=230
             )
             (folder / "client.jsonl").write_bytes(samples)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            (folder / "incomplete.jsonl").write_bytes(exc.stdout or b"")
+            raise
         finally:
             (folder / "server.jsonl").write_bytes(docker("logs", "--timestamps", cart))
             (folder / "redis.json").write_bytes(

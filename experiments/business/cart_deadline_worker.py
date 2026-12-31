@@ -155,6 +155,18 @@ async def exercise(count):
                 code = err.code().name
             elapsed = (time.monotonic_ns() - tick) / 1e6
             await asyncio.sleep(0.52)
+            # A late control frame can arrive after the call has ended. Do not
+            # change the treatment until both queues are empty and remain quiet.
+            deadline = time.monotonic() + 2
+            while True:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("reply queues did not drain")
+                before = [len(p.events) for p in pipes]
+                await asyncio.sleep(0.05)
+                if not any(p.pending for p in pipes) and before == [
+                    len(p.events) for p in pipes
+                ]:
+                    break
             drift = abs((time.time_ns() - start) - (time.monotonic_ns() - tick))
             clean &= drift < 5_000_000 and all(not p.pending for p in pipes)
             clean &= matches(inner, key)
