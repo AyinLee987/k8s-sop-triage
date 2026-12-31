@@ -17,7 +17,7 @@ from scripts import metric_streak as m
 source, h, need = m.data, m.h, m.need
 W = source.WIDTH
 DOC = m.DOC.with_name("PARTIAL_SILENCE.json")
-DIGEST = None
+DIGEST = "4189097b6946d3bb52a0256ceff6259fd00eb875012dd1fde1213eae36f600d1"
 INDEX = "2d1cc805df684e7f76440eadefd9d638fbc5ccee5832f92981b5b2f06097320d"
 DAY = [f"2020-05-{n:02}" for n in range(22, 32)]
 
