@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>只换磁盘指标的数值单位 · 90 张工单回放</title>
+<style>
+:root{--ink:#162b41;--mute:#475c6f;--bg:#f2f5f8;--line:#cedae3;--accent:#205c91;--green:#05785e;--rust:#a44221}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);margin:0;font:15px/1.6 system-ui,"Microsoft Yahei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1100px,95%);margin:27px auto}
+header{padding:4px 4px 12px}h1,h2,h3,p{margin:0}h1{font-size:clamp(23px,3vw,35px);letter-spacing:-.01em;margin:6px 0}h2{font-size:19px}h3{font-size:15px}small,footer{font-size:13px;color:var(--mute)}
+header small{font-weight:700;letter-spacing:.08em;color:var(--accent)}
+header p{max-width:910px}
+section{border-radius:12px;background:white;border:1px solid var(--line);padding:18px 20px;margin:10px 0 14px}
+.row,nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}nav{justify-content:start;margin-top:12px}
+button,select{color:inherit;font:inherit;background:white;cursor:pointer;border-radius:7px;padding:6px 11px;border:1px solid #a7bac9}
+button:hover{background:#e8f2fb}button:focus-visible,select:focus-visible{outline:3px solid #ce6c1b;outline-offset:3px}
+button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0}
+.card{border:1px solid var(--line);border-radius:8px;padding:13px;min-width:0}
+.card.base{background:#f3f7fb}
+.num{font-size:30px;font-weight:720;line-height:1.2;margin:7px 0}.num span{font-size:16px;color:var(--mute);font-weight:400}
+.matrix{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;margin:10px 0 4px}
+.tile{aspect-ratio:1;border-radius:3px;border:1px solid transparent;padding:0;min-width:0;background:#dde5ec;color:#203f54}
+.tile.hit{background:var(--green);color:white}.tile[aria-pressed=true]{border-color:#fff;outline:2px solid #e16c11;outline-offset:0}
+.tile:hover{border-color:var(--ink);filter:brightness(.88)}
+.legend{display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--green);vertical-align:-1px;margin-right:4px}
+.legend .off{background:#dde5ec}.legend .current{background:white;border:2px solid #df6e1d}
+.hint{background:#edf4fc;color:#294b69;border-left:3px solid var(--accent);border-radius:4px;padding:10px 12px;font-size:14px}
+#detail{margin-top:9px}
+#detail b{overflow-wrap:anywhere}.good{color:var(--green)}.bad{color:var(--rust)}
+.entry{font-size:13px;overflow-wrap:anywhere;padding:6px 0;border-top:1px solid var(--line)}.entry:first-of-type{margin-top:8px}
+.entry span{display:block;font-weight:600}.entry em{font-style:normal;color:var(--rust);font-size:12px;margin-left:7px}
+footer{padding:0 4px 12px}footer a{color:var(--accent)}
+@media(max-width:875px){.matrix{grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}.card{padding:9px}.grid{gap:7px}}
+@media(max-width:650px){.grid{grid-template-columns:1fr}.matrix{grid-template-columns:repeat(15,minmax(0,1fr));gap:4px}.card{padding:10px}.num{font-size:23px}.card .row small{font-size:12px}button,select{font-size:14px;padding:6px 8px}section{padding:14px}#scores .card{display:grid;grid-template-columns:78px minmax(0,1fr);column-gap:13px;align-items:center}#scores .matrix{margin:2px}.entry{font-size:14px}.entry span{display:inline;margin-right:7px}}
+@media(max-width:420px){.matrix{grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}#scores .card{grid-template-columns:72px minmax(0,1fr);column-gap:7px}.num{font-size:22px}.num span{font-size:14px}}
+</style></head>
+<body><main>
+<header><small>RCAEval　 /　RE2-OB　 /　指标首位核查</small>
+<h1>同一份数据，换个单位会排出不同的服务吗？</h1>
+<p>只将全部磁盘读数乘或除以 1,024，时序、故障和其余观测完全不变。这里统计首位指标所属服务是否符合注入标签。Agent 没有重新作答。</p></header>
+<section><h2>90 张工单的首位命中</h2>
+<nav aria-label="四分位距接近零时如何处理">
+<button data-mode="raw">原算法</button><button data-mode="both">同步换算</button><button data-mode="std">改用标准差</button><button data-mode="drop">删除该指标</button>
+</nav>
+<div class="grid" id="scores"></div>
+<small class="legend"><span><i></i>首位符合</span><span><i class="off"></i>首位不符</span><span><i class="current"></i>当前工单</span>每组按 q001 到 q090 从左到右排列，可点选。</small>
+<p class="hint" style="margin-top:12px" id="hint"></p></section>
+<section><div class="row"><h2>追到一张工单</h2>
+<div class="row"><button id="flip">查看改对</button><button id="loss">查看退步</button><select id="pick" aria-label="工单号"></select></div></div>
+<div id="detail" aria-live="polite"></div>
+<div class="grid" id="boards"></div>
+<small>每列展示前 5 项，按未舍入的分数排序。零或近零指前窗四分位距。该窗内仍有实际波动，完全不变的列早已筛出。</small>
+</section>
+<footer>所有变换仅用于离线诊断。固定的 90 张工单没有注入 Redis 故障，不能推断删除磁盘列在其他系统也能改善结果。
+<a href="HARNESS_TRANSFER.md#第三百八十三轮结果">查看方法和局限</a> · <a href="RANK_UNITS_CROSSCHECK.json">独立复算记录</a></footer>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const $=id=>document.getElementById(id),data=JSON.parse($('data').textContent),keys=Object.keys(data);
+const titles=['÷ 1,024','原量级','× 1,024'];
+const notes={
+raw:'原算法用前窗中位数和四分位距计算变化分。四分位距极小时，分母改用 1。此时换算读数会改变变化分。',
+both:'同步调整近零阈值和兜底除数，恢复原有排名。单位稳定也可能稳定地排错。',
+std:'四分位距极小时改用前窗总体标准差。保留了该指标，但标准差可能被离群值影响。',
+drop:'不参与本次排序的只有四分位距为零或极小的列。这样做可能漏掉真实的突发变化。'};
+const modes=Object.keys(notes);
+const text=(parent,tag,value,cls='')=>{const n=document.createElement(tag);n.textContent=value;n.className=cls;parent.append(n);return n};
+const service=name=>name.split('_')[0].replace('-db','');
+const hit=(k,m,j)=>service(data[k].ranks[m][j][0][0])===data[k].target;
+let mode='raw',active='q030';
+const options=Array.from(document.querySelectorAll('[data-mode]'));
+for(const k of keys)text($('pick'),'option',k).value=k;
+function compare(){
+const d=data[active];
+$('pick').value=active;
+$('detail').replaceChildren();
+text($('detail'),'b',active+'　注入服务 '+d.target);
+text($('detail'),'p','旧稿首选 '+d.initial+'，'+(d.willing?'愿直接派单':'暂缓派单')+'。旧稿只见过原算法的原量级数据。');
+$('boards').replaceChildren();
+titles.forEach((title,j)=>{
+const top=d.ranks[mode][j],card=text($('boards'),'div','','card'+(j===1?' base':''));
+text(card,'h3',title);
+const ok=hit(active,mode,j);
+text(card,'b',service(top[0][0])+(ok?' · 符合':' · 不符'),ok?'good':'bad');
+top.forEach(([name,score],i)=>{
+const row=text(card,'div','','entry');
+text(row,'span',(i+1)+'. '+name);
+row.append(score.toLocaleString('zh-CN',{maximumFractionDigits:3}));
+if(d.zero.includes(name)||d.small.includes(name))text(row,'em',d.zero.includes(name)?'四分位距为零':'四分位距近零')})});
+for(const tile of document.querySelectorAll('.tile'))tile.setAttribute('aria-pressed',String(tile.dataset.key===active));
+}
+function pick(key){active=key;compare();history.replaceState(null,'','#'+active+'/'+mode)}
+function draw(){
+for(const o of options)o.setAttribute('aria-pressed',String(o.dataset.mode===mode));
+$('scores').replaceChildren();
+$('hint').textContent=notes[mode];
+titles.forEach((title,j)=>{
+const card=text($('scores'),'div','','card'+(j===1?' base':''));
+const h=text(card,'div','');
+text(h,'h3',title);
+const num=text(h,'div',keys.filter(k=>hit(k,mode,j)).length,'num');
+text(num,'span',' / 90');
+const mat=text(card,'div','','matrix');
+for(const k of keys){
+const ok=hit(k,mode,j);
+const tile=text(mat,'button','','tile'+(ok?' hit':''));
+tile.title=k+' · '+title+' · '+(ok?'符合':'不符');
+tile.setAttribute('aria-label',tile.title);tile.dataset.key=k;
+tile.onclick=()=>pick(k)}});
+compare();
+}
+function route(){
+const [ticket,m]=location.hash.slice(1).split('/');
+active=keys.includes(ticket)?ticket:'q030';mode=modes.includes(m)?m:'raw';draw()}
+for(const o of options)o.onclick=()=>{mode=o.dataset.mode;draw();pick(active)};
+$('pick').onchange=()=>pick($('pick').value);
+function example(gain){
+mode='raw';draw();
+pick(keys.find(k=>hit(k,'raw',0)===gain&&hit(k,'raw',1)!==gain))}
+$('flip').onclick=()=>example(true);
+$('loss').onclick=()=>example(false);
+window.addEventListener('hashchange',route);route();
+</script></body></html>
