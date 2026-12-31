@@ -8,7 +8,7 @@ from scripts import ticket_first_score as scorer
 t, h, need = run.t, run.h, run.need
 prefix = t.prefix
 DOC = t.DOC.with_name("TICKET_FIRST_RESULT.json")
-DIGEST = None
+DIGEST = "28dfaa9a35b464e1625b2ad32c179f7e8cd7a560491e7f3d8dedce39271193f4"
 
 
 def labels(data):
