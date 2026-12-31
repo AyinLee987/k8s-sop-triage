@@ -58,3 +58,26 @@ def test_same_eight_attempts_recomputed():
     assert result["advance"] == (
         result["complete"] and all(result["vs"][arm]["passed"] for arm in "AC")
     )
+
+
+def test_posthoc_joint_service_review():
+    obj = r.verified()
+    stage = r.first.verified()
+    votes = r.sessions.values(obj["block"], r.sessions.verified())
+    cpu = r.audit.prev.cpu.cpu(votes, stage)
+    dual = {k for k, v in stage["truth"].items() if len(v) == 2}
+    joint = []
+    for key in sorted(dual):
+        (other,) = set(stage["truth"][key]) - {cpu[key]}
+        for v in votes[key].values():
+            joint.append((key, len(v), cpu[key] in v, other in v))
+    assert len(joint) == 96
+    assert sum(size > 1 for _, size, _, _ in joint) == 39
+    assert sum(x and y for _, _, x, y in joint) == 0
+    assert sum(x for _, _, x, _ in joint) == 64
+    assert [k for k, _, _, y in joint if y] == ["FL08-r3"] * 8
+    assert all(
+        votes[k][run] == stage["truth"][k]
+        for k in ("FL05-r1", "FL09-r1", "FL09-r3")
+        for run in r.score.RUNS
+    )

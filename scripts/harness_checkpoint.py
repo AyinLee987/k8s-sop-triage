@@ -2736,6 +2736,30 @@ def evidence_review_observation(folder):
     )
 
 
+def column_model_check(folder):
+    for name, digest in (
+        (
+            "COLUMN_PLAN.json",
+            "9c170e33ccc63622ef2cf4fb6a74ec15cf8790c673895035e1383f458f71ac8c",
+        ),
+        (
+            "COLUMN_RESULTS.json",
+            "0deb426ca4799e153136058e1c5eca88a9edc9e8c70bc7f9245a7330b5019b54",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for column_model_check")
+    return (
+        "**[CPU 稳定命中从 13/21 到 17/21，双故障仍没答全](HARNESS_TRANSFER.md#第三百四十八轮结果)。** "
+        "固定列与再加标记同为 17/21。双故障读了 96 次，有 39 次报多个服务，0 次同时报出两处真因。[逐项复查](COLUMN_TRACE.html#FL08-r1/cartservice/D)。"
+    )
+
+
 def config_window_check(folder):
     for name, digest in (
         (
@@ -5388,6 +5412,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{column_model_check(folder)}
 
 {config_window_check(folder)}
 
