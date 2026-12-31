@@ -1,0 +1,12 @@
+{
+"strict":"b744136285bc422ccb01b851c23136f753e7f22e290dce9d1ccae98891949409",
+"plan":"9dda7468024f9761418742fee7a7080027498c44d8c10eff720821655979f01f",
+"records":{
+"FL05-r1":{"cut":8,"events":[[11,6,false,[[false,true,true,false]],[[false,true,true,false]],[[false,true,true,false]]],[13,7,true,[[true,true,true,false]],[],[[true,true,true,false]]],[22,11,false,[[false,true,true,false]],[[false,true,true,false]],[[false,true,true,false]]]]},
+"FL05-r2":{"cut":8,"events":[[6,3,false,[[false,true,false,false]],[[false,true,false,false]],[[false,true,false,false]]],[9,5,true,[[true,false,true,true]],[],[[true,false,true,true]]],[22,11,false,[[true,true,false,false]],[[true,true,false,false]],[[true,true,false,false]]]]},
+"FL05-r3":{"cut":8,"events":[[7,4,false,[[false,true,false,false]],[[false,true,false,false]],[[false,true,false,false]]],[11,6,true,[[false,true,true,true]],[],[[false,true,true,true]]]]},
+"FL09-r1":{"cut":8,"events":[[11,6,true,[[true,true,false,false]],[],[[true,true,false,false]]],[13,7,false,[[false,true,true,false]],[[false,true,true,false]],[[false,true,true,false]]]]},
+"FL09-r2":{"cut":8,"events":[[17,10,false,[[false,true,true,false]],[[false,true,true,false]],[[false,true,true,false]]]]},
+"FL09-r3":{"cut":8,"events":[[10,5,true,[[true,true,false,false]],[],[[true,true,false,false]]],[12,6,false,[[false,true,true,false]],[[false,true,true,false]],[[false,true,true,false]]]]}
+}
+}
