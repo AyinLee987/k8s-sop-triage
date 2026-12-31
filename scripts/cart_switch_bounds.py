@@ -8,7 +8,7 @@ from scripts import cart_switch_edges as edges
 r = edges.r
 h, need, grade = r.h, r.need, r.grade
 DOC = edges.DOC.with_name("CART_SWITCH_HTTP.json")
-DIGEST = None
+DIGEST = "653985e09f280281f898c3ac0154d5dd5a85340a2d124e639a5d278862d1bf45"
 
 
 def client(row):

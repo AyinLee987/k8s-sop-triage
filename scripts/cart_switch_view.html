@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>加购时在等谁 · FL08 逐笔核对</title>
+<style>
+:root{--ink:#0d3033;--green:#027963;--read:#12ae93;--rec:#5179bc;--err:#a4410a;--line:#d3dfdc;--mute:#4c6668;--paper:#fff}
+*{box-sizing:border-box}body{background:#f4f7f6;color:var(--ink);font:15px/1.65 system-ui,"Microsoft Yahei",sans-serif;margin:0;font-variant-numeric:tabular-nums}
+main{width:min(1100px,94%);margin:30px auto}header{background:#103c3d;color:#f6fffb;border-radius:16px;padding:26px 30px;position:relative}h1,h2,p{margin:0}h1{font-size:clamp(25px,3vw,34px);letter-spacing:.01em;margin:8px 0}header p{max-width:760px;color:#d5e9e5}small{font-size:13px;color:var(--mute)}header small{color:#89e2cd;letter-spacing:.08em}
+section{background:var(--paper);margin-top:16px;border:1px solid var(--line);border-radius:14px;padding:20px 24px}h2{font-size:19px}h2 span{color:var(--green);font-size:14px;margin-right:10px}button,select{font:inherit;cursor:pointer;border-radius:7px;border:1px solid #abbdbb;background:white;color:var(--ink);padding:5px 13px}button[aria-pressed=true]{color:white;background:var(--ink);border-color:var(--ink)}
+button:focus-visible,select:focus-visible{outline:3px solid #d57231;outline-offset:2px}.row,.group,.chips,.legend{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.row{justify-content:space-between;margin-bottom:10px}.note{color:var(--mute);font-size:14px}.chips{gap:8px 24px;margin-top:13px;font-size:14px}.chips strong{font-size:18px;margin-right:4px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}.compare{border:1px solid var(--line);border-radius:9px;padding:12px 14px}.compare b{font-size:16px}.compare strong{display:block;font-size:20px;color:var(--green);margin:5px 0;line-height:1.4}.compare .note{font-size:13px;display:flex;justify-content:space-between}.compare .note span{color:var(--ink)}
+legend{margin:0}.legend{gap:6px 18px;color:var(--mute);font-size:13px}.legend i{display:inline-block;width:12px;height:12px;margin-right:6px;border-radius:3px;vertical-align:-1px}.write{background:var(--green)}.read{background:var(--read)}.rec{background:var(--rec)}.rest{background:#d1dcd9}.loss{background:repeating-linear-gradient(135deg,#fbebd8 0 5px,#e9b688 5px 8px)}
+#plot{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:26px;margin-top:8px}.bar{display:grid;align-items:center;gap:9px;grid-template-columns:22px 1fr 62px;background:white;font-size:13px;border:1px solid transparent;padding:3px 6px;width:100%;text-align:right}.bar[aria-pressed=true]{background:#eef7f3;color:var(--green);border-color:var(--green);font-weight:700}.bar:hover{background:#f2f5f6}.rail{display:flex;height:12px;overflow:hidden;border-radius:3px;background:#f0f4f4}.rail i{height:100%}.bar.bad{color:var(--err)}.detail{padding:15px 16px;background:#f2f8f6;border-left:4px solid var(--green);border-radius:6px;margin:12px 0}.warn{border-color:var(--err);background:#fff7ef;color:#833609}.detail p{font-size:14px}.detail b{display:block;margin-bottom:4px}
+#jump{color:var(--err);border-color:#cf9065;font-size:13px}footer{padding:15px 2px;color:var(--mute);font-size:13px}footer a{color:var(--green)}@media(max-width:820px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}#plot{grid-template-columns:minmax(0,1fr)}section,header{padding:17px}}@media(max-width:510px){.compare{padding:10px}.compare strong{font-size:17px}.compare .note{display:block}.compare .note span{display:block}button,select{font-size:14px;padding:6px 8px}.group{gap:5px}section,header{padding:13px}.grid{gap:5px}}@media(max-width:360px){.grid{grid-template-columns:1fr}}
+</style></head>
+<body><main>
+<header><small>FL08　 /　隔离集群　 /　加购与跳转</small>
+<h1>加购之后，时间花在哪儿？</h1>
+<p>保持推荐服务的网络延迟，交替把购物车的 CPU 上限设为 30m 和 300m。每次操作先加购，再打开购物车。每个窗口有 24 次操作。</p>
+<div class="chips" id="summary"></div></header>
+<section><div class="row"><h2><span>01</span>提高上限后省了多久</h2>
+<div class="group"><button id="median" type="button">中位数</button><button id="p95" type="button">P95</button></div></div>
+<p class="note">数字是 30m 减去 300m 的耗时，单位为毫秒。正值表示提高上限后变快。每对顶部给出购物车写入与读取合计的差值范围。</p>
+<div id="pairs" class="grid"></div><p class="note" id="answer"></p></section>
+<section><div class="row"><h2><span>02</span>核对单笔调用</h2><div class="group"><label for="stage">窗口</label><select id="stage"></select><button id="jump" type="button">查看时序冲突</button></div></div>
+<p class="note">条长为客户端从加购到读完购物车的总时间。点击任意一笔可查看明细。</p>
+<div id="detail" class="detail" aria-live="polite"></div>
+<div class="legend"><span><i class="write"></i>写车</span><span><i class="read"></i>读车</span><span><i class="rec"></i>推荐列表</span><span><i class="rest"></i>其余时间</span><span><i class="loss"></i>仅外层计时可信</span></div>
+<div id="plot"></div><p id="axis" class="note"></p></section>
+<footer>同一前端的客户端 RPC 耗时包含网络与排队，不能换算成 CPU 等待时间。图中各颜色按分类汇总，未按实际起点排布。范围只覆盖缺测值的不确定性。<a href="HARNESS_TRANSFER.md#第三百七十七轮结果">实验说明</a></footer>
+</main><script>
+"use strict";
+const data=__TIMES__, {rows,report}=data, by=id=>document.getElementById(id), windows=report.windows;
+const fmt=n=>(n/1e6).toFixed(2), interval=([a,b])=>a===b&&a!==null?fmt(a):((a===null?'−∞':fmt(a))+' ~ '+(b===null?'∞':fmt(b)));
+const broken=rows.filter(r=>r.reason), max=Math.ceil(Math.max(...rows.map(r=>r.total))/1e8)*1e8;
+const tag=w=>'第 '+w.stage+' 窗 · '+(w.arm==='A'?'30m':'300m');
+by("summary").innerHTML='<span><strong>'+rows.length+'</strong> 笔 HTTP 计时</span><span><strong>'+(rows.length-broken.length)+'</strong> 笔可分段</span><span><strong>'+broken.length+'</strong> 笔保留未知</span>';
+function compare(stat){
+ for(const id of ["median","p95"])by(id).setAttribute("aria-pressed",String(id===stat));
+ by('pairs').innerHTML=report.pairs.map((p,i)=>{
+  const [a,b]=p.stages;
+  const line=(k,t)=>'<div class="note">'+t+' <span>'+fmt(p.http[k][stat])+'</span></div>';
+  return '<div class="compare"><b>第 '+(i+1)+' 对</b><br><small>窗口 '+a+' 减窗口 '+b+'</small><strong>'+interval(p.cart[stat])+'</strong>'+line("post","加购 POST")+line("get","跳转 GET")+line("elapsed","整程")+'</div>';
+ }).join("");
+ const gains=report.counts.gain;
+ const decision=gains.yes?gains.yes+' 对的改善下界达到 25 毫秒。':'没有一对能确定改善达到 25 毫秒。';
+ const tail='P95 取每窗第 23 小的数。4 对中购物车的改善下界最小为 '+fmt(Math.min(...report.pairs.map(p=>p.cart.p95[0])))+' 毫秒，每窗只有 24 笔。';
+ by('answer').textContent=(stat==='median'?decision+(gains.unknown||0)+' 对落在门槛两侧，另外 '+(gains.no||0)+' 对低于门槛。':tail)+(data.active?'原验收允许进一步复核。':broken.length+' 笔分段无法核实，本批未通过原验收。');
+}
+function show(i,j){
+ const stage=windows[i-1], records=rows.slice((i-1)*24,i*24), item=records[j-1];
+ by('stage').value=String(i);
+ const box=by('detail');
+ box.className="detail"+(item.reason?" warn":"");
+ let msg="";
+ if(Array.isArray(item.reason)){
+  const [verb,op,start,end,root]=item.reason;
+  msg=verb+" 的 "+op+" 相对父请求始点在 "+fmt(start)+" 至 "+fmt(end)+" 毫秒，父请求从 0 到 "+fmt(root)+" 毫秒。子调用越界，整笔分段作未知。";
+ }else if(item.reason){
+  msg=item.reason==="outer"?"子调用时长超出外层计时，保留未知。":"该笔未通过完整性检查，只使用外层计时。";
+ }else{
+  msg="写车 "+fmt(item.add)+" · 读车 "+fmt(item.read)+" · 推荐列表 "+fmt(item.recommend)+" · 其余 "+fmt(item.total-item.add-item.read-item.recommend)+" 毫秒";
+ }
+ box.innerHTML="<b>"+tag(stage)+"　#"+j+"　整程 "+fmt(item.total)+" 毫秒</b><p>加购 "+fmt(item.p)+" 毫秒，跳转 "+fmt(item.g)+" 毫秒</p><p>"+msg+"</p>";
+ const plot=by("plot");
+ if(plot.dataset.stage!==String(i)){
+  plot.replaceChildren();
+  for(const r of records){
+   const button=document.createElement("button");button.className="bar"+(r.reason?" bad":"");button.type="button";
+   button.setAttribute("aria-label","第 "+r.j+" 笔，"+fmt(r.total)+" 毫秒"+(r.reason?"，分段未知":""));
+   const parts=r.reason?[["loss",r.total]]:[["write",r.add],["read",r.read],["rec",r.recommend],["rest",r.total-r.add-r.read-r.recommend]];
+   button.innerHTML="<span>"+r.j+'</span><span class="rail">'+parts.map(([cls,v])=>'<i class="'+cls+'" style="width:'+100*v/max+'%"></i>').join("")+'</span><span>'+fmt(r.total)+'</span>';
+   button.onclick=()=>select(i,r.j);
+   plot.appendChild(button);
+  }
+  plot.dataset.stage=String(i);
+ }
+ [...plot.children].forEach((b,k)=>b.setAttribute('aria-pressed',String(k===j-1)));
+ by("axis").textContent="所有窗口共用 0 至 "+max/1e6+" 毫秒的刻度。本窗分段未知 "+stage.omitted.length+" 笔。";
+}
+function select(i,j){
+ history.replaceState(null,"","#"+i+"/"+j);
+ show(i,j);
+}
+function restore(){
+ const m=/^#([1-8])\/([1-9]|1\d|2[0-4])$/.exec(location.hash);
+ show(m?+m[1]:1,m?+m[2]:1);
+}
+windows.forEach(w=>by('stage').add(new Option(tag(w),w.stage)));
+by('stage').onchange=()=>select(+by("stage").value,1);
+by("jump").hidden=broken.length===0;
+by("jump").onclick=()=>{
+ const active=location.hash;
+ const next=broken.findIndex(x=>"#"+x.i+"/"+x.j===active)+1;
+ const target=broken[next%broken.length];
+ select(target.i,target.j);
+};
+by("median").onclick=()=>compare("median");
+by("p95").onclick=()=>compare("p95");
+window.addEventListener("hashchange",restore);
+compare("median");restore();
+</script></body></html>
