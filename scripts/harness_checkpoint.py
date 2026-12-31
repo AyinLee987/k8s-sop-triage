@@ -2736,6 +2736,34 @@ def evidence_review_observation(folder):
     )
 
 
+def liveness_early_check(folder):
+    for name, digest in (
+        (
+            "LIVENESS_PREFIX.json",
+            "27448826a51d1fe04a9c9eefd515d109fb858db448362d4c6bb88aa8a23761b9",
+        ),
+        (
+            "LIVENESS_PLAN.json",
+            "55ea9e788d0eef648eeda9dd765a52e8a61e490683fac0ecb34595448460730b",
+        ),
+        (
+            "LIVENESS_RESULTS.json",
+            "40dda9e04c46907eb24f40b89cfc366a93dc54714a4045cddfa7461c2032577d",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for liveness_early_check")
+    return (
+        "**[把慢次数交给接手者，早期名单两遍都全对从 2/11 到 5/11](HARNESS_TRANSFER.md#第三百五十二轮结果)。** "
+        "简单规则也能找回新增的三题。双故障两题都漏 CPU，另有单遍的误报和遗漏，暂不推广。[逐题查看 66 次判断](LIVENESS_TRACE.html#FL02)。"
+    )
+
+
 def endpoint_check(folder):
     for name, digest in (
         (
@@ -5464,6 +5492,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{liveness_early_check(folder)}
 
 {endpoint_check(folder)}
 
