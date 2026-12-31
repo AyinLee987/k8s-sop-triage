@@ -2761,6 +2761,31 @@ def upstream_check(folder):
     )
 
 
+def focus_check(folder):
+    for name, digest in (
+        (
+            "FOCUS_PLAN.json",
+            "ac048aebea2694142131bc0975152dde9e5bf92a592190a56e5dfc702428bd49",
+        ),
+        (
+            "FOCUS_RESULTS.json",
+            "603fb2d06bc78014b1c186f7a4c07437dac26efb1f08fac83cf304a53b0cbe6d",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for focus_check")
+    return (
+        "**[同时问首查和故障源，两轮判对从 55/60 降至 49/60](HARNESS_TRANSFER.md#第三百四十二轮结果)。** "
+        "同样的 30 题各看两种材料。误拦从 8/37 增至 18/37。两种问法都拦住 4 次模拟误派，"
+        "都没有指出这 4 次的错位。[逐题查看](RPC_REVIEW.html#focus)。"
+    )
+
+
 def recovery_check(folder):
     for name, digest in (
         (
@@ -5192,6 +5217,8 @@ def checkpoint(folder=ROOT):
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
 
 {upstream_check(folder)}
+
+{focus_check(folder)}
 
 {recovery_check(folder)}
 
