@@ -9,7 +9,7 @@ from scripts import cart_deadline_join as join
 
 h = join.replay.h
 DOC = join.replay.DOC.with_name("CART_STALL.json")
-DIGEST = None
+DIGEST = "14b367a17be8443dea9f4a3133052d6182bb6ace14932b49d3c3f72b4813db8c"
 METHODS = ("execution", "round_trip", "ping", "agreement")
 MEASUREMENTS = (
     "seq",

@@ -6,6 +6,18 @@ import pytest
 from scripts import cart_stall_result as t
 
 
+def test_real_observations():
+    data = t.verified()
+    assert data["smoke"]["quality"]
+    d = data["formal"]
+    assert d["quality"] and d["advance"]
+    assert d["counts"]["execution"]["B"] == {"A": 16}
+    assert sum(w["short_but_late"] for w in d["windows"]) == 16
+    assert d["rules"] == list(t.METHODS[1:])
+    assert d["rows"][4]["redis_us"] == d["rows"][12]["redis_us"] == 3
+    assert d["rows"][4]["round_ms"] < 1 < 280 < d["rows"][12]["round_ms"]
+
+
 def test_controller_never_takes_target_from_worker(tmp_path, monkeypatch):
     calls = []
 
