@@ -2736,6 +2736,27 @@ def evidence_review_observation(folder):
     )
 
 
+def shortcut_observation(folder):
+    for name, digest in (
+        (
+            "SHORTCUT_RESULT.json",
+            "7bbd7d2d06f06757a1b9925f44036f7453bc686886d233f7876411f1eba521a1",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for shortcut_observation")
+    return (
+        "**[第三次复核能省多少？](HARNESS_TRANSFER.md#第四百一十轮结果)** "
+        "只在追踪榜首支持前两次选择之一时用它。购票 17 张改选题可少做 10 次模型复核，完整错步从 10 张升到 11 张。"
+        "7 张双错全都交回模型，仍漏 6 张。换到商城，q049 追踪榜首和第二次都指向结账，实际为邮件。"
+    )
+
+
 def change_review_observation(folder):
     for name, digest in (
         (
@@ -7108,6 +7129,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{shortcut_observation(folder)}
 
 {change_review_observation(folder)}
 
