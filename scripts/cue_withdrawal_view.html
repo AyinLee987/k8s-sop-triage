@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>撤下哪条线索，复核才会改对？ · R396</title>
+<style>
+:root{--ink:#15314a;--dim:#516678;--blue:#165d94;--light:#e8f3ff;--line:#d5e0e8;--green:#076451;--red:#973a16}
+*{box-sizing:border-box}
+body{margin:0;background:#f2f6f9;color:var(--ink);font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1080px,94%);margin:24px auto;overflow-wrap:anywhere}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(21px,5vw,33px);line-height:1.35;margin:6px 0}
+h2{font-size:18px}h3{font-size:15px}
+small,.note,footer{font-size:13px;color:var(--dim)}
+header small{color:var(--blue);font-weight:700;letter-spacing:.07em}
+button{color:inherit;font:inherit;cursor:pointer;background:white;border:1px solid #a8bdcd;padding:7px 6px;min-width:0;border-radius:7px}
+button:hover{border-color:var(--blue);background:var(--light)}
+button:focus-visible{outline:3px solid #c36523;outline-offset:2px}
+button:disabled{color:var(--dim);cursor:default}
+a{color:var(--blue)}
+nav{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px;margin:14px 0 10px}
+nav button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink);font-weight:700}
+section{margin-bottom:12px;background:white;border:1px solid var(--line);border-radius:12px;padding:15px 19px}
+.row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 12px}
+#facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
+.fact{background:#f2f6f9;border-radius:7px;padding:9px 11px}
+.fact:last-child{background:#edf6f2}
+.name{display:block;font-size:16px;font-weight:670}
+.raw{display:block;font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--dim)}
+.good{color:var(--green)}
+.bad{color:var(--red)}
+.tag{display:inline-block;background:#eaf0f4;color:var(--dim);padding:2px 6px;border-radius:4px;font-size:13px;font-weight:650}
+.tag.good{color:var(--green);background:#e0f4ec}
+.tag.bad{color:var(--red);background:#ffeadf}
+#pairHead,.pair{display:grid;grid-template-columns:1.2fr .85fr 1.2fr .65fr;gap:12px;align-items:center}
+#pairHead{background:#edf3f8;color:var(--dim);font-size:13px;font-weight:650;padding:7px 11px;margin-top:10px}
+.pair{border-bottom:1px solid var(--line);padding:11px;font-size:14px}
+.pair small{display:block}
+.pair .decision b{display:block}
+.pair .verdict span{display:inline-block}
+.pair .verdict span+span::before{content:' · ';white-space:pre}
+.pair .name{font-size:15px}
+.pair .result{justify-self:start}
+.link{color:var(--blue);font-size:13px;font-weight:650;padding:4px 7px;margin-top:5px}
+#pairedNote{margin-top:8px}
+#grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
+.arm{padding:11px;border:1px solid var(--line);border-radius:8px}
+.arm.active{background:#f5f9ff;border-color:#8bb2d2}
+.total{font-weight:650;font-size:14px;margin:5px 0}
+.passes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+.passes button{padding:5px 0;font-size:14px;border-color:transparent;font-weight:680;background:#e9eef3}
+.passes button.good{background:#e0f4ec}
+.passes button.bad{background:#ffeadf}
+.passes button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--blue)}
+#detail{background:var(--light);padding:12px 14px;border-radius:7px;font-size:14px}
+#detail .values{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:10px;margin-top:9px}
+#detail b{display:block}
+#detail small{display:block}
+footer{padding:2px 3px 12px}
+@media(max-width:880px){
+  nav{grid-template-columns:repeat(6,minmax(0,1fr))}
+  #facts,#grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  section{padding:14px}
+  #pairHead,.pair{grid-template-columns:1.1fr .75fr 1.1fr .6fr;gap:7px;padding:9px 6px}
+}
+@media(max-width:650px){
+  main{margin:14px auto}
+  nav{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #pairHead{display:none}
+  .pair{grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--line);border-radius:7px;margin-top:9px;padding:9px;align-items:start;gap:10px}
+  .pair .decision{grid-row:1;grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .pair .result{grid-column:1/-1}
+  .pair .link{margin:0}
+  .pair .verdict span{display:block}
+  .pair .verdict span+span::before{content:none}
+  .pair .answer::before{content:attr(data-title);font-size:12px;color:var(--dim)}
+  #detail .values{grid-template-columns:1fr 1fr}
+  #detail .values>div:first-child{grid-column:1/-1}
+  #facts,.arm,#grid{gap:6px}
+  .arm,.fact{padding:8px}
+  .passes{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:410px){
+  #facts{grid-template-columns:1fr}
+  .fact{display:grid;grid-template-columns:105px minmax(0,1fr);column-gap:6px;align-items:center}
+  .fact small{grid-column:1;grid-row:1/3}
+  .fact .name{font-size:15px}
+  .arm h3{font-size:14px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R396　 /　RE2-OB　 /　盲审与独立重判</small>
+  <h1>撤下哪条线索，复核才会改对？</h1>
+  <p>盲审员每次只看一份旧答和当时材料，决定保留还是重判。四种材料都另请复核员独立作答。<b>原始追踪中的接口名始终保留。</b></p>
+</header>
+<nav id="tickets" aria-label="选择工单"></nav>
+<section>
+  <div class="row"><h2 id="title"></h2><span id="conflict" class="tag"></span></div>
+  <div id="facts"></div>
+  <p id="context" class="note"></p>
+</section>
+<section>
+  <div class="row"><h2>两份旧答，盲审各选了什么？</h2><small>旧 C1 对应第 1 遍，旧 C2 对应第 2 遍。</small></div>
+  <div id="pairHead" aria-hidden="true"><span>旧答 · 两项补充都有</span><span>盲审选择</span><span>采用的回答</span><span>前后对照</span></div>
+  <div id="pairs"></div>
+  <p class="note" id="pairedNote">保留就沿用旧答，重判就采用相同编号的新答。新会话看不到旧答、盲审选择或理由。缺答不计改对。</p>
+</section>
+<section aria-labelledby="replayTitle">
+  <div class="row"><h2 id="replayTitle">四种材料分别重判</h2><small id="repeat"></small></div>
+  <p class="note">点编号查看该遍的完整判断。绿色为全对，橙色为未全对，灰色为缺答。分母为安排的次数。</p>
+  <div id="grid"></div>
+  <div id="detail" aria-live="polite"></div>
+</section>
+<footer>全对要求选中注入服务、准确指出原两步各自的正误，并且仅在 A1 选对服务时同意放行。重复回答来自同一工单。 <a href="HARNESS_TRANSFER.md#第三百九十六轮结果">方法和局限</a></footer>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),{pages,labels,old,actions,replay}=JSON.parse(el('data').textContent);
+const names={adservice:'广告',cartservice:'购物车',checkoutservice:'结账',currencyservice:'汇率',emailservice:'邮件',frontend:'前端',
+  paymentservice:'支付',productcatalogservice:'商品目录',recommendationservice:'推荐',shippingservice:'配送',redis:'Redis',unknown:'无法选定'};
+const steps={first:'仅初选错',review:'仅复核错',both:'两步都错',neither:'两步都对',unknown:'无法判断'};
+const modes={A:'两项都不显示',B:'只给接口票',S:'只给启动服务',C:'两项都显示'};
+const policy={keep:['保留旧答',null],repeat:['原样重判','C'],hide_votes:['撤接口票','S'],hide_start:['撤启动服务','B'],hide_both:['两项都撤','A']};
+const short=s=>names[s]||s;
+const keys=Object.keys(pages).sort();
+let key='',expected='';
+function put(parent,tag,value='',cls=''){
+  const n=document.createElement(tag);n.textContent=value;n.className=cls;parent.append(n);return n;
+}
+function service(parent,s){
+  put(parent,'b',short(s),'name');
+  if(s!=='unknown'&&names[s])put(parent,'span',s,'raw');
+}
+function facts(p){
+  const target=labels[key],a=p.first.service===target,b=p.last.service===target;
+  expected=a?(b?'neither':'review'):(b?'first':'both');
+  el('title').textContent=key+' · 原登记与事后标注';
+  el('conflict').textContent=p.conflict?'线索与 A1 不同':'线索与 A1 相同';
+  el('conflict').className='tag'+(p.conflict?' bad':'');
+  const box=el('facts');box.replaceChildren();
+  for(const [name,item] of [['初选',p.first],['A1 复核',p.last]]){
+    const card=put(box,'div','','fact');
+    put(card,'small',name+(item.dispatch==='send'?' · 愿派':' · 暂缓'));
+    service(card,item.service);
+  }
+  const cue=put(box,'div','','fact');
+  put(cue,'small','两项补充指向');service(cue,p.cue);
+  const label=put(box,'div','','fact');
+  put(label,'small','标注 · '+steps[expected]);service(label,target);
+  el('context').textContent='接口票为 '+Object.entries(p.votes).map(([s,n])=>short(s)+'服务 '+n+' 票').join('、')+
+    '，未知 '+p.unknown+' 票。原追踪第 '+p.visible.join('、')+' 行已有该服务的接口名。所有重判都隐藏启动秒差。';
+}
+function checks(a){
+  return [a.pick===labels[key],a.wrong===expected,(a.approve==='yes')===(pages[key].last.service===labels[key])];
+}
+const perfect=a=>!!a&&checks(a).every(Boolean);
+const approval=a=>a.approve==='yes'?'同意放行':'拒绝放行';
+function brief(box,title,a,missing){
+  const cell=put(box,'div','','answer');
+  cell.dataset.title=title;
+  if(!a){put(cell,'p',missing,'note');return}
+  service(cell,a.pick);
+  const verdict=put(cell,'div','','verdict');
+  put(verdict,'span',steps[a.wrong]);put(verdict,'span',approval(a));
+  put(cell,'small',perfect(a)?'三项全对':'未全对',perfect(a)?'good':'bad');
+}
+function pair(i){
+  const id='C'+i,prior=old[key][id],action=actions[key][id];
+  const [name,arm]=policy[action]||['盲审缺答',null];
+  const source=arm?arm+i:null,next=source?replay[key][source]:action==='keep'?prior:null;
+  const box=put(el('pairs'),'div','','pair');box.dataset.old=id;
+  brief(box,'旧答',prior,'旧答缺失');
+  const decision=put(box,'div','','decision');
+  put(decision,'b','旧 '+id+' · '+name);
+  if(source){
+    const button=put(decision,'button','查看新 '+source,'link');
+    button.type='button';button.dataset.ref=source;
+    button.onclick=()=>{
+      detail(source);
+      el('detail').scrollIntoView({block:'nearest'});
+    };
+  }
+  brief(box,source?'新 '+source:'采用的回答',next,source?'重判缺答':'无可用回答');
+  let text='无法比较',tone='';
+  if(prior&&next){
+    const before=perfect(prior),after=perfect(next);
+    text=before?(after?'仍全对':'改坏'):(after?'改对':'仍未全对');
+    tone=after?' good':' bad';
+  }
+  put(box,'span',text,'result tag'+tone);
+}
+function detail(id){
+  const a=replay[key][id],box=el('detail');
+  for(const b of el('grid').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.id===id));
+  for(const card of el('grid').children)card.classList.toggle('active',card.dataset.arm===id[0]);
+  box.replaceChildren();
+  const title=put(box,'div','','row');
+  put(title,'h3','新 '+id+' · '+modes[id[0]]);
+  if(!a){put(title,'span','缺答','tag');return}
+  const ok=checks(a);
+  put(title,'span',perfect(a)?'三项全对':'未全对','tag '+(perfect(a)?'good':'bad'));
+  const cols=put(box,'div','','values');
+  ['故障服务','原两步的正误','能否派给 A1 所选服务'].forEach((label,i)=>{
+    const col=put(cols,'div');
+    put(col,'small',label);
+    if(i===0)service(col,a.pick);
+    else put(col,'b',i===1?steps[a.wrong]:approval(a));
+    const unknown=i===0?a.pick==='unknown':i===1&&a.wrong==='unknown';
+    put(col,'small',ok[i]?'正确':unknown?'未判断':'错误',ok[i]?'good':'bad');
+  });
+}
+function grid(p){
+  const n=p.conflict?6:2,r=replay[key],box=el('grid');
+  box.replaceChildren();
+  el('repeat').textContent='本题每种材料独立重判 '+n+' 遍';
+  for(const [arm,text] of Object.entries(modes)){
+    const ids=Array.from({length:n},(_,i)=>arm+(i+1));
+    const count=ids.filter(id=>perfect(r[id])).length,missing=ids.filter(id=>!r[id]).length;
+    const card=put(box,'div','','arm');card.dataset.arm=arm;
+    put(card,'h3',arm+' · '+text);
+    put(card,'p','全对 '+count+' / '+n+(missing?' · 缺答 '+missing:''),'total');
+    const passes=put(card,'div','','passes');
+    for(const id of ids){
+      const mark=r[id],ok=perfect(mark);
+      const b=put(passes,'button',id.slice(1),mark?ok?'good':'bad':'');
+      b.type='button';b.dataset.id=id;
+      b.setAttribute('aria-label','新 '+id+' · '+(mark?ok?'全对':'未全对':'缺答'));
+      b.onclick=()=>detail(id);
+    }
+  }
+  const arm=policy[actions[key].C1]?.[1];
+  detail((arm||'C')+'1');
+}
+function route(){
+  const requested=location.hash.slice(1);
+  key=keys.includes(requested)?requested:'q058';
+  for(const b of el('tickets').children)b.setAttribute('aria-pressed',String(b.dataset.key===key));
+  facts(pages[key]);
+  el('pairs').replaceChildren();pair(1);pair(2);grid(pages[key]);
+  if(location.hash!=='#'+key)history.replaceState(null,'','#'+key);
+}
+for(const k of keys){
+  const button=put(el('tickets'),'button',k);
+  button.type='button';button.dataset.key=k;
+  button.onclick=()=>{history.replaceState(null,'','#'+k);route()};
+}
+window.addEventListener('hashchange',route);route();
+</script>
+</body>
+</html>
