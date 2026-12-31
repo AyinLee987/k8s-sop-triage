@@ -2736,6 +2736,58 @@ def evidence_review_observation(folder):
     )
 
 
+def config_window_check(folder):
+    for name, digest in (
+        (
+            "CONFIG_WINDOW.json",
+            "cdc51e2b857c39d90bdd4e8d4587fbef4d62cd1854760e5711fd6656ae972af1",
+        ),
+        (
+            "CONFIG_WINDOW_AUDIT.json",
+            "074fe6cf8d18ce409952af73326473e7b8e0c0788a914a4715680c24213d8058",
+        ),
+        (
+            "CONFIG_FRAGMENTS.json",
+            "0fbe1dc6e4310206af9316c10e6dba5c95d06c2de0c611ab80dd4066ef5673f4",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for config_window_check")
+    return (
+        "**[固定列让 3 份配置线索消失](HARNESS_TRANSFER.md#第三百四十九轮结果)。** "
+        "两道题共 6 份，键和值同段可读从 3 份降至 0 份。遇到环境字段就退回首尾摘录能保住片段，却丢掉 11/12 个 CPU 配对。"
+    )
+
+
+def column_format_check(folder):
+    for name, digest in (
+        (
+            "COLUMN_PLAN.json",
+            "9c170e33ccc63622ef2cf4fb6a74ec15cf8790c673895035e1383f458f71ac8c",
+        ),
+        (
+            "COLUMN_SOURCES.json",
+            "4e8a80f24ecfb438a6d40952ee3512e6456218938a4e5b84c5e9ce259f3f2323",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for column_format_check")
+    return (
+        "**[逐稿核对固定列和版本标记](COLUMN_TRACE.html#FL08-r1/cartservice/D)。** "
+        "可从可见版本和限流计数跳回原请求。[字段来源](HARNESS_TRANSFER.md#第三百四十八轮输入核对)按第 8 批和末批分开核对。"
+    )
+
+
 def column_check(folder):
     for name, digest in (
         (
@@ -5336,6 +5388,10 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{config_window_check(folder)}
+
+{column_format_check(folder)}
 
 {column_check(folder)}
 
