@@ -5,7 +5,7 @@ from scripts import ticket_first as t
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("TICKET_FIRST_RUN.json")
-DIGEST = None
+DIGEST = "3c6520ab6c64416f9af054ea288baedbda4affe9372d2536b01d6228bbe73e89"
 
 
 def collect(root):
