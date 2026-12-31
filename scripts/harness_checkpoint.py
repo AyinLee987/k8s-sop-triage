@@ -2736,6 +2736,54 @@ def evidence_review_observation(folder):
     )
 
 
+def cart_overlap_observation(folder):
+    for name, digest in (
+        (
+            "CART_OVERLAP.json",
+            "be7a08139e7780048937bceb76942e3235721988139267a69aa317a03696f912",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for cart_overlap_observation")
+    return (
+        "**[调用超时前有多少处理时间？](HARNESS_TRANSFER.md#第四百二十八轮结果)** 只看总时长有 16/32 笔无法确定是否重叠过半。"
+        "补完成日志写入时间，在相对误差不超过 25 ms 的假设下能再判 16 笔，放宽至 100 ms 则全数回到未知。"
+    )
+
+
+def cart_history_observation(folder):
+    for name, digest in (
+        (
+            "CART_HISTORY.json",
+            "7abc7efec29e2966729b0260dc50443b7c32b99ab541b748420d4e6de9fa1c0f",
+        ),
+        (
+            "CART_HISTORY_RUN.json",
+            "3e1f787d228ebcff93ae36314b8c90acc8a409e6fc9b4260a5f7b9f69c0db32f",
+        ),
+        (
+            "CART_HISTORY_RESULT.json",
+            "d9a99965f35365340516df695d92beb25c934e7cf7832cd28688c056576e605a",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for cart_history_observation")
+    return (
+        "**[只换邻近请求耗时](HARNESS_TRANSFER.md#第四百二十七轮结果)** 8 份无同号完成行的材料，首查命中从两遍 5、7 变为 1、0。"
+        "4 张两遍都从对改错，另有 3 张不稳定。模型始终保留未定位，不应按首查方向自动派单。"
+    )
+
+
 def cart_log_observation(folder):
     for name, digest in (
         (
@@ -7595,6 +7643,10 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{cart_overlap_observation(folder)}
+
+{cart_history_observation(folder)}
 
 {cart_log_observation(folder)}
 
