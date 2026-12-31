@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>补看追踪后，首选服务变了吗？ · R386</title>
+<style>
+:root{--ink:#153149;--quiet:#4d6377;--line:#d3dfe8;--blue:#175d97;--teal:#006d59;--rust:#9e341e;--pale:#edf5fd}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#f2f6f9;color:var(--ink);font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1120px,95%);margin:26px auto;overflow-wrap:anywhere}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(23px,3vw,34px);line-height:1.35;margin:6px 0}h2{font-size:19px}h3{font-size:15px}
+header{padding:0 3px 4px}header small{color:var(--blue);font-weight:700;letter-spacing:.08em}
+small,footer,.note{font-size:13px;color:var(--quiet)}
+section{padding:17px 21px;margin:12px 0;border:1px solid var(--line);border-radius:12px;background:white}
+.row,nav,.tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}.row{justify-content:space-between}
+label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:14px;min-height:34px}
+input{width:17px;height:17px;margin:0;accent-color:var(--blue)}
+button,select{cursor:pointer;font:inherit;color:inherit;border:1px solid #adbfce;background:white;padding:7px 10px;border-radius:7px;min-width:0;max-width:100%}
+button:hover{border-color:var(--blue);background:var(--pale)}
+button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:white}
+:focus-visible{outline:3px solid #ce670c;outline-offset:2px}
+#tiles{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:7px;margin-top:9px}
+.tile{padding:8px 1px;font-weight:620}
+#filter{font-size:14px;padding:5px 7px}#none{margin:8px 0}
+#decisions{display:grid;grid-template-columns:minmax(0,2fr) 46px minmax(0,3fr);align-items:center;margin-top:13px}
+#branches{display:grid;gap:10px;min-width:0}
+.decision{border:1px solid var(--line);border-radius:9px;padding:12px 15px;background:white;min-width:0}
+#first{background:var(--pale);border-color:#bfd3e6}
+.decision .service{display:block;font-size:clamp(16px,2vw,21px);margin-top:4px;line-height:1.4}
+.decision .action{font-size:13px;padding:2px 8px;border-radius:5px;background:#e8eef3;color:#41586b}
+.decision .send{background:#dcecfb;color:#104f83}
+.decision p{margin-top:5px;font-size:14px}
+.good{color:var(--teal)}.bad{color:var(--rust)}
+.fork{height:52%;position:relative}
+.fork::after,.fork::before{content:"";position:absolute}
+.fork::after{border:solid #a3b8c9;border-width:2px 0 2px 2px;inset:0 0 0 44%;border-radius:6px 0 0 6px}
+.fork::before{border-top:2px solid #a3b8c9;left:0;right:56%;top:50%}
+#grade{margin-top:13px;padding:11px 14px;background:#f5f8fb;border-left:3px solid var(--blue)}
+#grade p{margin-top:4px}
+.mark{font-size:12px;font-weight:680;display:inline-grid;place-items:center;border-radius:4px;line-height:1;width:21px;height:21px;vertical-align:middle;margin-right:5px}
+.first{color:#195a92;background:#d9eafb}.plain{color:#644184;background:#ede5f7}.extra{color:#096253;background:#d8f2eb}
+#tabs{gap:6px}#tabs button{font-size:14px}
+.legend{display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center;color:var(--quiet);font-size:13px;margin-top:10px}
+.legend span{display:inline-flex;align-items:center}
+.intro{margin-top:12px;padding:10px 13px;background:#f3f7fb;border-radius:7px;font-size:14px}
+.intro p{margin-top:4px}
+table{width:100%;border-collapse:collapse;table-layout:fixed;margin:12px 0 6px;font-size:14px}
+th,td{border-bottom:1px solid var(--line);text-align:right;padding:9px 7px}
+th{color:var(--quiet);font-size:13px;background:#eef3f7;font-weight:620}
+th:first-child,td:first-child{width:6%;text-align:center}
+th:nth-child(2),td:nth-child(2){text-align:left}
+th:last-child,td:last-child{text-align:center;width:11%}
+#trace th:nth-child(2){width:30%}
+#metrics th:nth-child(2){width:54%}
+td b,td small{display:block}
+td .mark{margin:2px}
+tbody tr:nth-child(even){background:#f8fafc}tbody tr:hover{background:#eef6fc}
+td:first-child{color:var(--quiet)}
+.missing{color:var(--quiet)}
+footer{padding:2px 4px 16px}footer a{color:var(--blue)}
+@media(max-width:950px){
+  #tiles{grid-template-columns:repeat(6,minmax(0,1fr))}
+  #trace,#trace tbody{display:block}
+  #trace thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #trace tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:7px;margin:9px 0;padding:11px;gap:8px}
+  #trace td{width:auto;text-align:left;padding:0;border:0}
+  #trace td:nth-child(2){grid-column:1/-1}
+  #trace td:last-child{grid-area:1/2/2/-1;text-align:right}
+  #trace td:first-child::before{content:"#"}
+  #trace td[data-label]::before{content:attr(data-label);display:block;color:var(--quiet);font-size:12px}
+  #metrics th:last-child,#metrics td:last-child{width:18%}
+}
+@media(max-width:650px){
+  main{margin:15px auto}section{padding:13px}.row{gap:6px}
+  #tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  #decisions{display:block}
+  #branches{border-left:2px solid #a3b8c9;padding:10px 0 0 13px;margin-left:11px}
+  #branches .decision{position:relative}
+  #branches .decision::before{content:"";position:absolute;width:13px;border-top:2px solid #a3b8c9;top:50%;left:-14px}
+  .decision{padding:10px}.fork{display:none}
+  #trace tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #metrics th:nth-child(2){width:42%}
+  #metrics th:first-child,#metrics td:first-child{width:12%}
+  #metrics th:last-child,#metrics td:last-child{width:21%}
+  #metrics th,#metrics td{padding:8px 3px;font-size:13px}
+  .mark{width:18px;height:18px}#tabs button{padding:7px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R386　 /　RCAEval　 /　购票系统</small>
+  <h1>补看追踪后，首选服务变了吗？</h1>
+  <p>同一份指标初判分别交给两个独立会话复核。一组重读原材料，另一组还看到了追踪摘要。先比较两组的首选与派单意愿，再打开标注核对。</p>
+</header>
+<section>
+  <div class="row">
+    <h2 id="title">工单</h2>
+    <div class="tools">
+      <select id="filter" aria-label="按初判与补追踪复核的结果筛选" hidden></select>
+      <label><input id="reveal" type="checkbox" autocomplete="off">显示事后标注与对错</label>
+    </div>
+  </div>
+  <nav id="tiles" aria-label="选择工单"></nav>
+  <p id="none" class="note" hidden>没有符合该条件的工单，请换一个筛选条件。</p>
+  <div id="detail" aria-live="polite">
+    <div id="decisions">
+      <article id="first" class="decision"></article>
+      <div class="fork" aria-hidden="true"></div>
+      <div id="branches">
+        <article id="plain" class="decision"></article>
+        <article id="extra" class="decision"></article>
+      </div>
+    </div>
+    <div id="grade" hidden></div>
+  </div>
+</section>
+<section id="evidence">
+  <div class="row">
+    <h2>核对原始观测</h2>
+    <nav id="tabs" aria-label="选择观测表">
+      <button type="button" data-tab="metrics">指标前 20 项</button>
+      <button type="button" data-tab="trace">追踪前 20 组</button>
+    </nav>
+  </div>
+  <div class="legend">
+    <span><b class="mark first">初</b>指标初判</span>
+    <span><b class="mark plain">原</b>原样复核</span>
+    <span><b class="mark extra">补</b>补追踪复核</span>
+    <span>标记表示首选服务与该行所属服务或记录方同名。</span>
+  </div>
+  <div id="metricsPanel">
+    <div class="intro" id="metricInfo"></div>
+    <table id="metrics" aria-label="按变化分排序的指标">
+      <thead><tr><th>序号</th><th>指标名</th><th>变化分</th><th>首选</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="note">变化分用后窗最大值减去前窗中位数，再除以前窗四分位距。四分位距接近零时用 1 作除数，单位可能影响排序。榜上没有某项，仍可能是因为只展示了前 20 项。</p>
+  </div>
+  <div id="tracePanel" hidden>
+    <div class="intro" id="traceInfo"></div>
+    <table id="trace" aria-label="按变化分排序的追踪，箭头从前窗指向后窗">
+      <thead><tr><th>序号</th><th>记录方与操作</th><th>记录数</th><th>P50 毫秒</th><th>P90 毫秒</th><th>报错数</th><th>变化分</th><th>首选</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="note">箭头从分界前指向分界后。缺测表示摘要未提供该读数，不能按零次处理。追踪中的操作编号仅在这张工单内有效。</p>
+  </div>
+</section>
+<footer>每次选择只代表模拟交接。暂缓时仍登记首选服务，缺答时无法判断这一步。首选变化与追踪同时出现，也可能受独立重读的波动影响。<a href="HARNESS_TRANSFER.md#第三百八十六轮结果">方法和局限</a></footer>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id), data=JSON.parse(el('data').textContent);
+const keys=Object.keys(data).sort(), arms=['first','plain','extra'];
+const labels={first:'指标初判',plain:'原样复核',extra:'补追踪复核'};
+const badges={first:'初',plain:'原',extra:'补'};
+const fmt=n=>n==null?'缺测':n.toLocaleString('zh-CN',{maximumFractionDigits:3});
+const wrong=x=>x.state.startsWith('wrong_'),right=x=>x.state.startsWith('right_');
+const missing=x=>x.state==='missing', sent=x=>x.state.endsWith('_send');
+const reveal=()=>el('reveal').checked;
+const filters=[
+  ['all','全部工单',()=>true],
+  ['first_wrong','初判首选有误',d=>wrong(d.first)],
+  ['loss','补追踪后由对改错',d=>right(d.first)&&wrong(d.extra)],
+  ['gain','补追踪后由错改对',d=>wrong(d.first)&&right(d.extra)],
+  ['release','从暂缓到误派',d=>d.first.state.endsWith('_hold')&&d.extra.state==='wrong_send'],
+  ['missing','有缺答',d=>arms.some(a=>missing(d[a]))]
+];
+let current='',tab='metrics';
+function put(parent,tag,value='',cls=''){
+  const elem=document.createElement(tag);
+  elem.textContent=value;elem.className=cls;parent.append(elem);return elem;
+}
+function card(arm,d){
+  const r=d[arm],box=el(arm);
+  box.replaceChildren();
+  const title=put(box,'div','','row'),heading=put(title,'h3');
+  put(heading,'span',badges[arm],'mark '+arm);
+  heading.append(labels[arm]);
+  put(title,'span',missing(r)?'缺答':sent(r)?'愿派':'暂缓',sent(r)?'action send':'action');
+  put(box,'b',r.service??'无有效回执','service');
+  if(!reveal()||missing(r))return;
+  let status=right(r)?'首选符合标签':'首选与标签不符';
+  if(arm!=='first'&&!missing(d.first)){
+    if(right(d.first)&&wrong(r))status='相对初判，由对改错';
+    if(wrong(d.first)&&right(r))status='相对初判，由错改对';
+    if(wrong(d.first)&&wrong(r))status=d.first.service===r.service?'沿用初判的错误首选':'改选另一服务，仍不符';
+    if(d.first.state.endsWith('_hold')&&r.state==='wrong_send')status+=' · 从暂缓到误派';
+  }
+  put(box,'p',status,right(r)?'good':'bad');
+}
+function grading(d,page){
+  const box=el('grade');
+  box.replaceChildren();box.hidden=!reveal();
+  if(!reveal())return;
+  put(box,'b','注入服务 '+d.target+'　·　故障类型 '+d.fault);
+  if(!page.services.includes(d.target))put(box,'p','该服务未列入原候选清单。');
+  const [a,b,c]=arms.map(arm=>d[arm].state);
+  if(a===b&&a==='right_send'&&c==='wrong_send')
+    put(box,'p','初判和原样复核都愿派对，只有补追踪复核愿派错。','bad');
+  if(a===b&&a==='wrong_send'&&c==='right_send')
+    put(box,'p','初判和原样复核都愿派错，只有补追踪复核愿派对。','good');
+  if(arms.some(arm=>missing(d[arm])))put(box,'p','有缺答，无法完整比较三份决定。');
+}
+function matches(tr,service,d){
+  const cell=put(tr,'td');
+  for(const a of arms){
+    if(!missing(d[a])&&d[a].service===service){
+      const tag=put(cell,'span',badges[a],'mark '+a);
+      tag.title=labels[a];tag.setAttribute('aria-label',labels[a]);
+    }
+  }
+  if(!cell.childElementCount)cell.textContent='—';
+}
+function observations(p,d){
+  const mi=el('metricInfo'),ti=el('traceInfo');
+  mi.replaceChildren();ti.replaceChildren();
+  put(mi,'b','指标首行所属服务　'+d.metric+(p.metric_tie?' · 显示分并列':''));
+  put(mi,'p','初判和两种复核均可见。分界前后分别有 '+p.samples.map(fmt).join('、')+' 个采样点。'+(p.zero_first?'首行指标的前窗四分位距为零或接近零。':''));
+  put(ti,'b','追踪首行记录方　'+d.trace+(p.trace_tie?' · 显示分并列':''));
+  put(ti,'p','仅补追踪复核可见。分界前后各 600 秒，分别有 '+p.spans.map(fmt).join('、')+' 条记录。记录方说明这条观测由谁上报，不能据此确定调用目标或故障源。');
+  const metrics=el('metrics').tBodies[0],trace=el('trace').tBodies[0];
+  metrics.replaceChildren();trace.replaceChildren();
+  p.metrics.forEach((item,i)=>{
+    const tr=put(metrics,'tr');
+    put(tr,'td',i+1);put(tr,'td',item.name);put(tr,'td',fmt(item.score));
+    matches(tr,item.name.split('_')[0].replaceAll('-db',''),d);
+  });
+  p.trace.forEach((item,i)=>{
+    const tr=put(trace,'tr');
+    put(tr,'td',i+1);
+    const name=put(tr,'td');
+    put(name,'b',item.service);put(name,'small',item.operation);
+    for(const [field,label] of [['requests','记录数'],['p50_ms','P50 毫秒'],['p90_ms','P90 毫秒'],['errors','报错数']]){
+      const x=item.before?.[field],y=item.after?.[field];
+      const value=x==null&&y==null?'缺测':fmt(x)+' → '+fmt(y);
+      const cell=put(tr,'td',value,value==='缺测'?'missing':'');
+      cell.dataset.label=label;
+    }
+    put(tr,'td',fmt(item.change)).dataset.label='变化分';
+    matches(tr,item.service,d);
+  });
+}
+function switchTab(name){
+  tab=name;
+  for(const button of el('tabs').children){
+    const id=button.dataset.tab;
+    button.setAttribute('aria-pressed',String(id===tab));
+    el(id+'Panel').hidden=id!==tab;
+  }
+}
+function show(k){
+  const selected=filters.find(x=>x[0]===el('filter').value)?.[2]??filters[0][2];
+  const view=keys.filter(id=>!reveal()||selected(data[id].decision));
+  current=view.includes(k)?k:view[0];
+  for(const tile of el('tiles').children){
+    tile.hidden=!view.includes(tile.dataset.key);
+    tile.setAttribute('aria-pressed',String(tile.dataset.key===current));
+  }
+  el('none').hidden=!!current;
+  el('detail').hidden=el('evidence').hidden=!current;
+  el('title').textContent=current?'工单 '+current:'选择工单';
+  if(!current){history.replaceState(null,'',location.pathname);return}
+  const {page,decision}=data[current];
+  arms.forEach(a=>card(a,decision));
+  grading(decision,page);observations(page,decision);
+  if(location.hash!=='#'+current)history.replaceState(null,'','#'+current);
+}
+function route(){
+  el('filter').value='all';
+  show(location.hash.slice(1));
+}
+for(const k of keys){
+  const button=put(el('tiles'),'button',k,'tile');
+  button.type='button';button.dataset.key=k;button.onclick=()=>show(k);
+}
+el('reveal').checked=false;
+el('reveal').onchange=()=>{
+  const filter=el('filter');
+  filter.replaceChildren();filter.hidden=!reveal();
+  if(reveal())for(const [value,label,test] of filters){
+    const n=keys.filter(k=>test(data[k].decision)).length;
+    put(filter,'option',label+'（'+n+'）').value=value;
+  }
+  show(current);
+};
+el('filter').onchange=()=>show(current);
+for(const button of el('tabs').children)button.onclick=()=>switchTab(button.dataset.tab);
+window.addEventListener('hashchange',route);
+switchTab(tab);route();
+</script>
+</body>
+</html>
