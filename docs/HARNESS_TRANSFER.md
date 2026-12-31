@@ -440,6 +440,7 @@
 - [第四百二十轮打乱配对](#第四百二十轮结果) 查询和外层同笔都慢，13 张没有一张高于乱配上分位。只查外层有 8 张通过。
 - [第四百二十一轮外层计时复核](#第四百二十一轮结果) 11 对中选对 7 → 11，过线组仅净增 1 张。两次追问被剔除。[逐题核对](OUTER_REVIEW.html#t075)。
 - [第四百二十二轮放宽计数范围](#第四百二十二轮结果) 8 张延迟题两遍均由愿派转为暂缓，服务仍选对。[逐题对照](WITHDRAW_WAIT.html#t069)。
+- [第四百二十三轮商城注入清单](#第四百二十三轮结果) · 四包 40 行实际只覆盖 20 起事件，未找到独立的同类两端对照。
 
 - [交付前复核](#第三轮结果)中，要求说明谁导致等待，整份次因处理从 8/14 到 13/14。仍有一处引文不合格，且解决次因最多只能救回这批 20 份报告中的一份。
 - [经验库和分工消融](#第四轮结果)中，完整方案比普通复核多对一次。[固定其余材料重新判读](#第五轮结果)后，两份购物车日志表现相近，两版合成指令的差异更大。
@@ -12053,3 +12054,20 @@ R337 每张代码题有原名、匿名两种呈现。沿用 R339 同一批 180 �
 - **一审取舍。** 暂不把 [AnoMod 表 2](https://arxiv.org/html/2601.22881v1)的购票“连接池耗尽”和“事务超时”当成已核实的库内故障。两个注入配置分别是 [8 秒入向](https://github.com/EvoTestOps/AnoMod/blob/fdece0e54d9a0a0d286ed16f9fe52b493be88277/TT_collection-scripts/chaos-experiments/Lv_D_CONNECTION_POOL_exhaustion.yaml)与 [15 秒出向](https://github.com/EvoTestOps/AnoMod/blob/fdece0e54d9a0a0d286ed16f9fe52b493be88277/TT_collection-scripts/chaos-experiments/Lv_D_TRANSACTION_timeout.yaml)延迟。另有 [MySQL 内存压力](https://github.com/EvoTestOps/AnoMod/blob/fdece0e54d9a0a0d286ed16f9fe52b493be88277/TT_collection-scripts/chaos-experiments/Lv_D_cachelimit.yaml)，不能当成相同机制的对照。
 - **二审修改。** 按包检查目录和注入清单，不解压到磁盘。目标只认 cartservice 或 cart-service，以及 redis、redis-cart、cart-redis，允许命名空间和实例后缀。仅比较明确指向服务或容器的同一故障类别，统一大小写和分隔符，不跨类型合并。按目标、类型与起止时间去重，区间左闭右开，与其他注入重叠剔除。缺起止、对象不明或跨包重复单列。宿主机注入不能替代端点。
 - **判据。** 至少有一个包同时有指标和追踪文件，同类故障两端各至少两次独立时段，才考虑继续核对实际调用和负载。目录不证明覆盖。合计传输上限 64 MiB，分段取数核字节范围、文件长度与清单 CRC，不支持或没读全则记未知。零模型调用，可执行。
+
+## 第四百二十三轮结果
+
+**四个公开包均有追踪和指标文件，没有一个包能组成购物车与 Redis 各两次的同类独立故障。** 停在清单，不再下载这些包的追踪和指标，也不调用模型。
+
+[逐包脱敏记录](ARENA_INVENTORY.json) · [清单解析与复算](../scripts/arena_inventory.py) · [固定版源文件](https://github.com/AIOpsArena/dataset/tree/7c73e77d5a5109d30461417757c1c6ba3c234534)
+
+|包|注入行数|合并实例后|购物车和 Redis|
+|---|---:|---:|---|
+|single/case1|3|3|均未命中|
+|single/case2|2|2|Redis Pod 故障 600 秒|
+|complex/case1|12|12|购物车内存压力 540 秒，Redis 与上面同一事件|
+|complex/case2|23|8|购物车三个 Pod 同时故障 60 秒，与前端延迟重叠|
+
+40 行按服务、类型、起止时间合为 25 起。两个 single 包的 5 起在 complex/case1 都有完全相同的记录，跨包只计 20 起。没有无法归类的行。不能把最后一行三个 Pod 当成三个独立事故，更不能忽略同时发生的前端异常。
+
+四个包合计 818,488,367 字节。每次复核只需四个 Git LFS 指针、每包末尾 65,536 字节和四个标签成员共 1,275 字节（含头）。核对响应范围、长度、目录及成员 CRC，第二遍摘要一致。没有校验整包内容哈希，也没有验证追踪是否覆盖故障时段。运行 `python -m scripts.arena_inventory` 可离线复算，联网重取可比较 `collect() == verified()`。

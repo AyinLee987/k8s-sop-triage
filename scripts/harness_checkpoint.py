@@ -2736,6 +2736,26 @@ def evidence_review_observation(folder):
     )
 
 
+def arena_inventory_observation(folder):
+    for name, digest in (
+        (
+            "ARENA_INVENTORY.json",
+            "35dacf5195bead80a74a47299840b6bb76b18ef4de8c665d1626edb03d21b5d7",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for arena_inventory_observation")
+    return (
+        "**[商城公开样本](HARNESS_TRANSFER.md#第四百二十三轮结果)** 4 包 40 行注入记录合并、去重后只有 20 起事件。"
+        "购物车三个实例同一分钟出故障，还与前端延迟重叠。没找到同类故障在购物车和 Redis 各两起的独立对照。"
+    )
+
+
 def withdraw_wait_observation(folder):
     for name, digest in (
         (
@@ -7499,6 +7519,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{arena_inventory_observation(folder)}
 
 {withdraw_wait_observation(folder)}
 
