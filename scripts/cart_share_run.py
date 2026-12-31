@@ -6,7 +6,7 @@ from scripts import cart_share as t
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("CART_SHARE_RUN.json")
-DIGEST = None
+DIGEST = "24997b576595a17ee206b853554e7f2809666f121ee9f18ef780ed89af0a4dc8"
 
 
 def decode(packet):

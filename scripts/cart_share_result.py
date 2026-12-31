@@ -6,7 +6,7 @@ from scripts import cart_share_run as run
 
 t, h, need = run.t, run.h, run.need
 DOC = t.DOC.with_name("CART_SHARE_RESULT.json")
-DIGEST = None
+DIGEST = "986ab54e3f916801107d0d4834dbe591dfe93c331d7d79ed6963eb45cb5a0b9c"
 
 
 def classify(target, mark):
