@@ -7,7 +7,7 @@ from scripts import cart_log_score as score
 
 need, h = p.need, p.h
 DOC = p.DOC.with_name("CART_LOG_RUN.json")
-DIGEST = None
+DIGEST = "e25e321e98f6a9b045b2e4e6d5da288dbb05188a64c13253609db328cd7ea2c0"
 
 
 def unpack(report):

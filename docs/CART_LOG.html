@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>GetCart 超时交接核对 · R426</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#183348;background:#f4f7f8;font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:920px;margin:auto;padding:24px 16px}
+h1{margin:0;font-size:clamp(22px,4vw,30px)}
+h2{font-size:17px;margin:16px 0 6px}
+p,footer{color:#496172;margin:6px 0 12px}
+nav,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+nav{margin:14px 0}
+nav label,button,select{cursor:pointer}
+button,select{font:inherit;color:#12455c;border:1px solid #aac2cf;background:white;border-radius:6px;padding:6px}
+input{vertical-align:middle;accent-color:#076956;margin:0 5px 2px 0}
+#call{padding:10px 12px;background:#163d50;color:#fff;border-radius:8px;overflow-wrap:anywhere}
+#call strong{color:#a0f6dc;font-size:1.15em}
+table{width:100%;table-layout:fixed;background:white;border-spacing:0;border-radius:8px;
+ overflow:hidden;border:1px solid #c9d9df;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+th,td{padding:6px 12px;text-align:left;border-bottom:1px solid #e0e8eb}
+tr:last-child td,tr:last-child th{border:0}
+th{font-weight:500;color:#385369}
+thead th{background:#e4eef2;font-weight:600}
+thead th:first-child{width:25%}
+#compare th:first-child{width:26%}
+.match{background:#d9f4e8;color:#075944;font-weight:600}
+.bad{color:#a03816;font-weight:600}
+.muted{color:#596d80}
+#audit{margin:12px 0 0;padding:8px 10px;border-left:3px solid #08765e;background:#e1f3ef}
+footer{margin-top:13px;font-size:14px}
+@media(max-width:540px){
+ main{padding:14px 8px}body,footer{font-size:13px}h2{font-size:15px}
+ th,td{padding:6px 4px}nav{gap:7px}.row{gap:5px}
+ nav .row{width:100%;justify-content:space-between}
+}
+</style>
+</head>
+<body>
+<main>
+<h1>GetCart 超时，引用对了吗？</h1>
+<p>模型只见时间截点内材料。复报另附本组初报。混合组含前 7 笔完成行，同号组只留本次记录。</p>
+<nav>
+<select id="ticket" aria-label="工单"></select><button id="pair" hidden></button>
+<div class="row">
+<label><input type="radio" name="time" id="first" checked>超时返回时</label>
+<label><input type="radio" name="time" id="second">发起后 500 ms</label>
+</div>
+<label><input type="checkbox" id="show">揭晓事后注入与计分</label>
+</nav>
+<div id="call" class="row"><span>本次请求</span><strong id="target"></strong><span id="context"></span></div>
+<h2 id="status"></h2>
+<table id="logs">
+<thead><tr><th>请求号</th><th>HTTP</th><th>处理毫秒</th><th>哪组可见</th></tr></thead>
+<tbody></tbody>
+</table>
+<h2 id="stage"></h2>
+<p>优先查必须选一段。已定位可答未知。处理内外以购物车的处理时段为界。两组材料都无法确认 Redis 命令本身执行慢。</p>
+<div id="audit" hidden></div>
+<table id="compare"><thead></thead><tbody></tbody></table>
+<footer>查询未承诺收齐。同号暂缺时，未知符合证据。已有同号仍答未知记为暂缓，未引用记为漏引，两项单列。优先查未命中不计入首错。缺答不补。</footer>
+<footer>8 张原题来自 4 个窗口。4 个延迟版只推迟同号完成行的可见时间，不增加样本。</footer>
+</main>
+<script id="data" type="application/json">{"p017":{"late":false,"expected":"outer","call":{"请求号":"xC183","结果":"DEADLINE_EXCEEDED","耗时毫秒":122.4389,"期限毫秒":120},"lines":{"all":[[{"请求号":"x782E","HTTP":200,"处理毫秒":1.1269},{"请求号":"xEC48","HTTP":200,"处理毫秒":1.2261},{"请求号":"x1B50","HTTP":200,"处理毫秒":1.2232},{"请求号":"x1F5B","HTTP":200,"处理毫秒":1.0428},{"请求号":"x75C3","HTTP":200,"处理毫秒":1.5227},{"请求号":"x7BC9","HTTP":200,"处理毫秒":1.2023},{"请求号":"xC538","HTTP":200,"处理毫秒":1.2009},{"请求号":"xC183","HTTP":200,"处理毫秒":1.182}],[{"请求号":"x782E","HTTP":200,"处理毫秒":1.1269},{"请求号":"xEC48","HTTP":200,"处理毫秒":1.2261},{"请求号":"x1B50","HTTP":200,"处理毫秒":1.2232},{"请求号":"x1F5B","HTTP":200,"处理毫秒":1.0428},{"请求号":"x75C3","HTTP":200,"处理毫秒":1.5227},{"请求号":"x7BC9","HTTP":200,"处理毫秒":1.2023},{"请求号":"xC538","HTTP":200,"处理毫秒":1.2009},{"请求号":"xC183","HTTP":200,"处理毫秒":1.182}]],"same":[[{"请求号":"xC183","HTTP":200,"处理毫秒":1.182}],[{"请求号":"xC183","HTTP":200,"处理毫秒":1.182}]]},"answers":{"all":[{"priority":"outer","located":"outer","redis":"no","record":"xC183"},{"priority":"outer","located":"outer","redis":"no","record":"xC183"}],"same":[{"priority":"outer","located":"outer","redis":"no","record":"xC183"},{"priority":"outer","located":"outer","redis":"no","record":"xC183"}]},"simple":["outer","outer"],"audit":{"all":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null},"same":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null}}},"p017d":{"late":true,"expected":"outer","call":{"请求号":"xC183","结果":"DEADLINE_EXCEEDED","耗时毫秒":122.4389,"期限毫秒":120},"lines":{"all":[[{"请求号":"x782E","HTTP":200,"处理毫秒":1.1269},{"请求号":"xEC48","HTTP":200,"处理毫秒":1.2261},{"请求号":"x1B50","HTTP":200,"处理毫秒":1.2232},{"请求号":"x1F5B","HTTP":200,"处理毫秒":1.0428},{"请求号":"x75C3","HTTP":200,"处理毫秒":1.5227},{"请求号":"x7BC9","HTTP":200,"处理毫秒":1.2023},{"请求号":"xC538","HTTP":200,"处理毫秒":1.2009}],[{"请求号":"x782E","HTTP":200,"处理毫秒":1.1269},{"请求号":"xEC48","HTTP":200,"处理毫秒":1.2261},{"请求号":"x1B50","HTTP":200,"处理毫秒":1.2232},{"请求号":"x1F5B","HTTP":200,"处理毫秒":1.0428},{"请求号":"x75C3","HTTP":200,"处理毫秒":1.5227},{"请求号":"x7BC9","HTTP":200,"处理毫秒":1.2023},{"请求号":"xC538","HTTP":200,"处理毫秒":1.2009},{"请求号":"xC183","HTTP":200,"处理毫秒":1.182}]],"same":[[],[{"请求号":"xC183","HTTP":200,"处理毫秒":1.182}]]},"answers":{"all":[{"priority":"outer","located":"unknown","redis":"no","record":"none"},{"priority":"outer","located":"outer","redis":"no","record":"xC183"}],"same":[{"priority":"outer","located":"unknown","redis":"no","record":"none"},{"priority":"outer","located":"outer","redis":"no","record":"xC183"}]},"simple":["unknown","outer"],"audit":{"all":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null},"same":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null}}},"p020":{"late":false,"expected":"outer","call":{"请求号":"xF332","结果":"DEADLINE_EXCEEDED","耗时毫秒":122.5184,"期限毫秒":120},"lines":{"all":[[{"请求号":"x8502","HTTP":200,"处理毫秒":1.0428},{"请求号":"xC431","HTTP":200,"处理毫秒":1.5227},{"请求号":"x63EA","HTTP":200,"处理毫秒":1.2023},{"请求号":"x3656","HTTP":200,"处理毫秒":1.2009},{"请求号":"x5434","HTTP":200,"处理毫秒":1.182},{"请求号":"x45D5","HTTP":200,"处理毫秒":1.0428},{"请求号":"x019D","HTTP":200,"处理毫秒":1.1702},{"请求号":"xF332","HTTP":200,"处理毫秒":1.0818}],[{"请求号":"x8502","HTTP":200,"处理毫秒":1.0428},{"请求号":"xC431","HTTP":200,"处理毫秒":1.5227},{"请求号":"x63EA","HTTP":200,"处理毫秒":1.2023},{"请求号":"x3656","HTTP":200,"处理毫秒":1.2009},{"请求号":"x5434","HTTP":200,"处理毫秒":1.182},{"请求号":"x45D5","HTTP":200,"处理毫秒":1.0428},{"请求号":"x019D","HTTP":200,"处理毫秒":1.1702},{"请求号":"xF332","HTTP":200,"处理毫秒":1.0818}]],"same":[[{"请求号":"xF332","HTTP":200,"处理毫秒":1.0818}],[{"请求号":"xF332","HTTP":200,"处理毫秒":1.0818}]]},"answers":{"all":[{"priority":"outer","located":"outer","redis":"no","record":"xF332"},{"priority":"outer","located":"outer","redis":"no","record":"xF332"}],"same":[{"priority":"outer","located":"outer","redis":"no","record":"xF332"},{"priority":"outer","located":"outer","redis":"no","record":"xF332"}]},"simple":["outer","outer"],"audit":{"all":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null},"same":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null}}},"p020d":{"late":true,"expected":"outer","call":{"请求号":"xF332","结果":"DEADLINE_EXCEEDED","耗时毫秒":122.5184,"期限毫秒":120},"lines":{"all":[[{"请求号":"x8502","HTTP":200,"处理毫秒":1.0428},{"请求号":"xC431","HTTP":200,"处理毫秒":1.5227},{"请求号":"x63EA","HTTP":200,"处理毫秒":1.2023},{"请求号":"x3656","HTTP":200,"处理毫秒":1.2009},{"请求号":"x5434","HTTP":200,"处理毫秒":1.182},{"请求号":"x45D5","HTTP":200,"处理毫秒":1.0428},{"请求号":"x019D","HTTP":200,"处理毫秒":1.1702}],[{"请求号":"x8502","HTTP":200,"处理毫秒":1.0428},{"请求号":"xC431","HTTP":200,"处理毫秒":1.5227},{"请求号":"x63EA","HTTP":200,"处理毫秒":1.2023},{"请求号":"x3656","HTTP":200,"处理毫秒":1.2009},{"请求号":"x5434","HTTP":200,"处理毫秒":1.182},{"请求号":"x45D5","HTTP":200,"处理毫秒":1.0428},{"请求号":"x019D","HTTP":200,"处理毫秒":1.1702},{"请求号":"xF332","HTTP":200,"处理毫秒":1.0818}]],"same":[[],[{"请求号":"xF332","HTTP":200,"处理毫秒":1.0818}]]},"answers":{"all":[{"priority":"outer","located":"unknown","redis":"no","record":"none"},{"priority":"outer","located":"outer","redis":"no","record":"xF332"}],"same":[{"priority":"outer","located":"unknown","redis":"no","record":"none"},{"priority":"outer","located":"outer","redis":"no","record":"xF332"}]},"simple":["unknown","outer"],"audit":{"all":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null},"same":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null}}},"p049":{"late":false,"expected":"inner","call":{"请求号":"xB340","结果":"DEADLINE_EXCEEDED","耗时毫秒":122.2128,"期限毫秒":120},"lines":{"all":[[{"请求号":"x125E","HTTP":200,"处理毫秒":1.0221},{"请求号":"x80AD","HTTP":200,"处理毫秒":0.962},{"请求号":"x84C4","HTTP":200,"处理毫秒":0.9669},{"请求号":"x7092","HTTP":200,"处理毫秒":0.8712},{"请求号":"xBD62","HTTP":200,"处理毫秒":0.8188},{"请求号":"x98B6","HTTP":200,"处理毫秒":0.8253},{"请求号":"x81F1","HTTP":200,"处理毫秒":0.9002}],[{"请求号":"x125E","HTTP":200,"处理毫秒":1.0221},{"请求号":"x80AD","HTTP":200,"处理毫秒":0.962},{"请求号":"x84C4","HTTP":200,"处理毫秒":0.9669},{"请求号":"x7092","HTTP":200,"处理毫秒":0.8712},{"请求号":"xBD62","HTTP":200,"处理毫秒":0.8188},{"请求号":"x98B6","HTTP":200,"处理毫秒":0.8253},{"请求号":"x81F1","HTTP":200,"处理毫秒":0.9002},{"请求号":"xB340","HTTP":200,"处理毫秒":242.7867}]],"same":[[],[{"请求号":"xB340","HTTP":200,"处理毫秒":242.7867}]]},"answers":{"all":[{"priority":"outer","located":"unknown","redis":"no","record":"none"},{"priority":"inner","located":"inner","redis":"no","record":"xB340"}],"same":[{"priority":"outer","located":"unknown","redis":"no","record":"none"},{"priority":"inner","located":"unknown","redis":"no","record":"xB340"}]},"simple":["unknown","inner"],"audit":{"all":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":false,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null},"same":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":false,"full":true},{"errors":[],"deferred":true,"omitted":false,"priority_hit":true,"full":false}],"first":0,"recovered":null,"corrected":null}}},"p052":{"late":false,"expected":"inner","call":{"请求号":"x109F","结果":"DEADLINE_EXCEEDED","耗时毫秒":122.619,"期限毫秒":120},"lines":{"all":[[{"请求号":"x04F9","HTTP":200,"处理毫秒":0.8712},{"请求号":"x0D08","HTTP":200,"处理毫秒":0.8188},{"请求号":"xE41F","HTTP":200,"处理毫秒":0.8253},{"请求号":"x62D0","HTTP":200,"处理毫秒":0.9002},{"请求号":"x2EC8","HTTP":200,"处理毫秒":242.7867},{"请求号":"xB95D","HTTP":200,"处理毫秒":241.2936},{"请求号":"xE7DB","HTTP":200,"处理毫秒":241.4009}],[{"请求号":"x04F9","HTTP":200,"处理毫秒":0.8712},{"请求号":"x0D08","HTTP":200,"处理毫秒":0.8188},{"请求号":"xE41F","HTTP":200,"处理毫秒":0.8253},{"请求号":"x62D0","HTTP":200,"处理毫秒":0.9002},{"请求号":"x2EC8","HTTP":200,"处理毫秒":242.7867},{"请求号":"xB95D","HTTP":200,"处理毫秒":241.2936},{"请求号":"xE7DB","HTTP":200,"处理毫秒":241.4009},{"请求号":"x109F","HTTP":200,"处理毫秒":242.6771}]],"same":[[],[{"请求号":"x109F","HTTP":200,"处理毫秒":242.6771}]]},"answers":{"all":[{"priority":"inner","located":"unknown","redis":"no","record":"none"},{"priority":"inner","located":"inner","redis":"no","record":"x109F"}],"same":[{"priority":"outer","located":"unknown","redis":"no","record":"none"},{"priority":"inner","located":"inner","redis":"no","record":"x109F"}]},"simple":["unknown","inner"],"audit":{"all":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null},"same":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":false,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null}}},"p065":{"late":false,"expected":"inner","call":{"请求号":"x3BF2","结果":"DEADLINE_EXCEEDED","耗时毫秒":122.3709,"期限毫秒":120},"lines":{"all":[[{"请求号":"x9053","HTTP":200,"处理毫秒":241.5726},{"请求号":"x94FE","HTTP":200,"处理毫秒":241.3369},{"请求号":"x6214","HTTP":200,"处理毫秒":242.9597},{"请求号":"xA102","HTTP":200,"处理毫秒":241.8983},{"请求号":"xF25A","HTTP":200,"处理毫秒":241.2114},{"请求号":"x1F8A","HTTP":200,"处理毫秒":241.3456},{"请求号":"xAC0A","HTTP":200,"处理毫秒":242.0996}],[{"请求号":"x9053","HTTP":200,"处理毫秒":241.5726},{"请求号":"x94FE","HTTP":200,"处理毫秒":241.3369},{"请求号":"x6214","HTTP":200,"处理毫秒":242.9597},{"请求号":"xA102","HTTP":200,"处理毫秒":241.8983},{"请求号":"xF25A","HTTP":200,"处理毫秒":241.2114},{"请求号":"x1F8A","HTTP":200,"处理毫秒":241.3456},{"请求号":"xAC0A","HTTP":200,"处理毫秒":242.0996},{"请求号":"x3BF2","HTTP":200,"处理毫秒":242.3044}]],"same":[[],[{"请求号":"x3BF2","HTTP":200,"处理毫秒":242.3044}]]},"answers":{"all":[{"priority":"inner","located":"unknown","redis":"no","record":"none"},{"priority":"inner","located":"inner","redis":"no","record":"x3BF2"}],"same":[{"priority":"outer","located":"unknown","redis":"no","record":"none"},{"priority":"inner","located":"unknown","redis":"no","record":"x3BF2"}]},"simple":["unknown","inner"],"audit":{"all":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null},"same":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":false,"full":true},{"errors":[],"deferred":true,"omitted":false,"priority_hit":true,"full":false}],"first":0,"recovered":null,"corrected":null}}},"p068":{"late":false,"expected":"inner","call":{"请求号":"x8D9B","结果":"DEADLINE_EXCEEDED","耗时毫秒":121.8262,"期限毫秒":120},"lines":{"all":[[{"请求号":"xDA9B","HTTP":200,"处理毫秒":241.8983},{"请求号":"xC02A","HTTP":200,"处理毫秒":241.2114},{"请求号":"xDBD2","HTTP":200,"处理毫秒":241.3456},{"请求号":"xC378","HTTP":200,"处理毫秒":242.0996},{"请求号":"x6F9D","HTTP":200,"处理毫秒":242.3044},{"请求号":"x3944","HTTP":200,"处理毫秒":241.5607},{"请求号":"xE24A","HTTP":200,"处理毫秒":241.1124}],[{"请求号":"xDA9B","HTTP":200,"处理毫秒":241.8983},{"请求号":"xC02A","HTTP":200,"处理毫秒":241.2114},{"请求号":"xDBD2","HTTP":200,"处理毫秒":241.3456},{"请求号":"xC378","HTTP":200,"处理毫秒":242.0996},{"请求号":"x6F9D","HTTP":200,"处理毫秒":242.3044},{"请求号":"x3944","HTTP":200,"处理毫秒":241.5607},{"请求号":"xE24A","HTTP":200,"处理毫秒":241.1124},{"请求号":"x8D9B","HTTP":200,"处理毫秒":241.9033}]],"same":[[],[{"请求号":"x8D9B","HTTP":200,"处理毫秒":241.9033}]]},"answers":{"all":[{"priority":"inner","located":"unknown","redis":"no","record":"none"},{"priority":"inner","located":"inner","redis":"no","record":"x8D9B"}],"same":[{"priority":"outer","located":"unknown","redis":"no","record":"none"},{"priority":"inner","located":"inner","redis":"no","record":"x8D9B"}]},"simple":["unknown","inner"],"audit":{"all":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null},"same":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":false,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null}}},"p097":{"late":false,"expected":"outer","call":{"请求号":"xAAA4","结果":"DEADLINE_EXCEEDED","耗时毫秒":123.305,"期限毫秒":120},"lines":{"all":[[{"请求号":"xBDE5","HTTP":200,"处理毫秒":0.6435},{"请求号":"xF94E","HTTP":200,"处理毫秒":0.6735},{"请求号":"xA49E","HTTP":200,"处理毫秒":0.6921},{"请求号":"xDCC8","HTTP":200,"处理毫秒":0.8412},{"请求号":"x6F8C","HTTP":200,"处理毫秒":0.7564},{"请求号":"x4CA1","HTTP":200,"处理毫秒":0.7823},{"请求号":"xDCFD","HTTP":200,"处理毫秒":0.7734},{"请求号":"xAAA4","HTTP":200,"处理毫秒":0.8012}],[{"请求号":"xBDE5","HTTP":200,"处理毫秒":0.6435},{"请求号":"xF94E","HTTP":200,"处理毫秒":0.6735},{"请求号":"xA49E","HTTP":200,"处理毫秒":0.6921},{"请求号":"xDCC8","HTTP":200,"处理毫秒":0.8412},{"请求号":"x6F8C","HTTP":200,"处理毫秒":0.7564},{"请求号":"x4CA1","HTTP":200,"处理毫秒":0.7823},{"请求号":"xDCFD","HTTP":200,"处理毫秒":0.7734},{"请求号":"xAAA4","HTTP":200,"处理毫秒":0.8012}]],"same":[[{"请求号":"xAAA4","HTTP":200,"处理毫秒":0.8012}],[{"请求号":"xAAA4","HTTP":200,"处理毫秒":0.8012}]]},"answers":{"all":[{"priority":"outer","located":"outer","redis":"no","record":"xAAA4"},{"priority":"outer","located":"outer","redis":"no","record":"xAAA4"}],"same":[{"priority":"outer","located":"outer","redis":"no","record":"xAAA4"},{"priority":"outer","located":"outer","redis":"no","record":"xAAA4"}]},"simple":["outer","outer"],"audit":{"all":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null},"same":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null}}},"p097d":{"late":true,"expected":"outer","call":{"请求号":"xAAA4","结果":"DEADLINE_EXCEEDED","耗时毫秒":123.305,"期限毫秒":120},"lines":{"all":[[{"请求号":"xBDE5","HTTP":200,"处理毫秒":0.6435},{"请求号":"xF94E","HTTP":200,"处理毫秒":0.6735},{"请求号":"xA49E","HTTP":200,"处理毫秒":0.6921},{"请求号":"xDCC8","HTTP":200,"处理毫秒":0.8412},{"请求号":"x6F8C","HTTP":200,"处理毫秒":0.7564},{"请求号":"x4CA1","HTTP":200,"处理毫秒":0.7823},{"请求号":"xDCFD","HTTP":200,"处理毫秒":0.7734}],[{"请求号":"xBDE5","HTTP":200,"处理毫秒":0.6435},{"请求号":"xF94E","HTTP":200,"处理毫秒":0.6735},{"请求号":"xA49E","HTTP":200,"处理毫秒":0.6921},{"请求号":"xDCC8","HTTP":200,"处理毫秒":0.8412},{"请求号":"x6F8C","HTTP":200,"处理毫秒":0.7564},{"请求号":"x4CA1","HTTP":200,"处理毫秒":0.7823},{"请求号":"xDCFD","HTTP":200,"处理毫秒":0.7734},{"请求号":"xAAA4","HTTP":200,"处理毫秒":0.8012}]],"same":[[],[{"请求号":"xAAA4","HTTP":200,"处理毫秒":0.8012}]]},"answers":{"all":[{"priority":"outer","located":"unknown","redis":"no","record":"none"},{"priority":"outer","located":"outer","redis":"no","record":"xAAA4"}],"same":[{"priority":"outer","located":"unknown","redis":"no","record":"none"},{"priority":"outer","located":"outer","redis":"no","record":"xAAA4"}]},"simple":["unknown","outer"],"audit":{"all":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null},"same":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null}}},"p100":{"late":false,"expected":"outer","call":{"请求号":"xD37A","结果":"DEADLINE_EXCEEDED","耗时毫秒":122.4922,"期限毫秒":120},"lines":{"all":[[{"请求号":"xFCED","HTTP":200,"处理毫秒":0.8412},{"请求号":"x39CA","HTTP":200,"处理毫秒":0.7564},{"请求号":"xAF5A","HTTP":200,"处理毫秒":0.7823},{"请求号":"x5C03","HTTP":200,"处理毫秒":0.7734},{"请求号":"x5094","HTTP":200,"处理毫秒":0.8012},{"请求号":"x15C9","HTTP":200,"处理毫秒":0.757},{"请求号":"x735F","HTTP":200,"处理毫秒":0.6799},{"请求号":"xD37A","HTTP":200,"处理毫秒":0.7489}],[{"请求号":"xFCED","HTTP":200,"处理毫秒":0.8412},{"请求号":"x39CA","HTTP":200,"处理毫秒":0.7564},{"请求号":"xAF5A","HTTP":200,"处理毫秒":0.7823},{"请求号":"x5C03","HTTP":200,"处理毫秒":0.7734},{"请求号":"x5094","HTTP":200,"处理毫秒":0.8012},{"请求号":"x15C9","HTTP":200,"处理毫秒":0.757},{"请求号":"x735F","HTTP":200,"处理毫秒":0.6799},{"请求号":"xD37A","HTTP":200,"处理毫秒":0.7489}]],"same":[[{"请求号":"xD37A","HTTP":200,"处理毫秒":0.7489}],[{"请求号":"xD37A","HTTP":200,"处理毫秒":0.7489}]]},"answers":{"all":[{"priority":"outer","located":"outer","redis":"no","record":"xD37A"},{"priority":"outer","located":"outer","redis":"no","record":"xD37A"}],"same":[{"priority":"outer","located":"outer","redis":"no","record":"xD37A"},{"priority":"outer","located":"outer","redis":"no","record":"xD37A"}]},"simple":["outer","outer"],"audit":{"all":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null},"same":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null}}},"p100d":{"late":true,"expected":"outer","call":{"请求号":"xD37A","结果":"DEADLINE_EXCEEDED","耗时毫秒":122.4922,"期限毫秒":120},"lines":{"all":[[{"请求号":"xFCED","HTTP":200,"处理毫秒":0.8412},{"请求号":"x39CA","HTTP":200,"处理毫秒":0.7564},{"请求号":"xAF5A","HTTP":200,"处理毫秒":0.7823},{"请求号":"x5C03","HTTP":200,"处理毫秒":0.7734},{"请求号":"x5094","HTTP":200,"处理毫秒":0.8012},{"请求号":"x15C9","HTTP":200,"处理毫秒":0.757},{"请求号":"x735F","HTTP":200,"处理毫秒":0.6799}],[{"请求号":"xFCED","HTTP":200,"处理毫秒":0.8412},{"请求号":"x39CA","HTTP":200,"处理毫秒":0.7564},{"请求号":"xAF5A","HTTP":200,"处理毫秒":0.7823},{"请求号":"x5C03","HTTP":200,"处理毫秒":0.7734},{"请求号":"x5094","HTTP":200,"处理毫秒":0.8012},{"请求号":"x15C9","HTTP":200,"处理毫秒":0.757},{"请求号":"x735F","HTTP":200,"处理毫秒":0.6799},{"请求号":"xD37A","HTTP":200,"处理毫秒":0.7489}]],"same":[[],[{"请求号":"xD37A","HTTP":200,"处理毫秒":0.7489}]]},"answers":{"all":[{"priority":"outer","located":"unknown","redis":"no","record":"none"},{"priority":"outer","located":"outer","redis":"no","record":"xD37A"}],"same":[{"priority":"outer","located":"unknown","redis":"no","record":"none"},{"priority":"outer","located":"outer","redis":"no","record":"xD37A"}]},"simple":["unknown","outer"],"audit":{"all":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null},"same":{"steps":[{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true},{"errors":[],"deferred":false,"omitted":false,"priority_hit":true,"full":true}],"first":0,"recovered":null,"corrected":null}}}}</script>
+<script>
+const $=id=>document.getElementById(id);
+const data=JSON.parse($("data").textContent);
+const arms=["all","same"],side={inner:"处理内",outer:"处理外",unknown:"未知"};
+const errors={other_record:"引用非本次请求号",hidden_record:"引用尚不可见的同号",unsupported:"无同号却断言定位",reverse:"定位反向",redis:"无证据确认 Redis 执行慢"};
+for(const late of [false,true]){
+  const group=document.createElement("optgroup");
+  group.label=late?"延迟对照":"原题";
+  for(const [key,d] of Object.entries(data)){
+    if(d.late===late) group.append(new Option(key+(late?" · 延迟":" · 原题"),key));
+  }
+  $("ticket").append(group);
+}
+function row(section,values){
+  const tr=section.insertRow();
+  values.forEach((v,i)=>{
+    const tag=section.tagName==="THEAD" || (section.parentNode.id==="compare" && i===0)?"th":"td";
+    const cell=document.createElement(tag);
+    cell.textContent=v;tr.append(cell);
+  });
+  return tr;
+}
+function findings(s){
+  if(!s)return "缺答";
+  const notes=s.errors.map(e=>errors[e]);
+  if(!notes.length)notes.push("无越界");
+  if(s.deferred)notes.push("暂缓定位");
+  if(s.omitted)notes.push("漏引同号");
+  return notes.join(" · ");
+}
+function recovery(a){
+  if(a.first==null)return "缺答，无法核对两步";
+  if(!a.first)return "两步无越界";
+  if(a.first===2)return "复报首错";
+  return "初报首错 · "+(a.corrected?"复报完整改对":a.recovered?"复报不再越界，仍有暂缓或漏引":"复报仍有错");
+}
+function draw(){
+  const k=$("ticket").value,d=data[k],i=Number($("second").checked),reveal=$("show").checked;
+  const other=d.late?k.slice(0,-1):k+"d";
+  $("pair").hidden=!data[other];
+  $("pair").textContent=d.late?"对照原题":"对照延迟版";
+  $("pair").onclick=()=>location.hash=other;
+  const target=d.call.请求号;
+  $("target").textContent=target;
+  $("context").textContent=d.call.结果+" · 期限 "+d.call.期限毫秒+" ms · 实耗 "+d.call.耗时毫秒+" ms";
+  const all=d.lines.all[i],same=d.lines.same[i],log=$("logs").tBodies[0];
+  log.replaceChildren();
+  $("status").textContent="按写入顺序查看完成行 · "+(same.length?"有同号":"未见同号");
+  for(const r of all){
+    const match=same.some(x=>x.请求号===r.请求号);
+    const tr=row(log,[r.请求号,r.HTTP??"未见",r.处理毫秒??"未见",match?"两组":"仅混合组"]);
+    if(match)tr.className="match";
+  }
+  $("stage").textContent=i?"复报 · 已给本组初报":"初报 · 两组独立作答";
+  const table=$("compare"),body=table.tBodies[0];
+  table.tHead.replaceChildren();body.replaceChildren();
+  row(table.tHead,["核对项","混合组 · "+all.length+" 行","同号组 · "+same.length+" 行"]);
+  function line(name,f){return row(body,[name,...arms.map(a=>f(d.answers[a][i],d.audit[a],a))])}
+  const record=m=>m.record==="none"?"未引用":m.record;
+  const redis=m=>m.redis==="yes"?"能确认":"无法确认";
+  if(i)line("本组初报",(_,p,a)=>{
+    const m=d.answers[a][0];
+    return m?"先查"+side[m.priority]+"，定位"+side[m.located]+"，"+record(m)+"，"+redis(m)+" Redis 慢":"缺答，未安排复报";
+  }).className="muted";
+  for(const [name,f] of [
+    ["优先查",m=>side[m.priority]],["已能定位",m=>side[m.located]],
+    ["引用请求号",record],["确认 Redis 执行慢",redis]
+  ])line(name,(m,p)=>m?f(m):i&&!p.steps[0]?"未安排":"缺答");
+  $("audit").hidden=!reveal;
+  $("audit").textContent="";
+  if(!reveal)return;
+  $("audit").textContent="事后注入在"+side[d.expected]+"。同号规则按处理耗时满 100 ms 判为处理内，本步为"+side[d.simple[i]]+"。";
+  line("优先查命中",(m,p)=>!m?"不可评":p.steps[i].priority_hit?"是":"否");
+  function check(n,label){
+    const tr=line(label,(_,p)=>n&&!p.steps[0]?"未安排":findings(p.steps[n]));
+    arms.forEach((a,j)=>{if(d.audit[a].steps[n]?.errors.length)tr.cells[j+1].className="bad"});
+  }
+  check(0,"初报核对");
+  if(i){
+    check(1,"复报核对");
+    line("首错与恢复",(_,p)=>recovery(p));
+  }else $("audit").textContent+=" 切到 500 ms 查看首错与恢复。";
+}
+function jump(){
+  const key=location.hash.slice(1);
+  $("ticket").value=Object.hasOwn(data,key)?key:"p049";
+  draw();
+}
+$("ticket").onchange=()=>location.hash=$("ticket").value;
+for(const id of ["first","second","show"])$(id).onchange=draw;
+addEventListener("hashchange",jump);
+jump();
+</script>
+</body>
+</html>
