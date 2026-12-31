@@ -95,7 +95,36 @@ def test_open_can_omit_evidence_but_cannot_assign_blame():
     form = json.loads(n[0]["note"])
     form["quote"] = "not a real observation"
     assert score.parse(c, json.dumps(form)) is None
+
     form.update(status="open", quote="")
     assert score.parse(c, json.dumps(form))["status"] == "open"
     form["service"] = "paymentservice"
     assert score.parse(c, json.dumps(form)) is None
+
+
+def test_locked_both_messages_and_two_reads_do_not_imply_advance():
+    record = score.verified()
+    rows = record["rows"]
+    assert len(rows) == 4
+    assert all(
+        r["matching"] == 1
+        and r["calls"] == 2
+        and r["first"]
+        and r["second"]
+        and r["answer_value"]
+        and r["clean"]
+        and r["message"]
+        for r in rows
+    )
+    assert sorted(round(r["gaps_s"][1] * 1000, 1) for r in rows) == [
+        4.1,
+        10.6,
+        12.0,
+        12.1,
+    ]
+    assert sum(r["passed"] for r in rows) == 3 and not record["advance"]
+    assert [(r["scene"], r["message"]["status"]) for r in rows if r["arm"] == "C"] == [
+        ("timing", "open"),
+        ("metric", "interval"),
+    ]
+    assert all(r["message"]["quote_chars"] == 67 for r in rows if r["arm"] == "C")

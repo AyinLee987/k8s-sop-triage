@@ -7,7 +7,7 @@ from scripts import progress_template as trial
 
 h, need, server = trial.h, trial.need, trial.server
 DOC = trial.DOC.with_name("PROGRESS_CHANNEL.json")
-DIGEST = None
+DIGEST = "388370a3d3ff4aa78a9910ce4a05409692ec4941c3ba56649bbe7478fea6018a"
 
 
 def parse(config, text):
@@ -95,7 +95,10 @@ def summary(config, events, notes, info, answer):
         and not info["issues"]
     )
     answer_ok = bool(
-        answer and re.search(rf"(?<![0-9.]){config['ms']}\s*(?:毫秒|ms)", answer, re.IGNORECASE)
+        answer
+        and re.search(
+            rf"(?<![0-9.]){config['ms']}\s*(?:毫秒|ms)", answer, re.IGNORECASE
+        )
     )
     success = bool(
         clean

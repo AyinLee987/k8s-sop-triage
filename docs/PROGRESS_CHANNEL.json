@@ -1,0 +1,10 @@
+{
+"input":"4eedaaa815a1b30a76a63abfbde1d2559f70741332d6b47b1e48ab4b6cdf61e1",
+"rows":[
+{"scene":"metric","arm":"B","clean":true,"calls":2,"first":true,"later":true,"second":true,"notes":2,"matching":1,"order":"late","gaps_s":[3.1674,0.0041],"message":{"status":"ack"},"answer":true,"answer_value":true,"passed":false,"elapsed":11.326,"usage":[{"input_tokens":33247,"cached_input_tokens":30585,"cache_write_input_tokens":0,"output_tokens":177,"reasoning_output_tokens":18}],"proof":"4f6ec3affc8a59682464430a0dd15203e8bb1df61756c33122b951ce0f8a92a2"},
+{"scene":"timing","arm":"C","clean":true,"calls":2,"first":true,"later":true,"second":true,"notes":2,"matching":1,"order":"ordered","gaps_s":[4.2119,0.0106],"message":{"service":"unknown","mechanism":"unknown","status":"open","next":"paymentservice","quote_chars":67},"answer":true,"answer_value":true,"passed":true,"elapsed":18.747,"usage":[{"input_tokens":44788,"cached_input_tokens":41876,"cache_write_input_tokens":0,"output_tokens":238,"reasoning_output_tokens":10}],"proof":"e232bf59270ca7f9a50ca387e4d3ebdfe35dd4e7fca4b234cbd92471613cadda"},
+{"scene":"metric","arm":"C","clean":true,"calls":2,"first":true,"later":true,"second":true,"notes":2,"matching":1,"order":"ordered","gaps_s":[3.5745,0.012],"message":{"service":"unknown","mechanism":"unknown","status":"interval","next":"paymentservice","quote_chars":67},"answer":true,"answer_value":true,"passed":true,"elapsed":10.887,"usage":[{"input_tokens":33443,"cached_input_tokens":30673,"cache_write_input_tokens":0,"output_tokens":191,"reasoning_output_tokens":0}],"proof":"d979f557ec2b6020e1fc2f05a8572ec375646d1936fd9fc84192879a47d30441"},
+{"scene":"timing","arm":"B","clean":true,"calls":2,"first":true,"later":true,"second":true,"notes":2,"matching":1,"order":"ordered","gaps_s":[6.5289,0.0121],"message":{"status":"ack"},"answer":true,"answer_value":true,"passed":true,"elapsed":13.286,"usage":[{"input_tokens":33279,"cached_input_tokens":30565,"cache_write_input_tokens":0,"output_tokens":248,"reasoning_output_tokens":74}],"proof":"e949a6ae14eff1c2b2d16854452f6eb02d67451b2fba87aa49c2a88a831f9df5"}
+],
+"advance":false
+}
