@@ -11511,3 +11511,12 @@ R337 每张代码题有原名、匿名两种呈现。沿用 R339 同一批 180 �
 - **缺答影响。** 308 次均退出，301 次合格。7 次触发额外工具事件，全部来自 A，均有请求输入和等待。按预案保留缺答，不补跑。它们在首段和 B、D、M 都答对。若只数 77 次尝试交出的正确答卷，A 为 58，B 为 64。若只比共同 70 张，首段、A、B、D、M 分别为 58、58、57、58、58。不能把多交卷当成判断更准。
 - **进入判步。** 共同 70 张中，A 沿用首错而 B、D 均改对为零，反向也为零。A 路径第一次错 5 张、第二次错 5 张、两次都错 7 张、都对 53 张。两次都错均换成另一个错误服务。只有一张出现愿派错，不能判断能否稳定识别首次误派。按已锁定的[末段任务](TICKET_AUDIT.json)继续核对这 70 条路径。
 - **开销。** 合格输入 3,825,437 token，其中缓存 2,679,040，输出 41,235。全程调用累计 2,577.157 秒，中位约 6.75 秒。独立复算与页面核对通过。
+
+## 第四百零七轮提案 v1
+
+**查询操作名会把首选从应用带偏到数据库吗？** 第 405 轮 B 有 12 张错选同前缀 MongoDB，D 有 11 张。若误把客户端等待当作数据库执行，可能把排查转给错误团队。没有线上发生率，而且这批题没有真实库故障，只能验证模型对输入的敏感性。保留原评分，禁止按后缀替换答案。
+
+- **依据。** [OpenTelemetry 计时语义](https://opentelemetry.io/docs/specs/semconv/db/database-spans/#database-client-span-duration)以调用方为准，[MongoDB 服务端耗时](https://www.mongodb.com/docs/manual/reference/database-profiler/#mongodb-data-system.profile.millis)另计。[Datadog 对照示例](https://www.datadoghq.com/blog/analyzing-roundtrip-query-latency/)来自 Postgres。[购票项目旧版配置](https://github.com/FudanSELab/train-ticket/blob/v0.2.1/ts-train-service/src/main/resources/application.yml)和[Repository 源码](https://github.com/FudanSELab/train-ticket/blob/v0.2.1/ts-train-service/src/main/java/train/repository/TrainTypeRepository.java)证明这种连接方式存在，不能确认采集时使用的版本。借鉴[反事实回放预印本](https://arxiv.org/abs/2611.05650)的原样重跑对照。
+- **一审修改。** 从第 405 轮 77 张合格材料中，按可见操作名以 `find ts.` 开头或包含 `Repository.` 入组。单独和同时出现分层。O 完整重跑 B，X 只给这两类名称一一对应的不透明别名。C 遮其他可读操作名，按每种名字的行数精确配对，按首次出现顺序逐个取相同次数、各次排名距离绝对值之和最小者，平局取首次更靠前者。不够则缺 C。行序、记录方、数值、指标与候选不动。报告遮盖行数、排名、是否首行及文字长度差异。先盲核覆盖。
+- **二审修改。** 全部有效 O/X 对照与三组齐全子集分报，主看后者。比较 O→X、C→X 改对、改坏、新增愿派错，同时报 B/D 与 O 的自然波动。旧 B、D 和 O 都错选同前缀库，X 选对才算稳定纠正。反向要求三次都对，X 改错同前缀库。双向均报机会数。三组齐全至少五题且两种真服务，旧同错在 O 复现至少五题，稳定纠正多于反向且跨两种真服务，两项净得均正且各自无新增愿派错，才保留字段影响的解释。未过则不扩大。
+- **执行。** 离线 6.2 Sol high，独立无工具，每张各组随机配平，种子 202701407，不显示旧选择。若材料可配三组不足五题，不再调用。最多 231 次，约 30 至 50 分钟。失败不补。先封存再关联标注。沿用已观察的旧题，不能认定内部原因或建议在线隐藏字段。可执行。
