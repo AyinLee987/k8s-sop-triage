@@ -2736,6 +2736,26 @@ def evidence_review_observation(folder):
     )
 
 
+def cart_stall_observation(folder):
+    for name, digest in (
+        (
+            "CART_STALL.json",
+            "5a1c8b1d3f3f5064f6907e3fee534306245b776845c48e535886a632f32280d1",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for cart_stall_observation")
+    return (
+        "**[命令很快，Redis 端还可能慢吗？](HARNESS_TRANSFER.md#第四百三十九轮结果)** 暂停 Redis 的 16 笔往返都等了 283–297 毫秒，"
+        "命令执行只计 3–4 微秒。两个进程轮流暂停和健康对照共 68 笔，按同步 PING 或往返都分对。仅限受控停顿。"
+    )
+
+
 def decision_support_observation(folder):
     for name, digest in (
         (
@@ -7897,6 +7917,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{cart_stall_observation(folder)}
 
 {decision_support_observation(folder)}
 
