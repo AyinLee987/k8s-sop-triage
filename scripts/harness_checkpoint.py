@@ -2736,6 +2736,35 @@ def evidence_review_observation(folder):
     )
 
 
+def rank_units_check(folder):
+    for name, digest in (
+        (
+            "RANK_UNITS.json",
+            "3c6b558fd8d71752eeed92488eea68521200b9bcd8e200b32131d2c8c3240263",
+        ),
+        (
+            "RANK_UNITS_RESULT.json",
+            "08ff13519a42cca45d945ef60982136d2cd75b1521ffbfad98daba74102f9c20",
+        ),
+        (
+            "RANK_UNITS_CROSSCHECK.json",
+            "43a27dd369dd694fca002cb91e439da806de4cb762e8c6884435e3e577038cba",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for rank_units_check")
+    return (
+        "**[只换磁盘指标单位，首位命中可以从 13/90 变到 73/90 或 1/90](HARNESS_TRANSFER.md#第三百八十三轮结果)。** "
+        "5,400 个名次和分数都用 scikit-learn 独立复核。近零四分位距改用标准差和直接剔除该指标均为 73/90，"
+        "此前误派 Redis 的五张汇率题两种办法都没排对。这里计的是指标首位，Agent 没有重答。[逐题切换](RANK_UNITS.html)"
+    )
+
+
 def rank_window_check(folder):
     for name, digest in (
         (
@@ -6259,6 +6288,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{rank_units_check(folder)}
 
 {rank_window_check(folder)}
 
