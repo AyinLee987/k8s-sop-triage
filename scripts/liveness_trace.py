@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 
 from scripts import liveness_result as result
+from scripts import release_checks as quota
 
 p, h, need = result.p, result.h, result.need
 DOC = p.DOC.with_name("LIVENESS_TRACE.html")
@@ -17,9 +18,30 @@ def frames():
     meta = p.verified()
     truth = result.sessions.labels(meta)
     probe = result.public()
+    ledger = quota.source.verified()
+    policy = quota.verified()["result"]["all"]
     rows = {}
     for k, pages in meta.items():
+        reports = ledger[k]
+        release = policy["budget"]["cases"][k]
+        cuts = {
+            name: [s["old"], s["server"], s["pod"]]
+            for name, s in reports["services"].items()
+            if s["drop"]
+        }
+        need(sorted(cuts) == release["services"] and reports["intact_drop"] == [])
+        need(not reports["counters"])
         rows[k] = {
+            "quota": {
+                "cuts": cuts,
+                "pages": [
+                    reports["requests"][op]["request"] for op in ("replicasets", "pods")
+                ],
+                "check": policy["C"]["rows"][k],
+                "latest": {
+                    n: v for n, v in release["latest"]["probability"].items() if v
+                },
+            },
             "tools": pages["kinds"],
             "ready": pages["opened_after_ms"],
             "rows": p.panels(probe[k], "C") if pages["available"] else [],

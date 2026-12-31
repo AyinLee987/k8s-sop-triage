@@ -50,6 +50,12 @@ td.good{background:var(--mint)}.yes{color:#066345}.no{color:#984821}.rule{color:
 <p class="note">慢指成功检查里超过 100 毫秒的次数。破折号表示未提供。浅青行符合所选规则。失败优先计入，C 也计入至少四次成功且其中八成或以上慢的有效行。</p>
 <h2 style="margin-top:14px">原调查的早期查询</h2><p id="tools"></p>
 </section></div>
+<section style="margin-top:16px;overflow-wrap:anywhere">
+<h2>如果把降配服务也列进去？</h2>
+<p class="quiet" id="origin"></p>
+<div id="quota"></div>
+<p class="note">R353 事后核对。原始对象的旧版和当前版由控制者身份与连续修订号配对，只看 server。当前 Pod 声明与新版一致。摘录没有完整对象，不能断定所有字段都消失。没有同窗限流计数，降配只能提示复查。</p>
+</section>
 <p class="note">模型收到工单、脱敏查询摘录和对应附表，没有原报告。查询按服务器发送间隔分段，编号是原工具顺序。检查窗口和业务采样相近。只比较服务名单，不据此认定故障机制、影响大小或最早跑偏的一步。</p>
 </main>
 <script>
@@ -92,12 +98,28 @@ function stable(title,a,rule){
  }
  return title+" "+passed+"/"+Object.keys(source).length;
 }
+function release(grade){
+ const q=rec.quota;
+ el("origin").textContent="核对原回包 #"+q.pages[0]+" 副本集和 #"+q.pages[1]+" Pod。以下是离线计算，模型没有收到这张表。";
+ const list=Object.entries(q.cuts).map(([n,[old,now]])=>n+"　"+old+"m → "+now+"m").join("　·　");
+ const fresh=Object.keys(q.latest).join("、");
+ let html="<p>"+(list||"无可核对的降配提醒")+"</p>";
+ if(fresh)html+='<p class="quiet">同样数量若按最新发布查　'+fresh+'</p>';
+ for(const [i,row] of q.check.entries()){
+   const title="C 第 "+(i+1)+" 遍";
+   let rating="";
+   if(grade)rating=row.after_exact?'<span class="yes">　'+(row.before_exact?"保留全对":"补至全对")+'</span>':'<span class="no">　'+(row.before_exact?"由对改错":"仍未全对")+'</span>';
+   html+="<p>"+title+"　"+(row.before.join("、")||"未定")+" → "+(row.combined.join("、")||"未定")+rating+"</p>";
+ }
+ el("quota").innerHTML=html;
+}
 function render(){
  selected=Object.hasOwn(source,location.hash.slice(1))?location.hash.slice(1):"FL04";
  rec=source[selected];
  el("tabs").innerHTML=Object.keys(source).map(k=>'<button aria-pressed="'+(k===selected)+'">'+k+'</button>').join("");
  el("scope").textContent=selected+"　前 "+rec.tools.length+" 次查询，探针在调查前 "+(rec.ready/1000).toFixed(1)+" 秒读完";
  const grade=el("grade").checked;
+ release(grade);
  el("gold").hidden=!grade;
  el("gold").textContent=grade?"参考服务　"+Object.keys(rec.gold).join("、")+"。只核对名单，未评机制。":"";
  if(grade){
