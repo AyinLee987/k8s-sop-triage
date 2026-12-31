@@ -10,21 +10,26 @@ from experiments.business import cart_stall_worker as worker
 class Writer:
     def __init__(self, emit):
         self.write = emit
+        self.closed = False
 
     async def drain(self):
         pass
 
     def close(self):
-        pass
+        self.closed = True
+
+    def is_closing(self):
+        return self.closed
 
 
+@pytest.mark.parametrize("host", ["redis", "relay"])
 def test_last_fragment_waits_for_ok_and_probe_round_trip_is_separate(
-    monkeypatch, capsys
+    monkeypatch, capsys, host
 ):
     async def play():
         stdin, client, cache, pings = (asyncio.StreamReader() for _ in range(4))
         trial = worker.Trial(7, "a" * 32)
-        proxy = worker.Cache()
+        proxy = worker.Cache(host)
         proxy.active = trial
         messages = []
         times = iter(
@@ -45,6 +50,7 @@ def test_last_fragment_waits_for_ok_and_probe_round_trip_is_separate(
         monkeypatch.setattr(worker, "clock", lambda: next(times))
 
         async def connect(*args):
+            assert args == (host, 6379)
             return cache, Writer(messages.append)
 
         monkeypatch.setattr(asyncio, "open_connection", connect)
@@ -147,3 +153,101 @@ def test_incorrect_ack_cannot_release(line, capsys):
         assert capsys.readouterr().out == "ARM 1\n"
 
     asyncio.run(play())
+
+
+def test_routes_are_opt_in_and_exclude_history(monkeypatch):
+    monkeypatch.delenv("HISTORY", raising=False)
+    monkeypatch.delenv("ROUTES", raising=False)
+    assert not worker.routed("HABH")
+    assert worker.Cache().host == "redis"
+    with pytest.raises(ValueError):
+        worker.routed("HCBAH")
+    monkeypatch.setenv("ROUTES", "1")
+    assert worker.routed("HCBAH")
+    monkeypatch.setenv("HISTORY", "1")
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        worker.routed("HABH")
+
+
+@pytest.mark.parametrize("reply", [b"+PONG\r\n", b"+OK\r\n", b""])
+def test_probe_warmup_and_connection_checks(reply):
+    async def play():
+        sent = []
+        r, w = asyncio.StreamReader(), Writer(sent.append)
+        if reply:
+            r.feed_data(reply)
+        else:
+            r.feed_eof()
+        if reply == b"+PONG\r\n":
+            await worker.warm_ping(r, w)
+            assert worker.connected((r, w))
+            w.close()
+            assert not worker.connected((r, w))
+        else:
+            with pytest.raises(RuntimeError, match="warm-up"):
+                await worker.warm_ping(r, w)
+        assert sent == [b"*1\r\n$4\r\nPING\r\n"]
+        r.feed_eof()
+        assert not worker.connected((r, Writer(sent.append)))
+
+    asyncio.run(play())
+
+
+@pytest.mark.parametrize("issue", [None, "wrong_relay", "wrong_direct", "late_write"])
+def test_two_ping_routes_write_before_sent_and_time_replies_independently(
+    monkeypatch, capsys, issue
+):
+    async def play():
+        t = worker.Trial(3, "a" * 32)
+        stdin, shared, direct = (asyncio.StreamReader() for _ in range(3))
+        skew = 5_000_000 if issue == "late_write" else 70_000
+        times = iter(
+            [
+                10_000_000,
+                300_000_000,
+                300_000_000,
+                300_030_000,
+                300_000_000 + skew,
+                308_000_000,
+                560_000_000,
+                570_000_000,
+            ]
+        )
+        monkeypatch.setattr(worker, "clock", lambda: next(times))
+        messages = []
+
+        def write_direct(data):
+            assert capsys.readouterr().out == "ARM 3\n"
+            assert not t.release.is_set()
+            messages.append(data)
+
+        assert t.inspect(1, True, t.command, 0)
+        t.gate.set_result((Writer(messages.append), t.command))
+        stdin.feed_data(b"OK 3\n")
+        control = asyncio.create_task(
+            t.control(
+                stdin, shared, Writer(messages.append), (direct, Writer(write_direct))
+            )
+        )
+        await t.release.wait()
+        assert capsys.readouterr().out == "SENT 3\n"
+        echo = b"$33\r\nq" + b"a" * 32 + b"\r\n"
+        assert messages == [t.command, worker.PING + t.echo, worker.PING + echo]
+        direct.feed_data(t.echo if issue == "wrong_direct" else echo)
+        while not hasattr(t, "bypass_pong"):
+            await asyncio.sleep(0)
+        assert not control.done()
+        shared.feed_data(echo if issue == "wrong_relay" else t.echo)
+        while not hasattr(t, "pong"):
+            await asyncio.sleep(0)
+        t.inspect(1, False, worker.NULLS, 561_000_000)
+        stdin.feed_data(b"DONE 3\n")
+        await control
+        row = t.result()
+        assert row["clean"] == (issue is None)
+        assert row["ping_ms"] == 259.97 and row["skew_ms"] == 0.03
+        assert row["bypass_ms"] == (8_000_000 - skew) / 1e6
+        assert row["bypass_skew_ms"] == skew / 1e6
+        assert row["round_ms"] == 261.0
+
+    asyncio.run(asyncio.wait_for(play(), 2))

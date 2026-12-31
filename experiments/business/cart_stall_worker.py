@@ -1,4 +1,4 @@
-"""R439. One serial GetCart client, a gated Redis relay and an independent PING."""
+"""Serial GetCart client and Redis probes for R439, R441 and R445."""
 
 import asyncio
 import json
@@ -11,6 +11,29 @@ from time import monotonic_ns as clock
 
 NULLS = b"*3\r\n" + b"$-1\r\n" * 3
 HOLD_NS = 300_000_000
+PING = b"*2\r\n$4\r\nPING\r\n"
+
+
+def routed(arms):
+    enabled = os.environ.get("ROUTES") == "1"
+    if enabled and os.environ.get("HISTORY") == "1":
+        raise ValueError("ROUTES and HISTORY are mutually exclusive")
+    allowed = "HABC" if enabled else "HAB"
+    if not arms or set(arms) - set(allowed):
+        raise ValueError(f"expected one of {allowed} per call")
+    return enabled
+
+
+def connected(pair):
+    reader, writer = pair
+    return not reader.at_eof() and not writer.is_closing()
+
+
+async def warm_ping(reader, writer):
+    writer.write(b"*1\r\n$4\r\nPING\r\n")
+    await writer.drain()
+    if await reader.readline() != b"+PONG\r\n" or not connected((reader, writer)):
+        raise RuntimeError("PING warm-up failed")
 
 
 async def expect(reader, verb, seq):
@@ -38,6 +61,7 @@ class Trial:
         self.requests = defaultdict(bytearray)
         self.replies = defaultdict(bytearray)
         self.link = self.sent = self.received = None
+        self.bypass_sent = None
 
     def inspect(self, link, request, data, stamp):
         if request:
@@ -54,16 +78,23 @@ class Trial:
                 self.received = stamp
         return False
 
-    async def control(self, stdin, ping_reader, ping_writer):
+    async def control(self, stdin, ping_reader, ping_writer, bypass=None):
         writer, last = await self.gate
         print("ARM", self.seq, flush=True)
         self.ack = await expect(stdin, "OK", self.seq)
         await asyncio.sleep(max(0, self.arrival + HOLD_NS - clock()) / 1e9)
-        ping = b"*2\r\n$4\r\nPING\r\n" + self.echo
+        ping = PING + self.echo
+        if bypass is not None:
+            direct_echo = b"$33\r\nq" + self.key[1:] + b"\r\n"
+            direct_ping = PING + direct_echo
+        # Local enqueue timestamps only. Do not yield before all writes finish.
         writer.write(last)
         self.sent = clock()
         ping_writer.write(ping)
         self.ping_sent = clock()
+        if bypass is not None:
+            bypass[1].write(direct_ping)
+            self.bypass_sent = clock()
         self.release.set()
         print("SENT", self.seq, flush=True)
 
@@ -72,9 +103,15 @@ class Trial:
             self.pong = clock()
             self.echo_ok = data == self.echo
 
-        await asyncio.gather(
-            check_ping(), expect(stdin, "DONE", self.seq), ping_writer.drain()
-        )
+        async def check_direct():
+            data = await bypass[0].readexactly(len(direct_echo))
+            self.bypass_pong = clock()
+            self.bypass_ok = data == direct_echo
+
+        checks = [check_ping(), expect(stdin, "DONE", self.seq), ping_writer.drain()]
+        if bypass is not None:
+            checks.extend([check_direct(), bypass[1].drain()])
+        await asyncio.gather(*checks)
 
     def result(self):
         count = sum(b.upper().count(b"\r\nHMGET\r\n") for b in self.requests.values())
@@ -87,7 +124,7 @@ class Trial:
             and sum(b.count(NULLS) for b in self.replies.values()) == 1
             and 295_000_000 <= self.sent - self.arrival <= 350_000_000
         )
-        return {
+        row = {
             "clean": clean,
             "control_ms": (self.sent - self.arrival) / 1e6,
             "ack_ms": (self.ack - self.arrival) / 1e6,
@@ -97,10 +134,20 @@ class Trial:
             "ping_ms": (self.pong - self.ping_sent) / 1e6,
             "skew_ms": (self.ping_sent - self.sent) / 1e6,
         }
+        if self.bypass_sent is not None:
+            row["clean"] &= (
+                self.bypass_ok
+                and self.ping_sent <= self.bypass_sent <= self.bypass_pong
+                and self.bypass_sent - self.sent < 5_000_000
+            )
+            row["bypass_ms"] = (self.bypass_pong - self.bypass_sent) / 1e6
+            row["bypass_skew_ms"] = (self.bypass_sent - self.sent) / 1e6
+        return row
 
 
 class Cache:
-    def __init__(self):
+    def __init__(self, host="redis"):
+        self.host = host
         self.generation = 0
         self.clients = set()
         self.active = None
@@ -129,7 +176,7 @@ class Cache:
         tasks = []
         target = None
         try:
-            source, target = await asyncio.open_connection("redis", 6379)
+            source, target = await asyncio.open_connection(self.host, 6379)
             tasks.append(asyncio.create_task(move(reader, target, True)))
             tasks.append(asyncio.create_task(move(source, writer, False)))
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -166,9 +213,10 @@ async def request(get, trace, trial=None, history=None):
 
 
 async def exercise(arms, stdin):
+    routes = routed(arms)
     import cart_deadline_worker as base
 
-    outer, inner = base.Pipe("cart", 7070), Cache()
+    outer, inner = base.Pipe("cart", 7070), Cache("relay" if routes else "redis")
     async with (
         await asyncio.start_server(inner.relay, "0.0.0.0", 16379),
         await asyncio.start_server(outer.relay, "127.0.0.1", 17070),
@@ -186,11 +234,17 @@ async def exercise(arms, stdin):
             raise RuntimeError("GetCart warm-up failed")
         await asyncio.sleep(1.5)
         initial = outer.snapshot(), inner.snapshot()
-        ping = await asyncio.open_connection("redis", 6379)
+        ping = await asyncio.open_connection(inner.host, 6379)
+        bypass = None
         link = None
         history = None
         try:
-            if os.environ.get("HISTORY") == "1":
+            if routes:
+                bypass = await asyncio.open_connection("redis", 6379)
+                await asyncio.wait_for(
+                    asyncio.gather(warm_ping(*ping), warm_ping(*bypass)), 6
+                )
+            elif os.environ.get("HISTORY") == "1":
                 if __package__:
                     from .stall_probes import History
                 else:
@@ -205,7 +259,8 @@ async def exercise(arms, stdin):
                     history.start(seq)
                 call, _ = await asyncio.wait_for(
                     asyncio.gather(
-                        request(get, trace, trial, history), trial.control(stdin, *ping)
+                        request(get, trace, trial, history),
+                        trial.control(stdin, *ping, bypass),
                     ),
                     6,
                 )
@@ -238,8 +293,8 @@ async def exercise(arms, stdin):
                         for buf in outer.payloads("request").values()
                     )
                     == 1
-                    and not ping[0].at_eof()
-                    and not ping[1].is_closing()
+                    and connected(ping)
+                    and (bypass is None or connected(bypass))
                 )
                 inner.active = None
                 sample = {"trace": trace, "start": start, "row": row}
@@ -250,13 +305,14 @@ async def exercise(arms, stdin):
         finally:
             if history is not None:
                 history.close()
+            if bypass is not None:
+                bypass[1].close()
             ping[1].close()
 
 
 async def main():
     arms = os.environ["ARMS"]
-    if not arms or set(arms) - set("HAB"):
-        raise ValueError("expected one H, A or B per call")
+    routed(arms)
     reader = asyncio.StreamReader()
     transport, _ = await asyncio.get_running_loop().connect_read_pipe(
         lambda: asyncio.StreamReaderProtocol(reader), sys.stdin.buffer

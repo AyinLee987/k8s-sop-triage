@@ -1,6 +1,6 @@
 """R439. Control only child containers created on this test's private internal network.
 
-python -m experiments.business.cart_stall <grpc-wheel> <new-dir> [--formal] [--history]
+python -m experiments.business.cart_stall <grpc-wheel> <new-dir> [--formal] [--history | --routes]
 Keep raw transcripts in the private working directory.
 """
 
@@ -12,6 +12,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from random import Random
 
 from experiments.business import cart_deadline as lab
 
@@ -20,6 +21,32 @@ docker = lab.docker
 PILOT = "HABH"
 WINDOWS = "HAHBHBHAHBHAHAHBH"
 FORMAL = "".join(arm * 4 for arm in WINDOWS)
+
+
+def route_windows():
+    rng = Random(202701445)
+    return "H" + "".join(arm + "H" for _ in range(4) for arm in rng.sample("ABC", 3))
+
+
+ROUTE_PILOT = "HCBAH"
+ROUTE_FORMAL = "".join(arm * 4 for arm in route_windows())
+
+
+def addresses(**items):
+    pairs = {}
+    for name, cid in items.items():
+        (obj,) = json.loads(docker("inspect", cid))
+        (network,) = obj["NetworkSettings"]["Networks"].values()
+        ip = network["IPAddress"]
+        if (
+            not ip
+            or ip in pairs.values()
+            or obj["Id"] != cid
+            or name not in network["Aliases"]
+        ):
+            raise RuntimeError("missing or duplicate route")
+        pairs[name] = ip
+    return pairs
 
 
 def state(cid):
@@ -38,7 +65,10 @@ def state(cid):
 
 def supervise(worker, targets, arms, folder):
     """Only the host's fixed schedule selects the target. Never accept IDs over stdio."""
-    if arms not in (PILOT, FORMAL) or set(targets) != {"A", "B"}:
+    if not (
+        (arms in (PILOT, FORMAL) and set(targets) == {"A", "B"})
+        or (arms in (ROUTE_PILOT, ROUTE_FORMAL) and set(targets) == {"A", "B", "C"})
+    ):
         raise ValueError("unknown schedule")
     events = queue.Queue(maxsize=16)
 
@@ -143,8 +173,12 @@ def prepare(client, wheel, history):
         )
 
 
-def collect(wheel, folder, formal=False, history=False):
-    if history:
+def collect(wheel, folder, formal=False, history=False, routes=False):
+    if history and routes:
+        raise ValueError("pick a single experiment")
+    if routes:
+        from scripts import stall_routes as score
+    elif history:
         from scripts import stall_history as score
     else:
         from scripts import cart_stall_result as score
@@ -157,6 +191,8 @@ def collect(wheel, folder, formal=False, history=False):
     if len(data) != 5910666 or hashlib.sha256(data).hexdigest() != lab.WHEEL:
         raise ValueError("wrong wheel")
     arms = FORMAL if formal else PILOT
+    if routes:
+        arms = ROUTE_FORMAL if formal else ROUTE_PILOT
     folder.mkdir()
     with lab.isolated() as create:
         redis = create(
@@ -180,6 +216,18 @@ def collect(wheel, folder, formal=False, history=False):
                 "no",
             ),
         )
+        if routes:
+            relay = create(
+                "relay",
+                lab.PYTHON,
+                command=(
+                    "python",
+                    "-I",
+                    "-B",
+                    "-c",
+                    WORKER.with_name("stall_relay.py").read_text(encoding="utf8"),
+                ),
+            )
         client = create(
             "bridge",
             lab.PYTHON,
@@ -191,6 +239,8 @@ def collect(wheel, folder, formal=False, history=False):
             "ARMS=" + arms,
             "-e",
             "HISTORY=" + ("1" if history else "0"),
+            "-e",
+            "ROUTES=" + ("1" if routes else "0"),
             "-e",
             "FRAMES=1",
             command=("sleep", "360"),
@@ -209,6 +259,13 @@ def collect(wheel, folder, formal=False, history=False):
             "Logging__Console__FormatterOptions__IncludeScopes=true",
         )
         identities = (cart, client, redis)
+        targets = {"A": cart, "B": redis}
+        if routes:
+            targets["C"] = relay
+            identities += (relay,)
+            route_ips = addresses(relay=relay, bridge=client, redis=redis)
+            with (folder / "sources.json").open("x", encoding="utf8") as f:
+                json.dump(route_ips, f)
         if any(state(cid) for cid in identities):
             raise RuntimeError("unexpected paused state")
         time.sleep(1)
@@ -231,7 +288,7 @@ def collect(wheel, folder, formal=False, history=False):
                 ) as proc,
             ):
                 try:
-                    supervise(proc, {"A": cart, "B": redis}, arms, folder)
+                    supervise(proc, targets, arms, folder)
                 finally:
                     if proc.poll() is None:
                         proc.kill()
@@ -242,6 +299,8 @@ def collect(wheel, folder, formal=False, history=False):
             )
         if any(state(cid) for cid in identities):
             raise RuntimeError("trial still paused")
+        if routes and route_ips != addresses(relay=relay, bridge=client, redis=redis):
+            raise RuntimeError("route address changed")
     print("trial containers and network released", flush=True)
     result = score.collect(folder, formal)
     print("quality", result["quality"], result["issues"])
@@ -252,6 +311,8 @@ if __name__ == "__main__":
     parser.add_argument("wheel", type=Path)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--formal", action="store_true")
-    parser.add_argument("--history", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--history", action="store_true")
+    group.add_argument("--routes", action="store_true")
     args = parser.parse_args()
-    collect(args.wheel, args.folder, args.formal, args.history)
+    collect(args.wheel, args.folder, args.formal, args.history, args.routes)

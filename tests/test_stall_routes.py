@@ -1,0 +1,54 @@
+import pytest
+
+from scripts import stall_routes as t
+
+
+def test_balance_and_controls():
+    w = t.host.route_windows()
+    assert w == "HCHAHBHBHCHAHAHBHCHAHBHCH"
+    assert w[::2] == "H" * 13
+    for i in range(1, 25, 6):
+        assert set(w[i : i + 6 : 2]) == set("ABC")
+    assert len(t.host.ROUTE_FORMAL) == 100
+
+
+@pytest.mark.parametrize(
+    "obs,pair,triple,same",
+    [
+        ((149.99, 200, 200, 0), "H", "H", "H"),
+        ((150, 99, 99, 99), "A", "A", "A"),
+        ((150, 100, 100, 100), "B", "B", "B"),
+        ((150, 100, 100, 99), "C", "C", "B"),
+        ((150, 100, 99, 99), "C", "?", "?"),
+        ((150, 99, 99, 100), "?", "?", "A"),
+        ((150, 99, 100, 99), "A", "?", "?"),
+    ],
+)
+def test_predict(obs, pair, triple, same):
+    out = t.predict(*obs)
+    assert (out["pair"], out["triple"], out["same"]) == (pair, triple, same)
+
+
+def test_no_cross_route_or_duplicate_measurements():
+    peers = {"bridge": "a", "relay": "b", "redis": "c"}
+    tag = "4" * 32
+    sample = [{"trace": tag}]
+    log = [
+        [0, 0, 0, cmd, peer]
+        for cmd, peer in [
+            (["HMGET", "warm"], "b:1"),
+            (["PING"], "a:3"),
+            (["PING"], "b:2"),
+            (["HMGET", "d" + tag], "b:1"),
+            (["PING", "p" + tag], "b:2"),
+            (["PING", "q" + tag], "a:3"),
+        ]
+    ][::-1]
+    assert t.verify_links(sample, log, peers) == 1
+    for bad in (log + log[:1], log[:3] + log[4:], log[1:]):
+        with pytest.raises(ValueError):
+            t.verify_links(sample, bad, peers)
+    for peer in ("b:1", "b:2", "b:3", "a:9"):
+        log[0][4] = peer
+        with pytest.raises(ValueError):
+            t.verify_links(sample, log, peers)
