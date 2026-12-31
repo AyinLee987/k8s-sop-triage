@@ -2736,6 +2736,31 @@ def evidence_review_observation(folder):
     )
 
 
+def telecom_coverage_observation(folder):
+    for name, digest in (
+        (
+            "TELECOM_COVERAGE.json",
+            "7aa57c8114e835419b005cc708c11324bab7ed0ded4e4387b62ccbf333856827",
+        ),
+        (
+            "TELECOM_COVERAGE_RESULT.json",
+            "36303b50f78d689d32787402b5f2a70156b2349620883213cdeff05f6cc78b0d",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for telecom_coverage_observation")
+    return (
+        "**[有没有真正的数据库故障可以反查？](HARNESS_TRANSFER.md#第四百一十二轮结果)** "
+        "OpenRCA 电信组首日有四对容器与库，两端分别发生故障前都可见。六张材料通过覆盖检查。"
+        "但全部 51 条记录中，故障类型与层级完全绑定，只能补反例。"
+    )
+
+
 def dispatch_reread_observation(folder):
     for name, digest in (
         (
@@ -7211,6 +7236,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{telecom_coverage_observation(folder)}
 
 {dispatch_reread_observation(folder)}
 
