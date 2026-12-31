@@ -150,7 +150,7 @@ def metric_spans(raw, body, book, query=None):
         pos += len(after)
 
 
-def capture(raw, ref, plan, *, visit_versions=None):
+def capture(raw, ref, plan, *, visit_versions=None, visit_metric=None):
     intro, early, full, cut, stop = inp.pages(raw)
     need(
         [cut, stop] == [plan["cut"], plan["stop"]] and h.digest(intro) == plan["ticket"]
@@ -257,6 +257,8 @@ def capture(raw, ref, plan, *, visit_versions=None):
             record[kind][i] = [x, x if visible else None, y if visible else None]
         if not pod and visit_versions is not None:
             visit_versions(issued, body, edited, query, selected)
+        if pod and visit_metric is not None:
+            visit_metric(issued, parts, alt)
     need(len(set(original.values())) == len(original) and not any(slots.values()))
     return record
 
