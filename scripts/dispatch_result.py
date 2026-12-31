@@ -7,7 +7,7 @@ from scripts import enum_result as costs
 
 a, h, need = b.a, b.h, b.need
 DOC = a.s.DOC / "DISPATCH_RESULTS.json"
-DIGEST = None
+DIGEST = "a155b45345eaaf2eb60e35353fd5ab8a5ec62b0583d332ee7b90a1a6b43107ea"
 EXAMPLES = {"q014", "q049", "q072"}
 
 
