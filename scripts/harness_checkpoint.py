@@ -2736,6 +2736,42 @@ def evidence_review_observation(folder):
     )
 
 
+def cue_withdrawal_check(folder):
+    for name, digest in (
+        (
+            "CUE_WITHDRAWAL.json",
+            "a705e32fd334068878176776a8e3663d053aa57624dd8c95dd1df16b5350fa2e",
+        ),
+        (
+            "CUE_WITHDRAWAL_AUDIT.json",
+            "2bb38b1b54d4b47e644ef24bb94f9fb3459ea157ebec2c6c3294aa704f07b62b",
+        ),
+        (
+            "CUE_WITHDRAWAL_REPLAY.json",
+            "c6f63f2889138fad8792737a60f58b4aa1febc279bce865b57561b41a8ed05a7",
+        ),
+        (
+            "CUE_WITHDRAWAL_RESULT.json",
+            "d82f91fef53c564413296ef5e44a3f1320b861455f86f302b05a9d27fa57449b",
+        ),
+        (
+            "CUE_WITHDRAWAL.html",
+            "6f3852a52caa0382bc113e81d3d3dfd0b572f45aa015bb4510f1294d692531ef",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for cue_withdrawal_check")
+    return (
+        "**[盲审能挑出需要重判的工单吗](HARNESS_TRANSFER.md#第三百九十六轮结果)？** 4 份旧错全改对，20 份旧对都保住。"
+        "原愿派被推翻才重判的简单规则选中相同四份。没有一题能归咎于某一项。[q058](CUE_WITHDRAWAL.html#q058) 原样重判已有 4/6 全对。"
+    )
+
+
 def first_hop_check(folder):
     for name, digest in (
         (
@@ -6674,6 +6710,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{cue_withdrawal_check(folder)}
 
 {first_hop_check(folder)}
 
