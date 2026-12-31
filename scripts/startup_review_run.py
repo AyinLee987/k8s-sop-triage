@@ -8,7 +8,7 @@ from scripts import startup_review as t
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("STARTUP_REVIEW_RUN.json")
-DIGEST = None
+DIGEST = "25bdfe10d8b2257cdbe8d09a8418b0bc75dc59b01fb8aa7adadb4eb232c3a614"
 
 
 def collect(root):
