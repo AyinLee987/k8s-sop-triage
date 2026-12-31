@@ -143,7 +143,7 @@ class Cache:
             await asyncio.gather(*tasks, return_exceptions=True)
 
 
-async def request(get, trace, trial=None):
+async def request(get, trace, trial=None, history=None):
     import grpc
 
     key = b"d" + trace.encode("ascii")
@@ -155,9 +155,13 @@ async def request(get, trace, trial=None):
         code, empty = "OK", reply == b""
     except grpc.RpcError as exc:
         code, empty = exc.code().name, False
-    elapsed = (clock() - tick) / 1e6
+    end = clock()
+    elapsed = (end - tick) / 1e6
     if trial and not trial.gate.done():
         raise RuntimeError(f"GetCart {trial.seq} ended without a matching HMGET")
+    if history is not None:
+        # Do not wait for the host's DONE before probing the returned call.
+        trial.history = await history.record(trial.seq, trial.sent, tick, end)
     return start, tick, elapsed, code, empty
 
 
@@ -184,14 +188,24 @@ async def exercise(arms, stdin):
         initial = outer.snapshot(), inner.snapshot()
         ping = await asyncio.open_connection("redis", 6379)
         link = None
+        history = None
         try:
+            if os.environ.get("HISTORY") == "1":
+                if __package__:
+                    from .stall_probes import History
+                else:
+                    from stall_probes import History
+                history = History(arms)
+                await history.open()
             for seq, arm in enumerate(arms, 1):
                 outer.events.clear()
                 trace = secrets.token_hex(16)
                 inner.active = trial = Trial(seq, trace)
+                if history is not None:
+                    history.start(seq)
                 call, _ = await asyncio.wait_for(
                     asyncio.gather(
-                        request(get, trace, trial), trial.control(stdin, *ping)
+                        request(get, trace, trial, history), trial.control(stdin, *ping)
                     ),
                     6,
                 )
@@ -228,11 +242,14 @@ async def exercise(arms, stdin):
                     and not ping[1].is_closing()
                 )
                 inner.active = None
-                print(
-                    "ROW " + json.dumps({"trace": trace, "start": start, "row": row}),
-                    flush=True,
-                )
+                sample = {"trace": trace, "start": start, "row": row}
+                if history is not None:
+                    await history.finish(seq, trial.history)
+                    sample["history"] = trial.history
+                print("ROW " + json.dumps(sample), flush=True)
         finally:
+            if history is not None:
+                history.close()
             ping[1].close()
 
 

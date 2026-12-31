@@ -1,6 +1,6 @@
 """R439. Control only child containers created on this test's private internal network.
 
-python -m experiments.business.cart_stall <grpc-wheel> <new-dir> [--formal]
+python -m experiments.business.cart_stall <grpc-wheel> <new-dir> [--formal] [--history]
 Keep raw transcripts in the private working directory.
 """
 
@@ -115,7 +115,7 @@ def supervise(worker, targets, arms, folder):
             raise RuntimeError("worker exit")
 
 
-def prepare(client, wheel):
+def prepare(client, wheel, history):
     docker(
         "exec",
         "-i",
@@ -126,7 +126,10 @@ def prepare(client, wheel):
         "import io,sys,zipfile;zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())).extractall('/tmp/lib')",
         payload=wheel,
     )
-    for script in (lab.WORKER, WORKER):
+    files = [lab.WORKER, WORKER]
+    if history:
+        files.append(WORKER.with_name("stall_probes.py"))
+    for script in files:
         docker(
             "exec",
             "-i",
@@ -140,8 +143,11 @@ def prepare(client, wheel):
         )
 
 
-def collect(wheel, folder, formal=False):
-    from scripts import cart_stall_result as score
+def collect(wheel, folder, formal=False, history=False):
+    if history:
+        from scripts import stall_history as score
+    else:
+        from scripts import cart_stall_result as score
 
     if formal:
         pilot = score.collect(folder.parent / "smoke")
@@ -184,10 +190,12 @@ def collect(wheel, folder, formal=False):
             "-e",
             "ARMS=" + arms,
             "-e",
+            "HISTORY=" + ("1" if history else "0"),
+            "-e",
             "FRAMES=1",
             command=("sleep", "360"),
         )
-        prepare(client, data)
+        prepare(client, data, history)
         cart = create(
             "cart",
             lab.CART,
@@ -244,5 +252,6 @@ if __name__ == "__main__":
     parser.add_argument("wheel", type=Path)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--formal", action="store_true")
+    parser.add_argument("--history", action="store_true")
     args = parser.parse_args()
-    collect(args.wheel, args.folder, args.formal)
+    collect(args.wheel, args.folder, args.formal, args.history)
