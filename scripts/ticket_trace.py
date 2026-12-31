@@ -8,7 +8,7 @@ from scripts import ticket_first_result as first
 t, h, need = first.t, first.h, first.need
 tt = t.prefix.tt
 DOC = t.DOC.with_name("TICKET_TRACE.json")
-DIGEST = None
+DIGEST = "9dfcc6e069522d85e7bc89b66c0d82bba1f60a3134d99fd60a972d22a32a53f0"
 US = 10**6
 
 
