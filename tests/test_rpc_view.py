@@ -25,6 +25,23 @@ def test_only_decision_fields_are_shown():
     ) == ["cart", "hold"]
 
 
+def test_focus_keeps_the_two_questions_distinct():
+    reply = {
+        "pick": "cart",
+        "wrong": "both",
+        "approve": "no",
+        "sha": "hidden",
+        "evidence": "hidden",
+    }
+    shared = {"wrong": "both", "approve": "no"}
+    assert v.focus_fields("I", reply) == dict(inspect="cart", source=None, **shared)
+    assert v.focus_fields("C", reply) == dict(inspect=None, source="cart", **shared)
+    assert v.focus_fields("D", dict(reply, inspect="catalog")) == dict(
+        inspect="catalog", source="cart", **shared
+    )
+    assert v.focus_fields("D", None) is None
+
+
 def test_all_code_and_infra_records_match_published_page():
     code, infra = v.code(), v.infra()
     assert len(code) == 30 and len(infra) == 90
@@ -48,6 +65,13 @@ def test_all_code_and_infra_records_match_published_page():
     assert infra["q037"]["outside"] == [[900, 0], [635, 7]]
     assert infra["q044"]["outside"] is None
     for row in code.values():
+        assert {x["order"] for x in row["focus"].values()} == {"inspect", "cause"}
+        for group in row["focus"].values():
+            assert set(group) == {"order", "I", "C", "D"}
+            for arm in "ICD":
+                if group[arm]:
+                    assert (group[arm]["source"] is None) == (arm == "I")
+                    assert (group[arm]["inspect"] is None) == (arm == "C")
         assert set(row["checks"]) == {"T", "M"}
         for mode in row["checks"].values():
             assert set(mode) == {"A", "G", "S"}

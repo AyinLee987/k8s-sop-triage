@@ -1,7 +1,8 @@
-"""R337–341. Show the two diagnoses, independent reviews and release vetoes."""
+"""R337–342. Show the diagnoses, independent reviews and suspected sources."""
 
 from pathlib import Path
 
+from scripts import focus_result as focus
 from scripts import rpc_result as rpc
 from scripts import target_result as target
 from scripts import veto_logs
@@ -28,12 +29,37 @@ def public_checks():
     }
 
 
+def focus_fields(arm, reply):
+    if reply is None:
+        return None
+    return {
+        "inspect": reply["pick"] if arm == "I" else reply.get("inspect"),
+        "source": None if arm == "I" else reply["pick"],
+        "wrong": reply["wrong"],
+        "approve": reply["approve"],
+    }
+
+
+def focus_checks():
+    focus.verified()
+    answers, order = focus.read(
+        h.get(focus.DOC)["block"],
+        focus.s.verified(),
+        focus.s.previous.lock.verified()["names"],
+    )
+    return {
+        k: {"order": order[k], **{a: focus_fields(a, x) for a, x in group.items()}}
+        for k, group in answers.items()
+    }
+
+
 def code():
     result = rpc.verified()
     joined, labels, plan = rpc.stitch(h.get(rpc.DOC)["last"])
     logs = rpc.lock.logs.verified()
     _, pages = rpc.lock.r.data.prepare()
     checks = public_checks()
+    questions = focus_checks()
     need(len(joined) == result["score"]["all"]["n"] == 30)
     return {
         k: {
@@ -43,6 +69,7 @@ def code():
             "logs": logs[k]["services"],
             "target": plan["rules"][k]["operation"],
             "checks": {mode: checks[k + mode] for mode in ("T", "M")},
+            "focus": {mode: questions[k + mode] for mode in ("T", "M")},
             "answers": {key: pack(v) for key, v in reply.items()},
         }
         for k, reply in joined.items()

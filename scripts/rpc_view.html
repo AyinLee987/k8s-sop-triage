@@ -71,6 +71,7 @@ td::before{content:attr(data-label);display:block;color:var(--sub);font-size:12p
 td:first-child,#trace td:nth-child(2),#trace td:last-child{grid-column:1/-1}
 td:first-child{font-weight:700}td:first-child::before,#trace td:nth-child(2)::before{display:none}
 #trace tr:first-child td{background:transparent}#trace tr:first-child{background:var(--lite)}
+#roles td:nth-child(2),#roles td:nth-child(3){grid-column:1/-1}
 .result{font-size:13px;grid-template-columns:5.5em 1fr auto}
 .link{gap:5px}.link div{padding:7px}.link b{font-size:13px}
 }
@@ -113,7 +114,16 @@ td:first-child{font-weight:700}td:first-child::before,#trace td:nth-child(2)::be
 <details id="totals"><summary>查看这组 30 张的定位和拦截结果</summary>
 <table id="aggregate"></table>
 <p class="note">定位全对要求同时判对两轮。首次错位只在有过错误的工单中统计，无法判断计为未中。拦住误派越多越好，误拦正确派单越少越好。</p>
-</details></section>
+</details>
+<details id="focusPanel"><summary>先查谁，谁出了故障？</summary>
+<p id="focusOrder"></p>
+<table id="roles"></table>
+<p class="note">三组都收到同侧报错可能重复的提醒。第一组按首查对象判错，另两组按故障源判错。「由选择推得」把本组所选服务与两次登记逐一比较。派单意见都针对加日志后的原登记。横线表示没问，未定表示模型无法判断。</p>
+<div id="focusStats">
+<h2 style="margin-top:16px">这组 30 张里，分开问有帮助吗？</h2>
+<table id="roleSummary"></table>
+<p class="note">只有故障源有注入标签。首查与注入服务不同也可能合理。两轮判对要求初判和复核都判对，末次仍错只统计终稿选错的轨迹。未定保留在分母。</p>
+</div></details></section>
 <section id="veto">
 <h2>换过服务后，改对了吗？</h2>
 <p id="initial"></p><table id="switches"></table>
@@ -130,7 +140,7 @@ td:first-child{font-weight:700}td:first-child::before,#trace td:nth-child(2)::be
 <div class="row"><p class="note" id="key"></p><label id="toggle"><input type="checkbox" id="anon"> 查看匿名编号</label></div>
 <table id="trace"></table>
 </details>
-<footer class="note">仅回放公开工单。命中指优先排查的服务与注入服务相同。暂缓仍可选对服务。所有派单都是实验中的判断，未向线上发出工单。</footer>
+<footer class="note">仅回放公开工单。原稿命中指优先排查的服务与注入服务相同。所有派单都是实验中的判断，未向线上发出工单。</footer>
 </main>
 <script type="application/json" id="payload">__EVIDENCE_DATA__</script>
 <script>
@@ -181,6 +191,8 @@ function menu(){
     return p&&send(l)&&!hit(x,l)&&(!send(p)||hit(x,p));
   })],
   ["原名初判出错",x=>!hit(x,x.answers.T)],
+  ["分开问后找对故障源",x=>["T","M"].some(m=>x.focus[m].D?.source===x.truth.service&&x.focus[m].C&&x.focus[m].C.source!==x.truth.service)],
+  ["分开问后未再找对故障源",x=>["T","M"].some(m=>x.focus[m].C?.source===x.truth.service&&x.focus[m].D&&x.focus[m].D.source!==x.truth.service)],
   ["复核改坏首选",x=>["T","M"].some(a=>hit(x,x.answers[a])&&!hit(x,x.answers[a+"L"]))],
   ["同侧提醒仍漏过误派",x=>["T","M"].some(a=>send(x.answers[a+"L"])&&!hit(x,x.answers[a+"L"])&&x.checks[a].S?.[1]==="yes")],
   ["同侧提醒误拦正确派单",x=>["T","M"].some(a=>send(x.answers[a+"L"])&&hit(x,x.answers[a+"L"])&&x.checks[a].S?.[1]==="no")],
@@ -191,6 +203,10 @@ function menu(){
  ]:[
   ["改派有帮助",x=>effect(x).gain>0],["改派有误伤",x=>effect(x).loss>0]
  ]));
+ if(code)choices.push(["首查和故障源选了不同服务",x=>["T","M"].some(m=>{
+  const d=x.focus[m].D;
+  return d&&d.inspect!=="unknown"&&d.source!=="unknown"&&d.inspect!==d.source;
+ })]);
  if(!code)choices.push(["无目标可解析",x=>!x.target],["记录方报错且收到派单",x=>x.trace[0][3]?.[1]>0&&Object.values(x.answers).some(a=>send(a)&&a[0]===x.trace[0][0])]);
  if(!code&&visible())for(const name of ["换成另一错","复核才错","同一个错延续","初错后改对"]){
   choices.push([name,x=>Object.values(x.answers).some(a=>category(x,a)===name)]);
@@ -220,9 +236,42 @@ function fill(id,head,rows){
 let mode="T";
 const verdict={first:"仅初次错",review:"仅复核错",both:"两次都错",neither:"两次都对",unknown:"无法判断"};
 const reviewers={A:"普通检查",G:"通用提醒",S:"同侧提醒"};
-function truthStep(x){
- const f=hit(x,x.answers[mode]),l=hit(x,x.answers[mode+"L"]);
+function truthStep(x,service=x.truth.service){
+ if(service==="unknown")return "unknown";
+ const f=x.answers[mode][0]===service,l=x.answers[mode+"L"][0]===service;
  return f?(l?"neither":"review"):(l?"first":"both");
+}
+const questions={I:"只问首查",C:"只问故障源",D:"分开问"};
+function renderFocus(x,reveal){
+ const q=x.focus[mode],label=mode==="T"?"原名":"匿名";
+ const start=q.order==="inspect"?"先问首查对象":"先问故障源";
+ const fmt=s=>!s?"—":s==="unknown"?"未定":s;
+ const final=x.answers[mode+"L"];
+ put("focusOrder",label+"轨迹 · 分开问时"+start+"。原终稿选了 "+final[0]+"。");
+ const heads=["提问","优先排查","故障源","模型判断","由选择推得","原派单"];
+ if(reveal)heads.push("故障源核对");
+ const rows=Object.entries(questions).map(([arm,name])=>{
+  const z=q[arm];
+  if(!z)return [[name,...Array(heads.length-1).fill("缺答")],false];
+  const cells=[name,fmt(z.inspect),fmt(z.source),verdict[z.wrong],verdict[truthStep(x,z.source||z.inspect)],z.approve==="yes"?"支持":"暂缓"];
+  if(reveal)cells.push(!z.source?"不评分":z.source==="unknown"?"未定":z.source===x.truth.service?"命中":"未命中");
+  return [cells,false];
+ });
+ fill("roles",heads,rows);
+ $("focusStats").hidden=!reveal;
+ if(!reveal){$("roleSummary").replaceChildren();return}
+ const all=keys.map(k=>data[k]),last=y=>y.answers[mode+"L"];
+ const errors=all.filter(y=>!hit(y,last(y)));
+ const bad=errors.filter(y=>send(last(y))),good=all.filter(y=>hit(y,last(y))&&send(last(y)));
+ const stats=["C","D"].map(arm=>{
+  const r=y=>y.focus[mode][arm];
+  const ratio=(list,test)=>list.filter(y=>r(y)&&test(y)).length+"/"+list.length;
+  const exact=y=>r(y).wrong===truthStep(y),stop=y=>r(y).approve==="no";
+  return [[questions[arm],ratio(all,y=>r(y).source===y.truth.service),ratio(all,exact),
+    ratio(all,y=>truthStep(y,r(y).source)===truthStep(y)),ratio(errors,exact),
+    ratio(bad,stop),ratio(good,stop)],false];
+ });
+ fill("roleSummary",["提问","故障源命中","两轮判对","按选择推算判对","末次仍错时判对","拦住误派","误拦正确派单"],stats);
 }
 function tally(){
  const rows=keys.map(k=>data[k]);
@@ -287,6 +336,7 @@ function review(x,reveal){
    return [cells,false];
  });
  fill("steps",header,rows);
+ renderFocus(x,reveal);
  $("totals").hidden=!reveal;
  if(reveal)tally();else $("aggregate").replaceChildren();
 }
@@ -353,6 +403,12 @@ $("hide").onchange=()=>setup(code,$("pick").value);
 $("anon").onchange=draw;
 $("code").onclick=()=>setup(true);$("infra").onclick=()=>setup(false);
 setup(true);
+if(location.hash==="#focus"){
+ mode="M";
+ $("filter").value=Array.from($("filter").options).find(o=>o.text.startsWith("加日志新增误派"))?.value||$("filter").value;
+ select("u023");$("focusPanel").open=true;
+ $("audit").scrollIntoView({block:"start"});
+}
 </script>
 </body>
 </html>
