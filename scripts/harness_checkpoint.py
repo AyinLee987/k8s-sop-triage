@@ -2736,6 +2736,31 @@ def evidence_review_observation(folder):
     )
 
 
+def evidence_scope_check(folder):
+    for name, digest in (
+        (
+            "EVIDENCE_SCOPE.json",
+            "bc33bee2dc594dd8419cb106d64889d7077c734589703e809d2d4c8dec0b9c18",
+        ),
+        (
+            "EVIDENCE_SCOPE_CHECKS.json",
+            "150c6c3516ea256f9ff2db9f6ab42855f4293f6e91400d49603a98d88f78f008",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for evidence_scope_check")
+    return (
+        "**[引用未点名，不能直接判错](HARNESS_TRANSFER.md#第三百六十一轮结果)。** "
+        "剔除目录题后，6 项不同误选中只识别出 1 项，还会打扰 1 项正确判断。"
+        "[点编号可核实服务、容器和出现位置](LIVENESS_TRACE.html?view=time#FV08)，不自动拦截。"
+    )
+
+
 def split_receipt_check(folder):
     for name, digest in (
         (
@@ -5705,6 +5730,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{evidence_scope_check(folder)}
 
 {split_receipt_check(folder)}
 
