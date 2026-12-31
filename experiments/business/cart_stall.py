@@ -1,0 +1,248 @@
+"""R439. Control only child containers created on this test's private internal network.
+
+python -m experiments.business.cart_stall <grpc-wheel> <new-dir> [--formal]
+Keep raw transcripts in the private working directory.
+"""
+
+import argparse
+import hashlib
+import json
+import queue
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+from experiments.business import cart_deadline as lab
+
+WORKER = Path(__file__).with_name("cart_stall_worker.py")
+docker = lab.docker
+PILOT = "HABH"
+WINDOWS = "HAHBHBHAHBHAHAHBH"
+FORMAL = "".join(arm * 4 for arm in WINDOWS)
+
+
+def state(cid):
+    (obj,) = json.loads(docker("inspect", cid))
+    (net,) = obj["NetworkSettings"]["Networks"].values()
+    if (
+        obj["Id"] != cid
+        or not obj["Config"]["Labels"].get(lab.LABEL)
+        or not obj["State"]["Running"]
+        or net["Gateway"]
+        or obj["RestartCount"]
+    ):
+        raise RuntimeError("unverified test container")
+    return obj["State"]["Paused"]
+
+
+def supervise(worker, targets, arms, folder):
+    """Only the host's fixed schedule selects the target. Never accept IDs over stdio."""
+    if arms not in (PILOT, FORMAL) or set(targets) != {"A", "B"}:
+        raise ValueError("unknown schedule")
+    events = queue.Queue(maxsize=16)
+
+    def listen():
+        for line in worker.stdout:
+            events.put(line)
+        events.put(b"")
+
+    threading.Thread(target=listen, daemon=True).start()
+
+    with (
+        (folder / "client.jsonl").open("xb") as rows,
+        (folder / "controller.jsonl").open("xb") as history,
+    ):
+
+        def expect(tag, i):
+            if events.get(timeout=24).strip() != f"{tag} {i}".encode():
+                raise RuntimeError(f"unexpected worker event at {i}: {tag}")
+
+        def reply(tag, i):
+            worker.stdin.write(f"{tag} {i}\n".encode())
+            worker.stdin.flush()
+
+        for i, arm in enumerate(arms, 1):
+            expect("ARM", i)
+            target = targets.get(arm)
+            start = time.perf_counter_ns()
+            returned = None
+            try:
+                if target:
+                    if docker("pause", target, timeout=8).decode().strip() != target:
+                        raise RuntimeError("wrong pause target")
+                    returned = time.perf_counter_ns()
+                    if not state(target):
+                        raise RuntimeError("pause not confirmed")
+                ready = time.perf_counter_ns()
+                reply("OK", i)
+                expect("SENT", i)
+                sent = time.perf_counter_ns()
+                time.sleep(0.240)
+                release = time.perf_counter_ns()
+            finally:
+                if (
+                    target
+                    and (returned is not None or state(target))
+                    and docker("unpause", target, timeout=8).decode().strip() != target
+                ):
+                    raise RuntimeError("wrong unpause target")
+            end = time.perf_counter_ns()
+            reply("DONE", i)
+            if target and state(target):
+                raise RuntimeError("not resumed")
+            record = {
+                "seq": i,
+                "arm": arm,
+                "confirmed": target is not None,
+                "ns": [
+                    None if t is None else t - start
+                    for t in [returned, ready, sent, release, end]
+                ],
+            }
+            history.write(json.dumps(record).encode() + b"\n")
+            history.flush()
+            raw = events.get(timeout=12).strip()
+            if not raw.startswith(b"ROW "):
+                raise RuntimeError(f"missing sample at {i}")
+            sample = json.loads(raw[4:])
+            if (sample["row"]["seq"], sample["row"]["arm"]) != (i, arm):
+                raise RuntimeError("wrong record")
+            rows.write(raw[4:] + b"\n")
+            rows.flush()
+            print(i, arm, "received", flush=True)
+        if events.get(timeout=10) != b"" or worker.wait(timeout=10):
+            raise RuntimeError("worker exit")
+
+
+def prepare(client, wheel):
+    docker(
+        "exec",
+        "-i",
+        client,
+        "python",
+        "-I",
+        "-c",
+        "import io,sys,zipfile;zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())).extractall('/tmp/lib')",
+        payload=wheel,
+    )
+    for script in (lab.WORKER, WORKER):
+        docker(
+            "exec",
+            "-i",
+            client,
+            "python",
+            "-I",
+            "-c",
+            "import sys;open(sys.argv[1],'xb').write(sys.stdin.buffer.read())",
+            "/tmp/" + script.name,
+            payload=script.read_bytes(),
+        )
+
+
+def collect(wheel, folder, formal=False):
+    from scripts import cart_stall_result as score
+
+    if formal:
+        pilot = score.collect(folder.parent / "smoke")
+        if not pilot["quality"]:
+            raise RuntimeError("pilot not clean")
+    data = wheel.read_bytes()
+    if len(data) != 5910666 or hashlib.sha256(data).hexdigest() != lab.WHEEL:
+        raise ValueError("wrong wheel")
+    arms = FORMAL if formal else PILOT
+    folder.mkdir()
+    with lab.isolated() as create:
+        redis = create(
+            "redis",
+            lab.REDIS,
+            "--tmpfs",
+            "/data:rw,noexec,nodev,size=8m,mode=1777",
+            command=(
+                "redis-server",
+                "--save",
+                "",
+                "--appendonly",
+                "no",
+                "--slowlog-log-slower-than",
+                "0",
+                "--slowlog-max-len",
+                "4096",
+                "--bind",
+                "0.0.0.0",
+                "--protected-mode",
+                "no",
+            ),
+        )
+        client = create(
+            "bridge",
+            lab.PYTHON,
+            "-e",
+            "PYTHONPATH=/tmp/lib",
+            "-e",
+            "PYTHONDONTWRITEBYTECODE=1",
+            "-e",
+            "ARMS=" + arms,
+            "-e",
+            "FRAMES=1",
+            command=("sleep", "360"),
+        )
+        prepare(client, data)
+        cart = create(
+            "cart",
+            lab.CART,
+            "-e",
+            "REDIS_ADDR=bridge:16379",
+            "-e",
+            "Logging__LogLevel__Microsoft.AspNetCore.Hosting.Diagnostics=Information",
+            "-e",
+            "Logging__Console__FormatterName=json",
+            "-e",
+            "Logging__Console__FormatterOptions__IncludeScopes=true",
+        )
+        identities = (cart, client, redis)
+        if any(state(cid) for cid in identities):
+            raise RuntimeError("unexpected paused state")
+        time.sleep(1)
+        try:
+            with (
+                (folder / "stderr.txt").open("xb") as err,
+                subprocess.Popen(
+                    [
+                        "docker",
+                        "exec",
+                        "-i",
+                        client,
+                        "python",
+                        "-u",
+                        "/tmp/" + WORKER.name,
+                    ],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=err,
+                ) as proc,
+            ):
+                try:
+                    supervise(proc, {"A": cart, "B": redis}, arms, folder)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+        finally:
+            (folder / "server.jsonl").write_bytes(docker("logs", "--timestamps", cart))
+            (folder / "redis.json").write_bytes(
+                docker("exec", redis, "redis-cli", "--json", "SLOWLOG", "GET", "4096")
+            )
+        if any(state(cid) for cid in identities):
+            raise RuntimeError("trial still paused")
+    print("trial containers and network released", flush=True)
+    result = score.collect(folder, formal)
+    print("quality", result["quality"], result["issues"])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("wheel", type=Path)
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--formal", action="store_true")
+    args = parser.parse_args()
+    collect(args.wheel, args.folder, args.formal)
