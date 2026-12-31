@@ -2736,6 +2736,35 @@ def evidence_review_observation(folder):
     )
 
 
+def trace_erasure_check(folder):
+    for name, digest in (
+        (
+            "TRACE_ERASURE.json",
+            "1d0ad8e99954ecb997d41d409ba432181531e2a540a158404c81700b3ff17ea0",
+        ),
+        (
+            "TRACE_ERASURE_FIRST.json",
+            "09365f76745f55c4788a36fbf6bdb4c6d3cda6112637c4b117329de7a94f6329",
+        ),
+        (
+            "TRACE_ERASURE_RESULT.json",
+            "1783b6fc7b234c6ffc8e542decb1eee19e03b2f090357003b2c326abe7d89090",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for trace_erasure_check")
+    return (
+        "**[同一张误派，删一条和删两条有何不同](HARNESS_TRANSFER.md#第三百八十五轮结果)。** "
+        "[q030](TRACE_ERASURE.html#q030/D) 的前端和结账均调用换汇。单删任一条 4/4 愿派对，合删 2/2 暂缓。"
+        "五张旧误派只给挑出的两行时仅两张能连续两遍派对，完整追踪五张都能。保留原表。"
+    )
+
+
 def trace_duo_check(folder):
     for name, digest in (
         (
@@ -6312,6 +6341,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{trace_erasure_check(folder)}
 
 {trace_duo_check(folder)}
 
