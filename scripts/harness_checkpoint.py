@@ -2736,6 +2736,43 @@ def evidence_review_observation(folder):
     )
 
 
+def code_review_observation(folder):
+    for name, digest in (
+        (
+            "CODE_REVIEW_PAGES.json",
+            "9b6f2adba1fc46b24d3e35a8924fb0e8ac8586330ebd028de32e965fa51bd0e7",
+        ),
+        (
+            "CODE_REVIEW_FIRST.json",
+            "2d4622268a5836b610e7dea4cade1b2863e06386905b8fc4ecc9182c1b7a93d3",
+        ),
+        (
+            "CODE_REVIEW_RUN.json",
+            "a97fd25232ef44f7b3616d56e6304cf32bff96150c22154c5305ea70f214de41",
+        ),
+        (
+            "CODE_REVIEW_RESULT.json",
+            "d6af9fc358f43546b5c2ae834764eb5576a8fb8e4718a8e5cf7ab460a262f3ec",
+        ),
+        (
+            "CODE_REVIEW.html",
+            "63f725010be30e67ea8d56110ad5fe68fc594e93dcf7e7e4a36f8d0d314b09ad",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for code_review_observation")
+    return (
+        "**[暂缓单里先复查与追踪冲突的，有用吗？](HARNESS_TRANSFER.md#第四百零六轮结果)** "
+        "新代码题 30 张，首选全对，事后只取榜上第一条内存指标也能全对。真服务仅两种。"
+        "[13 张暂缓单](CODE_REVIEW.html)全部与追踪首行冲突，无法据此缩小队列。"
+    )
+
+
 def ticket_audit_observation(folder):
     for name, digest in (
         (
@@ -6988,6 +7025,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{code_review_observation(folder)}
 
 {ticket_audit_observation(folder)}
 

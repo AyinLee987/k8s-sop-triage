@@ -116,6 +116,9 @@ option('excluded','未进入初选',excluded);
 el('intro').textContent='共 '+keys.length+' 张，暂缓 '+hold.length+' 张，愿派 '+send.length+' 张（其中选错 '+d.send_wrong.length+' 张），缺答 '+missing.length+' 张，未进入初选 '+excluded.length+' 张。';
 el('quota').textContent='各查 '+d.quota+' 张，共有 '+d.errors.length+' 张待查错误';
 el('decision').textContent=d.passed?'达到推广条件':'未达到推广条件';
+if(hold.length>0 && hold.length===d.quota && keys.every(k=>rows[k].service && rows[k].target===rows[k].service)){
+  el('intro').textContent=keys.length+' 张首选全部正确。三种规则都查完了 '+hold.length+' 张暂缓单，无法比较哪种规则更早发现错误。';
+}
 el('decision').className=d.passed?'good':'bad';
 for(const [id,name] of Object.entries(names)){
   const row=add(el('rules'),'tr');add(row,'th',name).scope='row';
@@ -134,7 +137,7 @@ const gates={budget:'名额至少 5 且少于队列总数',errors:'至少 5 张�
 el('gate').textContent=Object.entries(gates).map(([k,v])=>(d.gate[k]?'通过 · ':'未通过 · ')+v).join('。')+'。';
 el('removed').textContent=Object.entries(d.removed).map(([s,ok])=>'移除 '+s+' 后'+(ok?'通过':'未通过')).join('。');
 const primary=d.rules.primary;
-el('switch').textContent='如果将冲突单一律改信追踪记录方，会改对 '+primary.gain.length+' 张、改坏 '+primary.loss.length+' 张，仍选错 '+primary.still_wrong.length+' 张。这只是事后推算。';
+el('switch').textContent='若这 '+d.quota+' 张暂缓且冲突的工单一律改信追踪记录方，会改对 '+primary.gain.length+' 张、改坏 '+primary.loss.length+' 张，仍选错 '+primary.still_wrong.length+' 张。这只是事后推算。';
 function card(box,label,value,cls=''){
   const node=add(el(box),'div','','card');add(node,'small',label);add(node,'b',value,cls);return node;
 }
