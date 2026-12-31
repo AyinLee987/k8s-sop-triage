@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 
 from scripts import liveness_result as result
+from scripts import probe_retention_result as retention
 from scripts import release_checks as quota
 
 p, h, need = result.p, result.h, result.need
@@ -14,6 +15,8 @@ TAG = "<!--EARLY_READS-->"
 
 def frames():
     data = result.verified()
+    late = retention.verified()
+    logbook = retention.r.verified()["full"]
     scores = data["scores"]["all"]["arms"]
     meta = p.verified()
     truth = result.sessions.labels(meta)
@@ -32,6 +35,10 @@ def frames():
         need(sorted(cuts) == release["services"] and reports["intact_drop"] == [])
         need(not reports["counters"])
         rows[k] = {
+            "follow": {
+                "votes": late["refs"][k],
+                "tools": logbook[k]["kinds"],
+            },
             "quota": {
                 "cuts": cuts,
                 "pages": [
@@ -50,6 +57,8 @@ def frames():
             "gold": truth[k],
         }
         need(set(rows[k]["votes"]) == set(result.score.RUNS))
+        need(set(rows[k]["follow"]["votes"]) == {"E1", "E2", "L1", "L2"})
+        need(rows[k]["follow"]["tools"][: len(pages["kinds"])] == pages["kinds"])
     # Verify both the raw choices and the three unions used by the browser.
     for method, grading in scores.items():
         original, extra = result.score.CONTROLS.get(method, (method, None))
@@ -64,6 +73,17 @@ def frames():
             ):
                 correct.append(k)
         need(correct == grading["exact_cases"])
+    for arm, counts in late["scores"]["arms"].items():
+        correct = []
+        for k, row in rows.items():
+            source = row["votes"] if arm == "C" else row["follow"]["votes"]
+            votes = [source[arm + i] for i in "12"]
+            if all(
+                v is not None and {item[0] for item in v} == row["gold"].keys()
+                for v in votes
+            ):
+                correct.append(k)
+        need(correct == counts["exact_cases"])
     return rows
 
 
