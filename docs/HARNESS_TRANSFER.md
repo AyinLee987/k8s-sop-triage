@@ -12513,7 +12513,7 @@ R337 每张代码题有原名、匿名两种呈现。沿用 R339 同一批 180 �
 
 **Redis 进程停住时，16 笔读缓存都等了 283–297 毫秒，SLOWLOG 却只记录了 3–4 微秒。** 这能排除该命令持续执行数百毫秒。若进一步排除 Redis 端等待，16 笔都会判反。第 5 笔暂停购物车，第 13 笔暂停 Redis，HMGET 都只执行 3 微秒，往返分别是 0.172 和 284.058 毫秒。
 
-[68 笔计时和控制顺序](CART_STALL.json) · [独立网络与宿主控制](../experiments/business/cart_stall.py) · [请求端和探测](../experiments/business/cart_stall_worker.py) · [复算](../scripts/cart_stall_result.py)
+[并排查看第 5 和 13 笔](CART_STALL.html#5/13) · [68 笔计时和控制顺序](CART_STALL.json) · [独立网络与宿主控制](../experiments/business/cart_stall.py) · [请求端和探测](../experiments/business/cart_stall_worker.py) · [复算](../scripts/cart_stall_result.py)
 
 |每组中位数|笔数|调用方校正后 ms|应用校正后 ms|SLOWLOG µs|同笔 HMGET 往返 ms|同窗直连 PING ms|
 |---|---:|---:|---:|---:|---:|---:|
