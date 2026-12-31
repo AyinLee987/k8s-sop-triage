@@ -4,6 +4,22 @@ from scripts import query_path_check as audit
 LEAD = ("train", "find ts.train")
 
 
+def test_frozen_counts_match_all_fourteen_leaders():
+    d = p.verified()
+    assert d["advance"] and d["count"] == 13
+    assert [k for k, v in d["cases"].items() if not v["ready"]] == ["t061"]
+    assert (
+        sum(
+            w["links"].get("cross", 0)
+            for v in d["cases"].values()
+            for w in v["windows"]
+        )
+        == 22
+    )
+    assert d["cases"]["t075"]["windows"][1]["selected"]["requests"] == 918
+    assert d["cases"]["t046"]["windows"][1]["selected"]["multiple"] == 635
+
+
 def one(t, sid, parent, name, start, width, service="train"):
     return (t, sid, parent, service, name, start, width)
 

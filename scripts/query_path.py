@@ -9,7 +9,7 @@ from scripts import ticket_trace as source
 
 h, need = source.h, source.need
 DOC = source.DOC.with_name("QUERY_PATH.json")
-DIGEST = None
+DIGEST = "ac278ce5c8cf5725186176fef48bae9915ee8d52f4646caf1400100d4bf9f273"
 CAP = 480 * 2**20
 SECOND = 10**6
 COLUMNS = [
