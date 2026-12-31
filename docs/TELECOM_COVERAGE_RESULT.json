@@ -1,0 +1,32 @@
+{
+"observations":"a9c29c68e7f0b0a37fac614eca65a7b7cb35e69139468ca7bedcbed5b1d956be",
+"labels":{
+"d01":{"level":"pod","component":"docker_003","reason":"CPU fault"},
+"d02":{"level":"pod","component":"docker_004","reason":"CPU fault"},
+"d03":{"level":"service","component":"db_007","reason":"db connection limit"},
+"d04":{"level":"pod","component":"docker_002","reason":"CPU fault"},
+"d05":{"level":"pod","component":"docker_008","reason":"CPU fault"},
+"d06":{"level":"service","component":"db_003","reason":"db close"}
+},
+"taxonomy":{
+"pod":{"CPU fault":19},
+"service":{"db connection limit":7,"db close":5},
+"node":{"network delay":13,"network loss":7}
+},
+"crosses_day_start":["d01"],
+"score":{
+"n":6,
+"tickets":{"d01":{"level":"pod","component":"docker_003","overlap":false,"metric_present":true,"metrics":[5,9],"calls":[104836,162222],"paired":[47012,72725],"rate":[0.4484337441336945,0.4483054086375461],"target_pairs":[7482,11052],"qualified":true},"d02":{"level":"pod","component":"docker_004","overlap":false,"metric_present":true,"metrics":[10,9],"calls":[337526,209169],"paired":[151350,93785],"rate":[0.44840990027434924,0.4483695002605549],"target_pairs":[23915,14186],"qualified":true},"d03":{"level":"service","component":"db_007","overlap":false,"metric_present":true,"metrics":[99,96],"calls":[336475,315231],"paired":[150875,138847],"rate":[0.44839884092428856,0.44046112216120875],"target_pairs":[11600,6474],"qualified":true},"d04":{"level":"pod","component":"docker_002","overlap":false,"metric_present":true,"metrics":[10,9],"calls":[274174,157845],"paired":[122942,70761],"rate":[0.44840867478316687,0.44829421267699326],"target_pairs":[18831,10641],"qualified":true},"d05":{"level":"pod","component":"docker_008","overlap":false,"metric_present":true,"metrics":[10,10],"calls":[291108,247412],"paired":[130532,110932],"rate":[0.44839715844291467,0.44836952128433544],"target_pairs":[12498,10712],"qualified":true},"d06":{"level":"service","component":"db_003","overlap":false,"metric_present":true,"metrics":[97,81],"calls":[336936,171991],"paired":[151080,67398],"rate":[0.4483937602393333,0.39186934200045354],"target_pairs":[58080,25965],"qualified":true}},
+"by_level":{"pod":{"n":4,"calls":[1007644,776648],"paired":[451836,348203],"rate":[0.44840836644688004,0.44834081849177493],"target_pairs":[62726,46591],"overlap":[],"missing":[],"metrics_ok":[["d01","d02","d04","d05"],["d01","d02","d04","d05"]],"no_metrics":[[],[]],"no_target_pairs":[[],[]],"pre_supported":["d01","d02","d04","d05"],"qualified":["d01","d02","d04","d05"]},"service":{"n":2,"calls":[673411,487222],"paired":[301955,206245],"rate":[0.4483962988427572,0.4233080608018521],"target_pairs":[69680,32439],"overlap":[],"missing":[],"metrics_ok":[["d03","d06"],["d03","d06"]],"no_metrics":[[],[]],"no_target_pairs":[[],[]],"pre_supported":["d03","d06"],"qualified":["d03","d06"]}},
+"shared":[
+{"docker":"docker_002","db":"db_007","pod":["d04"],"service":["d03"]},
+{"docker":"docker_003","db":"db_007","pod":["d01"],"service":["d03"]},
+{"docker":"docker_004","db":"db_007","pod":["d02"],"service":["d03"]},
+{"docker":"docker_008","db":"db_003","pod":["d05"],"service":["d06"]}
+],
+"taxonomy":{"n":51,"counts":{"pod":{"CPU fault":19},"service":{"db connection limit":7,"db close":5},"node":{"network delay":13,"network loss":7}},"totals":{"pod":19,"service":12,"node":20},"shared_reasons":[],"bound":true,"all_level_bound":true},
+"one_way_only":true,
+"gate":{"pod":true,"service":true,"shared":true},
+"passed":true
+}
+}

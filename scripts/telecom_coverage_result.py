@@ -8,7 +8,7 @@ from scripts import telecom_coverage_score as scorer
 
 h, need = obs.h, obs.need
 DOC = obs.DOC.with_name("TELECOM_COVERAGE_RESULT.json")
-DIGEST = None
+DIGEST = "b345cc28fb59f38b917ca7e72eb32fa9deb04932fa41d18f4ed3cd0db77eb179"
 
 
 def labels(cuts, rows):
