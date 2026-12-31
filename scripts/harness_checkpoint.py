@@ -2736,6 +2736,27 @@ def evidence_review_observation(folder):
     )
 
 
+def cart_coexist_observation(folder):
+    for name, digest in (
+        (
+            "CART_COEXIST.json",
+            "a1c4f609665aeb269e1d32863f6fbdb6676e9c4f4f25b280a115b8f74f643eb7",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for cart_coexist_observation")
+    return (
+        "**[主要慢在推荐，购物车还慢吗？](CART_COEXIST.html#1/2)** "
+        "188 笔可核 GET 中，29 笔在推荐已超过 180 ms 且占总时长过半时，读购物车仍至少等了 25 ms。"
+        "另 4 笔时序冲突。不能按最长一段排除其它等待。"
+    )
+
+
 def quota_matched_observation(folder):
     for name, digest in (
         (
@@ -7832,6 +7853,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{cart_coexist_observation(folder)}
 
 {quota_matched_observation(folder)}
 
