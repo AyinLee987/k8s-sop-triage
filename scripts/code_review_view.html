@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>暂缓单先查哪几张？ · R406</title>
+<style>
+:root{--ink:#142f46;--dim:#4d6478;--blue:#135e98;--line:#d8e3ec;--light:#ebf5ff}
+*{box-sizing:border-box}
+body{margin:0;background:#f1f5f8;color:var(--ink);font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1030px;width:94%;margin:22px auto;overflow-wrap:anywhere}
+h1,h2,p{margin:0}h1{font-size:clamp(22px,5vw,32px);margin:3px 0}h2{font-size:18px}
+small,.note,footer{color:var(--dim);font-size:13px}
+header small,summary{color:var(--blue);font-weight:700}
+section{background:white;border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:13px 0}
+.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+button,select,summary{font:inherit;cursor:pointer;max-width:100%}
+button,select{border:1px solid #b3c5d4;border-radius:7px;background:white;color:inherit;padding:5px 10px}
+button:hover{border-color:var(--blue);background:var(--light)}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #bc621f;outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+button:disabled{color:var(--dim);cursor:default;background:#f5f8fa}
+p,details{margin-top:6px}
+table{width:100%;border-collapse:collapse;margin-top:9px;font-size:14px;table-layout:fixed}
+th,td{text-align:center;padding:7px 4px;border-bottom:1px solid var(--line)}
+th:first-child{width:31%;text-align:left}
+thead{color:var(--dim);background:#f4f7f9}
+tbody tr:first-child{background:var(--light)}
+td button{min-width:40px;padding:4px 6px}
+#keys{display:flex;gap:5px;flex-wrap:wrap;margin:10px 0}
+#keys button{font-size:14px;padding:4px 8px}
+#title{border-top:1px solid var(--line);padding-top:12px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:9px}
+#evidence{grid-template-columns:repeat(2,minmax(0,1fr))}
+.card{padding:10px 12px;background:#f2f6fa;border-radius:8px}
+.card b,.card small{display:block}
+.card p{font-size:14px}
+.good{color:#09604e}.bad{color:#9b3814}
+@media(max-width:640px){
+  section{padding:12px}main{margin:13px auto}
+  .grid,#evidence{grid-template-columns:1fr;gap:6px}
+  .card{padding:8px 10px}
+  th,td{padding:6px 1px;font-size:13px}
+  td button{min-width:32px}
+  select{width:100%}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R406　 /　RE3-TT　 /　购票系统代码故障</small>
+  <h1>暂缓单先查哪几张？</h1>
+  <div id="intro"></div>
+</header>
+<section>
+  <div class="row"><h2 id="quota"></h2><b id="decision"></b></div>
+  <table aria-label="各规则的复核结果，点击数字查看工单">
+    <thead><tr><th>复核规则</th><th>入选</th><th>查出</th><th>误报</th><th>漏报</th></tr></thead>
+    <tbody id="rules"></tbody>
+  </table>
+  <p class="note">点击数字筛选工单。只计首选错且注入服务在候选中的暂缓单。入选却不符合这两项记误报，符合却没入选记漏报。</p>
+  <p id="reference"></p>
+  <details>
+    <summary>规则与推广条件</summary>
+    <p>冲突优先查追踪首行记录方可映射、且与首选不同的工单。冲突数决定名额。分差规则查指标榜首和首个其他服务的相对分差最小者，同分按编号。补齐规则先取榜首操作两窗各满 10 条的冲突，再按分差补足。</p>
+    <p>组内随机保留冲突规则分给每种首选服务的名额。记录方未映射或注入服务不在候选中，工单仍留在队列里。</p>
+    <p id="gate"></p>
+    <p id="removed"></p>
+    <p id="switch"></p>
+  </details>
+</section>
+<section>
+  <div class="row">
+    <h2>逐单核对</h2>
+    <select id="filter" aria-label="筛选工单"></select>
+  </div>
+  <div id="keys" aria-label="工单编号"></div>
+  <h2 id="title"></h2>
+  <div id="choice" class="grid"></div>
+  <p id="status"></p>
+  <div id="evidence" class="grid"></div>
+  <p class="note">两窗均从已知注入点划分，追踪按完成时刻归窗。记录方可能与接口目标不同。分差按未四舍五入的值排序。</p>
+</section>
+<footer>只看指标做首选，追踪用于排复核顺序。离线模拟名额，查出错误不代表复核者能纠正。本页没有改派，也未测量实际节省的工时。</footer>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const d=JSON.parse(el('data').textContent),rows=d.rows,keys=Object.keys(rows).sort();
+const names={primary:'冲突优先',gap:'分差最小',supported:'冲突满十再补齐'};
+const columns={selected:'入选',caught:'查出',false_positive:'误报',missed:'漏报'};
+const sets={},filter=el('filter');
+function add(box,tag,text='',cls=''){
+  const node=document.createElement(tag);node.textContent=text;node.className=cls;box.append(node);return node;
+}
+function option(id,label,ids){
+  sets[id]=ids;
+  const op=new Option(label+'（'+ids.length+'）',id);
+  op.disabled=!ids.length;filter.add(op);
+}
+const group=test=>keys.filter(k=>test(rows[k]));
+const hold=group(r=>r.dispatch==='hold'),send=group(r=>r.dispatch==='send');
+const missing=group(r=>r.eligible&&!r.service),excluded=group(r=>!r.eligible);
+option('all','全部工单',keys);
+option('hold','暂缓',hold);
+option('wrong','暂缓选错且真服务可选',d.errors);
+option('send','愿派',send);
+option('sendWrong','愿派错',d.send_wrong);
+option('unmapped','暂缓且记录方未映射',group(r=>r.dispatch==='hold'&&!r.emitter));
+option('outside','注入服务不在候选中',group(r=>r.outside));
+option('missing','缺答',missing);
+option('excluded','未进入初选',excluded);
+el('intro').textContent='共 '+keys.length+' 张，暂缓 '+hold.length+' 张，愿派 '+send.length+' 张（其中选错 '+d.send_wrong.length+' 张），缺答 '+missing.length+' 张，未进入初选 '+excluded.length+' 张。';
+el('quota').textContent='各查 '+d.quota+' 张，共有 '+d.errors.length+' 张待查错误';
+el('decision').textContent=d.passed?'达到推广条件':'未达到推广条件';
+el('decision').className=d.passed?'good':'bad';
+for(const [id,name] of Object.entries(names)){
+  const row=add(el('rules'),'tr');add(row,'th',name).scope='row';
+  for(const [key,title] of Object.entries(columns)){
+    const code=id+'_'+key,ids=d.rules[id][key];
+    option(code,name+' · '+title,ids);
+    const btn=add(add(row,'td'),'button',ids.length);
+    btn.setAttribute('aria-label',name+' · '+title+' '+ids.length+' 张');
+    btn.disabled=!ids.length;
+    btn.onclick=()=>{choose(code);filter.focus();filter.scrollIntoView({block:'nearest'})};
+  }
+}
+const fmt=x=>x==null?'缺失':x.toLocaleString('zh-CN',{maximumSignificantDigits:6});
+el('reference').textContent='预计随机查出 '+fmt(d.random)+' 张，按首选服务组内随机查出 '+fmt(d.stratified)+' 张。';
+const gates={budget:'名额至少 5 且少于队列总数',errors:'至少 5 张选错且真服务可选',diverse:'查出至少两种注入服务的错',strict:'严格超过分差与两种随机对照',robust:'逐一移除最高频注入服务后仍胜过三者且名额有效'};
+el('gate').textContent=Object.entries(gates).map(([k,v])=>(d.gate[k]?'通过 · ':'未通过 · ')+v).join('。')+'。';
+el('removed').textContent=Object.entries(d.removed).map(([s,ok])=>'移除 '+s+' 后'+(ok?'通过':'未通过')).join('。');
+const primary=d.rules.primary;
+el('switch').textContent='如果将冲突单一律改信追踪记录方，会改对 '+primary.gain.length+' 张、改坏 '+primary.loss.length+' 张，仍选错 '+primary.still_wrong.length+' 张。这只是事后推算。';
+function card(box,label,value,cls=''){
+  const node=add(el(box),'div','','card');add(node,'small',label);add(node,'b',value,cls);return node;
+}
+function show(k){
+  if(!sets[filter.value]?.includes(k))filter.value='all';
+  const r=rows[k],dispatch=r.dispatch==='hold'?'暂缓':r.dispatch==='send'?'愿派':r.eligible?'缺答':'未进入初选';
+  el('keys').replaceChildren();
+  for(const id of sets[filter.value]){
+    const b=add(el('keys'),'button',id);b.setAttribute('aria-pressed',String(id===k));
+    b.onclick=()=>show(id);
+  }
+  el('title').textContent=k+' · '+dispatch+(r.duplicate?' · 材料重复于 '+r.duplicate:'');
+  el('choice').replaceChildren();el('evidence').replaceChildren();
+  card('choice','指标初选',r.service||'无登记');
+  const match=r.emitter&&r.service?(r.emitter===r.service?' · 与初选一致':' · 与初选冲突'):'';
+  card('choice','追踪首行记录方'+match,r.emitter||'未映射');
+  const wrong=r.service&&r.service!==r.target;
+  const result=!r.service?'':!wrong?' · 首选对':r.dispatch==='send'?' · 愿派错':' · 首选错';
+  const label='注入服务'+result+(r.outside?' · 候选外':'');
+  card('choice',label,r.target,!r.service?'':wrong?'bad':'good');
+  el('status').textContent=r.dispatch==='hold'?Object.entries(names).map(([id,name])=>{
+    const rule=d.rules[id],state=rule.caught.includes(k)?'查出':rule.missed.includes(k)?'漏报':rule.false_positive.includes(k)?'误报':'未入选';
+    return name+' · '+state;
+  }).join('　/　'):dispatch+'，不进暂缓队列。';
+  const m=card('evidence','指标榜首与其他服务的最高项',r.metrics.length?'相对分差 '+fmt(100*r.gap)+'%':'无可用指标');
+  for(const [name,value] of r.metrics)add(m,'p',name+' · '+fmt(value));
+  const t=card('evidence','追踪首行操作',r.trace?r.trace[1]:'无可用追踪');
+  if(r.trace){
+    const [src,,before,after]=r.trace;
+    add(t,'small','记录方 '+src);
+    for(const [name,v] of [['前 600 秒',before],['后 60 秒',after]]){
+      add(t,'p',name+' · '+(v?v[0]+' 条 · P90 '+fmt(v[1])+' 毫秒':'缺失'));
+    }
+  }
+  if(location.hash!=='#'+k)history.replaceState(null,'','#'+k);
+}
+function choose(code){filter.value=code;show(sets[code][0])}
+function route(){const id=location.hash.slice(1);show(keys.includes(id)?id:keys[0])}
+filter.onchange=()=>choose(filter.value);
+window.addEventListener('hashchange',route);
+filter.value='all';route();
+</script>
+</body>
+</html>
