@@ -6,7 +6,7 @@ from scripts import shortcut_result as old
 
 h, need = run.h, run.need
 DOC = run.DOC.with_name("DISPATCH_REREAD_RESULT.json")
-DIGEST = None
+DIGEST = "ffdad51d3e09f8d225179818014b9ee6ace08460d9c50f6a95fddcb9affdf5bb"
 
 
 def report(rows, picks, usage):
