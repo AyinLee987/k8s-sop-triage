@@ -11,7 +11,7 @@ from scripts import ticket_follow_result as previous
 t, h, need = previous.t.t, previous.h, previous.need
 session = t.base.session
 DOC = previous.DOC.with_name("TICKET_AUDIT.json")
-DIGEST = None
+DIGEST = "cc674cd89621f92336e0152135158777f9c119346c325244328a6b0a4ff75d49"
 FOLDER = "ticket405-audit"
 COMMON = """根据全部观测，service 从候选中填一个最可能自身发生故障的服务。evidence 用一句话写可核对的依据和仍缺的信息，不写推理过程。"""
 ASK = """有两次已登记的服务选择。第一次只看指标，第二次还看了同一分钟的追踪并知道第一次登记。send 代表愿直接派单，hold 代表暂缓。请同时判断哪些登记的服务名与实际发生故障的服务不符。即使暂缓也按选的服务名判断。wrong 填 first 表示仅第一次选错，second 仅第二次选错，both 两次都选错，neither 两次都选对。"""
