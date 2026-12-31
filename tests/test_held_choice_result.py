@@ -37,6 +37,16 @@ def simulated(monkeypatch):
     }
 
 
+def test_archive_and_table_are_reproducible():
+    result = r.verified()
+    assert not result["decision"]["repeat"]
+    assert table.render(result) == table.DOC.read_text(encoding="utf8")
+    assert (
+        len(result["rows"]) * len(result["answers"])
+        == len(table.render(result).splitlines()) - 1
+    )
+
+
 def test_reverse_needed_and_no_false_replication(monkeypatch):
     packet = simulated(monkeypatch)
     data = r.score([packet])

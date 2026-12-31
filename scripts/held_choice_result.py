@@ -7,7 +7,7 @@ from scripts import held_choice_metrics as metrics
 
 h, need, s = t.h, t.need, t.runner.q.sessions
 DOC = t.DOC.with_name("HELD_CHOICE_RESULT.json")
-DIGEST = None
+DIGEST = "a13bf3ef5525a0902f56a63575c0c77e4051c3da92c731084dbe2b949a3e6e48"
 
 
 def cases(plan):
