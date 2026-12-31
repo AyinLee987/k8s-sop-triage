@@ -47,7 +47,7 @@ function pair(r){return r.answers[Number(el('pass').value)]}
 function include(k){
 const r=rows[k],f=el('filter').value,{A,B}=pair(r);
 if(el('scope').value&&el('scope').value!==r.series)return false;
-return f==='all'||(f==='bad'&&r.service!==r.target)||(f==='diff'&&A[0]!==B[0])||A[1]===f||B[1]===f}
+return f==='all'||(f==='bad'&&r.service!==r.target)||(f==='diff'&&A[0]&&B[0]&&A[0]!==B[0])||A[1]===f||B[1]===f}
 function table(dst,heading,records){
 const t=put(dst,'table',''),head=put(t,'thead',''),row=put(head,'tr','');for(const title of heading)put(row,'th',title);
 const body=put(t,'tbody','');for(const values of records){const tr=put(body,'tr','');for(const v of values)put(tr,'td',v??'缺测')}}

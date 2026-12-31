@@ -56,6 +56,15 @@ def test_stability_requires_same_new_service():
         s.stable(pair, {})
 
 
+def test_transport_errors_cannot_count_as_disagreements():
+    pair = {k: {"A": v["target"], "B": None} for k, v in fixtures().items()}
+    stats = s.measure(fixtures(), pair)
+    assert stats["different"] == []
+    assert stats["complete_pairs"]["A"]["n"] == 0
+    assert len(stats["all"]["A"]["fix"]) == 3
+    assert stats["unpaired"] == sorted(pair)
+
+
 def test_interface_applies_to_named_inputs_only():
     rows = s.cases()
     assert all(v["interface"] == v["lead"] for v in rows.values() if v["series"] != "T")

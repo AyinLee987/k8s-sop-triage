@@ -135,7 +135,8 @@ def measure(rows, pair):
     def assess(group):
         return {k: tally(group, v) for k, v in candidates.items()}
 
-    diff = sorted(k for k in rows if pair[k]["A"] != pair[k]["B"])
+    complete = {k: r for k, r in rows.items() if None not in pair[k].values()}
+    diff = sorted(k for k in complete if pair[k]["A"] != pair[k]["B"])
     opposite = {}
     for arm in "AB":
         opposite[arm] = {
@@ -144,6 +145,8 @@ def measure(rows, pair):
         }
     return {
         "all": assess(rows),
+        "complete_pairs": assess(complete),
+        "unpaired": sorted(rows.keys() - complete.keys()),
         "by_series": {
             s: assess({k: r for k, r in rows.items() if r["series"] == s})
             for s in SERIES
@@ -175,7 +178,12 @@ def permit(stats, complete):
 def stable(pair, other):
     need(pair.keys() == other.keys())
     return {
-        k: {arm: v if v == other[k][arm] else study.UNSURE for arm, v in d.items()}
+        k: {
+            arm: None
+            if None in (v, other[k][arm])
+            else (v if v == other[k][arm] else study.UNSURE)
+            for arm, v in d.items()
+        }
         for k, d in pair.items()
     }
 
