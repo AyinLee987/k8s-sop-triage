@@ -5,7 +5,7 @@ from scripts import dispatch_reread_result as first
 h, need, run = first.h, first.need, first.run
 t = run.t
 DOC = t.DOC.with_name("DISPATCH_REPEAT_RUN.json")
-DIGEST = None
+DIGEST = "71b3b5837ba842d9b37e0ad122cd95237ced878b643a0c4f7201c4be794da06b"
 
 
 def collect(root):
