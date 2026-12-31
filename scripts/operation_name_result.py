@@ -9,7 +9,7 @@ from scripts import ticket_follow_run as previous
 t, h, need = run.t, run.h, run.need
 first = t.old.traces.first
 DOC = t.DOC.with_name("OPERATION_NAME_RESULT.json")
-DIGEST = None
+DIGEST = "dcc80bcd4c548357f162f3d076cf5c5d753541945c89c66f72f7ec05662e4fec"
 
 
 def exposure(groups, keys):
