@@ -9009,3 +9009,8 @@ H04 业务和健康均在入口等待。361 个前端请求中 264 个慢，无 
 [本地提取](../scripts/queue_extract.py)和上述固定版上游 BARO、trace_summary 的计算函数分别运行，90 场各 20 行指标名与分数、各 20 组追踪汇总全部相符。与上游交互 Agent 不同，本轮统一首屏和单次补查，服务首选及队列收益独立评分。来源为 Pham 等人 RCAEval，按作者 Hugging Face 数据卡 MIT 声明使用。这里只保留转换后的[观测摘要](QUEUE_EVIDENCE.json)，未分发上游代码或原始文件。
 
 重新生成时，以 [Hugging Face 文件清单](https://huggingface.co/api/datasets/phamquiluan/RCAEval/revision/8b6c06a7a15bcecdbf70b611a13b789c5925dc17?blobs=true) 为输入调用 `scripts.queue_extract.inventory`，所得字典按 JSON 写入本地目录下的 manifest.json。按该固定修订将字典中列出的相对路径下载至同一目录的 files 子目录。使用 Python 3.12、numpy 2.3.5、pandas 2.3.3、pyarrow 24.0.0 在项目根运行 `python -m scripts.queue_extract 本地目录`。复核用 scikit-learn 1.8.0。读数摘要为 `11d07bd191dd44f8113743ef7cf602ec3b26f43112e4a3a065501a597f1acfaa`。
+### 第三百二十九轮登记冻结
+
+90 次首选有效。39 次愿意派单，其中 15 次仍希望补查。51 次暂缓，均希望补查。自由选择共要求 66 次，超过 30 个名额。按预计帮助选出的前 30 单全部暂缓。分数高于 88 的有 21 单，等于 88 的有 11 单，按既定并列顺序取其中 9 单。按相对分差和按分歧优先的两种 30 单队列分别与模型队列重叠 10 单、14 单。共有 58 单的首选与 BARO 首名不同。
+
+[登记、补查分配及继续顺序](QUEUE_REQUESTS.json)与本地记录核对一致，输入摘要为 `5d94f2f5fff57764c121c70edd26cbe8090d8cc2e08df06411ec654e5d23b7dc`。180 次继续尚未开始。程序会给每张工单都跑一遍两种分支，30 个名额用于事后按事前规则组合答卷。下载文件及临时环境已在二次复算后清理。
