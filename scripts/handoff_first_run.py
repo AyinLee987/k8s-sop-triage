@@ -9,7 +9,7 @@ from scripts import handoff_first as t
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("HANDOFF_FIRST_RUN.json")
-DIGEST = None
+DIGEST = "8957cfeecfd3c33f84ddf9bb61ae12d0d7de8b999ab35066ca6fece4385045a1"
 
 
 def collect(root):
