@@ -2736,6 +2736,35 @@ def evidence_review_observation(folder):
     )
 
 
+def rpc_split_result(folder):
+    for name, digest in (
+        (
+            "RPC_SPLIT_INPUT.json",
+            "bcc85c106b9959c50ade37d0654746660eef52572f8a36111716e5f8942638f9",
+        ),
+        (
+            "RPC_SPLIT.json",
+            "217f585a5c0bced6435ea341af7ecd858fdb94f27b96733ce8b912b0f1f90586",
+        ),
+        (
+            "RPC_SPLIT.html",
+            "42c4b7f6b298322c84dad361a9b3f19d5f03b2c219b00a02bf59ec8a47583f51",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for rpc_split_result")
+    return (
+        "**[只看总时长 0/4 定到业务等待段，分段后 4/4](HARNESS_TRANSFER.md#第三百二十八轮结果)。** "
+        "8 次首选都查分段，6 次补齐未定，明确判错再改对 0 次。简单规则同样能定位这 3 个应用现场。"
+        "网络现场 2 次换查建连才选对方向。40 份判断都未建议并查购物车。[切换现场和回查路径](RPC_SPLIT.html)。"
+    )
+
+
 def replica_gap_result(folder):
     for name, digest in (
         (
@@ -4754,6 +4783,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{rpc_split_result(folder)}
 
 {replica_gap_result(folder)}
 
