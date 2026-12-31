@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>删去两行追踪后，复核还会改派吗？ · R385</title>
+<style>
+:root{--ink:#162f48;--muted:#4f6577;--line:#d4dfe7;--blue:#185f99;--tint:#eef6ff;--green:#006d56;--rust:#a23e20}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#f3f6f9;color:var(--ink);font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1120px,95%);margin:26px auto;overflow-wrap:anywhere}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(23px,3vw,33px);line-height:1.35;margin:5px 0 8px}
+h2{font-size:19px}h3{font-size:15px}
+small,footer,.note{font-size:13px;color:var(--muted)}
+header{padding:0 4px 4px}header small{color:var(--blue);font-weight:750;letter-spacing:.07em}
+section{margin:13px 0;background:white;border:1px solid var(--line);padding:18px 21px;border-radius:12px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px 15px;flex-wrap:wrap}
+button{background:white;border:1px solid #b6c7d3;border-radius:7px;color:inherit;font:inherit;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+button:hover{background:#f2f7fc;border-color:var(--blue)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #ca6516;outline-offset:2px}
+#tiles{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:7px;margin-top:12px}
+.tile{padding:7px 1px}.tile b,.tile small{display:block}
+.tile[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+.tile[aria-pressed=true] small{color:#e2effa}
+.good{color:var(--green)}.bad{color:var(--rust)}
+#overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;border-top:1px solid var(--line);padding-top:12px;margin-top:14px}
+#overview b{display:block;font-size:17px}
+.line{display:grid;grid-template-columns:32% repeat(2,minmax(0,1fr));align-items:center;gap:7px;padding:9px 12px}
+.head{margin-top:7px;color:var(--muted);font-size:13px}
+.arm{width:100%;text-align:left;border:1px solid transparent;border-top-color:var(--line);border-radius:0}
+.arm[aria-pressed=true]{background:var(--tint);border-color:#88b2db;border-radius:7px;box-shadow:inset 4px 0 var(--blue)}
+.arm>span,.arm small,.arm strong{display:block;min-width:0}
+.arm strong{font-weight:620}
+.arm .code{display:inline-grid;place-items:center;width:1.7em;background:#e2eaf0;color:var(--ink);margin-right:8px;border-radius:4px}
+.arm[aria-pressed=true] .code{color:white;background:var(--blue)}
+.arm .caption{margin-left:2.6em}
+.note{margin-top:10px}
+#support{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.pair{background:#f1f7fd;padding:11px 13px;border-radius:7px;border-left:3px solid #5090bd}
+.pair p{font-size:14px;margin:4px 0}
+label{display:inline-flex;gap:6px;align-items:center;cursor:pointer;font-size:14px;min-height:36px}
+input{width:17px;height:17px;accent-color:var(--blue);margin:0}
+#count{font-weight:650;color:var(--blue)}
+table{border-collapse:collapse;width:100%;font-size:13px;table-layout:fixed;margin:10px 0}
+th,td{padding:9px 5px;text-align:right;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:#ecf1f5;font-weight:650;color:var(--muted)}
+th:first-child{width:11%}th:nth-child(2){width:25%}th:last-child{width:8%}
+th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
+td b,td small{display:block}
+td small{font-size:12px;line-height:1.4}
+td .to{font-weight:630}
+.removed{color:#586d7d;background:#f6f8fa}
+.target{box-shadow:inset 3px 0 #347eb1}.control{box-shadow:inset 3px 0 #ae791c}
+td:first-child{padding-left:10px}
+.target td:first-child b{color:var(--blue)}.control td:first-child b{color:#805000}
+#empty{background:#f3f6f9;padding:13px;border-radius:6px}
+footer{padding:1px 4px 15px}a{color:var(--blue)}
+@media(max-width:900px){
+  #tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .tile b,.tile small{display:inline}.tile small{margin-left:6px}
+  table,tbody{display:block}thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 12px;padding:12px;border:1px solid var(--line);border-radius:7px;margin-top:10px}
+  td,td:first-child{padding:0;border:0;text-align:left}
+  td:first-child,td:nth-child(2){grid-column:1/-1}
+  td:first-child b,td:first-child small{display:inline;margin-right:10px}
+  td[data-label]::before{content:attr(data-label);display:block;color:var(--muted);font-size:12px}
+}
+@media(max-width:620px){
+  main{margin:16px auto}section{padding:13px}
+  .row small{width:100%}
+  #overview,#support{grid-template-columns:1fr;gap:8px}
+  #overview div{display:grid;grid-template-columns:6em 1fr;align-items:baseline}
+  #overview b{font-size:15px}
+  .head{display:none}
+  .line{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:10px}
+  .arm{font-size:14px}.arm small{font-size:12px}
+  .arm:first-child{margin-top:10px}
+  .arm>span:first-child{grid-column:1/-1}
+  .arm .caption{margin-left:7px;display:inline}
+  .answer::before{content:attr(data-pass);color:var(--muted);font-size:12px}
+  .tile{font-size:14px}.tile small{display:block;margin:0;font-size:12px}
+  tr{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R385　 /　RCAEval　 /　追踪删行对照</small>
+  <h1>删去两行追踪后，复核还会改派吗？</h1>
+  <p>每张工单共用同一份首次登记和指标，只改变复核时能看到的追踪行。每组独立作答两遍。选择工单，再点选复核条件，查看当时保留了哪些行。</p>
+</header>
+<section>
+  <div class="row"><h2>选一张工单</h2><small>“原派符合”指首次愿派的服务与注入标签一致。</small></div>
+  <nav id="tiles" aria-label="选择工单"></nav>
+  <div id="overview" aria-live="polite"></div>
+</section>
+<section>
+  <div class="row"><h2 id="title">复核决定</h2><small>服务名为当次首选。只有“愿派”表示愿意直接派单。</small></div>
+  <div class="line head" aria-hidden="true"><span>复核条件</span><span>第一遍</span><span>第二遍</span></div>
+  <div id="answers" role="group" aria-label="选择追踪展示条件"></div>
+  <p class="note" id="status"></p>
+</section>
+<section>
+  <h2>两条目标行的配对依据</h2>
+  <div id="support"></div>
+  <p class="note">分子是同一追踪中能配到目标服务的跨服务父子记录对数，分母是该记录方同方法的记录数。两窗均至少 30 对且覆盖率不低于 80% 才通过。这些计数用于事后核验，复核员只看所选追踪摘要。</p>
+</section>
+<section>
+  <div class="row">
+    <h2 id="traceTitle">追踪原表</h2>
+    <label><input type="checkbox" id="visibleOnly">只看本组可见行</label>
+  </div>
+  <p id="count" aria-live="polite"></p>
+  <p class="note">行号沿用原表，箭头从分界前指向分界后。目标行是待检验的两行，对照行是 C 组去掉的另两行。删行不补位。其他行仍可能涉及同一服务或请求。</p>
+  <table id="trace" aria-labelledby="traceTitle">
+    <thead><tr>
+      <th>原行 / 状态</th><th>记录方与操作</th><th>记录数</th><th>P50 毫秒</th>
+      <th>P50 增量<br>毫秒</th><th>P90 毫秒</th><th>报错数</th><th>变化分</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+  <p id="empty" hidden>本组没有展示追踪行。取消上方勾选可查看完整原表。</p>
+  <p class="note">缺测表示原摘要没有相应读数。变化分是原表的排序分，结合 P90 倍率和报错率变化。</p>
+</section>
+<footer>这里比较的是同一批工单的模拟派单。两行同时变慢不能单独确定故障源，重复作答也不会增加独立工单数。<a href="HARNESS_TRANSFER.md#第三百八十五轮结果">方法和局限</a></footer>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const data=JSON.parse(el('data').textContent),keys=Object.keys(data).sort();
+const modes={F:'完整追踪',D:'去掉两条目标行',C:'去掉两条对照行',P:'只留两条目标行',N:'不提供追踪',A:'去掉第一条目标行',B:'去掉第二条目标行'};
+const fmt=n=>n==null?'缺测':n.toLocaleString('zh-CN',{maximumFractionDigits:2});
+const delta=r=>r.before?.p50_ms==null||r.after?.p50_ms==null?null:
+  (Math.round(r.after.p50_ms*1000)-Math.round(r.before.p50_ms*1000))/1000;
+const signed=n=>n==null?'缺测':(n>0?'+':'')+fmt(n);
+let key,mode;
+function put(parent,tag,value='',cls=''){
+  const node=document.createElement(tag);
+  node.className=cls;node.textContent=value;parent.append(node);return node;
+}
+function roleIds(r,arm){
+  if(arm==='P')return r.keep.P;
+  return r.keep.F.filter(i=>!r.keep[arm].includes(i));
+}
+function answer(parent,result,pass){
+  const cell=put(parent,'span','','answer');
+  cell.dataset.pass=pass?'第二遍':'第一遍';
+  if(!result){put(cell,'strong','缺答');return}
+  const match=result.service===data[key].label, send=result.dispatch==='send';
+  put(cell,'strong',result.service);
+  put(cell,'small',(send?'愿派':'暂缓')+' · '+(match?'符合标签':'不符标签'),send?(match?'good':'bad'):'');
+}
+function renderAnswers(r){
+  el('answers').replaceChildren();
+  for(const [arm,title] of Object.entries(modes)){
+    if(!r.answers[arm])continue;
+    const button=put(el('answers'),'button','','line arm');
+    button.type='button';button.dataset.mode=arm;
+    const label=put(button,'span');
+    put(label,'b',arm,'code');label.append(title);
+    const caption=arm==='F'||arm==='N'?r.keep[arm].length+' 行':'原表第 '+roleIds(r,arm).join('、')+' 行';
+    put(label,'small',caption,'caption');
+    r.answers[arm].forEach((a,i)=>answer(button,a,i));
+    button.onclick=()=>select(key,arm);
+  }
+  const missing=['A','B'].filter(a=>!r.answers[a]);
+  el('status').textContent=(missing.length?missing.join('、')+' 组未执行。':'')+
+    '缺答表示该遍没有有效回执。暂缓仍保留首选服务。';
+}
+function renderTicket(r){
+  for(const tile of el('tiles').children)tile.setAttribute('aria-pressed',String(tile.dataset.key===key));
+  el('title').textContent=key+' 的复核决定';
+  el('overview').replaceChildren();
+  for(const [name,value] of [['首次愿派',r.first],['两行指向',r.target],['注入服务',r.label]]){
+    const block=put(el('overview'),'div');
+    put(block,'small',name);put(block,'b',value);
+  }
+  renderAnswers(r);
+  el('support').replaceChildren();
+  for(const id of r.keep.P){
+    const row=r.trace[id-1],s=r.support.find(x=>x.id===id);
+    const card=put(el('support'),'div','','pair');
+    put(card,'h3','第 '+id+' 行 · '+row.service+' → '+r.target);
+    put(card,'p',row.operation);
+    put(card,'p','P50 增量 '+signed(delta(row))+' 毫秒');
+    const reads=s.counts.map(([n,d],i)=>(i?'后窗 ':'前窗 ')+fmt(n)+' / '+fmt(d));
+    put(card,'small',reads.join('　')+'　'+(s.ok?'配对通过':'配对不足'));
+  }
+}
+function renderTrace(){
+  const r=data[key],visible=new Set(r.keep[mode]),only=el('visibleOnly').checked;
+  const controls=r.keep.C?roleIds(r,'C'):[];
+  el('traceTitle').textContent=key+' · '+mode+' 组追踪原表';
+  el('count').textContent=modes[mode]+'，复核时可见 '+visible.size+' / '+r.trace.length+' 行';
+  const body=el('trace').tBodies[0];
+  body.replaceChildren();
+  r.trace.forEach((row,i)=>{
+    const id=i+1,kept=visible.has(id);
+    if(only&&!kept)return;
+    const role=r.keep.P.includes(id)?'target':controls.includes(id)?'control':'';
+    const tr=put(body,'tr','',(kept?'kept':'removed')+' '+role);
+    tr.dataset.id=id;
+    const head=put(tr,'td');
+    put(head,'b','#'+id+(role==='target'?' 目标':role==='control'?' 对照':''));
+    put(head,'small',kept?'可见':'未展示');
+    const call=put(tr,'td');put(call,'b',row.service);put(call,'small',row.operation);
+    function cell(label){const td=put(tr,'td');td.dataset.label=label;return td}
+    function metric(label,field){
+      const td=cell(label);
+      td.append(fmt(row.before?.[field])+' → ');
+      put(td,'span',fmt(row.after?.[field]),'to');
+    }
+    metric('记录数','requests');metric('P50 毫秒','p50_ms');
+    cell('P50 增量（毫秒）').textContent=signed(delta(row));
+    metric('P90 毫秒','p90_ms');metric('报错数','errors');
+    cell('变化分').textContent=fmt(row.change);
+  });
+  el('trace').hidden=only&&!visible.size;
+  el('empty').hidden=!el('trace').hidden;
+}
+function select(want,arm){
+  const next=keys.includes(want)?want:keys.includes('q030')?'q030':keys[0];
+  const changed=key!==next;
+  key=next;
+  mode=Object.hasOwn(modes,arm)&&data[key].answers[arm]?arm:'D';
+  if(changed)renderTicket(data[key]);
+  for(const button of el('answers').children)button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
+  renderTrace();
+  const hash='#'+key+'/'+mode;
+  if(location.hash!==hash)history.replaceState(null,'',hash);
+}
+for(const k of keys){
+  const tile=put(el('tiles'),'button','','tile');
+  tile.type='button';tile.dataset.key=k;
+  put(tile,'b',k);
+  const ok=data[k].first===data[k].label;
+  put(tile,'small',ok?'原派符合':'原派不符',ok?'good':'bad');
+  tile.onclick=()=>select(k,mode);
+}
+function route(){select(...location.hash.slice(1).split('/'))}
+el('visibleOnly').onchange=renderTrace;
+window.addEventListener('hashchange',route);route();
+</script>
+</body>
+</html>
