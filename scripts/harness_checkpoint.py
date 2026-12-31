@@ -2736,6 +2736,30 @@ def evidence_review_observation(folder):
     )
 
 
+def shift_ledger_observation(folder):
+    for name, digest in (
+        (
+            "SHIFT_LEDGER.json",
+            "ec0b366481381982788c4c1243a637360f4555af19ee66870cd9be79f351dc40",
+        ),
+        (
+            "SHIFT_LEDGER_RESULT.json",
+            "8865119bfa7ea422640c0b09c582c06cb75a33896bfcf3a08a32cf72e12a122d",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for shift_ledger_observation")
+    return (
+        "**[模型会把旧提醒写成当前吗？](HARNESS_TRANSFER.md#第四百一十八轮结果)** 5 段各连续交接三次，6.2 Sol high 的 15 张登记四项全对，未将缺测写成恢复。"
+        "给了明确规则，最长 31 行，每段只有一个库名。没有可纠正的首错，停止追加重读。"
+    )
+
+
 def handoff_phase_observation(folder):
     for name, digest in (
         (
@@ -7363,6 +7387,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{shift_ledger_observation(folder)}
 
 {handoff_phase_observation(folder)}
 
