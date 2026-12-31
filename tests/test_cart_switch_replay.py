@@ -147,3 +147,27 @@ def test_guard_both_quota_levels_and_settling_time():
     series[1]["start"] = 11 * 10**9
     with pytest.raises(ValueError):
         r.counters(series, "A")
+
+
+def test_export_keeps_actual_parent_edge_not_delivery_order():
+    from scripts import cart_switch_edges as e
+
+    key, records = make("GET")
+    rows = e.trace(key, "GET", records[::-1])
+    assert rows[-1][:2] == [0, "GET"]
+    assert rows[0][0] == len(rows)
+    assert all(x not in str(rows) for x in key)
+    assert e.inspect(rows, "GET") == {"read": 2, "recommend": 3}
+    rows[0][0] = 2
+    with pytest.raises(ValueError):
+        e.inspect(rows, "GET")
+
+
+def test_projection_does_not_fix_out_of_order_clocks():
+    from scripts import cart_switch_edges as e
+
+    key, records = make("POST")
+    rows = e.trace(key, "POST", records)
+    rows[-1][2] -= 2000
+    with pytest.raises(ValueError):
+        e.inspect(rows, "POST")
