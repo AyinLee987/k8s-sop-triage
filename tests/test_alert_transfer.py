@@ -39,6 +39,11 @@ def test_all_calls_and_endpoint():
     )
     names = ["up", "down", "x", "popular"]
     end, p = t.a.trace_packet(tr, names)
+    # At -2 the row from -61 is still present, so this is the first burst.
+    assert end == now - 1 and p["rpc"]["votes"] == {"down": 2, "x": 1}
+    assert t.traffic(tr, end, names)["votes"] == {"down": 2, "x": 1, "popular": 4}
+    tr = pa.Table.from_pylist([span("x", -62, 9, "x"), *tr.slice(1).to_pylist()])
+    end, p = t.a.trace_packet(tr, names)
     assert end == now and p["rpc"]["votes"] == {"down": 3}
     assert p["emitter"]["pick"] == "up"
     assert t.traffic(tr, end, names)["votes"] == {"down": 3, "popular": 4}
