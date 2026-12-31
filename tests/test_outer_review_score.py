@@ -108,3 +108,23 @@ def test_mismatched_ids_rejected():
     del args[-1]["i9"]
     with pytest.raises(ValueError):
         score(*args)
+
+
+def test_t051_scores_for_service_but_never_enters_step_denominator():
+    args = fixture()
+    for mapping in [*args[:4], args[-1]]:
+        mapping["t051"] = mapping.pop("i0")
+    args[4][0] = "t051"
+    args[1]["t051"] = None
+    args[-1]["t051"]["A"] = mark("other", "send")
+    d = score(*args)
+    assert len(d["all"]["step_ids"]) == 12 and len(d["eligible"]["step_ids"]) == 7
+    assert d["all"]["baseline"]["last"]["missing"] == ["t051"]
+    assert d["all"]["one"]["A"]["wrong_send"] == ["t051"]
+    assert d["all"]["one"]["C_vs_B"]["service"]["net"] == 2
+    assert d["all"]["one"]["C_vs_B"]["service_complete"]["net"] == 1
+    assert "t051" not in d["all"]["one"]["C"]["exact"]
+    assert d["advance"]
+    args[1]["i1"] = None
+    with pytest.raises(ValueError):
+        score(*args)

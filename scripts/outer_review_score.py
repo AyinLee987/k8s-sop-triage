@@ -39,6 +39,8 @@ def _measure(keys, pairs, truth, actual, answers, model):
             correct.append(k)
         elif model and v["dispatch"] == "send":
             wrong_send.append(k)
+        if k not in actual:
+            continue
         est = _steps(pairs[k], pick)
         if est == actual[k]:
             exact.append(k)
@@ -52,6 +54,7 @@ def _measure(keys, pairs, truth, actual, answers, model):
         "valid": len(keys) - len(missing),
         "missing": missing,
         "service": correct,
+        "service_complete": [k for k in correct if k in actual],
         "first": first,
         "exact": exact,
         "exact_wrong": exact_wrong,
@@ -67,7 +70,7 @@ def _delta(b, c):
         return sorted(set(left[field]) - set(right[field]) - missing)
 
     out = {"unpaired": sorted(missing)}
-    for metric in ("service", "exact", "exact_wrong", "first"):
+    for metric in ("service", "service_complete", "exact", "exact_wrong", "first"):
         gain = extra(c, b, metric)
         loss = extra(b, c, metric)
         out[metric] = {"gain": gain, "loss": loss, "net": len(gain) - len(loss)}
@@ -86,22 +89,32 @@ def score(first, second, labels, top, eligible, one, two=None):
         raise ValueError("R421 mismatched tickets")
     if any(set(v) != set(ARMS) for batch in rounds.values() for v in batch.values()):
         raise ValueError("R421 mismatched arms")
-    pairs = {k: (first[k]["service"], second[k]["service"]) for k in ids}
+    incomplete = {k for k in ids if second[k] is None}
+    if incomplete not in (set(), {"t051"}):
+        raise ValueError("unexpected missing historical choice")
+    pairs = {k: (first[k]["service"], second[k]["service"]) for k in ids - incomplete}
     truth = {k: labels[k]["service"] for k in ids}
-    if not all(_valid(s) for k in ids for s in (*pairs[k], truth[k])):
+    if not all(
+        _valid(s)
+        for k in ids
+        for s in (*pairs.get(k, ()), truth[k], first[k]["service"])
+    ):
         raise ValueError("invalid historical choice or target")
     actual = {k: _steps(pair, truth[k]) for k, pair in pairs.items()}
     rules = {
-        "last": {k: y for k, (_, y) in pairs.items()},
+        "last": {k: (pairs[k][1] if k in pairs else None) for k in ids},
         "top": top,
-        "application": {k: _application(*pair) for k, pair in pairs.items()},
+        "application": {
+            k: (_application(*pairs[k]) if k in pairs else None) for k in ids
+        },
     }
 
     def group(keys):
         report = {
             "n": len(keys),
             "ids": sorted(keys),
-            "errors": sorted(k for k in keys if actual[k]),
+            "step_ids": sorted(keys - incomplete),
+            "errors": sorted(k for k in keys - incomplete if actual[k]),
             "baseline": {
                 name: _measure(keys, pairs, truth, actual, v, False)
                 for name, v in rules.items()
@@ -161,7 +174,8 @@ def score(first, second, labels, top, eligible, one, two=None):
     }
     beat = {
         rule: all(
-            len(full[r]["C"]["service"]) > len(full["baseline"][rule]["service"])
+            len(full[r]["C"]["service" if rule == "top" else "service_complete"])
+            > len(full["baseline"][rule]["service"])
             for r in rounds
         )
         for rule in RULES
