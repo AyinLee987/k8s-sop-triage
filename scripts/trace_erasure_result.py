@@ -7,7 +7,7 @@ from scripts import trace_erasure as t
 
 h, need = t.h, t.need
 FIRST = t.DOC.with_name("TRACE_ERASURE_FIRST.json")
-FIRST_DIGEST = None
+FIRST_DIGEST = "60c7e80b5f3522a529f99cda850eb63c201f35b6ca1bce216dc981c98d07fb92"
 DOC = t.DOC.with_name("TRACE_ERASURE_RESULT.json")
 DIGEST = None
 
