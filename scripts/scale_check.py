@@ -6,7 +6,7 @@ h, need = source.h, source.need
 t = source.t
 rank = t.base.rank
 DOC = t.DOC.with_name("SCALE_CHECK.json")
-DIGEST = None
+DIGEST = "7b8121d7ab62f705a466bdcf1058e7266b3f003eebb98b274793b4520a79268c"
 METHODS = ("base", "shift", "drop", "floor")
 
 
