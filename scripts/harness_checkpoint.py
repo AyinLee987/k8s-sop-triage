@@ -2736,6 +2736,38 @@ def evidence_review_observation(folder):
     )
 
 
+def cart_log_observation(folder):
+    for name, digest in (
+        (
+            "CART_LOG_PLAN.json",
+            "8b43ba9c5edfde2d008a606a11b2db97af76705446ab108da8648ea3b359e2ee",
+        ),
+        (
+            "CART_LOG_RUN.json",
+            "81f79adff370c92178fd2489daaefed80b2d7a6562630d3b7689a113369b72c0",
+        ),
+        (
+            "CART_LOG_RESULT.json",
+            "0717bc7bfe478d43ab7e83ab528155688e88f782d32795b2764920d848fd58f6",
+        ),
+        (
+            "CART_LOG.html",
+            "6d984c53caf82b63f0b82a3d9af48eb24055404e51cbed67ad5d024e51469357",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for cart_log_observation")
+    return (
+        "**[超时工单有邻行和无邻行](CART_LOG.html#p049)** 8 张原单，首查命中 7 和 4。两组都没把建议写成确证。"
+        "复报只留同号时两次仍暂缓，指出处理总时长不能还原超时前的时间重叠。缺少可纠正的首错。"
+    )
+
+
 def cart_frames_observation(folder):
     for name, digest in (
         (
@@ -7563,6 +7595,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{cart_log_observation(folder)}
 
 {cart_frames_observation(folder)}
 
