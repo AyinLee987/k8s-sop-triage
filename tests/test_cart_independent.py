@@ -7,7 +7,7 @@ def test_scope_of_new_evidence():
     first = t.stage(items, d["first"])
     assert len(first.jobs) == 24
     for j, text in first.prompts.items():
-        k, r, _ = first.jobs[j]
+        k, _, _ = first.jobs[j]
         assert (
             "SERVING" not in text
             and "此前登记" not in text
@@ -22,7 +22,7 @@ def test_scope_of_new_evidence():
     later = t.stage(items, d["later"], before)
     assert len(later.jobs) == 48
     for j, text in later.prompts.items():
-        k, r, b = later.jobs[j]
+        k, _, b = later.jobs[j]
         assert d["groups"][k] in ("D", "b")
         assert "not_to_include" not in text
         assert ("SERVING" in text) == (b != "again")
