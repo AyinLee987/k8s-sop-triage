@@ -2736,6 +2736,51 @@ def evidence_review_observation(folder):
     )
 
 
+def dispatch_reread_observation(folder):
+    for name, digest in (
+        (
+            "SHORTCUT_RESULT.json",
+            "7bbd7d2d06f06757a1b9925f44036f7453bc686886d233f7876411f1eba521a1",
+        ),
+        (
+            "DISPATCH_REREAD.json",
+            "ba0f7b71d27b05880942f35673ab7b7abeb3a744880b5c8bc6f281d7dcad3128",
+        ),
+        (
+            "DISPATCH_REREAD_RUN.json",
+            "78dea85ccf6c77a67a0f017f84b8b4438786942ddcca151a00674f52a2c7b018",
+        ),
+        (
+            "DISPATCH_REREAD_RESULT.json",
+            "43bcfd116844952563af576276c0a5256a5b557fa2fcd741dae5cd1d997d812f",
+        ),
+        (
+            "DISPATCH_REPEAT_RUN.json",
+            "37acc139a91a1a3bcbd45fe07fdc2f5707e7e66564ca80e0de60787a12b2e966",
+        ),
+        (
+            "DISPATCH_REPEAT_RESULT.json",
+            "a011f5f7f3792b59d5bb84ff84784e2faa5d3aa7192af1d967908655ef3c6b73",
+        ),
+        (
+            "DISPATCH_REREAD.html",
+            "01000ffb52af89485e9967478eadadf99446d2796c75d2ccabbca30bc20e0dd0",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for dispatch_reread_observation")
+    return (
+        "**[改选后该不该再问一次？](HARNESS_TRANSFER.md#第四百一十一轮结果)** "
+        "[对照 47 张改选](DISPATCH_REREAD.html#q049)。商城只复核 1 张暂缓与分流复核 17 张均对 24/25。"
+        "全量重读第二遍找回被跳过的邮件故障。但购票 t011 两遍重读都把正确的认证服务改成数据库。建议显示冲突，保留原判。"
+    )
+
+
 def shortcut_observation(folder):
     for name, digest in (
         (
@@ -7166,6 +7211,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{dispatch_reread_observation(folder)}
 
 {shortcut_observation(folder)}
 
