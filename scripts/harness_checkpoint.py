@@ -2784,6 +2784,30 @@ def counter_check(folder):
     )
 
 
+def relay_end_check(folder):
+    for name, digest in (
+        (
+            "RELAY_REGISTERED.json",
+            "35e8e4962e36f7f3dedbd3fb3f8ad5b6dc6b72e19bcfd09319230b2cbbb9b67a",
+        ),
+        (
+            "RELAY_RESULTS.json",
+            "397d2b55d6e00f4431276a19dd3cd75fa8dc70984424e3f673f96a04ff2df528",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for relay_end_check")
+    return (
+        "**[真实的早期名单未胜过随机名单](HARNESS_TRANSFER.md#第三百四十四轮结果)。** "
+        "两遍服务全对，隐藏 15/42、原名单 18/42、随机名单 18/42。双故障原名单与隐藏均为 1/12。[逐项核对](PRIORITY_TRACE.html#handoff)。"
+    )
+
+
 def relay_open_check(folder):
     for name, digest in (
         (
@@ -5292,6 +5316,8 @@ def checkpoint(folder=ROOT):
 {version_check(folder)}
 
 {counter_check(folder)}
+
+{relay_end_check(folder)}
 
 {relay_open_check(folder)}
 
