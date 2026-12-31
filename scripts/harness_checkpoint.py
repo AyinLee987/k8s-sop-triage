@@ -2736,6 +2736,39 @@ def evidence_review_observation(folder):
     )
 
 
+def operation_name_observation(folder):
+    for name, digest in (
+        (
+            "OPERATION_NAME.json",
+            "46339e6b0aab28bb2ad11f50b6c845934ab30df1e50b27440537c4948d9c6403",
+        ),
+        (
+            "OPERATION_NAME_RUN.json",
+            "c456021a204366628f587d204e156be823d8cc7fdbc59dc30806548a1353589d",
+        ),
+        (
+            "OPERATION_NAME_RESULT.json",
+            "2bc9d88dc662b35670ff92534fa3474fca9ad33c70cffb3fac8791cbba4e4d4d",
+        ),
+        (
+            "OPERATION_NAME.html",
+            "3a4a2fc7759c78cdfeca5611bb3b0a02fd0f7d4d56c228344b665b05c960833a",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for operation_name_observation")
+    return (
+        "**[哪些追踪字段会改变判断？](HARNESS_TRANSFER.md#第四百零七轮结果)** "
+        "62 张购票单，原文对 54 张，遮普通名字对 52 张，遮查询与仓库方法名对 59 张。"
+        "[6 次改对、1 次改坏](OPERATION_NAME.html#t046)全部出在首行为 find 的 14 张，缺少数据库真故障对照。"
+    )
+
+
 def unchanged_check_observation(folder):
     for name, digest in (
         (
@@ -7046,6 +7079,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{operation_name_observation(folder)}
 
 {unchanged_check_observation(folder)}
 
