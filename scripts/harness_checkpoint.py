@@ -2736,6 +2736,36 @@ def evidence_review_observation(folder):
     )
 
 
+def split_receipt_check(folder):
+    for name, digest in (
+        (
+            "SPLIT_RECEIPTS_PLAN.json",
+            "8599299f2a7162fb1483077dd999f0129deb20663d63820019b13daa434e3d33",
+        ),
+        (
+            "SPLIT_RECEIPTS.json",
+            "f04d3533edfcddd934843ef50771fd576e1d97b2c6853d5beec87bee1b8bc63e",
+        ),
+        (
+            "JOINT_RECEIPTS.json",
+            "f47f22b6aaf550128c0a5050f9cd7b69d599ed271e6273c8c8106a64a5e526cc",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for split_receipt_check")
+    return (
+        "**[事件与结账日志拆开复测，未达到预设条件](HARNESS_TRANSFER.md#第三百六十轮结果)。** "
+        "只补事件 8/8，只补结账 7/8，两页都留 8/8。两页都不留，上轮 2/8、本轮 3/8，超过复验上限。"
+        "这 3 次选对目录都引用了购物车日志，没法据此确认机制。"
+        "[逐次看选择及引用](LIVENESS_TRACE.html?view=time&rep=split#FL09)。"
+    )
+
+
 def joint_receipt_check(folder):
     for name, digest in (
         (
@@ -5675,6 +5705,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{split_receipt_check(folder)}
 
 {joint_receipt_check(folder)}
 
