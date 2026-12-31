@@ -43,6 +43,17 @@ def test_invalid_diagnostics_cannot_supply_a_direction(monkeypatch):
         a.measurement(raw, 1000, 1180)
 
 
+def test_late_or_short_lead_cannot_count_but_identity_still_required():
+    cp = {"version": 4, "verification_s": 3, "lead_s": 4}
+    raw = {**proof(), "connections": cp}
+    assert a.measurement(raw, 1000, 1180) == (
+        None,
+        {"type": "unverified", "reason": "entry_timing"},
+    )
+    with pytest.raises(ValueError):
+        a.measurement({**raw, "final": "b" * 64}, 1000, 1180)
+
+
 @pytest.mark.parametrize("name", ["emailservice", "checkoutservice"])
 def test_new_endpoints(name):
     healthy = {name: {"fast": 10, "slow": 0}}

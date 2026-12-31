@@ -70,7 +70,10 @@ def measurement(proof, a, b):
     if "missing" in cp:
         return None, {"type": "missing"}
     need(cp["version"] == 4)
-    margins = old.margins(cp, a, b)
+    try:
+        margins = old.margins(cp, a, b)
+    except ValueError:
+        return None, {"type": "unverified", "reason": "entry_timing"}
     try:
         result = old.meter.diagnostics(cp, a, b)
     except ValueError:

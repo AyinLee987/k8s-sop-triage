@@ -50,3 +50,20 @@ def test_never_dispatch_a_stage_twice(tmp_path):
     target = s.grades({("FV03", "original", 1): "资料不足。"})
     with pytest.raises(ValueError):
         s.play(target, tmp_path, True)
+
+
+def test_only_new_work_creates_a_parent(monkeypatch, tmp_path):
+    target = s.grades({("FV03", "original", 1): "资料不足。"})
+    folder = tmp_path / s.FOLDER / "grades"
+    assert s.play(s.grades({}), folder, True) == ({}, {})
+    assert not folder.parent.exists()
+
+    def dispatch(stage, where, run):
+        assert stage is target and where == folder and run
+        where.mkdir()
+        return {}, {}
+
+    monkeypatch.setattr(s.old.s, "session", dispatch)
+    s.play(target, folder, True)
+    with pytest.raises(ValueError):
+        s.play(target, folder, True)

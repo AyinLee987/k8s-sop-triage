@@ -91,6 +91,8 @@ def play(stage, folder, run):
         need(not folder.exists())
         return {}, {}
     need(not run or not folder.exists())
+    if run:
+        folder.parent.mkdir(exist_ok=True)
     return old.s.session(stage, folder, run=run)
 
 
