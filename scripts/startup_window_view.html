@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>启动信号能定位故障服务吗？ · R389</title>
+<style>
+:root{--ink:#142f46;--muted:#506476;--line:#d3dfe7;--blue:#195f99;--light:#e9f3fe;--green:#076856;--orange:#973d0a;--purple:#60438b}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{background:#f2f6f9;color:var(--ink);margin:0;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1130px,95%);margin:26px auto;overflow-wrap:anywhere}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(23px,3vw,34px);line-height:1.35;margin:6px 0}h2{font-size:19px}
+small,footer,.note{font-size:13px;color:var(--muted)}
+header{padding:0 4px 4px}header small{color:var(--blue);font-weight:700;letter-spacing:.08em}
+section{margin:13px 0;padding:18px 20px;background:white;border:1px solid var(--line);border-radius:12px}
+.row,.group,.legend{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.row{justify-content:space-between;gap:10px 15px}
+button,select{font:inherit;color:inherit;cursor:pointer;border:1px solid #aabfce;background:white;padding:7px 10px;border-radius:7px;min-width:0;max-width:100%;overflow-wrap:anywhere}
+button:hover{border-color:var(--blue);background:var(--light)}
+:focus-visible{outline:3px solid #cb651b;outline-offset:2px}
+label{display:inline-flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;min-height:34px}
+input{accent-color:var(--blue);width:17px;height:17px;margin:0}
+#sets button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:white}
+select{font-weight:650}
+#rules{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:15px 0 10px}
+.rule{display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:4px;padding:11px 13px}
+.rule b{font-size:16px}.rule span{font-size:14px;line-height:1.35}
+.rule[aria-pressed=true]{border-color:var(--blue);background:var(--light);box-shadow:inset 0 3px var(--blue)}
+.rule[aria-pressed=true] b{color:var(--blue)}
+#explain{padding:12px 14px;background:#f2f6fa;border-left:3px solid #568fc2}
+#explain p{font-size:14px;margin-top:3px}
+#grade{margin-top:10px;font-weight:660}
+.good{color:var(--green)}.bad{color:#a03825}
+.legend{gap:6px 15px;margin:8px 0 12px;color:var(--muted);font-size:13px}
+.strong,.weak,.tag{font-size:12px;font-weight:650;padding:2px 5px;border-radius:4px;display:inline-block}
+.strong{background:#ffead5;color:var(--orange)}.weak{background:#f0e9fa;color:var(--purple)}
+.tag{background:var(--light);color:var(--blue);margin-right:4px}
+.tag.label{background:#e1efe9;color:var(--green)}
+table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:14px}
+th,td{padding:9px 6px;text-align:center;border-bottom:1px solid var(--line)}
+th:first-child{text-align:left}
+thead th{background:#eaf0f5;color:var(--muted);font-size:13px;font-weight:650}
+#matrix thead th{position:sticky;top:0;z-index:1}
+#matrix th:first-child{width:24%}
+#matrix thead .before{background:#dceaf7;color:var(--ink)}
+#matrix thead .after{background:#1a527f;color:white}
+#matrix tbody .before{background:#f6f9fc}
+#matrix tbody .after{background:#ecf5ff}
+#matrix .after{box-shadow:inset 2px 0 #4285bf}
+.range{display:block}.range span{white-space:nowrap}
+#matrix tbody th{font-weight:540;padding-left:10px}
+#matrix tr.selected th{box-shadow:inset 3px 0 var(--blue);font-weight:730}
+#matrix tbody tr:hover th{background:#eff5fa}
+.count{font-weight:650;display:inline-block;margin-right:6px}.count small{font-weight:400}
+.signals{display:inline-flex;gap:4px;align-items:center;font-size:12px}
+.quiet{color:var(--muted);padding:2px 4px}
+.empty{color:var(--muted)}
+#empty{padding:13px 0;text-align:center;color:var(--muted)}
+#summary table{margin:10px 0}#summary tr.current th,#summary tr.current td{background:var(--light);font-weight:680}
+#summary th:first-child{width:25%}
+.note{margin-top:10px}footer{padding:2px 4px 13px}footer a{color:var(--blue)}
+@media(max-width:940px){
+  #rules{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .count{display:block;margin:0 0 2px}
+  #matrix th:first-child{width:26%}
+  #matrix td{padding:7px 3px}
+}
+@media(max-width:680px){
+  main{margin:15px auto}section{padding:13px}
+  #sets{display:grid;grid-template-columns:1fr 1fr;width:100%}
+  #sets button{font-size:14px;padding:8px 2px}
+  #rules{gap:6px;margin-top:11px}.rule{padding:9px;gap:3px}.rule b{font-size:14px}.rule span{font-size:13px}
+  #matrix,#matrix thead,#matrix tbody{display:block}
+  #matrix tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  #matrix thead{position:sticky;top:0;z-index:1}
+  #matrix thead th{position:static;padding:7px 1px;font-size:12px}
+  #matrix thead th:first-child{display:none}
+  #matrix tbody th:first-child{width:auto;grid-column:1/-1;padding:9px 4px 5px 8px;border:0}
+  #matrix td{font-size:13px;padding:6px 2px}
+  #summary table{font-size:13px}#summary th,#summary td{padding:7px 2px}
+  #summary thead th{font-size:12px}.legend{gap:6px 9px}
+}
+@media(max-width:470px){
+  .signals{display:flex;flex-direction:column;gap:1px}
+  .range span{display:block}
+  .count{font-size:12px}.count small{font-size:11px}
+  #explain{padding:10px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R389　 /　RCAEval　 /　启动日志核对</small>
+  <h1>启动信号能定位故障服务吗？</h1>
+  <p>先隐藏注入标注，比较四种规则会建议查谁。切换分界时，观察哪些服务刚出现启动标记。启动也可能来自扩容或重启，单凭它无法认定故障源。</p>
+</header>
+<section>
+  <div class="row">
+    <nav id="sets" class="group" aria-label="选择数据集">
+      <button type="button" data-set="u">RE3-OB · 代码</button>
+      <button type="button" data-set="q">RE2-OB · 资源与网络</button>
+    </nav>
+    <div class="group">
+      <button id="prev" type="button" aria-label="上一张工单">上一张</button>
+      <select id="ticket" aria-label="选择工单"></select>
+      <button id="next" type="button" aria-label="下一张工单">下一张</button>
+    </div>
+    <label><input type="checkbox" id="reveal" autocomplete="off">显示标注与汇总</label>
+  </div>
+  <nav id="rules" aria-label="选择规则并查看对应时段"></nav>
+  <div id="explain" aria-live="polite"></div>
+  <p id="grade" hidden></p>
+</section>
+<section id="summary" hidden>
+  <div class="row"><h2 id="summaryTitle"></h2><small>按工单计数，命中要求所选服务与注入服务同名。</small></div>
+  <table aria-labelledby="summaryTitle">
+    <thead><tr><th>规则</th><th>选出</th><th>命中</th><th>选错</th><th>未选</th><th>命中<br>服务数</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <p class="note">最后一列对命中的服务名去重。两套题的故障类型和日志覆盖不同，不能把命中差异全归因于注入方式。</p>
+</section>
+<section>
+  <div class="row">
+    <h2 id="heading">服务时间窗</h2>
+    <label><input type="checkbox" id="marked" autocomplete="off">只看出现过强或弱标记的服务</label>
+  </div>
+  <div class="legend">
+    <span>每格先列非空行数</span>
+    <span><b class="strong">强</b> 服务启动或开始监听</span>
+    <span><b class="weak">弱</b> 性能分析或追踪的启用、停用</span>
+    <span>同一行优先计强标记，弱标记不参与选择。</span>
+  </div>
+  <table id="matrix" aria-labelledby="heading">
+    <thead><tr></tr></thead><tbody></tbody>
+  </table>
+  <p id="empty" hidden>四个时段均无启动或初始化标记。取消上方勾选可查看所有服务。</p>
+  <p class="note">时间以秒计，0 为原始分界。各段包含左端点，不含右端点。0 行表示此段没有可用的非空日志，无法据此排除启动。</p>
+</section>
+<footer>这里只展示按服务汇总的行数。缺少 Pod 身份，无法确认两段日志是否来自同一实例。<a href="HARNESS_TRANSFER.md#第三百八十九轮结果">方法和局限</a></footer>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),data=JSON.parse(el('data').textContent);
+const groups={u:[],q:[]},titles={u:'RE3-OB',q:'RE2-OB'};
+for(const key of Object.keys(data).sort())groups[key[0]].push(key);
+const rules={
+  main:{name:'主规则',at:2,cut:'原始分界'},
+  early:{name:'提前 150 秒',at:1,cut:'分界移到 −150 秒'},
+  late:{name:'延后 150 秒',at:3,cut:'分界移到 +150 秒'},
+  loose:{name:'放宽前窗',at:2,cut:'允许前窗没有日志'}
+};
+const reasons={
+  none:'后窗没有强启动标记',
+  multiple:'后窗有多个服务出现强启动标记',
+  no_baseline:'前窗没有该服务的非空日志',
+  repeated:'该服务在前窗也有强启动标记',
+  unique:'仅该服务在后窗出现强启动标记'
+};
+const bounds=['−300','−150','0','150','300'];
+const fmt=n=>n.toLocaleString('zh-CN');
+const remembered={u:groups.u.includes('u023')?'u023':groups.u[0],q:groups.q[0]};
+let key='',mode='main';
+function put(parent,tag,value='',cls=''){
+  const node=document.createElement(tag);
+  node.textContent=value;node.className=cls;parent.append(node);return node;
+}
+function explain(t){
+  const box=el('explain'),choice=t.choices[mode],why=t.reasons[mode],rule=rules[mode];
+  const active=Object.keys(t.windows).filter(s=>t.windows[s][rule.at][1]>0);
+  box.replaceChildren();
+  put(box,'b',key+' · '+rule.name+'　'+(choice?'建议核查 '+choice:'未选出服务'));
+  const names=active.length&&why!=='unique'?'（'+active.join('、')+'）':'';
+  put(box,'p',reasons[why]+names+'。'+(mode==='loose'?
+    '放宽规则允许前窗无日志，仍要求后窗只有一个服务有强标记，且该服务前窗无强标记。':
+    '后窗须只有一个服务有强标记，且该服务前窗有日志、无强标记。'));
+}
+function summary(){
+  const visible=el('reveal').checked,grade=el('grade'),box=el('summary');
+  const body=box.querySelector('tbody');
+  body.replaceChildren();grade.replaceChildren();grade.className='';
+  el('summaryTitle').textContent='';
+  box.hidden=grade.hidden=!visible;
+  if(!visible)return;
+  const {target,ticket}=data[key],choice=ticket.choices[mode],set=key[0];
+  grade.textContent='注入服务 '+target+'　·　'+(choice===null?'本规则未选':choice===target?'本规则命中':'本规则选错');
+  grade.className=choice===null?'':choice===target?'good':'bad';
+  el('summaryTitle').textContent=titles[set]+' · '+groups[set].length+' 张工单';
+  for(const [arm,rule] of Object.entries(rules)){
+    const chosen=groups[set].filter(k=>data[k].ticket.choices[arm]!==null);
+    const hits=chosen.filter(k=>data[k].ticket.choices[arm]===data[k].target);
+    const row=put(body,'tr','',arm===mode?'current':'');
+    row.dataset.mode=arm;
+    put(row,'th',rule.name).scope='row';
+    for(const n of [chosen.length,hits.length,chosen.length-hits.length,
+      groups[set].length-chosen.length,new Set(hits.map(k=>data[k].target)).size])put(row,'td',n);
+  }
+}
+function matrix(t){
+  const head=el('matrix').tHead.rows[0],body=el('matrix').tBodies[0];
+  head.replaceChildren();body.replaceChildren();
+  const at=rules[mode].at,choice=t.choices[mode];
+  const role=i=>i===at?'after':i===at-1?'before':'';
+  put(head,'th','服务 / 相对时间（秒）').scope='col';
+  for(let i=0;i<4;i++){
+    const cell=put(head,'th',i===at?'后窗':i===at-1?'前窗':'其他时段',role(i));
+    cell.scope='col';
+    const range=put(cell,'span','','range');
+    put(range,'span','['+bounds[i]+',');range.append(' ');put(range,'span',bounds[i+1]+')');
+  }
+  const services=Object.keys(t.windows).sort();
+  for(const name of services){
+    const windows=t.windows[name];
+    if(el('marked').checked&&!windows.some(v=>v[1]||v[2]))continue;
+    const row=put(body,'tr','',name===choice?'selected':'');
+    row.dataset.service=name;
+    const title=put(row,'th',name);title.scope='row';
+    if(name===choice)put(put(title,'div'),'span','本规则选择','tag');
+    if(el('reveal').checked&&name===data[key].target)put(put(title,'div'),'span','注入服务','tag label');
+    windows.forEach(([n,strong,weak],i)=>{
+      const cell=put(row,'td','',role(i));
+      const count=put(cell,'span',fmt(n),'count'+(n?'':' empty'));
+      put(count,'small',' 行');
+      const marks=put(cell,'span','','signals');
+      put(marks,'span','强 '+fmt(strong),strong?'strong':'quiet');
+      put(marks,'span','弱 '+fmt(weak),weak?'weak':'quiet');
+    });
+  }
+  el('empty').hidden=!!body.rows.length;
+  el('heading').textContent=key+' · 服务时间窗（'+body.rows.length+' / '+services.length+'）';
+}
+function draw(){
+  const t=data[key].ticket;
+  for(const b of el('rules').children){
+    const arm=b.dataset.mode;
+    b.setAttribute('aria-pressed',String(arm===mode));
+    b.querySelector('span').textContent=t.choices[arm]??'未选出服务';
+  }
+  explain(t);summary();matrix(t);
+}
+function select(want){
+  const next=groups.u.includes(want)||groups.q.includes(want)?want:remembered.u;
+  const set=next[0],menu=el('ticket');
+  if(set!==key[0]){
+    menu.replaceChildren();
+    for(const k of groups[set])menu.add(new Option(k,k));
+    for(const b of el('sets').children)b.setAttribute('aria-pressed',String(b.dataset.set===set));
+  }
+  key=next;remembered[set]=key;menu.value=key;
+  draw();
+  if(location.hash!=='#'+key)history.replaceState(null,'','#'+key);
+}
+function step(amount){
+  const keys=groups[key[0]];
+  select(keys[(keys.indexOf(key)+amount+keys.length)%keys.length]);
+}
+for(const [arm,rule] of Object.entries(rules)){
+  const b=put(el('rules'),'button','','rule');
+  b.type='button';b.dataset.mode=arm;
+  put(b,'b',rule.name);put(b,'small',rule.cut);put(b,'span');
+  b.onclick=()=>{mode=arm;draw()};
+}
+for(const b of el('sets').children)b.onclick=()=>select(remembered[b.dataset.set]);
+el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
+el('ticket').onchange=()=>select(el('ticket').value);
+el('marked').checked=el('reveal').checked=false;
+el('marked').onchange=el('reveal').onchange=draw;
+function route(){select(location.hash.slice(1))}
+window.addEventListener('hashchange',route);route();
+</script>
+</body>
+</html>
