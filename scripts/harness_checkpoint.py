@@ -2736,6 +2736,31 @@ def evidence_review_observation(folder):
     )
 
 
+def judge_overlap_check(folder):
+    for name, digest in (
+        (
+            "JUDGE_INPUTS.json",
+            "e0a486c5bdf2011f803b6c4ef63b3509707d6cd970dcd18029f83b14f6c289d6",
+        ),
+        (
+            "JUDGE_OVERLAP.json",
+            "4d825a7174b18692117b5100f6a48d00fa2515787dae9e2fe06110564ad00238",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for judge_overlap_check")
+    return (
+        "**[19 场的四次改善不随已见判票改变](HARNESS_TRANSFER.md#第三百六十八轮结果)。** "
+        "原稿 14 场、全收改稿 17 场、按证据筛选 18 场两遍都过。全收丢掉的一场把购物车 CPU 限流降为未定。"
+        "145 份不同判卷输入中仅新邮件题的一稿有评分分歧。两次同判仍可能共同误判。"
+    )
+
+
 def mail_factor_check(folder):
     for name, digest in (
         (
@@ -5886,6 +5911,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{judge_overlap_check(folder)}
 
 {mail_factor_check(folder)}
 
