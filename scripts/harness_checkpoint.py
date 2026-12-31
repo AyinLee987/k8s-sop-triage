@@ -2736,6 +2736,30 @@ def evidence_review_observation(folder):
     )
 
 
+def release_budget_check(folder):
+    for name, digest in (
+        (
+            "RELEASE_RECEIPTS.json",
+            "fe00b34610131a7b39918f549289911b1dfe1999be5e7d5fac1098eda00fc6ce",
+        ),
+        (
+            "RELEASE_CHECKS.json",
+            "30cd0c5a3c17f7bff787f43ab75dfd879d3ab9472d58ccb3e08f5498d369ae86",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for release_budget_check")
+    return (
+        "**[10 个降配对象涵盖全部 4 个 CPU 真因，直接加到名单反而少对一题](HARNESS_TRANSFER.md#第三百五十三轮结果)。** "
+        "同数查最新发布，CPU 命中 0。降配可提示再查，不能据此断定限流。对照[补全的购物车](LIVENESS_TRACE.html#FL08)与[多报的支付](LIVENESS_TRACE.html#FL02)。"
+    )
+
+
 def liveness_early_check(folder):
     for name, digest in (
         (
@@ -5492,6 +5516,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{release_budget_check(folder)}
 
 {liveness_early_check(folder)}
 
