@@ -7,7 +7,7 @@ from scripts import skip_live_score as accounting
 h, need, s = source.h, source.need, source.sessions
 DOC = source.DOC.with_name("SKIP_LIVE.json")
 REVIEWS = "3048e45ca309859eed96a533aa521db6ca937422796e3f4d3b4c3cd9cded51a2"
-DIGEST = None
+DIGEST = "f5f248018d146de4a5e18ab418df23ff30ce88415a9da80af55140aef25fe7e6"
 
 
 def calculate(lock, data):
