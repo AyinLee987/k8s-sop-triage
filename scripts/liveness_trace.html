@@ -28,6 +28,14 @@ td.good{background:var(--mint)}.yes{color:#066345}.no{color:#984821}.rule{color:
 #gold{border-left:3px solid #47a48b;padding:7px 12px;background:#e6f2ec;margin:10px 0 15px;overflow-wrap:anywhere}
 #detail{margin-top:12px;padding:10px 12px;background:#eff4f7;border-radius:6px;font-size:14px;overflow-wrap:anywhere}
 #rows tr.slow:not(.active){background:#eff7f6}.note{margin:14px 0 0;font-size:14px;color:#4c6471}
+#window-panel{margin-bottom:20px}#pod-rows{table-layout:fixed}#pod-rows td{overflow-wrap:anywhere}
+#pod-rows th:first-child{width:44%}#pod-rows th:last-child{width:30%}
+#pod-rows td:last-child{font-size:12px}#pod-rows .warn{color:#913d16;font-weight:600}
+#pod-rows tr.active{outline:2px solid #bd7e2b}#pod-rows tr{scroll-margin-block:20px}
+#window-note{font-size:14px;margin:12px 0;color:#425f6f}
+#live-report{margin-top:12px;padding:9px 11px;border:1px solid var(--line);border-radius:6px;overflow-wrap:anywhere}
+#live-report summary{cursor:pointer;color:var(--blue)}#original-list p{margin-top:6px}
+#view{max-width:100%}.bar label{min-width:0;max-width:100%}
 @media(max-width:890px){#data{grid-template-columns:1fr}section{padding:12px}#votes td,#votes th{overflow-wrap:anywhere;font-size:13px}}
 @media(max-width:500px){main{padding-top:14px}#votes td:first-child{font-size:12px}td,th{font-size:13px;padding:6px 3px}nav{gap:5px}nav button{padding:6px 9px}}
 #change{margin-top:16px;overflow-wrap:anywhere}
@@ -62,8 +70,22 @@ td.good{background:var(--mint)}.yes{color:#066345}.no{color:#984821}.rule{color:
 <p id="detail" aria-live="polite">点按服务旁的编号，查看它引用的查询或存活检查。</p>
 <p class="note" id="probe-note">前三行是独立判断。后三行在原名单上加唯一满足条件的服务，已有则保留，多个或没有则不加。+ 表示规则补入。未定指空名单。</p>
 <p class="note" id="time-note" hidden>先对比 E 和 L，再用旧 C 检查相同输入重读的变化。三组都看到 C 的慢次数。每格是独立会话，未定指空名单。工具按原序追加，单页至多保留首尾各 800 字。变化不能定位到某次具体调用。</p>
+<div id="window-note" hidden>
+<p>前三行都收到全部查询摘录和 C 组探针表。L 沿用 R356 的材料，三组均重新独立作答。未定指空名单。</p>
+<details id="live-report"><summary>核对现场原报告写了什么</summary>
+<div id="original-list"></div>
+<p class="note">这里列出现场 Agent 交卷时明写的服务及机制。它拿到完整工单并自行查证。三组独立重读均未收到这份报告。该清单不参与下方规则比较。</p>
+</details>
+<p class="note">下四行为规则对照。+ 标出补入项。全部并入每个有效正数，排名按被限周期占比从高到低，比例相同按服务名排序。排名名额取 W 相对该遍的新增数，仅供事后比较。</p>
+</div>
 </section>
 <section>
+<div id="window-panel" hidden>
+<h2>原工单 · Pod 限流计数</h2>
+<p class="quiet">L 看不到这张表。P 只见编号、服务与计数是否可用。仅 W 还见被限周期数和统计周期数。</p>
+<table id="pod-rows"><thead><tr><th>编号与服务</th><th>被限 / 总周期</th><th>采样端点</th></tr></thead><tbody></tbody></table>
+<p class="note">端点相对用户采集结束的偏移以毫秒计，仅供核查。缺测不能按零算。计数属于 Pod，无法单凭它定位容器，也未确认与探针完全同窗。</p>
+</div>
 <div class="line"><h2>节点存活检查</h2><label>查看 <select id="arm"><option value="C">C　含慢次数</option><option value="B">B　仅成败</option><option value="A">A　无附表</option></select></label></div>
 <div id="panel"></div>
 <p class="note">慢指成功检查里超过 100 毫秒的次数。破折号表示未提供。浅青行符合所选规则。失败优先计入，C 也计入至少四次成功且其中八成或以上慢的有效行。</p>
@@ -100,9 +122,53 @@ const el=id=>document.getElementById(id);
 const labels={events:"事件",pods:"Pod",replicasets:"副本集",deployments:"部署",endpointslices:"端点分片",endpoints:"端点",services:"服务",logs:"日志"};
 const methods=[["A 原摘录","A"],["B 加成败","B"],["C 加慢数","C"],["A 加失败规则","A","failed"],["A 加慢规则","A","slow"],["B 加慢规则","B","slow"]];
 const timeline=[["E 早期","E"],["L 全部","L"],["旧 C 早期","C"]];
+const windows=[["L 原摘录","L"],["P 可用性","P"],["W 加计数","W"],["L 全部并入","L","all"],["P 全部并入","P","all"],["L 按排名","L","rank"],["P 按排名","P","rank"]];
+const countsMode=()=>el("view").value==="window";
+const hasCounts=Object.values(source).every(row=>row.window);
+if(hasCounts)el("view").add(new Option("同一份摘录，加不加 Pod 限流计数","window"));
+const heading=document.querySelector("h1"),caption=document.querySelector(".top p");
+const oldHeading=heading.textContent,oldCaption=caption.textContent;
 let selected,rec;
-const voteOf=(row,a,i)=>(["E","L"].includes(a)?row.follow.votes:row.votes)[a+i];
+function voteOf(row,a,i,rule){
+ if(!countsMode())return (["E","L"].includes(a)?row.follow.votes:row.votes)[a+i];
+ const data=row.window;
+ if(!rule)return data.votes[a+i]??null;
+ return data.rules?.[a+"_"+rule]?.[i-1]?.map(n=>[n,null])??null;
+}
 const show=v=>v==null?"—":v;
+function podCount(r){
+ if(!r.bound)return "未绑定";
+ return r.hits==null||r.periods==null||r.periods<=0?"缺测":r.hits+" / "+r.periods;
+}
+function podPanel(){
+ el("window-panel").hidden=el("window-note").hidden=!countsMode();
+ const body=document.querySelector("#pod-rows tbody");
+ body.replaceChildren();
+ el("original-list").replaceChildren();
+ if(!countsMode())return;
+ const kinds={cpu:"CPU",network:"网络",app:"应用",config:"配置",unknown:"机制未明"};
+ for(const [names,role,kind] of rec.window.original||[]){
+  const row=document.createElement("p");
+  row.textContent=(role==="primary"?"主因":role==="secondary"?"次因":"未分主次")+"　"+(names.join("、")||"对象未识别")+" · "+(kinds[kind]||"机制未明");
+  el("original-list").append(row);
+ }
+ rec.window.rows.forEach((r,i)=>{
+  const line=body.insertRow(),ends=r.endpoints_ms;
+  line.id="r"+(201+i);
+  line.insertCell().textContent="#"+(201+i)+"　"+r.service;
+  const value=line.insertCell(),time=line.insertCell();
+  value.textContent=podCount(r);
+  if(!value.textContent.includes("/"))value.className="warn";
+  if(Array.isArray(ends)&&ends.length){
+   const multi=ends.length>2;
+   time.textContent=(multi?"多时段 ":"")+ends.join(" / ");
+   if(multi)time.className="warn";
+  }else{
+   time.textContent=typeof ends==="string"?ends:"未知";
+   time.className="warn";
+  }
+ });
+}
 function panel(){
  const a=el("arm").value,head=a==="C"?'<th>慢</th>':"";
  const name=a==="B"?"failed":"slow";
@@ -112,21 +178,24 @@ function panel(){
  }).join("")+"</tbody></table>";
 }
 function cell(a,rule,i,grade){
- const items=voteOf(rec,a,i);if(items===null)return "<td>无效</td>";
- const added=rule&&rec.rules[rule].length===1&&!items.some(x=>x[0]===rec.rules[rule][0])?rec.rules[rule][0]:null;
+ const items=voteOf(rec,a,i,rule);if(items===null)return "<td>无效</td>";
+ const added=!countsMode()&&rule&&rec.rules[rule].length===1&&!items.some(x=>x[0]===rec.rules[rule][0])?rec.rules[rule][0]:null;
  const names=items.map(x=>x[0]);if(added)names.push(added);
  const ok=grade&&names.length===Object.keys(rec.gold).length&&names.every(n=>n in rec.gold);
  const name=n=>grade?'<span class="'+(n in rec.gold?'yes':'no')+'">'+(n in rec.gold?'✓ ':'多报 ')+n+'</span>':n;
- let s=items.map(([n,ref])=>'<div>'+name(n)+'<button class="ref" data-service="'+n+'" data-ref="'+ref+'" data-arm="'+a+'">#'+ref+'</button></div>').join("");
+ let s=items.map(([n,ref])=>{
+  if(countsMode()&&rule)return '<div>'+(voteOf(rec,a,i)?.some(([v])=>v===n)?'':'+ ')+name(n)+'</div>';
+  return '<div>'+name(n)+'<button class="ref" data-service="'+n+'" data-ref="'+ref+'" data-arm="'+a+'">#'+ref+'</button></div>';
+ }).join("");
  if(added)s+='<div class="rule">+ '+name(added)+'</div>';
  return '<td class="'+(ok?'good':'')+'">'+(s||'未定')+(ok?'<div class="yes">名单全对</div>':'')+'</td>';
 }
 function stable(title,a,rule){
  let passed=0;
  for(const row of Object.values(source)){
-  const extra=rule&&row.rules[rule].length===1?row.rules[rule]:[];
+  const extra=!countsMode()&&rule&&row.rules[rule].length===1?row.rules[rule]:[];
   const same=["1","2"].every(i=>{
-   const vote=voteOf(row,a,i);
+   const vote=voteOf(row,a,i,rule);
    if(vote===null)return false;
    const names=new Set([...vote.map(item=>item[0]),...extra]);
    return names.size===Object.keys(row.gold).length&&[...names].every(n=>n in row.gold);
@@ -222,14 +291,19 @@ function render(){
  selected=Object.hasOwn(source,location.hash.slice(1))?location.hash.slice(1):"FL04";
  rec=source[selected];
  const compare=el("view").value==="time";
- const activeMethods=compare?timeline:methods;
- el("release-block").hidden=el("probe-note").hidden=compare;
+ const win=countsMode(),activeMethods=win?windows:compare?timeline:methods;
+ heading.textContent=win?"补回原票限流计数，能找回漏掉的服务吗？":oldHeading;
+ document.title=heading.textContent+" · 11 场调查";
+ caption.textContent=win?"集群排障　/　调查交接　/　R362":oldCaption;
+ el("release-block").hidden=el("probe-note").hidden=compare||win;
  el("time-note").hidden=!compare;
- if(compare)el("arm").value="C";
+ if(compare||win)el("arm").value="C";
+ el("arm").disabled=win;
+ podPanel();
  el("tabs").innerHTML=Object.keys(source).map(k=>'<button aria-pressed="'+(k===selected)+'">'+k+'</button>').join("");
- el("scope").textContent=selected+"　前 "+rec.tools.length+" 次"+(compare?" → 全部 "+rec.follow.tools.length+" 次":"")+"查询，探针在调查前 "+(rec.ready/1000).toFixed(1)+" 秒读完";
+ el("scope").textContent=selected+(win?"　全部 "+rec.follow.tools.length+" 次":"　前 "+rec.tools.length+" 次"+(compare?" → 全部 "+rec.follow.tools.length+" 次":""))+"查询，探针在调查前 "+(rec.ready/1000).toFixed(1)+" 秒读完";
  const grade=el("grade").checked;
- release(grade);
+ if(!win)release(grade);
  changes();
  replicates();
  el("gold").hidden=!grade;
@@ -241,31 +315,36 @@ function render(){
   el("gold").appendChild(line);
  }
  document.querySelector("#votes tbody").innerHTML=activeMethods.map(([title,a,rule])=>"<tr><td>"+title+"</td>"+cell(a,rule,1,grade)+cell(a,rule,2,grade)+"</tr>").join("");
- el("tool-title").textContent=compare?"早期查询和后续追加记录":"原调查的早期查询";
- el("tools").innerHTML=(compare?rec.follow.tools:rec.tools).map((t,i)=>
-   (i===rec.tools.length?'<br><b>仅 L 可见</b>　':'')+
+ el("tool-title").textContent=win?"三组共用的全部查询":compare?"早期查询和后续追加记录":"原调查的早期查询";
+ el("tools").innerHTML=(compare||win?rec.follow.tools:rec.tools).map((t,i)=>
+   (i===rec.tools.length?'<br><b>'+(win?"后续查询":"仅 L 可见")+'</b>　':'')+
    '<span id="r'+(i+1)+'">#'+(i+1)+' '+(labels[t]||t)+'</span>').join("　");
- el("detail").textContent="点按服务旁的编号，查看它引用的查询或存活检查。";panel();
+ el("detail").textContent=win?"点击编号查看查询、存活检查或原票 Pod 行。":"点按服务旁的编号，查看它引用的查询或存活检查。";panel();
 }
 el("votes").onclick=e=>{
  const b=e.target.closest("button.ref");if(!b)return;
  const n=Number(b.dataset.ref),a=b.dataset.arm;
- const panelArm=["E","L"].includes(a)?"C":a;
+ const panelArm=countsMode()||["E","L"].includes(a)?"C":a;
  el("arm").value=panelArm;panel();
  document.querySelectorAll(".active").forEach(node=>node.classList.remove("active"));
  const row=rec.rows.find(r=>r.号===n);
  const query=rec.follow.tools[n-1];
  const fact=row?row.service+"　成功 "+show(row.success)+"，失败 "+show(row.failed)+"，未知 "+show(row.unknown)+(panelArm==="C"?"，慢 "+show(row.慢次数):""):(n>rec.tools.length?"追加查询 · ":"早期查询 · ")+(labels[query]||query)+"。编号只能核实来源，不能说明模型用了哪一行。";
- const target=b.dataset.service,info=rec.sources[n+"/"+target];
+ const target=b.dataset.service,info=rec.sources?.[n+"/"+target]??{};
  const scope={none:"这条可见引用中没有该服务全名",args:"全名只在查询参数中出现",body:"可见正文含服务全名",both:"参数和可见正文都含服务全名",panel:"存活检查表中的同名服务"};
  const origin=info.source?"　来源 "+info.source+" · "+(info.container||"未指定容器"):"";
  const note=info.status==="no_probe"?"　该容器未配置存活检查，不能按失败计。":"";
- el("detail").textContent=a+" 组 #"+n+"　"+fact+"　选择 "+target+"。"+scope[info.location]+"。"+origin+note;
- el("r"+n).classList.add("active");
+ const pod=countsMode()&&rec.window.rows[n-201];
+ const evidence=pod?pod.service+"　"+(a==="P"?"仅见可用性 · "+(podCount(pod).includes("/")?"有效":podCount(pod)):"被限 / 总周期　"+podCount(pod)):fact;
+ el("detail").textContent=a+" 组 #"+n+"　"+evidence+"　选择 "+target+"。"+(scope[info.location]?scope[info.location]+"。":"")+origin+note;
+ const dest=el("r"+n);
+ dest?.classList.add("active");
+ if(countsMode())dest?.scrollIntoView({block:"nearest"});
 };
 el("tabs").onclick=e=>{if(e.target.tagName==="BUTTON")location.hash=e.target.textContent};
 el("grade").onchange=render;el("arm").onchange=panel;
 if(new URLSearchParams(location.search).get("view")==="time")el("view").value="time";
+if(hasCounts&&new URLSearchParams(location.search).get("view")==="window")el("view").value="window";
 if(new URLSearchParams(location.search).get("rep")==="split")el("rep-mode").value="split";
 el("view").onchange=render;
 window.addEventListener("hashchange",render);render();

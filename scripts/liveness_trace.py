@@ -8,6 +8,7 @@ from scripts import evidence_scope_result as scope
 from scripts import joint_receipts_result as joint
 from scripts import liveness_result as result
 from scripts import log_index_result as repeat
+from scripts import pod_window_result as window
 from scripts import probe_retention_result as retention
 from scripts import release_checks as quota
 from scripts import split_receipts_result as split
@@ -25,6 +26,8 @@ def frames():
     variant = citation.c.verified()["cases"]
     data = result.verified()
     late = retention.verified()
+    restored = window.verified()
+    pod_rows = window.s.source.verified()
     logbook = retention.r.verified()["full"]
     scores = data["scores"]["all"]["arms"]
     meta = p.verified()
@@ -44,6 +47,21 @@ def frames():
         need(sorted(cuts) == release["services"] and reports["intact_drop"] == [])
         need(not reports["counters"])
         rows[k] = {
+            "window": {
+                "original": restored["original_claims"][k],
+                "votes": {
+                    code: [list(pair) for pair in value.items()]
+                    if value is not None
+                    else None
+                    for code, value in restored["refs"][k].items()
+                },
+                "rows": pod_rows[k]["rows"],
+                "rules": {
+                    a: v["picks"][k]
+                    for a, v in restored["scores"]["arms"].items()
+                    if a.endswith(("_all", "_rank"))
+                },
+            },
             "follow": {
                 "votes": late["refs"][k],
                 "tools": logbook[k]["kinds"],
@@ -124,7 +142,22 @@ def frames():
             )
         rows[k][field] = cells
     scope.verified()
-    for report in scope.e.verified():
+    for a, values in restored["scores"]["arms"].items():
+        exact = []
+        for k, row in rows.items():
+            data = row["window"]
+            if a in data["rules"]:
+                pair = data["rules"][a]
+            else:
+                votes = [data["votes"][a + i] for i in "12"]
+                pair = [None if v is None else [n for n, _ in v] for v in votes]
+                need(pair == values["picks"][k])
+            if all(v is not None and set(v) == truth[k].keys() for v in pair):
+                exact.append(k)
+        need(exact == values["exact"])
+    for report in scope.e.verified() + [
+        {"case": k, "picks": v} for k, v in restored["sources"].items()
+    ]:
         row = rows[report["case"]]
         info = row.setdefault("sources", {})
         for x in report["picks"] or []:
