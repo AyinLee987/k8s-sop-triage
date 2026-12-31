@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>派单前再看一眼 · 调用路径复盘</title>
+<style>
+:root{color-scheme:light;--ink:#162e35;--muted:#50656b;--rule:#d5dfdf;--green:#006957;--warm:#a13b21}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:#f4f7f6;font:15px/1.57 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1180px;margin:auto;padding:30px 32px 52px}
+header{border-top:4px solid var(--green);padding-top:16px}header>div{color:var(--green);font-weight:bold;letter-spacing:.09em;font-size:13px}
+h1{margin:7px 0 9px;font-size:clamp(25px,3vw,36px);line-height:1.3;letter-spacing:-.02em}
+h2{font-size:18px;margin:0 0 10px}p{margin:6px 0;color:var(--muted)}strong{font-weight:700}
+nav, .tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}nav{margin:20px 0 12px}
+select,button{font:inherit;font-size:14px;cursor:pointer;min-height:38px;padding:7px 12px;color:inherit;border:1px solid #bacbca;border-radius:8px;background:white}
+button[aria-pressed="true"]{background:var(--ink);color:white;border-color:var(--ink)}
+button:hover,select:hover{border-color:var(--green)}:focus-visible{outline:3px solid #278778;outline-offset:2px}
+.tools{margin:0 0 18px}.tools label{margin-left:auto;font-size:14px}input{accent-color:var(--green)}
+.box{background:white;border:1px solid var(--rule);border-radius:13px;padding:20px;min-width:0}
+#top{display:grid;grid-template-columns:1.04fr 1fr;gap:16px;margin-bottom:16px}
+#call{font-size:20px;margin:4px 0;overflow-wrap:anywhere;font-weight:700}#tag{font-size:13px;color:var(--muted)}
+#judge{margin-top:14px;padding:12px 14px;border-left:4px solid currentColor;background:#f4f7f6;overflow-wrap:anywhere}
+.yes{color:var(--green)}.no{color:var(--warm)}.hold{color:var(--muted)}
+#choices>div{display:grid;grid-template-columns:5em 1fr auto;gap:6px;border-top:1px solid var(--rule);font-size:14px;padding:5px 0;overflow-wrap:anywhere}
+#choices>div:first-child{border-top:0}#choices>div span:last-child{font-size:13px}
+.note{font-size:13px;color:var(--muted);margin-top:10px}#paths{margin-top:14px}
+.route{display:grid;grid-template-columns:minmax(180px,1.5fr) repeat(3,1fr) 6.7em;align-items:center;gap:15px;padding:14px 8px;border-top:1px solid var(--rule);overflow-wrap:anywhere;font-size:14px}
+.route b{font-size:14px}.route small{color:var(--muted);display:block;font-size:12px}
+.route.gap{background:#fff7ef;border-color:#ecd8c5}
+.route .metric{font-size:13px}.metric span{white-space:nowrap}
+.track{height:5px;background:#edf1f0;margin-top:6px;border-radius:9px;overflow:hidden}
+.track div{height:100%;background:#8fb9b0;border-radius:9px}.gap .track div{background:#c65e31}
+.help{font-size:13px;line-height:1.75;margin-top:14px;max-width:92ch}
+a{color:var(--green)}
+@media(max-width:900px){.route{grid-template-columns:repeat(3,1fr);gap:8px}.edge{grid-column:1/3}.route .flag{grid-column:3;grid-row:1;text-align:right}.box{padding:15px}main{padding:18px}}
+@media(max-width:720px){#top{grid-template-columns:1fr;gap:10px}main{padding:13px}button,select{padding:6px 9px}.tools label{margin-left:0}.route{padding:12px 4px}.route .metric{font-size:12px}.metric span{white-space:normal}.route b{font-size:13px}#choices>div{grid-template-columns:4.4em 1fr 4.4em}#choices>div span:last-child{text-align:right}}
+</style></head>
+<body><main>
+<header><div>RCAEval　/　RE2-OB　·　90 张旧工单</div>
+<h1>派单前，调用路径能帮上忙吗？</h1>
+<p>42 张有复查建议，40 张指对服务。若用建议覆盖原先愿意派单的决定，会改对 <strong class="yes">6 次</strong>，也会改错 <strong class="no">6 次</strong>。每张工单有四份补查答卷。</p></header>
+<nav aria-label="典型工单" id="examples"></nav>
+<div class="tools"><label for="pick" style="margin:0">工单</label><select id="pick"></select><button id="prev">上一张</button><button id="next">下一张</button><label><input id="hide" type="checkbox"> 隐藏事后标注与得失</label></div>
+<div id="top">
+<section class="box" aria-live="polite"><div id="tag"></div><div id="call"></div><p id="why"></p><div id="judge"></div></section>
+<section class="box"><h2>Agent 当时的决定</h2><div id="choices"></div><div class="note">A 限定服务名枚举，B 在提交后校验。1、2 是两次独立重复，四组都从同一份首次登记出发。</div></section>
+</div>
+<section class="box"><h2>同一请求的两侧耗时</h2>
+<p>箭头从父记录指向子记录，近似表示调用方到接收方。数值为变化前 → 变化后的中位数，单位为毫秒。条长表示变化后的数值，在本单内共用刻度。差额先逐对计算，再取中位数。</p>
+<div id="paths"></div></section>
+<p class="help">每窗 600 秒，至少 30 对，且两端各自的服务与操作匹配率都达到 80%。橙底表示父耗时至少翻倍且增加 ≥50 毫秒，子耗时变化 ≤10 毫秒，差额增加 ≥50 毫秒。跨服务的父子记录缺少明确类型，差额可能包含重试、排队和本地处理。不同接口的快慢不能直接推断同一服务整体是否正常。</p>
+<p class="help">原题问优先查哪个服务。这里用注入服务核对派单选择，未实际改变派单。<a href="HARNESS_TRANSFER.md#第三百三十四轮结果">实验记录</a>　<a href="PATH_RESULTS.json">汇总数据</a>　<a href="PATH_PAIRS.json">配对明细</a></p>
+</main>
+<script id="source" type="application/json">__PATH_DATA__</script>
+<script>
+"use strict";
+const rows=JSON.parse(document.getElementById("source").textContent),ids=Object.keys(rows),get=id=>document.getElementById(id);
+function node(tag,text,cls){const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x}
+const verbs={shared:"多条变慢的调用连接到同一个服务。",opposite:"只有一端还连着其他耗时稳定的服务，规则建议优先查另一端。",no_slow_pair:"没有满足全部条件的路径。",both_stable:"两端都还有耗时稳定的调用，无法据此选择一端。",no_control:"找不到可比路径。",conflict:"多条异常没有唯一公共端。"};
+const labels={gap:"差额跃升",sides:"仅父端跃升",stable:"稳定",other:"其他变化",coverage:"配对率低",sparse:"样本少",unpaired:"未配齐"};
+const about={q049:"邮件 · 可改对",q014:"邮件 · 部分误派",q072:"邮件 · 原先正确",q027:"目录 · 可能改错",q042:"目录 · 全部改错"};
+function go(k){get("pick").value=k;draw()}
+for(const k of ids)get("pick").add(new Option(k,k));
+for(const k of Object.keys(about)){
+ const btn=node("button");btn.dataset.key=k;btn.onclick=()=>go(k);get("examples").append(btn)
+}
+function metric(tag,left,right,max){
+ const el=node("div",undefined,"metric");el.append(node("small",tag));
+ const fmt=value=>value==null?"—":(value/1000).toFixed(2);
+ el.append(node("span",fmt(left)+" → "),node("span",fmt(right)));
+ const bar=node("div",undefined,"track"),fill=node("div");
+ fill.style.width=(100*Math.max(0,right||0)/max)+"%";bar.append(fill);el.append(bar);return el
+}
+function draw(){
+ const k=get("pick").value,x=rows[k],blind=get("hide").checked,s=x.suggestion.service,t=x.target.service;
+ for(const b of get("examples").children){b.setAttribute("aria-pressed",b.dataset.key===k);b.textContent=b.dataset.key+(blind?"":"  "+about[b.dataset.key])}
+ get("tag").textContent=k+"　/　路径规则的建议";
+ get("call").textContent=s?"优先查 "+s:"保留原判断";
+ get("why").textContent=verbs[x.suggestion.basis];
+ const choices=get("choices");choices.replaceChildren();let gain=0,harm=0;
+ for(const [arm,[svc,status]] of Object.entries(x.decisions)){
+   const sent=status==="send",hit=svc===t,ready=sent&&!blind,line=node("div");
+   if(arm!=="first"&&s&&sent&&s!==svc){if(hit)harm++;if(s===t)gain++}
+   line.append(node("span",arm==="first"?"首次":"补查 "+arm),node("span",svc),node("span",!sent?"暂缓":blind?"愿派":hit?"派对":"派错",ready?(hit?"yes":"no"):"hold"));
+   choices.append(line)
+ }
+ const j=get("judge");j.className=blind||!s?"hold":s===t?"yes":"no";
+ j.textContent=blind?"标注已隐藏":("注入服务 "+t+" · "+x.target.fault+"。"+(gain||harm?"若直接采用建议，改对 "+gain+" 次，改错 "+harm+" 次。":"采用建议不会改变愿派稿的命中数。"));
+ const paths=get("paths");paths.replaceChildren();
+ const order=Object.keys(labels);
+ const max=Math.max(1,...x.pairs.flatMap(a=>a[5]?.slice(1,4)||[]));
+ for(const [a,b,op,state,u,v] of x.pairs.slice().sort((a,b)=>order.indexOf(a[3])-order.indexOf(b[3]))){
+  const row=node("div",undefined,"route "+state),edge=node("div",undefined,"edge");
+  edge.append(node("b",a+" → "+b),node("small",op.split("/").pop()+" · "+(u?.[0]??0)+" → "+(v?.[0]??0)+" 对"));
+  row.append(edge);
+  for(let z=1;z<=3;z++)row.append(metric(["","父耗时","子耗时","逐对差额"][z],u?.[z],v?.[z],max));
+  row.append(node("div",labels[state],"flag "+(state==="gap"?"no":"hold")));paths.append(row)
+ }
+}
+get("pick").onchange=draw;get("hide").onchange=draw;
+for(const [id,d] of [["prev",-1],["next",1]])get(id).onclick=()=>go(ids[(get("pick").selectedIndex+d+ids.length)%ids.length]);
+go("q049")
+</script></body></html>
