@@ -2736,6 +2736,30 @@ def evidence_review_observation(folder):
     )
 
 
+def veto_check(folder):
+    for name, digest in (
+        (
+            "VETO_LOGS.json",
+            "1b93129591be039b1b6534032d901f0e309acf1f937b694738c0a69c0c415abe",
+        ),
+        (
+            "VETO_RESULTS.json",
+            "ed05490ae683be50580c6398681578c7de1d2494e4d8adb326ede97af0d2a165",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for veto_check")
+    return (
+        "**[同一条拦截规则换到网络与资源故障，漏过全部 6 次误派](HARNESS_TRANSFER.md#第三百四十轮结果)。** "
+        "同时出现同侧追踪与日志报错就暂缓，在 q037 还会误拦 4 次正确派单。仅要求正数相等没有拦到任何一份。"
+    )
+
+
 def witness_check(folder):
     for name, digest in (
         (
@@ -5116,6 +5140,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{veto_check(folder)}
 
 {witness_check(folder)}
 
