@@ -49,3 +49,22 @@ def test_nested_wait_requires_its_own_signal():
     }
     with pytest.raises(ValueError):
         t.strip_health([], "")
+
+
+def test_simultaneous_pauses_and_independent_probe_counts():
+    doc = t.verified()
+    assert doc["smoke"]["independent"] and doc["smoke"]["quality"]
+    d = doc["formal"]
+    assert d["passed"] and len(d["effects"]) == 4
+    assert all(r["serving"] and 0 <= r["lag_ns"] < 5 * t.MS for r in d["rows"])
+    for arm, c in d["counts"].items():
+        assert c["checked"] == 12
+        assert c["status"] == 0
+        assert c["health"] == (12 if arm in "AaDE" else 0)
+        assert c["residual"] == (12 if arm in "AaE" else 0)
+    assert all(
+        abs(b["delta"]["Db"]) <= 50
+        and abs(b["delta"]["Ea"]) <= 50
+        and b["delta"]["EB"] >= 150
+        for b in d["effects"]
+    )

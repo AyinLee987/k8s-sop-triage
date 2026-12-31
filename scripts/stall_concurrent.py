@@ -10,7 +10,7 @@ from scripts import cart_stall_result as prev
 
 h, need = prev.h, prev.need
 DOC = prev.DOC.with_name("STALL_CONCURRENT.json")
-DIGEST = None
+DIGEST = "cddecfaa5eaaba4bef40df506ba176d76e16a6ad5299919165cea9202428c9ac"
 MS = 1_000_000
 HEALTH = "/grpc.health.v1.Health/Check"
 
