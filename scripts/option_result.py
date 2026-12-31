@@ -10,7 +10,7 @@ from scripts import queue_score
 
 p, h, need, s, score = f.p, f.h, f.need, f.s, f.score
 DOC = s.DOC / "OPTION_RESULTS.json"
-DIGEST = None
+DIGEST = "5de699106120522b59a4e01512a06bf95c36cf715dec4ba2f35c4700710d9f86"
 
 
 def check_record(row, services):
