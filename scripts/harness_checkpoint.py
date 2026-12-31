@@ -2736,6 +2736,31 @@ def evidence_review_observation(folder):
     )
 
 
+def mail_factor_check(folder):
+    for name, digest in (
+        (
+            "MAIL_FACTOR_PLAN.json",
+            "89d64af0cdbe5bf36b056e5496e7bdc6a046a1182edd104c0c02d4576351ae8f",
+        ),
+        (
+            "MAIL_FACTOR.json",
+            "d22f02b5fb4cc739f61a1b9e89bc2441020f6a5def472d7a8b6d607b084bd545",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for mail_factor_check")
+    return (
+        "**[邮件题的改稿未能稳定复现](HARNESS_TRANSFER.md#第三百六十七轮结果)。** 同时给慢探针和独立建连，一份双判通过，"
+        "另一份同句两判分歧。10 份改稿只有一份直接引到原稿的排除项。"
+        "原稿另有两处保留邮件请求传输延迟，撤回其已排除邮件网络的解读。"
+    )
+
+
 def pod_absence_check(folder):
     for name, digest in (
         (
@@ -2782,7 +2807,7 @@ def skip_live_check(folder):
             raise ValueError("recheck the source data for skip_live_check")
     return (
         "**[两场新调查，原稿通过 1/2，复核两遍各通过 2/2](HARNESS_TRANSFER.md#第三百六十五轮结果)。** "
-        "原稿用收件后处理快排除邮件服务，等待却在收件前。补探针和建连后，两稿都保留汇率 CPU 并定位邮件网络。"
+        "原稿保留传输延迟这一可能，没定到邮件端。补探针和建连后，两稿都保留汇率 CPU 并定位邮件网络。"
         "只有结账一场符合额外跳过条件，暂不推广。"
     )
 
@@ -5861,6 +5886,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{mail_factor_check(folder)}
 
 {pod_absence_check(folder)}
 
