@@ -5,7 +5,7 @@ from scripts import startup_review_run as receipts
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("CUE_TIMING_RUN.json")
-DIGEST = None
+DIGEST = "246e295d6295680d396ebefd31425a8f5b473987869b4896e02e48ed7320068e"
 
 
 def collect(root):
