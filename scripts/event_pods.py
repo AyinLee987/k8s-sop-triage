@@ -18,12 +18,10 @@ def earliest(stream):
         cmd = wire["command"]
         rows = []
         if cmd in (["pods"], ["events"]):
-            if reply["args"] != {"command": cmd[0]} or reply["data"] in (
-                "(no rows)",
-                "",
-            ):
+            if reply["args"] != {"command": cmd[0]}:
                 continue
-            rows = [json.loads(line) for line in reply["data"].splitlines()]
+            if reply["data"] not in ("(no rows)", ""):
+                rows = [json.loads(line) for line in reply["data"].splitlines()]
         shot = join.feed(call["n"], cmd, rows)
         if shot is not None:
             return shot

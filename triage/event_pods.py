@@ -65,6 +65,17 @@ class Join:
         if not isinstance(n, int) or n <= self.last:
             raise ValueError("delivery order")
         self.last = n
+        if not rows and command in (["pods"], ["events"]):
+            # An empty unfiltered delivery supersedes the preceding page.
+            if command == ["pods"]:
+                self.pods = 0
+                self.current.clear()
+                self.success.clear()
+            else:
+                self.events = 0
+                self.history.clear()
+                self.killed.clear()
+            return None
         if command[0] == "logs":
             self.success[command[1]] = n
             return None
