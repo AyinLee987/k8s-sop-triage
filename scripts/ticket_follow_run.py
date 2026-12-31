@@ -4,7 +4,7 @@ from scripts import ticket_follow as t
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("TICKET_FOLLOW_RUN.json")
-DIGEST = None
+DIGEST = "c4ac752c98bd33c6e0ac3f27e7c08af73b3ea43bd53d4c40c7a0ef5e79d9c51e"
 
 
 def collect(root):
