@@ -6,7 +6,7 @@ from scripts import option_sessions as a
 
 s, h, need = a.s, a.h, a.need
 DOC = s.DOC / "OPTION_CHECKS.json"
-DIGEST = None
+DIGEST = "edf9f806972a18676ed7c1ef07b84a602109d44b27dcaa59f0e02e7a6a562280"
 
 
 def bound(root):
