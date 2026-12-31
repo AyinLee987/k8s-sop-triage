@@ -2,6 +2,7 @@
 
 from scripts import dispatch_batches as b
 from scripts import dispatch_policy as policy
+from scripts import dispatch_strata as strata
 from scripts import enum_result as costs
 
 a, h, need = b.a, b.h, b.need
@@ -127,6 +128,9 @@ def build(data):
     return {
         "usage": usage,
         "score": decisions,
+        "conditioned": {
+            m: strata.within(rows, decisions["sources"], m) for m in policy.MODELS
+        },
         "summary": describe(decisions, rows, ballots),
         "examples": cases(decisions, rows, truth, votes),
         "all_reads": {
