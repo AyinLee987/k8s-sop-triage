@@ -2736,6 +2736,26 @@ def evidence_review_observation(folder):
     )
 
 
+def decision_support_observation(folder):
+    for name, digest in (
+        (
+            "DECISION_SUPPORT.json",
+            "0e2962ab10d5b8f24fd3d2952bec433babc0659174ece58bd852f8c25e8438f6",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for decision_support_observation")
+    return (
+        "**[两次都选错](HARNESS_TRANSFER.md#第四百三十八轮结果)** 160 张中双错 11 张，3 张两次都选同一错误服务。"
+        "17 张次错中只有 1 张表示愿派。按两表缺行提醒的 11 张恰好都是选库，未遇到真库故障。"
+    )
+
+
 def cart_review_cost_observation(folder):
     for name, digest in (
         (
@@ -7877,6 +7897,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{decision_support_observation(folder)}
 
 {cart_review_cost_observation(folder)}
 
