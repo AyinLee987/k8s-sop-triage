@@ -4,7 +4,7 @@ from scripts import partial_silence as prior
 
 h, need, source = prior.h, prior.need, prior.source
 DOC = prior.DOC.with_name("CLOCK_HISTORY.json")
-DIGEST = None
+DIGEST = "35be66980bb8e7daae01f9f02a273c17be2bcbab9afd5a4c415766a00a22ca77"
 MINUTE = 60000
 START, END = 20, 360
 HANDOFFS = tuple(range(45, END + 1, 15))
