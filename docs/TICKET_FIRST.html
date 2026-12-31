@@ -328,7 +328,7 @@ function material(){
       if(!v){cell.textContent='缺失';continue}
       put(cell,'div',fmt(v[0])+' 条');
       put(cell,'div','P50 '+fmt(v[1])+' · P90 '+fmt(v[2]));
-      put(cell,'div','有状态 '+fmt(v[3])+' · 报错 '+fmt(v[4]));
+      put(cell,'div',v[3] ? '有状态 '+fmt(v[3])+' · 报错 '+fmt(v[4]) : '状态未知 · 报错数无法判定');
     }
     put(tr,'td',fmt(change));
   });
