@@ -2736,6 +2736,42 @@ def evidence_review_observation(folder):
     )
 
 
+def outer_review_observation(folder):
+    for name, digest in (
+        (
+            "OUTER_REVIEW.json",
+            "1536bdeb67fd82e5c5c9c57f25c182ad6f2792fca87507ecd066aa2ce3ac7d15",
+        ),
+        (
+            "OUTER_REVIEW_RUN.json",
+            "56678ffcfed1aa3fb700c5743d2718017f500d3b422ffe7be403b47718126cb3",
+        ),
+        (
+            "OUTER_REVIEW_RESULT.json",
+            "71a6d9770656f3cc6db02571b3966d2ade8fbef298038a523109c2eb8bf6e18d",
+        ),
+        (
+            "OUTER_REVIEW_ACTIVITY.json",
+            "2b6c8dbc89c52beb5a87ae0628af97426f92fb9333e59e04e720fe038db60b44",
+        ),
+        (
+            "OUTER_REVIEW.html",
+            "63ce6a62aab57087d9bf4717cd8c44970d1b81fc1ae85961961d7060071a25d0",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for outer_review_observation")
+    return (
+        "**[给出外层等待数字，能纠正哪一步？](OUTER_REVIEW.html#t075)** 11 张可配对的购票单，补数值后选对 7 → 11。7 张有错旧登记中，推断首错 4 → 7，判全错步 3 → 7。"
+        "仅 1 张增益来自过线组，另有两次追问未通过审计。全部 13 张直接选追踪首行也全对，不推广。"
+    )
+
+
 def query_joint_observation(folder):
     for name, digest in (
         (
@@ -7431,6 +7467,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{outer_review_observation(folder)}
 
 {query_joint_observation(folder)}
 
