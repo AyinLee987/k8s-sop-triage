@@ -2736,6 +2736,41 @@ def evidence_review_observation(folder):
     )
 
 
+def cart_switch_check(folder):
+    for name, digest in (
+        (
+            "CART_SWITCH.json",
+            "7e59d94ee8989e0bef780450da30516a3c06f8e6a5ee2e460065e0c40d131184",
+        ),
+        (
+            "CART_SWITCH_PATHS.json",
+            "869b844782a13e7aecb607933ac3272caa54c9af3df5dd5b073dc8e6f174b416",
+        ),
+        (
+            "CART_SWITCH_HTTP.json",
+            "b164591bd11270aed5c9abf1c90579cb844ee5ceb3655177e46a79a2e27f277a",
+        ),
+        (
+            "CART_SWITCH.html",
+            "5599077f29b39060cbc2de6feb516b30f254a48dace1dc505a704ba308f5b5fd",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for cart_switch_check")
+    return (
+        "**[192 次真实加购与跳转](CART_SWITCH.html)。** "
+        "在临时集群保留推荐延迟，把购物车上限从 30m 提到 300m。全部业务操作成功，4 笔时钟冲突，未通过原验收。"
+        "保留未知后，4 对中最多 1 对购物车等待中位数能省 25 毫秒。"
+        "购物车等待 P95 的改善下界为 72、171、92、79 毫秒，整程 P95 也都下降。"
+        "每窗 24 笔，[结果](HARNESS_TRANSFER.md#第三百七十八轮结果)只支持继续调查尾部，未测 Agent 改判。"
+    )
+
+
 def request_coverage_check(folder):
     for name, digest in (
         (
@@ -6117,6 +6152,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{cart_switch_check(folder)}
 
 {request_coverage_check(folder)}
 
