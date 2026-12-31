@@ -6,7 +6,7 @@ from scripts import ticket_audit_result as previous
 
 t, h, need = run.t, run.h, run.need
 DOC = t.DOC.with_name("CHANGE_REVIEW_RESULT.json")
-DIGEST = None
+DIGEST = "97602f59a0bc7ee45fabc13e2d3cca89de57c49a8323d40817b98dbf8e81da3b"
 
 
 def report(before, after, labels, old, replies, usage):
