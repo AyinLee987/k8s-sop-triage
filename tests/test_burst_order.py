@@ -31,7 +31,7 @@ def test_partial_and_duplicate_observations():
 def test_sealed_batches():
     out = t.verified()
     assert len(out) == 50
-    for name, item in out.items():
+    for item in out.values():
         assert item["finish"][-1]["second"] == -1
         assert item["finish"][0]["second"] >= -60
         assert sum(g["spans"] for g in item["finish"]) == sum(
