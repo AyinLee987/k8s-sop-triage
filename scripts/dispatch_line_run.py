@@ -8,7 +8,7 @@ from scripts import dispatch_lines as plan
 
 h, need, engine = plan.h, plan.need, plan.engine
 DOC = plan.DOC.with_name("DISPATCH_LINE_RUN.json")
-DIGEST = None
+DIGEST = "630bfd06dce64e4c11d9fa6c2befba8c6af5398131e15053ec835f4dbc313d96"
 
 
 def parse(answer, lines):

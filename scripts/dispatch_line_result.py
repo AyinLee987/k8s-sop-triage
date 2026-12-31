@@ -7,7 +7,7 @@ from scripts import dispatch_line_score as score
 
 plan, h, need = run.plan, run.h, run.need
 DOC = run.DOC.with_name("DISPATCH_LINE_RESULT.json")
-DIGEST = None
+DIGEST = "4a97f797dde7e07fe3cf78c594e7bb028da0d16ef4fc05618c7e69bf0b3688a4"
 
 
 def compare(read, truth):
