@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none'">
+<title>排障复盘 · 该先查哪一端？</title>
+<style>
+:root{--ink:#132e39;--sub:#4d636e;--sea:#00695c;--lite:#e6f4f0;--line:#d7e2e3;--red:#a23515;--dim:#f3f6f6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--dim);color:var(--ink);font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1140px;margin:auto;padding:28px 30px 60px}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:4px solid var(--sea);padding:15px 0 4px}
+small,.note{color:var(--sub);font-size:13px}
+header small{color:var(--sea);font-weight:700;letter-spacing:.1em}
+h1{margin:3px 0;font-size:clamp(25px,3vw,35px);letter-spacing:-.02em}
+h2,summary{font-size:17px;font-weight:700;margin:0 0 8px}
+p{margin:5px 0}
+button,select{font:inherit;font-size:14px;cursor:pointer;color:inherit;border:1px solid #bbcbce;border-radius:7px;padding:7px 12px;background:white;max-width:100%}
+button[aria-pressed=true]{color:#fff;background:var(--ink);border-color:var(--ink)}
+button:hover,select:hover{border-color:var(--sea)}
+:focus-visible{outline:3px solid #238576;outline-offset:2px}
+nav,.controls,.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.controls{margin:17px 0 14px}
+.controls label{margin-left:auto;font-size:14px;cursor:pointer}
+input{accent-color:var(--sea)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+.stats div{display:flex;align-items:center;gap:14px;padding:13px 16px;background:white;border-bottom:2px solid var(--line);border-radius:9px}
+.stats strong{color:var(--sea);font-size:24px;white-space:nowrap}
+.stats span{font-size:14px;color:var(--sub)}
+#intro{max-width:85ch;color:var(--sub)}
+#grid{display:grid;grid-template-columns:1fr 1.27fr;gap:14px}
+article,section,details{border:1px solid var(--line);border-radius:11px;background:#fff;min-width:0;padding:17px 19px;overflow-wrap:anywhere}
+section,details{margin-top:14px}
+#case{font-size:12px;color:var(--sea);font-weight:700;letter-spacing:.1em}
+#method{font-size:16px;margin:5px 0 14px;line-height:1.4}
+.link{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center}
+.link div{background:var(--dim);padding:10px;border-radius:8px;min-width:0}
+.link b{font-size:14px;display:block}
+.link span{color:var(--sea);font-size:22px}
+#judge{margin-top:13px;padding:9px 12px;border-left:3px solid var(--sea);background:var(--lite)}
+.result{display:grid;grid-template-columns:7em 1fr auto;gap:6px;font-size:14px;border-top:1px solid var(--line);padding:5px 0}
+.yes{color:var(--sea)}.no{color:var(--red)}
+.result span:last-child{font-size:13px}
+#evidence{margin-top:10px}
+.row{justify-content:space-between}
+table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.5}
+th,td{padding:7px 8px;border-top:1px solid var(--line);text-align:right}
+th{color:var(--sub);font-size:13px;font-weight:600}
+th:first-child,td:first-child,#trace th:nth-child(2),#trace td:nth-child(2){text-align:left}
+#trace{table-layout:fixed}
+#trace th:first-child{width:17%}#trace th:nth-child(2){width:34%}
+#trace th:last-child{width:10%}
+#trace tr:nth-child(1) td,tr.focus{background:var(--lite)}
+#trace td:nth-child(2){font-size:13px}
+summary{cursor:pointer}details:not([open]) summary{margin:0}
+footer{margin-top:16px}
+[hidden]{display:none!important}
+@media(max-width:910px){
+main{padding:19px}.stats div{display:block;padding:12px}.stats span{display:block}
+#grid{grid-template-columns:1fr}.link b{font-size:16px}
+}
+@media(max-width:620px){
+main{padding:12px 11px 36px}header{padding-top:10px}nav{margin-top:5px}button,select{font-size:13px;padding:7px 9px}
+.stats{gap:5px}.stats div{padding:9px}.stats strong{font-size:19px}.stats span{font-size:12px}
+article,section,details{padding:13px}.controls label{margin-left:0}
+table,thead,tbody,tr,td{display:block}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+tr{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;padding:10px;border-top:1px solid var(--line)}
+td,td:first-child,#trace td:nth-child(2){border:0;padding:0;text-align:left}
+td::before{content:attr(data-label);display:block;color:var(--sub);font-size:12px}
+td:first-child,#trace td:nth-child(2),#trace td:last-child{grid-column:1/-1}
+td:first-child{font-weight:700}td:first-child::before,#trace td:nth-child(2)::before{display:none}
+#trace tr:first-child td{background:transparent}#trace tr:first-child{background:var(--lite)}
+.result{font-size:13px;grid-template-columns:5.5em 1fr auto}
+.link{gap:5px}.link div{padding:7px}.link b{font-size:13px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><small>RCAEval　/　在线商城</small><h1>该先查哪一端？</h1></div>
+<nav aria-label="故障集">
+<button id="code">代码故障 · 30 张</button><button id="infra">资源与网络 · 90 张</button>
+</nav>
+</header>
+<p id="intro"></p>
+<div class="stats" id="stats"></div>
+<div class="controls">
+<select id="filter" aria-label="筛选案例"></select>
+<select id="pick" aria-label="工单编号"></select>
+<button id="prev">上一张</button><button id="next">下一张</button>
+<label><input id="hide" type="checkbox"> 隐藏事后判分</label>
+</div>
+<div id="grid">
+<article>
+<div id="case"></div><h2 id="method"></h2>
+<div class="link"><div><small>首行记录方</small><b id="source"></b></div>
+<span aria-hidden="true">→</span><div><small>接口目标</small><b id="target"></b></div></div>
+<p class="note" id="evidence"></p><div id="judge" aria-live="polite"></div>
+</article>
+<article><h2 id="title"></h2><div id="decisions"></div><p id="legend" class="note"></p></article>
+</div>
+<section id="logs"><h2>日志里是谁在报错？</h2>
+<p class="note">每格是命中报错词的行数 / 总行数。绿色底纹标出首行记录方和接口目标。末列为两窗命中占比之差。</p>
+<table id="logTable"></table></section>
+<details id="details">
+<summary>展开前 20 行追踪摘要</summary>
+<div class="row"><p class="note" id="key"></p><label id="toggle"><input type="checkbox" id="anon"> 查看匿名编号</label></div>
+<table id="trace"></table>
+</details>
+<footer class="note">仅回放公开工单。命中指优先排查的服务与注入服务相同。暂缓仍可选对服务。所有派单都是实验中的判断，未向线上发出工单。</footer>
+</main>
+<script type="application/json" id="payload">__EVIDENCE_DATA__</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id),data=JSON.parse($("payload").textContent);
+const el=(tag,text)=>{const a=document.createElement(tag);a.textContent=text;return a};
+const put=(id,text)=>$(id).textContent=text;
+const send=a=>a?.[1]==="send";
+const hit=(x,a)=>!!a&&a[0]===x.truth.service;
+const change=(x,arm)=>{
+ const p=x.answers[arm+"P"],l=x.answers[arm+"L"];
+ return p&&l?Number(hit(x,l))-Number(hit(x,p)):0;
+};
+function effect(x){
+ let gain=0,loss=0;
+ for(const a of Object.values(x.answers)){
+  if(!send(a)||!x.target||a[0]===x.target)continue;
+  gain+=Number(x.target===x.truth.service);
+  loss+=Number(hit(x,a));
+ }
+ return {gain,loss};
+}
+let code=true,keys=[],subset=[];
+const visible=() => !$("hide").checked;
+function counts(){
+ const all=keys.map(k=>data[k]),n=all.length;
+ const count=f=>all.filter(f).length;
+ const hits=a=>count(x=>hit(x,x.answers[a]))+"/"+n;
+ const total=k=>all.reduce((sum,x)=>sum+effect(x)[k],0);
+ const stats=code?[
+  [hits("T"),"保留原名 · 初判命中"],
+  [hits("M"),"匿名编号 · 初判命中"],
+  [hits("MP")+" → "+hits("ML"),"匿名复核 · 无日志 → 有日志"]
+ ]:[
+  [count(x=>x.trace[0][0]===x.truth.service)+"/"+n,"记录方命中"],
+  [count(x=>x.target===x.truth.service)+"/"+n,"接口目标命中"],
+  [total("gain")+" / "+total("loss"),"改派会改对 / 改坏的次数"]
+ ];
+ $("stats").replaceChildren(...stats.map(([v,label])=>{const a=el("div","");a.append(el("strong",v),el("span",label));return a}));
+ $("stats").hidden=!visible();
+}
+function menu(){
+ const filter=$("filter");
+ const choices=[["全部工单",()=>true]];
+ if(visible())choices.push(...(code?[
+  ["加日志新增误派",x=>["T","M"].some(arm=>{
+    const p=x.answers[arm+"P"],l=x.answers[arm+"L"];
+    return p&&send(l)&&!hit(x,l)&&(!send(p)||hit(x,p));
+  })],
+  ["原名初判出错",x=>!hit(x,x.answers.T)],
+  ["匿名补日志改对",x=>change(x,"M")>0],
+  ["匿名补日志改坏",x=>change(x,"M")<0],
+  ["原名补日志改对",x=>change(x,"T")>0],
+  ["原名补日志改坏",x=>change(x,"T")<0]
+ ]:[
+  ["改派有帮助",x=>effect(x).gain>0],["改派有误伤",x=>effect(x).loss>0]
+ ]));
+ if(!code)choices.push(["无目标可解析",x=>!x.target]);
+ filter.replaceChildren();
+ for(const [label,test] of choices){
+  const matches=keys.filter(k=>test(data[k]));
+  if(matches.length)filter.add(new Option(label+" · "+matches.length,matches.join(",")));
+ }
+}
+function select(keep){
+ subset=$("filter").value.split(",");
+ $("pick").replaceChildren(...subset.map(k=>new Option(k,k)));
+ if(subset.includes(keep))$("pick").value=keep;
+ draw();
+}
+function fill(id,head,rows){
+ const table=$(id);table.replaceChildren();
+ const header=table.createTHead().insertRow();
+ for(const h of head)header.append(el("th",h));
+ const body=table.createTBody();
+ for(const [cells,focus] of rows){
+  const tr=body.insertRow();if(focus)tr.className="focus";
+  cells.forEach((s,i)=>{const cell=tr.insertCell();cell.dataset.label=head[i];cell.textContent=s});
+ }
+}
+function draw(){
+ const k=$("pick").value,x=data[k],first=x.trace[0],reveal=visible();
+ put("case",k+"　/　"+(code?"RE3-OB":"RE2-OB"));
+ put("method",first[1]);put("source",first[0]);put("target",x.target||"无法解析");
+ const errors=w=>w?w[1]+" / "+w[0]:"缺测";
+ const ms=w=>w?.[2]!=null?w[2]+" ms":"缺测";
+ put("evidence","前后窗报错条数 / 记录数　"+errors(first[2])+" → "+errors(first[3])+
+     (code?"":"　P90 耗时 "+ms(first[2])+" → "+ms(first[3])));
+ let note="注入服务　"+x.truth.service+" · "+x.truth.fault;
+ if(code){
+  for(const arm of ["T","M"]){
+   const p=x.answers[arm+"P"],l=x.answers[arm+"L"];
+   if(p&&send(l)&&!hit(x,l)&&(!send(p)||hit(x,p))){
+    note+="。"+(arm==="T"?"原名":"匿名")+"复核加日志后新增误派";
+   }
+  }
+ }
+ if(!code){
+  const e=effect(x);
+  note+="。按接口目标替换愿派记录，会改对 "+e.gain+" 次，改坏 "+e.loss+" 次。";
+ }
+ put("judge",reveal?note:"已隐藏事后判分");
+ put("title",code?"同一初答，两次独立复核":"保留原稿时的四次选择");
+ const labels=code?{T:"原名初判",TP:"原名再看",TL:"原名加日志",M:"匿名初判",MP:"匿名再看",ML:"匿名加日志"}:
+  {A1:"枚举 · 1",B1:"自由填 · 1",A2:"枚举 · 2",B2:"自由填 · 2"};
+ $("decisions").replaceChildren(...Object.entries(labels).map(([arm,label])=>{
+  const a=x.answers[arm],div=el("div","");div.className="result";
+  const mark=el("span",a?(send(a)?"愿派":"暂缓"):"缺答");
+  if(a&&reveal){const ok=hit(x,a);mark.textContent+=ok?" · 对":" · 错";mark.className=ok?"yes":"no"}
+  div.append(el("span",label),el("b",a?.[0]||"—"),mark);return div;
+ }));
+ put("legend",code?"再看只复核原材料。加日志与再看共用同一份初答，两次复核彼此独立。":"A 限定服务名枚举，B 自由填写后核对。旧稿另有指标和原登记。替换只影响愿派且目标不同的记录。");
+ $("logs").hidden=!code;$("toggle").hidden=!code;
+ if(code){
+  const logRows=Object.entries(x.logs).map(([name,[a,b]])=>{
+   const rate=a[0]&&b[0]?((b[1]/b[0]-a[1]/a[0])*100).toFixed(2)+" 个百分点":"缺测";
+   return [[name,errors(a),errors(b),rate],name===first[0]||name===x.target];
+  });
+  fill("logTable",["服务","前窗","后窗","命中占比变化"],logRows);
+ }else $("logTable").replaceChildren();
+ put("key",code?"每窗为记录数 / 报错数 / 状态缺失数。编号仅替换下表操作名。":"每窗为记录数 / 报错数 / P90 耗时（毫秒）。");
+ const fmt=w=>w?w.map(v=>v??"缺测").join(" / "):"缺测";
+ fill("trace",["记录方","操作","前窗","后窗","变化分"],x.trace.map(([s,op,b,a,score],i)=>
+  [[s,code&&$("anon").checked?x.aliases[i]:op,fmt(b),fmt(a),score??"—"],false]));
+}
+function setup(isCode,keep){
+ code=isCode;keys=Object.keys(data).filter(k=>k.startsWith(code?"u":"q"));
+ $("code").setAttribute("aria-pressed",String(code));
+ $("infra").setAttribute("aria-pressed",String(!code));
+ put("intro",code?"同一批工单，先看接口原名或匿名编号，再分别复核。比较补日志前后的首选服务。":
+  "将首行操作解析为目标，检查沿用这条规则会如何改变旧稿。一次故障有四份复核稿。");
+ counts();menu();select(keep);
+}
+$("prev").onclick=()=>{const p=$("pick");p.selectedIndex=(p.selectedIndex+subset.length-1)%subset.length;draw()};
+$("next").onclick=()=>{const p=$("pick");p.selectedIndex=(p.selectedIndex+1)%subset.length;draw()};
+$("pick").onchange=draw;$("filter").onchange=()=>select();
+$("hide").onchange=()=>setup(code,$("pick").value);
+$("anon").onchange=draw;
+$("code").onclick=()=>setup(true);$("infra").onclick=()=>setup(false);
+setup(true);
+</script>
+</body>
+</html>
