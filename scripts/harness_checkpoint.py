@@ -2736,6 +2736,35 @@ def evidence_review_observation(folder):
     )
 
 
+def retention_check(folder):
+    for name, digest in (
+        (
+            "PROBE_RETENTION_PLAN.json",
+            "25bfbca8a3d7671a2f47d1969381f6102944279e114721dd60e4b740869ecde2",
+        ),
+        (
+            "PROBE_RETENTION.json",
+            "f6e1bebd33e15228d2d1afa82c588b15ecfb1e6c1ca713c7db5efbda54e6d01c",
+        ),
+        (
+            "LIVENESS_RESULTS.json",
+            "40dda9e04c46907eb24f40b89cfc366a93dc54714a4045cddfa7461c2032577d",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for retention_check")
+    return (
+        "**[追加工具查询，服务名单两遍都全对从 5/11 到 7/11](HARNESS_TRANSFER.md#第三百五十六轮结果)。** "
+        "44 次新判断中，早期两遍都选对的 4 个网络目标均保留。双故障仍漏掉前端或购物车的 CPU 问题。"
+        "[逐题看前后选择与引用](LIVENESS_TRACE.html?view=time#FL04)。这是独立重读，未证实原调查有一步从对转错。"
+    )
+
+
 def cap_priority_check(folder):
     for name, digest in (
         (
@@ -5565,6 +5594,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{retention_check(folder)}
 
 {cap_priority_check(folder)}
 
