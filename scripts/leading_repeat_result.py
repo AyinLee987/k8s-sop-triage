@@ -4,7 +4,7 @@ from scripts import leading_repeat_run as run
 
 h, need, prior = run.h, run.need, run.prior
 DOC = run.DOC.with_name("LEADING_REPEAT_RESULT.json")
-DIGEST = None
+DIGEST = "eb464e402a66615ad62139dc3dde23742bf65caead6d3edfeec57c5bcb671dd6"
 
 
 def report(one, usage, two, other):
