@@ -2736,6 +2736,42 @@ def evidence_review_observation(folder):
     )
 
 
+def handoff_first_observation(folder):
+    for name, digest in (
+        (
+            "HANDOFF_FIRST.json",
+            "46a6ec97ac2a680071625251ba47fd44a16e017a9805dffac1dfcb4de8dcf27c",
+        ),
+        (
+            "HANDOFF_FIRST_RUN.json",
+            "53429655b881e66443faed5c7c8606b703b5fb5a4b7c799d5c23a545314825f6",
+        ),
+        (
+            "HANDOFF_FIRST_RESULT.json",
+            "55d61abce85ae2c4c4240c9cfde8690724e4ef494d14533318cd7de059810bb9",
+        ),
+        (
+            "HANDOFF_FIRST.html",
+            "5b80619ab81c383fd0f07c70e3d39a7ee11d08203821d1b3b977b786dd1e6605",
+        ),
+        (
+            "HANDOFF_WINDOWS.json",
+            "a4ba1e4b0266dbbe5a74a162499b962653804fb622b091e2f00a30d355b935ba",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for handoff_first_observation")
+    return (
+        "**[只给故障后一分钟的观测，能定位服务吗？](HARNESS_TRANSFER.md#第四百零三轮结果)** 90 张商城旧题，88 张选对，1 张未通过审计。唯一错选 [q025](HANDOFF_FIRST.html#q025) 的文字首选结账，却填了前端并暂缓。"
+        "76 张愿派全对。已知注入时间，未检验故障机制，错例不足以测试能否定位首次跑偏。"
+    )
+
+
 def scale_check_observation(folder):
     for name, digest in (
         (
@@ -6842,6 +6878,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{handoff_first_observation(folder)}
 
 {scale_check_observation(folder)}
 

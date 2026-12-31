@@ -44,6 +44,25 @@ def test_equal_population(result):
         assert score["all"]["hit"] - b["valid_hit"] == len(b["win"]) - len(b["loss"])
 
 
+def test_exact_remaining_registration_error(result):
+    score = result["score"]
+    assert score["missing"] == ["q007"]
+    assert score["all"]["wrong"] == score["hold"]["wrong"] == ["q025"]
+    assert (
+        score["all"]["hit"] == 88 and score["send"]["hit"] == score["send"]["n"] == 76
+    )
+    assert not score["advance"] and not score["send_eligible"]
+    choices, _ = r.run.verified()
+    assert choices["q025"]["service"] == "frontend"
+    assert all(
+        choices[k]["service"] == "checkoutservice" and choices[k]["dispatch"] == "send"
+        for k in ["q015", "q060"]
+    )
+    plan, stage = r.run.t.prepare()
+    assert plan["names"] == stage.schema["properties"]["service"]["enum"]
+    assert plan["names"][4] == "checkoutservice"
+
+
 def test_page():
     assert page.render() == r.run.t.DOC.with_suffix(".html").read_text(encoding="utf8")
 
