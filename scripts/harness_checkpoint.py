@@ -2736,6 +2736,35 @@ def evidence_review_observation(folder):
     )
 
 
+def ticket_transfer_check(folder):
+    for name, digest in (
+        (
+            "TICKET_TRANSFER.json",
+            "83005db43ba4ae0336a355cbd24fd3b2e040ac748473a88c0c3aac5b401001fd",
+        ),
+        (
+            "TICKET_TRANSFER_RUN.json",
+            "5fc61b979648ef06dcb1c2c35aef3f4ac613b256fda1dc4ea45054ca9c0478e8",
+        ),
+        (
+            "TICKET_TRANSFER_RESULT.json",
+            "98ed173ade0b3414bc70a67769815a9426cb988d9c154f288a02f03ac46a6a88",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for ticket_transfer_check")
+    return (
+        "**[购票系统上捕捉到一次补查后才出错](HARNESS_TRANSFER.md#第三百八十六轮结果)。** "
+        "[t002](TICKET_TRANSFER.html#t002) 初判和重读都选对路线服务并暂缓。补追踪后写明缺少数据库端计时，仍愿意派给数据库。"
+        "首选整体从 8/12 到 11/12。四次纠正原本都暂缓，追踪首行记录方就命中 12/12。暂不扩测。"
+    )
+
+
 def trace_erasure_check(folder):
     for name, digest in (
         (
@@ -6341,6 +6370,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{ticket_transfer_check(folder)}
 
 {trace_erasure_check(folder)}
 
