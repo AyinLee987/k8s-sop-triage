@@ -1,0 +1,61 @@
+"""R352. Offline comparison of all service lists, probe readings and cited page numbers."""
+
+import argparse
+from pathlib import Path
+
+from scripts import liveness_result as result
+
+p, h, need = result.p, result.h, result.need
+DOC = p.DOC.with_name("LIVENESS_TRACE.html")
+TEMPLATE = Path(__file__).with_suffix(".html")
+TAG = "<!--EARLY_READS-->"
+
+
+def frames():
+    data = result.verified()
+    scores = data["scores"]["all"]["arms"]
+    meta = p.verified()
+    truth = result.sessions.labels(meta)
+    probe = result.public()
+    rows = {}
+    for k, pages in meta.items():
+        rows[k] = {
+            "tools": pages["kinds"],
+            "ready": pages["opened_after_ms"],
+            "rows": p.panels(probe[k], "C") if pages["available"] else [],
+            "rules": pages["rules"],
+            "votes": data["refs"][k],
+            "gold": truth[k],
+        }
+        need(set(rows[k]["votes"]) == set(result.score.RUNS))
+    # Verify both the raw choices and the three unions used by the browser.
+    for method, grading in scores.items():
+        original, extra = result.score.CONTROLS.get(method, (method, None))
+        correct = []
+        for k, row in rows.items():
+            controls = row["rules"].get(extra, [])
+            added = set(controls) if len(controls) == 1 else set()
+            votes = [row["votes"][original + r] for r in "12"]
+            if all(
+                v is not None and {item[0] for item in v} | added == row["gold"].keys()
+                for v in votes
+            ):
+                correct.append(k)
+        need(correct == grading["exact_cases"])
+    return rows
+
+
+def render(data):
+    template = TEMPLATE.read_text(encoding="utf8")
+    need(template.count(TAG) == 1)
+    return template.replace(TAG, h.encode(data).replace("<", r"\u003c"))
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--create", action="store_true")
+    artifact = render(frames())
+    if cli.parse_args().create:
+        with DOC.open("x", encoding="utf8", newline="\n") as out:
+            out.write(artifact)
+    need(DOC.read_text(encoding="utf8") == artifact)

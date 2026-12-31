@@ -54,6 +54,8 @@ def accesses(folder, book):
     replies = iter(read(folder / "observed"))
     wires = read(folder / "transport")
     end, gap = boundary(wires)
+    need(float((folder / "opened").read_text()) <= wires[0]["began"] / SECOND)
+    need(wires[-1]["encoded"] / SECOND <= float((folder / "end").read_text()))
     pages = []
     overlap = False
     for c, w in zip(calls, wires, strict=True):
