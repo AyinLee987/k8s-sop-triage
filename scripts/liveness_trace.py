@@ -5,6 +5,7 @@ from pathlib import Path
 
 from scripts import cited_page_result as citation
 from scripts import liveness_result as result
+from scripts import log_index_result as repeat
 from scripts import probe_retention_result as retention
 from scripts import release_checks as quota
 
@@ -15,6 +16,7 @@ TAG = "<!--EARLY_READS-->"
 
 
 def frames():
+    rerun = repeat.verified()["scores"]["arms"]
     changes = citation.verified()
     variant = citation.c.verified()["cases"]
     data = result.verified()
@@ -101,6 +103,7 @@ def frames():
             ):
                 correct.append(k)
         need(correct == counts["exact_cases"])
+    rows[repeat.s.CASE]["repeat"] = {k: v["exact"] for k, v in rerun.items()}
     return rows
 
 

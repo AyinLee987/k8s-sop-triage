@@ -63,6 +63,7 @@ td.good{background:var(--mint)}.yes{color:#066345}.no{color:#984821}.rule{color:
 <label>独立复测　<select id="sample"><option value="1">第一遍</option><option value="2">第二遍</option><option value="3">第三遍</option><option value="4">第四遍</option></select></label></div>
 <p id="match" class="quiet"></p>
 <div id="variants"></div>
+<p id="repeat" class="note" hidden></p>
 <p class="note">仅在 FL01、FL09 复测。每种材料独立读四遍，编号按原调查保留。被引页来自上一批的选择。对照页来自其他服务。整页增删也会改变服务名、查询参数和长度，不能据此锁定具体一句话。</p>
 </section>
 <section style="margin-top:16px;overflow-wrap:anywhere" id="release-block">
@@ -132,8 +133,18 @@ function release(grade){
 }
 function changes(){
  const data=rec.change,grade=el("grade").checked;
+ const summary=el("repeat");
+ summary.hidden=true;
+ summary.textContent="";
  el("change").hidden=!data||el("view").value!=="time";
  if(el("change").hidden)return;
+ if(rec.repeat){
+   const v=rec.repeat;
+   summary.hidden=false;
+   summary.textContent=grade?
+     "后续复测（R358）　相同完整输入只对 "+v.FR+"/4，撤掉汇率页 "+v.DR+"/4。允许综合多页时，完整 "+v.FZ+"/4，撤页 "+v.DZ+"/4。不要用上表的单批结果判断这一页必不可少。":
+     "上表是 R357 的四遍判断。勾选显示参考答案和判分，可查看同一工单的后续独立复测。";
+ }
  const title=x=>"#"+x.n+" "+x.service+"（"+x.chars+" 字）";
  el("match").textContent="被引页 "+title(data.cited)+"　对照页 "+title(data.control);
  const labels={E:"早期原样",L:"全部原样",A:"早期加被引页",B:"早期加对照页",C:"全部撤被引页",D:"全部撤对照页"};
