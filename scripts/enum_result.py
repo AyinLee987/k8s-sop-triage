@@ -101,6 +101,42 @@ def stability(rows, truth, score):
     return summary
 
 
+def shared_comparisons(rows, sources):
+    """Descriptive only. Keep loss of a readable recommendation visible."""
+    result = {}
+    for r in ("1", "2"):
+        valid = {}
+        conflict = {}
+        for arm in ("A", "B"):
+            label = arm + r
+            valid[arm] = {
+                k
+                for k, group in rows.items()
+                if (v := group[label]) is not None
+                and v["service"] is not None
+                and v["votes"][0]
+                and v["votes"][0] == v["votes"][1]
+            }
+            need(len(valid[arm]) == sources[label]["comparable"])
+            conflict[arm] = set(sources[label]["conflict_cases"])
+            need(conflict[arm] <= valid[arm])
+        matched = valid["A"] & valid["B"]
+        result[r] = {
+            "both": len(matched),
+            "neither": len(rows) - len(valid["A"] | valid["B"]),
+            "both_conflict": sorted(conflict["A"] & conflict["B"]),
+            **{
+                arm: {
+                    "only": len(valid[arm] - matched),
+                    "conflict_matched": sorted(conflict[arm] & matched),
+                    "conflict_unmatched": sorted(conflict[arm] - matched),
+                }
+                for arm in ("A", "B")
+            },
+        }
+    return result
+
+
 def build(read):
     obj, before = p.verified()
     rows = p.link(obj, read["part"], before, e.verified()["services"])
@@ -121,6 +157,7 @@ def build(read):
         "score": score,
         "details": explain(rows, truth, initial, score),
         "repeats": stability(rows, truth, score),
+        "shared": shared_comparisons(rows, score["all"]["sources"]),
     }
 
 

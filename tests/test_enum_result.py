@@ -104,3 +104,57 @@ def test_usage_and_times():
     x["seconds"].pop("001")
     with pytest.raises(ValueError):
         z.effort(x)
+
+
+def test_common_choice_comparison_excludes_silent_peers():
+    rows, truth, _, _ = example()
+    rows["q002"]["B1"]["votes"] = ["a", "a"]
+    report = z.analysis.score(rows, truth)
+    x = z.shared_comparisons(rows, report["all"]["sources"])
+    assert x["1"]["both"] == 1 and x["1"]["neither"] == 1
+    assert x["1"]["A"]["conflict_matched"] == ["q002"]
+    assert x["1"]["B"]["conflict_unmatched"] == ["q001"]
+    assert x["2"]["both"] == 0 and x["2"]["A"]["only"] == 1
+    assert x["2"]["B"]["only"] == 0
+
+
+def test_two_batches_of_nine_replay_as_distinct_keys(tmp_path, monkeypatch):
+    # Exercise real on-disk playback and the variable-length job keys without model calls.
+    votes = {f"k{i}": "abc" for i in range(1, 10)}
+
+    def simulate(folder, args, cmd):
+        folder.mkdir()
+        for name, value in args.items():
+            z.h.put(folder / (name + ".json"), value)
+        events = [
+            {
+                "type": "item.completed",
+                "item": {"type": "agent_message", "text": z.h.encode(votes)},
+            },
+            {
+                "type": "turn.completed",
+                "usage": {"input_tokens": 12, "output_tokens": 2},
+            },
+        ]
+        (folder / "events.jsonl").write_text(
+            "\n".join(map(z.h.encode, events)), encoding="utf8"
+        )
+        z.h.put(
+            folder / "exit.json", {"status": 0, "elapsed": 0.8, "args": z.h.digest(cmd)}
+        )
+
+    monkeypatch.setattr(z.e.engine.cli, "_run", simulate)
+    monkeypatch.setattr(z.e.subprocess, "check_output", lambda *a, **k: z.e.VERSION)
+    monkeypatch.setattr(z.e.time, "sleep", lambda _: None)
+    raw = {(k, r): {"evidence": "abc"} for k in z.p.reader.TICKETS for r in z.e.ORIGINS}
+    task = z.p.reader.build(raw, ["abc"])
+    first = next(iter(task.jobs.values()))
+    task.jobs = dict([(j, b) for j, b in task.jobs.items() if b[:2] == first[:2]][:2])
+    task.prompts = {j: task.prompts[j] for j in task.jobs}
+    stage = tmp_path / "read"
+    issued = z.e.play(task, stage, True)
+    part, entries = z.e.play(task, stage, False)
+    assert issued == (part, entries)
+    assert set(entries) == set(map(tuple, task.jobs.values()))
+    assert len(entries) == 2 and all(len(k) == 11 for k in entries)
+    assert all(x["marks"]["votes"] == ["abc"] * 9 for x in part["records"].values())
