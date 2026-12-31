@@ -130,7 +130,7 @@ def isolated():
             raise RuntimeError("network still in use")
 
 
-def collect(wheel, folder, formal=False):
+def collect(wheel, folder, formal=False, frames=False):
     if wheel.stat().st_size != 5910666:
         raise ValueError("wheel size")
     data = wheel.read_bytes()
@@ -169,6 +169,8 @@ def collect(wheel, folder, formal=False):
             "PYTHONDONTWRITEBYTECODE=1",
             "-e",
             "STUDY=" + ("formal" if formal else "smoke"),
+            "-e",
+            "FRAMES=" + ("1" if frames else "0"),
             command=("sleep", "360"),
         )
         docker(
@@ -203,6 +205,15 @@ def collect(wheel, folder, formal=False):
             samples = docker(
                 "exec", "-i", client, "python", "-u", "-", payload=worker, timeout=230
             )
+            if frames:
+                samples, _, parts = samples.rstrip().rpartition(b"\n")
+                if len(parts) > 16 * 2**20 or set(json.loads(parts)) != {
+                    "stamps",
+                    "outer",
+                    "inner",
+                }:
+                    raise ValueError("invalid timing export")
+                (folder / "local-timing.json").write_bytes(parts)
             (folder / "client.jsonl").write_bytes(samples)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             (folder / "incomplete.jsonl").write_bytes(exc.stdout or b"")
@@ -224,5 +235,6 @@ if __name__ == "__main__":
     parser.add_argument("wheel", type=Path)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--formal", action="store_true")
+    parser.add_argument("--frames", action="store_true")
     args = parser.parse_args()
-    collect(args.wheel, args.folder, args.formal)
+    collect(args.wheel, args.folder, args.formal, args.frames)

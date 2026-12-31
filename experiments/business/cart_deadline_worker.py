@@ -10,6 +10,7 @@ import grpc
 
 HOLD = 0.240
 METHOD = "/hipstershop.CartService/GetCart"
+FRAMES = os.environ.get("FRAMES") == "1"
 
 
 class Pipe:
@@ -22,6 +23,7 @@ class Pipe:
         self.pending = 0
         self.wait = 0
         self.events = []
+        self.timing = []
         self.errors = 0
 
     async def relay(self, client, writer):
@@ -37,24 +39,35 @@ class Pipe:
 
             async def send():
                 while data := await client.read(65536):
+                    stamp = time.monotonic_ns()
                     self.events.append((link, "request", data, 0))
                     sink.write(data)
+                    if FRAMES:
+                        self.timing.append(
+                            (link, "request", data, stamp, time.monotonic_ns())
+                        )
                     await sink.drain()
 
             async def collect():
                 while data := await source.read(65536):
                     self.pending += 1
-                    await queue.put((time.monotonic(), self.wait, data))
+                    await queue.put((time.monotonic_ns(), self.wait, data))
                 await queue.put(None)
 
             async def send_back():
                 while part := await queue.get():
                     start, wait, data = part
                     if wait:
-                        await asyncio.sleep(max(0, start + wait - time.monotonic()))
-                    elapsed = (time.monotonic() - start) * 1000
+                        await asyncio.sleep(
+                            max(0, start / 1e9 + wait - time.monotonic())
+                        )
+                    elapsed = (time.monotonic_ns() - start) / 1e6
                     self.events.append((link, "reply", data, elapsed))
                     writer.write(data)
+                    if FRAMES:
+                        self.timing.append(
+                            (link, "reply", data, start, time.monotonic_ns())
+                        )
                     await writer.drain()
                     self.pending -= 1
 
@@ -131,6 +144,7 @@ async def exercise(count):
     ):
         get = channel.unary_unary(METHOD)
         pipes = (outer, inner)
+        stamps = []
 
         async def one(arm, ms, seq):
             clean = all(p.pending == 0 for p in pipes)
@@ -168,6 +182,8 @@ async def exercise(count):
                 ]:
                     break
             drift = abs((time.time_ns() - start) - (time.monotonic_ns() - tick))
+            if FRAMES:
+                stamps.append([trace, tick, drift, seq])
             clean &= drift < 5_000_000 and all(not p.pending for p in pipes)
             clean &= matches(inner, key)
             clean &= (
@@ -204,6 +220,24 @@ async def exercise(count):
                 raise RuntimeError("pending replies after washout")
             sample = await one("HAHBBHA"[i // 16], [120, 800, 800, 120][i % 4], i + 1)
             print(json.dumps(sample), flush=True)
+        if FRAMES:
+
+            def stream(pipe):
+                return sorted(
+                    [
+                        [link, phase, data.hex(), stamp, sent]
+                        for link, phase, data, stamp, sent in pipe.timing
+                    ],
+                    key=lambda q: q[3],
+                )
+
+            # Only this dedicated network's generated baskets and empty cache are present.
+            print(
+                json.dumps(
+                    {"stamps": stamps, "outer": stream(outer), "inner": stream(inner)}
+                ),
+                flush=True,
+            )
 
 
 if __name__ == "__main__":
