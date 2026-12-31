@@ -8,6 +8,7 @@ from pathlib import Path
 
 from scripts import harness_session as h
 from scripts import priority_visibility as view
+from scripts import upstream_result
 from triage import boutique
 from triage.redecision import require
 
@@ -155,7 +156,36 @@ def frames():
             )
         require(h.digest(linked) == anchor[group]["digest"])
     require(len(results) == 42 and results.keys() == labels.keys() == visible.keys())
+    add_mentions(results)
     return [results[k] for k in sorted(results)]
+
+
+def add_mentions(results):
+    audit = upstream_result.verified()
+    marks = upstream_result.scan.verified()
+    require(results.keys() == marks.keys())
+    for k, row in results.items():
+        record = marks[k]
+        require(record["last"] == len(row["batches"]))
+        row["speech"] = record["spoken"]
+        row["notes"] = record["todos"]
+        row["mentions"] = {
+            ch: record["channels"][ch] for ch in ("body", "alias", "todo")
+        }
+        row["upstream"] = []
+    for detail in audit["details"]:
+        service = detail["service"]
+        require(service in boutique.SERVICES)
+        for key in (detail["name"], *detail["peers"]):
+            peer = key != detail["name"]
+            require(results[key]["passed"] == peer)
+            results[key]["upstream"].append(
+                {
+                    "service": service,
+                    "peer": peer,
+                    "logs": marks[key]["channels"]["log"].get(service, []),
+                }
+            )
 
 
 def render(rows):

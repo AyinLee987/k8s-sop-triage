@@ -21,7 +21,22 @@ def test_embedded_records_and_filter_counts():
     assert sum(r["exact"] for r in data) == 23
     assert sum(bool(r["first"]) for r in data) == 30
     assert sum(not r["passed"] for r in data) == 18
+    assert sum(len(r["speech"]) for r in data) == 88
+    assert sum(len(r["notes"]) for r in data) == 2
+    assert {r["case"]: r["upstream"] for r in data if r["upstream"]} == {
+        "FL03-r1": [{"service": "cartservice", "peer": False, "logs": [4, 5, 23, 24]}],
+        "FL03-r3": [
+            {"service": "cartservice", "peer": True, "logs": [3, 4, 16, 17, 18]}
+        ],
+        "FL04-r1": [
+            {"service": "recommendationservice", "peer": False, "logs": [5, 8]}
+        ],
+    }
     for r in data:
+        for ch, services in r["mentions"].items():
+            assert services.keys() <= v.boutique.SERVICES
+            for turns in services.values():
+                assert set(turns) <= set(r["notes" if ch == "todo" else "speech"])
         assert r["exact"] == bool(r["alert"] and r["alert"] == r["first"])
         assert not r["batches"][-1]
         if r["trigger"]:

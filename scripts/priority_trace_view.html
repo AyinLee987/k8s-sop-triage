@@ -39,7 +39,7 @@ details{padding:8px 0}summary{cursor:pointer;font-weight:600;font-size:14px}deta
 <div class="stat"><b>0 / 8</b><p>出错的日志查询命中漏诊服务</p></div>
 </section>
 <div class="between">
-<div class="nav"><select id="filter" aria-label="筛选调查"><option value="all">全部调查</option><option value="hit">点准但未通过</option><option value="miss">错判位置或机制</option><option value="empty">反复查空</option><option value="strict">只修问题字段且有数据</option></select>
+<div class="nav"><select id="filter" aria-label="筛选调查"><option value="all">全部调查</option><option value="hit">点准但未通过</option><option value="miss">错判位置或机制</option><option value="empty">反复查空</option><option value="strict">只修问题字段且有数据</option><option value="upstream">受累方误归与同题对照</option></select>
 <button id="prev" aria-label="上一份">‹</button><select id="case" aria-label="调查编号"></select><button id="next" aria-label="下一份">›</button><span id="counter" class="small"></span></div>
 <label class="small"><input id="reveal" type="checkbox" checked> 显示事后判分</label>
 </div>
@@ -54,6 +54,7 @@ details{padding:8px 0}summary{cursor:pointer;font-weight:600;font-size:14px}deta
 <div class="grid">
 <article><div class="between"><h2 id="heading"></h2><span class="small" id="status"></span></div>
 <p class="summary" id="explain"></p>
+<div class="target"><h3>交卷前的公开发言</h3><p id="speech"></p><p class="small" id="utterance"></p></div>
 <div id="calls"></div>
 <details id="history"><summary id="pastLabel"></summary><div id="past"></div></details></article>
 <aside>
@@ -65,7 +66,7 @@ details{padding:8px 0}summary{cursor:pointer;font-weight:600;font-size:14px}deta
 <p>14 道题，每题 3 份原稿。试跑 18 份，学习稿 24 份。原判通过 24 份。复核卡是离线计算的位置，未实际发给当时的 Agent。导航采用完整归档，当前批次的回包只在接收后展示。</p>
 <p>30 份发生过明确请求失败。优先检查 JSON 语法、日志时间、表格列路径和选择器，首条提醒有 23 份与首批失败集合完全相等。权限、重复拦截、找不到 Pod 和无数据另计。旧检查同时提醒字段含义和筛选风险。</p>
 <p>精确命中但原判未过的 14 份中，5 份仅多报。另 9 份有位置或机制错误，8 份能恢复失败日志对应的服务，均没直接命中最终答错的服务。跨服务仍有可能互相影响。日志行与 Pod 计数不一定覆盖工单时段，无法单独证明根因。</p>
-<p>仅展示脱敏序号、工作负载与判定。已见题，历史模型和规则均未重新训练。无在线请求。研究记录 R303–R310。</p>
+<p>公开发言取自助手消息，待办只看任务文字。服务名按规范名和固定别名匹配，可能漏掉代词和简称，也可能把操作对象当成服务。点名不能证明已归责。仅展示脱敏序号、工作负载与判定。无在线请求。研究记录 R303–R310、R343。</p>
 </details></footer>
 </main>
 <script>
@@ -79,7 +80,7 @@ const bad=new Set(["bad_time","missing_parameter","selector","column","jq_syntax
 const tags=(text,kind="")=>'<span class="tag '+kind+'">'+text+'</span>';
 const code=n=>"#"+String(n).padStart(3,"0");
 const nums=a=>a.length?a.map(code).join("、"):"无";
-const matches={all:()=>true,hit:r=>r.exact&&!r.passed,miss:r=>r.causes.some(c=>c.issue!=="correct"),empty:r=>r.empty,strict:r=>r.alert.length&&r.alert.every(i=>r.peers[i].some(p=>p[1]))};
+const matches={all:()=>true,hit:r=>r.exact&&!r.passed,miss:r=>r.causes.some(c=>c.issue!=="correct"),empty:r=>r.empty,strict:r=>r.alert.length&&r.alert.every(i=>r.peers[i].some(p=>p[1])),upstream:r=>r.upstream.length};
 let list=rows,cur=0,s=0;
 function select(index){
  cur=index;
@@ -107,6 +108,16 @@ function detail(point,last){
  return at(2*t-3,"第 "+t+" 轮可读 · "+code(n));
 }
 function nameFor(x){return tool[x[1]]+(x[2]?" · "+x[2]:"")}
+function spoken(r,t){
+ const earlier=ls=>ls.filter(i=>i<=t).map(i=>at(2*i-2,"第 "+i+" 轮")).join("、")||"无";
+ const names=ch=>Object.keys(r.mentions[ch]).filter(n=>r.mentions[ch][n].some(i=>i<=t));
+ const mentioned=[...new Set([...names("body"),...names("alias")])];
+ $("speech").innerHTML="截至本轮　发言 "+earlier(r.speech)+"　待办 "+earlier(r.notes);
+ $("utterance").textContent="发言点名　"+(mentioned.join("、")||"未匹配")+"。待办点名　"+(names("todo").join("、")||"未匹配")+"。";
+ return r.upstream.map(x=>'<div class="target"><h3>'+x.service+'</h3>'+
+  tags(x.peer?"同题通过稿":"把受累方写成原因",x.peer?"green":"red")+
+  '<p>已请求日志　'+earlier(x.logs)+'</p><p>公开发言中'+(mentioned.includes(x.service)?"已点名":"尚未匹配到此服务")+"。查询只能说明查过。</p></div>").join("");
+}
 function draw(){
  const r=list[cur],end=r.batches.length;
  s=+$("seek").value;
@@ -132,6 +143,7 @@ function draw(){
  const history=r.batches.slice(0,t-1).flatMap((b,i)=>b.map(x=>[i+1,x]));
  $("pastLabel").textContent="此前已返回的 "+history.length+" 条请求";
  $("past").innerHTML=history.reverse().map(([i,x])=>'<button data-step="'+(i*2-1)+'">第 '+i+' 轮　'+code(x[0])+'　'+nameFor(x)+'　'+labels[x[3]]+'</button>').join("");
+ const upstream=spoken(r,t);
  $("grade").hidden=!show;
  $("grade").className="tag "+(r.passed?"green":"red");
  $("grade").textContent=r.passed?"通过":"未通过";
@@ -140,6 +152,7 @@ function draw(){
  let msg=r.exact?"提醒和首批失败完全一致":!r.first.length?"无明确请求失败":r.alert.length?"提醒未精确命中首批":"未提前提示";
  if(r.first.length&&known<=r.reference)msg="首批失败回包此时还不可见";
  $("answer").innerHTML='<div class="summary"><b>'+msg+'</b><p>四类提醒　'+(eligible?nums(r.alert):"尚无")+'</p><p>首批失败　'+(r.reference&&known>r.reference?nums(r.first):"尚无")+'</p></div>'
+ +upstream
  +(!r.passed&&r.causes.every(c=>c.issue==="correct")?'<p>真实原因均已答对，原判因多报未通过。</p>':"")
  +r.causes.map(c=>'<div class="target"><div class="between"><h3>'+c.name+'</h3>'+tags(issue[c.issue],c.issue==="correct"?"green":"red")+'</div><p>首次 Pod 限流计数　'+detail(c.metric,known)+'</p><p>首次可核日志行　'+detail(c.data,known)+'</p></div>').join("")
  +(done&&r.alert.length?'<h3>报错后再次查到数据</h3>'+r.alert.map(i=>'<p>'+code(i)+'　'+(r.peers[i].map(([id,same])=>code(id)+(same?" 仅改问题字段":" 同目标")).join("、")||"未核实")+'</p>').join(""):"")
@@ -154,6 +167,7 @@ $("end").onclick=()=>jump(+$("seek").max);
 $("alert").onclick=()=>jump(2*list[cur].trigger-2);
 $("first").onclick=()=>jump(2*list[cur].reference-1);
 document.addEventListener("click",e=>{const b=e.target.closest("button[data-step]");if(b)jump(+b.dataset.step)});
-filter("FL08-r2");
+if(location.hash==="#upstream"){$("filter").value="upstream";filter("FL03-r1");jump(+$("seek").max)}
+else filter("FL08-r2");
 </script>
 </html>
