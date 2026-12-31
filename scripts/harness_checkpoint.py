@@ -2736,6 +2736,38 @@ def evidence_review_observation(folder):
     )
 
 
+def cart_share_observation(folder):
+    for name, digest in (
+        (
+            "CART_SHARE.json",
+            "b58fb0b33dfea558c9c92476a74120164851ef4a90f48b86cd4216d77e4d59dd",
+        ),
+        (
+            "CART_SHARE_RUN.json",
+            "5dc33decf0089d6a836513e43ac8f081e8c837569903b39c32584e310d787ee5",
+        ),
+        (
+            "CART_SHARE_RESULT.json",
+            "3f911ee4f6e9ff7464033082ec84d3d490a46ea7b8a4ec585d37f2ddcb9e30da",
+        ),
+        (
+            "CART_OVERLAP.html",
+            "5c4dbfbabb40c32934622779136da883330774a93f2bc87820e1b58b2edcc580",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for cart_share_observation")
+    return (
+        "**[新证据与改错](HARNESS_TRANSFER.md#第四百二十九轮结果)** 8 张工单的 40 次判断与引用全对，直接给数值区间的增益为零。"
+        "4 张改判都是新证据解除暂缓。[查看各笔重叠时间和误差假设](CART_OVERLAP.html#49)。"
+    )
+
+
 def cart_overlap_observation(folder):
     for name, digest in (
         (
@@ -7643,6 +7675,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{cart_share_observation(folder)}
 
 {cart_overlap_observation(folder)}
 
