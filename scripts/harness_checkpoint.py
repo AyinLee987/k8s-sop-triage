@@ -2736,6 +2736,38 @@ def evidence_review_observation(folder):
     )
 
 
+def withdraw_wait_observation(folder):
+    for name, digest in (
+        (
+            "WITHDRAW_WAIT.json",
+            "0a1f4f4ebb3a95270f9d4cbe537a64ab245655e4289d8e579bafe2c4e4cc0a0b",
+        ),
+        (
+            "WITHDRAW_WAIT_RUN.json",
+            "55ca2f055f82003efc094d0452a8e8b8c754a925762cb3db8709f8a426ce72a5",
+        ),
+        (
+            "WITHDRAW_WAIT_RESULT.json",
+            "813ebdf9356c96123a962644138211f35fcb58423225d8e73bb4585e95a098f0",
+        ),
+        (
+            "WITHDRAW_WAIT.html",
+            "0b5861f5224144f4743960f11ec015207a47f86584748531898fd90298da69f2",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for withdraw_wait_observation")
+    return (
+        "**[证据变少，Agent 还愿意派单吗？](WITHDRAW_WAIT.html#t069)** 8 张延迟题只放宽计数范围，两遍都从愿派变成暂缓，服务仍全部选对。"
+        "5 张丢包题始终暂缓。52 次回答都通过工具审计。改变的是行动意愿，未证明减少生产误派。"
+    )
+
+
 def outer_review_observation(folder):
     for name, digest in (
         (
@@ -7467,6 +7499,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{withdraw_wait_observation(folder)}
 
 {outer_review_observation(folder)}
 
