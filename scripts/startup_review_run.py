@@ -15,7 +15,7 @@ def collect(root):
     return t.play(root)
 
 
-def unpack(plan, packet, *, expected_input=t.DIGEST):
+def unpack(plan, packet, *, expected_input=t.DIGEST, actions=None):
     need(packet["input"] == expected_input)
     part = packet["part"]
     need(part["jobs"] == plan["jobs"] and part["seal"] == plan["seal"])
@@ -45,12 +45,16 @@ def unpack(plan, packet, *, expected_input=t.DIGEST):
             issues[j] = row["issue"]
         else:
             need(row["issue"] == "" and use is not None and type(result) is dict)
-            need(result.keys() == {"pick", "wrong", "approve", "sha"})
-            need(result["pick"] in [*names, "unknown"] and result["wrong"] in t.w.STEPS)
-            need(
-                result["approve"] in ["yes", "no"]
-                and re.fullmatch(r"[a-f0-9]{64}", result["sha"])
-            )
+            if actions is None:
+                need(result.keys() == {"pick", "wrong", "approve", "sha"})
+                need(
+                    result["pick"] in [*names, "unknown"]
+                    and result["wrong"] in t.w.STEPS
+                )
+                need(result["approve"] in ["yes", "no"])
+            else:
+                need(result.keys() == {"action", "sha"} and result["action"] in actions)
+            need(re.fullmatch(r"[a-f0-9]{64}", result["sha"]))
         group = answers.setdefault(key, {})
         need(arm not in group)
         group[arm] = result
