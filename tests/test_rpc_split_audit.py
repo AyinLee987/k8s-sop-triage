@@ -5,6 +5,42 @@ import pytest
 from scripts import rpc_split_audit as a
 
 
+def test_interruption_before_first_probe_requires_all_six_files(tmp_path):
+    for name in ("instances.json", "control.json", "baseline.json", "finish"):
+        (tmp_path / name).touch()
+    (tmp_path / "fault.txt").write_text("ValueError: source workload changed\n")
+    events = [
+        "00:00:00 confirmed, waiting 600s",
+        "00:07:31 restoring",
+        "00:07:32 verify_recovered ok",
+        "00:07:33 home_latency ok",
+        "00:07:34 verify_healthy ok",
+        "00:07:35 home_latency ok",
+        "00:07:36 failed",
+    ]
+
+    def seal():
+        (tmp_path / "status").write_text(
+            "".join(
+                "2026-12-31T" + event[:8] + "Z" + event[8:] + "\n" for event in events
+            )
+        )
+        return {f.name: a.sha(f) for f in tmp_path.iterdir()}
+
+    check = a.previous.prev.interruption_window
+    start, stop = check(tmp_path, seal(), control=True, instances=True)
+    assert stop - start == 451
+    with pytest.raises(ValueError):
+        check(tmp_path, seal(), control=True)
+    (tmp_path / "instances.json").unlink()
+    with pytest.raises(ValueError):
+        check(tmp_path, seal(), control=True, instances=True)
+    (tmp_path / "instances.json").touch()
+    events.insert(1, "00:07:30 first probe read")
+    with pytest.raises(ValueError):
+        check(tmp_path, seal(), control=True, instances=True)
+
+
 def test_sealed_files(tmp_path):
     for f in a.FILES:
         if f != "instances.json":

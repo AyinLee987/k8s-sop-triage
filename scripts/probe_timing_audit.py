@@ -20,7 +20,7 @@ HISTORY = "d7060d90fe8db239ccda53c5cb34122eade1e85ecb504270a580c49da75c4be9"
 CASES = tuple(fx.CASES)
 
 
-def interruption_window(scene, files, *, control=False):
+def interruption_window(scene, files, *, control=False, instances=False):
     need(
         {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in scene.iterdir()}
         == files
@@ -28,6 +28,8 @@ def interruption_window(scene, files, *, control=False):
     required = {"baseline.json", "fault.txt", "finish", "status"}
     if control:
         required.add("control.json")
+    if instances:
+        required.add("instances.json")
     need(set(files) == required)
     lines = (scene / "status").read_text(encoding="utf8").splitlines()
     events = [line.split(" ", 1)[1] for line in lines]

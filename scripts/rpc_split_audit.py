@@ -10,7 +10,10 @@ h, need = previous.h, previous.need
 FOLDER = "isolated328"
 CASES = tuple(fixture.CASES)
 RUNNER = "40465beb24a35b7f211f8c7a650562bcd2138c4ecffa4f819cf236d141cf8b43"
-OPERATOR = "cf6c52853e4fcf5a070c71b2f306d88f5bf15cf8db02accc2af8e1171fee7907"
+ORIGINAL = "cf6c52853e4fcf5a070c71b2f306d88f5bf15cf8db02accc2af8e1171fee7907"
+OPERATOR = "f9bde2907c7e5aa278553d1746ef652c5aa3b8e0e549b044b77afcfd21ec1312"
+INTERRUPTION = "9c7baa11d7fcdc8634ff8970cddea3c1ba70e705a35db7142e595a6e7048c9bf"
+HISTORY = "282ca4414fed608cd7499f9b6292ab152ee050df5346acb6b97583c85f268a55"
 ENTRY = "96a583438f0d0926daa42a106d39f7f760d9dd8609648e33598a979fc962ee0d"
 OPERATIONS = (
     "origin",
@@ -42,13 +45,36 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def interruption(folder):
+    from scripts import handoff_restart
+
+    event = h.get(folder / "source-transition-01.json")
+    pods = h.get(folder / "source-check-01.json")
+    need(h.digest(event) == INTERRUPTION and h.digest(pods) == HISTORY)
+    need(event["case"] == "H03" and event["app"] == "currencyservice")
+    need(h.get(folder / "before.json") == event["prior"])
+    window = previous.prev.interruption_window(
+        folder / "interrupted-01", event["files"], control=True, instances=True
+    )
+    need(window == event["window"])
+    return handoff_restart.check(
+        pods,
+        event["prior"],
+        window=window,
+        expected=event["current"],
+        service=event["app"],
+    )
+
+
 def validate(folder):
     import json
 
-    need(
-        h.digest({k: sha(folder.parent / (k + "328.py")) for k in OPERATIONS})
-        == OPERATOR
-    )
+    files = {k: sha(folder.parent / (k + "328.py")) for k in OPERATIONS}
+    need(h.digest(files) == OPERATOR)
+    for name in ("origin", "dispose"):
+        files[name] = sha(folder.parent / (name + "328v1.py"))
+    need(h.digest(files) == ORIGINAL)
+    interruption(folder)
     need(
         h.digest(
             {
@@ -260,9 +286,11 @@ def collect(folder, *, closed=True):
         proof = h.get(folder / "closed.json")
         need(
             proof["recovered"] == 4
+            and proof["preflight_restarts"] == 1
             and proof["temporary_nodes"] == 0
             and proof["original_ready"] == 15
         )
     instances = [h.get(folder / r["slot"] / "instances.json")[1] for r in rows]
-    need(len(set(instances)) == len(rows))
+    instances.append(h.get(folder / "interrupted-01" / "instances.json")[1])
+    need(len(set(instances)) == len(rows) + 1)
     return {r["case"]: intake(folder, i) for i, r in enumerate(rows)}
