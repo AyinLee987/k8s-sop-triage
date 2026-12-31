@@ -7,7 +7,7 @@ from scripts import ticket_follow_view as view
 t, h, need = run.t, run.h, run.need
 traces = t.traces
 DOC = t.DOC.with_name("TICKET_FOLLOW_RESULT.json")
-DIGEST = None
+DIGEST = "d5d511c1a13539824d204847159aa1486454313f5a6b98c88f6633316471c27c"
 
 
 def collect():
