@@ -7,7 +7,7 @@ from scripts import query_path as p
 
 h, need = p.h, p.need
 DOC = p.DOC.with_name("QUERY_JOINT.json")
-DIGEST = None
+DIGEST = "185da221340ff54cec8ea97242494c315285adc525a88d2f2da4adcd0d2dda66"
 SEED = 202701420
 LIMIT = 100_000
 WIDTH = 5 * p.SECOND
