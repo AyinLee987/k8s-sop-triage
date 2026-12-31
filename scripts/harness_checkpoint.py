@@ -2736,6 +2736,30 @@ def evidence_review_observation(folder):
     )
 
 
+def cart_selection_check(folder):
+    for name, digest in (
+        (
+            "CART_SELECTION.json",
+            "f795ffd06948f726636451c253caa790bd63099aa64deafd448cdf8da63376f5",
+        ),
+        (
+            "CART_SELECTION_RESULT.json",
+            "0294eb9d3e65557a59210eac14da2091414bc9737574a06f363a1764cc9c0c20",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for cart_selection_check")
+    return (
+        "**[交接两笔时，换选法没能多覆盖一个窗口](HARNESS_TRANSFER.md#第三百七十九轮结果)。** "
+        "按整程选和兼顾加购分别找到 7、8 笔购物车等待至少 25 毫秒的记录，两种方法都覆盖同样的 4 个窗口。4 笔缺测不改变这一差值。停止这版选证提示。"
+    )
+
+
 def cart_switch_check(folder):
     for name, digest in (
         (
@@ -6152,6 +6176,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{cart_selection_check(folder)}
 
 {cart_switch_check(folder)}
 
