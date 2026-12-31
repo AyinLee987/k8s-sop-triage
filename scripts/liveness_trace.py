@@ -9,6 +9,7 @@ from scripts import liveness_result as result
 from scripts import log_index_result as repeat
 from scripts import probe_retention_result as retention
 from scripts import release_checks as quota
+from scripts import split_receipts_result as split
 
 p, h, need = result.p, result.h, result.need
 DOC = p.DOC.with_name("LIVENESS_TRACE.html")
@@ -106,7 +107,11 @@ def frames():
                 correct.append(k)
         need(correct == counts["exact_cases"])
     rows[repeat.s.CASE]["repeat"] = {k: v["exact"] for k, v in rerun.items()}
-    for k, report in ((repeat.s.CASE, first), (joint.s.CASE, joint.verified())):
+    for k, field, report in (
+        (repeat.s.CASE, "replicate", first),
+        (joint.s.CASE, "replicate", joint.verified()),
+        (split.s.CASE, "split", split.verified()),
+    ):
         grades = report["scores"]["arms"]
         n = len(report["refs"]) // len(grades)
         cells = {}
@@ -116,7 +121,7 @@ def frames():
                 sum(v is not None and v.keys() == truth[k].keys() for v in cells[arm])
                 == counts["exact"]
             )
-        rows[k]["replicate"] = cells
+        rows[k][field] = cells
     return rows
 
 

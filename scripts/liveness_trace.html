@@ -84,6 +84,7 @@ td.good{background:var(--mint)}.yes{color:#066345}.no{color:#984821}.rule{color:
 <p class="note">R353 事后核对。原始对象的旧版和当前版由控制者身份与连续修订号配对，只看 server。当前 Pod 声明与新版一致。摘录没有完整对象，不能断定所有字段都消失。没有同窗限流计数，降配只能提示复查。</p>
 </section>
 <section id="replicate" hidden>
+<div class="bar" id="compare-pages"><label>复测批次　<select id="rep-mode"><option value="replicate">三页组合 · 40 次</option><option value="split">事件和结账分开 · 32 次</option></select></label></div>
 <div class="line"><h2 id="rep-title"></h2><label><input type="checkbox" id="rep-grade"> 显示判分</label></div>
 <p class="quiet" id="rep-note"></p>
 <div id="grid"></div>
@@ -176,16 +177,22 @@ function changes(){
 }
 el("sample").onchange=changes;
 function replicates(){
- const cells=rec.replicate, grade=el("grade").checked;
+ const split=!!rec.split&&el("rep-mode").value==="split";
+ el("compare-pages").hidden=!rec.split;
+ const cells=split?rec.split:rec.replicate, grade=el("grade").checked;
  el("replicate").hidden=!cells||el("view").value!=="time";
  el("rep-grade").checked=grade;
  el("grid").replaceChildren();el("inspection").textContent="";
  if(el("replicate").hidden)return;
- const names=rec.repeat?
+ const names=split?{N:"两页都撤",E:"只留事件 #3",L:"只留结账日志 #13",A:"两页都留"}:rec.repeat?
   {FR:"完整，必须引用",FZ:"完整，允许综合",DR:"撤 #13，必须引用",DZ:"撤 #13，允许综合"}:
   {F:"完整记录",A:"撤 #14",B:"撤 #3、#13",N:"撤 #3、#13、#14",K:"对照，撤 #2、#12、#15"};
  el("rep-title").textContent=rec.repeat?"复测 · 引用要求会影响选择吗？":"复测 · 同时撤掉三页，判断会变吗？";
  el("rep-note").textContent=rec.repeat?"允许综合时，可以用 0 表示无法给出单页引用。":"#14 是目录日志。#3 是事件，#13 是结账日志。对照组同样撤掉三页，工具类型和字数未能完全匹配。";
+ if(split){
+   el("rep-title").textContent="复测 · 哪页能帮助定位？";
+   el("rep-note").textContent="始终撤掉目录日志 #14，其他查询不变。只在事件 #3 和结账日志 #13 之间取舍。四组都是重新作答。";
+ }
  for(const [arm,label] of Object.entries(names)){
   const row=document.createElement("div"),strip=document.createElement("div"),title=document.createElement("span");
   row.className="rep-row";strip.className="rep-votes";
@@ -210,6 +217,7 @@ function replicates(){
  el("grid").querySelector("button").click();
 }
 el("rep-grade").onchange=()=>{el("grade").checked=el("rep-grade").checked;render()};
+el("rep-mode").onchange=replicates;
 function render(){
  selected=Object.hasOwn(source,location.hash.slice(1))?location.hash.slice(1):"FL04";
  rec=source[selected];
@@ -254,6 +262,7 @@ el("votes").onclick=e=>{
 el("tabs").onclick=e=>{if(e.target.tagName==="BUTTON")location.hash=e.target.textContent};
 el("grade").onchange=render;el("arm").onchange=panel;
 if(new URLSearchParams(location.search).get("view")==="time")el("view").value="time";
+if(new URLSearchParams(location.search).get("rep")==="split")el("rep-mode").value="split";
 el("view").onchange=render;
 window.addEventListener("hashchange",render);render();
 </script>
