@@ -12695,3 +12695,12 @@ R337 每张代码题有原名、匿名两种呈现。沿用 R339 同一批 180 �
 - **一审修改。** 第 445 轮各干预窗首笔，另取第 1、9、17、25 窗健康首笔。给校正后两层耗时、同笔 HMGET 往返和路径说明。全取整毫秒，<1 ms 按不足 1 ms 显示，不给 SLOWLOG、序号、控制字段、注入类型或标签。固定 Sol high 独立乱序两遍，两遍交换两条等价菜单编号的含义。登记优先调查端、已确认、明确排除、最多调取同路或直连历史之一或停止。换首查不算撤回确认。菜单与重读混在一起，不估位置效应。
 - **二审修改。** 仅对同笔 HMGET ≥100 ms 的八张，各两读，带回相同三项初判，隐藏取证意愿。原样、补同路 PING、补直连 PING 三组独立会话，各自报三项当前判断和撤回字段。看选中直连、取到后首查正确、确诊错端或漏报异常或排除真端、是否针对原明错如实撤回。逐项列初判已错、复核新错与两处都错。原本没选直连，且同稿仅直连改对首查，两对照都错，才记错失有效补查。分开看 Redis 与代理各四张及另外八张的调取负担。停止的实际决策沿用初报，原样复核另列。
 - **决定。** 直连对原样、同路两个对照都要有至少两张相同工单两读都多判对首查，无稳定反向，两对照及初判均未出现的明错不得新增。只留为证据选择案例。原始明错要有对应字段实际修正并声明撤回，才算该项自纠。程序同样好，止于取证和判读分析。种子 202701446，Codex CLI 0.180.0-alpha.5.1，32 次初报，初报八张慢读的 16 次都有效才跑 48 次复核，单次 300 秒，缺失不补抽，缺复核不判通过。无新容器。可执行。
+
+## 第四百四十七轮提案 v1
+
+**读缓存几乎占满总时长，还能漏掉购物车同时停顿吗？** 第 446 轮 16 份慢读初报全部排除购物车。若值班只问本单最大延迟来源，排除某个较短停顿可能合理。若要预判先修 Redis 后是否仍慢，就应查另一端有没有独立异常。现有单点对照无法验证后者。
+
+- **查证。** [本地清单](../boutique/kubernetes-manifests-v0.10.3.yaml#L570-L582)给购物车设了 gRPC 探针。[Kubernetes 说明](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)和 [gRPC 协议](https://github.com/grpc/grpc/blob/master/doc/health-checking.md#L185-L205)区分按时响应与服务状态。[早期问题](https://github.com/GoogleCloudPlatform/microservices-demo/issues/74)曾涉及 Redis。但 v0.10.3 [Check 调 Ping](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/cartservice/src/services/HealthCheckService.cs#L30-L36)，[存储层直接返回成功](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/cartservice/src/cartstore/RedisCartStore.cs#L98-L108)。不据此认定本地镜像一定相同。用单停 Redis 实测对照。参考 [Uber CRISP](https://www.usenix.org/system/files/atc22-zhang-zhizhou.pdf)关于跨度交叠和时钟偏差的分析，用同钟计时。
+- **一审修改。** 复用 439 轮三容器、真实 GetCart、HMGET、同期 PING 和控制扣留。H 健康，A、a 分别购物车短停、长停，B、b 分别 Redis 短停、长停，D 为 A+b，E 为 a+B。短长均从宿主收到写完通知起算，240、520 ms 时发解除命令。先逐臂一笔预检 HBAbaDE。仅在全程控制合格且单停 Redis 时购物车探测不足 100 ms 才正式采集。正式 4 区块，每区块用种子 202701447 的同一个随机数发生器重排七臂，每窗连续 3 笔，合计 84 笔。
+- **二审修改。** 在同一发起端用独立预热的连接发 gRPC Health/Check，监测请求真正转发的时刻，和 HMGET 写入相差 <5 ms，三项发出后才通知宿主。保留同号、无重试、校正和漂移核查，分别记暂停确认、解除开始与返回。双停只保证共同冻结覆盖从放行到首次解除前的区间。健康请求和回复逐笔核实。按状态、探测往返 ≥100 ms、校正业务耗时减 HMGET 往返 ≥100 ms 分别提示购物车停顿。另报同区块中位数 D 减 b、E 减 a 与 E 减 B、D 减 A。差在 ±50 ms 只作观测，不宣称等效。
+- **决定。** 各项核验通过，健康计时在每个含购物车停顿的窗至少抓 2/3、其余无误指，差值法在 D 漏至少 10/12，D 减 b 至少三区块在 ±50 ms，E 减 B 至少三区块 ≥150 ms，才保留为区分两个问题的案例。不用停过代替造成多少延迟。预检、正式各一次，不补抽。无新依赖、模型或原集群操作，私档 ≤32 MiB，结束释放临时容器和网络。可执行。
