@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>接口得票最多，就该改派吗？ · R392</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f6f9;color:#15324b;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(980px,94%);margin:24px auto;overflow-wrap:anywhere}
+h1,h2,p{margin:0}h1{font-size:clamp(21px,5vw,32px);margin:4px 0}h2{font-size:18px}
+small,.note,footer{color:#526577;font-size:13px}
+section{background:white;padding:16px 20px;border-radius:12px;border:1px solid #d6e1e8;margin:12px 0}
+nav,.row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0}
+a{color:#10588f;text-underline-offset:3px}
+nav a{margin-left:6px}
+button,select{cursor:pointer;font:inherit;background:white;border:1px solid #96adbe;color:inherit;border-radius:6px;padding:7px 10px;max-width:100%;min-width:0}
+button:hover{background:#eaf4ff}
+#ticket{font-weight:bold}
+table{table-layout:fixed;border-collapse:collapse;width:100%;margin:10px 0;font-size:14px}
+th,td{text-align:center;padding:7px 4px;border-bottom:1px solid #d8e3eb}
+thead th{color:#4f6479;background:#edf3f7;font-size:13px}
+th:first-child{text-align:left;width:22%}
+#votes th:first-child{width:37%}
+#summary tr:first-child td,#summary tbody tr:first-child th{background:#eaf4ff;font-weight:bold}
+.bad{color:#a23812;font-weight:700}
+.good{color:#02634e;font-weight:700}
+#unknown{background:#fff4e8}
+#effect{border-left:3px solid #326fa5;padding:8px 12px;background:#eef6ff;margin-top:10px}
+#choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+article{padding:9px 12px;background:#f1f5f8;border-radius:7px}
+article b,article small{display:block}
+@media(max-width:570px){
+  main{margin:13px auto}
+  section{padding:11px}
+  th,td,thead th{font-size:12px;padding:6px 2px}
+  #choices{grid-template-columns:1fr;gap:4px}
+  article{padding:6px 8px}
+  article small{display:inline;margin-right:7px}
+  #fault{width:100%}
+  nav{gap:6px}
+  button,select{padding:7px 6px}
+  #votes th:first-child{width:40%}
+}
+</style>
+</head>
+<body>
+<main>
+<header><small>R392　 /　RE2-OB　 /　首次告警回放</small>
+<h1>接口得票最多，就该改派吗？</h1>
+<p>在 90 张工单里，20 张触发了告警，70 张未触发。按报错接口目标替换 A1 愿派的服务，会把 7 张正确单改错，没能纠正原有误派。</p></header>
+<nav aria-label="选择故障和工单">
+<select id="fault" aria-label="故障类型"></select>
+<button id="prev">上一张</button><select id="ticket" aria-label="工单编号"></select><button id="next">下一张</button>
+<a href="#q058">q058 · 3 票选错</a><a href="#q082">q082 · 60 票选错</a>
+</nav>
+<section>
+<h2 id="overview"></h2><p id="counts"></p>
+<table aria-label="当前故障组的推荐与改派">
+<thead><tr><th>依据</th><th>推荐</th><th>命中</th><th>选错</th><th>覆盖<br>A1 愿派</th><th>改对</th><th>改坏</th></tr></thead>
+<tbody id="summary"></tbody>
+</table>
+<p class="note">同一窗口内，前两项只看报错，全部接口包含未报错记录。只模拟替换有推荐且 A1 愿派的登记。暂缓的登记不计改对或改坏。</p>
+</section>
+<section>
+<h2 id="title"></h2>
+<p id="clock"></p>
+<p id="original"></p>
+<p id="effect" aria-live="polite"></p>
+<div id="choices"></div>
+<table id="votes" aria-label="各服务得票">
+<thead><tr><th>服务</th><th>报错接口目标</th><th>报错记录方</th><th>全部接口目标</th></tr></thead>
+<tbody></tbody>
+</table>
+<p class="note">未映射票单列，不分给任何服务。最高票并列时不推荐。每条追踪在每列给同一服务最多一票，可以投给多个服务。</p>
+</section>
+<footer>过去 60 秒内首次有至少 3 条不同追踪报错就告警。报错接口指向被调用方，不足以认定故障源。A1 是事后对照，未参与触发或投票。</footer>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),{cases,labels,prior}=JSON.parse(el('data').textContent);
+const keys=Object.keys(cases).sort(),fault=el('fault'),menu=el('ticket');
+const faults={all:'全部故障',cpu:'CPU',delay:'网络延迟',disk:'磁盘',loss:'网络丢包',mem:'内存',socket:'套接字'};
+const methods={rpc:'报错接口',emitter:'报错记录方',traffic:'全部接口'};
+const sent=k=>prior[k].dispatch==='send',right=k=>prior[k].service===labels[k].target;
+const subset=f=>keys.filter(k=>f==='all'||labels[k].fault===f);
+function put(parent,tag,value,cls=''){
+  const n=document.createElement(tag);n.textContent=value;n.className=cls;parent.append(n);return n;
+}
+function summary(list){
+  const n=list.filter(k=>cases[k].trigger.first_errors.length).length;
+  el('overview').textContent=faults[fault.value]+' · '+list.length+' 张';
+  el('counts').textContent='触发 '+n+' 张，未触发 '+(list.length-n)+' 张。A1 愿派 '+list.filter(sent).length+' 张，其中误派 '+list.filter(k=>sent(k)&&!right(k)).length+' 张。';
+  const body=el('summary');body.replaceChildren();
+  for(const [m,name] of Object.entries(methods)){
+    const pick=k=>cases[k].trigger[m].pick,hit=k=>pick(k)===labels[k].target;
+    const offered=list.filter(pick),covered=offered.filter(sent),hits=offered.filter(hit);
+    const row=put(body,'tr','');row.dataset.method=m;
+    put(row,'th',name).scope='row';
+    const scores=[offered.length,hits.length,offered.length-hits.length,covered.length,
+      covered.filter(k=>!right(k)&&hit(k)).length,covered.filter(k=>right(k)&&!hit(k)).length];
+    scores.forEach((v,i)=>put(row,'td',v,i===5&&v?'bad':''));
+  }
+}
+function detail(k){
+  const t=cases[k].trigger,{target,fault:f,delta}=labels[k],r=t.rpc;
+  el('title').textContent=k+' · '+faults[f]+' · '+(delta===null?'未触发':'已触发');
+  el('clock').textContent=delta===null?'没有满足条件的报错批次。':'注入后 '+delta+' 秒告警。触发窗内有 '+t.spans+' 条报错记录，来自 '+t.first_errors.length+' 条追踪。';
+  el('original').textContent='注入服务 '+target+'。A1 '+(sent(k)?'愿派':'暂缓')+'，选择 '+prior[k].service+'。';
+  const lost=sent(k)&&right(k)&&r.pick&&r.pick!==target;
+  el('effect').className=lost?'bad':'';
+  el('effect').textContent=!r.pick?'报错接口没有推荐，保留原登记。':
+    '报错接口把 '+r.votes[r.pick]+' 票投给 '+r.pick+'。'+(!sent(k)?'A1 暂缓，不模拟改派。':
+      lost?'照此改派会把正确单改错。':r.pick===target?(right(k)?'与原正确派单一致。':'可以纠正原误派。'):'仍会误派。');
+  const cards=el('choices'),body=el('votes').tBodies[0];
+  body.replaceChildren();cards.replaceChildren();
+  const services=new Set();
+  for(const [m,name] of Object.entries(methods)){
+    const s=t[m],card=put(cards,'article','');
+    put(card,'small',name+' · 未映射 '+s.unknown+' 票');
+    put(card,'b',s.pick|| (s.tie?'最高票并列':'无推荐'),s.pick?s.pick===target?'good':'bad':'');
+    if(s.pick)put(card,'small',s.votes[s.pick]+' 票 · '+(s.pick===target?'命中':'选错'));
+    Object.keys(s.votes).forEach(v=>services.add(v));
+  }
+  for(const service of [...services,null]){
+    const row=put(body,'tr','');
+    if(!service)row.id='unknown';
+    put(row,'th',service||'未映射').scope='row';
+    for(const m of Object.keys(methods)){
+      const s=t[m];
+      put(row,'td',service?s.votes[service]||0:s.unknown,service&&s.pick===service?service===target?'good':'bad':'');
+    }
+  }
+}
+function show(k){
+  if(!subset(fault.value).includes(k))fault.value='all';
+  const list=subset(fault.value);
+  menu.replaceChildren();
+  for(const id of list)menu.add(new Option(id,id));
+  menu.value=k;summary(list);detail(k);
+  if(location.hash!=='#'+k)history.replaceState(null,'','#'+k);
+}
+for(const [v,name] of Object.entries(faults))fault.add(new Option(name+'（'+subset(v).length+'）',v));
+function route(){const k=location.hash.slice(1);show(keys.includes(k)?k:'q058')}
+function step(d){show(menu.options[(menu.selectedIndex+d+menu.length)%menu.length].value)}
+el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
+fault.onchange=()=>show(subset(fault.value)[0]);menu.onchange=()=>show(menu.value);
+window.addEventListener('hashchange',route);route();
+</script>
+</body>
+</html>
