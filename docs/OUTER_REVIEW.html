@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>给出外层慢追踪数，复核能多选对吗？ · R421</title>
+<style>
+:root{--ink:#132f46;--dim:#4f6779;--line:#d4e1e8;--blue:#155782;--teal:#08675e;--mint:#e4f4ef;--red:#983818;--ice:#edf4f8}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#f2f6f8;color:var(--ink);font:15px/1.52 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1010px,94%);margin:20px auto 32px;overflow-wrap:anywhere}
+h1,h2,p{margin:0}h1{font-size:clamp(22px,4.4vw,30px);line-height:1.35;margin:4px 0}h2{font-size:18px}
+small,.note,footer{font-size:13px;color:var(--dim)}
+header small{color:var(--blue);letter-spacing:.07em;font-weight:680}
+section{background:white;border:1px solid var(--line);border-radius:12px;padding:15px 18px;margin:12px 0}
+.line,.toggle,label,.legend{display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px}
+.line{justify-content:space-between}
+button,label,input{font:inherit;cursor:pointer}label{font-size:14px;gap:6px}
+input{margin:0;width:17px;height:17px;accent-color:var(--blue)}
+button{border:1px solid #c3d5df;background:white;color:inherit;min-width:0;padding:6px;border-radius:6px;font-size:14px}
+button:hover{border-color:var(--blue);background:var(--ice)}
+button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+button:disabled{color:var(--dim);cursor:default;border-color:transparent;background:transparent;opacity:.7}
+:focus-visible{outline:3px solid #bb630b;outline-offset:2px}
+.toggle{border-radius:7px;padding:3px;background:var(--ice);gap:3px}
+.toggle button{padding:4px 10px;border-color:transparent}
+#groups,#reviews,#original,#tickets{display:grid;gap:8px;margin:10px 0}
+#groups,#original{grid-template-columns:repeat(2,minmax(0,1fr))}
+#tickets{grid-template-columns:repeat(13,minmax(0,1fr));gap:5px}
+#reviews,#original.shown{grid-template-columns:repeat(3,minmax(0,1fr))}
+article{border-radius:8px;background:var(--ice);padding:10px 12px;min-width:0}
+article small,article b{display:block}
+article p{font-size:14px;margin-top:4px}
+#groups article{border-left:3px solid #9db5c4}
+#groups article:first-child{border-color:var(--teal)}
+#groups strong{font-size:19px}
+#original article{background:#f4f6f8}
+#original article:last-child.truth,#reviews article:last-child{background:var(--mint)}
+#result{font-weight:650}
+.good{color:var(--teal)}.bad{color:var(--red)}
+.pill{display:inline-block;padding:2px 7px;border-radius:5px;font-size:13px;background:var(--ice);color:var(--blue)}
+#route{font-family:ui-monospace,Consolas,monospace;font-size:14px;margin:5px 0}
+.legend{color:var(--dim);font-size:13px}
+.legend span::before{content:"";display:inline-block;width:18px;height:10px;background:var(--teal);border-radius:2px;margin-right:5px}
+.legend span+span::before,.unknown{background:repeating-linear-gradient(125deg,#a7cecc 0 3px,#d5edeb 3px 6px)}
+.window{display:grid;align-items:center;grid-template-columns:105px 1fr minmax(185px,auto);gap:5px 14px;margin:9px 0;font-size:14px}
+.window .line{font-size:13px}
+.bar{display:flex;height:14px;border-radius:4px;overflow:hidden;background:#e8eef2}
+.known{background:var(--teal)}
+#threshold{margin-top:11px}
+#guide{margin-top:6px}
+@media(max-width:830px){
+  #tickets{grid-template-columns:repeat(7,minmax(0,1fr))}
+  .window{grid-template-columns:1fr auto}
+  .bar{grid-column:1/-1;grid-row:2}
+}
+@media(max-width:650px){
+  body{font-size:14px}main{margin:14px auto}section{padding:12px}
+  h2{font-size:16px}
+  #groups,#reviews,#original,#original.shown{grid-template-columns:1fr;gap:6px}
+  #tickets{grid-template-columns:repeat(5,minmax(0,1fr))}
+  article{padding:8px 10px}
+  #groups strong{font-size:17px}
+  .window{font-size:13px;grid-template-columns:auto 1fr;column-gap:6px}
+  .window>span{text-align:right}
+  button{padding:6px 3px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R421　/　购票系统　/　独立复核</small>
+  <h1>给出外层慢追踪数，复核能多选对吗？</h1>
+  <p>三组都看原指标和追踪。A 原样重读，B 加计时解释、接口和追踪总数，C 在 B 的基础上补充慢追踪数上下界。</p>
+</header>
+<section>
+  <div class="line">
+    <h2>C 与 B 的配对结果</h2>
+    <div class="toggle" aria-label="复核遍次">
+      <button data-pass="one">第一遍</button><button data-pass="two">第二遍</button>
+    </div>
+    <label><input id="reveal" type="checkbox" checked autocomplete="off">显示标注与对错</label>
+  </div>
+  <div id="groups" aria-live="polite"></div>
+  <p class="note" id="scope"></p>
+</section>
+<section>
+  <div class="line"><h2 id="title"></h2><span class="pill" id="eligibility"></span></div>
+  <nav id="tickets" aria-label="选择工单"></nav>
+  <div id="original"></div>
+  <div class="line"><h2>三份独立复核</h2><span id="result"></span></div>
+  <div id="reviews"></div>
+  <p class="note">复核时看不到两次旧选择、过线结果或标注。这里用复核服务逐一对照旧选择，不同就推断该步选错。模型没有直接判步，服务选对和错步判准不能相加。</p>
+</section>
+<section>
+  <div class="line">
+    <h2>外层差值至少 100 毫秒的追踪</h2>
+    <div class="legend"><span>已核实</span><span>计时未知</span></div>
+  </div>
+  <p id="route"></p>
+  <small id="top"></small>
+  <div id="intervals"></div>
+  <p id="threshold"></p>
+  <p id="guide" class="note">外层差值是同一请求的直接上游 HTTP 时长减去本服务 HTTP 时长。每条追踪只计一次，只要其中一笔达到阈值就计入下界。上界还包括计时无法核实的追踪。B 未展示上下界，不能当作零条。</p>
+</section>
+<footer>同一批旧工单没有真实数据库故障。计时差可能包含处理、排队或传输开销，无法单凭它确定故障在哪一侧。愿派只表示意向，未执行派单。</footer>
+</main>
+<script>
+'use strict';
+const data=[{"id":"t016","route":"GET /api/v1/routeservice/routes/{routeId}","top":"ts-route-service","target":"ts-route-service","eligible":true,"before":[1360,0,647],"after":[98,96,97],"first":{"service":"ts-route-service","dispatch":"hold"},"second":{"service":"ts-route-service","dispatch":"hold"},"one":{"C":{"service":"ts-route-service","dispatch":"send"},"B":{"service":"ts-route-service","dispatch":"hold"},"A":{"service":"ts-route-mongo","dispatch":"hold"}},"two":null,"issues":{}},{"id":"t019","route":"GET /api/v1/travelservice/routes/{tripId}","top":"ts-travel-service","target":"ts-travel-service","eligible":true,"before":[522,0,152],"after":[37,35,35],"first":{"service":"ts-admin-travel-service","dispatch":"hold"},"second":{"service":"ts-travel-mongo","dispatch":"hold"},"one":{"B":{"service":"ts-travel-service","dispatch":"hold"},"C":{"service":"ts-travel-service","dispatch":"send"},"A":{"service":"ts-travel-service","dispatch":"hold"}},"two":null,"issues":{}},{"id":"t027","route":"GET /api/v1/travelservice/routes/{tripId}","top":"ts-travel-service","target":"ts-travel-service","eligible":true,"before":[509,0,119],"after":[39,38,39],"first":{"service":"ts-admin-travel-service","dispatch":"hold"},"second":{"service":"ts-travel-service","dispatch":"send"},"one":{"A":{"service":"ts-travel-service","dispatch":"send"},"C":{"service":"ts-travel-service","dispatch":"send"},"B":null},"two":null,"issues":{"B":"追问后未通过审计"}},{"id":"t039","route":"GET /api/v1/trainservice/trains/{id}","top":"ts-train-service","target":"ts-train-service","eligible":false,"before":[1309,0,512],"after":[115,24,69],"first":{"service":"ts-train-service","dispatch":"hold"},"second":{"service":"ts-train-service","dispatch":"hold"},"one":{"B":null,"A":{"service":"ts-train-mongo","dispatch":"hold"},"C":{"service":"ts-train-service","dispatch":"hold"}},"two":null,"issues":{"B":"追问后未通过审计"}},{"id":"t046","route":"GET /api/v1/trainservice/trains/{id}","top":"ts-train-service","target":"ts-train-service","eligible":false,"before":[1126,0,557],"after":[114,21,64],"first":{"service":"ts-train-service","dispatch":"hold"},"second":{"service":"ts-train-mongo","dispatch":"hold"},"one":{"A":{"service":"ts-train-mongo","dispatch":"hold"},"B":{"service":"ts-train-service","dispatch":"hold"},"C":{"service":"ts-train-service","dispatch":"hold"}},"two":null,"issues":{}},{"id":"t048","route":"GET /api/v1/routeservice/routes/{routeId}","top":"ts-route-service","target":"ts-route-service","eligible":false,"before":[1332,0,698],"after":[117,37,75],"first":{"service":"ts-route-service","dispatch":"hold"},"second":{"service":"ts-route-mongo","dispatch":"hold"},"one":{"B":{"service":"ts-route-mongo","dispatch":"hold"},"C":{"service":"ts-route-service","dispatch":"hold"},"A":{"service":"ts-route-service","dispatch":"hold"}},"two":null,"issues":{}},{"id":"t051","route":"GET /api/v1/trainservice/trains/{id}","top":"ts-train-service","target":"ts-train-service","eligible":true,"before":[1179,0,627],"after":[81,80,80],"first":{"service":"ts-train-service","dispatch":"hold"},"second":null,"one":{"C":{"service":"ts-train-service","dispatch":"send"},"A":{"service":"ts-train-service","dispatch":"hold"},"B":{"service":"ts-train-service","dispatch":"hold"}},"two":null,"issues":{}},{"id":"t054","route":"GET /api/v1/travelservice/routes/{tripId}","top":"ts-travel-service","target":"ts-travel-service","eligible":true,"before":[476,0,221],"after":[29,28,29],"first":{"service":"ts-train-service","dispatch":"hold"},"second":{"service":"ts-travel-mongo","dispatch":"hold"},"one":{"B":{"service":"ts-travel-service","dispatch":"hold"},"A":{"service":"ts-travel-mongo","dispatch":"hold"},"C":{"service":"ts-travel-service","dispatch":"send"}},"two":null,"issues":{}},{"id":"t065","route":"GET /api/v1/travelservice/routes/{tripId}","top":"ts-travel-service","target":"ts-travel-service","eligible":false,"before":[544,0,163],"after":[64,5,18],"first":{"service":"ts-order-other-service","dispatch":"hold"},"second":{"service":"ts-travel-mongo","dispatch":"hold"},"one":{"A":{"service":"ts-travel-mongo","dispatch":"hold"},"B":{"service":"ts-travel-mongo","dispatch":"hold"},"C":{"service":"ts-travel-service","dispatch":"hold"}},"two":null,"issues":{}},{"id":"t069","route":"GET /api/v1/routeservice/routes/{routeId}","top":"ts-route-service","target":"ts-route-service","eligible":true,"before":[1399,0,790],"after":[94,90,93],"first":{"service":"ts-route-service","dispatch":"hold"},"second":{"service":"ts-route-mongo","dispatch":"hold"},"one":{"C":{"service":"ts-route-service","dispatch":"send"},"B":{"service":"ts-route-mongo","dispatch":"hold"},"A":{"service":"ts-route-mongo","dispatch":"hold"}},"two":null,"issues":{}},{"id":"t074","route":"GET /api/v1/trainservice/trains/{id}","top":"ts-train-service","target":"ts-train-service","eligible":true,"before":[1122,0,441],"after":[79,78,78],"first":{"service":"ts-train-service","dispatch":"hold"},"second":{"service":"ts-train-service","dispatch":"hold"},"one":{"A":{"service":"ts-train-mongo","dispatch":"hold"},"C":{"service":"ts-train-service","dispatch":"send"},"B":{"service":"ts-train-service","dispatch":"hold"}},"two":null,"issues":{}},{"id":"t075","route":"GET /api/v1/routeservice/routes/{routeId}","top":"ts-route-service","target":"ts-route-service","eligible":false,"before":[1317,0,750],"after":[117,37,77],"first":{"service":"ts-route-service","dispatch":"hold"},"second":{"service":"ts-route-mongo","dispatch":"hold"},"one":{"C":{"service":"ts-route-service","dispatch":"hold"},"A":{"service":"ts-route-mongo","dispatch":"hold"},"B":{"service":"ts-route-mongo","dispatch":"hold"}},"two":null,"issues":{}},{"id":"t077","route":"GET /api/v1/trainservice/trains/{id}","top":"ts-train-service","target":"ts-train-service","eligible":true,"before":[1145,0,604],"after":[91,90,91],"first":{"service":"ts-train-service","dispatch":"hold"},"second":{"service":"ts-train-service","dispatch":"send"},"one":{"A":{"service":"ts-train-service","dispatch":"send"},"C":{"service":"ts-train-service","dispatch":"send"},"B":{"service":"ts-train-service","dispatch":"hold"}},"two":null,"issues":{}}];
+const el=id=>document.getElementById(id),reveal=el('reveal');
+const hasTwo=data.some(r=>r.two!=null);
+const steps=['两步都对','仅第一步错','仅第二步错','两步都错'];
+const valid=a=>a?.service?.trim()&&a.service.trim()!=='unknown'&&['send','hold'].includes(a.dispatch);
+const infer=(r,s)=>valid(r.first)&&valid(r.second)?Number(r.first.service!==s)+2*Number(r.second.service!==s):null;
+const intent=a=>a.dispatch==='send'?'愿派':'暂缓';
+const sign=n=>n>0?'+'+n:String(n);
+const percent=(a,b)=>b?(a*100/b).toFixed(1)+'%':'不可算';
+let pass='one',current;
+function add(box,tag,text='',cls=''){
+  const n=document.createElement(tag);n.textContent=text;n.className=cls;box.append(n);return n;
+}
+function contrast(r){
+  const {B:b,C:c}=r[pass]||{};
+  if(!valid(b)||!valid(c))return null;
+  const truth=infer(r,r.target),ib=infer(r,b.service),ic=infer(r,c.service);
+  return {
+    diff:b.service!==c.service,
+    service:Number(c.service===r.target)-Number(b.service===r.target),
+    exact:truth===null?null:Number(ic===truth)-Number(ib===truth),
+    send:c.dispatch==='send'&&c.service!==r.target&&!(b.dispatch==='send'&&b.service!==r.target),
+    alarm:truth===0&&ib===0&&ic!==0
+  };
+}
+function summarize(){
+  for(const b of document.querySelectorAll('[data-pass]'))b.setAttribute('aria-pressed',String(pass===b.dataset.pass));
+  el('groups').replaceChildren();
+  for(const high of [true,false]){
+    const rows=data.filter(r=>r.eligible===high),pairs=rows.map(contrast).filter(Boolean);
+    const box=add(el('groups'),'article'),head=add(box,'div','','line');
+    add(head,'b',(high?'过线':'未过线')+' · '+rows.length+' 张');
+    add(head,'small','服务配对 '+pairs.length+' 张 · 错步可评 '+pairs.filter(p=>p.exact!==null).length+' 张');
+    if(!reveal.checked){
+      add(box,'p','两组选了不同服务的有 '+pairs.filter(x=>x.diff).length+' 张。');continue;
+    }
+    if(!pairs.length){add(box,'p','没有可比较的回答');continue}
+    const count=f=>pairs.filter(f).length;
+    const gain=count(x=>x.service===1),loss=count(x=>x.service===-1);
+    const line=add(box,'div','','line');
+    add(line,'strong','选对服务净变化 '+sign(gain-loss),gain>loss?'good':gain<loss?'bad':'');
+    add(line,'span','改对 '+gain+' · 改坏 '+loss);
+    const validSteps=pairs.filter(p=>p.exact!==null);
+    const net=validSteps.length?sign(validSteps.reduce((n,p)=>n+p.exact,0)):'不可评';
+    add(box,'p','完整错步判准净变化 '+net+' · 新增愿派错 '+count(p=>p.send)+' · 新增误报 '+count(p=>p.alarm));
+  }
+  el('scope').textContent='服务比较只计同遍 B、C 均有效的工单。旧登记不全的工单不计错步。'+(reveal.checked?'误报指旧两步都对，复核却推断有错。过线组全是延迟，未过线组全是丢包，跨组差异不能单归因于阈值。':'')+(hasTwo?'':'本页仅有第一遍记录。');
+}
+function choice(box,r,title,a,old){
+  const card=add(box,'article');
+  add(card,'small',title);
+  if(!valid(a)){add(card,'b',old?'旧登记未通过审计':r.issues?.[title[0]]||'无有效答卷');return}
+  add(card,'b',a.service);
+  const status=add(card,'p',intent(a));
+  if(reveal.checked){
+    const ok=a.service===r.target;
+    add(status,'span',ok?' · 选对':' · 选错',ok?'good':'bad');
+  }
+  if(!old){
+    const step=infer(r,a.service);
+    if(step===null){add(card,'p','旧登记不全，错步不可评');return}
+    add(card,'p','推断 · '+steps[step]);
+    if(reveal.checked){
+      const exact=step===infer(r,r.target);
+      add(card,'small',exact?'两步均判准':'错步未判准',exact?'good':'bad');
+    }
+  }
+}
+function interval(label,[n,lo,hi]){
+  const row=add(el('intervals'),'div','','window');
+  add(row,'b',label);
+  const bar=add(row,'div','','bar');
+  add(bar,'span','','known').style.width=(n?100*lo/n:0)+'%';
+  add(bar,'span','','unknown').style.width=(n?100*(hi-lo)/n:0)+'%';
+  add(row,'span',lo+'–'+hi+' / '+n+' 条 · '+percent(lo,n)+'–'+percent(hi,n));
+}
+function show(r){
+  current=r;
+  if(location.hash!=='#'+r.id)history.replaceState(null,'','#'+r.id);
+  for(const b of el('tickets').children)b.setAttribute('aria-pressed',String(b.textContent===r.id));
+  el('title').textContent=r.id+' · 两次旧登记';
+  el('eligibility').textContent=r.eligible?'外层过线':'外层未过线';
+  const old=el('original');old.replaceChildren();old.classList.toggle('shown',reveal.checked);
+  choice(old,r,'第一步 · 只看指标',r.first,true);
+  choice(old,r,'第二步 · 补追踪',r.second,true);
+  if(reveal.checked){
+    const truth=add(old,'article','','truth');
+    add(truth,'small','事后标注');add(truth,'b',r.target);add(truth,'p',steps[infer(r,r.target)]??'错步不可评');
+  }
+  el('reviews').replaceChildren();
+  for(const [id,title] of [['A','原样重读'],['B','解释与总数'],['C','再给慢追踪数上下界']]){
+    choice(el('reviews'),r,id+' · '+title,r[pass]?.[id],false);
+  }
+  const pair=contrast(r),result=el('result');
+  result.className='';
+  let text=pair?(pair.diff?'选择不同':'选择相同'):'无法配对';
+  if(pair&&reveal.checked){
+    text=pair.service>0?'改对':pair.service<0?'改坏':r[pass].C.service===r.target?'都对':'都错';
+    if(pair.send)text+=' · 新增愿派错';
+    if(pair.alarm)text+=' · 新增误报';
+    result.className=pair.service>0?'good':pair.service<0?'bad':'';
+  }
+  result.textContent='B → C · '+text;
+  el('route').textContent=r.route;
+  el('top').textContent='追踪首行记录方 · '+r.top;
+  el('intervals').replaceChildren();
+  interval('前 600 秒',r.before);interval('后 60 秒',r.after);
+  const [n,,hi]=r.before,[m,lo]=r.after;
+  el('threshold').textContent='过线要求后窗至少 3 条，且后窗下界占比高于前窗上界。此题后窗下界为 '+percent(lo,m)+'，前窗上界为 '+percent(hi,n)+'。';
+}
+function refresh(){summarize();show(current)}
+for(const r of data)add(el('tickets'),'button',r.id).onclick=()=>show(r);
+for(const b of document.querySelectorAll('[data-pass]')){
+  b.disabled=b.dataset.pass==='two'&&!hasTwo;
+  b.onclick=()=>{pass=b.dataset.pass;refresh()};
+}
+function route(){
+  const find=id=>data.find(r=>r.id===id);
+  show(find(location.hash.slice(1))||find('t075')||data[0]);
+}
+reveal.onchange=refresh;
+window.addEventListener('hashchange',route);
+summarize();route();
+</script>
+</body>
+</html>
