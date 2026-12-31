@@ -7,7 +7,7 @@ from scripts import queue_sessions as s
 
 h, need = s.h, s.need
 DOC = s.DOC / "QUEUE_RESULTS.json"
-DIGEST = None
+DIGEST = "0c86602b93d113ab3f791f4fb38fee8422d96fa84a2f980f22ec008b809c0370"
 
 
 def random_counts(gain, loss, neutral, budget):

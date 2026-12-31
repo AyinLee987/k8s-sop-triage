@@ -133,3 +133,71 @@ def test_template_offline():
         "reference",
     ):
         assert f'id="{field}"' in html
+
+
+def test_real_queue_paired_and_frozen():
+    obj = score.verified()
+    r = obj["score"]
+    assert r["out_of_pool"] == []
+    assert all(r["decision"].values())
+    t = r["totals"]
+    assert {k: v["hits"] for k, v in t.items()} == {
+        "baro": 13,
+        "trace": 34,
+        "first": 63,
+        "plain": 61,
+        "extra": 85,
+        "priority": 71,
+        "gap": 66,
+        "disagree": 66,
+        "free": 80,
+    }
+    assert all(v["n"] == 90 and v["missing"] == 0 for v in t.values())
+    assert r["random"]["expected_hits"] == [69, 1]
+    assert obj["diagnostics"]["probability_at_least_priority"] == pytest.approx(
+        0.23529063217619092
+    )
+    assert obj["diagnostics"]["complete_windows"]["methods"]["priority"] == {
+        "hits": 70,
+        "selected": 30,
+    }
+    assert t["extra"]["vs_plain"]["gain"] == 25 and t["extra"]["vs_plain"]["loss"] == 1
+    assert (
+        t["priority"]["vs_plain"]["gain"] == 10
+        and t["priority"]["vs_plain"]["loss"] == 0
+    )
+    assert t["priority"]["vs_first"]["loss"] == 2
+    assert t["extra"]["conditional"]["send"]["extra_only_fix"] == 5
+    assert t["extra"]["conditional"]["hold"]["extra_only_fix"] == 18
+    assert t["priority"]["conditional"]["send"]["n"] == 0
+    assert t["free"]["selected"] == 66
+    assert t["first"]["send"] == {"n": 39, "hits": 34}
+    assert len(r["groups"]["pair"]) == 30
+    assert all(g["n"] == 3 for g in r["groups"]["pair"])
+    mistaken = [
+        k
+        for k, v in r["cases"].items()
+        if v["first"]["dispatch"] == "send" and not v["hits"]["first"]
+    ]
+    assert mistaken == ["q030", "q032", "q047", "q056", "q075"]
+    for k in mistaken:
+        row = r["cases"][k]
+        assert row["first"]["service"] == "redis"
+        assert row["extra"] == {"service": "currencyservice", "dispatch": "send"}
+        assert row["hits"]["extra"] and not row["hits"]["plain"]
+
+
+def test_rendered_tickets_match_published_records():
+    data = view.frames()
+    assert len(data["cases"]) == 90
+    assert view.PAGE.read_text("utf8") == view.render(data)
+    assert all(len(policy["selected"]) == 30 for policy in data["policies"])
+    for key in ("q001", "q026", "q027"):
+        row = data["cases"][key]
+        assert row["extra"] != row["truth"]
+        assert (
+            row["truth"]
+            in s.schema(s.inputs()[key]["services"], False)["properties"]["service"][
+                "enum"
+            ]
+        )

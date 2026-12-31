@@ -2736,6 +2736,40 @@ def evidence_review_observation(folder):
     )
 
 
+def queue_result(folder):
+    for name, digest in (
+        (
+            "QUEUE_EVIDENCE.json",
+            "0c451895b564ce895988550e0aaff6f407313322ef082b2e1ce88d7d889540d7",
+        ),
+        (
+            "QUEUE_REQUESTS.json",
+            "31c15db2eb96dcc2cf230328259a018d8de5d926e1e137bb7d90bb34084da71d",
+        ),
+        (
+            "QUEUE_RESULTS.json",
+            "74d930aa46868e834617f9e5a33e503b62b465ef3b51e3bc9d8210bd20d4b17f",
+        ),
+        (
+            "QUEUE_RESULTS.html",
+            "69649633e28bc95899e30c130565d26bb7c85b92f4cc3ce47b3b54cf32c17115",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for queue_result")
+    return (
+        "**[外部 90 张工单，全补追踪后 5 张明确误派全部改对](HARNESS_TRANSFER.md#第三百二十九轮结果)。** "
+        "五张都把汇率服务误判为 Redis。只复核命中 61/90，全补追踪 85/90。"
+        "按模型优先级只补 30 张命中 71，随机期望 69。入选的全是暂缓工单，五张明确误派一张也没选中。"
+        "[按条件查看每单](QUEUE_RESULTS.html)。"
+    )
+
+
 def rpc_split_result(folder):
     for name, digest in (
         (
@@ -4783,6 +4817,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{queue_result(folder)}
 
 {rpc_split_result(folder)}
 
