@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 from scripts import harness_session as h
 
 DOC = Path(__file__).resolve().parents[1] / "docs" / "TELECOM_COVERAGE.json"
-DIGEST = None
+DIGEST = "a9c29c68e7f0b0a37fac614eca65a7b7cb35e69139468ca7bedcbed5b1d956be"
 REV = "7a29a7c3600cc07b7760a6c5097d36ac8573f039"
 BASE = "https://huggingface.co/datasets/cdreetz/OpenRCA/resolve/" + REV + "/Telecom/"
 DAY = "2020-04-11"
