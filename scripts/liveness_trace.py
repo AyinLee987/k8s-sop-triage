@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 
+from scripts import cited_page_result as citation
 from scripts import liveness_result as result
 from scripts import probe_retention_result as retention
 from scripts import release_checks as quota
@@ -14,6 +15,8 @@ TAG = "<!--EARLY_READS-->"
 
 
 def frames():
+    changes = citation.verified()
+    variant = citation.c.verified()["cases"]
     data = result.verified()
     late = retention.verified()
     logbook = retention.r.verified()["full"]
@@ -57,6 +60,20 @@ def frames():
             "gold": truth[k],
         }
         need(set(rows[k]["votes"]) == set(result.score.RUNS))
+        if k in variant:
+            changeset = changes["scores"]["cases"][k]
+            rows[k]["change"] = {
+                "cited": variant[k]["cited"],
+                "control": variant[k]["control"],
+                "votes": changes["refs"][k],
+                "exact": {a: v["exact"] for a, v in changeset["arms"].items()},
+            }
+            for a, expected in rows[k]["change"]["exact"].items():
+                choices = [changes["refs"][k][a + i] for i in "1234"]
+                need(
+                    sum(v is not None and v.keys() == truth[k].keys() for v in choices)
+                    == expected
+                )
         need(set(rows[k]["follow"]["votes"]) == {"E1", "E2", "L1", "L2"})
         need(rows[k]["follow"]["tools"][: len(pages["kinds"])] == pages["kinds"])
     # Verify both the raw choices and the three unions used by the browser.

@@ -30,6 +30,12 @@ td.good{background:var(--mint)}.yes{color:#066345}.no{color:#984821}.rule{color:
 #rows tr.slow:not(.active){background:#eff7f6}.note{margin:14px 0 0;font-size:14px;color:#4c6471}
 @media(max-width:890px){#data{grid-template-columns:1fr}section{padding:12px}#votes td,#votes th{overflow-wrap:anywhere;font-size:13px}}
 @media(max-width:500px){main{padding-top:14px}#votes td:first-child{font-size:12px}td,th{font-size:13px;padding:6px 3px}nav{gap:5px}nav button{padding:6px 9px}}
+#change{margin-top:16px;overflow-wrap:anywhere}
+#change td,#change th{text-align:left}
+#change td:last-child,#change th:last-child{text-align:right}
+#change td:first-child{width:30%}
+#change tbody tr:nth-child(odd){border-top:2px solid var(--line)}
+#change th:last-child{width:20%}
 </style>
 <header><div class="top"><p>集群排障　/　调查交接　/　R352 · R356</p><h1>慢探针能补回哪个服务？</h1>
 <p>11 场既有调查 · 每种材料独立读两遍 · 6.2 Sol high</p></div></header>
@@ -52,6 +58,13 @@ td.good{background:var(--mint)}.yes{color:#066345}.no{color:#984821}.rule{color:
 <p class="note">慢指成功检查里超过 100 毫秒的次数。破折号表示未提供。浅青行符合所选规则。失败优先计入，C 也计入至少四次成功且其中八成或以上慢的有效行。</p>
 <h2 style="margin-top:14px" id="tool-title">原调查的早期查询</h2><p id="tools"></p>
 </section></div>
+<section id="change" hidden>
+<div class="line"><h2>单独加上或撤掉被引用的日志，有什么变化？</h2>
+<label>独立复测　<select id="sample"><option value="1">第一遍</option><option value="2">第二遍</option><option value="3">第三遍</option><option value="4">第四遍</option></select></label></div>
+<p id="match" class="quiet"></p>
+<div id="variants"></div>
+<p class="note">仅在 FL01、FL09 复测。每种材料独立读四遍，编号按原调查保留。被引页来自上一批的选择。对照页来自其他服务。整页增删也会改变服务名、查询参数和长度，不能据此锁定具体一句话。</p>
+</section>
 <section style="margin-top:16px;overflow-wrap:anywhere" id="release-block">
 <h2>如果把降配服务也列进去？</h2>
 <p class="quiet" id="origin"></p>
@@ -117,6 +130,22 @@ function release(grade){
  }
  el("quota").innerHTML=html;
 }
+function changes(){
+ const data=rec.change,grade=el("grade").checked;
+ el("change").hidden=!data||el("view").value!=="time";
+ if(el("change").hidden)return;
+ const title=x=>"#"+x.n+" "+x.service+"（"+x.chars+" 字）";
+ el("match").textContent="被引页 "+title(data.cited)+"　对照页 "+title(data.control);
+ const labels={E:"早期原样",L:"全部原样",A:"早期加被引页",B:"早期加对照页",C:"全部撤被引页",D:"全部撤对照页"};
+ const i=el("sample").value;
+ const cells=Object.entries(labels).filter(([a])=>Object.hasOwn(data.exact,a)).map(([a,title])=>{
+  const answer=data.votes[a+i];
+  const list=answer===null?"无效":Object.entries(answer).map(([name,no])=>name+" #"+no).join("、")||"未定";
+  return "<tr><td>"+title+"</td><td>"+list+"</td>"+(grade?"<td>"+data.exact[a]+"/4</td>":"")+"</tr>";
+ }).join("");
+ el("variants").innerHTML="<table><thead><tr><th>材料</th><th>第 "+i+" 遍选择及引用</th>"+(grade?"<th>四遍中全对</th>":"")+"</tr></thead><tbody>"+cells+"</tbody></table>";
+}
+el("sample").onchange=changes;
 function render(){
  selected=Object.hasOwn(source,location.hash.slice(1))?location.hash.slice(1):"FL04";
  rec=source[selected];
@@ -129,6 +158,7 @@ function render(){
  el("scope").textContent=selected+"　前 "+rec.tools.length+" 次"+(compare?" → 全部 "+rec.follow.tools.length+" 次":"")+"查询，探针在调查前 "+(rec.ready/1000).toFixed(1)+" 秒读完";
  const grade=el("grade").checked;
  release(grade);
+ changes();
  el("gold").hidden=!grade;
  el("gold").textContent=grade?"参考服务　"+Object.keys(rec.gold).join("、")+"。只核对名单，未评机制。":"";
  if(grade){
