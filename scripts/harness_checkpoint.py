@@ -2736,6 +2736,30 @@ def evidence_review_observation(folder):
     )
 
 
+def scale_check_observation(folder):
+    for name, digest in (
+        (
+            "SCALE_CHECK.json",
+            "19b22717f2b7f72487a78e373e120d68f57ce813742fa4d66fb23ff59d2fd72e",
+        ),
+        (
+            "SCALE_CHECK_RESULT.json",
+            "ddc381c0e56d789c4aaf05de5b939e5a93e1058874fb12047cf244886eac6f21",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for scale_check_observation")
+    return (
+        "**[延迟分数超过万亿，实际升了多少？](HARNESS_TRANSFER.md#第四百零四轮结果)** q015 头一分钟峰值只上升约 2.5%，q060 却达到约 48 倍。两题前窗都只有相邻的两个浮点值。"
+        "三分钟时设分母下限让指标榜首从 75/90 到 76/90，仅 q015 改对。不据此调整线上排序。"
+    )
+
+
 def early_ranking_check(folder):
     for name, digest in (
         (
@@ -6818,6 +6842,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{scale_check_observation(folder)}
 
 {early_ranking_check(folder)}
 
