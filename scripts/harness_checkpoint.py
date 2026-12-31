@@ -2736,6 +2736,27 @@ def evidence_review_observation(folder):
     )
 
 
+def omitted_scope_observation(folder):
+    for name, digest in (
+        (
+            "OMITTED_SCOPE.json",
+            "f3d44275a6b3032d18075399e77ff59652eaff1f346a7345ea4cdcf1e91131c1",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for omitted_scope_observation")
+    return (
+        "**[降配方向值不值得看？](HARNESS_TRANSFER.md#第四百三十三轮结果)** "
+        "只核相邻版本可比、当前有限流，两处共同遗漏仍都能提示。再要求降配净增 0 项。"
+        "全服务按比例排名，两次榜首都是后台同步。"
+    )
+
+
 def omitted_cpu_observation(folder):
     for name, digest in (
         (
@@ -7761,6 +7782,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{omitted_scope_observation(folder)}
 
 {omitted_cpu_observation(folder)}
 
