@@ -28,3 +28,30 @@ def test_diagnostic_replay_is_separate_from_frozen_gate():
     assert not any(x["review"]["generic"]["service"] == x["target"] for x in inspected)
     for group in ("S", "E"):
         assert result["score"]["all"]["sources"][group]["order"] == 90
+
+
+def test_exploratory_reader_only_audit():
+    from scripts import option_audit as post
+
+    x = post.describe(view.frames()["cases"])
+    assert x["outside_development"] == ["q022", "q046", "q058", "q065", "q079"]
+    assert set(x["cases"]) == set(x["outside_development"]) | {"q027"}
+    for k, state in x["status"].items():
+        assert state == (
+            "already_flagged" if k in ("q027", "q065") else "initially_correct"
+        )
+    for a in ("S", "E"):
+        assert x["sources"][a]["after"] == 85
+        assert not x["sources"][a]["loss"]
+
+
+def test_exploratory_audit_keeps_sends_and_charges_harm():
+    from scripts import option_audit as post
+
+    sample = {"service": "a", "dispatch": "hold", "votes": ["b", "b"]}
+    entries = {"first": None, "S": sample, "E": {**sample, "dispatch": "send"}}
+    x = post.describe({"id": {"target": "a", "known": False, "entries": entries}})
+    assert x["sources"]["S"]["loss"] == ["id"] and x["sources"]["S"]["after"] == 0
+    assert x["sources"]["E"]["selected"] == [] and x["sources"]["E"]["after"] == 1
+    assert x["status"] == {"id": "missing"}
+    assert post.readout({**sample, "votes": ["b", "c"]}) is None

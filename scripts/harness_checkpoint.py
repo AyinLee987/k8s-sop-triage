@@ -2736,6 +2736,60 @@ def evidence_review_observation(folder):
     )
 
 
+def option_result(folder):
+    for name, digest in (
+        (
+            "OPTION_ORDER.json",
+            "e9cc1c8d18cd657f534ad34d0828a8979d315cefe65e18de9dfb4be02bc23e13",
+        ),
+        (
+            "OPTION_CHECKS.json",
+            "bebf4b407d9bec88323d93b8a57c5229ea0a09ac4ce38d51308541a5b7e94787",
+        ),
+        (
+            "OPTION_REQUESTS.json",
+            "d439f351ef86117dae66ce37af77e4fd440f9da5729dfa47086ddf7b9edc3277",
+        ),
+        (
+            "OPTION_RESULTS.json",
+            "8552ee3b6a7776b121a6f5619b802db98137d8683d2abd222992e5d0f6609f79",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for option_result")
+    return (
+        "**[在交接时定位到 4 张由对改错的工单](HARNESS_TRANSFER.md#第三百三十轮结果)。** "
+        "同样补追踪，服务在前答对 82/90，依据在前 81/90。两组都愿直接派错同样的 2 张。"
+        "盲读指出 7 份文字与服务选择冲突，涉及 6 张。4 张首次登记正确，2 张首次已冲突。"
+        "严格规则只认出 1 份新答且来自开发题。没有启用自动回填。[逐张对照](OPTION_RESULTS.html)。"
+    )
+
+
+def incident_coverage(folder):
+    for name, digest in (
+        (
+            "INCIDENT_COVERAGE.json",
+            "b876a07cdd64be757ae705a578fa93db4a31dddb503925941d7c447cc580ec2f",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for incident_coverage")
+    return (
+        "**[Redis 类故障不能直接当作 Redis 服务定位题](HARNESS_TRANSFER.md#第三百三十一轮结果)。** "
+        "RCA-100 抽查 12 题，告警触发时 9 题能对齐指标、追踪和评分对象。4 张 Redis 不可用只对齐 1 张，根因对象名都不含 Redis。暂不扩测。"
+    )
+
+
 def queue_result(folder):
     for name, digest in (
         (
@@ -4817,6 +4871,10 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{option_result(folder)}
+
+{incident_coverage(folder)}
 
 {queue_result(folder)}
 
