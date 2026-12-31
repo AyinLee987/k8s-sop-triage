@@ -5,7 +5,7 @@ from scripts import operation_name as t
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("OPERATION_NAME_RUN.json")
-DIGEST = None
+DIGEST = "bdacbf6c19ca7c2cd0e9d1a119f60339f5421fc7e52e4d6cbd4916222edaca15"
 
 
 def collect(root):
