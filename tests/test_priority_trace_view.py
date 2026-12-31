@@ -22,6 +22,12 @@ def test_embedded_records_and_filter_counts():
     assert sum(bool(r["first"]) for r in data) == 30
     assert sum(not r["passed"] for r in data) == 18
     assert sum(len(r["speech"]) for r in data) == 88
+    early = [r["registration"] for r in data]
+    assert sum(not x["refs"] for x in early) == 8
+    assert sum(set(x["refs"]) == set(x["targets"]) for x in early) == 13
+    assert sum(len(set(x["refs"]) - set(x["targets"])) for x in early) == 20
+    assert sum(x["short"] for x in early) == 468
+    assert sum(x["available"] for x in early) == 523
     assert sum(len(r["notes"]) for r in data) == 2
     assert {r["case"]: r["upstream"] for r in data if r["upstream"]} == {
         "FL03-r1": [{"service": "cartservice", "peer": False, "logs": [4, 5, 23, 24]}],
@@ -33,6 +39,11 @@ def test_embedded_records_and_filter_counts():
         ],
     }
     for r in data:
+        assert set(r["registration"]["refs"].values()) <= {
+            event[0]
+            for batch in r["batches"][: r["registration"]["cut"]]
+            for event in batch
+        }
         for ch, services in r["mentions"].items():
             assert services.keys() <= v.boutique.SERVICES
             for turns in services.values():

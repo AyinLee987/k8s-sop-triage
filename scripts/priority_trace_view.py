@@ -8,7 +8,7 @@ from pathlib import Path
 
 from scripts import harness_session as h
 from scripts import priority_visibility as view
-from scripts import upstream_result
+from scripts import relay_checkpoint, upstream_result
 from triage import boutique
 from triage.redecision import require
 
@@ -157,7 +157,30 @@ def frames():
         require(h.digest(linked) == anchor[group]["digest"])
     require(len(results) == 42 and results.keys() == labels.keys() == visible.keys())
     add_mentions(results)
+    add_registration(results)
     return [results[k] for k in sorted(results)]
+
+
+def add_registration(results):
+    stage = relay_checkpoint.verified()
+    plan = relay_checkpoint.s.verified()
+    require(stage["initial"].keys() == results.keys())
+    for j, (k, _) in plan["first"].items():
+        p = plan["pages"][k]
+        mark = stage["first"]["part"]["records"][j]["marks"]
+        case = results[k]
+        require({o["name"] for o in case["causes"]} == set(stage["truth"][k]))
+        positions = {
+            n: t for t, batch in enumerate(case["batches"], 1) for n, *_ in batch
+        }
+        require(all(positions[n] <= p["cut"] for n in p["early"]["usable"]))
+        case["registration"] = {
+            "cut": p["cut"],
+            "available": len(p["early"]["usable"]),
+            "short": p["early"]["abridged"],
+            "refs": mark["refs"] if mark is not None else None,
+            "targets": stage["truth"][k],
+        }
 
 
 def add_mentions(results):
