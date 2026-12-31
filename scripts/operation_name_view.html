@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>遮住操作名，服务选择变了吗？ · R407</title>
+<style>
+:root{--ink:#153147;--muted:#526779;--line:#d5e1ea;--blue:#0d588a;--red:#883323}
+*{box-sizing:border-box}
+body{margin:0;background:#f2f6f9;color:var(--ink);font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1020px,94%);margin:20px auto;overflow-wrap:anywhere}
+h1,h2,p{margin:0}h1{font-size:clamp(22px,5vw,30px);margin:4px 0}h2{font-size:18px}
+small,.note,footer{font-size:13px;color:var(--muted)}
+header small,summary{color:var(--blue);font-weight:650}
+section{background:white;border:1px solid var(--line);border-radius:11px;padding:15px 18px;margin:12px 0}
+.row,nav,label{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.row{justify-content:space-between}
+button,select,label,summary,input{font:inherit;cursor:pointer;max-width:100%}
+button,select{color:inherit;background:white;border:1px solid #a8bfcd;border-radius:7px;padding:6px 9px}
+button:hover,select:hover{border-color:var(--blue);background:#ebf6ff}
+:focus-visible{outline:3px solid #bc621f;outline-offset:2px}
+nav{margin-bottom:12px}label{font-size:14px}input{width:17px;height:17px;accent-color:var(--blue)}
+p,details{margin-top:6px}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px;margin-top:8px}
+th,td{text-align:center;border-bottom:1px solid var(--line);padding:6px}
+thead{color:var(--muted);background:#f2f6fa;font-size:13px}
+th:first-child{width:34%;text-align:left}
+#answers{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin:10px 0}
+article{background:#f1f5f8;border-radius:7px;padding:9px 10px}
+article b,article span{display:block;font-size:14px}
+article b{margin:4px 0}
+.good{color:#06614d}.bad{color:var(--red)}
+.X{background:#e7f4ff}.C{background:#fff2d9}
+#trace th,#trace td{text-align:left}
+#trace th:first-child{width:10%}
+#trace th:nth-child(2){width:30%}
+#trace th:nth-child(4){width:18%}
+#trace td:last-child{font-weight:bold}
+#trace tr.X td:last-child{color:var(--blue)}
+#trace tr.C td:last-child{color:#79450b}
+@media(max-width:760px){
+  section{padding:12px}
+  #answers{grid-template-columns:repeat(2,minmax(0,1fr))}
+  article:first-child{grid-column:1/-1}
+}
+@media(max-width:550px){
+  nav{display:grid;grid-template-columns:1fr 1.25fr 1fr}
+  #filter{grid-column:1/-1}
+  select,button{font-size:14px;padding:6px}
+  th,td{font-size:13px;padding:6px 3px}
+  #trace,#trace tbody{display:block}
+  #trace thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #trace thead th:nth-child(n){width:auto}
+  #trace tbody tr{display:grid;grid-template-columns:auto 1fr auto;gap:6px;margin:6px 0;padding:8px;border:1px solid var(--line);border-radius:6px}
+  #trace tbody th:first-child{width:auto}
+  #trace tbody th,#trace td{padding:0;border:0;min-width:0}
+  #trace td:nth-child(2){color:var(--muted)}
+  #trace td:nth-child(3){grid-column:1/-1;grid-row:2}
+  #trace td:nth-child(4){grid-column:3;grid-row:1}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R407　 /　购票系统　 /　操作名对照</small>
+  <h1>遮住操作名，服务选择变了吗？</h1>
+  <p>O 原样重跑。X 遮住以 <code>find ts.</code> 开头或含 <code>Repository.</code> 的操作名。C 只遮等量的其他可读名称。</p>
+</header>
+<section>
+  <h2 id="scope"></h2>
+  <p id="absence" class="note"></p>
+  <table aria-label="以注入服务核对选择">
+    <thead><tr><th>比较范围</th><th>共计</th><th>改对</th><th>改坏</th><th>新增愿派错</th></tr></thead>
+    <tbody id="summary"></tbody>
+  </table>
+  <p id="stable"></p>
+  <details>
+    <summary>怎样配对和计算稳定纠正？</summary>
+    <p>C 为每个目标名选一个出现次数相同、各次排名距离之和最小的其他名称。配不齐就不设 C。三组共同样本只计 O、X、C 都有回答的工单。</p>
+    <p>旧 B、D 与本次 O 都选错同前缀的 MongoDB，X 选对才计稳定纠正。反向要求前三次都选对，X 改选同前缀的 MongoDB。B 和 D 来自第 405 轮，未展示给本轮答题者。</p>
+    <p id="exposure"></p>
+  </details>
+</section>
+<section>
+  <nav aria-label="选择工单">
+    <select id="filter" aria-label="筛选条件"></select>
+    <button id="prev">上一张</button>
+    <select id="ticket" aria-label="工单编号"></select>
+    <button id="next">下一张</button>
+  </nav>
+  <div class="row"><h2 id="title"></h2><small id="group"></small></div>
+  <div id="answers"></div>
+  <p id="change"></p>
+</section>
+<section>
+  <div class="row">
+    <h2>哪些行换了名字？</h2>
+    <label><input type="checkbox" id="only" checked>仅看替换行</label>
+  </div>
+  <p id="counts"></p>
+  <p class="note">按原追踪排名排列。蓝色为 X，浅黄为 C，各自只替换标出的名称。记录方、数值和行序保持不变。</p>
+  <table id="trace" aria-label="逐行查看操作名替换">
+    <thead><tr><th>排名</th><th>记录方</th><th>原操作名</th><th>组别与替换名</th></tr></thead><tbody></tbody>
+  </table>
+</section>
+<footer>追踪没有可解析的状态码，无法判断报错次数。记录方的等待时间不能直接说明数据库执行慢。这批工单没有真实数据库故障，结果只反映对文字变化的敏感性，不能据此自动改派。</footer>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),data=JSON.parse(el('data').textContent);
+const {tickets,main,all,missing,complete}=data,keys=Object.keys(tickets).sort();
+const filter=el('filter'),menu=el('ticket'),sets={};
+function add(box,tag,text='',cls=''){
+  const n=document.createElement(tag);n.textContent=text;n.className=cls;box.append(n);return n;
+}
+function option(key,name,ids){
+  sets[key]=ids;
+  const o=new Option(name+'（'+ids.length+'）',key);
+  o.disabled=!ids.length;filter.add(o);
+}
+function summary(label,group,pair){
+  const row=add(el('summary'),'tr'),p=group.pairs[pair];
+  add(row,'th',label).scope='row';
+  for(const n of [group.ids.length,p.gain.length,p.loss.length,p.new_wrong_send.length])add(row,'td',n);
+}
+el('scope').textContent='入组 '+keys.length+' 张，三组齐全 '+main.ids.length+' 张';
+el('absence').textContent='未配到 C '+data.unmatched.length+' 张。已安排但缺答的有 O '+missing.O.length+' 张、X '+missing.X.length+' 张、C '+missing.C.length+' 张。';
+summary('三组齐全 O → X',main,'OX');
+summary('三组齐全 C → X',main,'CX');
+summary('全部配对 O → X',all,'OX');
+el('stable').textContent='三组齐全中，'+main.opportunity.length+' 次机会里稳定纠正 '+main.stable_fix.length+' 张，反向 '+main.reverse_opportunity.length+' 次机会里改错 '+main.stable_reverse.length+' 张。'+(data.passed?'通过预设条件。':'未通过预设条件。');
+if(complete.X)el('exposure').textContent='三组齐全时，'+['X','C'].map(a=>a+' 共替换 '+complete[a].rows+' 行，涉及首行 '+complete[a].first.length+' 张，排名中位数 '+complete[a].median_rank).join('。')+'。';
+option('any','全部入组',keys);
+option('main','三组齐全',main.ids);
+option('all','全部 O、X 配对',all.ids);
+for(const [name,group] of [['三组齐全',main],['全部配对',all]]){
+  for(const [id,label] of [['gain','改对'],['loss','改坏'],['new_wrong_send','新增愿派错']])
+    option((group===main?'main_':'all_')+id,name+' O → X '+label,group.pairs.OX[id]);
+  for(const [id,label] of [['stable_fix','稳定纠正'],['stable_reverse','稳定反向']])
+    option((group===main?'main_':'all_')+id,name+' · '+label,group[id]);
+}
+option('unmatched','未配到 C',data.unmatched);
+for(const id of 'OXC')option('missing'+id,id+' 缺答',missing[id]);
+function table(t){
+  const body=el('trace').tBodies[0];body.replaceChildren();
+  t.trace.forEach(([src,op,arm,alias],i)=>{
+    if(!arm&&el('only').checked)return;
+    const row=add(body,'tr','',arm||'');
+    add(row,'th',i+1).scope='row';add(row,'td',src);add(row,'td',op);
+    add(row,'td',arm?arm+' → '+alias:'不变');
+  });
+  const counts=Object.entries(t.delta).map(([a,v])=>{
+    const n=t.trace.filter(r=>r[2]===a).length;
+    return a+' 替换 '+n+' 行，提示长度'+(v===0?'不变':(v>0?'增加 ':'减少 ')+Math.abs(v)+' 字符');
+  });
+  if(!('C' in t.delta))counts.push('没有可配对的 C');
+  el('counts').textContent=counts.join('。')+'。';
+}
+function show(k){
+  if(!sets[filter.value].includes(k))filter.value='any';
+  menu.replaceChildren();
+  for(const id of sets[filter.value])menu.add(new Option(id,id));
+  menu.value=k;
+  const t=tickets[k],answers=t.answers;
+  el('title').textContent=k+' · 注入 '+t.target;
+  const cohort=main.ids.includes(k)?'三组齐全':all.ids.includes(k)?'仅计 O、X 配对':'未进入配对';
+  const type={find:'仅 find',repository:'仅 Repository',both:'两类同时出现'};
+  el('group').textContent=type[t.group]+' · '+cohort;
+  el('answers').replaceChildren();
+  for(const [a,label] of Object.entries({O:'O 原样',X:'X 遮查询名',C:'C 遮其他名',B:'旧 B',D:'旧 D'})){
+    const r=answers[a],card=add(el('answers'),'article','',a);
+    add(card,'small',label);
+    if(!r){add(card,'b',a in answers?'缺答':'未配到');continue}
+    add(card,'b',r.service);
+    const hit=r.service===t.target;
+    add(card,'span',(r.dispatch==='send'?'愿派':'暂缓')+' · '+(hit?'选对':'选错'),hit?'good':'bad');
+  }
+  const changes=[];
+  if(all.ids.includes(k)){
+    const p=all.pairs.OX;
+    const result=p.gain.includes(k)?'改对':p.loss.includes(k)?'改坏':answers.X.service===answers.O.service?'服务不变':'换了服务，仍错';
+    changes.push('O → X '+result);
+    if(p.new_wrong_send.includes(k))changes.push('新增愿派错');
+    if(all.stable_fix.includes(k))changes.push('稳定纠正');
+    if(all.stable_reverse.includes(k))changes.push('稳定反向');
+  }else changes.push('O 或 X 缺答，无法比较');
+  el('change').textContent=changes.join(' · ');
+  table(t);
+  if(location.hash!=='#'+k)history.replaceState(null,'','#'+k);
+}
+function step(n){show(menu.options[(menu.selectedIndex+n+menu.length)%menu.length].value)}
+function route(){
+  const k=location.hash.slice(1);
+  show(keys.includes(k)?k:keys.includes('t046')?'t046':keys[0]);
+}
+el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
+el('only').onchange=()=>table(tickets[menu.value]);
+menu.onchange=()=>show(menu.value);filter.onchange=()=>show(sets[filter.value][0]);
+filter.value='any';window.addEventListener('hashchange',route);route();
+</script>
+</body>
+</html>
