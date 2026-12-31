@@ -5,7 +5,7 @@ from scripts import startup_review_run as receipts
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("CUE_WITHDRAWAL_AUDIT.json")
-DIGEST = None
+DIGEST = "8feb249e288ceb3ab4bccec129268632056575a0ccf1680915e77b0396b1b968"
 
 
 def collect(root):
