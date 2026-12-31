@@ -12602,3 +12602,12 @@ R337 每张代码题有原名、匿名两种呈现。沿用 R339 同一批 180 �
 - **第 13 笔。** 以当前窗开始为零，PING 在 110.808 ms 已发出。同笔 HMGET 在 302.265 ms 转发，PING 在 586.822 ms 返回，GetCart 在 587.863 ms 返回。期间多个周期因前一笔在途而跳过。事后 PING 在 587.922 ms 才发出，耗时约 0.124 ms。两个 PING 各自反映当时的状态。
 - **各项核对。** 两档新增的 16、4 次命中都逐条核过真实转发后交集。100 ms 档交集为 277–296 ms。16、6 次命中各自来自不同探测，没有一条被两单重复使用。两个延迟截止与立即交接相同，没有多发探测，仍需保留历史。错位对照可算的 Redis 与购物车各 16 笔、健康 27 笔。
 - **取舍。** 通过预设的保留条件。但 100 ms 档提前 400 ms 仍命中 9 笔。台架在命令放行前已暂停 Redis，大段等待会覆盖人工扣留期。该做法适合提示回看那段时间的异常，不能凭重叠指认单笔因果，更不能用事后快回复自动排除。已有同笔计时仍应优先使用。无新模型、集群或探测请求。
+
+## 第四百四十三轮提案 v1
+
+**能保住原来指中的排除句，同时补出被错排的对象吗？** 第 440 轮能精确指出排除栏。回到第 297 轮的旧稿，问题句经常合写多个服务。任务当时要求每条只选一个，四读都碰到原句，却仅一读把目标和原句放在同一条。只关注下一班看到哪些对象，不把新增名字算作提出了正确申请。
+
+- **先排查时间提示能否直接接入。** [Jaeger 1.61 ES](https://github.com/jaegertracing/jaeger/blob/v1.61.0/plugin/storage/es/spanstore/reader.go#L599-L605)按开始时间，[Tempo vParquet4](https://github.com/grafana/tempo/blob/main/tempodb/encoding/vparquet4/block_search.go#L204-L216)在有结束列时查追踪重叠。项目 [OBI 配置](../monitoring/obi-values.yaml)关闭跟踪导出，[Alloy](../monitoring/alloy-values.yaml)收 CRI 日志，[Prometheus 直方图](https://prometheus.io/docs/practices/histograms/)只留聚合计数。不能假设默认有逐笔 PING。OBI 1.0 通用 TCP [接收路径](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/blob/v1.0.0/bpf/generictracer/k_tracer.c#L1155-L1215)能在进程读数据时处理回包，[方向切换时计结束](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/blob/v1.0.0/bpf/generictracer/protocol_tcp.h#L358-L371)，[Redis 转换](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/blob/v1.0.0/pkg/ebpf/common/redis_detect_transform.go#L434-L466)和[指标导出](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/blob/v1.0.0/pkg/export/prom/prom.go#L1382-L1388)不能保证等同第 439 轮的代理读数。这里只查配置和源码，没有实测 OBI。暂缓接入。
+- **一审修改。** 沿用 [AgentRx 的位置和证据](https://github.com/microsoft/AgentRx/blob/main/agentrx/invariants/checker.py#L664-L679)以及 [AgentDebugX 候选复查](https://github.com/AgentDebugX/AgentDebugX/blob/main/src/agentdebug/diagnose/profiles/deepdebug.py#L1-L19)的分工。固定第 297 轮 20 份 HolmesGPT 成稿、各读两遍、116 条原提醒，保留位置和原选。主法按引文从左到右，去重去原选后补前两个服务。另比不补、补全引文、补全相交排除清单对象列、只补另一读相交引文也提到的服务。对象仅作复核候选。第 292 轮模型判断只用于计分，不能用来补名。
+- **二审修改。** 使用项目全站服务名和移去 service 后缀的唯一短名，英文词边界、不区分大小写，别名冲突放弃。另报只用全名。先列原引文能覆盖的上限。旧服务按第 297 轮同条同引文计，新服务还必须有一处完整字面落在引文与目标原句的交集。清单同名、位置不合另列。按稿和每读分别列字符片段、服务、附带项和每新增命中的成本。已知局部、保留和有争议的实例只在实际入选时能核，不标其余为错。
+- **决定。** 只有两例各两读全部命中且不丢原选、按稿去重后的服务总数不超过原来的两倍，才保留主法作显示候选。两份原稿都已见，仅验能否找回，不估计新题成功率。复用旧稿，不开集群或模型。可执行。
