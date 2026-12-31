@@ -2736,6 +2736,30 @@ def evidence_review_observation(folder):
     )
 
 
+def cap_audit_check(folder):
+    for name, digest in (
+        (
+            "CAP_CHOICES.json",
+            "8b9a47237f75cb036819dff565ba6c06f432a7662ab570aa45145990fb189deb",
+        ),
+        (
+            "CAP_AUDIT.json",
+            "f7778c40520ca98706c3b25f49d04222bf3d61ab115b29a7cc3ec6e004bd1384",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for cap_audit_check")
+    return (
+        "**[只看 CPU 上限就能猜中 7/7 道验证题的 CPU 服务集合](HARNESS_TRANSFER.md#第三百五十四轮结果)。** "
+        "在 11 题上观察到 server 上限不高于 30m 的规律，固定后在其余 7 题都成立。5 道复用了配置。不能据此认定模型用了捷径，原成绩保留。"
+    )
+
+
 def release_budget_check(folder):
     for name, digest in (
         (
@@ -5516,6 +5540,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{cap_audit_check(folder)}
 
 {release_budget_check(folder)}
 
