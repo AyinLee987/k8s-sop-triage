@@ -6,7 +6,7 @@ from scripts import rpc_result as usage
 
 p, h, need = sessions.p, sessions.h, sessions.need
 DOC = p.DOC.with_name("LIVENESS_RESULTS.json")
-DIGEST = None
+DIGEST = "8e07029358bb267b09798633ed0ccb5c958af8c752ed454ef9eebaa97eb4c190"
 
 
 def public():

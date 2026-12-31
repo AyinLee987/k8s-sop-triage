@@ -78,6 +78,20 @@ function cell(a,rule,i,grade){
  if(added)s+='<div class="rule">+ '+name(added)+'</div>';
  return '<td class="'+(ok?'good':'')+'">'+(s||'未定')+(ok?'<div class="yes">名单全对</div>':'')+'</td>';
 }
+function stable(title,a,rule){
+ let passed=0;
+ for(const row of Object.values(source)){
+  const extra=rule&&row.rules[rule].length===1?row.rules[rule]:[];
+  const same=["1","2"].every(i=>{
+   const vote=row.votes[a+i];
+   if(vote===null)return false;
+   const names=new Set([...vote.map(item=>item[0]),...extra]);
+   return names.size===Object.keys(row.gold).length&&[...names].every(n=>n in row.gold);
+  });
+  if(same)passed++;
+ }
+ return title+" "+passed+"/"+Object.keys(source).length;
+}
 function render(){
  selected=Object.hasOwn(source,location.hash.slice(1))?location.hash.slice(1):"FL04";
  rec=source[selected];
@@ -86,6 +100,12 @@ function render(){
  const grade=el("grade").checked;
  el("gold").hidden=!grade;
  el("gold").textContent=grade?"参考服务　"+Object.keys(rec.gold).join("、")+"。只核对名单，未评机制。":"";
+ if(grade){
+  const line=document.createElement("div");
+  line.className="quiet";
+  line.textContent="全部工单两遍都全对　"+methods.map(m=>stable(...m)).join("　");
+  el("gold").appendChild(line);
+ }
  document.querySelector("#votes tbody").innerHTML=methods.map(([title,a,rule])=>"<tr><td>"+title+"</td>"+cell(a,rule,1,grade)+cell(a,rule,2,grade)+"</tr>").join("");
  el("tools").innerHTML=rec.tools.map((t,i)=>'<span id="r'+(i+1)+'">#'+(i+1)+' '+(labels[t]||t)+'</span>').join("　");
  el("detail").textContent="点按服务旁的编号，查看它引用的查询或存活检查。";panel();

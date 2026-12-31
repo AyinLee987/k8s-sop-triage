@@ -59,3 +59,26 @@ def test_render_data_only():
     doc = ui.render({"x": "</script>"})
     assert ui.TAG not in doc and doc.count("</script>") == 1
     assert "default-src 'none'" in doc
+
+
+def test_archived_records_and_chart_are_reproducible():
+    data = m.verified()
+    assert data["cost"]["calls"] == 66
+    info = ui.frames()
+    assert len(info) == 11
+    assert ui.DOC.read_text(encoding="utf8") == ui.render(info)
+    assert not data["eligible_double"]
+    for row in info.values():
+        for code, vote in row["votes"].items():
+            for name, n, kind in vote or ():
+                assert name in m.p.inp.NAMES
+                if n < m.p.PANEL:
+                    assert kind == row["tools"][n - 1]
+                else:
+                    assert code[0] != "A"
+                    source = row["rows"][n - m.p.PANEL]
+                    assert source["号"] == n and (
+                        (name != source["service"]) == (kind == "other_service")
+                    )
+                    if kind == "duration":
+                        assert code[0] == "C" and type(source["慢次数"]) is int
