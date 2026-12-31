@@ -58,8 +58,25 @@ def ticket(raw, history):
     return {"用户反馈": symptom, "监控": summary, "原始查询时钟UTC秒": int(stamp)}
 
 
+def check_batches(history):
+    """The issue turn can stand for a complete batch only after every reply arrived."""
+    pending = set()
+    for msg in history:
+        if msg["role"] == "assistant":
+            require(not pending)
+            calls = msg.get("tool_calls") or []
+            pending = {call["id"] for call in calls}
+            require(len(pending) == len(calls))
+        elif msg["role"] == "tool":
+            cid = msg["tool_call_id"]
+            require(cid in pending)
+            pending.remove(cid)
+    require(not pending)
+
+
 def pages(raw):
     history = source.source.seal.messages(raw)
+    check_batches(history)
     rows = receipt.audit(history, raw["tool_calls"])
     by_id = {c["tool_call_id"]: c for c in raw["tool_calls"]}
     calls = [

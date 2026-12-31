@@ -41,6 +41,7 @@ def test_only_complete_visible_replies_and_no_author_text(monkeypatch):
             "tool_calls": [{"id": x["tool_call_id"]} for x in raw["tool_calls"]],
         }
     ]
+    history.extend({"role": "tool", "tool_call_id": str(n)} for n in (1, 2, 3, 4))
     rows = [
         {"turn": t, "issued": n, "outcome": "returned"}
         for n, t in enumerate([1, 2, 8, 9], 1)
@@ -56,6 +57,16 @@ def test_only_complete_visible_replies_and_no_author_text(monkeypatch):
         for word in ("answer", "task", "skill", "late")
     )
     assert "early" in i.h.encode(early)
+
+
+def test_slow_reply_must_not_cross_an_assistant_turn():
+    pair = {"role": "assistant", "tool_calls": [{"id": "x"}, {"id": "y"}]}
+    x, y = ({"role": "tool", "tool_call_id": k} for k in "xy")
+    last = {"role": "assistant"}
+    i.check_batches([pair, y, x, last])
+    for messages in ([pair, y, last, x], [pair, x, x], [pair, y], [x, pair, y]):
+        with pytest.raises(ValueError):
+            i.check_batches(messages)
 
 
 def test_evidence_filter():
