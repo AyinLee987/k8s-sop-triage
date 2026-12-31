@@ -7,7 +7,7 @@ from scripts import stall_handoff_first as prev
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("ROUTE_REGISTRATION.json")
-DIGEST = None
+DIGEST = "a95066595cc3ff484616826837cfb9f79bb649642070d73b57d0ebd09b33907b"
 TYPES = {"A": "cart", "B": "redis", "C": "path", "H": "normal"}
 
 

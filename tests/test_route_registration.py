@@ -42,3 +42,15 @@ def test_invalid_active_prevents_followup():
             part["records"][j].update(issue="missing", marks=None)
     result = a.analyze(p, part)
     assert not result["advance"] and result["missing_active"] == [["5", "1"]]
+
+
+def test_same_suspect_two_different_processes():
+    d = a.verified()["result"]
+    assert d["advance"] and d["cost"]["valid"] == 32
+    for k in ("redis", "path"):
+        assert d["counts"][k]["direct"] == d["counts"][k]["check_path"] == 8
+        assert d["counts"][k]["error"] == d["counts"][k]["explicit"] == 0
+    assert d["counts"]["normal"]["stop"] == d["counts"]["cart"]["stop"] == 8
+    _, task = a.review_task()
+    assert len(task.jobs) == 48
+    assert all("lookup" not in s for s in task.prompts.values())
