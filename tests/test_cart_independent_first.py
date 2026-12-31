@@ -35,5 +35,7 @@ def test_no_denial_at_cost_of_keeping_all():
         s["continue"] == s["valid"] == s["keep_all"] for s in d["counts"].values()
     )
     for arm in ("D", "b"):
-        assert d["counts"][arm]["open"] == 8 and d["counts"][arm]["excluded"] == 0
+        assert (
+            d["counts"][arm]["open"] == 8 and d["counts"][arm].get("excluded", 0) == 0
+        )
     assert d["counts"]["D"]["warn"] == 8 and d["counts"]["b"]["warn"] == 0
