@@ -4,7 +4,7 @@ from scripts import override_audit as t
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("OVERRIDE_AUDIT_RUN.json")
-DIGEST = None
+DIGEST = "03bf5bb00c231cb1e42f221e17d231198a2a5addcb7faa0721cd8f068898c046"
 
 
 def collect(root):
