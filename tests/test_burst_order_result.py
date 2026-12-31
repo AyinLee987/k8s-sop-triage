@@ -23,3 +23,7 @@ def test_prevented_and_lost():
     assert x["u"]["guards"]["emitter"]["lost_cases"] == ["u023", "u028"]
     assert x["q"]["aliases"] == 186 and x["q"]["fixed_unknown"] == 0
     assert not x["q"]["after_mapping"]["hit"]
+
+
+def test_render():
+    assert r.t.DOC.with_suffix(".html").read_text(encoding="utf8") == r.render()
