@@ -15,8 +15,8 @@ def collect(root):
     return t.play(root)
 
 
-def unpack(plan, packet):
-    need(packet["input"] == t.DIGEST)
+def unpack(plan, packet, *, expected_input=t.DIGEST):
+    need(packet["input"] == expected_input)
     part = packet["part"]
     need(part["jobs"] == plan["jobs"] and part["seal"] == plan["seal"])
     need(part["records"].keys() == part["jobs"].keys())
