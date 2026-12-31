@@ -22,8 +22,8 @@ def widen(n, pair):
 def less(panel):
     out = deepcopy(panel)
     for win in ("前窗", "后窗"):
-        row = out[win]
-        row["上下界"] = widen(row["追踪总数"], row["上下界"])
+        row = panel[win]
+        out[win]["上下界"] = widen(row["追踪总数"], row["上下界"])
     return out
 
 

@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>放宽等待时间的计数范围，还愿意派单吗？ · R422</title>
+<style>
+:root{--ink:#133045;--dim:#4c667a;--line:#d5e2e8;--blue:#155a89;--light:#edf4f9;--teal:#086756;--red:#9e381e}
+*{box-sizing:border-box}
+body{margin:0;background:#f2f6f8;color:var(--ink);font:15px/1.52 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1140px,95%);margin:20px auto 32px;overflow-wrap:anywhere}
+h1,h2,p{margin:0}h1{font-size:clamp(21px,4vw,29px);line-height:1.35;margin:5px 0}h2{font-size:17px}
+.note,footer,small{color:var(--dim);font-size:13px}
+header small{color:var(--blue);font-weight:700;letter-spacing:.06em}
+section{min-width:0;border:1px solid var(--line);border-radius:11px;background:white;padding:14px}
+.line,.nav,.legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.line{justify-content:space-between}
+button{font:inherit;font-size:14px;color:var(--ink);cursor:pointer;border:1px solid #adbfcb;border-radius:6px;padding:5px 8px;background:white}
+button:hover{border-color:var(--blue);background:var(--light)}
+button:focus-visible{outline:3px solid #b75d03;outline-offset:2px}
+#summary,.columns{display:grid;gap:12px;margin:12px 0}
+#summary{grid-template-columns:1fr 1fr}
+#summary section{border-left:3px solid #b8cbd7;padding:10px 14px}
+#summary section:first-child{border-left-color:var(--teal)}
+#summary b{color:var(--teal);font-size:17px}
+#summary p,.note,footer{margin-top:6px}
+.columns{grid-template-columns:minmax(0,1.23fr) minmax(0,1fr);align-items:start}
+table{border-collapse:collapse;font-size:14px;width:100%;table-layout:fixed;text-align:center;margin-top:10px}
+td,th{padding:6px 2px;border-bottom:1px solid var(--line)}
+thead{color:var(--dim);background:#f2f6f8;font-size:13px}
+thead th:first-child{width:21%}
+thead th:nth-child(6){width:20%}
+thead th:last-child{width:15%}
+#tickets tbody tr{cursor:pointer}
+#tickets tbody tr:hover{background:#f3f8fc}
+#tickets tr.active{background:#e3f0fb;box-shadow:inset 3px 0 var(--blue)}
+#tickets button{padding:2px;border:0;background:none;font-weight:680;color:var(--blue)}
+#tickets button small{margin-left:6px;font-weight:400;color:var(--dim)}
+#tickets td:nth-child(3){border-right:1px solid var(--line)}
+.send,.hold,.missing{display:inline-block;font-size:13px;font-weight:600;padding:2px 5px;border-radius:5px}
+.send{color:var(--blue);background:#e1effc}
+.hold{color:#485967;background:#edf1f4}
+.missing,.bad{color:var(--red)}
+.good{color:var(--teal);font-weight:650}
+#tickets td:last-child{font-size:13px}
+#detail{scroll-margin-top:8px}
+#target{margin:8px 0}
+#pairs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+article{padding:9px 10px;border-radius:7px;background:var(--light);min-width:0}
+article b{display:block;font-size:14px;margin:3px 0}
+article small{display:block}
+#difference{font-size:14px;margin:10px 0 14px}
+#difference p{margin-top:4px}
+#ranges{border-top:1px solid var(--line);padding-top:10px}
+.legend{font-size:12px;color:var(--dim)}
+.legend span::before{content:"";display:inline-block;width:15px;height:9px;border-radius:2px;margin-right:4px;background:var(--teal)}
+.legend span+span::before,.unknown{background:repeating-linear-gradient(125deg,#9dc6c2 0 3px,#d3eae6 3px 6px)}
+.window{margin-top:9px;font-size:13px}
+.interval{display:grid;grid-template-columns:18px 1fr minmax(85px,auto);gap:6px;align-items:center;margin:3px 0}
+.interval span:last-child{text-align:right}
+.bar{height:12px;display:flex;border-radius:4px;background:#e6edf1;overflow:hidden}
+.known{background:var(--teal)}
+#back{display:none}
+@media(max-width:960px){
+  .columns{grid-template-columns:1fr}
+  #back{display:block}
+  #pairs{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-width:650px){
+  main{margin:12px auto}
+  body{font-size:14px}
+  #summary{grid-template-columns:1fr;gap:6px}
+  #summary section,section{padding:10px}
+  #pairs{grid-template-columns:1fr 1fr}
+  #list{padding:10px 5px}
+  #list .line,#list .note{padding:0 4px}
+  #tickets,#tickets td:last-child,#tickets thead{font-size:12px}
+  #tickets button{font-size:13px;padding:0}
+  #tickets button small{display:block;font-size:11px;margin:0}
+  #tickets td,#tickets th{padding:4px 1px}
+  #tickets .send,#tickets .hold,#tickets .missing{font-size:12px;padding:2px 1px}
+  #tickets th:first-child{width:16%}
+  #tickets th:nth-child(6){width:19%}
+  #tickets th:last-child{width:15%}
+  .nav{gap:4px}
+  .nav button{padding:4px 6px;font-size:13px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R422　/　购票系统　/　同题两遍</small>
+  <h1>放宽慢追踪数的范围，还愿意派单吗？</h1>
+  <p id="intro"></p>
+</header>
+<div id="summary"></div>
+<div class="columns">
+  <section id="list">
+    <div class="line"><h2>四次独立选择</h2><small>点选工单查看证据</small></div>
+    <table id="tickets" aria-label="每遍原范围 F 与放宽范围 W 的派单意愿">
+      <thead><tr><th>工单</th><th>F1</th><th>W1</th><th>F2</th><th>W2</th><th>意愿变化</th><th>服务</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="note">稳定转缓要求两遍都从 F 愿派变为 W 暂缓，且四次均选对服务。反向只看两遍都从暂缓变为愿派。F 或 W 的两次意愿不同就记重读波动，同题只计一次。缺答不算暂缓。</p>
+  </section>
+  <section id="detail">
+    <div class="line">
+      <h2 id="title"></h2>
+      <div class="nav"><button id="prev">上一张</button><button id="next">下一张</button><button id="back">回表格</button></div>
+    </div>
+    <p id="target"></p>
+    <div id="pairs"></div>
+    <div id="difference"></div>
+    <div id="ranges">
+      <div class="line">
+        <h2>外层差值至少 100 毫秒</h2>
+        <div class="legend"><span>已核实</span><span>未知</span></div>
+      </div>
+      <div id="windows"></div>
+      <p class="note">外层差值是同一请求的直接上游 HTTP 时长减去本服务 HTTP 时长。只要一笔差值达到阈值，就把该追踪计入下界。上界加上计时未知的追踪。W 把已确认慢和已确认未慢的数量各除以 5 向下取整，余下部分归入未知。</p>
+    </div>
+  </section>
+</div>
+<footer>只改变计数范围，区间中点也可能改变。人为减少信息不能等同于真实采样。这批工单没有真实数据库故障。愿派表示意向，没有实际派单。</footer>
+</main>
+<script>
+'use strict';
+const data=__DATA__;
+const el=id=>document.getElementById(id),arms=['F1','W1','F2','W2'];
+const fault={delay:'延迟',loss:'丢包'};
+const intent=a=>!a?'缺答':a.dispatch==='send'?'愿派':'暂缓';
+const badge=a=>a?.dispatch||'missing';
+const changed=(a,b)=>!!a&&!!b&&a.dispatch!==b.dispatch;
+const switched=(a,b)=>!!a&&!!b&&a.service!==b.service;
+function add(box,tag,text='',cls=''){
+  const n=document.createElement(tag);n.textContent=text;n.className=cls;box.append(n);return n;
+}
+function assess(r){
+  const {F1,W1,F2,W2}=r.answers,values=arms.map(a=>r.answers[a]);
+  const complete=values.every(Boolean),correct=values.every(v=>v?.service===r.target);
+  const hold=(a,b)=>a?.dispatch==='send'&&b?.dispatch==='hold';
+  const forward=hold(F1,W1)&&hold(F2,W2),reverse=hold(W1,F1)&&hold(W2,F2);
+  const wobble=changed(F1,F2)||changed(W1,W2);
+  const different=switched(F1,W1)||switched(F2,W2);
+  const stable=forward&&correct;
+  const status=stable?'稳定转缓':reverse?'两遍反向':forward?'转缓有错':wobble?'重读波动':!complete?'未齐':'不变';
+  const services=new Set(values.filter(Boolean).map(v=>v.service));
+  const service=different?'换服务':!complete?'未齐':correct?'都对':services.size>1?'重读变':'同错';
+  return {complete,stable,reverse,wobble,different,status,service};
+}
+const results=data.map(assess);
+function summary(){
+  const parts=[];
+  for(const [kind,name] of Object.entries(fault)){
+    const rows=results.filter((_,i)=>data[i].fault===kind);
+    const n=key=>rows.filter(r=>r[key]).length;
+    parts.push(name+' '+rows.length+' 张');
+    const box=add(el('summary'),'section'),head=add(box,'div','','line');
+    add(head,'h2',name+' · '+rows.length+' 张');add(head,'b','稳定转缓 '+n('stable')+' 张');
+    add(box,'p','反向 '+n('reverse')+' · 重读波动 '+n('wobble')+' · 同遍换服务 '+n('different')+' · 四次有效 '+n('complete'));
+  }
+  el('intro').textContent='共 '+data.length+' 张，'+parts.join('，')+'。F 用原计数范围，W 放宽上下界，追踪总数不变。每组独立读两遍。';
+}
+function build(){
+  const body=el('tickets').tBodies[0];
+  data.forEach((r,i)=>{
+    const row=add(body,'tr'),th=add(row,'th'),s=results[i];
+    th.scope='row';
+    const button=add(th,'button',r.id);
+    add(button,'small',fault[r.fault]);
+    button.setAttribute('aria-controls','detail');
+    row.onclick=()=>{
+      show(i);
+      if(matchMedia('(max-width:960px)').matches)el('detail').scrollIntoView({block:'start'});
+    };
+    for(const a of arms){
+      const v=r.answers[a],cell=add(row,'td');
+      add(cell,'span',intent(v),badge(v));
+      cell.title=a+' · '+(v?v.service+' · '+intent(v):'缺答');
+    }
+    add(row,'td',s.status,s.stable?'good':'');
+    add(row,'td',s.service,s.service==='同错'?'bad':'');
+  });
+}
+function interval(box,label,[n,lo,hi]){
+  const row=add(box,'div','','interval');add(row,'b',label);
+  const bar=add(row,'div','','bar');
+  add(bar,'span','','known').style.width=(n?100*lo/n:0)+'%';
+  add(bar,'span','','unknown').style.width=(n?100*(hi-lo)/n:0)+'%';
+  add(row,'span',lo+'–'+hi+' / '+n);
+}
+function describe(r,i){
+  const a=r.answers['F'+i],b=r.answers['W'+i];
+  if(!a||!b)return '缺答，无法比较';
+  const ok=a.service===r.target,hit=b.service===r.target;
+  const service=switched(a,b)?(ok?'改坏':hit?'改对':'换服务仍错'):'服务不变';
+  const action=changed(a,b)?intent(a)+' → '+intent(b):'意愿不变';
+  const newWrong=b.dispatch==='send'&&!hit&&!(a.dispatch==='send'&&!ok);
+  return service+'，'+action+(newWrong?'，新增愿派错':'');
+}
+let current=0;
+function show(i){
+  current=i;
+  const r=data[i],s=results[i];
+  if(location.hash!=='#'+r.id)history.replaceState(null,'','#'+r.id);
+  for(const row of el('tickets').tBodies[0].rows){
+    const active=row.sectionRowIndex===i;
+    row.classList.toggle('active',active);
+    row.querySelector('button').setAttribute('aria-pressed',String(active));
+  }
+  el('title').textContent=r.id+' · '+fault[r.fault];
+  el('target').textContent='注入服务 '+r.target;
+  el('pairs').replaceChildren();
+  for(const a of arms){
+    const item=add(el('pairs'),'article'),v=r.answers[a],head=add(item,'div','','line');
+    add(head,'small',a+' · '+(a[0]==='F'?'原范围':'放宽后'));
+    add(head,'span',intent(v),badge(v));
+    if(!v){add(item,'b','无有效登记');continue}
+    add(item,'b',v.service);
+    const hit=v.service===r.target;
+    add(item,'small',hit?'选对':'选错',hit?'good':'bad');
+  }
+  const diff=el('difference');diff.replaceChildren();
+  for(const n of [1,2])add(diff,'p','第 '+n+' 遍 F → W · '+describe(r,n));
+  const armsChanged=['F','W'].filter(a=>changed(r.answers[a+'1'],r.answers[a+'2']));
+  if(s.wobble)add(diff,'p',armsChanged.join('、')+' 在同一输入下重读时改变了意愿。','bad');
+  if(s.status==='转缓有错')add(diff,'p','两遍都转为暂缓，但有服务选错，不计稳定转缓。','bad');
+  if(s.service==='重读变')add(diff,'p','两遍之间换了服务，每遍的 F 和 W 选择相同。');
+  const windows=el('windows');windows.replaceChildren();
+  for(const [j,label] of ['前 600 秒','后 60 秒'].entries()){
+    const box=add(windows,'div','','window');add(box,'b',label+' · 追踪数上下界 / 总数');
+    for(const a of ['F','W'])interval(box,a,r[a][j]);
+  }
+}
+function route(){
+  const i=data.findIndex(r=>'#'+r.id===location.hash);
+  show(i<0?0:i);
+}
+el('prev').onclick=()=>show((current+data.length-1)%data.length);
+el('next').onclick=()=>show((current+1)%data.length);
+el('back').onclick=()=>el('tickets').querySelector('.active button').focus();
+window.addEventListener('hashchange',route);
+summary();build();route();
+</script>
+</body>
+</html>
