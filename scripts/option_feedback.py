@@ -8,7 +8,7 @@ from scripts import option_score as score
 
 s, h, a, need = p.s, p.h, p.a, p.need
 DOC = s.DOC / "OPTION_REQUESTS.json"
-DIGEST = None
+DIGEST = "d3b0c4443a1b764fe5c7bf1d10df6e113174109cce4fc3318420fc39e5ffe71b"
 ASK = {
     "generic": "已提供工单和原答的完整记录，请核对原答所选对象是否符合观测。",
     "verified": "已核实工单候选和格式的允许列表一致，请核对原答的缺项说法。",
