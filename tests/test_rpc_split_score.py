@@ -147,3 +147,35 @@ def test_page_hash():
     altered["H03"]["timing"]["before"]["median_ms"] = 42
     with pytest.raises(ValueError):
         scoring.build(altered, raw)
+
+
+def test_published_pairs():
+    score = scoring.verified()
+    results = score["results"]
+    decision = results["decision"]
+    assert results["tools"] == {
+        "none": 0,
+        "total": 0,
+        "split": 8,
+        "tcp": 0,
+        "missing": 0,
+    }
+    assert results["arms"]["free"] == results["arms"]["split"]
+    assert decision["extra_value"] and decision["rule_covers_gains"]
+    assert decision["gains"] == [["H02", "1"], ["H02", "2"], ["H03", "1"], ["H03", "2"]]
+    assert not decision["replacement_gains"] and not decision["auto_adopt"]
+    assert not decision["consider_validation"] and not decision["missing"]
+    assert results["changes"]["free_to_tcp"]["rescued"] == [["H01", "1"], ["H01", "2"]]
+    assert results["changes"]["free_to_tcp"]["joint"]["correct_to_undecided"] == 6
+    assert results["changes"]["first_to_free"]["joint"]["undecided_to_correct"] == 6
+    assert results["changes"]["first_to_free"]["joint"]["wrong_to_correct"] == 0
+    assert all(d["cart"] == 0 for d in results["arms"].values())
+    for case in results["cases"].values():
+        assert all(
+            row["split"]["joint"] == case["rules"]["split"]["joint"]
+            for row in case["runs"].values()
+        )
+    assert "promo-feed-sync" in s.FINAL["properties"]["parallel"]["enum"]
+    assert score["rows"]["H02"]["1"]["total"]["parallel"] == "none"
+    assert score["reviews"]["H02"]["1"]["total"]["conflict"] == "yes"
+    assert score["support"]["split"]["support"] == {"supported": 8}

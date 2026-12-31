@@ -8,7 +8,7 @@ from scripts import rpc_split_sessions as s
 
 h, need = s.h, s.need
 DOC = s.DOC.with_name("RPC_SPLIT.json")
-DIGEST = None
+DIGEST = "2fe48d00bc8fecf865563af9be89a5e5025f75836df0a6a7a296a40f57029c57"
 
 
 def unpack(part, expected, phase):

@@ -102,3 +102,12 @@ def test_frames(monkeypatch):
     scores["results"]["cases"]["H02"]["expected"] = "network"
     with pytest.raises(ValueError):
         view.frames()
+
+
+def test_published_page():
+    frames = view.frames()
+    assert len(frames["cases"]) == 4
+    assert view.PAGE.read_text(encoding="utf8") == view.render(frames)
+    assert sum(x["timing"]["total"]["n"] for x in frames["cases"].values()) == 1221
+    assert all(len(x["reviews"]) == 2 for x in frames["cases"].values())
+    assert all("evidence" not in view.s.h.encode(x) for x in frames["cases"].values())
