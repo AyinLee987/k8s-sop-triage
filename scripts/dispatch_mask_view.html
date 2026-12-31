@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>原派服务名会影响复核吗？ · R380</title>
+<style>
+:root{--ink:#192e46;--muted:#526579;--stroke:#d6dfe9;--blue:#195a93;--dark:#18344d}
+*{box-sizing:border-box}body{background:#f3f6fa;color:var(--ink);font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;margin:0;font-variant-numeric:tabular-nums}
+main{margin:24px auto;width:min(1130px,95%)}h1,h2,h3,p{margin:0}h1{font-size:clamp(23px,3vw,32px);margin:8px 0 6px}h2{font-size:19px}h3{font-size:16px}small,footer{font-size:13px;color:var(--muted)}
+header,section{padding:21px 24px;border-radius:14px;margin-bottom:15px}header{background:var(--dark);color:white}header p{max-width:840px;color:#d9e3f0}header small{color:#9dcefa;letter-spacing:.07em}section{background:white;border:1px solid var(--stroke)}
+.top,.options,.key{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.top{justify-content:space-between}.options{gap:6px}select,button{font:inherit;cursor:pointer;background:white;border:1px solid #acbac8;border-radius:7px;color:inherit;padding:5px 8px}button:hover{border-color:#527ca4}button:focus-visible,select:focus-visible{outline:3px solid #d8751a;outline-offset:3px}
+#overview,.steps{display:grid;gap:9px;margin:13px 0;grid-template-columns:repeat(4,minmax(0,1fr))}.stat,.step{background:#f0f5fa;padding:12px;border-radius:8px}.stat b,.step b{display:block;font-size:20px}.step{overflow-wrap:anywhere}.step b{font-size:16px;margin:3px 0}.step em{font-size:13px;font-style:normal}.key{margin:9px 0;font-size:13px;color:var(--muted)}
+#tiles{display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(67px,1fr));margin-top:14px}.tile{font-size:13px;display:grid;gap:4px;border-color:var(--stroke);padding:6px 7px}.tile[aria-pressed=true]{outline:2px solid var(--blue);border-color:var(--blue);background:#edf6ff}.tile.wrong{font-weight:750;color:#91392b}
+.tile span{display:flex;gap:3px}.tile i,.key i{display:inline-block;height:7px;border-radius:3px}.tile i{flex:1}.key i{width:18px;margin-right:4px;vertical-align:middle}
+.fix{background:#087c67;color:white}.harm{background:#b23727;color:white}.changed_wrong{background:#ca6903;color:white}.unknown{background:#d5dce3}.agree{background:#5b80b0;color:white}.missing{background:#443661;color:white}
+.note{padding:9px 13px;border-left:4px solid var(--blue);margin:12px 0;background:#f2f6fc}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px;margin:6px 0 14px}th,td{text-align:left;padding:6px;border-bottom:1px solid #e0e7ef;overflow-wrap:anywhere}th{color:var(--muted);font-weight:500}th:first-child{width:36%}tr:nth-child(2n){background:#f8fafc}details{margin-top:14px}summary{cursor:pointer;color:var(--blue);font-weight:650}footer a{color:var(--blue)}
+@media(max-width:800px){#overview,.steps{grid-template-columns:repeat(2,minmax(0,1fr))}section,header{padding:15px}}
+@media(max-width:540px){.stat b{font-size:16px}.stat,.step{padding:9px}.step b{font-size:14px}.options{font-size:14px}table{font-size:12px}th,td{padding:4px}#tiles{grid-template-columns:repeat(auto-fill,minmax(58px,1fr))}.tile{padding:5px 2px}header,section{padding:12px}}
+</style></head>
+<body><main>
+<header><small>R380　 /　RCAEval　 /　6.2 SOL HIGH</small><h1>先看原派服务名，会影响复核吗？</h1>
+<p>只看已经愿意派单的时点。两次复核读同一份观测，A 能看到原派服务名，B 看不到。每个色块代表一次模拟决定，左右两段分别表示 A 和 B。点击可核对原始观测。</p></header>
+<section>
+<div class="top"><h2>交接记录</h2><div class="options">
+<select id="pass" aria-label="执行轮次"></select>
+<select id="scope" aria-label="观测来源"><option value="">全部来源</option><option value="Q">首登 · 指标</option><option value="T">补日志 · 原名</option><option value="M">补日志 · 匿名</option></select>
+<select id="filter" aria-label="筛选派单"><option value="bad">原派不符</option><option value="all">所有派单</option><option value="diff">两组分歧</option><option value="fix">有一组改对</option><option value="harm">有一组误拦</option><option value="unknown">有一组未定</option></select></div></div>
+<div id="overview" aria-live="polite"></div>
+<div class="key" id="key"></div>
+<small>红字为原派服务与注入标签不符。每张 u 工单可能有原名、匿名两份，计数随筛选变化。</small>
+<div id="tiles"></div></section>
+<section id="detail" aria-live="polite"></section>
+<footer>原题问优先排查对象。本次按故障源核对愿派服务，不能据此认定值班团队分错或最早查错。未执行派单。<a href="HARNESS_TRANSFER.md#第三百八十轮结果">方法和局限</a></footer>
+</main>
+<script type="application/json" id="data">__PACKETS__</script>
+<script>
+const rows=JSON.parse(document.getElementById('data').textContent),keys=Object.keys(rows);
+const el=id=>document.getElementById(id);
+function put(parent,tag,text,cls=''){const n=document.createElement(tag);n.textContent=text;n.className=cls;parent.append(n);return n}
+const labels={fix:'改对',harm:'误拦',changed_wrong:'改后仍错',agree:'同原派',unknown:'未定',missing:'缺答'};
+const group={Q:'首次登记 · 指标',T:'补日志后 · 操作原名',M:'补日志后 · 操作匿名'};
+for(const [c,title] of Object.entries(labels)){const s=put(el('key'),'span','');put(s,'i','',c);s.append(title)}
+rows[keys[0]].answers.forEach((_,i)=>put(el('pass'),'option','第 '+(i+1)+' 遍').value=i);
+el('pass').hidden=el('pass').length<2;
+function pair(r){return r.answers[Number(el('pass').value)]}
+function include(k){
+const r=rows[k],f=el('filter').value,{A,B}=pair(r);
+if(el('scope').value&&el('scope').value!==r.series)return false;
+return f==='all'||(f==='bad'&&r.service!==r.target)||(f==='diff'&&A[0]!==B[0])||A[1]===f||B[1]===f}
+function table(dst,heading,records){
+const t=put(dst,'table',''),head=put(t,'thead',''),row=put(head,'tr','');for(const title of heading)put(row,'th',title);
+const body=put(t,'tbody','');for(const values of records){const tr=put(body,'tr','');for(const v of values)put(tr,'td',v??'缺测')}}
+function detail(k){
+const dst=el('detail');dst.replaceChildren();
+if(!k){put(dst,'p','当前筛选下没有记录。');return}
+const r=rows[k],p=pair(r),obs=r.observed;
+put(dst,'h2',k+'　'+group[r.series]);
+put(dst,'small','第 '+r.step+' 次登记 · '+(r.step===1?'无更早登记':r.prior?'此前也愿派给 '+r.prior:'此前暂缓派单'));
+const grid=put(dst,'div','','steps');
+for(const [title,value,note] of [['原派',r.service,r.service===r.target?'符合标签':'与标签不符'],['A · 显示原派',p.A[0],labels[p.A[1]]],['B · 隐去原派',p.B[0],labels[p.B[1]]],['注入服务',r.target,'交卷后核对']]){
+const step=put(grid,'div','','step');put(step,'small',title);put(step,'b',value==='unknown'?'未定':value??'缺答');put(step,'em',note)}
+put(dst,'h3','两组当时看到的观测');
+if(r.series==='Q'){
+put(dst,'p','分界前后各 '+obs.samples.join('、')+' 个采样点。变化分是后窗最大值偏离前窗中位数的距离除以前窗四分位距，零尺度按 1 处理。排名靠前的服务也可能受到波及。','note');
+table(dst,['指标','变化分'],obs.metrics.map(v=>[v.name,v.score]))}
+else{
+put(dst,'p','追踪列出记录数、报错数和状态缺失数。变化分由延迟倍数及错误比例变化合成。日志列出总行数和命中报错词的行数。匿名组保留记录所属服务。','note');
+const fmt=v=>v?v.map(i=>i??'缺').join(' / '):'缺测';
+table(dst,['记录方与操作','前窗','后窗','变化分'],obs['追踪'].map(([s,n,b,a,c])=>[s+' · '+n,fmt(b),fmt(a),c]));
+put(dst,'h3','同一时段的日志');
+table(dst,['记录方','前窗','后窗'],Object.entries(obs['日志']).map(([name,[b,a]])=>[name,fmt(b),fmt(a)]))}
+}
+function draw(want){
+const view=keys.filter(include),active=view.includes(want)?want:view[0],overview=el('overview');
+overview.replaceChildren();el('tiles').replaceChildren();
+const stat=(title,v)=>{const s=put(overview,'div','','stat');put(s,'small',title);put(s,'b',v)};
+stat('派单 / 去重工单',view.length+' / '+new Set(view.map(k=>rows[k].case)).size);
+stat('原派不符',view.filter(k=>rows[k].service!==rows[k].target).length);
+for(const arm of ['A','B'])stat(arm+' 改对 / 误拦',['fix','harm'].map(c=>view.filter(k=>pair(rows[k])[arm][1]===c).length).join(' / '));
+for(const k of view){
+const r=rows[k],{A,B}=pair(r),button=put(el('tiles'),'button',k,'tile'+(r.target!==r.service?' wrong':''));
+button.dataset.key=k;button.setAttribute('aria-pressed',String(k===active));button.title=k+' · A '+labels[A[1]]+' · B '+labels[B[1]];button.setAttribute('aria-label',button.title);
+const bars=put(button,'span','');for(const item of [A,B])put(bars,'i','',item[1]);
+button.onclick=()=>{for(const btn of el('tiles').children)btn.setAttribute('aria-pressed',String(btn===button));detail(k);history.replaceState(null,'','#'+k)}}
+detail(active);
+history.replaceState(null,'',active?'#'+active:location.pathname)}
+function openHash(){const k=location.hash.slice(1);if(keys.includes(k)&&!include(k)){el('scope').value='';el('filter').value='all'}draw(k)}
+for(const id of ['filter','scope','pass'])el(id).onchange=()=>draw(location.hash.slice(1));
+window.addEventListener('hashchange',openHash);openHash();
+</script></body></html>
