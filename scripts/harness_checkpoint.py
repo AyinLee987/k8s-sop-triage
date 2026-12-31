@@ -2736,6 +2736,36 @@ def evidence_review_observation(folder):
     )
 
 
+def startup_window_check(folder):
+    for name, digest in (
+        (
+            "STARTUP_WINDOW.json",
+            "385b526846c3d686b9e60426e05562c3d50936c8b9820451b8175b38290dad92",
+        ),
+        (
+            "STARTUP_WINDOW_RESULT.json",
+            "50752ee524972f20a2dd36d637f0141880b153ac0ed33ce1dc213c1586355085",
+        ),
+        (
+            "STARTUP_WINDOW_CHECK.json",
+            "ba64362babc7a8356742357b450b7cbc1a429be203175537c54b3a29f1c5ba7b",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for startup_window_check")
+    return (
+        "**[只读启动词能猜对多少服务](HARNESS_TRANSFER.md#第三百八十九轮结果)。** "
+        "已知故障分界时，[代码题](STARTUP_WINDOW.html#u023)仅按启动日志就能命中 27/30，另 3 张未选。"
+        "[资源和网络题](STARTUP_WINDOW.html#q058)命中 6/90，另错 1 张。第 337 轮的 Agent 只看计数，没有读到这些词。"
+        "建议把启动词命中单列作基准对照。"
+    )
+
+
 def template_shift_check(folder):
     for name, digest in (
         (
@@ -6420,6 +6450,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{startup_window_check(folder)}
 
 {template_shift_check(folder)}
 
