@@ -2736,6 +2736,40 @@ def evidence_review_observation(folder):
     )
 
 
+def ticket_audit_observation(folder):
+    for name, digest in (
+        (
+            "TICKET_AUDIT.json",
+            "6828091da310510a5bb76cfcbf62b67677544ef8f82d21305697bd6ca57803de",
+        ),
+        (
+            "TICKET_AUDIT_RUN.json",
+            "d1ed8862aef210d76bdc898bbe659f5e2c08df180eae814024ed010764ef42f7",
+        ),
+        (
+            "TICKET_AUDIT_RESULT.json",
+            "3e8d5dd521a7f923f25e4d8cdf26c46a8710111a121e0e72f4deae0860233b5a",
+        ),
+        (
+            "TICKET_AUDIT.html",
+            "aa6697c05db1e834e8839640047a8314f76f364c39666eafa8bcb4a7df89f07e",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for ticket_audit_observation")
+    return (
+        "**[模型能找对首次跑偏吗？](HARNESS_TRANSFER.md#第四百零五轮判步结果)** "
+        "直接判步在 17 条出错轨迹中全部指向第一步，猜中 12 条。独立重诊后逐步比对猜中 15 条，"
+        "包括 5 条第二步才错的轨迹中的 [3 条](TICKET_AUDIT.html#t031)。完整错集从 6/17 到 11/17，"
+        "两种方法均误报了 53 条全对轨迹中的 1 条。只有一条愿派错，未验证真实派单收益。"
+    )
+
+
 def ticket_follow_observation(folder):
     for name, digest in (
         (
@@ -6954,6 +6988,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{ticket_audit_observation(folder)}
 
 {ticket_follow_observation(folder)}
 
