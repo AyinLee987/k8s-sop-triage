@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>第 8 批回包 · CPU 证据对照</title>
+<style>
+:root{--ink:#152f44;--muted:#536779;--teal:#006559;--green:#d8f1e8;--rule:#d7e1e3;--soft:#edf3f5;--paper:#fff;--amber:#84470d;--warm:#fff1db}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7f8;color:var(--ink);font:15px/1.6 "Microsoft YaHei UI","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1144px,94%);margin:auto;padding:28px 0 50px}
+h1,h2,h3,p,ul{margin:0}
+h1{font-size:clamp(23px,3.8vw,34px);font-weight:700;line-height:1.4;letter-spacing:-.03em}
+h2{font-size:19px}h3{font-size:16px}
+a{color:var(--teal);text-underline-offset:3px}a:hover{color:#004336}
+button,select{font:inherit;color:inherit;cursor:pointer;background:var(--paper);border:1px solid #b4c6ca;border-radius:7px;min-width:0;min-height:40px;padding:7px 12px}
+button:not(:disabled):hover,summary:hover{background:#f2fbf8}
+:focus-visible{outline:3px solid #e29939;outline-offset:2px}
+button:disabled{opacity:.45;cursor:auto}
+small,.sub,summary,footer{font-size:13px;color:var(--muted)}
+.line,.pair,.controls,.between,.quick{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.between{justify-content:space-between}.line{gap:6px}
+.top{letter-spacing:.055em;font-size:12px;font-weight:700;color:var(--teal);margin-bottom:9px}
+.top span{padding:2px 8px;background:#e0efe9;border-radius:4px}
+header p{color:var(--muted);margin-top:6px}
+.controls{margin:20px 0 9px;gap:20px;align-items:end}
+.controls label,.label{display:block;font-size:12px;color:var(--muted);font-weight:600;margin-bottom:4px}
+.controls button{font-size:20px;padding:1px 12px;line-height:1}
+#paper{min-width:135px}
+#svc{width:100%;min-width:200px}
+.monospace,select,.id,.num{font-family:Consolas,ui-monospace,monospace}
+.id{white-space:nowrap;font-size:14px}
+.num{font-size:15px;font-weight:600}
+.quick{font-size:13px;gap:14px;margin:8px 0 21px}
+.quick a[aria-current]{font-weight:bold;text-decoration:none;border-bottom:2px solid}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.mode{padding:13px 15px;text-align:left;line-height:1.55;border:1px solid var(--rule);border-radius:10px;overflow-wrap:anywhere}
+.mode strong{font-size:15px}
+.mode span{display:inline-grid;place-items:center;width:24px;height:24px;margin-right:7px;font:bold 15px Consolas,monospace;background:var(--soft);border-radius:6px}
+.mode small,.mode b{display:block;margin-top:6px}
+.mode b{font-size:14px}
+.mode[aria-pressed=true],.mode[aria-pressed=true]:hover{background:#113d45;color:white;border-color:#113d45}
+.mode[aria-pressed=true] small{color:#cbe2e4}
+.mode[aria-pressed=true] span{background:#b7ebd7;color:#0b4541}
+.ok{color:var(--teal);background:var(--green)}
+.caution{color:var(--amber);background:var(--warm)}
+.tag{display:inline-block;font-size:13px;font-weight:600;border-radius:5px;padding:3px 9px}
+.neutral{background:#e8eff4;color:#3f596f}
+.panel{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:20px 22px;margin-top:13px}
+.lead{display:flex;flex-wrap:wrap;align-items:center;gap:9px}
+.lead h2{overflow-wrap:anywhere}
+.explain{margin-top:5px;color:#3e5466}
+.duo{display:grid;grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);gap:20px;margin-top:18px}
+.box{border-top:2px solid #86aca9;padding-top:12px;min-width:0}
+.box h3{margin-bottom:10px}
+.box .subtitle{color:var(--muted);font-size:13px}
+.rstable{border-collapse:collapse;width:100%;font-size:14px}
+.rstable :is(th,td){font-weight:400;text-align:left;padding:9px 7px;vertical-align:middle;overflow-wrap:anywhere;border-bottom:1px solid var(--rule)}
+.rstable th{font-size:12px;color:var(--muted);background:#f4f8f9}
+.rstable small{display:block;font-size:12px}
+.ver{font:bold 14px Consolas,monospace;color:var(--teal);white-space:nowrap}
+.metric{padding:9px 13px;background:#f3f8f8;border-radius:7px;margin:5px 0 9px}
+.bar{height:6px;border-radius:5px;overflow:hidden;background:#cbdfe0;margin:11px 0}
+.bar i{display:block;height:100%;background:#068370}
+.fraction{font:600 23px/1.2 Consolas,monospace}
+.annotation{margin-top:10px;font-size:13px;color:var(--muted)}
+.note{background:#f0f5f7;border-radius:6px;font-size:13px;padding:9px 11px;margin-top:13px;overflow-wrap:anywhere}
+.panel .foot{border-top:1px solid var(--rule);margin-top:18px;padding-top:13px}
+details{margin-top:12px}
+summary{cursor:pointer;font-weight:bold;padding:9px 0}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:9px}
+.grid button{text-align:left;border-color:var(--rule);overflow-wrap:anywhere}
+.grid small{display:block}
+.grid [aria-pressed=true]{background:#e2f3ed;border-color:var(--teal)}
+.grid .monospace{font-weight:600}
+footer{padding:17px 6px}
+footer p+p{margin-top:7px}
+[hidden]{display:none!important}
+@media(max-width:950px){.steps{grid-template-columns:1fr 1fr}.duo{grid-template-columns:1fr}.grid{grid-template-columns:1fr 1fr}.controls{gap:12px}}
+@media(max-width:570px){main{width:94%;padding-top:15px}.controls{align-items:stretch;flex-direction:column;gap:9px}.line select{flex:1}.quick{gap:6px 12px;margin-bottom:15px}.panel{padding:14px 11px}.mode{padding:10px 8px}.mode strong{font-size:13px}.mode span{height:19px;width:19px;margin-right:4px;font-size:13px}.mode b{font-size:13px}.mode small{font-size:12px}.steps{gap:6px}.grid{grid-template-columns:1fr}.rstable :is(td,th){padding:7px 3px;font-size:12px}.rstable td .num{font-size:13px}.rstable small{font-size:11px}.id{font-size:13px}.rstable .ver{font-size:12px}.fraction{font-size:20px}.top{letter-spacing:0}}
+</style>
+<main>
+<header>
+<div class="between top"><div>V4　/　HOLMESGPT 历史调查</div><span>第 8 批回包后</span></div>
+<h1>能把 CPU 降配和限流对上吗？</h1>
+<p>切换同一份调查的四种交接材料，核对版本、容器配置和 Pod 计数。点请求号可回到原轨迹。</p>
+</header>
+<div class="controls">
+ <div><label for="paper">调查稿</label><div class="line"><button id="prev" aria-label="上一稿">‹</button><select id="paper"></select><button id="next" aria-label="下一稿">›</button><small id="pos"></small></div></div>
+ <div><label for="svc">查看服务</label><select id="svc"></select></div>
+</div>
+<div class="quick" aria-label="示例">
+<span class="sub">示例</span>
+<a href="#FL08-r1/cartservice/D">购物车 · 两版可核对</a>
+<a href="#FL08-r2/cartservice/D">购物车 · 缺副本数</a>
+<a href="#FV08-r3/cartservice/D">购物车 · 字段不适用</a>
+</div>
+<div role="alert" class="note" id="invalid" hidden>未找到该调查、服务或展示方式。已打开第一份示例。</div>
+<nav class="steps" id="steps" aria-label="交接材料"></nav>
+<section class="panel" id="current" aria-live="polite">
+<div class="lead"><h2 id="active"></h2><span id="outcome"></span></div>
+<p class="explain" id="explain"></p>
+<div class="duo">
+ <article class="box"><div class="between"><h3>版本配置</h3><small>server 容器</small></div><div id="versions"></div></article>
+ <article class="box"><div class="between"><h3>窗口限流计数</h3><small>Pod 合计</small></div><div id="measure"></div></article>
+</div>
+<div id="caveat" class="note" hidden></div>
+<p id="method" class="foot sub"></p>
+</section>
+<section class="panel" id="answers" hidden></section>
+<details class="panel" id="all"><summary id="allTitle">同一份调查中的其他服务</summary><div id="grid" class="grid"></div></details>
+<footer><p>只核第 8 批已收到的材料。版本表按完整对象或完整列计，片段里可能仍有可读字段。未显示的数值不当作零。</p>
+<p>共享标记仅表示同一调查、同一服务内的版本名称对应。它不验证 Kubernetes 所有者关系。Pod 的限流可能发生在边车容器，也可能与用户故障无关。</p>
+<p>所有记录取自已脱敏的离线汇总。回到原轨迹时显示请求状态，不展示原始日志。<a href="HARNESS_TRANSFER.md#第三百四十七轮结果">查阅实验口径</a></p></footer>
+</main>
+<script>
+"use strict";
+const data=<!--COLUMN_DATA-->;
+const $=id=>document.getElementById(id), cases=Object.keys(data),letters="ABCD";
+const modes=["原始摘录","只改版本标记","固定列","固定列与标记"];
+const labels={matched:"降配与限流可对应",cut:"配置记录不完整",absent:"无可核版本行",no_count:"缺副本数",no_limits:"缺 CPU 上限",no_positive:"没有可配的正计数",versions:"版本数量不足",disconnected:"版本无法对应",no_drop:"未见上限降低",no_order:"缺版本顺序"};
+const tips={
+ matched:"新版本的 CPU 上限更低，且版本标记和有正限流计数的 Pod 一致。仍需判断它是否影响用户。",
+ cut:"首尾摘录没有留下可完整核对的版本对象。切换到固定列可检查原回包是否有足够信息。",
+ absent:"已返回的材料中没有这项服务可核对的版本记录。其他工具仍可能提供线索。",
+ no_count:"两版副本数没有取全，无法核实哪版已缩至零、哪版有一个副本。",
+ no_limits:"已有版本行未给全两版 server 容器上限，不能把其他容器的上限代入。",
+ no_positive:"已核实降配，未找到能和新版相配的窗口正计数。",
+ versions:"此视图未保留恰好两个可区分的版本。需补齐版本记录后再比较。",
+ disconnected:"能核对上限下降和 Pod 正计数，但缺少共同版本标记，无法直接把两条证据连起来。",
+ no_drop:"当前两版 server 容器的上限不满足从高到低的条件。",
+ no_order:"修订号或创建时间不足以核对先后。"
+};
+let key,name,arm;
+function go(k,n,m){const hash="#"+[k,n,m].join("/");if(hash!==location.hash)location.hash=hash;else read()}
+function read(){
+ const bits=location.hash.slice(1).split("/");
+ let [k,n,m]=bits;
+ if(!k&&bits.length===1)k="FL08-r1";
+ const valid=bits.length<=3&&cases.includes(k)&&(!n||Object.hasOwn(data[k].services,n))&&(!m||/^[A-D]$/.test(m));
+ $("invalid").hidden=valid;
+ key=valid?k:"FL08-r1";name=valid&&n?n:"cartservice";arm=valid&&m?m:"D";draw();
+}
+function link(i){
+ const t=data[key].requests[i][0],id=String(i).padStart(3,"0");
+ return '<a class="id" href="PRIORITY_TRACE.html#'+key+'-'+id+'" rel="noopener" target="_blank" title="查看第 '+t+' 批请求 #'+id+'">#'+id+'</a>';
+}
+function stamp(i){return link(i)+'<small>第 '+data[key].requests[i][0]+' 批</small>'}
+function version(n){return '<span class="ver">['+String.fromCharCode(n+64)+']</span>'}
+function visible(rows,m){return rows.filter(r=>m==="C"||m==="D"||r[1]===2)}
+function shownStatus(s,m){
+ const tag=s.status[m][0];
+ if(tag==="no_positive"&&m==="C"&&s.metrics.some(x=>x[1]&&x[2]>0))return "disconnected";
+ return tag
+}
+function versions(s){
+ const rows=visible(s.rs,arm),shared="BD".includes(arm),parts=s.rs.filter(r=>r[1]===1).length;
+ const stamps=rows.map(r=>r[4]).filter(t=>t!==null);
+ const rr=rows.map(([i,portion,v,rev,created,copies,basis,limit])=>{
+   const when=created===null?"":'<small>+'+(created-Math.min(...stamps))+' s</small>';
+   const alias=shared?version(v):'<span class="sub">独立名</span>';
+   return '<tr><td>'+stamp(i)+'</td><td>'+alias+'</td><td>'+(rev??"—")+when+'</td><td>'+(copies??"—")+(basis?'<small>'+(basis==="spec"?"指定":"状态")+'</small>':"")+'</td><td><span class="num">'+(limit===null?"—":limit+" m")+'</span></td></tr>'
+ }).join("");
+ let html=rr?'<table class="rstable"><thead><tr><th>请求</th><th>版本</th><th>修订</th><th>副本</th><th>上限</th></tr></thead><tbody>'+rr+'</tbody></table>':"";
+ const hidden=s.rs.filter(r=>r[1]!==2);
+ if(hidden.length&&"AB".includes(arm))html+='<p class="annotation">'+[...new Set(hidden.map(r=>r[0]))].map(link).join(" ")+'　'+parts+' 条只露出片段，'+(hidden.length-parts)+' 条落在省略区。这里不补入隐藏字段。</p>';
+ if(!s.rs.length)html+='<p class="annotation">本服务没有可用的版本行。</p>';
+ if(rr)html+='<p class="annotation">按原顺序列出。m 是毫核。'+(stamps.length?"创建时间以本表可见的最早记录为零点。":"")+'破折号表示字段缺失。</p>';
+ return html
+}
+function measure(s){
+ return s.metrics.map(([i,v,n,total,w,reported])=>{
+  const top='<div class="between"><span>'+link(i)+'　第 '+data[key].requests[i][0]+' 批</span>';
+  if(!v)return top+'<span class="sub">计数行不完整</span></div>';
+  const label="BD".includes(arm)?version(v):'<span class="sub">无共享标记</span>';
+  const pct=total!==null?100*n/total:null;
+  return '<div class="metric">'+top+label+'</div>'+(pct===null?'<p>窗口计数缺测</p>':'<div class="between"><span class="fraction">'+n+' / '+total+'</span><strong>'+pct.toFixed(1)+'%</strong></div><div class="bar"><i style="width:'+pct+'%"></i></div>')+'<small>请求 '+w+' 秒　'+(reported!==w?'表尾标注约 '+reported+' 秒':'表尾与请求一致')+'</small></div>'
+ }).join("")+(s.metrics.length?'<p class="annotation">受限周期数 / 有任务可运行的周期数。这个比例不能用作请求失败率。各窗口分别列出。</p>':'<p class="annotation">尚未收到本服务的窗口计数。</p>')
+}
+function draw(){
+ const row=data[key],s=row.services[name],at=cases.indexOf(key),status=shownStatus(s,arm),info=s.status[arm];
+ $("paper").value=key;$("svc").value=name;$("pos").textContent=(at+1)+" / "+cases.length;
+ $("prev").disabled=at===0;$("next").disabled=at===cases.length-1;
+ document.querySelectorAll(".quick a").forEach(a=>a.toggleAttribute("aria-current",a.hash==="#"+[key,name,arm].join("/")));
+ Array.from(letters).forEach((m,i)=>{
+  const b=$("mode"+m);b.setAttribute("aria-pressed",String(arm===m));
+  b.innerHTML='<strong><span>'+m+'</span>'+modes[i]+'</strong><small>完整版本行 '+visible(s.rs,m).length+' / '+s.rs.length+'</small><b>'+labels[shownStatus(s,m)]+'</b>'
+ });
+ $("active").textContent=name;
+ $("outcome").className="tag "+(status==="matched"?"ok":status==="disconnected"||status==="cut"?"caution":"neutral");
+ $("outcome").textContent=labels[status];
+ $("explain").textContent=(info.length>1?info[1]+" m → "+info[2]+" m。":"")+tips[status];
+ $("versions").innerHTML=versions(s);$("measure").innerHTML=measure(s);
+ const special=Object.entries(row.pages).filter(([,p])=>p[1]);
+ $("caveat").hidden=special.length===0;
+ $("caveat").innerHTML=special.map(([i,p])=>link(i)+" 有 "+p[1]+" 项不适配固定列，C、D 只显示占位符。这一页的其他信息可能丢失。").join("");
+ $("method").textContent=arm+" 组 · "+modes[letters.indexOf(arm)]+"。"+("CD".includes(arm)?"保留修订、时间、副本和业务容器上限，省略镜像等其他配置。":"单页超过 1,600 字符时只取首尾各 800 字符。")+("BD".includes(arm)?"版本和指标回包使用共享标记，字母只区分名称，不表示时间先后。":"Pod 后缀被整体替换，无法直接读取对应的版本名。");
+ $("allTitle").textContent="查看同稿全部 "+Object.keys(row.services).length+" 个服务 · "+arm+" 组";
+ $("grid").replaceChildren();
+ for(const [n,y] of Object.entries(row.services)){
+   const b=document.createElement("button");b.type="button";b.setAttribute("aria-pressed",String(n===name));
+   b.innerHTML='<span class="monospace">'+n+'</span><small>'+labels[shownStatus(y,arm)]+'</small>';b.onclick=()=>{go(key,n,arm);$("steps").scrollIntoView({block:"start"})};
+   $("grid").appendChild(b)
+ }
+}
+$("paper").replaceChildren(...cases.map(k=>new Option(k,k)));
+$("svc").replaceChildren(...Object.keys(data[cases[0]].services).map(k=>new Option(k,k)));
+for(const m of letters){const b=document.createElement("button");b.id="mode"+m;b.type="button";b.className="mode";b.onclick=()=>go(key,name,m);$("steps").appendChild(b)}
+$("paper").onchange=()=>go($("paper").value,name,arm);
+$("svc").onchange=()=>go(key,$("svc").value,arm);
+$("prev").onclick=()=>go(cases[cases.indexOf(key)-1],name,arm);
+$("next").onclick=()=>go(cases[cases.indexOf(key)+1],name,arm);
+window.addEventListener("hashchange",read);read()
+</script>
+</html>
