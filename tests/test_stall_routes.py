@@ -52,3 +52,20 @@ def test_no_cross_route_or_duplicate_measurements():
         log[0][4] = peer
         with pytest.raises(ValueError):
             t.verify_links(sample, log, peers)
+
+
+def test_observed_redis_reads_without_exposing_peers():
+    d = t.verified()
+    assert d["smoke"]["quality"] and not d["smoke"]["passed"]
+    r = d["formal"]
+    assert r["quality"] and r["passed"] == ["pair", "triple"]
+    assert len(r["windows"]) == 25
+    assert r["counts"]["same"]["C"] == {"B": 16}
+    assert r["counts"]["pair"]["C"] == {"C": 16}
+    assert r["counts"]["pair"] == r["counts"]["triple"]
+    x, y = (r["rows"][i - 1] for i in (5, 21))
+    assert all(abs(x[k] - y[k]) < 0.2 for k in ("round_ms", "ping_ms"))
+    assert x["bypass_ms"] < 1 and y["bypass_ms"] >= 275
+    assert not t.checked({**x, "bypass_skew_ms": 5}, r["control"][4])
+    assert not t.checked({**x, "bypass_ms": float("nan")}, r["control"][4])
+    assert not t.checked(x, {**r["control"][4], "confirmed": False})

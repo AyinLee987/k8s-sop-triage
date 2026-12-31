@@ -8,7 +8,7 @@ from scripts import cart_stall_result as prev
 
 host, h, need = prev.host, prev.h, prev.need
 DOC = prev.DOC.with_name("STALL_ROUTES.json")
-DIGEST = None
+DIGEST = "004c003411b09a06238772606745e71af0a3eb4586932c8de2ef9c47b9dfb2cf"
 METHODS = ("wire", "ping", "bypass", "same", "pair", "triple")
 ARMS = "HABC"
 
