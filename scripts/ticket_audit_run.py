@@ -17,7 +17,11 @@ def collect(root):
 
 
 def decode(plan, packet):
-    need(packet["input"] == t.DIGEST)
+    return unpack(plan, packet, t.DIGEST, ("J", "P"))
+
+
+def unpack(plan, packet, expected, arms):
+    need(packet["input"] == expected)
     part = packet["part"]
     jobs = plan["jobs"]
     need(part["jobs"] == jobs and part["seal"] == plan["seal"])
@@ -25,7 +29,7 @@ def decode(plan, packet):
     rows, issues, elapsed, tokens = {}, Counter(), [], []
     for j, (k, a) in jobs.items():
         group = rows.setdefault(k, {})
-        need(a in ("J", "P") and a not in group)
+        need(a in arms and a not in group)
         entry = part["records"][j]
         need(entry.keys() == {"issue", "time", "marks", "usage"})
         duration = entry["time"]
@@ -55,7 +59,7 @@ def decode(plan, packet):
             need(pick.keys() == fields and pick["service"] in plan["names"])
             need(type(pick["sha"]) is str and re.fullmatch("[a-f0-9]{64}", pick["sha"]))
         group[a] = pick
-    need(rows and all(set(x) == {"J", "P"} for x in rows.values()))
+    need(rows and all(set(x) == set(arms) for x in rows.values()))
     return rows, {
         "total": len(jobs),
         "valid": len(jobs) - sum(issues.values()),

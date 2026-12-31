@@ -120,6 +120,14 @@ def play(root, run=False):
             s["advance"]
             and s["eligible"] == sorted({k for k, a in plan["jobs"].values()})
         )
+    return play_tasks(plan, tasks, folder, run)
+
+
+def play_tasks(plan, tasks, folder, run):
+    """Run single-job sessions in the sealed order, allowing different schemas."""
+    need(list(plan["jobs"]) == list(tasks))
+    digest = h.digest(plan)
+    if run:
         need(
             subprocess.check_output(
                 [shutil.which("codex"), "--version"], text=True
@@ -135,7 +143,7 @@ def play(root, run=False):
         need(part["seal"] == plan["seal"][j] and part["jobs"] == {j: plan["jobs"][j]})
         records[j] = part["records"][j]
     result = {
-        "input": DIGEST,
+        "input": digest,
         "part": {"jobs": plan["jobs"], "seal": plan["seal"], "records": records},
     }
     lock(folder / "summary.json", result, run)
