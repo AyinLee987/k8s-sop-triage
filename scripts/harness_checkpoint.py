@@ -2736,6 +2736,34 @@ def evidence_review_observation(folder):
     )
 
 
+def handoff_phase_observation(folder):
+    for name, digest in (
+        (
+            "HANDOFF_PHASE.json",
+            "2a915fbb59ae746516ac5226742fa0d3889227ea986cf736bd970e5dc3986ab6",
+        ),
+        (
+            "HANDOFF_PHASE_RESULT.json",
+            "dc67d4521fd9204f1db50fbb76dd627aa4fba699fdbda3f9432b781e1b4f6259",
+        ),
+        (
+            "HANDOFF_PHASE.html",
+            "3e8aae19f9922201b27a90c27496ddd23e216ac61237cd43f16fb5035028c303",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for handoff_phase_observation")
+    return (
+        "**[移动交接时间](HANDOFF_PHASE.html)**。查看过去 15 分钟的提示，5 分钟查询有 14/15 种排班多保住关库线索，10 分钟只有 5/15。"
+        "去掉都在原交接前 13 分钟发生的两起后，5 分钟仍有 7 种受益，全由第三起贡献。每个排班最多多看 3/169 条无标注交接提醒。只保留 5 分钟查询作压力测试。"
+    )
+
+
 def clock_history_observation(folder):
     for name, digest in (
         (
@@ -7335,6 +7363,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{handoff_phase_observation(folder)}
 
 {clock_history_observation(folder)}
 
