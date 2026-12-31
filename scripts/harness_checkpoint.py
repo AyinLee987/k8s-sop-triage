@@ -2736,6 +2736,26 @@ def evidence_review_observation(folder):
     )
 
 
+def cart_deadline_observation(folder):
+    for name, digest in (
+        (
+            "CART_DEADLINE.json",
+            "5eb612a8e0ab0d72d11f2db12c83ff0af164b36d0b5be61c763a1aa4809cc385",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for cart_deadline_observation")
+    return (
+        "**[同码超时](HARNESS_TRANSFER.md#第四百二十四轮结果)** 32 次上游超时，购物车完成行全是 HTTP 200。"
+        "按处理耗时，回包等在处理边界内外各 16 次都区分开。9 次未读到外侧回包，未通过验收。暂不评 Agent。"
+    )
+
+
 def arena_inventory_observation(folder):
     for name, digest in (
         (
@@ -7519,6 +7539,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{cart_deadline_observation(folder)}
 
 {arena_inventory_observation(folder)}
 
