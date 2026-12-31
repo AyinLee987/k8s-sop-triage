@@ -1,6 +1,6 @@
 """R439. Control only child containers created on this test's private internal network.
 
-python -m experiments.business.cart_stall <grpc-wheel> <new-dir> [--formal] [--history | --routes]
+python -m experiments.business.cart_stall <grpc-wheel> <new-dir> [--formal] [--history | --routes | --overlap]
 Keep raw transcripts in the private working directory.
 """
 
@@ -15,6 +15,7 @@ from pathlib import Path
 from random import Random
 
 from experiments.business import cart_deadline as lab
+from experiments.business import stall_dual as dual
 
 WORKER = Path(__file__).with_name("cart_stall_worker.py")
 docker = lab.docker
@@ -63,10 +64,53 @@ def state(cid):
     return obj["State"]["Paused"]
 
 
+def single(i, arm, targets, reply, expect):
+    target = targets.get(arm)
+    start = time.perf_counter_ns()
+    returned = None
+    try:
+        if target:
+            if docker("pause", target, timeout=8).decode().strip() != target:
+                raise RuntimeError("wrong pause target")
+            returned = time.perf_counter_ns()
+            if not state(target):
+                raise RuntimeError("pause not confirmed")
+        ready = time.perf_counter_ns()
+        reply("OK", i)
+        expect("SENT", i)
+        sent = time.perf_counter_ns()
+        time.sleep(0.240)
+        release = time.perf_counter_ns()
+    finally:
+        if (
+            target
+            and (returned is not None or state(target))
+            and docker("unpause", target, timeout=8).decode().strip() != target
+        ):
+            raise RuntimeError("wrong unpause target")
+    end = time.perf_counter_ns()
+    reply("DONE", i)
+    if target and state(target):
+        raise RuntimeError("not resumed")
+    record = {
+        "seq": i,
+        "arm": arm,
+        "confirmed": target is not None,
+        "ns": [
+            None if t is None else t - start
+            for t in [returned, ready, sent, release, end]
+        ],
+    }
+    return record
+
+
 def supervise(worker, targets, arms, folder):
     """Only the host's fixed schedule selects the target. Never accept IDs over stdio."""
     if not (
-        (arms in (PILOT, FORMAL) and set(targets) == {"A", "B"})
+        (
+            arms in (PILOT, FORMAL, dual.PILOT, dual.FORMAL)
+            and set(targets) == {"A", "B"}
+        )
         or (arms in (ROUTE_PILOT, ROUTE_FORMAL) and set(targets) == {"A", "B", "C"})
     ):
         raise ValueError("unknown schedule")
@@ -94,42 +138,10 @@ def supervise(worker, targets, arms, folder):
 
         for i, arm in enumerate(arms, 1):
             expect("ARM", i)
-            target = targets.get(arm)
-            start = time.perf_counter_ns()
-            returned = None
-            try:
-                if target:
-                    if docker("pause", target, timeout=8).decode().strip() != target:
-                        raise RuntimeError("wrong pause target")
-                    returned = time.perf_counter_ns()
-                    if not state(target):
-                        raise RuntimeError("pause not confirmed")
-                ready = time.perf_counter_ns()
-                reply("OK", i)
-                expect("SENT", i)
-                sent = time.perf_counter_ns()
-                time.sleep(0.240)
-                release = time.perf_counter_ns()
-            finally:
-                if (
-                    target
-                    and (returned is not None or state(target))
-                    and docker("unpause", target, timeout=8).decode().strip() != target
-                ):
-                    raise RuntimeError("wrong unpause target")
-            end = time.perf_counter_ns()
-            reply("DONE", i)
-            if target and state(target):
-                raise RuntimeError("not resumed")
-            record = {
-                "seq": i,
-                "arm": arm,
-                "confirmed": target is not None,
-                "ns": [
-                    None if t is None else t - start
-                    for t in [returned, ready, sent, release, end]
-                ],
-            }
+            if arms in (dual.PILOT, dual.FORMAL):
+                record = dual.control(i, arm, targets, state, docker, reply, expect)
+            else:
+                record = single(i, arm, targets, reply, expect)
             history.write(json.dumps(record).encode() + b"\n")
             history.flush()
             raw = events.get(timeout=12).strip()
@@ -145,7 +157,7 @@ def supervise(worker, targets, arms, folder):
             raise RuntimeError("worker exit")
 
 
-def prepare(client, wheel, history):
+def prepare(client, wheel, history, overlap=False):
     docker(
         "exec",
         "-i",
@@ -157,6 +169,8 @@ def prepare(client, wheel, history):
         payload=wheel,
     )
     files = [lab.WORKER, WORKER]
+    if overlap:
+        files.append(WORKER.with_name("stall_health.py"))
     if history:
         files.append(WORKER.with_name("stall_probes.py"))
     for script in files:
@@ -173,10 +187,12 @@ def prepare(client, wheel, history):
         )
 
 
-def collect(wheel, folder, formal=False, history=False, routes=False):
-    if history and routes:
+def collect(wheel, folder, formal=False, history=False, routes=False, overlap=False):
+    if sum([history, routes, overlap]) > 1:
         raise ValueError("pick a single experiment")
-    if routes:
+    if overlap:
+        from scripts import stall_concurrent as score
+    elif routes:
         from scripts import stall_routes as score
     elif history:
         from scripts import stall_history as score
@@ -185,7 +201,7 @@ def collect(wheel, folder, formal=False, history=False, routes=False):
 
     if formal:
         pilot = score.collect(folder.parent / "smoke")
-        if not pilot["quality"]:
+        if not pilot["quality"] or (overlap and not pilot["independent"]):
             raise RuntimeError("pilot not clean")
     data = wheel.read_bytes()
     if len(data) != 5910666 or hashlib.sha256(data).hexdigest() != lab.WHEEL:
@@ -193,6 +209,8 @@ def collect(wheel, folder, formal=False, history=False, routes=False):
     arms = FORMAL if formal else PILOT
     if routes:
         arms = ROUTE_FORMAL if formal else ROUTE_PILOT
+    if overlap:
+        arms = dual.FORMAL if formal else dual.PILOT
     folder.mkdir()
     with lab.isolated() as create:
         redis = create(
@@ -242,10 +260,12 @@ def collect(wheel, folder, formal=False, history=False, routes=False):
             "-e",
             "ROUTES=" + ("1" if routes else "0"),
             "-e",
+            "OVERLAP=" + ("1" if overlap else "0"),
+            "-e",
             "FRAMES=1",
             command=("sleep", "360"),
         )
-        prepare(client, data, history)
+        prepare(client, data, history, overlap)
         cart = create(
             "cart",
             lab.CART,
@@ -314,5 +334,8 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--history", action="store_true")
     group.add_argument("--routes", action="store_true")
+    group.add_argument("--overlap", action="store_true")
     args = parser.parse_args()
-    collect(args.wheel, args.folder, args.formal, args.history, args.routes)
+    collect(
+        args.wheel, args.folder, args.formal, args.history, args.routes, args.overlap
+    )

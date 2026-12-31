@@ -1,4 +1,4 @@
-"""Serial GetCart client and Redis probes for R439, R441 and R445."""
+"""Serial GetCart client and probes for R439, R441, R445 and R447."""
 
 import asyncio
 import json
@@ -7,6 +7,7 @@ import secrets
 import sys
 import time
 from collections import defaultdict
+from contextlib import AsyncExitStack
 from time import monotonic_ns as clock
 
 NULLS = b"*3\r\n" + b"$-1\r\n" * 3
@@ -16,9 +17,10 @@ PING = b"*2\r\n$4\r\nPING\r\n"
 
 def routed(arms):
     enabled = os.environ.get("ROUTES") == "1"
-    if enabled and os.environ.get("HISTORY") == "1":
-        raise ValueError("ROUTES and HISTORY are mutually exclusive")
-    allowed = "HABC" if enabled else "HAB"
+    overlap = os.environ.get("OVERLAP") == "1"
+    if sum((enabled, overlap, os.environ.get("HISTORY") == "1")) > 1:
+        raise ValueError("ROUTES, HISTORY and OVERLAP are mutually exclusive")
+    allowed = "HAaBbDE" if overlap else "HABC" if enabled else "HAB"
     if not arms or set(arms) - set(allowed):
         raise ValueError(f"expected one of {allowed} per call")
     return enabled
@@ -78,7 +80,7 @@ class Trial:
                 self.received = stamp
         return False
 
-    async def control(self, stdin, ping_reader, ping_writer, bypass=None):
+    async def control(self, stdin, ping_reader, ping_writer, bypass=None, health=None):
         writer, last = await self.gate
         print("ARM", self.seq, flush=True)
         self.ack = await expect(stdin, "OK", self.seq)
@@ -87,7 +89,7 @@ class Trial:
         if bypass is not None:
             direct_echo = b"$33\r\nq" + self.key[1:] + b"\r\n"
             direct_ping = PING + direct_echo
-        # Local enqueue timestamps only. Do not yield before all writes finish.
+        # Local enqueue timestamps only. Write all Redis commands without yielding.
         writer.write(last)
         self.sent = clock()
         ping_writer.write(ping)
@@ -95,6 +97,8 @@ class Trial:
         if bypass is not None:
             bypass[1].write(direct_ping)
             self.bypass_sent = clock()
+        if health is not None:
+            reply = await health.start(self.sent)
         self.release.set()
         print("SENT", self.seq, flush=True)
 
@@ -111,7 +115,11 @@ class Trial:
         checks = [check_ping(), expect(stdin, "DONE", self.seq), ping_writer.drain()]
         if bypass is not None:
             checks.extend([check_direct(), bypass[1].drain()])
-        await asyncio.gather(*checks)
+        if health is not None:
+            checks.append(reply)
+        results = await asyncio.gather(*checks)
+        if health is not None:
+            self.health = results[-1]
 
     def result(self):
         count = sum(b.upper().count(b"\r\nHMGET\r\n") for b in self.requests.values())
@@ -224,6 +232,7 @@ async def exercise(arms, stdin):
         base.grpc.aio.insecure_channel(
             "127.0.0.1:17070", options=(("grpc.enable_retries", 0),)
         ) as channel,
+        AsyncExitStack() as extra,
     ):
         await asyncio.wait_for(channel.channel_ready(), 12)
         get = channel.unary_unary(base.METHOD)
@@ -232,6 +241,13 @@ async def exercise(arms, stdin):
                 break
         else:
             raise RuntimeError("GetCart warm-up failed")
+        health = None
+        if os.environ.get("OVERLAP") == "1":
+            if __package__:
+                from . import stall_health
+            else:
+                import stall_health
+            health = await extra.enter_async_context(stall_health.opened(base))
         await asyncio.sleep(1.5)
         initial = outer.snapshot(), inner.snapshot()
         ping = await asyncio.open_connection(inner.host, 6379)
@@ -260,7 +276,7 @@ async def exercise(arms, stdin):
                 call, _ = await asyncio.wait_for(
                     asyncio.gather(
                         request(get, trace, trial, history),
-                        trial.control(stdin, *ping, bypass),
+                        trial.control(stdin, *ping, bypass, health),
                     ),
                     6,
                 )
@@ -298,6 +314,16 @@ async def exercise(arms, stdin):
                 )
                 inner.active = None
                 sample = {"trace": trace, "start": start, "row": row}
+                if health is not None:
+                    sample["health"] = trial.health
+                    row["clean"] &= (
+                        health.stable()
+                        and trial.ping_sent - trial.sent
+                        <= trial.health["sent_ns"]
+                        < 5_000_000
+                        and trial.health["elapsed_ns"] >= 0
+                        and trial.health["trace"] != trace
+                    )
                 if history is not None:
                     await history.finish(seq, trial.history)
                     sample["history"] = trial.history

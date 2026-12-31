@@ -45,6 +45,10 @@ def checked(r, c):
         return False
     if not 0 <= ready <= sent <= release <= end or release - sent < 239_000_000:
         return False
+    return measurements_ok(r)
+
+
+def measurements_ok(r):
     if not (
         r["code"] == "OK"
         and r["empty"]
@@ -146,6 +150,17 @@ def collect(folder, formal=False):
     control = stream("controller.jsonl")
     server = (folder / "server.jsonl").read_text(encoding="utf8")
     redis = (folder / "redis.json").read_bytes()
+    warmups = validate_links(samples, redis)
+    rows = [{k: v[k] for k in MEASUREMENTS} for v in join.join(samples, server, redis)]
+    return {
+        "warmups": warmups,
+        "rows": rows,
+        "control": control,
+        **evaluate(rows, control, formal),
+    }
+
+
+def validate_links(samples, redis):
     log = json.loads(redis.decode("latin1"))
     pings = [
         (v[3][1], v[4])
@@ -166,13 +181,7 @@ def collect(folder, formal=False):
     links = {y for _, y in reads[-len(keys) :]}
     probes = {y for _, y in pings}
     need(len(links) == len(probes) == 1 and links.isdisjoint(probes))
-    rows = [{k: v[k] for k in MEASUREMENTS} for v in join.join(samples, server, redis)]
-    return {
-        "warmups": len(reads) - len(keys),
-        "rows": rows,
-        "control": control,
-        **evaluate(rows, control, formal),
-    }
+    return len(reads) - len(keys)
 
 
 def archive(folder):
