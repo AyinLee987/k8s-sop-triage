@@ -45,3 +45,7 @@ def test_rebuild_scores_from_public_counts():
     for g in score["common"].values():
         assert len(g["rpc"]["hit"]) == g["rpc"]["total"]
     assert score["all"]["now"]["gain_cases"] == ["u023", "u026", "u028"]
+
+
+def test_snapshot():
+    assert r.a.DOC.with_suffix(".html").read_text(encoding="utf8") == r.render()

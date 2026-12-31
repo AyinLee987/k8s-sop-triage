@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>首次集中报错，先查谁？ · R391</title>
+<style>
+:root{--ink:#142f46;--dim:#526575;--blue:#155d98;--line:#d6e1e8;--pale:#eaf4ff;--green:#00614c;--red:#983614}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#f2f6f9;color:var(--ink);font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1080px,94%);margin:24px auto;overflow-wrap:anywhere}
+p,h1,h2{margin:0}
+h1{font-size:clamp(24px,6vw,33px);line-height:1.35;margin:5px 0}
+h2{font-size:18px}
+small,.note,footer{font-size:13px;color:var(--dim)}
+header small{color:var(--blue);letter-spacing:.08em;font-weight:700}
+nav,.group,.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+nav,.row{justify-content:space-between}
+nav{margin:14px 0 10px}
+button,select,summary,label{font:inherit;cursor:pointer}
+button,select{color:inherit;background:white;border:1px solid #a9bdcd;border-radius:7px;padding:7px 12px;min-width:0;max-width:100%;overflow-wrap:anywhere}
+button:hover{background:var(--pale);border-color:var(--blue)}
+:focus-visible{outline:3px solid #cf6822;outline-offset:2px}
+label{display:flex;align-items:center;gap:6px;min-height:34px}
+input{accent-color:var(--blue);width:17px;height:17px;margin:0}
+select,summary{font-weight:680}
+summary{color:var(--blue)}
+section,details{margin-bottom:12px;padding:16px 19px;background:white;border:1px solid var(--line);border-radius:12px}
+details{padding-block:11px}
+summary span{color:var(--dim);font-weight:400;font-size:13px;margin-left:10px}
+#events{background:repeating-linear-gradient(90deg,#dae5ec 0 1px,transparent 1px 25%),#f4f7fa;border-bottom:1px solid #9daebd;border-right:1px solid var(--blue);display:grid;grid-template-columns:repeat(60,minmax(0,1fr));gap:1px;align-items:end;min-height:39px;padding-top:3px;margin-top:10px}
+.burst{display:grid;gap:1px}
+.burst i{background:#b54d23;height:7px}
+.burst i.prior{background:#667e92}
+#scale{display:flex;justify-content:space-between;color:var(--dim);font-size:12px}
+#times{font-size:14px;margin-top:4px}
+#answer{margin-top:9px;padding:8px 11px;border-radius:6px;background:#f1f5f8}
+#answer b{margin-right:9px}
+#choices{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:10px 0}
+.card{display:flex;flex-direction:column;align-items:stretch;background:white;border:1px solid var(--line);border-radius:7px;padding:10px 11px;text-align:left}
+.card b,.card span,.card small,.card strong{display:block}
+.card b{font-size:14px}
+.card strong{font-size:19px;margin-top:5px}
+.card small{font-size:12px}
+button.card{border-color:#93afc4}
+button[aria-pressed=true]{border-color:var(--blue);background:var(--pale);box-shadow:inset 0 3px var(--blue)}
+article.card{background:#f4f7fa}
+.card span{font-size:13px;font-weight:680;margin-top:auto;padding-top:5px}
+.card .total{display:flex;flex-wrap:wrap;gap:0 6px}
+.good{color:var(--green)}
+.bad{color:var(--red)}
+#why{font-size:14px;border-left:3px solid var(--blue);padding-left:10px}
+#why b{margin-right:6px}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px;margin:10px 0}
+th,td{padding:7px;text-align:center;border-bottom:1px solid var(--line)}
+th:first-child{text-align:left}
+thead th{background:#edf2f6;font-size:13px;color:var(--dim)}
+#evidence th:first-child{width:25%}
+#evidence th:nth-child(2),#evidence th:nth-child(3){width:23%}
+#evidence tbody th{font-weight:640}
+#evidence small{display:block;font-weight:400;font-size:12px}
+#evidence td:nth-child(3){background:#f3f8fe}
+#evidence td b{font-weight:500;display:inline-block;margin-right:7px}
+#evidence td span{font-size:12px;color:var(--dim);display:inline-block;padding:1px 4px}
+#evidence .strong{color:#91370a;background:#ffead5;font-weight:bold;border-radius:4px}
+#evidence .weak{color:#5e3688;background:#f2eafd;font-weight:bold;border-radius:4px}
+#evidence .vote{color:var(--blue);font-weight:bold}
+#evidence .chosen{box-shadow:inset 3px 0 var(--blue);padding-left:12px;color:var(--blue)}
+#all button{padding:3px 6px;font-size:14px;color:var(--blue)}
+#all tr.current{background:var(--pale)}
+#all .good{background:#e1f4ed}
+#all .bad{background:#fff0e7}
+.note+.note{margin-top:5px}
+footer{padding:1px 3px 12px}
+@media(max-width:880px){
+  #choices{grid-template-columns:repeat(6,minmax(0,1fr))}
+  button.card{grid-column:span 2}
+  article.card{grid-column:span 3}
+  #evidence td b{display:block;margin:0}
+  th,td{padding:6px 3px}
+}
+@media(max-width:620px){
+  main{margin:14px auto}
+  section,details{padding:12px}
+  .group{display:grid;grid-template-columns:1fr 1.2fr 1fr;width:100%;gap:6px}
+  #choices{gap:5px}
+  .card{padding:9px 5px}
+  .card b{font-size:13px}
+  .card strong{font-size:16px}
+  .card span,.card small{font-size:12px}
+  #evidence,#evidence thead,#evidence tbody{display:block}
+  #evidence tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  #evidence th:nth-child(n){width:auto}
+  #evidence thead th:first-child{display:none}
+  #evidence thead{position:sticky;top:0}
+  #evidence thead th{font-size:12px;padding:7px 1px}
+  #evidence tbody th{grid-column:1/-1;border-bottom:0;padding:6px 4px 2px}
+  #evidence tbody th small{display:inline;margin-left:7px}
+  #evidence td{font-size:13px;padding:4px 0}
+  #evidence td span{padding:1px 2px}
+  #all th,#all td{font-size:12px;padding:5px 1px}
+  #all th:first-child{width:46px}
+  #all button{font-size:12px;padding:4px 2px}
+  summary span{display:block;margin-left:0}
+}
+@media(max-width:400px){
+  #evidence td span{display:block;margin:auto;width:fit-content}
+  #choices .card strong{font-size:15px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R391　 /　RE3-OB　 /　首次告警回放</small>
+  <h1>首次集中报错，先查谁？</h1>
+  <p>逐秒回放。过去 60 秒内首次有至少 3 条不同追踪报错，就在这一秒结束时告警。先看日志与追踪各自推荐谁，再揭晓注入标注。</p>
+</header>
+<nav aria-label="切换工单">
+  <div class="group">
+    <button type="button" id="prev">上一张</button>
+    <select id="ticket" aria-label="工单编号"></select>
+    <button type="button" id="next">下一张</button>
+  </div>
+  <label><input type="checkbox" autocomplete="off" id="reveal">揭晓注入服务和时间</label>
+</nav>
+<details id="overview">
+  <summary>逐张比较全部工单<span id="overviewNote"></span></summary>
+  <table id="all" aria-label="逐张推荐结果"><thead></thead><tbody></tbody></table>
+  <p class="note" id="key"></p>
+</details>
+<section aria-labelledby="title">
+  <div class="row"><h2 id="title"></h2><small>告警时刻为 0 秒，按报错记录结束时间计</small></div>
+  <div id="events" aria-hidden="true"></div>
+  <div id="scale" aria-hidden="true"><span>−60</span><span>−45</span><span>−30</span><span>−15</span><span>0 秒</span></div>
+  <p id="times"></p>
+  <p id="answer" hidden></p>
+</section>
+<section aria-labelledby="recommend">
+  <div class="row"><h2 id="recommend">五种推荐</h2><small>点选前三项切换日志窗口，追踪投票保持不变。</small></div>
+  <div id="choices"></div>
+  <p id="why" aria-live="polite"></p>
+</section>
+<section aria-labelledby="heading">
+  <h2 id="heading">各服务的日志与得票</h2>
+  <p class="note">日志格依次为非空行数、强启动行数和弱初始化行数。区间含左端、不含右端，单位为秒。</p>
+  <table id="evidence" aria-labelledby="heading">
+    <thead><tr>
+      <th>服务</th><th>前段日志<small id="older"></small></th><th>后段日志<small id="newer"></small></th>
+      <th>记录方<small>追踪票数</small></th><th>接口目标<small>追踪票数</small></th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+  <p class="note" id="unknown"></p>
+  <p class="note">后段须只有一个服务出现强启动标记，且该服务前段有日志、无强启动标记。弱标记不参与选择。仅列有日志或得票的服务。</p>
+  <p class="note">每条追踪对同一服务在每列最多投一票，可能投给多个服务。记录报错的服务和接口目标可能不同。最高票并列时不推荐。</p>
+</section>
+<footer>主分析假定日志立即可见。模拟迟到或等候只移动查询截止时间。报错追踪数不能当作失败请求数，启动记录也不足以认定根因。</footer>
+</main>
+<script type="application/json" id="data">{"cases":{"u001":{"trigger":{"n":165302,"missing":7686,"errors":2138,"no_id":0,"spans":6,"first_errors":[-2,-1,-1,-1,-1,-1],"emitter":{"votes":{"frontend":6},"unknown":0,"tie":false,"pick":"frontend"},"rpc":{"votes":{"adservice":6},"unknown":0,"tie":false,"pick":"adservice"}},"windows":{"now":{"reason":"none","pick":null,"cells":{"adservice":[[441,0,0],[443,0,0]],"cartservice":[[769,0,0],[736,0,0]],"checkoutservice":[[93,0,0],[78,0,0]],"currencyservice":[[2256,0,0],[2464,0,0]],"emailservice":[[31,0,0],[26,0,0]],"frontend":[[2478,0,0],[2439,0,0]],"paymentservice":[[62,0,0],[52,0,0]],"recommendationservice":[[577,0,0],[545,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[488,0,0],[446,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[449,0,0],[448,0,0]],"cartservice":[[780,0,0],[756,0,0]],"checkoutservice":[[108,0,0],[75,0,0]],"currencyservice":[[2309,0,0],[2431,0,0]],"emailservice":[[36,0,0],[25,0,0]],"frontend":[[2503,0,0],[2497,0,0]],"paymentservice":[[72,0,0],[50,0,0]],"recommendationservice":[[579,0,0],[562,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[496,0,0],[458,0,0]]}},"wait":{"reason":"unique","pick":"adservice","cells":{"adservice":[[449,0,0],[359,1,2]],"cartservice":[[782,0,0],[720,0,0]],"checkoutservice":[[99,0,0],[72,0,0]],"currencyservice":[[2366,0,0],[2440,0,0]],"emailservice":[[33,0,0],[24,0,0]],"frontend":[[2542,0,0],[2480,0,0]],"paymentservice":[[66,0,0],[48,0,0]],"recommendationservice":[[577,0,0],[537,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[492,0,0],[432,0,0]]}}},"n_logs":70558},"u002":{"trigger":{"n":162043,"missing":7522,"errors":2136,"no_id":0,"spans":3,"first_errors":[-2,-1,-1],"emitter":{"votes":{"frontend":3},"unknown":0,"tie":false,"pick":"frontend"},"rpc":{"votes":{"adservice":3},"unknown":0,"tie":false,"pick":"adservice"}},"windows":{"now":{"reason":"none","pick":null,"cells":{"adservice":[[445,0,0],[442,0,0]],"cartservice":[[746,0,0],[748,0,0]],"checkoutservice":[[74,0,0],[86,0,0]],"currencyservice":[[2471,0,0],[2472,0,0]],"emailservice":[[24,0,0],[29,0,0]],"frontend":[[2445,0,0],[2465,0,0]],"paymentservice":[[51,0,0],[58,0,0]],"recommendationservice":[[550,0,0],[554,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[430,0,0],[452,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[446,0,0],[444,0,0]],"cartservice":[[717,0,0],[743,0,0]],"checkoutservice":[[61,0,0],[81,0,0]],"currencyservice":[[2361,0,0],[2490,0,0]],"emailservice":[[20,0,0],[27,0,0]],"frontend":[[2356,0,0],[2457,0,0]],"paymentservice":[[43,0,0],[54,0,0]],"recommendationservice":[[541,0,0],[551,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[384,0,0],[448,0,0]]}},"wait":{"reason":"unique","pick":"adservice","cells":{"adservice":[[447,0,0],[353,1,2]],"cartservice":[[730,0,0],[794,0,0]],"checkoutservice":[[70,0,0],[105,0,0]],"currencyservice":[[2443,0,0],[2593,0,0]],"emailservice":[[23,0,0],[35,0,0]],"frontend":[[2398,0,0],[2681,0,0]],"paymentservice":[[49,0,0],[70,0,0]],"recommendationservice":[[543,0,0],[581,0,0]],"shippingservice":[[410,0,0],[518,0,0]]}}},"n_logs":69275},"u003":{"trigger":{"n":163385,"missing":7693,"errors":136,"no_id":0,"spans":3,"first_errors":[-4,-3,-1],"emitter":{"votes":{"checkoutservice":3},"unknown":0,"tie":false,"pick":"checkoutservice"},"rpc":{"votes":{"emailservice":3},"unknown":0,"tie":false,"pick":"emailservice"}},"windows":{"now":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[443,0,0],[471,0,0]],"cartservice":[[783,0,0],[800,0,0]],"checkoutservice":[[102,0,0],[123,0,0]],"currencyservice":[[2427,0,0],[2494,0,0]],"emailservice":[[34,0,0],[42,1,1]],"frontend":[[2531,0,0],[2622,0,0]],"paymentservice":[[68,0,0],[82,0,0]],"recommendationservice":[[581,0,0],[570,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[502,0,0],[480,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[440,0,0],[470,0,0]],"cartservice":[[782,0,0],[791,0,0]],"checkoutservice":[[96,0,0],[123,0,0]],"currencyservice":[[2478,0,0],[2434,0,0]],"emailservice":[[32,0,0],[41,0,0]],"frontend":[[2544,0,0],[2588,0,0]],"paymentservice":[[64,0,0],[82,0,0]],"recommendationservice":[[579,0,0],[567,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[506,0,0],[468,0,0]]}},"wait":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[442,0,0],[476,0,0]],"cartservice":[[775,0,0],[812,0,0]],"checkoutservice":[[120,0,0],[120,0,0]],"currencyservice":[[2413,0,0],[2463,0,0]],"emailservice":[[40,0,0],[41,3,3]],"frontend":[[2493,0,0],[2646,0,0]],"paymentservice":[[80,0,0],[80,0,0]],"recommendationservice":[[567,0,0],[584,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[496,0,0],[486,0,0]]}}},"n_logs":70293},"u004":{"trigger":{"n":119594,"missing":10928,"errors":3392,"no_id":0,"spans":6,"first_errors":[-1,-1,-1,-1,-1,-1],"emitter":{"votes":{"frontend":6},"unknown":0,"tie":false,"pick":"frontend"},"rpc":{"votes":{"currencyservice":6},"unknown":0,"tie":false,"pick":"currencyservice"}},"windows":{"now":{"reason":"none","pick":null,"cells":{"adservice":[[456,0,0],[446,0,0]],"cartservice":[[771,0,0],[770,0,0]],"checkoutservice":[[84,0,0],[111,0,0]],"currencyservice":[[2401,0,0],[2341,0,1]],"emailservice":[[28,0,0],[37,0,0]],"frontend":[[2502,0,0],[2560,0,0]],"paymentservice":[[56,0,0],[74,0,0]],"recommendationservice":[[578,0,0],[557,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[466,0,0],[486,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[447,0,0],[452,0,0]],"cartservice":[[758,0,0],[774,0,0]],"checkoutservice":[[84,0,0],[108,0,0]],"currencyservice":[[2323,0,0],[2398,0,0]],"emailservice":[[28,0,0],[36,0,0]],"frontend":[[2453,0,0],[2562,0,0]],"paymentservice":[[56,0,0],[72,0,0]],"recommendationservice":[[577,0,0],[557,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[468,0,0],[480,0,0]]}},"wait":{"reason":"unique","pick":"currencyservice","cells":{"adservice":[[457,0,0],[355,0,0]],"cartservice":[[785,0,0],[744,0,0]],"checkoutservice":[[114,0,0],[83,0,0]],"currencyservice":[[2475,0,0],[2042,2,2]],"emailservice":[[38,0,0],[26,0,0]],"frontend":[[2558,0,0],[2613,0,0]],"paymentservice":[[76,0,0],[52,0,0]],"recommendationservice":[[572,0,0],[488,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[492,0,0],[458,0,0]]}}},"n_logs":63699},"u005":{"trigger":{"n":164205,"missing":7676,"errors":168,"no_id":0,"spans":3,"first_errors":[-12,-5,-1],"emitter":{"votes":{"checkoutservice":3},"unknown":0,"tie":false,"pick":"checkoutservice"},"rpc":{"votes":{"emailservice":3},"unknown":0,"tie":false,"pick":"emailservice"}},"windows":{"now":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[465,0,0],[436,0,0]],"cartservice":[[777,0,0],[764,0,0]],"checkoutservice":[[81,0,0],[72,0,0]],"currencyservice":[[2496,0,0],[2469,0,0]],"emailservice":[[27,0,0],[29,2,2]],"frontend":[[2524,0,0],[2498,0,0]],"paymentservice":[[54,0,0],[48,0,0]],"recommendationservice":[[572,0,0],[566,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[450,0,0],[472,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[468,0,0],[445,0,0]],"cartservice":[[769,0,0],[776,0,0]],"checkoutservice":[[81,0,0],[75,0,0]],"currencyservice":[[2456,0,0],[2473,0,0]],"emailservice":[[27,0,0],[25,0,0]],"frontend":[[2500,0,0],[2517,0,0]],"paymentservice":[[54,0,0],[50,0,0]],"recommendationservice":[[570,0,0],[574,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[434,0,0],[468,0,0]]}},"wait":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[467,0,0],[434,0,0]],"cartservice":[[795,0,0],[764,0,0]],"checkoutservice":[[84,0,0],[75,0,0]],"currencyservice":[[2590,0,0],[2451,0,0]],"emailservice":[[28,0,0],[28,3,3]],"frontend":[[2613,0,0],[2476,0,0]],"paymentservice":[[56,0,0],[50,0,0]],"recommendationservice":[[573,0,0],[569,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[464,0,0],[482,0,0]]}}},"n_logs":70503},"u006":{"trigger":{"n":151036,"missing":7348,"errors":424,"no_id":0,"spans":3,"first_errors":[-1,-1,-1],"emitter":{"votes":{"frontend":3},"unknown":0,"tie":false,"pick":"frontend"},"rpc":{"votes":{"cartservice":3},"unknown":0,"tie":false,"pick":"cartservice"}},"windows":{"now":{"reason":"none","pick":null,"cells":{"adservice":[[439,0,0],[457,0,0]],"cartservice":[[782,0,0],[783,0,0]],"checkoutservice":[[96,0,0],[87,0,0]],"currencyservice":[[2401,0,0],[2490,0,0]],"emailservice":[[32,0,0],[29,0,0]],"frontend":[[2523,0,0],[2528,0,0]],"paymentservice":[[64,0,0],[58,0,0]],"recommendationservice":[[574,0,0],[581,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[492,0,0],[472,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[435,0,0],[473,0,0]],"cartservice":[[764,0,0],[808,0,0]],"checkoutservice":[[93,0,0],[102,0,0]],"currencyservice":[[2417,0,0],[2565,0,0]],"emailservice":[[31,0,0],[34,0,0]],"frontend":[[2486,0,0],[2614,0,0]],"paymentservice":[[62,0,0],[68,0,0]],"recommendationservice":[[563,0,0],[588,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[480,0,0],[478,0,0]]}},"wait":{"reason":"unique","pick":"cartservice","cells":{"adservice":[[448,0,0],[448,0,0]],"cartservice":[[779,0,0],[773,2,0]],"checkoutservice":[[90,0,0],[84,0,0]],"currencyservice":[[2371,0,0],[2322,0,0]],"emailservice":[[30,0,0],[28,0,0]],"frontend":[[2507,0,0],[2452,0,0]],"paymentservice":[[60,0,0],[56,0,0]],"recommendationservice":[[580,0,0],[556,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[478,0,0],[428,0,0]]}}},"n_logs":66661},"u007":{"trigger":{"n":117499,"missing":10772,"errors":3355,"no_id":0,"spans":6,"first_errors":[-34,-1,-1],"emitter":{"votes":{"checkoutservice":1,"frontend":3,"paymentservice":1},"unknown":0,"tie":false,"pick":"frontend"},"rpc":{"votes":{"checkoutservice":1,"currencyservice":2,"paymentservice":1},"unknown":0,"tie":false,"pick":"currencyservice"}},"windows":{"now":{"reason":"none","pick":null,"cells":{"adservice":[[453,0,0],[463,0,0]],"cartservice":[[750,0,0],[790,0,0]],"checkoutservice":[[69,0,0],[94,0,0]],"currencyservice":[[2437,0,0],[2593,0,1]],"emailservice":[[23,0,0],[31,0,0]],"frontend":[[2459,0,0],[2611,0,0]],"paymentservice":[[46,0,0],[65,0,0]],"recommendationservice":[[555,0,0],[574,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[430,0,0],[476,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[440,0,0],[478,0,0]],"cartservice":[[749,0,0],[812,0,0]],"checkoutservice":[[75,0,0],[97,0,0]],"currencyservice":[[2415,0,0],[2610,0,0]],"emailservice":[[25,0,0],[32,0,0]],"frontend":[[2450,0,0],[2657,0,0]],"paymentservice":[[50,0,0],[67,0,0]],"recommendationservice":[[555,0,0],[589,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[456,0,0],[478,0,0]]}},"wait":{"reason":"unique","pick":"currencyservice","cells":{"adservice":[[457,0,0],[374,0,0]],"cartservice":[[771,0,0],[777,0,0]],"checkoutservice":[[84,0,0],[67,0,0]],"currencyservice":[[2490,0,0],[2338,2,2]],"emailservice":[[28,0,0],[19,0,0]],"frontend":[[2506,0,0],[2755,0,0]],"paymentservice":[[56,0,0],[41,0,0]],"recommendationservice":[[575,0,0],[485,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[464,0,0],[428,0,0]]}}},"n_logs":62448},"u008":{"trigger":{"n":148799,"missing":7225,"errors":399,"no_id":0,"spans":4,"first_errors":[-7,-3,-1,-1],"emitter":{"votes":{"frontend":4},"unknown":0,"tie":false,"pick":"frontend"},"rpc":{"votes":{"cartservice":4},"unknown":0,"tie":false,"pick":"cartservice"}},"windows":{"now":{"reason":"unique","pick":"cartservice","cells":{"adservice":[[459,0,0],[444,0,0]],"cartservice":[[722,0,0],[781,2,0]],"checkoutservice":[[64,0,0],[93,0,0]],"currencyservice":[[2388,0,0],[2248,0,0]],"emailservice":[[21,0,0],[31,0,0]],"frontend":[[2398,0,0],[2454,0,0]],"paymentservice":[[45,0,0],[62,0,0]],"recommendationservice":[[536,0,0],[583,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[384,0,0],[472,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[433,0,0],[452,0,0]],"cartservice":[[706,0,0],[786,0,0]],"checkoutservice":[[67,0,0],[84,0,0]],"currencyservice":[[2275,0,0],[2263,0,0]],"emailservice":[[22,0,0],[28,0,0]],"frontend":[[2327,0,0],[2486,0,0]],"paymentservice":[[47,0,0],[56,0,0]],"recommendationservice":[[525,0,0],[599,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[398,0,0],[472,0,0]]}},"wait":{"reason":"unique","pick":"cartservice","cells":{"adservice":[[464,0,0],[441,0,0]],"cartservice":[[757,0,0],[766,2,0]],"checkoutservice":[[88,0,0],[78,0,0]],"currencyservice":[[2365,0,0],[2214,0,0]],"emailservice":[[29,0,0],[26,0,0]],"frontend":[[2457,0,0],[2412,0,0]],"paymentservice":[[61,0,0],[52,0,0]],"recommendationservice":[[562,0,0],[547,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[424,0,0],[412,0,0]]}}},"n_logs":65025},"u009":{"trigger":{"n":166542,"missing":7717,"errors":140,"no_id":0,"spans":6,"first_errors":[-43,-7,-1],"emitter":{"votes":{"checkoutservice":3,"frontend":1,"paymentservice":1},"unknown":0,"tie":false,"pick":"checkoutservice"},"rpc":{"votes":{"checkoutservice":1,"emailservice":2,"paymentservice":1},"unknown":0,"tie":false,"pick":"emailservice"}},"windows":{"now":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[459,0,0],[466,0,0]],"cartservice":[[760,0,0],[766,0,0]],"checkoutservice":[[75,0,0],[67,0,0]],"currencyservice":[[2376,0,0],[2419,0,0]],"emailservice":[[25,0,0],[24,2,1]],"frontend":[[2483,0,0],[2521,0,0]],"paymentservice":[[50,0,0],[47,0,0]],"recommendationservice":[[565,0,0],[573,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[434,0,0],[434,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[459,0,0],[463,0,0]],"cartservice":[[755,0,0],[766,0,0]],"checkoutservice":[[75,0,0],[70,0,0]],"currencyservice":[[2449,0,0],[2307,0,0]],"emailservice":[[25,0,0],[23,0,0]],"frontend":[[2490,0,0],[2482,0,0]],"paymentservice":[[50,0,0],[49,0,0]],"recommendationservice":[[558,0,0],[580,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[434,0,0],[434,0,0]]}},"wait":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[460,0,0],[469,0,0]],"cartservice":[[776,0,0],[777,0,0]],"checkoutservice":[[81,0,0],[73,0,0]],"currencyservice":[[2439,0,0],[2478,0,0]],"emailservice":[[27,0,0],[18,2,1]],"frontend":[[2517,0,0],[2585,0,0]],"paymentservice":[[54,0,0],[51,0,0]],"recommendationservice":[[573,0,0],[577,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[456,0,0],[448,0,0]]}}},"n_logs":71238},"u010":{"trigger":{"n":163684,"missing":7595,"errors":2172,"no_id":0,"spans":3,"first_errors":[-2,-1,-1],"emitter":{"votes":{"frontend":3},"unknown":0,"tie":false,"pick":"frontend"},"rpc":{"votes":{"adservice":3},"unknown":0,"tie":false,"pick":"adservice"}},"windows":{"now":{"reason":"none","pick":null,"cells":{"adservice":[[424,0,0],[458,0,0]],"cartservice":[[732,0,0],[757,0,0]],"checkoutservice":[[66,0,0],[87,0,0]],"currencyservice":[[2435,0,0],[2335,0,0]],"emailservice":[[22,0,0],[29,0,0]],"frontend":[[2444,0,0],[2447,0,0]],"paymentservice":[[44,0,0],[58,0,0]],"recommendationservice":[[541,0,0],[568,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[460,0,0],[438,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[417,0,0],[463,0,0]],"cartservice":[[720,0,0],[774,0,0]],"checkoutservice":[[66,0,0],[93,0,0]],"currencyservice":[[2404,0,0],[2442,0,0]],"emailservice":[[22,0,0],[31,0,0]],"frontend":[[2397,0,0],[2507,0,0]],"paymentservice":[[44,0,0],[62,0,0]],"recommendationservice":[[534,0,0],[572,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[456,0,0],[456,0,0]]}},"wait":{"reason":"unique","pick":"adservice","cells":{"adservice":[[434,0,0],[368,1,2]],"cartservice":[[753,0,0],[761,0,0]],"checkoutservice":[[72,0,0],[102,0,0]],"currencyservice":[[2522,0,0],[2274,0,0]],"emailservice":[[24,0,0],[34,0,0]],"frontend":[[2519,0,0],[2513,0,0]],"paymentservice":[[48,0,0],[68,0,0]],"recommendationservice":[[551,0,0],[570,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[474,0,0],[454,0,0]]}}},"n_logs":69664},"u011":{"trigger":{"n":164920,"missing":7626,"errors":138,"no_id":0,"spans":3,"first_errors":[-19,-3,-1],"emitter":{"votes":{"checkoutservice":3},"unknown":0,"tie":false,"pick":"checkoutservice"},"rpc":{"votes":{"emailservice":3},"unknown":0,"tie":false,"pick":"emailservice"}},"windows":{"now":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[450,0,0],[467,0,0]],"cartservice":[[737,0,0],[784,0,0]],"checkoutservice":[[60,0,0],[87,0,0]],"currencyservice":[[2188,0,0],[2551,0,0]],"emailservice":[[20,0,0],[34,2,2]],"frontend":[[2356,0,0],[2540,0,0]],"paymentservice":[[40,0,0],[58,0,0]],"recommendationservice":[[579,0,0],[579,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[416,0,0],[456,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[458,0,0],[463,0,0]],"cartservice":[[753,0,0],[792,0,0]],"checkoutservice":[[78,0,0],[78,0,0]],"currencyservice":[[2173,0,0],[2565,0,0]],"emailservice":[[26,0,0],[26,0,0]],"frontend":[[2392,0,0],[2553,0,0]],"paymentservice":[[52,0,0],[52,0,0]],"recommendationservice":[[588,0,0],[589,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[430,0,0],[470,0,0]]}},"wait":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[461,0,0],[446,0,0]],"cartservice":[[769,0,0],[751,0,0]],"checkoutservice":[[66,0,0],[81,0,0]],"currencyservice":[[2356,0,0],[2398,0,0]],"emailservice":[[22,0,0],[33,3,3]],"frontend":[[2457,0,0],[2423,0,0]],"paymentservice":[[44,0,0],[54,0,0]],"recommendationservice":[[590,0,0],[566,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[436,0,0],[454,0,0]]}}},"n_logs":70076},"u012":{"trigger":{"n":164764,"missing":7671,"errors":129,"no_id":0,"spans":3,"first_errors":[-6,-5,-1],"emitter":{"votes":{"checkoutservice":3},"unknown":0,"tie":false,"pick":"checkoutservice"},"rpc":{"votes":{"emailservice":3},"unknown":0,"tie":false,"pick":"emailservice"}},"windows":{"now":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[423,0,0],[461,0,0]],"cartservice":[[729,0,0],[764,0,0]],"checkoutservice":[[78,0,0],[81,0,0]],"currencyservice":[[2329,0,0],[2554,0,0]],"emailservice":[[26,0,0],[32,2,2]],"frontend":[[2405,0,0],[2526,0,0]],"paymentservice":[[52,0,0],[54,0,0]],"recommendationservice":[[542,0,0],[559,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[460,0,0],[444,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[439,0,0],[451,0,0]],"cartservice":[[773,0,0],[733,0,0]],"checkoutservice":[[93,0,0],[57,0,0]],"currencyservice":[[2510,0,0],[2418,0,0]],"emailservice":[[31,0,0],[19,0,0]],"frontend":[[2531,0,0],[2435,0,0]],"paymentservice":[[62,0,0],[38,0,0]],"recommendationservice":[[572,0,0],[542,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[504,0,0],[404,0,0]]}},"wait":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[421,0,0],[464,0,0]],"cartservice":[[723,0,0],[774,0,0]],"checkoutservice":[[72,0,0],[81,0,0]],"currencyservice":[[2346,0,0],[2557,0,0]],"emailservice":[[24,0,0],[31,3,3]],"frontend":[[2389,0,0],[2547,0,0]],"paymentservice":[[48,0,0],[54,0,0]],"recommendationservice":[[536,0,0],[571,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[450,0,0],[456,0,0]]}}},"n_logs":70587},"u013":{"trigger":{"n":151000,"missing":7317,"errors":411,"no_id":0,"spans":3,"first_errors":[-9,-2,-1],"emitter":{"votes":{"frontend":3},"unknown":0,"tie":false,"pick":"frontend"},"rpc":{"votes":{"cartservice":3},"unknown":0,"tie":false,"pick":"cartservice"}},"windows":{"now":{"reason":"unique","pick":"cartservice","cells":{"adservice":[[446,0,0],[459,0,0]],"cartservice":[[772,0,0],[774,2,0]],"checkoutservice":[[87,0,0],[87,0,0]],"currencyservice":[[2312,0,0],[2397,0,0]],"emailservice":[[29,0,0],[29,0,0]],"frontend":[[2453,0,0],[2505,0,0]],"paymentservice":[[58,0,0],[58,0,0]],"recommendationservice":[[579,0,0],[574,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[468,0,0],[448,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[448,0,0],[456,0,0]],"cartservice":[[787,0,0],[780,0,0]],"checkoutservice":[[99,0,0],[96,0,0]],"currencyservice":[[2269,0,0],[2495,0,0]],"emailservice":[[33,0,0],[32,0,0]],"frontend":[[2492,0,0],[2535,0,0]],"paymentservice":[[66,0,0],[64,0,0]],"recommendationservice":[[591,0,0],[574,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[488,0,0],[472,0,0]]}},"wait":{"reason":"unique","pick":"cartservice","cells":{"adservice":[[456,0,0],[439,0,0]],"cartservice":[[788,0,0],[767,2,0]],"checkoutservice":[[96,0,0],[91,0,0]],"currencyservice":[[2451,0,0],[2267,0,0]],"emailservice":[[32,0,0],[30,0,0]],"frontend":[[2514,0,0],[2440,0,0]],"paymentservice":[[64,0,0],[63,0,0]],"recommendationservice":[[583,0,0],[551,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[476,0,0],[442,0,0]]}}},"n_logs":66441},"u014":{"trigger":{"n":163984,"missing":7586,"errors":2174,"no_id":0,"spans":5,"first_errors":[-2,-2,-1,-1,-1],"emitter":{"votes":{"frontend":5},"unknown":0,"tie":false,"pick":"frontend"},"rpc":{"votes":{"adservice":5},"unknown":0,"tie":false,"pick":"adservice"}},"windows":{"now":{"reason":"none","pick":null,"cells":{"adservice":[[474,0,0],[450,0,0]],"cartservice":[[764,0,0],[743,0,0]],"checkoutservice":[[75,0,0],[69,0,0]],"currencyservice":[[2307,0,0],[2370,0,0]],"emailservice":[[25,0,0],[23,0,0]],"frontend":[[2485,0,0],[2454,0,0]],"paymentservice":[[50,0,0],[46,0,0]],"recommendationservice":[[580,0,0],[560,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[418,0,0],[432,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[484,0,0],[457,0,0]],"cartservice":[[781,0,0],[735,0,0]],"checkoutservice":[[81,0,0],[66,0,0]],"currencyservice":[[2432,0,0],[2310,0,0]],"emailservice":[[27,0,0],[22,0,0]],"frontend":[[2576,0,0],[2412,0,0]],"paymentservice":[[54,0,0],[44,0,0]],"recommendationservice":[[577,0,0],[563,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[422,0,0],[416,0,0]]}},"wait":{"reason":"none","pick":null,"cells":{"adservice":[[472,0,0],[373,0,4]],"cartservice":[[761,0,0],[739,0,0]],"checkoutservice":[[77,0,0],[66,0,0]],"currencyservice":[[2320,0,0],[2411,0,0]],"emailservice":[[26,0,0],[22,0,0]],"frontend":[[2483,0,0],[2559,0,0]],"paymentservice":[[50,0,0],[44,0,0]],"recommendationservice":[[576,0,0],[553,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[418,0,0],[412,0,0]]}}},"n_logs":70064},"u015":{"trigger":{"n":163613,"missing":7623,"errors":128,"no_id":0,"spans":3,"first_errors":[-10,-4,-1],"emitter":{"votes":{"checkoutservice":3},"unknown":0,"tie":false,"pick":"checkoutservice"},"rpc":{"votes":{"emailservice":3},"unknown":0,"tie":false,"pick":"emailservice"}},"windows":{"now":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[437,0,0],[461,0,0]],"cartservice":[[718,0,0],[792,0,0]],"checkoutservice":[[81,0,0],[90,0,0]],"currencyservice":[[2261,0,0],[2630,0,0]],"emailservice":[[27,0,0],[36,2,2]],"frontend":[[2369,0,0],[2622,0,0]],"paymentservice":[[54,0,0],[60,0,0]],"recommendationservice":[[538,0,0],[571,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[430,0,0],[484,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[429,0,0],[469,0,0]],"cartservice":[[722,0,0],[803,0,0]],"checkoutservice":[[87,0,0],[90,0,0]],"currencyservice":[[2154,0,0],[2668,0,0]],"emailservice":[[29,0,0],[30,0,0]],"frontend":[[2341,0,0],[2663,0,0]],"paymentservice":[[58,0,0],[60,0,0]],"recommendationservice":[[547,0,0],[581,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[442,0,0],[490,0,0]]}},"wait":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[461,0,0],[458,0,0]],"cartservice":[[769,0,0],[784,0,0]],"checkoutservice":[[96,0,0],[90,0,0]],"currencyservice":[[2392,0,0],[2638,0,0]],"emailservice":[[32,0,0],[33,3,3]],"frontend":[[2522,0,0],[2602,0,0]],"paymentservice":[[64,0,0],[60,0,0]],"recommendationservice":[[570,0,0],[562,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[464,0,0],[474,0,0]]}}},"n_logs":70250},"u016":{"trigger":{"n":165744,"missing":7678,"errors":140,"no_id":0,"spans":3,"first_errors":[-8,-6,-1],"emitter":{"votes":{"checkoutservice":3},"unknown":0,"tie":false,"pick":"checkoutservice"},"rpc":{"votes":{"emailservice":3},"unknown":0,"tie":false,"pick":"emailservice"}},"windows":{"now":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[447,0,0],[458,0,0]],"cartservice":[[801,0,0],[765,0,0]],"checkoutservice":[[111,0,0],[99,0,0]],"currencyservice":[[2327,0,0],[2294,0,0]],"emailservice":[[37,0,0],[35,1,1]],"frontend":[[2557,0,0],[2455,0,0]],"paymentservice":[[74,0,0],[66,0,0]],"recommendationservice":[[599,0,0],[569,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[522,0,0],[450,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[453,0,0],[451,0,0]],"cartservice":[[822,0,0],[761,0,0]],"checkoutservice":[[123,0,0],[102,0,0]],"currencyservice":[[2381,0,0],[2321,0,0]],"emailservice":[[41,0,0],[34,0,0]],"frontend":[[2603,0,0],[2461,0,0]],"paymentservice":[[82,0,0],[68,0,0]],"recommendationservice":[[607,0,0],[565,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[540,0,0],[462,0,0]]}},"wait":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[450,0,0],[449,0,0]],"cartservice":[[777,0,0],[755,0,0]],"checkoutservice":[[99,0,0],[99,0,0]],"currencyservice":[[2294,0,0],[2269,0,0]],"emailservice":[[33,0,0],[37,3,3]],"frontend":[[2502,0,0],[2437,0,0]],"paymentservice":[[66,0,0],[66,0,0]],"recommendationservice":[[577,0,0],[562,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[476,0,0],[454,0,0]]}}},"n_logs":70724},"u017":{"trigger":{"n":164750,"missing":7675,"errors":1771,"no_id":0,"spans":8,"first_errors":[-2,-2,-1,-1,-1,-1,-1,-1],"emitter":{"votes":{"frontend":8},"unknown":0,"tie":false,"pick":"frontend"},"rpc":{"votes":{"adservice":8},"unknown":0,"tie":false,"pick":"adservice"}},"windows":{"now":{"reason":"none","pick":null,"cells":{"adservice":[[439,0,0],[456,0,0]],"cartservice":[[771,0,0],[789,0,0]],"checkoutservice":[[90,0,0],[97,0,0]],"currencyservice":[[2357,0,0],[2384,0,0]],"emailservice":[[30,0,0],[32,0,0]],"frontend":[[2477,0,0],[2540,0,0]],"paymentservice":[[60,0,0],[67,0,0]],"recommendationservice":[[565,0,0],[585,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[478,0,0],[478,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[445,0,0],[457,0,0]],"cartservice":[[776,0,0],[764,0,0]],"checkoutservice":[[99,0,0],[85,0,0]],"currencyservice":[[2359,0,0],[2340,0,0]],"emailservice":[[33,0,0],[28,0,0]],"frontend":[[2509,0,0],[2463,0,0]],"paymentservice":[[66,0,0],[59,0,0]],"recommendationservice":[[567,0,0],[568,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[480,0,0],[444,0,0]]}},"wait":{"reason":"unique","pick":"adservice","cells":{"adservice":[[439,0,0],[619,1,2]],"cartservice":[[737,0,0],[812,0,0]],"checkoutservice":[[75,0,0],[112,0,0]],"currencyservice":[[2241,0,0],[2442,0,0]],"emailservice":[[25,0,0],[37,0,0]],"frontend":[[2382,0,0],[2671,0,0]],"paymentservice":[[50,0,0],[77,0,0]],"recommendationservice":[[548,0,0],[598,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[428,0,0],[520,0,0]]}}},"n_logs":77616},"u018":{"trigger":{"n":167965,"missing":7776,"errors":135,"no_id":0,"spans":3,"first_errors":[-15,-7,-1],"emitter":{"votes":{"checkoutservice":3},"unknown":0,"tie":false,"pick":"checkoutservice"},"rpc":{"votes":{"emailservice":3},"unknown":0,"tie":false,"pick":"emailservice"}},"windows":{"now":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[449,0,0],[447,0,0]],"cartservice":[[813,0,0],[787,0,0]],"checkoutservice":[[115,0,0],[84,0,0]],"currencyservice":[[2538,0,0],[2538,0,0]],"emailservice":[[38,0,0],[28,2,1]],"frontend":[[2637,0,0],[2570,0,0]],"paymentservice":[[79,0,0],[56,0,0]],"recommendationservice":[[586,0,0],[574,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[528,0,0],[490,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[446,0,0],[437,0,0]],"cartservice":[[813,0,0],[782,0,0]],"checkoutservice":[[118,0,0],[93,0,0]],"currencyservice":[[2516,0,0],[2515,0,0]],"emailservice":[[39,0,0],[31,0,0]],"frontend":[[2631,0,0],[2551,0,0]],"paymentservice":[[81,0,0],[62,0,0]],"recommendationservice":[[583,0,0],[570,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[530,0,0],[508,0,0]]}},"wait":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[438,0,0],[455,0,0]],"cartservice":[[765,0,0],[827,0,0]],"checkoutservice":[[100,0,0],[93,0,0]],"currencyservice":[[2487,0,0],[2635,0,0]],"emailservice":[[33,0,0],[26,2,1]],"frontend":[[2529,0,0],[2683,0,0]],"paymentservice":[[69,0,0],[62,0,0]],"recommendationservice":[[550,0,0],[601,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[484,0,0],[526,0,0]]}}},"n_logs":71791},"u019":{"trigger":{"n":162573,"missing":7503,"errors":126,"no_id":0,"spans":3,"first_errors":[-17,-17,-1],"emitter":{"votes":{"checkoutservice":3},"unknown":0,"tie":false,"pick":"checkoutservice"},"rpc":{"votes":{"emailservice":3},"unknown":0,"tie":false,"pick":"emailservice"}},"windows":{"now":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[456,0,0],[447,0,0]],"cartservice":[[751,0,0],[732,0,0]],"checkoutservice":[[66,0,0],[78,0,0]],"currencyservice":[[2572,0,0],[2289,0,0]],"emailservice":[[22,0,0],[31,2,2]],"frontend":[[2482,0,0],[2393,0,0]],"paymentservice":[[44,0,0],[52,0,0]],"recommendationservice":[[564,0,0],[553,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[444,0,0],[424,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[447,0,0],[449,0,0]],"cartservice":[[742,0,0],[742,0,0]],"checkoutservice":[[63,0,0],[84,0,0]],"currencyservice":[[2648,0,0],[2338,0,0]],"emailservice":[[21,0,0],[28,0,0]],"frontend":[[2477,0,0],[2420,0,0]],"paymentservice":[[42,0,0],[56,0,0]],"recommendationservice":[[549,0,0],[554,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[448,0,0],[428,0,0]]}},"wait":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[445,0,0],[446,0,0]],"cartservice":[[746,0,0],[750,0,0]],"checkoutservice":[[75,0,0],[84,0,0]],"currencyservice":[[2528,0,0],[2304,0,0]],"emailservice":[[25,0,0],[30,3,3]],"frontend":[[2451,0,0],[2434,0,0]],"paymentservice":[[50,0,0],[56,0,0]],"recommendationservice":[[560,0,0],[564,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[456,0,0],[448,0,0]]}}},"n_logs":69114},"u020":{"trigger":{"n":162900,"missing":7458,"errors":2129,"no_id":0,"spans":4,"first_errors":[-2,-2,-1,-1],"emitter":{"votes":{"frontend":4},"unknown":0,"tie":false,"pick":"frontend"},"rpc":{"votes":{"adservice":4},"unknown":0,"tie":false,"pick":"adservice"}},"windows":{"now":{"reason":"none","pick":null,"cells":{"adservice":[[465,0,0],[465,0,0]],"cartservice":[[746,0,0],[778,0,0]],"checkoutservice":[[57,0,0],[66,0,0]],"currencyservice":[[2483,0,0],[2487,0,0]],"emailservice":[[19,0,0],[22,0,0]],"frontend":[[2458,0,0],[2504,0,0]],"paymentservice":[[38,0,0],[44,0,0]],"recommendationservice":[[545,0,0],[590,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[388,0,0],[442,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[467,0,0],[478,0,0]],"cartservice":[[746,0,0],[807,0,0]],"checkoutservice":[[57,0,0],[75,0,0]],"currencyservice":[[2452,0,0],[2596,0,0]],"emailservice":[[19,0,0],[25,0,0]],"frontend":[[2474,0,0],[2596,0,0]],"paymentservice":[[38,0,0],[50,0,0]],"recommendationservice":[[545,0,0],[604,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[384,0,0],[462,0,0]]}},"wait":{"reason":"none","pick":null,"cells":{"adservice":[[466,0,0],[382,0,4]],"cartservice":[[757,0,0],[734,0,0]],"checkoutservice":[[48,0,0],[60,0,0]],"currencyservice":[[2507,0,0],[2418,0,0]],"emailservice":[[16,0,0],[20,0,0]],"frontend":[[2474,0,0],[2468,0,0]],"paymentservice":[[32,0,0],[40,0,0]],"recommendationservice":[[563,0,0],[557,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[402,0,0],[422,0,0]]}}},"n_logs":69134},"u021":{"trigger":{"n":164202,"missing":7629,"errors":2123,"no_id":0,"spans":4,"first_errors":[-2,-2,-1,-1],"emitter":{"votes":{"frontend":4},"unknown":0,"tie":false,"pick":"frontend"},"rpc":{"votes":{"adservice":4},"unknown":0,"tie":false,"pick":"adservice"}},"windows":{"now":{"reason":"none","pick":null,"cells":{"adservice":[[454,0,0],[469,0,0]],"cartservice":[[804,0,0],[805,0,0]],"checkoutservice":[[111,0,0],[91,0,0]],"currencyservice":[[2462,0,0],[2532,0,0]],"emailservice":[[37,0,0],[30,0,0]],"frontend":[[2577,0,0],[2636,0,0]],"paymentservice":[[74,0,0],[63,0,0]],"recommendationservice":[[597,0,0],[584,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[514,0,0],[478,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[445,0,0],[462,0,0]],"cartservice":[[760,0,0],[793,0,0]],"checkoutservice":[[84,0,0],[91,0,0]],"currencyservice":[[2414,0,0],[2555,0,0]],"emailservice":[[28,0,0],[30,0,0]],"frontend":[[2474,0,0],[2608,0,0]],"paymentservice":[[56,0,0],[63,0,0]],"recommendationservice":[[571,0,0],[572,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[466,0,0],[474,0,0]]}},"wait":{"reason":"none","pick":null,"cells":{"adservice":[[444,0,0],[391,0,4]],"cartservice":[[789,0,0],[784,0,0]],"checkoutservice":[[108,0,0],[79,0,0]],"currencyservice":[[2359,0,0],[2522,0,0]],"emailservice":[[36,0,0],[26,0,0]],"frontend":[[2529,0,0],[2691,0,0]],"paymentservice":[[72,0,0],[55,0,0]],"recommendationservice":[[589,0,0],[566,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[506,0,0],[446,0,0]]}}},"n_logs":70322},"u022":{"trigger":{"n":165952,"missing":7689,"errors":1764,"no_id":0,"spans":3,"first_errors":[-2,-1,-1],"emitter":{"votes":{"frontend":3},"unknown":0,"tie":false,"pick":"frontend"},"rpc":{"votes":{"adservice":3},"unknown":0,"tie":false,"pick":"adservice"}},"windows":{"now":{"reason":"none","pick":null,"cells":{"adservice":[[461,0,0],[449,0,0]],"cartservice":[[810,0,0],[752,0,0]],"checkoutservice":[[90,0,0],[72,0,0]],"currencyservice":[[2548,0,0],[2364,0,0]],"emailservice":[[30,0,0],[24,0,0]],"frontend":[[2618,0,0],[2443,0,0]],"paymentservice":[[60,0,0],[48,0,0]],"recommendationservice":[[591,0,0],[570,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[488,0,0],[448,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[461,0,0],[450,0,0]],"cartservice":[[813,0,0],[750,0,0]],"checkoutservice":[[87,0,0],[69,0,0]],"currencyservice":[[2507,0,0],[2373,0,0]],"emailservice":[[29,0,0],[23,0,0]],"frontend":[[2602,0,0],[2447,0,0]],"paymentservice":[[58,0,0],[46,0,0]],"recommendationservice":[[602,0,0],[567,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[494,0,0],[442,0,0]]}},"wait":{"reason":"unique","pick":"adservice","cells":{"adservice":[[468,0,0],[612,1,2]],"cartservice":[[795,0,0],[745,0,0]],"checkoutservice":[[81,0,0],[81,0,0]],"currencyservice":[[2462,0,0],[2403,0,0]],"emailservice":[[27,0,0],[27,0,0]],"frontend":[[2575,0,0],[2517,0,0]],"paymentservice":[[54,0,0],[54,0,0]],"recommendationservice":[[587,0,0],[556,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[454,0,0],[456,0,0]]}}},"n_logs":77788},"u023":{"trigger":{"n":167321,"missing":7805,"errors":150,"no_id":0,"spans":3,"first_errors":[-10,-1,-1],"emitter":{"votes":{"checkoutservice":3},"unknown":0,"tie":false,"pick":"checkoutservice"},"rpc":{"votes":{"emailservice":3},"unknown":0,"tie":false,"pick":"emailservice"}},"windows":{"now":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[466,0,0],[475,0,0]],"cartservice":[[806,0,0],[781,0,0]],"checkoutservice":[[93,0,0],[64,0,0]],"currencyservice":[[2546,0,0],[2563,0,0]],"emailservice":[[31,0,0],[24,2,1]],"frontend":[[2597,0,0],[2599,0,0]],"paymentservice":[[62,0,0],[42,0,0]],"recommendationservice":[[594,0,0],[574,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[488,0,0],[436,0,0]]}},"lag":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[456,0,0],[491,0,0]],"cartservice":[[795,0,0],[797,0,0]],"checkoutservice":[[93,0,0],[75,0,0]],"currencyservice":[[2577,0,0],[2551,0,0]],"emailservice":[[31,0,0],[28,2,1]],"frontend":[[2574,0,0],[2624,0,0]],"paymentservice":[[62,0,0],[50,0,0]],"recommendationservice":[[583,0,0],[594,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[494,0,0],[438,0,0]]}},"wait":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[468,0,0],[476,0,0]],"cartservice":[[762,0,0],[804,0,0]],"checkoutservice":[[75,0,0],[78,0,0]],"currencyservice":[[2378,0,0],[2597,0,0]],"emailservice":[[25,0,0],[29,2,1]],"frontend":[[2458,0,0],[2648,0,0]],"paymentservice":[[50,0,0],[52,0,0]],"recommendationservice":[[576,0,0],[594,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[422,0,0],[472,0,0]]}}},"n_logs":71712},"u024":{"trigger":{"n":164591,"missing":7702,"errors":1763,"no_id":0,"spans":4,"first_errors":[-2,-1,-1,-1],"emitter":{"votes":{"frontend":4},"unknown":0,"tie":false,"pick":"frontend"},"rpc":{"votes":{"adservice":4},"unknown":0,"tie":false,"pick":"adservice"}},"windows":{"now":{"reason":"none","pick":null,"cells":{"adservice":[[455,0,0],[443,0,0]],"cartservice":[[797,0,0],[726,0,0]],"checkoutservice":[[108,0,0],[81,0,0]],"currencyservice":[[2501,0,0],[2374,0,0]],"emailservice":[[36,0,0],[27,0,0]],"frontend":[[2607,0,0],[2415,0,0]],"paymentservice":[[72,0,0],[54,0,0]],"recommendationservice":[[571,0,0],[531,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[496,0,0],[420,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[450,0,0],[444,0,0]],"cartservice":[[784,0,0],[729,0,0]],"checkoutservice":[[99,0,0],[75,0,0]],"currencyservice":[[2460,0,0],[2363,0,0]],"emailservice":[[33,0,0],[25,0,0]],"frontend":[[2567,0,0],[2432,0,0]],"paymentservice":[[66,0,0],[50,0,0]],"recommendationservice":[[566,0,0],[535,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[484,0,0],[424,0,0]]}},"wait":{"reason":"unique","pick":"adservice","cells":{"adservice":[[439,0,0],[612,1,2]],"cartservice":[[794,0,0],[738,0,0]],"checkoutservice":[[126,0,0],[69,0,0]],"currencyservice":[[2481,0,0],[2399,0,0]],"emailservice":[[42,0,0],[23,0,0]],"frontend":[[2578,0,0],[2540,0,0]],"paymentservice":[[84,0,0],[46,0,0]],"recommendationservice":[[561,0,0],[549,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[522,0,0],[416,0,0]]}}},"n_logs":77536},"u025":{"trigger":{"n":164118,"missing":7651,"errors":147,"no_id":0,"spans":3,"first_errors":[-22,-18,-1],"emitter":{"votes":{"checkoutservice":3},"unknown":0,"tie":false,"pick":"checkoutservice"},"rpc":{"votes":{"emailservice":3},"unknown":0,"tie":false,"pick":"emailservice"}},"windows":{"now":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[451,0,0],[454,0,0]],"cartservice":[[752,0,0],[730,0,0]],"checkoutservice":[[78,0,0],[75,0,0]],"currencyservice":[[2318,0,0],[2217,0,0]],"emailservice":[[26,0,0],[30,2,2]],"frontend":[[2453,0,0],[2381,0,0]],"paymentservice":[[52,0,0],[50,0,0]],"recommendationservice":[[561,0,0],[560,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[434,0,0],[414,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[456,0,0],[451,0,0]],"cartservice":[[762,0,0],[739,0,0]],"checkoutservice":[[87,0,0],[84,0,0]],"currencyservice":[[2367,0,0],[2205,0,0]],"emailservice":[[29,0,0],[28,0,0]],"frontend":[[2486,0,0],[2401,0,0]],"paymentservice":[[58,0,0],[56,0,0]],"recommendationservice":[[566,0,0],[560,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[446,0,0],[424,0,0]]}},"wait":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[440,0,0],[467,0,0]],"cartservice":[[740,0,0],[742,0,0]],"checkoutservice":[[78,0,0],[69,0,0]],"currencyservice":[[2274,0,0],[2251,0,0]],"emailservice":[[26,0,0],[28,3,3]],"frontend":[[2417,0,0],[2425,0,0]],"paymentservice":[[52,0,0],[46,0,0]],"recommendationservice":[[552,0,0],[570,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[438,0,0],[406,0,0]]}}},"n_logs":70136},"u026":{"trigger":{"n":163268,"missing":7591,"errors":141,"no_id":0,"spans":6,"first_errors":[-52,-11,-1],"emitter":{"votes":{"checkoutservice":3,"frontend":1,"paymentservice":1},"unknown":0,"tie":false,"pick":"checkoutservice"},"rpc":{"votes":{"checkoutservice":1,"emailservice":2,"paymentservice":1},"unknown":0,"tie":false,"pick":"emailservice"}},"windows":{"now":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[456,0,0],[442,0,0]],"cartservice":[[748,0,0],[765,0,0]],"checkoutservice":[[87,0,0],[91,0,0]],"currencyservice":[[2415,0,0],[2300,0,0]],"emailservice":[[29,0,0],[33,2,1]],"frontend":[[2453,0,0],[2499,0,0]],"paymentservice":[[58,0,0],[63,0,0]],"recommendationservice":[[549,0,0],[564,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[432,0,0],[470,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[461,0,0],[436,0,0]],"cartservice":[[759,0,0],[755,0,0]],"checkoutservice":[[81,0,0],[100,0,0]],"currencyservice":[[2425,0,0],[2314,0,0]],"emailservice":[[27,0,0],[33,0,0]],"frontend":[[2490,0,0],[2468,0,0]],"paymentservice":[[54,0,0],[69,0,0]],"recommendationservice":[[558,0,0],[556,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[428,0,0],[478,0,0]]}},"wait":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[454,0,0],[435,0,0]],"cartservice":[[754,0,0],[741,0,0]],"checkoutservice":[[96,0,0],[79,0,0]],"currencyservice":[[2386,0,0],[2231,0,0]],"emailservice":[[32,0,0],[29,2,1]],"frontend":[[2464,0,0],[2407,0,0]],"paymentservice":[[64,0,0],[55,0,0]],"recommendationservice":[[554,0,0],[557,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[448,0,0],[450,0,0]]}}},"n_logs":69733},"u027":{"trigger":{"n":162508,"missing":7580,"errors":151,"no_id":0,"spans":3,"first_errors":[-10,-6,-1],"emitter":{"votes":{"checkoutservice":3},"unknown":0,"tie":false,"pick":"checkoutservice"},"rpc":{"votes":{"emailservice":3},"unknown":0,"tie":false,"pick":"emailservice"}},"windows":{"now":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[444,0,0],[455,0,0]],"cartservice":[[767,0,0],[766,0,0]],"checkoutservice":[[108,0,0],[94,0,0]],"currencyservice":[[2268,0,0],[2261,0,0]],"emailservice":[[36,0,0],[32,2,1]],"frontend":[[2457,0,0],[2487,0,0]],"paymentservice":[[72,0,0],[62,0,0]],"recommendationservice":[[571,0,0],[568,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[482,0,0],[452,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[439,0,0],[450,0,0]],"cartservice":[[764,0,0],[766,0,0]],"checkoutservice":[[115,0,0],[93,0,0]],"currencyservice":[[2297,0,0],[2220,0,0]],"emailservice":[[38,0,0],[31,0,0]],"frontend":[[2445,0,0],[2486,0,0]],"paymentservice":[[79,0,0],[62,0,0]],"recommendationservice":[[561,0,0],[572,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[484,0,0],[464,0,0]]}},"wait":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[445,0,0],[462,0,0]],"cartservice":[[785,0,0],[759,0,0]],"checkoutservice":[[114,0,0],[90,0,0]],"currencyservice":[[2326,0,0],[2249,0,0]],"emailservice":[[38,0,0],[24,2,1]],"frontend":[[2529,0,0],[2471,0,0]],"paymentservice":[[76,0,0],[60,0,0]],"recommendationservice":[[577,0,0],[569,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[508,0,0],[434,0,0]]}}},"n_logs":69563},"u028":{"trigger":{"n":165496,"missing":7669,"errors":154,"no_id":0,"spans":3,"first_errors":[-10,-8,-1],"emitter":{"votes":{"checkoutservice":3},"unknown":0,"tie":false,"pick":"checkoutservice"},"rpc":{"votes":{"emailservice":3},"unknown":0,"tie":false,"pick":"emailservice"}},"windows":{"now":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[471,0,0],[459,0,0]],"cartservice":[[767,0,0],[745,0,0]],"checkoutservice":[[63,0,0],[69,0,0]],"currencyservice":[[2410,0,0],[2368,0,0]],"emailservice":[[21,0,0],[26,2,1]],"frontend":[[2482,0,0],[2431,0,0]],"paymentservice":[[42,0,0],[46,0,0]],"recommendationservice":[[578,0,0],[558,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[414,0,0],[410,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[471,0,0],[463,0,0]],"cartservice":[[779,0,0],[755,0,0]],"checkoutservice":[[69,0,0],[72,0,0]],"currencyservice":[[2385,0,0],[2433,0,0]],"emailservice":[[23,0,0],[24,0,0]],"frontend":[[2503,0,0],[2470,0,0]],"paymentservice":[[46,0,0],[48,0,0]],"recommendationservice":[[589,0,0],[559,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[430,0,0],[416,0,0]]}},"wait":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[478,0,0],[454,0,0]],"cartservice":[[761,0,0],[745,0,0]],"checkoutservice":[[60,0,0],[75,0,0]],"currencyservice":[[2403,0,0],[2358,0,0]],"emailservice":[[20,0,0],[28,2,1]],"frontend":[[2465,0,0],[2425,0,0]],"paymentservice":[[40,0,0],[50,0,0]],"recommendationservice":[[578,0,0],[559,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[400,0,0],[422,0,0]]}}},"n_logs":70355},"u029":{"trigger":{"n":116809,"missing":10702,"errors":3335,"no_id":0,"spans":3,"first_errors":[-1,-1,-1],"emitter":{"votes":{"frontend":3},"unknown":0,"tie":false,"pick":"frontend"},"rpc":{"votes":{"currencyservice":3},"unknown":0,"tie":false,"pick":"currencyservice"}},"windows":{"now":{"reason":"none","pick":null,"cells":{"adservice":[[471,0,0],[441,0,0]],"cartservice":[[793,0,0],[706,0,0]],"checkoutservice":[[82,0,0],[60,0,0]],"currencyservice":[[2371,0,0],[2409,0,1]],"emailservice":[[27,0,0],[20,0,0]],"frontend":[[2553,0,0],[2384,0,0]],"paymentservice":[[57,0,0],[40,0,0]],"recommendationservice":[[601,0,0],[525,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[464,0,0],[390,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[466,0,0],[452,0,0]],"cartservice":[[776,0,0],[713,0,0]],"checkoutservice":[[81,0,0],[55,0,0]],"currencyservice":[[2396,0,0],[2476,0,0]],"emailservice":[[27,0,0],[18,0,0]],"frontend":[[2529,0,0],[2408,0,0]],"paymentservice":[[54,0,0],[39,0,0]],"recommendationservice":[[583,0,0],[530,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[450,0,0],[388,0,0]]}},"wait":{"reason":"unique","pick":"currencyservice","cells":{"adservice":[[473,0,0],[347,0,0]],"cartservice":[[772,0,0],[701,0,0]],"checkoutservice":[[70,0,0],[52,0,0]],"currencyservice":[[2389,0,0],[2133,2,2]],"emailservice":[[23,0,0],[16,0,0]],"frontend":[[2523,0,0],[2476,0,0]],"paymentservice":[[49,0,0],[32,0,0]],"recommendationservice":[[586,0,0],[460,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[434,0,0],[394,0,0]]}}},"n_logs":61828},"u030":{"trigger":{"n":166523,"missing":7727,"errors":148,"no_id":0,"spans":3,"first_errors":[-16,-12,-1],"emitter":{"votes":{"checkoutservice":3},"unknown":0,"tie":false,"pick":"checkoutservice"},"rpc":{"votes":{"emailservice":3},"unknown":0,"tie":false,"pick":"emailservice"}},"windows":{"now":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[434,0,0],[453,0,0]],"cartservice":[[724,0,0],[770,0,0]],"checkoutservice":[[84,0,0],[81,0,0]],"currencyservice":[[2311,0,0],[2343,0,0]],"emailservice":[[28,0,0],[32,2,2]],"frontend":[[2390,0,0],[2469,0,0]],"paymentservice":[[56,0,0],[57,0,0]],"recommendationservice":[[528,0,0],[587,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[420,0,0],[466,0,0]]}},"lag":{"reason":"none","pick":null,"cells":{"adservice":[[446,0,0],[453,0,0]],"cartservice":[[746,0,0],[771,0,0]],"checkoutservice":[[87,0,0],[82,0,0]],"currencyservice":[[2349,0,0],[2298,0,0]],"emailservice":[[29,0,0],[27,0,0]],"frontend":[[2457,0,0],[2472,0,0]],"paymentservice":[[58,0,0],[57,0,0]],"recommendationservice":[[542,0,0],[585,0,0]],"redis":[[5,0,0],[0,0,0]],"shippingservice":[[432,0,0],[456,0,0]]}},"wait":{"reason":"unique","pick":"emailservice","cells":{"adservice":[[452,0,0],[439,0,0]],"cartservice":[[766,0,0],[729,0,0]],"checkoutservice":[[88,0,0],[66,0,0]],"currencyservice":[[2385,0,0],[2332,0,0]],"emailservice":[[29,0,0],[26,3,3]],"frontend":[[2503,0,0],[2381,0,0]],"paymentservice":[[61,0,0],[44,0,0]],"recommendationservice":[[566,0,0],[553,0,0]],"redis":[[0,0,0],[5,0,0]],"shippingservice":[[452,0,0],[430,0,0]]}}},"n_logs":71072}},"labels":{"u001":{"target":"adservice","delta":16,"fault":"f3"},"u002":{"target":"adservice","delta":14,"fault":"f3"},"u003":{"target":"emailservice","delta":15,"fault":"f2"},"u004":{"target":"currencyservice","delta":16,"fault":"f1"},"u005":{"target":"emailservice","delta":30,"fault":"f5"},"u006":{"target":"cartservice","delta":13,"fault":"f1"},"u007":{"target":"currencyservice","delta":14,"fault":"f1"},"u008":{"target":"cartservice","delta":19,"fault":"f1"},"u009":{"target":"emailservice","delta":35,"fault":"f3"},"u010":{"target":"adservice","delta":13,"fault":"f3"},"u011":{"target":"emailservice","delta":28,"fault":"f1"},"u012":{"target":"emailservice","delta":20,"fault":"f2"},"u013":{"target":"cartservice","delta":23,"fault":"f1"},"u014":{"target":"adservice","delta":11,"fault":"f5"},"u015":{"target":"emailservice","delta":28,"fault":"f1"},"u016":{"target":"emailservice","delta":18,"fault":"f5"},"u017":{"target":"adservice","delta":14,"fault":"f4"},"u018":{"target":"emailservice","delta":27,"fault":"f3"},"u019":{"target":"emailservice","delta":40,"fault":"f1"},"u020":{"target":"adservice","delta":14,"fault":"f5"},"u021":{"target":"adservice","delta":14,"fault":"f5"},"u022":{"target":"adservice","delta":10,"fault":"f4"},"u023":{"target":"emailservice","delta":52,"fault":"f4"},"u024":{"target":"adservice","delta":12,"fault":"f4"},"u025":{"target":"emailservice","delta":32,"fault":"f5"},"u026":{"target":"emailservice","delta":21,"fault":"f4"},"u027":{"target":"emailservice","delta":21,"fault":"f3"},"u028":{"target":"emailservice","delta":21,"fault":"f4"},"u029":{"target":"currencyservice","delta":18,"fault":"f1"},"u030":{"target":"emailservice","delta":22,"fault":"f2"}}}</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),{cases,labels}=JSON.parse(el('data').textContent);
+const keys=Object.keys(cases).sort(),menu=el('ticket'),reveal=el('reveal');
+const methods={
+  lag:['迟到 30 秒','截止 −30 秒',-30],
+  now:['立即查看','截止 0 秒',0],
+  wait:['等待 30 秒','截止 +30 秒',30],
+  emitter:['报错记录方','追踪投票'],
+  rpc:['接口目标','追踪投票']
+};
+const names={adservice:'广告',cartservice:'购物车',checkoutservice:'结账',currencyservice:'汇率',emailservice:'邮件',
+  frontend:'前端',paymentservice:'支付',productcatalogservice:'商品目录',recommendationservice:'推荐',shippingservice:'配送',redis:'Redis'};
+const reasons={unique:'仅此服务在后段出现强启动标记，前段有日志且无强标记。',none:'后段没有强启动标记。',
+  multiple:'后段有多个服务出现强启动标记。',no_baseline:'该服务前段无日志。',repeated:'前段也出现了该服务的强启动标记。',
+  short:'日志首尾未覆盖完整的 300 秒。',no_alert:'没有触发告警。'};
+const short=s=>names[s]||s||'未推荐';
+const stamp=n=>n<0?'−'+(-n):n>0?'+'+n:'0';
+const interval=(a,b)=>'['+stamp(a)+', '+stamp(b)+')';
+const pick=(k,m)=>(cases[k].windows[m]||cases[k].trigger[m]).pick;
+let key='',mode='now';
+function put(parent,tag,text='',cls=''){
+  const node=document.createElement(tag);
+  node.textContent=text;node.className=cls;parent.append(node);return node;
+}
+function result(k,m){
+  const service=pick(k,m),{target,delta}=labels[k];
+  if(!service)return '';
+  return delta===null?'无告警':delta<=0?'过早':service===target?'命中':'选错';
+}
+function overview(){
+  const table=el('all'),body=table.tBodies[0];
+  table.tHead.replaceChildren();body.replaceChildren();
+  const row=put(table.tHead,'tr');
+  const headers=['工单','迟到','立即','等待','记录方','接口目标'];
+  if(reveal.checked)headers.push('标注');
+  for(const text of headers)put(row,'th',text).scope='col';
+  for(const k of keys){
+    const tr=put(body,'tr','',k===key?'current':'');
+    const head=put(tr,'th');head.scope='row';
+    const b=put(head,'button',k);b.type='button';b.dataset.key=k;
+    b.onclick=()=>{
+      el('overview').open=false;select(k);
+      menu.focus({preventScroll:true});menu.scrollIntoView({block:'nearest'});
+    };
+    for(const m of Object.keys(methods)){
+      const s=pick(k,m),grade=reveal.checked?result(k,m):'';
+      const td=put(tr,'td',s?short(s):'—',grade==='命中'?'good':grade?'bad':'');
+      if(s)td.title=s+(grade?' · '+grade:'');
+      if(grade==='过早')put(td,'small','过早');
+    }
+    if(reveal.checked)put(tr,'td',short(labels[k].target)).title=labels[k].target;
+  }
+  el('overviewNote').textContent=keys.length+' 张 · 点工单编号查看细节';
+  el('key').textContent='— 表示没有推荐。'+(reveal.checked?'绿色为命中，橙色为选错或告警过早。':'');
+}
+function trigger(t){
+  const ages=t.first_errors,shown=reveal.checked,events=el('events'),answer=el('answer');
+  el('title').textContent=key+' · '+(ages.length?ages.length+' 条追踪，'+t.spans+' 条报错记录':'未触发告警');
+  events.replaceChildren();answer.replaceChildren();
+  events.hidden=el('scale').hidden=!ages.length;
+  answer.hidden=!shown;
+  const grouped=new Map();
+  for(const age of ages)grouped.set(age,(grouped.get(age)||0)+1);
+  const parts=[];
+  for(const [age,count] of grouped){
+    const bar=put(events,'div','','burst');
+    bar.style.gridColumn=String(61+age);
+    bar.title=stamp(age)+' 秒 · '+count+' 条追踪';
+    const prior=shown&&labels[key].delta!==null&&age+labels[key].delta<0;
+    for(let i=0;i<count;i++)put(bar,'i','',prior?'prior':'');
+    parts.push(stamp(age)+' 秒有 '+count+' 条');
+  }
+  el('times').textContent=ages.length?'每条追踪只标出窗内首次报错。'+parts.join('，')+'。':'没有满足触发条件的 60 秒窗口。';
+  if(!shown)return;
+  const {target,delta,fault}=labels[key];
+  put(answer,'b','注入服务 '+short(target)+' · '+target+' · '+fault);
+  if(delta===null){answer.append('无告警，无法比较时间。');return}
+  const n=ages.filter(age=>age+delta<0).length;
+  answer.append(delta>0?'注入后 '+delta+' 秒告警。':delta===0?'告警右界恰在注入时刻，窗内报错均在注入前。':'注入前 '+(-delta)+' 秒已告警。');
+  if(n)answer.append('灰色标出 '+n+' 条在注入前已报错的追踪。');
+  if(delta<=0)answer.append('这次告警过早，不计命中。');
+}
+function choices(c){
+  const buttons=el('choices');
+  for(const [m,[name,sub]] of Object.entries(methods)){
+    const item=buttons.querySelector('[data-mode="'+m+'"]'),s=pick(key,m);
+    item.replaceChildren();
+    if(c.windows[m])item.setAttribute('aria-pressed',String(mode===m));
+    put(item,'b',name);
+    put(item,'small',sub);
+    put(item,'strong',short(s));
+    if(!c.windows[m]){
+      const side=c.trigger[m];
+      put(item,'small',s?side.votes[s]+' 票':side.tie?'最高票并列':'无有效票');
+    }
+    if(reveal.checked){
+      const grade=result(key,m),chosen=keys.filter(k=>pick(k,m)),hits=chosen.filter(k=>result(k,m)==='命中');
+      put(item,'span',grade||'无建议',grade==='命中'?'good':grade?'bad':'');
+      const total=put(item,'div','','total');
+      put(total,'small','推荐 '+chosen.length+'/'+keys.length);
+      put(total,'small','命中 '+hits.length);
+    }
+  }
+  const w=c.windows[mode],why=el('why'),rpc=c.trigger.rpc.pick;
+  why.replaceChildren();
+  put(why,'b',methods[mode][0]+(w.pick?' · '+short(w.pick):''));
+  why.append(reasons[w.reason]);
+  if(w.pick&&rpc)why.append(w.pick===rpc?'日志与接口目标一致。':'日志与接口目标不同。');
+}
+function evidence(c){
+  const w=c.windows[mode],shift=methods[mode][2],{emitter,rpc}=c.trigger;
+  el('older').textContent=interval(shift-300,shift-150);
+  el('newer').textContent=interval(shift-150,shift);
+  const body=el('evidence').tBodies[0];
+  body.replaceChildren();
+  const services=new Set([...Object.keys(w.cells||{}),...Object.keys(emitter.votes),...Object.keys(rpc.votes)]);
+  const rank=s=>s===w.pick?0:s===rpc.pick?1:s===emitter.pick?2:3;
+  for(const s of [...services].sort((a,b)=>rank(a)-rank(b)||a.localeCompare(b))){
+    const row=put(body,'tr');row.dataset.service=s;
+    const head=put(row,'th',short(s),s===w.pick?'chosen':'');head.scope='row';
+    if(names[s])put(head,'small',s);
+    for(const cell of w.cells?.[s]||[null,null]){
+      const td=put(row,'td');
+      if(!w.cells){td.textContent='—';continue}
+      const [lines,strong,weak]=cell||[0,0,0];
+      put(td,'b',lines.toLocaleString('zh-CN')+' 行');
+      put(td,'span','强 '+strong,strong?'strong':'');
+      put(td,'span','弱 '+weak,weak?'weak':'');
+    }
+    for(const side of [emitter,rpc])put(row,'td',side.votes[s]||0,s===side.pick?'vote':'');
+  }
+  el('unknown').textContent='未识别的票不分给服务。记录方 '+emitter.unknown+' 票，接口目标 '+rpc.unknown+' 票。'+(w.cells?'':'— 表示日志窗口不可用。');
+}
+function draw(){
+  const c=cases[key];
+  trigger(c.trigger);choices(c);evidence(c);overview();
+}
+function select(k){
+  key=k;menu.value=k;draw();
+  if(location.hash!=='#'+key)history.replaceState(null,'','#'+key);
+}
+function route(){
+  const id=location.hash.slice(1);
+  select(keys.includes(id)?id:keys.includes('u023')?'u023':keys[0]);
+}
+for(const k of keys)menu.add(new Option(k,k));
+for(const [m,meta] of Object.entries(methods)){
+  const isLog=meta.length===3;
+  const item=put(el('choices'),isLog?'button':'article','','card');
+  item.dataset.mode=m;
+  if(isLog){
+    item.type='button';
+    item.onclick=()=>{mode=m;choices(cases[key]);evidence(cases[key])};
+  }
+}
+menu.onchange=()=>select(menu.value);
+el('next').onclick=()=>select(keys[(menu.selectedIndex+1)%keys.length]);
+el('prev').onclick=()=>select(keys[(menu.selectedIndex+keys.length-1)%keys.length]);
+reveal.checked=false;reveal.onchange=draw;
+window.addEventListener('hashchange',route);route();
+</script>
+</body>
+</html>

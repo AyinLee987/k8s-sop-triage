@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>首次集中报错，先查谁？ · R391</title>
+<style>
+:root{--ink:#142f46;--dim:#526575;--blue:#155d98;--line:#d6e1e8;--pale:#eaf4ff;--green:#00614c;--red:#983614}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#f2f6f9;color:var(--ink);font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1080px,94%);margin:24px auto;overflow-wrap:anywhere}
+p,h1,h2{margin:0}
+h1{font-size:clamp(24px,6vw,33px);line-height:1.35;margin:5px 0}
+h2{font-size:18px}
+small,.note,footer{font-size:13px;color:var(--dim)}
+header small{color:var(--blue);letter-spacing:.08em;font-weight:700}
+nav,.group,.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+nav,.row{justify-content:space-between}
+nav{margin:14px 0 10px}
+button,select,summary,label{font:inherit;cursor:pointer}
+button,select{color:inherit;background:white;border:1px solid #a9bdcd;border-radius:7px;padding:7px 12px;min-width:0;max-width:100%;overflow-wrap:anywhere}
+button:hover{background:var(--pale);border-color:var(--blue)}
+:focus-visible{outline:3px solid #cf6822;outline-offset:2px}
+label{display:flex;align-items:center;gap:6px;min-height:34px}
+input{accent-color:var(--blue);width:17px;height:17px;margin:0}
+select,summary{font-weight:680}
+summary{color:var(--blue)}
+section,details{margin-bottom:12px;padding:16px 19px;background:white;border:1px solid var(--line);border-radius:12px}
+details{padding-block:11px}
+summary span{color:var(--dim);font-weight:400;font-size:13px;margin-left:10px}
+#events{background:repeating-linear-gradient(90deg,#dae5ec 0 1px,transparent 1px 25%),#f4f7fa;border-bottom:1px solid #9daebd;border-right:1px solid var(--blue);display:grid;grid-template-columns:repeat(60,minmax(0,1fr));gap:1px;align-items:end;min-height:39px;padding-top:3px;margin-top:10px}
+.burst{display:grid;gap:1px}
+.burst i{background:#b54d23;height:7px}
+.burst i.prior{background:#667e92}
+#scale{display:flex;justify-content:space-between;color:var(--dim);font-size:12px}
+#times{font-size:14px;margin-top:4px}
+#answer{margin-top:9px;padding:8px 11px;border-radius:6px;background:#f1f5f8}
+#answer b{margin-right:9px}
+#choices{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:10px 0}
+.card{display:flex;flex-direction:column;align-items:stretch;background:white;border:1px solid var(--line);border-radius:7px;padding:10px 11px;text-align:left}
+.card b,.card span,.card small,.card strong{display:block}
+.card b{font-size:14px}
+.card strong{font-size:19px;margin-top:5px}
+.card small{font-size:12px}
+button.card{border-color:#93afc4}
+button[aria-pressed=true]{border-color:var(--blue);background:var(--pale);box-shadow:inset 0 3px var(--blue)}
+article.card{background:#f4f7fa}
+.card span{font-size:13px;font-weight:680;margin-top:auto;padding-top:5px}
+.card .total{display:flex;flex-wrap:wrap;gap:0 6px}
+.good{color:var(--green)}
+.bad{color:var(--red)}
+#why{font-size:14px;border-left:3px solid var(--blue);padding-left:10px}
+#why b{margin-right:6px}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px;margin:10px 0}
+th,td{padding:7px;text-align:center;border-bottom:1px solid var(--line)}
+th:first-child{text-align:left}
+thead th{background:#edf2f6;font-size:13px;color:var(--dim)}
+#evidence th:first-child{width:25%}
+#evidence th:nth-child(2),#evidence th:nth-child(3){width:23%}
+#evidence tbody th{font-weight:640}
+#evidence small{display:block;font-weight:400;font-size:12px}
+#evidence td:nth-child(3){background:#f3f8fe}
+#evidence td b{font-weight:500;display:inline-block;margin-right:7px}
+#evidence td span{font-size:12px;color:var(--dim);display:inline-block;padding:1px 4px}
+#evidence .strong{color:#91370a;background:#ffead5;font-weight:bold;border-radius:4px}
+#evidence .weak{color:#5e3688;background:#f2eafd;font-weight:bold;border-radius:4px}
+#evidence .vote{color:var(--blue);font-weight:bold}
+#evidence .chosen{box-shadow:inset 3px 0 var(--blue);padding-left:12px;color:var(--blue)}
+#all button{padding:3px 6px;font-size:14px;color:var(--blue)}
+#all tr.current{background:var(--pale)}
+#all .good{background:#e1f4ed}
+#all .bad{background:#fff0e7}
+.note+.note{margin-top:5px}
+footer{padding:1px 3px 12px}
+@media(max-width:880px){
+  #choices{grid-template-columns:repeat(6,minmax(0,1fr))}
+  button.card{grid-column:span 2}
+  article.card{grid-column:span 3}
+  #evidence td b{display:block;margin:0}
+  th,td{padding:6px 3px}
+}
+@media(max-width:620px){
+  main{margin:14px auto}
+  section,details{padding:12px}
+  .group{display:grid;grid-template-columns:1fr 1.2fr 1fr;width:100%;gap:6px}
+  #choices{gap:5px}
+  .card{padding:9px 5px}
+  .card b{font-size:13px}
+  .card strong{font-size:16px}
+  .card span,.card small{font-size:12px}
+  #evidence,#evidence thead,#evidence tbody{display:block}
+  #evidence tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  #evidence th:nth-child(n){width:auto}
+  #evidence thead th:first-child{display:none}
+  #evidence thead{position:sticky;top:0}
+  #evidence thead th{font-size:12px;padding:7px 1px}
+  #evidence tbody th{grid-column:1/-1;border-bottom:0;padding:6px 4px 2px}
+  #evidence tbody th small{display:inline;margin-left:7px}
+  #evidence td{font-size:13px;padding:4px 0}
+  #evidence td span{padding:1px 2px}
+  #all th,#all td{font-size:12px;padding:5px 1px}
+  #all th:first-child{width:46px}
+  #all button{font-size:12px;padding:4px 2px}
+  summary span{display:block;margin-left:0}
+}
+@media(max-width:400px){
+  #evidence td span{display:block;margin:auto;width:fit-content}
+  #choices .card strong{font-size:15px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R391　 /　RE3-OB　 /　首次告警回放</small>
+  <h1>首次集中报错，先查谁？</h1>
+  <p>逐秒回放。过去 60 秒内首次有至少 3 条不同追踪报错，就在这一秒结束时告警。先看日志与追踪各自推荐谁，再揭晓注入标注。</p>
+</header>
+<nav aria-label="切换工单">
+  <div class="group">
+    <button type="button" id="prev">上一张</button>
+    <select id="ticket" aria-label="工单编号"></select>
+    <button type="button" id="next">下一张</button>
+  </div>
+  <label><input type="checkbox" autocomplete="off" id="reveal">揭晓注入服务和时间</label>
+</nav>
+<details id="overview">
+  <summary>逐张比较全部工单<span id="overviewNote"></span></summary>
+  <table id="all" aria-label="逐张推荐结果"><thead></thead><tbody></tbody></table>
+  <p class="note" id="key"></p>
+</details>
+<section aria-labelledby="title">
+  <div class="row"><h2 id="title"></h2><small>告警时刻为 0 秒，按报错记录结束时间计</small></div>
+  <div id="events" aria-hidden="true"></div>
+  <div id="scale" aria-hidden="true"><span>−60</span><span>−45</span><span>−30</span><span>−15</span><span>0 秒</span></div>
+  <p id="times"></p>
+  <p id="answer" hidden></p>
+</section>
+<section aria-labelledby="recommend">
+  <div class="row"><h2 id="recommend">五种推荐</h2><small>点选前三项切换日志窗口，追踪投票保持不变。</small></div>
+  <div id="choices"></div>
+  <p id="why" aria-live="polite"></p>
+</section>
+<section aria-labelledby="heading">
+  <h2 id="heading">各服务的日志与得票</h2>
+  <p class="note">日志格依次为非空行数、强启动行数和弱初始化行数。区间含左端、不含右端，单位为秒。</p>
+  <table id="evidence" aria-labelledby="heading">
+    <thead><tr>
+      <th>服务</th><th>前段日志<small id="older"></small></th><th>后段日志<small id="newer"></small></th>
+      <th>记录方<small>追踪票数</small></th><th>接口目标<small>追踪票数</small></th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+  <p class="note" id="unknown"></p>
+  <p class="note">后段须只有一个服务出现强启动标记，且该服务前段有日志、无强启动标记。弱标记不参与选择。仅列有日志或得票的服务。</p>
+  <p class="note">每条追踪对同一服务在每列最多投一票，可能投给多个服务。记录报错的服务和接口目标可能不同。最高票并列时不推荐。</p>
+</section>
+<footer>主分析假定日志立即可见。模拟迟到或等候只移动查询截止时间。报错追踪数不能当作失败请求数，启动记录也不足以认定根因。</footer>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),{cases,labels}=JSON.parse(el('data').textContent);
+const keys=Object.keys(cases).sort(),menu=el('ticket'),reveal=el('reveal');
+const methods={
+  lag:['迟到 30 秒','截止 −30 秒',-30],
+  now:['立即查看','截止 0 秒',0],
+  wait:['等待 30 秒','截止 +30 秒',30],
+  emitter:['报错记录方','追踪投票'],
+  rpc:['接口目标','追踪投票']
+};
+const names={adservice:'广告',cartservice:'购物车',checkoutservice:'结账',currencyservice:'汇率',emailservice:'邮件',
+  frontend:'前端',paymentservice:'支付',productcatalogservice:'商品目录',recommendationservice:'推荐',shippingservice:'配送',redis:'Redis'};
+const reasons={unique:'仅此服务在后段出现强启动标记，前段有日志且无强标记。',none:'后段没有强启动标记。',
+  multiple:'后段有多个服务出现强启动标记。',no_baseline:'该服务前段无日志。',repeated:'前段也出现了该服务的强启动标记。',
+  short:'日志首尾未覆盖完整的 300 秒。',no_alert:'没有触发告警。'};
+const short=s=>names[s]||s||'未推荐';
+const stamp=n=>n<0?'−'+(-n):n>0?'+'+n:'0';
+const interval=(a,b)=>'['+stamp(a)+', '+stamp(b)+')';
+const pick=(k,m)=>(cases[k].windows[m]||cases[k].trigger[m]).pick;
+let key='',mode='now';
+function put(parent,tag,text='',cls=''){
+  const node=document.createElement(tag);
+  node.textContent=text;node.className=cls;parent.append(node);return node;
+}
+function result(k,m){
+  const service=pick(k,m),{target,delta}=labels[k];
+  if(!service)return '';
+  return delta===null?'无告警':delta<=0?'过早':service===target?'命中':'选错';
+}
+function overview(){
+  const table=el('all'),body=table.tBodies[0];
+  table.tHead.replaceChildren();body.replaceChildren();
+  const row=put(table.tHead,'tr');
+  const headers=['工单','迟到','立即','等待','记录方','接口目标'];
+  if(reveal.checked)headers.push('标注');
+  for(const text of headers)put(row,'th',text).scope='col';
+  for(const k of keys){
+    const tr=put(body,'tr','',k===key?'current':'');
+    const head=put(tr,'th');head.scope='row';
+    const b=put(head,'button',k);b.type='button';b.dataset.key=k;
+    b.onclick=()=>{
+      el('overview').open=false;select(k);
+      menu.focus({preventScroll:true});menu.scrollIntoView({block:'nearest'});
+    };
+    for(const m of Object.keys(methods)){
+      const s=pick(k,m),grade=reveal.checked?result(k,m):'';
+      const td=put(tr,'td',s?short(s):'—',grade==='命中'?'good':grade?'bad':'');
+      if(s)td.title=s+(grade?' · '+grade:'');
+      if(grade==='过早')put(td,'small','过早');
+    }
+    if(reveal.checked)put(tr,'td',short(labels[k].target)).title=labels[k].target;
+  }
+  el('overviewNote').textContent=keys.length+' 张 · 点工单编号查看细节';
+  el('key').textContent='— 表示没有推荐。'+(reveal.checked?'绿色为命中，橙色为选错或告警过早。':'');
+}
+function trigger(t){
+  const ages=t.first_errors,shown=reveal.checked,events=el('events'),answer=el('answer');
+  el('title').textContent=key+' · '+(ages.length?ages.length+' 条追踪，'+t.spans+' 条报错记录':'未触发告警');
+  events.replaceChildren();answer.replaceChildren();
+  events.hidden=el('scale').hidden=!ages.length;
+  answer.hidden=!shown;
+  const grouped=new Map();
+  for(const age of ages)grouped.set(age,(grouped.get(age)||0)+1);
+  const parts=[];
+  for(const [age,count] of grouped){
+    const bar=put(events,'div','','burst');
+    bar.style.gridColumn=String(61+age);
+    bar.title=stamp(age)+' 秒 · '+count+' 条追踪';
+    const prior=shown&&labels[key].delta!==null&&age+labels[key].delta<0;
+    for(let i=0;i<count;i++)put(bar,'i','',prior?'prior':'');
+    parts.push(stamp(age)+' 秒有 '+count+' 条');
+  }
+  el('times').textContent=ages.length?'每条追踪只标出窗内首次报错。'+parts.join('，')+'。':'没有满足触发条件的 60 秒窗口。';
+  if(!shown)return;
+  const {target,delta,fault}=labels[key];
+  put(answer,'b','注入服务 '+short(target)+' · '+target+' · '+fault);
+  if(delta===null){answer.append('无告警，无法比较时间。');return}
+  const n=ages.filter(age=>age+delta<0).length;
+  answer.append(delta>0?'注入后 '+delta+' 秒告警。':delta===0?'告警右界恰在注入时刻，窗内报错均在注入前。':'注入前 '+(-delta)+' 秒已告警。');
+  if(n)answer.append('灰色标出 '+n+' 条在注入前已报错的追踪。');
+  if(delta<=0)answer.append('这次告警过早，不计命中。');
+}
+function choices(c){
+  const buttons=el('choices');
+  for(const [m,[name,sub]] of Object.entries(methods)){
+    const item=buttons.querySelector('[data-mode="'+m+'"]'),s=pick(key,m);
+    item.replaceChildren();
+    if(c.windows[m])item.setAttribute('aria-pressed',String(mode===m));
+    put(item,'b',name);
+    put(item,'small',sub);
+    put(item,'strong',short(s));
+    if(!c.windows[m]){
+      const side=c.trigger[m];
+      put(item,'small',s?side.votes[s]+' 票':side.tie?'最高票并列':'无有效票');
+    }
+    if(reveal.checked){
+      const grade=result(key,m),chosen=keys.filter(k=>pick(k,m)),hits=chosen.filter(k=>result(k,m)==='命中');
+      put(item,'span',grade||'无建议',grade==='命中'?'good':grade?'bad':'');
+      const total=put(item,'div','','total');
+      put(total,'small','推荐 '+chosen.length+'/'+keys.length);
+      put(total,'small','命中 '+hits.length);
+    }
+  }
+  const w=c.windows[mode],why=el('why'),rpc=c.trigger.rpc.pick;
+  why.replaceChildren();
+  put(why,'b',methods[mode][0]+(w.pick?' · '+short(w.pick):''));
+  why.append(reasons[w.reason]);
+  if(w.pick&&rpc)why.append(w.pick===rpc?'日志与接口目标一致。':'日志与接口目标不同。');
+}
+function evidence(c){
+  const w=c.windows[mode],shift=methods[mode][2],{emitter,rpc}=c.trigger;
+  el('older').textContent=interval(shift-300,shift-150);
+  el('newer').textContent=interval(shift-150,shift);
+  const body=el('evidence').tBodies[0];
+  body.replaceChildren();
+  const services=new Set([...Object.keys(w.cells||{}),...Object.keys(emitter.votes),...Object.keys(rpc.votes)]);
+  const rank=s=>s===w.pick?0:s===rpc.pick?1:s===emitter.pick?2:3;
+  for(const s of [...services].sort((a,b)=>rank(a)-rank(b)||a.localeCompare(b))){
+    const row=put(body,'tr');row.dataset.service=s;
+    const head=put(row,'th',short(s),s===w.pick?'chosen':'');head.scope='row';
+    if(names[s])put(head,'small',s);
+    for(const cell of w.cells?.[s]||[null,null]){
+      const td=put(row,'td');
+      if(!w.cells){td.textContent='—';continue}
+      const [lines,strong,weak]=cell||[0,0,0];
+      put(td,'b',lines.toLocaleString('zh-CN')+' 行');
+      put(td,'span','强 '+strong,strong?'strong':'');
+      put(td,'span','弱 '+weak,weak?'weak':'');
+    }
+    for(const side of [emitter,rpc])put(row,'td',side.votes[s]||0,s===side.pick?'vote':'');
+  }
+  el('unknown').textContent='未识别的票不分给服务。记录方 '+emitter.unknown+' 票，接口目标 '+rpc.unknown+' 票。'+(w.cells?'':'— 表示日志窗口不可用。');
+}
+function draw(){
+  const c=cases[key];
+  trigger(c.trigger);choices(c);evidence(c);overview();
+}
+function select(k){
+  key=k;menu.value=k;draw();
+  if(location.hash!=='#'+key)history.replaceState(null,'','#'+key);
+}
+function route(){
+  const id=location.hash.slice(1);
+  select(keys.includes(id)?id:keys.includes('u023')?'u023':keys[0]);
+}
+for(const k of keys)menu.add(new Option(k,k));
+for(const [m,meta] of Object.entries(methods)){
+  const isLog=meta.length===3;
+  const item=put(el('choices'),isLog?'button':'article','','card');
+  item.dataset.mode=m;
+  if(isLog){
+    item.type='button';
+    item.onclick=()=>{mode=m;choices(cases[key]);evidence(cases[key])};
+  }
+}
+menu.onchange=()=>select(menu.value);
+el('next').onclick=()=>select(keys[(menu.selectedIndex+1)%keys.length]);
+el('prev').onclick=()=>select(keys[(menu.selectedIndex+keys.length-1)%keys.length]);
+reveal.checked=false;reveal.onchange=draw;
+window.addEventListener('hashchange',route);route();
+</script>
+</body>
+</html>
