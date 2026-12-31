@@ -5,7 +5,7 @@ from scripts import first_hop as hop
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("FIRST_HOP.json")
-DIGEST = None
+DIGEST = "4dba8750b8c0ff9940eeafc22156c2d3b69fb533f6c9365e5052bcb4ef52250b"
 
 
 def replay(progress=None):

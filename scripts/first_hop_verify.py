@@ -74,32 +74,33 @@ def _classify(rows, target, left, right):
     freq = Counter(r.sid for r in completed if _present(r.sid))
     window = [r for r in completed if left is None or r.end >= left * _US]
     unique = {r.sid: r for r in window if freq[r.sid] == 1}
+    # A vote with a cyclic ancestry cannot be reached from any visible root.
+    descendants = defaultdict(list)
+    targets = defaultdict(list)
+    for row in window:
+        if row.service == target:
+            targets[row.parent, row.method].append(row.sid)
+        if row.sid in unique:
+            descendants[row.parent].append(row.sid)
+    stack = [sid for sid, row in unique.items() if row.parent not in unique]
+    reachable = set()
+    while stack:
+        sid = stack.pop()
+        reachable.add(sid)
+        stack.extend(descendants.get(sid, ()))
     best = int(any(r.service == target for r in window))
     for voter in window:
         if not voter.vote:
             continue
-        if voter.sid not in unique:
+        if voter.sid not in reachable:
             return "ambiguous"
-        ancestors = set()
-        cursor = voter
-        while cursor:
-            if cursor.sid in ancestors:
-                return "ambiguous"
-            ancestors.add(cursor.sid)
-            cursor = unique.get(cursor.parent)
         if voter.service == target:
             best = 3
-        elif voter.service:
-            children = [
-                r
-                for r in window
-                if r.parent == voter.sid
-                and r.service == target
-                and r.method == voter.method
-            ]
-            if len(children) > 1 or any(r.sid not in unique for r in children):
+        else:
+            children = targets.get((voter.sid, voter.method), ())
+            if len(children) > 1 or any(sid not in unique for sid in children):
                 return "ambiguous"
-            if children:
+            if children and voter.service:
                 best = max(best, 2)
     return _RANK[best]
 
