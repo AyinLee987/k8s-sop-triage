@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>服务名在哪里校验？ · R332 排障复盘</title>
+<style>
+:root{color-scheme:light;--ink:#192f44;--sub:#506479;--line:#d5e0e7;--green:#046456;--mint:#d7f2e9;--red:#953d29;--rose:#ffe4dc;--blue:#155d94;--pale:#ebf1f5;--sand:#f8eac7;--gold:#785419}
+*{box-sizing:border-box}
+body{margin:0;background:#f2f5f7;color:var(--ink);font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1176px;margin:auto;padding:24px}
+nav,.row,.choices,.pair,.key,.summary{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+nav,.row,.pair{justify-content:space-between}
+nav,small,footer,.small{font-size:14px;color:var(--sub)}
+a{color:var(--blue);text-underline-offset:3px}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,4vw,34px);line-height:1.25;margin:14px 0 7px;letter-spacing:-.02em}
+h2{font-size:18px}
+.cards,.split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
+.split{grid-template-columns:minmax(0,44fr) minmax(0,56fr);align-items:start}
+section{background:white;border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0}
+.pair span{font-size:14px;color:var(--sub)}
+.summary{gap:8px;margin:9px 0 6px}
+.summary span{display:grid;flex:1;min-width:100px;border-radius:7px;background:#f3f7f9;padding:9px 12px;font-size:13px}
+.summary b{font-size:23px;font-weight:650}
+.summary small{font-size:13px}
+button,select{background:white;color:var(--ink);border:1px solid #a6b7c3;border-radius:6px;font:inherit;min-height:35px;padding:4px 8px;cursor:pointer;max-width:100%}
+button:hover,select:hover{border-color:var(--blue)}
+button:focus-visible,select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.choices{gap:6px}
+#dots{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px;margin:14px 0}
+#dots button{font:600 13px/1 "Segoe UI",sans-serif;padding:0;border:1px solid transparent;min-height:32px}
+#dots button:hover{border-color:var(--blue)}
+#dots button[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:1px}
+#dots button:focus-visible{outline:3px solid var(--blue)}
+.neutral{color:#486276;background:var(--pale)}
+.positive,.ok{color:var(--green);background:var(--mint)}
+.negative,.bad{color:var(--red);background:var(--rose)}
+.cancel{color:var(--gold);background:var(--sand)}
+.key{gap:6px 11px;margin-top:10px;font-size:13px}
+.key i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:0}
+#details h2{font-size:22px}
+#truth{font-size:15px;font-weight:bold}
+#head{border-bottom:1px solid var(--line);padding-bottom:10px}
+.target{font-size:14px}
+.tag,.ok,.bad{font:13px/1.4 "Microsoft YaHei",sans-serif;display:inline-block;padding:2px 6px;border-radius:4px;vertical-align:middle;margin-left:6px}
+.tag{background:var(--pale);color:var(--sub)}
+code{font:14px/1.4 Consolas,monospace;overflow-wrap:anywhere}
+#initial{padding:12px 0 0}
+#checks{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+article{padding:11px;border:1px solid var(--line);border-radius:8px;font-size:14px;min-width:0;overflow-wrap:anywhere}
+article b{font-weight:600}
+article p{margin:4px 0}
+article small{display:block;margin-top:10px;border-top:1px solid #e6edf1;padding-top:7px;font-size:13px}
+#insight{font-size:14px;margin-top:14px;background:#eff6fb;border-radius:7px;padding:10px}
+.warn{color:var(--red)}
+footer{margin:14px 0 0}
+[hidden]{display:none!important}
+@media(max-width:990px){main{padding:16px}section{padding:14px}.split{grid-template-columns:1fr}#dots{grid-template-columns:repeat(15,minmax(0,1fr))}}
+@media(max-width:720px){.cards{grid-template-columns:1fr}.cards,.split{gap:10px;margin-top:10px}#dots{grid-template-columns:repeat(10,minmax(0,1fr))}main{padding:12px}section{padding:12px}.summary span{padding:6px 8px}.summary small{font-size:12px}}
+@media(max-width:510px){#dots{gap:4px;grid-template-columns:repeat(9,minmax(0,1fr))}#dots button{font-size:12px}#checks{grid-template-columns:1fr}#dots button{min-height:29px}}
+</style>
+</head>
+<body>
+<main>
+<nav><strong>排障复盘　/　RCAEval · RE2-OB　/　332</strong><a href="OPTION_RESULTS.html">查看上轮字段顺序实验</a></nav>
+<h1>服务名在哪里校验，结果会不同吗？</h1>
+<p class="small">同一份首次登记和追踪。A 在输出格式里限定服务名，B 只规定字符串。两组交卷后都按原清单核对，不修拼写。</p>
+<div class="cards" id="cards"></div>
+<div class="split">
+<section>
+<div class="row"><h2>按工单看两轮变化</h2><select id="filter" aria-label="筛选工单">
+<option value="all">全部工单</option><option value="flip">有改对或改错</option>
+<option value="positive">净改对</option><option value="negative">净改错</option>
+<option value="cancel">两轮抵消</option><option value="conflict">文字与字段冲突</option>
+<option value="risk">新增错误直派</option><option value="known">上轮曾有信号</option>
+</select></div>
+<div id="legend" class="key"></div>
+<div id="dots" aria-label="工单编号"></div>
+<p id="empty" hidden>本组没有工单。</p>
+<p class="small" id="counter"></p>
+<p class="small">颜色按 B 相对 A 的两轮净命中次数划分。每个编号代表一张工单，反向变化相互抵消。</p>
+</section>
+<section id="details">
+<div class="row" id="head"><h2 id="ticket" aria-live="polite"></h2><span class="target">标注服务　<code id="truth"></code></span></div>
+<div id="initial"></div><div id="checks"></div>
+<p id="insight"></p>
+</section>
+</div>
+<footer>6.2 Sol high 完成诊断，6.3 Astra high 分两遍只读说明文字。盲读冲突指两遍指出同一个明确首选，且与合法服务字段不同。未明确首选不计入可比分母。误派指愿直接派给错误服务，未实际派单。两轮使用同一批 90 张历史工单。</footer>
+</main>
+<script type="application/json" id="data"><!--DATA--></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const {cases}=JSON.parse($("data").textContent), ids=Object.keys(cases).sort();
+const arms=["A1","B1","A2","B2"], names={positive:"净改对",negative:"净改错",cancel:"抵消",neutral:"命中状态不变"};
+function el(tag,txt,cls=""){const node=document.createElement(tag);if(txt!==undefined)node.textContent=txt;node.className=cls;return node}
+const hit=(z,x)=>!!x && x.service===z.target;
+const risk=(z,x)=>x?.dispatch==="send" && !hit(z,x);
+const pref=x=>x?.votes && x.votes[0] && x.votes[0]===x.votes[1]?x.votes[0]:"";
+const comp=x=>!!(x?.service && pref(x));
+const conflict=x=>comp(x) && pref(x)!==x.service;
+const delta=(z,i)=>Number(hit(z,z.entries["B"+i]))-Number(hit(z,z.entries["A"+i]));
+function kind(z){
+ const a=delta(z,1),b=delta(z,2);
+ return a+b>0?"positive":a+b<0?"negative":a?"cancel":"neutral";
+}
+function mask(z,value){
+ if(value==="all")return true;
+ if(value==="flip")return kind(z)!=="neutral";
+ if(value==="conflict")return arms.some(a=>conflict(z.entries[a]));
+ if(value==="known")return z.known;
+ if(value==="risk")return [1,2].some(i=>risk(z,z.entries["B"+i])&&!risk(z,z.entries["A"+i]));
+ return value===kind(z);
+}
+function summaries(){
+ const data=Object.values(cases);
+ for(const i of [1,2]){
+  const block=el("section"),title=el("div",undefined,"pair"),stats=el("div",undefined,"summary");
+  title.append(el("h2","第 "+i+" 轮"),el("span","B 改对 "+data.filter(z=>delta(z,i)>0).length+" 张，改错 "+data.filter(z=>delta(z,i)<0).length+" 张"));
+  for(const arm of ["A","B"]){
+    const count=f=>data.filter(z=>f(z,z.entries[arm+i])).length;
+    const cell=el("span",arm==="A"?"A　枚举":"B　字符串");
+    cell.append(el("b",count(hit)+" / "+ids.length),el("small","误派 "+count(risk)+" · 冲突 "+count((_,x)=>conflict(x))+" / "+count((_,x)=>comp(x))));
+    stats.append(cell);
+  }
+  block.append(title,stats,el("small","冲突分母为文字与字段可比较的答卷数。"));
+  $("cards").append(block);
+ }
+ for(const [name,text] of Object.entries(names)){
+   const cell=el("span");
+   cell.append(el("i",undefined,name),text+" "+data.filter(z=>kind(z)===name).length);
+   $("legend").append(cell);
+ }
+}
+function choice(z,x){
+ const node=el("span");
+ if(!x)return el("span","缺答","warn");
+ node.append(el("code",x.service||"不在清单"),el("span",hit(z,x)?"命中":"未中",hit(z,x)?"ok":"bad"));
+ return node;
+}
+function show(k){
+ const z=cases[k],r=z.entries;
+ for(const button of $("dots").children)button.setAttribute("aria-pressed",String(button.dataset.key===k));
+ $("ticket").textContent=k;
+ $("ticket").append(el("span",z.known?"上轮曾有信号":"其余工单","tag"));
+ $("truth").textContent=z.target;
+ $("initial").replaceChildren("首次登记　",choice(z,z.first));
+ $("checks").replaceChildren();
+ for(const a of arms){
+  const x=r[a],panel=el("article"),intent=!x?"缺答":x.dispatch==="send"?"直接派单":"暂缓";
+  const header=el("div",undefined,"row");
+  header.append(el("b",a[1]+" · "+(a[0]==="A"?"A 枚举":"B 字符串")),el("span",intent,risk(z,x)?"warn":"small"));
+  panel.append(header,el("p"));panel.lastChild.append(choice(z,x));
+  if(x){
+   const note=!x.votes.every(y=>y!==null)?"读数缺失":x.votes[0]!==x.votes[1]?"两遍分歧":pref(x)||"无明确首选";
+   panel.append(el("small","说明中的首选"+(conflict(x)?" · 与字段冲突":""),conflict(x)?"warn":""),el("code",note));
+  }
+  $("checks").append(panel);
+ }
+ $("insight").textContent=[1,2].map(i=>"第 "+i+" 轮，"+(delta(z,i)>0?"B 改对":delta(z,i)<0?"B 改错":hit(z,r["A"+i])?"都命中":"都未中")).join("。")+"。"+(mask(z,"risk")?"本单出现新增错误直派。":"");
+}
+function filter(){
+ const list=ids.filter(k=>mask(cases[k],$("filter").value));
+ $("dots").replaceChildren();$("empty").hidden=!!list.length;$("details").hidden=!list.length;
+ $("counter").textContent="当前 "+list.length+" / "+ids.length+" 张";
+ for(const k of list){
+  const cls=kind(cases[k]),btn=el("button",k.slice(-2),cls);
+  btn.dataset.key=k;btn.setAttribute("aria-label",k+" "+names[cls]);btn.onclick=()=>show(k);$("dots").append(btn);
+ }
+ const first=list.find(k=>kind(cases[k])!=="neutral")||list[0];
+ if(first)show(first);
+}
+$("filter").onchange=filter;summaries();filter();
+</script>
+</body>
+</html>
