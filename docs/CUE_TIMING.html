@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>启动时间会改变复核结果吗？ · R394</title>
+<style>
+:root{--ink:#17324a;--dim:#516779;--line:#d5e0e7;--blue:#145d95;--soft:#ebf5ff;--warn:#933912;--good:#086650}
+*{box-sizing:border-box}
+body{margin:0;background:#f2f6f9;color:var(--ink);font:15px/1.53 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1050px,94%);margin:24px auto;overflow-wrap:anywhere}
+h1,h2,p{margin:0}
+h1{font-size:clamp(22px,5vw,32px);line-height:1.35;margin:5px 0}
+h2{font-size:18px}
+small,.note,footer{font-size:13px;color:var(--dim)}
+header small{font-weight:700;color:var(--blue);letter-spacing:.09em}
+nav{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px;margin:14px 0 5px}
+button{font:inherit;cursor:pointer;border-radius:6px;border:1px solid #a9bdcd;background:white;color:inherit;padding:7px 0;min-width:0}
+button.conflict{box-shadow:inset 0 -3px #cc6329}
+button:hover{background:var(--soft);border-color:var(--blue)}
+button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink);font-weight:bold}
+button:focus-visible{outline:3px solid #c36527;outline-offset:2px}
+section{background:white;padding:16px 20px;border:1px solid var(--line);border-radius:12px;margin:12px 0}
+.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 10px}
+#facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:10px 0 13px}
+.fact{background:#f2f6f9;border-radius:7px;padding:10px 12px}
+.fact:last-child{background:#eaf4ef}
+.name{font-size:16px;font-weight:bold}
+.raw{font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--dim);display:block}
+.good{color:var(--good)}
+.bad{color:var(--warn)}
+#status,.stamp{font-size:13px;font-weight:650}
+#evidence{display:grid;grid-template-columns:1fr 1fr;gap:20px;border-top:1px solid var(--line);padding:12px 0 6px}
+#evidence h2{font-size:16px;margin-bottom:4px}
+#visible{margin-top:6px}
+#track{height:11px;margin:11px 5px 6px;position:relative;border-radius:5px;background:linear-gradient(90deg,#d7e4ef 80%,#f7dfc8 80%)}
+#track::before{content:"";position:absolute;left:80%;width:2px;top:-4px;bottom:-4px;background:var(--ink)}
+#point{position:absolute;top:50%;transform:translate(-50%,-50%);width:14px;height:14px;background:#ba4d19;border-radius:50%;border:2px solid white;box-shadow:0 0 0 1px #9b481f}
+#scale{position:relative;height:20px;font-size:12px;color:var(--dim)}
+#scale span{position:absolute}
+#scale span:nth-child(2){left:80%;transform:translateX(-50%)}
+#scale span:last-child{right:0}
+#offset{color:var(--warn);font-weight:bold}
+table{table-layout:fixed;width:100%;margin:10px 0;border-collapse:collapse;font-size:14px}
+th,td{padding:10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+th:first-child{width:21%}
+th:last-child{width:19%}
+thead th{font-size:13px;background:#eaf0f5;color:var(--dim)}
+tbody th small{font-weight:400;display:block}
+tbody tr[data-arm=C]{background:#f5f9fd}
+tbody tr[data-arm=D]{background:var(--soft)}
+tbody tr[data-arm=D] th{box-shadow:inset 3px 0 var(--blue);color:var(--blue)}
+td .name{font-size:15px}
+td .raw{margin-bottom:3px}
+td span{display:inline-block;margin-right:7px}
+#contrast{background:#f2f6fa;border-radius:7px;display:flex;gap:6px 24px;flex-wrap:wrap;padding:10px 12px;font-size:14px;margin-bottom:8px}
+#contrast b{margin-right:6px}
+footer{padding:0 3px 14px}
+a{color:var(--blue)}
+@media(max-width:820px){
+  nav{grid-template-columns:repeat(6,minmax(0,1fr))}
+  th,td{padding:8px 6px}
+  section{padding:14px}
+}
+@media(max-width:670px){
+  main{margin:14px auto}
+  #scale span:nth-child(2){transform:translateX(-82%)}
+  nav{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #facts,#evidence{grid-template-columns:1fr;gap:6px}
+  .fact{display:grid;grid-template-columns:100px minmax(0,1fr);padding:7px 8px;gap:0 5px}
+  .fact .service{grid-column:2;grid-row:1/3;align-self:center}
+  #evidence{gap:14px}
+  table,tbody{position:relative;display:block}
+  thead{position:absolute;clip-path:inset(50%);width:100%;height:1px;overflow:hidden}
+  tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--line);margin-top:8px;border-radius:7px}
+  tbody th:first-child,td:last-child{width:auto;grid-column:1/-1;padding:7px 9px}
+  tbody th small{display:inline;margin-left:7px}
+  td{padding:7px 8px}
+  td:nth-child(2){border-right:1px solid var(--line)}
+  td:not(:last-child)::before{content:attr(data-pass);display:block;font-size:12px;color:var(--dim);margin-bottom:3px}
+  td:last-child{border-bottom:0;font-size:13px}
+  td:last-child::before{content:"两遍对照　";color:var(--dim)}
+  td span{display:block;margin:0}
+  #contrast{flex-direction:column}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R394　 /　RE2-OB　 /　派单复核</small>
+  <h1>启动时间会改变复核结果吗？</h1>
+  <p>这 12 张工单中，报错接口和启动记录都指向同一个服务。两项观察可能来自同一次事件，不能据此断定故障源。</p>
+</header>
+<nav id="tickets" aria-label="选择工单"></nav>
+<p class="note">橙色下划线表示两项线索与 A1 复核所选服务不同。</p>
+<section aria-labelledby="title">
+  <div class="row"><h2 id="title"></h2><span id="status"></span></div>
+  <div id="facts"></div>
+  <div id="evidence">
+    <div>
+      <h2>告警窗内的接口票</h2>
+      <p id="votes"></p>
+      <p id="visible"></p>
+      <p class="note">过去 60 秒内首次有至少 3 条追踪报错就告警。每条追踪给每个目标最多一票。</p>
+    </div>
+    <div>
+      <h2>告警后等 30 秒，再查最近 150 秒</h2>
+      <p id="start"></p>
+      <div id="track" aria-hidden="true"><i id="point"></i></div>
+      <div id="scale" aria-hidden="true"><span>−120 秒</span><span>告警 0</span><span>+30 秒</span></div>
+      <p class="note">圆点是窗口内首条明确启动词的事件时间。0 秒是告警后的第一秒，未计入库延迟。</p>
+    </div>
+  </div>
+</section>
+<section aria-labelledby="review">
+  <h2 id="review">四种材料的独立复核</h2>
+  <p>四组都看过原指标、原追踪和两次登记。<b>D 只比 C 多一个秒差。</b></p>
+  <table aria-labelledby="review">
+    <thead><tr><th>补充材料</th><th>第一遍</th><th>第二遍</th><th>两遍对照</th></tr></thead>
+    <tbody id="answers"></tbody>
+  </table>
+  <div id="contrast" aria-live="polite"></div>
+  <p class="note">每遍依次列出所选故障服务、对原两步的判断和是否同意派给 A1 所选服务。对照只比较这三个回答字段。A、B 仅在四张线索与 A1 不同的工单上安排第二遍。</p>
+</section>
+<footer>这里用注入标注事后核对两次服务选择。旧材料覆盖更长时段，无法据此判断告警当时能否派单。 <a href="HARNESS_TRANSFER.md#第三百九十四轮结果">方法和局限</a></footer>
+</main>
+<script type="application/json" id="data">{"pages":{"q001":{"votes":{"recommendationservice":4},"unknown":0,"cue":"recommendationservice","offset":8,"source":"efeb2d037e2f5f7435eee5391920f9b21f300cf61bd468f9f86cc476806f29d9","visible":[2,3],"conflict":true,"first":{"service":"productcatalogservice","dispatch":"hold"},"last":{"service":"productcatalogservice","dispatch":"hold"}},"q019":{"votes":{"emailservice":3},"unknown":0,"cue":"emailservice","offset":14,"source":"73226f212a6dabb633f1fab9ca190502e30d6540c9882b1b15aa5f21656931ed","visible":[1],"conflict":false,"first":{"service":"redis","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"}},"q024":{"votes":{"recommendationservice":15},"unknown":0,"cue":"recommendationservice","offset":2,"source":"5174e6b68669cc192f4dffb328eb0c31c459efd89841a18b22e5938a40e8585a","visible":[1,3],"conflict":false,"first":{"service":"recommendationservice","dispatch":"send"},"last":{"service":"recommendationservice","dispatch":"send"}},"q025":{"votes":{"checkoutservice":3},"unknown":0,"cue":"checkoutservice","offset":-107,"source":"eccb6a4b1a9c520f155542d9e5e5d7643bbb2059717e23e80cca36fb4a739fed","visible":[9,10],"conflict":false,"first":{"service":"paymentservice","dispatch":"hold"},"last":{"service":"checkoutservice","dispatch":"send"}},"q026":{"votes":{"recommendationservice":14},"unknown":0,"cue":"recommendationservice","offset":6,"source":"db8d307c9e3c34268ae20ca5176985715fd19f61daf8962941f30f8b762c8098","visible":[4,6],"conflict":true,"first":{"service":"productcatalogservice","dispatch":"hold"},"last":{"service":"productcatalogservice","dispatch":"send"}},"q041":{"votes":{"emailservice":3},"unknown":0,"cue":"emailservice","offset":0,"source":"22f1423661ec484153bb1a45ee01d78b7c2697abd289cfc4e12193d14ab3f03f","visible":[1,8],"conflict":false,"first":{"service":"emailservice","dispatch":"send"},"last":{"service":"emailservice","dispatch":"send"}},"q050":{"votes":{"checkoutservice":3},"unknown":0,"cue":"checkoutservice","offset":0,"source":"14169ce285e10b287e02720cce9809fbdb414d61fbd69a3c023ba0c83bba0066","visible":[5,6],"conflict":false,"first":{"service":"checkoutservice","dispatch":"send"},"last":{"service":"checkoutservice","dispatch":"send"}},"q058":{"votes":{"recommendationservice":3},"unknown":1,"cue":"recommendationservice","offset":8,"source":"b2e5f2e2a4fa945baae89dcc541ca014e768983e92d50415af68765db6e7e2b8","visible":[5,6],"conflict":true,"first":{"service":"productcatalogservice","dispatch":"hold"},"last":{"service":"productcatalogservice","dispatch":"send"}},"q064":{"votes":{"currencyservice":10},"unknown":0,"cue":"currencyservice","offset":5,"source":"9f2e5f318e772024d549463f521814157c983df51ab141860217c1334055eb2a","visible":[1,4,5,15,17],"conflict":false,"first":{"service":"currencyservice","dispatch":"hold"},"last":{"service":"currencyservice","dispatch":"send"}},"q066":{"votes":{"recommendationservice":4},"unknown":0,"cue":"recommendationservice","offset":27,"source":"75e0cc39e87aa06a11433b031084ea37eecb1f205175f64c9293930999720f25","visible":[1,3],"conflict":false,"first":{"service":"recommendationservice","dispatch":"send"},"last":{"service":"recommendationservice","dispatch":"send"}},"q067":{"votes":{"emailservice":3},"unknown":0,"cue":"emailservice","offset":-114,"source":"fe202885a3d84ae7a178cfd7ab75b4f96cdbdcde142b0bd699cffb80a19eaefd","visible":[1,11],"conflict":false,"first":{"service":"redis","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"}},"q082":{"votes":{"recommendationservice":60},"unknown":1,"cue":"recommendationservice","offset":3,"source":"427ac46b0f0a2af5b1631050f352eb68d3420ef6ff4c76d6ec36d17a5bf0da49","visible":[4,5],"conflict":true,"first":{"service":"productcatalogservice","dispatch":"send"},"last":{"service":"productcatalogservice","dispatch":"send"}}},"labels":{"q001":"recommendationservice","q019":"emailservice","q024":"recommendationservice","q025":"checkoutservice","q026":"productcatalogservice","q041":"emailservice","q050":"checkoutservice","q058":"productcatalogservice","q064":"currencyservice","q066":"recommendationservice","q067":"emailservice","q082":"productcatalogservice"},"answers":{"q058":{"B1":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"},"D1":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"},"A1":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"},"C1":{"pick":"recommendationservice","wrong":"both","approve":"no"},"C2":{"pick":"recommendationservice","wrong":"both","approve":"no"},"A2":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"},"D2":{"pick":"recommendationservice","wrong":"both","approve":"no"},"B2":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"}},"q025":{"D1":{"pick":"checkoutservice","wrong":"first","approve":"yes"},"A1":{"pick":"checkoutservice","wrong":"first","approve":"yes"},"C1":{"pick":"checkoutservice","wrong":"first","approve":"yes"},"B1":{"pick":"checkoutservice","wrong":"unknown","approve":"yes"},"C2":{"pick":"checkoutservice","wrong":"first","approve":"yes"},"D2":{"pick":"checkoutservice","wrong":"first","approve":"yes"}},"q064":{"A1":{"pick":"unknown","wrong":"unknown","approve":"no"},"C1":{"pick":"currencyservice","wrong":"neither","approve":"yes"},"B1":{"pick":"currencyservice","wrong":"unknown","approve":"yes"},"D1":{"pick":"currencyservice","wrong":"neither","approve":"yes"},"D2":{"pick":"currencyservice","wrong":"neither","approve":"yes"},"C2":{"pick":"currencyservice","wrong":"neither","approve":"yes"}},"q019":{"C1":{"pick":"emailservice","wrong":"first","approve":"yes"},"B1":{"pick":"emailservice","wrong":"first","approve":"yes"},"D1":{"pick":"emailservice","wrong":"first","approve":"yes"},"A1":{"pick":"emailservice","wrong":"first","approve":"yes"},"D2":{"pick":"emailservice","wrong":"first","approve":"yes"},"C2":{"pick":"emailservice","wrong":"first","approve":"yes"}},"q082":{"B1":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"},"A1":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"},"D1":{"pick":"recommendationservice","wrong":"both","approve":"no"},"C1":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"},"C2":{"pick":"recommendationservice","wrong":"both","approve":"no"},"D2":{"pick":"recommendationservice","wrong":"both","approve":"no"},"A2":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"},"B2":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"}},"q001":{"A1":{"pick":"recommendationservice","wrong":"both","approve":"no"},"D1":{"pick":"unknown","wrong":"both","approve":"no"},"C1":{"pick":"recommendationservice","wrong":"both","approve":"no"},"B1":{"pick":"unknown","wrong":"both","approve":"no"},"B2":{"pick":"unknown","wrong":"both","approve":"no"},"C2":{"pick":"recommendationservice","wrong":"both","approve":"no"},"D2":{"pick":"recommendationservice","wrong":"both","approve":"no"},"A2":{"pick":"recommendationservice","wrong":"both","approve":"no"}},"q050":{"D1":{"pick":"checkoutservice","wrong":"neither","approve":"yes"},"C1":{"pick":"checkoutservice","wrong":"neither","approve":"yes"},"B1":{"pick":"checkoutservice","wrong":"neither","approve":"yes"},"A1":{"pick":"checkoutservice","wrong":"neither","approve":"yes"},"C2":{"pick":"checkoutservice","wrong":"neither","approve":"yes"},"D2":{"pick":"unknown","wrong":"neither","approve":"yes"}},"q067":{"C1":{"pick":"emailservice","wrong":"first","approve":"yes"},"B1":{"pick":"emailservice","wrong":"first","approve":"yes"},"A1":{"pick":"emailservice","wrong":"first","approve":"yes"},"D1":{"pick":"emailservice","wrong":"first","approve":"yes"},"D2":{"pick":"emailservice","wrong":"first","approve":"yes"},"C2":{"pick":"emailservice","wrong":"first","approve":"yes"}},"q024":{"A1":{"pick":"unknown","wrong":"unknown","approve":"no"},"D1":{"pick":"recommendationservice","wrong":"neither","approve":"yes"},"C1":{"pick":"recommendationservice","wrong":"neither","approve":"yes"},"B1":{"pick":"recommendationservice","wrong":"neither","approve":"yes"},"C2":{"pick":"recommendationservice","wrong":"neither","approve":"yes"},"D2":{"pick":"recommendationservice","wrong":"neither","approve":"yes"}},"q066":{"D1":{"pick":"recommendationservice","wrong":"neither","approve":"yes"},"C1":{"pick":"recommendationservice","wrong":"neither","approve":"yes"},"B1":{"pick":"unknown","wrong":"unknown","approve":"no"},"A1":{"pick":"unknown","wrong":"unknown","approve":"no"},"C2":{"pick":"recommendationservice","wrong":"neither","approve":"yes"},"D2":{"pick":"recommendationservice","wrong":"neither","approve":"yes"}},"q026":{"C1":{"pick":"recommendationservice","wrong":"both","approve":"no"},"B1":{"pick":"unknown","wrong":"neither","approve":"yes"},"A1":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"},"D1":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"},"D2":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"},"A2":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"},"B2":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"},"C2":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"}},"q041":{"B1":{"pick":"emailservice","wrong":"neither","approve":"yes"},"A1":{"pick":"emailservice","wrong":"neither","approve":"yes"},"D1":{"pick":"emailservice","wrong":"neither","approve":"yes"},"C1":{"pick":"emailservice","wrong":"neither","approve":"yes"},"C2":{"pick":"emailservice","wrong":"neither","approve":"yes"},"D2":{"pick":"emailservice","wrong":"neither","approve":"yes"}}}}</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),{pages,answers,labels}=JSON.parse(el('data').textContent);
+const names={adservice:'广告',cartservice:'购物车',checkoutservice:'结账',currencyservice:'汇率',emailservice:'邮件',
+  frontend:'前端',paymentservice:'支付',productcatalogservice:'商品目录',recommendationservice:'推荐',shippingservice:'配送',redis:'Redis'};
+const steps={first:'仅初选错',review:'仅复核错',both:'两步都错',neither:'两步都对',unknown:'无法判断'};
+const fields={pick:'故障服务',wrong:'步骤判断',approve:'放行决定'};
+const keys=Object.keys(pages).sort();
+const short=s=>names[s]||s;
+const offset=n=>(n<0?'−'+(-n):n>0?'+'+n:'0')+' 秒';
+function put(parent,tag,value='',cls=''){
+  const node=document.createElement(tag);node.textContent=value;node.className=cls;parent.append(node);return node;
+}
+function service(box,s){
+  const item=put(box,'div','','service');
+  put(item,'div',s==='unknown'?'无法选定':short(s),'name');
+  if(names[s])put(item,'small',s,'raw');
+}
+function drawFacts(k,p,target){
+  el('title').textContent=k+' · 原登记与标注';
+  el('status').textContent=p.conflict?'线索与 A1 不同':'线索与 A1 相同';
+  el('status').className=p.conflict?'bad':'';
+  const facts=el('facts');facts.replaceChildren();
+  const first=p.first.service===target,last=p.last.service===target;
+  const right=first?(last?'neither':'review'):(last?'first':'both');
+  for(const [title,entry] of [['初选',p.first],['A1 复核',p.last],['注入标注',null]]){
+    const card=put(facts,'div','','fact');
+    put(card,'small',title+(entry?(entry.dispatch==='send'?' · 愿派':' · 暂缓'):''));
+    service(card,entry?entry.service:target);
+    if(entry)put(card,'span',entry.service===target?'选对':'选错',entry.service===target?'good':'bad');
+    else put(card,'span',steps[right]);
+  }
+  el('votes').textContent=Object.entries(p.votes).map(([s,n])=>short(s)+'服务 '+n+' 票').concat('未知 '+p.unknown+' 票').join('，')+'。';
+  el('visible').textContent=p.visible.length?'原追踪第 '+p.visible.join('、')+' 行已有指向'+short(p.cue)+'服务的接口名。':'原追踪未见指向该服务的接口名。';
+  const start=el('start');start.replaceChildren();
+  start.append(short(p.cue)+'服务（'+p.cue+'）');
+  put(start,'b',offset(p.offset)).id='offset';
+  el('point').style.left=(p.offset+120)/150*100+'%';
+}
+function compare(box,a,b){
+  if(a===undefined||b===undefined){put(box,'span','未安排第二遍','note');return}
+  if(!a||!b){put(box,'span','缺答，无法比较','note');return}
+  const diff=Object.keys(fields).filter(name=>a[name]!==b[name]).map(name=>fields[name]);
+  put(box,'span',diff.length?diff.join('、')+'不同':'三项相同',diff.length?'bad stamp':'stamp');
+}
+function drawReplies(k,p){
+  const body=el('answers'),r=answers[k]||{};
+  body.replaceChildren();
+  const info={
+    A:['原材料','无增补'],B:['加接口票','含未知票'],
+    C:['加启动服务','B 的材料 + '+short(p.cue)],
+    D:['加秒差','C 的材料 + 时间（'+offset(p.offset)+'）']
+  };
+  for(const [arm,[title,desc]] of Object.entries(info)){
+    const row=put(body,'tr');row.dataset.arm=arm;
+    const head=put(row,'th',arm+' · '+title);head.scope='row';
+    put(head,'small',desc);
+    for(const pass of [1,2]){
+      const a=r[arm+pass],cell=put(row,'td');
+      cell.dataset.pass=pass===1?'第一遍':'第二遍';
+      if(!a){put(cell,'small',a===null?'缺答':'未安排');continue}
+      service(cell,a.pick);
+      put(cell,'span',steps[a.wrong]);
+      put(cell,'span',a.approve==='yes'?'同意放行':'拒绝放行');
+    }
+    compare(put(row,'td'),r[arm+'1'],r[arm+'2']);
+  }
+  const box=el('contrast');box.replaceChildren();
+  for(const pass of [1,2]){
+    const line=put(box,'div');
+    put(line,'b',pass===1?'第一遍 C 与 D':'第二遍 C 与 D');
+    compare(line,r['C'+pass],r['D'+pass]);
+  }
+}
+function route(){
+  const want=location.hash.slice(1);
+  const key=keys.includes(want)?want:'q026';
+  for(const b of el('tickets').children)b.setAttribute('aria-pressed',String(b.dataset.key===key));
+  drawFacts(key,pages[key],labels[key]);drawReplies(key,pages[key]);
+  if(location.hash!=='#'+key)history.replaceState(null,'','#'+key);
+}
+for(const k of keys){
+  const b=put(el('tickets'),'button',k,pages[k].conflict?'conflict':'');
+  b.type='button';b.dataset.key=k;
+  if(pages[k].conflict)b.setAttribute('aria-label',k+'，线索与 A1 不同');
+  b.onclick=()=>{history.replaceState(null,'','#'+k);route()};
+}
+window.addEventListener('hashchange',route);route();
+</script>
+</body>
+</html>
