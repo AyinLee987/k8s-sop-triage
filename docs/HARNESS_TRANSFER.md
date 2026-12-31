@@ -12107,3 +12107,13 @@ R337 每张代码题有原名、匿名两种呈现。沿用 R339 同一批 180 �
 - **能看到什么。** 两组短截止实际都在发出后约 122 ms 超时，B 组那时还没有完成日志。上表按 Docker 接收时间核对，500 ms 时四个干预窗按耗时每窗分对 8/8。单看客户错误码或完成行 HTTP 状态无法区分。B 中服务端处理仍包含等缓存回包，不能据此说数据库执行慢。日志写入未包含生产检索延迟。
 - **为什么不过。** B 的第 49、52、57、60、61、64、68、73、77 笔外侧代理没有回包读数。不能补成零。另 7 笔即使收到了字节，首版也只保存窗口内最大持有时间，可能是控制消息。没有保留逐帧身份，现有材料不能判定哪端先取消。未按旧规则改判，不进模型实验。
 - **核对。** 1 次预热加 112 笔，113 个不同请求键、113 对处理日志、113 次 HMGET 顺序逐一吻合。最短相邻调用间隔从上笔调用者返回算 570.43 ms，从上笔完成行写入算 449.36 ms。两臂共用同一通道，是一次本地实验。没有自动派单。预检和中断记录见上文。实测多次采集私档共 414,854 字节，镜像压缩层约 17.6 MB，依赖约 5.9 MB，副本容器和网络均已回收。零模型调用。运行 `python -m scripts.cart_deadline_replay` 可核对公开数据。
+
+## 第四百二十五轮提案 v1
+
+**超时时没等到回复，是没有业务响应经过代理，还是把其他包算成了业务回复？** 上轮外侧只看有没有字节，不能解释 9 个空值。先弄清“看到 200 就排除本次超时”会在哪些情形误导值班人员。原判不动，另归档新试验。
+
+- [RFC 9113 §6.4](https://httpwg.org/specs/rfc9113.html#RST_STREAM)说明重置与迟到帧，[gRPC 消息封装与取消](https://github.com/grpc/grpc/blob/master/doc/PROTOCOL-HTTP2.md)区分业务消息和流控制。[商城 GetCart](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/cartservice/src/services/CartService.cs#L37-L40)只把用户号交给存储层。[项目依赖](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/cartservice/src/cartservice.csproj#L7)对应的 [gRPC .NET 2.70.0](https://github.com/grpc/grpc-dotnet/blob/v2.70.0/src/Grpc.AspNetCore.Server/Internal/HttpContextServerCallContext.cs#L429-L465)也可能主动重置。[微软的取消说明](https://learn.microsoft.com/en-us/aspnet/core/grpc/deadlines-cancellation?view=aspnetcore-9.0)和 [BufScope §1](https://www.usenix.org/system/files/nsdi22-paper-gao_kaihui.pdf)都提示需要请求级证据。
+- **一审。** 相同三镜像、两单向等待、时序、时限、洗脱和 112 次调用，另起隔离副本。不改商城。只在自制客户端及代理加单调钟观察，按 gRPC 请求体的唯一键对回同连接同流，分开记响应头、空购物车消息、两向重置、结束和其他流量。核 Redis 同键 HMGET 与同连接空三元组。只描述代理读到和交给写缓冲的先后，不声称对端实际收取、不从沉默推断哪一端先犯错。
+- **二审。** 预热外不许重试、串笔、断帧或重连。缺失字节与完整流被重置分开。每笔须有完整请求，外侧有完整回复或同流结束或重置。预期健康和长截止均成功且有业务消息，干预短截止均超时，A 有业务消息交给写缓冲，B 可以只有重置。按相应业务消息末字节核 A、B 延迟侧 235–320 ms，未延迟的业务消息须低于 60 ms。没有响应体不能补零。逐笔重算上一轮判据另列。
+- **决策。** 用发出后 500 ms 内 Docker 已写入的处理时长照原判比较。按调用者返回当时已写入的行再比较一次，没写入就未知。按墙钟与同机单调钟差核对，单笔漂移达 5 ms 停止采用。只讨论 Docker 记录时间，不能据此推断日志平台实时可见。各干预窗 8 笔至少判对 7 笔、无指反，健康误报零，且新采集检查全部通过才可考虑模型。若单看 HTTP 状态就能分开，仍暂停。不能用新结果回填前轮。
+- **执行。** 两笔健康端到端预检后做一次对照。无新依赖、无模型、私档 32 MiB 内。主动清理自建容器与网络。可执行。
