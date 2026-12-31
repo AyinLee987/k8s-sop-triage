@@ -59,3 +59,17 @@ def test_stop_uses_initial_and_unseen_exclusion_is_new():
     assert bad["branches"]["direct"]["first_explicit"] == 2
     assert bad["final"] == {"good": False, "explicit": {}, "step": None}
     assert t.summarize({"case": [bad, bad]})["stable"]["against_via"] == ["case"]
+
+
+def test_ablation_changes_suspect_only_with_direct_observation():
+    data = t.verified()
+    res = data["result"]
+    c = res["total"]["counts"]
+    assert res["keep"] and res["cost"]["valid"] == 48
+    assert c["again_correct"] == c["via_correct"] == c["first_good"] == 8
+    assert c["direct_correct"] == c["chosen_good"] == 16 and c["miss"] == 0
+    assert res["total"]["stable"]["wins"] == ["21", "29", "61", "85"]
+    assert all(
+        v["marks"]["confirmed"] == "unknown" and v["marks"]["excluded"] == "cart"
+        for v in data["part"]["records"].values()
+    )

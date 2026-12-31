@@ -6,7 +6,7 @@ from scripts import route_registration as first
 
 t, h, need = first.t, first.h, first.need
 DOC = t.DOC.with_name("ROUTE_REVIEW.json")
-DIGEST = None
+DIGEST = "83e8fa1434db9b3e72b25c390695048e1a9d24cef0e3d82e9a6978fde44aa285"
 WITHDRAW = {"confirmed": "withdraw_confirmation", "excluded": "withdraw_exclusion"}
 
 
