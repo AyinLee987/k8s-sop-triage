@@ -12045,3 +12045,11 @@ R337 每张代码题有原名、匿名两种呈现。沿用 R339 同一批 180 �
 - **逐题。** [t069](WITHDRAW_WAIT.html#t069) 后窗 94 条，外层差值至少 100 毫秒的范围从 90–93 条放宽到 18–94 条，前窗同时从 0–790 放宽到 0–1,278 条。两遍均仍选路线服务。[t065](WITHDRAW_WAIT.html#t065) 是唯一服务判断变化的工单，只有完整范围第二遍选对出行服务，另外三次都选了出行库。四次均暂缓。
 - **适用范围。** 愿派和暂缓均为离线意向。重复题只计一次。放宽上下界也改变区间中点，暂时无法区分模型是根据下界、区间宽度还是其他数值变化反应。过线和延迟完全重合，又没有真库故障，没测出误派风险随范围变化的大小。
 - **成本和核验。** 52 次均通过工具审计，合计 389.421 秒。输入 686,612 token，其中缓存 456,960，输出 10,343。合成测试发现两个窗口共用一个字典时会重复放宽，已改为只从原始值计算。52 次原始提示与回执重新核对，摘要一致。四种屏宽下页面均已核验。
+
+## 第四百二十三轮提案 v1
+
+**同样的故障，能否找到一次打在购物车、另一次打在 Redis 的公开样本？** 第 421 轮直接选应用就能得满分。先找可以推翻这条捷径的资料。[AIOpsArena 论文第 4 页](https://nkcs.iops.ai/wp-content/uploads/2025/01/AIOpsArena.pdf#page=4)展示商城、网络延迟与多模态采集。[固定仓库](https://github.com/AIOpsArena/dataset/tree/7c73e77d5a5109d30461417757c1c6ba3c234534)有四份 ZIP。不能预设它们都包含同样的故障。
+
+- **一审取舍。** 暂不把 [AnoMod 表 2](https://arxiv.org/html/2601.22881v1)的购票“连接池耗尽”和“事务超时”当成已核实的库内故障。两个注入配置分别是 [8 秒入向](https://github.com/EvoTestOps/AnoMod/blob/fdece0e54d9a0a0d286ed16f9fe52b493be88277/TT_collection-scripts/chaos-experiments/Lv_D_CONNECTION_POOL_exhaustion.yaml)与 [15 秒出向](https://github.com/EvoTestOps/AnoMod/blob/fdece0e54d9a0a0d286ed16f9fe52b493be88277/TT_collection-scripts/chaos-experiments/Lv_D_TRANSACTION_timeout.yaml)延迟。另有 [MySQL 内存压力](https://github.com/EvoTestOps/AnoMod/blob/fdece0e54d9a0a0d286ed16f9fe52b493be88277/TT_collection-scripts/chaos-experiments/Lv_D_cachelimit.yaml)，不能当成相同机制的对照。
+- **二审修改。** 按包检查目录和注入清单，不解压到磁盘。目标只认 cartservice 或 cart-service，以及 redis、redis-cart、cart-redis，允许命名空间和实例后缀。仅比较明确指向服务或容器的同一故障类别，统一大小写和分隔符，不跨类型合并。按目标、类型与起止时间去重，区间左闭右开，与其他注入重叠剔除。缺起止、对象不明或跨包重复单列。宿主机注入不能替代端点。
+- **判据。** 至少有一个包同时有指标和追踪文件，同类故障两端各至少两次独立时段，才考虑继续核对实际调用和负载。目录不证明覆盖。合计传输上限 64 MiB，分段取数核字节范围、文件长度与清单 CRC，不支持或没读全则记未知。零模型调用，可执行。
