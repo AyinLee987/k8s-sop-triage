@@ -10,7 +10,7 @@ from scripts import queue_score as previous
 
 s, e, h, need = p.s, p.e, p.h, p.need
 DOC = s.DOC / "ENUM_RESULTS.json"
-DIGEST = None
+DIGEST = "6abd25f23db615e1238c1c2df638bd57d3152f6cc3133231703de4134c682655"
 
 
 def effort(summary, origin=None):

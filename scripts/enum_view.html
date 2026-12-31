@@ -121,7 +121,9 @@ function summaries(){
   for(const arm of ["A","B"]){
     const count=f=>data.filter(z=>f(z,z.entries[arm+i])).length;
     const cell=el("span",arm==="A"?"A　枚举":"B　字符串");
-    cell.append(el("b",count(hit)+" / "+ids.length),el("small","误派 "+count(risk)+" · 冲突 "+count((_,x)=>conflict(x))+" / "+count((_,x)=>comp(x))));
+    const canCompare=count((_,x)=>comp(x));
+    const status=canCompare?"冲突 "+count((_,x)=>conflict(x))+" / "+canCompare:"无可比首选";
+    cell.append(el("b",count(hit)+" / "+ids.length),el("small","误派 "+count(risk)+" · "+status));
     stats.append(cell);
   }
   block.append(title,stats,el("small","冲突分母为文字与字段可比较的答卷数。"));
