@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>哪次 PING 被漏掉了？ · R441 / R442</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f0f5f6;color:#173744;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:850px;margin:auto;padding:22px 18px;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(21px,4vw,28px);margin:0}p{margin:5px 0}small,footer{color:#4c6674;font-size:.9em}
+nav,.row,.modes,.legend{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+nav{margin:13px 0;justify-content:space-between}
+button,select{font:inherit;color:inherit;background:white;cursor:pointer;border:1px solid #adbfca;border-radius:6px;padding:6px 10px;font-weight:600}
+button:disabled{opacity:.45;cursor:default}button:hover:not(:disabled),select:hover{border-color:#147368}
+button[aria-pressed=true]{background:#114a58;color:white;border-color:#114a58}
+:focus-visible{outline:3px solid #1978c8;outline-offset:2px}
+article{background:white;border-radius:12px;border:1px solid #c4d6de;padding:15px}
+#rule{margin:0 0 8px}#times{display:block}
+#chart{margin:8px 0;--left:105px}
+.lane{display:grid;grid-template-columns:var(--left) minmax(0,1fr);align-items:center}
+.label{font-size:.94em;font-weight:600}.label small{display:block;font-weight:500}
+.track{position:relative;height:56px;background:#f3f6f7;border-bottom:1px solid white}
+.track:before,.track:after,.range{content:"";position:absolute;top:0;bottom:0;pointer-events:none}
+.track:before{border-left:1px dashed #526f82;left:var(--sent);z-index:1}
+.track:after{border-left:1px solid #263f51;left:var(--zero);z-index:1}
+.range{left:var(--focus);right:calc(100% - var(--zero));background:#d8efec;min-width:1px}
+.axis{position:relative;height:26px;font-size:.84em;color:#486170}
+.axis span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.mark{position:absolute;z-index:2;border:none;padding:0;border-radius:3px;top:16px;height:13px;background:#688190}
+.mark:before{content:"";position:absolute;inset:-7px -4px}
+.mark:hover,.mark.selected{outline:2px solid #173744;outline-offset:2px;z-index:3}
+.dot{width:7px;transform:translateX(-50%);border-radius:6px}
+.wire{background:#386eac}.hold{background:repeating-linear-gradient(115deg,#c2cfd6,#c2cfd6 5px,#dce5e9 5px,#dce5e9 9px)}
+.hit,.key.hit{background:#047366}.miss,.key.miss{background:#c65519}
+.skip{background:none;color:#89350c;font-size:17px;line-height:16px;top:34px;width:14px;height:16px;transform:translateX(-50%)}
+.legend{gap:5px 14px;color:#476474;font-size:.91em}
+.key{display:inline-block;width:12px;height:10px;margin-right:4px;background:#688190;border-radius:2px}
+#detail{margin-top:10px;padding:10px 12px;background:#eef5fa;border-left:3px solid #386eac;min-height:76px}
+#detail small{display:block}
+table{border-spacing:0;width:100%;margin:12px 0;font-size:.95em}
+th,td{text-align:center;padding:6px;border-bottom:1px solid #cfdee3}th:first-child{text-align:left}
+.active{background:#dcefeb;color:#07554e}
+caption{text-align:left;font-weight:600;padding-bottom:5px}
+footer{display:block}a{color:#175f87}
+@media(max-width:570px){
+ main{padding:13px 9px}body{font-size:13px}article{padding:10px 9px}#chart{--left:73px}
+ .row,.modes{flex:1 0 100%;justify-content:space-between;gap:5px}.modes button{flex:1}
+ button,select{padding:7px 6px}select{flex:1}th,td{padding:6px 3px}
+ .legend{gap:3px 9px}.axis{font-size:11px}.label small,footer,small{font-size:12px}
+}
+</style>
+<main>
+<h1>哪次 PING 被漏掉了？</h1>
+<p>同一批 GetCart 请求，换一种查历史的方法。选中条形或短点可读实际耗时。</p>
+<nav>
+<div class="row">
+<button id="prev">上一笔</button><select id="pick" aria-label="选择请求"></select><button id="next">下一笔</button>
+</div>
+<div class="modes" aria-label="周期探测规则">
+<button id="old">按发起时间 · 441</button><button id="new">按等待重叠 · 442</button>
+</div>
+</nav>
+<article>
+<p id="rule"></p>
+<small id="times"></small>
+<div id="chart"></div>
+<div class="legend">
+<span><i class="key hit"></i>计入</span><span><i class="key miss"></i>长等待未计入</span>
+<span><i class="key"></i>短于 100 ms</span><span>× 忙时跳过</span>
+</div>
+<div id="detail" aria-live="polite"></div>
+</article>
+<table>
+<caption>Redis 暂停时，多少笔请求有慢探测？</caption>
+<thead><tr><th>周期</th><th>按发起时间</th><th>按等待重叠</th></tr></thead>
+<tbody id="summary"></tbody>
+</table>
+<footer>
+<p id="others"></p>
+<p>时间均来自同一单调时钟，以业务返回为 0 ms。虚线为 HMGET 转发，实线为业务返回。两种查法都只计返回后 500 ms 内已完成的探测。事后 PING 单独看。极短时段用点表示。</p>
+<p>图中保留代理的人工扣留，开始扣留前的处理细节未知。各段可以重叠，不能相加。这里只确认同一时段有等待，快回包也不能排除先前的停顿。</p>
+<p>隔离实验 · 同一批 <span id="n"></span> 笔 · <a href="#13">回看第 13 笔</a> · <a href="#22">对比第 22 笔</a></p>
+</footer>
+</main>
+<script id="data" type="application/json">[{"seq":1,"arm":"H","call":-307257415,"hold":-302227999,"sent":-1334251,"reply":-1194155,"after":[60833,159191],"100":[{"start":-296732667,"end":-296587773,"hit":[false,false],"overlap":0},{"start":-196240324,"end":-196120833,"hit":[false,false],"overlap":0},{"start":-95921450,"end":-95817340,"hit":[false,false],"overlap":104110}],"1000":[{"start":-3602373,"end":-3503793,"hit":[false,false],"overlap":98580}]},{"seq":2,"arm":"H","call":-303154688,"hold":-302268084,"sent":-1059849,"reply":-930510,"after":[45176,150934],"100":[{"start":-297025660,"end":-296925757,"hit":[false,false],"overlap":0},{"start":-196718837,"end":-196625753,"hit":[false,false],"overlap":0},{"start":-96364969,"end":-96269363,"hit":[false,false],"overlap":95606}],"1000":[]},{"seq":3,"arm":"H","call":-303119347,"hold":-301733917,"sent":-1238022,"reply":-1109815,"after":[44887,187112],"100":[{"start":-296518531,"end":-296421324,"hit":[false,false],"overlap":0},{"start":-196930176,"end":-196838324,"hit":[false,false],"overlap":0},{"start":-96561967,"end":-96458268,"hit":[false,false],"overlap":103699}],"1000":[{"start":-204202993,"end":-204108035,"hit":[false,false],"overlap":0}]},{"seq":4,"arm":"H","call":-303141865,"hold":-302314007,"sent":-1198599,"reply":-912471,"after":[41973,148334],"100":[{"start":-297207842,"end":-297098231,"hit":[false,false],"overlap":0},{"start":-196855003,"end":-196744636,"hit":[false,false],"overlap":0},{"start":-97530566,"end":-97419220,"hit":[false,false],"overlap":111346}],"1000":[]},{"seq":5,"arm":"A","call":-593003497,"hold":-592208585,"sent":-291374481,"reply":-291229021,"after":[50669,179071],"100":[{"start":-493907851,"end":-493789991,"hit":[false,false],"overlap":0},{"start":-394095207,"end":-393949394,"hit":[false,false],"overlap":0},{"start":-294722704,"end":-294552500,"hit":[false,false],"overlap":0},{"start":-193867562,"end":-193736003,"hit":[false,false],"overlap":0},{"start":-94544981,"end":-94416942,"hit":[false,false],"overlap":128039}],"1000":[{"start":-82262869,"end":-82169097,"hit":[false,false],"overlap":93772}]},{"seq":6,"arm":"A","call":-588255227,"hold":-586866875,"sent":-285867390,"reply":-285711676,"after":[37707,172786],"100":[{"start":-543611389,"end":-543492392,"hit":[false,false],"overlap":0},{"start":-443660546,"end":-443496943,"hit":[false,false],"overlap":0},{"start":-343252179,"end":-343093277,"hit":[false,false],"overlap":0},{"start":-243501303,"end":-243377485,"hit":[false,false],"overlap":0},{"start":-143117086,"end":-143001764,"hit":[false,false],"overlap":115322},{"start":-43735412,"end":-43610695,"hit":[false,false],"overlap":124717}],"1000":[]},{"seq":7,"arm":"A","call":-586668370,"hold":-585179217,"sent":-284843107,"reply":-284700552,"after":[82686,244254],"100":[{"start":-511841087,"end":-511672084,"hit":[false,false],"overlap":0},{"start":-411773235,"end":-411640195,"hit":[false,false],"overlap":0},{"start":-312146462,"end":-312019011,"hit":[false,false],"overlap":0},{"start":-211419332,"end":-211334869,"hit":[false,false],"overlap":0},{"start":-112111500,"end":-111936209,"hit":[false,false],"overlap":175291},{"start":-11716771,"end":-11626778,"hit":[false,false],"overlap":89993}],"1000":[{"start":-400479986,"end":-400384643,"hit":[false,false],"overlap":0}]},{"seq":8,"arm":"A","call":-591422529,"hold":-590159275,"sent":-288983651,"reply":-288830722,"after":[54771,209918],"100":[{"start":-568949643,"end":-568808573,"hit":[false,false],"overlap":0},{"start":-468756486,"end":-468629252,"hit":[false,false],"overlap":0},{"start":-369314560,"end":-369190535,"hit":[false,false],"overlap":0},{"start":-269623132,"end":-269535460,"hit":[false,false],"overlap":0},{"start":-169295182,"end":-169177576,"hit":[false,false],"overlap":0},{"start":-68971218,"end":-68867075,"hit":[false,false],"overlap":104143}],"1000":[{"start":-57666642,"end":-57570240,"hit":[false,false],"overlap":96402}]},{"seq":9,"arm":"H","call":-302459697,"hold":-301202284,"sent":-1038421,"reply":-904422,"after":[52661,159073],"100":[{"start":-222270294,"end":-222105196,"hit":[false,false],"overlap":0},{"start":-122860499,"end":-122697319,"hit":[false,false],"overlap":163180},{"start":-22352677,"end":-22195124,"hit":[false,false],"overlap":157553}],"1000":[]},{"seq":10,"arm":"H","call":-303588670,"hold":-302214667,"sent":-1111941,"reply":-976772,"after":[53993,145122],"100":[{"start":-223928297,"end":-223826125,"hit":[false,false],"overlap":0},{"start":-124547075,"end":-124459923,"hit":[false,false],"overlap":87152},{"start":-24462966,"end":-24294688,"hit":[false,false],"overlap":168278}],"1000":[]},{"seq":11,"arm":"H","call":-303279291,"hold":-302259445,"sent":-1090697,"reply":-961120,"after":[53628,159026],"100":[{"start":-225135931,"end":-225022779,"hit":[false,false],"overlap":0},{"start":-125823372,"end":-125707132,"hit":[false,false],"overlap":116240},{"start":-25401702,"end":-25278556,"hit":[false,false],"overlap":123146}],"1000":[]},{"seq":12,"arm":"H","call":-303118507,"hold":-302077996,"sent":-1170183,"reply":-1033845,"after":[53342,162803],"100":[{"start":-226246737,"end":-226106277,"hit":[false,false],"overlap":0},{"start":-126787812,"end":-126663515,"hit":[false,false],"overlap":124297},{"start":-26458384,"end":-26337826,"hit":[false,false],"overlap":120558}],"1000":[]},{"seq":13,"arm":"B","call":-587818232,"hold":-586652552,"sent":-285598461,"reply":-1158319,"after":[58694,182552],"100":[{"start":-576448658,"end":-576318599,"hit":[false,false],"overlap":0},{"start":-477055448,"end":-1041407,"hit":[false,true],"overlap":148958593},{"skip":-378299068,"busy":true},{"skip":-278299068,"busy":true},{"skip":-178299068,"busy":true},{"skip":-78299068,"busy":true}],"1000":[{"start":-382120104,"end":-1045557,"hit":[false,true],"overlap":148954443}]},{"seq":14,"arm":"B","call":-586322340,"hold":-585040598,"sent":-284593600,"reply":-1400838,"after":[58317,188688],"100":[{"start":-529662715,"end":-1290860,"hit":[false,true],"overlap":148709140},{"skip":-430111661,"busy":true},{"skip":-330111661,"busy":true},{"skip":-230111661,"busy":true},{"skip":-130111661,"busy":true},{"skip":-30111661,"busy":true}],"1000":[{"start":-33892593,"end":-1438232,"hit":[false,false],"overlap":32454361}]},{"seq":15,"arm":"B","call":-588627645,"hold":-587208801,"sent":-286962244,"reply":-1589080,"after":[59292,197670],"100":[{"start":-509909349,"end":-1419212,"hit":[false,true],"overlap":148580788},{"skip":-410887356,"busy":true},{"skip":-310887356,"busy":true},{"skip":-210887356,"busy":true},{"skip":-110887356,"busy":true},{"skip":-10887356,"busy":true}],"1000":[]},{"seq":16,"arm":"B","call":-587894514,"hold":-586610481,"sent":-285446155,"reply":-1025692,"after":[70088,213304],"100":[{"start":-576271753,"end":-576200736,"hit":[false,false],"overlap":0},{"start":-477220525,"end":-886435,"hit":[false,true],"overlap":149113565},{"skip":-377699391,"busy":true},{"skip":-277699391,"busy":true},{"skip":-177699391,"busy":true},{"skip":-77699391,"busy":true}],"1000":[{"start":-380908884,"end":-891899,"hit":[false,true],"overlap":149108101}]},{"seq":17,"arm":"H","call":-303112182,"hold":-301739306,"sent":-1345621,"reply":-1206766,"after":[62590,167878],"100":[{"start":-269517757,"end":-269382851,"hit":[false,false],"overlap":0},{"start":-169210576,"end":-169094487,"hit":[false,false],"overlap":0},{"start":-69676875,"end":-69580480,"hit":[false,false],"overlap":96395}],"1000":[{"start":-149920450,"end":-149868536,"hit":[false,false],"overlap":51914}]},{"seq":18,"arm":"H","call":-303465234,"hold":-302418680,"sent":-1097762,"reply":-977743,"after":[55217,224867],"100":[{"start":-270127966,"end":-270037065,"hit":[false,false],"overlap":0},{"start":-169792605,"end":-169688151,"hit":[false,false],"overlap":0},{"start":-70581176,"end":-70462046,"hit":[false,false],"overlap":119130}],"1000":[]},{"seq":19,"arm":"H","call":-302952969,"hold":-301910979,"sent":-1099765,"reply":-975669,"after":[52197,158570],"100":[{"start":-271687455,"end":-271590553,"hit":[false,false],"overlap":0},{"start":-171284059,"end":-171187158,"hit":[false,false],"overlap":0},{"start":-71481481,"end":-71366060,"hit":[false,false],"overlap":115421}],"1000":[]},{"seq":20,"arm":"H","call":-304594083,"hold":-303083971,"sent":-1014437,"reply":-881414,"after":[47937,163794],"100":[{"start":-273884919,"end":-273771578,"hit":[false,false],"overlap":0},{"start":-173571720,"end":-173449861,"hit":[false,false],"overlap":0},{"start":-74273768,"end":-74186780,"hit":[false,false],"overlap":86988}],"1000":[]},{"seq":21,"arm":"B","call":-580528795,"hold":-579683745,"sent":-278343304,"reply":-1078103,"after":[55667,167479],"100":[{"start":-565495628,"end":-565385506,"hit":[false,false],"overlap":0},{"start":-466675701,"end":-982622,"hit":[false,true],"overlap":149017378},{"skip":-366827611,"busy":true},{"skip":-266827611,"busy":true},{"skip":-166827611,"busy":true},{"skip":-66827611,"busy":true}],"1000":[{"start":-553246199,"end":-553151106,"hit":[false,false],"overlap":0}]},{"seq":22,"arm":"B","call":-588067916,"hold":-587066552,"sent":-286754471,"reply":-1134054,"after":[57508,176957],"100":[{"start":-518819727,"end":-1027601,"hit":[false,true],"overlap":148972399},{"skip":-420550754,"busy":true},{"skip":-320550754,"busy":true},{"skip":-220550754,"busy":true},{"skip":-120550754,"busy":true},{"skip":-20550754,"busy":true}],"1000":[{"start":-207240332,"end":-1165306,"hit":[true,true],"overlap":148834694}]},{"seq":23,"arm":"B","call":-581344935,"hold":-580292979,"sent":-279552437,"reply":-1042627,"after":[65483,164101],"100":[{"start":-576050592,"end":-575905793,"hit":[false,false],"overlap":0},{"start":-476297474,"end":-933534,"hit":[false,true],"overlap":149066466},{"skip":-376700667,"busy":true},{"skip":-276700667,"busy":true},{"skip":-176700667,"busy":true},{"skip":-76700667,"busy":true}],"1000":[]},{"seq":24,"arm":"B","call":-580431644,"hold":-579545428,"sent":-279017468,"reply":-996323,"after":[60300,177142],"100":[{"start":-522368426,"end":-896800,"hit":[false,true],"overlap":149103200},{"skip":-422721778,"busy":true},{"skip":-322721778,"busy":true},{"skip":-222721778,"busy":true},{"skip":-122721778,"busy":true},{"skip":-22721778,"busy":true}],"1000":[{"start":-508170816,"end":-901206,"hit":[false,true],"overlap":149098794}]},{"seq":25,"arm":"H","call":-303407735,"hold":-302165705,"sent":-1039284,"reply":-901052,"after":[55571,185534],"100":[{"start":-263010810,"end":-262896806,"hit":[false,false],"overlap":0},{"start":-161629125,"end":-161501561,"hit":[false,false],"overlap":0},{"start":-62323158,"end":-62220848,"hit":[false,false],"overlap":102310}],"1000":[]},{"seq":26,"arm":"H","call":-302866569,"hold":-301777713,"sent":-933600,"reply":-809252,"after":[51545,187251],"100":[{"start":-257660591,"end":-257566680,"hit":[false,false],"overlap":0},{"start":-157455575,"end":-157364437,"hit":[false,false],"overlap":0},{"start":-58175415,"end":-58076519,"hit":[false,false],"overlap":98896}],"1000":[]},{"seq":27,"arm":"H","call":-304254800,"hold":-303330123,"sent":-1296510,"reply":-1116720,"after":[57142,186506],"100":[{"start":-255285140,"end":-255189652,"hit":[false,false],"overlap":0},{"start":-155002974,"end":-154908635,"hit":[false,false],"overlap":0},{"start":-54656995,"end":-54544087,"hit":[false,false],"overlap":112908}],"1000":[]},{"seq":28,"arm":"H","call":-302932095,"hold":-301784572,"sent":-1283205,"reply":-1093342,"after":[57658,181220],"100":[{"start":-251602753,"end":-251462041,"hit":[false,false],"overlap":0},{"start":-150971208,"end":-150844650,"hit":[false,false],"overlap":0},{"start":-51620716,"end":-51508428,"hit":[false,false],"overlap":112288}],"1000":[{"start":-189261411,"end":-189110813,"hit":[false,false],"overlap":0}]},{"seq":29,"arm":"A","call":-582301215,"hold":-581206980,"sent":-280195562,"reply":-280047886,"after":[57629,220438],"100":[{"start":-558023629,"end":-557861627,"hit":[false,false],"overlap":0},{"start":-457817917,"end":-457627858,"hit":[false,false],"overlap":0},{"start":-357487532,"end":-357377268,"hit":[false,false],"overlap":0},{"start":-257883845,"end":-257752285,"hit":[false,false],"overlap":0},{"start":-157519520,"end":-157397625,"hit":[false,false],"overlap":0},{"start":-58009356,"end":-57899936,"hit":[false,false],"overlap":109420}],"1000":[{"start":-79242094,"end":-79140860,"hit":[false,false],"overlap":101234}]},{"seq":30,"arm":"A","call":-585924724,"hold":-584895975,"sent":-284160749,"reply":-284013364,"after":[63974,228830],"100":[{"start":-526636261,"end":-526501389,"hit":[false,false],"overlap":0},{"start":-425772964,"end":-425583198,"hit":[false,false],"overlap":0},{"start":-326480273,"end":-326329746,"hit":[false,false],"overlap":0},{"start":-225860066,"end":-225773852,"hit":[false,false],"overlap":0},{"start":-126528394,"end":-126397928,"hit":[false,false],"overlap":130466},{"start":-26128325,"end":-25888700,"hit":[false,false],"overlap":239625}],"1000":[]},{"seq":31,"arm":"A","call":-583316517,"hold":-582287879,"sent":-281461746,"reply":-281316741,"after":[84001,202735],"100":[{"start":-489031666,"end":-488902165,"hit":[false,false],"overlap":0},{"start":-389121426,"end":-388990035,"hit":[false,false],"overlap":0},{"start":-288733201,"end":-288617516,"hit":[false,false],"overlap":0},{"start":-189113917,"end":-188988196,"hit":[false,false],"overlap":0},{"start":-88890844,"end":-88760499,"hit":[false,false],"overlap":130345}],"1000":[{"start":-410433246,"end":-410298921,"hit":[false,false],"overlap":0}]},{"seq":32,"arm":"A","call":-589263603,"hold":-588396080,"sent":-286522790,"reply":-286373308,"after":[43390,274057],"100":[{"start":-558198097,"end":-558055885,"hit":[false,false],"overlap":0},{"start":-458193473,"end":-458012545,"hit":[false,false],"overlap":0},{"start":-358810275,"end":-358706012,"hit":[false,false],"overlap":0},{"start":-258165138,"end":-258052851,"hit":[false,false],"overlap":0},{"start":-158919015,"end":-158793492,"hit":[false,false],"overlap":0},{"start":-58392712,"end":-58248890,"hit":[false,false],"overlap":143822}],"1000":[{"start":-79627906,"end":-79519517,"hit":[false,false],"overlap":108389}]},{"seq":33,"arm":"H","call":-303018613,"hold":-302014997,"sent":-931751,"reply":-793302,"after":[52716,166384],"100":[{"start":-246575216,"end":-246451324,"hit":[false,false],"overlap":0},{"start":-147254943,"end":-147116934,"hit":[false,false],"overlap":138009},{"start":-46958211,"end":-46837564,"hit":[false,false],"overlap":120647}],"1000":[{"start":-288831513,"end":-288708520,"hit":[false,false],"overlap":0}]},{"seq":34,"arm":"H","call":-302606257,"hold":-301565633,"sent":-1339441,"reply":-1205063,"after":[57885,187413],"100":[{"start":-245254686,"end":-245128857,"hit":[false,false],"overlap":0},{"start":-144985950,"end":-144813206,"hit":[false,false],"overlap":172744},{"start":-45613718,"end":-45498143,"hit":[false,false],"overlap":115575}],"1000":[]},{"seq":35,"arm":"H","call":-302690768,"hold":-301135829,"sent":-943449,"reply":-817371,"after":[51745,163455],"100":[{"start":-242819999,"end":-242706489,"hit":[false,false],"overlap":0},{"start":-143512069,"end":-143382788,"hit":[false,false],"overlap":129281},{"start":-43203556,"end":-43092316,"hit":[false,false],"overlap":111240}],"1000":[]},{"seq":36,"arm":"H","call":-302766592,"hold":-302013461,"sent":-1082216,"reply":-947721,"after":[51323,159765],"100":[{"start":-240865579,"end":-240770817,"hit":[false,false],"overlap":0},{"start":-141867825,"end":-141800743,"hit":[false,false],"overlap":67082},{"start":-41350568,"end":-41229970,"hit":[false,false],"overlap":120598}],"1000":[{"start":-83642338,"end":-83496069,"hit":[false,false],"overlap":146269}]},{"seq":37,"arm":"B","call":-584397948,"hold":-583683899,"sent":-282763194,"reply":-959859,"after":[58529,171226],"100":[{"start":-514456576,"end":-866427,"hit":[false,true],"overlap":149133573},{"skip":-415535012,"busy":true},{"skip":-315535012,"busy":true},{"skip":-215535012,"busy":true},{"skip":-115535012,"busy":true},{"skip":-15535012,"busy":true}],"1000":[]},{"seq":38,"arm":"B","call":-584400243,"hold":-583568855,"sent":-282707927,"reply":-1108616,"after":[57347,175988],"100":[{"start":-564342001,"end":-564223505,"hit":[false,false],"overlap":0},{"start":-464318125,"end":-1009380,"hit":[false,true],"overlap":148990620},{"skip":-365785586,"busy":true},{"skip":-265785586,"busy":true},{"skip":-165785586,"busy":true},{"skip":-65785586,"busy":true}],"1000":[{"start":-378071604,"end":-1013851,"hit":[false,true],"overlap":148986149}]},{"seq":39,"arm":"B","call":-586154347,"hold":-585329916,"sent":-284629216,"reply":-895032,"after":[68250,191702],"100":[{"start":-531110477,"end":-799480,"hit":[false,true],"overlap":149200520},{"skip":-431851214,"busy":true},{"skip":-331851214,"busy":true},{"skip":-231851214,"busy":true},{"skip":-131851214,"busy":true},{"skip":-31851214,"busy":true}],"1000":[{"start":-42970154,"end":-925756,"hit":[false,false],"overlap":42044398}]},{"seq":40,"arm":"B","call":-586846895,"hold":-585925785,"sent":-285322914,"reply":-1020177,"after":[59011,244309],"100":[{"start":-500635783,"end":-922793,"hit":[false,true],"overlap":149077207},{"skip":-401782585,"busy":true},{"skip":-301782585,"busy":true},{"skip":-201782585,"busy":true},{"skip":-101782585,"busy":true},{"skip":-1782585,"busy":true}],"1000":[]},{"seq":41,"arm":"H","call":-303272031,"hold":-302346204,"sent":-1335719,"reply":-1137366,"after":[49691,188124],"100":[{"start":-290045677,"end":-289931241,"hit":[false,false],"overlap":0},{"start":-190308319,"end":-190183950,"hit":[false,false],"overlap":0},{"start":-89891115,"end":-89758542,"hit":[false,false],"overlap":132573}],"1000":[{"start":-274702282,"end":-274611818,"hit":[false,false],"overlap":0}]},{"seq":42,"arm":"H","call":-302509945,"hold":-301589567,"sent":-1114240,"reply":-896306,"after":[123590,237251],"100":[{"start":-289351088,"end":-289218228,"hit":[false,false],"overlap":0},{"start":-189945360,"end":-189848528,"hit":[false,false],"overlap":0},{"start":-89592585,"end":-89487428,"hit":[false,false],"overlap":105157}],"1000":[]},{"seq":43,"arm":"H","call":-303130016,"hold":-302237891,"sent":-1107254,"reply":-899462,"after":[52896,194074],"100":[{"start":-290063215,"end":-289959957,"hit":[false,false],"overlap":0},{"start":-189748358,"end":-189652738,"hit":[false,false],"overlap":0},{"start":-89450948,"end":-89346433,"hit":[false,false],"overlap":104515}],"1000":[]},{"seq":44,"arm":"H","call":-302551349,"hold":-301637837,"sent":-1076207,"reply":-925742,"after":[53967,159637],"100":[{"start":-289467011,"end":-289334124,"hit":[false,false],"overlap":0},{"start":-189154918,"end":-189035127,"hit":[false,false],"overlap":0},{"start":-88746646,"end":-88617149,"hit":[false,false],"overlap":129497}],"1000":[{"start":-74415442,"end":-74307045,"hit":[false,false],"overlap":108397}]},{"seq":45,"arm":"A","call":-587214883,"hold":-586335747,"sent":-284301397,"reply":-284157574,"after":[51468,307737],"100":[{"start":-538077434,"end":-537953576,"hit":[false,false],"overlap":0},{"start":-437716776,"end":-437586099,"hit":[false,false],"overlap":0},{"start":-337645456,"end":-337516982,"hit":[false,false],"overlap":0},{"start":-237928812,"end":-237795922,"hit":[false,false],"overlap":0},{"start":-137602091,"end":-137470237,"hit":[false,false],"overlap":131854},{"start":-38262461,"end":-38137745,"hit":[false,false],"overlap":124716}],"1000":[]},{"seq":46,"arm":"A","call":-586151828,"hold":-585235295,"sent":-284899342,"reply":-284717803,"after":[27013,163171],"100":[{"start":-524970198,"end":-524844506,"hit":[false,false],"overlap":0},{"start":-424861296,"end":-424718274,"hit":[false,false],"overlap":0},{"start":-324201249,"end":-324072175,"hit":[false,false],"overlap":0},{"start":-224444141,"end":-224301984,"hit":[false,false],"overlap":0},{"start":-125071698,"end":-124890915,"hit":[false,false],"overlap":180783},{"start":-24644632,"end":-24530393,"hit":[false,false],"overlap":114239}],"1000":[{"start":-334499298,"end":-334367104,"hit":[false,false],"overlap":0}]},{"seq":47,"arm":"A","call":-587750082,"hold":-586845159,"sent":-285768989,"reply":-285619509,"after":[53076,215563],"100":[{"start":-492503023,"end":-492377653,"hit":[false,false],"overlap":0},{"start":-392477832,"end":-392332723,"hit":[false,false],"overlap":0},{"start":-292088308,"end":-291937147,"hit":[false,false],"overlap":0},{"start":-192260976,"end":-192142641,"hit":[false,false],"overlap":0},{"start":-91938122,"end":-91827017,"hit":[false,false],"overlap":111105}],"1000":[{"start":-1597532,"end":-1489437,"hit":[false,false],"overlap":108095}]},{"seq":48,"arm":"A","call":-585469014,"hold":-584518108,"sent":-284102522,"reply":-283951592,"after":[95924,232037],"100":[{"start":-565265520,"end":-565084025,"hit":[false,false],"overlap":0},{"start":-465245208,"end":-465097802,"hit":[false,false],"overlap":0},{"start":-365697991,"end":-365502171,"hit":[false,false],"overlap":0},{"start":-264665077,"end":-264539260,"hit":[false,false],"overlap":0},{"start":-166169012,"end":-166039057,"hit":[false,false],"overlap":0},{"start":-65840832,"end":-65719059,"hit":[false,false],"overlap":121773}],"1000":[]},{"seq":49,"arm":"H","call":-302083307,"hold":-301172228,"sent":-985278,"reply":-852282,"after":[52002,145578],"100":[{"start":-239990814,"end":-239869333,"hit":[false,false],"overlap":0},{"start":-139657845,"end":-139540656,"hit":[false,false],"overlap":117189},{"start":-39311886,"end":-39167389,"hit":[false,false],"overlap":144497}],"1000":[]},{"seq":50,"arm":"H","call":-301963911,"hold":-301221746,"sent":-881370,"reply":-762169,"after":[49432,152929],"100":[{"start":-240055272,"end":-239948458,"hit":[false,false],"overlap":0},{"start":-139500027,"end":-139386685,"hit":[false,false],"overlap":113342},{"start":-40186829,"end":-40062493,"hit":[false,false],"overlap":124336}],"1000":[{"start":-227788049,"end":-227694896,"hit":[false,false],"overlap":0}]},{"seq":51,"arm":"H","call":-301844450,"hold":-301104083,"sent":-900874,"reply":-784504,"after":[52475,146720],"100":[{"start":-239979440,"end":-239869702,"hit":[false,false],"overlap":0},{"start":-139611299,"end":-139437461,"hit":[false,false],"overlap":173838},{"start":-40172466,"end":-40061882,"hit":[false,false],"overlap":110584}],"1000":[]},{"seq":52,"arm":"H","call":-302382298,"hold":-301742880,"sent":-964254,"reply":-768162,"after":[51697,198855],"100":[{"start":-240611187,"end":-240482077,"hit":[false,false],"overlap":0},{"start":-141267938,"end":-141125259,"hit":[false,false],"overlap":142679},{"start":-41299724,"end":-41186249,"hit":[false,false],"overlap":113475}],"1000":[]},{"seq":53,"arm":"A","call":-587132765,"hold":-586320452,"sent":-285816861,"reply":-285667072,"after":[57329,197906],"100":[{"start":-525014889,"end":-524833616,"hit":[false,false],"overlap":0},{"start":-424546970,"end":-424387009,"hit":[false,false],"overlap":0},{"start":-324163385,"end":-324007976,"hit":[false,false],"overlap":0},{"start":-224430032,"end":-224308461,"hit":[false,false],"overlap":0},{"start":-125067370,"end":-124951511,"hit":[false,false],"overlap":115859},{"start":-24747093,"end":-24594844,"hit":[false,false],"overlap":152249}],"1000":[]},{"seq":54,"arm":"A","call":-588685319,"hold":-587768530,"sent":-286675987,"reply":-286524872,"after":[58782,233383],"100":[{"start":-579539991,"end":-579405930,"hit":[false,false],"overlap":0},{"start":-479767971,"end":-479623966,"hit":[false,false],"overlap":0},{"start":-380050285,"end":-379914338,"hit":[false,false],"overlap":0},{"start":-280273707,"end":-280206827,"hit":[false,false],"overlap":0},{"start":-180003428,"end":-179883757,"hit":[false,false],"overlap":0},{"start":-79675174,"end":-79560243,"hit":[false,false],"overlap":114931}],"1000":[{"start":-401345788,"end":-401227842,"hit":[false,false],"overlap":0}]},{"seq":55,"arm":"A","call":-587896618,"hold":-587071848,"sent":-285879020,"reply":-285722520,"after":[55751,181176],"100":[{"start":-549850442,"end":-549706790,"hit":[false,false],"overlap":0},{"start":-449792125,"end":-449619990,"hit":[false,false],"overlap":0},{"start":-349391885,"end":-349227264,"hit":[false,false],"overlap":0},{"start":-248453032,"end":-248332462,"hit":[false,false],"overlap":0},{"start":-149082141,"end":-148965071,"hit":[false,false],"overlap":117070},{"start":-49283425,"end":-49157922,"hit":[false,false],"overlap":125503}],"1000":[{"start":-71520762,"end":-71427295,"hit":[false,false],"overlap":93467}]},{"seq":56,"arm":"A","call":-588384714,"hold":-587488356,"sent":-286295961,"reply":-286141962,"after":[52939,244848],"100":[{"start":-519192862,"end":-519042526,"hit":[false,false],"overlap":0},{"start":-419037524,"end":-418902832,"hit":[false,false],"overlap":0},{"start":-319658422,"end":-319535331,"hit":[false,false],"overlap":0},{"start":-217550734,"end":-217428873,"hit":[false,false],"overlap":0},{"start":-119226627,"end":-119068926,"hit":[false,false],"overlap":157701},{"start":-18860543,"end":-18702955,"hit":[false,false],"overlap":157588}],"1000":[]},{"seq":57,"arm":"H","call":-302545930,"hold":-301609772,"sent":-1132021,"reply":-932942,"after":[53559,174647],"100":[{"start":-207268055,"end":-207128962,"hit":[false,false],"overlap":0},{"start":-106913753,"end":-106697056,"hit":[false,false],"overlap":216697},{"start":-7447097,"end":-7330142,"hit":[false,false],"overlap":116955}],"1000":[]},{"seq":58,"arm":"H","call":-302498533,"hold":-301469714,"sent":-853268,"reply":-717942,"after":[50824,157007],"100":[{"start":-207058072,"end":-206920270,"hit":[false,false],"overlap":0},{"start":-107683735,"end":-107483188,"hit":[false,false],"overlap":200547},{"start":-7234823,"end":-7053532,"hit":[false,false],"overlap":181291}],"1000":[]},{"seq":59,"arm":"H","call":-301882061,"hold":-301150207,"sent":-835124,"reply":-708154,"after":[50330,144430],"100":[{"start":-207973515,"end":-207863157,"hit":[false,false],"overlap":0},{"start":-107504167,"end":-107394050,"hit":[false,false],"overlap":110117},{"start":-7135478,"end":-7024635,"hit":[false,false],"overlap":110843}],"1000":[]},{"seq":60,"arm":"H","call":-302232729,"hold":-301433897,"sent":-1136704,"reply":-967680,"after":[57334,169412],"100":[{"start":-207193599,"end":-207083373,"hit":[false,false],"overlap":0},{"start":-107865242,"end":-107719728,"hit":[false,false],"overlap":145514},{"start":-7457061,"end":-7352528,"hit":[false,false],"overlap":104533}],"1000":[]},{"seq":61,"arm":"B","call":-592156880,"hold":-591257617,"sent":-290641954,"reply":-1051168,"after":[63582,203506],"100":[{"start":-500650124,"end":-962155,"hit":[false,true],"overlap":149037845},{"skip":-402108955,"busy":true},{"skip":-302108955,"busy":true},{"skip":-202108955,"busy":true},{"skip":-102108955,"busy":true},{"skip":-2108955,"busy":true}],"1000":[{"start":-589039053,"end":-588907740,"hit":[false,false],"overlap":0}]},{"seq":62,"arm":"B","call":-598531963,"hold":-597541035,"sent":-296891804,"reply":-1216505,"after":[58322,174279],"100":[{"start":-575280928,"end":-575155754,"hit":[false,false],"overlap":0},{"start":-474750943,"end":-1025358,"hit":[false,true],"overlap":148974642},{"skip":-375588822,"busy":true},{"skip":-275588822,"busy":true},{"skip":-175588822,"busy":true},{"skip":-75588822,"busy":true}],"1000":[{"start":-262925375,"end":-1262006,"hit":[true,true],"overlap":148737994}]},{"seq":63,"arm":"B","call":-594069006,"hold":-593160386,"sent":-291231850,"reply":-1146029,"after":[58814,162075],"100":[{"start":-559930135,"end":-559789193,"hit":[false,false],"overlap":0},{"start":-459795353,"end":-1022978,"hit":[false,true],"overlap":148977022},{"skip":-360332342,"busy":true},{"skip":-260332342,"busy":true},{"skip":-160332342,"busy":true},{"skip":-60332342,"busy":true}],"1000":[]},{"seq":64,"arm":"B","call":-589349535,"hold":-588482352,"sent":-286599793,"reply":-1355052,"after":[71131,195948],"100":[{"start":-523132057,"end":-1257939,"hit":[false,true],"overlap":148742061},{"skip":-424349289,"busy":true},{"skip":-324349289,"busy":true},{"skip":-224349289,"busy":true},{"skip":-124349289,"busy":true},{"skip":-24349289,"busy":true}],"1000":[]},{"seq":65,"arm":"H","call":-303359230,"hold":-302255155,"sent":-992450,"reply":-851773,"after":[49663,160651],"100":[{"start":-299101036,"end":-298970862,"hit":[false,false],"overlap":0},{"start":-199721022,"end":-199612317,"hit":[false,false],"overlap":0},{"start":-99395262,"end":-99293493,"hit":[false,false],"overlap":101769},{"start":-113755,"end":81240,"hit":[false,false],"overlap":113755}],"1000":[]},{"seq":66,"arm":"H","call":-302610950,"hold":-301747260,"sent":-1003089,"reply":-786564,"after":[55313,170420],"100":[{"start":-300759142,"end":-300625483,"hit":[false,false],"overlap":0},{"start":-199646162,"end":-199541131,"hit":[false,false],"overlap":0},{"start":-100330529,"end":-100243111,"hit":[false,false],"overlap":87418},{"start":-817538,"end":-601346,"hit":[false,false],"overlap":216192}],"1000":[{"start":-100281236,"end":-100235537,"hit":[false,false],"overlap":45699}]},{"seq":67,"arm":"H","call":-302181865,"hold":-301339554,"sent":-922954,"reply":-752279,"after":[51284,169732],"100":[{"start":-301954634,"end":-301815246,"hit":[false,false],"overlap":0},{"start":-200906513,"end":-200750754,"hit":[false,false],"overlap":0},{"start":-101452159,"end":-101286816,"hit":[false,false],"overlap":165343},{"start":-1021966,"end":-757753,"hit":[false,false],"overlap":264213}],"1000":[]},{"seq":68,"arm":"H","call":-301859587,"hold":-300977561,"sent":-860059,"reply":-736858,"after":[51803,154907],"100":[{"start":-301643679,"end":-301370271,"hit":[false,false],"overlap":0},{"start":-200725569,"end":-200617306,"hit":[false,false],"overlap":0},{"start":-101371920,"end":-101250876,"hit":[false,false],"overlap":121044},{"start":-1013812,"end":-901974,"hit":[false,false],"overlap":111838}],"1000":[{"start":-301533215,"end":-301344889,"hit":[false,false],"overlap":0}]}]</script>
+<script>
+const $=id=>document.getElementById(id);
+const rows=JSON.parse($("data").textContent);
+const pick=$("pick"),chart=$("chart");
+const names={H:"无暂停",A:"购物车暂停",B:"Redis 暂停"};
+const ms=n=>(n/1e6).toFixed(3)+" ms";
+const hit=(r,k,m)=>r[k].some(p=>p.hit?.[m]);
+const count=(group,pred)=>group.filter(pred).length+" / "+group.length;
+let mode=0;
+for(const r of rows)pick.add(new Option("#"+r.seq+" · "+names[r.arm],r.seq));
+$("n").textContent=rows.length;
+function summary(){
+  const redis=rows.filter(r=>r.arm==="B");
+  $("summary").replaceChildren();
+  for(const key of ["100","1000"]){
+    const tr=$("summary").insertRow();
+    const name=document.createElement("th");name.scope="row";name.textContent=key+" ms";tr.append(name);
+    for(const m of [0,1]){
+      const td=tr.insertCell();
+      td.textContent=count(redis,r=>hit(r,key,m));
+      if(m===mode)td.className="active";
+    }
+  }
+  $("others").textContent="两档中任一档计入的请求，"+["A","H"].map(a=>
+    names[a]+" "+count(rows.filter(r=>r.arm===a),r=>hit(r,"100",mode)||hit(r,"1000",mode))
+  ).join("，")+"。Redis 暂停后，事后 PING 往返达到 100 ms 的有 "+
+    count(redis,r=>r.after[1]<=500e6&&r.after[1]-r.after[0]>=100e6)+" 笔。";
+}
+function draw(){
+  const i=rows.findIndex(r=>String(r.seq)===location.hash.slice(1));
+  const r=rows[i<0?12:i];
+  pick.value=r.seq;
+  $("prev").disabled=pick.selectedIndex===0;
+  $("next").disabled=pick.selectedIndex===rows.length-1;
+  ["old","new"].forEach((id,m)=>$(id).setAttribute("aria-pressed",String(mode===m)));
+  $("rule").textContent=mode
+    ?"看返回前 150 ms。单次 PING 在浅绿区内等待至少 100 ms 就计入。"
+    :"只看浅绿区内发出的 PING。从 HMGET 转发到业务返回前发出，往返至少 100 ms 就计入。";
+  $("times").textContent="业务发起 "+ms(r.call)+"　HMGET 转发 "+ms(r.sent)+"　业务返回 0 ms";
+  chart.replaceChildren();
+  const span=-r.call*1.12;
+  const x=n=>100*((n-r.call)/span+.025)+"%";
+  chart.style.setProperty("--sent",x(r.sent));
+  chart.style.setProperty("--zero",x(0));
+  chart.style.setProperty("--focus",x(mode?-150e6:r.sent));
+  function lane(name,note,axis=false){
+    const line=document.createElement("div");
+    line.className="lane";
+    line.innerHTML='<div class="label">'+name+'<small>'+note+'</small></div><div class="'+(axis?'axis':'track')+'"></div>';
+    chart.append(line);
+    const track=line.lastChild;
+    if(!axis)track.innerHTML='<div class="range"></div>';
+    return track;
+  }
+  const axis=lane("距返回","毫秒",true);
+  const step=axis.clientWidth<350?200:100;
+  for(let t=0;t*1e6>r.call+.055*span;t-=step){
+    const s=document.createElement("span");
+    s.textContent=t;s.style.left=x(t*1e6);axis.append(s);
+  }
+  function mark(track,kind,a,b,title,info){
+    const node=document.createElement("button");
+    node.className="mark "+kind;
+    node.style.left=x(a);
+    if(kind==="skip")node.textContent="×";
+    else if((b-a)/span*track.clientWidth<7)node.classList.add("dot");
+    else node.style.width=(b-a)*100/span+"%";
+    node.title=title+"　"+info;
+    node.setAttribute("aria-label",node.title);
+    function show(){
+      chart.querySelector(".selected")?.classList.remove("selected");
+      node.classList.add("selected");
+      $("detail").innerHTML=("<b>"+title+"</b><small>"+info+"</small>").replaceAll(" ms","&nbsp;ms");
+    }
+    node.onfocus=node.onclick=node.onmouseenter=show;
+    track.append(node);
+    return node;
+  }
+  const describe=(name,a,b)=>name+"　"+ms(b-a)+"　"+ms(a)+" 至 "+ms(b);
+  mark(lane("人工扣留","代理"),"hold",r.hold,r.sent,
+    describe("代理扣住命令",r.hold,r.sent),"扣留结束才转发 HMGET。");
+  mark(lane("HMGET","业务往返"),"wire",r.sent,r.reply,
+    describe("HMGET 往返",r.sent,r.reply),"从代理转发到代理收到完整回复。");
+  let preferred=null,longest=-1;
+  for(const key of ["100","1000"]){
+    const pulses=r[key];
+    const any=pulses.some(p=>p.hit);
+    const eligible=pulses.some(p=>mode?p.overlap>0:p.start>=r.sent);
+    const note=hit(r,key,mode)?"已计入":!any?"无探测":!eligible?(mode?"无重叠":"区间内未发"):"未达标";
+    const track=lane(key+" ms",note);
+    for(const p of pulses){
+      const name=key+" ms 档 PING";
+      if(p.skip!=null){
+        mark(track,"skip",p.skip,p.skip,name+"　"+ms(p.skip)+" 跳过",
+          p.busy?"上一次 PING 尚未返回。本次没有发出，也没有补发。":"本次未发出，耗时未知。");
+        continue;
+      }
+      const a=p.start,b=p.end,dt=b-a;
+      const kind=p.hit[mode]?"hit":dt>=100e6?"miss":"fast";
+      const decision=p.hit[mode]?"已计入":b>500e6?"回包太晚":mode?"重叠不足 100 ms":
+        a<r.sent?"发得太早，未计入":"往返不足 100 ms";
+      const when=a<r.sent?"比 HMGET 转发早 "+ms(r.sent-a)+" 发出"+(b>r.sent?"，转发时仍在途":"，转发前已结束"):
+        "HMGET 转发后 "+ms(a-r.sent)+" 发出";
+      const node=mark(track,kind,a,b,describe(name,a,b),
+        when+"。与返回前 150 ms 重叠 "+ms(p.overlap)+"。"+decision+"。");
+      if(dt>longest){preferred=node;longest=dt}
+    }
+  }
+  const [a,b]=r.after;
+  const post=mark(lane("事后 PING",ms(b-a)),b-a>=100e6?"wire":"fast",a,b,
+    describe("事后 PING",a,b),"业务返回后另发，不参与周期探测的比较。");
+  (preferred||post).click();
+  summary();
+}
+pick.onchange=()=>location.hash=pick.value;
+$("prev").onclick=()=>location.hash=rows[pick.selectedIndex-1].seq;
+$("next").onclick=()=>location.hash=rows[pick.selectedIndex+1].seq;
+$("old").onclick=()=>{mode=0;draw()};
+$("new").onclick=()=>{mode=1;draw()};
+addEventListener("hashchange",draw);
+addEventListener("resize",draw);
+draw();
+</script>
+</html>
