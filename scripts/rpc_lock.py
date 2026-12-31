@@ -10,7 +10,7 @@ h, need = r.h, r.need
 DOC = r.s.DOC / "RPC_PLAN.json"
 FIRST = r.s.DOC / "RPC_REGISTERED.json"
 DIGEST = "a621b8dcf692d6cf26143b95fc63dc64ec1891ec64855a85f88dfc2ecf8307f1"
-FIRST_DIGEST = None
+FIRST_DIGEST = "a0f53832c5c07a211e03f4a9dc79a8765b1a4e648c6e956477b2146c3b06eece"
 
 
 def prepare():
