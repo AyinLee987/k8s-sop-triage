@@ -12071,3 +12071,13 @@ R337 每张代码题有原名、匿名两种呈现。沿用 R339 同一批 180 �
 40 行按服务、类型、起止时间合为 25 起。两个 single 包的 5 起在 complex/case1 都有完全相同的记录，跨包只计 20 起。没有无法归类的行。不能把最后一行三个 Pod 当成三个独立事故，更不能忽略同时发生的前端异常。
 
 四个包合计 818,488,367 字节。每次复核只需四个 Git LFS 指针、每包末尾 65,536 字节和四个标签成员共 1,275 字节（含头）。核对响应范围、长度、目录及成员 CRC，第二遍摘要一致。没有校验整包内容哈希，也没有验证追踪是否覆盖故障时段。运行 `python -m scripts.arena_inventory` 可离线复算，联网重取可比较 `collect() == verified()`。
+
+## 第四百二十四轮提案 v1
+
+**同一行 GetCart 超时，能不能判断先查购物车处理过程还是外侧回包？** 如果调用者已经放弃，服务端仍可能完成工作。工单只写超时就认定 Redis 执行慢，可能转错组。项目第 147 轮只观察到成功慢请求，第 51 轮有双探针同快的反例。真实工单频率和收益未知。
+
+- [Azure 超时排查](https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/cache-troubleshoot-timeouts)分客户端、服务端，[gRPC 截止时间](https://grpc.io/docs/guides/deadlines/)说明取消不会自动停止所有业务处理。[Google 商城 v0.10.3](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/cartservice/src/cartstore/RedisCartStore.cs#L77-L98)在 GetCart 内等待缓存。[默认配置](https://github.com/GoogleCloudPlatform/microservices-demo/blob/v0.10.3/src/cartservice/src/appsettings.json)不提供这一级的日常请求计时。仅在副本打开 [ASP.NET 完成日志](https://github.com/dotnet/aspnetcore/blob/v9.0.0/src/Hosting/Hosting/src/Internal/HostingRequestFinishedLog.cs#L14-L34)和[追踪作用域](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/logging/?view=aspnetcore-9.0#log-scopes)。
+- **一审缩小结论。** 参考 [Shopify 方向性代理](https://github.com/Shopify/toxiproxy#latency)和 [NSDI 2022 BufScope 图 6](https://www.usenix.org/system/files/nsdi22-paper-gao_kaihui.pdf#page=11)对粗粒度观测的反例。复用本项目单向等待的做法，代理记录收发点。只验证等待在处理边界内外，不能指认故障责任。[Redis 慢日志](https://redis.io/docs/latest/commands/slowlog-get/)不计网络，在空副本设阈值 0，按唯一键核 HMGET 次数与执行时间。无库内慢执行组。
+- **二审核取消和污染。** 独立 Docker 内网，无宿主端口，固定原购物车镜像 598efe87、Redis 7.4.2、Python 3.12。H 为无等待，A 只延后购物车到调用者回包，B 只延后 Redis 到购物车回包，均 240 ms。按 H A H B B H A 七窗，每窗 8 对 120 / 800 ms 截止，逐对交换先后。单一热 gRPC 通道禁重试，串行空车，每笔不同键和追踪号。每笔结束后至少 500 ms，确认无待发包，再发下一笔。记录连接是否变动。代理按唯一键和单通道收发核实等待，不容许重复执行或串笔。逐窗报告，只有一次本地实验。
+- **预判。** 主判只用 120 ms 截止请求，读取发出 500 ms 内 Docker 日志已有的同一追踪完成行。仅超时码保留两边，另看仅 HTTP 状态能否分开。超时且处理耗时至少 100 ms 先查处理内，否则先查外侧，缺失单列。健康窗报告误超时和超过门槛数。800 ms 请求只核恢复成功和取消偏差。两侧各窗 8 次短均同码超时、长均成功、健康全成功、无串笔且每个干预窗至少 7/8 方向正确且零指反，才考虑给 Agent。状态已能完全区分则不把收益归给耗时。若观测不支持关联或超时不同，保留差异，暂停扩大。
+- **成本。** 允许少量健康预检与观测接线修正，不按效果重跑。112 笔，镜像与依赖下载上限 200 MiB，私档上限 32 MiB，零模型调用。回收自建容器和网络，原集群不操作。可执行。
