@@ -4,7 +4,7 @@ from scripts import cue_withdrawal_audit as audit
 
 t, h, need = audit.t, audit.h, audit.need
 DOC = t.DOC.with_name("CUE_WITHDRAWAL_REPLAY.json")
-DIGEST = None
+DIGEST = "136cd24ee75292264a76596af69d17398d4951eb5dda1f54f36584a687ad379c"
 
 
 def collect(root):
