@@ -12729,7 +12729,7 @@ R337 每张代码题有原名、匿名两种呈现。沿用 R339 同一批 180 �
 
 **两端同时停，购物车先恢复的 12 笔，用总耗时减读缓存往返全部漏掉购物车停顿。** 购物车健康检查最终全部返回 SERVING，但 12 笔都等了 274–290 ms。同期独立探测能发现进程曾经停过，单看状态看不出来。
 
-[84 笔正式测量和 7 笔预检](STALL_CONCURRENT.json) · [核对和分组](../scripts/stall_concurrent.py) · [分别暂停与恢复](../experiments/business/stall_dual.py) · [健康请求实际发出时刻](../experiments/business/stall_health.py)
+[切换恢复先后、双停和单停对照](STALL_CONCURRENT.html#D/1/1) · [84 笔正式测量和 7 笔预检](STALL_CONCURRENT.json) · [核对和分组](../scripts/stall_concurrent.py) · [分别暂停与恢复](../experiments/business/stall_dual.py) · [健康请求实际发出时刻](../experiments/business/stall_health.py)
 
 |每组 12 笔，各列中位数 ms|校正后 GetCart|HMGET 往返|逐笔相减后取中位数|购物车健康检查|差值提示 / 探测耗时提示|
 |---|---:|---:|---:|---:|---:|

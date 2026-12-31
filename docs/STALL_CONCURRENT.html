@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>购物车与 Redis 同时停顿 · R447</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f6f7;color:#163746;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:920px;padding:22px 16px;margin:auto;font-variant-numeric:tabular-nums}
+h1,h2,p{margin:0 0 7px}h1{font-size:clamp(21px,4vw,28px);text-wrap:balance}h2{font-size:18px;margin-top:18px}
+p,small,footer{color:#475f6d}small,footer{font-size:.91em;display:block}
+nav,.switch{display:flex;flex-wrap:wrap;align-items:center;gap:9px}
+nav{margin:13px 0}.switch{margin-right:auto;gap:5px}
+button,select{cursor:pointer;color:inherit;font:inherit;font-weight:600;border:1px solid #a8bec7;background:white;padding:6px 11px;border-radius:6px}
+button[aria-pressed=true]{background:#174f5e;border-color:#174f5e;color:white}
+button:hover,select:hover{border-color:#167469}
+:focus-visible{outline:3px solid #3592b2;outline-offset:2px}
+label,summary{cursor:pointer}input{accent-color:#156257;vertical-align:middle;margin:0 4px 2px 0}
+#lead{font-size:1.04em;background:#e0efed;color:#164d49;padding:10px 14px;margin:0}
+#lead b,.switch span{white-space:nowrap}
+section{background:#fff;border-radius:11px;border:1px solid #c6d9df;overflow:hidden;margin:9px 0}
+.case{display:grid;grid-template-columns:18% 1fr 14% 13%;align-items:center;gap:10px;padding:12px 16px;border-top:1px solid #d5e3e7}
+.case b{font-size:1.05em}.case .value{font-weight:650;font-size:1.12em;white-space:nowrap}
+.case .metric{text-align:right}.metric small{margin-bottom:3px}
+.waits{display:grid;grid-template-columns:63px 1fr 80px;gap:6px;align-items:center;font-size:.94em}
+.duration{text-align:right}.blue{color:#225f97}.amber{color:#9a470f}
+.track{height:12px;position:relative;background:#ebeff1;border-radius:3px}
+.track::after{content:"";height:16px;position:absolute;left:50%;top:-2px;border-left:1px solid #9db1bb}
+.bar{position:absolute;height:100%;background:currentColor;border-radius:2px;z-index:1}
+.extra{grid-column:1/-1;font-size:.9em;color:#45606e}
+.extra strong{color:#294b5a;font-weight:650}.extra span{white-space:nowrap}
+#note{margin:5px 0}details{margin:12px 0}summary{color:#155f71;font-weight:600}
+table{border-spacing:0;width:100%;table-layout:fixed;text-align:right}
+th,td{padding:7px 12px;border-bottom:1px solid #dce7eb}
+thead{background:#e7eff2}tbody tr:last-child>*{border-bottom:none}
+details th:first-child{width:10%}
+th:first-child{text-align:left}tbody th{font-weight:500}tbody td{white-space:nowrap}
+#median tr.active{background:#e4f2ee}#median td:nth-last-child(-n+2){font-weight:650}
+#median th:first-child{width:10%}
+footer{padding-top:10px;border-top:1px solid #cadade;margin-top:14px}
+@media(max-width:730px){
+ .case{grid-template-columns:1.2fr 1fr .9fr;gap:9px}
+ .waits{grid-column:1/-1;grid-row:2}
+ .switch{flex-basis:100%}
+ .switch button{flex:1}
+ th,td{padding:7px 4px}
+}
+@media(max-width:510px){
+ body{font-size:13px}main{padding:13px 8px}.case{padding:10px;gap:7px 4px}
+ h2{font-size:16px}nav{justify-content:space-between;gap:7px 4px}button,select{padding:6px 4px}
+ .case .value{font-size:1.03em}.waits{grid-template-columns:52px 1fr 65px;gap:5px}
+ #lead{padding:9px}small,footer,.extra{font-size:12px}
+ table{font-size:12px}th,td{padding:7px 2px}th:first-child{padding-left:4px}
+ #median th:first-child{width:11%}#median th:nth-child(2){width:14%}
+}
+</style>
+<main>
+<h1>读缓存慢时，购物车也停过吗？</h1>
+<p>隔离台架将购物车与 Redis 同时暂停，另设两组只停一端。每行是不同的 GetCart 请求。Health 通过独立连接检查购物车。</p>
+<nav>
+<div class="switch">
+<button id="D">D · 购物车短停，<span>Redis 长停</span></button>
+<button id="E">E · 购物车长停，<span>Redis 短停</span></button>
+</div>
+<select id="block" aria-label="选择区块"></select>
+<select id="rep" aria-label="选择每组内的请求"></select>
+<label><input type="checkbox" id="healthy">加看无暂停</label>
+</nav>
+<section>
+<p id="lead" aria-live="polite"></p>
+<div id="calls"></div>
+</section>
+<small id="note"></small>
+<small>每行以本笔 HMGET 转发为起点。两条横条使用采集端的同一时钟，重叠部分不能相加。校正耗时已扣除人工等待。SERVING 是最终回复的状态。</small>
+<details>
+<summary>核对控制扣留和两段的起止时刻</summary>
+<p>校正耗时等于客户端原始耗时减去本笔代理人工扣留。残差再减去 HMGET 往返，不能直接当作购物车的处理时间。表中单位为毫秒，差值用原始精度计算。</p>
+<section><table>
+<thead><tr><th>记录</th><th>原始<br>耗时</th><th>人工<br>扣留</th><th>HMGET<br>回包</th><th>Health<br>发出</th><th>Health<br>返回</th></tr></thead>
+<tbody id="raw"></tbody>
+</table></section>
+<small>后三列以各笔 HMGET 转发为 0。HMGET 计到代理收到完整回包，Health 从代理写出完整请求计到调用端收到回复。写入缓冲区不保证已送达。</small>
+</details>
+<p id="rates"></p>
+<h2>双停和单停的校正耗时相差多少？</h2>
+<p>每组取三笔校正耗时的中位数，单位为毫秒。右两列用双停组减去各单停组，先算差值再四舍五入。</p>
+<section><table>
+<thead id="head"></thead>
+<tbody id="median"></tbody>
+</table></section>
+<footer>
+<p>短停和长停指宿主收到写完通知后，计划分别等 240 和 520 ms 再发解除命令。宿主和采集端使用不同的时钟，图中没有推算进程实际暂停的边界。</p>
+<p>各组取自不同请求，区块内的差值只描述本次台架观测。多处停顿可能同时存在，不能用这组差值确定其中一处单独增加了多少等待。</p>
+</footer>
+</main>
+<script id="data" type="application/json">{"blocks":[{"groups":{"D":[{"seq":1,"client_ms":872.231243,"control_ms":300.866167,"round_ms":565.418787,"lag_ns":316477,"health_ns":286870621,"serving":true},{"seq":2,"client_ms":878.815442,"control_ms":301.077596,"round_ms":575.411864,"lag_ns":309096,"health_ns":284841927,"serving":true},{"seq":3,"client_ms":868.914088,"control_ms":301.148404,"round_ms":565.220936,"lag_ns":356928,"health_ns":284923172,"serving":true}],"E":[{"seq":4,"client_ms":874.019347,"control_ms":301.098426,"round_ms":285.257562,"lag_ns":305043,"health_ns":571775169,"serving":true},{"seq":5,"client_ms":870.344591,"control_ms":301.138859,"round_ms":283.69567,"lag_ns":305547,"health_ns":567451643,"serving":true},{"seq":6,"client_ms":871.133646,"control_ms":301.254671,"round_ms":283.772646,"lag_ns":354171,"health_ns":568407518,"serving":true}],"b":[{"seq":7,"client_ms":871.259591,"control_ms":300.661922,"round_ms":567.830539,"lag_ns":323440,"health_ns":1418125,"serving":true},{"seq":8,"client_ms":871.038379,"control_ms":300.87545,"round_ms":567.550343,"lag_ns":415538,"health_ns":1410079,"serving":true},{"seq":9,"client_ms":872.832525,"control_ms":302.30366,"round_ms":568.063266,"lag_ns":337156,"health_ns":1697356,"serving":true}],"a":[{"seq":10,"client_ms":872.379434,"control_ms":301.143622,"round_ms":0.436184,"lag_ns":529809,"health_ns":569771502,"serving":true},{"seq":11,"client_ms":871.994531,"control_ms":300.858331,"round_ms":0.310241,"lag_ns":389149,"health_ns":570200464,"serving":true},{"seq":12,"client_ms":872.481871,"control_ms":301.176079,"round_ms":0.322461,"lag_ns":390130,"health_ns":569962270,"serving":true}],"A":[{"seq":13,"client_ms":599.540418,"control_ms":301.269455,"round_ms":0.312416,"lag_ns":391887,"health_ns":297072260,"serving":true},{"seq":14,"client_ms":588.612981,"control_ms":300.857916,"round_ms":0.275864,"lag_ns":379040,"health_ns":286456484,"serving":true},{"seq":15,"client_ms":588.542167,"control_ms":301.080379,"round_ms":0.314029,"lag_ns":394095,"health_ns":286322411,"serving":true}],"H":[{"seq":16,"client_ms":303.786142,"control_ms":301.454662,"round_ms":0.271069,"lag_ns":424591,"health_ns":947119,"serving":true},{"seq":17,"client_ms":302.465715,"control_ms":300.695301,"round_ms":0.225322,"lag_ns":358653,"health_ns":832842,"serving":true},{"seq":18,"client_ms":303.024796,"control_ms":301.216648,"round_ms":0.197325,"lag_ns":312912,"health_ns":954514,"serving":true}],"B":[{"seq":19,"client_ms":588.824197,"control_ms":301.091576,"round_ms":285.060941,"lag_ns":332106,"health_ns":1253074,"serving":true},{"seq":20,"client_ms":589.412057,"control_ms":301.408091,"round_ms":286.128348,"lag_ns":344290,"health_ns":989421,"serving":true},{"seq":21,"client_ms":588.253287,"control_ms":301.089084,"round_ms":285.219428,"lag_ns":368956,"health_ns":894382,"serving":true}]},"medians":{"H":1.8081479999999601,"A":287.755065,"a":571.2358119999999,"B":287.73262100000005,"b":570.528865,"D":571.3650759999999,"E":569.8789750000001},"delta":{"Db":0.8362109999999348,"Ea":-1.356836999999814,"EB":282.14635400000003,"DA":283.61001099999993}},{"groups":{"a":[{"seq":22,"client_ms":881.428139,"control_ms":300.681979,"round_ms":0.285738,"lag_ns":350424,"health_ns":579456709,"serving":true},{"seq":23,"client_ms":881.650075,"control_ms":300.575118,"round_ms":0.31443,"lag_ns":395272,"health_ns":579612928,"serving":true},{"seq":24,"client_ms":871.613239,"control_ms":301.195525,"round_ms":0.339856,"lag_ns":409775,"health_ns":569072468,"serving":true}],"D":[{"seq":25,"client_ms":867.548428,"control_ms":300.482511,"round_ms":565.165283,"lag_ns":351781,"health_ns":286654657,"serving":true},{"seq":26,"client_ms":846.690839,"control_ms":300.852717,"round_ms":543.89293,"lag_ns":365185,"health_ns":273754995,"serving":true},{"seq":27,"client_ms":850.591526,"control_ms":301.078472,"round_ms":547.703731,"lag_ns":361438,"health_ns":274605433,"serving":true}],"B":[{"seq":28,"client_ms":578.753831,"control_ms":300.665168,"round_ms":276.345298,"lag_ns":349126,"health_ns":989340,"serving":true},{"seq":29,"client_ms":580.42452,"control_ms":301.135413,"round_ms":277.353223,"lag_ns":339507,"health_ns":914991,"serving":true},{"seq":30,"client_ms":580.618188,"control_ms":301.135279,"round_ms":277.656437,"lag_ns":358825,"health_ns":976905,"serving":true}],"b":[{"seq":31,"client_ms":856.814666,"control_ms":300.203162,"round_ms":554.658099,"lag_ns":326443,"health_ns":899090,"serving":true},{"seq":32,"client_ms":868.211531,"control_ms":301.718811,"round_ms":564.523626,"lag_ns":367230,"health_ns":1081155,"serving":true},{"seq":33,"client_ms":875.221124,"control_ms":300.741461,"round_ms":571.533789,"lag_ns":392839,"health_ns":1239014,"serving":true}],"A":[{"seq":34,"client_ms":591.636472,"control_ms":301.337055,"round_ms":0.305005,"lag_ns":376374,"health_ns":288630898,"serving":true},{"seq":35,"client_ms":592.151131,"control_ms":300.724552,"round_ms":0.292023,"lag_ns":370793,"health_ns":290255209,"serving":true},{"seq":36,"client_ms":583.324953,"control_ms":300.42199,"round_ms":0.299871,"lag_ns":424208,"health_ns":281703300,"serving":true}],"E":[{"seq":37,"client_ms":865.076367,"control_ms":300.789976,"round_ms":281.254995,"lag_ns":333298,"health_ns":563269919,"serving":true},{"seq":38,"client_ms":865.603824,"control_ms":300.998492,"round_ms":283.17737,"lag_ns":302425,"health_ns":563225231,"serving":true},{"seq":39,"client_ms":866.845607,"control_ms":301.12477,"round_ms":281.970522,"lag_ns":326192,"health_ns":564684466,"serving":true}],"H":[{"seq":40,"client_ms":304.36242,"control_ms":302.423861,"round_ms":0.28857,"lag_ns":468516,"health_ns":732682,"serving":true},{"seq":41,"client_ms":301.795193,"control_ms":300.326781,"round_ms":0.202237,"lag_ns":316555,"health_ns":463357,"serving":true},{"seq":42,"client_ms":302.762119,"control_ms":301.406416,"round_ms":0.189331,"lag_ns":301524,"health_ns":542211,"serving":true}]},"medians":{"H":1.4684120000000007,"A":290.299417,"a":580.7461599999999,"B":279.289107,"b":566.49272,"D":549.513054,"E":564.6053320000001},"delta":{"Db":-16.979665999999952,"Ea":-16.14082799999983,"EB":285.3162250000001,"DA":259.213637}},{"groups":{"b":[{"seq":43,"client_ms":868.518096,"control_ms":300.254445,"round_ms":566.387232,"lag_ns":280510,"health_ns":746286,"serving":true},{"seq":44,"client_ms":878.300503,"control_ms":300.883016,"round_ms":575.543564,"lag_ns":363318,"health_ns":883973,"serving":true},{"seq":45,"client_ms":871.073714,"control_ms":300.682841,"round_ms":568.633815,"lag_ns":285764,"health_ns":729298,"serving":true}],"H":[{"seq":46,"client_ms":302.794492,"control_ms":300.644641,"round_ms":0.311825,"lag_ns":456368,"health_ns":819496,"serving":true},{"seq":47,"client_ms":302.560681,"control_ms":300.753642,"round_ms":0.226075,"lag_ns":352290,"health_ns":689012,"serving":true},{"seq":48,"client_ms":303.237833,"control_ms":301.084558,"round_ms":0.275324,"lag_ns":397123,"health_ns":740703,"serving":true}],"E":[{"seq":49,"client_ms":869.047564,"control_ms":301.378033,"round_ms":286.050522,"lag_ns":305801,"health_ns":566491098,"serving":true},{"seq":50,"client_ms":868.14476,"control_ms":300.448145,"round_ms":287.965204,"lag_ns":327134,"health_ns":566472224,"serving":true},{"seq":51,"client_ms":872.676896,"control_ms":301.139288,"round_ms":285.709361,"lag_ns":312746,"health_ns":570435462,"serving":true}],"a":[{"seq":52,"client_ms":870.159081,"control_ms":300.660491,"round_ms":0.343756,"lag_ns":427354,"health_ns":568358624,"serving":true},{"seq":53,"client_ms":879.093877,"control_ms":300.511066,"round_ms":0.364991,"lag_ns":466939,"health_ns":577458410,"serving":true},{"seq":54,"client_ms":871.422203,"control_ms":300.682734,"round_ms":0.353832,"lag_ns":442199,"health_ns":569438905,"serving":true}],"A":[{"seq":55,"client_ms":589.687714,"control_ms":301.070527,"round_ms":0.3077,"lag_ns":388196,"health_ns":287467086,"serving":true},{"seq":56,"client_ms":591.617424,"control_ms":302.436292,"round_ms":0.356823,"lag_ns":483322,"health_ns":287964864,"serving":true},{"seq":57,"client_ms":589.11612,"control_ms":301.186892,"round_ms":0.360322,"lag_ns":461398,"health_ns":286711422,"serving":true}],"D":[{"seq":58,"client_ms":870.921637,"control_ms":300.806941,"round_ms":568.439189,"lag_ns":330582,"health_ns":285548881,"serving":true},{"seq":59,"client_ms":871.776019,"control_ms":300.337003,"round_ms":569.480014,"lag_ns":317634,"health_ns":285471201,"serving":true},{"seq":60,"client_ms":870.163408,"control_ms":300.965824,"round_ms":567.384164,"lag_ns":306452,"health_ns":285372388,"serving":true}],"B":[{"seq":61,"client_ms":590.884975,"control_ms":301.309347,"round_ms":287.835877,"lag_ns":365056,"health_ns":842440,"serving":true},{"seq":62,"client_ms":589.063242,"control_ms":301.361884,"round_ms":286.032795,"lag_ns":340392,"health_ns":869242,"serving":true},{"seq":63,"client_ms":590.608196,"control_ms":301.772298,"round_ms":286.872388,"lag_ns":339006,"health_ns":919939,"serving":true}]},"medians":{"H":2.1498510000000124,"A":288.617187,"a":570.739469,"B":288.83589800000004,"b":570.390873,"D":570.1146960000001,"E":567.6966150000001},"delta":{"Db":-0.2761769999999615,"Ea":-3.0428539999999202,"EB":278.860717,"DA":281.4975090000001}},{"groups":{"E":[{"seq":64,"client_ms":869.761853,"control_ms":300.431791,"round_ms":285.202666,"lag_ns":476078,"health_ns":568103747,"serving":true},{"seq":65,"client_ms":869.501334,"control_ms":300.862895,"round_ms":285.603798,"lag_ns":386234,"health_ns":567476324,"serving":true},{"seq":66,"client_ms":845.889644,"control_ms":300.979884,"round_ms":273.440906,"lag_ns":311874,"health_ns":543859967,"serving":true}],"b":[{"seq":67,"client_ms":853.15799,"control_ms":300.686896,"round_ms":550.639917,"lag_ns":463608,"health_ns":816556,"serving":true},{"seq":68,"client_ms":853.090004,"control_ms":300.652515,"round_ms":550.756134,"lag_ns":452406,"health_ns":871272,"serving":true},{"seq":69,"client_ms":855.986335,"control_ms":300.392632,"round_ms":553.847984,"lag_ns":440839,"health_ns":812815,"serving":true}],"D":[{"seq":70,"client_ms":857.754589,"control_ms":300.446239,"round_ms":555.590976,"lag_ns":300975,"health_ns":275650863,"serving":true},{"seq":71,"client_ms":861.039255,"control_ms":301.446197,"round_ms":557.84047,"lag_ns":385439,"health_ns":280028505,"serving":true},{"seq":72,"client_ms":871.016302,"control_ms":301.160363,"round_ms":568.15402,"lag_ns":471890,"health_ns":289597867,"serving":true}],"a":[{"seq":73,"client_ms":860.2885,"control_ms":300.874821,"round_ms":0.30908,"lag_ns":380552,"health_ns":558242693,"serving":true},{"seq":74,"client_ms":862.966491,"control_ms":300.843342,"round_ms":0.299671,"lag_ns":379109,"health_ns":561060064,"serving":true},{"seq":75,"client_ms":873.991125,"control_ms":301.507856,"round_ms":0.313016,"lag_ns":396730,"health_ns":571501378,"serving":true}],"H":[{"seq":76,"client_ms":302.524691,"control_ms":300.557026,"round_ms":0.308888,"lag_ns":470430,"health_ns":633901,"serving":true},{"seq":77,"client_ms":303.648711,"control_ms":300.527955,"round_ms":0.31065,"lag_ns":473129,"health_ns":573922,"serving":true},{"seq":78,"client_ms":302.762476,"control_ms":301.412462,"round_ms":0.191566,"lag_ns":304141,"health_ns":511760,"serving":true}],"A":[{"seq":79,"client_ms":586.184252,"control_ms":300.78128,"round_ms":0.314841,"lag_ns":461751,"health_ns":283578566,"serving":true},{"seq":80,"client_ms":584.506111,"control_ms":301.100012,"round_ms":0.305685,"lag_ns":429915,"health_ns":282270661,"serving":true},{"seq":81,"client_ms":586.754173,"control_ms":300.536705,"round_ms":0.325763,"lag_ns":407540,"health_ns":285151676,"serving":true}],"B":[{"seq":82,"client_ms":587.443626,"control_ms":301.709489,"round_ms":284.148755,"lag_ns":449708,"health_ns":758620,"serving":true},{"seq":83,"client_ms":586.01641,"control_ms":301.063897,"round_ms":283.337348,"lag_ns":341216,"health_ns":973849,"serving":true},{"seq":84,"client_ms":586.885523,"control_ms":301.846386,"round_ms":283.306541,"lag_ns":326701,"health_ns":865164,"serving":true}]},"medians":{"H":1.9676650000000109,"A":285.40297200000003,"a":562.123149,"B":285.03913700000004,"b":552.471094,"D":559.593058,"E":568.6384390000001},"delta":{"Db":7.121964000000048,"Ea":6.51529000000005,"EB":283.599302,"DA":274.190086}}],"counts":{"H":{"status":0,"health":0,"residual":0,"checked":12,"slow":0},"A":{"status":0,"health":12,"residual":12,"checked":12,"slow":12},"a":{"status":0,"health":12,"residual":12,"checked":12,"slow":12},"B":{"status":0,"health":0,"residual":0,"checked":12,"slow":12},"b":{"status":0,"health":0,"residual":0,"checked":12,"slow":12},"D":{"status":0,"health":12,"residual":0,"checked":12,"slow":12},"E":{"status":0,"health":12,"residual":12,"checked":12,"slow":12}}}</script>
+<script>
+const $=id=>document.getElementById(id);
+const {blocks,counts}=JSON.parse($("data").textContent);
+const names={D:"双停",E:"双停",A:"购物车短停",a:"购物车长停",B:"Redis 短停",b:"Redis 长停",H:"无暂停"};
+const target={D:"双停",E:"双停",A:"购物车",a:"购物车",B:"Redis",b:"Redis"};
+const sets={D:["D","b","A"],E:["E","a","B"]};
+const ms=n=>n.toFixed(1)+" ms";
+const signed=n=>(n>0?"+":"")+n.toFixed(1);
+const all=blocks.flatMap(b=>Object.values(b.groups).flat());
+const scale=100*Math.ceil(Math.max(...all.map(r=>Math.max(r.round_ms,(r.lag_ns+r.health_ns)/1e6)))/100);
+let group;
+blocks.forEach((_,i)=>$("block").add(new Option("区块 "+(i+1),i+1)));
+for(let j=1;j<=3;j++)$("rep").add(new Option("每组第 "+j+" 笔",j));
+$("note").textContent="横条范围 0 至 "+scale+" ms，中线在 "+scale/2+" ms。极短时段用细线表示。";
+function comparison(){
+  const keys=sets[group];
+  $("head").innerHTML="<tr><th>区块</th>"+keys.map(k=>"<th>"+k+"<small>"+target[k]+"</small></th>").join("")+
+    keys.slice(1).map(k=>"<th>"+group+" − "+k+"</th>").join("")+"</tr>";
+  const table=$("median");table.replaceChildren();
+  blocks.forEach((b,i)=>{
+    const tr=table.insertRow();
+    if(i+1===+$("block").value)tr.className="active";
+    tr.innerHTML="<th>"+(i+1)+"</th>"+keys.map(k=>"<td>"+b.medians[k].toFixed(1)+"</td>").join("")+
+      keys.slice(1).map(k=>"<td>"+signed(b.delta[group+k])+"</td>").join("");
+  });
+  const c=counts[group];
+  $("rates").textContent="双停 "+group+" 共 "+c.checked+" 笔。健康状态异常 "+c.status+" 笔，Health 等待至少 100 ms 的有 "+
+    c.health+" 笔，残差达到 100 ms 的有 "+c.residual+" 笔。";
+}
+function draw(){
+  const block=blocks[$("block").value-1],rep=$("rep").value-1;
+  $("calls").replaceChildren();$("raw").replaceChildren();
+  for(const key of [...sets[group],...($("healthy").checked?["H"]:[])]){
+    const r=block.groups[key][rep];
+    const lag=r.lag_ns/1e6,health=r.health_ns/1e6,wire=r.round_ms;
+    const total=r.client_ms-r.control_ms,residual=total-wire;
+    const overlap=Math.max(0,Math.min(wire-lag,health));
+    const status=r.serving?"SERVING":"未报 SERVING";
+    if(key===group)$("lead").innerHTML="双停 #"+r.seq+" 的校正耗时减去 HMGET 后剩 <b>"+ms(residual)+
+      "</b>。Health 等了 <b>"+ms(health)+"</b>，最终回复 <b>"+status+"</b>。";
+    function track(title,color,start,duration){
+      const hint=title+"　"+start.toFixed(3)+" 至 "+(start+duration).toFixed(3)+" ms";
+      return '<b class="'+color+'">'+title+'</b><div class="track '+color+'" title="'+hint+
+        '"><div class="bar" style="left:'+100*start/scale+'%;width:'+100*duration/scale+
+        '%;min-width:'+(duration>0?2:0)+'px"></div></div><span class="duration '+color+'">'+ms(duration)+'</span>';
+    }
+    const box=document.createElement("div");box.className="case";
+    box.innerHTML='<div><b>'+key+' · '+names[key]+'</b><small>记录 #'+r.seq+'</small></div>'+
+      '<div class="waits">'+track("HMGET","blue",0,wire)+track("Health","amber",lag,health)+'</div>'+
+      '<div class="metric"><small>校正耗时</small><span class="value">'+ms(total)+'</span></div>'+
+      '<div class="metric"><small>残差</small><span class="value">'+ms(residual)+'</span></div>'+
+      '<div class="extra"><span>健康状态 <strong>'+status+'</strong></span>　<span>两段重叠 '+(overlap>0&&overlap<0.05?"不足 0.05 ms":ms(overlap))+'</span></div>';
+    $("calls").append(box);
+    const tr=$("raw").insertRow();
+    tr.innerHTML="<th>#"+r.seq+"</th>"+[r.client_ms,r.control_ms,wire,lag,lag+health].map(n=>"<td>"+n.toFixed(3)+"</td>").join("");
+  }
+  comparison();
+}
+function jump(){
+  let [k,b,j,...more]=location.hash.slice(1).split("/");
+  if(!["D","E"].includes(k)||!blocks[Number(b)-1]||!["1","2","3"].includes(j)||more.length){
+    k="D";b="1";j="1";
+  }
+  group=k;$("block").value=Number(b);$("rep").value=j;
+  for(const id of ["D","E"])$(id).setAttribute("aria-pressed",String(group===id));
+  draw();
+}
+function select(k){location.hash=[k,$("block").value,$("rep").value].join("/")}
+for(const k of ["D","E"])$(k).onclick=()=>select(k);
+$("block").onchange=$("rep").onchange=()=>select(group);
+$("healthy").onchange=draw;
+addEventListener("hashchange",jump);
+jump();
+</script>
+</html>
