@@ -6,7 +6,7 @@ from scripts import leading_name_score as scorer
 h, need, t = run.h, run.need, run.t
 first = t.old.old.traces.first
 DOC = t.DOC.with_name("LEADING_NAME_RESULT.json")
-DIGEST = None
+DIGEST = "07a886e95f61719d5fa5c47a39661b92a7930dcee29b30c04c56e2ea3d5fe170"
 
 
 def report(one, usage, two=None):
