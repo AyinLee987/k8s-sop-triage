@@ -5,7 +5,7 @@ from scripts import ticket_audit_run as prior
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("DISPATCH_REREAD_RUN.json")
-DIGEST = None
+DIGEST = "873ccd07b490d7f284e33f9e5586d0165f9e2542f47b6248fecf4ebaaa1d4d44"
 
 
 def collect(root):
