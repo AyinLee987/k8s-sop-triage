@@ -26,3 +26,14 @@ def test_repeated_wrong_exclusion_needed():
     j = next(j for j, (k, r, _) in q["jobs"].items() if p["groups"][k] == "b")
     q["records"][j].update(issue="missing", marks=None)
     assert not a.analyze(p, q)["advance"]
+
+
+def test_no_denial_at_cost_of_keeping_all():
+    d = a.verified()["result"]
+    assert d["cost"]["valid"] == 24 and not d["advance"] and not d["repeated"]
+    assert all(
+        s["continue"] == s["valid"] == s["keep_all"] for s in d["counts"].values()
+    )
+    for arm in ("D", "b"):
+        assert d["counts"][arm]["open"] == 8 and d["counts"][arm]["excluded"] == 0
+    assert d["counts"]["D"]["warn"] == 8 and d["counts"]["b"]["warn"] == 0

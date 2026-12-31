@@ -7,7 +7,7 @@ from scripts.route_registration import audit
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("CART_INDEPENDENT_FIRST.json")
-DIGEST = None
+DIGEST = "d879983eb12f038404fe038c088fccc6b60ddfe849a477bc88e0259d17ac9a47"
 
 
 def analyze(plan, part):
