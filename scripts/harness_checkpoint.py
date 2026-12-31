@@ -4898,10 +4898,18 @@ def checkpoint(folder=ROOT):
     def experiment(a):
         return frac(r[a] == r["expected"] for r in edits)
 
-    def exits(label):
+    def exits(label, method="path"):
         return frac(
-            r[a] == "1" for r in veto if r["label"] == label for a in ("path1", "path2")
+            r[method + num] == "1"
+            for r in veto
+            if r["label"] == label
+            for num in ("1", "2")
         )
+
+    if {r["case"] for r in veto if r["label"] == "cause"} != {"FV02"} or {
+        r["case"] for r in veto if r["label"] == "unknown"
+    } != {"FV07"}:
+        raise ValueError("recheck which incidents supplied true and unresolved causes")
 
     def recall(a):
         return frac(r["both"] == "1" for r in retrieved if r["arm"] == a)
@@ -4918,14 +4926,16 @@ def checkpoint(folder=ROOT):
 
 ### 借鉴 [Harness²](https://github.com/google-research/harness2) 工作流的四项实验
 
-以下只复算本项目的工作流适配，未复现原论文任务和模型训练。
+在本项目里验证了四个工作流，未复现原论文任务和模型训练。第二、三项都用同样的 {len({r["case"] for r in edits})} 份稿，每份判两遍，只评次因处理动作。
 
 | 试过的做法 | 观察到的结果 | 决定 |
 |---|---|---|
 | 对照轨迹，提示重看某一步 | [三份有配对的调查](P0_STEPS.csv)中，按提示首查 {frac(r["C"]["first"] == "1" for r in paired)}，四组最终动作相同 {frac(len({r[a]["move"] for a in "ABCD"}) == 1 for r in paired)} | 查证顺序改变不能算改对 |
-| 通用编辑与专项编辑合稿 | [换到其他稿](HARNESS_DECISIONS.csv)后，普通复核动作正确 {matches("base")}，候选流程 {matches("candidate")} | 这版不采用 |
-| 存反思，允许下次按需查阅 | [分工加经验库](HARNESS_ABLATION.csv)动作正确 {experiment("lib_split")}，普通 {experiment("base")}。仍有一次移走真实前端限流 | 保留候选，不发布 |
-| 用旧案检查回退 | [核对独立异常源](FV_REMOVAL_VETO.csv)移走多报 {exits("extra")}，误移真因 {exits("cause")}，也移走了 {exits("unknown")} 个归属未定的条目 | 待查线索必须另存 |
+| 合并通用和专项编辑建议，提炼经验 | [换到其他稿](HARNESS_DECISIONS.csv)后，动作正确从普通复核的 {matches("base")} 降至 {matches("candidate")} | 这版不采用 |
+| 分工并按需查经验库 | [同样分工](HARNESS_ABLATION.csv)下，空库正确 {experiment("empty_split")}，有经验库 {experiment("lib_split")}。仍有一次移走真实前端限流 | 保留候选，不发布 |
+| 用旧案检查回退 | [核对独立异常源](FV_REMOVAL_VETO.csv)后，多报移出主清单从普通复核的 {exits("extra", "base")} 增至 {exits("extra")}。误移真因 {exits("cause")}，移出未定线索 {exits("unknown")} | 单列待查，保留原文 |
+
+第四项的[真因只来自 FV02，未定线索只来自 FV07](HARNESS_TRANSFER.md#第十轮结果)。移出主清单时原文仍在。换一批工单后，[真实的购物车 CPU 限流也被降为待查](HARNESS_TRANSFER.md#第十四轮结果)。不建议自动改稿。
 
 ### Agent 能自己指出哪一步出了问题吗？
 
