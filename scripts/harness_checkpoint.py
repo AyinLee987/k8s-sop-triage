@@ -2736,6 +2736,30 @@ def evidence_review_observation(folder):
     )
 
 
+def query_joint_observation(folder):
+    for name, digest in (
+        (
+            "QUERY_JOINT.json",
+            "20423281e5746be30184ff5135c83f91a601adc413ea42214573af707eba6dc6",
+        ),
+        (
+            "QUERY_JOINT_RESULT.json",
+            "45c3a16d2ca7af13e322eb6e01fbb17561e2f1209734fac81dfc480a8664e302",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for query_joint_observation")
+    return (
+        "**[同笔都慢能多说明什么？](HARNESS_TRANSFER.md#第四百二十轮结果)** 13 张真实配对的命中数都没超过各自 199 次乱配的第 95 百分位。"
+        "只查外层 HTTP 时长差，8 张在计入缺测的保守估计下仍有增长。只留这项作干预候选，未证明 Agent 能改对。"
+    )
+
+
 def query_path_observation(folder):
     for name, digest in (
         (
@@ -7407,6 +7431,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{query_joint_observation(folder)}
 
 {query_path_observation(folder)}
 
