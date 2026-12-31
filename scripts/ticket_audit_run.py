@@ -9,7 +9,7 @@ from scripts import ticket_audit as t
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("TICKET_AUDIT_RUN.json")
-DIGEST = None
+DIGEST = "0f1534a0c0a8c3157db5159e949effc2d1e4f99fbbed02f5ff94deddbe0f1bbf"
 
 
 def collect(root):
