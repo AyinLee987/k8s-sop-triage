@@ -13,7 +13,7 @@ def test_no_answer_keys_or_explanations_in_observed_choices():
         337: 120,
         386: 24,
     }
-    for k, row in rows.items():
+    for row in rows.values():
         assert set(row) == {"version", "arm", "case", "first", "last"}
         for step in ("first", "last"):
             assert row[step] is None or row[step].keys() == {"service", "dispatch"}
