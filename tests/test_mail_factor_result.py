@@ -54,3 +54,26 @@ def test_no_unsealed_dispatch(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         r.execute(tmp_path, run=True)
     assert not (tmp_path / r.study.FOLDER).exists()
+
+
+def test_published_votes_keep_endpoint_disagreements_visible():
+    data = r.verified()
+    assert data["cost"]["total"]["valid"] == 52
+    assert not data["advance"] and not data["checks"]["G_corrected"]
+    seen = data["groups"]
+    assert [seen[k]["counts"]["strict"] for k in "ABPTG"] == [0, 0, 1, 1, 1]
+    assert [seen[k]["counts"]["success"] for k in "ABPTG"] == [0, 0, 2, 1, 1]
+    assert seen["G"]["copies"][1]["grade"]["mail"]["position"] == "split"
+    assert seen["P"]["copies"][0]["grade"]["mail"]["undecided"] == "yes"
+    assert seen["T"]["copies"][1]["grade"]["mail"]["position"] == "no"
+    assert all(g["stable"]["cpu_credit"] for g in seen.values())
+    assert [
+        (a, v["copy"])
+        for a, g in seen.items()
+        for v in g["copies"]
+        if v["review"]["exact"]
+    ] == [("P", 1)]
+    assert sum(g["counts"]["section"] for g in seen.values()) == 9
+    assert not any(
+        g["counts"]["boundary"] or g["counts"]["corrected"] for g in seen.values()
+    )

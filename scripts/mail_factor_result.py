@@ -9,7 +9,7 @@ from scripts import mail_factor_score as tally
 h, need, q, s = study.h, study.need, study.q, study.s
 DOC = study.DOC.with_name("MAIL_FACTOR.json")
 SEALED = "5c6a1c5e2c9129b651a40299f86c358757009c161c2ea985a954f396e801abc5"
-DIGEST = None
+DIGEST = "33750573dfda87a0868fc806dbd42d6c7f0fdf31fbe9178fd4cc0459d44df933"
 
 
 def assessments(paper, raw):
