@@ -8,7 +8,7 @@ from scripts import cart_stall_result as prior
 
 h, need = prior.h, prior.need
 DOC = prior.DOC.with_name("STALL_HISTORY.json")
-DIGEST = None
+DIGEST = "95995d320ac9649ac9ca6455a3e10968cc5eeb55b8133b8ddfed8cf8efbf379d"
 MS = 1_000_000
 INTERVALS = (100, 1000)
 BUDGETS = (0, 50, 500)
