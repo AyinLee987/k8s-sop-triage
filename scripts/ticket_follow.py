@@ -7,7 +7,7 @@ from scripts import ticket_trace as traces
 
 t, h, need = traces.t, traces.h, traces.need
 DOC = t.DOC.with_name("TICKET_FOLLOW.json")
-DIGEST = None
+DIGEST = "0668fcc4be608e2dfff047b144556a17c275f81bec9f7dacd04a23b4d3781187"
 ARMS = "ABDM"
 FOLDER = "ticket405-follow"
 
