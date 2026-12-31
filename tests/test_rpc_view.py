@@ -37,8 +37,22 @@ def test_all_code_and_infra_records_match_published_page():
     assert all(len(q["answers"]) == 4 and len(q["trace"]) == 20 for q in infra.values())
     assert infra["q001"]["trace"][0][3] == [3712, 0, 633.04]
     assert infra["q001"]["target"] == "productcatalogservice"
+    assert infra["q049"]["initial"] == ["redis", "hold"]
+    assert all(
+        x == ["checkoutservice", "send"] for x in infra["q049"]["answers"].values()
+    )
     assert (
         infra["q049"]["target"] == infra["q049"]["truth"]["service"] == "emailservice"
     )
     assert sum(q["target"] is None for q in infra.values()) == 22
+    assert infra["q037"]["outside"] == [[900, 0], [635, 7]]
+    assert infra["q044"]["outside"] is None
+    for row in code.values():
+        assert set(row["checks"]) == {"T", "M"}
+        for mode in row["checks"].values():
+            assert set(mode) == {"A", "G", "S"}
+            for item in mode.values():
+                if item is not None:
+                    assert len(item) == 2 and item[0] in v.witness.s.STEPS
+                    assert item[1] in ("yes", "no")
     assert v.render({**code, **infra}) == v.PAGE.read_text(encoding="utf8")

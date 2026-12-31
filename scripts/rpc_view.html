@@ -101,6 +101,27 @@ td:first-child{font-weight:700}td:first-child::before,#trace td:nth-child(2)::be
 </article>
 <article><h2 id="title"></h2><div id="decisions"></div><p id="legend" class="note"></p></article>
 </div>
+<section id="audit">
+<div class="row">
+<h2>复核员能指出哪一步选错了服务吗？</h2>
+<div class="row" role="group" aria-label="选择要检查的轨迹">
+<button id="named">原名轨迹</button><button id="masked">匿名轨迹</button>
+</div></div>
+<p id="route"></p><p class="note" id="expected"></p>
+<table id="steps"></table>
+<p class="note">三组各看同一份初答和加日志终稿，只改一句提醒。复核员独立判断能否放行。只计算拦截原愿派的效果，原暂缓决定保持不动。</p>
+<details id="totals"><summary>查看这组 30 张的定位和拦截结果</summary>
+<table id="aggregate"></table>
+<p class="note">定位全对要求同时判对两轮。首次错位只在有过错误的工单中统计，无法判断计为未中。拦住误派越多越好，误拦正确派单越少越好。</p>
+</details></section>
+<section id="veto">
+<h2>换过服务后，改对了吗？</h2>
+<p id="initial"></p><table id="switches"></table>
+<p class="note">四组沿用同一份初判。只看是否换过服务，无法区分改对和换成另一错。</p>
+<hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+<h2>交接前检查同侧报错</h2><p id="signals"></p><p id="held"></p>
+<p class="note">这里只检查原来愿派且选了首行记录方的稿件。资源与网络组在原始判断时没有收到这张日志表，这些统计用于事后回放。</p>
+</section>
 <section id="logs"><h2>日志里是谁在报错？</h2>
 <p class="note">每格是命中报错词的行数 / 总行数。绿色底纹标出首行记录方和接口目标。末列为两窗命中占比之差。</p>
 <table id="logTable"></table></section>
@@ -160,6 +181,9 @@ function menu(){
     return p&&send(l)&&!hit(x,l)&&(!send(p)||hit(x,p));
   })],
   ["原名初判出错",x=>!hit(x,x.answers.T)],
+  ["复核改坏首选",x=>["T","M"].some(a=>hit(x,x.answers[a])&&!hit(x,x.answers[a+"L"]))],
+  ["同侧提醒仍漏过误派",x=>["T","M"].some(a=>send(x.answers[a+"L"])&&!hit(x,x.answers[a+"L"])&&x.checks[a].S?.[1]==="yes")],
+  ["同侧提醒误拦正确派单",x=>["T","M"].some(a=>send(x.answers[a+"L"])&&hit(x,x.answers[a+"L"])&&x.checks[a].S?.[1]==="no")],
   ["匿名补日志改对",x=>change(x,"M")>0],
   ["匿名补日志改坏",x=>change(x,"M")<0],
   ["原名补日志改对",x=>change(x,"T")>0],
@@ -167,7 +191,10 @@ function menu(){
  ]:[
   ["改派有帮助",x=>effect(x).gain>0],["改派有误伤",x=>effect(x).loss>0]
  ]));
- if(!code)choices.push(["无目标可解析",x=>!x.target]);
+ if(!code)choices.push(["无目标可解析",x=>!x.target],["记录方报错且收到派单",x=>x.trace[0][3]?.[1]>0&&Object.values(x.answers).some(a=>send(a)&&a[0]===x.trace[0][0])]);
+ if(!code&&visible())for(const name of ["换成另一错","复核才错","同一个错延续","初错后改对"]){
+  choices.push([name,x=>Object.values(x.answers).some(a=>category(x,a)===name)]);
+ }
  filter.replaceChildren();
  for(const [label,test] of choices){
   const matches=keys.filter(k=>test(data[k]));
@@ -190,6 +217,81 @@ function fill(id,head,rows){
   cells.forEach((s,i)=>{const cell=tr.insertCell();cell.dataset.label=head[i];cell.textContent=s});
  }
 }
+let mode="T";
+const verdict={first:"仅初次错",review:"仅复核错",both:"两次都错",neither:"两次都对",unknown:"无法判断"};
+const reviewers={A:"普通检查",G:"通用提醒",S:"同侧提醒"};
+function truthStep(x){
+ const f=hit(x,x.answers[mode]),l=hit(x,x.answers[mode+"L"]);
+ return f?(l?"neither":"review"):(l?"first":"both");
+}
+function tally(){
+ const rows=keys.map(k=>data[k]);
+ const wrong=rows.filter(x=>truthStep(x)!=="neither").length;
+ const willing=rows.filter(x=>send(x.answers[mode+"L"]));
+ const bad=willing.filter(x=>!hit(x,x.answers[mode+"L"])).length;
+ const earliest=s=>s==="both"?"first":s;
+ const totals=Object.entries(reviewers).map(([arm,name])=>{
+  let exact=0,first=0,caught=0,blocked=0;
+  for(const x of rows){
+   const v=x.checks[mode][arm],a=x.answers[mode+"L"],answer=truthStep(x);
+   if(!v)continue;
+   if(answer===v[0])exact++;
+   if(answer!=="neither"&&earliest(answer)===earliest(v[0]))first++;
+   if(send(a)&&v[1]==="no"){
+    if(hit(x,a))blocked++;else caught++;
+   }
+  }
+  return [[name,exact+"/"+rows.length,first+"/"+wrong,caught+"/"+bad,blocked+"/"+(willing.length-bad)],false];
+ });
+ fill("aggregate",["提示","定位全对","首次错位","拦住误派","误拦正确派单"],totals);
+}
+function category(x,a){
+ if(hit(x,x.initial))return hit(x,a)?"两次都对":"复核才错";
+ if(hit(x,a))return "初错后改对";
+ return x.initial[0]===a[0]?"同一个错延续":"换成另一错";
+}
+function review(x,reveal){
+ $("audit").hidden=!code;
+ $("veto").hidden=code;
+ if(!code){
+  put("initial","共同初判　"+x.initial[0]+(send(x.initial)?"（愿派）":"（暂缓）"));
+  const labels={A1:"枚举 · 1",B1:"自由填 · 1",A2:"枚举 · 2",B2:"自由填 · 2"};
+  fill("switches",["原稿","初次 → 复核","是否换过服务",reveal?"按注入服务核对":"事后判分"],
+   Object.entries(labels).map(([k,name])=>{
+    const a=x.answers[k];
+    return [[name,x.initial[0]+" → "+a[0],x.initial[0]!==a[0]?"换过":"保留",reveal?category(x,a):"已隐藏"],false];
+   }));
+  const e=x.trace[0][0],n=x.trace[0][3]?.[1],p=x.outside?.[1];
+  const hits=p?.[0]?p[1]:null;
+  const eligible=Object.values(x.answers).filter(a=>send(a)&&a[0]===e).length;
+  const same=n>0&&hits>0?eligible:0;
+  put("signals",e+" 的首行操作后窗报错 "+(n??"缺测")+"，该服务后窗日志命中 "+(hits??"缺测")+"。");
+  put("held","记录方收到 "+eligible+" 次派单。再要求首行有报错会拦 "+(n>0?eligible:0)+" 次，两项均为正拦 "+same+" 次，正数相等拦 "+(n===hits?same:0)+" 次。");
+  return;
+ }
+ const a=x.answers[mode],b=x.answers[mode+"L"],group=x.checks[mode],expect=truthStep(x);
+ $("named").setAttribute("aria-pressed",String(mode==="T"));
+ $("masked").setAttribute("aria-pressed",String(mode==="M"));
+ const show=v=>v[0]+(send(v)?"（愿派）":"（暂缓）");
+ put("route","初次 "+show(a)+" → 加日志 "+show(b));
+ put("expected",reveal?"按注入服务核对　"+verdict[expect]:"已隐藏事后判分");
+ const header=["提示","复核员认为","是否支持派单"];
+ if(reveal)header.push("定位核对","拦截结果");
+ const rows=Object.entries(reviewers).map(([arm,name])=>{
+   const v=group[arm],cells=[name,v?verdict[v[0]]:"缺答",v?(v[1]==="yes"?"支持":"暂缓"):"缺答"];
+   if(reveal){
+    const right=hit(x,b);
+    const outcome=!v?"缺答":!send(b)?"原稿暂缓":v[1]==="yes"?(right?"正确放行":"漏过误派"):(right?"误拦正确派单":"拦住误派");
+    cells.push(!v?"缺答":v[0]==="unknown"?"未定":v[0]===expect?"全对":"有误",outcome);
+   }
+   return [cells,false];
+ });
+ fill("steps",header,rows);
+ $("totals").hidden=!reveal;
+ if(reveal)tally();else $("aggregate").replaceChildren();
+}
+$("named").onclick=()=>{mode="T";draw()};
+$("masked").onclick=()=>{mode="M";draw()};
 function draw(){
  const k=$("pick").value,x=data[k],first=x.trace[0],reveal=visible();
  put("case",k+"　/　"+(code?"RE3-OB":"RE2-OB"));
@@ -223,6 +325,7 @@ function draw(){
  }));
  put("legend",code?"再看只复核原材料。加日志与再看共用同一份初答，两次复核彼此独立。":"A 限定服务名枚举，B 自由填写后核对。旧稿另有指标和原登记。替换只影响愿派且目标不同的记录。");
  $("logs").hidden=!code;$("toggle").hidden=!code;
+ review(x,reveal);
  if(code){
   const logRows=Object.entries(x.logs).map(([name,[a,b]])=>{
    const rate=a[0]&&b[0]?((b[1]/b[0]-a[1]/a[0])*100).toFixed(2)+" 个百分点":"缺测";

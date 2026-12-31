@@ -1,9 +1,11 @@
-"""R337–338. Build the offline comparison from the published records, never from raw replies."""
+"""R337–341. Show the two diagnoses, independent reviews and release vetoes."""
 
 from pathlib import Path
 
 from scripts import rpc_result as rpc
 from scripts import target_result as target
+from scripts import veto_logs
+from scripts import witness_result as witness
 
 h, need = rpc.h, rpc.need
 TEMPLATE = Path(__file__).with_suffix(".html")
@@ -17,11 +19,21 @@ def pack(item):
     return [item["service"], item["dispatch"]]
 
 
+def public_checks():
+    witness.verified()
+    answers = witness.read(h.get(witness.DOC)["block"], witness.s.verified())
+    return {
+        k: {a: [x["wrong"], x["approve"]] if x else None for a, x in group.items()}
+        for k, group in answers.items()
+    }
+
+
 def code():
     result = rpc.verified()
     joined, labels, plan = rpc.stitch(h.get(rpc.DOC)["last"])
     logs = rpc.lock.logs.verified()
     _, pages = rpc.lock.r.data.prepare()
+    checks = public_checks()
     need(len(joined) == result["score"]["all"]["n"] == 30)
     return {
         k: {
@@ -30,6 +42,7 @@ def code():
             "aliases": [r[1] for r in pages[k]["M"]],
             "logs": logs[k]["services"],
             "target": plan["rules"][k]["operation"],
+            "checks": {mode: checks[k + mode] for mode in ("T", "M")},
             "answers": {key: pack(v) for key, v in reply.items()},
         }
         for k, reply in joined.items()
@@ -42,6 +55,7 @@ def infra():
     labels = target.archive.truth()
     resolved = target.picks.verified()
     pages = target.picks.t.q.inputs()
+    logs = veto_logs.verified()
     need(len(pages) == report["slices"]["all"]["n"] == 90)
 
     def cell(w):
@@ -50,6 +64,7 @@ def infra():
     return {
         k: {
             "truth": labels[k],
+            "initial": pack(base[k]["first"]),
             "trace": [
                 [
                     r["service"],
@@ -61,6 +76,7 @@ def infra():
                 for r in q["trace"]
             ],
             "target": resolved[k]["choices"]["operation"],
+            "outside": logs[k]["services"].get(q["trace"][0]["service"]),
             "answers": {a: pack(base[k][a]) for a in target.cost.ARMS},
         }
         for k, q in sorted(pages.items())
