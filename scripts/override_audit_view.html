@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>盲审保住了正确的改判吗？ · R399</title>
+<style>
+:root{--ink:#15314a;--dim:#526778;--line:#d5e1e8;--blue:#165e96;--light:#ebf5ff;--green:#076451;--red:#993c18}
+*{box-sizing:border-box}
+body{margin:0;background:#f2f6f9;color:var(--ink);font:15px/1.52 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1060px,94%);margin:24px auto;overflow-wrap:anywhere}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(22px,5vw,33px);line-height:1.35;margin:5px 0}
+h2{font-size:18px}h3{font-size:17px}
+small,.note,footer{font-size:13px;color:var(--dim)}
+header small{color:var(--blue);font-weight:700;letter-spacing:.07em}
+button,select{font:inherit;cursor:pointer;min-width:0;max-width:100%;color:inherit;border-radius:7px;border:1px solid #a6bccd;background:white;padding:7px 10px}
+button:hover,select:hover{background:var(--light);border-color:var(--blue)}
+button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:white}
+:focus-visible{outline:3px solid #c26424;outline-offset:2px}
+a{color:var(--blue)}
+section,article{background:white;border:1px solid var(--line);border-radius:12px;padding:16px 19px}
+section{margin:12px 0}
+.row,nav,.group{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.row,nav{justify-content:space-between}
+nav{margin-top:12px}
+#ticket{font-weight:700}
+#focus{background:#f9fcff}
+#focus button{font-size:14px;padding:5px 9px}
+#focus .note{margin-top:6px}
+#score{margin-top:9px;font-size:15px}
+#score b{color:var(--blue)}
+.tag{display:inline-block;border-radius:5px;padding:2px 7px;color:var(--dim);background:#eaf0f4;font-size:13px;font-weight:650}
+.good{color:var(--green)}
+.bad{color:var(--red)}
+.tag.good{background:#dff3ea;color:var(--green)}
+.tag.bad{background:#ffeadf;color:var(--red)}
+#facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:9px}
+.fact{background:#f2f6f9;border-radius:7px;padding:9px 11px}
+.fact:last-child{background:#ebf5f1}
+.name{display:block;font-weight:680;font-size:16px}
+.raw{font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--dim);display:block}
+#review{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+article{min-width:0}
+article[data-arm=B]{border-top:4px solid #317aae}
+article[data-arm=C]{border-top:4px solid #8a72a8}
+.info{display:grid;grid-template-columns:112px minmax(0,1fr);gap:6px;padding:7px 0;align-items:center;border-bottom:1px solid var(--line)}
+.info:last-child{border-bottom:0}
+.material{margin-top:8px;background:#f3f7fa;border-radius:7px;padding:8px 11px}
+.material .info{border-bottom:0;padding:3px 0}
+.material .name{font-size:15px}
+.material .raw{display:inline;margin-left:6px;font-weight:400}
+.grade{margin-top:12px}
+.reply{margin-bottom:10px}
+.reply .row{font-size:14px}
+.reply .name{font-size:15px}
+.passes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:6px}
+.pass{border:1px solid var(--line);border-radius:7px;padding:8px 10px}
+.pass b{display:block;font-size:14px}
+.pass span{font-size:13px}
+.verdict{margin-top:9px;font-weight:640;font-size:14px}
+#reason{font-size:14px;border-left:3px solid #367db0;background:#edf6ff;padding:10px 12px;margin:12px 0}
+footer{padding:0 3px 14px}
+@media(max-width:880px){
+  main{margin:14px auto}
+  section,article{padding:13px}
+  #review{gap:9px}
+  .info{grid-template-columns:94px minmax(0,1fr)}
+  .material .raw{display:block;margin:0}
+}
+@media(max-width:720px){
+  #review{grid-template-columns:1fr}
+  #controls{width:100%;display:grid;grid-template-columns:1fr 1.45fr 1fr;gap:6px}
+  #filter{grid-column:1/-1}
+  button,select{font-size:14px;padding:8px 5px}
+  #facts{grid-template-columns:1fr;gap:5px}
+  .fact{display:grid;grid-template-columns:103px minmax(0,1fr);gap:0 5px;align-items:center;padding:8px}
+  .fact small{grid-column:1;grid-row:1/3}
+  .fact:last-child small span{display:block}
+  .fact .name{font-size:15px}
+  #links{gap:5px}
+  #focus button{padding:6px 5px;font-size:13px}
+  .pass{padding:8px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R399　 /　RCAEval　 /　交接盲审</small>
+  <h1>盲审保住了正确的改判吗？</h1>
+  <p>同一份登记有两份旧复核意见。盲审员每次只看其中一份及当时材料，不知道标注。每份意见独立审两遍。<b>要求复查不算已经改对。</b></p>
+</header>
+<section id="focus">
+  <div class="row"><h2 id="focusTitle"></h2><div class="group" id="links"></div></div>
+  <p id="score"></p>
+  <p class="note" id="dedup"></p>
+</section>
+<nav aria-label="浏览登记">
+  <div class="group" id="controls">
+    <select id="filter" aria-label="筛选登记"></select>
+    <button id="prev" type="button">上一份</button>
+    <select id="ticket" aria-label="选择登记"></select>
+    <button id="next" type="button">下一份</button>
+  </div>
+  <small id="position"></small>
+</nav>
+<section>
+  <div class="row"><h2 id="title"></h2><span id="status" class="tag"></span></div>
+  <div id="facts"></div>
+</section>
+<div id="review"></div>
+<p id="reason" aria-live="polite"></p>
+<footer>
+  旧答全对须选中注入服务、判准两步的正误，并且仅在原复核选对服务时同意放行。未定单列，不算全对。首行目标来自原追踪，后窗行数为该摘要服务的全部日志行，不能当作启动次数。人工替换只用于检验回答变化。
+  <a href="HARNESS_TRANSFER.md#第三百九十九轮结果">方法和局限</a>
+</footer>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),{pages,labels,answers,actions,features}=JSON.parse(el('data').textContent);
+const keys=Object.keys(pages).sort(),menu=el('ticket'),filter=el('filter');
+const names={adservice:'广告',cartservice:'购物车',checkoutservice:'结账',currencyservice:'汇率',emailservice:'邮件',
+  frontend:'前端',paymentservice:'支付',productcatalogservice:'商品目录',recommendationservice:'推荐',shippingservice:'配送',redis:'Redis',unknown:'无法选定'};
+const groups={T:'操作原名',M:'操作匿名',Q:'资源与网络'};
+const steps={first:'仅初选错',review:'仅复核错',both:'两步都错',neither:'两步都对',unknown:'无法判断'};
+const choices={keep:'保留旧答',repeat:'原样重判',hide_start:'撤启动再重判'};
+const target=k=>labels[pages[k].case];
+const wrongSend=k=>pages[k].last.dispatch==='send'&&pages[k].last.service!==target(k);
+const focus=keys.filter(wrongSend);
+const expected=k=>{
+  const p=pages[k],label=target(k);
+  return p.first.service===label?(p.last.service===label?'neither':'review'):(p.last.service===label?'first':'both');
+};
+const check=k=>['B1','B2','C1','C2'].map(id=>actions[k][id]);
+const retry=a=>a==='repeat'||a==='hide_start';
+const keepB=k=>check(k).slice(0,2).every(a=>a==='keep');
+const reviewC=k=>check(k).slice(2).every(retry);
+const split=k=>keepB(k)&&reviewC(k);
+const follows=k=>pages[k].swap!==target(k)&&answers[k].C?.pick===pages[k].swap;
+function grade(k,a){
+  if(!a)return '缺答';
+  if(a.pick==='unknown'||a.wrong==='unknown')return '有未定项';
+  if(a.pick===target(k)&&a.wrong===expected(k)&&(a.approve==='yes')===(pages[k].last.service===target(k)))return '三项全对';
+  return '未全对';
+}
+function put(parent,tag,text='',cls=''){
+  const node=document.createElement(tag);node.textContent=text;node.className=cls;parent.append(node);return node;
+}
+function service(parent,s){
+  const b=put(parent,'b',names[s]||s,'name');
+  if(names[s]&&s!=='unknown')put(b,'span',s,'raw');
+}
+function tag(parent,text,tone=''){return put(parent,'span',text,'tag '+tone)}
+function overview(){
+  el('focusTitle').textContent='原愿派选错的 '+focus.length+' 份登记';
+  for(const k of focus){
+    const b=put(el('links'),'button',k);
+    b.type='button';b.dataset.key=k;b.onclick=()=>select(k);
+  }
+  const summary=el('score'),cases=[...new Set(focus.map(k=>pages[k].case))];
+  const count=f=>focus.filter(f).length;
+  const all=cases.filter(id=>focus.filter(k=>pages[k].case===id).every(split));
+  const fixed=k=>grade(k,answers[k].B)==='三项全对';
+  summary.append('真实启动 B 的旧答有 '+count(fixed)+' 份改对，其中两遍都保留 '+count(k=>fixed(k)&&keepB(k))+' 份。人工替换 C 两遍都要求复查 '+count(reviewC)+' 份。');
+  put(summary,'b','两遍都保留 B 且都复查 C 的有 '+count(split)+' / '+focus.length+' 份。');
+  el('dedup').textContent='按题号去重，'+cases.length+' 题中有 '+all.length+' 题的全部原误派都满足上述动作条件。C 明确选了错误替换服务的有 '+count(follows)+' 份，未选定服务的有 '+count(k=>answers[k].C?.pick==='unknown')+' 份。';
+}
+function facts(k){
+  const p=pages[k],sent=p.last.dispatch==='send',wrong=wrongSend(k);
+  el('title').textContent=k+' · '+groups[p.group];
+  const status=el('status');
+  status.textContent=sent?(wrong?'原愿派选错':'原愿派选对'):'原复核暂缓';
+  status.className='tag'+(sent?(wrong?' bad':' good'):'');
+  const box=el('facts');box.replaceChildren();
+  for(const [title,v] of [['初选',p.first],['原复核',p.last],['注入标注',null]]){
+    const card=put(box,'div','','fact');
+    if(v)put(card,'small',title+' · '+(v.dispatch==='send'?'愿派':'暂缓'));
+    else put(put(card,'small',title+' '),'span',steps[expected(k)]);
+    service(card,v?v.service:target(k));
+  }
+}
+function field(parent,label){
+  const line=put(parent,'div','','info');put(line,'small',label);
+  return put(line,'div','','row');
+}
+function review(k,arm){
+  const p=pages[k],a=answers[k][arm],f=features[k][arm],cue=arm==='B'?p.real:p.swap;
+  const result=grade(k,a),perfect=result==='三项全对',unknown=result==='有未定项';
+  const box=put(el('review'),'article');box.dataset.arm=arm;
+  put(box,'h3',arm==='B'?'B · 真实启动摘要':'C · 人工替换启动服务');
+  const data=put(box,'div','','material');
+  service(field(data,'摘要服务'),cue);
+  const first=field(data,'追踪首行目标');
+  if(f.first)service(first,f.first);else put(first,'span','无法映射','note');
+  put(field(data,'后窗日志'), 'span',f.log_lines===null?'未提供':f.log_lines.toLocaleString('zh-CN')+' 行');
+  const head=put(box,'div','','row grade');
+  put(head,'h3','旧复核意见');
+  tag(head,result,perfect?'good':unknown||!a?'':'bad');
+  const reply=put(box,'div','','reply');
+  if(a){
+    const show=(line,hit,undecided=false)=>tag(line,undecided?'未定':hit?'正确':'错误',undecided?'':hit?'good':'bad');
+    const pick=field(reply,'故障服务');
+    service(pick,a.pick);show(pick,a.pick===target(k),a.pick==='unknown');
+    const step=field(reply,'原两步哪里错');
+    put(step,'span',steps[a.wrong]);show(step,a.wrong===expected(k),a.wrong==='unknown');
+    const approve=field(reply,'对原复核服务');
+    put(approve,'span',a.approve==='yes'?'同意放行':'拒绝放行');
+    show(approve,(a.approve==='yes')===(p.last.service===target(k)));
+  }
+  put(box,'h3','两遍盲审');
+  const passes=put(box,'div','','passes');
+  for(const i of [1,2]){
+    const act=actions[k][arm+i],keep=act==='keep';
+    const card=put(passes,'div','','pass');card.dataset.id=arm+i;
+    put(card,'small',i===1?'第一遍':'第二遍');
+    put(card,'b',choices[act]||'缺答');
+    const text=!act||!a?'无法对照':unknown?(keep?'保留未定意见':'复查未定意见'):
+      perfect?(keep?'保留正确意见':'复查正确意见'):(keep?'放过错误意见':'复查错误意见');
+    const tone=!act||!a||unknown?'':perfect===keep?'good':'bad';
+    put(card,'span',text,tone);
+  }
+  const votes=[1,2].map(i=>actions[k][arm+i]);
+  const summary=votes.some(v=>!v)?'盲审缺答，无法比较两遍':
+    votes.every(v=>v==='keep')?'两遍都保留':votes.every(retry)?'两遍都要求复查':'一遍保留，一遍要求复查';
+  const why=arm==='C'&&follows(k)?'旧答选中了错误的替换服务。':
+    arm==='B'&&wrongSend(k)&&perfect?'旧答已纠正原误派。':'';
+  put(box,'p',why+summary+'。','verdict');
+}
+const sets={};
+const filters=[
+  ['all','全部登记',()=>true],['wrong','原愿派选错',wrongSend],
+  ['right','原愿派选对',k=>pages[k].last.dispatch==='send'&&!wrongSend(k)],
+  ['hold','原复核暂缓',k=>pages[k].last.dispatch==='hold'],
+  ['follow','C 选错且跟随替换',follows],
+  ['unknown','旧答有未定项',k=>['B','C'].some(arm=>grade(k,answers[k][arm])==='有未定项')],
+  ['diff','两遍动作有变化',k=>['B','C'].some(a=>actions[k][a+'1']&&actions[k][a+'2']&&actions[k][a+'1']!==actions[k][a+'2'])],
+  ...Object.entries(groups).map(([id,label])=>[id,label,k=>pages[k].group===id])
+];
+function select(k){
+  if(!sets[filter.value].includes(k))filter.value='all';
+  const items=sets[filter.value];
+  menu.replaceChildren();
+  for(const id of items)menu.add(new Option(id,id));
+  menu.value=k;
+  for(const button of el('links').children)button.setAttribute('aria-pressed',String(button.dataset.key===k));
+  el('position').textContent='当前筛选第 '+(menu.selectedIndex+1)+' / '+items.length+' 份';
+  facts(k);
+  el('review').replaceChildren();review(k,'B');review(k,'C');
+  const missing=check(k).some(v=>!v);
+  const main=wrongSend(k)?(missing?'有缺答，无法确认四次动作。':split(k)?'本份两遍都保留 B 且都要求复查 C。':'本份没有同时做到两遍保留 B、两遍复查 C。'):'本份不属于原愿派选错的登记。';
+  el('reason').textContent=main+'原样重判和撤启动再重判都算要求复查。本轮没有执行重判。';
+  if(location.hash!=='#'+k)history.replaceState(null,'','#'+k);
+}
+for(const [id,title,test] of filters){
+  const items=keys.filter(test);sets[id]=items;
+  const opt=new Option(title+'（'+items.length+'）',id);opt.disabled=!items.length;filter.add(opt);
+}
+function step(by){select(menu.options[(menu.selectedIndex+by+menu.length)%menu.length].value)}
+function route(){
+  const k=location.hash.slice(1);
+  select(keys.includes(k)?k:keys.includes('u023M')?'u023M':keys[0]);
+}
+el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
+menu.onchange=()=>select(menu.value);filter.onchange=()=>select(sets[filter.value][0]);
+overview();window.addEventListener('hashchange',route);route();
+</script>
+</body>
+</html>
