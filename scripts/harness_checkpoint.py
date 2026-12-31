@@ -2736,6 +2736,26 @@ def evidence_review_observation(folder):
     )
 
 
+def stall_concurrent_observation(folder):
+    for name, digest in (
+        (
+            "STALL_CONCURRENT.json",
+            "677756a76bfbc9e9e5bf5d842604d7fd25f92f024b2da2153d82a9328a2109e5",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for stall_concurrent_observation")
+    return (
+        "**[购物车与 Redis 同时暂停](HARNESS_TRANSFER.md#第四百四十七轮结果)** "
+        "购物车先恢复的 12 笔，总耗时减读缓存往返都漏掉购物车停顿。健康检查都答正常，但响应耗时全部提示。不能据此把两段延迟相加。"
+    )
+
+
 def route_choice_observation(folder):
     for name, digest in (
         (
@@ -8055,6 +8075,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{stall_concurrent_observation(folder)}
 
 {route_choice_observation(folder)}
 
