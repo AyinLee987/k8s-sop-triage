@@ -92,7 +92,7 @@ footer{font-size:14px;color:#486175;margin-top:12px}
 <main>
 <h1>GetCart 超时前后，回包到了哪一步？</h1>
 <p>A 延迟购物车给客户端的回包，B 延迟 Redis 给购物车的回包，H 不加等待。
-下拉框依次列出请求编号、实验分组和超时上限（毫秒）。Docker 完成行的 HTTP 状态与客户端的 gRPC 结果分开记录。</p>
+按编号和实验分组选取两笔请求，比较各自的超时上限和实际返回。Docker 完成行的 HTTP 状态与客户端的 gRPC 结果分开记录。</p>
 <nav><span>从发起算起，单位毫秒。圆点为事件，橙线为该笔客户端实际返回时刻。</span>
 <button id="reset">恢复对照</button></nav>
 <table>
@@ -113,7 +113,7 @@ const {requests,pair}=JSON.parse(el("data").textContent);
 const byId=new Map(requests.map(r=>[String(r.seq),r]));
 const left=el("left"),right=el("right");
 for(const select of [left,right]){
-  for(const r of requests) select.add(new Option("#"+r.seq+" · "+r.arm+" · "+r.limit_ms, r.seq));
+  for(const r of requests) select.add(new Option("#"+r.seq+" · "+r.arm, r.seq));
 }
 const events=[
   ["发起","start"],["客户端实际返回","client_ms"],["Docker 写入完成行","logged_ms"],
@@ -138,6 +138,7 @@ function draw(){
     th.scope="row";th.textContent=label;tr.append(th);
     for(const r of rows) fill(tr.insertCell(),r);
   }
+  line("超时上限",(td,r)=>td.textContent=r.limit_ms+" ms");
   line("客户端 gRPC",(td,r)=>{
     td.textContent=r.code==="DEADLINE_EXCEEDED"?"超时":r.code;
     if(r.code==="DEADLINE_EXCEEDED" || r.issue){

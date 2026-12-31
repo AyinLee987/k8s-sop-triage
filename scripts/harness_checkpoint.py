@@ -2744,7 +2744,7 @@ def cart_frames_observation(folder):
         ),
         (
             "CART_FRAMES.html",
-            "7547b295f4a59dfc1fc9be59ecc8cacca2c0a6cf5f935eaf78a7a725e9a5f19e",
+            "bfef3d59a1cdecddea9600b62e5d2b9d6332748e42acb1a697f422be128bb78e",
         ),
     ):
         if (
