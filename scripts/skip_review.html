@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline'">
+<title>哪些交接稿可以跳过复核？ · R364</title>
+<style>
+:root{font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;color:#173147;background:#f5f7f6;--line:#d6e2e3;--teal:#095966}
+*{box-sizing:border-box}body,h1,h2,p{margin:0}header{background:#11394a;color:white}
+main,.top{width:min(1060px,94%);margin:auto;padding:20px 0}header p{font-size:14px;color:#c9eaeb}
+h1{font-size:clamp(21px,4vw,30px);margin:3px 0}h2{font-size:17px}
+section{background:white;border:1px solid var(--line);border-radius:10px;padding:15px;margin-bottom:14px}
+.controls,#totals{display:grid;grid-template-columns:2fr 1.4fr 1fr;gap:12px}
+label,small,.note{font-size:14px;color:#465f6e}select{display:block;font:inherit;font-size:15px;background:white;color:var(--teal);width:100%;min-height:42px;margin-top:4px;border:1px solid #9bb6bd;border-radius:6px;padding:6px}
+select:focus-visible{outline:3px solid #d78d27;outline-offset:1px}
+#reason{margin:12px 0}#totals{grid-template-columns:repeat(4,1fr);font-variant-numeric:tabular-nums}
+#totals div{background:#edf5f5;border-radius:6px;padding:9px 12px}
+strong{display:block;color:#104755;font-size:clamp(21px,3vw,26px)}
+#cost,#risks,#matched{margin-top:9px;font-size:14px}#matched{border-left:3px solid #439989;padding:5px 10px;background:#f1f7f5}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:12px 0 8px}
+th,td{text-align:left;padding:7px 5px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+th{background:#f1f5f5;color:#415967;font-weight:500}
+.gain{background:#e4f5ed;color:#0b5843}.loss{background:#ffede2;color:#8c3d16}
+.gain td:last-child,.loss td:last-child{font-weight:600}
+@media(max-width:760px){
+ main,.top{padding:13px 0}section{padding:10px}.controls,#totals{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+ label:first-child{grid-column:1/-1}select{font-size:14px;padding:4px}#totals div{padding:7px}
+ thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ table,tbody{display:block}tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--line);margin-bottom:8px;border-radius:6px;padding:6px}
+ td{border:0;padding:2px 4px}td:first-child,td:nth-child(2){grid-column:1/-1}
+ td:first-child{font-weight:600}td:before{content:attr(data-label);display:block;font-size:12px;color:#465f6e}
+ td:first-child:before{display:none}
+}
+</style>
+<header><div class="top">
+<p>集群排障　/　交接复核　/　R364</p>
+<h1>哪些交接稿可以跳过复核？</h1>
+<p>19 个既有现场 · 用原始证据决定是否送审，再看旧改稿能否通过</p>
+</div></header>
+<main>
+<section>
+<div class="controls">
+<label>送审策略<select id="policy">
+<option value="keep">原稿 · 全部跳过</option><option value="full">全送 · 所有可复核现场</option>
+<option value="U">U · 唯一异常探针</option><option value="A">A · 缺少明确机制</option>
+<option value="B">B · 缺机制或方向相反</option><option value="C" selected>C · 仅确认一致时跳过</option>
+</select></label>
+<label>改稿采纳规则<select id="rule"><option value="T">T · 按证据选稿</option><option value="all">直接采纳</option></select></label>
+<label>查看轮次<select id="copy"><option value="1">第一遍</option><option value="2">第二遍</option></select></label>
+</div>
+<p id="reason"></p>
+<div aria-live="polite">
+<div id="totals">
+<div><small>本遍调用</small><strong id="calls"></strong></div>
+<div><small>较全送少调用</small><strong id="saved"></strong></div>
+<div><small>本遍通过</small><strong id="passed"></strong></div>
+<div><small>两遍都通过</small><strong id="stable"></strong></div>
+</div>
+<p id="cost"></p><p id="risks" class="note"></p><p id="matched"></p>
+</div>
+</section>
+<section>
+<h2>逐场核对</h2>
+<p class="note">机制取自原清单，建连方向来自独立 TCP 测量。改善或退步按本遍最终稿与原稿的整题通过情况标记。</p>
+<table><thead><tr><th>现场</th><th>唯一探针目标</th><th>原报机制</th><th>建连方向</th><th>送审</th><th>选稿</th><th>原稿</th><th>最终结果</th></tr></thead>
+<tbody id="rows"></tbody></table>
+<p class="note">未安排改稿的现场沿用原稿，不计节省。未定表示机制尚不明确，建连无方向时无法据此确认机制。</p>
+</section>
+<p class="note">离线重放 R322 的既有记录。调用和 token 用量按历史请求反推，未测实际等候时间、费用或采集成本。重复测量保留在各自现场，不能视为独立新题。</p>
+</main>
+<script>
+"use strict";
+const source=<!--REVIEW-->;
+const el=id=>document.getElementById(id);
+const reasons={
+ keep:"所有现场沿用原稿，作为起点。",
+ full:"凡有改稿记录均送审。选 T 时再根据证据决定是否保留原稿。",
+ U:"只有原清单可解析、探针指向唯一异常服务时才送审。",
+ A:"在 U 范围内，只送原清单未列该服务或其机制未定的现场。",
+ B:"在 A 的基础上，原报应用或网络与独立建连方向相反时也送审。",
+ C:"在 U 范围内，只有独立建连方向与同服务的唯一明确机制一致时才跳过。无方向仍送审。"
+};
+const terms={app:"应用",network:"网络",cpu:"CPU",unknown:"未定"};
+const verdict={yes:"通过",no:"未过",split:"判分分歧"};
+const headers=Array.from(document.querySelectorAll("th"),n=>n.textContent);
+const fmt=n=>n.toLocaleString("zh-CN");
+function render(){
+ const policy=el("policy").value,rule=el("rule").value,i=Number(el("copy").value)-1;
+ const {groups,cases,matched}=source,g=groups[policy],score=g[rule],size=Object.keys(cases).length;
+ el("reason").textContent=reasons[policy];
+ el("calls").textContent=g.count;
+ el("saved").textContent=groups.full.count-g.count;
+ el("passed").textContent=score.copies[i]+"/"+size;
+ el("stable").textContent=score.stable+"/"+size;
+ const [input,output,cache]=g.tokens[i];
+ el("cost").textContent="本遍 token　输入 "+fmt(input)+"（含缓存 "+fmt(cache)+"）　输出 "+fmt(output);
+ const losses=score.vs_full_T;
+ el("risks").textContent="以全送后按 T 选稿为基准，两遍共 "+losses.whole.length+" 份由通过变为未通过，丢失 "+losses.credit.length+" 项真因得分，"+losses.extra.length+" 份多报增加。";
+ const random=el("matched");
+ random.hidden=policy!=="C"||rule!=="T";
+ if(!random.hidden)random.textContent="同预算对照　按有无建连方向分层，在 U 内随机抽取同量现场。两遍都通过的场数平均为 "+matched.mean.toFixed(2)+"，"+matched.at_least+"/"+matched.total+" 种选法达到或超过 C。";
+ const body=el("rows");
+ body.replaceChildren();
+ for(const [id,r] of Object.entries(cases)){
+  const available=r.arm!=null&&r.revised.length>0;
+  const send=available&&r.send[policy];
+  const take=send&&(rule==="all"||r.take[i]);
+  const final=take?r.revised[i]:r.old;
+  const change=final==="yes"&&r.old!=="yes"?"gain":final!=="yes"&&r.old==="yes"?"loss":"";
+  const tr=body.insertRow();tr.className=change;
+  const values=[id,r.target??"无唯一目标",terms[r.claim]??r.claim??"—",terms[r.direction]??"无方向",
+   !available?"未安排":send?"送审":"跳过",take?"采纳改稿":"保留原稿",verdict[r.old],
+   verdict[final]+(change==="gain"?" ↑ 改善":change==="loss"?" ↓ 退步":"")];
+  values.forEach((v,j)=>{const cell=tr.insertCell();cell.textContent=v;cell.dataset.label=headers[j]});
+ }
+}
+for(const id of ["policy","rule","copy"])el(id).onchange=render;
+render();
+</script>
+</html>
