@@ -10,7 +10,7 @@ s, h, need = e.s, e.h, e.need
 FIRST = s.DOC / "ENUM_FIRST.json"
 DOC = s.DOC / "ENUM_READINGS.json"
 FIRST_DIGEST = "9f202321665e6c7bf045e996a1b3f65939902c6c1668bc73240f51379b42ed69"
-DIGEST = None
+DIGEST = "e8f3e304c7e0f6e51e359b1fcc814e1590f07fd456f5da853ab7c21d885c3806"
 
 
 def audit(part, lock, r):
