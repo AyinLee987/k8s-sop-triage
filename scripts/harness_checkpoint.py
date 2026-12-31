@@ -2736,6 +2736,31 @@ def evidence_review_observation(folder):
     )
 
 
+def cap_priority_check(folder):
+    for name, digest in (
+        (
+            "CART_LIMIT.json",
+            "3f91d8aa6986734b7200722221de6264889d4421c5118e3a66bde67f7ccb0ee1",
+        ),
+        (
+            "CAP_PRIORITY.json",
+            "04c5ddb570f828d5db37402bbebfe313f739fc68c8ae43d7af90c72ab5516d20",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for cap_priority_check")
+    return (
+        "**[同为 30m，按节流比例查前两对，只选中一对中位数相差至少 25 ms 的](HARNESS_TRANSFER.md#第三百五十五轮结果)。** "
+        "购物车的 4 对实测里，节流最频繁的一对整程中位数仅差 5.84 ms，P95 却差 89.14 ms。"
+        "四对尾延迟都改善。保留节流作为查证线索，先区分要改善的是典型请求还是最慢一批。"
+    )
+
+
 def cap_audit_check(folder):
     for name, digest in (
         (
@@ -5540,6 +5565,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{cap_priority_check(folder)}
 
 {cap_audit_check(folder)}
 
