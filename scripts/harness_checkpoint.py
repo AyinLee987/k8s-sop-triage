@@ -2736,6 +2736,27 @@ def evidence_review_observation(folder):
     )
 
 
+def unchanged_check_observation(folder):
+    for name, digest in (
+        (
+            "UNCHANGED_CHECK.json",
+            "bee3fdf32fc2063d1c79d9253b78396d9753c1802bac711b2e201be0558a58ed",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for unchanged_check_observation")
+    return (
+        "**[前后两次选的一样，还要复核吗？](HARNESS_TRANSFER.md#第四百零八轮同名检查)** "
+        "商城只重读指标，86 张前后同名中有 25 张依然选错。补追踪后 65 张同名中仍有 3 张两次都错。"
+        "服务名变化可以提示复核，保持原判不能作为免审依据。"
+    )
+
+
 def code_review_observation(folder):
     for name, digest in (
         (
@@ -7025,6 +7046,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{unchanged_check_observation(folder)}
 
 {code_review_observation(folder)}
 
