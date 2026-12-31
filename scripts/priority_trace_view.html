@@ -36,6 +36,13 @@ details{padding:8px 0}summary{cursor:pointer;font-weight:600;font-size:14px}deta
 #replay .small{padding-bottom:12px}
 #replay .flex button{white-space:normal;text-align:left}
 #strip button.cut{box-shadow:0 -4px 0 #006a63}
+#handoff{border-top:1px solid var(--rule);margin-bottom:16px}
+#handoff h3{margin-top:10px}
+.handoff-row{display:grid;grid-template-columns:1fr 1.1fr 1.1fr;gap:16px;font-size:13px;padding:12px 6px;border-top:1px solid var(--rule)}
+.handoff-row small{display:block;margin-bottom:4px}.handoff-row .tag{margin:4px 0}
+.handoff-row>b{align-self:start}.handoff-row b{font-size:14px}
+.handoff-row .link{font-family:Consolas,monospace}
+@media(max-width:720px){.handoff-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}.handoff-row>div:first-child{grid-column:1/-1}}
 @media(max-width:820px){.grid{grid-template-columns:1fr}.stat{padding:0 12px}.stat b{display:block}.stats p{font-size:12px}article,aside,.controls{padding:15px}.stats{margin:14px 0}.nav{gap:6px}.ctrl button{padding:6px 9px}}
 @media(max-width:460px){.stat b{font-size:23px}.stat{padding:0 8px}.stats{padding:16px 0}#strip{gap:2px}main{padding-top:18px}.stats .tag{display:none}.nav button{font-size:13px}#filter{width:100%}}
 </style>
@@ -60,11 +67,12 @@ details{padding:8px 0}summary{cursor:pointer;font-weight:600;font-size:14px}deta
 <div class="ctrl"><button id="alert">发出前提醒</button><button id="first">首批失败回包</button><button id="end">交卷</button></div></div>
 </section>
 <details class="controls" id="replay">
-<summary>Sol 独立回放 · 第 8 批之后怀疑谁？</summary>
+<summary>Sol 独立回放 · 中途怀疑谁，交接后选了谁？</summary>
 <div class="between"><p>沿用这次调查的工单和回包摘录。下方选择由 6.2 Sol high 另外作答，不代表原调查员当时的判断。</p>
-<button id="cut">跳到登记时刻</button></div>
+<div class="ctrl"><button id="cut">第 8 批登记</button><button id="finish">查看三组交接</button></div></div>
 <div id="snapshot"></div>
 <p class="small">点请求号可回到对应轮次。引用只表明请求已返回。服务名与注入对象逐项核对，机制、因果和整份报告另评。</p>
+<div id="handoff"></div>
 </details>
 <div class="grid">
 <article><div class="between"><h2 id="heading"></h2><span class="small" id="status"></span></div>
@@ -152,6 +160,39 @@ function registration(r,show){
   }).join(""):'<p>'+(e.refs?"本次未定":"登记无效")+'</p>')+
   (show?'<p>当时尚未列入的注入服务　'+(remaining.join("、")||"无")+'</p>':"");
 }
+function handoff(r,show){
+ const box=$("handoff"),e=r.registration;
+ box.replaceChildren();
+ if(s<2*r.batches.length-3){box.hidden=true;return}
+ box.hidden=false;
+ const display=values=>values.length?values.join("、"):"空名单";
+ const arms=[["A","隐藏名单",null],["B","保留原名单",Object.keys(e.refs||{})],["C","随机名单",e.sham]];
+ const names=v=>Object.keys(v||{});
+ const exact=v=>v&&names(v).length===e.targets.length&&e.targets.every(x=>x in v);
+ function output(v,i){
+  let body="<small>第 "+i+" 遍</small>";
+  if(!v)return body+"无效";
+  if(!names(v).length)return body+"未定";
+  for(const [name,n] of Object.entries(v)){
+   const step=r.batches.findIndex(b=>b.some(c=>c[0]===n))*2+1;
+   body+="<div>"+name+" "+at(step,code(n))+"</div>";
+  }
+  if(show){
+   const extra=names(v).filter(x=>!e.targets.includes(x));
+   const lost=e.targets.filter(x=>!(x in v));
+   if(extra.length)body+="<p>多报 "+display(extra)+"</p>";
+   if(lost.length)body+="<p>漏列 "+display(lost)+"</p>";
+  }
+  return body;
+ }
+ box.innerHTML="<h3>同一份完整调查的回包摘录</h3><p>每组独立作答两遍。只有接班时看到的名单不同。"+
+  (show?"本题注入服务为 "+display(e.targets)+"。":"")+"</p>"+
+  arms.map(([a,label,list])=>{
+   const repeat=[e.final[a+"1"],e.final[a+"2"]];
+   const verdict=!show?"":repeat.some(v=>!v)?tags("有无效回答"):repeat.every(exact)?tags("两遍列全且无多报","green"):repeat.some(exact)?tags("仅一遍全对","orange"):tags("两遍均未全对","red");
+   return '<div class="handoff-row"><div><b>'+a+"　"+label+"</b><p>"+(list===null?"未提供":display(list))+"</p>"+verdict+"</div><div>"+output(repeat[0],1)+"</div><div>"+output(repeat[1],2)+"</div></div>";
+  }).join("");
+}
 function draw(){
  const r=list[cur],end=r.batches.length;
  s=+$("seek").value;
@@ -168,6 +209,7 @@ function draw(){
  }).join("");
  if($("replay").open)$("strip").children[r.registration.cut-1].classList.add("cut");
  registration(r,show);
+ handoff(r,show);
  $("heading").textContent=done?"调查结束":"第 "+t+" 轮请求";
  $("status").textContent=done?"无新增请求":batch.length+" 条"+(reply?"已返回":"待发");
  const current=batch.filter(x=>r.alert.includes(x[0])).map(x=>x[0]);
@@ -197,6 +239,7 @@ function draw(){
 $("seek").oninput=draw;$("reveal").onchange=draw;
 $("replay").ontoggle=draw;
 $("cut").onclick=()=>jump(2*list[cur].registration.cut-1);
+$("finish").onclick=()=>jump(+$("seek").max-1);
 $("filter").onchange=()=>filter(list[cur].case);
 $("case").onchange=()=>select(list.findIndex(r=>r.case===$("case").value));
 $("prev").onclick=()=>select(Math.max(0,cur-1));$("next").onclick=()=>select(Math.min(list.length-1,cur+1));
@@ -205,7 +248,8 @@ $("end").onclick=()=>jump(+$("seek").max);
 $("alert").onclick=()=>jump(2*list[cur].trigger-2);
 $("first").onclick=()=>jump(2*list[cur].reference-1);
 document.addEventListener("click",e=>{const b=e.target.closest("button[data-step]");if(b)jump(+b.dataset.step)});
-if(location.hash==="#relay"){$("replay").open=true;filter("FL03-r1")}
+if(location.hash==="#handoff"){$("replay").open=true;filter("FL03-r1");$("finish").click()}
+else if(location.hash==="#relay"){$("replay").open=true;filter("FL03-r1")}
 else if(location.hash==="#upstream"){$("filter").value="upstream";filter("FL03-r1");jump(+$("seek").max)}
 else filter("FL08-r2");
 </script>

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from scripts import harness_session as h
 from scripts import priority_visibility as view
-from scripts import relay_checkpoint, upstream_result
+from scripts import relay_checkpoint, relay_result, upstream_result
 from triage import boutique
 from triage.redecision import require
 
@@ -164,6 +164,7 @@ def frames():
 def add_registration(results):
     stage = relay_checkpoint.verified()
     plan = relay_checkpoint.s.verified()
+    replies = handoff_replies(stage, plan)
     require(stage["initial"].keys() == results.keys())
     for j, (k, _) in plan["first"].items():
         p = plan["pages"][k]
@@ -180,7 +181,21 @@ def add_registration(results):
             "short": p["early"]["abridged"],
             "refs": mark["refs"] if mark is not None else None,
             "targets": stage["truth"][k],
+            "sham": stage["sham"][k],
+            "final": replies[k],
         }
+
+
+def handoff_replies(stage, plan):
+    block = relay_result.verified()["last"]
+    selected = relay_result.unpack(block, stage, plan)
+    out = {k: {} for k in selected}
+    for j, (k, arm) in plan["last"].items():
+        mark = block["part"]["records"][j]["marks"]
+        refs = mark["refs"] if mark is not None else None
+        require(selected[k][arm] == (list(refs) if refs is not None else None))
+        out[k][arm] = refs
+    return out
 
 
 def add_mentions(results):

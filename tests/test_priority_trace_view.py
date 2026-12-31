@@ -28,6 +28,19 @@ def test_embedded_records_and_filter_counts():
     assert sum(len(set(x["refs"]) - set(x["targets"])) for x in early) == 20
     assert sum(x["short"] for x in early) == 468
     assert sum(x["available"] for x in early) == 523
+    comparison = v.relay_result.verified()["comparison"]
+    for arm in "ABC":
+        slots = [arm + i for i in "12"]
+        exact = [
+            r["case"]
+            for r in data
+            if all(
+                set(r["registration"]["final"][a] or {})
+                == set(r["registration"]["targets"])
+                for a in slots
+            )
+        ]
+        assert exact == comparison["arms"][arm]["exact_cases"]
     assert sum(len(r["notes"]) for r in data) == 2
     assert {r["case"]: r["upstream"] for r in data if r["upstream"]} == {
         "FL03-r1": [{"service": "cartservice", "peer": False, "logs": [4, 5, 23, 24]}],
@@ -48,6 +61,13 @@ def test_embedded_records_and_filter_counts():
             assert services.keys() <= v.boutique.SERVICES
             for turns in services.values():
                 assert set(turns) <= set(r["notes" if ch == "todo" else "speech"])
+        reg = r["registration"]
+        assert len(reg["sham"]) == len(reg["refs"])
+        assert set(reg["final"]) == set(v.relay_result.score.RUNS)
+        for reply in reg["final"].values():
+            if reply is not None:
+                assert reply.keys() <= v.boutique.SERVICES
+                assert set(reply.values()) <= {e[0] for b in r["batches"] for e in b}
         assert r["exact"] == bool(r["alert"] and r["alert"] == r["first"])
         assert not r["batches"][-1]
         if r["trigger"]:
