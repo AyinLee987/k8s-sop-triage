@@ -8,7 +8,7 @@ from statistics import median
 from scripts import harness_session as h
 
 DOC = Path(__file__).resolve().parents[1] / "docs" / "CART_DEADLINE.json"
-DIGEST = None
+DIGEST = "c369e2034323f00e2498269c78899402afede66643bf80b9f79277e00d26859f"
 ARMS = "HAHBBHA"
 LIMITS = (120, 800, 800, 120) * 4
 TIMEOUT = "DEADLINE_EXCEEDED"
