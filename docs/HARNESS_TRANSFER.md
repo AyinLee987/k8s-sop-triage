@@ -10979,3 +10979,11 @@ R337 每张代码题有原名、匿名两种呈现。沿用 R339 同一批 180 �
 - **缺测。** 2,095,206 行中，1,749,146 行落在时间窗内、属于候选且正文非空。30 × 16 个单据与服务配对中，243 个每段至少 10 行，237 个至少一段为零。18 张注入服务缺段（邮件 12、广告 6），这 18 张都有部分日志。不能把间断当作无异常。只用一段比较，分界前已有 18 张推荐，分界后第一段为 22 张。此对照只反映短期变化。
 - **三张误派。** u023、u026、u028 的邮件端各学到一个模板。后四段未匹配行数均为 3、0、0、0。第 4 段出现的已知模板没有在后四段消失。全量选法反而全部指向结账，那里持续出现未匹配消息。主法在前两张没有建议，最后一张也指结账。两版意愿中四次误派都没有改对。
 - **误伤。** 原名愿派的 25 份中主法能提建议 19 份，3 对，16 份由对改错。匿名的 16 份中能提建议 12 份，3 对、8 份由对改错，另 1 份仍错。两版合计可能改坏 24 份，去重 16 张。在各自能提建议的工单上未胜出。用 pyarrow 24.0.0、drain3 0.9.11 执行 `python -m scripts.template_shift --rebuild` 可重建。两次从固定公开快照提取的计数与建议相同。未增加模型调用，也未导出日志原文。
+
+## 第三百八十九轮提案 v1
+
+**故障前后只读启动日志就能猜中服务吗？** 上一轮三张邮件误派都有短暂的 3 行变化。启动可以引导值班员查最近部署，若题库恰好只有注入端启动，也会让离线评测偏乐观。第 337 轮模型只看日志计数，这一步还要核对能影响它哪些可见字段。
+
+- **依据。** [RCAEval §3.2](https://arxiv.org/pdf/2412.17015#page=3)用代码修改注入 RE3，F4 属于错误返回值。[Kubernetes](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)中替换 Pod 模板会触发滚动发布，但启动也可能来自扩容、崩溃重启等。[公开日志字段](https://huggingface.co/datasets/phamquiluan/RCAEval)没有 Pod 身份。[邮件](https://github.com/GoogleCloudPlatform/microservices-demo/blob/main/src/emailservice/email_server.py)、[汇率](https://github.com/GoogleCloudPlatform/microservices-demo/blob/main/src/currencyservice/server.js)、[广告](https://github.com/GoogleCloudPlatform/microservices-demo/blob/main/src/adservice/src/main/java/hipstershop/AdService.java)及[结账](https://github.com/GoogleCloudPlatform/microservices-demo/blob/main/src/checkoutservice/main.go)上游实现用作拟定词表的参考，无法确认采集时的具体版本。
+- **一审。** 同版本第 337 轮 30 张代码题、第 340 轮 90 张资源与网络题，按第 388 轮预处理、16 个候选。强标记为英文短语 listening on、starting to listen、server started、service started、application started、starting（允许其后有 the、一个服务名词或 gRPC）接 service 或 server。弱标记为 profiler、profiling 或 tracing 后接 enabled 或 disabled。忽略大小写，强优先。主选分界后前 150 秒中唯一出现强标记的服务，且该服务前 150 秒有非空日志、无强标记。多服务、无信号、前窗缺测或也有强标记都不选。另报放宽前窗有日志这项条件，以及分界前移和后移各 150 秒的相同规则。先锁定再看标注。两组任务不同，不能把差异都归给代码注入。
+- **二审。** 代码题对每个达第 388 轮行数要求的服务逐行求首段未知与强弱标记交集。对主选服务先看把第一段差距分别放到 0 和 1 能否让持续分或推荐改变，再从该段去掉强弱标记行，按原方法重新等距取 10 行，训练段和其他段不变。对照在同段等量不放回抽删一次，种子为字符串 shift389/ 接匿名号，允许抽到标记行。对照和删除均报行数不足、推荐变化和第 337 轮可见计数变化。未满足原资格仍报计数。若主选只在同一服务成立，不推广。若至少两个服务有命中，且代码题原分界命中数均高于提前与延迟，才列为值得单列的基准对照，始终不拿启动判根因。约 5–10 分钟，不加模型或集群，不保存原文。可执行。
