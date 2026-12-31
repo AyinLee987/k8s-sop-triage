@@ -136,6 +136,29 @@ def context(folder, row):
     return record["record"], ticket, data, stamp("ready"), stamp("restoring")
 
 
+def timeline(stream, opened):
+    steps = []
+    for call, wire, reply in stream:
+        action = wire["command"][0]
+        state = "ok" if reply is not None else "error"
+        if (
+            reply is None
+            and action == "logs"
+            and pods.missing(call, wire["command"][1])
+        ):
+            state = "missing"
+        steps.append(
+            [
+                round(wire["began"] / 1e9 - opened, 3),
+                round(wire["encoded"] / 1e9 - opened, 3),
+                action,
+                trace.aim(call),
+                state,
+            ]
+        )
+    return steps
+
+
 def seat(folder, row, arm, record, ticket, opened_after, closed_before):
     name = row["seats"][arm]
     d = folder / "seats" / name
@@ -222,6 +245,7 @@ def seat(folder, row, arm, record, ticket, opened_after, closed_before):
             "report": h.digest(answer) if answer else None,
             "roots": trace.source.labels(answer) if answer else None,
             "trace": h.digest([stream, events, issued, registered]),
+            "steps": timeline(stream, opened),
             "checkpoint": outcome,
         },
         answer,
