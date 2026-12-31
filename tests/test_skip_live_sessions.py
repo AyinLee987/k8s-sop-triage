@@ -67,3 +67,16 @@ def test_only_new_work_creates_a_parent(monkeypatch, tmp_path):
     s.play(target, folder, True)
     with pytest.raises(ValueError):
         s.play(target, folder, True)
+
+
+def test_judging_requires_the_previously_sealed_rewrites(tmp_path, monkeypatch):
+    plan = {"x": 1}
+    monkeypatch.setattr(s, "grade_inputs", lambda *args: (s.grades({}), plan))
+    for expected in (None, s.h.digest({"x": 2})):
+        with pytest.raises(ValueError):
+            s.execute(tmp_path, {}, run=True, expected=expected)
+    assert s.execute(tmp_path, {}, run=True, expected=s.h.digest(plan)) == {
+        **plan,
+        "grades": {},
+    }
+    assert not (tmp_path / s.FOLDER).exists()

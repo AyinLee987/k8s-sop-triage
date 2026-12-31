@@ -110,12 +110,10 @@ def review(root, lock, *, run=False):
     return rows, answers
 
 
-def execute(root, lock, *, run=False):
+def grade_inputs(root, lock):
     revisions_, answers = review(root, lock)
     target = grades(answers)
-    _, marks = play(target, root / FOLDER / "grades", run)
-    storage(root)
-    return {
+    return target, {
         "reviews": revisions_,
         "labels": [
             {"job": list(k), "roots": audit.archived.labels(answers[k])}
@@ -123,5 +121,13 @@ def execute(root, lock, *, run=False):
         ],
         "grade_digest": h.digest(target.seal()),
         "jobs": target.jobs,
-        "grades": marks,
     }
+
+
+def execute(root, lock, *, run=False, expected=None):
+    target, plan = grade_inputs(root, lock)
+    if run or expected is not None:
+        need(h.digest(plan) == expected)
+    _, marks = play(target, root / FOLDER / "grades", run)
+    storage(root)
+    return {**plan, "grades": marks}
