@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 
 from scripts import cited_page_result as citation
+from scripts import joint_receipts_result as joint
 from scripts import liveness_result as result
 from scripts import log_index_result as repeat
 from scripts import probe_retention_result as retention
@@ -16,7 +17,8 @@ TAG = "<!--EARLY_READS-->"
 
 
 def frames():
-    rerun = repeat.verified()["scores"]["arms"]
+    first = repeat.verified()
+    rerun = first["scores"]["arms"]
     changes = citation.verified()
     variant = citation.c.verified()["cases"]
     data = result.verified()
@@ -104,6 +106,17 @@ def frames():
                 correct.append(k)
         need(correct == counts["exact_cases"])
     rows[repeat.s.CASE]["repeat"] = {k: v["exact"] for k, v in rerun.items()}
+    for k, report in ((repeat.s.CASE, first), (joint.s.CASE, joint.verified())):
+        grades = report["scores"]["arms"]
+        n = len(report["refs"]) // len(grades)
+        cells = {}
+        for arm, counts in grades.items():
+            cells[arm] = [report["refs"][arm + str(i)] for i in range(1, n + 1)]
+            need(
+                sum(v is not None and v.keys() == truth[k].keys() for v in cells[arm])
+                == counts["exact"]
+            )
+        rows[k]["replicate"] = cells
     return rows
 
 

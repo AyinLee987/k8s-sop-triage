@@ -36,6 +36,17 @@ td.good{background:var(--mint)}.yes{color:#066345}.no{color:#984821}.rule{color:
 #change td:first-child{width:30%}
 #change tbody tr:nth-child(odd){border-top:2px solid var(--line)}
 #change th:last-child{width:20%}
+#replicate{margin-top:16px;overflow-wrap:anywhere}
+#grid{margin:12px 0}
+.rep-row{display:grid;grid-template-columns:220px 1fr;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}
+.rep-row>span{font-size:14px}
+.rep-votes{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px}
+.rep-votes button{font-size:13px;padding:6px 0;font-variant-numeric:tabular-nums}
+.rep-votes button.right{background:#dcf0e8;border-color:#a2cfc0;color:#154b3e}
+.rep-votes button.wrong{background:#f9eadc;border-color:#e6b78f;color:#7c3d16}
+.rep-votes button[aria-pressed=true]{outline:2px solid var(--blue);outline-offset:1px}
+#inspection{font-size:14px;padding:9px 12px;background:#eff4f7}
+@media(max-width:780px){.rep-row{grid-template-columns:minmax(0,1fr)}.rep-votes{grid-template-columns:repeat(4,minmax(0,1fr))}}
 </style>
 <header><div class="top"><p>集群排障　/　调查交接　/　R352 · R356</p><h1>慢探针能补回哪个服务？</h1>
 <p>11 场既有调查 · 每种材料独立读两遍 · 6.2 Sol high</p></div></header>
@@ -71,6 +82,13 @@ td.good{background:var(--mint)}.yes{color:#066345}.no{color:#984821}.rule{color:
 <p class="quiet" id="origin"></p>
 <div id="quota"></div>
 <p class="note">R353 事后核对。原始对象的旧版和当前版由控制者身份与连续修订号配对，只看 server。当前 Pod 声明与新版一致。摘录没有完整对象，不能断定所有字段都消失。没有同窗限流计数，降配只能提示复查。</p>
+</section>
+<section id="replicate" hidden>
+<div class="line"><h2 id="rep-title"></h2><label><input type="checkbox" id="rep-grade"> 显示判分</label></div>
+<p class="quiet" id="rep-note"></p>
+<div id="grid"></div>
+<p id="inspection" aria-live="polite"></p>
+<p class="note">每格是一次独立判断。点击数字可看原选择。# 指引用编号，未定是有效的空名单。显示判分后，✓ 表示整张名单全对，× 包含漏报、多报或未定。</p>
 </section>
 <p class="note">模型收到工单、脱敏查询摘录和对应附表，没有原报告。查询按服务器发送间隔分段，编号是原工具顺序。检查窗口和业务采样相近。只比较服务名单，不据此认定故障机制、影响大小或最早跑偏的一步。</p>
 </main>
@@ -157,6 +175,41 @@ function changes(){
  el("variants").innerHTML="<table><thead><tr><th>材料</th><th>第 "+i+" 遍选择及引用</th>"+(grade?"<th>四遍中全对</th>":"")+"</tr></thead><tbody>"+cells+"</tbody></table>";
 }
 el("sample").onchange=changes;
+function replicates(){
+ const cells=rec.replicate, grade=el("grade").checked;
+ el("replicate").hidden=!cells||el("view").value!=="time";
+ el("rep-grade").checked=grade;
+ el("grid").replaceChildren();el("inspection").textContent="";
+ if(el("replicate").hidden)return;
+ const names=rec.repeat?
+  {FR:"完整，必须引用",FZ:"完整，允许综合",DR:"撤 #13，必须引用",DZ:"撤 #13，允许综合"}:
+  {F:"完整记录",A:"撤 #14",B:"撤 #3、#13",N:"撤 #3、#13、#14",K:"对照，撤 #2、#12、#15"};
+ el("rep-title").textContent=rec.repeat?"复测 · 引用要求会影响选择吗？":"复测 · 同时撤掉三页，判断会变吗？";
+ el("rep-note").textContent=rec.repeat?"允许综合时，可以用 0 表示无法给出单页引用。":"#14 是目录日志。#3 是事件，#13 是结账日志。对照组同样撤掉三页，工具类型和字数未能完全匹配。";
+ for(const [arm,label] of Object.entries(names)){
+  const row=document.createElement("div"),strip=document.createElement("div"),title=document.createElement("span");
+  row.className="rep-row";strip.className="rep-votes";
+  let total=0;
+  cells[arm].forEach((v,index)=>{
+   const b=document.createElement("button"), items=v&&Object.entries(v);
+   const ok=v!==null&&items.length===Object.keys(rec.gold).length&&items.every(([n])=>Object.hasOwn(rec.gold,n));
+   total+=Number(ok);
+   const verdict=v===null?"无效":items.length===0?"未定":items.length===1?"#"+items[0][1]:items.length+" 项";
+   const description=label+" · 第 "+(index+1)+" 遍　"+(v===null?"无效":items.map(([n,i])=>n+(i===0?" · 综合":" #"+i)).join("、")||"未定");
+   b.textContent=(grade&&v!==null?(ok?"✓ ":"× "):"")+verdict;
+   b.setAttribute("aria-label",description);b.setAttribute("aria-pressed","false");
+   if(grade&&v!==null)b.className=ok?"right":"wrong";
+   b.onclick=()=>{
+    el("grid").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed","false"));
+    b.setAttribute("aria-pressed","true"); el("inspection").textContent=description;
+   };
+   strip.append(b);
+  });
+  title.textContent=label+(grade?"　"+total+"/"+cells[arm].length:"");row.append(title,strip);el("grid").append(row);
+ }
+ el("grid").querySelector("button").click();
+}
+el("rep-grade").onchange=()=>{el("grade").checked=el("rep-grade").checked;render()};
 function render(){
  selected=Object.hasOwn(source,location.hash.slice(1))?location.hash.slice(1):"FL04";
  rec=source[selected];
@@ -170,6 +223,7 @@ function render(){
  const grade=el("grade").checked;
  release(grade);
  changes();
+ replicates();
  el("gold").hidden=!grade;
  el("gold").textContent=grade?"参考服务　"+Object.keys(rec.gold).join("、")+"。只核对名单，未评机制。":"";
  if(grade){
