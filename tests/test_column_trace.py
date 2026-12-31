@@ -77,3 +77,26 @@ def test_changed_request_table_is_rejected():
     text = page.trace.PAGE.read_text(encoding="utf8")
     with pytest.raises(ValueError):
         page.request_index(text.replace('"batches":[[[1,', '"batches":[[[2,', 1))
+
+
+def test_displayed_decisions_are_the_frozen_eight_per_report(cases):
+    from scripts import column_result as r
+
+    obj = r.verified()
+    plan = page.setup.verified()
+    actual = page.setup.values(obj["block"], plan)
+    assert len(plan["jobs"]) == 336
+    for k, row in cases.items():
+        assert sorted(row["votes"]) == sorted(r.score.RUNS)
+        for code, refs in row["votes"].items():
+            assert actual[k][code] == (None if refs is None else list(refs))
+            if refs:
+                assert all(str(i) in row["requests"] for i in refs.values())
+        assert set(row["truth"]) <= set(row["services"])
+    for arm in page.setup.ARMS:
+        keys = sorted(
+            k
+            for k, row in cases.items()
+            if all(set(row["votes"][arm + s] or {}) == set(row["truth"]) for s in "12")
+        )
+        assert keys == obj["comparison"]["arms"][arm]["exact_cases"]

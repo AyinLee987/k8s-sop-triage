@@ -79,6 +79,21 @@ footer p+p{margin-top:7px}
 [hidden]{display:none!important}
 @media(max-width:950px){.steps{grid-template-columns:1fr 1fr}.duo{grid-template-columns:1fr}.grid{grid-template-columns:1fr 1fr}.controls{gap:12px}}
 @media(max-width:570px){main{width:94%;padding-top:15px}.controls{align-items:stretch;flex-direction:column;gap:9px}.line select{flex:1}.quick{gap:6px 12px;margin-bottom:15px}.panel{padding:14px 11px}.mode{padding:10px 8px}.mode strong{font-size:13px}.mode span{height:19px;width:19px;margin-right:4px;font-size:13px}.mode b{font-size:13px}.mode small{font-size:12px}.steps{gap:6px}.grid{grid-template-columns:1fr}.rstable :is(td,th){padding:7px 3px;font-size:12px}.rstable td .num{font-size:13px}.rstable small{font-size:11px}.id{font-size:13px}.rstable .ver{font-size:12px}.fraction{font-size:20px}.top{letter-spacing:0}}
+.reply{display:grid;grid-template-columns:minmax(140px,.68fr) repeat(2,minmax(0,1fr));gap:10px;border-top:1px solid var(--rule);padding:13px 10px}
+.reply[data-active=true]{background:#eff9f5;border-left:3px solid var(--teal);padding-left:7px}
+#matrix{margin-top:13px}
+.reply button{background:transparent;padding:0 3px;text-align:left;color:var(--teal);font-weight:600;border:none;min-height:31px;overflow-wrap:anywhere}
+.reply button:hover{text-decoration:underline}
+.reply b{display:block;font-size:13px;color:var(--muted);font-weight:500}
+.vote{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.vote a{font-size:13px}
+.diff{font-size:13px;color:var(--amber);overflow-wrap:anywhere}
+#judge{overflow-wrap:anywhere}
+#truthSwitch{display:flex;align-items:center;min-height:38px;cursor:pointer;font-size:14px}
+#truthSwitch input{width:16px;height:16px;accent-color:var(--teal)}
+.win{color:var(--teal);font-size:13px}
+@media(max-width:780px){.reply{grid-template-columns:repeat(2,minmax(0,1fr))}.reply>div:first-child{grid-column:1/-1}.reply .vote button{font-size:13px}.vote{gap:1px 5px}.reply .tag{margin-left:6px}.reply{gap:5px 10px}}
+@media(max-width:450px){.reply{grid-template-columns:minmax(0,1fr);gap:7px}.reply>div:first-child{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap}.trial+.trial{border-top:1px dashed var(--rule);padding-top:6px}.reply .vote button{font-size:14px;padding-left:0}}
 </style>
 <main>
 <header>
@@ -108,7 +123,13 @@ footer p+p{margin-top:7px}
 <div id="caveat" class="note" hidden></div>
 <p id="method" class="foot sub"></p>
 </section>
-<section class="panel" id="answers" hidden></section>
+<section class="panel" id="answers" hidden>
+ <div class="between"><h2>接班人怎么选</h2><label id="truthSwitch"><input type="checkbox" id="reveal"> 显示注入服务与判分</label></div>
+ <p class="sub">6.2 Sol high 每组独立登记两遍。点服务名查看该组证据，点请求号核对当时的来源。</p>
+ <p class="note" id="judge" hidden></p>
+ <div id="matrix"></div>
+ <p class="sub foot">全对要求恰好列出全部注入服务。每项只引一条已返回请求，不能证明模型完成了两份材料的交叉核对。未定表示交回空名单。</p>
+</section>
 <details class="panel" id="all"><summary id="allTitle">同一份调查中的其他服务</summary><div id="grid" class="grid"></div></details>
 <footer><p>只核第 8 批已收到的材料。版本表按完整对象或完整列计，片段里可能仍有可读字段。未显示的数值不当作零。</p>
 <p>共享标记仅表示同一调查、同一服务内的版本名称对应。它不验证 Kubernetes 所有者关系。Pod 的限流可能发生在边车容器，也可能与用户故障无关。</p>
@@ -178,6 +199,33 @@ function measure(s){
   return '<div class="metric">'+top+label+'</div>'+(pct===null?'<p>窗口计数缺测</p>':'<div class="between"><span class="fraction">'+n+' / '+total+'</span><strong>'+pct.toFixed(1)+'%</strong></div><div class="bar"><i style="width:'+pct+'%"></i></div>')+'<small>请求 '+w+' 秒　'+(reported!==w?'表尾标注约 '+reported+' 秒':'表尾与请求一致')+'</small></div>'
  }).join("")+(s.metrics.length?'<p class="annotation">受限周期数 / 有任务可运行的周期数。这个比例不能用作请求失败率。各窗口分别列出。</p>':'<p class="annotation">尚未收到本服务的窗口计数。</p>')
 }
+const toolNames={jq:"对象查询",metrics:"Pod 指标",log:"日志",table:"资源表"};
+function votes(row){
+ const enabled=Boolean(row.votes);$("answers").hidden=!enabled;
+ if(!enabled)return;
+ const show=$("reveal").checked;
+ $("judge").hidden=!show;
+ $("judge").textContent=show?"注入服务　"+row.truth.join("、"):"";
+ function score(v){
+   if(!v)return null;
+   const extra=Object.keys(v).filter(n=>!row.truth.includes(n)),miss=row.truth.filter(n=>!Object.hasOwn(v,n));
+   return extra.length||miss.length?'<p class="diff">'+[extra.length?"多报 "+extra.join("、"):"",miss.length?"漏列 "+miss.join("、"):""].filter(Boolean).join("　")+'</p>':'<p class="win">全对</p>'
+ }
+ function entry(m,r){
+    const v=row.votes[m+r];
+    const selections=v?Object.entries(v).map(([n,i])=>'<div class="vote"><button type="button" data-service="'+n+'" data-mode="'+m+'">'+n+'</button>'+link(i)+'<small>'+toolNames[row.requests[i][1]]+'</small></div>').join(""):"";
+    const empty=v?"未定":"无效作答";
+    return '<div class="trial"><b>第 '+r+' 遍</b>'+(selections||'<p>'+empty+'</p>')+(show&&v?score(v):"")+'</div>'
+ }
+ $("matrix").innerHTML=Array.from(letters).map((m,i)=>{
+   const left=row.votes[m+"1"],right=row.votes[m+"2"];
+   const same=left&&right&&JSON.stringify(Object.keys(left).sort())===JSON.stringify(Object.keys(right).sort());
+   const status=!left||!right?"缺有效答卷":same?"两遍一致":"两遍有分歧";
+   return '<div class="reply" data-active="'+(m===arm)+'"><div><button type="button" data-mode="'+m+'">'+m+'　'+modes[i]+'</button><div><span class="tag '+(same?"neutral":"caution")+'">'+status+'</span></div></div>'+entry(m,"1")+entry(m,"2")+'</div>'
+ }).join("")
+}
+$("matrix").onclick=e=>{const t=e.target.closest("button[data-mode]");if(!t)return;go(key,t.dataset.service||name,t.dataset.mode);$("steps").scrollIntoView({block:"start"})};
+$("reveal").onchange=()=>votes(data[key]);
 function draw(){
  const row=data[key],s=row.services[name],at=cases.indexOf(key),status=shownStatus(s,arm),info=s.status[arm];
  $("paper").value=key;$("svc").value=name;$("pos").textContent=(at+1)+" / "+cases.length;
@@ -197,6 +245,7 @@ function draw(){
  $("caveat").innerHTML=special.map(([i,p])=>link(i)+" 有 "+p[1]+" 项不适配固定列，C、D 只显示占位符。这一页的其他信息可能丢失。").join("");
  $("method").textContent=arm+" 组 · "+modes[letters.indexOf(arm)]+"。"+("CD".includes(arm)?"保留修订、时间、副本和业务容器上限，省略镜像等其他配置。":"单页超过 1,600 字符时只取首尾各 800 字符。")+("BD".includes(arm)?"版本和指标回包使用共享标记，字母只区分名称，不表示时间先后。":"Pod 后缀被整体替换，无法直接读取对应的版本名。");
  $("allTitle").textContent="查看同稿全部 "+Object.keys(row.services).length+" 个服务 · "+arm+" 组";
+ votes(row);
  $("grid").replaceChildren();
  for(const [n,y] of Object.entries(row.services)){
    const b=document.createElement("button");b.type="button";b.setAttribute("aria-pressed",String(n===name));

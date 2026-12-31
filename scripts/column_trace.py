@@ -137,7 +137,7 @@ def pack(doc, record, pages, layer, index, config):
     }
 
 
-def frames():
+def evidence():
     source = audit.pages.q.verified()
     records = audit.pages.verified()
     counters = audit.prev.cpu.pages.verified()
@@ -162,6 +162,51 @@ def frames():
         )
         for k in sorted(source)
     }
+
+
+def attach_votes(rows, obj, plan, baseline):
+    """Read only verified service choices and their one request per service."""
+    answers = setup.values(obj["block"], plan)
+    need(answers.keys() == rows.keys() == baseline["truth"].keys())
+    for k, item in rows.items():
+        targets = baseline["truth"][k]
+        need(set(targets) <= set(item["services"]) and targets)
+        item["truth"] = targets
+        item["votes"] = {}
+    for j, (k, run) in plan["jobs"].items():
+        mark = obj["block"]["part"]["records"][j]["marks"]
+        refs = None if mark is None else mark["refs"]
+        if refs is not None:
+            need(list(refs) == answers[k][run])
+            need(
+                all(
+                    str(i) in rows[k]["requests"] and n in rows[k]["services"]
+                    for n, i in refs.items()
+                )
+            )
+        else:
+            need(answers[k][run] is None)
+        need(run not in rows[k]["votes"])
+        rows[k]["votes"][run] = refs
+    for arm in setup.ARMS:
+        exact = []
+        for k, item in rows.items():
+            if all(
+                set(item["votes"][arm + repeat] or {}) == set(item["truth"])
+                for repeat in "12"
+            ):
+                exact.append(k)
+        need(sorted(exact) == obj["comparison"]["arms"][arm]["exact_cases"])
+
+
+def frames():
+    from scripts import column_result
+
+    rows = evidence()
+    attach_votes(
+        rows, column_result.verified(), setup.verified(), column_result.first.verified()
+    )
+    return rows
 
 
 def render(rows):
