@@ -10232,3 +10232,13 @@ R337 每张代码题有原名、匿名两种呈现。沿用 R339 同一批 180 �
 
 - **哪一步能指出问题。** 第 7 次事件返回同时记录付款与配送两个旧 Pod 停止和删除。第 9 次查到当前配送的日志，第 13 次查到付款主容器的日志。第 24、25 次仍查上述两个旧实例，各返回一次 NotFound，之后再无查询。能定位两次无法取回的请求，不能断言它们引起了错误诊断。查询与现场证据留在本地。
 - 现场未向原作者展示独立建连记录。U 会送审，C 会省掉复核，仍按提案补做盲测。首场核验摘要 `7548a9277da15085b34888787ab7914986527fc0aee8b6455ccbfa5847638733`，复位后已封存。计分代码 7e0e9c2a，改稿后封存判卷顺序 c68cd4c4。
+
+## 第三百六十六轮提案 v1
+
+**只靠请求前已经拿到的回包，能否提前标出将要查无 Pod 的那一步？** 在第 365 轮等待期间先锁定方案，独立使用第 322 轮的 19 场旧现场。第 233 轮和本次结账题给出线索，不进入这次评估。不改正在运行的调查。
+
+- **生产判断。** 排障中可能需要回看已退出的实例。Kubernetes v1.36.4 的 [LogLocation](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/registry/core/pod/strategy.go#L555-L568) 先按名读 Pod，再校验容器。[previous](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/) 指该 Pod 的前一次容器实例。若需旧 Pod 的日志，需核对[是否另有留存](https://kubernetes.io/docs/concepts/cluster-administration/logging/)，[GKE 的历史排查](https://docs.cloud.google.com/kubernetes-engine/docs/troubleshooting/introduction-logging)按命名空间、实例和时间找集中记录。实验没有接集中日志。Kubernetes [事件是辅助记录](https://kubernetes.io/docs/reference/kubernetes-api/events/)，[名称能复用](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/)，故只提醒核对。
+- **查证。** 查 arXiv、GitHub、Kubernetes 和 Google Cloud 文档。[StateMirror 预印本](https://arxiv.org/pdf/2610.32648) §5.9 在执行前核必要条件，§8 指出动态状态难判。借用只报告的方式，改为读工具端已有记录。没有重演其仓库实验，也不把存档当作实时查询。[StateWise](https://arxiv.org/abs/2610.05241) 的跨任务记录修订暂缓，本题没有持久错误记录。第 233 轮只回看失败，第 317 轮只核过部分对象，本轮用所有日志请求核误报。
+- **一审。** 发起每次日志请求前，只取同场同命名空间、早已编码的完整无过滤 Pod 表和事件。最近整表缺该全名为 A，同名 Killing 为 K，合取 AK，AK 再加明确的 SuccessfulDelete 为 D。更新的同名读取成功或整表列出时撤回旧的缺失判断。无信息不提醒。另列同名已报查无的工具端记忆，以及全部不提醒。检查当前请求时不读其结果。逐条核对调用、回包和传输号。没有批号，主口径用相邻编码结束到下次发起至少 2 秒分组，只取早一组及更早的证据，另算 1、5 秒与所有已编码。分组不能证明模型已读。
+- **二审。** 锁定脱敏预测后再关联同名 Pod NotFound、其他失败、成功。按场×Pod 分开首次查无和再次查无，列换容器后的成功、涉及题目、请求数、首次可提醒步骤、误报、漏报、精确率和召回率，区分查无后还剩几次额度与实际后续。已知部分历史报错，属探索性复盘。没有新增查表，给出受影响请求上限，不折算成耗时、信用点或过题率。单个查无不标作误诊。
+- **停止。** 若只中重复、仅一题或任一时间口径误扰成功，不建议按该规则介入。简单规则 A 已无误伤且首发全中则停止加条件。复杂条件须在各口径不丢首次命中且严格减少误扰才考虑保留。原档缺时间或回包、不一致均单列，证据链断开不外推。最多 19 份，每份至多 32 次，离线核算，不调用模型或集群。可以执行。
