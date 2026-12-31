@@ -2762,6 +2762,31 @@ def pod_absence_check(folder):
     )
 
 
+def skip_live_check(folder):
+    for name, digest in (
+        (
+            "SKIP_LIVE_INPUT.json",
+            "1c48e732d570d41c7e25c3a2b2126b937ba947e0df4533d62b7db95479f11465",
+        ),
+        (
+            "SKIP_LIVE.json",
+            "ea78937646a28d71aecb661419d56ca159dca75233d0251881191833ce3592d1",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for skip_live_check")
+    return (
+        "**[两场新调查，原稿通过 1/2，复核两遍各通过 2/2](HARNESS_TRANSFER.md#第三百六十五轮结果)。** "
+        "原稿用收件后处理快排除邮件服务，等待却在收件前。补探针和建连后，两稿都保留汇率 CPU 并定位邮件网络。"
+        "只有结账一场符合额外跳过条件，暂不推广。"
+    )
+
+
 def skip_review_check(folder):
     for name, digest in (
         (
@@ -5838,6 +5863,8 @@ def checkpoint(folder=ROOT):
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
 
 {pod_absence_check(folder)}
+
+{skip_live_check(folder)}
 
 {skip_review_check(folder)}
 
