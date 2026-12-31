@@ -144,7 +144,7 @@ def summarize(table):
 def score(part):
     initial = first.verified()["result"]["table"]
     _, task = first.review_task()
-    valid, cost = first.audit(task, part, True)
+    valid, cost = first.audit(task, part)
     table = {}
     for k, entry in initial.items():
         target = entry["target"]

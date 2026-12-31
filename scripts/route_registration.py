@@ -11,7 +11,7 @@ DIGEST = "a95066595cc3ff484616826837cfb9f79bb649642070d73b57d0ebd09b33907b"
 TYPES = {"A": "cart", "B": "redis", "C": "path", "H": "normal"}
 
 
-def audit(task, part, follow=False):
+def audit(task, part):
     need(
         part["seal"] == task.seal()
         and part["jobs"] == task.jobs
@@ -38,10 +38,8 @@ def audit(task, part, follow=False):
             cost["issues"][item["issue"]] += 1
             continue
         obj = {"evidence": "checked", **{k: x for k, x in v.items() if k != "sha"}}
-        if follow:
-            t.old.mark(obj, True)
-        else:
-            t.first_mark(obj)
+        rebuilt = task.decode(j, obj)
+        need({**rebuilt, "sha": v["sha"]} == v)
         need(len(v["sha"]) == 64 and int(v["sha"], 16) >= 0)
         valid[tuple(job)] = v
     cost["seconds"] = round(sum(r["time"] for r in part["records"].values()), 3)
