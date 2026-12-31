@@ -5,7 +5,7 @@ from scripts import leading_name as t
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("LEADING_NAME_RUN.json")
-DIGEST = None
+DIGEST = "fecb9ee1dbf1817ae7bdbd2491398ff229d450d67d85c0287006a8b77d7fc593"
 
 
 def collect(root):
