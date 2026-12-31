@@ -7,7 +7,7 @@ from scripts import code_review_score as scorer
 
 source, h, need = run.t.source, run.h, run.need
 DOC = run.DOC.with_name("CODE_REVIEW_RESULT.json")
-DIGEST = None
+DIGEST = "d9cfcbc9803b371e618b6ca62dace50297d7c3520923e7ad622616a704763355"
 
 
 def labels(d, reader):
