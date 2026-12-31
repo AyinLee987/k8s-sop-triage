@@ -124,7 +124,7 @@ def report(group):
     }
 
 
-def extract(rows, leader, cut, check=None):
+def extract(rows, leader, cut, check=None, observe=None):
     """Select the nearest same-service HTTP ancestor. Retain all unpaired observations."""
     index = {}
     duplicates = set()
@@ -178,6 +178,8 @@ def extract(rows, leader, cut, check=None):
                 "trace": http[0],
                 "outer": kind,
                 "difference": diff,
+                "finish": end(http) - cut,
+                "caller": index[http[0], http[2]][3] if kind == "paired" else None,
                 "overlap": overlap,
             }
         )
@@ -202,6 +204,8 @@ def extract(rows, leader, cut, check=None):
                 "selected": report(groups[best][w] if best else []),
             }
         )
+    if observe and best:
+        observe(groups[best])
     return {
         "interfaces": len(groups),
         "operation": source.tt.safe_name(best, 0) if best else None,
@@ -276,7 +280,7 @@ def validate(packet):
     return packet
 
 
-def collect(progress=None):
+def collect(progress=None, observe=None):
     import pyarrow.parquet as pq
 
     from scripts import query_path_check
@@ -297,7 +301,13 @@ def collect(progress=None):
         need(table.num_rows == meta.at[keys[k], "n_traces"])
         rows = related(table, leader, cut)
         del table
-        record = extract(rows, leader, cut, query_path_check.check)
+        record = extract(
+            rows,
+            leader,
+            cut,
+            query_path_check.check,
+            (lambda pair, key=k: observe(key, pair)) if observe else None,
+        )
         del rows
         need([v["n"] for v in record["windows"]] == [r[0] for r in leads[k][2:4]])
         records[k] = record
