@@ -12775,3 +12775,12 @@ R337 每张代码题有原名、匿名两种呈现。沿用 R339 同一批 180 �
 - **适用范围。** 12 笔各独立读两遍。第 446 轮问这笔异常等待的来源，本轮问同一时期有没有独立异常，两者的题面、证据和干预都变了。不能据此认定上一轮排除购物车一定错误，也没有隔离出某个提示词的效果。暂缓合理，继续查有成本。
 - **简单对照。** 默认保留与模型在是否补查上逐条一致。若能取到专门对齐的健康耗时，按阈值只需提示 12 次，覆盖 6 次真实购物车暂停各两遍。另一半不提示也不代表已经排除。模型初报看不到该记录，不能把两者直接比较成能力差距。暂不追加模型环节。
 - **成本。** Sol high 共 24 次，全部有效，耗时 163.216 秒。输入 265,280 token，含缓存 145,792，输出 3,296。没有开启新容器或复核分支。
+
+## 第四百四十九轮提案 v1
+
+**默认探测能在多少次慢读期间恰好发出？** 上轮另开连接与业务同步。若实际排障只能看 Kubernetes 原生监控，把同步实验当成可用能力会高估覆盖。先复用第 377 轮已归档的真实商城客户端时刻，不改部署。
+
+- **监控差别。** [项目配置](../monitoring/kps-values.yaml#L9-L13)全局抓取 15 秒，[指定的 93.10.0 chart](https://github.com/prometheus-community/helm-charts/blob/kube-prometheus-stack-93.10.0/charts/kube-prometheus-stack/values.yaml#L1813-L1815)默认打开 [probes 端点](https://github.com/prometheus-community/helm-charts/blob/kube-prometheus-stack-93.10.0/charts/kube-prometheus-stack/templates/exporters/kubelet/servicemonitor.yaml#L94-L100)。不代表现场有存档。[Kubernetes v1.36.4](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/prober/worker.go#L145-L202)的周期可被重置，[耗时标签](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/prober/prober_manager.go#L52-L64)不含请求号。[成功或未知才计时](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/kubelet/prober/worker.go#L318-L332)，[gRPC 重新建连](https://github.com/kubernetes/kubernetes/blob/v1.36.4/pkg/probe/grpc/grpc.go#L48-L83)。[直方图](https://prometheus.io/docs/practices/histograms/)不能还原每次时间。第 377 轮的[计数器](../scripts/cart_limit_counts.py#L97-L136)只存结果。
+- **一审修改。** 第 436 轮 8 窗共 192 笔，主看已核 29 笔购物车读 ≥25 ms 且推荐慢的 GET。先用同窗、同 Pod 代次的增量，逐窗取慢读数和存活成功次数中较小者，再列加就绪和含失败、未知的计数上限。只给这 24 笔分配，忽略同期后台流量。每次探测只配一笔。计数不能证明时间重叠。
+- **二审修改。** [客户端](../experiments/business/cart_limit_probe.py)的 GET 起点取计划时点加实测迟发再加 POST 到分界耗时。从分界到 GET 完成包含发起前空隙。假定各段时长可比、前端处理在客户端包围内，GetCart 最早从分界加子段起点开始，最晚在分界加 GET 外长减父段长度再加子段终点结束。不满足则放宽到整个 GET。另报统一放宽到整段 GET。按窗自由设起相，单路和两路理想 10 秒等周期，在半开区间里启动才算可配。分别限制每路成功次数，精确枚举相位和独立指派。另报单路均匀起相期望、每次理想启动允许前后 100 ms 的敏感性、4 笔冲突均按整段可能命中且分母增至 33。两个周期不锁相。
+- **决定。** 单路在主区间即便选最佳相位也不足一半，停止把它当成逐笔同步检查的替代。超过只能说时序未否定，仍没有问题所在的证据。CPU 限额与整进程停顿不同。本轮不评估探测在途、半开区间外持续性异常或一条记录提示多笔的用途，不改第 377 轮验收。无新容器或模型。可执行。
