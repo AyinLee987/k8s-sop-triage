@@ -2736,6 +2736,38 @@ def evidence_review_observation(folder):
     )
 
 
+def override_audit_check(folder):
+    for name, digest in (
+        (
+            "OVERRIDE_AUDIT.json",
+            "7dbf4fc852c45ce0be5c273dfcd31a8f5bc81c360aac7e216133e70e2334280a",
+        ),
+        (
+            "OVERRIDE_AUDIT_RUN.json",
+            "76c1c444907322968234766eca76078839f1814a6e7c50f13f550de0d743ac80",
+        ),
+        (
+            "OVERRIDE_AUDIT_RESULT.json",
+            "780c05f84e8f14e7c3c104da33f18caaacdb976785f30e3e2a45f2ebeda143c5",
+        ),
+        (
+            "OVERRIDE_AUDIT.html",
+            "1096d30d7000cb29a0838d5159581da21a9425da134284bb01c707f2056a8b14",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for override_audit_check")
+    return (
+        "**[盲审能保住真正改对的意见吗？](HARNESS_TRANSFER.md#第三百九十九轮结果)** 四份邮件误派中，连续两遍保留真正纠正且要求重查人工错误的只有一份。"
+        "三份跟假提示选支付的都被拦下，但其中两份给出正确意见时也被要求再查。只评重查决定，未执行修复。"
+    )
+
+
 def source_disagreement_check(folder):
     for name, digest in (
         (
@@ -6758,6 +6790,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{override_audit_check(folder)}
 
 {source_disagreement_check(folder)}
 
