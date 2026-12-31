@@ -1,0 +1,9 @@
+{
+"archive":"a4d5a3f9b89f23a640bf0fe866485033230c4572981c30cd3b94d6f7bdaeb5ab",
+"reference":"cafe366f8ce9b92a5b70d79a2a88450abee34c3a2905cbef6c550edff8dc4213",
+"results":{
+"other":{"A":{"answers":30,"hits":0,"services":{"checkoutservice":17,"frontend":13}},"B":{"answers":30,"hits":0,"services":{"checkoutservice":17,"frontend":13}},"volume":{"answers":19,"hits":0,"services":{"checkoutservice":3,"currencyservice":4,"frontend":10,"productcatalogservice":2}},"miss":{"answers":16,"hits":3,"services":{"currencyservice":3,"frontend":13}},"errors":{"answers":30,"hits":0,"services":{"checkoutservice":15,"frontend":15}},"growth":{"answers":30,"hits":0,"services":{"checkoutservice":15,"frontend":15}}},
+"counts":{"main":{"all":{"n":30,"E":0,"F":0},"both":{"n":30,"E":0,"F":0},"answered":{"E":30,"F":30},"fixed":[],"broken":[],"resolved":[],"dropped":[],"net":0,"services":[],"passed":false},"known":{"all":{"n":30,"E":0,"F":0},"both":{"n":30,"E":0,"F":0},"answered":{"E":30,"F":30},"fixed":[],"broken":[],"resolved":[],"dropped":[],"net":0,"services":[],"passed":false},"no_unknown":{"all":{"n":30,"E":0,"F":0},"both":{"n":30,"E":0,"F":0},"answered":{"E":30,"F":30},"fixed":[],"broken":[],"resolved":[],"dropped":[],"net":0,"services":[],"passed":false},"has_child":{"all":{"n":30,"E":0,"F":0},"both":{"n":6,"E":0,"F":0},"answered":{"E":16,"F":6},"fixed":[],"broken":[],"resolved":[],"dropped":[],"net":0,"services":[],"passed":false}},
+"advance":false
+}
+}
