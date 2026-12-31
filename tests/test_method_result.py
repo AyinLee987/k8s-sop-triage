@@ -1,3 +1,5 @@
+from collections import Counter
+
 import pytest
 
 from scripts import method_result as r
@@ -30,3 +32,26 @@ def test_no_outside_win_from_repeated_uses_of_development_cases():
     assert layers["outside"]["pool"] == 4
     assert layers["new"]["n"] == 30 and layers["new"]["pool"] == 0
     assert layers["new"]["methods"]["same"]["send"] is None
+
+
+def test_reported_service_counts_match_public_index():
+    labels = r.verified()["new_labels"]
+    counts = Counter(row["service"] for row in labels.values())
+    assert counts == {
+        "emailservice": 15,
+        "adservice": 9,
+        "cartservice": 3,
+        "currencyservice": 3,
+    }
+    report = r.DOC.with_name("HARNESS_TRANSFER.md").read_text(encoding="utf8")
+    section = report.split("## 第三百三十五轮结果\n", 1)[1].split("\n## ", 1)[0]
+    expected = "、".join(
+        f"{name} {counts[service]}"
+        for name, service in (
+            ("邮件服务", "emailservice"),
+            ("广告", "adservice"),
+            ("购物车", "cartservice"),
+            ("汇率", "currencyservice"),
+        )
+    )
+    assert expected in section
