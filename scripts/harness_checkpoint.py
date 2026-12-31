@@ -2736,6 +2736,31 @@ def evidence_review_observation(folder):
     )
 
 
+def peer_flow_observation(folder):
+    for name, digest in (
+        (
+            "PEER_FLOW.json",
+            "874987752e970f4b1ef815ceb720a8c3dd4391d6511ee61dc466f6d65300f7bb",
+        ),
+        (
+            "PEER_FLOW_RESULT.json",
+            "c628c1ba2552d6bd6ed49a0a0999f76545d062d32dc0aa7446f86011675669dd",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for peer_flow_observation")
+    return (
+        "**[四个调用方都少查库，能定位到库吗？](HARNESS_TRANSFER.md#第四百一十三轮结果)** "
+        "按对端流量调整只命中 3/6，与直接看跌幅相同。db_003 关闭时，四个调用者各自只连这一个可见库。"
+        "调用从 58,080 次降到 25,965 次，调整后偏差却必定是零。不能据此排除库故障。"
+    )
+
+
 def telecom_coverage_observation(folder):
     for name, digest in (
         (
@@ -7236,6 +7261,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{peer_flow_observation(folder)}
 
 {telecom_coverage_observation(folder)}
 
