@@ -2736,6 +2736,28 @@ def evidence_review_observation(folder):
     )
 
 
+def denial_disagreement_observation(folder):
+    for name, digest in (
+        (
+            "DENIAL_DISAGREEMENT.json",
+            "590942c62e433551d8aba113c48be62f11975fc47155d75ce68886fe7cb4a605",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError(
+                "recheck the source data for denial_disagreement_observation"
+            )
+    return (
+        "**[复核有分歧时才补名字](HARNESS_TRANSFER.md#第四百四十四轮结果)** "
+        "已知两份稿 4/4，去重后核 82 个对象。其余 18 份只有 1 份补到原选之外的参考服务，低于 3 份门槛。"
+    )
+
+
 def exclusion_names_observation(folder):
     for name, digest in (
         (
@@ -7985,6 +8007,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{denial_disagreement_observation(folder)}
 
 {exclusion_names_observation(folder)}
 
