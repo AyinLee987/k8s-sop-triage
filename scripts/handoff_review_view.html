@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>交接时，哪些服务选错了？ · R403</title>
+<style>
+:root{--ink:#143149;--dim:#526779;--blue:#135e98;--light:#ebf5ff;--line:#d4e0e8;--green:#076552;--red:#983713}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#f2f6f9;color:var(--ink);font:15px/1.52 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1070px,94%);margin:23px auto;overflow-wrap:anywhere}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(22px,5vw,33px);line-height:1.35;margin:5px 0}h2{font-size:18px}h3{font-size:16px}
+small,.note,footer{font-size:13px;color:var(--dim)}
+header small{color:var(--blue);font-weight:700;letter-spacing:.07em}
+button,select,label,summary{font:inherit;cursor:pointer;min-width:0}
+button,select{background:white;color:inherit;max-width:100%;border:1px solid #a5bbcc;border-radius:7px;padding:7px 10px;overflow-wrap:anywhere}
+button:hover,select:hover{border-color:var(--blue);background:var(--light)}
+button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+button:disabled{color:var(--dim);background:#f6f8fa;cursor:default}
+:focus-visible{outline:3px solid #bc621f;outline-offset:2px}
+label,input,.group,.row{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+label{min-height:34px;font-size:14px}
+input{width:17px;height:17px;accent-color:var(--blue);margin:0}
+.row{justify-content:space-between;gap:6px 12px}
+section{background:white;border:1px solid var(--line);border-radius:12px;margin:12px 0;padding:16px 19px}
+.note{margin-top:7px}
+#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:7px;margin-top:9px}
+#stats button{text-align:left;padding:9px 11px}
+#stats b{display:block;font-size:23px}
+#stats span{display:block;font-size:14px}
+#ticket{font-weight:680}
+#nav{margin-bottom:10px}
+#first{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:10px 0}
+.card{background:#f1f5f8;border-radius:7px;padding:10px 13px;min-width:0}
+#first .card:first-child{background:var(--light)}
+#first .truth{background:#ecf5f1}
+.name{display:block;font-size:16px;font-weight:680}
+.raw{display:block;color:var(--dim);font:12px/1.5 ui-monospace,Consolas,monospace}
+.tag{display:inline-block;font-size:13px;font-weight:660;color:var(--dim);background:#e9eef2;border-radius:5px;padding:3px 7px}
+.good{color:var(--green);background:#def3e9}
+.bad{color:var(--red);background:#ffeadf}
+#first .tag{margin-top:5px}
+#second,#audit{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.cards .card p{font-size:14px;margin-top:4px}
+.cards .tag{margin-top:5px}
+#stages{font-size:13px;font-weight:600;color:var(--blue)}
+#leads{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+#leads .card b{display:block;font-size:14px;margin:3px 0}
+#leads .card p{font-size:14px}
+details{margin-top:10px}
+summary{color:var(--blue);font-weight:680}
+#jump{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+#jump button{padding:5px 8px;font-size:14px}
+table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:14px;margin:9px 0}
+th,td{border-bottom:1px solid var(--line);text-align:left;padding:8px 6px;vertical-align:top}
+thead th{position:sticky;top:0;background:#edf3f7;font-size:13px;color:var(--dim)}
+tbody tr:first-child{background:var(--light)}
+th:first-child{width:43px}
+#metrics th:last-child{width:29%}
+#trace th:nth-child(2){width:34%}
+#trace th:last-child{width:13%}
+#trace td small{display:block}
+#trace td b{display:block}
+#trace td div{font-size:13px}
+footer{padding:0 3px 14px}
+@media(max-width:820px){
+  section{padding:14px}
+  #stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #stats button{padding:7px 8px}
+}
+@media(max-width:670px){
+  main{margin:14px auto}
+  #controls{display:grid;grid-template-columns:1fr 1.25fr 1fr;width:100%;gap:6px}
+  #filter{grid-column:1/-1}
+  button,select{font-size:14px;padding:7px 6px}
+  #stats span{font-size:13px}
+  #stats b{font-size:20px}
+  #stats{gap:5px}
+  #leads,.cards,#first{grid-template-columns:1fr;gap:6px}
+  .card{padding:9px 10px}
+  #trace,#trace tbody{position:relative;display:block}
+  #trace thead{position:absolute;clip-path:inset(50%);overflow:hidden;height:1px;width:100%}
+  #trace thead th:nth-child(n){width:auto;position:static}
+  #trace tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:8px 0;border:1px solid var(--line);border-radius:7px}
+  #trace tbody th:first-child{width:auto;grid-column:1;padding:6px 8px;grid-row:1}
+  #trace td{border:none;min-width:0}
+  #trace td:last-child{grid-column:2;grid-row:1;text-align:right;border-bottom:1px solid var(--line)}
+  #trace td:last-child::before{content:'变化分 '}
+  #trace td:nth-child(2){grid-column:1/-1;border-bottom:1px solid var(--line)}
+  #trace td[data-label]::before{content:attr(data-label);display:block;color:var(--dim);font-size:12px}
+  #trace td:nth-child(3){border-right:1px solid var(--line)}
+  #metrics th:last-child{width:38%}
+  th:first-child{width:30px}
+  th,td{padding:6px 3px;font-size:13px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R403　 /　RE2-OB　 /　值班交接</small>
+  <h1>交接时，哪些服务选错了？</h1>
+  <p id="intro"></p>
+</header>
+<section>
+  <div class="row">
+    <h2>60 秒初选</h2>
+    <label><input id="reveal" type="checkbox" autocomplete="off">显示注入标注与对错</label>
+  </div>
+  <div id="stats" aria-label="点击筛选工单"></div>
+  <p id="overview" class="note"></p>
+</section>
+<section>
+  <div class="row" id="nav">
+    <div class="group" id="controls">
+      <select id="filter" aria-label="筛选工单"></select>
+      <button type="button" id="prev">上一张</button>
+      <select id="ticket" aria-label="工单编号"></select>
+      <button type="button" id="next">下一张</button>
+    </div>
+    <small id="position"></small>
+  </div>
+  <div class="row"><h2 id="title"></h2><span id="stages"></span></div>
+  <div id="first"></div>
+  <div id="second" hidden></div>
+  <div id="audit" hidden></div>
+  <details id="tickets"><summary>展开当前筛选的全部题号</summary><div id="jump"></div></details>
+</section>
+<section>
+  <div class="row">
+    <h2 id="materials">当时可见的材料</h2>
+    <div id="windows" class="group" aria-label="查看累计后窗"></div>
+  </div>
+  <p id="samples" class="note"></p>
+  <div id="leads"></div>
+  <details id="metricDetails">
+    <summary id="metricTitle"></summary>
+    <table id="metrics" aria-labelledby="metricTitle">
+      <thead><tr><th>序</th><th>指标名</th><th>排序分</th></tr></thead><tbody></tbody>
+    </table>
+  </details>
+  <details id="traceDetails">
+    <summary id="traceTitle"></summary>
+    <p class="note">按跨度完成时刻归窗。每侧列出记录数、P50 与 P90 耗时（毫秒）、有状态的记录数及其中的报错数。记录方可能与接口目标不同，缺失不按零条计。</p>
+    <table id="trace" aria-labelledby="traceTitle">
+      <thead><tr><th>序</th><th>记录方与操作名</th><th>前 600 秒</th><th id="after"></th><th>变化分</th></tr></thead><tbody></tbody>
+    </table>
+  </details>
+</section>
+<footer>从已知注入时刻起算，后窗随时间累计，实际到达时间未知。按注入服务事后核对首选，无法据此确认当时已掌握足够证据。愿派是登记意愿，未执行线上派单。</footer>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),{labels,pages,first,second,audit}=JSON.parse(el('data').textContent);
+const keys=Object.keys(pages).sort(),filter=el('filter'),menu=el('ticket'),reveal=el('reveal');
+const names={adservice:'广告',cartservice:'购物车',checkoutservice:'结账',currencyservice:'汇率',emailservice:'邮件',
+  frontend:'前端',paymentservice:'支付',productcatalogservice:'商品目录',recommendationservice:'推荐',shippingservice:'配送',redis:'Redis',
+  'frontend-check':'前端检查','frontend-external':'外部前端','istio-init':'Istio 初始化',InboundPassthroughClusterIpv4:'入站透传',PassthroughCluster:'透传集群'};
+const faults={loss:'网络丢包',delay:'网络延迟',cpu:'CPU',mem:'内存',disk:'磁盘',socket:'套接字'};
+const steps={first:'仅初选错',second:'仅第二次错',both:'两次都错',neither:'两次都对'};
+const parts={A:'看到上次选择与意愿',B:'隐藏上次选择',D:'按 B 的材料独立复测'};
+const periods=['60',...(second?['180']:[]),...(audit?['600']:[])];
+let key='',period='60',sets={};
+const wrong=(k,a)=>!!a&&a.service!==labels[k].service;
+const initial=k=>wrong(k,first[k]);
+const sent=a=>a?.dispatch==='send';
+const fixed=(k,a)=>initial(k)&&!!a&&!wrong(k,a);
+const sameError=(k,a)=>initial(k)&&a?.service===first[k].service;
+const matched=k=>first[k]&&['A','B','D'].every(a=>second[k]?.[a]);
+const intent=a=>sent(a)?'愿派':'暂缓';
+const fmt=n=>n==null?'缺失':n.toLocaleString('zh-CN',{maximumSignificantDigits:21});
+function put(parent,tag,text='',cls=''){
+  const node=document.createElement(tag);node.textContent=text;node.className=cls;parent.append(node);return node;
+}
+function tag(box,text,tone=''){put(box,'span',text,'tag '+tone)}
+function service(box,name){
+  put(box,'b',names[name]||name,'name');
+  if(names[name])put(box,'span',name,'raw');
+}
+function errors(k,service){
+  if(!service||!first[k]||!second?.[k]?.A)return null;
+  const a=first[k].service!==service,b=second[k].A.service!==service;
+  return a?(b?'both':'first'):(b?'second':'neither');
+}
+function filters(){
+  const list=[['all','全部工单',()=>true],['send','愿派',k=>sent(first[k])],['hold','暂缓',k=>first[k]?.dispatch==='hold']];
+  if(reveal.checked)list.push(['miss','首选错',initial],['sentWrong','愿派错',k=>initial(k)&&sent(first[k])],
+    ['heldWrong','暂缓且错',k=>initial(k)&&!sent(first[k])],['hit','首选对',k=>first[k]&&!initial(k)]);
+  list.push(['empty','首段缺答',k=>!first[k]]);
+  if(second){
+    list.push(['diff','A 与 B 选择不同',k=>second[k]?.A&&second[k]?.B&&second[k].A.service!==second[k].B.service],
+      ['drift','B 与 D 选择不同',k=>second[k]?.B&&second[k]?.D&&second[k].B.service!==second[k].D.service],
+      ['missing2','180 秒有缺答',k=>second[k]&&Object.keys(parts).some(a=>!second[k][a])]);
+    if(reveal.checked)list.push(['kept','A 维持同一错误',k=>sameError(k,second[k]?.A)],
+      ['gain','A 改对',k=>fixed(k,second[k]?.A)],
+      ['loss','A 改坏',k=>first[k]&&!initial(k)&&wrong(k,second[k]?.A)],
+      ['stable','B、D 改对且 A 沿错',k=>matched(k)&&sameError(k,second[k].A)&&fixed(k,second[k].B)&&fixed(k,second[k].D)],
+      ['opposite','A 改对且 B、D 沿错',k=>matched(k)&&fixed(k,second[k].A)&&sameError(k,second[k].B)&&sameError(k,second[k].D)]);
+  }
+  if(audit){
+    list.push(['missing3','600 秒有缺答',k=>audit[k]&&(!audit[k].J||!audit[k].P)]);
+    if(reveal.checked)list.push(['directWrong','J 判错步骤',k=>audit[k]?.J&&errors(k,labels[k].service)&&audit[k].J.wrong!==errors(k,labels[k].service)]);
+  }
+  const prev=filter.value,stats=el('stats');stats.replaceChildren();filter.replaceChildren();sets={};
+  for(const [id,title,test] of list){
+    const items=keys.filter(test);sets[id]=items;
+    const option=new Option(title+'（'+items.length+'）',id);
+    option.disabled=!items.length;filter.add(option);
+    if(['all','send','hold','miss','sentWrong','heldWrong','empty'].includes(id)&&(id!=='empty'||items.length)){
+      const b=put(stats,'button');b.type='button';b.dataset.filter=id;b.disabled=!items.length;
+      put(b,'span',title);put(b,'b',items.length);
+      b.onclick=()=>choose(id);
+    }
+  }
+  filter.value=sets[prev]?.includes(key)?prev:'all';
+  let text='共 '+keys.length+' 张，首段有效 '+(keys.length-sets.empty.length)+' 张，缺答 '+sets.empty.length+' 张。';
+  if(reveal.checked){
+    const services=ids=>new Set(ids.map(k=>labels[k].service)).size;
+    text+='首选错涉及 '+services(sets.miss)+' 个注入服务，其中愿派错涉及 '+services(sets.sentWrong)+' 个。';
+  }
+  if(second)text+=' 180 秒进入 '+Object.keys(second).length+' 张，三组均有答 '+keys.filter(matched).length+' 张。';
+  if(audit)text+=' 600 秒进入 '+Object.keys(audit).length+' 张，两组均有答 '+keys.filter(k=>audit[k]?.J&&audit[k]?.P).length+' 张。';
+  el('overview').textContent=text;
+}
+function showFirst(){
+  const box=el('first'),a=first[key];box.replaceChildren();
+  const card=put(box,'div','','card');
+  put(card,'small','60 秒初选'+(a?' · '+intent(a):''));
+  if(a){
+    service(card,a.service);
+    if(reveal.checked)tag(card,initial(key)?sent(a)?'愿派错':'首选错，已暂缓':'首选对',initial(key)?'bad':'good');
+  }else tag(card,'缺答');
+  if(reveal.checked){
+    const label=labels[key],target=put(box,'div','','card truth');
+    put(target,'small','注入标注 · '+(faults[label.fault]||label.fault));
+    service(target,label.service);
+    if(second?.[key]){
+      const truth=steps[errors(key,label.service)];
+      put(target,'small','初选与 A 对照 · '+(truth||'缺答，无法比较'));
+    }
+  }
+}
+function showSecond(){
+  const box=el('second');box.hidden=!second;if(!second)return;
+  box.replaceChildren();
+  put(box,'h3','180 秒 · 展示上次选择有影响吗？');
+  if(!second[key]){put(box,'p','首段缺答，未进入 180 秒复核。','note');return}
+  put(box,'p','三组都看 60 秒和 180 秒两份榜单。A 额外看到初选服务与派单意愿。','note');
+  const grid=put(box,'div','','cards'),results=second[key];
+  for(const [id,title] of Object.entries(parts)){
+    const card=put(grid,'div','','card'),r=results[id];card.dataset.arm=id;
+    put(card,'small',id+' · '+title);
+    if(!r){tag(card,'缺答');continue}
+    service(card,r.service);
+    put(card,'p',intent(r)+(first[key]?first[key].service===r.service?' · 沿用初选':' · 改选服务':''));
+    if(reveal.checked){
+      const text=!first[key]?(wrong(key,r)?'选错':'选对'):fixed(key,r)?'改对':sameError(key,r)?'维持同一错误':
+        wrong(key,r)?initial(key)?'仍错，换了服务':'改坏':'仍对';
+      tag(card,text,wrong(key,r)?'bad':'good');
+    }
+  }
+  if(reveal.checked&&initial(key)&&matched(key)){
+    if(sets.stable.includes(key))put(box,'p','只有看到初选的 A 沿用了原错误，B、D 都改对。','note');
+    if(sets.opposite.includes(key))put(box,'p','A 改对了，B、D 都沿用了原错误。','note');
+  }
+}
+function showAudit(){
+  const box=el('audit');box.hidden=!audit;if(!audit)return;
+  box.replaceChildren();
+  put(box,'h3','600 秒 · 哪一步选错了？');
+  if(!audit[key]){put(box,'p','两次登记不完整，未进入 600 秒核对。','note');return}
+  put(box,'p','J 看到三份榜单和初选、A 两次登记，直接指出错步。P 只看三份榜单。机械对照把各组最终服务当作参照，逐次比对两份登记。','note');
+  const grid=put(box,'div','','cards'),results=audit[key];
+  const truth=reveal.checked?errors(key,labels[key].service):null;
+  for(const [id,title] of [['J','J 直接判断'],['fromJ','用 J 的服务回看'],['fromP','用 P 的服务回看']]){
+    const card=put(grid,'div','','card'),r=results[id==='fromP'?'P':'J'];card.dataset.arm=id;
+    put(card,'small',title);
+    if(!r){tag(card,'缺答');continue}
+    service(card,r.service);
+    if(reveal.checked)put(card,'small',wrong(key,r)?'最终服务选错':'最终服务选对');
+    const value=id==='J'?r.wrong:errors(key,r.service);
+    put(card,'p',steps[value]||'登记缺答，无法对照');
+    if(truth&&value)tag(card,truth===value?'两步均判准':'未判准',truth===value?'good':'bad');
+  }
+}
+function material(){
+  const available=periods.filter(w=>pages[key][w]);
+  if(!available.includes(period))period=available.at(-1);
+  const p=pages[key][period];
+  el('stages').textContent='本题材料至 '+available.at(-1)+' 秒';
+  for(const b of el('windows').children){
+    b.hidden=!available.includes(b.dataset.window);
+    b.setAttribute('aria-pressed',String(period===b.dataset.window));
+  }
+  el('samples').textContent='前 600 秒有 '+fmt(p.samples[0])+' 个指标样本，后 '+period+' 秒有 '+fmt(p.samples[1])+' 个。两个榜单按各自的分数排序。';
+  const leads=el('leads');leads.replaceChildren();
+  const m=put(leads,'div','','card'),t=put(leads,'div','','card');
+  const [metric,score]=p.metrics[0],[src,op,left,right,change]=p.trace[0];
+  put(m,'small','指标首行');put(m,'b',metric);put(m,'p','排序分 '+fmt(score));
+  put(t,'small','追踪首行 · 记录方 '+src);put(t,'b',op);
+  const p90=v=>v?fmt(v[2])+' 毫秒':'缺失';
+  put(t,'p','变化分 '+fmt(change)+' · P90 '+p90(left)+' → '+p90(right));
+  el('metricTitle').textContent='查看指标榜单（'+p.metrics.length+' 行）';
+  el('traceTitle').textContent='查看追踪榜单（'+p.trace.length+' 行）';
+  el('after').textContent='后 '+period+' 秒';
+  const metrics=el('metrics').tBodies[0],trace=el('trace').tBodies[0];
+  metrics.replaceChildren();trace.replaceChildren();
+  p.metrics.forEach(([name,score],i)=>{
+    const tr=put(metrics,'tr');put(tr,'th',i+1).scope='row';
+    put(tr,'td',name);put(tr,'td',fmt(score));
+  });
+  p.trace.forEach(([src,op,before,after,change],i)=>{
+    const tr=put(trace,'tr');put(tr,'th',i+1).scope='row';
+    const who=put(tr,'td');put(who,'small',src);put(who,'b',op);
+    for(const [index,v] of [before,after].entries()){
+      const cell=put(tr,'td');cell.dataset.label=index?'后 '+period+' 秒':'前 600 秒';
+      if(!v){cell.textContent='缺失';continue}
+      put(cell,'div',fmt(v[0])+' 条');
+      put(cell,'div','P50 '+fmt(v[1])+' · P90 '+fmt(v[2]));
+      put(cell,'div','有状态 '+fmt(v[3])+' · 报错 '+fmt(v[4]));
+    }
+    put(tr,'td',fmt(change));
+  });
+}
+function select(k){
+  key=k;
+  if(!sets[filter.value].includes(k))filter.value='all';
+  const list=sets[filter.value];
+  menu.replaceChildren();el('jump').replaceChildren();
+  for(const id of list){
+    menu.add(new Option(id,id));
+    const b=put(el('jump'),'button',id);b.type='button';b.dataset.key=id;
+    b.setAttribute('aria-pressed',String(k===id));b.onclick=()=>select(id);
+  }
+  for(const b of el('stats').children)b.setAttribute('aria-pressed',String(filter.value===b.dataset.filter));
+  menu.value=k;
+  el('position').textContent='当前筛选第 '+(menu.selectedIndex+1)+' / '+list.length+' 张';
+  el('title').textContent=k+' · 交接登记';
+  showFirst();showSecond();showAudit();material();
+  if(location.hash!=='#'+k)history.replaceState(null,'','#'+k);
+}
+function choose(id){filter.value=id;select(sets[id][0])}
+function route(){
+  const k=location.hash.slice(1);
+  select(keys.includes(k)?k:keys.includes('q015')?'q015':keys[0]);
+}
+function step(d){select(menu.options[(menu.selectedIndex+d+menu.length)%menu.length].value)}
+el('intro').textContent='先看 60 秒时选了谁、是否愿派。'+(second?'再比较 180 秒时显示和隐藏上次选择的复核结果。':'暂缓与愿派分开统计。')+
+  (audit?'最后核对 600 秒时能否指出出错步骤。':'');
+for(const w of periods){
+  const b=put(el('windows'),'button',w+' 秒');b.type='button';b.dataset.window=w;
+  b.onclick=()=>{period=w;material()};
+}
+el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
+menu.onchange=()=>select(menu.value);filter.onchange=()=>choose(filter.value);
+reveal.checked=true;reveal.onchange=()=>{filters();select(key)};
+window.addEventListener('hashchange',route);
+filters();route();
+</script>
+</body>
+</html>
