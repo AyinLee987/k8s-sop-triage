@@ -6,7 +6,7 @@ t, h, need = run.t, run.h, run.need
 previous = t.previous
 first = previous.traces.first
 DOC = t.DOC.with_name("TICKET_AUDIT_RESULT.json")
-DIGEST = None
+DIGEST = "6e482917890baee7a653a37986c953043bc947a58094e7be4f1ce8f49b38f59a"
 
 
 def exposure(before, after, score):
