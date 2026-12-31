@@ -2736,6 +2736,35 @@ def evidence_review_observation(folder):
     )
 
 
+def rank_window_check(folder):
+    for name, digest in (
+        (
+            "RANK_WINDOWS.json",
+            "c1d73f548ab72827fad6df574c24652fa72dbd9a408a2b427c519b7a844af1b4",
+        ),
+        (
+            "RANK_QUEUE.json",
+            "e9464f0df1497acda3cbc87accaf4f442d9d5797f29feb5be2f1a0296e6b508f",
+        ),
+        (
+            "RANK_QUEUE_RESULT.json",
+            "194dd5dcd3fc16bde2985ceab0cae808a9a6ef61d9ff5711a159fe4a01b0b317",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for rank_window_check")
+    return (
+        "**[故障前也常排第一的指标](HARNESS_TRANSFER.md#第三百八十二轮结果)。** "
+        "90 张旧单同样补查 30 张，首选命中 71 → 73，愿派错 4 → 1。换入改对 4 张，挤出改坏 2 张。"
+        "收益全部来自误派 Redis 的同一类，单看故障前排名也选出相同名单，暂不采用。"
+    )
+
+
 def held_choice_check(folder):
     for name, digest in (
         (
@@ -6230,6 +6259,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{rank_window_check(folder)}
 
 {held_choice_check(folder)}
 
