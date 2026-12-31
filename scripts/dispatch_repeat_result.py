@@ -4,7 +4,7 @@ from scripts import dispatch_repeat_run as run
 
 h, need, first = run.h, run.need, run.first
 DOC = run.DOC.with_name("DISPATCH_REPEAT_RESULT.json")
-DIGEST = None
+DIGEST = "2e0330ad4a8a78df6b301d540bca884974d2156bbeb071ccf2f76a7702817e21"
 
 
 def stable(a, b):
