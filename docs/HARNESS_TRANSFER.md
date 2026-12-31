@@ -10626,3 +10626,11 @@ R337 每张代码题有原名、匿名两种呈现。沿用 R339 同一批 180 �
 - **一审。** 加入更便宜的 POST、GET 分段，另报整程。新建本机独立 kind，用缓存的商城 15 个工作负载，沿用第 174 轮 FL08 发布、10 个后台用户和推荐端 285 ± 86 毫秒延迟。健康和发布后核验。只给副本前端开追踪，数据到临时接收器。预检 HTTP 与 AddItem、GetCart、ListRecommendations 关联。购物车请求量固定 30m，上限 A 30m、B 300m，原地 ABBA BAAB，确认两级实际限额后等至少 10 秒。每窗 24 笔，全新会话同商品单件，按计划每 1.837 秒起发。核 302、跳转、200、购物车内容和推荐。外层用客户端单调钟。
 - **二审。** 每笔 AddItem 和 GetCart 客户端耗时先加再取中位数，另报单段、推荐、扣除推荐后的整程和 P95。相邻窗 A 减 B，至少 3/4 对购物车合计中位数省 25 毫秒、无反向达到 25 毫秒，且其中至少 2 对同时满足整程、POST、GET 中位数都没省到 25 毫秒，才进入 Agent 补查实验。总耗时未改善不能算用户已受益。
 - **可执行。** 任一正式操作失败、迟发超 100 毫秒、身份异常、重启、缺失、重复、父子或时序冲突、队列丢包、配对背景吞吐小值不到大值 70%，均不作正结论。客户端调用层不能保证看见传输层重试。预检或采集程序技术错误可记录后修复，正式数据不按效果重抽。约半小时，临时节点单个、私档目标 200 MiB 内，结束移除自建节点并核对原环境。零模型。
+
+## 第三百七十八轮提案 v1
+
+**缺几条可信计时，够不够改变对提额的判断？** 第 377 轮首窗第 6 笔 GET 下属的商品调用早于父请求约 1.16 秒。按预案整批不能晋级。已知该例、预检和前三窗的完整率、背景速率及限流计数，尚未比较正式窗口效果。若直接删去冲突项，值班人可能误把剩余样本的差当成完整窗口的差。只做缺测敏感性分析。
+
+- **依据。** 核对[前端依赖](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/go.mod#L11-L15)、[gRPC 插桩](https://github.com/open-telemetry/opentelemetry-go-contrib/blob/instrumentation/google.golang.org/grpc/otelgrpc/v0.60.0/instrumentation/google.golang.org/grpc/otelgrpc/stats_handler.go#L202)、[追踪 SDK](https://github.com/open-telemetry/opentelemetry-go/blob/v1.35.0/sdk/trace/span.go#L477-L485)和 [Go 时间](https://pkg.go.dev/time#hdr-Monotonic_Clocks)。SDK 默认将自身经过时间加到开始时刻。不同段不保证共享持续单调的时间戳。[Jaeger 的修正](https://github.com/jaegertracing/jaeger/blob/v1.60.0/model/adjuster/clockskew.go#L26-L33)处理跨机偏差。此处是同一前端进程，不平移时间，不推断异常来源。
+- **一审。** 从原客户端另取每窗全部 24 笔单调 HTTP 耗时，核业务和次序，不随追踪删除。追踪不合格或 AddItem 大于 POST、GetCart 加推荐大于 GET，整笔购物车调用视为未知。其余假定读数可用。逐笔求写车加读车。借鉴 [Imbens 与 Wooldridge 分位数界限](https://www.irp.wisc.edu/newsevents/workshops/appliedmicroeconometrics/participants/notes/rev_lect_10-G.pdf#page=4)，未知项全部置零与全部无上界各算一次。第 12、13 位平均为主，第 23 位为 P95。
+- **二审。** [固定版本同步读车后查推荐](https://github.com/GoogleCloudPlatform/microservices-demo/blob/cd1cb59f6fce3e2ccf08be7cea743e3784932d73/src/frontend/handlers.go#L239-L249)，只比较时长整数纳秒，严格超出即保守视为未知。分窗报缺测。配对下界为 A 低减 B 高，上界相反。下界 ≥25 毫秒必达，上界小于 25 毫秒不可能，否则未定。反向达标含 −25 毫秒，另保留同对 HTTP 三项均未达的交集。仅覆盖缺测，无法证明未标冲突的数据无误。任一客户端不全不算界。原验收失败照旧，不增集群、模型或数据抽样，约 10 分钟。可执行。
