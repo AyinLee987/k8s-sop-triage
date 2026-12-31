@@ -2736,6 +2736,34 @@ def evidence_review_observation(folder):
     )
 
 
+def dependency_guard_check(folder):
+    for name, digest in (
+        (
+            "DEPENDENCY_GUARD.json",
+            "efa2167461242439576a9131bd558d45c20c4a2f6b364d23e0bf7ecaa7abb274",
+        ),
+        (
+            "DEPENDENCY_GUARD_RESULT.json",
+            "6032a3c9c61191b6c848b282d542d64f4a5e47b22e3d8669bb8974563401e054",
+        ),
+        (
+            "DEPENDENCY_GUARD.html",
+            "f0a6a6ab616bb8fa94e52b2c359ceb104057fcb90fe4d795e43d79f300ddf38d",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for dependency_guard_check")
+    return (
+        "**[历史依赖能预警错误改派吗](HARNESS_TRANSFER.md#第三百九十七轮结果)？** 挡住 7 次中的 3 次，另 4 次正确改派都保住了。"
+        "只保护推荐到目录也能做到。[q058](DEPENDENCY_GUARD.html#q058) 历史中有 2,686 条推荐调用目录的追踪，告警时没有从给推荐投票的报错记录上核实到这条边。"
+    )
+
+
 def cue_timing_check(folder):
     for name, digest in (
         (
@@ -6622,6 +6650,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{dependency_guard_check(folder)}
 
 {cue_timing_check(folder)}
 
