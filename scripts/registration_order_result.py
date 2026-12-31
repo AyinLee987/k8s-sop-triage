@@ -8,7 +8,7 @@ from scripts import registration_order_score as score
 
 t, h, need = run.t, run.h, run.need
 DOC = t.DOC.with_name("REGISTRATION_ORDER_RESULT.json")
-DIGEST = None
+DIGEST = "b4dbe9944be4d5324195896287f380c317af2eb174a25672a684be37188fb94a"
 
 
 def calculate(choices, registrations, truth):
