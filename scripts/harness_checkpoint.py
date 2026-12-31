@@ -2736,6 +2736,34 @@ def evidence_review_observation(folder):
     )
 
 
+def early_ranking_check(folder):
+    for name, digest in (
+        (
+            "EARLY_RANKING.json",
+            "05ecd283617f03a2a514da47d8ebe621c2c85e1bfc6964027aef82fce34c5a9c",
+        ),
+        (
+            "EARLY_RANKING_RESULT.json",
+            "ec5fd7389577cf054e2583836c98436e49e7185aedfa088e733917652f3e1aac",
+        ),
+        (
+            "EARLY_RANKING.html",
+            "7031955bac24c13456c4b17fbf8be21a162a93556862bd23500ed8466b0dd608",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for early_ranking_check")
+    return (
+        "**[三分钟能靠分差多选对吗？](HARNESS_TRANSFER.md#第四百零二轮结果)** 不能。单看指标和加分差都是 75/90，救回 q068 却把 [q064](EARLY_RANKING.html#q064) 的汇率误改成购物车。"
+        "一分钟净增一题，十分钟净增三题。按完成时间、按开始时间和只看 P90 得失一致。"
+    )
+
+
 def override_audit_check(folder):
     for name, digest in (
         (
@@ -6790,6 +6818,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{early_ranking_check(folder)}
 
 {override_audit_check(folder)}
 
