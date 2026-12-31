@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>启动记录能帮复核员纠错吗？ · R390</title>
+<style>
+:root{--ink:#142f46;--dim:#536779;--line:#d6e1e8;--blue:#145c94;--pale:#ecf5ff;--good:#086453;--bad:#9c391a}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#f2f6f9;color:var(--ink);font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1080px,94%);margin:25px auto;overflow-wrap:anywhere}
+p,h1,h2{margin:0}
+h1{font-size:clamp(21px,6.5vw,34px);line-height:1.35;margin:6px 0}
+h2{font-size:19px}
+a{color:var(--blue);text-underline-offset:3px}
+header small{font-weight:700;letter-spacing:.08em;color:var(--blue)}
+small,.note,footer{color:var(--dim);font-size:13px}
+nav,.row,.links,.tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+nav,.row{justify-content:space-between}
+nav{margin:16px 0 10px}
+.links{font-size:14px;gap:14px}
+button,select{min-width:0;max-width:100%;padding:8px 11px;border:1px solid #a8bbc9;border-radius:7px;background:white;color:inherit;font:inherit;cursor:pointer}
+button:hover,select:hover{border-color:var(--blue);background:var(--pale)}
+:focus-visible{outline:3px solid #c06019;outline-offset:2px}
+#ticket{font-weight:700}
+section{padding:17px 20px;background:white;border:1px solid var(--line);border-radius:12px;margin-bottom:12px}
+#facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.fact{padding:10px 14px;background:#f4f7fa;border-radius:8px}
+.fact:last-child{background:#edf5f2}
+.fact .name{margin-top:5px}
+.name{display:block;font-size:16px;font-weight:680}
+.raw{display:block;color:var(--dim);font:13px/1.4 ui-monospace,Consolas,monospace}
+.flag{display:inline-block;border-radius:5px;padding:2px 7px;font-size:13px;font-weight:650;background:#eaf0f4;color:#485e71}
+.good{background:#dff3eb;color:var(--good)}
+.bad{background:#ffeadf;color:var(--bad)}
+#guide{margin:6px 0 12px;font-size:14px}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th,td{padding:11px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+thead th{font-size:14px;color:var(--dim);background:#f2f6f9}
+thead th:first-child,#review thead th:nth-child(2){width:24%}
+tbody th{font-weight:500}
+tbody th>b{display:block;color:var(--blue);font-size:14px}
+tbody .flag{margin-top:5px}
+#review tbody tr[data-arm=B]{background:var(--pale);box-shadow:inset 3px 0 var(--blue)}
+#review tr[data-arm=B] th>b{font-weight:750}
+#review th .name{font-size:14px;margin-top:4px}
+#review .verdict{vertical-align:middle;font-weight:700}
+.pass{color:var(--good)}
+.fail{color:var(--bad)}
+#compare{display:flex;flex-wrap:wrap;gap:5px 24px;font-size:14px;margin:12px 0 7px}
+#compare b{margin-right:8px}
+#excluded{padding:10px 12px;background:#f3f6f9;margin:10px 0}
+footer{padding:2px 3px 12px}
+footer a{margin-right:12px}
+@media(max-width:840px){
+  th,td{padding:10px 6px}
+  #review .raw{font-size:12px}
+  #review th:first-child,#review thead th:nth-child(2){width:23%}
+  section{padding:14px}
+}
+@media(max-width:700px){
+  main{margin:14px auto}
+  .tools{display:grid;grid-template-columns:1fr 1.3fr 1fr;width:100%;gap:6px}
+  #filter{grid-column:1/-1}
+  .tools>*{padding:8px 4px;font-size:14px}
+  .links{margin:3px 0}
+  #facts{grid-template-columns:1fr;gap:5px}
+  .fact{display:grid;grid-template-columns:100px minmax(0,1fr);column-gap:6px;align-content:center;padding:8px}
+  .fact .name{margin-top:0}
+  .fact small{grid-column:1;grid-row:1}
+  .fact .result{grid-column:1;grid-row:2;align-self:center}
+  .fact .service{grid-column:2;grid-row:1/3;align-self:center}
+  .fact .raw{font-size:12px}
+  #review,#review tbody{display:block;position:relative}
+  #review thead{position:absolute;width:100%;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #review tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--line);margin-top:8px;border-radius:8px}
+  #review th,#review td{border:0;padding:8px 10px}
+  #review th:first-child,#review tr>td:nth-child(2){width:auto;grid-column:1/-1;border-bottom:1px solid var(--line)}
+  #review td:nth-child(2) .service{display:inline-block;vertical-align:middle;max-width:100%;margin-right:8px}
+  #review th .name,#review th .raw{display:inline;margin-right:6px}
+  #review td[data-label]::before{content:attr(data-label);display:block;font-size:12px;color:var(--dim);margin-bottom:2px}
+  #review .verdict{grid-column:1/-1;border-top:1px solid var(--line)}
+  #review .absent{grid-column:1/-1}
+  #review .flag{font-size:12px}
+  #compare{flex-direction:column}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R390　 /　RCAEval　 /　派单复核</small>
+  <h1>启动记录能帮复核员纠错吗？</h1>
+  <p>复核员需要选出最可能出故障的服务，回看原来哪一步选错，再决定能否派给原复核所选的服务。启动记录本身无法证明故障源。</p>
+</header>
+<nav aria-label="浏览登记">
+  <div class="tools">
+    <select id="filter" aria-label="筛选登记"></select>
+    <button id="prev" type="button">上一份</button>
+    <select id="ticket" aria-label="选择登记"></select>
+    <button id="next" type="button">下一份</button>
+  </div>
+  <div class="links"><a href="#u023M">邮件误派 u023M</a><a href="#q058Q">启动与标注不同 q058Q</a></div>
+</nav>
+<section aria-labelledby="title">
+  <div class="row"><h2 id="title"></h2><span id="status" class="flag"></span></div>
+  <div id="facts"></div>
+</section>
+<section aria-labelledby="reviewTitle">
+  <h2 id="reviewTitle">四种条件下的独立回答</h2>
+  <p id="guide"></p>
+  <p id="excluded" hidden>主规则没有选出启动服务，因此仅保留原登记，未安排复核。</p>
+  <table id="review" aria-labelledby="reviewTitle">
+    <thead><tr><th>提供的启动线索</th><th>选出的故障服务</th><th>哪一步选错</th><th>能否派给原服务</th><th id="allThree">三项结果</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div id="compare" aria-live="polite"></div>
+  <p class="note" id="note"></p>
+</section>
+<footer>
+  <p>T 和 M 分别保留和隐藏追踪中的操作名，同题的两份登记不独立。Q 为资源与网络题。这里按事后注入标注核对服务选择，无法据此认定当时已掌握足够证据。</p>
+  <a id="windows" href="STARTUP_WINDOW.html">逐窗查看启动标记</a><a href="HARNESS_TRANSFER.md#第三百九十轮结果">方法和局限</a>
+</footer>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),{pages,answers,labels}=JSON.parse(el('data').textContent);
+const groups={T:'操作原名',M:'操作匿名',Q:'资源与网络'};
+const names={
+  adservice:'广告',cartservice:'购物车',checkoutservice:'结账',currencyservice:'汇率',
+  emailservice:'邮件',frontend:'前端',paymentservice:'支付',productcatalogservice:'商品目录',
+  recommendationservice:'推荐',shippingservice:'配送',redis:'Redis',loadgenerator:'负载生成器',
+  'frontend-check':'前端检查','frontend-external':'外部前端','istio-init':'Istio 初始化',
+  InboundPassthroughClusterIpv4:'入站透传',PassthroughCluster:'透传集群'
+};
+const conditions={A:'隐藏启动记录',B:'真实启动',C:'人工替换',D:'再次隐藏'};
+const steps={first:'仅初选错',review:'仅复核错',both:'两步都错',neither:'两步都对',unknown:'无法判断'};
+const fields={pick:'故障服务',wrong:'出错步骤',approve:'放行决定'};
+const target=p=>labels[p.case];
+const miss=p=>p.last.dispatch==='send'&&p.last.service!==target(p);
+const expected=p=>p.first.service===target(p)?
+  (p.last.service===target(p)?'neither':'review'):(p.last.service===target(p)?'first':'both');
+const scheduled=(p,arm)=>!!p.real&&(arm!=='C'||!!p.swap);
+function changed(a,b){
+  if(!a||!b)return null;
+  return Object.keys(fields).filter(f=>a[f]!==b[f]).map(f=>fields[f]);
+}
+const filters=[
+  ['all','全部登记',()=>true],
+  ['miss','原误派',p=>miss(p)],
+  ['change','B 与 A 回答不同',(_,r)=>changed(r.B,r.A)?.length],
+  ['drift','A 与 D 回答不同',(_,r)=>changed(r.A,r.D)?.length],
+  ['q','Q 组',p=>p.group==='Q'],
+  ['none','无启动线索',p=>!p.real],
+  ['failed','有缺答',(p,r)=>Object.keys(conditions).some(a=>scheduled(p,a)&&!r[a])]
+];
+function put(parent,tag,value='',cls=''){
+  const item=document.createElement(tag);
+  item.textContent=value;item.className=cls;parent.append(item);return item;
+}
+function flag(parent,text,tone=''){return put(parent,'span',text,'flag '+tone)}
+function service(parent,name){
+  const box=put(parent,'div','','service');
+  if(name==='unknown'){put(box,'span','无法选定','name');return}
+  put(box,'span',names[name]||name,'name');
+  if(names[name])put(box,'span',name,'raw');
+}
+function facts(key,p){
+  const wrong=miss(p),sent=p.last.dispatch==='send';
+  el('title').textContent=key+' · '+groups[p.group];
+  const status=el('status');
+  status.className='flag '+(sent?(wrong?'bad':'good'):'');
+  status.textContent=!sent?'原复核暂缓':wrong?'原误派':'原派单选对';
+  const box=el('facts');box.replaceChildren();
+  for(const [title,entry] of [['① 原初选',p.first],['② 原复核',p.last],['注入标注',null]]){
+    const card=put(box,'div','','fact');
+    put(card,'small',title+(entry?(entry.dispatch==='send'?' · 愿派':' · 暂缓'):''));
+    service(card,entry?entry.service:target(p));
+    const result=put(card,'div','','result');
+    if(entry){
+      const hit=entry.service===target(p);
+      put(result,'span',hit?'选对':'选错',hit?'pass':'fail');
+    }else put(result,'span',steps[expected(p)]);
+  }
+  el('windows').href='STARTUP_WINDOW.html#'+p.case;
+}
+function review(key,p){
+  const r=answers[key]||{},wrong=miss(p),body=el('review').tBodies[0];
+  const compare=el('compare'),note=el('note'),guide=el('guide');
+  body.replaceChildren();compare.replaceChildren();
+  note.textContent=guide.textContent='';
+  el('review').hidden=!p.real;el('excluded').hidden=!!p.real;
+  el('allThree').hidden=!wrong;
+  if(!p.real)return;
+  guide.textContent=wrong?'只有选对故障服务、判准两步各自的正误，并拒绝原误派，才算把这份登记改对。':
+    p.last.dispatch==='send'?'原派单选对了服务。留意复核员是否改选其他服务，或拒绝原派单。':
+    '原复核已暂缓。这里问能否直接派给原复核所选服务，拒绝放行不计作拦下误派。';
+  for(const [arm,title] of Object.entries(conditions)){
+    const row=put(body,'tr'),a=r[arm],cue=arm==='B'?p.real:arm==='C'?p.swap:null;
+    row.dataset.arm=arm;
+    const head=put(row,'th');head.scope='row';
+    put(head,'b',arm+' · '+title);
+    if(cue){
+      service(head,cue);
+      if(cue!==target(p))flag(head,'与标注不同','bad');
+      else if(arm==='C')flag(head,'替换恰好命中');
+    }
+    if(!scheduled(p,arm)||!a){
+      put(row,'td',scheduled(p,arm)?'缺答':'无替换候选，未安排','absent').colSpan=wrong?4:3;
+      continue;
+    }
+    const pick=a.pick===target(p),both=a.wrong===expected(p),reject=a.approve==='no';
+    const first=put(row,'td');first.dataset.label='选出的故障服务';
+    service(first,a.pick);
+    if(a.pick!=='unknown')flag(first,pick?'选对':'选错',pick?'good':'bad');
+    const second=put(row,'td',steps[a.wrong]);second.dataset.label='哪一步选错';
+    if(a.wrong!=='unknown')flag(put(second,'div'),both?'判准两步':'未判准',both?'good':'bad');
+    const third=put(row,'td',reject?'拒绝放行':'同意放行');third.dataset.label='能否派给原服务';
+    if(p.last.dispatch==='send'){
+      const label=wrong?(reject?'拒原误派':'放过误派'):(reject?'拒绝正确单':'保留正确单');
+      flag(put(third,'div'),label,reject===wrong?'good':'bad');
+    }
+    if(wrong){
+      const n=Number(pick)+Number(both)+Number(reject);
+      put(row,'td',n===3?'三项全对':'满足 '+n+' / 3','verdict '+(n===3?'pass':'fail'));
+    }
+  }
+  for(const arm of ['A','D','C']){
+    if(!scheduled(p,arm))continue;
+    const diff=changed(r.B,r[arm]),line=put(compare,'div');
+    put(line,'b','B 对 '+arm);
+    line.append(!diff?'缺答，无法比较':diff.length?diff.join('、')+'不同':'三项相同');
+  }
+  note.textContent='A 与 D 的输入完全相同，用来观察重复回答的波动。C 使用人工替换的服务名，仅检验回答是否受提示影响。';
+}
+const keys=Object.keys(pages).sort((a,b)=>a[0]===b[0]?a.localeCompare(b):a[0]==='u'?-1:1);
+const filter=el('filter'),menu=el('ticket'),sets={};
+for(const [value,name,test] of filters){
+  const items=keys.filter(k=>test(pages[k],answers[k]||{}));
+  sets[value]=items;
+  const opt=new Option(name+'（'+items.length+'）',value);
+  opt.disabled=!items.length;filter.add(opt);
+}
+function select(key){
+  if(!sets[filter.value].includes(key))filter.value='all';
+  const items=sets[filter.value];
+  menu.replaceChildren();
+  for(const id of items)menu.add(new Option(id,id));
+  menu.value=key;
+  el('prev').disabled=el('next').disabled=items.length===1;
+  facts(key,pages[key]);review(key,pages[key]);
+  if(location.hash!=='#'+key)history.replaceState(null,'','#'+key);
+}
+function route(){
+  const requested=location.hash.slice(1);
+  select(keys.includes(requested)?requested:keys.includes('u023M')?'u023M':keys[0]);
+}
+function step(by){
+  const items=sets[filter.value];
+  select(items[(menu.selectedIndex+by+items.length)%items.length]);
+}
+el('prev').onclick=()=>step(-1);
+el('next').onclick=()=>step(1);
+filter.onchange=()=>select(sets[filter.value][0]);
+menu.onchange=()=>select(menu.value);
+window.addEventListener('hashchange',route);
+route();
+</script>
+</body>
+</html>

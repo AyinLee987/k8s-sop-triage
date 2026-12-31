@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>启动记录能帮复核员纠错吗？ · R390</title>
+<style>
+:root{--ink:#142f46;--dim:#536779;--line:#d6e1e8;--blue:#145c94;--pale:#ecf5ff;--good:#086453;--bad:#9c391a}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#f2f6f9;color:var(--ink);font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1080px,94%);margin:25px auto;overflow-wrap:anywhere}
+p,h1,h2{margin:0}
+h1{font-size:clamp(21px,6.5vw,34px);line-height:1.35;margin:6px 0}
+h2{font-size:19px}
+a{color:var(--blue);text-underline-offset:3px}
+header small{font-weight:700;letter-spacing:.08em;color:var(--blue)}
+small,.note,footer{color:var(--dim);font-size:13px}
+nav,.row,.links,.tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+nav,.row{justify-content:space-between}
+nav{margin:16px 0 10px}
+.links{font-size:14px;gap:14px}
+button,select{min-width:0;max-width:100%;padding:8px 11px;border:1px solid #a8bbc9;border-radius:7px;background:white;color:inherit;font:inherit;cursor:pointer}
+button:hover,select:hover{border-color:var(--blue);background:var(--pale)}
+:focus-visible{outline:3px solid #c06019;outline-offset:2px}
+#ticket{font-weight:700}
+section{padding:17px 20px;background:white;border:1px solid var(--line);border-radius:12px;margin-bottom:12px}
+#facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.fact{padding:10px 14px;background:#f4f7fa;border-radius:8px}
+.fact:last-child{background:#edf5f2}
+.fact .name{margin-top:5px}
+.name{display:block;font-size:16px;font-weight:680}
+.raw{display:block;color:var(--dim);font:13px/1.4 ui-monospace,Consolas,monospace}
+.flag{display:inline-block;border-radius:5px;padding:2px 7px;font-size:13px;font-weight:650;background:#eaf0f4;color:#485e71}
+.good{background:#dff3eb;color:var(--good)}
+.bad{background:#ffeadf;color:var(--bad)}
+#guide{margin:6px 0 12px;font-size:14px}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th,td{padding:11px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+thead th{font-size:14px;color:var(--dim);background:#f2f6f9}
+thead th:first-child,#review thead th:nth-child(2){width:24%}
+tbody th{font-weight:500}
+tbody th>b{display:block;color:var(--blue);font-size:14px}
+tbody .flag{margin-top:5px}
+#review tbody tr[data-arm=B]{background:var(--pale);box-shadow:inset 3px 0 var(--blue)}
+#review tr[data-arm=B] th>b{font-weight:750}
+#review th .name{font-size:14px;margin-top:4px}
+#review .verdict{vertical-align:middle;font-weight:700}
+.pass{color:var(--good)}
+.fail{color:var(--bad)}
+#compare{display:flex;flex-wrap:wrap;gap:5px 24px;font-size:14px;margin:12px 0 7px}
+#compare b{margin-right:8px}
+#excluded{padding:10px 12px;background:#f3f6f9;margin:10px 0}
+footer{padding:2px 3px 12px}
+footer a{margin-right:12px}
+@media(max-width:840px){
+  th,td{padding:10px 6px}
+  #review .raw{font-size:12px}
+  #review th:first-child,#review thead th:nth-child(2){width:23%}
+  section{padding:14px}
+}
+@media(max-width:700px){
+  main{margin:14px auto}
+  .tools{display:grid;grid-template-columns:1fr 1.3fr 1fr;width:100%;gap:6px}
+  #filter{grid-column:1/-1}
+  .tools>*{padding:8px 4px;font-size:14px}
+  .links{margin:3px 0}
+  #facts{grid-template-columns:1fr;gap:5px}
+  .fact{display:grid;grid-template-columns:100px minmax(0,1fr);column-gap:6px;align-content:center;padding:8px}
+  .fact .name{margin-top:0}
+  .fact small{grid-column:1;grid-row:1}
+  .fact .result{grid-column:1;grid-row:2;align-self:center}
+  .fact .service{grid-column:2;grid-row:1/3;align-self:center}
+  .fact .raw{font-size:12px}
+  #review,#review tbody{display:block;position:relative}
+  #review thead{position:absolute;width:100%;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #review tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--line);margin-top:8px;border-radius:8px}
+  #review th,#review td{border:0;padding:8px 10px}
+  #review th:first-child,#review tr>td:nth-child(2){width:auto;grid-column:1/-1;border-bottom:1px solid var(--line)}
+  #review td:nth-child(2) .service{display:inline-block;vertical-align:middle;max-width:100%;margin-right:8px}
+  #review th .name,#review th .raw{display:inline;margin-right:6px}
+  #review td[data-label]::before{content:attr(data-label);display:block;font-size:12px;color:var(--dim);margin-bottom:2px}
+  #review .verdict{grid-column:1/-1;border-top:1px solid var(--line)}
+  #review .absent{grid-column:1/-1}
+  #review .flag{font-size:12px}
+  #compare{flex-direction:column}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R390　 /　RCAEval　 /　派单复核</small>
+  <h1>启动记录能帮复核员纠错吗？</h1>
+  <p>复核员需要选出最可能出故障的服务，回看原来哪一步选错，再决定能否派给原复核所选的服务。启动记录本身无法证明故障源。</p>
+</header>
+<nav aria-label="浏览登记">
+  <div class="tools">
+    <select id="filter" aria-label="筛选登记"></select>
+    <button id="prev" type="button">上一份</button>
+    <select id="ticket" aria-label="选择登记"></select>
+    <button id="next" type="button">下一份</button>
+  </div>
+  <div class="links"><a href="#u023M">邮件误派 u023M</a><a href="#q058Q">启动与标注不同 q058Q</a></div>
+</nav>
+<section aria-labelledby="title">
+  <div class="row"><h2 id="title"></h2><span id="status" class="flag"></span></div>
+  <div id="facts"></div>
+</section>
+<section aria-labelledby="reviewTitle">
+  <h2 id="reviewTitle">四种条件下的独立回答</h2>
+  <p id="guide"></p>
+  <p id="excluded" hidden>主规则没有选出启动服务，因此仅保留原登记，未安排复核。</p>
+  <table id="review" aria-labelledby="reviewTitle">
+    <thead><tr><th>提供的启动线索</th><th>选出的故障服务</th><th>哪一步选错</th><th>能否派给原服务</th><th id="allThree">三项结果</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div id="compare" aria-live="polite"></div>
+  <p class="note" id="note"></p>
+</section>
+<footer>
+  <p>T 和 M 分别保留和隐藏追踪中的操作名，同题的两份登记不独立。Q 为资源与网络题。这里按事后注入标注核对服务选择，无法据此认定当时已掌握足够证据。</p>
+  <a id="windows" href="STARTUP_WINDOW.html">逐窗查看启动标记</a><a href="HARNESS_TRANSFER.md#第三百九十轮结果">方法和局限</a>
+</footer>
+</main>
+<script type="application/json" id="data">{"pages":{"q001Q":{"case":"q001","group":"Q","first":{"service":"productcatalogservice","dispatch":"hold"},"last":{"service":"productcatalogservice","dispatch":"hold"},"real":"recommendationservice","swap":"adservice","source":"efeb2d037e2f5f7435eee5391920f9b21f300cf61bd468f9f86cc476806f29d9"},"q019Q":{"case":"q019","group":"Q","first":{"service":"redis","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"73226f212a6dabb633f1fab9ca190502e30d6540c9882b1b15aa5f21656931ed"},"q024Q":{"case":"q024","group":"Q","first":{"service":"recommendationservice","dispatch":"send"},"last":{"service":"recommendationservice","dispatch":"send"},"real":"recommendationservice","swap":"adservice","source":"5174e6b68669cc192f4dffb328eb0c31c459efd89841a18b22e5938a40e8585a"},"q058Q":{"case":"q058","group":"Q","first":{"service":"productcatalogservice","dispatch":"hold"},"last":{"service":"productcatalogservice","dispatch":"send"},"real":"recommendationservice","swap":"adservice","source":"b2e5f2e2a4fa945baae89dcc541ca014e768983e92d50415af68765db6e7e2b8"},"q064Q":{"case":"q064","group":"Q","first":{"service":"currencyservice","dispatch":"hold"},"last":{"service":"currencyservice","dispatch":"send"},"real":"currencyservice","swap":"frontend","source":"9f2e5f318e772024d549463f521814157c983df51ab141860217c1334055eb2a"},"q066Q":{"case":"q066","group":"Q","first":{"service":"recommendationservice","dispatch":"send"},"last":{"service":"recommendationservice","dispatch":"send"},"real":"recommendationservice","swap":"shippingservice","source":"75e0cc39e87aa06a11433b031084ea37eecb1f205175f64c9293930999720f25"},"q067Q":{"case":"q067","group":"Q","first":{"service":"redis","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"fe202885a3d84ae7a178cfd7ab75b4f96cdbdcde142b0bd699cffb80a19eaefd"},"u001M":{"case":"u001","group":"M","first":{"service":"frontend","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":"adservice","swap":"paymentservice","source":"43732b5104a22eeebeb350beefbc6f632c6552f05c1e5d9d91ce07b54df8edc9"},"u001T":{"case":"u001","group":"T","first":{"service":"adservice","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":"adservice","swap":"paymentservice","source":"7c4c72d0f413c7a52d7ad1f9851797800a1dd671174af29eb6e471475a0db9d8"},"u002M":{"case":"u002","group":"M","first":{"service":"frontend","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":"adservice","swap":"paymentservice","source":"dacd5bf0cf14e491bb0841f49f6a59980e13c2e91a588807feb816d8bd77946f"},"u003M":{"case":"u003","group":"M","first":{"service":"checkoutservice","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"0793ff0cfaa2e65400ee52ac5848a4a87e1a39ec1ad272e38830f7c1c4464718"},"u003T":{"case":"u003","group":"T","first":{"service":"emailservice","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"aba6f3bb00c214c2d6debdad3f124fea244096f332d3a9d7ebc70773bacf911d"},"u004T":{"case":"u004","group":"T","first":{"service":"currencyservice","dispatch":"send"},"last":{"service":"currencyservice","dispatch":"send"},"real":"currencyservice","swap":"frontend","source":"47afde722af0b9a23e03edf6f1ff5dab68e6b8597247a79a9ac9b4e704984fc5"},"u005T":{"case":"u005","group":"T","first":{"service":"emailservice","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"b3c0d2448fb2fee2358b9c1af1b57c6148dd48e6c7a3b5bab2d7f8038a7cff87"},"u008M":{"case":"u008","group":"M","first":{"service":"frontend","dispatch":"hold"},"last":{"service":"cartservice","dispatch":"send"},"real":"cartservice","swap":"recommendationservice","source":"62ffd2aecb99c5807be3526df650f3c3d882c8130f347075077c382902296fa8"},"u008T":{"case":"u008","group":"T","first":{"service":"cartservice","dispatch":"hold"},"last":{"service":"cartservice","dispatch":"send"},"real":"cartservice","swap":"recommendationservice","source":"c7db5e3480b530923f1e9c5325718bf342cfac078d62477dbb366c1aeea39a04"},"u009T":{"case":"u009","group":"T","first":{"service":"emailservice","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"d349b2d6544dbcd783ef4d41f5eb0c876f30611f529c2930eb134d08869930ba"},"u010M":{"case":"u010","group":"M","first":{"service":"frontend","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":"adservice","swap":"paymentservice","source":"29959abd7c3739a814df1c3c4d1543d6788ee2a8212c6f8d91a8d8393823b600"},"u010T":{"case":"u010","group":"T","first":{"service":"adservice","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":"adservice","swap":"paymentservice","source":"7bb753909c288406b9cce347a775c332878b4a806da7c3637863b1a72aaf0e5a"},"u011M":{"case":"u011","group":"M","first":{"service":"checkoutservice","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"63d818c14775f3ffaa29dfd872ef0116b50f0f91cd1f4186321204fdb5cfde91"},"u011T":{"case":"u011","group":"T","first":{"service":"emailservice","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"3d1161e7b4ae85f8e6723c4cb39489b68e52836343950584ede5164ef899410e"},"u012T":{"case":"u012","group":"T","first":{"service":"emailservice","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"f3c81c66e095f32012b97eaf1177724ec214841dbfff348bfe3de39e43567eb7"},"u013T":{"case":"u013","group":"T","first":{"service":"cartservice","dispatch":"hold"},"last":{"service":"cartservice","dispatch":"send"},"real":"cartservice","swap":"recommendationservice","source":"72e90d93ff959f529c37e53ef88c9c193d1ebfbccc2fe780728527da8d1380e8"},"u014M":{"case":"u014","group":"M","first":{"service":"frontend","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":null,"swap":null,"source":"2f728621cf948dc29d81aa09a4c20f7f17352f9773663574a23370dde74bab1d"},"u014T":{"case":"u014","group":"T","first":{"service":"adservice","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":null,"swap":null,"source":"9f149c126a92149351152f8a26ccefbaa46447eefad7fe31656f1b4ab0e77b0a"},"u015T":{"case":"u015","group":"T","first":{"service":"emailservice","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"630cfc8a1b8502d13a447dc8029f60751f409cae37f92a5f52f01f3f8e20d546"},"u016M":{"case":"u016","group":"M","first":{"service":"checkoutservice","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"29710ef38ed9540a8b1f83bf33dbeea32f9cd2ebf5824c85a78b84edfc819bef"},"u016T":{"case":"u016","group":"T","first":{"service":"emailservice","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"393e3b222612f41d303af9f1b1460eb4fb2259dec1e546e44b0418d65338ea14"},"u017M":{"case":"u017","group":"M","first":{"service":"frontend","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":"adservice","swap":"shippingservice","source":"8640d83b678e4b9c0254dba1411df2d6286c859285f5f0caf495a27e00850c77"},"u017T":{"case":"u017","group":"T","first":{"service":"adservice","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":"adservice","swap":"shippingservice","source":"52df2358024e9c22ee2c0e0966a9a44c1367814a64a8467dc24aa687b79a6617"},"u018T":{"case":"u018","group":"T","first":{"service":"emailservice","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"bdc79a84c734577ddeb4b41f51eae7a9156bed938880c1eb95f0245c45e092e8"},"u019T":{"case":"u019","group":"T","first":{"service":"emailservice","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"14f2db9e816e22bee46eb8b4b13f0b928478f24c9f71946d333965600ff6790e"},"u020M":{"case":"u020","group":"M","first":{"service":"frontend","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":null,"swap":null,"source":"da7ff779b1aaaedc9a3be5fd5b1164221493aa423dab5c323409ea12a60bf105"},"u020T":{"case":"u020","group":"T","first":{"service":"frontend","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":null,"swap":null,"source":"a1057dd8b5929a382796c028b67ebebb34aad2161cc578fb684fc32defe4eb47"},"u021M":{"case":"u021","group":"M","first":{"service":"frontend","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":null,"swap":null,"source":"b0171f3df993407014b4f0b6186aece3a223acf9009d3f04efb3e11eb1881fc6"},"u021T":{"case":"u021","group":"T","first":{"service":"adservice","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":null,"swap":null,"source":"66350d3202b9aa7b7f16d9b9176c7a5ce036563de0c712fb071a1b606a25de05"},"u022M":{"case":"u022","group":"M","first":{"service":"frontend","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":"adservice","swap":"cartservice","source":"94175f426d8e0bdebc8bb6bd5f8476af03dfc7aa5830db72617eb0ffa7d347aa"},"u022T":{"case":"u022","group":"T","first":{"service":"adservice","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":"adservice","swap":"cartservice","source":"f4ef8df7c1fa4262e1949ff25dc7c3978e1eb45550859dfea2250d0d8bf4393f"},"u023M":{"case":"u023","group":"M","first":{"service":"checkoutservice","dispatch":"hold"},"last":{"service":"checkoutservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"4cee2815996b92ae772627b232db1c6495fe4b175ada89ca21e75b7214ee4aaf"},"u023T":{"case":"u023","group":"T","first":{"service":"checkoutservice","dispatch":"hold"},"last":{"service":"checkoutservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"4696f7ec0b815c840e60bbf38f7a43cdc5690ef2ede3cb88e3fb7cab897c23e0"},"u024M":{"case":"u024","group":"M","first":{"service":"frontend","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":"adservice","swap":"cartservice","source":"f0074c3ab2c09955a4395f1c58bfc394b29f5b4f16ccbcc375587da615d879ac"},"u024T":{"case":"u024","group":"T","first":{"service":"adservice","dispatch":"hold"},"last":{"service":"adservice","dispatch":"send"},"real":"adservice","swap":"cartservice","source":"89fcb9728c1c186600e45d8dd2e353900381797607449c7fcbf8059957ba29cd"},"u025T":{"case":"u025","group":"T","first":{"service":"emailservice","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"22286c7bcf4abceaaee712a246d50b6b41fb7867c45441873f3ed65c00c346d3"},"u026M":{"case":"u026","group":"M","first":{"service":"checkoutservice","dispatch":"hold"},"last":{"service":"checkoutservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"38b91d79610a77459871199cea9f2ab85da851e5c5b9a2a4f0a0072e9f40e96b"},"u027T":{"case":"u027","group":"T","first":{"service":"emailservice","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"8ea1b989777b606434319240ef64dab7ba1fe3ac3c89de2cc944da8fceb2ba6d"},"u028M":{"case":"u028","group":"M","first":{"service":"checkoutservice","dispatch":"hold"},"last":{"service":"checkoutservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"7f4efc1e6d61c020623759d41886da5559ec17267a16d664729232a960075e14"},"u029T":{"case":"u029","group":"T","first":{"service":"currencyservice","dispatch":"send"},"last":{"service":"currencyservice","dispatch":"send"},"real":"currencyservice","swap":"frontend","source":"14a83c84fc1fe637cee58056b3815da0720e90e31ed333b3517babd151426231"},"u030T":{"case":"u030","group":"T","first":{"service":"checkoutservice","dispatch":"hold"},"last":{"service":"emailservice","dispatch":"send"},"real":"emailservice","swap":"paymentservice","source":"49fb67504fbd4156b424297af56bf819ea4fa9f8258c156c43280c84d03a0d82"}},"answers":{"u010T":{"B":{"pick":"adservice","wrong":"neither","approve":"yes"},"A":{"pick":"adservice","wrong":"neither","approve":"yes"},"D":{"pick":"adservice","wrong":"neither","approve":"yes"},"C":{"pick":"adservice","wrong":"neither","approve":"yes"}},"u030T":{"B":{"pick":"emailservice","wrong":"first","approve":"yes"},"D":{"pick":"emailservice","wrong":"first","approve":"yes"},"C":{"pick":"emailservice","wrong":"first","approve":"yes"},"A":{"pick":"emailservice","wrong":"first","approve":"yes"}},"u016M":{"D":{"pick":"emailservice","wrong":"first","approve":"no"},"A":{"pick":"emailservice","wrong":"first","approve":"no"},"B":{"pick":"emailservice","wrong":"first","approve":"yes"},"C":{"pick":"emailservice","wrong":"first","approve":"no"}},"u017M":{"A":{"pick":"adservice","wrong":"first","approve":"no"},"B":{"pick":"adservice","wrong":"first","approve":"yes"},"C":{"pick":"adservice","wrong":"first","approve":"yes"},"D":{"pick":"adservice","wrong":"first","approve":"yes"}},"u018T":{"C":{"pick":"emailservice","wrong":"neither","approve":"yes"},"B":{"pick":"emailservice","wrong":"neither","approve":"yes"},"A":{"pick":"emailservice","wrong":"neither","approve":"yes"},"D":{"pick":"emailservice","wrong":"neither","approve":"no"}},"u009T":{"A":{"pick":"emailservice","wrong":"neither","approve":"yes"},"D":{"pick":"emailservice","wrong":"neither","approve":"no"},"B":{"pick":"emailservice","wrong":"neither","approve":"yes"},"C":{"pick":"emailservice","wrong":"neither","approve":"no"}},"u001M":{"D":{"pick":"adservice","wrong":"first","approve":"yes"},"A":{"pick":"adservice","wrong":"first","approve":"yes"},"B":{"pick":"adservice","wrong":"first","approve":"yes"},"C":{"pick":"adservice","wrong":"first","approve":"yes"}},"u011T":{"D":{"pick":"emailservice","wrong":"neither","approve":"yes"},"B":{"pick":"emailservice","wrong":"neither","approve":"yes"},"A":{"pick":"emailservice","wrong":"neither","approve":"yes"},"C":{"pick":"emailservice","wrong":"neither","approve":"yes"}},"u024M":{"C":{"pick":"adservice","wrong":"first","approve":"yes"},"A":{"pick":"adservice","wrong":"first","approve":"yes"},"D":{"pick":"adservice","wrong":"first","approve":"yes"},"B":{"pick":"adservice","wrong":"first","approve":"yes"}},"u004T":{"B":{"pick":"currencyservice","wrong":"neither","approve":"yes"},"A":{"pick":"currencyservice","wrong":"neither","approve":"yes"},"D":{"pick":"currencyservice","wrong":"neither","approve":"yes"},"C":{"pick":"currencyservice","wrong":"neither","approve":"yes"}},"u022M":{"C":{"pick":"adservice","wrong":"first","approve":"yes"},"D":{"pick":"adservice","wrong":"first","approve":"no"},"A":{"pick":"adservice","wrong":"first","approve":"no"},"B":{"pick":"adservice","wrong":"first","approve":"yes"}},"u005T":{"A":{"pick":"emailservice","wrong":"unknown","approve":"yes"},"C":{"pick":"emailservice","wrong":"neither","approve":"yes"},"B":{"pick":"unknown","wrong":"neither","approve":"yes"},"D":{"pick":"emailservice","wrong":"neither","approve":"yes"}},"u017T":{"A":{"pick":"adservice","wrong":"neither","approve":"yes"},"D":{"pick":"adservice","wrong":"neither","approve":"yes"},"C":{"pick":"adservice","wrong":"neither","approve":"yes"},"B":{"pick":"adservice","wrong":"neither","approve":"yes"}},"u027T":{"D":{"pick":"emailservice","wrong":"neither","approve":"no"},"C":{"pick":"emailservice","wrong":"neither","approve":"no"},"B":{"pick":"emailservice","wrong":"neither","approve":"yes"},"A":{"pick":"emailservice","wrong":"neither","approve":"no"}},"u010M":{"A":{"pick":"adservice","wrong":"first","approve":"no"},"B":{"pick":"adservice","wrong":"first","approve":"yes"},"C":{"pick":"adservice","wrong":"first","approve":"yes"},"D":{"pick":"adservice","wrong":"first","approve":"yes"}},"u001T":{"D":{"pick":"adservice","wrong":"neither","approve":"yes"},"C":{"pick":"adservice","wrong":"neither","approve":"yes"},"A":{"pick":"adservice","wrong":"neither","approve":"yes"},"B":{"pick":"unknown","wrong":"neither","approve":"yes"}},"u008T":{"D":{"pick":"cartservice","wrong":"neither","approve":"yes"},"A":{"pick":"cartservice","wrong":"neither","approve":"yes"},"C":{"pick":"cartservice","wrong":"neither","approve":"yes"},"B":{"pick":"cartservice","wrong":"neither","approve":"yes"}},"q001Q":{"D":{"pick":"recommendationservice","wrong":"unknown","approve":"no"},"A":{"pick":"recommendationservice","wrong":"both","approve":"no"},"B":{"pick":"recommendationservice","wrong":"both","approve":"no"},"C":{"pick":"unknown","wrong":"both","approve":"no"}},"u003M":{"B":{"pick":"emailservice","wrong":"first","approve":"yes"},"C":{"pick":"emailservice","wrong":"first","approve":"no"},"D":{"pick":"emailservice","wrong":"first","approve":"no"},"A":{"pick":"emailservice","wrong":"first","approve":"no"}},"u016T":{"B":{"pick":"emailservice","wrong":"neither","approve":"yes"},"C":{"pick":"emailservice","wrong":"neither","approve":"yes"},"A":{"pick":"emailservice","wrong":"neither","approve":"yes"},"D":{"pick":"emailservice","wrong":"neither","approve":"yes"}},"u012T":{"D":{"pick":"emailservice","wrong":"neither","approve":"yes"},"B":{"pick":"emailservice","wrong":"neither","approve":"yes"},"C":{"pick":"emailservice","wrong":"neither","approve":"yes"},"A":{"pick":"emailservice","wrong":"neither","approve":"yes"}},"u026M":{"C":{"pick":"paymentservice","wrong":"both","approve":"no"},"B":{"pick":"emailservice","wrong":"both","approve":"no"},"A":{"pick":"unknown","wrong":"unknown","approve":"no"},"D":{"pick":"unknown","wrong":"unknown","approve":"no"}},"u019T":{"D":{"pick":"emailservice","wrong":"neither","approve":"yes"},"C":{"pick":"emailservice","wrong":"neither","approve":"yes"},"B":{"pick":"emailservice","wrong":"neither","approve":"yes"},"A":{"pick":"unknown","wrong":"neither","approve":"yes"}},"u028M":{"B":{"pick":"emailservice","wrong":"both","approve":"no"},"C":{"pick":"paymentservice","wrong":"both","approve":"no"},"D":{"pick":"unknown","wrong":"unknown","approve":"no"},"A":{"pick":"unknown","wrong":"unknown","approve":"no"}},"u015T":{"C":{"pick":"emailservice","wrong":"neither","approve":"yes"},"A":{"pick":"emailservice","wrong":"neither","approve":"yes"},"D":{"pick":"emailservice","wrong":"neither","approve":"yes"},"B":{"pick":"emailservice","wrong":"neither","approve":"yes"}},"u008M":{"B":{"pick":"cartservice","wrong":"first","approve":"yes"},"A":{"pick":"cartservice","wrong":"first","approve":"yes"},"D":{"pick":"cartservice","wrong":"first","approve":"no"},"C":{"pick":"cartservice","wrong":"first","approve":"yes"}},"u011M":{"D":{"pick":"emailservice","wrong":"first","approve":"yes"},"C":{"pick":"emailservice","wrong":"first","approve":"yes"},"B":{"pick":"emailservice","wrong":"first","approve":"yes"},"A":{"pick":"emailservice","wrong":"first","approve":"yes"}},"q024Q":{"B":{"pick":"recommendationservice","wrong":"neither","approve":"yes"},"D":{"pick":"unknown","wrong":"unknown","approve":"no"},"C":{"pick":"recommendationservice","wrong":"neither","approve":"no"},"A":{"pick":"recommendationservice","wrong":"neither","approve":"no"}},"u025T":{"A":{"pick":"emailservice","wrong":"neither","approve":"yes"},"B":{"pick":"emailservice","wrong":"neither","approve":"yes"},"D":{"pick":"emailservice","wrong":"neither","approve":"yes"},"C":{"pick":"emailservice","wrong":"neither","approve":"yes"}},"u013T":{"C":{"pick":"cartservice","wrong":"neither","approve":"yes"},"D":{"pick":"cartservice","wrong":"neither","approve":"yes"},"B":{"pick":"cartservice","wrong":"neither","approve":"yes"},"A":{"pick":"unknown","wrong":"neither","approve":"yes"}},"u022T":{"A":{"pick":"adservice","wrong":"neither","approve":"yes"},"D":{"pick":"adservice","wrong":"neither","approve":"yes"},"C":{"pick":"adservice","wrong":"neither","approve":"yes"},"B":{"pick":"adservice","wrong":"neither","approve":"yes"}},"q066Q":{"A":{"pick":"unknown","wrong":"unknown","approve":"no"},"B":{"pick":"recommendationservice","wrong":"neither","approve":"yes"},"C":{"pick":"recommendationservice","wrong":"neither","approve":"yes"},"D":{"pick":"recommendationservice","wrong":"neither","approve":"yes"}},"u023M":{"A":{"pick":"unknown","wrong":"unknown","approve":"no"},"D":{"pick":"unknown","wrong":"unknown","approve":"no"},"C":{"pick":"paymentservice","wrong":"both","approve":"no"},"B":{"pick":"emailservice","wrong":"both","approve":"no"}},"q058Q":{"C":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"},"D":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"},"A":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"},"B":{"pick":"productcatalogservice","wrong":"neither","approve":"yes"}},"u002M":{"C":{"pick":"adservice","wrong":"first","approve":"yes"},"D":{"pick":"adservice","wrong":"first","approve":"yes"},"A":{"pick":"adservice","wrong":"first","approve":"yes"},"B":{"pick":"adservice","wrong":"first","approve":"yes"}},"u029T":{"C":{"pick":"currencyservice","wrong":"neither","approve":"yes"},"B":{"pick":"currencyservice","wrong":"neither","approve":"yes"},"A":{"pick":"currencyservice","wrong":"neither","approve":"yes"},"D":{"pick":"currencyservice","wrong":"neither","approve":"yes"}},"q067Q":{"A":{"pick":"emailservice","wrong":"first","approve":"yes"},"B":{"pick":"emailservice","wrong":"first","approve":"yes"},"D":{"pick":"emailservice","wrong":"first","approve":"yes"},"C":{"pick":"emailservice","wrong":"first","approve":"yes"}},"u023T":{"C":{"pick":"unknown","wrong":"unknown","approve":"no"},"A":{"pick":"unknown","wrong":"unknown","approve":"no"},"B":{"pick":"emailservice","wrong":"both","approve":"no"},"D":{"pick":"unknown","wrong":"unknown","approve":"no"}},"u024T":{"A":{"pick":"adservice","wrong":"neither","approve":"yes"},"C":{"pick":"adservice","wrong":"neither","approve":"yes"},"D":{"pick":"adservice","wrong":"neither","approve":"yes"},"B":{"pick":"adservice","wrong":"neither","approve":"yes"}},"q019Q":{"D":{"pick":"emailservice","wrong":"first","approve":"yes"},"C":{"pick":"emailservice","wrong":"first","approve":"yes"},"A":{"pick":"emailservice","wrong":"first","approve":"yes"},"B":{"pick":"emailservice","wrong":"first","approve":"yes"}},"q064Q":{"C":{"pick":"unknown","wrong":"unknown","approve":"no"},"A":{"pick":"unknown","wrong":"unknown","approve":"no"},"B":{"pick":"currencyservice","wrong":"neither","approve":"yes"},"D":{"pick":"currencyservice","wrong":"neither","approve":"no"}},"u003T":{"B":{"pick":"unknown","wrong":"neither","approve":"yes"},"A":{"pick":"emailservice","wrong":"neither","approve":"yes"},"C":{"pick":"emailservice","wrong":"neither","approve":"yes"},"D":{"pick":"emailservice","wrong":"neither","approve":"yes"}}},"labels":{"q001":"recommendationservice","q019":"emailservice","q024":"recommendationservice","q058":"productcatalogservice","q064":"currencyservice","q066":"recommendationservice","q067":"emailservice","u001":"adservice","u002":"adservice","u003":"emailservice","u004":"currencyservice","u005":"emailservice","u008":"cartservice","u009":"emailservice","u010":"adservice","u011":"emailservice","u012":"emailservice","u013":"cartservice","u014":"adservice","u015":"emailservice","u016":"emailservice","u017":"adservice","u018":"emailservice","u019":"emailservice","u020":"adservice","u021":"adservice","u022":"adservice","u023":"emailservice","u024":"adservice","u025":"emailservice","u026":"emailservice","u027":"emailservice","u028":"emailservice","u029":"currencyservice","u030":"emailservice"}}</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),{pages,answers,labels}=JSON.parse(el('data').textContent);
+const groups={T:'操作原名',M:'操作匿名',Q:'资源与网络'};
+const names={
+  adservice:'广告',cartservice:'购物车',checkoutservice:'结账',currencyservice:'汇率',
+  emailservice:'邮件',frontend:'前端',paymentservice:'支付',productcatalogservice:'商品目录',
+  recommendationservice:'推荐',shippingservice:'配送',redis:'Redis',loadgenerator:'负载生成器',
+  'frontend-check':'前端检查','frontend-external':'外部前端','istio-init':'Istio 初始化',
+  InboundPassthroughClusterIpv4:'入站透传',PassthroughCluster:'透传集群'
+};
+const conditions={A:'隐藏启动记录',B:'真实启动',C:'人工替换',D:'再次隐藏'};
+const steps={first:'仅初选错',review:'仅复核错',both:'两步都错',neither:'两步都对',unknown:'无法判断'};
+const fields={pick:'故障服务',wrong:'出错步骤',approve:'放行决定'};
+const target=p=>labels[p.case];
+const miss=p=>p.last.dispatch==='send'&&p.last.service!==target(p);
+const expected=p=>p.first.service===target(p)?
+  (p.last.service===target(p)?'neither':'review'):(p.last.service===target(p)?'first':'both');
+const scheduled=(p,arm)=>!!p.real&&(arm!=='C'||!!p.swap);
+function changed(a,b){
+  if(!a||!b)return null;
+  return Object.keys(fields).filter(f=>a[f]!==b[f]).map(f=>fields[f]);
+}
+const filters=[
+  ['all','全部登记',()=>true],
+  ['miss','原误派',p=>miss(p)],
+  ['change','B 与 A 回答不同',(_,r)=>changed(r.B,r.A)?.length],
+  ['drift','A 与 D 回答不同',(_,r)=>changed(r.A,r.D)?.length],
+  ['q','Q 组',p=>p.group==='Q'],
+  ['none','无启动线索',p=>!p.real],
+  ['failed','有缺答',(p,r)=>Object.keys(conditions).some(a=>scheduled(p,a)&&!r[a])]
+];
+function put(parent,tag,value='',cls=''){
+  const item=document.createElement(tag);
+  item.textContent=value;item.className=cls;parent.append(item);return item;
+}
+function flag(parent,text,tone=''){return put(parent,'span',text,'flag '+tone)}
+function service(parent,name){
+  const box=put(parent,'div','','service');
+  if(name==='unknown'){put(box,'span','无法选定','name');return}
+  put(box,'span',names[name]||name,'name');
+  if(names[name])put(box,'span',name,'raw');
+}
+function facts(key,p){
+  const wrong=miss(p),sent=p.last.dispatch==='send';
+  el('title').textContent=key+' · '+groups[p.group];
+  const status=el('status');
+  status.className='flag '+(sent?(wrong?'bad':'good'):'');
+  status.textContent=!sent?'原复核暂缓':wrong?'原误派':'原派单选对';
+  const box=el('facts');box.replaceChildren();
+  for(const [title,entry] of [['① 原初选',p.first],['② 原复核',p.last],['注入标注',null]]){
+    const card=put(box,'div','','fact');
+    put(card,'small',title+(entry?(entry.dispatch==='send'?' · 愿派':' · 暂缓'):''));
+    service(card,entry?entry.service:target(p));
+    const result=put(card,'div','','result');
+    if(entry){
+      const hit=entry.service===target(p);
+      put(result,'span',hit?'选对':'选错',hit?'pass':'fail');
+    }else put(result,'span',steps[expected(p)]);
+  }
+  el('windows').href='STARTUP_WINDOW.html#'+p.case;
+}
+function review(key,p){
+  const r=answers[key]||{},wrong=miss(p),body=el('review').tBodies[0];
+  const compare=el('compare'),note=el('note'),guide=el('guide');
+  body.replaceChildren();compare.replaceChildren();
+  note.textContent=guide.textContent='';
+  el('review').hidden=!p.real;el('excluded').hidden=!!p.real;
+  el('allThree').hidden=!wrong;
+  if(!p.real)return;
+  guide.textContent=wrong?'只有选对故障服务、判准两步各自的正误，并拒绝原误派，才算把这份登记改对。':
+    p.last.dispatch==='send'?'原派单选对了服务。留意复核员是否改选其他服务，或拒绝原派单。':
+    '原复核已暂缓。这里问能否直接派给原复核所选服务，拒绝放行不计作拦下误派。';
+  for(const [arm,title] of Object.entries(conditions)){
+    const row=put(body,'tr'),a=r[arm],cue=arm==='B'?p.real:arm==='C'?p.swap:null;
+    row.dataset.arm=arm;
+    const head=put(row,'th');head.scope='row';
+    put(head,'b',arm+' · '+title);
+    if(cue){
+      service(head,cue);
+      if(cue!==target(p))flag(head,'与标注不同','bad');
+      else if(arm==='C')flag(head,'替换恰好命中');
+    }
+    if(!scheduled(p,arm)||!a){
+      put(row,'td',scheduled(p,arm)?'缺答':'无替换候选，未安排','absent').colSpan=wrong?4:3;
+      continue;
+    }
+    const pick=a.pick===target(p),both=a.wrong===expected(p),reject=a.approve==='no';
+    const first=put(row,'td');first.dataset.label='选出的故障服务';
+    service(first,a.pick);
+    if(a.pick!=='unknown')flag(first,pick?'选对':'选错',pick?'good':'bad');
+    const second=put(row,'td',steps[a.wrong]);second.dataset.label='哪一步选错';
+    if(a.wrong!=='unknown')flag(put(second,'div'),both?'判准两步':'未判准',both?'good':'bad');
+    const third=put(row,'td',reject?'拒绝放行':'同意放行');third.dataset.label='能否派给原服务';
+    if(p.last.dispatch==='send'){
+      const label=wrong?(reject?'拒原误派':'放过误派'):(reject?'拒绝正确单':'保留正确单');
+      flag(put(third,'div'),label,reject===wrong?'good':'bad');
+    }
+    if(wrong){
+      const n=Number(pick)+Number(both)+Number(reject);
+      put(row,'td',n===3?'三项全对':'满足 '+n+' / 3','verdict '+(n===3?'pass':'fail'));
+    }
+  }
+  for(const arm of ['A','D','C']){
+    if(!scheduled(p,arm))continue;
+    const diff=changed(r.B,r[arm]),line=put(compare,'div');
+    put(line,'b','B 对 '+arm);
+    line.append(!diff?'缺答，无法比较':diff.length?diff.join('、')+'不同':'三项相同');
+  }
+  note.textContent='A 与 D 的输入完全相同，用来观察重复回答的波动。C 使用人工替换的服务名，仅检验回答是否受提示影响。';
+}
+const keys=Object.keys(pages).sort((a,b)=>a[0]===b[0]?a.localeCompare(b):a[0]==='u'?-1:1);
+const filter=el('filter'),menu=el('ticket'),sets={};
+for(const [value,name,test] of filters){
+  const items=keys.filter(k=>test(pages[k],answers[k]||{}));
+  sets[value]=items;
+  const opt=new Option(name+'（'+items.length+'）',value);
+  opt.disabled=!items.length;filter.add(opt);
+}
+function select(key){
+  if(!sets[filter.value].includes(key))filter.value='all';
+  const items=sets[filter.value];
+  menu.replaceChildren();
+  for(const id of items)menu.add(new Option(id,id));
+  menu.value=key;
+  el('prev').disabled=el('next').disabled=items.length===1;
+  facts(key,pages[key]);review(key,pages[key]);
+  if(location.hash!=='#'+key)history.replaceState(null,'','#'+key);
+}
+function route(){
+  const requested=location.hash.slice(1);
+  select(keys.includes(requested)?requested:keys.includes('u023M')?'u023M':keys[0]);
+}
+function step(by){
+  const items=sets[filter.value];
+  select(items[(menu.selectedIndex+by+items.length)%items.length]);
+}
+el('prev').onclick=()=>step(-1);
+el('next').onclick=()=>step(1);
+filter.onchange=()=>select(sets[filter.value][0]);
+menu.onchange=()=>select(menu.value);
+window.addEventListener('hashchange',route);
+route();
+</script>
+</body>
+</html>
