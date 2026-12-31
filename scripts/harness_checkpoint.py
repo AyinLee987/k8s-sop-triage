@@ -2736,6 +2736,35 @@ def evidence_review_observation(folder):
     )
 
 
+def log_index_check(folder):
+    for name, digest in (
+        (
+            "LOG_INDEX_PLAN.json",
+            "51a406a3a25bb7a8fba1a28069411952b4d8a840482fec038d2da6bb62a43066",
+        ),
+        (
+            "LOG_INDEX_RESULTS.json",
+            "45601e66c8e75735276415ab3a90e05293af8aba5cc703ca4fd8062f0529db54",
+        ),
+        (
+            "CITED_PAGE_RESULTS.json",
+            "2e38d23c44b8721ab6a93e3afbb9bc83c74f248223551bacfbb677e04658e444",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for log_index_check")
+    return (
+        "**[汇率页复测未通过，撤回该页必不可少的判断](HARNESS_TRANSFER.md#第三百五十八轮结果)。** "
+        "相同完整输入上轮 4/4，本轮仅 1/4。撤页两次都 0/4。放宽单页引用后，完整 2/4、撤页 0/4，未观察到使用综合引用。"
+        "下方为上轮原始记录。"
+    )
+
+
 def cited_page_check(folder):
     for name, digest in (
         (
@@ -5620,6 +5649,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{log_index_check(folder)}
 
 {cited_page_check(folder)}
 
