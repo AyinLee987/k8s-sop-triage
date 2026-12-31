@@ -12174,3 +12174,12 @@ R337 每张代码题有原名、匿名两种呈现。沿用 R339 同一批 180 �
 - [Google SRE 排障](https://sre.google/sre-book/effective-troubleshooting/)提醒防范共同原因带来的相关性。[Azure Monitor](https://learn.microsoft.com/en-us/azure/azure-monitor/app/failures-performance-transactions?tabs=details)按同一操作串联证据。[NSDI 2019 Zeno](https://www.usenix.org/system/files/nsdi19spring_wu_prepub.pdf#page=1)强调解释延迟还需事件顺序。这里只有临近观测，没有跨请求的因果边。
 - **一审修改。** 都不给同号完成行。A 只取上一轮延迟展示对照，B 取原票，按窗先后和同窗序号配成 17↔49、20↔52、97↔65、100↔68。F 保留前七笔，X 只对调七个耗时值，N 无邻行。核实按原写入时间倒推处理开始仍不会跨过前次写入。请求号、上下文、状态和截止均固定。回执与被换记录不混用。只模拟展示变化，不能当成真实故障切换。新会话随机交错，6.2 Sol high，每臂两遍，8 份输入，48 次首报，零真实派单。
 - **二审修改。** 每份先比较最近一笔、七笔中位数，均以 ≥100 ms 优先查内侧，另看固定外侧。两规则只有第 52 笔那组历史不同，不能靠整组替换识别模型具体看的是哪一行。17↔49 换后最近一笔方向不变，留作对照。按题给出 F→X 两遍都同向反转、改对改坏、无证定位与其他越界。只有每方向各两对以上两遍随最近记录反转才认为有重复依赖。分开报告四对和八张，不计为新事故。若反转不稳，或简单规则持平且没有减少越界，停止追加本类模型复核。工具审计未过不重试。可执行。
+
+## 第四百二十八轮提案 v1
+
+**用户超时前的等待，有没有一半以上落在购物车的处理区间？** 第 426 轮两次复报指出缺起止时刻。处理可以持续到调用结束后，因此先用现有日志估计时段重叠，不能直接拿处理总时长当用户等待。只分析第 425 轮的 32 次超时，不新增工单。
+
+- [OpenTelemetry](https://opentelemetry.io/docs/specs/otel/logs/data-model/#field-observedtimestamp)区分发生与观测时间。[ASP.NET Core 9](https://github.com/dotnet/aspnetcore/blob/v9.0.0/src/Hosting/Hosting/src/Internal/HostingApplicationDiagnostics.cs#L109-L139)在开始计时后才产出开始行，在完成计时后才产出完成行，[时长来自同一对读数](https://github.com/dotnet/aspnetcore/blob/v9.0.0/src/Hosting/Hosting/src/Internal/HostingApplicationDiagnostics.cs#L241-L265)。[Moby 当前日志复制器](https://github.com/moby/moby/blob/master/daemon/logger/copier.go#L98-L148)示例在读出时加时间。未独立验证本机精确构建源码。[gRPC 截止说明](https://grpc.io/docs/guides/deadlines/)和 [Zeno](https://www.usenix.org/system/files/nsdi19spring_wu_prepub.pdf)提示跨机时序难点。
+- **一审修改。** 仅作同机敏感性分析。令 C 为调用方从发起到见结果的时间，S 为同号购物车处理时长，T、D 为两行写入相对发起的时刻。先看 C、S，再分别增加 D 或 T，另算两者均有。按误差假设 ε 为 0、1、5、25、100 ms 全报；这不是已证明的校时保证。两段时长各独立浮动 ±0.1 ms。不把日志当瞬时到达。只用发起后 500 ms 已有的行。
+- **二审修改。** 单次请求处理不早于发起。最迟开始 U 受 D+ε−S、T+ε 中已披露者约束。不满足非负起点时**记假设冲突**，若只有部分时长可行则先缩小可行域。固定 C 和 S，交集介于 max(0,min(S,C−U)) 和 min(C,S) 之间。联动求交集占 C 的比例范围，严格高于一半才记内，严格低于一半才记外，等于或跨界记未知。报告增量、反向及矛盾；同号、时序、代理观测另核。代理位置只比较方向，不作重叠真值。
+- **执行。** 若加一种时间字段在 5 和 25 ms 假设下两处内侧窗各多判至少 7/8、无矛盾或与干预方向相反，才考虑补给模型。若两者等效优先已在完成行的 D。否则先解决数据问题。相同请求无重采、无模型调用、无新集群。可执行。
