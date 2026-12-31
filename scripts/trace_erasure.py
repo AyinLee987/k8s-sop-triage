@@ -157,7 +157,9 @@ def run_stage(root, follow=None, run=False):
     second = follow is not None
     stage = stages[int(second)]
     if second:
-        need(follow and set(follow) <= plan["groups"].keys())
+        from scripts.trace_erasure_result import first_verified
+
+        need(follow and follow == first_verified()["result"]["follow"])
     folder = root / FOLDER / ("detail" if second else "first")
     if run:
         folder.mkdir(parents=True, exist_ok=False)
