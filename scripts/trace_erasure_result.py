@@ -9,7 +9,7 @@ h, need = t.h, t.need
 FIRST = t.DOC.with_name("TRACE_ERASURE_FIRST.json")
 FIRST_DIGEST = "60c7e80b5f3522a529f99cda850eb63c201f35b6ca1bce216dc981c98d07fb92"
 DOC = t.DOC.with_name("TRACE_ERASURE_RESULT.json")
-DIGEST = None
+DIGEST = "84e9eab9cdc45cb8e07d8f49ebd627c73163c2dd4ba599c19dd093701648414e"
 
 
 def outcome(mark, target):
