@@ -2736,6 +2736,36 @@ def evidence_review_observation(folder):
     )
 
 
+def pod_table_check(folder):
+    for name, digest in (
+        (
+            "POD_WINDOW.json",
+            "80bc1721b2647e13f1662df09df4b62c880ea2fe0a0ac095660bf1f61c15c60c",
+        ),
+        (
+            "POD_WINDOW_PLAN.json",
+            "df7ba91d17e3274b4915ab30c6bee43cc7ef7111bec0b1c0f29eb933c4d70b4d",
+        ),
+        (
+            "POD_WINDOW_CHECKS.json",
+            "e38d264c9e85be11a951c78f458baf67c01ae6f1b685f8429318219f82b143f4",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for pod_table_check")
+    return (
+        "**[双故障漏报发生在重读，现场两份原稿都写了 CPU 次因](HARNESS_TRANSFER.md#第三百六十二轮结果)。** "
+        "补回 Pod 限流数字后，两题重读仍漏。11 题中，给数字比只给可用性多一题两遍均对（8 比 7），"
+        "按单次算都是 16/22。购物车多找对一次，也在汇率故障时多报错一次。"
+        "[逐题对照现场与重读](LIVENESS_TRACE.html?view=window#FL08)。"
+    )
+
+
 def evidence_scope_check(folder):
     for name, digest in (
         (
@@ -5730,6 +5760,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{pod_table_check(folder)}
 
 {evidence_scope_check(folder)}
 
