@@ -107,3 +107,30 @@ def test_stage_uses_any_remaining_same_role_signal():
     pages[1]["clipped"] = True
     assert r.stage(pages, []) == "limited"
     assert r.stage(pages, [(2, "trimmed"), (4, "whole")]) == "whole"
+
+
+def test_archived_scope_and_retrospective_citations():
+    from collections import Counter
+
+    from scripts import column_result as column
+
+    actual = r.build()
+    assert r.h.digest(actual) == r.DIGEST == r.h.digest(r.h.get(r.DOC))
+    assert actual["early"]["scopes"]["envelope"]["test"]["strict"]["questions"] == [
+        "FL07"
+    ]
+    plan = column.sessions.verified()["cases"]
+    for k, row in r.src.verified().items():
+        early = {p["issued"] for p in row["pages"] if p["turn"] <= row["cut"]}
+        assert all(not early.intersection(ids) for ids in plan[k]["changed"].values())
+    refs = Counter()
+    reads = column.verified()["block"]["part"]
+    for (k, _), entry in column.sessions.intake.feedback.marks(reads):
+        details = actual["early"]["details"].get(k)
+        if details and details["group"] == "dual":
+            refs[k, entry["refs"].get(details["service"])] += 1
+    assert sum(refs.values()) == 96
+    assert [(k, i, n) for (k, i), n in refs.items() if i] == [("FL08-r3", 7, 8)]
+    example = actual["early"]["details"]["FL08-r3"]
+    assert example["envelope"]["signals"]["probe"] == {"whole": [7]}
+    assert not actual["early"]["scopes"]["all"]["groups"]["network"]["wrapper"]["raw"]

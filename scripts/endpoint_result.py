@@ -7,7 +7,7 @@ from scripts import relay_checkpoint as registered
 
 h, need = src.h, src.need
 DOC = src.DOC.with_name("ENDPOINT_RESULTS.json")
-DIGEST = None
+DIGEST = "2102b19ec3963f2306162a374b5c8104a8ac116652460ef9d2e39d40d2cdf5f8"
 SCOPE = {
     "envelope": {"before"},
     "since": {"before", "after"},
