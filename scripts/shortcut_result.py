@@ -7,7 +7,7 @@ from scripts import shortcut_score as scorer
 from scripts import shortcut_sources as source
 
 DOC = Path(__file__).resolve().parents[1] / "docs" / "SHORTCUT_RESULT.json"
-DIGEST = None
+DIGEST = "c2fa051cee9c1805e514fbcaa7c13c017db070f9b5cb21bc89acc88fb199b63f"
 
 
 def collect():
