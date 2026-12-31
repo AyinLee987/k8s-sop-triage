@@ -2736,6 +2736,31 @@ def evidence_review_observation(folder):
     )
 
 
+def omitted_cpu_observation(folder):
+    for name, digest in (
+        (
+            "OMITTED_CPU.json",
+            "7a12eb8fad90d1042da20b694650e73fb0fbc625be714afc8939f424ca172d45",
+        ),
+        (
+            "OMITTED_CPU_RESULT.json",
+            "b9cbd13dd3ff85ff9f65e77d6e1fb84ca2450a0f41b134ecbf4db5cd0238bd68",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for omitted_cpu_observation")
+    return (
+        "**[两边都没列出的 CPU 线索](HARNESS_TRANSFER.md#第四百三十二轮结果)** "
+        "核对原始降配和 Pod 限流，前端、购物车两处遗漏都能提示。只按题库低上限也能全中。"
+        "146 项共同未列的服务中，只有 13 项两种证据都能核实。"
+    )
+
+
 def registration_order_observation(folder):
     for name, digest in (
         (
@@ -7736,6 +7761,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{omitted_cpu_observation(folder)}
 
 {registration_order_observation(folder)}
 
