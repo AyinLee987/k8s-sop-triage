@@ -2736,6 +2736,36 @@ def evidence_review_observation(folder):
     )
 
 
+def dispatch_line_observation(folder):
+    for name, digest in (
+        (
+            "DISPATCH_LINES.json",
+            "3ea05512c2a2e0278e4a5fc9fb6c77d6ce9984e4caac29d500463c8c1586b645",
+        ),
+        (
+            "DISPATCH_LINE_RUN.json",
+            "7d4ddc5537a9e48ff441b29d3688fb004a2ee8c0385d54feda58bd02ff20c760",
+        ),
+        (
+            "DISPATCH_LINE_RESULT.json",
+            "c6c0239138747b43a8396789144aef4f8d2f3df7273846d18cc066b4f3c86e79",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for dispatch_line_observation")
+    return (
+        "**[相同摘录，谁会派单？](HARNESS_TRANSFER.md#第四百三十轮结果)** "
+        "11 场 V4 旧现场，完整摘录两遍都派全，Sol 4 场，Astra 5 场。"
+        "[购物车同引第 102 行](DISPATCH_LINE.html#FL02)，Sol 待查，Astra 派对。"
+        "88 次没有明确错派，两场双故障的 CPU 又一起漏掉。不能估计拦错率。"
+    )
+
+
 def cart_share_observation(folder):
     for name, digest in (
         (
@@ -7675,6 +7705,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{dispatch_line_observation(folder)}
 
 {cart_share_observation(folder)}
 
