@@ -2757,6 +2757,43 @@ def shortcut_observation(folder):
     )
 
 
+def leading_name_observation(folder):
+    for name, digest in (
+        (
+            "LEADING_NAME.json",
+            "0a6a9e5da552cae17e61a545db398c11647e3193d26e29bf31f906faddc12aa9",
+        ),
+        (
+            "LEADING_NAME_RUN.json",
+            "a0db1dcdb00d94969d7ba65d61681cfa41d1e826f6542e39c42e66b90ce8660b",
+        ),
+        (
+            "LEADING_NAME_RESULT.json",
+            "4fdaca2bfa79a8facc255c78fedcbb4938a205c8b06059342acaae3924bd312c",
+        ),
+        (
+            "LEADING_REPEAT_RUN.json",
+            "31f45d62d5b614f1373d29ac564db3f578b963862910fbfb65d04057062d8b04",
+        ),
+        (
+            "LEADING_REPEAT_RESULT.json",
+            "19c44ff2e8e86ec9aecd53efcee1f7eccb794ac888fa9272871cb913bcf3837e",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for leading_name_observation")
+    return (
+        "**[遮一个查询名能防止错选数据库吗？](HARNESS_TRANSFER.md#第四百零九轮结果)** "
+        "14 张同题只换一个名字，两个位置各跑两遍，四组分别净增 5、3、1、5 张。没有一张能四次都改对。"
+        "t075 只看指标时选对路线，八次独立重诊都选错路线库。暂不删词。"
+    )
+
+
 def change_review_observation(folder):
     for name, digest in (
         (
@@ -7131,6 +7168,8 @@ def checkpoint(folder=ROOT):
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
 
 {shortcut_observation(folder)}
+
+{leading_name_observation(folder)}
 
 {change_review_observation(folder)}
 
