@@ -7,7 +7,7 @@ from scripts import cart_log_score as prior
 
 p, h, need = t.p, t.h, t.need
 DOC = t.DOC.with_name("CART_HISTORY_RUN.json")
-DIGEST = None
+DIGEST = "070048d1fcd82bccf17674a744ecf144b181a26dd113b1623bc516235ad50a6c"
 
 
 def decode(data):
