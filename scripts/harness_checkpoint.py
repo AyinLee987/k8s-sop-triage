@@ -2736,6 +2736,38 @@ def evidence_review_observation(folder):
     )
 
 
+def cue_timing_check(folder):
+    for name, digest in (
+        (
+            "CUE_TIMING.json",
+            "0952a1a656632355ccb60192596297a4c22df01fc34af465be19c130c4a0028f",
+        ),
+        (
+            "CUE_TIMING_RUN.json",
+            "b500629288f38e1641df573e2a0e2e60b33d50ceb97e4b75c86b48a99ecff8d8",
+        ),
+        (
+            "CUE_TIMING_RESULT.json",
+            "03849a91285cdf78724e3689d2b476d99d33b28fa7555235cdfe9be3b832ccf7",
+        ),
+        (
+            "CUE_TIMING.html",
+            "b9db2b7a623af66db1584a24071595ab8f39eebcc8a6e1d0a17c3549350415d4",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError("recheck the source data for cue_timing_check")
+    return (
+        "**[何时把正确派单判错](HARNESS_TRANSFER.md#第三百九十四轮结果)？** [q058](CUE_TIMING.html#q058) 两次复核原本都认可商品目录。追加推荐服务报错票数仍全对，再给真实推荐服务启动记录，两遍都改选推荐并拒绝原派单。"
+        "补上时间后只恢复一遍。11 张原正确单两遍均合格的从 8 张到 8 张。"
+    )
+
+
 def burst_order_check(folder):
     for name, digest in (
         (
@@ -6590,6 +6622,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{cue_timing_check(folder)}
 
 {burst_order_check(folder)}
 
