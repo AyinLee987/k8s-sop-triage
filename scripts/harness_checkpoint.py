@@ -2755,9 +2755,9 @@ def upstream_check(folder):
         ):
             raise ValueError("recheck the source data for upstream_check")
     return (
-        "**[两次把受累方判成故障源，交卷前都没说过怀疑该服务](HARNESS_TRANSFER.md#第三百四十三轮结果)。** "
+        "**[两次把受累方判成故障源，交卷前都只在第 1 轮发过言](HARNESS_TRANSFER.md#第三百四十三轮结果)。** "
         "购物车误归稿查过它 4 轮，同题通过稿也查了 5 轮。"
-        "公开发言和待办均未点名，不能把首次查询当作出错轮次。[逐轮对照](PRIORITY_TRACE.html#upstream)。"
+        "发言和待办中均未检出对应服务名，不能把首次查询当作出错轮次。[逐轮对照](PRIORITY_TRACE.html#upstream)。"
     )
 
 
