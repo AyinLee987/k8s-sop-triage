@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>改选服务前，先查谁调用谁 · R397</title>
+<style>
+:root{--ink:#16324b;--dim:#536879;--blue:#105b92;--soft:#ebf5ff;--line:#d5e0e7;--good:#086451;--warn:#9a3916}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#f2f6f9;color:var(--ink);font:15px/1.53 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1070px,94%);margin:23px auto;overflow-wrap:anywhere}
+p,h1,h2,h3{margin:0}
+h1{font-size:clamp(22px,5vw,32px);line-height:1.35;margin:6px 0}
+h2{font-size:18px}h3{font-size:16px}
+small,.note,footer{font-size:13px;color:var(--dim)}
+header small{color:var(--blue);font-weight:700;letter-spacing:.08em}
+button,select{font:inherit;color:inherit;cursor:pointer;min-width:0;max-width:100%;border:1px solid #9bb2c4;background:white;border-radius:7px;padding:7px 10px}
+button:hover,select:hover{background:var(--soft);border-color:var(--blue)}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #c26323;outline-offset:2px}
+a,summary{color:var(--blue)}
+nav,.row,.group{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+nav,.row{justify-content:space-between}
+nav{margin:15px 0 9px}
+#ticket{font-weight:bold}
+section{padding:16px 19px;background:white;border:1px solid var(--line);border-radius:12px;margin-bottom:12px}
+#choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+.card{padding:10px 12px;background:#f1f5f8;border-radius:7px}
+.card:nth-child(3){background:var(--soft)}
+.card:last-child{background:#edf6f2}
+.card b{display:block;font-size:16px}
+.raw{display:block;color:var(--dim);font:12px/1.45 ui-monospace,Consolas,monospace}
+#status{padding:3px 7px;font-size:13px;color:var(--dim);background:#edf2f6;border-radius:5px}
+#status.conflict{background:#feebdd;color:var(--warn)}
+.note{margin-top:6px}
+.good{color:var(--good)}
+.bad{color:var(--warn)}
+#decision{border-left:3px solid var(--blue);padding:3px 0 3px 10px;margin-top:11px}
+#decision b{margin-right:8px}
+#evidence{display:grid;grid-template-columns:1.03fr 1fr;gap:19px}
+#evidence article{min-width:0}
+#evidence article+article{border-left:1px solid var(--line);padding-left:19px}
+table{table-layout:fixed;width:100%;border-collapse:collapse;font-size:14px;margin:9px 0}
+th,td{border-bottom:1px solid var(--line);text-align:center;padding:7px 4px;vertical-align:middle}
+th:first-child{text-align:left}
+thead th{font-size:13px;color:var(--dim);background:#edf3f7}
+#history th:first-child{width:32%}
+#history tbody tr:first-child,#policy tbody tr[data-method=history]{background:var(--soft);font-weight:680}
+#history td{font-size:17px}
+#policy th:first-child{width:21%}
+#policy th:nth-child(2){width:14%}
+#policy th small{display:block;font-size:12px;font-weight:400}
+#alarm{margin-top:8px}
+.count{display:grid;grid-template-columns:56px minmax(0,1fr);align-items:center;gap:7px;padding:6px 0;border-bottom:1px solid var(--line)}
+.count b{font-size:21px;color:var(--ink);text-align:center}
+.count span{font-size:14px}
+.count small{display:block}
+summary{font-size:14px;cursor:pointer;font-weight:640}
+details{margin-top:9px}
+footer{padding:0 3px 15px}
+@media(max-width:880px){
+  section{padding:14px}
+  #choices{grid-template-columns:1fr 1fr}
+  nav{gap:6px}
+  #policy th,#policy td{padding:7px 2px;font-size:13px}
+}
+@media(max-width:690px){
+  main{margin:14px auto}
+  #evidence{grid-template-columns:1fr;gap:14px}
+  #evidence article+article{border-left:0;border-top:1px solid var(--line);padding:12px 0 0}
+  #controls{display:grid;grid-template-columns:1fr 1.3fr 1fr;width:100%;gap:6px}
+  #filter{grid-column:1/-1}
+  button,select{padding:8px 6px;font-size:14px}
+  #choices{gap:6px}.card{padding:8px}
+  #policy,#policy tbody{position:relative;display:block}
+  #policy thead{width:100%;height:1px;position:absolute;clip-path:inset(50%);overflow:hidden}
+  #policy tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:7px;border:1px solid var(--line);margin-bottom:8px}
+  #policy tbody th:first-child{grid-column:1/3;width:auto;padding:8px}
+  #policy tbody td{border:0;font-size:14px}
+  #policy tbody td:nth-child(2){border-bottom:1px solid var(--line);align-content:center}
+  #policy tbody td::before{content:attr(data-title);display:block;font-size:12px;font-weight:400;color:var(--dim)}
+  #policy thead th:nth-child(n){width:auto}
+}
+@media(max-width:420px){
+  #choices{grid-template-columns:1fr}
+  .card{display:grid;grid-template-columns:103px minmax(0,1fr);column-gap:5px;align-items:center}
+  .card small{grid-column:1;grid-row:1/3}
+  th,td{font-size:13px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R397　 /　RCAEval　 /　派单前核对</small>
+  <h1>改选服务前，先查谁调用谁</h1>
+  <p>当报错接口指向另一个服务，先查它过去是否调用原选服务。历史依赖能提示复核，不能证明本次故障如何传播。</p>
+</header>
+<nav aria-label="选择登记">
+  <div class="group" id="controls">
+    <select id="filter" aria-label="筛选登记"></select>
+    <button id="prev" type="button">上一份</button>
+    <select id="ticket" aria-label="登记编号"></select>
+    <button id="next" type="button">下一份</button>
+  </div>
+  <div class="group" id="links"></div>
+</nav>
+<section>
+  <div class="row"><h2 id="title"></h2><span id="status"></span></div>
+  <div id="choices"></div>
+  <p id="decision" aria-live="polite"></p>
+  <p id="dispatch" class="note"></p>
+</section>
+<section>
+  <div id="evidence">
+    <article>
+      <h2>① 决定是否保留 · 历史 300 秒</h2>
+      <p class="note">告警前 360 秒至前 60 秒。两端均可见且历史足够时，正向至少 3 条追踪、反向无合格记录才保留。</p>
+      <table id="history" aria-label="历史调用方向，按不同追踪计">
+        <thead><tr><th>观察方式</th><th id="forward"></th><th id="reverse"></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p id="seen" class="note"></p>
+      <p class="note">父子配对要求同一操作、跨服务且子服务与接口相符，多个合格子项则舍弃。单侧只看记录方与接口目标。</p>
+    </article>
+    <article>
+      <h2>② 事后查证 · 告警前 60 秒</h2>
+      <p class="note">以下计数与注入标注都不参与保留决定。只看指向接口建议服务的报错投票。</p>
+      <div id="alarm"></div>
+      <p class="note">沿唯一父链向上找投票记录，不计兄弟分支。时钟未校准，结束较早不代表起因在此。</p>
+    </article>
+  </div>
+  <details id="quality">
+    <summary>查看两个窗口的记录缺口</summary>
+    <table aria-label="记录质量"><thead><tr><th>项目</th><th>历史窗</th><th>告警窗</th></tr></thead><tbody></tbody></table>
+    <p class="note">缺口项可能重叠，不能相加。记录条数、父项数与追踪数的单位不同。</p>
+  </details>
+</section>
+<section>
+  <div class="row">
+    <h2 id="scopeTitle"></h2>
+    <select id="scope" aria-label="比较范围">
+      <option value="group">同组全部登记</option>
+      <option value="pair">同组同服务方向</option>
+    </select>
+  </div>
+  <p id="size" class="note"></p>
+  <table id="policy" aria-label="各规则对本份登记与同组的影响">
+    <thead><tr><th>规则</th><th>本份</th><th>保留</th><th>挡住<br>改坏</th><th>挡住<br>改对</th><th>改对</th><th>改坏</th><th>命中</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <p class="note">表内按登记份数计，仅冲突时统计保留。改对和改坏均相对原选择。命中指最终选中注入服务。T 与 M 是同题不同登记，题数按题号去重。按数据集分流仅用于检查题库差异。</p>
+</section>
+<footer>方向按“接口建议 → 原选”定义。每个窗口内同一追踪号对同一方向只计一次，两个方向可以分别计入。告警链条逐题核实，同题不同稿不能累加为新追踪。 <a href="HARNESS_TRANSFER.md#第三百九十七轮结果">方法和局限</a></footer>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),{rows,labels,events}=JSON.parse(el('data').textContent);
+const names={adservice:'广告',cartservice:'购物车',checkoutservice:'结账',currencyservice:'汇率',emailservice:'邮件',
+  frontend:'前端',paymentservice:'支付',productcatalogservice:'商品目录',recommendationservice:'推荐',shippingservice:'配送',redis:'Redis'};
+const methods={
+  interface:['总按接口','无建议则沿用原选'],
+  keep:['总保留','冲突时一律保留'],
+  history:['历史父子配对','正向 ≥ 3，反向为 0'],
+  reverse:['反向筛选','反向 ≥ 3，正向为 0'],
+  proxy:['单侧观察','仅记录方与接口'],
+  catalog:['只保护商品目录','推荐 → 商品目录'],
+  dataset:['按数据集分流','仅 RE2-OB 保留']
+};
+const short=s=>names[s]||s;
+const tag=r=>r.case.startsWith('q')?'RE2-OB':'RE3-OB';
+const mode=r=>r.dispatch==='send'?'愿派':'暂缓';
+const keys=Object.keys(rows).sort(),menu=el('ticket'),filter=el('filter'),scope=el('scope');
+const filters=[
+  ['conflict','建议与原选冲突',r=>!!r.pair],
+  ['send','冲突 · 愿派',r=>r.pair&&r.dispatch==='send'],
+  ['hold','冲突 · 暂缓',r=>r.pair&&r.dispatch==='hold'],
+  ['same','建议同原选',r=>r.new===r.old],
+  ['none','无接口建议',r=>!r.new],
+  ['all','全部登记',()=>true]
+];
+const sets={};
+let key='';
+function put(parent,tag,value='',cls=''){
+  const node=document.createElement(tag);node.textContent=value;node.className=cls;parent.append(node);return node;
+}
+function card(title,s){
+  const box=put(el('choices'),'div','','card');
+  put(box,'small',title);put(box,'b',short(s)||'无建议');
+  if(names[s])put(box,'span',s,'raw');
+}
+function choices(r){
+  const veto=r.veto.includes('history'),result=veto?r.old:r.new||r.old;
+  el('title').textContent=key+' · '+tag(r)+' · 原登记'+mode(r);
+  el('status').textContent=r.pair?'接口与原选不同':r.new?'建议与原选相同':'无接口建议';
+  el('status').className=r.pair?'conflict':'';
+  el('choices').replaceChildren();
+  card('原选服务',r.old);card('接口建议',r.new);card('按历史规则选',result);card('注入标注 · '+r.fault,labels[r.case]);
+  const msg=el('decision');msg.replaceChildren();
+  const reason=!r.pair?'无需裁决，沿用原选。':r.abstain?'历史不足或一端不可见，规则弃权，沿用接口建议。':
+    veto?'正向达到门槛且未见反向配对，提醒保留原选。':r.bidirectional?'双向均有配对，沿用接口建议。':'未满足单向配对门槛，沿用接口建议。';
+  put(msg,'b',reason);
+  const change=!r.pair?'':veto?(r.old_hit?'挡住改坏。':r.interface_hit?'挡住改对。':'保留后仍选错。'):
+    r.old_hit?'原选正确，改选后选错。':r.interface_hit?'改选后选对。':'改选后仍错。';
+  put(msg,'span',change,result===labels[r.case]?'good':'bad');
+  el('dispatch').textContent=r.dispatch==='hold'?'原登记暂缓。这里只比较服务选择，不把改选计为实际派单。':'原登记愿派。以下对照模拟是否替换所选服务。';
+}
+function evidence(r){
+  const {history:h,alarm:a}=events[r.case];
+  el('forward').textContent=r.pair?short(r.new)+' → '+short(r.old):'建议 → 原选';
+  el('reverse').textContent=r.pair?short(r.old)+' → '+short(r.new):'原选 → 建议';
+  const body=el('history').tBodies[0];body.replaceChildren();
+  for(const [field,title] of [['pairs','父子配对'],['proxy','单侧观察']]){
+    const row=put(body,'tr');row.dataset.field=field;put(row,'th',title).scope='row';
+    for(const n of r[field])put(row,'td',r.pair?n:'—');
+  }
+  const seen=[...new Set([r.new,r.old].filter(Boolean))].map(s=>short(s)+' '+(h.seen[s]||0)+' 条追踪');
+  el('seen').textContent='历史覆盖 '+(h.coverage_us/1e6).toLocaleString('zh-CN',{maximumFractionDigits:6})+' 秒。'+seen.join('，')+'。'+
+    (!r.pair?'无冲突，方向不适用。':r.abstain?'所见计数不足以裁决。':'');
+  const alarm=el('alarm');alarm.replaceChildren();
+  for(const [id,n,title,desc] of [
+    ['voters',r.new?a.voter_ids:null,'有可核实投票的追踪','按接口建议服务计'],
+    ['linked',r.pair?r.linked:null,'能连到投票记录','从建议服务调用原选服务的记录，向上追到投票记录'],
+    ['earlier',r.pair?r.earlier:null,'其中子端也报错且更早结束','与上述投票记录的结束时刻比较']
+  ]){
+    const line=put(alarm,'div','','count');line.id=id;
+    put(line,'b',n??'—');
+    const text=put(line,'span',title);put(text,'small',n===null?'本份不适用':desc);
+  }
+  const table=el('quality').querySelector('tbody');table.replaceChildren();
+  for(const [field,title] of Object.entries({n:'窗口记录',invalid:'标识无效',duplicates:'标识重复',missing_parent:'缺父记录',
+      unmapped:'未映射接口',ambiguous_parents:'有多个合格子项的父项',cyclic_pairs:'父链循环'})){
+    const line=put(table,'tr');put(line,'th',title).scope='row';
+    for(const window of [h,a])put(line,'td',window[field]?.toLocaleString('zh-CN')??'—');
+  }
+}
+function comparison(){
+  const r=rows[key];
+  scope.options[1].disabled=!r.pair;
+  if(!r.pair)scope.value='group';
+  const group=Object.values(rows).filter(x=>tag(x)===tag(r)&&x.dispatch===r.dispatch&&(scope.value==='group'||x.pair===r.pair));
+  const conflicts=group.filter(x=>x.pair);
+  el('scopeTitle').textContent=tag(r)+' · '+mode(r)+'登记对照';
+  const original=group.filter(x=>x.old_hit).length;
+  el('size').textContent=group.length+' 份登记，涉及 '+new Set(group.map(x=>x.case)).size+' 题。原选命中 '+original+' 份，接口建议与原选冲突 '+conflicts.length+' 份。';
+  const body=el('policy').tBodies[0];body.replaceChildren();
+  for(const [name,[title,desc]] of Object.entries(methods)){
+    const tr=put(body,'tr');tr.dataset.method=name;
+    const th=put(tr,'th',title);th.scope='row';put(th,'small',desc);
+    const choice=!r.pair?'沿用':r.veto.includes(name)?'保留':'改选';
+    put(tr,'td',choice).dataset.title='本份';
+    const veto=conflicts.filter(x=>x.veto.includes(name));
+    const blocked=veto.filter(x=>x.old_hit).length,lost=veto.filter(x=>x.interface_hit).length;
+    const gain=conflicts.filter(x=>x.interface_hit).length-lost,harm=conflicts.filter(x=>x.old_hit).length-blocked;
+    const nums=[veto.length,blocked,lost,gain,harm,original+gain-harm];
+    const headers=['保留','挡住改坏','挡住改对','改对','改坏','命中'];
+    nums.forEach((n,i)=>{put(tr,'td',n,n&&[2,4].includes(i)?'bad':'').dataset.title=headers[i]});
+  }
+}
+function select(k){
+  if(!sets[filter.value].includes(k))filter.value='all';
+  const ids=sets[filter.value];menu.replaceChildren();
+  for(const id of ids)menu.add(new Option(id,id));
+  key=k;menu.value=k;
+  choices(rows[k]);evidence(rows[k]);comparison();
+  if(location.hash!=='#'+key)history.replaceState(null,'','#'+key);
+}
+function route(){
+  const want=location.hash.slice(1);
+  select(keys.includes(want)?want:keys.includes('q058')?'q058':sets.conflict[0]||keys[0]);
+}
+for(const [id,text,include] of filters){
+  const items=keys.filter(k=>include(rows[k]));sets[id]=items;
+  const opt=new Option(text+'（'+items.length+'）',id);opt.disabled=!items.length;filter.add(opt);
+}
+filter.value=sets.conflict.length?'conflict':'all';
+const links=[...new Set(['q058','q082','q026','u023T','u023M',...sets.conflict])].filter(k=>keys.includes(k)&&rows[k].pair);
+for(const id of links.slice(0,5))put(el('links'),'a',id).href='#'+id;
+function step(delta){select(menu.options[(menu.selectedIndex+delta+menu.length)%menu.length].value)}
+el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
+menu.onchange=()=>select(menu.value);
+filter.onchange=()=>select(sets[filter.value][0]);scope.onchange=comparison;
+window.addEventListener('hashchange',route);route();
+</script>
+</body>
+</html>
