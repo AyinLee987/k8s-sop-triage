@@ -2736,6 +2736,28 @@ def evidence_review_observation(folder):
     )
 
 
+def cart_probe_trigger_observation(folder):
+    for name, digest in (
+        (
+            "CART_PROBE_TRIGGER.json",
+            "4cefea2382639f37dc55ec4cd808fbdf3dd2122a6bade37494f5decc587aefe1",
+        ),
+    ):
+        if (
+            hashlib.sha256(
+                (folder / name).read_text(encoding="utf8").encode()
+            ).hexdigest()
+            != digest
+        ):
+            raise ValueError(
+                "recheck the source data for cart_probe_trigger_observation"
+            )
+    return (
+        "**[等读车未返回时再触发](HARNESS_TRANSFER.md#第四百五十轮结果)** "
+        "按已测时序计算，先等 10 ms 再用 5 ms 发出、每次冷却 10 秒，能赶上 11–12/29 笔。未实发，停止现场扩展。"
+    )
+
+
 def cart_probe_starts_observation(folder):
     for name, digest in (
         (
@@ -8121,6 +8143,8 @@ def checkpoint(folder=ROOT):
 [逐轮查看 42 份 HolmesGPT 原调查](PRIORITY_TRACE.html)。在本地浏览器打开，可隐藏事后判分。默认稿第 11 轮，日志时间写错的是广告和 Redis，最终没定位对的是购物车和推荐。
 
 **现有 HolmesGPT 旧轨迹能定位证据首次出现，难以确定当时的判断。** [42 份、784 批工具返回](HARNESS_TRANSFER.md#第二百四十七轮结果)中，15 份写了次因的报告从第 3 轮到交卷前都没有公开判断文字。按请求时刻提醒与原计数提醒时点完全相同。[单独标出未见完成行的旧报错](HARNESS_TRANSFER.md#第二百四十八轮结果)补到 2 个历史事件，但需打开 8 → 18 份，暂不采用。
+
+{cart_probe_trigger_observation(folder)}
 
 {cart_probe_starts_observation(folder)}
 
