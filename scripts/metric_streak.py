@@ -11,7 +11,7 @@ from scripts import telecom_coverage as data
 
 h, need = data.h, data.need
 DOC = data.DOC.with_name("METRIC_STREAK.json")
-DIGEST = None
+DIGEST = "60ccc2274a6f5c2806a629bb6748533e3100de36a8c145f4ed52ae04a30279bd"
 METHODS = ("share", "count", "absent", "union", "up", "absolute")
 W = data.WIDTH
 
