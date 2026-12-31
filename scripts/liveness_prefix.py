@@ -48,12 +48,14 @@ def ticket(text, book):
     }
 
 
-def accesses(folder, book):
+def accesses(folder, book, *, complete=False):
     read = s.audit.audit.prior.r.read_numbered
     calls = read(folder)
     replies = iter(read(folder / "observed"))
     wires = read(folder / "transport")
     end, gap = boundary(wires)
+    if complete:
+        end = len(wires)
     need(float((folder / "opened").read_text()) <= wires[0]["began"] / SECOND)
     need(wires[-1]["encoded"] / SECOND <= float((folder / "end").read_text()))
     pages = []
@@ -117,10 +119,10 @@ def panels(probe, arm):
     return rows
 
 
-def capture(paper, folder, raw):
+def capture(paper, folder, raw, *, complete=False):
     book = {}
     intro = ticket(paper["ticket"], book)
-    logs, source = accesses(folder, book)
+    logs, source = accesses(folder, book, complete=complete)
     probe = paper["probe"]
     archive.check_rows(probe["rows"])
     begin = float((folder / "opened").read_text())
@@ -152,7 +154,7 @@ def capture(paper, folder, raw):
     }, meta
 
 
-def collect(root):
+def collect(root, *, complete=False):
     previous = h.get(archive.DOC)
     need(h.digest(previous) == archive.DIGEST)
     second = h.get(old.LOCK)
@@ -172,7 +174,7 @@ def collect(root):
             need(k not in cases)
             seat = folder / "seats" / row["seats"]["A"]
             raw = h.get(folder / row["slot"] / "measure.json")
-            papers[k], cases[k] = capture(item, seat, raw)
+            papers[k], cases[k] = capture(item, seat, raw, complete=complete)
     need(len(cases) == 11)
     return dict(sorted(cases.items())), papers
 
