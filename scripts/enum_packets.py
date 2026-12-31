@@ -9,7 +9,7 @@ from scripts import option_feedback as review
 s, h, need = e.s, e.h, e.need
 FIRST = s.DOC / "ENUM_FIRST.json"
 DOC = s.DOC / "ENUM_READINGS.json"
-FIRST_DIGEST = None
+FIRST_DIGEST = "9f202321665e6c7bf045e996a1b3f65939902c6c1668bc73240f51379b42ed69"
 DIGEST = None
 
 
