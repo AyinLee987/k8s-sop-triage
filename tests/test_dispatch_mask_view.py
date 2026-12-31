@@ -3,6 +3,15 @@ import json
 from scripts import dispatch_mask_view as view
 
 
+def test_validate_archived_page():
+    result = view.score.verified()
+    assert view.page(result) == view.DOC.read_text(encoding="utf8")
+    stats = result["passes"][0]
+    assert len(stats["unpaired"]) + stats["complete_pairs"]["A"]["n"] == len(
+        result["rows"]
+    )
+
+
 def test_offline_observations_and_answer_labels(monkeypatch):
     obs = {"metrics": [{"name": "foo", "score": 3}], "samples": [100, 100]}
     row = {

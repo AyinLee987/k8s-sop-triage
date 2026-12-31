@@ -9,7 +9,7 @@ from scripts import queue_score as queue
 
 h, need = study.h, study.need
 DOC = study.DOC.with_name("DISPATCH_MASK_RESULT.json")
-DIGEST = None
+DIGEST = "8d4f75e5050c7afd8164e98e33037e77ebd65066cb76a49f1da6f1531d0b02f0"
 SERIES = "QTM"
 
 
