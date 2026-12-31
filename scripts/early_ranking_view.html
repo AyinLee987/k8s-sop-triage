@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>故障三分钟，追踪能帮指标改对吗？ · R402</title>
+<style>
+:root{--ink:#15314a;--dim:#506677;--line:#d4e0e7;--blue:#155d96;--soft:#ebf5ff;--green:#076451;--red:#993914}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:#f2f6f9;color:var(--ink);font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;margin:0}
+main{width:min(1100px,94%);margin:22px auto;overflow-wrap:anywhere}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(22px,5vw,32px);line-height:1.35;margin:5px 0}h2{font-size:18px}h3{font-size:16px}
+small,.note,footer{font-size:13px;color:var(--dim)}
+header small{color:var(--blue);font-weight:700;letter-spacing:.08em}
+button,select,label{font:inherit;cursor:pointer;min-width:0}
+button,select{color:inherit;background:white;padding:7px 10px;border:1px solid #a8bdce;border-radius:7px;max-width:100%}
+button:hover,select:hover{border-color:var(--blue);background:var(--soft)}
+button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+:focus-visible{outline:3px solid #bd611a;outline-offset:2px}
+button:disabled{cursor:auto;color:var(--dim)}
+input{width:17px;height:17px;accent-color:var(--blue);margin:0}
+a{color:var(--blue)}
+.row,.group,label{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.row{justify-content:space-between;gap:7px 15px}
+label{min-height:33px;font-size:14px}
+section{padding:15px 19px;background:white;border:1px solid var(--line);border-radius:12px;margin:12px 0}
+#arm,#ticket{font-weight:660}
+#armNote,.note{margin-top:6px}
+#overall{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.period{text-align:left;display:block;padding:9px 12px}
+.period b,.period span{display:block}
+.period span{font-size:14px;margin-top:3px}
+#nav{margin:9px 0 13px}
+#truth{color:var(--green);font-weight:650;font-size:14px}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px;margin:10px 0}
+th,td{padding:9px 7px;text-align:left;vertical-align:middle;border-bottom:1px solid var(--line)}
+thead th{background:#eef3f7;color:var(--dim);font-size:13px}
+#picks th:first-child{width:12%}
+#picks td b,#picks td small{display:block}
+#picks td:nth-child(4){font-weight:680}
+.raw{font:12px/1.5 ui-monospace,Consolas,monospace;color:var(--dim);display:block}
+.current th,.current td{background:var(--soft)}
+.current th{box-shadow:inset 3px 0 var(--blue)}
+.good{color:var(--green);font-weight:650}
+.bad{color:var(--red);font-weight:650}
+#why{font-size:14px;border-left:3px solid var(--blue);padding-left:10px}
+#detail{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:9px}
+#detail article{min-width:0}
+#detail article+article{border-left:1px solid var(--line);padding-left:20px}
+.field{display:grid;grid-template-columns:125px minmax(0,1fr);gap:8px;align-items:baseline;border-bottom:1px solid var(--line);padding:6px 0;font-size:14px}
+#counts th:first-child{width:43%}
+#counts th,#counts td{padding:5px}
+#counts td{text-align:right}
+#counts thead th:not(:first-child){text-align:right}
+#contrast th:first-child{width:27%}
+#contrast button{font-size:14px;text-align:left;padding:5px 7px}
+#contrast td small{display:block}
+summary{cursor:pointer;font-weight:680;color:var(--blue)}
+footer{padding:0 3px 13px}
+@media(max-width:840px){
+  section{padding:14px}
+  .period{padding:8px}
+  #detail{grid-template-columns:1fr;gap:13px}
+  #detail article+article{border-left:0;padding-left:0}
+  th,td{padding:7px 4px}
+}
+@media(max-width:680px){
+  main{margin:14px auto}
+  #overall{grid-template-columns:1fr;gap:5px}
+  .period{display:grid;grid-template-columns:58px minmax(0,1fr);gap:0 6px;align-items:center}
+  .period b{grid-row:1/4;font-size:14px}
+  .period span{font-size:13px;grid-column:2;margin:0}
+  #controls{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:6px;width:100%}
+  #filter{grid-column:1/-1}
+  select,button{font-size:14px;padding:8px 5px}
+  #picks,#contrast,#picks tbody,#contrast tbody{position:relative;display:block}
+  #picks thead,#contrast thead{position:absolute;width:100%;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #picks thead th:nth-child(n),#contrast thead th:nth-child(n){width:auto}
+  #picks tbody tr,#contrast tbody tr{display:grid;grid-template-columns:1fr 1fr;gap:0;margin-bottom:7px;border:1px solid var(--line);border-radius:7px}
+  #picks tbody th:first-child,#contrast tbody th:first-child{grid-column:1/-1;width:auto;padding:6px 8px}
+  #picks tbody td,#contrast tbody td{padding:6px 8px;min-width:0;border:none}
+  #picks tbody td::before,#contrast tbody td::before{display:block;content:attr(data-label);font-size:12px;color:var(--dim);font-weight:400}
+  #picks td .raw{display:none}
+  #picks td:nth-child(4),#picks td:nth-child(5){border-top:1px solid var(--line)}
+  .field{grid-template-columns:96px minmax(0,1fr)}
+  .raw{font-size:12px}
+  #counts{font-size:13px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <small>R402　 /　RE2-OB　 /　早期排序</small>
+  <h1>故障三分钟，追踪能帮指标改对吗？</h1>
+  <p>从<b>已知注入时刻</b>算起，前 600 秒作基线，后窗分别取 60、180 和 600 秒。完成时刻只能近似可见时间，真实到达时间未知。每个区间含起点、不含终点。</p>
+</header>
+<section>
+  <div class="row">
+    <div class="group"><h2>追踪口径</h2><select id="arm" aria-label="追踪口径"></select></div>
+    <label><input type="checkbox" id="reveal" autocomplete="off">显示注入标注与对错</label>
+  </div>
+  <p class="note" id="armNote"></p>
+  <div id="overall" role="group" aria-label="选择筛选和详情的观察时长"></div>
+  <p class="note" id="foot"></p>
+</section>
+<section>
+  <div class="row" id="nav">
+    <div id="controls" class="group">
+      <select id="filter" aria-label="按所选时长筛选"></select>
+      <button id="prev" type="button">上一张</button>
+      <select id="ticket" aria-label="选择工单"></select>
+      <button id="next" type="button">下一张</button>
+    </div>
+    <small id="position"></small>
+  </div>
+  <div class="row"><h2 id="title"></h2><span id="truth"></span></div>
+  <table id="picks" aria-label="三个观察时长的建议对照">
+    <thead><tr><th>后窗</th><th>指标首选与分差</th><th>追踪目标与分差</th><th>采用服务</th><th>相对同窗指标</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <p id="why" aria-live="polite"></p>
+  <p class="note">相对分差为第一行与第二行之差除以第一行得分，两行可能指向同一服务。两边首选冲突时，仅在两个分差都有效、为正且不相等时选分差较大方。缺指标首选时不拿追踪补位。</p>
+</section>
+<section>
+  <h2 id="detailTitle"></h2>
+  <div id="detail">
+    <article>
+      <h3>指标与跨界记录</h3>
+      <div id="boundary"></div>
+      <p class="note">跨界均按追踪跨度计。截止时未结束指在整个观察区间内开始、到截止时仍没有结束的跨度。按开始时间回放可能提前计入其最终耗时。</p>
+    </article>
+    <article>
+      <h3>追踪首行</h3>
+      <div id="trace"></div>
+      <table id="counts" aria-label="追踪首行的两侧计数">
+        <thead><tr><th>首行统计</th><th>前 600 秒</th><th id="after"></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="note" id="warning"></p>
+    </article>
+  </div>
+</section>
+<section>
+  <h2 id="compareTitle"></h2>
+  <table id="contrast" aria-label="五种追踪口径对照">
+    <thead><tr><th>点选追踪口径</th><th>本题追踪</th><th>本题采用</th><th>全组切换</th><th>首行样本</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <p class="note">低量指首行任一侧缺记录或少于 10 条。缺状态指任一侧有记录缺状态码。两项可重合，均不额外改变采用规则。跨窗比较用的是同一批工单。</p>
+</section>
+<footer>状态码 0 或 200–399 不计显式报错。新口径剔除未知状态，旧口径沿用原有计算。追踪首选取自操作映射的接口目标，记录方可能不同。 <a href="HARNESS_TRANSFER.md#第四百零二轮结果">方法与局限</a></footer>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),{items,labels}=JSON.parse(el('data').textContent);
+const keys=Object.keys(items).sort(),periods=['60','180','600'];
+const arm=el('arm'),menu=el('ticket'),filter=el('filter'),reveal=el('reveal');
+const modes={end_known:'完成 · 有效状态',start_known:'开始 · 有效状态',end_old:'完成 · 旧错误率',start_old:'开始 · 旧错误率',end_p90:'完成 · 仅 P90'};
+const names={adservice:'广告',cartservice:'购物车',checkoutservice:'结账',currencyservice:'汇率',emailservice:'邮件',frontend:'前端',
+  paymentservice:'支付',productcatalogservice:'商品目录',recommendationservice:'推荐',shippingservice:'配送',redis:'Redis'};
+const reasons={empty:'无记录',tie:'跨服务并列',unmapped:'首名无法映射',truncated:'前 20 行全并列'};
+const short=s=>names[s]||s||'无首选';
+const num=n=>n==null?'—':n.toLocaleString('zh-CN',{maximumFractionDigits:8});
+const pair=v=>v.map(num).join(' / ');
+const percent=x=>x==null?'分差不可用':num(x*100)+'%';
+let key='',windowId='180',visible=[];
+function put(parent,tag,value='',cls=''){
+  const node=document.createElement(tag);node.textContent=value;node.className=cls;parent.append(node);return node;
+}
+function cell(tr,label){
+  const td=put(tr,'td');td.dataset.label=label;return td;
+}
+function service(box,s){
+  put(box,'b',short(s));
+  if(names[s])put(box,'span',s,'raw');
+}
+function field(box,label,value){
+  const div=put(box,'div','','field');
+  put(div,'small',label);put(div,'span',value);
+}
+function evaluate(k,w,a){
+  const row=items[k][w],m=row.metric,t=row.trace[a],x=m.second,y=t.second;
+  const conflict=!!(m.pick&&t.pick&&m.pick!==t.pick);
+  const usable=[x,y].every(n=>Number.isFinite(n)&&n>0)&&x!==y;
+  const abstain=conflict&&!usable,swap=conflict&&usable&&y>x;
+  const pick=swap?t.pick:m.pick,partial=!!t.requests&&t.requests.some((n,i)=>n!==t.known[i]);
+  const truth=reveal.checked?labels[k].service:null;
+  return {m,t,pick,partial,low:!!t.low,conflict,abstain,swap,gain:swap&&pick===truth,loss:swap&&m.pick===truth,
+    metricHit:!!truth&&m.pick===truth,traceHit:!!truth&&t.pick===truth,hit:!!truth&&pick===truth};
+}
+function stats(w,a){
+  const data=keys.map(k=>evaluate(k,w,a));
+  const count=f=>data.filter(f).length;
+  return {conflict:count(x=>x.conflict),swap:count(x=>x.swap),gain:count(x=>x.gain),loss:count(x=>x.loss),
+    metric:count(x=>x.metricHit),trace:count(x=>x.traceHit),hit:count(x=>x.hit),low:count(x=>x.t.low),
+    partial:count(x=>x.partial),fallback:count(x=>x.t.fallback),abstain:count(x=>x.abstain)};
+}
+function outcome(x){
+  if(!x.m.pick)return '无指标首选';
+  if(x.swap)return !reveal.checked?'切换到追踪':x.gain?'切换 · 改对':x.loss?'切换 · 改坏':'切换 · 仍错';
+  return x.abstain?'弃权，保留指标':x.conflict?'指标分差大':'沿用指标';
+}
+function tone(x){return x.gain?'good':x.loss?'bad':''}
+function overview(){
+  const a=arm.value;
+  el('armNote').textContent=(a.startsWith('start')?'按开始时间归窗，仅作事后核查。':'按跨度完成时间归窗。')+
+    (a.endsWith('known')?'报错率只用有状态的记录。任一侧有记录却全缺状态时，只比 P90。':
+    a.endsWith('old')?'旧错误率按全部记录作分母，缺状态可能计入报错。':'仅比较后窗与前窗的 P90 耗时比。');
+  for(const b of el('overall').children){
+    const w=b.dataset.window,s=stats(w,a);
+    b.replaceChildren();b.setAttribute('aria-pressed',String(w===windowId));
+    put(b,'b',w+' 秒');
+    put(b,'span','冲突 '+s.conflict+' · 切换 '+s.swap+' · 弃权 '+s.abstain);
+    if(reveal.checked){
+      put(b,'span','指标命中 '+s.metric+' → 采用命中 '+s.hit);
+      put(b,'span','改对 '+s.gain+' · 改坏 '+s.loss+' · 净增 '+(s.gain-s.loss));
+    }
+  }
+  el('foot').textContent='全组 '+keys.length+' 张。点选时长切换筛选与详情。改对和改坏均与同一时长的指标首选比较。';
+}
+function table(){
+  const body=el('picks').tBodies[0];body.replaceChildren();
+  for(const w of periods){
+    const x=evaluate(key,w,arm.value);
+    const tr=put(body,'tr','',w===windowId?'current':'');tr.dataset.window=w;
+    const th=put(tr,'th');th.scope='row';
+    const b=put(th,'button',w+' 秒');b.type='button';b.onclick=()=>chooseWindow(w);
+    for(const [label,data] of [['指标首选与分差',x.m],['追踪目标与分差',x.t]]){
+      const td=cell(tr,label);
+      service(td,data.pick);
+      put(td,'small',data.pick?percent(data.second):reasons[data.reason]||'分差不可用');
+    }
+    const selected=cell(tr,'采用服务');
+    service(selected,x.pick);
+    if(reveal.checked&&x.pick)put(selected,'small',x.hit?'命中':'未命中',x.hit?'good':'bad');
+    const info=cell(tr,'相对同窗指标');
+    put(info,'span',outcome(x),tone(x));
+    if(x.t.low||x.partial||x.t.fallback)put(info,'small',[x.t.low?'低量':'',x.partial?'缺状态':'',x.t.fallback?'仅 P90 回退':''].filter(Boolean).join(' · '));
+  }
+}
+function details(){
+  const row=items[key][windowId],x=evaluate(key,windowId,arm.value),{m,t}=x;
+  const why=!m.pick?'指标没有首选，不补位。':!t.pick?'追踪没有可用目标，沿用指标。':!x.conflict?'指标和追踪指向同一服务。':
+    x.abstain?'双方分差缺失、非正或相等，弃权并沿用指标。':x.swap?'追踪分差更大，切换到追踪目标。':'指标分差更大，保留指标首选。';
+  el('why').textContent=windowId+' 秒 · '+why;
+  el('detailTitle').textContent=key+' · '+windowId+' 秒 · '+modes[arm.value];
+  const boundary=el('boundary');boundary.replaceChildren();
+  field(boundary,'首行指标',m.metric||'无记录');
+  field(boundary,'首分 / 并列行数',num(m.best)+' / '+num(m.ties));
+  field(boundary,'样本行 · 前 / 后',pair(m.samples));
+  if(m.legacy_samples)field(boundary,'旧行数窗 · 前 / 后',pair(m.legacy_samples)+(m.legacy_changed?' · 排名摘要不同':' · 排名摘要相同'));
+  field(boundary,'完成数 · 前 / 后',pair(row.spans));
+  field(boundary,'跨入前窗',num(row.into_before)+' 条在基线前开始，前窗内结束');
+  field(boundary,'跨入后窗',num(row.into_after)+' 条在注入前开始，后窗内结束');
+  field(boundary,'截止时未结束',num(row.unfinished)+' 条');
+  const box=el('trace');box.replaceChildren();
+  field(box,'首行记录方',t.source||'—');
+  field(box,'首行接口目标',t.reason==='empty'?'—':t.leader||'无法映射');
+  field(box,'首分 / 并列行数',num(t.best)+' / '+num(t.ties));
+  field(box,'第二行目标与分数',t.runner?(t.runner[1]||'无法映射')+' · '+num(t.runner[0]):'—');
+  el('after').textContent='后 '+windowId+' 秒';
+  const counts=el('counts').tBodies[0];counts.replaceChildren();
+  for(const [label,name] of [['请求记录','requests'],['有状态码','known'],['缺状态码','missing'],['有状态且报错','errors'],['P90 耗时（毫秒）','p90']]){
+    const tr=put(counts,'tr');put(tr,'th',label).scope='row';
+    for(const i of [0,1]){
+      const n=t.requests?.[i];
+      const val=name==='missing'?(n==null?null:n-t.known[i]):t[name]?.[i];
+      put(tr,'td',num(val),name==='requests'&&n!=null&&n<10?'bad':'');
+    }
+  }
+  const notes=[];
+  if(t.low)notes.push('任一侧少于 10 条或无记录');
+  if(x.partial)notes.push('存在缺失状态码');
+  if(t.fallback)notes.push('有效状态不足，已回退到仅比较 P90');
+  notes.push('— 表示无可用数据');
+  el('warning').textContent=notes.join('。')+'。';
+}
+function contrast(){
+  el('compareTitle').textContent=windowId+' 秒 · 五种口径对照';
+  const body=el('contrast').tBodies[0];body.replaceChildren();
+  for(const [a,name] of Object.entries(modes)){
+    const x=evaluate(key,windowId,a),s=stats(windowId,a);
+    const tr=put(body,'tr','',a===arm.value?'current':'');tr.dataset.arm=a;
+    const th=put(tr,'th');th.scope='row';
+    const b=put(th,'button',name);b.type='button';b.onclick=()=>{arm.value=a;refresh()};
+    const origin=cell(tr,'本题追踪');origin.append(short(x.t.pick));put(origin,'small',percent(x.t.second));
+    const pick=cell(tr,'本题采用');pick.append(short(x.pick));put(pick,'small',outcome(x),tone(x));
+    const switches=cell(tr,'全组切换');switches.append('切换 '+s.swap+' / '+keys.length);
+    if(reveal.checked){
+      put(switches,'small','改对 '+s.gain+' · 改坏 '+s.loss);
+      put(switches,'small','追踪命中 '+s.trace+' · 采用命中 '+s.hit);
+    }
+    const info=cell(tr,'全组首行样本');info.append('低量 '+s.low+' · 缺状态 '+s.partial);
+    if(a.endsWith('known'))put(info,'small','回退 '+s.fallback);
+  }
+}
+const filters={all:'全部',swap:'切换',gain:'改对',loss:'改坏',conflict:'冲突',abstain:'冲突但弃权',low:'首行低量',partial:'缺状态码'};
+function refresh(){
+  overview();
+  const before=filter.value;
+  filter.replaceChildren();
+  const sets={};
+  for(const [f,name] of Object.entries(filters)){
+    if(!reveal.checked&&(f==='gain'||f==='loss'))continue;
+    const ids=keys.filter(k=>f==='all'||evaluate(k,windowId,arm.value)[f]);
+    sets[f]=ids;
+    const opt=new Option(windowId+' 秒 · '+name+'（'+ids.length+'）',f);
+    opt.disabled=!ids.length;filter.add(opt);
+  }
+  filter.value=sets[before]?.includes(key)?before:'all';
+  visible=sets[filter.value];
+  menu.replaceChildren();for(const id of visible)menu.add(new Option(id,id));
+  menu.value=key;
+  el('position').textContent='当前筛选第 '+(menu.selectedIndex+1)+' / '+visible.length+' 张';
+  el('title').textContent=key+' · 三个时间窗';
+  el('truth').textContent=reveal.checked?'注入服务 '+labels[key].service+' · '+labels[key].fault:'';
+  table();details();contrast();
+  if(location.hash!=='#'+key)history.replaceState(null,'','#'+key);
+}
+function chooseWindow(w){windowId=w;refresh()}
+function route(){
+  const k=location.hash.slice(1);
+  key=keys.includes(k)?k:keys.includes('q082')?'q082':keys[0];refresh();
+}
+for(const [a,title] of Object.entries(modes))arm.add(new Option(title,a));
+for(const w of periods){
+  const b=put(el('overall'),'button','','period');
+  b.dataset.window=w;b.type='button';b.onclick=()=>chooseWindow(w);
+}
+function step(d){key=visible[(menu.selectedIndex+d+visible.length)%visible.length];refresh()}
+filter.onchange=()=>{
+  const f=filter.value;
+  if(f!=='all')key=keys.find(k=>evaluate(k,windowId,arm.value)[f]);
+  refresh();
+};
+menu.onchange=()=>{key=menu.value;refresh()};
+el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
+arm.value='end_known';arm.onchange=refresh;
+reveal.checked=true;reveal.onchange=refresh;
+window.addEventListener('hashchange',route);route();
+</script>
+</body>
+</html>
